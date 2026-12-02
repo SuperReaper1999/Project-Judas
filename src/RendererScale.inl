@@ -37,10 +37,11 @@ void Renderer::BeginMeshBatch(){
  if(m_collectingBatch)return;
  m_render->submission.Clear();m_collectingBatch=true;
 }
-void Renderer::QueueMeshInstance(MeshHandle mesh,TextureHandle texture,const glm::mat4& model,glm::vec4 tint,unsigned lod){
+void Renderer::QueueMeshInstance(MeshHandle mesh,TextureHandle texture,const glm::mat4& model,glm::vec4 tint,unsigned lod,
+                                 float shadowAlpha,const std::vector<MaterialBinding>& bindings,bool bindingsStable){
  const bool reversed=glm::determinant(glm::mat3(model))<0;
- if(m_render->orderedInstances?m_render->submission.AddOrdered(mesh,texture,model,tint,lod,reversed,m_materialBindings):
-                       m_render->submission.Add(mesh,texture,model,tint,lod,reversed,m_materialBindings)){
+ if(m_render->orderedInstances?m_render->submission.AddOrdered(mesh,texture,model,tint,lod,reversed,bindings):
+                       m_render->submission.Add(mesh,texture,model,tint,lod,reversed,bindings,shadowAlpha,bindingsStable)){
      EndMeshBatch();BeginMeshBatch();
  }
 }
@@ -49,7 +50,6 @@ void Renderer::EndMeshBatch(){
  m_collectingBatch=false;
  if(m_render->submission.Batches().empty())return;
  JUDAS_PROFILE_SCOPE("Opaque instance submission");RendererProfileScope gpu(*this,"Opaque instances");
- auto saved=m_materialBindings;auto layer=m_renderLayer;
  // Size persistent pages from the actual pass working set, rather than the
  // largest tiny draw. This avoids forcing reuse waits between material groups.
  std::size_t workingSet=0;
@@ -68,8 +68,8 @@ void Renderer::EndMeshBatch(){
       m_nativeMesh->instances=JudasVulkan::Gfx::AllocateTransient(std::uint32_t(bytes));
       std::memcpy(m_nativeMesh->instances.data,batch.instances.data(),bytes);
       m_stats.instanceBytes=std::max(m_stats.instanceBytes,bytes);m_stats.uploadedBytes+=bytes;++m_stats.uploadCalls;
-      m_materialBindings=batch.bindings;m_submittingBatch=true;m_activeInstances=unsigned(batch.instances.size());m_activeBatchReversed=batch.reversed;m_activeBatchLod=batch.lod;
-      DrawMesh(batch.mesh,{0,0,0},{1,0,0,0},{1,1,1},batch.texture,{1,1,1},1);
+      m_submittingBatch=true;m_activeInstances=unsigned(batch.instances.size());m_activeBatchReversed=batch.reversed;m_activeBatchLod=batch.lod;
+      DrawMeshBound(batch.mesh,{0,0,0},{1,0,0,0},{1,1,1},batch.texture,{1,1,1},1,nullptr,nullptr,batch.bindings);
       m_submittingBatch=false;continue;
   }
   JudasRender::StreamSlice slice;std::string error;
@@ -87,12 +87,12 @@ void Renderer::EndMeshBatch(){
   m_stats.uploadedBytes+=bytes;++m_stats.uploadCalls;
   for(unsigned c=0;c<4;++c){glEnableVertexAttribArray(9+c);glVertexAttribPointer(9+c,4,GL_FLOAT,GL_FALSE,sizeof(Instance),reinterpret_cast<void*>(slice.offset+sizeof(glm::vec4)*c));glVertexAttribDivisor(9+c,1);}
   glEnableVertexAttribArray(13);glVertexAttribPointer(13,4,GL_FLOAT,GL_FALSE,sizeof(Instance),reinterpret_cast<void*>(slice.offset+offsetof(Instance,tint)));glVertexAttribDivisor(13,1);
-  m_materialBindings=batch.bindings;m_submittingBatch=true;m_activeInstances=unsigned(batch.instances.size());m_activeBatchReversed=batch.reversed;m_activeBatchLod=batch.lod;
-  DrawMesh(batch.mesh,{0,0,0},{1,0,0,0},{1,1,1},batch.texture,{1,1,1},1);
+  m_submittingBatch=true;m_activeInstances=unsigned(batch.instances.size());m_activeBatchReversed=batch.reversed;m_activeBatchLod=batch.lod;
+  DrawMeshBound(batch.mesh,{0,0,0},{1,0,0,0},{1,1,1},batch.texture,{1,1,1},batch.shadowAlpha,nullptr,nullptr,batch.bindings);
   m_submittingBatch=false;glBindVertexArray(mesh->vao);for(unsigned c=9;c<=13;++c){glDisableVertexAttribArray(c);glVertexAttribDivisor(c,0);}
  }
  if(!m_nativeMesh)glBindVertexArray(0);
- m_materialBindings=std::move(saved);m_renderLayer=layer;m_render->submission.Clear();
+ m_render->submission.Clear();
 }
 
 bool Renderer::SetGraphicsQuality(const GraphicsQuality& quality, std::string& error, glm::ivec2 outputSize) {

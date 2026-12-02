@@ -135,11 +135,16 @@ bool visitWitnesses(const Poly& a,const Poly& b,const Separation& s,PolyScratchF
  for(auto e:a.edges)for(auto f:b.edges){V x,y;segmentPair(a.points[e.first],a.points[e.second],b.points[f.first],b.points[f.second],x,y);const double d=glm::dot(x-y,x-y);if(d<nearest){nearest=d;pa=x;pb=y;}}
  return consume(pa,pb,false);
 }
+void candidatesInto(const CollisionAsset& asset,const M& inverse,V center,V lo,V hi,
+                    double radius,std::vector<unsigned>& list) {
+ if(!std::isfinite(radius)){list.resize(asset.faces.size());for(unsigned i=0;i<list.size();++i)list[i]=i;return;}
+ V localLo(INFINITY),localHi(-INFINITY);
+ lo-=V(radius);hi+=V(radius);for(int x:{0,1})for(int y:{0,1})for(int z:{0,1}){V p=inverse*(V(x?hi.x:lo.x,y?hi.y:lo.y,z?hi.z:lo.z)-center);localLo=glm::min(localLo,p);localHi=glm::max(localHi,p);}asset.Candidates(localLo,localHi,list,&stats.nodes);
+}
 std::vector<unsigned> candidates(const PrimitivePose& target,V lo,V hi,double radius) {
- std::vector<uint32_t> list;const auto& asset=*target.shape.asset;
- if(!std::isfinite(radius)){list.resize(asset.faces.size());for(unsigned i=0;i<list.size();++i)list[i]=i;return list;}
- M inverse=glm::transpose(PrimitiveRotation(target));V center=PrimitiveCenter(target),localLo(INFINITY),localHi(-INFINITY);
- lo-=V(radius);hi+=V(radius);for(int x:{0,1})for(int y:{0,1})for(int z:{0,1}){V p=inverse*(V(x?hi.x:lo.x,y?hi.y:lo.y,z?hi.z:lo.z)-center);localLo=glm::min(localLo,p);localHi=glm::max(localHi,p);}asset.Candidates(localLo,localHi,list,&stats.nodes);return list;
+ std::vector<unsigned> list;
+ candidatesInto(*target.shape.asset,glm::transpose(PrimitiveRotation(target)),PrimitiveCenter(target),lo,hi,radius,list);
+ return list;
 }
 Contact make(const PrimitivePose& a,const PrimitivePose& b,V pa,V pb,V normal,double gap) {
  Contact c;c.hit=true;c.signedSeparation=gap;c.penetration=-gap;c.normal=glm::vec3(normal);c.preciseNormal=normal;c.point=glm::vec3((pa+pb)*.5);c.hasLocalAnchors=true;V midpoint=(pa+pb)*.5;
@@ -305,8 +310,21 @@ GeometryDistance SegmentGeometry(V a,V b,double radius,const PrimitivePose& targ
  const auto& asset=*target.shape.asset;
  bool inside=asset.convex;
  if(inside)for(const auto& f:asset.faces)if(glm::dot(f.normal,x-asset.vertices[f.vertices[0]])>eps){inside=false;break;}
- auto list=feature==UINT32_MAX?candidates(target,glm::min(a,b),glm::max(a,b),inside?INFINITY:radius+range):std::vector<unsigned>{feature};
+ ReentrantQueryScratch<std::vector<unsigned>> scratch;
+ auto& list=scratch.frame;
+ if(feature==UINT32_MAX)
+  candidatesInto(asset,inverse,center,glm::min(a,b),glm::max(a,b),inside?INFINITY:radius+range,list);
+ else list.assign(1,feature);
+ // BVH leaves return multiple triangles. Reject triangles whose own local
+ // bounds cannot intersect the finite distance query before finding witnesses.
+ // Containment and all-surface queries still inspect their original candidates.
+ const double reach=radius+range;
+ const bool testBounds=!inside&&std::isfinite(reach)&&reach>=0;
+ const V margin(reach+eps);
+ const V lower=glm::min(x,y)-margin,upper=glm::max(x,y)+margin;
  for(unsigned i:list){++stats.triangles;auto& f=asset.faces[i];V v=asset.vertices[f.vertices[0]],w=asset.vertices[f.vertices[1]],z=asset.vertices[f.vertices[2]];
+  if(testBounds&&(glm::any(glm::greaterThan(glm::min(v,glm::min(w,z)),upper))||
+                  glm::any(glm::lessThan(glm::max(v,glm::max(w,z)),lower))))continue;
   if(!nearestSurface&&!asset.convex&&!asset.twoSided&&glm::dot(f.normal,(x+y)*.5-v)<-eps)continue;
   auto [p,q]=x==y?std::pair<V,V>{x,nearestTriangle(x,v,w,z)}:segmentTriangle(x,y,v,w,z);double length=glm::length(p-q),gap=length-radius;V normal=length>eps?(p-q)/length:f.normal;
   if(inside){gap=-length-radius;normal=f.normal;}

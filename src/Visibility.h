@@ -11,10 +11,17 @@ struct VisualBounds {
     bool Valid() const { return min.x<=max.x && min.y<=max.y && min.z<=max.z; }
 };
 inline VisualBounds TransformBounds(const VisualBounds& b,const glm::mat4& m) {
-    VisualBounds out;
-    if(!b.Valid())return out;
-    for(int i=0;i<8;++i)out.Include(glm::vec3(m*glm::vec4(glm::vec3(i&1?b.max.x:b.min.x,i&2?b.max.y:b.min.y,i&4?b.max.z:b.min.z),1)));
-    return out;
+    if(!b.Valid())return {};
+    // The extrema of an affine row are the sum of each axis' extrema.
+    // Keep the same expression grouping as GLM's corner transform.
+    const auto x0=glm::vec3(m[0])*b.min.x, x1=glm::vec3(m[0])*b.max.x;
+    const auto y0=glm::vec3(m[1])*b.min.y, y1=glm::vec3(m[1])*b.max.y;
+    const auto z0=glm::vec3(m[2])*b.min.z, z1=glm::vec3(m[2])*b.max.z;
+    const auto translation=glm::vec3(m[3]);
+    return {
+        (glm::min(x0,x1)+glm::min(y0,y1))+(glm::min(z0,z1)+translation),
+        (glm::max(x0,x1)+glm::max(y0,y1))+(glm::max(z0,z1)+translation)
+    };
 }
 class Frustum {
 public:

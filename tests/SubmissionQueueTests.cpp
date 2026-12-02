@@ -81,6 +81,26 @@ bool SameMatrix(const glm::mat4 &a, const glm::mat4 &b) {
 } // namespace
 
 int main() {
+    {
+        JudasRender::SubmissionQueue queue;
+        Draw draw;
+        const auto submit=[&](float alpha,bool stable){
+            return queue.Add(draw.mesh,draw.texture,draw.model,draw.tint,draw.lod,
+                             draw.reversed,draw.bindings,alpha,stable);
+        };
+        submit(1.f,false);
+        submit(1.f,true);
+        submit(.25f,true);
+        submit(1.f,true);
+        const auto& batches=queue.Batches();
+        Check(batches.size()==2&&batches[0].instances.size()==3&&batches[1].shadowAlpha==.25f,
+              "stable binding lookup shares the original keyed group and separates shadow alpha");
+        queue.Clear();
+        draw.bindings[0].handle.id=999;
+        submit(1.f,true);
+        Check(batches.size()==1&&batches.front().bindings.front().handle.id==999,
+              "stable binding lookup is discarded at the end of the pass");
+    }
     Different("mesh identity", [](Draw &d) { ++d.mesh.id; });
     Different("mesh generation", [](Draw &d) { ++d.mesh.generation; });
     Different("whole-draw texture identity", [](Draw &d) { ++d.texture.id; });

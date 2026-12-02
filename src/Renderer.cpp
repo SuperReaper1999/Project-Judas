@@ -1168,6 +1168,13 @@ bool Renderer::SupportsStaticOpaqueShadowReuse(MeshHandle handle, const std::vec
 void Renderer::DrawMesh(MeshHandle mesh, const glm::vec3& position, const glm::quat& rotation,
                          const glm::vec3& scale, TextureHandle texture,
                          const glm::vec3& tintColor, float alpha,const std::vector<glm::mat4>* skin,const std::vector<std::string>* hiddenParts) {
+    DrawMeshBound(mesh,position,rotation,scale,texture,tintColor,alpha,skin,hiddenParts,m_materialBindings);
+}
+
+void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const glm::quat& rotation,
+                             const glm::vec3& scale, TextureHandle texture, const glm::vec3& tintColor,
+                             float alpha, const std::vector<glm::mat4>* skin, const std::vector<std::string>* hiddenParts,
+                             const std::vector<MaterialBinding>& bindings, bool bindingsStable) {
     GpuMesh* gpuMesh = GetMesh(mesh);
     if (!gpuMesh) return;
     if(!gpuMesh->structuralSections.empty()&&std::none_of(gpuMesh->structuralSections.begin(),gpuMesh->structuralSections.begin()+gpuMesh->restSkin.size(),[](int section){return section>=0;}))return;
@@ -1178,11 +1185,13 @@ void Renderer::DrawMesh(MeshHandle mesh, const glm::vec3& position, const glm::q
         if(m_submittingBatch)lod=m_activeBatchLod;
         else if(m_meshLodMultiplier>0&&gpuMesh->lodPixels>0){
             GLint viewport[4];glGetIntegerv(GL_VIEWPORT,viewport);
-            auto centre=position+rotation*((gpuMesh->bounds.min+gpuMesh->bounds.max)*.5f*scale);
             float maxScale=std::max({std::abs(scale.x),std::abs(scale.y),std::abs(scale.z)});
-            float distance=std::max(.001f,glm::length(centre-glm::vec3(glm::inverse(m_view)[3]))-glm::length(gpuMesh->bounds.max-gpuMesh->bounds.min)*.5f*maxScale);
             float projected=maxScale*float(viewport[3])*std::abs(m_projection[1][1])*.5f;
-            if(std::abs(m_projection[3][3])<.5f)projected/=distance;
+            if(std::abs(m_projection[3][3])<.5f){
+                const auto centre=position+rotation*((gpuMesh->bounds.min+gpuMesh->bounds.max)*.5f*scale);
+                const float distance=std::max(.001f,glm::length(centre-glm::vec3(glm::inverse(m_view)[3]))-glm::length(gpuMesh->bounds.max-gpuMesh->bounds.min)*.5f*maxScale);
+                projected/=distance;
+            }
             const float bias = m_shadowPassActive ? 1.f : m_graphicsQuality.meshLodBias;
             for(unsigned i=1;i<gpuMesh->lods.size();++i)if(gpuMesh->lods[i].error*projected<=gpuMesh->lodPixels*m_meshLodMultiplier*bias)lod=i;
         }
@@ -1190,10 +1199,11 @@ void Renderer::DrawMesh(MeshHandle mesh, const glm::vec3& position, const glm::q
     const auto& primitives=lod?gpuMesh->lods[lod].primitives:gpuMesh->primitives;
     static const GpuMaterial failed=[](){GpuMaterial m;m.definition.model=MaterialModel::Unlit;m.definition.baseColor={.8f,.02f,.65f,1};return m;}();
     static const GpuMaterial pending=[](){GpuMaterial m;m.definition.model=MaterialModel::Unlit;m.definition.baseColor={.25f,.25f,.28f,1};return m;}();
-    auto materialAt=[&](size_t slot)->const GpuMaterial* {MaterialHandle handle;if(slot<m_materialBindings.size())handle=m_materialBindings[slot].handle;if(!handle.IsValid()&&slot<m_materialBindings.size()&&m_materialBindings[slot].explicitAsset)return m_materialBindings[slot].failed?&failed:&pending;if(!handle.IsValid()&&slot<primitives.size()&&m_linearRendering){int index=primitives[slot].material;if(index>=0&&size_t(index)<gpuMesh->materials.size())handle=gpuMesh->materials[index];}return ValidMaterial(handle)?&m_materials[handle.id]:nullptr;};
+    auto materialAt=[&](size_t slot)->const GpuMaterial* {MaterialHandle handle;if(slot<bindings.size())handle=bindings[slot].handle;if(!handle.IsValid()&&slot<bindings.size()&&bindings[slot].explicitAsset)return bindings[slot].failed?&failed:&pending;if(!handle.IsValid()&&slot<primitives.size()&&m_linearRendering){int index=primitives[slot].material;if(index>=0&&size_t(index)<gpuMesh->materials.size())handle=gpuMesh->materials[index];}return ValidMaterial(handle)?&m_materials[handle.id]:nullptr;};
     size_t parts=std::max(size_t(1),primitives.size());
-    auto bindingAt=[&](size_t slot){return slot<m_materialBindings.size()?m_materialBindings[slot]:MaterialBinding{};};
-    auto alphaAt=[&](size_t slot,const GpuMaterial* material){auto binding=bindingAt(slot);return binding.overrides.alpha.value_or(material?material->definition.alpha:MaterialAlpha::Opaque);};
+    static const MaterialBinding defaultBinding;
+    auto bindingAt=[&](size_t slot)->const MaterialBinding&{return slot<bindings.size()?bindings[slot]:defaultBinding;};
+    auto alphaAt=[&](size_t slot,const GpuMaterial* material){return bindingAt(slot).overrides.alpha.value_or(material?material->definition.alpha:MaterialAlpha::Opaque);};
     const glm::mat4 model = glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(rotation) * glm::scale(glm::mat4(1.0f), scale);
     const auto* palette=skin&&!skin->empty()?skin:&gpuMesh->restSkin;
     auto orientationAt=[&](size_t i){
@@ -1213,7 +1223,7 @@ void Renderer::DrawMesh(MeshHandle mesh, const glm::vec3& position, const glm::q
         std::optional<JudasRender::ShadowPrimitiveRange> merged;
         if(shadow&&m_render->coalesceOpaqueShadow&&(!hiddenParts||hiddenParts->empty())&&gpuMesh->structuralSections.empty())
             merged=JudasRender::CoalesceOpaqueShadowRange(primitives.size(),[&](size_t i){
-                const auto* material=materialAt(i);const auto binding=bindingAt(i);
+                const auto* material=materialAt(i);const auto& binding=bindingAt(i);
                 const bool cull=material&&material->definition.model!=MaterialModel::Legacy&&!binding.overrides.doubleSided.value_or(material->definition.doubleSided);
                 return JudasRender::ShadowPrimitiveState{primitives[i].first,primitives[i].count,alphaAt(i,material)==MaterialAlpha::Opaque,cull,reversedAt(i)};
             });
@@ -1227,12 +1237,30 @@ void Renderer::DrawMesh(MeshHandle mesh, const glm::vec3& position, const glm::q
     if(!m_submittingBatch)++m_stats.renderablesConsidered;
     if(!m_submittingBatch&&!IsVisible(TransformBounds(bounds,model))){++m_stats.renderablesCulled;return;}
     if(!m_submittingBatch)++m_stats.renderablesVisible;
-    bool blended=false;for(size_t i=0;i<parts;++i)blended|=alphaAt(i,materialAt(i))==MaterialAlpha::Blend;
-    if(blended&&!m_shadowPassActive&&!m_flushingBlends){BlendDraw draw{mesh,position,scale,tintColor,rotation,texture,alpha,skin?*skin:std::vector<glm::mat4>{},m_materialBindings,-(m_view*glm::vec4(position,1)).z,m_renderLayer,hiddenParts?*hiddenParts:std::vector<std::string>{}};m_blendDraws.push_back(std::move(draw));}
+    bool blended=false, masked=false, opaque=false;
+    for(size_t i=0;i<parts;++i){
+        const auto mode=alphaAt(i,materialAt(i));
+        blended|=mode==MaterialAlpha::Blend;
+        masked|=mode==MaterialAlpha::Mask;
+        opaque|=mode==MaterialAlpha::Opaque;
+    }
+    if(m_shadowPassActive&&!masked&&!opaque)return;
+    if(blended&&!m_shadowPassActive&&!m_flushingBlends){BlendDraw draw{mesh,position,scale,tintColor,rotation,texture,alpha,skin?*skin:std::vector<glm::mat4>{},bindings,-(m_view*glm::vec4(position,1)).z,m_renderLayer,hiddenParts?*hiddenParts:std::vector<std::string>{}};m_blendDraws.push_back(std::move(draw));}
 
-    if(m_collectingBatch&&m_batchingEnabled&&!m_submittingBatch&&palette->empty()&&(!hiddenParts||hiddenParts->empty())){
-        bool opaque=true;for(size_t i=0;i<parts;++i)opaque&=alphaAt(i,materialAt(i))==MaterialAlpha::Opaque;
-        if((opaque||m_render->orderedInstances)&&std::abs(glm::determinant(glm::mat3(model)))>1e-12f){QueueMeshInstance(mesh,texture,model,{tintColor,alpha},lod);return;}
+    if(m_collectingBatch&&m_batchingEnabled&&!m_submittingBatch&&!m_terrainGrid&&
+       palette->empty()&&(!hiddenParts||hiddenParts->empty())){
+        // A masked depth draw is order independent. Preserve its effective alpha
+        // by grouping only matching values; the shared shadow shader reads it
+        // from the draw uniform, rather than from the per-instance tint.
+        const bool shadowBatch=m_shadowPassActive&&!m_nativeMesh&&!m_render->orderedInstances;
+        // Submit masked colour draws immediately, before the deferred opaque
+        // batch. With GL_LESS the first surface wins at equal depth.
+        const bool opaqueBatch=!blended&&!masked;
+        if((opaqueBatch||shadowBatch||m_render->orderedInstances)&&std::abs(glm::determinant(glm::mat3(model)))>1e-12f){
+            QueueMeshInstance(mesh,texture,model,{tintColor,alpha},lod,shadowBatch&&masked?alpha:1.0f,
+                              bindings,bindingsStable);
+            return;
+        }
     }
     // Milestone 15: while a shadow pass is active (see BeginShadowPass),
     // every DrawMesh call writes depth only, from that light's own view/

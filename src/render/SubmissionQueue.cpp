@@ -4,6 +4,7 @@
 #include <cstring>
 #include <map>
 #include <tuple>
+#include <unordered_map>
 
 namespace JudasRender {
 namespace {
@@ -18,7 +19,7 @@ struct BindingKey {
     }
 };
 struct BatchKey {
-    std::array<unsigned, 6> identity;
+    std::array<unsigned, 7> identity;
     std::vector<BindingKey> bindings;
     bool operator<(const BatchKey& b) const { return std::tie(identity, bindings) < std::tie(b.identity, b.bindings); }
 };
@@ -59,21 +60,35 @@ BindingKey Key(const MaterialBinding& binding) {
 }
 } // namespace
 struct SubmissionQueue::Storage {
+    using StableLookup = std::pair<decltype(BatchKey::identity),std::size_t>;
     std::vector<OpaqueBatch> batches;
     std::map<BatchKey, std::size_t> lookup;
+    std::unordered_map<const std::vector<MaterialBinding>*, std::vector<StableLookup>> stable;
     std::optional<BatchKey> lastOrdered;
 };
 SubmissionQueue::SubmissionQueue() : storage(std::make_unique<Storage>()) {}
 SubmissionQueue::~SubmissionQueue() = default;
 bool SubmissionQueue::Add(MeshHandle mesh, TextureHandle texture, const glm::mat4& model,
                            glm::vec4 tint, unsigned lod, bool reversed,
-                           const std::vector<MaterialBinding>& bindings) {
+                           const std::vector<MaterialBinding>& bindings, float shadowAlpha,
+                           bool bindingsStable) {
     storage->lastOrdered.reset();
-    BatchKey key{{mesh.id, mesh.generation, texture.id, texture.generation, lod, unsigned(reversed)}, {}};
+    BatchKey key{{mesh.id, mesh.generation, texture.id, texture.generation, lod, unsigned(reversed), Bits(shadowAlpha)}, {}};
+    auto* known = bindingsStable ? &storage->stable[&bindings] : nullptr;
+    if (known) {
+        for (const auto& [identity, index] : *known) {
+            if (identity != key.identity) continue;
+            auto& instances = storage->batches[index].instances;
+            instances.push_back({model,tint});
+            return instances.size() == 16384;
+        }
+    }
+    const auto identity = key.identity;
     key.bindings.reserve(bindings.size());
     for (const auto& binding : bindings) key.bindings.push_back(Key(binding));
     auto [it, inserted] = storage->lookup.emplace(std::move(key), storage->batches.size());
-    if (inserted) storage->batches.push_back({mesh, texture, bindings, reversed, lod, {}});
+    if (inserted) storage->batches.push_back({mesh, texture, bindings, reversed, lod, {}, shadowAlpha});
+    if (known) known->emplace_back(identity,it->second);
     auto& instances = storage->batches[it->second].instances;
     instances.push_back({model, tint});
     return instances.size() == 16384;
@@ -82,6 +97,7 @@ bool SubmissionQueue::AddOrdered(MeshHandle mesh, TextureHandle texture, const g
                                 glm::vec4 tint, unsigned lod, bool reversed,
                                 const std::vector<MaterialBinding>& bindings) {
     storage->lookup.clear(); // Ordered submissions form a barrier to global regrouping.
+    storage->stable.clear();
     BatchKey key{{mesh.id,mesh.generation,texture.id,texture.generation,lod,unsigned(reversed)}, {}};
     key.bindings.reserve(bindings.size());
     for(const auto& binding:bindings)key.bindings.push_back(Key(binding));
@@ -93,5 +109,5 @@ bool SubmissionQueue::AddOrdered(MeshHandle mesh, TextureHandle texture, const g
     return instances.size()==16384;
 }
 const std::vector<OpaqueBatch>& SubmissionQueue::Batches() const { return storage->batches; }
-void SubmissionQueue::Clear() { storage->batches.clear(); storage->lookup.clear(); storage->lastOrdered.reset(); }
+void SubmissionQueue::Clear() { storage->batches.clear(); storage->lookup.clear(); storage->stable.clear(); storage->lastOrdered.reset(); }
 } // namespace JudasRender

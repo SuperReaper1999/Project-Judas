@@ -4,6 +4,7 @@
 #include <SDL2/SDL.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <limits>
 #include <vector>
@@ -104,10 +105,46 @@ void OpaqueAndMaskedDepth(Renderer& renderer) {
     renderer.DestroyMaterial(opaque.handle);
     renderer.DestroyTexture(texture);
 }
+
+void MaskedInstanceDepth(Renderer& renderer) {
+    MaterialDefinition definition;
+    definition.model = MaterialModel::Unlit;
+    definition.alpha = MaterialAlpha::Mask;
+    const auto material = renderer.CreateMaterial(definition);
+    renderer.SetMaterialBindings({{material,{}}});
+    const auto light = glm::ortho(-2.f, 2.f, -2.f, 2.f, .1f, 10.f) *
+                       glm::lookAt(glm::vec3(0,0,3), glm::vec3(0), glm::vec3(0,1,0));
+    auto capture = [&](bool batch) {
+        renderer.BeginFrame(128,128);
+        renderer.BeginShadowPass(0,light);
+        if(batch) renderer.BeginMeshBatch();
+        for(int x : {-1,0,1})
+            renderer.DrawBox({float(x),0,0},{1,0,0,0},{.25f,.25f,.1f},{1,1,1},x==0?.25f:1.f);
+        if(batch) renderer.EndMeshBatch();
+        GLint viewport[4];
+        glGetIntegerv(GL_VIEWPORT,viewport);
+        std::array<float,3> depths{};
+        for(int i=0;i<3;++i)
+            glReadPixels(viewport[2]*(i+1)/4,viewport[3]/2,1,1,GL_DEPTH_COMPONENT,GL_FLOAT,&depths[i]);
+        renderer.EndShadowPass();
+        renderer.EndFrame();
+        return depths;
+    };
+    renderer.SetBatchingEnabled(true);
+    const auto reference = capture(false);
+    const auto before = renderer.Stats().instancedDraws;
+    const auto batched = capture(true);
+    Check(reference==batched && batched[0]<.99f && batched[1]==1.f && batched[2]<.99f,
+          "masked instances preserve the coverage of distinct authored alpha values");
+    Check(renderer.Stats().instancedDraws-before==2,"matching alpha groups share a masked shadow draw");
+    renderer.SetMaterialBindings({});
+    renderer.DestroyMaterial(material);
+}
 }
 int main(){
  RangeContracts();EngineHost host;std::string error;if(!host.Init("Opaque shadow range fidelity",128,128,false,error)){std::puts(error.c_str());return 1;}
  for(bool indexed:{false,true})for(bool skinned:{false,true})for(int variant=0;variant<9;++variant){if((variant>=4&&variant<=6&&!skinned)||(variant==8&&skinned))continue;RenderContract(host.GetRenderer(),indexed,skinned,variant);}
  OpaqueAndMaskedDepth(host.GetRenderer());
+ MaskedInstanceDepth(host.GetRenderer());
  host.Shutdown();return failures?1:0;
 }

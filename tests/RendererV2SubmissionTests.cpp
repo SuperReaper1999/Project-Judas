@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <glm/gtc/matrix_transform.hpp>
+#include <initializer_list>
 #include <string>
 #include <limits>
 #include <vector>
@@ -127,6 +128,56 @@ MeshData Triangle() {
                      {{0, 1, 0}, {0, 0, 1}, {.5f, 1}}};
     return data;
 }
+
+void CheckCoplanarMaterials(Renderer &r, const std::filesystem::path &out) {
+    MaterialDefinition opaque;
+    opaque.model = MaterialModel::Unlit;
+    opaque.baseColor = {1, 0, 0, 1};
+    auto masked = opaque;
+    masked.baseColor = {0, 1, 0, 1};
+    masked.alpha = MaterialAlpha::Mask;
+    masked.alphaCutoff = .5f;
+    const auto red = r.CreateMaterial(opaque);
+    const auto green = r.CreateMaterial(masked);
+    const auto mesh = r.CreateMesh(Triangle());
+    Check(red.IsValid() && green.IsValid() && mesh.IsValid(), "coplanar material fixtures upload");
+    const auto render = [&](std::initializer_list<MaterialHandle> materials, const char *name,
+                            float maskDepth = 0, float maskAlpha = 1) {
+        r.SetBatchingEnabled(true);
+        Begin(r);
+        r.SetSceneAppearance(true, 1, {}, 1, {1, 0, 0, 0}, false, {0, 0, 0});
+        r.BeginMeshBatch();
+        for (const auto material : materials) {
+            const bool maskDraw = material.id == green.id;
+            r.SetMaterialBindings({{material, {}}});
+            r.DrawMesh(mesh, {0, 0, maskDraw ? maskDepth : 0}, {1, 0, 0, 0}, {1, 1, 1},
+                       {}, {1, 1, 1}, maskDraw ? maskAlpha : 1);
+        }
+        r.EndMeshBatch();
+        r.FlushMaterialBlends();
+        r.EndFrame();
+        auto pixels = Capture(r);
+        WriteRgbPng((out / (std::string("coplanar-") + name + ".png")).string(), Width, Height, pixels);
+        return pixels;
+    };
+    const auto opaqueOnly = render({red}, "opaque-only");
+    const auto maskedOnly = render({green}, "mask-only");
+    Check(Pixel(opaqueOnly).r > 150 && Pixel(opaqueOnly).g < 2 &&
+              Pixel(maskedOnly).g > 150 && Pixel(maskedOnly).r < 2,
+          "isolated opaque and alpha-masked controls render distinct surfaces");
+    Check(render({red, green}, "opaque-then-mask") == maskedOnly,
+          "coplanar alpha-masked surface retains precedence when opaque is submitted first");
+    Check(render({green, red}, "mask-then-opaque") == maskedOnly,
+          "coplanar alpha-masked surface retains precedence in reverse submission order");
+    Check(Near(Pixel(render({red, green}, "closer-mask", .01f)), Pixel(maskedOnly)),
+          "closer alpha-masked surface wins the depth test");
+    Check(render({red, green}, "cutout-mask", 0, .25f) == opaqueOnly,
+          "alpha-masked surface below its cutoff leaves the coplanar opaque surface visible");
+    r.SetMaterialBindings({});
+    r.DestroyMesh(mesh);
+    r.DestroyMaterial(red);
+    r.DestroyMaterial(green);
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -229,6 +280,7 @@ int main(int argc, char **argv) {
               r.Stats().drawCalls < immediateDraws,
           "mixed-material control exercises actual bounded instanced submission with all 64 instances");
     WriteRgbPng((out / "mixed.png").string(), Width, Height, batched);
+    CheckCoplanarMaterials(r, out);
     r.SetMaterialBindings({});
     for (auto material : materials)
         r.DestroyMaterial(material);

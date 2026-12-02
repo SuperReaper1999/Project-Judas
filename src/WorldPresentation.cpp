@@ -9,7 +9,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
+#include <deque>
 #include <optional>
+#include <tuple>
+#include <unordered_map>
 
 #include "CelestialGravity.h"
 #include "FirePresentation.h"
@@ -69,7 +72,34 @@ struct ShadowMeshBindings {
     std::vector<MaterialBinding> bindings;
     std::uint64_t resourceRevision = 0;
     std::optional<VisualBounds> demandBounds;
+    const std::vector<MaterialBinding>* shared = nullptr;
 };
+
+// Common scene instances of one mesh can share ready bindings for their
+// identical slots. Detect exact authored equivalence without serializing;
+// runtime overrides and named part overrides retain the per-object path.
+struct SharedMeshBindings {
+    const std::vector<MaterialSlot>& slots;
+    MeshHandle mesh;
+    std::uint64_t revision;
+    std::vector<MaterialBinding> bindings;
+};
+struct MeshPreparation {
+    std::vector<ShadowMeshBindings> objects;
+    std::unordered_map<unsigned, std::deque<SharedMeshBindings>> shared;
+};
+
+auto OverrideFields(const MaterialOverride& a) {
+    return std::tie(a.baseColor,a.metallic,a.roughness,a.emissiveIntensity,a.emissive,
+                    a.uvScale,a.uvOffset,a.alpha,a.alphaCutoff,a.normalStrength,
+                    a.occlusionStrength,a.doubleSided,a.textures);
+}
+bool EqualSlots(const std::vector<MaterialSlot>& a, const std::vector<MaterialSlot>& b) {
+    return a.size()==b.size()&&std::equal(a.begin(),a.end(),b.begin(),[](const auto& lhs,const auto& rhs){
+        return lhs.useSource==rhs.useSource&&lhs.asset==rhs.asset&&
+               OverrideFields(lhs.overrides)==OverrideFields(rhs.overrides);
+    });
+}
 
 bool ShadowBindingsReady(const std::vector<MaterialBinding>& bindings) {
     return std::all_of(bindings.begin(), bindings.end(), [](const MaterialBinding& binding) {
@@ -90,7 +120,7 @@ bool EntityRenderVisible(const RuntimeWorld& world,EntityId id){
 
 void DrawMeshOrPlaceholder(Renderer& r, ResourceManager* resources, const SceneRenderComponent& render,
                            const glm::vec3& position, const glm::quat& rotation, const glm::vec3& scale, float alpha, TextureHandle generated = {}, const std::vector<glm::mat4>* skin = nullptr,
-                           ShadowMeshBindings* prepared = nullptr) {
+                           ShadowMeshBindings* prepared = nullptr, MeshPreparation* preparation = nullptr) {
     r.SetMeshLodMultiplier(render.lodMultiplier);
     if(resources&&resources->VisualStreaming()&&r.AcceptsCurrentLayer()){
         // The cooked demand bound and sampled transform belong to the view's
@@ -106,35 +136,59 @@ void DrawMeshOrPlaceholder(Renderer& r, ResourceManager* resources, const SceneR
         if(!r.IsVisible(bounds))return;
         resources->DemandVisual(render.meshAsset);resources->DemandVisual(render.textureAsset);
     }
-    const auto draw = [&](MeshHandle mesh) {
+    const auto draw = [&](MeshHandle mesh, const std::vector<MaterialBinding>& bindings, bool stable = false) {
         const TextureHandle texture = render.textureCamera ? generated : (resources ? resources->TryGetTexture(render.textureAsset) : TextureHandle{});
-        r.DrawMesh(mesh, position, rotation, scale, texture, render.color, alpha*render.alpha,skin,&render.hiddenParts);
+        r.DrawMeshBound(mesh, position, rotation, scale, texture, render.color, alpha*render.alpha,
+                        skin,&render.hiddenParts,bindings,stable);
     };
     if (prepared && prepared->mesh.IsValid()) {
         // Visit the resource every chart and reuse only the same ready generation.
         const MeshHandle mesh = resources->TryGetMesh(render.meshAsset);
         if (mesh.id == prepared->mesh.id && mesh.generation == prepared->mesh.generation &&
             prepared->resourceRevision == r.ShadowResourceRevision()) {
-            r.SetMaterialBindings(prepared->bindings);
-            draw(mesh);
+            draw(mesh,prepared->shared?*prepared->shared:prepared->bindings,prepared->shared!=nullptr);
             return;
         }
         prepared->mesh = {};
         prepared->bindings.clear();
+        prepared->shared = nullptr;
+    }
+    const MeshHandle mesh = resources ? resources->TryGetMesh(render.meshAsset) : MeshHandle{};
+    std::deque<SharedMeshBindings>* group = nullptr;
+    const auto revision = r.ShadowResourceRevision();
+    if(prepared&&preparation&&mesh.IsValid()&&!render.materials.empty()&&
+       render.runtimeMaterials.empty()&&render.partMaterials.empty()&&MaterialOverrideEmpty(render.instanceOverrides)){
+        group=&preparation->shared[mesh.id];
+        for(const auto& entry:*group){
+            if(entry.mesh.generation!=mesh.generation||entry.revision!=revision||!EqualSlots(entry.slots,render.materials))
+                continue;
+            prepared->mesh=mesh;
+            prepared->resourceRevision=revision;
+            prepared->shared=&entry.bindings;
+            draw(mesh,entry.bindings,true);
+            return;
+        }
     }
     auto bindings = BuildRenderMaterialBindings(resources, render);
-    r.SetMaterialBindings(bindings);
-    const MeshHandle mesh = resources ? resources->TryGetMesh(render.meshAsset) : MeshHandle{};
     if (mesh.IsValid()) {
         if (prepared && ShadowBindingsReady(bindings)) {
             prepared->mesh = mesh;
-            prepared->bindings = std::move(bindings);
             prepared->resourceRevision = r.ShadowResourceRevision();
+            if(group&&group->size()<8){
+                group->push_back({render.materials,mesh,prepared->resourceRevision,std::move(bindings)});
+                prepared->shared=&group->back().bindings;
+                draw(mesh,*prepared->shared,true);
+                return;
+            }
+            prepared->bindings = std::move(bindings);
+            draw(mesh,prepared->bindings);
+        } else {
+            draw(mesh,bindings);
         }
-        draw(mesh);
         return;
     }
     if (!resources) return;  // headless: nothing to draw
+    r.SetMaterialBindings(bindings);
     const bool failed = resources->StateOf(render.meshAsset) == ResourceState::Failed;
     r.DrawBox(position, rotation, scale * 0.5f, failed ? kFailedPlaceholderColor : kLoadingPlaceholderColor, alpha);
 }
@@ -148,7 +202,7 @@ void DrawCompoundChild(Renderer& renderer,ResourceManager* resources,const Compo
 
 void DrawRenderable(Renderer& r, ResourceManager* resources, const SceneRenderComponent& render,
                     const glm::vec3& position, const glm::quat& rotation, const glm::vec3& scale, float alpha, TextureHandle generated = {},const std::vector<glm::mat4>* skin = nullptr, SceneObjectId identity = 0,
-                    ShadowMeshBindings* prepared = nullptr) {
+                    ShadowMeshBindings* prepared = nullptr, MeshPreparation* preparation = nullptr) {
     if(!render.visible)return;
     if(render.shape!=SceneShape::Mesh)r.SetMaterialBindings(BuildRenderMaterialBindings(resources,render));
     switch (render.shape) {
@@ -178,7 +232,7 @@ void DrawRenderable(Renderer& r, ResourceManager* resources, const SceneRenderCo
             r.DrawSphereTransformed(position,rotation,scale,render.radius,render.color,alpha*render.alpha,generated);
             break;
         case SceneShape::Mesh:
-            DrawMeshOrPlaceholder(r, resources, render, position, rotation, scale, alpha, generated,skin,prepared);
+            DrawMeshOrPlaceholder(r, resources, render, position, rotation, scale, alpha, generated,skin,prepared,preparation);
             break;
         case SceneShape::Compound:
         case SceneShape::ConvexHull:
@@ -228,7 +282,7 @@ using JudasRender::SampleObject;
 }
 
 static void DrawWorldGeometry(Renderer& r, const RuntimeWorld& world, float alpha, const WorldDrawOptions& options,
-                              PresentedObjects* objects, std::vector<ShadowMeshBindings>* prepared = nullptr) {
+                              PresentedObjects* objects, MeshPreparation* prepared = nullptr) {
     JUDAS_PROFILE_SCOPE("World culling and opaque submission");
     RendererProfileScope opaqueGPU(r, r.IsShadowPass() ? nullptr : "World opaque geometry");
     r.BeginMeshBatch();
@@ -246,9 +300,9 @@ static void DrawWorldGeometry(Renderer& r, const RuntimeWorld& world, float alph
         if(!InDecorativeRange(s.render,t.position,eye,quality.decorativeDistanceScale))continue;
         r.SetRenderLayer(layer);
         ShadowMeshBindings* reuse = prepared && s.render.shape == SceneShape::Mesh && !s.render.textureCamera
-                                  ? &(*prepared)[i] : nullptr;
+                                  ? &prepared->objects[i] : nullptr;
         DrawRenderable(r, world.Resources(), s.render, t.position, t.rotation, t.scale, 1.0f,
-                       world.CameraTexture(s.render.textureCamera), skin, s.id, reuse);
+                       world.CameraTexture(s.render.textureCamera), skin, s.id, reuse, prepared);
     }
     if (options.includeTerrain && world.HasPlanets()) {
         RendererProfileScope terrainGPU(r, r.IsShadowPass() ? nullptr : "Planet terrain");
@@ -288,9 +342,9 @@ static void DrawWorldGeometry(Renderer& r, const RuntimeWorld& world, float alph
             continue;
         }
         auto* reuse = prepared && v.render.shape == SceneShape::Mesh && !v.render.textureCamera
-                     ? &(*prepared)[statics.size() + i] : nullptr;
+                     ? &prepared->objects[statics.size() + i] : nullptr;
         DrawRenderable(r, world.Resources(), v.render, position, rotation, v.scale, 1.0f,
-                       world.CameraTexture(v.render.textureCamera), skin, v.id, reuse);
+                       world.CameraTexture(v.render.textureCamera), skin, v.id, reuse, prepared);
     }
 
     r.SetMaterialBindings({});
@@ -512,6 +566,8 @@ void RenderWorldFrame(Renderer& renderer, int width, int height, const RuntimeWo
     presentedObjects.statics.resize(world.StaticRenderables().size());
     presentedObjects.dynamics.resize(world.DynamicBodies().size());
     std::optional<JudasLighting::ShadowScene> shadowScene;
+    MeshPreparation prepared;
+    auto preparedMeshes = [&]() { return prepared.objects.empty() ? nullptr : &prepared; };
     auto unshadowedLightPass = [&]() {
         renderer.SetDirectionalCascadeCount(0);
         renderer.SetDynamicLights(lights);
@@ -522,16 +578,15 @@ void RenderWorldFrame(Renderer& renderer, int width, int height, const RuntimeWo
             return;
         }
         const bool reuse = settings.sunEnabled && world.Resources();
-        // One view's chart production borrows bindings from one presentation sample.
-        // Culling, LOD and actual submissions still belong to each chart.
-        std::vector<ShadowMeshBindings> prepared;
+        // This sample's views borrow the same immutable inputs. Each view
+        // still resolves camera textures, frustum membership and mesh LOD.
         JudasLighting::PrepareRuntimeShadows(renderer,settings,lights,world.HasRuntimeLandscapes(),
             [&]() -> const JudasLighting::ShadowScene& {
                 if(!shadowScene)shadowScene.emplace(JudasLighting::RuntimeShadowScene(world,alpha,&presentedObjects));
                 return *shadowScene;
             },[&]{
-            if (reuse && prepared.empty())
-                prepared.resize(world.StaticRenderables().size() + world.DynamicBodies().size());
+            if (reuse && prepared.objects.empty())
+                prepared.objects.resize(world.StaticRenderables().size() + world.DynamicBodies().size());
             DrawWorldGeometry(renderer,world,alpha,WorldDrawOptions{},&presentedObjects,reuse ? &prepared : nullptr);
         });
     };
@@ -585,7 +640,7 @@ void RenderWorldFrame(Renderer& renderer, int width, int height, const RuntimeWo
                 unshadowedLightPass();
             }
             renderer.SetBasicWaterVolumes(waterVolumes);
-            DrawWorldGeometry(renderer, world, alpha, WorldDrawOptions{}, &presentedObjects);
+            DrawWorldGeometry(renderer, world, alpha, WorldDrawOptions{}, &presentedObjects, preparedMeshes());
             DrawWorldTransparents(renderer, world, alpha);
             renderer.DrawWeather(true);
             renderer.EndRenderTarget(); if (!graphicsWarmup) ++camera.updates;
@@ -607,7 +662,7 @@ void RenderWorldFrame(Renderer& renderer, int width, int height, const RuntimeWo
             world.PrepareWeather(renderer,world.Settings().worldOrigin+glm::dvec3(pose.position),p.id|(uint64_t(1)<<63));
             renderer.SetRenderMask(p.renderMask);lightPass();
             renderer.SetBasicWaterVolumes(waterVolumes);
-            DrawWorldGeometry(renderer,world,alpha,WorldDrawOptions{true,gameInterest&&!observer}, &presentedObjects);DrawWorldTransparents(renderer,world,alpha);renderer.DrawWeather(true);renderer.EndRenderTarget();
+            DrawWorldGeometry(renderer,world,alpha,WorldDrawOptions{true,gameInterest&&!observer}, &presentedObjects, preparedMeshes());DrawWorldTransparents(renderer,world,alpha);renderer.DrawWeather(true);renderer.EndRenderTarget();
         }
         if(destination&&!renderer.BeginRenderTarget(*destination))return;
         renderer.ClearWeather();renderer.BeginFrame(width,height);renderer.EndFrame();renderer.BeginUIFrame(width,height);
@@ -636,7 +691,7 @@ void RenderWorldFrame(Renderer& renderer, int width, int height, const RuntimeWo
     renderer.SetRenderMask(settings.mainCameraRenderMask);
     lightPass();
     renderer.SetBasicWaterVolumes(waterVolumes);
-    DrawWorldGeometry(renderer, world, alpha, WorldDrawOptions{true,gameInterest&&!observer}, &presentedObjects);
+    DrawWorldGeometry(renderer, world, alpha, WorldDrawOptions{true,gameInterest&&!observer}, &presentedObjects, preparedMeshes());
     DrawWorldTransparents(renderer, world, alpha);
     renderer.DrawWeather();
     renderer.EndFrame();

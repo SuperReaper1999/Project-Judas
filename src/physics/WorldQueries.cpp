@@ -237,21 +237,40 @@ ShapeSweepHit PhysicsWorld::SweepCapsuleMotion(
                        [&](unsigned slot) {
                            if (filter && !m_impl->MatchesQuery(slot, *filter))
                                return true;
-                           if (!m_impl->bodies[slot].enabled ||
-                               (m_impl->bodies[slot].sensor && (!filter || bilateralFilter)))
-                               return true;
                            const auto &b = m_impl->bodies[slot];
+                           // The distance evaluator cannot use any of these
+                           // bodies. Keep their exclusion out of its hot loop.
+                           if (!b.enabled || b.sensor || b.queryOnly)
+                               return true;
                            return bilateralFilter &&
                                   !CollisionPermitted(collisionLayer, collisionMask,
                                                       b.collisionLayer, b.collisionMask);
                        }),
         candidates.end());
+    if (candidates.empty()) return result;
+    const bool interpolateBody = interpolateDynamicBodyMotion &&
+        std::any_of(candidates.begin(), candidates.end(), [&](unsigned slot) {
+            return m_impl->bodies[slot].HasMotion();
+        });
+    glm::vec3 previousCenter(0);
+    float previousAlpha = 0;
+    std::optional<ClosestBodyResult> previousResult;
     auto evaluateAt = [&](float t) {
         const glm::vec3 center = fromCenter + displacement * t;
-        const auto [segA, segB] = worldSegmentAt(center);
         const float bodyMotionAlpha = glm::mix(bodyMotionStart, bodyMotionEnd, t);
-        return m_impl->ClosestBodyToCapsule(candidates, segA, segB, capsuleRadius, bodyMotionAlpha,
-                                            interpolateDynamicBodyMotion);
+        // At world-space float precision, distinct bracket times can map to
+        // the same capsule centre. Reuse only when every sampled body pose is
+        // also identical; the bracket and its returned time are unchanged.
+        if (previousResult && previousCenter==center &&
+            (!interpolateBody || previousAlpha==bodyMotionAlpha))
+            return *previousResult;
+        const auto [segA, segB] = worldSegmentAt(center);
+        const auto sample = m_impl->ClosestBodyToCapsule(candidates, segA, segB, capsuleRadius,
+                                                        bodyMotionAlpha, interpolateDynamicBodyMotion);
+        previousCenter = center;
+        previousAlpha = bodyMotionAlpha;
+        previousResult = sample;
+        return sample;
     };
 
     // Already touching/overlapping at the very start of the sweep — report

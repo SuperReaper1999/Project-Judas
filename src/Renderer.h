@@ -281,6 +281,10 @@ public:
     void DrawMesh(MeshHandle mesh, const glm::vec3& position, const glm::quat& rotation,
                   const glm::vec3& scale, TextureHandle texture, const glm::vec3& tintColor,
                   float alpha = 1.0f,const std::vector<glm::mat4>* skin = nullptr,const std::vector<std::string>* hiddenParts=nullptr);
+    void DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const glm::quat& rotation,
+                       const glm::vec3& scale, TextureHandle texture, const glm::vec3& tintColor,
+                       float alpha, const std::vector<glm::mat4>* skin, const std::vector<std::string>* hiddenParts,
+                       const std::vector<MaterialBinding>& bindings, bool bindingsStable = false);
 
     // Draws a box mesh: `halfExtents` sets its size along each axis (the
     // local unit cube is scaled by 2*halfExtents), `rotation` its
@@ -660,7 +664,8 @@ private:
                           const std::vector<glm::mat4>& palette,TextureHandle,const glm::vec3& tint,float alpha,
                           const std::vector<std::string>* hiddenParts,MaterialAt&&,BindingAt&&,AlphaAt&&);
     unsigned m_activeInstances=0,m_activeBatchLod=0;bool m_activeBatchReversed=false;float m_meshLodMultiplier=1;
-    void QueueMeshInstance(MeshHandle,TextureHandle,const glm::mat4&,glm::vec4,unsigned lod);
+    void QueueMeshInstance(MeshHandle,TextureHandle,const glm::mat4&,glm::vec4,unsigned lod,
+                           float shadowAlpha, const std::vector<MaterialBinding>&, bool bindingsStable);
 
     GLint m_shadowSavedFramebuffer=0;glm::ivec4 m_shadowSavedViewport{0};
     CategoryMask m_renderMask=kAllCategories;

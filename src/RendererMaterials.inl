@@ -126,8 +126,41 @@ void Renderer::BindMaterial(const GpuMaterial* gpu, const MaterialBinding& bindi
           binding.overrides.doubleSided.value_or(gpu&&gpu->definition.doubleSided));
   return;
  }
- MaterialDefinition legacy; legacy.model=MaterialModel::Legacy;
- auto m=ApplyMaterialOverride(gpu?gpu->definition:legacy,binding.overrides);
+ static const auto legacy=[] {
+  MaterialDefinition material;
+  material.model=MaterialModel::Legacy;
+  return material;
+ }();
+ const auto& authored=gpu?gpu->definition:legacy;
+ auto mapTexture=[&](unsigned index){return binding.textureOverrides[index]?binding.textures[index]:(gpu?gpu->textures[index]:TextureHandle{});};
+ auto base=binding.textureOverrides[0]?binding.textures[0]:(generated.IsValid()?generated:mapTexture(0));
+ const auto bindBase=[&](bool anisotropic) {
+  if(m_activeTarget.IsValid()&&base.IsValid()&&base.id==RenderTargetTexture(m_activeTarget).id){base={};++m_stats.feedbackFallbacks;}
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D,ResolveTexture(base));
+  glBindSampler(0,gpu&&(binding.textureOverrides[0]||!generated.IsValid())?
+       MaterialMapSampler(gpu,0,base,anisotropic&&!binding.textureOverrides[0]):0);
+ };
+ if(shadow){
+  const auto& o=binding.overrides;
+  const auto& map=authored.maps[0];
+  const glm::vec4 mapTransform(map.scale,map.offset);
+  const glm::vec4 uv(o.uvScale.value_or(authored.uvScale),o.uvOffset.value_or(authored.uvOffset));
+  JudasRender::MaterialUniformBatch uniforms;
+  uniforms.Int("uAlphaMode",int(o.alpha.value_or(authored.alpha)));
+  uniforms.Float("uAlphaCutoff",o.alphaCutoff.value_or(authored.alphaCutoff));
+  uniforms.Int("uFlipV",authored.flipV);
+  uniforms.Vec4("uUVTransform",glm::value_ptr(uv));
+  uniforms.Int("uMapUVSet[0]",map.uvSet);
+  uniforms.Vec4("uMapUVTransform[0]",glm::value_ptr(mapTransform));
+  uniforms.Float("uMapUVRotation[0]",map.rotation);
+  uniforms.Int("uTexture",0);
+  uniforms.Float("uAlphaFactor",o.baseColor.value_or(authored.baseColor).a*alpha);
+  bindBase(false);
+  publish(uniforms,authored.model,o.doubleSided.value_or(authored.doubleSided));
+  return;
+ }
+ auto m=ApplyMaterialOverride(authored,binding.overrides);
  JudasRender::MaterialUniformBatch uniforms;
  uniforms.Int("uAlphaMode",int(m.alpha));
  uniforms.Float("uAlphaCutoff",m.alphaCutoff);
@@ -143,23 +176,13 @@ void Renderer::BindMaterial(const GpuMaterial* gpu, const MaterialBinding& bindi
   uniforms.Vec4(uvTransforms[i],glm::value_ptr(transform));
   uniforms.Float(uvRotations[i],map.rotation);
  }
- auto mapTexture=[&](unsigned index){return binding.textureOverrides[index]?binding.textures[index]:(gpu?gpu->textures[index]:TextureHandle{});};
- TextureHandle base=binding.textureOverrides[0]?binding.textures[0]:(generated.IsValid()?generated:mapTexture(0));
- if(!shadow&&m.model!=MaterialModel::Legacy)base=ColourTexture(base);
+ if(m.model!=MaterialModel::Legacy)base=ColourTexture(base);
  // Resolve colour views before binding unit zero: an owner-thread upload can
  // temporarily change texture state. Texture/sampler binding is never cached.
  auto emissionTexture=mapTexture(4);
- if(!shadow&&m.model!=MaterialModel::Legacy)emissionTexture=ColourTexture(emissionTexture);
- if(m_activeTarget.IsValid()&&base.IsValid()&&base.id==RenderTargetTexture(m_activeTarget).id){base={};++m_stats.feedbackFallbacks;}
- glActiveTexture(GL_TEXTURE0);
- glBindTexture(GL_TEXTURE_2D,ResolveTexture(base));
- const bool anisotropic=!shadow&&m.alpha==MaterialAlpha::Opaque;
- glBindSampler(0,gpu&&(binding.textureOverrides[0]||!generated.IsValid())?
-     MaterialMapSampler(gpu,0,base,anisotropic&&!binding.textureOverrides[0]):0);
- if(shadow){
-  uniforms.Int("uTexture",0);
-  uniforms.Float("uAlphaFactor",m.baseColor.a*alpha);
- } else {
+ if(m.model!=MaterialModel::Legacy)emissionTexture=ColourTexture(emissionTexture);
+ const bool anisotropic=m.alpha==MaterialAlpha::Opaque;
+ bindBase(anisotropic);
   uniforms.Int("uMaterialModel",int(m.model));
   uniforms.Int("uHairShading",binding.hairShading);
   uniforms.Int("uModern",m_linearRendering);
@@ -189,7 +212,6 @@ void Renderer::BindMaterial(const GpuMaterial* gpu, const MaterialBinding& bindi
    glActiveTexture(GL_TEXTURE0+9+i); glBindTexture(GL_TEXTURE_2D,textures[i]); glBindSampler(9+i,0);
    uniforms.Int(envNames[i],int(9+i));
   }
- }
  publish(uniforms,m.model,m.doubleSided);
 }
 void Renderer::FlushMaterialBlends(){

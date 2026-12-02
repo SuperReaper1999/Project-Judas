@@ -879,12 +879,11 @@ void ResourceManager::DemandVisual(const AssetId &id) {
     auto *a = m_assets ? m_assets->Find(id) : nullptr;
     if (!a)
         return;
-    auto &e = m_entries[id];
-    e.visualDemand = m_visualFrame;
-    if (a->type == AssetType::Mesh)
-        RequestMesh(id);
-    else if (a->type == AssetType::Texture)
-        RequestTexture(id);
+    // Begin already returns the same indexed entry and records its use.
+    // The frame tag is read later, when the streaming budget is enforced.
+    auto& entry = (a->type==AssetType::Mesh || a->type==AssetType::Texture)
+        ? Begin(id,a->type,JobPriority::Normal) : m_entries[id];
+    entry.visualDemand=m_visualFrame;
 }
 void ResourceManager::RefreshResidentBytes() {
     m_stats.bytesResident = 0;
