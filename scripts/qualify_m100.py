@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -56,10 +57,13 @@ def main():
     run('build',['cmake','--build',a.build,'--config',a.configuration,'--parallel',str(a.jobs),'--target','judas',*targets])
     build=a.build/a.configuration if os.name=='nt' and (a.build/a.configuration).is_dir() else a.build
     identity=json.loads(subprocess.check_output([str(build/('judas.exe' if os.name=='nt' else 'judas')), '--build-info-json'],text=True))
-    if a.require_alpha_v2 and any(identity.get(key) != value for key,value in {
-            'version':'2.0.0-alpha.1','maturity':'alpha','release_name':'Judas Engine Alpha v2.0.0',
-            'channel':'Alpha','configuration':'Release','platform':'Linux','source_dirty':False,'vulkan':True}.items()):
-        raise ValueError('Alpha V2 qualification requires a clean dual-backend Linux Release build')
+    if a.require_alpha_v2:
+        source = json.loads((ROOT/'engine-version.json').read_text())
+        if (source['maturity'] != 'alpha' or not re.fullmatch(r'2\.[0-9]+\.[0-9]+-alpha\.[0-9]+', source['version']) or
+            any(identity.get(key) != value for key, value in {
+                'version':source['version'],'maturity':'alpha','release_name':source['release_name'],
+                'channel':'Alpha','configuration':'Release','platform':'Linux','source_dirty':False,'vulkan':True}.items())):
+            raise ValueError('Alpha V2 qualification requires a clean dual-backend Linux Release build matching engine-version.json')
     native=[sys.executable,ROOT/'scripts/prealpha_validate.py','--build-dir',build,'--output',output/'gates','--timeout','180','--expected-channel',identity['channel']]
     for test in tests:native+=['--test',test['name']]
     run('native-gates',native)

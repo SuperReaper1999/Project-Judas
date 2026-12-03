@@ -4,8 +4,8 @@ A C++ engine, desktop editor and matching JudasJS SDK for 2D/3D games. Game rule
 belong to project scripts; shared native systems own simulation, assets and delivery.
 
 <!-- judas-release-status:start -->
-Source identity is **Judas Engine Alpha v2.0.0** (`2.0.0-alpha.1`).
-[Source notes](docs/ALPHA_V2_0_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
+Source identity is **Judas Engine Alpha v2.1.0** (`2.1.0-alpha.1`).
+[Source notes](docs/ALPHA_V2_1_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
 [Support boundaries](docs/ALPHA_SUPPORT_MATRIX.md).
 
 Source identity and publication are separate. The

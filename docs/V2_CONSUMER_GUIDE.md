@@ -1,11 +1,9 @@
 # Local Alpha V2 SDK: consumer guide
 
-The local **Judas Engine Alpha v2.0.0** SDK uses SemVer
-`2.0.0-alpha.1` and the **Experimental** build channel. It combines Scripting,
-Editor, Renderer and Particles V2 for project testing. It is not a published
-Alpha release or a claim of combined human acceptance. The
-[publication receipt](RELEASE_STATUS.json) describes the separately published
-version; do not change it to describe this local SDK.
+Use the SDK's build identity to identify its engine version and channel.
+The [publication receipt](RELEASE_STATUS.json) records the separately published
+version. A local Experimental or Alpha candidate does not imply publication
+or human acceptance.
 
 ## Start with the installed SDK
 
