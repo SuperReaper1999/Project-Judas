@@ -1,6 +1,6 @@
 # Platformers, action adventures and tile RPGs
 
-Experimental v1.1.0 qualification notes. These are reusable primitives and examples,
+These are reusable native 2D primitives and examples,
 not a built-in Mario, Zelda or Pokémon framework. Gameplay, damage, parties,
 quests and progression remain project-owned JavaScript.
 

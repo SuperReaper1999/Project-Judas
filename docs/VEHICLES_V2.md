@@ -1,6 +1,11 @@
 # Vehicles / Wheels V2
 
-Experimental implementation; automated and human qualification are reported separately in `VEHICLES_V2_QUALIFICATION.md`. MK2 remains the only rigid-body solver. Vehicles are ordinary editable entities, wheels and mechanical graphs; there is no required vehicle-controller component or four-wheel layout.
+Wheels and powertrains are part of the native runtime. See the
+[qualification matrix](DEVELOPMENT_READINESS.md) and
+[platform support matrix](ALPHA_SUPPORT_MATRIX.md) for the scope of release
+claims. MK2 remains the only rigid-body solver. Vehicles are ordinary editable
+entities, wheels and mechanical graphs; there is no required vehicle-controller
+component or four-wheel layout.
 
 ## Create and drive
 
@@ -24,7 +29,11 @@ The editable example is `projects/vehicle_v2_workshop/Vehicle_V2_Workshop.judasp
 | Editor vehicle creation / component Inspector | Presets, editable components, live telemetry and debug overlays |
 | Game scripts | Inputs, gear-selection policy, cameras, entry/exit, fuel, damage rules and gameplay |
 
-The current rigid-part attachment interface is retained for existing material/fracture users. Future deformation can update the physical mount/body mapping without becoming a second vehicle pose authority. Structural crash deformation is not implemented here.
+Wheels and powertrain links can reference physical carriers in an authored
+fracturing or connected section assembly. See
+[deformable authoring](DEFORMABLES_V2_AUTHORING.md#connected-vehicle-hulls).
+The wheel system does not implement continuous same-impact deformation of a
+single chassis collider.
 
 ## Contact and suspension
 
@@ -54,7 +63,7 @@ trailer axles scrub strongly in turns; use a steerable bogie if that layout is n
 Real jackknifing remains possible under excessive reversing or insufficient grip;
 no artificial articulation limit or anti-jackknife rotation lock is applied.
 
-See [towing correction and qualification](VEHICLES_V2.md).
+The [Vehicle V2 Workshop](../projects/vehicle_v2_workshop/README.md) provides the editable towing example.
 
 ## Tyres, drive and sleep
 
@@ -76,6 +85,6 @@ Powertrain `.settings`, `.state` and `.set({sources,links,brakes})` remain autho
 
 Modern SaveService participants preserve authored settings, commands, chassis state, wheel spin/phase and actual powertrain momentum. Geometry contacts, solver lambdas and support caches are derived and rebuilt. A true writer/reader process test compares the resumed driven trajectory, wheel phase and rotor momentum against uninterrupted execution. Ordinary entity/reference ownership supplies streaming dependencies; origin shifts preserve local physics/visual relationships.
 
-The implementation has no new graphics-backend dependency. Qualification on Linux does not certify Windows, Android, browser hardware or cross-platform bit-identical determinism. Consult the qualification record for executed platforms.
+The implementation has no new graphics-backend dependency. Qualification on Linux does not certify Windows, Android, browser hardware or cross-platform bit-identical determinism. Consult [development readiness](DEVELOPMENT_READINESS.md) for executed platforms.
 
-Deliberately deferred: motorcycle balancing, full wheel gyroscopic transport, traction/stability aids, native vehicle replication, deformable tyres and detailed crash deformation. Reusable joints support trailers and articulation; heavy-machine tracks/hydraulics and aviation/boat dynamics are separate capabilities, not automatically provided by wheel presets.
+Deliberately deferred: motorcycle balancing, full wheel gyroscopic transport, traction/stability aids, native vehicle replication, deformable tyres and continuous deforming single-chassis crash response. Reusable joints support trailers and articulation; heavy-machine tracks/hydraulics and aviation/boat dynamics are separate capabilities, not automatically provided by wheel presets.

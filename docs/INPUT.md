@@ -6,8 +6,10 @@ are explicit; a synthetic test is not a controller or keyboard/IME trial.
 
 ## Boundary and semantics
 
-Window owns SDL events and one active SDL game controller. InputSystem owns
-portable raw control values, project mappings and logical state. Gameplay queries
+Window adapts SDL events. The default global route selects one SDL game
+controller; optional [local-player routing](LOCAL_MULTIPLAYER.md) can assign
+additional devices and distinct player input maps. InputSystem owns portable raw
+control values, project mappings and logical state. Gameplay queries
 named actions/axes, not SDL codes. Existing Window Action/Consume wrappers remain
 compatibility adapters for current consumers and historical harnesses; their real
 path resolves named inputs. Historical scripted injection remains labelled tooling.
@@ -37,7 +39,7 @@ is an unscaled relative delta. Secondary cameras do not tick input separately.
 `input-map` field with its own version 1 payload: entry count, quoted name,
 action/axis flag, binding count, then quoted control/scale/deadzone triplets.
 Old projects without the field get explicit defaults; Save writes the full map.
-New projects and both shipped projects store real bindings. Unsupported input-map
+New projects and bundled examples can store explicit bindings. Unsupported input-map
 versions, duplicate names and malformed numeric fields fail before changing Project.
 No scene/save fingerprint schema changes: these bindings are project configuration,
 not authored scene physics or runtime deltas. Scene changes keep the project map.
@@ -73,10 +75,16 @@ Escape pause, arrows/Enter menu navigation. Left stick moves, right stick looks,
 South jumps/activates, West interacts, Start pauses, D-pad navigates. Mouse capture
 continues to belong to gameplay/editor state; uncaptured mouse motion does not look.
 
-The first available SDL-compatible controller is active; it is retained until
-removed, then the first remaining one is selected. Disconnect clears pad/stick
-state. Focus loss clears inputs; editor keyboard capture suppresses gamepad input
-as well. No multiplayer assignment, haptics, Steam Input, touch, replay or macros.
+On the global route, the first available SDL-compatible controller is active
+until removed, then the first remaining one is selected. Disconnect clears its
+pad/stick state. Focus loss clears inputs; editor keyboard capture suppresses
+gamepad input as well.
+
+For multiple local players, see [device assignment and touch regions](LOCAL_MULTIPLAYER.md).
+The [JudasJS input reference](judasjs/input.md) covers touch observations and
+capability-gated gamepad and Android handset vibration. These are not blanket
+hardware qualification. There is no native Steam Input integration or general
+gameplay input recording/replay or macro system; the test harness is separate.
 
 ## Human input checklist
 
@@ -86,5 +94,6 @@ as well. No multiplayer assignment, haptics, Steam Input, touch, replay or macro
 4. If hardware is available: controller movement/look/action work and stick center is quiet.
 
 Automated tests exercise actual SDL event/controller adapters, including a tiny
-SDL virtual controller. This is not human hardware acceptance. See evidence under
-`docs/evidence/m35/` for executed counts, measurements and exact source fingerprints.
+SDL virtual controller. Synthetic input and vibration checks do not qualify
+physical devices. See the [test harness](TEST_HARNESS.md) and
+[qualification matrix](DEVELOPMENT_READINESS.md).

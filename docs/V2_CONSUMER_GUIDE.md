@@ -1,9 +1,11 @@
 # Local Alpha V2 SDK: consumer guide
 
 Use the SDK's build identity to identify its engine version and channel.
-The [publication receipt](RELEASE_STATUS.json) records the separately published
-version. A local Experimental or Alpha candidate does not imply publication
-or human acceptance.
+The [publication receipt](RELEASE_STATUS.json) is a dated record and can name an
+earlier version. For newer published packages, check
+[GitHub Releases](https://github.com/SuperReaper1999/Project-Judas/releases).
+A local candidate does not establish publication or human acceptance. Alpha is
+a build designation; Experimental is the development branch.
 
 ## Start with the installed SDK
 

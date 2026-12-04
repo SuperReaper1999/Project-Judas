@@ -14,6 +14,8 @@ Choose a task below. Each feature has one practical/native contract and, where
 scriptable, an exact JudasJS reference. The [qualification matrix](DEVELOPMENT_READINESS.md)
 owns tested configurations; guide contents alone do not certify every platform.
 
+For a release-wide overview, start with the [feature index](FEATURES.md).
+
 ## Create, author and deliver
 
 - [First project](FIRST_PROJECT.md), [editor](EDITOR_GUIDE.md), [2D quick start](2D_QUICKSTART.md), [traversal](2D_TRAVERSAL.md).
@@ -52,7 +54,7 @@ owns tested configurations; guide contents alone do not certify every platform.
 - [Build identity](BUILD_RELEASES.md), [CI](CI.md), [test harness](TEST_HARNESS.md), [profiler/GPU diagnostics](PROFILER.md), [physical event debugger](PHYSICS_EVENT_DEBUGGER.md), [whole-application performance](WHOLE_ENGINE_PERFORMANCE.md).
 - [Linux reference userland](LINUX_BASELINE_BUILD.md), [Unsupported Windows build notes](WINDOWS.md), [MinGW cross-build notes](WINDOWS_CROSS_BUILD.md), [Android](ANDROID.md), [browser](BROWSER_SUPPORT.md).
 - [Supported scope](ALPHA_SUPPORT_MATRIX.md), [qualified baseline](DEVELOPMENT_READINESS.md), [known limitations](CURRENT_FINDINGS.md), [intentional compatibility breaks](V2_BREAKING_CHANGES.md).
-- [Versioning](VERSIONING.md), [release procedure](RELEASING.md), [current source notes](ALPHA_V2_0_0_NOTES.md), [storage](WORKSPACE_STORAGE.md), [documentation maintenance](DOCUMENTATION_MAINTENANCE.md).
+- [Versioning](VERSIONING.md), [release procedure](RELEASING.md), [v2.1.0 source notes](ALPHA_V2_1_0_NOTES.md), [v2.0.0 notes (historical)](ALPHA_V2_0_0_NOTES.md), [storage](WORKSPACE_STORAGE.md), [documentation maintenance](DOCUMENTATION_MAINTENANCE.md).
 
 Source links/native fixtures require the matching source checkout; not every
 source example is bundled in an SDK. Keep legal notices and asset provenance with

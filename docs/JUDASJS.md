@@ -16,7 +16,14 @@ For editor completion, copy [judas.d.ts](judas.d.ts) into your project and follo
 [IDE setup](judasjs/practices.md). Judas remains JavaScript; TypeScript, npm and
 Node are optional developer tools and are not part of the game runtime.
 
-Experimental native 2D Stages 1–4: [sprites, orthographic cameras and editor templates](judasjs/sprites-2d.md). [Native planar physics and editable player presets](judasjs/physics-2d.md) are also available, with [sprite sheets, frame animation and events](judasjs/sprite-animation.md). The [tilemap painter](judasjs/tilemaps-2d.md) adds layered grid authoring with real collision. A [complete fresh-project workflow](2D_QUICKSTART.md) is exercised by the editable Beacon Grove game. See the [platformer/action-adventure/tile-RPG guide](judasjs/2d-genres.md) for parallax, sword queries, height/sorting and explicit feature limits. This is development toward v1.1.0, not a published release.
+The Linux SDK includes native 2D authoring and runtime primitives:
+[sprites and orthographic cameras](judasjs/sprites-2d.md),
+[planar physics and editable player presets](judasjs/physics-2d.md),
+[sprite sheets and frame events](judasjs/sprite-animation.md), and
+[layered tilemaps with collision](judasjs/tilemaps-2d.md). Start with the
+[2D quick start](2D_QUICKSTART.md) and its editable Beacon Grove example.
+The [genre guide](judasjs/2d-genres.md) explains reusable techniques and limits,
+not built-in game rules.
 
 ## Find an API
 
@@ -48,7 +55,7 @@ Experimental native 2D Stages 1–4: [sprites, orthographic cameras and editor t
 Capabilities have explicit composition limits. Origin shifting, region suspension,
 modern saves and online replication support different subsets; a method's existence
 is not proof that every component combination is supported. Consult each subsystem
-page and the [current Pre-Alpha support/issue guide](DEVELOPMENT_READINESS.md).
+page and the [current qualification and issue guide](DEVELOPMENT_READINESS.md).
 
 ## Authority, verification and history
 

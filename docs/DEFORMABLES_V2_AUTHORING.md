@@ -1,12 +1,15 @@
 # Authoring Deformables V2
 
-**Model-fidelity follow-up:** [current causes, corrections and visual limits](MODEL_IMPORT.md) supersedes the earlier intact-model material comparison. Stages 1–4 are human accepted at Experimental `69677c8c`.
+The native runtime supports physical sections, finite material connections and
+independently simulated panels. Read the [model import guide](MODEL_IMPORT.md)
+for material fidelity, and the [qualification matrix](DEVELOPMENT_READINESS.md)
+and [support matrix](ALPHA_SUPPORT_MATRIX.md) for tested workloads and platforms.
 
-Stages 1–4 are implemented and human accepted on Experimental at `69677c8c`.
-The separately authorised post-acceptance performance pass awaits its own review. See the
-[qualification handover](DEVELOPMENT_READINESS.md) for the exact automated
-scope and CI evidence. This is an unsupported V2 source preview, not a published
-SDK upgrade.
+Historical acceptance of Deformables V2 Stages 1–4 was recorded at
+[`69677c8c`](https://github.com/SuperReaper1999/Project-Judas/commit/69677c8c).
+The separate performance acceptance was recorded at
+[`f0990a9e`](https://github.com/SuperReaper1999/Project-Judas/commit/f0990a9e).
+Neither receipt qualifies every vehicle, workload or deformation model.
 
 ## Choose the physical representation
 
@@ -20,7 +23,10 @@ SDK upgrade.
   plastic connections. Sections carry collision, mass, momentum, wheel mounts and
   drivetrain connectivity. There is no hidden undeformed chassis beneath them.
   A detailed exterior follows these physical frames; independent panels supply
-  local bends that coarse rigid sections cannot represent.
+  local bends that coarse rigid sections cannot represent. A connected frame is
+  a graph of physical section bodies, not one continuously deforming collider.
+  Continuous single-chassis crumpling coupled to the impact that causes it is
+  not part of the shipped contract.
 
 ## Create a new object in the editor
 

@@ -1,6 +1,6 @@
 # Sprite sheets and frame animation
 
-Stage 3 on Experimental. Native frame animation shares the ordinary scene,
+Native frame animation shares the ordinary scene,
 renderer, resources and fixed-step lifecycle. It does not use a hidden skeleton.
 
 Right-click a tracked image in **Assets → Create/edit sprite sheet**, or open a
@@ -90,7 +90,7 @@ provide sprite playback continuation; use modern save slots.
 Bounds: 4096 frames, 256 clips, 4096 entries per clip, 1024 authored markers,
 4 MiB JSON, frame durations 0.0001..3600 s, clip duration at most one day,
 finite speed within ±100 and absolute playback time ≤1e9 s. JSON nesting is bounded.
-Sprite sheets in mod packages are explicitly unsupported in this initial stage;
-base-project assets, prefabs, scene changes, streaming and ordinary exports work.
-Tilemaps/animated tiles belong to the next stage. Windows/Android qualification
-is separate from the Stage 3 Linux checks. Main/release versions remain unchanged.
+Sprite sheets in mod packages are unsupported; base-project assets, prefabs,
+scene changes, streaming and ordinary exports work. See
+[tilemap authoring](tilemaps-2d.md) for grid assets and the
+[platform support matrix](../ALPHA_SUPPORT_MATRIX.md) for delivery boundaries.

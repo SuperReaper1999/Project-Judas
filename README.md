@@ -19,7 +19,7 @@ Check the release page for subsequently published packages.
 - [Make a 2D game](docs/2D_QUICKSTART.md), or follow [SDK terrain/navigation authoring](docs/SDK_AUTHORING.md).
 - Find exact [JudasJS APIs](docs/JUDASJS.md), [types](docs/judas.d.ts) and [examples](docs/judasjs/cookbook.md).
 - Read [V2 architecture](docs/ARCHITECTURE.md), [supported boundaries](docs/ALPHA_SUPPORT_MATRIX.md) and the [qualified development baseline](docs/DEVELOPMENT_READINESS.md).
-- Browse the [documentation index](docs/README.md) for subsystem and developer workflows.
+- Browse the [feature index](docs/FEATURES.md) for release capabilities and limits, or the [documentation index](docs/README.md) for developer workflows.
 
 ## Build and test
 

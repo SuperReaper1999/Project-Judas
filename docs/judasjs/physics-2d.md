@@ -1,4 +1,4 @@
-# Native planar physics (Experimental Stage 2)
+# Native planar physics
 
 A native 2D body uses MK2's existing world, time step, handles, broadphase,
 contact solver, CCD and joint ownership. It has two translational degrees of

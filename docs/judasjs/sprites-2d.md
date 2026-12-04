@@ -1,16 +1,16 @@
-# Native sprites and 2D cameras — Stage 1
+# Native sprites and 2D cameras
 
-Experimental development toward v1.1.0; this is not a published v1.1.0 release.
 Sprites share Judas's scene, renderer, resources, prefabs and persistence. They do
-not create bodies. Native planar collision/controllers, tilemaps and animation
-tracks are later stages. Existing perspective projects keep their defaults.
+not create bodies: add [planar physics](physics-2d.md) for physical objects or
+[tilemaps](tilemaps-2d.md) for grid collision. Existing perspective projects keep
+their defaults.
 
 ## Start in the editor
 
 File → New project → **New 2D game – top-down** or **side-view**. Both create an
 ordinary `Assets/game.js`, original `explorer.png`, authored HUD and editable
-scene. Current Stage 2 templates use [native planar physics](physics-2d.md); the side-view starter supports jumping. The preserved Stage 1 sprite-only example has no jumping
-or collision yet. The toolbar **2D view** switches to XY orthographic editing;
+scene. These templates use [native planar physics](physics-2d.md); the side-view
+starter supports jumping. The toolbar **2D view** switches to XY orthographic editing;
 middle-drag pans, wheel zooms, F frames selection. Switch back to 3D at any time.
 Project Settings → General stores the default editor view. This never enables
 or disables a runtime subsystem.
@@ -97,4 +97,4 @@ explicitly before switching. Main, split-screen and secondary cameras use their
 own projections and LOD/resource interests. Lens settings survive authored
 serialization and new cold saves; existing default-camera saves remain unchanged.
 
-[Stage 3: sprite sheets, clip authoring and frame events](sprite-animation.md) extends these sprites through an optional typed content resource.
+[Sprite sheets, clip authoring and frame events](sprite-animation.md) extends these sprites through an optional typed content resource.
