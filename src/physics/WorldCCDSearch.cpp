@@ -1,4 +1,7 @@
 #include "WorldInternal.h"
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#include <cstdlib>
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
 
 using namespace JudasPhysicsDetail;
 
@@ -16,9 +19,28 @@ ShapeType CCDPrimitiveType(const Shape& shape,const RigidBody& pose,int part) {
 
 auto PhysicsWorld::Impl::CCDQuery::RemainingImpactBound(unsigned slot, double start, double finish)
     -> const Aabb & {
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    const auto &body = bodies[slot];
+    // Frozen box lanes can borrow the owner's already-published enclosure.
+    // No trajectory publication occurs until the last lane joins. The owner
+    // invalidates boundStart on every retime and shape change. A larger
+    // interval remains a safe rejection bound for every covered suffix.
+    static const bool borrowBounds = std::getenv("JUDAS_CHALLENGER_BORROW_BOUNDS") != nullptr;
+    if (borrowBounds && !serialWorld && world.impactGeometryMemoActive &&
+        slot < world.impactPoseSamples.size()) {
+        const auto& owner = world.impactPoseSamples[slot];
+        if (owner.boundGeneration == body.generation &&
+            owner.boundStart <= start && owner.boundFinish >= finish &&
+            rigid_motion_bounds::FiniteBound(owner.remainingBound))
+            return owner.remainingBound;
+    }
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     EnsureImpactPoseStorage();
     auto &sample = impactPoseSamples[slot];
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
     const auto &body = bodies[slot];
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     // An unchanged anchored trajectory's earlier enclosure also contains
     // every later subinterval. Velocity changes invalidate this cache.
     // Reusing the superset is conservative; it never supplies contact truth.
@@ -525,6 +547,16 @@ auto PhysicsWorld::Impl::SpinPenetrationTarget(const std::array<unsigned, 4> &ke
 
 auto PhysicsWorld::Impl::CCDQuery::ImpactTime(unsigned a, unsigned b, int pa, int pb, double start,
                                     double finish, double target, bool absoluteTarget, const MeshFeatureBudget* episode) -> double {
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    return ImpactTimeWithStartTruth(a, b, pa, pb, start, finish, target, absoluteTarget,
+                                    episode, std::nullopt);
+}
+
+auto PhysicsWorld::Impl::CCDQuery::ImpactTimeWithStartTruth(
+    unsigned a, unsigned b, int pa, int pb, double start, double finish,
+    double target, bool absoluteTarget, const MeshFeatureBudget* episode,
+    std::optional<bool> touchingAtStart) -> double {
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     PhysicsWorkTimer timer(work.toi, work.active);
     ++stats.impactQueries;
     struct SearchDepth { unsigned& depth; bool active; SearchDepth(unsigned& d,bool enabled):depth(d),active(enabled){if(active)++depth;} ~SearchDepth(){if(active)--depth;} } depth(work.searchDepth,work.searchDetail!=nullptr);
@@ -603,7 +635,12 @@ auto PhysicsWorld::Impl::CCDQuery::ImpactTime(unsigned a, unsigned b, int pa, in
     // above. With no accepted start contact their global penetration is zero.
     if (target > 0 && !meshAdvance && !absoluteTarget)
         target += PairPenetration(a, b, pa, pb, start);
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    const bool startTouches=target==0 && !meshContinuation &&
+        (touchingAtStart ? *touchingAtStart : PairTouches(a,b,pa,pb,start));
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
     const bool startTouches=target==0 && !meshContinuation && PairTouches(a,b,pa,pb,start);
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     if(work.searchDepth==1 && work.searchDetail && target==0 && !meshContinuation)
         work.searchDetail->startContact=startTouches?1:0;
     if (startTouches &&
@@ -682,8 +719,16 @@ auto PhysicsWorld::Impl::CCDQuery::ImpactTime(unsigned a, unsigned b, int pa, in
             touching = MeshFeatureBudgetExceeded(firstMesh ? second : first,
                                                  firstMesh ? first : second, meshBudget);
         } else {
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+            // The zero-target anchor used this exact contact predicate above.
+            // Keep the same time and the same truth-cache publication.
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
             touching = target > 0 ? PairPenetrationExceeds(a, b, pa, pb, at, target)
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                                 : at == start ? startTouches : PairTouches(a, b, pa, pb, at);
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
                                  : PairTouches(a, b, pa, pb, at);
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
         }
         actualTruth[nextTruth] = {represented, true, touching};
         nextTruth = (nextTruth + 1) % actualTruth.size();
@@ -710,9 +755,33 @@ auto PhysicsWorld::Impl::CCDQuery::ImpactTime(unsigned a, unsigned b, int pa, in
             std::max(stats.impactPeakIterations, std::size_t(iteration + 1));
         const float reach = std::nextafter(static_cast<float>(speed * (finish - time)),
                                            std::numeric_limits<float>::infinity());
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        PrimitiveSeparation plane;
+        if (!meshAdvance && time != finish && (time != start || !startTouches) &&
+            firstType == ShapeType::Box && secondType == ShapeType::Box) {
+            PhysicsWorkTimer geometryTimer(work.geometry, work.active);
+            const auto& aa = ImpactPoseAt(a, time);
+            const auto& bb = ImpactPoseAt(b, time);
+            CCDNativeBox boxA, boxB;
+            if (CCDBoxView(ba.shape, pa, boxA) && CCDBoxView(bodies[b].shape, pb, boxB)) {
+                plane = PrimitiveBoxSeparation(
+                    Shape::Box(boxA.half), {aa.pose.position, aa.pose.orientation, boxA.offset},
+                    Shape::Box(boxB.half), {bb.pose.position, bb.pose.orientation, boxB.offset},
+                    reach, &*aa.orientation, &*bb.orientation, true);
+                // A certain separating axis also proves the pair cannot
+                // overlap at zero margin. No witness or feature tie is used
+                // to infer contact from a non-positive gap.
+                if (plane.supported && !plane.uncertain && !plane.withinMargin)
+                    return finish + 1;
+            }
+        }
+        const bool provenSeparated = plane.supported && !plane.uncertain && plane.gap > 0;
+        if (!provenSeparated && touchingAt(time)) {
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
         // Margin manifolds contain proximity features, not necessarily the
         // zero-margin contact set. Contact truth must use the latter.
         if (touchingAt(time)) {
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
             // A pair touching at the start is left to the contact solver,
             // unless its spin can turn another feature through the support
             // before the interval ends: then search to a penetration target.
@@ -765,6 +834,12 @@ auto PhysicsWorld::Impl::CCDQuery::ImpactTime(unsigned a, unsigned b, int pa, in
             double gap = 0;
             glm::dvec3 normal(0);
             bool separated = false;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+            if (provenSeparated) {
+                gap = plane.gap;
+                normal = plane.normal;
+                separated = true;
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
             if (firstType == ShapeType::Box && secondType == ShapeType::Box) {
                 PhysicsWorkTimer geometryTimer(work.geometry, work.active);
                 const auto &aa = ImpactPoseAt(a, time), &bb = ImpactPoseAt(b, time);
@@ -785,6 +860,7 @@ auto PhysicsWorld::Impl::CCDQuery::ImpactTime(unsigned a, unsigned b, int pa, in
                         }
                     }
                 }
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
             }
             if (!separated) {
                 const auto manifold = PairAt(a, b, pa, pb, time, reach);

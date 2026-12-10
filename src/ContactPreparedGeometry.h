@@ -13,6 +13,9 @@ struct ContactPreparedOrientation {
     contact_geometry::M<contact_geometry::Iv> normalizedInterval;
 
     explicit ContactPreparedOrientation(const glm::quat& orientation);
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    ContactPreparedOrientation(const glm::quat& orientation, bool prepareBounds);
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     bool Matches(const glm::quat& orientation) const;
 };
 

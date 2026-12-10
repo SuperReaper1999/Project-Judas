@@ -1,3 +1,6 @@
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#include "ChallengerImpact.h"
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
 #include "WorldInternal.h"
 #include "WorldMk2Policy.h"
 
@@ -169,6 +172,9 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
             Key key{};
             std::uint64_t revisionA = 0, revisionB = 0, version = 0;
             double from = 0, hit = 0, lastResolved = -1;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+            std::size_t geometryEstimate = 0;
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
             bool evaluated = false, found = false, queued = false;
         };
         using Entry = std::tuple<double, Key, std::size_t, std::uint64_t>;
@@ -274,6 +280,11 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
         const char* laneSetting=std::getenv("JUDAS_MK2_QUERY_LANES");
         const unsigned requestedQueryLanes=laneSetting&&std::strcmp(laneSetting,"1")==0?1u:
             laneSetting&&std::strcmp(laneSetting,"2")==0?2u:4u;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        const bool fineQueryBatch = std::getenv("JUDAS_CHALLENGER_FINE_CCD") != nullptr;
+        const bool expensiveRootsFirst = std::getenv("JUDAS_CHALLENGER_PRIORITIZE_ROOTS") != nullptr;
+        const bool reuseStartTruth = std::getenv("JUDAS_CHALLENGER_REUSE_START_TRUTH") != nullptr;
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
         unsigned usedQueryLanes=1;
         std::size_t helperQueryJobs=0,helperQueryRoots=0,ownerQueryRoots=0,frozenQueryRoots=0;
         std::uint64_t frozenQueryWallNanoseconds=0;
@@ -507,7 +518,12 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                 }
                 if(queryPositions.size()>=8)
                     lanes=std::min({requestedQueryLanes,contactJobLanes,
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                                    contactJobs->WorkerCount()+1,
+                                    unsigned(queryPositions.size() / (fineQueryBatch ? 2 : 4))});
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
                                     contactJobs->WorkerCount()+1,unsigned(queryPositions.size()/4)});
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
             }
             if(lanes>1){
                 const auto frozenStart=work.active?Clock::now():Clock::time_point{};
@@ -522,6 +538,22 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                 std::array<InitialGeometryDiagnostics,4> laneDiagnostics{};
                 std::array<std::size_t,4> laneRoots{};
                 std::atomic<std::size_t> cursor{0};
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                std::array<std::size_t, maximumQueryRoots> workOrder;
+                if (expensiveRootsFirst) {
+                    for (std::size_t n = 0; n < queryPositions.size(); ++n) workOrder[n] = n;
+                    const auto cost = [&](std::size_t n) {
+                        return pairs[pending[queryPositions[n]]].geometryEstimate;
+                    };
+                    // Scheduling order only. Observations still belong to
+                    // their original query position and publish in pair order.
+                    std::sort(workOrder.begin(), workOrder.begin() + queryPositions.size(),
+                        [&](std::size_t a, std::size_t b) {
+                            const auto costA = cost(a), costB = cost(b);
+                            return costA == costB ? a < b : costA > costB;
+                        });
+                }
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
                 const auto run=[&](unsigned lane){
                     // A pool created under a different rounding mode must not
                     // change geometry results. The owner can drain its work.
@@ -532,14 +564,32 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                     const auto contactsBefore=GetContactGeometryDiagnostics();
                     const auto cookedBefore=GetCollisionGeometryStats();
                     const auto compute=[&](std::size_t n){
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                        auto& pair=pairs[pending[queryPositions[n]]];
+                        const auto geometryBefore = scratch.stats.impactSearchIterations +
+                            scratch.stats.impactSamplingTests;
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
                         const auto& pair=pairs[pending[queryPositions[n]]];
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
                         const auto [a,b,pa,pb]=pair.key;
                         auto& result=observations[n];
                         const auto debugBegan=debugObserver?Clock::now():Clock::time_point{};
                         PhysicsWorld::StepStats debugBefore{};if(debugObserver)debugBefore=scratch.stats;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                        const auto& prepared = lazyCurrent[queryPositions[n]];
+                        const bool knownStart = reuseStartTruth && prepared.ready;
+                        result.touching = knownStart ? prepared.touching :
+                            query.PairTouches(a,b,int(pa),int(pb),from);
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
                         result.touching=query.PairTouches(a,b,int(pa),int(pb),from);
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
                         result.hit=double(dt)+1;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                        if (knownStart && prepared.hit == from) result.hit = from;
+                        if (!knownStart && result.touching) {
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
                         if(result.touching){
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
                             const auto manifold=query.PairAt(a,b,int(pa),int(pb),from,0);
                             const auto aa=PoseAt(a,from),bb=PoseAt(b,from);
                             for(int k=0;k<manifold.count;++k){
@@ -558,8 +608,23 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                                     result.hit=from;
                             }
                         }
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                        if (result.hit != from) {
+                            if (knownStart)
+                                result.hit = query.ImpactTimeWithStartTruth(a,b,int(pa),int(pb),from,dt,
+                                    0, false, nullptr, prepared.touching);
+                            else
+                                result.hit = query.ImpactTime(a,b,int(pa),int(pb),from,dt);
+                        }
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
                         if(result.hit!=from)result.hit=query.ImpactTime(a,b,int(pa),int(pb),from,dt);
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
                         if(debugObserver){auto& trace=debugSearches[n];trace.a=MakeHandle(a).id;trace.b=MakeHandle(b).id;trace.partA=pa;trace.partB=pb;trace.revisionA=bodies[a].impactTrajectoryRevision;trace.revisionB=bodies[b].impactTrajectoryRevision;trace.typeA=trace.typeB=ShapeType::Box;trace.compoundA=bodies[a].shape.type==ShapeType::CompoundBoxes;trace.compoundB=bodies[b].shape.type==ShapeType::CompoundBoxes;trace.start=from;trace.finish=dt;trace.hit=result.hit;trace.startContact=result.touching?1:0;trace.milliseconds=MillisecondsBetween(debugBegan,Clock::now());trace.queries=scratch.stats.impactQueries-debugBefore.impactQueries;trace.iterations=scratch.stats.impactSearchIterations-debugBefore.impactSearchIterations;trace.samplingTests=scratch.stats.impactSamplingTests-debugBefore.impactSamplingTests;trace.fallbacks=scratch.stats.impactSamplingFallbacks-debugBefore.impactSamplingFallbacks;}
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                        if (expensiveRootsFirst)
+                            pair.geometryEstimate = scratch.stats.impactSearchIterations +
+                                scratch.stats.impactSamplingTests - geometryBefore;
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
                         result.ready=true;
                         ++laneRoots[lane];
                     };
@@ -567,7 +632,11 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                         for(;;){
                             const auto n=cursor.fetch_add(1,std::memory_order_relaxed);
                             if(n>=queryPositions.size())break;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                            compute(expensiveRootsFirst ? workOrder[n] : n);
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
                             compute(n);
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
                         }
                     }catch(...){
                         AddContactDiagnostics(laneDiagnostics[lane].contacts,GetContactGeometryDiagnostics(),contactsBefore);
@@ -714,12 +783,19 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
             if (first) queue.pop();
             return first;
         };
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        #include "ChallengerArrival.inl"
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
         const auto resolve = [&](std::size_t index, bool terminal) {
             const auto key = pairs[index].key;
             const auto a = key[0], b = key[1];
             const auto at = pairs[index].hit;
             if(debugObserver){debugContacts.clear();debugPredictionVersion=pairs[index].version;}
             if(debugObserver)DebugPoint(PhysicsWorld::DebugPhase::ToiSelected,at,a,b,key[2],key[3],0,0,false,false,queue.size());
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+            auto crush=tryChallengerArrival(key,at,terminal);
+            if(crush)publishChallengerArrival(*crush,key);
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
             pairs[index].found = false;
             ++stats.impactEvents;
             if (work.active) {
@@ -732,8 +808,14 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
             // Preserve sequential elastic impulse propagation. A newly arriving
             // pair uses the existing binary impact law; only a pair that closes
             // again at this same instant requires a coupled contact closure.
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+            bool resolved = crush.has_value();
+            if(crush)changed={crush->slot,crush->wall};
+            if (!crush && pairs[index].lastResolved == at)
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
             bool resolved = false;
             if (pairs[index].lastResolved == at)
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
                 resolved = Mk2ResolveArrivalBatch(a, b, int(key[2]), int(key[3]), at, changed,
                                                   futureIndex);
             if (changed.empty()) {
@@ -788,7 +870,12 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                         }
                     }
                 }
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                const double motionTime=crush&&crush->slot==slot?crush->finish:at;
+                retime(slot, motionTime, stop, resolved, safeSlide);
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
                 retime(slot, at, stop, resolved, safeSlide);
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
                 held[slot] = stop;
                 publishFuture(slot, at);
                 if (stop && safeSlide != glm::vec3(0))

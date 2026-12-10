@@ -174,5 +174,11 @@ struct PhysicsWorld::Impl::CCDQuery {
     }
     double ImpactTime(unsigned a, unsigned b, int pa, int pb, double start, double finish, double target = 0, bool absoluteTarget = false,
                       const MeshFeatureBudget* episode = nullptr);
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    double ImpactTimeWithStartTruth(unsigned a, unsigned b, int pa, int pb, double start,
+        double finish, double target, bool absoluteTarget, const MeshFeatureBudget* episode,
+        std::optional<bool> touchingAtStart);
+
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     void EnsureImpactPoseStorage();
 };

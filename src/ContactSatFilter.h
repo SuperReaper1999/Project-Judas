@@ -115,6 +115,34 @@ class ContactSatFilter {
         return Unresolved;
     }
 
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    // Compare the SAT magnitude with the margin threshold before building
+    // an interval for the squared axis length. The component error bound
+    // establishing NonzeroAxis also encloses each exact component. A max
+    // component supplies a norm lower bound, and the L1 sum an upper bound.
+    // The existing margin test handles every close or uncertain comparison.
+    int MarginNormCertificate(int axis, double value, float margin,
+                              contact_geometry::Iv denominator,
+                              const contact_geometry::V<double>& normal) const {
+        using namespace contact_geometry;
+        if (!valid || !std::isfinite(value) || !Bounded(double(margin)) || !(margin > 0) ||
+            !(denominator.lo > 0) || !std::isfinite(denominator.hi))
+            return Unresolved;
+        const double componentBound = 2 * Gamma(64) * AxisMagnitude(axis);
+        const double satBound = Gamma(4096) * magnitude * AxisMagnitude(axis);
+        const double x = std::abs(normal[0]), y = std::abs(normal[1]), z = std::abs(normal[2]);
+        const double lower = Down(std::max({x, y, z}) - componentBound);
+        if (lower > 0) {
+            const double threshold = Down(Down(double(margin) * denominator.lo) * lower);
+            if (Up(value + satBound) < threshold) return -1;
+        }
+        const double upper = Up(Up(Up(x + y) + z) + Up(3 * componentBound));
+        const double threshold = Up(Up(double(margin) * denominator.hi) * upper);
+        if (std::isfinite(threshold) && Down(value - satBound) > threshold) return 1;
+        return Unresolved;
+    }
+
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     bool NonzeroAxis(int axis, const contact_geometry::V<double> &value) const {
         if (!valid)
             return false;

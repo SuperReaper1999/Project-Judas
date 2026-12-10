@@ -163,3 +163,6 @@ OUTPUT SOURCE [bondKey ...]`. Without keys it selects all finite interfaces in t
 source. The output uses `JudasDeformable7`; author a new output file rather than
 overwriting a valuable source. See [bounded runtime and qualification](DEFORMABLES.md)
 for scheduling, resource ownership, measured costs and current limits.
+
+For local review of the opt-in crash experiment, see the
+[Challenger crumpling checkpoint](CHALLENGER_CRUMPLING_CHECKPOINT.md).

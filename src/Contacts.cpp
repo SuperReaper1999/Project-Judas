@@ -265,6 +265,9 @@ namespace {
         glm::dvec3 normal{0};
     };
 
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    template<bool ExistenceOnly = false>
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     SatResult BoxSat(Context &c, const glm::vec3 &ha, const glm::vec3 &hb, float margin,
                      bool facePreference = false) {
         SatResult result;
@@ -274,6 +277,10 @@ namespace {
         double faceLength = 0, edgeLength = 0;
         const ContactSatFilter filter(c.pa, c.pb, c.number, ha, hb);
         std::optional<SatWorkspace<Iv>> workspace;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        std::optional<Iv> marginDenominator;
+        bool checkedFace = false;
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
 
         for (int axis = 0; axis < 15; ++axis) {
             const auto ax = Axis(c.number, axis);
@@ -322,6 +329,25 @@ namespace {
                 ++diagnostics.predicates;
                 ++diagnostics.intervalResolved;
             }
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+            if constexpr (ExistenceOnly) {
+                // An admitted axis and a certified strictly signed gap
+                // need no response normal. For this finite exponent domain,
+                // the axis length, denominator product and quotient all
+                // remain normal binary64. Preserve the established full
+                // validation whenever the sign, axis or range is uncertain.
+                if (nonzero && sign != ContactSatFilter::Unresolved &&
+                    c.number.denominator >= 0x1p-4 && c.number.denominator <= 0x1p4 &&
+                    std::abs(numberSat) >= 0x1p-400 && std::abs(numberSat) <= 0x1p400) {
+                    if (sign > 0) return {};
+                    const double maxAxis = std::max({std::abs(ax[0]), std::abs(ax[1]), std::abs(ax[2])});
+                    if (maxAxis >= 0x1p-200 && maxAxis <= 0x1p200) {
+                        checkedFace = checkedFace || axis < 6;
+                        continue;
+                    }
+                }
+            }
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
             if (sign == ContactSatFilter::Unresolved)
                 sign = Sign(intervalSat(), [&] {
                     exactGap = true;
@@ -331,9 +357,19 @@ namespace {
             if (sign > 0) {
                 if (margin == 0)
                     return {};
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                if (!marginDenominator)
+                    marginDenominator = c.orientationA.interval.d * c.orientationB.interval.d;
+                int marginSign = filter.MarginNormCertificate(
+                    axis, numberSat, margin, *marginDenominator, ax);
+                if (marginSign == ContactSatFilter::Unresolved)
+                    marginSign = filter.BeyondMargin(
+                        axis, numberSat, margin, *marginDenominator, intervalLength());
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
                 const int marginSign = filter.BeyondMargin(
                     axis, numberSat, margin,
                     c.orientationA.interval.d * c.orientationB.interval.d, intervalLength());
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
                 if (marginSign != ContactSatFilter::Unresolved) {
                     ++diagnostics.predicates;
                     ++diagnostics.intervalResolved;
@@ -379,6 +415,12 @@ namespace {
                 if (!GapAgreesWithSign(gap, sign))
                     throw ArithmeticFailure();
             }
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+            if constexpr (ExistenceOnly) {
+                checkedFace = checkedFace || axis < 6;
+                continue;
+            }
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
             if (axis < 6 && gap > bestFace) {
                 bestFace = gap;
                 face = axis;
@@ -393,6 +435,13 @@ namespace {
             }
         }
 
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        if constexpr (ExistenceOnly) {
+            if (!checkedFace) throw ArithmeticFailure();
+            result.hit = true;
+            return result;
+        }
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
         if (face < 0)
             throw ArithmeticFailure();
         result.hit = true;
@@ -604,13 +653,27 @@ glm::dmat3 ContactRotation(const glm::quat& q){
 }
 
 ContactPreparedOrientation::ContactPreparedOrientation(const glm::quat& orientation)
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    : ContactPreparedOrientation(orientation, true) {}
+
+ContactPreparedOrientation::ContactPreparedOrientation(const glm::quat& orientation, bool prepareBounds)
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     : source(orientation), interval(orientation), number(orientation) {
     if (!(number.d>0) || !std::isfinite(number.d))
         throw std::invalid_argument("contact orientation must be finite and nonzero");
     for (int j=0;j<3;++j) {
         rotation[j]=glm::dvec3(number.n[j][0],number.n[j][1],number.n[j][2])/number.d;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        if (prepareBounds)
+            for (int k=0;k<3;++k) normalizedInterval[j][k]=interval.n[j][k]/interval.d;
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
         for (int k=0;k<3;++k) normalizedInterval[j][k]=interval.n[j][k]/interval.d;
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     }
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    if (!prepareBounds)
+        normalizedInterval[0][0].lo = std::numeric_limits<double>::quiet_NaN();
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
 }
 
 bool ContactPreparedOrientation::Matches(const glm::quat& orientation) const {
@@ -758,7 +821,11 @@ bool PrimitiveHasContacts(const Shape& a,const ContactPose& pa,const Shape& b,co
         // every remaining branch emits at least one row. Thus clipping and
         // witness construction cannot change this accepted-contact truth.
         // Positive-margin queries must keep the full construction guard.
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        return BoxSat<true>(c,a.halfExtents,b.halfExtents,margin).hit;
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
         return BoxSat(c,a.halfExtents,b.halfExtents,margin).hit;
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     }catch(const ArithmeticFailure&){
         ++diagnostics.unresolved;
         return false;

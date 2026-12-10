@@ -310,7 +310,11 @@ struct PhysicsWorld::Impl {
     void Mk2Continuous(float dt, const std::vector<char>* required = nullptr,
         std::vector<unsigned>* arrivalCounts = nullptr, unsigned* eventCount = nullptr);
     bool Mk2ResolveArrivalBatch(unsigned fast,unsigned other,int partFast,int partOther,double hit,std::vector<unsigned>& changed,
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                               const DynamicAabbTree& futureIndex, const ContactManifold* scratchPrimary = nullptr);
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
                                const DynamicAabbTree& futureIndex);
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     bool Mk2ResolveArrival(unsigned fast, unsigned other, int partFast, int partOther, double hit);
     bool Mk2Crossed(unsigned fast, unsigned other, unsigned a, unsigned b, int pa, int pb, double hit,
                     float dt);

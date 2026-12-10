@@ -1,3 +1,8 @@
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#include "physics/ChallengerImpact.h"
+#include <cstdlib>
+#include <cstring>
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
 #include "PerformanceProfiler.h"
 #include "PhysicsDebugClock.h"
 #include "Simulation.h"
@@ -60,6 +65,34 @@ void StepWorld(RuntimeWorld& world, const InputSystem& input,
     world.PreparePhysicalAnimations(fixedDeltaTime);
     world.PreparePhysicalBalances(fixedDeltaTime);
     PhysicsWorld& physics = world.Physics();
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    ChallengerImpact::Session challenger{};
+    if(const char* mode=std::getenv("JUDAS_CHALLENGER_MODE")) {
+        const auto* barrier=world.RuntimeDefinition(10100);
+        const auto* chassis=world.RuntimeDefinition(3);
+        if(barrier && chassis && barrier->name=="Full impact wall" &&
+           chassis->name=="Deforming vehicle") {
+            challenger.wall=world.RuntimeBody(10100);
+            static thread_local ChallengerImpact::History history;
+            if(!ChallengerImpact::Same(history.wall,challenger.wall)) {
+                history={};
+                history.wall=challenger.wall;
+            }
+            challenger.history=&history;
+            challenger.material=mode && (std::strcmp(mode,"crumple")==0 || std::strcmp(mode,"reject")==0);
+            challenger.forceReject=mode && std::strcmp(mode,"reject")==0;
+
+            for(unsigned i=0;i<challenger.sections.size();++i) {
+                challenger.sections[i]=world.RuntimeBody(world.FracturePartEntity(3,i));
+                if(challenger.sections[i].IsValid())challenger.count=i+1;
+            }
+        }
+    }
+    struct ClearChallenger {
+        ~ClearChallenger(){ChallengerImpact::active=nullptr;}
+    } clearChallenger;
+    if(challenger.count)ChallengerImpact::active=&challenger;
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     const GravityField& gravity = world.Gravity();
     world.PrepareDeformableMechanics();
     const bool coupledMaterials=world.BeginDeformableStep();
@@ -97,7 +130,10 @@ void StepWorld(RuntimeWorld& world, const InputSystem& input,
         else physics.Step(fixedDeltaTime);
     }
 
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
 
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     if (!world.Combustibles().empty()) {
         const auto start = measurements && measurements->measureFire ? Clock::now() : Clock::time_point{};
         world.Combustion().Step(fixedDeltaTime, physics,

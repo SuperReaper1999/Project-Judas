@@ -1,3 +1,7 @@
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#include "physics/ChallengerImpact.h"
+#include <cstdlib>
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
 #include "OriginTranslation.h"
 #include "StructuralMass.h"
 #include "RuntimeWorld.h"
@@ -49,7 +53,43 @@ bool RuntimeWorld::PrepareRigidFracture(EntityId owner,std::string& error){
 void RuntimeWorld::UpdateRigidFracture(EntityId owner,double dt){
     JUDAS_PROFILE_SCOPE("Fracture rigid observations");auto& record=m_deformables.at(owner);auto& s=record.simulation;const auto& c=*s.asset->fracture;s.previous=s.positions;
     for(unsigned p=0;p<c.parts.size();++p){auto id=record.rigid.parts[p];auto body=RuntimeBody(id);if(!RuntimeDefinition(id)||!m_physics.IsBodyEnabled(body)){if(!RuntimeDefinition(id)&&!s.fracture.removed[p]){s.fracture.removed[p]=1;++s.fracture.revision;for(unsigned b=0;b<c.bonds.size();++b)if(c.bonds[b].a==p||c.bonds[b].b==p)s.fracture.pending[b]=2;}continue;}
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        const auto pose=m_physics.GetTransform(body);
+        const V com=center(*s.asset,c.parts[p]);
+        const V velocity=m_physics.GetLinearVelocity(body),omega=m_physics.GetAngularVelocity(body);
+        // The opt-in Challenger publishes its native crushed proxy through the
+        // original deformable binding and preserves that child definition on save.
+        double shortening=0,front=0,rear=0;
+        if(owner==3 && p<2 && RuntimeDefinition(10100) &&
+           RuntimeDefinition(10100)->name=="Full impact wall" &&
+           std::getenv("JUDAS_CHALLENGER_MODE")) {
+            Shape shape;
+            BodyTransform unused;
+            const auto& part=c.parts[p];
+            if(m_physics.GetBodyShape(body,shape,unused,false) && shape.boxes.size()==1) {
+                const auto& box=shape.boxes.front();
+                const double stroke=2*(part.proxyHalf.z-box.halfExtents.z);
+                if(stroke>=.00099 && stroke<=.0241) {
+                    shortening=stroke;
+                    front=part.proxyCenter.z-com.z-part.proxyHalf.z;
+                    rear=front+2*part.proxyHalf.z;
+                    if(auto* entity=FindEntity(id);entity&&entity->definition.body)
+                        entity->definition.body->compoundBoxes=shape.boxes;
+                    if(auto it=m_scriptDefinitions.find(id);it!=m_scriptDefinitions.end()&&it->second.body)
+                        it->second.body->compoundBoxes=shape.boxes;
+                }
+            }
+        }
+        for(auto n:c.parts[p].nodes) {
+            V local=s.asset->nodes[n]-com;
+            if(shortening>0)local.z+=shortening*std::clamp((rear-local.z)/(rear-front),0.,1.);
+            const V arm=glm::dquat(pose.rotation)*local;
+            s.positions[n]=V(pose.position)+arm;
+            s.velocities[n]=velocity+glm::cross(omega,arm);
+        }
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
         auto pose=m_physics.GetTransform(body);V com=center(*s.asset,c.parts[p]);V velocity=m_physics.GetLinearVelocity(body),omega=m_physics.GetAngularVelocity(body);for(auto n:c.parts[p].nodes){V arm=glm::dquat(pose.rotation)*(s.asset->nodes[n]-com);s.positions[n]=V(pose.position)+arm;s.velocities[n]=velocity+glm::cross(omega,arm);}
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
 
     }
     for(unsigned b=0;b<c.bonds.size();++b)if(!s.fracture.broken[b]){JointState joint;if(m_physics.GetJoint(record.rigid.bonds[b],joint)){auto pose=m_physics.GetTransform(joint.settings.bodyA);V normal=glm::dquat(pose.rotation)*c.bonds[b].normal;

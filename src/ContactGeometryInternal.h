@@ -82,10 +82,27 @@ namespace contact_geometry {
         if (a.lo==-1&&a.hi==-1)return -b;
         if (b.lo==-1&&b.hi==-1)return -a;
         if (a.lo==a.hi && b.lo==b.hi) {
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+            const double p=a.lo*b.lo;
+            if (std::isnormal(p) && ProductErrorIsNormalRange(a.lo,b.lo)) {
+                // A normal product of two at-most-24-bit significands is
+                // representable in binary64. The original FMA residual is
+                // exactly zero, including coordinates promoted from float.
+                constexpr std::uint64_t trailing = (std::uint64_t{1} << 29) - 1;
+                std::uint64_t x, y;
+                std::memcpy(&x, &a.lo, sizeof(x));
+                std::memcpy(&y, &b.lo, sizeof(y));
+                if (((x | y) & trailing) == 0)
+                    return Iv(p);
+                const double e=std::fma(a.lo,b.lo,-p);
+                return {e<0?Down(p):p,e>0?Up(p):p};
+            }
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
             const double p=a.lo*b.lo,e=std::fma(a.lo,b.lo,-p);
             if (std::isfinite(p) && std::abs(p)>=std::numeric_limits<double>::min() &&
             ProductErrorIsNormalRange(a.lo,b.lo))
             return {e<0?Down(p):p,e>0?Up(p):p};
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
         }
 
         // A scalar times an interval has only two distinct endpoint products.
@@ -114,6 +131,18 @@ namespace contact_geometry {
             const double x=a.lo/b.lo,y=a.lo/b.hi;
             return {Down(std::min(x,y)),Up(std::max(x,y))};
         }
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        // For a finite positive denominator, the quotient is monotone in
+        // the numerator. Its denominator extremum depends on the sign of
+        // that numerator endpoint. Use the identical outward rounding of
+        // the four-product reference without evaluating the interior terms.
+        if (b.lo > 0 && std::isfinite(b.hi) &&
+            std::isfinite(a.lo) && std::isfinite(a.hi)) {
+            const double lo = a.lo / (a.lo < 0 ? b.lo : b.hi);
+            const double hi = a.hi / (a.hi < 0 ? b.hi : b.lo);
+            return {Down(lo), Up(hi)};
+        }
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
         const std::array<double,4> v{a.lo/b.lo,a.lo/b.hi,a.hi/b.lo,a.hi/b.hi};
         return {Down(*std::min_element(v.begin(),v.end())),Up(*std::max_element(v.begin(),v.end()))};
     }

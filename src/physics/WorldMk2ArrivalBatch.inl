@@ -3,7 +3,12 @@
 bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, int partFast,
                                                 int partOther, double hit,
                                                 std::vector<unsigned> &changed,
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                                                const DynamicAabbTree &futureIndex,
+                                                const ContactManifold* scratchPrimary) {
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
                                                 const DynamicAabbTree &futureIndex) {
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     std::optional<PhysicsWorkTimer> discovery;
     discovery.emplace(work.arrivalDiscovery, work.active);
     struct Patch {
@@ -42,7 +47,11 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
         // A proximity manifold may select a different face even when the
         // zero-margin pair is already touching. Use margins only to recover a
         // just-before-touch root or a neighbouring contact within MK2's slop.
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        auto m = primary && scratchPrimary ? *scratchPrimary : PairAt(a, b, pa, pb, hit, 0);
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
         auto m = PairAt(a, b, pa, pb, hit, 0);
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
         if (!m.count && !m.uncertain)
             m = PairAt(a, b, pa, pb, hit, primary ? 1e-3f : kMk2Slop);
         if (primary && !m.count && !m.uncertain)

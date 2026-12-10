@@ -1,4 +1,33 @@
 #pragma once
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#include <cstdlib>
+
+static bool SkipFrozenBoxBounds() {
+    static const bool enabled = std::getenv("JUDAS_CHALLENGER_SKIP_WORKER_BOUNDS") != nullptr;
+    return enabled;
+}
+
+namespace JudasPhysicsDetail {
+struct CCDNativeBox {
+    glm::vec3 offset;
+    glm::vec3 half;
+};
+inline bool CCDBoxView(const Shape& shape, int part, CCDNativeBox& view) {
+    if (shape.asset) return false;
+    if (shape.type == ShapeType::Box && part == 0) {
+        view = {-shape.pivotOffset, shape.halfExtents};
+        return true;
+    }
+    if (shape.type != ShapeType::CompoundBoxes || part < 0 ||
+        std::size_t(part) >= shape.boxes.size()) return false;
+    const auto& child = shape.boxes[std::size_t(part)];
+    if (child.type != ShapeType::Box || child.asset || child.rotation != glm::quat(1,0,0,0))
+        return false;
+    view = {child.localCenter-shape.pivotOffset, child.halfExtents};
+    return true;
+}
+}
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
 
 inline auto PhysicsWorld::Impl::PoseAt(unsigned slot, double time) const -> RigidBody {
     const Body &b = bodies[slot];
@@ -52,8 +81,15 @@ inline auto PhysicsWorld::Impl::CCDQuery::ImpactPoseAt(unsigned slot, double tim
     sample.time = time;
     sample.generation = bodies[slot].generation;
     ++impactPoseEvaluations;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    const bool prepareBounds = serialWorld || !world.impactGeometryMemoActive || !SkipFrozenBoxBounds();
+    if (!sample.orientation || !sample.orientation->Matches(sample.pose.orientation) ||
+        (prepareBounds && std::isnan(sample.orientation->normalizedInterval[0][0].lo))) {
+        sample.orientation.emplace(sample.pose.orientation, prepareBounds);
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
     if (!sample.orientation || !sample.orientation->Matches(sample.pose.orientation)) {
         sample.orientation.emplace(sample.pose.orientation);
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
         ++impactOrientationBuilds;
     }
     return sample;
@@ -93,6 +129,12 @@ inline auto PhysicsWorld::Impl::CCDQuery::ActualImpactBound(unsigned slot, const
 inline auto PhysicsWorld::Impl::CCDQuery::SimpleImpactBoundsSeparated(unsigned a, unsigned b,
                                                             const ImpactPoseSample &aa,
                                                             const ImpactPoseSample &bb) -> bool {
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    // These native box lanes use the exact primitive narrowphase for all
+    // poses. This optional experiment skips the tight AABB pre-test only.
+    if (!serialWorld && world.impactGeometryMemoActive && SkipFrozenBoxBounds())
+        return false;
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     const auto simple = [](const Shape &shape) {
         return ((shape.type == ShapeType::Box || shape.type == ShapeType::Sphere) &&
                 shape.pivotOffset == glm::vec3(0)) ||
@@ -121,6 +163,17 @@ inline auto PhysicsWorld::Impl::CCDQuery::PairAt(unsigned a, unsigned b, int pa,
     const auto calculate=[&]() -> ContactManifold {
     if (margin == 0 && SimpleImpactBoundsSeparated(a, b, aa, bb))
         return {};
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    // Identity boxes use the original precise parent-relative geometry;
+    // there is no consumer of PrimitiveAt's owning shape and world pose.
+    JudasPhysicsDetail::CCDNativeBox boxA, boxB;
+    if (JudasPhysicsDetail::CCDBoxView(bodies[a].shape, pa, boxA) &&
+        JudasPhysicsDetail::CCDBoxView(bodies[b].shape, pb, boxB))
+        return PrimitiveContacts(
+            Shape::Box(boxA.half), {aa.pose.position, aa.pose.orientation, boxA.offset},
+            Shape::Box(boxB.half), {bb.pose.position, bb.pose.orientation, boxB.offset},
+            margin, &*aa.orientation, &*bb.orientation, true);
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     // Single boxes/spheres already use identity-child primitive arithmetic.
     // Borrow their immutable shapes instead of constructing two owning Shape
     // and RigidBody copies for every trial time in a continuous query.
@@ -157,12 +210,28 @@ inline auto PhysicsWorld::Impl::CCDQuery::PairPenetration(unsigned a, unsigned b
 inline auto PhysicsWorld::Impl::CCDQuery::PairPenetrationExceeds(unsigned a, unsigned b, int pa, int pb,
                                                        double time, double target) -> bool {
     PhysicsWorkTimer timer(work.geometry, work.active);
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    const auto nativePrimitive = [](const Shape& shape, int part) {
+        if (shape.type == ShapeType::CompoundBoxes) {
+            const auto& child = shape.boxes[std::size_t(part)];
+            return child.type == ShapeType::Box || child.type == ShapeType::Sphere;
+        }
+        return !shape.asset && (shape.type == ShapeType::Box || shape.type == ShapeType::Sphere);
+    };
+    // PrimitiveAt cannot return cooked geometry for a native box or sphere
+    // child. Let PairPenetration resolve the existing manifold once.
+    if (nativePrimitive(bodies[a].shape, pa) && nativePrimitive(bodies[b].shape, pb))
+        return PairPenetration(a, b, pa, pb, time) > target;
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     const auto &aa = ImpactPoseAt(a, time);
     const auto &bb = ImpactPoseAt(b, time);
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#else // JUDAS_EXPERIMENTAL_CHALLENGER
     if (!bodies[a].shape.asset && !bodies[b].shape.asset &&
         (bodies[a].shape.type == ShapeType::Box || bodies[a].shape.type == ShapeType::Sphere) &&
         (bodies[b].shape.type == ShapeType::Box || bodies[b].shape.type == ShapeType::Sphere))
         return PairPenetration(a, b, pa, pb, time) > target;
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     const auto posa = PrimitiveAt(bodies[a].shape, aa.pose, pa, &*aa.orientation);
     const auto posb = PrimitiveAt(bodies[b].shape, bb.pose, pb, &*bb.orientation);
     if (posa.shape.asset || posb.shape.asset)
@@ -180,6 +249,17 @@ inline auto PhysicsWorld::Impl::CCDQuery::PairTouches(unsigned a, unsigned b, in
     const auto calculate=[&]() -> bool {
     if (SimpleImpactBoundsSeparated(a, b, aa, bb))
         return false;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    // Identity boxes use the original precise parent-relative geometry;
+    // there is no consumer of PrimitiveAt's owning shape and world pose.
+    JudasPhysicsDetail::CCDNativeBox boxA, boxB;
+    if (JudasPhysicsDetail::CCDBoxView(bodies[a].shape, pa, boxA) &&
+        JudasPhysicsDetail::CCDBoxView(bodies[b].shape, pb, boxB))
+        return PrimitiveHasContacts(
+            Shape::Box(boxA.half), {aa.pose.position, aa.pose.orientation, boxA.offset},
+            Shape::Box(boxB.half), {bb.pose.position, bb.pose.orientation, boxB.offset},
+            0, &*aa.orientation, &*bb.orientation);
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     if (!bodies[a].shape.asset && !bodies[b].shape.asset &&
         (bodies[a].shape.type == ShapeType::Box || bodies[a].shape.type == ShapeType::Sphere) &&
         (bodies[b].shape.type == ShapeType::Box || bodies[b].shape.type == ShapeType::Sphere))
