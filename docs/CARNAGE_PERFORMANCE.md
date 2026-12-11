@@ -1,0 +1,153 @@
+# Carnage impact investigation, 11 December 2026
+
+## Scope and earlier findings
+
+This is an Experimental Linux investigation. It does not certify a release or
+human acceptance. The private game and vehicle assets are separate from Judas.
+
+The [fracture system](FRACTURE.md) supports connected components after bond
+failure. [Sleep islands](PHYSICS_SCALING.md) help at rest, but a driven assembly
+can keep many contacts active. The [MK2 solver](MK2_PHYSICS_ARCHITECTURE.md)
+resolves arriving contacts together and can revisit them after rebound. Recent
+work reused frozen hull preparation and wheel tread work (16a88d90).
+The earlier Carnage controller experiment reduced torque while pinned. Its
+profile of the old controller attributed 220 ms of a 266 ms frame to 45,693
+coupled sweeps. It also recorded discarded simulation time. That profile
+does not establish the fraction on the current controller. Round proxies and
+sloping gable hulls changed the collapse, and a proposed mesh LOD failed its
+cook bound. Neither is part of this experiment.
+
+## Installed game baseline
+
+Ryzen 5 5600, GTX 970, NVIDIA 580.196.07. Carnage revision
+`25dbe78e9fcbfeecbf0fbc0618cf5a5fa47366b3`, Impact project. From the game
+root, `find Game -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum`
+gave `6eb3365f6204a4ad60e774155491dbebf3b01a507b2ae91732d1586b62efd10c`.
+Alpha SDK 16a88d90, GCC 13.3, player SHA-256
+`79af06f674ca1f48b2c73b12b951a6347ac648cd1c14ec5984752a4b428065f7`.
+
+Run Tests/probe.py with tank then yard, selecting OpenGL then Vulkan in its
+JUDAS_GRAPHICS setting. Only capture location and API selection changed.
+Use Play.sh impact with the crumple and hull clock options, 1920×1080,
+shadows on, original game policies, harness swap interval request zero,
+no frame cap. Each run has 1,100 rendered frames. Timings use the 1,040
+stdout intervals starting at frame 60, including scheduling and logging.
+Startup is excluded. Steps and releases span all frames. The storage guard
+sampled during the runs. Configuration overlapped part of the installed
+baseline. No game compilation ran alongside playback.
+
+| API and route | FPS | p50 / p95 / p99 / max ms | >16.67 ms | Steps | Releases | Peak child RSS KiB |
+|---|---:|---|---:|---:|---:|---:|
+| GL tank | 57.76 | 17.18 / 19.22 / 20.19 / 51.28 | 690 | 1148 | 32 | 1015616 |
+| GL yard | 71.73 | 13.42 / 15.62 / 31.57 / 99.01 | 20 | 927 | 18 | 711576 |
+| Vulkan tank | 36.62 | 27.26 / 29.56 / 30.07 / 30.85 | 1040 | 1785 | 20 | 1211052 |
+| Vulkan yard | 78.99 | 12.35 / 14.00 / 27.11 / 50.52 | 25 | 847 | 18 | 848576 |
+
+GL tank frames 414–416 took 28, 27 and 51 ms. GL yard frames 605–606
+took 92 and 99 ms. Vulkan yard frames 600–601 took 46 and 51 ms.
+The Vulkan tank missed 60 FPS throughout the sampled window. Frame-indexed
+inputs diverge in simulation time, so these runs cannot isolate API cost.
+Discarded backlog, GPU memory and separate GPU time are unknown for these
+probes. Neither 60 FPS minimum nor 120 FPS target is qualified.
+
+## Matched source experiment
+
+Build 16a88d90 before and after the two physics files in this change with
+GCC 15.2, Ninja, Release, Experimental channel and JUDAS_EXPERIMENTAL_CHALLENGER,
+JUDAS_ENABLE_VALIDATION and JUDAS_VULKAN enabled. The local glslang prefix
+and SPIRV-Tools library path were needed for configuration and linking.
+Use one guarded build tree. Freeze the unchanged executable before rebuilding.
+The candidate source fingerprint was
+`6c4f857f24694a7651320589d53bf944c0432723ecfbb6b8ecfdae5fe346e688`
+before adding this note.
+
+| Executable | SHA-256 |
+|---|---|
+| Reference player | `c0f99b10ae3f4a8165050dd8908a57874907f381c8304bd08cd4d360daffc5d2` |
+| Changed player | `31fcf98d7e311edde1d980f529b6285b6a2b4f4b87b16451f9662418b593d20d` |
+| Reference combined | `63693fd85e78bc506a97a4021530c34ed33d6e8c94022e2fe71a83493f93b4de` |
+| Changed combined | `2e7eae10f8e14efbf15de9944910e025f1f60146ccea86d6bd61c18fac9b91b6` |
+
+Run the pinned route in Tests/pivot.py from the game checkout. Substitute
+each native player with Game/Impact.judasproj for Impact.sh, retaining its
+environment, SDK root and per-run temporary data path. Use 1080p OpenGL,
+profiling off. Alternate reference, change, change, reference. Each replay
+uses 808 simulation steps in 820 frames. Only frames 165, 262 and 811
+render for screenshot verification. The window 545–799 measures 255
+simulation intervals including stdout overhead, so it cannot measure FPS.
+
+| Run | Total ms | p50 / p95 / p99 / max ms | Over 16.67 ms |
+|---|---:|---|---:|
+| Reference 1 | 888.85 | 2.340 / 9.152 / 24.556 / 56.531 | 6 |
+| Change 1 | 878.44 | 2.454 / 8.491 / 21.042 / 48.649 | 6 |
+| Change 2 | 854.31 | 2.353 / 8.376 / 21.524 / 48.541 | 6 |
+| Reference 2 | 889.48 | 2.350 / 9.192 / 24.759 / 56.481 | 6 |
+
+The same frames (551–553, 557–558 and 565) exceeded budget. Frame 558
+improved about 14% in both pairs. Median time did not improve. All 820
+numeric harness rows, JS events including 20 releases and all three PNGs
+matched byte for byte across runs. The images show the approach, gate
+impact and collapsed structure. This checks observable outputs only.
+
+The solver always advances hull supports and retains the existing minimum
+and maximum sweeps. It only scans normal speeds when they can affect
+termination and stops at the first closing row. Arriving impact rows
+already have a zero velocity target. Other rows still use anchor separation.
+Impact timing, CCD scheduling, MK2 physics and the mesh entry and
+continuation cases from tools/validation/suites.json passed.
+
+## Combined regression control
+
+Follow [whole-engine preparation](WHOLE_ENGINE_PERFORMANCE.md) with
+prepare_workloads.py at 16a88d90 and the terrain and scene authoring tools.
+The workload digest was `a7f97cfba8505a384bb05561daca8e7071ee5e65ba25dc74146d5c7292e657e6`.
+Use run_matrix.py with the frozen benchmark binaries and
+`--cases combined --seconds 10 --repeats 3 --resolution 1920x1080 --cap 0 --no-profile`.
+OpenGL auto policy, swap interval 0, 2 s warmup, 8 shadow budget.
+The actual drawable was **1920×998**. All original pairs had 32 supported
+actors, 5,000 live GPU particles, zero inactive frames and zero simulation
+loss, clipping or catch-up caps. The courtyard was visible in captures.
+RSS is sampled process memory and GPU memory is device-wide.
+
+| Order | Samples | p50 / p95 / p99 / max ms | Peak RSS KiB / GPU MiB |
+|---|---:|---|---:|
+| Reference 1 | 2995 | 3.580 / 4.685 / 5.135 / 6.687 | 251132 / 465 |
+| Change 1 | 2985 | 3.621 / 4.552 / 4.916 / 6.195 | 251440 / 475 |
+| Change 2 | 2991 | 3.632 / 4.551 / 4.877 / 5.878 | 196048 / 455 |
+| Reference 2 | 2976 | 3.620 / 4.550 / 4.903 / 6.595 | 192468 / 454 |
+| Reference 3 | 2953 | 3.639 / 4.556 / 4.852 / 5.656 | 194396 / 456 |
+| Change 3 | 2963 | 3.640 / 4.651 / 5.011 / 6.033 | 194092 / 461 |
+
+The outer command reported exit 143 before final results appeared. The
+matrix itself completed all six captures and wrote a passing comparison.
+Use those original pairs. Median p99 went from 4.903 to 4.916 ms (+0.26%).
+An extra capture lacked manifest verification. A verified repeat substituted
+for change 3 gave 4.895 ms median p99. Neither retry enters the primary
+comparison. No combined frame exceeded 8.33 ms. This lightweight scene
+does not reproduce the dense contact load or rendering cost of Carnage.
+
+## Native rendered cross-check
+
+Use the same probe settings as the installed game with the two locally built
+players substituted as in the fixed replay. Each row is one short run.
+Output intervals include the observer, and detailed profiling was off.
+Backlog loss and GPU residency are unknown here.
+
+| Player and route | FPS | p50 / p95 / p99 / max ms | >16.67 ms | Steps | Releases | Peak child RSS KiB |
+|---|---:|---|---:|---:|---:|---:|
+| Reference GL tank | 57.56 | 17.25 / 19.15 / 20.58 / 64.93 | 713 | 1141 | 18 | 1012500 |
+| Change GL tank | 62.03 | 16.05 / 19.13 / 20.27 / 34.69 | 390 | 1072 | 20 | 1016112 |
+| Change Vulkan yard | 82.71 | 12.00 / 13.29 / 17.28 / 55.50 | 12 | 815 | 18 | 854936 |
+| Reference Vulkan yard | 80.84 | 11.88 / 14.35 / 24.71 / 71.66 | 42 | 827 | 29 | 870988 |
+
+GL reference frames 589–591 took 30, 65 and 50 ms. The candidate peaked at
+frame 597. Vulkan reference frames 941–942 took 67 and 72 ms. The candidate
+peaked at 604 with several long intervals around frames 600–605.
+Different step and release counts prevent attributing these FPS differences
+to the solver. The fixed replay supports a narrower improvement in pinned
+contact latency. A sustained 60 FPS floor remains open.
+
+Next, isolate the steady Vulkan tank cost with a fixed camera, matching
+vehicle, materials and scene state. Measure GPU passes and submission
+separately from the yard impact sequence. Preserve contacts, active actors
+and graphics settings during comparison. No game SDK update is implied.

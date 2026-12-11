@@ -350,6 +350,13 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
     };
     if(debugObserver&&!hullTrial){debugContacts.clear();for(const auto& patch:patches)for(int i=0;i<patch.manifold.count;++i){const auto& c=patch.manifold.points[i];debugContacts.push_back({c.point,c.normal,c.penetration});}DebugPoint(PhysicsWorld::DebugPhase::ResponsePrepared,hit,fast,other,unsigned(partFast),unsigned(partOther),rows.size(),slots.size(),true);}
     const double incoming = energy();
+    // Row velocities are read-only here. One closing contact is enough
+    // to require another sweep, and the first sweeps are mandatory.
+    const auto hasClosingRow = [&] {
+        return std::any_of(rows.begin(), rows.end(), [&](const Row &row) {
+            return RowNormalSpeed(participants, row) < -kMk2ImpactApproach;
+        });
+    };
     const auto solve = [&](bool frictionless) {
         if (hullTrial) ++hullTrial->solves;
         std::copy(initial.begin(), initial.end(), copies.begin());
@@ -367,10 +374,9 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
                 ++work.arrivalSweeps;
             for (auto &block : blocks)
                 SolveBlock(participants, rows, block, 1, false, true);
-            bool approaching = sweepSupports()>kMk2ImpactApproach;
-            for (const auto &r : rows)
-                approaching |= RowNormalSpeed(participants, r) < -kMk2ImpactApproach;
-            if (iteration + 1 >= kMk2ImpactSweeps && !approaching)
+            const float supportChange = sweepSupports();
+            if (iteration + 1 >= kMk2ImpactSweeps && supportChange <= kMk2ImpactApproach &&
+                !hasClosingRow())
                 break;
         }
         for (std::size_t k = 0; k < blocks.size(); ++k) {
@@ -385,9 +391,7 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
         // Expansion at one patch can close a neighbouring patch. Resolve that
         // secondary compression in the same frozen contact set, without
         // applying restitution a second time or returning to the CCD frontier.
-        bool secondary = hullTrial && !hullTrial->supports.empty();
-        for (const auto &r : rows)
-            secondary |= RowNormalSpeed(participants, r) < -kMk2ImpactApproach;
+        const bool secondary = (hullTrial && !hullTrial->supports.empty()) || hasClosingRow();
         float finalSupportChange=0;
         if (secondary) {
             std::vector<glm::vec3> delivered;
@@ -403,10 +407,8 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
                 for (auto &block : blocks)
                     SolveBlock(participants, rows, block, 1, false, true);
                 finalSupportChange=sweepSupports();
-                bool approaching = finalSupportChange>kMk2ImpactApproach;
-                for (const auto &r : rows)
-                    approaching |= RowNormalSpeed(participants, r) < -kMk2ImpactApproach;
-                if (iteration + 1 >= kMk2ImpactSweeps && !approaching)
+                if (iteration + 1 >= kMk2ImpactSweeps && finalSupportChange <= kMk2ImpactApproach &&
+                    !hasClosingRow())
                     break;
             }
             for (std::size_t n = 0; n < rows.size(); ++n) {
@@ -451,9 +453,7 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
         if (!(std::isfinite(recoverable) && recoverable>=hullTrial->requestedWork))
             return false;
         bounce[index]=originalBounce*float(std::sqrt(1-hullTrial->requestedWork/recoverable));
-        if (!solve(false) || std::any_of(rows.begin(),rows.end(),[&](const auto& row) {
-                return RowNormalSpeed(participants,row)<-kMk2ImpactApproach;
-            }))
+        if (!solve(false) || hasClosingRow())
             return false;
         // The native compression runs from the same incoming state in
         // both scratch solves. Lost restitution is dissipated once; no

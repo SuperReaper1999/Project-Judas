@@ -427,6 +427,10 @@ bool MayRebound(const std::vector<SolverBody>& bodies, const Row& row) {
 
 float RowTarget(const std::vector<SolverBody> &bodies, const Row &row, float inverseH,
                 bool useBias, bool impact) {
+    // Arrival batches mark every row as arriving. Their target is zero
+    // regardless of anchor motion, including during secondary compression.
+    if (impact && row.arriving)
+        return 0.0f;
     const auto &a = bodies[row.a];
     const auto &b = bodies[row.b];
     // Current separation from relative anchor motion (normal held fixed).
@@ -438,7 +442,7 @@ float RowTarget(const std::vector<SolverBody> &bodies, const Row &row, float inv
     // instant; nothing else takes part, and nothing is biased.
     if (!impact && row.deferredImpact && MayRebound(bodies,row)) return -kMk2FreeSpeed;
     if (impact)
-        return row.arriving || s <= kMk2Slop ? 0.0f : -kMk2FreeSpeed;
+        return s <= kMk2Slop ? 0.0f : -kMk2FreeSpeed;
     float target = 0;
     // Speculative: may close exactly the gap. In the relax, a row that will
     // arrive at impact speed within the next substep is left free: slowing it
