@@ -67,6 +67,13 @@ def main():
     native=[sys.executable,ROOT/'scripts/prealpha_validate.py','--build-dir',build,'--output',output/'gates','--timeout','180','--expected-channel',identity['channel']]
     for test in tests:native+=['--test',test['name']]
     run('native-gates',native)
+    if a.require_alpha_v2:
+        # This is emitted only by the actual yielding and rollback replay.
+        sled_log=output/'gates'/'ccd-scheduling.log'
+        if not sled_log.is_file() or not re.search(
+                r'^NATIVE-PLASTIC-SLED straight_m=[0-9.]+ angled_m=[0-9.]+ publications=[1-9][0-9]*,[1-9][0-9]*$',
+                sled_log.read_text(), re.MULTILINE):
+            raise RuntimeError('Alpha V2 requires a passing native plastic sled in the release build')
     # Independent processes must reconstruct real pending motion, not a cached
     # same-process controller status. Producer paths are the manifest outputs.
     names={test['name'] for test in tests}

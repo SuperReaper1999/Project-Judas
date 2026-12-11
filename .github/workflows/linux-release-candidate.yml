@@ -88,7 +88,7 @@ jobs:
         run: |
           ccache --zero-stats
           python3 tools/vulkan/debian_compiler_notices.py "$RUNNER_TEMP/vulkan-notices"
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DJUDAS_BUILD_CHANNEL="$CHANNEL" -DJUDAS_ENABLE_VALIDATION=ON -DJUDAS_SDK_RELEASE=ON -DJUDAS_VULKAN=ON -DJUDAS_VULKAN_PACKAGE_METADATA="$RUNNER_TEMP/vulkan-notices" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DJUDAS_BUILD_CHANNEL="$CHANNEL" -DJUDAS_ENABLE_VALIDATION=ON -DJUDAS_SDK_RELEASE=ON -DJUDAS_EXPERIMENTAL_CHALLENGER=ON -DJUDAS_VULKAN=ON -DJUDAS_VULKAN_PACKAGE_METADATA="$RUNNER_TEMP/vulkan-notices" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Build Linux SDK
         run: |
           cmake --build build --target judas_linux_sdk -j2

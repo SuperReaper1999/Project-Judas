@@ -54,7 +54,7 @@ jobs:
           python3 scripts/prealpha_build_identity_checks.py --output "$RUNNER_TEMP/build-identity.json"
           python3 tools/vulkan/debian_compiler_notices.py "$RUNNER_TEMP/vulkan-notices"
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DJUDAS_BUILD_CHANNEL=Experimental \
-            -DJUDAS_ENABLE_VALIDATION=ON -DJUDAS_VULKAN=ON -DJUDAS_SDK_RELEASE=ON \
+            -DJUDAS_ENABLE_VALIDATION=ON -DJUDAS_VULKAN=ON -DJUDAS_SDK_RELEASE=ON -DJUDAS_EXPERIMENTAL_CHALLENGER=ON \
             -DJUDAS_VULKAN_PACKAGE_METADATA="$RUNNER_TEMP/vulkan-notices" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Build native tests and SDK

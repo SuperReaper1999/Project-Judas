@@ -1,18 +1,24 @@
 # Experimental Challenger crumpling checkpoint
 
 The private Linux Crash Yard can run a single-chassis Challenger with a
-permanent physical crush response. The CMake option
-`JUDAS_EXPERIMENTAL_CHALLENGER` defaults to OFF. The single-chassis fixture
-also requires an explicit runtime opt-in. The ordinary MK2 path remains
-available for comparison and for unsupported material proposals.
+permanent physical crush response. The official Linux Alpha and Experimental
+SDK workflows include this capability. Unconfigured source builds leave the
+CMake option `JUDAS_EXPERIMENTAL_CHALLENGER` off. The fixture requires explicit
+runtime opt-in. The ordinary MK2 path remains available for comparison and
+for unsupported material proposals.
 
 ## Play and replay
 
-Build `judas` with `-DJUDAS_EXPERIMENTAL_CHALLENGER=ON`. Add
-`-DJUDAS_VULKAN=ON` for the dual-backend build. Use the private Crash Yard
-project with the single compound Challenger chassis and its authored wheel and
-bonnet mounts. From the fixture directory, set `JUDAS_BIN` to the absolute
-path of the executable:
+Use the `judas` executable from the Linux Alpha or Experimental SDK. For
+an independent source build, configure with `-DJUDAS_EXPERIMENTAL_CHALLENGER=ON`
+and `-DJUDAS_VULKAN=ON`. Use the private Crash Yard project with its compound
+chassis, wheels and bonnet mounts. In the fixture directory, set `JUDAS_BIN`
+to the absolute executable path. If using an extracted SDK, set
+`JUDAS_ENGINE_ROOT` to that SDK directory.
+
+The release workflow also requires a passing native CCD sled replay with
+permanent deformation and rigid-equivalent forced rollback. The private
+scene stays outside release artifacts and hosted qualification.
 
 ```sh
 export JUDAS_CHALLENGER_HULL_CLOCK=1

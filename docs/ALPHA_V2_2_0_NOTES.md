@@ -13,13 +13,13 @@ OpenGL is the default renderer and Vulkan is available on Linux. See the
 - Deformable contact projection reuses conservative child bounds within a
   frozen material substep. A per-body velocity observation is refreshed
   after each reaction, preserving projection and contact order.
-- The source tree carries the experimental single-chassis Challenger
-  material response behind a Linux build opt-in and a separate runtime
-  opt-in. The [checkpoint guide](CHALLENGER_CRUMPLING_CHECKPOINT.md)
-  describes the private authored fixture, rigid comparison and rollback.
-  The standard Linux SDK keeps the build opt-in off. The private car, scene
-  and scripts are outside the distributed archives, and the supported SDK
-  vehicle workflow continues to use ordinary rigid response.
+- The Linux Alpha SDK includes the experimental single-chassis Challenger
+  material response. Ordinary projects retain rigid response. The private
+  [Crash Yard fixture](CHALLENGER_CRUMPLING_CHECKPOINT.md) opts in at
+  launch and demonstrates same-impact crush, a rigid comparison and rollback.
+  Its car, scene and scripts are outside the distributed archives. The native
+  release gate requires the authored sled replay to yield and validates
+  rigid rollback using the same engine build as the packaged runtime.
 
 - The tracked source archive includes the three qualification documents
   used by Linux SDK staging.
