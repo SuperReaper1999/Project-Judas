@@ -633,7 +633,8 @@ glm::vec3 PhysicsWorld::GetStepPointVelocity(BodyHandle handle, const glm::vec3 
     if (!body || !body->enabled || !FiniteVector(point) || !std::isfinite(dt) || dt <= 0)
         return glm::vec3(0);
     if (!body->isKinematic)
-        return GetPointVelocity(handle, point);
+        return body->rigidBody.linearVelocity +
+               glm::cross(body->rigidBody.angularVelocity, point - body->rigidBody.position);
     glm::vec3 linear, angular;
     double duration = 0;
     Impl::KinematicVelocity(*body, dt, linear, angular, duration);
@@ -686,6 +687,11 @@ void PhysicsWorld::ApplyAngularImpulse(BodyHandle handle, const glm::vec3 &impul
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
     if (const auto* trial=Impl::hullBodyTrial;trial && trial->world==m_impl) {
         if ((handle.id&Impl::kSlotMask)!=trial->slot) throw ChallengerHullClock::UnsupportedReaction{};
+        if (trial->preparedInverseInertia && !body->rigidBody.IsPlanar()) {
+            if (!body->rigidBody.IsStatic())
+                body->rigidBody.angularVelocity += *trial->preparedInverseInertia * impulse;
+            return;
+        }
         wake=false;
     }
 #endif
@@ -736,6 +742,11 @@ glm::mat3 PhysicsWorld::GetInertiaWorld(BodyHandle handle) const {
     const Impl::Body *body = m_impl->Get(handle);
     if (!body || !body->isDynamic)
         return glm::mat3(0.0f);
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    if (const auto* trial=Impl::hullBodyTrial;trial && trial->world==m_impl && body==&trial->body &&
+        trial->preparedInverseInertia)
+        return glm::inverse(*trial->preparedInverseInertia);
+#endif
     return glm::inverse(body->rigidBody.InverseInertiaWorld());
 }
 

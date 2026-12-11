@@ -3,6 +3,7 @@
 #include "RadicalGravity.h"
 #include <glm/gtc/quaternion.hpp>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <numeric>
@@ -11,6 +12,43 @@ namespace {
 int checks=0,failures=0;
 void Check(bool pass,const char* label){++checks;failures+=!pass;std::printf("%s %s\n",pass?"PASS":"FAIL",label);}
 constexpr float Dt=1.f/60;
+
+void CheckSupportBatch() {
+    PhysicsWorld world;
+    Check(world.Init(), "support batch world initialized");
+    const glm::quat identity(1,0,0,0);
+    const auto first = world.CreateStaticBox({0,0,0},identity,{1,.5f,1},.5f,0);
+    const auto tied = world.CreateStaticBox({0,0,0},identity,{1,.5f,1},.5f,0);
+    const auto compound = world.CreateShape(
+        Shape::Compound({{{-1,0,0},{.4f,.65f,1}},{{1,0,0},{.4f,.65f,1}}}),
+        {{4,0,0},identity},false,1,.5f,0);
+    Check(first.IsValid() && tied.IsValid() && compound.IsValid(),
+          "support batch has tied bodies and compound children");
+    std::array<glm::vec3,19> origins;
+    for (std::size_t i=0;i<origins.size();++i)
+        origins[i]=glm::vec3(float(i)*.35f,1.5f,0);
+    const glm::vec3 direction(0,-2,0);
+    const PhysicsQueryFilter filter;
+    std::array<PhysicsCastHit,19> output;
+    world.SphereCastBatch(origins.data(),origins.size(),.15f,direction,2,filter,output.data());
+    unsigned misses=0, compoundHits=0;
+    bool exact=true;
+    for(std::size_t i=0;i<origins.size();++i) {
+        const auto serial=world.SphereCast(origins[i],.15f,direction,2,filter);
+        const auto& batch=output[i];
+        misses+=!serial.hit;
+        compoundHits+=serial.hit && serial.body.id==compound.id;
+        exact &= batch.hit==serial.hit && batch.initialOverlap==serial.initialOverlap &&
+            batch.body.id==serial.body.id && batch.body.world==serial.body.world &&
+            batch.point==serial.point && batch.normal==serial.normal &&
+            batch.distance==serial.distance && batch.fraction==serial.fraction &&
+            batch.primitiveIndex==serial.primitiveIndex && batch.shape==serial.shape &&
+            batch.childKey==serial.childKey && batch.feature==serial.feature;
+    }
+    Check(exact && misses>0 && compoundHits>0 && output[0].body.id==first.id,
+          "support batch matches scalar hits, ties, misses and compound children across chunks");
+}
+
 struct Assembly {
     PhysicsWorld world;BodyHandle ground,chassis;std::vector<WheelInstance> wheels;
     glm::quat rotation{1,0,0,0};glm::vec3 gravity{0,-9.81f,0};
@@ -38,6 +76,7 @@ struct Assembly {
 };
 }
 int main(){
+    CheckSupportBatch();
     std::string error;WheelSettings settings;settings.chassis=1;
     Check(ValidateWheelSettings(settings,error),"valid generic wheel settings");
     settings.spinInertia=0;Check(!ValidateWheelSettings(settings,error),"zero spin inertia rejected");settings.spinInertia=1;

@@ -205,6 +205,8 @@ struct PhysicsWorld::Impl {
         Impl* world;
         unsigned slot;
         Body body;
+        // Support impulses update only velocity during a staged interval.
+        std::optional<glm::mat3> preparedInverseInertia{};
     };
     inline static thread_local HullBodyTrial* hullBodyTrial=nullptr;
 #endif

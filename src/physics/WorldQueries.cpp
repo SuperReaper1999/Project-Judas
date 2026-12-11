@@ -431,6 +431,31 @@ PhysicsCastHit PhysicsWorld::CastPlanar(const Shape& shape,const BodyTransform& 
     return Cast(shape,pose,direction,maximum,domain,stats);
 }
 
+namespace {
+void ConsiderCastHit(PhysicsCastHit& result, double& nearest, const PrimitiveCastHit& hit,
+                     BodyHandle handle, int part, const PrimitivePose& primitive,
+                     float maximum, const PhysicsQueryFilter& filter) {
+    if (!hit.hit ||
+        (filter.normalAxis != glm::vec3(0) &&
+         !(glm::dot(hit.normal, filter.normalAxis) > filter.minimumNormalDot)) ||
+        (result.hit && !(hit.distance < nearest ||
+                         (hit.distance == nearest && handle.id < result.body.id))))
+        return;
+    nearest = hit.distance;
+    result.hit = true;
+    result.initialOverlap = hit.initialOverlap;
+    result.body = handle;
+    result.point = hit.point;
+    result.normal = hit.normal;
+    result.distance = static_cast<float>(hit.distance);
+    result.fraction = maximum > 0 ? result.distance / maximum : 0;
+    result.primitiveIndex = part;
+    result.shape = primitive.shape.type;
+    result.childKey = primitive.childKey;
+    result.feature = hit.feature;
+}
+}
+
 PhysicsCastHit PhysicsWorld::Cast(const Shape &shape, const BodyTransform &pose,
                                   const glm::vec3 &direction, float maximum,
                                   const PhysicsQueryFilter &filter, PhysicsCastStats *stats) const {
@@ -478,21 +503,7 @@ PhysicsCastHit PhysicsWorld::Cast(const Shape &shape, const BodyTransform &pose,
             const auto primitive = PrimitiveAt(body.shape, body.rigidBody, part);
             const auto hit = shape.type==ShapeType::Planar?CastPlanarPrimitive(shape,pose,unit,nearest,primitive):CastAgainstPrimitive(shape, pose, unit, nearest, primitive,false,filter.normalAxis,filter.minimumNormalDot);
             const auto handle = m_impl->MakeHandle(slot);
-            if (hit.hit && (filter.normalAxis==glm::vec3(0) || glm::dot(hit.normal,filter.normalAxis)>filter.minimumNormalDot) && (!result.hit || hit.distance < nearest ||
-                            (hit.distance == nearest && handle.id < result.body.id))) {
-                nearest = hit.distance;
-                result.hit = true;
-                result.initialOverlap = hit.initialOverlap;
-                result.body = handle;
-                result.point = hit.point;
-                result.normal = hit.normal;
-                result.distance = static_cast<float>(hit.distance);
-                result.fraction = maximum > 0 ? result.distance / maximum : 0;
-                result.primitiveIndex = part;
-                result.shape = primitive.shape.type;
-                result.childKey = primitive.childKey;
-                result.feature = hit.feature;
-            }
+            ConsiderCastHit(result, nearest, hit, handle, part, primitive, maximum, filter);
         }
     }
     return result;
@@ -576,6 +587,74 @@ PhysicsCastHit PhysicsWorld::Raycast(const glm::vec3 &o, const glm::vec3 &d, flo
 PhysicsCastHit PhysicsWorld::SphereCast(const glm::vec3 &o, float r, const glm::vec3 &d, float m,
                                         const PhysicsQueryFilter &f, PhysicsCastStats *s) const {
     return Cast(Shape::Sphere(r), {o, {1, 0, 0, 0}}, d, m, f, s);
+}
+
+void PhysicsWorld::SphereCastBatch(const glm::vec3* origins, std::size_t count, float radius,
+                                   const glm::vec3& direction, float maximum,
+                                   const PhysicsQueryFilter& filter,
+                                   PhysicsCastHit* results) const {
+    JUDAS_PROFILE_SCOPE("Physics sphere cast batch");
+    if (count == 0)
+        return;
+    if (!origins || !results)
+        throw std::invalid_argument("sphere cast batch requires origin and result storage");
+    const auto finite = [](glm::vec3 value) {
+        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+    };
+    const double lengthSquared = glm::dot(glm::dvec3(direction), glm::dvec3(direction));
+    if (!std::isfinite(radius) || radius < 0 || !std::isfinite(maximum) || maximum < 0 ||
+        !finite(direction) || lengthSquared <= 0 || !finite(filter.normalAxis) ||
+        !std::isfinite(filter.minimumNormalDot) || filter.minimumNormalDot < -1 ||
+        filter.minimumNormalDot > 1 || !std::all_of(origins, origins + count, finite))
+        throw std::invalid_argument("invalid sphere cast batch");
+    std::fill_n(results, count, PhysicsCastHit{});
+    if (!m_impl)
+        return;
+
+    const auto sphere = Shape::Sphere(radius);
+    const auto unit = glm::vec3(glm::dvec3(direction) / std::sqrt(lengthSquared));
+    constexpr std::size_t capacity = 16;
+    for (std::size_t first = 0; first < count; first += capacity) {
+        const auto batchCount = std::min(capacity, count - first);
+        std::array<Aabb, capacity> swept;
+        std::array<double, capacity> nearest;
+        for (std::size_t i = 0; i < batchCount; ++i) {
+            const auto start = ShapeAabb(sphere, origins[first+i], glm::quat(1,0,0,0));
+            const auto end = ShapeAabb(sphere, origins[first+i] + unit*maximum, glm::quat(1,0,0,0));
+            swept[i] = start.Union(end).Expanded(kSweepQueryEpsilon);
+            nearest[i] = maximum;
+        }
+        Aabb batchBound = swept[0];
+        for (std::size_t i = 1; i < batchCount; ++i)
+            batchBound = batchBound.Union(swept[i]);
+        for (auto slot : m_impl->QuerySlots(batchBound)) {
+            if (!m_impl->MatchesQuery(slot, filter))
+                continue;
+            const auto& body = m_impl->bodies[slot];
+            const auto handle = m_impl->MakeHandle(slot);
+            const auto& bound = m_impl->tree.FatAabb(body.proxy);
+            std::array<std::size_t, capacity> members;
+            std::size_t memberCount = 0;
+            for (std::size_t i = 0; i < batchCount; ++i)
+                if (bound.Overlaps(swept[i]))
+                    members[memberCount++] = i;
+            if (!memberCount)
+                continue;
+            // QuerySlots returns slot order. Each probe still visits only
+            // its own broadphase leaves and sees primitive order unchanged.
+            for (int part = 0; part < PrimitiveCount(body.shape); ++part) {
+                const auto primitive = PrimitiveAt(body.shape, body.rigidBody, part);
+                for (std::size_t member = 0; member < memberCount; ++member) {
+                    const auto i = members[member];
+                    const BodyTransform pose{origins[first+i], glm::quat(1,0,0,0)};
+                    const auto hit = CastAgainstPrimitive(sphere, pose, unit, nearest[i], primitive,
+                                                          false, filter.normalAxis, filter.minimumNormalDot);
+                    ConsiderCastHit(results[first+i], nearest[i], hit, handle, part, primitive,
+                                    maximum, filter);
+                }
+            }
+        }
+    }
 }
 
 PhysicsCastHit PhysicsWorld::CapsuleCast(const BodyTransform &p, float r, float h,

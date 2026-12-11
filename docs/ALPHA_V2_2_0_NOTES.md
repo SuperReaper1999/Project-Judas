@@ -13,6 +13,9 @@ OpenGL is the default renderer and Vulkan is available on Linux. See the
 - Deformable contact projection reuses conservative child bounds within a
   frozen material substep. A per-body velocity observation is refreshed
   after each reaction, preserving projection and contact order.
+- Wheel tread probes share a broadphase traversal and prepared collider geometry.
+  Each probe keeps its own eligibility, nearest hit and tie order. Native
+  crush trials also reuse the frozen chassis inertia during support impulses.
 - The Linux Alpha SDK includes the experimental single-chassis Challenger
   material response. Ordinary projects retain rigid response. The private
   [Crash Yard fixture](CHALLENGER_CRUMPLING_CHECKPOINT.md) opts in at

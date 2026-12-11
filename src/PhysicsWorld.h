@@ -373,6 +373,10 @@ public:
         const PhysicsQueryFilter& filter={},PhysicsCastStats* stats=nullptr) const;
     PhysicsCastHit SphereCast(const glm::vec3& origin,float radius,const glm::vec3& direction,float maximum,
         const PhysicsQueryFilter& filter={},PhysicsCastStats* stats=nullptr) const;
+    // Cast independent spheres with common travel. Results retain input order.
+    void SphereCastBatch(const glm::vec3* origins,std::size_t count,float radius,
+                         const glm::vec3& direction,float maximum,const PhysicsQueryFilter& filter,
+                         PhysicsCastHit* results) const;
     PhysicsCastHit CapsuleCast(const BodyTransform& pose,float radius,float halfHeight,const glm::vec3& direction,float maximum,
         const PhysicsQueryFilter& filter={},PhysicsCastStats* stats=nullptr) const;
     PhysicsCastHit BoxCast(const BodyTransform& pose,const glm::vec3& halfExtents,const glm::vec3& direction,float maximum,

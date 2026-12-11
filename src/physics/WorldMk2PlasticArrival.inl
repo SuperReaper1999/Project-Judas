@@ -344,7 +344,9 @@ const auto solvePlasticArrival=[&](std::size_t index,double at,bool terminal)
                 strokeWork+=pathWork;
                 normalImpulse+=intervalImpulse;
                 const auto beforeSupport=scratch.body.rigidBody;
+                scratch.preparedInverseInertia=beforeSupport.InverseInertiaWorld();
                 clock->advance(float(span),dt);
+                scratch.preparedInverseInertia.reset();
                 if (clock->trace)
                     std::fprintf(stderr,"HULL-PIECE dt=%.9f vz0=%.8f vzMaterial=%.8f vzSupport=%.8f invMass=%.9f\n",
                         span,double(before.linearVelocity.z),double(beforeSupport.linearVelocity.z),

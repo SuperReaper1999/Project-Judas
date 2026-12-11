@@ -72,37 +72,43 @@ PhysicsCastHit FindSupport(PhysicsWorld& world, BodyHandle chassis, const WheelS
     PhysicsCastHit best;
     glm::dvec3 points{0}, normals{0};
     unsigned witnesses=0;
+    std::array<glm::vec3, 15> origins;
+    std::array<PhysicsCastHit, 15> hits;
+    std::size_t ordinal = 0;
     for (const float lateral : {-track, 0.f, track}) {
         for (const float angle : angles) {
             const auto offset = axle * lateral + (settings.radius - probeRadius) *
                 (down * std::cos(angle) + forward * std::sin(angle));
-            auto hit = world.SphereCast(anchor + offset, probeRadius, down,
-                                              settings.maxLength, filter);
-            if(hit.hit) {
-                // Probes discover finite surface patches; the circular tread's
-                // contact with each patch plane is analytic. Leaving the probe
-                // witness on a sampled rim lobe produces a false axle torque
-                // even on a flat road when the chassis pitches slightly.
-                const auto radial=hit.normal-axle*glm::dot(hit.normal,axle);
-                const float radialLength=glm::length(radial);
-                if(radialLength<1e-5f)continue;
-                const float lateralPoint=std::clamp(glm::dot(hit.point-(anchor+down*hit.distance),axle),
-                                                     -settings.width*.5f,settings.width*.5f);
-                const auto contactOffset=axle*lateralPoint-settings.radius*radial/radialLength;
-                const float travel=glm::dot(hit.normal,hit.point-anchor-contactOffset)/glm::dot(hit.normal,down);
-                if(travel>settings.maxLength || std::abs(travel-hit.distance)>probeRadius)continue;
-                hit.initialOverlap=travel<0;
-                hit.distance=std::max(0.f,travel);
-                hit.point=anchor+down*hit.distance+contactOffset;
-            }
-            if (hit.hit && (!best.hit || hit.distance < best.distance-1e-5f ||
-                           (std::abs(hit.distance-best.distance)<=1e-5f && hit.body.id < best.body.id))) {
-                best = hit;
-                points=glm::dvec3(hit.point);normals=glm::dvec3(hit.normal);witnesses=1;
-            } else if(hit.hit && hit.body.id==best.body.id &&
-                      std::abs(hit.distance-best.distance)<=1e-5f) {
-                points+=glm::dvec3(hit.point);normals+=glm::dvec3(hit.normal);++witnesses;
-            }
+            origins[ordinal++] = anchor + offset;
+        }
+    }
+    world.SphereCastBatch(origins.data(), origins.size(), probeRadius, down, settings.maxLength,
+                          filter, hits.data());
+    for (auto hit : hits) {
+        if(hit.hit) {
+            // Probes discover finite surface patches; the circular tread's
+            // contact with each patch plane is analytic. Leaving the probe
+            // witness on a sampled rim lobe produces a false axle torque
+            // even on a flat road when the chassis pitches slightly.
+            const auto radial=hit.normal-axle*glm::dot(hit.normal,axle);
+            const float radialLength=glm::length(radial);
+            if(radialLength<1e-5f)continue;
+            const float lateralPoint=std::clamp(glm::dot(hit.point-(anchor+down*hit.distance),axle),
+                                                 -settings.width*.5f,settings.width*.5f);
+            const auto contactOffset=axle*lateralPoint-settings.radius*radial/radialLength;
+            const float travel=glm::dot(hit.normal,hit.point-anchor-contactOffset)/glm::dot(hit.normal,down);
+            if(travel>settings.maxLength || std::abs(travel-hit.distance)>probeRadius)continue;
+            hit.initialOverlap=travel<0;
+            hit.distance=std::max(0.f,travel);
+            hit.point=anchor+down*hit.distance+contactOffset;
+        }
+        if (hit.hit && (!best.hit || hit.distance < best.distance-1e-5f ||
+                       (std::abs(hit.distance-best.distance)<=1e-5f && hit.body.id < best.body.id))) {
+            best = hit;
+            points=glm::dvec3(hit.point);normals=glm::dvec3(hit.normal);witnesses=1;
+        } else if(hit.hit && hit.body.id==best.body.id &&
+                  std::abs(hit.distance-best.distance)<=1e-5f) {
+            points+=glm::dvec3(hit.point);normals+=glm::dvec3(hit.normal);++witnesses;
         }
     }
     JUDAS_PROFILE_COUNTER("Vehicle tread probes",15,ProfileCounterMode::Sum);
