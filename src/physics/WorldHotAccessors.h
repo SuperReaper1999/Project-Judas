@@ -96,6 +96,10 @@ inline auto PhysicsWorld::Impl::Get(BodyHandle handle) -> Body * {
         bodies[slot].generation != (handle.id >> kSlotBits)) {
         return nullptr;
     }
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    if (hullBodyTrial && hullBodyTrial->world==this && hullBodyTrial->slot==slot)
+        return &hullBodyTrial->body;
+#endif
     return &bodies[slot];
 }
 
@@ -107,6 +111,10 @@ inline auto PhysicsWorld::Impl::Get(BodyHandle handle) const -> const Body * {
         bodies[slot].generation != (handle.id >> kSlotBits)) {
         return nullptr;
     }
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    if (hullBodyTrial && hullBodyTrial->world==this && hullBodyTrial->slot==slot)
+        return &hullBodyTrial->body;
+#endif
     return &bodies[slot];
 }
 

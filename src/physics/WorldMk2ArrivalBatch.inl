@@ -3,12 +3,11 @@
 bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, int partFast,
                                                 int partOther, double hit,
                                                 std::vector<unsigned> &changed,
-#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
                                                 const DynamicAabbTree &futureIndex,
-                                                const ContactManifold* scratchPrimary) {
-#else // JUDAS_EXPERIMENTAL_CHALLENGER
-                                                const DynamicAabbTree &futureIndex) {
-#endif // JUDAS_EXPERIMENTAL_CHALLENGER
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                                                const ContactManifold* scratchPrimary,
+#endif
+                                                HullArrivalTrial* hullTrial) {
     std::optional<PhysicsWorkTimer> discovery;
     discovery.emplace(work.arrivalDiscovery, work.active);
     struct Patch {
@@ -30,6 +29,34 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
             slots.push_back(slot);
         }
     };
+    bool incomplete = false;
+    constexpr std::size_t hullBodyLimit=8, hullPatchLimit=12, hullScanLimit=128;
+    constexpr unsigned hullQueryLimit=512;
+    const auto validExtents=[](glm::vec3 half) {
+        return rigid_motion_bounds::Finite3(half) && glm::all(glm::greaterThan(half,glm::vec3(0)));
+    };
+    const auto isNativeBox = [&](const Shape& shape) {
+        if (shape.asset) return false;
+        if (shape.type==ShapeType::Box) return validExtents(shape.halfExtents);
+        return shape.type==ShapeType::CompoundBoxes && !shape.boxes.empty() && shape.boxes.size()<=64 &&
+            std::all_of(shape.boxes.begin(),shape.boxes.end(),[&](const auto& child) {
+                return child.type==ShapeType::Box && !child.asset && validExtents(child.halfExtents) &&
+                    rigid_motion_bounds::Finite3(child.localCenter) && child.rotation==glm::quat(1,0,0,0);
+            });
+    };
+    const auto trialShape = [&](unsigned slot,bool deformed) -> const Shape& {
+        return deformed && hullTrial && slot==hullTrial->slot ? hullTrial->shape : bodies[slot].shape;
+    };
+    const auto scratchManifold = [&](unsigned a, unsigned b, int pa, int pb, bool deformed) {
+        if (hullTrial->queries==hullQueryLimit) {
+            incomplete=true;
+            return ContactManifold{};
+        }
+        ++hullTrial->queries;
+        const auto poseA=GeometryPoseAt(a,hit),poseB=GeometryPoseAt(b,hit);
+        return ComputeContacts(PrimitiveAt(trialShape(a,deformed),poseA,pa),
+                               PrimitiveAt(trialShape(b,deformed),poseB,pb),0,nullptr,nullptr,true);
+    };
     const auto addPair = [&](unsigned a, unsigned b, int pa, int pb, bool primary) {
         if (a > b) {
             std::swap(a, b);
@@ -37,6 +64,29 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
         }
         if (!seen.insert({a, b, unsigned(pa), unsigned(pb)}).second)
             return;
+        if (hullTrial) {
+            if (patches.size() == hullPatchLimit || slots.size() > hullBodyLimit) {
+                incomplete = true;
+                return;
+            }
+            const auto m=scratchManifold(a,b,pa,pb,true);
+            if (m.uncertain) { incomplete = true; return; }
+            if (!m.count) {
+                // If the shape edit removes an existing contact, retain the
+                // rigid path until the material sweep can verify that release.
+                const auto before=scratchManifold(a,b,pa,pb,false);
+                incomplete |= before.uncertain || before.count!=0;
+                return;
+            }
+            if (std::any_of(m.points,m.points+m.count,[](const auto& contact) {
+                    return contact.signedSeparation < -kMk2Slop;
+                })) { incomplete = true; return; }
+            if (bodies[a].isKinematic || bodies[b].isKinematic) { incomplete = true; return; }
+            patches.push_back({a,b,pa,pb,m});
+            addSlot(a);
+            addSlot(b);
+            return;
+        }
         if (!primary) {
             const auto boundA = ActualImpactBound(a, ImpactPoseAt(a, hit));
             const auto boundB = ActualImpactBound(b, ImpactPoseAt(b, hit));
@@ -64,7 +114,30 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
         addSlot(a);
         addSlot(b);
     };
+    if (hullTrial) {
+        const auto& shape = bodies[hullTrial->slot].shape;
+        if (aliveSlots.size() > hullScanLimit || !isNativeBox(hullTrial->shape) ||
+            !isNativeBox(shape) || hullTrial->shape.type!=ShapeType::CompoundBoxes ||
+            PrimitiveCount(shape)!=PrimitiveCount(hullTrial->shape) ||
+            shape.pivotOffset!=hullTrial->shape.pivotOffset ||
+            !dynamic(hullTrial->slot) || bodies[hullTrial->slot].rigidBody.IsPlanar() ||
+            !scratchManifold(fast,other,partFast,partOther,false).count)
+            return false;
+    }
     addPair(fast, other, partFast, partOther, true);
+    if (hullTrial) {
+        if (hullTrial->supports.size()>4) return false;
+        for (const auto& support:hullTrial->supports) {
+            if (!Get(support.body) || !Get(support.partner) ||
+                (support.body.id&kSlotMask)!=hullTrial->slot ||
+                support.body.id==support.partner.id ||
+                bodies[support.partner.id&kSlotMask].isKinematic ||
+                !support.state || !support.begin || !support.sweep || !support.energy || !support.commit)
+                return false;
+            addSlot(support.partner.id&kSlotMask);
+        }
+    }
+
     if (patches.empty())
         return false;
     // A static floor is a boundary, never a bridge joining unrelated islands.
@@ -72,6 +145,28 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
         const auto a = slots[i];
         if (!dynamic(a))
             continue;
+        if (hullTrial) {
+            const auto envelope=[&](unsigned slot) {
+                const auto pose=GeometryPoseAt(slot,hit);
+                auto bound=ShapeAabb(bodies[slot].shape,pose.position,pose.orientation);
+                if (slot==hullTrial->slot)
+                    bound=bound.Union(ShapeAabb(hullTrial->shape,pose.position,pose.orientation));
+                return bound;
+            };
+            const auto bound=envelope(a);
+            for (auto b:aliveSlots) {
+                if (a==b || !CanRespond(a,b) || bodies[b].sensor || bodies[b].queryOnly ||
+                    !bound.Overlaps(envelope(b))) continue;
+                if (!isNativeBox(bodies[a].shape) || !isNativeBox(bodies[b].shape))
+                    return false;
+                for (int pa=0;pa<PrimitiveCount(bodies[a].shape);++pa)
+                    for (int pb=0;pb<PrimitiveCount(bodies[b].shape);++pb) {
+                        addPair(a,b,pa,pb,false);
+                        if (incomplete) return false;
+                    }
+            }
+            continue;
+        }
         const auto bound = RemainingImpactBound(a, hit, stepDuration);
         const auto found = ImpactCandidates(a, bound);
         std::vector<unsigned> nearby(found.begin(), found.end());
@@ -85,6 +180,41 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
                 for (int pb = 0; pb < PrimitiveCount(bodies[b].shape); ++pb)
                     addPair(a, b, pa, pb, false);
         }
+    }
+    if (hullTrial) {
+        if (incomplete || slots.size()>hullBodyLimit ||
+            joints.size()>hullScanLimit || constraintSupports.size()>hullScanLimit) return false;
+        const auto participant = [&](BodyHandle handle) {
+            return handle.IsValid() && std::any_of(slots.begin(),slots.end(),[&](unsigned slot) {
+                const auto current=MakeHandle(slot);
+                return current.id==handle.id && current.world==handle.world;
+            });
+        };
+        // The scratch rows below own contact only. A wheel/suspension
+        // reaction or joint is a real dependency and must fall back until
+        // its rows can participate in the same transaction.
+        if (std::any_of(joints.begin(),joints.end(),[&](const auto& joint) {
+                return JointActive(joint) && (participant(joint.state.settings.bodyA) ||
+                                              participant(joint.state.settings.bodyB));
+            }) ||
+            std::any_of(constraintSupports.begin(),constraintSupports.end(),[&](const auto& support) {
+                const auto same=[](BodyHandle a,BodyHandle b){return a.id==b.id && a.world==b.world;};
+                return (participant(support.body) || participant(support.support)) &&
+                    std::none_of(hullTrial->supports.begin(),hullTrial->supports.end(),[&](const auto& trial) {
+                        return same(support.body,trial.body) && same(support.support,trial.partner);
+                    });
+            }))
+            return false;
+        for (const auto& patch:patches) {
+            if (patch.a!=hullTrial->slot && patch.b!=hullTrial->slot) continue;
+            const auto partner=patch.a==hullTrial->slot?patch.b:patch.a;
+            hullTrial->admittedSlots.insert(partner);
+            const auto original=scratchManifold(patch.a,patch.b,patch.pa,patch.pb,false);
+            if (incomplete || original.uncertain) return false;
+            hullTrial->discoveredLate |= original.count==0;
+        }
+        if (!hullTrial->admittedSlots.count(fast==hullTrial->slot?other:fast))
+            return false;
     }
     discovery.reset();
     PhysicsWorkTimer solving(work.arrivalSolve, work.active);
@@ -103,6 +233,28 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
     for (auto slot : slots) {
         indices[slot] = unsigned(copies.size());
         copies.push_back(PoseAt(slot, hit));
+    }
+    double inertiaEnergyDelta=0;
+    if (hullTrial) {
+        auto& hull=copies[indices[hullTrial->slot]];
+        const double mass=1.0/hull.inverseMass;
+        if (!(std::isfinite(mass) && mass>0)) return false;
+        const auto properties=ShapeMassProperties(hullTrial->shape);
+        const glm::dvec3 offset=properties.center-glm::dvec3(hullTrial->shape.pivotOffset);
+        const glm::dmat3 tensor=properties.inertia*(mass/properties.volume)+
+            mass*(glm::dmat3(glm::dot(offset,offset))-glm::outerProduct(offset,offset));
+        const auto orientation=ContactRotation(hull.orientation);
+        const auto beforeInverse=glm::dmat3(hull.ResponseInertiaWorld());
+        const auto angularMomentum=glm::inverse(beforeInverse)*glm::dvec3(hull.angularVelocity);
+        const double angularBefore=.5*glm::dot(angularMomentum,glm::dvec3(hull.angularVelocity));
+        if (!(glm::determinant(tensor)>0)) return false;
+        hull.inverseInertiaLocal=glm::mat3(glm::inverse(tensor));
+        const auto reprojected=orientation*glm::dmat3(hull.inverseInertiaLocal)*
+            glm::transpose(orientation)*angularMomentum;
+        hull.angularVelocity=glm::vec3(reprojected);
+        inertiaEnergyDelta=.5*glm::dot(angularMomentum,glm::dvec3(hull.angularVelocity))-angularBefore;
+        if (!rigid_motion_bounds::Finite3(hull.angularVelocity) || !std::isfinite(inertiaEnergyDelta))
+            return false;
     }
     std::vector<SolverBody> participants(slots.size());
     for (std::size_t i = 0; i < slots.size(); ++i) {
@@ -161,8 +313,29 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
         bounce.push_back(approach < -kMk2RestitutionThreshold ? rows[block.first].restitution : 0);
     }
     const auto initial = copies;
+    const auto beginSupports=[&] {
+        if (!hullTrial) return true;
+        for (const auto& support:hullTrial->supports)
+            if (!support.begin(support.state,copies[indices[support.body.id&kSlotMask]],
+                               copies[indices[support.partner.id&kSlotMask]],hit)) return false;
+        return true;
+    };
+    const auto sweepSupports=[&] {
+        float change=0;
+        if (hullTrial) for (const auto& support:hullTrial->supports) {
+            const float update=support.sweep(support.state,copies[indices[support.body.id&kSlotMask]],
+                                             copies[indices[support.partner.id&kSlotMask]]);
+            change=std::isfinite(update) && update>=0 ? std::max(change,update)
+                                                     : std::numeric_limits<float>::infinity();
+        }
+        return change;
+    };
+    if (!beginSupports()) return false;
+
     const auto energy = [&] {
         double value = 0;
+        if (hullTrial)
+            for (const auto& support:hullTrial->supports) value+=support.energy(support.state);
         for (const auto &p : participants)
             if (p.dynamic) {
                 if (p.rb->IsPlanar()) {
@@ -175,10 +348,12 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
             }
         return value;
     };
-    if(debugObserver){debugContacts.clear();for(const auto& patch:patches)for(int i=0;i<patch.manifold.count;++i){const auto& c=patch.manifold.points[i];debugContacts.push_back({c.point,c.normal,c.penetration});}DebugPoint(PhysicsWorld::DebugPhase::ResponsePrepared,hit,fast,other,unsigned(partFast),unsigned(partOther),rows.size(),slots.size(),true);}
+    if(debugObserver&&!hullTrial){debugContacts.clear();for(const auto& patch:patches)for(int i=0;i<patch.manifold.count;++i){const auto& c=patch.manifold.points[i];debugContacts.push_back({c.point,c.normal,c.penetration});}DebugPoint(PhysicsWorld::DebugPhase::ResponsePrepared,hit,fast,other,unsigned(partFast),unsigned(partOther),rows.size(),slots.size(),true);}
     const double incoming = energy();
     const auto solve = [&](bool frictionless) {
+        if (hullTrial) ++hullTrial->solves;
         std::copy(initial.begin(), initial.end(), copies.begin());
+        if (!beginSupports()) return false;
         for (auto &r : rows) {
             r.normalImpulse = r.tangent1 = r.tangent2 = 0;
             if (frictionless)
@@ -192,7 +367,7 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
                 ++work.arrivalSweeps;
             for (auto &block : blocks)
                 SolveBlock(participants, rows, block, 1, false, true);
-            bool approaching = false;
+            bool approaching = sweepSupports()>kMk2ImpactApproach;
             for (const auto &r : rows)
                 approaching |= RowNormalSpeed(participants, r) < -kMk2ImpactApproach;
             if (iteration + 1 >= kMk2ImpactSweeps && !approaching)
@@ -210,9 +385,10 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
         // Expansion at one patch can close a neighbouring patch. Resolve that
         // secondary compression in the same frozen contact set, without
         // applying restitution a second time or returning to the CCD frontier.
-        bool secondary = false;
+        bool secondary = hullTrial && !hullTrial->supports.empty();
         for (const auto &r : rows)
             secondary |= RowNormalSpeed(participants, r) < -kMk2ImpactApproach;
+        float finalSupportChange=0;
         if (secondary) {
             std::vector<glm::vec3> delivered;
             delivered.reserve(rows.size());
@@ -226,7 +402,8 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
                     ++work.arrivalSweeps;
                 for (auto &block : blocks)
                     SolveBlock(participants, rows, block, 1, false, true);
-                bool approaching = false;
+                finalSupportChange=sweepSupports();
+                bool approaching = finalSupportChange>kMk2ImpactApproach;
                 for (const auto &r : rows)
                     approaching |= RowNormalSpeed(participants, r) < -kMk2ImpactApproach;
                 if (iteration + 1 >= kMk2ImpactSweeps && !approaching)
@@ -251,18 +428,75 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
                     glm::dot(impulse, copies[r.b].linearVelocity +
                                           glm::cross(copies[r.b].angularVelocity, r.rB));
         }
-        return energy() <= incoming + boundaryWork +
+        return finalSupportChange<=kMk2ImpactApproach &&
+            energy() <= incoming + boundaryWork +
                                64 * std::numeric_limits<float>::epsilon() *
                                    std::max({1., incoming, std::abs(boundaryWork)});
     };
-    if (!solve(false)) {
+    double materialWork=0;
+    if (hullTrial) {
+        if (!(std::isfinite(hullTrial->requestedWork) && hullTrial->requestedWork>0) ||
+            !solve(false)) return false;
+        const double reboundEnergy=energy();
+        const auto primary=std::find_if(patches.begin(),patches.end(),[&](const auto& patch) {
+            return fast<other ? patch.a==fast && patch.b==other && patch.pa==partFast && patch.pb==partOther
+                              : patch.a==other && patch.b==fast && patch.pa==partOther && patch.pb==partFast;
+        });
+        if (primary==patches.end()) return false;
+        const auto index=std::size_t(primary-patches.begin());
+        const float originalBounce=bounce[index];
+        bounce[index]=0;
+        if (!solve(false)) return false;
+        const double recoverable=reboundEnergy-energy();
+        if (!(std::isfinite(recoverable) && recoverable>=hullTrial->requestedWork))
+            return false;
+        bounce[index]=originalBounce*float(std::sqrt(1-hullTrial->requestedWork/recoverable));
+        if (!solve(false) || std::any_of(rows.begin(),rows.end(),[&](const auto& row) {
+                return RowNormalSpeed(participants,row)<-kMk2ImpactApproach;
+            }))
+            return false;
+        // The native compression runs from the same incoming state in
+        // both scratch solves. Lost restitution is dissipated once; no
+        // second impulse is applied to the live response.
+        materialWork=reboundEnergy-energy();
+        const double budget=64*std::numeric_limits<float>::epsilon()*std::max(1.,incoming);
+        if (!(std::isfinite(materialWork) && materialWork>0) ||
+            std::abs(materialWork-hullTrial->requestedWork)>budget ||
+            energy()+materialWork+inertiaEnergyDelta>incoming+budget || hullTrial->forceReject)
+            return false;
+    } else if (!solve(false)) {
         if (work.active)
             ++work.arrivalRetries;
         if (!solve(true))
             return false;
     }
-    if(debugObserver)DebugPoint(PhysicsWorld::DebugPhase::BeforeImpact,hit,fast,other,unsigned(partFast),unsigned(partOther),rows.size(),slots.size(),true);
+    if(debugObserver&&!hullTrial)DebugPoint(PhysicsWorld::DebugPhase::BeforeImpact,hit,fast,other,unsigned(partFast),unsigned(partOther),rows.size(),slots.size(),true);
     std::vector<unsigned char> loaded(slots.size(), 0);
+    if (hullTrial) {
+        auto& body=bodies[hullTrial->slot];
+        Shape shape=hullTrial->shape;
+        const float radius=ShapeBoundingRadius(shape);
+        changed.reserve(slots.size());
+        mk2ImpactObservations.reserve(mk2ImpactObservations.size()+rows.size());
+        body.shape=std::move(shape);
+        body.boundingRadius=radius;
+        body.currentBound.valid=body.previousBound.valid=false;
+        body.boundPreparationValid=false;
+        ++body.contactObservationRevision;
+        // The ordinary frontier retimes the changed body and invalidates its
+        // trajectory after this accepted publication.
+        if (++impactGeometryEpoch==0) {
+            for (auto& memo:impactGeometryMemo) memo.epoch=0;
+            for (auto& memo:impactSearchMemo) memo.epoch=0;
+            ++impactGeometryEpoch;
+        }
+        const auto stale=[&](const auto& contact) {
+            return contact.key.slotA==hullTrial->slot || contact.key.slotB==hullTrial->slot;
+        };
+        contactCache.erase(std::remove_if(contactCache.begin(),contactCache.end(),stale),contactCache.end());
+        hullTrial->plasticWork=materialWork;
+        ++hullTrial->publications;
+    }
     for (const auto &row : rows)
         if (row.normalImpulse != 0 || row.tangent1 != 0 || row.tangent2 != 0)
             loaded[row.a] = loaded[row.b] = 1;
@@ -279,6 +513,8 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
             bodies[slot].rigidBody = copies[i];
             changed.push_back(slot);
         }
+    if (hullTrial)
+        for (const auto& support:hullTrial->supports) support.commit(support.state);
     if (work.active && std::getenv("JUDAS_MK2_ARRIVAL_TRUTH_PROFILE")) {
         bool unchanged = true;
         for (std::size_t n = 0; n < copies.size(); ++n)

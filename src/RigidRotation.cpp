@@ -1,4 +1,5 @@
 #include "RigidMotion.h"
+#include "RigidRotationTrial.h"
 #include <cmath>
 
 namespace {
@@ -21,7 +22,8 @@ bool Principal(const RigidBody& body) {
 }
 
 bool MakeLeaf(RigidMotionSegment& segment, unsigned owner, const RigidBody& body,
-              double begin, double end, bool principal) {
+              double begin, double end, bool principal,
+              const JudasRigidRotation::DriftState* initialDrift=nullptr) {
     segment.owner = owner;
     segment.begin = begin;
     segment.end = end;
@@ -34,9 +36,13 @@ bool MakeLeaf(RigidMotionSegment& segment, unsigned owner, const RigidBody& body
     segment.angularVelocity = body.angularVelocity;
     segment.exactRotation = principal;
     if (principal) segment.driftAngularVelocity = body.angularVelocity;
-    else if (!TryAngularDriftGenerator(body.inverseInertiaLocal, body.orientation,
-                                       body.angularVelocity, float(end-begin),
-                                       segment.driftAngularVelocity)) return false;
+    else {
+        const bool valid=initialDrift
+            ? JudasRigidRotation::TryDrift(*initialDrift,float(end-begin),segment.driftAngularVelocity)
+            : TryAngularDriftGenerator(body.inverseInertiaLocal,body.orientation,body.angularVelocity,
+                                       float(end-begin),segment.driftAngularVelocity);
+        if (!valid) return false;
+    }
     const auto pose = segment.EvaluateGeometry(end);
     segment.endPosition = pose.position;
     segment.endOrientation = pose.orientation;
@@ -55,8 +61,13 @@ void Append(std::vector<RigidMotionSegment>& result, unsigned owner, const Rigid
     const double middle = begin + .5*(end-begin);
     if (depth >= 24 || !(begin < middle && middle < end))
         throw std::runtime_error("rotation trajectory interval cannot be refined");
-    const bool full = MakeLeaf(whole, owner, body, begin, end, false);
-    const bool halves = MakeLeaf(first, owner, body, begin, middle, false) &&
+    // The full interval and its first half have the same initial body state.
+    // Reuse the immutable inertia and momentum preparation, with a separate
+    // midpoint solve at each duration and the same convergence test.
+    const auto drift=JudasRigidRotation::PrepareDrift(
+        body.inverseInertiaLocal,body.orientation,body.angularVelocity);
+    const bool full=MakeLeaf(whole,owner,body,begin,end,false,&drift);
+    const bool halves=MakeLeaf(first,owner,body,begin,middle,false,&drift) &&
         MakeLeaf(second, owner, first.Evaluate(middle), middle, end, false);
     if (full && halves) {
         const glm::dquat a(whole.endOrientation), b(second.endOrientation);

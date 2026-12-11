@@ -443,6 +443,12 @@ public:
     float GetMass(BodyHandle handle) const;
     glm::vec3 GetCenterOfMass(BodyHandle handle) const;
     bool SetMassDistribution(BodyHandle,float,const glm::mat3&);
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    // Assign an integrated structural centre at chassis construction while
+    // keeping the authored transform and all collision primitives in place.
+    bool SetChassisMassDistribution(BodyHandle,float,const glm::mat3&,glm::vec3 centerFromPivot);
+    bool ReadChassisChild(BodyHandle,unsigned,CompoundBox&) const;
+#endif
     bool ConfigureJointMaterial(JointHandle,const JointMaterial&);
     void PersistJointMaterial(SaveArchive&,JointHandle);
     void PersistJointSolverState(SaveArchive&,JointHandle);

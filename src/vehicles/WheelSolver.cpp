@@ -32,16 +32,7 @@ float Speed(PhysicsWorld& world,const WheelInstance& wheel,const JudasVehicles::
                     world.GetStepPointVelocity(wheel.state.body,wheel.state.point,solve.dt),row.direction)+
         (wheel.state.angularVelocity-glm::dot(world.GetAngularVelocity(solve.chassis),solve.axle))*row.spin;
 }
-void Apply(PhysicsWorld& world,WheelInstance& wheel,const JudasVehicles::WheelRow& row,
-           const JudasVehicles::WheelConstraintState& solve,float impulse) {
-    if(impulse==0)return;
-    world.ApplyLinearImpulse(solve.chassis,row.direction*impulse,false);
-    world.ApplyAngularImpulse(solve.chassis,row.chassisAngular*impulse,false);
-    const bool wake=world.IsSleeping(wheel.state.body);
-    world.ApplyLinearImpulse(wheel.state.body,-row.direction*impulse,wake);
-    world.ApplyAngularImpulse(wheel.state.body,-row.groundAngular*impulse,wake);
-    wheel.state.angularVelocity+=row.spin*impulse/wheel.settings.spinInertia;
-}
+
 }
 
 void WheelInstance::PrepareInterval(PhysicsWorld& world,BodyHandle chassis,float dt) {
@@ -136,34 +127,48 @@ void WheelInstance::PrepareInterval(PhysicsWorld& world,BodyHandle chassis,float
     applyDrive();
 }
 
-void WheelInstance::SolveIteration(PhysicsWorld& world) {
+namespace {
+template<class PointVelocity,class AngularVelocity,class ApplyImpulse>
+void SolveWheelRows(WheelState& state,const WheelSettings& settings,
+                    JudasVehicles::WheelConstraintState& solve,const PointVelocity& pointVelocity,
+                    const AngularVelocity& angular,const ApplyImpulse& apply) {
+    const auto speedAt=[&](const JudasVehicles::WheelRow& row) {
+        return glm::dot(pointVelocity(solve.chassis)-pointVelocity(state.body),row.direction)+
+            (state.angularVelocity-glm::dot(angular(solve.chassis),solve.axle))*row.spin;
+    };
+    const auto applyRow=[&](const JudasVehicles::WheelRow& row,float impulse) {
+        if (impulse==0) return;
+        apply(solve.chassis,row.direction*impulse,row.chassisAngular*impulse,false);
+        apply(state.body,-row.direction*impulse,-row.groundAngular*impulse,true);
+        state.angularVelocity+=row.spin*impulse/settings.spinInertia;
+    };
     if(!solve.active||solve.sleeping)return;
     // The accumulated brake capacity belongs to the interval, not each sweep.
-    const float speed=state.angularVelocity-glm::dot(world.GetAngularVelocity(solve.chassis),solve.axle);
+    const float speed=state.angularVelocity-glm::dot(angular(solve.chassis),solve.axle);
     const float brake=std::clamp(solve.brakeImpulse-speed/solve.shaftInverse,
                                  -solve.brakeLimit,solve.brakeLimit);
     const float deltaBrake=brake-solve.brakeImpulse;
     solve.brakeImpulse=brake;
     state.angularVelocity+=deltaBrake/settings.spinInertia;
-    world.ApplyAngularImpulse(solve.chassis,-solve.axle*deltaBrake,false);
+    apply(solve.chassis,{},-solve.axle*deltaBrake,false);
     if(!state.contact)return;
-    const float normalSpeed=Speed(world,*this,solve.normal,solve);
+    const float normalSpeed=speedAt(solve.normal);
     const float normal=std::max(0.f,solve.normalImpulse+
         (solve.bias-normalSpeed-solve.gamma*solve.normalImpulse)/(solve.normal.inverseMass+solve.gamma));
-    Apply(world,*this,solve.normal,solve,normal-solve.normalImpulse);
+    applyRow(solve.normal,normal-solve.normalImpulse);
     solve.normalImpulse=normal;
     if(solve.stopBias>0&&solve.normal.inverseMass>0) {
         const float stop=std::max(0.f,solve.stopImpulse+
-            (solve.stopBias-Speed(world,*this,solve.normal,solve))/solve.normal.inverseMass);
-        Apply(world,*this,solve.normal,solve,stop-solve.stopImpulse);solve.stopImpulse=stop;
+            (solve.stopBias-speedAt(solve.normal))/solve.normal.inverseMass);
+        applyRow(solve.normal,stop-solve.stopImpulse);solve.stopImpulse=stop;
     }
     state.normalForce=(solve.normalImpulse+solve.stopImpulse)/solve.dt;
     if(!solve.tangent)return;
-    state.longitudinalSlip=Speed(world,*this,solve.longitudinal,solve);
-    state.lateralSlip=Speed(world,*this,solve.lateral,solve);
-    const float groundSpeed=glm::dot(world.GetStepPointVelocity(solve.chassis,state.point,solve.dt)-
-        world.GetStepPointVelocity(state.body,state.point,solve.dt),solve.longitudinal.direction);
-    const float rimSpeed=(state.angularVelocity-glm::dot(world.GetAngularVelocity(solve.chassis),solve.axle))*settings.radius;
+    state.longitudinalSlip=speedAt(solve.longitudinal);
+    state.lateralSlip=speedAt(solve.lateral);
+    const float groundSpeed=glm::dot(pointVelocity(solve.chassis)-
+        pointVelocity(state.body),solve.longitudinal.direction);
+    const float rimSpeed=(state.angularVelocity-glm::dot(angular(solve.chassis),solve.axle))*settings.radius;
     const float speedScale=std::max({.5f,std::abs(groundSpeed),std::abs(rimSpeed)});
     state.slipRatio=-state.longitudinalSlip/speedScale;
     state.slipAngle=std::atan2(state.lateralSlip,std::max(.5f,std::abs(groundSpeed)));
@@ -180,12 +185,92 @@ void WheelInstance::SolveIteration(PhysicsWorld& world) {
     double y=solve.lateralImpulse+(-vy*a+c*vx)/determinant;
     const double length=std::hypot(x,y),limit=solve.friction*(solve.normalImpulse+solve.stopImpulse);
     if(length>limit&&length>0){x*=limit/length;y*=limit/length;}
-    Apply(world,*this,solve.longitudinal,solve,float(x)-solve.longImpulse);
-    Apply(world,*this,solve.lateral,solve,float(y)-solve.lateralImpulse);
+    applyRow(solve.longitudinal,float(x)-solve.longImpulse);
+    applyRow(solve.lateral,float(y)-solve.lateralImpulse);
     solve.longImpulse=float(x);solve.lateralImpulse=float(y);
     state.longitudinalImpulse=solve.longImpulse;state.lateralImpulse=solve.lateralImpulse;
     state.gripUtilization=limit>0 ? float(std::hypot(x,y)/limit) : 0;
 }
+}
+
+void WheelInstance::SolveIteration(PhysicsWorld& world) {
+    SolveWheelRows(state,settings,solve,
+        [&](BodyHandle handle){return world.GetStepPointVelocity(handle,state.point,solve.dt);},
+        [&](BodyHandle handle){return world.GetAngularVelocity(handle);},
+        [&](BodyHandle handle,glm::vec3 linear,glm::vec3 angular,bool mayWake) {
+            const bool wake=mayWake && world.IsSleeping(handle);
+            if (mayWake || linear!=glm::vec3(0)) world.ApplyLinearImpulse(handle,linear,wake);
+            world.ApplyAngularImpulse(handle,angular,wake);
+        });
+}
+
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+bool WheelInstance::BeginTrialIteration(TrialIteration& trial) const {
+    const auto same=[](BodyHandle a,BodyHandle b){return a.id==b.id && a.world==b.world;};
+    if (!solve.active || solve.sleeping || !state.contact ||
+        !same(trial.chassis.handle,solve.chassis) || !same(trial.ground.handle,state.body))
+        return false;
+    trial.state=state;
+    trial.constraints=solve;
+    const auto& chassis=trial.chassis;
+    const auto& ground=trial.ground;
+    const auto update=[&](JudasVehicles::WheelRow& row) {
+        row.chassisAngular=glm::cross(state.point-chassis.center,row.direction)-solve.axle*row.spin;
+        row.groundAngular=glm::cross(state.point-ground.center,row.direction);
+        row.inverseMass=chassis.inverseMass+ground.inverseMass+
+            glm::dot(row.chassisAngular,chassis.inverseInertia*row.chassisAngular)+
+            glm::dot(row.groundAngular,ground.inverseInertia*row.groundAngular)+
+            row.spin*row.spin/settings.spinInertia;
+    };
+    update(trial.constraints.normal);
+    if (solve.tangent) {
+        auto& longitudinal=trial.constraints.longitudinal;
+        auto& lateral=trial.constraints.lateral;
+        update(longitudinal);
+        update(lateral);
+        trial.constraints.tangentCrossMass=
+            glm::dot(longitudinal.chassisAngular,chassis.inverseInertia*lateral.chassisAngular)+
+            glm::dot(longitudinal.groundAngular,ground.inverseInertia*lateral.groundAngular)+
+            longitudinal.spin*lateral.spin/settings.spinInertia;
+    }
+    trial.constraints.shaftInverse=1/settings.spinInertia+
+        glm::dot(solve.axle,chassis.inverseInertia*solve.axle);
+    return true;
+}
+
+float WheelInstance::SolveTrialIteration(TrialIteration& trial) const {
+    const auto body=[&](BodyHandle handle)->TrialIteration::Body& {
+        return handle.id==trial.chassis.handle.id && handle.world==trial.chassis.handle.world
+            ? trial.chassis : trial.ground;
+    };
+    const auto point=[&](BodyHandle handle) {
+        const auto& data=body(handle);
+        return data.linear+glm::cross(data.angular,trial.state.point-data.center);
+    };
+    const auto chassis=trial.constraints.chassis;
+    const auto ground=trial.state.body;
+    const auto relative=[&]{return point(chassis)-point(ground);};
+    const auto rim=[&] {
+        return settings.radius*(trial.state.angularVelocity-
+            glm::dot(body(chassis).angular,trial.constraints.axle));
+    };
+    const auto before=relative();
+    const auto beforeRim=rim();
+    SolveWheelRows(trial.state,settings,trial.constraints,point,
+        [&](BodyHandle handle){return body(handle).angular;},
+        [&](BodyHandle handle,glm::vec3 linear,glm::vec3 angular,bool) {
+            auto& data=body(handle);
+            data.linear+=data.inverseMass*linear;
+            data.angular+=data.inverseInertia*angular;
+        });
+    return std::max(glm::length(relative()-before),std::abs(rim()-beforeRim));
+}
+
+void WheelInstance::PublishTrialIteration(TrialIteration& trial) noexcept {
+    std::swap(state,trial.state);
+    solve=trial.constraints;
+}
+#endif
 
 void WheelInstance::FinishInterval(PhysicsWorld& world) {
     if(!solve.active)return;

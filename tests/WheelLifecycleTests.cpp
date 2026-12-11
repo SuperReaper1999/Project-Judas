@@ -24,6 +24,51 @@ void Tick(RuntimeWorld& world,unsigned frames){
     for(unsigned i=0;i<frames;++i){world.Physics().ApplyLinearAcceleration(world.RuntimeBody(2),{0,-9.81f,0},1.f/60);world.UpdateWheels(1.f/60);world.Physics().Step(1.f/60);world.PublishWheels();}
 }
 bool Near(float a,float b,float epsilon=1e-5f){return std::abs(a-b)<=epsilon;}
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+void GroundedWheelTrial() {
+    PhysicsWorld physics;
+    Check(physics.Init(),"wheel trial world initializes");
+    const auto ground=physics.CreateDynamicBox({0,-.25f,0},{20,.25f,20},3000,.8f,0);
+    const auto hull=physics.CreateDynamicBox({0,.55f,0},{.5f,.2f,1},150,.8f,0);
+    physics.SetLinearVelocity(hull,{.2f,-1,5});
+    WheelInstance wheel;
+    wheel.settings.chassis=1;
+    wheel.settings.mount={.7f,0,.8f};
+    wheel.command={24,2,.1f};
+    wheel.PrepareInterval(physics,hull,1.f/240);
+    const auto capture=[&](BodyHandle handle) {
+        return WheelInstance::TrialIteration::Body{handle,physics.GetCenterOfMass(handle),
+            physics.GetLinearVelocity(handle),physics.GetAngularVelocity(handle),
+            1/physics.GetMass(handle),glm::inverse(physics.GetInertiaWorld(handle))};
+    };
+    WheelInstance::TrialIteration trial;
+    trial.chassis=capture(hull);
+    trial.ground=capture(ground);
+    const auto initialHull=trial.chassis;
+    const auto initialGround=trial.ground;
+    const auto initialSpin=wheel.state.angularVelocity;
+    Check(wheel.BeginTrialIteration(trial),"trial captures the prepared suspension and tyre rows");
+    for (unsigned i=0;i<4;++i) wheel.SolveTrialIteration(trial);
+    Check(trial.state.normalForce>0 && glm::length(trial.chassis.linear-initialHull.linear)>0 &&
+          glm::length(trial.ground.linear-initialGround.linear)>0,
+          "scratch solve transmits real load to both chassis and dynamic ground");
+    Check(physics.GetLinearVelocity(hull)==initialHull.linear &&
+          physics.GetAngularVelocity(hull)==initialHull.angular &&
+          physics.GetLinearVelocity(ground)==initialGround.linear &&
+          physics.GetAngularVelocity(ground)==initialGround.angular &&
+          wheel.state.angularVelocity==initialSpin && wheel.state.normalForce==0,
+          "discarding wheel scratch publishes neither rigid nor wheel state");
+    for (unsigned i=0;i<4;++i) wheel.SolveIteration(physics);
+    Check(glm::length(physics.GetLinearVelocity(hull)-trial.chassis.linear)<1e-5f &&
+          glm::length(physics.GetAngularVelocity(hull)-trial.chassis.angular)<1e-5f &&
+          glm::length(physics.GetLinearVelocity(ground)-trial.ground.linear)<1e-5f &&
+          glm::length(physics.GetAngularVelocity(ground)-trial.ground.angular)<1e-5f &&
+          Near(wheel.state.angularVelocity,trial.state.angularVelocity) &&
+          Near(wheel.state.normalForce,trial.state.normalForce,.01f),
+          "scratch and ordinary wheel row solves agree at the same prepared pose");
+}
+#endif
+
 void ManagedRegionPublication(){
     Scene root;root.Settings().fidelityPolicy=SceneFidelityPolicy::Distance;
     root.Settings().fidelityFullRadius=10;root.Settings().fidelityCoarseRadius=25;
@@ -118,5 +163,8 @@ int main(){
     RuntimeWorld hierarchy;Check(hierarchy.Build(scene,nullptr,error)&&hierarchy.DestroyHierarchy(2,error)&&!hierarchy.RuntimeWheel(3),"explicit hierarchy destruction retires every wheel owner");
     hierarchy.Destroy();Check(!hierarchy.RuntimeWheel(3),"world stop discards wheel state and safe access");
     ManagedRegionPublication();
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    GroundedWheelTrial();
+#endif
     std::printf("SUMMARY %u checks %u failures\n",checks,failures);return failures?1:0;
 }

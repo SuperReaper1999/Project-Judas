@@ -1,4 +1,7 @@
 #include "RuntimeWorld.h"
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#include "physics/ChallengerHullClock.h"
+#endif
 #include "PerformanceProfiler.h"
 #include <algorithm>
 
@@ -12,9 +15,24 @@ EntityId RuntimeWorld::WheelChassisEntity(const WheelSettings& settings)const{
 WheelInstance* RuntimeWorld::RuntimeWheel(EntityId id){
     const auto* definition=RuntimeDefinition(id);
     if(!definition||!definition->wheel)return nullptr;
-    auto [it,added]=m_wheels.try_emplace(id);
-    auto& wheel=it->second;
+    auto* staged=static_cast<WheelInstance*>(nullptr);
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    if (const auto* clock=ChallengerHullClock::active;clock && clock->physics==&m_physics && clock->trialWheel)
+        staged=clock->trialWheel(id);
+#endif
+    bool added=false;
+    if (!staged) {
+        auto result=m_wheels.try_emplace(id);
+        staged=&result.first->second;
+        added=result.second;
+    }
+    auto& wheel=*staged;
     wheel.settings=*definition->wheel;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    if (!wheel.settings.part.empty() && UsesSharedFractureChassis(wheel.settings.chassis))
+        wheel.settings.mount=glm::vec3(SharedFractureMount(wheel.settings.chassis,wheel.settings.part,
+                                                          glm::dvec3(wheel.settings.mount)));
+#endif
     if(added){
         wheel.state.length=wheel.settings.restLength;
         const auto chassis=RuntimeBody(WheelChassisEntity(wheel.settings));wheel.state.available=m_physics.IsDynamicBody(chassis)&&m_physics.IsBodyEnabled(chassis);
@@ -36,7 +54,12 @@ bool RuntimeWorld::SetWheelSettings(EntityId id,const WheelSettings& settings){
     if(!chassis||!chassis->body||IsTransientEntity(WheelChassisEntity(settings))||!RuntimeBody(WheelChassisEntity(settings)).IsValid())return false;
     m_physics.Wake(RuntimeBody(WheelChassisEntity(wheel->settings)));
     m_physics.Wake(RuntimeBody(WheelChassisEntity(settings)));
-    m_scriptDefinitions.at(id).wheel=settings;wheel->settings=settings;
+    m_scriptDefinitions.at(id).wheel=settings;
+    wheel->settings=settings;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    if (!settings.part.empty() && UsesSharedFractureChassis(settings.chassis))
+        wheel->settings.mount=glm::vec3(SharedFractureMount(settings.chassis,settings.part,glm::dvec3(settings.mount)));
+#endif
     RefreshWheelParticipants();
     wheel->state.length=std::clamp(wheel->state.length,settings.minLength,settings.maxLength);
     if(!settings.enabled){wheel->state.contact=false;wheel->state.body={};wheel->state.normalForce=0;wheel->state.longitudinalImpulse=wheel->state.lateralImpulse=0;}

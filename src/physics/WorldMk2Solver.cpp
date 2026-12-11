@@ -1,5 +1,9 @@
 #include "WorldInternal.h"
 #include "WorldMk2Policy.h"
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#include "ChallengerHullClock.h"
+#include "Mk2PlasticContact.h"
+#endif
 
 #include <queue>
 #include <cstdlib>
@@ -564,6 +568,59 @@ void PhysicsWorld::Impl::Mk2Solve(float dt, const PhysicsWorld::VelocityCoupling
     // its barrier with half the crush and no link failure.)
     std::size_t frictionlessRetries = 0, inelasticFallbacks = 0, coupledImpactFallbacks = 0;
     mk2ImpactObservations.clear();
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    // A compressing wall pair that survived the previous native interval
+    // must reach the chronological contact owner before rigid warm starts.
+    // Every rejected initial impact still follows the unmodified rigid path.
+    if (auto* clock=ChallengerHullClock::active;
+        clock && clock->material && !clock->forceReject && clock->plastic.Valid() &&
+        Get(clock->chassis) && Get(clock->barrier)) {
+        clock->proposalStarted=false;
+        const auto chassisSlot=clock->chassis.id&kSlotMask;
+        const auto barrierSlot=clock->barrier.id&kSlotMask;
+        const auto& chassis=bodies[chassisSlot];
+        const auto& barrier=bodies[barrierSlot];
+        const auto& pose=chassis.rigidBody;
+        const auto basis=ContactRotation(pose.orientation);
+        if (chassis.shape.type==ShapeType::CompoundBoxes && chassis.shape.boxes.size()>2 &&
+            barrier.shape.type==ShapeType::Box && !barrier.HasMotion() &&
+            !pose.IsPlanar() && !chassis.sleeping && glm::length(pose.angularVelocity)<=3.f) {
+            const auto defer=[&](int child, glm::dvec3 normal) {
+                if (child<0 || child>=int(clock->plastic.restHalfDepth.size())) return false;
+                const auto& box=chassis.shape.boxes[child];
+                if (box.type!=ShapeType::Box || box.rotation!=glm::quat(1,0,0,0) ||
+                    !clock->plastic.HasCrushed(child,box.halfExtents.z) ||
+                    clock->plastic.RemainingStroke(child,box.halfExtents.z)<.001)
+                    return false;
+                const auto surface=Mk2PlasticFace::FromNormal(normal,barrier.shape,barrier.rigidBody);
+                if (!surface || glm::dot(basis[2],surface->normal)<.995) return false;
+                const double approach=-glm::dot(glm::dvec3(pose.linearVelocity),surface->normal);
+                if (!(approach>clock->plastic.minimumApproach && approach<=clock->plastic.maximumApproach))
+                    return false;
+                return std::abs(surface->Front(box,chassis.shape,pose,basis)-surface->offset)<=clock->plastic.clearance;
+            };
+            std::size_t retained=0;
+            for (std::size_t i=0;i<mk2Points.size();++i) {
+                const auto& key=pendingCache[i].key;
+                const int child=key.slotA==chassisSlot && key.slotB==barrierSlot ? key.partA :
+                                key.slotB==chassisSlot && key.slotA==barrierSlot ? key.partB : -1;
+                const auto normal=glm::dvec3(mk2Points[i].contact.normal);
+                if (defer(child,key.slotA==chassisSlot ? normal : -normal))
+                    continue;
+                if (retained!=i) {
+                    mk2Points[retained]=std::move(mk2Points[i]);
+                    pendingCache[retained]=std::move(pendingCache[i]);
+                }
+                ++retained;
+            }
+            if (clock->trace && retained!=mk2Points.size())
+                std::fprintf(stderr,"HULL-CONTINUE deferred=%zu vz=%.8f\n",
+                    mk2Points.size()-retained,double(pose.linearVelocity.z));
+            mk2Points.resize(retained);
+            pendingCache.resize(retained);
+        }
+    }
+#endif
     mk2ContinuousAwakened = false;
     int participantRound = 0;
     // The macro owner refreshes geometry between these calls. This kernel

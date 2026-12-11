@@ -59,6 +59,9 @@ struct PhysicsWorld::Impl::CCDQuery {
     Impl* serialWorld;
     const std::vector<Body>& bodies;
     double impactQueryAnchorTime;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    bool borrowFrozenSweepBounds = false;
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     std::vector<ImpactPoseSample>& impactPoseSamples;
     std::vector<ImpactPoseSample>& impactAnchorSamples;
     std::size_t& impactPoseEvaluations;

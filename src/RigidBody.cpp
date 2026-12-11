@@ -1,4 +1,4 @@
-#include "RigidBody.h"
+#include "RigidRotationTrial.h"
 
 #include <algorithm>
 #include <stdexcept>
@@ -79,19 +79,31 @@ glm::vec3 AngularDriftGenerator(const glm::mat3& inverseInertiaLocal,
  throw std::runtime_error("angular midpoint did not converge");
 }
 
-bool TryAngularDriftGenerator(const glm::mat3& inverseInertiaLocal,
-    const glm::quat& orientation, const glm::vec3& velocity, float duration,
-    glm::vec3& generator) {
-    const glm::dmat3 inverseBody(inverseInertiaLocal);
-    if (duration == 0 || velocity == glm::vec3(0) || !(glm::determinant(inverseBody) > 0)) {
-        generator = velocity;
+JudasRigidRotation::DriftState JudasRigidRotation::PrepareDrift(
+    const glm::mat3& inverseInertia, const glm::quat& orientation, const glm::vec3& velocity) {
+    DriftState state{};
+    state.inverseInertia=glm::dmat3(inverseInertia);
+    state.velocity=velocity;
+    state.active=velocity!=glm::vec3(0) && glm::determinant(state.inverseInertia)>0;
+    if (state.active) {
+        state.rotation=glm::mat3_cast(glm::normalize(glm::dquat(orientation)));
+        state.momentum=glm::inverse(state.inverseInertia)*glm::transpose(state.rotation)*glm::dvec3(velocity);
+        state.tolerance=1e-12*std::max(glm::length(state.momentum),1e-12);
+    }
+    return state;
+}
+
+bool JudasRigidRotation::TryDrift(const DriftState& state,float duration,glm::vec3& generator) {
+    if (duration==0 || !state.active) {
+        generator=state.velocity;
         return true;
     }
-    const auto rotation = glm::mat3_cast(glm::normalize(glm::dquat(orientation)));
-    const auto initial = glm::inverse(inverseBody) * glm::transpose(rotation) * glm::dvec3(velocity);
-    auto middle = initial;
-    const double half = .5 * duration;
-    const double tolerance = 1e-12 * std::max(glm::length(initial), 1e-12);
+    const auto& inverseBody=state.inverseInertia;
+    const auto& rotation=state.rotation;
+    const auto& initial=state.momentum;
+    const double tolerance=state.tolerance;
+    auto middle=initial;
+    const double half=.5*duration;
     for (int iteration = 0; iteration < 12; ++iteration) {
         const auto omega = inverseBody * middle;
         const auto residual = middle - initial - half * glm::cross(middle, omega);
@@ -110,6 +122,17 @@ bool TryAngularDriftGenerator(const glm::mat3& inverseInertiaLocal,
         middle -= glm::inverse(jacobian) * residual;
     }
     return false;
+}
+
+bool TryAngularDriftGenerator(const glm::mat3& inverseInertiaLocal,
+    const glm::quat& orientation,const glm::vec3& velocity,float duration,
+    glm::vec3& generator) {
+    if (duration==0) {
+        generator=velocity;
+        return true;
+    }
+    const auto state=JudasRigidRotation::PrepareDrift(inverseInertiaLocal,orientation,velocity);
+    return JudasRigidRotation::TryDrift(state,duration,generator);
 }
 
 void IntegrateRigidBody(RigidBody& body, float fixedDeltaTime) {

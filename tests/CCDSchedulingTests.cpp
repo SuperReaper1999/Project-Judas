@@ -37,6 +37,10 @@
 #define private public
 #include "physics/WorldInternal.h"
 #undef private
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#include "Wheel.h"
+#include "physics/ChallengerHullClock.h"
+#endif
 #include <cstdlib>
 
 namespace {
@@ -385,7 +389,324 @@ FrozenResult FrozenControl(JobSystem& jobs,unsigned lanes,unsigned kind){
     return result;
 }
 }
+
+namespace {
+struct HullReplay {
+    Words arrivalState, state;
+    std::vector<std::tuple<unsigned,unsigned,unsigned,double>> events;
+    double work=0;
+    unsigned publications=0, queries=0, solves=0;
+    bool latePatch=false;
+    bool futurePatch=false;
+    bool futureArrival=false;
+    bool attempted=false;
+    unsigned supportSweeps=0, supportPublications=0;
+    float wheelForce=0;
+    bool crushed=false;
+    float rebound=0;
+};
+HullReplay HullTransactionControl(bool proposed, bool forced, bool supported=false, bool compound=false,
+                                  [[maybe_unused]] bool coupledWheel=false, bool opposedSupport=false) {
+    PhysicsWorld physics;
+    Check(physics.Init(),"hull transaction world initializes");
+    const CompoundBox trailing{{-.5f,0,-.125f},{.05f,.05f,.05f}};
+    const auto hull=compound
+        ? physics.CreateDynamicCompoundBoxes({0,0,0},{{{0,0,0},{.25f,.25f,.25f}},trailing},1,0,.8f)
+        : physics.CreateDynamicBox({0,0,0},{.25f,.25f,.25f},1,0,.8f);
+    const auto wall=physics.CreateStaticBox({.5f,0,0},{.25f,2,2},0,.8f);
+    const auto floor=physics.CreateStaticBox({0,-.5f,0},{2,.25f,2},0,0);
+    if (supported) physics.SetConstraintSupports({{hull,floor,true}});
+    const auto later=coupledWheel && !opposedSupport
+        ? physics.CreateStaticBox({0,0,-.625f},{.25f,.25f,.25f},0,0)
+        : physics.CreateStaticBox({0,.625f,0},{2,.25f,.25f},0,0);
+    const auto future=physics.CreateStaticBox(
+        {0,0,std::nextafter(.50f,std::numeric_limits<float>::infinity())},{2,.25f,.25f},0,0);
+    physics.SetLinearVelocity(hull,{70,0,2});
+    auto& native=*physics.m_impl;
+    const auto hullSlot=FrozenSlot(hull);
+    const auto wallSlot=FrozenSlot(wall);
+    const auto laterSlot=FrozenSlot(later);
+    const auto futureSlot=FrozenSlot(future);
+    std::optional<FrozenWorld::HullArrivalTrial> proposal;
+    if (proposed) {
+        Shape contracted=coupledWheel && !opposedSupport
+            ? Shape::Compound({{{.0625f,0,-.0625f},{.1875f,.25f,.3125f}}})
+            : Shape::Compound({{{.0625f,.0625f,0},{.1875f,.3125f,.25f}}});
+        if (compound) contracted.boxes.push_back(trailing);
+        contracted.pivotOffset=native.bodies[hullSlot].shape.pivotOffset;
+        // 0.125 m of prescribed box shortening at an 8192 N yield load.
+        proposal.emplace(native,hullSlot,std::move(contracted),1024.0,forced);
+    }
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    struct GroundedWheel {
+        WheelInstance wheel;
+        WheelInstance::TrialIteration scratch;
+        unsigned sweeps=0, publications=0;
+        static WheelInstance::TrialIteration::Body Input(BodyHandle handle,const RigidBody& body) {
+            return {handle,body.position,body.linearVelocity,body.angularVelocity,body.inverseMass,
+                    body.ResponseInertiaWorld()};
+        }
+    } support;
+    if (coupledWheel) {
+        support.scratch.chassis.handle=hull;
+        support.scratch.ground.handle=floor;
+        support.wheel.settings.chassis=1;
+        support.wheel.settings.mount={0,.15f,0};
+        support.wheel.settings.radius=.1f;
+        support.wheel.PrepareInterval(physics,hull,dt);
+        Check(support.wheel.state.contact && support.wheel.state.body.id==floor.id,
+              "native hull fixture prepares a real wheel against its floor");
+        if (proposal) proposal->supports.push_back({
+            hull,floor,&support,
+            [](void* data,const RigidBody& chassis,const RigidBody& ground,double arrival) {
+                auto& local=*static_cast<GroundedWheel*>(data);
+                // This test prepared the wheel at the same instant as the
+                // wall contact. It cannot authorise a later root.
+                if (arrival!=0) return false;
+                local.scratch.chassis=GroundedWheel::Input(local.scratch.chassis.handle,chassis);
+                local.scratch.ground=GroundedWheel::Input(local.scratch.ground.handle,ground);
+                return local.wheel.BeginTrialIteration(local.scratch);
+            },
+            [](void* data,RigidBody& chassis,RigidBody& ground) {
+                auto& local=*static_cast<GroundedWheel*>(data);
+                local.scratch.chassis.linear=chassis.linearVelocity;
+                local.scratch.chassis.angular=chassis.angularVelocity;
+                local.scratch.ground.linear=ground.linearVelocity;
+                local.scratch.ground.angular=ground.angularVelocity;
+                const auto change=local.wheel.SolveTrialIteration(local.scratch);
+                ++local.sweeps;
+                chassis.linearVelocity=local.scratch.chassis.linear;
+                chassis.angularVelocity=local.scratch.chassis.angular;
+                ground.linearVelocity=local.scratch.ground.linear;
+                ground.angularVelocity=local.scratch.ground.angular;
+                return change;
+            },
+            [](const void* data) {
+                const auto& local=*static_cast<const GroundedWheel*>(data);
+                const double spin=local.scratch.state.angularVelocity;
+                return .5*local.wheel.settings.spinInertia*spin*spin;
+            },
+            [](void* data) noexcept {
+                auto& local=*static_cast<GroundedWheel*>(data);
+                local.wheel.PublishTrialIteration(local.scratch);
+                ++local.publications;
+            }
+        });
+    }
+#endif
+    for (auto slot:native.aliveSlots) {
+        auto& body=native.bodies[slot];
+        body.motion.Begin(native.MakeHandle(slot).id,body.rigidBody,dt,true);
+        body.rigidBody=body.motion.Evaluate(dt);
+        native.InvalidateImpactPose(slot);
+    }
+    Check(native.PairTouches(hullSlot,wallSlot,0,0,0),"wall is actually touching at CCD entry");
+    Check(!native.PairTouches(hullSlot,laterSlot,0,0,0),"second support is outside the original shape");
+    Check(!native.PairTouches(hullSlot,futureSlot,0,0,0),"one-ULP future pair is geometrically separated");
+    HullReplay result;
+    physics.SetDebugObserver([&](const auto& trace){
+        result.events.emplace_back(unsigned(trace.phase),trace.a,trace.b,trace.localTime);
+        if(trace.phase!=PhysicsWorld::DebugPhase::ToiSelected)return;
+        if ((trace.a==hull.id&&trace.b==future.id) ||
+            (trace.a==future.id&&trace.b==hull.id))
+            result.futureArrival |= trace.localTime>0;
+    });
+    struct ClearTrial { ~ClearTrial() { FrozenWorld::hullArrival = nullptr; } } clearTrial;
+    native.hullArrival = proposal ? &*proposal : nullptr;
+    native.Mk2Continuous(dt);
+    native.FinishTouches();
+    result.rebound=physics.GetLinearVelocity(hull).x;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    result.supportSweeps=support.sweeps;
+    result.supportPublications=support.publications;
+    result.wheelForce=support.wheel.state.normalForce;
+#endif
+
+    const auto& finalShape=native.bodies[hullSlot].shape;
+    result.crushed=finalShape.type==ShapeType::CompoundBoxes && finalShape.boxes[0].halfExtents.x==.1875f;
+    if (native.hullArrival) {
+        const auto& trial=*native.hullArrival;
+        result.attempted=trial.attempted;
+        result.work=trial.plasticWork;
+        result.publications=trial.publications;
+        result.queries=trial.queries;
+        result.solves=trial.solves;
+        result.latePatch=trial.discoveredLate;
+        result.futurePatch=trial.admittedSlots.count(futureSlot)!=0;
+    }
+    const auto snapshot = [&] {
+        auto state=Snapshot(physics);
+        for (auto slot:native.aliveSlots) {
+            const auto& body=native.bodies[slot];
+            state.Double(double(body.impactTrajectoryRevision));
+            state.Double(double(body.contactObservationRevision));
+            state.Word(unsigned(body.shape.type));
+            state.Vector(body.shape.halfExtents);
+            state.Float(body.rigidBody.inverseMass);
+            for (int column=0;column<3;++column)
+                state.Vector(body.rigidBody.inverseInertiaLocal[column]);
+        }
+        state.Word(unsigned(native.contactCache.size()));
+        for (const auto& entry:native.contactCache) {
+            state.Word(entry.key.slotA);
+            state.Word(entry.key.slotB);
+            state.Word(entry.key.generationA);
+            state.Word(entry.key.generationB);
+            state.Word(unsigned(entry.key.partA));
+            state.Word(unsigned(entry.key.partB));
+            for (int axis=0;axis<3;++axis) state.Double(entry.localAnchorA[axis]);
+            state.Vector(entry.normal);
+            state.Float(entry.normalImpulse);
+            state.Vector(entry.tangentImpulse);
+            state.Float(entry.separation);
+            state.Double(double(entry.observationRevisionA));
+            state.Double(double(entry.observationRevisionB));
+            state.Float(entry.macroSteadyNormal);
+        }
+        return state;
+    };
+    physics.SetDebugObserver({});
+    result.arrivalState=snapshot();
+    for (int tick=0;tick<4;++tick) physics.Step(dt);
+    result.state=snapshot();
+    return result;
+}
+void CheckHullTransaction() {
+    const auto rigid=HullTransactionControl(false,false);
+    const auto rejected=HullTransactionControl(true,true);
+    Check(rejected.latePatch,"forced rejection occurs after late contact closure");
+    Check(!rejected.crushed && rejected.work==0 && rejected.publications==0,
+          "forced rejection leaves original material and geometry");
+    Check(rejected.events==rigid.events && rejected.arrivalState.values==rigid.arrivalState.values &&
+          rejected.state.values==rigid.state.values,
+          "forced rejection matches independent rigid CCD order and follow-on state");
+    const auto supportedRigid=HullTransactionControl(false,false,true);
+    const auto supportedTrial=HullTransactionControl(true,false,true);
+    Check(supportedTrial.attempted && !supportedTrial.crushed && supportedTrial.solves==0 &&
+          supportedTrial.work==0 && supportedTrial.publications==0,
+          "wheel-style external support prevents material publication");
+    Check(supportedTrial.events==supportedRigid.events &&
+          supportedTrial.arrivalState.values==supportedRigid.arrivalState.values &&
+          supportedTrial.state.values==supportedRigid.state.values,
+          "external support fallback matches independent supported rigid control");
+    const auto accepted=HullTransactionControl(true,false);
+    Check(accepted.crushed && std::abs(accepted.work-1024.0)<0.02 && accepted.publications==1,
+          "accepted material work and the permanent shape publish once");
+    Check(accepted.latePatch && !accepted.futurePatch && accepted.futureArrival,
+          "late exact contact joins the trial and one-ULP arrival remains future");
+    Check(accepted.rebound>rigid.rebound,
+          "material work changes the actual first response");
+    Check(accepted.queries<=20 && accepted.solves==3 && rejected.queries==accepted.queries &&
+          rejected.solves==accepted.solves,"accepted and rejected trials have bounded work");
+    const auto compound=HullTransactionControl(true,false,false,true);
+    Check(compound.crushed && compound.latePatch && !compound.futurePatch &&
+          compound.futureArrival && compound.publications==1 && std::abs(compound.work-1024.0)<0.02,
+          "compound hull closes over child primitives, preserving late and future contact ordering");
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    const auto groundedRigid=HullTransactionControl(false,false,true,true,true);
+    const auto groundedReject=HullTransactionControl(true,true,true,true,true);
+    const auto grounded=HullTransactionControl(true,false,true,true,true);
+    std::fprintf(stderr,"HULL-GROUNDED work_J=%.6f wheel_N=%.6f sweeps=%u publications=%u queries=%u solves=%u\n",
+        grounded.work,grounded.wheelForce,grounded.supportSweeps,grounded.supportPublications,
+        grounded.queries,grounded.solves);
+    Check(grounded.supportSweeps>0 && grounded.supportPublications==1 && grounded.wheelForce>0 &&
+          grounded.crushed && grounded.latePatch && !grounded.futurePatch &&
+          std::abs(grounded.work-1024.)<.02,
+          "real suspension participates in the compound contact solve and publishes once");
+    Check(groundedReject.supportSweeps==grounded.supportSweeps && groundedReject.supportPublications==0 &&
+          groundedReject.wheelForce==groundedRigid.wheelForce &&
+          groundedReject.events==groundedRigid.events &&
+          groundedReject.arrivalState.values==groundedRigid.arrivalState.values &&
+          groundedReject.state.values==groundedRigid.state.values,
+          "late rejection discards wheel and hull work and matches independent grounded rigid control");
+    const auto pinnedRigid=HullTransactionControl(false,false,true,true,true,true);
+    const auto pinned=HullTransactionControl(true,false,true,true,true,true);
+    Check(pinned.supportSweeps>0 && pinned.supportPublications==0 && !pinned.crushed &&
+          pinned.events==pinnedRigid.events && pinned.arrivalState.values==pinnedRigid.arrivalState.values &&
+          pinned.state.values==pinnedRigid.state.values,
+          "an opposed spring and hard contact that fail to close leave the rigid track untouched");
+#endif
+    std::printf("HULL-COMPOUND work_J=%.6f queries=%u solves=%u\n",compound.work,compound.queries,compound.solves);
+    std::printf("HULL-TRANSACTION work_J=%.6f rigid_vx=%.6f crumple_vx=%.6f queries=%u solves=%u\n",
+                accepted.work,rigid.rebound,accepted.rebound,accepted.queries,accepted.solves);
+}
+}
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+void CheckNativePlasticSled() {
+    struct Result {
+        std::vector<Words> states;
+        double retained=0;
+        unsigned publications=0;
+    };
+    const auto replay=[](bool active,bool forced,float yaw,float skew) {
+        PhysicsWorld world;
+        Check(world.Init(),"plastic sled world initializes");
+        const auto facing=glm::angleAxis(yaw,glm::vec3(0,1,0));
+        const auto profile=Shape::Compound({{{-.24f,0,-.25f},{.235f,.14f,.25f}},
+            {{.24f,0,-.247f},{.235f,.14f,.25f}},{{0,0,.25f},{.49f,.16f,.23f}}});
+        const auto hull=world.CreateShape(profile,{glm::vec3(0),facing*glm::angleAxis(skew,glm::vec3(0,1,0))},
+                                        true,1125.f,.3f,.1f);
+        const auto wall=world.CreateStaticBox(facing*glm::vec3(0,0,-.735f),facing,{2,2,.125f},.3f,.1f);
+        Check(hull.IsValid() && wall.IsValid(),"authored sled and barrier have real native bodies");
+        world.SetLinearVelocity(hull,facing*glm::vec3(0,0,-19));
+        Result result;
+        for (unsigned step=0;step<12;++step) {
+            ChallengerHullClock clock;
+            clock.physics=&world;
+            clock.chassis=hull;
+            clock.barrier=wall;
+            clock.material=active;
+            clock.forceReject=forced;
+            clock.trace=std::getenv("JUDAS_NATIVE_PLASTIC_TRACE")!=nullptr;
+            clock.plastic.restHalfDepth={.25,.25};
+            clock.plastic.yieldLoad={270000.,300000.};
+            clock.advance=[](float,float){};
+            clock.stage=[](const std::function<bool()>& solve)->std::function<void()> {
+                // This authored sled has no secondary participants.
+                if (!solve()) return {};
+                return []{};
+            };
+            struct RestoreClock {
+                ChallengerHullClock* previous;
+                ~RestoreClock(){ ChallengerHullClock::active=previous; }
+            } restore{ChallengerHullClock::active};
+            ChallengerHullClock::active=&clock;
+            world.Step(dt);
+            result.publications+=clock.materialPublished;
+            Shape current;
+            BodyTransform pose;
+            Check(world.GetBodyShape(hull,current,pose,false),"sled keeps one authoritative compound");
+            auto state=Snapshot(world);
+            for (const auto& child:current.boxes) {
+                state.Vector(child.localCenter);
+                state.Vector(child.halfExtents);
+            }
+            result.states.push_back(std::move(state));
+            result.retained=2*(.25-current.boxes[0].halfExtents.z);
+        }
+        return result;
+    };
+    const auto rigid=replay(false,false,0,0);
+    const auto reject=replay(true,true,0,0);
+    Check(rigid.states.size()==reject.states.size(),"sled rejection covers the whole replay");
+    for (size_t i=0;i<rigid.states.size();++i)
+        Check(rigid.states[i].values==reject.states[i].values,"sled forced rejection preserves rigid motion and geometry");
+    Check(reject.publications==0 && reject.retained==0,"rejected sled publishes zero crush");
+    const auto straight=replay(true,false,0,0);
+    const auto angled=replay(true,false,.65f,.025f);
+    std::fprintf(stderr,"NATIVE-PLASTIC-SLED straight_m=%.6f angled_m=%.6f publications=%u,%u\n",
+                 straight.retained,angled.retained,straight.publications,angled.publications);
+    Check(straight.publications>0 && straight.retained>.03,"authored sled yields on its two staggered front zones");
+    Check(angled.publications>0 && angled.retained>.015,"rotated barrier and oblique authored sled yield in native contact");
+}
+#endif
+
 int main(){try{
+    CheckHullTransaction();
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    CheckNativePlasticSled();
+    if (std::getenv("JUDAS_NATIVE_PLASTIC_ONLY")) return 0;
+#endif
     // Current production algorithms are authoritative. No historical eager
     // solver or contact-cadence switch is retained just for this regression.
     SavedEnvironment depth("JUDAS_PROFILE_DEPTH","1");

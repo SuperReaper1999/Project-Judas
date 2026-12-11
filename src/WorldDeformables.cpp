@@ -1,4 +1,7 @@
 #include "RuntimeWorld.h"
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#include "physics/ChallengerHullClock.h"
+#endif
 #include "ResourceManager.h"
 #include "PoseComposition.h"
 #include "SaveArchive.h"
@@ -59,11 +62,15 @@ DeformableInstance* RuntimeWorld::RuntimeDeformable(EntityId id,std::string& err
 }
 bool RuntimeWorld::SampleDeformableTargets(EntityId id,bool currentRigidPose){
     std::string error;auto* simulation=RuntimeDeformable(id,error);if(!simulation)return false;
-    auto& record=m_deformables.at(id);
-        record.targets.resize(simulation->settings.attachments.size());
+    return SampleDeformableTargets(id,*simulation,m_deformables.at(id).targets,currentRigidPose);
+}
+bool RuntimeWorld::SampleDeformableTargets(EntityId id,DeformableInstance& state,
+                                          std::vector<DeformableTarget>& targets,bool currentRigidPose) {
+    auto* simulation=&state;
+        targets.resize(simulation->settings.attachments.size());
         bool loadingTarget=false;
         for(size_t i=0;i<simulation->settings.attachments.size();++i){auto& a=simulation->settings.attachments[i];
-            auto& t=record.targets[i];
+            auto& t=targets[i];
             if(simulation->released[i]||!a.enabled){t.valid=false;t.body={};continue;}
             glm::dmat4 current(1);
             bool valid=true;
@@ -78,7 +85,20 @@ bool RuntimeWorld::SampleDeformableTargets(EntityId id,bool currentRigidPose){
                         if(targetError=="loading"){loadingTarget=true;break;}
                         if(!targetError.empty())simulation->error=targetError;
                         valid=m_physics.IsBodyEnabled(t.body);
-                        if(valid&&(currentRigidPose||!a.part.empty())){auto pose=m_physics.GetTransform(t.body);current=glm::translate(glm::dmat4(1),glm::dvec3(pose.position))*glm::mat4_cast(glm::dquat(pose.rotation));}
+                        if(valid&&(currentRigidPose||!a.part.empty())){
+                            const auto pose=m_physics.GetTransform(t.body);
+                            current=glm::translate(glm::dmat4(1),glm::dvec3(pose.position))*
+                                    glm::mat4_cast(glm::dquat(pose.rotation));
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                            if (!a.part.empty() && UsesSharedFractureChassis(a.target)) {
+                                glm::dvec3 anchor(0);
+                                const auto& group=simulation->asset->groups.at(a.group);
+                                for (auto node:group) anchor+=simulation->asset->nodes[node]+a.offset;
+                                anchor/=double(group.size());
+                                current=glm::translate(current,SharedFractureMount(a.target,a.part,anchor)-anchor);
+                            }
+#endif
+                        }
                         }else{t.body={};
                         auto* animation=RuntimeAnimation(a.target);
                         if(!animation||!animation->asset||!d->animation->enabled)valid=false;
@@ -88,7 +108,13 @@ bool RuntimeWorld::SampleDeformableTargets(EntityId id,bool currentRigidPose){
                             else{current=glm::dmat4(animation->recentWorld[joint]);
                                 }}}}
             }
-            if(valid){t.previous=currentRigidPose&&a.kind==DeformableAttachment::Kind::Body?current:(t.valid?t.current:current);
+            if(valid){
+                bool endpoint=currentRigidPose&&a.kind==DeformableAttachment::Kind::Body;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                if (const auto* clock=ChallengerHullClock::active;id==9 && clock &&
+                    clock->physics==&m_physics && clock->advancing) endpoint=false;
+#endif
+                t.previous=!endpoint&&t.valid?t.current:current;
                 t.current=current;
                 }t.valid=valid;
             if(!valid&&!simulation->released[i]){simulation->released[i]=true;simulation->attachmentEvents[a.group]="target-lost";simulation->Wake();}
@@ -170,7 +196,30 @@ void RuntimeWorld::DrawDeformables(Renderer& renderer,float alpha)const{
             for(auto& material:record.presentation.materials)for(auto& map:material.maps){map.embedded=TextureData{};std::vector<uint8_t>().swap(map.encodedImage);}
         }
         const auto drawStart=measured?profiler.Now():0;
-        if(sim.asset->structuralSkin)sim.asset->structuralSkin->Palette(sim,materialAlpha,palette);
+        if(sim.asset->structuralSkin) {
+            sim.asset->structuralSkin->Palette(sim,materialAlpha,palette);
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+            if (UsesSharedFractureChassis(id) && palette.size()>2) {
+                const auto body=RuntimeBody(record.rigid.parts.front());
+                const auto& parts=sim.asset->fracture->parts;
+                const auto bodyFrame=palette.back();
+                for (unsigned part=0;part<2;++part) {
+                    CompoundBox child;
+                    if (!m_physics.ReadChassisChild(body,part,child)) continue;
+                    const double stroke=2*(parts[part].proxyHalf.z-child.halfExtents.z);
+                    if (stroke<=1e-6) continue;
+                    const double fraction=stroke/(2*parts[part].proxyHalf.z);
+                    const double rear=parts[part].proxyCenter.z+parts[part].proxyHalf.z;
+                    // The existing palette weights blend the section seam.
+                    // Skin and collider use the same rear-anchored longitudinal contraction.
+                    glm::mat4 deformation(1);
+                    deformation[2][2]=float(1-fraction);
+                    deformation[3][2]=float(rear*fraction);
+                    palette[part]=bodyFrame*deformation;
+                }
+            }
+#endif
+        }
         renderer.SetRenderLayer(RenderLayerOf(id));
         renderer.SetMaterialBindings(d->render?BuildRenderMaterialBindings(m_assets,*d->render,&record.presentation.primitives):std::vector<MaterialBinding>{});
         auto texture=d->render&&m_assets?m_assets->TryGetTexture(d->render->textureAsset):TextureHandle{};

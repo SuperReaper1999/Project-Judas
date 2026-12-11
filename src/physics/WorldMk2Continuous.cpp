@@ -1,5 +1,7 @@
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
 #include "ChallengerImpact.h"
+#include "ChallengerHullClock.h"
+#include "Mk2PlasticContact.h"
 #endif // JUDAS_EXPERIMENTAL_CHALLENGER
 #include "WorldInternal.h"
 #include "WorldMk2Policy.h"
@@ -163,6 +165,39 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
         if (slot < impactPoseSamples.size())
             impactPoseSamples[slot].tightValid = false;
     };
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        auto* clock=ChallengerHullClock::active;
+        const auto clockSlot=clock?clock->chassis.id&kSlotMask:std::numeric_limits<unsigned>::max();
+        if (clock && !Get(clock->chassis)) clock=nullptr;
+        double clockAt=0;
+        const auto advanceClockEndpoint=[&](double at) {
+            if (!clock || at<=clockAt || !movable(clockSlot)) return false;
+            auto& body=bodies[clockSlot];
+            if (!body.motion.Segments().empty()) body.rigidBody=PoseAt(clockSlot,at);
+            const auto before=body.rigidBody;
+            clock->advancing=true;
+            struct FinishScope {
+                bool& active;
+                ~FinishScope(){active=false;}
+            } advancing{clock->advancing};
+            clock->advance(float(at-clockAt),dt);
+            clock->seconds+=at-clockAt;
+            ++clock->intervals;
+            clockAt=at;
+            if (body.rigidBody.linearVelocity==before.linearVelocity &&
+                body.rigidBody.angularVelocity==before.angularVelocity) {
+                if (at<dt && !body.motion.Segments().empty())
+                    body.rigidBody=PoseAt(clockSlot,dt);
+                return false;
+            }
+            if (at==dt) {
+                if (!body.motion.Segments().empty()) body.motion.ChangeVelocity(body.rigidBody,at);
+                InvalidateImpactPose(clockSlot);
+                return true;
+            }
+            return true;
+        };
+#endif
     // Pair-owned chronological frontier. A pair owns its full remaining query
     // horizon until one of its own trajectories changes. Broad-phase padding and
     // unrelated arrivals cannot reset its contact-episode origin.
@@ -193,8 +228,12 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                 ++eligibleCount;
             }
         }
-        if (!eligibleCount)
+        if (!eligibleCount) {
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+            advanceClockEndpoint(dt);
+#endif
             return;
+        }
         std::vector<std::vector<std::size_t>> incident(bodies.size());
         std::vector<char> held(bodies.size(), 0);
         std::vector<unsigned> localArrivals(bodies.size(), 0);
@@ -283,7 +322,7 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
         const bool fineQueryBatch = std::getenv("JUDAS_CHALLENGER_FINE_CCD") != nullptr;
         const bool expensiveRootsFirst = std::getenv("JUDAS_CHALLENGER_PRIORITIZE_ROOTS") != nullptr;
-        const bool reuseStartTruth = std::getenv("JUDAS_CHALLENGER_REUSE_START_TRUTH") != nullptr;
+        const bool reuseStartTruth = clock || std::getenv("JUDAS_CHALLENGER_REUSE_START_TRUTH") != nullptr;
 #endif // JUDAS_EXPERIMENTAL_CHALLENGER
         unsigned usedQueryLanes=1;
         std::size_t helperQueryJobs=0,helperQueryRoots=0,ownerQueryRoots=0,frozenQueryRoots=0;
@@ -560,6 +599,11 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                     if(std::fegetround()!=FE_TONEAREST)return;
                     auto& scratch=*ccdQueryStorage[lane];
                     CCDQuery query(*this,scratch);
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                    // Both rigid and yielding runs borrow only enclosures
+                    // published by the owner of this frozen batch.
+                    query.borrowFrozenSweepBounds=clock!=nullptr;
+#endif // JUDAS_EXPERIMENTAL_CHALLENGER
                     query.impactQueryAnchorTime=from;
                     const auto contactsBefore=GetContactGeometryDiagnostics();
                     const auto cookedBefore=GetCollisionGeometryStats();
@@ -786,12 +830,44 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
         #include "ChallengerArrival.inl"
 #endif // JUDAS_EXPERIMENTAL_CHALLENGER
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        const auto advanceHullClock=[&](double at) {
+            if (!advanceClockEndpoint(at) || at==dt) return false;
+            ++clock->arrivalSplits;
+            retime(clockSlot,at,false);
+            publishFuture(clockSlot,at);
+            for (auto pair:incident[clockSlot]) request(pair);
+            discover(clockSlot,at);
+            flush(at);
+            return true;
+        };
+        #include "WorldMk2PlasticArrival.inl"
+        const auto advanceToArrival=[&](std::size_t index) {
+            const auto key=pairs[index].key;
+            if (!clock || (key[0]!=clockSlot && key[1]!=clockSlot)) return false;
+            return advanceHullClock(pairs[index].hit);
+        };
+#endif
         const auto resolve = [&](std::size_t index, bool terminal) {
             const auto key = pairs[index].key;
             const auto a = key[0], b = key[1];
             const auto at = pairs[index].hit;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+
+            const bool traceHullHard=clock && clock->trace && (a==clockSlot || b==clockSlot) &&
+                MakeHandle(a==clockSlot?b:a).id==clock->barrier.id;
+            const auto preHard=traceHullHard ? PoseAt(clockSlot,at) : RigidBody{};
+#endif
             if(debugObserver){debugContacts.clear();debugPredictionVersion=pairs[index].version;}
             if(debugObserver)DebugPoint(PhysicsWorld::DebugPhase::ToiSelected,at,a,b,key[2],key[3],0,0,false,false,queue.size());
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+            // A material response is one result of the chosen native arrival.
+            // The fallback has no shape, support or impulse publication.
+            if (auto material=solvePlasticArrival(index,at,terminal)) {
+                publishPlasticArrival(std::move(*material));
+                return;
+            }
+#endif
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
             auto crush=tryChallengerArrival(key,at,terminal);
             if(crush)publishChallengerArrival(*crush,key);
@@ -810,18 +886,41 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
             // again at this same instant requires a coupled contact closure.
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
             bool resolved = crush.has_value();
-            if(crush)changed={crush->slot,crush->wall};
-            if (!crush && pairs[index].lastResolved == at)
-#else // JUDAS_EXPERIMENTAL_CHALLENGER
+            if (crush) changed={crush->slot,crush->wall};
+#else
             bool resolved = false;
-            if (pairs[index].lastResolved == at)
-#endif // JUDAS_EXPERIMENTAL_CHALLENGER
+#endif
+            if (changed.empty() && !terminal && hullArrival && hullArrival->owner == this && !hullArrival->attempted &&
+                (a == hullArrival->slot || b == hullArrival->slot) &&
+                !bodies[a == hullArrival->slot ? b : a].HasMotion()) {
+                hullArrival->attempted = true;
+                resolved = Mk2ResolveArrivalBatch(a, b, int(key[2]), int(key[3]), at, changed,
+                    futureIndex,
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                    nullptr,
+#endif
+                    hullArrival);
+            }
+            if (changed.empty() && pairs[index].lastResolved == at)
                 resolved = Mk2ResolveArrivalBatch(a, b, int(key[2]), int(key[3]), at, changed,
                                                   futureIndex);
             if (changed.empty()) {
                 changed = {a, b};
                 resolved = Mk2ResolveArrival(a, b, int(key[2]), int(key[3]), at);
             }
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+            if (traceHullHard) {
+                const auto& after=bodies[clockSlot].rigidBody;
+                std::fprintf(stderr,"HULL-HARD at=%.9f part=%u vz=%.8f resolved=%d "
+                    "pre_v=%.6f,%.6f,%.6f post_v=%.6f,%.6f,%.6f "
+                    "pre_w=%.6f,%.6f,%.6f post_w=%.6f,%.6f,%.6f\n",at,
+                    key[a==clockSlot?2:3],double(after.linearVelocity.z),int(resolved),
+                    double(preHard.linearVelocity.x),double(preHard.linearVelocity.y),double(preHard.linearVelocity.z),
+                    double(after.linearVelocity.x),double(after.linearVelocity.y),double(after.linearVelocity.z),
+                    double(preHard.angularVelocity.x),double(preHard.angularVelocity.y),double(preHard.angularVelocity.z),
+                    double(after.angularVelocity.x),double(after.angularVelocity.y),double(after.angularVelocity.z));
+            }
+#endif
             pairs[index].lastResolved = at;
             std::vector<unsigned> slideCandidates;
             for (auto slot : changed) {
@@ -928,14 +1027,23 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
             ++events;
             if (eventCount)
                 ++*eventCount;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+            if (advanceToArrival(*next)) continue;
+#endif
             resolve(*next, false);
         }
         for (std::size_t retired = 0; retired < aliveSlots.size(); ++retired) {
             const auto next = nextPair();
             if (!next)
                 break;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+            if (advanceToArrival(*next)) continue;
+#endif
             resolve(*next, true);
         }
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        advanceHullClock(dt);
+#endif
         JUDAS_PROFILE_COUNTER("Physics CCD lazy deferred futures",double(lazyDeferredFutures),
                               ProfileCounterMode::Sum);
         JUDAS_PROFILE_COUNTER("Physics CCD lazy immediate flushes",double(lazyImmediateFlushes),

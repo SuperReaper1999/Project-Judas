@@ -169,6 +169,9 @@ public:
     // Owner-thread chronological coupling. Forces and irreversible publication
     // belong to the whole fixed step, not each rigid interval.
     bool BeginPhysicalStep();
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    DeformableInstance CopyChronologicalTrial() const;
+#endif
     void AdvancePhysicalInterval(double dt,unsigned subdivisions,PhysicsWorld&,const GravityField&,const std::vector<DeformableTarget>&,bool rigidPoseIsCurrent);
     void EndPhysicalStep(double dt,PhysicsWorld&);
     bool PhysicalStepActive()const{return integrating;}
@@ -208,11 +211,18 @@ private:
     void PrepareSelfCandidates();
     void InitializeSurfaceTree(std::vector<SurfaceNode>&,bool);
     std::vector<BodyHandle> rigidCandidates;
-    struct PreparedRigidPrimitive {PrimitivePose geometry;glm::dvec3 center;glm::dquat rotation,inverse;};
+    struct PreparedRigidPrimitive {
+        PrimitivePose geometry;
+        glm::dvec3 center;
+        glm::dquat rotation,inverse;
+        Aabb sampleBounds;
+    };
     struct PreparedRigidContact {
         bool ready=false,valid=false,expanded=false,responseReady=false;
         double inverseMass=0;glm::dvec3 center{0};glm::dmat3 inverseInertia{0};
         Shape shape;BodyTransform pose;Aabb bounds;
+        glm::dvec3 sampleAllowance{0};
+        bool boundSamples=false;
         glm::dquat rotation,inverse;
         std::vector<PreparedRigidPrimitive> primitives;
     };

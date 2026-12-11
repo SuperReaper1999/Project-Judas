@@ -1,4 +1,7 @@
 #include "RuntimeWorld.h"
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#include "physics/ChallengerHullClock.h"
+#endif
 #include "ResourceManager.h"
 #include "MaterialBatch.h"
 #include <cstdlib>
@@ -51,6 +54,10 @@ void RuntimeWorld::AdvanceDeformablesSubstep(const PhysicsWorld::VelocityCouplin
         std::vector<EntityId> sleeping;
         for(auto& [id,record]:m_deformables){auto& material=record.simulation;
             if(!material.PhysicalStepActive()||!IsPublished(id))continue;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+            if (const auto* clock=ChallengerHullClock::active;id==9 && clock && clock->physics==&m_physics)
+                continue;
+#endif
             if(material.sleeping){sleeping.push_back(id);continue;}
             if(!SampleDeformableTargets(id,true)){material.error="required material target unavailable during physical interval";continue;}
             const unsigned subdivisions=std::max(1u,(material.settings.substeps+interval.count-1)/interval.count);
@@ -98,6 +105,10 @@ void RuntimeWorld::AdvanceDeformablesSubstep(const PhysicsWorld::VelocityCouplin
     std::vector<Region> regions;
     regions.reserve(m_deformables.size());
     for(auto& [id,record]:m_deformables){auto& material=record.simulation;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        if (const auto* clock=ChallengerHullClock::active;id==9 && clock && clock->physics==&m_physics)
+            continue;
+#endif
         if(material.PhysicalStepActive()&&material.error.empty())
             regions.push_back({&record});
     }
@@ -163,3 +174,31 @@ std::vector<PhysicsEventDebugger::Material> RuntimeWorld::DebugDeformables()cons
         const auto count=std::min(remaining,d.positions.size());m.positions.assign(d.positions.begin(),d.positions.begin()+count);remaining-=count;result.push_back(std::move(m));
     }return result;
 }
+
+
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+void RuntimeWorld::AdvanceChallengerBonnet(float seconds,float nativeInterval) {
+    auto found=m_deformables.find(9);
+    if (found==m_deformables.end()) return;
+    auto& record=found->second;
+    const auto* clock=ChallengerHullClock::active;
+    auto& material=clock->trialBonnet?*clock->trialBonnet:record.simulation;
+    auto& targets=clock->trialTargets?*clock->trialTargets:record.targets;
+    if (!material.PhysicalStepActive()) return;
+    if (!SampleDeformableTargets(9,material,targets,true))
+        throw std::logic_error("missing Challenger bonnet attachment during native interval");
+    const unsigned subdivisions=std::max(1u,unsigned(std::ceil(seconds/nativeInterval*
+        double(material.settings.substeps)/4.0)));
+    material.AdvancePhysicalInterval(seconds,subdivisions,m_physics,GravityForEntity(9),targets,true);
+    if (clock->trace && (clock->trialBonnet || !material.error.empty())) {
+        double peak=0;
+        for (const auto& speed:material.velocities) peak=std::max(peak,glm::length(speed));
+        std::fprintf(stderr,"HULL-PANEL dt=%.9f max_node_mps=%.6f contacts=%zu candidates=%zu capacity=%d\n",
+            double(seconds),peak,material.stats.contacts,material.stats.candidates,int(material.stats.capacityExceeded));
+    }
+    if (!material.error.empty()) {
+        if (clock->trialBonnet) throw ChallengerHullClock::RejectedMaterial(material.error);
+        throw std::logic_error("Challenger bonnet interval failed: "+material.error);
+    }
+}
+#endif

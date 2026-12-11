@@ -26,7 +26,7 @@ auto PhysicsWorld::Impl::CCDQuery::RemainingImpactBound(unsigned slot, double st
     // invalidates boundStart on every retime and shape change. A larger
     // interval remains a safe rejection bound for every covered suffix.
     static const bool borrowBounds = std::getenv("JUDAS_CHALLENGER_BORROW_BOUNDS") != nullptr;
-    if (borrowBounds && !serialWorld && world.impactGeometryMemoActive &&
+    if ((borrowFrozenSweepBounds || borrowBounds) && !serialWorld && world.impactGeometryMemoActive &&
         slot < world.impactPoseSamples.size()) {
         const auto& owner = world.impactPoseSamples[slot];
         if (owner.boundGeneration == body.generation &&

@@ -1,3 +1,6 @@
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#include "ChallengerHullClock.h"
+#endif
 #include "WorldInternal.h"
 
 using namespace JudasPhysicsDetail;
@@ -304,6 +307,13 @@ bool PhysicsWorld::IsSleeping(BodyHandle h) const {
 }
 
 void PhysicsWorld::Wake(BodyHandle h) {
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    if (const auto* trial=Impl::hullBodyTrial;trial && trial->world==m_impl) {
+        if (auto* body=m_impl->Get(h);body && body->isDynamic && (h.id&Impl::kSlotMask)!=trial->slot)
+            throw ChallengerHullClock::UnsupportedReaction{};
+        return;
+    }
+#endif
     if (m_impl && m_impl->Get(h))
         m_impl->Wake(h.id & Impl::kSlotMask);
 }
