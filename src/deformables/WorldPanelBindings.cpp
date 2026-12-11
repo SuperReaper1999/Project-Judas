@@ -19,6 +19,16 @@ void RuntimeWorld::UpdatePanelCollisionExclusions(DeformableInstance& panel){
         auto carrier=m_deformables.find(mount.target);if(carrier==m_deformables.end())continue;
         const auto& frame=carrier->second.simulation;const auto& rigid=carrier->second.rigid;
         if(!rigid.initialized||!frame.asset->fracture)continue;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        if (UsesSharedFractureChassis(mount.target)) {
+            const auto body=RuntimeBody(rigid.parts.front());
+            auto& excluded=panel.carrierCollisionExclusions;
+            if (body.IsValid() && std::none_of(excluded.begin(),excluded.end(),
+                    [&](auto existing){return existing.id==body.id && existing.world==body.world;}))
+                excluded.push_back(body);
+            continue;
+        }
+#endif
         const auto& parts=frame.asset->fracture->parts;
         const auto part=frame.asset->fracture->partByKey.find(mount.part);
         if(part==frame.asset->fracture->partByKey.end())continue;

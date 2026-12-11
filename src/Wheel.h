@@ -53,6 +53,29 @@ public:
     void Step(PhysicsWorld&,BodyHandle chassis,float dt);
     void PrepareInterval(PhysicsWorld&,BodyHandle chassis,float dt);
     void SolveIteration(PhysicsWorld&);
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    // Value-owned response scratch for a prepared wheel at the same pose.
+    // Publication and revalidation at a different physical time are owner work.
+    struct TrialIteration {
+        struct Body {
+            BodyHandle handle;
+            glm::vec3 center{0}, linear{0}, angular{0};
+            float inverseMass=0;
+            glm::mat3 inverseInertia{0};
+        };
+        Body chassis, ground;
+        WheelState state;
+        JudasVehicles::WheelConstraintState constraints;
+    };
+    bool BeginTrialIteration(TrialIteration&) const;
+    float SolveTrialIteration(TrialIteration&) const;
+    void PublishTrialIteration(TrialIteration&) noexcept;
+    glm::dvec3 ChassisTreadImpulse() const {
+        return glm::dvec3(solve.normal.direction)*double(solve.normalImpulse+solve.stopImpulse)+
+               glm::dvec3(solve.longitudinal.direction)*double(solve.longImpulse)+
+               glm::dvec3(solve.lateral.direction)*double(solve.lateralImpulse);
+    }
+#endif
     void FinishInterval(PhysicsWorld&);
     bool HasSleepSupport() const;
     bool QuietSupport(const PhysicsWorld&) const;

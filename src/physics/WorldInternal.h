@@ -200,6 +200,15 @@ struct PhysicsWorld::Impl {
         int proxy = DynamicAabbTree::kNull;
     };
 
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    struct HullBodyTrial {
+        Impl* world;
+        unsigned slot;
+        Body body;
+    };
+    inline static thread_local HullBodyTrial* hullBodyTrial=nullptr;
+#endif
+
     static constexpr unsigned int kSlotBits = 20;
     static constexpr unsigned int kSlotMask = (1u << kSlotBits) - 1u;
 
@@ -309,12 +318,45 @@ struct PhysicsWorld::Impl {
     void Mk2Solve(float dt, const PhysicsWorld::VelocityCoupling *coupling = nullptr);
     void Mk2Continuous(float dt, const std::vector<char>* required = nullptr,
         std::vector<unsigned>* arrivalCounts = nullptr, unsigned* eventCount = nullptr);
+    // The proposal and its reporting are owned by this native world. A
+    // proposal is attempted once; its collider and work become authoritative
+    // only if the arrival batch closes and accepts.
+    struct HullArrivalTrial {
+        const Impl* owner;
+        unsigned slot;
+        Shape shape;
+        double requestedWork;
+        bool forceReject;
+        bool attempted = false;
+        bool discoveredLate = false;
+        double plasticWork = 0;
+        unsigned publications = 0;
+        unsigned queries = 0, solves = 0;
+        std::set<unsigned> admittedSlots;
+        // Owning solvers stage exact-arrival work here. All callbacks operate
+        // on local state. Commit is the sole publication callback and must
+        // perform a nonthrowing move of prevalidated state.
+        struct Support {
+            BodyHandle body, partner;
+            void* state=nullptr;
+            bool (*begin)(void*,const RigidBody&,const RigidBody&,double)=nullptr;
+            float (*sweep)(void*,RigidBody&,RigidBody&)=nullptr;
+            double (*energy)(const void*)=nullptr;
+            void (*commit)(void*) noexcept=nullptr;
+        };
+        std::vector<Support> supports;
+
+        HullArrivalTrial(const Impl& world, unsigned body, Shape proposal, double work, bool reject)
+            : owner(&world), slot(body), shape(std::move(proposal)), requestedWork(work),
+              forceReject(reject) {}
+    };
+    inline static thread_local HullArrivalTrial* hullArrival = nullptr;
     bool Mk2ResolveArrivalBatch(unsigned fast,unsigned other,int partFast,int partOther,double hit,std::vector<unsigned>& changed,
+                               const DynamicAabbTree& futureIndex,
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
-                               const DynamicAabbTree& futureIndex, const ContactManifold* scratchPrimary = nullptr);
-#else // JUDAS_EXPERIMENTAL_CHALLENGER
-                               const DynamicAabbTree& futureIndex);
-#endif // JUDAS_EXPERIMENTAL_CHALLENGER
+                               const ContactManifold* scratchPrimary = nullptr,
+#endif
+                               HullArrivalTrial* hullTrial = nullptr);
     bool Mk2ResolveArrival(unsigned fast, unsigned other, int partFast, int partOther, double hit);
     bool Mk2Crossed(unsigned fast, unsigned other, unsigned a, unsigned b, int pa, int pb, double hit,
                     float dt);

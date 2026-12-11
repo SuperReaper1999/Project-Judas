@@ -1,4 +1,7 @@
 #include "RuntimeWorld.h"
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#include "physics/ChallengerHullClock.h"
+#endif
 #include "PowertrainAuthoring.h"
 #include "PerformanceProfiler.h"
 #include <glm/gtc/matrix_inverse.hpp>
@@ -79,7 +82,12 @@ bool RuntimeWorld::PowertrainConnectionIntact(const PowertrainConnection& connec
  };
  return connected(*attachment,hasAttachment)&&(!root||connected(*root,hasRoot))&&hasAttachment&&hasRoot;
 }
-PowertrainInstance* RuntimeWorld::RuntimePowertrain(EntityId id){const auto* definition=RuntimeDefinition(id);if(!definition||!definition->powertrain)return nullptr;auto [it,added]=m_powertrains.try_emplace(id);if(added){it->second.Reset(*definition->powertrain);const auto rows=Rows(*this,it->second);for(size_t i=0;i<rows.size();++i){auto& shaft=it->second.state.shafts[i];shaft.angularVelocity=rows[i].velocity;shaft.available=it->second.settings.enabled&&rows[i].available;it->second.state.available|=shaft.available;}for(size_t i=0;i<it->second.state.links.size();++i)it->second.state.links[i].connected=PowertrainConnectionIntact(it->second.settings.links[i].connection);}return &it->second;}
+PowertrainInstance* RuntimeWorld::RuntimePowertrain(EntityId id){
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+ if (const auto* clock=ChallengerHullClock::active;id==3 && clock &&
+     clock->physics==&m_physics && clock->trialPowertrain) return clock->trialPowertrain;
+#endif
+ const auto* definition=RuntimeDefinition(id);if(!definition||!definition->powertrain)return nullptr;auto [it,added]=m_powertrains.try_emplace(id);if(added){it->second.Reset(*definition->powertrain);const auto rows=Rows(*this,it->second);for(size_t i=0;i<rows.size();++i){auto& shaft=it->second.state.shafts[i];shaft.angularVelocity=rows[i].velocity;shaft.available=it->second.settings.enabled&&rows[i].available;it->second.state.available|=shaft.available;}for(size_t i=0;i<it->second.state.links.size();++i)it->second.state.links[i].connected=PowertrainConnectionIntact(it->second.settings.links[i].connection);}return &it->second;}
 const PowertrainInstance* RuntimeWorld::RuntimePowertrain(EntityId id)const{const auto* definition=RuntimeDefinition(id);if(!definition||!definition->powertrain)return nullptr;const auto found=m_powertrains.find(id);return found==m_powertrains.end()?nullptr:&found->second;}
 bool RuntimeWorld::SetPowertrainSettings(EntityId id,const PowertrainSettings& settings,std::string& error){
  auto* train=RuntimePowertrain(id);if(!train||!ValidatePowertrainSettings(settings,error))return false;
@@ -95,8 +103,24 @@ bool RuntimeWorld::SetPowertrainSettings(EntityId id,const PowertrainSettings& s
 void RuntimeWorld::RefreshPowertrainParticipants(){m_powertrainParticipants.clear();for(auto owner:m_powertrainOwners){const auto definition=m_scriptDefinitions.find(owner);if(definition!=m_scriptDefinitions.end()&&definition->second.powertrain)for(auto target:PowertrainReferences(*definition->second.powertrain))m_powertrainParticipants.insert(target);}}
 void RuntimeWorld::StepPowertrains(float dt,bool sources){
  JUDAS_PROFILE_SCOPE("Mechanical powertrains");JUDAS_PROFILE_COUNTER("Powertrain assemblies",double(m_powertrainOwners.size()),ProfileCounterMode::Latest);
- for(auto id:m_powertrainOwners){auto* train=RuntimePowertrain(id);if(!train)continue;if(!sources&&!train->state.converged)continue;auto rows=Rows(*this,*train,dt);const auto n=rows.size();std::vector<double> velocities(n),mass(n*n);std::vector<bool> available(n);
-  for(size_t i=0;i<n;++i){velocities[i]=rows[i].velocity;available[i]=rows[i].available;mass[i*n+i]=rows[i].ownInverse;for(size_t j=0;j<n;++j)for(const auto& [body,a]:rows[i].bodies){auto other=rows[j].bodies.find(body);if(other!=rows[j].bodies.end())mass[i*n+j]+=glm::dot(glm::dvec3(a.axis),InverseInertia(m_physics,a.body)*glm::dvec3(other->second.axis));}}
+ for(auto id:m_powertrainOwners){
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+  if (const auto* clock=ChallengerHullClock::active;clock && clock->physics==&m_physics &&
+      ((id==3)!=clock->advancing)) continue;
+#endif
+  auto* train=RuntimePowertrain(id);if(!train)continue;if(!sources&&!train->state.converged)continue;auto rows=Rows(*this,*train,dt);const auto n=rows.size();std::vector<double> velocities(n),mass(n*n);std::vector<bool> available(n);
+  // The mass frame cannot change while preparing or validating this
+  // assembly. Wheel/network impulses are published only after preflight.
+  BodyHandle lastBody;
+  glm::dmat3 lastInverse(0);
+  const auto inverseFor=[&](BodyHandle body) {
+   if(body.id!=lastBody.id||body.world!=lastBody.world){
+    lastBody=body;
+    lastInverse=InverseInertia(m_physics,body);
+   }
+   return lastInverse;
+  };
+  for(size_t i=0;i<n;++i){velocities[i]=rows[i].velocity;available[i]=rows[i].available;mass[i*n+i]=rows[i].ownInverse;for(size_t j=0;j<n;++j)for(const auto& [body,a]:rows[i].bodies){auto other=rows[j].bodies.find(body);if(other!=rows[j].bodies.end())mass[i*n+j]+=glm::dot(glm::dvec3(a.axis),inverseFor(a.body)*glm::dvec3(other->second.axis));}}
   std::vector<bool> connected;connected.reserve(train->settings.links.size());for(const auto& link:train->settings.links)connected.push_back(PowertrainConnectionIntact(link.connection));
   PowertrainState prior;if(!sources)prior=train->state;const double previousEnergy=train->state.kineticEnergy,previousSuppliedWork=train->suppliedWork;auto impulses=train->Step(dt,velocities,mass,available,sources,connected);if(impulses.size()!=n)continue;
   std::map<uint64_t,BodyRow> physical;bool finite=true;
@@ -106,7 +130,7 @@ void RuntimeWorld::StepPowertrains(float dt,bool sources){
    else if(train->settings.shafts[i].kind==PowertrainShaftKind::Internal)finite&=std::isfinite(train->absoluteSpin[i]+impulse*rows[i].ownInverse);
    for(auto [key,body]:rows[i].bodies){auto& sum=physical[key];sum.body=body.body;sum.axis+=body.axis*float(impulse);}
   }
-  for(const auto& [_,impulse]:physical){const auto velocity=m_physics.GetAngularVelocity(impulse.body)+glm::vec3(InverseInertia(m_physics,impulse.body)*glm::dvec3(impulse.axis));for(unsigned k=0;k<3;++k)finite&=std::isfinite(impulse.axis[k])&&std::isfinite(velocity[k]);}
+  for(const auto& [_,impulse]:physical){const auto velocity=m_physics.GetAngularVelocity(impulse.body)+glm::vec3(inverseFor(impulse.body)*glm::dvec3(impulse.axis));for(unsigned k=0;k<3;++k)finite&=std::isfinite(impulse.axis[k])&&std::isfinite(velocity[k]);}
   if(!finite){train->suppliedWork=previousSuppliedWork;if(!sources)train->state=std::move(prior);else{train->state.sourceTorque.assign(train->settings.sources.size(),0);train->state.brakeTorque.assign(train->settings.brakes.size(),0);train->state.links.assign(train->settings.links.size(),{});train->state.kineticEnergy=previousEnergy;train->state.constraintEnergyChange=0;}train->state.converged=false;train->state.available=false;train->state.diagnostic="mechanical impulse exceeds physical numeric representation";for(size_t i=0;i<n;++i){train->state.shafts[i].angularVelocity=rows[i].velocity;if(sources)train->state.shafts[i].torque=0;train->state.shafts[i].available=false;}continue;}
   // Preflight the complete assembly before publishing any physical impulse.
   // No clamped torque or partially driven endpoint is substituted on failure.

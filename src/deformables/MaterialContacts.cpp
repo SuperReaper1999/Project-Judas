@@ -1,4 +1,7 @@
 #include "Deformable.h"
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#include "physics/ChallengerHullClock.h"
+#endif
 #include "deformables/RigidResponse.h"
 #include "CollisionGeometry.h"
 #include "CollisionAsset.h"
@@ -20,6 +23,8 @@ void DeformableInstance::RigidContacts(double h,double fraction,PhysicsWorld& ph
     // velocity, not this call's collision geometry. Prepare each candidate's
     // primitives once rather than rebuilding them for every surface sample.
     const std::vector<PreparedRigidPrimitive>* contactPrimitives=nullptr;
+    std::array<Aabb,32> primitiveBounds;
+    bool rejectOutsidePrimitiveBounds=false;
     glm::dquat bodyRotation,bodyInverse;
     // This projection only updates node positions and rigid velocities. No
     // topology, contacts, sleep assessment or time advance occurs between its
@@ -28,7 +33,7 @@ void DeformableInstance::RigidContacts(double h,double fraction,PhysicsWorld& ph
     // Overflow retains ordinary wake propagation rather than dropping it.
     bool candidateWoken=false;
     bool pointBoundsEligible=false;
-    std::size_t rejectedPoints=0,responsePreparations=0,responseReuses=0;
+    std::size_t rejectedPoints=0,responsePreparations=0,responseReuses=0,zeroProjections=0;
     Aabb pointBounds;
     V pointAllowance(0);
     // The projection loop changes rigid velocity, not pose or mass properties.
@@ -63,6 +68,18 @@ void DeformableInstance::RigidContacts(double h,double fraction,PhysicsWorld& ph
         if(!(rigidInverseMass>0))return 0.;
         const auto angular=glm::cross(point-rigidCenter,normal);
         return rigidInverseMass+glm::dot(angular,rigidInverseInertia*angular);
+    };
+    const auto applyReaction=[&](BodyHandle body,V impulse,V point){
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        if (auto* clock=ChallengerHullClock::active;clock && clock->physics==&physics &&
+            clock->trace && clock->trialBonnet==this && body.id==clock->chassis.id &&
+            body.world==clock->chassis.world) {
+            clock->panelContactImpulse+=impulse;
+            clock->panelContactAngularImpulse+=glm::cross(
+                point-V(physics.GetCenterOfMass(body)),impulse);
+        }
+#endif
+        JudasDeformables::ApplyReaction(physics,body,impulse,point,&candidateWoken);
     };
     auto sample=[&](glm::uvec3 nodes,V weights,BodyHandle body,const Shape& shape,const BodyTransform& pose){
         if(asset->fracture&&fracture.removed[asset->fracture->nodePart[nodes.x]])return;
@@ -106,14 +123,32 @@ void DeformableInstance::RigidContacts(double h,double fraction,PhysicsWorld& ph
             for(int k=0;k<3;++k)w+=inverseMass[nodes[k]]*weights[k]*weights[k];
             double rigid=effectiveMass(body,point,normal),den=w+rigid;
             if(den<1e-20)return;
-            double dl=depth/den;
+            // Freeze the pre-projection sample velocity. A shape projection
+            // at a fractional arrival must not turn old overlap into a
+            // velocity proportional to the inverse distance between CCD roots.
+            V old(0);for(int k=0;k<3;++k)old+=start[nodes[k]]*weights[k];
+            double correction=depth;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+            if (const auto* clock=ChallengerHullClock::active;clock && clock->physics==&physics &&
+                clock->advancing && clock->biasInterval>0) {
+                const auto velocity=(p-old)/h-JudasDeformables::PointVelocity(physics,body,point);
+                const double recovery=.1*depth/clock->biasInterval;
+                correction=std::min(depth,h*std::max(0.,recovery-glm::dot(velocity,normal)));
+                // An opening sample with no recovery has no normal impulse
+                // and a zero friction cone. Retain the contact observation.
+                if (correction==0 && std::isfinite(den) &&
+                    (rigid==0 || (body.id==clock->chassis.id && body.world==clock->chassis.world))) {
+                    ++stats.contacts;
+                    ++zeroProjections;
+                    return;
+                }
+            }
+#endif
+            const double dl=correction/den;
             for(int k=0;k<3;++k)positions[nodes[k]]+=normal*dl*inverseMass[nodes[k]]*weights[k];
             // This projection's velocity change IS the particle impulse. The
             // equal opposite impulse is submitted once, including lever arm.
-            if(rigid>0)JudasDeformables::ApplyReaction(physics,body,-normal*dl/h,point,&candidateWoken);
-            // History is frozen throughout this substep. Rejected samples
-            // need no history interpolation; preserve its arithmetic for hits.
-            V old(0);for(int k=0;k<3;++k)old+=start[nodes[k]]*weights[k];
+            if(rigid>0)applyReaction(body,-normal*dl/h,point);
             V velocity=(p-old)/h-JudasDeformables::PointVelocity(physics,body,point);
             V tangent=velocity-normal*glm::dot(velocity,normal);
             double speed=glm::length(tangent);
@@ -121,7 +156,7 @@ void DeformableInstance::RigidContacts(double h,double fraction,PhysicsWorld& ph
                 double tangentialMass=w+effectiveMass(body,point,dir);
                 double frictionImpulse=std::min(speed/tangentialMass,settings.material.friction*dl/h);
                 for(int k=0;k<3;++k)positions[nodes[k]]-=dir*frictionImpulse*h*inverseMass[nodes[k]]*weights[k];
-                if(rigid>0)JudasDeformables::ApplyReaction(physics,body,dir*frictionImpulse,point,&candidateWoken);
+                if(rigid>0)applyReaction(body,dir*frictionImpulse,point);
                 }
             // Keep the rejection envelope conservative as preceding contacts
             // project nodes. A once-per-call frozen box could miss a later body.
@@ -131,7 +166,13 @@ void DeformableInstance::RigidContacts(double h,double fraction,PhysicsWorld& ph
         if(shape.type==ShapeType::Sphere)contact(V(pose.position),bodyRotation,bodyInverse,V(0),shape.radius);
         else if(shape.type==ShapeType::Box)contact(V(pose.position),bodyRotation,bodyInverse,V(shape.halfExtents),0);
         else {
-            for(const auto& prepared:*contactPrimitives) {
+            for(size_t i=0;i<contactPrimitives->size();++i) {
+                if (rejectOutsidePrimitiveBounds) {
+                    const auto& bounds=primitiveBounds[i];
+                    if (glm::any(glm::lessThan(p,V(bounds.min)))||
+                        glm::any(glm::greaterThan(p,V(bounds.max)))) continue;
+                }
+                const auto& prepared=(*contactPrimitives)[i];
                 const auto& primitive=prepared.geometry;
                 if(primitive.shape.asset || primitive.shape.type==ShapeType::Terrain ||
                    primitive.shape.type==ShapeType::Capsule)
@@ -194,6 +235,19 @@ void DeformableInstance::RigidContacts(double h,double fraction,PhysicsWorld& ph
             prepared.expanded=true;
         }
         bodyRotation=prepared.rotation;bodyInverse=prepared.inverse;contactPrimitives=&prepared.primitives;
+        rejectOutsidePrimitiveBounds=pointBoundsEligible && shape.type==ShapeType::CompoundBoxes &&
+            !prepared.primitives.empty() && prepared.primitives.size()<=primitiveBounds.size();
+        if(rejectOutsidePrimitiveBounds) {
+            // The input sample is frozen across this loop. Outward bounds
+            // conservatively reject distant children without changing their
+            // order or touching the projections passed to the narrowphase.
+            const float pad=std::nextafter(float(allowance.x),std::numeric_limits<float>::infinity());
+            for(size_t i=0;i<prepared.primitives.size();++i) {
+                const auto& child=prepared.primitives[i];
+                primitiveBounds[i]=ShapeAabb(child.geometry.shape,glm::vec3(child.center),
+                    child.geometry.body.orientation).Expanded(pad);
+            }
+        }
         // Reuse the interval-owned attachment wake publication. All these
         // projections share unchanged rigid connectivity and no sleep boundary.
         // Overflow retains ordinary wake propagation, never drops reactions.
@@ -204,6 +258,7 @@ void DeformableInstance::RigidContacts(double h,double fraction,PhysicsWorld& ph
         for(unsigned f=0;f<asset->triangles.size();++f)if(FaceVisible(f))sample(asset->triangles[f],V(1./3),body,shape,pose);
         if(candidateWoken&&!alreadyTracked&&awakenedCount<awakened.size())awakened[awakenedCount++]=body;
     }
+    JUDAS_PROFILE_COUNTER("Deformable zero chronological projections",double(zeroProjections),ProfileCounterMode::Sum);
     JUDAS_PROFILE_COUNTER("Deformable rigid response preparations",double(responsePreparations),ProfileCounterMode::Sum);
     JUDAS_PROFILE_COUNTER("Deformable rigid response reuses",double(responseReuses),ProfileCounterMode::Sum);
     JUDAS_PROFILE_COUNTER("Deformable rigid point bound rejections",double(rejectedPoints),ProfileCounterMode::Sum);

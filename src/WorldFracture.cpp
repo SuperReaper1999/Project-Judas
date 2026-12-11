@@ -17,13 +17,132 @@ using V=glm::dvec3;using M=glm::dmat3;
 V center(const DeformableAsset& a,const FracturePart& p){V sum(0);double mass=0;for(auto n:p.nodes){sum+=a.nodes[n]*a.measures[n];mass+=a.measures[n];}return sum/mass;}
 M inertia(const DeformableInstance& s,const FracturePart& p,V){return IntegrateStructuralMass(*s.asset,p,s.settings.material.density).inertia;}
 
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+constexpr const char* sharedChassisName = "Challenger compound chassis";
+
+StructuralMassProperties SharedChassisMass(const DeformableInstance& simulation) {
+    StructuralMassProperties result;
+    std::vector<StructuralMassProperties> sections;
+    sections.reserve(simulation.asset->fracture->parts.size());
+    for (const auto& part:simulation.asset->fracture->parts) {
+        auto& section=sections.emplace_back(IntegrateStructuralMass(
+            *simulation.asset,part,simulation.settings.material.density));
+        result.center+=section.mass*section.center;
+        result.mass+=section.mass;
+    }
+    result.center/=result.mass;
+    for (const auto& section:sections) {
+        const V delta=section.center-result.center;
+        result.inertia+=section.inertia+
+            section.mass*(M(glm::dot(delta,delta))-glm::outerProduct(delta,delta));
+    }
+    return result;
+}
+
+bool IsSharedChassis(const std::vector<EntityId>& parts) {
+    return parts.size()>1 && parts.front()!=0 &&
+        std::all_of(parts.begin(),parts.end(),[&](EntityId id){return id==parts.front();});
+}
+
+// The two front coordinates compress along local -Z. The rear edge stays
+// fixed. The same mapping drives the skin and the original mount frames.
+V DeformChassisCoordinate(const FracturePart& rest,const CompoundBox& box,V point,V origin) {
+    const double stroke=2*(rest.proxyHalf.z-box.halfExtents.z);
+    if (stroke<=1e-6) return point;
+    const double front=rest.proxyCenter.z-origin.z-rest.proxyHalf.z;
+    const double length=2*rest.proxyHalf.z;
+    point.z+=stroke*std::clamp((front+length-point.z)/length,0.,1.);
+    return point;
+}
+#endif
+
 }
 EntityId RuntimeWorld::FracturePartEntity(EntityId owner,unsigned part,bool includeDisabled)const{auto it=m_deformables.find(owner);if(it==m_deformables.end()||part>=it->second.rigid.parts.size()||it->second.simulation.fracture.removed[part])return 0;auto id=it->second.rigid.parts[part];return RuntimeDefinition(id)&&(includeDisabled||m_physics.IsBodyEnabled(RuntimeBody(id)))?id:0;}
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+bool RuntimeWorld::UsesSharedFractureChassis(EntityId owner) const {
+    const auto record=m_deformables.find(owner);
+    return record!=m_deformables.end() && IsSharedChassis(record->second.rigid.parts);
+}
+
+double RuntimeWorld::SharedFractureRestHalfDepth(EntityId owner, unsigned part) const {
+    return m_deformables.at(owner).simulation.asset->fracture->parts.at(part).proxyHalf.z;
+}
+
+glm::dvec3 RuntimeWorld::SharedFractureMount(EntityId owner,const std::string& key,glm::dvec3 offset) const {
+    if (!UsesSharedFractureChassis(owner)) return offset;
+    const auto& record=m_deformables.at(owner);
+    const auto& asset=*record.simulation.asset;
+    const auto part=asset.fracture->partByKey.find(key);
+    if (part==asset.fracture->partByKey.end()) return offset;
+    const auto body=RuntimeBody(record.rigid.parts.front());
+    // The last child is outside the crush zone. Its offset gives the authored
+    // compound origin without copying or reintegrating the compound.
+    const auto unchanged=unsigned(asset.fracture->parts.size()-1);
+    CompoundBox child;
+    if (!m_physics.ReadChassisChild(body,unchanged,child)) return offset;
+    const V origin=asset.fracture->parts.back().proxyCenter-V(child.localCenter);
+    const auto& section=asset.fracture->parts[part->second];
+    const V mount=center(asset,section)-origin+offset;
+    if (part->second>=2 || !m_physics.ReadChassisChild(body,part->second,child)) return mount;
+    return DeformChassisCoordinate(section,child,mount,origin);
+}
+#endif
+
 bool RuntimeWorld::PrepareRigidFracture(EntityId owner,std::string& error){
     JUDAS_PROFILE_SCOPE("Fracture rigid preparation/publication");
     auto it=m_deformables.find(owner);if(it==m_deformables.end())return false;auto& r=it->second;auto& sim=r.simulation;if(!sim.asset->fracture||!sim.asset->fracture->rigid)return true;if(r.rigid.initialized)return true;
     const auto& c=*sim.asset->fracture;const auto definition=*RuntimeDefinition(owner);
     for(auto& a:sim.settings.attachments)if(a.kind==DeformableAttachment::Kind::Bone){error="rigid fracture supports require world/body frames";return false;}
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    const auto* barrier=RuntimeDefinition(10100);
+    if (std::getenv("JUDAS_CHALLENGER_HULL") && owner==3 && barrier &&
+        barrier->name=="Full impact wall" && definition.name=="Deforming vehicle" &&
+        c.parts.size()>2 && c.parts.size()<=64 && sim.settings.attachments.empty()) {
+        const auto mass=SharedChassisMass(sim);
+        SceneObject chassis;
+        chassis.name=sharedChassisName;
+        chassis.tags=definition.tags;
+        chassis.renderLayer=definition.renderLayer;
+        chassis.body=SceneBodyComponent{};
+        auto& body=*chassis.body;
+        body.enabled=sim.settings.enabled;
+        body.motion=SceneBodyMotion::Dynamic;
+        body.shape=SceneShape::Compound;
+        body.mass=float(mass.mass);
+        body.friction=float(sim.settings.material.friction);
+        body.collisionLayer=sim.settings.collisionLayer;
+        body.collisionMask=sim.settings.collisionMask;
+        for (const auto& part:c.parts)
+            body.compoundBoxes.push_back({glm::vec3(part.proxyCenter-mass.center),glm::vec3(part.proxyHalf)});
+        EntityPhysicalState state;
+        state.rotation=definition.transform.rotation;
+        state.position=definition.transform.position+state.rotation*glm::vec3(mass.center);
+        V velocity(0);
+        for (unsigned node=0;node<sim.velocities.size();++node)
+            velocity+=sim.velocities[node]*sim.NodeMass(node);
+        velocity/=mass.mass;
+        V angular(0);
+        for (const auto& part:c.parts)
+            angular+=IntegrateStructuralAngularMomentum(*sim.asset,part,sim.settings.material.density,
+                sim.positions,sim.velocities,V(state.position),velocity);
+        const M rotation=glm::mat3_cast(glm::dquat(state.rotation));
+        state.linearVelocity=glm::vec3(velocity);
+        state.angularVelocity=glm::vec3(rotation*glm::inverse(mass.inertia)*glm::transpose(rotation)*angular);
+        const auto id=CreateEntity(chassis,&state,&error);
+        if (!id) return false;
+        if (!m_physics.SetChassisMassDistribution(RuntimeBody(id),body.mass,glm::mat3(mass.inertia),{})) {
+            DestroyEntity(id);
+            error="invalid compound chassis inertia";
+            return false;
+        }
+        FindEntity(id)->requiresFull=true;
+        r.rigid.parts.assign(c.parts.size(),id);
+        r.rigid.bonds.resize(c.bonds.size());
+        r.rigid.initialized=true;
+        sim.error.clear();
+        return true;
+    }
+#endif
     // Preparation validates every child definition before allocating any body.
     std::vector<SceneObject> children;std::vector<EntityPhysicalState> motion;
     for(unsigned part=0;part<c.parts.size();++part){auto& p=c.parts[part];V com=center(*sim.asset,p);SceneObject d;d.name="Fracture part "+p.key;d.tags=definition.tags;d.renderLayer=definition.renderLayer;d.body=SceneBodyComponent{};auto& b=*d.body;
@@ -52,6 +171,48 @@ bool RuntimeWorld::PrepareRigidFracture(EntityId owner,std::string& error){
 }
 void RuntimeWorld::UpdateRigidFracture(EntityId owner,double dt){
     JUDAS_PROFILE_SCOPE("Fracture rigid observations");auto& record=m_deformables.at(owner);auto& s=record.simulation;const auto& c=*s.asset->fracture;s.previous=s.positions;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    if (IsSharedChassis(record.rigid.parts)) {
+        const auto id=record.rigid.parts.front();
+        const auto body=RuntimeBody(id);
+        Shape shape;
+        BodyTransform pose;
+        if (!m_physics.GetBodyShape(body,shape,pose,false) || shape.boxes.size()!=c.parts.size()) return;
+        pose=m_physics.GetTransform(body);
+        const V origin=c.parts.back().proxyCenter-V(shape.boxes.back().localCenter);
+        const V velocity=m_physics.GetLinearVelocity(body), angular=m_physics.GetAngularVelocity(body);
+        for (unsigned part=0;part<c.parts.size();++part) {
+            for (auto node:c.parts[part].nodes) {
+                auto local=s.asset->nodes[node]-origin;
+                if (part<2) local=DeformChassisCoordinate(c.parts[part],shape.boxes[part],local,origin);
+                const V arm=glm::dquat(pose.rotation)*local;
+                s.positions[node]=V(pose.position)+arm;
+                s.velocities[node]=velocity+glm::cross(angular,arm);
+            }
+        }
+        if (auto definition=m_scriptDefinitions.find(id);
+            definition!=m_scriptDefinitions.end() && definition->second.body) {
+            auto& saved=definition->second.body->compoundBoxes;
+            if (saved.size()==shape.boxes.size() &&
+                (saved[0].localCenter!=shape.boxes[0].localCenter || saved[0].halfExtents!=shape.boxes[0].halfExtents ||
+                 saved[1].localCenter!=shape.boxes[1].localCenter || saved[1].halfExtents!=shape.boxes[1].halfExtents)) {
+                saved=shape.boxes;
+                if (auto* entity=FindEntity(id);entity && entity->definition.body)
+                    entity->definition.body->compoundBoxes=saved;
+            }
+        }
+        if (std::getenv("JUDAS_CHALLENGER_CLOCK_TRACE")) {
+            const auto tick=unsigned(std::llround(SimulationTimeSeconds()/dt));
+            if (tick%30==0) {
+                const auto left=2*(c.parts[0].proxyHalf.z-shape.boxes[0].halfExtents.z);
+                const auto right=2*(c.parts[1].proxyHalf.z-shape.boxes[1].halfExtents.z);
+                std::fprintf(stderr,"HULL-RETAIN tick=%u left_m=%.8f right_m=%.8f body=%u velocity=%.7f,%.7f,%.7f\n",
+                    tick,left,right,body.id,double(velocity.x),double(velocity.y),double(velocity.z));
+            }
+        }
+        return;
+    }
+#endif
     for(unsigned p=0;p<c.parts.size();++p){auto id=record.rigid.parts[p];auto body=RuntimeBody(id);if(!RuntimeDefinition(id)||!m_physics.IsBodyEnabled(body)){if(!RuntimeDefinition(id)&&!s.fracture.removed[p]){s.fracture.removed[p]=1;++s.fracture.revision;for(unsigned b=0;b<c.bonds.size();++b)if(c.bonds[b].a==p||c.bonds[b].b==p)s.fracture.pending[b]=2;}continue;}
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
         const auto pose=m_physics.GetTransform(body);
@@ -121,6 +282,30 @@ void RuntimeWorld::PersistRigidFracture(EntityId owner,SaveArchive& a,const std:
     auto& record=m_deformables.at(owner);auto& s=record.simulation;const auto& c=*s.asset->fracture;
     if(!a.reading){a.Require(record.rigid.initialized,"required fracture family not published");a.Require(!IsTransientEntity(owner),"required fracture owner cannot be omitted as transient");}
     a(record.rigid.parts);if(a.reading&&remap)for(auto& id:record.rigid.parts)if(remap->count(id))id=remap->at(id);a.Require(record.rigid.parts.size()==c.parts.size(),"fracture part ownership count differs");
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    if (IsSharedChassis(record.rigid.parts)) {
+        const auto id=record.rigid.parts.front();
+        const auto body=resolveBody(id);
+        a.Require(body.IsValid() && !IsTransientEntity(id),"required compound chassis missing/transient");
+        if (a.reading) {
+            const auto mass=SharedChassisMass(s);
+            a.Require(std::getenv("JUDAS_CHALLENGER_HULL") &&
+                      m_physics.SetChassisMassDistribution(body,float(mass.mass),glm::mat3(mass.inertia),{}),
+                      "invalid restored chassis inertia");
+        }
+        record.rigid.bonds.resize(c.bonds.size());
+        for (const auto joint:record.rigid.bonds) {
+            bool exists=joint.IsValid();
+            a(exists);
+            a.Require(!exists,"compound chassis cannot restore section joints");
+        }
+        uint32_t supports=0;
+        a(supports);
+        a.Require(!supports,"compound chassis cannot restore section supports");
+        record.rigid.initialized=true;
+        return;
+    }
+#endif
     for(unsigned p=0;p<c.parts.size();++p){auto id=record.rigid.parts[p];a.Require(s.fracture.removed[p]||(resolveBody(id).IsValid()&&!IsTransientEntity(id)),"required fracture body missing/transient");if(a.reading&&!s.fracture.removed[p]){FindEntity(id)->requiresFull=true;a.Require(m_physics.SetMassDistribution(resolveBody(id),float(IntegrateStructuralMass(*s.asset,c.parts[p],s.settings.material.density).mass),glm::mat3(inertia(s,c.parts[p],center(*s.asset,c.parts[p])))),"invalid restored fragment inertia");}}
     auto saveJoint=[&](JointHandle& handle,const JointMaterial* material=nullptr){bool exists=handle.IsValid();a(exists);EntityId first=0,second=0;JointSettings settings;
         if(exists){if(!a.reading){JointState state;a.Require(m_physics.GetJoint(handle,state),"stale owned fracture joint");settings=state.settings;first=EntityIdOfBody(settings.bodyA);second=EntityIdOfBody(settings.bodyB);}a(first,second,settings.anchorA,settings.anchorB,settings.frameA,settings.frameB);
@@ -145,12 +330,25 @@ void RuntimeWorld::PersistFractureBundle(EntityId owner,SaveArchive& a,bool stag
  auto remap=references;std::vector<EntityId> created;
  try{
   uint32_t count=uint32_t(c.parts.size());a(count);a.Require(count==c.parts.size(),"retained physical bundle part count differs");
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+  std::optional<std::pair<EntityId,EntityId>> sharedRestore;
+#endif
   for(unsigned p=0;p<count;++p){EntityId old=0;bool exists=false;std::string text;EntityPhysicalState state;
    if(!a.reading){old=r.rigid.parts.at(p);const auto* d=RuntimeDefinition(old);exists=d!=nullptr;if(exists){Scene single;single.Objects().push_back(*d);a.Require(SaveSceneToString(single,text)&&GetEntityState(old,state),"physical part capture unavailable");}}
    a(old,exists);a.Require(exists||r.simulation.fracture.removed[p],"required retained physical part missing");
    if(exists){a(text,state.position,state.rotation,state.linearVelocity,state.angularVelocity);a.Require(text.size()<=65536,"retained physical definition exceeds bound");
     if(a.reading){Scene single;std::string error;a.Require(LoadSceneFromString(text,single,error)&&single.Objects().size()==1,"invalid retained physical definition: "+error);auto d=single.Objects()[0];
      a.Require(d.id==old&&d.body&&d.body->motion==SceneBodyMotion::Dynamic&&!d.parent&&!d.deformable&&!d.ragdoll&&!d.wheel&&!d.powertrain&&!d.joint&&d.scripts.empty(),"retained physical part ownership differs");
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+     if (d.name==sharedChassisName) {
+         a.Require(owner==3 && std::getenv("JUDAS_CHALLENGER_HULL") && d.body->compoundBoxes.size()==count,
+                   "compound chassis save requires the matching Challenger hull mode");
+         if (sharedRestore) {
+             a.Require(sharedRestore->first==old,"compound chassis save has multiple owners");
+             continue;
+         }
+     }
+#endif
      TranslateOriginPoint(d.transform.position,capturedOriginDelta);TranslateOriginPoint(state.position,capturedOriginDelta);d.id=0;auto id=CreateEntity(d,&state,&error);a.Require(id!=0,"retained physical part allocation failed: "+error);created.push_back(id);remap[old]=id;FindEntity(id)->requiresFull=true;
      if(staged){auto body=RuntimeBody(id);m_physics.SetBodyEnabled(body,false);m_regionPending.insert(id);}
     }

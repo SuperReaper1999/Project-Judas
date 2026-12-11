@@ -396,6 +396,11 @@ public:
     void UpdateWheels(float dt);
     void PublishWheels();
     void BeginVehicleStep(float dt);
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    void AdvanceChallengerHullClock(float seconds,float nativeInterval);
+    void AdvanceChallengerBonnet(float seconds,float nativeInterval);
+    std::function<void()> StageChallengerHullClock(const std::function<bool()>& solve);
+#endif
     bool HasVehicleMechanics() const {return !m_wheelOwners.empty()||!m_powertrainOwners.empty();}
     void SolveVehicleSubstep(const PhysicsWorld::VelocityCoupling::Substep&);
     void CompleteVehicleSubstep(const PhysicsWorld::VelocityCoupling::Substep&);
@@ -469,9 +474,15 @@ public:
     std::vector<PhysicsEventDebugger::Material> DebugDeformables()const;
     void UpdateDeformables(double dt);
     bool SampleDeformableTargets(EntityId,bool currentRigidPose=false);
+    bool SampleDeformableTargets(EntityId,DeformableInstance&,std::vector<DeformableTarget>&,bool currentRigidPose);
     bool BeginDeformableStep();
     void AdvanceDeformablesSubstep(const PhysicsWorld::VelocityCoupling::Substep&);
     bool PrepareRigidFracture(EntityId,std::string&);
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    bool UsesSharedFractureChassis(EntityId) const;
+    double SharedFractureRestHalfDepth(EntityId, unsigned part) const;
+    glm::dvec3 SharedFractureMount(EntityId,const std::string&,glm::dvec3) const;
+#endif
     BodyHandle DeformableAttachmentBody(const DeformableAttachment&,std::string&);
     void UpdatePanelCollisionExclusions(DeformableInstance&);
     void UpdateRigidFracture(EntityId,double);

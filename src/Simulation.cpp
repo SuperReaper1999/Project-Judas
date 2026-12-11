@@ -1,5 +1,6 @@
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
 #include "physics/ChallengerImpact.h"
+#include "physics/ChallengerHullClock.h"
 #include <cstdlib>
 #include <cstring>
 #endif // JUDAS_EXPERIMENTAL_CHALLENGER
@@ -67,7 +68,7 @@ void StepWorld(RuntimeWorld& world, const InputSystem& input,
     PhysicsWorld& physics = world.Physics();
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
     ChallengerImpact::Session challenger{};
-    if(const char* mode=std::getenv("JUDAS_CHALLENGER_MODE")) {
+    if(const char* mode=std::getenv("JUDAS_CHALLENGER_MODE"); mode && !std::getenv("JUDAS_CHALLENGER_HULL")) {
         const auto* barrier=world.RuntimeDefinition(10100);
         const auto* chassis=world.RuntimeDefinition(3);
         if(barrier && chassis && barrier->name=="Full impact wall" &&
@@ -95,6 +96,27 @@ void StepWorld(RuntimeWorld& world, const InputSystem& input,
 #endif // JUDAS_EXPERIMENTAL_CHALLENGER
     const GravityField& gravity = world.Gravity();
     world.PrepareDeformableMechanics();
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    ChallengerHullClock hullClock;
+    struct RestoreHullClock {
+        ChallengerHullClock* previous;
+        ~RestoreHullClock(){ChallengerHullClock::active=previous;}
+    } restoreHullClock{ChallengerHullClock::active};
+    if (std::getenv("JUDAS_CHALLENGER_HULL_CLOCK") && world.UsesSharedFractureChassis(3)) {
+        hullClock.physics=&physics;
+        hullClock.chassis=world.RuntimeBody(world.FracturePartEntity(3,0));
+        hullClock.barrier=world.RuntimeBody(10100);
+        for (unsigned i=0; i<hullClock.restHalfDepth.size(); ++i)
+            hullClock.restHalfDepth[i]=world.SharedFractureRestHalfDepth(3,i);
+        const char* mode=std::getenv("JUDAS_CHALLENGER_HULL");
+        hullClock.material=mode && (std::strcmp(mode,"crumple")==0 || std::strcmp(mode,"reject")==0);
+        hullClock.forceReject=mode && std::strcmp(mode,"reject")==0;
+        hullClock.trace=std::getenv("JUDAS_CHALLENGER_CLOCK_TRACE")!=nullptr;
+        hullClock.advance=[&](float seconds,float interval){world.AdvanceChallengerHullClock(seconds,interval);};
+        hullClock.stage=[&](const auto& solve){return world.StageChallengerHullClock(solve);};
+        if (hullClock.chassis.IsValid()) ChallengerHullClock::active=&hullClock;
+    }
+#endif
     const bool coupledMaterials=world.BeginDeformableStep();
     PrepareDynamicBodiesForStep(world.DynamicBodies(), gravity, physics, fixedDeltaTime,
                                 BodyHandle{},[&world](size_t slot,glm::vec3 position){
@@ -134,6 +156,14 @@ void StepWorld(RuntimeWorld& world, const InputSystem& input,
 #else // JUDAS_EXPERIMENTAL_CHALLENGER
 
 #endif // JUDAS_EXPERIMENTAL_CHALLENGER
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    if (ChallengerHullClock::active==&hullClock && hullClock.chassis.IsValid() &&
+        std::abs(hullClock.seconds-double(fixedDeltaTime))>1e-7)
+        throw std::logic_error("Challenger native clock omitted or duplicated elapsed time");
+    if (hullClock.arrivalSplits && hullClock.trace)
+        std::fprintf(stderr,"HULL-CLOCK span=%.9f expected=%.9f pieces=%u splits=%u\n",
+            hullClock.seconds,double(fixedDeltaTime),hullClock.intervals,hullClock.arrivalSplits);
+#endif
     if (!world.Combustibles().empty()) {
         const auto start = measurements && measurements->measureFire ? Clock::now() : Clock::time_point{};
         world.Combustion().Step(fixedDeltaTime, physics,

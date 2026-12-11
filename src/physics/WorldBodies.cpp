@@ -1,3 +1,6 @@
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#include "ChallengerHullClock.h"
+#endif
 #include "WorldInternal.h"
 
 using namespace JudasPhysicsDetail;
@@ -665,6 +668,12 @@ void PhysicsWorld::ApplyLinearImpulse(BodyHandle handle, const glm::vec3 &impuls
     Impl::Body *body = m_impl->Get(handle);
     if (!body || body->simulationSuspended || !body->isDynamic)
         return;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    if (const auto* trial=Impl::hullBodyTrial;trial && trial->world==m_impl) {
+        if ((handle.id&Impl::kSlotMask)!=trial->slot) throw ChallengerHullClock::UnsupportedReaction{};
+        wake=false;
+    }
+#endif
     if (wake && glm::length(impulse) > 1e-8f)
         m_impl->Wake(handle.id & Impl::kSlotMask);
     body->rigidBody.ApplyLinearImpulse(impulse);
@@ -674,6 +683,12 @@ void PhysicsWorld::ApplyAngularImpulse(BodyHandle handle, const glm::vec3 &impul
     Impl::Body *body = m_impl->Get(handle);
     if (!body || body->simulationSuspended || !body->isDynamic || !FiniteVector(impulse))
         return;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    if (const auto* trial=Impl::hullBodyTrial;trial && trial->world==m_impl) {
+        if ((handle.id&Impl::kSlotMask)!=trial->slot) throw ChallengerHullClock::UnsupportedReaction{};
+        wake=false;
+    }
+#endif
     if (wake && glm::length(impulse) > 1e-8f)
         m_impl->Wake(handle.id & Impl::kSlotMask);
     body->rigidBody.ApplyAngularImpulse(impulse);
@@ -684,6 +699,13 @@ void PhysicsWorld::ApplyImpulseAtPoint(BodyHandle handle, const glm::vec3 &impul
     Impl::Body *body = m_impl->Get(handle);
     if (!body || body->simulationSuspended || !body->isDynamic)
         return;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    if (const auto* trial=Impl::hullBodyTrial;trial && trial->world==m_impl) {
+        if ((handle.id&Impl::kSlotMask)!=trial->slot) throw ChallengerHullClock::UnsupportedReaction{};
+        body->rigidBody.ApplyImpulseAtPoint(impulse,worldPoint);
+        return;
+    }
+#endif
     if (glm::length(impulse) > 1e-8f)
         m_impl->Wake(handle.id & Impl::kSlotMask);
     body->rigidBody.ApplyImpulseAtPoint(impulse, worldPoint);
@@ -1061,6 +1083,36 @@ bool PhysicsWorld::SetMassDistribution(BodyHandle h, float mass, const glm::mat3
     RefreshPlanarMobility(b->rigidBody,b->shape);
     return true;
 }
+
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+bool PhysicsWorld::ReadChassisChild(BodyHandle handle,unsigned child,CompoundBox& box) const {
+    const auto* body=m_impl->Get(handle);
+    if (!body || body->shape.type!=ShapeType::CompoundBoxes || child>=body->shape.boxes.size())
+        return false;
+    box=body->shape.boxes[child];
+    return true;
+}
+
+bool PhysicsWorld::SetChassisMassDistribution(BodyHandle handle,float mass,const glm::mat3& inertia,
+                                             glm::vec3 centerFromPivot) {
+    auto* body=m_impl->Get(handle);
+    if (!body || !FiniteVector(centerFromPivot) || body->shape.type!=ShapeType::CompoundBoxes ||
+        !body->motion.Segments().empty()) return false;
+    const auto delta=centerFromPivot-body->shape.pivotOffset;
+    const auto now=body->rigidBody.orientation*delta;
+    const auto previous=body->previousOrientation*delta;
+    if (!FiniteVector(body->rigidBody.position+now) ||
+        !FiniteVector(body->previousPosition+previous) ||
+        !SetMassDistribution(handle,mass,inertia)) return false;
+    body->rigidBody.position+=now;
+    body->previousPosition+=previous;
+    body->shape.pivotOffset=centerFromPivot;
+    body->boundingRadius=ShapeBoundingRadius(body->shape);
+    body->currentBound.valid=body->previousBound.valid=false;
+    body->boundPreparationValid=false;
+    return true;
+}
+#endif
 
 bool PhysicsWorld::GetPhysicalMaterial(BodyHandle h, std::string &id, float &friction,
                                        float &restitution) const {

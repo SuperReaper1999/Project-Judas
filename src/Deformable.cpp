@@ -1,4 +1,7 @@
 #include "Deformable.h"
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+#include "physics/ChallengerHullClock.h"
+#endif
 #include "deformables/RigidResponse.h"
 #include "deformables/PanelCook.h"
 #include "CollisionGeometry.h"
@@ -339,8 +342,20 @@ void DeformableInstance::Attach(double h,double fraction,PhysicsWorld& physics,c
                 // Measure drift once in that same boundary frame. Otherwise
                 // advancing a well-attached sheet invents growing anchor error
                 // while MK2 is legitimately still solving its one pose advance.
-                const V drift=currentRigidContactPose?intervalReference[n]-target(t.current,local):start[n]-priorDestination;
-                const double driftTime=currentRigidContactPose?integrationDeltaTime:h;
+                const auto* reference=&t.current;
+                double driftTime=currentRigidContactPose?integrationDeltaTime:h;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                if (const auto* clock=ChallengerHullClock::active;clock && clock->physics==&physics &&
+                    clock->advancing && t.body.id==clock->chassis.id && t.body.world==clock->chassis.world) {
+                    reference=&t.previous;
+                    // Bias corrects configuration error over the native interval,
+                    // not over the arbitrarily short distance between CCD roots.
+                    // Physical impulse, compliance and position prediction still
+                    // use exactly the elapsed material span.
+                    driftTime=clock->biasInterval;
+                }
+#endif
+                const V drift=currentRigidContactPose?intervalReference[n]-target(*reference,local):start[n]-priorDestination;
                 double impulse=-(relative[axis]+.1*drift[axis]/driftTime)/den;
                 positions[n]+=normal*inverseMass[n]*impulse*h;
                 const V reaction=-normal*impulse;
@@ -349,7 +364,15 @@ void DeformableInstance::Attach(double h,double fraction,PhysicsWorld& physics,c
                 // rounding an absolute world point to float before subtracting
                 // the COM would alter a small patch's torque at large origins.
                 const V arm=point-V(physics.GetCenterOfMass(t.body));
-                const auto linear=glm::vec3(reaction),angular=glm::vec3(glm::cross(arm,reaction));
+                const V angularReaction=glm::cross(arm,reaction);
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+                if (auto* clock=ChallengerHullClock::active;clock && clock->physics==&physics && clock->trace &&
+                    clock->trialBonnet==this && t.body.id==clock->chassis.id && t.body.world==clock->chassis.world) {
+                    clock->mountImpulse+=reaction;
+                    clock->mountAngularImpulse+=angularReaction;
+                }
+#endif
+                const auto linear=glm::vec3(reaction),angular=glm::vec3(angularReaction);
                 // Waking propagates through the entire MK2 connection graph.
                 // No topology/settling update occurs inside a material Step.
                 // Its local cache retires at that boundary; each physical target
@@ -406,6 +429,17 @@ void DeformableInstance::SurfaceCandidates(V low,V high,bool edge,const std::vec
 // A Verlet-style conservative pair cache. Both participants may move at most
 // skin since construction, so candidate padding is contact thickness + 2*skin.
 // Only broadphase work is reused; every material iteration tests current geometry.
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+DeformableInstance DeformableInstance::CopyChronologicalTrial() const {
+    DeformableInstance copy=*this;
+    // These are fixed broad-phase budgets, not hints. Vector copy preserves
+    // contents but usually replaces capacity with the current pair count.
+    copy.selfFacePairs.reserve(selfFacePairs.capacity());
+    copy.selfEdgePairs.reserve(selfEdgePairs.capacity());
+    return copy;
+}
+#endif
+
 void DeformableInstance::PrepareSelfCandidates(){
     JUDAS_PROFILE_SCOPE("Deformable self pair cache");
     double skin=settings.material.thickness*.5;
@@ -440,6 +474,16 @@ void DeformableInstance::SurfaceContacts(DeformableInstance& a,DeformableInstanc
     if((a.settings.collisionMask&CategoryBit(b.settings.collisionLayer))==0||(b.settings.collisionMask&CategoryBit(a.settings.collisionLayer))==0)return;
     if(self)a.PrepareSelfCandidates();else b.BuildSurfaceTree();
     double thickness=a.settings.material.thickness+b.settings.material.thickness;
+    double recoveryInterval=0;
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+    if (const auto* clock=ChallengerHullClock::active;self && clock && clock->advancing)
+        recoveryInterval=clock->biasInterval;
+#endif
+    const auto gapCorrection=[&](double depth,const V& change,const V& normal) {
+        if (recoveryInterval<=0) return depth;
+        const double speed=glm::dot(change,normal)/h;
+        return std::min(depth,h*std::max(0.,.1*depth/recoveryInterval-speed));
+    };
     const auto contactsBeforeVertex=a.stats.contacts;
     {JUDAS_PROFILE_SCOPE("Deformable vertex face contacts");
     auto contact=[&](unsigned n,unsigned t){if(!b.FaceVisible(t))return;auto f=b.asset->triangles[t];
@@ -463,7 +507,12 @@ void DeformableInstance::SurfaceContacts(DeformableInstance& a,DeformableInstanc
             double gap=glm::dot(delta,normal),den=a.inverseMass[n];
             for(int k=0;k<3;++k)den+=b.inverseMass[f[k]]*weights[k]*weights[k];
             if(den<1e-20)return;
-            double impulse=(thickness-gap)/den;
+            double correctionDepth=thickness-gap;
+            if (recoveryInterval>0) {
+                const V previous=a.start[n]-(b.start[f.x]*weights.x+b.start[f.y]*weights.y+b.start[f.z]*weights.z);
+                correctionDepth=gapCorrection(correctionDepth,delta-previous,normal);
+            }
+            const double impulse=correctionDepth/den;
             V correction=normal*impulse*a.inverseMass[n];
             a.positions[n]+=correction;
             if(!self){a.velocities[n]+=correction/h;
@@ -498,7 +547,12 @@ void DeformableInstance::SurfaceContacts(DeformableInstance& a,DeformableInstanc
             V normal=delta/d;
             double den=a.inverseMass[v.x]*(1-s)*(1-s)+a.inverseMass[v.y]*s*s+b.inverseMass[w.x]*(1-t)*(1-t)+b.inverseMass[w.y]*t*t;
             if(den<1e-20)return;
-            double dl=(thickness-d)/den;
+            double correctionDepth=thickness-d;
+            if (recoveryInterval>0) {
+                const V previous=glm::mix(a.start[v.x],a.start[v.y],s)-glm::mix(b.start[w.x],b.start[w.y],t);
+                correctionDepth=gapCorrection(correctionDepth,delta-previous,normal);
+            }
+            const double dl=correctionDepth/den;
             V ca=normal*dl*a.inverseMass[v.x]*(1-s),cb=normal*dl*a.inverseMass[v.y]*s,cc=-normal*dl*b.inverseMass[w.x]*(1-t),cd=-normal*dl*b.inverseMass[w.y]*t;
             a.positions[v.x]+=ca;
             a.positions[v.y]+=cb;
