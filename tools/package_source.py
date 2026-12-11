@@ -38,6 +38,13 @@ def learning_projects(spec):
 
 LEARNING_PROJECTS = learning_projects(json.loads((ROOT / "packaging/sdk-inventory.json").read_text()))
 EXCLUDED_GUIDES = {"docs/DontReadMe_Final.md", "docs/FTFT.md"}
+# Release SDK staging consumes these current machine-readable contracts.
+QUALIFICATION_DOCS = {
+    "docs/qualification/baseline.json",
+    "docs/qualification/rendering.json",
+    "docs/qualification/source-boundary.json",
+}
+
 
 
 def git(source, *args):
@@ -56,7 +63,7 @@ def selected(name, profile, learning=None):
         return True
     path = PurePosixPath(name)
     projects = LEARNING_PROJECTS if learning is None else learning
-    return (name in ENGINE_FILES or path.parts[0] in ENGINE_ROOTS or
+    return (name in ENGINE_FILES or name in QUALIFICATION_DOCS or path.parts[0] in ENGINE_ROOTS or
             len(path.parts)>2 and path.parts[0]=="projects" and path.parts[1] in projects and
             not ({"Saves", ".cache", "__pycache__"} & set(path.parts)) and path.suffix not in {".lock", ".judasstate"} or
             name.startswith("docs/judasjs/") or name == "docs/judas.d.ts" or

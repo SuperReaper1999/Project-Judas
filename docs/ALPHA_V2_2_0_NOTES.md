@@ -21,6 +21,9 @@ OpenGL is the default renderer and Vulkan is available on Linux. See the
   and scripts are outside the distributed archives, and the supported SDK
   vehicle workflow continues to use ordinary rigid response.
 
+- The tracked source archive includes the three qualification documents
+  used by Linux SDK staging.
+
 ## Known limits
 
 - The Challenger development checkpoint passed 11 of 12 exact-build native

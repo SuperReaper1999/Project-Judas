@@ -423,6 +423,9 @@ add_executable(${target} ${sources})
                               "src/code.cpp": "exact tracked source\n", "docs/evidence/preserved.txt": "unchanged history\n",
                               "docs/CURRENT_FINDINGS.json": '{"scope":"current finding register"}\n',
                               "docs/another-contract.json": '{"scope":"generic machine-readable reference"}\n',
+                              "docs/qualification/baseline.json": '{}',
+                              "docs/qualification/rendering.json": '{}',
+                              "docs/qualification/source-boundary.json": '{}',
                               "docs/evidence/original.json": '{"scope":"protected historical fixture"}\n',
                               "docs/DontReadMe_Final.md": "archived README\n",
                               "docs/FTFT.md": "historical research\n",
@@ -461,7 +464,9 @@ add_executable(${target} ${sources})
 
     def test_source_archive_keeps_current_machine_docs_and_excludes_history(self):
         args = self.source_checkout()
-        required = {"docs/CURRENT_FINDINGS.json", "docs/another-contract.json"}
+        required = {"docs/CURRENT_FINDINGS.json", "docs/another-contract.json",
+                    "docs/qualification/baseline.json", "docs/qualification/rendering.json",
+                    "docs/qualification/source-boundary.json"}
         excluded = {"docs/evidence/original.json", "docs/evidence/preserved.txt",
                     "docs/DontReadMe_Final.md", "docs/FTFT.md", "projects/game/game.js"}
         package_source.archive(args)
