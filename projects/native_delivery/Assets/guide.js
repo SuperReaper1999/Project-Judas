@@ -1,3 +1,4 @@
+import {stops, profiles} from './route.js';
 import {steer as correct} from './steering.js';
 
 export const properties = {
@@ -16,16 +17,19 @@ export default class Guide {
     }
 
     fixedUpdate(dt) {
-        let x = this.beacon.transform.position.x - this.config.lane;
-        let z = this.beacon.transform.position.z + 21;
+        let target = stops.find(s => s.active === true && s.name === 'Checkpoint');
+        let profile = profiles.findIndex(p => p.id === target.tuning);
+        let gains = profiles[profile].gains;
+        let x = this.beacon.transform.position.x - this.config.lane - target.position[0];
+        let z = this.beacon.transform.position.z - target.position[2];
         let vx = this.beacon.velocity.x;
         let vz = this.beacon.velocity.z;
         this.state.ticks = this.state.ticks + 1;
         this.state.distance = Math.hypot(x, z);
         this.beacon.velocity = {
-            x: vx + correct(x, vx, 4, 4) * dt,
+            x: vx + correct(x, vx, gains.spring, gains.drag) * dt,
             y: 0,
-            z: vz + correct(z, vz, 4, 4) * dt
+            z: vz + correct(z, vz, gains.spring, gains.drag) * dt
         };
     }
 }

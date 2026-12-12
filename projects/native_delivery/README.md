@@ -3,10 +3,11 @@
 A Linux export proof using an ordinary class based on Carnage's delivery
 controller (game commit 716a31b). A parcel launches six metres off-centre.
 Its fixed controller steers toward the centreline, passes the orange checkpoint and stops at the green dock under physics.
-The scene has two slots and three registered scripts. Delivery steers
+The scene has two slots and four registered scripts. Delivery steers
 the parcel. Guide steers a blue beacon toward the checkpoint at x = −2.5,
 z = −21. Both import the same function from `steering.js`, with Guide
-using a local alias. Neither class has a compiler marker.
+using a local alias. Guide searches the read-only stops and profiles
+in `route.js` with `find` and `findIndex` for its target and steering gains. Neither class has a compiler marker.
 
 The delivery slot overrides stiffness
 from 4 to 9 and uses the damping default of 6. The class persists elapsed
@@ -38,7 +39,7 @@ before building an ordinary player in the same tree.
 
 ## Recorded Linux run
 
-Engine base 4022ce6f, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
+Engine base 4e845122, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
 The launcher used the same PlayVulkan.sh as Carnage with the delivery
 package installed beside it. All three processes reported zero JSON
 contexts. The gate latched at tick 62.
@@ -63,7 +64,7 @@ exporter in `MIXED_BUILD`, the printed native evidence directory in
 python3 tools/workspace_storage.py run -- python3 "$P/Tests/compare_mixed.py" "$MIXED_BUILD" "$RUN" "$LAUNCHER" "$SCRATCH"
 ```
 
-The Release player is 67,851,632 bytes. Its
+The Release player is 67,860,096 bytes. Its
 `judas-native.map` includes these adjacent inputs (excerpt).
 
 ```text
@@ -92,13 +93,14 @@ seven screenshots, with its fixed instance enabled and disabled.
 
 | Identity | SHA-256 |
 |---|---|
-| Native player | 19f12d0d5bc6e6cf4d6ebfe420fc53b49ac2cdb602c899521d60345121fdc15c |
+| Native player | 87adc3272f005c396efdafaed3de0b44f18d6b9e4ef165f425e7f545b00e5bfd |
 | Delivery | f76422854a2f7800eb568c970e2770b09af36b4cda5a77f1a8f12b9c6c58e08c |
 | Scene | 1fa862111b198df4a164d84e1e7e13a4462a7bafdd55df88e694c93bb85e3289 |
-| Guide | 27badbecbc8997172f63f6cdbb45662cdaae6d7ae1faed062b5154bd5b1ef6de |
+| Guide | d566ff1f4baa820934d7c3d9ffa120013d2088f4cf556207f297c5d44be99163 |
+| Route | 4f43d1734c4b57b169a9dade78f9c27923a5dc30eebc966442324a239495a968 |
 | Steering | 317fe06ea7c13c4db017c25de15bc8fe0c35c7969e953146c9c5e198c956ae29 |
-| Mixed player | 6e3cdbe83e4de4d742a2da513840826ee35fb4d747588b70a25a28fa884d01ca |
+| Mixed player | dbeadf16a4209d0dd40a6c5852d26b9ad6f7926c65a9efabc2a2921430d81a95 |
 
-Local evidence lives under build/carnage23/project/delivery-nodut02g
+Local evidence lives under build/carnage23/data/delivery-r7xfqx8b
 with the link audit and mixed controls in its parent directory. This is a
 fixed-clock lifecycle check. No frame-rate or human qualification is implied.

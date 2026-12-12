@@ -9,7 +9,8 @@ const [input, output] = process.argv.slice(2);
 if (!input || !output) throw Error('usage: node scripts/compile_judasjs.mjs input.js output.cpp');
 const ts = loadTypeScript();
 const K = ts.SyntaxKind;
-const projectMode = process.argv[4] === '--project';
+const coverage = process.argv[4] === '--coverage';
+const projectMode = coverage || process.argv[4] === '--project';
 const text = projectMode ? '' : fs.readFileSync(input, 'utf8');
 const file = ts.createSourceFile(input, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
 const exclusive = text.trimStart().startsWith('// @judas-standalone\n') ||
@@ -77,11 +78,58 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         requireForm(ts.isIdentifier(id) && scope.has(id.text), 'expected local integer');
         return scope.get(id.text);
     }
+    // Data handles stay immutable and separate from numeric locals. Only
+    // a numeric context unwraps the value, after checking its runtime kind.
+    function dataRef(e, scope) {
+        if (!layout) return null;
+        if (ts.isIdentifier(e))
+            return scope.get(e.text)?.data || layout.imports.get(e.text)?.data || null;
+        if (ts.isParenthesizedExpression(e)) return dataRef(e.expression, scope);
+        if (ts.isPropertyAccessExpression(e) && !e.questionDotToken && e.name.text !== 'length') {
+            const parent = dataRef(e.expression, scope);
+            return parent && parent + '.field(' + stringView(e.name.text) + ')';
+        }
+        if (ts.isElementAccessExpression(e) && !e.questionDotToken) {
+            const parent = dataRef(e.expression, scope);
+            if (!parent) return null;
+            const key = e.argumentExpression;
+            return parent + (ts.isStringLiteral(key) ? '.field(' + stringView(key.text) :
+                '.at(' + value(key, scope)) + ')';
+        }
+        return search(e, scope, 'find');
+    }
+    function search(e, scope, method) {
+        if (!layout || !ts.isCallExpression(e) || e.questionDotToken ||
+            !ts.isPropertyAccessExpression(e.expression) || e.expression.questionDotToken ||
+            e.expression.name.text !== method) return null;
+        const parent = dataRef(e.expression.expression, scope);
+        if (!parent) return null;
+        const fn = e.arguments[0];
+        requireForm(e.arguments.length === 1 && ts.isArrowFunction(fn) && !fn.modifiers &&
+            fn.parameters.length === 1 && ts.isIdentifier(fn.parameters[0].name) &&
+            !fn.parameters[0].initializer && !fn.parameters[0].dotDotDotToken && !ts.isBlock(fn.body),
+            'expected one expression predicate');
+        const key = fn.parameters[0].name.text;
+        requireForm(!names.has(key) && !scope.has(key), 'predicate parameter shadows a binding');
+        const item = 'item' + serial++;
+        const localScope = new Map(scope);
+        localScope.set(key, {data: item});
+        return parent + '.' + method + '(budget, [&](DataRef ' + item + ') { return ' +
+            condition(fn.body, localScope) + '; })';
+    }
     function value(e, scope) {
         location = e;
+        const data = dataRef(e, scope);
+        if (data) return data + '.number()';
+        const index = search(e, scope, 'findIndex');
+        if (index) return index;
+        if (layout && ts.isPropertyAccessExpression(e) && !e.questionDotToken && e.name.text === 'length') {
+            const parent = dataRef(e.expression, scope);
+            if (parent) return parent + '.length()';
+        }
         if (layout && ts.isCallExpression(e) && !e.questionDotToken && ts.isIdentifier(e.expression)) {
             const target = layout.imports.get(e.expression.text);
-            requireForm(target && e.arguments.length === target.arity, 'expected imported scalar function and matching arity');
+            requireForm(target && !target.data && e.arguments.length === target.arity, 'expected imported scalar function and matching arity');
             return target.id + '(' + e.arguments.map(arg => value(arg, scope)).join(', ') + ')';
         }
         if (layout?.binding && ts.isPropertyAccessExpression(e) && member(e.expression, layout.binding)) {
@@ -146,6 +194,26 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         throw new Unsupported('expression outside numeric subset');
     }
     function condition(e, scope) {
+        location = e;
+        if (layout && ts.isParenthesizedExpression(e)) return condition(e.expression, scope);
+        if (layout && ts.isBinaryExpression(e)) {
+            if ([K.AmpersandAmpersandToken, K.BarBarToken].includes(e.operatorToken.kind))
+                return '(' + condition(e.left, scope) +
+                    (e.operatorToken.kind === K.AmpersandAmpersandToken ? ' && ' : ' || ') +
+                    condition(e.right, scope) + ')';
+            if (e.operatorToken.kind === K.EqualsEqualsEqualsToken) {
+                const ref = dataRef(e.left, scope);
+                if (ref) {
+                    const other = dataRef(e.right, scope);
+                    if (other) return ref + '.equals(' + other + ')';
+                    if (ts.isStringLiteral(e.right)) return ref + '.isString(' + stringView(e.right.text) + ')';
+                    if (e.right.kind === K.NullKeyword) return ref + '.isNull()';
+                    if ([K.TrueKeyword, K.FalseKeyword].includes(e.right.kind))
+                        return ref + '.isBoolean(' + (e.right.kind === K.TrueKeyword) + ')';
+                    return ref + '.isNumber(' + value(e.right, scope) + ')';
+                }
+            }
+        }
         const op = ts.isBinaryExpression(e) && new Map([
             [K.LessThanToken, '<'], [K.EqualsEqualsEqualsToken, '==']
         ]).get(e.operatorToken.kind);
@@ -158,6 +226,12 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         const d = list.declarations[0];
         requireForm(d.initializer, 'initializer required');
         declare(d.name);
+        const ref = dataRef(d.initializer, scope);
+        if (ref) {
+            const alias = 'data' + serial++;
+            scope.set(d.name.text, {data: alias});
+            return '[[maybe_unused]] const DataRef ' + alias + ' = ' + ref;
+        }
         const initial = value(d.initializer, scope);
         const name = 'v' + serial++;
         scope.set(d.name.text, name);
@@ -166,6 +240,7 @@ function compile(fn, fp, id, layout = null, helperName = '') {
     function increment(e, scope) {
         requireForm(e && ts.isPostfixUnaryExpression(e) && e.operator === K.PlusPlusToken, 'expected local++');
         const name = local(e.operand, scope);
+        requireForm(typeof name === 'string', 'cannot increment a data reference');
         return name + (fp ? ' = finiteValue(' : ' = checked(') + name + ' + 1.0)';
     }
     let wroteVelocity = false;
@@ -417,15 +492,80 @@ function readSchema(stmt, layout) {
         layout.props.set(name, numberLiteral(spec.get('default')));
     }
 }
+// String values and keys are encoded as bytes, never raw C++ tokens.
+function stringView(text) {
+    const data = Buffer.from(text);
+    requireForm(data.toString() === text, 'invalid Unicode string');
+    const escaped = [...data].map(b => '\\' + b.toString(8).padStart(3, '0')).join('');
+    return 'std::string_view{"' + escaped + '", ' + data.length + '}';
+}
+function compileData(root, id) {
+    const nodes = [null];
+    function visit(expr, index, key, depth) {
+        location = expr;
+        requireForm(depth <= 32, 'data nesting exceeds 32 levels');
+        let type, text = '{}', value = '0', children = [];
+        if (ts.isArrayLiteralExpression(expr)) {
+            type = 'Array';
+            children = expr.elements.map(item => ['', item]);
+        } else if (ts.isObjectLiteralExpression(expr)) {
+            type = 'Record';
+            const keys = new Set();
+            for (const field of expr.properties) {
+                location = field;
+                requireForm(ts.isPropertyAssignment(field) && (ts.isIdentifier(field.name) ||
+                    ts.isStringLiteral(field.name)), 'expected a literal record field');
+                const name = field.name.text;
+                requireForm(name !== '__proto__' && !keys.has(name), 'duplicate or reserved record field');
+                keys.add(name);
+                children.push([name, field.initializer]);
+            }
+        } else if (ts.isStringLiteral(expr)) {
+            type = 'String';
+            text = stringView(expr.text);
+        } else if (expr.kind === K.TrueKeyword || expr.kind === K.FalseKeyword) {
+            type = 'Boolean';
+            value = expr.kind === K.TrueKeyword ? '1' : '0';
+        } else if (expr.kind === K.NullKeyword) {
+            type = 'Null';
+        } else {
+            type = 'Number';
+            value = numberLiteral(expr);
+        }
+        const first = nodes.length;
+        nodes.length += children.length;
+        nodes[index] = `{DataKind::${type}, ${key ? stringView(key) : '{}'}, ${value}, ${text}, ${first}, ${children.length}}`;
+        children.forEach(([name, child], i) => visit(child, first + i, name, depth + 1));
+    }
+    visit(root, 0, '', 0);
+    return `static constexpr DataNode ${id}Nodes[] = {
+${nodes.join(',\n')}
+};
+[[maybe_unused]] static constexpr DataRef ${id}{${id}Nodes};`;
+}
 function compileHelpers(unit, helpers) {
     const exports = new Map();
     location = unit;
     requireForm(!unit.parseDiagnostics.length, 'invalid imported module');
     for (const fn of unit.statements) {
         location = fn;
+        if (ts.isVariableStatement(fn)) {
+            const list = fn.declarationList;
+            requireForm(fn.modifiers?.length === 1 && fn.modifiers[0].kind === K.ExportKeyword &&
+                (list.flags & ts.NodeFlags.Const), 'expected exported const data');
+            for (const dec of list.declarations) {
+                location = dec;
+                requireForm(ts.isIdentifier(dec.name) && !exports.has(dec.name.text) && dec.initializer,
+                    'expected unique initialized data export');
+                const id = 'literal' + helpers.length;
+                helpers.push(compileData(dec.initializer, id));
+                exports.set(dec.name.text, {data: id});
+            }
+            continue;
+        }
         requireForm(ts.isFunctionDeclaration(fn) && fn.name && !exports.has(fn.name.text) &&
             fn.modifiers?.length === 1 && fn.modifiers[0].kind === K.ExportKeyword,
-            'expected exported scalar function in helper module');
+            'expected a scalar function or literal data export');
         const id = 'helper' + helpers.length;
         helpers.push(compile(fn, true, 'helper', null, id));
         exports.set(fn.name.text, {id, arity: fn.parameters.length});
@@ -578,6 +718,16 @@ function compileProject(projectFile, exporter) {
         {encoding: 'utf8', maxBuffer: 16 * 1024 * 1024}));
     const project = new Map();
     const helpers = [], sources = [], classes = [], assets = [];
+    const report = [];
+    function check(entry, action) {
+        try {
+            action();
+            report.push({path: entry.relative, status: 'supported', kind: entry.cls ? 'class' : 'module'});
+        } catch (e) {
+            if (!coverage || !(e instanceof Unsupported)) throw e;
+            report.push({path: entry.relative, status: 'blocked', diagnostic: e.message});
+        }
+    }
     for (const record of scripts) {
         const {id, path: relative} = record;
         const filename = path.resolve(root, relative);
@@ -588,27 +738,36 @@ function compileProject(projectFile, exporter) {
         const source = fs.readFileSync(filename, 'utf8');
         const unit = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
         location = unit;
-        requireForm(!unit.parseDiagnostics.length && unit.statements.length, 'invalid or empty script');
+
         const cls = unit.statements.find(ts.isClassDeclaration);
         const symbol = 'script' + project.size;
         const entry = {id, relative, symbol, source, unit, cls};
-        if (!cls) entry.exports = compileHelpers(unit, helpers);
+        if (!cls) check(entry, () => {
+            requireForm(unit.statements.length, 'empty script');
+            entry.exports = compileHelpers(unit, helpers);
+        });
         project.set(filename, entry);
         sources.push(`static constexpr unsigned char ${symbol}Bytes[] = ${bytes(source)};
 static const std::string_view ${symbol}{reinterpret_cast<const char*>(${symbol}Bytes), sizeof(${symbol}Bytes)};
 static constexpr unsigned char ${symbol}Path[] = ${bytes(relative)};`);
     }
-    for (const {id, symbol, cls} of project.values()) {
+    for (const entry of project.values()) {
+        const {id, symbol, cls} = entry;
         const scope = 'entry' + classes.length;
-        if (cls) classes.push(`namespace ${scope} {
+        if (cls) check(entry, () => classes.push(`namespace ${scope} {
 static const auto source = ${symbol};
 ${compileClass(cls, project)}
-}`);
+}`));
         assets.push(`{"${id}", {reinterpret_cast<const char*>(${symbol}Path), sizeof(${symbol}Path)}, ${symbol}, ${cls ? '&' + scope + '::program' : 'nullptr'}}`);
     }
+    if (coverage) {
+        const supported = report.filter(r => r.status === 'supported').length;
+        return JSON.stringify({project: projectFile, registered: scripts.length, supported,
+            blocked: scripts.length - supported, modules: report}, null, 2) + '\n';
+    }
     if (!classes.length) throw Error(projectFile + ': no registered native script classes');
-    console.log(`JudasJS project: ${classes.length} classes, ${helpers.length} shared functions, ${assets.length} assets`);
-    return `#include "scripting/NativeFixed.h"
+    console.log(`JudasJS project: ${classes.length} classes, ${helpers.length} shared exports, ${assets.length} assets`);
+    return `#include "scripting/NativeData.h"
 namespace JudasFixed {
 ${sources.join('\n')}
 ${helpers.join('\n')}
@@ -678,7 +837,7 @@ static const Program program{source, ${body}ULL, advance, ${exclusive}${start ? 
         console.warn('JudasJS kept on QuickJS: fixed', error.message);
     }
 }
-if (standalone) standalone = `#include "scripting/NativeFixed.h"
+if (standalone) standalone = `#include "scripting/NativeData.h"
 namespace JudasFixed {
 static constexpr unsigned char moduleBytes[] = {${[...Buffer.from(text)].join(',')}};
 static const std::string_view source{reinterpret_cast<const char*>(moduleBytes), sizeof(moduleBytes)};

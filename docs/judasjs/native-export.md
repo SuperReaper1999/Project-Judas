@@ -246,6 +246,15 @@ Register each imported file as a script asset in the same directory.
 The compiler accepts up to 16 distinct sibling modules with named
 exports. Each helper is an ordinary exported function with 1–8 scalar
 parameters and one numeric return expression. Aliased imports work.
+
+Sibling modules may also export read-only `const` literal data. Arrays
+and records can contain numbers, strings, booleans, null and nested data.
+See `projects/native_delivery/Assets/guide.js` for indexed access,
+field reads, array length and ordered `find` and `findIndex` searches
+with expression predicates. Missing matches yield −1 for `findIndex`.
+Invalid dereferences and exhausted search budgets abort the tick before
+writes commit. Mutation, holes and spread are unsupported.
+
 Nested imports, cycles, default imports, engine services and module
 side effects are unsupported. Single-file builds track helpers via a
 compiler dependency file. Project builds rescan the registry. The player validates the entry and all helper
@@ -254,7 +263,7 @@ bytes against the embedded manifest before starting any slots.
 State fields map to row offsets in declaration order. The saved program
 digest covers the entry and imported modules. The native and QuickJS runs
 use separate saves. Explicit restore methods, nonnumeric properties,
-arrays and arbitrary object fields are outside this subset. Mixed
+mutable arrays and arbitrary instance fields are outside this subset. Mixed
 legacy fixed functions retain the four-double snapshot ABI.
 
 ### Fixed function compatibility
@@ -342,11 +351,17 @@ unstripped symbols, then verifies the packaged executable against the build.
    scalar helpers. Test additions, removals, same-name classes and
    unregistered imports with `node tests/NativeProjectTests.mjs BUILD`
    through the storage guard.
-2. The first strict failures for the local Carnage and Impact projects
-   were at `yard.js:1`, an exported array of records. The converted
-   Threshold scratch project stopped at `game.js:2`, which imports
-   engine services and shares mutable state across modules. Extend the
-   compiler using those data and service needs, preserving strict errors.
+2. Inspect registered modules with
+   `python3 tools/workspace_storage.py run -- node scripts/compile_judasjs.mjs "$PROJECT" "$B/coverage.json" --coverage "$B/judas_export"`.
+   Read the blocked count and first diagnostic per blocked file. A scan
+   does not run the project. Strict compilation still rejects unsupported code.
+   Delivery accepts 4/4 scripts. Carnage and Impact each accept 3/6
+   (yard, layout and fleet). The three consumers import engine services.
+   The reconstructed Threshold project accepts 0/22. Prioritize service
+   bindings and shared mutable state next. Run
+   `node tests/NativeDataTests.mjs BUILD [CARNAGE_SCRIPT_DIRECTORY]`
+   through the storage guard to compare generated tables and lookups.
+   The local game input covered 617 records and 9,651 nodes.
 3. Replay Carnage and an independent game. Preserve the original Threshold
    archive at `HDD/Archives/ClaudeJudasPortal/export/Threshold` and baseline
    a separate copy before conversion. Compare portal traversal, CANTOR
