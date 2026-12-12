@@ -43,7 +43,7 @@ export default class Guide {
         let probe = tick < 4 ? Number(wheels[tick].id) - 4010 :
             tick === 4 ? wheels.length : tick === 5 ? linked.length :
             tick === 6 ? front : tick === 7 ? speed : tick === 8 ? mount :
-            tick === 9 ? chassis.children.length : 0;
+            tick === 9 ? chassis.children.length : tick === 10 || tick === 100 ? controls.frame : 0;
         let target = stops.find(s => s.active === true && s.name === 'Checkpoint');
         let profile = profiles.findIndex(p => p.id === target.tuning);
         let gains = profiles[profile].gains;

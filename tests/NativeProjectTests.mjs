@@ -22,7 +22,7 @@ try {
     fs.cpSync(path.join(root, 'projects/native_delivery'), game, {recursive: true});
     const baseline = compile();
     assert.equal(baseline.match(/static double helper\d+\(/g)?.length, 1);
-    assert.equal(baseline.match(/static const Program program\{/g)?.length, 2);
+    assert.equal(baseline.match(/static const Program program\{/g)?.length, 3);
     // Run the actual generated contact callback, including exact thresholds
     // that are difficult to drive reliably with rigid bodies.
     function events(restores) {
@@ -33,6 +33,16 @@ try {
 using namespace JudasFixed;
 struct TestBody : Body { void setVelocity(float, float, float) override {} };
 int main() {
+    Instance timer(*entryFor("cccc121abb234456a1733a90c113549b"), 4002);
+    assert(!timer.definition().needsBody());
+    ModuleState shared;
+    Motion motion{};
+    motion.shared = &shared;
+    assert(timer.tick(0.01, 0, 0, 0, nullptr, &motion));
+    assert(timer.snapshot()[0] == 1 && shared.size() == 1 && shared.begin()->second == 1);
+    motion.shared = nullptr;
+    assert(!timer.tick(0.01, 0, 0, 0, nullptr, &motion));
+    assert(timer.count() == 1 && timer.snapshot()[0] == 1);
     const auto *producer = entryFor("584ea124530703bace66a0d8a04061ba");
     assert(producer && producer->collision && producer->target(4005) == 4005);
     Contact c{{0,0,1}, {0,0,-4}, {1,2,3}, false, 180};
@@ -116,7 +126,7 @@ int main() {
     assert.throws(compile, /extra\.js:1:\d+: native-only:/);
     fs.copyFileSync(path.join(assets, 'guide.js'), extra); // same class name, different asset ID
     const expanded = compile();
-    assert.equal(expanded.match(/static const Program program\{/g)?.length, 3);
+    assert.equal(expanded.match(/static const Program program\{/g)?.length, 4);
     assert.equal(expanded.match(/static double helper\d+\(/g)?.length, 1);
     fs.unlinkSync(meta);
     assert.equal(compile(), baseline);

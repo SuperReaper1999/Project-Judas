@@ -1,0 +1,76 @@
+// Run from the repository root. Coverage tests compiler acceptance, not runtime behaviour.
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {execFileSync} from 'node:child_process';
+import {loadTypeScript} from './typescript_tooling.mjs';
+
+const [exporter, output, ...extras] = process.argv.slice(2);
+if (!output) throw Error('usage: node scripts/native_parity.mjs BUILD/judas_export report.json [PROJECT...]');
+const node = (...args) => execFileSync(process.execPath, args, {encoding:'utf8'});
+const validation = JSON.parse(node('scripts/check_judasjs_api.mjs'));
+const api = JSON.parse(fs.readFileSync('docs/judasjs/api-inventory.json'));
+const ts = loadTypeScript();
+const partial = new Set(['input.axis','input.held','input.pressed','input.released',
+    'world.entity','signals.subscribe','signals.emit','Entity.children','Entity.transform',
+    'Entity.velocity','Entity.wheel','Entity.powertrain','Wheel.settings']);
+const callbacks = new Set(['start','restore','fixedUpdate','onCollisionEnter','onSignal']);
+const symbols = new Map(api.symbols.map(s => [s.symbol, s]));
+for (const name of partial) if (!symbols.has(name)) throw Error('unknown API ' + name);
+for (const name of callbacks) if (!api.callbacks.includes(name)) throw Error('unknown callback ' + name);
+
+function usage(filename) {
+    const file = ts.createSourceFile(filename, fs.readFileSync(filename,'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+    const aliases = new Map(), members = new Set(), methods = new Set();
+    for (const stmt of file.statements) {
+        if (!ts.isImportDeclaration(stmt) || stmt.moduleSpecifier.text !== 'judas') continue;
+        for (const item of stmt.importClause?.namedBindings?.elements ?? [])
+            aliases.set(item.name.text, (item.propertyName ?? item.name).text);
+    }
+    function visit(e) {
+        if (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) && aliases.has(e.expression.text))
+            members.add(aliases.get(e.expression.text) + '.' + e.name.text);
+        if (ts.isMethodDeclaration(e) && api.callbacks.includes(e.name.getText(file)))
+            methods.add(e.name.getText(file));
+        ts.forEachChild(e, visit);
+    }
+    visit(file);
+    return {members:[...members].sort(), methods:[...methods].sort()};
+}
+
+const bundled = fs.readdirSync('projects',{withFileTypes:true})
+    .filter(entry => entry.isDirectory())
+    .flatMap(entry => {
+        const folder = path.join('projects',entry.name);
+        return fs.readdirSync(folder).filter(name => name.endsWith('.judasproj'))
+            .map(name => path.join(folder,name));
+    }).sort();
+if (!bundled.length) throw Error('no bundled projects found');
+const projects = [];
+const temp = fs.mkdtempSync(path.join(os.tmpdir(),'judas-parity-'));
+try {
+    const report = path.join(temp,'coverage.json');
+    for (const project of [...bundled, ...extras]) {
+        node('scripts/compile_judasjs.mjs', project, report, '--coverage', exporter);
+        const result = JSON.parse(fs.readFileSync(report));
+        result.project = project;
+        for (const module of result.modules)
+            Object.assign(module, usage(path.join(path.dirname(project),module.path)));
+        projects.push(result);
+        console.log(project, result.supported + '/' + result.registered);
+    }
+} finally { fs.rmSync(temp,{recursive:true}); }
+const modules = projects.flatMap(p => p.modules);
+const count = (field,name) => modules.filter(m => m[field].includes(name)).length;
+const status = (set,name) => set.has(name) ? 'partial' : 'unverified';
+const bundledModules = projects.slice(0,bundled.length).flatMap(p => p.modules);
+const summary = {bundledProjects:bundled.length, registered:bundledModules.length,
+    accepted:bundledModules.filter(m => m.status === 'supported').length,
+    complete:projects.slice(0,bundled.length).filter(p => p.registered && !p.blocked).map(p => p.project)};
+console.log(summary);
+const result = {validation, summary, projects,
+    symbols:api.symbols.map(({symbol,native,reference}) => ({symbol,native,reference,
+        status:status(partial,symbol), directModules:count('members',symbol)})),
+    callbacks:api.callbacks.map(name => ({name,status:status(callbacks,name), modules:count('methods',name)})),
+    registeredOperations:api.nativeOperations};
+fs.writeFileSync(output, JSON.stringify(result,null,2)+'\n');

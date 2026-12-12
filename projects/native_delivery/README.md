@@ -3,7 +3,7 @@
 A Linux export proof using an ordinary class based on Carnage's delivery
 controller (game commit 716a31b). A parcel launches six metres off-centre.
 Its fixed controller steers toward the centreline, passes the orange checkpoint and stops at the green dock under physics.
-The scene has four slots and seven registered scripts. Delivery steers
+The scene has five slots and eight registered scripts. Delivery steers
 the parcel. Guide steers a blue beacon toward the checkpoint at x = −2.5,
 z = −21. Both import the same function from `steering.js`, with Guide
 using a local alias. Guide searches the read-only stops and profiles
@@ -70,7 +70,7 @@ before building an ordinary player in the same tree.
 
 ## Recorded Linux run
 
-Engine base f6838244, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
+Engine base 55163e31, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
 The launcher used the same PlayVulkan.sh as Carnage with the delivery
 package installed beside it. All four processes reported zero JSON
 contexts. The gate latched at tick 62.
@@ -79,7 +79,12 @@ flag. Reload restored the parcel at z = −25.199890. At tick 232 the
 parcel had stopped at z = −54 and the completion flag latched with the
 timer frozen at 3.8666668683290482. Scene reload cleared progress.
 
-Guide briefly uses vertical velocity to report the remote chassis queries.
+Clock runs on entity 4002 without a physics body or a velocity write.
+Its private tick count is published to a shared numeric field before Guide
+runs. The velocity probe reads 11 at tick 11 and 101 at tick 101, including
+after a fresh process restored tick 86. Clock has no start callback.
+
+In the preceding wheel checkpoint, Guide briefly used vertical velocity to report the remote chassis queries.
 The exported wheelsOf, rotate and vehicleForwardSpeed functions match
 Carnage's vehicle-driver.js. Of five children, four have wheels, including
 one disabled wheel. The original QuickJS player and both rebuilt players
@@ -93,7 +98,7 @@ IDs for its linked wheels. This fixture does not run the complete driver.
 The first tick set lateral speed to −0.9. At save the parcel was still
 steering with x = 0.439157 and lateral speed −1.039599. The dock
 completion offset was 0.001230. All 888 harness rows and five PNGs
-matched a QuickJS replay of all three classes in a mixed player.
+matched a QuickJS replay of all four classes in a mixed player.
 Both exports used identical source bytes without an adapter.
 In the input control, Delivery samples move_x on the jump press and
 writes controls.lane in route.js. Guide reads it while jump is held.
@@ -111,7 +116,7 @@ exporter in `MIXED_BUILD`, the printed native evidence directory in
 python3 tools/workspace_storage.py run -- python3 "$P/Tests/compare_mixed.py" "$MIXED_BUILD" "$RUN" "$LAUNCHER" "$SCRATCH"
 ```
 
-The Release player is 67,907,144 bytes. Its
+The Release player is 67,912,128 bytes. Its
 `judas-native.map` includes these adjacent inputs (excerpt).
 
 ```text
@@ -140,17 +145,18 @@ seven screenshots, with its fixed instance enabled and disabled.
 
 | Identity | SHA-256 |
 |---|---|
-| Native player | 0f91d628e6af62ebce7daabe1dc9d5fc2a7a3ee9a440cd5986d7dc31c68a0770 |
+| Native player | bd69fbef81e2cd63f99791bee6e5f917bb921a415a9418ef58e9b34d9a2fd090 |
 | Delivery | 28bed5339244f9b8267137d881805fbd964588294ba7d36c2b9453497b56346b |
-| Scene | 2cc5d56a6300eff9872297ac180e704de02f18ce1d372cf08a6d3e14e3ed934b |
-| Guide | 51752ee3d7db953ba1e5e6f5d218a1c28cd1a5a90d8d9b55deddfd9f887d6b31 |
+| Scene | 4cbb89f6e6e70d080aea844beb69a92552ea90f2d1bb19bcf4a52bde56169f65 |
+| Guide | 59e8ad9f4242f1d952c319db7f2d2d643c5aaa427364e0c54dc7237fcf9dc4bf |
 | Contact | 70fa266ee608cbfc0d1c90ac3150ae6329da461b095b2c90a1e6828e21f20f34 |
-| Route | d6d4bc609baf0ac5da209f68999ff76e6c1655a8dac9955b974d33fac60f756d |
+| Route | afcfa103684c4577aa6eb87632d01b710ff877d00111d35d240e238c375e6a6a |
 | Steering | 317fe06ea7c13c4db017c25de15bc8fe0c35c7969e953146c9c5e198c956ae29 |
 | Vectors | 514e68406358bb110c624774763a162ee5cb38c8819b9476d7da9e7a859df90c |
 | Axles | dcb29978ee51aeeeca80e9c86064cef306c70f6e8315863954a5c53b5ecac2dc |
-| Mixed player | 701ee8d0a6eafa55a1c7f906b146c5798b67e4dea891ade462d123eb3f3fe11d |
+| Clock | 5730853ffc31a0b3ef5157c9724bd0ab8d1f0e745583cc3f8a48d788a10f6c5a |
+| Mixed player | fe78d508bae3f7ca00bb44c4411a3d1406f4f286d70a85c546c1989d8583e274 |
 
-Local evidence lives under build/carnage23/wheels/delivery-235poj26
+Local evidence lives under build/carnage23/parity/delivery-244h3_9i
 with the link audit and mixed controls in its parent directory. This is a
 fixed-clock lifecycle check. No frame-rate or human qualification is implied.

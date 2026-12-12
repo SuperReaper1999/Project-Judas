@@ -1,0 +1,4 @@
+JudasAssetMeta 1
+id "cccc121abb234456a1733a90c113549b"
+type script
+source "Assets/clock.js"

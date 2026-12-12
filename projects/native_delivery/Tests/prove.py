@@ -66,7 +66,8 @@ load, b, guide_load = run("load", (tests / "load.txt").read_text(), [20, 190, 21
 control, c, guide = run("control", "FRAMES 285\nFRAME_SECONDS 0.016666667\nENTITY 4003\n", [])
 # Guide Y velocity carries the query results without engine-only telemetry.
 probe = [float(row[16]) for row in control[:11]]
-require(probe == [2, 4, 7, 8, 4, 0, -1.25, 2, -2, 5, 0], f"wheel discovery or speed mismatch {probe}")
+require(probe == [2, 4, 7, 8, 4, 0, -1.25, 2, -2, 5, 11], f"wheel discovery or speed mismatch {probe}")
+require(float(control[100][16]) == 101 and any(float(row[16]) == 101 for row in load), "bodyless clock lost on restore")
 print("PASS wheels", [4010 + int(i) for i in probe[:4]], "front, speed, linked mount", probe[6:9])
 require(all(len(row) == 18 for row in control + load + save), "missing guide physics")
 require(abs(float(control[-1][12]) + 2.5) < .01 and abs(float(control[-1][14]) + 21) < .01,

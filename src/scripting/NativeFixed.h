@@ -107,6 +107,9 @@ struct Program {
     std::string_view subscription{};
     void (*receive)(State &, uint64_t, const Signal &) = nullptr;
     std::string_view restoredSubscription{};
+    bool writesVelocity = true;
+    bool readsVelocity = false;
+    bool needsBody() const { return start || writesVelocity || readsVelocity; }
     State defaults() const {
         State result;
         for (size_t i = 0; i < propertyCount; ++i) result.values[i] = properties[i].initial;
@@ -200,10 +203,10 @@ class Instance {
                 for (size_t i = 0; i < 4; ++i) next.values[i] = args[1].values[i];
             }
             if (program.fixedUpdate || program.control) {
-                if (!target || !motion) return false;
+                if ((!target && program.writesVelocity) || !motion) return false;
                 const auto v = program.fixedUpdate ? program.fixedUpdate(next, properties, *motion, dt)
                                                    : program.control(*motion, dt);
-                target->setVelocity(component(v.x), component(v.y), component(v.z));
+                if (program.writesVelocity) target->setVelocity(component(v.x), component(v.y), component(v.z));
             }
         } catch (const Retry &) {
             return false;

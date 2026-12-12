@@ -9,6 +9,6 @@ export const profiles = [
     {id: 'guide', gains: {spring: 4, drag: 4}}
 ];
 
-export const controls = {lane: 0};
+export const controls = {lane: 0, frame: 0};
 
 export const rig = {wheels: ['4021']};

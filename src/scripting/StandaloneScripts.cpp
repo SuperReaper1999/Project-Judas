@@ -1,4 +1,4 @@
-// Backend for closed, body-bound fixed programs. This translation unit
+// Backend for closed fixed programs. This translation unit
 // implements the player-facing ScriptSystem contract without VM headers.
 #include "../ScriptSystem.h"
 #include "../InputSystem.h"
@@ -136,7 +136,7 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
             JudasFixed::State properties;
             if (!program || !program->standalone || !asset || asset->missing || asset->type != AssetType::Script ||
                 !readProperties(*program, slot.properties, properties) ||
-                !m->world->RuntimeBody(program->target(object.id)).IsValid())
+                (program->needsBody() && !m->world->RuntimeBody(program->target(object.id)).IsValid()))
                 throw std::runtime_error("native-only: unsupported slot or missing body");
             std::ifstream file(asset->path, std::ios::binary);
             std::ostringstream bytes;
@@ -229,14 +229,15 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
         auto &physics = m->world->Physics();
         const auto body = m->world->RuntimeBody(id);
         const auto *def = m->world->RuntimeDefinition(id);
-        if (!def || !body.IsValid() || m->world->NetworkClient() ||
-            !(physics.IsDynamicBody(body) || physics.IsKinematicBody(body)))
+        const bool needsBody = machine.definition().needsBody();
+        if (!def || m->world->NetworkClient() ||
+            (needsBody && (!body.IsValid() || !(physics.IsDynamicBody(body) || physics.IsKinematicBody(body)))))
             throw std::runtime_error("native-only: body unavailable");
         // Scene reload can enter fixed update without the startup screen.
         BoundBody target(*m->world, id);
         machine.start(target);
         const auto p = m->world->PresentedTransform(*def, 1).position;
-        const auto v = physics.GetLinearVelocity(body);
+        const auto v = needsBody ? physics.GetLinearVelocity(body) : glm::vec3(0);
         const double speed = std::hypot(std::hypot(double(v.x), double(v.y)), double(v.z));
         // Publish shared writes only after the complete callback succeeds.
         auto staged = m->shared;

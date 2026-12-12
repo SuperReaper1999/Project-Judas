@@ -217,11 +217,14 @@ unsupported forms at the source location.
   initialize `this.state` with an object containing up to 16 numeric
   leaves across four object levels including the root. Use named fields
   and finite literal initializers. Each slot gets its
-  own copy and resolves the body from its owning entity.
+  own copy. A class that only initializes state can use `constructor()`
+  without binding an entity or declaring properties.
 - Optional `start()` sets a literal velocity on the owner. Fresh instances
   run it once. Restored instances retain saved motion and state.
-- `fixedUpdate(dt)` reads and writes declared numeric state fields, reads
-  motion through the owner field and ends with one computed velocity write.
+- `fixedUpdate(dt)` or `fixedUpdate()` can update numeric state and shared
+  fields on an object without a physics body. Reading owner velocity requires
+  a dynamic or kinematic body. Writing velocity requires a local dynamic
+  body and one final assignment. Omitting it leaves physics untouched.
   A failed calculation leaves the previous state and velocity intact.
 
 #### Properties and imports
@@ -450,6 +453,42 @@ Run the delivery project's link audit before reusing the build directory.
 It checks the GNU linker map, archive members, dynamic dependencies and
 unstripped symbols, then verifies the packaged executable against the build.
 
+## Engine-wide parity check
+
+From the repository root run the following with the built host exporter.
+Append extra project paths after the report to include independent games.
+
+```sh
+python3 tools/workspace_storage.py run -- node scripts/native_parity.mjs BUILD/judas_export BUILD/parity.json
+```
+
+The [API inventory](API_INVENTORY.md) and [lifecycle contract](lifecycle.md)
+define the target. The checker verifies declarations, examples and registration
+drift, then runs strict compiler coverage on each bundled project using its
+exporter registry. The report joins public symbols to native bridge operations,
+reference pages, direct named-import uses and callback names. It includes
+each module's first compiler diagnostic. Static usage can miss indirect calls
+and count shadowed names. The manually reviewed partial list records limited
+forms only. Unverified members need tests. A bridge registration does not
+establish native compiler support. This check does not enumerate a live VM.
+
+At the bodyless clock checkpoint the inventory contained 548 public symbols,
+369 registered operations and 17 callbacks. Of 68 registered modules across
+26 bundled projects, 12 compiled. Eight were Delivery and four were shared
+modules in Core Scramble, Menu Workshop, UI Showcase and Vehicle V2 Workshop.
+Only Delivery compiled as a complete project. Before the clock addition the
+same 56 modules were blocked. No original game was changed to improve coverage.
+UI was the first unsupported service in ten modules. Fixed updates appeared
+in 31 modules, presentation and destroy in 27 each and UI updates in 25.
+
+| Entry point | Current boundary |
+|---|---|
+| Strict Linux desktop export | Compiled classes, restricted start, fixedUpdate, restore, onSignal and onCollisionEnter. Delivery has a link audit and mixed replay. |
+| Host exporter and ordinary player | The exporter still uses QuickJS. The mixed player remains the reference for existing games. |
+| Editor Play and script reload | QuickJS lifecycle. Native Play, reload, destruction and state transfer need independent checks. |
+| UI, presentation and variable updates | Native scripts cannot declare these callbacks. Implement scheduling and UI access together before accepting them. |
+| Android and Web | No native project export proof. Repeat lifecycle and binding checks on each target. |
+
 ## Migration sequence
 
 1. Project builds now select registered classes and their shared
@@ -460,7 +499,7 @@ unstripped symbols, then verifies the packaged executable against the build.
    `python3 tools/workspace_storage.py run -- node scripts/compile_judasjs.mjs "$PROJECT" "$B/coverage.json" --coverage "$B/judas_export"`.
    Read the blocked count and first diagnostic per blocked file. A scan
    does not run the project. Strict compilation still rejects unsupported code.
-   Delivery accepts 7/7 scripts. Carnage and Impact each accept 4/6
+   Delivery accepts 8/8 scripts. Carnage and Impact each accept 4/6
    (yard, layout, fleet and contact). The vehicle driver reaches
    chassis.powertrain at vehicle-driver.js:40:17. Workshop stops at the
    UI service import. The reconstructed Threshold project

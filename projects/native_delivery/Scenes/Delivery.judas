@@ -12,6 +12,17 @@ settings
   next-id 5000
 end
 
+object 4002 "Scene clock"
+  scripts 1
+  script.0.id 1
+  script.0.asset "cccc121abb234456a1733a90c113549b"
+  script.0.enabled true
+  script.0.properties "{}"
+  position 0 0 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
 object 4003 "Parcel"
   render box
   render.half-extents 1 1 1

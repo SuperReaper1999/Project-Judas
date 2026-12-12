@@ -53,7 +53,7 @@ function member(node, name) {
 function compile(fn, fp, id, layout = null, helperName = '') {
     const file = fn.getSourceFile();
     requireForm(fn.name && fn.body && (!fn.modifiers || helperName || id === 'buffers') && !fn.asteriskToken &&
-        fn.parameters.length > 0 && fn.parameters.length <= 8 && fn.getWidth(file) <= 8192,
+        (layout || fn.parameters.length > 0) && fn.parameters.length <= 8 && fn.getWidth(file) <= 8192,
         'expected a small ordinary function with 1–8 buffers');
     let serial = 0, cells = 0;
     const names = new Set([fn.name.text, ...(layout ? layout.imports.keys() : [])]);
@@ -288,6 +288,7 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                 .get(path.join('.'));
             requireForm(bound &&
                 vector && ['x','y','z'].includes(axis), 'expected a body velocity or transform.position component');
+            if (layout && vector === 'velocity') layout.readsVelocity = true;
             return 'motion.' + vector + '.' + axis;
         }
         if (ts.isIdentifier(e)) return local(e, scope);
@@ -487,10 +488,10 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             ') { return finiteValue(' + value(statement.expression, new Map(args)) + '); }';
     }
     if (layout) {
-        requireForm(arrays.size === 1, 'expected fixedUpdate(dt)');
-        const code = block(fn.body, new Map([[fn.parameters[0].name.text, 'dt']]), 0);
-        requireForm(wroteVelocity, 'fixedUpdate must end with a velocity assignment');
-        return code;
+        requireForm(arrays.size <= 1, 'expected fixedUpdate() or fixedUpdate(dt)');
+        const code = block(fn.body, new Map(arrays.size ? [[fn.parameters[0].name.text, 'dt']] : []), 0);
+        layout.writesVelocity = wroteVelocity;
+        return wroteVelocity ? code : code + '\nreturn {};';
     }
     if (id === 'motion') {
         requireForm(arrays.size === 2, 'expected fixedUpdate(body, dt)');
@@ -1070,10 +1071,11 @@ function compileClass(cls, project = null) {
     const ctor = methods.get('constructor');
     location = ctor || cls;
     const param = ctor?.parameters[0];
-    const bindings = layout.schema ? ['entity','properties'] : ['entity'];
-    requireForm(ctor?.parameters.length === 1 && !param.initializer && !param.dotDotDotToken &&
+    const stateOnly = ctor && !ctor.parameters.length && !layout.schema;
+    const bindings = stateOnly ? [] : layout.schema ? ['entity','properties'] : ['entity'];
+    requireForm((stateOnly || (ctor?.parameters.length === 1 && !param.initializer && !param.dotDotDotToken &&
         ts.isObjectBindingPattern(param.name) && param.name.elements.length === bindings.length &&
-        param.name.elements.map(e => e.getText(file)).sort().join() === bindings.join() &&
+        param.name.elements.map(e => e.getText(file)).sort().join() === bindings.join())) &&
         ctor.body.statements.length === bindings.length + 1,
         'expected constructor binding entity, declared properties and state');
     const initial = [];
@@ -1098,7 +1100,7 @@ function compileClass(cls, project = null) {
             layout[field] = key;
         }
     }
-    requireForm(layout.entity && layout.hasState && (!layout.schema || layout.binding) &&
+    requireForm((stateOnly || layout.entity) && layout.hasState && (!layout.schema || layout.binding) &&
         methods.has('fixedUpdate'), 'missing entity, properties, state or fixedUpdate');
     const start = methods.get('start');
     let begin = '', channel = '', receiver = '', restored = '{}';
@@ -1153,7 +1155,8 @@ static const Program program{source, 0, nullptr, true, ${begin ? 'begin' : 'null
                              nullptr, State{{${initial.join(',')}}}, update, ${Math.max(4, initial.length)},
                              ${props.length ? 'schema' : 'nullptr'}, ${props.length},
                              ${modules.length ? 'manifest' : 'nullptr'}, ${modules.length}
-                             ${receiver ? ', nullptr, ' + channel + ', receive, ' + restored : ''}};`;
+                             ${receiver ? ', nullptr, ' + channel + ', receive, ' + restored : ', nullptr, {}, nullptr, {}'},
+                             ${layout.writesVelocity}, ${!!layout.readsVelocity}};`;
 }
 // Compile the complete registered script set. Identity comes from the
 // exporter's AssetDatabase, not class names, directory order or filenames.
