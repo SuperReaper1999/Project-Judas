@@ -40,17 +40,30 @@ struct PhysicsWorld::Impl::CCDQueryStorage {
     PhysicsWorld::StepStats stats{};
     WorkDiagnostics work{};
     CacheCounters cacheCounters{};
-    void Reset() {
+    void ResetCounters() {
         stats = {};
         work = {};
         cacheCounters = {};
         impactPoseEvaluations = impactPoseReuses = impactOrientationBuilds = 0;
         impactTruthRequests = impactTruthReuses = impactBoundsRejected = impactActualBoundsRejected = 0;
+    }
+    static void Invalidate(ImpactPoseSample& sample) {
+        sample.time = sample.boundStart = std::numeric_limits<double>::quiet_NaN();
+        sample.tightValid = false;
+    }
+    void Reset() {
+        ResetCounters();
         for (auto* samples : {&impactPoseSamples, &impactAnchorSamples})
-            for (auto& sample : *samples) {
-                sample.time = sample.boundStart = std::numeric_limits<double>::quiet_NaN();
-                sample.tightValid = false;
-            }
+            for (auto& sample : *samples) Invalidate(sample);
+    }
+    void ResetPairBatch(const unsigned* slots, std::size_t count) {
+        // Every lane can claim any root, but a root only samples its two
+        // endpoints. Newly grown samples are invalid by construction.
+        if (count >= impactPoseSamples.size()) return Reset();
+        ResetCounters();
+        for (auto* samples : {&impactPoseSamples, &impactAnchorSamples})
+            for (std::size_t i=0; i<count; ++i)
+                if (slots[i] < samples->size()) Invalidate((*samples)[slots[i]]);
     }
 };
 

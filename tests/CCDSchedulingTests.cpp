@@ -701,7 +701,40 @@ void CheckNativePlasticSled() {
 }
 #endif
 
+static void CheckSparseBatchReset() {
+    FrozenWorld::CCDQueryStorage lane;
+    auto caches={&lane.impactPoseSamples,&lane.impactAnchorSamples};
+    for (auto* cache : caches) {
+        cache->resize(16);
+        for (auto& sample : *cache) {
+            sample.time=sample.boundStart=0;
+            sample.tightValid=true;
+        }
+    }
+    lane.impactPoseEvaluations=42;
+    const unsigned first[]={3,7,7,20};
+    lane.ResetPairBatch(first,4);
+    Check(!lane.impactPoseEvaluations,"sparse reset clears lane counters");
+    const auto invalid=[](const auto& s) {
+        return std::isnan(s.time) && std::isnan(s.boundStart) && !s.tightValid;
+    };
+    for (auto* cache : caches) {
+        Check(invalid((*cache)[3]) && invalid((*cache)[7]),"both endpoints lose prior poses and bounds");
+        Check((*cache)[5].tightValid,"unrelated slots are untouched");
+        cache->resize(21);
+        Check(invalid((*cache)[20]),"new endpoint starts invalid");
+    }
+    const unsigned next[]={5,20};
+    lane.ResetPairBatch(next,2);
+    for (auto* cache : caches)
+        Check(invalid((*cache)[5]),"a later batch invalidates its own endpoints");
+    lane.Reset();
+    for (auto* cache : caches)
+        Check(std::all_of(cache->begin(),cache->end(),invalid),"sensor reset covers the whole lane");
+}
+
 int main(){try{
+    CheckSparseBatchReset();
     CheckHullTransaction();
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
     CheckNativePlasticSled();

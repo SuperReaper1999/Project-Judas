@@ -569,9 +569,16 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                 observations.resize(queryPositions.size());
                 if(debugObserver)debugSearches.resize(queryPositions.size());
                 if(ccdQueryStorage.size()<lanes)ccdQueryStorage.resize(lanes);
+                std::array<unsigned, 2 * maximumQueryRoots> endpoints;
+                std::size_t endpointCount=0;
+                for (const auto position : queryPositions) {
+                    const auto& key=pairs[pending[position]].key;
+                    endpoints[endpointCount++]=key[0];
+                    endpoints[endpointCount++]=key[1];
+                }
                 for(unsigned lane=0;lane<lanes;++lane){
                     if(!ccdQueryStorage[lane])ccdQueryStorage[lane]=std::make_unique<CCDQueryStorage>();
-                    ccdQueryStorage[lane]->Reset();
+                    ccdQueryStorage[lane]->ResetPairBatch(endpoints.data(),endpointCount);
                     ccdQueryStorage[lane]->work.active=work.active;
                 }
                 std::array<InitialGeometryDiagnostics,4> laneDiagnostics{};

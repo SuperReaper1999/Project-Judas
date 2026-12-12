@@ -824,3 +824,92 @@ cache suites passed 592 checks with zero Vulkan validation messages.
 The large-world fixture covers stationary reuse, motion and settling against
 a forced redraw. Local evidence in build/carnage23/cascades includes
 causes.py, cost.py, report.py, per-run inputs, fixed traces and captures.
+
+## 12 December 2026 • first collapse and frozen CCD batches
+
+Base b072a427, Release with challenger enabled. Same proxy tank and yard,
+Ryzen 5 5600, GTX 970 (580.196.07), X11, Vulkan immediate, uncapped
+1920×1080. Impact.sh runs Play.sh impact. The harness selects the tank
+(garage 10–12, prev 16–18, select 22–24), holds throttle from 100 through
+420 or the trace end, and triggers the release with shot 210–218.
+Local evidence under build/carnage23/ccd includes per-run scripts, logs,
+compressed profiles, joined.csv, review.py and live2_report.py.
+
+Three diagnostic drives per build forced one 1/60 s step per rendered
+frame. The first 15 releases land on script frame 210, step 199, profiler
+frame 212. Baseline median contact phase 6.865 ms included 4.897 ms
+continuous detection. Eleven frozen batches for 246 roots took 1.994 ms
+wall time. Search and geometry timers overlap across lanes and scopes.
+Do not sum them. Coupled solving and closure discovery were each below
+1 ms. The late hitch was outside this investigation.
+
+Rejected an earlier deferred-pair shortcut (tracefix). Geometry calls
+fell from 2,905 to 2,757, but all 148 saved calls were memo hits. Median
+continuous time rose to 5.239 ms and fixed time to 11.554 ms. Three
+natural-clock release frames were faster (13.24–13.57 ms) but occurred
+one rendered frame earlier than controls. That did not establish a
+matched gain.
+
+The second candidate resets lane-local poses, anchors and bounds for the
+two endpoints of every frozen root, on every lane before dispatch. A lane
+can claim any root. The full reset remains for dense batches and sensor
+queries. No cached collision result crosses a batch boundary for a queried
+body. No change to the contact predicates, queue, order or solver.
+
+SHA-256 identities, with the diagnostic player using the prior fixed-step
+and render counters on both sides
+
+| Item | SHA-256 |
+|---|---|
+| ImpactTank.judas | 79372847e1939703dffe0997302b98d05af9778f1e350ee5f174582d91284500 |
+| tracebase | 04212f2250c06e14de87ddb69ae6911ae7dd04d553d491c468700b17c3bafc2a |
+| tracebatch | 7f609f9f9cd749ff1572db78e266b47bbf20b3062da4f3138a44b1d28cc97753 |
+| CascadePreview | e9139d328b6bd396c68c070ad33c45fdd2ed3855ab379d4e4275b16424e83872 |
+| PairBatchPreview | e3f7053638d70cb95200deff46011f1b17e008d87cc87ac34f46885319138fba |
+
+Depth-four diagnostic results in milliseconds. Each cell is the median
+of three runs, summing inside each run first for the five following ticks.
+Frame intervals use line-buffered telemetry. Counters and CPU scopes are
+joined to present and profiler frame IDs.
+
+| Script frames | Build | Frozen wall | Continuous | Contact | Fixed | Frame intervals |
+|---|---|---:|---:|---:|---:|---:|
+| 210 | base | 1.994 | 4.897 | 6.865 | 11.325 | 14.423 |
+| 210 | batch | 1.808 | 5.008 | 6.985 | 11.735 | 15.342 |
+| 211–215 | base | 1.705 | 4.375 | 10.769 | 14.707 | 40.216 |
+| 211–215 | batch | 1.342 | 4.021 | 10.344 | 14.338 | 40.425 |
+
+Across 210–215 the frozen batches took 3.692/3.698/3.893 ms before and
+3.133/3.578/3.113 ms after. The same direction held across 216–259
+(19.262 to 17.195 ms median total). The narrower reset consistently
+reduced batch time here. Whole-frame acceleration remains unproven.
+Release fixed time went up, including a JS median of 3.809 to 4.158 ms.
+
+All runs kept 54 accepted events, 93 contacts, 376 coupled sweeps and
+2,905 geometry calls on release. The next five ticks kept another 49
+events, 397 contacts, 308 sweeps and 2,786 geometry calls. Frames 153–259
+matched per-step counts and rendered workload with no simulation discard
+or profiler loss. All 268 telemetry rows and script events matched, including
+dynamic positions and velocities at six decimal places. The unmodified
+harness in the preview matched all 450 fixed telemetry rows, 29 events and
+seven PNGs byte for byte (165, 209, 210, 235, 259, 350, 440).
+
+Natural clock through PlayVulkan.sh, profiling off, frames 120–448.
+Intervals in ms, RSS in KiB. Release aligned by first JS release, not a
+common physics tick. These runs do not expose discarded simulation time.
+
+| Run | p50 / p95 / p99 / max | >16.67 | Steps | RSS | Release frame | Release ms | Next five total |
+|---|---|---:|---:|---:|---:|---:|---:|
+| baseline1 | 8.93 / 10.04 / 10.41 / 13.47 | 0 | 179 | 1189488 | 211 | 13.47 | 38.44 |
+| baseline2 | 9.49 / 10.10 / 10.63 / 15.09 | 0 | 183 | 1197724 | 211 | 15.09 | 42.02 |
+| baseline3 | 8.71 / 9.87 / 10.24 / 14.05 | 0 | 176 | 1193780 | 211 | 14.05 | 37.85 |
+| pair1 | 8.84 / 10.05 / 10.86 / 13.40 | 0 | 178 | 1185708 | 210 | 13.4 | 37.3 |
+| pair2 | 8.90 / 10.07 / 10.38 / 13.38 | 0 | 179 | 1181232 | 210 | 13.38 | 37.97 |
+| pair3 | 8.93 / 9.91 / 10.22 / 14.04 | 0 | 179 | 1177124 | 210 | 14.04 | 37.93 |
+
+Median launcher release fell from 14.05 to 13.40 ms, but release moved
+from frame 211 to 210. Median run p99 barely changed (10.41 to 10.38 ms).
+No 60 Hz misses in these windows. This is a batch-cost improvement only,
+with no claim of a sustained 120 Hz budget or human acceptance. Impact
+timing, scheduling, MK2 physics and mesh entry and continuation passed.
+All 70 scheduling state hashes matched the previous build.
