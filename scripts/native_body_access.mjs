@@ -3,5 +3,6 @@ export const bodyAccess = new Map([
     ["mass",{"type":"double","writable":false}],
     ["centerOfMass",{"type":"Vector","writable":false}],
     ["sleeping",{"type":"bool","writable":false}],
-    ["angularVelocity",{"type":"Vector","writable":true}]
+    ["angularVelocity",{"type":"Vector","writable":true}],
+    ["body2D",{"type":"PlanarSnapshot","writable":false,"fields":{"kind":"PlanarKind","radius":"double","vertices":"PlanarVertices","lockRotation":"bool","oneWay":"bool","normal":"Vector"}}]
 ]);

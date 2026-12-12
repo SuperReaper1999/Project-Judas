@@ -294,6 +294,18 @@ int main() {
         assert.throws(compile, /extra\.js:\d+:\d+: native-only:/);
     }
     console.log('PASS boolean schema, declaration lists, body2D and quaternion spread diagnostics');
+    const planar = fs.readFileSync(path.join(root,'projects/native_delivery/Tests/planar.js'),'utf8');
+    fs.writeFileSync(extra,planar);
+    assert.match(compile(), /Planar|body2D/);
+    for (const [from,to] of [
+        ['body.radius','body.typo'], ['vertices[1].y','vertices[1].z'],
+        ['box.oneWay','box.invalid'], ['new Error','new TypeError'],
+        ['body.lockRotation','body.radius'], ['box.vertices.length','box.vertices.size']
+    ]) {
+        assert.ok(planar.includes(from));
+        fs.writeFileSync(extra,planar.replace(from,to));
+        assert.throws(compile,/extra\.js:\d+:\d+: native-only:/);
+    }
     const spin = fs.readFileSync(path.join(root,'projects/native_delivery/Tests/spin.js'),'utf8');
     fs.writeFileSync(extra,spin);
     assert.match(compile(), /setAngularVelocity/);

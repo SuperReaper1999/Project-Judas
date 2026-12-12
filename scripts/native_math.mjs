@@ -359,6 +359,31 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                 return scope.get(lhs.expression.text).text + '.set(' + num(lhs.argumentExpression) +
                     ', ' + num(e.right) + ');';
             }
+            // Multiple scalar locals may share an exhaustive initialization tree.
+            // A branch sees a local only after its first assignment in that arm.
+            function initialize(tree, locals) {
+                if (ts.isIfStatement(tree)) {
+                    check(tree,tree.elseStatement,'missing initialization branch');
+                    lines.push('if (' + bool(tree.expression) + ') {');
+                    initialize(tree.thenStatement,locals);
+                    lines.push('} else {');
+                    initialize(tree.elseStatement,locals);
+                    lines.push('}');
+                    return;
+                }
+                check(tree,ts.isBlock(tree),'expected braced assignments');
+                for (const stmt of tree.statements) {
+                    const e = stmt.expression;
+                    check(stmt,ts.isExpressionStatement(stmt) && ts.isBinaryExpression(e) &&
+                        e.operatorToken.kind === K.EqualsToken && ts.isIdentifier(e.left) &&
+                        locals.has(e.left.text),'expected assignment to declared scalar');
+                    const local = locals.get(e.left.text);
+                    lines.push(local.text + ' = ' + num(e.right) + ';');
+                    scope.set(e.left.text,local);
+                }
+                for (const key of locals.keys())
+                    check(tree,scope.delete(key),'missing assignment to ' + key);
+            }
             let result;
             if (ts.isBlock(fn.body)) {
                 const stmts = fn.body.statements;
@@ -394,7 +419,27 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                     if (list.flags & ts.NodeFlags.Const) lines.push(...list.declarations.map(d => define(d)));
                     else if ((list.flags & ts.NodeFlags.Let) && d.initializer)
                         lines.push(...list.declarations.map(d => define(d, true)));
-                    else {
+                    else if ((list.flags & ts.NodeFlags.Let) && list.declarations.length > 1) {
+                        const locals = new Map();
+                        for (const decl of list.declarations) {
+                            const name = decl.name.text;
+                            check(decl,ts.isIdentifier(decl.name) && !decl.initializer && !scope.has(name) &&
+                                !bindings.has(name) && !locals.has(name) && name !== 'Math','expected distinct scalar locals');
+                            const local = {...value('double','v' + serial++),mutable:true};
+                            locals.set(name,local);
+                            lines.push('double ' + local.text + ';');
+                        }
+                        while (ts.isVariableStatement(stmts[i+1]) &&
+                            (stmts[i+1].declarationList.flags & ts.NodeFlags.Const)) {
+                            for (const decl of stmts[++i].declarationList.declarations) {
+                                check(decl,!locals.has(decl.name.text),'duplicate scalar local');
+                                lines.push(define(decl));
+                            }
+                        }
+                        check(s,i+1 < stmts.length-1 && ts.isIfStatement(stmts[i+1]),'expected exhaustive scalar initialization');
+                        initialize(stmts[++i],locals);
+                        for (const [key,local] of locals) scope.set(key,local);
+                    } else {
                         check(s, list.flags & ts.NodeFlags.Let && list.declarations.length === 1 &&
                             !d.initializer && ts.isIdentifier(d.name) && !scope.has(d.name.text) &&
                             !bindings.has(d.name.text) && d.name.text !== 'Math' && i+1 < stmts.length-1,
@@ -408,7 +453,14 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                 const last = stmts.at(-1);
                 check(fn, last && ts.isReturnStatement(last) && last.expression, 'expected final math return');
                 const record = last.expression;
-                if (ts.isObjectLiteralExpression(record) && record.properties.length &&
+                if (ts.isObjectLiteralExpression(record) && record.properties.length === 2 &&
+                    record.properties.every(p => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name)) &&
+                    record.properties.map(p=>p.name.text).sort().join() === 'position,rotation') {
+                    const parts = new Map(record.properties.map(p=>[p.name.text,p.initializer]));
+                    const position = expect(record,expr(parts.get('position')),'Vector');
+                    const rotation = expect(record,expr(parts.get('rotation')),'Quaternion');
+                    result = value('RigidTransform','RigidTransform{' + position + ',' + rotation + '}');
+                } else if (ts.isObjectLiteralExpression(record) && record.properties.length &&
                     record.properties.every(p => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) &&
                         !['w','x','y','z','__proto__'].includes(p.name.text))) {
                     entry.keys = record.properties.map(p => p.name.text);

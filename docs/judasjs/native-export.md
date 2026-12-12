@@ -379,9 +379,20 @@ The generator reads Entity property declarations, the API inventory and
 PhysicsBodies registrations. The policy table maps reviewed operations
 to engine methods and body restrictions. Add a row only after checking
 the mixed implementation and testing both paths. The generator supports
-direct number, boolean and Vec3 reads and Vec3 writes. Nullable records,
+direct number, boolean and Vec3 reads and Vec3 writes. Other nullable records,
 callbacks and operations requiring additional conversions need separate
 handling. The existing linear velocity path retains its staged write.
+
+The first generated structured property is `Entity.body2D`. Store it in a
+local and test it before reading fields. The snapshot is absent for a
+non-planar body. Its kind supports strict comparison with a literal string.
+Read radius, lockRotation, oneWay, normal, vertices.length and indexed
+vertex x and y. Vertex reads check bounds and reject fractional indices.
+A direct normal read skips copying the vertex list. The generator checks
+the nullable declaration and the six fields against Body2DInfo. See
+[planar.js](../../projects/native_delivery/Tests/planar.js) for a guard
+using `if (condition) throw new Error('literal message')`. This subset
+does not implement catch blocks or recovery from an invalid collider.
 
 #### Spatial queries and kinematic motion
 
@@ -658,16 +669,20 @@ quaternion components with QuickJS for 240 directions and up-vector pairs
 and rejects writes outside the branch. No conversion edits the game files.
 
 The migration checkpoint checked 548 public symbols, 369 registered operations
-and 17 callbacks. Of 70 registered modules across 26 bundled projects, 24
+and 17 callbacks. Of 70 registered modules across 26 bundled projects, 26
 compiled. Ten came from Delivery, four were shared modules in Core Scramble,
 Menu Workshop, UI Showcase and Vehicle V2 Workshop, and three were the Beacon
 Grove pause and patrol classes and 2D Traversal controls. Audio Lab maths and the
 Sprite Animation Workshop platform add two. Hair and Fur Lab contributes its
 showcase. Graffiti Workshop, Particle V2 Lab, Physics Stress Lab and
-Renderer V2 Lab contribute the four look helpers. Delivery and Hair and Fur Lab both compile as complete
+Renderer V2 Lab contribute the four look helpers. Connected Workshop and
+Core Scramble contribute two camera helpers returning position and rotation.
+These use a list of scalar locals assigned in each arm of an exhaustive
+if/else tree. The compiler rejects missing assignments and reads before
+initialization. Delivery and Hair and Fur Lab both compile as complete
 projects. Temporary replay projects are excluded from the scan.
 
-Four platform controllers now reach the unsupported `body2D` record read. Two
+Four platform controllers now reach `let desired,change` in fixedUpdate. Two
 water scripts still require class helpers and two player controllers import
 the unsupported console service.
 

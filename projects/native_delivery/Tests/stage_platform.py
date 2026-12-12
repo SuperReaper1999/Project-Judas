@@ -26,10 +26,19 @@ key = "a672f7fc8a33b2046319b13975976520"
 source = (workshop / "Scenes/rotated.judas").read_text()
 patrol = game / "Scenes/Patrol.judas"
 header = patrol.read_text().split("\nend\n", 1)[0]
+probe = "bfda878bba5e453cbba195372c646969"
+shutil.copyfile(tests / "planar.js", assets / "planar.js")
+(assets / "planar.js.judasmeta").write_text(
+    f'JudasAssetMeta 1\nid "{probe}"\ntype script\nsource "Assets/planar.js"\n')
 with patrol.open("w") as out:
     out.write(header + "\nend\n")
-    for entity in (200, 201):
+    for entity in (200, 201, 1):
         body = source[source.index(f'object {entity} "'):].split("\nend\n", 1)[0]
+        if entity == 1:
+            # Keep the Workshop player collider, with an isolated observer slot.
+            body = body[:body.index("  script.0.asset")] + (
+                f'  script.0.asset "{probe}"\n  script.0.enabled true\n  script.0.properties "{{}}"\n'
+            ) + body[body.index("  position "):]
         out.write("\n" + "\n".join(line for line in body.splitlines()
                                    if not line.startswith("  render")) + "\nend\n")
 

@@ -8,6 +8,8 @@ export default class {
         this.state = {angle:0};
     }
     fixedUpdate(dt) {
+        const planar = this.entity.body2D;
+        if (planar) throw new Error('expected spatial observer');
         const forward = this.properties.forward, step = dt * this.properties.rate;
         this.state.angle += forward ? step : -step;
         const spin = axis({x:0,y:0,z:1},this.state.angle);

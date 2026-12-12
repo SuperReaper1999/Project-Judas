@@ -230,6 +230,8 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         if (query) return {type:query.type, id:query.text};
         if (ts.isElementAccessExpression(e) && !e.questionDotToken) {
             const list = mathValue(e.expression, scope);
+            if (list?.type === 'PlanarVertices')
+                return {type:'PlanarPoint',id:list.id + '.at(' + value(e.argumentExpression,scope) + ')'};
             if (list?.type === 'EntityList')
                 return {type:'EntityRef', id:list.id + '.at(' + value(e.argumentExpression,scope) + ')'};
         }
@@ -280,6 +282,15 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             const base = mathValue(e.expression, scope);
             if (base) {
                 location = e;
+                if (base.type === 'PlanarSnapshot') {
+                    const fields = bodyAccess.get('body2D').fields;
+                    requireForm(Object.hasOwn(fields,e.name.text),'unknown Body2DInfo field ' + e.name.text);
+                    return {type:fields[e.name.text],id:base.id + '.require().' + e.name.text};
+                }
+                if (base.type === 'PlanarVertices' && e.name.text === 'length')
+                    return {type:'double',id:'double(' + base.id + '.points.size())'};
+                if (base.type === 'PlanarPoint' && ['x','y'].includes(e.name.text))
+                    return {type:'double',id:base.id + '.' + e.name.text};
                 if (base.type === 'QueryHit') {
                     const key = e.name.text, hit = base.id + '.require()';
                     if (key === 'entity') return {type:'EntityRef',id:'entityRef(motion, ' + hit + '.owner)'};
@@ -418,9 +429,10 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             return '!(' + condition(e.operand,scope) + ')';
         if (layout && (ts.isIdentifier(e) || isSpatial(e) ||
             (ts.isPropertyAccessExpression(e) && (bodyAccess.get(e.name.text)?.type === 'bool' ||
-                ['initialOverlap','valid'].includes(e.name.text) ||
+                ['initialOverlap','valid','lockRotation','oneWay','body2D'].includes(e.name.text) ||
                 (layout.binding && member(e.expression,layout.binding)))))) {
             const result = mathValue(e,scope);
+            if (result?.type === 'PlanarSnapshot') return result.id + '.present';
             if (result?.type === 'QueryHit') return result.id + '.hit';
             if (result?.type === 'bool') return result.id;
         }
@@ -438,6 +450,12 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                 return '(' + condition(e.left, scope) +
                     (e.operatorToken.kind === K.AmpersandAmpersandToken ? ' && ' : ' || ') +
                     condition(e.right, scope) + ')';
+            if ([K.EqualsEqualsEqualsToken,K.ExclamationEqualsEqualsToken].includes(e.operatorToken.kind) &&
+                ts.isStringLiteral(e.right)) {
+                const lhs = mathValue(e.left,scope);
+                if (lhs?.type === 'PlanarKind')
+                    return lhs.id + (e.operatorToken.kind === K.EqualsEqualsEqualsToken ? ' == ' : ' != ') + stringView(e.right.text);
+            }
             if (e.operatorToken.kind === K.EqualsEqualsEqualsToken) {
                 const ref = dataRef(e.left, scope);
                 if (ref) {
@@ -655,7 +673,16 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                     + '; ' + increment(s.incrementor, loop) + ') {',
                     'if (!budget--) throw Retry{};', block(s.statement, loop, depth+1, false), '}');
             } else if (ts.isIfStatement(s) && !s.elseStatement) {
-                lines.push('if (' + condition(s.expression, scope) + ') {',
+                if (layout && ts.isThrowStatement(s.thenStatement)) {
+                    const error = s.thenStatement.expression;
+                    location = error;
+                    requireForm(ts.isNewExpression(error) && ts.isIdentifier(error.expression) &&
+                        error.expression.text === 'Error' && !names.has('Error') &&
+                        error.arguments?.length === 1 && ts.isStringLiteral(error.arguments[0]),
+                        'expected guard throwing Error with a literal message');
+                    lines.push('if (' + condition(s.expression,scope) + ') throw std::runtime_error(std::string(' +
+                        stringView(error.arguments[0].text) + '));');
+                } else lines.push('if (' + condition(s.expression, scope) + ') {',
                     block(s.thenStatement, scope, depth+1, last), '}');
             } else if (!layout && !depth && ts.isReturnStatement(s) && s.expression && s === body.statements.at(-1)) {
                 lines.push('return ' + value(s.expression, scope) + ';');

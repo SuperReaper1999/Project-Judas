@@ -2,6 +2,7 @@
 #include "NativeMath.h"
 #include <vector>
 #include <initializer_list>
+#include <stdexcept>
 
 namespace JudasFixed {
 enum class Component { wheel, powertrain };
@@ -20,6 +21,25 @@ struct QueryHit {
     double distance, fraction;
     const QueryHit &require() const {
         if (!hit) throw Retry{};
+        return *this;
+    }
+};
+struct PlanarVertices {
+    struct Point { double x, y; };
+    std::vector<Point> points;
+    Point at(double i) const {
+        if (!(i >= 0 && i < points.size()) || double(size_t(i)) != i) throw Retry{};
+        return points[size_t(i)];
+    }
+};
+struct PlanarSnapshot {
+    bool present = false, lockRotation = false, oneWay = false;
+    double radius = 0;
+    std::string_view kind;
+    Vector normal{};
+    PlanarVertices vertices;
+    const PlanarSnapshot &require() const {
+        if (!present) throw Retry{};
         return *this;
     }
 };

@@ -20,7 +20,7 @@ tests = Path(__file__).resolve().parent
 projects = tests.parents[1]
 scripts = [tests / "queries.js", projects / "beacon_grove/Assets/patrol.js"]
 if args.platforms:
-    scripts.extend([tests / "rotation.js", projects / "sprite_animation_workshop/Assets/platform.js",
+    scripts.extend([tests / "planar.js", tests / "rotation.js", projects / "sprite_animation_workshop/Assets/platform.js",
                     projects / "audio_lab/Assets/scripts/math.js"])
 for script in scripts:
     if script.read_bytes() != (launcher.parent / "Impact/Assets" / script.name).read_bytes():
@@ -100,6 +100,14 @@ if args.platforms:
     w, x, y, z = .95079637, .08280194, .16560388, .2484058
     right = (1-2*(y*y+z*z), 2*(x*y+w*z), 2*(x*z-w*y))
     up = (2*(x*y-w*z), 1-2*(x*x+z*z), 2*(y*z+w*x))
+    capsule = run("capsule", 1, 24, """ACTION jump 1 0 1
+WAIT_SERVICES scene 30000 0
+EXPECT_SCENE Scenes/Patrol.judas 1
+""")
+    nx, nz = 2*(x*z+w*y), 1-2*(x*x+y*y)
+    for row in capsule[1:]:
+        require(math.dist(row[7:10], (6*nz, 0, -6*nx)) < 1e-5, f"unexpected capsule velocity {row}")
+    print("PASS planar capsule and box snapshots, vertex and normal reads")
     angle = 0
     for tick in range(1, 181):
         angle += .14 * math.cos(.6*tick/60) / 60

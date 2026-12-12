@@ -59,58 +59,73 @@ export default class {
     assert.equal(createHash('sha256').update(source).digest('hex'),
         '917b3312426e9a2649001604963af3dcef410c64bc0f7e75b7fc00ede9aca9ba',
         'Review changed helper source before executing the reference');
-    const js = source.replaceAll('export ','') + `
-function reference(x,y,z,u,v,w) {
- const q=look({x,y,z},{x:u,y:v,z:w});
- return [q.w,q.x,q.y,q.z].join(' ');
-}`;
-    const cpp = path.join(work,'compare.cpp');
-    fs.writeFileSync(cpp,`#include "generated.cpp"
-#include "quickjs.h"
-#include <cassert>
-#include <sstream>
-#include <iostream>
-int main(){
- auto *rt=JS_NewRuntime();
- auto *ctx=JS_NewContext(rt);
- auto eval=[&](std::string code){
-    auto result=JS_Eval(ctx,code.data(),code.size(),"reference.js",JS_EVAL_TYPE_GLOBAL);
-    assert(!JS_IsException(result));
-    const char *p=JS_ToCString(ctx,result);
-    assert(p);
-    std::string text(p);
-    JS_FreeCString(ctx,p);
-    JS_FreeValue(ctx,result);
-    return text;
- };
- eval(${JSON.stringify(js)});
- int cases=0;
- for(int x=-2;x<=2;x++) for(int y=-2;y<=2;y++) for(int z=-2;z<=2;z++)
- for(int sign : {-1,1}){
-    if(!x && !z) continue;
-    auto q=JudasFixed::math0_8({double(x),double(y),double(z)},{0,double(sign),0});
-    std::ostringstream code;
-    code<<"reference("<<x<<","<<y<<","<<z<<",0,"<<sign<<",0)";
-    std::istringstream expected(eval(code.str()));
-    for(double actual : {q.w,q.x,q.y,q.z}){
-        double ref;
-        assert(expected>>ref);
-        assert(std::abs(actual-ref)<1e-12);
+    function compareRotations(source, camera) {
+        const js = source.replaceAll('export ','') + `
+    function reference(x,y,z,u,v,w) {
+     const q=${camera ? 'camera({x,y,z},{x:u,y:v,z:w}).rotation' : 'look({x,y,z},{x:u,y:v,z:w})'};
+     return [q.w,q.x,q.y,q.z].join(' ');
+    }`;
+        const cpp = path.join(work,'compare.cpp');
+        fs.writeFileSync(cpp,`#include "generated.cpp"
+    #include "quickjs.h"
+    #include <cassert>
+    #include <sstream>
+    #include <iostream>
+    int main(){
+     auto *rt=JS_NewRuntime();
+     auto *ctx=JS_NewContext(rt);
+     auto eval=[&](std::string code){
+        auto result=JS_Eval(ctx,code.data(),code.size(),"reference.js",JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(result));
+        const char *p=JS_ToCString(ctx,result);
+        assert(p);
+        std::string text(p);
+        JS_FreeCString(ctx,p);
+        JS_FreeValue(ctx,result);
+        return text;
+     };
+     eval(${JSON.stringify(js)});
+     int cases=0;
+     for(int x=-2;x<=2;x++) for(int y=-2;y<=2;y++) for(int z=-2;z<=2;z++)
+     for(int sign : {-1,1}){
+        if(!x && !z) continue;
+        auto q=JudasFixed::math0_${camera ? 7 : 8}({double(x),double(y),double(z)},{0,double(sign),0})${camera ? '.rotation' : ''};
+        std::ostringstream code;
+        code<<"reference("<<x<<","<<y<<","<<z<<",0,"<<sign<<",0)";
+        std::istringstream expected(eval(code.str()));
+        for(double actual : {q.w,q.x,q.y,q.z}){
+            double ref;
+            assert(expected>>ref);
+            assert(std::abs(actual-ref)<1e-12);
+        }
+        ++cases;
+     }
+     JS_FreeContext(ctx);
+     JS_FreeRuntime(rt);
+     std::cout<<"PASS "<<cases<<" QuickJS/native ${camera ? "camera" : "look"} rotations"<<std::endl;
+    }`);
+        const bin = path.join(work,'compare');
+        execFileSync(process.env.CXX || 'c++',['-std=c++17','-O1','-Isrc','-Ithird_party/quickjs',cpp,
+            path.join(build,'libjudas_quickjs.a'),'-pthread','-ldl','-lm','-o',bin],{stdio:'inherit'});
+        execFileSync(bin,[],{stdio:'inherit'});
     }
-    ++cases;
- }
- JS_FreeContext(ctx);
- JS_FreeRuntime(rt);
- std::cout<<"PASS "<<cases<<" QuickJS/native look rotations"<<std::endl;
-}`);
-    const bin = path.join(work,'compare');
-    execFileSync(process.env.CXX || 'c++',['-std=c++17','-O1','-Isrc','-Ithird_party/quickjs',cpp,
-        path.join(build,'libjudas_quickjs.a'),'-pthread','-ldl','-lm','-o',bin],{stdio:'inherit'});
-    execFileSync(bin,[],{stdio:'inherit'});
+    compareRotations(source,false);
     for(const bad of ['m[0]=2','i+=2','i=unknown']){
         assert.ok(source.includes('i=2;'));
         fs.writeFileSync(helper,source.replace('i=2;',bad+';'));
         assert.throws(compile,/math\.js:\d+:\d+: native-only:/);
     }
-    console.log('PASS migration groups, four unchanged modules and branch diagnostics');
+    const camera = fs.readFileSync('projects/connected_workshop/Assets/scripts/math.js','utf8');
+    assert.equal(camera,fs.readFileSync('projects/core_scramble/Assets/scripts/math.js','utf8'));
+    assert.equal(createHash('sha256').update(camera).digest('hex'),
+        '561208f143b4ff4755d64ab8cff3af20aa246788cf12708de446dc88b877030b');
+    fs.writeFileSync(entry,fs.readFileSync(entry,'utf8').replaceAll('look','camera').replace('q.w','q.rotation.w'));
+    fs.writeFileSync(helper,camera);
+    compile();
+    compareRotations(camera,true);
+    for (const bad of ['', 'w=qx;', 'outer=3;']) {
+        fs.writeFileSync(helper,camera.replace('w=s/4;',bad));
+        assert.throws(compile,/math\.js:\d+:\d+: native-only:/);
+    }
+    console.log('PASS migration groups, six unchanged modules and branch diagnostics');
 } finally { fs.rmSync(work,{recursive:true,force:true}); }

@@ -314,6 +314,7 @@ class WorldQueries final : public JudasFixed::EntityQueries {
   public:
     explicit WorldQueries(RuntimeWorld &w, float interpolation = 1) : world(w), alpha(interpolation) {}
     using Vector = JudasFixed::Vector;
+    using PlanarSnapshot = JudasFixed::PlanarSnapshot;
     static glm::vec3 narrow(Vector v) {
         using JudasFixed::component;
         return {component(v.x),component(v.y),component(v.z)};
@@ -328,6 +329,16 @@ class WorldQueries final : public JudasFixed::EntityQueries {
             !(physics.IsDynamicBody(body) || (access == Access::moving && physics.IsKinematicBody(body)))))
             throw JudasFixed::Retry{};
         return body;
+    }
+    static std::string_view planarKindName(PlanarKind kind) {
+        switch (kind) {
+        case PlanarKind::Circle: return "circle";
+        case PlanarKind::Box: return "box";
+        case PlanarKind::Capsule: return "capsule";
+        case PlanarKind::Convex: return "convex";
+        case PlanarKind::Chain: return "chain";
+        }
+        throw JudasFixed::Retry{};
     }
 #define JUDAS_BODY_IMPLEMENTATION
 #include "NativeBodyAccess.inc"

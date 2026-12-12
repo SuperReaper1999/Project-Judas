@@ -351,3 +351,18 @@ angle, in addition to the clock and reversal assertions. All 48 rows
 matched in the Vulkan exports. Evidence lives in build/carnage23/bindings
 under frames-3gnfwi_1 (native) and frames-rcczft50 (mixed). The link audit
 covers the native player. This replay exercises an awake dynamic body.
+
+The planar record replay extends the tilted platform fixture with the
+original Workshop player collider and a separate observer script. The
+observer uses the capsule radius and upper endpoint, the platform vertex
+count and one vertex coordinate to compute a speed of 6. It uses the
+tilted normal to select an in-plane direction. The 3D rotation observer
+checks that its body2D lookup is empty. The original platform script is
+unchanged. This test does not run the full platform player controller.
+
+The Vulkan launchers matched all 818 rows and the spatial screenshot.
+Local evidence is in build/carnage23/planar under physics-wz2wid53 and
+physics-7449avqq. The native link audit is in link-audit.txt. The case
+covers box and capsule geometry, a spatial miss and two independent
+same-runtime restores. Circle, convex and one-way chain behaviour still
+need live comparisons.

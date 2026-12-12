@@ -17,6 +17,10 @@ for (const changed of [
 }
 assert.throws(() => generate(api,types,registry.replaceAll('"setAngularVelocity"', '"removed"')),
     /Entity.angularVelocity/);
+assert.throws(() => generate(api,types.replace('oneWay:boolean;normal:Vec3','oneWay:number;normal:Vec3'),registry),
+    /Body2DInfo.oneWay/);
+assert.throws(() => generate(api,types.replace('body2D:Body2DInfo|null','body2D:Body2DInfo'),registry),
+    /Entity.body2D/);
 const missing = structuredClone(api);
 missing.symbols = missing.symbols.filter(s => s.symbol !== 'Entity.centerOfMass');
 assert.throws(() => generate(missing,types,registry), /Entity.centerOfMass/);

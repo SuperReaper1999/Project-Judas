@@ -20,10 +20,28 @@
         if (world.NetworkClient()) throw JudasFixed::Retry{};
         world.Physics().SetAngularVelocity(checkedBody(id, Access::dynamic), narrow(value));
     }
+    PlanarSnapshot body2D(uint64_t id) const override {
+        const auto body = checkedBody(id, Access::live);
+        Shape shape;
+        BodyTransform pose;
+        if (!world.Physics().GetBodyShape(body, shape, pose) || shape.type != ShapeType::Planar) return {};
+        const auto &source = *shape.planar;
+        PlanarSnapshot result;
+        result.present = true;
+        result.kind = planarKindName(source.kind);
+        result.normal = widen(world.Physics().GetPlanarNormal(body));
+        result.radius = source.radius;
+        result.lockRotation = source.lockRotation;
+        result.oneWay = source.oneWay;
+        result.vertices.points.reserve(source.vertices.size());
+        for (auto p : source.vertices) result.vertices.points.push_back({p.x, p.y});
+        return result;
+    }
 #else
     virtual double mass(uint64_t id) const = 0;
     virtual Vector centerOfMass(uint64_t id) const = 0;
     virtual bool sleeping(uint64_t id) const = 0;
     virtual Vector angularVelocity(uint64_t id) const = 0;
     virtual void setAngularVelocity(uint64_t id, Vector value) const = 0;
+    virtual PlanarSnapshot body2D(uint64_t id) const = 0;
 #endif
