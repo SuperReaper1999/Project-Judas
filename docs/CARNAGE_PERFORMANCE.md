@@ -913,3 +913,105 @@ No 60 Hz misses in these windows. This is a batch-cost improvement only,
 with no claim of a sustained 120 Hz budget or human acceptance. Impact
 timing, scheduling, MK2 physics and mesh entry and continuation passed.
 All 70 scheduling state hashes matched the previous build.
+
+## 12 December 2026 • JudasJS first-collapse boundary
+
+Base c1deb737. Same proxy tank, impact garage input, throttle and shot
+windows, 1080p Vulkan immediate, X11, uncapped Ryzen 5 5600 and GTX 970
+(580.196.07). Engine and game identities below are SHA-256. The first
+probe on the prior build found 19 motion changes, 1.448 ms median in
+record maintenance alone and 0.055 ms in measured bridge dispatch across
+236 calls. This motivated an ordered native batch. In both comparisons
+below the engine is identical within a pair. Only workshop.js changes.
+
+| Item | Identity |
+|---|---|
+| ImpactTank.judas | 79372847e1939703dffe0997302b98d05af9778f1e350ee5f174582d91284500 |
+| Original script | 9031b81e6304e34960c740ee73dddf35ee56223fc61fd323b436b8aeb24378b8 |
+| Batch script | d910d31c3a63dad669dcbfe08fd589036a6bea92ae2becb09be019124ff19060 |
+| First probe | ea476a7e9307d6876691c0cf1f1637f234c32d867eadc6e28d5156f4837de185 |
+| Paired instrumented player | 548fee2c0650553878a7f4c8dd882fb018f2c6d66c207709f02c507ddb378bef |
+| Normal player | d04ff0a217c34046cf537c345d10500b8f38098dd9eff6523901c5b09f33fc50 |
+
+The diagnostic player uses the fixed 1/60 s drive from the CCD experiment
+and depth-four profiling. A local probe times the lifecycle JS_Call,
+Impl::Native, BindingRegistry handler and world motion/compaction code.
+The VM estimate subtracts native intervals and the probe's per-operation
+accounting from JS_Call. It includes wrappers, VM entry/exit and any GC.
+Dispatch covers operation conversion, context construction and lookup.
+Handler time includes argument and result marshalling and native work.
+These limits matter when estimating potential compiler wins. No recursive
+native entries were recorded in the measured ticks. Split output is
+printed after timing, inside the outer profiler scope. Individual medians
+need not sum. Scripts run in order A B B A A B, with A the original.
+
+Release at frame 210 / tick 199, medians of three in ms
+
+| Measure | Individual | Batch |
+|---|---:|---:|
+| Calls through __judas | 236 | 222 |
+| Script fixed loop before printing | 3.779 | 2.494 |
+| QuickJS-side estimate | 1.454 | 1.445 |
+| Host outside JS_Call | 0.067 | 0.073 |
+| Probe bookkeeping | 0.020 | 0.020 |
+| Dispatch outside handlers | 0.050 | 0.044 |
+| Native handlers, inclusive | 2.140 | 0.916 |
+| Of which record maintenance | 1.443 | 0.350 |
+| Outer fixedUpdate profiler scope | 3.787 | 2.502 |
+| Entire simulation tick | 11.075 | 10.161 |
+| Frame interval | 14.191 | 13.668 |
+
+All three batch callbacks (2.490, 2.839, 2.494 ms) beat all three
+controls (3.587, 3.779, 3.810 ms). Frame intervals were noisier,
+including one 15.426 ms batch release. Across frames 211–215, median
+summed fixedUpdate was 2.112 to 2.155 ms, simulation 14.355 to 14.017
+and frame intervals 40.072 to 40.186. These five ticks made the same
+84/96/72/96/72 calls with no promotions. The saving is event-specific.
+
+The script now gathers directly affected parts and then dependants in
+support order. One makeDynamic call replaces 15 individual transitions.
+Four rubble transitions remain sequential because each placement query
+can see the preceding body. The engine still applies ordinary motion
+changes in order, redirects identity immediately and compacts static
+records once. The existing scalar route remains available on older SDKs.
+
+All six traces matched the CCD control's 268 telemetry rows and script
+events, including dynamic positions and velocities to six decimals and
+the last captured PNG. Contacts, sweeps, CCD event counts, geometry
+calls and draw workload matched over 153–259 with no simulation discard
+or profiler loss. The normal preview matched 450 fixed telemetry rows,
+29 script events and seven images byte for byte against PairBatchPreview.
+
+Normal PlayVulkan.sh → Impact.sh, no probe or profiler, frames 120–448.
+Line-buffered intervals in ms and peak child RSS in KiB. Same A B B A A B
+order. The first JS release identifies the interval even when the
+natural clock places it one frame later. Lean runs do not measure discard.
+
+| Run | p50 / p95 / p99 / max | >16.67 | Steps | RSS | Release frame | Release ms | Next five total |
+|---|---|---:|---:|---:|---:|---:|---:|
+| old1 | 9.18 / 9.94 / 10.17 / 13.02 | 0 | 181 | 1198088 | 211 | 13.02 | 40.91 |
+| old2 | 8.90 / 9.97 / 10.26 / 13.11 | 0 | 178 | 1197564 | 210 | 13.11 | 37.63 |
+| old3 | 8.78 / 10.01 / 10.16 / 13.58 | 0 | 177 | 1192116 | 210 | 13.58 | 38.24 |
+| new1 | 9.20 / 9.99 / 10.43 / 12.69 | 0 | 182 | 1178736 | 210 | 12.69 | 41.44 |
+| new2 | 8.80 / 9.98 / 10.27 / 12.53 | 0 | 178 | 1192568 | 210 | 12.53 | 39.31 |
+| new3 | 8.98 / 9.93 / 10.43 / 12.89 | 0 | 179 | 1192028 | 211 | 12.89 | 37.58 |
+
+Median release improved from 13.11 to 12.69 ms. The next five frames
+totalled 38.24 versus 39.31 ms and median run p99 rose from 10.17 to
+10.43 ms. All six stayed below 16.67 ms in these windows. Keep the
+opt-in operation for bulk transitions. The original spike was dominated
+by native handlers, so this pass did not implement a C++ gameplay kernel
+or compiler. For a future kernel comparison, isolate the JS support walk
+and spatial selection before velocity writes and require the same ordered
+IDs and impulses. The measured VM residual includes other scripts and is
+not all available to one kernel. This does not qualify 120 Hz.
+
+Local evidence in build/carnage23/js includes probe.py, probe2.py,
+split.py, compare.py, live_report.py, profiles, inputs and captures.
+
+The original game Impact.sh with installed SDK SHA-256
+79af06f674ca1f48b2c73b12b951a6347ac648cd1c14ec5984752a4b428065f7
+also matched the 450 fixed telemetry rows and 29 events via scalar
+fallback. It was not used for the timing comparison. Script, batched
+query and registry tests passed 91, 19 and 20 checks respectively.
+The JudasJS inventory and type check passed without runtime enumeration.

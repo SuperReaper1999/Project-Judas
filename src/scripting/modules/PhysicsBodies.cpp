@@ -67,6 +67,41 @@ JSValue HandlePhysicsBodies(BindingContext &context, const std::string &op, int 
         return valid;
     };
 
+    if (op == "makeDynamic") {
+        if (s->inPresentation)
+            return JS_ThrowTypeError(c, "body authority cannot change during presentationUpdate");
+        const auto list = arg(1);
+        if (!JS_IsArray(list))
+            return JS_ThrowTypeError(c, "makeDynamic requires an array of entity IDs");
+        auto length = JS_GetPropertyStr(c, list, "length");
+        if (JS_IsException(length))
+            return JS_EXCEPTION;
+        uint32_t count = 0;
+        const int status = JS_ToUint32(c, &count, length);
+        JS_FreeValue(c, length);
+        if (status < 0)
+            return JS_EXCEPTION;
+        if (count > 256)
+            return JS_ThrowRangeError(c, "makeDynamic accepts at most 256 IDs");
+        // Resolve all JS properties before entering the native mutation loop.
+        std::vector<EntityId> ids;
+        ids.reserve(count);
+        for (uint32_t i = 0; i < count; ++i) {
+            auto item = JS_GetPropertyUint32(c, list, i);
+            if (JS_IsException(item))
+                return JS_EXCEPTION;
+            const auto id = JS_IsString(item) ? ReadEntityId(c, item) : 0;
+            JS_FreeValue(c, item);
+            if (!id)
+                return JS_ThrowTypeError(c, "makeDynamic requires entity IDs");
+            ids.push_back(id);
+        }
+        std::string error;
+        if (!world.MakeDynamic(ids, error))
+            return JS_ThrowTypeError(c, "authority change: %s", error.c_str());
+        return JS_TRUE;
+    }
+
     const EntityId id = ReadEntityId(c, arg(1));
     const auto *definition = world.RuntimeDefinition(id);
     if (!definition)
@@ -472,6 +507,7 @@ void RegisterPhysicsBodiesBindings(BindingRegistry &registry) {
                   "collisionFilter",
                   "motionType",
                   "motionTypeSet",
+                  "makeDynamic",
                   "pointVelocity",
                   "kinematicMotion",
                   "kinematicTarget",

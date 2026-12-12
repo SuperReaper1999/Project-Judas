@@ -233,9 +233,24 @@ export default class {
     RuntimeWorld staleWorld;staleWorld.Build(staleScene,&resources,error);staleWorld.UpdateScripts(&input,.01f);staleWorld.DestroyEntity(2);staleWorld.UpdateScripts(&input,.01f);
     Check(staleWorld.Scripts()->Diagnostics().size()==1&&staleWorld.Scripts()->Diagnostics()[0].message.find("stale or invalid entity")!=std::string::npos,"retained JS wrapper rejects destroyed native entity");staleWorld.Destroy();
     std::ofstream(root/"Assets/transform-bindings.js") << R"JS(
-import {world} from 'judas';
+import {world, physics} from 'judas';
 export default class {
     constructor() { this.target = world.entity('  +2'); }
+    start() {
+        const rejects = ids => {
+            try { physics.makeDynamic(ids); } catch (e) { return true; }
+            return false;
+        };
+        if (!physics.makeDynamic([]) || !rejects(['8', null]) ||
+            !rejects(Array(257).fill('8')) || world.entity('8').motionType !== 'static')
+            throw Error('batch argument validation must precede promotion');
+        if (!rejects(['10', '9999', '9']) || world.entity('10').motionType !== 'dynamic' ||
+            world.entity('9').motionType !== 'static')
+            throw Error('batch rejection must retain just the successful prefix');
+        if (!physics.makeDynamic(['11','8','11']) || world.entity('11').motionType !== 'dynamic' ||
+            world.entity('8').motionType !== 'dynamic')
+            throw Error('batch promotion failed');
+    }
     update() {
         const invalid = ['2x', '2\0', '18446744073709551616', ''].every(id => !world.entity(id)?.valid);
         const valid = this.target.valid;
@@ -261,7 +276,7 @@ export default class {
     auto& attached=transformScene.CreateObject("visual child");
     attached.parent=2;
     attached.transform.position={1,0,0};
-    for(int i=0;i<4;++i){
+    for(int i=0;i<8;++i){
         auto& extra=transformScene.CreateObject("static "+std::to_string(i));
         extra.body=SceneBodyComponent{};
         extra.body->motion=SceneBodyMotion::Static;
@@ -276,6 +291,15 @@ export default class {
         };
         Check(observed()==R"({"invalid":true,"valid":true,"position":2,"child":3})",
               "entity ID coercion and detached transform values preserve static parent placement");
+        Check(transformWorld.Scripts()->Diagnostics().empty(),"script batch motion checks pass");
+        std::vector<EntityId> promoted;
+        for(const auto& entity:transformWorld.Entities())
+            if(entity.id>=8)promoted.push_back(entity.id);
+        Check(promoted==std::vector<EntityId>{10,11,8},"batch preserves first promotion order");
+        for(auto id:{8,9,10,11}){
+            const auto* entity=transformWorld.FindEntity(id);
+            Check(entity&&entity->id==EntityId(id),"batch preserves promoted and retained lookups");
+        }
         auto placement=transformWorld.RuntimeDefinition(2)->transform;
         placement.position.x=5;
         Check(transformWorld.SetRuntimeTransform(2,placement)&&

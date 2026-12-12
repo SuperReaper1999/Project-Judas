@@ -1825,6 +1825,11 @@
       "maximum": 1
     },
     {
+      "symbol": "physics.makeDynamic",
+      "minimum": 1,
+      "maximum": 1
+    },
+    {
       "symbol": "physics.overlapShape",
       "minimum": 2,
       "maximum": 4
@@ -6911,6 +6916,17 @@
       "reference": "docs/judasjs/physics.md"
     },
     {
+      "symbol": "physics.makeDynamic",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "makeDynamic"
+      ],
+      "type": "docs/judas.d.ts:physics.makeDynamic",
+      "reference": "docs/judasjs/physics.md"
+    },
+    {
       "symbol": "physics.overlapShape",
       "kinds": [
         "call"
@@ -8139,6 +8155,7 @@
     "localeNumber",
     "localeReload",
     "log",
+    "makeDynamic",
     "mass",
     "materialAssign",
     "materialClear",

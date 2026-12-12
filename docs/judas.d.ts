@@ -1014,6 +1014,7 @@ declare module "judas" {
     truncated:boolean;
   }
   export const physics: {
+    makeDynamic(ids: EntityId[]): boolean;
     overlapShape(shape:OverlapShape,pose:CastPose,limit?:number,filter?:QueryFilter):ShapeOverlapResult;
     /** Native fixed-orientation planar cast. A zero-radius circle is a point ray. Never queries spatial bodies. */
     cast2D(shape:Shape2D,pose:CastPose,direction:Vec3,maximum:number,filter?:QueryFilter):CastHit|null;

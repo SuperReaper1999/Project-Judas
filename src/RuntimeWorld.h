@@ -366,6 +366,8 @@ public:
     const SceneObject* RuntimeDefinition(EntityId id) const;
     bool SetRuntimeTransform(EntityId id,const SceneTransform& transform);
     // Authority changes retain the physical handle and retire the old command.
+    // Input order, same failure prefix as individual dynamic transitions.
+    bool MakeDynamic(const std::vector<EntityId>& ids,std::string& error);
     bool SetRuntimeMotionType(EntityId id,SceneBodyMotion motion,bool preserveVelocity,std::string& error);
     bool SetMaterialSlot(EntityId,unsigned,const MaterialSlot&);
     bool SetModelPartVisible(EntityId,const std::string&,bool);
@@ -658,6 +660,8 @@ public:
     void SetCompositionFingerprint(const std::string& hash) { m_baselineFingerprint=hash;m_composed=true; }
     bool IsComposed() const { return m_composed; }
 private:
+    bool ChangeMotion(EntityId,SceneBodyMotion,bool,std::string&,std::vector<EntityId>*);
+    void CompactPromotions(std::vector<EntityId>&);
     SceneTransform ResolveTransform(SceneObjectId,const SceneTransform&,float alpha,bool remotePresentation,
                                     const SceneObject* definition = nullptr) const;
     bool SetRuntimePlacement(EntityId,const SceneTransform&,bool includePrivate);

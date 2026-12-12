@@ -106,6 +106,48 @@ bool RuntimeWorld::SetRuntimePlacement(EntityId id,const SceneTransform& t,bool 
     return true;
 }
 bool RuntimeWorld::SetRuntimeMotionType(EntityId id,SceneBodyMotion motion,bool preserveVelocity,std::string& error){
+    return ChangeMotion(id,motion,preserveVelocity,error,nullptr);
+}
+
+bool RuntimeWorld::MakeDynamic(const std::vector<EntityId>& ids,std::string& error){
+    std::vector<EntityId> promoted;
+    promoted.reserve(ids.size());
+    // No script callback can observe the temporarily retained static records.
+    // Finish even on a rejected body so earlier successes remain consistent.
+    bool ok=true;
+    try {
+        for(auto id:ids){
+            if(!ChangeMotion(id,SceneBodyMotion::Dynamic,false,error,&promoted)){
+                ok=false;
+                break;
+            }
+        }
+    } catch (...) {
+        CompactPromotions(promoted);
+        throw;
+    }
+    CompactPromotions(promoted);
+    return ok;
+}
+
+void RuntimeWorld::CompactPromotions(std::vector<EntityId>& promoted){
+    if(promoted.empty())return;
+    std::sort(promoted.begin(),promoted.end());
+    const auto remove=[&](auto& records){
+        records.erase(std::remove_if(records.begin(),records.end(),[&](const auto& record){
+            return std::binary_search(promoted.begin(),promoted.end(),record.id);
+        }),records.end());
+    };
+    remove(m_staticBodies);
+    remove(m_staticRenderables);
+    remove(m_extraEntities);
+    for(size_t i=0;i<m_extraEntities.size();++i)
+        m_entityIndex.at(m_extraEntities[i].id).second=i;
+    m_entityIndexExtraSize=m_extraEntities.size();
+}
+
+bool RuntimeWorld::ChangeMotion(EntityId id,SceneBodyMotion motion,bool preserveVelocity,
+                                std::string& error,std::vector<EntityId>* promoted){
     const auto* definition=RuntimeDefinition(id);auto* record=FindEntity(id);auto body=RuntimeBody(id);
     if(!definition||!definition->body||!body.IsValid()){
         error="authority change requires a live ordinary rigid body";return false;
@@ -144,21 +186,24 @@ bool RuntimeWorld::SetRuntimeMotionType(EntityId id,SceneBodyMotion motion,bool 
         dv.compoundBoxes=settings.compoundBoxes;dv.scale=definition->transform.scale;dv.initialLinearVelocity=settings.initialLinearVelocity;
         retained.slot=m_dynamicBodies.size();retained.requiresFull=true;
         m_dynamicBodies.emplace_back(body,visual,pose.position,pose.rotation);m_dynamicVisuals.push_back(std::move(dv));
-        // FindEntity above refreshed both index ranges. Preserve authored
-        // order while repairing only the suffix shifted by this promotion.
-        // Rebuilding the entire map for every piece stalls mass releases.
         auto& location=m_entityIndex.at(id);
-        const auto removed=location.second;
-        m_extraEntities.erase(m_extraEntities.begin()+removed);
-        for(size_t i=removed;i<m_extraEntities.size();++i)
-            m_entityIndex.at(m_extraEntities[i].id).second=i;
+        // Redirect identity immediately. During a batch all remaining extra
+        // indices stay valid until the single stable compaction at the end.
         m_entities.push_back(std::move(retained));
+        if(promoted){
+            promoted->push_back(id);
+        }else{
+            const auto removed=location.second;
+            m_extraEntities.erase(m_extraEntities.begin()+removed);
+            for(size_t i=removed;i<m_extraEntities.size();++i)
+                m_entityIndex.at(m_extraEntities[i].id).second=i;
+            m_staticBodies.erase(std::remove_if(m_staticBodies.begin(),m_staticBodies.end(),[id](const auto& b){return b.id==id;}),m_staticBodies.end());
+            m_staticRenderables.erase(std::remove_if(m_staticRenderables.begin(),m_staticRenderables.end(),[id](const auto& r){return r.id==id;}),m_staticRenderables.end());
+        }
         location={false,m_entities.size()-1};
         m_entityIndexMainSize=m_entities.size();
         m_entityIndexExtraSize=m_extraEntities.size();
-        m_staticBodies.erase(std::remove_if(m_staticBodies.begin(),m_staticBodies.end(),[id](const auto& b){return b.id==id;}),m_staticBodies.end());
         m_entityCategories.at(id).staticPose = false;
-        m_staticRenderables.erase(std::remove_if(m_staticRenderables.begin(),m_staticRenderables.end(),[id](const auto& r){return r.id==id;}),m_staticRenderables.end());
         record=FindEntity(id);
     }
     m_scriptDefinitions.at(id).body->motion=motion;

@@ -80,6 +80,7 @@ export class Joint {
     }
 }
 export const physics = {
+    makeDynamic: ids => call("makeDynamic", ids),
     overlapShape: (shape, pose, limit = 32, filter = {}) => {
         const result = call("overlapShape", shape, pose, limit, filter);
         return {

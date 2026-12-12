@@ -42,6 +42,22 @@ false. Includes default to all, excludes to none; all required tags must match,
 any excluded tag rejects. Unknown names throw. Query masks are independent of
 physical body collision masks. Ignored missing bodies are skipped safely.
 
+## physics.makeDynamic(ids)
+
+Pass an array of up to 256 entity ID strings when a set of independent
+bodies should start moving together. For example, call
+`physics.makeDynamic(panels.map(panel => panel.id))` before setting
+the panels’ individual velocities. The call returns `true` on success,
+including for an empty array. It is unavailable during presentationUpdate.
+
+Judas reads the full array and validates the ID format before changing
+any body. It then applies the equivalent of `setMotionType("dynamic")`
+in input order, including repeated IDs, and compacts static records once.
+If a body is missing or cannot change authority, the call throws. Earlier
+successful changes remain in effect and later IDs are skipped. Use
+individual transitions when an intervening query or callback decides
+which body to change next, or when you need `preserveVelocity`.
+
 ## Batched nearest casts
 
 `raycastMany`, `sphereCastMany` and `capsuleCastMany` cross the JS/native bridge
