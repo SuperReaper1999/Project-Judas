@@ -229,6 +229,29 @@ unsupported forms at the source location.
   have their own restrictions below.
   A failed calculation leaves the previous state and velocity intact.
 
+#### Inherited fixed controllers and sprite animation
+
+Project exports support one level of inheritance from a default class
+imported from a registered sibling. The base must stand alone without
+other sibling dependencies or UI callbacks. Re-export its properties
+from the same file if it declares them. The derived constructor forwards
+its parameter to `super(context)` before adding distinct numeric state
+fields. The derived `fixedUpdate(dt)` begins with `super.fixedUpdate(dt)`.
+Both methods operate on the same instance in that order. The base and
+derived methods resolve imports separately. Neither may assign velocity
+directly in this form. Other overrides and arbitrary prototype chains
+are unsupported.
+
+See the [Sprite Animation Workshop player](../../projects/sprite_animation_workshop/Assets/game.js).
+The player reads the previous completed animation sample from
+`this.entity.spriteAnimation`. Check the snapshot before reading its
+`error`, `ready`, `clip`, `playing` or `finished` fields. Iterate its
+`events` with a const loop variable and read each event's `name`.
+Use `this.entity.sprite.flipX` for facing. The supported playback write
+is a statement with all four fields, for example
+`this.entity.setSpriteAnimation({clip:'idle',time:0,playing:true,loop:true})`.
+Sheet replacement, arbitrary event data and partial options are unsupported.
+
 #### Frame input and camera presentation
 
 Classes without UI handlers can also define `update(dt)` and
@@ -432,7 +455,7 @@ includeLayers matches nothing.
 
 Test the local hit for truth before reading `entity`, `point`, `normal`,
 `distance`, `fraction` or `initialOverlap`. A miss has no readable fields.
-For planar capsule sweeps, use a literal shape and a unit-scale entity
+For planar circle and capsule sweeps, use a literal shape and a unit-scale entity
 transform. The same filter options apply.
 
 ```js
@@ -441,6 +464,8 @@ const hit = physics.cast2D({kind:'capsule', radius:body.radius, halfHeight},
 const ground = hit && hit.entity ? hit.entity.pointVelocity(hit.point) : {x:0,y:0,z:0};
 ```
 
+For a circle use `{kind:'circle', radius:.2}`. A live dynamic hit entity
+can receive `hit.entity.applyImpulse(vector)` in a fixed callback.
 The native player uses the engine's planar collider validation and
 `CastPlanar` query. The distance must be finite and between 0 and 1000000.
 Other planar shapes, batch calls and dynamic option objects remain unsupported.
@@ -534,6 +559,10 @@ pointer capture writes, `scenes.reload()` and `ui.quit()`. Use strict comparison
 against literal event document, element or type names. UI helpers take zero
 arguments or one boolean. UI classes support flat boolean state.
 Numeric frame counters and elapsed time can share state with fixedUpdate.
+An `update` callback that looks up UI documents uses the UI subset at the
+variable frame phase. It can share state with `onTriggerEnter` and append
+safe integer state fields to text labels. Block-local document handles and
+status records expire at the end of their block.
 Only the UI subset is available in start and restore on a class with UI methods.
 
 General label expressions, richer event payloads, dynamic document loading,
@@ -575,8 +604,9 @@ A gameplay class can implement `onTriggerEnter(event)` with ordinary
 instance state. Compare `event.other?.body2D?.kind` with a literal string
 using strict equality or inequality. Missing entities and non-planar bodies
 do not match. The callback runs on sensor entry, in script slot order.
-Input reads inside the callback, trigger stay and exit, and combining
-trigger and UI methods in the same class remain unsupported.
+After checking the kind, a trigger handler can read
+`event.other.body2D.lockRotation`. Trigger stay and exit and input reads
+inside the trigger callback remain unsupported.
 
 Assign `this.entity.renderVisible` to show or hide the owner. Visibility
 does not disable its sensor. Use a saved state flag when an effect should
@@ -611,7 +641,7 @@ when their slots are removed or restored. The simulation drains up to
 The contact signal subset excludes stay and exit callbacks, general listeners,
 vector consumption, UI signals and subscription tokens.
 
-Nested imports, cycles, default class imports, other engine services and module
+Nested imports, cycles, other default class imports, other engine services and module
 side effects are unsupported. Single-file builds track helpers via a
 compiler dependency file. Project builds rescan the registry. The player validates the entry and all helper
 bytes against the embedded manifest before starting any slots.

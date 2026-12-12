@@ -4,7 +4,7 @@ import {saveRequest} from './native_saves.mjs';
 // reach the C++ source. Keep handles per instance and out of saved state.
 export function lowerUI(ts, methods, layout, literal, check) {
     const K = ts.SyntaxKind;
-    const phases = new Map([['start','Start'],['restore','Restore'],['uiUpdate','Update'],
+    const phases = new Map([['start','Start'],['restore','Restore'],['uiUpdate','Update'],['update','Frame'],
         ['onUI','Event'],['destroy','Destroy']]);
     const flags = new Map([['visible','Visible'],['enabled','Enabled'],['modal','Modal']]);
     const prop = e => ts.isPropertyAccessExpression(e) && !e.questionDotToken;
@@ -21,7 +21,7 @@ export function lowerUI(ts, methods, layout, literal, check) {
         called.add(name);
         active.add(name);
         const index = serial++;
-        const event = name === 'onUI', frame = name === 'uiUpdate';
+        const event = name === 'onUI', frame = name === 'uiUpdate' || name === 'update';
         const param = fn.parameters[0];
         check(fn, fn.parameters.length <= 1 && (!param || (ts.isIdentifier(param.name) &&
             !param.initializer && !param.dotDotDotToken && !layout.imports.has(param.name.text))) &&
@@ -44,6 +44,8 @@ export function lowerUI(ts, methods, layout, literal, check) {
             return 'ui.status(' + token(e.arguments[0]) + ')';
         }
         function text(e) {
+            if (state(e) && !layout.booleans.has(state(e)) && !layout.requests.has(state(e)))
+                return 'integerText(' + token(e) + ')';
             const counter = counterRead(ts,e,layout,check,literal);
             if (counter) return 'std::to_string(ui.counter(' + counter + '))';
             if (ts.isParenthesizedExpression(e)) return text(e.expression);
@@ -142,7 +144,14 @@ export function lowerUI(ts, methods, layout, literal, check) {
             check(e,false,'unsupported UI call or assignment');
         }
         function statement(s, top = false) {
-            if (ts.isBlock(s)) return '{\n' + s.statements.map(x => statement(x,s === fn.body)).join('\n') + '\n}';
+            if (ts.isBlock(s)) {
+                const visible = [locals,results,tokens].map(m => new Set(m.keys()));
+                const body = s.statements.map(x => statement(x,true)).join('\n');
+                [locals,results,tokens].forEach((map,i) => {
+                    for (const key of map.keys()) if (!visible[i].has(key)) map.delete(key);
+                });
+                return '{\n' + body + '\n}';
+            }
             if (ts.isIfStatement(s)) return 'if (' + condition(s.expression) + ') {' + statement(s.thenStatement) + '}' +
                 (s.elseStatement ? ' else {' + statement(s.elseStatement) + '}' : '');
             if (ts.isReturnStatement(s) && !s.expression) return 'return;';
@@ -177,7 +186,7 @@ export function lowerUI(ts, methods, layout, literal, check) {
     for (const [name,phase] of phases)
         if (methods.has(name)) body.push('if (phase == UIPhase::' + phase + ') { ' + method(name) + ' }');
     for (const [key,fn] of methods)
-        check(fn,called.has(key) || key === 'constructor' || key === 'fixedUpdate','unsupported UI class member ' + key);
+        check(fn,called.has(key) || key === 'constructor' || key === 'fixedUpdate' || key === 'onTriggerEnter','unsupported UI class member ' + key);
     return 'static void runUI([[maybe_unused]] UIContext &ui, UIPhase phase, [[maybe_unused]] State &state, [[maybe_unused]] UIFields &fields) {\n' +
         body.join('\n') + '\n}';
 }

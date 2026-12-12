@@ -6,7 +6,7 @@
 #include <optional>
 
 namespace JudasFixed {
-enum class UIPhase { Start, Restore, Update, Event, Destroy };
+enum class UIPhase { Start, Restore, Update, Event, Destroy, Frame };
 enum class DocumentFlag { Visible, Enabled, Modal };
 // Detached strings, never references into the service's bounded request log.
 struct SaveResult {

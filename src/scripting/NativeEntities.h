@@ -3,6 +3,7 @@
 #include <vector>
 #include <initializer_list>
 #include <stdexcept>
+#include <string>
 
 namespace JudasFixed {
 enum class Component { wheel, powertrain };
@@ -43,7 +44,21 @@ struct PlanarSnapshot {
         return *this;
     }
 };
+struct AnimationSnapshot {
+    bool present = false, ready = false, playing = false, finished = false;
+    std::string clip, error;
+    std::vector<std::string> events;
+    const AnimationSnapshot &require() const {
+        if (!present) throw Retry{};
+        return *this;
+    }
+};
 struct EntityQueries {
+    virtual AnimationSnapshot animation(uint64_t owner) const = 0;
+    virtual bool flippedX(uint64_t owner) const = 0;
+    virtual void play(uint64_t owner, std::string_view clip, double time, bool playing, bool loop) const = 0;
+    virtual QueryHit castCircle2D(double radius, RigidTransform transform, Vector direction,
+                                  double maximum, QueryFilter filter) const = 0;
 #include "NativeBodyAccess.inc"
     virtual QueryHit cast(bool sphere, Vector origin, double radius, Vector direction,
                           double maximum, QueryFilter filter) const = 0;

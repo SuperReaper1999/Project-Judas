@@ -16,6 +16,10 @@ inline double finiteValue(double x) {
     if (!std::isfinite(x)) throw Retry{};
     return x;
 }
+inline std::string integerText(double value) {
+    if (std::abs(finiteValue(value)) > 9007199254740991. || std::trunc(value) != value) throw Retry{};
+    return std::to_string(static_cast<int64_t>(value));
+}
 template <size_t N> struct NumericRow {
     std::array<double, N> values{};
     double size() const { return double(values.size()); }
@@ -120,6 +124,7 @@ struct Program {
     FrameCallback frame = nullptr, present = nullptr;
     bool clearViewOnDestroy = false;
     FrameCallback triggerEnter = nullptr;
+    bool frameUI = false;
     bool needsBody() const { return start || writesVelocity || readsVelocity; }
     State defaults() const {
         State result;
@@ -206,7 +211,7 @@ class Instance {
             if (restoredUI) phase = UIPhase::Restore;
         }
         program.ui(context, phase, state, handles);
-        if (trace && phase != UIPhase::Update && phase != UIPhase::Event)
+        if (trace && phase != UIPhase::Update && phase != UIPhase::Frame && phase != UIPhase::Event)
             std::fprintf(stderr, "NativeUI owner=%llu phase=%s\n", (unsigned long long)body(),
                          phase == UIPhase::Start ? "start" : phase == UIPhase::Restore ? "restore" : "destroy");
     }

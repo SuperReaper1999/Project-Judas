@@ -57,13 +57,15 @@ export function spatialCall(ts, call, resolve, scalar, literal, check) {
             params.set(field.name.text,field.initializer ?? field.name);
         }
         const kind = params.get('kind');
-        check(shape,kind && ts.isStringLiteral(kind) && kind.text === 'capsule' && params.size === 3 &&
+        const circle = kind && ts.isStringLiteral(kind) && kind.text === 'circle';
+        check(shape,circle ? params.size === 2 && params.has('radius') :
+            kind && ts.isStringLiteral(kind) && kind.text === 'capsule' && params.size === 3 &&
             params.has('radius') && params.has('halfHeight'),'expected cast2D capsule with radius and halfHeight');
         const pose = resolve(args[1]);
         check(args[1],pose?.type === 'RigidTransform','expected entity transform for cast2D');
-        const values = [scalar(params.get('radius')),scalar(params.get('halfHeight')),pose.id,
+        const values = [scalar(params.get('radius')),...(circle ? [] : [scalar(params.get('halfHeight'))]),pose.id,
             vector(args[2]),scalar(args[3]),'QueryFilter{' + options.join(', ') + '}'];
-        return {type:'QueryHit',id:'queries(motion).castCapsule2D(' + values.join(', ') + ')'};
+        return {type:'QueryHit',id:'queries(motion).' + (circle ? 'castCircle2D(' : 'castCapsule2D(') + values.join(', ') + ')'};
     }
     const values = [sphere,vector(args[0]),sphere ? scalar(args[1]) : '0.0',
         vector(args[n-2]),scalar(args[n-1]),'QueryFilter{' + options.join(', ') + '}'];

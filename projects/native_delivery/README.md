@@ -409,3 +409,19 @@ post-load physics comparison against uninterrupted play reports the
 largest per-axis position delta over 25 frames and checks it stays below
 1 mm. The two players must still agree exactly on every restored frame.
 This does not test transferring saves between runtimes.
+
+### Whole-project Sprite Animation Workshop replay
+
+Export `projects/sprite_animation_workshop/Sprite_Animation_Workshop.judasproj`
+unchanged with both players. Audit the native link before restoring the
+ordinary build. Run from the repository root with a fresh evidence folder.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 projects/native_delivery/Tests/prove_sprites.py "$EVIDENCE" "$NATIVE/PlayVulkan.sh" "$MIXED/PlayVulkan.sh"
+```
+
+The replay checks scene, script and sprite sheet identity, movement,
+a timed event that moves the practice crate, all three scenes, and a
+fresh-process restore of the game's own save. Native trace assertions
+check the inherited state counters. The two runs use separate save roots
+and compare every recorded row and nine screenshots.

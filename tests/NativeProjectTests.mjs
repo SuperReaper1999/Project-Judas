@@ -357,6 +357,27 @@ int main() {
         assert.throws(compile,/extra\.js:\d+:\d+: native-only:/);
     }
     console.log('PASS variable and presentation callbacks, phase restrictions and strict camera diagnostics');
+    const workshop = path.join(root,'projects/sprite_animation_workshop/Assets');
+    const player = fs.readFileSync(path.join(workshop,'game.js'),'utf8');
+    const base = path.join(assets,'player-motion.js');
+    for (const ext of ['','.judasmeta']) fs.copyFileSync(path.join(workshop,'player-motion.js'+ext),base+ext);
+    fs.writeFileSync(extra,player);
+    assert.match(compile(),/castCircle2D/);
+    for (const [from,to] of [
+        ['super(context)','super(other)'], ['super.fixedUpdate(dt)','super.fixedUpdate(0)'],
+        ['extends Motion','extends Missing'], ['this.state.strikes=0','this.state.grounded=0'],
+        ['event.name','event.unknown'], ['a.events','a.triggers'], ['a.ready','a.unknown'],
+        ['radius:.2','radius:.2,halfHeight:.1'], ['time:0','speed:0'],
+        ['this.entity.sprite.flipX','this.entity.sprite.flipY']
+    ]) {
+        assert.ok(player.includes(from));
+        fs.writeFileSync(extra,player.replace(from,to));
+        assert.throws(compile,/extra\.js:\d+:\d+: native-only:/);
+    }
+    fs.unlinkSync(base+'.judasmeta');
+    fs.writeFileSync(extra,player);
+    assert.throws(compile,/expected registered non-derived base/);
+    console.log('PASS class resolution, super forwarding, state, animation and circle diagnostics');
     fs.copyFileSync(path.join(assets, 'guide.js'), extra); // same class name, different asset ID
     const expanded = compile();
     assert.equal(expanded.match(/static const Program program\{/g)?.length, 7);

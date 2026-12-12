@@ -300,7 +300,7 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
         const auto it = m->standalone.find(key);
         if (it == m->standalone.end()) continue;
         const auto &program = it->second.definition();
-        if (program.frame) m->frameOrder.push_back(key);
+        if (program.frame || program.frameUI) m->frameOrder.push_back(key);
         if (program.present) m->presentationOrder.push_back(key);
     }
     m->dirty = false;
@@ -386,10 +386,21 @@ class WorldQueries final : public JudasFixed::EntityQueries {
     }
     JudasFixed::QueryHit castCapsule2D(double radius, double halfHeight, JudasFixed::RigidTransform transform,
                                        Vector direction, double maximum, JudasFixed::QueryFilter options) const override {
+        return planarCast(PlanarCapsule(radius,halfHeight),transform,direction,maximum,options);
+    }
+    JudasFixed::QueryHit castCircle2D(double radius, JudasFixed::RigidTransform transform,
+                                      Vector direction, double maximum, JudasFixed::QueryFilter options) const override {
+        PlanarCollider shape{PlanarKind::Circle, {{0,0}}, radius, false};
+        std::string error;
+        if (!ValidatePlanar(shape,error,true)) throw std::runtime_error("native-only: cast2D: " + error);
+        return planarCast(std::make_shared<const PlanarCollider>(shape),transform,direction,maximum,options);
+    }
+    JudasFixed::QueryHit planarCast(std::shared_ptr<const PlanarCollider> collider, JudasFixed::RigidTransform transform,
+                                     Vector direction, double maximum, JudasFixed::QueryFilter options) const {
         if (!transform.unitScale || !std::isfinite(maximum) || maximum < 0 || maximum > 1e6)
             throw std::runtime_error("native-only: cast2D requires unit scale and distance in [0, 1000000]");
         const auto t = pose(transform);
-        const auto shape = Shape::Planar(PlanarCapsule(radius,halfHeight));
+        const auto shape = Shape::Planar(collider);
         return castResult(world.Physics().CastPlanar(shape,{t.position,t.rotation},narrow(direction),
                                                     float(maximum),queryFilter(options)));
     }
@@ -412,6 +423,46 @@ class WorldQueries final : public JudasFixed::EntityQueries {
     }
     void setVisible(uint64_t owner, bool visible) const override {
         world.SetRenderVisible(owner,true,visible);
+    }
+    JudasFixed::AnimationSnapshot animation(uint64_t owner) const override {
+        JudasFixed::AnimationSnapshot result;
+        const auto *def = world.RuntimeDefinition(owner);
+        if (!def || !def->render || def->render->shape != SceneShape::Sprite || !def->render->spritePlayback)
+            return result;
+        const auto &playback = *def->render->spritePlayback;
+        result.present = true;
+        result.clip = playback.clip;
+        result.playing = playback.playing;
+        auto *resources = world.Resources();
+        auto sheet = resources ? resources->GetSpriteSheet(playback.sheet,result.error) : nullptr;
+        auto sample = def->render->sprite;
+        result.ready = sheet && SampleSpriteFrame(*sheet,playback,sample,result.error);
+        if (const auto *step = world.SpriteAnimationObservation(owner)) {
+            result.finished = step->finished;
+            if (!step->error.empty()) result.error = step->error;
+            for (const auto &hit : step->events) result.events.push_back(hit.event.name);
+        }
+        if (result.error == "loading") result.error.clear();
+        return result;
+    }
+    bool flippedX(uint64_t owner) const override {
+        const auto *def = world.RuntimeDefinition(owner);
+        if (!def || !def->render || def->render->shape != SceneShape::Sprite) throw JudasFixed::Retry{};
+        return def->render->sprite.flipX;
+    }
+    void play(uint64_t owner, std::string_view clip, double time, bool playing, bool loop) const override {
+        const auto *def = world.RuntimeDefinition(owner);
+        if (!def || !def->render || def->render->shape != SceneShape::Sprite) return;
+        auto playback = def->render->spritePlayback.value_or(SpritePlayback{});
+        playback.clip = std::string(clip);
+        playback.time = time;
+        playback.playing = playing;
+        playback.loop = loop;
+        std::string error;
+        if (!ValidSpritePlayback(playback) || !world.SetSpritePlayback(owner,playback,error))
+            throw std::runtime_error("native-only: invalid sprite playback " + error);
+        if (std::getenv("JUDAS_TRACE_FIXED"))
+            std::fprintf(stderr,"NativeSprite owner=%llu clip=%s\n",(unsigned long long)owner,playback.clip.c_str());
     }
     void flipSpriteX(uint64_t id, bool flip) const override {
         const auto *def = world.RuntimeDefinition(id);
@@ -629,6 +680,11 @@ void ScriptSystem::Impl::runFrame(const InputSystem *input, float dt, float alph
         auto &machine = it->second;
         const auto &program = machine.definition();
         const auto callback = presentation ? program.present : program.frame;
+        if (!presentation && program.frameUI) {
+            PlayerUI ui(*world,input,dt);
+            machine.dispatch(ui, UIPhase::Start);
+            machine.dispatch(ui, UIPhase::Frame);
+        }
         if (!callback) continue;
         const auto *def = world->RuntimeDefinition(key.first);
         if (!def) continue;
