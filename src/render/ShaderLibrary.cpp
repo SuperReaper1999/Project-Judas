@@ -191,6 +191,20 @@ float ShadowComparison(sampler2DArray depthMaps, int layer, int slot, ivec2 pixe
     return receiver-bias<=stored?1.0:0.0;
 }
 
+#if __VERSION__ >= 400 && !defined(GL_ES)
+// Compare one column of the 4x4 filter at the four receiver depths.
+// Preserve the scalar tap order when accumulating fractional weights.
+void ShadowColumn(inout float lit, vec4 depths, float dx, vec4 dy, float z,
+                  vec2 slope, float bias, float wx, vec4 wy) {
+    vec4 receiver = z + (slope.x*dx + slope.y*dy);
+    vec4 taps = (wx*wy)*vec4(lessThanEqual(receiver-bias,depths));
+    lit += taps.x;
+    lit += taps.y;
+    lit += taps.z;
+    lit += taps.w;
+}
+#endif
+
 // A sloped receiver has a different depth at each shadow texel. Correct that
 // depth across the PCF footprint instead of hiding acne with more bias.
 float ComputeShadowFromChart(sampler2DArray depthMaps, int layer, int slot, vec3 worldPosition, float ndotl) {
@@ -232,6 +246,27 @@ float ComputeShadowFromChart(sampler2DArray depthMaps, int layer, int slot, vec3
         }
         return lit;
     }
+#if __VERSION__ >= 400 && !defined(GL_ES)
+    if (!samplingPointShadow) {
+        // Gather at the corner shared by each group of four texels.
+        // Array samplers clamp to edge, so clamp the receiver plane too.
+        vec2 corner = vec2(center);
+        vec4 a = textureGather(depthMaps,vec3(corner/vec2(size),float(layer)));
+        vec4 b = textureGather(depthMaps,vec3((corner+vec2(0,2))/vec2(size),float(layer)));
+        vec4 c = textureGather(depthMaps,vec3((corner+vec2(2,0))/vec2(size),float(layer)));
+        vec4 d = textureGather(depthMaps,vec3((corner+vec2(2,2))/vec2(size),float(layer)));
+        vec4 offsets = vec4(-1,0,1,2);
+        vec4 du = (clamp(corner.x+offsets,0.0,float(size.x-1))+0.5)/float(size.x)-projected.x;
+        vec4 dv = (clamp(corner.y+offsets,0.0,float(size.y-1))+0.5)/float(size.y)-projected.y;
+        vec4 wy = vec4(1.0-phase.y,1.0,1.0,phase.y);
+        // Gather wx is the left column bottom to top, zy the right.
+        ShadowColumn(lit,vec4(a.wx,b.wx),du.x,dv,projected.z,slope,bias,1.0-phase.x,wy);
+        ShadowColumn(lit,vec4(a.zy,b.zy),du.y,dv,projected.z,slope,bias,1.0,wy);
+        ShadowColumn(lit,vec4(c.wx,d.wx),du.z,dv,projected.z,slope,bias,1.0,wy);
+        ShadowColumn(lit,vec4(c.zy,d.zy),du.w,dv,projected.z,slope,bias,phase.x,wy);
+        return lit/9.0;
+    }
+#endif
     for(int x=-1;x<=2;++x){
         float wx=x==-1?1.0-phase.x:(x==2?phase.x:1.0);
         for(int y=-1;y<=2;++y){

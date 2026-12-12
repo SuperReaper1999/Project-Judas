@@ -59,22 +59,17 @@ glm::mat4 LightMatrix(float projective) {
 } // namespace
 
 int main() {
-    std::setvbuf(stdout, nullptr, _IOLBF, 0);
-    try {
+    const auto exercise = [](const std::string& version) {
         const auto function = ProductionFunction();
-        EngineHost host;
-        std::string error;
-        if (!host.Init("Shadow sampling contracts", kSize, kSize, false, error))
-            throw std::runtime_error(error);
-
-        const auto vertex = Compile(GL_VERTEX_SHADER, R"GLSL(#version 330 core
+        std::printf("Testing %s", version.c_str());
+        const auto vertex = Compile(GL_VERTEX_SHADER, version + R"GLSL(
 out vec2 uv;
 void main() {
     vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
     uv = p * .5 + .5;
     gl_Position = vec4(p, 0, 1);
 })GLSL");
-        const auto fragment = Compile(GL_FRAGMENT_SHADER, std::string(R"GLSL(#version 330 core
+        const auto fragment = Compile(GL_FRAGMENT_SHADER, version + R"GLSL(
 uniform sampler2DArray uShadowMaps;
 uniform mat4 uLightSpaceMatrix[54];
 uniform int uFastShadows;
@@ -85,7 +80,8 @@ uniform int requestedSlot;
 in vec2 uv;
 out vec4 color;
 vec3 shadowWorldDx, shadowWorldDy;
-)GLSL") + function + R"GLSL(
+bool samplingPointShadow = false;
+)GLSL" + function + R"GLSL(
 void main() {
     vec2 xy = uv * 2.0 - 1.0;
     vec3 p = fixedPoint ? point : vec3(xy, dot(plane.xy, xy) + plane.z);
@@ -294,6 +290,20 @@ void main() {
         Check(fastCornerError < 1e-4f, "fast shadow filter matches a one-texel analytic footprint");
         glUniform1i(uniform("uFastShadows"), 0);
 
+        // Only the corner texel is lit. At the chart boundary its clamped
+        // extension covers 2.5 of 3 texels on each axis, including both taps
+        // beyond the edge. Exercise every gather orientation.
+        for (const int x : {0, kSize - 1}) {
+            for (const int y : {0, kSize - 1}) {
+                std::fill(atlas.begin(), atlas.end(), .25f);
+                atlas[y*kSize+x] = .75f;
+                upload();
+                glUniform3f(uniform("point"), x ? 1.f : -1.f, y ? 1.f : -1.f, 0);
+                draw();
+                Check(std::abs(pixels[0] - 6.25f/9.f) < 1e-4f, "chart corner clamps every filter tap");
+            }
+        }
+
         // Nine was the old atlas limit. It is now a valid chart, so exercise
         // both it and the last V2 chart against real depth before testing the
         // first out-of-range index. Out-of-bounds uniform reads are undefined
@@ -325,6 +335,16 @@ void main() {
         glDeleteTextures(1, &depths);
         glDeleteVertexArrays(1, &vao);
         glDeleteProgram(program);
+    };
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);
+    try {
+        EngineHost host;
+        std::string error;
+        if (!host.Init("Shadow sampling contracts", kSize, kSize, false, error))
+            throw std::runtime_error(error);
+
+        exercise("#version 330 core\n");
+        if (host.GraphicsCaps().modernTier) exercise("#version 450 core\n");
         host.Shutdown();
         std::printf("SUMMARY %u checks %u failures\n", checks, failures);
         return failures ? 1 : 0;

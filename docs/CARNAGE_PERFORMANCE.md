@@ -371,3 +371,55 @@ clock progression averaged 75.25 FPS over rows 120–448, with 13.29 / 14.48 /
 14.89 / 15.51 ms p50 / p95 / p99 / max, zero misses, 262 simulation steps
 and 1,198,976 KiB peak child RSS. This run released 15 pieces. It lacks
 discarded-time telemetry and covers different ticks from the fixed series.
+
+## 12 December 2026 • desktop soft-shadow filtering
+
+The soft filter now gathers the same 16 depths with four texture operations
+and compares one column at a time. This reduces work while shading receivers
+in the opaque pass. It does not reduce the number or size of shadow maps.
+The fast filter, point shadows and portable shader path retain scalar taps.
+
+Same GTX 970, 580.196.07, X11, uncapped 1080p diagnostic Impact.sh route as
+the static residency test. Keep the tank proxies and allocation fix in both
+players. Force 1/60 s per rendered frame with the same script through 450
+frames. Compare profile-off stdout intervals 120–448 with 329 steps per run.
+Vulkan then OpenGL in A/B/B/A order. One final screenshot outside each window.
+A is the previous allocator candidate (263ce00a). B uses the same objects
+with the d347b8f8-based shader change, diagnostic player SHA-256
+`d47aff070e5b5fceca647d31d9926b4b747738e5bd5554f09ad7d663c12ff4d0`.
+
+| API and run | FPS | p50 / p95 / p99 / max ms | >16.67 ms | Collapse FPS | Peak RSS KiB |
+|---|---:|---|---:|---:|---:|
+| Vulkan A1 | 74.2 | 13.50 / 14.81 / 15.46 / 16.32 | 0 | 71.19 | 1189772 |
+| Vulkan B1 | 76.4 | 13.21 / 14.38 / 14.72 / 15.27 | 0 | 75.87 | 1203688 |
+| Vulkan B2 | 77.48 | 12.89 / 14.12 / 14.90 / 15.74 | 0 | 75.9 | 1190040 |
+| Vulkan A2 | 73.34 | 13.75 / 14.96 / 15.45 / 15.86 | 0 | 70.08 | 1197884 |
+| OpenGL A1 | 67.91 | 14.65 / 16.35 / 17.22 / 17.94 | 11 | 64.29 | 998916 |
+| OpenGL B1 | 69.86 | 14.26 / 15.48 / 15.87 / 16.59 | 0 | 68.12 | 1011728 |
+| OpenGL B2 | 69.63 | 14.26 / 15.82 / 16.19 / 16.56 | 0 | 67.31 | 1012072 |
+| OpenGL A2 | 67.94 | 14.69 / 16.25 / 16.72 / 17.34 | 7 | 64.56 | 1001304 |
+
+In separate depth-4 traces over frames 153–259 the simulation steps, contact
+and sweep counts, geometry counts and vehicle poses agreed. All steps were
+retained with no profiler losses. The first loop-based gather trial gave
+mixed results on Vulkan (approach opaque median 9.86 to 10.35 ms, collapse
+10.78 to 10.58 ms). The column version still cost 10.34 ms on approach,
+but improved the Vulkan collapse median to 9.90 ms. GL collapse went from
+12.62 to 12.44 ms. GPU times are inclusive and vary with scheduling.
+The profile-off paired runs above are the whole-frame comparison.
+
+Same-API final screenshots matched byte for byte in all paired runs. The
+shader library, render pass state, shadow cache and production sampling
+tests passed 442 checks across both backends with zero Vulkan validation
+messages. Sampling controls covered both shader versions, sloped receivers,
+edges, corners and clamped chart boundaries. Mobile, WebGL and other desktop
+GPUs were not measured. Local evidence lives in build/carnage23/filter.
+
+The normal FilterPreview player
+`3f38bd089d09a9510a016160b760e3f71984d3e092f28938508553d34795bed3`
+ran through PlayVulkan.sh and Impact.sh. The fixed route matched 450 rows,
+29 JS events and all seven previous Vulkan captures. The separate natural
+clock 1080p run averaged 76.85 FPS over 329 intervals (13.17 / 14.25 /
+14.72 / 15.17 ms p50 / p95 / p99 / max, zero misses, 257 steps, 15 releases,
+1,214,204 KiB peak child RSS). Discarded time is unavailable in lean output.
+No sustained 120 FPS or human qualification is claimed.
