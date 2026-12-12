@@ -736,3 +736,91 @@ that the map affects the image. No other GPU, mobile, web, sustained
 120 FPS or human qualification. Local evidence in build/carnage23/surface
 includes test.py, bench.sh, stats, verified, report, compressed profiles,
 the per-run input scripts and the visual comparisons.
+
+## 12 December 2026 • directional shadow redraws
+
+Based on faa521d2, same 1080p ImpactTank drive, proxies and lighting,
+Ryzen 5 5600, GTX 970 driver 580.196.07, X11, uncapped Vulkan immediate
+and GL interval zero. A diagnostic build recorded the old cache decision
+and compared exact projection and visible caster bytes independently.
+Each row covers 329 forced 1/60 s steps (script frames 120–448).
+The first mismatch is the reason reported by the original cache.
+
+| Cascade | Changed projection | Stable projection, changed content | Hits |
+|---|---:|---:|---:|
+| Near | 321 | 8 | 0 |
+| Middle | 304 | 25 | 0 |
+| Far | 174 | 155 | 0 |
+
+The sun direction never changed. Camera movement changed the snapped
+projection. Both tank parts changed key every frame in all three charts.
+The shadow proxy bounds are conservative, so this measures key inclusion,
+not a count of pixels touched. Before release, frames 120–209 already had
+10 middle and 51 far misses on stationary projections. The near projection
+changed on all 90 frames. Reusing old depth by age would be unsafe.
+
+A second probe using the original cache logic and the 15 exact release
+IDs (player `34916e3bfd96594a029283e716d6444cafac7982b6a201b35346b2df34d826c4`)
+found nine stable far projections before release where only the tank group
+changed. At 210–259 the released group changed in every middle and far
+key and no near keys. Over 210–448 it changed on all 127 stable-projection
+misses alongside the tank and other casters. These causes overlap.
+
+The existing compact path was gated on terrain. Large ordinary worlds now
+check moving tokens before serializing static keys. This never grants a hit
+without the full existing checks. Rigid shadow vertices skip the identity
+skin multiply. Opaque non-grid fragments skip cutout UV calculations.
+The moving tank still requires all three maps. One extra near redraw occurred
+on warmup frame 30 (17 draws, 176,070 triangles) before exact reuse resumed.
+
+Compared against the preceding SurfacePreview fixed traces over frames
+153–259. Vulkan median CPU shadow planning dropped from 1.423 to 0.919 ms
+with the cache change alone and 0.915 with both changes. GL dropped from
+1.564 to 1.213 with both. The Vulkan planning p99 went from 1.601 to 1.042
+ms, GL from 1.780 to 1.812. Per-chart GPU medians in ms:
+
+| Backend | Near before / after | Middle before / after | Far before / after |
+|---|---|---|---|
+| Vulkan | 0.393 / 0.360 | 0.718 / 0.698 | 1.134 / 1.117 |
+| OpenGL | 0.391 / 0.371 | 0.646 / 0.637 | 1.028 / 1.031 |
+
+The small GPU differences are not a general GPU speedup. Trace windows
+matched ticks, contacts, sweeps, draw, instance, triangle and shadow counts
+with no discarded time or profiler losses. The baseline diagnostic player
+was `e279d79954a022d4e0ef471543283e1f4665b12b605b448cb46223f28c68fc84`,
+the cache-only trial `57ffd20dd6b04da63996070049370196ebc271c6e3430c0caad6f02e4f0f4cad`
+and the combined trial `6b302222b53cc22d3fcbafa136390e4385b3d468be089fc43ef9bccd27d2761a`.
+
+Actual player A (SurfacePreview)
+`580cee2cab4b2b550780a47932628bbbfee8751329578197f14d37b38c1847f2`
+and B (CascadePreview)
+`e9139d328b6bd396c68c070ad33c45fdd2ed3855ab379d4e4275b16424e83872`.
+PlayVulkan.sh and OpenGL Impact.sh, same 450-frame launcher script and 15
+releases, profiling off, natural clock stdout intervals 120–448. These
+are whole-frame proxies, not GPU timings. Step counts differ, so compare
+the fixed traces for identical simulation work. No discarded-time counter
+is available in these lean runs. Storage guard active throughout.
+
+| Run | FPS | p50 / p95 / p99 / max ms | Misses | Steps | Peak child RSS KiB |
+|---|---:|---|---:|---:|---:|
+| Vulkan A1 | 106.00 | 9.48 / 10.42 / 11.20 / 14.38 | 0 | 187 | 1197504 |
+| Vulkan B1 | 111.47 | 8.84 / 9.87 / 10.33 / 12.97 | 0 | 177 | 1206816 |
+| Vulkan B2 | 112.42 | 8.71 / 9.92 / 10.29 / 14.59 | 0 | 176 | 1189196 |
+| Vulkan A2 | 109.79 | 9.00 / 9.97 / 10.17 / 13.68 | 0 | 180 | 1193724 |
+| OpenGL A1 | 100.94 | 10.00 / 10.82 / 11.48 / 14.64 | 0 | 195 | 1010516 |
+| OpenGL B1 | 106.08 | 9.27 / 10.47 / 10.55 / 13.85 | 0 | 186 | 1073796 |
+| OpenGL B2 | 104.27 | 9.38 / 10.52 / 10.83 / 14.44 | 0 | 190 | 1019376 |
+| OpenGL A2 | 105.64 | 9.31 / 10.44 / 10.62 / 13.55 | 0 | 187 | 1016068 |
+
+Launcher p99 improved against the first controls but the second controls
+were faster. Vulkan A2 beat both candidate p99 values and GL A2 fell
+between them. CPU planning is the repeatable target of this change.
+These runs do not establish lower tail latency or sustained 120 FPS.
+
+Seven fixed images per backend at frames 165, 209, 210, 235, 259, 350 and
+440 matched SurfacePreview byte for byte. Each run matched all 450 telemetry
+rows and 29 script events. The renderer, shader, pass state, sampling and
+cache suites passed 592 checks with zero Vulkan validation messages.
+The large-world fixture covers stationary reuse, motion and settling against
+a forced redraw. Local evidence in build/carnage23/cascades includes
+causes.py, cost.py, report.py, per-run inputs, fixed traces and captures.

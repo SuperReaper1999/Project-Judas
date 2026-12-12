@@ -71,6 +71,14 @@ building a caster key. A continuously moving caster can similarly make its
 own chart ineligible before static keys are serialized. An exact observation
 after motion stops re-establishes reuse.
 
+Ordinary runtime worlds with at least 256 static renderables and a dynamic
+body also use the compact caster tokens and directional motion check. The
+threshold limits the extra bookkeeping in smaller scenes. A different
+moving prefix skips the static comparison and forces a real redraw. An
+unchanged prefix alone never authorizes a hit. The first stationary frame
+may need to draw again to publish the full key. This does not change map
+resolution, camera snapping, cascade count or filtering.
+
 Within a presentation sample, cascades also share cooked streaming bounds
 and ready mesh material bindings. Each cascade still evaluates visibility,
 requests its visible resources and chooses its LOD. A resource revision

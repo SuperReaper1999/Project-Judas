@@ -566,8 +566,13 @@ uniform mat4 uLightViewProj;
 )" JUDAS_TERRAIN_VERTEX_GLSL R"(
 
 void main() {
-    mat4 skin=vertexSkin();
-    mat4 model=uInstanced?aInstanceModel:uModel;shadowUV=aUV;shadowUV1=aUV1;vec4 local=skin*vec4(aLocalPos,1.0);if(uTerrainGrid)local.y=terrainGridHeight(aUV);gl_Position = uLightViewProj * model * local;
+    mat4 model=uInstanced?aInstanceModel:uModel;
+    shadowUV=aUV;
+    shadowUV1=aUV1;
+    vec4 local=vec4(aLocalPos,1.0);
+    if(uSkinned)local=vertexSkin()*local;
+    if(uTerrainGrid)local.y=terrainGridHeight(aUV);
+    gl_Position = uLightViewProj * model * local;
     if(uStructuralSkin&&sectionState(aJoints1.x)<0)gl_Position=vec4(2.0,2.0,2.0,1.0);
 }
 )";
@@ -576,6 +581,7 @@ const char *const kShadowFragmentShaderSource = R"(#version 330 core
 )" JUDAS_TERRAIN_FRAGMENT_GLSL R"(
 in vec2 shadowUV;in vec2 shadowUV1;uniform sampler2D uTexture;uniform int uAlphaMode;uniform float uAlphaCutoff,uAlphaFactor;uniform bool uFlipV;uniform vec4 uUVTransform;uniform int uMapUVSet[5];uniform vec4 uMapUVTransform[5];uniform float uMapUVRotation[5];
 void main() {
+    if(uAlphaMode!=1&&!uTerrainGrid)return;
     vec2 uv=(uMapUVSet[0]==1?shadowUV1:shadowUV)*uMapUVTransform[0].xy;float c=cos(uMapUVRotation[0]),s=sin(uMapUVRotation[0]);uv=mat2(c,s,-s,c)*uv+uMapUVTransform[0].zw;uv=uv*uUVTransform.xy+uUVTransform.zw;if(uFlipV)uv.y=1.0-uv.y;
     if(uAlphaMode==1&&texture(uTexture,uv).a*uAlphaFactor<uAlphaCutoff)discard;
     terrainCoverage();

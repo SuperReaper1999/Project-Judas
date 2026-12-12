@@ -79,7 +79,12 @@ std::string ShadowRenderKey(const SceneRenderComponent& render) {
 ShadowScene RuntimeShadowScene(const RuntimeWorld& world,float alpha,JudasRender::PresentedObjects* samples) {
     JUDAS_PROFILE_SCOPE("Lighting caster snapshot");ShadowScene result;
     result.volatileContent=world.HasPlanets()||world.NetworkIfLoaded()||world.HasActiveRagdolls();
-    result.compactCasterKeys=world.HasRuntimeLandscapes();
+    // In large ordinary worlds a moving caster can invalidate every chart.
+    // Use the existing terrain path to check motion before encoding the
+    // static set. A stable prefix still requires an exact full-key match.
+    constexpr std::size_t compactThreshold=256;
+    result.compactCasterKeys=world.HasRuntimeLandscapes()||
+        (world.StaticRenderables().size()>=compactThreshold&&!world.DynamicBodies().empty());
     // These draw owners already require every chart to be redrawn.
     if(result.volatileContent)return result;
     const auto& statics=world.StaticRenderables();
@@ -225,7 +230,7 @@ void PrepareRuntimeShadows(Renderer& renderer,const SceneSettings& settings,cons
             };
             using Match=JudasRender::ShadowPassCache::Match;
             trackContent=appendCasters(scene->movingCasters,movingTokens);
-            const bool movingCastersChanged=trackContent&&terrain&&unsigned(slot)<cascades&&
+            const bool movingCastersChanged=trackContent&&scene->compactCasterKeys&&unsigned(slot)<cascades&&
                 !cache.ObserveMovingCasters(unsigned(slot),key.content);
             if(movingCastersChanged){
                 JUDAS_PROFILE_COUNTER("Shadow redraw moving caster",1,ProfileCounterMode::Sum);

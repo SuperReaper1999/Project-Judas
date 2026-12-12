@@ -78,7 +78,8 @@ int main() {
         Builtin::UIVertex,   Builtin::UIFragment,   Builtin::DebugVertex,  Builtin::DebugFragment};
     const std::array<std::uint64_t, 8> approved = {
         // Mesh fragment adds the guarded opaque PBR path, compared with a neutral MR map.
-        0x8e40d663fcf10b6bull, 0x716faa482ae6bd28ull, 0x72cd5d86fbe7a639ull, 0x925b7b5dc8ab7d48ull,
+        // Rigid shadow vertices skip identity skinning. Opaque non-grid depth skips cutout UVs.
+        0x8e40d663fcf10b6bull, 0x716faa482ae6bd28ull, 0x35ac22cb93f43d64ull, 0x1abc6f5cd079ab39ull,
         0xee3dfe2e18412c0dull, 0x6f641e8eaa5da171ull, 0x0183210d9e1a752cull, 0xcabdf66de2492589ull};
     for (std::size_t i = 0; i < builtins.size(); ++i) {
         const auto *source = Source(builtins[i]);

@@ -566,6 +566,65 @@ void Native(const std::filesystem::path &output) {
           "restoring default quality recovers exact pixels with the same simulation clock");
     world.Destroy();
 }
+void LargeWorldCacheContracts() {
+    EngineHost host;
+    std::string error;
+    if(!host.Init("Large ordinary shadow scene",160,128,false,error)){
+        Check(false,error.c_str());
+        return;
+    }
+    Scene scene;
+    scene.Settings().sunEnabled=true;
+    scene.Settings().sunDirection=glm::normalize(glm::vec3(.4f,1,.2f));
+    auto& floor=scene.CreateObject("Receiver");
+    floor.transform.position={0,-.15f,0};
+    floor.render.emplace().halfExtents={8,.15f,8};
+    for(int i=0;i<256;++i){
+        auto& object=scene.CreateObject("Static box");
+        object.transform.position={float(i%16)-8,1,-30.f-float(i/16)};
+        object.render.emplace();
+    }
+    auto& moving=scene.CreateObject("Moving caster");
+    moving.body.emplace().motion=SceneBodyMotion::Dynamic;
+    moving.render.emplace().halfExtents={.75f,1,.75f};
+    moving.transform.position={-2,1,0};
+    const auto id=moving.id;
+    auto pose=moving.transform;
+    RuntimeWorld world;
+    if(!world.Build(scene,&host.Resources(),error)){
+        Check(false,error.c_str());
+        return;
+    }
+    const auto snapshot=JudasLighting::RuntimeShadowScene(world,1,nullptr);
+    Check(snapshot.compactCasterKeys&&!snapshot.movingCasters.empty()&&
+          !snapshot.casters.empty()&&snapshot.casters.front().deferredRender,
+          "large non-terrain worlds defer static keys behind moving casters");
+    auto& renderer=host.GetRenderer();
+    const auto frame=[&](bool reuse){
+        Reuse(reuse);
+        renderer.ResetStats();
+        const glm::vec3 eye(0,7,10);
+        RenderWorldFrame(renderer,160,128,world,glm::lookAt(eye,glm::vec3(0),glm::vec3(0,1,0)),
+                         glm::perspective(glm::radians(60.f),1.25f,.1f,150.f),eye,1);
+        std::vector<unsigned char> pixels;
+        renderer.CaptureFrame(160,128,pixels);
+        return pixels;
+    };
+    frame(true);
+    const auto before=frame(true);
+    Check(renderer.Stats().reusedShadowPasses==3,"stationary large world reuses all charts");
+    pose.position.x=2;
+    Check(world.SetRuntimeTransform(id,pose),"move a caster in all three charts");
+    const auto moved=frame(true);
+    Check(renderer.Stats().shadowPasses==3&&before!=moved,"moving caster invalidates every affected chart");
+    frame(true);
+    const auto settled=frame(true);
+    Check(renderer.Stats().reusedShadowPasses==3&&settled==moved&&settled==frame(false),
+          "settled charts match uncached depth after a moving-caster miss");
+    Reuse(true);
+    world.Destroy();
+}
+
 void TerrainCacheContracts() {
     EngineHost host;
     std::string error;
@@ -725,6 +784,7 @@ int main(int argc, char **argv) {
         EmitterContracts(output / "emitters");
         AuthoredMeshSwitch(output / "mesh-switch");
         Native(output);
+        LargeWorldCacheContracts();
         TerrainCacheContracts();
     }
     std::printf("Shadow pass cache: %u checks, %u failures\n", checks, failures);
