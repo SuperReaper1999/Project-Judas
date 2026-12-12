@@ -53,9 +53,10 @@ for (const [name,source] of files) {
     fs.writeFileSync(name,source);
 }
 const {bodyCommands} = await import('./native_body_access.mjs');
+const fixtures = [...bodyCommands,{name:'flow',target:'control flow and default data imports'}];
 if (action === '--verify') {
     execFileSync('python3',['projects/native_delivery/Tests/prove_commands.py',output,...players,
-        ...bodyCommands.map(c => c.name)],{stdio:'inherit'});
+        ...fixtures.map(c => c.name)],{stdio:'inherit'});
 } else {
     const candidates = api.symbols.filter(s => /^Entity\.apply[A-Z]/.test(s.symbol)).map(s => {
         const command = bodyCommands.find(c => 'Entity.'+c.name === s.symbol);
@@ -73,10 +74,24 @@ if (action === '--verify') {
     const scene = read(base+'Scenes/Delivery.judas');
     const parcel = scene.match(/object 4003 "Parcel"[\s\S]*?(?=  scripts )/)[0];
     let text = scene.split('\nend\n')[0]+'\nend\n';
-    for (const [i,{name,target}] of bodyCommands.entries()) {
+    function script(name,source) {
         const key = randomBytes(16).toString('hex');
         const asset = 'Assets/'+name+'.js';
-        fs.writeFileSync(game+asset,`export default class {
+        fs.writeFileSync(game+asset,source);
+        fs.writeFileSync(game+asset+'.judasmeta',`JudasAssetMeta 1
+id "${key}"
+type script
+source "${asset}"
+`);
+        return key;
+    }
+    for (const [name,file] of Object.entries({
+        citizen:'ai_workshop/Assets/citizen.ai.js', guard:'ai_workshop/Assets/guard.ai.js',
+        resident:'willow_town/Assets/citizen.ai.js', layout:'willow_town/Assets/layout.js',
+        geography:'terrain_v2_planet_workshop/Assets/scripts/geography.js'
+    })) script(name,read('projects/'+file));
+    for (const [i,{name,target}] of fixtures.entries()) {
+        const key = script(name,name === 'flow' ? read(base+'Tests/flow.js') : `export default class {
     constructor({entity}) {
         this.entity = entity;
         this.state = {ticks:0};
@@ -87,11 +102,6 @@ if (action === '--verify') {
         this.entity.${name}({x:value,y:0,z:value});
     }
 }
-`);
-        fs.writeFileSync(game+asset+'.judasmeta',`JudasAssetMeta 1
-id "${key}"
-type script
-source "${asset}"
 `);
         text += '\n'+parcel.replace('4003 "Parcel"',(4003+i)+' "'+name+'"')+`  scripts 1
   script.0.id 1

@@ -147,7 +147,30 @@ int main() {
         fs.writeFileSync(guide,controller.replace(from,to));
         assert.throws(compile,/guide\.js:\d+:\d+: native-only:/);
     }
+    for (const [statement,diagnostic] of [
+        ['for (const [item] of stops) {}', /unsupported binding or shadowing/],
+        ['for (const item of dt) {}', /expected imported array or Int32Array/],
+        ['for (const item of stops) { item++; }', /cannot increment a const binding/],
+        ['if (dt < 1) {} else { unknown(); }', /expected local/]
+    ]) {
+        fs.writeFileSync(guide,controller.replace('fixedUpdate(dt) {','fixedUpdate(dt) { '+statement));
+        assert.throws(compile,diagnostic);
+    }
+    const route = path.join(game,'Assets/route.js');
+    const data = fs.readFileSync(route,'utf8');
+    fs.writeFileSync(guide,"import missing from './route.js';\n"+controller.replace(
+        "import {stops, profiles, controls, rig} from './route.js';",''));
+    assert.throws(compile,/missing or duplicate default data import/);
     fs.writeFileSync(guide,controller);
+    for (const [extra,diagnostic] of [
+        ['export default {}; export default {};', /expected one default data export/],
+        ['export default run();', /expected finite numeric literal/]
+    ]) {
+        fs.writeFileSync(route,data+'\n'+extra);
+        assert.throws(compile,diagnostic);
+    }
+    fs.writeFileSync(route,data);
+    console.log('PASS loop, branch and default export diagnostics');
     fs.writeFileSync(entry,source.replace('export function walkSupports','function walkSupports'));
     assert.throws(compile,/missing or duplicate imported function walkSupports/);
     fs.writeFileSync(entry, "import {other} from './guide.js';\n" + source);

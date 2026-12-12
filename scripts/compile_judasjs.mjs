@@ -470,9 +470,10 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             }
         }
         const op = ts.isBinaryExpression(e) && new Map([
-            [K.LessThanToken, '<'], [K.EqualsEqualsEqualsToken, '==']
+            [K.LessThanToken, '<'], [K.EqualsEqualsEqualsToken, '=='],
+            ...(layout ? [[K.GreaterThanToken,'>'], [K.GreaterThanEqualsToken,'>='], [K.LessThanEqualsToken,'<=']] : [])
         ]).get(e.operatorToken.kind);
-        requireForm(op, 'expected < or ===');
+        requireForm(op, layout ? 'expected a supported numeric comparison' : 'expected < or ===');
         return value(e.left, scope) + ' ' + op + ' ' + value(e.right, scope);
     }
     const immutable = new Set();
@@ -586,7 +587,7 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         return 'queries(motion).setView(' + args.join(', ') + ');';
     }
     function block(body, outer, depth, terminal = true) {
-        requireForm((ts.isBlock(body) || (layout && ts.isExpressionStatement(body))) && depth <= 8,
+        requireForm((ts.isBlock(body) || (layout && (ts.isExpressionStatement(body) || ts.isIfStatement(body)))) && depth <= 8,
             'expected shallow block or single expression');
         const scope = new Map(outer);
         const lines = [];
@@ -675,11 +676,34 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                     lines.push(array(e.left.expression) + '.set(' + value(e.left.argumentExpression, scope)
                         + ', ' + value(e.right, scope) + ');');
                 } else lines.push(increment(e, scope) + ';');
+            } else if (layout && ts.isForOfStatement(s)) {
+                const list = s.initializer;
+                requireForm(!s.awaitModifier && ts.isVariableDeclarationList(list) &&
+                    (list.flags & (ts.NodeFlags.Let | ts.NodeFlags.Const)) && list.declarations.length === 1 &&
+                    !list.declarations[0].initializer, 'expected for (const item of array)');
+                const binding = list.declarations[0].name;
+                declare(binding);
+                const ref = dataRef(s.expression,scope), view = buffer(s.expression,scope);
+                requireForm(ref || view, 'expected imported array or Int32Array in for...of');
+                const loop = new Map(scope), n = serial++;
+                const item = 'item'+n, source = 'range'+n, index = 'index'+n;
+                loop.set(binding.text,ref ? {data:item} : item);
+                if (list.flags & ts.NodeFlags.Const) immutable.add(binding.text);
+                lines.push('{', 'const auto '+source+' = '+(ref || view)+';',
+                    'for (unsigned '+index+' = 0; '+index+' < '+source+(ref ? '.length()' : '.size()')+'; ++'+index+') {',
+                    'if (!budget--) throw Retry{};',
+                    '[[maybe_unused]] '+(ref ? 'const DataRef ' : 'double ')+item+' = '+source+
+                        (ref ? '.at(' : '.get(')+index+');',
+                    block(s.statement,loop,depth+1,false), '}', '}');
             } else if (ts.isForStatement(s) && s.condition) {
                 const loop = new Map(scope);
                 lines.push('for (' + declaration(s.initializer, loop) + '; ' + condition(s.condition, loop)
                     + '; ' + increment(s.incrementor, loop) + ') {',
                     'if (!budget--) throw Retry{};', block(s.statement, loop, depth+1, false), '}');
+            } else if (layout && ts.isIfStatement(s) && s.elseStatement) {
+                lines.push('if (' + condition(s.expression,scope) + ') {',
+                    block(s.thenStatement,scope,depth+1,last), '} else {',
+                    block(s.elseStatement,scope,depth+1,last), '}');
             } else if (ts.isIfStatement(s) && !s.elseStatement) {
                 if (layout && ts.isThrowStatement(s.thenStatement)) {
                     const error = s.thenStatement.expression;
@@ -992,8 +1016,25 @@ function compileHelpers(unit, helpers) {
         const math = mathDeclarations(unit.statements, helpers);
         return new Map([...math].filter(([,target]) => target.exported));
     }
+    function addData(name, expr) {
+        const id = 'literal' + helpers.length;
+        helpers.push(compileData(expr, id));
+        const numeric = new Set();
+        if (ts.isObjectLiteralExpression(expr)) {
+            for (const field of expr.properties) {
+                if (ts.isNumericLiteral(field.initializer) || ts.isPrefixUnaryExpression(field.initializer))
+                    numeric.add(field.name.text);
+            }
+        }
+        exports.set(name, {data: numeric.size ? id + '.bind(motion.shared)' : id, numeric});
+    }
     for (const fn of unit.statements) {
         location = fn;
+        if (ts.isExportAssignment(fn)) {
+            requireForm(!fn.isExportEquals && !exports.has('default'), 'expected one default data export');
+            addData('default',fn.expression);
+            continue;
+        }
         if (ts.isImportDeclaration(fn) && fn.moduleSpecifier.text === 'judas')
             throw new Unsupported('judas services in shared helper modules are unsupported: ' +
                 fn.importClause?.getText(unit));
@@ -1005,16 +1046,7 @@ function compileHelpers(unit, helpers) {
                 location = dec;
                 requireForm(ts.isIdentifier(dec.name) && !exports.has(dec.name.text) && dec.initializer,
                     'expected unique initialized data export');
-                const id = 'literal' + helpers.length;
-                helpers.push(compileData(dec.initializer, id));
-                const numeric = new Set();
-                if (ts.isObjectLiteralExpression(dec.initializer)) {
-                    for (const field of dec.initializer.properties) {
-                        if (ts.isNumericLiteral(field.initializer) || ts.isPrefixUnaryExpression(field.initializer))
-                            numeric.add(field.name.text);
-                    }
-                }
-                exports.set(dec.name.text, {data: numeric.size ? id + '.bind(motion.shared)' : id, numeric});
+                addData(dec.name.text, dec.initializer);
             }
             continue;
         }
@@ -1047,8 +1079,9 @@ function readImport(stmt, layout) {
         return;
     }
     requireForm(ts.isStringLiteral(spec) && /^\.\/[A-Za-z0-9_-]+\.js$/.test(spec.text) &&
-        clause && !clause.name && clause.namedBindings && ts.isNamedImports(clause.namedBindings) &&
-        clause.namedBindings.elements.length && !stmt.attributes, 'expected named import from a sibling .js file');
+        clause && (clause.name || clause.namedBindings?.elements?.length) &&
+        (!clause.namedBindings || ts.isNamedImports(clause.namedBindings)) &&
+        !stmt.attributes, 'expected named or default import from a sibling .js file');
     const name = spec.text.slice(2);
     const dir = path.dirname(path.resolve(input));
     const filename = path.join(dir, name);
@@ -1079,7 +1112,14 @@ function readImport(stmt, layout) {
     const source = shared ? shared.source : fs.readFileSync(filename, 'utf8');
     const unit = shared ? shared.unit : ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
     const exports = shared ? shared.exports : compileHelpers(unit, layout.helpers);
-    for (const item of clause.namedBindings.elements) {
+    if (clause.name) {
+        location = clause.name;
+        const local = clause.name.text, target = exports.get('default');
+        requireForm(target?.data && local !== 'Math' && !layout.imports.has(local),
+            'missing or duplicate default data import ' + local);
+        layout.imports.set(local, target);
+    }
+    for (const item of clause.namedBindings?.elements ?? []) {
         location = item;
         const local = item.name.text;
         const target = exports.get((item.propertyName || item.name).text);

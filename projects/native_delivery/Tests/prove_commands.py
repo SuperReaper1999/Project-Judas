@@ -13,7 +13,7 @@ for player in (native, mixed):
     launcher = Path(player).resolve(strict=True)
     root = Path(tempfile.mkdtemp(prefix="commands-", dir=output))
     print(root, flush=True)
-    for asset in ["Scenes/Delivery.judas", *(f"Assets/{name}.js" for name in names)]:
+    for asset in ["Scenes/Delivery.judas", *(p.relative_to(game) for p in (game / "Assets").glob("*.js"))]:
         require((game / asset).read_bytes() == (launcher.parent / "Impact" / asset).read_bytes(),
                 f"changed export {asset}")
     for i, name in enumerate(names):
@@ -21,6 +21,9 @@ for player in (native, mixed):
         # Gravity alone cannot tilt the box or change its horizontal speed.
         require(any(max(abs(row[field]) for row in trace) > 0.001 for field in (3, 7)),
                 f"{name} had no effect")
+        if name == "flow":
+            require(3 < trace[5][7] < 4 and 150 < trace[16][7] < 180 and abs(trace[30][7]+5.9) < 1e-5,
+                    "unexpected branch, iteration or imported data result")
         if reference:
             print(f"PASS {name} matched all {len(trace)} frames")
     reference = root

@@ -346,13 +346,25 @@ drop order and remaining output slots on every run.
 
 #### Data and services
 
-Sibling modules may also export `const` literal data. Arrays
+Sibling modules may export named `const` data and one default literal
+using `export default {...}` or `export default [...]`. A sibling can
+import both in a single statement. Arrays
 and records can contain numbers, strings, booleans, null and nested data.
 See `projects/native_delivery/Assets/guide.js` for indexed access,
 field reads, array length and ordered `find` and `findIndex` searches
 with expression predicates. Missing matches yield −1 for `findIndex`.
 Invalid dereferences and exhausted search budgets abort the tick before
 writes commit. Holes and spread are unsupported.
+
+Fixed callbacks support `if / else if / else` with numeric comparisons
+and bounded `for (const item of collection)` iteration over imported arrays
+and local `Int32Array` buffers. Each iteration consumes the callback's loop
+budget. The compiler evaluates the collection once and reads elements in
+order, including changes to upcoming buffer elements. Destructuring,
+arbitrary iterators and asynchronous iteration remain unsupported.
+The [control flow fixture](../../projects/native_delivery/Tests/flow.js)
+reads unchanged data from AI Workshop, Willow Town and the planet workshop
+in the exported comparison campaign.
 
 Fixed-update classes can import `{input}` from `judas` with an optional
 alias. Use `input.axis('move_x')` in numeric expressions and `held`,
