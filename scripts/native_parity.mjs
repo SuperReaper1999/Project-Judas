@@ -26,7 +26,7 @@ const partial = new Set(['input.axis','input.held','input.pressed','input.releas
     'session.get','session.set','Entity.renderVisible','physics.cast2D','Entity.pointVelocity','Entity.setSprite','physics.raycast','physics.sphereCast','physics.gravity','Entity.setKinematicVelocity',
     'ui.get','ui.quit','input.pointerCapture','scenes.reload','scenes.load',
     'saves.busy','saves.status','saves.load','saves.save','UIDocument.get','UIDocument.modal',
-    'UIDocument.enabled','UIDocument.visible','UIDocument.focus','UIElement.text']);
+    'UIDocument.enabled','UIDocument.visible','UIDocument.focus','UIElement.text','UIElement.visible','UIElement.enabled']);
 for (const {name} of bodyCommands) partial.add('Entity.' + name);
 for (const key of bodyAccess.keys()) partial.add('Entity.' + key);
 const callbacks = new Set(['start','restore','fixedUpdate','update','presentationUpdate',

@@ -162,7 +162,12 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
     }
     function mathValue(e, scope, initializer = false) {
         if (!layout) return null;
+        const stored = layout.reference?.(e);
+        if (stored) return {type:'EntityRef',id:'entityRef(motion,' + stored + ')'};
         if (ts.isPropertyAccessExpression(e) && e.name.text === 'valid') {
+            const id = layout.reference?.(e.expression);
+            if (id && e.questionDotToken)
+                return {type:'bool',id:'(' + id + ' && queries(motion).exists(' + id + '))'};
             const ref = mathValue(e.expression,scope);
             if (ref?.type === 'EntityRef') return {type:'bool',id:ref.id + '.valid()'};
         }
@@ -769,7 +774,13 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
                 }
             } else if (ts.isExpressionStatement(s)) {
                 const e = s.expression;
-                if (layout && ts.isCallExpression(e) && !e.questionDotToken &&
+                if (layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
+                    layout.reference?.(e.left)) {
+                    const ref = e.right.kind === K.NullKeyword ? null : mathValue(e.right,scope);
+                    requireForm(e.right.kind === K.NullKeyword || ref?.type === 'EntityRef',
+                        'expected entity handle or null');
+                    lines.push(layout.reference(e.left) + ' = ' + (ref ? ref.id + '.id' : '0') + ';');
+                } else if (layout && ts.isCallExpression(e) && !e.questionDotToken &&
                     ts.isPropertyAccessExpression(e.expression) && !e.expression.questionDotToken &&
                     member(e.expression.expression,layout.entity) && e.expression.name.text === 'setSpriteAnimation') {
                     requireForm(e.arguments.length === 1 && ts.isObjectLiteralExpression(e.arguments[0]),
@@ -1628,6 +1639,24 @@ function compileClass(cls, project = null, derived = null) {
     const temporary = new Map();
     layout.temporary = node => ts.isPropertyAccessExpression(node) && !node.questionDotToken &&
         node.expression.kind === K.ThisKeyword && temporary.has(node.name.text) ? '@' + node.name.text : null;
+    // Null is also used for UI documents. Only classify a field as an
+    // entity handle when the class tests it for validity.
+    const handles = new Set(), references = new Map();
+    function findHandles(node) {
+        if (ts.isPropertyAccessExpression(node) && node.name.text === 'valid' &&
+            ts.isPropertyAccessExpression(node.expression) && member(node.expression,node.expression.name.text))
+            handles.add(node.expression.name.text);
+        ts.forEachChild(node,findHandles);
+    }
+    findHandles(cls);
+    layout.reference = node => ts.isPropertyAccessExpression(node) && member(node,node.name.text) &&
+        references.has(node.name.text) ? 'state.references[' + references.get(node.name.text) + ']' : null;
+    function addReference(key) {
+        requireForm(references.size < 4 && !methods.has(key) && !temporary.has(key) &&
+            !['state','constructor','__proto__',layout.entity,layout.binding].includes(key),
+            'invalid or excessive temporary entity reference');
+        references.set(key,references.size);
+    }
     layout.documents = new Map();
     layout.booleans = new Set();
     layout.requests = new Set();
@@ -1668,9 +1697,11 @@ function compileClass(cls, project = null, derived = null) {
         const key = e.left.name.text;
         requireForm(!['__proto__','constructor','start','restore','fixedUpdate'].includes(key),
             'reserved instance field');
-        requireForm(!methods.has(key) && !temporary.has(key) && !layout.documents.has(key) && key !== layout.entity &&
+        requireForm(!methods.has(key) && !temporary.has(key) && !references.has(key) && !layout.documents.has(key) && key !== layout.entity &&
             key !== layout.binding, 'duplicate or shadowed instance member');
-        if (withUI && key !== 'state' && e.right.kind === K.NullKeyword) {
+        if (e.right.kind === K.NullKeyword && handles.has(key)) {
+            addReference(key);
+        } else if (withUI && key !== 'state' && e.right.kind === K.NullKeyword) {
             requireForm(layout.documents.size < 8, 'too many UI document fields');
             layout.documents.set(key,layout.documents.size);
         } else if (key === 'state') {
@@ -1710,6 +1741,15 @@ function compileClass(cls, project = null, derived = null) {
     if (destroy) uiMethods.delete('destroy');
     requireForm(!layout.requests.size || (!methods.has('presentationUpdate') &&
         (!methods.has('update') || frameUI)), 'nullable requests require UI-only frame callbacks');
+    for (const stmt of methods.get('start')?.body.statements ?? []) {
+        const e = stmt.expression;
+        if (e && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
+            e.right.kind === K.NullKeyword && ts.isPropertyAccessExpression(e.left) &&
+            member(e.left,e.left.name.text) && handles.has(e.left.name.text) && !references.has(e.left.name.text)) {
+            location = stmt;
+            addReference(e.left.name.text);
+        }
+    }
     layout.standardMath = !usesCustomMath(file);
     const uiCode = withUI ? lowerUI(ts, uiMethods, layout, stringView, (node, valid, message) => {
         location = node;

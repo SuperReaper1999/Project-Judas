@@ -111,6 +111,20 @@ struct PlayerUI final : JudasFixed::UIContext {
     void set(uint32_t h, Flag key, bool value) override {
         if (flag(h, key) != value) world.UI().Document(h)->*member(key) = value;
     }
+    bool entityValid(uint64_t id) const override { return id && world.RuntimeDefinition(id); }
+    static auto elementMember(Flag key) {
+        if (key == Flag::Modal) throw std::runtime_error("native-only: modal requires a document");
+        return key == Flag::Visible ? &UIElement::visible : &UIElement::enabled;
+    }
+    bool elementFlag(uint32_t h, std::string_view id, Flag key) override {
+        const auto *item = std::as_const(world.UI()).Element(h, std::string(id));
+        if (!item) throw std::runtime_error("native-only: unknown UI element " + std::string(id));
+        return item->*elementMember(key);
+    }
+    void setElement(uint32_t h, std::string_view id, Flag key, bool value) override {
+        if (elementFlag(h,id,key) != value)
+            world.UI().Element(h,std::string(id))->*elementMember(key) = value;
+    }
     void focus(uint32_t h, std::string_view id) override {
         if (!world.UI().Focus(h, std::string(id)))
             throw std::runtime_error("native-only: invalid/hidden/disabled focus target");

@@ -21,6 +21,9 @@ struct UIContext {
     virtual uint32_t find(std::string_view) = 0;
     virtual bool flag(uint32_t, DocumentFlag) = 0;
     virtual void set(uint32_t, DocumentFlag, bool) = 0;
+    virtual bool elementFlag(uint32_t, std::string_view, DocumentFlag) = 0;
+    virtual void setElement(uint32_t, std::string_view, DocumentFlag, bool) = 0;
+    virtual bool entityValid(uint64_t) const = 0;
     virtual void focus(uint32_t, std::string_view) = 0;
     virtual void label(uint32_t, std::string_view, std::string_view) = 0;
     virtual bool pressed(std::string_view) = 0;

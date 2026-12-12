@@ -49,6 +49,16 @@ struct Menu : UIContext {
         assert(h == starts);
         if (key == DocumentFlag::Modal) open = value;
     }
+    std::string changes;
+    bool entityValid(uint64_t id) const override { return id == UINT64_MAX; }
+    bool elementFlag(uint32_t h, std::string_view id, DocumentFlag key) override {
+        assert(h == starts && id == "title" && key == DocumentFlag::Enabled);
+        return true;
+    }
+    void setElement(uint32_t h, std::string_view id, DocumentFlag key, bool value) override {
+        assert(h == starts && key == DocumentFlag::Visible);
+        changes += std::string(id) + (value ? "+" : "-");
+    }
     void focus(uint32_t h, std::string_view id) override {
         assert(h == starts && open && id == "resume");
         ++focusCount;
@@ -96,6 +106,20 @@ int main() {
         Instance clocks(*entryFor("ced51f15a95c48b5b18914564372aa05"), 42);
         const auto &p = clocks.definition();
         assert(p.ui && p.frame && p.present && !p.frameUI && p.clearViewOnDestroy);
+        clocks.dispatch(ui,UIPhase::Start);
+        assert(ui.changes == "title-help-");
+        State probe{};
+        UIFields handles{};
+        probe.references[0] = UINT64_MAX;
+        p.ui(ui,UIPhase::Start,probe,handles);
+        assert(!probe.references[0]);
+        probe.references[0] = UINT64_MAX;
+        p.ui(ui,UIPhase::Update,probe,handles);
+        assert(ui.changes == "title-help-title-help-title+");
+        probe.references[0] = 999;
+        p.ui(ui,UIPhase::Update,probe,handles);
+        assert(ui.changes == "title-help-title-help-title+");
+        ui.starts = 1;
         clocks.dispatch(ui,UIPhase::Update);
         clocks.dispatch(ui,UIPhase::Frame);
         assert(clocks.snapshot()[0] == 1 && clocks.snapshot()[1] == 0);
@@ -109,8 +133,12 @@ int main() {
         assert(clocks.tick(.25,0,0,0,nullptr,&motion));
         assert(other.tick(.25,0,0,0,nullptr,&motion));
         assert(clocks.snapshot()[3] == 2.5 && other.snapshot()[3] == 2.25);
-        State saved{clocks.snapshot()};
+        State saved{};
+        saved.values = clocks.snapshot();
+        saved.references[0] = UINT64_MAX;
         clocks.restore(saved,2);
+        clocks.dispatch(ui,UIPhase::Update);
+        assert(ui.changes == "title-help-title-help-title+");
         assert(clocks.tick(.25,0,0,0,nullptr,&motion));
         assert(clocks.snapshot()[3] == 2.25 && clocks.snapshot()[1] == .25);
         assert(roundedText(-2.5) == "-2" && roundedText(2.5) == "3");
@@ -212,7 +240,13 @@ int main() {
         .replace("this.state =", "this.immersion = 2; this.dry = true; this.state =")
         .replace("this.state.fixed = this.state.fixed + 1;", "this.immersion += dt; this.dry = false; this.state.fixed = this.immersion;")
         .replace("fixedUpdate()", "fixedUpdate(dt)")
-        .replace("uiUpdate(dt) {", "start() { this.hud = ui.get('grove_pause'); } uiUpdate(dt) {")
+        .replace("uiUpdate(dt) {", `start() {
+            this.held = null;
+            this.hud = ui.get('grove_pause');
+            for (const id of ['title','help']) this.hud.get(id).visible = false;
+        }
+        uiUpdate(dt) {
+            if (this.held?.valid && this.hud.get('title').enabled) this.hud.get('title').visible = true;`)
         .replace("const doc = ui.get('grove_pause');", "const doc = this.hud;")
         .replace("'Delivery paused'", "`Swimming immersion: ${Math.round(this.immersion*100)}%`")
         .replace('    fixedUpdate(dt)', `
@@ -231,6 +265,16 @@ int main() {
         'this.immersion = 2; this.dry = 1;', 'this.immersion = 2; ' +
         Array.from({length:10},(_,i) => 'this.v'+i+' = 0;').join(' ')]) {
         fs.writeFileSync(status,mixed.replace('this.immersion = 2;',bad));
+        assert.throws(compile,/menu-status.js:.*native-only:/);
+    }
+    for (const [from,to] of [
+        ["['title','help']", "['title',this.hud]"],
+        ["get(id).visible", "get(id).modal"],
+        ["this.held = null", "this.held = 1"],
+        ["this.immersion += dt", "this.held = 1"]
+    ]) {
+        assert.ok(mixed.includes(from));
+        fs.writeFileSync(status,mixed.replace(from,to));
         assert.throws(compile,/menu-status.js:.*native-only:/);
     }
     fs.writeFileSync(status,text);

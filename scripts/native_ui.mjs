@@ -96,7 +96,24 @@ export function lowerUI(ts, methods, layout, literal, check) {
                 return '(' + numeric(e.left) + ' * ' + numeric(e.right) + ')';
             check(e,false,'expected numeric UI state or frame delta');
         }
+        const loopIds = new Map();
+        function element(e) {
+            if (!ts.isCallExpression(e) || e.questionDotToken || !prop(e.expression) ||
+                service(e.expression.expression,'ui') || e.expression.name.text !== 'get' ||
+                e.arguments.length !== 1) return null;
+            const arg = e.arguments[0];
+            const id = ts.isIdentifier(arg) && loopIds.has(arg.text) ? loopIds.get(arg.text) : str(arg);
+            check(arg,arg.text !== '', 'expected nonempty element ID');
+            return doc(e.expression.expression) + ', ' + id;
+        }
+        function flagArgs(target,key) {
+            const item = element(target);
+            check(target,!item || key !== 'modal','modal requires a document');
+            return [item ? 'Element' : '', (item || doc(target)) + ', DocumentFlag::' + flags.get(key)];
+        }
         function condition(e) {
+            if (ts.isPropertyAccessExpression(e) && e.questionDotToken && e.name.text === 'valid' &&
+                layout.reference(e.expression)) return 'ui.entityValid(' + layout.reference(e.expression) + ')';
             if (prop(e) && service(e.expression,'saves') && e.name.text === 'busy') return 'ui.busy()';
             if (ts.isIdentifier(e) && results.has(e.text)) return results.get(e.text) + '.has_value()';
             if ((state(e) && !layout.booleans.has(state(e))) || (ts.isIdentifier(e) && tokens.has(e.text)))
@@ -106,7 +123,10 @@ export function lowerUI(ts, methods, layout, literal, check) {
             if (ts.isPrefixUnaryExpression(e) && e.operator === K.ExclamationToken) return '!(' + condition(e.operand) + ')';
             if (ts.isParenthesizedExpression(e)) return condition(e.expression);
             if (state(e) && layout.booleans.has(state(e))) return 'bool(state.get(' + layout.fields.get(state(e)) + '))';
-            if (prop(e) && flags.has(e.name.text)) return 'ui.flag(' + doc(e.expression) + ', DocumentFlag::' + flags.get(e.name.text) + ')';
+            if (prop(e) && flags.has(e.name.text)) {
+                const [item,args] = flagArgs(e.expression,e.name.text);
+                return (item ? 'ui.elementFlag(' : 'ui.flag(') + args + ')';
+            }
             if (ts.isCallExpression(e) && !e.questionDotToken && prop(e.expression) &&
                 service(e.expression.expression,'input') && e.expression.name.text === 'pressed' && e.arguments.length === 1)
                 return 'ui.pressed(' + str(e.arguments[0]) + ')';
@@ -128,6 +148,10 @@ export function lowerUI(ts, methods, layout, literal, check) {
         function expression(e) {
             if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken && prop(e.left)) {
                 const l = e.left, r = e.right, key = state(l) ?? l.name.text;
+                if (layout.reference(l)) {
+                    check(r,r.kind === K.NullKeyword,'UI can only clear an entity reference');
+                    return layout.reference(l) + ' = 0;';
+                }
                 if (state(l) && !layout.booleans.has(key) && saveCall(r))
                     return 'state.set(' + layout.fields.get(key) + ', ' + saveRequest(ts,r,literal,check) + ');';
                 if (state(l) && layout.requests.has(key)) {
@@ -146,7 +170,10 @@ export function lowerUI(ts, methods, layout, literal, check) {
                 }
                 if (self(l) && layout.documents.has(key)) return doc(l) + ' = ' + doc(r) + ';';
                 if (service(l.expression,'input') && key === 'pointerCapture') return 'ui.capture(' + condition(r) + ');';
-                if (flags.has(key)) return 'ui.set(' + doc(l.expression) + ', DocumentFlag::' + flags.get(key) + ', ' + condition(r) + ');';
+                if (flags.has(key)) {
+                    const [item,args] = flagArgs(l.expression,key);
+                    return 'ui.set' + item + '(' + args + ', ' + condition(r) + ');';
+                }
                 const call = l.expression;
                 if (key === 'text' && ts.isCallExpression(call) && !call.questionDotToken && prop(call.expression) &&
                     call.expression.name.text === 'get' && call.arguments.length === 1)
@@ -175,6 +202,25 @@ export function lowerUI(ts, methods, layout, literal, check) {
                 });
                 return '{\n' + body + '\n}';
             }
+            if (ts.isForOfStatement(s)) {
+                const list = s.initializer, ids = s.expression;
+                check(s,!s.awaitModifier && ts.isVariableDeclarationList(list) && list.flags & ts.NodeFlags.Const &&
+                    list.declarations.length === 1 && ts.isIdentifier(list.declarations[0].name) &&
+                    !list.declarations[0].initializer && ts.isArrayLiteralExpression(ids) &&
+                    ids.elements.length > 0 && ids.elements.length <= 64 && !loopIds.size,
+                    'expected bounded for-of over literal UI IDs');
+                const key = list.declarations[0].name.text;
+                check(s,key !== variable && key !== 'Math' && !layout.imports.has(key) &&
+                    ![locals,results,tokens].some(m => m.has(key)), 'shadowed UI loop binding');
+                const values = ids.elements.map(id => {
+                    check(id,id.text !== '', 'expected nonempty element ID');
+                    return str(id);
+                });
+                loopIds.set(key,'elementId');
+                const body = statement(s.statement);
+                loopIds.delete(key);
+                return 'for ([[maybe_unused]] auto elementId : {' + values.join(',') + '}) {' + body + '}';
+            }
             if (ts.isIfStatement(s)) return 'if (' + condition(s.expression) + ') {' + statement(s.thenStatement) + '}' +
                 (s.elseStatement ? ' else {' + statement(s.elseStatement) + '}' : '');
             if (ts.isReturnStatement(s) && !s.expression) return 'return;';
@@ -183,7 +229,7 @@ export function lowerUI(ts, methods, layout, literal, check) {
                 return s.declarationList.declarations.map(d => {
                     const key = d.name.text, e = d.initializer;
                     check(d,ts.isIdentifier(d.name) && e && !locals.has(key) && !results.has(key) &&
-                        !tokens.has(key) && key !== variable && !layout.imports.has(key),'expected unique UI local');
+                        !tokens.has(key) && !loopIds.has(key) && key !== variable && !layout.imports.has(key),'expected unique UI local');
                     const id = 'local' + index + '_' + (locals.size + results.size + tokens.size);
                     let value;
                     if (saveCall(e) && e.expression.name.text !== 'status') {

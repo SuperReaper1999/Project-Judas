@@ -273,6 +273,15 @@ numeric frame handlers. Classes with nullable save requests still require
 UI-only frame callbacks. A standalone `world.clearView()` in destroy
 can clean up a camera owned by a class with UI handlers.
 
+Up to four temporary entity references can be initialized to null in the
+constructor or directly in a UI class's start method. Use a validity guard
+such as `if (this.held?.valid)` so the compiler can distinguish these fields
+from document handles. Assign an entity result such as `world.entity('30')`
+in a numeric frame or fixed callback. UI code can test validity and clear
+the reference. Each instance stores full 64-bit IDs, checks the current
+world and clears references on restore. This does not provide character
+motor operations or generic object storage.
+
 Use `world.entity('30')` with `if (handle?.valid)` to guard a lookup.
 A final fixed statement can write a live handle's transform as a literal
 with Vec3 position and quaternion rotation. The engine retains the existing
@@ -573,6 +582,12 @@ UI labels can interpolate rounded numeric values such as
 `Math.round(this.immersion * 100)` in a template string.
 Retiring a slot calls its UI `destroy()`. Reacquire documents in restore.
 Only instance state is saved. Handles are local to the current scene.
+
+Element visibility and enabled flags support reads and boolean writes.
+A single-level `for (const id of ['main','pause'])` loop can address
+elements by ID, for example `this.hud.get(id).visible = false`.
+Use 1–64 nonempty literal IDs. The loop preserves order and duplicates.
+Modal flags apply to documents only.
 
 The UI subset accepts named imports, literal `ui.get` lookups in const locals
 or up to eight instance fields initialized to null or first bound in

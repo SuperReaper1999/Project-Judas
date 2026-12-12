@@ -54,7 +54,10 @@ struct IntBuffer {
     }
 };
 using Row = NumericRow<4>; // Mixed fixed snapshot ABI stays four doubles.
-using State = NumericRow<16>;
+struct State : NumericRow<16> {
+    // Never persist a world pointer or round an entity ID through a double.
+    std::array<uint64_t, 4> references{};
+};
 struct Module { std::string_view name, source; };
 struct Property {
     std::string_view name;
@@ -226,6 +229,7 @@ class Instance {
         started = true; // Physics already contains the saved velocity.
         channel = program.restoredSubscription;
         state = saved;
+        state.references = {};
         // Only the prefix is serialized. Restore constructor defaults for
         // per-instance fields even when reusing a live machine.
         for (size_t i = program.width; i < state.values.size(); ++i)
