@@ -73,6 +73,7 @@ int main() {
     const checks = [];
     function literal(a) {
         if (typeof a === 'number') return String(a);
+        if ('scale' in a) return 'ScaledTransform{' + [a.position,a.rotation,a.scale].map(literal).join(',') + '}';
         if ('rotation' in a) return 'RigidTransform{' + literal(a.position) + ',' + literal(a.rotation) + '}';
         return ('w' in a ? 'Quaternion{' + a.w + ',' : 'Vector{') + [a.x,a.y,a.z].join(',') + '}';
     }
@@ -112,17 +113,50 @@ int main() {
     } else test(m,'length',a);
     assert.equal(exercised.size, exported.length + (full ? local.length : 0));
     const driver = path.join(tmp,'test.cpp'), binary = path.join(tmp,'test');
-    fs.writeFileSync(driver, `#include "generated.cpp"
+    function runChecks(rows) {
+        fs.writeFileSync(driver, `#include "generated.cpp"
 #include <cassert>
 using namespace JudasFixed;
 void equal(double x,double y) { assert(std::abs(x-y) < 1e-12); }
 int main() {
-${checks.join('\n')}
+${rows.join('\n')}
 }`);
-    execFileSync(process.env.CXX || 'c++', ['-std=c++17','-O1','-I'+path.join(root,'src'),driver,'-o',binary]);
-    execFileSync(binary);
+        execFileSync(process.env.CXX || 'c++', ['-std=c++17','-O1','-I'+path.join(root,'src'),driver,'-o',binary]);
+        execFileSync(binary);
+    }
+    runChecks(checks);
+    const studio = fs.readFileSync(path.join(root,'projects/animation_studio/Assets/scripts/math.js'),'utf8');
+    fs.writeFileSync(module,studio);
+    fs.writeFileSync(entry,source.replace(vehicle, '').replace('{V}', '{vec}').replace('V(dt', 'vec(dt'));
+    compile();
+    const lib = await load(studio);
+    const names = [...studio.matchAll(/^export const (\w+)/gm)].map(match=>match[1]);
+    const comparisons = [];
+    function compare(name, ...args) {
+        const call = 'math0_' + names.indexOf(name) + '(' + args.map(literal).join(',') + ')';
+        function visit(actual, expected) {
+            if (typeof expected === 'number') return 'equal(' + actual + ',' + expected + ');';
+            return Object.entries(expected).map(([key,item]) =>
+                visit(actual + (Array.isArray(expected) ? '[' + key + ']' : '.' + key), item)).join(' ');
+        }
+        comparisons.push('{const auto actual = ' + call + '; ' + visit('actual',lib[name](...args)) + '}');
+    }
+    compare('arr',a);
+    for (const angle of [0,1.2,4,-5]) {
+        const rotation = lib.axis(lib.vec(0,1,0),angle);
+        compare('qa',rotation);
+        compare('transformPoint',{position:b,rotation,scale:lib.vec(-2,.25,3)},a);
+        for (const t of [0,.25,.5,1])
+            compare('mixPose',{position:a,rotation:lib.quat()},{position:b,rotation},t);
+    }
+    runChecks(comparisons);
+    console.log('PASS', comparisons.length, 'Animation Studio comparisons');
+    fs.writeFileSync(entry,source);
     for (const invalid of ['const loop = x => loop(x);', 'const hole = a => ({x:a.x,z:a.z});',
         'const bad = (x,y=x) => x+y;', 'const bad = x => {const a=[x+1];a.push(x);return a[0];};',
+        'const bad = q => {q.x/=2;return q.x;};',
+        'const bad = x => {const q={x,y:0,z:0},alias=q;q.x/=2;return alias.x;};',
+        'const bad = x => [x,,x];',
         'const bad = x => Math.random(x);']) {
         fs.writeFileSync(module,math+'\n'+invalid);
         assert.throws(compile,/math\.js:\d+:\d+: native-only:/);

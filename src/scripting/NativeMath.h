@@ -6,6 +6,7 @@
 
 namespace JudasFixed {
 struct Quaternion { double w, x, y, z; };
+struct ScaledTransform { Vector position; Quaternion rotation; Vector scale; };
 struct RigidTransform { Vector position; Quaternion rotation; bool unitScale = true; };
 inline Quaternion withW(Vector v, double w) { return {w, v.x, v.y, v.z}; }
 inline Vector xyz(Quaternion q) { return {q.x, q.y, q.z}; }

@@ -93,7 +93,13 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
         };
         function expr(e) {
             if (ts.isIdentifier(e)) {
-                if (scope.has(e.text)) return scope.get(e.text);
+                if (scope.has(e.text)) {
+                    const v = scope.get(e.text);
+                    if (v.components) check(e, ts.isPropertyAccessExpression(e.parent) ||
+                        (ts.isPropertyAssignment(e.parent) && ts.isReturnStatement(e.parent.parent.parent)),
+                        'mutable vector cannot escape before return');
+                    return v;
+                }
                 const target = resolve(e.text, e);
                 check(e, !target.args, 'expected a math value');
                 return value(target.type, target.id);
@@ -145,6 +151,10 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                     check(e, base.field === field, 'only one mutable numeric field per parameter');
                     return scalar(base.text);
                 }
+                if (field === 'scale' || (base.type === 'ScaledTransform' && ['rotation','position'].includes(field))) {
+                    expect(e, base, 'ScaledTransform');
+                    return value(field === 'rotation' ? 'Quaternion' : 'Vector', base.text + '.' + field);
+                }
                 if (field === 'rotation' || field === 'position') {
                     expect(e, base, 'RigidTransform');
                     return value(field === 'rotation' ? 'Quaternion' : 'Vector', base.text + '.' + field);
@@ -154,6 +164,11 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                 check(e, ['x','y','z','w'].includes(field), 'unknown math component ' + field);
                 expect(e, base, field === 'w' ? 'Quaternion' : 'Vector');
                 return scalar(base.text + '.' + field);
+            }
+            if (ts.isArrayLiteralExpression(e)) {
+                check(e, e.elements.length && e.elements.length <= 64, 'expected bounded numeric result');
+                const type = 'std::array<double,' + e.elements.length + '>';
+                return value(type, type + '{{' + e.elements.map(num).join(',') + '}}');
             }
             if (ts.isObjectLiteralExpression(e)) {
                 if (e.properties.length === 1 && ts.isSpreadAssignment(e.properties[0])) {
@@ -187,7 +202,7 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                 const axes = type === 'Vector' ? ['x','y','z'] : ['w','x','y','z'];
                 check(e, components.size === axes.length && axes.every(a => components.has(a)),
                     'expected xyz or wxyz components');
-                return value(type, type + '{' + axes.map(a => components.get(a)).join(',') + '}');
+                return {...value(type, type + '{' + axes.map(a => components.get(a)).join(',') + '}'), fresh:true};
             }
             if (ts.isCallExpression(e) && !e.questionDotToken) {
                 const query = entityOperation(ts, e, expr, check);
@@ -205,7 +220,7 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                         }
                         return expect(a, arg, target.args[i]);
                     });
-                    return value(target.type, target.id + '(' + args.join(',') + ')');
+                    return {...value(target.type, target.id + '(' + args.join(',') + ')'), fresh:target.fresh};
                 }
                 if (ts.isPropertyAccessExpression(f) && !f.questionDotToken &&
                     ts.isIdentifier(f.expression) && f.expression.text === 'Math') {
@@ -266,7 +281,14 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                 params.push(local);
             }
             // A quaternion can also be used as xyz, even before w is read.
+            const divided = new Set();
             function mark(node) {
+                if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) &&
+                    node.name.text === 'scale' && scope.has(node.expression.text))
+                    expect(node, scope.get(node.expression.text), 'ScaledTransform');
+                if (ts.isBinaryExpression(node) && node.operatorToken.kind === K.SlashEqualsToken &&
+                    ts.isPropertyAccessExpression(node.left) && ts.isIdentifier(node.left.expression))
+                    divided.add(node.left.expression.text);
                 if (ts.isBinaryExpression(node) && node.operatorToken.kind === K.EqualsToken &&
                     ts.isPropertyAccessExpression(node.left) && ts.isIdentifier(node.left.expression)) {
                     const base = scope.get(node.left.expression.text);
@@ -297,6 +319,13 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                 check(d, result.type && result.type !== 'row' && (!mutable || result.type === 'double'),
                     'expected typed local or mutable scalar');
                 const id = 'v' + serial++;
+                if (divided.has(d.name.text)) {
+                    // A copied C++ value cannot reflect mutations visible through JS aliases.
+                    check(d, result.fresh && ['Quaternion','Vector'].includes(result.type),
+                        'component division requires a fresh vector or quaternion');
+                    scope.set(d.name.text, {...value(result.type, id), components:true});
+                    return 'auto ' + id + ' = ' + result.text + ';';
+                }
                 scope.set(d.name.text, {...value(result.type, id), mutable});
                 return '[[maybe_unused]] ' + (mutable ? '' : 'const ') + 'auto ' + id + ' = ' + result.text + ';';
             }
@@ -340,6 +369,14 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
             const lines = [], returns = [];
             function write(s) {
                 const e = s.expression;
+                if (ts.isExpressionStatement(s) && ts.isBinaryExpression(e) &&
+                    e.operatorToken.kind === K.SlashEqualsToken && ts.isPropertyAccessExpression(e.left) &&
+                    ts.isIdentifier(e.left.expression) && !e.left.questionDotToken) {
+                    const local = scope.get(e.left.expression.text);
+                    check(e, local?.components && s.parent === fn.body, 'expected fresh local component');
+                    const field = num(e.left);
+                    return field + ' = finiteValue(' + field + ' / ' + num(e.right) + ');';
+                }
                 check(s, ts.isExpressionStatement(s) && ts.isBinaryExpression(e) &&
                     e.operatorToken.kind === K.EqualsToken, 'expected local assignment');
                 const lhs = e.left;
@@ -472,6 +509,7 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
             } else result = expr(fn.body);
             check(fn, result.type && result.type !== 'row' && returns.every(type => type === result.type) && params.every(p => p.type), 'could not infer math signature');
             entry.type = result.type;
+            entry.fresh = !returns.length && result.fresh;
             entry.args = params.map(p => p.type);
             entry.exactVectors = params.map(p => !!p.exactVector);
             entry.fields = params.map(p => p.field);

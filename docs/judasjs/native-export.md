@@ -324,7 +324,12 @@ with either `{w: scalar, ...vector}` or `{...vector, w: scalar}`. A trailing
 spread requires a Vec3 to avoid overwriting w. Helpers can use trailing defaults,
 local arithmetic, components, dot and cross products expressed in JudasJS,
 conditional expressions, exhaustive local assignments and early returns.
-Numeric scratch arrays have 1–64 elements and checked indices. Results
+Numeric scratch arrays have 1–64 elements and checked indices. Helpers
+can also return fixed numeric arrays of the same sizes. A helper reading
+a transform's scale requires a scaled input with explicit position, rotation
+and scale. A rigid pose alone cannot supply it. Component division with
+`/=` is supported on a fresh local vector or quaternion in the function
+body. The compiler rejects mutation through parameters and aliases. Results
 are values. Object identity, arbitrary mutation, loops inside vector helpers, dynamic dispatch
 and recursive calls are outside this profile. Template formatting covers
 numeric `toFixed(2)` substitutions only. Controllers can call the numeric
@@ -332,6 +337,9 @@ and vector helpers, keep typed results in locals and read their components.
 
 Run the small fixture through the guard with
 `python3 tools/workspace_storage.py run -- node tests/NativeMathTests.mjs BUILD`.
+The fixture also checks the unchanged Animation Studio maths module against
+JavaScript over 25 array, scaled point and pose interpolation cases. These
+checks exercise the generated helpers independently of the Studio controller.
 For the game comparison, append paths to Threshold's `math.js` and Carnage's
 `vehicle-driver.js` beside `workshop.js`. The test checks the source hashes
 before running the JavaScript reference. It compares all 23 Threshold
