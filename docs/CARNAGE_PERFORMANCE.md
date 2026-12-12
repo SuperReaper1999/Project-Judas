@@ -151,3 +151,65 @@ Next, isolate the steady Vulkan tank cost with a fixed camera, matching
 vehicle, materials and scene state. Measure GPU passes and submission
 separately from the yard impact sequence. Preserve contacts, active actors
 and graphics settings during comparison. No game SDK update is implied.
+
+## 12 December 2026 • optional rigid tank shadows
+
+Experimental 62fd34ad plus the shadow mesh changes in this checkpoint.
+Carnage 25dbe78, Impact.sh → Play.sh impact, 1920×1080, Ryzen 5 5600,
+GTX 970, NVIDIA 580.196.07, SDL X11, uncapped. The presentation observer
+confirmed GL swap interval zero and Vulkan IMMEDIATE after startup in the
+instrumented runs. The installed Alpha does not understand the new field.
+The local preview uses a rebuilt player and copies of the launcher scripts.
+Only two shadow references change between full and proxy ImpactTank scenes.
+All other casters and the original visible meshes remain enabled.
+
+SHA-256 identities (the local evidence directory is build/carnage23/proxy):
+
+- Player `95f5853c040e1171eb169fb7bc6cdd25f908c09d3386f7fcaf44f6ab0ac4f619`
+- Diagnostic player `568955b4af22212573886742e6ddd418c98a660541ced980aefac53445806918`
+- Full scene `319257d30982085a83d71d27a46b72b453487d02a5c02c1eefef8841b002c0c1`
+- Proxy scene `79372847e1939703dffe0997302b98d05af9778f1e350ee5f174582d91284500`
+- Base `72ae1d2975494267715f70a4af168f9de44834c19ac823742a2ba2cf293890c8`
+- Top `274d8286dcf0796408fbabe7c97540c3f59410dd3b501051af453730f637192e`
+
+The harness opens the garage at frames 10–12, selects previous at 16–18
+and confirms at 22–24. No subsequent input. Diagnostic runs force 1/60 s
+per rendered frame and record per-cascade submission differences. Profiler
+frames 205–312 have one step each, no discarded time and complete GPU queries.
+All four runs match on telemetry and poses of objects 4003 and 4004.
+Every sampled frame outside shadow passes submitted 141 draws, 1,261,714
+triangles and 1,323 instances. Each cascade saves 330,500 triangles, from
+355,370 to 24,870 for the two parts, with unchanged draws and instances.
+
+| Diagnostic GPU medians (ms) | Near | Middle | Far | Shadow total | Opaque | Camera |
+|---|---:|---:|---:|---:|---:|---:|
+| Vulkan full |4.153|4.464|4.930|13.585|12.888|27.201|
+| Vulkan proxy |0.379|0.689|1.132|2.215|13.071|15.763|
+| GL full |0.872|1.168|1.619|3.661|12.604|16.541|
+| GL proxy |0.375|0.634|1.062|2.073|11.446|13.789|
+
+Shadow total is the median per-frame sum. Camera includes nested work.
+The remaining 0.142 ms shadow difference is small in this view. Compare
+opaque draw groups with repeated matched captures before attributing the
+remaining camera difference to any one pipeline or driver behaviour.
+
+Uninstrumented REALTIME runs use 560 frames and 439 wall intervals (rows
+120–558, before the screenshot), including harness output overhead. Simulation
+steps vary with throughput. This harness output omits discarded time.
+
+| Player | FPS | p50 / p95 / p99 / max ms | >16.67 ms | Steps | Peak RSS KiB |
+|---|---:|---|---:|---:|---:|
+| Vulkan full |35.31|28.30 / 29.85 / 30.52 / 31.06|439|746|1196580|
+| Vulkan proxy |61.27|16.33 / 17.46 / 17.93 / 18.90|168|430|1180064|
+| GL full |60.95|16.52 / 17.80 / 17.99 / 18.26|136|433|1008524|
+| GL proxy |67.96|14.90 / 15.98 / 16.13 / 16.16|0|388|1012180|
+
+One short pair per API. Vulkan still misses the 60 FPS frame budget often.
+Neither reaches 120 FPS. No impact, combined gameplay or human qualification.
+
+Separate visual checks used the open deck at (64, 0.76, -45), sun direction
+(-1, 0.65, 0.45) and fixed 1/60 s frames. Both APIs matched full/proxy
+telemetry throughout the turn and drive. Frames 60, 92 and 155 show the
+moving shadow with some loss of fine edge and track detail. These captures
+are excluded from timing. Local generator and preview instructions are in
+Carnage c3a6675, Art/ShadowPreview.md.

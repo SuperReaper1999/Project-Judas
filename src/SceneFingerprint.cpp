@@ -112,6 +112,10 @@ void WriteObject(CanonicalWriter& w, const SceneObject& o) {
         if(r.shape!=SceneShape::Box&&r.shape!=SceneShape::Sphere&&r.shape!=SceneShape::Compound&&r.shape!=SceneShape::Mesh&&r.shape!=SceneShape::Sprite)w.Fail("invalid render shape");
         w.Enum(r.shape, int(SceneShape::Planar), "render shape"); w.Vector(r.halfExtents); w.Number(r.radius);
         w.Vector(r.color); w.Number(r.alpha); w.Vector(r.secondaryColor); w.Number(r.secondaryAlpha);
+        if (!r.shadowMeshAsset.empty()) {
+            w.Text("render.shadow-mesh-asset");
+            w.Text(r.shadowMeshAsset);
+        }
         w.Text(r.meshAsset); w.Text(r.textureAsset); w.U64(r.textureCamera);
         if(r.spritePlayback){if(r.shape!=SceneShape::Sprite||!ValidSpritePlayback(*r.spritePlayback)||!IsValidAssetId(r.spritePlayback->sheet))w.Fail("invalid sprite playback");w.Text("SpritePlayback.1");w.Text(EncodeSpritePlayback(*r.spritePlayback));}
         if(r.decorative||r.decorativeDistance!=0) {

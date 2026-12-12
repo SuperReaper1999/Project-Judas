@@ -485,7 +485,12 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
     SceneRenderComponent& r = *o.render;
     Checkbox(doc,"Render component visible",r.visible);
     int shape=r.shape==SceneShape::Sprite?5:int(r.shape);
-    if(ImGui::Combo("Shape",&shape,"Box\0Sphere\0Compound\0Mesh\0Terrain\0Sprite (2D)\0")){doc.BeginEdit();r.shape=shape==5?SceneShape::Sprite:SceneShape(shape);doc.CommitEdit();}
+    if(ImGui::Combo("Shape",&shape,"Box\0Sphere\0Compound\0Mesh\0Terrain\0Sprite (2D)\0")) {
+        doc.BeginEdit();
+        r.shape = shape == 5 ? SceneShape::Sprite : SceneShape(shape);
+        if (r.shape != SceneShape::Mesh) r.shadowMeshAsset.clear();
+        doc.CommitEdit();
+    }
     if(r.shape==SceneShape::Sprite) {
         AssetField(doc,"Sprite image",r.textureAsset,AssetType::Texture,true,state);
         if(ImGui::CollapsingHeader("Sprite sheet / animation")){
@@ -628,6 +633,7 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
     }
     if (r.shape == SceneShape::Mesh) {
         AssetField(doc, "Mesh", r.meshAsset, AssetType::Mesh, false, state);
+        AssetField(doc, "Shadow mesh", r.shadowMeshAsset, AssetType::Mesh, true, state);
         if (!r.textureCamera) AssetField(doc, "Texture", r.textureAsset, AssetType::Texture, true, state);
         ImGui::TextDisabled("Drag an asset from the Asset Browser onto a field.");
     }

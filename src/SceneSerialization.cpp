@@ -238,6 +238,11 @@ void WriteObject(Writer& w, const SceneObject& o) {
         w.Line("render.secondary-color", V(r.secondaryColor));
         w.Line("render.secondary-alpha", F(r.secondaryAlpha));
         w.Line("render.mesh-asset", Quote(r.meshAsset));
+        if (!r.shadowMeshAsset.empty()) {
+            if (r.shape != SceneShape::Mesh || !IsValidAssetId(r.shadowMeshAsset))
+                throw std::runtime_error("invalid shadow mesh reference");
+            w.Line("render.shadow-mesh-asset", Quote(r.shadowMeshAsset));
+        }
         w.Line("render.texture-asset", Quote(r.textureAsset));
         if(r.shape==SceneShape::Sprite)w.Line("render.sprite-v1",Quote(EncodeSprite(r.sprite)));
         if(r.spritePlayback)w.Line("render.sprite-playback-v1",Quote(EncodeSpritePlayback(*r.spritePlayback)));
@@ -869,6 +874,10 @@ bool ParseObject(Reader& reader, const std::vector<Token>& header, const Block& 
         if (!p.Vec3("render.secondary-color", r.secondaryColor)) return false;
         if (!p.Float("render.secondary-alpha", r.secondaryAlpha)) return false;
         if (!p.String("render.mesh-asset", r.meshAsset)) return false;
+        if (p.Has("render.shadow-mesh-asset") &&
+            (r.shape != SceneShape::Mesh || !p.String("render.shadow-mesh-asset", r.shadowMeshAsset) ||
+             !IsValidAssetId(r.shadowMeshAsset)))
+            return reader.Fail("render.shadow-mesh-asset requires a mesh and a quoted asset ID");
         if (!p.String("render.texture-asset", r.textureAsset)) return false;
         if(p.Has("render.sprite-playback-v1")){std::string text,error;SpritePlayback playback;if(!p.String("render.sprite-playback-v1",text)||r.shape!=SceneShape::Sprite||!DecodeSpritePlayback(text,playback,error))return reader.Fail("sprite playback: "+error);r.spritePlayback=playback;}
         if(p.Has("render.sprite-v1")) {

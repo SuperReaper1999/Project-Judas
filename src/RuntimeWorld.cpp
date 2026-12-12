@@ -111,7 +111,8 @@ bool RuntimeWorld::ValidateVisualAssets(const SceneObject& o, std::string& error
         error = "mesh render has no mesh asset";
         return false;
     }
-    if (!check(o.render->meshAsset, AssetType::Mesh) || !check(o.render->textureAsset, AssetType::Texture)) return false;
+    if (!check(o.render->meshAsset, AssetType::Mesh) ||
+        !check(o.render->shadowMeshAsset, AssetType::Mesh) || !check(o.render->textureAsset, AssetType::Texture)) return false;
     return true;
 }
 
@@ -132,6 +133,12 @@ bool RuntimeWorld::RequestVisualAssets(const SceneObject& o, std::string* outErr
     if (!o.render || o.render->shape != SceneShape::Mesh || !m_assets) return true;
     // Demand: referenced for the life of this world; the load runs in the
     // background and presentation picks it up when Ready.
+    const auto& proxy = o.render->shadowMeshAsset;
+    if (!proxy.empty() && proxy != o.render->meshAsset && !m_assets->StreamableVisual(proxy)) {
+        m_assets->AddRef(proxy);
+        m_referencedAssets.push_back(proxy);
+        m_assets->RequestMesh(proxy, JobPriority::Normal);
+    }
     if(!m_assets->StreamableVisual(o.render->meshAsset)){
         m_assets->AddRef(o.render->meshAsset);
         m_referencedAssets.push_back(o.render->meshAsset);
@@ -1061,7 +1068,8 @@ bool RuntimeWorld::ValidateEntityDefinition(const SceneObject& definition, std::
         return value.find_first_of("\r\n") == std::string::npos && value.find('\0') == std::string::npos;
     };
     if (!singleLine(definition.name) ||
-        (definition.render && (!singleLine(definition.render->meshAsset) || !singleLine(definition.render->textureAsset)))) {
+        (definition.render && (!singleLine(definition.render->meshAsset) ||
+                               !singleLine(definition.render->shadowMeshAsset) || !singleLine(definition.render->textureAsset)))) {
         error = "runtime entity strings must be single-line and contain no NUL bytes";
         return false;
     }

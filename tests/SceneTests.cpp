@@ -16,6 +16,9 @@
 #include "RuntimeWorld.h"
 #include "Scene.h"
 #include "SceneSerialization.h"
+#include "SceneFingerprint.h"
+#include "AssetDependencies.h"
+#include "lighting/ShadowSystem.h"
 #include "Simulation.h"
 #include "SimulationTiming.h"
 #include "Window.h"
@@ -84,6 +87,34 @@ Scene MakeAuthoredScene() {
     SceneObject& start = scene.CreateObject("Player start");
     start.transform.position = glm::vec3(0.0f, 2.0f, 4.0f);
     return scene;
+}
+
+void SectionShadowMesh() {
+    Scene scene;
+    auto& object = scene.CreateObject("Rigid mesh");
+    auto& render = object.render.emplace();
+    render.shape = SceneShape::Mesh;
+    render.meshAsset = std::string(32, 'a');
+    std::string original, text, before, after, error;
+    Check(SaveSceneToString(scene, original) && original.find("render.shadow-mesh-asset") == std::string::npos,
+          "default mesh writes no proxy field");
+    Check(ComputeSceneFingerprint(scene, before, error), "fingerprint default mesh");
+    const auto key = JudasLighting::ShadowRenderKey(render);
+    render.shadowMeshAsset = std::string(32, 'b');
+    Check(ComputeSceneFingerprint(scene, after, error) && after != before, "shadow mesh enters scene identity");
+    Check(JudasLighting::ShadowRenderKey(render) != key, "shadow mesh invalidates cached chart key");
+    std::set<AssetId> refs;
+    CollectSceneAssetReferences(scene, refs);
+    Check(refs.count(render.meshAsset) && refs.count(render.shadowMeshAsset), "export retains both meshes");
+    Scene loaded;
+    Check(SaveSceneToString(scene, text) && LoadSceneFromString(text, loaded, error) &&
+          ScenesEqual(scene, loaded), "shadow mesh round trips");
+    const auto pos = text.find(render.shadowMeshAsset);
+    Check(pos != std::string::npos && !LoadSceneFromString(text.replace(pos, 32, "bad"), loaded, error)
+          && ScenesEqual(scene, loaded), "invalid proxy ID rejected transactionally");
+    render.shadowMeshAsset.clear();
+    Check(!ScenesEqual(scene, loaded) && SaveSceneToString(scene, text) && text == original,
+          "clearing a shadow mesh restores the legacy scene");
 }
 
 void SectionSerialization() {
@@ -325,6 +356,7 @@ void SectionInstantiationErrors() {
 int main(int argc, char** argv) {
     SectionLightCones();
     if (argc == 2 && std::string(argv[1]) == "--light-cones") return g_failures == 0 ? 0 : 1;
+    SectionShadowMesh();
     SectionSerialization();
     SectionIdentity();
     SectionMutation();

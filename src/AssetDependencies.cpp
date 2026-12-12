@@ -22,7 +22,7 @@ void CollectSceneAssetReferences(const Scene& scene,std::set<AssetId>& ids){
   add(ids,o.prefabAsset);
  if(o.render){
    if(o.render->spritePlayback)add(ids,o.render->spritePlayback->sheet);
-   add(ids,o.render->meshAsset);add(ids,o.render->textureAsset);
+   add(ids,o.render->meshAsset);add(ids,o.render->shadowMeshAsset);add(ids,o.render->textureAsset);
    auto overrides=[&](const MaterialOverride& value){for(const auto& texture:value.textures)if(texture)add(ids,*texture);};
    overrides(o.render->instanceOverrides);
    for(const auto& slot:o.render->materials){add(ids,slot.asset);overrides(slot.overrides);}

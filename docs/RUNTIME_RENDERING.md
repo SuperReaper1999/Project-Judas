@@ -148,3 +148,22 @@ use the existing restore lifecycle; initialization must not replay to reconstruc
 visual state. export/scalability export supports conservative all-assets inclusion or opt-in
 closure. Script-selected material/texture/environment IDs must be reachable or
 listed as explicit runtime assets when closure is selected.
+
+## Optional rigid shadow meshes
+
+For a Mesh render component, drop a mesh onto **Shadow mesh** or set
+`render.shadow-mesh-asset` to a quoted mesh asset ID in the scene. Omit
+the field for the original behaviour. Older readers reject this field, so
+use a matching player and exporter for scenes that opt in.
+
+Author a solid silhouette in the visual mesh's local coordinates, with the
+same origin, units and axes. Give independently moving parts separate proxies.
+Judas samples each part's presentation transform for both passes. The camera
+still draws the original mesh. Collision geometry does not change.
+
+Use this for opaque rigid objects. The proxy uses its own submeshes and
+materials. Cutouts and material overrides on the visual mesh do not transfer.
+With hidden parts, an active skin palette, component fading or a pending
+proxy load, Judas keeps the visual mesh for shadows. Invalid asset references
+still fail scene validation. Check the silhouette under grazing light and
+compare shadow GPU time and submitted triangles at a fixed camera.

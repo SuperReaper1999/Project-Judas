@@ -102,6 +102,8 @@ struct SceneRenderComponent {
     // Generated runtime texture; stable camera object ID, never an AssetDatabase ID.
     SceneObjectId textureCamera = kInvalidSceneObjectId;
     std::optional<SpritePlayback> spritePlayback;
+    // Optional rigid shadow geometry in the visual mesh's local coordinates.
+    std::string shadowMeshAsset;
 };
 
 enum class SceneBodyMotion { Static, Dynamic, Kinematic };

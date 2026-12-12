@@ -184,6 +184,8 @@ void EditorAssetPreview::RefreshAssetDemand(EditorContext &context) {
             }
         if (!o.render->meshAsset.empty())
             wanted.push_back(o.render->meshAsset);
+        if (!o.render->shadowMeshAsset.empty())
+            wanted.push_back(o.render->shadowMeshAsset);
         if (!o.render->textureAsset.empty())
             wanted.push_back(o.render->textureAsset);
     }

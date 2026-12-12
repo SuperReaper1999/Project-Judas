@@ -66,7 +66,7 @@ void References(const Scene& scene, const AssetDatabase& assets, const ProjectCl
                 "Missing or wrong-type required " + std::string(AssetTypeName(type)) + " asset " + id);
     };
     const auto checkRender=[&](const SceneRenderComponent& render){
-        check(render.meshAsset,AssetType::Mesh);check(render.textureAsset,AssetType::Texture);
+        check(render.meshAsset,AssetType::Mesh);check(render.shadowMeshAsset,AssetType::Mesh);check(render.textureAsset,AssetType::Texture);
         auto overrides=[&](const MaterialOverride& value){for(const auto& texture:value.textures)if(texture)check(*texture,AssetType::Texture);};
         overrides(render.instanceOverrides);
         for(const auto& slot:render.materials){check(slot.asset,AssetType::Material);overrides(slot.overrides);}

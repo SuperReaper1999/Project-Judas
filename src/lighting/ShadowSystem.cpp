@@ -31,7 +31,7 @@ void Append(std::string& out,const MaterialOverride& m){
 void Append(std::string& out,const MaterialSlot& m){Append(out,m.asset);Append(out,m.useSource);Append(out,m.overrides);}
 void Append(std::string& out,const SceneRenderComponent& r){
     Append(out,r.shape);Append(out,r.visible);Append(out,r.halfExtents);Append(out,r.radius);Append(out,r.color);Append(out,r.alpha);
-    Append(out,r.secondaryColor);Append(out,r.secondaryAlpha);Append(out,r.lodMultiplier);Append(out,r.meshAsset);Append(out,r.textureAsset);Append(out,r.textureCamera);
+    Append(out,r.secondaryColor);Append(out,r.secondaryAlpha);Append(out,r.lodMultiplier);Append(out,r.meshAsset);Append(out,r.shadowMeshAsset);Append(out,r.textureAsset);Append(out,r.textureCamera);
     Append(out,r.decorative);
     Append(out,r.instanceOverrides);Append(out,std::uint64_t(r.materials.size()));for(const auto& m:r.materials)Append(out,m);
     Append(out,std::uint64_t(r.hiddenParts.size()));for(const auto& part:r.hiddenParts)Append(out,part);
@@ -63,7 +63,10 @@ ShadowCaster Caster(SceneObjectId id,const SceneRenderComponent& render,const Sc
             local=resources->GetRenderer()->ShadowSkinnedMeshBounds(resources->TryGetMesh(render.meshAsset),*skin);
     }else if(render.shape==SceneShape::Box){local.min=-render.halfExtents;local.max=render.halfExtents;}
     else if(render.shape==SceneShape::Sphere){local.min=glm::vec3(-render.radius);local.max=glm::vec3(render.radius);}
-    else if(render.shape==SceneShape::Mesh&&resources)local=resources->VisualMeshBounds(render.meshAsset);
+    // A proxy may extend past the visual bounds. Keep its cache key conservative
+    // while the proxy loads and when the full mesh is used as a fallback.
+    else if(render.shape==SceneShape::Mesh&&resources&&render.shadowMeshAsset.empty())
+        local=resources->VisualMeshBounds(render.meshAsset);
     result.bounds=TransformBounds(local,glm::translate(glm::mat4(1),pose.position)*glm::mat4_cast(pose.rotation)*glm::scale(glm::mat4(1),pose.scale));
     return result;
 }

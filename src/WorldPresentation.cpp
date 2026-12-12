@@ -122,6 +122,19 @@ void DrawMeshOrPlaceholder(Renderer& r, ResourceManager* resources, const SceneR
                            const glm::vec3& position, const glm::quat& rotation, const glm::vec3& scale, float alpha, TextureHandle generated = {}, const std::vector<glm::mat4>* skin = nullptr,
                            ShadowMeshBindings* prepared = nullptr, MeshPreparation* preparation = nullptr) {
     r.SetMeshLodMultiplier(render.lodMultiplier);
+    // A rigid proxy owns its own submeshes. Visual slots, bone palettes and
+    // hidden part indices cannot be transferred to unrelated topology.
+    if (r.IsShadowPass() && resources && !render.shadowMeshAsset.empty() &&
+        render.shadowMeshAsset != render.meshAsset && (!skin || skin->empty()) &&
+        render.hiddenParts.empty() && alpha * render.alpha == 1.0f && r.AcceptsCurrentLayer()) {
+        if (resources->VisualStreaming()) resources->DemandVisual(render.shadowMeshAsset);
+        const auto proxy = resources->TryGetMesh(render.shadowMeshAsset);
+        if (proxy.IsValid()) {
+            r.DrawMeshBound(proxy, position, rotation, scale, {}, render.color, 1.0f,
+                            nullptr, nullptr, {});
+            return;
+        }
+    }
     if(resources&&resources->VisualStreaming()&&r.AcceptsCurrentLayer()){
         // The cooked demand bound and sampled transform belong to the view's
         // presentation sample. Each cascade still tests its own frustum.
@@ -534,6 +547,7 @@ void RenderWorldFrame(Renderer& renderer, int width, int height, const RuntimeWo
                 if ((interest.mask & CategoryBit(world.RenderLayerOf(id))) &&
                     interest.frustum.IsVisible(bounds)) {
                     assets->DemandVisual(render.meshAsset);
+                    if (!render.shadowMeshAsset.empty()) assets->DemandVisual(render.shadowMeshAsset);
                     assets->DemandVisual(render.textureAsset);
                     break;
                 }
@@ -787,6 +801,7 @@ void DrawAuthoredScene(Renderer& r, const Scene& scene, ResourceManager& assets,
                 // Edit mode expresses demand by requesting each frame (a
                 // hit once loaded); the editor holds the references.
                 assets.RequestMesh(render.meshAsset);
+                if (!render.shadowMeshAsset.empty()) assets.RequestMesh(render.shadowMeshAsset);
                 if (!render.textureAsset.empty()) assets.RequestTexture(render.textureAsset);
                 DrawMeshOrPlaceholder(r, &assets, render, position, rotation, o.transform.scale, 1.0f);
             } else if (render.shape == SceneShape::Compound && o.body) {
