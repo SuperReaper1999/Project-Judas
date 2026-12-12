@@ -1096,3 +1096,101 @@ not the benefit of changing the previous object graph to arrays. Keep
 compilation opt-in. Prioritise a repeated, larger workload before expanding
 the language. Local evidence in build/carnage23/aot includes test.py,
 read.py, check.py, inputs, profiles, visualfinal and launcher logs.
+
+## 12 December 2026 • floating-point NPC poses in an exported game
+
+Base 21a96e7f with f64 support. On the same proxy-tank garage route, a
+scouting probe on the previous workshop.js sampled 118 simulation ticks.
+Crowd logic averaged 289 µs, runner 43 µs and track controls 34 µs. Steering
+took 114 µs including 93 µs reading native character velocities. NPC pose
+updates ran on 93 ticks and averaged 99 µs over all ticks, including 73 µs
+constructing rotations and writing transforms. The probe counted each
+write separately, so its timings are for selection only.
+
+The actual workerPose source packs seven doubles per worker (position,
+heading, gait phase, pace, infection flag) and returns twelve world-space
+position/quaternion records in an 84-double buffer. The generated player
+uses addition, subtraction, multiplication, division, unary negation,
+conditional expressions, sine and cosine. It preserves the existing
+visibility, pose cadence and transform write order. Each worker reuses
+the JS views, with the function source string cached at module load.
+The native call checks the source, validates and copies views, executes the
+loop, and copies modified output back. C++ was built without fast math
+or contraction. The i32 support function remains compiled in both cases.
+
+| SHA-256 identity | Value |
+|---|---|
+| Release player | 5c91e02518447dc9ada9539986e277d1255368a18402ea431a37906c9a15f52e |
+| Linux exporter | 86a061b0eafd11118e646e2d5f1a9bde3a8029c246a32ea77157f59fb9601a86 |
+| Generated C++ | 46b0bac1bccc35727f18befe93aa62386a115348a98ed32ab540e3c9329e8466 |
+| workshop.js | fc6b7d484b3015bde7b6e7159e52303b0e064abc38f8af37e0c508ccf480de85 |
+| ImpactTank.judas | 79372847e1939703dffe0997302b98d05af9778f1e350ee5f174582d91284500 |
+
+The same exported executable ran six 271-frame 1/60 s drives in order
+JS, native, native, JS, JS, native. Only the JS control sets
+JUDAS_DISABLE_NATIVE_F64=1. Use the previous replay inputs, ending
+throttle at 270. Depth four, script attribution off, profiler IDs
+154–271 (script frames 152–269). Every run matched all 271 telemetry
+rows, 26 events, per-tick pose counts, contacts, sweeps, CCD events
+and geometry counts. No profiler loss or discarded time in this window.
+
+| Cost in µs | QuickJS | Native |
+|---|---:|---:|
+| Prepare and invoke per posed worker, mean | 13.774 | 2.651 |
+| Including all 12 writes per posed worker, mean | 64.500 | 54.374 |
+| Complete pose cost per tick, mean | 79.806 | 67.276 |
+| Complete pose cost per tick, p95 | 185.841 | 154.182 |
+| Entire fixedUpdate script phase per tick, mean | 388.660 | 383.890 |
+| Entire simulation tick, mean | 1857.057 | 1882.307 |
+
+Each run posed 146 workers across the window. The timer starts before
+packing inputs and stops after writing the last transform. It excludes
+one-time setup and publishing the counters. Tick costs include ticks
+without poses. The per-worker reduction was 15.7% including consumption,
+versus 5.2× faster for packing and invocation alone. The script and
+simulation totals include unrelated work and do not establish a gain.
+
+### Unprofiled exported PlayVulkan.sh
+
+Same Ryzen 5 5600, GTX 970 driver 580.196.07, X11, 1920×1080, uncapped
+Vulkan with the storage guard. Natural-clock line-buffered frame
+intervals in ms for frames 120–448. Lean telemetry omits time discarded.
+
+| Path | p50 / p95 / p99 / max | >16.67 | Steps | RSS KiB | Release frame |
+|---|---|---:|---:|---:|---:|
+| QuickJS 1 | 8.89 / 10.15 / 10.46 / 12.30 | 0 | 178 | 1181424 | 210 |
+| Native 1 | 8.91 / 9.91 / 10.13 / 12.72 | 0 | 178 | 1193468 | 210 |
+| Native 2 | 9.14 / 9.97 / 10.36 / 12.69 | 0 | 180 | 1177140 | 210 |
+| QuickJS 2 | 8.71 / 9.82 / 10.05 / 11.91 | 0 | 176 | 1198040 | 211 |
+
+No reproducible whole-frame gain. Native p99 was inside the control
+range. No measured window reached a sustained 120 Hz. The transform
+writes and JS object creation after the native call still cost about
+52 µs per posed worker. A packed transform submission is a more direct
+next experiment than adding more arithmetic operations.
+
+Both fixed 450-frame exported drives matched the original 450 telemetry
+rows, 29 events and seven PNGs byte for byte. Successful pose calls in
+the trace went from 593 to zero with only f64 disabled. Both traces
+still executed the i32 support walk. A separate diagnostic project run
+compared each of 593 native poses against the JS loop and the original
+object-based formula. All 49,812 components matched the typed JS path
+under Object.is. Compared with the original, all were numerically equal,
+with 625 signed-zero differences from simplifying quaternion products.
+The first diagnostic mixed buffered output with trace text. Repeating
+with separate streams gave 593 complete comparisons and all seven
+matching images. No timing results come from these diagnostic runs.
+
+The generator and runtime tests cover both numeric types in one module,
+partial fallback for unsupported functions, offset views, aliasing,
+stale source, type mismatch, non-finite values and rejected stores without
+partial publication. The final static check for nonstandard Math bindings
+regenerated byte-identical C++ for the exported module. Generated sine
+and cosine assume the standard unmodified Math functions. Cross-platform
+equivalence, a general vector class and human validation are outside this
+pass. Local evidence is under build/carnage23/f64 including hot.py,
+metrics.py, visual, visualref, separate, input files and profiles.
+
+The installed SDK also completed the original Impact.sh drive on the
+fallback path, matching all 450 telemetry rows and 29 events. The SDK
+and previous native export were left in place.

@@ -519,6 +519,10 @@ if(JUDAS_NATIVE_JS)
         DEPENDS "${JUDAS_NATIVE_JS}" scripts/compile_judasjs.mjs scripts/typescript_tooling.mjs
         VERBATIM)
     target_sources(judas PRIVATE "${native_script}")
+    # Preserve JavaScript rounding between multiply and add.
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        set_source_files_properties("${native_script}" PROPERTIES COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off")
+    endif()
 endif()
 
 # Milestone 28: the editor. Dear ImGui (third_party/imgui, MIT — see its

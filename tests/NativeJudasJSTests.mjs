@@ -21,6 +21,20 @@ function pick(src, out) {
     }
     return n;
 }`;
+const pose = `// @judas-native f64
+function transform(input, out) {
+    let angle = input[0] / 2;
+    let s = Math.sin(angle);
+    let c = Math.cos(angle);
+    for (let i = 0; i < 2; i++) {
+        let x = input[1 + i * 2];
+        let z = input[2 + i * 2];
+        out[i * 2] = c*x + s*z;
+        out[i * 2 + 1] = c*z - s*x;
+    }
+    out[4] = input[5] === 0 ? -0.0 : -.25;
+    return out[input[5]];
+}`;
 function emit(code) {
     fs.writeFileSync(source, code);
     execFileSync(process.execPath, [path.join(root, 'scripts/compile_judasjs.mjs'), source, cpp]);
@@ -32,7 +46,17 @@ try {
         fixture.replace('let n', 'const n'), fixture.replace('n++;', 'src.x = 1;')]) {
         assert.match(emit(bad), /No eligible native kernel/);
     }
-    assert.match(emit(fixture), /return run<2>/);
+    for (const bad of [pose.replace('Math.sin', 'Math.random'), pose.replace('Math.cos', 'instance.cos'),
+        'const Math = {};\n' + pose, 'Math.sin = other;\n' + pose,
+        pose.replace('input, out', 'Math, out'), pose.replace('s*z', 's**z'), pose + '\n' + pose]) {
+        assert.match(emit(bad), /No eligible native kernel/);
+    }
+    const partial = emit(fixture + '\n' + pose.replace('Math.sin', 'custom'));
+    assert.match(partial, /return run<2>/);
+    assert.doesNotMatch(partial, /entryF64/);
+    const both = emit(fixture + '\n' + pose);
+    assert.match(both, /return run<2>/);
+    assert.match(both, /return run<2, double>/);
     fs.writeFileSync(path.join(temp, 'test.cpp'), `#include "scripting/NativeI32.h"
 #include <cstdio>
 #include <cstring>
@@ -41,6 +65,7 @@ int main() {
     JSContext* ctx=JS_NewContext(rt);
     auto global=JS_GetGlobalObject(ctx);
     JS_SetPropertyStr(ctx,global,"native",JS_NewCFunction(ctx,JudasNativeI32::entry,"native",1));
+    JS_SetPropertyStr(ctx,global,"nativeF",JS_NewCFunction(ctx,JudasNativeI32::entryF64,"nativeF",1));
     JS_FreeValue(ctx,global);
     const char* test=R"TEST(
 ${fixture}
@@ -59,6 +84,25 @@ check(native(source,new Float32Array(2),b)===undefined);
 check(native(source+' ',a,b)===undefined);
 check(native(source,a)===undefined);
 check(native(source,a,a.subarray(1))===undefined);
+${pose}
+const code=transform.toString();
+for(let i=-64;i<=64;i++){
+    const v=new Float64Array([i*.17, -0, 0, 1/3, -i, Math.abs(i)%5]);
+    const r=new Float64Array(5), buf=new Float64Array(7);
+    const actual=buf.subarray(1,6);
+    check(Object.is(nativeF(code,v,actual),transform(v,r)));
+    check(actual.every((x,j)=>Object.is(x,r[j])) && buf[0]===0 && buf[6]===0);
+}
+for(const index of [-1, 0.5, 5, NaN, Infinity]){
+    const v=new Float64Array([0, 1, 2, 3, 4, index]), out=new Float64Array(5).fill(123);
+    check(nativeF(code,v,out)===undefined && out.every(x=>x===123));
+}
+const val=new Float64Array([1,2,3,4,5,0]), out=new Float64Array(5);
+check(nativeF(code,val,val)===undefined);
+check(nativeF(code,val,new Float32Array(5))===undefined);
+check(nativeF(code+' ',val,out)===undefined);
+val[3]=Infinity;
+check(nativeF(code,val,out)===undefined && out.every(x=>x===0));
 )TEST";
     JSValue result=JS_Eval(ctx,test,std::strlen(test),"fixture.js",JS_EVAL_TYPE_GLOBAL);
     bool ok=!JS_IsException(result);
@@ -76,7 +120,7 @@ check(native(source,a,a.subarray(1))===undefined);
 }
 `);
     const binary=path.join(temp,'test');
-    execFileSync(process.env.CXX || 'c++', ['-std=c++17','-O2','-I'+path.join(root,'src'),
+    execFileSync(process.env.CXX || 'c++', ['-std=c++17','-O2','-fno-fast-math','-ffp-contract=off','-I'+path.join(root,'src'),
         '-I'+path.join(root,'third_party/quickjs'),cpp,path.join(temp,'test.cpp'),
         path.join(build,'libjudas_quickjs.a'),'-pthread','-ldl','-lm','-o',binary], {stdio:'inherit'});
     execFileSync(binary, [], {stdio:'inherit'});

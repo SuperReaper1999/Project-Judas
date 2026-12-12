@@ -1,4 +1,4 @@
-// First export slice: a deliberately closed integer language. Never splice
+// Export a deliberately closed numeric subset. Never splice
 // user identifiers, literals, comments or expression text into C++ tokens.
 import fs from 'node:fs';
 import {loadTypeScript} from './typescript_tooling.mjs';
@@ -14,17 +14,34 @@ function requireForm(ok, reason) {
     if (!ok) throw new Unsupported(reason);
 }
 
-function compile() {
-    requireForm(!file.parseDiagnostics.length, 'parse error');
-    const marked = file.statements.filter(s => ts.isFunctionDeclaration(s) &&
-        /(?:^|\n)[ \t]*\/\/ @judas-native i32\s*$/.test(text.slice(s.getFullStart(), s.getStart(file))));
-    requireForm(marked.length === 1, 'expected one marked function');
-    const fn = marked[0];
+// Math intrinsics require the standard global. Conservatively decline
+// lexical aliases, shadowing and direct writes visible in the module.
+function usesCustomMath(node) {
+    if (ts.isIdentifier(node) && node.text === 'Math') {
+        const access = node.parent;
+        if (!ts.isPropertyAccessExpression(access) || access.expression !== node) return true;
+        const use = access.parent;
+        if (ts.isBinaryExpression(use) && use.left === access &&
+            use.operatorToken.kind >= K.FirstAssignment && use.operatorToken.kind <= K.LastAssignment)
+            return true;
+        if (ts.isDeleteExpression(use) || ts.isPostfixUnaryExpression(use) ||
+            (ts.isPrefixUnaryExpression(use) && [K.PlusPlusToken, K.MinusMinusToken].includes(use.operator)))
+            return true;
+    }
+    return ts.forEachChild(node, usesCustomMath);
+}
+
+function compile(fn, fp) {
+    const suffix = fp ? 'F64' : '';
     requireForm(fn.name && fn.body && !fn.modifiers && !fn.asteriskToken &&
         fn.parameters.length > 0 && fn.parameters.length <= 8 && fn.getWidth(file) <= 8192,
         'expected a small ordinary function with 1–8 buffers');
     let serial = 0;
     const names = new Set([fn.name.text]);
+    if (fp) {
+        requireForm(!usesCustomMath(file), 'nonstandard Math binding');
+        names.add('Math');
+    }
     const arrays = new Map();
     function declare(id) {
         requireForm(ts.isIdentifier(id) && !names.has(id.text), 'unsupported binding or shadowing');
@@ -51,9 +68,35 @@ function compile() {
             return array(e.expression) + '.get(' + value(e.argumentExpression, scope) + ')';
         if (ts.isPropertyAccessExpression(e) && !e.questionDotToken && e.name.text === 'length')
             return array(e.expression) + '.size()';
-        if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.PlusToken)
+        if (!fp && ts.isBinaryExpression(e) && e.operatorToken.kind === K.PlusToken)
             return 'double(checked(' + value(e.left, scope) + ' + ' + value(e.right, scope) + '))';
-        throw new Unsupported('expression outside integer subset');
+        if (fp) {
+            if (ts.isNumericLiteral(e) && /^(?:\d+\.?\d*|\.\d+)$/.test(e.getText(file))) {
+                const number = Number(e.text);
+                requireForm(Number.isFinite(number), 'non-finite literal');
+                return number.toExponential();
+            }
+            if (ts.isParenthesizedExpression(e)) return '(' + value(e.expression, scope) + ')';
+            if (ts.isPrefixUnaryExpression(e) && e.operator === K.MinusToken)
+                return '(-(' + value(e.operand, scope) + '))';
+            if (ts.isConditionalExpression(e))
+                return '(' + condition(e.condition, scope) + ' ? ' + value(e.whenTrue, scope)
+                    + ' : ' + value(e.whenFalse, scope) + ')';
+            if (ts.isBinaryExpression(e)) {
+                const op = new Map([[K.PlusToken, '+'], [K.MinusToken, '-'],
+                    [K.AsteriskToken, '*'], [K.SlashToken, '/']]).get(e.operatorToken.kind);
+                requireForm(op, 'unsupported floating-point operator');
+                return 'finiteValue(' + value(e.left, scope) + ' ' + op + ' ' + value(e.right, scope) + ')';
+            }
+            if (ts.isCallExpression(e) && !e.questionDotToken && e.arguments.length === 1 &&
+                ts.isPropertyAccessExpression(e.expression) && !e.expression.questionDotToken &&
+                ts.isIdentifier(e.expression.expression) && e.expression.expression.text === 'Math') {
+                const name = e.expression.name.text;
+                requireForm(name === 'sin' || name === 'cos', 'unsupported Math intrinsic');
+                return (name === 'sin' ? 'std::sin(' : 'std::cos(') + value(e.arguments[0], scope) + ')';
+            }
+        }
+        throw new Unsupported('expression outside numeric subset');
     }
     function condition(e, scope) {
         const op = ts.isBinaryExpression(e) && new Map([
@@ -76,7 +119,7 @@ function compile() {
     function increment(e, scope) {
         requireForm(e && ts.isPostfixUnaryExpression(e) && e.operator === K.PlusPlusToken, 'expected local++');
         const name = local(e.operand, scope);
-        return name + ' = checked(' + name + ' + 1.0)';
+        return name + (fp ? ' = finiteValue(' : ' = checked(') + name + ' + 1.0)';
     }
     function block(body, outer, depth) {
         requireForm(ts.isBlock(body) && depth <= 8, 'expected shallow braced block');
@@ -112,26 +155,34 @@ function compile() {
     const bytes = Buffer.from(fn.getText(file));
     return `#include "scripting/NativeI32Runtime.h"
 namespace JudasNativeI32 {
-static JSValue invoke(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+static JSValue invoke${suffix}(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     static constexpr unsigned char source[] = {${[...bytes].join(',')}};
-    return run<${arrays.size}>(ctx, argc, argv,
+    return run<${arrays.size}${fp ? ", double" : ""}>(ctx, argc, argv,
         {reinterpret_cast<const char*>(source), sizeof(source)}, [](auto& args) -> double {
         [[maybe_unused]] unsigned budget=65536;
 ${code}
     });
 }
-struct Register { Register() { entry=invoke; } };
-static Register registration;
+struct Register${suffix} { Register${suffix}() { entry${suffix}=invoke${suffix}; } };
+static Register${suffix} registration${suffix};
 }
 `;
 }
 function bodyEndsWithReturn(body) {
     return body.statements.length && ts.isReturnStatement(body.statements.at(-1));
 }
-try {
-    fs.writeFileSync(output, compile());
-} catch (error) {
-    if (!(error instanceof Unsupported)) throw error;
-    console.warn('JudasJS kept on QuickJS:', error.message);
-    fs.writeFileSync(output, '// No eligible native kernel.\n');
+const entries = [];
+for (const kind of ['i32', 'f64']) {
+    const marked = file.statements.filter(s => ts.isFunctionDeclaration(s) &&
+        /(?:^|\n)[ \t]*\/\/ @judas-native (i32|f64)\s*$/.exec(text.slice(s.getFullStart(), s.getStart(file)))?.[1] === kind);
+    if (!marked.length) continue;
+    try {
+        requireForm(!file.parseDiagnostics.length, 'parse error');
+        requireForm(marked.length === 1, 'expected one marked function per numeric type');
+        entries.push(compile(marked[0], kind === 'f64'));
+    } catch (error) {
+        if (!(error instanceof Unsupported)) throw error;
+        console.warn('JudasJS kept on QuickJS:', kind, error.message);
+    }
 }
+fs.writeFileSync(output, entries.join('\n') || '// No eligible native kernel.\n');

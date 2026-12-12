@@ -1,9 +1,9 @@
 # Experimental native JudasJS export on Linux
 
-A desktop Release player can link one small integer function from a game
-module. The script stays in the package and remains authoritative. The
+A desktop Release player can link one integer and one floating-point function
+from the same game module. The script stays in the package and remains authoritative. The
 ordinary editor, player, unmarked modules and unsupported functions use
-QuickJS. This first slice requires explicit opt-in at both definition and
+QuickJS. Compilation requires explicit opt-in at both definition and
 call site. It does not compile general JavaScript or load native plugins.
 
 ## Write a self-contained function
@@ -35,17 +35,53 @@ including after a guard fails. A native result of zero is a success.
 
 The compiler parses the module with the TypeScript syntax parser. It emits
 C++ from an allowlist of syntax nodes without evaluating the script. It
-accepts one marked top-level, non-exported function up to 8,192 source
-characters with one to eight distinct Int32Array buffers. Use initialized
-integer `let` locals, decimal constants, array indices and lengths, addition,
-postfix increments, braced `for` loops, braced `if` checks with `<` or
-`===`, array stores and a final numeric return. Calls, closures, aliases,
-object access, floating-point literals and general control flow are outside
-the slice. Unsupported syntax generates an empty translation unit with a
-diagnostic. Invalid JavaScript still fails normally when loaded.
+accepts one marked top-level, non-exported function per numeric type, up
+to 8,192 source characters each. Supply one to eight distinct typed arrays.
+Use initialized `let` locals, decimal constants, array indices and lengths,
+addition, postfix increments, braced `for` loops, braced `if` checks with
+`<` or `===`, array stores and a final numeric return. Integer functions
+use Int32Array views. General calls, closures and arbitrary object access
+remain outside the subset. Unsupported syntax in one function leaves
+the other eligible. Invalid JavaScript still fails normally when loaded.
 
-Use ordinary, attached, writable, separate buffers with at most 65,536
-elements per view. The adapter copies each view into scratch space and
+## Floating-point vectors
+
+Use `// @judas-native f64` and separate Float64Array views for flat vectors.
+In addition to the shared syntax, this path accepts decimal fractions,
+parentheses, unary minus, subtraction, multiplication, division, conditional
+expressions and single-argument `Math.sin` and `Math.cos`. These are
+intrinsics. Only opt in code using the standard unmodified global Math,
+without shadowing or monkey-patching it. Generated code uses double
+precision with fast math and fused multiply-add contraction disabled on
+GNU and Clang. Trigonometric results are tested against QuickJS on the
+same Linux host. Bit identity on other platforms is unverified.
+
+```js
+// @judas-native f64
+function rotateXZ(input, output) {
+    let x = input[0];
+    let z = input[1];
+    let s = Math.sin(input[2]);
+    let c = Math.cos(input[2]);
+    output[0] = c*x + s*z;
+    output[1] = c*z - s*x;
+    return 2;
+}
+
+const source = rotateXZ.toString();
+function rotate(input, output) {
+    return globalThis.__judasNativeF64?.(source, input, output)
+        ?? rotateXZ(input, output);
+}
+```
+
+Reuse buffers across ticks. Non-finite operands and results, fractional
+indices and mismatched view types fall back. Set `JUDAS_DISABLE_NATIVE_F64=1`
+to compare the floating-point path alone while leaving integer execution
+enabled. The trace option identifies which entry actually ran.
+
+Use ordinary, attached, writable, separate buffers with at most 256 KiB
+per view (65,536 integer or 32,768 double elements). The adapter copies each view into scratch space and
 commits modified views only after a successful return. Bounds errors,
 integer overflow, an unsupported buffer layout or more than 65,536 total
 loop iterations select QuickJS without publishing partial writes. VM

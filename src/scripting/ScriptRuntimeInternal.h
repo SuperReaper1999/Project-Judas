@@ -165,6 +165,10 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
         if (JudasNativeI32::entry && !std::getenv("JUDAS_DISABLE_NATIVE_JS"))
             JS_SetPropertyStr(ctx, global, "__judasNativeI32",
                               JS_NewCFunction(ctx, JudasNativeI32::entry, "__judasNativeI32", 1));
+        if (JudasNativeI32::entryF64 && !std::getenv("JUDAS_DISABLE_NATIVE_JS") &&
+            !std::getenv("JUDAS_DISABLE_NATIVE_F64"))
+            JS_SetPropertyStr(ctx, global, "__judasNativeF64",
+                              JS_NewCFunction(ctx, JudasNativeI32::entryF64, "__judasNativeF64", 1));
         JS_FreeValue(ctx, global);
         auto lib = NamespaceLibrary();
         JS_FreeValue(ctx, lib);
