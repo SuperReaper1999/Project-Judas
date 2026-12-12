@@ -193,7 +193,7 @@ including one without a scene slot, must be supported. An unchanged
 translation unit retains its timestamp. The exporter runs from the
 engine root to find its bundled fonts and other engine data.
 
-Each class is compiled in its own namespace. Named scalar helpers are
+Each class is compiled in its own namespace. Named scalar and vector helpers are
 compiled once per registered module and shared by all importers.
 At startup the player checks registered IDs, project-relative paths and
 source bytes. Scene slots resolve by asset ID. A helper cannot serve as
@@ -244,8 +244,38 @@ export const properties = {
 
 Register each imported file as a script asset in the same directory.
 The compiler accepts up to 16 distinct sibling modules with named
-exports. Each helper is an ordinary exported function with 1–8 scalar
-parameters and one numeric return expression. Aliased imports work.
+exports. Ordinary scalar helpers can use 1–8 scalar parameters and
+one numeric return expression. Aliased imports work.
+
+#### Vector and quaternion helpers
+
+A pure maths module can declare `export const` arrow functions, ordinary
+functions and vector constants. The compiler infers a single signature per
+helper and orders calls across the module. A controller can also define
+local helpers. Use the [guide](../../projects/native_delivery/Assets/guide.js)
+and [vectors](../../projects/native_delivery/Assets/vectors.js) as examples.
+
+Supported maths shapes include xyz vectors, wxyz quaternions and rigid
+transforms with position and rotation. Helpers can use trailing defaults,
+local arithmetic, components, dot and cross products expressed in JudasJS,
+conditional expressions, exhaustive local assignments and early returns.
+Numeric scratch arrays have 1–64 elements and checked indices. Results
+are values. Object identity, arbitrary mutation, loops, dynamic dispatch
+and recursive calls are outside this profile. Template formatting covers
+numeric `toFixed(2)` substitutions only. Controllers can call the numeric
+and vector helpers, keep typed results in locals and read their components.
+
+Run the small fixture through the guard with
+`python3 tools/workspace_storage.py run -- node tests/NativeMathTests.mjs BUILD`.
+For the game comparison, append paths to Threshold's `math.js` and Carnage's
+`vehicle-driver.js` beside `workshop.js`. The test checks the source hashes
+before running the JavaScript reference. It compares all 23 Threshold
+exports and seven vehicle helpers with the generated C++ over 150 cases
+and separately checks the workshop quaternion rotation. Numeric tolerance
+is 1e-12 absolute and formatted strings must match exactly. This tests the
+maths independently of the gameplay and physics bindings.
+
+#### Data and services
 
 Sibling modules may also export `const` literal data. Arrays
 and records can contain numbers, strings, booleans, null and nested data.
@@ -392,11 +422,12 @@ unstripped symbols, then verifies the packaged executable against the build.
    `python3 tools/workspace_storage.py run -- node scripts/compile_judasjs.mjs "$PROJECT" "$B/coverage.json" --coverage "$B/judas_export"`.
    Read the blocked count and first diagnostic per blocked file. A scan
    does not run the project. Strict compilation still rejects unsupported code.
-   Delivery accepts 5/5 scripts. Carnage and Impact each accept 4/6
-   (yard, layout, fleet and contact). Vehicle-driver stops at its add
-   arrow function and workshop at the UI service import.
-   The reconstructed Threshold project accepts 0/22. Prioritize service
-   vector helpers, UI bindings and richer shared objects. Run
+   Delivery accepts 6/6 scripts. Carnage and Impact each accept 4/6
+   (yard, layout, fleet and contact). The vehicle driver exports named
+   functions alongside a class. Workshop needs the support walk's loops
+   and arrays in the project compiler. The reconstructed Threshold project
+   accepts 1/22 (math.js). Shared services, UI and richer mutable objects
+   remain open. Run
    `node tests/NativeDataTests.mjs BUILD [CARNAGE_SCRIPT_DIRECTORY]`
    through the storage guard to compare generated tables and lookups.
    The local game input covered 617 records and 9,651 nodes.

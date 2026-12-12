@@ -1,5 +1,6 @@
 #pragma once
 #include "NativeFixed.h"
+#include "NativeMath.h"
 
 namespace JudasFixed {
 // A module owns one immutable table per exported literal. Immediate children

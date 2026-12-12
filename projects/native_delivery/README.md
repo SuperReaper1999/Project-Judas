@@ -3,11 +3,14 @@
 A Linux export proof using an ordinary class based on Carnage's delivery
 controller (game commit 716a31b). A parcel launches six metres off-centre.
 Its fixed controller steers toward the centreline, passes the orange checkpoint and stops at the green dock under physics.
-The scene has four slots and five registered scripts. Delivery steers
+The scene has four slots and six registered scripts. Delivery steers
 the parcel. Guide steers a blue beacon toward the checkpoint at x = −2.5,
 z = −21. Both import the same function from `steering.js`, with Guide
 using a local alias. Guide searches the read-only stops and profiles
-in `route.js` with `find` and `findIndex` for its target and steering gains. Neither class has a compiler marker.
+in `route.js` with `find` and `findIndex` for its target and steering gains. The guide imports vector
+construction, addition, scaling and length from `vectors.js` to compute
+its next velocity and checkpoint distance each tick. None of the classes
+needs a compiler marker.
 
 The two parcels each run a byte-identical copy of Carnage's
 `Game/Assets/Scripts/contact.js` (game commit 43bc352). Guide reads
@@ -39,6 +42,7 @@ P=projects/native_delivery
 python3 tools/workspace_storage.py run -- cmake -S . -B "$B" -DCMAKE_BUILD_TYPE=Release -DJUDAS_NATIVE_JS="$PWD/$P/Delivery.judasproj" -DJUDAS_NATIVE_PACKAGE="$PWD/$B/package"
 python3 tools/workspace_storage.py run -- cmake --build "$B" -j2 --target judas_native_export
 python3 tools/workspace_storage.py run -- node tests/NativeProjectTests.mjs "$B"
+python3 tools/workspace_storage.py run -- node tests/NativeMathTests.mjs "$B"
 python3 tools/workspace_storage.py run -- python3 "$P/Tests/audit_link.py" "$B" "$B/package/judas"
 python3 tools/workspace_storage.py run -- python3 "$P/Tests/prove.py" "$B/package/judas" "$B/evidence"
 ```
@@ -54,7 +58,7 @@ before building an ordinary player in the same tree.
 
 ## Recorded Linux run
 
-Engine base c8e0c43f, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
+Engine base 4359a1ec, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
 The launcher used the same PlayVulkan.sh as Carnage with the delivery
 package installed beside it. All four processes reported zero JSON
 contexts. The gate latched at tick 62.
@@ -84,7 +88,7 @@ exporter in `MIXED_BUILD`, the printed native evidence directory in
 python3 tools/workspace_storage.py run -- python3 "$P/Tests/compare_mixed.py" "$MIXED_BUILD" "$RUN" "$LAUNCHER" "$SCRATCH"
 ```
 
-The Release player is 67,892,904 bytes. Its
+The Release player is 67,893,064 bytes. Its
 `judas-native.map` includes these adjacent inputs (excerpt).
 
 ```text
@@ -113,15 +117,16 @@ seven screenshots, with its fixed instance enabled and disabled.
 
 | Identity | SHA-256 |
 |---|---|
-| Native player | fa601b79f484f692e09350a36b334eac66c68b30b7a2be2a6da9cc891d9e1e40 |
+| Native player | adf0e3969b7e2d1218c98a40b508ceb75b5e590d15aedc6e1f61ef126b5ade0c |
 | Delivery | c5654a0f56ee435c964cebcd6d0327a0834b09addbf27381ac9f3d79f24708c7 |
 | Scene | 9433f2042cb7f9bb841ea53b14b8cb44606879b0dd173af9ffb18938cb433ca4 |
-| Guide | 9681d22843ff18c0784731c77df5363eb230d285185dfa37bd696420da03f034 |
+| Guide | 77e8d02ce09ac5b8d985442030fbe7a2e518aa9e03684b80a3c772e68825ab14 |
 | Contact | 70fa266ee608cbfc0d1c90ac3150ae6329da461b095b2c90a1e6828e21f20f34 |
 | Route | b75b851a7ac77b32c89e20dc9a2a2361677548cab34de1c742003546d9ca9fc9 |
 | Steering | 317fe06ea7c13c4db017c25de15bc8fe0c35c7969e953146c9c5e198c956ae29 |
-| Mixed player | fc43486fdd3d2f0eb834cbb83f186701848209bb07e11af01f6f5150077e1d0b |
+| Vectors | 514e68406358bb110c624774763a162ee5cb38c8819b9476d7da9e7a859df90c |
+| Mixed player | be026c09319739b577780b167449674a049780050b2120563ca6b53a017cb090 |
 
-Local evidence lives under build/carnage23/events/delivery-aij5fu6y
+Local evidence lives under build/carnage23/vector/delivery-ln_2dl68
 with the link audit and mixed controls in its parent directory. This is a
 fixed-clock lifecycle check. No frame-rate or human qualification is implied.

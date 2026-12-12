@@ -1,5 +1,6 @@
 // Export a deliberately closed numeric subset. Never splice
 // user identifiers, literals, comments or expression text into C++ tokens.
+import {lowerMath} from './native_math.mjs';
 import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import path from 'node:path';
@@ -132,7 +133,47 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             'input.' + op + ' requires one literal action name');
         return 'motion.action(InputRead::' + op + ', ' + stringView(e.arguments[0].text) + ')';
     }
+    function mathValue(e, scope) {
+        if (!layout) return null;
+        if (ts.isIdentifier(e)) {
+            const entry = scope.get(e.text) || layout.imports.get(e.text);
+            if (entry?.math && !entry.args) return entry;
+        }
+        if (ts.isCallExpression(e) && !e.questionDotToken && ts.isIdentifier(e.expression)) {
+            const target = layout.imports.get(e.expression.text);
+            if (!target?.math) return null;
+            location = e;
+            requireForm(target.args && e.arguments.length >= target.min && e.arguments.length <= target.args.length,
+                'wrong math helper arity');
+            const args = e.arguments.map((a, i) => {
+                const expected = target.args[i];
+                if (expected === 'double') return value(a, scope);
+                const arg = mathValue(a, scope);
+                location = a;
+                requireForm(arg?.type === expected, 'expected ' + expected + ' helper argument');
+                return arg.id;
+            });
+            return {type:target.type, id:target.id + '(' + args.join(', ') + ')'};
+        }
+        if (ts.isPropertyAccessExpression(e) && !e.questionDotToken) {
+            const base = mathValue(e.expression, scope);
+            if (base) {
+                location = e;
+                requireForm(['Vector','Quaternion'].includes(base.type) &&
+                    (['x','y','z'].includes(e.name.text) || (base.type === 'Quaternion' && e.name.text === 'w')),
+                    'invalid math component');
+                return {type:'double', id:base.id + '.' + e.name.text};
+            }
+        }
+        return null;
+    }
     function value(e, scope) {
+        const math = mathValue(e, scope);
+        if (math) {
+            location = e;
+            requireForm(math.type === 'double', 'expected scalar math result');
+            return math.id;
+        }
         if (layout && ts.isPropertyAccessExpression(e) && !e.questionDotToken &&
             ['x','y','z'].includes(e.name.text) && ts.isPropertyAccessExpression(e.expression) &&
             !e.expression.questionDotToken && e.expression.name.text === 'velocity') {
@@ -160,7 +201,7 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         }
         if (layout && ts.isCallExpression(e) && !e.questionDotToken && ts.isIdentifier(e.expression)) {
             const target = layout.imports.get(e.expression.text);
-            requireForm(target && !target.data && e.arguments.length === target.arity, 'expected imported scalar function and matching arity');
+            requireForm(target && !target.data && !target.math && e.arguments.length === target.arity, 'expected imported scalar function and matching arity');
             return target.id + '(' + e.arguments.map(arg => value(arg, scope)).join(', ') + ')';
         }
         if (layout?.binding && ts.isPropertyAccessExpression(e) && member(e.expression, layout.binding)) {
@@ -259,6 +300,12 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         const d = list.declarations[0];
         requireForm(d.initializer, 'initializer required');
         declare(d.name);
+        const math = mathValue(d.initializer, scope);
+        if (math && math.type !== 'double') {
+            const id = 'vec' + serial++;
+            scope.set(d.name.text, {math:true, id, type:math.type});
+            return '[[maybe_unused]] const auto ' + id + ' = ' + math.id;
+        }
         const ref = dataRef(d.initializer, scope);
         if (ref) {
             const alias = 'data' + serial++;
@@ -587,10 +634,25 @@ ${nodes.join(',\n')}
 };
 [[maybe_unused]] static constexpr DataRef ${id}{${id}Nodes};`;
 }
+function mathDeclarations(statements, output, local = false) {
+    return lowerMath(ts, statements, output, (node, ok, reason) => {
+        location = node;
+        requireForm(ok, reason);
+    }, numberLiteral, stringView, local);
+}
+function arrowStatement(stmt) {
+    return ts.isVariableStatement(stmt) && stmt.declarationList.declarations.some(
+        d => d.initializer && ts.isArrowFunction(d.initializer));
+}
 function compileHelpers(unit, helpers) {
     const exports = new Map();
     location = unit;
     requireForm(!unit.parseDiagnostics.length, 'invalid imported module');
+    if (unit.statements.some(arrowStatement) && unit.statements.every(
+        stmt => ts.isVariableStatement(stmt) || ts.isFunctionDeclaration(stmt))) {
+        const math = mathDeclarations(unit.statements, helpers);
+        return new Map([...math].filter(([,target]) => target.exported));
+    }
     for (const fn of unit.statements) {
         location = fn;
         if (ts.isImportDeclaration(fn) && fn.moduleSpecifier.text === 'judas')
@@ -821,12 +883,21 @@ function compileClass(cls, project = null) {
         cls.modifiers?.length === 2 && cls.modifiers[0].kind === K.ExportKeyword &&
         cls.modifiers[1].kind === K.DefaultKeyword, 'expected one export default class');
     const layout = {dependencies: deps, project, fields: new Map(), props: new Map(), imports: new Map(), helpers: []};
+    const pure = file.statements.filter(stmt => arrowStatement(stmt) ||
+        (ts.isFunctionDeclaration(stmt) && !stmt.modifiers) ||
+        (ts.isVariableStatement(stmt) && !stmt.modifiers &&
+            stmt.declarationList.declarations[0]?.initializer &&
+            ts.isObjectLiteralExpression(stmt.declarationList.declarations[0].initializer)));
+    for (const [name, target] of mathDeclarations(pure, layout.helpers, true))
+        layout.imports.set(name, target);
     for (const stmt of file.statements) {
-        if (stmt === cls) continue;
+        if (stmt === cls || pure.includes(stmt)) continue;
         location = stmt;
         if (ts.isImportDeclaration(stmt)) readImport(stmt, layout);
         else if (ts.isVariableStatement(stmt)) readSchema(stmt, layout);
-        else throw new Unsupported('expected only properties, named imports and one default class');
+        else if (ts.isFunctionDeclaration(stmt))
+            throw new Unsupported('cannot export a named function alongside a script class: ' + stmt.name?.text);
+        else throw new Unsupported('expected only properties, math helpers, named imports and one default class');
     }
     location = cls;
     requireForm(!cls.name || (!layout.imports.has(cls.name.text) && cls.name.text !== 'Math' &&

@@ -1,0 +1,314 @@
+// Closed, pure module helpers. Infer monomorphic signatures from the uses
+// of each argument. Emit callees before callers, rejecting dependency cycles.
+export function lowerMath(ts, declarations, output, check, numberLiteral, stringView, local) {
+    const K = ts.SyntaxKind;
+    const bindings = new Map(), visiting = new Set(), functions = new Map();
+    const prefix = (local ? 'localMath' : 'math') + output.length + '_';
+    const code = [];
+    const value = (type, text) => ({type, text});
+    const scalar = text => value('double', text);
+    function expect(e, v, type) {
+        if (!v.type && v.param) v.type = type;
+        if (v.type === 'Quaternion' && type === 'Vector') return 'xyz(' + v.text + ')';
+        check(e, v.type === type, 'expected ' + type + ' in math helper');
+        return v.text;
+    }
+    for (const stmt of declarations) {
+        const variable = ts.isVariableStatement(stmt);
+        const list = stmt.declarationList;
+        if (variable) check(stmt, list.declarations.length === 1 && (list.flags & ts.NodeFlags.Const),
+            'expected a single const helper');
+        const decl = variable ? list.declarations[0] : stmt;
+        check(stmt, decl.name && ts.isIdentifier(decl.name) && decl.name.text !== 'Math' &&
+            !bindings.has(decl.name.text) && (!stmt.modifiers ||
+                (stmt.modifiers.length === 1 && stmt.modifiers[0].kind === K.ExportKeyword)),
+            'invalid math binding');
+        const fn = variable ? decl.initializer : stmt;
+        check(stmt, fn && !fn.asteriskToken && (!variable || !fn.modifiers), 'expected synchronous helper');
+        const entry = {node: fn, id: prefix + bindings.size, exported: !!stmt.modifiers};
+        bindings.set(decl.name.text, entry);
+        if (ts.isArrowFunction(fn) || ts.isFunctionDeclaration(fn)) functions.set(decl.name.text, entry);
+    }
+    function resolve(name, origin) {
+        const entry = bindings.get(name);
+        check(origin, entry && !visiting.has(entry) && visiting.size < 48, 'unknown or recursive math binding ' + name);
+        if (entry.type) return entry;
+        visiting.add(entry);
+        const fn = entry.node;
+        const scope = new Map();
+        let serial = 0;
+        const num = e => expect(e, expr(e), 'double');
+        const bool = e => expect(e, expr(e), 'bool');
+        function expr(e) {
+            if (ts.isIdentifier(e)) {
+                if (scope.has(e.text)) return scope.get(e.text);
+                const target = resolve(e.text, e);
+                check(e, !target.args, 'expected a math value');
+                return value(target.type, target.id);
+            }
+            if (ts.isNumericLiteral(e)) return scalar(numberLiteral(e));
+            if (ts.isParenthesizedExpression(e)) return expr(e.expression);
+            if (ts.isPrefixUnaryExpression(e) && e.operator === K.MinusToken)
+                return scalar('(-' + num(e.operand) + ')');
+            if (ts.isElementAccessExpression(e) && !e.questionDotToken && ts.isIdentifier(e.expression)) {
+                const row = scope.get(e.expression.text);
+                check(e, row?.type === 'row', 'expected local numeric array');
+                return scalar(row.text + '.get(' + num(e.argumentExpression) + ')');
+            }
+            if (ts.isBinaryExpression(e)) {
+                const op = e.operatorToken.kind;
+                if (op === K.PercentToken) return scalar('std::fmod(' + num(e.left) + ',' + num(e.right) + ')');
+                if (op === K.AmpersandAmpersandToken)
+                    return value('bool', '(' + bool(e.left) + ' && ' + bool(e.right) + ')');
+                if (op === K.BarBarToken) {
+                    check(e.right, ts.isNumericLiteral(e.right), 'expected numeric fallback');
+                    return scalar('nonzero(' + num(e.left) + ', ' + num(e.right) + ')');
+                }
+                const compare = [K.GreaterThanToken, K.LessThanToken].includes(op);
+                check(e, compare || [K.PlusToken,K.MinusToken,K.AsteriskToken,K.SlashToken].includes(op),
+                    'unsupported math operator');
+                return value(compare ? 'bool' : 'double',
+                    '(' + num(e.left) + ' ' + e.operatorToken.getText() + ' ' + num(e.right) + ')');
+            }
+            if (ts.isConditionalExpression(e)) {
+                const cond = bool(e.condition);
+                const yes = expr(e.whenTrue), no = expr(e.whenFalse);
+                check(e, yes.type && yes.type === no.type, 'conditional math shapes differ');
+                return value(yes.type, '(' + cond + ' ? ' + yes.text + ' : ' + no.text + ')');
+            }
+            if (ts.isPropertyAccessExpression(e) && !e.questionDotToken) {
+                const base = expr(e.expression), field = e.name.text;
+                if (field === 'rotation' || field === 'position') {
+                    expect(e, base, 'RigidTransform');
+                    return value(field === 'rotation' ? 'Quaternion' : 'Vector', base.text + '.' + field);
+                }
+                check(e, ['x','y','z','w'].includes(field), 'unknown math component');
+                expect(e, base, field === 'w' ? 'Quaternion' : 'Vector');
+                return scalar(base.text + '.' + field);
+            }
+            if (ts.isObjectLiteralExpression(e)) {
+                if (e.properties.length === 1 && ts.isSpreadAssignment(e.properties[0])) {
+                    const source = expr(e.properties[0].expression);
+                    check(e, ['Vector','Quaternion'].includes(source.type), 'expected vector copy');
+                    return value(source.type, source.text);
+                }
+                if (e.properties.length === 2 && ts.isSpreadAssignment(e.properties[0])) {
+                    const extra = e.properties[1];
+                    check(extra, ts.isPropertyAssignment(extra) && ts.isIdentifier(extra.name) &&
+                        extra.name.text === 'w', 'expected a vector spread followed by w');
+                    const source = expect(e, expr(e.properties[0].expression), 'Vector');
+                    return value('Quaternion', 'withW(' + source + ',' + num(extra.initializer) + ')');
+                }
+                const components = new Map();
+                for (const p of e.properties) {
+                    check(p, (ts.isPropertyAssignment(p) || (ts.isShorthandPropertyAssignment(p) &&
+                        !p.objectAssignmentInitializer)) && ts.isIdentifier(p.name) &&
+                        !components.has(p.name.text), 'expected unique vector components');
+                    components.set(p.name.text, num(p.initializer || p.name));
+                }
+                const type = components.has('w') ? 'Quaternion' : 'Vector';
+                const axes = type === 'Vector' ? ['x','y','z'] : ['w','x','y','z'];
+                check(e, components.size === axes.length && axes.every(a => components.has(a)),
+                    'expected xyz or wxyz components');
+                return value(type, type + '{' + axes.map(a => components.get(a)).join(',') + '}');
+            }
+            if (ts.isCallExpression(e) && !e.questionDotToken) {
+                const f = e.expression;
+                if (ts.isIdentifier(f) && !scope.has(f.text)) {
+                    const target = resolve(f.text, e);
+                    check(e, target.args && e.arguments.length >= target.min &&
+                        e.arguments.length <= target.args.length, 'wrong math helper arity');
+                    const args = e.arguments.map((a,i) => expect(a, expr(a), target.args[i]));
+                    return value(target.type, target.id + '(' + args.join(',') + ')');
+                }
+                if (ts.isPropertyAccessExpression(f) && !f.questionDotToken &&
+                    ts.isIdentifier(f.expression) && f.expression.text === 'Math') {
+                    const op = f.name.text;
+                    const arity = new Map([['sqrt',1],['sin',1],['cos',1],['abs',1],['min',2],['max',2],['hypot',3]]);
+                    check(e, arity.get(op) === e.arguments.length || (op === 'hypot' && [2,4].includes(e.arguments.length)),
+                        'unsupported math intrinsic or arity');
+                    const args = e.arguments.map(num);
+                    if (args.length === 4) return scalar('std::hypot(std::hypot(' + args.slice(0,2).join(',') +
+                        '),std::hypot(' + args.slice(2).join(',') + '))');
+                    return scalar('std::' + op + '(' + args.join(',') + ')');
+                }
+            }
+            if (ts.isTemplateExpression(e)) {
+                const parts = ['std::string(' + stringView(e.head.text) + ')'];
+                for (const span of e.templateSpans) {
+                    const call = span.expression;
+                    check(call, ts.isCallExpression(call) && !call.questionDotToken &&
+                        ts.isPropertyAccessExpression(call.expression) && !call.expression.questionDotToken &&
+                        call.expression.name.text === 'toFixed' && call.arguments.length === 1 &&
+                        ts.isNumericLiteral(call.arguments[0]) && call.arguments[0].text === '2',
+                        'expected numeric toFixed(2) interpolation');
+                    parts.push('fixedTwo(' + num(call.expression.expression) + ')',
+                        'std::string(' + stringView(span.literal.text) + ')');
+                }
+                return value('std::string', '(' + parts.join(' + ') + ')');
+            }
+            check(e, false, 'unsupported math helper expression');
+        }
+        if (!functions.has(name)) {
+            const result = expr(fn);
+            check(fn, result.type === 'Vector' || result.type === 'Quaternion', 'expected constant vector');
+            entry.type = result.type;
+            code.push('[[maybe_unused]] static const auto ' + entry.id + ' = ' + result.text + ';');
+        } else {
+            check(fn, fn.body && fn.parameters.length <= 8 && fn.getWidth() <= 8192, 'invalid math helper');
+            const params = [];
+            entry.min = fn.parameters.length;
+            for (const p of fn.parameters) {
+                check(p, ts.isIdentifier(p.name) && !p.dotDotDotToken && !scope.has(p.name.text) &&
+                    !bindings.has(p.name.text) && p.name.text !== 'Math', 'invalid math parameter');
+                if (p.initializer) {
+                    function validateDefault(node) {
+                        if (ts.isIdentifier(node))
+                            check(node, !scope.has(node.text), 'default argument depends on another parameter');
+                        ts.forEachChild(node, validateDefault);
+                    }
+                    validateDefault(p.initializer);
+                }
+                const initial = p.initializer && expr(p.initializer);
+                if (initial) entry.min = Math.min(entry.min, params.length);
+                else check(p, entry.min === fn.parameters.length, 'required parameter after default');
+                const local = {param:true, text:'p' + params.length, type:initial?.type, initial};
+                scope.set(p.name.text, local);
+                params.push(local);
+            }
+            // A quaternion can also be used as xyz, even before w is read.
+            function mark(node) {
+                if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) &&
+                    node.name.text === 'w' && scope.has(node.expression.text))
+                    expect(node, scope.get(node.expression.text), 'Quaternion');
+                ts.forEachChild(node, mark);
+            }
+            mark(fn.body);
+            function define(d, mutable = false) {
+                check(d, ts.isIdentifier(d.name) && d.initializer && !scope.has(d.name.text) &&
+                    !bindings.has(d.name.text) && d.name.text !== 'Math', 'invalid math local');
+                if (ts.isArrayLiteralExpression(d.initializer)) {
+                    const items = d.initializer.elements;
+                    check(d, !mutable && items.length && items.length <= 64, 'expected a bounded const numeric array');
+                    const id = 'row' + serial++;
+                    const values = items.map(num);
+                    scope.set(d.name.text, value('row', id));
+                    return 'NumericRow<' + values.length + '> ' + id + '{{' + values.join(',') + '}};';
+                }
+                const result = expr(d.initializer);
+                check(d, result.type && result.type !== 'row' && (!mutable || result.type === 'double'),
+                    'expected typed local or mutable scalar');
+                const id = 'v' + serial++;
+                scope.set(d.name.text, {...value(result.type, id), mutable});
+                return '[[maybe_unused]] ' + (mutable ? '' : 'const ') + 'auto ' + id + ' = ' + result.text + ';';
+            }
+            // Lower a single local assigned on every branch to a value expression.
+            function branch(s, key) {
+                if (ts.isIfStatement(s)) {
+                    check(s, s.elseStatement, 'missing math else branch');
+                    const cond = bool(s.expression), yes = branch(s.thenStatement,key), no = branch(s.elseStatement,key);
+                    check(s, yes.type && yes.type === no.type, 'different branch result types');
+                    return value(yes.type, '(' + cond + ' ? ' + yes.text + ' : ' + no.text + ')');
+                }
+                check(s, ts.isBlock(s) && s.statements.length, 'expected assignment block');
+                const saved = new Map(scope), body = [];
+                for (const decl of s.statements.slice(0,-1)) {
+                    check(decl, ts.isVariableStatement(decl) && decl.declarationList.flags & ts.NodeFlags.Const,
+                        'expected const in branch');
+                    body.push(...decl.declarationList.declarations.map(d => define(d)));
+                }
+                const last = s.statements.at(-1), assignment = last.expression;
+                check(last, ts.isExpressionStatement(last) && ts.isBinaryExpression(assignment) &&
+                    assignment.operatorToken.kind === K.EqualsToken && ts.isIdentifier(assignment.left) &&
+                    assignment.left.text === key, 'expected assignment to ' + key);
+                const r = expr(assignment.right);
+                scope.clear();
+                for (const [k,v] of saved) scope.set(k,v);
+                return value(r.type, '([&]{' + body.join(' ') + ' return ' + r.text + ';}())');
+            }
+            const lines = [], returns = [];
+            function write(s) {
+                const e = s.expression;
+                check(s, ts.isExpressionStatement(s) && ts.isBinaryExpression(e) &&
+                    e.operatorToken.kind === K.EqualsToken, 'expected local assignment');
+                const lhs = e.left;
+                if (ts.isIdentifier(lhs)) {
+                    const v = scope.get(lhs.text);
+                    check(lhs, v?.mutable, 'assignment requires a mutable local');
+                    return v.text + ' = ' + num(e.right) + ';';
+                }
+                check(lhs, ts.isElementAccessExpression(lhs) && !lhs.questionDotToken &&
+                    ts.isIdentifier(lhs.expression) && scope.get(lhs.expression.text)?.type === 'row',
+                    'expected local array write');
+                return scope.get(lhs.expression.text).text + '.set(' + num(lhs.argumentExpression) +
+                    ', ' + num(e.right) + ');';
+            }
+            let result;
+            if (ts.isBlock(fn.body)) {
+                const stmts = fn.body.statements;
+                for (let i=0; i<stmts.length-1; ++i) {
+                    const s = stmts[i];
+                    if (ts.isExpressionStatement(s)) {
+                        lines.push(write(s));
+                        continue;
+                    }
+                    if (ts.isIfStatement(s) && !s.elseStatement) {
+                        const cond = bool(s.expression);
+                        if (ts.isBlock(s.thenStatement)) {
+                            const saved = new Map(scope);
+                            const body = s.thenStatement.statements;
+                            const last = body.at(-1);
+                            check(s, last && ts.isReturnStatement(last) && last.expression, 'expected early return');
+                            lines.push('if (' + cond + ') {');
+                            for (const decl of body.slice(0,-1)) {
+                                check(decl, ts.isVariableStatement(decl) && decl.declarationList.flags & ts.NodeFlags.Const,
+                                    'expected const before early return');
+                                lines.push(...decl.declarationList.declarations.map(d => define(d)));
+                            }
+                            const r = expr(last.expression);
+                            returns.push(r.type);
+                            lines.push('return ' + r.text + '; }');
+                            scope.clear();
+                            for (const [k,v] of saved) scope.set(k,v);
+                        } else lines.push('if (' + cond + ') ' + write(s.thenStatement));
+                        continue;
+                    }
+                    check(s, ts.isVariableStatement(s), 'expected math local');
+                    const list = s.declarationList, d = list.declarations[0];
+                    if (list.flags & ts.NodeFlags.Const) lines.push(...list.declarations.map(d => define(d)));
+                    else if ((list.flags & ts.NodeFlags.Let) && d.initializer)
+                        lines.push(...list.declarations.map(d => define(d, true)));
+                    else {
+                        check(s, list.flags & ts.NodeFlags.Let && list.declarations.length === 1 &&
+                            !d.initializer && ts.isIdentifier(d.name) && !scope.has(d.name.text) &&
+                            !bindings.has(d.name.text) && d.name.text !== 'Math' && i+1 < stmts.length-1,
+                            'expected let followed by exhaustive assignment');
+                        const r = branch(stmts[++i], d.name.text);
+                        const id = 'v' + serial++;
+                        scope.set(d.name.text, value(r.type,id));
+                        lines.push('const auto ' + id + ' = ' + r.text + ';');
+                    }
+                }
+                const last = stmts.at(-1);
+                check(fn, last && ts.isReturnStatement(last) && last.expression, 'expected final math return');
+                result = expr(last.expression);
+            } else result = expr(fn.body);
+            check(fn, result.type && result.type !== 'row' && returns.every(type => type === result.type) && params.every(p => p.type), 'could not infer math signature');
+            entry.type = result.type;
+            entry.args = params.map(p => p.type);
+            const signature = params.map(p => p.type + ' ' + p.text +
+                (p.initial ? ' = ' + p.initial.text : '')).join(', ');
+            code.push('[[maybe_unused]] static ' + result.type + ' ' + entry.id + '(' + signature +
+                ') {\n    ' + lines.concat('return ' + result.text + ';').join('\n    ') + '\n}');
+        }
+        visiting.delete(entry);
+        return entry;
+    }
+    const result = new Map();
+    for (const [name, entry] of bindings) {
+        const target = resolve(name, entry.node);
+        result.set(name, {...target, math:true});
+    }
+    if (code.length) output.push(code.join('\n'));
+    return result;
+}

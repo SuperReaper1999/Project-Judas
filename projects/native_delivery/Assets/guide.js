@@ -1,3 +1,4 @@
+import {V, add, mul, length as distance} from './vectors.js';
 import {input, signals, world} from 'judas';
 import {stops, profiles, controls} from './route.js';
 import {steer as correct} from './steering.js';
@@ -39,11 +40,14 @@ export default class Guide {
         let vx = this.beacon.velocity.x;
         let vz = this.beacon.velocity.z;
         this.state.ticks = this.state.ticks + 1;
-        this.state.distance = Math.hypot(x, z);
+        this.state.distance = distance(V(x, 0, z));
+        let acceleration = V(correct(x, vx, gains.spring, gains.drag), 0,
+            correct(z, vz, gains.spring, gains.drag));
+        let next = add(V(vx, 0, vz), mul(acceleration, dt));
         this.beacon.velocity = {
-            x: vx + correct(x, vx, gains.spring, gains.drag) * dt,
+            x: next.x,
             y: 0,
-            z: vz + correct(z, vz, gains.spring, gains.drag) * dt
+            z: next.z
         };
     }
 }
