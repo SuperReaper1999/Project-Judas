@@ -60,7 +60,7 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null, 
     const file = fn.getSourceFile();
     const fieldPath = node => layout?.temporary?.(node) ?? statePath(node);
     const trigger = id === 'onTriggerEnter';
-    const frame = trigger || id === 'update' || id === 'presentationUpdate';
+    const frame = trigger || id === 'update' || id === 'presentationUpdate' || id === 'viewMethod';
     requireForm(fn.name && fn.body && (!fn.modifiers || helperName || id === 'buffers') && !fn.asteriskToken &&
         (layout || fn.parameters.length > 0) && fn.parameters.length <= 8 && fn.getWidth(file) <= 8192,
         'expected a small ordinary function with 1–8 buffers');
@@ -189,6 +189,19 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null, 
             requireForm(ref?.type === 'EntityRef' && point?.type === 'Vector','expected entity.pointVelocity(Vec3)');
             return {type:'Vector',id:'queries(motion).pointVelocity(' + ref.id + '.id, ' + point.id + ')'};
         }
+        if (ts.isCallExpression(e) && !e.questionDotToken && ts.isPropertyAccessExpression(e.expression) &&
+            !e.expression.questionDotToken && ts.isIdentifier(e.expression.expression) &&
+            layout.imports.get(e.expression.expression.text)?.world && e.expression.name.text === 'fluidSample') {
+            location = e;
+            requireForm(e.arguments.length === 5,'expected fluidSample(point,up,halfHeight,radius,tangent)');
+            const args = e.arguments.map((a,i) => {
+                if (i === 2 || i === 3) return value(a,scope);
+                const v = mathValue(a,scope);
+                requireForm(v?.type === 'Vector','expected fluid sample Vec3');
+                return v.id;
+            });
+            return {type:'FluidSample',id:'queries(motion).fluidSample(' + args.join(',') + ')'};
+        }
         if (isSpatial(e)) {
             return spatialCall(ts, e, arg => member(arg,layout.entity)
                 ? {type:'EntityRef',id:'entityRef(motion, motion.owner)'} : mathValue(arg,scope),
@@ -208,6 +221,8 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null, 
         }
         if (ts.isPropertyAccessExpression(e) && !e.questionDotToken) {
             const obj = e.expression;
+            if (e.name.text === 'character' && member(obj,layout.entity))
+                return {type:'CharacterRef',id:'CharacterRef{queries(motion),motion.owner}'};
             if (e.name.text === 'spriteAnimation' && member(obj,layout.entity))
                 return {type:'Animation',id:'queries(motion).animation(motion.owner)'};
             if (e.name.text === 'flipX' && ts.isPropertyAccessExpression(obj) && !obj.questionDotToken &&
@@ -325,6 +340,20 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null, 
             const base = mathValue(e.expression, scope);
             if (base) {
                 location = e;
+                if (base.type === 'CharacterRef' || base.type === 'CharacterState') {
+                    const key = e.name.text, ref = base.type === 'CharacterRef';
+                    const source = ref ? base.id + '.state()' : base.id;
+                    if (key === 'state' && ref) return {type:'CharacterState',id:source};
+                    const flag = key === 'supported' || (!ref && key === 'collided');
+                    requireForm(flag || ['velocity','up','gravity','actualDisplacement','supportNormal','supportVelocity'].includes(key),
+                        'unknown character field ' + key);
+                    return {type:flag ? 'bool' : 'Vector',id:source + '.' + key};
+                }
+                if (base.type === 'FluidSample') {
+                    const key = e.name.text;
+                    requireForm(['immersion','density','velocity','acceleration'].includes(key),'unknown fluid sample field ' + key);
+                    return {type:['immersion','density'].includes(key) ? 'double' : 'Vector',id:base.id + '.' + key};
+                }
                 if (base.type === 'Animation') {
                     const key = e.name.text;
                     requireForm(['ready','finished','playing','clip','error','events'].includes(key),
@@ -502,14 +531,21 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null, 
                 ts.isIdentifier(other.expression) && arrays.has(other.expression.text))
                 return 'queries(motion).body2D(motion.other).require().lockRotation';
         }
+        if (layout && id === 'update' && ts.isPropertyAccessExpression(e) && e.questionDotToken &&
+            ['modal','visible','enabled'].includes(e.name.text) && ts.isPropertyAccessExpression(e.expression) &&
+            member(e.expression,e.expression.name.text) && layout.documents.has(e.expression.name.text)) {
+            const flag = {modal:'Modal',visible:'Visible',enabled:'Enabled'}[e.name.text];
+            return 'motion.documentFlag(' + layout.documents.get(e.expression.name.text) + ', DocumentFlag::' + flag + ')';
+        }
         if (layout && layout.booleans.has(fieldPath(e))) return mathValue(e,scope).id;
         if (layout && ts.isPrefixUnaryExpression(e) && e.operator === K.ExclamationToken)
             return '!(' + condition(e.operand,scope) + ')';
         if (layout && (ts.isIdentifier(e) || isSpatial(e) ||
             (ts.isPropertyAccessExpression(e) && (bodyAccess.get(e.name.text)?.type === 'bool' ||
-                ['flipX','ready','playing','finished','error','initialOverlap','valid','lockRotation','oneWay','body2D'].includes(e.name.text) ||
+                ['character','supported','collided','flipX','ready','playing','finished','error','initialOverlap','valid','lockRotation','oneWay','body2D'].includes(e.name.text) ||
                 (layout.binding && member(e.expression,layout.binding)))))) {
             const result = mathValue(e,scope);
+            if (result?.type === 'CharacterRef') return result.id + '.present()';
             if (result?.type === 'Animation') return result.id+'.present';
             if (result?.type === 'Text') return '!'+result.id+'.empty()';
             if (result?.type === 'PlanarSnapshot') return result.id + '.present';
@@ -696,7 +732,7 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null, 
         requireForm(typeof name === 'string', 'cannot increment a data reference');
         return name + (fp ? ' = finiteValue(' : ' = checked(') + name + ' + 1.0)';
     }
-    let wroteVelocity = false;
+    let wroteVelocity = false, bareReturn = false;
     function fieldIndex(node) {
         location = node;
         requireForm(layout.fields.has(fieldPath(node)),
@@ -704,7 +740,7 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null, 
         return layout.fields.get(fieldPath(node));
     }
     function rigidPose(e,scope) {
-        const fields = objectFields(e);
+        const fields = objectFields(e,true);
         requireForm(fields.size === 2 && fields.has('position') && fields.has('rotation'),
             'expected position and rotation');
         const position = mathValue(fields.get('position'),scope);
@@ -765,8 +801,9 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null, 
         for (const s of statements) {
             location = s;
             const last = terminal && s === statements.at(-1);
-            if (id === 'derived' && ts.isReturnStatement(s) && !s.expression) {
-                lines.push('return {};');
+            if (layout && ts.isReturnStatement(s) && !s.expression) {
+                bareReturn = true;
+                lines.push(frame ? 'return;' : 'return {};');
             } else if (ts.isVariableStatement(s)) {
                 for (const d of s.declarationList.declarations) {
                     const decl = declaration(s.declarationList, scope, d);
@@ -774,7 +811,32 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null, 
                 }
             } else if (ts.isExpressionStatement(s)) {
                 const e = s.expression;
-                if (layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
+                if (layout && id === 'update' && ts.isCallExpression(e) && !e.questionDotToken &&
+                    ts.isPropertyAccessExpression(e.expression) && !e.expression.questionDotToken &&
+                    e.expression.name.text === 'reload' && ts.isIdentifier(e.expression.expression) &&
+                    layout.imports.get(e.expression.expression.text)?.scenes && !e.arguments.length) {
+                    lines.push('if (!motion.ui) throw Retry{};', 'motion.ui->reload();');
+                } else if (layout && id === 'presentationUpdate' && ts.isCallExpression(e) && !e.questionDotToken &&
+                    ts.isPropertyAccessExpression(e.expression) && member(e.expression,e.expression.name.text) &&
+                    layout.views.has(e.expression.name.text)) {
+                    const arg = e.arguments.length === 1 && mathValue(e.arguments[0],scope);
+                    requireForm(arg?.type === 'RigidTransform','view helper requires one transform');
+                    lines.push(layout.views.get(e.expression.name.text) + '(state, properties, motion, ' + arg.id + ');');
+                } else if (layout && !frame && ts.isCallExpression(e) && !e.questionDotToken &&
+                    ts.isPropertyAccessExpression(e.expression) && !e.expression.questionDotToken &&
+                    e.expression.name.text === 'accelerate') {
+                    const motor = mathValue(e.expression.expression,scope);
+                    const arg = e.arguments.length === 1 && mathValue(e.arguments[0],scope);
+                    requireForm(motor?.type === 'CharacterRef' && arg?.type === 'Vector','expected character.accelerate(Vec3)');
+                    lines.push('queries(motion).characterAccelerate(' + motor.id + '.id, ' + arg.id + ');');
+                } else if (layout && !frame && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
+                    ts.isPropertyAccessExpression(e.left) && !e.left.questionDotToken &&
+                    e.left.name.text === 'velocity' && !member(e.left.expression,layout.entity) &&
+                    mathValue(e.left.expression,scope)?.type === 'CharacterRef') {
+                    const motor = mathValue(e.left.expression,scope), v = mathValue(e.right,scope);
+                    requireForm(v?.type === 'Vector','expected character velocity Vec3');
+                    lines.push('queries(motion).characterVelocity(' + motor.id + '.id, ' + v.id + ');');
+                } else if (layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
                     layout.reference?.(e.left)) {
                     const ref = e.right.kind === K.NullKeyword ? null : mathValue(e.right,scope);
                     requireForm(e.right.kind === K.NullKeyword || ref?.type === 'EntityRef',
@@ -858,7 +920,7 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null, 
                     const ref = mathValue(e.left.expression,scope);
                     requireForm(ref?.type === 'EntityRef','expected entity for transform assignment');
                     lines.push('queries(motion).setTransform(' + ref.id + '.id, ' + rigidPose(e.right,scope) + ');');
-                } else if (layout && id === 'presentationUpdate' && last && ts.isCallExpression(e) &&
+                } else if (layout && (id === 'presentationUpdate' || id === 'viewMethod') && last && ts.isCallExpression(e) &&
                     !e.questionDotToken && ts.isPropertyAccessExpression(e.expression) && !e.expression.questionDotToken &&
                     e.expression.name.text === 'setView' && ts.isIdentifier(e.expression.expression) &&
                     layout.imports.get(e.expression.expression.text)?.world) {
@@ -1037,8 +1099,10 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null, 
     }
     if (layout) {
         requireForm(arrays.size <= 1, 'expected zero parameters or a delta time parameter');
-        const code = block(fn.body, new Map(arrays.size && !trigger ? [[fn.parameters[0].name.text, 'dt']] : []), 0);
+        const argument = id === 'viewMethod' ? {math:true,type:'RigidTransform',id:'pose'} : 'dt';
+        const code = block(fn.body, new Map(arrays.size && !trigger ? [[fn.parameters[0].name.text,argument]] : []), 0);
         if (frame) return code;
+        requireForm(!bareReturn || !wroteVelocity, 'cannot skip a body velocity write');
         layout.writesVelocity = wroteVelocity;
         return wroteVelocity ? code : code + '\nreturn {};';
     }
@@ -1190,15 +1254,16 @@ function numberLiteral(node) {
         Number.isFinite(Number(literal.text)), 'expected finite numeric literal');
     return (neg ? '-' : '') + Number(literal.text).toExponential();
 }
-function objectFields(node) {
+function objectFields(node, shorthand = false) {
     requireForm(ts.isObjectLiteralExpression(node), 'expected object literal');
     const fields = new Map();
     for (const f of node.properties) {
         location = f;
-        requireForm(ts.isPropertyAssignment(f) && ts.isIdentifier(f.name) &&
+        requireForm((ts.isPropertyAssignment(f) || (shorthand && ts.isShorthandPropertyAssignment(f) &&
+            !f.objectAssignmentInitializer)) && ts.isIdentifier(f.name) &&
             /^[A-Za-z_][A-Za-z0-9_]*$/.test(f.name.text) && f.name.text !== '__proto__' &&
             !fields.has(f.name.text), 'expected unique named field');
-        fields.set(f.name.text, f.initializer);
+        fields.set(f.name.text, f.initializer ?? f.name);
     }
     return fields;
 }
@@ -1219,6 +1284,13 @@ function stateFields(node, layout, initial, prefix = '', depth = 0) {
             } else if (layout.booleans && !depth && [K.TrueKeyword,K.FalseKeyword].includes(value.kind)) {
                 layout.booleans.add(name);
                 initial.push(value.kind === K.TrueKeyword ? 1 : 0);
+            } else if (!depth && layout.schema && ts.isPropertyAccessExpression(value) && !value.questionDotToken &&
+                    ts.isIdentifier(value.expression) && value.expression.text === 'properties') {
+                const prop = layout.props.get(value.name.text);
+                requireForm(prop, 'unknown constructor property ' + value.name.text);
+                if (prop.boolean) layout.booleans.add(name);
+                layout.initializers.push('state.set(' + initial.length + ',properties.get(' + prop.index + '));');
+                initial.push(prop.value);
             } else initial.push(numberLiteral(value));
         }
     }
@@ -1603,6 +1675,20 @@ function classFunctions(file, output, local = false) {
             arity + '> args) {\n' + body + '\n}');
         bindings.set(fn.name.text, {id, arity, buffers:true, exported:!!fn.modifiers});
     }
+    for (const stmt of file.statements) {
+        // A derived class resolves and validates its property re-export separately.
+        if (file.statements.some(s => ts.isClassDeclaration(s) && s.heritageClauses)) break;
+        if (!ts.isExportDeclaration(stmt) || stmt.moduleSpecifier || !stmt.exportClause ||
+            !ts.isNamedExports(stmt.exportClause) || stmt.isTypeOnly) continue;
+        for (const item of stmt.exportClause.elements) {
+            location = item;
+            const target = bindings.get(item.name.text);
+            requireForm(!item.propertyName && !item.isTypeOnly && target && !target.exported,
+                'expected named export of a local helper');
+            target.exported = true;
+        }
+        pure.push(stmt);
+    }
     return {pure, bindings};
 }
 
@@ -1676,6 +1762,8 @@ function compileClass(cls, project = null, derived = null) {
             'invalid or excessive temporary entity reference');
         references.set(key,references.size);
     }
+    layout.initializers = [];
+    layout.views = new Map();
     layout.documents = new Map();
     layout.booleans = new Set();
     layout.requests = new Set();
@@ -1770,6 +1858,26 @@ function compileClass(cls, project = null, derived = null) {
         }
     }
     layout.standardMath = !usesCustomMath(file);
+    // Pose helpers are shared between startup and the interpolated presentation callback.
+    const viewCode = [];
+    if (withUI) for (const [name,method] of uiMethods) {
+        if (['constructor','start','restore','update','uiUpdate','onUI','destroy','fixedUpdate',
+            'onTriggerEnter'].includes(name) || method.parameters.length !== 1) continue;
+        const last = method.body.statements.at(-1);
+        const call = last && ts.isExpressionStatement(last) && last.expression;
+        if (!call || !ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression) ||
+            call.expression.name.text !== 'setView' || !ts.isIdentifier(call.expression.expression) ||
+            !layout.imports.get(call.expression.expression.text)?.world) continue;
+        location = method;
+        const body = compile(method,true,'viewMethod',layout);
+        const symbol = 'view' + viewCode.length;
+        layout.views.set(name,symbol);
+        uiMethods.delete(name);
+        viewCode.push('[[maybe_unused]] static void ' + symbol +
+            '([[maybe_unused]] State &state, [[maybe_unused]] const State &properties, ' +
+            '[[maybe_unused]] const Motion &motion, [[maybe_unused]] RigidTransform pose) {\n' +
+            '    [[maybe_unused]] unsigned budget=65536;\n' + body + '\n}');
+    }
     const uiCode = withUI ? lowerUI(ts, uiMethods, layout, stringView, (node, valid, message) => {
         location = node;
         requireForm(valid, message);
@@ -1872,6 +1980,7 @@ ${imported.join('\n')}
 ${modules.length ? 'static const Module manifest[] = {' + modules.join(',') + '};' : ''}
 ${props.length ? 'static const Property schema[] = {' + props.join(',') + '};' : ''}
 ${begin}
+${viewCode.join('\n')}
 ${uiCode}
 ${receiver}
 ${frameCallbacks.join('\n')}
@@ -1891,7 +2000,9 @@ static const Program program{source, 0, nullptr, true, ${begin ? 'begin' : 'null
                              ${methods.has('update') && !frameUI ? 'updateFrame' : 'nullptr'},
                              ${methods.has('presentationUpdate') ? 'presentationUpdateFrame' : 'nullptr'},
                              ${!!destroy}, ${methods.has('onTriggerEnter') ? 'onTriggerEnterFrame' : 'nullptr'}, ${frameUI},
-                             {{${stateNames.join(',')}}}};`;
+                             {{${stateNames.join(',')}}},
+                             ${layout.initializers.length ? '[](State &state,const State &properties){' +
+                                layout.initializers.join('') + '}' : 'nullptr'}};`;
 }
 // Compile the complete registered script set. Identity comes from the
 // exporter's AssetDatabase, not class names, directory order or filenames.

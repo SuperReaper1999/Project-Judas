@@ -279,8 +279,36 @@ such as `if (this.held?.valid)` so the compiler can distinguish these fields
 from document handles. Assign an entity result such as `world.entity('30')`
 in a numeric frame or fixed callback. UI code can test validity and clear
 the reference. Each instance stores full 64-bit IDs, checks the current
-world and clears references on restore. This does not provide character
-motor operations or generic object storage.
+world and clears references on restore. Temporary references do not
+provide generic object storage.
+
+#### Character movement and swimming
+
+Read the owner's live motor with `const motor = this.entity.character`
+and guard a missing component with `if (!motor) return;`. A local copy
+of `motor.state` holds a snapshot. Individual reads such as `motor.up`,
+`motor.velocity` and `motor.supported` query the current motor. Only a
+fixed callback may assign a velocity vector or call `motor.accelerate(v)`.
+Use `world.fluidSample(point, up, halfHeight, radius, tangent)` for
+immersion, density, velocity and acceleration. This uses RuntimeWorld's
+water query. It does not expose the grid water control API.
+
+A one-argument camera helper ending in `world.setView` may accept the
+authoritative transform at startup and the presented transform in
+presentationUpdate. The UI destroy callback may release pointer capture,
+restore render visibility and clear the view. A constructor can initialize
+a saved scalar or boolean from a declared property. Loading a save keeps
+its value even when an override differs.
+
+For the unchanged Basic Water Lab export, run
+`python3 projects/native_delivery/Tests/prove_swim.py EVIDENCE STRICT_LAUNCHER MIXED_LAUNCHER`
+with two exported Linux launchers and a scratch directory. The harness
+walks into the pool, saves, loads in a fresh process, swims up, pauses,
+resets and jumps. It checks all 324 logged frame rows and five PNGs
+between backends. The isolated saves stay within each backend. This
+does not test save interchange or qualify performance. The local
+`build/carnage23/swim` evidence includes the link audit and paired
+`native-43zwi6hm` and `mixed-pkwo_9mm` runs at 1280×720.
 
 Use `world.entity('30')` with `if (handle?.valid)` to guard a lookup.
 A final fixed statement can write a live handle's transform as a literal

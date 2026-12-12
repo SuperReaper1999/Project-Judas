@@ -28,7 +28,14 @@ struct UIFields {
     std::array<bool, 8> flags{};
     std::array<uint32_t, 8> documents{};
 };
+struct EntityQueries;
+struct State;
 struct UIContext {
+    uint64_t owner = 0;
+    const EntityQueries *entities = nullptr;
+    const State *properties = nullptr;
+    virtual void clearView() = 0;
+    virtual void renderVisible(bool) = 0;
     std::string_view document, element, type;
     double dt = 0;
     virtual std::optional<ScriptSnapshot> scriptState(uint64_t, uint64_t) const = 0;

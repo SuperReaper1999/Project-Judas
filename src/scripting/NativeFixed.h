@@ -28,11 +28,12 @@ inline std::string roundedText(double value) {
 template <size_t N> struct NumericRow {
     std::array<double, N> values{};
     double size() const { return double(values.size()); }
-    double &at(double i) {
+    unsigned index(double i) const {
         if (!(i >= 0 && i < size()) || double(unsigned(i)) != i) throw Retry{};
-        return values[unsigned(i)];
+        return unsigned(i);
     }
-    double get(double i) { return finiteValue(at(i)); }
+    double &at(double i) { return values[index(i)]; }
+    double get(double i) const { return finiteValue(values[index(i)]); }
     void set(double i, double value) { at(i) = finiteValue(value); }
 };
 // A callback owns its storage. Passing views preserves JS aliasing while
@@ -96,6 +97,13 @@ struct Motion {
     ModuleState *shared = nullptr;
     const EntityQueries *entities = nullptr;
     uint64_t owner = 0, other = 0;
+    UIContext *ui = nullptr;
+    const UIFields *fields = nullptr;
+    bool documentFlag(unsigned index, DocumentFlag flag) const {
+        if (!ui || !fields || index >= fields->documents.size()) throw Retry{};
+        auto handle = fields->documents[index];
+        return handle && ui->flag(handle,flag);
+    }
     double action(InputRead op, std::string_view name) const {
         if (!read) throw Retry{};
         return finiteValue(read(input, op, name));
@@ -134,6 +142,7 @@ struct Program {
     FrameCallback triggerEnter = nullptr;
     bool frameUI = false;
     std::array<std::string_view,16> stateNames{};
+    void (*initialize)(State &, const State &) = nullptr;
     bool needsBody() const { return start || writesVelocity || readsVelocity; }
     State defaults() const {
         State result;
@@ -175,6 +184,7 @@ class Instance {
   public:
     explicit Instance(const Program &p, uint64_t owner = 0)
         : program(p), entity(p.target(owner)), state(p.initial), properties(p.defaults()) {
+        if (p.initialize) p.initialize(state,properties);
         if (trace) std::fprintf(stderr, "NativeFixed start body=%llu\n", (unsigned long long)body());
     }
     Instance(const Instance &) = delete;
@@ -189,7 +199,11 @@ class Instance {
         program.receive(next, sender, signal);
         state = next;
     }
-    void configure(const State &values) { properties = values; }
+    void configure(const State &values) {
+        properties = values;
+        if (!started && program.initialize) program.initialize(state,properties);
+    }
+    const UIFields &uiFields() const { return handles; }
     void runFrame(Program::FrameCallback callback, const Motion &motion, double dt) {
         State next = state;
         callback(next, properties, motion, dt);
@@ -221,6 +235,8 @@ class Instance {
             pendingUI = false;
             if (restoredUI) phase = UIPhase::Restore;
         }
+        context.owner = entity;
+        context.properties = &properties;
         program.ui(context, phase, state, handles);
         if (trace && phase != UIPhase::Update && phase != UIPhase::Frame && phase != UIPhase::Event)
             std::fprintf(stderr, "NativeUI owner=%llu phase=%s\n", (unsigned long long)body(),

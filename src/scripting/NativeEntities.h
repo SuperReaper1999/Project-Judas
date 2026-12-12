@@ -53,7 +53,20 @@ struct AnimationSnapshot {
         return *this;
     }
 };
+struct CharacterState {
+    Vector velocity, actualDisplacement, supportNormal, supportVelocity, gravity, up;
+    bool supported, collided;
+};
+struct FluidSample {
+    double immersion, density;
+    Vector velocity, acceleration;
+};
 struct EntityQueries {
+    virtual bool characterExists(uint64_t id) const = 0;
+    virtual CharacterState characterState(uint64_t id) const = 0;
+    virtual void characterVelocity(uint64_t id, Vector value) const = 0;
+    virtual void characterAccelerate(uint64_t id, Vector value) const = 0;
+    virtual FluidSample fluidSample(Vector point, Vector up, double halfHeight, double radius, Vector tangent) const = 0;
     virtual AnimationSnapshot animation(uint64_t owner) const = 0;
     virtual bool flippedX(uint64_t owner) const = 0;
     virtual void play(uint64_t owner, std::string_view clip, double time, bool playing, bool loop) const = 0;
@@ -93,6 +106,13 @@ inline const EntityQueries &queries(const Motion &motion) {
     if (!motion.entities) throw Retry{};
     return *motion.entities;
 }
+// A Character is a live handle. Only the explicit .state getter takes a snapshot.
+struct CharacterRef {
+    const EntityQueries &world;
+    uint64_t id;
+    bool present() const { return world.characterExists(id); }
+    CharacterState state() const { return world.characterState(id); }
+};
 struct EntityList;
 struct EntityRef {
     const EntityQueries *world;

@@ -169,6 +169,8 @@ export function lowerUI(ts, methods, layout, literal, check) {
                 return 'state.set(' + layout.fields.get(state(e.left)) + ', ' + numeric(e.left) + ' + ' + numeric(e.right) + ');';
             if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken && prop(e.left)) {
                 const l = e.left, r = e.right, key = state(l) ?? l.name.text;
+                if (name === 'destroy' && key === 'renderVisible' && self(l.expression) &&
+                    l.expression.name.text === layout.entity) return 'ui.renderVisible(' + condition(r) + ');';
                 if (self(l) && name === 'uiUpdate' && [K.TrueKeyword,K.FalseKeyword].includes(r.kind) &&
                     !state(l) && !layout.reference(l) && !layout.documents.has(key) && !methods.has(key) &&
                     !['__proto__','state','constructor',layout.entity,layout.binding].includes(key)) {
@@ -219,6 +221,16 @@ export function lowerUI(ts, methods, layout, literal, check) {
                 if (service(obj,'scenes') && key === 'reload' && !args.length) return 'ui.reload();';
                 if (key === 'focus' && args.length === 1 && obj.kind !== K.ThisKeyword)
                     return 'ui.focus(' + doc(obj) + ', ' + str(args[0]) + ');';
+                if (service(obj,'world') && name === 'destroy' && key === 'clearView' && !args.length)
+                    return 'ui.clearView();';
+                if (self(e.expression) && layout.views.has(key)) {
+                    check(e, ['start','restore'].includes(name) && args.length === 1 && prop(args[0]) &&
+                        args[0].name.text === 'transform' && self(args[0].expression) &&
+                        args[0].expression.name.text === layout.entity, 'expected startup camera with entity transform');
+                    return '{ if (!ui.entities || !ui.properties) throw Retry{}; Motion motion{}; ' +
+                        'motion.entities=ui.entities; motion.owner=ui.owner; ' + layout.views.get(key) +
+                        '(state,*ui.properties,motion,queries(motion).transform(motion.owner)); }';
+                }
                 if (self(e.expression) && methods.has(key) && args.length <= 1 &&
                     (key === 'start' || !phases.has(key)) && !['constructor','fixedUpdate'].includes(key))
                     return method(key,args.length ? condition(args[0]) : '');

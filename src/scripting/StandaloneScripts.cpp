@@ -119,6 +119,8 @@ struct PlayerUI final : JudasFixed::UIContext {
     void set(uint32_t h, Flag key, bool value) override {
         if (flag(h, key) != value) world.UI().Document(h)->*member(key) = value;
     }
+    void clearView() override { world.view.reset(); world.ResetAudioMotion(); }
+    void renderVisible(bool visible) override { world.SetRenderVisible(owner,true,visible); }
     bool entityValid(uint64_t id) const override { return id && world.RuntimeDefinition(id); }
     static auto elementMember(Flag key) {
         if (key == Flag::Modal) throw std::runtime_error("native-only: modal requires a document");
@@ -363,6 +365,39 @@ class WorldQueries final : public JudasFixed::EntityQueries {
         return {component(v.x),component(v.y),component(v.z)};
     }
     static Vector widen(glm::vec3 v) { return {v.x,v.y,v.z}; }
+    bool characterExists(uint64_t id) const override { return world.RuntimeCharacter(id) != nullptr; }
+    CharacterMotor &character(uint64_t id) const {
+        auto *motor = world.RuntimeCharacter(id);
+        if (!motor) throw JudasFixed::Retry{};
+        return *motor;
+    }
+    JudasFixed::CharacterState characterState(uint64_t id) const override {
+        const auto &motor = character(id);
+        const auto &result = motor.result;
+        return {widen(motor.velocity),widen(result.displacement),widen(result.supportNormal),
+                widen(result.supportVelocity),widen(world.SampleEntityGravity(id,motor.position)),
+                widen(motor.orientation * glm::vec3(0,1,0)),result.supported,result.collided};
+    }
+    static glm::vec3 scriptVector(Vector value) {
+        if (std::abs(value.x)>1e20 || std::abs(value.y)>1e20 || std::abs(value.z)>1e20)
+            throw JudasFixed::Retry{};
+        return narrow(value);
+    }
+    void characterVelocity(uint64_t id, Vector value) const override {
+        character(id).velocity = scriptVector(value);
+    }
+    void characterAccelerate(uint64_t id, Vector value) const override {
+        character(id).acceleration += scriptVector(value);
+    }
+    JudasFixed::FluidSample fluidSample(Vector point, Vector up, double halfHeight,
+                                       double radius, Vector tangent) const override {
+        const auto axis = scriptVector(up);
+        if (!(halfHeight >= 0 && radius > 0) || glm::length(axis) < 1e-6f ||
+            glm::length(glm::cross(axis,scriptVector(tangent))) < 1e-6f) throw JudasFixed::Retry{};
+        const auto sample = world.SampleWater(scriptVector(point),glm::normalize(axis),
+            JudasFixed::component(halfHeight),JudasFixed::component(radius));
+        return {sample.immersion,sample.density,widen(sample.velocity),{}};
+    }
     enum class Access { live, moving, dynamic };
     BodyHandle checkedBody(uint64_t id, Access access) const {
         if (!exists(id)) throw JudasFixed::Retry{};
@@ -595,6 +630,7 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
     m->CheckThread();
     const WorldQueries queries(*m->world);
     PlayerUI ui(*m->world, input, dt);
+    ui.entities = &queries;
     for (auto key : m->order) {
         auto found = m->standalone.find(key);
         if (found == m->standalone.end()) continue;
@@ -618,7 +654,7 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
         // Publish shared writes only after the complete callback succeeds.
         auto staged = m->shared;
         const JudasFixed::Motion motion{{p.x, p.y, p.z}, {v.x, v.y, v.z},
-                                       input, readAction<true>, &staged, &queries, id};
+                                       input, readAction<true>, &staged, &queries, id, 0, &ui, &machine.uiFields()};
         if (!machine.tick(dt, p.x, p.z, speed, &target, &motion))
             throw std::runtime_error("native-only: fixed step requested fallback");
         m->shared.swap(staged);
@@ -691,7 +727,9 @@ ScriptInstancePhase ScriptSystem::InspectPhase(SceneObjectId entity, uint64_t sl
 
 void ScriptSystem::Start(const InputSystem *input) {
     m->CheckThread();
+    const WorldQueries queries(*m->world);
     PlayerUI ui(*m->world, input);
+    ui.entities = &queries;
     for (auto key : m->order) {
         auto it = m->standalone.find(key);
         if (it == m->standalone.end() || !m->world->RuntimeDefinition(key.first)) continue;
@@ -703,6 +741,9 @@ void ScriptSystem::Start(const InputSystem *input) {
 void ScriptSystem::Impl::runFrame(const InputSystem *input, float dt, float alpha, bool presentation) {
     CheckThread();
     const WorldQueries queries(*world, std::clamp(alpha, 0.f, 1.f));
+    PlayerUI ui(*world,input,dt);
+    ui.entities = &queries;
+    ui.slots = &standalone;
     for (auto key : presentation ? presentationOrder : frameOrder) {
         auto it = standalone.find(key);
         if (it == standalone.end()) continue;
@@ -711,8 +752,6 @@ void ScriptSystem::Impl::runFrame(const InputSystem *input, float dt, float alph
         if (machine.faulted()) continue;
         const auto callback = presentation ? program.present : program.frame;
         if (!presentation && program.frameUI) {
-            PlayerUI ui(*world,input,dt);
-            ui.slots = &standalone;
             machine.dispatch(ui, UIPhase::Start);
             machine.dispatch(ui, UIPhase::Frame);
         }
@@ -726,7 +765,7 @@ void ScriptSystem::Impl::runFrame(const InputSystem *input, float dt, float alph
         try {
             const JudasFixed::Motion motion{WorldQueries::widen(position),
                 program.readsVelocity ? queries.velocity(key.first) : JudasFixed::Vector{},
-                input, readAction<false>, &staged, &queries, key.first};
+                input, readAction<false>, &staged, &queries, key.first, 0, &ui, &machine.uiFields()};
             machine.runFrame(callback, motion, dt);
         } catch (const JudasFixed::ScriptError &error) {
             // Only an explicit authored throw isolates a slot. Engine and
@@ -752,7 +791,9 @@ void ScriptSystem::Frame(const InputSystem *input, float dt) {
 }
 void ScriptSystem::UIFrame(const InputSystem *input, float dt) {
     m->CheckThread();
+    const WorldQueries queries(*m->world);
     PlayerUI ui(*m->world, input, dt);
+    ui.entities = &queries;
     for (auto key : m->order) {
         auto it = m->standalone.find(key);
         if (it == m->standalone.end() || !m->world->RuntimeDefinition(key.first)) continue;

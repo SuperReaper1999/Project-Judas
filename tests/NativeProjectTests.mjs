@@ -37,6 +37,8 @@ try {
 using namespace JudasFixed;
 struct TestBody : Body { void setVelocity(float, float, float) override {} };
 struct Menu : UIContext {
+    void clearView() override { assert(false); }
+    void renderVisible(bool) override { assert(false); }
     std::optional<ScriptSnapshot> scriptState(uint64_t,uint64_t) const override { return {}; }
     int64_t counter(std::string_view, int64_t fallback) const override { return fallback; }
     unsigned starts = 0, focusCount = 0, reloads = 0, quits = 0;
@@ -106,6 +108,16 @@ int main() {
         Menu ui;
         Instance clocks(*entryFor("ced51f15a95c48b5b18914564372aa05"), 42);
         const auto &p = clocks.definition();
+        Instance initialized(p,89);
+        auto overrides = p.defaults();
+        overrides.set(0,2.5);
+        initialized.configure(overrides);
+        assert(initialized.snapshot()[4] == 2.5);
+        State loaded{};
+        loaded.set(4,11.25);
+        initialized.restore(loaded,19);
+        initialized.configure(overrides);
+        assert(initialized.snapshot()[4] == 11.25);
         assert(p.ui && p.frame && p.present && !p.frameUI && p.clearViewOnDestroy);
         clocks.dispatch(ui,UIPhase::Start);
         assert(ui.changes == "title-help-");
@@ -238,6 +250,9 @@ int main() {
     const status = path.join(assets,'menu-status.js');
     const text = fs.readFileSync(status,'utf8');
     const mixed = text.replace("import {ui}", "import {ui,world}")
+        .replace("export default class", "export const properties = {clock:{type:'number',default:0}}; export default class")
+        .replace("constructor() {", "constructor({entity,properties}) { this.entity=entity; this.props=properties;")
+        .replace("seconds: 0", "seconds: properties.clock")
         .replace("this.state =", "this.immersion = 2; this.dry = true; this.state =")
         .replace("this.state.fixed = this.state.fixed + 1;", "this.immersion += dt; this.dry = false; this.state.fixed = this.immersion;")
         .replace("fixedUpdate()", "fixedUpdate(dt)")
@@ -272,7 +287,11 @@ int main() {
         ["['title','help']", "['title',this.hud]"],
         ["get(id).visible", "get(id).modal"],
         ["this.held = null", "this.held = 1"],
-        ["this.immersion += dt", "this.held = 1"]
+        ["this.immersion += dt", "this.held = 1"],
+        ["properties.clock", "properties.unknown"],
+        ["this.state.paused += dt;", "this.entity.character.velocity={x:0,y:0,z:0};"],
+        ["this.state.paused += dt;", "this.entity.character.accelerate({x:0,y:1,z:0});"],
+        ["this.immersion += dt;", "this.immersion=world.fluidSample(1,2,3,4,5).immersion;"]
     ]) {
         assert.ok(mixed.includes(from));
         fs.writeFileSync(status,mixed.replace(from,to));
