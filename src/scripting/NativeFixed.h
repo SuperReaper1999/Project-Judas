@@ -47,7 +47,11 @@ struct IntBuffer {
 using Row = NumericRow<4>; // Mixed fixed snapshot ABI stays four doubles.
 using State = NumericRow<16>;
 struct Module { std::string_view name, source; };
-struct Property { std::string_view name; double initial; };
+struct Property {
+    std::string_view name;
+    double initial;
+    bool boolean = false;
+};
 struct Body {
     virtual void setVelocity(float x, float y, float z) = 0;
   protected:

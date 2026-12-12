@@ -31,7 +31,13 @@ bool readProperties(const JudasFixed::Program &program, const std::string &value
     for (auto it = obj.begin(); it != obj.end(); ++it) {
         size_t i = 0;
         while (i < program.propertyCount && program.properties[i].name != it.key()) ++i;
-        if (i == program.propertyCount || !it->is_number()) return false;
+        if (i == program.propertyCount) return false;
+        if (program.properties[i].boolean) {
+            if (!it->is_boolean()) return false;
+            out.values[i] = it->get<bool>() ? 1.0 : 0.0;
+            continue;
+        }
+        if (!it->is_number()) return false;
         const auto value = it->get<double>();
         if (!std::isfinite(value)) return false;
         out.values[i] = value;
@@ -360,6 +366,14 @@ class FixedQueries final : public JudasFixed::EntityQueries {
         const auto v = physics.GetLinearVelocity(handle);
         return {v.x, v.y, v.z};
     }
+    Vector planarNormal(uint64_t id) const override {
+        const auto body = world.RuntimeBody(id);
+        Shape shape;
+        BodyTransform pose;
+        if (!world.Physics().GetBodyShape(body, shape, pose) || shape.type != ShapeType::Planar)
+            throw std::runtime_error("native-only: body2D.normal requires a planar body");
+        return widen(world.Physics().GetPlanarNormal(body));
+    }
     JudasFixed::RigidTransform transform(uint64_t id) const override {
         const auto *def = world.RuntimeDefinition(id);
         if (!def) throw JudasFixed::Retry{};
@@ -665,7 +679,7 @@ bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &s
     return true;
 }
 
-// Shared prefab and streaming code can inspect numeric property records.
+// Shared prefab and streaming code can inspect numeric and boolean property records.
 // Reject richer authoring data rather than silently losing references.
 std::vector<SceneObjectId> ScriptSystem::PropertyEntities(const std::string &values) {
     if (!validProperties(values)) throw std::runtime_error("native-only: unsupported properties");

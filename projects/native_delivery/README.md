@@ -264,3 +264,26 @@ link-audit.txt, physics-to8c8gmi (native) and physics-2poj77c_ (mixed).
 |---|---|
 | Native | 0e4cfac5ffabf1549ec13f9f6df8d90df0f2166698ce4764d6d216650c9a816f |
 | Mixed | 6afcd349aa788d9a635d371db2efcee1f1a194e0b83dc9c225a210a00a156162 |
+
+## Tilted platforms and quaternion helpers
+
+Use the spatial query procedure with `stage_platform.py` and add
+`--platforms` to both invocations of `prove_queries.py`. The second scene
+uses Sprite Animation Workshop's two supports from rotated.judas, with
+their original platform.js, colliders, transforms and property records.
+The staging script omits the render components. The first scene also
+runs Audio Lab's unchanged math.js from a test rotation controller.
+
+The Linux GTX 970 Vulkan launchers matched 794 rows and a 1280×720
+screenshot on engine base af53daa5 with the platform changes. The proof
+checks the velocity of a rotated vector, a support moving along its own X
+axis and a second spinning about its plane normal. Both supports matched
+their uninterrupted run after loading frame 70 in separate processes.
+The screenshot covers the spatial scene. The planar checks use telemetry.
+Evidence is under build/carnage23/platform in physics-ah9exgpc (native)
+and physics-honpv7sw (mixed), with link-audit.txt for the native binary.
+
+| Player | SHA-256 |
+|---|---|
+| Native | f55e311167d6e02868b9decebe6a5669ab656dfb3a971f5ff9be49af95f7abc3 |
+| Mixed | e6be73b43af477fdf69e9b1a08ffa7014347ca499179b432eb4b0bf50f4a52e0 |

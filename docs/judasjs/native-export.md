@@ -259,7 +259,9 @@ local helpers. Use the [guide](../../projects/native_delivery/Assets/guide.js)
 and [vectors](../../projects/native_delivery/Assets/vectors.js) as examples.
 
 Supported maths shapes include xyz vectors, wxyz quaternions and rigid
-transforms with position and rotation. Helpers can use trailing defaults,
+transforms with position and rotation. Helpers can construct quaternions
+with either `{w: scalar, ...vector}` or `{...vector, w: scalar}`. A trailing
+spread requires a Vec3 to avoid overwriting w. Helpers can use trailing defaults,
 local arithmetic, components, dot and cross products expressed in JudasJS,
 conditional expressions, exhaustive local assignments and early returns.
 Numeric scratch arrays have 1–64 elements and checked indices. Results
@@ -287,7 +289,8 @@ The project compiler resolves the helper declarations before binding slots
 and rejects class import cycles. See [delivery.js](../../projects/native_delivery/Assets/delivery.js)
 and [guide.js](../../projects/native_delivery/Assets/guide.js).
 
-Inside class fixedUpdate, use one `let` or `const` declaration per local
+Class fixedUpdate accepts ordered `let` or `const` declaration lists.
+Use an initializer for each local, including
 `new Int32Array(3)` or `new Int32Array([0, 1, 2])`. The length is static,
 with up to 8192 elements total per callback. The arrays are initialized
 on each execution. Buffers pass by reference to an ordinary helper that
@@ -347,7 +350,12 @@ Numeric state supports `+=` and `-=`. A kinematic owner can receive
 statement. Omitted angular velocity defaults to zero. The engine checks
 authority, body type and the motion command at runtime. The same command
 drives [Beacon Grove's patrol](../../projects/beacon_grove/Assets/patrol.js)
-in its planar world.
+in its planar world. The Sprite Animation Workshop platform also uses
+`this.entity.transform.rotation` and `this.entity.body2D.normal`. Reading
+the normal requires a planar body. Numeric and boolean properties share a
+16-field schema. Supply a default of the declared type. Slot JSON must
+match the type, including for boolean overrides. Use boolean properties
+in conditions, not numeric expressions.
 
 #### Shared records
 
@@ -450,7 +458,7 @@ bytes against the embedded manifest before starting any slots.
 
 State fields map to row offsets in declaration order. The saved program
 digest covers the entry and imported modules. The native and QuickJS runs
-use separate saves. Other restore logic, nonnumeric properties,
+use separate saves. Other restore logic, properties beyond numbers and booleans,
 persistent mutable arrays and arbitrary instance fields are outside this subset. Mixed
 legacy fixed functions retain the four-double snapshot ABI.
 
@@ -552,16 +560,17 @@ and count shadowed names. The manually reviewed partial list records limited
 forms only. Unverified members need tests. A bridge registration does not
 establish native compiler support. This check does not enumerate a live VM.
 
-The spatial query checkpoint checked 548 public symbols, 369 registered operations
-and 17 callbacks. Of 70 registered modules across 26 bundled projects, 17
+The tilted platform checkpoint checked 548 public symbols, 369 registered operations
+and 17 callbacks. Of 70 registered modules across 26 bundled projects, 19
 compiled. Ten came from Delivery, four were shared modules in Core Scramble,
 Menu Workshop, UI Showcase and Vehicle V2 Workshop, and three were the Beacon
-Grove pause and patrol classes and 2D Traversal controls. Only Delivery compiled as a
+Grove pause and patrol classes and 2D Traversal controls. Audio Lab maths and the
+Sprite Animation Workshop platform add the remaining two. Only Delivery compiled as a
 complete project. The temporary combined replay is excluded from this count.
 
-Five bundled modules now stop first at boolean property declarations.
-Five others stop at vector or quaternion literal construction. Each module
-may encounter more diagnostics after the first one is resolved.
+The ten modules previously blocked on boolean properties and vector
+construction now include two accepted modules, six blocked on class
+members and two blocked on the console service.
 
 | Entry point | Current boundary |
 |---|---|

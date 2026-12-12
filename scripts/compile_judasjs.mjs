@@ -162,6 +162,22 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         }
         if (ts.isPropertyAccessExpression(e) && !e.questionDotToken) {
             const obj = e.expression;
+            if (layout.binding && member(obj,layout.binding)) {
+                const prop = layout.props.get(e.name.text);
+                location = e;
+                requireForm(prop,'unknown property ' + e.name.text);
+                const read = 'properties.get(' + prop.index + ')';
+                return prop.boolean ? {type:'bool',id:'(' + read + ' != 0)'} : {type:'double',id:read};
+            }
+            if (e.name.text === 'normal' && ts.isPropertyAccessExpression(obj) && !obj.questionDotToken &&
+                obj.name.text === 'body2D') {
+                const ref = member(obj.expression,layout.entity)
+                    ? {type:'EntityRef',id:'entityRef(motion, motion.owner)'} : mathValue(obj.expression,scope);
+                if (ref?.type === 'EntityRef')
+                    return {type:'Vector',id:'queries(motion).planarNormal(' + ref.id + '.id)'};
+            }
+            if (e.name.text === 'transform' && member(obj, layout.entity))
+                return {type:'RigidTransform',id:'queries(motion).transform(motion.owner)'};
             if (e.name.text === 'position' && ts.isPropertyAccessExpression(obj) && !obj.questionDotToken &&
                 obj.name.text === 'transform' && member(obj.expression, layout.entity))
                 return {type:'Vector',id:'motion.position'};
@@ -261,6 +277,8 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                     return {type:'RigidTransform',id:base.id + '.transform()'};
                 if (base.type === 'RigidTransform' && e.name.text === 'position')
                     return {type:'Vector',id:base.id + '.position'};
+                if (base.type === 'RigidTransform' && e.name.text === 'rotation')
+                    return {type:'Quaternion',id:base.id + '.rotation'};
                 if (base.type === 'EntityList' && e.name.text === 'length')
                     return {type:'double',id:base.id + '.size()'};
                 if (base.type === 'EntityRef' && e.name.text === 'velocity')
@@ -311,10 +329,6 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             const target = layout.imports.get(e.expression.text);
             requireForm(target && !target.data && !target.math && !target.buffers && e.arguments.length === target.arity, 'expected imported scalar function and matching arity');
             return target.id + '(' + e.arguments.map(arg => value(arg, scope)).join(', ') + ')';
-        }
-        if (layout?.binding && ts.isPropertyAccessExpression(e) && member(e.expression, layout.binding)) {
-            requireForm(!e.questionDotToken && layout.props.has(e.name.text), 'unknown numeric property');
-            return 'properties.get(' + [...layout.props.keys()].indexOf(e.name.text) + ')';
         }
         if (layout && statePath(e))
             return 'state.get(' + fieldIndex(e) + ')';
@@ -378,7 +392,8 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         if (layout && ts.isPrefixUnaryExpression(e) && e.operator === K.ExclamationToken)
             return '!(' + condition(e.operand,scope) + ')';
         if (layout && (ts.isIdentifier(e) || isSpatial(e) ||
-            (ts.isPropertyAccessExpression(e) && e.name.text === 'initialOverlap'))) {
+            (ts.isPropertyAccessExpression(e) && (e.name.text === 'initialOverlap' ||
+                (layout.binding && member(e.expression,layout.binding)))))) {
             const result = mathValue(e,scope);
             if (result?.type === 'QueryHit') return result.id + '.hit';
             if (result?.type === 'bool') return result.id;
@@ -417,11 +432,12 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         return value(e.left, scope) + ' ' + op + ' ' + value(e.right, scope);
     }
     const immutable = new Set();
-    function declaration(list, scope) {
+    function declaration(list, scope, d = list?.declarations?.[0]) {
         requireForm(list && ts.isVariableDeclarationList(list) &&
             ((list.flags & ts.NodeFlags.Let) || (layout && list.flags & ts.NodeFlags.Const)) &&
-            list.declarations.length === 1, 'expected one local binding');
-        const d = list.declarations[0];
+            (list.declarations.length === 1 || (layout && ts.isVariableStatement(list.parent))),
+            'expected one local binding or a class local declaration list');
+        location = d;
         requireForm(d.initializer, 'initializer required');
         declare(d.name);
         if (list.flags & ts.NodeFlags.Const) immutable.add(d.name.text);
@@ -493,7 +509,8 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         for (const s of body.statements) {
             location = s;
             if (ts.isVariableStatement(s)) {
-                lines.push(declaration(s.declarationList, scope) + ';');
+                for (const d of s.declarationList.declarations)
+                    lines.push(declaration(s.declarationList, scope, d) + ';');
             } else if (ts.isExpressionStatement(s)) {
                 const e = s.expression;
                 if (layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
@@ -762,10 +779,15 @@ function readSchema(stmt, layout) {
         location = field;
         const spec = objectFields(field);
         const type = spec.get('type');
-        requireForm(type && ts.isStringLiteral(type) && type.text === 'number' &&
+        requireForm(type && ts.isStringLiteral(type) && ['number','boolean'].includes(type.text) &&
             spec.has('default') && spec.size === 2 && layout.props.size < 16,
-            'expected number property with a default (up to 16)');
-        layout.props.set(name, numberLiteral(spec.get('default')));
+            'expected number or boolean property with a default (up to 16)');
+        const initial = spec.get('default'), boolean = type.text === 'boolean';
+        location = initial;
+        if (boolean) requireForm([K.TrueKeyword,K.FalseKeyword].includes(initial.kind),
+            'expected a boolean property default');
+        layout.props.set(name, {index:layout.props.size, boolean,
+            value:boolean ? Number(initial.kind === K.TrueKeyword) : numberLiteral(initial)});
     }
 }
 // String values and keys are encoded as bytes, never raw C++ tokens.
@@ -1230,7 +1252,8 @@ function compileClass(cls, project = null) {
     }
     location = methods.get('fixedUpdate');
     const step = location ? compile(location, true, 'class', layout) : 'return {};';
-    const props = [...layout.props].map(([name, value]) => '{"' + name + '",' + value + '}');
+    const props = [...layout.props].map(([name, prop]) =>
+        '{"' + name + '",' + prop.value + ',' + prop.boolean + '}');
     const imported = project ? [] : deps.map((d,i) => 'static constexpr unsigned char dep' + i +
         '[] = ' + bytes(d.source) + ';');
     const modules = deps.map((d,i) => d.shared ? '{"' + d.name + '", ' + d.shared.symbol + '}' :

@@ -33,6 +33,7 @@ struct EntityQueries {
     virtual bool has(uint64_t, Component) const = 0;
     virtual Vector mount(uint64_t) const = 0;
     virtual Vector velocity(uint64_t) const = 0;
+    virtual Vector planarNormal(uint64_t) const = 0;
     virtual RigidTransform transform(uint64_t) const = 0;
   protected:
     ~EntityQueries() = default;

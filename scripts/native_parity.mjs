@@ -13,7 +13,7 @@ const api = JSON.parse(fs.readFileSync('docs/judasjs/api-inventory.json'));
 const ts = loadTypeScript();
 const partial = new Set(['input.axis','input.held','input.pressed','input.released',
     'world.entity','signals.subscribe','signals.emit','Entity.children','Entity.transform',
-    'Entity.velocity','Entity.wheel','Entity.powertrain','Wheel.settings',
+    'Entity.velocity','Entity.wheel','Entity.powertrain','Wheel.settings','Entity.body2D',
     'physics.raycast','physics.sphereCast','physics.gravity','Entity.setKinematicVelocity',
     'ui.get','ui.quit','input.pointerCapture','scenes.reload','scenes.load',
     'saves.busy','saves.status','saves.load','saves.save','UIDocument.get','UIDocument.modal',

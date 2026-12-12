@@ -273,6 +273,27 @@ int main() {
         fs.writeFileSync(extra,script.replace(from,to));
         assert.throws(compile,/extra\.js:\d+:\d+: native-only:/);
     }
+    const platform = fs.readFileSync(path.join(root,'projects/sprite_animation_workshop/Assets/platform.js'),'utf8');
+    fs.writeFileSync(extra, platform);
+    assert.match(compile(), /"spin",0,true/);
+    for (const [from,to] of [
+        ['default:false', 'default:0'], ['default:false', 'default:"false"'],
+        ['this.properties.spin?', 'this.properties.typo?'], ['this.state.time+=dt', 'this.state.time+=this.properties.spin'],
+        ['body2D.normal','body2D.invalid'], ['transform.rotation','transform.invalid'],
+        [',n=this.entity', ',q=this.entity'], [',n=this.entity', ',n=n']
+    ]) {
+        assert.ok(platform.includes(from));
+        fs.writeFileSync(extra, platform.replace(from,to));
+        assert.throws(compile, /extra\.js:\d+:\d+: native-only:/);
+    }
+    const audio = fs.readFileSync(path.join(root,'projects/audio_lab/Assets/scripts/math.js'),'utf8');
+    fs.writeFileSync(extra, audio);
+    compile();
+    for (const spread of ['x:0,...v', 'w:0,...q']) {
+        fs.writeFileSync(extra, audio.replace('w:0,...v',spread));
+        assert.throws(compile, /extra\.js:\d+:\d+: native-only:/);
+    }
+    console.log('PASS boolean schema, declaration lists, body2D and quaternion spread diagnostics');
     fs.copyFileSync(path.join(assets, 'guide.js'), extra); // same class name, different asset ID
     const expanded = compile();
     assert.equal(expanded.match(/static const Program program\{/g)?.length, 7);

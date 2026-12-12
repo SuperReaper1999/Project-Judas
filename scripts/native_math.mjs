@@ -161,11 +161,19 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                     check(e, ['Vector','Quaternion'].includes(source.type), 'expected vector copy');
                     return value(source.type, source.text);
                 }
-                if (e.properties.length === 2 && ts.isSpreadAssignment(e.properties[0])) {
-                    const extra = e.properties[1];
+                if (e.properties.length === 2 && e.properties.some(ts.isSpreadAssignment)) {
+                    const first = ts.isSpreadAssignment(e.properties[0]);
+                    const extra = e.properties[first ? 1 : 0];
                     check(extra, ts.isPropertyAssignment(extra) && ts.isIdentifier(extra.name) &&
-                        extra.name.text === 'w', 'expected a vector spread followed by w');
-                    const source = expect(e, expr(e.properties[0].expression), 'Vector');
+                        extra.name.text === 'w', 'expected a vector spread and w');
+                    const v = expr(e.properties[first ? 0 : 1].expression);
+                    // A trailing quaternion spread would overwrite w. Do not
+                    // silently project such arguments to xyz at a caller.
+                    if (!first) {
+                        check(e, !v.type || v.type === 'Vector', 'expected Vec3 after w');
+                        v.exactVector = true;
+                    }
+                    const source = expect(e, v, 'Vector');
                     return value('Quaternion', 'withW(' + source + ',' + num(extra.initializer) + ')');
                 }
                 const components = new Map();
@@ -189,7 +197,14 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                     const target = resolve(f.text, e);
                     check(e, target.args && !target.fields.some(Boolean) && !target.keys && e.arguments.length >= target.min &&
                         e.arguments.length <= target.args.length, 'wrong math helper arity');
-                    const args = e.arguments.map((a,i) => expect(a, expr(a), target.args[i]));
+                    const args = e.arguments.map((a,i) => {
+                        const arg = expr(a);
+                        if (target.exactVectors[i]) {
+                            check(a, !arg.type || arg.type === 'Vector', 'expected Vec3 after w');
+                            arg.exactVector = true;
+                        }
+                        return expect(a, arg, target.args[i]);
+                    });
                     return value(target.type, target.id + '(' + args.join(',') + ')');
                 }
                 if (ts.isPropertyAccessExpression(f) && !f.questionDotToken &&
@@ -393,6 +408,7 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
             check(fn, result.type && result.type !== 'row' && returns.every(type => type === result.type) && params.every(p => p.type), 'could not infer math signature');
             entry.type = result.type;
             entry.args = params.map(p => p.type);
+            entry.exactVectors = params.map(p => !!p.exactVector);
             entry.fields = params.map(p => p.field);
             const signature = params.map(p => p.type + ' ' + p.text +
                 (p.initial ? ' = ' + p.initial.text : '')).join(', ');
