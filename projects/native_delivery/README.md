@@ -388,3 +388,24 @@ mode and the Beacon Grove copy above the moving platform. The fixture
 selects scenes through an isolated UI script and omits the Workshop
 animation subclass and playground logic. It verifies controller behaviour
 and transitions, not complete exports of the four projects.
+
+### Whole-project Tilemap Workshop replay
+
+Use `projects/tilemap_workshop/Tilemap_Workshop.judasproj` directly for
+both exports. No staging or script selection is required. Run the link
+audit before restoring the mixed build. From the repository root run
+
+```sh
+python3 tools/workspace_storage.py run -- python3 projects/native_delivery/Tests/prove_tilemap.py "$EVIDENCE" "$NATIVE/PlayVulkan.sh" "$MIXED/PlayVulkan.sh"
+```
+
+Each player uses an independent disposable save root. The test walks
+and jumps to the first star, saves on the crates, reloads in a fresh
+process, switches to Village and back, then exercises the authored save
+and load actions in separate processes. It compares script and scene
+bytes, all recorded rows and seven screenshot pairs. Native tracing also
+checks collection. The checkpoint must match exactly at reload. The
+post-load physics comparison against uninterrupted play reports the
+largest per-axis position delta over 25 frames and checks it stays below
+1 mm. The two players must still agree exactly on every restored frame.
+This does not test transferring saves between runtimes.

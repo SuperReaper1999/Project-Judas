@@ -1,3 +1,4 @@
+import {counterRead} from './native_session.mjs';
 import {saveRequest} from './native_saves.mjs';
 // Closed UI subset. Only generated identifiers and encoded literal bytes
 // reach the C++ source. Keep handles per instance and out of saved state.
@@ -43,6 +44,8 @@ export function lowerUI(ts, methods, layout, literal, check) {
             return 'ui.status(' + token(e.arguments[0]) + ')';
         }
         function text(e) {
+            const counter = counterRead(ts,e,layout,check,literal);
+            if (counter) return 'std::to_string(ui.counter(' + counter + '))';
             if (ts.isParenthesizedExpression(e)) return text(e.expression);
             if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.PlusToken)
                 return '(' + text(e.left) + ' + ' + text(e.right) + ')';

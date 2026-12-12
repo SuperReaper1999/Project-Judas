@@ -546,7 +546,7 @@ if(JUDAS_NATIVE_JS)
             COMMAND "${JUDAS_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compile_judasjs.mjs"
                     "${JUDAS_NATIVE_JS}" "${native_script}" --depfile "${native_script}.d"
             DEPFILE "${native_script}.d"
-            DEPENDS "${JUDAS_NATIVE_JS}" scripts/compile_judasjs.mjs scripts/typescript_tooling.mjs scripts/native_math.mjs scripts/native_ui.mjs scripts/native_saves.mjs scripts/native_physics.mjs scripts/native_body_access.mjs
+            DEPENDS "${JUDAS_NATIVE_JS}" scripts/compile_judasjs.mjs scripts/typescript_tooling.mjs scripts/native_math.mjs scripts/native_ui.mjs scripts/native_session.mjs scripts/native_saves.mjs scripts/native_physics.mjs scripts/native_body_access.mjs
             VERBATIM)
     endif()
     target_sources(judas PRIVATE "${native_script}")

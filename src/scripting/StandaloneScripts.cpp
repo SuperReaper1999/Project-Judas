@@ -71,12 +71,31 @@ std::string programDigest(const JudasFixed::Program &p) {
     return SceneFingerprintSha256(combined);
 }
 
+// Keep counters in the project session so scene replacement and save
+// restoration use the same data as the ordinary script backend.
+int64_t safeInteger(double value) {
+    if (!std::isfinite(value) || std::trunc(value) != value || std::abs(value) > 9007199254740991.)
+        throw std::runtime_error("native-only: expected a safe integer session value");
+    return static_cast<int64_t>(value);
+}
+int64_t readCounter(RuntimeWorld &world, std::string_view key, int64_t fallback) {
+    auto session = world.SceneControl();
+    if (!session) throw std::runtime_error("No project scene session is active");
+    const auto value = nlohmann::json::parse(session->Get(std::string(key)));
+    if (value.is_null()) return fallback;
+    if (!value.is_number()) throw std::runtime_error("native-only: non-numeric session counter " + std::string(key));
+    return safeInteger(value.get<double>());
+}
+
 using JudasFixed::UIPhase;
 struct PlayerUI final : JudasFixed::UIContext {
     RuntimeWorld &world;
     const InputSystem *input;
     PlayerUI(RuntimeWorld &w, const InputSystem *in, float delta = 0) : world(w), input(in) {
         dt = delta;
+    }
+    int64_t counter(std::string_view key, int64_t fallback) const override {
+        return readCounter(world,key,fallback);
     }
     uint32_t find(std::string_view name) override { return world.UI().Find(std::string(name)); }
     using Flag = JudasFixed::DocumentFlag;
@@ -379,6 +398,21 @@ class WorldQueries final : public JudasFixed::EntityQueries {
         if (!body.IsValid()) throw JudasFixed::Retry{};
         return widen(world.Physics().GetPointVelocity(body,narrow(point)));
     }
+    int64_t counter(std::string_view key, int64_t fallback) const override {
+        return readCounter(world,key,fallback);
+    }
+    void setCounter(std::string_view key, double value) const override {
+        auto session = world.SceneControl();
+        if (!session) throw std::runtime_error("No project scene session is active");
+        std::string error;
+        const auto json = std::to_string(safeInteger(value));
+        if (!session->Set(std::string(key),json,error)) throw std::runtime_error(error);
+        if (std::getenv("JUDAS_TRACE_FIXED"))
+            std::fprintf(stderr,"NativeSession set %s=%s\n",std::string(key).c_str(),json.c_str());
+    }
+    void setVisible(uint64_t owner, bool visible) const override {
+        world.SetRenderVisible(owner,true,visible);
+    }
     void flipSpriteX(uint64_t id, bool flip) const override {
         const auto *def = world.RuntimeDefinition(id);
         if (!def || !def->render || def->render->shape != SceneShape::Sprite) return;
@@ -678,11 +712,11 @@ void ScriptSystem::ShiftOrigin(glm::dvec3) {}
 void ScriptSystem::FractureEvent(SceneObjectId, uint64_t, const std::vector<std::string> &,
                                  const std::vector<unsigned> &) {}
 void ScriptSystem::AttachmentEvent(SceneObjectId, const std::map<std::string, std::string> &) {}
-void ScriptSystem::PhysicsEvent(SceneObjectId self, SceneObjectId, const PhysicsWorld::TouchEvent &event,
+void ScriptSystem::PhysicsEvent(SceneObjectId self, SceneObjectId other, const PhysicsWorld::TouchEvent &event,
                                 bool reverse, SceneObjectId, const std::string &, SceneObjectId,
                                 const std::string &) {
     m->CheckThread();
-    if (event.sensor || event.phase != PhysicsWorld::TouchPhase::Enter ||
+    if (event.phase != PhysicsWorld::TouchPhase::Enter ||
         !m->world->Physics().IsBodyEnabled(reverse ? event.b : event.a)) return;
     const auto *def = m->world->RuntimeDefinition(self);
     if (!def) return;
@@ -690,6 +724,25 @@ void ScriptSystem::PhysicsEvent(SceneObjectId self, SceneObjectId, const Physics
     for (const auto &slot : def->scripts) {
         auto found = m->standalone.find({self, slot.id});
         if (!slot.enabled || found == m->standalone.end()) continue;
+        if (event.sensor) {
+            auto &machine = found->second;
+            const auto &program = machine.definition();
+            if (!program.triggerEnter) continue;
+            const WorldQueries queries(*m->world);
+            auto staged = m->shared;
+            try {
+                BoundBody target(*m->world, self);
+                machine.start(target);
+                const JudasFixed::Motion motion{WorldQueries::widen(m->world->PresentedTransform(*def,1).position),
+                    program.readsVelocity ? queries.velocity(self) : JudasFixed::Vector{},
+                    nullptr, nullptr, &staged, &queries, self, other};
+                machine.runFrame(program.triggerEnter,motion,0);
+            } catch (const JudasFixed::Retry &) {
+                throw std::runtime_error("native-only: onTriggerEnter failed on entity " + std::to_string(self));
+            }
+            m->shared.swap(staged);
+            continue;
+        }
         auto callback = found->second.definition().collision;
         if (!callback) continue;
         Impl::Message message{self, {}, {}};

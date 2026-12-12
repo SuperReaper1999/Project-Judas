@@ -51,6 +51,14 @@ struct EntityQueries {
                                    Vector direction, double maximum, QueryFilter filter) const = 0;
     virtual Vector pointVelocity(uint64_t id, Vector point) const = 0;
     virtual void flipSpriteX(uint64_t id, bool flip) const = 0;
+    virtual int64_t counter(std::string_view key, int64_t fallback) const = 0;
+    virtual void setCounter(std::string_view key, double value) const = 0;
+    virtual void setVisible(uint64_t owner, bool visible) const = 0;
+    bool matchesPlanar(uint64_t other, std::string_view kind) const {
+        if (!other || !exists(other)) return false;
+        const auto snapshot = body2D(other);
+        return snapshot.present && snapshot.kind == kind;
+    }
     virtual Vector gravity(Vector point) const = 0;
     virtual void kinematic(uint64_t owner, Vector linear, Vector angular) const = 0;
     virtual bool exists(uint64_t) const = 0;

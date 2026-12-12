@@ -25,6 +25,7 @@ struct UIContext {
     virtual void label(uint32_t, std::string_view, std::string_view) = 0;
     virtual bool pressed(std::string_view) = 0;
     virtual void capture(bool) = 0;
+    virtual int64_t counter(std::string_view key, int64_t fallback) const = 0;
     virtual bool busy() const = 0;
     virtual double request(std::string_view operation, std::string_view slot,
                            std::string_view name, std::string_view metadata, bool migrate) = 0;

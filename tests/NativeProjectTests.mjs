@@ -37,6 +37,7 @@ try {
 using namespace JudasFixed;
 struct TestBody : Body { void setVelocity(float, float, float) override {} };
 struct Menu : UIContext {
+    int64_t counter(std::string_view, int64_t fallback) const override { return fallback; }
     unsigned starts = 0, focusCount = 0, reloads = 0, quits = 0;
     bool open = false, edge = false;
     uint32_t find(std::string_view id) override {
@@ -255,6 +256,19 @@ int main() {
     const meta = extra + '.judasmeta';
     fs.writeFileSync(meta, 'JudasAssetMeta 1\nid "0123456789abcdef0123456789abcdef"\ntype script\nsource "Assets/extra.js"\n');
     assert.throws(compile, /extra\.js:1:\d+: native-only:/);
+    const star = fs.readFileSync(path.join(root,'projects/tilemap_workshop/Assets/star.js'),'utf8');
+    fs.writeFileSync(extra,star);
+    assert.match(compile(),/onTriggerEnterFrame/);
+    for (const [from,to] of [
+        ['onTriggerEnter','onTriggerStay'], ['event.other','event.self'],
+        ['event.other?.body2D','event.other?.collider'], ['renderVisible','rendererVisible'],
+        ["session.get('stars')","session.get(event)"], ['??0','??1.5'],
+        ["session.set('stars',","session.set(event,"], ['session.set','session.delete']
+    ]) {
+        assert.ok(star.includes(from));
+        fs.writeFileSync(extra,star.replace(from,to));
+        assert.throws(compile,/extra\.js:\d+:\d+: native-only:/);
+    }
     const queries = fs.readFileSync(path.join(root,'projects/native_delivery/Tests/queries.js'),'utf8');
     const patrol = fs.readFileSync(path.join(root,'projects/beacon_grove/Assets/patrol.js'),'utf8');
     for (const script of [queries,patrol]) {

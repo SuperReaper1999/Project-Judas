@@ -569,6 +569,28 @@ references, dynamic slot names, general options objects, additional status
 fields and save requests from general update methods. Immediate service
 rejections are errors. JavaScript exception handling remains outside the subset.
 
+#### Trigger entry and session counters
+
+A gameplay class can implement `onTriggerEnter(event)` with ordinary
+instance state. Compare `event.other?.body2D?.kind` with a literal string
+using strict equality or inequality. Missing entities and non-planar bodies
+do not match. The callback runs on sensor entry, in script slot order.
+Input reads inside the callback, trigger stay and exit, and combining
+trigger and UI methods in the same class remain unsupported.
+
+Assign `this.entity.renderVisible` to show or hide the owner. Visibility
+does not disable its sensor. Use a saved state flag when an effect should
+happen only once, as in [Tilemap Workshop](../../projects/tilemap_workshop/Assets/star.js).
+
+Import `session` from `judas`. Use `session.get('key') ?? 0` in numeric
+gameplay expressions or when appending a count to UI text. The fallback
+must be a nonnegative safe integer literal. Use `session.set('key', value)`
+in gameplay callbacks. Keys must be string literals. Stored values must
+be safe integers. The player uses the project's existing scene session,
+including its size limits and save/restore behaviour. Session values
+survive a scene switch. Newly instantiated scene objects have fresh
+local state. Other JSON payloads and session deletion are unsupported.
+
 #### Contact signals
 
 A collision-only class may implement `onCollisionEnter` with destructured
@@ -586,10 +608,10 @@ Signals are transient. Recipients are captured at emission and removed
 when their slots are removed or restored. The simulation drains up to
 256 recipients after physics per fixed tick. The native queue permits
 256 events, 256 recipients per event and 4096 outstanding deliveries.
-This subset excludes triggers, stay and exit callbacks, general listeners,
+The contact signal subset excludes stay and exit callbacks, general listeners,
 vector consumption, UI signals and subscription tokens.
 
-Nested imports, cycles, default imports, other engine services and module
+Nested imports, cycles, default class imports, other engine services and module
 side effects are unsupported. Single-file builds track helpers via a
 compiler dependency file. Project builds rescan the registry. The player validates the entry and all helper
 bytes against the embedded manifest before starting any slots.

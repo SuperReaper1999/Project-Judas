@@ -83,7 +83,7 @@ struct Motion {
     double (*read)(const void *, InputRead, std::string_view) = nullptr;
     ModuleState *shared = nullptr;
     const EntityQueries *entities = nullptr;
-    uint64_t owner = 0;
+    uint64_t owner = 0, other = 0;
     double action(InputRead op, std::string_view name) const {
         if (!read) throw Retry{};
         return finiteValue(read(input, op, name));
@@ -119,6 +119,7 @@ struct Program {
     bool uiOnly = false;
     FrameCallback frame = nullptr, present = nullptr;
     bool clearViewOnDestroy = false;
+    FrameCallback triggerEnter = nullptr;
     bool needsBody() const { return start || writesVelocity || readsVelocity; }
     State defaults() const {
         State result;
