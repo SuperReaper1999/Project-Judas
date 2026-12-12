@@ -301,6 +301,17 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
                             m->ctx, i.value, "state",
                             JS_ParseJSON(m->ctx, text.data(), text.size(), "saved state"));
                     JS_FreeValue(m->ctx, existing);
+                    const auto *program = JudasFixed::compiled;
+                    if (program && m->fixedAssets.count(slot.asset) && state == m->restored.end() &&
+                        !m->world->NetworkClient() && m->world->RuntimeBody(program->body).IsValid()) {
+                        auto native = std::make_unique<Impl::FixedSlot>(*program, m->ctx);
+                        if (JS_IsException(native->output) ||
+                            JS_DefinePropertyValueStr(m->ctx, i.value, "__judasFixed",
+                                JS_DupValue(m->ctx, native->output), JS_PROP_CONFIGURABLE | JS_PROP_THROW) < 0)
+                            m->Error(i, "native start");
+                        else
+                            i.native = std::move(native);
+                    }
                 }
                 m->instances.emplace(key, std::move(i));
             }
@@ -400,6 +411,40 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
             i.started = true;
             m->Callback(i, i.loaded ? "restore" : "start");
         }
+        if (i.native && !i.fault) {
+            JUDAS_PROFILE_SCOPE("Native fixed instance");
+            auto &machine = i.native->machine;
+            const auto id = machine.body();
+            const auto *def = m->world->RuntimeDefinition(id);
+            const auto body = m->world->RuntimeBody(id);
+            auto &physics = m->world->Physics();
+            bool advanced = false;
+            if (def && body.IsValid() && !m->world->NetworkClient() &&
+                (physics.IsDynamicBody(body) || physics.IsKinematicBody(body))) {
+                const auto p = m->world->PresentedTransform(*def, 1).position;
+                const auto v = physics.GetLinearVelocity(body);
+                const double speed = std::hypot(std::hypot(double(v.x), double(v.y)), double(v.z));
+                advanced = machine.tick(dt, p.x, p.z, speed);
+            }
+            // Output-only migration bridge. The generated step above has
+            // no VM handle, call into JS or dependency on the HUD snapshot.
+            if (advanced) {
+                size_t bytes = 0;
+                auto *dst = JS_GetArrayBuffer(m->ctx, &bytes, i.native->output);
+                if (dst && bytes == sizeof(machine.snapshot()))
+                    std::memcpy(dst, machine.snapshot().data(), bytes);
+                else {
+                    if (!JS_HasException(m->ctx))
+                        JS_ThrowTypeError(m->ctx, "invalid fixed output");
+                    m->Error(i, "native snapshot");
+                }
+            } else {
+                i.native.reset();
+                if (JS_DefinePropertyValueStr(m->ctx, i.value, "__judasFixed", JS_UNDEFINED,
+                                              JS_PROP_CONFIGURABLE | JS_PROP_THROW) < 0)
+                    m->Error(i, "native fallback");
+            }
+        }
         m->Callback(i, "fixedUpdate");
     }
 }
@@ -445,9 +490,20 @@ bool ScriptSystem::Restore(const std::vector<ScriptStateRecord> &records, std::s
         m->restored[key] = r.json;
         if (resume)
             m->resumed.insert(key);
-        if (auto it = m->instances.find(key); it != m->instances.end())
+        if (auto it = m->instances.find(key); it != m->instances.end()) {
+            // Saves use the script's public state. Resume on the JS path
+            // until the native ABI has an explicit state restore schema.
+            if (it->second.native) {
+                it->second.native.reset();
+                if (JS_DefinePropertyValueStr(m->ctx, it->second.value, "__judasFixed", JS_UNDEFINED,
+                                              JS_PROP_CONFIGURABLE | JS_PROP_THROW) < 0) {
+                    error = Exception(m->ctx);
+                    return false;
+                }
+            }
             JS_SetPropertyStr(m->ctx, it->second.value, "state",
                               JS_ParseJSON(m->ctx, r.json.data(), r.json.size(), "saved state"));
+        }
     }
     return true;
 }

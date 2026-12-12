@@ -14,6 +14,7 @@
 #include "BindingValues.h"
 #include "ScriptLibrary.h"
 #include "NativeI32.h"
+#include "NativeFixed.h"
 #include "quickjs.h"
 #include <algorithm>
 #include <array>
@@ -57,7 +58,21 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
     const AssetDatabase *assets;
     JSRuntime *rt = nullptr;
     JSContext *ctx = nullptr;
+    // One native instance per matched slot. The VM sees only a copy of
+    // its output, never the state used as input to the next native tick.
+    struct FixedSlot {
+        JudasFixed::Instance machine;
+        JSContext *ctx;
+        JSValue output;
+        FixedSlot(const JudasFixed::Program &p, JSContext *c)
+            : machine(p), ctx(c), output(JS_NewArrayBufferCopy(c,
+                reinterpret_cast<const uint8_t *>(machine.snapshot().data()),
+                sizeof(machine.snapshot()))) {}
+        ~FixedSlot() { JS_FreeValue(ctx, output); }
+    };
+    std::set<std::string> fixedAssets;
     struct Instance {
+        std::unique_ptr<FixedSlot> native;
         SceneObjectId entity;
         SceneScriptSlot slot;
         std::vector<SceneObjectId> entityReferences;
@@ -275,6 +290,9 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
             std::ostringstream out;
             out << file.rdbuf();
             source = out.str();
+            if (file && JudasFixed::compiled && source == JudasFixed::compiled->source &&
+                !std::getenv("JUDAS_DISABLE_NATIVE_JS") && !std::getenv("JUDAS_DISABLE_FIXED"))
+                fixedAssets.insert(record->id);
             if (!file || source.size() > 1024 * 1024) {
                 JS_ThrowReferenceError(ctx, "unreadable or oversized script %s", path.c_str());
                 return nullptr;

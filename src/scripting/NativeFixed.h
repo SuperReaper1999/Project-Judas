@@ -1,0 +1,64 @@
+#pragma once
+// This side of the export ABI must build and run without an interpreter.
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <string_view>
+
+namespace JudasFixed {
+struct Retry {};
+inline double finiteValue(double x) {
+    if (!std::isfinite(x)) throw Retry{};
+    return x;
+}
+struct Row {
+    std::array<double, 4> values{};
+    double size() const { return double(values.size()); }
+    double &at(double i) {
+        if (!(i >= 0 && i < size()) || double(unsigned(i)) != i) throw Retry{};
+        return values[unsigned(i)];
+    }
+    double get(double i) { return finiteValue(at(i)); }
+    void set(double i, double value) { at(i) = finiteValue(value); }
+};
+struct Program {
+    std::string_view source;
+    uint64_t body;
+    double (*step)(std::array<Row, 2> &);
+};
+inline const Program *compiled = nullptr;
+class Instance {
+    const Program &program;
+    Row state;
+    uint64_t ticks = 0;
+    const bool trace = std::getenv("JUDAS_TRACE_FIXED") != nullptr;
+  public:
+    explicit Instance(const Program &p) : program(p) {
+        if (trace) std::fprintf(stderr, "NativeFixed start body=%llu\n", (unsigned long long)p.body);
+    }
+    Instance(const Instance &) = delete;
+    Instance &operator=(const Instance &) = delete;
+    uint64_t body() const { return program.body; }
+    const auto &snapshot() const { return state.values; }
+    bool tick(double dt, double x, double z, double speed) {
+        std::array<Row, 2> args{Row{{dt, x, z, speed}}, state};
+        try {
+            finiteValue(program.step(args));
+        } catch (const Retry &) {
+            return false;
+        }
+        state = args[1];
+        ++ticks;
+        if (trace)
+            std::fprintf(stderr, "NativeFixed tick=%llu state=%.17g,%.17g,%.17g,%.17g\n",
+                         (unsigned long long)ticks, state.values[0], state.values[1],
+                         state.values[2], state.values[3]);
+        return true;
+    }
+    ~Instance() {
+        if (trace) std::fprintf(stderr, "NativeFixed stop ticks=%llu\n", (unsigned long long)ticks);
+    }
+};
+}

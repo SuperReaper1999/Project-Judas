@@ -1,0 +1,50 @@
+// Standalone ABI test. No engine library or QuickJS in this build.
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const dir = fs.mkdtempSync(path.join(path.resolve(process.argv[2]), 'fixed-test-'));
+const input = path.join(dir, 'fixture.js');
+const cpp = path.join(dir, 'fixed.cpp');
+const code = `// @judas-fixed body=42
+function clock(body, state) {
+    state[0] = state[0] + body[0];
+    state[1] = body[1] / body[3];
+    return 2;
+}`;
+function emit(source) {
+    fs.writeFileSync(input, source);
+    execFileSync(process.execPath, [path.join(root, 'scripts/compile_judasjs.mjs'), input, cpp, '--fixed-only']);
+    return fs.readFileSync(cpp, 'utf8');
+}
+try {
+    for (const bad of [code.replace('42','0'), code.replace('42','18446744073709551616'),
+        code.replace('body, state','body'), code.replace('body[0]', 'external()'),
+        code + '\n' + code.replace('clock','other')])
+        assert.match(emit(bad), /No eligible/);
+    assert.match(emit(code), /NativeFixed.h/);
+    const driver = path.join(dir, 'driver.cpp');
+    fs.writeFileSync(driver, `#include "scripting/NativeFixed.h"
+#include <cassert>
+int main(){
+    using namespace JudasFixed;
+    assert(compiled && compiled->body==42);
+    Instance a(*compiled), b(*compiled);
+    assert(a.tick(.5,6,0,3) && a.tick(.25,7,0,1));
+    assert(a.snapshot()[0]==.75 && a.snapshot()[1]==7);
+    assert(!a.tick(1,1,0,0) && a.snapshot()[0]==.75);
+    assert(b.tick(.25,3,0,1) && b.snapshot()[0]==.25);
+    Instance fresh(*compiled);
+    assert(fresh.snapshot()[0]==0);
+}`);
+    const binary = path.join(dir, 'proof');
+    execFileSync(process.env.CXX || 'c++', ['-std=c++17','-O2','-fno-fast-math',
+        '-ffp-contract=off','-I'+path.join(root,'src'),cpp,driver,'-o',binary]);
+    execFileSync(binary);
+    console.log('Standalone fixed lifecycle, isolation and rollback passed');
+} finally {
+    fs.rmSync(dir, {recursive:true, force:true});
+}

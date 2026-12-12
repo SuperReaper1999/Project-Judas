@@ -152,6 +152,10 @@ function compile(fn, fp, id) {
     }
     requireForm(bodyEndsWithReturn(fn.body), 'final return required');
     const code = block(fn.body, new Map(), 0);
+    if (id === 'fixed') {
+        requireForm(arrays.size === 2, 'fixed script takes body and state');
+        return code;
+    }
     // Byte identity also prevents stale native code running after a script edit.
     const bytes = Buffer.from(fn.getText(file));
     return `static constexpr unsigned char source${id}[] = {${[...bytes].join(',')}};
@@ -204,8 +208,39 @@ for (const kind of ['i32', 'f64']) {
     }
     if (ids.length) entries.push(dispatch(kind === 'f64' ? 'F64' : '', ids));
 }
-fs.writeFileSync(output, entries.length ? `#include "scripting/NativeI32Runtime.h"
+// Fixed instances use the same checked numeric syntax but a separate ABI.
+// Guard the whole module, including the fallback and snapshot consumer.
+const fixed = file.statements.filter(s => ts.isFunctionDeclaration(s) &&
+    /(?:^|\n)[ \t]*\/\/ @judas-fixed body=[1-9]\d*\s*$/.test(text.slice(s.getFullStart(), s.getStart(file))));
+let standalone = '';
+if (fixed.length) {
+    try {
+        requireForm(fixed.length === 1 && !file.parseDiagnostics.length && Buffer.byteLength(text) <= 131072,
+            'expected one fixed script in a small valid module');
+        const fn = fixed[0];
+        const body = BigInt(/body=(\d+)\s*$/.exec(text.slice(fn.getFullStart(), fn.getStart(file)))[1]);
+        requireForm(body <= 0xffffffffffffffffn, 'invalid body ID');
+        const code = compile(fn, true, 'fixed');
+        standalone = `#include "scripting/NativeFixed.h"
+namespace JudasFixed {
+static double advance(std::array<Row, 2> &args) {
+    [[maybe_unused]] unsigned budget=65536;
+${code}
+}
+static constexpr unsigned char moduleBytes[] = {${[...Buffer.from(text)].join(',')}};
+static const Program program{{reinterpret_cast<const char*>(moduleBytes), sizeof(moduleBytes)}, ${body}ULL, advance};
+struct Registration { Registration() { compiled = &program; } };
+static Registration registration;
+}
+`;
+    } catch (error) {
+        if (!(error instanceof Unsupported)) throw error;
+        console.warn('JudasJS kept on QuickJS: fixed', error.message);
+    }
+}
+const numeric = entries.length && process.argv[4] !== '--fixed-only' ? `#include "scripting/NativeI32Runtime.h"
 namespace JudasNativeI32 {
 ${entries.join('\n')}
 }
-` : '// No eligible native kernel.\n');
+` : '';
+fs.writeFileSync(output, standalone + numeric || '// No eligible native kernel.\n');

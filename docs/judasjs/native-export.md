@@ -114,3 +114,57 @@ the same game ticks and outputs. See the [Carnage measurements](../CARNAGE_PERFO
 Rebuild and re-export after editing the function. Clear the cached option
 with `-DJUDAS_NATIVE_JS=` and rebuild the player before ordinary exports.
 The standalone package needs neither Node nor a C++ compiler.
+
+## Engine-scheduled fixed instances
+
+One module can additionally mark one two-argument function with
+`// @judas-fixed body=42`, substituting the decimal entity ID of a
+dynamic or kinematic body. Use the floating-point subset above. For
+example, this script accumulates time spent moving.
+
+```js
+// @judas-fixed body=42
+function movingTime(body, state) {
+    if (.2 < body[3]) {
+        state[0] = state[0] + body[0];
+    }
+    return 1;
+}
+```
+
+Each matched slot owns four zero-initialized doubles. At each fixed
+step after start and before the existing fixedUpdate callback the
+engine supplies a fresh row of delta seconds, position X, position Z
+and linear speed. The second row is persistent state. Store results
+in that row. Return a finite number. The engine discards the return
+value and commits the entire row only on success. The body row is
+scratch. No JS calls or handles exist in the generated step.
+
+For this migration ABI, keep a JS fallback and a save-compatible
+snapshot in the attached class. When available, `this.__judasFixed`
+is an output ArrayBuffer containing four doubles in a separate copy.
+Read it with a Float64Array. Edits to the copy never feed the next
+native step. Do not detach, replace or transfer that buffer. If the
+property is absent or undefined, execute the original function using
+the last public state. The native scheduler runs independently of
+early returns inside the JS callback. Only use it for logic that can
+advance independently each fixed step. Retiring the slot destroys the
+instance. Save restoration selects JS, including for an already running
+slot. A new slot starts fresh.
+
+The module must match the compiled UTF-8 source byte for byte and be
+at most 128 KiB. Missing bodies, network clients, unsupported code and
+the environment switch `JUDAS_DISABLE_FIXED=1` select the fallback.
+A failed numeric guard retires the native instance. The switch
+`JUDAS_DISABLE_NATIVE_JS=1` also disables these instances.
+`JUDAS_TRACE_FIXED=1` logs lifecycle and committed state for diagnosis.
+Keep tracing off for timings.
+
+Run `node tests/NativeFixedTests.mjs BUILD_DIRECTORY` for a standalone
+test. The compiler option `--fixed-only` after the output path emits
+the fixed translation unit without any QuickJS adapter. This is a
+test target. Normal game exports still load the module, construct its
+class and dispatch remaining callbacks in QuickJS. The next dependency
+is a native slot manifest and loader that can create a fully converted
+slot before VM module loading. Save schemas and remaining VM services
+must also migrate before the player can drop the interpreter.

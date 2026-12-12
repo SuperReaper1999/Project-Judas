@@ -1445,3 +1445,82 @@ checks passed. Automated Linux checks only. Human testing, networking
 and other platforms remain unverified. Local evidence is under
 build/carnage23/motion including hashes, inputs, metrics.py, profiles,
 screenshots, readback.py, scenarios.mjs and launcher logs.
+
+## 2026-12-12 — Engine-scheduled delivery instance
+
+Judas base 594da44f, Carnage base c4e8a90. The tracked vehicle's
+elapsed time, checkpoint and finish state advance in a generated
+body-bound instance. The engine reads the body and calls the step before
+the legacy fixed callback. A separate ArrayBuffer receives a copy for
+the existing HUD, telemetry and public save fields. The script still
+uses QuickJS for module loading, construction, consuming that snapshot
+and other gameplay. These are mixed-runtime player timings.
+
+| SHA-256 | Identity |
+|---|---|
+| Player | af12d2ca0f1d872464648cf018b2ec7bcf8a4d4fbc555ec4e7f55d7e2c9ea54d |
+| Generated C++ | 81ffab83e0ca173cfb085ad23311b365403ace383ffdf358a07fc6ea90af227e |
+| workshop.js | 418ce841f849d6f8daaffbd40ca9b1128cef8e8e146f3d616032376cbfe1a89b |
+| ImpactTank | 79372847e1939703dffe0997302b98d05af9778f1e350ee5f174582d91284500 |
+
+Same 1080p drive on Ryzen 5 5600, GTX 970 driver 580.196.07,
+X11 Vulkan, uncapped with VSync off. Same exported PlayVulkan.sh,
+A with JUDAS_DISABLE_FIXED=1, B with the instance enabled. Both
+keep the compiled i32 and f64 functions enabled. Fixed A B B A
+runs matched 271 telemetry rows, 26 events, pose counts and physics
+counters. Profile frame IDs 154–271, one step each, no discarded
+time or profiler loss. Pooled µs over 236 ticks per path. Depth four,
+script attribution off. The existing JavaScript fixedUpdate label
+includes both scheduling and the output bridge. Simulation includes
+the fixed callbacks.
+
+| Scope | Mean | p50 | p95 | p99 | Max |
+|---|---:|---:|---:|---:|---:|
+| A fixed callbacks | 227.143 | 214.625 | 269.718 | 391.538 | 1876.718 |
+| B fixed callbacks | 224.925 | 214.264 | 262.816 | 280.389 | 1851.060 |
+| A simulation | 1735.583 | 1903.108 | 3671.353 | 4747.942 | 8912.124 |
+| B simulation | 1718.044 | 1894.452 | 3698.173 | 4764.333 | 8989.450 |
+
+Natural-clock intervals 120–448 in ms, loading excluded. No intervals
+above 16.67 ms. Lean logs omit discarded time. The first A run had a
+higher tail, but the repeat overlapped B. No clear whole-frame win
+and no sustained 120 Hz.
+
+| Run | p50 | p95 | p99 | Max | Release frame / ms | Steps | RSS KiB |
+|---|---:|---:|---:|---:|---|---:|---:|
+| A1 | 8.923 | 10.151 | 13.404 | 14.502 | 211 / 11.780 | 180 | 1181840 |
+| B1 | 8.810 | 9.971 | 10.259 | 12.046 | 210 / 12.046 | 177 | 1181432 |
+| B2 | 8.856 | 9.977 | 10.201 | 12.606 | 211 / 12.606 | 178 | 1175476 |
+| A2 | 8.846 | 9.890 | 10.208 | 12.664 | 211 / 12.664 | 178 | 1197584 |
+
+Both fixed 450-frame visual runs matched the historical 450 telemetry
+rows, 29 events and seven screenshots. The B trace showed one native
+start after vehicle selection, 427 ticks, then destruction. A had no
+native fixed instance. The standard route stopped short of the gate.
+
+An extended fixed replay held throttle through 660 and reset at 720.
+The first attempt interleaved trace output with telemetry and failed
+comparison. Repeating both runs with separated streams matched all 780
+rows, 34 script events and screenshots at 540, 700 and 765. The gate
+latched, the first instance retired after 698 ticks, and a fresh zeroed
+instance ran for 59. The tracked vehicle did not reach the finish in
+this replay. A separate depth-five profile reported 62 truncated records
+and is excluded from timings.
+
+The actual delivery source compiled with --fixed-only linked against
+the C++ standard runtime without the engine or QuickJS. A synthetic
+six-tick sequence verified the start threshold, gate, finish speed
+threshold, completion and frozen timer. The standalone compiler fixture
+also verified independent instances, numeric rollback and rejection of
+unsupported syntax. Engine tests covered observer mutation isolation,
+live restore to JS and stale source fallback. All 98 script checks and
+20 registry checks passed, as did the numeric differential suite.
+Installed SDK Impact.sh matched all 450 rows and 29 events via fallback.
+The original drive, impact and rescue suites passed.
+
+Local evidence under build/carnage23/instance includes hashes, profiles,
+metrics.py, repeat and repeatref logs, proof.cpp, proof.log and ldd.log.
+Automated Linux checks only. Other platforms, networked play and human
+validation remain open. Removing QuickJS next requires native slot
+discovery and construction before the current Namespace and JS constructor
+calls. This component still shares a slot with interpreted gameplay.

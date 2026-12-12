@@ -1,5 +1,6 @@
 #include "WorldPersistence.h"
 #include "ScriptSystem.h"
+#include "scripting/NativeFixed.h"
 #include "BuildIdentity.h"
 #include "RuntimeWorld.h"
 #include "ResourceManager.h"
@@ -366,6 +367,56 @@ export default class {
     Check(versionStates.size()==1&&versionStates[0].json.find(GetBuildIdentity().version)!=std::string::npos&&versionStates[0].json.find(GetBuildIdentity().sourceRevision)!=std::string::npos,"JudasJS reads actual embedded version and exact source revision");
     Check(versionStates.size()==1&&versionStates[0].json.find("\"frozen\":true")!=std::string::npos&&versionStates[0].json.find("\"unchanged\":true")!=std::string::npos,"script cannot mutate engine build provenance");
     versionWorld.Destroy();
+    // Native scheduling uses engine-owned state. The JS observer can
+    // corrupt its copy without affecting the next tick.
+    {
+        const std::string source = R"JS(export default class {
+    constructor(){this.state={n:0};}
+    fixedUpdate(){
+        if(!this.__judasFixed){this.state.n+=10;return;}
+        const output=new Float64Array(this.__judasFixed);
+        this.state.n=output[0];
+        output[0]=777;
+    }
+})JS";
+        const auto path = fs::absolute(root/"Assets/native-observer.js");
+        std::ofstream(path) << source;
+        AssetRecord observer;
+        Check(db.Track(path.string(),observer,error),"native observer asset");
+        Scene fixture;
+        auto &body = fixture.CreateObject("sampled body");
+        body.body = SceneBodyComponent{};
+        body.body->motion = SceneBodyMotion::Dynamic;
+        const auto subject = body.id;
+        fixture.CreateObject("observer").scripts={{1,observer.id,true,"{}"}};
+        const JudasFixed::Program program{source,subject,[](std::array<JudasFixed::Row,2> &args){
+            args[1].set(0,args[1].get(0)+1);
+            return 1.0;
+        }};
+        JudasFixed::compiled=&program;
+        RuntimeWorld live;
+        Check(live.Build(fixture,&resources,error),"fixed instance fixture builds");
+        live.FixedScripts(&input,.01f);
+        auto first=live.Scripts()->Capture();
+        live.FixedScripts(&input,.01f);
+        auto second=live.Scripts()->Capture();
+        Check(first.size()==1 && second.size()==1 && first[0].json==R"({"n":1})" &&
+              second[0].json==R"({"n":2})","native ticks own state independently of observer writes");
+        Check(live.RestoreScriptState(first,error),"restore native observer save");
+        live.FixedScripts(&input,.01f);
+        auto resumed=live.Scripts()->Capture();
+        Check(resumed.size()==1 && resumed[0].json==R"({"n":11})","live restore retires native state");
+        live.Destroy();
+        std::ofstream(path) << source << "\n";
+        RuntimeWorld edited;
+        Check(edited.Build(fixture,&resources,error),"edited fixture builds");
+        edited.FixedScripts(&input,.01f);
+        auto fallback=edited.Scripts()->Capture();
+        Check(fallback.size()==1 && fallback[0].json==R"({"n":10})","stale module stays on JS");
+        edited.Destroy();
+        JudasFixed::compiled=nullptr;
+    }
+
     hostile.Destroy();world.Destroy();restored.Destroy();changed.Destroy();resources.Shutdown();
     std::printf("SUMMARY %d checks %d failures\n",checks,failures);return failures?1:0;
 }
