@@ -1,12 +1,15 @@
 // Run from the repository root. Coverage tests compiler acceptance, not runtime behaviour.
+import {inspectMigration,rankMigration} from './native_migration.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {execFileSync} from 'node:child_process';
 import {loadTypeScript} from './typescript_tooling.mjs';
 
-const [exporter, output, ...extras] = process.argv.slice(2);
-if (!output) throw Error('usage: node scripts/native_parity.mjs BUILD/judas_export report.json [PROJECT...]');
+const args = process.argv.slice(2);
+const verify = args.includes('--verify');
+const [exporter, output, ...extras] = args.filter(arg => arg !== '--verify');
+if (!output) throw Error('usage: node scripts/native_parity.mjs BUILD/judas_export report.json [--verify] [PROJECT...]');
 const node = (...args) => execFileSync(process.execPath, args, {encoding:'utf8'});
 const validation = JSON.parse(node('scripts/check_judasjs_api.mjs'));
 const api = JSON.parse(fs.readFileSync('docs/judasjs/api-inventory.json'));
@@ -41,7 +44,7 @@ function usage(filename) {
         ts.forEachChild(e, visit);
     }
     visit(file);
-    return {members:[...members].sort(), methods:[...methods].sort()};
+    return {...inspectMigration(ts,file,aliases,partial,callbacks), members:[...members].sort(), methods:[...methods].sort()};
 }
 
 const bundled = fs.readdirSync('projects',{withFileTypes:true})
@@ -74,9 +77,21 @@ const summary = {bundledProjects:bundled.length, registered:bundledModules.lengt
     accepted:bundledModules.filter(m => m.status === 'supported').length,
     complete:projects.slice(0,bundled.length).filter(p => p.registered && !p.blocked).map(p => p.project)};
 console.log(summary);
-const result = {validation, summary, projects,
+const migration = rankMigration(projects.slice(0,bundled.length));
+console.log('Blocked modules:',migration.blocked,'distinct sources:',migration.distinctSources);
+for (const group of migration.firstErrors.slice(0,8))
+    console.log(group.modules,'modules across',group.projects,'projects:',group.key);
+const result = {validation, summary, projects, migration,
     symbols:api.symbols.map(({symbol,native,reference}) => ({symbol,native,reference,
         status:status(partial,symbol), directModules:count('members',symbol)})),
     callbacks:api.callbacks.map(name => ({name,status:status(callbacks,name), modules:count('methods',name)})),
     registeredOperations:api.nativeOperations};
 fs.writeFileSync(output, JSON.stringify(result,null,2)+'\n');
+
+if (verify) {
+    const build = path.dirname(path.resolve(exporter));
+    for (const test of ['NativeMigration','NativeMath','NativeJudasJS','NativeBuffer']) {
+        const inputs = test === 'NativeMigration' ? [build,output] : [build];
+        execFileSync(process.execPath, ['tests/' + test + 'Tests.mjs', ...inputs], {stdio:'inherit'});
+    }
+}

@@ -592,13 +592,41 @@ and count shadowed names. The manually reviewed partial list records limited
 forms only. Unverified members need tests. A bridge registration does not
 establish native compiler support. This check does not enumerate a live VM.
 
-The frame callback checkpoint checked 548 public symbols, 369 registered operations
-and 17 callbacks. Of 70 registered modules across 26 bundled projects, 20
+### Migration report and verification
+
+Add `--verify` to run the scan and the Linux migration, maths, JudasJS
+and buffer differential suites in sequence. This requires a mixed Release
+build with libjudas_quickjs.a. The report is written before tests start.
+Check the exit status for verification success. Extra projects are scanned
+only. The tests execute known fixtures, never arbitrary extra project code.
+
+```sh
+python3 tools/workspace_storage.py run -- node scripts/native_parity.mjs BUILD/judas_export BUILD/parity.json --verify
+```
+
+Use `migration.firstErrors` to rank the first strict diagnostic per blocked
+module, then `migration.duplicates` to find shared source. Identical source
+can resolve different imports, so every registered module is checked.
+The `migration.review` list counts modules containing selected syntax or
+unverified named API accesses anywhere in the syntax tree. Each module's
+`findings` includes one-based source coordinates. These are review hints.
+A syntax pattern can be supported in one context and rejected in another.
+The rankings count bundled projects only.
+
+The compiler now translates branch-local mutable scalars, guarded assignments
+and indexed scratch writes before an exhaustive result assignment. Four
+unchanged look helpers use this form. The migration suite compares all four
+quaternion components with QuickJS for 240 directions and up-vector pairs
+and rejects writes outside the branch. No conversion edits the game files.
+
+The migration checkpoint checked 548 public symbols, 369 registered operations
+and 17 callbacks. Of 70 registered modules across 26 bundled projects, 24
 compiled. Ten came from Delivery, four were shared modules in Core Scramble,
 Menu Workshop, UI Showcase and Vehicle V2 Workshop, and three were the Beacon
 Grove pause and patrol classes and 2D Traversal controls. Audio Lab maths and the
-Sprite Animation Workshop platform add two. The final module is the Hair
-and Fur Lab showcase. Delivery and Hair and Fur Lab both compile as complete
+Sprite Animation Workshop platform add two. Hair and Fur Lab contributes its
+showcase. Graffiti Workshop, Particle V2 Lab, Physics Stress Lab and
+Renderer V2 Lab contribute the four look helpers. Delivery and Hair and Fur Lab both compile as complete
 projects. Temporary replay projects are excluded from the scan.
 
 Four platform controllers now reach the unsupported `body2D` record read. Two

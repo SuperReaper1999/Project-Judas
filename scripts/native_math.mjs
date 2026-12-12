@@ -311,9 +311,22 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                 check(s, ts.isBlock(s) && s.statements.length, 'expected assignment block');
                 const saved = new Map(scope), body = [];
                 for (const decl of s.statements.slice(0,-1)) {
-                    check(decl, ts.isVariableStatement(decl) && decl.declarationList.flags & ts.NodeFlags.Const,
-                        'expected const in branch');
-                    body.push(...decl.declarationList.declarations.map(d => define(d)));
+                    if (ts.isVariableStatement(decl)) {
+                        const list = decl.declarationList;
+                        check(decl, list.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let),
+                            'expected block-scoped branch local');
+                        body.push(...list.declarations.map(d => define(d, !!(list.flags & ts.NodeFlags.Let))));
+                        continue;
+                    }
+                    // Only branch-local writes can be enclosed in the value lambda.
+                    const guarded = ts.isIfStatement(decl) && !decl.elseStatement;
+                    const statement = guarded ? decl.thenStatement : decl;
+                    const lhs = statement.expression?.left;
+                    const base = lhs && ts.isElementAccessExpression(lhs) ? lhs.expression : lhs;
+                    check(statement, base && ts.isIdentifier(base) && !saved.has(base.text) && base.text !== key,
+                        'expected branch-local assignment');
+                    const prefix = guarded ? 'if (' + bool(decl.expression) + ') ' : '';
+                    body.push(prefix + write(statement));
                 }
                 const last = s.statements.at(-1), assignment = last.expression;
                 check(last, ts.isExpressionStatement(last) && ts.isBinaryExpression(assignment) &&
