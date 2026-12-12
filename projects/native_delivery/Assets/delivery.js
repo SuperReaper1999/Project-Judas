@@ -1,3 +1,5 @@
+import {input as controlsInput} from 'judas';
+import {controls} from './route.js';
 import {steer} from './steering.js';
 
 export const properties = {
@@ -17,6 +19,12 @@ export default class Delivery {
     }
 
     fixedUpdate(dt) {
+        if (controlsInput.pressed('jump')) {
+            controls.lane = controlsInput.axis('move_x');
+        }
+        if (controlsInput.released('jump')) {
+            controls.lane = 0;
+        }
         let x = this.parcel.transform.position.x;
         let z = this.parcel.transform.position.z;
         let sideways = this.parcel.velocity.x;

@@ -1,4 +1,5 @@
-import {stops, profiles} from './route.js';
+import {input} from 'judas';
+import {stops, profiles, controls} from './route.js';
 import {steer as correct} from './steering.js';
 
 export const properties = {
@@ -20,7 +21,8 @@ export default class Guide {
         let target = stops.find(s => s.active === true && s.name === 'Checkpoint');
         let profile = profiles.findIndex(p => p.id === target.tuning);
         let gains = profiles[profile].gains;
-        let x = this.beacon.transform.position.x - this.config.lane - target.position[0];
+        let shift = input.held('jump') ? controls.lane : 0;
+        let x = this.beacon.transform.position.x - this.config.lane - shift - target.position[0];
         let z = this.beacon.transform.position.z - target.position[2];
         let vx = this.beacon.velocity.x;
         let vz = this.beacon.velocity.z;

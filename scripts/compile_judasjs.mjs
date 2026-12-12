@@ -117,7 +117,24 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         return parent + '.' + method + '(budget, [&](DataRef ' + item + ') { return ' +
             condition(fn.body, localScope) + '; })';
     }
+    function inputCall(e, predicate) {
+        if (!layout || !ts.isCallExpression(e) || !ts.isPropertyAccessExpression(e.expression))
+            return null;
+        const callee = e.expression;
+        if (!ts.isIdentifier(callee.expression) ||
+            !layout.imports.get(callee.expression.text)?.input) return null;
+        location = e;
+        const op = callee.name.text;
+        requireForm(!e.questionDotToken && !callee.questionDotToken &&
+            ['axis','held','pressed','released'].includes(op), 'unsupported input method ' + op);
+        requireForm(predicate === (op !== 'axis'), 'input.axis is numeric, action flags require a condition');
+        requireForm(e.arguments.length === 1 && ts.isStringLiteral(e.arguments[0]),
+            'input.' + op + ' requires one literal action name');
+        return 'motion.action(InputRead::' + op + ', ' + stringView(e.arguments[0].text) + ')';
+    }
     function value(e, scope) {
+        const action = inputCall(e, false);
+        if (action) return action;
         location = e;
         const data = dataRef(e, scope);
         if (data) return data + '.number()';
@@ -194,6 +211,8 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         throw new Unsupported('expression outside numeric subset');
     }
     function condition(e, scope) {
+        const action = inputCall(e, true);
+        if (action) return '(' + action + ' != 0)';
         location = e;
         if (layout && ts.isParenthesizedExpression(e)) return condition(e.expression, scope);
         if (layout && ts.isBinaryExpression(e)) {
@@ -263,6 +282,13 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                 if (layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
                     statePath(e.left)) {
                     lines.push('state.set(' + fieldIndex(e.left) + ', ' + value(e.right, scope) + ');');
+                } else if (layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
+                    ts.isPropertyAccessExpression(e.left) && !e.left.questionDotToken &&
+                    ts.isIdentifier(e.left.expression) && layout.imports.has(e.left.expression.text)) {
+                    const record = layout.imports.get(e.left.expression.text);
+                    const key = e.left.name.text;
+                    requireForm(record.numeric?.has(key), 'expected existing numeric module field ' + key);
+                    lines.push(record.data + '.assign(' + stringView(key) + ', ' + value(e.right, scope) + ');');
                 } else if (layout && !depth && s === body.statements.at(-1)) {
                     const fields = velocityFields(e, layout);
                     wroteVelocity = true;
@@ -549,6 +575,9 @@ function compileHelpers(unit, helpers) {
     requireForm(!unit.parseDiagnostics.length, 'invalid imported module');
     for (const fn of unit.statements) {
         location = fn;
+        if (ts.isImportDeclaration(fn) && fn.moduleSpecifier.text === 'judas')
+            throw new Unsupported('judas services in shared helper modules are unsupported: ' +
+                fn.importClause?.getText(unit));
         if (ts.isVariableStatement(fn)) {
             const list = fn.declarationList;
             requireForm(fn.modifiers?.length === 1 && fn.modifiers[0].kind === K.ExportKeyword &&
@@ -559,7 +588,14 @@ function compileHelpers(unit, helpers) {
                     'expected unique initialized data export');
                 const id = 'literal' + helpers.length;
                 helpers.push(compileData(dec.initializer, id));
-                exports.set(dec.name.text, {data: id});
+                const numeric = new Set();
+                if (ts.isObjectLiteralExpression(dec.initializer)) {
+                    for (const field of dec.initializer.properties) {
+                        if (ts.isNumericLiteral(field.initializer) || ts.isPrefixUnaryExpression(field.initializer))
+                            numeric.add(field.name.text);
+                    }
+                }
+                exports.set(dec.name.text, {data: numeric.size ? id + '.bind(motion.shared)' : id, numeric});
             }
             continue;
         }
@@ -578,6 +614,19 @@ function readImport(stmt, layout) {
     const dependencies = layout.dependencies;
     const clause = stmt.importClause;
     const spec = stmt.moduleSpecifier;
+    if (ts.isStringLiteral(spec) && spec.text === 'judas') {
+        requireForm(clause && !clause.name && clause.namedBindings && ts.isNamedImports(clause.namedBindings)
+            && clause.namedBindings.elements.length && !stmt.attributes, 'expected named judas services');
+        for (const item of clause.namedBindings.elements) {
+            location = item;
+            const service = (item.propertyName || item.name).text;
+            const local = item.name.text;
+            requireForm(service === 'input', 'unsupported judas service ' + service);
+            requireForm(local !== 'Math' && !layout.imports.has(local), 'duplicate service binding ' + local);
+            layout.imports.set(local, {input: true});
+        }
+        return;
+    }
     requireForm(ts.isStringLiteral(spec) && /^\.\/[A-Za-z0-9_-]+\.js$/.test(spec.text) &&
         clause && !clause.name && clause.namedBindings && ts.isNamedImports(clause.namedBindings) &&
         clause.namedBindings.elements.length && !stmt.attributes, 'expected named import from a sibling .js file');

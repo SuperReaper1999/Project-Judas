@@ -1,6 +1,7 @@
 // Backend for closed, body-bound fixed programs. This translation unit
 // implements the player-facing ScriptSystem contract without VM headers.
 #include "../ScriptSystem.h"
+#include "../InputSystem.h"
 #include "../AssetDatabase.h"
 #include "../RuntimeWorld.h"
 #include "../PerformanceProfiler.h"
@@ -70,6 +71,7 @@ struct BoundBody final : JudasFixed::Body {
 }
 
 struct ScriptSystem::Impl {
+    JudasFixed::ModuleState shared;
     RuntimeWorld *world;
     const AssetDatabase *assets;
     const std::thread::id owner = std::this_thread::get_id();
@@ -89,6 +91,7 @@ ScriptSystem::ScriptSystem(RuntimeWorld *world, const AssetDatabase *assets)
 ScriptSystem::~ScriptSystem() = default;
 void ScriptSystem::Stop() {
     m->standalone.clear();
+    m->shared.clear();
     InvalidateRuntimeSchedule();
 }
 void ScriptSystem::InvalidateRuntimeSchedule() {
@@ -143,7 +146,18 @@ void ScriptSystem::RemoveEntities(const std::vector<SceneObjectId> &ids) {
         else ++it;
 }
 
-void ScriptSystem::Fixed(const InputSystem *, float dt) {
+static double readAction(const void *context, JudasFixed::InputRead op, std::string_view key) {
+    const auto *input = static_cast<const InputSystem *>(context);
+    if (!input) return 0;
+    const std::string name(key);
+    using JudasFixed::InputRead;
+    if (op == InputRead::axis) return input->Axis(name);
+    const auto action = input->FixedAction(name);
+    return op == InputRead::held ? action.held :
+           op == InputRead::pressed ? action.pressed : action.released;
+}
+
+void ScriptSystem::Fixed(const InputSystem *input, float dt) {
     JUDAS_PROFILE_SCOPE("Native standalone fixedUpdate");
     m->CheckThread();
     for (auto key : m->order) {
@@ -163,9 +177,13 @@ void ScriptSystem::Fixed(const InputSystem *, float dt) {
         const auto p = m->world->PresentedTransform(*def, 1).position;
         const auto v = physics.GetLinearVelocity(body);
         const double speed = std::hypot(std::hypot(double(v.x), double(v.y)), double(v.z));
-        const JudasFixed::Motion motion{{p.x, p.y, p.z}, {v.x, v.y, v.z}};
+        // Publish shared writes only after the complete callback succeeds.
+        auto staged = m->shared;
+        const JudasFixed::Motion motion{{p.x, p.y, p.z}, {v.x, v.y, v.z},
+                                       input, readAction, &staged};
         if (!machine.tick(dt, p.x, p.z, speed, &target, &motion))
             throw std::runtime_error("native-only: fixed step requested fallback");
+        m->shared.swap(staged);
     }
 }
 

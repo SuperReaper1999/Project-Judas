@@ -16,15 +16,27 @@ struct DataNode {
 class DataRef {
     const DataNode *table;
     unsigned index;
+    ModuleState *shared = nullptr;
+    double sampled = 0;
     const DataNode &node() const {
         if (!table) throw Retry{};
         return table[index];
     }
   public:
-    constexpr DataRef(const DataNode *data, unsigned i = 0) : table(data), index(i) {}
+    constexpr DataRef(const DataNode *data, unsigned i = 0) : table(data), index(i), sampled(data ? data[i].value : 0) {}
+    DataRef bind(ModuleState *state) const {
+        auto ref = *this;
+        ref.shared = state;
+        return ref;
+    }
+    void assign(std::string_view key, double value) const {
+        const auto &target = field(key).node();
+        if (!shared || target.kind != DataKind::Number) throw Retry{};
+        (*shared)[&target] = finiteValue(value);
+    }
     double number() const {
         if (node().kind != DataKind::Number) throw Retry{};
-        return node().value;
+        return sampled;
     }
     double length() const {
         if (node().kind != DataKind::Array) throw Retry{};
@@ -38,7 +50,14 @@ class DataRef {
         const auto &n = node();
         if (n.kind != DataKind::Record) throw Retry{};
         for (unsigned i = n.first; i < n.first + n.count; ++i)
-            if (table[i].key == key) return {table, i};
+            if (table[i].key == key) {
+                DataRef result(table, i);
+                if (shared) {
+                    const auto it = shared->find(table + i);
+                    if (it != shared->end()) result.sampled = it->second;
+                }
+                return result;
+            }
         throw Retry{};
     }
     bool equals(DataRef other) const {
@@ -48,7 +67,7 @@ class DataRef {
         switch (a.kind) {
         case DataKind::String: return a.text == b.text;
         case DataKind::Number:
-        case DataKind::Boolean: return a.value == b.value;
+        case DataKind::Boolean: return sampled == other.sampled;
         case DataKind::Null: return true;
         default: return &a == &b;
         }
@@ -60,7 +79,7 @@ class DataRef {
         return node().kind == DataKind::Boolean && bool(node().value) == b;
     }
     bool isNull() const { return node().kind == DataKind::Null; }
-    bool isNumber(double n) const { return node().kind == DataKind::Number && node().value == n; }
+    bool isNumber(double n) const { return node().kind == DataKind::Number && sampled == n; }
     template<class Predicate>
     double findIndex(unsigned &budget, Predicate test) const {
         const unsigned size = unsigned(length());

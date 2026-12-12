@@ -247,15 +247,28 @@ The compiler accepts up to 16 distinct sibling modules with named
 exports. Each helper is an ordinary exported function with 1–8 scalar
 parameters and one numeric return expression. Aliased imports work.
 
-Sibling modules may also export read-only `const` literal data. Arrays
+Sibling modules may also export `const` literal data. Arrays
 and records can contain numbers, strings, booleans, null and nested data.
 See `projects/native_delivery/Assets/guide.js` for indexed access,
 field reads, array length and ordered `find` and `findIndex` searches
 with expression predicates. Missing matches yield −1 for `findIndex`.
 Invalid dereferences and exhausted search budgets abort the tick before
-writes commit. Mutation, holes and spread are unsupported.
+writes commit. Holes and spread are unsupported.
 
-Nested imports, cycles, default imports, engine services and module
+Fixed-update classes can import `{input}` from `judas` with an optional
+alias. Use `input.axis('move_x')` in numeric expressions and `held`,
+`pressed` or `released` in conditions. Action names must be string literals.
+The player reads the same fixed action snapshot as the mixed runtime.
+
+Classes can assign existing numeric fields directly on imported records
+such as `controls.lane`. Each script system owns its values. Successful
+callbacks publish to subsequent slots in execution order. Failed callbacks
+discard their writes. Numeric locals retain their sampled values.
+Module values clear on script system stop and are transient across process
+restarts. Save durable fields in instance state. Arrays, nested writes,
+new keys and general object methods remain unsupported.
+
+Nested imports, cycles, default imports, other engine services and module
 side effects are unsupported. Single-file builds track helpers via a
 compiler dependency file. Project builds rescan the registry. The player validates the entry and all helper
 bytes against the embedded manifest before starting any slots.
@@ -358,7 +371,7 @@ unstripped symbols, then verifies the packaged executable against the build.
    Delivery accepts 4/4 scripts. Carnage and Impact each accept 3/6
    (yard, layout and fleet). The three consumers import engine services.
    The reconstructed Threshold project accepts 0/22. Prioritize service
-   bindings and shared mutable state next. Run
+   bindings for signals and world, then richer shared objects. Run
    `node tests/NativeDataTests.mjs BUILD [CARNAGE_SCRIPT_DIRECTORY]`
    through the storage guard to compare generated tables and lookups.
    The local game input covered 617 records and 9,651 nodes.
@@ -388,9 +401,28 @@ The input was 390 frames at 1/60 s, entity 11, move_y 1 from frame 220
 through 360. Player telemetry matched throughout Test 00. Object 2
 (harness index) differed by up to 0.000007 in position and 0.000507 in
 velocity per component. The opening subtitle matched. RGB captures
-differed by 9 pixels at frame 200 and 7 at frame 380. Portal traversal,
-spoken audio, later dialogue and transitions remain unverified.
+differed by 9 pixels at frame 200 and 7 at frame 380. This short run ended before portal traversal.
 
 Local evidence is under `build/carnage23/classes` in `old-route.*`,
 `rebuilt-route.*`, the intake and chamber PNG pairs and `threshold.hash`.
 The matched player hashes are the last two entries in that file.
+
+### Threshold portal and chamber regression
+
+Use separate scratch exports. Replace `@OUTPUT@` in
+`tests/ThresholdTraversal.txt` with a separate absolute evidence directory
+per run. Set JUDAS_TEST_SCRIPT to the resulting path, XDG_DATA_HOME to
+isolated storage, JUDAS_GRAPHICS to opengl and JUDAS_WINDOW_SIZE to
+1024x768. Run each packaged judas from its own directory, capturing both
+streams. Compare with `python3 tests/ThresholdTraversal.py OLD_LOG NEW_LOG`.
+
+At engine base 086bea57 with the input changes, the SSD archive copy
+and fresh mixed export matched all 960 player samples at logged precision.
+The player crossed the preset gateway at frame 254, carried the cube to
+the plate, entered the lift and appeared in Test 01 at 896. The screenshots
+showed CANTOR's introduction, gateway cue and next chamber subtitle.
+At frame 591 the cube orientation differed (35,331 changed pixels across
+the image). The other five captures differed by 9–36 pixels each.
+This comparison excludes prop parity, spoken audio and VM-free execution.
+Local logs, hashes and captures are in `build/carnage23/service` under
+`old.log`, `travel.log`, `old.hash`, `portal.hash` and the PNG pairs.

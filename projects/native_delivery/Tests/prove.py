@@ -100,3 +100,17 @@ require(abs(float(control[finish][2]) + 54) < .01 and float(control[finish][9]) 
         "parcel did not stop against the dock")
 print("PASS checkpoint, disk restore, completion, reset and uninterrupted control",
       "finish tick", finish + 1)
+
+# Capture the axis on the press edge. Releasing the axis before the
+# button distinguishes shared state from simply sampling it every tick.
+steered, _, _ = run("input", """FRAMES 285
+FRAME_SECONDS 0.016666667
+ENTITY 4003
+AXIS move_x 1 5 20
+ACTION jump 1 10 130
+""", [])
+require(len(steered) == len(control) and steered[:10] == control[:10], "input timing")
+require(all(a[:12] == b[:12] for a, b in zip(steered, control)), "parcel diverged")
+shift = [float(a[12]) - float(b[12]) for a, b in zip(steered, control)]
+require(shift[120] > .75 and abs(shift[-1]) < .06, "shared lane not latched or released")
+print("PASS shared steering displacement", shift[120], shift[-1])

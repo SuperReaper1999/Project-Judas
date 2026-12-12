@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <map>
 #include <string_view>
 
 namespace JudasFixed {
@@ -34,7 +35,19 @@ struct Body {
     ~Body() = default;
 };
 struct Vector { double x, y, z; };
-struct Motion { Vector position, velocity; };
+enum class InputRead { axis, held, pressed, released };
+struct DataNode;
+using ModuleState = std::map<const DataNode *, double>;
+struct Motion {
+    Vector position, velocity;
+    const void *input = nullptr;
+    double (*read)(const void *, InputRead, std::string_view) = nullptr;
+    ModuleState *shared = nullptr;
+    double action(InputRead op, std::string_view name) const {
+        if (!read) throw Retry{};
+        return finiteValue(read(input, op, name));
+    }
+};
 inline float component(double value) {
     if (std::abs(finiteValue(value)) > std::numeric_limits<float>::max()) throw Retry{};
     return static_cast<float>(value);

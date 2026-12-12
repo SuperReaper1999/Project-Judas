@@ -8,3 +8,5 @@ export const profiles = [
     {id: 'parcel', gains: {spring: 9, drag: 6}},
     {id: 'guide', gains: {spring: 4, drag: 4}}
 ];
+
+export const controls = {lane: 0};

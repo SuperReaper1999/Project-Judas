@@ -100,13 +100,17 @@ int main() {
     execFileSync(binary);
     const assets = path.join(root, 'projects/native_delivery/Assets');
     const authored = '// @judas-standalone\n' + fs.readFileSync(path.join(assets, 'delivery.js'), 'utf8');
+    fs.copyFileSync(path.join(assets, 'route.js'), path.join(dir, 'route.js'));
     const helper = path.join(dir, 'steering.js');
     const steeringSource = fs.readFileSync(path.join(assets, 'steering.js'), 'utf8');
-    assert.throws(() => emit(authored), /fixture.js:2:1: native-only: missing/);
+    assert.throws(() => emit(authored), /fixture.js:4:1: native-only: missing/);
     fs.writeFileSync(helper, steeringSource.replace('-stiffness', 'unknown'));
     assert.throws(() => emit(authored), /steering.js:3:\d+: native-only:/);
     fs.writeFileSync(helper, steeringSource);
     for (const [from, to] of [
+        ['input as controlsInput', 'ui as controlsInput'],
+        ["axis('move_x')", "axis(dt)"], ["pressed('jump')", "unknown('jump')"],
+        ['controls.lane =', 'controls.missing ='],
         ['{entity, properties}', '{entity}'], ['this.parcel = entity', 'this.parcel = other'],
         ["'./steering.js'", "'../steering.js'"], ['{steer}', '{other}'],
         ["type: 'number'", "type: 'string'"], ['this.tuning.damping', 'this.tuning.other'],
@@ -131,13 +135,14 @@ int main() {
     Target target;
     Instance first(*compiled, 41), second(*compiled, 57);
     assert(first.body() == 41 && second.body() == 57);
-    assert(compiled->width == 5 && compiled->moduleCount == 2);
+    assert(compiled->width == 5 && compiled->moduleCount == 3);
     auto tuning = compiled->defaults();
     assert(tuning.values[0] == 4 && tuning.values[1] == 6);
     tuning.values[0] = 9;
     first.configure(tuning);
     first.start(target);
     Motion m{{1,0,-21}, {0,0,-12}};
+    m.read = [](const void *, InputRead, std::string_view) { return 0.; };
     assert(first.tick(.5,1,-21,12,&target,&m));
     assert(first.snapshot()[1] == 1 && second.snapshot()[1] == 0);
     assert(target.lateral == -4.5f && first.snapshot()[4] == 1);
