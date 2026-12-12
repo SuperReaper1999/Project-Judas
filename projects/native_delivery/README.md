@@ -3,7 +3,7 @@
 A Linux export proof using an ordinary class based on Carnage's delivery
 controller (game commit 716a31b). A parcel launches six metres off-centre.
 Its fixed controller steers toward the centreline, passes the orange checkpoint and stops at the green dock under physics.
-The scene has five slots and eight registered scripts. Delivery steers
+The scene has seven slots and ten registered scripts. Delivery steers
 the parcel. Guide steers a blue beacon toward the checkpoint at x = −2.5,
 z = −21. Both import the same function from `steering.js`, with Guide
 using a local alias. Guide searches the read-only stops and profiles
@@ -70,14 +70,31 @@ before building an ordinary player in the same tree.
 
 ## Recorded Linux run
 
-Engine base 55163e31, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
+Engine base 4bb65e12, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
 The launcher used the same PlayVulkan.sh as Carnage with the delivery
-package installed beside it. All four processes reported zero JSON
+package installed beside it. All six processes reported zero JSON
 contexts. The gate latched at tick 62.
 The save retained steering tick 86, offset 0.45648366212844849, elapsed 1.433333408087492 and the checkpoint
 flag. Reload restored the parcel at z = −25.199890. At tick 232 the
 parcel had stopped at z = −54 and the completion flag latched with the
 timer frozen at 3.8666668683290482. Scene reload cleared progress.
+
+The pause slot uses byte-identical copies of Beacon Grove's pause.js and
+pause.judasui. The proof checks both against the source project. MenuStatus
+uses the same document, sets the title, counts outer frames and observes
+Resume independently of the pause controller. Each side of Retry recorded
+one Resume click. The UI continued ticking while physics was paused.
+Twenty outer frames at 0.033334 seconds produced 40 fixed ticks. An earlier
+0.033333333 input rounded below two steps and produced 39 ticks.
+
+The load trace for owner 675 records start, destroy, restore, destroy,
+start and destroy. This covers the initial scene, disk reload and reset.
+The menu trace records two fresh lifetimes. To repeat the separate keyboard
+and exit check, run the Vulkan launcher with JUDAS_WINDOW_SIZE=1280x720
+and JUDAS_TEST_SCRIPT set to the absolute path of Tests/quit.txt. Return
+activated Resume, then clicking Quit ended both Delivery's native export
+and Beacon Grove's mixed export on frame 25. The mixed Beacon Grove
+control also ran Tests/menu.txt with the Delivery-only ENTITY line removed.
 
 Clock runs on entity 4002 without a physics body or a velocity write.
 Its private tick count is published to a shared numeric field before Guide
@@ -97,8 +114,8 @@ IDs for its linked wheels. This fixture does not run the complete driver.
 
 The first tick set lateral speed to −0.9. At save the parcel was still
 steering with x = 0.439157 and lateral speed −1.039599. The dock
-completion offset was 0.001230. All 888 harness rows and five PNGs
-matched a QuickJS replay of all four classes in a mixed player.
+completion offset was 0.001230. All 988 harness rows and eleven PNGs
+matched a QuickJS replay of all six classes in a mixed player.
 Both exports used identical source bytes without an adapter.
 In the input control, Delivery samples move_x on the jump press and
 writes controls.lane in route.js. Guide reads it while jump is held.
@@ -116,7 +133,7 @@ exporter in `MIXED_BUILD`, the printed native evidence directory in
 python3 tools/workspace_storage.py run -- python3 "$P/Tests/compare_mixed.py" "$MIXED_BUILD" "$RUN" "$LAUNCHER" "$SCRATCH"
 ```
 
-The Release player is 67,912,128 bytes. Its
+The Release player is 67,936,800 bytes. Its
 `judas-native.map` includes these adjacent inputs (excerpt).
 
 ```text
@@ -145,9 +162,9 @@ seven screenshots, with its fixed instance enabled and disabled.
 
 | Identity | SHA-256 |
 |---|---|
-| Native player | bd69fbef81e2cd63f99791bee6e5f917bb921a415a9418ef58e9b34d9a2fd090 |
+| Native player | d297ec0ce312e0cbbbbf8e741d3165073da9acca6367bc8470b9b3974bf8962b |
 | Delivery | 28bed5339244f9b8267137d881805fbd964588294ba7d36c2b9453497b56346b |
-| Scene | 4cbb89f6e6e70d080aea844beb69a92552ea90f2d1bb19bcf4a52bde56169f65 |
+| Scene | 10e09590b91f749d2d640e2b5089b2bc293e126a2017d367c15442c2b93d3122 |
 | Guide | 59e8ad9f4242f1d952c319db7f2d2d643c5aaa427364e0c54dc7237fcf9dc4bf |
 | Contact | 70fa266ee608cbfc0d1c90ac3150ae6329da461b095b2c90a1e6828e21f20f34 |
 | Route | afcfa103684c4577aa6eb87632d01b710ff877d00111d35d240e238c375e6a6a |
@@ -155,8 +172,11 @@ seven screenshots, with its fixed instance enabled and disabled.
 | Vectors | 514e68406358bb110c624774763a162ee5cb38c8819b9476d7da9e7a859df90c |
 | Axles | dcb29978ee51aeeeca80e9c86064cef306c70f6e8315863954a5c53b5ecac2dc |
 | Clock | 5730853ffc31a0b3ef5157c9724bd0ab8d1f0e745583cc3f8a48d788a10f6c5a |
-| Mixed player | fe78d508bae3f7ca00bb44c4411a3d1406f4f286d70a85c546c1989d8583e274 |
+| Menu status | 8d62112cba54d5140e81f72fb4c2599e083d73f90700d29b490a146e20d972bb |
+| Pause script | ca313911bc1801d66e7c1c38333885effbfa7b024bc609fbdc5582cf7dc11bdb |
+| Pause UI | 57749f3b9c1cbdf234685a26243aacdfd72a63613719dc48f9708e97b9de1320 |
+| Mixed player | 5a72e28573a77dd9d19ecfb8a175abdc5cd30c99cc1f14256f83b803d174e9bc |
 
-Local evidence lives under build/carnage23/parity/delivery-244h3_9i
+Local evidence lives under build/carnage23/ui/delivery-ytucr18z
 with the link audit and mixed controls in its parent directory. This is a
 fixed-clock lifecycle check. No frame-rate or human qualification is implied.

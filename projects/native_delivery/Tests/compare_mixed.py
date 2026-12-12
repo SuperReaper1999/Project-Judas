@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory(dir=args.scratch.resolve()) as tmp:
         if (stage / "Impact/Assets" / source.name).read_bytes() != source.read_bytes():
             raise RuntimeError(f"mixed export changed {source.name}")
     launcher = shutil.copy2(args.launcher, stage / "PlayVulkan.sh")
-    for name, count in (("save", 86), ("load", 232), ("control", 285), ("input", 285)):
+    for name, count in (("save", 86), ("load", 232), ("control", 285), ("input", 285), ("menu", 80), ("cadence", 20)):
         route = root / f"mixed-{name}.txt"
         route.write_text((root / f"{name}.txt").read_text().replace(
             f" {root}/{name}-", f" {root}/mixed-{name}-"))

@@ -1,3 +1,4 @@
+import {lowerUI} from './native_ui.mjs';
 // Export a deliberately closed numeric subset. Never splice
 // user identifiers, literals, comments or expression text into C++ tokens.
 import {lowerMath, entityOperation} from './native_math.mjs';
@@ -662,7 +663,10 @@ function stateFields(node, layout, initial, prefix = '', depth = 0) {
         } else {
             requireForm(initial.length < 16, 'native state exceeds 16 numeric fields');
             layout.fields.set(prefix + name, initial.length);
-            initial.push(numberLiteral(value));
+            if (layout.booleans && !depth && [K.TrueKeyword,K.FalseKeyword].includes(value.kind)) {
+                layout.booleans.add(name);
+                initial.push(value.kind === K.TrueKeyword ? 1 : 0);
+            } else initial.push(numberLiteral(value));
         }
     }
 }
@@ -806,7 +810,7 @@ function readImport(stmt, layout) {
             location = item;
             const service = (item.propertyName || item.name).text;
             const local = item.name.text;
-            requireForm(['input','world','signals'].includes(service), 'unsupported judas service ' + service);
+            requireForm(['input','world','signals','ui','scenes'].includes(service), 'unsupported judas service ' + service);
             requireForm(local !== 'Math' && !layout.imports.has(local), 'duplicate service binding ' + local);
             layout.imports.set(local, {[service]: true});
         }
@@ -1055,11 +1059,17 @@ function compileClass(cls, project = null) {
     requireForm(!cls.name || (!layout.imports.has(cls.name.text) && cls.name.text !== 'Math' &&
         !(layout.schema && cls.name.text === 'properties')), 'class shadows module binding');
     const methods = new Map();
+    const withUI = cls.members.some(m => ts.isMethodDeclaration(m) && ts.isIdentifier(m.name) &&
+        ['uiUpdate','onUI'].includes(m.name.text));
+    layout.documents = new Map();
+    layout.booleans = new Set();
     for (const method of cls.members) {
         location = method;
         const name = ts.isConstructorDeclaration(method) ? 'constructor' :
             ts.isMethodDeclaration(method) && ts.isIdentifier(method.name) && method.name.text;
-        requireForm(['constructor','start','fixedUpdate','onCollisionEnter','onSignal','restore'].includes(name) && !methods.has(name) &&
+        requireForm(name && (withUI ? !['onSignal','onCollisionEnter','onTriggerEnter','onTriggerStay',
+            'onTriggerExit','onCollisionStay','onCollisionExit','update','presentationUpdate','onFracture','onOriginShift'].includes(name) :
+            ['constructor','start','fixedUpdate','onCollisionEnter','onSignal','restore'].includes(name)) && !methods.has(name) &&
             !method.modifiers && !method.asteriskToken && method.body, 'unsupported or duplicate class member');
         methods.set(name, method);
     }
@@ -1076,7 +1086,7 @@ function compileClass(cls, project = null) {
     requireForm((stateOnly || (ctor?.parameters.length === 1 && !param.initializer && !param.dotDotDotToken &&
         ts.isObjectBindingPattern(param.name) && param.name.elements.length === bindings.length &&
         param.name.elements.map(e => e.getText(file)).sort().join() === bindings.join())) &&
-        ctor.body.statements.length === bindings.length + 1,
+        (withUI || ctor.body.statements.length === bindings.length + 1),
         'expected constructor binding entity, declared properties and state');
     const initial = [];
     for (const statement of ctor.body.statements) {
@@ -1088,7 +1098,12 @@ function compileClass(cls, project = null) {
         const key = e.left.name.text;
         requireForm(!['__proto__','constructor','start','restore','fixedUpdate'].includes(key),
             'reserved instance field');
-        if (key === 'state') {
+        requireForm(!methods.has(key) && !layout.documents.has(key) && key !== layout.entity &&
+            key !== layout.binding, 'duplicate or shadowed instance member');
+        if (withUI && key !== 'state' && e.right.kind === K.NullKeyword) {
+            requireForm(layout.documents.size < 8, 'too many UI document fields');
+            layout.documents.set(key,layout.documents.size);
+        } else if (key === 'state') {
             requireForm(!layout.hasState, 'duplicate state initializer');
             layout.hasState = true;
             stateFields(e.right, layout, initial);
@@ -1101,10 +1116,16 @@ function compileClass(cls, project = null) {
         }
     }
     requireForm((stateOnly || layout.entity) && layout.hasState && (!layout.schema || layout.binding) &&
-        methods.has('fixedUpdate'), 'missing entity, properties, state or fixedUpdate');
-    const start = methods.get('start');
+        (withUI || methods.has('fixedUpdate')), 'missing entity, properties, state or fixedUpdate');
+    requireForm(!layout.booleans.size || (withUI && !methods.has('fixedUpdate')),
+        'boolean state requires a UI-only class');
+    const uiCode = withUI ? lowerUI(ts, methods, layout, stringView, (node, valid, message) => {
+        location = node;
+        requireForm(valid, message);
+    }) : '';
+    const start = !withUI && methods.get('start');
     let begin = '', channel = '', receiver = '', restored = '{}';
-    if (methods.has('restore')) {
+    if (!withUI && methods.has('restore')) {
         const restore = methods.get('restore');
         location = restore;
         const first = restore.body.statements[0];
@@ -1128,7 +1149,7 @@ function compileClass(cls, project = null) {
         begin = startWrite(statement.expression, layout);
     }
     location = methods.get('fixedUpdate');
-    const step = compile(location, true, 'class', layout);
+    const step = location ? compile(location, true, 'class', layout) : 'return {};';
     const props = [...layout.props].map(([name, value]) => '{"' + name + '",' + value + '}');
     const imported = project ? [] : deps.map((d,i) => 'static constexpr unsigned char dep' + i +
         '[] = ' + bytes(d.source) + ';');
@@ -1144,6 +1165,7 @@ ${imported.join('\n')}
 ${modules.length ? 'static const Module manifest[] = {' + modules.join(',') + '};' : ''}
 ${props.length ? 'static const Property schema[] = {' + props.join(',') + '};' : ''}
 ${begin}
+${uiCode}
 ${receiver}
 static Vector update([[maybe_unused]] State &state, [[maybe_unused]] State &properties,
                      [[maybe_unused]] const Motion &motion,
@@ -1156,7 +1178,8 @@ static const Program program{source, 0, nullptr, true, ${begin ? 'begin' : 'null
                              ${props.length ? 'schema' : 'nullptr'}, ${props.length},
                              ${modules.length ? 'manifest' : 'nullptr'}, ${modules.length}
                              ${receiver ? ', nullptr, ' + channel + ', receive, ' + restored : ', nullptr, {}, nullptr, {}'},
-                             ${layout.writesVelocity}, ${!!layout.readsVelocity}};`;
+                             ${!!layout.writesVelocity}, ${!!layout.readsVelocity},
+                             ${withUI ? 'runUI' : 'nullptr'}, ${!methods.has('fixedUpdate')}};`;
 }
 // Compile the complete registered script set. Identity comes from the
 // exporter's AssetDatabase, not class names, directory order or filenames.

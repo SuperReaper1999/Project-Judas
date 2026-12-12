@@ -8,6 +8,9 @@
 #include "../SceneFingerprint.h"
 #include "../../third_party/nlohmann/json.hpp"
 #include "NativeEntities.h"
+#include "../SceneSession.h"
+#include "UILabel.h"
+#include <utility>
 #include <fstream>
 #include <filesystem>
 #include <set>
@@ -58,6 +61,51 @@ std::string programDigest(const JudasFixed::Program &p) {
     return SceneFingerprintSha256(combined);
 }
 
+using JudasFixed::UIPhase;
+struct PlayerUI final : JudasFixed::UIContext {
+    RuntimeWorld &world;
+    const InputSystem *input;
+    PlayerUI(RuntimeWorld &w, const InputSystem *in, float delta = 0) : world(w), input(in) {
+        dt = delta;
+    }
+    uint32_t find(std::string_view name) override { return world.UI().Find(std::string(name)); }
+    using Flag = JudasFixed::DocumentFlag;
+    static auto member(Flag key) {
+        return key == Flag::Visible ? &UIDocument::visible :
+               key == Flag::Enabled ? &UIDocument::enabled : &UIDocument::modal;
+    }
+    bool flag(uint32_t h, Flag key) override {
+        const auto *doc = std::as_const(world.UI()).Document(h);
+        if (!doc) throw std::runtime_error("native-only: stale UI document");
+        return doc->*member(key);
+    }
+    void set(uint32_t h, Flag key, bool value) override {
+        if (flag(h, key) != value) world.UI().Document(h)->*member(key) = value;
+    }
+    void focus(uint32_t h, std::string_view id) override {
+        if (!world.UI().Focus(h, std::string(id)))
+            throw std::runtime_error("native-only: invalid/hidden/disabled focus target");
+    }
+    void label(uint32_t h, std::string_view id, std::string_view value) override {
+        auto &ui = world.UI();
+        const std::string name(id);
+        const auto *item = std::as_const(ui).Element(h, name);
+        if (!item || !SetScriptLabel(ui,h,name,*item,std::string(value)))
+            throw std::runtime_error("native-only: invalid UI element or text");
+    }
+    bool pressed(std::string_view name) override {
+        return input && input->Action(std::string(name)).pressed;
+    }
+    void capture(bool value) override { world.pointerCapture = value; }
+    void reload() override {
+        const auto scenes = world.SceneControl();
+        std::string error;
+        if (!scenes || !scenes->Reload(error))
+            throw std::runtime_error("native-only: scene reload failed " + error);
+    }
+    void quit() override { world.UI().RequestQuit(); }
+};
+
 struct BoundBody final : JudasFixed::Body {
     RuntimeWorld &world;
     SceneObjectId id;
@@ -85,6 +133,22 @@ struct ScriptSystem::Impl {
     };
     std::deque<Message> pending;
     size_t recipients = 0;
+    void retire(FixedKey key) {
+        auto it = standalone.find(key);
+        if (it == standalone.end()) return;
+        PlayerUI ui(*world, nullptr);
+        // Cleanup must continue for other slots even if a document was
+        // already unloaded when its owner left the scene.
+        try {
+            it->second.dispatch(ui, UIPhase::Destroy);
+        } catch (const std::exception &e) {
+            std::fprintf(stderr, "Native UI destroy failed for %llu/%llu: %s\n",
+                         (unsigned long long)key.first, (unsigned long long)key.second, e.what());
+        } catch (const JudasFixed::Retry &) {
+            std::fprintf(stderr, "Native UI destroy failed for %llu/%llu: invalid state\n",
+                         (unsigned long long)key.first, (unsigned long long)key.second);
+        }
+    }
     void cancel(FixedKey key) {
         for (auto &message : pending) {
             auto &targets = message.targets;
@@ -106,8 +170,10 @@ struct ScriptSystem::Impl {
 
 ScriptSystem::ScriptSystem(RuntimeWorld *world, const AssetDatabase *assets)
     : m(std::make_unique<Impl>(world, assets)) {}
-ScriptSystem::~ScriptSystem() = default;
+// RuntimeWorld also replaces the script system directly on reset.
+ScriptSystem::~ScriptSystem() { Stop(); }
 void ScriptSystem::Stop() {
+    for (auto key : m->order) m->retire(key);
     m->standalone.clear();
     m->shared.clear();
     m->pending.clear();
@@ -147,13 +213,14 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
             live.insert(key);
             auto prior = m->standalone.find(key);
             if (prior != m->standalone.end() && &prior->second.definition() != program) {
+                m->retire(key);
                 m->cancel(key);
                 m->standalone.erase(prior);
             }
             m->standalone.try_emplace(key, *program, object.id).first->second.configure(properties);
         }
     for (auto it = m->standalone.begin(); it != m->standalone.end();)
-        if (!live.count(it->first)) { m->cancel(it->first); it = m->standalone.erase(it); }
+        if (!live.count(it->first)) { m->retire(it->first); m->cancel(it->first); it = m->standalone.erase(it); }
         else ++it;
     m->order = m->world->ScriptKeys();
     m->dirty = false;
@@ -164,7 +231,7 @@ void ScriptSystem::RemoveEntities(const std::vector<SceneObjectId> &ids) {
     InvalidateRuntimeSchedule();
     std::set<SceneObjectId> gone(ids.begin(), ids.end());
     for (auto it = m->standalone.begin(); it != m->standalone.end();)
-        if (gone.count(it->first.first)) { m->cancel(it->first); it = m->standalone.erase(it); }
+        if (gone.count(it->first.first)) { m->retire(it->first); m->cancel(it->first); it = m->standalone.erase(it); }
         else ++it;
 }
 
@@ -220,11 +287,13 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
     JUDAS_PROFILE_SCOPE("Native standalone fixedUpdate");
     m->CheckThread();
     const FixedQueries queries(*m->world);
+    PlayerUI ui(*m->world, input, dt);
     for (auto key : m->order) {
         auto found = m->standalone.find(key);
         if (found == m->standalone.end()) continue;
         auto &machine = found->second;
-        if (machine.definition().collision) continue;
+        machine.dispatch(ui, UIPhase::Start);
+        if (machine.definition().collision || machine.definition().uiOnly) continue;
         const auto id = machine.body();
         auto &physics = m->world->Physics();
         const auto body = m->world->RuntimeBody(id);
@@ -307,21 +376,47 @@ ScriptInstancePhase ScriptSystem::InspectPhase(SceneObjectId entity, uint64_t sl
     return m->standalone.count({entity, slot}) ? ScriptInstancePhase::Running : ScriptInstancePhase::Absent;
 }
 
-// Only fixed callbacks can be authored in this profile. The world still
-// broadcasts other phases through the shared ScriptSystem interface.
-void ScriptSystem::Start(const InputSystem *) {
+void ScriptSystem::Start(const InputSystem *input) {
     m->CheckThread();
+    PlayerUI ui(*m->world, input);
     for (auto key : m->order) {
         auto it = m->standalone.find(key);
-        if (it == m->standalone.end()) continue;
+        if (it == m->standalone.end() || !m->world->RuntimeDefinition(key.first)) continue;
         BoundBody target(*m->world, it->second.body());
         it->second.start(target);
+        it->second.dispatch(ui, UIPhase::Start);
     }
 }
 void ScriptSystem::Frame(const InputSystem *, float) {}
-void ScriptSystem::UIFrame(const InputSystem *, float) {}
+void ScriptSystem::UIFrame(const InputSystem *input, float dt) {
+    m->CheckThread();
+    PlayerUI ui(*m->world, input, dt);
+    for (auto key : m->order) {
+        auto it = m->standalone.find(key);
+        if (it == m->standalone.end() || !m->world->RuntimeDefinition(key.first)) continue;
+        auto &machine = it->second;
+        BoundBody target(*m->world, machine.body());
+        machine.start(target);
+        machine.dispatch(ui, UIPhase::Start);
+        machine.dispatch(ui, UIPhase::Update);
+    }
+}
 void ScriptSystem::Presentation(const InputSystem *, float, float) {}
-void ScriptSystem::UIEvents(const InputSystem *, float) {}
+void ScriptSystem::UIEvents(const InputSystem *input, float dt) {
+    m->CheckThread();
+    if (!m->world->UIIfLoaded()) return;
+    PlayerUI ui(*m->world, input, dt);
+    for (const auto &event : m->world->UI().TakeEvents()) {
+        ui.document = event.document;
+        ui.element = event.element;
+        ui.type = event.type;
+        for (auto key : m->order) {
+            auto it = m->standalone.find(key);
+            if (it != m->standalone.end() && m->world->RuntimeDefinition(key.first))
+                it->second.dispatch(ui, UIPhase::Event);
+        }
+    }
+}
 void ScriptSystem::DrainSignals(const InputSystem *, float, bool ui) {
     if (ui) return;
     m->CheckThread();

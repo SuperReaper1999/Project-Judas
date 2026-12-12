@@ -343,6 +343,30 @@ arrow predicate. The compiler also supports indexed access, length, rotation,
 velocity, wheel mounts and the optional mount minimum used in axles and
 guide. Arbitrary callbacks and powertrain state and commands remain open.
 
+#### UI frame and events
+
+See [Beacon Grove’s pause class](../../projects/beacon_grove/Assets/pause.js)
+and [Delivery’s frame observer](../../projects/native_delivery/Assets/menu-status.js).
+In the interactive player, the world starts or restores a slot once, calls
+`uiUpdate(dt)` before input routing, then broadcasts each queued `onUI(event)`
+in event order to live slots in script order. Gameplay fixed callbacks can
+run zero or more times per outer frame. Modal pause leaves UI updates live.
+Retiring a slot calls its UI `destroy()`. Reacquire documents in restore.
+Only instance state is saved. Handles are local to the current scene.
+
+The UI subset accepts named imports, literal `ui.get` lookups in const locals
+or up to eight null-initialized instance fields, document visible/enabled/modal
+flags, focus, literal element text assignments, `input.pressed` using frame input,
+pointer capture writes, `scenes.reload()` and `ui.quit()`. Use strict comparisons
+against literal event document, element or type names. UI helpers take zero
+arguments or one boolean. UI-only classes support flat boolean state.
+Numeric frame counters and elapsed time can share state with fixedUpdate.
+Only the UI subset is available in start and restore on a class with UI methods.
+
+Dynamic label expressions, richer event payloads, dynamic document loading,
+arbitrary UI methods, and combined UI and signal handlers still need lowering.
+Use strict export diagnostics for the exact unsupported source location.
+
 #### Contact signals
 
 A collision-only class may implement `onCollisionEnter` with destructured
@@ -472,21 +496,21 @@ and count shadowed names. The manually reviewed partial list records limited
 forms only. Unverified members need tests. A bridge registration does not
 establish native compiler support. This check does not enumerate a live VM.
 
-At the bodyless clock checkpoint the inventory contained 548 public symbols,
-369 registered operations and 17 callbacks. Of 68 registered modules across
-26 bundled projects, 12 compiled. Eight were Delivery and four were shared
-modules in Core Scramble, Menu Workshop, UI Showcase and Vehicle V2 Workshop.
-Only Delivery compiled as a complete project. Before the clock addition the
-same 56 modules were blocked. No original game was changed to improve coverage.
-UI was the first unsupported service in ten modules. Fixed updates appeared
-in 31 modules, presentation and destroy in 27 each and UI updates in 25.
+The UI checkpoint checked 548 public symbols, 369 registered operations
+and 17 callbacks. Of 70 registered modules across 26 bundled projects, 15
+compiled. Ten came from Delivery, four were shared modules in Core Scramble,
+Menu Workshop, UI Showcase and Vehicle V2 Workshop, and one was Beacon Grove's
+unchanged pause controller. Relative to the previous 12/68, two additions
+are test assets and one existing module became supported. Only Delivery
+compiled as a complete project. Eight first diagnostics now point to the
+saves service. Beacon Grove still needs physics and additional language forms.
 
 | Entry point | Current boundary |
 |---|---|
 | Strict Linux desktop export | Compiled classes, restricted start, fixedUpdate, restore, onSignal and onCollisionEnter. Delivery has a link audit and mixed replay. |
 | Host exporter and ordinary player | The exporter still uses QuickJS. The mixed player remains the reference for existing games. |
 | Editor Play and script reload | QuickJS lifecycle. Native Play, reload, destruction and state transfer need independent checks. |
-| UI, presentation and variable updates | Native scripts cannot declare these callbacks. Implement scheduling and UI access together before accepting them. |
+| UI, presentation and variable updates | Limited uiUpdate, onUI and destroy. Variable update and presentationUpdate remain unavailable. |
 | Android and Web | No native project export proof. Repeat lifecycle and binding checks on each target. |
 
 ## Migration sequence
@@ -499,10 +523,10 @@ in 31 modules, presentation and destroy in 27 each and UI updates in 25.
    `python3 tools/workspace_storage.py run -- node scripts/compile_judasjs.mjs "$PROJECT" "$B/coverage.json" --coverage "$B/judas_export"`.
    Read the blocked count and first diagnostic per blocked file. A scan
    does not run the project. Strict compilation still rejects unsupported code.
-   Delivery accepts 8/8 scripts. Carnage and Impact each accept 4/6
+   Delivery accepts 10/10 scripts. Carnage and Impact each accept 4/6
    (yard, layout, fleet and contact). The vehicle driver reaches
    chassis.powertrain at vehicle-driver.js:40:17. Workshop stops at the
-   UI service import. The reconstructed Threshold project
+   physics service import. The reconstructed Threshold project
    accepts 1/22 (math.js). Shared services, UI and richer mutable objects
    remain open. Run
    `node tests/NativeDataTests.mjs BUILD [CARNAGE_SCRIPT_DIRECTORY]`

@@ -12,6 +12,30 @@ settings
   next-id 5000
 end
 
+object 675 "Pause menu - ordinary editable UI"
+  ui.asset "b85834b5c8605818e98ac10316e73125"
+  ui.name "grove_pause"
+  ui.enabled true
+  scripts 1
+  script.0.id 1
+  script.0.asset "1836f61f931ca818f180a8ba241f4268"
+  script.0.enabled true
+  script.0.properties "{}"
+  position 0 0 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+object 4001 "Menu status"
+  scripts 1
+  script.0.id 1
+  script.0.asset "ced51f15a95c48b5b18914564372aa05"
+  script.0.enabled true
+  script.0.properties "{}"
+  position 0 0 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
 object 4002 "Scene clock"
   scripts 1
   script.0.id 1

@@ -22,7 +22,7 @@ try {
     fs.cpSync(path.join(root, 'projects/native_delivery'), game, {recursive: true});
     const baseline = compile();
     assert.equal(baseline.match(/static double helper\d+\(/g)?.length, 1);
-    assert.equal(baseline.match(/static const Program program\{/g)?.length, 3);
+    assert.equal(baseline.match(/static const Program program\{/g)?.length, 5);
     // Run the actual generated contact callback, including exact thresholds
     // that are difficult to drive reliably with rigid bodies.
     function events(restores) {
@@ -32,7 +32,59 @@ try {
 #include <cassert>
 using namespace JudasFixed;
 struct TestBody : Body { void setVelocity(float, float, float) override {} };
+struct Menu : UIContext {
+    unsigned starts = 0, focusCount = 0, reloads = 0, quits = 0;
+    bool open = false, edge = false;
+    uint32_t find(std::string_view id) override {
+        assert(id == "grove_pause");
+        return ++starts;
+    }
+    bool flag(uint32_t, DocumentFlag) override { return open; }
+    void set(uint32_t h, DocumentFlag key, bool value) override {
+        assert(h == starts);
+        if (key == DocumentFlag::Modal) open = value;
+    }
+    void focus(uint32_t h, std::string_view id) override {
+        assert(h == starts && open && id == "resume");
+        ++focusCount;
+    }
+    void label(uint32_t, std::string_view, std::string_view) override { assert(false); }
+    bool pressed(std::string_view name) override { assert(name == "pause"); return edge; }
+    void capture(bool value) override { assert(!value); }
+    void reload() override { ++reloads; }
+    void quit() override { ++quits; }
+};
 int main() {
+    Menu menu;
+    Instance pause(*entryFor("1836f61f931ca818f180a8ba241f4268"), 675);
+    assert(pause.definition().uiOnly && !pause.definition().needsBody());
+    pause.dispatch(menu, UIPhase::Start);
+    pause.dispatch(menu, UIPhase::Start);
+    assert(menu.starts == 1 && !menu.open);
+    menu.edge = true;
+    pause.dispatch(menu, UIPhase::Update);
+    assert(menu.open && menu.focusCount == 1);
+    menu.type = "click"; menu.element = "retry"; menu.document = "wrong";
+    pause.dispatch(menu, UIPhase::Event);
+    assert(menu.open && !menu.reloads);
+    menu.document = "grove_pause";
+    pause.dispatch(menu, UIPhase::Event);
+    assert(!menu.open && menu.reloads == 1);
+    pause.restore({}, 0);
+    pause.dispatch(menu, UIPhase::Start);
+    pause.dispatch(menu, UIPhase::Start);
+    assert(menu.starts == 2 && !menu.open);
+    pause.dispatch(menu, UIPhase::Update);
+    menu.type = "back";
+    pause.dispatch(menu, UIPhase::Event);
+    assert(!menu.open && menu.reloads == 1);
+    menu.type = "click"; menu.element = "quit";
+    pause.dispatch(menu, UIPhase::Event);
+    assert(menu.quits == 1);
+    pause.dispatch(menu, UIPhase::Update);
+    pause.dispatch(menu, UIPhase::Destroy);
+    assert(!menu.open);
+
     Instance timer(*entryFor("cccc121abb234456a1733a90c113549b"), 4002);
     assert(!timer.definition().needsBody());
     ModuleState shared;
@@ -81,6 +133,20 @@ int main() {
         execFileSync(binary);
     }
     events(true);
+    const pause = path.join(assets,'pause.js');
+    const menu = fs.readFileSync(pause,'utf8');
+    for (const [from,to] of [
+        ["ui.get('grove_pause')","ui.get(this.state.open)"],
+        ['event.element','event.value'], ['this.show(false);}', 'this.start();}'],
+        ['this.doc.visible=open','this.doc.visible=42'], ['uiUpdate()', 'async uiUpdate()'],
+        ['ui.quit()', 'ui.quit(42)'], ['this.doc.focus(', 'this.doc.unknown(']
+    ]) {
+        assert.ok(menu.includes(from));
+        fs.writeFileSync(pause, menu.replace(from,to));
+        assert.throws(compile, /pause\.js:\d+:\d+: native-only:/);
+    }
+    fs.writeFileSync(pause,menu);
+    console.log('PASS menu restore, focus, back, quit, destroy and strict diagnostics');
     const guide = path.join(assets, 'guide.js');
     const original = fs.readFileSync(guide, 'utf8');
     fs.writeFileSync(guide, original.replace(/    restore\(\) \{[^}]*\}/, ''));
@@ -126,7 +192,7 @@ int main() {
     assert.throws(compile, /extra\.js:1:\d+: native-only:/);
     fs.copyFileSync(path.join(assets, 'guide.js'), extra); // same class name, different asset ID
     const expanded = compile();
-    assert.equal(expanded.match(/static const Program program\{/g)?.length, 4);
+    assert.equal(expanded.match(/static const Program program\{/g)?.length, 6);
     assert.equal(expanded.match(/static double helper\d+\(/g)?.length, 1);
     fs.unlinkSync(meta);
     assert.equal(compile(), baseline);

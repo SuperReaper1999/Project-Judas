@@ -1,4 +1,5 @@
 #pragma once
+#include "NativeUI.h"
 // This side of the export ABI must build and run without an interpreter.
 #include <array>
 #include <cmath>
@@ -109,6 +110,8 @@ struct Program {
     std::string_view restoredSubscription{};
     bool writesVelocity = true;
     bool readsVelocity = false;
+    void (*ui)(UIContext &, UIPhase, State &, UIFields &) = nullptr;
+    bool uiOnly = false;
     bool needsBody() const { return start || writesVelocity || readsVelocity; }
     State defaults() const {
         State result;
@@ -142,6 +145,8 @@ class Instance {
     const uint64_t entity;
     State state, properties;
     bool started = false;
+    UIFields handles;
+    bool pendingUI = true, restoredUI = false;
     std::string_view channel{};
     uint64_t ticks = 0;
     const bool trace = std::getenv("JUDAS_TRACE_FIXED") != nullptr;
@@ -180,7 +185,21 @@ class Instance {
         channel = program.subscription;
         started = true;
     }
+    void dispatch(UIContext &context, UIPhase phase) {
+        if (!program.ui) return;
+        if (phase == UIPhase::Start) {
+            if (!pendingUI) return;
+            pendingUI = false;
+            if (restoredUI) phase = UIPhase::Restore;
+        }
+        program.ui(context, phase, state, handles);
+        if (trace && phase != UIPhase::Update && phase != UIPhase::Event)
+            std::fprintf(stderr, "NativeUI owner=%llu phase=%s\n", (unsigned long long)body(),
+                         phase == UIPhase::Start ? "start" : phase == UIPhase::Restore ? "restore" : "destroy");
+    }
     void restore(const State &saved, uint64_t count) {
+        pendingUI = restoredUI = true;
+        handles = {};
         started = true; // Physics already contains the saved velocity.
         channel = program.restoredSubscription;
         state = saved;

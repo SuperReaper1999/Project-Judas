@@ -40,12 +40,19 @@ def run(name, script, shots):
     # Ignore the application frame counter and synthetic clock after a restart.
     physics = [row[2:14] + row[25:31] for row in rows]
     events = trace.read_text().splitlines()
+    phases = [line.split("phase=")[1] for line in events if line.startswith("NativeUI owner=675 phase=")]
+    expected = ["start", "destroy"]
+    if name == "load":
+        expected += ["restore", "destroy"]
+    if name in ("load", "menu"):
+        expected += ["start", "destroy"]
+    require(phases == expected, f"menu lifecycle {name} {phases}")
     return physics, lifecycle(events, name, 4003), lifecycle(events, name, 4004)
 
 
 def lifecycle(events, name, entity):
     starts = [i for i, line in enumerate(events) if line == f"NativeFixed callback=start body={entity}"]
-    require(len(starts) == (2 if name == "load" else 1), f"unexpected start count for {entity}")
+    require(len(starts) == (2 if name in ("load", "menu") else 1), f"unexpected start count for {entity}")
     states = []
     for i, line in enumerate(events):
         match = re.fullmatch(rf"body={entity} NativeFixed (tick=|restored ticks=)(\d+) state=(.+)", line)
@@ -135,3 +142,32 @@ require(all(state[6] == (2 if tick >= 157 else 0) for tick, state in guide),
         "support release count changed")
 require(any(state[5] == 1 for _, state in pedal_trace) and pedal_trace[-1][1][5] == 0,
         "opposing pedal direction did not latch and clear")
+
+# Pause controller from Beacon Grove, plus an independent frame/event observer.
+for asset in ("pause.js", "pause.judasui"):
+    require((tests.parent / "Assets" / asset).read_bytes() ==
+            (tests.parent.parent / "beacon_grove" / "Assets" / asset).read_bytes(),
+            "pause asset drift " + asset)
+run("menu", (tests / "menu.txt").read_text(), [8, 16, 25, 49, 58, 69])
+# Round upwards so the accumulator has two full 60 Hz intervals on frame one.
+run("cadence", "FRAMES 20\nFRAME_SECONDS 0.033334\nENTITY 4003\n", [])
+
+
+def observer(name):
+    lines = (root / (name + ".trace")).read_text().splitlines()
+    return [tuple(map(float, line.split("state=")[1].split(","))) for line in lines
+            if line.startswith("body=4001 NativeFixed tick=")]
+
+
+menu = observer("menu")
+reset = [i for i, row in enumerate(menu) if row[3] == 1]
+require(len(reset) == 2 and reset[0] == 0, "Retry must recreate the menu exactly once")
+for segment in (menu[:reset[1]], menu[reset[1]:]):
+    require(segment[0][:4] == (1, 0, 0, 1) and segment[-1][2] == 1, "missing Resume or stale menu state")
+    require(all(row[2] in (0, 1) and row[0] == row[1] + row[3] and
+                abs(row[4] - row[0]/60) < 1e-6 for row in segment), "UI clock or duplicate event")
+require(menu[-1][1] == 19, "UI did not run while gameplay was paused")
+cadence = observer("cadence")
+require(len(cadence) == 40 and all(row[0] == i//2 + 1 and row[3] == i+1
+                                   for i, row in enumerate(cadence)), "UI must run once per outer frame")
+print("PASS pause, resume, retry, reset, modal UI time and two physics steps per UI frame")

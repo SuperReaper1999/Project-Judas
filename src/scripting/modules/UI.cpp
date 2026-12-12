@@ -1,3 +1,4 @@
+#include "../UILabel.h"
 #include "../../RuntimeWorld.h"
 #include "../../AssetDatabase.h"
 #include "../../AuthoringJSON.h"
@@ -348,30 +349,13 @@ JSValue HandleUI(BindingContext &context, const std::string &op, int argc, JSVal
                         return JS_ThrowTypeError(c, "invalid UI asset");
                 }
                 if (key == "text") {
-                    std::string error;
-                    // Ordinary labels retain their established length-bearing
-                    // UTF-8 contract. Editable fields additionally reject NUL
-                    // and line breaks, matching UIDocument validation.
-                    const bool invalidInput =
-                        e->kind == UIKind::TextInput &&
-                        (v.size() > e->maxBytes ||
-                         v.find_first_of("\r\n\0", 0, 3) != std::string::npos);
-                    if (!ValidTextUTF8(v, error) || invalidInput)
+                    if (!SetScriptLabel(ui,h,id,*e,v))
                         return JS_ThrowTypeError(c, "invalid/bounded UI text");
+                    return JS_NewStringLen(c,v.data(),v.size());
                 }
                 if (key == "textKey" && e->kind == UIKind::TextInput && !v.empty())
                     return JS_ThrowTypeError(c, "editable fields use literal text");
-                if (value != v || (key == "text" && !e->textKey.empty())) {
-                    auto* changed = ui.Element(h,id);
-                    changed->*member = v;
-                    if (key == "text") changed->textKey.clear();
-                }
-                // Setting editable text also places the caret, even when the
-                // bytes are identical. Keep that separate from layout edits.
-                if (key == "text" && e->kind == UIKind::TextInput) {
-                    const auto n = TextGraphemes(v).size() - 1;
-                    ui.SelectText(h, id, {n, n});
-                }
+                if (value != v) ui.Element(h,id)->*member = v;
             }
             return JS_NewStringLen(c, value.data(), value.size());
         }
