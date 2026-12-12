@@ -663,7 +663,12 @@ function stateFields(node, layout, initial, prefix = '', depth = 0) {
         } else {
             requireForm(initial.length < 16, 'native state exceeds 16 numeric fields');
             layout.fields.set(prefix + name, initial.length);
-            if (layout.booleans && !depth && [K.TrueKeyword,K.FalseKeyword].includes(value.kind)) {
+            if (layout.requests && !depth && value.kind === K.NullKeyword) {
+                // Request IDs start at one. The only supported observations of
+                // this nullable field are truthiness and status(null) => status(0).
+                layout.requests.add(name);
+                initial.push(0);
+            } else if (layout.booleans && !depth && [K.TrueKeyword,K.FalseKeyword].includes(value.kind)) {
                 layout.booleans.add(name);
                 initial.push(value.kind === K.TrueKeyword ? 1 : 0);
             } else initial.push(numberLiteral(value));
@@ -810,7 +815,7 @@ function readImport(stmt, layout) {
             location = item;
             const service = (item.propertyName || item.name).text;
             const local = item.name.text;
-            requireForm(['input','world','signals','ui','scenes'].includes(service), 'unsupported judas service ' + service);
+            requireForm(['input','world','signals','ui','scenes','saves'].includes(service), 'unsupported judas service ' + service);
             requireForm(local !== 'Math' && !layout.imports.has(local), 'duplicate service binding ' + local);
             layout.imports.set(local, {[service]: true});
         }
@@ -1063,6 +1068,7 @@ function compileClass(cls, project = null) {
         ['uiUpdate','onUI'].includes(m.name.text));
     layout.documents = new Map();
     layout.booleans = new Set();
+    layout.requests = new Set();
     for (const method of cls.members) {
         location = method;
         const name = ts.isConstructorDeclaration(method) ? 'constructor' :
@@ -1119,6 +1125,9 @@ function compileClass(cls, project = null) {
         (withUI || methods.has('fixedUpdate')), 'missing entity, properties, state or fixedUpdate');
     requireForm(!layout.booleans.size || (withUI && !methods.has('fixedUpdate')),
         'boolean state requires a UI-only class');
+    requireForm(!layout.requests.size || (withUI && !methods.has('fixedUpdate') &&
+        [...layout.imports.values()].some(item => item.saves === true)),
+        'nullable state requires a UI save request');
     const uiCode = withUI ? lowerUI(ts, methods, layout, stringView, (node, valid, message) => {
         location = node;
         requireForm(valid, message);

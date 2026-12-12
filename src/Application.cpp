@@ -202,7 +202,7 @@ int Application::Run(int argc, char** argv, ApplicationControl* control) {
         return RunTestHarness(window, renderer, play, options.testScriptPath,
             [&]{host.PumpResources();},
             [&]{std::string boundaryError;sceneControl->AdvanceOuter(worldOwner,play,host.Resources(),window.Input(),boundaryError);
-                if(!boundaryError.empty())throw std::runtime_error(boundaryError);
+                if(!boundaryError.empty())throw TestBoundaryError(boundaryError);
                 // Workers progress on wall time even with a synthetic test clock.
                 if(sceneControl->Pending())SDL_Delay(1);
             },[&](const std::string& service){

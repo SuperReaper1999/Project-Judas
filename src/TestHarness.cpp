@@ -16,6 +16,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <sstream>
 #include <cstdio>
 #include <map>
@@ -83,6 +84,7 @@ Script Load(const std::string& path,const InputMap& map){
    Require(entry->axis==(op=="EXPECT_AXIS"),"expectation input kind mismatch "+c.name);
   }
   else if(op=="EXPECT_QUIT"||op=="EXPECT_NO_QUIT")in>>c.begin;
+  else if(op=="EXPECT_BOUNDARY_ERROR")in>>c.begin>>std::quoted(c.name);
   else if(op=="EXPECT_SCENE")in>>c.name>>c.begin;
   else if(op=="WAIT_SERVICES")in>>c.name>>c.value>>c.begin;
   else if(op=="EXPECT_PAUSED")in>>c.value>>c.begin;
@@ -204,7 +206,20 @@ int RunTestHarness(Window& window,Renderer& renderer,InteractivePlay& play,const
     if(c.kind=="EXPECT_PAUSED")Require(play.IsPaused()==(c.value!=0),"pause expectation failed");
    }
    if(script.realtime)window.SwapBuffers();
-   if(afterFrame)afterFrame();
+   const Command *expectedError = nullptr;
+   for(const auto& c:script.commands)if(c.kind=="EXPECT_BOUNDARY_ERROR"&&c.begin==frame){
+    Require(!expectedError&&!c.name.empty(),"expected one nonempty boundary error per frame");
+    expectedError=&c;
+   }
+   auto advance = [&]{
+    try { if(afterFrame)afterFrame(); }
+    catch(const TestBoundaryError& e){
+     if(!expectedError || expectedError->name!=e.what())throw;
+     std::printf("[TestHarness] expected boundary error at frame %d: %s\n",frame,e.what());
+     expectedError=nullptr;
+    }
+   };
+   advance();
    // Zero-clock application frames advance the SAME outer services. They are
    // individually profiled; fixed simulation does not run while waiting.
    for(const auto& c:script.commands)if(c.kind=="WAIT_SERVICES"&&c.begin==frame){
@@ -215,10 +230,11 @@ int RunTestHarness(Window& window,Renderer& renderer,InteractivePlay& play,const
      Require(!play.QuitRequested(),"quit requested before service completed: "+c.name);
      Require(std::chrono::steady_clock::now()<deadline,"service wait timed out: "+c.name+" at scripted frame "+std::to_string(frame));
      ProfileFrame waitProfile("scripted service wait");if(beforeFrame)beforeFrame();window.BeginTestFrame();
-     play.Frame(window,renderer,0,false);if(auto* scripts=play.World().Scripts();scripts&&!scripts->Diagnostics().empty())throw std::runtime_error("script callback failed during service wait: "+scripts->Diagnostics().front().message);if(afterFrame)afterFrame();++waits;SDL_Delay(1);
+     play.Frame(window,renderer,0,false);if(auto* scripts=play.World().Scripts();scripts&&!scripts->Diagnostics().empty())throw std::runtime_error("script callback failed during service wait: "+scripts->Diagnostics().front().message);advance();++waits;SDL_Delay(1);
     }
     std::printf("[TestHarness] service %s ready after %u wait frames at frame %d\n",c.name.c_str(),waits,frame);
    }
+   Require(!expectedError,"missing expected boundary error at frame "+std::to_string(frame));
    if(quit(frame))break;
    if(script.logEvery&&frame%script.logEvery==0){auto& world=play.World();glm::vec3 p=world.view?world.view->pose.position:glm::vec3(0),v(0);bool supported=false;glm::vec3 up=world.view?world.view->pose.rotation*glm::vec3(0,1,0):glm::vec3(0,1,0);
     if(!script.entity.empty()){EntityId id=std::stoull(script.entity);auto* d=world.RuntimeDefinition(id);Require(d,"selected entity is unavailable");const auto pose=world.PresentedTransform(id,d->transform,1);p=pose.position;up=pose.rotation*glm::vec3(0,1,0);if(auto* m=world.RuntimeCharacter(id)){v=m->result.velocity;supported=m->result.supported;}else v=world.Physics().GetLinearVelocity(world.RuntimeBody(id));}

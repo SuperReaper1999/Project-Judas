@@ -363,9 +363,38 @@ arguments or one boolean. UI-only classes support flat boolean state.
 Numeric frame counters and elapsed time can share state with fixedUpdate.
 Only the UI subset is available in start and restore on a class with UI methods.
 
-Dynamic label expressions, richer event payloads, dynamic document loading,
+General label expressions, richer event payloads, dynamic document loading,
 arbitrary UI methods, and combined UI and signal handlers still need lowering.
 Use strict export diagnostics for the exact unsupported source location.
+
+#### Save requests from UI callbacks
+
+The strict Linux player uses the [project save service](saves.md). A named
+`saves` import supports `busy`, `save`, `load` and `status` inside the UI
+subset. Check busy before requesting, then poll the returned token in
+later frames. Busy includes scene transitions. The service validates the slot
+and captures at a safe boundary. Worker completion can take multiple frames.
+A missing slot produces a failed request with an error string. Use a literal
+slot ID, optional literal save name and JSON metadata, or a boolean load
+migration option. The migration option uses the existing content migration
+policy. It cannot translate script state between backends.
+
+Use a numeric request field or a top-level null-initialized field on a UI-only
+class. The latter represents no request with zero internally and supports
+truth checks, status queries, assignment from a request and clearing to null.
+Local const tokens and detached status records are supported. Check that a
+record exists before reading its operation, slot, state, error or waitingFor
+in text or string comparisons. Request records are session-local. An ID
+saved in script state can refer to a different operation after restart.
+Do not rely on it as a persistent identifier. See the [Traversal controller](../../projects/2d_traversal_workshop/Assets/controls.js)
+for a complete supported example, including conditional HUD strings and
+literal scene requests. The [launcher check](../../projects/native_delivery/README.md#save-service-replay)
+uses independent native and QuickJS slots. Cross-runtime save transfer remains unverified.
+
+The compiler still rejects listing, refresh, cancellation, deletion, entity
+references, dynamic slot names, general options objects, additional status
+fields and save requests from general update methods. Immediate service
+rejections are errors. JavaScript exception handling remains outside the subset.
 
 #### Contact signals
 
@@ -496,14 +525,18 @@ and count shadowed names. The manually reviewed partial list records limited
 forms only. Unverified members need tests. A bridge registration does not
 establish native compiler support. This check does not enumerate a live VM.
 
-The UI checkpoint checked 548 public symbols, 369 registered operations
-and 17 callbacks. Of 70 registered modules across 26 bundled projects, 15
+The save checkpoint checked 548 public symbols, 369 registered operations
+and 17 callbacks. Of 70 registered modules across 26 bundled projects, 16
 compiled. Ten came from Delivery, four were shared modules in Core Scramble,
-Menu Workshop, UI Showcase and Vehicle V2 Workshop, and one was Beacon Grove's
-unchanged pause controller. Relative to the previous 12/68, two additions
-are test assets and one existing module became supported. Only Delivery
-compiled as a complete project. Eight first diagnostics now point to the
-saves service. Beacon Grove still needs physics and additional language forms.
+Menu Workshop, UI Showcase and Vehicle V2 Workshop, and two were the Beacon
+Grove pause and 2D Traversal controls classes. Only Delivery compiled as a
+complete project. The temporary combined replay is excluded from this count.
+
+Of eight modules previously blocked on the saves import, Traversal controls
+now compiles. First diagnostics for the other seven are physics in Animation
+Studio and Terrain V2, players in Renderer V2, session in Tilemap Workshop,
+an object literal in Menu Workshop, an unsupported member in Sprite Animation
+Workshop and the vehicle-driver helper import in Vehicle V2.
 
 | Entry point | Current boundary |
 |---|---|

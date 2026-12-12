@@ -20,12 +20,16 @@ function compile() {
 }
 try {
     fs.cpSync(path.join(root, 'projects/native_delivery'), game, {recursive: true});
+    const controls = path.join(assets,'controls.js');
+    const originalControls = fs.readFileSync(path.join(root,'projects/2d_traversal_workshop/Assets/controls.js'),'utf8');
+    fs.writeFileSync(controls, originalControls);
+    fs.writeFileSync(controls+'.judasmeta', 'JudasAssetMeta 1\nid "823616ac3fbf8597e420788b0a9dbff8"\ntype script\nsource "Assets/controls.js"\n');
     const baseline = compile();
     assert.equal(baseline.match(/static double helper\d+\(/g)?.length, 1);
-    assert.equal(baseline.match(/static const Program program\{/g)?.length, 5);
+    assert.equal(baseline.match(/static const Program program\{/g)?.length, 6);
     // Run the actual generated contact callback, including exact thresholds
     // that are difficult to drive reliably with rigid bodies.
-    function events(restores) {
+    function events(restores, options = false) {
         const driver = path.join(dir, 'event.cpp');
         const binary = path.join(dir, 'event');
         fs.writeFileSync(driver, `#include "game.cpp"
@@ -51,10 +55,54 @@ struct Menu : UIContext {
     void label(uint32_t, std::string_view, std::string_view) override { assert(false); }
     bool pressed(std::string_view name) override { assert(name == "pause"); return edge; }
     void capture(bool value) override { assert(!value); }
+    bool busy() const override { return false; }
+    double request(std::string_view,std::string_view,std::string_view,std::string_view,bool) override {
+        assert(false); return 0;
+    }
+    std::optional<SaveResult> status(double) override { assert(false); return {}; }
+    void scene(std::string_view) override { assert(false); }
     void reload() override { ++reloads; }
     void quit() override { ++quits; }
 };
+struct Saves : Menu {
+    std::string action, rendered;
+    unsigned calls = 0, polls = 0;
+    bool pending = false;
+    bool pressed(std::string_view name) override { return name == action; }
+    bool busy() const override { return pending; }
+    uint32_t find(std::string_view name) override { assert(name == "sprite_help"); return 7; }
+    void label(uint32_t h, std::string_view id, std::string_view value) override {
+        assert(h == 7 && id == "help");
+        rendered = value;
+    }
+    double request(std::string_view op,std::string_view slot,std::string_view name,
+                   std::string_view metadata,bool migrate) override {
+        assert(!pending && op == "save" && slot == "traversal" && !migrate);
+        assert(name == "${options ? 'Motion Studio' : ''}");
+        assert(metadata == R"json(${options ? '{"level":2,"flags":[true,null]}' : '{}'})json");
+        ++calls;
+        return 42;
+    }
+    std::optional<SaveResult> status(double token) override {
+        assert(token == 42);
+        if (++polls == 1) return SaveResult{"save","traversal","failed","disk full",""};
+        return {};
+    }
+};
 int main() {
+    Saves saves;
+    Instance controller(*entryFor("823616ac3fbf8597e420788b0a9dbff8"), 4700);
+    saves.pending = true;
+    saves.action = "save_game";
+    controller.dispatch(saves,UIPhase::Update);
+    const auto plain = saves.rendered;
+    assert(!plain.empty() && !saves.calls && !saves.polls);
+    saves.pending = false;
+    controller.dispatch(saves,UIPhase::Update);
+    assert(saves.rendered.find("Save: failed disk full") != std::string::npos);
+    saves.action.clear();
+    controller.dispatch(saves,UIPhase::Update);
+    assert(saves.calls == 1 && saves.polls == 2 && plain == saves.rendered);
     Menu menu;
     Instance pause(*entryFor("1836f61f931ca818f180a8ba241f4268"), 675);
     assert(pause.definition().uiOnly && !pause.definition().needsBody());
@@ -133,6 +181,23 @@ int main() {
         execFileSync(binary);
     }
     events(true);
+    fs.writeFileSync(controls,originalControls.replace("saves.save('traversal')",
+        "saves.save('traversal',{name:'Motion Studio',metadata:{level:2,flags:[true,null]}})"));
+    compile();
+    events(true,true);
+    for (const [from,to] of [
+        ["saves.save('traversal')", "saves.save(this.state.request)"],
+        ["saves.load('traversal')", "saves.load('x',{migrate:1})"],
+        ["saves.save('traversal')", "saves.save('x',{metadata:{level:unknown()}})"],
+        ['saves.status(this.state.request)', 'saves.status()'],
+        ['s.error','s.missing'],['saves.busy','saves.unknown']
+    ]) {
+        assert.ok(originalControls.includes(from));
+        fs.writeFileSync(controls,originalControls.replace(from,to));
+        assert.throws(compile,/controls\.js:\d+:\d+: native-only:/);
+    }
+    fs.writeFileSync(controls, originalControls);
+    console.log('PASS save busy guard, token polling, expired status and strict diagnostics');
     const pause = path.join(assets,'pause.js');
     const menu = fs.readFileSync(pause,'utf8');
     for (const [from,to] of [
@@ -192,7 +257,7 @@ int main() {
     assert.throws(compile, /extra\.js:1:\d+: native-only:/);
     fs.copyFileSync(path.join(assets, 'guide.js'), extra); // same class name, different asset ID
     const expanded = compile();
-    assert.equal(expanded.match(/static const Program program\{/g)?.length, 6);
+    assert.equal(expanded.match(/static const Program program\{/g)?.length, 7);
     assert.equal(expanded.match(/static double helper\d+\(/g)?.length, 1);
     fs.unlinkSync(meta);
     assert.equal(compile(), baseline);

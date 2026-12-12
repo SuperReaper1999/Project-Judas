@@ -14,7 +14,8 @@ const ts = loadTypeScript();
 const partial = new Set(['input.axis','input.held','input.pressed','input.released',
     'world.entity','signals.subscribe','signals.emit','Entity.children','Entity.transform',
     'Entity.velocity','Entity.wheel','Entity.powertrain','Wheel.settings',
-    'ui.get','ui.quit','input.pointerCapture','scenes.reload','UIDocument.get','UIDocument.modal',
+    'ui.get','ui.quit','input.pointerCapture','scenes.reload','scenes.load',
+    'saves.busy','saves.status','saves.load','saves.save','UIDocument.get','UIDocument.modal',
     'UIDocument.enabled','UIDocument.visible','UIDocument.focus','UIElement.text']);
 const callbacks = new Set(['start','restore','fixedUpdate','onCollisionEnter','onSignal','uiUpdate','onUI','destroy']);
 const symbols = new Map(api.symbols.map(s => [s.symbol, s]));

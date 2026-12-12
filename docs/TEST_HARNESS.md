@@ -208,6 +208,16 @@ status and wall-clock measurements when diagnosing latency.
 
 `HAPTICS <off|gamepad|phone|both> <frame>` configures synthetic vibration capability before that frame's callbacks. A simulated gamepad can be addressed by the token `test-pad`. Successful requests log `[TestHarness] RUMBLE <device> <low> <high> <milliseconds> <token-or-default>`. Cancellation logs `[TestHarness] RUMBLE stop`. Script tests never activate physical vibration hardware.
 
+### Expected service errors
+
+`EXPECT_BOUNDARY_ERROR 3 "missing slot: No such file or directory"` requires
+that exact application service error once at frame 3, including any
+`WAIT_SERVICES` advances for that frame. Use the C locale for the example.
+The script can then inspect the failed request on its next frame. A missing,
+different or additional error fails the run. This directive only handles
+errors returned by the application's outer service boundary. Callback errors,
+timeouts and unexpected service failures still fail the harness.
+
 ### Project save and scene lifecycle
 
 `SAVE_SLOT test-name frame` and `LOAD_SLOT test-name frame` submit real

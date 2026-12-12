@@ -1,4 +1,6 @@
 #pragma once
+#include <stdexcept>
+struct TestBoundaryError : std::runtime_error { using std::runtime_error::runtime_error; };
 #include <string>
 #include <functional>
 class Window;

@@ -9,6 +9,8 @@
 #include "../../third_party/nlohmann/json.hpp"
 #include "NativeEntities.h"
 #include "../SceneSession.h"
+#include "../SaveService.h"
+#include "../ResourceManager.h"
 #include "UILabel.h"
 #include <utility>
 #include <fstream>
@@ -97,6 +99,41 @@ struct PlayerUI final : JudasFixed::UIContext {
         return input && input->Action(std::string(name)).pressed;
     }
     void capture(bool value) override { world.pointerCapture = value; }
+    bool busy() const override {
+        const auto session = world.SceneControl();
+        return session && session->OperationInProgress();
+    }
+    SaveService &saves() {
+        const auto session = world.SceneControl();
+        auto *resources = world.Resources();
+        if (!session || !resources || !resources->Jobs())
+            throw std::runtime_error("native-only: save project service unavailable");
+        return *session->Saves(*resources);
+    }
+    double request(std::string_view op, std::string_view slot, std::string_view name,
+                   std::string_view metadata, bool migrate) override {
+        std::string error;
+        const auto token = saves().Request(std::string(op), std::string(slot), std::string(name),
+                                           std::string(metadata), error, migrate);
+        if (!token) throw std::runtime_error("native-only: " + error);
+        return double(token);
+    }
+    std::optional<JudasFixed::SaveResult> status(double token) override {
+        if (!std::isfinite(token) || token < 0 || token > 9007199254740991. || std::floor(token) != token)
+            throw std::runtime_error("native-only: save request token required");
+        const auto *s = saves().Status(uint64_t(token));
+        if (!s) return std::nullopt;
+        if (std::getenv("JUDAS_TRACE_FIXED"))
+            std::fprintf(stderr, "NativeSave token=%llu op=%s state=%s busy=%d\n",
+                         (unsigned long long)s->id, s->operation.c_str(), s->state.c_str(), int(busy()));
+        return JudasFixed::SaveResult{s->operation,s->slot,s->state,s->error,s->waitingFor};
+    }
+    void scene(std::string_view path) override {
+        const auto session = world.SceneControl();
+        std::string error;
+        if (!session || !session->Request(std::string(path), error))
+            throw std::runtime_error("native-only: scene load failed " + error);
+    }
     void reload() override {
         const auto scenes = world.SceneControl();
         std::string error;

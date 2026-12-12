@@ -180,3 +180,48 @@ seven screenshots, with its fixed instance enabled and disabled.
 Local evidence lives under build/carnage23/ui/delivery-ytucr18z
 with the link audit and mixed controls in its parent directory. This is a
 fixed-clock lifecycle check. No frame-rate or human qualification is implied.
+
+## Save service replay
+
+The replay stages a temporary Delivery project with a new save identity,
+the original 2D Traversal controls, input map and help document. It uses
+Delivery's moving parcel as a restoration check. No original asset is
+edited. The staged project does not contain Traversal's two playable scenes.
+
+1. Run `python3 projects/native_delivery/Tests/stage_saves.py "$GAME"`
+   with an unused directory under the guarded build tree. Use the same
+   staged project for both exports.
+2. Follow the native build steps above with `$GAME/Delivery.judasproj`
+   and an unused package destination `$NATIVE/Impact`. Audit the link
+   before reconfiguring. Export the same project with the ordinary mixed
+   player into `$MIXED/Impact`. Each parent directory should contain the
+   same PlayVulkan.sh launcher running ./Impact/judas.
+3. Run the following from the engine root. Set RUN to the new evidence
+   directory printed by the first invocation. The reference argument
+   reads telemetry and screenshots only.
+
+```sh
+T=projects/native_delivery/Tests
+python3 tools/workspace_storage.py run -- python3 "$T/prove_saves.py" "$NATIVE/PlayVulkan.sh" "$EVIDENCE"
+python3 tools/workspace_storage.py run -- python3 "$T/prove_saves.py" "$MIXED/PlayVulkan.sh" "$EVIDENCE" --reference "$RUN"
+```
+
+At engine base 09a118af, the GTX 970 Vulkan replay at 1280×720 matched
+154 frame rows and three HUD images. A load of the missing traversal slot
+produced the expected failed status and preserved gameplay. A save at
+frame 85 completed, then a new process loaded the same backend's slot at
+frame 3. The checkpoint and the next 24 frames matched the uninterrupted
+trajectory. The trace reported queued and busy, then completed or failed
+and idle. Negative controls rejected absent, unexpected and mismatched
+boundary errors. Each invocation used a fresh XDG_DATA_HOME. Neither
+backend read the other backend's save. This does not establish compatibility
+with existing QuickJS saves or long-term request-token identity.
+
+Local evidence is under build/carnage23/saves, in save-ui-actgmp_1 (native)
+and save-ui-vxtign4h (mixed). The link audit found no QuickJS in the native
+player. Exported player SHA-256 values follow.
+
+| Player | SHA-256 |
+|---|---|
+| Native | ab6a6e6a5d867f0adcf523f02a6d339a93360f87b1dd532ca67cde6f2927dcff |
+| Mixed | 72dddec772eab22e5fe7efe7775ecd1585ba32524751b8ddff054d9a15a7df0c |

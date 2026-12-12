@@ -1,3 +1,4 @@
+import {saveRequest} from './native_saves.mjs';
 // Closed UI subset. Only generated identifiers and encoded literal bytes
 // reach the C++ source. Keep handles per instance and out of saved state.
 export function lowerUI(ts, methods, layout, literal, check) {
@@ -25,7 +26,35 @@ export function lowerUI(ts, methods, layout, literal, check) {
             !param.initializer && !param.dotDotDotToken && !layout.imports.has(param.name.text))) &&
             (event || frame || !!param === !!arg), 'invalid UI method parameters');
         const variable = param?.name.text;
-        const locals = new Map();
+        const locals = new Map(), results = new Map(), tokens = new Map();
+        const saveCall = e => ts.isCallExpression(e) && !e.questionDotToken && prop(e.expression) &&
+            service(e.expression.expression,'saves');
+        function token(e) {
+            if (ts.isIdentifier(e) && tokens.has(e.text)) return tokens.get(e.text);
+            if (state(e) && !layout.booleans.has(state(e))) return 'state.get(' + layout.fields.get(state(e)) + ')';
+            if (ts.isNumericLiteral(e) && Number.isSafeInteger(Number(e.text))) return Number(e.text).toExponential();
+            check(e,false,'expected a numeric save request token');
+        }
+        function status(e) {
+            if (ts.isConditionalExpression(e) && e.whenFalse.kind === K.NullKeyword)
+                return '(' + condition(e.condition) + ' ? ' + status(e.whenTrue) + ' : std::nullopt)';
+            check(e,saveCall(e) && e.expression.name.text === 'status' && e.arguments.length === 1,
+                'expected saves.status(token)');
+            return 'ui.status(' + token(e.arguments[0]) + ')';
+        }
+        function text(e) {
+            if (ts.isParenthesizedExpression(e)) return text(e.expression);
+            if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.PlusToken)
+                return '(' + text(e.left) + ' + ' + text(e.right) + ')';
+            if (ts.isConditionalExpression(e))
+                return '(' + condition(e.condition) + ' ? ' + text(e.whenTrue) + ' : ' + text(e.whenFalse) + ')';
+            if (prop(e) && ts.isIdentifier(e.expression) && results.has(e.expression.text)) {
+                const key = e.name.text;
+                check(e,['slot','operation','error','state','waitingFor'].includes(key),'unsupported save status field');
+                return results.get(e.expression.text) + '.value().' + key;
+            }
+            return 'std::string(' + str(e) + ')';
+        }
         function str(e) {
             check(e, ts.isStringLiteral(e) && !e.text.includes('\0'), 'expected literal UI string');
             return literal(e.text);
@@ -41,13 +70,17 @@ export function lowerUI(ts, methods, layout, literal, check) {
         }
         function numeric(e) {
             if (frame && ts.isIdentifier(e) && e.text === variable) return 'ui.dt';
-            if (state(e) && !layout.booleans.has(state(e))) return 'state.get(' + layout.fields.get(state(e)) + ')';
+            if (state(e) && !layout.booleans.has(state(e)) && !layout.requests.has(state(e))) return token(e);
             if (ts.isNumericLiteral(e) && Number.isFinite(Number(e.text))) return Number(e.text).toExponential();
             if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.PlusToken)
                 return '(' + numeric(e.left) + ' + ' + numeric(e.right) + ')';
             check(e,false,'expected numeric UI state or frame delta');
         }
         function condition(e) {
+            if (prop(e) && service(e.expression,'saves') && e.name.text === 'busy') return 'ui.busy()';
+            if (ts.isIdentifier(e) && results.has(e.text)) return results.get(e.text) + '.has_value()';
+            if ((state(e) && !layout.booleans.has(state(e))) || (ts.isIdentifier(e) && tokens.has(e.text)))
+                return 'bool(' + token(e) + ')';
             if (e.kind === K.TrueKeyword || e.kind === K.FalseKeyword) return e.kind === K.TrueKeyword ? 'true' : 'false';
             if (ts.isIdentifier(e) && e.text === variable && arg) return 'arg' + index;
             if (ts.isPrefixUnaryExpression(e) && e.operator === K.ExclamationToken) return '!(' + condition(e.operand) + ')';
@@ -62,6 +95,9 @@ export function lowerUI(ts, methods, layout, literal, check) {
                 if (op === K.AmpersandAmpersandToken || op === K.BarBarToken)
                     return '(' + condition(e.left) + (op === K.AmpersandAmpersandToken ? ' && ' : ' || ') + condition(e.right) + ')';
                 const l = e.left;
+                if (prop(l) && ts.isIdentifier(l.expression) && results.has(l.expression.text) &&
+                    [K.EqualsEqualsEqualsToken,K.ExclamationEqualsEqualsToken].includes(op))
+                    return '(' + text(l) + (op === K.EqualsEqualsEqualsToken ? ' == ' : ' != ') + str(e.right) + ')';
                 if (event && prop(l) && ts.isIdentifier(l.expression) && l.expression.text === variable &&
                     ['document','element','type'].includes(l.name.text) &&
                     [K.EqualsEqualsEqualsToken,K.ExclamationEqualsEqualsToken].includes(op))
@@ -72,6 +108,12 @@ export function lowerUI(ts, methods, layout, literal, check) {
         function expression(e) {
             if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken && prop(e.left)) {
                 const l = e.left, r = e.right, key = l.name.text;
+                if (state(l) && !layout.booleans.has(key) && saveCall(r))
+                    return 'state.set(' + layout.fields.get(key) + ', ' + saveRequest(ts,r,literal,check) + ');';
+                if (state(l) && layout.requests.has(key)) {
+                    check(r,r.kind === K.NullKeyword,'expected save request or null');
+                    return 'state.set(' + layout.fields.get(key) + ', 0);';
+                }
                 if (state(l)) return 'state.set(' + layout.fields.get(key) + ', ' +
                     (layout.booleans.has(key) ? condition(r) : numeric(r)) + ');';
                 if (self(l) && layout.documents.has(key)) return doc(l) + ' = ' + doc(r) + ';';
@@ -80,11 +122,13 @@ export function lowerUI(ts, methods, layout, literal, check) {
                 const call = l.expression;
                 if (key === 'text' && ts.isCallExpression(call) && !call.questionDotToken && prop(call.expression) &&
                     call.expression.name.text === 'get' && call.arguments.length === 1)
-                    return 'ui.label(' + doc(call.expression.expression) + ', ' + str(call.arguments[0]) + ', ' + str(r) + ');';
+                    return 'ui.label(' + doc(call.expression.expression) + ', ' + str(call.arguments[0]) + ', ' + text(r) + ');';
             }
             if (ts.isCallExpression(e) && !e.questionDotToken && prop(e.expression)) {
                 const obj = e.expression.expression, key = e.expression.name.text, args = e.arguments;
                 if (service(obj,'ui') && key === 'quit' && !args.length) return 'ui.quit();';
+                if (service(obj,'scenes') && key === 'load' && args.length === 1)
+                    return 'ui.scene(' + str(args[0]) + ');';
                 if (service(obj,'scenes') && key === 'reload' && !args.length) return 'ui.reload();';
                 if (key === 'focus' && args.length === 1 && obj.kind !== K.ThisKeyword)
                     return 'ui.focus(' + doc(obj) + ', ' + str(args[0]) + ');';
@@ -100,14 +144,25 @@ export function lowerUI(ts, methods, layout, literal, check) {
                 (s.elseStatement ? ' else {' + statement(s.elseStatement) + '}' : '');
             if (ts.isReturnStatement(s) && !s.expression) return 'return;';
             if (ts.isExpressionStatement(s)) return expression(s.expression);
-            if (top && ts.isVariableStatement(s) && (s.declarationList.flags & ts.NodeFlags.Const) &&
-                s.declarationList.declarations.length === 1) {
-                const d = s.declarationList.declarations[0];
-                check(d,ts.isIdentifier(d.name) && d.initializer && !locals.has(d.name.text) &&
-                    d.name.text !== variable && !layout.imports.has(d.name.text),'expected unique UI document local');
-                const id = 'doc' + index + '_' + locals.size, value = doc(d.initializer);
-                locals.set(d.name.text,id);
-                return '[[maybe_unused]] const auto ' + id + ' = ' + value + ';';
+            if (top && ts.isVariableStatement(s) && (s.declarationList.flags & ts.NodeFlags.Const)) {
+                return s.declarationList.declarations.map(d => {
+                    const key = d.name.text, e = d.initializer;
+                    check(d,ts.isIdentifier(d.name) && e && !locals.has(key) && !results.has(key) &&
+                        !tokens.has(key) && key !== variable && !layout.imports.has(key),'expected unique UI local');
+                    const id = 'local' + index + '_' + (locals.size + results.size + tokens.size);
+                    let value;
+                    if (saveCall(e) && e.expression.name.text !== 'status') {
+                        value = saveRequest(ts,e,literal,check);
+                        tokens.set(key,id);
+                    } else if (saveCall(e) || ts.isConditionalExpression(e)) {
+                        value = status(e);
+                        results.set(key,id);
+                    } else {
+                        value = doc(e);
+                        locals.set(key,id);
+                    }
+                    return '[[maybe_unused]] const auto ' + id + ' = ' + value + ';';
+                }).join('\n');
             }
             check(s,false,'unsupported UI statement');
         }

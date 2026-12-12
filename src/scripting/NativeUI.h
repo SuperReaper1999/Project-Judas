@@ -2,10 +2,16 @@
 #include <array>
 #include <cstdint>
 #include <string_view>
+#include <string>
+#include <optional>
 
 namespace JudasFixed {
 enum class UIPhase { Start, Restore, Update, Event, Destroy };
 enum class DocumentFlag { Visible, Enabled, Modal };
+// Detached strings, never references into the service's bounded request log.
+struct SaveResult {
+    std::string operation, slot, state, error, waitingFor;
+};
 struct UIFields {
     std::array<uint32_t, 8> documents{};
 };
@@ -19,6 +25,11 @@ struct UIContext {
     virtual void label(uint32_t, std::string_view, std::string_view) = 0;
     virtual bool pressed(std::string_view) = 0;
     virtual void capture(bool) = 0;
+    virtual bool busy() const = 0;
+    virtual double request(std::string_view operation, std::string_view slot,
+                           std::string_view name, std::string_view metadata, bool migrate) = 0;
+    virtual std::optional<SaveResult> status(double token) = 0;
+    virtual void scene(std::string_view path) = 0;
     virtual void reload() = 0;
     virtual void quit() = 0;
   protected:
