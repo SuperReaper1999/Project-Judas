@@ -651,3 +651,88 @@ zero open scopes during live recording. Open scopes count work still active
 on registered lanes at capture time. Neither run missed budget around
 snapshot dispatch (frames 399–404). Local evidence in build/carnage23/recorder
 includes live.py, check.py, per-run inputs, timings, screenshots and JSON.
+
+## 12 December 2026 • opaque PBR materials
+
+Base 2b4d71ef. Same GTX 970 (580.196.07), Ryzen 5 5600, X11, uncapped
+1920×1080, GL interval zero and Vulkan immediate after startup. The
+ImpactTank scene (SHA-256 79372847e1939703dffe0997302b98d05af9778f1e350ee5f174582d91284500)
+uses the shadow proxies and selective depth prepass. A Vulkan diagnostic
+sample of the first 60,000 non-shadow material publications included 58,930
+opaque PBR entries and 7,451 of those had normal maps. These include repeat
+bindings and depth work. They are not pixel coverage or unique materials.
+The sample also contained legacy, masked and blended materials.
+
+The modern desktop shader now takes a draw-uniform path for linear opaque
+PBR with scalar metal and roughness and no emissive texture. It retains
+normal and occlusion maps, colour conversion, tint, emission and the same
+pbrLight function including local lights, environments and shadow sampling.
+Terrain, hair, water, weather and the other material modes keep the general
+path. Portable shaders compile out the shortcut.
+
+Private probes used the fixed drive before editing the shared shader.
+
+| Probe | Vulkan FPS | OpenGL FPS |
+|---|---:|---:|
+| Control | 100.39 | 94.66 |
+| Compile out multiple features absent in the sample | 110.66 | 111.09 |
+| Compile out local lighting | 102.24 | 100.73 |
+| Explicit uniform branch around both local loops | 99.29 | 96.56 |
+| Separate sun chart dispatch | 99.38 | 95.28 |
+| Guarded PBR shortcut | 108.49 | 102.75 |
+
+The first two stripped variants cannot support arbitrary scenes. The wider
+one also changed four Vulkan and two GL end pixels by one code value.
+The two narrower control-flow changes did not improve both APIs.
+Only the guarded shortcut advanced.
+
+Diagnostic player SHA-256 identifiers, with the same fixed-clock and
+pose/cascade logging objects throughout:
+
+- Initial control `9683a844a9dbfe35a6a6110c8d048efef584a21474c48eee44edf9fb13b8aab0`
+- Private guarded shader `e86fe9e8b5e3e2de7f24f464d3540f1bf7dcbb398cfdb2e62b80e129db19e163`
+- Rebuilt candidate `e279d79954a022d4e0ef471543283e1f4665b12b605b448cb46223f28c68fc84`
+- Original shader relinked last `fc692c2e808471c1113929b7ddcff2c6c08fad598b0c5c0e5ec1c19a24b711c9`
+
+Impact.sh → Play.sh, 450 frames, profile-off stdout intervals 120–448,
+329 fixed 1/60 s steps and 15 releases per run. The end screenshot falls
+outside the window. These are individual samples with other probes between
+runs. Lean output does not report discarded time.
+
+| Run | FPS | p50 / p95 / p99 / max ms | >16.67 ms | Peak child RSS KiB |
+|---|---:|---|---:|---:|
+| Vulkan initial | 100.39 | 9.78 / 11.02 / 11.30 / 15.23 | 0 | 1195168 |
+| Vulkan private | 108.49 | 9.13 / 10.08 / 10.21 / 14.06 | 0 | 1248140 |
+| Vulkan rebuilt | 110.29 | 8.90 / 10.12 / 10.45 / 14.07 | 0 | 1196888 |
+| Vulkan repeat control | 100.84 | 9.78 / 10.90 / 11.05 / 14.50 | 0 | 1197020 |
+| GL initial | 94.66 | 10.46 / 11.55 / 11.81 / 14.99 | 0 | 1011612 |
+| GL private | 102.75 | 9.76 / 10.66 / 10.90 / 15.17 | 0 | 1080804 |
+| GL rebuilt | 105.42 | 9.28 / 10.55 / 11.37 / 14.88 | 0 | 1001632 |
+| GL repeat control | 93.78 | 10.54 / 11.82 / 12.32 / 14.57 | 0 | 1013692 |
+
+Separate depth-4 traces over frames 153–259 gave median opaque GPU times
+of 6.871 → 5.970 ms Vulkan and 8.205 → 7.058 ms GL. Median camera times
+fell from 9.403 to 8.647 ms and 10.856 to 9.490 ms respectively. These
+are inclusive scopes. Shadow medians changed by less than 0.01 ms.
+The Vulkan control trace had one 18.62 ms impact interval at 210.
+Ticks, contacts, sweeps, draw and triangle counts, instances, poses and
+shadow counts matched. No simulation discard or profiler loss in the
+trace window. In the rebuilt profile-off runs, frames 211–259 averaged
+106.77 FPS Vulkan and 104.29 FPS GL.
+
+SurfacePreview player
+`580cee2cab4b2b550780a47932628bbbfee8751329578197f14d37b38c1847f2`
+through PlayVulkan.sh averaged 109.73 FPS on the natural clock over 329
+intervals (8.99 / 9.93 / 10.46 / 15.64 ms, zero misses, 180 steps,
+15 releases and 1,208,320 KiB peak child RSS). This covers less simulation
+time than the fixed route. Seven fixed Vulkan captures at 165, 209, 210,
+235, 259, 350 and 440 matched the previous images byte for byte.
+The same seven OpenGL captures matched RecorderPreview via Impact.sh.
+Both routes matched 450 telemetry rows and 29 script events. Shader
+library, submission, pass state, shadow cache and sampling tests passed
+582 checks with zero Vulkan validation messages. A neutral metallic/roughness
+map forces the full path in the new test. A non-neutral control verifies
+that the map affects the image. No other GPU, mobile, web, sustained
+120 FPS or human qualification. Local evidence in build/carnage23/surface
+includes test.py, bench.sh, stats, verified, report, compressed profiles,
+the per-run input scripts and the visual comparisons.

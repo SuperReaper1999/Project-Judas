@@ -279,6 +279,39 @@ int main(int argc, char **argv) {
         r.SetResourceTrace({});
     }
 
+    // A neutral metallic/roughness texture forces the general shader without
+    // changing the two factors. Compare both paths with colour, emission,
+    // normal and occlusion maps, including mirrored and nonuniform instances.
+    {
+        MaterialDefinition plain;
+        plain.model = MaterialModel::PBR;
+        plain.metallic = .37f;
+        plain.emissive = {.03f, .01f, .02f};
+        plain.emissiveIntensity = .5f;
+        const auto pixel = [&](unsigned index, unsigned char red, unsigned char green, unsigned char blue) {
+            auto& image = plain.maps[index].embedded;
+            image.width = image.height = 1;
+            image.pixels = {red, green, blue, 255};
+        };
+        pixel(0, 198, 133, 111);
+        pixel(2, 142, 120, 251);
+        pixel(3, 165, 165, 165);
+        const auto simple = r.CreateMaterial(plain);
+        pixel(1, 255, 255, 255);
+        const auto mapped = r.CreateMaterial(plain);
+        pixel(1, 255, 64, 0);
+        const auto changed = r.CreateMaterial(plain);
+        const auto reference = Materials(r, {mapped}, true);
+        Check(simple.IsValid() && mapped.IsValid() && changed.IsValid() &&
+                  MeanDifference(reference, Materials(r, {changed}, true)) > .01,
+              "non-neutral metallic/roughness map changes visible PBR pixels");
+        Check(MeanDifference(reference, Materials(r, {simple}, true)) < .01,
+              "opaque PBR shortcut matches the general path with a neutral map");
+        r.SetMaterialBindings({});
+        for(auto material : {simple, mapped, changed})
+            r.DestroyMaterial(material);
+    }
+
     std::vector<MaterialHandle> materials;
     for (unsigned i = 0; i < 8; ++i) {
         MaterialDefinition material;

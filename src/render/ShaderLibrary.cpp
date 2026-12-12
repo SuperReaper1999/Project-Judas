@@ -387,6 +387,19 @@ void main() {
     if(uMaterialModel!=0&&uHasNormal&&!uTerrain){vec3 t=vWorldTangent.xyz-normal*dot(normal,vWorldTangent.xyz);if(dot(t,t)>0.000001){t=normalize(t);vec3 b=cross(normal,t)*vWorldTangent.w;t*=uUVTransform.x<0.0?-1.0:1.0;b*=uUVTransform.y<0.0?-1.0:1.0;vec3 map=texture(uNormal,mapUV(2)).xyz*2.0-1.0;map.xy*=uNormalStrength;normal=normalize(mat3(t,b,normal)*map);}}
 
 
+#if __VERSION__ >= 400 && !defined(GL_ES)
+    // Draw-uniform shortcut for opaque PBR without layer or weather effects.
+    if(uModern && uMaterialModel==1 && uAlphaMode==0 && !uTerrain && !uTerrainGrid &&
+       !uHairShading && !uHasMR && !uHasEmissive && !uWeatherEnabled &&
+       !uBasicWater && uWaterVolumeCount==0){
+        vec3 texel=texture(uTexture,materialUV).rgb;
+        vec3 albedo=(uBaseLinear?texel:decodeSRGB(texel))*uBaseFactor.rgb*vTint.rgb;
+        vec3 view=normalize(uCameraPosition-vWorldPos);
+        vec3 lit=pbrLight(albedo,uMetallic,clamp(uRoughness,0.05,1.0),normal,view,materialUV);
+        FragColor=vec4(clamp(lit+uEmission*uEmissionIntensity,vec3(0.0),vec3(60000.0)),1.0);
+        return;
+    }
+#endif
     vec3 terrainGeometricNormal=normal;
     vec4 terrainLayerWeights=vec4(1.0,0.0,0.0,0.0);
     if(uTerrain){
