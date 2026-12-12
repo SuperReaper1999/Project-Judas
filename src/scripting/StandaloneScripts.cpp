@@ -115,7 +115,8 @@ void ScriptSystem::Fixed(const InputSystem *, float dt) {
         const auto p = m->world->PresentedTransform(*def, 1).position;
         const auto v = physics.GetLinearVelocity(body);
         const double speed = std::hypot(std::hypot(double(v.x), double(v.y)), double(v.z));
-        if (!machine.tick(dt, p.x, p.z, speed))
+        const JudasFixed::Motion motion{{p.x, p.y, p.z}, {v.x, v.y, v.z}};
+        if (!machine.tick(dt, p.x, p.z, speed, &target, &motion))
             throw std::runtime_error("native-only: fixed step requested fallback");
     }
 }

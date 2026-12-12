@@ -174,8 +174,8 @@ must also migrate before the player can drop the interpreter.
 The [delivery project](../../projects/native_delivery/README.md) exercises
 the next step beyond mixed instances. Begin the module with the exact
 line `// @judas-standalone`. Supply one annotated fixed function and
-optionally one ordinary `start` function before or after it. The compiler rejects extra statements and unsupported
-syntax in this mode. Its embedded manifest holds the exact source bytes,
+optionally one `start` and one `fixedUpdate` function. Unsupported forms
+fail compilation with a source path, line, column and reason. Its embedded manifest holds the exact source bytes,
 body ID, generated step and standalone flag. Bind the script to a scene
 slot with empty properties (`{}`). All registered script sources must
 match the manifest. This narrow profile has no imports, dynamic scripts,
@@ -200,6 +200,32 @@ at startup or before the first fixed sample on scene reload. A restored
 instance inherits saved physics and skips start even at tick zero.
 Mixed modules retain their usual callback path.
 
+### Fixed movement
+
+The optional `fixedUpdate(body, dt)` callback can read numeric components
+of `body.transform.position` and `body.velocity` from the same pre-step
+snapshot as the fixed state function. Use scalar `let` declarations and
+one final velocity assignment with computed x, y and z. The delivery uses
+damped lateral steering, preserving vertical and forward motion.
+
+```js
+function fixedUpdate(parcel, dt) {
+    let offset = parcel.transform.position.x;
+    let sideways = parcel.velocity.x;
+    let acceleration = -9 * offset - 6 * sideways;
+    parcel.velocity = {
+        x: sideways + acceleration * dt,
+        y: parcel.velocity.y,
+        z: parcel.velocity.z
+    };
+}
+```
+
+The runtime stages the state row, computes the vector, checks all three
+components for finite float range and writes once before publishing the
+state. A failed step aborts native execution. No arbitrary entity lookup,
+multiple writes or force APIs are supported by this callback yet.
+
 The player discovers slots without evaluating modules. It validates source
 identity, constructs state per owner and slot, and calls the generated
 function in scene order. The normal save service stores a versioned row
@@ -223,3 +249,23 @@ one. Full Carnage still needs native callbacks and engine services.
 Run the delivery project's link audit before reusing the build directory.
 It checks the GNU linker map, archive members, dynamic dependencies and
 unstripped symbols, then verifies the packaged executable against the build.
+
+## Migration sequence
+
+1. Compile ordinary exported class lifecycle methods and per-instance
+   fields. Use the delivery comparison adapter as a concrete coverage
+   target, then remove the need for a test adapter. Keep checking save
+   compatibility, cold start and reset against the mixed player.
+2. Resolve the registered project module graph and slot bindings at
+   Export. Generate a project manifest and report unsupported constructs
+   at their source locations in strict mode. Replace manual per-module
+   build selection once the compiler covers complete projects.
+3. Replay Carnage and an independent game. Preserve the original Threshold
+   archive at `HDD/Archives/ClaudeJudasPortal/export/Threshold` and baseline
+   a separate copy before conversion. Compare portal traversal, CANTOR
+   dialogue by scene and chamber transitions. Record unsupported code
+   without rewriting the game to fit the compiler.
+4. Use the same compiler, manifest and diagnostics in Editor Play. Keep
+   mixed support during migration. Retire QuickJS only after runtime,
+   exporter, metadata and editor paths have replacements and independent
+   project replays pass with audited VM-free builds.

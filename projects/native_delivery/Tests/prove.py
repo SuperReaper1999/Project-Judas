@@ -68,10 +68,15 @@ require(load[0] == save[-1], "restored parcel mismatch")
 # Reload publishes the authored body at rest before the new slot starts.
 require(float(load[199][9]) == 0 and float(load[200][9]) == -12 and
         float(control[0][9]) == -12, "expected scripted launch from rest")
+require(float(load[199][0]) == 6 and abs(float(control[0][7]) + .9) < 1e-5,
+        "missing first steering correction")
+require(.4 < float(save[-1][0]) < .5 and float(save[-1][7]) < -1,
+        "save must capture active steering")
 require(b[201:] == c[:32] and load[200:] == control[:32], "reset diverged")
 finish = next(i for i, (_, state) in enumerate(c) if state[2] == 1)
 require(finish == 231 and all(s == c[finish][1] for _, s in c[finish:]),
         "timer did not freeze at finish")
+require(abs(float(control[finish][0])) < .002, "missed dock centreline")
 require(abs(float(control[finish][2]) + 54) < .01 and float(control[finish][9]) == 0,
         "parcel did not stop against the dock")
 print("PASS checkpoint, disk restore, completion, reset and uninterrupted control",

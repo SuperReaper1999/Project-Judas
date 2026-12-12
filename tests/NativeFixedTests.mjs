@@ -54,7 +54,17 @@ int main(){
     execFileSync(process.env.CXX || 'c++', ['-std=c++17','-O2','-fno-fast-math',
         '-ffp-contract=off','-I'+path.join(root,'src'),cpp,driver,'-o',binary]);
     execFileSync(binary);
-    emit(launch);
+    const steering = launch + `
+function fixedUpdate(body, dt) {
+    let correction = body.transform.position.x * dt;
+    body.velocity = {x: body.velocity.x - correction, y: body.velocity.y, z: body.velocity.z};
+}`;
+    for (const bad of ['body.force.x', 'other.velocity.x', 'body.velocity.w', 'body?.velocity.x'])
+        assert.throws(() => emit(steering.replace('body.velocity.x', bad)),
+            /fixture\.js:\d+:\d+: native-only: expected a body velocity/);
+    for (const bad of ['body.velocity = {x:1,y:2,z:3}; body.velocity =', 'other.velocity ='])
+        assert.throws(() => emit(steering.replace('body.velocity =', bad)), /native-only/);
+    emit(steering);
     fs.writeFileSync(driver, `#include "scripting/NativeFixed.h"
 #include <cassert>
 struct TestBody : JudasFixed::Body {
@@ -75,6 +85,15 @@ int main() {
     assert(target.writes == 1);
     reset.start(target);
     assert(target.writes == 2);
+    Motion m{{4,0,0}, {3,2,-12.5}};
+    assert(fresh.tick(.5,4,0,1,&target,&m));
+    assert(target.writes == 3 && fresh.count() == 1);
+    m.velocity.z = 1e50;
+    assert(!fresh.tick(.5,4,0,1,&target,&m));
+    assert(target.writes == 3 && fresh.count() == 1 && fresh.snapshot()[0] == .5);
+    m.velocity.z = -12.5;
+    assert(!fresh.tick(.5,4,0,0,&target,&m));
+    assert(target.writes == 3 && fresh.count() == 1);
 }`);
     execFileSync(process.env.CXX || 'c++', ['-std=c++17','-O2','-I'+path.join(root,'src'),
         cpp,driver,'-o',binary]);

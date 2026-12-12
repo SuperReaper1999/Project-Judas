@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <string_view>
 
 namespace JudasFixed {
@@ -28,12 +29,19 @@ struct Body {
   protected:
     ~Body() = default;
 };
+struct Vector { double x, y, z; };
+struct Motion { Vector position, velocity; };
+inline float component(double value) {
+    if (std::abs(finiteValue(value)) > std::numeric_limits<float>::max()) throw Retry{};
+    return static_cast<float>(value);
+}
 struct Program {
     std::string_view source;
     uint64_t body;
     double (*step)(std::array<Row, 2> &);
     bool standalone = false;
     void (*start)(Body &) = nullptr;
+    Vector (*control)(const Motion &, double) = nullptr;
 };
 inline const Program *compiled = nullptr;
 inline bool only() {
@@ -72,10 +80,17 @@ class Instance {
                          state.values[2], state.values[3]);
     }
     uint64_t count() const { return ticks; }
-    bool tick(double dt, double x, double z, double speed) {
+    bool tick(double dt, double x, double z, double speed,
+              Body *target = nullptr, const Motion *motion = nullptr) {
         std::array<Row, 2> args{Row{{dt, x, z, speed}}, state};
         try {
+            // Commit neither state nor motion if either generated function rejects.
             finiteValue(program.step(args));
+            if (program.control) {
+                if (!target || !motion) return false;
+                const auto v = program.control(*motion, dt);
+                target->setVelocity(component(v.x), component(v.y), component(v.z));
+            }
         } catch (const Retry &) {
             return false;
         }

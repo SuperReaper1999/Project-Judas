@@ -9,7 +9,15 @@ const ts = loadTypeScript();
 const K = ts.SyntaxKind;
 const text = fs.readFileSync(input, 'utf8');
 const file = ts.createSourceFile(input, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-class Unsupported extends Error {}
+const exclusive = text.trimStart().startsWith('// @judas-standalone\n') ||
+    text.trimStart().startsWith('// @judas-standalone\r\n');
+let location = file;
+class Unsupported extends Error {
+    constructor(reason) {
+        const {line, character} = file.getLineAndCharacterOfPosition(location.getStart(file));
+        super(exclusive ? `${input}:${line + 1}:${character + 1}: native-only: ${reason}` : reason);
+    }
+}
 function requireForm(ok, reason) {
     if (!ok) throw new Unsupported(reason);
 }
@@ -60,10 +68,25 @@ function compile(fn, fp, id) {
         return scope.get(id.text);
     }
     function value(e, scope) {
+        location = e;
+        if (id === 'motion' && ts.isPropertyAccessExpression(e)) {
+            const path = [];
+            let root = e;
+            while (ts.isPropertyAccessExpression(root) && !root.questionDotToken) {
+                path.unshift(root.name.text);
+                root = root.expression;
+            }
+            const axis = path.pop();
+            const vector = new Map([['velocity','velocity'], ['transform.position','position']])
+                .get(path.join('.'));
+            requireForm(ts.isIdentifier(root) && root.text === fn.parameters[0].name.text &&
+                vector && ['x','y','z'].includes(axis), 'expected a body velocity or transform.position component');
+            return 'motion.' + vector + '.' + axis;
+        }
         if (ts.isIdentifier(e)) return local(e, scope);
         if (ts.isNumericLiteral(e) && /^\d+$/.test(e.getText(file)) && Number(e.text) <= 2147483647)
             return Number(e.text) + '.0';
-        if (ts.isElementAccessExpression(e) && !e.questionDotToken)
+        if (id !== 'motion' && ts.isElementAccessExpression(e) && !e.questionDotToken)
             return array(e.expression) + '.get(' + value(e.argumentExpression, scope) + ')';
         if (ts.isPropertyAccessExpression(e) && !e.questionDotToken && e.name.text === 'length')
             return array(e.expression) + '.size()';
@@ -127,6 +150,7 @@ function compile(fn, fp, id) {
         const scope = new Map(outer);
         const lines = [];
         for (const s of body.statements) {
+            location = s;
             if (ts.isVariableStatement(s)) {
                 lines.push(declaration(s.declarationList, scope) + ';');
             } else if (ts.isExpressionStatement(s)) {
@@ -148,6 +172,25 @@ function compile(fn, fp, id) {
                 lines.push('return ' + value(s.expression, scope) + ';');
             } else throw new Unsupported('unsupported statement');
         }
+        return lines.join('\n');
+    }
+    if (id === 'motion') {
+        requireForm(arrays.size === 2, 'expected fixedUpdate(body, dt)');
+        const [body, dt] = arrays.keys();
+        const scope = new Map([[dt, 'dt']]);
+        const lines = [];
+        const statements = fn.body.statements;
+        for (const statement of statements.slice(0, -1)) {
+            location = statement;
+            requireForm(ts.isVariableStatement(statement), 'expected let before final velocity write');
+            lines.push(declaration(statement.declarationList, scope) + ';');
+        }
+        const statement = statements.at(-1);
+        location = statement || fn;
+        requireForm(statement && ts.isExpressionStatement(statement), 'missing final velocity write');
+        const fields = velocityFields(statement.expression, body);
+        const xyz = ['x','y','z'].map(axis => value(fields.get(axis), scope));
+        lines.push('return {' + xyz.join(', ') + '};');
         return lines.join('\n');
     }
     requireForm(bodyEndsWithReturn(fn.body), 'final return required');
@@ -212,8 +255,6 @@ for (const kind of ['i32', 'f64']) {
 // Guard the whole module, including the fallback and snapshot consumer.
 const fixed = file.statements.filter(s => ts.isFunctionDeclaration(s) &&
     /(?:^|\n)[ \t]*\/\/ @judas-fixed body=[1-9]\d*\s*$/.test(text.slice(s.getFullStart(), s.getStart(file))));
-const exclusive = text.trimStart().startsWith('// @judas-standalone\n') ||
-    text.trimStart().startsWith('// @judas-standalone\r\n');
 // Standalone start receives only the manifest body. Lower a checked
 // velocity write without forwarding any raw source tokens to the player.
 function compileStart(fn) {
@@ -224,39 +265,56 @@ function compileStart(fn) {
     const statement = fn.body.statements[0];
     requireForm(ts.isIdentifier(param.name) && !param.initializer && !param.dotDotDotToken &&
         ts.isExpressionStatement(statement), 'expected a simple start parameter and statement');
-    const assignment = statement.expression;
-    requireForm(ts.isBinaryExpression(assignment) && assignment.operatorToken.kind === K.EqualsToken &&
-        ts.isPropertyAccessExpression(assignment.left) && !assignment.left.questionDotToken &&
-        ts.isIdentifier(assignment.left.expression) && assignment.left.expression.text === param.name.text &&
-        assignment.left.name.text === 'velocity' && ts.isObjectLiteralExpression(assignment.right),
-        'start can only assign body.velocity');
-    const components = new Map();
-    for (const field of assignment.right.properties) {
-        requireForm(ts.isPropertyAssignment(field) && ts.isIdentifier(field.name) &&
-            ['x','y','z'].includes(field.name.text) && !components.has(field.name.text),
-            'expected unique velocity components');
-        const expr = field.initializer;
+    const components = velocityFields(statement.expression, param.name.text);
+    for (const [axis, expr] of components) {
+        location = expr;
         const negative = ts.isPrefixUnaryExpression(expr) && expr.operator === K.MinusToken;
         const literal = negative ? expr.operand : expr;
         requireForm(ts.isNumericLiteral(literal) && !/^0\d/.test(literal.getText(file)),
             'expected literal velocity');
         const value = Math.fround(Number(literal.text));
         requireForm(Number.isFinite(value), 'velocity exceeds float range');
-        components.set(field.name.text, (negative ? '-' : '') + value.toExponential() + 'f');
+        components.set(axis, (negative ? '-' : '') + value.toExponential() + 'f');
     }
-    requireForm(components.size === 3, 'expected x, y and z');
+
     return 'static void begin(Body &body) { body.setVelocity(' +
         ['x','y','z'].map(axis => components.get(axis)).join(', ') + '); }';
 }
-let start = '';
-if (exclusive) {
-    if (fixed.length !== 1 || file.statements.length > 2)
-        throw Error('Standalone export requires one fixed function and an optional start');
-    const extra = file.statements.find(s => s !== fixed[0]);
-    if (extra) {
-        requireForm(fixed[0].name?.text !== 'start', 'duplicate start');
-        start = compileStart(extra);
+function velocityFields(assignment, body) {
+    location = assignment;
+    requireForm(ts.isBinaryExpression(assignment) && assignment.operatorToken.kind === K.EqualsToken &&
+        ts.isPropertyAccessExpression(assignment.left) && !assignment.left.questionDotToken &&
+        ts.isIdentifier(assignment.left.expression) && assignment.left.expression.text === body &&
+        assignment.left.name.text === 'velocity' && ts.isObjectLiteralExpression(assignment.right),
+        'expected body.velocity = {x, y, z}');
+    const components = new Map();
+    for (const field of assignment.right.properties) {
+        location = field;
+        requireForm(ts.isPropertyAssignment(field) && ts.isIdentifier(field.name) &&
+            ['x','y','z'].includes(field.name.text) && !components.has(field.name.text),
+            'expected unique velocity components');
+        components.set(field.name.text, field.initializer);
     }
+    requireForm(components.size === 3, 'expected x, y and z');
+    return components;
+}
+let start = '', control = '';
+if (exclusive) {
+    location = fixed[1] || file;
+    requireForm(fixed.length === 1, 'expected exactly one @judas-fixed function');
+    for (const fn of file.statements) {
+        if (fn === fixed[0]) continue;
+        location = fn;
+        requireForm(ts.isFunctionDeclaration(fn) && fn.name && fn.name.text !== fixed[0].name?.text,
+            'expected distinct start or fixedUpdate function');
+        if (fn.name.text === 'start' && !start) start = compileStart(fn);
+        else if (fn.name.text === 'fixedUpdate' && !control) {
+            control = `static Vector steer([[maybe_unused]] const Motion &motion, [[maybe_unused]] double dt) {
+${compile(fn, true, 'motion')}
+}`;
+        } else throw new Unsupported('unsupported or duplicate callback ' + fn.name.text);
+    }
+    location = fixed[0];
 }
 let standalone = '';
 if (fixed.length) {
@@ -270,12 +328,13 @@ if (fixed.length) {
         standalone = `#include "scripting/NativeFixed.h"
 namespace JudasFixed {
 ${start}
+${control}
 static double advance(std::array<Row, 2> &args) {
     [[maybe_unused]] unsigned budget=65536;
 ${code}
 }
 static constexpr unsigned char moduleBytes[] = {${[...Buffer.from(text)].join(',')}};
-static const Program program{{reinterpret_cast<const char*>(moduleBytes), sizeof(moduleBytes)}, ${body}ULL, advance, ${exclusive}${start ? ', begin' : ''}};
+static const Program program{{reinterpret_cast<const char*>(moduleBytes), sizeof(moduleBytes)}, ${body}ULL, advance, ${exclusive}${start ? ', begin' : ', nullptr'}${control ? ', steer' : ''}};
 struct Registration { Registration() { compiled = &program; } };
 static Registration registration;
 }

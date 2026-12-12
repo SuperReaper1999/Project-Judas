@@ -3,6 +3,19 @@ function start(parcel) {
     parcel.velocity = {x: 0, y: 0, z: -12};
 }
 
+// Damped steering toward the dock centreline. Preserve forward motion
+// and let physical contact with the dock stop the parcel.
+function fixedUpdate(parcel, dt) {
+    let offset = parcel.transform.position.x;
+    let sideways = parcel.velocity.x;
+    let acceleration = -9 * offset - 6 * sideways;
+    parcel.velocity = {
+        x: sideways + acceleration * dt,
+        y: parcel.velocity.y,
+        z: parcel.velocity.z
+    };
+}
+
 // @judas-fixed body=4003
 function deliveryStep(body, progress) {
     let x = body[1];

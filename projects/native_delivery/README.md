@@ -1,8 +1,8 @@
 # Native delivery
 
 A Linux export proof using the delivery function from Carnage
-with the fixed instance changes in game commit 716a31b. A parcel launched by the compiled start callback
-passes the orange checkpoint and stops at the green dock under physics.
+with the fixed instance changes in game commit 716a31b. A parcel launches six metres off-centre.
+Its fixed controller steers toward the centreline, passes the orange checkpoint and stops at the green dock under physics.
 The script owns elapsed seconds, checkpoint and completion flags, and a
 reserved fourth double. No input or collision callback drives the timer.
 This deliberately small scene has one script asset and one slot.
@@ -33,7 +33,7 @@ before building an ordinary player in the same tree.
 
 ## Recorded Linux run
 
-Engine base fa02e136, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
+Engine base 41b02446, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
 The launcher used the same PlayVulkan.sh as Carnage with the delivery
 package installed beside it. All three processes reported zero JSON
 contexts. The gate latched at tick 62.
@@ -42,13 +42,23 @@ flag. Reload restored the parcel at z = −25.199890. At tick 232 the
 parcel had stopped at z = −54 and the completion flag latched with the
 timer frozen at 3.8666668683290482. Scene reload cleared progress.
 
-Against fa02e136, all five screenshots, every script state and every
-physics row except reset frame 199 matched. That frame now exposes the
-scene velocity of zero before the new instance sets z velocity to −12.
-The proof checks the write on cold launch and reset, plus one callback
-per fresh instance and none on the restored instance.
+The first tick set lateral speed to −0.9. At save the parcel was still
+steering with x = 0.439157 and lateral speed −1.039599. The dock
+completion offset was 0.001230. All 603 harness rows and five PNGs
+matched a QuickJS replay of the same functions in a mixed player.
+The test appends an ordinary class adapter in a temporary project copy.
+The comparison covers visible motion and reported physics. The native
+state trace is checked separately against its uninterrupted control.
 
-The Release player is 67,832,344 bytes. Its
+To repeat after the native audit, use a matching mixed player and
+exporter in `MIXED_BUILD`, the printed native evidence directory in
+`RUN`, a Carnage `PlayVulkan.sh` launcher and an existing scratch directory.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 "$P/Tests/compare_mixed.py" "$MIXED_BUILD" "$RUN" "$LAUNCHER" "$SCRATCH"
+```
+
+The Release player is 67,836,576 bytes. Its
 `judas-native.map` includes these adjacent inputs (excerpt).
 
 ```text
@@ -69,11 +79,11 @@ seven screenshots, with its fixed instance enabled and disabled.
 
 | SHA-256 | Identity |
 |---|---|
-| Native player | 902d51194aeb36dc3c1cc5d00f46bda1a549b8676107764c9a5e7be56a361c2c |
-| Script | 290d5d49f3c3ed77828a8249ba1bf2ffb1321e4d8a7d2cd98f064ea0cee964ca |
-| Scene | cb65ab3bf62a79437d8a8ae62ee98754c2e18301a2b3f936bda621cab03d3d78 |
-| Mixed player | bfe536d001d5ca531bf7006d8cee4b84fd0ab1e1884a502d4ce6886d40c4a14a |
+| Native player | 92ca46c46d435e3ea7b30fb09ab5b703a322d2e6d5d286e25e34f6afd0df90fc |
+| Script | cad95ff57a08392ffc77cc07f4eb70c39c8deab42bd8e4bddef51257c3ed512f |
+| Scene | ee1fe7627101e0fd910f1a79c9cfdcd26887d87887d3c22098d31c6c75174419 |
+| Mixed player | fbdcd11d74dc7752ca8bd96f4b72eeae765006f67ff56b6e5dc06168fd67ed94 |
 
-Local evidence lives under build/carnage23/binding/delivery-fn2wte1_
+Local evidence lives under build/carnage23/steer/delivery-3tlo3pdo
 with the link audit and mixed controls in its parent directory. This is a
 fixed-clock lifecycle check. No frame-rate or human qualification is implied.
