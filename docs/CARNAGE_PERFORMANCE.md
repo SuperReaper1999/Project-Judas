@@ -565,3 +565,49 @@ simulation histories and are separate from the fixed comparison.
 Frames 389–394 on the first natural run took 19.67–21.08 ms. The earlier
 instrumented control also had a burst at 386–392 despite different poses.
 The cause remains unresolved. No sustained 60 or 120 FPS qualification.
+
+## 12 December 2026 • late Vulkan hitch follow-up
+
+The six consecutive misses at frames 389–394 remain unresolved. Replayed
+ReleaseCostPreview from c030bdf4 with the same player SHA-256 as above,
+PlayVulkan.sh → Impact.sh, tank proxies, GTX 970 driver 580.196.07, Ryzen 5
+5600, SDL X11, 1920×1080, uncapped Vulkan immediate after startup. Used
+the same real-time garage selection, drive and collapse script. All runs
+released 15 pieces. Simulation steps vary with real time. These are
+reproduction attempts rather than matched simulation comparisons.
+
+Eight 450-frame runs measured stdout intervals 120–448. Two lean and six
+traced runs sampled nvidia-smi every 100 ms. The idle launch began with
+the GPU at P5 (734 MHz graphics, 810 MHz memory). The 1,800-frame run
+measured 120–1798 with both profiler and hardware polling off. It retained
+the original inputs through frame 420 and let the scene continue. Loading
+and the final screenshot are excluded throughout.
+
+| Run | FPS | p50 / p95 / p99 / max ms | >16.67 ms | Max 380–410 ms | Steps | Peak child RSS KiB |
+|---|---:|---|---:|---:|---:|---:|
+| lean1 | 98.12 | 10.35 / 11.11 / 11.51 / 15.09 | 0 | 11.06 | 201 | 1196000 |
+| lean2 | 99.86 | 9.83 / 11.04 / 11.45 / 13.18 | 0 | 11.45 | 197 | 1191948 |
+| long | 97.53 | 10.39 / 11.09 / 11.43 / 13.77 | 0 | 11.37 | 1033 | 1191696 |
+| trace1 | 96.72 | 10.46 / 11.34 / 11.80 / 13.52 | 0 | 11.16 | 204 | 1187188 |
+| trace2 | 94.76 | 10.54 / 11.57 / 11.99 / 14.62 | 0 | 12.24 | 208 | 1171124 |
+| trace3 | 98.5 | 10.14 / 11.28 / 11.57 / 14.54 | 0 | 11.44 | 201 | 1203464 |
+| trace4 | 98.4 | 10.24 / 11.12 / 11.66 / 14.45 | 0 | 11.51 | 200 | 1203512 |
+| trace5 | 96.72 | 10.37 / 11.25 / 11.69 / 14.27 | 0 | 11.67 | 204 | 1192396 |
+| traceidle | 98.04 | 10.33 / 11.22 / 11.68 / 15.16 | 0 | 10.95 | 202 | 1191696 |
+
+Zero misses in 4,311 intervals. Across the six traces, the 186 frames
+in 380–410 peaked at 4.44 ms fixed simulation, 8.30 ms CPU play scope,
+11.22 ms GPU main camera and 0.052 ms inside queue present. These maxima
+overlap and are not necessarily simultaneous. Present excludes acquisition
+and other waits. GPU source frames and present timestamps matched the
+profile frames. There was no profiler loss or discarded simulation time
+in the inspected trace window. Lean logs do not report discarded time.
+
+The original bursts have no simultaneous GPU timestamps or clock samples.
+Clean runs cannot rule out transient contention, changes in clock speed,
+or engine work. No engine or driver setting changed. For another occurrence
+retain the last 120 profiler frames immediately after the burst, with
+presentation timestamps and clock samples. A capture ending much later
+loses this window. Local evidence in build/carnage23/hitch includes run.sh,
+live.py, long.py, inspect_frames.py, report.py, summary.py, the per-run
+inputs, timings, images, GPU samples and joined traces.
