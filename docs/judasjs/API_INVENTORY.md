@@ -541,9 +541,11 @@ Native dispatcher operations are implementation details, not additional JS APIs.
 | `world.overlap` | `overlap` | [declaration](../judas.d.ts) | [reference](entities.md) |
 | `world.project` | `projectViewport` | [declaration](../judas.d.ts) | [reference](effects-camera.md) |
 | `world.queryTags` | `queryTags` | [declaration](../judas.d.ts) | [reference](entities.md) |
+| `world.readCharacterMotion` | `readCharacterMotion` | [declaration](../judas.d.ts) | [reference](entities.md) |
 | `world.requestOrigin` | `worldOriginRequest` | [declaration](../judas.d.ts) | [reference](planetary-terrain.md) |
 | `world.resetAppearance` | `appearanceReset` | [declaration](../judas.d.ts) | [reference](materials.md) |
 | `world.setAppearance` | `appearanceSet` | [declaration](../judas.d.ts) | [reference](materials.md) |
+| `world.setCharacterVelocities` | `setCharacterVelocities` | [declaration](../judas.d.ts) | [reference](entities.md) |
 | `world.setPoses` | `setPoses` | [declaration](../judas.d.ts) | [reference](entities.md) |
 | `world.setView` | `setView` | [declaration](../judas.d.ts) | [reference](effects-camera.md) |
 | `world.spawnPrefab` | `spawn` | [declaration](../judas.d.ts) | [reference](entities.md) |

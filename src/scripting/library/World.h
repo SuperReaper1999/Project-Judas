@@ -16,6 +16,8 @@ export const signals = {
     }
 };
 export const world = {
+    readCharacterMotion: (ids, packed) => call("readCharacterMotion", ids, packed),
+    setCharacterVelocities: (ids, packed) => call("setCharacterVelocities", ids, packed),
     setPoses: (ids, packed) => call("setPoses", ids, packed),
     entity,
     queryTags: (required = [], excluded = []) => call("queryTags", required, excluded).map(entity),

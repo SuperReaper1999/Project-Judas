@@ -54,6 +54,8 @@ operations remain callable while disabled, although physics participation stops.
 | Member | Arguments / result |
 |---|---|
 | `entity(id)` | Alias above. |
+| `readCharacterMotion(ids, packed)` | Read motor positions and velocities into reusable [motion rows](#motion-rows). |
+| `setCharacterVelocities(ids, packed)` | Apply only the velocities from those rows during fixedUpdate. |
 | `setPoses(ids, packed)` | Apply world positions and rotations in order from a Float64Array. See [packed poses](#packed-poses). |
 | `queryTags(required=[], excluded=[])` | All required, no excluded project tags; sorted live Entity wrappers. Unknown tags throw. |
 | `spawnPrefab(assetID, transform)` | Partial placement defaults to identity; normal hierarchy/components, independent runtime IDs. Returns root Entity or throws; no half-valid success. |
@@ -74,6 +76,33 @@ set render masks or replace collider layers/masks on ordinary bodies. Character
 query configuration is an explicitly exposed exception, not a global setter API.
 An entity without a rigid body reports collision layer 0/mask "0"; this does not
 create a collider or describe its CharacterMotor query settings.
+
+### Motion rows
+
+Keep a BigUint64Array of 1–256 motor entity IDs and a separate Float64Array
+of six numbers per ID. Use ordinary buffers. Offset views are supported.
+Convert entity ID strings directly to BigInt to retain all 64 bits.
+
+```js
+// Allocate once when the group is created.
+const ids = BigUint64Array.from(actors, actor => BigInt(actor.id));
+const rows = new Float64Array(ids.length * 6);
+
+// In fixedUpdate, preserve vertical velocity while changing the first motor's X speed.
+world.readCharacterMotion(ids, rows);
+rows[3] = 2;
+world.setCharacterVelocities(ids, rows);
+```
+
+Rows contain position x, y, z followed by velocity x, y, z. Reads match
+entity.transform.position and character.velocity. Writes ignore positions.
+Set an ID to 0n to skip the slot without overwriting its row. Duplicate IDs
+apply in order. Resolve current entities each call. A missing motor, invalid
+buffer or invalid velocity rejects the operation before it publishes changes.
+Both operations return true on success. Individual velocity writes remain
+appropriate when later code must observe changes before the batch commits.
+The VM owns the persistent buffer storage. No pointer to a motor or view
+is retained across calls.
 
 ### Packed poses
 

@@ -23,6 +23,90 @@
 using namespace ScriptBindingValues;
 namespace ScriptBindings {
 namespace {
+// Borrow ordinary, disjoint buffers only for this synchronous operation.
+// The JS arguments root both views. No script callbacks while using the bytes.
+struct MotionView {
+    uint8_t *data = nullptr;
+    size_t count = 0;
+    void *backing = nullptr;
+
+    bool open(JSContext *c, JSValueConst value, JSTypedArrayEnum type) {
+        if (JS_GetTypedArrayType(value) != type)
+            return false;
+        size_t offset, bytes, width, capacity = 0;
+        auto buffer = JS_GetTypedArrayBuffer(c, value, &offset, &bytes, &width);
+        if (JS_IsException(buffer))
+            return false;
+        auto *base = JS_IsArrayBuffer(buffer) ? JS_GetArrayBuffer(c, &capacity, buffer) : nullptr;
+        backing = JS_VALUE_GET_PTR(buffer);
+        JS_FreeValue(c, buffer);
+        if (!base || width != 8 || offset > capacity || bytes > capacity - offset)
+            return false;
+        data = base + offset;
+        count = bytes / width;
+        return true;
+    }
+};
+
+JSValue CharacterMotion(BindingContext &context, JSValueConst ids, JSValueConst packed, bool write) {
+    auto *c = context.js;
+    if (write && !context.fixed)
+        return JS_ThrowTypeError(c, "character intent must be supplied in fixedUpdate");
+    MotionView keys, rows;
+    if (!keys.open(c, ids, JS_TYPED_ARRAY_BIG_UINT64) ||
+        !rows.open(c, packed, JS_TYPED_ARRAY_FLOAT64)) {
+        if (JS_HasException(c))
+            return JS_EXCEPTION;
+        return JS_ThrowTypeError(c, "expected ordinary BigUint64Array and Float64Array");
+    }
+    using Row = double[6];
+    if (!keys.count || keys.count > 256 || rows.count != 6 * keys.count ||
+        keys.backing == rows.backing)
+        return JS_ThrowRangeError(c, "expected 1-256 IDs and six separate doubles per ID");
+
+    auto &world = *context.world;
+    // Resolve afresh every call. Validate the whole batch before publishing.
+    std::array<CharacterMotor *, 256> motors;
+    std::array<Row, 256> snapshot;
+    for (size_t i = 0; i < keys.count; ++i) {
+        uint64_t id;
+        std::memcpy(&id, keys.data + i * sizeof(id), sizeof(id));
+        motors[i] = id ? world.RuntimeCharacter(id) : nullptr;
+        if (!id)
+            continue;
+        auto *def = world.RuntimeDefinition(id);
+        auto *motor = motors[i];
+        if (!def || !motor)
+            return JS_ThrowReferenceError(c, "missing character at row %u", unsigned(i));
+        auto &r = snapshot[i];
+        if (write) {
+            std::memcpy(r, rows.data + i * sizeof(Row), sizeof(Row));
+            for (int j = 3; j < 6; ++j)
+                if (!std::isfinite(r[j]) || std::abs(r[j]) > 1e20)
+                    return JS_ThrowTypeError(c, "invalid velocity at row %u", unsigned(i));
+        } else {
+            auto p = world.PresentedTransform(*def, 1).position;
+            if (world.NetworkClient()) {
+                EntityPhysicalState physical;
+                if (world.GetEntityState(id, physical))
+                    p = physical.position;
+            }
+            r[0] = p.x; r[1] = p.y; r[2] = p.z;
+            r[3] = motor->velocity.x; r[4] = motor->velocity.y; r[5] = motor->velocity.z;
+        }
+    }
+    for (size_t i = 0; i < keys.count; ++i) {
+        if (!motors[i])
+            continue;
+        const auto &r = snapshot[i];
+        if (write)
+            motors[i]->velocity = glm::vec3(r[3], r[4], r[5]);
+        else
+            std::memcpy(rows.data + i * sizeof(Row), r, sizeof(Row));
+    }
+    return JS_TRUE;
+}
+
 // Same position/rotation convention as entity.transform. Finish reading
 // JS properties (which can run getters) before borrowing any buffer bytes.
 JSValue SetPoses(JSContext *c, RuntimeWorld &world, JSValueConst ids, JSValueConst packed) {
@@ -733,6 +817,8 @@ JSValue HandleWorld(BindingContext &context, const std::string &op, int argc, JS
         return JS_NewString(c, std::to_string(id).c_str());
     }
 
+    if (op == "readCharacterMotion" || op == "setCharacterVelocities")
+        return CharacterMotion(context, arg(1), arg(2), op == "setCharacterVelocities");
     if (op == "setPoses")
         return SetPoses(c, world, arg(1), arg(2));
 
@@ -873,7 +959,7 @@ void RegisterWorldBindings(BindingRegistry &registry) {
                   "transform",
                   "presentedTransform",
                   "setTransform",
-                  "setPoses",
+                  "readCharacterMotion", "setCharacterVelocities", "setPoses",
                   "hasTag",
                   "addTag",
                   "removeTag",

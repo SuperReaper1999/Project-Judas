@@ -1361,3 +1361,87 @@ inputs, profiles, metrics.py, scenarios.mjs, readback.py and scale.log.
 The compiler differential suite passed on the desktop after sandbox
 Node subprocess creation returned EPERM. Script and registry checks
 passed 91/91 and 20/20. Linux automation only, no human qualification.
+
+## 2026-12-12 — Persistent steering history and packed motor bindings
+
+Judas base d2c73b4d, Carnage base 0e47dc1. The old and new scripts
+used identical Linux Release players, generated C++ and ImpactTank
+content. Previous native used per-entity object access. Packed native
+used one read and one velocity commit per crowd tick. Packed QuickJS
+used the new bindings with JUDAS_DISABLE_NATIVE_F64=1. Native i32
+remained enabled throughout.
+
+The VM owns persistent typed arrays for IDs, motion and steering history.
+The C++ bindings borrow storage during calls and resolve live motors each
+time. No external state registry or persistent pointers. Generated math
+still uses the checked scratch-copy adapter. The game now commits velocity
+after the actor loop, preserving actor order and skipping newly retired
+actors. This workload needs no intermediate velocity reads. The old SDK
+continues using per-entity motor access.
+
+| SHA-256 | Identity |
+|---|---|
+| Player | 46cc04d39b5cd670b0d4cf0db5ee74e5b1469f3c5bf99edb3b9114a649982ded |
+| Generated C++ | 112e4c38f51a54b853889e9391648092577e954ecec93a0fe319e472015d16a8 |
+| Previous script | ccf92b6e72ff39a2f8cf099308ca3df6108f4f8d565b5e5be826ae0bbcc16f03 |
+| Packed script | 83e747134bbd34583a715ce5989746165411f4fcf8a51b1852ce0b0c7eebf764 |
+| Scene | 79372847e1939703dffe0997302b98d05af9778f1e350ee5f174582d91284500 |
+
+Same 12-actor drive and windows as above. Ryzen 5 5600, GTX 970
+580.196.07, X11 Vulkan 1920×1080 uncapped with VSync off. Fixed
+replays used previous native, packed native, packed QuickJS, then
+reverse order, then the first order again. Depth four, individual
+script attribution off. Times in µs include input and output work.
+Scopes overlap.
+
+All nine runs matched 271 telemetry rows and 26 script events. Frame
+IDs 154–271 matched on pose counts (146 over 93 ticks), contacts,
+sweeps, CCD events and geometry, with one step per frame and zero
+discarded time and profiler loss. Each mode has 354 samples.
+
+| Scope | Mean | p50 | p95 | p99 | Max |
+|---|---:|---:|---:|---:|---:|
+| Previous native fixedUpdate | 359.674 | 343.173 | 403.571 | 490.154 | 1958.594 |
+| Previous native simulation | 1861.467 | 2018.26 | 3886.098 | 4906.331 | 9211.168 |
+| Previous native crowd | 212.875 | 206.319 | 266.613 | 284.006 | 336.815 |
+| Packed QuickJS fixedUpdate | 254.515 | 239.967 | 312.469 | 333.499 | 1963.532 |
+| Packed QuickJS simulation | 1761.508 | 1903.239 | 3805.886 | 4780.253 | 9783.628 |
+| Packed QuickJS crowd | 107.544 | 98.296 | 178.497 | 187.724 | 192.323 |
+| Packed native fixedUpdate | 225.832 | 216.459 | 265.772 | 282.703 | 1868.133 |
+| Packed native simulation | 1715.751 | 1892.834 | 3708.372 | 4768.181 | 8994.74 |
+| Packed native crowd | 77.888 | 71.841 | 129.374 | 139.172 | 179.278 |
+
+The complete crowd mean fell 63.4% against previous native. With the
+same packed API, native reduced crowd time 27.6% and fixedUpdate time
+11.3% against QuickJS. This comparison includes both steering and
+animation. The combined change reduced mean simulation time 7.8%
+versus previous native. This does not predict GPU-bound frame gains.
+
+Unprofiled PlayVulkan.sh, natural-clock intervals 120–448 in ms. Startup
+excluded. Both modes ran compiled steering and animation. Lean telemetry
+omits discarded time. Frame medians missed 8.33 ms and the packed runs
+straddled the previous p99. No consistent improvement in frame time.
+
+| Native path | p50 | p95 | p99 | Max | Release frame / ms | Steps | RSS KiB | >16.67 |
+|---|---:|---:|---:|---:|---|---:|---:|---:|
+| Previous 1 | 8.823 | 9.901 | 10.241 | 12.184 | 211 / 12.184 | 177 | 1198272 | 0 |
+| Packed 1 | 8.728 | 9.892 | 10.188 | 12.607 | 211 / 12.607 | 176 | 1199428 | 0 |
+| Packed 2 | 9.321 | 10.047 | 10.452 | 11.628 | 211 / 11.628 | 183 | 1197692 | 0 |
+| Previous 2 | 8.907 | 9.942 | 10.237 | 11.755 | 211 / 11.755 | 179 | 1176600 | 0 |
+
+Both packed fixed 450-frame launcher runs matched all telemetry, 29
+events and seven PNGs against the historical reference. Native executed
+437 steering and 593 pose calls, versus zero f64 calls with the switch
+disabled. The local Node comparison covered 512 four-tick scenarios
+with mocked motor and raycast inputs, through both binding paths.
+
+Separate instrumented project runs matched 5,244 actor records over 437
+ticks against the previous script, including positions, velocities,
+heading, phase, dodge, following, visibility, moving and retirement.
+The installed SDK fallback matched 450 telemetry rows and 29 events
+via Impact.sh. Standard drive, impact and rescue checks passed.
+Presentation and motor validation, 91 script checks and 20 registry
+checks passed. Automated Linux checks only. Human testing, networking
+and other platforms remain unverified. Local evidence is under
+build/carnage23/motion including hashes, inputs, metrics.py, profiles,
+screenshots, readback.py, scenarios.mjs and launcher logs.

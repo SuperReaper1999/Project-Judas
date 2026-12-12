@@ -38,6 +38,37 @@ export default class {
     constructor({entity}) { this.entity = entity; this.state = {calls: 0}; }
     fixedUpdate() {
         this.entity.character.velocity = {x: 3, y: 0, z: 0};
+        const ids = new BigUint64Array([2n, 1n, 0n, 1n]).subarray(1);
+        const buf = new Float64Array(20).fill(99);
+        const motion = buf.subarray(1, 19);
+        const rejects = fn => { try { fn(); } catch { return true; } return false; };
+        world.readCharacterMotion(ids, motion);
+        if (motion[0] !== this.entity.transform.position.x || motion[3] !== 3 ||
+            motion[15] !== 3 || motion[6] !== 99 || buf[0] !== 99 || buf[19] !== 99)
+            throw Error('motion read, hole or offset mismatch');
+        motion[3] = 7;
+        ids[2] = 2n;
+        if (!rejects(() => world.readCharacterMotion(ids, motion)) || motion[3] !== 7 ||
+            !rejects(() => world.setCharacterVelocities(ids, motion)))
+            throw Error('missing motor partially published');
+        ids[2] = 1n;
+        motion[16] = Infinity;
+        const shared = new ArrayBuffer(56);
+        if (!rejects(() => world.setCharacterVelocities(ids, motion)) ||
+            !rejects(() => world.readCharacterMotion(ids, motion.subarray(1))) ||
+            !rejects(() => world.readCharacterMotion(ids, new Float32Array(18))) ||
+            !rejects(() => world.readCharacterMotion(new BigUint64Array(257), new Float64Array(1542))) ||
+            !rejects(() => world.readCharacterMotion(new BigUint64Array(shared,0,1), new Float64Array(shared,8))) ||
+            this.entity.character.velocity.x !== 3)
+            throw Error('motion validation failed');
+        motion[16] = 0;
+        world.setCharacterVelocities(ids, motion);
+        if (this.entity.character.velocity.x !== 3) throw Error('duplicate row ordering');
+        motion[15] = 4;
+        world.setCharacterVelocities(ids, motion);
+        if (this.entity.character.velocity.x !== 4) throw Error('velocity not committed');
+        motion[15] = 3;
+        world.setCharacterVelocities(ids, motion);
         this.entity.character.orient({x: 0, y: .70710678, z: 0, w: .70710678});
     }
     update() {
@@ -59,6 +90,10 @@ export default class {
         try { this.entity.character.velocity = {x: 0, y: 0, z: 0}; }
         catch { rejected = true; }
         if (!rejected) throw Error('presentation must reject motor velocity intent');
+        rejected = false;
+        try { world.setCharacterVelocities(new BigUint64Array([1n]), new Float64Array(6)); }
+        catch { rejected = true; }
+        if (!rejected) throw Error('presentation must reject packed motor intent');
         world.entity('2').transform = pose;
         world.setView(pose, 70);
     }

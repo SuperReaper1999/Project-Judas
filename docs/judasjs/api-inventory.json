@@ -2145,6 +2145,11 @@
       "maximum": 2
     },
     {
+      "symbol": "world.readCharacterMotion",
+      "minimum": 2,
+      "maximum": 2
+    },
+    {
       "symbol": "world.requestOrigin",
       "minimum": 1,
       "maximum": 1
@@ -2158,6 +2163,11 @@
       "symbol": "world.setAppearance",
       "minimum": 1,
       "maximum": 1
+    },
+    {
+      "symbol": "world.setCharacterVelocities",
+      "minimum": 2,
+      "maximum": 2
     },
     {
       "symbol": "world.setPoses",
@@ -7908,6 +7918,17 @@
       "reference": "docs/judasjs/entities.md"
     },
     {
+      "symbol": "world.readCharacterMotion",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "readCharacterMotion"
+      ],
+      "type": "docs/judas.d.ts:world.readCharacterMotion",
+      "reference": "docs/judasjs/entities.md"
+    },
+    {
       "symbol": "world.requestOrigin",
       "kinds": [
         "call"
@@ -7939,6 +7960,17 @@
       ],
       "type": "docs/judas.d.ts:world.setAppearance",
       "reference": "docs/judasjs/materials.md"
+    },
+    {
+      "symbol": "world.setCharacterVelocities",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "setCharacterVelocities"
+      ],
+      "type": "docs/judas.d.ts:world.setCharacterVelocities",
+      "reference": "docs/judasjs/entities.md"
     },
     {
       "symbol": "world.setPoses",
@@ -8276,6 +8308,7 @@
     "ragdollMode",
     "ragdollPhysicalConfigure",
     "ragdollPhysicalState",
+    "readCharacterMotion",
     "regionActivate",
     "regionAdopt",
     "regionInterest",
@@ -8320,6 +8353,7 @@
     "sessionGet",
     "sessionSet",
     "setAngularVelocity",
+    "setCharacterVelocities",
     "setPointerCapture",
     "setPoses",
     "setTiltEnabled",
