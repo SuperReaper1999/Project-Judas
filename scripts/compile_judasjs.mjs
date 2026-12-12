@@ -58,6 +58,7 @@ function member(node, name) {
 
 function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) {
     const file = fn.getSourceFile();
+    const fieldPath = node => layout?.temporary?.(node) ?? statePath(node);
     const trigger = id === 'onTriggerEnter';
     const frame = trigger || id === 'update' || id === 'presentationUpdate';
     requireForm(fn.name && fn.body && (!fn.modifiers || helperName || id === 'buffers') && !fn.asteriskToken &&
@@ -165,7 +166,7 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
             const ref = mathValue(e.expression,scope);
             if (ref?.type === 'EntityRef') return {type:'bool',id:ref.id + '.valid()'};
         }
-        if (layout.booleans.has(statePath(e)))
+        if (layout.booleans.has(fieldPath(e)))
             return {type:'bool',id:'(state.get(' + fieldIndex(e) + ') != 0)'};
         if (ts.isConditionalExpression(e)) {
             const yes = mathValue(e.whenTrue,scope), no = mathValue(e.whenFalse,scope);
@@ -302,7 +303,7 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
                 }
                 if (expected === 'double&') {
                     location = a;
-                    const prefix = statePath(a);
+                    const prefix = fieldPath(a);
                     const key = prefix ? prefix + '.' + target.fields[i] : target.fields[i];
                     requireForm(prefix !== null && layout.fields.has(key) && !layout.booleans.has(key),
                         'expected instance state with numeric field ' + target.fields[i]);
@@ -420,7 +421,7 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
             requireForm(record?.numeric?.has(e.name.text),'expected numeric module field');
             return record.data + '.field(' + stringView(e.name.text) + ').number()';
         }
-        if (layout && statePath(e))
+        if (layout && fieldPath(e))
             return 'state.get(' + fieldIndex(e) + ')';
         if ((layout || id === 'motion') && ts.isPropertyAccessExpression(e)) {
             const path = [];
@@ -496,7 +497,7 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
                 ts.isIdentifier(other.expression) && arrays.has(other.expression.text))
                 return 'queries(motion).body2D(motion.other).require().lockRotation';
         }
-        if (layout && layout.booleans.has(statePath(e))) return mathValue(e,scope).id;
+        if (layout && layout.booleans.has(fieldPath(e))) return mathValue(e,scope).id;
         if (layout && ts.isPrefixUnaryExpression(e) && e.operator === K.ExclamationToken)
             return '!(' + condition(e.operand,scope) + ')';
         if (layout && (ts.isIdentifier(e) || isSpatial(e) ||
@@ -693,9 +694,9 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
     let wroteVelocity = false;
     function fieldIndex(node) {
         location = node;
-        requireForm(layout.fields.has(statePath(node)),
+        requireForm(layout.fields.has(fieldPath(node)),
             'expected a declared numeric state field');
-        return layout.fields.get(statePath(node));
+        return layout.fields.get(fieldPath(node));
     }
     function rigidPose(e,scope) {
         const fields = objectFields(e);
@@ -803,9 +804,9 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
                     ts.isPropertyAccessExpression(e.left) && !e.left.questionDotToken &&
                     e.left.name.text === 'renderVisible' && member(e.left.expression,layout.entity)) {
                     lines.push('queries(motion).setVisible(motion.owner, ' + condition(e.right,scope) + ');');
-                } else if (layout && ts.isPostfixUnaryExpression(e) && e.operator === K.PlusPlusToken && statePath(e.operand)) {
+                } else if (layout && ts.isPostfixUnaryExpression(e) && e.operator === K.PlusPlusToken && fieldPath(e.operand)) {
                     const index = fieldIndex(e.operand);
-                    requireForm(!layout.booleans.has(statePath(e.operand)), 'expected numeric state increment');
+                    requireForm(!layout.booleans.has(fieldPath(e.operand)), 'expected numeric state increment');
                     lines.push('state.set(' + index + ', state.get(' + index + ') + 1.0);');
                 } else if (layout && ts.isBinaryExpression(e) && ts.isIdentifier(e.left) && updates.has(e.operatorToken.kind)) {
                     lines.push(assignLocal(e,scope));
@@ -814,9 +815,9 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
                     lines.push(buffer(e.left.expression,scope) + '.set(' + value(e.left.argumentExpression,scope) +
                         ', ' + value(e.right,scope) + ');');
                 } else if (layout && ts.isBinaryExpression(e) &&
-                    [K.EqualsToken,K.PlusEqualsToken,K.MinusEqualsToken,K.AsteriskEqualsToken].includes(e.operatorToken.kind) && statePath(e.left)) {
+                    [K.EqualsToken,K.PlusEqualsToken,K.MinusEqualsToken,K.AsteriskEqualsToken].includes(e.operatorToken.kind) && fieldPath(e.left)) {
                     const index = fieldIndex(e.left);
-                    if (layout.booleans.has(statePath(e.left))) {
+                    if (layout.booleans.has(fieldPath(e.left))) {
                         requireForm(e.operatorToken.kind === K.EqualsToken, 'expected boolean assignment');
                         lines.push('state.set(' + index + ', ' + condition(e.right,scope) + ' ? 1.0 : 0.0);');
                         continue;
@@ -1624,6 +1625,9 @@ function compileClass(cls, project = null, derived = null) {
     const frameUI = cls.members.some(m => ts.isMethodDeclaration(m) && m.name.text === 'update' && accessesUI(m));
     const withUI = frameUI || cls.members.some(m => ts.isMethodDeclaration(m) && ts.isIdentifier(m.name) &&
         ['uiUpdate','onUI'].includes(m.name.text));
+    const temporary = new Map();
+    layout.temporary = node => ts.isPropertyAccessExpression(node) && !node.questionDotToken &&
+        node.expression.kind === K.ThisKeyword && temporary.has(node.name.text) ? '@' + node.name.text : null;
     layout.documents = new Map();
     layout.booleans = new Set();
     layout.requests = new Set();
@@ -1652,8 +1656,7 @@ function compileClass(cls, project = null, derived = null) {
     const bindings = stateOnly ? [] : layout.schema ? ['entity','properties'] : ['entity'];
     requireForm((stateOnly || (ctor?.parameters.length === 1 && !param.initializer && !param.dotDotDotToken &&
         ts.isObjectBindingPattern(param.name) && param.name.elements.length === bindings.length &&
-        param.name.elements.map(e => e.getText(file)).sort().join() === bindings.join())) &&
-        (withUI || ctor.body.statements.length === bindings.length + 1),
+        param.name.elements.map(e => e.getText(file)).sort().join() === bindings.join())),
         'expected constructor binding entity, declared properties and state');
     const initial = [];
     for (const statement of ctor.body.statements) {
@@ -1665,7 +1668,7 @@ function compileClass(cls, project = null, derived = null) {
         const key = e.left.name.text;
         requireForm(!['__proto__','constructor','start','restore','fixedUpdate'].includes(key),
             'reserved instance field');
-        requireForm(!methods.has(key) && !layout.documents.has(key) && key !== layout.entity &&
+        requireForm(!methods.has(key) && !temporary.has(key) && !layout.documents.has(key) && key !== layout.entity &&
             key !== layout.binding, 'duplicate or shadowed instance member');
         if (withUI && key !== 'state' && e.right.kind === K.NullKeyword) {
             requireForm(layout.documents.size < 8, 'too many UI document fields');
@@ -1674,6 +1677,14 @@ function compileClass(cls, project = null, derived = null) {
             requireForm(!layout.hasState, 'duplicate state initializer');
             layout.hasState = true;
             stateFields(e.right, layout, initial);
+        } else if (ts.isNumericLiteral(e.right) || ts.isPrefixUnaryExpression(e.right) ||
+                   [K.TrueKeyword,K.FalseKeyword].includes(e.right.kind)) {
+            const flag = [K.TrueKeyword,K.FalseKeyword].includes(e.right.kind);
+            temporary.set(key, flag ? Number(e.right.kind === K.TrueKeyword) : numberLiteral(e.right));
+            // Saved fields grow from the front. Scratch values grow from the
+            // back so later derived state cannot change their generated indices.
+            layout.fields.set('@' + key,16-temporary.size);
+            if (flag) layout.booleans.add('@' + key);
         } else {
             requireForm(ts.isIdentifier(e.right) && bindings.includes(e.right.text) &&
                 layout.entity !== key && layout.binding !== key, 'expected unique constructor binding');
@@ -1699,6 +1710,7 @@ function compileClass(cls, project = null, derived = null) {
     if (destroy) uiMethods.delete('destroy');
     requireForm(!layout.requests.size || (!methods.has('presentationUpdate') &&
         (!methods.has('update') || frameUI)), 'nullable requests require UI-only frame callbacks');
+    layout.standardMath = !usesCustomMath(file);
     const uiCode = withUI ? lowerUI(ts, uiMethods, layout, stringView, (node, valid, message) => {
         location = node;
         requireForm(valid, message);
@@ -1775,6 +1787,13 @@ function compileClass(cls, project = null, derived = null) {
         requireForm(!child.writesVelocity,'derived velocity assignment is unsupported');
         layout.readsVelocity ||= child.readsVelocity;
     }
+    const savedWidth = Math.max(4, initial.length);
+    location = ctor;
+    requireForm(savedWidth + temporary.size <= 16, 'saved and temporary fields exceed 16 slots');
+    if (temporary.size) {
+        while (initial.length < 16-temporary.size) initial.push(0);
+        initial.push(...[...temporary.values()].reverse());
+    }
     const props = [...layout.props].map(([name, prop]) =>
         '{"' + name + '",' + prop.value + ',' + prop.boolean + '}');
     const imported = project ? [] : deps.map((d,i) => 'static constexpr unsigned char dep' + i +
@@ -1801,7 +1820,7 @@ static Vector update([[maybe_unused]] State &state, [[maybe_unused]] State &prop
 ${derived ? '([&]() -> Vector {\n' + step + '\n})();\n' + extension : step}
 }
 static const Program program{source, 0, nullptr, true, ${begin ? 'begin' : 'nullptr'},
-                             nullptr, State{{${initial.join(',')}}}, update, ${Math.max(4, initial.length)},
+                             nullptr, State{{${initial.join(',')}}}, update, ${savedWidth},
                              ${props.length ? 'schema' : 'nullptr'}, ${props.length},
                              ${modules.length ? 'manifest' : 'nullptr'}, ${modules.length}
                              ${receiver ? ', nullptr, ' + channel + ', receive, ' + restored : ', nullptr, {}, nullptr, {}'},

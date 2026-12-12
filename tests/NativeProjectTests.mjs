@@ -102,7 +102,18 @@ int main() {
         clocks.runFrame(p.frame,Motion{},.25);
         clocks.runFrame(p.present,Motion{},.5);
         assert(clocks.snapshot()[1] == .25 && clocks.snapshot()[2] == .5);
-        assert(clocks.count() == 0);
+        assert(clocks.count() == 0 && p.width == 5);
+        Instance other(p,43);
+        Motion motion{};
+        assert(clocks.tick(.25,0,0,0,nullptr,&motion));
+        assert(clocks.tick(.25,0,0,0,nullptr,&motion));
+        assert(other.tick(.25,0,0,0,nullptr,&motion));
+        assert(clocks.snapshot()[3] == 2.5 && other.snapshot()[3] == 2.25);
+        State saved{clocks.snapshot()};
+        clocks.restore(saved,2);
+        assert(clocks.tick(.25,0,0,0,nullptr,&motion));
+        assert(clocks.snapshot()[3] == 2.25 && clocks.snapshot()[1] == .25);
+        assert(roundedText(-2.5) == "-2" && roundedText(2.5) == "3");
     }
     Saves saves;
     Instance controller(*entryFor("823616ac3fbf8597e420788b0a9dbff8"), 4700);
@@ -197,11 +208,18 @@ int main() {
     events(true);
     const status = path.join(assets,'menu-status.js');
     const text = fs.readFileSync(status,'utf8');
-    const mixed = text.replace("import {ui}", "import {ui,world}").replace('    fixedUpdate()', `
+    const mixed = text.replace("import {ui}", "import {ui,world}")
+        .replace("this.state =", "this.immersion = 2; this.dry = true; this.state =")
+        .replace("this.state.fixed = this.state.fixed + 1;", "this.immersion += dt; this.dry = false; this.state.fixed = this.immersion;")
+        .replace("fixedUpdate()", "fixedUpdate(dt)")
+        .replace("uiUpdate(dt) {", "start() { this.hud = ui.get('grove_pause'); } uiUpdate(dt) {")
+        .replace("const doc = ui.get('grove_pause');", "const doc = this.hud;")
+        .replace("'Delivery paused'", "`Swimming immersion: ${Math.round(this.immersion*100)}%`")
+        .replace('    fixedUpdate(dt)', `
     update(dt) { this.state.paused += dt; }
     presentationUpdate(dt) { this.state.resumes += dt; }
     destroy() { world.clearView(); }
-    fixedUpdate()`);
+    fixedUpdate(dt)`);
     fs.writeFileSync(status,mixed);
     compile();
     events(true,false,true);
@@ -209,6 +227,12 @@ int main() {
     assert.throws(compile,/expected destroy/);
     fs.writeFileSync(status,mixed.replace('this.state.paused += dt;', 'this.presentationUpdate(dt);'));
     assert.throws(compile,/menu-status.js:.*native-only:/);
+    for (const bad of ['this.immersion = 2; this.immersion = 3;', 'this.update = 1;',
+        'this.immersion = 2; this.dry = 1;', 'this.immersion = 2; ' +
+        Array.from({length:10},(_,i) => 'this.v'+i+' = 0;').join(' ')]) {
+        fs.writeFileSync(status,mixed.replace('this.immersion = 2;',bad));
+        assert.throws(compile,/menu-status.js:.*native-only:/);
+    }
     fs.writeFileSync(status,text);
     fs.writeFileSync(controls,originalControls.replace("saves.save('traversal')",
         "saves.save('traversal',{name:'Motion Studio',metadata:{level:2,flags:[true,null]}})"));

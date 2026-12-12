@@ -220,6 +220,13 @@ unsupported forms at the source location.
   and finite literal initializers. Each slot gets its
   own copy. A class that only initializes state can use `constructor()`
   without binding an entity or declaring properties.
+- A constructor can also assign temporary numbers and booleans directly
+  to the instance, for example `this.immersion = 0`. Fixed, frame and UI
+  callbacks on that instance share the value. Only `this.state` persists.
+  Restoring a save reinstates constructor defaults for temporary fields,
+  including when the same machine is reused. The 16 slots include both
+  kinds of fields, with at least four reserved for the saved row. Text,
+  objects and entity handles are outside this numeric profile.
 - Optional `start()` sets a literal velocity on the owner. Fresh instances
   run it once. Restored instances retain saved motion and state.
 - `fixedUpdate(dt)` or `fixedUpdate()` can update numeric state and shared
@@ -562,11 +569,14 @@ In the interactive player, the world starts or restores a slot once, calls
 `uiUpdate(dt)` before input routing, then broadcasts each queued `onUI(event)`
 in event order to live slots in script order. Gameplay fixed callbacks can
 run zero or more times per outer frame. Modal pause leaves UI updates live.
+UI labels can interpolate rounded numeric values such as
+`Math.round(this.immersion * 100)` in a template string.
 Retiring a slot calls its UI `destroy()`. Reacquire documents in restore.
 Only instance state is saved. Handles are local to the current scene.
 
 The UI subset accepts named imports, literal `ui.get` lookups in const locals
-or up to eight null-initialized instance fields, document visible/enabled/modal
+or up to eight instance fields initialized to null or first bound in
+`start()`, document visible/enabled/modal
 flags, focus, literal element text assignments, `input.pressed` using frame input,
 pointer capture writes, `scenes.reload()` and `ui.quit()`. Use strict comparisons
 against literal event document, element or type names. UI helpers take zero

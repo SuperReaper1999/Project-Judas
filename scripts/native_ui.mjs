@@ -10,8 +10,8 @@ export function lowerUI(ts, methods, layout, literal, check) {
     const prop = e => ts.isPropertyAccessExpression(e) && !e.questionDotToken;
     const self = e => prop(e) && e.expression.kind === K.ThisKeyword;
     const service = (e,key) => ts.isIdentifier(e) && layout.imports.get(e.text)?.[key] === true;
-    const state = e => prop(e) && self(e.expression) && e.expression.name.text === 'state' &&
-        layout.fields.has(e.name.text) ? e.name.text : null;
+    const state = e => layout.temporary(e) ?? (prop(e) && self(e.expression) && e.expression.name.text === 'state' &&
+        layout.fields.has(e.name.text) ? e.name.text : null);
     const called = new Set(), active = new Set();
     let serial = 0;
 
@@ -44,6 +44,19 @@ export function lowerUI(ts, methods, layout, literal, check) {
             return 'ui.status(' + token(e.arguments[0]) + ')';
         }
         function text(e) {
+            if (ts.isTemplateExpression(e)) {
+                const parts = ['std::string(' + literal(e.head.text) + ')'];
+                for (const span of e.templateSpans) {
+                    const call = span.expression;
+                    check(call,layout.standardMath && ts.isCallExpression(call) && !call.questionDotToken &&
+                        prop(call.expression) && ts.isIdentifier(call.expression.expression) &&
+                        call.expression.expression.text === 'Math' && call.expression.name.text === 'round' &&
+                        call.arguments.length === 1, 'expected Math.round numeric UI interpolation');
+                    parts.push('roundedText(' + numeric(call.arguments[0]) + ')',
+                        'std::string(' + literal(span.literal.text) + ')');
+                }
+                return '(' + parts.join(' + ') + ')';
+            }
             if (state(e) && !layout.booleans.has(state(e)) && !layout.requests.has(state(e)))
                 return 'integerText(' + token(e) + ')';
             const counter = counterRead(ts,e,layout,check,literal);
@@ -79,6 +92,8 @@ export function lowerUI(ts, methods, layout, literal, check) {
             if (ts.isNumericLiteral(e) && Number.isFinite(Number(e.text))) return Number(e.text).toExponential();
             if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.PlusToken)
                 return '(' + numeric(e.left) + ' + ' + numeric(e.right) + ')';
+            if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.AsteriskToken)
+                return '(' + numeric(e.left) + ' * ' + numeric(e.right) + ')';
             check(e,false,'expected numeric UI state or frame delta');
         }
         function condition(e) {
@@ -112,7 +127,7 @@ export function lowerUI(ts, methods, layout, literal, check) {
         }
         function expression(e) {
             if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken && prop(e.left)) {
-                const l = e.left, r = e.right, key = l.name.text;
+                const l = e.left, r = e.right, key = state(l) ?? l.name.text;
                 if (state(l) && !layout.booleans.has(key) && saveCall(r))
                     return 'state.set(' + layout.fields.get(key) + ', ' + saveRequest(ts,r,literal,check) + ');';
                 if (state(l) && layout.requests.has(key)) {
@@ -121,6 +136,14 @@ export function lowerUI(ts, methods, layout, literal, check) {
                 }
                 if (state(l)) return 'state.set(' + layout.fields.get(key) + ', ' +
                     (layout.booleans.has(key) ? condition(r) : numeric(r)) + ');';
+                if (name === 'start' && self(l) && !layout.documents.has(key) &&
+                    ts.isCallExpression(r) && prop(r.expression) && service(r.expression.expression,'ui') &&
+                    r.expression.name.text === 'get') {
+                    check(l, layout.documents.size < 8 && key !== 'state' && key !== layout.entity &&
+                        key !== layout.binding && !methods.has(key) && !['constructor','__proto__'].includes(key),
+                        'invalid UI document field');
+                    layout.documents.set(key, layout.documents.size);
+                }
                 if (self(l) && layout.documents.has(key)) return doc(l) + ' = ' + doc(r) + ';';
                 if (service(l.expression,'input') && key === 'pointerCapture') return 'ui.capture(' + condition(r) + ');';
                 if (flags.has(key)) return 'ui.set(' + doc(l.expression) + ', DocumentFlag::' + flags.get(key) + ', ' + condition(r) + ');';

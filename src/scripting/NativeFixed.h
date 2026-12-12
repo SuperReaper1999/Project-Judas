@@ -20,6 +20,11 @@ inline std::string integerText(double value) {
     if (std::abs(finiteValue(value)) > 9007199254740991. || std::trunc(value) != value) throw Retry{};
     return std::to_string(static_cast<int64_t>(value));
 }
+inline std::string roundedText(double value) {
+    // JavaScript rounds ties toward positive infinity, including negative halves.
+    const double lower = std::floor(finiteValue(value));
+    return integerText(value - lower >= .5 ? lower + 1 : lower);
+}
 template <size_t N> struct NumericRow {
     std::array<double, N> values{};
     double size() const { return double(values.size()); }
@@ -221,6 +226,10 @@ class Instance {
         started = true; // Physics already contains the saved velocity.
         channel = program.restoredSubscription;
         state = saved;
+        // Only the prefix is serialized. Restore constructor defaults for
+        // per-instance fields even when reusing a live machine.
+        for (size_t i = program.width; i < state.values.size(); ++i)
+            state.values[i] = program.initial.values[i];
         ticks = count;
         if (trace && !program.collision) {
             if (project) std::fprintf(stderr, "body=%llu ", (unsigned long long)body());
