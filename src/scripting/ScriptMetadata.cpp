@@ -14,6 +14,14 @@ bool ScriptSystem::ValidateJson(const std::string &text, std::string &error, boo
         error = "JSON exceeds 64KiB";
         return false;
     }
+    if (JudasFixed::only()) {
+        auto parsed = nlohmann::json::parse(text, nullptr, false);
+        if (parsed.is_discarded() || (requireObject && !parsed.is_object())) {
+            error = "invalid native JSON";
+            return false;
+        }
+        return true;
+    }
     auto &vm = PropertyVM();
     vm.polls = 0;
     auto value = JS_ParseJSON(vm.ctx, text.data(), text.size(), "JSON");
@@ -154,7 +162,6 @@ std::string ScriptSystem::WriteProperties(const std::vector<ScriptProperty> &val
 }
 bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &scene,
                                      std::string &digest, std::string &error, bool strict) {
-    Impl vm(nullptr, &assets);
     std::set<std::string> roots;
     std::map<std::string, std::string> sources;
     for (const auto &object : scene.Objects())
@@ -172,14 +179,32 @@ bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &s
             }
             roots.insert(record->relativePath);
         }
-    for (const auto &root : roots) {
-        vm.polls = 0;
-        auto *module = vm.Module(root);
-        if (!module || JS_ResolveModule(vm.ctx, JS_MKPTR(JS_TAG_MODULE, module)) < 0) {
-            error = root + ": " + Exception(vm.ctx);
-            if (strict)
-                return false;
-            break;
+    if (JudasFixed::only()) {
+        if (!JudasFixed::compiled || !JudasFixed::compiled->standalone ||
+            std::getenv("JUDAS_DISABLE_FIXED") || std::getenv("JUDAS_DISABLE_NATIVE_JS")) {
+            error = "native-only: missing or disabled standalone program";
+            return false;
+        }
+        for (const auto &object : scene.Objects())
+            for (const auto &slot : object.scripts) {
+                const auto *record = assets.Find(slot.asset);
+                if (!record || record->missing || record->type != AssetType::Script ||
+                    slot.properties != "{}") {
+                    error = "native-only: invalid slot or unsupported properties";
+                    return false;
+                }
+            }
+    } else {
+        Impl vm(nullptr, &assets);
+        for (const auto &root : roots) {
+            vm.polls = 0;
+            auto *module = vm.Module(root);
+            if (!module || JS_ResolveModule(vm.ctx, JS_MKPTR(JS_TAG_MODULE, module)) < 0) {
+                error = root + ": " + Exception(vm.ctx);
+                if (strict)
+                    return false;
+                break;
+            }
         }
     }
     // Strict project-code compatibility also covers scripts loaded by future
@@ -189,6 +214,10 @@ bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &s
         if (entry.second.type == AssetType::Script) {
             const auto &record = entry.second;
             if (record.missing) {
+                if (JudasFixed::only()) {
+                    error = "native-only: missing script " + record.id;
+                    return false;
+                }
                 sources[record.id] = "MISSING";
                 continue;
             }
@@ -196,6 +225,10 @@ bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &s
             std::ostringstream data;
             data << file.rdbuf();
             sources[record.id] = data.str();
+            if (JudasFixed::only() && (!file || sources[record.id] != JudasFixed::compiled->source)) {
+                error = "native-only: source outside compiled manifest: " + record.relativePath;
+                return false;
+            }
         }
     std::string bytes = "Judas.ScriptSources.1";
     for (const auto &entry : sources) {
@@ -235,6 +268,7 @@ void PropertyReferences(JSContext *c, JSValueConst object,
 } // namespace
 std::vector<SceneObjectId> ScriptSystem::PropertyEntities(const std::string &values) {
     ++metadataReferenceInspections;
+    if (JudasFixed::only() && values == "{}") return {};
     auto &vm = PropertyVM();
     auto o = JS_ParseJSON(vm.ctx, values.data(), values.size(), "properties");
     std::vector<SceneObjectId> result;

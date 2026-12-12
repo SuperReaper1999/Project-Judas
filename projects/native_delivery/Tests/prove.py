@@ -1,0 +1,67 @@
+"""Run an exported player in three separate processes, with isolated saves."""
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("launcher", type=Path, help="Absolute or relative player or launcher")
+parser.add_argument("output", type=Path, help="Parent for a new evidence directory")
+args = parser.parse_args()
+launcher = args.launcher.resolve(strict=True)
+tests = Path(__file__).resolve().parent
+args.output.mkdir(parents=True, exist_ok=True)
+root = Path(tempfile.mkdtemp(prefix="delivery-", dir=args.output.resolve()))
+print(root, flush=True)
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def run(name, script, shots):
+    route = root / (name + ".txt")
+    route.write_text(script + "".join(
+        f"\nSCREENSHOT {i} {root}/{name}-{i}.png" for i in shots) + "\n")
+    env = dict(os.environ, JUDAS_TEST_SCRIPT=str(route), JUDAS_WINDOW_SIZE="1280x720",
+               JUDAS_NATIVE_ONLY="1", JUDAS_FORBID_QUICKJS="1", JUDAS_TRACE_FIXED="1",
+               JUDAS_METADATA_TRACE="1", XDG_DATA_HOME=str(root / "data"))
+    log = root / (name + ".log")
+    trace = root / (name + ".trace")
+    with log.open("w") as out, trace.open("w") as err:
+        subprocess.run([launcher], cwd=launcher.parent, env=env, stdout=out,
+                       stderr=err, timeout=120, check=True)
+    lines = log.read_text().splitlines()
+    require(any("JSON-contexts=0" in line for line in lines), "metadata VM created")
+    rows = [line.split(",") for line in lines if line.split(",")[0].isdigit()]
+    # Ignore the application frame counter and synthetic clock after a restart.
+    physics = [row[2:14] for row in rows]
+    states = []
+    for line in trace.read_text().splitlines():
+        match = re.fullmatch(r"NativeFixed (tick=|restored ticks=)(\d+) state=(.+)", line)
+        if match:
+            states.append((int(match[2]), tuple(map(float, match[3].split(",")))))
+    return physics, states
+
+
+save, a = run("save", (tests / "save.txt").read_text(), [5, 75])
+require(len(a) == 86 and a[-1][1][1:3] == (1, 0), "expected checkpoint before save")
+require(len(list((root / "data").rglob("test-delivery.save"))) == 1, "missing disk save")
+load, b = run("load", (tests / "load.txt").read_text(), [20, 190, 215])
+control, c = run("control", "FRAMES 285\nFRAME_SECONDS 0.016666667\nENTITY 4003\n", [])
+require(len(c) == 285 and len(b) == 233, "unexpected lifecycle length")
+require(b[0] == a[0] and b[1] == a[-1], "cold start or restored state mismatch")
+require(a + b[2:201] == c, "state diverged from uninterrupted delivery")
+require(save + load[1:199] == control[:284], "physics divergence")
+require(load[0] == save[-1], "restored parcel mismatch")
+require(b[201:] == c[:32] and load[200:] == control[:32], "reset diverged")
+finish = next(i for i, (_, state) in enumerate(c) if state[2] == 1)
+require(86 < finish < 284 and all(s == c[finish][1] for _, s in c[finish:]),
+        "timer did not freeze at finish")
+require(abs(float(control[finish][2]) + 54) < .01 and float(control[finish][9]) == 0,
+        "parcel did not stop against the dock")
+print("PASS checkpoint, disk restore, completion, reset and uninterrupted control",
+      "finish tick", finish + 1)

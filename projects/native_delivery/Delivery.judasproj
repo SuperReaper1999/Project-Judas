@@ -1,0 +1,7 @@
+JudasProject 1
+name "Judas Native Delivery"
+startup-scene "Scenes/Delivery.judas"
+assets-dir "Assets"
+scenes-dir "Scenes"
+saves-dir "Saves"
+save-identity "95564a249a77cd6d56430d46b968ca4705ec8272fa87dee40b9ca634516ceb23"

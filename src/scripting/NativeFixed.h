@@ -27,8 +27,12 @@ struct Program {
     std::string_view source;
     uint64_t body;
     double (*step)(std::array<Row, 2> &);
+    bool standalone = false;
 };
 inline const Program *compiled = nullptr;
+inline bool only() {
+    return (compiled && compiled->standalone) || std::getenv("JUDAS_NATIVE_ONLY") != nullptr;
+}
 class Instance {
     const Program &program;
     Row state;
@@ -42,6 +46,15 @@ class Instance {
     Instance &operator=(const Instance &) = delete;
     uint64_t body() const { return program.body; }
     const auto &snapshot() const { return state.values; }
+    void restore(const Row &saved, uint64_t count) {
+        state = saved;
+        ticks = count;
+        if (trace)
+            std::fprintf(stderr, "NativeFixed restored ticks=%llu state=%.17g,%.17g,%.17g,%.17g\n",
+                         (unsigned long long)ticks, state.values[0], state.values[1],
+                         state.values[2], state.values[3]);
+    }
+    uint64_t count() const { return ticks; }
     bool tick(double dt, double x, double z, double speed) {
         std::array<Row, 2> args{Row{{dt, x, z, speed}}, state};
         try {

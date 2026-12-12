@@ -212,6 +212,10 @@ for (const kind of ['i32', 'f64']) {
 // Guard the whole module, including the fallback and snapshot consumer.
 const fixed = file.statements.filter(s => ts.isFunctionDeclaration(s) &&
     /(?:^|\n)[ \t]*\/\/ @judas-fixed body=[1-9]\d*\s*$/.test(text.slice(s.getFullStart(), s.getStart(file))));
+const exclusive = text.trimStart().startsWith('// @judas-standalone\n') ||
+    text.trimStart().startsWith('// @judas-standalone\r\n');
+if (exclusive && (fixed.length !== 1 || file.statements.length !== 1))
+    throw Error('Standalone export requires exactly one fixed function and no other statements');
 let standalone = '';
 if (fixed.length) {
     try {
@@ -228,13 +232,14 @@ static double advance(std::array<Row, 2> &args) {
 ${code}
 }
 static constexpr unsigned char moduleBytes[] = {${[...Buffer.from(text)].join(',')}};
-static const Program program{{reinterpret_cast<const char*>(moduleBytes), sizeof(moduleBytes)}, ${body}ULL, advance};
+static const Program program{{reinterpret_cast<const char*>(moduleBytes), sizeof(moduleBytes)}, ${body}ULL, advance, ${exclusive}};
 struct Registration { Registration() { compiled = &program; } };
 static Registration registration;
 }
 `;
     } catch (error) {
         if (!(error instanceof Unsupported)) throw error;
+        if (exclusive) throw error;
         console.warn('JudasJS kept on QuickJS: fixed', error.message);
     }
 }

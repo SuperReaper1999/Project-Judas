@@ -168,3 +168,37 @@ class and dispatch remaining callbacks in QuickJS. The next dependency
 is a native slot manifest and loader that can create a fully converted
 slot before VM module loading. Save schemas and remaining VM services
 must also migrate before the player can drop the interpreter.
+
+## Standalone fixed-slot export on Linux
+
+The [delivery project](../../projects/native_delivery/README.md) exercises
+the next step beyond mixed instances. Begin the module with the exact
+line `// @judas-standalone` followed by the fixed annotation and a single
+supported function. The compiler rejects extra statements and unsupported
+syntax in this mode. Its embedded manifest holds the exact source bytes,
+body ID, generated step and standalone flag. Bind the script to a scene
+slot with empty properties (`{}`). All registered script sources must
+match the manifest. This narrow profile has no imports, dynamic scripts,
+network clients or JavaScript callbacks. Use a dedicated player.
+
+The player discovers slots without evaluating modules. It validates source
+identity, constructs state per owner and slot, and calls the generated
+function in scene order. The normal save service stores a versioned row
+with the script digest, body ID and tick count. Restore validates every
+incoming record before publishing any. Reset creates fresh state. Native
+JSON validation uses the existing C++ JSON parser.
+
+The standalone flag enforces native-only dispatch automatically.
+`JUDAS_NATIVE_ONLY=1` also requests this mode explicitly. Missing code,
+stale source, unsupported slots or a rejected step fail instead of
+falling back. Linux players built with JUDAS_NATIVE_JS interpose both
+QuickJS runtime constructors at link time. An attempted creation during
+native-only execution prints a diagnostic and exits 86. For a negative
+control, `JUDAS_FORBID_QUICKJS=1` arms just that guard on a mixed player.
+Unset the variable to return to normal mixed execution.
+
+QuickJS code is still linked into the player and the exporter can still
+use it while validating authored content. Removing the link dependency
+requires separating the native slot runner and shared metadata from
+VM-dependent ScriptSystem and binding code. Full Carnage also needs
+native equivalents for its remaining callbacks and services.

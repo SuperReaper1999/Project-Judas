@@ -207,3 +207,15 @@ finishing in tens of real milliseconds. Use monotonic elapsed timings from save
 status and wall-clock measurements when diagnosing latency.
 
 `HAPTICS <off|gamepad|phone|both> <frame>` configures synthetic vibration capability before that frame's callbacks. A simulated gamepad can be addressed by the token `test-pad`. Successful requests log `[TestHarness] RUMBLE <device> <low> <high> <milliseconds> <token-or-default>`. Cancellation logs `[TestHarness] RUMBLE stop`. Script tests never activate physical vibration hardware.
+
+### Project save and scene lifecycle
+
+`SAVE_SLOT test-name frame` and `LOAD_SLOT test-name frame` submit real
+requests after the scripted frame through the project's save service.
+Use isolated game storage. Saving can replace a slot. The harness accepts
+only IDs beginning with `test-`. Follow either command with
+`WAIT_SERVICES save 30000 frame` at the same frame to wait for completion.
+`RELOAD_SCENE frame` requests a fresh scene through the ordinary scene
+service. Pair it with `WAIT_SERVICES scene 30000 frame`. See the
+[native delivery test](../projects/native_delivery/README.md) for a
+two-process restore and uninterrupted control.

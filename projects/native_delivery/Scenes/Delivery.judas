@@ -1,0 +1,171 @@
+JudasScene 3
+settings
+  name "Delivery"
+  world-origin 0 0 0
+  sun-direction 0.35 0.85 0.4
+  sun-color 3 2.95 2.85
+  ambient 0.35 0.42 0.52
+  background-color 0.076 0.126 0.185
+  linear-rendering true
+  exposure 1
+  fidelity-policy none
+  next-id 5000
+end
+
+object 4003 "Parcel"
+  render box
+  render.half-extents 1 1 1
+  render.radius .5
+  render.color 1 .46 .05
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  body dynamic box
+  body.half-extents 1 1 1
+  body.radius .5
+  body.mass 1
+  body.friction 0
+  body.restitution 0
+  body.initial-velocity 0 0 -12
+  body.managed false
+  body.compound-count 0
+  scripts 1
+  script.0.id 1
+  script.0.asset "820cadeb07ab4b44afbe70fa33eca105"
+  script.0.enabled true
+  script.0.properties "{}"
+  position 0 -2 -8
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 2 "Dock stop"
+  render box
+  render.half-extents 5 1 .5
+  render.radius .5
+  render.color .08 .56 .44
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  body static box
+  body.half-extents 5 1 .5
+  body.radius .5
+  body.mass 1
+  body.friction 0
+  body.restitution 0
+  body.initial-velocity 0 0 0
+  body.managed false
+  body.compound-count 0
+  position 0 -2 -55.5
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 3 "Lane"
+  render box
+  render.half-extents 6 .3 32
+  render.radius .5
+  render.color .10 .14 .19
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 0 -3.31 -32
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 4 "Checkpoint"
+  render box
+  render.half-extents .23 3 .23
+  render.radius .5
+  render.color 1 .55 .055
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position -4 0 -21
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 6 "Lane edge"
+  render box
+  render.half-extents .06 .025 32
+  render.radius .5
+  render.color .63 .73 .86
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position -4 -3 -32
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 5 "Checkpoint"
+  render box
+  render.half-extents .23 3 .23
+  render.radius .5
+  render.color 1 .55 .055
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 4 0 -21
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 7 "Lane edge"
+  render box
+  render.half-extents .06 .025 32
+  render.radius .5
+  render.color .63 .73 .86
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 4 -3 -32
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 8 "Checkpoint span"
+  render box
+  render.half-extents 4.23 .23 .23
+  render.radius .5
+  render.color 1 .55 .055
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 0 3 -21
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 9 "Finish span"
+  render box
+  render.half-extents 5 .35 .25
+  render.radius .5
+  render.color .08 .88 .64
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 0 3 -54
+  rotation 1 0 0 0
+  scale 1 1 1
+end

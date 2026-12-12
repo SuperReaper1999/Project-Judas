@@ -6,6 +6,7 @@
 #include "DynamicBody.h"
 #include "ScriptSystem.h"
 #include "SceneSession.h"
+#include "SaveService.h"
 #include "Renderer.h"
 #include "Window.h"
 #include "ScreenshotWriter.h"
@@ -60,6 +61,8 @@ Script Load(const std::string& path,const InputMap& map){
   else if(op=="ENTITY")in>>s.entity;
   else if(op=="RESIZE"||op=="EXPECT_VIEWPORT")in>>c.width>>c.height>>c.begin;
   else if(op=="HAPTICS")in>>c.name>>c.begin;
+  else if(op=="SAVE_SLOT"||op=="LOAD_SLOT"){in>>c.name>>c.begin;Require(c.name.rfind("test-",0)==0,"expected test- slot");}
+  else if(op=="RELOAD_SCENE")in>>c.begin;
   else if(op=="SCREENSHOT")in>>c.begin>>c.path;
   else if(op=="HOLD"){in>>c.name>>c.begin>>c.end;c.value=1;c.name="key:"+c.name;}
   else if(op=="TAP"){in>>c.name>>c.begin;c.end=c.begin+1;c.value=1;c.name="key:"+(c.name=="SPACE"?std::string("Space"):c.name);}
@@ -92,7 +95,7 @@ Script Load(const std::string& path,const InputMap& map){
   s.commands.push_back(c);
  }
  Require(s.frames>0&&s.frames<=1000000&&s.logEvery>=0&&std::isfinite(s.seconds)&&s.seconds>=0&&s.seconds<=.25f,"invalid frame count/clock");
- for(const auto& c:s.commands)if(c.kind=="RESIZE"||c.kind=="HAPTICS"||c.kind=="SCREENSHOT"||c.kind=="LOOK"||(c.kind.rfind("POINTER",0)==0)||(c.kind.rfind("TOUCH_",0)==0)||c.kind.rfind("EXPECT_",0)==0||c.kind=="WAIT_SERVICES")Require(c.begin>=0&&c.begin<s.frames&&std::isfinite(c.value)&&std::isfinite(c.other),"invalid command frame/value");
+ for(const auto& c:s.commands)if(c.kind=="SAVE_SLOT"||c.kind=="LOAD_SLOT"||c.kind=="RELOAD_SCENE"||c.kind=="RESIZE"||c.kind=="HAPTICS"||c.kind=="SCREENSHOT"||c.kind=="LOOK"||(c.kind.rfind("POINTER",0)==0)||(c.kind.rfind("TOUCH_",0)==0)||c.kind.rfind("EXPECT_",0)==0||c.kind=="WAIT_SERVICES")Require(c.begin>=0&&c.begin<s.frames&&std::isfinite(c.value)&&std::isfinite(c.other),"invalid command frame/value");
  for(const auto& c:s.commands)if(c.kind=="ACTION"||c.kind=="AXIS"||c.kind=="HOLD"||c.kind=="TAP"||c.kind=="CONTROL")Require(c.begin>=0&&c.end>c.begin&&c.end<=s.frames&&std::isfinite(c.value),"invalid input interval");
  for(const auto& c:s.commands){
   if(c.kind=="RESIZE"||c.kind=="EXPECT_VIEWPORT")Require(c.width>=1&&c.height>=1&&c.width<=8192&&c.height<=8192,"window dimensions must be 1..8192");
@@ -176,6 +179,19 @@ int RunTestHarness(Window& window,Renderer& renderer,InteractivePlay& play,const
    if(physicsDebug){const bool checkpoint=physicsDebug->ConsumeCheckpoint(),restore=physicsDebug->ConsumeRestore();if(checkpoint||restore){Require(bool(debugSave),"debug checkpoint needs the normal project save service");debugSave(restore);}}
    if(auto* scripts=play.World().Scripts();scripts&&!scripts->Diagnostics().empty())throw std::runtime_error("script callback failed: "+scripts->Diagnostics().front().message);
    for(const auto& c:script.commands)if(c.begin==frame){
+    if(c.kind=="SAVE_SLOT"||c.kind=="LOAD_SLOT"||c.kind=="RELOAD_SCENE"){
+     auto session=play.World().SceneControl();
+     Require(session && play.World().Resources(),"project session required");
+     std::string error;
+     if(c.kind=="RELOAD_SCENE"){
+      const bool accepted=session->Reload(error);
+      Require(accepted,"scene reload rejected: "+error);
+     }else{
+      auto* saves=session->Saves(*play.World().Resources());
+      const auto request=saves->Request(c.kind=="SAVE_SLOT"?"save":"load",c.name,c.name,"{}",error);
+      Require(request!=0,"slot request rejected: "+error);
+     }
+    }
     if(c.kind=="SCREENSHOT"){std::filesystem::path output(c.path);if(output.has_parent_path())std::filesystem::create_directories(output.parent_path());std::vector<unsigned char> pixels;renderer.CaptureFrame(window.Width(),window.Height(),pixels);Require(WriteRgbPng(c.path,window.Width(),window.Height(),pixels),"capture failed "+c.path);std::printf("[TestHarness] Wrote screenshot: %s\n",c.path.c_str());}
     if(c.kind=="EXPECT_VIEWPORT"){const auto& world=play.World();Require(window.Width()==c.width&&window.Height()==c.height&&world.viewportWidth==c.width&&world.viewportHeight==c.height,"window/gameplay viewport expectation failed");}
     if(c.kind=="EXPECT_POINTER"){const auto p=window.Input().Pointer();Require(std::abs(p.x-c.value)<1e-5f&&std::abs(p.y-c.other)<1e-5f&&p.down==(c.down!=0),"gameplay pointer expectation failed");}

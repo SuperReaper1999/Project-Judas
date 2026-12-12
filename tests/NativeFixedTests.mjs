@@ -25,7 +25,11 @@ try {
         code.replace('body, state','body'), code.replace('body[0]', 'external()'),
         code + '\n' + code.replace('clock','other')])
         assert.match(emit(bad), /No eligible/);
-    assert.match(emit(code), /NativeFixed.h/);
+    const standalone = '// @judas-standalone\n' + code;
+    assert.match(emit(standalone), /42ULL, advance, true/);
+    for (const bad of [standalone + '\nconst hidden = 1;', standalone.replace('body[0]', 'external()')])
+        assert.throws(() => emit(bad));
+    assert.match(emit(code), /42ULL, advance, false/);
     const driver = path.join(dir, 'driver.cpp');
     fs.writeFileSync(driver, `#include "scripting/NativeFixed.h"
 #include <cassert>

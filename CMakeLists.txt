@@ -519,6 +519,10 @@ if(JUDAS_NATIVE_JS)
         DEPENDS "${JUDAS_NATIVE_JS}" scripts/compile_judasjs.mjs scripts/typescript_tooling.mjs
         VERBATIM)
     target_sources(judas PRIVATE "${native_script}")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(judas PRIVATE src/scripting/NativeGuard.cpp)
+        target_link_options(judas PRIVATE -Wl,--wrap=JS_NewRuntime -Wl,--wrap=JS_NewRuntime2)
+    endif()
     # Preserve JavaScript rounding between multiply and add.
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         set_source_files_properties("${native_script}" PROPERTIES COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off")
