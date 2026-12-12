@@ -511,25 +511,44 @@ add_executable(judas
 target_compile_definitions(judas PRIVATE JUDAS_RUNTIME_BUILD_CONFIG="$<CONFIG>")
 judas_warnings(judas)
 
-set(JUDAS_NATIVE_JS "" CACHE FILEPATH "Optional annotated game JS module for the desktop export player")
+set(JUDAS_NATIVE_JS "" CACHE FILEPATH "Optional game JS module or strict Linux .judasproj for the desktop export player")
 set(judas_standalone FALSE)
 if(JUDAS_NATIVE_JS)
     find_program(JUDAS_NODE node REQUIRED)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${JUDAS_NATIVE_JS}")
     file(READ "${JUDAS_NATIVE_JS}" native_module)
-    if(native_module MATCHES "^[ \t\r\n]*// @judas-standalone\r?\n")
+    if(JUDAS_NATIVE_JS MATCHES "[.]judasproj$" OR native_module MATCHES "^[ \t\r\n]*// @judas-standalone\r?\n")
         if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
             message(FATAL_ERROR "Standalone fixed players currently require Linux")
         endif()
         set(judas_standalone TRUE)
     endif()
     set(native_script "${CMAKE_CURRENT_BINARY_DIR}/JudasNativeScript.cpp")
-    add_custom_command(OUTPUT "${native_script}"
-        COMMAND "${JUDAS_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compile_judasjs.mjs"
-                "${JUDAS_NATIVE_JS}" "${native_script}" --depfile "${native_script}.d"
-        DEPFILE "${native_script}.d"
-        DEPENDS "${JUDAS_NATIVE_JS}" scripts/compile_judasjs.mjs scripts/typescript_tooling.mjs
-        VERBATIM)
+    if(JUDAS_NATIVE_JS MATCHES "[.]judasproj$")
+        # Rescan on every build to pick up added and removed sidecars. The
+        # compiler preserves the output timestamp for an unchanged project.
+        add_custom_target(judas_project_scripts
+            COMMAND "${JUDAS_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compile_judasjs.mjs"
+                    "${JUDAS_NATIVE_JS}" "${native_script}" --project "$<TARGET_FILE:judas_export>"
+            BYPRODUCTS "${native_script}"
+            DEPENDS judas_export
+            VERBATIM)
+        add_dependencies(judas judas_project_scripts)
+        set(JUDAS_NATIVE_PACKAGE "${CMAKE_CURRENT_BINARY_DIR}/native-package" CACHE PATH
+            "Destination for the compiled project export")
+        add_custom_target(judas_native_export
+            COMMAND "$<TARGET_FILE:judas_export>" "${JUDAS_NATIVE_JS}" "${JUDAS_NATIVE_PACKAGE}" "$<TARGET_FILE:judas>"
+            DEPENDS judas judas_export
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            VERBATIM)
+    else()
+        add_custom_command(OUTPUT "${native_script}"
+            COMMAND "${JUDAS_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compile_judasjs.mjs"
+                    "${JUDAS_NATIVE_JS}" "${native_script}" --depfile "${native_script}.d"
+            DEPFILE "${native_script}.d"
+            DEPENDS "${JUDAS_NATIVE_JS}" scripts/compile_judasjs.mjs scripts/typescript_tooling.mjs
+            VERBATIM)
+    endif()
     target_sources(judas PRIVATE "${native_script}")
     if(judas_standalone)
         # Host tools still use judas_engine. Keep both the VM object files

@@ -33,6 +33,15 @@ bool readProperties(const JudasFixed::Program &program, const std::string &value
 
 bool validProperties(const std::string &values) {
     JudasFixed::State scratch;
+    // Prefab discovery has no slot ID. Exact schema validation follows
+    // at scene load and when binding the live slot.
+    if (JudasFixed::project) {
+        for (size_t i = 0; i < JudasFixed::projectSize; ++i) {
+            const auto *entry = JudasFixed::project[i].entry;
+            if (entry && readProperties(*entry, values, scratch)) return true;
+        }
+        return false;
+    }
     return values == "{}" || (JudasFixed::compiled &&
         readProperties(*JudasFixed::compiled, values, scratch));
 }
@@ -93,16 +102,16 @@ void ScriptSystem::SynchronizeRuntime() {
 }
 void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
     m->CheckThread();
-    const auto *program = JudasFixed::compiled;
-    if (!program || !program->standalone || m->world->NetworkClient())
+    if (m->world->NetworkClient())
         throw std::runtime_error("native-only: standalone local script required");
     std::set<Impl::FixedKey> live;
     for (const auto &object : objects)
         for (const auto &slot : object.scripts) {
             if (!slot.enabled) continue;
             const auto *asset = m->assets ? m->assets->Find(slot.asset) : nullptr;
+            const auto *program = JudasFixed::entryFor(slot.asset);
             JudasFixed::State properties;
-            if (!asset || asset->missing || asset->type != AssetType::Script ||
+            if (!program || !program->standalone || !asset || asset->missing || asset->type != AssetType::Script ||
                 !readProperties(*program, slot.properties, properties) ||
                 !m->world->RuntimeBody(program->target(object.id)).IsValid())
                 throw std::runtime_error("native-only: unsupported slot or missing body");
@@ -113,6 +122,9 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
                 throw std::runtime_error("native-only: script source differs from manifest");
             Impl::FixedKey key{object.id, slot.id};
             live.insert(key);
+            auto prior = m->standalone.find(key);
+            if (prior != m->standalone.end() && &prior->second.definition() != program)
+                m->standalone.erase(prior);
             m->standalone.try_emplace(key, *program, object.id).first->second.configure(properties);
         }
     for (auto it = m->standalone.begin(); it != m->standalone.end();)
@@ -165,9 +177,9 @@ std::vector<ScriptStateRecord> ScriptSystem::Capture(bool, const std::vector<Sce
     for (const auto &[key, machine] : m->standalone) {
         if (only && !selected.count(key.first)) continue;
         nlohmann::json record = {{"version", 1}, {"body", machine.body()},
-            {"source", programDigest(*JudasFixed::compiled)},
+            {"source", programDigest(machine.definition())},
             {"ticks", machine.count()}, {"row", std::vector<double>(
-                machine.snapshot().begin(), machine.snapshot().begin() + JudasFixed::compiled->width)}};
+                machine.snapshot().begin(), machine.snapshot().begin() + machine.definition().width)}};
         result.push_back({key.first, key.second, record.dump()});
     }
     return result;
@@ -187,14 +199,14 @@ bool ScriptSystem::Restore(const std::vector<ScriptStateRecord> &records, std::s
         if (!j.is_object() || j.size() != 5 || !j.contains("version") ||
             !j.at("version").is_number_unsigned() || j.at("version") != 1 ||
             !j.contains("body") || !j.at("body").is_number_unsigned() || j.at("body") != it->second.body() ||
-            !j.contains("source") || j.at("source") != programDigest(*JudasFixed::compiled) ||
+            !j.contains("source") || j.at("source") != programDigest(it->second.definition()) ||
             !j.contains("ticks") || !j.at("ticks").is_number_unsigned() || j.at("ticks") == UINT64_MAX ||
-            !j.contains("row") || !j.at("row").is_array() || j.at("row").size() != JudasFixed::compiled->width) {
+            !j.contains("row") || !j.at("row").is_array() || j.at("row").size() != it->second.definition().width) {
             error = "native-only: incompatible fixed state";
             return false;
         }
         JudasFixed::State row;
-        for (size_t i = 0; i < JudasFixed::compiled->width; ++i) {
+        for (size_t i = 0; i < it->second.definition().width; ++i) {
             const auto &v = j.at("row").at(i);
             if (!v.is_number() || !std::isfinite(v.get<double>())) {
                 error = "native-only: non-finite state";
@@ -269,7 +281,7 @@ bool ScriptSystem::ValidateJson(const std::string &text, std::string &error, boo
 bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &scene,
                                      std::string &digest, std::string &error, bool) {
     const auto *program = JudasFixed::compiled;
-    if (!program || !program->standalone || std::getenv("JUDAS_DISABLE_FIXED") ||
+    if ((!JudasFixed::project && (!program || !program->standalone)) || std::getenv("JUDAS_DISABLE_FIXED") ||
         std::getenv("JUDAS_DISABLE_NATIVE_JS")) {
         error = "native-only: missing or disabled standalone program";
         return false;
@@ -278,15 +290,18 @@ bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &s
     for (const auto &object : scene.Objects())
         for (const auto &slot : object.scripts) {
             const auto *record = assets.Find(slot.asset);
-            if (!slot.id || !record || record->missing || record->type != AssetType::Script ||
-                (program->moduleCount && std::filesystem::path(record->path).filename().string() !=
-                    program->modules[0].name) || !validProperties(slot.properties)) {
-                error = "native-only: invalid slot or unsupported properties";
+            const auto *entry = JudasFixed::entryFor(slot.asset);
+            JudasFixed::State properties;
+            if (!entry || !slot.id || !record || record->missing || record->type != AssetType::Script ||
+                (!JudasFixed::project && entry->moduleCount &&
+                    std::filesystem::path(record->path).filename().string() != entry->modules[0].name) ||
+                !readProperties(*entry, slot.properties, properties)) {
+                error = "native-only: invalid script slot or properties for asset " + slot.asset;
                 return false;
             }
         }
     for (const auto &[id, record] : assets.Records()) {
-        if (record.type == AssetType::Script && program->moduleCount &&
+        if (record.type == AssetType::Script && program && program->moduleCount &&
             std::filesystem::path(record.path).filename().string() == program->modules[0].name)
             base = std::filesystem::path(record.path).parent_path();
     }
@@ -298,9 +313,12 @@ bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &s
         std::ifstream file(record.path, std::ios::binary);
         std::ostringstream data;
         data << file.rdbuf();
-        auto expected = program->source;
-        if (program->moduleCount) {
-            expected = {};
+        std::string_view expected;
+        if (JudasFixed::project) {
+            const auto *asset = JudasFixed::assetFor(id);
+            if (asset && asset->path == record.relativePath && found.insert(asset->id).second)
+                expected = asset->source;
+        } else if (program->moduleCount) {
             for (size_t i = 0; i < program->moduleCount; ++i) {
                 const auto &module = program->modules[i];
                 if (std::filesystem::path(record.path) == base / module.name && found.insert(module.name).second) {
@@ -308,14 +326,14 @@ bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &s
                     break;
                 }
             }
-        }
+        } else expected = program->source;
         if (record.missing || !file || expected.empty() || data.str() != expected) {
             error = "native-only: source outside compiled manifest: " + record.relativePath;
             return false;
         }
         hashes[record.id] = SceneFingerprintSha256(expected);
     }
-    if (found.size() != program->moduleCount) {
+    if (found.size() != (JudasFixed::project ? JudasFixed::projectSize : program->moduleCount)) {
         error = "native-only: missing script module from compiled manifest";
         return false;
     }

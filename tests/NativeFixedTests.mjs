@@ -99,7 +99,7 @@ int main() {
         cpp,driver,'-o',binary]);
     execFileSync(binary);
     const assets = path.join(root, 'projects/native_delivery/Assets');
-    const authored = fs.readFileSync(path.join(assets, 'delivery.js'), 'utf8');
+    const authored = '// @judas-standalone\n' + fs.readFileSync(path.join(assets, 'delivery.js'), 'utf8');
     const helper = path.join(dir, 'steering.js');
     const steeringSource = fs.readFileSync(path.join(assets, 'steering.js'), 'utf8');
     assert.throws(() => emit(authored), /fixture.js:2:1: native-only: missing/);

@@ -61,9 +61,25 @@ struct Program {
     }
     uint64_t target(uint64_t owner) const { return fixedUpdate ? owner : body; }
 };
+struct ScriptAsset {
+    std::string_view id, path, source;
+    const Program *entry; // Null for a shared helper.
+};
+inline const ScriptAsset *project = nullptr;
+inline size_t projectSize = 0;
 inline const Program *compiled = nullptr;
+inline const ScriptAsset *assetFor(std::string_view id) {
+    for (size_t i = 0; i < projectSize; ++i)
+        if (project[i].id == id) return &project[i];
+    return nullptr;
+}
+inline const Program *entryFor(std::string_view id) {
+    if (!project) return compiled;
+    const auto *asset = assetFor(id);
+    return asset ? asset->entry : nullptr;
+}
 inline bool only() {
-    return (compiled && compiled->standalone) || std::getenv("JUDAS_NATIVE_ONLY") != nullptr;
+    return project || (compiled && compiled->standalone) || std::getenv("JUDAS_NATIVE_ONLY") != nullptr;
 }
 class Instance {
     const Program &program;
@@ -79,6 +95,7 @@ class Instance {
     }
     Instance(const Instance &) = delete;
     Instance &operator=(const Instance &) = delete;
+    const Program &definition() const { return program; }
     uint64_t body() const { return entity; }
     void configure(const State &values) { properties = values; }
     const auto &snapshot() const { return state.values; }
@@ -104,6 +121,7 @@ class Instance {
         state = saved;
         ticks = count;
         if (trace) {
+            if (project) std::fprintf(stderr, "body=%llu ", (unsigned long long)body());
             std::fprintf(stderr, "NativeFixed restored ticks=%llu state=", (unsigned long long)ticks);
             traceState();
         }
@@ -131,6 +149,7 @@ class Instance {
         state = next;
         ++ticks;
         if (trace) {
+            if (project) std::fprintf(stderr, "body=%llu ", (unsigned long long)body());
             std::fprintf(stderr, "NativeFixed tick=%llu state=", (unsigned long long)ticks);
             traceState();
         }

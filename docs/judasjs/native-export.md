@@ -171,16 +171,45 @@ must also migrate before the player can drop the interpreter.
 
 ## Standalone fixed-slot export on Linux
 
-The [delivery project](../../projects/native_delivery/README.md) exercises
-the next step beyond mixed instances. Begin the module with the exact
-line `// @judas-standalone`. Choose either the class below or the older
-fixed function form. Both share the native save service and runtime.
+### Project export
+
+For a strict project build, point `JUDAS_NATIVE_JS` at the project
+file. No per-script marker or list of entry functions is needed.
+The [delivery project](../../projects/native_delivery/README.md) has
+two independently scheduled classes sharing one steering module.
+
+```sh
+B=build/native-delivery
+python3 tools/workspace_storage.py run -- cmake -S . -B "$B" -DCMAKE_BUILD_TYPE=Release -DJUDAS_NATIVE_JS="$PWD/projects/native_delivery/Delivery.judasproj"
+python3 tools/workspace_storage.py run -- cmake --build "$B" -j2 --target judas_native_export
+```
+
+The target packages to `$B/native-package` by default. Set
+`JUDAS_NATIVE_PACKAGE` to choose another destination. Clear the cached
+project setting when returning to mixed builds. The host compiler uses
+`judas_export --script-index PROJECT` to scan the real asset registry
+on every build. Unregistered files are ignored. Every registered script,
+including one without a scene slot, must be supported. An unchanged
+translation unit retains its timestamp. The exporter runs from the
+engine root to find its bundled fonts and other engine data.
+
+Each class is compiled in its own namespace. Named scalar helpers are
+compiled once per registered module and shared by all importers.
+At startup the player checks registered IDs, project-relative paths and
+source bytes. Scene slots resolve by asset ID. A helper cannot serve as
+a slot entry. Each instance uses its own property schema, state width
+and program digest for save and restore. This is a Linux CMake workflow.
+The editor's ordinary Export and Play actions still use the mixed path.
+
+Single-file compatibility builds still take a JS filename. In that mode
+the first line `// @judas-standalone` selects a native class or the
+older fixed function profile. Unmarked JS files select mixed execution.
 
 ### Authored class
 
 The same [delivery class](../../projects/native_delivery/Assets/delivery.js)
 runs as an ordinary QuickJS module and as a compiled standalone program.
-The marker selects a dedicated Linux build. The entry point contains
+Each entry module contains
 one default-exported class and can declare properties and named imports. The compiler checks its members and reports
 unsupported forms at the source location.
 
@@ -218,8 +247,8 @@ The compiler accepts up to 16 distinct sibling modules with named
 exports. Each helper is an ordinary exported function with 1–8 scalar
 parameters and one numeric return expression. Aliased imports work.
 Nested imports, cycles, default imports, engine services and module
-side effects are unsupported. The build tracks helper files via the
-compiler dependency file. The player validates the entry and all helper
+side effects are unsupported. Single-file builds track helpers via a
+compiler dependency file. Project builds rescan the registry. The player validates the entry and all helper
 bytes against the embedded manifest before starting any slots.
 
 State fields map to row offsets in declaration order. The saved program
@@ -309,14 +338,15 @@ unstripped symbols, then verifies the packaged executable against the build.
 
 ## Migration sequence
 
-1. The delivery class and its steering helper run unchanged on both
-   paths with numeric properties and nested state. Next, resolve more
-   than one entry class and their shared dependencies. Keep strict
-   diagnostics and compare cold start, restore and reset with QuickJS.
-2. Resolve the registered project module graph and slot bindings at
-   Export. Generate a project manifest and report unsupported constructs
-   at their source locations in strict mode. Replace manual per-module
-   build selection once the compiler covers complete projects.
+1. Project builds now select registered classes and their shared
+   scalar helpers. Test additions, removals, same-name classes and
+   unregistered imports with `node tests/NativeProjectTests.mjs BUILD`
+   through the storage guard.
+2. The first strict failures for the local Carnage and Impact projects
+   were at `yard.js:1`, an exported array of records. The converted
+   Threshold scratch project stopped at `game.js:2`, which imports
+   engine services and shares mutable state across modules. Extend the
+   compiler using those data and service needs, preserving strict errors.
 3. Replay Carnage and an independent game. Preserve the original Threshold
    archive at `HDD/Archives/ClaudeJudasPortal/export/Threshold` and baseline
    a separate copy before conversion. Compare portal traversal, CANTOR

@@ -1,4 +1,3 @@
-// @judas-standalone
 import {steer} from './steering.js';
 
 export const properties = {

@@ -1,6 +1,7 @@
 // Export a deliberately closed numeric subset. Never splice
 // user identifiers, literals, comments or expression text into C++ tokens.
 import fs from 'node:fs';
+import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {loadTypeScript} from './typescript_tooling.mjs';
 
@@ -8,7 +9,8 @@ const [input, output] = process.argv.slice(2);
 if (!input || !output) throw Error('usage: node scripts/compile_judasjs.mjs input.js output.cpp');
 const ts = loadTypeScript();
 const K = ts.SyntaxKind;
-const text = fs.readFileSync(input, 'utf8');
+const projectMode = process.argv[4] === '--project';
+const text = projectMode ? '' : fs.readFileSync(input, 'utf8');
 const file = ts.createSourceFile(input, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
 const exclusive = text.trimStart().startsWith('// @judas-standalone\n') ||
     text.trimStart().startsWith('// @judas-standalone\r\n');
@@ -17,7 +19,7 @@ class Unsupported extends Error {
     constructor(reason) {
         const unit = location.getSourceFile();
         const {line, character} = unit.getLineAndCharacterOfPosition(location.getStart(unit));
-        super(exclusive ? `${unit.fileName}:${line + 1}:${character + 1}: native-only: ${reason}` : reason);
+        super(exclusive || projectMode ? `${unit.fileName}:${line + 1}:${character + 1}: native-only: ${reason}` : reason);
     }
 }
 function requireForm(ok, reason) {
@@ -324,7 +326,7 @@ function startWrite(expression, binding) {
         location = expr;
         const negative = ts.isPrefixUnaryExpression(expr) && expr.operator === K.MinusToken;
         const literal = negative ? expr.operand : expr;
-        requireForm(ts.isNumericLiteral(literal) && !/^0\d/.test(literal.getText(file)),
+        requireForm(ts.isNumericLiteral(literal) && !/^0\d/.test(literal.getText()),
             'expected literal velocity');
         const value = Math.fround(Number(literal.text));
         requireForm(Number.isFinite(value), 'velocity exceeds float range');
@@ -368,7 +370,7 @@ function statePath(node) {
 function numberLiteral(node) {
     const neg = ts.isPrefixUnaryExpression(node) && node.operator === K.MinusToken;
     const literal = neg ? node.operand : node;
-    requireForm(ts.isNumericLiteral(literal) && !/^0\d/.test(literal.getText(file)) &&
+    requireForm(ts.isNumericLiteral(literal) && !/^0\d/.test(literal.getText()) &&
         Number.isFinite(Number(literal.text)), 'expected finite numeric literal');
     return (neg ? '-' : '') + Number(literal.text).toExponential();
 }
@@ -415,7 +417,25 @@ function readSchema(stmt, layout) {
         layout.props.set(name, numberLiteral(spec.get('default')));
     }
 }
+function compileHelpers(unit, helpers) {
+    const exports = new Map();
+    location = unit;
+    requireForm(!unit.parseDiagnostics.length, 'invalid imported module');
+    for (const fn of unit.statements) {
+        location = fn;
+        requireForm(ts.isFunctionDeclaration(fn) && fn.name && !exports.has(fn.name.text) &&
+            fn.modifiers?.length === 1 && fn.modifiers[0].kind === K.ExportKeyword,
+            'expected exported scalar function in helper module');
+        const id = 'helper' + helpers.length;
+        helpers.push(compile(fn, true, 'helper', null, id));
+        exports.set(fn.name.text, {id, arity: fn.parameters.length});
+    }
+    return exports;
+}
+
 function readImport(stmt, layout) {
+    const input = stmt.getSourceFile().fileName;
+    const dependencies = layout.dependencies;
     const clause = stmt.importClause;
     const spec = stmt.moduleSpecifier;
     requireForm(ts.isStringLiteral(spec) && /^\.\/[A-Za-z0-9_-]+\.js$/.test(spec.text) &&
@@ -429,20 +449,11 @@ function readImport(stmt, layout) {
         'missing or invalid sibling module ' + name);
     requireForm(!dependencies.some(d => d.name === name) && dependencies.length < 16 &&
         name !== path.basename(input), 'duplicate, cyclic or excessive imports');
-    const source = fs.readFileSync(filename, 'utf8');
-    const unit = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-    const exports = new Map();
-    location = unit;
-    requireForm(!unit.parseDiagnostics.length, 'invalid imported module');
-    for (const fn of unit.statements) {
-        location = fn;
-        requireForm(ts.isFunctionDeclaration(fn) && fn.name && !exports.has(fn.name.text) &&
-            fn.modifiers?.length === 1 && fn.modifiers[0].kind === K.ExportKeyword,
-            'expected exported scalar function in helper module');
-        const id = 'helper' + layout.helpers.length;
-        layout.helpers.push(compile(fn, true, 'helper', null, id));
-        exports.set(fn.name.text, {id, arity: fn.parameters.length});
-    }
+    const shared = layout.project?.get(filename);
+    requireForm(!layout.project || shared?.exports, 'expected registered scalar helper ' + name);
+    const source = shared ? shared.source : fs.readFileSync(filename, 'utf8');
+    const unit = shared ? shared.unit : ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+    const exports = shared ? shared.exports : compileHelpers(unit, layout.helpers);
     for (const item of clause.namedBindings.elements) {
         location = item;
         const local = item.name.text;
@@ -451,7 +462,7 @@ function readImport(stmt, layout) {
             'missing or duplicate imported function ' + local);
         layout.imports.set(local, target);
     }
-    dependencies.push({name, filename, source});
+    dependencies.push({name, filename, source, shared});
 }
 function bytes(value) {
     return '{' + [...Buffer.from(value)].join(',') + '}';
@@ -459,13 +470,17 @@ function bytes(value) {
 
 // The constructor is declarative. Resolve names to row offsets at compile
 // time and bind entity to the owning slot, never to a source-supplied ID.
-function compileClass(cls) {
+function compileClass(cls, project = null) {
+    const file = cls.getSourceFile();
+    const input = file.fileName;
+    const text = file.text;
+    const deps = project ? [] : dependencies;
     location = cls;
     requireForm(!file.parseDiagnostics.length &&
         Buffer.byteLength(text) <= 131072 && !cls.heritageClauses &&
         cls.modifiers?.length === 2 && cls.modifiers[0].kind === K.ExportKeyword &&
         cls.modifiers[1].kind === K.DefaultKeyword, 'expected one export default class');
-    const layout = {fields: new Map(), props: new Map(), imports: new Map(), helpers: []};
+    const layout = {dependencies: deps, project, fields: new Map(), props: new Map(), imports: new Map(), helpers: []};
     for (const stmt of file.statements) {
         if (stmt === cls) continue;
         location = stmt;
@@ -530,9 +545,10 @@ function compileClass(cls) {
     location = methods.get('fixedUpdate');
     const step = compile(location, true, 'class', layout);
     const props = [...layout.props].map(([name, value]) => '{"' + name + '",' + value + '}');
-    const imported = dependencies.map((d,i) => 'static constexpr unsigned char dep' + i +
+    const imported = project ? [] : deps.map((d,i) => 'static constexpr unsigned char dep' + i +
         '[] = ' + bytes(d.source) + ';');
-    const modules = dependencies.map((d,i) => '{"' + d.name +
+    const modules = deps.map((d,i) => d.shared ? '{"' + d.name + '", ' + d.shared.symbol + '}' :
+        '{"' + d.name +
         '", {reinterpret_cast<const char*>(dep' + i + '), sizeof(dep' + i + ')}}');
     if (modules.length) {
         requireForm(/^[A-Za-z0-9_-]+\.js$/.test(path.basename(input)), 'unsupported entry filename');
@@ -554,6 +570,70 @@ static const Program program{source, 0, nullptr, true, ${begin ? 'begin' : 'null
                              ${props.length ? 'schema' : 'nullptr'}, ${props.length},
                              ${modules.length ? 'manifest' : 'nullptr'}, ${modules.length}};`;
 }
+// Compile the complete registered script set. Identity comes from the
+// exporter's AssetDatabase, not class names, directory order or filenames.
+function compileProject(projectFile, exporter) {
+    const root = path.dirname(fs.realpathSync(projectFile));
+    const scripts = JSON.parse(execFileSync(exporter, ['--script-index', projectFile],
+        {encoding: 'utf8', maxBuffer: 16 * 1024 * 1024}));
+    const project = new Map();
+    const helpers = [], sources = [], classes = [], assets = [];
+    for (const record of scripts) {
+        const {id, path: relative} = record;
+        const filename = path.resolve(root, relative);
+        if (!/^[a-fA-F0-9]{32}$/.test(id) || !filename.startsWith(root + path.sep) ||
+            fs.realpathSync(filename) !== filename || fs.statSync(filename).size > 131072 ||
+            project.has(filename))
+            throw Error(projectFile + ': invalid or oversized script asset ' + relative);
+        const source = fs.readFileSync(filename, 'utf8');
+        const unit = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+        location = unit;
+        requireForm(!unit.parseDiagnostics.length && unit.statements.length, 'invalid or empty script');
+        const cls = unit.statements.find(ts.isClassDeclaration);
+        const symbol = 'script' + project.size;
+        const entry = {id, relative, symbol, source, unit, cls};
+        if (!cls) entry.exports = compileHelpers(unit, helpers);
+        project.set(filename, entry);
+        sources.push(`static constexpr unsigned char ${symbol}Bytes[] = ${bytes(source)};
+static const std::string_view ${symbol}{reinterpret_cast<const char*>(${symbol}Bytes), sizeof(${symbol}Bytes)};
+static constexpr unsigned char ${symbol}Path[] = ${bytes(relative)};`);
+    }
+    for (const {id, symbol, cls} of project.values()) {
+        const scope = 'entry' + classes.length;
+        if (cls) classes.push(`namespace ${scope} {
+static const auto source = ${symbol};
+${compileClass(cls, project)}
+}`);
+        assets.push(`{"${id}", {reinterpret_cast<const char*>(${symbol}Path), sizeof(${symbol}Path)}, ${symbol}, ${cls ? '&' + scope + '::program' : 'nullptr'}}`);
+    }
+    if (!classes.length) throw Error(projectFile + ': no registered native script classes');
+    console.log(`JudasJS project: ${classes.length} classes, ${helpers.length} shared functions, ${assets.length} assets`);
+    return `#include "scripting/NativeFixed.h"
+namespace JudasFixed {
+${sources.join('\n')}
+${helpers.join('\n')}
+${classes.join('\n')}
+static const ScriptAsset scripts[] = {
+${assets.join(',\n')}
+};
+struct Registration {
+    Registration() {
+        project = scripts;
+        projectSize = sizeof(scripts) / sizeof(scripts[0]);
+    }
+};
+static Registration registration;
+}
+`;
+}
+
+if (projectMode) {
+    const code = compileProject(input, process.argv[5]);
+    if (!fs.existsSync(output) || fs.readFileSync(output, 'utf8') !== code)
+        fs.writeFileSync(output, code);
+    process.exit(0);
+}
+
 const classModule = exclusive && file.statements.find(ts.isClassDeclaration);
 let start = '', control = '';
 if (exclusive && !classModule) {

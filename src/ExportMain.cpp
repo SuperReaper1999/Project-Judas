@@ -1,8 +1,36 @@
 #include "ProjectExporter.h"
 #include "BuildIdentity.h"
 #include <cstdio>
+#include "AssetDatabase.h"
+#include "../third_party/nlohmann/json.hpp"
+
+// Reuse the exporter's registry rules, including stable IDs and untracked
+// files. The compiler never has to interpret a project or sidecar format.
+static int ScriptIndex(const char *filename) {
+    Project project;
+    std::string error;
+    if (!project.Load(filename, error)) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return 1;
+    }
+    AssetDatabase assets;
+    assets.Scan(project.RootDir(), project.AssetsDir());
+    if (!assets.Problems().empty()) {
+        const auto &problem = assets.Problems().front();
+        std::fprintf(stderr, "%s: %s\n", problem.path.c_str(), problem.message.c_str());
+        return 1;
+    }
+    auto scripts = nlohmann::json::array();
+    for (const auto &[id, record] : assets.Records())
+        if (record.type == AssetType::Script)
+            scripts.push_back({{"id", id}, {"path", record.relativePath}});
+    std::puts(scripts.dump().c_str());
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (HandleBuildIdentityArguments(argc, argv, "export")) return 0;
+    if (argc == 3 && std::string(argv[1]) == "--script-index") return ScriptIndex(argv[2]);
     if (argc < 3 || argc > 4) {
         std::fprintf(stderr, "usage: judas_export project.judasproj package-directory [Release-runtime]\n");
         return 2;

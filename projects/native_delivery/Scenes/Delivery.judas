@@ -41,6 +41,35 @@ object 4003 "Parcel"
   scale 1 1 1
 end
 
+object 4004 "Checkpoint guide"
+  render box
+  render.half-extents .35 .35 .35
+  render.radius .5
+  render.color .14 .68 1
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  body dynamic box
+  body.half-extents .35 .35 .35
+  body.radius .5
+  body.mass 1
+  body.friction 0
+  body.restitution 0
+  body.initial-velocity 0 0 0
+  body.managed false
+  body.compound-count 0
+  scripts 1
+  script.0.id 1
+  script.0.asset "502a82fa73d9473cab963e6a7aa0213c"
+  script.0.enabled true
+  script.0.properties "{\"lane\":-2.5}"
+  position -5 0 -12
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
 object 2 "Dock stop"
   render box
   render.half-extents 5 1 .5

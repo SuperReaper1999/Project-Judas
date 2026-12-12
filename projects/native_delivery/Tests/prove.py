@@ -38,28 +38,41 @@ def run(name, script, shots):
     require(any("JSON-contexts=0" in line for line in lines), "metadata VM created")
     rows = [line.split(",") for line in lines if line.split(",")[0].isdigit()]
     # Ignore the application frame counter and synthetic clock after a restart.
-    physics = [row[2:14] for row in rows]
-    states = []
+    physics = [row[2:14] + row[25:31] for row in rows]
     events = trace.read_text().splitlines()
-    starts = [i for i, line in enumerate(events) if line == "NativeFixed callback=start body=4003"]
-    require(len(starts) == (2 if name == "load" else 1), "unexpected start count")
-    require(starts[0] < next(i for i, line in enumerate(events) if line.startswith("NativeFixed tick=")),
-            "start must precede first tick")
-    if name == "load":
-        require(events[starts[1] - 1] == "NativeFixed start body=4003" and
-                events[starts[1] + 1].startswith("NativeFixed tick=1 "), "start outside reset")
-    for line in events:
-        match = re.fullmatch(r"NativeFixed (tick=|restored ticks=)(\d+) state=(.+)", line)
-        if match:
-            states.append((int(match[2]), tuple(map(float, match[3].split(",")))))
-    return physics, states
+    return physics, lifecycle(events, name, 4003), lifecycle(events, name, 4004)
 
 
-save, a = run("save", (tests / "save.txt").read_text(), [5, 75])
+def lifecycle(events, name, entity):
+    starts = [i for i, line in enumerate(events) if line == f"NativeFixed callback=start body={entity}"]
+    require(len(starts) == (2 if name == "load" else 1), f"unexpected start count for {entity}")
+    states = []
+    for i, line in enumerate(events):
+        match = re.fullmatch(rf"body={entity} NativeFixed (tick=|restored ticks=)(\d+) state=(.+)", line)
+        if not match:
+            continue
+        if match[1] == "restored ticks=":
+            require(name == "load" and len(states) == 1 and i < starts[-1], "restore ran start")
+        if match[2] == "1":
+            require(starts[0 if not states else -1] < i, "start must precede first tick")
+        states.append((int(match[2]), tuple(map(float, match[3].split(",")))))
+    return states
+
+
+save, a, guide_save = run("save", (tests / "save.txt").read_text(), [5, 75])
 require(len(a) == 86 and a[-1][1][1:3] == (1, 0), "expected checkpoint before save")
 require(len(list((root / "data").rglob("test-delivery.save"))) == 1, "missing disk save")
-load, b = run("load", (tests / "load.txt").read_text(), [20, 190, 215])
-control, c = run("control", "FRAMES 285\nFRAME_SECONDS 0.016666667\nENTITY 4003\n", [])
+load, b, guide_load = run("load", (tests / "load.txt").read_text(), [20, 190, 215])
+control, c, guide = run("control", "FRAMES 285\nFRAME_SECONDS 0.016666667\nENTITY 4003\n", [])
+require(all(len(row) == 18 for row in control + load + save), "missing guide physics")
+require(abs(float(control[-1][12]) + 2.5) < .01 and abs(float(control[-1][14]) + 21) < .01,
+        "guide did not reach configured lane and checkpoint")
+require(len(guide) == 285 and len(guide_save) == 86 and len(guide_load) == 233,
+        "guide lifecycle length")
+require(guide_save + guide_load[2:201] == guide and guide_load[1] == guide_save[-1] and
+        guide_load[0] == guide[0] and guide_load[201:] == guide[:32], "guide restore or reset")
+require(all(len(row) == 4 and tick == row[0] for tick, row in guide) and
+        9 < guide[0][1][1] < 10 and guide[-1][1][1] < .02, "guide failed to reach checkpoint")
 require(len(c) == 285 and len(b) == 233, "unexpected lifecycle length")
 require(all(len(row) == 5 and row[4] == tick for tick, row in a + b + c),
         "nested steering counter lost across restore or reset")
