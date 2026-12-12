@@ -1,3 +1,4 @@
+import {spatialCall} from './native_physics.mjs';
 import {lowerUI} from './native_ui.mjs';
 // Export a deliberately closed numeric subset. Never splice
 // user identifiers, literals, comments or expression text into C++ tokens.
@@ -137,8 +138,38 @@ function compile(fn, fp, id, layout = null, helperName = '') {
     function buffer(node, scope) {
         return ts.isIdentifier(node) && scope.get(node.text)?.buffer;
     }
+    function isSpatial(e) {
+        return ts.isCallExpression(e) && !e.questionDotToken && ts.isPropertyAccessExpression(e.expression) &&
+            !e.expression.questionDotToken && ts.isIdentifier(e.expression.expression) &&
+            layout.imports.get(e.expression.expression.text)?.physics === true;
+    }
     function mathValue(e, scope, initializer = false) {
         if (!layout) return null;
+        if (isSpatial(e)) {
+            return spatialCall(ts, e, arg => member(arg,layout.entity)
+                ? {type:'EntityRef',id:'entityRef(motion, motion.owner)'} : mathValue(arg,scope),
+                arg => value(arg,scope), stringView, (node,ok,message) => {
+                    location = node;
+                    requireForm(ok,message);
+                });
+        }
+        if (ts.isObjectLiteralExpression(e)) {
+            const fields = objectFields(e);
+            location = e;
+            requireForm(fields.size === 3 && ['x','y','z'].every(key => fields.has(key)),
+                'expected Vec3 literal with x, y and z');
+            return {type:'Vector',id:'Vector{' + ['x','y','z'].map(key => value(fields.get(key),scope)).join(', ') + '}'};
+        }
+        if (ts.isPropertyAccessExpression(e) && !e.questionDotToken) {
+            const obj = e.expression;
+            if (e.name.text === 'position' && ts.isPropertyAccessExpression(obj) && !obj.questionDotToken &&
+                obj.name.text === 'transform' && member(obj.expression, layout.entity))
+                return {type:'Vector',id:'motion.position'};
+            if (e.name.text === 'velocity' && member(obj,layout.entity)) {
+                layout.readsVelocity = true;
+                return {type:'Vector',id:'motion.velocity'};
+            }
+        }
         if (ts.isCallExpression(e) && !e.questionDotToken && ts.isPropertyAccessExpression(e.expression) &&
             !e.expression.questionDotToken && e.expression.name.text === 'entity' &&
             ts.isIdentifier(e.expression.expression) && layout.imports.get(e.expression.expression.text)?.world) {
@@ -218,6 +249,18 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             const base = mathValue(e.expression, scope);
             if (base) {
                 location = e;
+                if (base.type === 'QueryHit') {
+                    const key = e.name.text, hit = base.id + '.require()';
+                    if (key === 'entity') return {type:'EntityRef',id:'entityRef(motion, ' + hit + '.owner)'};
+                    if (['point','normal'].includes(key)) return {type:'Vector',id:hit + '.' + key};
+                    if (['distance','fraction'].includes(key)) return {type:'double',id:hit + '.' + key};
+                    if (key === 'initialOverlap') return {type:'bool',id:hit + '.initialOverlap'};
+                    throw new Unsupported('unsupported cast hit field ' + key);
+                }
+                if (base.type === 'EntityRef' && e.name.text === 'transform')
+                    return {type:'RigidTransform',id:base.id + '.transform()'};
+                if (base.type === 'RigidTransform' && e.name.text === 'position')
+                    return {type:'Vector',id:base.id + '.position'};
                 if (base.type === 'EntityList' && e.name.text === 'length')
                     return {type:'double',id:base.id + '.size()'};
                 if (base.type === 'EntityRef' && e.name.text === 'velocity')
@@ -332,6 +375,14 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         throw new Unsupported('expression outside numeric subset');
     }
     function condition(e, scope) {
+        if (layout && ts.isPrefixUnaryExpression(e) && e.operator === K.ExclamationToken)
+            return '!(' + condition(e.operand,scope) + ')';
+        if (layout && (ts.isIdentifier(e) || isSpatial(e) ||
+            (ts.isPropertyAccessExpression(e) && e.name.text === 'initialOverlap'))) {
+            const result = mathValue(e,scope);
+            if (result?.type === 'QueryHit') return result.id + '.hit';
+            if (result?.type === 'bool') return result.id;
+        }
         if (layout && ts.isPropertyAccessExpression(e) && !e.questionDotToken &&
             ['wheel','powertrain'].includes(e.name.text)) {
             const base = mathValue(e.expression, scope);
@@ -365,12 +416,15 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         requireForm(op, 'expected < or ===');
         return value(e.left, scope) + ' ' + op + ' ' + value(e.right, scope);
     }
+    const immutable = new Set();
     function declaration(list, scope) {
-        requireForm(list && ts.isVariableDeclarationList(list) && (list.flags & ts.NodeFlags.Let) &&
-            list.declarations.length === 1, 'expected one let binding');
+        requireForm(list && ts.isVariableDeclarationList(list) &&
+            ((list.flags & ts.NodeFlags.Let) || (layout && list.flags & ts.NodeFlags.Const)) &&
+            list.declarations.length === 1, 'expected one local binding');
         const d = list.declarations[0];
         requireForm(d.initializer, 'initializer required');
         declare(d.name);
+        if (list.flags & ts.NodeFlags.Const) immutable.add(d.name.text);
         const init = d.initializer;
         if (layout && ts.isNewExpression(init)) {
             location = init;
@@ -421,6 +475,7 @@ function compile(fn, fp, id, layout = null, helperName = '') {
     function increment(e, scope) {
         requireForm(e && ts.isPostfixUnaryExpression(e) && e.operator === K.PlusPlusToken, 'expected local++');
         const name = local(e.operand, scope);
+        requireForm(!immutable.has(e.operand.text), 'cannot increment a const binding');
         requireForm(typeof name === 'string', 'cannot increment a data reference');
         return name + (fp ? ' = finiteValue(' : ' = checked(') + name + ' + 1.0)';
     }
@@ -445,9 +500,12 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                     ts.isElementAccessExpression(e.left) && !e.left.questionDotToken && buffer(e.left.expression,scope)) {
                     lines.push(buffer(e.left.expression,scope) + '.set(' + value(e.left.argumentExpression,scope) +
                         ', ' + value(e.right,scope) + ');');
-                } else if (layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
-                    statePath(e.left)) {
-                    lines.push('state.set(' + fieldIndex(e.left) + ', ' + value(e.right, scope) + ');');
+                } else if (layout && ts.isBinaryExpression(e) &&
+                    [K.EqualsToken,K.PlusEqualsToken,K.MinusEqualsToken].includes(e.operatorToken.kind) && statePath(e.left)) {
+                    const index = fieldIndex(e.left);
+                    const prior = e.operatorToken.kind === K.EqualsToken ? '' :
+                        'state.get(' + index + ') ' + (e.operatorToken.kind === K.PlusEqualsToken ? '+' : '-') + ' ';
+                    lines.push('state.set(' + index + ', ' + prior + '(' + value(e.right, scope) + '));');
                 } else if (layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
                     ts.isPropertyAccessExpression(e.left) && !e.left.questionDotToken &&
                     ts.isIdentifier(e.left.expression) && layout.imports.has(e.left.expression.text)) {
@@ -456,6 +514,19 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                     requireForm(record.numeric?.has(key), 'expected existing numeric module field ' + key);
                     lines.push(record.data + '.assign(' + stringView(key) + ', ' + value(e.right, scope) + ');');
                 } else if (layout && !depth && s === body.statements.at(-1)) {
+                    if (ts.isCallExpression(e) && !e.questionDotToken && ts.isPropertyAccessExpression(e.expression) &&
+                        !e.expression.questionDotToken && e.expression.name.text === 'setKinematicVelocity' &&
+                        member(e.expression.expression, layout.entity)) {
+                        requireForm(e.arguments.length === 1 || e.arguments.length === 2, 'expected linear and optional angular velocity');
+                        const vectors = e.arguments.map(arg => {
+                            const v = mathValue(arg,scope);
+                            location = arg;
+                            requireForm(v?.type === 'Vector','expected kinematic Vec3');
+                            return v.id;
+                        });
+                        lines.push('queries(motion).kinematic(motion.owner, ' + vectors[0] + ', ' + (vectors[1] || 'Vector{}') + ');');
+                        continue;
+                    }
                     const fields = velocityFields(e, layout);
                     wroteVelocity = true;
                     const xyz = ['x','y','z'].map(axis => value(fields.get(axis), scope));
@@ -815,7 +886,7 @@ function readImport(stmt, layout) {
             location = item;
             const service = (item.propertyName || item.name).text;
             const local = item.name.text;
-            requireForm(['input','world','signals','ui','scenes','saves'].includes(service), 'unsupported judas service ' + service);
+            requireForm(['input','world','signals','ui','scenes','saves','physics'].includes(service), 'unsupported judas service ' + service);
             requireForm(local !== 'Math' && !layout.imports.has(local), 'duplicate service binding ' + local);
             layout.imports.set(local, {[service]: true});
         }

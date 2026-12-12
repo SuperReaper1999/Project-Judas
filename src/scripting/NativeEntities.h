@@ -1,13 +1,33 @@
 #pragma once
 #include "NativeMath.h"
 #include <vector>
+#include <initializer_list>
 
 namespace JudasFixed {
 enum class Component { wheel, powertrain };
 
 // References and child snapshots are local to one callback. Resolve each
 // component against the live world, never against saved pointers to bodies.
+struct QueryFilter {
+    bool sensors, explicitLayers;
+    std::initializer_list<std::string_view> include, exclude, requiredTags, excludedTags;
+    std::initializer_list<uint64_t> ignored;
+};
+struct QueryHit {
+    bool hit, initialOverlap;
+    uint64_t owner;
+    Vector point, normal;
+    double distance, fraction;
+    const QueryHit &require() const {
+        if (!hit) throw Retry{};
+        return *this;
+    }
+};
 struct EntityQueries {
+    virtual QueryHit cast(bool sphere, Vector origin, double radius, Vector direction,
+                          double maximum, QueryFilter filter) const = 0;
+    virtual Vector gravity(Vector point) const = 0;
+    virtual void kinematic(uint64_t owner, Vector linear, Vector angular) const = 0;
     virtual bool exists(uint64_t) const = 0;
     virtual std::vector<uint64_t> children(uint64_t) const = 0;
     virtual bool has(uint64_t, Component) const = 0;
@@ -17,6 +37,10 @@ struct EntityQueries {
   protected:
     ~EntityQueries() = default;
 };
+inline const EntityQueries &queries(const Motion &motion) {
+    if (!motion.entities) throw Retry{};
+    return *motion.entities;
+}
 struct EntityList;
 struct EntityRef {
     const EntityQueries *world;

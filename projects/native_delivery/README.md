@@ -225,3 +225,42 @@ player. Exported player SHA-256 values follow.
 |---|---|
 | Native | ab6a6e6a5d867f0adcf523f02a6d339a93360f87b1dd532ca67cde6f2927dcff |
 | Mixed | 72dddec772eab22e5fe7efe7775ecd1585ba32524751b8ddff054d9a15a7df0c |
+
+## Spatial queries and patrol replay
+
+Follow the save replay procedure above with a fresh staging directory,
+using `Tests/stage_queries.py "$GAME"` in place of stage_saves.py. Use
+the same staged project and save identity for both builds. Audit the
+native link before rebuilding the ordinary player. The proof creates
+a separate data directory for each invocation. Set RUN to the directory
+printed by the first command.
+
+```sh
+T=projects/native_delivery/Tests
+python3 tools/workspace_storage.py run -- python3 "$T/prove_queries.py" "$NATIVE/PlayVulkan.sh" "$EVIDENCE"
+python3 tools/workspace_storage.py run -- python3 "$T/prove_queries.py" "$MIXED/PlayVulkan.sh" "$EVIDENCE" --reference "$RUN"
+```
+
+The 3D observer encodes results in its velocity. A sensor sits between the
+origin and a solid box. With the owner ignored, the ray travels 9 m and
+the sphere travels 8.5 m. The replay checks hit fields, layer, tag and
+sensor filters, excluded bodies, overlap and local gravity. The original
+attempt to put the planar patrol in this scene failed the physics domain
+check. A jump action now loads a separate scene with Beacon Grove's
+original patrol script and sensor, omitting its sprite. The test checks
+the cosine velocity for 180 ticks, saves at frame 70 and loads in a
+new process. Each player must reproduce its own checkpoint and next 110
+ticks. The mixed replay also compares every telemetry row and one 3D
+screenshot against the native run.
+
+On engine base f771244f with the spatial changes, both PlayVulkan.sh
+exports matched all 322 rows and the 1280×720 image on a GTX 970.
+The native audit found no QuickJS link inputs. This automated fixed-step
+test does not qualify frame rate, cross-runtime saves or the full Grove
+project. Local evidence under build/carnage23/queries includes
+link-audit.txt, physics-to8c8gmi (native) and physics-2poj77c_ (mixed).
+
+| Player | SHA-256 |
+|---|---|
+| Native | 0e4cfac5ffabf1549ec13f9f6df8d90df0f2166698ce4764d6d216650c9a816f |
+| Mixed | 6afcd349aa788d9a635d371db2efcee1f1a194e0b83dc9c225a210a00a156162 |

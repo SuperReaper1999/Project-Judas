@@ -255,6 +255,24 @@ int main() {
     const meta = extra + '.judasmeta';
     fs.writeFileSync(meta, 'JudasAssetMeta 1\nid "0123456789abcdef0123456789abcdef"\ntype script\nsource "Assets/extra.js"\n');
     assert.throws(compile, /extra\.js:1:\d+: native-only:/);
+    const queries = fs.readFileSync(path.join(root,'projects/native_delivery/Tests/queries.js'),'utf8');
+    const patrol = fs.readFileSync(path.join(root,'projects/beacon_grove/Assets/patrol.js'),'utf8');
+    for (const script of [queries,patrol]) {
+        fs.writeFileSync(extra,script);
+        compile();
+    }
+    for (const [from,to] of [
+        ["ignored:[this.owner]","ignored:['1']"], ["includeSensors:true","includeSensors:1"],
+        ["includeLayers:['Default']","includeLayers:[this.owner]"],
+        ["requiredTags:['danger']","unsupported:['danger']"], ["ray.distance","ray.unknown"],
+        ["y:30","x:30"], ["physics.raycast(","physics.unsupported("], ["this.state.tick += 1","t++"],
+        ["this.entity.setKinematicVelocity","this.state.setKinematicVelocity"], ["y:0,z:0","y:0"]
+    ]) {
+        const script = queries.includes(from) ? queries : patrol;
+        assert.ok(script.includes(from));
+        fs.writeFileSync(extra,script.replace(from,to));
+        assert.throws(compile,/extra\.js:\d+:\d+: native-only:/);
+    }
     fs.copyFileSync(path.join(assets, 'guide.js'), extra); // same class name, different asset ID
     const expanded = compile();
     assert.equal(expanded.match(/static const Program program\{/g)?.length, 7);

@@ -1,3 +1,4 @@
+#include "../ScriptCast.h"
 #include "../../PerformanceProfiler.h"
 #include "../../AssetDatabase.h"
 #include "../../ResourceManager.h"
@@ -151,13 +152,7 @@ JSValue HandlePhysicsQueries(BindingContext &context, const std::string &op, int
         return true;
     };
 
-    struct PreparedCast {
-        std::string kind;
-        BodyTransform pose;
-        glm::vec3 direction{0}, halfExtents{0};
-        float maximum = 0, radius = 0, halfHeight = 0;
-    };
-
+    using ScriptQueries::PreparedCast;
     auto prepareCast = [&](JSValueConst origin, JSValueConst direction, JSValueConst spec,
                            const std::string &kind, JSValueConst rotation, PreparedCast &request,
                            std::string &error, bool readCoordinates = true) {
@@ -196,42 +191,7 @@ JSValue HandlePhysicsQueries(BindingContext &context, const std::string &op, int
                 error = "invalid cast rotation";
                 return false;
             }
-        if (kind != "ray" && kind != "sphere" && kind != "capsule" && kind != "box") {
-            error = "unknown cast shape";
-            return false;
-        }
-        // These are the existing PhysicsWorld::Cast admissibility rules, evaluated
-        // before the batch's first query (double norms preserve tiny directions).
-        auto q = request.pose.rotation;
-        double q2 = glm::dot(glm::dvec4(q.x, q.y, q.z, q.w), glm::dvec4(q.x, q.y, q.z, q.w));
-        double d2 = glm::dot(glm::dvec3(request.direction), glm::dvec3(request.direction));
-        if (request.maximum < 0 || d2 <= 0 || !std::isfinite(q2) || q2 <= 0) {
-            error = "cast requires nonzero orientation/direction and nonnegative distance";
-            return false;
-        }
-        if (request.radius < 0 || request.halfHeight < 0 ||
-            (kind == "box" && (request.halfExtents.x <= 0 || request.halfExtents.y <= 0 ||
-                               request.halfExtents.z <= 0))) {
-            error = "invalid cast dimensions";
-            return false;
-        }
-        return true;
-    };
-
-    auto executeCast = [&](const PreparedCast &request, const PhysicsQueryFilter &filter) {
-        JUDAS_PROFILE_SCOPE("Physics query geometry");
-        JUDAS_PROFILE_COUNTER("Physics geometric queries", 1, ProfileCounterMode::Sum);
-        if (request.kind == "ray")
-            return world.Physics().Raycast(request.pose.position, request.direction,
-                                           request.maximum, filter);
-        if (request.kind == "sphere")
-            return world.Physics().SphereCast(request.pose.position, request.radius,
-                                              request.direction, request.maximum, filter);
-        if (request.kind == "capsule")
-            return world.Physics().CapsuleCast(request.pose, request.radius, request.halfHeight,
-                                               request.direction, request.maximum, filter);
-        return world.Physics().BoxCast(request.pose, request.halfExtents, request.direction,
-                                       request.maximum, filter);
+        return ScriptQueries::Validate(request, error);
     };
 
     auto castHit = [&](const PhysicsCastHit &hit) -> JSValue {
@@ -422,7 +382,7 @@ JSValue HandlePhysicsQueries(BindingContext &context, const std::string &op, int
         auto results = JS_NewArray(c);
         try {
             for (uint32_t i = 0; i < count; ++i)
-                JS_SetPropertyUint32(c, results, i, castHit(executeCast(prepared[i], filter)));
+                JS_SetPropertyUint32(c, results, i, castHit(ScriptQueries::Execute(world, prepared[i], filter)));
         } catch (const std::exception &e) {
             JS_FreeValue(c, results);
             return JS_ThrowTypeError(c, "castMany: %s", e.what());
@@ -481,7 +441,7 @@ JSValue HandlePhysicsQueries(BindingContext &context, const std::string &op, int
             if (!valid)
                 return JS_ThrowTypeError(c, "cast: %s", error.c_str());
             try {
-                return castHit(executeCast(request, filter));
+                return castHit(ScriptQueries::Execute(world, request, filter));
             } catch (const std::exception &e) {
                 return JS_ThrowTypeError(c, "cast: %s", e.what());
             }

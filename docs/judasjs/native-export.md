@@ -287,7 +287,7 @@ The project compiler resolves the helper declarations before binding slots
 and rejects class import cycles. See [delivery.js](../../projects/native_delivery/Assets/delivery.js)
 and [guide.js](../../projects/native_delivery/Assets/guide.js).
 
-Inside fixedUpdate, use a single `let` declaration per local
+Inside class fixedUpdate, use one `let` or `const` declaration per local
 `new Int32Array(3)` or `new Int32Array([0, 1, 2])`. The length is static,
 with up to 8192 elements total per callback. The arrays are initialized
 on each execution. Buffers pass by reference to an ordinary helper that
@@ -323,6 +323,33 @@ Fixed-update classes can import `{input}` from `judas` with an optional
 alias. Use `input.axis('move_x')` in numeric expressions and `held`,
 `pressed` or `released` in conditions. Action names must be string literals.
 The player reads the same fixed action snapshot as the mixed runtime.
+
+#### Spatial queries and kinematic motion
+
+Import `physics` from `judas` in a class. In fixedUpdate, call
+`physics.gravity(point)`, `physics.raycast(origin, direction, distance, options)`
+or `physics.sphereCast(origin, radius, direction, distance, options)`.
+Vectors can be computed literals with three named components. The casts
+use the same shape validation and geometry calls as the mixed player.
+The last options argument is optional. Use a literal object containing
+literal `includeSensors`, arrays of layer or tag names in `includeLayers`,
+`excludeLayers`, `requiredTags`, `excludedTags` and an `ignored` array of
+entity handles. Omitting includeLayers uses the engine default. An empty
+includeLayers matches nothing.
+
+Test the local hit for truth before reading `entity`, `point`, `normal`,
+`distance`, `fraction` or `initialOverlap`. A miss has no readable fields.
+Planar casts, batch calls and dynamic option objects remain unsupported.
+See [queries.js](../../projects/native_delivery/Tests/queries.js).
+
+Numeric state supports `+=` and `-=`. A kinematic owner can receive
+`this.entity.setKinematicVelocity(linear, angular)` as the final top-level
+statement. Omitted angular velocity defaults to zero. The engine checks
+authority, body type and the motion command at runtime. The same command
+drives [Beacon Grove's patrol](../../projects/beacon_grove/Assets/patrol.js)
+in its planar world.
+
+#### Shared records
 
 Classes can assign existing numeric fields directly on imported records
 such as `controls.lane`. Each script system owns its values. Successful
@@ -525,18 +552,16 @@ and count shadowed names. The manually reviewed partial list records limited
 forms only. Unverified members need tests. A bridge registration does not
 establish native compiler support. This check does not enumerate a live VM.
 
-The save checkpoint checked 548 public symbols, 369 registered operations
-and 17 callbacks. Of 70 registered modules across 26 bundled projects, 16
+The spatial query checkpoint checked 548 public symbols, 369 registered operations
+and 17 callbacks. Of 70 registered modules across 26 bundled projects, 17
 compiled. Ten came from Delivery, four were shared modules in Core Scramble,
-Menu Workshop, UI Showcase and Vehicle V2 Workshop, and two were the Beacon
-Grove pause and 2D Traversal controls classes. Only Delivery compiled as a
+Menu Workshop, UI Showcase and Vehicle V2 Workshop, and three were the Beacon
+Grove pause and patrol classes and 2D Traversal controls. Only Delivery compiled as a
 complete project. The temporary combined replay is excluded from this count.
 
-Of eight modules previously blocked on the saves import, Traversal controls
-now compiles. First diagnostics for the other seven are physics in Animation
-Studio and Terrain V2, players in Renderer V2, session in Tilemap Workshop,
-an object literal in Menu Workshop, an unsupported member in Sprite Animation
-Workshop and the vehicle-driver helper import in Vehicle V2.
+Five bundled modules now stop first at boolean property declarations.
+Five others stop at vector or quaternion literal construction. Each module
+may encounter more diagnostics after the first one is resolved.
 
 | Entry point | Current boundary |
 |---|---|
@@ -556,10 +581,10 @@ Workshop and the vehicle-driver helper import in Vehicle V2.
    `python3 tools/workspace_storage.py run -- node scripts/compile_judasjs.mjs "$PROJECT" "$B/coverage.json" --coverage "$B/judas_export"`.
    Read the blocked count and first diagnostic per blocked file. A scan
    does not run the project. Strict compilation still rejects unsupported code.
-   Delivery accepts 10/10 scripts. Carnage and Impact each accept 4/6
+   Delivery accepts 10/10 scripts. Carnage accepts 4/6
    (yard, layout, fleet and contact). The vehicle driver reaches
    chassis.powertrain at vehicle-driver.js:40:17. Workshop stops at the
-   physics service import. The reconstructed Threshold project
+   profiler service import. The reconstructed Threshold project
    accepts 1/22 (math.js). Shared services, UI and richer mutable objects
    remain open. Run
    `node tests/NativeDataTests.mjs BUILD [CARNAGE_SCRIPT_DIRECTORY]`

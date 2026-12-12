@@ -8,6 +8,7 @@
 #include "../SceneFingerprint.h"
 #include "../../third_party/nlohmann/json.hpp"
 #include "NativeEntities.h"
+#include "ScriptCast.h"
 #include "../SceneSession.h"
 #include "../SaveService.h"
 #include "../ResourceManager.h"
@@ -288,6 +289,56 @@ class FixedQueries final : public JudasFixed::EntityQueries {
     RuntimeWorld &world;
   public:
     explicit FixedQueries(RuntimeWorld &w) : world(w) {}
+    using Vector = JudasFixed::Vector;
+    static glm::vec3 narrow(Vector v) {
+        using JudasFixed::component;
+        return {component(v.x),component(v.y),component(v.z)};
+    }
+    static Vector widen(glm::vec3 v) { return {v.x,v.y,v.z}; }
+    Vector gravity(Vector point) const override {
+        return widen(world.Gravity().Sample(narrow(point)));
+    }
+    void kinematic(uint64_t id, Vector linear, Vector angular) const override {
+        const auto body = world.RuntimeBody(id);
+        if (world.NetworkClient() || !body.IsValid() || !world.Physics().IsKinematicBody(body) ||
+            !world.Physics().SetKinematicVelocity(body,narrow(linear),narrow(angular)))
+            throw std::runtime_error("native-only: unsupported or unusable kinematic command");
+    }
+    JudasFixed::QueryHit cast(bool sphere, Vector origin, double radius, Vector direction,
+                              double maximum, JudasFixed::QueryFilter options) const override {
+        ScriptQueries::PreparedCast request;
+        request.kind = sphere ? "sphere" : "ray";
+        request.pose.position = narrow(origin);
+        request.radius = JudasFixed::component(radius);
+        request.direction = narrow(direction);
+        request.maximum = JudasFixed::component(maximum);
+        std::string error;
+        if (!ScriptQueries::Validate(request,error)) throw std::runtime_error("native-only: " + error);
+        auto mask = [](const CategoryRegistry &registry, std::initializer_list<std::string_view> names) {
+            CategoryMask result = 0;
+            for (auto name : names) {
+                const int index = registry.Find(std::string(name));
+                if (index < 0) throw std::runtime_error("native-only: unknown collision layer/tag " + std::string(name));
+                result |= CategoryBit(index);
+            }
+            return result;
+        };
+        PhysicsQueryFilter filter;
+        const auto &categories = world.Categories();
+        filter.includeSensors = options.sensors;
+        if (options.explicitLayers) filter.includeLayers = mask(categories.collision,options.include);
+        filter.excludeLayers = mask(categories.collision,options.exclude);
+        filter.requiredTags = mask(categories.tags,options.requiredTags);
+        filter.excludedTags = mask(categories.tags,options.excludedTags);
+        for (auto owner : options.ignored) {
+            const auto bodies = world.OwnedCollisionBodies(owner);
+            filter.ignoredBodies.insert(filter.ignoredBodies.end(),bodies.begin(),bodies.end());
+        }
+        const auto hit = ScriptQueries::Execute(world,request,filter);
+        if (!hit.hit) return {};
+        return {true,hit.initialOverlap,world.EntityIdOfBody(hit.body),widen(hit.point),widen(hit.normal),
+                hit.distance,hit.fraction};
+    }
     bool exists(uint64_t id) const override { return world.RuntimeDefinition(id) != nullptr; }
     std::vector<uint64_t> children(uint64_t id) const override { return world.ScriptChildren(id); }
     bool has(uint64_t id, JudasFixed::Component c) const override {
