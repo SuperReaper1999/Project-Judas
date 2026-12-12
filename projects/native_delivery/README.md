@@ -341,3 +341,13 @@ runs matched on both players. Local evidence for this revision lives in
 build/carnage23/flags under frames-z2itbyqd and frames-izbiugfd, alongside
 the native link audit. The earlier frames directories describe the version
 before the two flags were added.
+
+The generated-binding revision adds a second slot with `Tests/spin.js`.
+It samples centre of mass and sleeping state through a world handle and
+mass and angular velocity through its owner. The parcel has mass 100 and
+moves along X. Its angular velocity around Z grows by 1 rad/s per second.
+The test checks the interpolated camera orientation against the integrated
+angle, in addition to the clock and reversal assertions. All 48 rows
+matched in the Vulkan exports. Evidence lives in build/carnage23/bindings
+under frames-3gnfwi_1 (native) and frames-rcczft50 (mixed). The link audit
+covers the native player. This replay exercises an awake dynamic body.

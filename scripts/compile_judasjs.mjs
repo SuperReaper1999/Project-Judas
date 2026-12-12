@@ -1,3 +1,4 @@
+import {bodyAccess} from './native_body_access.mjs';
 import {spatialCall} from './native_physics.mjs';
 import {lowerUI} from './native_ui.mjs';
 // Export a deliberately closed numeric subset. Never splice
@@ -171,6 +172,9 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         }
         if (ts.isPropertyAccessExpression(e) && !e.questionDotToken) {
             const obj = e.expression;
+            const binding = bodyAccess.get(e.name.text);
+            if (binding && member(obj,layout.entity))
+                return {type:binding.type,id:'queries(motion).' + e.name.text + '(motion.owner)'};
             if (layout.binding && member(obj,layout.binding)) {
                 const prop = layout.props.get(e.name.text);
                 location = e;
@@ -284,6 +288,9 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                     if (key === 'initialOverlap') return {type:'bool',id:hit + '.initialOverlap'};
                     throw new Unsupported('unsupported cast hit field ' + key);
                 }
+                const binding = bodyAccess.get(e.name.text);
+                if (binding && base.type === 'EntityRef')
+                    return {type:binding.type,id:'queries(motion).' + e.name.text + '(' + base.id + '.id)'};
                 if (base.type === 'EntityRef' && e.name.text === 'transform')
                     return {type:'RigidTransform',id:base.id + '.transform()'};
                 if (base.type === 'EntityRef' && e.name.text === 'presentedTransform')
@@ -410,7 +417,8 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         if (layout && ts.isPrefixUnaryExpression(e) && e.operator === K.ExclamationToken)
             return '!(' + condition(e.operand,scope) + ')';
         if (layout && (ts.isIdentifier(e) || isSpatial(e) ||
-            (ts.isPropertyAccessExpression(e) && (['initialOverlap','valid'].includes(e.name.text) ||
+            (ts.isPropertyAccessExpression(e) && (bodyAccess.get(e.name.text)?.type === 'bool' ||
+                ['initialOverlap','valid'].includes(e.name.text) ||
                 (layout.binding && member(e.expression,layout.binding)))))) {
             const result = mathValue(e,scope);
             if (result?.type === 'QueryHit') return result.id + '.hit';
@@ -619,6 +627,17 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                             return v.id;
                         });
                         lines.push('queries(motion).kinematic(motion.owner, ' + vectors[0] + ', ' + (vectors[1] || 'Vector{}') + ');');
+                        continue;
+                    }
+                    if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
+                        ts.isPropertyAccessExpression(e.left) && !e.left.questionDotToken &&
+                        member(e.left.expression,layout.entity) && bodyAccess.has(e.left.name.text)) {
+                        const key = e.left.name.text;
+                        requireForm(bodyAccess.get(key).writable, 'read-only Entity.' + key);
+                        const v = mathValue(e.right,scope);
+                        requireForm(v?.type === 'Vector','expected Vec3 for Entity.' + key);
+                        lines.push('queries(motion).set' + key[0].toUpperCase() + key.slice(1) +
+                            '(motion.owner, ' + v.id + ');');
                         continue;
                     }
                     const fields = velocityFields(e, layout);

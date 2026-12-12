@@ -1,3 +1,4 @@
+import {bodyAccess} from './native_body_access.mjs';
 // Run from the repository root. Coverage tests compiler acceptance, not runtime behaviour.
 import {inspectMigration,rankMigration,compareMigration} from './native_migration.mjs';
 import fs from 'node:fs';
@@ -13,6 +14,7 @@ const verify = args.includes('--verify');
 const [exporter, output, ...extras] = args.filter(arg => arg !== '--verify' && !arg.startsWith('--baseline='));
 if (!output) throw Error('usage: node scripts/native_parity.mjs BUILD/judas_export report.json [--verify] [--baseline=OLD.json] [PROJECT...]');
 const node = (...args) => execFileSync(process.execPath, args, {encoding:'utf8'});
+node('scripts/native_bindings.mjs','--check');
 const validation = JSON.parse(node('scripts/check_judasjs_api.mjs'));
 const api = JSON.parse(fs.readFileSync('docs/judasjs/api-inventory.json'));
 const ts = loadTypeScript();
@@ -24,6 +26,7 @@ const partial = new Set(['input.axis','input.held','input.pressed','input.releas
     'ui.get','ui.quit','input.pointerCapture','scenes.reload','scenes.load',
     'saves.busy','saves.status','saves.load','saves.save','UIDocument.get','UIDocument.modal',
     'UIDocument.enabled','UIDocument.visible','UIDocument.focus','UIElement.text']);
+for (const key of bodyAccess.keys()) partial.add('Entity.' + key);
 const callbacks = new Set(['start','restore','fixedUpdate','update','presentationUpdate',
     'onCollisionEnter','onSignal','uiUpdate','onUI','destroy']);
 const symbols = new Map(api.symbols.map(s => [s.symbol, s]));
@@ -107,7 +110,7 @@ fs.writeFileSync(output, JSON.stringify(result,null,2)+'\n');
 
 if (verify) {
     const build = path.dirname(path.resolve(exporter));
-    for (const test of ['NativeMigration','NativeMath','NativeJudasJS','NativeBuffer']) {
+    for (const test of ['NativeBinding','NativeMigration','NativeMath','NativeJudasJS','NativeBuffer']) {
         const inputs = test === 'NativeMigration' ? [build,output] : [build];
         execFileSync(process.execPath, ['tests/' + test + 'Tests.mjs', ...inputs], {stdio:'inherit'});
     }

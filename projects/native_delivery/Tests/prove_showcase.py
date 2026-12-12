@@ -19,7 +19,7 @@ print(root, flush=True)
 project = Path(__file__).resolve().parents[2] / "hair_fur_lab"
 sources = {name: project / name for name in ("Assets/scripts/showcase.js", "Scenes/grooms.judas")}
 if args.frames:
-    sources = {"Assets/frames.js": Path(__file__).with_name("frames.js")}
+    sources = {"Assets/" + name: Path(__file__).with_name(name) for name in ("frames.js", "spin.js")}
 for filename, source in sources.items():
     if source.read_bytes() != (launcher.parent / "Impact" / filename).read_bytes():
         raise RuntimeError(f"changed source {filename}")
@@ -73,6 +73,10 @@ if args.frames:
         for frame, direction in ((3, 1), (9, -1), (18, 1)):
             require(data[frame][20] == direction, f"boolean motion {name} frame {frame}")
         require(any(abs(row[0] - row[17]) > .001 for row in data), "expected interpolated camera")
+        # At integral fixed boundaries the displayed pose lags by one step.
+        # Angular velocity increases by 1/60 rad/s each simulation tick.
+        angle = (steps - 1) * steps / (2 * 60 * 60)
+        require(abs(data[-1][3] + math.sin(angle)) < 2e-5, f"unexpected spin {name}: {data[-1][3]}")
         print(f"PASS {name}: 24 updates and presentations, 2 presses, {steps} fixed steps", flush=True)
     raise SystemExit
 

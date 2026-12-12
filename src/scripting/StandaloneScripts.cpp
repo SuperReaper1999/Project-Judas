@@ -319,6 +319,19 @@ class WorldQueries final : public JudasFixed::EntityQueries {
         return {component(v.x),component(v.y),component(v.z)};
     }
     static Vector widen(glm::vec3 v) { return {v.x,v.y,v.z}; }
+    enum class Access { live, moving, dynamic };
+    BodyHandle checkedBody(uint64_t id, Access access) const {
+        if (!exists(id)) throw JudasFixed::Retry{};
+        const auto body = world.RuntimeBody(id);
+        auto &physics = world.Physics();
+        if (access != Access::live && (!body.IsValid() ||
+            !(physics.IsDynamicBody(body) || (access == Access::moving && physics.IsKinematicBody(body)))))
+            throw JudasFixed::Retry{};
+        return body;
+    }
+#define JUDAS_BODY_IMPLEMENTATION
+#include "NativeBodyAccess.inc"
+#undef JUDAS_BODY_IMPLEMENTATION
     Vector gravity(Vector point) const override {
         return widen(world.Gravity().Sample(narrow(point)));
     }

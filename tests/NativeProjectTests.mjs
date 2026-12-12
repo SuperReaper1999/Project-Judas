@@ -294,6 +294,20 @@ int main() {
         assert.throws(compile, /extra\.js:\d+:\d+: native-only:/);
     }
     console.log('PASS boolean schema, declaration lists, body2D and quaternion spread diagnostics');
+    const spin = fs.readFileSync(path.join(root,'projects/native_delivery/Tests/spin.js'),'utf8');
+    fs.writeFileSync(extra,spin);
+    assert.match(compile(), /setAngularVelocity/);
+    for (const [from,to] of [
+        ['this.body.angularVelocity =', 'this.body.mass ='],
+        ['this.body.angularVelocity =', 'this.body.sleeping ='],
+        ['this.body.angularVelocity =', 'this.body.centerOfMass ='],
+        ['{x:0,y:0,z:prior + rate * dt + center.y}', '12'],
+        ['fixedUpdate(dt)', 'update(dt)'], ['this.body.mass / 100', 'this.body.sleeping / 100']
+    ]) {
+        assert.ok(spin.includes(from));
+        fs.writeFileSync(extra, spin.replace(from,to));
+        assert.throws(compile,/extra\.js:\d+:\d+: native-only:/);
+    }
     const frames = fs.readFileSync(path.join(root,'projects/native_delivery/Tests/frames.js'),'utf8');
     const lab = fs.readFileSync(path.join(root,'projects/hair_fur_lab/Assets/scripts/showcase.js'),'utf8');
     for (const script of [frames,lab]) {

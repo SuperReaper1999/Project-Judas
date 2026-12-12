@@ -24,6 +24,7 @@ struct QueryHit {
     }
 };
 struct EntityQueries {
+#include "NativeBodyAccess.inc"
     virtual QueryHit cast(bool sphere, Vector origin, double radius, Vector direction,
                           double maximum, QueryFilter filter) const = 0;
     virtual Vector gravity(Vector point) const = 0;

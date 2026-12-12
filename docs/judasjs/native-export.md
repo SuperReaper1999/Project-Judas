@@ -359,6 +359,30 @@ alias. Use `input.axis('move_x')` in numeric expressions and `held`,
 `pressed` or `released` in conditions. Action names must be string literals.
 The player reads the same fixed action snapshot as the mixed runtime.
 
+#### Generated body properties
+
+The native compiler reads `mass` and `centerOfMass` on dynamic bodies,
+`angularVelocity` on dynamic or kinematic bodies and `sleeping` through the
+engine's sleep query. Use the owner or a live entity handle. Assigning
+`this.entity.angularVelocity` takes a Vec3 and requires a local dynamic
+owner and the final top-level statement of fixedUpdate. See
+[spin.js](../../projects/native_delivery/Tests/spin.js).
+
+Run `node scripts/native_bindings.mjs` from the repository root to regenerate
+the compiler table and C++ interface and implementation in
+`scripts/native_body_access.mjs` and `src/scripting/NativeBodyAccess.inc`.
+Commit these outputs alongside changes to the generator. The parity scan
+runs `node scripts/native_bindings.mjs --check` and fails on stale outputs.
+Use `node tests/NativeBindingTests.mjs` to exercise metadata drift.
+
+The generator reads Entity property declarations, the API inventory and
+PhysicsBodies registrations. The policy table maps reviewed operations
+to engine methods and body restrictions. Add a row only after checking
+the mixed implementation and testing both paths. The generator supports
+direct number, boolean and Vec3 reads and Vec3 writes. Nullable records,
+callbacks and operations requiring additional conversions need separate
+handling. The existing linear velocity path retains its staged write.
+
 #### Spatial queries and kinematic motion
 
 Import `physics` from `judas` in a class. In fixedUpdate, call
@@ -601,7 +625,7 @@ project generation including their full registration table, recorded as
 `strict-project`. These are compiler syntax and type checks. They do not
 link or launch a game.
 
-The same flag runs the Linux migration, maths, JudasJS
+The same flag runs the binding checks and Linux migration, maths, JudasJS
 and buffer differential suites in sequence. This requires a mixed Release
 build with libjudas_quickjs.a. The report is written before tests start.
 Check the exit status for verification success. Extra projects are scanned
