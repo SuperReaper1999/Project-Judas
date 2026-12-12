@@ -53,7 +53,7 @@ function member(node, name) {
         node.name.text === name && node.expression.kind === K.ThisKeyword;
 }
 
-function compile(fn, fp, id, layout = null, helperName = '') {
+function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) {
     const file = fn.getSourceFile();
     const frame = id === 'update' || id === 'presentationUpdate';
     requireForm(fn.name && fn.body && (!fn.modifiers || helperName || id === 'buffers') && !fn.asteriskToken &&
@@ -81,7 +81,9 @@ function compile(fn, fp, id, layout = null, helperName = '') {
     }
     function local(id, scope) {
         requireForm(ts.isIdentifier(id) && scope.has(id.text), 'expected local integer');
-        return scope.get(id.text);
+        const binding = scope.get(id.text);
+        requireForm(!binding?.pending, 'local may be uninitialized: ' + id.text);
+        return binding;
     }
     // Data handles stay immutable and separate from numeric locals. Only
     // a numeric context unwraps the value, after checking its runtime kind.
@@ -244,6 +246,7 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         }
         if (ts.isIdentifier(e)) {
             const entry = scope.get(e.text) || layout.imports.get(e.text);
+            requireForm(!entry?.pending, 'local may be uninitialized: ' + e.text);
             if (entry?.math && !entry.args) return entry;
         }
         if (ts.isCallExpression(e) && !e.questionDotToken && ts.isIdentifier(e.expression)) {
@@ -359,7 +362,13 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         if (layout && ts.isCallExpression(e) && !e.questionDotToken && ts.isIdentifier(e.expression)) {
             const target = layout.imports.get(e.expression.text);
             requireForm(target && !target.data && !target.math && !target.buffers && e.arguments.length === target.arity, 'expected imported scalar function and matching arity');
-            return target.id + '(' + e.arguments.map(arg => value(arg, scope)).join(', ') + ')';
+            return target.id + '(motion, ' + e.arguments.map(arg => value(arg, scope)).join(', ') + ')';
+        }
+        if (moduleData && ts.isPropertyAccessExpression(e) && !e.questionDotToken &&
+            ts.isIdentifier(e.expression) && !scope.has(e.expression.text)) {
+            const record = moduleData.get(e.expression.text);
+            requireForm(record?.numeric?.has(e.name.text),'expected numeric module field');
+            return record.data + '.field(' + stringView(e.name.text) + ').number()';
         }
         if (layout && statePath(e))
             return 'state.get(' + fieldIndex(e) + ')';
@@ -471,7 +480,7 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         }
         const op = ts.isBinaryExpression(e) && new Map([
             [K.LessThanToken, '<'], [K.EqualsEqualsEqualsToken, '=='],
-            ...(layout ? [[K.GreaterThanToken,'>'], [K.GreaterThanEqualsToken,'>='], [K.LessThanEqualsToken,'<=']] : [])
+            ...(layout || helperName ? [[K.GreaterThanToken,'>'], [K.GreaterThanEqualsToken,'>='], [K.LessThanEqualsToken,'<=']] : [])
         ]).get(e.operatorToken.kind);
         requireForm(op, layout ? 'expected a supported numeric comparison' : 'expected < or ===');
         return value(e.left, scope) + ' ' + op + ' ' + value(e.right, scope);
@@ -483,6 +492,12 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             (list.declarations.length === 1 || (layout && ts.isVariableStatement(list.parent))),
             'expected one local binding or a class local declaration list');
         location = d;
+        if (layout && !d.initializer && (list.flags & ts.NodeFlags.Let) && ts.isVariableStatement(list.parent)) {
+            declare(d.name);
+            const slot = {id:'local'+serial++};
+            scope.set(d.name.text,{pending:slot});
+            return slot;
+        }
         requireForm(d.initializer, 'initializer required');
         declare(d.name);
         if (list.flags & ts.NodeFlags.Const) immutable.add(d.name.text);
@@ -529,7 +544,8 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         if (math && math.type !== 'double') {
             const id = 'vec' + serial++;
             scope.set(d.name.text, {math:true, id, type:math.type, keys:math.keys});
-            return '[[maybe_unused]] const auto ' + id + ' = ' + math.id;
+            const qualifier = (list.flags & ts.NodeFlags.Let) ? '' : 'const ';
+            return '[[maybe_unused]] ' + qualifier + 'auto ' + id + ' = ' + math.id;
         }
         const ref = dataRef(d.initializer, scope);
         if (ref) {
@@ -586,7 +602,29 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             scalar(fields.get('far'),500),projection?.text === 'orthographic',scalar(fields.get('height'),10)];
         return 'queries(motion).setView(' + args.join(', ') + ');';
     }
-    function block(body, outer, depth, terminal = true) {
+    const updates = new Map([[K.EqualsToken,''], [K.PlusEqualsToken,'+'], [K.MinusEqualsToken,'-'],
+        [K.AsteriskEqualsToken,'*'], [K.SlashEqualsToken,'/']]);
+    function assignLocal(e, scope) {
+        const key = e.left.text, binding = scope.get(key);
+        const op = updates.get(e.operatorToken.kind);
+        requireForm(binding && !immutable.has(key) && !arrays.has(key), 'expected mutable local ' + key);
+        const slot = binding.pending;
+        requireForm(!slot || !op, 'local may be uninitialized: ' + key);
+        const rhs = mathValue(e.right,scope);
+        const type = rhs?.type ?? 'double';
+        const target = slot ? slot.id : binding.id ?? binding;
+        const prior = slot ? slot.type : typeof binding === 'string' ? 'double' : binding.type;
+        requireForm(['double','Vector','Quaternion'].includes(type) && (!prior || prior === type) &&
+            (slot || typeof binding === 'string' || binding.math) && (!op || type === 'double'),
+            'incompatible local assignment: ' + key);
+        const code = rhs?.id ?? value(e.right,scope);
+        if (slot) {
+            slot.type = type;
+            scope.set(key,type === 'double' ? target : {math:true,id:target,type});
+        }
+        return target + ' = ' + (op ? 'finiteValue(' + target + ' ' + op + ' (' + code + '))' : code) + ';';
+    }
+    function block(body, outer, depth, terminal = true, exitScope = null) {
         requireForm((ts.isBlock(body) || (layout && (ts.isExpressionStatement(body) || ts.isIfStatement(body)))) && depth <= 8,
             'expected shallow block or single expression');
         const scope = new Map(outer);
@@ -596,11 +634,15 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             location = s;
             const last = terminal && s === statements.at(-1);
             if (ts.isVariableStatement(s)) {
-                for (const d of s.declarationList.declarations)
-                    lines.push(declaration(s.declarationList, scope, d) + ';');
+                for (const d of s.declarationList.declarations) {
+                    const decl = declaration(s.declarationList, scope, d);
+                    lines.push(typeof decl === 'string' ? decl + ';' : decl);
+                }
             } else if (ts.isExpressionStatement(s)) {
                 const e = s.expression;
-                if (layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
+                if (layout && ts.isBinaryExpression(e) && ts.isIdentifier(e.left) && updates.has(e.operatorToken.kind)) {
+                    lines.push(assignLocal(e,scope));
+                } else if (layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
                     ts.isElementAccessExpression(e.left) && !e.left.questionDotToken && buffer(e.left.expression,scope)) {
                     lines.push(buffer(e.left.expression,scope) + '.set(' + value(e.left.argumentExpression,scope) +
                         ', ' + value(e.right,scope) + ');');
@@ -701,9 +743,15 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                     + '; ' + increment(s.incrementor, loop) + ') {',
                     'if (!budget--) throw Retry{};', block(s.statement, loop, depth+1, false), '}');
             } else if (layout && ts.isIfStatement(s) && s.elseStatement) {
+                const yes = new Map(), no = new Map();
                 lines.push('if (' + condition(s.expression,scope) + ') {',
-                    block(s.thenStatement,scope,depth+1,last), '} else {',
-                    block(s.elseStatement,scope,depth+1,last), '}');
+                    block(s.thenStatement,scope,depth+1,last,yes), '} else {',
+                    block(s.elseStatement,scope,depth+1,last,no), '}');
+                // A loop may execute zero times. Only exhaustive branches
+                // establish a new definite assignment in the enclosing scope.
+                for (const [key,binding] of scope)
+                    if (binding.pending && !yes.get(key).pending && !no.get(key).pending)
+                        scope.set(key,yes.get(key));
             } else if (ts.isIfStatement(s) && !s.elseStatement) {
                 if (layout && ts.isThrowStatement(s.thenStatement)) {
                     const error = s.thenStatement.expression;
@@ -720,16 +768,44 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                 lines.push('return ' + value(s.expression, scope) + ';');
             } else throw new Unsupported('unsupported statement');
         }
-        return lines.join('\n');
+        if (exitScope) for (const [key,binding] of scope) exitScope.set(key,binding);
+        return lines.map(line => typeof line === 'string' ? line :
+            (line.type ? '[[maybe_unused]] ' + line.type + ' ' + line.id + ';' : '')).join('\n');
     }
     if (helperName) {
-        const statement = fn.body.statements[0];
-        requireForm(fn.body.statements.length === 1 && ts.isReturnStatement(statement) &&
-            statement.expression, 'expected a single scalar return expression');
         const args = [...arrays.keys()].map((name, i) => [name, 'a' + i]);
-        return '[[maybe_unused]] static double ' + helperName + '(' +
+        const scope = new Map(args), lines = [];
+        for (const stmt of fn.body.statements.slice(0,-1)) {
+            location = stmt;
+            if (ts.isVariableStatement(stmt) && (stmt.declarationList.flags & ts.NodeFlags.Const)) {
+                for (const d of stmt.declarationList.declarations) {
+                    location = d;
+                    requireForm(d.initializer && ts.isIdentifier(d.name) && !moduleData.has(d.name.text),
+                        'expected initialized scalar helper local');
+                    declare(d.name);
+                    const initial = value(d.initializer,scope), name = 'v' + serial++;
+                    lines.push('[[maybe_unused]] const double ' + name + ' = finiteValue(' + initial + ');');
+                    scope.set(d.name.text,name);
+                }
+            } else {
+                requireForm(ts.isIfStatement(stmt) && !stmt.elseStatement && ts.isThrowStatement(stmt.thenStatement),
+                    'expected scalar helper declaration or throw guard');
+                const error = stmt.thenStatement.expression;
+                requireForm(ts.isNewExpression(error) && ts.isIdentifier(error.expression) &&
+                    ['RangeError','Error'].includes(error.expression.text) && !names.has(error.expression.text) &&
+                    !moduleData.has(error.expression.text) && error.arguments?.length === 1 &&
+                    ts.isStringLiteral(error.arguments[0]), 'expected literal helper error');
+                lines.push('if (' + condition(stmt.expression,scope) + ') throw std::runtime_error(std::string(' +
+                    stringView(error.arguments[0].text) + '));');
+            }
+        }
+        const statement = fn.body.statements.at(-1);
+        requireForm(statement && ts.isReturnStatement(statement) && statement.expression,
+            'expected final scalar return expression');
+        lines.push('return finiteValue(' + value(statement.expression,scope) + ');');
+        return '[[maybe_unused]] static double ' + helperName + '([[maybe_unused]] const Motion &motion, ' +
             args.map(([, id]) => '[[maybe_unused]] double ' + id).join(', ') +
-            ') { return finiteValue(' + value(statement.expression, new Map(args)) + '); }';
+            ') {\n' + lines.join('\n') + '\n}';
     }
     if (layout) {
         requireForm(arrays.size <= 1, 'expected zero parameters or a delta time parameter');
@@ -1054,7 +1130,7 @@ function compileHelpers(unit, helpers) {
             fn.modifiers?.length === 1 && fn.modifiers[0].kind === K.ExportKeyword,
             'expected a scalar function or literal data export');
         const id = 'helper' + helpers.length;
-        helpers.push(compile(fn, true, 'helper', null, id));
+        helpers.push(compile(fn, true, 'helper', null, id, exports));
         exports.set(fn.name.text, {id, arity: fn.parameters.length});
     }
     return exports;

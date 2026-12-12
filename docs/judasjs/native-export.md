@@ -278,9 +278,14 @@ export const properties = {
 ```
 
 Register each imported file as a script asset in the same directory.
-The compiler accepts up to 16 distinct sibling modules with named
-exports. Ordinary scalar helpers can use 1–8 scalar parameters and
-one numeric return expression. Aliased imports work.
+The compiler accepts up to 16 distinct sibling modules. Ordinary scalar
+helpers can use 1–8 scalar parameters, initialized numeric `const` locals
+and a final numeric return expression. Aliased imports work. A helper
+can read numeric fields of an earlier exported record in the same module.
+It sees the current shared value, including changes made by the caller.
+A guard such as `if (gain <= 0) throw new RangeError("Invalid gain");`
+reports the literal message as a native runtime error. This subset does
+not provide JavaScript exception objects or catch handlers.
 
 #### Vector and quaternion helpers
 
@@ -322,7 +327,13 @@ and rejects class import cycles. See [delivery.js](../../projects/native_deliver
 and [guide.js](../../projects/native_delivery/Assets/guide.js).
 
 Class fixedUpdate accepts ordered `let` or `const` declaration lists.
-Use an initializer for each local, including
+A numeric, vector or quaternion `let` can be assigned after declaration.
+Every path must assign the same type before a read. An exhaustive
+`if/else` can establish this guarantee. A loop alone cannot, since it
+may run zero times. Numeric locals also accept `+=`, `-=`, `*=` and `/=`.
+See the [branch and calibration example](../../projects/native_delivery/Tests/flow.js).
+
+Initialize buffers at declaration with
 `new Int32Array(3)` or `new Int32Array([0, 1, 2])`. The length is static,
 with up to 8192 elements total per callback. The arrays are initialized
 on each execution. Buffers pass by reference to an ordinary helper that

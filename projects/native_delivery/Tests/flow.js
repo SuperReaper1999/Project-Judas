@@ -1,4 +1,5 @@
 // Read the bundled data modules unchanged and expose each branch in the trace.
+import {calibration, calibratedDistance} from './calibration.js';
 import citizen from './citizen.js';
 import guard from './guard.js';
 import resident from './resident.js';
@@ -30,6 +31,19 @@ export default class {
             this.state.total += layout.bounds.minX;
             this.state.total -= resident.interval;
         }
-        this.entity.velocity = {x:this.state.total,y:0,z:0};
+        let speed, direction;
+        if (this.state.ticks < 12) {
+            speed = 2;
+            direction = {x:1,y:0,z:0};
+        } else {
+            speed = 8;
+            speed /= 2;
+            direction = {x:-1,y:0,z:0};
+        }
+        speed += 1;
+        calibration.gain = speed;
+        let sample = calibratedDistance(1);
+        sample *= direction.x;
+        this.entity.velocity = {x:this.state.total,y:sample,z:0};
     }
 }

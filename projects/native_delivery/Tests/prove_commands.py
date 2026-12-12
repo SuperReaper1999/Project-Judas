@@ -1,4 +1,5 @@
 """Compare generated body commands on the same exported scene and scripts."""
+import math
 from pathlib import Path
 import sys
 import tempfile
@@ -24,6 +25,8 @@ for player in (native, mixed):
         if name == "flow":
             require(3 < trace[5][7] < 4 and 150 < trace[16][7] < 180 and abs(trace[30][7]+5.9) < 1e-5,
                     "unexpected branch, iteration or imported data result")
+            require(abs(trace[5][8] - 3*math.sin(1)) < 1e-5 and abs(trace[16][8] + 5*math.sin(1)) < 1e-5,
+                    "unexpected local assignment or shared calibration result")
         if reference:
             print(f"PASS {name} matched all {len(trace)} frames")
     reference = root

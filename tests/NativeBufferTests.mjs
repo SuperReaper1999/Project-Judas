@@ -148,6 +148,11 @@ int main() {
         assert.throws(compile,/guide\.js:\d+:\d+: native-only:/);
     }
     for (const [statement,diagnostic] of [
+        ['let x; if (dt < 1) x = 1; const y = x;', /local may be uninitialized/],
+        ['let x; x += 2;', /local may be uninitialized/],
+        ['let x; for (const item of stops) x = 1; const y = x;', /local may be uninitialized/],
+        ['let x; if (dt < 1) x = 1; else x = {x:0,y:0,z:0};', /incompatible local assignment/],
+        ['const x = 1; x = 2;', /expected mutable local/],
         ['for (const [item] of stops) {}', /unsupported binding or shadowing/],
         ['for (const item of dt) {}', /expected imported array or Int32Array/],
         ['for (const item of stops) { item++; }', /cannot increment a const binding/],
@@ -177,6 +182,37 @@ int main() {
     fs.writeFileSync(guide, controller + '\nexport function other(x) {return x + 1;}');
     assert.throws(compile,/cyclic class module imports/);
     console.log('PASS private helper visibility, cycle, buffer bounds, argument and state diagnostics');
+    const calibration = path.join(root,'projects/developer_lab/Assets/scripts/calibration.js');
+    fs.copyFileSync(calibration,path.join(work,'calibration.js'));
+    const probe = path.join(work,'probe.js');
+    fs.writeFileSync(probe,`// @judas-standalone
+import {calibratedDistance} from './calibration.js';
+export default class {
+    constructor({entity}) { this.entity = entity; this.state = {ticks:0}; }
+    fixedUpdate(dt) {
+        const distance = calibratedDistance(dt);
+        this.entity.velocity = {x:distance,y:0,z:0};
+    }
+}`);
+    execFileSync(process.execPath,[path.join(root,'scripts/compile_judasjs.mjs'),probe,cpp]);
+    fs.writeFileSync(driver,`#include "project.cpp"
+int main() {
+    using namespace JudasFixed;
+    Motion motion{};
+    ModuleState shared;
+    motion.shared = &shared;
+    State state{}, properties{};
+    try {
+        (void)update(state, properties, motion, 1.0);
+    } catch (const std::runtime_error &error) {
+        return std::string_view(error.what()).find("Calibration gain must be positive") == 0 ? 0 : 2;
+    }
+    return 1;
+}`);
+    execFileSync(process.env.CXX || 'c++',['-std=c++17','-I'+path.join(root,'src'),driver,'-o',binary],
+        {stdio:'inherit'});
+    execFileSync(binary);
+    console.log('PASS unmodified Developer Lab zero-gain guard');
 } finally {
     fs.rmSync(work,{recursive:true,force:true});
 }

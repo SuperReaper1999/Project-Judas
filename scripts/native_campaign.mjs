@@ -86,6 +86,7 @@ source "${asset}"
         return key;
     }
     for (const [name,file] of Object.entries({
+        calibration:'developer_lab/Assets/scripts/calibration.js',
         citizen:'ai_workshop/Assets/citizen.ai.js', guard:'ai_workshop/Assets/guard.ai.js',
         resident:'willow_town/Assets/citizen.ai.js', layout:'willow_town/Assets/layout.js',
         geography:'terrain_v2_planet_workshop/Assets/scripts/geography.js'
