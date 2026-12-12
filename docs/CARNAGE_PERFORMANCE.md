@@ -297,3 +297,77 @@ interval did not repeat. Its cause is unresolved. Simulation peaks below
 Local evidence in build/carnage23/drive includes run.py, shallow.py,
 analyse.py, verify.py, per-run times.csv, trace4-*/joined.csv, raw profiles,
 presentation records and preview screenshots. No private assets are published.
+
+## 12 December 2026 • Vulkan static geometry residency
+
+**Finding.** During the first collapse the 252,881-triangle tank base alone
+took 3.69 ms on Vulkan versus 0.88 ms on GL. Its 102,489-triangle turret took
+0.42 and 0.41 ms respectively. The Vulkan allocator trace explains the split.
+The 42,484,224-byte vertex buffer arrived with 103,254,272 bytes committed
+against a 128,974,848-byte mapped static budget. It fell back to host memory.
+The subsequent 17,218,304-byte turret buffer still fit.
+
+In a separate allocator probe, changing from 32 to 8 MiB pages and scaling
+the dedicated threshold down with them moved the bottleneck. Base time
+fell from 3.54 to 0.80 ms, but turret time grew from 0.41 to 1.48 ms.
+The candidate keeps the 8 MiB dedicated threshold, reduces pooled static
+blocks to 8 MiB, and allows bounded headroom for dedicated buffers only.
+See [Vulkan integration](VULKAN_INTEGRATION.md). Peak mapped static memory
+rose from 114.89 to 139.41 MiB. The smaller blocks may require more Vulkan
+allocations. Other scenes can still spill or exhaust the mapped heap.
+
+### Matched measurements
+
+Same GTX 970, driver, proxy scene, display policy and input as the drive
+above. Experimental 0f944cde plus local GPU scopes around large mesh batches,
+the fixed clock and pose/cascade counters. Both players used identical
+diagnostics. Candidate changed only Vulkan allocation policy. SHA-256:
+
+- Reference `def8a3739451430a283476416cbc34b52e7942c3d33c416a9429b50b73575120`
+- Candidate `263ce00abd272e28bd10ece24bc2ad9383741e576d8a4b007800f499fb03d1ce`
+
+Depth-4 trace medians, collapse frames 211–259, milliseconds. These scopes
+overlap. GPU timing boundaries can perturb throughput.
+
+| 1080p | Base | Turret | Opaque | Camera |
+|---|---:|---:|---:|---:|
+| GL reference |0.88|0.41|13.58|16.21|
+| Vulkan reference |3.69|0.42|13.82|16.43|
+| Vulkan candidate |0.80|0.42|10.78|13.74|
+
+All 107 joined frames agreed on ticks, contact and sweep counts, submitted
+geometry counts, poses and script events across both APIs. No lost records
+or discarded time in that window. Profile-off whole-frame intervals below
+span frames 120–448 (329 one-step intervals including stdout overhead).
+Vulkan order A/B/B/A at 1080p then B/A at 720p. Frame 449 is excluded
+for capture. The final PNGs match byte for byte within each resolution.
+
+| Vulkan | FPS | p50 / p95 / p99 / max ms | >16.67 ms | Collapse FPS | Peak RSS KiB |
+|---|---:|---|---:|---:|---:|
+| 1080p A1 |61.69|16.29 / 17.47 / 18.01 / 18.74|86|59.07|1186160|
+| 1080p B1 |75.70|13.12 / 14.38 / 14.82 / 15.63|0|74.38|1197664|
+| 1080p B2 |75.58|13.20 / 14.33 / 14.75 / 16.68|1|74.49|1197444|
+| 1080p A2 |62.01|16.09 / 17.55 / 17.86 / 18.48|84|59.46|1197388|
+| 720p B |109.22|8.99 / 10.10 / 10.33 / 14.63|0|109.09|1197232|
+| 720p A |82.07|12.17 / 13.18 / 13.57 / 15.44|0|82.79|1197664|
+
+The sole 1080p candidate miss occurred at the break, frame 210 (16.68 ms).
+The original missed 33 of 49 collapse frames on each run. Both candidates
+met budget for all 49. Script and contact costs at the break remain. These
+short runs do not qualify 120 FPS, other GPUs or memory pressure elsewhere.
+
+Local evidence is in build/carnage23/opaque (geo.py, analyse.py, verify.py,
+compare.py, run directories and raw captures). The production build moves
+the same allocation condition into a constexpr helper with boundary checks.
+Asset residency (51), scoped HDR passes (29) and shadow cache (122) passed
+with no Vulkan validation messages on the test host.
+
+Separate normal-player check through PlayVulkan.sh → Impact.sh → Play.sh
+impact, SHA-256 `5736e5dac32ee8cd5b4dac9614e09a343c700dcddb7b8b10d7a8df32e4c35cb6`.
+At fixed input, all 450 telemetry rows and 29 JS events matched the reference.
+Seven Vulkan screenshots at 165, 209, 210, 235, 259, 350 and 440 matched the
+previous shadow preview byte for byte. REALTIME 450 at 1080p with natural
+clock progression averaged 75.25 FPS over rows 120–448, with 13.29 / 14.48 /
+14.89 / 15.51 ms p50 / p95 / p99 / max, zero misses, 262 simulation steps
+and 1,198,976 KiB peak child RSS. This run released 15 pieces. It lacks
+discarded-time telemetry and covers different ticks from the fixed series.

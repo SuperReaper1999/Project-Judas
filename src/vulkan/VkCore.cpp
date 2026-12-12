@@ -68,7 +68,30 @@ VkImageAspectFlags AspectOf(VkFormat format) {
 // ---------------------------------------------------------------- memory ---
 namespace {
 constexpr VkDeviceSize kBufferBlockBytes = 32ull << 20;
+// Static geometry competes for a small host-visible aperture on discrete GPUs.
+// Keep pooled slack small without increasing the number of dedicated buffers.
+constexpr VkDeviceSize kStaticBlockBytes = 8ull << 20;
 constexpr VkDeviceSize kImageBlockBytes = 64ull << 20;
+
+static_assert(kStaticBlockBytes >= kBufferBlockBytes / 4, "pooled requests must fit a static block");
+
+// A dedicated mesh cannot use free space scattered across pooled blocks.
+// Permit a bounded overrun of the static half only when all mapped device
+// buffers together still fit in 5/8 of the heap. Allocation can still fail
+// (e.g. other clients), in which case AllocateBuffer falls back to host RAM.
+constexpr bool FitsStaticDrawBudget(VkDeviceSize heap, VkDeviceSize staticBytes, VkDeviceSize deviceBytes,
+                                    VkDeviceSize request, bool dedicated) {
+    const auto half = heap / 2;
+    if (staticBytes <= half && request <= half - staticBytes) return true;
+    const auto limit = half + std::min(heap / 8, kBufferBlockBytes);
+    return dedicated && deviceBytes <= limit && request <= limit - deviceBytes;
+}
+
+// Exact boundary, pooled rejection, competing GPU storage and 32 MiB cap.
+static_assert(FitsStaticDrawBudget(256, 112, 128, 32, true));
+static_assert(!FitsStaticDrawBudget(256, 112, 128, 32, false));
+static_assert(!FitsStaticDrawBudget(256, 112, 129, 32, true));
+static_assert(!FitsStaticDrawBudget(1ull << 30, 1ull << 29, 1ull << 29, kBufferBlockBytes + 1, true));
 
 std::uint32_t FindMemoryType(std::uint32_t typeBits, VkMemoryPropertyFlags required,
                              VkMemoryPropertyFlags preferred) {
@@ -140,11 +163,9 @@ std::unique_ptr<MemBlock> CreateBufferBlock(VkDeviceSize size, bool dedicated, B
         const std::uint32_t deviceType =
             FindMemoryType(requirements.memoryTypeBits, mappable, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         const auto &type = g->memoryProperties.memoryTypes[deviceType];
-        // Leave at least half the mapped heap available for GPU-owned
-        // buffers and other clients.
-        const auto staticBudget = g->memoryProperties.memoryHeaps[type.heapIndex].size / 2;
-        const bool fitsStaticBudget = g->staticDrawBytes <= staticBudget &&
-                                      requirements.size <= staticBudget - g->staticDrawBytes;
+        const auto heap = g->memoryProperties.memoryHeaps[type.heapIndex].size;
+        const bool fitsStaticBudget = FitsStaticDrawBudget(heap, g->staticDrawBytes, g->deviceBufferBytes,
+                                                           requirements.size, dedicated);
         if ((type.propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) && (!staticDraw || fitsStaticBudget)) {
             allocate.memoryTypeIndex = deviceType;
             result = vkAllocateMemory(g->device, &allocate, nullptr, &block->memory);
@@ -211,7 +232,8 @@ Range AllocateBuffer(VkDeviceSize size, BufferPlacement placement) {
                 return range;
             }
     }
-    auto block = CreateBufferBlock(dedicated ? rounded : kBufferBlockBytes, dedicated, placement);
+    const auto page = placement == BufferPlacement::StaticDraw ? kStaticBlockBytes : kBufferBlockBytes;
+    auto block = CreateBufferBlock(dedicated ? rounded : page, dedicated, placement);
     if (!block) return AllocateBuffer(size, BufferPlacement::Host);
     g->bufferBlocks.push_back(std::move(block));
     range.block = g->bufferBlocks.back().get();

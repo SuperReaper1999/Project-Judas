@@ -12,9 +12,13 @@ bridge for integration testing.
 The Vulkan bridge uses transient uploads by default. Busy ranges are replaced and
 retired after their Vulkan submission completes, which avoids waiting on
 persistent OpenGL stream pages during draw submission. Static draw buffers
-prefer mapped device-local memory when available, with a separate budget of
-half the eligible heap. They fall back to host memory when the allocation
-does not fit. `JUDAS_VULKAN_TRACE=1` reports peak mapped static-buffer usage
+prefer mapped device-local memory when available. Requests up to 8 MiB share
+8 MiB blocks and stay within half the eligible heap. Larger requests use
+dedicated blocks. A dedicated request may cross the halfway mark only if
+total mapped device-local buffer allocations then fit within half the heap
+plus the smaller of 32 MiB and one eighth of the heap. Requests that exceed
+the budget or fail allocation fall back to host memory.
+`JUDAS_VULKAN_TRACE=1` reports peak mapped static-buffer usage
 at shutdown.
 
 ## Build and run
