@@ -34,7 +34,10 @@ struct EntityQueries {
     virtual Vector mount(uint64_t) const = 0;
     virtual Vector velocity(uint64_t) const = 0;
     virtual Vector planarNormal(uint64_t) const = 0;
-    virtual RigidTransform transform(uint64_t) const = 0;
+    virtual RigidTransform transform(uint64_t, bool presented = false) const = 0;
+    virtual void setTransform(uint64_t, RigidTransform) const = 0;
+    virtual void setView(RigidTransform, double fov, double nearPlane, double farPlane,
+                         bool orthographic, double height) const = 0;
   protected:
     ~EntityQueries() = default;
 };
@@ -46,15 +49,19 @@ struct EntityList;
 struct EntityRef {
     const EntityQueries *world;
     uint64_t id;
+    bool valid() const { return world->exists(id); }
+    void requireValid() const { if (!valid()) throw Retry{}; }
     EntityList children() const;
     Vector velocity() const { return world->velocity(id); }
     RigidTransform transform() const { return world->transform(id); }
     Vector mount() const { return world->mount(id); }
-    bool has(Component c) const { return world->has(id, c); }
+    bool has(Component c) const { requireValid(); return world->has(id, c); }
 };
 inline EntityRef entityRef(const Motion &motion, uint64_t id) {
-    if (!motion.entities || !motion.entities->exists(id)) throw Retry{};
-    return {motion.entities, id};
+    // world.entity(id) constructs a handle even when the object has gone.
+    // The validity test and component reads resolve against the live world.
+    if (!id) throw Retry{};
+    return {&queries(motion), id};
 }
 struct EntityList {
     const EntityQueries *world;
@@ -81,5 +88,5 @@ struct EntityList {
         return minimum;
     }
 };
-inline EntityList EntityRef::children() const { return {world, world->children(id)}; }
+inline EntityList EntityRef::children() const { requireValid(); return {world, world->children(id)}; }
 }

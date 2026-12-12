@@ -94,6 +94,7 @@ inline float component(double value) {
     return static_cast<float>(value);
 }
 struct Program {
+    using FrameCallback = void (*)(State &, State &, const Motion &, double);
     std::string_view source;
     uint64_t body;
     double (*step)(std::array<Row, 2> &);
@@ -116,6 +117,8 @@ struct Program {
     bool readsVelocity = false;
     void (*ui)(UIContext &, UIPhase, State &, UIFields &) = nullptr;
     bool uiOnly = false;
+    FrameCallback frame = nullptr, present = nullptr;
+    bool clearViewOnDestroy = false;
     bool needsBody() const { return start || writesVelocity || readsVelocity; }
     State defaults() const {
         State result;
@@ -170,6 +173,11 @@ class Instance {
         state = next;
     }
     void configure(const State &values) { properties = values; }
+    void runFrame(Program::FrameCallback callback, const Motion &motion, double dt) {
+        State next = state;
+        callback(next, properties, motion, dt);
+        state = next;
+    }
     const auto &snapshot() const { return state.values; }
     std::array<double, 4> fixedSnapshot() const {
         return {state.values[0], state.values[1], state.values[2], state.values[3]};

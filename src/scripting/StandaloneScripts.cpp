@@ -180,6 +180,10 @@ struct ScriptSystem::Impl {
     void retire(FixedKey key) {
         auto it = standalone.find(key);
         if (it == standalone.end()) return;
+        if (it->second.definition().clearViewOnDestroy) {
+            world->view.reset();
+            world->ResetAudioMotion();
+        }
         PlayerUI ui(*world, nullptr);
         // Cleanup must continue for other slots even if a document was
         // already unloaded when its owner left the scene.
@@ -203,7 +207,8 @@ struct ScriptSystem::Impl {
             }
         }
     }
-    std::vector<FixedKey> order;
+    std::vector<FixedKey> order, frameOrder, presentationOrder;
+    void runFrame(const InputSystem *input, float dt, float alpha, bool presentation);
     bool dirty = true;
     Impl(RuntimeWorld *w, const AssetDatabase *a) : world(w), assets(a) {}
     void CheckThread() const {
@@ -219,6 +224,8 @@ ScriptSystem::~ScriptSystem() { Stop(); }
 void ScriptSystem::Stop() {
     for (auto key : m->order) m->retire(key);
     m->standalone.clear();
+    m->frameOrder.clear();
+    m->presentationOrder.clear();
     m->shared.clear();
     m->pending.clear();
     m->recipients = 0;
@@ -267,6 +274,15 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
         if (!live.count(it->first)) { m->retire(it->first); m->cancel(it->first); it = m->standalone.erase(it); }
         else ++it;
     m->order = m->world->ScriptKeys();
+    m->frameOrder.clear();
+    m->presentationOrder.clear();
+    for (auto key : m->order) {
+        const auto it = m->standalone.find(key);
+        if (it == m->standalone.end()) continue;
+        const auto &program = it->second.definition();
+        if (program.frame) m->frameOrder.push_back(key);
+        if (program.present) m->presentationOrder.push_back(key);
+    }
     m->dirty = false;
 }
 
@@ -279,22 +295,24 @@ void ScriptSystem::RemoveEntities(const std::vector<SceneObjectId> &ids) {
         else ++it;
 }
 
+template<bool fixed>
 static double readAction(const void *context, JudasFixed::InputRead op, std::string_view key) {
     const auto *input = static_cast<const InputSystem *>(context);
     if (!input) return 0;
     const std::string name(key);
     using JudasFixed::InputRead;
     if (op == InputRead::axis) return input->Axis(name);
-    const auto action = input->FixedAction(name);
+    const auto action = fixed ? input->FixedAction(name) : input->Action(name);
     return op == InputRead::held ? action.held :
            op == InputRead::pressed ? action.pressed : action.released;
 }
 
 namespace {
-class FixedQueries final : public JudasFixed::EntityQueries {
+class WorldQueries final : public JudasFixed::EntityQueries {
     RuntimeWorld &world;
+    float alpha;
   public:
-    explicit FixedQueries(RuntimeWorld &w) : world(w) {}
+    explicit WorldQueries(RuntimeWorld &w, float interpolation = 1) : world(w), alpha(interpolation) {}
     using Vector = JudasFixed::Vector;
     static glm::vec3 narrow(Vector v) {
         using JudasFixed::component;
@@ -374,13 +392,41 @@ class FixedQueries final : public JudasFixed::EntityQueries {
             throw std::runtime_error("native-only: body2D.normal requires a planar body");
         return widen(world.Physics().GetPlanarNormal(body));
     }
-    JudasFixed::RigidTransform transform(uint64_t id) const override {
+    JudasFixed::RigidTransform transform(uint64_t id, bool presented) const override {
         const auto *def = world.RuntimeDefinition(id);
         if (!def) throw JudasFixed::Retry{};
-        const auto pose = world.PresentedTransform(*def, 1);
+        const auto pose = world.PresentedTransform(*def, presented ? alpha : 1);
         const auto &v = pose.position;
         const auto &q = pose.rotation;
         return {{v.x, v.y, v.z}, {q.w, q.x, q.y, q.z}};
+    }
+    static SceneTransform pose(JudasFixed::RigidTransform value) {
+        using JudasFixed::component;
+        SceneTransform result;
+        result.position = narrow(value.position);
+        const auto q = value.rotation;
+        result.rotation = {component(q.w), component(q.x), component(q.y), component(q.z)};
+        const float norm = glm::dot(result.rotation, result.rotation);
+        if (!std::isfinite(norm) || norm <= 1e-12f) throw JudasFixed::Retry{};
+        return result;
+    }
+    void setTransform(uint64_t id, JudasFixed::RigidTransform value) const override {
+        const auto *def = world.RuntimeDefinition(id);
+        if (!def || world.NetworkClient()) throw JudasFixed::Retry{};
+        auto target = pose(value);
+        target.scale = world.PresentedTransform(*def, 1).scale;
+        if (!world.SetRuntimeTransform(id, target)) throw JudasFixed::Retry{};
+    }
+    void setView(JudasFixed::RigidTransform value, double fov, double nearPlane,
+                 double farPlane, bool orthographic, double height) const override {
+        using JudasFixed::component;
+        CameraLens lens;
+        if (orthographic) lens.projection = CameraProjectionKind::Orthographic;
+        lens.height = component(height);
+        const bool initial = !world.view;
+        if (!world.SetRuntimeView(pose(value), component(fov), component(nearPlane), component(farPlane), lens))
+            throw JudasFixed::Retry{};
+        if (initial) world.ResetAudioMotion();
     }
 };
 }
@@ -388,7 +434,7 @@ class FixedQueries final : public JudasFixed::EntityQueries {
 void ScriptSystem::Fixed(const InputSystem *input, float dt) {
     JUDAS_PROFILE_SCOPE("Native standalone fixedUpdate");
     m->CheckThread();
-    const FixedQueries queries(*m->world);
+    const WorldQueries queries(*m->world);
     PlayerUI ui(*m->world, input, dt);
     for (auto key : m->order) {
         auto found = m->standalone.find(key);
@@ -413,7 +459,7 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
         // Publish shared writes only after the complete callback succeeds.
         auto staged = m->shared;
         const JudasFixed::Motion motion{{p.x, p.y, p.z}, {v.x, v.y, v.z},
-                                       input, readAction, &staged, &queries, id};
+                                       input, readAction<true>, &staged, &queries, id};
         if (!machine.tick(dt, p.x, p.z, speed, &target, &motion))
             throw std::runtime_error("native-only: fixed step requested fallback");
         m->shared.swap(staged);
@@ -489,7 +535,38 @@ void ScriptSystem::Start(const InputSystem *input) {
         it->second.dispatch(ui, UIPhase::Start);
     }
 }
-void ScriptSystem::Frame(const InputSystem *, float) {}
+void ScriptSystem::Impl::runFrame(const InputSystem *input, float dt, float alpha, bool presentation) {
+    CheckThread();
+    const WorldQueries queries(*world, std::clamp(alpha, 0.f, 1.f));
+    for (auto key : presentation ? presentationOrder : frameOrder) {
+        auto it = standalone.find(key);
+        if (it == standalone.end()) continue;
+        auto &machine = it->second;
+        const auto &program = machine.definition();
+        const auto callback = presentation ? program.present : program.frame;
+        if (!callback) continue;
+        const auto *def = world->RuntimeDefinition(key.first);
+        if (!def) continue;
+        BoundBody target(*world, machine.body());
+        machine.start(target);
+        const auto position = world->PresentedTransform(*def, 1).position;
+        auto staged = shared;
+        try {
+            const JudasFixed::Motion motion{WorldQueries::widen(position),
+                program.readsVelocity ? queries.velocity(key.first) : JudasFixed::Vector{},
+                input, readAction<false>, &staged, &queries, key.first};
+            machine.runFrame(callback, motion, dt);
+        } catch (const JudasFixed::Retry &) {
+            throw std::runtime_error(std::string("native-only: ") +
+                (presentation ? "presentationUpdate" : "update") + " failed on entity " + std::to_string(key.first));
+        }
+        shared.swap(staged);
+    }
+}
+void ScriptSystem::Frame(const InputSystem *input, float dt) {
+    JUDAS_PROFILE_SCOPE("Native standalone update");
+    m->runFrame(input, dt, 1, false);
+}
 void ScriptSystem::UIFrame(const InputSystem *input, float dt) {
     m->CheckThread();
     PlayerUI ui(*m->world, input, dt);
@@ -503,7 +580,10 @@ void ScriptSystem::UIFrame(const InputSystem *input, float dt) {
         machine.dispatch(ui, UIPhase::Update);
     }
 }
-void ScriptSystem::Presentation(const InputSystem *, float, float) {}
+void ScriptSystem::Presentation(const InputSystem *input, float dt, float alpha) {
+    JUDAS_PROFILE_SCOPE("Native standalone presentationUpdate");
+    m->runFrame(input, dt, alpha, true);
+}
 void ScriptSystem::UIEvents(const InputSystem *input, float dt) {
     m->CheckThread();
     if (!m->world->UIIfLoaded()) return;

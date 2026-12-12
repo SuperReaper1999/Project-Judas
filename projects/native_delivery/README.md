@@ -287,3 +287,47 @@ and physics-honpv7sw (mixed), with link-audit.txt for the native binary.
 |---|---|
 | Native | f55e311167d6e02868b9decebe6a5669ab656dfb3a971f5ff9be49af95f7abc3 |
 | Mixed | e6be73b43af477fdf69e9b1a08ffa7014347ca499179b432eb4b0bf50f4a52e0 |
+
+## Full Hair and Fur Lab and frame scheduling
+
+Use the two-player build procedure above with the unmodified
+`projects/hair_fur_lab/hair_fur_lab.judasproj`. Audit the native link and
+put each export in its own Impact folder. Run the two launchers as follows,
+using the first printed directory for RUN.
+
+```sh
+T=projects/native_delivery/Tests
+python3 tools/workspace_storage.py run -- python3 "$T/prove_showcase.py" "$NATIVE/PlayVulkan.sh" "$EVIDENCE"
+python3 tools/workspace_storage.py run -- python3 "$T/prove_showcase.py" "$MIXED/PlayVulkan.sh" "$EVIDENCE" --reference "$RUN"
+```
+
+For the independent frame test, stage a fresh project using
+`python3 projects/native_delivery/Tests/stage_frames.py "$GAME"`. Export
+`$GAME/Delivery.judasproj` with both players and repeat the commands with
+`--frames` added to each invocation. The new controller places its
+update count, elapsed time, input edges, fixed tick count, presentation
+count and interpolated X position in camera telemetry. It deliberately
+moves the camera away from the parcel to make the counters observable.
+
+Linux GTX 970 Vulkan results on engine base beeec1cc with frame callbacks
+used PlayVulkan.sh at 960×540. The original showcase script and scene
+matched their packaged bytes. Five screenshots and all 322 telemetry rows
+matched between the players. The camera run took four fixed steps per
+frame. Each player's new process loaded its own frame 35 save and matched
+the performer at that checkpoint and the following 45 ticks. Only the
+frame number and clock of the new process restart from zero. The first
+local comparison incorrectly included this restarting frame number. The
+test now checks the counter separately. The clock fixture produced two
+matching 24-frame traces at half and double the fixed interval, with
+12 and 48 physics steps respectively and exactly two input presses each.
+
+Local evidence is in build/carnage23/showcase (showcase-bcnwyb39 and
+showcase-ztk2qrjj) and build/carnage23/frames (frames-r3yrd39_ and
+frames-1cz5ympl), each with link-audit.txt. These automated checks cover
+gameplay and rendering under scripted timing. Frame rate, human testing,
+cross-runtime saves and Editor Play remain unqualified.
+
+| Showcase player | SHA-256 |
+|---|---|
+| Native | e8d27fc54e4fada4bf1efeb76b2526220cb586556ab497c90ca2f0b003eeb8b2 |
+| Mixed | 298c2f99cc39f8faa124293c41dfb9d89107b8ec8f216a26d1327d067642d06f |

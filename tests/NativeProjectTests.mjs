@@ -294,6 +294,26 @@ int main() {
         assert.throws(compile, /extra\.js:\d+:\d+: native-only:/);
     }
     console.log('PASS boolean schema, declaration lists, body2D and quaternion spread diagnostics');
+    const frames = fs.readFileSync(path.join(root,'projects/native_delivery/Tests/frames.js'),'utf8');
+    const lab = fs.readFileSync(path.join(root,'projects/hair_fur_lab/Assets/scripts/showcase.js'),'utf8');
+    for (const script of [frames,lab]) {
+        fs.writeFileSync(extra,script);
+        assert.match(compile(),/static void presentationUpdateFrame/);
+    }
+    for (const [from,to] of [
+        ['this.state.frames += 1','this.entity.velocity = {x:0,y:1,z:0}'],
+        ['this.state.draws += 1','this.entity.setKinematicVelocity({x:0,y:0,z:0})'],
+        ['rotation:pose.rotation','rotation:pose.position'], ['far:5000','unsupported:5000'],
+        ["projection:'orthographic'","projection:'fisheye'"], ['world.clearView()', 'world.clearView(1)'],
+        ['human?.valid','human?.bogus'], ['human.transform =','human.presentedTransform ='],
+        ['position: vec(2.1','unknown: vec(2.1'], ['Math.exp(-8*dt)','Math.exp(dt,8)']
+    ]) {
+        const script = frames.includes(from) ? frames : lab;
+        assert.ok(script.includes(from));
+        fs.writeFileSync(extra,script.replace(from,to));
+        assert.throws(compile,/extra\.js:\d+:\d+: native-only:/);
+    }
+    console.log('PASS variable and presentation callbacks, phase restrictions and strict camera diagnostics');
     fs.copyFileSync(path.join(assets, 'guide.js'), extra); // same class name, different asset ID
     const expanded = compile();
     assert.equal(expanded.match(/static const Program program\{/g)?.length, 7);

@@ -54,6 +54,7 @@ function member(node, name) {
 
 function compile(fn, fp, id, layout = null, helperName = '') {
     const file = fn.getSourceFile();
+    const frame = id === 'update' || id === 'presentationUpdate';
     requireForm(fn.name && fn.body && (!fn.modifiers || helperName || id === 'buffers') && !fn.asteriskToken &&
         (layout || fn.parameters.length > 0) && fn.parameters.length <= 8 && fn.getWidth(file) <= 8192,
         'expected a small ordinary function with 1–8 buffers');
@@ -145,6 +146,10 @@ function compile(fn, fp, id, layout = null, helperName = '') {
     }
     function mathValue(e, scope, initializer = false) {
         if (!layout) return null;
+        if (ts.isPropertyAccessExpression(e) && e.name.text === 'valid') {
+            const ref = mathValue(e.expression,scope);
+            if (ref?.type === 'EntityRef') return {type:'bool',id:ref.id + '.valid()'};
+        }
         if (isSpatial(e)) {
             return spatialCall(ts, e, arg => member(arg,layout.entity)
                 ? {type:'EntityRef',id:'entityRef(motion, motion.owner)'} : mathValue(arg,scope),
@@ -156,9 +161,11 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         if (ts.isObjectLiteralExpression(e)) {
             const fields = objectFields(e);
             location = e;
-            requireForm(fields.size === 3 && ['x','y','z'].every(key => fields.has(key)),
-                'expected Vec3 literal with x, y and z');
-            return {type:'Vector',id:'Vector{' + ['x','y','z'].map(key => value(fields.get(key),scope)).join(', ') + '}'};
+            const axes = fields.has('w') ? ['w','x','y','z'] : ['x','y','z'];
+            const type = fields.has('w') ? 'Quaternion' : 'Vector';
+            requireForm(fields.size === axes.length && axes.every(key => fields.has(key)),
+                'expected xyz vector or wxyz quaternion');
+            return {type,id:type + '{' + axes.map(key => value(fields.get(key),scope)).join(', ') + '}'};
         }
         if (ts.isPropertyAccessExpression(e) && !e.questionDotToken) {
             const obj = e.expression;
@@ -178,6 +185,8 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             }
             if (e.name.text === 'transform' && member(obj, layout.entity))
                 return {type:'RigidTransform',id:'queries(motion).transform(motion.owner)'};
+            if (e.name.text === 'presentedTransform' && member(obj, layout.entity))
+                return {type:'RigidTransform',id:'queries(motion).transform(motion.owner, true)'};
             if (e.name.text === 'position' && ts.isPropertyAccessExpression(obj) && !obj.questionDotToken &&
                 obj.name.text === 'transform' && member(obj.expression, layout.entity))
                 return {type:'Vector',id:'motion.position'};
@@ -275,6 +284,8 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                 }
                 if (base.type === 'EntityRef' && e.name.text === 'transform')
                     return {type:'RigidTransform',id:base.id + '.transform()'};
+                if (base.type === 'EntityRef' && e.name.text === 'presentedTransform')
+                    return {type:'RigidTransform',id:'queries(motion).transform(' + base.id + '.id, true)'};
                 if (base.type === 'RigidTransform' && e.name.text === 'position')
                     return {type:'Vector',id:base.id + '.position'};
                 if (base.type === 'RigidTransform' && e.name.text === 'rotation')
@@ -371,6 +382,8 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                 return '(' + condition(e.condition, scope) + ' ? ' + value(e.whenTrue, scope)
                     + ' : ' + value(e.whenFalse, scope) + ')';
             if (ts.isBinaryExpression(e)) {
+                if (layout && e.operatorToken.kind === K.PercentToken)
+                    return 'finiteValue(std::fmod(' + value(e.left,scope) + ', ' + value(e.right,scope) + '))';
                 const op = new Map([[K.PlusToken, '+'], [K.MinusToken, '-'],
                     [K.AsteriskToken, '*'], [K.SlashToken, '/']]).get(e.operatorToken.kind);
                 requireForm(op, 'unsupported floating-point operator');
@@ -381,6 +394,7 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                 ts.isIdentifier(e.expression.expression) && e.expression.expression.text === 'Math') {
                 const name = e.expression.name.text;
                 const arity = new Map([['sin', 1], ['cos', 1], ['hypot', 2], ['atan2', 2]]);
+                if (layout) arity.set('exp',1);
                 requireForm(arity.get(name) === e.arguments.length, 'unsupported Math intrinsic');
                 const args = e.arguments.map(arg => value(arg, scope));
                 return 'finiteValue(std::' + name + '(' + args.join(', ') + '))';
@@ -392,7 +406,7 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         if (layout && ts.isPrefixUnaryExpression(e) && e.operator === K.ExclamationToken)
             return '!(' + condition(e.operand,scope) + ')';
         if (layout && (ts.isIdentifier(e) || isSpatial(e) ||
-            (ts.isPropertyAccessExpression(e) && (e.name.text === 'initialOverlap' ||
+            (ts.isPropertyAccessExpression(e) && (['initialOverlap','valid'].includes(e.name.text) ||
                 (layout.binding && member(e.expression,layout.binding)))))) {
             const result = mathValue(e,scope);
             if (result?.type === 'QueryHit') return result.id + '.hit';
@@ -442,6 +456,15 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         declare(d.name);
         if (list.flags & ts.NodeFlags.Const) immutable.add(d.name.text);
         const init = d.initializer;
+        if (layout && ts.isCallExpression(init) && ts.isPropertyAccessExpression(init.expression) &&
+            ['held','pressed','released'].includes(init.expression.name.text)) {
+            const action = inputCall(init,true);
+            if (action) {
+                const id = 'flag' + serial++;
+                scope.set(d.name.text, {math:true,id,type:'bool'});
+                return '[[maybe_unused]] const bool ' + id + ' = ' + action + ' != 0';
+            }
+        }
         if (layout && ts.isNewExpression(init)) {
             location = init;
             requireForm(ts.isIdentifier(init.expression) && init.expression.text === 'Int32Array' &&
@@ -502,12 +525,45 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             'expected a declared numeric state field');
         return layout.fields.get(statePath(node));
     }
-    function block(body, outer, depth) {
-        requireForm(ts.isBlock(body) && depth <= 8, 'expected shallow braced block');
+    function rigidPose(e,scope) {
+        const fields = objectFields(e);
+        requireForm(fields.size === 2 && fields.has('position') && fields.has('rotation'),
+            'expected position and rotation');
+        const position = mathValue(fields.get('position'),scope);
+        const rotation = mathValue(fields.get('rotation'),scope);
+        location = e;
+        requireForm(position?.type === 'Vector' && rotation?.type === 'Quaternion',
+            'expected Vec3 position and quaternion rotation');
+        return 'RigidTransform{' + position.id + ', ' + rotation.id + '}';
+    }
+    function setView(call,scope) {
+        const [pose,fov,range] = call.arguments;
+        requireForm(call.arguments.length >= 1 && call.arguments.length <= 3, 'expected view pose, optional FOV and range');
+        const fields = range ? objectFields(range) : new Map();
+        for (const [key,node] of fields) {
+            location = node;
+            requireForm(['near','far','height','projection'].includes(key), 'unsupported view option ' + key);
+        }
+        const projection = fields.get('projection');
+        if (projection) {
+            location = projection;
+            requireForm(ts.isStringLiteral(projection) && ['orthographic','perspective'].includes(projection.text),
+                'expected perspective or orthographic projection');
+        }
+        const scalar = (arg,fallback) => arg ? value(arg,scope) : fallback;
+        const args = [rigidPose(pose,scope),scalar(fov,70),scalar(fields.get('near'),.1),
+            scalar(fields.get('far'),500),projection?.text === 'orthographic',scalar(fields.get('height'),10)];
+        return 'queries(motion).setView(' + args.join(', ') + ');';
+    }
+    function block(body, outer, depth, terminal = true) {
+        requireForm((ts.isBlock(body) || (layout && ts.isExpressionStatement(body))) && depth <= 8,
+            'expected shallow block or single expression');
         const scope = new Map(outer);
         const lines = [];
-        for (const s of body.statements) {
+        const statements = ts.isBlock(body) ? body.statements : [body];
+        for (const s of statements) {
             location = s;
+            const last = terminal && s === statements.at(-1);
             if (ts.isVariableStatement(s)) {
                 for (const d of s.declarationList.declarations)
                     lines.push(declaration(s.declarationList, scope, d) + ';');
@@ -518,10 +574,11 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                     lines.push(buffer(e.left.expression,scope) + '.set(' + value(e.left.argumentExpression,scope) +
                         ', ' + value(e.right,scope) + ');');
                 } else if (layout && ts.isBinaryExpression(e) &&
-                    [K.EqualsToken,K.PlusEqualsToken,K.MinusEqualsToken].includes(e.operatorToken.kind) && statePath(e.left)) {
+                    [K.EqualsToken,K.PlusEqualsToken,K.MinusEqualsToken,K.AsteriskEqualsToken].includes(e.operatorToken.kind) && statePath(e.left)) {
                     const index = fieldIndex(e.left);
                     const prior = e.operatorToken.kind === K.EqualsToken ? '' :
-                        'state.get(' + index + ') ' + (e.operatorToken.kind === K.PlusEqualsToken ? '+' : '-') + ' ';
+                        'state.get(' + index + ') ' + (e.operatorToken.kind === K.PlusEqualsToken ? '+' :
+                            e.operatorToken.kind === K.MinusEqualsToken ? '-' : '*') + ' ';
                     lines.push('state.set(' + index + ', ' + prior + '(' + value(e.right, scope) + '));');
                 } else if (layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
                     ts.isPropertyAccessExpression(e.left) && !e.left.questionDotToken &&
@@ -530,7 +587,18 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                     const key = e.left.name.text;
                     requireForm(record.numeric?.has(key), 'expected existing numeric module field ' + key);
                     lines.push(record.data + '.assign(' + stringView(key) + ', ' + value(e.right, scope) + ');');
-                } else if (layout && !depth && s === body.statements.at(-1)) {
+                } else if (layout && !frame && last && ts.isBinaryExpression(e) &&
+                    e.operatorToken.kind === K.EqualsToken && ts.isPropertyAccessExpression(e.left) &&
+                    !e.left.questionDotToken && e.left.name.text === 'transform') {
+                    const ref = mathValue(e.left.expression,scope);
+                    requireForm(ref?.type === 'EntityRef','expected entity for transform assignment');
+                    lines.push('queries(motion).setTransform(' + ref.id + '.id, ' + rigidPose(e.right,scope) + ');');
+                } else if (layout && id === 'presentationUpdate' && last && ts.isCallExpression(e) &&
+                    !e.questionDotToken && ts.isPropertyAccessExpression(e.expression) && !e.expression.questionDotToken &&
+                    e.expression.name.text === 'setView' && ts.isIdentifier(e.expression.expression) &&
+                    layout.imports.get(e.expression.expression.text)?.world) {
+                    lines.push(setView(e,scope));
+                } else if (layout && !frame && !depth && last) {
                     if (ts.isCallExpression(e) && !e.questionDotToken && ts.isPropertyAccessExpression(e.expression) &&
                         !e.expression.questionDotToken && e.expression.name.text === 'setKinematicVelocity' &&
                         member(e.expression.expression, layout.entity)) {
@@ -557,10 +625,10 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                 const loop = new Map(scope);
                 lines.push('for (' + declaration(s.initializer, loop) + '; ' + condition(s.condition, loop)
                     + '; ' + increment(s.incrementor, loop) + ') {',
-                    'if (!budget--) throw Retry{};', block(s.statement, loop, depth+1), '}');
+                    'if (!budget--) throw Retry{};', block(s.statement, loop, depth+1, false), '}');
             } else if (ts.isIfStatement(s) && !s.elseStatement) {
                 lines.push('if (' + condition(s.expression, scope) + ') {',
-                    block(s.thenStatement, scope, depth+1), '}');
+                    block(s.thenStatement, scope, depth+1, last), '}');
             } else if (!layout && !depth && ts.isReturnStatement(s) && s.expression && s === body.statements.at(-1)) {
                 lines.push('return ' + value(s.expression, scope) + ';');
             } else throw new Unsupported('unsupported statement');
@@ -577,8 +645,9 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             ') { return finiteValue(' + value(statement.expression, new Map(args)) + '); }';
     }
     if (layout) {
-        requireForm(arrays.size <= 1, 'expected fixedUpdate() or fixedUpdate(dt)');
+        requireForm(arrays.size <= 1, 'expected zero parameters or a delta time parameter');
         const code = block(fn.body, new Map(arrays.size ? [[fn.parameters[0].name.text, 'dt']] : []), 0);
+        if (frame) return code;
         layout.writesVelocity = wroteVelocity;
         return wroteVelocity ? code : code + '\nreturn {};';
     }
@@ -1168,7 +1237,8 @@ function compileClass(cls, project = null) {
             ts.isMethodDeclaration(method) && ts.isIdentifier(method.name) && method.name.text;
         requireForm(name && (withUI ? !['onSignal','onCollisionEnter','onTriggerEnter','onTriggerStay',
             'onTriggerExit','onCollisionStay','onCollisionExit','update','presentationUpdate','onFracture','onOriginShift'].includes(name) :
-            ['constructor','start','fixedUpdate','onCollisionEnter','onSignal','restore'].includes(name)) && !methods.has(name) &&
+            ['constructor','start','fixedUpdate','update','presentationUpdate','destroy',
+                'onCollisionEnter','onSignal','restore'].includes(name)) && !methods.has(name) &&
             !method.modifiers && !method.asteriskToken && method.body, 'unsupported or duplicate class member');
         methods.set(name, method);
     }
@@ -1215,7 +1285,8 @@ function compileClass(cls, project = null) {
         }
     }
     requireForm((stateOnly || layout.entity) && layout.hasState && (!layout.schema || layout.binding) &&
-        (withUI || methods.has('fixedUpdate')), 'missing entity, properties, state or fixedUpdate');
+        (withUI || methods.has('fixedUpdate') || methods.has('update') || methods.has('presentationUpdate')),
+        'missing entity, properties, state or update callback');
     requireForm(!layout.booleans.size || (withUI && !methods.has('fixedUpdate')),
         'boolean state requires a UI-only class');
     requireForm(!layout.requests.size || (withUI && !methods.has('fixedUpdate') &&
@@ -1226,6 +1297,17 @@ function compileClass(cls, project = null) {
         requireForm(valid, message);
     }) : '';
     const start = !withUI && methods.get('start');
+    const destroy = !withUI && methods.get('destroy');
+    if (destroy) {
+        location = destroy;
+        const statement = destroy.body.statements[0];
+        const call = statement?.expression;
+        requireForm(!destroy.parameters.length && destroy.body.statements.length === 1 &&
+            ts.isExpressionStatement(statement) && ts.isCallExpression(call) && !call.questionDotToken &&
+            !call.arguments.length && ts.isPropertyAccessExpression(call.expression) && !call.expression.questionDotToken &&
+            call.expression.name.text === 'clearView' && ts.isIdentifier(call.expression.expression) &&
+            layout.imports.get(call.expression.expression.text)?.world, 'expected destroy() with world.clearView()');
+    }
     let begin = '', channel = '', receiver = '', restored = '{}';
     if (!withUI && methods.has('restore')) {
         const restore = methods.get('restore');
@@ -1252,6 +1334,14 @@ function compileClass(cls, project = null) {
     }
     location = methods.get('fixedUpdate');
     const step = location ? compile(location, true, 'class', layout) : 'return {};';
+    const frameCallbacks = ['update','presentationUpdate'].map(name => {
+        if (!methods.has(name)) return '';
+        location = methods.get(name);
+        const body = compile(location,true,name,layout);
+        return 'static void ' + name + 'Frame([[maybe_unused]] State &state, [[maybe_unused]] State &properties, ' +
+            '[[maybe_unused]] const Motion &motion, [[maybe_unused]] double dt) {\n' +
+            '    [[maybe_unused]] unsigned budget=65536;\n' + body + '\n}';
+    });
     const props = [...layout.props].map(([name, prop]) =>
         '{"' + name + '",' + prop.value + ',' + prop.boolean + '}');
     const imported = project ? [] : deps.map((d,i) => 'static constexpr unsigned char dep' + i +
@@ -1270,6 +1360,7 @@ ${props.length ? 'static const Property schema[] = {' + props.join(',') + '};' :
 ${begin}
 ${uiCode}
 ${receiver}
+${frameCallbacks.join('\n')}
 static Vector update([[maybe_unused]] State &state, [[maybe_unused]] State &properties,
                      [[maybe_unused]] const Motion &motion,
                      [[maybe_unused]] double dt) {
@@ -1282,7 +1373,10 @@ static const Program program{source, 0, nullptr, true, ${begin ? 'begin' : 'null
                              ${modules.length ? 'manifest' : 'nullptr'}, ${modules.length}
                              ${receiver ? ', nullptr, ' + channel + ', receive, ' + restored : ', nullptr, {}, nullptr, {}'},
                              ${!!layout.writesVelocity}, ${!!layout.readsVelocity},
-                             ${withUI ? 'runUI' : 'nullptr'}, ${!methods.has('fixedUpdate')}};`;
+                             ${withUI ? 'runUI' : 'nullptr'}, ${!methods.has('fixedUpdate')},
+                             ${methods.has('update') ? 'updateFrame' : 'nullptr'},
+                             ${methods.has('presentationUpdate') ? 'presentationUpdateFrame' : 'nullptr'},
+                             ${!!destroy}};`;
 }
 // Compile the complete registered script set. Identity comes from the
 // exporter's AssetDatabase, not class names, directory order or filenames.

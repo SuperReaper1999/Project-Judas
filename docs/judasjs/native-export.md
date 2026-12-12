@@ -224,16 +224,43 @@ unsupported forms at the source location.
 - `fixedUpdate(dt)` or `fixedUpdate()` can update numeric state and shared
   fields on an object without a physics body. Reading owner velocity requires
   a dynamic or kinematic body. Writing velocity requires a local dynamic
-  body and one final assignment. Omitting it leaves physics untouched.
+  body and one final assignment. Kinematic motion and transform writes
+  have their own restrictions below.
   A failed calculation leaves the previous state and velocity intact.
+
+#### Frame input and camera presentation
+
+Classes without UI handlers can also define `update(dt)` and
+`presentationUpdate(dt)` with zero or one parameter. These hooks use the
+player's variable and presentation phases, respectively. They read frame
+input, including pressed and released edges, even on frames without a
+fixed step. They can update numeric state. Neither callback increments
+the fixed counter. Physics writes stay in fixedUpdate.
+
+Use `world.entity('30')` with `if (handle?.valid)` to guard a lookup.
+A final fixed statement can write a live handle's transform as a literal
+with Vec3 position and quaternion rotation. The engine retains the existing
+scale. Simple guarded expressions and braced guards work. Read
+`this.entity.presentedTransform` in presentationUpdate for the interpolated
+pose. The ordinary transform uses the current simulation pose.
+
+A final `world.setView(pose, fov, options)` in presentationUpdate accepts a
+literal pose with position and rotation. FOV and options are optional.
+Supported options are near, far, projection (perspective or orthographic)
+and height. A non-UI `destroy()` may call `world.clearView()` as its only
+statement. See the [complete showcase](../../projects/hair_fur_lab/Assets/scripts/showcase.js)
+and [three-clock test](../../projects/native_delivery/Tests/frames.js).
+The player still rejects arbitrary lifecycle methods and camera options.
+Numeric expressions now include remainder, Math.exp and state multiplication
+assignment. A held, pressed or released input can be captured in a local.
 
 #### Properties and imports
 
 Use `constructor({entity, properties})` when the module declares
 `export const properties`. Bind the properties object to an instance field
 and read it in `fixedUpdate`. A scene slot can override individual defaults.
-Unknown names, non-numeric overrides and unsupported schemas are rejected.
-Up to 16 numeric fields are supported. For example, the delivery scene
+Unknown names, wrong override types and unsupported schemas are rejected.
+Use up to 16 numeric or boolean fields. For example, the delivery scene
 overrides stiffness to 9 and uses the declared damping of 6.
 
 ```js
@@ -560,24 +587,25 @@ and count shadowed names. The manually reviewed partial list records limited
 forms only. Unverified members need tests. A bridge registration does not
 establish native compiler support. This check does not enumerate a live VM.
 
-The tilted platform checkpoint checked 548 public symbols, 369 registered operations
-and 17 callbacks. Of 70 registered modules across 26 bundled projects, 19
+The frame callback checkpoint checked 548 public symbols, 369 registered operations
+and 17 callbacks. Of 70 registered modules across 26 bundled projects, 20
 compiled. Ten came from Delivery, four were shared modules in Core Scramble,
 Menu Workshop, UI Showcase and Vehicle V2 Workshop, and three were the Beacon
 Grove pause and patrol classes and 2D Traversal controls. Audio Lab maths and the
-Sprite Animation Workshop platform add the remaining two. Only Delivery compiled as a
-complete project. The temporary combined replay is excluded from this count.
+Sprite Animation Workshop platform add two. The final module is the Hair
+and Fur Lab showcase. Delivery and Hair and Fur Lab both compile as complete
+projects. Temporary replay projects are excluded from the scan.
 
-The ten modules previously blocked on boolean properties and vector
-construction now include two accepted modules, six blocked on class
-members and two blocked on the console service.
+Four platform controllers now reach the boolean state restriction. Two
+water scripts still require class helpers and two player controllers import
+the unsupported console service.
 
 | Entry point | Current boundary |
 |---|---|
-| Strict Linux desktop export | Compiled classes, restricted start, fixedUpdate, restore, onSignal and onCollisionEnter. Delivery has a link audit and mixed replay. |
+| Strict Linux desktop export | Compiled classes, restricted start, fixedUpdate, restore, onSignal and onCollisionEnter. Delivery and Hair and Fur Lab have link audits and mixed replays. |
 | Host exporter and ordinary player | The exporter still uses QuickJS. The mixed player remains the reference for existing games. |
 | Editor Play and script reload | QuickJS lifecycle. Native Play, reload, destruction and state transfer need independent checks. |
-| UI, presentation and variable updates | Limited uiUpdate, onUI and destroy. Variable update and presentationUpdate remain unavailable. |
+| UI, presentation and variable updates | Limited uiUpdate, onUI and destroy. Non-UI classes have variable update and presentationUpdate. |
 | Android and Web | No native project export proof. Repeat lifecycle and binding checks on each target. |
 
 ## Migration sequence
