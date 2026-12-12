@@ -42,14 +42,8 @@ template<class T> struct View {
 };
 
 template<size_t N, class T=int32_t, class Kernel>
-JSValue run(JSContext* ctx, int argc, JSValueConst* argv, std::string_view source, Kernel kernel) {
-    if (argc != int(N)+1 || !JS_IsString(argv[0])) return JS_UNDEFINED;
-    size_t length=0;
-    const char* text=JS_ToCStringLen(ctx,&length,argv[0]);
-    if (!text) return JS_EXCEPTION;
-    const bool match=std::string_view(text,length)==source;
-    JS_FreeCString(ctx,text);
-    if (!match) return JS_UNDEFINED;
+JSValue run(JSContext* ctx, int argc, JSValueConst* argv, Kernel kernel) {
+    if (argc != int(N)+1) return JS_UNDEFINED;
     try {
         constexpr bool fp=std::is_same_v<T,double>;
         constexpr size_t width=sizeof(T);

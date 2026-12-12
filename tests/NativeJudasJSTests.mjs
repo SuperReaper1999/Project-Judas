@@ -54,7 +54,21 @@ try {
     const partial = emit(fixture + '\n' + pose.replace('Math.sin', 'custom'));
     assert.match(partial, /return run<2>/);
     assert.doesNotMatch(partial, /entryF64/);
-    const both = emit(fixture + '\n' + pose);
+    const direction = `// @judas-native f64
+function direction(input, out) {
+    out[0] = Math.hypot(input[0], input[1]);
+    out[1] = Math.atan2(input[0], input[1]);
+    return 2;
+}`;
+    for (const bad of ['Math.hypot()', 'Math.atan2(input[0])', 'Math.sin(1, 2)', 'Math.hypot(1, 2, 3)']) {
+        assert.match(emit(direction.replace('Math.hypot(input[0], input[1])', bad)), /No eligible/);
+    }
+    const many = Array.from({length:17}, (_, i) => direction.replace('direction', 'dir' + i));
+    assert.equal(emit(many.slice(0,16).join('\n')).match(/static JSValue kernelf64_/g).length, 16);
+    assert.match(emit(many.join('\n')), /No eligible/);
+    const mixed = [fixture, pose, direction, direction.replace('direction', 'other').replace('atan2', 'unknown')];
+    const both = emit(mixed.join('\n'));
+    assert.equal(both.match(/static JSValue kernelf64_/g).length, 2);
     assert.match(both, /return run<2>/);
     assert.match(both, /return run<2, double>/);
     fs.writeFileSync(path.join(temp, 'test.cpp'), `#include "scripting/NativeI32.h"
@@ -84,6 +98,15 @@ check(native(source,new Float32Array(2),b)===undefined);
 check(native(source+' ',a,b)===undefined);
 check(native(source,a)===undefined);
 check(native(source,a,a.subarray(1))===undefined);
+${direction}
+for(const x of [-3, -0, 0, 4]){
+    for(const z of [-4, -0, 0, 3]){
+        const input=new Float64Array([x,z]), out=new Float64Array(2), ref=new Float64Array(2);
+        check(nativeF(direction.toString(),input,out)===direction(input,ref));
+        check(out.every((v,i)=>Object.is(v,ref[i])));
+        check(nativeF(direction.toString().replace('direction','different'),input,out)===undefined);
+    }
+}
 ${pose}
 const code=transform.toString();
 for(let i=-64;i<=64;i++){

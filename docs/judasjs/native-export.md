@@ -1,6 +1,6 @@
 # Experimental native JudasJS export on Linux
 
-A desktop Release player can link one integer and one floating-point function
+A desktop Release player can link multiple integer and floating-point functions
 from the same game module. The script stays in the package and remains authoritative. The
 ordinary editor, player, unmarked modules and unsupported functions use
 QuickJS. Compilation requires explicit opt-in at both definition and
@@ -35,21 +35,24 @@ including after a guard fails. A native result of zero is a success.
 
 The compiler parses the module with the TypeScript syntax parser. It emits
 C++ from an allowlist of syntax nodes without evaluating the script. It
-accepts one marked top-level, non-exported function per numeric type, up
+accepts up to 16 marked top-level, non-exported functions per numeric type, up
 to 8,192 source characters each. Supply one to eight distinct typed arrays.
 Use initialized `let` locals, decimal constants, array indices and lengths,
 addition, postfix increments, braced `for` loops, braced `if` checks with
 `<` or `===`, array stores and a final numeric return. Integer functions
 use Int32Array views. General calls, closures and arbitrary object access
 remain outside the subset. Unsupported syntax in one function leaves
-the other eligible. Invalid JavaScript still fails normally when loaded.
+other functions eligible. Duplicate marked names within a numeric type
+are skipped. Exceeding the function limit disables that numeric type.
+Dispatch compares the full source even for functions with the same arity. Invalid JavaScript still fails normally when loaded.
 
 ## Floating-point vectors
 
 Use `// @judas-native f64` and separate Float64Array views for flat vectors.
 In addition to the shared syntax, this path accepts decimal fractions,
 parentheses, unary minus, subtraction, multiplication, division, conditional
-expressions and single-argument `Math.sin` and `Math.cos`. These are
+expressions, single-argument `Math.sin` and `Math.cos`, and two-argument
+`Math.hypot` and `Math.atan2`. These are
 intrinsics. Only opt in code using the standard unmodified global Math,
 without shadowing or monkey-patching it. Generated code uses double
 precision with fast math and fused multiply-add contraction disabled on

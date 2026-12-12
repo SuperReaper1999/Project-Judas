@@ -31,8 +31,7 @@ function usesCustomMath(node) {
     return ts.forEachChild(node, usesCustomMath);
 }
 
-function compile(fn, fp) {
-    const suffix = fp ? 'F64' : '';
+function compile(fn, fp, id) {
     requireForm(fn.name && fn.body && !fn.modifiers && !fn.asteriskToken &&
         fn.parameters.length > 0 && fn.parameters.length <= 8 && fn.getWidth(file) <= 8192,
         'expected a small ordinary function with 1–8 buffers');
@@ -88,12 +87,14 @@ function compile(fn, fp) {
                 requireForm(op, 'unsupported floating-point operator');
                 return 'finiteValue(' + value(e.left, scope) + ' ' + op + ' ' + value(e.right, scope) + ')';
             }
-            if (ts.isCallExpression(e) && !e.questionDotToken && e.arguments.length === 1 &&
+            if (ts.isCallExpression(e) && !e.questionDotToken &&
                 ts.isPropertyAccessExpression(e.expression) && !e.expression.questionDotToken &&
                 ts.isIdentifier(e.expression.expression) && e.expression.expression.text === 'Math') {
                 const name = e.expression.name.text;
-                requireForm(name === 'sin' || name === 'cos', 'unsupported Math intrinsic');
-                return (name === 'sin' ? 'std::sin(' : 'std::cos(') + value(e.arguments[0], scope) + ')';
+                const arity = new Map([['sin', 1], ['cos', 1], ['hypot', 2], ['atan2', 2]]);
+                requireForm(arity.get(name) === e.arguments.length, 'unsupported Math intrinsic');
+                const args = e.arguments.map(arg => value(arg, scope));
+                return 'finiteValue(std::' + name + '(' + args.join(', ') + '))';
             }
         }
         throw new Unsupported('expression outside numeric subset');
@@ -153,19 +154,30 @@ function compile(fn, fp) {
     const code = block(fn.body, new Map(), 0);
     // Byte identity also prevents stale native code running after a script edit.
     const bytes = Buffer.from(fn.getText(file));
-    return `#include "scripting/NativeI32Runtime.h"
-namespace JudasNativeI32 {
-static JSValue invoke${suffix}(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-    static constexpr unsigned char source[] = {${[...bytes].join(',')}};
-    return run<${arrays.size}${fp ? ", double" : ""}>(ctx, argc, argv,
-        {reinterpret_cast<const char*>(source), sizeof(source)}, [](auto& args) -> double {
+    return `static constexpr unsigned char source${id}[] = {${[...bytes].join(',')}};
+static JSValue kernel${id}(JSContext* ctx, int argc, JSValueConst* argv) {
+    return run<${arrays.size}${fp ? ", double" : ""}>(ctx, argc, argv, [](auto& args) -> double {
         [[maybe_unused]] unsigned budget=65536;
 ${code}
     });
 }
+`;
+}
+function dispatch(suffix, ids) {
+    return `static JSValue invoke${suffix}(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    if (!argc || !JS_IsString(argv[0])) return JS_UNDEFINED;
+    size_t length=0;
+    const char* text=JS_ToCStringLen(ctx,&length,argv[0]);
+    if (!text) return JS_EXCEPTION;
+    const std::string_view key(text,length);
+    JSValue (*selected)(JSContext*, int, JSValueConst*) = nullptr;
+${ids.map(id => `    if (key == std::string_view(reinterpret_cast<const char*>(source${id}), sizeof(source${id})))
+        selected = kernel${id};`).join('\n')}
+    JS_FreeCString(ctx,text);
+    return selected ? selected(ctx, argc, argv) : JS_UNDEFINED;
+}
 struct Register${suffix} { Register${suffix}() { entry${suffix}=invoke${suffix}; } };
 static Register${suffix} registration${suffix};
-}
 `;
 }
 function bodyEndsWithReturn(body) {
@@ -175,14 +187,25 @@ const entries = [];
 for (const kind of ['i32', 'f64']) {
     const marked = file.statements.filter(s => ts.isFunctionDeclaration(s) &&
         /(?:^|\n)[ \t]*\/\/ @judas-native (i32|f64)\s*$/.exec(text.slice(s.getFullStart(), s.getStart(file)))?.[1] === kind);
-    if (!marked.length) continue;
-    try {
-        requireForm(!file.parseDiagnostics.length, 'parse error');
-        requireForm(marked.length === 1, 'expected one marked function per numeric type');
-        entries.push(compile(marked[0], kind === 'f64'));
-    } catch (error) {
-        if (!(error instanceof Unsupported)) throw error;
-        console.warn('JudasJS kept on QuickJS:', kind, error.message);
+    const ids = [];
+    for (const fn of marked) {
+        try {
+            requireForm(!file.parseDiagnostics.length, 'parse error');
+            requireForm(marked.length <= 16, 'too many marked functions');
+            requireForm(marked.filter(other => other.name?.text === fn.name?.text).length === 1,
+                'duplicate marked name');
+            const id = kind + '_' + ids.length;
+            entries.push(compile(fn, kind === 'f64', id));
+            ids.push(id);
+        } catch (error) {
+            if (!(error instanceof Unsupported)) throw error;
+            console.warn('JudasJS kept on QuickJS:', kind, fn.name?.text, error.message);
+        }
     }
+    if (ids.length) entries.push(dispatch(kind === 'f64' ? 'F64' : '', ids));
 }
-fs.writeFileSync(output, entries.join('\n') || '// No eligible native kernel.\n');
+fs.writeFileSync(output, entries.length ? `#include "scripting/NativeI32Runtime.h"
+namespace JudasNativeI32 {
+${entries.join('\n')}
+}
+` : '// No eligible native kernel.\n');

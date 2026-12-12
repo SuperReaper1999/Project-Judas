@@ -1264,3 +1264,100 @@ binding registry 20/20 and static API checks passed. Local evidence
 is under build/carnage23/poses including metrics.py, readback.py,
 hashes, inputs, profiles and screenshots. Automated Linux validation
 only. Other platforms and human testing remain open.
+
+## 2026-12-12 — Native crowd steering and posing together
+
+Engine base 86338860, game base 5ccdc76. The same Linux Release export
+runs the marked steering loop and worker animation either in QuickJS
+(A, JUDAS_DISABLE_NATIVE_F64=1) or generated C++ (B). Both use setPoses
+and native i32 support traversal. Both take the same snapshot of positions
+and velocities, then apply interactions and writes in actor order.
+Visibility, retirement, raycasts and character bindings remain in JS.
+Recruitment recomputes the newly following actor immediately in JS.
+The 12-row buffer includes retired slots whose outputs are ignored.
+
+| SHA-256 | Identity |
+|---|---|
+| Player | ca5ed9f8d02519e42dbcdbae2191eeac05bf0e8e155a9e83669fa689db29c94a |
+| C++ | 112e4c38f51a54b853889e9391648092577e954ecec93a0fe319e472015d16a8 |
+| workshop.js | ccf92b6e72ff39a2f8cf099308ca3df6108f4f8d565b5e5be826ae0bbcc16f03 |
+| ImpactTank | 79372847e1939703dffe0997302b98d05af9778f1e350ee5f174582d91284500 |
+
+Same drive inputs, windows and presentation as the packed pose pass.
+Ryzen 5 5600, GTX 970 580.196.07, X11 Vulkan, 1920×1080 uncapped,
+VSync off. Fixed A B B A A B, 271 frames each. All matched the previous
+export's telemetry, 26 events, pose counts and physics counters including
+contacts, sweeps and CCD. No profile loss or discarded time in the 118
+steps per run at frame IDs 154–271. Times below in µs across 354 samples
+per mode. Steering includes dispatch, validation and copying. Crowd
+includes gathering input, steering, applying results and posing.
+These scopes overlap.
+
+| Scope | Mean | p50 | p95 | p99 | Max |
+|---|---:|---:|---:|---:|---:|
+| A steering | 19.01 | 18.88 | 19.75 | 25.25 | 29.01 |
+| B steering | 3.15 | 3.13 | 3.47 | 4.28 | 5.15 |
+| A crowd | 243.60 | 233.13 | 313.68 | 329.61 | 478.76 |
+| B crowd | 211.59 | 203.97 | 265.01 | 287.02 | 368.25 |
+| A fixedUpdate | 390.28 | 370.73 | 452.15 | 590.40 | 2056.78 |
+| B fixedUpdate | 359.26 | 343.48 | 404.34 | 539.84 | 1941.81 |
+| A simulation | 1881.46 | 2047.49 | 3865.50 | 4918.92 | 9662.37 |
+| B simulation | 1851.09 | 2033.07 | 3819.19 | 4894.36 | 9094.06 |
+
+Steering averaged 6.03× faster. Complete crowd cost fell 13.1% and
+fixedUpdate fell 7.9%. This includes native animation. One additional
+pair using the previous packed export (identities in the preceding
+section) averaged 374.44 µs for QuickJS fixedUpdate and 353.62 µs
+with native animation alone. That earlier loop had no steering buffer
+or crowd timers. The results do not establish an incremental win over
+the prior native export at 12 actors. Snapshot packing and world access
+deserve measurement before widening the compiler further.
+
+Unprofiled PlayVulkan.sh natural-clock intervals 120–448 in ms.
+Loading excluded, discarded time unavailable in lean logs. No intervals
+exceeded 16.67 ms. No reproducible frame gain or sustained 120 Hz.
+
+| Run | p50 | p95 | p99 | Max | Release frame / ms | Steps | RSS KiB |
+|---|---:|---:|---:|---:|---|---:|---:|
+| A1 | 8.711 | 9.844 | 10.004 | 12.236 | 211 / 12.236 | 175 | 1181256 |
+| B1 | 8.960 | 9.921 | 10.117 | 12.169 | 211 / 12.169 | 179 | 1193448 |
+| B2 | 8.888 | 9.867 | 10.028 | 12.029 | 210 / 12.029 | 178 | 1177568 |
+| A2 | 9.008 | 10.184 | 10.842 | 12.674 | 211 / 12.674 | 180 | 1198236 |
+
+The two fixed 450-frame launcher drives matched all telemetry, 29
+events and seven PNGs against the historical reference. The native
+trace counted 437 steering and 593 pose calls. A counted zero native
+f64 calls. A separate Node fixture ran the old and new JS crowd methods
+through 512 four-tick cases with mocked interaction and visibility
+inputs, including recruitment, damage and retirement.
+
+Separate instrumented project runs compared the original game script
+with the new native version after each of 437 crowd updates. All 5,244
+actor records matched including positions, velocities, phase, heading,
+dodge and behaviour flags (absent angles and dodge treated as zero).
+The installed SDK matched 450 rows and 29 events on Impact.sh via
+fallback and passed the standard, impact and rescue harnesses.
+
+### Steering scale in isolation
+
+The local scale.cpp fixture links the exported generated translation
+unit with the engine's QuickJS library. Synthetic rows use the actual
+steerCrowd source. All outputs matched with Object.is over 64 input
+ticks per size. Median of three loop averages in µs per batch, A B B A
+A B, ceil(24000 / rows) calls each. Includes the native adapter and
+buffer copies. Inputs were already packed. This excludes gathering,
+binding writes, animation, physics and rendering. Only 12 actors were
+tested in the game itself.
+
+| Rows | QuickJS | Native | Ratio |
+|---:|---:|---:|---:|
+| 12 | 14.060 | 1.092 | 12.9× |
+| 48 | 56.494 | 3.243 | 17.4× |
+| 192 | 225.255 | 12.214 | 18.4× |
+| 768 | 898.882 | 82.723 | 10.9× |
+
+Local evidence under build/carnage23/crowd includes hashes, replay
+inputs, profiles, metrics.py, scenarios.mjs, readback.py and scale.log.
+The compiler differential suite passed on the desktop after sandbox
+Node subprocess creation returned EPERM. Script and registry checks
+passed 91/91 and 20/20. Linux automation only, no human qualification.
