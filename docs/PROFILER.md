@@ -25,6 +25,41 @@ project/package assets or protected evidence. `JUDAS_PROFILE_SCRIPTS=0` removes
 per-asset attribution; `JUDAS_PROFILE_SPIKE_MS=40` changes the diagnostic spike
 threshold. Neither changes the simulation. CPU capture also works without GL.
 
+## Automatic hitch recording
+
+To save the first slow frame and its neighbours without having to stop
+play, choose a writable JSON path before launching the game.
+
+```sh
+JUDAS_HITCH_OUTPUT="$HOME/judas-hitch.json" ./Play.sh
+```
+
+This arms the profiler even without `JUDAS_PROFILE=1`. It defaults to scope
+depth 4 and disables per-asset script attribution for this recording mode.
+The normal depth and script environment settings override those defaults.
+Leave `JUDAS_HITCH_OUTPUT` unset for normal operation. Use a fresh file name
+per launch. A hit replaces that file and a clean run leaves it untouched.
+Choose a separate path for `JUDAS_PROFILE_OUTPUT` if using both.
+
+- After 120 consecutive eligible frames, an interval strictly above 16.67 ms
+  triggers one report per run. Set `JUDAS_HITCH_MS=8.33` for a 120 FPS
+  investigation. Valid budgets are 0.001 through 60000 ms. Allow for
+  intentional frame caps and VSync when choosing the threshold.
+- Startup, paused, editor edit, scripted service waits and incomplete frames
+  reset warmup. Clearing the profiler discards any pending window.
+- The top-level `hitch.frame` identifies the slow frame. Its start-to-start
+  duration is `hitch.interval_ns`, also recorded on the following frame.
+  Compare with `hitch.budget_ns`. A final frame without a next start cannot
+  trigger. This measurement includes waits between frames.
+- The JSON uses the ordinary profiler frame schema. Inspect 16 preceding
+  frames, the trigger and 16 following frames. Four more frames allow delayed
+  GPU timestamps to arrive. Normal shutdown saves whatever is available
+  after a trigger. Check pending flags and diagnostics before attribution.
+- The main thread copies the bounded window once. A background thread writes
+  it and normal shutdown waits for completion. Further hitches do not replace
+  the first one. Collection continues until disabled or the run ends.
+  Profiling and saving can affect timings. Compare against an unarmed run.
+
 ## Reading time correctly
 
 - **Interval:** time between successive captured outer-loop starts. First sample

@@ -71,6 +71,51 @@ int main(){unsigned checks=0,failed=0;auto check=[&](bool v,const char* msg){++c
 #else
  unsetenv("JUDAS_PROFILE_DEPTH");
 #endif
+ // Synthetic frame starts isolate a slow interval even when EndFrame itself
+ // is cheap. Keep running beyond the history length to check ownership.
+ const auto file=std::filesystem::absolute("build/m56-hitch-"+std::to_string(p.Now())+".json");
+ std::filesystem::create_directories(file.parent_path());
+ auto output=[&](const char* value){
+#ifdef _WIN32
+     _putenv_s("JUDAS_HITCH_OUTPUT",value);
+#else
+     if(*value)setenv("JUDAS_HITCH_OUTPUT",value,1);
+     else unsetenv("JUDAS_HITCH_OUTPUT");
+#endif
+ };
+ output(file.string().c_str());
+ for(int length:{125,132,300}){
+     p.Clear();
+     std::uint64_t trigger=0,token=0;
+     {
+         ProfileRun run("standalone");
+         std::uint64_t stamp=100;
+         for(int i=0;i<length;++i){
+             p.BeginFrame("standalone",i==0,stamp);
+             if(i==130){trigger=p.FrameId();token=p.GPUPending("hitch camera",1);}
+             if(i==131)p.GPUComplete(trigger,token,8.25);
+             p.EndFrame(stamp+100);
+             stamp+=(i==0||i==10||i==130||i==134||i==280)?25'000'000:16'670'000;
+         }
+     }
+     if(!trigger){
+         check(!std::filesystem::exists(file),"startup, warmup and exact budget do not trigger");
+         continue;
+     }
+     std::ifstream input(file);
+     const std::string data((std::istreambuf_iterator<char>(input)),{});
+     const auto key=[](std::uint64_t id){return "\"id\":"+std::to_string(id)+",\"world_boundary_id\":";};
+     check(data.find("\"hitch\":{\"frame\":"+std::to_string(trigger)+",\"interval_ns\":25000000")!=std::string::npos,
+           "first slow interval belongs to its originating frame");
+     check(data.find(key(trigger-16))!=std::string::npos&&data.find(key(trigger-17))==std::string::npos&&
+           data.find(key(trigger+(length==132?1:16)))!=std::string::npos&&data.find(key(trigger+17))==std::string::npos,
+           "bounded pre-roll and post-roll survive shutdown or history wrap");
+     check(data.find("hitch camera")!=std::string::npos&&data.find("8.25")!=std::string::npos,
+           "delayed GPU result survives in the independent recording");
+     input.close();
+     std::filesystem::remove(file);
+ }
+ output("");
  p.ConfigureEnvironment("full capture");
  unsigned exhausted=0;for(unsigned i=0;i<ProfileLimits::Labels+10;++i)if(!p.Intern("synthetic bounded "+std::to_string(i)))++exhausted;check(exhausted>0&&p.Diagnostics().exhaustedLabels>0,"unique script-like labels cannot grow storage indefinitely");
  p.Enable(false);std::printf("M56 profiler %u checks %u failures; reserved %zu bytes\n",checks,failed,p.ReservedBytes());return failed?1:0;

@@ -611,3 +611,43 @@ presentation timestamps and clock samples. A capture ending much later
 loses this window. Local evidence in build/carnage23/hitch includes run.sh,
 live.py, long.py, inspect_frames.py, report.py, summary.py, the per-run
 inputs, timings, images, GPU samples and joined traces.
+
+## 12 December 2026 • automatic hitch recorder
+
+Based on e722a592, RecorderPreview player SHA-256
+`f133892769d498f67586448d4c04c335620b4427620abdbcaaa5b8dc3120fbeb`.
+Same Ryzen 5 5600, GTX 970, driver 580.196.07, SDL X11, uncapped 1080p
+ImpactTank drive with proxies. Used the private PlayVulkan.sh launcher,
+with RecordVulkan.sh setting a fresh `JUDAS_HITCH_OUTPUT` when armed.
+OpenGL used Impact.sh. See [profiler instructions](PROFILER.md).
+Measured stdout intervals 120–448 in each 450-frame real-time run.
+All released 15 pieces. Off / armed / armed / off used a 50 ms test
+threshold to isolate monitoring without a report. The miss column still
+uses 16.67 ms. The 30 ms trigger tests deliberately wrote an extra
+synchronous screenshot at frame 380. The final image at 449 was outside
+the timing window.
+
+| Run | FPS | p50 / p95 / p99 / max ms | Misses | Steps | Peak child RSS KiB |
+|---|---:|---|---:|---:|---:|
+| Vulkan off 1 | 94.10 | 10.62 / 11.96 / 12.41 / 13.43 | 0 | 210 | 1196060 |
+| Vulkan armed 1 | 98.84 | 9.97 / 11.30 / 11.80 / 14.39 | 0 | 199 | 1186940 |
+| Vulkan armed 2 | 99.47 | 9.82 / 11.18 / 11.59 / 14.45 | 0 | 198 | 1187040 |
+| Vulkan off 2 | 99.89 | 9.78 / 10.99 / 11.29 / 13.30 | 0 | 198 | 1183920 |
+| Vulkan forced | 94.03 | 9.92 / 10.86 / 11.11 / 213.05 | 2 | 205 | 1187324 |
+| OpenGL forced | 88.58 | 10.53 / 11.81 / 12.36 / 196.82 | 2 | 219 | 1196060 |
+
+The equal-step pair differed by 0.19 ms at p95. Run variation and differing
+simulation histories prevent a precise overhead estimate. Lean logs do
+not expose discarded time. The original intermittent hitch remains open.
+
+Both reports selected profiler frame 382 (script frame 380), retained IDs
+366–398 and contained 429 resolved GPU passes each with matching source
+frames. Trigger intervals were 213.053 ms Vulkan and 196.750 ms OpenGL.
+The next frame ran eight steps, taking 18.50 and 27.04 ms respectively.
+The windows recorded 80.86 and 74.12 ms discarded simulation time. Live
+diagnostics reported 11 open scopes, zero incomplete scopes, no truncation
+and no dropped GPU or CPU events. The initial analysis incorrectly required
+zero open scopes during live recording. Open scopes count work still active
+on registered lanes at capture time. Neither run missed budget around
+snapshot dispatch (frames 399–404). Local evidence in build/carnage23/recorder
+includes live.py, check.py, per-run inputs, timings, screenshots and JSON.

@@ -45,6 +45,94 @@ thread_local unsigned recordingPauseDepth=0;
 std::string quote(std::string_view text){std::string out="\"";for(unsigned char c:text){if(c=='"'||c=='\\'){out+='\\';out+=char(c);}else if(c=='\n')out+="\\n";else if(c=='\r')out+="\\r";else if(c=='\t')out+="\\t";else if(c<32){char b[7];std::snprintf(b,sizeof b,"\\u%04x",c);out+=b;}else out+=char(c);}return out+'"';}
 std::uint64_t coverage(std::vector<std::pair<std::uint64_t,std::uint64_t>> intervals){if(intervals.empty())return 0;std::sort(intervals.begin(),intervals.end());std::uint64_t total=0,a=intervals[0].first,b=intervals[0].second;for(auto p:intervals){if(p.first>b){total+=b-a;a=p.first;b=p.second;}else b=std::max(b,p.second);}return total+b-a;}
 }
+namespace {
+struct HitchInfo {
+    std::uint64_t frame=0,interval=0,budget=16'670'000;
+};
+bool WriteProfile(const std::string& path,std::string& error,bool enabled,bool frozen,unsigned depth,
+                  const ProfileDiagnostics& stats,const ProfileFrameSnapshot& startup,
+                  const std::vector<ProfileFrameSnapshot>& frames,
+                  const std::vector<ProfileFrameSnapshot>& spikes,const HitchInfo* hitch);
+
+// Main-thread state. Only an owned, immutable slice crosses to the writer.
+struct HitchRecorder {
+    static constexpr unsigned Before=16,After=16,Resolve=4,Warmup=120;
+    static_assert(Before+1+After+Resolve<ProfileLimits::Frames);
+    std::string path;
+    HitchInfo info;
+    unsigned consecutive=0,depth=4;
+    std::uint64_t first=0;
+    std::thread writer;
+    ~HitchRecorder(){Join();}
+    void Join(){if(writer.joinable())writer.join();}
+    void Reset(){info.frame=first=consecutive=0;}
+    void Configure(){
+        Join();
+        Reset();
+        info={};
+        const char* file=std::getenv("JUDAS_HITCH_OUTPUT");
+        path=file?file:"";
+        if(path.empty())return;
+        const char* normal=std::getenv("JUDAS_PROFILE_OUTPUT");
+        if(normal&&path==normal){
+            std::fprintf(stderr,"Hitch recorder needs a separate output path\n");
+            path.clear();
+            return;
+        }
+        if(const char* value=std::getenv("JUDAS_HITCH_MS")){
+            char* end=nullptr;
+            const double ms=std::strtod(value,&end);
+            if(end!=value&&!*end&&std::isfinite(ms)&&ms>=0.001&&ms<=60000)
+                info.budget=std::uint64_t(std::llround(ms*1e6));
+            else std::fprintf(stderr,"Invalid JUDAS_HITCH_MS, using 16.67 ms\n");
+        }
+    }
+    void Save(PerformanceProfiler& profiler,std::uint64_t last){
+        if(!info.frame||path.empty())return;
+        auto file=std::move(path);
+        path.clear();
+        try {
+            std::vector<ProfileFrameSnapshot> frames;
+            frames.reserve(Before+1+After);
+            for(auto id=first;id<=std::min(last,info.frame+After);++id){
+                auto snapshot=profiler.Snapshot(id);
+                if(snapshot.id==id)frames.push_back(std::move(snapshot));
+            }
+            writer=std::thread([file=std::move(file),frames=std::move(frames),trigger=info,
+                                stats=profiler.Diagnostics(),level=depth]{
+                try {
+                    std::string error;
+                    if(!WriteProfile(file,error,true,false,level,stats,{},frames,{},&trigger))
+                        std::fprintf(stderr,"Hitch recorder: %s\n",error.c_str());
+                    else std::fprintf(stderr,"Hitch frame %llu (%.3f ms) saved to %s\n",
+                        static_cast<unsigned long long>(trigger.frame),trigger.interval/1e6,file.c_str());
+                }catch(const std::exception& e){std::fprintf(stderr,"Hitch export failed: %s\n",e.what());}
+            });
+        }catch(const std::exception& e){std::fprintf(stderr,"Hitch capture failed: %s\n",e.what());}
+    }
+    void Observe(PerformanceProfiler& profiler,const ProfileFrameSnapshot& f){
+        if(path.empty())return;
+        if(info.frame){
+            if(f.id>=info.frame+After+Resolve)Save(profiler,f.id);
+            return;
+        }
+        const std::string_view mode=f.mode;
+        if(f.startup||f.paused||f.incomplete||mode=="host shutdown"||
+           mode=="editor edit"||mode=="scripted service wait"){
+            consecutive=0;
+            return;
+        }
+        if(!f.interval)consecutive=0;
+        if(consecutive<Warmup){++consecutive;return;}
+        // interval belongs to the preceding frame, including waits after EndFrame.
+        if(f.interval<=info.budget)return;
+        info.frame=f.id-1;
+        info.interval=f.interval;
+        first=info.frame-Before;
+    }
+};
+HitchRecorder& Recorder(){static HitchRecorder recorder;return recorder;}
+}
 struct PerformanceProfiler::Impl {
     std::atomic<bool> enabled{false},frozen{false},scripts{true};std::atomic<std::uint64_t> epoch{1},frame{0},world{0};
     std::array<Lane,ProfileLimits::Threads> lanes{};
@@ -170,8 +258,9 @@ m->lastMemory=f.end;}
     auto& saved=m->history[(m->historyNext+ProfileLimits::Frames-1)%ProfileLimits::Frames];saved.collectionNanoseconds=Now()-collectionStart;
     if(m->startup.id==saved.id)m->startup.collectionNanoseconds=saved.collectionNanoseconds;
     for(auto& spike:m->spikes)if(spike.id==saved.id)spike.collectionNanoseconds=saved.collectionNanoseconds;
+    Recorder().Observe(*this,saved);
 }
-void PerformanceProfiler::Clear(){++m->epoch;m->historySize=m->historyNext=m->spikeSize=m->spikeNext=0;m->startup={};m->previousStart=0;m->current.fixed.clear();m->current.gpu.clear();
+void PerformanceProfiler::Clear(){Recorder().Reset();++m->epoch;m->historySize=m->historyNext=m->spikeSize=m->spikeNext=0;m->startup={};m->previousStart=0;m->current.fixed.clear();m->current.gpu.clear();
     for(auto& l:m->lanes)l.read.store(l.write.load(std::memory_order_acquire),std::memory_order_release);
 }
 std::vector<ProfileFrameSnapshot> PerformanceProfiler::History()const{std::vector<ProfileFrameSnapshot> out;for(unsigned i=0;i<m->historySize;++i)out.push_back(m->history[(m->historyNext+ProfileLimits::Frames-m->historySize+i)%ProfileLimits::Frames]);return out;}
@@ -201,15 +290,31 @@ ProfileSummary PerformanceProfiler::Summary()const{
     result.median=n%2?v[n/2]:(v[n/2-1]+v[n/2])*.5;result.p95=v[size_t((n-1)*.95)];result.maximum=v[n-1];return result;
 }
 bool PerformanceProfiler::ScriptAttribution()const{return m->scripts.load();}
-void PerformanceProfiler::ConfigureEnvironment(std::string_view mode){m->mode=mode;m->maxDepth=ProfileLimits::Depth;if(const char* depth=std::getenv("JUDAS_PROFILE_DEPTH")){char* end=nullptr;const auto value=std::strtoul(depth,&end,10);if(end&&!*end&&value>0&&value<=ProfileLimits::Depth)m->maxDepth=unsigned(value);}const char* enabled=std::getenv("JUDAS_PROFILE");Enable(enabled&&std::strcmp(enabled,"0"));Freeze(false);const char* scripts=std::getenv("JUDAS_PROFILE_SCRIPTS");m->scripts=!(scripts&&!std::strcmp(scripts,"0"));if(auto spike=std::getenv("JUDAS_PROFILE_SPIKE_MS")){double ms=std::strtod(spike,nullptr);if(std::isfinite(ms)&&ms>0)m->spikeThreshold=std::uint64_t(ms*1e6);}}
+void PerformanceProfiler::ConfigureEnvironment(std::string_view mode){
+    auto& recorder=Recorder();
+    recorder.Configure();
+    m->mode=mode;
+    m->maxDepth=recorder.path.empty()?ProfileLimits::Depth:4;
+    if(const char* depth=std::getenv("JUDAS_PROFILE_DEPTH")){char* end=nullptr;const auto value=std::strtoul(depth,&end,10);if(end&&!*end&&value>0&&value<=ProfileLimits::Depth)m->maxDepth=unsigned(value);}const char* enabled=std::getenv("JUDAS_PROFILE");recorder.depth=m->maxDepth;Enable(!recorder.path.empty()||(enabled&&std::strcmp(enabled,"0")));Freeze(false);const char* scripts=std::getenv("JUDAS_PROFILE_SCRIPTS");m->scripts=scripts?std::strcmp(scripts,"0")!=0:recorder.path.empty();if(auto spike=std::getenv("JUDAS_PROFILE_SPIKE_MS")){double ms=std::strtod(spike,nullptr);if(std::isfinite(ms)&&ms>0)m->spikeThreshold=std::uint64_t(ms*1e6);}}
 ProfileScope::ProfileScope(ProfileLabel& l,bool wait,std::uint64_t stamp){auto& p=PerformanceProfiler::Get();if(p.Active())token=p.Begin(p.Label(l),wait,stamp);}
 ProfileScope::ProfileScope(std::uint32_t l,bool wait,std::uint64_t stamp){token=PerformanceProfiler::Get().Begin(l,wait,stamp);}
 void ProfileScope::End(std::uint64_t stamp){if(token.sequence){PerformanceProfiler::Get().End(token,stamp);token={};}}
 namespace {ProfileLabel fixedLabel("Fixed simulation step");}
 ProfileFixedStep::ProfileFixedStep(double seconds):debugWaitStart(PhysicsDebugClock::Excluded()),dt(seconds),scope(fixedLabel){if(PerformanceProfiler::Get().Active())start=PerformanceProfiler::Now();}
 ProfileFixedStep::~ProfileFixedStep(){if(start)PerformanceProfiler::Get().FixedStep(start,PerformanceProfiler::Now(),dt,PhysicsDebugClock::Excluded()-debugWaitStart);}
-ProfileRun::~ProfileRun(){if(const char* path=std::getenv("JUDAS_PROFILE_OUTPUT")){std::string error;if(!PerformanceProfiler::Get().Export(path,error))std::fprintf(stderr,"Profiler report: %s\n",error.c_str());}}
+ProfileRun::~ProfileRun(){
+    auto& profiler=PerformanceProfiler::Get();
+    Recorder().Save(profiler,profiler.FrameId());
+    Recorder().Join();
+    if(const char* path=std::getenv("JUDAS_PROFILE_OUTPUT")){std::string error;if(!PerformanceProfiler::Get().Export(path,error))std::fprintf(stderr,"Profiler report: %s\n",error.c_str());}}
 bool PerformanceProfiler::Export(const std::string& path,std::string& error)const{
+    return WriteProfile(path,error,Enabled(),Frozen(),m->maxDepth,Diagnostics(),m->startup,History(),Spikes(),nullptr);
+}
+namespace {
+bool WriteProfile(const std::string& path,std::string& error,bool enabled,bool frozen,unsigned depth,
+                  const ProfileDiagnostics& stats,const ProfileFrameSnapshot& startup,
+                  const std::vector<ProfileFrameSnapshot>& frames,
+                  const std::vector<ProfileFrameSnapshot>& spikes,const HitchInfo* hitch){
     std::ofstream out(path);if(!out){error="cannot write profiler snapshot: "+path;return false;}
     out<<std::setprecision(17);
     auto diagnostics=[&](const ProfileDiagnostics& d){out<<"{\"dropped_events\":"<<d.droppedEvents<<",\"exhausted_labels\":"<<d.exhaustedLabels<<",\"exhausted_nodes\":"<<d.exhaustedNodes<<",\"exhausted_threads\":"<<d.exhaustedThreads<<",\"incomplete_scopes\":"<<d.incompleteScopes<<",\"open_scopes\":"<<d.openScopes<<",\"truncated_records\":"<<d.truncatedFrames<<",\"gpu_dropped\":"<<d.gpuDropped<<",\"nested_frames\":"<<d.nestedFrames<<'}';};
@@ -219,7 +324,12 @@ bool PerformanceProfiler::Export(const std::string& path,std::string& error)cons
         out<<"],\"counters\":[";comma=false;for(auto& c:f.counters){if(comma)out<<',';comma=true;out<<"{\"name\":"<<quote(c.name)<<",\"value\":"<<c.value<<",\"mode\":"<<quote(c.mode==ProfileCounterMode::Sum?"frame_sum":c.mode==ProfileCounterMode::Maximum?"frame_max":"frame_latest_observation")<<'}';}
         out<<"],\"gpu\":{\"available\":"<<(f.gpuAvailable?"true":"false")<<",\"status\":"<<quote(f.gpuStatus)<<",\"passes\":[";comma=false;for(auto& g:f.gpu){if(comma)out<<',';comma=true;out<<"{\"token\":"<<g.token<<",\"source_frame\":"<<g.frame<<",\"camera\":"<<g.camera<<",\"pass\":"<<quote(g.pass)<<",\"pending\":"<<(g.pending?"true":"false")<<",\"milliseconds\":";if(g.pending)out<<"null";else out<<g.milliseconds;out<<",\"submitted_cpu_ns\":"<<g.submitted<<",\"gpu_start_ns\":"<<g.gpuStart<<",\"gpu_end_ns\":"<<g.gpuEnd;out<<'}';}
         out<<"]},\"memory\":{\"profiler_reserved_estimate_bytes\":"<<f.profilerReservedBytes<<",\"linux_resident_bytes\":"<<f.processResidentBytes<<",\"linux_virtual_bytes\":"<<f.processVirtualBytes<<"},\"boundaries\":[";comma=false;for(auto& b:f.boundaries){if(comma)out<<',';comma=true;out<<quote(b);}out<<"],\"diagnostics\":";diagnostics(f.diagnostics);out<<'}';};
-    out<<"{\"schema\":1,\"clock\":\"steady monotonic nanoseconds\",\"scope_units\":\"elapsed ns on named thread; workers and nested scopes overlap\",\"gpu_units\":\"ms from delayed GL timestamps, inclusive pass intervals\",\"capture_enabled\":"<<(Enabled()?"true":"false")<<",\"frozen\":"<<(Frozen()?"true":"false")<<",\"waits_included_in_outer_work\":true,\"limits\":{\"threads\":"<<ProfileLimits::Threads<<",\"labels\":"<<ProfileLimits::Labels<<",\"nodes\":"<<ProfileLimits::Nodes<<",\"events_per_lane\":"<<ProfileLimits::LaneEvents<<",\"events_per_frame\":"<<ProfileLimits::FrameEvents<<",\"history_frames\":"<<ProfileLimits::Frames<<",\"recorded_scope_depth\":"<<m->maxDepth<<",\"spikes\":"<<ProfileLimits::Spikes<<"},\"diagnostics\":";diagnostics(Diagnostics());out<<",\"startup\":";if(m->startup.id)frame(m->startup);else out<<"null";
-    out<<",\"frames\":[";bool comma=false;for(auto& f:History()){if(comma)out<<',';comma=true;frame(f);}out<<"],\"spikes\":[";comma=false;for(auto& f:Spikes()){if(comma)out<<',';comma=true;frame(f);}out<<"]}\n";
+    out<<'{';
+    if(hitch)out<<"\"hitch\":{\"frame\":"<<hitch->frame<<",\"interval_ns\":"<<hitch->interval
+                <<",\"budget_ns\":"<<hitch->budget<<"},";
+    out<<"\"schema\":1,\"clock\":\"steady monotonic nanoseconds\",\"scope_units\":\"elapsed ns on named thread; workers and nested scopes overlap\",\"gpu_units\":\"ms from delayed GL timestamps, inclusive pass intervals\",\"capture_enabled\":"<<(enabled?"true":"false")<<",\"frozen\":"<<(frozen?"true":"false")<<",\"waits_included_in_outer_work\":true,\"limits\":{\"threads\":"<<ProfileLimits::Threads<<",\"labels\":"<<ProfileLimits::Labels<<",\"nodes\":"<<ProfileLimits::Nodes<<",\"events_per_lane\":"<<ProfileLimits::LaneEvents<<",\"events_per_frame\":"<<ProfileLimits::FrameEvents<<",\"history_frames\":"<<ProfileLimits::Frames<<",\"recorded_scope_depth\":"<<depth<<",\"spikes\":"<<ProfileLimits::Spikes<<"},\"diagnostics\":";diagnostics(stats);out<<",\"startup\":";if(startup.id)frame(startup);else out<<"null";
+    out<<",\"frames\":[";bool comma=false;for(auto& f:frames){if(comma)out<<',';comma=true;frame(f);}out<<"],\"spikes\":[";comma=false;for(auto& f:spikes){if(comma)out<<',';comma=true;frame(f);}out<<"]}\n";
+    out.close();
     if(!out){error="failed writing profiler snapshot: "+path;return false;}error.clear();return true;
+}
 }
