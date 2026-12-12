@@ -208,6 +208,15 @@ status and wall-clock measurements when diagnosing latency.
 
 `HAPTICS <off|gamepad|phone|both> <frame>` configures synthetic vibration capability before that frame's callbacks. A simulated gamepad can be addressed by the token `test-pad`. Successful requests log `[TestHarness] RUMBLE <device> <low> <high> <milliseconds> <token-or-default>`. Cancellation logs `[TestHarness] RUMBLE stop`. Script tests never activate physical vibration hardware.
 
+### Expected script faults
+
+`EXPECT_SCRIPT_FAULT 24 66 30 1 update "Calibration gain must be positive"`
+requires exactly one diagnostic on each frame from 24 through 65. The entity,
+slot and callback must match, the message must contain the quoted text and
+the slot must actually be faulted. Overlapping expectations fail. Outside the
+interval, or during a service wait, script diagnostics still fail the run.
+Use this to exercise intentional failures followed by a fresh scene reload.
+
 ### Expected service errors
 
 `EXPECT_BOUNDARY_ERROR 3 "missing slot: No such file or directory"` requires

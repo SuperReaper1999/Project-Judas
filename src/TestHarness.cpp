@@ -25,7 +25,7 @@
 #include <vector>
 #include <utility>
 namespace {
-struct Command {std::string kind,name,path;int begin=0,end=0,width=0,height=0;float value=0,other=0,pressure=0;std::int64_t finger=0;int down=0;};
+struct Command {std::string kind,name,path;int begin=0,end=0,width=0,height=0;float value=0,other=0,pressure=0;std::int64_t finger=0;int down=0;std::uint64_t entity=0,slot=0;};
 struct Script {int frames=600,logEvery=1;float seconds=SimulationTiming::kFixedTimestep;bool realtime=false;std::string entity,debugReport;bool debug=false;std::vector<std::string> debugActions;std::vector<Command> commands;};
 void Require(bool ok,const std::string& error){if(!ok)throw std::runtime_error(error);}
 struct TestHaptics {
@@ -84,6 +84,7 @@ Script Load(const std::string& path,const InputMap& map){
    Require(entry->axis==(op=="EXPECT_AXIS"),"expectation input kind mismatch "+c.name);
   }
   else if(op=="EXPECT_QUIT"||op=="EXPECT_NO_QUIT")in>>c.begin;
+  else if(op=="EXPECT_SCRIPT_FAULT")in>>c.begin>>c.end>>c.entity>>c.slot>>c.path>>std::quoted(c.name);
   else if(op=="EXPECT_BOUNDARY_ERROR")in>>c.begin>>std::quoted(c.name);
   else if(op=="EXPECT_SCENE")in>>c.name>>c.begin;
   else if(op=="WAIT_SERVICES")in>>c.name>>c.value>>c.begin;
@@ -100,6 +101,7 @@ Script Load(const std::string& path,const InputMap& map){
  for(const auto& c:s.commands)if(c.kind=="SAVE_SLOT"||c.kind=="LOAD_SLOT"||c.kind=="RELOAD_SCENE"||c.kind=="RESIZE"||c.kind=="HAPTICS"||c.kind=="SCREENSHOT"||c.kind=="LOOK"||(c.kind.rfind("POINTER",0)==0)||(c.kind.rfind("TOUCH_",0)==0)||c.kind.rfind("EXPECT_",0)==0||c.kind=="WAIT_SERVICES")Require(c.begin>=0&&c.begin<s.frames&&std::isfinite(c.value)&&std::isfinite(c.other),"invalid command frame/value");
  for(const auto& c:s.commands)if(c.kind=="ACTION"||c.kind=="AXIS"||c.kind=="HOLD"||c.kind=="TAP"||c.kind=="CONTROL")Require(c.begin>=0&&c.end>c.begin&&c.end<=s.frames&&std::isfinite(c.value),"invalid input interval");
  for(const auto& c:s.commands){
+  if(c.kind=="EXPECT_SCRIPT_FAULT")Require(c.end>c.begin&&c.end<=s.frames&&c.entity&&c.slot&&!c.path.empty()&&!c.name.empty(),"invalid script fault expectation");
   if(c.kind=="RESIZE"||c.kind=="EXPECT_VIEWPORT")Require(c.width>=1&&c.height>=1&&c.width<=8192&&c.height<=8192,"window dimensions must be 1..8192");
   if(c.kind.rfind("POINTER",0)==0)Require(double(c.value)>=std::numeric_limits<int>::min()&&double(c.value)<=std::numeric_limits<int>::max()&&double(c.other)>=std::numeric_limits<int>::min()&&double(c.other)<=std::numeric_limits<int>::max(),"pointer pixels exceed integer range");
   if(c.kind=="EXPECT_POINTER")Require((c.down==0||c.down==1)&&c.value>=0&&c.value<=1&&c.other>=0&&c.other<=1,"invalid pointer expectation");
@@ -179,7 +181,20 @@ int RunTestHarness(Window& window,Renderer& renderer,InteractivePlay& play,const
    play.Frame(window,renderer,dt,capture||script.realtime);
    if(play.ConsumeDiagnosticClockReset())last=SDL_GetPerformanceCounter();
    if(physicsDebug){const bool checkpoint=physicsDebug->ConsumeCheckpoint(),restore=physicsDebug->ConsumeRestore();if(checkpoint||restore){Require(bool(debugSave),"debug checkpoint needs the normal project save service");debugSave(restore);}}
-   if(auto* scripts=play.World().Scripts();scripts&&!scripts->Diagnostics().empty())throw std::runtime_error("script callback failed: "+scripts->Diagnostics().front().message);
+   const Command* expectedFault=nullptr;
+   for(const auto& c:script.commands)if(c.kind=="EXPECT_SCRIPT_FAULT"&&frame>=c.begin&&frame<c.end){
+    Require(!expectedFault,"overlapping script fault expectations");
+    expectedFault=&c;
+   }
+   auto* scripts=play.World().Scripts();
+   if(expectedFault){
+    Require(scripts&&scripts->Diagnostics().size()==1,"expected one script fault at frame "+std::to_string(frame));
+    const auto& fault=scripts->Diagnostics().front();
+    Require(fault.entity==expectedFault->entity&&fault.slot==expectedFault->slot&&fault.callback==expectedFault->path&&
+            fault.message.find(expectedFault->name)!=std::string::npos&&
+            scripts->InspectPhase(fault.entity,fault.slot)==ScriptInstancePhase::Faulted,
+            "unexpected script fault at frame "+std::to_string(frame)+": "+fault.message);
+   }else if(scripts&&!scripts->Diagnostics().empty())throw std::runtime_error("script callback failed: "+scripts->Diagnostics().front().message);
    for(const auto& c:script.commands)if(c.begin==frame){
     if(c.kind=="SAVE_SLOT"||c.kind=="LOAD_SLOT"||c.kind=="RELOAD_SCENE"){
      auto session=play.World().SceneControl();

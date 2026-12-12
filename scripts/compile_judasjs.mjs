@@ -56,7 +56,7 @@ function member(node, name) {
         node.name.text === name && node.expression.kind === K.ThisKeyword;
 }
 
-function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) {
+function compile(fn, fp, id, layout = null, helperName = '', moduleData = null, assetPath = '') {
     const file = fn.getSourceFile();
     const fieldPath = node => layout?.temporary?.(node) ?? statePath(node);
     const trigger = id === 'onTriggerEnter';
@@ -844,6 +844,14 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
                     const key = e.left.name.text;
                     requireForm(record.numeric?.has(key), 'expected existing numeric module field ' + key);
                     lines.push(record.data + '.assign(' + stringView(key) + ', ' + value(e.right, scope) + ');');
+                } else if (layout && id === 'update' && last && ts.isBinaryExpression(e) &&
+                    e.operatorToken.kind === K.EqualsToken && ts.isPropertyAccessExpression(e.left) &&
+                    !e.left.questionDotToken && e.left.name.text === 'transform' && member(e.left.expression,layout.entity)) {
+                    const fields = objectFields(e.right);
+                    const position = fields.has('position') && mathValue(fields.get('position'),scope);
+                    requireForm(fields.size === 1 && position?.type === 'Vector','expected position-only transform');
+                    lines.push('queries(motion).setTransform(motion.owner, RigidTransform{' + position.id +
+                        ', queries(motion).transform(motion.owner).rotation});');
                 } else if (layout && !frame && last && ts.isBinaryExpression(e) &&
                     e.operatorToken.kind === K.EqualsToken && ts.isPropertyAccessExpression(e.left) &&
                     !e.left.questionDotToken && e.left.name.text === 'transform') {
@@ -1011,8 +1019,12 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
                     ['RangeError','Error'].includes(error.expression.text) && !names.has(error.expression.text) &&
                     !moduleData.has(error.expression.text) && error.arguments?.length === 1 &&
                     ts.isStringLiteral(error.arguments[0]), 'expected literal helper error');
-                lines.push('if (' + condition(stmt.expression,scope) + ') throw std::runtime_error(std::string(' +
-                    stringView(error.arguments[0].text) + '));');
+                const {line,character} = file.getLineAndCharacterOfPosition(error.expression.getStart(file));
+                const message = assetPath ? error.expression.text + ': ' + error.arguments[0].text +
+                    '\n    at ' + fn.name.text + ' (' + assetPath + ':' + (line+1) + ':' + (character+1) + ')' :
+                    error.arguments[0].text;
+                lines.push('if (' + condition(stmt.expression,scope) + ') throw ScriptError(std::string(' +
+                    stringView(message) + '));');
             }
         }
         const statement = fn.body.statements.at(-1);
@@ -1299,7 +1311,7 @@ function arrowStatement(stmt) {
     return ts.isVariableStatement(stmt) && stmt.declarationList.declarations.some(
         d => d.initializer && ts.isArrowFunction(d.initializer));
 }
-function compileHelpers(unit, helpers) {
+function compileHelpers(unit, helpers, assetPath = '') {
     const exports = new Map();
     location = unit;
     requireForm(!unit.parseDiagnostics.length, 'invalid imported module');
@@ -1346,7 +1358,7 @@ function compileHelpers(unit, helpers) {
             fn.modifiers?.length === 1 && fn.modifiers[0].kind === K.ExportKeyword,
             'expected a scalar function or literal data export');
         const id = 'helper' + helpers.length;
-        helpers.push(compile(fn, true, 'helper', null, id, exports));
+        helpers.push(compile(fn, true, 'helper', null, id, exports, assetPath));
         exports.set(fn.name.text, {id, arity: fn.parameters.length});
     }
     return exports;
@@ -1364,7 +1376,7 @@ function readImport(stmt, layout) {
             location = item;
             const service = (item.propertyName || item.name).text;
             const local = item.name.text;
-            requireForm(['input','world','signals','ui','scenes','saves','physics','session'].includes(service), 'unsupported judas service ' + service);
+            requireForm(['input','world','signals','ui','scenes','saves','physics','session','entity','console'].includes(service), 'unsupported judas service ' + service);
             requireForm(local !== 'Math' && !layout.imports.has(local), 'duplicate service binding ' + local);
             layout.imports.set(local, {[service]: true});
         }
@@ -1631,10 +1643,17 @@ function compileClass(cls, project = null, derived = null) {
     function accessesUI(n) {
         if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) &&
             layout.imports.get(n.expression.text)?.ui) return true;
+        if (ts.isPropertyAccessExpression(n) && n.name.text === 'scriptState') return true;
         return ts.forEachChild(n,accessesUI);
     }
     const frameUI = cls.members.some(m => ts.isMethodDeclaration(m) && m.name.text === 'update' && accessesUI(m));
-    const withUI = frameUI || cls.members.some(m => ts.isMethodDeclaration(m) && ts.isIdentifier(m.name) &&
+    const logs = cls.members.some(m => ts.isMethodDeclaration(m) && ['start','destroy'].includes(m.name.text) &&
+        m.body?.statements.some(s => {
+            const call = s.expression;
+            return call && ts.isCallExpression(call) && ts.isPropertyAccessExpression(call.expression) &&
+                ts.isIdentifier(call.expression.expression) && layout.imports.get(call.expression.expression.text)?.console;
+        }));
+    const withUI = logs || frameUI || cls.members.some(m => ts.isMethodDeclaration(m) && ts.isIdentifier(m.name) &&
         ['uiUpdate','onUI'].includes(m.name.text));
     const temporary = new Map();
     layout.temporary = node => ts.isPropertyAccessExpression(node) && !node.questionDotToken &&
@@ -1827,6 +1846,9 @@ function compileClass(cls, project = null, derived = null) {
         requireForm(!child.writesVelocity,'derived velocity assignment is unsupported');
         layout.readsVelocity ||= child.readsVelocity;
     }
+    const stateNames = Array.from({length:16},()=>'{}');
+    for (const [key,index] of layout.fields)
+        if (!key.startsWith('@') && !layout.requests.has(key)) stateNames[index] = stringView(key);
     const savedWidth = Math.max(4, initial.length);
     location = ctor;
     requireForm(savedWidth + temporary.size <= 16, 'saved and temporary fields exceed 16 slots');
@@ -1868,7 +1890,8 @@ static const Program program{source, 0, nullptr, true, ${begin ? 'begin' : 'null
                              ${withUI ? 'runUI' : 'nullptr'}, ${!methods.has('fixedUpdate')},
                              ${methods.has('update') && !frameUI ? 'updateFrame' : 'nullptr'},
                              ${methods.has('presentationUpdate') ? 'presentationUpdateFrame' : 'nullptr'},
-                             ${!!destroy}, ${methods.has('onTriggerEnter') ? 'onTriggerEnterFrame' : 'nullptr'}, ${frameUI}};`;
+                             ${!!destroy}, ${methods.has('onTriggerEnter') ? 'onTriggerEnterFrame' : 'nullptr'}, ${frameUI},
+                             {{${stateNames.join(',')}}}};`;
 }
 // Compile the complete registered script set. Identity comes from the
 // exporter's AssetDatabase, not class names, directory order or filenames.
@@ -1912,7 +1935,7 @@ function compileProject(projectFile, exporter, checkCpp) {
             }
         } else check(entry, () => {
             requireForm(unit.statements.length, 'empty script');
-            entry.exports = compileHelpers(unit, helpers);
+            entry.exports = compileHelpers(unit, helpers, relative);
         });
         project.set(filename, entry);
         sources.push(`static constexpr unsigned char ${symbol}Bytes[] = ${bytes(source)};

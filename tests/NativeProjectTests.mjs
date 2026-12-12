@@ -37,6 +37,7 @@ try {
 using namespace JudasFixed;
 struct TestBody : Body { void setVelocity(float, float, float) override {} };
 struct Menu : UIContext {
+    std::optional<ScriptSnapshot> scriptState(uint64_t,uint64_t) const override { return {}; }
     int64_t counter(std::string_view, int64_t fallback) const override { return fallback; }
     unsigned starts = 0, focusCount = 0, reloads = 0, quits = 0;
     bool open = false, edge = false;
@@ -415,6 +416,18 @@ int main() {
         assert.ok(planar.includes(from));
         fs.writeFileSync(extra,planar.replace(from,to));
         assert.throws(compile,/extra\.js:\d+:\d+: native-only:/);
+    }
+    const bench = path.join(root,'projects/developer_lab/Assets/scripts');
+    const observer = fs.readFileSync(path.join(bench,'lab.js'),'utf8');
+    fs.writeFileSync(extra,observer);
+    assert.match(compile(), /ui.scriptState\(30ULL,1ULL\)/);
+    for (const [from,to] of [
+        ["entity('30')","entity('0')"], ["scriptState(1)","scriptState(1.5)"],
+        ['toFixed(2)','toFixed(3)'],['this.opened = true','this.opened = 1']
+    ]) {
+        assert.ok(observer.includes(from));
+        fs.writeFileSync(extra,observer.replace(from,to));
+        assert.throws(compile,/extra\.js:.*native-only:/);
     }
     const spin = fs.readFileSync(path.join(root,'projects/native_delivery/Tests/spin.js'),'utf8');
     fs.writeFileSync(extra,spin);

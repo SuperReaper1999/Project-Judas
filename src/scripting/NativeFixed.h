@@ -133,6 +133,7 @@ struct Program {
     bool clearViewOnDestroy = false;
     FrameCallback triggerEnter = nullptr;
     bool frameUI = false;
+    std::array<std::string_view,16> stateNames{};
     bool needsBody() const { return start || writesVelocity || readsVelocity; }
     State defaults() const {
         State result;
@@ -165,7 +166,7 @@ class Instance {
     const Program &program;
     const uint64_t entity;
     State state, properties;
-    bool started = false;
+    bool started = false, failed = false;
     UIFields handles;
     bool pendingUI = true, restoredUI = false;
     std::string_view channel{};
@@ -178,6 +179,8 @@ class Instance {
     }
     Instance(const Instance &) = delete;
     Instance &operator=(const Instance &) = delete;
+    bool faulted() const { return failed; }
+    void fault() { failed = true; }
     const Program &definition() const { return program; }
     uint64_t body() const { return entity; }
     std::string_view subscription() const { return channel; }
@@ -212,7 +215,7 @@ class Instance {
         started = true;
     }
     void dispatch(UIContext &context, UIPhase phase) {
-        if (!program.ui) return;
+        if (!program.ui || failed) return;
         if (phase == UIPhase::Start) {
             if (!pendingUI) return;
             pendingUI = false;

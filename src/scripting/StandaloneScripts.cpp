@@ -91,6 +91,14 @@ using JudasFixed::UIPhase;
 struct PlayerUI final : JudasFixed::UIContext {
     RuntimeWorld &world;
     const InputSystem *input;
+    using Slots = std::map<std::pair<SceneObjectId,uint64_t>, JudasFixed::Instance>;
+    const Slots *slots = nullptr;
+    std::optional<JudasFixed::ScriptSnapshot> scriptState(uint64_t entity, uint64_t slot) const override {
+        if (!slots) throw std::runtime_error("native-only: scriptState outside update");
+        auto it = slots->find({entity,slot});
+        if (it == slots->end() || it->second.faulted()) return {};
+        return JudasFixed::ScriptSnapshot{it->second.definition().stateNames,it->second.snapshot()};
+    }
     PlayerUI(RuntimeWorld &w, const InputSystem *in, float delta = 0) : world(w), input(in) {
         dt = delta;
     }
@@ -203,7 +211,8 @@ struct ScriptSystem::Impl {
     const AssetDatabase *assets;
     const std::thread::id owner = std::this_thread::get_id();
     using FixedKey = std::pair<SceneObjectId, uint64_t>;
-    std::map<FixedKey, JudasFixed::Instance> standalone;
+    PlayerUI::Slots standalone;
+    std::vector<ScriptDiagnostic> diagnostics;
     struct Message {
         SceneObjectId sender;
         JudasFixed::Signal signal;
@@ -591,7 +600,7 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
         if (found == m->standalone.end()) continue;
         auto &machine = found->second;
         machine.dispatch(ui, UIPhase::Start);
-        if (machine.definition().collision || machine.definition().uiOnly) continue;
+        if (machine.faulted() || machine.definition().collision || machine.definition().uiOnly) continue;
         const auto id = machine.body();
         auto &physics = m->world->Physics();
         const auto body = m->world->RuntimeBody(id);
@@ -616,13 +625,17 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
     }
 }
 
-std::vector<ScriptStateRecord> ScriptSystem::Capture(bool, const std::vector<SceneObjectId> *only) const {
+std::vector<ScriptStateRecord> ScriptSystem::Capture(bool required, const std::vector<SceneObjectId> *only) const {
     m->CheckThread();
     std::vector<ScriptStateRecord> result;
     std::set<SceneObjectId> selected;
     if (only) selected.insert(only->begin(), only->end());
     for (const auto &[key, machine] : m->standalone) {
         if (only && !selected.count(key.first)) continue;
+        if (machine.faulted()) {
+            if (required) result.push_back({key.first,key.second,""});
+            continue;
+        }
         nlohmann::json record = {{"version", 1}, {"body", machine.body()},
             {"source", programDigest(machine.definition())},
             {"ticks", machine.count()}, {"row", std::vector<double>(
@@ -638,7 +651,7 @@ bool ScriptSystem::Restore(const std::vector<ScriptStateRecord> &records, std::s
     for (const auto &r : records) {
         const Impl::FixedKey key{r.entity, r.slot};
         auto it = m->standalone.find(key);
-        if (it == m->standalone.end() || staged.count(key) || r.json.size() > 2048) {
+        if (it == m->standalone.end() || it->second.faulted() || staged.count(key) || r.json.size() > 2048) {
             error = "native-only: invalid saved slot";
             return false;
         }
@@ -671,7 +684,9 @@ bool ScriptSystem::Restore(const std::vector<ScriptStateRecord> &records, std::s
 }
 
 ScriptInstancePhase ScriptSystem::InspectPhase(SceneObjectId entity, uint64_t slot) const {
-    return m->standalone.count({entity, slot}) ? ScriptInstancePhase::Running : ScriptInstancePhase::Absent;
+    auto it = m->standalone.find({entity,slot});
+    if (it == m->standalone.end()) return ScriptInstancePhase::Absent;
+    return it->second.faulted() ? ScriptInstancePhase::Faulted : ScriptInstancePhase::Running;
 }
 
 void ScriptSystem::Start(const InputSystem *input) {
@@ -693,9 +708,11 @@ void ScriptSystem::Impl::runFrame(const InputSystem *input, float dt, float alph
         if (it == standalone.end()) continue;
         auto &machine = it->second;
         const auto &program = machine.definition();
+        if (machine.faulted()) continue;
         const auto callback = presentation ? program.present : program.frame;
         if (!presentation && program.frameUI) {
             PlayerUI ui(*world,input,dt);
+            ui.slots = &standalone;
             machine.dispatch(ui, UIPhase::Start);
             machine.dispatch(ui, UIPhase::Frame);
         }
@@ -711,6 +728,17 @@ void ScriptSystem::Impl::runFrame(const InputSystem *input, float dt, float alph
                 program.readsVelocity ? queries.velocity(key.first) : JudasFixed::Vector{},
                 input, readAction<false>, &staged, &queries, key.first};
             machine.runFrame(callback, motion, dt);
+        } catch (const JudasFixed::ScriptError &error) {
+            // Only an explicit authored throw isolates a slot. Engine and
+            // compiler contract failures still abort the strict run.
+            machine.fault();
+            std::string asset;
+            for (const auto &slot : def->scripts) if (slot.id == key.second) asset = slot.asset;
+            const char *phase = presentation ? "presentationUpdate" : "update";
+            diagnostics.push_back({key.first,key.second,asset,phase,error.what()});
+            std::fprintf(stderr,"Native script fault %llu/%llu %s: %s\n",
+                         (unsigned long long)key.first,(unsigned long long)key.second,phase,error.what());
+            continue;
         } catch (const JudasFixed::Retry &) {
             throw std::runtime_error(std::string("native-only: ") +
                 (presentation ? "presentationUpdate" : "update") + " failed on entity " + std::to_string(key.first));
@@ -766,7 +794,7 @@ void ScriptSystem::DrainSignals(const InputSystem *, float, bool ui) {
             --m->recipients;
             --budget;
             auto slot = m->standalone.find(key);
-            if (slot == m->standalone.end()) continue;
+            if (slot == m->standalone.end() || slot->second.faulted()) continue;
             try {
                 slot->second.deliver(message.sender, message.signal);
             } catch (const JudasFixed::Retry &) {
@@ -793,7 +821,7 @@ void ScriptSystem::PhysicsEvent(SceneObjectId self, SceneObjectId other, const P
     const auto vec = [](glm::vec3 v) { return JudasFixed::Vector{v.x, v.y, v.z}; };
     for (const auto &slot : def->scripts) {
         auto found = m->standalone.find({self, slot.id});
-        if (!slot.enabled || found == m->standalone.end()) continue;
+        if (!slot.enabled || found == m->standalone.end() || found->second.faulted()) continue;
         if (event.sensor) {
             auto &machine = found->second;
             const auto &program = machine.definition();
@@ -839,8 +867,7 @@ void ScriptSystem::PhysicsEvent(SceneObjectId self, SceneObjectId other, const P
     }
 }
 const std::vector<ScriptDiagnostic> &ScriptSystem::Diagnostics() const {
-    static const std::vector<ScriptDiagnostic> empty;
-    return empty;
+    return m->diagnostics;
 }
 std::vector<ScriptAIInspection> ScriptSystem::AIInspections() const { return {}; }
 bool ScriptSystem::HasReloaded() const { return false; }

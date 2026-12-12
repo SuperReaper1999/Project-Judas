@@ -328,8 +328,31 @@ and a final numeric return expression. Aliased imports work. A helper
 can read numeric fields of an earlier exported record in the same module.
 It sees the current shared value, including changes made by the caller.
 A guard such as `if (gain <= 0) throw new RangeError("Invalid gain");`
-reports the literal message as a native runtime error. This subset does
-not provide JavaScript exception objects or catch handlers.
+reports the authored error type, message and helper source location in
+project exports. In update and presentationUpdate the player faults the
+offending instance. Required save capture returns an invalid record for
+that slot, and a fresh scene reload recreates it. Other callbacks retain
+their existing error behaviour. The compiler does not generate a full
+JavaScript stack, exception objects or catch handlers.
+
+#### Developer Lab and observing another slot
+
+An update can bind a snapshot with
+`const worker = entity('30').scriptState(1)`. Use a literal entity ID and
+positive slot number. A missing or faulted slot returns null. Test the
+snapshot before reading it. A local snapshot copies the numeric row,
+excludes temporary fields and supports top-level truth tests, integer
+interpolation and numeric `toFixed(2)` in HUD templates. This subset does
+not expose arbitrary JSON. UI callbacks can share up to eight boolean
+flags assigned in uiUpdate and log literal strings with `console.log`.
+An update ending in an owner transform write can supply only position
+and retain the current rotation and scale.
+
+Export the unmodified `projects/developer_lab/developer_lab.judasproj`
+with strict and mixed players. Compare the two launchers using
+`python3 projects/native_delivery/Tests/prove_repair.py EVIDENCE STRICT_LAUNCHER MIXED_LAUNCHER`.
+This exercises the intentional calibration failure, modal pause and resume,
+and fresh reload. The test does not cover editor debugging or hot reload.
 
 #### Vector and quaternion helpers
 
