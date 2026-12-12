@@ -1,4 +1,4 @@
-import {input} from 'judas';
+import {input, signals, world} from 'judas';
 import {stops, profiles, controls} from './route.js';
 import {steer as correct} from './steering.js';
 
@@ -10,11 +10,21 @@ export default class Guide {
     constructor({entity, properties}) {
         this.beacon = entity;
         this.config = properties;
-        this.state = {ticks: 0, distance: 0};
+        this.state = {ticks: 0, distance: 0, impact: 0, sender: 0, parcelSpeed: 0};
+    }
+
+    onSignal({senderId, payload}) {
+        this.state.impact = payload.closing;
+        this.state.sender = Number(senderId);
     }
 
     start() {
+        signals.subscribe('yard.contact');
         this.beacon.velocity = {x: 0, y: 0, z: -4};
+    }
+
+    restore() {
+        signals.subscribe('yard.contact');
     }
 
     fixedUpdate(dt) {
@@ -22,7 +32,9 @@ export default class Guide {
         let profile = profiles.findIndex(p => p.id === target.tuning);
         let gains = profiles[profile].gains;
         let shift = input.held('jump') ? controls.lane : 0;
-        let x = this.beacon.transform.position.x - this.config.lane - shift - target.position[0];
+        this.state.parcelSpeed = world.entity('4003').velocity.z;
+        let correction = this.state.sender === 4005 ? this.state.impact * 0.001 : 0;
+        let x = this.beacon.transform.position.x - this.config.lane - shift - correction - target.position[0];
         let z = this.beacon.transform.position.z - target.position[2];
         let vx = this.beacon.velocity.x;
         let vz = this.beacon.velocity.z;

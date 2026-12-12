@@ -38,11 +38,32 @@ struct Vector { double x, y, z; };
 enum class InputRead { axis, held, pressed, released };
 struct DataNode;
 using ModuleState = std::map<const DataNode *, double>;
+struct Contact {
+    Vector normal, relativeVelocity, point;
+    bool available;
+    double normalImpulse;
+};
+struct Signal {
+    std::string_view name;
+    std::map<std::string_view, double> numbers;
+    std::map<std::string_view, Vector> vectors;
+    double number(std::string_view key) const {
+        const auto it = numbers.find(key);
+        if (it == numbers.end()) throw Retry{};
+        return it->second;
+    }
+};
 struct Motion {
     Vector position, velocity;
     const void *input = nullptr;
     double (*read)(const void *, InputRead, std::string_view) = nullptr;
     ModuleState *shared = nullptr;
+    void *world = nullptr;
+    Vector (*readVelocity)(void *, uint64_t) = nullptr;
+    Vector entityVelocity(uint64_t id) const {
+        if (!readVelocity) throw Retry{};
+        return readVelocity(world, id);
+    }
     double action(InputRead op, std::string_view name) const {
         if (!read) throw Retry{};
         return finiteValue(read(input, op, name));
@@ -67,12 +88,16 @@ struct Program {
     size_t propertyCount = 0;
     const Module *modules = nullptr; // Entry first, then named imports.
     size_t moduleCount = 0;
+    void (*collision)(const Contact &, Signal &) = nullptr;
+    std::string_view subscription{};
+    void (*receive)(State &, uint64_t, const Signal &) = nullptr;
+    std::string_view restoredSubscription{};
     State defaults() const {
         State result;
         for (size_t i = 0; i < propertyCount; ++i) result.values[i] = properties[i].initial;
         return result;
     }
-    uint64_t target(uint64_t owner) const { return fixedUpdate ? owner : body; }
+    uint64_t target(uint64_t owner) const { return (fixedUpdate || collision) ? owner : body; }
 };
 struct ScriptAsset {
     std::string_view id, path, source;
@@ -99,6 +124,7 @@ class Instance {
     const uint64_t entity;
     State state, properties;
     bool started = false;
+    std::string_view channel{};
     uint64_t ticks = 0;
     const bool trace = std::getenv("JUDAS_TRACE_FIXED") != nullptr;
   public:
@@ -110,6 +136,12 @@ class Instance {
     Instance &operator=(const Instance &) = delete;
     const Program &definition() const { return program; }
     uint64_t body() const { return entity; }
+    std::string_view subscription() const { return channel; }
+    void deliver(uint64_t sender, const Signal &signal) {
+        State next = state;
+        program.receive(next, sender, signal);
+        state = next;
+    }
     void configure(const State &values) { properties = values; }
     const auto &snapshot() const { return state.values; }
     std::array<double, 4> fixedSnapshot() const {
@@ -127,13 +159,15 @@ class Instance {
             if (trace) std::fprintf(stderr, "NativeFixed callback=start body=%llu\n",
                                     (unsigned long long)body());
         }
+        channel = program.subscription;
         started = true;
     }
     void restore(const State &saved, uint64_t count) {
         started = true; // Physics already contains the saved velocity.
+        channel = program.restoredSubscription;
         state = saved;
         ticks = count;
-        if (trace) {
+        if (trace && !program.collision) {
             if (project) std::fprintf(stderr, "body=%llu ", (unsigned long long)body());
             std::fprintf(stderr, "NativeFixed restored ticks=%llu state=", (unsigned long long)ticks);
             traceState();
@@ -161,7 +195,7 @@ class Instance {
         }
         state = next;
         ++ticks;
-        if (trace) {
+        if (trace && !program.collision) {
             if (project) std::fprintf(stderr, "body=%llu ", (unsigned long long)body());
             std::fprintf(stderr, "NativeFixed tick=%llu state=", (unsigned long long)ticks);
             traceState();

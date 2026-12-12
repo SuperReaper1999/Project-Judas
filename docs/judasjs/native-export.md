@@ -268,6 +268,30 @@ Module values clear on script system stop and are transient across process
 restarts. Save durable fields in instance state. Arrays, nested writes,
 new keys and general object methods remain unsupported.
 
+In fixed updates, `world.entity('4003').velocity.z` reads one component
+of a live body's linear velocity. The ID must be a literal positive
+decimal string. Dynamic handles and other world operations remain open.
+
+#### Contact signals
+
+A collision-only class may implement `onCollisionEnter` with destructured
+`normalImpulse`, `normal`, `relativeVelocity` and `point` fields. The
+compiler accepts early returns for null impulses and less-than comparisons,
+numeric constants, vector components, addition, subtraction and multiplication.
+The last statement emits a literal signal channel and up to 16 named
+numbers or vectors. See [the contact script](../../projects/native_delivery/Assets/contact.js).
+
+A fixed controller may call `signals.subscribe` once before setting its
+initial velocity in `start`. To subscribe after loading a save, declare
+a separate `restore()` with only that subscription. `onSignal` can copy
+numeric payload fields and `Number(senderId)` into declared state.
+Signals are transient. Recipients are captured at emission and removed
+when their slots are removed or restored. The simulation drains up to
+256 recipients after physics per fixed tick. The native queue permits
+256 events, 256 recipients per event and 4096 outstanding deliveries.
+This subset excludes triggers, stay and exit callbacks, general listeners,
+vector consumption, UI signals and subscription tokens.
+
 Nested imports, cycles, default imports, other engine services and module
 side effects are unsupported. Single-file builds track helpers via a
 compiler dependency file. Project builds rescan the registry. The player validates the entry and all helper
@@ -275,7 +299,7 @@ bytes against the embedded manifest before starting any slots.
 
 State fields map to row offsets in declaration order. The saved program
 digest covers the entry and imported modules. The native and QuickJS runs
-use separate saves. Explicit restore methods, nonnumeric properties,
+use separate saves. Other restore logic, nonnumeric properties,
 mutable arrays and arbitrary instance fields are outside this subset. Mixed
 legacy fixed functions retain the four-double snapshot ABI.
 
@@ -368,10 +392,11 @@ unstripped symbols, then verifies the packaged executable against the build.
    `python3 tools/workspace_storage.py run -- node scripts/compile_judasjs.mjs "$PROJECT" "$B/coverage.json" --coverage "$B/judas_export"`.
    Read the blocked count and first diagnostic per blocked file. A scan
    does not run the project. Strict compilation still rejects unsupported code.
-   Delivery accepts 4/4 scripts. Carnage and Impact each accept 3/6
-   (yard, layout and fleet). The three consumers import engine services.
+   Delivery accepts 5/5 scripts. Carnage and Impact each accept 4/6
+   (yard, layout, fleet and contact). Vehicle-driver stops at its add
+   arrow function and workshop at the UI service import.
    The reconstructed Threshold project accepts 0/22. Prioritize service
-   bindings for signals and world, then richer shared objects. Run
+   vector helpers, UI bindings and richer shared objects. Run
    `node tests/NativeDataTests.mjs BUILD [CARNAGE_SCRIPT_DIRECTORY]`
    through the storage guard to compare generated tables and lookups.
    The local game input covered 617 records and 9,651 nodes.

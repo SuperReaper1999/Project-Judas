@@ -71,8 +71,19 @@ require(len(guide) == 285 and len(guide_save) == 86 and len(guide_load) == 233,
         "guide lifecycle length")
 require(guide_save + guide_load[2:201] == guide and guide_load[1] == guide_save[-1] and
         guide_load[0] == guide[0] and guide_load[201:] == guide[:32], "guide restore or reset")
-require(all(len(row) == 4 and tick == row[0] for tick, row in guide) and
+require(all(len(row) == 5 and tick == row[0] for tick, row in guide) and
         9 < guide[0][1][1] < 10 and guide[-1][1][1] < .02, "guide failed to reach checkpoint")
+require(all(row[2:4] == (0, 0) for _, row in guide[:156]) and
+        all(abs(row[2] - 9.6) < 1e-5 and row[3] == 4005 for _, row in guide[156:]),
+        "missing, early or incorrect rebound signal")
+require(all(row[4] == -12 for _, row in guide[:231]) and
+        all(row[4] == 0 for _, row in guide[231:]), "world velocity read diverged")
+for name in ("load", "control"):
+    contacts = [line for line in (root / (name + ".trace")).read_text().splitlines()
+                if line.startswith("NativeContact ")]
+    require(len(contacts) == 2 and "body=4005 " in contacts[0] and contacts[0].endswith("emitted=1")
+            and "body=4003 " in contacts[1] and contacts[1].endswith("emitted=0"),
+            "expected one rebound signal and one stopped contact")
 require(len(c) == 285 and len(b) == 233, "unexpected lifecycle length")
 require(all(len(row) == 5 and row[4] == tick for tick, row in a + b + c),
         "nested steering counter lost across restore or reset")

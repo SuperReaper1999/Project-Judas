@@ -133,6 +133,20 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         return 'motion.action(InputRead::' + op + ', ' + stringView(e.arguments[0].text) + ')';
     }
     function value(e, scope) {
+        if (layout && ts.isPropertyAccessExpression(e) && !e.questionDotToken &&
+            ['x','y','z'].includes(e.name.text) && ts.isPropertyAccessExpression(e.expression) &&
+            !e.expression.questionDotToken && e.expression.name.text === 'velocity') {
+            const call = e.expression.expression;
+            if (ts.isCallExpression(call) && !call.questionDotToken && ts.isPropertyAccessExpression(call.expression) &&
+                !call.expression.questionDotToken && call.expression.name.text === 'entity' &&
+                ts.isIdentifier(call.expression.expression) && layout.imports.get(call.expression.expression.text)?.world) {
+                location = call;
+                requireForm(call.arguments.length === 1 && ts.isStringLiteral(call.arguments[0]) &&
+                    /^[1-9][0-9]{0,19}$/.test(call.arguments[0].text) && BigInt(call.arguments[0].text) <= 0xffffffffffffffffn,
+                    'world.entity velocity requires a literal entity ID');
+                return 'motion.entityVelocity(' + call.arguments[0].text + 'ULL).' + e.name.text;
+            }
+        }
         const action = inputCall(e, false);
         if (action) return action;
         location = e;
@@ -503,6 +517,10 @@ function stateFields(node, layout, initial, prefix = '', depth = 0) {
 function readSchema(stmt, layout) {
     const list = stmt.declarationList;
     const dec = list.declarations[0];
+    if (dec?.initializer && ts.isArrowFunction(dec.initializer)) {
+        location = dec.initializer;
+        throw new Unsupported('unsupported module-level arrow function ' + dec.name.getText());
+    }
     requireForm(!layout.schema && stmt.modifiers?.length === 1 &&
         stmt.modifiers[0].kind === K.ExportKeyword && list.flags & ts.NodeFlags.Const &&
         list.declarations.length === 1 && dec.name.text === 'properties' && dec.initializer,
@@ -621,9 +639,9 @@ function readImport(stmt, layout) {
             location = item;
             const service = (item.propertyName || item.name).text;
             const local = item.name.text;
-            requireForm(service === 'input', 'unsupported judas service ' + service);
+            requireForm(['input','world','signals'].includes(service), 'unsupported judas service ' + service);
             requireForm(local !== 'Math' && !layout.imports.has(local), 'duplicate service binding ' + local);
-            layout.imports.set(local, {input: true});
+            layout.imports.set(local, {[service]: true});
         }
         return;
     }
@@ -657,6 +675,139 @@ function bytes(value) {
     return '{' + [...Buffer.from(value)].join(',') + '}';
 }
 
+// Event callbacks accept a closed set of numeric expressions. Bind every
+// identifier to an engine field or a generated name before emitting C++.
+function eventBindings(method, allowed, layout) {
+    location = method;
+    const p = method.parameters[0];
+    requireForm(method.parameters.length === 1 && !p.initializer && !p.dotDotDotToken &&
+        ts.isObjectBindingPattern(p.name), 'expected one destructured event');
+    const names = new Map();
+    for (const item of p.name.elements) {
+        location = item;
+        const key = item.propertyName || item.name;
+        requireForm(!item.initializer && !item.dotDotDotToken && ts.isIdentifier(item.name) &&
+            ts.isIdentifier(key) && allowed.includes(key.text) && !names.has(item.name.text) &&
+            !layout.imports.has(item.name.text), 'unsupported event binding');
+        names.set(item.name.text, key.text);
+    }
+    return names;
+}
+function signalCall(call, layout, op, count) {
+    location = call;
+    const prop = call.expression;
+    requireForm(ts.isCallExpression(call) && !call.questionDotToken && ts.isPropertyAccessExpression(prop) &&
+        !prop.questionDotToken && ts.isIdentifier(prop.expression) &&
+        layout.imports.get(prop.expression.text)?.signals && prop.name.text === op &&
+        call.arguments.length === count && ts.isStringLiteral(call.arguments[0]) &&
+        /^[a-zA-Z0-9_.-]{1,128}$/.test(call.arguments[0].text),
+        'expected signals.' + op + ' with literal channel');
+    return stringView(call.arguments[0].text);
+}
+function compileCollision(method, layout) {
+    const fields = eventBindings(method, ['normalImpulse','normal','relativeVelocity','point'], layout);
+    const locals = new Map();
+    const lines = [];
+    let checked = false;
+    function binding(e) { return ts.isIdentifier(e) && fields.get(e.text); }
+    function number(e) {
+        location = e;
+        if (ts.isNumericLiteral(e)) return numberLiteral(e);
+        if (ts.isIdentifier(e) && locals.has(e.text)) return locals.get(e.text);
+        if (binding(e) === 'normalImpulse' && checked) return 'event.normalImpulse';
+        if (ts.isPropertyAccessExpression(e) && !e.questionDotToken &&
+            ['normal','relativeVelocity','point'].includes(binding(e.expression)) &&
+            ['x','y','z'].includes(e.name.text)) return 'event.' + binding(e.expression) + '.' + e.name.text;
+        if (ts.isParenthesizedExpression(e)) return number(e.expression);
+        if (ts.isPrefixUnaryExpression(e) && e.operator === K.MinusToken) return '(-' + number(e.operand) + ')';
+        if (ts.isBinaryExpression(e) && [K.PlusToken,K.MinusToken,K.AsteriskToken].includes(e.operatorToken.kind))
+            return '(' + number(e.left) + ' ' + e.operatorToken.getText() + ' ' + number(e.right) + ')';
+        throw new Unsupported('expected numeric contact expression or prior null impulse guard');
+    }
+    function guard(e) {
+        location = e;
+        requireForm(ts.isBinaryExpression(e), 'expected collision comparison');
+        if (e.operatorToken.kind === K.BarBarToken) return '(' + guard(e.left) + ' || ' + guard(e.right) + ')';
+        if (e.operatorToken.kind === K.EqualsEqualsToken && binding(e.left) === 'normalImpulse' &&
+            e.right.kind === K.NullKeyword) {
+            checked = true;
+            return '!event.available';
+        }
+        requireForm(e.operatorToken.kind === K.LessThanToken, 'unsupported collision comparison');
+        return number(e.left) + ' < ' + number(e.right);
+    }
+    const body = method.body.statements;
+    for (const s of body.slice(0,-1)) {
+        location = s;
+        if (ts.isIfStatement(s) && !s.elseStatement && ts.isReturnStatement(s.thenStatement) &&
+            !s.thenStatement.expression) {
+            lines.push('if (' + guard(s.expression) + ') return;');
+        } else {
+            requireForm(ts.isVariableStatement(s) && (s.declarationList.flags & ts.NodeFlags.Const) &&
+                !s.modifiers && s.declarationList.declarations.length === 1, 'expected contact guard or const');
+            const dec = s.declarationList.declarations[0];
+            requireForm(ts.isIdentifier(dec.name) && dec.initializer && !fields.has(dec.name.text) &&
+                !layout.imports.has(dec.name.text) && !locals.has(dec.name.text), 'invalid contact local');
+            const id = 'value' + locals.size;
+            lines.push('[[maybe_unused]] const double ' + id + ' = ' + number(dec.initializer) + ';');
+            locals.set(dec.name.text, id);
+        }
+    }
+    const last = body.at(-1);
+    requireForm(last && ts.isExpressionStatement(last), 'expected final signals.emit');
+    const call = last.expression;
+    lines.push('out.name = ' + signalCall(call, layout, 'emit', 2) + ';');
+    const payload = call.arguments[1];
+    requireForm(ts.isObjectLiteralExpression(payload) && payload.properties.length <= 16,
+        'expected signal payload with up to 16 fields');
+    const keys = new Set();
+    for (const item of payload.properties) {
+        location = item;
+        requireForm((ts.isShorthandPropertyAssignment(item) && !item.objectAssignmentInitializer ||
+            ts.isPropertyAssignment(item)) && ts.isIdentifier(item.name) &&
+            /^[a-zA-Z_]\w{0,63}$/.test(item.name.text) && item.name.text !== '__proto__' &&
+            !keys.has(item.name.text), 'invalid signal payload field');
+        keys.add(item.name.text);
+        const e = item.initializer || item.name;
+        const vector = ['normal','relativeVelocity','point'].includes(binding(e));
+        lines.push('out.' + (vector ? 'vectors' : 'numbers') + '.emplace(' + stringView(item.name.text) +
+            ', ' + (vector ? 'event.' + binding(e) : number(e)) + ');');
+    }
+    return `static void collide([[maybe_unused]] const Contact &event, Signal &out) {
+    ${lines.join('\n    ')}
+}
+static const Program program = [] {
+    Program p{};
+    p.source = source;
+    p.standalone = true;
+    p.collision = collide;
+    return p;
+}();`;
+}
+function compileReceiver(method, layout) {
+    const fields = eventBindings(method, ['senderId','payload'], layout);
+    const lines = [];
+    for (const s of method.body.statements) {
+        location = s;
+        const e = s.expression;
+        requireForm(ts.isExpressionStatement(s) && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
+            layout.fields.has(statePath(e.left)), 'expected onSignal assignment to numeric state');
+        const r = e.right;
+        let code;
+        if (ts.isPropertyAccessExpression(r) && !r.questionDotToken && ts.isIdentifier(r.expression) &&
+            fields.get(r.expression.text) === 'payload') code = 'signal.number(' + stringView(r.name.text) + ')';
+        else if (ts.isCallExpression(r) && !r.questionDotToken && ts.isIdentifier(r.expression) &&
+            r.expression.text === 'Number' && !layout.imports.has('Number') && !fields.has('Number') &&
+            r.arguments.length === 1 && ts.isIdentifier(r.arguments[0]) &&
+            fields.get(r.arguments[0].text) === 'senderId') code = 'double(sender)';
+        else throw new Unsupported('expected numeric payload field or Number(senderId)');
+        lines.push('state.set(' + layout.fields.get(statePath(e.left)) + ', ' + code + ');');
+    }
+    requireForm(lines.length, 'empty onSignal callback');
+    return `static void receive(State &state, [[maybe_unused]] uint64_t sender, [[maybe_unused]] const Signal &signal) {
+    ${lines.join('\n    ')}
+}`;
+}
 // The constructor is declarative. Resolve names to row offsets at compile
 // time and bind entity to the owning slot, never to a source-supplied ID.
 function compileClass(cls, project = null) {
@@ -685,9 +836,14 @@ function compileClass(cls, project = null) {
         location = method;
         const name = ts.isConstructorDeclaration(method) ? 'constructor' :
             ts.isMethodDeclaration(method) && ts.isIdentifier(method.name) && method.name.text;
-        requireForm(['constructor','start','fixedUpdate'].includes(name) && !methods.has(name) &&
+        requireForm(['constructor','start','fixedUpdate','onCollisionEnter','onSignal','restore'].includes(name) && !methods.has(name) &&
             !method.modifiers && !method.asteriskToken && method.body, 'unsupported or duplicate class member');
         methods.set(name, method);
+    }
+    if (methods.has('onCollisionEnter')) {
+        requireForm(methods.size === 1 && !layout.schema && deps.length === 0,
+            'collision-only class cannot declare properties, helpers or other callbacks');
+        return compileCollision(methods.get('onCollisionEnter'), layout);
     }
     const ctor = methods.get('constructor');
     location = ctor || cls;
@@ -723,11 +879,27 @@ function compileClass(cls, project = null) {
     requireForm(layout.entity && layout.hasState && (!layout.schema || layout.binding) &&
         methods.has('fixedUpdate'), 'missing entity, properties, state or fixedUpdate');
     const start = methods.get('start');
-    let begin = '';
+    let begin = '', channel = '', receiver = '', restored = '{}';
+    if (methods.has('restore')) {
+        const restore = methods.get('restore');
+        location = restore;
+        const first = restore.body.statements[0];
+        requireForm(methods.has('onSignal') && !restore.parameters.length &&
+            restore.body.statements.length === 1 && ts.isExpressionStatement(first),
+            'restore supports only a signal subscription for onSignal');
+        restored = signalCall(first.expression, layout, 'subscribe', 1);
+    }
+    if (methods.has('onSignal')) {
+        const subscription = start?.body.statements[0];
+        requireForm(subscription && ts.isExpressionStatement(subscription),
+            'onSignal requires signals.subscribe at start');
+        channel = signalCall(subscription.expression, layout, 'subscribe', 1);
+        receiver = compileReceiver(methods.get('onSignal'), layout);
+    }
     if (start) {
         location = start;
-        const statement = start.body.statements[0];
-        requireForm(!start.parameters.length && start.body.statements.length === 1 &&
+        const statement = start.body.statements.at(-1);
+        requireForm(!start.parameters.length && start.body.statements.length === (receiver ? 2 : 1) &&
             ts.isExpressionStatement(statement), 'expected start() velocity assignment');
         begin = startWrite(statement.expression, layout);
     }
@@ -748,6 +920,7 @@ ${imported.join('\n')}
 ${modules.length ? 'static const Module manifest[] = {' + modules.join(',') + '};' : ''}
 ${props.length ? 'static const Property schema[] = {' + props.join(',') + '};' : ''}
 ${begin}
+${receiver}
 static Vector update([[maybe_unused]] State &state, [[maybe_unused]] State &properties,
                      [[maybe_unused]] const Motion &motion,
                      [[maybe_unused]] double dt) {
@@ -757,7 +930,8 @@ ${step}
 static const Program program{source, 0, nullptr, true, ${begin ? 'begin' : 'nullptr'},
                              nullptr, State{{${initial.join(',')}}}, update, ${Math.max(4, initial.length)},
                              ${props.length ? 'schema' : 'nullptr'}, ${props.length},
-                             ${modules.length ? 'manifest' : 'nullptr'}, ${modules.length}};`;
+                             ${modules.length ? 'manifest' : 'nullptr'}, ${modules.length}
+                             ${receiver ? ', nullptr, ' + channel + ', receive, ' + restored : ''}};`;
 }
 // Compile the complete registered script set. Identity comes from the
 // exporter's AssetDatabase, not class names, directory order or filenames.

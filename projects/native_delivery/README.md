@@ -3,11 +3,26 @@
 A Linux export proof using an ordinary class based on Carnage's delivery
 controller (game commit 716a31b). A parcel launches six metres off-centre.
 Its fixed controller steers toward the centreline, passes the orange checkpoint and stops at the green dock under physics.
-The scene has two slots and four registered scripts. Delivery steers
+The scene has four slots and five registered scripts. Delivery steers
 the parcel. Guide steers a blue beacon toward the checkpoint at x = −2.5,
 z = −21. Both import the same function from `steering.js`, with Guide
 using a local alias. Guide searches the read-only stops and profiles
 in `route.js` with `find` and `findIndex` for its target and steering gains. Neither class has a compiler marker.
+
+The two parcels each run a byte-identical copy of Carnage's
+`Game/Assets/Scripts/contact.js` (game commit 43bc352). Guide reads
+the main parcel's velocity from the world and subscribes to `yard.contact`
+on start and restore. The rebounding parcel (4005) produced impulse 2160
+and a script-computed speed of 9.6. Guide observed it on fixed tick 157
+and shifted its target by 0.0096 m. The stopping parcel (4003) produced
+impulse 1200 and zero reported speed, so the same callback suppressed it.
+These are the velocities presented to scripts after contact response.
+
+An earlier run diverged on reload frame 71. The native slot retained a
+subscription that QuickJS only established at start. Native restore now
+uses its own authored subscription, with no subscription by default.
+The regression checks both generated forms and compares the subscribed
+version through the launcher.
 
 The delivery slot overrides stiffness
 from 4 to 9 and uses the damping default of 6. The class persists elapsed
@@ -39,7 +54,7 @@ before building an ordinary player in the same tree.
 
 ## Recorded Linux run
 
-Engine base 086bea57, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
+Engine base c8e0c43f, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
 The launcher used the same PlayVulkan.sh as Carnage with the delivery
 package installed beside it. All four processes reported zero JSON
 contexts. The gate latched at tick 62.
@@ -51,7 +66,7 @@ timer frozen at 3.8666668683290482. Scene reload cleared progress.
 The first tick set lateral speed to −0.9. At save the parcel was still
 steering with x = 0.439157 and lateral speed −1.039599. The dock
 completion offset was 0.001230. All 888 harness rows and five PNGs
-matched a QuickJS replay of both classes in a mixed player.
+matched a QuickJS replay of all three classes in a mixed player.
 Both exports used identical source bytes without an adapter.
 In the input control, Delivery samples move_x on the jump press and
 writes controls.lane in route.js. Guide reads it while jump is held.
@@ -69,7 +84,7 @@ exporter in `MIXED_BUILD`, the printed native evidence directory in
 python3 tools/workspace_storage.py run -- python3 "$P/Tests/compare_mixed.py" "$MIXED_BUILD" "$RUN" "$LAUNCHER" "$SCRATCH"
 ```
 
-The Release player is 67,865,056 bytes. Its
+The Release player is 67,892,904 bytes. Its
 `judas-native.map` includes these adjacent inputs (excerpt).
 
 ```text
@@ -98,14 +113,15 @@ seven screenshots, with its fixed instance enabled and disabled.
 
 | Identity | SHA-256 |
 |---|---|
-| Native player | 9e9b632387fa4037cd888b5d845f9753e47410499cbecf3a902f1d84feb5f557 |
+| Native player | fa601b79f484f692e09350a36b334eac66c68b30b7a2be2a6da9cc891d9e1e40 |
 | Delivery | c5654a0f56ee435c964cebcd6d0327a0834b09addbf27381ac9f3d79f24708c7 |
-| Scene | 1fa862111b198df4a164d84e1e7e13a4462a7bafdd55df88e694c93bb85e3289 |
-| Guide | 93aeb17e4d2dbe922709da34d9c0201e49e66e89f647a2d88e0e8565514aafc6 |
+| Scene | 9433f2042cb7f9bb841ea53b14b8cb44606879b0dd173af9ffb18938cb433ca4 |
+| Guide | 9681d22843ff18c0784731c77df5363eb230d285185dfa37bd696420da03f034 |
+| Contact | 70fa266ee608cbfc0d1c90ac3150ae6329da461b095b2c90a1e6828e21f20f34 |
 | Route | b75b851a7ac77b32c89e20dc9a2a2361677548cab34de1c742003546d9ca9fc9 |
 | Steering | 317fe06ea7c13c4db017c25de15bc8fe0c35c7969e953146c9c5e198c956ae29 |
-| Mixed player | 970881cf9a8717d46d667c9542b61cc02dba719d7519efe01215de575c5b1235 |
+| Mixed player | fc43486fdd3d2f0eb834cbb83f186701848209bb07e11af01f6f5150077e1d0b |
 
-Local evidence lives under build/carnage23/service/delivery-zq7_jsj7
+Local evidence lives under build/carnage23/events/delivery-aij5fu6y
 with the link audit and mixed controls in its parent directory. This is a
 fixed-clock lifecycle check. No frame-rate or human qualification is implied.

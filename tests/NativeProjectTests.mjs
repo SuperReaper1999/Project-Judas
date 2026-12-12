@@ -23,6 +23,75 @@ try {
     const baseline = compile();
     assert.equal(baseline.match(/static double helper\d+\(/g)?.length, 1);
     assert.equal(baseline.match(/static const Program program\{/g)?.length, 2);
+    // Run the actual generated contact callback, including exact thresholds
+    // that are difficult to drive reliably with rigid bodies.
+    function events(restores) {
+        const driver = path.join(dir, 'event.cpp');
+        const binary = path.join(dir, 'event');
+        fs.writeFileSync(driver, `#include "game.cpp"
+#include <cassert>
+using namespace JudasFixed;
+struct TestBody : Body { void setVelocity(float, float, float) override {} };
+int main() {
+    const auto *producer = entryFor("584ea124530703bace66a0d8a04061ba");
+    assert(producer && producer->collision && producer->target(4005) == 4005);
+    Contact c{{0,0,1}, {0,0,-4}, {1,2,3}, false, 180};
+    Signal msg;
+    producer->collision(c, msg);
+    assert(msg.name.empty());
+    c.available = true;
+    c.normalImpulse = 179.99;
+    producer->collision(c, msg);
+    assert(msg.name.empty());
+    c.normalImpulse = 180;
+    c.relativeVelocity = {50,0,-3.99};
+    producer->collision(c, msg);
+    assert(msg.name.empty());
+    c.relativeVelocity.z = -4;
+    producer->collision(c, msg);
+    assert(msg.name == "yard.contact" && msg.number("closing") == 4);
+    assert(msg.number("normalImpulse") == 180 && msg.vectors.at("v").x == 50);
+    assert(msg.vectors.at("point").z == 3);
+    TestBody body;
+    Instance guide(*entryFor("502a82fa73d9473cab963e6a7aa0213c"), 4004);
+    assert(guide.subscription().empty());
+    guide.start(body);
+    assert(guide.subscription() == msg.name);
+    guide.deliver(4005, msg);
+    const auto prior = guide.snapshot();
+    assert(prior[2] == 4 && prior[3] == 4005);
+    msg.numbers.clear();
+    try { guide.deliver(4003, msg); assert(false); } catch (Retry &) {}
+    assert(guide.snapshot() == prior);
+    guide.restore({}, 86);
+    guide.start(body);
+    assert(guide.subscription() == "${restores ? 'yard.contact' : ''}");
+}`);
+        execFileSync(process.env.CXX || 'c++', ['-std=c++17','-I'+path.join(root,'src'),driver,'-o',binary]);
+        execFileSync(binary);
+    }
+    events(true);
+    const guide = path.join(assets, 'guide.js');
+    const original = fs.readFileSync(guide, 'utf8');
+    fs.writeFileSync(guide, original.replace(/    restore\(\) \{[^}]*\}/, ''));
+    assert.notEqual(compile(), baseline);
+    events(false);
+    fs.writeFileSync(guide, original.replace("world.entity('4003')", 'world.entity(dt)'));
+    assert.throws(compile, /guide\.js:\d+:\d+: native-only: world.entity/);
+    fs.writeFileSync(guide, original);
+    const contact = path.join(assets, 'contact.js');
+    const source = fs.readFileSync(contact, 'utf8');
+    for (const [from, to] of [
+        ['normalImpulse==null||',''], ['onCollisionEnter','onCollisionStay'],
+        ['signals.emit', 'signals.send'], ['{v,point,closing,normalImpulse}', '{...v}'],
+        ['closing<4', 'closing<=4'], ['relativeVelocity:v', 'unknown:v']
+    ]) {
+        assert.ok(source.includes(from));
+        fs.writeFileSync(contact, source.replace(from, to));
+        assert.throws(compile, /contact\.js:\d+:\d+: native-only:/);
+    }
+    fs.writeFileSync(contact, source);
+    console.log('PASS collision guards, payload, sender, restore subscriptions and strict event diagnostics');
     const extra = path.join(assets, 'extra.js');
     fs.writeFileSync(extra, 'export default class Extra { update() {} }');
     assert.equal(compile(), baseline); // no sidecar yet

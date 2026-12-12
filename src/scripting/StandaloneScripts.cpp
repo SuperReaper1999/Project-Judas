@@ -11,6 +11,7 @@
 #include <fstream>
 #include <filesystem>
 #include <set>
+#include <deque>
 #include <sstream>
 #include <thread>
 
@@ -77,6 +78,23 @@ struct ScriptSystem::Impl {
     const std::thread::id owner = std::this_thread::get_id();
     using FixedKey = std::pair<SceneObjectId, uint64_t>;
     std::map<FixedKey, JudasFixed::Instance> standalone;
+    struct Message {
+        SceneObjectId sender;
+        JudasFixed::Signal signal;
+        std::deque<FixedKey> targets;
+    };
+    std::deque<Message> pending;
+    size_t recipients = 0;
+    void cancel(FixedKey key) {
+        for (auto &message : pending) {
+            auto &targets = message.targets;
+            auto it = std::find(targets.begin(), targets.end(), key);
+            if (it != targets.end()) {
+                targets.erase(it);
+                --recipients;
+            }
+        }
+    }
     std::vector<FixedKey> order;
     bool dirty = true;
     Impl(RuntimeWorld *w, const AssetDatabase *a) : world(w), assets(a) {}
@@ -92,6 +110,8 @@ ScriptSystem::~ScriptSystem() = default;
 void ScriptSystem::Stop() {
     m->standalone.clear();
     m->shared.clear();
+    m->pending.clear();
+    m->recipients = 0;
     InvalidateRuntimeSchedule();
 }
 void ScriptSystem::InvalidateRuntimeSchedule() {
@@ -126,12 +146,14 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
             Impl::FixedKey key{object.id, slot.id};
             live.insert(key);
             auto prior = m->standalone.find(key);
-            if (prior != m->standalone.end() && &prior->second.definition() != program)
+            if (prior != m->standalone.end() && &prior->second.definition() != program) {
+                m->cancel(key);
                 m->standalone.erase(prior);
+            }
             m->standalone.try_emplace(key, *program, object.id).first->second.configure(properties);
         }
     for (auto it = m->standalone.begin(); it != m->standalone.end();)
-        if (!live.count(it->first)) it = m->standalone.erase(it);
+        if (!live.count(it->first)) { m->cancel(it->first); it = m->standalone.erase(it); }
         else ++it;
     m->order = m->world->ScriptKeys();
     m->dirty = false;
@@ -142,7 +164,7 @@ void ScriptSystem::RemoveEntities(const std::vector<SceneObjectId> &ids) {
     InvalidateRuntimeSchedule();
     std::set<SceneObjectId> gone(ids.begin(), ids.end());
     for (auto it = m->standalone.begin(); it != m->standalone.end();)
-        if (gone.count(it->first.first)) it = m->standalone.erase(it);
+        if (gone.count(it->first.first)) { m->cancel(it->first); it = m->standalone.erase(it); }
         else ++it;
 }
 
@@ -157,6 +179,14 @@ static double readAction(const void *context, JudasFixed::InputRead op, std::str
            op == InputRead::pressed ? action.pressed : action.released;
 }
 
+static JudasFixed::Vector entityVelocity(void *context, uint64_t id) {
+    auto &world = *static_cast<RuntimeWorld *>(context);
+    const auto handle = world.RuntimeBody(id);
+    if (!handle.IsValid()) throw JudasFixed::Retry{};
+    const auto v = world.Physics().GetLinearVelocity(handle);
+    return {v.x, v.y, v.z};
+}
+
 void ScriptSystem::Fixed(const InputSystem *input, float dt) {
     JUDAS_PROFILE_SCOPE("Native standalone fixedUpdate");
     m->CheckThread();
@@ -164,6 +194,7 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
         auto found = m->standalone.find(key);
         if (found == m->standalone.end()) continue;
         auto &machine = found->second;
+        if (machine.definition().collision) continue;
         const auto id = machine.body();
         auto &physics = m->world->Physics();
         const auto body = m->world->RuntimeBody(id);
@@ -180,7 +211,7 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
         // Publish shared writes only after the complete callback succeeds.
         auto staged = m->shared;
         const JudasFixed::Motion motion{{p.x, p.y, p.z}, {v.x, v.y, v.z},
-                                       input, readAction, &staged};
+                                       input, readAction, &staged, m->world, entityVelocity};
         if (!machine.tick(dt, p.x, p.z, speed, &target, &motion))
             throw std::runtime_error("native-only: fixed step requested fallback");
         m->shared.swap(staged);
@@ -234,8 +265,10 @@ bool ScriptSystem::Restore(const std::vector<ScriptStateRecord> &records, std::s
         }
         staged.emplace(key, std::make_pair(row, j.at("ticks").get<uint64_t>()));
     }
-    for (const auto &[key, saved] : staged)
+    for (const auto &[key, saved] : staged) {
+        m->cancel(key);
         m->standalone.at(key).restore(saved.first, saved.second);
+    }
     return true;
 }
 
@@ -258,15 +291,71 @@ void ScriptSystem::Frame(const InputSystem *, float) {}
 void ScriptSystem::UIFrame(const InputSystem *, float) {}
 void ScriptSystem::Presentation(const InputSystem *, float, float) {}
 void ScriptSystem::UIEvents(const InputSystem *, float) {}
-void ScriptSystem::DrainSignals(const InputSystem *, float, bool) {}
+void ScriptSystem::DrainSignals(const InputSystem *, float, bool ui) {
+    if (ui) return;
+    m->CheckThread();
+    unsigned budget = 256;
+    while (!m->pending.empty() && budget) {
+        auto &message = m->pending.front();
+        while (!message.targets.empty() && budget) {
+            const auto key = message.targets.front();
+            message.targets.pop_front();
+            --m->recipients;
+            --budget;
+            auto slot = m->standalone.find(key);
+            if (slot == m->standalone.end()) continue;
+            try {
+                slot->second.deliver(message.sender, message.signal);
+            } catch (const JudasFixed::Retry &) {
+                throw std::runtime_error("native-only: incompatible signal payload for " +
+                                         std::string(message.signal.name));
+            }
+        }
+        if (message.targets.empty()) m->pending.pop_front();
+    }
+}
 void ScriptSystem::SetView(const glm::mat4 &) {}
 void ScriptSystem::ShiftOrigin(glm::dvec3) {}
 void ScriptSystem::FractureEvent(SceneObjectId, uint64_t, const std::vector<std::string> &,
                                  const std::vector<unsigned> &) {}
 void ScriptSystem::AttachmentEvent(SceneObjectId, const std::map<std::string, std::string> &) {}
-void ScriptSystem::PhysicsEvent(SceneObjectId, SceneObjectId, const PhysicsWorld::TouchEvent &,
-                                bool, SceneObjectId, const std::string &, SceneObjectId,
-                                const std::string &) {}
+void ScriptSystem::PhysicsEvent(SceneObjectId self, SceneObjectId, const PhysicsWorld::TouchEvent &event,
+                                bool reverse, SceneObjectId, const std::string &, SceneObjectId,
+                                const std::string &) {
+    m->CheckThread();
+    if (event.sensor || event.phase != PhysicsWorld::TouchPhase::Enter ||
+        !m->world->Physics().IsBodyEnabled(reverse ? event.b : event.a)) return;
+    const auto *def = m->world->RuntimeDefinition(self);
+    if (!def) return;
+    const auto vec = [](glm::vec3 v) { return JudasFixed::Vector{v.x, v.y, v.z}; };
+    for (const auto &slot : def->scripts) {
+        auto found = m->standalone.find({self, slot.id});
+        if (!slot.enabled || found == m->standalone.end()) continue;
+        auto callback = found->second.definition().collision;
+        if (!callback) continue;
+        Impl::Message message{self, {}, {}};
+        callback({vec(reverse ? -event.normal : event.normal),
+                  vec(reverse ? -event.relativeVelocity : event.relativeVelocity),
+                  vec(event.point), event.impulseAvailable, event.normalImpulse}, message.signal);
+        if (std::getenv("JUDAS_TRACE_FIXED"))
+            std::fprintf(stderr, "NativeContact body=%llu impulse=%g available=%d speed=%g emitted=%d\n",
+                         (unsigned long long)self, event.normalImpulse, int(event.impulseAvailable),
+                         -glm::dot(event.normal, event.relativeVelocity), int(!message.signal.name.empty()));
+        if (message.signal.name.empty()) continue;
+        for (const auto &key : m->order) {
+            auto target = m->standalone.find(key);
+            if (target != m->standalone.end() &&
+                target->second.subscription() == message.signal.name)
+                message.targets.push_back(key);
+        }
+        if (message.targets.empty()) continue;
+        if (message.targets.size() > 256 || m->pending.size() >= 256 ||
+            m->recipients + message.targets.size() > 4096)
+            throw std::runtime_error("native-only: signal queue capacity exceeded");
+        m->recipients += message.targets.size();
+        m->pending.push_back(std::move(message));
+    }
+}
 const std::vector<ScriptDiagnostic> &ScriptSystem::Diagnostics() const {
     static const std::vector<ScriptDiagnostic> empty;
     return empty;

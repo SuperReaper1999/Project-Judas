@@ -25,17 +25,21 @@ object 4003 "Parcel"
   body dynamic box
   body.half-extents 1 1 1
   body.radius .5
-  body.mass 1
+  body.mass 100
   body.friction 0
   body.restitution 0
   body.initial-velocity 0 0 0
   body.managed false
   body.compound-count 0
-  scripts 1
+  scripts 2
   script.0.id 1
   script.0.asset "820cadeb07ab4b44afbe70fa33eca105"
   script.0.enabled true
   script.0.properties "{\"stiffness\":9}"
+  script.1.id 2
+  script.1.asset "584ea124530703bace66a0d8a04061ba"
+  script.1.enabled true
+  script.1.properties "{}"
   position 6 -2 -8
   rotation 1 0 0 0
   scale 1 1 1
@@ -195,6 +199,35 @@ object 9 "Finish span"
   render.mesh-asset ""
   render.texture-asset ""
   position 0 3 -54
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 4005 "Rebound parcel"
+  render box
+  render.half-extents 1 1 1
+  render.radius .5
+  render.color .6 .2 .9
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  body dynamic box
+  body.half-extents 1 1 1
+  body.radius .5
+  body.mass 100
+  body.friction 0
+  body.restitution 0.8
+  body.initial-velocity 0 0 -12
+  body.managed false
+  body.compound-count 0
+  scripts 1
+  script.0.id 2
+  script.0.asset "584ea124530703bace66a0d8a04061ba"
+  script.0.enabled true
+  script.0.properties "{}"
+  position 3.5 -2 -23
   rotation 1 0 0 0
   scale 1 1 1
 end
