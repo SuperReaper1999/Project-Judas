@@ -594,7 +594,14 @@ establish native compiler support. This check does not enumerate a live VM.
 
 ### Migration report and verification
 
-Add `--verify` to run the scan and the Linux migration, maths, JudasJS
+Add `--verify` to check generated C++ for every bundled project with at
+least one accepted module. The `cppCheck` field records `definitions` for
+partial projects. Complete projects with classes also go through strict
+project generation including their full registration table, recorded as
+`strict-project`. These are compiler syntax and type checks. They do not
+link or launch a game.
+
+The same flag runs the Linux migration, maths, JudasJS
 and buffer differential suites in sequence. This requires a mixed Release
 build with libjudas_quickjs.a. The report is written before tests start.
 Check the exit status for verification success. Extra projects are scanned
@@ -603,6 +610,13 @@ only. The tests execute known fixtures, never arbitrary extra project code.
 ```sh
 python3 tools/workspace_storage.py run -- node scripts/native_parity.mjs BUILD/judas_export BUILD/parity.json --verify
 ```
+
+Pass `--baseline=BUILD/previous.json` to compare by bundled project and
+registered module path. Use a separate output file. The `changes` section
+lists newly accepted files, regressions, additions, removals and changed
+diagnostics. Regressions and removals cause a nonzero exit even when total
+coverage rises. Review intentional renames as a removal plus an addition.
+Use the same checkout path to avoid noise from absolute diagnostic paths.
 
 Use `migration.firstErrors` to rank the first strict diagnostic per blocked
 module, then `migration.duplicates` to find shared source. Identical source

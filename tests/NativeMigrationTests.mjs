@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {rankMigration} from '../scripts/native_migration.mjs';
+import {rankMigration,compareMigration} from '../scripts/native_migration.mjs';
 
 const build = path.resolve(process.argv[2]);
 const report = JSON.parse(fs.readFileSync(process.argv[3]));
@@ -17,6 +17,18 @@ const grouped = rankMigration([{project:'one',modules:[sample,sample]}]);
 assert.equal(grouped.duplicates[0].modules,2);
 assert.equal(grouped.firstErrors[0].distinctSources,1);
 assert.deepEqual(grouped.review.map(g=>g.modules),[2,2]);
+
+// A newly supported file must not mask another file regressing.
+const snapshot = modules => ({summary:{bundledProjects:1}, projects:[
+    {project:'game',modules}, {project:'external',modules:[]}
+]});
+const good = path => ({path,status:'supported'});
+const bad = path => ({path,status:'blocked',diagnostic:'blocked'});
+const changes = compareMigration(snapshot([good('a'),bad('b'),bad('old'),bad('d')]),
+    snapshot([good('b'),bad('a'),bad('new'),{...bad('d'),diagnostic:'next'}]));
+for (const [kind,name] of Object.entries({accepted:'b',regressions:'a',added:'new',removed:'old',changedDiagnostics:'d'}))
+    assert.deepEqual(changes[kind].map(m => m.path),[name]);
+assert.equal(compareMigration(report,report).regressions.length,0);
 
 const copies = ['graffiti_workshop','particle_v2_lab','physics_stress_lab','renderer_v2_lab'];
 const originals = copies.map(folder => {

@@ -1444,19 +1444,24 @@ ${compileClass(cls, project)}
 }`));
         assets.push(`{"${id}", {reinterpret_cast<const char*>(${symbol}Path), sizeof(${symbol}Path)}, ${symbol}, ${cls ? '&' + scope + '::program' : 'nullptr'}}`);
     }
+    const definitions = `#include "scripting/NativeData.h"
+namespace JudasFixed {
+${sources.join('\n')}
+${helpers.join('\n')}
+${classes.join('\n')}`;
     if (coverage) {
         const supported = report.filter(r => r.status === 'supported').length;
+        // A partial registry can contain references to missing classes. Only
+        // type-check definitions here, never emit a runnable partial project.
+        if (supported && process.argv[6] === '--check-cpp')
+            execFileSync(process.env.CXX || 'c++', ['-std=c++17','-Isrc','-x','c++','-fsyntax-only','-'],
+                {input: definitions + '\n}\n',stdio:['pipe','ignore','inherit']});
         return JSON.stringify({project: projectFile, registered: scripts.length, supported,
             blocked: scripts.length - supported, modules: report}, null, 2) + '\n';
     }
     if (!classes.length) throw Error(projectFile + ': no registered native script classes');
     console.log(`JudasJS project: ${classes.length} classes, ${helpers.length} shared exports, ${assets.length} assets`);
-    return `#include "scripting/NativeData.h"
-namespace JudasFixed {
-${sources.join('\n')}
-${helpers.join('\n')}
-${classes.join('\n')}
-static const ScriptAsset scripts[] = {
+    return `${definitions}\nstatic const ScriptAsset scripts[] = {
 ${assets.join(',\n')}
 };
 struct Registration {

@@ -52,3 +52,26 @@ export function rankMigration(projects) {
         firstErrors:groups(m => [m.diagnostic?.split('native-only: ').at(-1) || 'unknown']),
         review:groups(m => m.findings.map(f => f.feature))};
 }
+
+// Compare by registered path. Equal totals can conceal unrelated losses.
+export function compareMigration(previous,current) {
+    function index(report) {
+        const result = new Map();
+        for (const p of report.projects.slice(0,report.summary.bundledProjects))
+            for (const m of p.modules) result.set(JSON.stringify([p.project,m.path]),m);
+        return result;
+    }
+    const before = index(previous), after = index(current);
+    const changes = {accepted:[],regressions:[],removed:[],added:[],changedDiagnostics:[]};
+    for (const id of new Set([...before.keys(),...after.keys()])) {
+        const a = before.get(id), b = after.get(id);
+        const [project,path] = JSON.parse(id);
+        const item = {project,path,previous:a?.diagnostic,current:b?.diagnostic};
+        if (!a) changes.added.push(item);
+        else if (!b) changes.removed.push(item);
+        else if (a.status !== b.status)
+            changes[b.status === 'supported' ? 'accepted' : 'regressions'].push(item);
+        else if (a.diagnostic !== b.diagnostic) changes.changedDiagnostics.push(item);
+    }
+    return changes;
+}

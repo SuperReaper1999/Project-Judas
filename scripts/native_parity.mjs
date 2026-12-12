@@ -1,5 +1,5 @@
 // Run from the repository root. Coverage tests compiler acceptance, not runtime behaviour.
-import {inspectMigration,rankMigration} from './native_migration.mjs';
+import {inspectMigration,rankMigration,compareMigration} from './native_migration.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -7,9 +7,11 @@ import {execFileSync} from 'node:child_process';
 import {loadTypeScript} from './typescript_tooling.mjs';
 
 const args = process.argv.slice(2);
+const baseline = args.find(a => a.startsWith('--baseline='))?.slice(11);
+const previous = baseline && JSON.parse(fs.readFileSync(baseline,'utf8'));
 const verify = args.includes('--verify');
-const [exporter, output, ...extras] = args.filter(arg => arg !== '--verify');
-if (!output) throw Error('usage: node scripts/native_parity.mjs BUILD/judas_export report.json [--verify] [PROJECT...]');
+const [exporter, output, ...extras] = args.filter(arg => arg !== '--verify' && !arg.startsWith('--baseline='));
+if (!output) throw Error('usage: node scripts/native_parity.mjs BUILD/judas_export report.json [--verify] [--baseline=OLD.json] [PROJECT...]');
 const node = (...args) => execFileSync(process.execPath, args, {encoding:'utf8'});
 const validation = JSON.parse(node('scripts/check_judasjs_api.mjs'));
 const api = JSON.parse(fs.readFileSync('docs/judasjs/api-inventory.json'));
@@ -60,9 +62,19 @@ const temp = fs.mkdtempSync(path.join(os.tmpdir(),'judas-parity-'));
 try {
     const report = path.join(temp,'coverage.json');
     for (const project of [...bundled, ...extras]) {
-        node('scripts/compile_judasjs.mjs', project, report, '--coverage', exporter);
+        const check = verify && bundled.includes(project);
+        node('scripts/compile_judasjs.mjs', project, report, '--coverage', exporter, ...(check ? ['--check-cpp'] : []));
         const result = JSON.parse(fs.readFileSync(report));
         result.project = project;
+        if (check && result.supported) {
+            result.cppCheck = 'definitions';
+            if (!result.blocked && result.modules.some(m => m.kind === 'class')) {
+                const generated = path.join(temp,'project.cpp');
+                node('scripts/compile_judasjs.mjs',project,generated,'--project',exporter);
+                execFileSync(process.env.CXX || 'c++',['-std=c++17','-Isrc','-fsyntax-only',generated],{stdio:'inherit'});
+                result.cppCheck = 'strict-project';
+            }
+        }
         for (const module of result.modules)
             Object.assign(module, usage(path.join(path.dirname(project),module.path)));
         projects.push(result);
@@ -86,6 +98,11 @@ const result = {validation, summary, projects, migration,
         status:status(partial,symbol), directModules:count('members',symbol)})),
     callbacks:api.callbacks.map(name => ({name,status:status(callbacks,name), modules:count('methods',name)})),
     registeredOperations:api.nativeOperations};
+if (previous) {
+    result.changes = compareMigration(previous,result);
+    for (const [name,items] of Object.entries(result.changes)) console.log(name,items.length);
+    if (result.changes.regressions.length || result.changes.removed.length) process.exitCode = 1;
+}
 fs.writeFileSync(output, JSON.stringify(result,null,2)+'\n');
 
 if (verify) {
