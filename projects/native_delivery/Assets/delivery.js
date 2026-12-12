@@ -1,4 +1,8 @@
 // @judas-standalone
+function start(parcel) {
+    parcel.velocity = {x: 0, y: 0, z: -12};
+}
+
 // @judas-fixed body=4003
 function deliveryStep(body, progress) {
     let x = body[1];

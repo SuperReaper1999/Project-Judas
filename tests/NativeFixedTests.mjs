@@ -29,6 +29,12 @@ try {
     assert.match(emit(standalone), /42ULL, advance, true/);
     for (const bad of [standalone + '\nconst hidden = 1;', standalone.replace('body[0]', 'external()')])
         assert.throws(() => emit(bad));
+    const launch = standalone + '\nfunction start(p){p.velocity={z:-12.5,x:1,y:2};}';
+    assert.match(emit(launch), /body.setVelocity\(1e\+0f, 2e\+0f, -1.25e\+1f\)/);
+    for (const bad of ['other.velocity', 'p.force', 'p.velocity += 1; p.velocity'])
+        assert.throws(() => emit(launch.replace('p.velocity', bad)));
+    for (const bad of ['x:1,y:2', 'x:1,x:2,z:3', 'x:1e50,y:2,z:3', 'x:1,y:2,z:f()'])
+        assert.throws(() => emit(launch.replace('z:-12.5,x:1,y:2', bad)));
     assert.match(emit(code), /42ULL, advance, false/);
     const driver = path.join(dir, 'driver.cpp');
     fs.writeFileSync(driver, `#include "scripting/NativeFixed.h"
@@ -47,6 +53,31 @@ int main(){
     const binary = path.join(dir, 'proof');
     execFileSync(process.env.CXX || 'c++', ['-std=c++17','-O2','-fno-fast-math',
         '-ffp-contract=off','-I'+path.join(root,'src'),cpp,driver,'-o',binary]);
+    execFileSync(binary);
+    emit(launch);
+    fs.writeFileSync(driver, `#include "scripting/NativeFixed.h"
+#include <cassert>
+struct TestBody : JudasFixed::Body {
+    int writes = 0;
+    void setVelocity(float x, float y, float z) override {
+        assert(x == 1 && y == 2 && z == -12.5f);
+        ++writes;
+    }
+};
+int main() {
+    using namespace JudasFixed;
+    TestBody target;
+    Instance fresh(*compiled), restored(*compiled), reset(*compiled);
+    fresh.start(target);
+    fresh.start(target);
+    restored.restore(Row{}, 0);
+    restored.start(target);
+    assert(target.writes == 1);
+    reset.start(target);
+    assert(target.writes == 2);
+}`);
+    execFileSync(process.env.CXX || 'c++', ['-std=c++17','-O2','-I'+path.join(root,'src'),
+        cpp,driver,'-o',binary]);
     execFileSync(binary);
     console.log('Standalone fixed lifecycle, isolation and rollback passed');
 } finally {

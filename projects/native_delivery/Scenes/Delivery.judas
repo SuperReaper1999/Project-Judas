@@ -28,7 +28,7 @@ object 4003 "Parcel"
   body.mass 1
   body.friction 0
   body.restitution 0
-  body.initial-velocity 0 0 -12
+  body.initial-velocity 0 0 0
   body.managed false
   body.compound-count 0
   scripts 1

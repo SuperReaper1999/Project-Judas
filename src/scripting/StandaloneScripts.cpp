@@ -12,6 +12,20 @@
 #include <sstream>
 #include <thread>
 
+namespace {
+struct BoundBody final : JudasFixed::Body {
+    RuntimeWorld &world;
+    SceneObjectId id;
+    BoundBody(RuntimeWorld &w, SceneObjectId target) : world(w), id(target) {}
+    void setVelocity(float x, float y, float z) override {
+        const auto body = world.RuntimeBody(id);
+        if (world.NetworkClient() || !body.IsValid() || !world.Physics().IsDynamicBody(body))
+            throw std::runtime_error("native-only: velocity requires a local dynamic body");
+        world.Physics().SetLinearVelocity(body, {x, y, z});
+    }
+};
+}
+
 struct ScriptSystem::Impl {
     RuntimeWorld *world;
     const AssetDatabase *assets;
@@ -95,6 +109,9 @@ void ScriptSystem::Fixed(const InputSystem *, float dt) {
         if (!def || !body.IsValid() || m->world->NetworkClient() ||
             !(physics.IsDynamicBody(body) || physics.IsKinematicBody(body)))
             throw std::runtime_error("native-only: body unavailable");
+        // Scene reload can enter fixed update without the startup screen.
+        BoundBody target(*m->world, id);
+        machine.start(target);
         const auto p = m->world->PresentedTransform(*def, 1).position;
         const auto v = physics.GetLinearVelocity(body);
         const double speed = std::hypot(std::hypot(double(v.x), double(v.y)), double(v.z));
@@ -160,7 +177,15 @@ ScriptInstancePhase ScriptSystem::InspectPhase(SceneObjectId entity, uint64_t sl
 
 // Only fixed callbacks can be authored in this profile. The world still
 // broadcasts other phases through the shared ScriptSystem interface.
-void ScriptSystem::Start(const InputSystem *) {}
+void ScriptSystem::Start(const InputSystem *) {
+    m->CheckThread();
+    for (auto key : m->order) {
+        auto it = m->standalone.find(key);
+        if (it == m->standalone.end()) continue;
+        BoundBody target(*m->world, it->second.body());
+        it->second.start(target);
+    }
+}
 void ScriptSystem::Frame(const InputSystem *, float) {}
 void ScriptSystem::UIFrame(const InputSystem *, float) {}
 void ScriptSystem::Presentation(const InputSystem *, float, float) {}

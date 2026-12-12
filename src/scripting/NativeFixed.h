@@ -23,11 +23,17 @@ struct Row {
     double get(double i) { return finiteValue(at(i)); }
     void set(double i, double value) { at(i) = finiteValue(value); }
 };
+struct Body {
+    virtual void setVelocity(float x, float y, float z) = 0;
+  protected:
+    ~Body() = default;
+};
 struct Program {
     std::string_view source;
     uint64_t body;
     double (*step)(std::array<Row, 2> &);
     bool standalone = false;
+    void (*start)(Body &) = nullptr;
 };
 inline const Program *compiled = nullptr;
 inline bool only() {
@@ -36,6 +42,7 @@ inline bool only() {
 class Instance {
     const Program &program;
     Row state;
+    bool started = false;
     uint64_t ticks = 0;
     const bool trace = std::getenv("JUDAS_TRACE_FIXED") != nullptr;
   public:
@@ -46,7 +53,17 @@ class Instance {
     Instance &operator=(const Instance &) = delete;
     uint64_t body() const { return program.body; }
     const auto &snapshot() const { return state.values; }
+    void start(Body &target) {
+        if (started) return;
+        if (program.start) {
+            program.start(target);
+            if (trace) std::fprintf(stderr, "NativeFixed callback=start body=%llu\n",
+                                    (unsigned long long)body());
+        }
+        started = true;
+    }
     void restore(const Row &saved, uint64_t count) {
+        started = true; // Physics already contains the saved velocity.
         state = saved;
         ticks = count;
         if (trace)

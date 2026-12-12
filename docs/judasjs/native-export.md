@@ -173,13 +173,32 @@ must also migrate before the player can drop the interpreter.
 
 The [delivery project](../../projects/native_delivery/README.md) exercises
 the next step beyond mixed instances. Begin the module with the exact
-line `// @judas-standalone` followed by the fixed annotation and a single
-supported function. The compiler rejects extra statements and unsupported
+line `// @judas-standalone`. Supply one annotated fixed function and
+optionally one ordinary `start` function before or after it. The compiler rejects extra statements and unsupported
 syntax in this mode. Its embedded manifest holds the exact source bytes,
 body ID, generated step and standalone flag. Bind the script to a scene
 slot with empty properties (`{}`). All registered script sources must
 match the manifest. This narrow profile has no imports, dynamic scripts,
 network clients or JavaScript callbacks. Use a dedicated player.
+
+The first native engine write is a velocity assignment on the dynamic
+body identified by the fixed annotation. For example, insert this after
+the standalone marker and before the fixed annotation.
+
+```js
+function start(parcel) {
+    parcel.velocity = {x: 0, y: 0, z: -12};
+}
+```
+
+The compiler accepts exactly one assignment through the parameter.
+Supply three unique literal components representable as finite floats.
+The generated callback receives a handle restricted to that body.
+The player resolves the live physics handle at the write and rejects
+missing, static or kinematic bodies. Each fresh instance runs start once,
+at startup or before the first fixed sample on scene reload. A restored
+instance inherits saved physics and skips start even at tick zero.
+Mixed modules retain their usual callback path.
 
 The player discovers slots without evaluating modules. It validates source
 identity, constructs state per owner and slot, and calls the generated

@@ -40,7 +40,15 @@ def run(name, script, shots):
     # Ignore the application frame counter and synthetic clock after a restart.
     physics = [row[2:14] for row in rows]
     states = []
-    for line in trace.read_text().splitlines():
+    events = trace.read_text().splitlines()
+    starts = [i for i, line in enumerate(events) if line == "NativeFixed callback=start body=4003"]
+    require(len(starts) == (2 if name == "load" else 1), "unexpected start count")
+    require(starts[0] < next(i for i, line in enumerate(events) if line.startswith("NativeFixed tick=")),
+            "start must precede first tick")
+    if name == "load":
+        require(events[starts[1] - 1] == "NativeFixed start body=4003" and
+                events[starts[1] + 1].startswith("NativeFixed tick=1 "), "start outside reset")
+    for line in events:
         match = re.fullmatch(r"NativeFixed (tick=|restored ticks=)(\d+) state=(.+)", line)
         if match:
             states.append((int(match[2]), tuple(map(float, match[3].split(",")))))
@@ -57,9 +65,12 @@ require(b[0] == a[0] and b[1] == a[-1], "cold start or restored state mismatch")
 require(a + b[2:201] == c, "state diverged from uninterrupted delivery")
 require(save + load[1:199] == control[:284], "physics divergence")
 require(load[0] == save[-1], "restored parcel mismatch")
+# Reload publishes the authored body at rest before the new slot starts.
+require(float(load[199][9]) == 0 and float(load[200][9]) == -12 and
+        float(control[0][9]) == -12, "expected scripted launch from rest")
 require(b[201:] == c[:32] and load[200:] == control[:32], "reset diverged")
 finish = next(i for i, (_, state) in enumerate(c) if state[2] == 1)
-require(86 < finish < 284 and all(s == c[finish][1] for _, s in c[finish:]),
+require(finish == 231 and all(s == c[finish][1] for _, s in c[finish:]),
         "timer did not freeze at finish")
 require(abs(float(control[finish][2]) + 54) < .01 and float(control[finish][9]) == 0,
         "parcel did not stop against the dock")

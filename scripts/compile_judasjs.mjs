@@ -214,8 +214,50 @@ const fixed = file.statements.filter(s => ts.isFunctionDeclaration(s) &&
     /(?:^|\n)[ \t]*\/\/ @judas-fixed body=[1-9]\d*\s*$/.test(text.slice(s.getFullStart(), s.getStart(file))));
 const exclusive = text.trimStart().startsWith('// @judas-standalone\n') ||
     text.trimStart().startsWith('// @judas-standalone\r\n');
-if (exclusive && (fixed.length !== 1 || file.statements.length !== 1))
-    throw Error('Standalone export requires exactly one fixed function and no other statements');
+// Standalone start receives only the manifest body. Lower a checked
+// velocity write without forwarding any raw source tokens to the player.
+function compileStart(fn) {
+    requireForm(ts.isFunctionDeclaration(fn) && fn.name?.text === 'start' &&
+        !fn.modifiers && !fn.asteriskToken && fn.parameters.length === 1 &&
+        fn.body?.statements.length === 1, 'expected start(body) with one velocity assignment');
+    const param = fn.parameters[0];
+    const statement = fn.body.statements[0];
+    requireForm(ts.isIdentifier(param.name) && !param.initializer && !param.dotDotDotToken &&
+        ts.isExpressionStatement(statement), 'expected a simple start parameter and statement');
+    const assignment = statement.expression;
+    requireForm(ts.isBinaryExpression(assignment) && assignment.operatorToken.kind === K.EqualsToken &&
+        ts.isPropertyAccessExpression(assignment.left) && !assignment.left.questionDotToken &&
+        ts.isIdentifier(assignment.left.expression) && assignment.left.expression.text === param.name.text &&
+        assignment.left.name.text === 'velocity' && ts.isObjectLiteralExpression(assignment.right),
+        'start can only assign body.velocity');
+    const components = new Map();
+    for (const field of assignment.right.properties) {
+        requireForm(ts.isPropertyAssignment(field) && ts.isIdentifier(field.name) &&
+            ['x','y','z'].includes(field.name.text) && !components.has(field.name.text),
+            'expected unique velocity components');
+        const expr = field.initializer;
+        const negative = ts.isPrefixUnaryExpression(expr) && expr.operator === K.MinusToken;
+        const literal = negative ? expr.operand : expr;
+        requireForm(ts.isNumericLiteral(literal) && !/^0\d/.test(literal.getText(file)),
+            'expected literal velocity');
+        const value = Math.fround(Number(literal.text));
+        requireForm(Number.isFinite(value), 'velocity exceeds float range');
+        components.set(field.name.text, (negative ? '-' : '') + value.toExponential() + 'f');
+    }
+    requireForm(components.size === 3, 'expected x, y and z');
+    return 'static void begin(Body &body) { body.setVelocity(' +
+        ['x','y','z'].map(axis => components.get(axis)).join(', ') + '); }';
+}
+let start = '';
+if (exclusive) {
+    if (fixed.length !== 1 || file.statements.length > 2)
+        throw Error('Standalone export requires one fixed function and an optional start');
+    const extra = file.statements.find(s => s !== fixed[0]);
+    if (extra) {
+        requireForm(fixed[0].name?.text !== 'start', 'duplicate start');
+        start = compileStart(extra);
+    }
+}
 let standalone = '';
 if (fixed.length) {
     try {
@@ -227,12 +269,13 @@ if (fixed.length) {
         const code = compile(fn, true, 'fixed');
         standalone = `#include "scripting/NativeFixed.h"
 namespace JudasFixed {
+${start}
 static double advance(std::array<Row, 2> &args) {
     [[maybe_unused]] unsigned budget=65536;
 ${code}
 }
 static constexpr unsigned char moduleBytes[] = {${[...Buffer.from(text)].join(',')}};
-static const Program program{{reinterpret_cast<const char*>(moduleBytes), sizeof(moduleBytes)}, ${body}ULL, advance, ${exclusive}};
+static const Program program{{reinterpret_cast<const char*>(moduleBytes), sizeof(moduleBytes)}, ${body}ULL, advance, ${exclusive}${start ? ', begin' : ''}};
 struct Registration { Registration() { compiled = &program; } };
 static Registration registration;
 }

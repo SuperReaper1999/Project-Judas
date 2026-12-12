@@ -1,7 +1,7 @@
 # Native delivery
 
 A Linux export proof using the delivery function from Carnage
-with the fixed instance changes in game commit 716a31b. A moving parcel
+with the fixed instance changes in game commit 716a31b. A parcel launched by the compiled start callback
 passes the orange checkpoint and stops at the green dock under physics.
 The script owns elapsed seconds, checkpoint and completion flags, and a
 reserved fourth double. No input or collision callback drives the timer.
@@ -10,7 +10,7 @@ This deliberately small scene has one script asset and one slot.
 ## Reproduce
 
 From the repository root, use an existing configured Linux Release build with GNU ld
-with the project's normal dependencies. Choose a fresh export directory.
+and the project's normal dependencies. Choose a fresh export directory.
 
 ```sh
 B=build/native-delivery
@@ -33,7 +33,7 @@ before building an ordinary player in the same tree.
 
 ## Recorded Linux run
 
-Engine base f536ad73, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
+Engine base fa02e136, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
 The launcher used the same PlayVulkan.sh as Carnage with the delivery
 package installed beside it. All three processes reported zero JSON
 contexts. The gate latched at tick 62.
@@ -42,7 +42,13 @@ flag. Reload restored the parcel at z = −25.199890. At tick 232 the
 parcel had stopped at z = −54 and the completion flag latched with the
 timer frozen at 3.8666668683290482. Scene reload cleared progress.
 
-The Release player shrank from 70,879,736 to 67,827,720 bytes. Its
+Against fa02e136, all five screenshots, every script state and every
+physics row except reset frame 199 matched. That frame now exposes the
+scene velocity of zero before the new instance sets z velocity to −12.
+The proof checks the write on cold launch and reset, plus one callback
+per fresh instance and none on the restored instance.
+
+The Release player is 67,832,344 bytes. Its
 `judas-native.map` includes these adjacent inputs (excerpt).
 
 ```text
@@ -54,22 +60,20 @@ LOAD libjudas_vulkan.a
 ```
 
 The audit found StandaloneScripts.cpp.o and no QuickJS inputs or VM
-symbols. The mixed link includes libjudas_quickjs.a and the same audit
-rejects its JS_Eval symbol. The host exporter still uses QuickJS.
+symbols. The host exporter still uses QuickJS.
 
 The guarded mixed player exited 86 on a genuine QuickJS creation attempt.
-The native export exited 1 for changed source and for disabled native
-execution. Without the guard override, mixed Carnage passed both
+Without the guard override, mixed Carnage passed both
 450-frame launcher runs against the reference telemetry, 29 events and
 seven screenshots, with its fixed instance enabled and disabled.
 
 | SHA-256 | Identity |
 |---|---|
-| Native player | 8f73472c1defc2d1b5f5e630d6ed3f57af880b2e6eb4cab4b4e7ad689edbd176 |
-| Script | e9a66d7a91f82461cf11586ef4ff53ee86fbca15ae4a187ef2e47928f834f80d |
-| Scene | b738e2128af4202990ef04598116b66beb2f0e384bdff8e6669af9c83cb761ff |
-| Mixed player | 0f4f0ee29a522089c12b6dd8e75441b2f9629429e51434131227b288d14176d7 |
+| Native player | 902d51194aeb36dc3c1cc5d00f46bda1a549b8676107764c9a5e7be56a361c2c |
+| Script | 290d5d49f3c3ed77828a8249ba1bf2ffb1321e4d8a7d2cd98f064ea0cee964ca |
+| Scene | cb65ab3bf62a79437d8a8ae62ee98754c2e18301a2b3f936bda621cab03d3d78 |
+| Mixed player | bfe536d001d5ca531bf7006d8cee4b84fd0ab1e1884a502d4ce6886d40c4a14a |
 
-Local evidence lives under build/carnage23/linkfree/delivery-9uqg67xl
-with negative and mixed controls in its parent directory. This is a
+Local evidence lives under build/carnage23/binding/delivery-fn2wte1_
+with the link audit and mixed controls in its parent directory. This is a
 fixed-clock lifecycle check. No frame-rate or human qualification is implied.
