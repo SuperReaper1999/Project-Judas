@@ -14,8 +14,8 @@ inline double finiteValue(double x) {
     if (!std::isfinite(x)) throw Retry{};
     return x;
 }
-struct Row {
-    std::array<double, 4> values{};
+template <size_t N> struct NumericRow {
+    std::array<double, N> values{};
     double size() const { return double(values.size()); }
     double &at(double i) {
         if (!(i >= 0 && i < size()) || double(unsigned(i)) != i) throw Retry{};
@@ -24,6 +24,10 @@ struct Row {
     double get(double i) { return finiteValue(at(i)); }
     void set(double i, double value) { at(i) = finiteValue(value); }
 };
+using Row = NumericRow<4>; // Mixed fixed snapshot ABI stays four doubles.
+using State = NumericRow<16>;
+struct Module { std::string_view name, source; };
+struct Property { std::string_view name; double initial; };
 struct Body {
     virtual void setVelocity(float x, float y, float z) = 0;
   protected:
@@ -43,8 +47,18 @@ struct Program {
     void (*start)(Body &) = nullptr;
     Vector (*control)(const Motion &, double) = nullptr;
     // Class programs bind the owning slot and initialize a private state row.
-    Row initial{};
-    Vector (*fixedUpdate)(Row &, const Motion &, double) = nullptr;
+    State initial{};
+    Vector (*fixedUpdate)(State &, State &, const Motion &, double) = nullptr;
+    size_t width = 4;
+    const Property *properties = nullptr;
+    size_t propertyCount = 0;
+    const Module *modules = nullptr; // Entry first, then named imports.
+    size_t moduleCount = 0;
+    State defaults() const {
+        State result;
+        for (size_t i = 0; i < propertyCount; ++i) result.values[i] = properties[i].initial;
+        return result;
+    }
     uint64_t target(uint64_t owner) const { return fixedUpdate ? owner : body; }
 };
 inline const Program *compiled = nullptr;
@@ -54,19 +68,28 @@ inline bool only() {
 class Instance {
     const Program &program;
     const uint64_t entity;
-    Row state;
+    State state, properties;
     bool started = false;
     uint64_t ticks = 0;
     const bool trace = std::getenv("JUDAS_TRACE_FIXED") != nullptr;
   public:
     explicit Instance(const Program &p, uint64_t owner = 0)
-        : program(p), entity(p.target(owner)), state(p.initial) {
+        : program(p), entity(p.target(owner)), state(p.initial), properties(p.defaults()) {
         if (trace) std::fprintf(stderr, "NativeFixed start body=%llu\n", (unsigned long long)body());
     }
     Instance(const Instance &) = delete;
     Instance &operator=(const Instance &) = delete;
     uint64_t body() const { return entity; }
+    void configure(const State &values) { properties = values; }
     const auto &snapshot() const { return state.values; }
+    std::array<double, 4> fixedSnapshot() const {
+        return {state.values[0], state.values[1], state.values[2], state.values[3]};
+    }
+    void traceState() const {
+        for (size_t i = 0; i < program.width; ++i)
+            std::fprintf(stderr, "%s%.17g", i ? "," : "", state.values[i]);
+        std::fputc('\n', stderr);
+    }
     void start(Body &target) {
         if (started) return;
         if (program.start) {
@@ -76,37 +99,41 @@ class Instance {
         }
         started = true;
     }
-    void restore(const Row &saved, uint64_t count) {
+    void restore(const State &saved, uint64_t count) {
         started = true; // Physics already contains the saved velocity.
         state = saved;
         ticks = count;
-        if (trace)
-            std::fprintf(stderr, "NativeFixed restored ticks=%llu state=%.17g,%.17g,%.17g,%.17g\n",
-                         (unsigned long long)ticks, state.values[0], state.values[1],
-                         state.values[2], state.values[3]);
+        if (trace) {
+            std::fprintf(stderr, "NativeFixed restored ticks=%llu state=", (unsigned long long)ticks);
+            traceState();
+        }
     }
     uint64_t count() const { return ticks; }
     bool tick(double dt, double x, double z, double speed,
               Body *target = nullptr, const Motion *motion = nullptr) {
-        std::array<Row, 2> args{Row{{dt, x, z, speed}}, state};
+        auto next = state;
         try {
             // Commit neither state nor motion if either generated function rejects.
-            if (!program.fixedUpdate) finiteValue(program.step(args));
+            if (!program.fixedUpdate) {
+                std::array<Row, 2> args{Row{{dt, x, z, speed}}, Row{fixedSnapshot()}};
+                finiteValue(program.step(args));
+                for (size_t i = 0; i < 4; ++i) next.values[i] = args[1].values[i];
+            }
             if (program.fixedUpdate || program.control) {
                 if (!target || !motion) return false;
-                const auto v = program.fixedUpdate ? program.fixedUpdate(args[1], *motion, dt)
+                const auto v = program.fixedUpdate ? program.fixedUpdate(next, properties, *motion, dt)
                                                    : program.control(*motion, dt);
                 target->setVelocity(component(v.x), component(v.y), component(v.z));
             }
         } catch (const Retry &) {
             return false;
         }
-        state = args[1];
+        state = next;
         ++ticks;
-        if (trace)
-            std::fprintf(stderr, "NativeFixed tick=%llu state=%.17g,%.17g,%.17g,%.17g\n",
-                         (unsigned long long)ticks, state.values[0], state.values[1],
-                         state.values[2], state.values[3]);
+        if (trace) {
+            std::fprintf(stderr, "NativeFixed tick=%llu state=", (unsigned long long)ticks);
+            traceState();
+        }
         return true;
     }
     ~Instance() {

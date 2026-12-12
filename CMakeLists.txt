@@ -526,7 +526,8 @@ if(JUDAS_NATIVE_JS)
     set(native_script "${CMAKE_CURRENT_BINARY_DIR}/JudasNativeScript.cpp")
     add_custom_command(OUTPUT "${native_script}"
         COMMAND "${JUDAS_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compile_judasjs.mjs"
-                "${JUDAS_NATIVE_JS}" "${native_script}"
+                "${JUDAS_NATIVE_JS}" "${native_script}" --depfile "${native_script}.d"
+        DEPFILE "${native_script}.d"
         DEPENDS "${JUDAS_NATIVE_JS}" scripts/compile_judasjs.mjs scripts/typescript_tooling.mjs
         VERBATIM)
     target_sources(judas PRIVATE "${native_script}")

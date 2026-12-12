@@ -1,8 +1,16 @@
 // @judas-standalone
+import {steer} from './steering.js';
+
+export const properties = {
+    stiffness: {type: 'number', default: 4},
+    damping: {type: 'number', default: 6}
+};
+
 export default class Delivery {
-    constructor({entity}) {
+    constructor({entity, properties}) {
         this.parcel = entity;
-        this.state = {elapsed: 0, checkpoint: 0, done: 0, stiffness: 9};
+        this.tuning = properties;
+        this.state = {elapsed: 0, checkpoint: 0, done: 0, steering: {offset: 0, ticks: 0}};
     }
 
     start() {
@@ -39,7 +47,10 @@ export default class Delivery {
         }
 
         // Steer toward the centreline without overriding forward contact.
-        let acceleration = -this.state.stiffness * x - 6 * sideways;
+        this.state.steering.offset = x;
+        this.state.steering.ticks = this.state.steering.ticks + 1;
+        let acceleration = steer(this.state.steering.offset, sideways,
+                                 this.tuning.stiffness, this.tuning.damping);
         this.parcel.velocity = {
             x: sideways + acceleration * dt,
             y: this.parcel.velocity.y,

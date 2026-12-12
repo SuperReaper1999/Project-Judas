@@ -1,6 +1,7 @@
 // Export a deliberately closed numeric subset. Never splice
 // user identifiers, literals, comments or expression text into C++ tokens.
 import fs from 'node:fs';
+import path from 'node:path';
 import {loadTypeScript} from './typescript_tooling.mjs';
 
 const [input, output] = process.argv.slice(2);
@@ -14,8 +15,9 @@ const exclusive = text.trimStart().startsWith('// @judas-standalone\n') ||
 let location = file;
 class Unsupported extends Error {
     constructor(reason) {
-        const {line, character} = file.getLineAndCharacterOfPosition(location.getStart(file));
-        super(exclusive ? `${input}:${line + 1}:${character + 1}: native-only: ${reason}` : reason);
+        const unit = location.getSourceFile();
+        const {line, character} = unit.getLineAndCharacterOfPosition(location.getStart(unit));
+        super(exclusive ? `${unit.fileName}:${line + 1}:${character + 1}: native-only: ${reason}` : reason);
     }
 }
 function requireForm(ok, reason) {
@@ -44,12 +46,13 @@ function member(node, name) {
         node.name.text === name && node.expression.kind === K.ThisKeyword;
 }
 
-function compile(fn, fp, id, layout = null) {
-    requireForm(fn.name && fn.body && !fn.modifiers && !fn.asteriskToken &&
+function compile(fn, fp, id, layout = null, helperName = '') {
+    const file = fn.getSourceFile();
+    requireForm(fn.name && fn.body && (!fn.modifiers || helperName) && !fn.asteriskToken &&
         fn.parameters.length > 0 && fn.parameters.length <= 8 && fn.getWidth(file) <= 8192,
         'expected a small ordinary function with 1–8 buffers');
     let serial = 0;
-    const names = new Set([fn.name.text]);
+    const names = new Set([fn.name.text, ...(layout ? layout.imports.keys() : [])]);
     if (fp) {
         requireForm(!usesCustomMath(file), 'nonstandard Math binding');
         names.add('Math');
@@ -74,7 +77,16 @@ function compile(fn, fp, id, layout = null) {
     }
     function value(e, scope) {
         location = e;
-        if (layout && ts.isPropertyAccessExpression(e) && member(e.expression, 'state'))
+        if (layout && ts.isCallExpression(e) && !e.questionDotToken && ts.isIdentifier(e.expression)) {
+            const target = layout.imports.get(e.expression.text);
+            requireForm(target && e.arguments.length === target.arity, 'expected imported scalar function and matching arity');
+            return target.id + '(' + e.arguments.map(arg => value(arg, scope)).join(', ') + ')';
+        }
+        if (layout?.binding && ts.isPropertyAccessExpression(e) && member(e.expression, layout.binding)) {
+            requireForm(!e.questionDotToken && layout.props.has(e.name.text), 'unknown numeric property');
+            return 'properties.get(' + [...layout.props.keys()].indexOf(e.name.text) + ')';
+        }
+        if (layout && statePath(e))
             return 'state.get(' + fieldIndex(e) + ')';
         if ((layout || id === 'motion') && ts.isPropertyAccessExpression(e)) {
             const path = [];
@@ -95,9 +107,9 @@ function compile(fn, fp, id, layout = null) {
         if (ts.isIdentifier(e)) return local(e, scope);
         if (ts.isNumericLiteral(e) && /^\d+$/.test(e.getText(file)) && Number(e.text) <= 2147483647)
             return Number(e.text) + '.0';
-        if (!layout && id !== 'motion' && ts.isElementAccessExpression(e) && !e.questionDotToken)
+        if (!layout && !helperName && id !== 'motion' && ts.isElementAccessExpression(e) && !e.questionDotToken)
             return array(e.expression) + '.get(' + value(e.argumentExpression, scope) + ')';
-        if (ts.isPropertyAccessExpression(e) && !e.questionDotToken && e.name.text === 'length')
+        if (!layout && !helperName && ts.isPropertyAccessExpression(e) && !e.questionDotToken && e.name.text === 'length')
             return array(e.expression) + '.size()';
         if (!fp && ts.isBinaryExpression(e) && e.operatorToken.kind === K.PlusToken)
             return 'double(checked(' + value(e.left, scope) + ' + ' + value(e.right, scope) + '))';
@@ -157,9 +169,9 @@ function compile(fn, fp, id, layout = null) {
     let wroteVelocity = false;
     function fieldIndex(node) {
         location = node;
-        requireForm(!node.questionDotToken && layout.fields.has(node.name.text),
+        requireForm(layout.fields.has(statePath(node)),
             'expected a declared numeric state field');
-        return layout.fields.get(node.name.text);
+        return layout.fields.get(statePath(node));
     }
     function block(body, outer, depth) {
         requireForm(ts.isBlock(body) && depth <= 8, 'expected shallow braced block');
@@ -172,7 +184,7 @@ function compile(fn, fp, id, layout = null) {
             } else if (ts.isExpressionStatement(s)) {
                 const e = s.expression;
                 if (layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
-                    ts.isPropertyAccessExpression(e.left) && member(e.left.expression, 'state')) {
+                    statePath(e.left)) {
                     lines.push('state.set(' + fieldIndex(e.left) + ', ' + value(e.right, scope) + ');');
                 } else if (layout && !depth && s === body.statements.at(-1)) {
                     const fields = velocityFields(e, layout);
@@ -197,6 +209,15 @@ function compile(fn, fp, id, layout = null) {
             } else throw new Unsupported('unsupported statement');
         }
         return lines.join('\n');
+    }
+    if (helperName) {
+        const statement = fn.body.statements[0];
+        requireForm(fn.body.statements.length === 1 && ts.isReturnStatement(statement) &&
+            statement.expression, 'expected a single scalar return expression');
+        const args = [...arrays.keys()].map((name, i) => [name, 'a' + i]);
+        return '[[maybe_unused]] static double ' + helperName + '(' +
+            args.map(([, id]) => '[[maybe_unused]] double ' + id).join(', ') +
+            ') { return finiteValue(' + value(statement.expression, new Map(args)) + '); }';
     }
     if (layout) {
         requireForm(arrays.size === 1, 'expected fixedUpdate(dt)');
@@ -332,14 +353,129 @@ function velocityFields(assignment, body) {
     requireForm(components.size === 3, 'expected x, y and z');
     return components;
 }
+// Resolve only sibling modules with pure scalar exports. Source bytes are
+// embedded for package validation, and CMake tracks the same files.
+const dependencies = [];
+function statePath(node) {
+    const names = [];
+    while (ts.isPropertyAccessExpression(node) && !node.questionDotToken) {
+        if (member(node, 'state')) return names.join('.');
+        names.unshift(node.name.text);
+        node = node.expression;
+    }
+    return null;
+}
+function numberLiteral(node) {
+    const neg = ts.isPrefixUnaryExpression(node) && node.operator === K.MinusToken;
+    const literal = neg ? node.operand : node;
+    requireForm(ts.isNumericLiteral(literal) && !/^0\d/.test(literal.getText(file)) &&
+        Number.isFinite(Number(literal.text)), 'expected finite numeric literal');
+    return (neg ? '-' : '') + Number(literal.text).toExponential();
+}
+function objectFields(node) {
+    requireForm(ts.isObjectLiteralExpression(node), 'expected object literal');
+    const fields = new Map();
+    for (const f of node.properties) {
+        location = f;
+        requireForm(ts.isPropertyAssignment(f) && ts.isIdentifier(f.name) &&
+            /^[A-Za-z_][A-Za-z0-9_]*$/.test(f.name.text) && f.name.text !== '__proto__' &&
+            !fields.has(f.name.text), 'expected unique named field');
+        fields.set(f.name.text, f.initializer);
+    }
+    return fields;
+}
+function stateFields(node, layout, initial, prefix = '', depth = 0) {
+    requireForm(depth < 4, 'native state nesting exceeds four levels');
+    for (const [name, value] of objectFields(node)) {
+        location = value;
+        if (ts.isObjectLiteralExpression(value)) {
+            stateFields(value, layout, initial, prefix + name + '.', depth + 1);
+        } else {
+            requireForm(initial.length < 16, 'native state exceeds 16 numeric fields');
+            layout.fields.set(prefix + name, initial.length);
+            initial.push(numberLiteral(value));
+        }
+    }
+}
+function readSchema(stmt, layout) {
+    const list = stmt.declarationList;
+    const dec = list.declarations[0];
+    requireForm(!layout.schema && stmt.modifiers?.length === 1 &&
+        stmt.modifiers[0].kind === K.ExportKeyword && list.flags & ts.NodeFlags.Const &&
+        list.declarations.length === 1 && dec.name.text === 'properties' && dec.initializer,
+        'expected export const properties');
+    layout.schema = true;
+    for (const [name, field] of objectFields(dec.initializer)) {
+        location = field;
+        const spec = objectFields(field);
+        const type = spec.get('type');
+        requireForm(type && ts.isStringLiteral(type) && type.text === 'number' &&
+            spec.has('default') && spec.size === 2 && layout.props.size < 16,
+            'expected number property with a default (up to 16)');
+        layout.props.set(name, numberLiteral(spec.get('default')));
+    }
+}
+function readImport(stmt, layout) {
+    const clause = stmt.importClause;
+    const spec = stmt.moduleSpecifier;
+    requireForm(ts.isStringLiteral(spec) && /^\.\/[A-Za-z0-9_-]+\.js$/.test(spec.text) &&
+        clause && !clause.name && clause.namedBindings && ts.isNamedImports(clause.namedBindings) &&
+        clause.namedBindings.elements.length && !stmt.attributes, 'expected named import from a sibling .js file');
+    const name = spec.text.slice(2);
+    const dir = path.dirname(path.resolve(input));
+    const filename = path.join(dir, name);
+    requireForm(fs.existsSync(filename) && fs.realpathSync(filename) === path.join(fs.realpathSync(dir), name)
+        && fs.statSync(filename).isFile() && fs.statSync(filename).size <= 131072,
+        'missing or invalid sibling module ' + name);
+    requireForm(!dependencies.some(d => d.name === name) && dependencies.length < 16 &&
+        name !== path.basename(input), 'duplicate, cyclic or excessive imports');
+    const source = fs.readFileSync(filename, 'utf8');
+    const unit = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+    const exports = new Map();
+    location = unit;
+    requireForm(!unit.parseDiagnostics.length, 'invalid imported module');
+    for (const fn of unit.statements) {
+        location = fn;
+        requireForm(ts.isFunctionDeclaration(fn) && fn.name && !exports.has(fn.name.text) &&
+            fn.modifiers?.length === 1 && fn.modifiers[0].kind === K.ExportKeyword,
+            'expected exported scalar function in helper module');
+        const id = 'helper' + layout.helpers.length;
+        layout.helpers.push(compile(fn, true, 'helper', null, id));
+        exports.set(fn.name.text, {id, arity: fn.parameters.length});
+    }
+    for (const item of clause.namedBindings.elements) {
+        location = item;
+        const local = item.name.text;
+        const target = exports.get((item.propertyName || item.name).text);
+        requireForm(target && local !== 'Math' && !layout.imports.has(local),
+            'missing or duplicate imported function ' + local);
+        layout.imports.set(local, target);
+    }
+    dependencies.push({name, filename, source});
+}
+function bytes(value) {
+    return '{' + [...Buffer.from(value)].join(',') + '}';
+}
+
 // The constructor is declarative. Resolve names to row offsets at compile
 // time and bind entity to the owning slot, never to a source-supplied ID.
 function compileClass(cls) {
     location = cls;
-    requireForm(file.statements.length === 1 && !file.parseDiagnostics.length &&
+    requireForm(!file.parseDiagnostics.length &&
         Buffer.byteLength(text) <= 131072 && !cls.heritageClauses &&
         cls.modifiers?.length === 2 && cls.modifiers[0].kind === K.ExportKeyword &&
         cls.modifiers[1].kind === K.DefaultKeyword, 'expected one export default class');
+    const layout = {fields: new Map(), props: new Map(), imports: new Map(), helpers: []};
+    for (const stmt of file.statements) {
+        if (stmt === cls) continue;
+        location = stmt;
+        if (ts.isImportDeclaration(stmt)) readImport(stmt, layout);
+        else if (ts.isVariableStatement(stmt)) readSchema(stmt, layout);
+        else throw new Unsupported('expected only properties, named imports and one default class');
+    }
+    location = cls;
+    requireForm(!cls.name || (!layout.imports.has(cls.name.text) && cls.name.text !== 'Math' &&
+        !(layout.schema && cls.name.text === 'properties')), 'class shadows module binding');
     const methods = new Map();
     for (const method of cls.members) {
         location = method;
@@ -352,11 +488,12 @@ function compileClass(cls) {
     const ctor = methods.get('constructor');
     location = ctor || cls;
     const param = ctor?.parameters[0];
+    const bindings = layout.schema ? ['entity','properties'] : ['entity'];
     requireForm(ctor?.parameters.length === 1 && !param.initializer && !param.dotDotDotToken &&
-        ts.isObjectBindingPattern(param.name) && param.name.elements.length === 1 &&
-        param.name.elements[0].getText(file) === 'entity' && ctor.body.statements.length === 2,
-        'expected constructor({entity}) with entity and state initializers');
-    const layout = {fields: new Map()};
+        ts.isObjectBindingPattern(param.name) && param.name.elements.length === bindings.length &&
+        param.name.elements.map(e => e.getText(file)).sort().join() === bindings.join() &&
+        ctor.body.statements.length === bindings.length + 1,
+        'expected constructor binding entity, declared properties and state');
     const initial = [];
     for (const statement of ctor.body.statements) {
         location = statement;
@@ -367,25 +504,20 @@ function compileClass(cls) {
         const key = e.left.name.text;
         requireForm(!['__proto__','constructor','start','restore','fixedUpdate'].includes(key),
             'reserved instance field');
-        if (key !== 'state') {
-            requireForm(!layout.entity && ts.isIdentifier(e.right) && e.right.text === 'entity',
-                'expected entity binding');
-            layout.entity = key;
-            continue;
-        }
-        requireForm(ts.isObjectLiteralExpression(e.right) && e.right.properties.length <= 4,
-            'expected up to four numeric state fields');
-        for (const field of e.right.properties) {
-            location = field;
-            requireForm(ts.isPropertyAssignment(field) && ts.isIdentifier(field.name) &&
-                field.name.text !== '__proto__' && !layout.fields.has(field.name.text) &&
-                ts.isNumericLiteral(field.initializer) && !/^0\d/.test(field.initializer.getText(file)) &&
-                Number.isFinite(Number(field.initializer.text)), 'expected unique numeric state initializer');
-            layout.fields.set(field.name.text, initial.length);
-            initial.push(Number(field.initializer.text).toExponential());
+        if (key === 'state') {
+            requireForm(!layout.hasState, 'duplicate state initializer');
+            layout.hasState = true;
+            stateFields(e.right, layout, initial);
+        } else {
+            requireForm(ts.isIdentifier(e.right) && bindings.includes(e.right.text) &&
+                layout.entity !== key && layout.binding !== key, 'expected unique constructor binding');
+            const field = e.right.text === 'entity' ? 'entity' : 'binding';
+            requireForm(!layout[field], 'duplicate constructor binding');
+            layout[field] = key;
         }
     }
-    requireForm(layout.entity && methods.has('fixedUpdate'), 'missing entity or fixedUpdate');
+    requireForm(layout.entity && layout.hasState && (!layout.schema || layout.binding) &&
+        methods.has('fixedUpdate'), 'missing entity, properties, state or fixedUpdate');
     const start = methods.get('start');
     let begin = '';
     if (start) {
@@ -397,14 +529,30 @@ function compileClass(cls) {
     }
     location = methods.get('fixedUpdate');
     const step = compile(location, true, 'class', layout);
-    return `${begin}
-static Vector update([[maybe_unused]] Row &state, [[maybe_unused]] const Motion &motion,
+    const props = [...layout.props].map(([name, value]) => '{"' + name + '",' + value + '}');
+    const imported = dependencies.map((d,i) => 'static constexpr unsigned char dep' + i +
+        '[] = ' + bytes(d.source) + ';');
+    const modules = dependencies.map((d,i) => '{"' + d.name +
+        '", {reinterpret_cast<const char*>(dep' + i + '), sizeof(dep' + i + ')}}');
+    if (modules.length) {
+        requireForm(/^[A-Za-z0-9_-]+\.js$/.test(path.basename(input)), 'unsupported entry filename');
+        modules.unshift('{"' + path.basename(input) + '", source}');
+    }
+    return `${layout.helpers.join('\n')}
+${imported.join('\n')}
+${modules.length ? 'static const Module manifest[] = {' + modules.join(',') + '};' : ''}
+${props.length ? 'static const Property schema[] = {' + props.join(',') + '};' : ''}
+${begin}
+static Vector update([[maybe_unused]] State &state, [[maybe_unused]] State &properties,
+                     [[maybe_unused]] const Motion &motion,
                      [[maybe_unused]] double dt) {
     [[maybe_unused]] unsigned budget=65536;
 ${step}
 }
 static const Program program{source, 0, nullptr, true, ${begin ? 'begin' : 'nullptr'},
-                             nullptr, Row{{${initial.join(',')}}}, update};`;
+                             nullptr, State{{${initial.join(',')}}}, update, ${Math.max(4, initial.length)},
+                             ${props.length ? 'schema' : 'nullptr'}, ${props.length},
+                             ${modules.length ? 'manifest' : 'nullptr'}, ${modules.length}};`;
 }
 const classModule = exclusive && file.statements.find(ts.isClassDeclaration);
 let start = '', control = '';
@@ -465,3 +613,9 @@ ${entries.join('\n')}
 }
 ` : '';
 fs.writeFileSync(output, standalone + numeric || '// No eligible native kernel.\n');
+
+if (process.argv[4] === '--depfile') {
+    const escape = s => s.replaceAll('$', '$$$$').replace(/([ #])/g, '\\$1');
+    fs.writeFileSync(process.argv[5], escape(output) + ': ' +
+        [input, ...dependencies.map(d => d.filename)].map(escape).join(' ') + '\n');
+}

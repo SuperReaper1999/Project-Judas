@@ -66,8 +66,8 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
         JSValue output;
         FixedSlot(const JudasFixed::Program &p, JSContext *c)
             : machine(p), ctx(c), output(JS_NewArrayBufferCopy(c,
-                reinterpret_cast<const uint8_t *>(machine.snapshot().data()),
-                sizeof(machine.snapshot()))) {}
+                reinterpret_cast<const uint8_t *>(machine.fixedSnapshot().data()),
+                sizeof(machine.fixedSnapshot()))) {}
         ~FixedSlot() { JS_FreeValue(ctx, output); }
     };
     std::set<std::string> fixedAssets;

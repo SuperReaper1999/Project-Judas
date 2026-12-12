@@ -80,7 +80,7 @@ int main() {
     Instance fresh(*compiled), restored(*compiled), reset(*compiled);
     fresh.start(target);
     fresh.start(target);
-    restored.restore(Row{}, 0);
+    restored.restore(State{}, 0);
     restored.start(target);
     assert(target.writes == 1);
     reset.start(target);
@@ -98,11 +98,20 @@ int main() {
     execFileSync(process.env.CXX || 'c++', ['-std=c++17','-O2','-I'+path.join(root,'src'),
         cpp,driver,'-o',binary]);
     execFileSync(binary);
-    const authored = fs.readFileSync(path.join(root, 'projects/native_delivery/Assets/delivery.js'), 'utf8');
+    const assets = path.join(root, 'projects/native_delivery/Assets');
+    const authored = fs.readFileSync(path.join(assets, 'delivery.js'), 'utf8');
+    const helper = path.join(dir, 'steering.js');
+    const steeringSource = fs.readFileSync(path.join(assets, 'steering.js'), 'utf8');
+    assert.throws(() => emit(authored), /fixture.js:2:1: native-only: missing/);
+    fs.writeFileSync(helper, steeringSource.replace('-stiffness', 'unknown'));
+    assert.throws(() => emit(authored), /steering.js:3:\d+: native-only:/);
+    fs.writeFileSync(helper, steeringSource);
     for (const [from, to] of [
-        ['{entity}', '{entity, properties}'], ['this.parcel = entity', 'this.parcel = other'],
-        ['stiffness: 9', 'stiffness: 9, another: 1'], ['stiffness: 9', 'done: 1'],
-        ['this.state.stiffness', 'this.state.unknown'], ['this.parcel.velocity.x', 'this.other.velocity.x'],
+        ['{entity, properties}', '{entity}'], ['this.parcel = entity', 'this.parcel = other'],
+        ["'./steering.js'", "'../steering.js'"], ['{steer}', '{other}'],
+        ["type: 'number'", "type: 'string'"], ['this.tuning.damping', 'this.tuning.other'],
+        ['ticks: 0', 'offset: 1'], ['steering.offset', 'steering.unknown'],
+        ['this.parcel.velocity.x', 'this.other.velocity.x'],
         ['start()', 'restore()'], ['fixedUpdate(dt)', 'async fixedUpdate(dt)'],
         ['this.parcel.velocity = {\n', 'this.other.velocity = {\n']
     ]) {
@@ -114,24 +123,32 @@ int main() {
 #include <cassert>
 struct Target : JudasFixed::Body {
     int writes = 0;
-    void setVelocity(float, float, float) override { ++writes; }
+    float lateral = 0;
+    void setVelocity(float x, float, float) override { lateral = x; ++writes; }
 };
 int main() {
     using namespace JudasFixed;
     Target target;
     Instance first(*compiled, 41), second(*compiled, 57);
     assert(first.body() == 41 && second.body() == 57);
-    assert(first.snapshot()[3] == 9 && second.snapshot()[3] == 9);
+    assert(compiled->width == 5 && compiled->moduleCount == 2);
+    auto tuning = compiled->defaults();
+    assert(tuning.values[0] == 4 && tuning.values[1] == 6);
+    tuning.values[0] = 9;
+    first.configure(tuning);
     first.start(target);
     Motion m{{1,0,-21}, {0,0,-12}};
     assert(first.tick(.5,1,-21,12,&target,&m));
     assert(first.snapshot()[1] == 1 && second.snapshot()[1] == 0);
-    second.restore(Row{{3,1,0,6}}, 8);
+    assert(target.lateral == -4.5f && first.snapshot()[4] == 1);
+    second.restore(State{{3,1,0,6,8}}, 8);
     second.start(target);
-    assert(target.writes == 2 && second.snapshot()[3] == 6 && first.snapshot()[3] == 9);
+    assert(target.writes == 2 && second.snapshot()[3] == 6 && first.snapshot()[3] == 1);
+    assert(second.tick(.5,1,-21,12,&target,&m));
+    assert(target.lateral == -2 && second.snapshot()[4] == 9);
     m.velocity.y = 1e50;
     assert(!first.tick(.5,1,-21,12,&target,&m));
-    assert(first.snapshot()[0] == .5 && target.writes == 2);
+    assert(first.snapshot()[0] == .5 && first.snapshot()[4] == 1 && target.writes == 3);
 }`);
     execFileSync(process.env.CXX || 'c++', ['-std=c++17','-O2','-I'+path.join(root,'src'),
         cpp,driver,'-o',binary]);

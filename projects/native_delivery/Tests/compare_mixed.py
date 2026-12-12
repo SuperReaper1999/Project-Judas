@@ -25,8 +25,9 @@ with tempfile.TemporaryDirectory(dir=args.scratch.resolve()) as tmp:
     shutil.copytree(project, game)
     subprocess.run([args.build / "judas_export", game / "Delivery.judasproj",
                     stage / "Impact", (args.build / "judas").resolve()], check=True)
-    if (stage / "Impact/Assets/delivery.js").read_bytes() != (project / "Assets/delivery.js").read_bytes():
-        raise RuntimeError("mixed export changed the authored class")
+    for source in (project / "Assets").glob("*.js"):
+        if (stage / "Impact/Assets" / source.name).read_bytes() != source.read_bytes():
+            raise RuntimeError(f"mixed export changed {source.name}")
     launcher = shutil.copy2(args.launcher, stage / "PlayVulkan.sh")
     for name, count in (("save", 86), ("load", 232), ("control", 285)):
         route = root / f"mixed-{name}.txt"

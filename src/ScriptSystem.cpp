@@ -431,8 +431,8 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
             if (advanced) {
                 size_t bytes = 0;
                 auto *dst = JS_GetArrayBuffer(m->ctx, &bytes, i.native->output);
-                if (dst && bytes == sizeof(machine.snapshot()))
-                    std::memcpy(dst, machine.snapshot().data(), bytes);
+                if (dst && bytes == sizeof(machine.fixedSnapshot()))
+                    std::memcpy(dst, machine.fixedSnapshot().data(), bytes);
                 else {
                     if (!JS_HasException(m->ctx))
                         JS_ThrowTypeError(m->ctx, "invalid fixed output");

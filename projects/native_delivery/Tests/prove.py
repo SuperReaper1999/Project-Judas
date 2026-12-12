@@ -61,7 +61,9 @@ require(len(list((root / "data").rglob("test-delivery.save"))) == 1, "missing di
 load, b = run("load", (tests / "load.txt").read_text(), [20, 190, 215])
 control, c = run("control", "FRAMES 285\nFRAME_SECONDS 0.016666667\nENTITY 4003\n", [])
 require(len(c) == 285 and len(b) == 233, "unexpected lifecycle length")
-require(all(row[3] == 9 for _, row in a + b + c), "lost constructor state")
+require(all(len(row) == 5 and row[4] == tick for tick, row in a + b + c),
+        "nested steering counter lost across restore or reset")
+require(c[0][1][3] == 6 and 0 < a[-1][1][3] < 1, "lost nested steering offset")
 require(b[0] == a[0] and b[1] == a[-1], "cold start or restored state mismatch")
 require(a + b[2:201] == c, "state diverged from uninterrupted delivery")
 require(save + load[1:199] == control[:284], "physics divergence")
@@ -75,7 +77,10 @@ require(.4 < float(save[-1][0]) < .5 and float(save[-1][7]) < -1,
         "save must capture active steering")
 require(b[201:] == c[:32] and load[200:] == control[:32], "reset diverged")
 finish = next(i for i, (_, state) in enumerate(c) if state[2] == 1)
-require(finish == 231 and all(s == c[finish][1] for _, s in c[finish:]),
+# The delivery flags and timer latch. Steering still samples every physics tick.
+require(all(abs(c[i][1][3] - float(control[i - 1][0])) < 1e-6 for i in range(1, len(c))),
+        "nested steering offset differs from the preceding physics position")
+require(finish == 231 and all(s[:3] == c[finish][1][:3] for _, s in c[finish:]),
         "timer did not freeze at finish")
 require(abs(float(control[finish][0])) < .002, "missed dock centreline")
 require(abs(float(control[finish][2]) + 54) < .01 and float(control[finish][9]) == 0,

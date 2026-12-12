@@ -180,13 +180,14 @@ fixed function form. Both share the native save service and runtime.
 
 The same [delivery class](../../projects/native_delivery/Assets/delivery.js)
 runs as an ordinary QuickJS module and as a compiled standalone program.
-The marker selects a dedicated Linux build. The module must contain only
-one default-exported class. The compiler checks its members and reports
+The marker selects a dedicated Linux build. The entry point contains
+one default-exported class and can declare properties and named imports. The compiler checks its members and reports
 unsupported forms at the source location.
 
 - In `constructor({entity})`, assign the owner to one instance field and
-  initialize `this.state` with up to four named, nonnegative numeric
-  literals. The generated program holds the defaults. Each slot gets its
+  initialize `this.state` with an object containing up to 16 numeric
+  leaves across four object levels including the root. Use named fields
+  and finite literal initializers. Each slot gets its
   own copy and resolves the body from its owning entity.
 - Optional `start()` sets a literal velocity on the owner. Fresh instances
   run it once. Restored instances retain saved motion and state.
@@ -194,10 +195,38 @@ unsupported forms at the source location.
   motion through the owner field and ends with one computed velocity write.
   A failed calculation leaves the previous state and velocity intact.
 
-Fields map to row offsets in declaration order. Save identity includes
-the source digest. The native and QuickJS runs use separate saves.
-Explicit restore methods, properties, imports, other lifecycle callbacks
-and arbitrary object fields are outside this first class subset.
+#### Properties and imports
+
+Use `constructor({entity, properties})` when the module declares
+`export const properties`. Bind the properties object to an instance field
+and read it in `fixedUpdate`. A scene slot can override individual defaults.
+Unknown names, non-numeric overrides and unsupported schemas are rejected.
+Up to 16 numeric fields are supported. For example, the delivery scene
+overrides stiffness to 9 and uses the declared damping of 6.
+
+```js
+import {steer} from './steering.js';
+
+export const properties = {
+    stiffness: {type: 'number', default: 4},
+    damping: {type: 'number', default: 6}
+};
+```
+
+Register each imported file as a script asset in the same directory.
+The compiler accepts up to 16 distinct sibling modules with named
+exports. Each helper is an ordinary exported function with 1–8 scalar
+parameters and one numeric return expression. Aliased imports work.
+Nested imports, cycles, default imports, engine services and module
+side effects are unsupported. The build tracks helper files via the
+compiler dependency file. The player validates the entry and all helper
+bytes against the embedded manifest before starting any slots.
+
+State fields map to row offsets in declaration order. The saved program
+digest covers the entry and imported modules. The native and QuickJS runs
+use separate saves. Explicit restore methods, nonnumeric properties,
+arrays and arbitrary object fields are outside this subset. Mixed
+legacy fixed functions retain the four-double snapshot ABI.
 
 ### Fixed function compatibility
 
@@ -280,10 +309,10 @@ unstripped symbols, then verifies the packaged executable against the build.
 
 ## Migration sequence
 
-1. The delivery class now runs unchanged on both paths. Extend coverage
-   using real class dependencies, starting with authored properties,
-   imported modules and richer state. Keep strict diagnostics and replay
-   cold start, restore and reset against the mixed player.
+1. The delivery class and its steering helper run unchanged on both
+   paths with numeric properties and nested state. Next, resolve more
+   than one entry class and their shared dependencies. Keep strict
+   diagnostics and compare cold start, restore and reset with QuickJS.
 2. Resolve the registered project module graph and slot bindings at
    Export. Generate a project manifest and report unsupported constructs
    at their source locations in strict mode. Replace manual per-module

@@ -3,9 +3,10 @@
 A Linux export proof using an ordinary class based on Carnage's delivery
 controller (game commit 716a31b). A parcel launches six metres off-centre.
 Its fixed controller steers toward the centreline, passes the orange checkpoint and stops at the green dock under physics.
-The script owns elapsed seconds, checkpoint and completion flags, and a
-steering stiffness. No input or collision callback drives the timer.
-This deliberately small scene has one script asset and one slot.
+The scene contains one slot and two registered scripts. The class calls
+the pure steering helper from `steering.js`. The slot overrides stiffness
+from 4 to 9 and uses the damping default of 6. The class persists elapsed
+time and two flags alongside a nested steering offset and tick count.
 
 ## Reproduce
 
@@ -33,11 +34,11 @@ before building an ordinary player in the same tree.
 
 ## Recorded Linux run
 
-Engine base e17bc99f, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
+Engine base 76a97f4c, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
 The launcher used the same PlayVulkan.sh as Carnage with the delivery
 package installed beside it. All three processes reported zero JSON
 contexts. The gate latched at tick 62.
-The save retained tick 86, elapsed 1.433333408087492 and the checkpoint
+The save retained steering tick 86, offset 0.45648366212844849, elapsed 1.433333408087492 and the checkpoint
 flag. Reload restored the parcel at z = −25.199890. At tick 232 the
 parcel had stopped at z = −54 and the completion flag latched with the
 timer frozen at 3.8666668683290482. Scene reload cleared progress.
@@ -58,7 +59,7 @@ exporter in `MIXED_BUILD`, the printed native evidence directory in
 python3 tools/workspace_storage.py run -- python3 "$P/Tests/compare_mixed.py" "$MIXED_BUILD" "$RUN" "$LAUNCHER" "$SCRATCH"
 ```
 
-The Release player is 67,836,488 bytes. Its
+The Release player is 67,850,088 bytes. Its
 `judas-native.map` includes these adjacent inputs (excerpt).
 
 ```text
@@ -72,6 +73,12 @@ LOAD libjudas_vulkan.a
 The audit found StandaloneScripts.cpp.o and no QuickJS inputs or VM
 symbols. The host exporter still uses QuickJS.
 
+Touching only the helper regenerated the C++ translation unit. Changing
+its packaged bytes and supplying an unknown property in separate copies
+both stopped startup with exit 1. The initial replay assertion treated
+the whole row as frozen after delivery. The test now checks the frozen
+timer and flags separately from the continuing per-tick offset and count.
+
 The guarded mixed player exited 86 on a genuine QuickJS creation attempt.
 Without the guard override, mixed Carnage passed both
 450-frame launcher runs against the reference telemetry, 29 events and
@@ -79,11 +86,12 @@ seven screenshots, with its fixed instance enabled and disabled.
 
 | SHA-256 | Identity |
 |---|---|
-| Native player | dafe2e253bfd87fd36cc191a9c8f152576b8eca62227d310acab9ccdc76f010f |
-| Script | 5a52d900220a48b8a46236ba5cacc3271eceeb5510e573aaf3eb0d84155b5733 |
-| Scene | ee1fe7627101e0fd910f1a79c9cfdcd26887d87887d3c22098d31c6c75174419 |
-| Mixed player | d586d0341df06bf7d19f1f3cf8218468f4e965fbddbc07cc01659841f14d18d9 |
+| Native player | 3cf5f966e18c003d840dad66cc6c933d247f0055ce765b8d96a00d7459a9640c |
+| Script | a704868bd0903eda6227ad67b05b88e2803fa1ebc3cf6ec9b700c623bb824c74 |
+| Helper | 317fe06ea7c13c4db017c25de15bc8fe0c35c7969e953146c9c5e198c956ae29 |
+| Scene | e57d02ed68f5437e7c689352b3081b60b1b6e1604347329f91083dbfe9292852 |
+| Mixed player | dd4c6462b60873fc3c1142a47d7c177acd9ec25f5a1d543e46cfa14063cebbfe |
 
-Local evidence lives under build/carnage23/classes/delivery-jrzftp1b
+Local evidence lives under build/carnage23/modules/delivery-55kup25b
 with the link audit and mixed controls in its parent directory. This is a
 fixed-clock lifecycle check. No frame-rate or human qualification is implied.
