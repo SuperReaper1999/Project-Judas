@@ -20,6 +20,18 @@
         if (world.NetworkClient()) throw JudasFixed::Retry{};
         world.Physics().SetAngularVelocity(checkedBody(id, Access::dynamic), narrow(value));
     }
+    void applyForce(uint64_t id, Vector value) const override {
+        if (world.NetworkClient()) throw JudasFixed::Retry{};
+        world.Physics().ApplyForce(checkedBody(id, Access::dynamic), narrow(value));
+    }
+    void applyImpulse(uint64_t id, Vector value) const override {
+        if (world.NetworkClient()) throw JudasFixed::Retry{};
+        world.Physics().ApplyLinearImpulse(checkedBody(id, Access::dynamic), narrow(value));
+    }
+    void applyTorque(uint64_t id, Vector value) const override {
+        if (world.NetworkClient()) throw JudasFixed::Retry{};
+        world.Physics().ApplyTorque(checkedBody(id, Access::dynamic), narrow(value));
+    }
     PlanarSnapshot body2D(uint64_t id) const override {
         const auto body = checkedBody(id, Access::live);
         Shape shape;
@@ -43,5 +55,8 @@
     virtual bool sleeping(uint64_t id) const = 0;
     virtual Vector angularVelocity(uint64_t id) const = 0;
     virtual void setAngularVelocity(uint64_t id, Vector value) const = 0;
+    virtual void applyForce(uint64_t id, Vector value) const = 0;
+    virtual void applyImpulse(uint64_t id, Vector value) const = 0;
+    virtual void applyTorque(uint64_t id, Vector value) const = 0;
     virtual PlanarSnapshot body2D(uint64_t id) const = 0;
 #endif

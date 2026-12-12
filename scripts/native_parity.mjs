@@ -1,4 +1,4 @@
-import {bodyAccess} from './native_body_access.mjs';
+import {bodyAccess,bodyCommands} from './native_body_access.mjs';
 // Run from the repository root. Coverage tests compiler acceptance, not runtime behaviour.
 import {inspectMigration,rankMigration,compareMigration} from './native_migration.mjs';
 import fs from 'node:fs';
@@ -26,6 +26,7 @@ const partial = new Set(['input.axis','input.held','input.pressed','input.releas
     'ui.get','ui.quit','input.pointerCapture','scenes.reload','scenes.load',
     'saves.busy','saves.status','saves.load','saves.save','UIDocument.get','UIDocument.modal',
     'UIDocument.enabled','UIDocument.visible','UIDocument.focus','UIElement.text']);
+for (const {name} of bodyCommands) partial.add('Entity.' + name);
 for (const key of bodyAccess.keys()) partial.add('Entity.' + key);
 const callbacks = new Set(['start','restore','fixedUpdate','update','presentationUpdate',
     'onCollisionEnter','onSignal','uiUpdate','onUI','destroy']);

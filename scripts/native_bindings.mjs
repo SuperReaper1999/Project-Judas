@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 // The inventory describes JS access, not body authority. Only reviewed operations
 // enter this table. C++ identifiers always come from here, never project input.
 import fs from 'node:fs';
@@ -14,7 +15,34 @@ const policies = [
 const root = new URL('../',import.meta.url);
 const read = name => fs.readFileSync(new URL(name,root),'utf8');
 
-export function generate(api,types,registration) {
+// Restrict discovery to the reviewed dynamic-body dispatch shape. A change
+// anywhere in the guard or dispatch requires review before regeneration.
+export function discover(api, entity, registration, library) {
+    const start = registration.lastIndexOf('if (!body.IsValid() || !world.Physics().IsDynamicBody(body))');
+    const end = registration.indexOf('return JS_UNDEFINED;', start);
+    const dispatch = registration.slice(start,end);
+    if (start < 0 || end < 0 || createHash('sha256').update(dispatch).digest('hex') !== 'a52610c5cdc98851eec46295045d27e715ee321504ea941342c0f0097399cd3f')
+        throw Error('Review changed dynamic body dispatch before generating bindings');
+    const entries = [];
+    for (const [,op,target] of dispatch.matchAll(/if \(op == "(\w+)"\)\s+world\.Physics\(\)\.(Apply\w+)\(body, v\);/g)) {
+        const matches = api.symbols.filter(s => s.symbol.startsWith('Entity.') && s.native.join() === op);
+        const name = matches[0]?.symbol.slice(7);
+        const methods = entity.members.filter(m => m.name?.text === name);
+        const wrapper = name+'(value) { call("'+op+'", this.id, value); },';
+        if (matches.length !== 1 || matches[0].kinds.join() !== 'call' ||
+            !/^apply[A-Z]\w*$/.test(name) || methods.length !== 1 ||
+            methods[0].getText().replace(/\s/g,'') !== name+'(value:Vec3):void;' ||
+            !library.replace(/\s+/g,' ').includes(' '+wrapper) ||
+            !api.nativeOperations.includes(op) ||
+            !registration.split('registry.Add("PhysicsBodies",')[1]?.split('},')[0].includes('"'+op+'"'))
+            throw Error('Native binding drift for '+op);
+        entries.push({name,op,target});
+    }
+    if (!entries.length) throw Error('No direct vector commands discovered');
+    return entries;
+}
+
+export function generate(api,types,registration,library=read('src/scripting/library/Physics.h')) {
     const ts = loadTypeScript();
     const file = ts.createSourceFile('judas.d.ts',types,ts.ScriptTarget.Latest,true);
     let entity, planar;
@@ -52,6 +80,14 @@ export function generate(api,types,registration) {
                 '        if (world.NetworkClient()) throw JudasFixed::Retry{};',
                 '        world.Physics().'+set+'(checkedBody(id, Access::dynamic), narrow(value));','    }');
         }
+    }
+    const commands = discover(api,entity,registration,library);
+    for (const {name,target} of commands) {
+        const signature = 'void '+name+'(uint64_t id, Vector value) const';
+        header.push('    virtual '+signature+' = 0;');
+        body.push('    '+signature+' override {',
+            '        if (world.NetworkClient()) throw JudasFixed::Retry{};',
+            '        world.Physics().'+target+'(checkedBody(id, Access::dynamic), narrow(value));','    }');
     }
     const slot = entity?.members.find(m => m.name?.text === 'body2D');
     const info = api.symbols.find(s => s.symbol === 'Entity.body2D');
@@ -95,7 +131,7 @@ export function generate(api,types,registration) {
     return new Map([
         ['src/scripting/NativeBodyAccess.inc',banner+['#ifdef JUDAS_BODY_IMPLEMENTATION',...body,
             '#else',...header,'#endif',''].join('\n')],
-        ['scripts/native_body_access.mjs',banner+'export const bodyAccess = new Map([\n'+
+        ['scripts/native_body_access.mjs',banner+'export const bodyCommands = '+JSON.stringify(commands,null,4)+';\nexport const bodyAccess = new Map([\n'+
             descriptors.map(row=>'    '+JSON.stringify(row)).join(',\n')+'\n]);\n']
     ]);
 }

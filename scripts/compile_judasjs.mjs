@@ -1,4 +1,4 @@
-import {bodyAccess} from './native_body_access.mjs';
+import {bodyAccess,bodyCommands} from './native_body_access.mjs';
 import {spatialCall} from './native_physics.mjs';
 import {lowerUI} from './native_ui.mjs';
 // Export a deliberately closed numeric subset. Never splice
@@ -635,6 +635,14 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                     lines.push(setView(e,scope));
                 } else if (layout && !frame && !depth && last) {
                     if (ts.isCallExpression(e) && !e.questionDotToken && ts.isPropertyAccessExpression(e.expression) &&
+                        !e.expression.questionDotToken && bodyCommands.some(c => c.name === e.expression.name.text) &&
+                        member(e.expression.expression, layout.entity)) {
+                        requireForm(e.arguments.length === 1,'expected one Vec3');
+                        const value = mathValue(e.arguments[0],scope);
+                        requireForm(value?.type === 'Vector','expected a Vec3');
+                        lines.push('queries(motion).' + e.expression.name.text + '(motion.owner, ' + value.id + ');');
+                        continue;
+                    } else if (ts.isCallExpression(e) && !e.questionDotToken && ts.isPropertyAccessExpression(e.expression) &&
                         !e.expression.questionDotToken && e.expression.name.text === 'setKinematicVelocity' &&
                         member(e.expression.expression, layout.entity)) {
                         requireForm(e.arguments.length === 1 || e.arguments.length === 2, 'expected linear and optional angular velocity');

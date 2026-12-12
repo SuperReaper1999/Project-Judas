@@ -424,6 +424,39 @@ the normal requires a planar body. Numeric and boolean properties share a
 match the type, including for boolean overrides. Use boolean properties
 in conditions, not numeric expressions.
 
+#### Direct body commands
+
+A dynamic owner can call `this.entity.applyForce(vector)`,
+`this.entity.applyImpulse(vector)` or `this.entity.applyTorque(vector)` as
+the final top-level statement of `fixedUpdate`. The native path checks
+authority and body type. Point variants need additional validation and
+remain unsupported.
+
+Run the Linux comparison from the repository root with an unused output
+directory, a configured mixed Release build and a launcher that runs
+`./Impact/judas` from its directory. Use a dedicated development build.
+The command temporarily reconfigures it, then restores the mixed player
+and exporter in a finally block. Do not interrupt it during reconfiguration.
+
+```sh
+python3 tools/workspace_storage.py run -- node scripts/native_campaign.mjs --all "$NEW_OUTPUT" "$BUILD" "$LAUNCHER"
+```
+
+The campaign discovers direct one-vector operations in the reviewed
+dynamic dispatch block, checks declarations, inventory, registrations and
+wrappers, and regenerates the tracked C++ and compiler tables. Review
+changes to the dispatch block before updating its SHA-256 in
+`scripts/native_bindings.mjs`. The digest includes whitespace. This
+limited recognizer does not parse arbitrary C++.
+
+Inspect `discovery.json` for skipped apply methods. Generated scripts and
+player logs live under the output directory. The link audit runs before
+restoring the mixed configuration. Each command must move or tilt a box
+and match all recorded rows against QuickJS. These checks cover valid
+dynamic bodies only. For separate packaging use `--generate OUTPUT` and
+`--verify OUTPUT NATIVE_LAUNCHER MIXED_LAUNCHER`. Separate verification
+checks the traces and sources only, so run the link audit independently.
+
 #### Shared records
 
 Classes can assign existing numeric fields directly on imported records
