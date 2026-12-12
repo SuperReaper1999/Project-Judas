@@ -8,6 +8,8 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <vector>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -21,6 +23,90 @@
 using namespace ScriptBindingValues;
 namespace ScriptBindings {
 namespace {
+// Same position/rotation convention as entity.transform. Finish reading
+// JS properties (which can run getters) before borrowing any buffer bytes.
+JSValue SetPoses(JSContext *c, RuntimeWorld &world, JSValueConst ids, JSValueConst packed) {
+    if (!JS_IsArray(ids) || JS_GetTypedArrayType(packed) != JS_TYPED_ARRAY_FLOAT64)
+        return JS_ThrowTypeError(c, "setPoses requires an ID array and a Float64Array");
+    auto length = JS_GetPropertyStr(c, ids, "length");
+    if (JS_IsException(length))
+        return JS_EXCEPTION;
+    uint32_t count = 0;
+    const int status = JS_ToUint32(c, &count, length);
+    JS_FreeValue(c, length);
+    if (status < 0)
+        return JS_EXCEPTION;
+    if (count > 256)
+        return JS_ThrowRangeError(c, "setPoses accepts at most 256 entities");
+
+    struct Pose {
+        EntityId id;
+        glm::vec3 position;
+        glm::quat rotation;
+    };
+    std::vector<Pose> poses(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        auto item = JS_GetPropertyUint32(c, ids, i);
+        if (JS_IsException(item))
+            return JS_EXCEPTION;
+        poses[i].id = JS_IsString(item) ? ReadEntityId(c, item) : 0;
+        JS_FreeValue(c, item);
+        if (!poses[i].id)
+            return JS_ThrowTypeError(c, "setPoses invalid ID at %u", i);
+    }
+
+    size_t offset = 0, bytes = 0, stride = 0, capacity = 0;
+    auto buffer = JS_GetTypedArrayBuffer(c, packed, &offset, &bytes, &stride);
+    if (JS_IsException(buffer))
+        return JS_EXCEPTION;
+    using Record = double[7];
+    if (!JS_IsArrayBuffer(buffer) || stride != sizeof(double) || bytes != count * sizeof(Record)) {
+        JS_FreeValue(c, buffer);
+        return JS_ThrowTypeError(c, "setPoses requires seven doubles per ID in an ordinary buffer");
+    }
+    auto *data = JS_GetArrayBuffer(c, &capacity, buffer);
+    if (!data || offset > capacity || bytes > capacity - offset) {
+        JS_FreeValue(c, buffer);
+        if (JS_HasException(c))
+            return JS_EXCEPTION;
+        return count == 0 ? JS_TRUE : JS_ThrowTypeError(c, "setPoses invalid buffer");
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        Record v;
+        std::memcpy(v, data + offset + i * sizeof(Record), sizeof(Record));
+        for (double x : v) {
+            if (!std::isfinite(x) || std::abs(x) > 1e20) {
+                JS_FreeValue(c, buffer);
+                return JS_ThrowTypeError(c, "setPoses invalid component at %u", i);
+            }
+        }
+        poses[i].position = glm::vec3(v[0], v[1], v[2]);
+        const glm::quat q(v[3], v[4], v[5], v[6]);
+        const float norm = glm::dot(q, q);
+        if (!std::isfinite(norm) || norm <= 1e-12f) {
+            JS_FreeValue(c, buffer);
+            return JS_ThrowTypeError(c, "setPoses invalid rotation at %u", i);
+        }
+        poses[i].rotation = q;
+    }
+    JS_FreeValue(c, buffer);
+
+    // Earlier writes may affect a child's presented scale. Resolve each
+    // placement in order, retaining the same rejection prefix as the setter.
+    for (uint32_t i = 0; i < count; ++i) {
+        const auto &pose = poses[i];
+        const auto *definition = world.RuntimeDefinition(pose.id);
+        if (!definition)
+            return JS_ThrowReferenceError(c, "setPoses stale entity at %u", i);
+        auto t = world.PresentedTransform(*definition, 1);
+        t.position = pose.position;
+        t.rotation = pose.rotation;
+        if (!world.SetRuntimeTransform(pose.id, t))
+            return JS_ThrowTypeError(c, "setPoses invalid transform at %u", i);
+    }
+    return JS_TRUE;
+}
+
 JSValue HandleWorld(BindingContext &context, const std::string &op, int argc, JSValueConst *argv) {
     auto *s = &context;
     auto *c = context.js;
@@ -647,6 +733,9 @@ JSValue HandleWorld(BindingContext &context, const std::string &op, int argc, JS
         return JS_NewString(c, std::to_string(id).c_str());
     }
 
+    if (op == "setPoses")
+        return SetPoses(c, world, arg(1), arg(2));
+
     const EntityId id = ReadEntityId(c, arg(1));
     const auto *definition = world.RuntimeDefinition(id);
     if (op == "valid")
@@ -784,6 +873,7 @@ void RegisterWorldBindings(BindingRegistry &registry) {
                   "transform",
                   "presentedTransform",
                   "setTransform",
+                  "setPoses",
                   "hasTag",
                   "addTag",
                   "removeTag",

@@ -1194,3 +1194,73 @@ metrics.py, visual, visualref, separate, input files and profiles.
 The installed SDK also completed the original Impact.sh drive on the
 fallback path, matching all 450 telemetry rows and 29 events. The SDK
 and previous native export were left in place.
+
+## 2026-12-12 — Packed worker pose submission
+
+Judas base fbc3cfc2 and Carnage base 7bf4d60. Both Linux exports used
+the same Release player and generated i32 and f64 kernels. A used 12
+scalar setters per worker. B cached link IDs at setup and submitted the
+same pose buffer once. Both applied all 12 world placements in order.
+SHA-256 identities follow.
+
+```
+player  0c3680b1fabc99208baa90bff880c1d191ed58f41800b1211367ebf4abebe803
+C++     46b0bac1bccc35727f18befe93aa62386a115348a98ed32ab540e3c9329e8466
+scene   79372847e1939703dffe0997302b98d05af9778f1e350ee5f174582d91284500
+A JS    fc6b7d484b3015bde7b6e7159e52303b0e064abc38f8af37e0c508ccf480de85
+B JS    1ef2b17561d8051452c0ef36222b014c1106ea99500b698e7c0b2904d1139079
+```
+
+Ryzen 5 5600, GTX 970, 580.196.07, X11 Vulkan, 1920×1080 uncapped
+with VSync off. ImpactTank with proxy shadows, garage 10–12, prev
+16–18, select 22–24, throttle 100–420 and shot 210–218. Fixed 60 Hz
+diagnostics ended at frame 270 with throttle held. In A B B A A B order
+each replay matched 271 telemetry rows and 26 events. Profile frames
+154–271 matched across 118 steps including contacts, CCD, geometry
+and zero discarded time. Each run posed 146 workers over 93 ticks.
+Depth 4, script attribution off. Script timers covered input preparation
+through generated math and then through the last write, excluding setup
+and counter emission.
+
+Mean per worker fell from 53.751 to 32.413 µs including math and
+conversion. Input and math took 2.562 and 2.682 µs respectively.
+Pooled tick times in µs include ticks without animation.
+
+| Scope | Mean | p50 | p95 | p99 | Max |
+|---|---:|---:|---:|---:|---:|
+| A poses | 66.51 | 56.32 | 154.27 | 161.76 | 176.54 |
+| B poses | 40.11 | 32.66 | 92.05 | 103.53 | 142.76 |
+| A fixedUpdate | 381.49 | 359.31 | 464.02 | 484.47 | 2019.91 |
+| B fixedUpdate | 370.92 | 338.23 | 551.12 | 643.55 | 1999.45 |
+| A simulation | 1857.74 | 1986.84 | 3902.86 | 4875.11 | 9461.20 |
+| B simulation | 1883.06 | 2004.55 | 3844.77 | 4877.70 | 9409.54 |
+
+Unprofiled PlayVulkan.sh natural-clock intervals 120–448, milliseconds.
+Loading excluded. No interval exceeded 16.67 ms. Lean logs lack discard
+counters and step counts vary. Release frame and interval appear together.
+
+| Run | p50 | p95 | p99 | Max | Release | Steps | RSS KiB |
+|---|---:|---:|---:|---:|---|---:|---:|
+| A1 | 8.836 | 10.736 | 14.388 | 15.612 | 211 / 12.161 | 181 | 1181760 |
+| B1 | 8.853 | 9.904 | 10.287 | 12.167 | 210 / 12.167 | 178 | 1193712 |
+| B2 | 8.891 | 9.939 | 10.322 | 12.109 | 211 / 12.109 | 178 | 1193460 |
+| A2 | 8.794 | 9.941 | 10.448 | 11.921 | 210 / 11.921 | 177 | 1203360 |
+
+All three B runs reduced pose cost. B2 in the profiled series had a
+slower overall script update. Pooled script p99 rose and the frame
+medians still missed 8.33 ms. These runs support the local saving only.
+
+The 450-frame fixed replay matched all telemetry, 29 events and seven
+PNG captures at 165, 209, 210, 235, 259, 350 and 440. Vulkan reported
+device loss on the first creation attempt for the B visual capture and
+succeeded on retry. No timing run logged that warning.
+
+Separate instrumented project runs read back position, quaternion and
+scale after each submission. All 7,116 transforms matched across 593
+native pose calls per drive. The installed SDK ran Impact.sh via the
+scalar fallback and matched 450 telemetry rows and 29 events.
+Script checks passed 91/91 with and without the compiled module,
+binding registry 20/20 and static API checks passed. Local evidence
+is under build/carnage23/poses including metrics.py, readback.py,
+hashes, inputs, profiles and screenshots. Automated Linux validation
+only. Other platforms and human testing remain open.

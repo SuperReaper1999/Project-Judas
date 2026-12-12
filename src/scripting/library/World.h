@@ -16,6 +16,7 @@ export const signals = {
     }
 };
 export const world = {
+    setPoses: (ids, packed) => call("setPoses", ids, packed),
     entity,
     queryTags: (required = [], excluded = []) => call("queryTags", required, excluded).map(entity),
     spawnPrefab: (asset, transform = {}, options = {}) => entity(call("spawn", asset, transform, options))

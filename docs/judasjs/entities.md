@@ -54,6 +54,7 @@ operations remain callable while disabled, although physics participation stops.
 | Member | Arguments / result |
 |---|---|
 | `entity(id)` | Alias above. |
+| `setPoses(ids, packed)` | Apply world positions and rotations in order from a Float64Array. See [packed poses](#packed-poses). |
 | `queryTags(required=[], excluded=[])` | All required, no excluded project tags; sorted live Entity wrappers. Unknown tags throw. |
 | `spawnPrefab(assetID, transform)` | Partial placement defaults to identity; normal hierarchy/components, independent runtime IDs. Returns root Entity or throws; no half-valid success. |
 | `overlap(min,max,filter={})`, `sweepCapsule(...)` | Read-only existing queries; [physics reference](physics.md). |
@@ -73,6 +74,32 @@ set render masks or replace collider layers/masks on ordinary bodies. Character
 query configuration is an explicitly exposed exception, not a global setter API.
 An entity without a rigid body reports collision layer 0/mask "0"; this does not
 create a collider or describe its CharacterMotor query settings.
+
+### Packed poses
+
+Use `world.setPoses(ids, packed)` to submit several transforms together.
+Pass up to 256 entity ID strings and a separate Float64Array view of
+exactly seven doubles per ID, in **x, y, z, qw, qx, qy, qz** order. The
+quaternion's scalar component comes first. A subarray may start at a
+nonzero offset. Shared buffers are unsupported.
+
+```js
+const ids = [left.id, right.id];
+const poses = new Float64Array([
+    -1, 2, 3,  1, 0, 0, 0,
+     1, 2, 3,  1, 0, 0, 0
+]);
+world.setPoses(ids, poses);
+```
+
+Reuse the IDs and pose buffer across ticks. The call returns `true` on
+success, including an empty batch. It validates the format, component
+ranges and quaternion lengths before writing. Each pose then uses the
+same placement rules as assigning `entity.transform = {position, rotation}`,
+including normalization, existing scale, hierarchy and body effects.
+IDs may repeat. If a stale entity or a placement restriction rejects a
+record, earlier writes remain applied and later records are skipped.
+Use scalar writes when game logic needs to run between placements.
 
 ## rigid-body properties
 

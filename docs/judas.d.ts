@@ -523,6 +523,7 @@ declare module "judas" {
     readonly contributors:ReadonlyArray<{entityId:string;potential:Vec3;visible:Vec3;occlusionKnown:boolean;occluded:boolean}>;
   }
   export const world: {
+    setPoses(ids: EntityId[], packed: Float64Array): boolean;
     /** Absolute binary64 origin; all ordinary transform/query positions remain local. */
     readonly origin:Vec3;
     readonly originState:OriginState;

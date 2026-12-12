@@ -2160,6 +2160,11 @@
       "maximum": 1
     },
     {
+      "symbol": "world.setPoses",
+      "minimum": 2,
+      "maximum": 2
+    },
+    {
       "symbol": "world.setView",
       "minimum": 1,
       "maximum": 3
@@ -7936,6 +7941,17 @@
       "reference": "docs/judasjs/materials.md"
     },
     {
+      "symbol": "world.setPoses",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "setPoses"
+      ],
+      "type": "docs/judas.d.ts:world.setPoses",
+      "reference": "docs/judasjs/entities.md"
+    },
+    {
       "symbol": "world.setView",
       "kinds": [
         "call"
@@ -8305,6 +8321,7 @@
     "sessionSet",
     "setAngularVelocity",
     "setPointerCapture",
+    "setPoses",
     "setTiltEnabled",
     "setTransform",
     "setVelocity",

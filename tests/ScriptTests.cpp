@@ -250,6 +250,32 @@ export default class {
         if (!physics.makeDynamic(['11','8','11']) || world.entity('11').motionType !== 'dynamic' ||
             world.entity('8').motionType !== 'dynamic')
             throw Error('batch promotion failed');
+        const target = world.entity('9');
+        const view = new Float64Array(16).subarray(1, 15);
+        view.set([30,1,2,1,0,0,0, 32,2,3,0,0,2,0]);
+        const rejectsPose = (ids, data) => {
+            try { world.setPoses(ids, data); } catch (e) { return true; }
+            return false;
+        };
+        const before = target.transform;
+        target.transform = {scale:{x:1.5, y:1.5, z:1.5}};
+        if (!world.setPoses([], new Float64Array()) ||
+            !rejectsPose(['9'], view) || !rejectsPose(['9'], new Float32Array(7)) ||
+            !rejectsPose(Array(257).fill('9'), new Float64Array(257*7)) ||
+            !rejectsPose(['9', null], view))
+            throw Error('packed pose input contract');
+        for (const bad of [NaN, Infinity, 1e21, 0]) {
+            view[12] = bad;
+            if (!rejectsPose(['9','9'], view) || target.transform.position.x !== before.position.x)
+                throw Error('invalid pose data must fail before writes');
+        }
+        view[12] = 2;
+        if (!world.setPoses(['9','9'], view) || target.transform.position.x !== 32 ||
+            target.transform.rotation.y !== 1 || target.transform.scale.x !== 1.5)
+            throw Error('packed pose order, offset, normalization or scale');
+        if (!rejectsPose(['9','9999'], view) || target.transform.position.x !== 30)
+            throw Error('stale ID must retain the successful prefix');
+        target.transform = before;
     }
     update() {
         const invalid = ['2x', '2\0', '18446744073709551616', ''].every(id => !world.entity(id)?.valid);

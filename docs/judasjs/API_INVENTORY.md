@@ -544,6 +544,7 @@ Native dispatcher operations are implementation details, not additional JS APIs.
 | `world.requestOrigin` | `worldOriginRequest` | [declaration](../judas.d.ts) | [reference](planetary-terrain.md) |
 | `world.resetAppearance` | `appearanceReset` | [declaration](../judas.d.ts) | [reference](materials.md) |
 | `world.setAppearance` | `appearanceSet` | [declaration](../judas.d.ts) | [reference](materials.md) |
+| `world.setPoses` | `setPoses` | [declaration](../judas.d.ts) | [reference](entities.md) |
 | `world.setView` | `setView` | [declaration](../judas.d.ts) | [reference](effects-camera.md) |
 | `world.spawnPrefab` | `spawn` | [declaration](../judas.d.ts) | [reference](entities.md) |
 | `world.toAbsolute` | `worldAbsolute` | [declaration](../judas.d.ts) | [reference](planetary-terrain.md) |
