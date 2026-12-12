@@ -358,6 +358,7 @@ public:
     struct MetadataWork {uint64_t lookups=0,indexRebuilds=0,definitionsCopied=0,scriptSlotsCopied=0,touchBodyResolutions=0;};
     MetadataWork MetadataStats()const{return m_metadataWork;}
     std::vector<SceneObject> ScriptObjects(bool scriptedOnly=false) const;
+    std::vector<EntityId> ScriptChildren(EntityId parent) const;
     // Internal callback snapshots contain only slot metadata; full definitions
     // remain available to explicit world enumeration. Keys freeze authored order.
     std::vector<SceneObject> ScriptSlots() const;

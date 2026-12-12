@@ -7,7 +7,7 @@
 #include "../PerformanceProfiler.h"
 #include "../SceneFingerprint.h"
 #include "../../third_party/nlohmann/json.hpp"
-#include "NativeFixed.h"
+#include "NativeEntities.h"
 #include <fstream>
 #include <filesystem>
 #include <set>
@@ -179,17 +179,47 @@ static double readAction(const void *context, JudasFixed::InputRead op, std::str
            op == InputRead::pressed ? action.pressed : action.released;
 }
 
-static JudasFixed::Vector entityVelocity(void *context, uint64_t id) {
-    auto &world = *static_cast<RuntimeWorld *>(context);
-    const auto handle = world.RuntimeBody(id);
-    if (!handle.IsValid()) throw JudasFixed::Retry{};
-    const auto v = world.Physics().GetLinearVelocity(handle);
-    return {v.x, v.y, v.z};
+namespace {
+class FixedQueries final : public JudasFixed::EntityQueries {
+    RuntimeWorld &world;
+  public:
+    explicit FixedQueries(RuntimeWorld &w) : world(w) {}
+    bool exists(uint64_t id) const override { return world.RuntimeDefinition(id) != nullptr; }
+    std::vector<uint64_t> children(uint64_t id) const override { return world.ScriptChildren(id); }
+    bool has(uint64_t id, JudasFixed::Component c) const override {
+        if (!exists(id)) return false;
+        return c == JudasFixed::Component::wheel ? world.RuntimeWheel(id) != nullptr
+                                               : world.RuntimePowertrain(id) != nullptr;
+    }
+    JudasFixed::Vector mount(uint64_t id) const override {
+        const auto *wheel = world.RuntimeWheel(id);
+        if (!wheel) throw JudasFixed::Retry{};
+        const auto &v = wheel->settings.mount;
+        return {v.x, v.y, v.z};
+    }
+    JudasFixed::Vector velocity(uint64_t id) const override {
+        const auto handle = world.RuntimeBody(id);
+        auto &physics = world.Physics();
+        if (!handle.IsValid() || !(physics.IsDynamicBody(handle) || physics.IsKinematicBody(handle)))
+            throw JudasFixed::Retry{};
+        const auto v = physics.GetLinearVelocity(handle);
+        return {v.x, v.y, v.z};
+    }
+    JudasFixed::RigidTransform transform(uint64_t id) const override {
+        const auto *def = world.RuntimeDefinition(id);
+        if (!def) throw JudasFixed::Retry{};
+        const auto pose = world.PresentedTransform(*def, 1);
+        const auto &v = pose.position;
+        const auto &q = pose.rotation;
+        return {{v.x, v.y, v.z}, {q.w, q.x, q.y, q.z}};
+    }
+};
 }
 
 void ScriptSystem::Fixed(const InputSystem *input, float dt) {
     JUDAS_PROFILE_SCOPE("Native standalone fixedUpdate");
     m->CheckThread();
+    const FixedQueries queries(*m->world);
     for (auto key : m->order) {
         auto found = m->standalone.find(key);
         if (found == m->standalone.end()) continue;
@@ -211,7 +241,7 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
         // Publish shared writes only after the complete callback succeeds.
         auto staged = m->shared;
         const JudasFixed::Motion motion{{p.x, p.y, p.z}, {v.x, v.y, v.z},
-                                       input, readAction, &staged, m->world, entityVelocity};
+                                       input, readAction, &staged, &queries, id};
         if (!machine.tick(dt, p.x, p.z, speed, &target, &motion))
             throw std::runtime_error("native-only: fixed step requested fallback");
         m->shared.swap(staged);

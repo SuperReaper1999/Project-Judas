@@ -1,6 +1,6 @@
 // Export a deliberately closed numeric subset. Never splice
 // user identifiers, literals, comments or expression text into C++ tokens.
-import {lowerMath} from './native_math.mjs';
+import {lowerMath, entityOperation} from './native_math.mjs';
 import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import path from 'node:path';
@@ -138,6 +138,45 @@ function compile(fn, fp, id, layout = null, helperName = '') {
     }
     function mathValue(e, scope, initializer = false) {
         if (!layout) return null;
+        if (ts.isCallExpression(e) && !e.questionDotToken && ts.isPropertyAccessExpression(e.expression) &&
+            !e.expression.questionDotToken && e.expression.name.text === 'entity' &&
+            ts.isIdentifier(e.expression.expression) && layout.imports.get(e.expression.expression.text)?.world) {
+            location = e;
+            if (e.arguments.length === 1) {
+                const ref = dataRef(e.arguments[0], scope);
+                if (ref) return {type:'EntityRef',id:'entityRef(motion, ' + ref + '.entityId())'};
+            }
+            requireForm(e.arguments.length === 1 && ts.isStringLiteral(e.arguments[0]) &&
+                /^[1-9][0-9]{0,19}$/.test(e.arguments[0].text) && BigInt(e.arguments[0].text) <= 0xffffffffffffffffn,
+                'world.entity requires a literal ID or a string ID from module data');
+            return {type:'EntityRef', id:'entityRef(motion, ' + e.arguments[0].text + 'ULL)'};
+        }
+        if (ts.isPropertyAccessExpression(e) && !e.questionDotToken && e.name.text === 'mount') {
+            const settings = e.expression;
+            if (ts.isPropertyAccessExpression(settings) && !settings.questionDotToken &&
+                settings.name.text === 'settings' && ts.isPropertyAccessExpression(settings.expression) &&
+                !settings.expression.questionDotToken && settings.expression.name.text === 'wheel') {
+                const entity = mathValue(settings.expression.expression, scope);
+                if (entity?.type === 'EntityRef') return {type:'Vector',id:entity.id + '.mount()'};
+            }
+        }
+        const query = entityOperation(ts, e, arg => {
+            const data = mathValue(arg, scope);
+            return data && {type:data.type, text:data.id};
+        }, (node, ok, message) => { location = node; requireForm(ok,message); });
+        if (query) return {type:query.type, id:query.text};
+        if (ts.isElementAccessExpression(e) && !e.questionDotToken) {
+            const list = mathValue(e.expression, scope);
+            if (list?.type === 'EntityList')
+                return {type:'EntityRef', id:list.id + '.at(' + value(e.argumentExpression,scope) + ')'};
+        }
+        if (ts.isCallExpression(e) && !e.questionDotToken && ts.isIdentifier(e.expression) &&
+            e.expression.text === 'Number' && !scope.has('Number') && !layout.imports.has('Number') &&
+            e.arguments.length === 1 && ts.isPropertyAccessExpression(e.arguments[0]) &&
+            !e.arguments[0].questionDotToken && e.arguments[0].name.text === 'id') {
+            const entity = mathValue(e.arguments[0].expression,scope);
+            if (entity?.type === 'EntityRef') return {type:'double',id:'double(' + entity.id + '.id)'};
+        }
         if (ts.isIdentifier(e)) {
             const entry = scope.get(e.text) || layout.imports.get(e.text);
             if (entry?.math && !entry.args) return entry;
@@ -152,6 +191,8 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                 'wrong math helper arity');
             const args = e.arguments.map((a, i) => {
                 const expected = target.args[i];
+                if (expected === 'EntityRef' && member(a, layout.entity))
+                    return 'entityRef(motion, motion.owner)';
                 if (expected === 'double') return value(a, scope);
                 if (expected === 'bool') {
                     if (a.kind === K.TrueKeyword || a.kind === K.FalseKeyword) return String(a.kind === K.TrueKeyword);
@@ -176,6 +217,12 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             const base = mathValue(e.expression, scope);
             if (base) {
                 location = e;
+                if (base.type === 'EntityList' && e.name.text === 'length')
+                    return {type:'double',id:base.id + '.size()'};
+                if (base.type === 'EntityRef' && e.name.text === 'velocity')
+                    return {type:'Vector',id:base.id + '.velocity()'};
+                if (base.type === 'EntityRef' && e.name.text === 'children')
+                    return {type:'EntityList',id:base.id + '.children()'};
                 if (base.keys) {
                     const index = base.keys.indexOf(e.name.text);
                     requireForm(index >= 0, 'unknown numeric helper result field ' + e.name.text);
@@ -204,20 +251,6 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             location = e;
             requireForm(math.type === 'double', 'expected scalar math result');
             return math.id;
-        }
-        if (layout && ts.isPropertyAccessExpression(e) && !e.questionDotToken &&
-            ['x','y','z'].includes(e.name.text) && ts.isPropertyAccessExpression(e.expression) &&
-            !e.expression.questionDotToken && e.expression.name.text === 'velocity') {
-            const call = e.expression.expression;
-            if (ts.isCallExpression(call) && !call.questionDotToken && ts.isPropertyAccessExpression(call.expression) &&
-                !call.expression.questionDotToken && call.expression.name.text === 'entity' &&
-                ts.isIdentifier(call.expression.expression) && layout.imports.get(call.expression.expression.text)?.world) {
-                location = call;
-                requireForm(call.arguments.length === 1 && ts.isStringLiteral(call.arguments[0]) &&
-                    /^[1-9][0-9]{0,19}$/.test(call.arguments[0].text) && BigInt(call.arguments[0].text) <= 0xffffffffffffffffn,
-                    'world.entity velocity requires a literal entity ID');
-                return 'motion.entityVelocity(' + call.arguments[0].text + 'ULL).' + e.name.text;
-            }
         }
         const action = inputCall(e, false);
         if (action) return action;
@@ -297,6 +330,11 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         throw new Unsupported('expression outside numeric subset');
     }
     function condition(e, scope) {
+        if (layout && ts.isPropertyAccessExpression(e) && !e.questionDotToken &&
+            ['wheel','powertrain'].includes(e.name.text)) {
+            const base = mathValue(e.expression, scope);
+            if (base?.type === 'EntityRef') return base.id + '.has(Component::' + e.name.text + ')';
+        }
         const action = inputCall(e, true);
         if (action) return '(' + action + ' != 0)';
         location = e;

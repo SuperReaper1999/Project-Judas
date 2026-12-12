@@ -10,3 +10,5 @@ export const profiles = [
 ];
 
 export const controls = {lane: 0};
+
+export const rig = {wheels: ['4021']};

@@ -3,7 +3,7 @@
 A Linux export proof using an ordinary class based on Carnage's delivery
 controller (game commit 716a31b). A parcel launches six metres off-centre.
 Its fixed controller steers toward the centreline, passes the orange checkpoint and stops at the green dock under physics.
-The scene has four slots and six registered scripts. Delivery steers
+The scene has four slots and seven registered scripts. Delivery steers
 the parcel. Guide steers a blue beacon toward the checkpoint at x = −2.5,
 z = −21. Both import the same function from `steering.js`, with Guide
 using a local alias. Guide searches the read-only stops and profiles
@@ -70,7 +70,7 @@ before building an ordinary player in the same tree.
 
 ## Recorded Linux run
 
-Engine base 89e2062c, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
+Engine base f6838244, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
 The launcher used the same PlayVulkan.sh as Carnage with the delivery
 package installed beside it. All four processes reported zero JSON
 contexts. The gate latched at tick 62.
@@ -78,6 +78,17 @@ The save retained steering tick 86, offset 0.45648366212844849, elapsed 1.433333
 flag. Reload restored the parcel at z = −25.199890. At tick 232 the
 parcel had stopped at z = −54 and the completion flag latched with the
 timer frozen at 3.8666668683290482. Scene reload cleared progress.
+
+Guide briefly uses vertical velocity to report the remote chassis queries.
+The exported wheelsOf, rotate and vehicleForwardSpeed functions match
+Carnage's vehicle-driver.js. Of five children, four have wheels, including
+one disabled wheel. The original QuickJS player and both rebuilt players
+agreed on the first eight rows, covering IDs 4012, 4014, 4017, 4018 in
+order, four wheels, zero children on a linked-only chassis, minimum mount
+Z −1.25 and forward speed 2 m/s. Only the rebuilt pair covered the added
+direct mount read (−2) and unfiltered count (5). The exporter rejected the
+older player's revision for that repeat. Breakwater uses explicit fleet
+IDs for its linked wheels. This fixture does not run the complete driver.
 
 The first tick set lateral speed to −0.9. At save the parcel was still
 steering with x = 0.439157 and lateral speed −1.039599. The dock
@@ -100,7 +111,7 @@ exporter in `MIXED_BUILD`, the printed native evidence directory in
 python3 tools/workspace_storage.py run -- python3 "$P/Tests/compare_mixed.py" "$MIXED_BUILD" "$RUN" "$LAUNCHER" "$SCRATCH"
 ```
 
-The Release player is 67,901,352 bytes. Its
+The Release player is 67,907,144 bytes. Its
 `judas-native.map` includes these adjacent inputs (excerpt).
 
 ```text
@@ -129,16 +140,17 @@ seven screenshots, with its fixed instance enabled and disabled.
 
 | Identity | SHA-256 |
 |---|---|
-| Native player | de64ff1c4b111105e341e94ae4f64d78115b38965527b3b6006d821f781570b3 |
+| Native player | 0f91d628e6af62ebce7daabe1dc9d5fc2a7a3ee9a440cd5986d7dc31c68a0770 |
 | Delivery | 28bed5339244f9b8267137d881805fbd964588294ba7d36c2b9453497b56346b |
-| Scene | 9433f2042cb7f9bb841ea53b14b8cb44606879b0dd173af9ffb18938cb433ca4 |
-| Guide | ac439e534c95fd492335d9584c702938a888068ee4b61fab5950b2cc15c31bbf |
+| Scene | 2cc5d56a6300eff9872297ac180e704de02f18ce1d372cf08a6d3e14e3ed934b |
+| Guide | 51752ee3d7db953ba1e5e6f5d218a1c28cd1a5a90d8d9b55deddfd9f887d6b31 |
 | Contact | 70fa266ee608cbfc0d1c90ac3150ae6329da461b095b2c90a1e6828e21f20f34 |
-| Route | b75b851a7ac77b32c89e20dc9a2a2361677548cab34de1c742003546d9ca9fc9 |
+| Route | d6d4bc609baf0ac5da209f68999ff76e6c1655a8dac9955b974d33fac60f756d |
 | Steering | 317fe06ea7c13c4db017c25de15bc8fe0c35c7969e953146c9c5e198c956ae29 |
 | Vectors | 514e68406358bb110c624774763a162ee5cb38c8819b9476d7da9e7a859df90c |
-| Mixed player | c9ba96b5e4d9f44620c2db8b782f05a1d8f9bd2cac52e05cf54d4d60edfe3813 |
+| Axles | dcb29978ee51aeeeca80e9c86064cef306c70f6e8315863954a5c53b5ecac2dc |
+| Mixed player | 701ee8d0a6eafa55a1c7f906b146c5798b67e4dea891ade462d123eb3f3fe11d |
 
-Local evidence lives under build/carnage23/buffers/delivery-ms1zkdti
+Local evidence lives under build/carnage23/wheels/delivery-235poj26
 with the link audit and mixed controls in its parent directory. This is a
 fixed-clock lifecycle check. No frame-rate or human qualification is implied.

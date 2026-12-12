@@ -79,6 +79,22 @@ int main() {
     fs.writeFileSync(guide, original.replace("world.entity('4003')", 'world.entity(dt)'));
     assert.throws(compile, /guide\.js:\d+:\d+: native-only: world.entity/);
     fs.writeFileSync(guide, original);
+    const axles = path.join(assets, 'axles.js');
+    const wheelSource = fs.readFileSync(axles, 'utf8');
+    for (const predicate of ['child=>other.wheel', 'child=>child.wheel.enabled',
+        'child=>child.unknown', 'child=>{return child.wheel;}', 'async child=>child.wheel']) {
+        fs.writeFileSync(axles, wheelSource.replace('child=>child.wheel',predicate));
+        assert.throws(compile, /axles\.js:\d+:\d+: native-only:/);
+    }
+    fs.writeFileSync(axles, wheelSource);
+    for (const [from,to] of [['wheel?.settings','wheel.settings'],['??Infinity','??0'],
+        ["world.entity('4010')", "world.entity('18446744073709551616')"]]) {
+        assert.ok(original.includes(from));
+        fs.writeFileSync(guide, original.replace(from,to));
+        assert.throws(compile, /guide\.js:\d+:\d+: native-only:/);
+    }
+    fs.writeFileSync(guide, original);
+    console.log('PASS strict child predicates, mount queries and invalid entity IDs');
     const contact = path.join(assets, 'contact.js');
     const source = fs.readFileSync(contact, 'utf8');
     for (const [from, to] of [

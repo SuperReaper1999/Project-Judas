@@ -27,6 +27,15 @@ std::vector<SceneObject> RuntimeWorld::ScriptObjects(bool scriptedOnly) const {
     else {result.reserve(m_scriptDefinitions.size());for(const auto& [id,definition]:m_scriptDefinitions)if(RuntimeDefinition(id)){result.push_back(definition);++m_metadataWork.definitionsCopied;}}
     return result;
 }
+// Match ScriptObjects order without copying every scene definition.
+// Wheel chassis references and descendant links are not parent links.
+std::vector<EntityId> RuntimeWorld::ScriptChildren(EntityId parent) const {
+    std::vector<EntityId> children;
+    for (const auto &[id, definition] : m_scriptDefinitions)
+        if (definition.parent == parent && RuntimeDefinition(id))
+            children.push_back(id);
+    return children;
+}
 std::vector<SceneObject> RuntimeWorld::ScriptSlots() const {
     std::vector<SceneObject> result;result.reserve(m_scriptOwners.size());
     for(auto id:m_scriptOwners)if(const auto* d=RuntimeDefinition(id)){

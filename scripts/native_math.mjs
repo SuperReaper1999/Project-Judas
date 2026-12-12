@@ -1,3 +1,51 @@
+// The list remains ordered and the predicate is a component existence read.
+// Arbitrary callbacks and side effects must stay outside this lowering.
+export function entityOperation(ts, e, resolve, check) {
+    if (!ts.isCallExpression(e) || e.questionDotToken || !ts.isPropertyAccessExpression(e.expression) ||
+        e.expression.questionDotToken) return null;
+    const op = e.expression.name.text;
+    function callback(call) {
+        const fn = call.arguments[0];
+        check(call, call.arguments.length === 1 && ts.isArrowFunction(fn) && !fn.modifiers &&
+            fn.parameters.length === 1 && ts.isIdentifier(fn.parameters[0].name) &&
+            !fn.parameters[0].initializer && !fn.parameters[0].dotDotDotToken,
+            'expected one simple entity predicate');
+        return [fn.parameters[0].name.text,fn.body];
+    }
+    if (op === 'filter') {
+        const list = resolve(e.expression.expression);
+        check(e, list?.type === 'EntityList', 'filter requires an entity list');
+        const [name, pred] = callback(e);
+        const neg = ts.isPrefixUnaryExpression(pred) && pred.operator === ts.SyntaxKind.ExclamationToken;
+        const prop = neg ? pred.operand : pred;
+        check(prop, ts.isPropertyAccessExpression(prop) && !prop.questionDotToken &&
+            ts.isIdentifier(prop.expression) && prop.expression.text === name &&
+            ['wheel','powertrain'].includes(prop.name.text), 'expected wheel or powertrain component predicate');
+        return {type:'EntityList', text:list.text + '.filter(Component::' + prop.name.text + ', ' + !neg + ')'};
+    }
+    if (op !== 'min' || !ts.isIdentifier(e.expression.expression) || e.expression.expression.text !== 'Math' ||
+        e.arguments.length !== 1 || !ts.isSpreadElement(e.arguments[0])) return null;
+    const map = e.arguments[0].expression;
+    check(map, ts.isCallExpression(map) && !map.questionDotToken && ts.isPropertyAccessExpression(map.expression) &&
+        !map.expression.questionDotToken && map.expression.name.text === 'map', 'expected spread of wheel mounts');
+    const list = resolve(map.expression.expression);
+    check(map, list?.type === 'EntityList', 'expected wheel entity list');
+    const [name, body] = callback(map);
+    check(body, ts.isBinaryExpression(body) && body.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken &&
+        ts.isIdentifier(body.right) && body.right.text === 'Infinity' && name !== 'Infinity',
+        'expected optional wheel mount with Infinity fallback');
+    let n = body.left;
+    const axis = ts.isPropertyAccessExpression(n) && n.name.text;
+    check(n, ['x','y','z'].includes(axis), 'expected wheel mount component');
+    for (const field of [axis,'mount','settings','wheel']) {
+        check(n, ts.isPropertyAccessExpression(n) && n.name.text === field &&
+            !!n.questionDotToken === (field === 'settings'), 'expected wheel?.settings.mount component');
+        n = n.expression;
+    }
+    check(n, ts.isIdentifier(n) && n.text === name, 'expected mapped wheel entity');
+    return {type:'double', text:list.text + '.minimumMount(&Vector::' + axis + ')'};
+}
+
 // Closed, pure module helpers. Infer monomorphic signatures from the uses
 // of each argument. Emit callees before callers, rejecting dependency cycles.
 export function lowerMath(ts, declarations, output, check, numberLiteral, stringView, local) {
@@ -88,6 +136,11 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
             }
             if (ts.isPropertyAccessExpression(e) && !e.questionDotToken) {
                 const base = expr(e.expression), field = e.name.text;
+                if (['children','transform','velocity'].includes(field)) {
+                    expect(e, base, 'EntityRef');
+                    const kind = {children:'EntityList', transform:'RigidTransform', velocity:'Vector'}[field];
+                    return value(kind, base.text + '.' + field + '()');
+                }
                 if (base.field) {
                     check(e, base.field === field, 'only one mutable numeric field per parameter');
                     return scalar(base.text);
@@ -96,7 +149,9 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                     expect(e, base, 'RigidTransform');
                     return value(field === 'rotation' ? 'Quaternion' : 'Vector', base.text + '.' + field);
                 }
-                check(e, ['x','y','z','w'].includes(field), 'unknown math component');
+                if (field === 'powertrain' || field === 'wheel')
+                    check(e, false, 'unsupported component handle ' + field + ' in helper');
+                check(e, ['x','y','z','w'].includes(field), 'unknown math component ' + field);
                 expect(e, base, field === 'w' ? 'Quaternion' : 'Vector');
                 return scalar(base.text + '.' + field);
             }
@@ -127,6 +182,8 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                 return value(type, type + '{' + axes.map(a => components.get(a)).join(',') + '}');
             }
             if (ts.isCallExpression(e) && !e.questionDotToken) {
+                const query = entityOperation(ts, e, expr, check);
+                if (query) return query;
                 const f = e.expression;
                 if (ts.isIdentifier(f) && !scope.has(f.text)) {
                     const target = resolve(f.text, e);

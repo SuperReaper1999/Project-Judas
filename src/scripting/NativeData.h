@@ -1,6 +1,6 @@
 #pragma once
 #include "NativeFixed.h"
-#include "NativeMath.h"
+#include "NativeEntities.h"
 
 namespace JudasFixed {
 // A module owns one immutable table per exported literal. Immediate children
@@ -34,6 +34,15 @@ class DataRef {
         const auto &target = field(key).node();
         if (!shared || target.kind != DataKind::Number) throw Retry{};
         (*shared)[&target] = finiteValue(value);
+    }
+    uint64_t entityId() const {
+        const auto &n = node();
+        if (n.kind != DataKind::String || n.text.empty() || n.text.front() == '0') throw Retry{};
+        uint64_t id = 0;
+        const auto end = n.text.data() + n.text.size();
+        const auto parsed = std::from_chars(n.text.data(), end, id);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || !id) throw Retry{};
+        return id;
     }
     double number() const {
         if (node().kind != DataKind::Number) throw Retry{};

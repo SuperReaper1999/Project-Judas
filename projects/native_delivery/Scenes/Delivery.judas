@@ -231,3 +231,164 @@ object 4005 "Rebound parcel"
   rotation 1 0 0 0
   scale 1 1 1
 end
+
+object 4010 "Axle query chassis"
+  body dynamic box
+  body.half-extents 1 1 1
+  body.radius .5
+  body.mass 100
+  body.friction 0
+  body.restitution 0
+  body.initial-velocity -2 0 -1
+  body.managed false
+  body.compound-count 0
+  position 30 0 10
+  rotation .70710678 0 .70710678 0
+  scale 1 1 1
+end
+
+object 4020 "Axle query chassis"
+  body dynamic box
+  body.half-extents 1 1 1
+  body.radius .5
+  body.mass 100
+  body.friction 0
+  body.restitution 0
+  body.initial-velocity -2 0 -1
+  body.managed false
+  body.compound-count 0
+  position 40 0 10
+  rotation .70710678 0 .70710678 0
+  scale 1 1 1
+end
+
+object 4018 "Query wheel"
+  parent 4010
+  wheel.enabled true
+  wheel.chassis 4010
+  wheel.mount 0.9 -0.1 1
+  wheel.orientation 1 0 0 0
+  wheel.radius 0.35
+  wheel.width .24
+  wheel.minLength .08
+  wheel.restLength .4
+  wheel.maxLength .7
+  wheel.springStiffness 15328.125
+  wheel.damping 2491.5638914143865
+  wheel.spinInertia 0.48999999999999994
+  wheel.friction 1.05
+  wheel.rollingResistance .015
+  wheel.collisionLayer 0
+  wheel.collisionMask 18446744073709551615
+  wheel.requiredTags 0
+  wheel.excludedTags 0
+  position 0.9 -0.5 1
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 4012 "Query wheel"
+  parent 4010
+  wheel.enabled false
+  wheel.chassis 4010
+  wheel.mount -0.9 -0.1 -1.25
+  wheel.orientation 1 0 0 0
+  wheel.radius 0.35
+  wheel.width .24
+  wheel.minLength .08
+  wheel.restLength .4
+  wheel.maxLength .7
+  wheel.springStiffness 15328.125
+  wheel.damping 2491.5638914143865
+  wheel.spinInertia 0.48999999999999994
+  wheel.friction 1.05
+  wheel.rollingResistance .015
+  wheel.collisionLayer 0
+  wheel.collisionMask 18446744073709551615
+  wheel.requiredTags 0
+  wheel.excludedTags 0
+  position -0.9 -0.5 -1.25
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 4017 "Query wheel"
+  parent 4010
+  wheel.enabled true
+  wheel.chassis 4010
+  wheel.mount -0.9 -0.1 1
+  wheel.orientation 1 0 0 0
+  wheel.radius 0.35
+  wheel.width .24
+  wheel.minLength .08
+  wheel.restLength .4
+  wheel.maxLength .7
+  wheel.springStiffness 15328.125
+  wheel.damping 2491.5638914143865
+  wheel.spinInertia 0.48999999999999994
+  wheel.friction 1.05
+  wheel.rollingResistance .015
+  wheel.collisionLayer 0
+  wheel.collisionMask 18446744073709551615
+  wheel.requiredTags 0
+  wheel.excludedTags 0
+  position -0.9 -0.5 1
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 4014 "Query wheel"
+  parent 4010
+  wheel.enabled true
+  wheel.chassis 4010
+  wheel.mount 0.9 -0.1 -1
+  wheel.orientation 1 0 0 0
+  wheel.radius 0.35
+  wheel.width .24
+  wheel.minLength .08
+  wheel.restLength .4
+  wheel.maxLength .7
+  wheel.springStiffness 15328.125
+  wheel.damping 2491.5638914143865
+  wheel.spinInertia 0.48999999999999994
+  wheel.friction 1.05
+  wheel.rollingResistance .015
+  wheel.collisionLayer 0
+  wheel.collisionMask 18446744073709551615
+  wheel.requiredTags 0
+  wheel.excludedTags 0
+  position 0.9 -0.5 -1
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 4021 "Query wheel"
+  wheel.enabled true
+  wheel.chassis 4020
+  wheel.mount -0.9 -0.1 -2
+  wheel.orientation 1 0 0 0
+  wheel.radius 0.35
+  wheel.width .24
+  wheel.minLength .08
+  wheel.restLength .4
+  wheel.maxLength .7
+  wheel.springStiffness 15328.125
+  wheel.damping 2491.5638914143865
+  wheel.spinInertia 0.48999999999999994
+  wheel.friction 1.05
+  wheel.rollingResistance .015
+  wheel.collisionLayer 0
+  wheel.collisionMask 18446744073709551615
+  wheel.requiredTags 0
+  wheel.excludedTags 0
+  position -0.9 -0.5 -2
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 4013 "Child without wheel"
+  parent 4010
+  position 0 0 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end

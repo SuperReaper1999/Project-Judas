@@ -832,13 +832,8 @@ JSValue HandleWorld(BindingContext &context, const std::string &op, int argc, JS
     if (op == "parent")
         return JS_NewString(c, std::to_string(definition->parent).c_str());
 
-    if (op == "children") {
-        std::vector<EntityId> result;
-        for (const auto &o : world.ScriptObjects())
-            if (o.parent == id)
-                result.push_back(o.id);
-        return ids(result);
-    }
+    if (op == "children")
+        return ids(world.ScriptChildren(id));
 
     if (op == "destroy") {
         std::string error;

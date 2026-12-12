@@ -1,7 +1,8 @@
+import {wheelsOf, vehicleForwardSpeed} from './axles.js';
 import {V, add, mul, length as distance} from './vectors.js';
 import {walkSupports, resolveVehiclePedals} from './delivery.js';
 import {input, signals, world} from 'judas';
-import {stops, profiles, controls} from './route.js';
+import {stops, profiles, controls, rig} from './route.js';
 import {steer as correct} from './steering.js';
 
 export const properties = {
@@ -30,6 +31,19 @@ export default class Guide {
     }
 
     fixedUpdate(dt) {
+        let chassis = world.entity('4010');
+        let wheels = wheelsOf(chassis);
+        let linked = wheelsOf(world.entity('4020'));
+        let direct = world.entity(rig.wheels[0]);
+        let mount = direct.wheel ? direct.wheel.settings.mount.z : 0;
+        let front = Math.min(...wheels.map(w=>w.wheel?.settings.mount.z??Infinity));
+        let speed = vehicleForwardSpeed(chassis);
+        // Expose each query independently in the harness velocity channel.
+        let tick = this.state.ticks;
+        let probe = tick < 4 ? Number(wheels[tick].id) - 4010 :
+            tick === 4 ? wheels.length : tick === 5 ? linked.length :
+            tick === 6 ? front : tick === 7 ? speed : tick === 8 ? mount :
+            tick === 9 ? chassis.children.length : 0;
         let target = stops.find(s => s.active === true && s.name === 'Checkpoint');
         let profile = profiles.findIndex(p => p.id === target.tuning);
         let gains = profiles[profile].gains;
@@ -58,7 +72,7 @@ export default class Guide {
         let next = add(V(vx, 0, vz), mul(acceleration, dt));
         this.beacon.velocity = {
             x: next.x,
-            y: 0,
+            y: probe,
             z: next.z
         };
     }

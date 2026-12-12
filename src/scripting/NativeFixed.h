@@ -71,17 +71,14 @@ struct Signal {
         return it->second;
     }
 };
+struct EntityQueries;
 struct Motion {
     Vector position, velocity;
     const void *input = nullptr;
     double (*read)(const void *, InputRead, std::string_view) = nullptr;
     ModuleState *shared = nullptr;
-    void *world = nullptr;
-    Vector (*readVelocity)(void *, uint64_t) = nullptr;
-    Vector entityVelocity(uint64_t id) const {
-        if (!readVelocity) throw Retry{};
-        return readVelocity(world, id);
-    }
+    const EntityQueries *entities = nullptr;
+    uint64_t owner = 0;
     double action(InputRead op, std::string_view name) const {
         if (!read) throw Retry{};
         return finiteValue(read(input, op, name));

@@ -330,8 +330,15 @@ restarts. Save durable fields in instance state. Arrays, nested writes,
 new keys and general object methods remain unsupported.
 
 In fixed updates, `world.entity('4003').velocity.z` reads one component
-of a live body's linear velocity. The ID must be a literal positive
-decimal string. Dynamic handles and other world operations remain open.
+of a live body's linear velocity. Entity references accept positive decimal
+IDs from string literals or compiled data. Keep references and child lists
+local to the callback. Both runtimes enumerate live direct children in
+ascending entity ID order. A wheel's chassis link does not imply parenting.
+`chassis.children.filter(child=>child.wheel)` keeps disabled wheels too.
+Filtering supports wheel and powertrain presence or absence with a simple
+arrow predicate. The compiler also supports indexed access, length, rotation,
+velocity, wheel mounts and the optional mount minimum used in axles and
+guide. Arbitrary callbacks and powertrain state and commands remain open.
 
 #### Contact signals
 
@@ -453,9 +460,9 @@ unstripped symbols, then verifies the packaged executable against the build.
    `python3 tools/workspace_storage.py run -- node scripts/compile_judasjs.mjs "$PROJECT" "$B/coverage.json" --coverage "$B/judas_export"`.
    Read the blocked count and first diagnostic per blocked file. A scan
    does not run the project. Strict compilation still rejects unsupported code.
-   Delivery accepts 6/6 scripts. Carnage and Impact each accept 4/6
-   (yard, layout, fleet and contact). The vehicle driver needs child
-   entity enumeration and filtering in wheelsOf. Workshop stops at the
+   Delivery accepts 7/7 scripts. Carnage and Impact each accept 4/6
+   (yard, layout, fleet and contact). The vehicle driver reaches
+   chassis.powertrain at vehicle-driver.js:40:17. Workshop stops at the
    UI service import. The reconstructed Threshold project
    accepts 1/22 (math.js). Shared services, UI and richer mutable objects
    remain open. Run
