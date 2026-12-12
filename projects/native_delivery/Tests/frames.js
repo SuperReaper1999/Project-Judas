@@ -4,16 +4,20 @@ import {input,world} from 'judas';
 export default class {
     constructor({entity}) {
         this.entity = entity;
-        this.state = {frames:0, presses:0, ticks:0, draws:0, seconds:0};
+        this.state = {frames:0, presses:0, ticks:0, draws:0, seconds:0, reverse:false, moving:false};
     }
     update(dt) {
         this.state.frames += 1;
         this.state.seconds += dt;
-        if (input.pressed('jump')) this.state.presses += 1;
+        if (input.pressed('jump')) {
+            this.state.presses += 1;
+            this.state.reverse = !this.state.reverse;
+        }
     }
     fixedUpdate() {
         this.state.ticks += 1;
-        this.entity.velocity = {x:1,y:0,z:0};
+        this.state.moving = this.state.ticks < 100 && !this.state.reverse;
+        this.entity.velocity = {x:this.state.moving ? 1 : -1,y:0,z:0};
     }
     presentationUpdate() {
         this.state.draws += 1;

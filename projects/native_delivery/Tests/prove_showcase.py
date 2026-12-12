@@ -70,6 +70,8 @@ if args.frames:
             require(abs(row[1] - (i+1)*(1+float(dt)) - 100*presses) < 2e-5, f"update {name} {i}: {row}")
             require(row[2] == i + 1 + 100*steps, f"presentation {name} {i}: {row}")
         require(steps == (12 if name == "half" else 48), f"wrong fixed count {steps}")
+        for frame, direction in ((3, 1), (9, -1), (18, 1)):
+            require(data[frame][20] == direction, f"boolean motion {name} frame {frame}")
         require(any(abs(row[0] - row[17]) > .001 for row in data), "expected interpolated camera")
         print(f"PASS {name}: 24 updates and presentations, 2 presses, {steps} fixed steps", flush=True)
     raise SystemExit

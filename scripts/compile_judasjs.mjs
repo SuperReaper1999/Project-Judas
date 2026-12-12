@@ -150,6 +150,8 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             const ref = mathValue(e.expression,scope);
             if (ref?.type === 'EntityRef') return {type:'bool',id:ref.id + '.valid()'};
         }
+        if (layout.booleans.has(statePath(e)))
+            return {type:'bool',id:'(state.get(' + fieldIndex(e) + ') != 0)'};
         if (isSpatial(e)) {
             return spatialCall(ts, e, arg => member(arg,layout.entity)
                 ? {type:'EntityRef',id:'entityRef(motion, motion.owner)'} : mathValue(arg,scope),
@@ -259,7 +261,7 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                     location = a;
                     const prefix = statePath(a);
                     const key = prefix ? prefix + '.' + target.fields[i] : target.fields[i];
-                    requireForm(prefix !== null && layout.fields.has(key),
+                    requireForm(prefix !== null && layout.fields.has(key) && !layout.booleans.has(key),
                         'expected instance state with numeric field ' + target.fields[i]);
                     return 'state.at(' + layout.fields.get(key) + ')';
                 }
@@ -403,6 +405,8 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         throw new Unsupported('expression outside numeric subset');
     }
     function condition(e, scope) {
+        if (layout && (e.kind === K.TrueKeyword || e.kind === K.FalseKeyword)) return String(e.kind === K.TrueKeyword);
+        if (layout && layout.booleans.has(statePath(e))) return mathValue(e,scope).id;
         if (layout && ts.isPrefixUnaryExpression(e) && e.operator === K.ExclamationToken)
             return '!(' + condition(e.operand,scope) + ')';
         if (layout && (ts.isIdentifier(e) || isSpatial(e) ||
@@ -576,6 +580,11 @@ function compile(fn, fp, id, layout = null, helperName = '') {
                 } else if (layout && ts.isBinaryExpression(e) &&
                     [K.EqualsToken,K.PlusEqualsToken,K.MinusEqualsToken,K.AsteriskEqualsToken].includes(e.operatorToken.kind) && statePath(e.left)) {
                     const index = fieldIndex(e.left);
+                    if (layout.booleans.has(statePath(e.left))) {
+                        requireForm(e.operatorToken.kind === K.EqualsToken, 'expected boolean assignment');
+                        lines.push('state.set(' + index + ', ' + condition(e.right,scope) + ' ? 1.0 : 0.0);');
+                        continue;
+                    }
                     const prior = e.operatorToken.kind === K.EqualsToken ? '' :
                         'state.get(' + index + ') ' + (e.operatorToken.kind === K.PlusEqualsToken ? '+' :
                             e.operatorToken.kind === K.MinusEqualsToken ? '-' : '*') + ' ';
@@ -1146,7 +1155,7 @@ function compileReceiver(method, layout) {
         location = s;
         const e = s.expression;
         requireForm(ts.isExpressionStatement(s) && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
-            layout.fields.has(statePath(e.left)), 'expected onSignal assignment to numeric state');
+            layout.fields.has(statePath(e.left)) && !layout.booleans.has(statePath(e.left)), 'expected onSignal assignment to numeric state');
         const r = e.right;
         let code;
         if (ts.isPropertyAccessExpression(r) && !r.questionDotToken && ts.isIdentifier(r.expression) &&
@@ -1287,8 +1296,6 @@ function compileClass(cls, project = null) {
     requireForm((stateOnly || layout.entity) && layout.hasState && (!layout.schema || layout.binding) &&
         (withUI || methods.has('fixedUpdate') || methods.has('update') || methods.has('presentationUpdate')),
         'missing entity, properties, state or update callback');
-    requireForm(!layout.booleans.size || (withUI && !methods.has('fixedUpdate')),
-        'boolean state requires a UI-only class');
     requireForm(!layout.requests.size || (withUI && !methods.has('fixedUpdate') &&
         [...layout.imports.values()].some(item => item.saves === true)),
         'nullable state requires a UI save request');

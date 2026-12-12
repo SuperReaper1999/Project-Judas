@@ -302,6 +302,9 @@ int main() {
     }
     for (const [from,to] of [
         ['this.state.frames += 1','this.entity.velocity = {x:0,y:1,z:0}'],
+        ['this.state.frames += 1','this.state.reverse += 1'],
+        ['this.state.frames += 1','this.state.reverse = 1'],
+        ['this.state.frames += 1','this.state.frames += this.state.reverse'],
         ['this.state.draws += 1','this.entity.setKinematicVelocity({x:0,y:0,z:0})'],
         ['rotation:pose.rotation','rotation:pose.position'], ['far:5000','unsupported:5000'],
         ["projection:'orthographic'","projection:'fisheye'"], ['world.clearView()', 'world.clearView(1)'],

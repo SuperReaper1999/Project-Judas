@@ -214,8 +214,9 @@ one default-exported class and can declare properties and named imports. The com
 unsupported forms at the source location.
 
 - In `constructor({entity})`, assign the owner to one instance field and
-  initialize `this.state` with an object containing up to 16 numeric
-  leaves across four object levels including the root. Use named fields
+  initialize `this.state` with up to 16 fields. Numeric leaves can span
+  four object levels including the root. Top-level fields can also hold
+  booleans. Use named fields
   and finite literal initializers. Each slot gets its
   own copy. A class that only initializes state can use `constructor()`
   without binding an entity or declaring properties.
@@ -251,6 +252,10 @@ and height. A non-UI `destroy()` may call `world.clearView()` as its only
 statement. See the [complete showcase](../../projects/hair_fur_lab/Assets/scripts/showcase.js)
 and [three-clock test](../../projects/native_delivery/Tests/frames.js).
 The player still rejects arbitrary lifecycle methods and camera options.
+Declare top-level boolean state with true or false. Frame and fixed callbacks
+can share these flags, test them and assign conditions such as
+`this.state.moving = this.state.ticks < 100 && !this.state.reverse`.
+Numeric assignments and compound arithmetic on flags fail strict export.
 Numeric expressions now include remainder, Math.exp and state multiplication
 assignment. A held, pressed or released input can be captured in a local.
 
@@ -421,7 +426,7 @@ or up to eight null-initialized instance fields, document visible/enabled/modal
 flags, focus, literal element text assignments, `input.pressed` using frame input,
 pointer capture writes, `scenes.reload()` and `ui.quit()`. Use strict comparisons
 against literal event document, element or type names. UI helpers take zero
-arguments or one boolean. UI-only classes support flat boolean state.
+arguments or one boolean. UI classes support flat boolean state.
 Numeric frame counters and elapsed time can share state with fixedUpdate.
 Only the UI subset is available in start and restore on a class with UI methods.
 
@@ -596,7 +601,7 @@ Sprite Animation Workshop platform add two. The final module is the Hair
 and Fur Lab showcase. Delivery and Hair and Fur Lab both compile as complete
 projects. Temporary replay projects are excluded from the scan.
 
-Four platform controllers now reach the boolean state restriction. Two
+Four platform controllers now reach the unsupported `body2D` record read. Two
 water scripts still require class helpers and two player controllers import
 the unsupported console service.
 

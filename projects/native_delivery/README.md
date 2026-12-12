@@ -331,3 +331,13 @@ cross-runtime saves and Editor Play remain unqualified.
 |---|---|
 | Native | e8d27fc54e4fada4bf1efeb76b2526220cb586556ab497c90ca2f0b003eeb8b2 |
 | Mixed | 298c2f99cc39f8faa124293c41dfb9d89107b8ec8f216a26d1327d067642d06f |
+
+The boolean-state extension to the clock fixture uses two jump presses
+to reverse and then resume forward motion. The input flag changes in
+update and the derived motion flag changes in fixedUpdate. Both players
+must produce velocities +1, −1 and +1 m/s at frames 3, 9 and 18, including
+when an input arrives on a frame without a fixed step. The two 24-frame
+runs matched on both players. Local evidence for this revision lives in
+build/carnage23/flags under frames-z2itbyqd and frames-izbiugfd, alongside
+the native link audit. The earlier frames directories describe the version
+before the two flags were added.
