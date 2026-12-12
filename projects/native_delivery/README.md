@@ -1,10 +1,10 @@
 # Native delivery
 
-A Linux export proof using the delivery function from Carnage
-with the fixed instance changes in game commit 716a31b. A parcel launches six metres off-centre.
+A Linux export proof using an ordinary class based on Carnage's delivery
+controller (game commit 716a31b). A parcel launches six metres off-centre.
 Its fixed controller steers toward the centreline, passes the orange checkpoint and stops at the green dock under physics.
 The script owns elapsed seconds, checkpoint and completion flags, and a
-reserved fourth double. No input or collision callback drives the timer.
+steering stiffness. No input or collision callback drives the timer.
 This deliberately small scene has one script asset and one slot.
 
 ## Reproduce
@@ -33,7 +33,7 @@ before building an ordinary player in the same tree.
 
 ## Recorded Linux run
 
-Engine base 41b02446, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
+Engine base e17bc99f, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
 The launcher used the same PlayVulkan.sh as Carnage with the delivery
 package installed beside it. All three processes reported zero JSON
 contexts. The gate latched at tick 62.
@@ -45,8 +45,8 @@ timer frozen at 3.8666668683290482. Scene reload cleared progress.
 The first tick set lateral speed to −0.9. At save the parcel was still
 steering with x = 0.439157 and lateral speed −1.039599. The dock
 completion offset was 0.001230. All 603 harness rows and five PNGs
-matched a QuickJS replay of the same functions in a mixed player.
-The test appends an ordinary class adapter in a temporary project copy.
+matched a QuickJS replay of the same class in a mixed player.
+Both exports used identical source bytes without an adapter.
 The comparison covers visible motion and reported physics. The native
 state trace is checked separately against its uninterrupted control.
 
@@ -58,7 +58,7 @@ exporter in `MIXED_BUILD`, the printed native evidence directory in
 python3 tools/workspace_storage.py run -- python3 "$P/Tests/compare_mixed.py" "$MIXED_BUILD" "$RUN" "$LAUNCHER" "$SCRATCH"
 ```
 
-The Release player is 67,836,576 bytes. Its
+The Release player is 67,836,488 bytes. Its
 `judas-native.map` includes these adjacent inputs (excerpt).
 
 ```text
@@ -79,11 +79,11 @@ seven screenshots, with its fixed instance enabled and disabled.
 
 | SHA-256 | Identity |
 |---|---|
-| Native player | 92ca46c46d435e3ea7b30fb09ab5b703a322d2e6d5d286e25e34f6afd0df90fc |
-| Script | cad95ff57a08392ffc77cc07f4eb70c39c8deab42bd8e4bddef51257c3ed512f |
+| Native player | dafe2e253bfd87fd36cc191a9c8f152576b8eca62227d310acab9ccdc76f010f |
+| Script | 5a52d900220a48b8a46236ba5cacc3271eceeb5510e573aaf3eb0d84155b5733 |
 | Scene | ee1fe7627101e0fd910f1a79c9cfdcd26887d87887d3c22098d31c6c75174419 |
-| Mixed player | fbdcd11d74dc7752ca8bd96f4b72eeae765006f67ff56b6e5dc06168fd67ed94 |
+| Mixed player | d586d0341df06bf7d19f1f3cf8218468f4e965fbddbc07cc01659841f14d18d9 |
 
-Local evidence lives under build/carnage23/steer/delivery-3tlo3pdo
+Local evidence lives under build/carnage23/classes/delivery-jrzftp1b
 with the link audit and mixed controls in its parent directory. This is a
 fixed-clock lifecycle check. No frame-rate or human qualification is implied.

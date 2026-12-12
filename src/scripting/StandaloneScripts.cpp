@@ -68,7 +68,7 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
             if (!slot.enabled) continue;
             const auto *asset = m->assets ? m->assets->Find(slot.asset) : nullptr;
             if (!asset || asset->missing || asset->type != AssetType::Script ||
-                slot.properties != "{}" || !m->world->RuntimeBody(program->body).IsValid())
+                slot.properties != "{}" || !m->world->RuntimeBody(program->target(object.id)).IsValid())
                 throw std::runtime_error("native-only: unsupported slot or missing body");
             std::ifstream file(asset->path, std::ios::binary);
             std::ostringstream bytes;
@@ -77,7 +77,7 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
                 throw std::runtime_error("native-only: script source differs from manifest");
             Impl::FixedKey key{object.id, slot.id};
             live.insert(key);
-            m->standalone.try_emplace(key, *program);
+            m->standalone.try_emplace(key, *program, object.id);
         }
     for (auto it = m->standalone.begin(); it != m->standalone.end();)
         if (!live.count(it->first)) it = m->standalone.erase(it);

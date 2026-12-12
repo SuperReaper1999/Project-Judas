@@ -173,7 +173,35 @@ must also migrate before the player can drop the interpreter.
 
 The [delivery project](../../projects/native_delivery/README.md) exercises
 the next step beyond mixed instances. Begin the module with the exact
-line `// @judas-standalone`. Supply one annotated fixed function and
+line `// @judas-standalone`. Choose either the class below or the older
+fixed function form. Both share the native save service and runtime.
+
+### Authored class
+
+The same [delivery class](../../projects/native_delivery/Assets/delivery.js)
+runs as an ordinary QuickJS module and as a compiled standalone program.
+The marker selects a dedicated Linux build. The module must contain only
+one default-exported class. The compiler checks its members and reports
+unsupported forms at the source location.
+
+- In `constructor({entity})`, assign the owner to one instance field and
+  initialize `this.state` with up to four named, nonnegative numeric
+  literals. The generated program holds the defaults. Each slot gets its
+  own copy and resolves the body from its owning entity.
+- Optional `start()` sets a literal velocity on the owner. Fresh instances
+  run it once. Restored instances retain saved motion and state.
+- `fixedUpdate(dt)` reads and writes declared numeric state fields, reads
+  motion through the owner field and ends with one computed velocity write.
+  A failed calculation leaves the previous state and velocity intact.
+
+Fields map to row offsets in declaration order. Save identity includes
+the source digest. The native and QuickJS runs use separate saves.
+Explicit restore methods, properties, imports, other lifecycle callbacks
+and arbitrary object fields are outside this first class subset.
+
+### Fixed function compatibility
+
+Supply one annotated fixed function and
 optionally one `start` and one `fixedUpdate` function. Unsupported forms
 fail compilation with a source path, line, column and reason. Its embedded manifest holds the exact source bytes,
 body ID, generated step and standalone flag. Bind the script to a scene
@@ -252,10 +280,10 @@ unstripped symbols, then verifies the packaged executable against the build.
 
 ## Migration sequence
 
-1. Compile ordinary exported class lifecycle methods and per-instance
-   fields. Use the delivery comparison adapter as a concrete coverage
-   target, then remove the need for a test adapter. Keep checking save
-   compatibility, cold start and reset against the mixed player.
+1. The delivery class now runs unchanged on both paths. Extend coverage
+   using real class dependencies, starting with authored properties,
+   imported modules and richer state. Keep strict diagnostics and replay
+   cold start, restore and reset against the mixed player.
 2. Resolve the registered project module graph and slot bindings at
    Export. Generate a project manifest and report unsupported constructs
    at their source locations in strict mode. Replace manual per-module
@@ -269,3 +297,26 @@ unstripped symbols, then verifies the packaged executable against the build.
    mixed support during migration. Retire QuickJS only after runtime,
    exporter, metadata and editor paths have replacements and independent
    project replays pass with audited VM-free builds.
+
+### Threshold baseline before native conversion
+
+The original SSD export and the reconstructed project stayed unchanged.
+A disposable reconstruction exported 293 assets and 25 scenes after
+removing only retired metadata. The exporter initially rejected
+`legacy-gameplay "false"`, old fluid settings, `body.pickable false`
+and `body.terrain ""`. The fluid settings were scale 13, drag rate 2,
+update rate 30 and zero body cavities. No game scripts were edited.
+
+The first 150-frame capture ended under the title card and had unequal
+drawable sizes. The replacement runs used both packaged executables in
+OpenGL at 1024×768 on the GTX 970, driver 580.196.07. Both used QuickJS.
+The input was 390 frames at 1/60 s, entity 11, move_y 1 from frame 220
+through 360. Player telemetry matched throughout Test 00. Object 2
+(harness index) differed by up to 0.000007 in position and 0.000507 in
+velocity per component. The opening subtitle matched. RGB captures
+differed by 9 pixels at frame 200 and 7 at frame 380. Portal traversal,
+spoken audio, later dialogue and transitions remain unverified.
+
+Local evidence is under `build/carnage23/classes` in `old-route.*`,
+`rebuilt-route.*`, the intake and chamber PNG pairs and `threshold.hash`.
+The matched player hashes are the last two entries in that file.

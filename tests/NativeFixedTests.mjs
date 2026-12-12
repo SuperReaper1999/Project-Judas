@@ -98,6 +98,44 @@ int main() {
     execFileSync(process.env.CXX || 'c++', ['-std=c++17','-O2','-I'+path.join(root,'src'),
         cpp,driver,'-o',binary]);
     execFileSync(binary);
+    const authored = fs.readFileSync(path.join(root, 'projects/native_delivery/Assets/delivery.js'), 'utf8');
+    for (const [from, to] of [
+        ['{entity}', '{entity, properties}'], ['this.parcel = entity', 'this.parcel = other'],
+        ['stiffness: 9', 'stiffness: 9, another: 1'], ['stiffness: 9', 'done: 1'],
+        ['this.state.stiffness', 'this.state.unknown'], ['this.parcel.velocity.x', 'this.other.velocity.x'],
+        ['start()', 'restore()'], ['fixedUpdate(dt)', 'async fixedUpdate(dt)'],
+        ['this.parcel.velocity = {\n', 'this.other.velocity = {\n']
+    ]) {
+        assert.ok(authored.includes(from));
+        assert.throws(() => emit(authored.replace(from, to)), /fixture\.js:\d+:\d+: native-only:/);
+    }
+    emit(authored);
+    fs.writeFileSync(driver, `#include "scripting/NativeFixed.h"
+#include <cassert>
+struct Target : JudasFixed::Body {
+    int writes = 0;
+    void setVelocity(float, float, float) override { ++writes; }
+};
+int main() {
+    using namespace JudasFixed;
+    Target target;
+    Instance first(*compiled, 41), second(*compiled, 57);
+    assert(first.body() == 41 && second.body() == 57);
+    assert(first.snapshot()[3] == 9 && second.snapshot()[3] == 9);
+    first.start(target);
+    Motion m{{1,0,-21}, {0,0,-12}};
+    assert(first.tick(.5,1,-21,12,&target,&m));
+    assert(first.snapshot()[1] == 1 && second.snapshot()[1] == 0);
+    second.restore(Row{{3,1,0,6}}, 8);
+    second.start(target);
+    assert(target.writes == 2 && second.snapshot()[3] == 6 && first.snapshot()[3] == 9);
+    m.velocity.y = 1e50;
+    assert(!first.tick(.5,1,-21,12,&target,&m));
+    assert(first.snapshot()[0] == .5 && target.writes == 2);
+}`);
+    execFileSync(process.env.CXX || 'c++', ['-std=c++17','-O2','-I'+path.join(root,'src'),
+        cpp,driver,'-o',binary]);
+    execFileSync(binary);
     console.log('Standalone fixed lifecycle, isolation and rollback passed');
 } finally {
     fs.rmSync(dir, {recursive:true, force:true});

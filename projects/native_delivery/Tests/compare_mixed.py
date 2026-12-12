@@ -15,25 +15,6 @@ args = parser.parse_args()
 root = args.evidence.resolve()
 project = Path(__file__).resolve().parents[1]
 
-# Bridge only the ordinary class lifecycle and persisted row. The movement,
-# launch and delivery functions above this adapter are copied byte for byte.
-adapter = """
-export default class {
-    constructor({entity}) {
-        this.parcel = entity;
-        this.state = {progress: [0, 0, 0, 0]};
-    }
-    start() { start(this.parcel); }
-    fixedUpdate(dt) {
-        const p = this.parcel.transform.position;
-        const v = this.parcel.velocity;
-        deliveryStep([dt, p.x, p.z, Math.hypot(v.x, v.y, v.z)], this.state.progress);
-        fixedUpdate(this.parcel, dt);
-    }
-}
-"""
-
-
 def rows(path):
     return [line for line in path.read_text().splitlines() if line.split(",")[0].isdigit()]
 
@@ -42,10 +23,10 @@ with tempfile.TemporaryDirectory(dir=args.scratch.resolve()) as tmp:
     stage = Path(tmp)
     game = stage / "Game"
     shutil.copytree(project, game)
-    with (game / "Assets/delivery.js").open("a") as script:
-        script.write(adapter)
     subprocess.run([args.build / "judas_export", game / "Delivery.judasproj",
                     stage / "Impact", (args.build / "judas").resolve()], check=True)
+    if (stage / "Impact/Assets/delivery.js").read_bytes() != (project / "Assets/delivery.js").read_bytes():
+        raise RuntimeError("mixed export changed the authored class")
     launcher = shutil.copy2(args.launcher, stage / "PlayVulkan.sh")
     for name, count in (("save", 86), ("load", 232), ("control", 285)):
         route = root / f"mixed-{name}.txt"

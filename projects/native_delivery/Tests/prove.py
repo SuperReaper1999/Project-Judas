@@ -61,6 +61,7 @@ require(len(list((root / "data").rglob("test-delivery.save"))) == 1, "missing di
 load, b = run("load", (tests / "load.txt").read_text(), [20, 190, 215])
 control, c = run("control", "FRAMES 285\nFRAME_SECONDS 0.016666667\nENTITY 4003\n", [])
 require(len(c) == 285 and len(b) == 233, "unexpected lifecycle length")
+require(all(row[3] == 9 for _, row in a + b + c), "lost constructor state")
 require(b[0] == a[0] and b[1] == a[-1], "cold start or restored state mismatch")
 require(a + b[2:201] == c, "state diverged from uninterrupted delivery")
 require(save + load[1:199] == control[:284], "physics divergence")

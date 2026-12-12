@@ -42,6 +42,10 @@ struct Program {
     bool standalone = false;
     void (*start)(Body &) = nullptr;
     Vector (*control)(const Motion &, double) = nullptr;
+    // Class programs bind the owning slot and initialize a private state row.
+    Row initial{};
+    Vector (*fixedUpdate)(Row &, const Motion &, double) = nullptr;
+    uint64_t target(uint64_t owner) const { return fixedUpdate ? owner : body; }
 };
 inline const Program *compiled = nullptr;
 inline bool only() {
@@ -49,17 +53,19 @@ inline bool only() {
 }
 class Instance {
     const Program &program;
+    const uint64_t entity;
     Row state;
     bool started = false;
     uint64_t ticks = 0;
     const bool trace = std::getenv("JUDAS_TRACE_FIXED") != nullptr;
   public:
-    explicit Instance(const Program &p) : program(p) {
-        if (trace) std::fprintf(stderr, "NativeFixed start body=%llu\n", (unsigned long long)p.body);
+    explicit Instance(const Program &p, uint64_t owner = 0)
+        : program(p), entity(p.target(owner)), state(p.initial) {
+        if (trace) std::fprintf(stderr, "NativeFixed start body=%llu\n", (unsigned long long)body());
     }
     Instance(const Instance &) = delete;
     Instance &operator=(const Instance &) = delete;
-    uint64_t body() const { return program.body; }
+    uint64_t body() const { return entity; }
     const auto &snapshot() const { return state.values; }
     void start(Body &target) {
         if (started) return;
@@ -85,10 +91,11 @@ class Instance {
         std::array<Row, 2> args{Row{{dt, x, z, speed}}, state};
         try {
             // Commit neither state nor motion if either generated function rejects.
-            finiteValue(program.step(args));
-            if (program.control) {
+            if (!program.fixedUpdate) finiteValue(program.step(args));
+            if (program.fixedUpdate || program.control) {
                 if (!target || !motion) return false;
-                const auto v = program.control(*motion, dt);
+                const auto v = program.fixedUpdate ? program.fixedUpdate(args[1], *motion, dt)
+                                                   : program.control(*motion, dt);
                 target->setVelocity(component(v.x), component(v.y), component(v.z));
             }
         } catch (const Retry &) {

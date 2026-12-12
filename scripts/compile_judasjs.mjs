@@ -39,7 +39,12 @@ function usesCustomMath(node) {
     return ts.forEachChild(node, usesCustomMath);
 }
 
-function compile(fn, fp, id) {
+function member(node, name) {
+    return ts.isPropertyAccessExpression(node) && !node.questionDotToken &&
+        node.name.text === name && node.expression.kind === K.ThisKeyword;
+}
+
+function compile(fn, fp, id, layout = null) {
     requireForm(fn.name && fn.body && !fn.modifiers && !fn.asteriskToken &&
         fn.parameters.length > 0 && fn.parameters.length <= 8 && fn.getWidth(file) <= 8192,
         'expected a small ordinary function with 1–8 buffers');
@@ -69,7 +74,9 @@ function compile(fn, fp, id) {
     }
     function value(e, scope) {
         location = e;
-        if (id === 'motion' && ts.isPropertyAccessExpression(e)) {
+        if (layout && ts.isPropertyAccessExpression(e) && member(e.expression, 'state'))
+            return 'state.get(' + fieldIndex(e) + ')';
+        if ((layout || id === 'motion') && ts.isPropertyAccessExpression(e)) {
             const path = [];
             let root = e;
             while (ts.isPropertyAccessExpression(root) && !root.questionDotToken) {
@@ -77,16 +84,18 @@ function compile(fn, fp, id) {
                 root = root.expression;
             }
             const axis = path.pop();
+            const bound = layout ? root.kind === K.ThisKeyword && path.shift() === layout.entity
+                : ts.isIdentifier(root) && root.text === fn.parameters[0].name.text;
             const vector = new Map([['velocity','velocity'], ['transform.position','position']])
                 .get(path.join('.'));
-            requireForm(ts.isIdentifier(root) && root.text === fn.parameters[0].name.text &&
+            requireForm(bound &&
                 vector && ['x','y','z'].includes(axis), 'expected a body velocity or transform.position component');
             return 'motion.' + vector + '.' + axis;
         }
         if (ts.isIdentifier(e)) return local(e, scope);
         if (ts.isNumericLiteral(e) && /^\d+$/.test(e.getText(file)) && Number(e.text) <= 2147483647)
             return Number(e.text) + '.0';
-        if (id !== 'motion' && ts.isElementAccessExpression(e) && !e.questionDotToken)
+        if (!layout && id !== 'motion' && ts.isElementAccessExpression(e) && !e.questionDotToken)
             return array(e.expression) + '.get(' + value(e.argumentExpression, scope) + ')';
         if (ts.isPropertyAccessExpression(e) && !e.questionDotToken && e.name.text === 'length')
             return array(e.expression) + '.size()';
@@ -145,6 +154,13 @@ function compile(fn, fp, id) {
         const name = local(e.operand, scope);
         return name + (fp ? ' = finiteValue(' : ' = checked(') + name + ' + 1.0)';
     }
+    let wroteVelocity = false;
+    function fieldIndex(node) {
+        location = node;
+        requireForm(!node.questionDotToken && layout.fields.has(node.name.text),
+            'expected a declared numeric state field');
+        return layout.fields.get(node.name.text);
+    }
     function block(body, outer, depth) {
         requireForm(ts.isBlock(body) && depth <= 8, 'expected shallow braced block');
         const scope = new Map(outer);
@@ -155,7 +171,15 @@ function compile(fn, fp, id) {
                 lines.push(declaration(s.declarationList, scope) + ';');
             } else if (ts.isExpressionStatement(s)) {
                 const e = s.expression;
-                if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
+                if (layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
+                    ts.isPropertyAccessExpression(e.left) && member(e.left.expression, 'state')) {
+                    lines.push('state.set(' + fieldIndex(e.left) + ', ' + value(e.right, scope) + ');');
+                } else if (layout && !depth && s === body.statements.at(-1)) {
+                    const fields = velocityFields(e, layout);
+                    wroteVelocity = true;
+                    const xyz = ['x','y','z'].map(axis => value(fields.get(axis), scope));
+                    lines.push('return {' + xyz.join(', ') + '};');
+                } else if (!layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
                     ts.isElementAccessExpression(e.left) && !e.left.questionDotToken) {
                     lines.push(array(e.left.expression) + '.set(' + value(e.left.argumentExpression, scope)
                         + ', ' + value(e.right, scope) + ');');
@@ -168,11 +192,17 @@ function compile(fn, fp, id) {
             } else if (ts.isIfStatement(s) && !s.elseStatement) {
                 lines.push('if (' + condition(s.expression, scope) + ') {',
                     block(s.thenStatement, scope, depth+1), '}');
-            } else if (!depth && ts.isReturnStatement(s) && s.expression && s === body.statements.at(-1)) {
+            } else if (!layout && !depth && ts.isReturnStatement(s) && s.expression && s === body.statements.at(-1)) {
                 lines.push('return ' + value(s.expression, scope) + ';');
             } else throw new Unsupported('unsupported statement');
         }
         return lines.join('\n');
+    }
+    if (layout) {
+        requireForm(arrays.size === 1, 'expected fixedUpdate(dt)');
+        const code = block(fn.body, new Map([[fn.parameters[0].name.text, 'dt']]), 0);
+        requireForm(wroteVelocity, 'fixedUpdate must end with a velocity assignment');
+        return code;
     }
     if (id === 'motion') {
         requireForm(arrays.size === 2, 'expected fixedUpdate(body, dt)');
@@ -265,7 +295,10 @@ function compileStart(fn) {
     const statement = fn.body.statements[0];
     requireForm(ts.isIdentifier(param.name) && !param.initializer && !param.dotDotDotToken &&
         ts.isExpressionStatement(statement), 'expected a simple start parameter and statement');
-    const components = velocityFields(statement.expression, param.name.text);
+    return startWrite(statement.expression, param.name.text);
+}
+function startWrite(expression, binding) {
+    const components = velocityFields(expression, binding);
     for (const [axis, expr] of components) {
         location = expr;
         const negative = ts.isPrefixUnaryExpression(expr) && expr.operator === K.MinusToken;
@@ -284,7 +317,8 @@ function velocityFields(assignment, body) {
     location = assignment;
     requireForm(ts.isBinaryExpression(assignment) && assignment.operatorToken.kind === K.EqualsToken &&
         ts.isPropertyAccessExpression(assignment.left) && !assignment.left.questionDotToken &&
-        ts.isIdentifier(assignment.left.expression) && assignment.left.expression.text === body &&
+        (typeof body === 'string' ? ts.isIdentifier(assignment.left.expression) &&
+            assignment.left.expression.text === body : member(assignment.left.expression, body.entity)) &&
         assignment.left.name.text === 'velocity' && ts.isObjectLiteralExpression(assignment.right),
         'expected body.velocity = {x, y, z}');
     const components = new Map();
@@ -298,8 +332,83 @@ function velocityFields(assignment, body) {
     requireForm(components.size === 3, 'expected x, y and z');
     return components;
 }
+// The constructor is declarative. Resolve names to row offsets at compile
+// time and bind entity to the owning slot, never to a source-supplied ID.
+function compileClass(cls) {
+    location = cls;
+    requireForm(file.statements.length === 1 && !file.parseDiagnostics.length &&
+        Buffer.byteLength(text) <= 131072 && !cls.heritageClauses &&
+        cls.modifiers?.length === 2 && cls.modifiers[0].kind === K.ExportKeyword &&
+        cls.modifiers[1].kind === K.DefaultKeyword, 'expected one export default class');
+    const methods = new Map();
+    for (const method of cls.members) {
+        location = method;
+        const name = ts.isConstructorDeclaration(method) ? 'constructor' :
+            ts.isMethodDeclaration(method) && ts.isIdentifier(method.name) && method.name.text;
+        requireForm(['constructor','start','fixedUpdate'].includes(name) && !methods.has(name) &&
+            !method.modifiers && !method.asteriskToken && method.body, 'unsupported or duplicate class member');
+        methods.set(name, method);
+    }
+    const ctor = methods.get('constructor');
+    location = ctor || cls;
+    const param = ctor?.parameters[0];
+    requireForm(ctor?.parameters.length === 1 && !param.initializer && !param.dotDotDotToken &&
+        ts.isObjectBindingPattern(param.name) && param.name.elements.length === 1 &&
+        param.name.elements[0].getText(file) === 'entity' && ctor.body.statements.length === 2,
+        'expected constructor({entity}) with entity and state initializers');
+    const layout = {fields: new Map()};
+    const initial = [];
+    for (const statement of ctor.body.statements) {
+        location = statement;
+        const e = statement.expression;
+        requireForm(ts.isExpressionStatement(statement) && ts.isBinaryExpression(e) &&
+            e.operatorToken.kind === K.EqualsToken && ts.isPropertyAccessExpression(e.left) &&
+            member(e.left, e.left.name.text), 'expected this field assignment');
+        const key = e.left.name.text;
+        requireForm(!['__proto__','constructor','start','restore','fixedUpdate'].includes(key),
+            'reserved instance field');
+        if (key !== 'state') {
+            requireForm(!layout.entity && ts.isIdentifier(e.right) && e.right.text === 'entity',
+                'expected entity binding');
+            layout.entity = key;
+            continue;
+        }
+        requireForm(ts.isObjectLiteralExpression(e.right) && e.right.properties.length <= 4,
+            'expected up to four numeric state fields');
+        for (const field of e.right.properties) {
+            location = field;
+            requireForm(ts.isPropertyAssignment(field) && ts.isIdentifier(field.name) &&
+                field.name.text !== '__proto__' && !layout.fields.has(field.name.text) &&
+                ts.isNumericLiteral(field.initializer) && !/^0\d/.test(field.initializer.getText(file)) &&
+                Number.isFinite(Number(field.initializer.text)), 'expected unique numeric state initializer');
+            layout.fields.set(field.name.text, initial.length);
+            initial.push(Number(field.initializer.text).toExponential());
+        }
+    }
+    requireForm(layout.entity && methods.has('fixedUpdate'), 'missing entity or fixedUpdate');
+    const start = methods.get('start');
+    let begin = '';
+    if (start) {
+        location = start;
+        const statement = start.body.statements[0];
+        requireForm(!start.parameters.length && start.body.statements.length === 1 &&
+            ts.isExpressionStatement(statement), 'expected start() velocity assignment');
+        begin = startWrite(statement.expression, layout);
+    }
+    location = methods.get('fixedUpdate');
+    const step = compile(location, true, 'class', layout);
+    return `${begin}
+static Vector update([[maybe_unused]] Row &state, [[maybe_unused]] const Motion &motion,
+                     [[maybe_unused]] double dt) {
+    [[maybe_unused]] unsigned budget=65536;
+${step}
+}
+static const Program program{source, 0, nullptr, true, ${begin ? 'begin' : 'nullptr'},
+                             nullptr, Row{{${initial.join(',')}}}, update};`;
+}
+const classModule = exclusive && file.statements.find(ts.isClassDeclaration);
 let start = '', control = '';
-if (exclusive) {
+if (exclusive && !classModule) {
     location = fixed[1] || file;
     requireForm(fixed.length === 1, 'expected exactly one @judas-fixed function');
     for (const fn of file.statements) {
@@ -317,7 +426,9 @@ ${compile(fn, true, 'motion')}
     location = fixed[0];
 }
 let standalone = '';
-if (fixed.length) {
+if (classModule) {
+    standalone = compileClass(classModule);
+} else if (fixed.length) {
     try {
         requireForm(fixed.length === 1 && !file.parseDiagnostics.length && Buffer.byteLength(text) <= 131072,
             'expected one fixed script in a small valid module');
@@ -325,19 +436,13 @@ if (fixed.length) {
         const body = BigInt(/body=(\d+)\s*$/.exec(text.slice(fn.getFullStart(), fn.getStart(file)))[1]);
         requireForm(body <= 0xffffffffffffffffn, 'invalid body ID');
         const code = compile(fn, true, 'fixed');
-        standalone = `#include "scripting/NativeFixed.h"
-namespace JudasFixed {
-${start}
+        standalone = `${start}
 ${control}
 static double advance(std::array<Row, 2> &args) {
     [[maybe_unused]] unsigned budget=65536;
 ${code}
 }
-static constexpr unsigned char moduleBytes[] = {${[...Buffer.from(text)].join(',')}};
-static const Program program{{reinterpret_cast<const char*>(moduleBytes), sizeof(moduleBytes)}, ${body}ULL, advance, ${exclusive}${start ? ', begin' : ', nullptr'}${control ? ', steer' : ''}};
-struct Registration { Registration() { compiled = &program; } };
-static Registration registration;
-}
+static const Program program{source, ${body}ULL, advance, ${exclusive}${start ? ', begin' : ', nullptr'}${control ? ', steer' : ''}};
 `;
     } catch (error) {
         if (!(error instanceof Unsupported)) throw error;
@@ -345,6 +450,15 @@ static Registration registration;
         console.warn('JudasJS kept on QuickJS: fixed', error.message);
     }
 }
+if (standalone) standalone = `#include "scripting/NativeFixed.h"
+namespace JudasFixed {
+static constexpr unsigned char moduleBytes[] = {${[...Buffer.from(text)].join(',')}};
+static const std::string_view source{reinterpret_cast<const char*>(moduleBytes), sizeof(moduleBytes)};
+${standalone}
+struct Registration { Registration() { compiled = &program; } };
+static Registration registration;
+}
+`;
 const numeric = entries.length && process.argv[4] !== '--fixed-only' ? `#include "scripting/NativeI32Runtime.h"
 namespace JudasNativeI32 {
 ${entries.join('\n')}
