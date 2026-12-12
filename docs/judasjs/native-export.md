@@ -188,17 +188,19 @@ with the script digest, body ID and tick count. Restore validates every
 incoming record before publishing any. Reset creates fresh state. Native
 JSON validation uses the existing C++ JSON parser.
 
-The standalone flag enforces native-only dispatch automatically.
-`JUDAS_NATIVE_ONLY=1` also requests this mode explicitly. Missing code,
-stale source, unsupported slots or a rejected step fail instead of
-falling back. Linux players built with JUDAS_NATIVE_JS interpose both
-QuickJS runtime constructors at link time. An attempted creation during
-native-only execution prints a diagnostic and exits 86. For a negative
-control, `JUDAS_FORBID_QUICKJS=1` arms just that guard on a mixed player.
-Unset the variable to return to normal mixed execution.
+CMake reads the standalone marker at configure time and tracks the module
+for reconfiguration. On Linux the player links the generated program and
+`judas_native_engine`. This archive combines the shared engine sources
+with `StandaloneScripts.cpp`. It excludes the QuickJS backend, bindings,
+constructor wrappers and VM library. Missing code, stale source, unsupported
+slots or a rejected step fail closed. The player needs no environment flag.
 
-QuickJS code is still linked into the player and the exporter can still
-use it while validating authored content. Removing the link dependency
-requires separating the native slot runner and shared metadata from
-VM-dependent ScriptSystem and binding code. Full Carnage also needs
-native equivalents for its remaining callbacks and services.
+The host exporter and editor still use the full scripting engine. Mixed
+Linux players built with JUDAS_NATIVE_JS wrap both VM constructors for
+testing. Set `JUDAS_FORBID_QUICKJS=1` to fail on VM creation with exit 86.
+An environment variable cannot convert a mixed binary into a standalone
+one. Full Carnage still needs native callbacks and engine services.
+
+Run the delivery project's link audit before reusing the build directory.
+It checks the GNU linker map, archive members, dynamic dependencies and
+unstripped symbols, then verifies the packaged executable against the build.

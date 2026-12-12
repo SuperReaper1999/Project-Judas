@@ -1,9 +1,5 @@
 void ScriptSystem::SetDebugger(ScriptDebugHandler handler){
     m->CheckThread();
-    if(!m->rt){
-        if(handler)throw std::logic_error("native-only: QuickJS debugger unavailable");
-        return;
-    }
     if(m->debug&&m->debug->inside)throw std::logic_error("cannot replace debugger inside a stop handler");
     if(!handler){
         JS_SetExecutionHook(m->rt,nullptr,nullptr);
@@ -19,13 +15,11 @@ const std::vector<std::string>& ScriptSystem::ConsoleMessages()const{return m->c
 bool ScriptSystem::HasReloaded()const{return m->reloaded;}
 bool ScriptSystem::CheckSources(std::string& error)const{
     m->CheckThread();error.clear();
-    if(!m->rt){error="native-only: rebuild to check script changes";return false;}
     Impl check(nullptr,m->assets);
     return m->CompileFor(check,error);
 }
 bool ScriptSystem::Reload(bool preserveState,std::string& error){
     m->CheckThread();error.clear();
-    if(!m->rt){error="native-only: rebuild to reload scripts";return false;}
     if(m->world&&m->world->NetworkIfLoaded()&&m->world->NetworkIfLoaded()->Active()){error="Close the network session before reloading scripts";return false;}
     if(m->invocationDepth||(m->debug&&m->debug->inside)){error="reload requires a callback boundary";return false;}
     if(m->world)if(auto session=m->world->SceneControl();session&&session->OperationInProgress()){

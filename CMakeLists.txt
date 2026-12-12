@@ -271,15 +271,9 @@ set(JUDAS_PARTICLE_SOURCES
     src/particles/GpuParticles.cpp src/particles/WorldParticles.cpp
     src/particles/ParticlePersistence.cpp)
 
-add_library(judas_engine STATIC
+set(JUDAS_ENGINE_CORE_SOURCES
     ${JUDAS_TERRAIN_SOURCES}
     ${JUDAS_GAME_WATER_SOURCES}
-    ${JUDAS_SCRIPTING_SOURCES}
-    src/scripting/BindingRegistry.cpp
-    src/scripting/BindingValues.cpp
-    src/scripting/CameraValues.cpp
-    src/scripting/SpriteValues.cpp
-    src/scripting/PlanarValues.cpp
     src/NetworkSession.cpp
     src/NetworkTransport.cpp
     src/Wheel.cpp
@@ -345,14 +339,8 @@ add_library(judas_engine STATIC
     src/RuntimeUIControls.cpp
     src/RuntimeUIDrag.cpp
     src/AIReservations.cpp
-    src/ScriptAIReservations.cpp
     src/AISensing.cpp
-    src/ScriptAISensing.cpp
     src/UtilityAI.cpp
-    src/ScriptUtilityAI.cpp
-    src/ScriptSystem.cpp
-    src/scripting/WorldEvents.cpp
-    src/scripting/ScriptMetadata.cpp
     src/Classification.cpp
     src/GamePackage.cpp
     src/ProjectExporter.cpp
@@ -454,6 +442,20 @@ add_library(judas_engine STATIC
     ${JUDAS_PHYSICS_SOURCES}
     ${JUDAS_PHYSICS_WORLD_SOURCES}
 )
+add_library(judas_engine STATIC ${JUDAS_ENGINE_CORE_SOURCES}
+    ${JUDAS_SCRIPTING_SOURCES}
+    src/scripting/BindingRegistry.cpp
+    src/scripting/BindingValues.cpp
+    src/scripting/CameraValues.cpp
+    src/scripting/SpriteValues.cpp
+    src/scripting/PlanarValues.cpp
+    src/ScriptAIReservations.cpp
+    src/ScriptAISensing.cpp
+    src/ScriptUtilityAI.cpp
+    src/ScriptSystem.cpp
+    src/scripting/WorldEvents.cpp
+    src/scripting/ScriptMetadata.cpp
+)
 target_include_directories(judas_engine PRIVATE "${JUDAS_SCRIPTING_GENERATED_DIR}")
 target_include_directories(judas_engine PUBLIC src ${SDL2_INCLUDE_DIRS})
 find_package(Threads REQUIRED)
@@ -470,7 +472,8 @@ target_link_libraries(judas_audio_backend PUBLIC Threads::Threads ${CMAKE_DL_LIB
 if(UNIX)
     target_link_libraries(judas_audio_backend PUBLIC m)
 endif()
-target_link_libraries(judas_engine PUBLIC judas_build_identity judas_app_icon judas_materials SDL2::SDL2 ${JUDAS_GLM} judas_glad Threads::Threads judas_audio_backend judas_navigation_backend judas_meshoptimizer judas_navigation_cook)
+set(JUDAS_ENGINE_DEPS judas_build_identity judas_app_icon judas_materials SDL2::SDL2 ${JUDAS_GLM} judas_glad Threads::Threads judas_audio_backend judas_navigation_backend judas_meshoptimizer judas_navigation_cook)
+target_link_libraries(judas_engine PUBLIC ${JUDAS_ENGINE_DEPS})
 judas_warnings(judas_engine)
 if(WIN32)
     target_link_libraries(judas_engine PUBLIC ws2_32)
@@ -505,13 +508,21 @@ add_executable(judas
     src/RuntimeDiagnostics.cpp
     src/TestHarness.cpp
 )
-target_link_libraries(judas PRIVATE judas_engine)
 target_compile_definitions(judas PRIVATE JUDAS_RUNTIME_BUILD_CONFIG="$<CONFIG>")
 judas_warnings(judas)
 
 set(JUDAS_NATIVE_JS "" CACHE FILEPATH "Optional annotated game JS module for the desktop export player")
+set(judas_standalone FALSE)
 if(JUDAS_NATIVE_JS)
     find_program(JUDAS_NODE node REQUIRED)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${JUDAS_NATIVE_JS}")
+    file(READ "${JUDAS_NATIVE_JS}" native_module)
+    if(native_module MATCHES "^[ \t\r\n]*// @judas-standalone\r?\n")
+        if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            message(FATAL_ERROR "Standalone fixed players currently require Linux")
+        endif()
+        set(judas_standalone TRUE)
+    endif()
     set(native_script "${CMAKE_CURRENT_BINARY_DIR}/JudasNativeScript.cpp")
     add_custom_command(OUTPUT "${native_script}"
         COMMAND "${JUDAS_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compile_judasjs.mjs"
@@ -519,7 +530,19 @@ if(JUDAS_NATIVE_JS)
         DEPENDS "${JUDAS_NATIVE_JS}" scripts/compile_judasjs.mjs scripts/typescript_tooling.mjs
         VERBATIM)
     target_sources(judas PRIVATE "${native_script}")
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    if(judas_standalone)
+        # Host tools still use judas_engine. Keep both the VM object files
+        # and its transitive dependencies out of the player target graph.
+        add_library(judas_native_engine STATIC ${JUDAS_ENGINE_CORE_SOURCES}
+            src/scripting/StandaloneScripts.cpp)
+        target_include_directories(judas_native_engine PUBLIC src ${SDL2_INCLUDE_DIRS})
+        target_include_directories(judas_native_engine SYSTEM PRIVATE third_party/cgltf)
+        target_link_libraries(judas_native_engine PUBLIC judas_graphics_caps
+            ${JUDAS_ENGINE_DEPS} judas_profiler judas_unicode)
+        judas_warnings(judas_native_engine)
+        target_link_libraries(judas PRIVATE judas_native_engine)
+        target_link_options(judas PRIVATE "LINKER:-Map,${CMAKE_CURRENT_BINARY_DIR}/judas-native.map")
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_sources(judas PRIVATE src/scripting/NativeGuard.cpp)
         target_link_options(judas PRIVATE -Wl,--wrap=JS_NewRuntime -Wl,--wrap=JS_NewRuntime2)
     endif()
@@ -527,6 +550,10 @@ if(JUDAS_NATIVE_JS)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         set_source_files_properties("${native_script}" PROPERTIES COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off")
     endif()
+endif()
+
+if(NOT judas_standalone)
+    target_link_libraries(judas PRIVATE judas_engine)
 endif()
 
 # Milestone 28: the editor. Dear ImGui (third_party/imgui, MIT — see its

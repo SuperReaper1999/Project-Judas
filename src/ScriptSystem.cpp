@@ -1,5 +1,4 @@
 #include "BuildIdentity.h"
-#include "SceneFingerprint.h"
 #include "SceneSession.h"
 #include "WorldStreaming.h"
 #include "scripting/ScriptRuntimeInternal.h"
@@ -165,11 +164,6 @@ ScriptSystem::~ScriptSystem() = default;
 void ScriptSystem::SetBudget(unsigned n) { m->budget = std::max(1u, n); }
 const std::vector<ScriptDiagnostic> &ScriptSystem::Diagnostics() const { return m->diagnostics; }
 void ScriptSystem::Stop() {
-    if (!m->rt) {
-        m->standalone.clear();
-        InvalidateRuntimeSchedule();
-        return;
-    }
     JUDAS_PROFILE_SCOPE("JavaScript destroy");
     if (m->debug && m->debug->inside)
         throw std::logic_error("Stop requires a callback boundary");
@@ -194,7 +188,7 @@ void ScriptSystem::SynchronizeRuntime() {
     m->CheckThread();
     const auto revision = m->runtimeScheduleRevision;
     if (m->reconciledRuntimeRevision == revision) {
-        JUDAS_PROFILE_COUNTER("Script instances", double(m->instances.size() + m->standalone.size()),
+        JUDAS_PROFILE_COUNTER("Script instances", double(m->instances.size()),
                               ProfileCounterMode::Latest);
         return;
     }
@@ -206,36 +200,10 @@ void ScriptSystem::SynchronizeRuntime() {
 
 void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
     JUDAS_PROFILE_SCOPE("Script synchronization");
-    JUDAS_PROFILE_COUNTER("Script instances", double(m->instances.size() + m->standalone.size()),
+    JUDAS_PROFILE_COUNTER("Script instances", double(m->instances.size()),
                           ProfileCounterMode::Latest);
     m->CheckThread();
     m->reconciledRuntimeRevision.reset();
-    if (!m->rt) {
-        const auto *program = JudasFixed::compiled;
-        if (!program || !program->standalone || m->world->NetworkClient())
-            throw std::runtime_error("native-only: standalone local script required");
-        std::set<Impl::FixedKey> live;
-        for (const auto &object : objects)
-            for (const auto &slot : object.scripts) {
-                if (!slot.enabled) continue;
-                const auto *asset = m->assets ? m->assets->Find(slot.asset) : nullptr;
-                if (!asset || asset->missing || asset->type != AssetType::Script ||
-                    slot.properties != "{}" || !m->world->RuntimeBody(program->body).IsValid())
-                    throw std::runtime_error("native-only: unsupported slot or missing body");
-                std::ifstream file(asset->path, std::ios::binary);
-                std::ostringstream bytes;
-                bytes << file.rdbuf();
-                if (!file || bytes.str() != program->source)
-                    throw std::runtime_error("native-only: script source differs from manifest");
-                Impl::FixedKey key{object.id, slot.id};
-                live.insert(key);
-                m->standalone.try_emplace(key, *program);
-            }
-        for (auto it = m->standalone.begin(); it != m->standalone.end();)
-            if (!live.count(it->first)) it = m->standalone.erase(it);
-            else ++it;
-        return;
-    }
     std::set<std::pair<SceneObjectId, uint64_t>> alive;
     for (const auto &object : objects)
         for (const auto &slot : object.scripts)
@@ -364,12 +332,6 @@ void ScriptSystem::RemoveEntities(const std::vector<SceneObjectId> &ids) {
     m->CheckThread();
     InvalidateRuntimeSchedule();
     std::set<SceneObjectId> gone(ids.begin(), ids.end());
-    if (!m->rt) {
-        for (auto it = m->standalone.begin(); it != m->standalone.end();)
-            if (gone.count(it->first.first)) it = m->standalone.erase(it);
-            else ++it;
-        return;
-    }
     for (auto it = m->instances.begin(); it != m->instances.end();)
         if (gone.count(it->first.first)) {
             m->Callback(it->second, "destroy");
@@ -389,7 +351,6 @@ void ScriptSystem::RemoveEntities(const std::vector<SceneObjectId> &ids) {
             ++it;
 }
 void ScriptSystem::Start(const InputSystem* input) {
-    if (!m->rt) return;
     m->CheckThread();m->input=input;m->delta=0;m->fixed=false;
     // Snapshot authored order: a callback may add/remove an entity. Newly
     // attached scripts join the next preparation pass, exactly once.
@@ -402,7 +363,6 @@ void ScriptSystem::Start(const InputSystem* input) {
     }
 }
 void ScriptSystem::Frame(const InputSystem *input, float dt) {
-    if (!m->rt) return;
     JUDAS_PROFILE_SCOPE("JavaScript update");
     m->CheckThread();
     m->input = input;
@@ -434,28 +394,6 @@ void ScriptSystem::Frame(const InputSystem *input, float dt) {
     }
 }
 void ScriptSystem::Fixed(const InputSystem *input, float dt) {
-    if (!m->rt) {
-        JUDAS_PROFILE_SCOPE("Native standalone fixedUpdate");
-        m->CheckThread();
-        for (auto key : *m->RuntimeKeys()) {
-            auto found = m->standalone.find(key);
-            if (found == m->standalone.end()) continue;
-            auto &machine = found->second;
-            const auto id = machine.body();
-            auto &physics = m->world->Physics();
-            const auto body = m->world->RuntimeBody(id);
-            const auto *def = m->world->RuntimeDefinition(id);
-            if (!def || !body.IsValid() || m->world->NetworkClient() ||
-                !(physics.IsDynamicBody(body) || physics.IsKinematicBody(body)))
-                throw std::runtime_error("native-only: body unavailable");
-            const auto p = m->world->PresentedTransform(*def, 1).position;
-            const auto v = physics.GetLinearVelocity(body);
-            const double speed = std::hypot(std::hypot(double(v.x), double(v.y)), double(v.z));
-            if (!machine.tick(dt, p.x, p.z, speed))
-                throw std::runtime_error("native-only: fixed step requested fallback");
-        }
-        return;
-    }
     JUDAS_PROFILE_SCOPE("JavaScript fixedUpdate");
     m->CheckThread();
     m->input = input;
@@ -517,16 +455,6 @@ std::vector<ScriptStateRecord> ScriptSystem::Capture(bool required,
     std::set<SceneObjectId> selected;
     if (only)
         selected.insert(only->begin(), only->end());
-    if (!m->rt) {
-        for (const auto &[key, machine] : m->standalone) {
-            if (only && !selected.count(key.first)) continue;
-            nlohmann::json record = {{"version", 1}, {"body", machine.body()},
-                {"source", SceneFingerprintSha256(JudasFixed::compiled->source)},
-                {"ticks", machine.count()}, {"row", machine.snapshot()}};
-            result.push_back({key.first, key.second, record.dump()});
-        }
-        return result;
-    }
     for (const auto &entry : m->instances) {
         const auto &i = entry.second;
         if (only && !selected.count(i.entity))
@@ -554,41 +482,6 @@ std::vector<ScriptStateRecord> ScriptSystem::Capture(bool required,
 bool ScriptSystem::Restore(const std::vector<ScriptStateRecord> &records, std::string &error,
                            bool resume) {
     m->CheckThread();
-    if (!m->rt) {
-        SynchronizeRuntime();
-        std::map<Impl::FixedKey, std::pair<JudasFixed::Row, uint64_t>> staged;
-        for (const auto &r : records) {
-            const Impl::FixedKey key{r.entity, r.slot};
-            auto it = m->standalone.find(key);
-            if (it == m->standalone.end() || staged.count(key) || r.json.size() > 2048) {
-                error = "native-only: invalid saved slot";
-                return false;
-            }
-            const auto j = nlohmann::json::parse(r.json, nullptr, false);
-            if (!j.is_object() || j.size() != 5 || !j.contains("version") ||
-                !j.at("version").is_number_unsigned() || j.at("version") != 1 ||
-                !j.contains("body") || !j.at("body").is_number_unsigned() || j.at("body") != it->second.body() ||
-                !j.contains("source") || j.at("source") != SceneFingerprintSha256(JudasFixed::compiled->source) ||
-                !j.contains("ticks") || !j.at("ticks").is_number_unsigned() || j.at("ticks") == UINT64_MAX ||
-                !j.contains("row") || !j.at("row").is_array() || j.at("row").size() != 4) {
-                error = "native-only: incompatible fixed state";
-                return false;
-            }
-            JudasFixed::Row row;
-            for (size_t i = 0; i < 4; ++i) {
-                const auto &v = j.at("row").at(i);
-                if (!v.is_number() || !std::isfinite(v.get<double>())) {
-                    error = "native-only: non-finite state";
-                    return false;
-                }
-                row.values[i] = v.get<double>();
-            }
-            staged.emplace(key, std::make_pair(row, j.at("ticks").get<uint64_t>()));
-        }
-        for (const auto &[key, saved] : staged)
-            m->standalone.at(key).restore(saved.first, saved.second);
-        return true;
-    }
     for (const auto &r : records)
         if (!ValidateJson(r.json, error))
             return false;
@@ -616,7 +509,6 @@ bool ScriptSystem::Restore(const std::vector<ScriptStateRecord> &records, std::s
 }
 
 void ScriptSystem::UIFrame(const InputSystem *input, float dt) {
-    if (!m->rt) return;
     JUDAS_PROFILE_SCOPE("JavaScript UI update");
     m->CheckThread();
     m->input = input;
@@ -638,7 +530,6 @@ void ScriptSystem::UIFrame(const InputSystem *input, float dt) {
     m->inUI = false;
 }
 void ScriptSystem::UIEvents(const InputSystem *input, float dt) {
-    if (!m->rt) return;
     JUDAS_PROFILE_SCOPE("JavaScript UI events");
     m->CheckThread();
     m->input = input;
@@ -718,7 +609,6 @@ void ScriptSystem::PhysicsEvent(SceneObjectId self, SceneObjectId other,
                                 const PhysicsWorld::TouchEvent &event, bool reverse,
                                 SceneObjectId selfBody, const std::string &selfJoint,
                                 SceneObjectId otherArticulation, const std::string &otherJoint) {
-    if (!m->rt) return;
     m->CheckThread();
     m->fixed = true;
     auto *definition = m->world->RuntimeDefinition(self);
@@ -817,7 +707,6 @@ void ScriptSystem::PhysicsEvent(SceneObjectId self, SceneObjectId other,
 }
 
 void ScriptSystem::ShiftOrigin(glm::dvec3 delta) {
-    if (!m->rt) return;
     m->CheckThread();
     m->bindingStates.ShiftOrigin();
     m->viewOrigin = glm::vec3(glm::dvec3(m->viewOrigin) - delta);
@@ -874,7 +763,6 @@ void ScriptSystem::SetView(const glm::mat4 &view) {
 }
 
 void ScriptSystem::Presentation(const InputSystem *input, float dt, float alpha) {
-    if (!m->rt) return;
     JUDAS_PROFILE_SCOPE("JavaScript presentation");
     m->CheckThread();
     m->input = input;
@@ -898,7 +786,6 @@ void ScriptSystem::Presentation(const InputSystem *input, float dt, float alpha)
 }
 
 void ScriptSystem::DrainSignals(const InputSystem *input, float dt, bool ui) {
-    if (!m->rt) return;
     m->CheckThread();
     m->input = input;
     m->delta = dt;
@@ -910,8 +797,6 @@ void ScriptSystem::DrainSignals(const InputSystem *input, float dt, bool ui) {
 
 ScriptInstancePhase ScriptSystem::InspectPhase(SceneObjectId entity, uint64_t slot) const {
     m->CheckThread();
-    if (!m->rt)
-        return m->standalone.count({entity, slot}) ? ScriptInstancePhase::Running : ScriptInstancePhase::Absent;
     const auto found = m->instances.find({entity, slot});
     if (found == m->instances.end())
         return ScriptInstancePhase::Absent;

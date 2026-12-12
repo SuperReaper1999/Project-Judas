@@ -9,7 +9,7 @@ This deliberately small scene has one script asset and one slot.
 
 ## Reproduce
 
-From the repository root, use an existing configured Linux Release build
+From the repository root, use an existing configured Linux Release build with GNU ld
 with the project's normal dependencies. Choose a fresh export directory.
 
 ```sh
@@ -18,6 +18,7 @@ P=projects/native_delivery
 python3 tools/workspace_storage.py run -- cmake -S . -B "$B" -DCMAKE_BUILD_TYPE=Release -DJUDAS_NATIVE_JS="$PWD/$P/Assets/delivery.js"
 python3 tools/workspace_storage.py run -- cmake --build "$B" -j2 --target judas judas_export
 python3 tools/workspace_storage.py run -- "$B/judas_export" "$P/Delivery.judasproj" "$B/package" "$B/judas"
+python3 tools/workspace_storage.py run -- python3 "$P/Tests/audit_link.py" "$B" "$B/package/judas"
 python3 tools/workspace_storage.py run -- python3 "$P/Tests/prove.py" "$B/package/judas" "$B/evidence"
 ```
 
@@ -32,14 +33,29 @@ before building an ordinary player in the same tree.
 
 ## Recorded Linux run
 
-Engine base 082de129, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
+Engine base f536ad73, 1280×720 Vulkan, X11, GTX 970 driver 580.196.07.
 The launcher used the same PlayVulkan.sh as Carnage with the delivery
 package installed beside it. All three processes reported zero JSON
-contexts with the runtime guard armed. The gate latched at tick 62.
+contexts. The gate latched at tick 62.
 The save retained tick 86, elapsed 1.433333408087492 and the checkpoint
 flag. Reload restored the parcel at z = −25.199890. At tick 232 the
 parcel had stopped at z = −54 and the completion flag latched with the
 timer frozen at 3.8666668683290482. Scene reload cleared progress.
+
+The Release player shrank from 70,879,736 to 67,827,720 bytes. Its
+`judas-native.map` includes these adjacent inputs (excerpt).
+
+```text
+LOAD CMakeFiles/judas.dir/JudasNativeScript.cpp.o
+LOAD libjudas_native_engine.a
+LOAD libjudas_profiler.a
+LOAD libjudas_graphics_caps.a
+LOAD libjudas_vulkan.a
+```
+
+The audit found StandaloneScripts.cpp.o and no QuickJS inputs or VM
+symbols. The mixed link includes libjudas_quickjs.a and the same audit
+rejects its JS_Eval symbol. The host exporter still uses QuickJS.
 
 The guarded mixed player exited 86 on a genuine QuickJS creation attempt.
 The native export exited 1 for changed source and for disabled native
@@ -49,11 +65,11 @@ seven screenshots, with its fixed instance enabled and disabled.
 
 | SHA-256 | Identity |
 |---|---|
-| Native player | a3eab118b62fe089a287aba291eb7dfbb6a31d9c626412cf40eca72955ef7891 |
+| Native player | 8f73472c1defc2d1b5f5e630d6ed3f57af880b2e6eb4cab4b4e7ad689edbd176 |
 | Script | e9a66d7a91f82461cf11586ef4ff53ee86fbca15ae4a187ef2e47928f834f80d |
 | Scene | b738e2128af4202990ef04598116b66beb2f0e384bdff8e6669af9c83cb761ff |
-| Mixed player | bd3447d20b5de7e784956e80cac2b7a464c687fc56cdd4b06bd50fed4bc5c369 |
+| Mixed player | 0f4f0ee29a522089c12b6dd8e75441b2f9629429e51434131227b288d14176d7 |
 
-Local evidence lives under build/carnage23/delivery/delivery-vuh8ltpq
+Local evidence lives under build/carnage23/linkfree/delivery-9uqg67xl
 with negative and mixed controls in its parent directory. This is a
 fixed-clock lifecycle check. No frame-rate or human qualification is implied.

@@ -1,0 +1,270 @@
+// Backend for closed, body-bound fixed programs. This translation unit
+// implements the player-facing ScriptSystem contract without VM headers.
+#include "../ScriptSystem.h"
+#include "../AssetDatabase.h"
+#include "../RuntimeWorld.h"
+#include "../PerformanceProfiler.h"
+#include "../SceneFingerprint.h"
+#include "../../third_party/nlohmann/json.hpp"
+#include "NativeFixed.h"
+#include <fstream>
+#include <set>
+#include <sstream>
+#include <thread>
+
+struct ScriptSystem::Impl {
+    RuntimeWorld *world;
+    const AssetDatabase *assets;
+    const std::thread::id owner = std::this_thread::get_id();
+    using FixedKey = std::pair<SceneObjectId, uint64_t>;
+    std::map<FixedKey, JudasFixed::Instance> standalone;
+    std::vector<FixedKey> order;
+    bool dirty = true;
+    Impl(RuntimeWorld *w, const AssetDatabase *a) : world(w), assets(a) {}
+    void CheckThread() const {
+        if (owner != std::this_thread::get_id())
+            throw std::logic_error("ScriptSystem is main/runtime-thread only");
+    }
+};
+
+ScriptSystem::ScriptSystem(RuntimeWorld *world, const AssetDatabase *assets)
+    : m(std::make_unique<Impl>(world, assets)) {}
+ScriptSystem::~ScriptSystem() = default;
+void ScriptSystem::Stop() {
+    m->standalone.clear();
+    InvalidateRuntimeSchedule();
+}
+void ScriptSystem::InvalidateRuntimeSchedule() {
+    m->dirty = true;
+}
+void ScriptSystem::SynchronizeRuntime() {
+    m->CheckThread();
+    if (m->dirty)
+        Synchronize(m->world->ScriptSlots());
+    JUDAS_PROFILE_COUNTER("Script instances", double(m->standalone.size()), ProfileCounterMode::Latest);
+}
+void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
+    m->CheckThread();
+    const auto *program = JudasFixed::compiled;
+    if (!program || !program->standalone || m->world->NetworkClient())
+        throw std::runtime_error("native-only: standalone local script required");
+    std::set<Impl::FixedKey> live;
+    for (const auto &object : objects)
+        for (const auto &slot : object.scripts) {
+            if (!slot.enabled) continue;
+            const auto *asset = m->assets ? m->assets->Find(slot.asset) : nullptr;
+            if (!asset || asset->missing || asset->type != AssetType::Script ||
+                slot.properties != "{}" || !m->world->RuntimeBody(program->body).IsValid())
+                throw std::runtime_error("native-only: unsupported slot or missing body");
+            std::ifstream file(asset->path, std::ios::binary);
+            std::ostringstream bytes;
+            bytes << file.rdbuf();
+            if (!file || bytes.str() != program->source)
+                throw std::runtime_error("native-only: script source differs from manifest");
+            Impl::FixedKey key{object.id, slot.id};
+            live.insert(key);
+            m->standalone.try_emplace(key, *program);
+        }
+    for (auto it = m->standalone.begin(); it != m->standalone.end();)
+        if (!live.count(it->first)) it = m->standalone.erase(it);
+        else ++it;
+    m->order = m->world->ScriptKeys();
+    m->dirty = false;
+}
+
+void ScriptSystem::RemoveEntities(const std::vector<SceneObjectId> &ids) {
+    m->CheckThread();
+    InvalidateRuntimeSchedule();
+    std::set<SceneObjectId> gone(ids.begin(), ids.end());
+    for (auto it = m->standalone.begin(); it != m->standalone.end();)
+        if (gone.count(it->first.first)) it = m->standalone.erase(it);
+        else ++it;
+}
+
+void ScriptSystem::Fixed(const InputSystem *, float dt) {
+    JUDAS_PROFILE_SCOPE("Native standalone fixedUpdate");
+    m->CheckThread();
+    for (auto key : m->order) {
+        auto found = m->standalone.find(key);
+        if (found == m->standalone.end()) continue;
+        auto &machine = found->second;
+        const auto id = machine.body();
+        auto &physics = m->world->Physics();
+        const auto body = m->world->RuntimeBody(id);
+        const auto *def = m->world->RuntimeDefinition(id);
+        if (!def || !body.IsValid() || m->world->NetworkClient() ||
+            !(physics.IsDynamicBody(body) || physics.IsKinematicBody(body)))
+            throw std::runtime_error("native-only: body unavailable");
+        const auto p = m->world->PresentedTransform(*def, 1).position;
+        const auto v = physics.GetLinearVelocity(body);
+        const double speed = std::hypot(std::hypot(double(v.x), double(v.y)), double(v.z));
+        if (!machine.tick(dt, p.x, p.z, speed))
+            throw std::runtime_error("native-only: fixed step requested fallback");
+    }
+}
+
+std::vector<ScriptStateRecord> ScriptSystem::Capture(bool, const std::vector<SceneObjectId> *only) const {
+    m->CheckThread();
+    std::vector<ScriptStateRecord> result;
+    std::set<SceneObjectId> selected;
+    if (only) selected.insert(only->begin(), only->end());
+    for (const auto &[key, machine] : m->standalone) {
+        if (only && !selected.count(key.first)) continue;
+        nlohmann::json record = {{"version", 1}, {"body", machine.body()},
+            {"source", SceneFingerprintSha256(JudasFixed::compiled->source)},
+            {"ticks", machine.count()}, {"row", machine.snapshot()}};
+        result.push_back({key.first, key.second, record.dump()});
+    }
+    return result;
+}
+
+bool ScriptSystem::Restore(const std::vector<ScriptStateRecord> &records, std::string &error, bool) {
+    SynchronizeRuntime();
+    std::map<Impl::FixedKey, std::pair<JudasFixed::Row, uint64_t>> staged;
+    for (const auto &r : records) {
+        const Impl::FixedKey key{r.entity, r.slot};
+        auto it = m->standalone.find(key);
+        if (it == m->standalone.end() || staged.count(key) || r.json.size() > 2048) {
+            error = "native-only: invalid saved slot";
+            return false;
+        }
+        const auto j = nlohmann::json::parse(r.json, nullptr, false);
+        if (!j.is_object() || j.size() != 5 || !j.contains("version") ||
+            !j.at("version").is_number_unsigned() || j.at("version") != 1 ||
+            !j.contains("body") || !j.at("body").is_number_unsigned() || j.at("body") != it->second.body() ||
+            !j.contains("source") || j.at("source") != SceneFingerprintSha256(JudasFixed::compiled->source) ||
+            !j.contains("ticks") || !j.at("ticks").is_number_unsigned() || j.at("ticks") == UINT64_MAX ||
+            !j.contains("row") || !j.at("row").is_array() || j.at("row").size() != 4) {
+            error = "native-only: incompatible fixed state";
+            return false;
+        }
+        JudasFixed::Row row;
+        for (size_t i = 0; i < 4; ++i) {
+            const auto &v = j.at("row").at(i);
+            if (!v.is_number() || !std::isfinite(v.get<double>())) {
+                error = "native-only: non-finite state";
+                return false;
+            }
+            row.values[i] = v.get<double>();
+        }
+        staged.emplace(key, std::make_pair(row, j.at("ticks").get<uint64_t>()));
+    }
+    for (const auto &[key, saved] : staged)
+        m->standalone.at(key).restore(saved.first, saved.second);
+    return true;
+}
+
+ScriptInstancePhase ScriptSystem::InspectPhase(SceneObjectId entity, uint64_t slot) const {
+    return m->standalone.count({entity, slot}) ? ScriptInstancePhase::Running : ScriptInstancePhase::Absent;
+}
+
+// Only fixed callbacks can be authored in this profile. The world still
+// broadcasts other phases through the shared ScriptSystem interface.
+void ScriptSystem::Start(const InputSystem *) {}
+void ScriptSystem::Frame(const InputSystem *, float) {}
+void ScriptSystem::UIFrame(const InputSystem *, float) {}
+void ScriptSystem::Presentation(const InputSystem *, float, float) {}
+void ScriptSystem::UIEvents(const InputSystem *, float) {}
+void ScriptSystem::DrainSignals(const InputSystem *, float, bool) {}
+void ScriptSystem::SetView(const glm::mat4 &) {}
+void ScriptSystem::ShiftOrigin(glm::dvec3) {}
+void ScriptSystem::FractureEvent(SceneObjectId, uint64_t, const std::vector<std::string> &,
+                                 const std::vector<unsigned> &) {}
+void ScriptSystem::AttachmentEvent(SceneObjectId, const std::map<std::string, std::string> &) {}
+void ScriptSystem::PhysicsEvent(SceneObjectId, SceneObjectId, const PhysicsWorld::TouchEvent &,
+                                bool, SceneObjectId, const std::string &, SceneObjectId,
+                                const std::string &) {}
+const std::vector<ScriptDiagnostic> &ScriptSystem::Diagnostics() const {
+    static const std::vector<ScriptDiagnostic> empty;
+    return empty;
+}
+std::vector<ScriptAIInspection> ScriptSystem::AIInspections() const { return {}; }
+bool ScriptSystem::HasReloaded() const { return false; }
+ScriptMetadataStats ScriptSystem::MetadataStats() { return {}; }
+
+std::optional<std::vector<SceneObjectId>>
+ScriptSystem::DeclaredReferences(SceneObjectId id, const SceneScriptSlot &slot) const {
+    auto it = m->standalone.find({id, slot.id});
+    if (it == m->standalone.end()) return {};
+    return std::vector<SceneObjectId>{it->second.body()};
+}
+
+bool ScriptSystem::ValidateJson(const std::string &text, std::string &error, bool requireObject) {
+    error.clear();
+    if (text.size() > 65536) {
+        error = "JSON exceeds 64KiB";
+        return false;
+    }
+    const auto parsed = nlohmann::json::parse(text, nullptr, false);
+    if (parsed.is_discarded() || (requireObject && !parsed.is_object())) {
+        error = "invalid native JSON";
+        return false;
+    }
+    return true;
+}
+
+bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &scene,
+                                     std::string &digest, std::string &error, bool) {
+    const auto *program = JudasFixed::compiled;
+    if (!program || !program->standalone || std::getenv("JUDAS_DISABLE_FIXED") ||
+        std::getenv("JUDAS_DISABLE_NATIVE_JS")) {
+        error = "native-only: missing or disabled standalone program";
+        return false;
+    }
+    for (const auto &object : scene.Objects())
+        for (const auto &slot : object.scripts) {
+            const auto *record = assets.Find(slot.asset);
+            if (!slot.id || !record || record->missing || record->type != AssetType::Script ||
+                slot.properties != "{}") {
+                error = "native-only: invalid slot or unsupported properties";
+                return false;
+            }
+        }
+    // Keep the same sorted ID + source digest as the authoring tools.
+    std::map<std::string, std::string> hashes;
+    for (const auto &[id, record] : assets.Records()) {
+        if (record.type != AssetType::Script) continue;
+        std::ifstream file(record.path, std::ios::binary);
+        std::ostringstream data;
+        data << file.rdbuf();
+        if (record.missing || !file || data.str() != program->source) {
+            error = "native-only: source outside compiled manifest: " + record.relativePath;
+            return false;
+        }
+        hashes[record.id] = SceneFingerprintSha256(program->source);
+    }
+    std::string bytes = "Judas.ScriptSources.1";
+    for (const auto &[id, hash] : hashes) bytes += id + hash;
+    digest = SceneFingerprintSha256(bytes);
+    error.clear();
+    return true;
+}
+
+// Shared prefab and streaming code can inspect empty property records.
+// Reject richer authoring data rather than silently losing references.
+std::vector<SceneObjectId> ScriptSystem::PropertyEntities(const std::string &values) {
+    if (values != "{}") throw std::runtime_error("native-only: unsupported properties");
+    return {};
+}
+std::string ScriptSystem::RemapPropertyEntities(const std::string &values,
+                                                const std::map<SceneObjectId, SceneObjectId> &) {
+    if (values != "{}") throw std::runtime_error("native-only: unsupported remapping");
+    return values;
+}
+bool ScriptSystem::SetPropertyEntity(std::string &, const std::string &, SceneObjectId) {
+    return false;
+}
+bool ScriptSystem::Inspect(const AssetDatabase &, const std::string &, std::string &,
+                           std::string &error) {
+    error = "native-only: no dynamic script inspection";
+    return false;
+}
+bool ScriptSystem::ReadProperties(const std::string &, const std::string &,
+                                  std::vector<ScriptProperty> &, std::string &error) {
+    error = "native-only: no dynamic script properties";
+    return false;
+}
+std::string ScriptSystem::WriteProperties(const std::vector<ScriptProperty> &fields) {
+    if (!fields.empty()) throw std::runtime_error("native-only: unsupported properties");
+    return "{}";
+}

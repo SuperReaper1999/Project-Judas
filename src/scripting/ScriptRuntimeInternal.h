@@ -70,8 +70,6 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
                 sizeof(machine.snapshot()))) {}
         ~FixedSlot() { JS_FreeValue(ctx, output); }
     };
-    using FixedKey = std::pair<SceneObjectId, uint64_t>;
-    std::map<FixedKey, JudasFixed::Instance> standalone;
     std::set<std::string> fixedAssets;
     struct Instance {
         std::unique_ptr<FixedSlot> native;
@@ -152,11 +150,8 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
     std::set<std::pair<SceneObjectId, std::uint64_t>> resumed;
 #include "../ScriptSignals.inc"
     Impl(RuntimeWorld *w, const AssetDatabase *a, bool jsonOnly = false) : world(w), assets(a) {
-        if (JudasFixed::only()) {
-            if (!w || jsonOnly)
-                throw std::runtime_error("native-only violation: requested a QuickJS metadata VM");
-            return;
-        }
+        if (JudasFixed::only())
+            throw std::runtime_error("native-only: rebuild with a standalone fixed module");
         rt = JS_NewRuntime();
         JS_SetMemoryLimit(rt, 64 * 1024 * 1024);
         JS_SetMaxStackSize(rt, 512 * 1024);
@@ -234,7 +229,6 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
         return i.profileLabel;
     }
     ~Impl() {
-        if (!rt) return;
         JS_SetExecutionHook(rt, nullptr, nullptr);
         Stop();
         if (debug)
