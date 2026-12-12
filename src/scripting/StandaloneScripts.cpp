@@ -4,6 +4,7 @@
 #include "../InputSystem.h"
 #include "../AssetDatabase.h"
 #include "../RuntimeWorld.h"
+#include "../PlanarGeometry.h"
 #include "../PerformanceProfiler.h"
 #include "../SceneFingerprint.h"
 #include "../../third_party/nlohmann/json.hpp"
@@ -362,6 +363,30 @@ class WorldQueries final : public JudasFixed::EntityQueries {
         request.maximum = JudasFixed::component(maximum);
         std::string error;
         if (!ScriptQueries::Validate(request,error)) throw std::runtime_error("native-only: " + error);
+        return castResult(ScriptQueries::Execute(world,request,queryFilter(options)));
+    }
+    JudasFixed::QueryHit castCapsule2D(double radius, double halfHeight, JudasFixed::RigidTransform transform,
+                                       Vector direction, double maximum, JudasFixed::QueryFilter options) const override {
+        if (!transform.unitScale || !std::isfinite(maximum) || maximum < 0 || maximum > 1e6)
+            throw std::runtime_error("native-only: cast2D requires unit scale and distance in [0, 1000000]");
+        const auto t = pose(transform);
+        const auto shape = Shape::Planar(PlanarCapsule(radius,halfHeight));
+        return castResult(world.Physics().CastPlanar(shape,{t.position,t.rotation},narrow(direction),
+                                                    float(maximum),queryFilter(options)));
+    }
+    Vector pointVelocity(uint64_t id, Vector point) const override {
+        const auto body = checkedBody(id,Access::live);
+        if (!body.IsValid()) throw JudasFixed::Retry{};
+        return widen(world.Physics().GetPointVelocity(body,narrow(point)));
+    }
+    void flipSpriteX(uint64_t id, bool flip) const override {
+        const auto *def = world.RuntimeDefinition(id);
+        if (!def || !def->render || def->render->shape != SceneShape::Sprite) return;
+        auto sprite = def->render->sprite;
+        sprite.flipX = flip;
+        world.SetSprite(id,sprite);
+    }
+    PhysicsQueryFilter queryFilter(JudasFixed::QueryFilter options) const {
         auto mask = [](const CategoryRegistry &registry, std::initializer_list<std::string_view> names) {
             CategoryMask result = 0;
             for (auto name : names) {
@@ -382,7 +407,9 @@ class WorldQueries final : public JudasFixed::EntityQueries {
             const auto bodies = world.OwnedCollisionBodies(owner);
             filter.ignoredBodies.insert(filter.ignoredBodies.end(),bodies.begin(),bodies.end());
         }
-        const auto hit = ScriptQueries::Execute(world,request,filter);
+        return filter;
+    }
+    JudasFixed::QueryHit castResult(const PhysicsCastHit &hit) const {
         if (!hit.hit) return {};
         return {true,hit.initialOverlap,world.EntityIdOfBody(hit.body),widen(hit.point),widen(hit.normal),
                 hit.distance,hit.fraction};
@@ -422,7 +449,7 @@ class WorldQueries final : public JudasFixed::EntityQueries {
         const auto pose = world.PresentedTransform(*def, presented ? alpha : 1);
         const auto &v = pose.position;
         const auto &q = pose.rotation;
-        return {{v.x, v.y, v.z}, {q.w, q.x, q.y, q.z}};
+        return {{v.x, v.y, v.z}, {q.w, q.x, q.y, q.z}, pose.scale == glm::vec3(1)};
     }
     static SceneTransform pose(JudasFixed::RigidTransform value) {
         using JudasFixed::component;

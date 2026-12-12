@@ -432,7 +432,18 @@ includeLayers matches nothing.
 
 Test the local hit for truth before reading `entity`, `point`, `normal`,
 `distance`, `fraction` or `initialOverlap`. A miss has no readable fields.
-Planar casts, batch calls and dynamic option objects remain unsupported.
+For planar capsule sweeps, use a literal shape and a unit-scale entity
+transform. The same filter options apply.
+
+```js
+const hit = physics.cast2D({kind:'capsule', radius:body.radius, halfHeight},
+    pose, down, .12, {ignored:[this.entity]});
+const ground = hit && hit.entity ? hit.entity.pointVelocity(hit.point) : {x:0,y:0,z:0};
+```
+
+The native player uses the engine's planar collider validation and
+`CastPlanar` query. The distance must be finite and between 0 and 1000000.
+Other planar shapes, batch calls and dynamic option objects remain unsupported.
 See [queries.js](../../projects/native_delivery/Tests/queries.js).
 
 Numeric state supports `+=` and `-=`. A kinematic owner can receive
@@ -451,8 +462,12 @@ in conditions, not numeric expressions.
 
 A dynamic owner can call `this.entity.applyForce(vector)`,
 `this.entity.applyImpulse(vector)` or `this.entity.applyTorque(vector)` as
-the final top-level statement of `fixedUpdate`. The native path checks
-authority and body type. Point variants need additional validation and
+the final statement of `fixedUpdate`. A force or torque can also precede
+a final, optionally conditional `this.entity.setSprite({flipX:condition})`
+statement. The sprite result cannot be consumed. Impulses can occur
+inside a branch before later calculations. Velocity reads then query the
+live body, while locals sampled before the impulse keep their values.
+The native path checks authority and body type. Point variants need additional validation and
 remain unsupported.
 
 Run the Linux comparison from the repository root with an unused output

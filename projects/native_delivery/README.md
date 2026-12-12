@@ -366,3 +366,25 @@ physics-7449avqq. The native link audit is in link-audit.txt. The case
 covers box and capsule geometry, a spatial miss and two independent
 same-runtime restores. Circle, convex and one-way chain behaviour still
 need live comparisons.
+
+### Planar movement controller comparison
+
+Run from the repository root. Set `T=projects/native_delivery/Tests`
+and use a fresh evidence directory and two fresh package directories.
+Stage with `python3 "$T/stage_controllers.py" "$EVIDENCE/game"`. Use the
+mixed and strict export procedure above with the staged
+`$EVIDENCE/game/Delivery.judasproj`. Audit the native link before restoring
+the mixed build. Both launchers must run their own `./Impact/judas`.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 "$T/prove_controllers.py" "$EVIDENCE" "$NATIVE/PlayVulkan.sh" "$MIXED/PlayVulkan.sh"
+```
+
+The fixture uses Sprite Animation Workshop artwork, colliders, input map,
+platforms and camera behaviour. It assigns the four byte-identical
+movement modules to separate scenes. The Workshop copy runs on flat
+ground, the traversal copy on a tilted plane, the tilemap copy in top-down
+mode and the Beacon Grove copy above the moving platform. The fixture
+selects scenes through an isolated UI script and omits the Workshop
+animation subclass and playground logic. It verifies controller behaviour
+and transitions, not complete exports of the four projects.

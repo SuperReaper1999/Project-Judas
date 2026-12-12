@@ -66,6 +66,20 @@ export default class {
             assert.equal(result.status,1,call);
             assert.match(result.stderr,/input\.js:9:\d+: native-only:/,call);
         }
+        const motion = read('projects/beacon_grove/Assets/motion.js');
+        for (const [from,to,diagnostic] of [
+            ["kind:'capsule'","kind:'box'",/expected cast2D capsule/],
+            ['radius:body.radius','radius:1,radius:body.radius',/unique cast2D/],
+            ['halfHeight},pose','halfHeight},up',/entity transform for cast2D/],
+            ['pointVelocity(hit.point)','pointVelocity(1)',/pointVelocity/],
+            ['flipX:x<0','flipY:x<0',/expected setSprite/]
+        ]) {
+            assert.ok(motion.includes(from));
+            fs.writeFileSync(input,'// @judas-standalone\n'+motion.replace(from,to));
+            const result = spawnSync(process.execPath,['scripts/compile_judasjs.mjs',input,output],{encoding:'utf8'});
+            assert.equal(result.status,1);
+            assert.match(result.stderr,diagnostic);
+        }
     } finally {
         fs.rmSync(dir,{recursive:true});
     }

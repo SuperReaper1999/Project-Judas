@@ -47,6 +47,10 @@ struct EntityQueries {
 #include "NativeBodyAccess.inc"
     virtual QueryHit cast(bool sphere, Vector origin, double radius, Vector direction,
                           double maximum, QueryFilter filter) const = 0;
+    virtual QueryHit castCapsule2D(double radius, double halfHeight, RigidTransform transform,
+                                   Vector direction, double maximum, QueryFilter filter) const = 0;
+    virtual Vector pointVelocity(uint64_t id, Vector point) const = 0;
+    virtual void flipSpriteX(uint64_t id, bool flip) const = 0;
     virtual Vector gravity(Vector point) const = 0;
     virtual void kinematic(uint64_t owner, Vector linear, Vector angular) const = 0;
     virtual bool exists(uint64_t) const = 0;

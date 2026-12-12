@@ -13,9 +13,9 @@ export function spatialCall(ts, call, resolve, scalar, literal, check) {
         check(call,args.length === 1,'expected physics.gravity(point)');
         return {type:'Vector',id:'queries(motion).gravity(' + vector(args[0]) + ')'};
     }
-    const sphere = name === 'sphereCast';
-    check(call,sphere || name === 'raycast','unsupported physics method ' + name);
-    const n = sphere ? 4 : 3;
+    const sphere = name === 'sphereCast', planar = name === 'cast2D';
+    check(call,planar || sphere || name === 'raycast','unsupported physics method ' + name);
+    const n = planar || sphere ? 4 : 3;
     check(call,args.length === n || args.length === n+1,'wrong physics.' + name + ' arity');
     const fields = new Map(), lists = ['includeLayers','excludeLayers','requiredTags','excludedTags','ignored'];
     if (args[n]) {
@@ -47,6 +47,24 @@ export function spatialCall(ts, call, resolve, scalar, literal, check) {
     }
     const options = [fields.get('includeSensors') ?? false, fields.has('includeLayers'),
         ...lists.map(key => fields.get(key) ?? '{}')];
+    if (planar) {
+        const shape = args[0], params = new Map();
+        check(shape,ts.isObjectLiteralExpression(shape),'expected literal capsule for physics.cast2D');
+        for (const field of shape.properties) {
+            check(field,(ts.isPropertyAssignment(field) || (ts.isShorthandPropertyAssignment(field) &&
+                !field.objectAssignmentInitializer)) && ts.isIdentifier(field.name) && !params.has(field.name.text),
+                'expected unique cast2D shape field');
+            params.set(field.name.text,field.initializer ?? field.name);
+        }
+        const kind = params.get('kind');
+        check(shape,kind && ts.isStringLiteral(kind) && kind.text === 'capsule' && params.size === 3 &&
+            params.has('radius') && params.has('halfHeight'),'expected cast2D capsule with radius and halfHeight');
+        const pose = resolve(args[1]);
+        check(args[1],pose?.type === 'RigidTransform','expected entity transform for cast2D');
+        const values = [scalar(params.get('radius')),scalar(params.get('halfHeight')),pose.id,
+            vector(args[2]),scalar(args[3]),'QueryFilter{' + options.join(', ') + '}'];
+        return {type:'QueryHit',id:'queries(motion).castCapsule2D(' + values.join(', ') + ')'};
+    }
     const values = [sphere,vector(args[0]),sphere ? scalar(args[1]) : '0.0',
         vector(args[n-2]),scalar(args[n-1]),'QueryFilter{' + options.join(', ') + '}'];
     return {type:'QueryHit',id:'queries(motion).cast(' + values.join(', ') + ')'};

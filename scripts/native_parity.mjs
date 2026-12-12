@@ -22,7 +22,7 @@ const partial = new Set(['input.axis','input.held','input.pressed','input.releas
     'world.entity','signals.subscribe','signals.emit','Entity.children','Entity.transform',
     'world.setView','world.clearView','Entity.valid','Entity.presentedTransform',
     'Entity.velocity','Entity.wheel','Entity.powertrain','Wheel.settings','Entity.body2D',
-    'physics.raycast','physics.sphereCast','physics.gravity','Entity.setKinematicVelocity',
+    'physics.cast2D','Entity.pointVelocity','Entity.setSprite','physics.raycast','physics.sphereCast','physics.gravity','Entity.setKinematicVelocity',
     'ui.get','ui.quit','input.pointerCapture','scenes.reload','scenes.load',
     'saves.busy','saves.status','saves.load','saves.save','UIDocument.get','UIDocument.modal',
     'UIDocument.enabled','UIDocument.visible','UIDocument.focus','UIElement.text']);

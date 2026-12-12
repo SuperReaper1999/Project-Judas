@@ -59,6 +59,13 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
     requireForm(fn.name && fn.body && (!fn.modifiers || helperName || id === 'buffers') && !fn.asteriskToken &&
         (layout || fn.parameters.length > 0) && fn.parameters.length <= 8 && fn.getWidth(file) <= 8192,
         'expected a small ordinary function with 1–8 buffers');
+    // A jump can change velocity partway through a callback, even across
+    // loop iterations. Explicit reads must then observe the live body.
+    function containsImpulse(node) {
+        return (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
+            node.expression.name.text === 'applyImpulse') || ts.forEachChild(node,containsImpulse);
+    }
+    const liveVelocity = layout && !frame && containsImpulse(fn.body);
     let serial = 0, cells = 0;
     const names = new Set([fn.name.text, ...(layout ? layout.imports.keys() : [])]);
     if (fp) {
@@ -155,6 +162,22 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
         }
         if (layout.booleans.has(statePath(e)))
             return {type:'bool',id:'(state.get(' + fieldIndex(e) + ') != 0)'};
+        if (ts.isConditionalExpression(e)) {
+            const yes = mathValue(e.whenTrue,scope), no = mathValue(e.whenFalse,scope);
+            if (['Vector','Quaternion'].includes(yes?.type)) {
+                requireForm(yes.type === no?.type,'expected matching conditional vector types');
+                return {type:yes.type,id:'(' + condition(e.condition,scope) + ' ? ' + yes.id + ' : ' + no.id + ')'};
+            }
+        }
+        if (ts.isCallExpression(e) && !e.questionDotToken && ts.isPropertyAccessExpression(e.expression) &&
+            !e.expression.questionDotToken && e.expression.name.text === 'pointVelocity') {
+            const owner = e.expression.expression;
+            const ref = member(owner,layout.entity) ? {type:'EntityRef',id:'entityRef(motion,motion.owner)'} :
+                mathValue(owner,scope);
+            const point = e.arguments.length === 1 && mathValue(e.arguments[0],scope);
+            requireForm(ref?.type === 'EntityRef' && point?.type === 'Vector','expected entity.pointVelocity(Vec3)');
+            return {type:'Vector',id:'queries(motion).pointVelocity(' + ref.id + '.id, ' + point.id + ')'};
+        }
         if (isSpatial(e)) {
             return spatialCall(ts, e, arg => member(arg,layout.entity)
                 ? {type:'EntityRef',id:'entityRef(motion, motion.owner)'} : mathValue(arg,scope),
@@ -199,6 +222,7 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
                 obj.name.text === 'transform' && member(obj.expression, layout.entity))
                 return {type:'Vector',id:'motion.position'};
             if (e.name.text === 'velocity' && member(obj,layout.entity)) {
+                if (liveVelocity) return {type:'Vector',id:'queries(motion).velocity(motion.owner)'};
                 layout.readsVelocity = true;
                 return {type:'Vector',id:'motion.velocity'};
             }
@@ -423,7 +447,12 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
                 ts.isIdentifier(e.expression.expression) && e.expression.expression.text === 'Math') {
                 const name = e.expression.name.text;
                 const arity = new Map([['sin', 1], ['cos', 1], ['hypot', 2], ['atan2', 2]]);
-                if (layout) arity.set('exp',1);
+                if (layout) {
+                    arity.set('exp',1);
+                    arity.set('sqrt',1);
+                    arity.set('max',2);
+                    arity.set('min',2);
+                }
                 requireForm(arity.get(name) === e.arguments.length, 'unsupported Math intrinsic');
                 const args = e.arguments.map(arg => value(arg, scope));
                 return 'finiteValue(std::' + name + '(' + args.join(', ') + '))';
@@ -453,6 +482,12 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
         const action = inputCall(e, true);
         if (action) return '(' + action + ' != 0)';
         location = e;
+        if (layout && ts.isIdentifier(e) && typeof scope.get(e.text) === 'string')
+            return '(' + scope.get(e.text) + ' != 0)';
+        if (layout && ts.isPropertyAccessExpression(e) && !e.questionDotToken && e.name.text === 'entity') {
+            const hit = mathValue(e.expression,scope);
+            if (hit?.type === 'QueryHit') return '(' + hit.id + '.require().owner != 0)';
+        }
         if (layout && ts.isParenthesizedExpression(e)) return condition(e.expression, scope);
         if (layout && ts.isBinaryExpression(e)) {
             if ([K.AmpersandAmpersandToken, K.BarBarToken].includes(e.operatorToken.kind))
@@ -510,6 +545,12 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
                 scope.set(d.name.text, {math:true,id,type:'bool'});
                 return '[[maybe_unused]] const bool ' + id + ' = ' + action + ' != 0';
             }
+        }
+        if (layout && ts.isBinaryExpression(init) && [K.AmpersandAmpersandToken,K.BarBarToken].includes(init.operatorToken.kind)) {
+            const id = 'flag' + serial++;
+            const test = condition(init,scope);
+            scope.set(d.name.text,{math:true,id,type:'bool'});
+            return '[[maybe_unused]] const bool ' + id + ' = ' + test;
         }
         if (layout && ts.isNewExpression(init)) {
             location = init;
@@ -627,6 +668,7 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
     function block(body, outer, depth, terminal = true, exitScope = null) {
         requireForm((ts.isBlock(body) || (layout && (ts.isExpressionStatement(body) || ts.isIfStatement(body)))) && depth <= 8,
             'expected shallow block or single expression');
+        const inherited = new Set(names);
         const scope = new Map(outer);
         const lines = [];
         const statements = ts.isBlock(body) ? body.statements : [body];
@@ -640,7 +682,11 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
                 }
             } else if (ts.isExpressionStatement(s)) {
                 const e = s.expression;
-                if (layout && ts.isBinaryExpression(e) && ts.isIdentifier(e.left) && updates.has(e.operatorToken.kind)) {
+                if (layout && ts.isPostfixUnaryExpression(e) && e.operator === K.PlusPlusToken && statePath(e.operand)) {
+                    const index = fieldIndex(e.operand);
+                    requireForm(!layout.booleans.has(statePath(e.operand)), 'expected numeric state increment');
+                    lines.push('state.set(' + index + ', state.get(' + index + ') + 1.0);');
+                } else if (layout && ts.isBinaryExpression(e) && ts.isIdentifier(e.left) && updates.has(e.operatorToken.kind)) {
                     lines.push(assignLocal(e,scope));
                 } else if (layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
                     ts.isElementAccessExpression(e.left) && !e.left.questionDotToken && buffer(e.left.expression,scope)) {
@@ -676,16 +722,30 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
                     e.expression.name.text === 'setView' && ts.isIdentifier(e.expression.expression) &&
                     layout.imports.get(e.expression.expression.text)?.world) {
                     lines.push(setView(e,scope));
+                } else if (layout && !frame && ts.isCallExpression(e) && !e.questionDotToken &&
+                    ts.isPropertyAccessExpression(e.expression) && !e.expression.questionDotToken &&
+                    member(e.expression.expression, layout.entity) &&
+                    (e.expression.name.text === 'setSprite' || bodyCommands.some(c => c.name === e.expression.name.text))) {
+                    const method = e.expression.name.text;
+                    requireForm(e.arguments.length === 1,'expected one command argument');
+                    if (method === 'setSprite') {
+                        const options = objectFields(e.arguments[0]);
+                        requireForm(options.size === 1 && options.has('flipX'),'expected setSprite({flipX})');
+                        lines.push('queries(motion).flipSpriteX(motion.owner, ' + condition(options.get('flipX'),scope) + ');');
+                    } else {
+                        const tail = statements.at(-1);
+                        const next = ts.isIfStatement(tail) && !tail.elseStatement ? tail.thenStatement : tail;
+                        const spriteTail = terminal && statements.at(-2) === s && ts.isExpressionStatement(next) &&
+                            ts.isCallExpression(next.expression) && ts.isPropertyAccessExpression(next.expression.expression) &&
+                            next.expression.expression.name.text === 'setSprite';
+                        requireForm(last || method === 'applyImpulse' || spriteTail,
+                            'expected final body command or sprite update');
+                        const v = mathValue(e.arguments[0],scope);
+                        requireForm(v?.type === 'Vector','expected a Vec3');
+                        lines.push('queries(motion).' + method + '(motion.owner, ' + v.id + ');');
+                    }
                 } else if (layout && !frame && !depth && last) {
                     if (ts.isCallExpression(e) && !e.questionDotToken && ts.isPropertyAccessExpression(e.expression) &&
-                        !e.expression.questionDotToken && bodyCommands.some(c => c.name === e.expression.name.text) &&
-                        member(e.expression.expression, layout.entity)) {
-                        requireForm(e.arguments.length === 1,'expected one Vec3');
-                        const value = mathValue(e.arguments[0],scope);
-                        requireForm(value?.type === 'Vector','expected a Vec3');
-                        lines.push('queries(motion).' + e.expression.name.text + '(motion.owner, ' + value.id + ');');
-                        continue;
-                    } else if (ts.isCallExpression(e) && !e.questionDotToken && ts.isPropertyAccessExpression(e.expression) &&
                         !e.expression.questionDotToken && e.expression.name.text === 'setKinematicVelocity' &&
                         member(e.expression.expression, layout.entity)) {
                         requireForm(e.arguments.length === 1 || e.arguments.length === 2, 'expected linear and optional angular velocity');
@@ -767,6 +827,10 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null) 
             } else if (!layout && !depth && ts.isReturnStatement(s) && s.expression && s === body.statements.at(-1)) {
                 lines.push('return ' + value(s.expression, scope) + ';');
             } else throw new Unsupported('unsupported statement');
+        }
+        for (const key of names) if (!inherited.has(key)) {
+            names.delete(key);
+            immutable.delete(key);
         }
         if (exitScope) for (const [key,binding] of scope) exitScope.set(key,binding);
         return lines.map(line => typeof line === 'string' ? line :
