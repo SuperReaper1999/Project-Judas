@@ -488,7 +488,7 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
     if(ImGui::Combo("Shape",&shape,"Box\0Sphere\0Compound\0Mesh\0Terrain\0Sprite (2D)\0")) {
         doc.BeginEdit();
         r.shape = shape == 5 ? SceneShape::Sprite : SceneShape(shape);
-        if (r.shape != SceneShape::Mesh) r.shadowMeshAsset.clear();
+        if (r.shape != SceneShape::Mesh) { r.shadowMeshAsset.clear(); r.castShadows = true; }
         doc.CommitEdit();
     }
     if(r.shape==SceneShape::Sprite) {
@@ -633,6 +633,7 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
     }
     if (r.shape == SceneShape::Mesh) {
         AssetField(doc, "Mesh", r.meshAsset, AssetType::Mesh, false, state);
+        Checkbox(doc, "Cast shadows", r.castShadows);
         AssetField(doc, "Shadow mesh", r.shadowMeshAsset, AssetType::Mesh, true, state);
         if (!r.textureCamera) AssetField(doc, "Texture", r.textureAsset, AssetType::Texture, true, state);
         ImGui::TextDisabled("Drag an asset from the Asset Browser onto a field.");

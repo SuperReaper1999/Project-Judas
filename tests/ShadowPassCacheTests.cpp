@@ -1,4 +1,6 @@
 #include "EngineHost.h"
+#include "AssetCook.h"
+#include <fstream>
 #include "RuntimeWorld.h"
 #include "ScreenshotWriter.h"
 #include "WorldPresentation.h"
@@ -251,6 +253,109 @@ void EmitterContracts(const std::filesystem::path& output) {
     renderer.DestroyMaterial(glass.handle);
     renderer.DestroyMaterial(emission.handle);
     renderer.DestroyMaterial(surface.handle);
+}
+
+// Exercise the editor viewport's authored path without rebuilding the scene
+// between edits. The receiving floor is itself a non-casting mesh.
+void AuthoredMeshSwitch(const std::filesystem::path& output) {
+    const auto root = std::filesystem::absolute(output);
+    std::filesystem::create_directories(root / "Assets");
+    const auto obj = root / "cube.obj";
+    std::ofstream(obj) << "v -1 -1 -1\nv 1 -1 -1\nv 1 1 -1\nv -1 1 -1\n"
+                         "v -1 -1 1\nv 1 -1 1\nv 1 1 1\nv -1 1 1\n"
+                         "f 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 4 8 7 3\nf 1 5 8 4\nf 2 3 7 6\n";
+    EngineHost host;
+    std::string error;
+    if (!host.Init("Authored mesh shadow switch", 320, 240, false, error)) {
+        Check(false, error.c_str());
+        return;
+    }
+    host.OpenProjectAssets(root.string(), (root / "Assets").string());
+    auto& assets = host.Resources();
+    assets.SetBlockingMode(true);
+    AssetRecord mesh, proxy;
+    auto load = [&](const char* name, AssetRecord& record) {
+        const auto path = root / "Assets" / name;
+        if (!CookAssetFile(obj.string(), path.string(), {}, error)) return false;
+        if (const auto* existing = host.Assets().FindByRelativePath(std::string("Assets/") + name))
+            record = *existing;
+        else if (!host.Assets().Track(path.string(), record, error))
+            return false;
+        return assets.GetMesh(record.id, error).IsValid();
+    };
+    if (!load("visual.judasmesh", mesh) || !load("proxy.judasmesh", proxy)) {
+        Check(false, error.c_str());
+        return;
+    }
+    Scene scene;
+    scene.Settings().sunEnabled = false;
+    auto& floor = scene.CreateObject("Non-casting receiver");
+    floor.transform.position = {0, -.1f, 0};
+    floor.transform.scale = {5, .1f, 5};
+    auto& receiver = floor.render.emplace();
+    receiver.shape = SceneShape::Mesh;
+    receiver.meshAsset = mesh.id;
+    receiver.castShadows = false;
+    auto& cube = scene.CreateObject("Switchable caster");
+    const auto id = cube.id;
+    cube.transform.position = {0, 1, 0};
+    cube.transform.scale = {.65f, 1, .65f};
+    cube.render.emplace();
+    cube.render->shape = SceneShape::Mesh;
+    cube.render->meshAsset = mesh.id;
+    cube.render->shadowMeshAsset = proxy.id;
+    auto& lamp = scene.CreateObject("Spotlight");
+    lamp.transform.position = {-4, 6, 1};
+    lamp.transform.rotation = glm::quat_cast(glm::inverse(
+        glm::lookAt(lamp.transform.position, glm::vec3(0), glm::vec3(0, 1, 0))));
+    lamp.light.emplace();
+    lamp.light->kind = SceneLightKind::Spot;
+    lamp.light->range = 30;
+    lamp.light->color = {30, 30, 30};
+    lamp.light->innerConeDegrees = 25;
+    lamp.light->outerConeDegrees = 42;
+    lamp.light->castsShadow = true;
+    auto& renderer = host.GetRenderer();
+    Reuse(true);
+    auto frame = [&](bool cast, const char* name) {
+        scene.Find(id)->render->castShadows = cast;
+        renderer.ResetStats();
+        renderer.BeginFrame(320, 240);
+        renderer.SetCamera(glm::lookAt(glm::vec3(0, 5, 8), glm::vec3(0), glm::vec3(0, 1, 0)),
+                           glm::perspective(glm::radians(60.f), 320.f / 240, .1f, 50.f));
+        renderer.SetLighting({0, 1, 0}, {}, {.05f, .05f, .05f});
+        auto draw = [&] { DrawAuthoredScene(renderer, scene, assets, false); };
+        auto snapshot = JudasLighting::AuthoredShadowScene(scene, assets);
+        Check(snapshot.casters.size() == (cast ? 1u : 0u), "authored snapshot includes only enabled casters");
+        JudasLighting::PrepareShadows(renderer, scene.Settings(), BuildAuthoredLights(scene), snapshot, draw);
+        draw();
+        renderer.EndFrame();
+        std::vector<unsigned char> image;
+        renderer.CaptureFrame(320, 240, image);
+        if (image.size() == 320 * 240 * 3) WriteRgbPng((root / name).string(), 320, 240, image);
+        return image;
+    };
+    frame(true, "warm.png");
+    const auto on = frame(true, "on.png");
+    Check(renderer.Stats().reusedShadowPasses == 1, "unchanged authored chart is warm");
+    const auto off = frame(false, "off.png");
+    Check(renderer.Stats().shadowPasses == 1, "removing the last caster refreshes the chart immediately");
+    Check(frame(true, "restored.png") == on, "restoring the proxy restores the original image");
+    auto& render = *scene.Find(id)->render;
+    render.shadowMeshAsset.clear();
+    Check(frame(false, "ordinary.png") == off, "off wins with or without proxy");
+    render.visible = false;
+    Check(frame(false, "hidden.png") != off, "disabled caster remains visible");
+    // Right of the cube, only the horizontal receiver occupies these pixels.
+    int brighter = 0;
+    if (on.size() == 320 * 240 * 3 && off.size() == on.size()) {
+        for (int y = 0; y < 240; ++y)
+            for (int x = 181; x < 320; ++x) {
+                const auto i = 3 * (y * 320 + x);
+                if (off[i] > on[i] + 8) ++brighter;
+            }
+    }
+    Check(brighter > 50, "non-casting mesh receives shadow and loses it immediately after edit");
 }
 
 void Native(const std::filesystem::path &output) {
@@ -618,6 +723,7 @@ int main(int argc, char **argv) {
     if (argc < 2 || std::strcmp(argv[1], "--pure") != 0) {
         const auto output = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path(".cache/shadow-reuse");
         EmitterContracts(output / "emitters");
+        AuthoredMeshSwitch(output / "mesh-switch");
         Native(output);
         TerrainCacheContracts();
     }

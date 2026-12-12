@@ -238,6 +238,10 @@ void WriteObject(Writer& w, const SceneObject& o) {
         w.Line("render.secondary-color", V(r.secondaryColor));
         w.Line("render.secondary-alpha", F(r.secondaryAlpha));
         w.Line("render.mesh-asset", Quote(r.meshAsset));
+        if (!r.castShadows) {
+            if (r.shape != SceneShape::Mesh) throw std::runtime_error("cast shadows requires a mesh");
+            w.Line("render.cast-shadows", "false");
+        }
         if (!r.shadowMeshAsset.empty()) {
             if (r.shape != SceneShape::Mesh || !IsValidAssetId(r.shadowMeshAsset))
                 throw std::runtime_error("invalid shadow mesh reference");
@@ -874,6 +878,9 @@ bool ParseObject(Reader& reader, const std::vector<Token>& header, const Block& 
         if (!p.Vec3("render.secondary-color", r.secondaryColor)) return false;
         if (!p.Float("render.secondary-alpha", r.secondaryAlpha)) return false;
         if (!p.String("render.mesh-asset", r.meshAsset)) return false;
+        if (p.Has("render.cast-shadows") &&
+            (r.shape != SceneShape::Mesh || !p.Bool("render.cast-shadows", r.castShadows)))
+            return reader.Fail("render.cast-shadows requires a mesh and a boolean");
         if (p.Has("render.shadow-mesh-asset") &&
             (r.shape != SceneShape::Mesh || !p.String("render.shadow-mesh-asset", r.shadowMeshAsset) ||
              !IsValidAssetId(r.shadowMeshAsset)))

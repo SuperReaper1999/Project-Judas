@@ -149,6 +149,18 @@ visual state. export/scalability export supports conservative all-assets inclusi
 closure. Script-selected material/texture/environment IDs must be reachable or
 listed as explicit runtime assets when closure is selected.
 
+## Mesh shadow casting
+
+Under **Appearance** for a Mesh, clear **Cast shadows** to omit this render component
+from shadow maps. The mesh remains visible and receives shadows from other
+casters. This also disables any assigned **Shadow mesh** without removing
+the assignment. Re-enable casting or use Undo to restore it. Independently
+rendered parts have separate switches.
+
+The scene field is `render.cast-shadows false`. Casting defaults to on and
+the writer omits the default. Use a matching player for scenes containing
+the new field. A disabled proxy remains an asset dependency.
+
 ## Optional rigid shadow meshes
 
 For a Mesh render component, drop a mesh onto **Shadow mesh** or set

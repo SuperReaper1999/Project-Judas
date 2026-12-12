@@ -122,6 +122,7 @@ void DrawMeshOrPlaceholder(Renderer& r, ResourceManager* resources, const SceneR
                            const glm::vec3& position, const glm::quat& rotation, const glm::vec3& scale, float alpha, TextureHandle generated = {}, const std::vector<glm::mat4>* skin = nullptr,
                            ShadowMeshBindings* prepared = nullptr, MeshPreparation* preparation = nullptr) {
     r.SetMeshLodMultiplier(render.lodMultiplier);
+    if (r.IsShadowPass() && !render.castShadows) return;
     // A rigid proxy owns its own submeshes. Visual slots, bone palettes and
     // hidden part indices cannot be transferred to unrelated topology.
     if (r.IsShadowPass() && resources && !render.shadowMeshAsset.empty() &&

@@ -104,6 +104,7 @@ struct SceneRenderComponent {
     std::optional<SpritePlayback> spritePlayback;
     // Optional rigid shadow geometry in the visual mesh's local coordinates.
     std::string shadowMeshAsset;
+    bool castShadows = true;
 };
 
 enum class SceneBodyMotion { Static, Dynamic, Kinematic };

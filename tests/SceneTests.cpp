@@ -96,7 +96,8 @@ void SectionShadowMesh() {
     render.shape = SceneShape::Mesh;
     render.meshAsset = std::string(32, 'a');
     std::string original, text, before, after, error;
-    Check(SaveSceneToString(scene, original) && original.find("render.shadow-mesh-asset") == std::string::npos,
+    Check(SaveSceneToString(scene, original) && original.find("render.shadow-mesh-asset") == std::string::npos &&
+          original.find("render.cast-shadows") == std::string::npos && render.castShadows,
           "default mesh writes no proxy field");
     Check(ComputeSceneFingerprint(scene, before, error), "fingerprint default mesh");
     const auto key = JudasLighting::ShadowRenderKey(render);
@@ -109,9 +110,19 @@ void SectionShadowMesh() {
     Scene loaded;
     Check(SaveSceneToString(scene, text) && LoadSceneFromString(text, loaded, error) &&
           ScenesEqual(scene, loaded), "shadow mesh round trips");
+    const auto proxyKey = JudasLighting::ShadowRenderKey(render);
+    render.castShadows = false;
+    std::string disabled;
+    Check(!ScenesEqual(scene, loaded) && JudasLighting::ShadowRenderKey(render) != proxyKey &&
+          ComputeSceneFingerprint(scene, disabled, error) && disabled != after,
+          "casting switch enters scene and shadow identity");
+    Check(SaveSceneToString(scene, text) && LoadSceneFromString(text, loaded, error) &&
+          ScenesEqual(scene, loaded) && !loaded.Objects().front().render->castShadows,
+          "disabled casting round trips with the proxy retained");
     const auto pos = text.find(render.shadowMeshAsset);
     Check(pos != std::string::npos && !LoadSceneFromString(text.replace(pos, 32, "bad"), loaded, error)
           && ScenesEqual(scene, loaded), "invalid proxy ID rejected transactionally");
+    render.castShadows = true;
     render.shadowMeshAsset.clear();
     Check(!ScenesEqual(scene, loaded) && SaveSceneToString(scene, text) && text == original,
           "clearing a shadow mesh restores the legacy scene");

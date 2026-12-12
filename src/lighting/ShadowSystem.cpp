@@ -31,7 +31,7 @@ void Append(std::string& out,const MaterialOverride& m){
 void Append(std::string& out,const MaterialSlot& m){Append(out,m.asset);Append(out,m.useSource);Append(out,m.overrides);}
 void Append(std::string& out,const SceneRenderComponent& r){
     Append(out,r.shape);Append(out,r.visible);Append(out,r.halfExtents);Append(out,r.radius);Append(out,r.color);Append(out,r.alpha);
-    Append(out,r.secondaryColor);Append(out,r.secondaryAlpha);Append(out,r.lodMultiplier);Append(out,r.meshAsset);Append(out,r.shadowMeshAsset);Append(out,r.textureAsset);Append(out,r.textureCamera);
+    Append(out,r.secondaryColor);Append(out,r.secondaryAlpha);Append(out,r.lodMultiplier);Append(out,r.meshAsset);Append(out,r.shadowMeshAsset);Append(out,r.castShadows);Append(out,r.textureAsset);Append(out,r.textureCamera);
     Append(out,r.decorative);
     Append(out,r.instanceOverrides);Append(out,std::uint64_t(r.materials.size()));for(const auto& m:r.materials)Append(out,m);
     Append(out,std::uint64_t(r.hiddenParts.size()));for(const auto& part:r.hiddenParts)Append(out,part);
@@ -87,7 +87,7 @@ ShadowScene RuntimeShadowScene(const RuntimeWorld& world,float alpha,JudasRender
     for(std::size_t i=0;i<statics.size();++i){
         const auto& s=statics[i];
         const auto* def=world.RuntimeDefinition(s.id);
-        if(!def||!world.IsPublished(s.id)||!s.render.visible||!def->renderVisible||
+        if(!def||!world.IsPublished(s.id)||!s.render.visible||!s.render.castShadows||!def->renderVisible||
            (def->render&&!def->render->visible))continue;
         if(def->deformable||s.render.textureCamera)result.volatileContent=true;
         if(s.render.shape==SceneShape::Sprite||s.render.shape==SceneShape::Planar)continue;
@@ -104,7 +104,7 @@ ShadowScene RuntimeShadowScene(const RuntimeWorld& world,float alpha,JudasRender
     const auto& bodies=world.DynamicBodies();const auto& visuals=world.DynamicVisuals();
     for(size_t i=0;i<bodies.size();++i){
         const auto& v=visuals[i];
-        if(!v.hasRender||!v.render.visible||!world.IsPublished(v.id))continue;
+        if(!v.hasRender||!v.render.visible||!v.render.castShadows||!world.IsPublished(v.id))continue;
         const auto object=JudasRender::SampleObject(world,v.id,alpha,
             samples?&samples->dynamics[i]:nullptr,false,[&]{
                 return SceneTransform{bodies[i].GetPresentedPosition(alpha),
@@ -129,7 +129,7 @@ ShadowScene AuthoredShadowScene(const Scene& scene,ResourceManager& resources){
     ShadowScene result;
     for(const auto& o:scene.Objects()){
         if(o.landscape||o.planet||o.deformable)result.volatileContent=true;
-        if(!o.render||!o.render->visible||!o.renderVisible)continue;
+        if(!o.render||!o.render->visible||!o.render->castShadows||!o.renderVisible)continue;
         if(o.render->textureCamera||o.render->shape==SceneShape::Compound)result.volatileContent=true;
         result.casters.push_back(Caster(o.id,*o.render,o.transform,&resources));
     }return result;
