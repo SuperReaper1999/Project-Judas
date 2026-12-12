@@ -497,3 +497,71 @@ rows, 29 JS events and all seven FilterPreview Vulkan PNGs. With natural
 timing it averaged 98.03 FPS over 329 intervals (10.11 / 11.38 / 11.79 /
 14.23 ms, zero misses, 202 steps, 15 releases, 1,207,200 KiB peak child
 RSS). This run covers less simulation time than the fixed comparison.
+
+## 12 December 2026 • static body promotion during destruction
+
+The previous drive's Vulkan frame 210 (step 199) spent 12.01 ms in fixed
+simulation. JavaScript fixedUpdate including native calls occupied 4.70 ms
+and the contact phase 6.81 ms. Within physics, continuous collision search
+took 3.66 ms and the coupled arrival solve 0.66 ms. These are nested scopes.
+
+A separate instrumented WorldScripts.cpp measured 19 static-to-moving
+transitions on that frame, including the 15 logged releases. The additional
+record vector went from 940 to 921 entries. Across these calls, erasing the
+old records took 1.19 ms and looking them up again after invalidating the
+entire ID index took 1.24 ms. The probe logged seven frame misses elsewhere
+(maximum 19.60 ms on frame 388). Its per-call logging is excluded from the
+paired timings. The candidate retains stable erase order, updates just the
+shifted indices and redirects the promoted ID to the new moving slot. It
+still pays for vector compaction. Physics and game rules are unchanged.
+
+Base b9b24463. Same GTX 970, 580.196.07, Ryzen 5 5600, SDL X11, 1920×1080,
+uncapped, Vulkan immediate after startup and OpenGL interval zero. Same
+ImpactTank scene and fixed 450-frame Impact.sh route as the overdraw pass,
+with the depth optimization on both sides. Profile-off stdout intervals
+120–448, 329 steps, 15 releases each. The comparison uses the previous
+diagnostic player and candidate SHA-256
+`be8cf0d2526961420be4e0ab706245b4a805a5df3adb67b2c6c1b6291fec0d72`.
+
+| Run | FPS | p50 / p95 / p99 / max ms | >16.67 ms | Frame 210 ms | Peak RSS KiB |
+|---|---:|---|---:|---:|---:|
+| Vulkan control | 98.93 | 10.25 / 11.02 / 11.21 / 15.81 | 0 | 15.81 | 1200304 |
+| Vulkan candidate | 98.73 | 10.21 / 11.11 / 11.55 / 14.08 | 0 | 14.08 | 1212036 |
+| OpenGL control | 94.36 | 10.47 / 11.74 / 12.19 / 15.44 | 0 | 15.44 | 1014552 |
+| OpenGL candidate | 94.42 | 10.52 / 11.68 / 12.33 / 15.58 | 0 | 15.58 | 1014252 |
+| OpenGL candidate repeat | 92.81 | 10.78 / 11.80 / 12.23 / 14.56 | 0 | 14.56 | 1018172 |
+| OpenGL control repeat | 92.82 | 10.82 / 11.73 / 11.90 / 15.97 | 0 | 15.97 | 1014132 |
+
+Average throughput stayed flat. The first GL comparison slightly worsened
+on impact and the reverse-order repeat improved. Each drive has only one
+such event. Separate traces compared with the previous depth candidate
+show fixed simulation on frame 210 falling from 12.01 to 10.53 ms Vulkan
+and 11.79 to 10.77 ms OpenGL. The corresponding script scopes fell from
+4.70 to 3.30 and 4.54 to 3.61 ms. Contact time remained around 6.7 ms.
+These results do not establish a general speedup for physics.
+
+Within API the paired gameplay logs matched for telemetry, script events,
+visible poses and cascade counts. Final PNGs matched. Over trace frames
+153–259 the ticks, contacts, sweeps, draw, triangle, instance and shadow
+triangle counts matched with no lost simulation time or profiler diagnostics.
+Lean runs do not expose discarded time. This checks observable output only.
+Script tests (85 checks), impact timing, CCD scheduling and MK2 physics
+passed. Local evidence is in build/carnage23/releasecost including probe.py,
+per-run input scripts, results.py, pair.py and verified.
+
+ReleaseCostPreview player SHA-256
+`d120dc56b04674b60ebee803faddadee07ac703c08c1f1e0096ff883892248df`
+matched 450 rows, 29 JS events and all seven DepthPreview Vulkan PNGs
+through PlayVulkan.sh and Impact.sh. Natural clock observations follow.
+Release frame varies with simulation scheduling. These runs cover unequal
+simulation histories and are separate from the fixed comparison.
+
+| Vulkan launcher | FPS | p50 / p95 / p99 / max ms | Misses | Release frame / ms | Steps | Peak RSS KiB |
+|---|---:|---|---:|---|---:|---:|
+| Candidate | 96.81 | 9.97 / 12.19 / 19.77 / 21.08 | 6 | 210 / 13.01 | 204 | 1179924 |
+| Previous | 100.29 | 9.85 / 10.90 / 11.16 / 15.29 | 0 | 211 / 15.29 | 197 | 1185032 |
+| Candidate repeat | 100.23 | 9.84 / 10.98 / 11.12 / 13.01 | 0 | 210 / 13.01 | 197 | 1196472 |
+
+Frames 389–394 on the first natural run took 19.67–21.08 ms. The earlier
+instrumented control also had a burst at 386–392 despite different poses.
+The cause remains unresolved. No sustained 60 or 120 FPS qualification.

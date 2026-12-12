@@ -144,8 +144,18 @@ bool RuntimeWorld::SetRuntimeMotionType(EntityId id,SceneBodyMotion motion,bool 
         dv.compoundBoxes=settings.compoundBoxes;dv.scale=definition->transform.scale;dv.initialLinearVelocity=settings.initialLinearVelocity;
         retained.slot=m_dynamicBodies.size();retained.requiresFull=true;
         m_dynamicBodies.emplace_back(body,visual,pose.position,pose.rotation);m_dynamicVisuals.push_back(std::move(dv));
-        m_extraEntities.erase(std::remove_if(m_extraEntities.begin(),m_extraEntities.end(),[id](const auto& e){return e.id==id;}),m_extraEntities.end());
-        m_entities.push_back(std::move(retained));m_entityIndexVersion=~0u;
+        // FindEntity above refreshed both index ranges. Preserve authored
+        // order while repairing only the suffix shifted by this promotion.
+        // Rebuilding the entire map for every piece stalls mass releases.
+        auto& location=m_entityIndex.at(id);
+        const auto removed=location.second;
+        m_extraEntities.erase(m_extraEntities.begin()+removed);
+        for(size_t i=removed;i<m_extraEntities.size();++i)
+            m_entityIndex.at(m_extraEntities[i].id).second=i;
+        m_entities.push_back(std::move(retained));
+        location={false,m_entities.size()-1};
+        m_entityIndexMainSize=m_entities.size();
+        m_entityIndexExtraSize=m_extraEntities.size();
         m_staticBodies.erase(std::remove_if(m_staticBodies.begin(),m_staticBodies.end(),[id](const auto& b){return b.id==id;}),m_staticBodies.end());
         m_entityCategories.at(id).staticPose = false;
         m_staticRenderables.erase(std::remove_if(m_staticRenderables.begin(),m_staticRenderables.end(),[id](const auto& r){return r.id==id;}),m_staticRenderables.end());

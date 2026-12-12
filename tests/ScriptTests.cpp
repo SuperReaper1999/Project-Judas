@@ -261,6 +261,12 @@ export default class {
     auto& attached=transformScene.CreateObject("visual child");
     attached.parent=2;
     attached.transform.position={1,0,0};
+    for(int i=0;i<4;++i){
+        auto& extra=transformScene.CreateObject("static "+std::to_string(i));
+        extra.body=SceneBodyComponent{};
+        extra.body->motion=SceneBodyMotion::Static;
+        extra.transform.position={float(10+i*2),0,0};
+    }
     RuntimeWorld transformWorld;
     if (transformWorld.Build(transformScene,&resources,error)) {
         const auto observed = [&] {
@@ -282,6 +288,17 @@ export default class {
         Check(transformWorld.SetRuntimeMotionType(2,SceneBodyMotion::Kinematic,true,error)&&
               observed()==R"({"invalid":true,"valid":true,"position":5,"child":6})",
               "republished entity resolves current body placement after gaining a moving slot");
+        const auto rebuilds=transformWorld.MetadataStats().indexRebuilds;
+        for(auto id:{5,7,4}){
+            Check(transformWorld.SetRuntimeMotionType(id,SceneBodyMotion::Dynamic,false,error),
+                  "promote a static record after other records shifted");
+            for(auto other:{2,3,4,5,6,7}){
+                const auto* entity=transformWorld.FindEntity(other);
+                Check(entity&&entity->id==EntityId(other),"promotion preserves lookup of shifted and moving records");
+            }
+        }
+        Check(transformWorld.MetadataStats().indexRebuilds==rebuilds,
+              "repeated promotions do not rebuild the entity index");
         transformWorld.Destroy();
     } else {
         Check(false,"build transform binding fixture");
