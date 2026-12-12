@@ -65,3 +65,36 @@ export default class Delivery {
         };
     }
 }
+
+// From Carnage workshop.js. Keep the authored function intact.
+export function walkSupports(live, starts, parents, need, dropped) {
+    let n = 0;
+    for (let i = 0; i < live.length; i++) {
+        if (live[i] === 1) {
+            let end = starts[i + 1];
+            if (starts[i] < end) {
+                let count = 0;
+                for (let j = starts[i]; j < end; j++) {
+                    if (live[parents[j]] === 1) {
+                        count++;
+                    }
+                }
+                if (count < need[i]) {
+                    live[i] = 0;
+                    dropped[n] = i;
+                    n++;
+                }
+            }
+        }
+    }
+    return n;
+}
+
+// From Carnage vehicle-driver.js. Keep the authored function intact.
+export function resolveVehiclePedals(state,throttle,speed,brakeHeld=false) {
+    const direction=Math.abs(throttle)>.05?Math.sign(throttle):0;
+    if(!direction)state.brakingDirection=0;
+    if(direction&&direction*speed<-.2)state.brakingDirection=direction;
+    const opposing=direction!==0&&state.brakingDirection===direction;
+    return {drive:brakeHeld||opposing?0:throttle,brake:brakeHeld?1:opposing?Math.abs(throttle):0};
+}

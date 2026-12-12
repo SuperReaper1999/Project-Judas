@@ -9,6 +9,9 @@ struct Quaternion { double w, x, y, z; };
 struct RigidTransform { Vector position; Quaternion rotation; };
 inline Quaternion withW(Vector v, double w) { return {w, v.x, v.y, v.z}; }
 inline Vector xyz(Quaternion q) { return {q.x, q.y, q.z}; }
+inline double numberSign(double x) {
+    return x == 0 || std::isnan(x) ? x : std::copysign(1., x);
+}
 inline double nonzero(double v, double fallback) {
     return v == 0 || std::isnan(v) ? fallback : v;
 }

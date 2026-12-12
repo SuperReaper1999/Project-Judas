@@ -52,10 +52,10 @@ function member(node, name) {
 
 function compile(fn, fp, id, layout = null, helperName = '') {
     const file = fn.getSourceFile();
-    requireForm(fn.name && fn.body && (!fn.modifiers || helperName) && !fn.asteriskToken &&
+    requireForm(fn.name && fn.body && (!fn.modifiers || helperName || id === 'buffers') && !fn.asteriskToken &&
         fn.parameters.length > 0 && fn.parameters.length <= 8 && fn.getWidth(file) <= 8192,
         'expected a small ordinary function with 1–8 buffers');
-    let serial = 0;
+    let serial = 0, cells = 0;
     const names = new Set([fn.name.text, ...(layout ? layout.imports.keys() : [])]);
     if (fp) {
         requireForm(!usesCustomMath(file), 'nonstandard Math binding');
@@ -133,7 +133,10 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             'input.' + op + ' requires one literal action name');
         return 'motion.action(InputRead::' + op + ', ' + stringView(e.arguments[0].text) + ')';
     }
-    function mathValue(e, scope) {
+    function buffer(node, scope) {
+        return ts.isIdentifier(node) && scope.get(node.text)?.buffer;
+    }
+    function mathValue(e, scope, initializer = false) {
         if (!layout) return null;
         if (ts.isIdentifier(e)) {
             const entry = scope.get(e.text) || layout.imports.get(e.text);
@@ -143,22 +146,41 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             const target = layout.imports.get(e.expression.text);
             if (!target?.math) return null;
             location = e;
+            requireForm(initializer || !target.fields?.some(Boolean),
+                'mutable helper call requires its own local declaration');
             requireForm(target.args && e.arguments.length >= target.min && e.arguments.length <= target.args.length,
                 'wrong math helper arity');
             const args = e.arguments.map((a, i) => {
                 const expected = target.args[i];
                 if (expected === 'double') return value(a, scope);
+                if (expected === 'bool') {
+                    if (a.kind === K.TrueKeyword || a.kind === K.FalseKeyword) return String(a.kind === K.TrueKeyword);
+                    return condition(a,scope);
+                }
+                if (expected === 'double&') {
+                    location = a;
+                    const prefix = statePath(a);
+                    const key = prefix ? prefix + '.' + target.fields[i] : target.fields[i];
+                    requireForm(prefix !== null && layout.fields.has(key),
+                        'expected instance state with numeric field ' + target.fields[i]);
+                    return 'state.at(' + layout.fields.get(key) + ')';
+                }
                 const arg = mathValue(a, scope);
                 location = a;
                 requireForm(arg?.type === expected, 'expected ' + expected + ' helper argument');
                 return arg.id;
             });
-            return {type:target.type, id:target.id + '(' + args.join(', ') + ')'};
+            return {type:target.type, keys:target.keys, id:target.id + '(' + args.join(', ') + ')'};
         }
         if (ts.isPropertyAccessExpression(e) && !e.questionDotToken) {
             const base = mathValue(e.expression, scope);
             if (base) {
                 location = e;
+                if (base.keys) {
+                    const index = base.keys.indexOf(e.name.text);
+                    requireForm(index >= 0, 'unknown numeric helper result field ' + e.name.text);
+                    return {type:'double', id:base.id + '[' + index + ']'};
+                }
                 requireForm(['Vector','Quaternion'].includes(base.type) &&
                     (['x','y','z'].includes(e.name.text) || (base.type === 'Quaternion' && e.name.text === 'w')),
                     'invalid math component');
@@ -168,6 +190,15 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         return null;
     }
     function value(e, scope) {
+        if (layout && (ts.isElementAccessExpression(e) || ts.isPropertyAccessExpression(e)) &&
+            !e.questionDotToken && buffer(e.expression, scope)) {
+            const view = buffer(e.expression, scope);
+            if (ts.isElementAccessExpression(e))
+                return view + '.get(' + value(e.argumentExpression,scope) + ')';
+            requireForm(e.name.text === 'length', 'expected buffer length');
+            return view + '.size()';
+        }
+        if (layout && buffer(e, scope)) throw new Unsupported('expected indexed Int32Array access');
         const math = mathValue(e, scope);
         if (math) {
             location = e;
@@ -201,7 +232,7 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         }
         if (layout && ts.isCallExpression(e) && !e.questionDotToken && ts.isIdentifier(e.expression)) {
             const target = layout.imports.get(e.expression.text);
-            requireForm(target && !target.data && !target.math && e.arguments.length === target.arity, 'expected imported scalar function and matching arity');
+            requireForm(target && !target.data && !target.math && !target.buffers && e.arguments.length === target.arity, 'expected imported scalar function and matching arity');
             return target.id + '(' + e.arguments.map(arg => value(arg, scope)).join(', ') + ')';
         }
         if (layout?.binding && ts.isPropertyAccessExpression(e) && member(e.expression, layout.binding)) {
@@ -300,10 +331,40 @@ function compile(fn, fp, id, layout = null, helperName = '') {
         const d = list.declarations[0];
         requireForm(d.initializer, 'initializer required');
         declare(d.name);
-        const math = mathValue(d.initializer, scope);
+        const init = d.initializer;
+        if (layout && ts.isNewExpression(init)) {
+            location = init;
+            requireForm(ts.isIdentifier(init.expression) && init.expression.text === 'Int32Array' &&
+                !names.has('Int32Array') && init.arguments?.length === 1, 'expected new Int32Array(length or literal)');
+            const arg = init.arguments[0];
+            const values = ts.isArrayLiteralExpression(arg) ? arg.elements : [];
+            const size = ts.isArrayLiteralExpression(arg) ? values.length :
+                ts.isNumericLiteral(arg) ? Number(arg.text) : NaN;
+            requireForm(Number.isInteger(size) && size >= 0 && (cells += size) <= 8192,
+                'expected fixed size, maximum 8192 Int32Array elements per callback');
+            const name = 'buf' + serial++;
+            const items = values.map((v,i) => name + '.set(' + i + ',' + value(v,scope) + ')');
+            scope.set(d.name.text, {buffer:name});
+            return 'std::array<int32_t,' + size + '> ' + name + 'Storage{}; IntBuffer ' + name +
+                '{' + name + 'Storage.data(), ' + size + '};' + items.join(';');
+        }
+        if (layout && ts.isCallExpression(init) && !init.questionDotToken && ts.isIdentifier(init.expression)) {
+            const target = layout.imports.get(init.expression.text);
+            if (target?.buffers) {
+                location = init;
+                const args = init.arguments.map(a => buffer(a,scope));
+                requireForm(args.length === target.arity && args.every(Boolean),
+                    'expected local Int32Array arguments with matching arity');
+                const name = 'v' + serial++;
+                scope.set(d.name.text, name);
+                return '[[maybe_unused]] double ' + name + ' = ' + target.id +
+                    '(budget, {' + args.join(',') + '})';
+            }
+        }
+        const math = mathValue(d.initializer, scope, true);
         if (math && math.type !== 'double') {
             const id = 'vec' + serial++;
-            scope.set(d.name.text, {math:true, id, type:math.type});
+            scope.set(d.name.text, {math:true, id, type:math.type, keys:math.keys});
             return '[[maybe_unused]] const auto ' + id + ' = ' + math.id;
         }
         const ref = dataRef(d.initializer, scope);
@@ -341,6 +402,10 @@ function compile(fn, fp, id, layout = null, helperName = '') {
             } else if (ts.isExpressionStatement(s)) {
                 const e = s.expression;
                 if (layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
+                    ts.isElementAccessExpression(e.left) && !e.left.questionDotToken && buffer(e.left.expression,scope)) {
+                    lines.push(buffer(e.left.expression,scope) + '.set(' + value(e.left.argumentExpression,scope) +
+                        ', ' + value(e.right,scope) + ');');
+                } else if (layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
                     statePath(e.left)) {
                     lines.push('state.set(' + fieldIndex(e.left) + ', ' + value(e.right, scope) + ');');
                 } else if (layout && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken &&
@@ -410,6 +475,7 @@ function compile(fn, fp, id, layout = null, helperName = '') {
     }
     requireForm(bodyEndsWithReturn(fn.body), 'final return required');
     const code = block(fn.body, new Map(), 0);
+    if (id === 'buffers') return code;
     if (id === 'fixed') {
         requireForm(arrays.size === 2, 'fixed script takes body and state');
         return code;
@@ -719,6 +785,23 @@ function readImport(stmt, layout) {
     requireForm(!dependencies.some(d => d.name === name) && dependencies.length < 16 &&
         name !== path.basename(input), 'duplicate, cyclic or excessive imports');
     const shared = layout.project?.get(filename);
+    if (shared?.cls) {
+        const seen = new Set();
+        const pending = [filename];
+        while (pending.length) {
+            const current = pending.pop();
+            requireForm(current !== path.resolve(input), 'cyclic class module imports');
+            if (seen.has(current)) continue;
+            seen.add(current);
+            const script = layout.project.get(current);
+            if (!script?.cls) continue;
+            for (const dep of script.unit.statements) {
+                if (ts.isImportDeclaration(dep) && ts.isStringLiteral(dep.moduleSpecifier) &&
+                    dep.moduleSpecifier.text.startsWith('./'))
+                    pending.push(path.resolve(dir,dep.moduleSpecifier.text));
+            }
+        }
+    }
     requireForm(!layout.project || shared?.exports, 'expected registered scalar helper ' + name);
     const source = shared ? shared.source : fs.readFileSync(filename, 'utf8');
     const unit = shared ? shared.unit : ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
@@ -870,6 +953,42 @@ function compileReceiver(method, layout) {
     ${lines.join('\n    ')}
 }`;
 }
+// Resolve named exports before class bodies, independent of asset registry order.
+// Only closed helpers can be shared. They cannot access a slot or its imports.
+function classFunctions(file, output, local = false) {
+    const pure = file.statements.filter(stmt => arrowStatement(stmt) ||
+        ts.isFunctionDeclaration(stmt) || (ts.isVariableStatement(stmt) && !stmt.modifiers &&
+            stmt.declarationList.declarations[0]?.initializer &&
+            ts.isObjectLiteralExpression(stmt.declarationList.declarations[0].initializer)));
+    // Parameter indexing identifies the buffer ABI. Matrix helpers index
+    // their own scratch rows and stay in the vector compiler.
+    function usesBuffer(fn) {
+        if (!ts.isFunctionDeclaration(fn) || !fn.body) return false;
+        const params = new Set(fn.parameters.map(p => p.name.text));
+        function visit(node) {
+            if (ts.isElementAccessExpression(node) && ts.isIdentifier(node.expression) &&
+                params.has(node.expression.text)) return true;
+            return ts.forEachChild(node, visit);
+        }
+        return !!visit(fn.body);
+    }
+    const buffers = pure.filter(usesBuffer);
+    const bindings = mathDeclarations(pure.filter(s => !buffers.includes(s)), output, local);
+    for (const fn of buffers) {
+        location = fn;
+        requireForm(fn.name && !bindings.has(fn.name.text) && (!fn.modifiers ||
+            (fn.modifiers.length === 1 && fn.modifiers[0].kind === K.ExportKeyword)),
+            'expected unique synchronous buffer function');
+        const id = (local ? 'localBuffer' : 'buffer') + output.length;
+        const arity = fn.parameters.length;
+        const body = compile(fn, true, 'buffers');
+        output.push('[[maybe_unused]] static double ' + id + '(unsigned &budget, std::array<IntBuffer,' +
+            arity + '> args) {\n' + body + '\n}');
+        bindings.set(fn.name.text, {id, arity, buffers:true, exported:!!fn.modifiers});
+    }
+    return {pure, bindings};
+}
+
 // The constructor is declarative. Resolve names to row offsets at compile
 // time and bind entity to the owning slot, never to a source-supplied ID.
 function compileClass(cls, project = null) {
@@ -883,20 +1002,14 @@ function compileClass(cls, project = null) {
         cls.modifiers?.length === 2 && cls.modifiers[0].kind === K.ExportKeyword &&
         cls.modifiers[1].kind === K.DefaultKeyword, 'expected one export default class');
     const layout = {dependencies: deps, project, fields: new Map(), props: new Map(), imports: new Map(), helpers: []};
-    const pure = file.statements.filter(stmt => arrowStatement(stmt) ||
-        (ts.isFunctionDeclaration(stmt) && !stmt.modifiers) ||
-        (ts.isVariableStatement(stmt) && !stmt.modifiers &&
-            stmt.declarationList.declarations[0]?.initializer &&
-            ts.isObjectLiteralExpression(stmt.declarationList.declarations[0].initializer)));
-    for (const [name, target] of mathDeclarations(pure, layout.helpers, true))
-        layout.imports.set(name, target);
+    const functions = project ? project.get(path.resolve(input)).functions : classFunctions(file, layout.helpers, true);
+    const {pure} = functions;
+    for (const [name, target] of functions.bindings) layout.imports.set(name, target);
     for (const stmt of file.statements) {
         if (stmt === cls || pure.includes(stmt)) continue;
         location = stmt;
         if (ts.isImportDeclaration(stmt)) readImport(stmt, layout);
         else if (ts.isVariableStatement(stmt)) readSchema(stmt, layout);
-        else if (ts.isFunctionDeclaration(stmt))
-            throw new Unsupported('cannot export a named function alongside a script class: ' + stmt.name?.text);
         else throw new Unsupported('expected only properties, math helpers, named imports and one default class');
     }
     location = cls;
@@ -1036,7 +1149,15 @@ function compileProject(projectFile, exporter) {
         const cls = unit.statements.find(ts.isClassDeclaration);
         const symbol = 'script' + project.size;
         const entry = {id, relative, symbol, source, unit, cls};
-        if (!cls) check(entry, () => {
+        if (cls) {
+            try {
+                entry.functions = classFunctions(unit, helpers);
+                entry.exports = new Map([...entry.functions.bindings].filter(([,target]) => target.exported));
+            } catch (e) {
+                if (!coverage || !(e instanceof Unsupported)) throw e;
+                entry.failure = e;
+            }
+        } else check(entry, () => {
             requireForm(unit.statements.length, 'empty script');
             entry.exports = compileHelpers(unit, helpers);
         });
@@ -1048,7 +1169,8 @@ static constexpr unsigned char ${symbol}Path[] = ${bytes(relative)};`);
     for (const entry of project.values()) {
         const {id, symbol, cls} = entry;
         const scope = 'entry' + classes.length;
-        if (cls) check(entry, () => classes.push(`namespace ${scope} {
+        if (entry.failure) check(entry, () => { throw entry.failure; });
+        else if (cls) check(entry, () => classes.push(`namespace ${scope} {
 static const auto source = ${symbol};
 ${compileClass(cls, project)}
 }`));

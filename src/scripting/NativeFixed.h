@@ -25,6 +25,24 @@ template <size_t N> struct NumericRow {
     double get(double i) { return finiteValue(at(i)); }
     void set(double i, double value) { at(i) = finiteValue(value); }
 };
+// A callback owns its storage. Passing views preserves JS aliasing while
+// keeping writes private until the callback commits its state and velocity.
+struct IntBuffer {
+    int32_t *data;
+    size_t count;
+    double size() const { return double(count); }
+    int32_t &at(double i) const {
+        if (!(i >= 0 && i < size()) || double(size_t(i)) != i) throw Retry{};
+        return data[size_t(i)];
+    }
+    double get(double i) const { return at(i); }
+    void set(double i, double x) const {
+        double v = std::fmod(std::trunc(finiteValue(x)), 4294967296.);
+        if (v > INT32_MAX) v -= 4294967296.;
+        if (v < INT32_MIN) v += 4294967296.;
+        at(i) = static_cast<int32_t>(v);
+    }
+};
 using Row = NumericRow<4>; // Mixed fixed snapshot ABI stays four doubles.
 using State = NumericRow<16>;
 struct Module { std::string_view name, source; };

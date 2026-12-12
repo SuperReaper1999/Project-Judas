@@ -260,7 +260,7 @@ transforms with position and rotation. Helpers can use trailing defaults,
 local arithmetic, components, dot and cross products expressed in JudasJS,
 conditional expressions, exhaustive local assignments and early returns.
 Numeric scratch arrays have 1–64 elements and checked indices. Results
-are values. Object identity, arbitrary mutation, loops, dynamic dispatch
+are values. Object identity, arbitrary mutation, loops inside vector helpers, dynamic dispatch
 and recursive calls are outside this profile. Template formatting covers
 numeric `toFixed(2)` substitutions only. Controllers can call the numeric
 and vector helpers, keep typed results in locals and read their components.
@@ -274,6 +274,37 @@ exports and seven vehicle helpers with the generated C++ over 150 cases
 and separately checks the workshop quaternion rotation. Numeric tolerance
 is 1e-12 absolute and formatted strings must match exactly. This tests the
 maths independently of the gameplay and physics bindings.
+
+#### Named exports and callback-local arrays
+
+Project builds can resolve named functions from a sibling module that
+also defines its own default class. Only the exported helpers are visible
+to the caller. Importing a helper does not instantiate the other class.
+The project compiler resolves the helper declarations before binding slots
+and rejects class import cycles. See [delivery.js](../../projects/native_delivery/Assets/delivery.js)
+and [guide.js](../../projects/native_delivery/Assets/guide.js).
+
+Inside fixedUpdate, use a single `let` declaration per local
+`new Int32Array(3)` or `new Int32Array([0, 1, 2])`. The length is static,
+with up to 8192 elements total per callback. The arrays are initialized
+on each execution. Buffers pass by reference to an ordinary helper that
+indexes its parameters. Call it in its own local declaration. Checked
+reads and writes, lengths, braced nested for loops, guards, increments
+and a numeric return cover Carnage's support walk. Loop iterations share
+the callback budget of 65536. Failed bounds and nonfinite writes abort
+the callback. Dynamic allocation and persisting typed arrays in slot
+state remain unsupported.
+
+Helpers can also update one numeric field per mutable parameter bound
+to existing slot state, take a boolean with a literal default and return
+a record of up to 16 named numeric fields. Bind the result to a local
+before reading it. These writes use the callback's staged state.
+
+Run `node tests/NativeBufferTests.mjs BUILD [CARNAGE_SCRIPT_DIRECTORY]`
+through the storage guard. The differential test alone links QuickJS.
+With the game folder it verifies both authored functions against the
+source, loads the complete yard and compares the count, live flags,
+drop order and remaining output slots on every run.
 
 #### Data and services
 
@@ -330,7 +361,7 @@ bytes against the embedded manifest before starting any slots.
 State fields map to row offsets in declaration order. The saved program
 digest covers the entry and imported modules. The native and QuickJS runs
 use separate saves. Other restore logic, nonnumeric properties,
-mutable arrays and arbitrary instance fields are outside this subset. Mixed
+persistent mutable arrays and arbitrary instance fields are outside this subset. Mixed
 legacy fixed functions retain the four-double snapshot ABI.
 
 ### Fixed function compatibility
@@ -423,9 +454,9 @@ unstripped symbols, then verifies the packaged executable against the build.
    Read the blocked count and first diagnostic per blocked file. A scan
    does not run the project. Strict compilation still rejects unsupported code.
    Delivery accepts 6/6 scripts. Carnage and Impact each accept 4/6
-   (yard, layout, fleet and contact). The vehicle driver exports named
-   functions alongside a class. Workshop needs the support walk's loops
-   and arrays in the project compiler. The reconstructed Threshold project
+   (yard, layout, fleet and contact). The vehicle driver needs child
+   entity enumeration and filtering in wheelsOf. Workshop stops at the
+   UI service import. The reconstructed Threshold project
    accepts 1/22 (math.js). Shared services, UI and richer mutable objects
    remain open. Run
    `node tests/NativeDataTests.mjs BUILD [CARNAGE_SCRIPT_DIRECTORY]`

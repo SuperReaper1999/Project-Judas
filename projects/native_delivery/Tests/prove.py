@@ -71,7 +71,7 @@ require(len(guide) == 285 and len(guide_save) == 86 and len(guide_load) == 233,
         "guide lifecycle length")
 require(guide_save + guide_load[2:201] == guide and guide_load[1] == guide_save[-1] and
         guide_load[0] == guide[0] and guide_load[201:] == guide[:32], "guide restore or reset")
-require(all(len(row) == 5 and tick == row[0] for tick, row in guide) and
+require(all(len(row) == 7 and tick == row[0] for tick, row in guide) and
         9 < guide[0][1][1] < 10 and guide[-1][1][1] < .02, "guide failed to reach checkpoint")
 require(all(row[2:4] == (0, 0) for _, row in guide[:156]) and
         all(abs(row[2] - 9.6) < 1e-5 and row[3] == 4005 for _, row in guide[156:]),
@@ -114,7 +114,7 @@ print("PASS checkpoint, disk restore, completion, reset and uninterrupted contro
 
 # Capture the axis on the press edge. Releasing the axis before the
 # button distinguishes shared state from simply sampling it every tick.
-steered, _, _ = run("input", """FRAMES 285
+steered, _, pedal_trace = run("input", """FRAMES 285
 FRAME_SECONDS 0.016666667
 ENTITY 4003
 AXIS move_x 1 5 20
@@ -125,3 +125,8 @@ require(all(a[:12] == b[:12] for a, b in zip(steered, control)), "parcel diverge
 shift = [float(a[12]) - float(b[12]) for a, b in zip(steered, control)]
 require(shift[120] > .75 and abs(shift[-1]) < .06, "shared lane not latched or released")
 print("PASS shared steering displacement", shift[120], shift[-1])
+
+require(all(state[6] == (2 if tick >= 157 else 0) for tick, state in guide),
+        "support release count changed")
+require(any(state[5] == 1 for _, state in pedal_trace) and pedal_trace[-1][1][5] == 0,
+        "opposing pedal direction did not latch and clear")

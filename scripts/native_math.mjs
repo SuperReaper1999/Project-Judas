@@ -38,7 +38,11 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
         const scope = new Map();
         let serial = 0;
         const num = e => expect(e, expr(e), 'double');
-        const bool = e => expect(e, expr(e), 'bool');
+        const bool = e => {
+            const result = expr(e);
+            if (result.type === 'double') return '(finiteValue(' + result.text + ') != 0)';
+            return expect(e, result, 'bool');
+        };
         function expr(e) {
             if (ts.isIdentifier(e)) {
                 if (scope.has(e.text)) return scope.get(e.text);
@@ -46,13 +50,17 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                 check(e, !target.args, 'expected a math value');
                 return value(target.type, target.id);
             }
+            if (e.kind === K.TrueKeyword || e.kind === K.FalseKeyword)
+                return value('bool', e.kind === K.TrueKeyword ? 'true' : 'false');
+            if (ts.isPrefixUnaryExpression(e) && e.operator === K.ExclamationToken)
+                return value('bool', '(!' + bool(e.operand) + ')');
             if (ts.isNumericLiteral(e)) return scalar(numberLiteral(e));
             if (ts.isParenthesizedExpression(e)) return expr(e.expression);
             if (ts.isPrefixUnaryExpression(e) && e.operator === K.MinusToken)
                 return scalar('(-' + num(e.operand) + ')');
             if (ts.isElementAccessExpression(e) && !e.questionDotToken && ts.isIdentifier(e.expression)) {
                 const row = scope.get(e.expression.text);
-                check(e, row?.type === 'row', 'expected local numeric array');
+                check(e, row?.type === 'row', 'expected local numeric array, helper parameter indexing requires a buffer function');
                 return scalar(row.text + '.get(' + num(e.argumentExpression) + ')');
             }
             if (ts.isBinaryExpression(e)) {
@@ -61,9 +69,11 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                 if (op === K.AmpersandAmpersandToken)
                     return value('bool', '(' + bool(e.left) + ' && ' + bool(e.right) + ')');
                 if (op === K.BarBarToken) {
-                    check(e.right, ts.isNumericLiteral(e.right), 'expected numeric fallback');
+                    if (!ts.isNumericLiteral(e.right)) return value('bool', '(' + bool(e.left) + ' || ' + bool(e.right) + ')');
                     return scalar('nonzero(' + num(e.left) + ', ' + num(e.right) + ')');
                 }
+                if (op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken)
+                    return value('bool', '(' + num(e.left) + (op === K.EqualsEqualsEqualsToken ? ' == ' : ' != ') + num(e.right) + ')');
                 const compare = [K.GreaterThanToken, K.LessThanToken].includes(op);
                 check(e, compare || [K.PlusToken,K.MinusToken,K.AsteriskToken,K.SlashToken].includes(op),
                     'unsupported math operator');
@@ -78,6 +88,10 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
             }
             if (ts.isPropertyAccessExpression(e) && !e.questionDotToken) {
                 const base = expr(e.expression), field = e.name.text;
+                if (base.field) {
+                    check(e, base.field === field, 'only one mutable numeric field per parameter');
+                    return scalar(base.text);
+                }
                 if (field === 'rotation' || field === 'position') {
                     expect(e, base, 'RigidTransform');
                     return value(field === 'rotation' ? 'Quaternion' : 'Vector', base.text + '.' + field);
@@ -116,7 +130,7 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                 const f = e.expression;
                 if (ts.isIdentifier(f) && !scope.has(f.text)) {
                     const target = resolve(f.text, e);
-                    check(e, target.args && e.arguments.length >= target.min &&
+                    check(e, target.args && !target.fields.some(Boolean) && !target.keys && e.arguments.length >= target.min &&
                         e.arguments.length <= target.args.length, 'wrong math helper arity');
                     const args = e.arguments.map((a,i) => expect(a, expr(a), target.args[i]));
                     return value(target.type, target.id + '(' + args.join(',') + ')');
@@ -124,10 +138,11 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                 if (ts.isPropertyAccessExpression(f) && !f.questionDotToken &&
                     ts.isIdentifier(f.expression) && f.expression.text === 'Math') {
                     const op = f.name.text;
-                    const arity = new Map([['sqrt',1],['sin',1],['cos',1],['abs',1],['min',2],['max',2],['hypot',3]]);
+                    const arity = new Map([['sqrt',1],['sin',1],['cos',1],['abs',1],['sign',1],['min',2],['max',2],['hypot',3]]);
                     check(e, arity.get(op) === e.arguments.length || (op === 'hypot' && [2,4].includes(e.arguments.length)),
                         'unsupported math intrinsic or arity');
                     const args = e.arguments.map(num);
+                    if (op === 'sign') return scalar('numberSign(' + args[0] + ')');
                     if (args.length === 4) return scalar('std::hypot(std::hypot(' + args.slice(0,2).join(',') +
                         '),std::hypot(' + args.slice(2).join(',') + '))');
                     return scalar('std::' + op + '(' + args.join(',') + ')');
@@ -147,6 +162,8 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                 }
                 return value('std::string', '(' + parts.join(' + ') + ')');
             }
+            if (ts.isCallExpression(e) && ts.isPropertyAccessExpression(e.expression))
+                check(e, false, 'unsupported helper method ' + e.expression.name.text);
             check(e, false, 'unsupported math helper expression');
         }
         if (!functions.has(name)) {
@@ -178,6 +195,15 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
             }
             // A quaternion can also be used as xyz, even before w is read.
             function mark(node) {
+                if (ts.isBinaryExpression(node) && node.operatorToken.kind === K.EqualsToken &&
+                    ts.isPropertyAccessExpression(node.left) && ts.isIdentifier(node.left.expression)) {
+                    const base = scope.get(node.left.expression.text);
+                    const field = node.left.name.text;
+                    check(node, base && !base.initial && (!base.type || base.field === field) &&
+                        !['__proto__','constructor'].includes(field), 'expected single mutable parameter field');
+                    base.type = 'double&';
+                    base.field = field;
+                }
                 if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) &&
                     node.name.text === 'w' && scope.has(node.expression.text))
                     expect(node, scope.get(node.expression.text), 'Quaternion');
@@ -232,6 +258,11 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                 check(s, ts.isExpressionStatement(s) && ts.isBinaryExpression(e) &&
                     e.operatorToken.kind === K.EqualsToken, 'expected local assignment');
                 const lhs = e.left;
+                if (ts.isPropertyAccessExpression(lhs) && !lhs.questionDotToken && ts.isIdentifier(lhs.expression)) {
+                    const param = scope.get(lhs.expression.text);
+                    check(lhs, param?.field === lhs.name.text, 'expected mutable numeric field');
+                    return param.text + ' = finiteValue(' + num(e.right) + ');';
+                }
                 if (ts.isIdentifier(lhs)) {
                     const v = scope.get(lhs.text);
                     check(lhs, v?.mutable, 'assignment requires a mutable local');
@@ -291,11 +322,21 @@ export function lowerMath(ts, declarations, output, check, numberLiteral, string
                 }
                 const last = stmts.at(-1);
                 check(fn, last && ts.isReturnStatement(last) && last.expression, 'expected final math return');
-                result = expr(last.expression);
+                const record = last.expression;
+                if (ts.isObjectLiteralExpression(record) && record.properties.length &&
+                    record.properties.every(p => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) &&
+                        !['w','x','y','z','__proto__'].includes(p.name.text))) {
+                    entry.keys = record.properties.map(p => p.name.text);
+                    check(record, new Set(entry.keys).size === entry.keys.length && entry.keys.length <= 16,
+                        'expected unique numeric return fields');
+                    const type = 'std::array<double,' + entry.keys.length + '>';
+                    result = value(type, type + '{{' + record.properties.map(p => num(p.initializer)).join(',') + '}}');
+                } else result = expr(record);
             } else result = expr(fn.body);
             check(fn, result.type && result.type !== 'row' && returns.every(type => type === result.type) && params.every(p => p.type), 'could not infer math signature');
             entry.type = result.type;
             entry.args = params.map(p => p.type);
+            entry.fields = params.map(p => p.field);
             const signature = params.map(p => p.type + ' ' + p.text +
                 (p.initial ? ' = ' + p.initial.text : '')).join(', ');
             code.push('[[maybe_unused]] static ' + result.type + ' ' + entry.id + '(' + signature +
