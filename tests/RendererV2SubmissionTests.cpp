@@ -173,6 +173,26 @@ void CheckCoplanarMaterials(Renderer &r, const std::filesystem::path &out) {
           "closer alpha-masked surface wins the depth test");
     Check(render({red, green}, "cutout-mask", 0, .25f) == opaqueOnly,
           "alpha-masked surface below its cutoff leaves the coplanar opaque surface visible");
+    opaque.baseColor = {0, 0, 1, 1};
+    const auto blue = r.CreateMaterial(opaque);
+    for (bool redFirst : {true, false}) {
+        Begin(r);
+        r.SetSceneAppearance(true, 1, {}, 1, {1, 0, 0, 0}, false, {0, 0, 0});
+        r.BeginMeshBatch();
+        for (auto material : {redFirst ? red : blue, redFirst ? blue : red}) {
+            r.SetMaterialBindings({{material, {}}});
+            for (int i = 0; i < 128; ++i)
+                r.DrawMesh(mesh, {}, {1, 0, 0, 0}, {1, 1, 1}, {}, {1, 1, 1}, 1);
+        }
+        r.EndMeshBatch();
+        Check(r.Stats().instancedDraws == (r.Capabilities().modernTier ? 4 : 2),
+              "dense opaque submission uses a prepass only on modern profiles");
+        r.EndFrame();
+        const auto pixel = Pixel(Capture(r));
+        Check(redFirst ? pixel.r > 150 && pixel.b < 2 : pixel.b > 150 && pixel.r < 2,
+              "dense coplanar batches preserve the first surface in either order");
+    }
+    r.DestroyMaterial(blue);
     r.SetMaterialBindings({});
     r.DestroyMesh(mesh);
     r.DestroyMaterial(red);

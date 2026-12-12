@@ -373,7 +373,13 @@ vec3 pbrLight(vec3 base,float metal,float rough,vec3 n,vec3 v,vec2 uv){
  return result;
 }
 
+#if __VERSION__ >= 400 && !defined(GL_ES)
+uniform bool uOpaqueDepthOnly;
+#endif
 void main() {
+#if __VERSION__ >= 400 && !defined(GL_ES)
+    if(uOpaqueDepthOnly){FragColor=vec4(0);return;}
+#endif
     shadowWorldDx=dFdx(vWorldPos);
     shadowWorldDy=dFdy(vWorldPos);
     vec2 materialUV=mapUV(0);

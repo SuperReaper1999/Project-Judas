@@ -77,7 +77,7 @@ int main() {
         Builtin::MeshVertex, Builtin::MeshFragment, Builtin::ShadowVertex, Builtin::ShadowFragment,
         Builtin::UIVertex,   Builtin::UIFragment,   Builtin::DebugVertex,  Builtin::DebugFragment};
     const std::array<std::uint64_t, 8> approved = {
-        0x8e40d663fcf10b6bull, 0x5a64572434d89373ull, 0x72cd5d86fbe7a639ull, 0x925b7b5dc8ab7d48ull,
+        0x8e40d663fcf10b6bull, 0x9b7eec5c419824a3ull, 0x72cd5d86fbe7a639ull, 0x925b7b5dc8ab7d48ull,
         0xee3dfe2e18412c0dull, 0x6f641e8eaa5da171ull, 0x0183210d9e1a752cull, 0xcabdf66de2492589ull};
     for (std::size_t i = 0; i < builtins.size(); ++i) {
         const auto *source = Source(builtins[i]);

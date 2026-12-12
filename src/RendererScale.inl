@@ -52,16 +52,41 @@ void Renderer::EndMeshBatch(){
  JUDAS_PROFILE_SCOPE("Opaque instance submission");RendererProfileScope gpu(*this,"Opaque instances");
  // Size persistent pages from the actual pass working set, rather than the
  // largest tiny draw. This avoids forcing reuse waits between material groups.
- std::size_t workingSet=0;
+ // Bound the extra vertex work. Detailed models still benefit from occlusion
+ // by simple world geometry without being submitted twice themselves.
+ const auto cheapMesh=[](const auto& mesh){
+     return (mesh.indexCount?mesh.indexCount:mesh.vertexCount)<=3*1024;
+ };
+ const bool candidate=m_capabilities.modernTier&&!m_nativeMesh&&!m_shadowPassActive&&
+     !m_render->orderedInstances&&!m_nativeTransparent&&!m_terrainGrid&&!m_terrainMaterial&&
+     m_render->submission.Batches().size()>=2;
+ std::size_t workingSet=0,cheapInstances=0;
  for(const auto& batch:m_render->submission.Batches()){
      const auto bytes=batch.instances.size()*sizeof(Instance);
+     if(candidate){
+         const auto* mesh=GetMesh(batch.mesh);
+         if(mesh&&cheapMesh(*mesh))cheapInstances+=batch.instances.size();
+     }
      const auto aligned=(workingSet+255)&~std::size_t(255);
      workingSet=bytes>=JudasRender::StreamArena::PageBytes||aligned>JudasRender::StreamArena::PageBytes-bytes?
          JudasRender::StreamArena::PageBytes:aligned+bytes;
  }
- m_render->instanceArena.SetWorkingSetHint(workingSet);
+ bool prepass=false;
+ if(cheapInstances>=256&&glIsEnabled(GL_DEPTH_TEST)&&!glIsEnabled(GL_BLEND)&&
+    !glIsEnabled(GL_STENCIL_TEST)&&!glIsEnabled(GL_POLYGON_OFFSET_FILL)){
+     GLint func=0;
+     GLboolean write=0,color[4]={};
+     glGetIntegerv(GL_DEPTH_FUNC,&func);
+     glGetBooleanv(GL_DEPTH_WRITEMASK,&write);
+     glGetBooleanv(GL_COLOR_WRITEMASK,color);
+     prepass=func==GL_LESS&&write&&color[0]&&color[1]&&color[2]&&color[3];
+ }
+ m_render->instanceArena.SetWorkingSetHint(prepass?std::min<std::size_t>(
+     JudasRender::StreamArena::PageBytes,workingSet*2):workingSet);
  if(!m_nativeMesh&&!m_instanceBuffer)glGenBuffers(1,&m_instanceBuffer);
- for(const auto& batch:m_render->submission.Batches()){auto* mesh=GetMesh(batch.mesh);if(!mesh)continue;
+ const auto submit=[&](bool depthOnly){
+ for(const auto& batch:m_render->submission.Batches()){auto* mesh=GetMesh(batch.mesh);
+  if(!mesh||(depthOnly&&!cheapMesh(*mesh)))continue;
   const auto bytes=batch.instances.size()*sizeof(Instance);
   if(m_nativeMesh){
       // Vulkan: the instance array is transient frame data bound by offset.
@@ -91,6 +116,27 @@ void Renderer::EndMeshBatch(){
   DrawMeshBound(batch.mesh,{0,0,0},{1,0,0,0},{1,1,1},batch.texture,{1,1,1},batch.shadowAlpha,nullptr,nullptr,batch.bindings);
   m_submittingBatch=false;glBindVertexArray(mesh->vao);for(unsigned c=9;c<=13;++c){glDisableVertexAttribArray(c);glVertexAttribDivisor(c,0);}
  }
+ };
+ if(prepass){
+     // Push provisional depths away from the eye. The original LESS pass
+     // replaces them in submission order, preserving first-wins coplanar ties.
+     GLfloat factor=0,units=0;
+     glGetFloatv(GL_POLYGON_OFFSET_FACTOR,&factor);
+     glGetFloatv(GL_POLYGON_OFFSET_UNITS,&units);
+     glUseProgram(m_shaderProgram);
+     const auto depthUniform=MaterialUniform("uOpaqueDepthOnly");
+     glUniform1i(depthUniform,1);
+     glColorMask(GL_FALSE,GL_FALSE,GL_FALSE,GL_FALSE);
+     glEnable(GL_POLYGON_OFFSET_FILL);
+     glPolygonOffset(0,4);
+     submit(true);
+     glDisable(GL_POLYGON_OFFSET_FILL);
+     glPolygonOffset(factor,units);
+     glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+     glUseProgram(m_shaderProgram);
+     glUniform1i(depthUniform,0);
+ }
+ submit(false);
  if(!m_nativeMesh)glBindVertexArray(0);
  m_render->submission.Clear();
 }

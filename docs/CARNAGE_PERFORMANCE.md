@@ -423,3 +423,77 @@ clock 1080p run averaged 76.85 FPS over 329 intervals (13.17 / 14.25 /
 14.72 / 15.17 ms p50 / p95 / p99 / max, zero misses, 257 steps, 15 releases,
 1,214,204 KiB peak child RSS). Discarded time is unavailable in lean output.
 No sustained 120 FPS or human qualification is claimed.
+
+## 12 December 2026 • opaque overdraw
+
+At 1920×1080 the OpenGL probe sampled 34 opaque flushes on the same
+tank drive. Median coverage was 1,719,257 pixels, with 4.05 passing depth
+samples and 6.18 fragment shader invocations per covered pixel. Invocations
+include helper work. Replaying batches against final depth with EQUAL gave
+zero survivors for a median 3 of 37 batches (11,664 of 1,115,670 submitted
+triangles). This includes offscreen work and cannot distinguish tied surfaces
+or count fully hidden triangles within surviving batches. Vulkan had GPU
+timestamps only. These intrusive queries were separate from frame timing.
+
+Short diagnostic runs over intervals 120–266 gave these FPS figures.
+
+| Probe | Vulkan | OpenGL |
+|---|---:|---:|
+| Control | 76.3 | 68.2 |
+| Near batch origins first | 90.1 | 81.6 |
+| Full depth then EQUAL | 107.2 | 108.7 |
+| Offset depth, all meshes | 97.1 | untested |
+| Offset depth, ≤8192 triangles | 100.5 | untested |
+| Offset depth, ≤1024 triangles | 99.4 | 90.4 |
+
+Sorting can change equal-depth order. EQUAL changed 1,381 Vulkan and 1,372
+GL pixels at the end of the trace. Offset depth kept the original LESS
+order and matched the final reference images. The smaller cutoff added
+90,480 median submitted triangles versus 750,492 at the larger cutoff.
+The production candidate requires at least two batches and 256 eligible
+instances on the modern desktop path. It keeps masked surfaces immediate
+and leaves ordered, terrain, blended and shadow passes alone. Instance
+count is a heuristic. Sparse coverage or vertex-bound scenes could regress.
+
+Base 75d3d36a, same GTX 970, driver 580.196.07, X11, 1080p, uncapped,
+GL interval zero and Vulkan immediate after startup. Repeat the previous
+Impact.sh route with both shadow proxies. The profile-off control uses
+the filter diagnostic player above. Candidate diagnostic SHA-256
+`b0c29347a250391149fbe3c5677460ce60b8a2b4be87f73445fd8790dfc1aecb`.
+Each run measures stdout intervals 120–448 with 329 fixed steps and 15
+releases. The final screenshot falls outside the timing window.
+
+| API and run | FPS | p50 / p95 / p99 / max ms | >16.67 ms | Peak RSS KiB |
+|---|---:|---|---:|---:|
+| Vulkan control | 79.54 | 12.45 / 13.65 / 14.04 / 15.51 | 0 | 1199312 |
+| Vulkan candidate | 101.43 | 9.73 / 10.83 / 10.98 / 15.73 | 0 | 1210036 |
+| OpenGL control | 69.39 | 14.39 / 15.59 / 15.93 / 16.64 | 0 | 1012072 |
+| OpenGL candidate | 93.86 | 10.57 / 11.77 / 12.39 / 16.41 | 0 | 1057248 |
+
+Collapse (211–259) improved from 77.81 to 101.24 FPS on Vulkan and
+68.33 to 91.77 on GL. Impact (210) remained the slowest candidate
+interval on both APIs. The separate trace measured 12.01 ms Vulkan and
+11.79 ms GL in the fixed step there. Across 153–259 the median opaque GPU
+scope including the prepass fell from 10.28 to 6.83 ms Vulkan and 12.00 to
+8.15 ms GL relative to the diagnostic branch-off control. CPU submission
+medians moved from 2.22 to 2.04 and 2.56 to 2.69 ms respectively. These
+times overlap. Poses, contacts, sweeps and shadow triangle counts matched,
+with one step per frame and no discarded time or profiler losses in the
+trace window. Both profile-off end images matched byte for byte within API.
+Lean logs do not measure discarded time.
+
+Local evidence in build/carnage23/depth includes the scene
+(Game/Scenes/ImpactTank.judas under poolgame, SHA-256
+`79372847e1939703dffe0997302b98d05af9778f1e350ee5f174582d91284500`),
+test.py, cost.py, analyse.py, compare.py, verified and the per-run input
+scripts and summaries. The shader library, submission, pass state, shadow
+cache and sampling tests passed 578 checks with zero Vulkan validation
+messages. No mobile, web, other GPU or sustained 120 FPS qualification.
+
+The uninstrumented DepthPreview player
+`50610b6fb0d190ef0f2dbac452897565efacaa84d6dc3b7471f1e275537d876a`
+ran via PlayVulkan.sh and Impact.sh. The fixed drive matched 450 telemetry
+rows, 29 JS events and all seven FilterPreview Vulkan PNGs. With natural
+timing it averaged 98.03 FPS over 329 intervals (10.11 / 11.38 / 11.79 /
+14.23 ms, zero misses, 202 steps, 15 releases, 1,207,200 KiB peak child
+RSS). This run covers less simulation time than the fixed comparison.
