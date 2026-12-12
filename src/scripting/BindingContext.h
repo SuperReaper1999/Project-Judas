@@ -1,6 +1,6 @@
 #pragma once
 
-#include "quickjs.h"
+#include "BindingTypes.h"
 #include <cstdint>
 #include <glm/glm.hpp>
 #include <string>

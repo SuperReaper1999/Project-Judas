@@ -2,7 +2,7 @@
 #include "../CameraProjection.h"
 #include "../Scene.h"
 
-#include "quickjs.h"
+#include "BindingTypes.h"
 #include <glm/glm.hpp>
 #include <cmath>
 #include <string>

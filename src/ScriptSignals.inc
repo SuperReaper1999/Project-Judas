@@ -172,7 +172,7 @@ void SignalDrain(bool ui){
             if(JS_IsException(fn)){Error(i,callback.c_str());JS_FreeValue(ctx,fn);continue;}
             if(!JS_IsFunction(ctx,fn)){SignalCancel(token);++signals->skipped;JS_FreeValue(ctx,fn);continue;}
             auto envelope=JS_NewObject(ctx);JS_SetPropertyStr(ctx,envelope,"name",JS_NewString(ctx,event.name.c_str()));
-            JS_SetPropertyStr(ctx,envelope,"payload",JS_ParseJSON(ctx,event.json.data(),event.json.size(),"signal payload"));
+            JS_SetPropertyStr(ctx,envelope,"payload",ParseBindingJson(ctx,event.json.data(),event.json.size(),"signal payload"));
             JS_SetPropertyStr(ctx,envelope,"phase",JS_NewString(ctx,ui?"ui":"fixed"));JS_SetPropertyStr(ctx,envelope,"sequence",JS_NewString(ctx,std::to_string(event.sequence).c_str()));
             JS_SetPropertyStr(ctx,envelope,"senderId",JS_NewString(ctx,std::to_string(event.sender).c_str()));JS_SetPropertyStr(ctx,envelope,"senderSlot",JS_NewString(ctx,std::to_string(event.slot).c_str()));
             auto ns=NamespaceLibrary();auto entityFn=JS_GetPropertyStr(ctx,ns,"entity");auto id=JS_NewString(ctx,std::to_string(world->RuntimeDefinition(event.sender)?event.sender:0).c_str());auto sender=JS_Call(ctx,entityFn,JS_UNDEFINED,1,&id);

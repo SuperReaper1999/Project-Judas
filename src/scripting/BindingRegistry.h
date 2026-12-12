@@ -1,6 +1,6 @@
 #pragma once
 
-#include "quickjs.h"
+#include "BindingTypes.h"
 #include <cstdint>
 #include <initializer_list>
 #include <map>

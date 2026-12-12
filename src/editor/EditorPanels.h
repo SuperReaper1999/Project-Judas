@@ -243,6 +243,7 @@ struct EditorPanelState {
     bool showAssetBrowser = true;
     ProfilerData profiler;
     std::string exportDestination;
+    bool compileExportScripts = true;
     std::string runProjectInfo; // last Run Project outcome
     // Asset Browser text fields.
     std::string importSourceInput;

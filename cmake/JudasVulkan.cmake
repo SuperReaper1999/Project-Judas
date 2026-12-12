@@ -30,6 +30,22 @@ if(NOT JUDAS_VULKAN STREQUAL "OFF")
 endif()
 
 if(JUDAS_VULKAN_ENABLED)
+    # Some distribution glslang configs list SPIRV-Tools as bare library
+    # names. Resolve their imported targets from the configured prefix so
+    # games linked later by Editor Export need no shell-only LIBRARY_PATH.
+    get_target_property(_judas_spirv_links glslang::SPIRV INTERFACE_LINK_LIBRARIES)
+    if("SPIRV-Tools" IN_LIST _judas_spirv_links AND NOT TARGET SPIRV-Tools)
+        find_package(SPIRV-Tools CONFIG QUIET)
+        if(TARGET SPIRV-Tools-static AND NOT TARGET SPIRV-Tools)
+            add_library(SPIRV-Tools ALIAS SPIRV-Tools-static)
+        endif()
+        if(TARGET SPIRV-Tools)
+            find_package(SPIRV-Tools-opt CONFIG QUIET)
+            find_package(SPIRV-Tools-link CONFIG QUIET)
+        endif()
+    endif()
+    unset(_judas_spirv_links)
+
     # Every translation unit must agree on whether VulkanBackend.h declares the
     # real backend or its inline no-op stand-ins.
     add_compile_definitions(JUDAS_VULKAN=1)

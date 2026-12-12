@@ -2,6 +2,8 @@
 
 [Native Scripting V2 architecture and extension guide](judasjs/scripting-v2.md).
 
+[Compile a whole JudasJS project on desktop Export](judasjs/compiled-projects.md)
+
 [Practical ownership, readiness, presentation and save lessons](DEVELOPER_WORKFLOWS.md)
 
 This reference describes the current repository implementation, including the public

@@ -44,7 +44,7 @@ JSValue ScriptUtilityAI::Dispatch(const std::string& op, int argc, JSValueConst*
                                   SceneObjectId owner, std::uint64_t slot) {
     auto* c = m->context;
     auto arg = [&](int i) { return i < argc ? argv[i] : JS_UNDEFINED; };
-    auto parsed = [&](const std::string& json) { return JS_ParseJSON(c, json.data(), json.size(), "AI state"); };
+    auto parsed = [&](const std::string& json) { return ParseBindingJson(c, json.data(), json.size(), "AI state"); };
     try {
         if (!owner || !slot) throw std::invalid_argument("AI agents require an owning script instance");
         if (op == "aiCreate") {
@@ -80,6 +80,10 @@ JSValue ScriptUtilityAI::Dispatch(const std::string& op, int argc, JSValueConst*
         }
         if (op == "aiInspect") return parsed(agent.Inspect());
         if (op == "aiSnapshot") {
+#ifdef JUDAS_COMPILED_OBJECTS
+            // Return a fresh data graph without the interpreter-specific binary cache.
+            return parsed(agent.Snapshot());
+#else
             auto& entry = found->second;
             auto& bytes = entry.snapshotDefinition;
             constexpr std::size_t cacheBudget = 2 * 1024 * 1024;
@@ -113,6 +117,7 @@ JSValue ScriptUtilityAI::Dispatch(const std::string& op, int argc, JSValueConst*
                 return JS_EXCEPTION;
             }
             return result;
+#endif
         }
         if (op == "aiRestore") {
             if (!JS_IsString(arg(2))) throw std::invalid_argument("AI snapshot JSON required");

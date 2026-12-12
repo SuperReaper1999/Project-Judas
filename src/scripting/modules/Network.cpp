@@ -32,7 +32,7 @@ JSValue HandleNetwork(BindingContext &context, const std::string &op, int argc,
         std::string error;
         auto json = [&](const nlohmann::json &value) {
             auto text = value.dump();
-            return JS_ParseJSON(c, text.data(), text.size(), "network observation");
+            return ParseBindingJson(c, text.data(), text.size(), "network observation");
         };
         if (op == "networkInfo") {
             auto stats = net.Stats();

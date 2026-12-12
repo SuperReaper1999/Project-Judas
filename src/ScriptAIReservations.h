@@ -1,5 +1,5 @@
 #pragma once
-#include "quickjs.h"
+#include "scripting/BindingTypes.h"
 #include <cstdint>
 #include <memory>
 #include <string>

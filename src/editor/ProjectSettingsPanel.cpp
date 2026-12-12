@@ -4,6 +4,7 @@
 #include "ProjectSettingsHistory.h"
 #include "EditorDocument.h"
 #include "Project.h"
+#include "ProjectExporter.h"
 #include "ResourceManager.h"
 #include "SaveEvolution.h"
 #include "imgui.h"
@@ -293,6 +294,12 @@ void DrawEditorBuildExportPanel(EditorPanelState& state, EditorRequests& request
     ImGui::SetNextItemWidth(-1);
     if (ImGui::InputTextWithHint("##packageDirectory", "Package directory", destination, sizeof(destination)))
         state.exportDestination = destination;
+    if (DesktopScriptCompilerAvailable()) {
+        ImGui::Checkbox("Compile JudasJS to C++ (Experimental)", &state.compileExportScripts);
+        ImGui::TextDisabled("%s", state.compileExportScripts
+            ? "Compile all script assets. Unsupported scripts stop export."
+            : "Use the QuickJS player for this export.");
+    }
     if (ImGui::Button("Browse package folder...") && editing) requests.browseExport = true;
     ImGui::SameLine();
     ImGui::BeginDisabled(state.exportDestination.empty());

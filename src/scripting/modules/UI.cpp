@@ -62,7 +62,7 @@ JSValue HandleUI(BindingContext &context, const std::string &op, int argc, JSVal
                 value = AuthoringJSON::parse(text);
             }
             auto result = [&](const std::string &text) {
-                return JS_ParseJSON(c, text.data(), text.size(), "UI observation");
+                return ParseBindingJson(c, text.data(), text.size(), "UI observation");
             };
             auto require = [&](bool ok, const char *message) {
                 if (!ok)

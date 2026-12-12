@@ -123,6 +123,14 @@ void References(const Scene& scene, const AssetDatabase& assets, const ProjectCl
 }
 }
 
+bool DesktopScriptCompilerAvailable() {
+#ifdef JUDAS_NATIVE_BUILDER
+    return true;
+#else
+    return false;
+#endif
+}
+
 bool ExportProject(const Project& project, const ProjectExportOptions& options,
                    ProjectExportResult& result, std::string& error) {
     const auto start = std::chrono::steady_clock::now();
@@ -141,11 +149,16 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
             ? fs::u8path(EngineExecutableDir()) / RuntimeExecutableName() : fs::path(options.runtimeExecutable));
         nlohmann::json runtimeIdentity;
         std::string runtimeIdentityError;
-        const bool runtimeMatches = fs::is_regular_file(executable) &&
-            ReleaseRuntime(executable, runtimeIdentity, runtimeIdentityError);
-        Require(runtimeMatches,
-                "A matching runnable Release judas executable is required: " + executable.string() +
-                (runtimeIdentityError.empty() ? "" : ": " + runtimeIdentityError));
+        const auto verifyRuntime = [&](const fs::path &runtime) {
+            const bool matches = fs::is_regular_file(runtime) &&
+                ReleaseRuntime(runtime, runtimeIdentity, runtimeIdentityError);
+            Require(matches, "A matching runnable Release judas executable is required: " + runtime.string() +
+                    (runtimeIdentityError.empty() ? "" : ": " + runtimeIdentityError));
+        };
+        if (options.compileScripts) {
+            Require(DesktopScriptCompilerAvailable(), "Native script export needs a compiler-enabled Linux Release editor");
+            Require(options.runtimeExecutable.empty(), "Native script export cannot use a supplied executable");
+        } else verifyRuntime(executable);
         const auto engineRoot = options.engineDataRoot.empty()
             ? fs::path(ResolveEngineDataPath("assets/fonts/DejaVuSans.ttf")).parent_path().parent_path().parent_path()
             : fs::path(options.engineDataRoot);
@@ -272,7 +285,6 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
         }
         // Unique sibling directory, no deletion of guessed temporary names.
         staging = fs::u8path(CreateExportStagingDirectory(destination.parent_path()));
-        Copy(executable, staging / RuntimeExecutableName());
 #ifdef _WIN32
         const auto libraries = executable.parent_path() / "windows-runtime";
         Require(fs::is_directory(libraries), "Windows runtime library directory missing; build the Windows SDK first");
@@ -298,9 +310,6 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
             const bool iconWritten = WriteDefaultAppIcon((staging / "game-icon.png").string(), error);
             Require(iconWritten, error);
         } else Copy(iconPath, staging / "game-icon.png");
-#ifndef _WIN32
-        fs::permissions(staging / "judas", fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
-#endif
         fs::create_directories(staging / project.Settings().assetsDir);
         fs::create_directories(staging / project.Settings().scenesDir);
         for (const auto& path : scenes) Copy(path, staging / path.lexically_relative(root));
@@ -342,6 +351,22 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
         }
         report["assetBytes"]=assetBytes;report["deduplicatedBytes"]=deduplicated;report["excludedAssetBytes"]=excluded;report["physicalAssetBytes"]=assetBytes-deduplicated;
         write("DEPENDENCIES.json",report.dump(2)+"\n");
+        auto packagedSettings=project.Settings();
+        packagedSettings.saveIdentity=project.Settings().saveIdentity.empty()?SceneFingerprintSha256(project.Settings().name+"\n"+fs::path(project.ProjectFile()).filename().string()):project.Settings().saveIdentity;
+        write("game.judasproj", Project::SerializeToString(packagedSettings));
+        // Compile the exact bytes that will ship. An editor save while the
+        // compiler runs cannot mix new sources into the previous game unit.
+        if (options.compileScripts) {
+            const auto compiled = staging / RuntimeExecutableName();
+            std::string output, failure;
+            const bool built = CaptureToolOutput(fs::path(EngineExecutableDir()) / "judas_compile_game",
+                {(staging / "game.judasproj").string(), compiled.string()}, output, failure, std::chrono::minutes(20), 65536);
+            Require(built, "Native script export failed: " + (output.empty() ? failure : output));
+            verifyRuntime(compiled);
+        } else Copy(executable, staging / RuntimeExecutableName());
+#ifndef _WIN32
+        fs::permissions(staging / "judas", fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
+#endif
         std::string runtimeHash;
         const bool runtimeFingerprinted = SceneFingerprintSha256File(
             (staging / RuntimeExecutableName()).string(), runtimeHash, error);
@@ -350,9 +375,6 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
         write("BUILD_PROVENANCE.json", nlohmann::json{{"schema", 1},
             {"exporter", nlohmann::json::parse(BuildIdentityJson())},
             {"runtime", runtimeIdentity}, {"runtime_sha256", runtimeHash}}.dump(2) + "\n");
-        auto packagedSettings=project.Settings();
-        packagedSettings.saveIdentity=project.Settings().saveIdentity.empty()?SceneFingerprintSha256(project.Settings().name+"\n"+fs::path(project.ProjectFile()).filename().string()):project.Settings().saveIdentity;
-        write("game.judasproj", Project::SerializeToString(packagedSettings));
         // Stable across moves/re-exports/settings edits. Equal project names AND
         // source project filenames share a legacy fallback namespace; explicit authored
         // identities distinguish new projects. Strict scene digest

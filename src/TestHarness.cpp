@@ -26,7 +26,7 @@
 #include <utility>
 namespace {
 struct Command {std::string kind,name,path;int begin=0,end=0,width=0,height=0;float value=0,other=0,pressure=0;std::int64_t finger=0;int down=0;std::uint64_t entity=0,slot=0;};
-struct Script {int frames=600,logEvery=1;float seconds=SimulationTiming::kFixedTimestep;bool realtime=false;std::string entity,debugReport;bool debug=false;std::vector<std::string> debugActions;std::vector<Command> commands;};
+struct Script {int frames=600,logEvery=1;float seconds=SimulationTiming::kFixedTimestep;bool realtime=false,presentAll=false;std::string entity,debugReport;bool debug=false;std::vector<std::string> debugActions;std::vector<Command> commands;};
 void Require(bool ok,const std::string& error){if(!ok)throw std::runtime_error(error);}
 struct TestHaptics {
  InputSystem& input;
@@ -58,6 +58,7 @@ Script Load(const std::string& path,const InputMap& map){
   else if(op=="DEBUG_EXPECT")in>>c.name>>c.value;
   else if(op=="LOG_EVERY")in>>s.logEvery;
   else if(op=="REALTIME"){in>>s.frames;s.realtime=true;}
+  else if(op=="PRESENT_ALL")s.presentAll=true;
   else if(op=="FRAME_SECONDS")in>>s.seconds;
   else if(op=="ENTITY")in>>s.entity;
   else if(op=="RESIZE"||op=="EXPECT_VIEWPORT")in>>c.width>>c.height>>c.begin;
@@ -152,7 +153,10 @@ int RunTestHarness(Window& window,Renderer& renderer,InteractivePlay& play,const
        throw std::runtime_error("quit requested before pending "+c.kind+" at frame "+std::to_string(c.begin));
    std::printf("[TestHarness] quit requested at frame %d\n",frame);return true;
   };
+  Uint64 previousSwap=0;
   for(int frame=0;frame<script.frames;++frame){
+   const auto begin=script.presentAll?SDL_GetPerformanceCounter():0;
+   if(script.presentAll)renderer.ResetStats();
    ProfileFrame frameProfile("scripted application frame");
    if(beforeFrame)beforeFrame();
    for(const auto& c:script.commands)if(c.kind=="RESIZE"&&frame==c.begin){std::string error;Require(window.Resize(c.width,c.height,error),error);}
@@ -178,7 +182,7 @@ int RunTestHarness(Window& window,Renderer& renderer,InteractivePlay& play,const
    }
    bool capture=false;for(const auto& c:script.commands)capture|=c.kind=="SCREENSHOT"&&c.begin==frame;
    float dt=script.seconds;if(script.realtime){auto now=SDL_GetPerformanceCounter();dt=float(now-last)/SDL_GetPerformanceFrequency();last=now;}
-   play.Frame(window,renderer,dt,capture||script.realtime);
+   play.Frame(window,renderer,dt,capture||script.realtime||script.presentAll);
    if(play.ConsumeDiagnosticClockReset())last=SDL_GetPerformanceCounter();
    if(physicsDebug){const bool checkpoint=physicsDebug->ConsumeCheckpoint(),restore=physicsDebug->ConsumeRestore();if(checkpoint||restore){Require(bool(debugSave),"debug checkpoint needs the normal project save service");debugSave(restore);}}
    const Command* expectedFault=nullptr;
@@ -220,7 +224,24 @@ int RunTestHarness(Window& window,Renderer& renderer,InteractivePlay& play,const
     if(c.kind=="EXPECT_NO_QUIT")Require(!play.QuitRequested(),"unexpected quit at frame "+std::to_string(frame));
     if(c.kind=="EXPECT_PAUSED")Require(play.IsPaused()==(c.value!=0),"pause expectation failed");
    }
-   if(script.realtime)window.SwapBuffers();
+   if(script.realtime||script.presentAll)window.SwapBuffers();
+   if(script.presentAll){
+    // Keep synthetic simulation time independent of this observer. Interval
+    // includes work after the previous swap, including harness telemetry.
+    const auto now=SDL_GetPerformanceCounter();
+    const double ms=1000./double(SDL_GetPerformanceFrequency());
+    const auto& clock=play.LastClockState();
+    const auto& stats=renderer.Stats();
+    std::fprintf(stderr,"[HarnessPresent] frame=%d intervalMs=%.6f activeMs=%.6f steps=%d clipped=%.9g "
+                 "discarded=%.9g capped=%d width=%d height=%d interval=%d visible=%u draws=%u triangles=%u "
+                 "shadows=%u lights=%u particles=%u capture=%d\n",
+                 frame,previousSwap?double(now-previousSwap)*ms:0.,double(now-begin)*ms,
+                 play.LastFixedStepsThisFrame(),clock.incomingClippedSeconds,clock.discardedSeconds,
+                 int(clock.capReached),window.Width(),window.Height(),GraphicsGetSwapInterval(),
+                 stats.renderablesVisible,stats.drawCalls,stats.triangles,stats.shadowPasses,
+                 stats.dynamicLights,stats.particlesSubmitted,int(capture));
+    previousSwap=now;
+   }
    const Command *expectedError = nullptr;
    for(const auto& c:script.commands)if(c.kind=="EXPECT_BOUNDARY_ERROR"&&c.begin==frame){
     Require(!expectedError&&!c.name.empty(),"expected one nonempty boundary error per frame");

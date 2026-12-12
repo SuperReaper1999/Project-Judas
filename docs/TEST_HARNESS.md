@@ -84,7 +84,21 @@ and axis remapping on desktop without requiring a phone.
 `FRAMES` and legacy `STEPS` count application frames. Frame seconds defaults to 1/60;
 0–0.25 supports paused UI clocks / several fixed steps. `REALTIME n` runs **n
 application frames**, using wall time for each frame and the normal render/swap
-path; n is not seconds. Simulation never receives profiler measurements.
+path. The count is in frames. Simulation never receives profiler measurements.
+
+Add `PRESENT_ALL` to a `FRAMES` route to render and swap every application
+frame while retaining `FRAME_SECONDS` as the simulation clock. This is useful
+for comparing the same fixed ticks at full rendering cost. Without it, fixed
+routes draw on capture frames. With `REALTIME` this option adds the same
+observations while retaining wall-clock simulation. The harness still requests
+swap interval zero. Each `[HarnessPresent]` line on stderr gives the time
+between swap returns (zero on the first), the current frame start through
+swap, the clock policy outcomes, dimensions, backend interval, scene counts and
+capture flag. These are CPU wall times and include driver waits. Captures,
+logging, loading and service waits affect intervals. Separate those frames and
+the following interval when comparing steady play. The ordinary game clock,
+render path and default CSV columns are unchanged.
+
 `LOG_EVERY n` (0 disables), `ENTITY stable-id` select position/velocity/support telemetry.
 CSV preserves legacy step/time/pose/up/velocity/gravity/control and objN body columns,
 adding frame/fixed-step-count/paused. The first 19 fields are stable; runtime body

@@ -1,5 +1,11 @@
 # Experimental native JudasJS export on Linux
 
+For automatic compilation of ordinary scripts on desktop Export, start with
+[Compile a whole JudasJS project](compiled-projects.md). The earlier opt-in
+numeric paths and typed project profile are documented below.
+
+## Opt-in numeric functions
+
 A desktop Release player can link multiple integer and floating-point functions
 from the same game module. The script stays in the package and remains authoritative. The
 ordinary editor, player, unmarked modules and unsupported functions use

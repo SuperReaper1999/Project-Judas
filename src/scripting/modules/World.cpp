@@ -274,7 +274,7 @@ JSValue HandleWorld(BindingContext &context, const std::string &op, int argc, JS
         }
         try {
             const auto result = session->gameSettings->Invoke(op, String(c, arg(1))).dump();
-            return JS_ParseJSON(c, result.data(), result.size(), "<game settings>");
+            return ParseBindingJson(c, result.data(), result.size(), "<game settings>");
         } catch (const std::exception& e) {
             return JS_ThrowTypeError(c, "%s", e.what());
         }
@@ -409,13 +409,13 @@ JSValue HandleWorld(BindingContext &context, const std::string &op, int argc, JS
                 JS_SetPropertyStr(c, o, "contentVersion", JS_NewUint32(c, slot.contentVersion));
                 JS_SetPropertyStr(c, o, "modContext",
                                   slot.modContext.empty() ? JS_NULL
-                                                          : JS_ParseJSON(c, slot.modContext.data(),
+                                                          : ParseBindingJson(c, slot.modContext.data(),
                                                                          slot.modContext.size(),
                                                                          "saved mod requirements"));
                 JS_SetPropertyStr(c, o, "timestamp", JS_NewFloat64(c, double(slot.timestamp)));
                 JS_SetPropertyStr(c, o, "recovered", JS_NewBool(c, slot.recovered));
                 JS_SetPropertyStr(c, o, "metadata",
-                                  JS_ParseJSON(c,
+                                  ParseBindingJson(c,
                                                slot.metadata.empty() ? "{}" : slot.metadata.c_str(),
                                                slot.metadata.empty() ? 2 : slot.metadata.size(),
                                                "slot metadata"));
@@ -605,7 +605,7 @@ JSValue HandleWorld(BindingContext &context, const std::string &op, int argc, JS
         auto key = String(c, arg(1));
         if (op == "sessionGet") {
             auto json = scenes->Get(key);
-            return JS_ParseJSON(c, json.c_str(), json.size(), "session");
+            return ParseBindingJson(c, json.c_str(), json.size(), "session");
         }
         if (op == "sessionDelete") {
             scenes->Erase(key);

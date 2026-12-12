@@ -201,6 +201,7 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
     if (r.exportProject) {
         ProjectExportOptions options;
         options.destination = context.panels.exportDestination;
+        options.compileScripts = DesktopScriptCompilerAvailable() && context.panels.compileExportScripts;
         ProjectExportResult result;
         Project saved;
         const bool exported =

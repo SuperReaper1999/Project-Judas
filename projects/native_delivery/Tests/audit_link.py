@@ -8,9 +8,11 @@ import subprocess
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("build", type=Path)
 parser.add_argument("exported_player", type=Path)
+parser.add_argument("--desktop", action="store_true", help="Audit the separate desktop export link target")
+parser.add_argument("--objects", action="store_true", help="Check the compiled object profile and shared C++ scheduler")
 args = parser.parse_args()
-player = args.build / "judas"
-link_map = args.build / "judas-native.map"
+player = args.build / ("judas_compiled_player" if args.desktop else "judas")
+link_map = args.build / ("judas-compiled.map" if args.desktop else "judas-native.map")
 
 
 def require(condition, message):
@@ -34,15 +36,29 @@ inputs = [line for line in mapping.splitlines() if line.startswith("LOAD ")]
 members = inspect("ar", "t", args.build / "libjudas_native_engine.a")
 symbols = inspect("nm", "-C", player)
 dynamic = inspect("readelf", "-d", player)
-require("StandaloneScripts.cpp.o" in members and "StandaloneScripts.cpp.o" in mapping,
-        "Standalone backend missing from archive or link map")
+if args.objects or args.desktop:
+    for expected in ("ScriptSystem.cpp.o", "BindingAdapter.cpp.o", "Values.cpp.o", "JudasCompiledLibrary.cpp.o"):
+        require(expected in members and expected in mapping, "Compiled backend missing " + expected)
+    for symbol in ("JudasCompiled::projectModules()", "JudasCompiled::buildLibrary(", "JudasCompiled::Context::invoke("):
+        require(symbol in symbols, "Missing compiled implementation " + symbol)
+    # The shared callback scheduler also builds for the mixed engine. Verify
+    # the exact scheduler object inside this archive came from the native target.
+    compiled = args.build / "CMakeFiles/judas_compiled_scripts.dir/src/ScriptSystem.cpp.o"
+    archived = subprocess.check_output(["ar", "p", args.build / "libjudas_native_engine.a", "ScriptSystem.cpp.o"])
+    require(archived == compiled.read_bytes(), "Unexpected script scheduler object")
+    require("JS_NewRuntime" not in inspect("nm", "-C", compiled), "VM-dependent script scheduler")
+else:
+    require("StandaloneScripts.cpp.o" in members and "StandaloneScripts.cpp.o" in mapping,
+            "Standalone backend missing from archive or link map")
 require("ScriptSystem::Fixed(" in symbols, "Missing player symbols, audit before stripping")
-for expected in ("libjudas_native_engine.a", "JudasNativeScript.cpp.o"):
+for expected in ("libjudas_native_engine.a", "JudasGameScript.cpp.o" if args.desktop else "JudasNativeScript.cpp.o"):
     require(any(line.endswith(expected) for line in inputs), "Missing link input " + expected)
 for label, data in (("map", mapping), ("archive", members), ("symbols", symbols),
                     ("dynamic dependencies", dynamic)):
-    match = re.search(r"quickjs|libjudas_engine\.a|ScriptSystem\.cpp\.o|NativeGuard\.cpp\.o|"
-                      r"JS_(?:NewRuntime|NewContext|Eval|FreeRuntime|ParseJSON)", data, re.I)
+    if not (args.objects or args.desktop):
+        require("ScriptSystem.cpp.o" not in data, "Unexpected mixed scheduler in " + label)
+    match = re.search(r"quickjs|libjudas_engine\.a|NativeGuard\.cpp\.o|"
+                      r"JS_(?:NewRuntime|NewContext|Eval|FreeRuntime|ParseJSON|ResolveModule|ReadObject|WriteObject)", data, re.I)
     require(not match, f"Unexpected {label} entry {match and match.group()}")
 print("Player SHA-256", identity)
 print(*inputs, sep="\n")

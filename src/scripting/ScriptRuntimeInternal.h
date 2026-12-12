@@ -13,9 +13,11 @@
 #include "BindingRegistry.h"
 #include "BindingValues.h"
 #include "ScriptLibrary.h"
+#ifndef JUDAS_COMPILED_OBJECTS
 #include "NativeI32.h"
 #include "NativeFixed.h"
-#include "quickjs.h"
+#endif
+#include "BindingTypes.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -56,6 +58,10 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
     }
     RuntimeWorld *world;
     const AssetDatabase *assets;
+#ifdef JUDAS_COMPILED_OBJECTS
+    JSContext storage;
+    JSContext *ctx = &storage;
+#else
     JSRuntime *rt = nullptr;
     JSContext *ctx = nullptr;
     // One native instance per matched slot. The VM sees only a copy of
@@ -71,8 +77,11 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
         ~FixedSlot() { JS_FreeValue(ctx, output); }
     };
     std::set<std::string> fixedAssets;
+#endif
     struct Instance {
+#ifndef JUDAS_COMPILED_OBJECTS
         std::unique_ptr<FixedSlot> native;
+#endif
         SceneObjectId entity;
         SceneScriptSlot slot;
         std::vector<SceneObjectId> entityReferences;
@@ -94,7 +103,9 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
             runtimeOrder = std::make_shared<const RuntimeOrder>(world->ScriptKeys());
         return runtimeOrder;
     }
+#ifndef JUDAS_COMPILED_OBJECTS
     std::map<std::string, JSModuleDef *> modules;
+#endif
     std::vector<ScriptDiagnostic> diagnostics;
     ScriptBindings::BindingStates bindingStates;
     bool retiringAI = false;
@@ -132,8 +143,10 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
         std::map<int, std::pair<JSAtom, int>> linesByDepth;
     };
     std::unique_ptr<DebugState> debug;
+#ifndef JUDAS_COMPILED_OBJECTS
 #include "../ScriptDeveloperTools.inc"
 
+#endif
     const InputSystem *input = nullptr;
     bool fixed = false;
     float delta = 0;
@@ -143,6 +156,9 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
     bool hasView = false;
     glm::vec3 viewOrigin{0}, viewDirection{0};
     unsigned budget = 10000, polls = 0;
+#ifdef JUDAS_COMPILED_OBJECTS
+    const bool traceLifecycle = std::getenv("JUDAS_TRACE_FIXED") != nullptr;
+#endif
     bool stopping = false;
     SceneObjectId currentOwner = 0;
     std::uint64_t currentSlot = 0;
@@ -150,6 +166,18 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
     std::set<std::pair<SceneObjectId, std::uint64_t>> resumed;
 #include "../ScriptSignals.inc"
     Impl(RuntimeWorld *w, const AssetDatabase *a, bool jsonOnly = false) : world(w), assets(a) {
+#ifdef JUDAS_COMPILED_OBJECTS
+        ctx->host = this;
+        ctx->native = Native;
+        plainObjectPrototype = ctx->objectProto;
+        plainArrayPrototype = ctx->arrayProto;
+        if (!jsonOnly) {
+            auto library=JS_Call(ctx,ctx->function(JudasCompiled::buildLibrary,{}),{},0,nullptr);
+            if (JS_IsException(library)) throw std::runtime_error("compiled library: "+Exception(ctx));
+            ctx->modules.emplace("judas",library);
+        }
+    }
+#else
         if (JudasFixed::only())
             throw std::runtime_error("native-only: rebuild with a standalone fixed module");
         rt = JS_NewRuntime();
@@ -190,6 +218,7 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
         auto lib = NamespaceLibrary();
         JS_FreeValue(ctx, lib);
     }
+#endif
     struct CachedLabel {
         JSAtom atom = JS_ATOM_NULL;
         std::uint32_t id = 0;
@@ -229,7 +258,9 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
         return i.profileLabel;
     }
     ~Impl() {
+#ifndef JUDAS_COMPILED_OBJECTS
         JS_SetExecutionHook(rt, nullptr, nullptr);
+#endif
         Stop();
         if (debug)
             for (auto [atom, name] : debug->files) {
@@ -241,6 +272,10 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
         JS_FreeValue(ctx, plainArrayPrototype);
         for (unsigned i = 0; i < profileLabelCount; ++i)
             JS_FreeAtom(ctx, profileLabels[i].atom);
+#ifdef JUDAS_COMPILED_OBJECTS
+    }
+#include "compiled/Modules.inc"
+#else
         JS_FreeContext(ctx);
         JS_FreeRuntime(rt);
     }
@@ -313,6 +348,7 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
         JS_FreeValue(ctx, value);
         return module;
     }
+#endif
     void Error(Instance &i, const char *callback) {
         i.fault = true;
         SignalRetire({i.entity, i.slot.id});
@@ -323,6 +359,7 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
                      (unsigned long long)i.entity, (unsigned long long)i.slot.id, callback,
                      message.c_str());
     }
+#ifndef JUDAS_COMPILED_OBJECTS
     std::set<std::string> evaluated;
     bool Evaluate(JSModuleDef *module, const std::string &path) {
         if (evaluated.count(path))
@@ -368,6 +405,7 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
             return JS_EXCEPTION;
         return JS_GetModuleNamespace(ctx, module);
     }
+#endif
     bool Json(JSValueConst value, std::string &text, std::string &error) const override {
         // No coercion/toJSON: plain own data only, bounded and cycle-free.
         size_t nodes = 0;
@@ -505,6 +543,12 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
                 JS_ThrowTypeError(ctx, "async gameplay callbacks are unsupported");
                 Error(i, name);
             }
+#ifdef JUDAS_COMPILED_OBJECTS
+            if (!i.fault && traceLifecycle && (!std::strcmp(name,"start") || !std::strcmp(name,"restore") ||
+                                               !std::strcmp(name,"destroy")))
+                std::fprintf(stderr,"CompiledScript owner=%llu slot=%llu phase=%s\n",
+                             (unsigned long long)i.entity,(unsigned long long)i.slot.id,name);
+#endif
             JS_FreeValue(ctx, result);
         }
         JS_FreeValue(ctx, fn);

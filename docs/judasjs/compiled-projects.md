@@ -1,0 +1,159 @@
+# Compile a whole JudasJS project on export
+
+The Experimental Linux desktop authoring build can compile registered scripts
+to C++ automatically when you export a game. Keep writing ordinary JudasJS.
+The compiler reads the project registry, follows imports and compiles the
+engine's own JudasJS library too. It needs no function annotations, generated
+game sources in your project, edits to your calls or hand-written C++ gameplay.
+
+## Prepare the authoring build
+
+Use a writable Linux Release source build with its normal dependencies, Node.js,
+the pinned TypeScript parser and Python 3.11 or newer. If needed, install the
+parser once with `npm ci --prefix tools/verification`. Alternatively set
+`JUDAS_TYPESCRIPT` to the installed TypeScript module. From the repository root,
+using an existing compatible build directory where possible, run
+
+```sh
+b=build
+python3 tools/workspace_storage.py check
+python3 tools/workspace_storage.py run -- cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Release \
+  -DJUDAS_BUILD_CHANNEL=Experimental -DJUDAS_NATIVE_OBJECTS=ON -DJUDAS_NATIVE_JS=
+python3 tools/workspace_storage.py run -- cmake --build "$b" -j2 \
+  --target judas_editor judas_export judas judas_native_engine
+```
+
+Keep the source build, its compiler and any dependency paths available on the
+authoring machine. The game package runs independently of the build tools.
+The installed Alpha and portable SDKs do not acquire this feature from a
+separate source build.
+
+## Build a game
+
+In the prepared editor, leave **Compile JudasJS to C++ (Experimental)** checked
+and use **Export desktop game**. Choose the saved version or save edits first.
+The corresponding command line for a new output directory is
+
+```sh
+python3 tools/workspace_storage.py run -- "$b/judas_export" \
+  projects/browser_player_lab/Browser_Player_Lab.judasproj "$destination"
+```
+
+Pass `--native` before the project to require the compiler even when a build
+lacks the authoring option. A failed compile stops the export. Read the source
+path, line, column and diagnostic and fix the script or report the missing
+language feature. The previous package stays in place. Once exported, rebuild
+after changing scripts. The player checks the packaged asset IDs, paths and
+source bytes against its compiled registry.
+
+For a migration reference, clear the checkbox or use `--mixed`. The legacy
+explicit-runtime argument also requests that specific executable. QuickJS
+remains available for normal editor Play and mixed games. Existing build
+configurations without the authoring option keep their previous defaults.
+
+## What runs
+
+The TypeScript parser builds the syntax tree on the authoring machine. The
+generator emits C++ functions, expressions, control flow, lexical environments
+and a closed module table. A serialized build step compiles the game unit and
+links a separate player against the engine, the compiled JudasJS library and
+the same C++ service implementations as the ordinary player. The generated
+player contains neither an evaluator nor the QuickJS archive. It does keep
+dynamic values, method lookup, closures and managed object lifetimes. Expect
+different costs from the earlier [numeric fast paths](native-export.md).
+
+The project registry is the unit of compilation. A script outside the starting
+scene still needs to compile. Only imported or attached modules initialize at
+runtime. The build helper locks generation through the staging copy so that two
+exports cannot replace each other's game unit. Separate simultaneous exports
+still need different destinations.
+
+## Scope and limits
+
+Use synchronous classes and functions, ordinary ES module imports and exports,
+mutable module state, objects, arrays, maps, sets, typed array views, common
+string and number operations, and the engine API. The normal script system
+drives lifecycle, scene, UI, save and physics callbacks. The compiler does not
+guarantee all ECMAScript semantics. Use `let` or `const` for declarations.
+Unsupported constructs include `var`, `switch`, `do...while`, `for...in`, rest
+bindings in destructuring, async functions, generators, dynamic code evaluation
+and cyclic imports. Regular expressions, numeric conversions, BigInt operations
+and built-in methods have limited coverage. A dynamically selected method or
+value type can still fail at runtime or give a different result. Keep a
+reference replay for your game.
+
+This profile is for desktop Linux. Browser and Android builds, native Editor
+Play and untrusted runtime source mods are separate work. The native player
+requires an exact packaged script registry. QuickJS remains a migration
+dependency in the authoring tools. A successful compilation count measures
+source coverage. It says nothing about gameplay branches, frame budgets or
+human acceptance.
+
+## Reproduce the checks
+
+For a compiler inventory, use the same build and run
+
+```sh
+python3 tools/workspace_storage.py run -- node scripts/compiled_project_check.mjs \
+  "$b/judas_export" "$b/compiled-projects.json"
+```
+
+Append other project paths for a separate report. This generates and checks
+each complete C++ translation unit, including the engine library. The older
+`scripts/native_parity.mjs` measures the narrower typed profile independently.
+
+On a Vulkan desktop, set `launcher` to a shell launcher that changes to its own
+directory and starts `./Impact/judas` with Vulkan. Use a writable, disposable
+`scratch` directory outside the project and build tree for temporary packages
+and a fresh evidence path. The suite copies the launcher into each staging
+directory, isolates player data, audits the actual link, launches both players
+and compares logged frames across reload. Screenshot hashes are separate
+observations because some sample HUDs display live timing data.
+
+```sh
+tests=projects/native_delivery/Tests
+python3 tools/workspace_storage.py run -- python3 "$tests/compiled_matrix.py" \
+  "$b" "$launcher" "$scratch" "$b/compiled-matrix"
+python3 tools/workspace_storage.py run -- python3 "$tests/prove_authored.py" \
+  "$b/judas_export" "$launcher" "$scratch" "$b"
+```
+
+The authorship test creates a disposable project with independent scripts,
+runs the default exporter, compares closures, module state and data views,
+then tries invalid changes and checks that the old executable survived. The
+matrix checks startup, a short fixed-step route and reload. Neither exercises
+every script in every scene. Use longer targeted replays and inspect the
+actual package before accepting a game.
+For deeper checks, use fresh evidence directories under the guarded build.
+The editor test uses the built-in saved-project export action on a disposable
+copy. The surface test runs the API inventory script and checks the reflected
+names alongside executable class and exception examples.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 "$tests/prove_surface.py" \
+  "$b" "$launcher" "$scratch" "$b"
+python3 tools/workspace_storage.py run -- python3 "$tests/prove_compiled_projects.py" \
+  --editor "$b" "$launcher" "$scratch" "$b/compiled-lifecycle"
+```
+
+The second command includes two-way Browser Player Lab save exchange, a new
+process for each reload, both water labs, and the Developer Lab intentional
+fault. It compares the two executable paths while isolating user saves. A
+successful interchange test covers the exercised state and schema only.
+
+To check another developer's game, use a fixed-frame route with
+`@OUTPUT@` as the directory for its screenshots. For example, with a local
+Threshold project and the repository's traversal route, run
+
+```sh
+python3 tools/workspace_storage.py run -- python3 "$tests/compiled_replay.py" \
+  "$b" "$project" tests/ThresholdTraversal.txt "$scratch" "$b/compiled-traversal"
+```
+
+This starts each exported executable directly with OpenGL at 1024 × 768.
+Use `--size 1920x1080 --graphics vulkan --launcher "$launcher"` for a route
+that expects that display and launcher. Each run keeps the input, identities,
+build reports, diagnostics, gameplay log, screenshots and exact comparisons.
+A fresh native link is audited while its map still belongs to that game.
+The [test harness](../TEST_HARNESS.md) describes the difference between
+fixed simulation ticks, captures and continuous presentation.

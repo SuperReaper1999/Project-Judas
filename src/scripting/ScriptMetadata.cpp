@@ -16,7 +16,7 @@ bool ScriptSystem::ValidateJson(const std::string &text, std::string &error, boo
     }
     auto &vm = PropertyVM();
     vm.polls = 0;
-    auto value = JS_ParseJSON(vm.ctx, text.data(), text.size(), "JSON");
+    auto value = ParseBindingJson(vm.ctx, text.data(), text.size(), "JSON");
     if (JS_IsException(value)) {
         error = Exception(vm.ctx);
         return false;
@@ -54,8 +54,8 @@ bool ScriptSystem::ReadProperties(const std::string &schema, const std::string &
         return false;
     auto &vm = PropertyVM();
     auto *c = vm.ctx;
-    auto definition = JS_ParseJSON(c, schema.data(), schema.size(), "schema"),
-         data = JS_ParseJSON(c, values.data(), values.size(), "properties");
+    auto definition = ParseBindingJson(c, schema.data(), schema.size(), "schema"),
+         data = ParseBindingJson(c, values.data(), values.size(), "properties");
     JSPropertyEnum *keys = nullptr;
     uint32_t count = 0;
     bool ok = JS_GetOwnPropertyNames(c, &keys, &count, definition, JS_GPN_STRING_MASK) == 0;
@@ -172,6 +172,9 @@ bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &s
             }
             roots.insert(record->relativePath);
         }
+#ifdef JUDAS_COMPILED_OBJECTS
+    if (!Impl::CompiledSources(assets,error)) return false;
+#else
     for (const auto &root : roots) {
         vm.polls = 0;
         auto *module = vm.Module(root);
@@ -182,6 +185,7 @@ bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &s
             break;
         }
     }
+#endif
     // Strict project-code compatibility also covers scripts loaded by future
     // runtime SpawnPrefab calls. IDs/content are portable; absolute paths are
     // not.
@@ -236,7 +240,7 @@ void PropertyReferences(JSContext *c, JSValueConst object,
 std::vector<SceneObjectId> ScriptSystem::PropertyEntities(const std::string &values) {
     ++metadataReferenceInspections;
     auto &vm = PropertyVM();
-    auto o = JS_ParseJSON(vm.ctx, values.data(), values.size(), "properties");
+    auto o = ParseBindingJson(vm.ctx, values.data(), values.size(), "properties");
     std::vector<SceneObjectId> result;
     if (JS_IsException(o)) {
         Exception(vm.ctx);
@@ -259,7 +263,7 @@ std::vector<SceneObjectId> ScriptSystem::PropertyEntities(const std::string &val
 std::string ScriptSystem::RemapPropertyEntities(const std::string &values,
                                                 const std::map<SceneObjectId, SceneObjectId> &ids) {
     auto &vm = PropertyVM();
-    auto o = JS_ParseJSON(vm.ctx, values.data(), values.size(), "properties");
+    auto o = ParseBindingJson(vm.ctx, values.data(), values.size(), "properties");
     if (JS_IsException(o)) {
         Exception(vm.ctx);
         JS_FreeValue(vm.ctx, o);
@@ -287,7 +291,7 @@ std::string ScriptSystem::RemapPropertyEntities(const std::string &values,
 bool ScriptSystem::SetPropertyEntity(std::string &values, const std::string &name,
                                      SceneObjectId id) {
     auto &vm = PropertyVM();
-    auto o = JS_ParseJSON(vm.ctx, values.data(), values.size(), "properties");
+    auto o = ParseBindingJson(vm.ctx, values.data(), values.size(), "properties");
     if (!JS_IsObject(o)) {
         if (JS_IsException(o))
             Exception(vm.ctx);

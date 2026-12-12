@@ -1,0 +1,563 @@
+#include "Values.h"
+#include "Text.h"
+#include <algorithm>
+#include <charconv>
+#include <limits>
+#include <optional>
+#include <cstdlib>
+#include <cstdio>
+#include <utility>
+#include "../../../third_party/nlohmann/json.hpp"
+
+namespace JudasCompiled {
+using V = Value;
+static constexpr auto nanValue = std::numeric_limits<double>::quiet_NaN();
+static bool sequence(const V &v) { return v.kind(Kind::Array) || v.kind(Kind::Typed); }
+static std::optional<size_t> indexOf(const std::string &k) {
+    if (k.empty() || k.size() > 10 || (k.size() > 1 && k[0] == '0')) return {};
+    size_t value = 0;
+    auto end = k.data() + k.size();
+    auto result = std::from_chars(k.data(), end, value);
+    if (result.ec != std::errc() || result.ptr != end || value >= UINT32_MAX) return {};
+    return value;
+}
+std::string numberText(double n) {
+    if (n == 0) return "0";
+    if (std::isnan(n)) return "NaN";
+    if (!std::isfinite(n)) return n < 0 ? "-Infinity" : "Infinity";
+    char buf[128];
+    auto end = std::to_chars(buf,buf+sizeof(buf),n,std::chars_format::general).ptr;
+    std::string out(buf,end);
+    const auto e = out.find('e');
+    if (e == std::string::npos) return out;
+    int exp = std::atoi(out.c_str()+e+1);
+    if (exp < -6 || exp >= 21)
+        return out.substr(0,e) + (exp >= 0 ? "e+" : "e") + std::to_string(exp);
+    auto digits = out.substr(n < 0 ? 1 : 0,e-(n < 0 ? 1 : 0));
+    if (digits.size() > 1 && digits[1] == '.') digits.erase(1,1);
+    if (exp < 0) digits = "0." + std::string(-exp-1,'0') + digits;
+    else if (size_t(exp+1) < digits.size()) digits.insert(exp+1,1,'.');
+    else digits.append(exp+1-digits.size(),'0');
+    return (n < 0 ? "-" : "") + digits;
+}
+std::string Value::str() const {
+    switch (type) {
+    case Tag::Null: return "null";
+    case Tag::Number: return numberText(number);
+    case Tag::String: case Tag::Integer: return text;
+    case Tag::Boolean: return number ? "true" : "false";
+    case Tag::Object:
+        if (sequence(*this)) {
+            static thread_local unsigned nesting = 0;
+            if (nesting >= 64) throw Limit("array string conversion too deep");
+            struct Guard { unsigned &d; ~Guard(){ --d; } } guard{nesting};
+            ++nesting;
+            std::string out;
+            auto length=kind(Kind::Typed)?ptr->count:ptr->items.size();
+            for (size_t i=0; i<length; ++i) {
+                if (i) out += ',';
+                if (kind(Kind::Typed)) out += ptr->read(i).str();
+                else if (!ptr->items[i].empty()) out += ptr->items[i].str();
+            }
+            return out;
+        }
+        if (auto *p = ptr->own("message"); p && p->value.type == Tag::String && ptr->name == "Error") {
+            auto *name = ptr->own("name");
+            auto category = name && name->value.type == Tag::String ? name->value.text : "Error";
+            return p->value.text.empty() ? category : category + ": " + p->value.text;
+        }
+        if (callable(*this) && ptr->source) return ptr->source;
+        return callable(*this) ? "function " + ptr->name + "() { [native code] }" : "[object Object]";
+    default: return "undefined";
+    }
+}
+double Value::num() const {
+    if (type == Tag::Boolean || type == Tag::Number) return number;
+    if (type == Tag::Null) return 0;
+    if (empty()) return nanValue;
+    auto s = str();
+    auto first = s.find_first_not_of(" \r\n\t\v\f");
+    if (first == std::string::npos) return 0;
+    char *end;
+    double d = std::strtod(s.c_str()+first,&end);
+    return s.find_first_not_of(" \r\n\t\v\f",size_t(end-s.c_str())) == std::string::npos ? d : nanValue;
+}
+uint32_t uint32(double d) {
+    if (!std::isfinite(d)) return 0;
+    return uint32_t(int64_t(std::fmod(std::trunc(d),4294967296.)));
+}
+std::string typeName(const V &v) {
+    if (v.none()) return "undefined";
+    if (v.type == Tag::String) return "string";
+    if (v.type == Tag::Integer) return "bigint";
+    if (v.type == Tag::Number) return "number";
+    if (v.type == Tag::Boolean) return "boolean";
+    return callable(v) ? "function" : "object";
+}
+V canonical(V v) { return v.type == Tag::Optional ? V{} : v; }
+bool same(const V &a, const V &b) {
+    if (a.none() && b.none()) return true;
+    return a.type == b.type && a.ptr == b.ptr && a.number == b.number && a.text == b.text;
+}
+V binary(Op op, Pair p) {
+    const auto &a = p.left, &b = p.right;
+    if (op == Op::Strict || op == Op::StrictNe) return V(same(a,b) == (op == Op::Strict));
+    if (op == Op::Loose || op == Op::Ne) {
+        const bool eq = a.empty() || b.empty() ? (a.empty() && b.empty()) :
+            (a.type == b.type ? same(a,b) : a.num() == b.num());
+        return V(eq == (op == Op::Loose));
+    }
+    if (op == Op::Add && (a.type == Tag::String || b.type == Tag::String || a.ptr || b.ptr)) {
+        auto out = a.str() + b.str();
+        if (out.size() > (1u<<24)) throw Limit("compiled string too large");
+        return V(std::move(out));
+    }
+    if (op == Op::Instance) {
+        if (!callable(b)) fail("invalid instanceof target");
+        auto *prop = b.ptr->own("prototype");
+        if (prop) for (auto q = a.ptr; q; q = q->prototype.ptr)
+            if (q->prototype.ptr && q->prototype.ptr == prop->value.ptr) return V(true);
+        return V(false);
+    }
+    if (op == Op::In) {
+        if (!b.ptr) fail("invalid in target");
+        for (auto q = b.ptr; q; q = q->prototype.ptr) if (q->own(a.str())) return V(true);
+        return V(false);
+    }
+    double x = a.num(), y = b.num();
+    if (a.type == b.type && (a.type == Tag::String || a.type == Tag::Integer) &&
+        (op == Op::Less || op == Op::Le || op == Op::Greater || op == Op::Ge)) {
+        x = a.type == Tag::Integer && a.text.size() != b.text.size() ?
+            (a.text.size() < b.text.size() ? -1 : 1) : a.text.compare(b.text);
+        y = 0;
+    }
+    switch (op) {
+    case Op::Add: return V(x+y);
+    case Op::Sub: return V(x-y);
+    case Op::Mul: return V(x*y);
+    case Op::Div: return V(x/y);
+    case Op::Mod: return V(std::fmod(x,y));
+    case Op::Pow: return V(std::pow(x,y));
+    case Op::Less: return V(x<y);
+    case Op::Le: return V(x<=y);
+    case Op::Greater: return V(x>y);
+    case Op::Ge: return V(x>=y);
+    case Op::BitAnd: return V(double(int32_t(uint32(x)&uint32(y))));
+    case Op::BitOr: return V(double(int32_t(uint32(x)|uint32(y))));
+    case Op::Xor: return V(double(int32_t(uint32(x)^uint32(y))));
+    case Op::Shl: return V(double(int32_t(uint32(x) << (uint32(y)&31))));
+    case Op::Shr: return V(double(int32_t(uint32(x)) >> (uint32(y)&31)));
+    case Op::UShr: return V(double(uint32(x) >> (uint32(y)&31)));
+    default: throw Limit("invalid generated operation");
+    }
+}
+Property *Object::own(const std::string &key, bool restricted) {
+    for (auto &p : properties) if (p.restricted == restricted && p.key == key) return &p;
+    return nullptr;
+}
+void Object::store(const std::string &key, V value, bool visible, bool restricted) {
+    if (auto *p = own(key,restricted)) { p->value = std::move(value); return; }
+    properties.push_back({key,std::move(value),{},{},visible,restricted});
+}
+
+Context::Context() {
+    objectProto = make();
+    arrayProto = make(Kind::Array);
+    arrayProto.ptr->prototype = objectProto;
+    global = make();
+    install();
+}
+Context::~Context() {
+    // A context exclusively owns its graph, including cyclic project modules.
+    for (auto &w : allocated) if (auto v=w.lock()) v->edges([](V &edge){ edge = {}; });
+}
+void Context::begin(unsigned budget) {
+    if (depth) return;
+    ticks = 0;
+    if (budget) limit = size_t(budget)*100;
+    if (allocated.size() >= nextCollection) collect();
+}
+void Context::collect() {
+    // Any reference outside a graph edge roots its object. This covers engine
+    // callbacks held by AI, module bindings, active frames and instance slots.
+    std::vector<std::shared_ptr<Object>> live;
+    live.reserve(allocated.size());
+    for (auto &w : allocated) if (auto v=w.lock()) {
+        v->internal = 0;
+        v->marked = false;
+        live.push_back(std::move(v));
+    }
+    allocated.clear();
+    for (auto &v : live) v->edges([](V &e){ if (e.ptr) ++e.ptr->internal; });
+    std::vector<Object*> work;
+    for (auto &v : live) if (size_t(v.use_count()) > 1+v->internal) work.push_back(v.get());
+    while (!work.empty()) {
+        auto *o = work.back();
+        work.pop_back();
+        if (o->marked) continue;
+        o->marked = true;
+        o->edges([&](V &e){ if (e.ptr && !e.ptr->marked) work.push_back(e.ptr.get()); });
+    }
+    for (auto &v : live) {
+        if (v->marked) allocated.emplace_back(v);
+        else v->edges([](V &e){ e = {}; });
+    }
+    // Persistent worlds can already exceed the nursery size. Collect after
+    // new allocations, rather than traversing every live object per callback.
+    nextCollection = allocated.size() + std::max<size_t>(2048,allocated.size()/2);
+}
+V Context::make(Kind k) {
+    if (allocated.size() >= 131072) {
+        collect();
+        if (allocated.size() >= 131072) throw Limit("compiled object allocation limit");
+    }
+    V v(Tag::Object);
+    v.ptr = std::make_shared<Object>();
+    v.ptr->kind = k;
+    v.ptr->prototype = k == Kind::Array ? arrayProto : objectProto;
+    allocated.emplace_back(v.ptr);
+    return v;
+}
+V Context::array(List items) {
+    if (items.size() > maxArray) throw Limit("array too large");
+    auto v = make(Kind::Array);
+    v.ptr->items = std::move(items);
+    return v;
+}
+V Context::scope(const V &parent, unsigned size) {
+    auto f = make(Kind::Scope);
+    f.ptr->items.resize(size);
+    f.ptr->parent = parent;
+    return f;
+}
+V Context::nextIteration(const V &frame) {
+    auto next = scope(frame.ptr->parent,0);
+    next.ptr->items = frame.ptr->items;
+    return next;
+}
+V Context::function(Code code, const V &scope, const std::string &name) {
+    V f = make(Kind::Function);
+    f.ptr->code = code;
+    f.ptr->parent = scope;
+    f.ptr->name = name;
+    return f;
+}
+V Context::builtin(const std::string &name) {
+    auto [i,inserted] = builtins.try_emplace(name);
+    if (inserted) {
+        i->second = function(nullptr,{},name);
+        i->second.ptr->builtin = name;
+    }
+    return i->second;
+}
+V Context::klass(Code code, const V &scope, const V &base, const std::string &name) {
+    auto ctor = function(code,scope,name), proto = make();
+    if (base.ptr) {
+        if (!callable(base)) fail("invalid superclass");
+        ctor.ptr->prototype = base;
+        proto.ptr->prototype = get({base,V("prototype")});
+    }
+    ctor.ptr->store("prototype",proto,false);
+    proto.ptr->store("constructor",ctor,false);
+    return ctor;
+}
+void Context::define(const V &obj, const std::string &key, V value, char mode, bool visible, bool restricted) {
+    if (!obj.ptr || obj.ptr->frozen) fail("invalid property definition");
+    if (mode == 'v') obj.ptr->store(key,canonical(std::move(value)),visible,restricted);
+    else {
+        if (!obj.ptr->own(key,restricted)) obj.ptr->store(key,{},visible,restricted);
+        auto *p = obj.ptr->own(key,restricted);
+        (mode == 'g' ? p->getter : p->setter) = std::move(value);
+    }
+}
+
+V Context::get(const Ref &ref, bool safe) {
+    const V &v = ref.receiver;
+    if (v.empty()) {
+        if (safe || v.type == Tag::Optional) return optional;
+        fail("cannot read '" + ref.key.str() + "' of " + v.str());
+    }
+    auto k = ref.key.str();
+    if (ref.restricted) {
+        for (auto p=v.ptr; p; p=p->prototype.ptr) if (auto *field=p->own(k,true)) {
+            if (callable(field->getter)) return invoke(field->getter,v,{});
+            return field->value;
+        }
+        fail("private member is unavailable on this receiver");
+    }
+    if (v.type == Tag::String) {
+        if (k == "length") return V(double(utf16(v.text).length()));
+        if (auto index=indexOf(k)) {
+            auto s=utf16(v.text);
+            return *index<size_t(s.length()) ? V(utf8(s.tempSubString(int32_t(*index),1))) : V{};
+        }
+    }
+    if (v.kind(Kind::Buffer) && k=="byteLength") return V(double(v.ptr->bytes.size()));
+    if (v.kind(Kind::Typed)) {
+        if (k=="length") return V(double(v.ptr->count));
+        if (k=="byteLength") return V(double(v.ptr->count*v.ptr->width()));
+        if (k=="buffer") return v.ptr->backing;
+        if (k=="byteOffset") return V(double(v.ptr->offset));
+        if (k=="BYTES_PER_ELEMENT") return V(double(v.ptr->width()));
+        if (auto index=indexOf(k)) return v.ptr->read(*index);
+    } else if (v.kind(Kind::Array)) {
+        if (k == "length") return V(double(v.ptr->items.size()));
+        if (auto index=indexOf(k)) return arg(v.ptr->items,*index);
+    }
+    if (v.ptr && k == "size" && (v.kind(Kind::Map) || v.kind(Kind::Set)))
+        return V(double(v.ptr->items.size()/(v.kind(Kind::Map)?2:1)));
+    for (auto p=v.ptr; p; p=p->prototype.ptr) {
+        if (auto *field = p->own(k)) {
+            if (callable(field->getter)) return invoke(field->getter,v,{});
+            return field->value;
+        }
+    }
+    return method(v,k);
+}
+V Context::put(Write w) {
+    const auto &v = w.ref.receiver;
+    auto k = w.ref.key.str();
+    auto value = canonical(std::move(w.value));
+    if (w.ref.restricted) {
+        for (auto p=v.ptr; p; p=p->prototype.ptr) if (auto *field=p->own(k,true)) {
+            if (callable(field->setter)) invoke(field->setter,v,{value});
+            else if (p==v.ptr && !callable(field->getter)) field->value=value;
+            else fail("private member is read-only");
+            return value;
+        }
+        fail("private member is unavailable on this receiver");
+    }
+    if (!v.ptr || v.ptr->frozen) fail("cannot write property " + k);
+    if (sequence(v)) {
+        auto &list = v.ptr->items;
+        if (k == "length") {
+            double n = value.num();
+            if (v.kind(Kind::Typed) || !(n >= 0 && n <= maxArray && n == std::trunc(n))) fail("invalid array length");
+            list.resize(size_t(n));
+            return value;
+        }
+        if (auto index=indexOf(k)) {
+            if (v.kind(Kind::Typed)) {
+                v.ptr->write(*index,value);
+                return value;
+            }
+            if (*index >= maxArray) throw Limit("array index limit");
+            if (*index >= list.size()) list.resize(*index+1);
+            list[*index] = value;
+            return value;
+        }
+    }
+    for (auto p=v.ptr; p; p=p->prototype.ptr) if (auto *field = p->own(k)) {
+        if (callable(field->setter)) {
+            invoke(field->setter,v,{value});
+            return value;
+        }
+        if (callable(field->getter)) fail("read-only property " + k);
+        break;
+    }
+    v.ptr->store(k,value);
+    return value;
+}
+V Context::erase(const Ref &ref) {
+    auto v = ref.receiver;
+    if (!v.ptr || v.ptr->frozen) fail("invalid delete");
+    auto k = ref.key.str();
+    auto &props = v.ptr->properties;
+    auto it = std::find_if(props.begin(),props.end(),[&](const Property &p){return !p.restricted && p.key==k;});
+    if (it != props.end()) props.erase(it);
+    return V(true);
+}
+V Context::update(const Ref &r, double d, bool post) {
+    auto old = get(r).num();
+    put({r,V(old+d)});
+    return V(post ? old : old+d);
+}
+V Context::invoke(const V &fn, V self, const List &args) {
+    V target = fn;
+    if (!callable(target)) fail("attempted to call " + target.str());
+    if (depth >= maxDepth) throw Limit("compiled script call depth exceeded");
+    struct Depth { unsigned &n; ~Depth(){--n;} } guard{depth};
+    locations[depth++] = nullptr;
+    step();
+    try {
+        if (target.ptr->code) return canonical(target.ptr->code(*this,target.ptr->parent,self,args));
+        if (!target.ptr->builtin.empty()) return dispatch(target.ptr->builtin,self,args);
+        fail("unregistered native function");
+    } catch (const Fault &fault) {
+        if (!fault.category) throw;
+        throw Fault{caught(fault)};
+    }
+}
+V Context::call(const Call &call) {
+    if (call.target.fn.type == Tag::Optional) return optional;
+    at(call.site);
+    if (!callable(call.target.fn)) fail("attempted to call "+typeName(call.target.fn));
+    return invoke(call.target.fn,call.target.self,call.args);
+}
+V Context::create(const Call &call) {
+    const auto &fn = call.target.fn;
+    at(call.site);
+    if (!callable(fn)) fail("invalid constructor");
+    V self = make();
+    V proto = get({fn,V("prototype")});
+    if (proto.ptr) self.ptr->prototype = proto;
+    auto result = invoke(fn,self,call.args);
+    return result.ptr ? result : self;
+}
+Target Context::member(const Ref &ref, bool safe) {
+    return {get(ref,safe),ref.receiver};
+}
+Target Context::superMember(const V &base, const V &self, const std::string &key) {
+    return {get({get({base,V("prototype")}),V(key)}),self};
+}
+V Context::makeError(const std::string &kind, const V &message) {
+    auto e=make();
+    e.ptr->name="Error";
+    e.ptr->prototype=get({globalValue(kind),V("prototype")});
+    e.ptr->store("message",V(message.none()?"":message.str()),false);
+    e.ptr->store("name",V(kind),false);
+    std::string stack;
+    for (unsigned i=depth; i && stack.size()<32768; --i)
+        if (const char *location=locations[i-1]) stack+=location;
+    if (!stack.empty()) e.ptr->store("stack",V(std::move(stack)),false);
+    return e;
+}
+V Context::caught(const Fault &fault) {
+    return fault.category?makeError(fault.category,fault.value):fault.value;
+}
+V Context::globalValue(const std::string &key) {
+    return get({global,V(key)});
+}
+V Context::import(const std::string &name) {
+    auto i=modules.find(name);
+    if (i==modules.end()) fail("module unavailable: " + name);
+    return i->second;
+}
+V Context::iterator(const V &v, const std::string &mode) {
+    if (v.kind(Kind::Iterator) && mode.empty()) return v;
+    if (!sequence(v) && !v.kind(Kind::Map) && !v.kind(Kind::Set) && v.type!=Tag::String)
+        fail("value is not iterable");
+    auto it=make(Kind::Iterator);
+    it.ptr->backing=v;
+    it.ptr->name=mode.empty()?(v.kind(Kind::Map)?"entries":"values"):mode;
+    return it;
+}
+bool Context::advance(const V &it, V &value) {
+    if (!it.kind(Kind::Iterator)) fail("invalid iterator receiver");
+    auto &obj=*it.ptr;
+    auto &input=obj.backing;
+    if (input.none()) return false;
+    if (input.type==Tag::String) {
+        if (obj.offset<input.text.size()) {
+            // Code point iteration differs from UTF-16 indexed property access.
+            const size_t start=obj.offset++;
+            while (obj.offset<input.text.size() && (uint8_t(input.text[obj.offset])&0xc0)==0x80) ++obj.offset;
+            value=V(input.text.substr(start,obj.offset-start));
+            return true;
+        }
+    } else {
+        const auto &items=input.ptr->items;
+        const bool map=input.kind(Kind::Map), set=input.kind(Kind::Set), typed=input.kind(Kind::Typed);
+        const size_t size=typed?input.ptr->count:items.size()/(map?2:1);
+        if (obj.offset<size) {
+            const auto i=obj.offset++;
+            auto key=map?items[2*i]:set?items[i]:V(double(i));
+            auto x=map?items[2*i+1]:typed?input.ptr->read(i):items[i];
+            value=obj.name=="entries"?array({key,x}):obj.name=="keys"?key:x;
+            return true;
+        }
+    }
+    input={};
+    return false;
+}
+List Context::values(const V &v) {
+    if (v.kind(Kind::Array) || v.kind(Kind::Set)) return v.ptr->items;
+    List result;
+    auto it=iterator(v);
+    V item;
+    while (advance(it,item)) {
+        if (result.size()>=maxArray) throw Limit("iterator size limit");
+        result.push_back(item);
+    }
+    return result;
+}
+void Context::append(List &out, const V &iterable) {
+    auto v=values(iterable);
+    if (out.size()+v.size()>maxArray) throw Limit("argument limit exceeded");
+    out.insert(out.end(),v.begin(),v.end());
+}
+std::vector<std::string> Context::keys(const V &v, bool enumerable) {
+    if (v.empty()) fail("missing object");
+    std::vector<std::string> result;
+    if (sequence(v) || v.type == Tag::String) {
+        auto count = v.kind(Kind::Typed) ? v.ptr->count : (v.ptr ? v.ptr->items.size() : size_t(utf16(v.text).length()));
+        for (size_t i=0;i<count;++i) result.push_back(std::to_string(i));
+        if (!enumerable && !v.kind(Kind::Typed)) result.emplace_back("length");
+    }
+    if (v.ptr) for (auto &p : v.ptr->properties) if (!p.restricted && (p.visible || !enumerable)) result.push_back(p.key);
+    if (!sequence(v)) std::stable_sort(result.begin(),result.end(),[](const auto &a,const auto &b){
+        return indexOf(a).value_or(UINT32_MAX)<indexOf(b).value_or(UINT32_MAX);
+    });
+    return result;
+}
+void Context::spread(const V &out, const V &from) {
+    if (!from.empty()) for (auto &k : keys(from)) define(out,k,get({from,V(k)}));
+}
+uint32_t Context::atom(const std::string &key) {
+    if (atoms.size()>=262144) throw Limit("property name limit exceeded");
+    auto [it,inserted] = atomIds.emplace(key,uint32_t(atoms.size()));
+    if (inserted) atoms.push_back(key);
+    return it->second;
+}
+V Context::parse(const std::string &text) {
+    using Json = nlohmann::ordered_json;
+    auto parsed = Json::parse(text,nullptr,false);
+    if (parsed.is_discarded()) fail("invalid JSON","SyntaxError");
+    auto read = [&](auto &read, const Json &j, int depth) -> V {
+        if (depth > 128) fail("JSON nesting limit");
+        if (j.is_null()) return nullValue;
+        if (j.is_boolean()) return V(j.get<bool>());
+        if (j.is_number()) return V(j.get<double>());
+        if (j.is_string()) return V(j.get<std::string>());
+        auto obj = j.is_array() ? array() : make();
+        for (auto it=j.begin();it!=j.end();++it) {
+            auto v=read(read,it.value(),depth+1);
+            if (j.is_array()) obj.ptr->items.push_back(v);
+            else define(obj,it.key(),v);
+        }
+        return obj;
+    };
+    return read(read,parsed,0);
+}
+std::string Context::json(const V &v) {
+    std::string result;
+    std::vector<Object *> path;
+    auto write = [&](auto &write, const V &x) -> void {
+        if (result.size() > (1u<<24)) throw Limit("JSON size limit");
+        if (x.empty() || callable(x)) result += "null";
+        else if (x.type == Tag::String) result += nlohmann::json(x.text).dump();
+        else if (x.type == Tag::Integer) fail("cannot stringify BigInt");
+        else if (x.type == Tag::Number && !std::isfinite(x.number)) result += "null";
+        else if (!x.ptr) result += x.str();
+        else {
+            if (path.size()>=128 || std::find(path.begin(),path.end(),x.ptr.get())!=path.end()) fail("invalid JSON graph");
+            path.push_back(x.ptr.get());
+            const bool list = x.kind(Kind::Array);
+            result += list ? '[' : '{';
+            bool comma = false;
+            for (auto &key : keys(x)) {
+                auto item = get({x,V(key)});
+                if (!list && (item.none() || callable(item))) continue;
+                if (comma) result += ',';
+                comma = true;
+                if (!list) result += nlohmann::json(key).dump() + ":";
+                write(write,item);
+            }
+            result += list ? ']' : '}';
+            path.pop_back();
+        }
+    };
+    write(write,v);
+    return result;
+}
+} // namespace JudasCompiled

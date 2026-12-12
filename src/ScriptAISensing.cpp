@@ -94,7 +94,7 @@ JSValue ScriptAISensing::Dispatch(const std::string& op,int argc,JSValueConst* a
             request.targets.excludedTags=Categories(options,"excludedTags",categories.tags,0);
             request.occluderLayers=Categories(options,"occluderLayers",categories.collision,kAllCategories);
             const auto text=found->second.sensor->Sample(world,owner,request).Json();
-            return JS_ParseJSON(c,text.data(),text.size(),"AISenses observation");
+            return ParseBindingJson(c,text.data(),text.size(),"AISenses observation");
         }
         throw std::invalid_argument("unknown AISenses operation");
     } catch(const std::exception& error) {return JS_ThrowTypeError(c,"AISenses: %s",error.what());}

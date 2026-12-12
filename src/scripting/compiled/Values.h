@@ -1,0 +1,194 @@
+#pragma once
+// Data and calls shared by the generated C++ and native engine bindings.
+// The exported player has no evaluator, bytecode reader or source loader.
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace JudasCompiled {
+struct Object;
+struct Context;
+struct Value;
+using List = std::vector<Value>;
+using Code = Value (*)(Context &, const Value &, const Value &, const List &);
+enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Object, Exception, Optional };
+enum class Kind { Plain, Array, Function, Scope, Map, Set, Typed, Buffer, Iterator, RegExp };
+enum class Element { I8, U8, Clamped, I16, U16, I32, U32, Float, Double, I64, U64 };
+struct Value {
+    Tag type = Tag::Undefined;
+    double number = 0;
+    std::string text;
+    std::shared_ptr<Object> ptr;
+    Value() = default;
+    explicit Value(Tag tag) : type(tag) {}
+    explicit Value(bool b) : type(Tag::Boolean), number(b) {}
+    explicit Value(double d) : type(Tag::Number), number(d) {}
+    explicit Value(std::string s) : type(Tag::String), text(std::move(s)) {}
+    explicit Value(const char *s) : Value(std::string(s)) {}
+    bool none() const { return type == Tag::Undefined || type == Tag::Optional; }
+    bool empty() const { return none() || type == Tag::Null; }
+    bool kind(Kind k) const;
+    bool truth() const {
+        if (empty()) return false;
+        if (type == Tag::Number || type == Tag::Boolean) return number != 0 && !std::isnan(number);
+        if (type == Tag::String) return !text.empty();
+        if (type == Tag::Integer) return text != "0";
+        return !!ptr;
+    }
+    std::string str() const;
+    double num() const;
+};
+inline const Value nullValue(Tag::Null), exceptionValue(Tag::Exception), optional(Tag::Optional);
+struct Property {
+    std::string key;
+    Value value, getter, setter;
+    bool visible = true, restricted = false;
+};
+struct Object {
+    Kind kind = Kind::Plain;
+    Value prototype, parent;
+    std::vector<Property> properties;
+    List items;
+    // Views keep their buffer alive and share backing bytes with subarray().
+    Value backing;
+    std::vector<uint8_t> bytes;
+    Element element = Element::I32;
+    size_t offset = 0, count = 0;
+    size_t width() const;
+    Value read(size_t index) const;
+    void write(size_t index,const Value &value);
+    Code code = nullptr;
+    // Generated source literals have static storage duration.
+    const char *source = nullptr;
+    std::string builtin, name;
+    bool frozen = false, marked = false;
+    size_t internal = 0;
+    Property *own(const std::string &key, bool restricted = false);
+    void store(const std::string &key, Value value, bool visible = true, bool restricted = false);
+    template <class F> void edges(F visit) {
+        visit(prototype);
+        visit(parent);
+        visit(backing);
+        for (auto &p : properties) {
+            visit(p.value);
+            visit(p.getter);
+            visit(p.setter);
+        }
+        for (auto &v : items) visit(v);
+    }
+};
+inline bool Value::kind(Kind k) const { return ptr && ptr->kind == k; }
+struct Fault {
+    Value value;
+    const char *category = nullptr;
+};
+[[noreturn]] inline void fail(const std::string &why, const char *category = "TypeError") {
+    throw Fault{Value(why),category};
+}
+struct Limit : std::runtime_error { using std::runtime_error::runtime_error; };
+inline Value arg(const List &a, size_t i) { return i < a.size() ? a[i] : Value{}; }
+inline bool callable(const Value &v) { return v.kind(Kind::Function); }
+inline Value &slot(const Value &frame, unsigned depth, unsigned index) {
+    auto *p = frame.ptr.get();
+    while (p && depth--) p = p->parent.ptr.get();
+    if (!p || index >= p->items.size()) throw Limit("invalid generated lexical slot");
+    return p->items[index];
+}
+struct Ref { Value receiver, key; bool restricted = false; };
+struct Target { Value fn, self; };
+struct Call { Target target; List args; const char *site = ""; };
+struct Pair { Value left, right; };
+struct Write { Ref ref; Value value; };
+enum class Op { Add, Sub, Mul, Div, Mod, Pow, Less, Le, Greater, Ge, Strict, Loose, Ne, StrictNe,
+                BitAnd, BitOr, Xor, Shl, Shr, UShr, Instance, In };
+bool same(const Value &, const Value &);
+std::string typeName(const Value &);
+std::string numberText(double);
+std::uint32_t uint32(double);
+Value binary(Op op, Pair p);
+Value canonical(Value v);
+Value bigint(const std::string &text);
+struct Module {
+    std::string_view id, path, source;
+    Code init;
+    std::vector<std::string_view> imports;
+};
+const std::vector<Module> &projectModules();
+Value buildLibrary(Context &, const Value &, const Value &, const List &);
+
+struct Context {
+    void *host = nullptr;
+    using Native = Value (*)(Context *, Value, int, Value *);
+    Native native = nullptr;
+    Value global, objectProto, arrayProto, error;
+    std::map<std::string, Value> modules;
+    std::vector<std::string> atoms{""};
+    std::map<std::string, uint32_t> atomIds;
+    static constexpr unsigned maxDepth = 128;
+    const char *locations[maxDepth]{};
+    unsigned depth = 0;
+    void at(const char *site) {
+        if (depth && site && *site) locations[depth-1] = site;
+    }
+    uint64_t privateKeys = 0;
+    Value privateKey() { return Value(std::to_string(++privateKeys)); }
+    double timeOrigin = 0;
+    size_t ticks = 0, limit = 1000000, nextCollection = 2048;
+    static constexpr size_t maxArray = 1048576;
+    Context();
+    Context(const Context &) = delete;
+    ~Context();
+    void step() {
+        if (++ticks > limit) throw Limit("compiled script instruction budget exhausted");
+    }
+    void begin(unsigned budget = 0);
+    void collect();
+    Value make(Kind k = Kind::Plain);
+    Value array(List items = {});
+    Value scope(const Value &parent, unsigned size);
+    Value nextIteration(const Value &frame);
+    Value function(Code code, const Value &scope, const std::string &name = {});
+    Value builtin(const std::string &name);
+    Value klass(Code code, const Value &scope, const Value &base, const std::string &name);
+    void define(const Value &obj, const std::string &key, Value value, char mode = 'v',
+                bool visible = true, bool restricted = false);
+    Value get(const Ref &ref, bool safe = false);
+    Value put(Write w);
+    Value erase(const Ref &ref);
+    Value update(const Ref &, double step, bool post);
+    Value invoke(const Value &fn, Value self, const List &args);
+    Value call(const Call &call);
+    Value create(const Call &call);
+    Target member(const Ref &, bool safe = false);
+    Target superMember(const Value &base, const Value &self, const std::string &key);
+    Value globalValue(const std::string &key);
+    Value makeError(const std::string &kind, const Value &message);
+    Value caught(const Fault &fault);
+    Value import(const std::string &name);
+    Value iterator(const Value &iterable, const std::string &mode = {});
+    bool advance(const Value &iterator, Value &value);
+    List values(const Value &iterable);
+    Value regex(const std::string &pattern, const std::string &flags);
+    Value textMethod(const std::string &name, const Value &self, const List &args);
+    void append(List &out, const Value &iterable);
+    std::vector<std::string> keys(const Value &object, bool enumerable = true);
+    void spread(const Value &out, const Value &from);
+    Value parse(const std::string &text);
+    std::string json(const Value &v);
+    uint32_t atom(const std::string &key);
+    Value dispatch(const std::string &, const Value &, const List &);
+    Value method(const Value &, const std::string &);
+    void install();
+    void installArrays();
+    Value typed(const std::string &name,const Value &self,const List &args);
+  private:
+    std::vector<std::weak_ptr<Object>> allocated;
+    std::map<std::string,Value> builtins;
+};
+} // namespace JudasCompiled

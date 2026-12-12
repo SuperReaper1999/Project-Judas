@@ -9,7 +9,8 @@ std::atomic<uint64_t> metadataParserConstructions{0}, metadataReferenceInspectio
 std::string Exception(JSContext *c) {
     auto e = JS_GetException(c);
     auto stack = JS_GetPropertyStr(c, e, "stack");
-    auto s = String(c, e) + "\n" + String(c, stack);
+    auto s = String(c, e);
+    if (!JS_IsUndefined(stack)) s += "\n" + String(c, stack);
     JS_FreeValue(c, stack);
     JS_FreeValue(c, e);
     return s;
@@ -50,7 +51,7 @@ JSValue ScriptSystem::Impl::RuntimeOperation(const std::string &op, int argc, JS
         const std::string empty = "{\"active\":[],\"contributions\":[],\"exports\":{}}";
         const auto &data =
             s->assets && !s->assets->ModCatalog().empty() ? s->assets->ModCatalog() : empty;
-        return JS_ParseJSON(c, data.data(), data.size(), "mod catalog");
+        return ParseBindingJson(c, data.data(), data.size(), "mod catalog");
     }
     if (op == "log") {
         auto text = String(c, arg(1));
@@ -87,7 +88,7 @@ JSValue ScriptSystem::Impl::RuntimeOperation(const std::string &op, int argc, JS
     auto &world = *s->world;
     if (op == "engineBuildInfo") {
         const auto info = BuildIdentityJson();
-        return JS_ParseJSON(c, info.data(), info.size(), "engine build identity");
+        return ParseBindingJson(c, info.data(), info.size(), "engine build identity");
     }
     if (op == "signalSubscribe" || op == "signalUnsubscribe" || op == "signalEmit" ||
         op == "signalSend" || op == "signalStats")
@@ -153,7 +154,7 @@ JSValue ScriptSystem::Impl::RuntimeOperation(const std::string &op, int argc, JS
         JS_FreeValue(c, value);
         if (!ok)
             return JS_ThrowTypeError(c, "state: %s", error.c_str());
-        return JS_ParseJSON(c, text.data(), text.size(), "state snapshot");
+        return ParseBindingJson(c, text.data(), text.size(), "state snapshot");
     }
     return JS_ThrowTypeError(c, "unknown runtime operation");
 }
@@ -161,13 +162,20 @@ JSValue ScriptSystem::Impl::RuntimeOperation(const std::string &op, int argc, JS
 ScriptSystem::ScriptSystem(RuntimeWorld *world, const AssetDatabase *assets)
     : m(std::make_unique<Impl>(world, assets)) {}
 ScriptSystem::~ScriptSystem() = default;
-void ScriptSystem::SetBudget(unsigned n) { m->budget = std::max(1u, n); }
+void ScriptSystem::SetBudget(unsigned n) {
+    m->budget = std::max(1u, n);
+#ifdef JUDAS_COMPILED_OBJECTS
+    m->ctx->begin(m->budget);
+#endif
+}
 const std::vector<ScriptDiagnostic> &ScriptSystem::Diagnostics() const { return m->diagnostics; }
 void ScriptSystem::Stop() {
     JUDAS_PROFILE_SCOPE("JavaScript destroy");
     if (m->debug && m->debug->inside)
         throw std::logic_error("Stop requires a callback boundary");
+#ifndef JUDAS_COMPILED_OBJECTS
     JS_SetExecutionHook(m->rt, nullptr, nullptr);
+#endif
     InvalidateRuntimeSchedule();
     m->Stop();
 }
@@ -261,12 +269,12 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
                 auto ctor = JS_GetPropertyStr(m->ctx, ns, "default");
                 JS_FreeValue(m->ctx, ns);
                 auto propertyText = WriteProperties(fields);
-                auto props = JS_ParseJSON(m->ctx, propertyText.data(), propertyText.size(),
+                auto props = ParseBindingJson(m->ctx, propertyText.data(), propertyText.size(),
                                           "authored properties");
                 auto initialState = m->world->TakeSpawnState(object.id, slot.id);
                 auto args = JS_NewObject(m->ctx);
                 JS_SetPropertyStr(m->ctx, args, "initialState",
-                                  JS_ParseJSON(m->ctx, initialState.data(), initialState.size(),
+                                  ParseBindingJson(m->ctx, initialState.data(), initialState.size(),
                                                "prefab initial state"));
                 i.loaded = m->resumed.count(key) != 0;
                 JS_SetPropertyStr(m->ctx, args, "restored", JS_NewBool(m->ctx, i.loaded));
@@ -299,8 +307,9 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
                     if (state != m->restored.end() || JS_IsUndefined(existing))
                         JS_SetPropertyStr(
                             m->ctx, i.value, "state",
-                            JS_ParseJSON(m->ctx, text.data(), text.size(), "saved state"));
+                            ParseBindingJson(m->ctx, text.data(), text.size(), "saved state"));
                     JS_FreeValue(m->ctx, existing);
+#ifndef JUDAS_COMPILED_OBJECTS
                     const auto *program = JudasFixed::compiled;
                     if (program && m->fixedAssets.count(slot.asset) && state == m->restored.end() &&
                         !m->world->NetworkClient() && m->world->RuntimeBody(program->body).IsValid()) {
@@ -312,6 +321,7 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
                         else
                             i.native = std::move(native);
                     }
+#endif
                 }
                 m->instances.emplace(key, std::move(i));
             }
@@ -411,6 +421,7 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
             i.started = true;
             m->Callback(i, i.loaded ? "restore" : "start");
         }
+#ifndef JUDAS_COMPILED_OBJECTS
         if (i.native && !i.fault) {
             JUDAS_PROFILE_SCOPE("Native fixed instance");
             auto &machine = i.native->machine;
@@ -445,6 +456,7 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
                     m->Error(i, "native fallback");
             }
         }
+#endif
         m->Callback(i, "fixedUpdate");
     }
 }
@@ -491,6 +503,7 @@ bool ScriptSystem::Restore(const std::vector<ScriptStateRecord> &records, std::s
         if (resume)
             m->resumed.insert(key);
         if (auto it = m->instances.find(key); it != m->instances.end()) {
+#ifndef JUDAS_COMPILED_OBJECTS
             // Saves use the script's public state. Resume on the JS path
             // until the native ABI has an explicit state restore schema.
             if (it->second.native) {
@@ -501,8 +514,9 @@ bool ScriptSystem::Restore(const std::vector<ScriptStateRecord> &records, std::s
                     return false;
                 }
             }
+#endif
             JS_SetPropertyStr(m->ctx, it->second.value, "state",
-                              JS_ParseJSON(m->ctx, r.json.data(), r.json.size(), "saved state"));
+                              ParseBindingJson(m->ctx, r.json.data(), r.json.size(), "saved state"));
         }
     }
     return true;
@@ -793,8 +807,20 @@ void ScriptSystem::DrainSignals(const InputSystem *input, float dt, bool ui) {
     m->SignalDrain(ui);
 }
 
+#ifdef JUDAS_COMPILED_OBJECTS
+bool ScriptSystem::HasReloaded() const { return false; }
+const std::vector<std::string> &ScriptSystem::ConsoleMessages() const { return m->consoleMessages; }
+bool ScriptSystem::CheckSources(std::string &error) const {
+    return m->assets && Impl::CompiledSources(*m->assets,error);
+}
+bool ScriptSystem::Reload(bool,std::string &error) {
+    error="Compiled players require a new export to change scripts";
+    return false;
+}
+#else
 #include "ScriptDeveloperToolsMethods.inc"
 
+#endif
 ScriptInstancePhase ScriptSystem::InspectPhase(SceneObjectId entity, uint64_t slot) const {
     m->CheckThread();
     const auto found = m->instances.find({entity, slot});

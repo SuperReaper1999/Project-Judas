@@ -599,7 +599,7 @@ JSValue HandleMechanics(BindingContext &context, const std::string &op, int argc
             bytes = value.dump();
         } else
             return JS_ThrowTypeError(c, "unknown powertrain operation");
-        return JS_ParseJSON(c, bytes.data(), bytes.size(), "powertrain snapshot");
+        return ParseBindingJson(c, bytes.data(), bytes.size(), "powertrain snapshot");
     }
 
     if (op.rfind("wheel", 0) == 0) {

@@ -1,0 +1,49 @@
+#!@Python3_EXECUTABLE@
+"""Build one immutable C++ script unit and copy the resulting player into export staging."""
+import fcntl
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+root = Path(r"@CMAKE_CURRENT_SOURCE_DIR@")
+build = Path(r"@CMAKE_CURRENT_BINARY_DIR@")
+unit = build / "JudasGameScript.cpp"
+
+
+def run(*command):
+    outcome = subprocess.run(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if outcome.returncode:
+        sys.stdout.buffer.write(outcome.stdout[-49152:])
+        raise SystemExit(1)
+
+
+def main(project, destination):
+    project = Path(project).resolve(strict=True)
+    destination = Path(destination).absolute()
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError("compiled output already exists")
+    # Serialize generation, linking and the staging copy as a single operation.
+    with (build / ".judas-script-build.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with tempfile.TemporaryDirectory(prefix="game-unit-", dir=build) as temp:
+            candidate = Path(temp) / unit.name
+            run(r"@JUDAS_NODE@", root / "scripts/native_objects.mjs", project, candidate,
+                "--project", build / "judas_export")
+            if not unit.is_file() or candidate.read_bytes() != unit.read_bytes():
+                candidate.replace(unit)
+        run(sys.executable, root / "tools/workspace_storage.py", "run", "--",
+            r"@CMAKE_COMMAND@", "--build", build, "-j2", "--target", "judas_compiled_player")
+        with (build / "judas_compiled_player").open("rb") as source, destination.open("xb") as target:
+            shutil.copyfileobj(source, target)
+        os.chmod(destination, 0o755)
+
+
+if __name__ == "__main__":
+    try:
+        main(*sys.argv[1:])
+    except (OSError, ValueError) as error:
+        print(error)
+        sys.exit(1)

@@ -1,6 +1,6 @@
 #pragma once
 #include "Scene.h"
-#include "quickjs.h"
+#include "scripting/BindingTypes.h"
 #include <memory>
 #include <string>
 class RuntimeWorld;

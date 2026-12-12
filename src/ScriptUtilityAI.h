@@ -1,6 +1,6 @@
 #pragma once
 #include "ScriptSystem.h"
-#include "quickjs.h"
+#include "scripting/BindingTypes.h"
 #include <memory>
 
 // Session-local ownership bridge. Lazily created only by scripts using AI.
