@@ -42,6 +42,23 @@ const originals = copies.map(folder => {
 assert.equal(new Set(originals).size,1);
 const work = fs.mkdtempSync(path.join(build,'migration-test-'));
 try {
+    // A failed class and a complete project must not leak state into one
+    // another. Repeating the first project also checks ordering and isolation.
+    const manifest = path.join(work,'batch.json'), output = path.join(work,'coverage.json');
+    const compiler = 'scripts/compile_judasjs.mjs', exporter = path.join(build,'judas_export');
+    function coverage(input,mode) {
+        execFileSync(process.execPath,[compiler,input,output,mode,exporter]);
+        return JSON.parse(fs.readFileSync(output,'utf8'));
+    }
+    const partial = 'projects/animation_studio/animation_studio.judasproj';
+    const complete = 'projects/native_delivery/Delivery.judasproj';
+    const requests = [partial,complete,partial];
+    fs.writeFileSync(manifest,JSON.stringify(requests.map(project => ({project,checkCpp:false}))));
+    const batch = coverage(manifest,'--coverage-batch');
+    const a = coverage(partial,'--coverage'), b = coverage(complete,'--coverage');
+    assert.deepEqual(batch,[a,b,a]);
+    console.log('PASS batch and isolated project coverage agree');
+
     const entry = path.join(work,'driver.js'), helper = path.join(work,'math.js');
     fs.writeFileSync(entry,`// @judas-standalone
 import {look} from './math.js';

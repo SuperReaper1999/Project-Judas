@@ -15,7 +15,8 @@ const [input, output] = process.argv.slice(2);
 if (!input || !output) throw Error('usage: node scripts/compile_judasjs.mjs input.js output.cpp');
 const ts = loadTypeScript();
 const K = ts.SyntaxKind;
-const coverage = process.argv[4] === '--coverage';
+const batch = process.argv[4] === '--coverage-batch';
+const coverage = batch || process.argv[4] === '--coverage';
 const projectMode = coverage || process.argv[4] === '--project';
 const text = projectMode ? '' : fs.readFileSync(input, 'utf8');
 const file = ts.createSourceFile(input, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
@@ -1630,11 +1631,13 @@ function compileClass(cls, project = null, derived = null) {
         location = method;
         const name = ts.isConstructorDeclaration(method) ? 'constructor' :
             ts.isMethodDeclaration(method) && ts.isIdentifier(method.name) && method.name.text;
-        requireForm(name && (withUI ? (name !== 'update' || frameUI) && !['onSignal','onCollisionEnter','onTriggerStay',
-            'onTriggerExit','onCollisionStay','onCollisionExit','presentationUpdate','onFracture','onOriginShift'].includes(name) :
+        requireForm(name && !method.modifiers && !method.asteriskToken && method.body,
+            'expected ordinary synchronous class method');
+        requireForm(!methods.has(name), 'duplicate class member ' + name);
+        requireForm(withUI ? !['onSignal','onCollisionEnter','onTriggerStay',
+            'onTriggerExit','onCollisionStay','onCollisionExit','onFracture','onOriginShift'].includes(name) :
             ['constructor','start','fixedUpdate','update','presentationUpdate','destroy',
-                'onCollisionEnter','onTriggerEnter','onSignal','restore'].includes(name)) && !methods.has(name) &&
-            !method.modifiers && !method.asteriskToken && method.body, 'unsupported or duplicate class member');
+                'onCollisionEnter','onTriggerEnter','onSignal','restore'].includes(name), 'unsupported class member ' + name);
         methods.set(name, method);
     }
     if (methods.has('onCollisionEnter')) {
@@ -1685,12 +1688,22 @@ function compileClass(cls, project = null, derived = null) {
     requireForm(!layout.requests.size || (withUI && !methods.has('fixedUpdate') &&
         [...layout.imports.values()].some(item => item.saves === true)),
         'nullable state requires a UI save request');
-    const uiCode = withUI ? lowerUI(ts, methods, layout, stringView, (node, valid, message) => {
+    // Keep the two frame clocks out of UI helper expansion. A direct UI
+    // access in update still selects the existing UIPhase::Frame path.
+    const uiMethods = new Map(methods);
+    uiMethods.delete('presentationUpdate');
+    if (!frameUI) uiMethods.delete('update');
+    const cleanup = methods.get('destroy');
+    const cleanupCall = cleanup?.body.statements[0]?.expression;
+    const destroy = cleanup && (!withUI || cleanupCall?.expression?.name?.text === 'clearView') ? cleanup : null;
+    if (destroy) uiMethods.delete('destroy');
+    requireForm(!layout.requests.size || (!methods.has('presentationUpdate') &&
+        (!methods.has('update') || frameUI)), 'nullable requests require UI-only frame callbacks');
+    const uiCode = withUI ? lowerUI(ts, uiMethods, layout, stringView, (node, valid, message) => {
         location = node;
         requireForm(valid, message);
     }) : '';
     const start = !withUI && methods.get('start');
-    const destroy = !withUI && methods.get('destroy');
     if (destroy) {
         location = destroy;
         const statement = destroy.body.statements[0];
@@ -1800,7 +1813,7 @@ static const Program program{source, 0, nullptr, true, ${begin ? 'begin' : 'null
 }
 // Compile the complete registered script set. Identity comes from the
 // exporter's AssetDatabase, not class names, directory order or filenames.
-function compileProject(projectFile, exporter) {
+function compileProject(projectFile, exporter, checkCpp) {
     const root = path.dirname(fs.realpathSync(projectFile));
     const scripts = JSON.parse(execFileSync(exporter, ['--script-index', projectFile],
         {encoding: 'utf8', maxBuffer: 16 * 1024 * 1024}));
@@ -1866,11 +1879,11 @@ ${classes.join('\n')}`;
         const supported = report.filter(r => r.status === 'supported').length;
         // A partial registry can contain references to missing classes. Only
         // type-check definitions here, never emit a runnable partial project.
-        if (supported && process.argv[6] === '--check-cpp')
+        if (supported && checkCpp)
             execFileSync(process.env.CXX || 'c++', ['-std=c++17','-Isrc','-x','c++','-fsyntax-only','-'],
                 {input: definitions + '\n}\n',stdio:['pipe','ignore','inherit']});
-        return JSON.stringify({project: projectFile, registered: scripts.length, supported,
-            blocked: scripts.length - supported, modules: report}, null, 2) + '\n';
+        return {project: projectFile, registered: scripts.length, supported,
+            blocked: scripts.length - supported, modules: report};
     }
     if (!classes.length) throw Error(projectFile + ': no registered native script classes');
     console.log(`JudasJS project: ${classes.length} classes, ${helpers.length} shared exports, ${assets.length} assets`);
@@ -1889,7 +1902,12 @@ static Registration registration;
 }
 
 if (projectMode) {
-    const code = compileProject(input, process.argv[5]);
+    // Reuse the parser process, never the asset registry or generated definitions.
+    const compileOne = (project, check) => compileProject(project, process.argv[5], check);
+    const result = batch ? JSON.parse(fs.readFileSync(input,'utf8')).map(
+        ({project, checkCpp}) => compileOne(project, checkCpp)) :
+        compileOne(input, process.argv[6] === '--check-cpp');
+    const code = coverage ? JSON.stringify(result,null,2) + '\n' : result;
     if (!fs.existsSync(output) || fs.readFileSync(output, 'utf8') !== code)
         fs.writeFileSync(output, code);
     process.exit(0);

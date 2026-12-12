@@ -29,7 +29,7 @@ try {
     assert.equal(baseline.match(/static const Program program\{/g)?.length, 6);
     // Run the actual generated contact callback, including exact thresholds
     // that are difficult to drive reliably with rigid bodies.
-    function events(restores, options = false) {
+    function events(restores, options = false, clocks = false) {
         const driver = path.join(dir, 'event.cpp');
         const binary = path.join(dir, 'event');
         fs.writeFileSync(driver, `#include "game.cpp"
@@ -91,6 +91,19 @@ struct Saves : Menu {
     }
 };
 int main() {
+    if (${clocks}) {
+        Menu ui;
+        Instance clocks(*entryFor("ced51f15a95c48b5b18914564372aa05"), 42);
+        const auto &p = clocks.definition();
+        assert(p.ui && p.frame && p.present && !p.frameUI && p.clearViewOnDestroy);
+        clocks.dispatch(ui,UIPhase::Update);
+        clocks.dispatch(ui,UIPhase::Frame);
+        assert(clocks.snapshot()[0] == 1 && clocks.snapshot()[1] == 0);
+        clocks.runFrame(p.frame,Motion{},.25);
+        clocks.runFrame(p.present,Motion{},.5);
+        assert(clocks.snapshot()[1] == .25 && clocks.snapshot()[2] == .5);
+        assert(clocks.count() == 0);
+    }
     Saves saves;
     Instance controller(*entryFor("823616ac3fbf8597e420788b0a9dbff8"), 4700);
     saves.pending = true;
@@ -182,6 +195,21 @@ int main() {
         execFileSync(binary);
     }
     events(true);
+    const status = path.join(assets,'menu-status.js');
+    const text = fs.readFileSync(status,'utf8');
+    const mixed = text.replace("import {ui}", "import {ui,world}").replace('    fixedUpdate()', `
+    update(dt) { this.state.paused += dt; }
+    presentationUpdate(dt) { this.state.resumes += dt; }
+    destroy() { world.clearView(); }
+    fixedUpdate()`);
+    fs.writeFileSync(status,mixed);
+    compile();
+    events(true,false,true);
+    fs.writeFileSync(status,mixed.replace('world.clearView()', 'world.clearView(1)'));
+    assert.throws(compile,/expected destroy/);
+    fs.writeFileSync(status,mixed.replace('this.state.paused += dt;', 'this.presentationUpdate(dt);'));
+    assert.throws(compile,/menu-status.js:.*native-only:/);
+    fs.writeFileSync(status,text);
     fs.writeFileSync(controls,originalControls.replace("saves.save('traversal')",
         "saves.save('traversal',{name:'Motion Studio',metadata:{level:2,flags:[true,null]}})"));
     compile();

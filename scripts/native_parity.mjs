@@ -66,11 +66,16 @@ const projects = [];
 const temp = fs.mkdtempSync(path.join(os.tmpdir(),'judas-parity-'));
 try {
     const report = path.join(temp,'coverage.json');
-    for (const project of [...bundled, ...extras]) {
-        const check = verify && bundled.includes(project);
-        node('scripts/compile_judasjs.mjs', project, report, '--coverage', exporter, ...(check ? ['--check-cpp'] : []));
-        const result = JSON.parse(fs.readFileSync(report));
-        result.project = project;
+    const manifest = path.join(temp,'projects.json');
+    const requests = [...bundled, ...extras].map((project,i) =>
+        ({project, checkCpp:verify && i < bundled.length}));
+    fs.writeFileSync(manifest,JSON.stringify(requests));
+    node('scripts/compile_judasjs.mjs',manifest,report,'--coverage-batch',exporter);
+    const results = JSON.parse(fs.readFileSync(report));
+    if (results.length !== requests.length) throw Error('incomplete coverage batch');
+    for (const [i,{project,checkCpp:check}] of requests.entries()) {
+        const result = results[i];
+        if (result.project !== project) throw Error('unexpected coverage project ' + result.project);
         if (check && result.supported) {
             result.cppCheck = 'definitions';
             if (!result.blocked && result.modules.some(m => m.kind === 'class')) {

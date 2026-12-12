@@ -254,12 +254,17 @@ Sheet replacement, arbitrary event data and partial options are unsupported.
 
 #### Frame input and camera presentation
 
-Classes without UI handlers can also define `update(dt)` and
+Classes with or without UI handlers can define `update(dt)` and
 `presentationUpdate(dt)` with zero or one parameter. These hooks use the
 player's variable and presentation phases, respectively. They read frame
 input, including pressed and released edges, even on frames without a
 fixed step. They can update numeric state. Neither callback increments
 the fixed counter. Physics writes stay in fixedUpdate.
+An update that directly uses the UI service runs through the UI frame
+handler exactly once. Other updates and presentation callbacks use the
+numeric frame handlers. Classes with nullable save requests still require
+UI-only frame callbacks. A standalone `world.clearView()` in destroy
+can clean up a camera owned by a class with UI handlers.
 
 Use `world.entity('30')` with `if (handle?.valid)` to guard a lookup.
 A final fixed statement can write a live handle's transform as a literal
@@ -751,7 +756,10 @@ python3 tools/workspace_storage.py run -- node scripts/native_parity.mjs BUILD/j
 The [API inventory](API_INVENTORY.md) and [lifecycle contract](lifecycle.md)
 define the target. The checker verifies declarations, examples and registration
 drift, then runs strict compiler coverage on each bundled project using its
-exporter registry. The report joins public symbols to native bridge operations,
+exporter registry. A single compiler process scans the batch, creating a
+fresh module map for every project. Verification still checks each supported
+set of C++ definitions separately and reruns complete projects through
+strict export. The report joins public symbols to native bridge operations,
 reference pages, direct named-import uses and callback names. It includes
 each module's first compiler diagnostic. Static usage can miss indirect calls
 and count shadowed names. The manually reviewed partial list records limited
@@ -822,7 +830,7 @@ the unsupported console service.
 | Strict Linux desktop export | Compiled classes, restricted start, fixedUpdate, restore, onSignal and onCollisionEnter. Delivery and Hair and Fur Lab have link audits and mixed replays. |
 | Host exporter and ordinary player | The exporter still uses QuickJS. The mixed player remains the reference for existing games. |
 | Editor Play and script reload | QuickJS lifecycle. Native Play, reload, destruction and state transfer need independent checks. |
-| UI, presentation and variable updates | Limited uiUpdate, onUI and destroy. Non-UI classes have variable update and presentationUpdate. |
+| UI, presentation and variable updates | Limited uiUpdate, onUI and destroy. Variable and presentation updates can coexist with UI callbacks. |
 | Android and Web | No native project export proof. Repeat lifecycle and binding checks on each target. |
 
 ## Migration sequence
