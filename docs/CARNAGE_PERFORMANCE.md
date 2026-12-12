@@ -213,3 +213,87 @@ telemetry throughout the turn and drive. Frames 60, 92 and 155 show the
 moving shadow with some loss of fine edge and track detail. These captures
 are excluded from timing. Local generator and preview instructions are in
 Carnage c3a6675, Art/ShadowPreview.md.
+
+## 12 December 2026 • matched drive to first collapse
+
+**Next experiment:** split the opaque GPU scope by draw group at identical
+ticks, starting with instanced geometry and detailed vehicle meshes. Keep
+the same visible triangles and lighting. The Vulkan camera pass is already
+close to budget on approach. During collapse its opaque work alone costs
+1.51 ms more than GL at 1080p and 1.91 ms more at 720p. No individual
+shader, driver operation or draw group has been isolated yet.
+
+### Controls
+
+Used the same diagnostic player and proxy scene identified above (SHA-256
+prefixes 568955b4 and 79372847), with the same GTX 970, driver, CPU and
+display path. This reuses the e5ddf7ee-era proxy experiment, before the
+separate cast switch. Both parts cast throughout. Carnage c3a6675,
+unchanged Impact.sh → Play.sh impact in a private staged copy. The harness
+renders and presents every frame with a forced 1/60 s delta. Profile-off
+timings include pose/cascade logging, stdout and scheduling. They measure
+throughput at matched simulation load, not natural catch-up or display latency.
+
+Follow Tests/probe.py tank through the first collapse. Open garage at 10–12,
+previous 16–18, select 22–24, throttle from 100 through 420, shot 210–218.
+The first gate break is triggered by the scripted action before the vehicle
+reaches the structure. The earlier DOCK impact 0 at 164 is a character event.
+Approach 153–209, break 210, falling pieces 211–259 correspond to profiler
+step IDs 142–198, 199 and 200–248. Exactly one step per frame in this window.
+Lean runs continue to 450 frames. Traces end after 268 frames with throttle
+held through the last frame. Final screenshots are outside the timed window.
+
+Run order Vulkan then GL at 1080p, GL then Vulkan at 720p, serial under
+the storage guard. Repeat the 1080p lean pair in reverse after profiling.
+In the traces, SDL X11 drawable / swapchain sizes match the requested
+sizes with GL swap interval zero and Vulkan IMMEDIATE after startup.
+Joined profiler frame IDs 155–261 to presents by timestamp and checked
+GPU source frame IDs. No discarded simulation time or profiler losses in
+the depth-4 traces. Rejected earlier depth-6 captures with truncated records.
+Lean output does not report discarded time.
+
+Across these 107 frames, telemetry, events and both part poses agree.
+The four depth-4 traces also agree per tick on contact and sweep counts,
+non-shadow draws, instances and triangles, and shadow triangles. Frame 210
+releases 15 pieces and submits 144 non-shadow draws, 1,108,032 non-shadow
+triangles, 1,149 instances and 2,017,094 shadow triangles. A separate
+untimed Vulkan screenshot run through the local ShadowPreview launcher
+(player 95f5853c) matches all JS events and numeric rows 120–449.
+A startup warning split row 20 in that capture.
+
+### Whole-frame results
+
+Quantiles use floor indices. Misses count intervals over 16.67 ms.
+Impact is a single observation. Collapse misses exclude the impact.
+
+| Run | FPS | p50 / p95 / p99 / max ms | Misses /107 | Impact ms | Collapse misses /49 | Peak RSS KiB |
+|---|---:|---|---:|---:|---:|---:|
+| lean-opengl-1280x720 | 100.36 | 9.81 / 10.80 / 11.08 / 15.55 | 0 | 15.55 | 0 | 1019884 |
+| lean-opengl-1920x1080 | 65.19 | 15.22 / 16.21 / 16.56 / 33.03 | 2 | 33.03 | 0 | 1015560 |
+| lean-vulkan-1280x720 | 80.85 | 12.40 / 13.29 / 13.65 / 14.85 | 0 | 14.85 | 0 | 1197560 |
+| lean-vulkan-1920x1080 | 62.37 | 15.99 / 17.15 / 17.39 / 17.99 | 18 | 17.99 | 17 | 1185732 |
+| repeat-opengl-1920x1080 | 63.86 | 15.61 / 16.78 / 17.25 / 17.67 | 8 | 17.25 | 6 | 1011796 |
+| repeat-vulkan-1920x1080 | 60.46 | 16.41 / 18.05 / 18.40 / 18.60 | 47 | 15.82 | 42 | 1196920 |
+
+### Separate CPU and GPU measurements
+
+Each cell gives approach median / break / collapse median in milliseconds.
+GPU camera includes opaque and shadow passes. CPU and GPU overlap.
+
+| API | CPU fixed step | CPU world submission | GPU camera | GPU opaque | GPU shadows |
+|---|---|---|---|---|---|
+| Vulkan 1080p |1.05 / 13.56 / 3.51|1.98 / 2.76 / 2.19|15.80 / 17.02 / 16.79|13.03 / 14.53 / 14.01|2.18 / 2.19 / 2.41|
+| GL 1080p |0.99 / 12.62 / 3.05|2.58 / 2.94 / 2.46|15.12 / 14.24 / 15.00|12.75 / 11.90 / 12.49|2.05 / 2.07 / 2.09|
+| Vulkan 720p |1.07 / 12.46 / 3.30|2.21 / 2.42 / 2.09|12.05 / 11.72 / 11.94|9.63 / 9.03 / 9.37|2.19 / 2.55 / 2.22|
+| GL 720p |1.10 / 13.12 / 3.32|2.92 / 2.71 / 2.41|10.20 / 9.98 / 9.95|7.40 / 7.77 / 7.46|2.04 / 2.06 / 2.09|
+
+At the break, 93 contacts and 376 coupled sweeps coincide with 4.54–5.56 ms
+in JS fixedUpdate and 6.76–7.92 ms in the physics contact phase. The coupled
+solve counter accounts for only 0.65–0.78 ms. The isolated 33.03 ms GL
+interval did not repeat. Its cause is unresolved. Simulation peaks below
+6.2 ms in the subsequent 49 frames on both APIs. Neither API sustains
+120 FPS. These results cover the first collapse only.
+
+Local evidence in build/carnage23/drive includes run.py, shallow.py,
+analyse.py, verify.py, per-run times.csv, trace4-*/joined.csv, raw profiles,
+presentation records and preview screenshots. No private assets are published.
