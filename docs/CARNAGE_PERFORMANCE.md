@@ -1015,3 +1015,84 @@ also matched the 450 fixed telemetry rows and 29 events via scalar
 fallback. It was not used for the timing comparison. Script, batched
 query and registry tests passed 91, 19 and 20 checks respectively.
 The JudasJS inventory and type check passed without runtime enumeration.
+
+## 12 December 2026 • first generated native JudasJS game
+
+Base 8296748e with [opt-in compilation](judasjs/native-export.md).
+The TypeScript parser translated the actual annotated walkSupports function
+in Carnage's workshop.js to a C++ loop. The standalone Release player linked
+the generated translation unit. The normal Linux exporter packaged 105 assets
+and ten scenes from an independent copy of the proxy project. No compiler,
+developer project argument or external SDK was needed at launch.
+
+| SHA-256 identity | Value |
+|---|---|
+| Packaged player | 9259ed639894e2ce0e1c3382e4665d868368232372c6cd9c4285af79e02ebe47 |
+| Exporter | 2d26b648bd541b5e1c99d2de769fba21d4afa32538a37cbe362f69565ef9d728 |
+| Packaged workshop.js | 65db92255a3c39cc50848206a4ad683af805668fe4556075f50eedac42bdb0cc |
+| Generated C++ | 71fc76bbe46a2d69e9872f9b9510bda484defab12a44f7797bce8151f45a3db5 |
+| ImpactTank.judas | 79372847e1939703dffe0997302b98d05af9778f1e350ee5f174582d91284500 |
+
+Timing counters added around the call after code generation produced
+byte-identical C++ on regeneration. Same 608-node graph and package for
+both paths. JUDAS_DISABLE_NATIVE_JS=1 selects the QuickJS control.
+A separate trace-enabled visual drive confirmed native execution and
+eight dependent releases in addition to seven directly affected parts.
+All 450 telemetry rows, 29 script messages and seven screenshots matched
+the preceding script preview. The game launcher sets Vulkan and the same
+challenger hull options as Play.sh, then starts the exported judas with
+no project argument.
+
+### Fixed 1/60 s replay
+
+Use the preceding tank route through frame 225, release at frame 210,
+profiler frame 212, tick 199. The JS performance.now counters include
+dispatch overhead. Invocation includes function source matching, view
+validation, scratch copies, execution and writeback. Complete adds the
+live-state copy, exclusion of already selected bodies and consuming
+output indices into the ordered release batch. It excludes subsequent
+native promotions and physics, included in the larger scopes below.
+Both paths build the compact adjacency arrays in JS once per yard load.
+Separate short captures measured 0.350/0.354 ms with QuickJS and
+0.340/0.346 ms with native enabled (initial yard / garage reload).
+This preparation is common to both paths, outside the release tick.
+
+| Median ms, three runs each | QuickJS | Generated C++ |
+|---|---:|---:|
+| Support invocation | 0.10433 | 0.01252 |
+| Complete support walk | 0.12173 | 0.03046 |
+| All fixedUpdate scripts | 2.147 | 1.985 |
+| Simulation tick | 9.204 | 9.125 |
+| Next five fixedUpdate totals | 1.784 | 1.789 |
+| Next five simulation totals | 13.186 | 12.927 |
+
+The deep pilot and first three attributed traces overflowed the profiler
+and were excluded. Six depth-four traces with per-asset attribution off
+(ref2–4, cpp3–5) had no profiler loss. Each matched all 226 telemetry rows
+and 24 events of its peers. No simulation discard over the six measured
+ticks. Release retained 93 contacts, 376 coupled sweeps and 54 CCD events.
+Contacts, sweeps, event and geometry counts also matched for the next five
+ticks. The 226-frame script ends throttle earlier than the long replay,
+so the last row is compared only within the short set.
+
+### Normal launcher
+
+Ryzen 5 5600, GTX 970 driver 580.196.07, SDL X11, 1920×1080 Vulkan,
+uncapped, profiling and native trace off. Natural-clock line-buffered
+intervals over frames 120–448, in ms. The lean harness does not expose
+discarded simulation time. These runs used the storage guard.
+
+| Route | p50 / p95 / p99 / max | >16.67 | Steps | RSS KiB | Release frame |
+|---|---|---:|---:|---:|---:|
+| QuickJS 1 | 8.81 / 9.91 / 10.27 / 12.50 | 0 | 178 | 1181448 | 210 |
+| Native 1 | 9.30 / 9.98 / 10.54 / 12.97 | 0 | 182 | 1181420 | 211 |
+| Native 2 | 9.14 / 9.97 / 10.36 / 12.69 | 0 | 180 | 1177140 | 210 |
+| QuickJS 2 | 8.88 / 9.93 / 10.34 / 12.27 | 0 | 177 | 1193160 | 211 |
+
+The walk saved about 91 microseconds on release. Both native p99 values
+were slightly higher than the controls. There is no demonstrated whole-game
+speedup. These results isolate dispatch on a shared typed representation,
+not the benefit of changing the previous object graph to arrays. Keep
+compilation opt-in. Prioritise a repeated, larger workload before expanding
+the language. Local evidence in build/carnage23/aot includes test.py,
+read.py, check.py, inputs, profiles, visualfinal and launcher logs.

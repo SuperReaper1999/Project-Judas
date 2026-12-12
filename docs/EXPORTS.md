@@ -1,5 +1,7 @@
 # Standalone project exports
 
+An optional [native integer export](judasjs/native-export.md) is available for selected JudasJS functions in Linux source builds.
+
 Linux desktop packages include the standalone Release `judas` runtime. The
 editor exports the startup scene and settings saved on disk.
 

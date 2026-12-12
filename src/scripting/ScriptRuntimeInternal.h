@@ -13,12 +13,14 @@
 #include "BindingRegistry.h"
 #include "BindingValues.h"
 #include "ScriptLibrary.h"
+#include "NativeI32.h"
 #include "quickjs.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -160,6 +162,9 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
         JS_SetModuleLoaderFunc(rt, Normalize, Load, this);
         auto global = JS_GetGlobalObject(ctx);
         JS_SetPropertyStr(ctx, global, "__judas", JS_NewCFunction(ctx, Native, "__judas", 1));
+        if (JudasNativeI32::entry && !std::getenv("JUDAS_DISABLE_NATIVE_JS"))
+            JS_SetPropertyStr(ctx, global, "__judasNativeI32",
+                              JS_NewCFunction(ctx, JudasNativeI32::entry, "__judasNativeI32", 1));
         JS_FreeValue(ctx, global);
         auto lib = NamespaceLibrary();
         JS_FreeValue(ctx, lib);

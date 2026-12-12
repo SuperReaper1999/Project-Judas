@@ -509,6 +509,18 @@ target_link_libraries(judas PRIVATE judas_engine)
 target_compile_definitions(judas PRIVATE JUDAS_RUNTIME_BUILD_CONFIG="$<CONFIG>")
 judas_warnings(judas)
 
+set(JUDAS_NATIVE_JS "" CACHE FILEPATH "Optional annotated game JS module for the desktop export player")
+if(JUDAS_NATIVE_JS)
+    find_program(JUDAS_NODE node REQUIRED)
+    set(native_script "${CMAKE_CURRENT_BINARY_DIR}/JudasNativeScript.cpp")
+    add_custom_command(OUTPUT "${native_script}"
+        COMMAND "${JUDAS_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compile_judasjs.mjs"
+                "${JUDAS_NATIVE_JS}" "${native_script}"
+        DEPENDS "${JUDAS_NATIVE_JS}" scripts/compile_judasjs.mjs scripts/typescript_tooling.mjs
+        VERBATIM)
+    target_sources(judas PRIVATE "${native_script}")
+endif()
+
 # Milestone 28: the editor. Dear ImGui (third_party/imgui, MIT — see its
 # README.md) is compiled into this target ONLY; judas_engine and judas
 # never include or link it, so the dependency direction stays
