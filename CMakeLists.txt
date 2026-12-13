@@ -632,7 +632,7 @@ if(JUDAS_NATIVE_OBJECTS AND NOT JUDAS_NATIVE_JS)
     judas_create_native_engine(TRUE)
     set(game_unit "${CMAKE_CURRENT_BINARY_DIR}/JudasGameScript.cpp")
     set_source_files_properties("${game_unit}" PROPERTIES GENERATED TRUE
-        COMPILE_OPTIONS "-O1;-fno-fast-math;-ffp-contract=off")
+        COMPILE_OPTIONS "-O2;-fno-fast-math;-ffp-contract=off")
     add_executable(judas_compiled_player EXCLUDE_FROM_ALL ${JUDAS_PLAYER_SOURCES} "${game_unit}")
     target_compile_definitions(judas_compiled_player PRIVATE JUDAS_RUNTIME_BUILD_CONFIG="$<CONFIG>")
     target_link_libraries(judas_compiled_player PRIVATE judas_native_engine)
