@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {debugSites} from './native_debug.mjs';
 import {controlFlow} from './native_statements.mjs';
 import {linkProject} from './native_modules.mjs';
 import {patterns} from './native_patterns.mjs';
@@ -236,6 +237,10 @@ function emitModule(record,prefix) {
         // Construct the text of a stack only when an error actually occurs.
         const label=top?'<module>':ts.isConstructorDeclaration(node)?node.parent.name?.text||'<constructor>':
             node.name?.text||(ts.isVariableDeclaration(node.parent)&&node.parent.name.text)||'<anonymous>';
+        const debug=record.debug?debugSites({node,label,record,payload,local,depth:()=>depth,name,parts,literal}):null;
+        const probe=n=>debug?debug.point(n,ts.isDebuggerStatement(n))+';\n':'';
+        const instrument=body=>debug?debug.frame(body):body;
+        const callSite=(n,site)=>debug?'('+debug.point(n)+','+site+')':site;
         function location(pos,file=node.getSourceFile()) {
             const loc=sourcePosition(file,pos);
             return literal('    at '+label+' ('+record.path+':'+(loc.line+1)+':'+(loc.character+1)+')\n');
@@ -267,7 +272,7 @@ function emitModule(record,prefix) {
             const numeric=!construct&&!ts.isOptionalChain(n)&&ts.isPropertyAccessExpression(e)&&
                 ts.isIdentifier(e.expression)&&e.expression.text==='Math'&&!local.has('Math')&&
                 n.arguments.length<=8&&!n.arguments.some(ts.isSpreadElement);
-            const actual=argsFor(n.arguments??[],numeric)+','+site;
+            const actual=argsFor(n.arguments??[],numeric)+','+callSite(n,site);
             let target;
             if (e.kind===K.SuperKeyword) {
                 check(n,derived,'super() requires a derived constructor');
@@ -344,7 +349,7 @@ function emitModule(record,prefix) {
                 const raw=parts.map(p=>val((p.rawText??p.text).replace(/\r\n?/g,'\n')));
                 const first='c.templateStrings('+site+',List{'+cooked.join(',')+'},List{'+raw.join(',')+'})';
                 const args=[first,...spans.map(s=>'canonical('+expr(s.expression)+')')];
-                return 'c.call({'+target+',List{'+args.join(',')+'},'+location(n.getStart(),n.getSourceFile())+'})';
+                return 'c.call({'+target+',List{'+args.join(',')+'},'+callSite(n,location(n.getStart(),n.getSourceFile()))+'})';
             }
             if (ts.isTemplateExpression(n)) {
                 let out='std::string('+string(n.head.text)+')';
@@ -609,8 +614,8 @@ function emitModule(record,prefix) {
             for (const s of stmts) {
                 if (ts.isImportDeclaration(s)||ts.isExportDeclaration(s)) continue;
                 if (ts.isExportAssignment(s))
-                    body+=lookup(s,generatedKey(s),false,true)+'=canonical('+expr(s.expression)+');\n';
-                else if (ts.isClassDeclaration(s)) body+=scoped(()=>klass(s));
+                    body+=probe(s)+lookup(s,generatedKey(s),false,true)+'=canonical('+expr(s.expression)+');\n';
+                else if (ts.isClassDeclaration(s)) body+=probe(s)+scoped(()=>klass(s));
                 else if (!ts.isFunctionDeclaration(s)) body+=statement(s);
             }
             return body;
@@ -654,11 +659,12 @@ function emitModule(record,prefix) {
             return 'auto '+parent+'=frame;\n[[maybe_unused]] auto frame=c.scope('+parent+','+width+');\n'+code;
         }
         function statement(s) {
+            if (ts.isDebuggerStatement(s)) return probe(s);
             const code=emitStatement(s);
             if (ts.isBlock(s)||!code) return code;
-            return 'c.at('+location(s.getStart(),s.getSourceFile())+');\n'+code;
+            return 'c.at('+location(s.getStart(),s.getSourceFile())+');\n'+probe(s)+code;
         }
-        const emitStatement=controlFlow({ts,check,name,expr,scoped,iteration,prepare,statements,statement,
+        const emitStatement=controlFlow({ts,debug,check,name,expr,scoped,iteration,prepare,statements,statement,
             variables,bind,using,managed,acquire,finish,markFinally:()=>{hasFinally=true;},returnsThroughFinally:()=>hasFinally,top});
         let body='';
         if (top) {
@@ -671,7 +677,7 @@ function emitModule(record,prefix) {
                 // body in a cycle. Both phases share the same lexical frame.
                 const run=name();
                 parts.push('static V '+run+params+' {\n[[maybe_unused]] const auto &frame=parent;\n'+
-                    temps.join('\n')+'\nc.at('+location(node.getStart())+');\n'+execute+'return {};\n}');
+                    temps.join('\n')+'\nc.at('+location(node.getStart())+');\n'+instrument(execute+'return {};\n')+'}');
                 temps.length=0;
                 body='[[maybe_unused]] const auto &ns=self;\n'+setup+publish()+
                     'return c.function('+run+',frame);\n';
@@ -708,7 +714,7 @@ function emitModule(record,prefix) {
                         body+=fn(field,env,{base:opts.base})+'(c,frame,self,{});\n';
                         continue;
                     }
-                    body+='c.define(self,'+property(field.name)+','+(field.initializer?expr(field.initializer):'V{}')+
+                    body+=probe(field)+'c.define(self,'+property(field.name)+','+(field.initializer?expr(field.initializer):'V{}')+
                         ",'v',"+!ts.isPrivateIdentifier(field.name)+','+ts.isPrivateIdentifier(field.name)+');\n';
                 }
             } else {
@@ -723,7 +729,7 @@ function emitModule(record,prefix) {
                     }
                 }
                 if (ts.isBlock(block)) hoistVars(block);
-                body+=ts.isBlock(block)?statements(block.statements):'return canonical('+expr(block)+');\n';
+                body+=ts.isBlock(block)?statements(block.statements):probe(block)+'return canonical('+expr(block)+');\n';
             }
             if (hasFinally) body='struct Return { V value; };\ntry {\n'+body+
                 '} catch (const Return &r) { return '+finish('r.value')+'; }\n';
@@ -737,7 +743,7 @@ function emitModule(record,prefix) {
         const stack=!top&&!opts.initialize&&!node.asteriskToken&&count<=24&&!ts.forEachChild(node,captures);
         const frame=stack?'LocalFrame<'+count+'> frame{parent}':'auto frame=c.scope(parent,'+count+')';
         parts.push('static V '+id+params+' {\n[[maybe_unused]] '+frame+';\n'+
-            temps.join('\n')+'\nc.at('+location(node.getStart())+');\n'+body+'}');
+            temps.join('\n')+'\nc.at('+location(node.getStart())+');\n'+(top?body:instrument(body))+'}');
         return id;
     }
     const main=fn(record.unit);
@@ -803,8 +809,10 @@ export function compilePlay(assets) {
     }
     linkProject(registry,{ts,check,has,tag,generatedKey,bindingNames});
     return assets.map(({path})=>{
-        const record=registry.get(path),code=emitModule(record,'play');
-        return preamble+code.source+'\nextern "C" __attribute__((visibility("default"))) '+
+        const record=registry.get(path);
+        record.debug=true;
+        const code=emitModule(record,'play');
+        return '#include "scripting/compiled/Debug.h"\n'+preamble+code.source+'\nextern "C" __attribute__((visibility("default"))) '+
             'void judasPlayModule(Module *out) {\n*out=Module'+moduleEntry(record,code)+';\n}\n}\n';
     });
 }

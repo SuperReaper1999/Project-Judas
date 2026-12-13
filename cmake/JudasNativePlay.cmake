@@ -1,7 +1,7 @@
 # A single loader object serves the source editor, player, exporter and tools.
 # Only the host exports the native value ABI. The fixed player supplies its
 # registry at link time and never pulls in the source loader or compiler.
-add_library(judas_desktop_host OBJECT src/scripting/compiled/DesktopHost.cpp)
+add_library(judas_desktop_host OBJECT src/scripting/compiled/DesktopHost.cpp src/scripting/compiled/DesktopDebugger.cpp)
 target_include_directories(judas_desktop_host PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(judas_desktop_host PRIVATE judas_native_engine)
 judas_warnings(judas_desktop_host)
@@ -28,7 +28,7 @@ endif()
 file(GLOB play_library_headers RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS src/scripting/library/*.h)
 set(play_inputs ${JUDAS_OBJECT_COMPILER_SOURCES} scripts/native_play.mjs
     src/scripting/compiled/StandardLibrary.h src/scripting/compiled/Integers.h
-    src/scripting/compiled/Values.h src/scripting/compiled/StandardLibrary.js
+    src/scripting/compiled/Values.h src/scripting/compiled/Debug.h src/scripting/compiled/StandardLibrary.js
     docs/judasjs/api-inventory.json src/scripting/Modules.json ${play_library_headers})
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${play_inputs})
 set(play_hashes "")

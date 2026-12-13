@@ -544,7 +544,7 @@ set(JUDAS_COMPILED_VALUE_SOURCES
     src/scripting/compiled/Text.cpp
 )
 set(JUDAS_OBJECT_COMPILER_SOURCES
-    scripts/native_objects.mjs scripts/native_statements.mjs scripts/native_patterns.mjs
+    scripts/native_objects.mjs scripts/native_statements.mjs scripts/native_patterns.mjs scripts/native_debug.mjs
     scripts/native_modules.mjs scripts/native_generators.mjs scripts/typescript_tooling.mjs
 )
 # Desktop launchers may have a shorter PATH than the configuring shell.

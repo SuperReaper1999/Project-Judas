@@ -4,6 +4,7 @@
 #include "ToolJob.h"
 #include "scripting/compiled/ModuleHost.h"
 #include "scripting/compiled/Values.h"
+#include "scripting/compiled/NativeDebugger.h"
 #include "../../../third_party/nlohmann/json.hpp"
 #include <chrono>
 #include <cstdio>
@@ -80,17 +81,10 @@ Json Snapshot(const AssetDatabase &assets) {
     return input;
 }
 
-struct Image final : Host {
+struct Libraries {
     std::vector<void *> libraries;
     std::vector<Module> modules;
-    std::unique_ptr<Request> request;
-    const Clock::time_point start = Clock::now();
-    bool Poll(const AssetDatabase &, std::string &, bool) override;
-    const std::vector<Module> &Registry() const override { return modules; }
-
-    ~Image() override {
-        if (active == this)
-            active = nullptr;
+    ~Libraries() {
         modules.clear();
         for (auto *handle : libraries)
             dlclose(handle);
@@ -117,6 +111,18 @@ struct Image final : Host {
                                          std::string(dependency));
         modules.push_back(std::move(module));
     }
+};
+
+struct Image final : Host {
+    std::shared_ptr<Libraries> loading = std::make_shared<Libraries>();
+    std::unique_ptr<Request> request;
+    const Clock::time_point start = Clock::now();
+
+    Image() { image = Pinned(loading, &loading->modules); }
+    ~Image() override {
+        if (active == this) active = nullptr;
+    }
+    bool Poll(const AssetDatabase &, std::string &, bool) override;
 };
 
 std::unique_ptr<Image> Begin(const AssetDatabase &assets, std::string &error) {
@@ -179,9 +185,9 @@ bool Image::Poll(const AssetDatabase &assets, std::string &error, bool wait) {
         const auto &scripts = request->job.at("assets");
         if (scripts != Snapshot(assets))
             throw std::runtime_error("Scripts changed during compilation. Retry to build the new source.");
-        libraries.reserve(scripts.size());
+        loading->libraries.reserve(scripts.size());
         for (size_t i = 0; i < scripts.size(); ++i)
-            Add(stage / (std::to_string(i) + ".so"), scripts.at(i), assets);
+            loading->Add(stage / (std::to_string(i) + ".so"), scripts.at(i), assets);
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
         summary = "Native Play | " + std::to_string(result.at("built").size()) + " compiled, " +
                   std::to_string(result.at("reused").size()) + " reused in " + std::to_string(elapsed) + " ms";
@@ -191,6 +197,7 @@ bool Image::Poll(const AssetDatabase &assets, std::string &error, bool wait) {
         // Only interactive startup and toolbar requests report progress.
         if (!wait)
             std::fprintf(stderr, "[native Play] %s %s\n", summary.c_str(), result.dump().c_str());
+        loading.reset();
         request.reset();
     } catch (const std::exception &exception) {
         error = exception.what();
@@ -207,6 +214,10 @@ const std::vector<JudasCompiled::Module> &JudasCompiled::projectModules() {
 void EnableNativePlay() {
     // A desktop shortcut can start a nested source build from any working directory.
     setenv("JUDAS_ENGINE_ROOT", PlayConfig::root, 0);
+    JudasCompiled::NativeDebugger::installed = JudasCompiled::NativeDebugHook;
+    Host::prepareReload = [](const AssetDatabase &assets, std::string &error) -> Host::Lease {
+        return Begin(assets, error);
+    };
     Host::load = [](const AssetDatabase &assets, std::string &error) -> Host::Lease {
         if (Host::active) {
             error = "Stop the current Native Play session before starting another";

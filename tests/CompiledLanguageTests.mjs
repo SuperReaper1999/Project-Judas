@@ -14,6 +14,15 @@ const files=fs.readdirSync(folder).filter(file=>file.endsWith('.js')).sort().map
 assert.ok(files.length);
 const {source,modules}=compileExamples(files);
 assert.equal(files.length,modules.length);
+assert.doesNotMatch(source,/DebugActivation|debug\.point\(|scripting\/compiled\/Debug\.h|debug\.raised\(/);
+const [debugModule]=compilePlay([{id:'1'.repeat(32),path:'game.js',source:
+    'export function test(x){const y=x+1;\n debugger; return y;}'}]);
+assert.match(debugModule,/DebugActivation debug\(c,"game.js","test"/);
+assert.match(debugModule,/debug\.point\(frame,\w+,2,2,true\)/);
+assert.match(debugModule,/\{"y",0,\d+\}/);
+execFileSync(process.env.CXX||'c++',['-std=c++17','-Isrc','-x','c++','-fsyntax-only','-'],
+    {cwd:root,input:debugModule,stdio:['pipe','inherit','inherit']});
+console.log('PASS authored debug positions and lexical slots are source-host only');
 for (const input of [compileLibrary(),compileStandardLibrary(),source]) {
     execFileSync(process.env.CXX||'c++',['-std=c++17','-Isrc','-x','c++','-fsyntax-only','-'],
         {cwd:root,input,stdio:['pipe','inherit','inherit']});

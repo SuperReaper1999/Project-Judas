@@ -3,7 +3,7 @@
 JSValue NamespaceLibrary() { return ctx->import("judas"); }
 
 const std::vector<JudasCompiled::Module> &Registry() const {
-    return ownedCode ? ownedCode->Registry() : JudasCompiled::projectModules();
+    return code ? *code : JudasCompiled::projectModules();
 }
 const JudasCompiled::Module *CompiledModule(std::string_view name) const {
     for (const auto &m : Registry())

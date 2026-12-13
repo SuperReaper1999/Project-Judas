@@ -2,27 +2,27 @@
 
 [API index](JUDASJS.md) · [Lifecycle](judasjs/lifecycle.md) · [State/lifetime](judasjs/scenes-state.md) · [Lab](../projects/developer_lab/README.md)
 
-This guide covers the QuickJS editor debugger. In a [prepared Linux source build](judasjs/compiled-projects.md#play-in-the-editor)
-use `judas_editor_mixed` from a migration build for these steps.
-A build with `JUDAS_NATIVE_DESKTOP=ON` excludes the VM and this target. Native `judas_editor` supports console
-output and script diagnostics. Stop and Play again to compile saved edits.
+The [Linux source editor](judasjs/compiled-projects.md#play-in-the-editor)
+supports breakpoints, stepping, inspection and deliberate live reload on compiled
+JudasJS. The migration editor also supports the same core controls on QuickJS.
+Fixed game exports omit source debugger probes and the module loader.
 
 ## Start debugging
 
-1. Open a project in the mixed editor.
+1. Open the project in Judas Editor.
 2. Choose **View → JudasJS developer tools**, or select an object's **Edit script**.
    The source pane comes first; ordinary editing does not require a debugger.
 3. Expand **Debugger and reload options** and enable **Attach debugger**. Set the
    one-based **Line**, then **Toggle breakpoint**. Enable debugging before Play
-   to retain exact loaded source snapshots.
+   to catch initialization. Native attachment also works after loading.
 4. Play. A source breakpoint suspends the current JS/C call stack and the world.
 5. Use **Continue (F5)**, **Step into (F11)**, **Step over (F10)**, **Step out**, or
    **Stop Play**. Select a stack frame to inspect its arguments, compiled locals,
    captured bindings and object data.
 
-This is an in-process editor debugger over the existing QuickJS VM, not a second
-interpreter. A line breakpoint stops before an instruction mapped to that source
-line. It does not run source-rewritten surrogate code. Internal `judas` wrapper
+Native Play maps the actual generated C++ to one-based source positions.
+A line breakpoint stops before a mapped project statement or call on that
+line. A new helper invocation can stop again on the same line. Internal `judas` wrapper
 locations are skipped. Imported project modules can have their own breakpoints.
 Breakpoint edits made while stopped apply before execution resumes. Breakpoints
 are editor-session settings, not saved game/project content.
@@ -33,11 +33,15 @@ Optimized/non-executable lines may have no matching instruction. Use an executab
 statement on its own line; the source pane shows the actual stopped line/column.
 There is no automatic breakpoint relocation or claim that every selected line is
 bound. Multiple statements and loops on one line are not independently steppable.
-`debugger;` remains a no-op; use the tool's breakpoints.
+In native Play, `debugger;` pauses when attached. **Break on exceptions**
+stops once when an exception crosses a generated function or catch boundary,
+including caught exceptions. Continue lets the original handler run. Engine
+budget limits and cancellation bypass script catches. The mixed editor uses
+QuickJS instruction hooks and does not provide this exception option.
 
 ### What inspection means
 
-Snapshots expose at most 32 bytecode frames, 256 compiled bindings per frame,
+Snapshots expose at most 32 project frames, 256 compiled bindings per frame,
 512 value nodes overall, three object levels, 32 own properties per object and
 truncated string previews. Compiled lexical bindings may include shadowed or
 out-of-scope/uninitialized entries; these are not a reconstructed lexical evaluator.
@@ -48,12 +52,13 @@ Object prototypes are not traversed. A function is displayed as a function, not
 called. There is deliberately no arbitrary expression evaluation or variable
 mutation. The inspector is a trusted-development tool, not a security sandbox.
 
-Loaded source is retained only while debugging is attached during compilation,
-with an 8 MiB source-snapshot budget per session.
-If attached after module loading, the tool warns that the exact compiled snapshot
-is unavailable. Reload with debugging attached to obtain it. If disk edits differ
-from the loaded source, the stopped line pane uses the retained VM snapshot and
-warns about the difference. Editing still operates on the disk buffer.
+Native stops read the embedded module bytes, including on late attachment.
+An 8 MiB copy budget per stop bounds the source pane. The debugger names the
+nearest lexical slots and skips imported getters. Step into the imported
+function to see its own bindings. Lowered generators can expose compiler
+temporaries. In the mixed editor the 8 MiB budget applies per session and
+source retention starts on attachment. The stopped view uses the loaded
+snapshot when available. The separate editor buffer retains unsaved work.
 
 ### Pause correctness
 
@@ -75,23 +80,24 @@ it; read-only/mod-owned records cannot be edited here. Back up important source
 or use version control; this is not a full external IDE or a source-history system.
 Source files remain ordinary `.js` files; an external editor works equally well.
 
-**Check sources** compiles/links the current world's enabled slots and transitive
-imports without executing project top-level code. **Check project scripts** does
-that for every registered script, including helpers/unattached modules, with up to
-128 failures reported. Neither check proves runtime logic, schema values or
-constructor behaviour. Existing inspector metadata inspection separately executes
-modules in its bounded no-world VM; keep top-level native game work in callbacks.
+**Check sources** and **Check project scripts** compile and link without
+executing project code. Native Play checks the registered graph and reports
+the first failing dependency. In the mixed editor the first command checks
+enabled slots and their dependencies and the second checks the catalog,
+reporting up to 128 failures. Inspector metadata evaluation is separate and
+does execute modules without a live world.
 
-**Reload scripts** is queued until the next callback boundary. An active save or
-queued scene replacement rejects reload before teardown: let that operation finish,
-then retry. Reload does not cancel or steal the session's pending work. It:
+**Reload scripts** schedules the change between callbacks. Close any network
+session first. Finish pending saves and scene operations before reloading.
 
-1. Builds a fresh VM and compiles/links its replacement module graph. These exact
-   compiled modules are then used; it does not reopen files after validation.
-2. Optionally validates/copies each live instance's existing bounded JSON `state`.
-3. Runs the old nonfaulted `destroy` callbacks and retires slot-owned signals,
+1. Native Play snapshots the saved modules and builds changed units in the
+   background. The old game continues to run. A second edit during compilation
+   rejects the stale candidate. The mixed editor preflights a fresh VM.
+2. With **Keep JSON state**, validate each live instance's bounded JSON
+   `state` at publication time, including ticks played during compilation.
+3. Run the old nonfaulted `destroy` callbacks and retire slot-owned signals,
    streaming requests and UI through ordinary lifecycle cleanup.
-4. Replaces the VM/module cache. Constructors and `start` execute anew, with the
+4. Install the new image and fresh module scope. Constructors and `start` execute anew, with the
    optional JSON state assigned before `start`. `restored` is false; this is not
    save restoration and does not call `restore` instead of `start`.
 
@@ -121,8 +127,8 @@ slot and lifecycle callback, plus an **Open** action. It also shows the latest 2
 console messages (each bounded to 4096 bytes) while tools are attached. Messages
 still go to normal stdout. Runtime exceptions continue to fault only their own
 instance. Infinite loops retain the existing interrupt budget; debugging does not
-increase it. Compiler locations and stack columns are QuickJS's source positions,
-not invented engine line numbers.
+increase it. Native locations use one-based JudasJS source lines and columns.
+The migration editor uses QuickJS source positions.
 
 For CI or an external editor:
 
@@ -139,7 +145,7 @@ not resolve an enabled mod session: check the actual effective project separatel
 
 This first implementation is integrated with Judas Editor, not DAP, CDP or an IDE
 remote-debug protocol. IDE completion still comes from [judas.d.ts](judas.d.ts).
-There are no conditional breakpoints, exception-break mode, expression watches,
+There are no conditional breakpoints, expression watches,
 automatic hot reload, live-object migration or native C++ stepping. Use ordinary
 runtime diagnostics and native tools for native failures. Linux automated checks
 and human acceptance are recorded separately; Windows/Android script-debugging are unvalidated.

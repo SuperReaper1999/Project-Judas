@@ -540,6 +540,7 @@ void EditorApplication::Shutdown(bool savePreferences) {
     if (m_scriptTools) {
         m_scriptTools->drawStoppedShell = {};
         m_scriptTools->presentStoppedShell = {};
+        m_scriptTools->stoppedFrame = {};
     }
     if (window.UsesVulkan() && m_guiRendererReady) ImGui::DestroyPlatformWindows();
     m_shell.Destroy(renderer);

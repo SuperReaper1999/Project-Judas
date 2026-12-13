@@ -34,6 +34,10 @@ class EditorAutomation {
     void RunWorkspaceChecks();
     void RunSimulationChecks(EditorRequests &);
     void RunPlayCycle();
+    void BeginDebuggerCheck(const std::string &prefix);
+    bool RunReloadCheck(const std::string &prefix);
+    int debuggerStops = 0, editorReloads = 0;
+    bool debuggerCheck = false, awaitingCompile = false;
     int playCycle = 0, playFrame = 0;
     std::uint64_t playRequestedAt = 0;
     EditorAutomationNativePoint NativePoint(glm::vec2, const char *panelName = "Scene###Judas.Scene") const;

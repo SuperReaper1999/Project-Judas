@@ -20,6 +20,7 @@
 #include "BindingTypes.h"
 #ifdef JUDAS_COMPILED_OBJECTS
 #include "compiled/ModuleHost.h"
+#include "compiled/NativeDebugger.h"
 #endif
 #include <algorithm>
 #include <array>
@@ -63,7 +64,9 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
     const AssetDatabase *assets;
 #ifdef JUDAS_COMPILED_OBJECTS
     // Destroy every closure and value before unloading its shared object.
-    JudasCompiled::ModuleHost::Lease ownedCode;
+    JudasCompiled::ModuleHost::Pinned code;
+    JudasCompiled::ModuleHost::Lease pendingCode;
+    bool pendingPreserve = false;
     JSContext storage;
     JSContext *ctx = &storage;
 #else
@@ -135,6 +138,9 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
     bool reloaded = false;
     unsigned invocationDepth = 0;
     std::vector<std::string> consoleMessages;
+#ifdef JUDAS_COMPILED_OBJECTS
+    using DebugState = JudasCompiled::NativeDebugger;
+#else
     struct DebugState {
         ScriptDebugHandler handler;
         std::vector<ScriptBreakpoint> points;
@@ -147,6 +153,7 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
         size_t sourceBytes = 0;
         std::map<int, std::pair<JSAtom, int>> linesByDepth;
     };
+#endif
     std::unique_ptr<DebugState> debug;
 #ifndef JUDAS_COMPILED_OBJECTS
 #include "../ScriptDeveloperTools.inc"
@@ -177,6 +184,10 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
         plainObjectPrototype = ctx->objectProto;
         plainArrayPrototype = ctx->arrayProto;
         if (!jsonOnly) {
+            // PropertyVM lives for the thread and only handles plain JSON.
+            // It must never pin whichever game happened to validate first.
+            if (assets && JudasCompiled::ModuleHost::active)
+                code=JudasCompiled::ModuleHost::active->image;
             auto library=JS_Call(ctx,ctx->function(JudasCompiled::buildLibrary,{}),{},0,nullptr);
             if (JS_IsException(library)) throw std::runtime_error("compiled library: "+Exception(ctx));
             ctx->modules.emplace("judas",library);
@@ -265,13 +276,17 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
     ~Impl() {
 #ifndef JUDAS_COMPILED_OBJECTS
         JS_SetExecutionHook(rt, nullptr, nullptr);
+#else
+        ctx->debugger = nullptr;
 #endif
         Stop();
+#ifndef JUDAS_COMPILED_OBJECTS
         if (debug)
             for (auto [atom, name] : debug->files) {
                 (void)name;
                 JS_FreeAtom(ctx, atom);
             }
+#endif
         bindingStates.Clear();
         JS_FreeValue(ctx, plainObjectPrototype);
         JS_FreeValue(ctx, plainArrayPrototype);
@@ -524,10 +539,12 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
             Impl &s;
             CallScope(Impl &v) : s(v) {
                 ++s.invocationDepth;
+#ifndef JUDAS_COMPILED_OBJECTS
                 if (s.debug) {
                     s.debug->lastLine = -1;
                     s.debug->linesByDepth.clear();
                 }
+#endif
             }
             ~CallScope() { --s.invocationDepth; }
         } callScope(*this);

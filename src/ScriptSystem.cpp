@@ -168,9 +168,11 @@ ScriptSystem::ScriptSystem(RuntimeWorld *world, const AssetDatabase *assets)
 #ifdef JUDAS_COMPILED_OBJECTS
     using Host = JudasCompiled::ModuleHost;
     if (assets && Host::load && !Host::active) {
+        Host::Lease image;
         std::string error;
-        if (!Host::Open(*assets, m->ownedCode, error))
+        if (!Host::Open(*assets, image, error))
             throw std::runtime_error("Cannot compile project scripts: " + error);
+        m->code = image->image;
     }
 #endif
 }
@@ -186,7 +188,10 @@ void ScriptSystem::Stop() {
     JUDAS_PROFILE_SCOPE("JavaScript destroy");
     if (m->debug && m->debug->inside)
         throw std::logic_error("Stop requires a callback boundary");
-#ifndef JUDAS_COMPILED_OBJECTS
+#ifdef JUDAS_COMPILED_OBJECTS
+    m->ctx->debugger = nullptr;
+    m->pendingCode.reset();
+#else
     JS_SetExecutionHook(m->rt, nullptr, nullptr);
 #endif
     InvalidateRuntimeSchedule();
@@ -820,31 +825,8 @@ void ScriptSystem::DrainSignals(const InputSystem *input, float dt, bool ui) {
     m->SignalDrain(ui);
 }
 
-#ifdef JUDAS_COMPILED_OBJECTS
-void ScriptSystem::SetDebugger(ScriptDebugHandler handler) {
-    if (handler)
-        throw std::logic_error("Instruction debugging requires the mixed editor");
-}
-void ScriptSystem::SetBreakpoints(std::vector<ScriptBreakpoint> points) {
-    if (!points.empty())
-        throw std::logic_error("Instruction debugging requires the mixed editor");
-}
-void ScriptSystem::BreakOnNextInstruction() {
-    throw std::logic_error("Instruction debugging requires the mixed editor");
-}
-bool ScriptSystem::HasReloaded() const { return false; }
-const std::vector<std::string> &ScriptSystem::ConsoleMessages() const { return m->consoleMessages; }
-bool ScriptSystem::CheckSources(std::string &error) const {
-    return m->assets && m->CompiledSources(*m->assets,error);
-}
-bool ScriptSystem::Reload(bool,std::string &error) {
-    error="Compiled players require a new export to change scripts";
-    return false;
-}
-#else
 #include "ScriptDeveloperToolsMethods.inc"
 
-#endif
 ScriptInstancePhase ScriptSystem::InspectPhase(SceneObjectId entity, uint64_t slot) const {
     m->CheckThread();
     const auto found = m->instances.find({entity, slot});

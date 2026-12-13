@@ -16,6 +16,7 @@
 #include <vector>
 
 namespace JudasCompiled {
+struct DebugSession;
 struct RegexProgram;
 struct Object;
 struct Context;
@@ -134,6 +135,7 @@ inline bool Value::stringBox() const { return kind(Kind::Box)&&ptr->backing.type
 struct Fault {
     Value value;
     const char *category = nullptr;
+    bool reported = false;
 };
 [[noreturn]] inline void fail(const std::string &why, const char *category = "TypeError") {
     throw Fault{Value(why),category};
@@ -202,6 +204,7 @@ Value buildLibrary(Context &, const Value &, const Value &, const List &);
 
 struct Context {
     void *host = nullptr;
+    DebugSession *debugger = nullptr; // Only source-host modules emit probes.
     using Native = Value (*)(Context *, Value, int, Value *);
     Native native = nullptr;
     Value global, standard, objectProto, arrayProto, functionProto, error;

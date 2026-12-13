@@ -7,7 +7,7 @@
 #include "EditorWorkspace.h"
 #include "EditorVisuals.h"
 #include "ScriptTools.h"
-#include "scripting/compiled/ModuleHost.h"
+#include "RuntimeWorld.h"
 #include <algorithm>
 #include <filesystem>
 
@@ -133,8 +133,8 @@ void JudasToolsPanel::Scripts(EditorContext &context, std::unique_ptr<ScriptTool
         selected)
         OpenScript(context, selectedScript);
     ImGui::EndDisabled();
-    const bool native = JudasCompiled::ModuleHost::load != nullptr;
-    const bool canReload = !native && context.runtime && scripts && !scripts->editing;
+    const bool pending = context.runtime && context.runtime->Scripts() && context.runtime->Scripts()->ReloadPending();
+    const bool canReload = context.runtime && scripts && !scripts->editing && !pending;
     ImGui::BeginDisabled(!canReload);
     if (FullButton("Reload saved scripts", EditorVisuals::Icon::Rotate))
         scripts->reloadRequested = true;
@@ -142,7 +142,7 @@ void JudasToolsPanel::Scripts(EditorContext &context, std::unique_ptr<ScriptTool
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip(
             "%s",
-            native ? "Stop and Play to compile saved edits."
+            pending ? "Compiling saved JudasJS edits."
             : !context.runtime ? "Press Play before reloading the running world."
             : scripts && scripts->editing
                 ? "Save or discard source edits before reloading."

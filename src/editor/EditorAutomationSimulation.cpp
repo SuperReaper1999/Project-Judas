@@ -217,8 +217,79 @@ void EditorAutomation::RunSimulationChecks(EditorRequests &deferredRequests) {
     }
 }
 
-// The external test owns a disposable project and edits it only between
-// cycles. Marker files authorize the next click, never a path to execute.
+// Optional extension of the normal toolbar cycle. The external test owns a
+// disposable project. It edits ordinary source files and requests real UI
+// actions. Nothing here loads code, writes state or calls the compiler.
+void EditorAutomation::BeginDebuggerCheck(const std::string &prefix) {
+    auto &tools = *app.m_scriptTools;
+    std::ifstream request(prefix + ".debug");
+    if (!request) return;
+    std::string file;
+    int line = 0;
+    std::getline(request, file);
+    request >> line;
+    debuggerCheck = true;
+    debuggerStops = editorReloads = 0;
+    awaitingCompile = false;
+    tools.enabled = tools.preserve = true;
+    tools.points = {{file, line, true}};
+    tools.stoppedFrame = [this, prefix](const ScriptDebugStop &stop, unsigned frame) {
+        if (!frame) {
+            std::fprintf(stderr, "[editor debug] stop %d owner=%llu/%llu frames=%zu\n", debuggerStops,
+                         (unsigned long long)stop.entity, (unsigned long long)stop.slot, stop.frames.size());
+            for (const auto &f : stop.frames)
+                std::fprintf(stderr, "[editor debug] %s:%d:%d %s variables=%zu snapshot=%d\n",
+                             f.file.c_str(), f.line, f.column, f.function.c_str(), f.variables.size(), f.sourceKnown);
+            app.m_scriptTools->points.clear();
+        }
+        if (frame == 4) {
+            if (debuggerStops==1) screenshot(prefix + ".stopped.png");
+            const char *actions[] = {"Step into (F11)", "Step over (F10)", "Step out", "Continue (F5)"};
+            ImGui::ActivateItemByID(ImGui::GetID(actions[std::min(debuggerStops, 3)]));
+            ++debuggerStops;
+        }
+        if (frame == 240) {
+            navigationCheck(false, "debugger button resumes execution");
+            SDL_Event close{};
+            close.type = SDL_QUIT;
+            SDL_PushEvent(&close);
+        }
+    };
+}
+bool EditorAutomation::RunReloadCheck(const std::string &prefix) {
+    auto &tools = *app.m_scriptTools;
+    auto *scripts = app.m_playSession.world->Scripts();
+    if (playFrame == 32) {
+        navigationCheck(debuggerStops == 4, "breakpoint, Step into, Step over and Step out");
+        app.m_panels.showScriptTools = true;
+        std::fprintf(stderr, "[editor debug] ready\n");
+    }
+    if (playFrame % 5 == 0) std::fflush(stdout);
+    if (scripts && scripts->ReloadPending()) {
+        awaitingCompile = true;
+        return true;
+    }
+    if (awaitingCompile) {
+        std::fprintf(stderr, "[editor debug] reload %d %s\n", editorReloads++, tools.status.c_str());
+        awaitingCompile = false;
+    }
+    if (fs::exists(prefix + ".done")) {
+        tools.stoppedFrame = {};
+        tools.enabled = debuggerCheck = false;
+        return false;
+    }
+    if (fs::exists(prefix + ".reload-" + std::to_string(editorReloads))) {
+        if (auto *panel = ImGui::FindWindowByName("JudasJS developer tools")) {
+            if (!panel->WasActive || panel->Hidden)
+                ImGui::SetWindowFocus(panel->Name);
+            else
+                ImGui::ActivateItemByID(panel->GetID("Reload scripts"));
+        }
+    }
+    return true;
+}
+
+// Marker files authorize the next click, never a path to execute.
 void EditorAutomation::RunPlayCycle() {
     if (autotestFrame < 12 || app.m_playSession.Preparing())
         return;
@@ -233,6 +304,7 @@ void EditorAutomation::RunPlayCycle() {
         if (fs::exists(prefix + ".quit"))
             app.m_quit = true;
         else if (fs::exists(prefix + ".play")) {
+            BeginDebuggerCheck(prefix);
             ImGui::ActivateItemByID(toolbar->GetID("Play"));
             playFrame = 1;
         }
@@ -248,6 +320,7 @@ void EditorAutomation::RunPlayCycle() {
             }
             if (++playFrame < 32)
                 return;
+            if (debuggerCheck && RunReloadCheck(prefix)) return;
             const auto *scripts = world->Scripts();
             const auto steps = app.m_playSession.play->FixedStepsSinceReset();
             std::fprintf(stderr, "[editor Play check] cycle %d started steps=%zu diagnostics=%zu console=%zu\n",

@@ -95,6 +95,57 @@ int main(){
     scripts.DrainSignals(&input,.02f,false);Check(State(scripts).find("\"received\":1")!=std::string::npos,"only replacement-generation signal callback receives the new event");
     std::map<std::string,SaveChunk> chunks;Check(!WorldPersistence::Capture(world,chunks,error)&&error.find("Stop and Play")!=std::string::npos,"reloaded baseline cannot publish incompatible modern saves");
     Check(scripts.Reload(false,error),"explicit fresh reload available");world.UpdateScripts(&input,.016f);Check(State(scripts).find("\"count\":35")!=std::string::npos,"fresh reload resets JS state but uses edited source");
+#ifdef JUDAS_COMPILED_OBJECTS
+    Write(root/"Assets/driver.js",Source(11));
+    Check(scripts.ReloadStep(true,error)==ScriptReloadStatus::Pending&&scripts.ReloadPending(),
+          "editor begins an asynchronous compile without replacing the world");
+    world.UpdateScripts(&input,.016f);
+    auto during=State(scripts);
+    Check(during.find("\"count\":70")!=std::string::npos,"old module remains callable during compilation");
+    Check(scripts.ReloadStep(false,error,true)==ScriptReloadStatus::Applied&&!scripts.ReloadPending()&&
+          State(scripts)==during,"preserve choice pinned at request and live state captured at publication");
+    world.UpdateScripts(&input,.01f);
+    Check(State(scripts).find("\"count\":109")!=std::string::npos,"new module runs with final old-generation state");
+    Write(root/"Assets/driver.js",Source(13));
+    Check(scripts.ReloadStep(true,error)==ScriptReloadStatus::Pending,"another saved edit can compile");
+    Write(root/"Assets/driver.js",Source(15));
+    Check(scripts.ReloadStep(true,error,true)==ScriptReloadStatus::Failed&&error.find("changed during")!=std::string::npos,
+          "edit during compilation rejects stale image");
+    world.UpdateScripts(&input,.01f);
+    Check(State(scripts).find("\"count\":148")!=std::string::npos,"stale candidate leaves prior callbacks intact");
+    Write(root/"Assets/driver.js",R"JS(function failHere(n) {
+  const message = "oops"+n;
+  throw new Error(message);
+}
+export default class {
+ constructor() { this.state={caught:0}; }
+ update() {
+  for (const item of [3,4]) {
+   const getItem=()=>item;
+   try { failHere(getItem()); }
+   catch(e) { this.state.caught++; }
+  }
+ }
+})JS");
+    Check(scripts.Reload(false,error),"exception stepping fixture loads");
+    stops.clear();
+    scripts.SetDebugger([&](const auto& stop){stops.push_back(stop);return ScriptDebugAction::Continue;},true);
+    world.UpdateScripts(&input,.01f);
+    bool mapped=stops.size()==2;
+    for (unsigned i=0; i<stops.size()&&mapped; ++i) {
+        const auto &stop=stops[i];
+        const auto &frames=stop.frames;
+        mapped=stop.exception.find("oops"+std::to_string(i+3))!=std::string::npos&&frames.size()==2&&
+            frames[0].line==3&&frames[0].function=="failHere"&&frames[1].line==10&&frames[1].column==10;
+        bool local=false;
+        if(mapped)for(const auto& variable:frames[1].variables)
+            local|=variable.name.find("item")!=std::string::npos&&variable.value==std::to_string(i+3);
+        mapped&=local;
+    }
+    Check(mapped&&scripts.Diagnostics().empty()&&State(scripts).find("\"caught\":2")!=std::string::npos,
+          "exception stop is once per throw with caller position and captured loop scope; catch still runs");
+    scripts.SetDebugger({});
+#endif
     // Inspection must not invoke getters, proxies or toString implementations.
     Write(root/"Assets/driver.js",R"JS(export default class {
  constructor(){this.state={getterCalls:0};}

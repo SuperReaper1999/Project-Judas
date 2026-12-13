@@ -71,8 +71,25 @@ int main(){
     auto prior=world.Physics().GetTransform(probeBody).position;world.Physics().Step(1.f/60);Check(world.Physics().GetTransform(probeBody).position!=prior,"physical pause probe actually moves when authoritative physics is advanced");
     vm.SetDebugger({});NewFrame();tools.Panel(&world,host.Assets());ImGui::Render();ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());window.SwapBuffers();
     Check(vm.Diagnostics().empty(),"scene and developer panel remain fault-free after resuming");
-    tools.reloadRequested=true;tools.preserve=true;tools.ApplyReload(world);world.UpdateScripts(&window.Input(),.016f);
-    Check(vm.HasReloaded()&&vm.Diagnostics().empty(),"editor reload action replaces VM through the same tested boundary");
+    tools.reloadRequested=true;tools.preserve=true;tools.ApplyReload(world);
+    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+    if (vm.ReloadPending()) {
+        Check(!vm.HasReloaded(),"compiling a candidate leaves the previous session live");
+        world.UpdateScripts(&window.Input(),.016f);
+        const auto latest=vm.Capture(true);
+        while (vm.ReloadPending()&&std::chrono::steady_clock::now()<deadline) {
+            window.PollEvents();
+            SDL_Delay(10);
+            tools.ApplyReload(world);
+        }
+        const auto after=vm.Capture(true);
+        bool retained=!latest.empty()&&latest.size()==after.size();
+        for(size_t i=0;i<latest.size()&&retained;++i)
+            retained=latest[i].entity==after[i].entity&&latest[i].slot==after[i].slot&&latest[i].json==after[i].json;
+        Check(!vm.ReloadPending()&&retained,"editor publishes asynchronously with the final pre-swap state");
+    }
+    world.UpdateScripts(&window.Input(),.016f);
+    Check(vm.HasReloaded()&&vm.Diagnostics().empty(),"editor reload action replaces the session at a callback boundary");
     {std::lock_guard<std::mutex> lock(mutex);finished=true;}watchdog.join();
     auto owned=std::filesystem::absolute(".cache/m94/editor-source-edit");std::filesystem::remove_all(owned);std::filesystem::create_directories(owned/"Assets");
     auto source=owned/"Assets/test.js";{std::ofstream(source)<<"export const oldValue=1;";}

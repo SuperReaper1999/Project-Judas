@@ -41,6 +41,15 @@ if args.objects or args.desktop:
         require(expected in members and expected in mapping, "Compiled backend missing " + expected)
     for symbol in ("JudasCompiled::projectModules()", "JudasCompiled::buildLibrary(", "JudasCompiled::Context::invoke("):
         require(symbol in symbols, "Missing compiled implementation " + symbol)
+    # Source-host bookkeeping in the shared runtime never puts interactive
+    # statement probes, inspectors or the module loader in a fixed game.
+    for name in ("DesktopDebugger.cpp.o", "DesktopHost.cpp.o", "NativeDebugHook", "DebugActivation::point"):
+        require(name not in mapping and name not in symbols, "Source-host debugger code in export: " + name)
+    if args.desktop:
+        game = args.build / "CMakeFiles/judas_compiled_player.dir/JudasGameScript.cpp.o"
+        game_symbols = inspect("nm", "-C", game)
+        require("DebugActivation" not in game_symbols and "DebugSession" not in game_symbols,
+                "Interactive debugger probes in generated game object")
     # The shared callback scheduler also builds for the mixed engine. Verify
     # the exact scheduler object inside this archive came from the native target.
     compiled = args.build / "CMakeFiles/judas_compiled_scripts.dir/src/ScriptSystem.cpp.o"

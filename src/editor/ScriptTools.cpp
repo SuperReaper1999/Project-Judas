@@ -59,7 +59,6 @@ bool ScriptTools::OpenForEditing(const std::string& path,const AssetDatabase& as
     editing=true;return true;
 }
 void ScriptTools::Attach(RuntimeWorld& world,EngineHost& host){
-    if (JudasCompiled::ModuleHost::load) return;
     if(!enabled){if(world.Scripts())world.Scripts()->SetDebugger({});return;}
     auto& scripts=world.PrepareScriptTools();
     scripts.SetDebugger([this, &host, &scripts, &world](const ScriptDebugStop& stop) {
@@ -67,16 +66,24 @@ void ScriptTools::Attach(RuntimeWorld& world,EngineHost& host){
         const auto action = Pause(stop, host, network && network->Active());
         scripts.SetBreakpoints(points);
         return action;
-    });
+    }, breakOnException);
     scripts.SetBreakpoints(points);
     if(pendingBreak){scripts.BreakOnNextInstruction();pendingBreak=false;}
 }
 void ScriptTools::ApplyReload(RuntimeWorld& world){
-    if(!reloadRequested)return;
+    const bool pending=world.Scripts() && world.Scripts()->ReloadPending();
+    if(!reloadRequested&&!pending)return;
     reloadRequested=false;
-    if(editing){status="Save or discard source edits before reload.";return;}
-    auto& scripts=world.PrepareScriptTools();std::string error;
-    status=scripts.Reload(preserve,error)?"Reloaded at callback boundary. Constructors/start rerun; JSON state optionally retained. Stop/Play before saving.":"Reload rejected: "+error;
+    if(!pending&&editing){status="Save or discard source edits before reload.";return;}
+    auto& scripts=world.PrepareScriptTools();
+    std::string detail;
+    const auto result=scripts.ReloadStep(preserve,detail);
+    if(result==ScriptReloadStatus::Pending){status=detail;return;}
+    clockReset=true;
+    if(result==ScriptReloadStatus::Failed){status="Reload rejected: "+detail;return;}
+    status=detail.empty()?"":detail+" | ";
+    status+="Reloaded at callback boundary. Constructors and start run again. Stop and Play before saving.";
+    projectDiagnostics.clear();
 }
 bool ScriptTools::SaveSourceEdits(const AssetDatabase& assets){
     const auto* record=assets.FindByRelativePath(file);
@@ -91,41 +98,50 @@ bool ScriptTools::SaveSourceEdits(const AssetDatabase& assets){
         {std::ofstream out(staged,std::ios::binary|std::ios::trunc);out.write(bytes.data(),std::streamsize(bytes.size()));out.close();if(!out)throw std::runtime_error("Source staging write failed.");}
         if(Read(record->path)!=loadedBytes)throw std::runtime_error("Source changed during save; refusing to overwrite.");
         std::filesystem::permissions(staged,std::filesystem::status(record->path).permissions());
-        ReplaceStagedFile(staged,record->path);loadedBytes=bytes;editing=false;status=JudasCompiled::ModuleHost::load ? "Source saved. Stop and Play to compile edits." : "Source saved; check sources then deliberately reload.";return true;
+        ReplaceStagedFile(staged,record->path);loadedBytes=bytes;editing=false;status="Source saved. Use Reload scripts to apply it during Play.";return true;
     }catch(const std::exception& e){if(!staged.empty()){std::error_code ec;std::filesystem::remove(staged,ec);}status=e.what();return false;}
 }
-void ScriptTools::Source(const AssetDatabase& assets,int activeLine,const std::string* compiled){
-    if(file.empty())return;
+void ScriptTools::Source(const AssetDatabase& assets,int activeLine,const std::string* compiled,
+                         const std::string& stoppedFile){
+    const auto& path=stoppedFile.empty()?file:stoppedFile;
+    if(path.empty())return;
     if(!activeLine)activeLine=requestedLine;
-    auto* record=assets.FindByRelativePath(file);if(!record)return;
-    ImGui::TextWrapped("%s",file.c_str());
+    auto* record=assets.FindByRelativePath(path);if(!record)return;
+    ImGui::TextWrapped("%s",path.c_str());
+    if(stoppedFile.empty()){
     if(ImGui::Button(editing?"Discard and read disk":"Read from disk")){editing=false;file.clear();Open(record->relativePath,assets);}
     ImGui::SameLine();
     if(!record->readOnly&&ImGui::Button(editing?"Close editor":"Edit source")){
         if(editing&&!edit.empty()&&std::strcmp(edit.data(),loadedBytes.c_str())!=0)status="Save or discard source edits before closing the source editor.";
         else editing=!editing;
     }
+    }
     if(enabled){
-    ImGui::SameLine();ImGui::SetNextItemWidth(80);ImGui::InputInt("Line",&requestedLine);
+    ImGui::SameLine();ImGui::SetNextItemWidth(66);ImGui::InputInt("Line",&requestedLine,0,0);
     requestedLine=std::max(1,requestedLine);
     ImGui::SameLine();if(ImGui::Button("Toggle breakpoint")){
-        auto it=std::find_if(points.begin(),points.end(),[&](const auto& p){return p.file==file&&p.line==requestedLine;});
-        if(it==points.end()){if(points.size()<256)points.push_back({file,requestedLine,true});}else points.erase(it);
+        auto it=std::find_if(points.begin(),points.end(),[&](const auto& p){return p.file==path&&p.line==requestedLine;});
+        if(it==points.end()){if(points.size()<256)points.push_back({path,requestedLine,true});}else points.erase(it);
     }
     }
-    if(editing){
-        ImGui::TextWrapped("%s", JudasCompiled::ModuleHost::load
-            ? "Save changes, then Stop and Play to compile the saved text."
-            : "Explicit disk save. Reload scripts separately. Unsaved text never executes.");
+    if(editing&&stoppedFile.empty()){
+        ImGui::TextWrapped("Save edits to disk, then reload scripts separately. Unsaved text never executes.");
         if(ImGui::Button("Save source"))SaveSourceEdits(assets);
         ImGui::SameLine();if(ImGui::Button("Discard edit")){editing=false;file.clear();Open(record->relativePath,assets);}
         ImGui::InputTextMultiline("##script",edit.data(),edit.size(),ImVec2(-1,250),ImGuiInputTextFlags_AllowTabInput);
     }else{
-        ImGui::BeginChild("Source lines",ImVec2(0,260),true);
+        ImGui::BeginChild("Source lines",ImVec2(0,stoppedFile.empty()?260.f:0.f),true,ImGuiWindowFlags_HorizontalScrollbar);
         std::istringstream lines(compiled?*compiled:loadedBytes);std::string text;int n=0;
         while(std::getline(lines,text)){
-            ++n;bool bp=std::any_of(points.begin(),points.end(),[&](const auto& p){return p.enabled&&p.file==file&&p.line==n;});
-            ImGui::PushID(n);if(ImGui::Selectable((std::string(bp?"* ":"  ")+std::to_string(n)+"  "+text).c_str(),n==activeLine))requestedLine=n;ImGui::PopID();
+            ++n;bool bp=std::any_of(points.begin(),points.end(),[&](const auto& p){return p.enabled&&p.file==path&&p.line==n;});
+            ImGui::PushID(n);
+            const bool current=!stoppedFile.empty()&&n==activeLine;
+            const auto label=std::string(bp?"* ":"  ")+(current?"> ":"  ")+std::to_string(n)+"  "+text;
+            if (current) ImGui::PushStyleColor(ImGuiCol_Header, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+            const auto width=std::max(ImGui::GetContentRegionAvail().x,ImGui::CalcTextSize(label.c_str()).x);
+            if(ImGui::Selectable(label.c_str(),n==activeLine,0,{width,0}))requestedLine=n;
+            if (current) ImGui::PopStyleColor();
+            ImGui::PopID();
             if(n==activeLine&&(scrollToLine||ImGui::IsWindowAppearing())){ImGui::SetScrollHereY(.4f);scrollToLine=false;}
         }
         ImGui::EndChild();
@@ -140,10 +156,9 @@ void ScriptTools::Panel(RuntimeWorld* world,const AssetDatabase& assets){
     ImGui::SetNextWindowSize(ImVec2(820,700),ImGuiCond_FirstUseEver);
     if(!ImGui::Begin("JudasJS developer tools",&visible)){ImGui::End();return;}
     const bool native = JudasCompiled::ModuleHost::load != nullptr;
+    const bool pending=world&&world->Scripts()&&world->Scripts()->ReloadPending();
     ImGui::TextWrapped("%s", native
-        ? (JudasCompiled::ModuleHost::nativeDesktop
-               ? "Native Play compiles saved scripts. Stop and Play to apply edits. This build has no instruction debugger."
-               : "Native Play compiles saved scripts. Stop and Play to apply edits. Instruction debugging requires judas_editor_mixed.")
+        ? "Native Play compiles saved scripts. Reload builds changed modules while the current game runs."
         : "Edit source, Save source, then Play. During Play, save and Reload scripts deliberately.");
     ImGui::SetNextItemWidth(-1);
     if(ImGui::BeginCombo("Project script",file.empty()?"Choose source":file.c_str())){
@@ -155,7 +170,7 @@ void ScriptTools::Panel(RuntimeWorld* world,const AssetDatabase& assets){
         projectDiagnostics=ScriptSystem::CheckProjectSources(assets);
         status=projectDiagnostics.empty()?"Scripts compile and link. Press Play to test gameplay.":"Source errors below; open the affected file.";
     }
-    ImGui::SameLine();ImGui::BeginDisabled(!world || native);
+    ImGui::SameLine();ImGui::BeginDisabled(!world || pending || editing);
     if(ImGui::Button("Reload scripts"))reloadRequested=true;
     ImGui::EndDisabled();
     for(const auto& d:projectDiagnostics){ImGui::PushID(&d);if(ImGui::SmallButton("Open source"))OpenDiagnostic(d,assets);ImGui::SameLine();ImGui::TextWrapped("%s",d.message.c_str());ImGui::PopID();}
@@ -169,9 +184,12 @@ void ScriptTools::Panel(RuntimeWorld* world,const AssetDatabase& assets){
         }
         if(ImGui::CollapsingHeader("Console (latest 256)"))for(const auto& text:scripts.ConsoleMessages())ImGui::TextWrapped("%s",text.c_str());
     }
-    if(!native && ImGui::CollapsingHeader("Debugger and reload options",enabled?ImGuiTreeNodeFlags_DefaultOpen:ImGuiTreeNodeFlags_None)){
+    if(ImGui::CollapsingHeader("Debugger and reload options",enabled?ImGuiTreeNodeFlags_DefaultOpen:ImGuiTreeNodeFlags_None)){
         ImGui::Checkbox("Attach debugger (Play)",&enabled);
+        if(native)ImGui::Checkbox("Break on exceptions (including caught)",&breakOnException);
+        ImGui::BeginDisabled(pending);
         ImGui::Checkbox("Keep JSON state",&preserve);
+        ImGui::EndDisabled();
         if(world){
             auto& scripts=world->PrepareScriptTools();
             if(ImGui::Button("Check sources")){std::string error;status=scripts.CheckSources(error)?"Compile/link passed; constructors execute during Play.":error;}
@@ -189,33 +207,76 @@ ScriptDebugAction ScriptTools::Pause(const ScriptDebugStop& stop,EngineHost& hos
     GLint framebuffer=0,viewport[4];glGetIntegerv(GL_FRAMEBUFFER_BINDING,&framebuffer);glGetIntegerv(GL_VIEWPORT,viewport);
     ImGui::EndFrame();ScriptDebugAction action=ScriptDebugAction::Continue;bool done=false;selectedFrame=0;
     if(!stop.frames.empty()){Open(stop.frames.front().file,host.Assets());requestedLine=stop.frames.front().line;scrollToLine=true;}
+    unsigned pauseFrame=0;
     while(!done&&!window.ShouldClose()){
         window.SetInputClaimed(true,true);window.SetHostTextInput(ImGui::GetIO().WantTextInput);window.PollEvents();
         ImGui_ImplOpenGL3_NewFrame();ImGui_ImplSDL2_NewFrame();ImGui::NewFrame();
 
-        if(drawStoppedShell) drawStoppedShell();
-        else {
-            ImGui::SetNextWindowPos(ImVec2(0,0));
-            ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
-        }
-        ImGui::Begin(drawStoppedShell ? "JudasJS developer tools" : "JudasJS stopped", nullptr,
-            drawStoppedShell ? ImGuiWindowFlags_None :
-            ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoResize|ImGuiWindowFlags_NoCollapse);
-        ImGui::Text("World suspended | entity %llu / slot %llu",(unsigned long long)stop.entity,(unsigned long long)stop.slot);
+        // A docked output pane can be shorter than a single source view.
+        // Give the stopped stack its own surface without rearranging docks.
+        if (drawStoppedShell) drawStoppedShell();
+        const auto *area = ImGui::GetMainViewport();
+        const auto pad = drawStoppedShell ? std::min(36.f, area->WorkSize.x * .03f) : 0.f;
+        ImGui::SetNextWindowPos({area->WorkPos.x + pad, area->WorkPos.y + pad});
+        ImGui::SetNextWindowSize({area->WorkSize.x - pad * 2, area->WorkSize.y - pad * 2});
+        if (!pauseFrame) ImGui::SetNextWindowFocus();
+        ImGui::Begin("JudasJS debugger  /  Paused###Judas.SourceStop", nullptr,
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
+                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking);
+        ImGui::TextDisabled("World suspended   /   Entity %llu   /   Slot %llu",
+                            (unsigned long long)stop.entity, (unsigned long long)stop.slot);
+        if(!stop.exception.empty())ImGui::TextWrapped("Exception: %s",stop.exception.c_str());
         if(online)ImGui::TextWrapped("Online session paused at a script instruction. Transport is suspended with this world; remote peers may time out. Continue, then reconnect if needed. Ordinary gameplay pause keeps networking active.");
         auto button=[&](const char* label,ScriptDebugAction a){if(ImGui::Button(label)){action=a;done=true;}ImGui::SameLine();};
         button("Continue (F5)",ScriptDebugAction::Continue);button("Step into (F11)",ScriptDebugAction::Into);button("Step over (F10)",ScriptDebugAction::Over);button("Step out",ScriptDebugAction::Out);button("Stop Play",ScriptDebugAction::Cancel);ImGui::NewLine();
         if(!ImGui::GetIO().WantTextInput){if(ImGui::IsKeyPressed(ImGuiKey_F5)){action=ScriptDebugAction::Continue;done=true;}if(ImGui::IsKeyPressed(ImGuiKey_F10)){action=ScriptDebugAction::Over;done=true;}if(ImGui::IsKeyPressed(ImGuiKey_F11)){action=ScriptDebugAction::Into;done=true;}}
-        ImGui::TextWrapped("Call stack (select a frame). Values are bounded own-data snapshots; getters and proxies never run.");
-        for(size_t i=0;i<stop.frames.size();++i){auto& f=stop.frames[i];ImGui::PushID(int(i));if(ImGui::Selectable((f.file+":"+std::to_string(f.line)+":"+std::to_string(f.column)+"  "+f.function).c_str(),selectedFrame==int(i))){selectedFrame=int(i);Open(f.file,host.Assets());requestedLine=f.line;scrollToLine=true;}ImGui::PopID();}
-        if(selectedFrame<int(stop.frames.size())){
-            auto& f=stop.frames[selectedFrame];
-            if(!f.sourceKnown)ImGui::TextWrapped("Compiled source snapshot unavailable (late attachment or 8 MiB snapshot budget). Reload with debugger attached for exact source matching.");
-            else if(f.source!=loadedBytes)ImGui::TextWrapped("VM snapshot differs from disk/editor text. Execution and line marker below use the compiled snapshot; save/reload to run edits.");
-            if(host.Assets().FindByRelativePath(f.file))Source(host.Assets(),f.line,f.sourceKnown?&f.source:nullptr);
-            else ImGui::TextWrapped("No registered project source for this frame (%s). Its binding snapshot is still available below.",f.file.c_str());
-            ImGui::BeginChild("Variables",ImVec2(0,0),true);for(const auto& v:f.variables)Variables(v);ImGui::EndChild();
+        ImGui::Separator();
+        if (!stop.frames.empty() && ImGui::BeginTable("Stopped script", 2,
+                ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_NoSavedSettings,
+                {0, ImGui::GetContentRegionAvail().y})) {
+            ImGui::TableSetupColumn("Source", ImGuiTableColumnFlags_WidthStretch, .65f);
+            ImGui::TableSetupColumn("Inspect", ImGuiTableColumnFlags_WidthStretch, .35f);
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            const auto &active = stop.frames[selectedFrame];
+            if (!active.sourceKnown)
+                ImGui::TextWrapped("Source snapshot unavailable. Reload with the debugger attached.");
+            else if (editing || file != active.file || active.source != loadedBytes)
+                ImGui::TextWrapped("Showing the running source. Pending edits are preserved.");
+            if ((active.sourceKnown || file == active.file) && host.Assets().FindByRelativePath(active.file))
+                Source(host.Assets(), active.line, active.sourceKnown ? &active.source : nullptr, active.file);
+            else
+                ImGui::TextWrapped("Source unavailable for %s", active.file.c_str());
+            ImGui::TableSetColumnIndex(1);
+            ImGui::TextUnformatted("Call stack");
+            const float height = std::min(ImGui::GetContentRegionAvail().y * .42f,
+                ImGui::GetTextLineHeightWithSpacing() * std::max(4.f, float(stop.frames.size() + 1)));
+            ImGui::BeginChild("Stack", {0, height}, true, ImGuiWindowFlags_HorizontalScrollbar);
+            for (size_t i = 0; i < stop.frames.size(); ++i) {
+                const auto &f = stop.frames[i];
+                const auto label = f.function + "   " + f.file + ":" + std::to_string(f.line) +
+                                   ":" + std::to_string(f.column);
+                ImGui::PushID(int(i));
+                if (ImGui::Selectable(label.c_str(), selectedFrame == int(i))) {
+                    selectedFrame = int(i);
+                    Open(f.file, host.Assets());
+                    requestedLine = f.line;
+                    scrollToLine = true;
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndChild();
+            ImGui::TextUnformatted("Variables");
+            ImGui::SameLine();
+            ImGui::TextDisabled("Read-only snapshot");
+            ImGui::BeginChild("Variables", {0, 0}, true);
+            for (const auto &v : stop.frames[selectedFrame].variables) Variables(v);
+            if (stop.frames[selectedFrame].variables.empty()) ImGui::TextDisabled("No named bindings");
+            ImGui::EndChild();
+            ImGui::EndTable();
         }
+        if(stoppedFrame)stoppedFrame(stop,pauseFrame);
+        ++pauseFrame;
         ImGui::End();ImGui::Render();
         if(presentStoppedShell) presentStoppedShell();
         else {

@@ -516,7 +516,7 @@ V Context::invoke(const V &fn, V self, const List &args,const V *construct) {
         fail("unregistered native function");
     } catch (const Fault &fault) {
         if (!fault.category) throw;
-        throw Fault{caught(fault)};
+        throw Fault{caught(fault),nullptr,fault.reported};
     }
 }
 V Context::call(const Call &call) {

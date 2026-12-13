@@ -1,7 +1,7 @@
 // Control flow for generated project C++. Keep ordinary branches local.
 // An abrupt completion which crosses a finally or targets a named statement
 // needs to unwind to its destination, including cleanup in nested handlers.
-export function controlFlow({ts,check,name,expr,scoped,iteration,prepare,statements,statement,
+export function controlFlow({ts,debug,check,name,expr,scoped,iteration,prepare,statements,statement,
                             variables,bind,using,managed,acquire,finish,markFinally,returnsThroughFinally,top}) {
     const jumps=new Map();
     function branch(s) {
@@ -131,12 +131,15 @@ export function controlFlow({ts,check,name,expr,scoped,iteration,prepare,stateme
                     error=variables({declarations:[variable],flags:ts.NodeFlags.Let},true);
                     error+=bind(variable.name,'c.caught('+caught+')');
                 }
-                return 'try '+result+'catch ([[maybe_unused]] const Fault &'+caught+') {\n'+error+
+                return 'try '+result+'catch ([[maybe_unused]] Fault &'+caught+') {\n'+
+                    (debug?'debug.raised('+caught+');\n':'')+error+
                     statement(s.catchClause.block)+'}\n';
             });
             if (s.finallyBlock) {
                 const after=statement(s.finallyBlock);
-                result='try {\n'+result+'} catch (const Limit &) { throw; } catch (...) {\n'+after+' throw; }\n'+after;
+                result='try {\n'+result+'} catch (const Limit &) { throw; } '+
+                    (debug?'catch (Fault &failure) { debug.raised(failure);\n'+after+' throw; }\n':'')+
+                    'catch (...) {\n'+after+' throw; }\n'+after;
             }
             return result;
         }

@@ -63,11 +63,16 @@ never starts an older version or falls back to QuickJS.
 
 Each session holds its code until the last played world has shut down.
 A scene transition reuses the code with fresh instances. **Stop** unloads the
-project modules and returns to the authored document. Save a script change and
-press Play again to apply it. The native editor captures console messages and
-script faults. For QuickJS breakpoints, stepping or in-place reload during
-migration, explicitly build and run the separate mixed editor in a migration
-build directory. The following commands assume `mixed` points to that directory.
+project modules and returns to the authored document. During Play use
+**Reload scripts** to compile saved changes and optionally keep the live
+JSON state. See [debugging and reload](../SCRIPT_DEBUGGING.md) for breakpoints,
+stepping, exceptions, console and state limitations. Source positions and
+lexical slot maps are generated for Play only. The fixed export emitter
+keeps error locations without interactive hooks.
+
+To compare the same authoring workflow with QuickJS during migration, build
+the separate mixed editor. The following commands assume `mixed` points to
+that build directory.
 
 ```sh
 python3 tools/workspace_storage.py run -- cmake --build "$mixed" -j2 --target judas_editor_mixed
@@ -359,6 +364,17 @@ previously exported game through save, fresh-process load and scene reset.
 python3 projects/native_delivery/Tests/audit_desktop.py "$b" > "$evidence/desktop-links.json"
 python3 tools/workspace_storage.py run -- python3 projects/native_delivery/Tests/prove_native_desktop.py \
   "$b" "$launcher" "$scratch" "$evidence/desktop"
+```
+
+Exercise breakpoints, Step into, Step over, Step out, a rejected edit,
+a successful incremental rebuild and Stop in a disposable copy of Browser
+Player Lab. Use a fresh evidence directory per invocation. On Linux,
+`--desktop /path/to/judas-editor.desktop` uses the installed shortcut
+when it points to this editor. Repeat with `--backend opengl`.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_editor_debug.py \
+  "$b/judas_editor" "$evidence/debug-vulkan" --backend vulkan
 ```
 
 For a fast check of generated C++ and source diagnostics, run

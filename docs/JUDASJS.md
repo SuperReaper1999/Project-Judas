@@ -51,7 +51,7 @@ not built-in game rules.
   for Play, Run Project and Export. The mixed player uses QuickJS. Neither provides a security sandbox,
   Node, the browser DOM, npm packages, timers or general asynchronous callbacks.
   The internal `__judas` dispatcher is unsupported.
-- Mixed editor breakpoints, stepping, inspection and deliberate VM reload are described
+- Native and mixed editor breakpoints, stepping, inspection and deliberate reload are described
   in [developer tools](SCRIPT_DEBUGGING.md). Source edits do not trigger automatic
   hot reload, and arbitrary closures/native handles are not reloadable save state.
 

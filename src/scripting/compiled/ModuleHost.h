@@ -16,12 +16,17 @@ struct ModuleHost {
     // False means still building. Completion carries either a verified
     // image or a diagnostic. Tool calls outside Play wait for the result.
     virtual bool Poll(const AssetDatabase &, std::string &error, bool wait) = 0;
-    virtual const std::vector<Module> &Registry() const = 0;
+    // Each live world pins the code behind its closures. Publishing a reload
+    // changes which image the next scene acquires, never another live stack.
+    using Pinned = std::shared_ptr<const std::vector<Module>>;
+    Pinned image;
+    const std::vector<Module> &Registry() const { return *image; }
     std::string summary;
     using Lease = std::unique_ptr<ModuleHost>;
     using Loader = Lease (*)(const AssetDatabase &, std::string &error);
     using Progress = std::function<bool(const std::string &)>;
     static inline Loader load = nullptr;
+    static inline Loader prepareReload = nullptr;
     static inline bool nativeDesktop = false;
     static inline thread_local ModuleHost *active = nullptr;
 

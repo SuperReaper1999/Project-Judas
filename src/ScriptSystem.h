@@ -21,7 +21,8 @@ struct ScriptDiagnostic {SceneObjectId entity=0;std::uint64_t slot=0;std::string
 struct ScriptBreakpoint { std::string file; int line=1; bool enabled=true; };
 struct ScriptDebugVariable { std::string name,value; std::vector<ScriptDebugVariable> children; };
 struct ScriptDebugFrame { std::string file,function,source; bool sourceKnown=false; int line=0,column=0; std::vector<ScriptDebugVariable> variables; };
-struct ScriptDebugStop { SceneObjectId entity=0; uint64_t slot=0; std::vector<ScriptDebugFrame> frames; };
+struct ScriptDebugStop { SceneObjectId entity=0; uint64_t slot=0; std::vector<ScriptDebugFrame> frames; std::string exception = {}; };
+enum class ScriptReloadStatus { Pending, Failed, Applied };
 enum class ScriptDebugAction { Continue, Into, Over, Out, Cancel };
 using ScriptDebugHandler=std::function<ScriptDebugAction(const ScriptDebugStop&)>;
 // One main-thread session per world. No backend objects escape this boundary.
@@ -57,12 +58,16 @@ public:
     // not that project-specific asynchronous resources are ready.
     ScriptInstancePhase InspectPhase(SceneObjectId entity, uint64_t slot) const;
     void SetBudget(unsigned interruptPolls);
-    void SetDebugger(ScriptDebugHandler handler);
+    void SetDebugger(ScriptDebugHandler handler, bool breakOnException=false);
     void SetBreakpoints(std::vector<ScriptBreakpoint> points);
     void BreakOnNextInstruction();
     // Invoke only between callbacks, never from a debug handler. Preflight is
     // compile/link only; runtime constructor failures remain isolated diagnostics.
     bool Reload(bool preserveState,std::string& error);
+    // Editor Play can poll a compilation while the old image keeps running.
+    // A rejected build leaves the live instance and its subscriptions intact.
+    ScriptReloadStatus ReloadStep(bool preserveState,std::string& detail,bool wait=false);
+    bool ReloadPending() const;
     bool HasReloaded() const;
     bool CheckSources(std::string& error) const;
     const std::vector<std::string>& ConsoleMessages() const;

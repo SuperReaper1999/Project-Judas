@@ -8,7 +8,7 @@ class EngineHost;
 class RuntimeWorld;
 // Editor-owned tools. No ImGui/SDL dependency in ScriptSystem or exported games.
 struct ScriptTools {
-    bool pendingBreak=false;
+    bool pendingBreak=false,breakOnException=false;
     bool visible=false,enabled=false,preserve=true,reloadRequested=false,stopRequested=false,quitRequested=false,clockReset=false;
     std::string file,sourcePath,status,loadedBytes;
     std::vector<char> edit;
@@ -21,6 +21,8 @@ struct ScriptTools {
     // Empty callbacks retain the standalone fullscreen debugger used by tools/tests.
     std::function<void()> drawStoppedShell;
     std::function<void()> presentStoppedShell;
+    // Qualification can activate the actual stopped-window controls.
+    std::function<void(const ScriptDebugStop&,unsigned)> stoppedFrame;
 
     void Attach(RuntimeWorld&,EngineHost&);
     void Panel(RuntimeWorld*,const AssetDatabase&);
@@ -31,6 +33,6 @@ struct ScriptTools {
 private:
     void Open(const std::string&,const AssetDatabase&);
     void OpenDiagnostic(const ScriptDiagnostic&,const AssetDatabase&);
-    void Source(const AssetDatabase&,int activeLine=0,const std::string* compiled=nullptr);
+    void Source(const AssetDatabase&,int activeLine=0,const std::string* compiled=nullptr, const std::string& stoppedFile={});
     void Variables(const ScriptDebugVariable&);
 };
