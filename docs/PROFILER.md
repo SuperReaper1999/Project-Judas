@@ -22,7 +22,11 @@ JUDAS_PROFILE=1 JUDAS_PROFILE_OUTPUT=/tmp/range-profile.json /path/to/package/ju
 
 The report is written on normal application teardown. No automatic writes into
 project/package assets or protected evidence. `JUDAS_PROFILE_SCRIPTS=0` removes
-per-asset attribution; `JUDAS_PROFILE_SPIKE_MS=40` changes the diagnostic spike
+per-asset attribution and the individual `Script lifecycle callback` timers.
+Script phase totals and callback counters remain available. Set
+`JUDAS_PROFILE_SCRIPTS=1` to see individual dispatches, including lookups
+for slots that have no matching method. Use the same setting on both sides
+of a comparison. `JUDAS_PROFILE_SPIKE_MS=40` changes the diagnostic spike
 threshold. Neither changes the simulation. CPU capture also works without GL.
 
 ## Automatic hitch recording

@@ -100,6 +100,9 @@ def launch(mode, package, output, args):
         profile = json.loads((output / "profile.json").read_text())
         require(profile["capture_enabled"] and profile["frames"], f"{mode} missing profile frames")
         require(profile["limits"]["recorded_scope_depth"] == args.profile_depth, f"{mode} profile depth")
+        require(not any(s["name"] == "Script lifecycle callback" or s["name"].startswith("Script asset: ")
+                        for frame in profile["frames"] for s in frame["scopes"]),
+                f"{mode} per-slot profiling enabled during phase comparison")
         failures = {k: n for k, n in profile["diagnostics"].items() if n}
         require(not failures, f"{mode} incomplete profile {failures}. Try a smaller --profile-depth.")
         print(output.name, "retained", len(profile["frames"]), "profile frames", flush=True)

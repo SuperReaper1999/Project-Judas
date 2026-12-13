@@ -566,8 +566,10 @@ profiler run to attribute CPU work.
 For CPU attribution repeat with `--profile-depth 4 --trials 3` in place
 of `--timing-from 120 --trials 3`. Place the event near the end of the
 route, within the profiler's 120 retained frames. This records a separate
-`profile.json` per launch, without per-script instruction profiling. The
-runner checks the configured depth and rejects dropped or truncated data.
+`profile.json` per launch with both per-asset and per-slot timers disabled.
+An instrumented lookup for every slot can distort comparisons when many
+slots have no matching callback. The runner checks for those timers and
+the configured depth, and rejects dropped or truncated data.
 Align the same fixed step IDs and events before comparing scope durations.
 The main-thread `JavaScript fixedUpdate` scope includes work called through
 engine bindings on both paths. Nested scopes overlap their parents.

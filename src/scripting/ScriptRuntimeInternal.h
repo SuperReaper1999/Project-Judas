@@ -582,8 +582,16 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
             ~CallScope() { --s.invocationDepth; }
         } callScope(*this);
         Invocation invocation(*this, i, std::strcmp(name, "destroy") == 0);
-        JUDAS_PROFILE_SCOPE("Script lifecycle callback");
-        ProfileScope assetScope(AssetLabel(i));
+        // A slot lookup can be a miss. Recording every attempt even with
+        // script attribution disabled distorts comparisons between runtimes
+        // that can prove absence at different points in dispatch.
+        auto &profiler = PerformanceProfiler::Get();
+        std::optional<ProfileScope> lifecycle, assetScope;
+        if (profiler.Active() && profiler.ScriptAttribution()) {
+            static ProfileLabel label("Script lifecycle callback");
+            lifecycle.emplace(label);
+            assetScope.emplace(AssetLabel(i));
+        }
         currentOwner = i.entity;
         currentSlot = i.slot.id;
         polls = 0;
