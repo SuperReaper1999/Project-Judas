@@ -181,6 +181,10 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
 #ifdef JUDAS_COMPILED_OBJECTS
         ctx->host = this;
         ctx->native = Native;
+        ctx->hostRoots = [](void *host, JSContext::StrongRoots &roots) {
+            for (const auto &item : static_cast<Impl *>(host)->instances)
+                roots.mark(item.second.value);
+        };
         plainObjectPrototype = ctx->objectProto;
         plainArrayPrototype = ctx->arrayProto;
         if (!jsonOnly) {

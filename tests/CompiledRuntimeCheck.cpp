@@ -139,6 +139,32 @@ void lifetime() {
         c.collect();
     }
     {
+        // Ordinary sweeps must discover external stack roots left out
+        // of the host hint, including an edge back into a known root.
+        Context c;
+        auto instance=c.make(),other=c.make(),discard=c.make();
+        instance.ptr->store("child",c.make());
+        instance.ptr->parent=instance;
+        other.ptr->items={instance,other};
+        discard.ptr->items={discard,other};
+        WeakObject kept=instance.ptr,stack=other.ptr,dead=discard.ptr;
+        c.host=&instance;
+        c.hostRoots=[](void *host,Context::StrongRoots &roots) {
+            roots.mark(*static_cast<Value *>(host));
+        };
+        discard={};
+        c.collect();
+        VERIFY(dead.expired()&&!kept.expired()&&!stack.expired());
+        VERIFY(same(other.ptr->items[0],instance)&&same(other.ptr->items[1],other));
+        other={};
+        c.collect();
+        VERIFY(stack.expired()&&!kept.expired());
+        instance={};
+        c.collect();
+        VERIFY(kept.expired());
+        std::cout<<"Host and stack roots preserved, detached cycles collected\n";
+    }
+    {
         // The engine can hold a value while the owning context tears down.
         // An expired weak observer must not follow a recycled address.
         Value survivor;

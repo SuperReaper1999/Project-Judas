@@ -268,6 +268,19 @@ struct Context {
     DebugSession *debugger = nullptr; // Only source-host modules emit probes.
     using Native = Value (*)(Context *, Value, int, Value *);
     Native native = nullptr;
+    // Optional positive evidence of reachability. Missing roots are
+    // recovered by counting external owners of the remaining subgraph.
+    struct StrongRoots {
+        std::vector<Object *> work;
+        void mark(const Value &v) { mark(v.ptr.get()); }
+        void mark(Object *o) {
+            if (o&&!o->marked) {
+                o->marked=true;
+                work.push_back(o);
+            }
+        }
+    };
+    void (*hostRoots)(void *,StrongRoots &)=nullptr;
     Value global, standard, objectProto, arrayProto, functionProto, error;
     std::map<std::string, Value> modules;
     std::vector<std::string> atoms{""};

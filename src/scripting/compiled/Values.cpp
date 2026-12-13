@@ -365,28 +365,50 @@ void Context::collect() {
         o->marked=false;
         weak|=bool(o->weak);
     }
-    for (auto *o:objects.live)
-        o->edges([](const V &e){ if (auto *target=e.ptr.get()) ++target->internal; });
+    const auto count=[](const V &e){ if (auto *target=e.ptr.get()) ++target->internal; };
     // Counting and ordinary marking never remove a reference. Pin only
     // the unreachable objects immediately before severing any edges.
     std::vector<ObjectRef> pinned;
     if (weak) {
         // Weak tracing can erase entries while visiting the live graph.
         // Its external-root test discounts one pin on every object.
+        for (auto *o:objects.live) o->edges(count);
         pinned.reserve(before);
         for (auto *o:objects.live) pinned.push_back(ObjectRef::pin(o));
         traceWeak(pinned);
     } else {
-        std::vector<Object*> work;
+        // A large live world usually consists almost entirely of modules
+        // and instances. Trace those first, once. No marked object can
+        // still have an edge to an unmarked object after this traversal.
+        StrongRoots roots;
+        auto &work=roots.work;
         work.reserve(before);
-        const auto mark=[&](Object *o) {
-            if (!o||o->marked) return;
-            o->marked=true;
-            work.push_back(o);
+        roots.mark(global);
+        roots.mark(standard);
+        roots.mark(objectProto);
+        roots.mark(arrayProto);
+        roots.mark(functionProto);
+        roots.mark(error);
+        roots.mark(arrayNext);
+        for (const auto &entry:modules) roots.mark(entry.second);
+        for (const auto &entry:builtins) roots.mark(entry.second);
+        for (const auto &entry:templates) roots.mark(entry.second);
+        if (hostRoots) hostRoots(host,roots);
+        size_t cursor=0;
+        auto trace=[&] {
+            while (cursor<work.size()&&work.size()<before)
+                work[cursor++]->edges([&](const V &e){ roots.mark(e); });
         };
-        for (auto *o:objects.live) if (o->owners.strong>o->internal) mark(o);
-        for (size_t i=0;i<work.size()&&work.size()<before;++i)
-            work[i]->edges([&](const V &e){ mark(e.ptr.get()); });
+        trace();
+        if (work.size()<before) {
+            // A stack local, debugger, or other external handle can own
+            // any remaining object. Count incoming edges within this
+            // closed remainder before deciding that a cycle is garbage.
+            for (auto *o:objects.live) if (!o->marked) o->edges(count);
+            for (auto *o:objects.live) if (!o->marked&&o->owners.strong>o->internal)
+                roots.mark(o);
+            trace();
+        }
         if (work.size()<before) {
             pinned.reserve(before-work.size());
             for (auto *o:objects.live) if (!o->marked) pinned.push_back(ObjectRef::pin(o));
