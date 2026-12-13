@@ -330,6 +330,11 @@ V Context::scope(const V &parent, unsigned size) {
     f.ptr->parent = parent;
     return f;
 }
+V Context::methodScope(const V &parent,const V &home) {
+    auto f=scope(parent,1);
+    f.ptr->items[0]=home;
+    return f;
+}
 V Context::nextIteration(const V &frame) {
     auto next = scope(frame.ptr->parent,0);
     next.ptr->items = frame.ptr->items;
@@ -570,13 +575,18 @@ V Context::finishDerived(Pair result) {
 Target Context::member(const Ref &ref, bool safe) {
     return {get(ref,safe),ref.receiver};
 }
-Target Context::superMember(const V &base, const V &self, const std::string &key) {
-    const auto holder=callable(self)?base:get({base,V("prototype")});
-    for (auto p=holder.ptr;p;p=p->prototype.ptr) if (auto *field=p->own(key)) {
-        auto fn=callable(field->getter)?invoke(field->getter,self,{}):field->value;
-        return {fn,self};
-    }
-    return {get({holder,V(key)}),self};
+Target SuperRef::member(Context &c) const {
+    return {c.get({base,V(key)},false,&self),self};
+}
+V SuperRef::write(Context &c,V value) const {
+    value=canonical(std::move(value));
+    if (!c.set(base,key,value,self)) fail("cannot write property "+key);
+    return value;
+}
+V SuperRef::update(Context &c,double d,bool post) const {
+    auto old=toNumeric(c.primitive(member(c).fn));
+    auto value=write(c,increment(old,d));
+    return post?old:value;
 }
 V Context::caught(const Fault &fault) {
     return fault.category?makeError(fault.category,fault.value):fault.value;

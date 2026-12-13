@@ -97,7 +97,7 @@ struct Object {
     // A tracking view follows changes in the remaining bytes. Keep a
     // fixed view's original bounds so it can become valid again on growth.
     size_t maxByteLength = 0;
-    bool resizable=false, detached=false, immutable=false, tracking=false;
+    bool resizable=false, detached=false, immutable=false, tracking=false, shared=false;
     bool invalidView() const;
     size_t viewLength() const;
     size_t width() const;
@@ -177,6 +177,16 @@ inline void requireObject(const Value &v) {
 }
 struct Ref { Value receiver, key; bool restricted = false; };
 struct Target { Value fn, self; };
+// Preserve the receiver and the prototype chosen before evaluating an
+// assignment's RHS without adding another Value to every ordinary Ref.
+struct SuperRef {
+    Value self;
+    std::string key;
+    Value base;
+    Target member(Context &) const;
+    Value write(Context &,Value) const;
+    Value update(Context &,double,bool) const;
+};
 struct Call { Target target; List args; const char *site = ""; };
 // The lists are borrowed for a single generated full-expression. Braced
 // initialization preserves evaluation order even when an argument calls JS.
@@ -240,6 +250,7 @@ struct Context {
     Value make(Kind k = Kind::Plain);
     Value array(List items = {});
     Value scope(const Value &parent, unsigned size);
+    Value methodScope(const Value &parent,const Value &home);
     Value nextIteration(const Value &frame);
     Value function(Code code, const Value &scope, const std::string &name = {},
                    size_t arity = 0, Flavor flavor = Flavor::Internal);
@@ -269,7 +280,6 @@ struct Context {
     void initializeSuper(Value &receiver,const Call &call);
     Value finishDerived(Pair result);
     Target member(const Ref &, bool safe = false);
-    Target superMember(const Value &base, const Value &self, const std::string &key);
     Value literalIndex(const LiteralIndex &read);
     Value mathCall(const MathCall &call);
     Value globalValue(const std::string &key);

@@ -96,6 +96,19 @@ void Context::installArrays() {
     for (auto key:{"byteLength","maxByteLength","detached","immutable","resizable"})
         define(bp,key,builtin(std::string("ArrayBuffer.get ")+key),'g',false);
 
+    auto shared=add("SharedArrayBuffer");
+    define(shared,species,builtin("collection.species"),'g',false);
+    auto sp=get({shared,V("prototype")});
+    for (auto key:{"slice","grow"})
+        sp.ptr->store(key,builtin(std::string("SharedArrayBuffer.")+key),false);
+    for (auto key:{"byteLength","maxByteLength","growable"})
+        define(sp,key,builtin(std::string("SharedArrayBuffer.get ")+key),'g',false);
+    auto atomic=make();
+    global.ptr->store("Atomics",atomic,false);
+    for (auto key:{"add","and","compareExchange","exchange","isLockFree","load","notify",
+                   "or","pause","store","sub","wait","xor"})
+        atomic.ptr->store(key,builtin(std::string("Atomics.")+key),false);
+
     auto data=get({add("DataView"),V("prototype")});
     auto common=add("TypedArray");
     auto parent=get({common,V("prototype")});
@@ -215,37 +228,43 @@ static V derivedView(Context &c,const V &self,List args,bool output=true) {
 
 constexpr size_t maxBuffer=Context::maxArray*8;
 
-static V bufferMethod(Context &c,const std::string &name,const V &self,const List &args) {
+static V bufferMethod(Context &c,const std::string &method,const V &self,const List &args) {
+    const bool shared=method.rfind("Shared",0)==0;
+    const auto name=shared?method.substr(6):method;
+    const char *type=shared?"SharedArrayBuffer":"ArrayBuffer";
     auto first=arg(args,0),second=arg(args,1);
     if (name=="ArrayBuffer.isView") return V(first.kind(Kind::Typed)||first.kind(Kind::DataView));
     if (name=="ArrayBuffer") {
         auto size=count(c.primitive(first),maxBuffer);
         auto limit=second.ptr?c.get({second,V("maxByteLength")}):V{};
         auto out=c.make(Kind::Buffer);
-        out.ptr->prototype=c.get({c.builtin("ArrayBuffer"),V("prototype")});
+        out.ptr->prototype=c.get({c.builtin(type),V("prototype")});
+        out.ptr->shared=shared;
         auto &b=*out.ptr;
         b.resizable=!limit.none();
         b.maxByteLength=b.resizable?count(c.primitive(limit),maxBuffer):size;
         if (size>b.maxByteLength) fail("buffer exceeds maximum byte length","RangeError");
+        // The engine installs no worker/SAB allocator hooks in the reference runtime.
+        if (shared&&size<b.maxByteLength) fail("growable SharedArrayBuffer requires SAB allocator hooks");
         b.bytes.resize(size);
         return out;
     }
-    if (!self.kind(Kind::Buffer)) fail("invalid buffer receiver");
+    if (!self.kind(Kind::Buffer)||self.ptr->shared!=shared) fail("invalid buffer receiver");
     auto &b=*self.ptr;
     if (name=="ArrayBuffer.get byteLength") return V(double(b.bytes.size()));
     if (name=="ArrayBuffer.get maxByteLength") return V(double(b.resizable?b.maxByteLength:b.bytes.size()));
-    if (name=="ArrayBuffer.get resizable") return V(b.resizable);
+    if (name=="ArrayBuffer.get resizable"||name=="ArrayBuffer.get growable") return V(b.resizable);
     if (name=="ArrayBuffer.get detached") return V(b.detached);
     if (name=="ArrayBuffer.get immutable") return V(b.immutable);
     auto validate=[&](){
         if (b.detached) fail("ArrayBuffer is detached");
         if (b.immutable) fail("ArrayBuffer is immutable");
     };
-    if (name=="ArrayBuffer.resize") {
+    if (name=="ArrayBuffer.resize"||name=="ArrayBuffer.grow") {
         const auto size=count(c.primitive(first),maxBuffer);
         validate();
         if (!b.resizable) fail("ArrayBuffer is not resizable");
-        if (size>b.maxByteLength) fail("invalid array buffer length","RangeError");
+        if (size>b.maxByteLength||(shared&&size<b.bytes.size())) fail("invalid array buffer length","RangeError");
         b.bytes.resize(size);
         return {};
     }
@@ -255,9 +274,9 @@ static V bufferMethod(Context &c,const std::string &name,const V &self,const Lis
         const auto start=offset(c.primitive(first),size,0);
         const auto end=std::max(start,offset(c.primitive(second),size,size));
         const bool immutable=name=="ArrayBuffer.sliceToImmutable";
-        auto ctor=immutable?c.builtin("ArrayBuffer"):species(c,self,"ArrayBuffer");
+        auto ctor=immutable?c.builtin("ArrayBuffer"):species(c,self,type);
         auto out=c.create({{ctor,{}},{V(double(end-start))}});
-        if (!out.kind(Kind::Buffer)||out.ptr==self.ptr||out.ptr->detached||
+        if (!out.kind(Kind::Buffer)||out.ptr->shared!=shared||out.ptr==self.ptr||out.ptr->detached||
             out.ptr->immutable||out.ptr->bytes.size()<end-start) fail("invalid ArrayBuffer species");
         validate();
         const auto bound=std::min(end,b.bytes.size());
@@ -281,6 +300,92 @@ static V bufferMethod(Context &c,const std::string &name,const V &self,const Lis
         return out;
     }
     fail("unknown buffer operation");
+}
+
+// A JudasJS world owns one synchronous script agent. Its buffer storage is
+// never shared with another thread. Coercions can reenter the world, so do
+// them first and validate the view again before the indivisible update.
+// If a worker API is added, this storage and ordinary views will both need
+// cross-agent synchronisation before any buffer may leave its owning world.
+template<class T> static V atomicBits(uint8_t *address,Element element,const std::string &op,
+                                      uint64_t value,uint64_t replacement,const V &stored) {
+    const auto before=load<T>(address);
+    const auto arg=T(value);
+    T after;
+    if (op=="load") return loadElement(address,element);
+    if (op=="add") after=T(before+arg);
+    else if (op=="sub") after=T(before-arg);
+    else if (op=="and") after=T(before&arg);
+    else if (op=="or") after=T(before|arg);
+    else if (op=="xor") after=T(before^arg);
+    else if (op=="compareExchange") after=before==arg?T(replacement):before;
+    else if (op=="exchange"||op=="store") after=arg;
+    else fail("unknown atomic operation");
+    auto result=op=="store"?stored:loadElement(address,element);
+    save(address,after);
+    return result;
+}
+static V atomics(Context &c,const std::string &op,const List &args) {
+    const V first=arg(args,0);
+    if (op=="isLockFree") {
+        const auto size=std::trunc(c.primitive(first).num());
+        return V(size==1||size==2||size==4||size==8);
+    }
+    if (op=="pause") {
+        if (!first.none()&&(first.type!=Tag::Number||!std::isfinite(first.number)||
+                            first.number!=std::trunc(first.number))) fail("not an integral number");
+        return {};
+    }
+    if (!first.kind(Kind::Typed)) fail("expected an integer typed array");
+    const auto &view=*first.ptr;
+    const auto kind=view.element;
+    auto &buffer=*view.backing.ptr;
+    const bool big=bigElement(kind);
+    if (op=="notify"||op=="wait") {
+        if (kind!=Element::I32&&kind!=Element::I64) fail("expected an Int32Array or BigInt64Array");
+        if (op=="wait"&&!buffer.shared) fail("wait requires a shared buffer");
+    } else if (kind==Element::Clamped||kind==Element::Half||kind==Element::Float||kind==Element::Double)
+        fail("expected an integer typed array");
+    if (buffer.detached) fail("ArrayBuffer is detached");
+    const size_t index=count(c.primitive(arg(args,1)),Context::maxArray);
+    auto check=[&] { if (index>=view.viewLength()) fail("out-of-bound access","RangeError"); };
+    check();
+    if (op=="notify") {
+        if (!arg(args,2).none()) (void)c.primitive(args[2]).num();
+        check();
+        return V(0.); // No waiting agents in this execution model.
+    }
+    V stored;
+    auto convert=[&](const V &v)->uint64_t {
+        auto x=c.primitive(v);
+        if (big) {
+            if (x.type==Tag::String) x=bigint(x.text);
+            if (x.type==Tag::Boolean) x=bigint(x.truth()?"1":"0");
+            if (x.type!=Tag::Integer) fail("expected a BigInt");
+            stored=x;
+            return integerBits(x);
+        }
+        const double n=std::trunc(x.num());
+        stored=V(n==0||std::isnan(n)?0.:n);
+        return uint32(n);
+    };
+    const uint64_t value=op=="load"?0:convert(arg(args,2));
+    if (op=="wait") {
+        (void)c.primitive(arg(args,3)).num();
+        fail("cannot block in this thread");
+    }
+    const uint64_t replacement=op=="compareExchange"?convert(arg(args,3)):0;
+    check();
+    if (op!="load"&&buffer.immutable) fail("ArrayBuffer is immutable");
+    const size_t width=view.width();
+    auto *address=buffer.bytes.data()+view.offset+index*width;
+    switch (width) {
+    case 1: return atomicBits<uint8_t>(address,kind,op,value,replacement,stored);
+    case 2: return atomicBits<uint16_t>(address,kind,op,value,replacement,stored);
+    case 4: return atomicBits<uint32_t>(address,kind,op,value,replacement,stored);
+    case 8: return atomicBits<uint64_t>(address,kind,op,value,replacement,stored);
+    }
+    throw Limit("invalid atomic width");
 }
 
 static V accessView(Context &c,const std::string &name,const V &self,const List &args) {
@@ -318,7 +423,9 @@ static V accessView(Context &c,const std::string &name,const V &self,const List 
 
 V Context::typed(const std::string &name,const V &self,const List &a) {
     auto first=arg(a,0),second=arg(a,1),third=arg(a,2);
-    if (name.rfind("ArrayBuffer",0)==0) return bufferMethod(*this,name,self,a);
+    if (name.rfind("Atomics.",0)==0) return atomics(*this,name.substr(8),a);
+    if (name.rfind("ArrayBuffer",0)==0||name.rfind("SharedArrayBuffer",0)==0)
+        return bufferMethod(*this,name,self,a);
     if (name=="DataView") {
         if (!first.kind(Kind::Buffer)) fail("DataView requires an ArrayBuffer");
         auto out=make(Kind::DataView);

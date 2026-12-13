@@ -104,8 +104,8 @@ void Context::install() {
         v.ptr->store(tagKey,V(key),false);
         v.ptr->own(tagKey)->writable=false;
     };
-    for (const auto key:{"Math","Reflect","JSON"}) tag(globalValue(key),key);
-    for (const auto key:{"BigInt","Symbol","ArrayBuffer","DataView"})
+    for (const auto key:{"Math","Reflect","JSON","Atomics"}) tag(globalValue(key),key);
+    for (const auto key:{"BigInt","Symbol","ArrayBuffer","SharedArrayBuffer","DataView"})
         tag(get({globalValue(key),V("prototype")}),key);
     standard=buildStandardLibrary(*this,{},{},{});
     // Keep lowering helpers private. Only public constructors enter the
@@ -201,7 +201,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         return result;
     }
     const auto family=std::string_view(name).substr(0,name.find('.'));
-    if (family=="typed"||family=="ArrayBuffer"||family=="DataView"||
+    if (family=="typed"||family=="ArrayBuffer"||family=="SharedArrayBuffer"||family=="Atomics"||family=="DataView"||
         (family.size()>5&&family.substr(family.size()-5)=="Array")) {
         if (family.size()==name.size()&&newTarget().none()) fail(name+" requires new");
         auto result=typed(name,self,a);

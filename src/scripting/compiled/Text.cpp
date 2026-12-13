@@ -95,7 +95,7 @@ V Context::textMethod(const std::string &name, const V &self, const List &args) 
     }
     if (name == "string.startsWith" || name == "string.endsWith" || name == "string.includes" ||
         name == "string.indexOf" || name == "string.lastIndexOf") {
-        if (first.kind(Kind::RegExp)&&(name=="string.includes"||name=="string.startsWith"||name=="string.endsWith"))
+        if ((name=="string.includes"||name=="string.startsWith"||name=="string.endsWith")&&isRegex(*this,first))
             fail("expected a string instead of a regular expression");
         auto needle = utf16(textOf(first));
         bool last = name == "string.lastIndexOf";

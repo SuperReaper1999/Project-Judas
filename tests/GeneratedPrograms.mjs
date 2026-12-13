@@ -1,7 +1,7 @@
 // Small finite programs, not generated expected answers. Each recipe uses
 // fresh deterministic choices so a seed and index reproduce one module
 // without running any of the preceding cases.
-export function program(seed,index) {
+export function program(seed,index,suite='core') {
     let state=(seed+Math.imul(index+1,0x9e3779b9))>>>0;
     const next=()=>{
         state=(Math.imul(state,1664525)+1013904223)>>>0;
@@ -38,9 +38,28 @@ export function program(seed,index) {
         proxy:()=>`const log=[];const a={x:${k},get y(){return this.x+${n};}};const p=new Proxy(a,{get(t,k,r){log.push(k);return Reflect.get(t,k,r);},set(t,k,v,r){log.push(k);return Reflect.set(t,k,v,r);}});p.x+=${value()};return [p.y,a.x,log,Object.keys(p)];`,
         regexp:()=>`const s=${word()}+${word()};const r=/${pick(['a+','(.)','[0-9]','(?:)','(b)?c','^.|.$','a|b'])}/${pick(['g','gi','gu','i','u'])};return [s.replace(r,'[$&]'),r.lastIndex,s.split(r,${n}),r.test(s),r.lastIndex];`
     };
+    const interactions={
+        reentry:()=>`const a=[${elements()}];let calls=0;const x={valueOf(){calls++;a.length=${n-1};return ${k};}};const b=a.${pick(['copyWithin','slice','splice','fill','with','at','includes','toSpliced'])}(x,${n},${small()});return [b,a,calls,Object.keys(a)];`,
+        species:()=>`let trace=[];class A extends Array {static get [Symbol.species](){trace.push(${k});return ${pick(['Array','null','A'])};}}const a=new A(${k},${n},${small()});delete a[${next()%3}];const b=a.${pick(['slice','concat','map','flat','filter','flatMap'])}(${pick(['x=>x+1','v=>v>0','x=>[x]','1'])});return [b,b instanceof A,Object.keys(b),trace];`,
+        iterators:()=>`let log=[];function* values(){try {yield ${value()};yield ${k};return ${n};}finally{log.push(${small()});}}const a=values();const b=a.next();const c=a.${pick(['next','return'])}(${value()});const d=a.next();return [b,c,d,log];`,
+        proxyKeys:()=>`let log=[];const s=Symbol("key");const a={b:${k},[s]:${n},[${n}]:${value()},a:${value()}};const p=new Proxy(a,{ownKeys(t){return Reflect.ownKeys(t).reverse();},get(t,key,r){log.push(String(key));return Reflect.get(t,key,r);}});const b=${pick(['{...p}','Object.entries(p)','Object.keys(p)','Object.assign({},p)','JSON.stringify(p)'])};return [b,log,Reflect.ownKeys(p).map(String)];`,
+        proxyCalls:()=>`function C(x){this.n=x;return x+${n};}const p=new Proxy(C,{apply(f,a,v){return Reflect.apply(f,a,v);},construct(f,a,r){return Reflect.construct(f,[a[0]+(${k})],r);}});const b={},a=new p(${small()});return [a.n,p.call(b,${value()}),b.n,a instanceof C,a instanceof p];`,
+        nestedFinally:()=>`let log=[];function act(x){try{try{if(x<0)throw x;return x+${n};}finally{log.push(x);}}catch(e){return e+${small()};}finally{log.push(${k});}}return [act(${small()}),act(${k}),log];`,
+        computed:()=>`const s=Symbol(),key=${word()},a={[key]:${value()},[s]:${k},x:${n}};const {[key]:v,...b}=a;return [v,b,Object.hasOwn(b,s),b[s],Object.keys(a)];`,
+        extend:()=>`class A { #x=${k}; get x(){return this.#x;} set x(x){this.#x=x;} }class B extends A {go(n){super.x=super.x+n;return ()=>super.x+${n};}}let b=new B();const f=b.go(${small()});return [f(),b.go(${k})(),f(),b.x];`,
+        views:()=>`const b=new ArrayBuffer(8,{maxByteLength:32});const a=new Uint16Array(b,2);a.set([${k},${n},${small()}]);const before=a.slice();b.resize(${8+next()%24});a[${next()%6}]=${small()};return [b.byteLength,a.length,[...before],[...a],b.slice(${k},${n}).byteLength];`,
+        atomic:()=>`const a=new ${pick(['Int8','Int16','Int32','Uint8','Uint16','Uint32'])}Array(new SharedArrayBuffer(16));const x=Atomics.store(a,0,${real()});const y=Atomics.${pick(['exchange','compareExchange','add','sub','or','xor','and'])}(a,0,${value()},${small()});return [x,y,Atomics.load(a,0),[...a]];`,
+        atomicBig:()=>`const a=new ${pick(['BigInt64','BigUint64'])}Array(1);Atomics.store(a,0,BigInt(${k})<<BigInt(${next()%72}));const x=Atomics.${pick(['exchange','compareExchange','add','sub','or','xor','and'])}(a,0,BigInt(${small()}),2n);return [x,a[0]].map(String);`,
+        escaped:()=>`const x=${word()}+${word()}+${pick(['"/"','"-"','"\\t"','"0"','"?$"'])};const y=RegExp.escape(x);const r=new RegExp(y,"${pick(['gu','g','gv'])}");return [y,r.test(x),r.lastIndex,x.replace(r,"#")];`,
+        regexCalls:()=>`const s=${word()}+${word()};const re=/${pick(['.','(.)','a|b','[0-9]+','(?:)'])}/${pick(['gu','g','gi','gv'])};const log=[];re.lastIndex=${n};const b=s.replace(re,(v,...args)=>{log.push(args[args.length-2]);return v+${n};});return [b,log,re.lastIndex,[...s.matchAll(re)].map(x=>x.index)];`,
+        regexCustom:()=>`const log=[];class R extends RegExp { exec(s){log.push(this.lastIndex);return super.exec(s);} }const r=new R(${pick(['"."','"[a-z]"','"a+"','"(?:)"'])},"${pick(['gi','gu','g'])}");const a=${word()}+${word()};const b=a.${pick(['match','search','split','replace'])}(r,${n});return [log,b,r.lastIndex];`,
+        methodLookup:()=>`let log=[];const a={x:${k},get f(){log.push(1);return function(x){return x+this.x;};}};const b={x:${small()},f(x){return x%${n};}};let p=a;const first=p.f((p=b,${n}));return [first,p.f(${k}),log];`,
+        mutation:()=>`let calls=[];const a=[${k},${n},${small()}];const b=a.${pick(['map','filter','every','some','find','flatMap'])}((v,i)=>{calls.push(i);if(i===0)Object.defineProperty(a,"${1+next()%2}",{get(){calls.push(${k});return ${value()};}});return v+${small()};});return [calls,b];`
+    };
     // Retain the first 16-family campaign's seed/index correspondence.
-    const family=Object.keys(recipes)[index%Object.keys(recipes).length];
-    const body=recipes[family]();
+    const cases=suite==='interactions'?interactions:recipes;
+    const family=Object.keys(cases)[index%Object.keys(cases).length];
+    const body=cases[family]();
     return {index,family,source:wrap(body)};
 }
 

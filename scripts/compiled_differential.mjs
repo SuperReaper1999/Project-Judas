@@ -14,12 +14,15 @@ import {program,wrap} from '../tests/GeneratedPrograms.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url)),ts=loadTypeScript();
 const {values:options,positionals}=parseArgs({allowPositionals:true,options:{
+    suite:{type:'string',default:'core'},
     seed:{type:'string',default:'43439'},start:{type:'string',default:'0'},count:{type:'string',default:'2048'},
     batch:{type:'string',default:'64'},shrink:{type:'string',default:'3'},report:{type:'string'},
     replay:{type:'string'},'self-test':{type:'boolean'}
 }});
 if (positionals.length!==1)
-    throw Error('Usage: node scripts/compiled_differential.mjs <judas_compiled_check> [--seed N --start N --count N --batch N --shrink N --report file --replay case.js --self-test]');
+    throw Error('Usage: node scripts/compiled_differential.mjs <judas_compiled_check> [--suite core|interactions --seed N --start N --count N --batch N --shrink N --report file --replay case.js --self-test]');
+const {suite}=options;
+if (!['core','interactions'].includes(suite)) throw Error('unknown --suite');
 const check=fs.realpathSync(positionals[0]);
 const compiler=process.env.CXX||'c++';
 function number(key,min,max) {
@@ -173,7 +176,7 @@ function isolate(cases,error) {
 }
 
 function run() {
-    const record={seed,start,count,batch,check:digest(fs.readFileSync(check)),
+    const record={suite,seed,start,count,batch,check:digest(fs.readFileSync(check)),
         compiler:execFileSync(compiler,['--version'],{encoding:'utf8'}).split('\n')[0],
         generator:digest(fs.readFileSync(path.join(root,'tests/GeneratedPrograms.mjs'))),
         families:{},exceptions:{},completed:0,unique:0,failures:[],reduced:0};
@@ -207,7 +210,7 @@ function run() {
     }
     for (let i=0;i<count;i+=batch) {
         const tests=Array.from({length:Math.min(count-i,batch)},(_,j)=>replay!==undefined?
-            {index:start,family:'replay',source:replay}:program(seed,start+i+j));
+            {index:start,family:'replay',source:replay}:program(seed,start+i+j,suite));
         for (const test of tests) {
             sources.add(digest(test.source));
             record.families[test.family]=(record.families[test.family]||0)+1;
@@ -218,7 +221,7 @@ function run() {
             record.interrupted=isolate(tests,error);
             save();
             if (record.interrupted.isolated)
-                console.error('INTERRUPTED seed',seed,'index',record.interrupted.isolated.index,
+                console.error('INTERRUPTED suite',suite,'seed',seed,'index',record.interrupted.isolated.index,
                     record.interrupted.isolated.source);
             throw error;
         }
@@ -232,7 +235,7 @@ function run() {
         failure.reduced=reduce(failure);
         if (failure.reduced.source.length<failure.source.length) ++record.reduced;
         save();
-        console.error('MISMATCH seed',seed,'index',failure.index,failure.family,
+        console.error('MISMATCH suite',suite,'seed',seed,'index',failure.index,failure.family,
             'QuickJS',failure.reduced.reference,'native',failure.reduced.native,'\n'+failure.reduced.source);
     }
     save();

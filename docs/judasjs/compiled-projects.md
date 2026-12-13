@@ -177,6 +177,10 @@ constructors, bound calls, class expressions, computed fields, static blocks
 and derived initialization share the same call machinery. In a derived
 constructor, a replacement object from `super()` receives the derived fields.
 A script that reads `this` before calling `super()` gets a reference error.
+Class and object methods resolve `super.x` against the current prototype of
+the object that defined the method. Inherited reads, writes and calls pass
+the actual receiver to getters, setters and proxy traps. Arrows within the
+method keep the same receiver and home object.
 
 For project functions, methods and classes, `Function.prototype.toString`
 reads the original code from the module bytes already embedded for package
@@ -288,6 +292,16 @@ select their slice, subarray, map and filter result constructors with
 `Symbol.species`. The compiled limits are 8 MiB per buffer and 1,048,576
 elements per typed view.
 
+A `SharedArrayBuffer` has fixed storage in Judas. Setting `maxByteLength`
+above its initial length raises a `TypeError`, just as it does in the
+engine's QuickJS host without a worker allocator. Use a resizable
+`ArrayBuffer` for tracking views that need to grow. `Atomics` operations
+accept integer typed arrays and perform input conversions before committing
+a change. Each world has a single synchronous script agent. Buffers stay
+in that world. There are no workers or inter-thread transfers, `notify` has
+no waiters to wake and `wait` raises a `TypeError` on the game thread.
+The same size limits apply to shared and ordinary buffers.
+
 For hex and Base64 payloads, use `Uint8Array.fromHex`, `fromBase64`,
 `toHex` and `toBase64`. The in-place `setFromHex` and `setFromBase64`
 return the number of characters read and bytes written. The Base64
@@ -320,11 +334,18 @@ names and `super` inside a generator currently produce a source diagnostic.
 
 Regular expressions support literals, runtime construction, `exec`, `test`,
 `matchAll`, replacement callbacks and named captures with index pairs.
-The `d g i m s u y` flags are available. Without `u`, matching advances
-by UTF-16 unit. Global match iterators have independent cursors.
-The ICU matcher has time, stack and 2,048-unit pattern limits. It does
-not implement the full ECMAScript pattern grammar. In particular, avoid
-Unicode set mode, forward named references and unbounded lookbehind.
+Use `RegExp.escape(text)` to match a string literally. String operations
+respect the pattern's `Symbol.match`, `Symbol.matchAll`, `Symbol.search`,
+`Symbol.split` and `Symbol.replace` methods. The built-in methods observe
+custom `exec` and species constructors. Use `compile` carefully, since it
+replaces the pattern and resets the cursor of the existing object.
+
+The `d g i m s u v y` flags are available. Unicode modes `u` and `v` are
+mutually exclusive. Without either flag, matching advances by UTF-16
+unit. Match iterators have independent cursors. The ICU matcher has time,
+stack and 2,048-unit pattern limits. It supports a subset of ECMAScript
+patterns, including character-set intersection and subtraction in `v` mode.
+Avoid Unicode string sets, forward named references and unbounded lookbehind.
 
 Unsupported constructs include async functions and dynamic code
 evaluation. Regular expressions, numeric conversions and built-in methods
@@ -391,12 +412,16 @@ through the exported player below.
 python3 tools/workspace_storage.py run -- cmake --build "$b" --target judas_compiled_check -j2
 python3 tools/workspace_storage.py run -- "$b/judas_compiled_check"
 python3 tools/workspace_storage.py run -- python3 scripts/compiled_standard_library.py \
-  "$b/judas_compiled_check" --report "$b/standard-library.json"
+  "$b/judas_compiled_check" --require-synchronous --report "$b/standard-library.json"
 ```
 
 The report compares names, value kinds, property flags and declared parameter
 counts for shared built-ins. It lists missing entries separately, including
-features outside the engine's synchronous script contract. An inherited
+features outside the engine's synchronous script contract. CI uses
+`--require-synchronous` to fail if a compiled entry goes missing. The only
+deferred entries are `eval`, `queueMicrotask`, `Array.fromAsync`,
+`Promise`, `AsyncDisposableStack` and `FinalizationRegistry` with their
+members. The report always lists actual gaps, including these. An inherited
 method can appear on several types. Counts describe this reflection check
 only. They do not measure behavioral coverage.
 
@@ -414,8 +439,12 @@ python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs
   --report "$evidence/generated.json"
 ```
 
-Use `--start INDEX --count 1` with the same seed to replay one input. A failure
-record contains both outputs and the exact source. By default, up to three
+The default `--suite core` preserves the original seed sequence. Add
+`--suite interactions` to combine coercion and mutation, custom receivers,
+subclasses, iterators, replacement callbacks, buffer growth and integer
+operations. Use `--start INDEX --count 1` with the same suite and seed to
+replay one input. A failure record contains both outputs and the exact
+source. By default, up to three
 differences also get smaller reproductions. Pass `--shrink N` to adjust that
 limit. To rerun a saved case, write its `source` or `reduced.source` to a
 trusted file and use `--replay file.js`. Exit 1 indicates differing outputs.

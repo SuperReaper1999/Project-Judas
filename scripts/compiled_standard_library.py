@@ -33,10 +33,20 @@ def compare(data):
                 differences=differences)
 
 
+def deferred(key):
+    """APIs requiring dynamic evaluation, a job queue or GC callbacks."""
+    if key in ('eval', 'queueMicrotask', 'Array.fromAsync'):
+        return True
+    return any(key == root or key.startswith((root + '.', root + '['))
+               for root in ('Promise', 'AsyncDisposableStack', 'FinalizationRegistry'))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('check', type=Path, help='judas_compiled_check executable')
     parser.add_argument('--report', type=Path, help='save machine-readable gaps and descriptor differences')
+    parser.add_argument('--require-synchronous', action='store_true',
+                        help='fail on missing entries outside the documented deferred APIs')
     args = parser.parse_args()
     output = subprocess.check_output([args.check.resolve(), '--surface'], timeout=60)
     report = compare(json.loads(output))
@@ -50,6 +60,11 @@ def main():
     for key, diff in report['differences'].items():
         print(f'FAIL {key} [QuickJS, compiled] {diff}')
         failures += 1
+    if args.require_synchronous:
+        for key in report['reference_only']:
+            if not deferred(key):
+                print(f'FAIL missing compiled library entry {key}')
+                failures += 1
     if failures:
         raise SystemExit(f'{failures} mismatched library entries')
     print('PASS shared kinds, property flags, function names and parameter counts')

@@ -1,7 +1,7 @@
 // A declaration, parameter, loop binding or assignment pattern all unpack
 // in source order. Arrays consume an iterator (including holes). Object
 // rest excludes already visited keys without reading those getters twice.
-export function patterns({ts,check,temp,lookup,expr,property,ref}) {
+export function patterns({ts,check,temp,lookup,expr,property,ref,referenceType,store}) {
     function assign(pattern,value,declare) {
         const out=[];
         function save(code) {
@@ -18,7 +18,7 @@ export function patterns({ts,check,temp,lookup,expr,property,ref}) {
             let target;
             if (!array&&!object&&!ts.isIdentifier(node)) {
                 check(node,!declare&&!node.questionDotToken,'invalid assignment pattern');
-                target=temp('Ref');
+                target=temp(referenceType(node));
                 out.push(target+'='+ref(node,true));
             }
             if (initializer) {
@@ -26,7 +26,7 @@ export function patterns({ts,check,temp,lookup,expr,property,ref}) {
                 source='('+fetched+'.none()?'+expr(initializer)+':'+fetched+')';
             }
             if (!array&&!object) {
-                out.push(target?'c.put({'+target+','+source+'})':
+                out.push(target?store(node,target,source):
                     lookup(node,node.text,!declare,declare)+'=canonical('+source+')');
                 return;
             }

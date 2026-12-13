@@ -18,7 +18,7 @@ const api=new Set(JSON.parse(read(path.join(root,'docs/judasjs/api-inventory.jso
 const globals=new Set(['DisposableStack','AggregateError','SuppressedError','DOMException','Iterator','WeakMap','WeakSet','WeakRef','Proxy','RegExp','atob','btoa','escape','unescape','encodeURI','decodeURI','encodeURIComponent','decodeURIComponent','Symbol','parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
     'SyntaxError','EvalError','URIError','InternalError','Function','Reflect',
     'TypeError','Int32Array','Set','Map','BigInt','console','Float64Array','Float32Array','Float16Array','BigInt64Array',
-    'BigUint64Array','Uint8ClampedArray','Int8Array','Uint8Array','Int16Array','Uint16Array','Uint32Array','ArrayBuffer','DataView']);
+    'BigUint64Array','Uint8ClampedArray','Int8Array','Uint8Array','Int16Array','Uint16Array','Uint32Array','ArrayBuffer','SharedArrayBuffer','Atomics','DataView']);
 const operators=new Map(Object.entries({'+':'Add','-':'Sub','*':'Mul','/':'Div','%':'Mod','**':'Pow','<':'Less',
     '<=':'Le','>':'Greater','>=':'Ge','===':'Strict','==':'Loose','!=':'Ne','!==':'StrictNe','>>>':'UShr',
     '<<':'Shl','>>':'Shr','^':'Xor','&':'BitAnd','|':'BitOr','instanceof':'Instance','in':'In'}));
@@ -148,7 +148,7 @@ function emitModule(record,prefix) {
         const local=new Map(outer?.vars), own=new Set();
         const temps=[];
         let count=0, hasFinally=false;
-        const env={depth,vars:local,base:opts.base??outer?.base};
+        const env={depth,vars:local,home:arrow?outer?.home:opts.home};
         function temp(type='V') {
             const key=name();
             temps.push('[[maybe_unused]] '+type+' '+key+'{};');
@@ -202,6 +202,10 @@ function emitModule(record,prefix) {
             return string(n.text);
         }
         function ref(n,writing=false) {
+            if (superAccess(n)) {
+                check(n,writing,'cannot delete a super property');
+                return superRef(n);
+            }
             check(n,ts.isElementAccessExpression(n)||ts.isPropertyAccessExpression(n),'expected property reference');
             if (ts.isPropertyAccessExpression(n)&&ts.isPrivateIdentifier(n.name))
                 return 'Ref{'+expr(n.expression)+','+lookup(n.name)+',true}';
@@ -252,7 +256,17 @@ function emitModule(record,prefix) {
             const display=member?string(prefix)+'+computedName(c,'+(savedKey??property(n.name))+')':
                 string(prefix+inferredName(n));
             const metadata=definition(n);
-            const build='c.function('+fn(n,env,options)+',frame,'+display+','+
+            let scope='frame', outerEnv=env;
+            if (options.literalHome&&usesLocal(n,m=>m.kind===K.SuperKeyword)) {
+                // Each evaluation of an object literal has its own home, even
+                // when an extracted method outlives the surrounding loop.
+                const vars=new Map(local);
+                vars.set('<home>',{depth:depth+1,index:0,constant:true});
+                outerEnv={depth:depth+1,vars};
+                scope='c.methodScope(frame,'+options.literalHome+')';
+                options={home:{key:'<home>'}};
+            }
+            const build='c.function('+fn(n,outerEnv,options)+','+scope+','+display+','+
                 parameterCount(n)+',Flavor::'+kind+')';
             return metadata?'withSource('+build+','+metadata+')':build;
         }
@@ -261,11 +275,17 @@ function emitModule(record,prefix) {
         const finish=value=>derived?'c.finishDerived({'+value+','+receiver()+'})':value;
         const superAccess=n=>(ts.isPropertyAccessExpression(n)||ts.isElementAccessExpression(n))&&
             n.expression.kind===K.SuperKeyword;
-        function superMember(n) {
-            check(n,env.base,'unexpected super');
+        function superRef(n) {
+            check(n,env.home,'unexpected super');
+            check(n,!n.name||!ts.isPrivateIdentifier(n.name),'invalid private super access');
             const key=n.name?string(n.name.text):'c.keyOf('+expr(n.argumentExpression)+')';
-            return 'c.superMember('+lookup(n,env.base)+','+lookup(n,'<this>')+','+key+')';
+            let home=lookup(n,env.home.key);
+            if (env.home.instance) home='c.get({'+home+',V("prototype")})';
+            return 'SuperRef{'+lookup(n,'<this>')+','+key+',c.prototypeOf('+home+')}';
         }
+        const superMember=n=>superRef(n)+'.member(c)';
+        const referenceType=n=>superAccess(n)?'SuperRef':'Ref';
+        const store=(n,handle,value)=>superAccess(n)?handle+'.write(c,'+value+')':'c.put({'+handle+','+value+'})';
         function invoke(n,construct) {
             const site=location(construct?n.expression.getStart():n.arguments.pos,n.getSourceFile());
             const e=n.expression;
@@ -276,7 +296,7 @@ function emitModule(record,prefix) {
             let target;
             if (e.kind===K.SuperKeyword) {
                 check(n,derived,'super() requires a derived constructor');
-                const value=receiver(), base=lookup(n,env.base);
+                const value=receiver(), base=lookup(n,opts.base);
                 const init=opts.initializeAfterSuper?opts.initializeAfterSuper+'(c,parent,'+value+',{}),':'';
                 return '(c.initializeSuper('+value+',{{'+base+',self},'+actual+'}),'+init+value+')';
             }
@@ -310,11 +330,12 @@ function emitModule(record,prefix) {
                     return assign(left,right,false);
                 check(n,!left.questionDotToken,'invalid optional assignment');
                 const direct=ts.isIdentifier(left);
-                const handle=direct?'':temp('Ref');
-                const slot=direct?lookup(left,left.text,true):'c.get('+handle+')';
+                const handle=direct?'':temp(referenceType(left));
+                const slot=direct?lookup(left,left.text,true):superAccess(left)?
+                    handle+'.member(c).fn':'c.get('+handle+')';
                 let value=right;
                 if (op!=='='&&!['??=','||=','&&='].includes(op)) value=operation(op.slice(0,-1),slot,right);
-                let write=direct?'('+slot+'=canonical('+value+'))':'c.put({'+handle+','+value+'})';
+                let write=direct?'('+slot+'=canonical('+value+'))':store(left,handle,value);
                 if (['??=','||=','&&='].includes(op)) write=operation(op.slice(0,-1),slot,write);
                 return direct?write:'('+handle+'='+ref(left,true)+','+write+')';
             }
@@ -366,9 +387,10 @@ function emitModule(record,prefix) {
             if (n.kind===K.RegularExpressionLiteral) {
                 const text=n.getText(), end=text.lastIndexOf('/');
                 const pattern=text.slice(1,end), flags=text.slice(end+1);
-                check(n,/^[dgimsuy]*$/.test(flags)&&pattern.length<=2048,'unsupported regular expression flags or length');
+                check(n,/^[dgimsuvy]*$/.test(flags)&&pattern.length<=2048,'unsupported regular expression flags or length');
                 try { new RegExp(pattern,flags); } catch { check(n,false,'invalid regular expression'); }
                 check(n,!/\\[AGKQRXZEz]/.test(pattern),'unsupported regular expression escape');
+                check(n,!flags.includes('v')||!/\\q\{/.test(pattern),'Unicode string sets are unsupported');
                 const args=string(pattern)+','+string([...flags].sort().join(''));
                 regexPrograms.add('c.prepareRegex('+args+');');
                 return 'c.regex('+args+')';
@@ -397,6 +419,7 @@ function emitModule(record,prefix) {
                 const op=n.operator;
                 if (op===K.PlusPlusToken||op===K.MinusMinusToken) {
                     const step=op===K.PlusPlusToken?1:-1,post=ts.isPostfixUnaryExpression(n);
+                    if (superAccess(n.operand)) return superRef(n.operand)+'.update(c,'+step+','+post+')';
                     if (!ts.isIdentifier(n.operand)) return 'c.update('+ref(n.operand,true)+','+step+','+post+')';
                     const target=lookup(n.operand,n.operand.text,true),old=temp();
                     return '('+old+'=toNumeric(c.primitive('+target+')),'+target+'=increment('+old+','+step+'),'+(post?old:target)+')';
@@ -452,7 +475,7 @@ function emitModule(record,prefix) {
                     else {
                         check(p,ts.isMethodDeclaration(p)||ts.isGetAccessor(p)||ts.isSetAccessor(p),'unsupported object member');
                         mode=ts.isGetAccessor(p)?'g':ts.isSetAccessor(p)?'s':'v';
-                        v=functionValue(p,{},key);
+                        v=functionValue(p,{literalHome:obj},key);
                     }
                     operations.push('c.define('+obj+','+key+','+v+",'"+mode+"')");
                 }
@@ -461,7 +484,7 @@ function emitModule(record,prefix) {
             check(n,false,'unsupported expression '+K[n.kind]);
         }
 
-        const {bind,assign}=patterns({ts,check,temp,lookup,expr,property,ref});
+        const {bind,assign}=patterns({ts,check,temp,lookup,expr,property,ref,referenceType,store});
         const blockScoped=list=>list.flags&ts.NodeFlags.BlockScoped;
         const using=list=>!!(list?.flags&ts.NodeFlags.Using);
         let resources;
@@ -538,7 +561,12 @@ function emitModule(record,prefix) {
                 out+=lookup(s,parentKey)+'=canonical('+expr(base)+');\n';
             }
             const parent=base?lookup(s,parentKey):'V{}';
-            const options={base:parentKey};
+            // A parameter or local can hide the class name. The method
+            // still refers to the class that originally defined it.
+            const homeKey='<'+name()+'>';
+            declare(s,homeKey,true);
+            const options={base:parentKey,home:{key:homeKey,instance:true}};
+            const statics={base:parentKey,home:{key:homeKey}};
             // Private names and computed keys are per class evaluation.
             // Capture them once before running any static field initializer.
             for (const m of s.members) {
@@ -555,7 +583,7 @@ function emitModule(record,prefix) {
             const initializer=wantStatic=>{
                 const list=s.members.filter(field=>ts.isClassStaticBlockDeclaration(field)?wantStatic:
                     ts.isPropertyDeclaration(field)&&!!has(field,K.StaticKeyword)===wantStatic);
-                return list.length?fn(s,env,{initialize:list,...options}):'';
+                return list.length?fn(s,env,{initialize:list,...(wantStatic?statics:options)}):'';
             };
             const instanceInit=initializer(false), classInit=initializer(true);
             let construct;
@@ -569,6 +597,7 @@ function emitModule(record,prefix) {
                     (instanceInit?instanceInit+'(c,parent,receiver,{});':'')+'return receiver; }');
             }
             out+=target+'=c.klass('+construct+',frame,'+parent+','+string(inferredName(s))+','+parameterCount(ctor)+');\n';
+            out+=lookup(s,homeKey)+'='+target+';\n';
             const metadata=definition(s);
             if (metadata) out+=target+'.ptr->source=&'+metadata+';\n';
             for (const m of s.members) {
@@ -576,7 +605,7 @@ function emitModule(record,prefix) {
                 check(m,ts.isMethodDeclaration(m)||ts.isGetAccessor(m)||ts.isSetAccessor(m),'unsupported class member');
                 const mode=ts.isGetAccessor(m)?'g':ts.isSetAccessor(m)?'s':'v';
                 const obj=has(m,K.StaticKeyword)?target:'c.get({'+target+',V("prototype")})';
-                out+='c.define('+obj+','+property(m.name)+','+functionValue(m,options)+
+                out+='c.define('+obj+','+property(m.name)+','+functionValue(m,has(m,K.StaticKeyword)?statics:options)+
                     ",'"+mode+"',false,"+ts.isPrivateIdentifier(m.name)+");\n";
             }
             if (classInit) out+=classInit+'(c,frame,'+target+',{});\n';
@@ -711,7 +740,7 @@ function emitModule(record,prefix) {
             if (opts.initialize) {
                 for (const field of opts.initialize) {
                     if (ts.isClassStaticBlockDeclaration(field)) {
-                        body+=fn(field,env,{base:opts.base})+'(c,frame,self,{});\n';
+                        body+=fn(field,env,{home:opts.home})+'(c,frame,self,{});\n';
                         continue;
                     }
                     body+=probe(field)+'c.define(self,'+property(field.name)+','+(field.initializer?expr(field.initializer):'V{}')+

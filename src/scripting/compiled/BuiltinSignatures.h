@@ -17,6 +17,15 @@ inline Signature signature(const std::string &dispatch) {
     std::string_view key=dispatch;
     if (key=="AggregateError"||key=="Error.captureStackTrace") return {std::string(key=="AggregateError"?"AggregateError":"captureStackTrace"),2};
     if (key=="Proxy"||key=="Proxy.revocable") return {key=="Proxy"?"Proxy":"revocable",2};
+    if (key=="regex.compile") return {"compile",2};
+    if (key=="regex.match"||key=="regex.matchAll"||key=="regex.search"||
+        key=="regex.split"||key=="regex.replace")
+        return {"[Symbol."+dispatch.substr(6)+"]",key=="regex.split"||key=="regex.replace"?2u:1u};
+    if (key.substr(0,8)=="Atomics.") {
+        size_t count=key=="Atomics.pause"?0:key=="Atomics.isLockFree"?1:key=="Atomics.load"?2:
+                key=="Atomics.compareExchange"||key=="Atomics.wait"?4:3;
+        return {dispatch.substr(8),count};
+    }
     if (key=="SuppressedError") return {"SuppressedError",3};
     if (key=="function.empty"||key=="function.restricted") return {"",0};
     if (key.substr(0,7)=="cursor.") return {"next",0};

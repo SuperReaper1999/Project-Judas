@@ -3,6 +3,9 @@
 #include <unicode/unistr.h>
 
 namespace JudasCompiled {
+struct Value;
+struct Context;
+bool isRegex(Context &,const Value &);
 // ECMAScript permits isolated UTF-16 surrogate code units. Use UTF-8 for
 // well-formed text and reserve the corresponding three-byte encodings for
 // lone halves internally. ICU's default conversion would replace them.

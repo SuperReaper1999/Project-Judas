@@ -178,7 +178,7 @@ std::string tag(const V &v) {
     if (v.kind(Kind::Arguments)) return "Arguments";
     if (v.kind(Kind::Map)) return "Map";
     if (v.kind(Kind::Set)) return "Set";
-    if (v.kind(Kind::Buffer)) return "ArrayBuffer";
+    if (v.kind(Kind::Buffer)) return v.ptr->shared?"SharedArrayBuffer":"ArrayBuffer";
     if (v.kind(Kind::DataView)) return "DataView";
     if (v.kind(Kind::Typed)) return v.ptr->name;
     if (errorObject(v)) return "Error";
