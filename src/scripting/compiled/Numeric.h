@@ -37,6 +37,20 @@ inline Value readElement(Context &c,const Ref &r,bool safe) {
 
 struct NumericMiss {};
 
+// The identity guard excludes proxies and calls through rebound names.
+// Intermediates stay as numbers. Only the escaping result needs a record.
+inline bool helperCode(const Value &v,Code expected) {
+    return v.kind(Kind::Function)&&v.ptr->code==expected;
+}
+struct NumericMember { const char *name; double value; };
+inline Value numericRecord(Context &c,std::initializer_list<NumericMember> fields) {
+    auto out=c.make();
+    auto &props=out.ptr->properties;
+    props.reserve(fields.size());
+    for (auto f:fields) props.push_back({f.name,Value(f.value),{},{}});
+    return out;
+}
+
 inline bool intrinsicMath(const Context &c,std::string_view name) {
     auto *math=c.global.ptr->own("Math");
     if (!math||math->accessor||!math->value.kind(Kind::Plain)) return false;

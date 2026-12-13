@@ -11,6 +11,7 @@ import {patterns} from './native_patterns.mjs';
 import {numericBody,numericSpread} from './native_numeric.mjs';
 import {suspendable,sourcePosition,resumeBlock} from './native_generators.mjs';
 import {classMembers,optionalPrivate} from './native_classes.mjs';
+import {declareHelpers,specialiseCall} from './native_helpers.mjs';
 import {regexLiteral} from './native_regex.mjs';
 import {loadTypeScript} from './typescript_tooling.mjs';
 
@@ -113,7 +114,7 @@ function usesLocal(node,predicate) {
     return ts.forEachChild(node,visit);
 }
 function emitModule(record,prefix) {
-    const parts=[], computed=new Map(), regexPrograms=new Set();
+    const parts=[],computed=new Map(),regexPrograms=new Set(),helperIds=new Map();
     let serial=0;
     const name=()=>prefix+'_'+serial++;
     // Functions refer to spans of the same embedded module bytes checked
@@ -163,7 +164,7 @@ function emitModule(record,prefix) {
             parts.length=size;
             serial=saved;
         }
-        const id=name(), top=ts.isSourceFile(node), arrow=ts.isArrowFunction(node);
+        const id=helperIds.get(node)??name(), top=ts.isSourceFile(node), arrow=ts.isArrowFunction(node);
         check(node,top||opts.initialize||(!has(node,K.AsyncKeyword)&&node.body),
             'asynchronous functions are unsupported');
         let depth=(outer?.depth??-1)+1;
@@ -358,8 +359,18 @@ function emitModule(record,prefix) {
             } else return '';
             return 'if (c.canForward(args,'+count+')) {\n'+dispatch+'\n}\n';
         }
+        let expanding=false;
         function invoke(n,construct) {
             const site=location(construct?n.expression.getStart():n.arguments.pos,n.getSourceFile());
+            if (!construct&&!expanding&&!record.debug&&!record.eager) {
+                const fast=specialiseCall(ts,n,env,site);
+                if (fast) {
+                    expanding=true;
+                    const slow=invoke(n,false);
+                    expanding=false;
+                    return '([&]()->V {\n'+fast+'return '+slow+';\n}())';
+                }
+            }
             const e=n.expression;
             const numeric=!construct&&!ts.isOptionalChain(n)&&ts.isPropertyAccessExpression(e)&&
                 ts.isIdentifier(e.expression)&&e.expression.text==='Math'&&!local.has('Math')&&
@@ -715,6 +726,8 @@ function emitModule(record,prefix) {
                     else for (const item of names?.elements??[]) imported(item.name);
                 }
             }
+            if (top&&stmts===node.statements&&!record.debug&&!record.eager)
+                declareHelpers(ts,node,local,name,helperIds,id=>parts.push('static V '+id+params+';'));
             for (const s of stmts) if (ts.isFunctionDeclaration(s))
                 init+=lookup(s,generatedKey(s))+'='+functionValue(s)+';\n';
             return init;
