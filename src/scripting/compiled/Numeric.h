@@ -6,6 +6,35 @@
 #include <limits>
 
 namespace JudasCompiled {
+// Braced pairs keep JS evaluation order even when both sides have effects.
+// A miss passes those same values on for ordinary coercion and exceptions.
+template<Op op> inline Value numberPair(Context &c,Pair p) {
+    if (p.left.type==Tag::Number&&p.right.type==Tag::Number) {
+        const double x=p.left.number,y=p.right.number;
+        if constexpr (op==Op::Add) return Value(x+y);
+        if constexpr (op==Op::Sub) return Value(x-y);
+        if constexpr (op==Op::Mul) return Value(x*y);
+        if constexpr (op==Op::Div) return Value(x/y);
+        if constexpr (op==Op::Less) return Value(x<y);
+        if constexpr (op==Op::Le) return Value(x<=y);
+        if constexpr (op==Op::Greater) return Value(x>y);
+        if constexpr (op==Op::Ge) return Value(x>=y);
+        if constexpr (op==Op::Strict||op==Op::Loose) return Value(x==y);
+        if constexpr (op==Op::StrictNe||op==Op::Ne) return Value(x!=y);
+    }
+    return c.binary(op,std::move(p));
+}
+
+inline Value readElement(Context &c,const Ref &r,bool safe) {
+    if (r.receiver.kind(Kind::Array)&&r.key.type==Tag::Number) {
+        const double i=r.key.number;
+        const auto &items=r.receiver.ptr->items;
+        if (i>=0&&i<items.size()&&i==std::trunc(i)&&items[size_t(i)].type!=Tag::Hole)
+            return items[size_t(i)];
+    }
+    return c.get(r,safe);
+}
+
 struct NumericMiss {};
 
 inline bool intrinsicMath(const Context &c,std::string_view name) {
@@ -62,10 +91,8 @@ template<class F> double numericMap(const Context &c,NumericBudget &budget,const
         input.ptr->own("map")||input.ptr->indexed||c.arrayProto.ptr->indexed||c.objectProto.ptr->indexed)
         throw NumericMiss{};
     auto *map=c.arrayProto.ptr->own("map");
-    auto *iterator=c.arrayProto.ptr->own(c.iteratorKey);
     if (!map||map->accessor||!map->value.kind(Kind::Function)||map->value.ptr->builtin!="array.map"||
-        !iterator||iterator->accessor||!iterator->value.kind(Kind::Function)||
-        iterator->value.ptr->builtin!="iterate.values") throw NumericMiss{};
+        !c.defaultArrayIterator()) throw NumericMiss{};
     budget.step(); // map
     budget.step(); // species
     double result=fold==NumericFold::hypot?0.:fold==NumericFold::max?-INFINITY:INFINITY;

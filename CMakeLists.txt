@@ -538,7 +538,7 @@ set(JUDAS_COMPILED_VALUE_SOURCES
     src/scripting/compiled/Conversions.cpp src/scripting/compiled/Regex.cpp src/scripting/compiled/Date.cpp
     src/scripting/compiled/Strings.cpp src/scripting/compiled/Json.cpp src/scripting/compiled/Errors.cpp
     src/scripting/compiled/Symbols.cpp src/scripting/compiled/Weak.cpp src/scripting/compiled/Generators.cpp
-    src/scripting/compiled/Numbers.cpp src/scripting/compiled/Integers.cpp
+    src/scripting/compiled/Numbers.cpp src/scripting/compiled/Integers.cpp src/scripting/compiled/Iteration.cpp
     src/scripting/compiled/ArrayMethods.cpp src/scripting/compiled/Properties.cpp src/scripting/compiled/Proxy.cpp
     src/scripting/compiled/TypedArrays.cpp src/scripting/compiled/BinaryText.cpp
     src/scripting/compiled/Text.cpp

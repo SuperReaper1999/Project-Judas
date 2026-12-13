@@ -547,7 +547,7 @@ V Context::regexMethod(const std::string &name,const V &self,const List &args) {
         setCursor(*this,clone,cursor(*this,re));
         auto it=make(Kind::Iterator);
         it.ptr->prototype=cursorPrototype(*this,"RegExp String Iterator");
-        it.ptr->builtin=it.ptr->prototype.ptr->own("next")->value.ptr->builtin;
+        it.ptr->builtin="cursor.RegExp String Iterator.next";
         it.ptr->name="match-all";
         it.ptr->backing=clone;
         it.ptr->items={V(input),V(global),V(unicode)};

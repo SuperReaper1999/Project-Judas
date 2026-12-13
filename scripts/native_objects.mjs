@@ -258,6 +258,8 @@ function emitModule(record,prefix) {
                 return (call?'c.namedMember(':'c.readNamed(')+expr(n.expression)+','+
                     string(n.name.text)+','+n.name.getStart()+','+safe+')';
             }
+            if (!call&&!record.debug&&!record.eager&&ts.isElementAccessExpression(n))
+                return 'readElement(c,'+ref(n)+','+safe+')';
             return (call?'c.member(':'c.get(')+ref(n)+','+safe+')';
         }
         function argsFor(elements,borrow=false) {
@@ -392,7 +394,10 @@ function emitModule(record,prefix) {
                         (op==='||'?left+':'+r:r+':'+left)+')';
                 }
                 check(n,operators.has(op),'unsupported operator '+op);
-                return 'c.binary(Op::'+operators.get(op)+',{'+l+','+r+'})';
+                const code=operators.get(op), pair='{'+l+','+r+'}';
+                if (!record.debug&&!record.eager&&['+','-','*','/','<','<=','>','>=','===','==','!==','!='].includes(op))
+                    return 'numberPair<Op::'+code+'>(c,'+pair+')';
+                return 'c.binary(Op::'+code+','+pair+')';
             };
             if (ts.isAssignmentOperator(n.operatorToken.kind)) {
                 const left=n.left;

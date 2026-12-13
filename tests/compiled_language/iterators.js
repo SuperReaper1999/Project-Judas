@@ -61,3 +61,66 @@ export function overrideIteration() {
     return [original,mapped,[...cursor],cursor.next().done,failures,Array.from(arr),
         Array.from(new Uint16Array(arr)),new Set(arr).size];
 }
+
+export function overrideCursor() {
+    const log=[], map=new Map([[0,'a'],[1,'b'],[2,'c']]);
+    const it=map.values(), next=it.next;
+    let reads=0;
+    Object.defineProperty(it,'next',{get(){
+        log.push('next '+ ++reads);
+        return function(){const item=next.call(this);log.push(item.value);return item;};
+    }});
+    it.return=function(){log.push('close '+(this===it));return {};};
+    for (const value of it) { if (value==='b') break; }
+    const rest=[...it];
+    const redirected=map.values();
+    redirected[Symbol.iterator]=()=>[7,8].values();
+    const changed=[...redirected];
+    const cursor=[1,2,3].values();
+    cursor.return=function(){log.push('array');return {};};
+    const [first]=cursor;
+    return [log,rest,changed,first,cursor.next().value];
+}
+
+export function overrideCursorPrototype() {
+    const map=new Map([[3,9],[4,16]]);
+    const proto=Object.getPrototypeOf(map.values()), raw=proto.next;
+    const traces=[];
+    try {
+        proto.next=function(){
+            const item=raw.call(this);
+            if (!item.done) item.value+=100;
+            return item;
+        };
+        const live=map.values(), seen=[];
+        for (const item of live) { seen.push(item); proto.next=raw; }
+        traces.push(seen);
+        delete proto.next;
+        const deleted=map.values();
+        traces.push(typeof deleted.next);
+        try { for (const item of deleted) traces.push(item); } catch(e) { traces.push(e.name); }
+        traces.push(raw.call(deleted).value);
+    } finally { proto.next=raw; }
+    return traces;
+}
+
+export function replaceArrayNext() {
+    const proto=Object.getPrototypeOf([].values()), next=proto.next;
+    function joined(...nums) { return nums.join(' '); }
+    function forward(...nums) { return joined(...nums); }
+    let spread,passed,values,total;
+    try {
+        proto.next=function(){
+            const item=next.call(this);
+            if (!item.done) item.value*=2;
+            return item;
+        };
+        spread=[...[1,2,3]];
+        passed=forward(4,5);
+        values=[];
+        for(const value of [4,5]) values.push(value);
+        const a=[3,4];
+        total=Math.hypot(...a.map(x=>x));
+    } finally { proto.next=next; }
+    return [spread,passed,values,total];
+}

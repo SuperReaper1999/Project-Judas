@@ -308,6 +308,7 @@ struct Context {
                    size_t arity = 0, Flavor flavor = Flavor::Internal);
     Value arguments(const List &args);
     List arrayLike(const Value &v);
+    bool defaultArrayIterator() const;
     bool canForward(const List &args,size_t prefix) const;
     Value builtin(const std::string &name);
     Value klass(Code code, const Value &scope, const Value &base, const std::string &name,size_t arity);
@@ -359,7 +360,28 @@ struct Context {
     Value iterator(const Value &iterable, const std::string &mode = {});
     Value externalIterator(const Value &object,const Value &method);
     void closeIterator(const Value &cursor);
-    bool advance(const Value &iterator, Value &value);
+    bool advanceGeneric(const Value &iterator, Value &value);
+    bool advance(const Value &it,Value &value) {
+        // Map.values() needs neither a key copy nor a JS result object.
+        // Keep the live cursor: remove/clear adjusts it between iterations.
+        if (it.kind(Kind::Iterator)&&it.ptr->name=="external"&&it.ptr->items.empty()) {
+            auto &current=it.ptr->backing;
+            if (current.none()) return false;
+            auto &cursor=*current.ptr;
+            if (cursor.backing.kind(Kind::Map)&&cursor.name=="values") {
+                const auto &items=cursor.backing.ptr->items;
+                if (cursor.offset<items.size()/2) {
+                    const auto i=cursor.offset++;
+                    value=items[2*i+1];
+                    return true;
+                }
+                cursor.backing={};
+                current={};
+                return false;
+            }
+        }
+        return advanceGeneric(it,value);
+    }
     Value nextValue(const Value &iterator) {
         Value v;
         advance(iterator,v);
@@ -397,6 +419,7 @@ struct Context {
     Value typed(const std::string &name,const Value &self,const List &args);
   private:
     std::map<std::pair<std::string,std::string>,std::shared_ptr<const RegexProgram>> regexPrograms;
+    Value arrayNext;
     std::vector<Object*> joining;
     size_t cycleThreshold = 2048;
     unsigned sweeps = 0;

@@ -108,3 +108,38 @@ export function mapProtocols() {
     } finally { Array.prototype[Symbol.iterator]=iterator; }
     return [events,values];
 }
+
+export function movingMapValues() {
+    const map=new Map([[1,11],[2,22],[3,33],[4,44]]);
+    const cursor=map.values(), seen=[];
+    for (const value of cursor) {
+        seen.push(value);
+        if (value===11) {
+            map.delete(1);
+            map.delete(3);
+            map.set(2,25);
+            map.set(5,55);
+        } else if (value===44) {
+            map.clear();
+            map.set(6,66);
+        }
+    }
+    map.set(7,77);
+    return [seen,cursor.next().done,[...map.values()]];
+}
+
+export function observableOperatorInputs() {
+    const trace=[];
+    const make=(tag,v)=>{trace.push(tag);return {valueOf(){trace.push('coerce '+tag);return v;}};};
+    const mixed=make('l',2)+make('r','4');
+    const numeric=make('n',5)*make('m',3);
+    const left=[1,2,3];
+    Object.defineProperty(left,1,{get(){trace.push('getter');return 7;}});
+    delete left[0];
+    const base=Object.create(Array.prototype);
+    base[0]=12;
+    Object.setPrototypeOf(left,base);
+    const key=make('key',1);
+    const holes=[left[-0],left[1],left[key],left[1.5],left[NaN],left[Infinity],left[2]];
+    return [trace,mixed,numeric,holes,2n+4n===6n,0===-0,NaN!==NaN,0/0<=3,Object.is(0/-2,-0)];
+}

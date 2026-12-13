@@ -520,8 +520,7 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
         if (p) {
             const std::string_view key(name);
             while (p && p->kind == JudasCompiled::Kind::Plain) {
-                if (std::any_of(p->properties.begin(), p->properties.end(),
-                                [&](const auto &field) { return !field.restricted && field.key == key; }))
+                if (p->own(key))
                     break;
                 p = p->prototype.ptr.get();
             }
