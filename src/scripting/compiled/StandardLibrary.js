@@ -332,3 +332,49 @@ function zip(inputs,options,keyed) {
         return {value:row,done:false};
     },finish,true);
 }
+
+// Web-style error codes exposed by the bundled desktop script runtime.
+// The reserved legacy numbers still have constants, but no matching name.
+const exceptionCodes=[
+    ['INDEX_SIZE','IndexSize'],['DOMSTRING_SIZE'],['HIERARCHY_REQUEST','HierarchyRequest'],
+    ['WRONG_DOCUMENT','WrongDocument'],['INVALID_CHARACTER','InvalidCharacter'],['NO_DATA_ALLOWED'],
+    ['NO_MODIFICATION_ALLOWED','NoModificationAllowed'],['NOT_FOUND','NotFound'],['NOT_SUPPORTED','NotSupported'],
+    ['INUSE_ATTRIBUTE','InUseAttribute'],['INVALID_STATE','InvalidState'],['SYNTAX','Syntax'],
+    ['INVALID_MODIFICATION','InvalidModification'],['NAMESPACE','Namespace'],['INVALID_ACCESS','InvalidAccess'],
+    ['VALIDATION'],['TYPE_MISMATCH','TypeMismatch'],['SECURITY','Security'],['NETWORK','Network'],
+    ['ABORT','Abort'],['URL_MISMATCH','URLMismatch'],['QUOTA_EXCEEDED','QuotaExceeded'],
+    ['TIMEOUT','Timeout'],['INVALID_NODE_TYPE','InvalidNodeType'],['DATA_CLONE','DataClone']
+];
+function domString(value) {
+    if (typeof value==='symbol') throw new TypeError('cannot convert a symbol to a string');
+    return String(value);
+}
+export class DOMException {
+    #name;
+    #message;
+    constructor(message='',name='Error') {
+        this.#message=domString(message);
+        this.#name=domString(name);
+        Error.captureStackTrace(this,DOMException);
+    }
+    get name() { return this.#name; }
+    get message() { return this.#message; }
+    get code() {
+        const name=this.#name;
+        for (let i=0;i<exceptionCodes.length;++i) {
+            const prefix=exceptionCodes[i][1];
+            if (prefix&&prefix+'Error'===name) return i+1;
+        }
+        return 0;
+    }
+}
+Object.setPrototypeOf(DOMException.prototype,Error.prototype);
+define(DOMException.prototype,tag,{value:'DOMException',configurable:true});
+for (const field of ['name','message','code'])
+    define(DOMException.prototype,field,{enumerable:true});
+for (let i=0;i<exceptionCodes.length;++i) {
+    const descriptor={value:i+1,enumerable:true};
+    const key=exceptionCodes[i][0]+'_ERR';
+    define(DOMException,key,descriptor);
+    define(DOMException.prototype,key,descriptor);
+}

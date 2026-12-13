@@ -15,6 +15,8 @@ struct Signature {
 
 inline Signature signature(const std::string &dispatch) {
     std::string_view key=dispatch;
+    if (key=="AggregateError"||key=="Error.captureStackTrace") return {std::string(key=="AggregateError"?"AggregateError":"captureStackTrace"),2};
+    if (key=="SuppressedError") return {"SuppressedError",3};
     if (key=="function.empty") return {"",0};
     if (key.substr(0,7)=="cursor.") return {"next",0};
     if (key=="string.iterator") return {"[Symbol.iterator]",0};
@@ -39,7 +41,7 @@ inline Signature signature(const std::string &dispatch) {
                 "splice","toSpliced","with","setMonth","setSeconds","setUTCMonth","setUTCSeconds",
                 "groupBy","parseInt","replace","replaceAll","split","substring","subarray"})) return 2;
         if (any(key,{"Object.values","Object.keys","Object.entries","number.toString"})) return 1;
-        if (key.substr(0,8)=="date.get"||
+        if (key.substr(0,5)=="site."||key.substr(0,8)=="date.get"||
             any(name,{"of","now","Map","Set","WeakMap","WeakSet","Symbol","deref","random",
                 "flat","pop","reverse","shift","toReversed","toString","valueOf","clear","entries",
                 "toDateString","toISOString","toLocaleDateString","toLocaleString","toLocaleTimeString",

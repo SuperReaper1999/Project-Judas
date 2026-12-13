@@ -122,6 +122,12 @@ These algorithms are written in [JudasJS](../../src/scripting/compiled/StandardL
 and compiled to C++ with the gameplay emitter at engine build time.
 Exported games require no JavaScript evaluator for this library.
 
+Errors support subclassing, an optional cause, `AggregateError`,
+`SuppressedError` and `DOMException`. `Error.isError` distinguishes an actual
+error from an object which inherited its prototype. Native stack information
+comes from locations emitted by the compiler. The exact text, column and
+number of frames can differ from the interpreter.
+
 Use property descriptors, prototypes, object integrity checks and ordinary
 `Reflect` operations for data objects and accessors. To match the bundled
 QuickJS player, `Object.defineProperties` applies descriptors in order. A

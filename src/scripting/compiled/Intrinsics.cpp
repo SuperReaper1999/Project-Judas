@@ -1,5 +1,6 @@
 #include "Values.h"
 #include "Collections.h"
+#include "Errors.h"
 #include "StandardLibrary.h"
 #include "Numbers.h"
 #include "Integers.h"
@@ -27,23 +28,12 @@ static double monotonicMilliseconds() {
     return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 void Context::install() {
-    for (auto *name : {"Number","String","Array","Object","Boolean","Error","TypeError","RangeError",
+    for (auto *name : {"Number","String","Array","Object","Boolean",
                        "Math","Map","Set","JSON","BigInt","performance","Reflect","Function","__judas"}) {
         V value=oneOf(name,{"Math","JSON","performance","Reflect"}) ? make() : builtin(name);
         global.ptr->store(name,value);
     }
-    for (auto *name : {"Error","TypeError","RangeError","ReferenceError","SyntaxError","EvalError",
-                       "URIError","InternalError"}) {
-        auto ctor=builtin(name);
-        auto proto=make();
-        if (std::string_view(name)!="Error") proto.ptr->prototype=get({globalValue("Error"),V("prototype")});
-        proto.ptr->store("constructor",ctor,false);
-        proto.ptr->store("name",V(name),false);
-        proto.ptr->store("message",V(""),false);
-        if (std::string_view(name)=="Error") proto.ptr->store("toString",builtin("toString"),false);
-        ctor.ptr->store("prototype",proto,false);
-        global.ptr->store(name,ctor);
-    }
+    installErrors(*this);
     functionProto.ptr->store("constructor",globalValue("Function"),false);
     functionProto.ptr->store("toString",builtin("toString"),false);
     for (auto *key:{"call","apply","bind"})
@@ -110,10 +100,16 @@ void Context::install() {
 // The cursor and its next method still belong to the underlying storage.
 V cursorPrototype(Context &c,const std::string &tag) {
     auto next=c.builtin("cursor."+tag+".next");
-    auto &proto=next.ptr->backing;
+    auto proto=next.ptr->backing;
     if (!proto.ptr) {
         proto=c.make();
-        proto.ptr->prototype=c.get({c.globalValue("Iterator"),V("prototype")});
+        // The library's own top-level loops can run before Iterator is
+        // published. Do not cache a prototype from this bootstrap phase.
+        auto base=c.globalValue("Iterator");
+        if (base.ptr) {
+            proto.ptr->prototype=c.get({base,V("prototype")});
+            next.ptr->backing=proto;
+        }
         proto.ptr->store(c.tagKey,V(tag),false);
         proto.ptr->own(c.tagKey)->writable=false;
         proto.ptr->store("next",next,false);
@@ -189,8 +185,9 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         return typed(name,self,a);
     if (name=="Map"||name=="Set"||name.rfind("Map.",0)==0||name.rfind("Set.",0)==0||
         name=="Object.groupBy"||name=="collection.species") return collectionMethod(*this,name,self,a);
-    if (oneOf(name,{"TypeError","Error","RangeError","ReferenceError","SyntaxError","EvalError",
-                    "URIError","InternalError"})) return makeError(name,first);
+    if (name.rfind("error.",0)==0||name.rfind("Error.",0)==0||name.rfind("site.",0)==0||
+        oneOf(name,{"TypeError","Error","RangeError","ReferenceError","SyntaxError","EvalError",
+                    "URIError","InternalError","AggregateError","SuppressedError"})) return errorMethod(*this,name,self,a);
     if (name=="Reflect.construct") {
         return create({{first,{}},arrayLike(second)},third);
     }

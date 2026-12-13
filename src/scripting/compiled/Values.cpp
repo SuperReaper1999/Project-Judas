@@ -1,4 +1,5 @@
 #include "Values.h"
+#include "Errors.h"
 #include "BuiltinSignatures.h"
 #include "StandardLibrary.h"
 #include "../../PerformanceProfiler.h"
@@ -68,10 +69,14 @@ std::string Value::str() const {
             }
             return out;
         }
-        if (auto *p = ptr->own("message"); p && p->value.type == Tag::String && ptr->name == "Error") {
-            auto *name = ptr->own("name");
-            auto category = name && name->value.type == Tag::String ? name->value.text : "Error";
-            return p->value.text.empty() ? category : category + ": " + p->value.text;
+        if (errorObject(*this)) {
+            // The binding adapter may log a value outside script execution.
+            // Keep this path free of callbacks, including custom accessors.
+            auto *name=ptr->own("name");
+            auto category=name&&name->value.type==Tag::String?name->value.text:ptr->name;
+            auto *message=ptr->own("message");
+            if (!message||message->value.type!=Tag::String||message->value.text.empty()) return category;
+            return category.empty()?message->value.text:category+": "+message->value.text;
         }
         if (callable(*this) && ptr->source) return ptr->source;
         return callable(*this) ? "function " + ptr->name + "() { [native code] }" : "[object Object]";
@@ -542,18 +547,6 @@ Target Context::superMember(const V &base, const V &self, const std::string &key
         return {fn,self};
     }
     return {get({holder,V(key)}),self};
-}
-V Context::makeError(const std::string &kind, const V &message) {
-    auto e=make();
-    e.ptr->name="Error";
-    e.ptr->prototype=get({globalValue(kind),V("prototype")});
-    e.ptr->store("message",V(message.none()?"":message.str()),false);
-    e.ptr->store("name",V(kind),false);
-    std::string stack;
-    for (unsigned i=depth; i && stack.size()<32768; --i)
-        if (const char *location=locations[i-1]) stack+=location;
-    if (!stack.empty()) e.ptr->store("stack",V(std::move(stack)),false);
-    return e;
 }
 V Context::caught(const Fault &fault) {
     return fault.category?makeError(fault.category,fault.value):fault.value;

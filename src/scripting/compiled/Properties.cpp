@@ -1,4 +1,5 @@
 #include "Values.h"
+#include "Errors.h"
 #include <algorithm>
 
 namespace JudasCompiled {
@@ -144,6 +145,7 @@ std::string tag(const V &v) {
     if (v.kind(Kind::Buffer)) return "ArrayBuffer";
     if (v.kind(Kind::DataView)) return "DataView";
     if (v.kind(Kind::Typed)) return v.ptr->name;
+    if (errorObject(v)) return "Error";
     if (v.kind(Kind::RegExp)) return "RegExp";
     if (v.kind(Kind::Date)) return "Date";
     return "Object";
