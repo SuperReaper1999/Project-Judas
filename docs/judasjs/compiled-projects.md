@@ -93,6 +93,13 @@ Sparse arrays preserve missing slots through indexing, deletion and array
 operations. For example, a callback passed to `map` skips those slots, while
 spreading the array produces explicit `undefined` values. Map and Set
 iterators and `forEach` track changes made while walking the collection.
+The collection constructors respect inherited initializers. Maps support
+`getOrInsert` and `getOrInsertComputed`. Set operations such as `union` and
+`intersection` accept set-like operands with `size`, `has` and `keys`.
+For grouping, the compiled player follows the bundled QuickJS behavior.
+If the callback passed to `Map.groupBy` or `Object.groupBy` throws, neither
+calls the underlying iterator's `return`. This differs from ECMAScript.
+Keep required cleanup in the caller's `finally` block.
 
 Use `WeakMap`, `WeakSet` and `WeakRef` with objects and unregistered symbols.
 A weak map cannot keep its own key alive through a reference in the stored

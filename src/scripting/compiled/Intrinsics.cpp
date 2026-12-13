@@ -1,4 +1,5 @@
 #include "Values.h"
+#include "Collections.h"
 #include "Numbers.h"
 #include "Integers.h"
 #include "Generators.h"
@@ -91,16 +92,7 @@ void Context::install() {
             "with","toSorted","toReversed","toSpliced"});
     methods(arrayProto,"iterate.",{"entries","keys","values"});
     arrayProto.ptr->store(iteratorKey,builtin("iterate.values"),false);
-    for (const std::string name:{"Map","Set"}) {
-        auto proto=make(),ctor=globalValue(name);
-        ctor.ptr->store("prototype",proto,false);
-        proto.ptr->store("constructor",ctor,false);
-        methods(proto,"map.",{"has","delete","clear","forEach"});
-        if (name=="Map") methods(proto,"map.",{"get","set"});
-        else methods(proto,"map.",{"add"});
-        methods(proto,"iterate.",{"keys","values","entries"});
-        proto.ptr->store(iteratorKey,builtin(name=="Set"?"iterate.values":"iterate.entries"),false);
-    }
+    installCollections(*this);
 }
 V Context::method(const V &self, const std::string &key) {
     if (key==iteratorKey) {
@@ -170,23 +162,8 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     if (name.rfind("typed.",0)==0 || name.rfind("ArrayBuffer",0)==0 || name.rfind("DataView",0)==0 ||
         (name.find("Array")!=std::string::npos && name.rfind("Array.",0)!=0))
         return typed(name,self,a);
-    if (name=="Map" || name=="Set") {
-        V out=make(name=="Map"?Kind::Map:Kind::Set);
-        out.ptr->prototype=get({globalValue(name),V("prototype")});
-        if (!first.empty()) {
-            auto it=iterator(first);
-            IteratorScope close{*this,it};
-            V x;
-            while (advance(it,x)) {
-                step();
-                if (name=="Map") {
-                    if (!x.ptr) fail("expected an entry object");
-                    dispatch("map.set",out,{get({x,V("0")}),get({x,V("1")})});
-                } else dispatch("map.add",out,{x});
-            }
-        }
-        return out;
-    }
+    if (name=="Map"||name=="Set"||name.rfind("Map.",0)==0||name.rfind("Set.",0)==0||
+        name=="Object.groupBy"||name=="collection.species") return collectionMethod(*this,name,self,a);
     if (oneOf(name,{"TypeError","Error","RangeError","ReferenceError","SyntaxError","EvalError",
                     "URIError","InternalError"})) return makeError(name,first);
     if (name=="Reflect.construct") {
@@ -275,44 +252,6 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         result.ptr->store("value",value);
         result.ptr->store("done",V(!more));
         return result;
-    }
-    if (name.rfind("map.",0)==0) {
-        bool map=self.kind(Kind::Map);
-        if (!map && !self.kind(Kind::Set)) fail("invalid collection receiver");
-        size_t stride=map?2:1;
-        auto &items=self.ptr->items;
-        if (name=="map.forEach") {
-            if (!callable(first)) fail("expected a collection callback");
-            auto cursor=iterator(self,"entries");
-            V entry;
-            while (advance(cursor,entry)) {
-                step();
-                invoke(first,second,{entry.ptr->items[1],entry.ptr->items[0],self});
-            }
-            return {};
-        }
-        if (name=="map.clear") { self.ptr->removed(0,true); items.clear(); return {}; }
-        size_t i=0;
-        for (;i<items.size();i+=stride)
-            if (same(items[i],first) || (std::isnan(items[i].number) && std::isnan(first.number))) break;
-        const bool found=i<items.size();
-        if (name=="map.has") return V(found);
-        if (name=="map.get" && map) return found?items[i+1]:V{};
-        if (name=="map.delete") {
-            if (found) {
-                self.ptr->removed(i/stride);
-                items.erase(items.begin()+i,items.begin()+i+stride);
-            }
-            return V(found);
-        }
-        if ((name=="map.set" && map) || (name=="map.add" && !map)) {
-            if (!found) {
-                if (items.size()>=maxArray) throw Limit("collection size limit");
-                items.push_back(first);
-                if (map) items.push_back(second);
-            } else if (map) items[i+1]=second;
-            return self;
-        }
     }
     if (name.rfind("array.",0)==0) return arrayMethod(name.substr(6),self,a);
     fail("unsupported intrinsic " + name);

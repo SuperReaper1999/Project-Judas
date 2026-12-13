@@ -208,7 +208,7 @@ int main() {
             count+=groups[index].size();
         }
         require(count!=0,"no checks ran");
-        require(failed==0,std::to_string(failed)+" differences");
+        if (failed) { std::cerr<<"FAIL "<<failed<<" differences\n"; return 1; }
         std::cout<<"PASS "<<count<<" independent functions matched QuickJS. "
                  <<imports<<" modules with imports require the player.\n";
     } catch (const JudasCompiled::Fault &fault) {

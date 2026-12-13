@@ -238,7 +238,6 @@ bool Context::set(const V &v,const std::string &key,V value,const V &receiver) {
         if (key=="length"||key=="buffer"||key=="byteOffset"||key=="byteLength"||
             key=="BYTES_PER_ELEMENT") return false;
     }
-    if (key=="size"&&(receiver.kind(Kind::Map)||receiver.kind(Kind::Set))) return false;
     if (o.kind==Kind::Buffer&&key=="byteLength") return false;
     if (o.kind==Kind::DataView&&(key=="buffer"||key=="byteLength"||key=="byteOffset")) return false;
     if (!o.extensible) return false;

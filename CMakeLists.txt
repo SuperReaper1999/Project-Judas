@@ -517,7 +517,7 @@ set(JUDAS_NATIVE_JS "" CACHE FILEPATH "Optional game JS module or strict Linux .
 option(JUDAS_NATIVE_OBJECTS "Use the compiled object profile for whole-project JudasJS export" OFF)
 # Shared by the shipping native library and independent language checks.
 set(JUDAS_COMPILED_VALUE_SOURCES
-    src/scripting/compiled/Values.cpp src/scripting/compiled/Intrinsics.cpp
+    src/scripting/compiled/Values.cpp src/scripting/compiled/Intrinsics.cpp src/scripting/compiled/Collections.cpp
     src/scripting/compiled/Conversions.cpp src/scripting/compiled/Regex.cpp src/scripting/compiled/Date.cpp
     src/scripting/compiled/Strings.cpp src/scripting/compiled/Json.cpp
     src/scripting/compiled/Symbols.cpp src/scripting/compiled/Weak.cpp src/scripting/compiled/Generators.cpp

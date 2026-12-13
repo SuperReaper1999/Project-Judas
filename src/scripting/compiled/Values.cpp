@@ -433,8 +433,6 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
         if (auto index=indexOf(k); index && *index<v.ptr->items.size() && v.ptr->items[*index].type!=Tag::Hole)
             return v.ptr->items[*index];
     }
-    if (k == "size" && (v.kind(Kind::Map) || v.kind(Kind::Set)) && !v.ptr->own(k))
-        return V(double(v.ptr->items.size()/(v.kind(Kind::Map)?2:1)));
     for (auto p=v.ptr; p; p=p->prototype.ptr) {
         if (p!=v.ptr&&p->kind==Kind::Array) {
             if (k=="length") return V(double(p->items.size()));
