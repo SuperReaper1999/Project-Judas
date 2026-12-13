@@ -75,6 +75,21 @@ function lower(ts,fn,outer,mapped=null) {
         accept(binding&&!binding.expr);
         return 'slot(frame,'+(mapped.depth-binding.depth)+','+binding.index+')';
     }
+    // A successful fold dispatches no user code. Primitive captures and
+    // own data references are stable across elements, including repeated
+    // vector components in a callback. A speculative miss (even for an
+    // unused branch or an empty input) replays the ordinary expression.
+    const captures=new Map(),reads=[];
+    function capture(n,number) {
+        const path=data(n);
+        const init=number?'numericValue('+path+')':path;
+        if (!captures.has(init)) {
+            const key='capture'+captures.size;
+            captures.set(init,key);
+            reads.push('const '+(number?'double ':'V &')+key+'='+init+';');
+        }
+        return captures.get(init);
+    }
     function expression(n,predicate=false) {
         if (ts.isParenthesizedExpression(n)) return expression(n.expression,predicate);
         if (ts.isBinaryExpression(n)) {
@@ -87,7 +102,7 @@ function lower(ts,fn,outer,mapped=null) {
         }
         accept(!predicate);
         if (mapped&&(ts.isPropertyAccessExpression(n)||(ts.isIdentifier(n)&&!vars.has(n.text))))
-            return 'numericValue('+data(n)+')';
+            return capture(n,true);
         if (ts.isIdentifier(n)) return variable(n).id;
         if (ts.isNumericLiteral(n)) {
             const x=Number(n.text);
@@ -109,10 +124,12 @@ function lower(ts,fn,outer,mapped=null) {
                     accept(base.elements.length>0&&base.elements.length<=16);
                     return 'numericIndex({'+base.elements.map(v=>expression(v)).join(',')+'},'+key+')';
                 }
-                return 'numericIndex('+data(base)+','+key+')';
+                return 'numericIndex('+capture(base,false)+','+key+')';
             }
             return variable(n.expression,'view').id+'.read('+expression(n.argumentExpression)+')';
         }
+        if (ts.isPropertyAccessExpression(n)&&ts.isIdentifier(n.expression)&&
+            vars.get(n.expression.text)?.type==='record') return cell(n)+'.read()';
         if (ts.isPropertyAccessExpression(n)&&n.name.text==='length'&&!n.questionDotToken) {
             const v=variable(n.expression,'view');
             v.length=true;
@@ -135,10 +152,44 @@ function lower(ts,fn,outer,mapped=null) {
         }
         throw decline;
     }
+    // Only an unaliased local literal is eligible. Its name can be used
+    // solely as the base of a known field. Returning or passing it, an
+    // unknown key, or an observable initialiser declines the whole plan.
+    function record(d) {
+        const fields=new Map(),members=d.initializer.properties;
+        accept(members.length>0&&members.length<=12);
+        for (const p of members) {
+            accept(ts.isPropertyAssignment(p)||ts.isShorthandPropertyAssignment(p));
+            accept(ts.isIdentifier(p.name)&&p.name.text!=='__proto__'&&!fields.has(p.name.text));
+            const n=p.initializer??p.name;
+            fields.set(p.name.text,n.kind===K.NullKeyword?'':expression(n));
+        }
+        const target=declare(d.name);
+        target.type='record';
+        target.fields=new Map();
+        let code='';
+        for (const [key,value] of fields) {
+            const id=target.id+'f'+target.fields.size;
+            target.fields.set(key,id);
+            code+='[[maybe_unused]] NumericCell '+id+'{'+value+'};\n';
+        }
+        return code;
+    }
+    function cell(n) {
+        accept(!n.questionDotToken&&ts.isIdentifier(n.name));
+        const field=variable(n.expression,'record').fields?.get(n.name.text);
+        accept(field);
+        return field;
+    }
+    function destination(n,overwrite=false) {
+        if (ts.isPropertyAccessExpression(n)) return cell(n)+(overwrite?'.write()':'.read()');
+        return variable(n).id;
+    }
     function declaration(list) {
         accept((list.flags&(ts.NodeFlags.Let|ts.NodeFlags.Const))&&!(list.flags&ts.NodeFlags.Using));
         return list.declarations.map(d=>{
             accept(d.initializer);
+            if (ts.isObjectLiteralExpression(d.initializer)) return record(d);
             const value=expression(d.initializer);
             return '[[maybe_unused]] double '+declare(d.name).id+'='+value+';\n';
         }).join('');
@@ -146,7 +197,7 @@ function lower(ts,fn,outer,mapped=null) {
     function increment(e) {
         accept((ts.isPostfixUnaryExpression(e)||ts.isPrefixUnaryExpression(e))&&
             (e.operator===K.PlusPlusToken||e.operator===K.MinusMinusToken));
-        return variable(e.operand).id+(e.operator===K.PlusPlusToken?'++':'--');
+        return destination(e.operand)+(e.operator===K.PlusPlusToken?'++':'--');
     }
     function statement(s) {
         if (!ts.isBlock(s)&&!ts.isForStatement(s)) return inner(s);
@@ -180,7 +231,7 @@ function lower(ts,fn,outer,mapped=null) {
             return v.id+'.write('+expression(e.left.argumentExpression)+','+value+');\n';
         }
         accept(['=','+=','-=','*=','/='].includes(op));
-        return variable(e.left).id+op+value+';\n';
+        return destination(e.left,op==='=')+op+value+';\n';
     }
     let body='',result;
     if (ts.isBlock(fn.body)) {
@@ -195,6 +246,7 @@ function lower(ts,fn,outer,mapped=null) {
         return `if (${checks}) {
     NumericBudget budget(c);
     try {
+        ${reads.join('\n        ')}
         const double result=numericMap(c,budget,${data(mapped.source,true)},NumericFold::${mapped.op},
             [&]([[maybe_unused]] double n0,[[maybe_unused]] double n1) { return ${result}; });
         budget.commit(c);

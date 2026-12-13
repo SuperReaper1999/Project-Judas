@@ -19,6 +19,13 @@ assert.doesNotMatch(source,/DebugActivation|debug\.point\(|scripting\/compiled\/
 const numericFile=path.join(folder,'numeric.js');
 const numerical=compileExamples([numericFile]).source;
 assert.match(numerical,/NumericBuffer n0;/);
+assert.match(numerical,/NumericCell n\d+f0/);
+const recordFile=path.join(folder,'record_math.js');
+const arithmetic=compileExamples([recordFile]).source;
+assert.match(arithmetic,/helperCode\(/);
+assert.match(arithmetic,/numericRecord\(/);
+const [debugArithmetic]=compilePlay([{id:'8'.repeat(32),path:'record_math.js',source:fs.readFileSync(recordFile,'utf8')}]);
+assert.doesNotMatch(debugArithmetic,/helperCode\(|numericRecord\(/);
 assert.match(numerical,/numericMap\(c,budget,/);
 assert.match(numerical,/n1\.commit\(\)/);
 assert.match(numerical,/c\.mathCall\(/);

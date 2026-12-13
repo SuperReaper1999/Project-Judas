@@ -4,6 +4,18 @@
 export function controlFlow({ts,debug,check,name,expr,scoped,iteration,prepare,statements,statement,
                             variables,bind,using,managed,acquire,finish,markFinally,returnsThroughFinally,top}) {
     const jumps=new Map();
+    // In a branch only truthiness escapes. C++ short-circuiting preserves
+    // operand order without retaining a whole JS value until function exit.
+    function test(s) {
+        if (ts.isParenthesizedExpression(s)) return test(s.expression);
+        if (ts.isPrefixUnaryExpression(s)&&s.operator===ts.SyntaxKind.ExclamationToken)
+            return '(!'+test(s.operand)+')';
+        if (ts.isBinaryExpression(s)) {
+            const op=s.operatorToken.getText();
+            if (op==='&&'||op==='||') return '('+test(s.left)+op+test(s.right)+')';
+        }
+        return '('+expr(s)+').truth()';
+    }
     function branch(s) {
         const again=ts.isContinueStatement(s);
         let unwind=!!s.label, target;
@@ -91,7 +103,7 @@ export function controlFlow({ts,debug,check,name,expr,scoped,iteration,prepare,s
             const rebind=fresh?'frame=c.nextIteration(frame)':'';
             if (fresh) out+=rebind+';\n';
             const update=s.incrementor?'(void)('+expr(s.incrementor)+')':'';
-            return out+'for (;'+(s.condition?'('+expr(s.condition)+').truth()':'true')+';'+
+            return out+'for (;'+(s.condition?test(s.condition):'true')+';'+
                 [rebind,update].filter(Boolean).join(',')+') { c.step();\n'+
                 destination(s,statement(s.statement),true)+'}\n';
         })+'}\n';
@@ -108,14 +120,14 @@ export function controlFlow({ts,debug,check,name,expr,scoped,iteration,prepare,s
             return returnsThroughFinally()?'throw Return{'+value+'};\n':'return '+finish(value)+';\n';
         }
         if (ts.isThrowStatement(s)) return 'throw Fault{'+expr(s.expression)+'};\n';
-        if (ts.isIfStatement(s)) return 'if (('+expr(s.expression)+').truth()) {\n'+statement(s.thenStatement)+'}\n'+
+        if (ts.isIfStatement(s)) return 'if ('+test(s.expression)+') {\n'+statement(s.thenStatement)+'}\n'+
             (s.elseStatement?'else {\n'+statement(s.elseStatement)+'}\n':'');
         if (ts.isLabeledStatement(s)) return destination(s,statement(s.statement));
         if (ts.isSwitchStatement(s)) return scoped(()=>selection(s));
         if (ts.isForOfStatement(s)||ts.isForInStatement(s)) return scoped(()=>each(s));
         if (ts.isForStatement(s)) return scoped(()=>counted(s));
         if (ts.isWhileStatement(s)||ts.isDoStatement(s)) {
-            const condition='while (('+expr(s.expression)+').truth())';
+            const condition='while ('+test(s.expression)+')';
             const body=iteration(s.statement,()=>statement(s.statement));
             const loop='{ c.step();\n'+destination(s,body,true)+'}';
             return (ts.isDoStatement(s)?'do '+loop+' '+condition+';':condition+' '+loop)+'\n';

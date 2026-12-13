@@ -122,6 +122,21 @@ template<class F> double numericMap(const Context &c,NumericBudget &budget,const
     return result;
 }
 
+// A literal field initially containing null is only a number after
+// assignment. A read before that point replays the complete JS body.
+class NumericCell {
+    double data=0;
+    bool numeric=false;
+public:
+    NumericCell()=default;
+    explicit NumericCell(double x):data(x),numeric(true) {}
+    double &read() {
+        if (!numeric) throw NumericMiss{};
+        return data;
+    }
+    double &write() { numeric=true; return data; }
+};
+
 class NumericBuffer {
     Object *view=nullptr;
     size_t count=0;

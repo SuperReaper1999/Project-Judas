@@ -143,3 +143,56 @@ export function observableOperatorInputs() {
     const holes=[left[-0],left[1],left[key],left[1.5],left[NaN],left[Infinity],left[2]];
     return [trace,mixed,numeric,holes,2n+4n===6n,0===-0,NaN!==NaN,0/0<=3,Object.is(0/-2,-0)];
 }
+
+
+function updateLocal(gain,count) {
+    const p={x:1,y:0,z:null};
+    for (let i=0;i<count;i++) {
+        p.x*=gain;
+        p.y+=p.x*i;
+        p.z=i;
+    }
+    return p.x+p.y+p.z;
+}
+
+export function scalarLocals() {
+    const increment=n=>{
+        const state={i:n,edge:null};
+        for (let k=0;k<n;k++) {state.i++;state.edge=state.i*2;}
+        return state.edge+state.i;
+    };
+    let reads=0;
+    const custom={valueOf(){++reads;return 2;}};
+    const nums=[];
+    for (let i=0;i<24;i++) nums.push(updateLocal(0.997,i),increment(i));
+    return [nums,updateLocal(custom,3),reads,updateLocal(1,0),updateLocal(-0,3)];
+}
+
+export function recordEscape() {
+    function shared(n){
+        const p={x:1},q=p;
+        for (let i=0;i<n;i++) {p.x+=i;q.x*=2;}
+        return q.x;
+    }
+    function key(n) {
+        const p={x:1};
+        for (let i=0;i<n;i++) p[i%2?'y':'x']=i;
+        return p.y+p.x;
+    }
+    return [shared(4),key(7)];
+}
+
+export function mapCaptures() {
+    const log=[];
+    const obj={get x(){log.push('x'); return log.length;}};
+    const f=a=>Math.max(...a.map(x=>x>0?obj.x:x));
+    const s=f([]),t=f([-1,-2]),u=f([2,-3,4]);
+    const proxy=new Proxy({ys:[7,9]}, {get(target,key){
+        log.push(key);
+        return target[key];
+    }});
+    const p=Math.hypot(...[3,4].map((v,i)=>proxy.ys[i]-v));
+    const early=Math.min(...[].map(v=>late+v));
+    const late=7;
+    return [s,t,u,p,early,log];
+}
