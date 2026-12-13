@@ -523,7 +523,8 @@ set(JUDAS_COMPILED_VALUE_SOURCES
     src/scripting/compiled/Symbols.cpp src/scripting/compiled/Weak.cpp src/scripting/compiled/Generators.cpp
     src/scripting/compiled/Numbers.cpp src/scripting/compiled/Integers.cpp
     src/scripting/compiled/ArrayMethods.cpp src/scripting/compiled/Properties.cpp
-    src/scripting/compiled/TypedArrays.cpp src/scripting/compiled/Text.cpp
+    src/scripting/compiled/TypedArrays.cpp src/scripting/compiled/BinaryText.cpp
+    src/scripting/compiled/Text.cpp
 )
 set(JUDAS_OBJECT_COMPILER_SOURCES
     scripts/native_objects.mjs scripts/native_statements.mjs scripts/native_patterns.mjs

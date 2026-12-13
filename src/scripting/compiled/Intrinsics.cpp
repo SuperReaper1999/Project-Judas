@@ -1,4 +1,5 @@
 #include "Values.h"
+#include "BinaryText.h"
 #include "Collections.h"
 #include "Errors.h"
 #include "StandardLibrary.h"
@@ -41,6 +42,7 @@ void Context::install() {
     globalValue("Function").ptr->store("prototype",functionProto,false);
     installSymbols();
     installArrays();
+    installBinaryText(*this);
     auto putMethods=[&](const std::string &name,std::initializer_list<const char*> keys) {
         V target=globalValue(name);
         for (auto *key:keys) target.ptr->store(key,builtin(name+"."+key),false);
@@ -126,6 +128,7 @@ V Context::method(const V &self, const std::string &key) {
     return {};
 }
 V Context::dispatch(const std::string &name,const V &self,const List &a) {
+    if (name=="atob"||name=="btoa"||name.rfind("bytes.",0)==0) return binaryText(*this,name,self,a);
     if (name.rfind("Math.",0)==0) {
         if (name=="Math.sumPrecise") return preciseSum(*this,arg(a,0));
         // Numeric methods convert only the parameters they use. Extra

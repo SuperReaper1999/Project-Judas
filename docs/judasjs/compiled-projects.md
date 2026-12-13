@@ -183,6 +183,13 @@ select their slice, subarray, map and filter result constructors with
 `Symbol.species`. The compiled limits are 8 MiB per buffer and 1,048,576
 elements per typed view.
 
+For hex and Base64 payloads, use `Uint8Array.fromHex`, `fromBase64`,
+`toHex` and `toBase64`. The in-place `setFromHex` and `setFromBase64`
+return the number of characters read and bytes written. The Base64
+operations support the URL alphabet and strict or partial final groups.
+The older `atob` and `btoa` helpers convert byte strings. Encode Unicode
+text into bytes separately.
+
 The number library includes `parseInt`, `parseFloat`, numeric constants,
 common radix and precision formatting and the standard Math functions.
 Use `Math.sumPrecise(iterable)` to accumulate finite numbers exactly
