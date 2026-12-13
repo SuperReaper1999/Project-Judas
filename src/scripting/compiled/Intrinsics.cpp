@@ -71,7 +71,7 @@ void Context::install() {
     globalValue("performance").ptr->store("timeOrigin",V(timeOrigin));
     putMethods("JSON",{"parse","stringify","rawJSON","isRawJSON"});
     putMethods("String",{"fromCodePoint","fromCharCode","raw"});
-    for (auto name:{"encodeURIComponent","encodeURI","decodeURIComponent","decodeURI"})
+    for (auto name:{"escape","unescape","encodeURIComponent","encodeURI","decodeURIComponent","decodeURI"})
         global.ptr->store(name,builtin(name),false);
     globalValue("Object").ptr->store("prototype",objectProto,false);
     globalValue("Array").ptr->store("prototype",arrayProto,false);
@@ -81,11 +81,13 @@ void Context::install() {
     arrayProto.ptr->store("constructor",globalValue("Array"),false);
     methods(arrayProto,"array.",{"push","pop","shift","unshift","slice","splice","map","reduce","reduceRight",
             "some","every","filter","find","findLast","findIndex","findLastIndex","forEach","flatMap","flat",
-            "join","fill","reverse","sort","indexOf","lastIndexOf","includes","at","concat","copyWithin",
+            "join","toLocaleString","fill","reverse","sort","indexOf","lastIndexOf","includes","at","concat","copyWithin",
             "with","toSorted","toReversed","toSpliced"});
     methods(arrayProto,"iterate.",{"entries","keys","values"});
     arrayProto.ptr->store(iteratorKey,builtin("iterate.values"),false);
     installCollections(*this);
+    define(globalValue("Array"),get({globalValue("Symbol"),V("species")}).key(),
+        builtin("collection.species"),'g',false);
     auto tag=[&](const V &v,const char *key) {
         v.ptr->store(tagKey,V(key),false);
         v.ptr->own(tagKey)->writable=false;
@@ -218,7 +220,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     if (name.rfind("Weak",0)==0) return weakMethod(name,self,a);
     if (name=="Date"||name.rfind("Date.",0)==0||name.rfind("date.",0)==0) return dateMethod(name,self,a);
     if (name.rfind("JSON.",0)==0) return jsonMethod(name,a);
-    if (name.rfind("String.",0)==0||oneOf(name,{"string.concat","string.normalize","string.isWellFormed",
+    if (name.rfind("String.",0)==0||oneOf(name,{"escape","unescape","string.localeCompare","string.concat","string.normalize","string.isWellFormed",
             "string.toWellFormed","encodeURIComponent","decodeURIComponent","encodeURI","decodeURI"}))
         return stringUtility(name,self,a);
     if (name=="Array.isArray") return V(first.kind(Kind::Array));

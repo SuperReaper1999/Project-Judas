@@ -77,7 +77,7 @@ void Context::installPrimitives() {
         ctor.ptr->store("prototype",proto,false);
         auto *prototype=ctor.ptr->own("prototype");
         prototype->writable=prototype->configurable=false;
-        if (tag==Tag::Number) for (const auto *key:{"valueOf","toString","toFixed","toExponential","toPrecision"})
+        if (tag==Tag::Number) for (const auto *key:{"valueOf","toString","toLocaleString","toFixed","toExponential","toPrecision"})
             proto.ptr->store(key,builtin(std::string("number.")+key),false);
         if (tag==Tag::Integer) for (const auto *key:{"valueOf","toString"})
             proto.ptr->store(key,builtin(std::string("integer.")+key),false);
@@ -86,7 +86,7 @@ void Context::installPrimitives() {
         if (tag==Tag::String) {
             for (const auto *key:{"toString","valueOf","toUpperCase","toLowerCase","toLocaleLowerCase","toLocaleUpperCase",
                     "trim","trimStart","trimEnd","at","charAt","charCodeAt","codePointAt","startsWith","endsWith","includes",
-                    "indexOf","lastIndexOf","slice","substring","split","padStart","padEnd","replace","replaceAll","repeat",
+                    "indexOf","lastIndexOf","slice","substring","substr","localeCompare","split","padStart","padEnd","replace","replaceAll","repeat",
                     "search","match","matchAll","normalize","concat","isWellFormed","toWellFormed"})
                 proto.ptr->store(key,builtin(std::string("string.")+key),false);
             proto.ptr->store(iteratorKey,builtin("string.iterator"),false);

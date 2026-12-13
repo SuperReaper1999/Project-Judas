@@ -226,6 +226,7 @@ template<class Args> static V calculate(const std::string &name,const V &self,co
     if (name=="isNaN") return V(std::isnan(first.num()));
     if (name.rfind("number.",0)==0) {
         if (self.type!=Tag::Number) fail("expected a numeric receiver");
+        if (name=="number.toLocaleString") return V(numberText(self.number));
         if (name=="number.valueOf") return self;
         if (name=="number.toString") return V(radixText(self.number,first.none()?10:precision(first,2,36)));
         return V(format(self.number,name.substr(7),first));

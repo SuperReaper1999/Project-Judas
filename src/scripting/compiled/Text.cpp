@@ -68,6 +68,11 @@ V Context::textMethod(const std::string &name, const V &self, const List &args) 
             prefix.append(pad,0,std::min(pad.length(),int32_t(count)-n-prefix.length()));
         return V(utf8(name == "string.padStart" ? prefix + s : s + prefix));
     }
+    if (name=="string.substr") {
+        const auto start=boundary(primitive(first),n,0,true);
+        const auto length=boundary(primitive(second),n-start,n-start);
+        return V(utf8(s.tempSubString(start,length)));
+    }
     if (name == "string.slice" || name == "string.substring") {
         const bool slice = name == "string.slice";
         auto from = boundary(first,n,0,slice), to = boundary(second,n,n,slice);

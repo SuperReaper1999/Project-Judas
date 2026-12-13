@@ -55,6 +55,41 @@ uint8_t hex(char ch) {
     if (ch>='A'&&ch<='F') return uint8_t(ch-'A'+10);
     malformed();
 }
+// Legacy escape/unescape operate on UTF-16 units, including unpaired
+// surrogates. Malformed percent escapes are preserved verbatim.
+V percent(const Text &input,bool encode) {
+    Text out;
+    const std::string_view digits="0123456789ABCDEF";
+    for (int32_t i=0;i<input.length();++i) {
+        const auto ch=input.charAt(i);
+        if (encode) {
+            const bool keep=(ch>='0'&&ch<='9')||(ch>='A'&&ch<='Z')||(ch>='a'&&ch<='z')||
+                (ch<128&&std::string_view("@*_+-./").find(char(ch))!=std::string_view::npos);
+            if (keep) out.append(ch);
+            else {
+                out.append(u'%');
+                if (ch>255) out.append(u'u');
+                for (int k=ch>255?12:4;k>=0;k-=4) out.append(char16_t(digits[(ch>>k)&15]));
+            }
+            checkSize(size_t(out.length()));
+        } else if (ch=='%'&&input.length()-i>=3) {
+            const bool wide=input.charAt(i+1)=='u';
+            const int32_t start=i+(wide?2:1),count=wide?4:2;
+            bool valid=input.length()-start>=count;
+            int code=0;
+            for (int32_t j=0;valid&&j<count;++j) {
+                auto c=input.charAt(start+j);
+                valid=(c>='0'&&c<='9')||(c>='a'&&c<='f')||(c>='A'&&c<='F');
+                if (valid) code=code*16+hex(char(c));
+            }
+            if (valid) {
+                out.append(char16_t(code));
+                i=start+count-1;
+            } else out.append(ch);
+        } else out.append(ch);
+    }
+    return V(utf8(out));
+}
 V uri(const std::string &name,const std::string &s) {
     const bool encode=name[0]=='e',component=name.find("Component")!=std::string::npos;
     std::string out;
@@ -124,6 +159,7 @@ V Context::stringUtility(const std::string &name,const V &self,const List &args)
         }
         return V(std::move(result));
     }
+    if (name=="escape"||name=="unescape") return percent(utf16(textOf(first)),name=="escape");
     if (name.find("URI")!=std::string::npos) return uri(name,textOf(first));
     if (self.empty()) fail("invalid string receiver");
     if (name=="string.concat") {
@@ -134,6 +170,17 @@ V Context::stringUtility(const std::string &name,const V &self,const List &args)
     auto input=utf16(textOf(self));
     if (name=="string.isWellFormed") return V(wellFormed(input,false));
     if (name=="string.toWellFormed") { wellFormed(input,true); return V(utf8(input)); }
+    if (name=="string.localeCompare") {
+        auto other=utf16(textOf(first));
+        UErrorCode status=U_ZERO_ERROR;
+        const auto *normalizer=icu::Normalizer2::getNFCInstance(status);
+        if (U_FAILURE(status)) fail("normalization unavailable");
+        auto a=normalizer->normalize(input,status);
+        auto b=normalizer->normalize(other,status);
+        if (U_FAILURE(status)) fail("normalization failed");
+        auto cmp=a.compareCodePointOrder(b);
+        return V(double((cmp>0)-(cmp<0)));
+    }
     if (name=="string.normalize") {
         const auto form=first.none()?"NFC":first.str();
         UErrorCode status=U_ZERO_ERROR;

@@ -435,3 +435,68 @@ define(DisposableStack.prototype,tag,{value:'DisposableStack',configurable:true}
 define(DisposableStack.prototype,Symbol.dispose,{
     value:DisposableStack.prototype.dispose,writable:true,configurable:true
 });
+
+// Small, generic prototype methods share the same property and receiver
+// rules as gameplay code. Keep internal references stable across overrides.
+const ownDescriptor=Object.getOwnPropertyDescriptor;
+const getPrototype=Object.getPrototypeOf;
+const box=Object;
+const quote=String.prototype.replaceAll;
+function receiver(object) {
+    if (object==null) throw new TypeError('invalid receiver');
+    return box(object);
+}
+function lookup(object,key,side) {
+    let current=receiver(object);
+    key=Reflect.ownKeys({[key]:true})[0];
+    while (current!==null) {
+        const d=ownDescriptor(current,key);
+        if (d) return d[side];
+        current=getPrototype(current);
+    }
+}
+function methods(target,source) {
+    for (const key of Object.keys(source))
+        define(target,key,{value:source[key],configurable:true,writable:true});
+}
+methods(Object.prototype,{
+    toLocaleString(){return this.toString();},
+    __defineGetter__(key,fn) {
+        define(receiver(this),key,{get:callable(fn),configurable:true,enumerable:true});
+    },
+    __defineSetter__(key,fn) {
+        define(receiver(this),key,{set:callable(fn),configurable:true,enumerable:true});
+    },
+    __lookupGetter__(key){return lookup(this,key,'get');},
+    __lookupSetter__(key){return lookup(this,key,'set');}
+});
+
+function textTag(self,tag,attribute,value) {
+    if (self==null) throw new TypeError('invalid string receiver');
+    const body=domString(self);
+    const part=attribute?' '+attribute+'="'+apply(quote,domString(value),['"','&quot;'])+'"':'';
+    return '<'+tag+part+'>'+body+'</'+tag+'>';
+}
+methods(String.prototype,{
+    anchor(name){return textTag(this,'a','name',name);},
+    big(){return textTag(this,'big');},
+    blink(){return textTag(this,'blink');},
+    bold(){return textTag(this,'b');},
+    fixed(){return textTag(this,'tt');},
+    fontcolor(color){return textTag(this,'font','color',color);},
+    fontsize(size){return textTag(this,'font','size',size);},
+    italics(){return textTag(this,'i');},
+    link(url){return textTag(this,'a','href',url);},
+    small(){return textTag(this,'small');},
+    strike(){return textTag(this,'strike');},
+    sub(){return textTag(this,'sub');},
+    sup(){return textTag(this,'sup');},
+    trimLeft:String.prototype.trimStart,
+    trimRight:String.prototype.trimEnd
+});
+
+const unscopables=Object.create(null);
+for (const key of ['at','copyWithin','entries','fill','find','findIndex','findLast','findLastIndex',
+                    'flat','flatMap','includes','keys','toReversed','toSorted','toSpliced','values'])
+    unscopables[key]=true;
+define(Array.prototype,Symbol.unscopables,{value:unscopables,configurable:true});

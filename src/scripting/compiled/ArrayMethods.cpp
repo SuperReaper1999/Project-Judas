@@ -148,16 +148,20 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
         items.erase(i);
         return result;
     }
-    if (key=="join") {
+    if (key=="join"||key=="toLocaleString") {
         if (self.ptr && std::find(joining.begin(),joining.end(),self.ptr.get())!=joining.end()) return V("");
         joining.push_back(self.ptr.get());
         struct Guard { std::vector<Object*> &items; ~Guard(){ items.pop_back(); } } guard{joining};
-        const auto sep=first.none()?",":textOf(first);
+        const auto sep=key=="toLocaleString"||first.none()?",":textOf(first);
         std::string out;
         for (size_t i=0;i<n;++i) {
             if (i) out+=sep;
             auto value=read(i);
-            if (!value.empty()) out+=textOf(value);
+            if (!value.empty()) {
+                if (key=="toLocaleString")
+                    value=invoke(get({value,V("toLocaleString")}),value,{});
+                out+=textOf(value);
+            }
             if (out.size()>(1u<<24)) throw Limit("joined string too large");
         }
         return V(std::move(out));

@@ -110,7 +110,7 @@ void Context::installArrays() {
     parent.ptr->store("toString",builtin("toString"),false);
     for (auto key:{"subarray","slice","fill","set","map","filter","reduce","some","every",
             "find","findIndex","findLast","findLastIndex","reduceRight","forEach","indexOf","lastIndexOf",
-            "includes","at","join","reverse","with","toReversed","copyWithin","sort","toSorted"})
+            "includes","at","join","toLocaleString","reverse","with","toReversed","copyWithin","sort","toSorted"})
         parent.ptr->store(key,builtin(std::string("typed.")+key),false);
     parent.ptr->store(iteratorKey,builtin("iterate.values"),false);
     for (auto key:{"entries","keys","values"})
