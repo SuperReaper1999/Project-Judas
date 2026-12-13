@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <exception>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -15,6 +16,7 @@
 #include <vector>
 
 namespace JudasCompiled {
+struct RegexProgram;
 struct Object;
 struct Context;
 struct Value;
@@ -143,6 +145,10 @@ inline void requireObject(const Value &v) {
 struct Ref { Value receiver, key; bool restricted = false; };
 struct Target { Value fn, self; };
 struct Call { Target target; List args; const char *site = ""; };
+// The lists are borrowed for a single generated full-expression. Braced
+// initialization preserves evaluation order even when an argument calls JS.
+struct MathCall { Target target; std::initializer_list<Value> args; const char *site; };
+struct LiteralIndex { std::initializer_list<Value> items; Value key; };
 struct Pair { Value left, right; };
 struct Write { Ref ref; Value value; };
 enum class Op { Add, Sub, Mul, Div, Mod, Pow, Less, Le, Greater, Ge, Strict, Loose, Ne, StrictNe,
@@ -228,6 +234,8 @@ struct Context {
     Value finishDerived(Pair result);
     Target member(const Ref &, bool safe = false);
     Target superMember(const Value &base, const Value &self, const std::string &key);
+    Value literalIndex(const LiteralIndex &read);
+    Value mathCall(const MathCall &call);
     Value globalValue(const std::string &key);
     Value makeError(const std::string &kind, const Value &message);
     Value caught(const Fault &fault);
@@ -248,6 +256,7 @@ struct Context {
     Value enumerate(const Value &object);
     Value omit(const Value &object,const List &excluded);
     List values(const Value &iterable);
+    std::shared_ptr<const RegexProgram> prepareRegex(const std::string &pattern,const std::string &flags);
     Value regex(const std::string &pattern, const std::string &flags);
     Value textMethod(const std::string &name, const Value &self, const List &args);
     void append(List &out, const Value &iterable);
@@ -263,6 +272,7 @@ struct Context {
     void installArrays();
     Value typed(const std::string &name,const Value &self,const List &args);
   private:
+    std::map<std::pair<std::string,std::string>,std::shared_ptr<const RegexProgram>> regexPrograms;
     size_t cycleThreshold = 2048;
     unsigned sweeps = 0;
     std::vector<std::weak_ptr<Object>> allocated;

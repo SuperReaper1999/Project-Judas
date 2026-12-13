@@ -5,6 +5,7 @@
 #include "Text.h"
 #include <algorithm>
 #include <charconv>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <cstdlib>
@@ -541,7 +542,16 @@ V Context::makeError(const std::string &kind, const V &message) {
 V Context::caught(const Fault &fault) {
     return fault.category?makeError(fault.category,fault.value):fault.value;
 }
+V Context::literalIndex(const LiteralIndex &read) {
+    // A present own element cannot observe its temporary container. Other
+    // keys can run an inherited getter which must see a real array as this.
+    const auto &key=read.key;
+    if (key.type==Tag::Number && key.number>=0 && key.number<read.items.size() &&
+        std::trunc(key.number)==key.number) return read.items.begin()[size_t(key.number)];
+    return get({array(List(read.items)),key});
+}
 V Context::globalValue(const std::string &key) {
+    if (auto *field=global.ptr->own(key); field && !field->accessor) return field->value;
     return get({global,V(key)});
 }
 V Context::import(const std::string &name) {
@@ -682,7 +692,8 @@ List Context::values(const V &v) {
 void Context::append(List &out, const V &iterable) {
     auto v=values(iterable);
     if (out.size()+v.size()>maxArray) throw Limit("argument limit exceeded");
-    out.insert(out.end(),v.begin(),v.end());
+    if (out.empty()) out=std::move(v);
+    else out.insert(out.end(),std::make_move_iterator(v.begin()),std::make_move_iterator(v.end()));
 }
 std::vector<std::string> Context::keys(const V &v, bool enumerable, bool allKeys) {
     if (v.empty()) fail("missing object");

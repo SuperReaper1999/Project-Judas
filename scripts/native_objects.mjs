@@ -80,7 +80,7 @@ function usesLocal(node,predicate) {
     return ts.forEachChild(node,visit);
 }
 function emitModule(record,prefix) {
-    const parts=[], computed=new Map();
+    const parts=[], computed=new Map(), regexPrograms=new Set();
     let serial=0;
     const name=()=>prefix+'_'+serial++;
     function fn(node,outer=null,opts={}) {
@@ -175,9 +175,9 @@ function emitModule(record,prefix) {
             }
             return 'Ref{'+expr(n.expression)+','+key+'}';
         }
-        function argsFor(elements) {
+        function argsFor(elements,borrow=false) {
             const item=e=>ts.isOmittedExpression(e)?'hole':'canonical('+expr(e)+')';
-            if (!elements.some(ts.isSpreadElement)) return 'List{'+elements.map(item).join(',')+'}';
+            if (!elements.some(ts.isSpreadElement)) return (borrow?'':'List')+'{'+elements.map(item).join(',')+'}';
             const list=temp('List');
             return '('+list+'.clear(),'+elements.map(e=>ts.isSpreadElement(e)?
                 'c.append('+list+','+expr(e.expression)+')':list+'.push_back('+item(e)+')').join(',')+
@@ -209,7 +209,11 @@ function emitModule(record,prefix) {
         }
         function invoke(n,construct) {
             const site=location(construct?n.expression.getStart():n.arguments.pos,n.getSourceFile());
-            const e=n.expression, actual=argsFor(n.arguments??[])+','+site;
+            const e=n.expression;
+            const numeric=!construct&&!ts.isOptionalChain(n)&&ts.isPropertyAccessExpression(e)&&
+                ts.isIdentifier(e.expression)&&e.expression.text==='Math'&&!local.has('Math')&&
+                n.arguments.length<=8&&!n.arguments.some(ts.isSpreadElement);
+            const actual=argsFor(n.arguments??[],numeric)+','+site;
             let target;
             if (e.kind===K.SuperKeyword) {
                 check(n,derived,'super() requires a derived constructor');
@@ -226,6 +230,7 @@ function emitModule(record,prefix) {
                 return '('+t+'='+target+','+t+'.fn.'+(n.questionDotToken?'empty()':'type==Tag::Optional')+
                     '?optional:c.call({'+t+','+actual+'}))';
             }
+            if (numeric) return 'c.mathCall({'+target+','+actual+'})';
             const call='c.'+(construct?'create':'call')+'({'+target+','+actual+'})';
             return call;
         }
@@ -290,7 +295,9 @@ function emitModule(record,prefix) {
                 check(n,/^[gims]*$/.test(flags)&&pattern.length<=2048,'unsupported regular expression flags or length');
                 try { new RegExp(pattern,flags); } catch { check(n,false,'invalid regular expression'); }
                 check(n,!/\\[pPkKGRX]|\\[1-9]|\(\?(?!:)/.test(pattern),'unsupported regular expression feature');
-                return 'c.regex('+string(pattern)+','+string(flags)+')';
+                const args=string(pattern)+','+string(flags);
+                regexPrograms.add('c.prepareRegex('+args+');');
+                return 'c.regex('+args+')';
             }
             if (ts.isParenthesizedExpression(n)) return 'canonical('+expr(n.expression)+')';
             if (ts.isTypeOfExpression(n)) {
@@ -302,6 +309,13 @@ function emitModule(record,prefix) {
             if (ts.isVoidExpression(n)) return '((void)('+expr(n.expression)+'),V{})';
             if (ts.isDeleteExpression(n)) return 'c.erase('+ref(n.expression)+')';
             if (ts.isConditionalExpression(n)) return '(('+expr(n.condition)+').truth()?'+expr(n.whenTrue)+':'+expr(n.whenFalse)+')';
+            if (ts.isElementAccessExpression(n)&&ts.isArrayLiteralExpression(n.expression)) {
+                const elements=n.expression.elements;
+                if (elements.length<=16&&!elements.some(e=>ts.isSpreadElement(e)||ts.isOmittedExpression(e))) {
+                    const values=argsFor(elements,true);
+                    return 'c.literalIndex({'+values+','+expr(n.argumentExpression)+'})';
+                }
+            }
             if (ts.isPropertyAccessExpression(n)||ts.isElementAccessExpression(n)) return 'c.get('+ref(n)+','+!!n.questionDotToken+')';
             if (ts.isCallExpression(n)||ts.isNewExpression(n)) return invoke(n,ts.isNewExpression(n));
             if (ts.isBinaryExpression(n)) return binary(n);
@@ -609,6 +623,9 @@ function emitModule(record,prefix) {
                 '} catch (const Return &r) { return '+finish('r.value')+'; }\n';
             body+='return '+finish('V{}')+';\n';
         }
+        // Prepare shared patterns only for modules that are actually linked.
+        // Each literal evaluation still creates its own object and lastIndex.
+        if (top&&regexPrograms.size) body=[...regexPrograms].join('\n')+'\n'+body;
         // Keep small non-escaping activations off the object graph. A method
         // may itself close over its parent without capturing its own locals.
         const stack=!top&&!opts.initialize&&!node.asteriskToken&&count<=24&&!ts.forEachChild(node,captures);

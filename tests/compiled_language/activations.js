@@ -26,3 +26,33 @@ export function indexCases() {
     return [values[-0], values[1], values[2], values[-2], values[0.5], values[NaN],
             view[-0], view[1], view[2] === undefined];
 }
+
+export function orderedExpressions() {
+    const calls = [];
+    const read = n => (calls.push(n), n);
+    const x = [read(1),read(2),read(3)][read(2)];
+    const length = [read(4), read(5)]['length'];
+    const previous = Math.abs;
+    let result;
+    try {
+        Object.defineProperty(Math, 'abs', {
+            configurable: true,
+            get() {
+                calls.push('target');
+                return function(v) { calls.push(this === Math); return v + 10; };
+            }
+        });
+        result = Math.abs(read(-7));
+    } finally {
+        Object.defineProperty(Math, 'abs', {value:previous, writable:true, configurable:true});
+    }
+    return [x, length, calls, result, Math.abs(-5), Math.abs('-2'), Math.max(1,2,3)];
+}
+
+export function regexState() {
+    function instance() { return /[a-z]+/gi; }
+    const a = instance(), b = instance();
+    const word = 'Hi 123 Bye';
+    return [a !== b, a.exec(word)[0], a.lastIndex, b.lastIndex, b.test(word), a.exec(word)[0],
+            a.test(word), a.lastIndex, b.lastIndex, word.replace(/[a-z]+/gi, w => w.toUpperCase())];
+}

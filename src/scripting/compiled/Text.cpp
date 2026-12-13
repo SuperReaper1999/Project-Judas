@@ -89,6 +89,24 @@ Text substitute(const Text &replacement, const Text &s, int32_t from, int32_t to
 }
 } // namespace
 
+struct RegexProgram {
+    std::unique_ptr<icu::RegexPattern> pattern;
+};
+std::shared_ptr<const RegexProgram> Context::prepareRegex(const std::string &pattern,const std::string &flags) {
+    const auto key=std::make_pair(pattern,flags);
+    if (auto found=regexPrograms.find(key); found!=regexPrograms.end()) return found->second;
+    uint32_t options=0;
+    if (flags.find('i')!=std::string::npos) options|=UREGEX_CASE_INSENSITIVE;
+    if (flags.find('m')!=std::string::npos) options|=UREGEX_MULTILINE;
+    if (flags.find('s')!=std::string::npos) options|=UREGEX_DOTALL;
+    auto program=std::make_shared<RegexProgram>();
+    UErrorCode status=U_ZERO_ERROR;
+    program->pattern.reset(icu::RegexPattern::compile(patternFor(pattern),options,status));
+    verify(status);
+    if (!program->pattern) throw Limit("regular expression allocation");
+    if (regexPrograms.size()<128) regexPrograms.emplace(key,program);
+    return program;
+}
 V Context::regex(const std::string &pattern, const std::string &flags) {
     auto out = make(Kind::RegExp);
     out.ptr->name = pattern;
@@ -187,16 +205,23 @@ V Context::textMethod(const std::string &name, const V &self, const List &args) 
     if (name == "string.replaceAll" && !literal && !global) fail("replaceAll requires a global pattern");
     const bool all = split || (!exec && !search && (global || name == "string.replaceAll"));
     UErrorCode status = U_ZERO_ERROR;
-    uint32_t options = literal ? UREGEX_LITERAL : 0;
-    if (flags.find('i') != std::string::npos) options |= UREGEX_CASE_INSENSITIVE;
-    if (flags.find('m') != std::string::npos) options |= UREGEX_MULTILINE;
-    if (flags.find('s') != std::string::npos) options |= UREGEX_DOTALL;
-    auto pattern = literal ? utf16(re.str()) : patternFor(re.ptr->name);
-    if (literal && pattern.isEmpty()) {
-        options = 0;
-        pattern = utf16("(?:)");
+    std::shared_ptr<const RegexProgram> program;
+    std::unique_ptr<icu::RegexMatcher> matcher;
+    if (literal) {
+        auto pattern=utf16(re.str());
+        uint32_t options=UREGEX_LITERAL;
+        if (pattern.isEmpty()) {
+            options=0;
+            pattern=utf16("(?:)");
+        }
+        matcher=std::make_unique<icu::RegexMatcher>(pattern,s,options,status);
+    } else {
+        program=prepareRegex(re.ptr->name,flags);
+        matcher.reset(program->pattern->matcher(s,status));
     }
-    icu::RegexMatcher match(pattern,s,options,status);
+    verify(status);
+    if (!matcher) throw Limit("regular expression matcher allocation");
+    auto &match=*matcher;
     match.setTimeLimit(250,status);
     match.setStackLimit(1<<20,status);
     verify(status);

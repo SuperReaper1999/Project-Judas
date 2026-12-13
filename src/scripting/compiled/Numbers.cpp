@@ -210,8 +210,10 @@ void installNumbers(Context &c) {
         math.ptr->store(key,c.builtin(std::string("Math.")+key),false);
 }
 
-V numberMethod(const std::string &name,const V &self,const List &a) {
-    const V first=arg(a,0),second=arg(a,1);
+template<class Args> static V calculate(const std::string &name,const V &self,const Args &a) {
+    const V absent;
+    const V &first=a.size()?*a.begin():absent;
+    const V &second=a.size()>1?*(a.begin()+1):absent;
     if (name=="parseInt") return V(prefixInteger(first.str(),int32_t(uint32(second.num()))));
     if (name=="parseFloat") return V(decimal(trim(first.str()),false));
     if (name=="isFinite") return V(std::isfinite(first.num()));
@@ -293,5 +295,21 @@ V numberMethod(const std::string &name,const V &self,const List &a) {
         if (name=="Math.imul") return V(double(int32_t(uint32(x)*uint32(y))));
     }
     fail("unknown number operation "+name);
+}
+V numberMethod(const std::string &name,const V &self,const List &args) {
+    return calculate(name,self,args);
+}
+V Context::mathCall(const MathCall &op) {
+    // Math methods may be reassigned or supplied by a getter. Resolve the
+    // actual function before evaluating arguments and specialize only a
+    // builtin with numeric operands, which cannot call back into script.
+    const auto &fn=op.target.fn;
+    if (depth<maxDepth && callable(fn) && fn.ptr->builtin.rfind("Math.",0)==0 &&
+        std::all_of(op.args.begin(),op.args.end(),[](const V &v){ return v.type==Tag::Number; })) {
+        at(op.site);
+        step();
+        return calculate(fn.ptr->builtin,op.target.self,op.args);
+    }
+    return call({op.target,List(op.args),op.site});
 }
 } // namespace JudasCompiled
