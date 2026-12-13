@@ -134,10 +134,9 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     if (oneOf(name,{"TypeError","Error","RangeError","ReferenceError","SyntaxError","EvalError",
                     "URIError","InternalError"})) return makeError(name,first);
     if (name=="Reflect.construct") {
-        if (!third.none() && !same(first,third)) fail("custom Reflect.construct target is unsupported");
-        return create({{first,{}},values(second)});
+        return create({{first,{}},arrayLike(second)},third);
     }
-    if (name=="Reflect.apply") return invoke(first,second,values(third));
+    if (name=="Reflect.apply") return invoke(first,second,arrayLike(third));
     if (name=="Object.getPrototypeOf") {
         if (!first.ptr) fail("expected an object");
         return first.ptr->prototype.ptr?first.ptr->prototype:nullValue;
@@ -162,7 +161,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     if (name=="Array.isArray") return V(first.kind(Kind::Array));
     if (name=="Array.from") {
         List out;
-        if (first.kind(Kind::Plain)) out.resize(lengthOf(get({first,V("length")})));
+        if (first.kind(Kind::Plain)||first.kind(Kind::Arguments)) out=arrayLike(first);
         else out=values(first);
         if (!second.none()) for (size_t i=0;i<out.size();++i) out[i]=invoke(second,third,{out[i],V(double(i))});
         return array(std::move(out));
@@ -283,7 +282,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         List args;
         if (name=="function.call") {
             if (!a.empty()) args.assign(a.begin()+1,a.end());
-        } else if (!second.empty()) args=values(second);
+        } else if (!second.empty()) args=arrayLike(second);
         return invoke(self,first,args);
     }
     if (name=="function.bind") {
@@ -295,7 +294,8 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
             if (!list.empty()) list.erase(list.begin());
             list.insert(list.end(),args.begin(),args.end());
             return c.invoke(env.ptr->items[0],receiver,list);
-        },state);
+        },state,"bound "+self.ptr->name,
+            self.ptr->arity-std::min(self.ptr->arity,a.empty()?size_t(0):a.size()-1),Flavor::Bound);
     }
     if (name.rfind("number.",0)==0) {
         auto x=self.number;

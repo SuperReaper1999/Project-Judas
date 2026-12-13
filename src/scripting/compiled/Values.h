@@ -18,7 +18,8 @@ struct Value;
 using List = std::vector<Value>;
 using Code = Value (*)(Context &, const Value &, const Value &, const List &);
 enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Object, Exception, Optional, Uninitialized };
-enum class Kind { Plain, Array, Function, Scope, Map, Set, Typed, Buffer, Iterator, RegExp };
+enum class Kind { Plain, Array, Function, Scope, Map, Set, Typed, Buffer, Iterator, RegExp, Arguments };
+enum class Flavor { Internal, Normal, Method, Class, Bound };
 enum class Element { I8, U8, Clamped, I16, U16, I32, U32, Float, Double, I64, U64 };
 struct Value {
     Tag type = Tag::Undefined;
@@ -64,6 +65,8 @@ struct Object {
     Value read(size_t index) const;
     void write(size_t index,const Value &value);
     Code code = nullptr;
+    Flavor flavor = Flavor::Internal;
+    size_t arity = 0;
     // Generated source literals have static storage duration.
     const char *source = nullptr;
     std::string builtin, name;
@@ -143,6 +146,13 @@ struct Context {
     std::map<std::string, uint32_t> atomIds;
     static constexpr unsigned maxDepth = 128;
     const char *locations[maxDepth]{};
+    // Only active calls are addressable. Values passed to invoke live for
+    // that call, and a captured callee or new.target is copied into its scope.
+    const Value *calling[maxDepth]{}, *constructing[maxDepth]{};
+    Value callee() const { return depth ? *calling[depth-1] : Value{}; }
+    Value newTarget() const {
+        return depth && constructing[depth-1] ? *constructing[depth-1] : Value{};
+    }
     unsigned depth = 0;
     void at(const char *site) {
         if (depth && site && *site) locations[depth-1] = site;
@@ -164,18 +174,24 @@ struct Context {
     Value array(List items = {});
     Value scope(const Value &parent, unsigned size);
     Value nextIteration(const Value &frame);
-    Value function(Code code, const Value &scope, const std::string &name = {});
+    Value function(Code code, const Value &scope, const std::string &name = {},
+                   size_t arity = 0, Flavor flavor = Flavor::Internal);
+    Value arguments(const List &args);
+    List arrayLike(const Value &v);
     Value builtin(const std::string &name);
-    Value klass(Code code, const Value &scope, const Value &base, const std::string &name);
+    Value klass(Code code, const Value &scope, const Value &base, const std::string &name,size_t arity);
     void define(const Value &obj, const std::string &key, Value value, char mode = 'v',
                 bool visible = true, bool restricted = false);
     Value get(const Ref &ref, bool safe = false);
     Value put(Write w);
     Value erase(const Ref &ref);
     Value update(const Ref &, double step, bool post);
-    Value invoke(const Value &fn, Value self, const List &args);
+    Value invoke(const Value &fn, Value self, const List &args, const Value *construct = nullptr);
     Value call(const Call &call);
-    Value create(const Call &call);
+    Value create(const Call &call, const Value &target = {});
+    Value superCall(const Call &call);
+    void initializeSuper(Value &receiver,const Call &call);
+    Value finishDerived(Pair result);
     Target member(const Ref &, bool safe = false);
     Target superMember(const Value &base, const Value &self, const std::string &key);
     Value globalValue(const std::string &key);

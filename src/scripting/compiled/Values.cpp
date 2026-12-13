@@ -97,6 +97,8 @@ std::string typeName(const V &v) {
 }
 V canonical(V v) { return v.type == Tag::Optional ? V{} : v; }
 static bool owns(const V &v, const std::string &key) {
+    if (callable(v) && (key=="name" || key=="length" ||
+        (key=="prototype" && v.ptr->flavor==Flavor::Normal))) return true;
     if (sequence(v)) {
         if (key=="length" && v.kind(Kind::Array)) return true;
         if (auto i=indexOf(key)) return *i < (v.kind(Kind::Typed) ? v.ptr->count : v.ptr->items.size());
@@ -132,6 +134,8 @@ V binary(Op op, Pair p) {
     }
     if (op == Op::Instance) {
         if (!callable(b)) fail("invalid instanceof target");
+        if (b.ptr->flavor==Flavor::Bound)
+            return binary(op,{a,b.ptr->parent.ptr->items[0]});
         auto *prop = b.ptr->own("prototype");
         if (prop) for (auto q = a.ptr; q; q = q->prototype.ptr)
             if (q->prototype.ptr && q->prototype.ptr == prop->value.ptr) return V(true);
@@ -252,11 +256,30 @@ V Context::nextIteration(const V &frame) {
     next.ptr->items = frame.ptr->items;
     return next;
 }
-V Context::function(Code code, const V &scope, const std::string &name) {
+V Context::arguments(const List &args) {
+    auto v=make(Kind::Arguments);
+    for (size_t i=0;i<args.size();++i) v.ptr->store(std::to_string(i),args[i]);
+    v.ptr->store("length",V(double(args.size())),false);
+    return v;
+}
+List Context::arrayLike(const V &v) {
+    if (!v.ptr) fail("expected an array-like object");
+    if (sequence(v)) return values(v);
+    const double count=std::trunc(get({v,V("length")}).num());
+    if (!(count>0)) return {};
+    if (count>maxArray) throw Limit("array-like length limit");
+    List out;
+    out.reserve(size_t(count));
+    for (size_t i=0;i<size_t(count);++i) out.push_back(get({v,V(std::to_string(i))}));
+    return out;
+}
+V Context::function(Code code, const V &scope, const std::string &name, size_t arity, Flavor flavor) {
     V f = make(Kind::Function);
     f.ptr->code = code;
     f.ptr->parent = scope;
     f.ptr->name = name;
+    f.ptr->arity = arity;
+    f.ptr->flavor = flavor;
     return f;
 }
 V Context::builtin(const std::string &name) {
@@ -267,8 +290,10 @@ V Context::builtin(const std::string &name) {
     }
     return i->second;
 }
-V Context::klass(Code code, const V &scope, const V &base, const std::string &name) {
-    auto ctor = function(code,scope,name), proto = make();
+V Context::klass(Code code, const V &scope, const V &base, const std::string &name,size_t arity) {
+    auto ctor = function(code,scope,name,arity,Flavor::Class), proto = make();
+    if (!base.none()&&!base.ptr&&base.type!=Tag::Null) fail("invalid superclass");
+    if (base.type==Tag::Null) proto.ptr->prototype={};
     if (base.ptr) {
         if (!callable(base)) fail("invalid superclass");
         ctor.ptr->prototype = base;
@@ -301,6 +326,19 @@ V Context::get(const Ref &ref, bool safe) {
             return field->value;
         }
         fail("private member is unavailable on this receiver");
+    }
+    if (v.kind(Kind::Arguments) && (k=="callee" || k=="caller"))
+        fail("restricted arguments property");
+    if (callable(v) && !v.ptr->own(k)) {
+        if (k=="name") return V(v.ptr->name);
+        if (k=="length") return V(double(v.ptr->arity));
+        if (k=="prototype" && v.ptr->flavor==Flavor::Normal) {
+            // Only functions used as constructors need this cyclic graph.
+            auto proto=make();
+            proto.ptr->store("constructor",v,false);
+            v.ptr->store("prototype",proto,false);
+            return proto;
+        }
     }
     if (v.type == Tag::String) {
         if (k == "length") return V(double(utf16(v.text).length()));
@@ -390,11 +428,14 @@ V Context::update(const Ref &r, double d, bool post) {
     put({r,V(old+d)});
     return V(post ? old : old+d);
 }
-V Context::invoke(const V &fn, V self, const List &args) {
+V Context::invoke(const V &fn, V self, const List &args,const V *construct) {
     V target = fn;
     if (!callable(target)) fail("attempted to call " + target.str());
+    if (target.ptr->flavor==Flavor::Class && !construct) fail("class constructor requires new");
     if (depth >= maxDepth) throw Limit("compiled script call depth exceeded");
     struct Depth { unsigned &n; ~Depth(){--n;} } guard{depth};
+    calling[depth]=&target;
+    constructing[depth]=construct;
     locations[depth++] = nullptr;
     step();
     try {
@@ -412,21 +453,56 @@ V Context::call(const Call &call) {
     if (!callable(call.target.fn)) fail("attempted to call "+typeName(call.target.fn));
     return invoke(call.target.fn,call.target.self,call.args);
 }
-V Context::create(const Call &call) {
-    const auto &fn = call.target.fn;
+V Context::create(const Call &call,const V &target) {
+    auto fn = call.target.fn;
+    auto actual = call.args;
+    auto ctor = target.none()?fn:target;
     at(call.site);
-    if (!callable(fn)) fail("invalid constructor");
+    if (!callable(ctor) || ctor.ptr->flavor==Flavor::Method) fail("invalid new target");
+    while (fn.kind(Kind::Function) && fn.ptr->flavor==Flavor::Bound) {
+        const auto &state=fn.ptr->parent.ptr->items;
+        const auto &prefix=state[1].ptr->items;
+        if (prefix.size()+actual.size()>maxArray) throw Limit("argument limit exceeded");
+        if (!prefix.empty()) actual.insert(actual.begin(),prefix.begin()+1,prefix.end());
+        auto inner=state[0];
+        if (same(ctor,fn)) ctor=inner;
+        fn=std::move(inner);
+        step();
+    }
+    if (!callable(fn) || fn.ptr->flavor==Flavor::Method) fail("invalid constructor");
     V self = make();
-    V proto = get({fn,V("prototype")});
+    V proto = get({ctor,V("prototype")});
     if (proto.ptr) self.ptr->prototype = proto;
-    auto result = invoke(fn,self,call.args);
+    auto result = invoke(fn,self,actual,&ctor);
     return result.ptr ? result : self;
+}
+V Context::superCall(const Call &call) {
+    at(call.site);
+    auto ctor=newTarget();
+    if (!callable(ctor)) fail("super called outside a constructor","ReferenceError");
+    auto value=invoke(call.target.fn,call.target.self,call.args,&ctor);
+    return value.ptr?value:call.target.self;
+}
+void Context::initializeSuper(V &receiver,const Call &call) {
+    auto object=superCall(call);
+    if (receiver.type!=Tag::Uninitialized) fail("Super constructor called twice","ReferenceError");
+    receiver=std::move(object);
+}
+V Context::finishDerived(Pair result) {
+    if (result.left.ptr) return result.left;
+    if (!result.left.none()) fail("derived constructor must return an object or undefined");
+    return initialized(result.right,"this");
 }
 Target Context::member(const Ref &ref, bool safe) {
     return {get(ref,safe),ref.receiver};
 }
 Target Context::superMember(const V &base, const V &self, const std::string &key) {
-    return {get({get({base,V("prototype")}),V(key)}),self};
+    const auto holder=callable(self)?base:get({base,V("prototype")});
+    for (auto p=holder.ptr;p;p=p->prototype.ptr) if (auto *field=p->own(key)) {
+        auto fn=callable(field->getter)?invoke(field->getter,self,{}):field->value;
+        return {fn,self};
+    }
+    return {get({holder,V(key)}),self};
 }
 V Context::makeError(const std::string &kind, const V &message) {
     auto e=make();
@@ -453,6 +529,7 @@ V Context::import(const std::string &name) {
 }
 V Context::iterator(const V &v, const std::string &mode) {
     if (v.kind(Kind::Iterator) && mode.empty()) return v;
+    if (v.kind(Kind::Arguments)) return iterator(array(arrayLike(v)),mode);
     if (!sequence(v) && !v.kind(Kind::Map) && !v.kind(Kind::Set) && v.type!=Tag::String)
         fail("value is not iterable");
     auto it=make(Kind::Iterator);

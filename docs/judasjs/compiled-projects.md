@@ -83,6 +83,12 @@ bindings, including across cycles. Reading a lexical binding before its
 initializer runs raises a `ReferenceError`. A default expression captures its
 value when evaluated.
 
+Functions can capture `arguments` and `new.target` through arrows. Function
+constructors, bound calls, class expressions, computed fields, static blocks
+and derived initialization share the same call machinery. In a derived
+constructor, a replacement object from `super()` receives the derived fields.
+A script that reads `this` before calling `super()` gets a reference error.
+
 Unsupported constructs include async functions, generators and dynamic code
 evaluation. Regular expressions, numeric conversions, BigInt operations
 and built-in methods have limited coverage. A dynamically selected method or

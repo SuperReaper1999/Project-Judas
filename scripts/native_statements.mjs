@@ -2,7 +2,7 @@
 // An abrupt completion which crosses a finally or targets a named statement
 // needs to unwind to its destination, including cleanup in nested handlers.
 export function controlFlow({ts,check,name,expr,scoped,iteration,prepare,statements,statement,
-                            variables,bind,markFinally,returnsThroughFinally,top}) {
+                            variables,bind,finish,markFinally,returnsThroughFinally,top}) {
     const jumps=new Map();
     function branch(s) {
         const again=ts.isContinueStatement(s);
@@ -99,7 +99,7 @@ export function controlFlow({ts,check,name,expr,scoped,iteration,prepare,stateme
         if (ts.isReturnStatement(s)) {
             check(s,!top,'return outside function');
             const value=s.expression?'canonical('+expr(s.expression)+')':'V{}';
-            return returnsThroughFinally()?'throw Return{'+value+'};\n':'return '+value+';\n';
+            return returnsThroughFinally()?'throw Return{'+value+'};\n':'return '+finish(value)+';\n';
         }
         if (ts.isThrowStatement(s)) return 'throw Fault{'+expr(s.expression)+'};\n';
         if (ts.isIfStatement(s)) return 'if (('+expr(s.expression)+').truth()) {\n'+statement(s.thenStatement)+'}\n'+
