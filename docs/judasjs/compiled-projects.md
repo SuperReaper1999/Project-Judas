@@ -74,10 +74,11 @@ Use synchronous classes and functions, ordinary ES module imports and exports,
 mutable module state, objects, arrays, maps, sets, typed array views, common
 string and number operations, and the engine API. The normal script system
 drives lifecycle, scene, UI, save and physics callbacks. The compiler does not
-guarantee all ECMAScript semantics. Use `let` or `const` for declarations.
-Unsupported constructs include `var`, `switch`, `do...while`, `for...in`, rest
-bindings in destructuring, async functions, generators, dynamic code evaluation
-and cyclic imports. Regular expressions, numeric conversions, BigInt operations
+guarantee all ECMAScript semantics. The compiler handles function-scoped
+`var`, block-scoped `let` and `const`, `switch` with fallthrough, labelled
+branches, `do...while`, `for...in`, `for...of`, and nested array and object
+patterns with defaults and rest bindings. Unsupported constructs include async
+functions, generators, dynamic code evaluation and cyclic imports. Regular expressions, numeric conversions, BigInt operations
 and built-in methods have limited coverage. A dynamically selected method or
 value type can still fail at runtime or give a different result. Keep a
 reference replay for your game.
@@ -116,11 +117,15 @@ python3 tools/workspace_storage.py run -- python3 "$tests/compiled_matrix.py" \
   "$b" "$launcher" "$scratch" "$b/compiled-matrix"
 python3 tools/workspace_storage.py run -- python3 "$tests/prove_authored.py" \
   "$b/judas_export" "$launcher" "$scratch" "$b"
+python3 tools/workspace_storage.py run -- python3 "$tests/prove_language.py" \
+  "$b" "$launcher" "$scratch" "$b/compiled-language"
 ```
 
 The authorship test creates a disposable project with independent scripts,
 runs the default exporter, compares closures, module state and data views,
 then tries invalid changes and checks that the old executable survived. The
+language suite stages independent scripts from `tests/compiled_language` and
+compares the JSON values they produce in fresh and reloaded scenes. The
 matrix checks startup, a short fixed-step route and reload. Neither exercises
 every script in every scene. Use longer targeted replays and inspect the
 actual package before accepting a game.

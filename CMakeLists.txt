@@ -522,7 +522,8 @@ function(judas_create_native_engine with_objects)
         add_custom_command(OUTPUT "${compiled_library}"
             COMMAND "${JUDAS_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/native_objects.mjs"
                 --library "${compiled_library}"
-            DEPENDS scripts/native_objects.mjs scripts/typescript_tooling.mjs
+            DEPENDS scripts/native_objects.mjs scripts/native_statements.mjs scripts/native_patterns.mjs
+                scripts/typescript_tooling.mjs
                 src/scripting/Modules.json ${library_headers}
             VERBATIM)
         add_library(judas_compiled_scripts OBJECT ${JUDAS_SERVICE_SOURCES}

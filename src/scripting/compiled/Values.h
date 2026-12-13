@@ -17,7 +17,7 @@ struct Context;
 struct Value;
 using List = std::vector<Value>;
 using Code = Value (*)(Context &, const Value &, const Value &, const List &);
-enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Object, Exception, Optional };
+enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Object, Exception, Optional, Uninitialized };
 enum class Kind { Plain, Array, Function, Scope, Map, Set, Typed, Buffer, Iterator, RegExp };
 enum class Element { I8, U8, Clamped, I16, U16, I32, U32, Float, Double, I64, U64 };
 struct Value {
@@ -100,6 +100,17 @@ inline Value &slot(const Value &frame, unsigned depth, unsigned index) {
     if (!p || index >= p->items.size()) throw Limit("invalid generated lexical slot");
     return p->items[index];
 }
+// The compiler emits this only for a non-local branch. User catch
+// clauses handle Fault, so cleanup runs without exposing branch state.
+struct Branch { unsigned target; bool again; };
+inline Value &initialized(Value &v,const char *name) {
+    if (v.type==Tag::Uninitialized)
+        fail(std::string("Cannot access '")+name+"' before initialization","ReferenceError");
+    return v;
+}
+inline void requireObject(const Value &v) {
+    if (v.empty()) fail("Cannot destructure null or undefined");
+}
 struct Ref { Value receiver, key; bool restricted = false; };
 struct Target { Value fn, self; };
 struct Call { Target target; List args; const char *site = ""; };
@@ -173,6 +184,13 @@ struct Context {
     Value import(const std::string &name);
     Value iterator(const Value &iterable, const std::string &mode = {});
     bool advance(const Value &iterator, Value &value);
+    Value nextValue(const Value &iterator) {
+        Value v;
+        advance(iterator,v);
+        return v;
+    }
+    Value enumerate(const Value &object);
+    Value omit(const Value &object,const List &excluded);
     List values(const Value &iterable);
     Value regex(const std::string &pattern, const std::string &flags);
     Value textMethod(const std::string &name, const Value &self, const List &args);

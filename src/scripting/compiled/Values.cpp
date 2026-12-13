@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <utility>
+#include <unordered_set>
 #include "../../../third_party/nlohmann/json.hpp"
 
 namespace JudasCompiled {
@@ -95,6 +96,23 @@ std::string typeName(const V &v) {
     return callable(v) ? "function" : "object";
 }
 V canonical(V v) { return v.type == Tag::Optional ? V{} : v; }
+static bool owns(const V &v, const std::string &key) {
+    if (sequence(v)) {
+        if (key=="length" && v.kind(Kind::Array)) return true;
+        if (auto i=indexOf(key)) return *i < (v.kind(Kind::Typed) ? v.ptr->count : v.ptr->items.size());
+    }
+    if (v.type==Tag::String) {
+        if (key=="length") return true;
+        if (auto i=indexOf(key)) return *i<size_t(utf16(v.text).length());
+    }
+    return v.ptr && v.ptr->own(key);
+}
+static bool hasProperty(const V &v,const std::string &key) {
+    for (auto p=&v;;p=&p->ptr->prototype) {
+        if (owns(*p,key)) return true;
+        if (!p->ptr) return false;
+    }
+}
 bool same(const V &a, const V &b) {
     if (a.none() && b.none()) return true;
     return a.type == b.type && a.ptr == b.ptr && a.number == b.number && a.text == b.text;
@@ -121,8 +139,7 @@ V binary(Op op, Pair p) {
     }
     if (op == Op::In) {
         if (!b.ptr) fail("invalid in target");
-        for (auto q = b.ptr; q; q = q->prototype.ptr) if (q->own(a.str())) return V(true);
-        return V(false);
+        return V(hasProperty(b,a.str()));
     }
     double x = a.num(), y = b.num();
     if (a.type == b.type && (a.type == Tag::String || a.type == Tag::Integer) &&
@@ -360,6 +377,7 @@ V Context::put(Write w) {
 }
 V Context::erase(const Ref &ref) {
     auto v = ref.receiver;
+    if (v.type==Tag::Optional) return V(true);
     if (!v.ptr || v.ptr->frozen) fail("invalid delete");
     auto k = ref.key.str();
     auto &props = v.ptr->properties;
@@ -442,12 +460,47 @@ V Context::iterator(const V &v, const std::string &mode) {
     it.ptr->name=mode.empty()?(v.kind(Kind::Map)?"entries":"values"):mode;
     return it;
 }
+V Context::enumerate(const V &object) {
+    // Snapshot keys once. Suppress inherited duplicates even when the
+    // nearer property is non-enumerable. advance() checks for deletions.
+    auto it=make(Kind::Iterator);
+    it.ptr->name="for-in";
+    if (object.empty()) return it;
+    it.ptr->backing=object;
+    std::unordered_set<std::string> seen;
+    for (auto p=&object;;p=&p->ptr->prototype) {
+        for (const auto &key:keys(*p,false)) {
+            if (!seen.insert(key).second) continue;
+            if (seen.size()>maxArray) throw Limit("enumeration size limit");
+            if (p->ptr) {
+                if (auto *prop=p->ptr->own(key); prop && !prop->visible) continue;
+            }
+            if (key=="length" && (p->kind(Kind::Array)||p->type==Tag::String)) continue;
+            it.ptr->items.emplace_back(key);
+        }
+        if (!p->ptr || !p->ptr->prototype.ptr) break;
+    }
+    return it;
+}
+V Context::omit(const V &object,const List &excluded) {
+    auto out=make();
+    for (auto &key:keys(object)) {
+        if (std::none_of(excluded.begin(),excluded.end(),[&](const V &k){return k.text==key;}))
+            define(out,key,get({object,V(key)}));
+    }
+    return out;
+}
 bool Context::advance(const V &it, V &value) {
     if (!it.kind(Kind::Iterator)) fail("invalid iterator receiver");
     auto &obj=*it.ptr;
     auto &input=obj.backing;
     if (input.none()) return false;
-    if (input.type==Tag::String) {
+    if (obj.name=="for-in") {
+        while (obj.offset<obj.items.size()) {
+            const auto &key=obj.items[obj.offset++];
+            if (hasProperty(input,key.text)) { value=key; return true; }
+        }
+    } else if (input.type==Tag::String) {
         if (obj.offset<input.text.size()) {
             // Code point iteration differs from UTF-16 indexed property access.
             const size_t start=obj.offset++;

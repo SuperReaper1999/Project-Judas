@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {controlFlow} from './native_statements.mjs';
+import {patterns} from './native_patterns.mjs';
 import {loadTypeScript} from './typescript_tooling.mjs';
 
 const ts=loadTypeScript(), K=ts.SyntaxKind;
@@ -36,7 +38,6 @@ function unit(name,source) {
         const p=file.getLineAndCharacterOfPosition(diagnostic.start);
         throw Error(name+':'+(p.line+1)+':'+(p.character+1)+': native-only: '+diagnostic.messageText);
     }
-    check(file,file.statements.length,'empty script');
     return file;
 }
 function librarySource() {
@@ -115,16 +116,17 @@ function emitModule(record, registry, prefix) {
             for (const k of previous) own.add(k);
             return out;
         }
-        function declare(n,key,constant=false,expr='',service='') {
+        function declare(n,key,constant=false,expr='',service='',lexical=false) {
             check(n,!own.has(key),'duplicate binding '+key);
             own.add(key);
-            local.set(key,{depth,index:count++,constant,expr,service});
+            local.set(key,{depth,index:count++,constant,expr,service,lexical});
         }
-        function lookup(n,key=n.text,write=false) {
+        function lookup(n,key=n.text,write=false,initialize=false) {
             const binding=local.get(key);
             if (binding) {
                 check(n,!write||!binding.constant,'assignment to constant '+key);
-                return binding.expr||'slot(frame,'+(depth-binding.depth)+','+binding.index+')';
+                const value=binding.expr||'slot(frame,'+(depth-binding.depth)+','+binding.index+')';
+                return binding.lexical&&!initialize?'initialized('+value+','+string(key)+')':value;
             }
             check(n,!write,'assignment to unbound name '+key);
             if (key==='undefined') return 'V{}';
@@ -156,6 +158,12 @@ function emitModule(record, registry, prefix) {
             if (ts.isPropertyAccessExpression(n)&&ts.isPrivateIdentifier(n.name))
                 return 'Ref{'+expr(n.expression)+','+lookup(n.name)+',true}';
             const key=ts.isElementAccessExpression(n)?expr(n.argumentExpression):val(n.name.text);
+            if (ts.isElementAccessExpression(n)&&ts.isOptionalChain(n)) {
+                // Do not evaluate a computed key after a short circuit.
+                const base=temp(), skip=n.questionDotToken?'.empty()':'.type==Tag::Optional';
+                return '('+base+'='+expr(n.expression)+','+base+skip+
+                    '?Ref{optional,V{}}:Ref{'+base+','+key+'})';
+            }
             if (ts.isPropertyAccessExpression(n)&&ts.isIdentifier(n.expression)) {
                 const service=local.get(n.expression.text)?.service;
                 // A service is an ordinary object. Projects can attach data to it.
@@ -216,15 +224,8 @@ function emitModule(record, registry, prefix) {
             };
             if (ts.isAssignmentOperator(n.operatorToken.kind)) {
                 const left=n.left;
-                if (ts.isArrayLiteralExpression(left)&&op==='=') {
-                    const src=temp(),out=[src+'='+right];
-                    for (const [i,item] of left.elements.entries()) {
-                        if (ts.isOmittedExpression(item)) continue;
-                        const v='c.get({'+src+','+val(String(i))+'})';
-                        out.push(ts.isIdentifier(item)?lookup(item,item.text,true)+'='+v:'c.put({'+ref(item)+','+v+'})');
-                    }
-                    return '('+out.join(',')+','+src+')';
-                }
+                if ((ts.isArrayLiteralExpression(left)||ts.isObjectLiteralExpression(left))&&op==='=')
+                    return assign(left,right,false);
                 check(n,!left.questionDotToken,'invalid optional assignment');
                 const direct=ts.isIdentifier(left);
                 const handle=direct?'':temp('Ref');
@@ -235,6 +236,7 @@ function emitModule(record, registry, prefix) {
                 if (['??=','||=','&&='].includes(op)) write=operation(op.slice(0,-1),slot,write);
                 return direct?write:'('+handle+'='+ref(left)+','+write+')';
             }
+            if (op===',') return '((void)('+expr(n.left)+'),'+right+')';
             return operation(op,expr(n.left),right);
         }
         function expr(n) {
@@ -254,7 +256,7 @@ function emitModule(record, registry, prefix) {
             }
             if (n.kind===K.NullKeyword) return 'nullValue';
             if (n.kind===K.TrueKeyword||n.kind===K.FalseKeyword) return 'V('+(n.kind===K.TrueKeyword)+')';
-            if (n.kind===K.ThisKeyword) return lookup(n,'$this');
+            if (n.kind===K.ThisKeyword) return local.has('$this')?lookup(n,'$this'):'V{}';
             if (ts.isIdentifier(n)) return lookup(n);
             if (n.kind===K.RegularExpressionLiteral) {
                 const text=n.getText(), end=text.lastIndexOf('/');
@@ -265,7 +267,13 @@ function emitModule(record, registry, prefix) {
                 return 'c.regex('+string(pattern)+','+string(flags)+')';
             }
             if (ts.isParenthesizedExpression(n)) return 'canonical('+expr(n.expression)+')';
-            if (ts.isTypeOfExpression(n)) return 'V(typeName('+expr(n.expression)+'))';
+            if (ts.isTypeOfExpression(n)) {
+                const value=n.expression;
+                if (ts.isIdentifier(value)&&!local.has(value.text)&&!globals.has(value.text)&&
+                    !['globalThis','undefined','Infinity','NaN'].includes(value.text)) return val('undefined');
+                return 'V(typeName('+expr(value)+'))';
+            }
+            if (ts.isVoidExpression(n)) return '((void)('+expr(n.expression)+'),V{})';
             if (ts.isDeleteExpression(n)) return 'c.erase('+ref(n.expression)+')';
             if (ts.isConditionalExpression(n)) return '(('+expr(n.condition)+').truth()?'+expr(n.whenTrue)+':'+expr(n.whenFalse)+')';
             if (ts.isPropertyAccessExpression(n)||ts.isElementAccessExpression(n)) return 'c.get('+ref(n)+','+!!n.questionDotToken+')';
@@ -322,39 +330,41 @@ function emitModule(record, registry, prefix) {
             check(n,false,'unsupported expression '+K[n.kind]);
         }
 
-        function bind(n,value) {
-            if (ts.isIdentifier(n)) return lookup(n)+'=canonical('+value+');\n';
-            check(n,ts.isArrayBindingPattern(n)||ts.isObjectBindingPattern(n),'expected binding pattern');
-            const t=temp();
-            let result=t+'='+value+';\n';
-            for (const [i,item] of n.elements.entries()) {
-                if (ts.isOmittedExpression(item)) continue;
-                check(item,!item.dotDotDotToken,'rest binding in destructuring');
-                const key=ts.isArrayBindingPattern(n)?val(String(i)):'V('+property(item.propertyName??item.name)+')';
-                let source='c.get({'+t+','+key+'})';
-                if (item.initializer) {
-                    const a=temp();
-                    source='('+a+'='+source+','+a+'.none()?'+expr(item.initializer)+':'+a+')';
+        const {bind,assign}=patterns({ts,check,temp,lookup,expr,property,ref});
+        const blockScoped=list=>list.flags&(ts.NodeFlags.Const|ts.NodeFlags.Let);
+        function hoistVars(tree) {
+            // Each var belongs to the nearest function, even inside a nested
+            // block or loop. A repeated declaration does not reset its value.
+            function visit(n) {
+                if (ts.isFunctionLike(n)||ts.isClassLike(n)) return;
+                if (ts.isVariableDeclarationList(n)&&!blockScoped(n)) {
+                    for (const item of n.declarations) for (const key of bindingNames(item.name))
+                        if (!own.has(key)) declare(item,key);
                 }
-                result+=bind(item.name,source);
+                ts.forEachChild(n,visit);
             }
-            return result;
+            visit(tree);
+        }
+        function lexical(n,key,constant=false) {
+            declare(n,key,constant,'','',true);
+            return lookup(n,key,false,true)+'=V(Tag::Uninitialized);\n';
         }
         function variables(list,predeclare=false) {
-            check(list,list.flags&(ts.NodeFlags.Const|ts.NodeFlags.Let),'expected block-scoped let or const');
             let out='';
             for (const item of list.declarations) {
-                if (predeclare) for (const key of bindingNames(item.name))
-                    declare(item,key,!!(list.flags&ts.NodeFlags.Const));
-                else {
+                if (predeclare) {
+                    if (blockScoped(list)) for (const key of bindingNames(item.name))
+                        out+=lexical(item,key,!!(list.flags&ts.NodeFlags.Const));
+                } else {
                     check(item,item.initializer||!(list.flags&ts.NodeFlags.Const),'missing const initializer');
-                    out+=bind(item.name,item.initializer?expr(item.initializer):'V{}');
+                    if (item.initializer||blockScoped(list))
+                        out+=bind(item.name,item.initializer?expr(item.initializer):'V{}');
                 }
             }
             return out;
         }
         function klass(s) {
-            const key=generatedKey(s), target=lookup(s,key);
+            const key=generatedKey(s), target=lookup(s,key,false,true);
             const base=s.heritageClauses?.[0]?.types[0]?.expression;
             check(s,!base||ts.isIdentifier(base),'expected named base');
             const ctor=s.members.find(ts.isConstructorDeclaration);
@@ -398,10 +408,12 @@ function emitModule(record, registry, prefix) {
             if (classInit) out+=classInit+'(c,frame,'+target+',{});\n';
             return out;
         }
-        function statements(stmts) {
+        function prepare(stmts) {
+            let init='';
             for (const s of stmts) {
-                if (ts.isVariableStatement(s)) variables(s.declarationList,true);
-                else if (tag(s)) declare(s,generatedKey(s),true);
+                if (ts.isVariableStatement(s)) init+=variables(s.declarationList,true);
+                else if (ts.isClassDeclaration(s)) init+=lexical(s,generatedKey(s),true);
+                else if (ts.isFunctionDeclaration(s)) declare(s,generatedKey(s),true);
                 else if (ts.isImportDeclaration(s)) {
                     const which=resolve(s), clause=s.importClause;
                     if (clause?.name) declare(s,clause.name.text,true,from(s,'default'));
@@ -413,7 +425,12 @@ function emitModule(record, registry, prefix) {
                     }
                 }
             }
-            let body='',exports='';
+            for (const s of stmts) if (ts.isFunctionDeclaration(s))
+                init+=lookup(s,generatedKey(s))+'=c.function('+fn(s,env)+',frame,'+string(s.name?.text??'')+');\n';
+            return init;
+        }
+        function statements(stmts,prepared=false) {
+            let body=prepared?'':prepare(stmts),exports='';
             const publish=(key,v)=>{exports+='c.define(ns,'+string(key)+','+v+');\n';};
             function live(n,key,exportName=key) {
                 const data=local.get(key);
@@ -423,8 +440,6 @@ function emitModule(record, registry, prefix) {
                         ' -> V { return slot(parent,0,'+data.index+'); },frame),\'g\');\n';
                 } else publish(exportName,lookup(n,key));
             }
-            for (const s of stmts) if (ts.isFunctionDeclaration(s))
-                body+=lookup(s,generatedKey(s))+'=c.function('+fn(s,env)+',frame,'+string(s.name?.text??'')+');\n';
             for (const s of stmts) {
                 if (ts.isImportDeclaration(s)) continue;
                 if (ts.isExportDeclaration(s)) {
@@ -470,80 +485,19 @@ function emitModule(record, registry, prefix) {
             if (ts.isBlock(s)||!code) return code;
             return 'c.at('+location(s.getStart())+');\n'+code;
         }
-        function emitStatement(s) {
-            if (ts.isBlock(s)) return scoped(()=>'{\n'+statements(s.statements)+'}\n');
-            if (ts.isExpressionStatement(s)) return '(void)('+expr(s.expression)+');\n';
-            if (ts.isVariableStatement(s)) return variables(s.declarationList);
-            if (ts.isEmptyStatement(s)) return '';
-            if (ts.isReturnStatement(s)) {
-                check(s,!top,'return outside function');
-                const value=s.expression?'canonical('+expr(s.expression)+')':'V{}';
-                return hasFinally?'throw Return{'+value+'};\n':'return '+value+';\n';
-            }
-            if (ts.isThrowStatement(s)) return 'throw Fault{'+expr(s.expression)+'};\n';
-            if (ts.isIfStatement(s)) return 'if (('+expr(s.expression)+').truth()) {\n'+statement(s.thenStatement)+'}\n'+
-                (s.elseStatement?'else {\n'+statement(s.elseStatement)+'}\n':'');
-            if (ts.isForOfStatement(s)) return scoped(()=>{
-                const list=s.initializer;
-                check(s,!s.awaitModifier&&ts.isVariableDeclarationList(list)&&list.declarations.length===1,
-                    'expected synchronous for-of declaration');
-                const item=list.declarations[0], loop=name(), cursor=name(), sequence=expr(s.expression);
-                return '{V '+loop+'; auto '+cursor+'=c.iterator('+sequence+');\n'+
-                    'while (c.advance('+cursor+','+loop+')) { c.step();\n'+iteration(s.statement,()=>{
-                    variables(list,true);
-                    return bind(item.name,loop)+statement(s.statement);
-                })+'}}\n';
-            });
-            if (ts.isForStatement(s)) return scoped(()=>'{\n'+iteration(s,fresh=>{
-                const init=s.initializer;
-                let out='';
-                if (init&&ts.isVariableDeclarationList(init)) {
-                    variables(init,true);
-                    out+=variables(init);
-                } else if (init) out+='(void)('+expr(init)+');\n';
-                const rebind=fresh?'frame=c.nextIteration(frame)':'';
-                if (fresh) out+=rebind+';\n';
-                const update=s.incrementor?'(void)('+expr(s.incrementor)+')':'';
-                return out+'for (;'+(s.condition?'('+expr(s.condition)+').truth()':'true')+';'+
-                    [rebind,update].filter(Boolean).join(',')+') { c.step();\n'+statement(s.statement)+'}\n';
-            })+'}\n');
-            if (ts.isWhileStatement(s)) return 'while (('+expr(s.expression)+').truth()) { c.step();\n'+
-                iteration(s.statement,()=>statement(s.statement))+'}\n';
-            if (ts.isContinueStatement(s)||ts.isBreakStatement(s)) {
-                check(s,!s.label,'labelled branch');
-                return ts.isBreakStatement(s)?'break;\n':'continue;\n';
-            }
-            if (ts.isTryStatement(s)) {
-                if (s.finallyBlock) hasFinally=true;
-                let result=statement(s.tryBlock);
-                if (s.catchClause) result=scoped(()=>{
-                    const caught=name(),variable=s.catchClause.variableDeclaration;
-                    let bindError='';
-                    if (variable) {
-                        for (const key of bindingNames(variable.name)) declare(variable,key);
-                        bindError=bind(variable.name,'c.caught('+caught+')');
-                    }
-                    return 'try '+result+'catch ([[maybe_unused]] const Fault &'+caught+') {\n'+bindError+
-                        statement(s.catchClause.block)+'}\n';
-                });
-                if (s.finallyBlock) {
-                    const after=statement(s.finallyBlock);
-                    result='try {\n'+result+'} catch (...) {\n'+after+' throw; }\n'+after;
-                }
-                return result;
-            }
-            check(s,false,'unsupported statement '+K[s.kind]);
-        }
+        const emitStatement=controlFlow({ts,check,name,expr,scoped,iteration,prepare,statements,statement,
+            variables,bind,markFinally:()=>{hasFinally=true;},returnsThroughFinally:()=>hasFinally,top});
         let body='';
         if (top) {
+            hoistVars(node);
             body='V ns=c.make();\n'+statements(node.statements)+'return ns;\n';
         } else {
             if (!arrow) {
                 declare(node,'$this',true);
                 body+=lookup(node,'$this')+'=self;\n';
             }
+            for (const p of node.parameters??[]) for (const key of bindingNames(p.name)) body+=lexical(p,key);
             for (const [i,p] of (node.parameters??[]).entries()) {
-                for (const key of bindingNames(p.name)) declare(p,key);
                 let arg='arg(args,'+i+')';
                 if (p.dotDotDotToken) arg='c.array(List(args.begin()+std::min<size_t>('+i+',args.size()),args.end()))';
                 if (p.initializer) arg='('+arg+'.none()?'+expr(p.initializer)+':'+arg+')';
@@ -556,6 +510,7 @@ function emitModule(record, registry, prefix) {
                         ",'v',"+!ts.isPrivateIdentifier(field.name)+','+ts.isPrivateIdentifier(field.name)+');\n';
                 }
             } else {
+                if (ts.isBlock(node.body)) hoistVars(node.body);
                 body+=ts.isBlock(node.body)?statements(node.body.statements):'return canonical('+expr(node.body)+');\n';
             }
             if (hasFinally) body='struct Return { V value; };\ntry {\n'+body+'} catch (const Return &r) { return r.value; }\n';

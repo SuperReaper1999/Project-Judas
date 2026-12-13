@@ -1,0 +1,125 @@
+"""Compare independent language examples in compiled and QuickJS desktop exports.
+
+Every exported test function runs once per scene load. Keep module helpers in
+files whose names begin with an underscore. All test scripts live outside the
+bundled project inventory and are staged only in a disposable project copy.
+"""
+from argparse import ArgumentParser
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+
+from compiled_matrix import HERE, REPO, digest
+from player_trace import require, run_trace
+from prove_authored import make_fixture
+
+
+def game(folder):
+    project = make_fixture(folder)
+    scripts = folder / 'Assets'
+    (scripts / 'motor.js').write_text('export const metadata = {suite: "language"};\n')
+    imports = ["import {console} from 'judas';"]
+    calls = []
+    names = []
+    for i, source in enumerate(sorted((REPO / 'tests/compiled_language').glob('*.js'))):
+        dest = scripts / source.name
+        require(not dest.exists(), 'script collides with fixture ' + dest.name)
+        shutil.copyfile(source, dest)
+        asset_id = hashlib.sha256(dest.name.encode()).hexdigest()[:32]
+        (scripts / (dest.name + '.judasmeta')).write_text(
+            f'JudasAssetMeta 1\nid "{asset_id}"\ntype script\nsource "{dest.as_posix()}"\n')
+        if source.name.startswith('_'):
+            continue
+        imports.append(f"import * as suite{i} from './{source.name}';")
+        functions = re.findall(r'^export function (\w+)\(', source.read_text(), re.M)
+        require(functions, f'no language examples in {source.name}')
+        for name in functions:
+            key = f'{source.stem}.{name}'
+            names.append(key)
+            calls.append(f"check('{key}',suite{i}.{name});")
+    require(names and len(names) == len(set(names)), 'missing or duplicate examples')
+    (scripts / 'player.js').write_text('\n'.join(imports) + """
+function check(name, run) {
+    try {
+        const result = run();
+        console.log('EXAMPLE '+name+' '+JSON.stringify(result));
+    } catch (e) {
+        console.log('EXCEPTION '+name+' '+e.name+' '+e.message);
+    }
+}
+export default class {
+    start() {
+""" + '\n'.join(calls) + """
+    }
+}
+""")
+    return project, names
+
+
+def observations(stage, log, names):
+    results = []
+    for line in log.read_text().splitlines():
+        if line.startswith('JS: EXAMPLE '):
+            _, _, name, value = line.split(' ', 3)
+            json.loads(value)
+            results.append((name, value))
+        elif line.startswith('JS: EXCEPTION '):
+            results.append((line.split(' ', 3)[2], line))
+    require([key for key, _ in results] == names * 2, f'{stage} missing examples or duplicate lifecycle callbacks')
+    require(results[:len(names)] == results[len(names):], f'{stage} reload changed results')
+    return dict(results)
+
+
+def compare(args):
+    args.evidence.mkdir(parents=True, exist_ok=False)
+    with TemporaryDirectory(dir=args.scratch, prefix='language-') as tmp:
+        work = Path(tmp)
+        project, names = game(work / 'Example Game')
+        results = {}
+        for mode in ('native', 'mixed'):
+            stage = work / mode
+            stage.mkdir()
+            package = stage / 'Impact'
+            launcher = stage / 'PlayVulkan.sh'
+            shutil.copy2(args.launcher, launcher)
+            out = args.evidence / mode
+            out.mkdir()
+            with (out / 'build.log').open('w') as log:
+                command = [args.build / 'judas_export', '--' + mode, project, package]
+                subprocess.run(command, cwd=REPO, check=True, timeout=1500, stdout=log, stderr=subprocess.STDOUT)
+                if mode == 'native':
+                    subprocess.run([sys.executable, HERE / 'audit_link.py', '--desktop', args.build, package / 'judas'],
+                                   check=True, timeout=120, stdout=log, stderr=subprocess.STDOUT)
+            files = [package / 'judas', *sorted(package.rglob('*.js'))]
+            hashes = {str(p.relative_to(package)): digest(p) for p in files}
+            (out / 'identity.json').write_text(json.dumps(hashes, indent=2) + '\n')
+            reference = args.evidence / 'native' if mode == 'mixed' else None
+            run_trace(launcher, out, reference, 'examples', 13, 36,
+                      'RELOAD_SCENE 15\nWAIT_SERVICES scene 30000 15\n')
+            require('script asset=' not in (out / 'examples.trace').read_text(), f'{mode} script fault')
+            results[mode] = observations(mode, out / 'examples.log', names)
+            if reference:
+                baseline = json.loads((reference / 'identity.json').read_text())
+                for key, value in hashes.items():
+                    if key != 'judas':
+                        require(baseline.get(key) == value, f'mismatched script {key}')
+        errors = 0
+        for name in names:
+            a, b = (results[k][name] for k in ('native', 'mixed'))
+            if a != b or a.startswith('JS: EXCEPTION '):
+                print(f'FAIL {name}\n  native {a}\n  QuickJS {b}')
+                errors += 1
+        require(errors == 0, f'{errors} of {len(names)} examples failed')
+        print(f'PASS {len(names)} language examples, each before and after scene reload, with matching gameplay')
+
+
+if __name__ == '__main__':
+    parser = ArgumentParser(description=__doc__)
+    for field in ('build', 'launcher', 'scratch', 'evidence'):
+        parser.add_argument(field, type=lambda s: Path(s).resolve())
+    compare(parser.parse_args())
