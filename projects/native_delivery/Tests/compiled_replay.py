@@ -59,8 +59,12 @@ def launch(mode, package, output, args):
                        JUDAS_TEST_SCRIPT=str(route), JUDAS_METADATA_TRACE="1",
                        XDG_CONFIG_HOME=str(output / "config"), XDG_DATA_HOME=str(output / "user"))
     for key in ("JUDAS_NATIVE_ONLY", "JUDAS_FORBID_QUICKJS", "JUDAS_DISABLE_FIXED", "JUDAS_TRACE_FIXED",
-                "JUDAS_ENGINE_ROOT", "JUDAS_PROFILE_OUTPUT"):
+                "JUDAS_ENGINE_ROOT", "JUDAS_HITCH_OUTPUT", "JUDAS_PROFILE", "JUDAS_PROFILE_OUTPUT",
+                "JUDAS_PROFILE_DEPTH", "JUDAS_PROFILE_SCRIPTS", "JUDAS_PROFILE_RENDER_DETAIL"):
         environment.pop(key, None)
+    if args.profile_depth is not None:
+        environment.update(JUDAS_PROFILE="1", JUDAS_PROFILE_OUTPUT=str(output / "profile.json"),
+                           JUDAS_PROFILE_DEPTH=str(args.profile_depth), JUDAS_PROFILE_SCRIPTS="0")
     if strict:
         environment.update(JUDAS_NATIVE_ONLY="1", JUDAS_FORBID_QUICKJS="1")
     else:
@@ -92,6 +96,13 @@ def launch(mode, package, output, args):
     print(mode, len(samples), "frames,", len(events), "messages,", len(shots), "captures", flush=True)
     if args.timing_from is not None:
         intervals(output, diagnostic, len(samples), args.timing_from)
+    elif args.profile_depth is not None:
+        profile = json.loads((output / "profile.json").read_text())
+        require(profile["capture_enabled"] and profile["frames"], f"{mode} missing profile frames")
+        require(profile["limits"]["recorded_scope_depth"] == args.profile_depth, f"{mode} profile depth")
+        failures = {k: n for k, n in profile["diagnostics"].items() if n}
+        require(not failures, f"{mode} incomplete profile {failures}. Try a smaller --profile-depth.")
+        print(output.name, "retained", len(profile["frames"]), "profile frames", flush=True)
     return {"samples": samples, "messages": events, "screenshots": shots,
             "scripts": {k: v for k, v in identity["package"].items() if k.endswith(".js")}}
 
@@ -187,6 +198,9 @@ if __name__ == "__main__":
     parser.add_argument("--size", default="1024x768")
     parser.add_argument("--trials", type=int, default=1,
                         help="reuse both packages in alternating launch order, comparing every trial")
-    parser.add_argument("--timing-from", type=int,
-                        help="first measured frame on a screenshot-free PRESENT_ALL route")
+    measurement = parser.add_mutually_exclusive_group()
+    measurement.add_argument("--timing-from", type=int,
+                             help="first measured frame on a screenshot-free PRESENT_ALL route")
+    measurement.add_argument("--profile-depth", type=int, choices=range(1, 65), metavar="DEPTH",
+                             help="capture a separate engine profile, omitting per-script instrumentation")
     compare(parser.parse_args())
