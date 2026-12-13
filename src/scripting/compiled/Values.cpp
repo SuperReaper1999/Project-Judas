@@ -95,13 +95,14 @@ std::string typeName(const V &v) {
     if (v.type == Tag::Boolean) return "boolean";
     return callable(v) ? "function" : "object";
 }
-V canonical(V v) { return v.type == Tag::Optional ? V{} : v; }
+V canonical(V v) { return v.none() ? V{} : v; }
 static bool owns(const V &v, const std::string &key) {
     if (callable(v) && (key=="name" || key=="length" ||
         (key=="prototype" && v.ptr->flavor==Flavor::Normal))) return true;
     if (sequence(v)) {
         if (key=="length" && v.kind(Kind::Array)) return true;
-        if (auto i=indexOf(key)) return *i < (v.kind(Kind::Typed) ? v.ptr->count : v.ptr->items.size());
+        if (auto i=indexOf(key)) return v.kind(Kind::Typed)?*i<v.ptr->count:
+            *i<v.ptr->items.size() && v.ptr->items[*i].type!=Tag::Hole;
     }
     if (v.type==Tag::String) {
         if (key=="length") return true;
@@ -357,7 +358,8 @@ V Context::get(const Ref &ref, bool safe) {
         if (auto index=indexOf(k)) return v.ptr->read(*index);
     } else if (v.kind(Kind::Array)) {
         if (k == "length") return V(double(v.ptr->items.size()));
-        if (auto index=indexOf(k)) return arg(v.ptr->items,*index);
+        if (auto index=indexOf(k); index && *index<v.ptr->items.size() && v.ptr->items[*index].type!=Tag::Hole)
+            return v.ptr->items[*index];
     }
     if (v.ptr && k == "size" && (v.kind(Kind::Map) || v.kind(Kind::Set)))
         return V(double(v.ptr->items.size()/(v.kind(Kind::Map)?2:1)));
@@ -388,7 +390,7 @@ V Context::put(Write w) {
         if (k == "length") {
             double n = value.num();
             if (v.kind(Kind::Typed) || !(n >= 0 && n <= maxArray && n == std::trunc(n))) fail("invalid array length");
-            list.resize(size_t(n));
+            list.resize(size_t(n),hole);
             return value;
         }
         if (auto index=indexOf(k)) {
@@ -397,7 +399,7 @@ V Context::put(Write w) {
                 return value;
             }
             if (*index >= maxArray) throw Limit("array index limit");
-            if (*index >= list.size()) list.resize(*index+1);
+            if (*index >= list.size()) list.resize(*index+1,hole);
             list[*index] = value;
             return value;
         }
@@ -418,6 +420,15 @@ V Context::erase(const Ref &ref) {
     if (v.type==Tag::Optional) return V(true);
     if (!v.ptr || v.ptr->frozen) fail("invalid delete");
     auto k = ref.key.str();
+    if (sequence(v)) {
+        if (k=="length" && v.kind(Kind::Array)) fail("cannot delete array length");
+        if (auto i=indexOf(k)) {
+            if (v.kind(Kind::Typed)) {
+                if (*i<v.ptr->count) fail("cannot delete typed array item");
+            } else if (*i<v.ptr->items.size()) v.ptr->items[*i]=hole;
+            return V(true);
+        }
+    }
     auto &props = v.ptr->properties;
     auto it = std::find_if(props.begin(),props.end(),[&](const Property &p){return !p.restricted && p.key==k;});
     if (it != props.end()) props.erase(it);
@@ -527,6 +538,15 @@ V Context::import(const std::string &name) {
     if (i==modules.end()) fail("module unavailable: " + name);
     return i->second;
 }
+void Object::removed(size_t index,bool all) {
+    cursors.erase(std::remove_if(cursors.begin(),cursors.end(),[&](const auto &w){
+        auto cursor=w.lock();
+        if (!cursor || cursor->backing.ptr.get()!=this) return true;
+        if (all) cursor->offset=0;
+        else if (cursor->offset>index) --cursor->offset;
+        return false;
+    }),cursors.end());
+}
 V Context::iterator(const V &v, const std::string &mode) {
     if (v.kind(Kind::Iterator) && mode.empty()) return v;
     if (v.kind(Kind::Arguments)) return iterator(array(arrayLike(v)),mode);
@@ -534,6 +554,10 @@ V Context::iterator(const V &v, const std::string &mode) {
         fail("value is not iterable");
     auto it=make(Kind::Iterator);
     it.ptr->backing=v;
+    if (v.kind(Kind::Map) || v.kind(Kind::Set)) {
+        if (v.ptr->cursors.size()>=64) v.ptr->removed(maxArray);
+        v.ptr->cursors.emplace_back(it.ptr);
+    }
     it.ptr->name=mode.empty()?(v.kind(Kind::Map)?"entries":"values"):mode;
     return it;
 }
@@ -592,7 +616,7 @@ bool Context::advance(const V &it, V &value) {
         if (obj.offset<size) {
             const auto i=obj.offset++;
             auto key=map?items[2*i]:set?items[i]:V(double(i));
-            auto x=map?items[2*i+1]:typed?input.ptr->read(i):items[i];
+            auto x=map?items[2*i+1]:typed?input.ptr->read(i):canonical(items[i]);
             value=obj.name=="entries"?array({key,x}):obj.name=="keys"?key:x;
             return true;
         }
@@ -601,7 +625,12 @@ bool Context::advance(const V &it, V &value) {
     return false;
 }
 List Context::values(const V &v) {
-    if (v.kind(Kind::Array) || v.kind(Kind::Set)) return v.ptr->items;
+    if (v.kind(Kind::Set)) return v.ptr->items;
+    if (v.kind(Kind::Array)) {
+        auto copy=v.ptr->items;
+        for (auto &item:copy) if (item.type==Tag::Hole) item={};
+        return copy;
+    }
     List result;
     auto it=iterator(v);
     V item;
@@ -621,7 +650,8 @@ std::vector<std::string> Context::keys(const V &v, bool enumerable) {
     std::vector<std::string> result;
     if (sequence(v) || v.type == Tag::String) {
         auto count = v.kind(Kind::Typed) ? v.ptr->count : (v.ptr ? v.ptr->items.size() : size_t(utf16(v.text).length()));
-        for (size_t i=0;i<count;++i) result.push_back(std::to_string(i));
+        for (size_t i=0;i<count;++i)
+            if (!v.kind(Kind::Array) || v.ptr->items[i].type!=Tag::Hole) result.push_back(std::to_string(i));
         if (!enumerable && !v.kind(Kind::Typed)) result.emplace_back("length");
     }
     if (v.ptr) for (auto &p : v.ptr->properties) if (!p.restricted && (p.visible || !enumerable)) result.push_back(p.key);
@@ -675,7 +705,10 @@ std::string Context::json(const V &v) {
             const bool list = x.kind(Kind::Array);
             result += list ? '[' : '{';
             bool comma = false;
-            for (auto &key : keys(x)) {
+            const auto names=list?std::vector<std::string>{}:keys(x);
+            const size_t length=list?x.ptr->items.size():names.size();
+            for (size_t i=0;i<length;++i) {
+                const auto key=list?std::to_string(i):names[i];
                 auto item = get({x,V(key)});
                 if (!list && (item.none() || callable(item))) continue;
                 if (comma) result += ',';

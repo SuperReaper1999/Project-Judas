@@ -166,10 +166,11 @@ function emitModule(record,prefix) {
             return 'Ref{'+expr(n.expression)+','+key+'}';
         }
         function argsFor(elements) {
-            if (!elements.some(ts.isSpreadElement)) return 'List{'+elements.map(e=>'canonical('+expr(e)+')').join(',')+'}';
+            const item=e=>ts.isOmittedExpression(e)?'hole':'canonical('+expr(e)+')';
+            if (!elements.some(ts.isSpreadElement)) return 'List{'+elements.map(item).join(',')+'}';
             const list=temp('List');
             return '('+list+'.clear(),'+elements.map(e=>ts.isSpreadElement(e)?
-                'c.append('+list+','+expr(e.expression)+')':list+'.push_back(canonical('+expr(e)+'))').join(',')+
+                'c.append('+list+','+expr(e.expression)+')':list+'.push_back('+item(e)+')').join(',')+
                 ',std::move('+list+'))';
         }
         // The player keeps static source locations for active frames.

@@ -89,6 +89,11 @@ and derived initialization share the same call machinery. In a derived
 constructor, a replacement object from `super()` receives the derived fields.
 A script that reads `this` before calling `super()` gets a reference error.
 
+Sparse arrays preserve missing slots through indexing, deletion and array
+operations. For example, a callback passed to `map` skips those slots, while
+spreading the array produces explicit `undefined` values. Map and Set
+iterators and `forEach` track changes made while walking the collection.
+
 Unsupported constructs include async functions, generators and dynamic code
 evaluation. Regular expressions, numeric conversions, BigInt operations
 and built-in methods have limited coverage. A dynamically selected method or

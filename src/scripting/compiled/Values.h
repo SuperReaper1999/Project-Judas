@@ -17,7 +17,7 @@ struct Context;
 struct Value;
 using List = std::vector<Value>;
 using Code = Value (*)(Context &, const Value &, const Value &, const List &);
-enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Object, Exception, Optional, Uninitialized };
+enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Object, Exception, Optional, Uninitialized, Hole };
 enum class Kind { Plain, Array, Function, Scope, Map, Set, Typed, Buffer, Iterator, RegExp, Arguments };
 enum class Flavor { Internal, Normal, Method, Class, Bound };
 enum class Element { I8, U8, Clamped, I16, U16, I32, U32, Float, Double, I64, U64 };
@@ -32,7 +32,7 @@ struct Value {
     explicit Value(double d) : type(Tag::Number), number(d) {}
     explicit Value(std::string s) : type(Tag::String), text(std::move(s)) {}
     explicit Value(const char *s) : Value(std::string(s)) {}
-    bool none() const { return type == Tag::Undefined || type == Tag::Optional; }
+    bool none() const { return type == Tag::Undefined || type == Tag::Optional || type == Tag::Hole; }
     bool empty() const { return none() || type == Tag::Null; }
     bool kind(Kind k) const;
     bool truth() const {
@@ -45,7 +45,7 @@ struct Value {
     std::string str() const;
     double num() const;
 };
-inline const Value nullValue(Tag::Null), exceptionValue(Tag::Exception), optional(Tag::Optional);
+inline const Value hole(Tag::Hole), nullValue(Tag::Null), exceptionValue(Tag::Exception), optional(Tag::Optional);
 struct Property {
     std::string key;
     Value value, getter, setter;
@@ -56,6 +56,10 @@ struct Object {
     Value prototype, parent;
     std::vector<Property> properties;
     List items;
+    // Live collection iterators adjust their cursor on deletion. Weak
+    // references avoid retaining expired loops on long-lived maps.
+    std::vector<std::weak_ptr<Object>> cursors;
+    void removed(size_t index,bool all=false);
     // Views keep their buffer alive and share backing bytes with subarray().
     Value backing;
     std::vector<uint8_t> bytes;
@@ -217,6 +221,7 @@ struct Context {
     std::string json(const Value &v);
     uint32_t atom(const std::string &key);
     Value dispatch(const std::string &, const Value &, const List &);
+    Value arrayMethod(const std::string &,const Value &,const List &);
     Value method(const Value &, const std::string &);
     void install();
     void installArrays();

@@ -171,8 +171,9 @@ V Context::typed(const std::string &name,const V &self,const List &a) {
             return self;
         }
         const auto method=name.substr(6);
-        auto out=dispatch("array."+method,array(values(self)),a);
-        if (method=="map" || method=="filter") return typed(format(v.element).name,{}, {out});
+        auto out=arrayMethod(method,self,a);
+        if (method=="map" || method=="filter" || method=="with" || method=="toReversed")
+            return typed(format(v.element).name,{}, {out});
         return out;
     }
     const auto base=name.substr(0,name.find('.'));

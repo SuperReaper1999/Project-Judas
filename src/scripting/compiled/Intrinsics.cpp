@@ -13,16 +13,9 @@ static bool oneOf(const std::string &key,std::initializer_list<const char*> choi
     for (auto *s : choices) if (key==s) return true;
     return false;
 }
-static size_t boundary(const V &x, size_t length, size_t fallback=0) {
-    if (x.none()) return fallback;
-    double n=std::trunc(x.num());
-    if (std::isnan(n)) return 0;
-    if (n<0) n+=double(length);
-    return size_t(std::clamp(n,0.,double(length)));
-}
 static size_t lengthOf(const V &v) {
     double n=v.num();
-    if (!(n>=0 && n<=Context::maxArray && std::trunc(n)==n)) fail("invalid array size");
+    if (!(n>=0 && n<=Context::maxArray && std::trunc(n)==n)) fail("invalid array size","RangeError");
     return size_t(n);
 }
 static double monotonicMilliseconds() {
@@ -59,7 +52,7 @@ void Context::install() {
     putMethods("Object",{"keys","entries","values","assign","fromEntries","freeze","getOwnPropertyDescriptors",
                          "getOwnPropertyNames","getPrototypeOf","hasOwn","defineProperties","is"});
     putMethods("Reflect",{"construct","apply"});
-    putMethods("Array",{"from","isArray"});
+    putMethods("Array",{"from","isArray","of"});
     putMethods("Date",{"now"});
     putMethods("performance",{"now"});
     timeOrigin=monotonicMilliseconds();
@@ -69,25 +62,38 @@ void Context::install() {
     globalValue("Math").ptr->store("E",V(std::exp(1.)),false);
     globalValue("Object").ptr->store("prototype",objectProto,false);
     globalValue("Array").ptr->store("prototype",arrayProto,false);
+    auto methods=[&](V target,const std::string &prefix,std::initializer_list<const char*> keys) {
+        for (auto key:keys) target.ptr->store(key,builtin(prefix+key),false);
+    };
+    arrayProto.ptr->store("constructor",globalValue("Array"),false);
+    methods(arrayProto,"array.",{"push","pop","shift","unshift","slice","splice","map","reduce","reduceRight",
+            "some","every","filter","find","findLast","findIndex","findLastIndex","forEach","flatMap","flat",
+            "join","fill","reverse","sort","indexOf","lastIndexOf","includes","at","concat","copyWithin",
+            "with","toSorted","toReversed","toSpliced"});
+    methods(arrayProto,"iterate.",{"entries","keys","values"});
+    for (const std::string name:{"Map","Set"}) {
+        auto proto=make(),ctor=globalValue(name);
+        ctor.ptr->store("prototype",proto,false);
+        proto.ptr->store("constructor",ctor,false);
+        methods(proto,"map.",{"has","delete","clear","forEach"});
+        if (name=="Map") methods(proto,"map.",{"get","set"});
+        else methods(proto,"map.",{"add"});
+        methods(proto,"iterate.",{"keys","values","entries"});
+    }
 }
 V Context::method(const V &self, const std::string &key) {
     if (self.kind(Kind::Iterator) && key=="next") return builtin("iterator.next");
     if (self.kind(Kind::RegExp) && oneOf(key,{"exec","test"})) return builtin("regex."+key);
-    if ((self.kind(Kind::Array) || self.kind(Kind::Typed) || self.kind(Kind::Map) || self.kind(Kind::Set)) &&
+    if (self.kind(Kind::Typed) &&
             oneOf(key,{"entries","keys","values"})) return builtin("iterate."+key);
     if (self.kind(Kind::Typed) && oneOf(key,{"subarray","slice","fill","set","map","filter","reduce","some","every",
-            "find","findIndex","forEach","indexOf","includes","at","join","reverse"})) return builtin("typed."+key);
-    if (self.kind(Kind::Array) &&
-        oneOf(key,{"push","pop","shift","unshift","slice","splice","map","reduce","some","every","filter","find",
-                   "findIndex","forEach","flatMap","join","fill","reverse","sort","indexOf","includes","at","concat"}))
-        return builtin("array."+key);
+            "find","findIndex","findLast","findLastIndex","reduceRight","forEach","indexOf","lastIndexOf",
+            "includes","at","join","reverse","with","toReversed"})) return builtin("typed."+key);
     if (self.type==Tag::String && oneOf(key,{"toUpperCase","toLowerCase","toLocaleLowerCase","toLocaleUpperCase",
             "trim","trimStart","trimEnd","at","charAt","charCodeAt","codePointAt","startsWith","endsWith","includes",
             "indexOf","lastIndexOf","slice","substring","split","padStart","padEnd","replace","replaceAll","repeat",
             "search","match"}))
         return builtin("string."+key);
-    if ((self.kind(Kind::Map) || self.kind(Kind::Set)) &&
-            oneOf(key,{"get","set","add","has","delete","clear"})) return builtin("map."+key);
     if (self.type==Tag::Number && oneOf(key,{"toFixed","toExponential"})) return builtin("number."+key);
     if (callable(self) && oneOf(key,{"call","apply","bind"})) return builtin("function."+key);
     if (key=="toString") return builtin("toString");
@@ -117,7 +123,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         return bigint(first.type==Tag::Boolean?(first.truth()?"1":"0"):first.str());
     }
     if (name=="Array") {
-        if (a.size()==1 && first.type==Tag::Number) return array(List(lengthOf(first)));
+        if (a.size()==1 && first.type==Tag::Number) return array(List(lengthOf(first),hole));
         return array(a);
     }
     if (name.rfind("typed.",0)==0 || name.rfind("ArrayBuffer",0)==0 ||
@@ -125,6 +131,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         return typed(name,self,a);
     if (name=="Map" || name=="Set") {
         V out=make(name=="Map"?Kind::Map:Kind::Set);
+        out.ptr->prototype=get({globalValue(name),V("prototype")});
         if (!first.empty()) for (auto &x:values(first)) {
             if (name=="Map") dispatch("map.set",out,values(x));
             else dispatch("map.add",out,{x});
@@ -159,11 +166,27 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     if (name=="JSON.parse") return parse(first.str());
     if (name=="JSON.stringify") return first.none() || callable(first)?V{}:V(json(first));
     if (name=="Array.isArray") return V(first.kind(Kind::Array));
+    if (name=="Array.of") return array(a);
     if (name=="Array.from") {
+        if (!second.none()&&!callable(second)) fail("expected an array callback");
+        if (first.empty()) fail("cannot convert null or undefined to an array");
         List out;
-        if (first.kind(Kind::Plain)||first.kind(Kind::Arguments)) out=arrayLike(first);
-        else out=values(first);
-        if (!second.none()) for (size_t i=0;i<out.size();++i) out[i]=invoke(second,third,{out[i],V(double(i))});
+        auto add=[&](V value) {
+            step();
+            if (out.size()>=maxArray) throw Limit("array length limit");
+            if (!second.none()) value=invoke(second,third,{value,V(double(out.size()))});
+            out.push_back(std::move(value));
+        };
+        if (first.kind(Kind::Array)||first.kind(Kind::Typed)||first.kind(Kind::Iterator)||first.kind(Kind::Map)||
+            first.kind(Kind::Set)||first.type==Tag::String) {
+            auto it=iterator(first);
+            V item;
+            while (advance(it,item)) add(item);
+        } else if (first.ptr) {
+            double length=std::trunc(get({first,V("length")}).num());
+            if (length>maxArray) throw Limit("array-like length limit");
+            for (size_t i=0;i<length;++i) add(get({first,V(std::to_string(i))}));
+        }
         return array(std::move(out));
     }
     if (name=="Object.is") {
@@ -328,7 +351,17 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         if (!map && !self.kind(Kind::Set)) fail("invalid collection receiver");
         size_t stride=map?2:1;
         auto &items=self.ptr->items;
-        if (name=="map.clear") { items.clear(); return {}; }
+        if (name=="map.forEach") {
+            if (!callable(first)) fail("expected a collection callback");
+            auto cursor=iterator(self,"entries");
+            V entry;
+            while (advance(cursor,entry)) {
+                step();
+                invoke(first,second,{entry.ptr->items[1],entry.ptr->items[0],self});
+            }
+            return {};
+        }
+        if (name=="map.clear") { self.ptr->removed(0,true); items.clear(); return {}; }
         size_t i=0;
         for (;i<items.size();i+=stride)
             if (same(items[i],first) || (std::isnan(items[i].number) && std::isnan(first.number))) break;
@@ -336,7 +369,10 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         if (name=="map.has") return V(found);
         if (name=="map.get" && map) return found?items[i+1]:V{};
         if (name=="map.delete") {
-            if (found) items.erase(items.begin()+i,items.begin()+i+stride);
+            if (found) {
+                self.ptr->removed(i/stride);
+                items.erase(items.begin()+i,items.begin()+i+stride);
+            }
             return V(found);
         }
         if ((name=="map.set" && map) || (name=="map.add" && !map)) {
@@ -348,129 +384,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
             return self;
         }
     }
-    if (name.rfind("array.",0)==0) {
-        if (!self.kind(Kind::Array)) fail("invalid array receiver");
-        auto &items=self.ptr->items;
-        const auto n=items.size();
-        auto mutableArray=[&]{
-            if (self.ptr->frozen) fail("array length is fixed");
-        };
-        if (name=="array.push" || name=="array.unshift") {
-            mutableArray();
-            if (n+a.size()>maxArray) throw Limit("array size limit");
-            items.insert(name=="array.push"?items.end():items.begin(),a.begin(),a.end());
-            return V(double(items.size()));
-        }
-        if (name=="array.pop" || name=="array.shift") {
-            mutableArray();
-            if (!n) return {};
-            auto i=name=="array.pop"?items.end()-1:items.begin();
-            V result=*i;
-            items.erase(i);
-            return result;
-        }
-        if (name=="array.join") {
-            std::string out,sep=first.none()?",":first.str();
-            for (size_t i=0;i<n;++i) {
-                if (i) out+=sep;
-                if (!items[i].empty()) out+=items[i].str();
-            }
-            return V(std::move(out));
-        }
-        if (name=="array.at") {
-            double i=std::trunc(first.num());
-            if (i<0) i+=double(n);
-            return i>=0 && i<n ? items[size_t(i)] : V{};
-        }
-        if (name=="array.concat") {
-            List copy=items;
-            for (auto &value:a) {
-                if (value.kind(Kind::Array)) append(copy,value);
-                else copy.push_back(value);
-            }
-            return array(std::move(copy));
-        }
-        if (name=="array.slice" || name=="array.splice") {
-            auto from=boundary(first,n);
-            auto end=std::max(from,boundary(second,n,n));
-            if (name=="array.splice") {
-                mutableArray();
-                double count=std::trunc(second.num());
-                end=a.empty()?from:a.size()==1?n:from+size_t(std::min(double(n-from),std::max(0.,count)));
-                if (a.size()+n>maxArray) throw Limit("array size limit");
-            }
-            List result(items.begin()+from,items.begin()+end);
-            if (name=="array.splice") {
-                items.erase(items.begin()+from,items.begin()+end);
-                if (a.size()>2) items.insert(items.begin()+from,a.begin()+2,a.end());
-            }
-            return array(std::move(result));
-        }
-        if (name=="array.fill") {
-            if (self.ptr->frozen) fail("frozen array");
-            for (size_t i=boundary(second,n);i<boundary(third,n,n);++i) items[i]=first;
-            return self;
-        }
-        if (name=="array.sort" || name=="array.reverse") {
-            if (self.ptr->frozen) fail("frozen array");
-            if (name=="array.reverse") std::reverse(items.begin(),items.end());
-            else {
-                // A user comparator need not form a strict weak ordering.
-                // Stable insertion over detached storage also permits reentry.
-                List data=items;
-                for (size_t i=1;i<n;++i) {
-                    auto v=data[i];
-                    auto j=i;
-                    while (j) {
-                        step();
-                        bool earlier=first.none()?v.str()<data[j-1].str():invoke(first,{},{v,data[j-1]}).num()<0;
-                        if (!earlier) break;
-                        data[j]=data[j-1];
-                        --j;
-                    }
-                    data[j]=v;
-                }
-                items=std::move(data);
-            }
-            return self;
-        }
-        if (name=="array.indexOf" || name=="array.includes") {
-            size_t i=boundary(second,n);
-            while (i<n && !same(first,items[i]) &&
-                   !(name=="array.includes" && std::isnan(first.number) && std::isnan(items[i].number))) ++i;
-            return name=="array.indexOf"?V(i<n?double(i):-1.):V(i<n);
-        }
-        List result;
-        size_t start=0;
-        V acc=second;
-        if (name=="array.reduce" && a.size()<2) {
-            if (!n) fail("empty reduction");
-            acc=items[start++];
-        }
-        for (size_t i=start;i<n;++i) {
-            step();
-            if (i>=items.size() && name!="array.find" && name!="array.findIndex") continue;
-            auto v=arg(items,i);
-            if (name=="array.reduce") { acc=invoke(first,{},{acc,v,V(double(i)),self}); continue; }
-            auto r=invoke(first,second,{v,V(double(i)),self});
-            if (name=="array.map") result.push_back(r);
-            if (name=="array.flatMap") {
-                if (r.kind(Kind::Array)) append(result,r);
-                else result.push_back(r);
-            }
-            if (name=="array.filter" && r.truth()) result.push_back(v);
-            if (name=="array.every" && !r.truth()) return V(false);
-            if (name=="array.some" && r.truth()) return V(true);
-            if (name=="array.find" && r.truth()) return v;
-            if (name=="array.findIndex" && r.truth()) return V(double(i));
-        }
-        if (name=="array.every") return V(true);
-        if (name=="array.some") return V(false);
-        if (name=="array.reduce") return acc;
-        if (name=="array.findIndex") return V(-1.);
-        if (name=="array.find" || name=="array.forEach") return {};
-        return array(std::move(result));
-    }
+    if (name.rfind("array.",0)==0) return arrayMethod(name.substr(6),self,a);
     fail("unsupported intrinsic " + name);
 }
 } // namespace JudasCompiled
