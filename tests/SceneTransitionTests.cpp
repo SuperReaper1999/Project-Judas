@@ -25,6 +25,14 @@ int main(int argc,char** argv){
  const char* events="42424242424242424242424242424201",*hud="42424242424242424242424242424202",*prefabId="42424242424242424242424242424203",*uiId="42424242424242424242424242424204";
  std::ofstream(fixture/"Assets/events.js")<<R"JS(import {scenes,session} from 'judas';
  export default class {onTriggerEnter(){if(scenes.current!=='Scenes/a.judas')return;
+ const token=Symbol('tag');
+ session.set('guarded',7);
+ let rejected=0;
+ for (const value of [{[token]:true},{plain:1,nested:{[token]:2}}]) {
+     try {session.set('guarded',value);}
+     catch (error) {if (error instanceof TypeError) ++rejected;}
+ }
+ session.set('rejected',rejected);
  session.set('hasKey',true);session.set('visits',(session.get('visits')||0)+1);
  scenes.load('Scenes/b.judas');session.set('callbackCompleted',true);}})JS";
  std::ofstream(fixture/"Assets/hud.js")<<R"JS(import {ui,input,world} from 'judas';
@@ -57,6 +65,7 @@ int main(int argc,char** argv){
    Check(spawned!=0,"ordinary runtime prefab triggers real sensor");phase=1;
   }else if(phase==1&&s->Current()=="Scenes/b.judas"){
    Check(s==session&&s->Get("callbackCompleted")=="true"&&s->Get("hasKey")=="true","M42 callback finished before A to B; session survives");
+   Check(s->Get("guarded")=="7"&&s->Get("rejected")=="2","symbol keys rejected without overwriting session state");
    Check(!world.FindEntity(spawned),"old runtime spawned hierarchy destroyed");
    Check(world.Scripts()&&world.Scripts()->Diagnostics().empty()&&world.UI().Find("game_ui"),"fresh scripts and scene UI start without faults");
    world.UI().Document(world.UI().Find("game_ui"))->modal=true;phase=2;

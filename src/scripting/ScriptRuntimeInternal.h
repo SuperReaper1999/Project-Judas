@@ -447,9 +447,12 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
                                                       JS_GPN_STRING_MASK | JS_GPN_SYMBOL_MASK) == 0;
             for (uint32_t i = 0; ok && i < count; ++i) {
                 auto key = JS_AtomToValue(ctx, props[i].atom);
-                if (JS_IsSymbol(key))
-                    ok = false;
+                // Symbols are omitted from JSON. Reject before checking the
+                // value so a valid value cannot mask an invalid key.
+                ok = !JS_IsSymbol(key);
                 JS_FreeValue(ctx, key);
+                if (!ok)
+                    break;
                 JSPropertyDescriptor desc{};
                 int result = JS_GetOwnProperty(ctx, &desc, v, props[i].atom);
                 ok = result == 1 && JS_IsUndefined(desc.getter) && JS_IsUndefined(desc.setter) &&
