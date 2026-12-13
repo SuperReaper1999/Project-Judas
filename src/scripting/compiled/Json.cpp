@@ -186,7 +186,7 @@ struct Writer {
         c(context),replacer(fn),customize(callbacks) {
         const auto &spacing=indent.unbox();
         if (spacing.type==Tag::Number) gap.assign(size_t(std::clamp(std::max(0.,spacing.number),0.,10.)),' ');
-        else if (spacing.type==Tag::String) gap=utf8(utf16(spacing.text).tempSubString(0,10));
+        else if (spacing.type==Tag::String) gap=utf8(utf16(spacing.text()).tempSubString(0,10));
         if (isArray(fn)) {
             filtered=true;
             std::unordered_set<std::string> seen;
@@ -244,9 +244,9 @@ struct Writer {
     void write(const V &x) {
         checkLength(out.size());
         if (x.type==Tag::Null||omitted(x)||(x.type==Tag::Number&&!std::isfinite(x.number))) out+="null";
-        else if (x.type==Tag::String) quote(x.text);
+        else if (x.type==Tag::String) quote(x.text());
         else if (customize&&x.kind(Kind::RawJSON)) {
-            out+=x.ptr->own("rawJSON")->value.text;
+            out+=x.ptr->own("rawJSON")->value.text();
             checkLength(out.size());
         }
         else if (x.type==Tag::Integer) fail("cannot stringify BigInt");

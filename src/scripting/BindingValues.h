@@ -10,6 +10,12 @@
 // Keep coercion, bounds and QuickJS ownership identical across native bridges.
 namespace ScriptBindingValues {
 inline std::string String(JSContext *c, JSValueConst v) {
+#ifdef JUDAS_COMPILED_OBJECTS
+    // The compiled adapter already produces owned bytes. Avoid copying
+    // every operation name through a separately allocated C string.
+    (void)c;
+    return v.str();
+#else
     size_t length = 0;
     const char *p = JS_ToCStringLen(c, &length, v);
     if (!p)
@@ -17,6 +23,7 @@ inline std::string String(JSContext *c, JSValueConst v) {
     std::string s(p, length);
     JS_FreeCString(c, p);
     return s;
+#endif
 }
 inline bool Number(JSContext *c, JSValueConst o, const char *key, float &value) {
     auto v = JS_GetPropertyStr(c, o, key);

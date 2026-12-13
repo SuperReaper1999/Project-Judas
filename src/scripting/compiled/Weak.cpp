@@ -34,7 +34,7 @@ V Context::weakMethod(const std::string &name,const V &self,const List &args) {
         WeakEntry e;
         if (value.ptr) e.object=value.ptr;
         else if (value.type==Tag::Symbol) {
-            auto known=registry.find(value.text);
+            auto known=registry.find(value.text());
             if (known!=registry.end()&&same(known->second,value)) fail("registered symbol cannot be held weakly");
             e.symbol=size_t(value.number);
         } else fail("expected an object or non-registered symbol");

@@ -248,7 +248,7 @@ bool unicodeMode(const std::string &flags) {
 // Latin-1 and isolated surrogate code units. Work entirely in UTF-16.
 V escapePattern(const V &value) {
     if (value.type!=Tag::String) fail("RegExp.escape expects a string");
-    const auto s=utf16(value.text);
+    const auto s=utf16(value.text());
     Text result;
     auto hex=[&](char16_t ch,int digits) {
         result.append(digits==2?u"\\x":u"\\u");
@@ -305,7 +305,7 @@ void advanceEmpty(Context &c,const V &re,const Text &input,bool unicode) {
 // Subclasses, custom exec methods and species constructors are observable.
 // Split must execute the sticky matcher at each candidate position.
 V splitByExec(Context &c,const V &re,const V &input,bool unicode,uint32_t count) {
-    const auto s=utf16(input.text);
+    const auto s=utf16(input.text());
     const auto n=s.length();
     if (!n) return c.array(execute(c,re,input).ptr?List{}:List{input});
     List out;
@@ -336,7 +336,7 @@ V splitByExec(Context &c,const V &re,const V &input,bool unicode,uint32_t count)
 // which the same replace operation has already collected.
 V viaExec(Context &c,const V &re,const V &input,bool global,bool unicode,
           bool replace,const V &replacer,const Text &replacement) {
-    const auto s=utf16(input.text);
+    const auto s=utf16(input.text());
     if (global) setCursor(c,re,0);
     List matches;
     for (;;) {
@@ -449,7 +449,7 @@ bool Context::nextMatch(const V &iterator,V &value) {
     if (!value.ptr) { iterator.ptr->backing={}; value={}; return false; }
     if (!iterator.ptr->items[1].truth()) iterator.ptr->backing={};
     else if (textOf(get({value,V("0")})).empty())
-        advanceEmpty(*this,re,utf16(input.text),iterator.ptr->items[2].truth());
+        advanceEmpty(*this,re,utf16(input.text()),iterator.ptr->items[2].truth());
     return true;
 }
 
@@ -566,7 +566,7 @@ V Context::regexMethod(const std::string &name,const V &self,const List &args) {
         return viaExec(*this,re,V(input),global,unicode,replace,second,replacement);
     }
     if (split&&literal&&first.none()) return array({V(input)});
-    if (split&&literal&&re.text.empty()) {
+    if (split&&literal&&re.text().empty()) {
         const auto length=std::min(count,uint32_t(n));
         if (length>maxArray) throw Limit("string result limit");
         List parts;

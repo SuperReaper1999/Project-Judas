@@ -77,7 +77,7 @@ JSValue HandleEnvironment(BindingContext &context, const std::string &op, int ar
     }
 
     if (op == "weatherSample") {
-        glm::dvec3 local;
+        glm::dvec3 local(0.0);
         if (!doubleVector(arg(1), local))
             return JS_ThrowTypeError(c, "finite local weather query point required");
         const auto absolute = world.Settings().worldOrigin + local;

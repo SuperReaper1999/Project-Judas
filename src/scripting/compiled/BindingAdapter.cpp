@@ -24,7 +24,10 @@ BINDING_ERROR(JS_ThrowReferenceError, ReferenceError)
 BINDING_ERROR(JS_ThrowRangeError, RangeError)
 #undef BINDING_ERROR
 Value JS_GetPropertyStr(Context *c,const Value &v,const char *key) {
-    return bridge(c,[&]{return c->get({v,Value(key)});});
+    // Binding names are borrowed for this call. Indexed properties still
+    // need the array, view and string rules in the general lookup.
+    if (key[0]>='0'&&key[0]<='9') return bridge(c,[&]{return c->get({v,Value(key)});});
+    return bridge(c,[&]{return c->readNamed(v,key,uint8_t(key[0]));});
 }
 Value JS_GetProperty(Context *c,const Value &v,JSAtom atom) {
     return bridge(c,[&]{return c->get({v,JS_AtomToString(c,atom)});});
@@ -33,7 +36,14 @@ Value JS_GetPropertyUint32(Context *c,const Value &v,uint32_t index) {
     return bridge(c,[&]{return c->get({v,Value(double(index))});});
 }
 int JS_SetPropertyStr(Context *c,const Value &v,const char *key,Value value) {
-    return JS_IsException(bridge(c,[&]{return c->put({{v,Value(key)},std::move(value)});}))?-1:1;
+    return JS_IsException(bridge(c,[&]{
+        if (!v.kind(Kind::Plain)) return c->put({{v,Value(key)},std::move(value)});
+        auto receiver=v;
+        // Transform and vector records usually need three or four properties.
+        if (receiver.ptr->properties.empty()) receiver.ptr->properties.reserve(4);
+        if (!c->set(receiver,key,canonical(std::move(value)),receiver)) fail(std::string("cannot write property ")+key);
+        return Value{};
+    }))?-1:1;
 }
 int JS_SetPropertyUint32(Context *c,const Value &v,uint32_t index,Value value) {
     return JS_IsException(bridge(c,[&]{return c->put({{v,Value(double(index))},std::move(value)});}))?-1:1;

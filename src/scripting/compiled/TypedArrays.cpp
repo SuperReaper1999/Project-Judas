@@ -49,7 +49,7 @@ template <class T> void save(uint8_t *p, T value) { std::memcpy(p,&value,sizeof(
 uint64_t integerBits(const V &v) {
     if (v.type == Tag::Boolean) return uint64_t(v.truth());
     if (v.type != Tag::Integer && v.type != Tag::String) fail("expected a BigInt");
-    const auto s=v.type==Tag::Integer?v.text:bigint(v.text).text;
+    const auto s=v.type==Tag::Integer?v.text():bigint(v.text()).text();
     bool negative=!s.empty() && s[0]=='-';
     uint64_t n=0;
     for (size_t i=negative;i<s.size();++i) {
@@ -359,7 +359,7 @@ static V atomics(Context &c,const std::string &op,const List &args) {
     auto convert=[&](const V &v)->uint64_t {
         auto x=c.primitive(v);
         if (big) {
-            if (x.type==Tag::String) x=bigint(x.text);
+            if (x.type==Tag::String) x=bigint(x.text());
             if (x.type==Tag::Boolean) x=bigint(x.truth()?"1":"0");
             if (x.type!=Tag::Integer) fail("expected a BigInt");
             stored=x;

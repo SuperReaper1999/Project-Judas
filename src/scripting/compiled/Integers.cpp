@@ -71,9 +71,7 @@ struct Integer {
     }
     V value() const {
         check(mag);
-        V v(Tag::Integer);
-        v.text=str();
-        return v;
+        return V(str(),Tag::Integer);
     }
 };
 Integer parse(const std::string &s) {
@@ -109,8 +107,8 @@ Integer fromDouble(double n) {
     return parse(std::string(buffer,end.ptr));
 }
 Integer convert(const V &v) {
-    if (v.type==Tag::Integer) return parse(v.text);
-    if (v.type==Tag::String) return parse(trimNumeric(v.text));
+    if (v.type==Tag::Integer) return parse(v.text());
+    if (v.type==Tag::String) return parse(trimNumeric(v.text()));
     if (v.type==Tag::Boolean) return parse(v.truth()?"1":"0");
     fail("expected a BigInt");
 }

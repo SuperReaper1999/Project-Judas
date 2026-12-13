@@ -23,17 +23,17 @@ Options options(Context &c,const V &params,bool encode) {
     auto alphabet=c.get({params,V("alphabet")});
     if (!alphabet.none()) {
         if (alphabet.type!=Tag::String) fail("alphabet must be a string");
-        if (alphabet.text=="base64url") result.alphabet=url;
-        else if (alphabet.text!="base64") fail("invalid base64 alphabet");
+        if (alphabet.text()=="base64url") result.alphabet=url;
+        else if (alphabet.text()!="base64") fail("invalid base64 alphabet");
     }
     if (encode) result.omitPadding=c.get({params,V("omitPadding")}).truth();
     else {
         auto handling=c.get({params,V("lastChunkHandling")});
         if (!handling.none()) {
             if (handling.type!=Tag::String) fail("lastChunkHandling must be a string");
-            if (handling.text=="stop-before-partial") result.last=Options::Partial;
-            else if (handling.text=="strict") result.last=Options::Strict;
-            else if (handling.text!="loose") fail("invalid lastChunkHandling");
+            if (handling.text()=="stop-before-partial") result.last=Options::Partial;
+            else if (handling.text()=="strict") result.last=Options::Strict;
+            else if (handling.text()!="loose") fail("invalid lastChunkHandling");
         }
     }
     return result;
@@ -187,10 +187,10 @@ V binaryText(Context &c,const std::string &name,const V &self,const List &args) 
     // transfer of this buffer. Acquire the byte span only afterwards.
     if (!fresh&&self.ptr->invalidView()) fail("invalid Uint8Array");
     if (to) return V(encode(self.ptr->backing.ptr->bytes,self.ptr->offset,self.ptr->viewLength(),opt,hex));
-    const auto limit=fresh?std::min(Context::maxArray+1,first.text.size()):self.ptr->viewLength();
+    const auto limit=fresh?std::min(Context::maxArray+1,first.text().size()):self.ptr->viewLength();
     Bytes scratch(fresh?limit:0);
     Output out{fresh?scratch:self.ptr->backing.ptr->bytes,fresh?0:self.ptr->offset,limit};
-    if (hex?!out.fromHex(first.text):!out.fromBase64(first.text,opt))
+    if (hex?!out.fromHex(first.text()):!out.fromBase64(first.text(),opt))
         fail(hex?"invalid hex string":"invalid base64 string","SyntaxError");
     if (fresh) {
         if (out.written>Context::maxArray) throw Limit("decoded array too large");

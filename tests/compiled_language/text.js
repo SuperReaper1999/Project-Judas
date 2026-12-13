@@ -46,3 +46,20 @@ export function tagged() {
     const a=tag(4),b=tag(9),c=obj.tag`\unicode`;
     return [a,b,c,order,String.raw`u\n${3}v`,String.raw({raw:['a','b','c']},1,2)];
 }
+
+export function copiedPrimitives() {
+    const key="lead\u0000\ud800";
+    let source={name:key.repeat(127),amount:123456789123456789n};
+    const old=source.name, stored=new Map([[old,source.amount]]);
+    const copy={...source};
+    copy.amount++;
+    source.name="replaced";
+    source=null;
+    const saved=stored.get(key.repeat(127));
+    const nested=[];
+    const a=Symbol({toString(){nested.push(Symbol(key));return key;}});
+    const b=nested[0];
+    const d={[a]:49,[b]:58};
+    return [old===copy.name,copy.name.length,copy.name.slice(-key.length),String(saved),
+        String(copy.amount),a!==b,a.description===b.description,d[a],d[b],Reflect.ownKeys(d).length];
+}

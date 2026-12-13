@@ -33,14 +33,16 @@ std::string joinSurrogates(std::string text);
 struct Value {
     Tag type = Tag::Undefined;
     double number = 0;
-    std::string text;
+    // Numbers and objects pay no string cost. Text and BigInt copies
+    // share their immutable bytes, including across property lookups.
     ObjectRef ptr;
     Value() = default;
     explicit Value(Tag tag) : type(tag) {}
     explicit Value(bool b) : type(Tag::Boolean), number(b) {}
     explicit Value(double d) : type(Tag::Number), number(d) {}
-    explicit Value(std::string s) : type(Tag::String),
-        text(s.find(char(0xed))==std::string::npos?std::move(s):joinSurrogates(std::move(s))) {}
+    explicit Value(std::string s, Tag tag=Tag::String) : type(tag),
+        ptr(s.find(char(0xed))==std::string::npos?std::move(s):joinSurrogates(std::move(s))) {}
+    const std::string &text() const { return ptr.text(); }
     explicit Value(const char *s) : Value(std::string(s)) {}
     bool none() const { return type == Tag::Undefined || type == Tag::Optional || type == Tag::Hole; }
     bool empty() const { return none() || type == Tag::Null; }
@@ -50,9 +52,9 @@ struct Value {
     bool truth() const {
         if (empty()) return false;
         if (type == Tag::Number || type == Tag::Boolean) return number != 0 && !std::isnan(number);
-        if (type == Tag::String) return !text.empty();
+        if (type == Tag::String) return !text().empty();
         if (type == Tag::Symbol) return true;
-        if (type == Tag::Integer) return text != "0";
+        if (type == Tag::Integer) return text() != "0";
         return !!ptr;
     }
     std::string key() const;
@@ -191,6 +193,16 @@ inline void requireObject(const Value &v) {
     if (v.empty()) fail("Cannot destructure null or undefined");
 }
 struct Ref { Value receiver, key; bool restricted = false; };
+// Dot assignment evaluates its receiver once. Revalidate the current
+// property after any getter, coercion or RHS has had a chance to change it.
+struct NamedRef {
+    Value receiver;
+    std::string_view key;
+    unsigned site;
+    Value read(Context &) const;
+    Value write(Context &,Value) const;
+    Value update(Context &,double,bool) const;
+};
 struct Target { Value fn, self; };
 // Preserve the receiver and the prototype chosen before evaluating an
 // assignment's RHS without adding another Value to every ordinary Ref.
@@ -217,7 +229,7 @@ bool same(const Value &, const Value &);
 std::string typeName(const Value &);
 std::string numberText(double);
 std::uint32_t uint32(double);
-Value canonical(Value v);
+inline Value canonical(Value v) { return v.none()?Value{}:std::move(v); }
 Value bigint(const std::string &text);
 struct Module {
     std::string_view id, path, source;
@@ -264,6 +276,7 @@ struct Context {
     void collect();
     Value make(Kind k = Kind::Plain);
     Value array(List items = {});
+    Value literal(std::string_view text,unsigned hint);
     Value scope(const Value &parent, unsigned size);
     Value methodScope(const Value &parent,const Value &home);
     Value nextIteration(const Value &frame);
@@ -364,6 +377,7 @@ struct Context {
     unsigned sweeps = 0;
     ObjectTable objects;
     size_t registrations = 0;
+    std::array<Value,256> literals{};
     std::map<std::string,Value> builtins,registry,templates;
     List weakRoots;
     std::vector<Value> symbols;

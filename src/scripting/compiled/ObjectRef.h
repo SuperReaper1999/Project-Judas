@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -10,11 +11,21 @@ class WeakObject;
 
 // Like the script context, a value and all its copies belong exclusively
 // to the runtime thread. Only serialized data may cross a thread boundary.
-// Ordinary references point into the object. A symbol has only the small
-// count, without a payload, so it remains a primitive for property lookup.
+// The same handle owns immutable text and symbol descriptions, which
+// have no object pointer and remain primitives for property lookup.
 class ObjectRef {
     struct Count { Object *object; size_t strong=0; };
+    struct Text final : Count {
+        explicit Text(std::string s) : Count{nullptr}, data(std::move(s)) {}
+        const std::string data;
+    };
     Count *count=nullptr;
+    friend struct Value;
+    explicit ObjectRef(std::string s) : ObjectRef(new Text(std::move(s))) {}
+    const std::string &text() const {
+        static const std::string empty;
+        return count&&!count->object?static_cast<Text *>(count)->data:empty;
+    }
 
     explicit ObjectRef(Count *p) noexcept : count(p) { if (count) ++count->strong; }
     static void dispose(Count *) noexcept;

@@ -51,7 +51,14 @@ function bytes(text) {
 const literal=text=>'"'+[...bytes(text)].map(b=>b>=32&&b<127&&![34,63,92].includes(b)?String.fromCharCode(b):
     '\\'+b.toString(8).padStart(3,'0')).join('')+'"';
 const string=text=>text.includes('\0')?'std::string('+literal(text)+','+bytes(text).length+')':literal(text);
-const val=text=>'V('+string(text)+')';
+// Keep repeated literal evaluations, including embedded NULs, allocation
+// free on a hit. The generated hash is a hint only. The world owns the bytes.
+function val(text) {
+    const data=bytes(text);
+    let hash=2166136261;
+    for (const b of data) hash=Math.imul(hash^b,16777619);
+    return 'c.literal({'+literal(text)+','+data.length+'},'+(hash>>>0)+'u)';
+}
 function check(node,test,message) {
     if (test) return;
     const file=node.getSourceFile(), p=sourcePosition(file,node.getStart(file));
@@ -209,8 +216,8 @@ function emitModule(record,prefix) {
             return 'c.readNamed(c.global,'+string(key)+','+n.getStart()+')';
         }
         function property(n) {
-            if (computed.has(n)) return lookup(n,computed.get(n))+'.text';
-            if (ts.isPrivateIdentifier(n)) return lookup(n)+'.text';
+            if (computed.has(n)) return lookup(n,computed.get(n))+'.text()';
+            if (ts.isPrivateIdentifier(n)) return lookup(n)+'.text()';
             if (ts.isComputedPropertyName(n)) return 'c.keyOf('+expr(n.expression)+')';
             check(n,ident(n)||ts.isStringLiteral(n)||ts.isNumericLiteral(n),'unsupported property key');
             return string(n.text);
@@ -223,6 +230,8 @@ function emitModule(record,prefix) {
             check(n,ts.isElementAccessExpression(n)||ts.isPropertyAccessExpression(n),'expected property reference');
             if (ts.isPropertyAccessExpression(n)&&ts.isPrivateIdentifier(n.name))
                 return 'Ref{'+expr(n.expression)+','+lookup(n.name)+',true}';
+            if (writing&&namedAccess(n))
+                return 'NamedRef{'+expr(n.expression)+','+string(n.name.text)+','+n.name.getStart()+'}';
             let key=ts.isElementAccessExpression(n)?expr(n.argumentExpression):val(n.name.text);
             // Resolve an object key once before the RHS. A read-modify-write
             // must use the same primitive for both halves of the operation.
@@ -306,8 +315,10 @@ function emitModule(record,prefix) {
             return 'SuperRef{'+lookup(n,'<this>')+','+key+',c.prototypeOf('+home+')}';
         }
         const superMember=n=>superRef(n)+'.member(c)';
-        const referenceType=n=>superAccess(n)?'SuperRef':'Ref';
-        const store=(n,handle,value)=>superAccess(n)?handle+'.write(c,'+value+')':'c.put({'+handle+','+value+'})';
+        const namedAccess=n=>ts.isPropertyAccessExpression(n)&&!ts.isPrivateIdentifier(n.name)&&!superAccess(n);
+        const referenceType=n=>superAccess(n)?'SuperRef':namedAccess(n)?'NamedRef':'Ref';
+        const store=(n,handle,value)=>superAccess(n)||namedAccess(n)?
+            handle+'.write(c,'+value+')':'c.put({'+handle+','+value+'})';
         function invoke(n,construct) {
             const site=location(construct?n.expression.getStart():n.arguments.pos,n.getSourceFile());
             const e=n.expression;
@@ -356,7 +367,7 @@ function emitModule(record,prefix) {
                 const direct=ts.isIdentifier(left);
                 const handle=direct?'':temp(referenceType(left));
                 const slot=direct?lookup(left,left.text,true):superAccess(left)?
-                    handle+'.member(c).fn':'c.get('+handle+')';
+                    handle+'.member(c).fn':namedAccess(left)?handle+'.read(c)':'c.get('+handle+')';
                 let value=right;
                 if (op!=='='&&!['??=','||=','&&='].includes(op)) value=operation(op.slice(0,-1),slot,right);
                 let write=direct?'('+slot+'=canonical('+value+'))':store(left,handle,value);
@@ -443,7 +454,8 @@ function emitModule(record,prefix) {
                 const op=n.operator;
                 if (op===K.PlusPlusToken||op===K.MinusMinusToken) {
                     const step=op===K.PlusPlusToken?1:-1,post=ts.isPostfixUnaryExpression(n);
-                    if (superAccess(n.operand)) return superRef(n.operand)+'.update(c,'+step+','+post+')';
+                    if (superAccess(n.operand)||namedAccess(n.operand))
+                        return ref(n.operand,true)+'.update(c,'+step+','+post+')';
                     if (!ts.isIdentifier(n.operand)) return 'c.update('+ref(n.operand,true)+','+step+','+post+')';
                     const target=lookup(n.operand,n.operand.text,true),old=temp();
                     return '('+old+'=toNumeric(c.primitive('+target+')),'+target+'=increment('+old+','+step+'),'+(post?old:target)+')';

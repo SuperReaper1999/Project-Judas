@@ -27,25 +27,23 @@ V Context::symbolMethod(const std::string &name,const V &self,const List &args) 
     if (name=="Symbol") {
         if (!newTarget().none()) fail("Symbol is not a constructor");
         if (symbols.size()>=maxArray) throw Limit("symbol limit");
-        V symbol(Tag::Symbol);
-        // An alias with a null pointer keeps the primitive value semantics.
-        // The control block counts live copies outside the symbol table.
-        symbol.ptr=ObjectRef(new ObjectRef::Count{nullptr});
+        // Each call has a distinct handle, even for matching descriptions.
+        // Weak collections count live copies outside the symbol table.
+        V symbol(first.none()?std::string{}:textOf(first),Tag::Symbol);
         symbol.number=double(symbols.size());
-        if (!first.none()) symbol.text=textOf(first);
         symbols.push_back(symbol);
         described.push_back(!first.none());
         return symbol;
     }
     if (name=="Symbol.keyFor") {
         if (first.type!=Tag::Symbol) fail("expected a symbol");
-        auto it=registry.find(first.text);
-        return it!=registry.end()&&same(it->second,first)?V(first.text):V{};
+        auto it=registry.find(first.text());
+        return it!=registry.end()&&same(it->second,first)?V(first.text()):V{};
     }
     if (self.type!=Tag::Symbol) fail("invalid Symbol receiver");
-    if (name=="symbol.description") return described.at(size_t(self.number))?V(self.text):V{};
+    if (name=="symbol.description") return described.at(size_t(self.number))?V(self.text()):V{};
     if (name=="symbol.valueOf"||name=="symbol.primitive") return self;
-    return V("Symbol("+self.text+")");
+    return V("Symbol("+self.text()+")");
 }
 
 void Context::installSymbols() {

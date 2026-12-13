@@ -160,7 +160,6 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         for (size_t i=0;i<std::min(count,a.size());++i) values.emplace_back(primitive(a[i]).num());
         return numberMethod(name,self,values);
     }
-    const auto first=arg(a,0), second=arg(a,1), third=arg(a,2);
     if (name.rfind("generator.",0)==0) return generatorMethod(*this,name,self,a);
     if (name=="__judas") {
         if (!native) fail("engine unavailable");
@@ -173,6 +172,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         }
         return v;
     }
+    const auto first=arg(a,0), second=arg(a,1), third=arg(a,2);
     if (name=="Symbol"||name.rfind("Symbol.",0)==0||name.rfind("symbol.",0)==0)
         return symbolMethod(name,self.unbox(),a);
     if (name=="String"||name=="Boolean"||name=="Number") {
@@ -183,7 +183,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
             value=V(a.empty()?"":textOf(first));
         } else if (name=="Number") {
             auto number=primitive(first);
-            value=V(a.empty()?0.:number.type==Tag::Integer?parseNumber(number.text):number.num());
+            value=V(a.empty()?0.:number.type==Tag::Integer?parseNumber(number.text()):number.num());
         } else value=V(first.truth());
         return newTarget().none()?value:box(value,self);
     }

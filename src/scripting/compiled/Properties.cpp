@@ -360,7 +360,7 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
     const auto op=name.substr(name.find('.')+1);
     if (name=="object.toString") {
         auto custom=self.ptr?get({self,V(tagKey)}):V{};
-        return V("[object "+(custom.type==Tag::String?custom.text:isArray(self)?std::string("Array"):tag(self))+"]");
+        return V("[object "+(custom.type==Tag::String?custom.text():isArray(self)?std::string("Array"):tag(self))+"]");
     }
     if (name.rfind("object.",0)==0) {
         if (self.empty()) fail("null or undefined receiver");

@@ -74,7 +74,7 @@ std::string Value::str() const {
     case Tag::Null: return "null";
     case Tag::Symbol: fail("cannot implicitly convert a Symbol to a string");
     case Tag::Number: return numberText(number);
-    case Tag::String: case Tag::Integer: return text;
+    case Tag::String: case Tag::Integer: return text();
     case Tag::Boolean: return number ? "true" : "false";
     case Tag::Object:
         if (sequence(*this)) {
@@ -95,10 +95,10 @@ std::string Value::str() const {
             // The binding adapter may log a value outside script execution.
             // Keep this path free of callbacks, including custom accessors.
             auto *name=ptr->own("name");
-            auto category=name&&name->value.type==Tag::String?name->value.text:ptr->name;
+            auto category=name&&name->value.type==Tag::String?name->value.text():ptr->name;
             auto *message=ptr->own("message");
-            if (!message||message->value.type!=Tag::String||message->value.text.empty()) return category;
-            return category.empty()?message->value.text:category+": "+message->value.text;
+            if (!message||message->value.type!=Tag::String||message->value.text().empty()) return category;
+            return category.empty()?message->value.text():category+": "+message->value.text();
         }
         if (callable(*this) && ptr->source) return std::string(ptr->source->text);
         return callable(*this) ? "function " + ptr->name + "() {\n    [native code]\n}" : "[object Object]";
@@ -125,7 +125,6 @@ std::string typeName(const V &v) {
     if (v.type == Tag::Boolean) return "boolean";
     return callable(v) ? "function" : "object";
 }
-V canonical(V v) { return v.none() ? V{} : std::move(v); }
 bool owns(const V &v, const std::string &key) {
     if (callable(v) && (key=="name" || key=="length" ||
         (key=="prototype" && v.ptr->flavor==Flavor::Normal))) return true;
@@ -138,7 +137,7 @@ bool owns(const V &v, const std::string &key) {
     if (v.stringBox()) return owns(v.unbox(),key);
     if (v.type==Tag::String) {
         if (key=="length") return true;
-        if (auto i=indexOf(key)) return *i<size_t(utf16(v.text).length());
+        if (auto i=indexOf(key)) return *i<size_t(utf16(v.text()).length());
     }
     return false;
 }
@@ -151,7 +150,9 @@ bool Context::hasProperty(const V &v,const std::string &key) {
 }
 bool same(const V &a, const V &b) {
     if (a.none() && b.none()) return true;
-    return a.type == b.type && a.ptr == b.ptr && a.number == b.number && a.text == b.text;
+    if (a.type!=b.type) return false;
+    if (a.type==Tag::String||a.type==Tag::Integer) return a.text()==b.text();
+    return a.ptr==b.ptr && a.number==b.number;
 }
 bool Context::ordinaryInstance(const V &value,const V &ctor) {
     if (!callable(ctor)) return false;
@@ -206,7 +207,7 @@ V Context::binary(Op op, Pair p) {
     double x = a.num(), y = b.num();
     if (a.type == Tag::String && b.type == Tag::String &&
         (op == Op::Less || op == Op::Le || op == Op::Greater || op == Op::Ge)) {
-        x = utf16(a.text).compare(utf16(b.text));
+        x = utf16(a.text()).compare(utf16(b.text()));
         y = 0;
     }
     switch (op) {
@@ -242,7 +243,7 @@ ObjectRef ObjectRef::pin(Object *object) {
     return ObjectRef(&object->owners);
 }
 void ObjectRef::dispose(Count *count) noexcept {
-    if (!count->object) { delete count; return; }
+    if (!count->object) { delete static_cast<Text *>(count); return; }
     // A script can build a long list without nesting a single call. Reuse
     // the dead handle as a link, so destruction needs neither recursion
     // nor a heap allocation. No reference can lock it after the last owner.
@@ -365,6 +366,11 @@ V Context::make(Kind k) {
     ++registrations;
     return v;
 }
+V Context::literal(std::string_view text,unsigned hint) {
+    auto &saved=literals[hint%literals.size()];
+    if (saved.type!=Tag::String||saved.text()!=text) saved=V(std::string(text));
+    return saved;
+}
 V Context::array(List items) {
     if (items.size() > maxArray) throw Limit("array too large");
     auto v = make(Kind::Array);
@@ -454,28 +460,54 @@ void Context::define(const V &obj, const std::string &key, V value, char mode, b
     }
 }
 
+namespace {
+Property *namedField(Context &c,Object &object,std::string_view key,unsigned site) {
+    auto &fields=object.properties;
+    if (fields.empty()) return nullptr;
+    auto &hint=c.fieldHints[(site+fields.size()*37)%c.fieldHints.size()];
+    const auto matches=[&](const Property &field){return !field.restricted&&field.key==key;};
+    if (hint<fields.size()&&matches(fields[hint])) return &fields[hint];
+    auto found=std::find_if(fields.begin(),fields.end(),matches);
+    if (found==fields.end()) return nullptr;
+    hint=static_cast<uint16_t>(found-fields.begin());
+    return &*found;
+}
+}
 V Context::readNamed(const V &receiver,std::string_view key,unsigned site,bool safe) {
     // Only identifiers reach here. Indexed reads, private names, symbols,
     // exotic objects and accessors keep the complete reference semantics.
-    for (auto *p=receiver.ptr.get();p;p=p->prototype.ptr.get()) {
-        if (p->kind==Kind::Array) {
-            if (key=="length") return V(double(p->items.size()));
-        } else if (p->kind!=Kind::Plain) break;
-        const auto &fields=p->properties;
-        if (fields.empty()) continue;
-        auto &hint=fieldHints[(site+fields.size()*37)%fieldHints.size()];
-        const auto matches=[&](const Property &field){return !field.restricted&&field.key==key;};
-        if (hint<fields.size()&&matches(fields[hint])) {
-            if (!fields[hint].accessor) return fields[hint].value;
-            break;
+    auto *p=receiver.ptr.get();
+    if (p) {
+        for (;p;p=p->prototype.ptr.get()) {
+            if (p->kind==Kind::Array) {
+                if (key=="length") return V(double(p->items.size()));
+            } else if (p->kind!=Kind::Plain) break;
+            if (auto *field=namedField(*this,*p,key,site)) {
+                if (!field->accessor) return field->value;
+                break;
+            }
         }
-        auto found=std::find_if(fields.begin(),fields.end(),matches);
-        if (found==fields.end()) continue;
-        if (found->accessor) break;
-        hint=static_cast<uint16_t>(found-fields.begin());
-        return found->value;
+        if (!p) return {};
     }
     return get({receiver,V(std::string(key))},safe);
+}
+V NamedRef::read(Context &c) const {
+    return c.readNamed(receiver,key,site);
+}
+V NamedRef::write(Context &c,V value) const {
+    if (receiver.kind(Kind::Plain)&&!receiver.ptr->frozen) {
+        auto *field=namedField(c,*receiver.ptr,key,site);
+        if (field&&field->writable&&!field->accessor) {
+            field->value=canonical(std::move(value));
+            return field->value;
+        }
+    }
+    return c.put({{receiver,V(std::string(key))},std::move(value)});
+}
+V NamedRef::update(Context &c,double d,bool post) const {
+    auto old=toNumeric(c.primitive(read(c)));
+    auto value=write(c,increment(old,d));
+    return post?old:value;
 }
 Target Context::namedMember(V receiver,std::string_view key,unsigned site,bool safe) {
     // Take the receiver by value before a getter can replace its binding.
@@ -499,7 +531,7 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
     // Constant property names are already keys. Avoid stringifying them on
     // every access, including prototype lookups from generated C++.
     std::string converted;
-    const auto &k = ref.key.type == Tag::String ? ref.key.text : (converted = keyOf(ref.key));
+    const auto &k = ref.key.type == Tag::String ? ref.key.text() : (converted = keyOf(ref.key));
     if (ref.restricted) {
         for (auto p=v.ptr; p; p=p->prototype.ptr) if (auto *field=p->own(k,true)) {
             if (callable(field->getter)) return invoke(field->getter,receiver?*receiver:v,{});
@@ -524,9 +556,9 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
     }
     if (v.stringBox() && owns(v.unbox(),k)) return get({v.unbox(),V(k)},false,receiver);
     if (v.type == Tag::String) {
-        if (k == "length") return V(double(utf16(v.text).length()));
+        if (k == "length") return V(double(utf16(v.text()).length()));
         if (auto index=indexOf(k)) {
-            auto s=utf16(v.text);
+            auto s=utf16(v.text());
             return *index<size_t(s.length()) ? V(utf8(s.tempSubString(int32_t(*index),1))) : V{};
         }
     }
@@ -575,7 +607,7 @@ V Context::put(Write w) {
         }
     }
     std::string converted;
-    const auto &k=w.ref.key.type==Tag::String?w.ref.key.text:(converted=keyOf(w.ref.key));
+    const auto &k=w.ref.key.type==Tag::String?w.ref.key.text():(converted=keyOf(w.ref.key));
     if (w.ref.restricted) {
         for (auto p=v.ptr; p; p=p->prototype.ptr) if (auto *field=p->own(k,true)) {
             if (callable(field->setter)) invoke(field->setter,v,{value});
@@ -775,7 +807,7 @@ V Context::enumerate(const V &object) {
 V Context::omit(const V &object,const List &excluded) {
     auto out=make();
     for (auto &key:keys(object,true,true)) {
-        if (std::none_of(excluded.begin(),excluded.end(),[&](const V &k){return k.text==key;}))
+        if (std::none_of(excluded.begin(),excluded.end(),[&](const V &k){return k.text()==key;}))
             define(out,key,get({object,V(key)}));
     }
     return out;
@@ -801,7 +833,7 @@ bool Context::advance(const V &it, V &value) {
     } else if (obj.name=="for-in") {
         while (obj.offset<obj.items.size()) {
             const auto &key=obj.items[obj.offset++];
-            if (hasProperty(input,key.text)) { value=key; return true; }
+            if (hasProperty(input,key.text())) { value=key; return true; }
         }
     } else if (input.ptr&&!sequence(input)&&!input.kind(Kind::Map)&&!input.kind(Kind::Set)) {
         auto receiver=input;
@@ -815,11 +847,11 @@ bool Context::advance(const V &it, V &value) {
             return true;
         }
     } else if (input.type==Tag::String) {
-        if (obj.offset<input.text.size()) {
+        if (obj.offset<input.text().size()) {
             // Code point iteration differs from UTF-16 indexed property access.
             const size_t start=obj.offset++;
-            while (obj.offset<input.text.size() && (uint8_t(input.text[obj.offset])&0xc0)==0x80) ++obj.offset;
-            value=V(input.text.substr(start,obj.offset-start));
+            while (obj.offset<input.text().size() && (uint8_t(input.text()[obj.offset])&0xc0)==0x80) ++obj.offset;
+            value=V(input.text().substr(start,obj.offset-start));
             return true;
         }
     } else {
@@ -876,7 +908,7 @@ std::vector<std::string> Context::keys(const V &v, bool enumerable, bool allKeys
     std::vector<std::string> result;
     if (v.stringBox()) result=keys(v.unbox(),enumerable);
     if (sequence(v) || v.type == Tag::String) {
-        auto count = v.kind(Kind::Typed) ? v.ptr->viewLength() : (v.ptr ? v.ptr->items.size() : size_t(utf16(v.text).length()));
+        auto count = v.kind(Kind::Typed) ? v.ptr->viewLength() : (v.ptr ? v.ptr->items.size() : size_t(utf16(v.text()).length()));
         for (size_t i=0;i<count;++i)
             if (!v.kind(Kind::Array) || v.ptr->items[i].type!=Tag::Hole) result.push_back(std::to_string(i));
         if (!enumerable && !v.kind(Kind::Typed)) result.emplace_back("length");

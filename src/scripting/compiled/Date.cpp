@@ -243,7 +243,7 @@ V Context::dateMethod(const std::string &name,const V &self,const List &args) {
         if (args.empty()) value=utc?invalid:now();
         else if (!utc&&args.size()==1) {
             auto input=first.kind(Kind::Date)?first.ptr->backing:primitive(first,Hint::Default);
-            value=input.type==Tag::String?Iso{input.text}.parse():clip(input.num());
+            value=input.type==Tag::String?Iso{input.text()}.parse():clip(input.num());
         } else {
             Fields input=epoch;
             for (size_t i=0;i<std::min(input.size(),args.size());++i) input[i]=number(args[i]);
@@ -256,9 +256,9 @@ V Context::dateMethod(const std::string &name,const V &self,const List &args) {
     }
     auto method=name.substr(5);
     if (method=="primitive") {
-        if (!self.ptr||first.type!=Tag::String||(first.text!="default"&&first.text!="number"&&first.text!="string"))
+        if (!self.ptr||first.type!=Tag::String||(first.text()!="default"&&first.text()!="number"&&first.text()!="string"))
             fail("invalid date conversion");
-        return ordinaryPrimitive(self,first.text=="number"?Hint::Number:Hint::String);
+        return ordinaryPrimitive(self,first.text()=="number"?Hint::Number:Hint::String);
     }
     if (method=="toJSON") {
         if (self.empty()) fail("invalid JSON receiver");

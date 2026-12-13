@@ -103,13 +103,13 @@ size_t compare(const Module &module,const Names &names,bool surface,bool generat
             continue;
         }
         if (generated) {
-            std::cout<<expected[i]<<'\t'<<(actual.type==Tag::String?actual.text:"<no JSON>")<<'\n';
-            failed+=actual.type!=Tag::String||actual.text!=expected[i];
+            std::cout<<expected[i]<<'\t'<<(actual.type==Tag::String?actual.text():"<no JSON>")<<'\n';
+            failed+=actual.type!=Tag::String||actual.text()!=expected[i];
         } else if (surface) {
             require(actual.type==Tag::String,"invalid compiled surface");
-            std::cout<<"{\"reference\":"<<expected[i]<<",\"compiled\":"<<actual.text<<"}\n";
-        } else if (actual.type!=Tag::String||actual.text!=expected[i]) {
-            std::cerr<<"FAIL "<<module.path<<" "<<names[i]<<"\n  compiled "<<actual.text
+            std::cout<<"{\"reference\":"<<expected[i]<<",\"compiled\":"<<actual.text()<<"}\n";
+        } else if (actual.type!=Tag::String||actual.text()!=expected[i]) {
+            std::cerr<<"FAIL "<<module.path<<" "<<names[i]<<"\n  compiled "<<actual.text()
                      <<"\n  QuickJS  "<<expected[i]<<'\n';
             ++failed;
         }
@@ -178,7 +178,7 @@ void lifetime() {
         VERIFY(!callable(plain)&&callable(fun)&&callable(revoked));
         c.collect();
         VERIFY(!callable(plain)&&callable(fun)&&callable(revoked));
-        VERIFY(c.invoke(fun,{}, {Value(7.)}).text=="7");
+        VERIFY(c.invoke(fun,{}, {Value(7.)}).text()=="7");
         bool threw=false;
         try { c.invoke(revoked,{},{}); } catch (const Fault &) { threw=true; }
         VERIFY(threw);

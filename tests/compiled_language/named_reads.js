@@ -80,3 +80,40 @@ export function spreadResults() {
     return [existing,returned,mapped,Object.keys(mapped),Object.keys(kept),kept.length,
             custom,hits,list,unmodified,Math.hypot(...[3,4].map(x=>x))];
 }
+
+export function changingStores() {
+    const log=[];
+    const a={x:1,y:2}, b={y:8,x:3};
+    function add(object,increment) { return object.x+=increment(); }
+    const first=add(a,()=>5);
+    const second=add(b,()=>{
+        delete b.x;
+        Object.defineProperty(b,"x",{
+            get(){log.push("read");return 10;},
+            set(v){log.push(v);},
+            configurable:true
+        });
+        return 4;
+    });
+    const third=add(b,()=>7);
+    const changed=b.x++;
+    let current=a;
+    current.x+=(current=b,2);
+    const instance=Object.create({set x(v){log.push(["parent",this===instance,v]);}});
+    Object.freeze(instance);
+    instance.x=11;
+    const proxy=new Proxy(a,{set(t,k,v){log.push(["set",k,v]); return Reflect.set(t,k,v);}});
+    [proxy.x]=[23];
+    const update=++proxy.x;
+    a.y=0;
+    a.y||=9;
+    const big={x:9007199254740993n};
+    const before=big.x++;
+    const frozen={x:5};
+    try {add(frozen,()=>{Object.freeze(frozen);return 4;});}
+    catch(error){log.push(error.name);}
+    const locked={x:3};
+    Object.defineProperty(locked,"x",{writable:false});
+    try {locked.x=4;} catch(error){log.push(error.name);}
+    return [first,second,third,changed,update,a.x,a.y,String(before),String(big.x),log,frozen.x,locked.x];
+}

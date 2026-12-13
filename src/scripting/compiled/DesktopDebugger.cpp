@@ -25,8 +25,8 @@ struct Snapshot {
     static std::string Preview(const Value &value) {
         if (value.type == Tag::Uninitialized) return "<uninitialized>";
         if (value.type == Tag::Symbol) return "<symbol>";
-        if (value.type == Tag::String) return "\"" + value.text.substr(0, 1024) + "\"";
-        if (value.type == Tag::Integer) return value.text.substr(0, 1024) + "n";
+        if (value.type == Tag::String) return "\"" + value.text().substr(0, 1024) + "\"";
+        if (value.type == Tag::Integer) return value.text().substr(0, 1024) + "n";
         if (!value.ptr) return value.str();
         if (value.kind(Kind::Proxy)) return "<proxy: not evaluated>";
         if (callable(value)) return "<function>";
