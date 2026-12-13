@@ -216,3 +216,16 @@ build reports, diagnostics, gameplay log, screenshots and exact comparisons.
 A fresh native link is audited while its map still belongs to that game.
 The [test harness](../TEST_HARNESS.md) describes the difference between
 fixed simulation ticks, captures and continuous presentation.
+
+For frame timing, remove the screenshot commands and add `PRESENT_ALL` to the
+same route. With GNU time installed, append `--timing-from 120 --trials 3` to
+the command above. Set the first measured frame to suit your loading sequence.
+The runner exports once per player and alternates which player launches first.
+Each launch has its own save and settings directories. The comparison checks
+script hashes, messages, telemetry and the per-frame presentation workload.
+`intervals.json` reports startup and gameplay separately with nearest-rank
+percentiles, budget misses, peak process RSS and discarded simulation time.
+Frame zero has no preceding interval. Use the raw `[HarnessPresent]` lines to
+compare the same simulation event in each trial. A single hitch can disappear
+from p99. These intervals include presentation and waiting, so use a separate
+profiler run to attribute CPU work.
