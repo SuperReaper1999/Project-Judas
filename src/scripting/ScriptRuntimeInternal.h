@@ -419,9 +419,16 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
                 double d;
                 return JS_ToFloat64(ctx, &d, v) == 0 && std::isfinite(d);
             }
-            if (!JS_IsObject(v) || JS_IsFunction(ctx, v))
+            // Check the actual class before any potentially observable
+            // property access. A null prototype alone can also be a raw
+            // JSON fragment or a wrapper with its prototype changed.
+            if (!JS_IsObject(v) || JS_IsFunction(ctx, v) || JS_IsProxy(v))
                 return false;
-            if (JS_IsArray(v)) {
+            const bool array = JS_IsArray(v);
+            const auto &expected = array ? plainArrayPrototype : plainObjectPrototype;
+            if (JS_GetClassID(v) != JS_GetClassID(expected))
+                return false;
+            if (array) {
                 auto length = JS_GetPropertyStr(ctx, v, "length");
                 uint32_t n = 0;
                 JS_ToUint32(ctx, &n, length);
@@ -433,14 +440,8 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
             if (!ancestors.insert(ptr).second)
                 return false;
             auto proto = JS_GetPrototype(ctx, v);
-            auto global = JS_GetGlobalObject(ctx);
-            auto obj = JS_GetPropertyStr(ctx, global, JS_IsArray(v) ? "Array" : "Object");
-            auto expected = JS_GetPropertyStr(ctx, obj, "prototype");
             bool plain = JS_IsNull(proto) || JS_VALUE_GET_PTR(proto) == JS_VALUE_GET_PTR(expected);
             JS_FreeValue(ctx, proto);
-            JS_FreeValue(ctx, expected);
-            JS_FreeValue(ctx, obj);
-            JS_FreeValue(ctx, global);
             JSPropertyEnum *props = nullptr;
             uint32_t count = 0;
             bool ok = plain && JS_GetOwnPropertyNames(ctx, &props, &count, v,

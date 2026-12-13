@@ -3,6 +3,7 @@
 #include "Numbers.h"
 #include <algorithm>
 #include <unordered_set>
+#include <unordered_map>
 
 namespace JudasCompiled {
 namespace {
@@ -13,6 +14,40 @@ void checkLength(size_t bytes) { if (bytes>byteLimit) throw Limit("JSON size lim
 
 // String escapes are UTF-16 units, including lone surrogates. Parse directly
 // into script values to keep signed zero and the order of duplicate keys.
+// Track original lexemes only for the optional reviver. A previous call
+// can change a later value, invalidating its source and any descendants.
+struct ParseRecord {
+    V original;
+    size_t begin=0,end=0;
+    std::vector<ParseRecord> children;
+    struct Occurrences { size_t first,last; };
+    using Index=std::unordered_map<std::string,Occurrences>;
+    std::unique_ptr<Index> names;
+    ParseRecord *append(const std::string *key=nullptr) {
+        if (key) {
+            if (!names) names=std::make_unique<Index>();
+            auto inserted=names->try_emplace(*key,Occurrences{children.size(),children.size()});
+            inserted.first->second.last=children.size();
+        }
+        children.emplace_back();
+        return &children.back();
+    }
+    const ParseRecord *child(const std::string &key,size_t index) const {
+        if (names) {
+            auto it=names->find(key);
+            if (it==names->end()) return nullptr;
+            // QuickJS looks up the first parse record in a small object.
+            // From nine members onward its index finds the most recent one.
+            // This affects context.source only, never the final property.
+            index=children.size()<=8?it->second.first:it->second.last;
+        }
+        return index<children.size()?&children[index]:nullptr;
+    }
+    bool matches(const V &value) const {
+        return same(value,original)&&(value.type!=Tag::Number||value.number!=0||
+            std::signbit(value.number)==std::signbit(original.number));
+    }
+};
 struct Reader {
     Context &c;
     const std::string &s;
@@ -58,9 +93,18 @@ struct Reader {
         while (i<s.size()&&s[i]>='0'&&s[i]<='9') ++i;
         if (i==begin) syntax();
     }
-    V read(size_t depth=0) {
-        if (depth>128) throw Limit("JSON nesting limit");
+    V read(size_t depth=0,ParseRecord *record=nullptr) {
         space();
+        if (record) record->begin=i;
+        auto value=readValue(depth,record);
+        if (record) {
+            record->original=value;
+            record->end=i;
+        }
+        return value;
+    }
+    V readValue(size_t depth,ParseRecord *record) {
+        if (depth>128) throw Limit("JSON nesting limit");
         if (i==s.size()) syntax();
         if (s[i]=='"') return V(string());
         if (s.compare(i,4,"null")==0) { i+=4; return nullValue; }
@@ -72,7 +116,7 @@ struct Reader {
             if (!take(']')) {
                 do {
                     if (a.ptr->items.size()>=Context::maxArray) throw Limit("JSON array limit");
-                    a.ptr->items.push_back(read(depth+1));
+                    a.ptr->items.push_back(read(depth+1,record?record->append():nullptr));
                     space();
                 } while (take(','));
                 if (!take(']')) syntax();
@@ -88,7 +132,7 @@ struct Reader {
                     auto k=string();
                     space();
                     if (!take(':')) syntax();
-                    c.define(obj,k,read(depth+1));
+                    c.define(obj,k,read(depth+1,record?record->append(&k):nullptr));
                     space();
                 } while (take(','));
                 if (!take('}')) syntax();
@@ -107,22 +151,27 @@ struct Reader {
     }
 };
 
-V revive(Context &c,const V &holder,const std::string &key,const V &fn,size_t depth=0) {
+V revive(Context &c,const V &holder,const std::string &key,const V &fn,
+         const std::string &input,const ParseRecord *record,size_t depth=0) {
     if (depth>128) throw Limit("JSON reviver nesting limit");
     V value=c.get({holder,V(key)});
+    if (record&&!record->matches(value)) record=nullptr;
     if (value.ptr) {
         const bool array=value.kind(Kind::Array);
         auto keys=array?std::vector<std::string>{}:c.keys(value);
         const auto n=array?value.ptr->items.size():keys.size();
         for (size_t i=0;i<n;++i) {
             const auto name=array?std::to_string(i):keys[i];
-            auto next=revive(c,value,name,fn,depth+1);
+            auto next=revive(c,value,name,fn,input,record?record->child(name,i):nullptr,depth+1);
             if (next.none()) c.erase({value,V(name)},false);
             else if (array) c.set(value,name,next,value);
             else c.define(value,name,next);
         }
     }
-    return c.invoke(fn,holder,{V(key),value});
+    auto context=c.make();
+    if (record&&!value.ptr)
+        context.ptr->store("source",V(input.substr(record->begin,record->end-record->begin)));
+    return c.invoke(fn,holder,{V(key),value,context});
 }
 
 struct Writer {
@@ -195,6 +244,10 @@ struct Writer {
         checkLength(out.size());
         if (x.type==Tag::Null||omitted(x)||(x.type==Tag::Number&&!std::isfinite(x.number))) out+="null";
         else if (x.type==Tag::String) quote(x.text);
+        else if (customize&&x.kind(Kind::RawJSON)) {
+            out+=x.ptr->own("rawJSON")->value.text;
+            checkLength(out.size());
+        }
         else if (x.type==Tag::Integer) fail("cannot stringify BigInt");
         else if (!x.ptr) out+=x.str();
         else {
@@ -241,12 +294,33 @@ std::string Context::json(const V &value) {
 }
 V Context::jsonMethod(const std::string &name,const List &args) {
     auto value=arg(args,0), fn=arg(args,1);
+    if (name=="JSON.isRawJSON") return V(value.kind(Kind::RawJSON));
+    if (name=="JSON.rawJSON") {
+        auto text=textOf(value);
+        if (text.empty()||uint8_t(text.front())<=32||uint8_t(text.back())<=32||
+            text.front()=='['||text.front()=='{') syntax();
+        parse(text);
+        auto fragment=make(Kind::RawJSON);
+        auto &object=*fragment.ptr;
+        object.prototype={};
+        object.store("rawJSON",V(std::move(text)));
+        object.properties.back().writable=object.properties.back().configurable=false;
+        object.frozen=object.sealed=true;
+        object.extensible=false;
+        return fragment;
+    }
     if (name=="JSON.parse") {
-        auto parsed=parse(textOf(value));
-        if (!callable(fn)) return parsed;
+        auto text=textOf(value);
+        if (!callable(fn)) return parse(text);
+        checkLength(text.size());
+        ParseRecord record;
+        Reader reader{*this,text};
+        auto parsed=reader.read(0,&record);
+        reader.space();
+        if (reader.i!=text.size()) syntax();
         auto holder=make();
         holder.ptr->store("",parsed);
-        return revive(*this,holder,"",fn);
+        return revive(*this,holder,"",fn,text,&record);
     }
     Writer writer(*this,true,fn,arg(args,2));
     V holder;

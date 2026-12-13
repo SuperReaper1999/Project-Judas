@@ -154,10 +154,19 @@ Use tagged templates, `String.raw`, Unicode normalization, code point conversion
 and the URI helpers as in the regular player. Template objects are frozen and
 keep their identity at a particular site for the lifetime of the script world.
 
-`JSON.parse` accepts a reviver. `JSON.stringify` supports `toJSON`, replacer
-functions, lists of properties and indentation. The plain-data requirements
-for engine persistence still apply to `this.state`. A replacer in application
-code cannot bypass the save validator.
+`JSON.parse` supplies a reviver with the original spelling of an unchanged
+primitive in `context.source`. This lets a reviver recover a large integer
+with `BigInt(context.source)`. Avoid duplicate property names. The last
+value wins, but the bundled player associates the first source record for
+objects with up to eight members and the last for larger objects. A value
+that differs from the selected record has no source text.
+
+`JSON.stringify` supports `toJSON`, replacer functions, lists of properties
+and indentation. Use `JSON.rawJSON` to insert a validated JSON primitive
+without losing its spelling. `JSON.isRawJSON` distinguishes a fragment from
+a record that happens to have a `rawJSON` property. Keep fragments and
+proxies out of save and session state. Store the digits of a large ID as
+a string there and recreate its numeric representation after loading.
 
 Use `Date` with millisecond timestamps, ISO input and the output of
 `toString` or `toUTCString`. Local calendar operations use the player's

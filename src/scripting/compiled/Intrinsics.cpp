@@ -69,7 +69,7 @@ void Context::install() {
     putMethods("performance",{"now"});
     timeOrigin=monotonicMilliseconds();
     globalValue("performance").ptr->store("timeOrigin",V(timeOrigin));
-    putMethods("JSON",{"parse","stringify"});
+    putMethods("JSON",{"parse","stringify","rawJSON","isRawJSON"});
     putMethods("String",{"fromCodePoint","fromCharCode","raw"});
     for (auto name:{"encodeURIComponent","encodeURI","decodeURIComponent","decodeURI"})
         global.ptr->store(name,builtin(name),false);
@@ -217,7 +217,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         return V(monotonicMilliseconds()-timeOrigin);
     if (name.rfind("Weak",0)==0) return weakMethod(name,self,a);
     if (name=="Date"||name.rfind("Date.",0)==0||name.rfind("date.",0)==0) return dateMethod(name,self,a);
-    if (name=="JSON.parse"||name=="JSON.stringify") return jsonMethod(name,a);
+    if (name.rfind("JSON.",0)==0) return jsonMethod(name,a);
     if (name.rfind("String.",0)==0||oneOf(name,{"string.concat","string.normalize","string.isWellFormed",
             "string.toWellFormed","encodeURIComponent","decodeURIComponent","encodeURI","decodeURI"}))
         return stringUtility(name,self,a);

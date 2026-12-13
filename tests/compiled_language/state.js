@@ -13,7 +13,9 @@ export function plainState() {
         {id:hidden},
         {id:7n},
         {get value() {getterCalls++; return 6;}},
-        circular, {x:Infinity}
+        circular, {x:Infinity},
+        {number:JSON.rawJSON('12345678901234567890123')},
+        Object.setPrototypeOf(new Date(0),null)
     ];
     const events=[];
     for (const item of input) {
@@ -22,6 +24,9 @@ export function plainState() {
         catch (e) { events.push(e.name); }
         events.push(session.get(key).value ?? null);
     }
+    const plain=Object.assign(Object.create(null),{rawJSON:'plain'});
+    session.set(key,plain);
+    if (session.get(key).rawJSON!=='plain') throw Error('ordinary record changed');
     session.delete(key);
     for (let i=0;i<events.length;i+=2) {
         if (events[i] !== 'TypeError' || events[i+1] !== 5)

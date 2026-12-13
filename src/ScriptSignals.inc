@@ -68,7 +68,9 @@ bool SignalPayload(JSValueConst value,std::string& text){
         if(JS_IsNumber(v)){double n=0;if(JS_ToFloat64(ctx,&n,v)||!std::isfinite(n))return false;out=n;return true;}
         if(JS_IsString(v)){auto s=String(ctx,v);bytes+=s.size();if(bytes>16384)return false;out=s;return true;}
         if(!JS_IsObject(v)||JS_IsFunction(ctx,v)||JS_IsProxy(v))return false;
-        bool array=JS_IsArray(v);auto proto=JS_GetPrototype(ctx,v);
+        bool array=JS_IsArray(v);
+        if(JS_GetClassID(v)!=JS_GetClassID(array?plainArrayPrototype:plainObjectPrototype))return false;
+        auto proto=JS_GetPrototype(ctx,v);
         bool plain=(JS_IsNull(proto)&&!array)||JS_VALUE_GET_PTR(proto)==JS_VALUE_GET_PTR(array?plainArrayPrototype:plainObjectPrototype);
         JS_FreeValue(ctx,proto);if(!plain)return false;
         auto pointer=JS_VALUE_GET_PTR(v);if(!ancestors.insert(pointer).second)return false;

@@ -33,6 +33,18 @@ int main(int argc,char** argv){
      catch (error) {if (error instanceof TypeError) ++rejected;}
  }
  session.set('rejected',rejected);
+ let traps=0,blocked=0;
+ const proxy=new Proxy({}, {getPrototypeOf(){traps++;return null;}});
+ const safe=Object.assign(Object.create(null),{rawJSON:'plain'});
+ session.set('protected',safe);
+ for (const value of [{number:JSON.rawJSON('12345678901234567890123')},proxy,
+         Object.setPrototypeOf(new Date(0),null)]) {
+     try {session.set('protected',value);}
+     catch(error) {if (error instanceof TypeError) ++blocked;}
+     if(session.get('protected')?.rawJSON!=='plain')session.set('changed',true);
+ }
+ session.set('blocked',blocked);
+ session.set('traps',traps);
  session.set('hasKey',true);session.set('visits',(session.get('visits')||0)+1);
  scenes.load('Scenes/b.judas');session.set('callbackCompleted',true);}})JS";
  std::ofstream(fixture/"Assets/hud.js")<<R"JS(import {ui,input,world} from 'judas';
@@ -66,6 +78,8 @@ int main(int argc,char** argv){
   }else if(phase==1&&s->Current()=="Scenes/b.judas"){
    Check(s==session&&s->Get("callbackCompleted")=="true"&&s->Get("hasKey")=="true","M42 callback finished before A to B; session survives");
    Check(s->Get("guarded")=="7"&&s->Get("rejected")=="2","symbol keys rejected without overwriting session state");
+   Check(s->Get("protected")==R"({"rawJSON":"plain"})"&&s->Get("blocked")=="3"&&s->Get("traps")=="0"&&s->Get("changed")!="true",
+         "raw JSON, wrappers and proxies rejected without altering ordinary records or running traps");
    Check(!world.FindEntity(spawned),"old runtime spawned hierarchy destroyed");
    Check(world.Scripts()&&world.Scripts()->Diagnostics().empty()&&world.UI().Find("game_ui"),"fresh scripts and scene UI start without faults");
    world.UI().Document(world.UI().Find("game_ui"))->modal=true;phase=2;
@@ -79,6 +93,8 @@ int main(int argc,char** argv){
    SceneTransform spawn;spawn.position={-10,1,4};spawned=world.SpawnPrefab("42424242424242424242424242424203",spawn,error);
    Check(s->Reload(error),"reload queued");phase=3;
   }else if(phase==3){
+   Check(s->Get("protected")==R"({"rawJSON":"plain"})"&&s->Get("blocked")=="3"&&s->Get("traps")=="0"&&s->Get("changed")!="true",
+         "raw JSON, wrappers and proxies rejected without altering ordinary records or running traps");
    Check(!world.FindEntity(spawned),"reload removes spawned entities");
    Check(world.PresentedTransform(4,world.RuntimeDefinition(4)->transform,1).position.x<0,"reload restores authored transform");
    Check(s->Get("nested")=="{\"a\":[true,3,\"ok\",null]}"&&s->Get("visits")=="1","reload retains session but not trigger history");
