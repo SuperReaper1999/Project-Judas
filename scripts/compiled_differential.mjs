@@ -53,7 +53,15 @@ function emit(cases) {
 function compare(cases,mutant=false,stats=null) {
     const library=path.join(scratch,'cases.so');
     let source=emit(cases);
-    if (mutant) source=source.replaceAll('V("@probe")','V("@wrong")');
+    if (mutant) {
+        // Change the emitted string token regardless of how the compiler
+        // constructs a value. The reference source in the module table
+        // has escaped quotes and must retain @probe. Keep the byte length.
+        const changed=source.replaceAll('"@probe"','"@wrong"');
+        if (changed===source&&cases.some(c=>c.source.includes('"@probe"')))
+            throw Error('no emitted probe literal to mutate');
+        source=changed;
+    }
     source+='\nextern "C" __attribute__((visibility("default"))) const std::vector<JudasCompiled::Module> &generatedCases() {\n  return JudasCompiled::projectModules();\n}\n';
     ++builds;
     execFileSync(compiler,['-std=c++17','-O0','-g0','-fno-fast-math','-ffp-contract=off',
