@@ -159,6 +159,14 @@ bindings, including across cycles. Reading a lexical binding before its
 initializer runs raises a `ReferenceError`. A default expression captures its
 value when evaluated.
 
+`Proxy` and `Proxy.revocable` support property, enumeration, prototype,
+extensibility, function and constructor traps. Proxy targets and handlers
+belong to the running context. Keep them in temporary fields. Use plain data
+in persisted `state`. The inspector never invokes a proxy to enumerate it.
+Array methods that construct derived results consult `Symbol.species`.
+The comparison cases include proxy forwarding, incompatible traps on frozen
+targets, revocation and custom result constructors.
+
 Functions can capture `arguments` and `new.target` through arrows. Function
 constructors, bound calls, class expressions, computed fields, static blocks
 and derived initialization share the same call machinery. In a derived

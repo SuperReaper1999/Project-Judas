@@ -24,7 +24,7 @@ using List = std::vector<Value>;
 using Code = Value (*)(Context &, const Value &, const Value &, const List &);
 enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Symbol, Object, Exception, Optional, Uninitialized, Hole };
 enum class Hint { Default, String, Number };
-enum class Kind { Plain, Box, Date, Array, Function, Scope, Map, Set, WeakMap, WeakSet, WeakRef, Typed, Buffer, DataView, Iterator, Generator, RegExp, Arguments, RawJSON };
+enum class Kind { Plain, Box, Date, Array, Function, Scope, Map, Set, WeakMap, WeakSet, WeakRef, Typed, Buffer, DataView, Iterator, Generator, RegExp, Arguments, RawJSON, Proxy };
 enum class Flavor { Internal, Normal, Method, Class, Bound };
 enum class Element { I8, U8, Clamped, I16, U16, I32, U32, Half, Float, Double, I64, U64 };
 std::string joinSurrogates(std::string text);
@@ -108,7 +108,7 @@ struct Object {
     // Generated source literals have static storage duration.
     const FunctionSource *source = nullptr;
     std::string builtin, name;
-    bool frozen = false, marked = false;
+    bool frozen = false, marked = false, proxyCallable = false;
     bool extensible = true, sealed = false, lengthWritable = true, indexed = false;
     size_t internal = 0;
     Property *own(const std::string &key, bool restricted = false);
@@ -140,7 +140,10 @@ struct Fault {
 }
 struct Limit : std::runtime_error { using std::runtime_error::runtime_error; };
 inline Value arg(const List &a, size_t i) { return i < a.size() ? a[i] : Value{}; }
-inline bool callable(const Value &v) { return v.kind(Kind::Function); }
+inline bool callable(const Value &v) {
+    return v.kind(Kind::Function) || (v.kind(Kind::Proxy) && v.ptr->proxyCallable);
+}
+bool isArray(const Value &);
 inline Value &slot(const Value &frame, unsigned depth, unsigned index) {
     auto *p = frame.ptr.get();
     while (p && depth--) p = p->parent.ptr.get();
@@ -183,7 +186,6 @@ enum class Op { Add, Sub, Mul, Div, Mod, Pow, Less, Le, Greater, Ge, Strict, Loo
                 BitAnd, BitOr, Xor, Shl, Shr, UShr, Instance, In };
 std::optional<size_t> indexOf(const std::string &key);
 bool owns(const Value &object,const std::string &key);
-bool hasProperty(const Value &object,const std::string &key);
 bool same(const Value &, const Value &);
 std::string typeName(const Value &);
 std::string numberText(double);
@@ -215,7 +217,7 @@ struct Context {
     Value newTarget() const {
         return depth && constructing[depth-1] ? *constructing[depth-1] : Value{};
     }
-    unsigned depth = 0;
+    unsigned depth = 0, trapDepth = 0;
     void at(const char *site) {
         if (depth && site && *site) locations[depth-1] = site;
     }
@@ -246,6 +248,10 @@ struct Context {
                 bool visible = true, bool restricted = false);
     Value get(const Ref &ref, bool safe = false, const Value *receiver = nullptr);
     bool set(const Value &object,const std::string &key,Value value,const Value &receiver);
+    bool hasProperty(const Value &object,const std::string &key);
+    Value prototypeOf(const Value &object);
+    bool extensible(const Value &object);
+    bool preventExtensions(const Value &object);
     bool setPrototype(const Value &object,const Value &proto);
     Value objectMethod(const std::string &name,const Value &self,const List &args);
     std::optional<Property> descriptor(const Value &object,const std::string &key);

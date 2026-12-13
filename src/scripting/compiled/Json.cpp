@@ -1,4 +1,5 @@
 #include "Values.h"
+#include "Proxy.h"
 #include "Text.h"
 #include "Numbers.h"
 #include <algorithm>
@@ -186,10 +187,10 @@ struct Writer {
         const auto &spacing=indent.unbox();
         if (spacing.type==Tag::Number) gap.assign(size_t(std::clamp(std::max(0.,spacing.number),0.,10.)),' ');
         else if (spacing.type==Tag::String) gap=utf8(utf16(spacing.text).tempSubString(0,10));
-        if (fn.kind(Kind::Array)) {
+        if (isArray(fn)) {
             filtered=true;
             std::unordered_set<std::string> seen;
-            const auto n=fn.ptr->items.size();
+            const auto n=arrayLength(c,fn);
             for (size_t i=0;i<n;++i) {
                 auto item=c.get({fn,V(std::to_string(i))});
                 if (item.unbox().type!=Tag::String&&item.unbox().type!=Tag::Number) continue;
@@ -253,12 +254,12 @@ struct Writer {
         else {
             if (path.size()>=128||std::find(path.begin(),path.end(),x.ptr.get())!=path.end()) fail("invalid JSON graph");
             path.push_back(x.ptr.get());
-            const bool list=x.kind(Kind::Array);
+            const bool list=isArray(x);
             out+=list?'[':'{';
             bool comma=false;
             auto own=list||filtered?std::vector<std::string>{}:c.keys(x);
             const auto &names=filtered?filter:own;
-            const auto n=list?x.ptr->items.size():names.size();
+            const auto n=list?arrayLength(c,x):names.size();
             for (size_t i=0;i<n;++i) {
                 const std::string key=list?std::to_string(i):names[i];
                 auto item=transform(x,key,c.get({x,V(key)}));

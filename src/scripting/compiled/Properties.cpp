@@ -1,18 +1,18 @@
 #include "Values.h"
+#include "Proxy.h"
 #include "Errors.h"
 #include <algorithm>
 
 namespace JudasCompiled {
-namespace {
 using V=Value;
-bool identical(const V &a,const V &b) {
+bool sameValue(const V &a,const V &b) {
     if (a.type==Tag::Number && b.type==Tag::Number) {
         if (std::isnan(a.number)&&std::isnan(b.number)) return true;
         if (a.number==0&&b.number==0) return std::signbit(a.number)==std::signbit(b.number);
     }
     return same(a,b);
 }
-bool extensible(const V &v) { return v.ptr&&v.ptr->extensible&&!v.ptr->frozen; }
+namespace {
 bool resizeArray(Context &c,const V &v,const V &value) {
     auto &o=*v.ptr;
     if (o.frozen||!o.lengthWritable) return false;
@@ -38,10 +38,10 @@ Change readChange(Context &c,const std::string &key,const V &desc) {
     Change d;
     d.key=key;
     auto read=[&](const char *name,auto &field) {
-        if (hasProperty(desc,name)) field=c.get({desc,V(name)});
+        if (c.hasProperty(desc,name)) field=c.get({desc,V(name)});
     };
     auto flag=[&](const char *name,std::optional<bool> &field) {
-        if (hasProperty(desc,name)) field=c.get({desc,V(name)}).truth();
+        if (c.hasProperty(desc,name)) field=c.get({desc,V(name)}).truth();
     };
     flag("enumerable",d.enumerable);
     flag("configurable",d.configurable);
@@ -54,20 +54,17 @@ Change readChange(Context &c,const std::string &key,const V &desc) {
     if ((d.getter||d.setter)&&(d.value||d.writable)) fail("invalid mixed property descriptor");
     return d;
 }
-bool applyChange(Context &c,const V &v,const Change &d) {
-    auto &o=*v.ptr;
-    const auto previous=c.descriptor(v,d.key);
-    if (!previous&&!extensible(v)) return false;
-    Property field{d.key,{}, {}, {},false,false,false,false,false};
+bool mergeChange(const std::optional<Property> &previous,const Change &d,Property &field) {
+    field=Property{d.key,{}, {}, {},false,false,false,false,false};
     if (previous) field=*previous;
     const bool access=d.getter||d.setter, data=d.value||d.writable;
     if (previous&&!field.configurable) {
         if (d.configurable.value_or(false)||d.enumerable.value_or(field.visible)!=field.visible) return false;
         if (field.accessor) {
-            if (data||(d.getter&&!identical(*d.getter,field.getter))||
-                      (d.setter&&!identical(*d.setter,field.setter))) return false;
+            if (data||(d.getter&&!sameValue(*d.getter,field.getter))||
+                      (d.setter&&!sameValue(*d.setter,field.setter))) return false;
         } else if (access||(!field.writable&&(d.writable.value_or(false)||
-                                      (d.value&&!identical(*d.value,field.value))))) return false;
+                                      (d.value&&!sameValue(*d.value,field.value))))) return false;
     }
     if ((access&&!field.accessor)||(data&&field.accessor)) {
         field.getter=field.setter=field.value={};
@@ -80,7 +77,43 @@ bool applyChange(Context &c,const V &v,const Change &d) {
     if (d.getter) field.getter=*d.getter;
     if (d.enumerable) field.visible=*d.enumerable;
     if (d.configurable) field.configurable=*d.configurable;
+    return true;
+}
 
+V asDescriptor(Context &c,const Change &change) {
+    auto desc=c.make();
+    auto field=[&](const char *name,const auto &value) {
+        if (value) desc.ptr->store(name,V(*value));
+    };
+    field("value",change.value);
+    field("writable",change.writable);
+    field("get",change.getter);
+    field("set",change.setter);
+    field("enumerable",change.enumerable);
+    field("configurable",change.configurable);
+    return desc;
+}
+bool compatible(const std::optional<Property> &previous,bool open,const Change &d) {
+    if (!previous) return open&&d.configurable.value_or(true);
+    if (previous->configurable) return d.configurable.value_or(true);
+    if (!previous->accessor&&previous->writable&&!d.writable.value_or(true)) return false;
+    Property ignored;
+    return mergeChange(previous,d,ignored);
+}
+bool applyChange(Context &c,const V &v,const Change &d) {
+    if (v.kind(Kind::Proxy)) {
+        ProxyTrap trap(c,v,"defineProperty");
+        if (!trap) return applyChange(c,trap.target,d);
+        if (!trap.call({trap.target,c.propertyKey(d.key),asDescriptor(c,d)}).truth()) return false;
+        auto previous=c.descriptor(trap.target,d.key);
+        if (!compatible(previous,c.extensible(trap.target),d)) fail("incompatible proxy definition");
+        return true;
+    }
+    auto &o=*v.ptr;
+    const auto previous=c.descriptor(v,d.key);
+    if (!previous&&!c.extensible(v)) return false;
+    Property field;
+    if (!mergeChange(previous,d,field)) return false;
     if (v.kind(Kind::Typed)) {
         if (auto i=indexOf(d.key)) {
             if (*i>=o.viewLength()||field.accessor||!field.visible||!field.configurable||!field.writable) return false;
@@ -94,7 +127,7 @@ bool applyChange(Context &c,const V &v,const Change &d) {
     if (v.kind(Kind::Array)) {
         if (d.key=="length") {
             bool ok=true;
-            if (d.value&&!identical(previous->value,*d.value)) ok=resizeArray(c,v,*d.value);
+            if (d.value&&!sameValue(previous->value,*d.value)) ok=resizeArray(c,v,*d.value);
             o.lengthWritable=field.writable;
             return ok;
         }
@@ -157,6 +190,14 @@ std::string tag(const V &v) {
 
 bool Context::setPrototype(const V &v,const V &proto) {
     if (!v.ptr||(!proto.ptr&&proto.type!=Tag::Null)) return false;
+    if (v.kind(Kind::Proxy)) {
+        ProxyTrap trap(*this,v,"setPrototypeOf");
+        if (!trap) return setPrototype(trap.target,proto);
+        if (!trap.call({trap.target,proto}).truth()) return false;
+        if (!extensible(trap.target)&&!same(prototypeOf(trap.target),proto))
+            fail("proxy cannot replace prototype of non-extensible object");
+        return true;
+    }
     if (v.ptr->prototype.ptr==proto.ptr) return true;
     if (!extensible(v)) return false;
     for (auto p=proto.ptr;p;p=p->prototype.ptr) if (p==v.ptr) return false;
@@ -165,6 +206,33 @@ bool Context::setPrototype(const V &v,const V &proto) {
 }
 
 std::optional<Property> Context::descriptor(const V &v,const std::string &key) {
+    if (v.kind(Kind::Proxy)) {
+        ProxyTrap trap(*this,v,"getOwnPropertyDescriptor");
+        if (!trap) return descriptor(trap.target,key);
+        auto result=trap.call({trap.target,propertyKey(key)});
+        if (!result.ptr&&!result.none()) fail("invalid proxy property descriptor");
+        auto previous=descriptor(trap.target,key);
+        if (result.none()) {
+            if (previous&&(!previous->configurable||!extensible(trap.target)))
+                fail("proxy cannot hide target property");
+            return {};
+        }
+        bool open=extensible(trap.target);
+        auto d=readChange(*this,key,result);
+        if (!d.configurable) d.configurable=false;
+        if (!d.enumerable) d.enumerable=false;
+        if (d.getter||d.setter) {
+            if (!d.getter) d.getter=V{};
+            if (!d.setter) d.setter=V{};
+        } else {
+            if (!d.value) d.value=V{};
+            if (!d.writable) d.writable=false;
+        }
+        if (!compatible(previous,open,d)) fail("incompatible proxy descriptor");
+        Property field;
+        mergeChange({},d,field);
+        return field;
+    }
     if (!owns(v,key)) return {};
     if (v.stringBox()&&owns(v.unbox(),key)) return descriptor(v.unbox(),key);
     if (callable(v)&&key=="prototype") get({v,V(key)});
@@ -202,6 +270,7 @@ bool Context::set(const V &v,const std::string &key,V value,const V &receiver) {
     // Consult the prototype's attributes before creating an own property.
     // Accessors still run on frozen receivers and may update captured state.
     for (auto p=&v;p->ptr;p=&p->ptr->prototype) {
+        if (p->kind(Kind::Proxy)) return ProxyTrap(*this,*p,"set").write(key,value,receiver);
         if (auto *field=p->ptr->own(key)) {
             if (field->accessor) {
                 if (!callable(field->setter)) return false;
@@ -218,6 +287,15 @@ bool Context::set(const V &v,const std::string &key,V value,const V &receiver) {
         }
     }
     if (!receiver.ptr||receiver.ptr->frozen) return false;
+    if (receiver.kind(Kind::Proxy)) {
+        auto own=descriptor(receiver,key);
+        if (own&&(!own->writable||own->accessor)) return false;
+        Change d;
+        d.key=key;
+        d.value=std::move(value);
+        if (!own) d.enumerable=d.configurable=d.writable=true;
+        return applyChange(*this,receiver,d);
+    }
     auto &o=*receiver.ptr;
     if (auto *field=o.own(key)) {
         if (!field->writable||field->accessor) return false;
@@ -256,6 +334,11 @@ V Context::erase(const Ref &ref,bool strict) {
     if (v.type==Tag::Optional) return V(true);
     if (v.empty()) fail("invalid delete");
     const auto key=keyOf(ref.key);
+    if (v.kind(Kind::Proxy)) {
+        bool ok=ProxyTrap(*this,v,"deleteProperty").remove(key);
+        if (!ok&&strict) fail("cannot delete property "+key);
+        return V(ok);
+    }
     if (!owns(v,key)) return V(true);
     if (v.ptr&&!v.ptr->frozen&&!v.ptr->sealed) {
         auto &fields=v.ptr->properties;
@@ -277,29 +360,31 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
     const auto op=name.substr(name.find('.')+1);
     if (name=="object.toString") {
         auto custom=self.ptr?get({self,V(tagKey)}):V{};
-        return V("[object "+(custom.type==Tag::String?custom.text:tag(self))+"]");
+        return V("[object "+(custom.type==Tag::String?custom.text:isArray(self)?std::string("Array"):tag(self))+"]");
     }
     if (name.rfind("object.",0)==0) {
         if (self.empty()) fail("null or undefined receiver");
         if (op=="valueOf") return self;
-        if (op=="hasOwnProperty") return V(owns(self,keyOf(first)));
+        if (op=="hasOwnProperty") return V(bool(descriptor(self,keyOf(first))));
         if (op=="isPrototypeOf") {
-            if (self.ptr) for (auto p=first.ptr;p;p=p->prototype.ptr)
-                if (p->prototype.ptr==self.ptr) return V(true);
+            if (self.ptr&&first.ptr) for (auto p=prototypeOf(first);p.ptr;p=prototypeOf(p)) {
+                step();
+                if (p.ptr==self.ptr) return V(true);
+            }
             return V(false);
         }
         if (op=="propertyIsEnumerable") {
             auto d=descriptor(self,keyOf(first));
             return V(d&&d->visible);
         }
-        if (op=="getProto") return self.ptr&&self.ptr->prototype.ptr?self.ptr->prototype:nullValue;
+        if (op=="getProto") return prototypeOf(self);
         if (op=="setProto") {
             if (self.ptr&&(first.ptr||first.type==Tag::Null)&&!setPrototype(self,first))
                 fail("cannot set prototype");
             return {};
         }
     }
-    if (op=="is") return V(identical(first,second));
+    if (op=="is") return V(sameValue(first,second));
     if (op=="create") {
         auto obj=make();
         if (!setPrototype(obj,first)) fail("invalid prototype");
@@ -308,9 +393,24 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
     }
     if (op=="isExtensible") return V(extensible(first));
     if (op=="freeze"||op=="seal"||op=="preventExtensions") {
-        if (first.ptr) {
+        if (!preventExtensions(first)) {
+            if (reflect) return V(false);
+            fail("cannot prevent extensions");
+        }
+        if (first.kind(Kind::Proxy)&&op!="preventExtensions") {
+            for (const auto &key:keys(first,false,true)) {
+                Change d;
+                d.key=key;
+                d.configurable=false;
+                if (op=="freeze") {
+                    auto original=descriptor(first,key);
+                    if (!original) continue;
+                    if (!original->accessor) d.writable=false;
+                }
+                if (!applyChange(*this,first,d)) fail("cannot seal proxy property");
+            }
+        } else if (first.ptr&&!first.kind(Kind::Proxy)) {
             auto &o=*first.ptr;
-            o.extensible=false;
             if (op!="preventExtensions") {
                 if (op=="freeze"&&first.kind(Kind::Typed)&&o.viewLength()) fail("cannot freeze typed array elements");
                 o.sealed=true;
@@ -335,7 +435,7 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
     if (first.empty()) fail("expected an object");
     if (op=="getPrototypeOf") {
         if (first.empty()) fail("missing object");
-        return first.ptr?(first.ptr->prototype.ptr?first.ptr->prototype:nullValue):primitivePrototype(first);
+        return prototypeOf(first);
     }
     if (op=="setPrototypeOf") {
         if (!second.ptr&&second.type!=Tag::Null) fail("invalid prototype");
@@ -344,7 +444,7 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
         if (!ok) fail("cannot set prototype");
         return first;
     }
-    if (op=="hasOwn") return V(owns(first,keyOf(second)));
+    if (op=="hasOwn") return V(bool(descriptor(first,keyOf(second))));
     if (op=="has") return V(hasProperty(first,keyOf(second)));
     if (op=="get") return get({first,second},false,a.size()>2?&third:nullptr);
     if (op=="set") return V(set(first,keyOf(second),third,a.size()>3?a[3]:first));
@@ -352,7 +452,10 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
     if (op=="getOwnPropertyDescriptor") return describe(first,keyOf(second));
     if (op=="getOwnPropertyDescriptors") {
         auto out=make();
-        for (const auto &key:keys(first,false,true)) define(out,key,describe(first,key));
+        for (const auto &key:keys(first,false,true)) {
+            auto d=describe(first,key);
+            if (!d.none()) define(out,key,d);
+        }
         return out;
     }
     if (op=="defineProperty") {
@@ -396,7 +499,7 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
         const bool all=op=="getOwnPropertyNames"||op=="ownKeys";
         for (const auto &key:keys(first,!all,op=="ownKeys")) {
             if (op=="keys"||all) out.push_back(propertyKey(key));
-            else if (owns(first,key)) {
+            else if (first.kind(Kind::Proxy)||owns(first,key)) {
                 V val=get({first,V(key)});
                 out.push_back(op=="values"?val:array({V(key),val}));
             }

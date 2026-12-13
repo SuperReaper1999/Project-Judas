@@ -1,4 +1,5 @@
 #include "Values.h"
+#include "Proxy.h"
 #include "BinaryText.h"
 #include "Collections.h"
 #include "Errors.h"
@@ -75,6 +76,8 @@ void Context::install() {
     putMethods("Array",{"from","isArray","of"});
     installDate();
     installWeak();
+    global.ptr->store("Proxy",builtin("Proxy"),false);
+    putMethods("Proxy",{"revocable"});
     putMethods("performance",{"now"});
     timeOrigin=monotonicMilliseconds();
     globalValue("performance").ptr->store("timeOrigin",V(timeOrigin));
@@ -193,8 +196,9 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         return integerMethod(name,self.unbox(),a);
     }
     if (name=="Array") {
-        if (a.size()==1 && first.type==Tag::Number) return array(List(lengthOf(first),hole));
-        return array(a);
+        auto result=a.size()==1&&first.type==Tag::Number?array(List(lengthOf(first),hole)):array(a);
+        if (!newTarget().none()&&self.ptr&&self.ptr->prototype.ptr) result.ptr->prototype=self.ptr->prototype;
+        return result;
     }
     const auto family=std::string_view(name).substr(0,name.find('.'));
     if (family=="typed"||family=="ArrayBuffer"||family=="DataView"||
@@ -210,6 +214,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     if (name.rfind("error.",0)==0||name.rfind("Error.",0)==0||name.rfind("site.",0)==0||
         oneOf(name,{"TypeError","Error","RangeError","ReferenceError","SyntaxError","EvalError",
                     "URIError","InternalError","AggregateError","SuppressedError"})) return errorMethod(*this,name,self,a);
+    if (name=="Proxy"||name=="Proxy.revocable") return makeProxy(*this,first,second,name=="Proxy.revocable");
     if (name=="Reflect.construct") {
         return create({{first,{}},arrayLike(second)},third);
     }
@@ -230,7 +235,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     if (name.rfind("Object.",0)==0 || name.rfind("Reflect.",0)==0 || name.rfind("object.",0)==0)
         return objectMethod(name,self,a);
     if (name=="toString") {
-        if (self.kind(Kind::Array)) {
+        if (isArray(self)) {
             auto join=get({self,V("join")});
             return callable(join)?invoke(join,self,{}):objectMethod("object.toString",self,{});
         }
@@ -244,7 +249,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     if (name.rfind("String.",0)==0||oneOf(name,{"escape","unescape","string.localeCompare","string.concat","string.normalize","string.isWellFormed",
             "string.toWellFormed","encodeURIComponent","decodeURIComponent","encodeURI","decodeURI"}))
         return stringUtility(name,self,a);
-    if (name=="Array.isArray") return V(first.kind(Kind::Array));
+    if (name=="Array.isArray") return V(isArray(first));
     if (name=="Array.of") return array(a);
     if (name=="Array.from") {
         if (!second.none()&&!callable(second)) fail("expected an array callback");

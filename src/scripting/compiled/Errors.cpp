@@ -89,7 +89,7 @@ V constructError(Context &c,const std::string &kind,V proto,const List &args) {
     size_t index=kind=="AggregateError"?1:kind=="SuppressedError"?2:0;
     auto message=arg(args,index),options=arg(args,index+1);
     if (!message.none()) e.ptr->store("message",V(c.textOf(message)),false);
-    if (options.ptr&&hasProperty(options,"cause"))
+    if (options.ptr&&c.hasProperty(options,"cause"))
         e.ptr->store("cause",c.get({options,V("cause")}),false);
     if (kind=="AggregateError") e.ptr->store("errors",c.array(c.values(arg(args,0))),false);
     if (kind=="SuppressedError") {

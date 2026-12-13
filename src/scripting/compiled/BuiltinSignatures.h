@@ -16,6 +16,7 @@ struct Signature {
 inline Signature signature(const std::string &dispatch) {
     std::string_view key=dispatch;
     if (key=="AggregateError"||key=="Error.captureStackTrace") return {std::string(key=="AggregateError"?"AggregateError":"captureStackTrace"),2};
+    if (key=="Proxy"||key=="Proxy.revocable") return {key=="Proxy"?"Proxy":"revocable",2};
     if (key=="SuppressedError") return {"SuppressedError",3};
     if (key=="function.empty"||key=="function.restricted") return {"",0};
     if (key.substr(0,7)=="cursor.") return {"next",0};

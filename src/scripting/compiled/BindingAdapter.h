@@ -29,7 +29,7 @@ inline bool JS_IsBool(const JSValue &v) { return v.type==JudasCompiled::Tag::Boo
 inline bool JS_IsFunction(JSContext *,const JSValue &v) { return callable(v); }
 inline bool JS_IsException(const JSValue &v) { return v.type==JudasCompiled::Tag::Exception; }
 inline int JS_GetClassID(const JSValue &v) {return v.ptr?int(v.ptr->kind)+1:0;}
-inline bool JS_IsProxy(const JSValue &) { return false; }
+inline bool JS_IsProxy(const JSValue &v) { return v.kind(JudasCompiled::Kind::Proxy); }
 inline bool JS_IsSymbol(const JSValue &v) { return v.type==JudasCompiled::Tag::Symbol; }
 inline bool JS_HasException(JSContext *c) { return !c->error.none(); }
 inline JSValue JS_GetException(JSContext *c) { return std::exchange(c->error,JSValue{}); }

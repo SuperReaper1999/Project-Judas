@@ -1,4 +1,5 @@
 #include "Values.h"
+#include "Proxy.h"
 #include <algorithm>
 #include <limits>
 
@@ -9,9 +10,9 @@ double integer(const V &x) {
     const double d=x.num();
     return std::isnan(d)?0:std::trunc(d);
 }
-size_t boundary(const V &x,size_t length,size_t fallback=0) {
+size_t boundary(Context &c,const V &x,size_t length,size_t fallback=0) {
     if (x.none()) return fallback;
-    const double n=integer(x);
+    const double n=integer(c.primitive(x));
     return size_t(std::clamp(n<0?n+double(length):n,0.,double(length)));
 }
 bool present(const List &items,size_t i) {
@@ -20,17 +21,55 @@ bool present(const List &items,size_t i) {
 void room(size_t n) {
     if (n>Context::maxArray) throw Limit("array size limit");
 }
-void flatten(Context &c,List &out,const V &v,double depth,unsigned nesting=0) {
-    if (depth>0 && v.kind(Kind::Array)) {
-        if (nesting>=128) throw Limit("array nesting limit");
-        for (const V &item:v.ptr->items) {
-            c.step();
-            if (item.type!=Tag::Hole) flatten(c,out,item,depth-1,nesting+1);
+// Species lookup can execute script even when it ultimately chooses Array.
+// Keep the compact vector for ordinary output. On a custom result define
+// each property immediately, so traps observe writes between callbacks.
+struct ArrayOutput {
+    Context &c;
+    V custom;
+    List data;
+    size_t count=0;
+    ArrayOutput(Context &c,const V &source,size_t initial=0):c(c) {
+        if (isArray(source)) {
+            auto ctor=c.get({source,V("constructor")});
+            if (ctor.ptr) {
+                auto species=c.get({c.globalValue("Symbol"),V("species")});
+                ctor=c.get({ctor,species});
+                if (ctor.type==Tag::Null) ctor={};
+            }
+            if (!ctor.none()&&!same(ctor,c.globalValue("Array")))
+                custom=c.create({{ctor,{}},{V(double(initial))}});
         }
-    } else {
-        room(out.size()+1);
-        out.push_back(v);
+        if (!custom.ptr) data.reserve(initial);
     }
+    void add(V item) {
+        room(count+1);
+        if (!custom.ptr) data.push_back(std::move(item));
+        else if (item.type!=Tag::Hole) {
+            auto d=c.make();
+            d.ptr->prototype={};
+            d.ptr->store("value",std::move(item));
+            for (auto key:{"writable","enumerable","configurable"}) d.ptr->store(key,V(true));
+            c.objectMethod("Object.defineProperty",{}, {custom,V(double(count)),d});
+        }
+        ++count;
+    }
+    V finish(bool setLength=false) {
+        if (!custom.ptr) return c.array(std::move(data));
+        if (setLength) c.put({{custom,V("length")},V(double(count))});
+        return std::move(custom);
+    }
+};
+void flatten(Context &c,ArrayOutput &out,const V &v,double depth,unsigned nesting=0) {
+    if (depth>0 && isArray(v)) {
+        if (nesting>=128) throw Limit("array nesting limit");
+        auto length=arrayLength(c,v);
+        for (size_t i=0;i<length;++i) {
+            c.step();
+            auto key=std::to_string(i);
+            if (c.hasProperty(v,key)) flatten(c,out,c.get({v,V(key)}),depth-1,nesting+1);
+        }
+    } else out.add(v);
 }
 
 // Comparator code can modify the source array or be inconsistent. Merge
@@ -67,45 +106,47 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
     const bool typed=self.kind(Kind::Typed);
     if (self.empty()) fail("invalid array receiver");
     if (key=="concat") {
-        List result;
+        ArrayOutput result(*this,self);
         auto append=[&](const V &v) {
             auto marker=v.ptr?get({v,V(concatKey)}):V{};
-            if (!(marker.none()?v.kind(Kind::Array):marker.truth())) {
-                room(result.size()+1);
-                result.push_back(v);
+            if (!(marker.none()?isArray(v):marker.truth())) {
+                result.add(v);
                 return;
             }
             double count=integer(primitive(get({v,V("length")})));
-            if (count>maxArray-result.size()) throw Limit("array size limit");
+            if (count>maxArray-result.count) throw Limit("array size limit");
             for (size_t index=0;index<count;++index) {
                 step();
                 auto k=std::to_string(index);
-                result.push_back(hasProperty(v,k)?get({v,V(k)}):hole);
+                result.add(hasProperty(v,k)?get({v,V(k)}):hole);
             }
         };
         append(box(self));
         for (const auto &v:args) append(v);
-        return array(std::move(result));
+        return result.finish(true);
     }
     const bool arrayReceiver=self.kind(Kind::Array);
-    // Use ordinary Get, Set and Delete operations for attributed indices,
-    // borrowed methods, non-extensible arrays and custom prototypes.
-    const bool generic=!arrayReceiver || self.ptr->indexed || !self.ptr->extensible ||
-            !self.ptr->lengthWritable || self.ptr->prototype.ptr!=arrayProto.ptr ||
-            arrayProto.ptr->indexed || objectProto.ptr->indexed;
     List empty;
     auto &items=arrayReceiver?self.ptr->items:empty;
     const double len=arrayReceiver?double(items.size()):typed?double(self.ptr->viewLength()):
-            std::max(0.,integer(get({self,V("length")})));
+            std::max(0.,integer(primitive(get({self,V("length")}))));
     if (len>maxArray) throw Limit("array-like length limit");
     const size_t n=size_t(len);
+    // A coercion, callback, species lookup or output proxy can change the
+    // input array while we hold its original length. Recheck before direct
+    // vector access, including the ranges used by splice and copyWithin.
+    auto generic=[&] {
+        return !arrayReceiver || items.size()!=n || self.ptr->indexed || !self.ptr->extensible ||
+            !self.ptr->lengthWritable || self.ptr->prototype.ptr!=arrayProto.ptr ||
+            arrayProto.ptr->indexed || objectProto.ptr->indexed;
+    };
     auto name=[](size_t i){return V(std::to_string(i));};
     auto exists=[&](size_t i){
-        return typed || (generic?hasProperty(self,std::to_string(i)):present(items,i));
+        return typed || (generic()?hasProperty(self,std::to_string(i)):present(items,i));
     };
     auto read=[&](size_t i){
         if (typed) return self.ptr->read(i);
-        return generic?get({self,name(i)}):canonical(arg(items,i));
+        return generic()?get({self,name(i)}):canonical(arg(items,i));
     };
     auto write=[&](size_t i,V value){ put({{self,name(i)},std::move(value)}); };
     auto remove=[&](size_t i){ erase({self,name(i)}); };
@@ -123,7 +164,7 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
     if (key=="push"||key=="unshift") {
         writable();
         room(n+args.size());
-        if (generic) {
+        if (generic()) {
             if (key=="unshift"&&!args.empty())
                 for (size_t i=n;i>0;--i) transfer(i-1+args.size(),i-1);
             for (size_t i=0;i<args.size();++i) write((key=="push"?n:0)+i,args[i]);
@@ -135,8 +176,8 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
     }
     if (key=="pop"||key=="shift") {
         writable();
-        if (!n) { if (generic) resize(0); return {}; }
-        if (generic) {
+        if (!n) { if (generic()) resize(0); return {}; }
+        if (generic()) {
             V result=read(key=="pop"?n-1:0);
             if (key=="shift") for (size_t i=1;i<n;++i) transfer(i-1,i);
             remove(n-1);
@@ -167,7 +208,7 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
         return V(std::move(out));
     }
     if (key=="at"||key=="with") {
-        double i=integer(first);
+        double i=integer(primitive(first));
         if (i<0) i+=double(n);
         if (!(i>=0 && i<n)) {
             if (key=="at") return {};
@@ -185,9 +226,9 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
             return array(std::move(out));
         }
         if (key=="toSpliced") {
-            const size_t start=boundary(first,n);
+            const size_t start=boundary(*this,first,n);
             const size_t count=args.empty()?0:args.size()==1?n-start:
-                    size_t(std::clamp(integer(second),0.,double(n-start)));
+                    size_t(std::clamp(integer(primitive(second)),0.,double(n-start)));
             room(n-count+(args.size()>2?args.size()-2:0));
             auto out=copy(0,start,true);
             if (args.size()>2) out.insert(out.end(),args.begin()+2,args.end());
@@ -199,15 +240,16 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
         return array(std::move(out));
     }
     if (key=="slice"||key=="splice") {
-        const size_t from=boundary(first,n);
-        size_t end=std::max(from,boundary(second,n,n));
+        const size_t from=boundary(*this,first,n);
+        size_t end=from;
         if (key=="splice") {
-            writable();
-            end=args.empty()?from:args.size()==1?n:from+size_t(std::clamp(integer(second),0.,double(n-from)));
+            end=args.empty()?from:args.size()==1?n:from+size_t(std::clamp(integer(primitive(second)),0.,double(n-from)));
             room(n-(end-from)+(args.size()>2?args.size()-2:0));
-        }
-        List result=copy(from,end);
-        if (key=="splice"&&generic) {
+        } else end=std::max(from,boundary(*this,second,n,n));
+        ArrayOutput removed(*this,self,end-from);
+        for (size_t i=from;i<end;++i) removed.add(exists(i)?read(i):hole);
+        auto result=removed.finish(true);
+        if (key=="splice"&&generic()) {
             const size_t count=args.size()>2?args.size()-2:0;
             if (count<end-from) {
                 for (size_t i=end;i<n;++i) transfer(i-(end-from)+count,i);
@@ -221,13 +263,13 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
             items.erase(items.begin()+from,items.begin()+end);
             if (args.size()>2) items.insert(items.begin()+from,args.begin()+2,args.end());
         }
-        return array(std::move(result));
+        return result;
     }
     if (key=="copyWithin") {
         writable();
-        const size_t to=boundary(first,n),from=boundary(second,n);
-        const size_t count=std::min(n-to,std::max(from,boundary(third,n,n))-from);
-        if (generic) {
+        const size_t to=boundary(*this,first,n),from=boundary(*this,second,n);
+        const size_t count=std::min(n-to,std::max(from,boundary(*this,third,n,n))-from);
+        if (generic()) {
             for (size_t i=0;i<count;++i) {
                 const size_t j=to>from&&to<from+count?count-1-i:i;
                 transfer(to+j,from+j);
@@ -238,15 +280,15 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
     }
     if (key=="fill") {
         writable();
-        const size_t end=boundary(third,n,n);
-        for (size_t i=boundary(second,n);i<end;++i) {
-            if (generic) write(i,first); else items[i]=first;
+        const size_t start=boundary(*this,second,n),end=boundary(*this,third,n,n);
+        for (size_t i=start;i<end;++i) {
+            if (generic()) write(i,first); else items[i]=first;
         }
         return self;
     }
     if (key=="sort"||key=="reverse") {
         writable();
-        if (key=="reverse"&&!generic) std::reverse(items.begin(),items.end());
+        if (key=="reverse"&&!generic()) std::reverse(items.begin(),items.end());
         else if (key=="reverse") {
             for (size_t i=0;i<n/2;++i) {
                 const size_t j=n-i-1;
@@ -269,7 +311,8 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
     }
     if (key=="indexOf"||key=="includes"||key=="lastIndexOf") {
         const bool reverse=key=="lastIndexOf", includes=key=="includes";
-        double start=reverse?(args.size()<2?double(n)-1:integer(second)):integer(second);
+        if (!n) return includes?V(false):V(-1.);
+        double start=reverse?(args.size()<2?double(n)-1:integer(primitive(second))):integer(primitive(second));
         if (start<0) start+=double(n);
         start=reverse?std::min(start,double(n)-1):std::max(start,0.);
         for (double i=start;i>=0&&i<n;i+=reverse?-1:1) {
@@ -285,15 +328,18 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
     const bool find=findIndex||key=="find"||key=="findLast";
     const bool reverse=key=="reduceRight"||key=="findLast"||key=="findLastIndex";
     if (!flat&&!callable(first)) fail("expected an array callback");
-    List result;
-    if (map) result.resize(n,hole);
-    const double depth=flat?(first.none()?1:integer(first)):0;
+    const double depth=flat?(first.none()?1:integer(primitive(first))):0;
+    const bool creates=map||flat||key=="flatMap"||key=="filter";
+    ArrayOutput result(*this,creates?self:V{},map?n:0);
     bool seeded=args.size()>1;
     V acc=second;
     for (size_t k=0;k<n;++k) {
         step();
         const size_t i=reverse?n-k-1:k;
-        if (!find&&!exists(i)) continue;
+        if (!find&&!exists(i)) {
+            if (map) result.add(hole);
+            continue;
+        }
         const auto v=read(i);
         if (flat) { flatten(*this,result,v,depth); continue; }
         if (reduce) {
@@ -302,9 +348,9 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
             continue;
         }
         auto r=invoke(first,second,{v,V(double(i)),self});
-        if (map) result[i]=std::move(r);
+        if (map) result.add(std::move(r));
         else if (key=="flatMap") flatten(*this,result,r,1);
-        else if (key=="filter"&&r.truth()) result.push_back(v);
+        else if (key=="filter"&&r.truth()) result.add(v);
         else if (key=="every"&&!r.truth()) return V(false);
         else if (key=="some"&&r.truth()) return V(true);
         else if (find&&r.truth()) return findIndex?V(double(i)):v;
@@ -317,7 +363,7 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
     }
     if (findIndex) return V(-1.);
     if (find||key=="forEach") return {};
-    if (map||flat||key=="flatMap"||key=="filter") return array(std::move(result));
+    if (creates) return result.finish();
     fail("unknown array method "+key);
 }
 } // namespace JudasCompiled

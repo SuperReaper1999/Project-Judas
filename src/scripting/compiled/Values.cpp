@@ -1,4 +1,5 @@
 #include "Values.h"
+#include "Proxy.h"
 #include "Errors.h"
 #include "BuiltinSignatures.h"
 #include "StandardLibrary.h"
@@ -141,8 +142,9 @@ bool owns(const V &v, const std::string &key) {
     }
     return false;
 }
-bool hasProperty(const V &v,const std::string &key) {
+bool Context::hasProperty(const V &v,const std::string &key) {
     for (auto p=&v;;p=&p->ptr->prototype) {
+        if (p->kind(Kind::Proxy)) return ProxyTrap(*this,*p,"has").has(key);
         if (owns(*p,key)) return true;
         if (!p->ptr) return false;
     }
@@ -158,8 +160,10 @@ bool Context::ordinaryInstance(const V &value,const V &ctor) {
     if (!value.ptr) return false;
     const auto proto=get({ctor,V("prototype")});
     if (!proto.ptr) fail("invalid instanceof prototype");
-    for (auto q=value.ptr;q;q=q->prototype.ptr)
-        if (q->prototype.ptr==proto.ptr) return true;
+    for (auto q=prototypeOf(value);q.ptr;q=prototypeOf(q)) {
+        if (q.ptr==proto.ptr) return true;
+        step();
+    }
     return false;
 }
 V Context::binary(Op op, Pair p) {
@@ -340,9 +344,7 @@ V Context::arguments(const List &args) {
 List Context::arrayLike(const V &v) {
     if (!v.ptr) fail("expected an array-like object");
     if (v.kind(Kind::Typed)) return values(v);
-    const double count=std::trunc(get({v,V("length")}).num());
-    if (!(count>0)) return {};
-    if (count>maxArray) throw Limit("array-like length limit");
+    const auto count=arrayLength(*this,v);
     List out;
     out.reserve(size_t(count));
     for (size_t i=0;i<size_t(count);++i) out.push_back(get({v,V(std::to_string(i))}));
@@ -424,6 +426,7 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
         }
         fail("private member is unavailable on this receiver");
     }
+    if (v.kind(Kind::Proxy)) return ProxyTrap(*this,v,"get").read(k,receiver?*receiver:v);
     if (v.kind(Kind::Arguments) && (k=="callee" || k=="caller"))
         fail("restricted arguments property");
     if (callable(v) && !v.ptr->own(k)) {
@@ -454,6 +457,11 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
             return v.ptr->items[*index];
     }
     for (auto p=v.ptr; p; p=p->prototype.ptr) {
+        if (p->kind==Kind::Proxy) {
+            V proxy(Tag::Object);
+            proxy.ptr=p;
+            return ProxyTrap(*this,proxy,"get").read(k,receiver?*receiver:v);
+        }
         if (p!=v.ptr&&p->kind==Kind::Array) {
             if (k=="length") return V(double(p->items.size()));
             if (auto index=indexOf(k); index&&*index<p->items.size()&&p->items[*index].type!=Tag::Hole)
@@ -501,6 +509,8 @@ V Context::invoke(const V &fn, V self, const List &args,const V *construct) {
     locations[depth++] = nullptr;
     step();
     try {
+        if (target.kind(Kind::Proxy))
+            return ProxyTrap(*this,target,construct?"construct":"apply").invoke(self,args,construct);
         if (target.ptr->code) return canonical(target.ptr->code(*this,target.ptr->parent,self,args));
         if (!target.ptr->builtin.empty()) return dispatch(target.ptr->builtin,self,args);
         fail("unregistered native function");
@@ -532,6 +542,8 @@ V Context::create(const Call &call,const V &target) {
         step();
     }
     if (!callable(fn) || fn.ptr->flavor==Flavor::Method) fail("invalid constructor");
+    if (fn.kind(Kind::Proxy))
+        return ProxyTrap(*this,fn,"construct").invoke({},actual,&ctor);
     V self = make();
     V proto = get({ctor,V("prototype")});
     if (proto.ptr) self.ptr->prototype = proto;
@@ -601,7 +613,7 @@ V Context::iterator(const V &v, const std::string &mode) {
     if (v.stringBox()&&!mode.empty()) return iterator(v.unbox(),mode);
     if (mode.empty()) return externalIterator(v,get({v,V(iteratorKey)}));
     if (v.kind(Kind::Typed)&&v.ptr->invalidView()) fail("invalid typed array iterator");
-    if (!sequence(v) && !v.kind(Kind::Map) && !v.kind(Kind::Set) && v.type!=Tag::String)
+    if (!v.ptr && v.type!=Tag::String)
         fail("value is not iterable");
     auto it=make(Kind::Iterator);
     it.ptr->backing=v;
@@ -637,17 +649,23 @@ V Context::enumerate(const V &object) {
     if (object.empty()) return it;
     it.ptr->backing=object;
     std::unordered_set<std::string> seen;
-    for (auto p=&object;;p=&p->ptr->prototype) {
+    for (auto current=object;;current=prototypeOf(current)) {
+        if (current.empty()) break;
+        const auto *p=&current;
         for (const auto &key:keys(*p,false)) {
             if (!seen.insert(key).second) continue;
             if (seen.size()>maxArray) throw Limit("enumeration size limit");
-            if (p->ptr) {
+            if (p->kind(Kind::Proxy)) {
+                auto d=descriptor(*p,key);
+                if (!d||!d->visible) continue;
+            } else if (p->ptr) {
                 if (auto *prop=p->ptr->own(key); prop && !prop->visible) continue;
             }
             if (key=="length" && (p->kind(Kind::Array)||p->type==Tag::String)) continue;
             it.ptr->items.emplace_back(key);
         }
-        if (!p->ptr || !p->ptr->prototype.ptr) break;
+        if (!p->ptr || (!p->kind(Kind::Proxy)&&!p->ptr->prototype.ptr)) break;
+        step();
     }
     return it;
 }
@@ -682,6 +700,17 @@ bool Context::advance(const V &it, V &value) {
             const auto &key=obj.items[obj.offset++];
             if (hasProperty(input,key.text)) { value=key; return true; }
         }
+    } else if (input.ptr&&!sequence(input)&&!input.kind(Kind::Map)&&!input.kind(Kind::Set)) {
+        auto receiver=input;
+        if (obj.offset<arrayLength(*this,receiver)) {
+            V key(double(obj.offset++));
+            if (obj.name=="keys") value=key;
+            else {
+                auto item=get({receiver,key});
+                value=obj.name=="entries"?array({key,item}):item;
+            }
+            return true;
+        }
     } else if (input.type==Tag::String) {
         if (obj.offset<input.text.size()) {
             // Code point iteration differs from UTF-16 indexed property access.
@@ -698,9 +727,10 @@ bool Context::advance(const V &it, V &value) {
         if (obj.offset<size) {
             const auto i=obj.offset++;
             auto key=map?items[2*i]:set?items[i]:V(double(i));
+            if (obj.name=="keys") { value=key; return true; }
             auto x=map?items[2*i+1]:typed?input.ptr->read(i):
                 (input.ptr->indexed||items[i].type==Tag::Hole)?get({input,V(std::to_string(i))}):items[i];
-            value=obj.name=="entries"?array({key,x}):obj.name=="keys"?key:x;
+            value=obj.name=="entries"?array({key,x}):x;
             return true;
         }
     }
@@ -725,6 +755,13 @@ List Context::values(const V &v) {
     return result;
 }
 void Context::append(List &out, const V &iterable) {
+    // The reference spread instruction first checks for the default array
+    // iterator, then obtains the iterator. Both lookups are observable on a
+    // getter or proxy. Keep the ordinary data-only array fast path.
+    if (!iterable.kind(Kind::Array)||iterable.ptr->own(iteratorKey)||
+        iterable.ptr->prototype.ptr!=arrayProto.ptr||
+        (arrayProto.ptr->own(iteratorKey)&&arrayProto.ptr->own(iteratorKey)->accessor))
+        (void)get({iterable,V(iteratorKey)});
     auto v=values(iterable);
     if (out.size()+v.size()>maxArray) throw Limit("argument limit exceeded");
     if (out.empty()) out=std::move(v);
@@ -732,6 +769,7 @@ void Context::append(List &out, const V &iterable) {
 }
 std::vector<std::string> Context::keys(const V &v, bool enumerable, bool allKeys) {
     if (v.empty()) fail("missing object");
+    if (v.kind(Kind::Proxy)) return ProxyTrap(*this,v,"ownKeys").keys(v,enumerable,allKeys);
     std::vector<std::string> result;
     if (v.stringBox()) result=keys(v.unbox(),enumerable);
     if (sequence(v) || v.type == Tag::String) {
