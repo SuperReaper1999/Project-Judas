@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -50,6 +51,7 @@ struct Property {
     std::string key;
     Value value, getter, setter;
     bool visible = true, restricted = false;
+    bool writable = true, configurable = true, accessor = false;
 };
 struct Object {
     Kind kind = Kind::Plain;
@@ -75,6 +77,7 @@ struct Object {
     const char *source = nullptr;
     std::string builtin, name;
     bool frozen = false, marked = false;
+    bool extensible = true, sealed = false, lengthWritable = true, indexed = false;
     size_t internal = 0;
     Property *own(const std::string &key, bool restricted = false);
     void store(const std::string &key, Value value, bool visible = true, bool restricted = false);
@@ -125,6 +128,9 @@ struct Pair { Value left, right; };
 struct Write { Ref ref; Value value; };
 enum class Op { Add, Sub, Mul, Div, Mod, Pow, Less, Le, Greater, Ge, Strict, Loose, Ne, StrictNe,
                 BitAnd, BitOr, Xor, Shl, Shr, UShr, Instance, In };
+std::optional<size_t> indexOf(const std::string &key);
+bool owns(const Value &object,const std::string &key);
+bool hasProperty(const Value &object,const std::string &key);
 bool same(const Value &, const Value &);
 std::string typeName(const Value &);
 std::string numberText(double);
@@ -144,7 +150,7 @@ struct Context {
     void *host = nullptr;
     using Native = Value (*)(Context *, Value, int, Value *);
     Native native = nullptr;
-    Value global, objectProto, arrayProto, error;
+    Value global, objectProto, arrayProto, functionProto, error;
     std::map<std::string, Value> modules;
     std::vector<std::string> atoms{""};
     std::map<std::string, uint32_t> atomIds;
@@ -186,9 +192,14 @@ struct Context {
     Value klass(Code code, const Value &scope, const Value &base, const std::string &name,size_t arity);
     void define(const Value &obj, const std::string &key, Value value, char mode = 'v',
                 bool visible = true, bool restricted = false);
-    Value get(const Ref &ref, bool safe = false);
+    Value get(const Ref &ref, bool safe = false, const Value *receiver = nullptr);
+    bool set(const Value &object,const std::string &key,Value value,const Value &receiver);
+    bool setPrototype(const Value &object,const Value &proto);
+    Value objectMethod(const std::string &name,const Value &self,const List &args);
+    std::optional<Property> descriptor(const Value &object,const std::string &key);
+    Value describe(const Value &object,const std::string &key);
     Value put(Write w);
-    Value erase(const Ref &ref);
+    Value erase(const Ref &ref,bool strict = true);
     Value update(const Ref &, double step, bool post);
     Value invoke(const Value &fn, Value self, const List &args, const Value *construct = nullptr);
     Value call(const Call &call);

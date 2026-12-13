@@ -528,7 +528,7 @@ function(judas_create_native_engine with_objects)
             VERBATIM)
         add_library(judas_compiled_scripts OBJECT ${JUDAS_SERVICE_SOURCES}
             src/scripting/compiled/Values.cpp src/scripting/compiled/Intrinsics.cpp
-            src/scripting/compiled/ArrayMethods.cpp
+            src/scripting/compiled/ArrayMethods.cpp src/scripting/compiled/Properties.cpp
             src/scripting/compiled/TypedArrays.cpp src/scripting/compiled/Text.cpp
             src/scripting/compiled/BindingAdapter.cpp "${compiled_library}")
         target_compile_definitions(judas_compiled_scripts PRIVATE JUDAS_COMPILED_OBJECTS=1)

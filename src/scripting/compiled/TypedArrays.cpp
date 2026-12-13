@@ -73,7 +73,10 @@ V view(Context &c, Element kind, V backing, size_t start, size_t length) {
 void Context::installArrays() {
     auto add=[&](std::string key) {
         auto ctor=builtin(key);
-        ctor.ptr->store("prototype",make(),false);
+        auto proto=make();
+        proto.ptr->store("constructor",ctor,false);
+        if (key!="ArrayBuffer") proto.ptr->store("toString",builtin("toString"),false);
+        ctor.ptr->store("prototype",proto,false);
         global.ptr->store(key,ctor);
         return ctor;
     };

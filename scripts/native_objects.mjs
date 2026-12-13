@@ -326,9 +326,15 @@ function emitModule(record,prefix) {
             });
             if (ts.isObjectLiteralExpression(n)) {
                 const obj=temp(), operations=[obj+'=c.make()'];
+                let prototype=false;
                 for (const p of n.properties) {
                     if (ts.isSpreadAssignment(p)) { operations.push('c.spread('+obj+','+expr(p.expression)+')');continue; }
-                    check(p,p.name&&p.name.text!=='__proto__','unsupported object prototype');
+                    if (ts.isPropertyAssignment(p)&&p.name.text==='__proto__') {
+                        check(p,!prototype,'duplicate object prototype');
+                        prototype=true;
+                        operations.push('c.setPrototype('+obj+','+expr(p.initializer)+')');
+                        continue;
+                    }
                     let key=property(p.name);
                     if (ts.isComputedPropertyName(p.name)) {
                         const saved=temp('std::string');

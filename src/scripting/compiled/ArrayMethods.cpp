@@ -65,32 +65,63 @@ void stableSort(Context &c,List &items,const V &compare) {
 Value Context::arrayMethod(const std::string &key,const Value &self,const List &args) {
     const V first=arg(args,0), second=arg(args,1), third=arg(args,2);
     const bool typed=self.kind(Kind::Typed);
-    if (!self.kind(Kind::Array)&&!typed) {
-        // Generic nonmutating methods are often borrowed for arguments
-        // or a plain object with numeric keys and a length.
-        if (self.empty()) fail("invalid array receiver");
-        if (key=="push"||key=="pop"||key=="unshift"||key=="shift"||key=="fill"||
-            key=="copyWithin"||key=="sort"||key=="reverse"||key=="splice")
-            fail("mutating borrowed array method requires an array");
-        return arrayMethod(key,array(self.type==Tag::String?values(self):arrayLike(self)),args);
-    }
-    if (typed&&key=="slice") return arrayMethod(key,array(values(self)),args);
-    auto &items=self.ptr->items;
-    const size_t n=typed?self.ptr->count:items.size();
-    auto exists=[&](size_t i){return typed || present(items,i);};
-    auto read=[&](size_t i){return typed?self.ptr->read(i):canonical(arg(items,i));};
-    auto writable=[&]{
-        if (typed || self.ptr->frozen) fail("array is not writable");
+    if (self.empty()) fail("invalid array receiver");
+    const bool arrayReceiver=self.kind(Kind::Array);
+    // Use ordinary Get, Set and Delete operations for attributed indices,
+    // borrowed methods, non-extensible arrays and custom prototypes.
+    const bool generic=!arrayReceiver || self.ptr->indexed || !self.ptr->extensible ||
+            !self.ptr->lengthWritable || self.ptr->prototype.ptr!=arrayProto.ptr ||
+            arrayProto.ptr->indexed || objectProto.ptr->indexed;
+    List empty;
+    auto &items=arrayReceiver?self.ptr->items:empty;
+    const double len=arrayReceiver?double(items.size()):typed?double(self.ptr->count):
+            std::max(0.,integer(get({self,V("length")})));
+    if (len>maxArray) throw Limit("array-like length limit");
+    const size_t n=size_t(len);
+    auto name=[](size_t i){return V(std::to_string(i));};
+    auto exists=[&](size_t i){
+        return typed || (generic?hasProperty(self,std::to_string(i)):present(items,i));
     };
+    auto read=[&](size_t i){
+        if (typed) return self.ptr->read(i);
+        return generic?get({self,name(i)}):canonical(arg(items,i));
+    };
+    auto write=[&](size_t i,V value){ put({{self,name(i)},std::move(value)}); };
+    auto remove=[&](size_t i){ erase({self,name(i)}); };
+    auto resize=[&](size_t size){ put({{self,V("length")},V(double(size))}); };
+    auto transfer=[&](size_t dst,size_t src){
+        if (exists(src)) write(dst,read(src)); else remove(dst);
+    };
+    auto copy=[&](size_t begin,size_t end,bool dense=false){
+        List out;
+        out.reserve(end-begin);
+        for (size_t i=begin;i<end;++i) out.push_back(dense||exists(i)?read(i):hole);
+        return out;
+    };
+    auto writable=[&]{ if (self.ptr&&self.ptr->frozen) fail("array is not writable"); };
     if (key=="push"||key=="unshift") {
         writable();
         room(n+args.size());
+        if (generic) {
+            if (key=="unshift"&&!args.empty())
+                for (size_t i=n;i>0;--i) transfer(i-1+args.size(),i-1);
+            for (size_t i=0;i<args.size();++i) write((key=="push"?n:0)+i,args[i]);
+            resize(n+args.size());
+            return V(double(n+args.size()));
+        }
         items.insert(key=="push"?items.end():items.begin(),args.begin(),args.end());
         return V(double(items.size()));
     }
     if (key=="pop"||key=="shift") {
         writable();
-        if (!n) return {};
+        if (!n) { if (generic) resize(0); return {}; }
+        if (generic) {
+            V result=read(key=="pop"?n-1:0);
+            if (key=="shift") for (size_t i=1;i<n;++i) transfer(i-1,i);
+            remove(n-1);
+            resize(n-1);
+            return result;
+        }
         auto i=key=="pop"?items.end()-1:items.begin();
         V result=canonical(*i);
         items.erase(i);
@@ -115,27 +146,45 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
             fail("invalid index","RangeError");
         }
         if (key=="at") return read(size_t(i));
-        auto copy=values(self);
-        copy[size_t(i)]=second;
-        return array(std::move(copy));
+        List result;
+        for (size_t j=0;j<n;++j) result.push_back(j==size_t(i)?second:read(j));
+        return array(std::move(result));
     }
     if (key=="concat") {
-        List copy=typed?List{self}:items;
+        List result=arrayReceiver?copy(0,n):List{self};
         for (const auto &v:args) {
             if (v.kind(Kind::Array)) {
-                room(copy.size()+v.ptr->items.size());
-                copy.insert(copy.end(),v.ptr->items.begin(),v.ptr->items.end());
+                room(result.size()+v.ptr->items.size());
+                if (v.ptr->indexed) {
+                    auto part=arrayMethod("slice",v,{}).ptr;
+                    result.insert(result.end(),part->items.begin(),part->items.end());
+                } else result.insert(result.end(),v.ptr->items.begin(),v.ptr->items.end());
             } else {
-                room(copy.size()+1);
-                copy.push_back(v);
+                room(result.size()+1);
+                result.push_back(v);
             }
         }
-        return array(std::move(copy));
+        return array(std::move(result));
     }
     if (key=="toReversed"||key=="toSorted"||key=="toSpliced") {
-        V copy=array(values(self));
-        arrayMethod(key=="toReversed"?"reverse":key=="toSorted"?"sort":"splice",copy,args);
-        return copy;
+        if (key=="toReversed") {
+            List out;
+            for (size_t i=n;i>0;--i) out.push_back(read(i-1));
+            return array(std::move(out));
+        }
+        if (key=="toSpliced") {
+            const size_t start=boundary(first,n);
+            const size_t count=args.empty()?0:args.size()==1?n-start:
+                    size_t(std::clamp(integer(second),0.,double(n-start)));
+            room(n-count+(args.size()>2?args.size()-2:0));
+            auto out=copy(0,start,true);
+            if (args.size()>2) out.insert(out.end(),args.begin()+2,args.end());
+            for (size_t i=start+count;i<n;++i) out.push_back(read(i));
+            return array(std::move(out));
+        }
+        auto out=copy(0,n,true);
+        stableSort(*this,out,first);
+        return array(std::move(out));
     }
     if (key=="slice"||key=="splice") {
         const size_t from=boundary(first,n);
@@ -145,8 +194,18 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
             end=args.empty()?from:args.size()==1?n:from+size_t(std::clamp(integer(second),0.,double(n-from)));
             room(n-(end-from)+(args.size()>2?args.size()-2:0));
         }
-        List result(items.begin()+from,items.begin()+end);
-        if (key=="splice") {
+        List result=copy(from,end);
+        if (key=="splice"&&generic) {
+            const size_t count=args.size()>2?args.size()-2:0;
+            if (count<end-from) {
+                for (size_t i=end;i<n;++i) transfer(i-(end-from)+count,i);
+                for (size_t i=n;i>n-(end-from)+count;--i) remove(i-1);
+            } else if (count>end-from) {
+                for (size_t i=n;i>end;--i) transfer(i-1-(end-from)+count,i-1);
+            }
+            for (size_t i=0;i<count;++i) write(from+i,args[i+2]);
+            resize(n-(end-from)+count);
+        } else if (key=="splice") {
             items.erase(items.begin()+from,items.begin()+end);
             if (args.size()>2) items.insert(items.begin()+from,args.begin()+2,args.end());
         }
@@ -156,20 +215,44 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
         writable();
         const size_t to=boundary(first,n),from=boundary(second,n);
         const size_t count=std::min(n-to,std::max(from,boundary(third,n,n))-from);
-        if (to<from) std::copy_n(items.begin()+from,count,items.begin()+to);
+        if (generic) {
+            for (size_t i=0;i<count;++i) {
+                const size_t j=to>from&&to<from+count?count-1-i:i;
+                transfer(to+j,from+j);
+            }
+        } else if (to<from) std::copy_n(items.begin()+from,count,items.begin()+to);
         else if (to>from) std::copy_backward(items.begin()+from,items.begin()+from+count,items.begin()+to+count);
         return self;
     }
     if (key=="fill") {
         writable();
         const size_t end=boundary(third,n,n);
-        for (size_t i=boundary(second,n);i<end;++i) items[i]=first;
+        for (size_t i=boundary(second,n);i<end;++i) {
+            if (generic) write(i,first); else items[i]=first;
+        }
         return self;
     }
     if (key=="sort"||key=="reverse") {
         writable();
-        if (key=="reverse") std::reverse(items.begin(),items.end());
-        else stableSort(*this,items,first);
+        if (key=="reverse"&&!generic) std::reverse(items.begin(),items.end());
+        else if (key=="reverse") {
+            for (size_t i=0;i<n/2;++i) {
+                const size_t j=n-i-1;
+                const bool l=exists(i);
+                const auto left=l?read(i):V{};
+                const bool r=exists(j);
+                const auto right=r?read(j):V{};
+                if (r) write(i,right); else if (l) remove(i);
+                if (l) write(j,left); else if (r) remove(j);
+            }
+        } else {
+            auto out=copy(0,n);
+            stableSort(*this,out,first);
+            // Comparisons can change the descriptors of the receiver.
+            for (size_t i=0;i<n;++i) {
+                if (out[i].type==Tag::Hole) remove(i); else write(i,out[i]);
+            }
+        }
         return self;
     }
     if (key=="indexOf"||key=="includes"||key=="lastIndexOf") {

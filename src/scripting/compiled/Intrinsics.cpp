@@ -35,12 +35,15 @@ void Context::install() {
         proto.ptr->store("constructor",ctor,false);
         proto.ptr->store("name",V(name),false);
         proto.ptr->store("message",V(""),false);
+        if (std::string_view(name)=="Error") proto.ptr->store("toString",builtin("toString"),false);
         ctor.ptr->store("prototype",proto,false);
         global.ptr->store(name,ctor);
     }
-    auto fnProto=make();
-    fnProto.ptr->store("toString",builtin("toString"),false);
-    globalValue("Function").ptr->store("prototype",fnProto,false);
+    functionProto.ptr->store("constructor",globalValue("Function"),false);
+    functionProto.ptr->store("toString",builtin("toString"),false);
+    for (auto *key:{"call","apply","bind"})
+        functionProto.ptr->store(key,builtin(std::string("function.")+key),false);
+    globalValue("Function").ptr->store("prototype",functionProto,false);
     installArrays();
     auto putMethods=[&](const std::string &name,std::initializer_list<const char*> keys) {
         V target=globalValue(name);
@@ -50,8 +53,17 @@ void Context::install() {
                        "exp","log","pow","asin","acos","atan","atan2","imul","trunc","fround","log2","log10","cbrt"});
     putMethods("Number",{"isInteger","isFinite","isNaN","isSafeInteger"});
     putMethods("Object",{"keys","entries","values","assign","fromEntries","freeze","getOwnPropertyDescriptors",
-                         "getOwnPropertyNames","getPrototypeOf","hasOwn","defineProperties","is"});
-    putMethods("Reflect",{"construct","apply"});
+                         "getOwnPropertyNames","getOwnPropertyDescriptor","getPrototypeOf","hasOwn","defineProperties",
+                         "defineProperty","create","setPrototypeOf","is","isSealed","isFrozen","seal","preventExtensions",
+                         "isExtensible"});
+    putMethods("Reflect",{"construct","apply","get","set","deleteProperty","defineProperty","getOwnPropertyDescriptor",
+                          "ownKeys","has","isExtensible","preventExtensions","getPrototypeOf","setPrototypeOf"});
+    objectProto.ptr->store("constructor",globalValue("Object"),false);
+    for (auto *key:{"hasOwnProperty","isPrototypeOf","propertyIsEnumerable","toString","valueOf"})
+        objectProto.ptr->store(key,builtin(std::string("object.")+key),false);
+    define(objectProto,"__proto__",builtin("object.getProto"),'g',false);
+    define(objectProto,"__proto__",builtin("object.setProto"),'s',false);
+    arrayProto.ptr->store("toString",builtin("toString"),false);
     putMethods("Array",{"from","isArray","of"});
     putMethods("Date",{"now"});
     putMethods("performance",{"now"});
@@ -95,9 +107,8 @@ V Context::method(const V &self, const std::string &key) {
             "search","match"}))
         return builtin("string."+key);
     if (self.type==Tag::Number && oneOf(key,{"toFixed","toExponential"})) return builtin("number."+key);
-    if (callable(self) && oneOf(key,{"call","apply","bind"})) return builtin("function."+key);
-    if (key=="toString") return builtin("toString");
-    if (key=="hasOwnProperty") return builtin("hasOwnProperty");
+    if (!self.ptr && key=="toString") return builtin("toString");
+    if (!self.ptr && objectProto.ptr->own(key)) return get({objectProto,V(key)});
     return {};
 }
 V Context::dispatch(const std::string &name,const V &self,const List &a) {
@@ -144,20 +155,9 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         return create({{first,{}},arrayLike(second)},third);
     }
     if (name=="Reflect.apply") return invoke(first,second,arrayLike(third));
-    if (name=="Object.getPrototypeOf") {
-        if (!first.ptr) fail("expected an object");
-        return first.ptr->prototype.ptr?first.ptr->prototype:nullValue;
-    }
-    if (name=="Object.hasOwn" || name=="hasOwnProperty") {
-        const V &object = name=="Object.hasOwn"?first:self;
-        auto key=(name=="Object.hasOwn"?second:first).str();
-        if (object.ptr && object.ptr->own(key)) return V(true);
-        if (object.type==Tag::String || object.kind(Kind::Array) || object.kind(Kind::Typed)) {
-            auto list=keys(object,false);
-            return V(std::find(list.begin(),list.end(),key)!=list.end());
-        }
-        return V(false);
-    }
+    if (name=="function.empty") return {};
+    if (name.rfind("Object.",0)==0 || name.rfind("Reflect.",0)==0 || name.rfind("object.",0)==0)
+        return objectMethod(name,self,a);
     if (name=="toString") return V(self.str());
     if (name=="performance.now")
         return V(monotonicMilliseconds()-timeOrigin);
@@ -186,68 +186,6 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
             double length=std::trunc(get({first,V("length")}).num());
             if (length>maxArray) throw Limit("array-like length limit");
             for (size_t i=0;i<length;++i) add(get({first,V(std::to_string(i))}));
-        }
-        return array(std::move(out));
-    }
-    if (name=="Object.is") {
-        if (first.type==Tag::Number && second.type==Tag::Number) {
-            if (std::isnan(first.number) && std::isnan(second.number)) return V(true);
-            if (first.number==0 && second.number==0) return V(std::signbit(first.number)==std::signbit(second.number));
-        }
-        return V(same(first,second));
-    }
-    if (name=="Object.freeze") {
-        if (first.ptr) first.ptr->frozen=true;
-        return first;
-    }
-    if (name=="Object.assign") {
-        if (!first.ptr) fail("missing Object.assign target");
-        for (size_t i=1;i<a.size();++i) if (!a[i].empty())
-            for (auto &k:keys(a[i])) put({{first,V(k)},get({a[i],V(k)})});
-        return first;
-    }
-    if (name=="Object.fromEntries") {
-        V out=make();
-        for (auto &item:values(first)) {
-            auto pair=values(item);
-            define(out,arg(pair,0).str(),arg(pair,1));
-        }
-        return out;
-    }
-    if (name=="Object.getOwnPropertyDescriptors") {
-        if (!first.ptr) fail("expected object descriptors");
-        V result=make();
-        for (auto &p:first.ptr->properties) {
-            auto desc=make();
-            if (callable(p.getter) || callable(p.setter)) {
-                desc.ptr->store("get",p.getter);
-                desc.ptr->store("set",p.setter);
-            } else desc.ptr->store("value",p.value);
-            desc.ptr->store("enumerable",V(p.visible));
-            result.ptr->store(p.key,desc);
-        }
-        return result;
-    }
-    if (name=="Object.defineProperties") {
-        for (auto &key:keys(second)) {
-            auto desc=get({second,V(key)});
-            bool visible=get({desc,V("enumerable")}).truth();
-            auto g=get({desc,V("get")}),s=get({desc,V("set")});
-            if (callable(g)) define(first,key,g,'g',visible);
-            if (callable(s)) define(first,key,s,'s',visible);
-            if (!callable(g)&&!callable(s)) define(first,key,get({desc,V("value")}), 'v',visible);
-        }
-        return first;
-    }
-    if (oneOf(name,{"Object.values","Object.keys","Object.entries","Object.getOwnPropertyNames"})) {
-        List out;
-        const bool all=name=="Object.getOwnPropertyNames";
-        for (auto &key:keys(first,!all)) {
-            if (name=="Object.keys" || all) out.emplace_back(key);
-            else {
-                V val=get({first,V(key)});
-                out.push_back(name=="Object.values"?val:array({V(key),val}));
-            }
         }
         return array(std::move(out));
     }
@@ -309,6 +247,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         return invoke(self,first,args);
     }
     if (name=="function.bind") {
+        if (!callable(self)) fail("bind requires a function");
         auto state=scope({},2);
         state.ptr->items={self,array(a)};
         return function([](Context &c,const V &env,const V &,const List &args){

@@ -94,6 +94,12 @@ operations. For example, a callback passed to `map` skips those slots, while
 spreading the array produces explicit `undefined` values. Map and Set
 iterators and `forEach` track changes made while walking the collection.
 
+Use property descriptors, prototypes, object integrity checks and ordinary
+`Reflect` operations for data objects and accessors. To match the bundled
+QuickJS player, `Object.defineProperties` applies descriptors in order. A
+malformed later descriptor leaves earlier definitions in place. This differs
+from ECMAScript's all-descriptors-first validation rule.
+
 Unsupported constructs include async functions, generators and dynamic code
 evaluation. Regular expressions, numeric conversions, BigInt operations
 and built-in methods have limited coverage. A dynamically selected method or

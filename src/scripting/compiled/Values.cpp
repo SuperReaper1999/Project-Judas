@@ -14,7 +14,7 @@ namespace JudasCompiled {
 using V = Value;
 static constexpr auto nanValue = std::numeric_limits<double>::quiet_NaN();
 static bool sequence(const V &v) { return v.kind(Kind::Array) || v.kind(Kind::Typed); }
-static std::optional<size_t> indexOf(const std::string &k) {
+std::optional<size_t> indexOf(const std::string &k) {
     if (k.empty() || k.size() > 10 || (k.size() > 1 && k[0] == '0')) return {};
     size_t value = 0;
     auto end = k.data() + k.size();
@@ -96,9 +96,10 @@ std::string typeName(const V &v) {
     return callable(v) ? "function" : "object";
 }
 V canonical(V v) { return v.none() ? V{} : v; }
-static bool owns(const V &v, const std::string &key) {
+bool owns(const V &v, const std::string &key) {
     if (callable(v) && (key=="name" || key=="length" ||
         (key=="prototype" && v.ptr->flavor==Flavor::Normal))) return true;
+    if (v.ptr && v.ptr->own(key)) return true;
     if (sequence(v)) {
         if (key=="length" && v.kind(Kind::Array)) return true;
         if (auto i=indexOf(key)) return v.kind(Kind::Typed)?*i<v.ptr->count:
@@ -108,9 +109,9 @@ static bool owns(const V &v, const std::string &key) {
         if (key=="length") return true;
         if (auto i=indexOf(key)) return *i<size_t(utf16(v.text).length());
     }
-    return v.ptr && v.ptr->own(key);
+    return false;
 }
-static bool hasProperty(const V &v,const std::string &key) {
+bool hasProperty(const V &v,const std::string &key) {
     for (auto p=&v;;p=&p->ptr->prototype) {
         if (owns(*p,key)) return true;
         if (!p->ptr) return false;
@@ -184,6 +185,7 @@ void Object::store(const std::string &key, V value, bool visible, bool restricte
 
 Context::Context() {
     objectProto = make();
+    functionProto = builtin("function.empty");
     arrayProto = make(Kind::Array);
     arrayProto.ptr->prototype = objectProto;
     global = make();
@@ -276,6 +278,7 @@ List Context::arrayLike(const V &v) {
 }
 V Context::function(Code code, const V &scope, const std::string &name, size_t arity, Flavor flavor) {
     V f = make(Kind::Function);
+    if (functionProto.ptr) f.ptr->prototype=functionProto;
     f.ptr->code = code;
     f.ptr->parent = scope;
     f.ptr->name = name;
@@ -301,20 +304,28 @@ V Context::klass(Code code, const V &scope, const V &base, const std::string &na
         proto.ptr->prototype = get({base,V("prototype")});
     }
     ctor.ptr->store("prototype",proto,false);
+    ctor.ptr->own("prototype")->writable=false;
+    ctor.ptr->own("prototype")->configurable=false;
     proto.ptr->store("constructor",ctor,false);
     return ctor;
 }
 void Context::define(const V &obj, const std::string &key, V value, char mode, bool visible, bool restricted) {
-    if (!obj.ptr || obj.ptr->frozen) fail("invalid property definition");
-    if (mode == 'v') obj.ptr->store(key,canonical(std::move(value)),visible,restricted);
+    if (!obj.ptr || (!restricted&&obj.ptr->frozen)) fail("invalid property definition");
+    auto *field=obj.ptr->own(key,restricted);
+    if (!field) {
+        if (!restricted&&!obj.ptr->extensible) fail("object is not extensible");
+        obj.ptr->store(key,{},visible,restricted);
+        field=obj.ptr->own(key,restricted);
+    } else if (!field->configurable) fail("cannot redefine property "+key);
+    if (mode=='v' || !field->accessor) *field={key,{}, {}, {},visible,restricted};
+    if (mode=='v') field->value=canonical(std::move(value));
     else {
-        if (!obj.ptr->own(key,restricted)) obj.ptr->store(key,{},visible,restricted);
-        auto *p = obj.ptr->own(key,restricted);
-        (mode == 'g' ? p->getter : p->setter) = std::move(value);
+        field->accessor=true;
+        (mode=='g'?field->getter:field->setter)=std::move(value);
     }
 }
 
-V Context::get(const Ref &ref, bool safe) {
+V Context::get(const Ref &ref, bool safe, const V *receiver) {
     const V &v = ref.receiver;
     if (v.empty()) {
         if (safe || v.type == Tag::Optional) return optional;
@@ -323,7 +334,7 @@ V Context::get(const Ref &ref, bool safe) {
     auto k = ref.key.str();
     if (ref.restricted) {
         for (auto p=v.ptr; p; p=p->prototype.ptr) if (auto *field=p->own(k,true)) {
-            if (callable(field->getter)) return invoke(field->getter,v,{});
+            if (callable(field->getter)) return invoke(field->getter,receiver?*receiver:v,{});
             return field->value;
         }
         fail("private member is unavailable on this receiver");
@@ -338,6 +349,7 @@ V Context::get(const Ref &ref, bool safe) {
             auto proto=make();
             proto.ptr->store("constructor",v,false);
             v.ptr->store("prototype",proto,false);
+            v.ptr->own("prototype")->configurable=false;
             return proto;
         }
     }
@@ -361,11 +373,16 @@ V Context::get(const Ref &ref, bool safe) {
         if (auto index=indexOf(k); index && *index<v.ptr->items.size() && v.ptr->items[*index].type!=Tag::Hole)
             return v.ptr->items[*index];
     }
-    if (v.ptr && k == "size" && (v.kind(Kind::Map) || v.kind(Kind::Set)))
+    if (v.ptr && !v.ptr->own(k) && k == "size" && (v.kind(Kind::Map) || v.kind(Kind::Set)))
         return V(double(v.ptr->items.size()/(v.kind(Kind::Map)?2:1)));
     for (auto p=v.ptr; p; p=p->prototype.ptr) {
+        if (p!=v.ptr&&p->kind==Kind::Array) {
+            if (k=="length") return V(double(p->items.size()));
+            if (auto index=indexOf(k); index&&*index<p->items.size()&&p->items[*index].type!=Tag::Hole)
+                return p->items[*index];
+        }
         if (auto *field = p->own(k)) {
-            if (callable(field->getter)) return invoke(field->getter,v,{});
+            if (callable(field->getter)) return invoke(field->getter,receiver?*receiver:v,{});
             return field->value;
         }
     }
@@ -384,55 +401,8 @@ V Context::put(Write w) {
         }
         fail("private member is unavailable on this receiver");
     }
-    if (!v.ptr || v.ptr->frozen) fail("cannot write property " + k);
-    if (sequence(v)) {
-        auto &list = v.ptr->items;
-        if (k == "length") {
-            double n = value.num();
-            if (v.kind(Kind::Typed) || !(n >= 0 && n <= maxArray && n == std::trunc(n))) fail("invalid array length");
-            list.resize(size_t(n),hole);
-            return value;
-        }
-        if (auto index=indexOf(k)) {
-            if (v.kind(Kind::Typed)) {
-                v.ptr->write(*index,value);
-                return value;
-            }
-            if (*index >= maxArray) throw Limit("array index limit");
-            if (*index >= list.size()) list.resize(*index+1,hole);
-            list[*index] = value;
-            return value;
-        }
-    }
-    for (auto p=v.ptr; p; p=p->prototype.ptr) if (auto *field = p->own(k)) {
-        if (callable(field->setter)) {
-            invoke(field->setter,v,{value});
-            return value;
-        }
-        if (callable(field->getter)) fail("read-only property " + k);
-        break;
-    }
-    v.ptr->store(k,value);
+    if (!set(v,k,value,v)) fail("cannot write property " + k);
     return value;
-}
-V Context::erase(const Ref &ref) {
-    auto v = ref.receiver;
-    if (v.type==Tag::Optional) return V(true);
-    if (!v.ptr || v.ptr->frozen) fail("invalid delete");
-    auto k = ref.key.str();
-    if (sequence(v)) {
-        if (k=="length" && v.kind(Kind::Array)) fail("cannot delete array length");
-        if (auto i=indexOf(k)) {
-            if (v.kind(Kind::Typed)) {
-                if (*i<v.ptr->count) fail("cannot delete typed array item");
-            } else if (*i<v.ptr->items.size()) v.ptr->items[*i]=hole;
-            return V(true);
-        }
-    }
-    auto &props = v.ptr->properties;
-    auto it = std::find_if(props.begin(),props.end(),[&](const Property &p){return !p.restricted && p.key==k;});
-    if (it != props.end()) props.erase(it);
-    return V(true);
 }
 V Context::update(const Ref &r, double d, bool post) {
     auto old = get(r).num();
@@ -616,7 +586,8 @@ bool Context::advance(const V &it, V &value) {
         if (obj.offset<size) {
             const auto i=obj.offset++;
             auto key=map?items[2*i]:set?items[i]:V(double(i));
-            auto x=map?items[2*i+1]:typed?input.ptr->read(i):canonical(items[i]);
+            auto x=map?items[2*i+1]:typed?input.ptr->read(i):
+                (input.ptr->indexed||items[i].type==Tag::Hole)?get({input,V(std::to_string(i))}):items[i];
             value=obj.name=="entries"?array({key,x}):obj.name=="keys"?key:x;
             return true;
         }
@@ -626,7 +597,7 @@ bool Context::advance(const V &it, V &value) {
 }
 List Context::values(const V &v) {
     if (v.kind(Kind::Set)) return v.ptr->items;
-    if (v.kind(Kind::Array)) {
+    if (v.kind(Kind::Array)&&!v.ptr->indexed&&!arrayProto.ptr->indexed&&!objectProto.ptr->indexed) {
         auto copy=v.ptr->items;
         for (auto &item:copy) if (item.type==Tag::Hole) item={};
         return copy;
@@ -655,7 +626,7 @@ std::vector<std::string> Context::keys(const V &v, bool enumerable) {
         if (!enumerable && !v.kind(Kind::Typed)) result.emplace_back("length");
     }
     if (v.ptr) for (auto &p : v.ptr->properties) if (!p.restricted && (p.visible || !enumerable)) result.push_back(p.key);
-    if (!sequence(v)) std::stable_sort(result.begin(),result.end(),[](const auto &a,const auto &b){
+    if (!sequence(v)||v.ptr->indexed) std::stable_sort(result.begin(),result.end(),[](const auto &a,const auto &b){
         return indexOf(a).value_or(UINT32_MAX)<indexOf(b).value_or(UINT32_MAX);
     });
     return result;
