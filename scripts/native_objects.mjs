@@ -564,6 +564,14 @@ function emitModule(record,prefix) {
                         operations.push('c.setPrototype('+obj+','+expr(p.initializer)+')');
                         continue;
                     }
+                    if (ts.isPropertyAssignment(p)&&ts.isComputedPropertyName(p.name)) {
+                        // The bundled player evaluates the key expression
+                        // first but converts it only after the value runs.
+                        const key=temp(),value=temp();
+                        operations.push(key+'='+expr(p.name.expression),value+'='+expr(p.initializer),
+                            'c.define('+obj+',c.keyOf('+key+'),'+value+')');
+                        continue;
+                    }
                     let key=property(p.name);
                     if (ts.isComputedPropertyName(p.name)) {
                         const saved=temp('std::string');
@@ -865,8 +873,12 @@ function emitModule(record,prefix) {
                         local.set(alias,{...local.get(key),internal:true});
                     if (lowered.home) local.set(lowered.home,{...local.get(env.home.key),internal:true});
                     for (const [helper,intrinsic] of lowered.helpers) {
+                        // Nested generator methods can import the same
+                        // suspension primitive as their enclosing method.
+                        if (local.get(helper)?.generatorHelper===intrinsic) continue;
                         check(node,!local.has(helper),'generator helper shadows '+helper);
                         declare(node,helper,true,'c.builtin('+string(intrinsic)+')');
+                        local.get(helper).generatorHelper=intrinsic;
                     }
                 }
                 if (ts.isBlock(block)) hoistVars(block);

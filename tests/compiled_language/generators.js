@@ -220,3 +220,87 @@ export function suspensionOrder() {
     const later=it.next(7);
     return [first,later,log];
 }
+
+export function generatorHomes() {
+    class Base {
+        get x(){return this.amount*2;}
+        static f(k){return this.n+k;}
+    }
+    class Outer extends Base {
+        #seed=7;
+        amount=2;
+        *run(a) {
+            const $judasExpression0=this;
+            const start=yield super.x;
+            class Inner extends Base {
+                #x=start;
+                amount=5;
+                read() {return super.x+this.#x+$judasExpression0.#seed;}
+                *more() {yield this.read(); yield super.x; return this.#x;}
+                static n=2;
+                static f(k){return super.f(k)+1;}
+            }
+            const obj={__proto__:{get score(){return this.extra+4;}},extra:arguments[0],
+                [a](){return super.score+start;},get twice(){return this.extra*2;}};
+            yield [new Inner().read(),Inner.f(9),obj[a](),obj.twice];
+            const C=class extends Inner { #x=99; read(){return super.read()+this.#x;} };
+            return yield* new C().more();
+        }
+    }
+    const g=new Outer().run(3);
+    return [g.next(),g.next(11),g.next(),g.next(),g.next()];
+}
+
+export function suspendedBindings() {
+    function* nested() {
+        const result=[],x=10;
+        try { throw 23; } catch(err) {
+            const x=yield err;
+            for(let i=0;i<3;i++) {
+                class Local { #v=err; read(){return this.#v+x+i;} }
+                result.push(new Local());
+                yield i;
+            }
+        }
+        return [x,result.map(r=>r.read())];
+    }
+    const it=nested();
+    return [it.next(),it.next(2),it.next(),it.next(),it.next()];
+}
+
+export function stagedDefinitions() {
+    const calls=[], k=Symbol('method');
+    const key={toString(){calls.push('key');return 'zero';}};
+    const src={get old(){calls.push('copy');return 6;}};
+    class Parent { f(){return this.id+2;} }
+    function* go(a) {
+        const $judasStage0=32;
+        const obj={__proto__:{get score(){return this.id+1;}}, ...src,
+            [key]:calls.push('value'),a, arguments, [yield 1](){return super.score;}, id:yield 2};
+        const Local=class extends (yield 3) {
+            #hidden=$judasStage0;
+            id=a;
+            [yield 4](){return super.f()+this.#hidden;}
+        };
+        return [obj.zero,obj.a,obj.arguments[0],obj.old,obj[k](),new Local()[k]()];
+    }
+    const it=go(7),first=it.next();
+    calls.push('after first');
+    return [first,it.next(k),it.next(11),it.next(Parent),it.next(k),calls];
+}
+
+export function definitionOrder() {
+    const log=[];
+    const key={toString(){log.push('key');return 'p';}};
+    const ref=()=>{log.push('get');return key;};
+    const a={[ref()]:log.push('a')};
+    function* go(){
+        return {[ref()]:yield 1,[yield 2]:log.push('b'),m(){return this.p;}};
+    }
+    const cur=go(),b=cur.next();
+    log.push('before');
+    const c=cur.next(3);
+    log.push('after');
+    const d=cur.next(key);
+    return [a.p,b,c,d.value.m(),log];
+}

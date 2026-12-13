@@ -162,6 +162,7 @@ V resume(Context &c,const V &g,Action action,const V &value) {
 V generatorMethod(Context &c,const std::string &name,const V &self,const List &args) {
     const auto first=arg(args,0),second=arg(args,1);
     if (name=="generator.generator") return create(c,first,second);
+    if (name=="generator.propertyKey") return c.propertyKey(c.keyOf(first));
     if (name=="generator.superKey") {
         // The receiver is kept by the computed reference itself. Preserve
         // the chosen base and converted key even across a yield on the RHS.
