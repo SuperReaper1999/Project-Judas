@@ -144,6 +144,14 @@ generator bodies. Judas compiles the labelled blocks to C++ with native
 helper calls. There is no runtime TypeScript or tslib dependency. Private
 names and `super` inside a generator currently produce a source diagnostic.
 
+Regular expressions support literals, runtime construction, `exec`, `test`,
+`matchAll`, replacement callbacks and named captures with index pairs.
+The `d g i m s u y` flags are available. Without `u`, matching advances
+by UTF-16 unit. Global match iterators have independent cursors.
+The ICU matcher has time, stack and 2,048-unit pattern limits. It does
+not implement the full ECMAScript pattern grammar. In particular, avoid
+Unicode set mode, forward named references and unbounded lookbehind.
+
 Unsupported constructs include async functions and dynamic code
 evaluation. Regular expressions, numeric conversions and built-in methods
 have limited coverage. A dynamically selected method or

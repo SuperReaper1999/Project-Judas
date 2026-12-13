@@ -84,7 +84,7 @@ void Context::installPrimitives() {
             for (const auto *key:{"toString","valueOf","toUpperCase","toLowerCase","toLocaleLowerCase","toLocaleUpperCase",
                     "trim","trimStart","trimEnd","at","charAt","charCodeAt","codePointAt","startsWith","endsWith","includes",
                     "indexOf","lastIndexOf","slice","substring","split","padStart","padEnd","replace","replaceAll","repeat",
-                    "search","match","normalize","concat","isWellFormed","toWellFormed"})
+                    "search","match","matchAll","normalize","concat","isWellFormed","toWellFormed"})
                 proto.ptr->store(key,builtin(std::string("string.")+key),false);
             proto.ptr->store(iteratorKey,builtin("iterate.values"),false);
         }

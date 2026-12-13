@@ -273,6 +273,9 @@ struct Context {
     Value templateStrings(const std::string &site,List cooked,List raw);
     Value stringUtility(const std::string &name,const Value &self,const List &args);
     Value jsonMethod(const std::string &name,const List &args);
+    void installRegex();
+    Value regexMethod(const std::string &name,const Value &self,const List &args);
+    bool nextMatch(const Value &iterator,Value &value);
     Value regex(const std::string &pattern, const std::string &flags);
     Value textMethod(const std::string &name, const Value &self, const List &args);
     void append(List &out, const Value &iterable);

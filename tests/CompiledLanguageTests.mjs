@@ -36,6 +36,8 @@ try {
     diagnostic('export function* bad(){const n=0;yield n;n=3;}',/assignment to constant n/);
     diagnostic('export function* invalid(){yield missingName;}',/unknown binding missingName/);
     diagnostic('export async function* unsupported(){yield 1;}',/asynchronous functions/);
+    diagnostic('export function pattern() { return /key/gg; }',/invalid regular expression/);
+    diagnostic('export function sets() { return /[a]/v; }',/unsupported regular expression flags/);
     diagnostic('export {ghost};',/unbound export ghost/);
     diagnostic('export const a=0; export {a};',/duplicate export a/);
     diagnostic('export function bad() { break; }',/no enclosing target/);

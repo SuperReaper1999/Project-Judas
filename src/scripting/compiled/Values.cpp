@@ -644,6 +644,7 @@ bool Context::advance(const V &it, V &value) {
     auto &obj=*it.ptr;
     auto &input=obj.backing;
     if (input.none()) return false;
+    if (obj.name=="match-all") return nextMatch(it,value);
     if (obj.name=="external") {
         try {
             auto result=invoke(obj.items[0],input,{});

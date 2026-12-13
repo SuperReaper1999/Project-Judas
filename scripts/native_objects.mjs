@@ -14,7 +14,7 @@ const ts=loadTypeScript(), K=ts.SyntaxKind;
 const root=fileURLToPath(new URL('../',import.meta.url));
 const read=p=>fs.readFileSync(p,'utf8');
 const api=new Set(JSON.parse(read(path.join(root,'docs/judasjs/api-inventory.json'))).symbols.map(x=>x.symbol));
-const globals=new Set(['encodeURI','decodeURI','encodeURIComponent','decodeURIComponent','Symbol','parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
+const globals=new Set(['RegExp','encodeURI','decodeURI','encodeURIComponent','decodeURIComponent','Symbol','parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
     'SyntaxError','EvalError','URIError','InternalError','Function','Reflect',
     'TypeError','Int32Array','Set','Map','BigInt','console','Float64Array','Float32Array','BigInt64Array',
     'BigUint64Array','Uint8ClampedArray','Int8Array','Uint8Array','Int16Array','Uint16Array','Uint32Array','ArrayBuffer','DataView']);
@@ -322,10 +322,10 @@ function emitModule(record,prefix) {
             if (n.kind===K.RegularExpressionLiteral) {
                 const text=n.getText(), end=text.lastIndexOf('/');
                 const pattern=text.slice(1,end), flags=text.slice(end+1);
-                check(n,/^[gims]*$/.test(flags)&&pattern.length<=2048,'unsupported regular expression flags or length');
+                check(n,/^[dgimsuy]*$/.test(flags)&&pattern.length<=2048,'unsupported regular expression flags or length');
                 try { new RegExp(pattern,flags); } catch { check(n,false,'invalid regular expression'); }
-                check(n,!/\\[pPkKGRX]|\\[1-9]|\(\?(?!:)/.test(pattern),'unsupported regular expression feature');
-                const args=string(pattern)+','+string(flags);
+                check(n,!/\\[AGKQRXZEz]/.test(pattern),'unsupported regular expression escape');
+                const args=string(pattern)+','+string([...flags].sort().join(''));
                 regexPrograms.add('c.prepareRegex('+args+');');
                 return 'c.regex('+args+')';
             }

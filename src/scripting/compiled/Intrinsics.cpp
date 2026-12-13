@@ -55,6 +55,7 @@ void Context::install() {
     };
     installNumbers(*this);
     installPrimitives();
+    installRegex();
     putMethods("BigInt",{"asIntN","asUintN"});
     putMethods("Object",{"keys","entries","values","assign","fromEntries","freeze","getOwnPropertyDescriptors",
                          "getOwnPropertyNames","getOwnPropertySymbols","getOwnPropertyDescriptor","getPrototypeOf","hasOwn","defineProperties",
@@ -106,7 +107,6 @@ V Context::method(const V &self, const std::string &key) {
         if (self.kind(Kind::Arguments)) return builtin("iterate.values");
     }
     if (self.kind(Kind::Iterator) && key=="next") return builtin("iterator.next");
-    if (self.kind(Kind::RegExp) && oneOf(key,{"exec","test"})) return builtin("regex."+key);
     if (!self.ptr&&!self.empty()) return get({primitivePrototype(self),V(key)},false,&self);
     return {};
 }
@@ -261,7 +261,10 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         },state,"bound "+self.ptr->name,
             self.ptr->arity-std::min(self.ptr->arity,a.empty()?size_t(0):a.size()-1),Flavor::Bound);
     }
-    if (name.rfind("string.",0)==0 || name.rfind("regex.",0)==0) return textMethod(name,self,a);
+    if (name=="RegExp"||name.rfind("regex.",0)==0||oneOf(name,{"string.replace","string.replaceAll",
+            "string.search","string.split","string.match","string.matchAll"}))
+        return regexMethod(name,self,a);
+    if (name.rfind("string.",0)==0) return textMethod(name,self,a);
     if (name.rfind("iterate.",0)==0) return iterator(self,name.substr(8));
     if (name=="iterator.identity") return self;
     if (name=="iterator.next") {
