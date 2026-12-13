@@ -100,6 +100,10 @@ QuickJS player, `Object.defineProperties` applies descriptors in order. A
 malformed later descriptor leaves earlier definitions in place. This differs
 from ECMAScript's all-descriptors-first validation rule.
 
+Use `DataView` to read and write unaligned integers and floating-point
+values in either byte order. Views share their `ArrayBuffer` with typed
+arrays. Slicing a buffer creates an independent copy.
+
 The number library includes `parseInt`, `parseFloat`, numeric constants,
 common radix and precision formatting and the standard Math functions.
 Use a project-owned seeded sequence where a replay needs the same random

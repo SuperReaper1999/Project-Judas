@@ -139,6 +139,8 @@ std::string tag(const V &v) {
     if (v.kind(Kind::Map)) return "Map";
     if (v.kind(Kind::Set)) return "Set";
     if (v.kind(Kind::Buffer)) return "ArrayBuffer";
+    if (v.kind(Kind::DataView)) return "DataView";
+    if (v.kind(Kind::Typed)) return v.ptr->name;
     if (v.kind(Kind::RegExp)) return "RegExp";
     return "Object";
 }
@@ -232,6 +234,7 @@ bool Context::set(const V &v,const std::string &key,V value,const V &receiver) {
     }
     if (key=="size"&&(receiver.kind(Kind::Map)||receiver.kind(Kind::Set))) return false;
     if (o.kind==Kind::Buffer&&key=="byteLength") return false;
+    if (o.kind==Kind::DataView&&(key=="buffer"||key=="byteLength"||key=="byteOffset")) return false;
     if (!o.extensible) return false;
     if ((receiver.ptr==objectProto.ptr||receiver.ptr==arrayProto.ptr)&&indexOf(key)) o.indexed=true;
     o.store(key,std::move(value));

@@ -360,6 +360,11 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
             return *index<size_t(s.length()) ? V(utf8(s.tempSubString(int32_t(*index),1))) : V{};
         }
     }
+    if (v.kind(Kind::DataView)) {
+        if (k=="buffer") return v.ptr->backing;
+        if (k=="byteOffset") return V(double(v.ptr->offset));
+        if (k=="byteLength") return V(double(v.ptr->count));
+    }
     if (v.kind(Kind::Buffer) && k=="byteLength") return V(double(v.ptr->bytes.size()));
     if (v.kind(Kind::Typed)) {
         if (k=="length") return V(double(v.ptr->count));

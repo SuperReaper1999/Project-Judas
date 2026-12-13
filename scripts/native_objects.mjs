@@ -16,7 +16,7 @@ const api=new Set(JSON.parse(read(path.join(root,'docs/judasjs/api-inventory.jso
 const globals=new Set(['parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
     'SyntaxError','EvalError','URIError','InternalError','Function','Reflect',
     'TypeError','Int32Array','Set','Map','BigInt','console','Float64Array','Float32Array','BigInt64Array',
-    'BigUint64Array','Uint8ClampedArray','Int8Array','Uint8Array','Int16Array','Uint16Array','Uint32Array','ArrayBuffer']);
+    'BigUint64Array','Uint8ClampedArray','Int8Array','Uint8Array','Int16Array','Uint16Array','Uint32Array','ArrayBuffer','DataView']);
 const operators=new Map(Object.entries({'+':'Add','-':'Sub','*':'Mul','/':'Div','%':'Mod','**':'Pow','<':'Less',
     '<=':'Le','>':'Greater','>=':'Ge','===':'Strict','==':'Loose','!=':'Ne','!==':'StrictNe','>>>':'UShr',
     '<<':'Shl','>>':'Shr','^':'Xor','&':'BitAnd','|':'BitOr','instanceof':'Instance','in':'In'}));

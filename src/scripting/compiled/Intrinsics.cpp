@@ -95,11 +95,6 @@ void Context::install() {
 V Context::method(const V &self, const std::string &key) {
     if (self.kind(Kind::Iterator) && key=="next") return builtin("iterator.next");
     if (self.kind(Kind::RegExp) && oneOf(key,{"exec","test"})) return builtin("regex."+key);
-    if (self.kind(Kind::Typed) &&
-            oneOf(key,{"entries","keys","values"})) return builtin("iterate."+key);
-    if (self.kind(Kind::Typed) && oneOf(key,{"subarray","slice","fill","set","map","filter","reduce","some","every",
-            "find","findIndex","findLast","findLastIndex","reduceRight","forEach","indexOf","lastIndexOf",
-            "includes","at","join","reverse","with","toReversed"})) return builtin("typed."+key);
     if (self.type==Tag::String && oneOf(key,{"toUpperCase","toLowerCase","toLocaleLowerCase","toLocaleUpperCase",
             "trim","trimStart","trimEnd","at","charAt","charCodeAt","codePointAt","startsWith","endsWith","includes",
             "indexOf","lastIndexOf","slice","substring","split","padStart","padEnd","replace","replaceAll","repeat",
@@ -136,7 +131,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         if (a.size()==1 && first.type==Tag::Number) return array(List(lengthOf(first),hole));
         return array(a);
     }
-    if (name.rfind("typed.",0)==0 || name.rfind("ArrayBuffer",0)==0 ||
+    if (name.rfind("typed.",0)==0 || name.rfind("ArrayBuffer",0)==0 || name.rfind("DataView",0)==0 ||
         (name.find("Array")!=std::string::npos && name.rfind("Array.",0)!=0))
         return typed(name,self,a);
     if (name=="Map" || name=="Set") {

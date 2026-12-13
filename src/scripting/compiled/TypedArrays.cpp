@@ -35,7 +35,7 @@ size_t count(const V &value, size_t limit) {
     if (value.none()) return 0;
     auto n=std::trunc(value.num());
     if (std::isnan(n)) return 0;
-    if (n<0 || n>double(limit)) fail("typed array size out of bounds");
+    if (n<0 || n>double(limit)) fail("typed array size out of bounds","RangeError");
     return size_t(n);
 }
 template <class T> T load(const uint8_t *p) {
@@ -60,10 +60,11 @@ V view(Context &c, Element kind, V backing, size_t start, size_t length) {
     auto &f=format(kind);
     if (start%f.bytes || start>backing.ptr->bytes.size() ||
             length>(backing.ptr->bytes.size()-start)/f.bytes || length>Context::maxArray)
-        fail("invalid typed array view");
+        fail("invalid typed array view","RangeError");
     auto v=c.make(Kind::Typed);
     v.ptr->prototype=c.get({c.globalValue(f.name),V("prototype")});
     v.ptr->element=kind;
+    v.ptr->name=f.name;
     v.ptr->backing=std::move(backing);
     v.ptr->offset=start;
     v.ptr->count=length;
@@ -75,23 +76,39 @@ void Context::installArrays() {
         auto ctor=builtin(key);
         auto proto=make();
         proto.ptr->store("constructor",ctor,false);
-        if (key!="ArrayBuffer") proto.ptr->store("toString",builtin("toString"),false);
+        if (key!="ArrayBuffer"&&key!="DataView") proto.ptr->store("toString",builtin("toString"),false);
         ctor.ptr->store("prototype",proto,false);
         global.ptr->store(key,ctor);
         return ctor;
     };
-    add("ArrayBuffer").ptr->store("isView",builtin("ArrayBuffer.isView"),false);
+    auto buffer=add("ArrayBuffer");
+    buffer.ptr->store("isView",builtin("ArrayBuffer.isView"),false);
+    get({buffer,V("prototype")}).ptr->store("slice",builtin("ArrayBuffer.slice"),false);
+    auto data=get({add("DataView"),V("prototype")});
     for (auto &f:formats) {
         auto ctor=add(f.name);
+        auto proto=get({ctor,V("prototype")});
+        for (auto key:{"subarray","slice","fill","set","map","filter","reduce","some","every",
+                "find","findIndex","findLast","findLastIndex","reduceRight","forEach","indexOf","lastIndexOf",
+                "includes","at","join","reverse","with","toReversed","copyWithin","sort","toSorted"})
+            proto.ptr->store(key,builtin(std::string("typed.")+key),false);
+        for (auto key:{"entries","keys","values"})
+            proto.ptr->store(key,builtin(std::string("iterate.")+key),false);
+        if (f.kind!=Element::Clamped) {
+            auto suffix=std::string(f.name);
+            suffix.resize(suffix.size()-5);
+            for (auto *prefix:{"get","set"}) {
+                auto method=prefix+suffix;
+                data.ptr->store(method,builtin("DataView."+method),false);
+            }
+        }
         ctor.ptr->store("BYTES_PER_ELEMENT",V(double(f.bytes)),false);
         ctor.ptr->store("from",builtin(std::string(f.name)+".from"),false);
         ctor.ptr->store("of",builtin(std::string(f.name)+".of"),false);
     }
 }
 size_t Object::width() const { return format(element).bytes; }
-V Object::read(size_t index) const {
-    if (index>=count) return {};
-    const auto *p=backing.ptr->bytes.data()+offset+index*width();
+static V loadElement(const uint8_t *p,Element element) {
     switch (element) {
     case Element::I8: return V(double(load<int8_t>(p)));
     case Element::Clamped:
@@ -107,9 +124,7 @@ V Object::read(size_t index) const {
     }
     throw Limit("invalid typed array read");
 }
-void Object::write(size_t index, const V &value) {
-    if (index>=count) return;
-    auto *p=backing.ptr->bytes.data()+offset+index*width();
+static void saveElement(uint8_t *p,Element element,const V &value) {
     if (element==Element::I64 || element==Element::U64) {
         save(p,integerBits(value));
         return;
@@ -126,9 +141,72 @@ void Object::write(size_t index, const V &value) {
     default: throw Limit("invalid typed array write");
     }
 }
+V Object::read(size_t index) const {
+    if (index>=count) return {};
+    return loadElement(backing.ptr->bytes.data()+offset+index*width(),element);
+}
+void Object::write(size_t index,const V &value) {
+    if (index>=count) return;
+    saveElement(backing.ptr->bytes.data()+offset+index*width(),element,value);
+}
+
+static V accessView(const std::string &name,const V &self,const List &args) {
+    if (!self.kind(Kind::DataView)) fail("invalid DataView receiver");
+    const auto &v=*self.ptr;
+    const bool write=name.rfind("DataView.set",0)==0;
+    const auto type=name.substr(12)+"Array";
+    const auto pos=count(arg(args,0),v.count);
+    for (auto &f:formats) if (type==f.name) {
+        if (f.bytes>v.count-pos) fail("DataView access outside view","RangeError");
+        auto *address=v.backing.ptr->bytes.data()+v.offset+pos;
+        const uint16_t one=1;
+        const bool little=load<uint8_t>(reinterpret_cast<const uint8_t*>(&one))==1;
+        const bool swap=little!=arg(args,write?2:1).truth();
+        // DataView allows unaligned reads in either byte order. Convert
+        // into a temporary before mutating the backing buffer.
+        uint8_t bytes[8]{};
+        if (write) saveElement(bytes,f.kind,arg(args,1));
+        else std::copy_n(address,f.bytes,bytes);
+        if (swap) std::reverse(bytes,bytes+f.bytes);
+        if (!write) return loadElement(bytes,f.kind);
+        std::copy_n(bytes,f.bytes,address);
+        return {};
+    }
+    fail("invalid DataView operation");
+}
+
 V Context::typed(const std::string &name,const V &self,const List &a) {
     auto first=arg(a,0),second=arg(a,1),third=arg(a,2);
-    if (name=="ArrayBuffer.isView") return V(first.kind(Kind::Typed));
+    if (name=="ArrayBuffer.isView") return V(first.kind(Kind::Typed)||first.kind(Kind::DataView));
+    if (name=="DataView") {
+        if (!first.kind(Kind::Buffer)) fail("DataView requires an ArrayBuffer");
+        auto out=make(Kind::DataView);
+        const auto size=first.ptr->bytes.size();
+        out.ptr->offset=count(second,size);
+        const auto available=size-out.ptr->offset;
+        out.ptr->count=third.none()?available:count(third,available);
+        out.ptr->backing=first;
+        out.ptr->prototype=get({globalValue("DataView"),V("prototype")});
+        return out;
+    }
+    if (name.rfind("DataView.",0)==0) return accessView(name,self,a);
+    if (name=="ArrayBuffer.slice") {
+        if (!self.kind(Kind::Buffer)) fail("invalid buffer receiver");
+        const auto &bytes=self.ptr->bytes;
+        const auto start=offset(first,bytes.size(),0),end=std::max(start,offset(second,bytes.size(),bytes.size()));
+        auto out=typed("ArrayBuffer",{}, {V(double(end-start))});
+        std::copy(bytes.begin()+start,bytes.begin()+end,out.ptr->bytes.begin());
+        return out;
+    }
+    if (name=="typed.order") {
+        if (first.type==Tag::Integer)
+            return V(binary(Op::Less,{first,second}).truth()?-1.:same(first,second)?0.:1.);
+        const double x=first.num(),y=second.num();
+        if (std::isnan(x)) return V(std::isnan(y)?0.:1.);
+        if (std::isnan(y)) return V(-1.);
+        if (x==0&&y==0) return V(double(int(std::signbit(y))-int(std::signbit(x))));
+        return V(x<y?-1.:x==y?0.:1.);
+    }
     if (name=="ArrayBuffer") {
         auto out=make(Kind::Buffer);
         out.ptr->prototype=get({globalValue("ArrayBuffer"),V("prototype")});
@@ -140,8 +218,8 @@ V Context::typed(const std::string &name,const V &self,const List &a) {
         auto &v=*self.ptr;
         if (name=="typed.set") {
             auto pos=count(second,v.count);
-            auto inputs=values(first);
-            if (inputs.size()>v.count-pos) fail("source exceeds destination");
+            auto inputs=first.type==Tag::String?values(first):arrayLike(first);
+            if (inputs.size()>v.count-pos) fail("source exceeds destination","RangeError");
             for (const auto &value:inputs) v.write(pos++,value);
             return {};
         }
@@ -165,8 +243,9 @@ V Context::typed(const std::string &name,const V &self,const List &a) {
             return self;
         }
         const auto method=name.substr(6);
-        auto out=arrayMethod(method,self,a);
-        if (method=="map" || method=="filter" || method=="with" || method=="toReversed")
+        auto out=(method=="sort"||method=="toSorted")&&first.none()?
+            arrayMethod(method,self,{builtin("typed.order")}):arrayMethod(method,self,a);
+        if (method=="map" || method=="filter" || method=="with" || method=="toReversed" || method=="toSorted")
             return typed(format(v.element).name,{}, {out});
         return out;
     }
@@ -183,11 +262,11 @@ V Context::typed(const std::string &name,const V &self,const List &a) {
         } else if (first.kind(Kind::Buffer)) {
             size_t start=count(second,first.ptr->bytes.size());
             size_t available=first.ptr->bytes.size()-start;
-            if (third.none() && available%f.bytes) fail("unaligned buffer");
+            if (third.none() && available%f.bytes) fail("unaligned buffer","RangeError");
             n=third.none()?available/f.bytes:count(third,maxArray);
             return view(*this,f.kind,first,start,n);
         } else if (first.ptr) {
-            data=values(first);
+            data=first.kind(Kind::Plain)||first.kind(Kind::Arguments)?arrayLike(first):values(first);
             n=data.size();
         } else n=count(first,maxArray);
         if (n>maxArray) throw Limit("typed array too large");
