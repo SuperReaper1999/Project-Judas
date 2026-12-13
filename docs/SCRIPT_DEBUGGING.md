@@ -128,6 +128,17 @@ console messages (each bounded to 4096 bytes) while tools are attached. Messages
 still go to normal stdout. Runtime exceptions continue to fault only their own
 instance. Infinite loops retain the existing interrupt budget; debugging does not
 increase it. Native locations use one-based JudasJS source lines and columns.
+
+If a callback fails after loading a save, the diagnostic also tells you when
+the instance loaded without a callable `restore()`. The original exception
+and source stack come first. Check the failing line before
+changing the script. A script can run correctly without a restore handler.
+
+For example, a controller might cache its vehicle in `start()`. A modern
+load reinstates the saved `state` and skips `start()`. Move the lookup
+into a helper called by both `start()` and `restore()`. Keep new-game
+initialization such as resetting the score in `start()`. See the
+[lifecycle reference](judasjs/lifecycle.md) for callback ordering.
 The migration editor uses QuickJS source positions.
 
 For CI or an external editor:

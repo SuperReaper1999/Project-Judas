@@ -190,5 +190,51 @@ export default class {
     Check(calls==1&&State(scripts).find("\"total\":12")!=std::string::npos,"breakpoint edits at a stop take effect before the next helper call");
     calls=0;scripts.SetDebugger([&](const auto&){++calls;return ScriptDebugAction::Continue;});scripts.SetBreakpoints({{"Assets/driver.js",5,true}});scripts.Stop();
     Check(calls==0&&scripts.Capture().empty(),"whole-session teardown disables debugger before destroy callbacks and retires instances");
-    world.Destroy();resources.Shutdown();std::printf("M94 %d checks %d failures\n",checks,failures);return failures?1:0;
+    world.Destroy();
+
+    // Read each lifecycle property only through normal dispatch. A diagnostic
+    // must never call a getter to ask which methods the script used to have.
+    Write(root/"Assets/driver.js",R"JS(export default class {
+ constructor({restored}) { this.restored=restored;this.reads=0; }
+ get start() {
+   if (this.restored) throw new Error("unexpected start lookup");
+   return () => { this.fresh=true; };
+ }
+ get restore() {
+   if (++this.reads!==1 || !this.restored) throw new Error("unexpected restore lookup");
+   if (this.state.handler) return () => { this.ready=true; };
+ }
+ update() {
+   if (this.reads!==Number(this.restored) || this.restored===!!this.fresh ||
+       this.state.handler!==!!this.ready) throw new Error("incorrect lifecycle");
+   if (this.state.fail) throw new Error("consumer fault");
+   this.state.ran=true;
+ }
+})JS");
+    auto checkRestore=[&](bool resume, bool handler, bool fail, const char* label) {
+        RuntimeWorld game;
+        std::string data=std::string("{\"handler\":")+(handler?"true":"false")+
+                         ",\"fail\":"+(fail?"true":"false")+"}";
+        if(!game.Build(scene,&resources,error)||!game.RestoreScriptState({{id,1,data}},error,resume)){
+            Check(false,label);
+            return;
+        }
+        game.UpdateScripts(&input,.016f);
+        auto& runtime=*game.Scripts();
+        const auto& faults=runtime.Diagnostics();
+        if(!fail) {
+            Check(faults.empty()&&State(runtime).find("\"ran\":true")!=std::string::npos,label);
+            return;
+        }
+        const bool context=resume&&!handler;
+        Check(faults.size()==1&&faults[0].callback=="update"&&
+              faults[0].message.find("consumer fault")!=std::string::npos&&
+              faults[0].message.find("Assets/driver.js:")!=std::string::npos&&
+              (faults[0].message.find("without a callable restore()")!=std::string::npos)==context,label);
+    };
+    checkRestore(true,false,true,"fault retains its stack and identifies the missing restore callback");
+    checkRestore(true,false,false,"healthy loaded script needs no restore handler or extra lookups");
+    checkRestore(true,true,true,"a real restore callback avoids the missing-handler diagnostic");
+    checkRestore(false,false,true,"legacy state runs start without a restore hint");
+    resources.Shutdown();std::printf("M94 %d checks %d failures\n",checks,failures);return failures?1:0;
 }

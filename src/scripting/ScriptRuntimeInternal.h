@@ -94,7 +94,7 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
         SceneScriptSlot slot;
         std::vector<SceneObjectId> entityReferences;
         JSValue value = JS_UNDEFINED;
-        bool started = false, fault = false, loaded = false;
+        bool started = false, fault = false, loaded = false, missingRestore = false;
         size_t order = 0;
         uint64_t generation = 0;
         std::uint32_t profileLabel = 0;
@@ -373,6 +373,9 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
         i.fault = true;
         SignalRetire({i.entity, i.slot.id});
         auto message = Exception(ctx);
+        if (i.missingRestore)
+            message += "\nThis instance loaded saved state without a callable restore(). "
+                       "Loading skips start(). Rebuild any required temporary fields and handles in restore().";
         RetireAI(i.entity, i.slot.id);
         diagnostics.push_back({i.entity, i.slot.id, i.slot.asset, callback, message});
         std::fprintf(stderr, "script asset=%s entity=%llu slot=%llu %s: %s\n", i.slot.asset.c_str(),
@@ -576,6 +579,10 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
                              (unsigned long long)i.entity,(unsigned long long)i.slot.id,name);
 #endif
             JS_FreeValue(ctx, result);
+        } else if (i.loaded && !std::strcmp(name, "restore")) {
+            // Absence is valid. Retain the result of normal dispatch for a
+            // later fault without looking up a getter or proxy a second time.
+            i.missingRestore = true;
         }
         JS_FreeValue(ctx, fn);
     }
