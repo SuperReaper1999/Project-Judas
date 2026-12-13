@@ -418,7 +418,7 @@ void ScriptSystem::Frame(const InputSystem *input, float dt) {
             i.started = true;
             m->Callback(i, i.loaded ? "restore" : "start");
         }
-        m->Callback(i, "update");
+        m->FrameCallback(i, "update");
     }
 }
 void ScriptSystem::Fixed(const InputSystem *input, float dt) {
@@ -475,7 +475,7 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
             }
         }
 #endif
-        m->Callback(i, "fixedUpdate");
+        m->FrameCallback(i, "fixedUpdate");
     }
 }
 std::vector<ScriptStateRecord> ScriptSystem::Capture(bool required,
@@ -557,7 +557,7 @@ void ScriptSystem::UIFrame(const InputSystem *input, float dt) {
             i.started = true;
             m->Callback(i, i.loaded ? "restore" : "start");
         }
-        m->Callback(i, "uiUpdate");
+        m->FrameCallback(i, "uiUpdate");
     }
     m->inUI = false;
 }
@@ -812,7 +812,7 @@ void ScriptSystem::Presentation(const InputSystem *input, float dt, float alpha)
             instance.started = true;
             m->Callback(instance, instance.loaded ? "restore" : "start");
         }
-        m->Callback(instance, "presentationUpdate", true);
+        m->FrameCallback(instance, "presentationUpdate", true);
     }
     m->inPresentation = false;
 }

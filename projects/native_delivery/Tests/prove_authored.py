@@ -66,7 +66,22 @@ export default class {
             total:chosen.reduce((v,x)=>v+x,0), optional:points[8]?.x ?? -1}));
     }
     fixedUpdate() {
-        if (++this.state.tick === 4) {
+        const tick = ++this.state.tick;
+        if (tick === 2) {
+            this.callbacks = [];
+            this.update = function() {
+                this.callbacks.push('own');
+                delete this.update;
+                const proto = Object.getPrototypeOf(this);
+                Object.defineProperty(proto,'update',{configurable:true,get(){
+                    this.callbacks.push('get');
+                    delete proto.update;
+                    return () => this.callbacks.push('inherited');
+                }});
+            };
+        }
+        if (tick === 6) console.log('DYNAMIC '+this.callbacks.join(','));
+        if (tick === 4) {
             add(1);
             console.log('TICK '+count);
         }
@@ -101,6 +116,8 @@ def authored(exporter, launcher, scratch, evidence):
             authors = [json.loads(line.split("AUTHOR ", 1)[1]) for line in lines if line.startswith("JS: AUTHOR ")]
             require(len(authors) == 2 and authors[0] == authors[1] and lines.count("JS: TICK 15") == 2,
                     "module or instance lifecycle differs across reload")
+            require(lines.count("JS: DYNAMIC own,get,inherited") == 2,
+                    "added, replaced or deleted callbacks differed across reload")
             views.append((root, authors))
         require(views[0][1] == views[1][1], f"author observations {views[0][1][0]} vs {views[1][1][0]}")
         result = views[0][1][0]

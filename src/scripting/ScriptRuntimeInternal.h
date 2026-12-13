@@ -508,6 +508,33 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
     }
     bool animationControl = false; // only authoritative fixedUpdate, not
                                    // post-step contact/UI callbacks
+    // Many slots implement only an event handler. Prove absence directly
+    // on the current chain before entering the per-invocation bookkeeping.
+    // Do not retain a negative result across calls. A preceding slot can
+    // install a method, a getter, or a proxy in this very phase.
+    void FrameCallback(Instance &i, const char *name, bool presentation = false) {
+#ifdef JUDAS_COMPILED_OBJECTS
+        if (i.fault)
+            return;
+        auto *p = i.value.ptr.get();
+        if (p) {
+            const std::string_view key(name);
+            while (p && p->kind == JudasCompiled::Kind::Plain) {
+                if (std::any_of(p->properties.begin(), p->properties.end(),
+                                [&](const auto &field) { return !field.restricted && field.key == key; }))
+                    break;
+                p = p->prototype.ptr.get();
+            }
+            if (!p) {
+                currentOwner = i.entity;
+                currentSlot = i.slot.id;
+                polls = 0;
+                return;
+            }
+        }
+#endif
+        Callback(i, name, presentation);
+    }
     void Callback(Instance &i, const char *name, bool presentation = false) {
         struct AnimationControlScope {
             Impl &s;
