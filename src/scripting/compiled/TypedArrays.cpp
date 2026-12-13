@@ -47,7 +47,7 @@ template <class T> void save(uint8_t *p, T value) { std::memcpy(p,&value,sizeof(
 uint64_t integerBits(const V &v) {
     if (v.type == Tag::Boolean) return uint64_t(v.truth());
     if (v.type != Tag::Integer && v.type != Tag::String) fail("expected a BigInt");
-    auto &s=v.text;
+    const auto s=v.type==Tag::Integer?v.text:bigint(v.text).text;
     bool negative=!s.empty() && s[0]=='-';
     uint64_t n=0;
     for (size_t i=negative;i<s.size();++i) {
@@ -87,15 +87,6 @@ void Context::installArrays() {
         ctor.ptr->store("from",builtin(std::string(f.name)+".from"),false);
         ctor.ptr->store("of",builtin(std::string(f.name)+".of"),false);
     }
-}
-V bigint(const std::string &text) {
-    bool negative=!text.empty() && text[0]=='-';
-    if (text.size()==size_t(negative) || text.find_first_not_of("0123456789",size_t(negative))!=std::string::npos)
-        fail("expected decimal integer");
-    const auto start=text.find_first_not_of('0',size_t(negative));
-    V n(Tag::Integer);
-    n.text=start==std::string::npos?"0":(negative?"-":"")+text.substr(start);
-    return n;
 }
 size_t Object::width() const { return format(element).bytes; }
 V Object::read(size_t index) const {

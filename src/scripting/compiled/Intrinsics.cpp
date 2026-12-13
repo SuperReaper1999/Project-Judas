@@ -1,5 +1,6 @@
 #include "Values.h"
 #include "Numbers.h"
+#include "Integers.h"
 #include <algorithm>
 #include <chrono>
 #include <charconv>
@@ -51,6 +52,7 @@ void Context::install() {
         for (auto *key:keys) target.ptr->store(key,builtin(name+"."+key),false);
     };
     installNumbers(*this);
+    putMethods("BigInt",{"asIntN","asUintN"});
     putMethods("Object",{"keys","entries","values","assign","fromEntries","freeze","getOwnPropertyDescriptors",
                          "getOwnPropertyNames","getOwnPropertyDescriptor","getPrototypeOf","hasOwn","defineProperties",
                          "defineProperty","create","setPrototypeOf","is","isSealed","isFrozen","seal","preventExtensions",
@@ -103,6 +105,7 @@ V Context::method(const V &self, const std::string &key) {
             "indexOf","lastIndexOf","slice","substring","split","padStart","padEnd","replace","replaceAll","repeat",
             "search","match"}))
         return builtin("string."+key);
+    if (self.type==Tag::Integer&&oneOf(key,{"toString","valueOf"})) return builtin("integer."+key);
     if (self.type==Tag::Number && oneOf(key,{"valueOf","toString","toFixed","toExponential","toPrecision"})) return builtin("number."+key);
     if (!self.ptr && key=="toString") return builtin("toString");
     if (!self.ptr && objectProto.ptr->own(key)) return get({objectProto,V(key)});
@@ -122,13 +125,12 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         return v;
     }
     if (name=="String") return a.empty()?V(""):V(first.str());
-    if (name=="Number") return V(a.empty()?0.:first.num());
+    if (name=="Number") return V(a.empty()?0.:first.type==Tag::Integer?parseNumber(first.text):first.num());
     if (name=="Boolean") return V(first.truth());
     if (name=="Object") return first.empty()?make():first;
-    if (name=="BigInt") {
-        if (first.type==Tag::Number && (!std::isfinite(first.number) || std::trunc(first.number)!=first.number))
-            fail("expected integer");
-        return bigint(first.type==Tag::Boolean?(first.truth()?"1":"0"):first.str());
+    if (name=="BigInt"||name.rfind("BigInt.",0)==0||name.rfind("integer.",0)==0) {
+        if (!newTarget().none()) fail("BigInt is not a constructor");
+        return integerMethod(name,self,a);
     }
     if (name=="Array") {
         if (a.size()==1 && first.type==Tag::Number) return array(List(lengthOf(first),hole));

@@ -160,6 +160,8 @@ std::string format(double x,const std::string &method,const V &count) {
 }
 } // namespace
 
+std::string trimNumeric(const std::string &text) { return trim(text); }
+
 double parseNumber(const std::string &text) {
     const auto s=trim(text);
     if (s.empty()) return 0;

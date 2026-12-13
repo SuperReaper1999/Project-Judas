@@ -105,9 +105,15 @@ common radix and precision formatting and the standard Math functions.
 Use a project-owned seeded sequence where a replay needs the same random
 values. `Math.random()` only promises a value in the range [0, 1).
 
+`BigInt` arithmetic, comparisons, signed shifts, width conversions and
+bitwise operations preserve integer precision. Magnitudes are limited to
+4,096 bits. A larger literal stops export at the source location. A computed
+result beyond that limit stops script execution. Mixing integer and Number
+arithmetic requires an explicit conversion.
+
 Unsupported constructs include async functions, generators and dynamic code
-evaluation. Regular expressions, numeric conversions, BigInt operations
-and built-in methods have limited coverage. A dynamically selected method or
+evaluation. Regular expressions, numeric conversions and built-in methods
+have limited coverage. A dynamically selected method or
 value type can still fail at runtime or give a different result. Keep a
 reference replay for your game.
 

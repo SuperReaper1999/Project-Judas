@@ -53,7 +53,7 @@ function bindingNames(pattern) {
     if (ts.isIdentifier(pattern)) return [pattern.text];
     return pattern.elements.flatMap(e=>ts.isOmittedExpression(e)?[]:bindingNames(e.name));
 }
-const preamble='#include "scripting/compiled/Values.h"\n#include <limits>\nnamespace JudasCompiled {\nusing V = Value;\n';
+const preamble='#include "scripting/compiled/Values.h"\n#include "scripting/compiled/Integers.h"\n#include <limits>\nnamespace JudasCompiled {\nusing V = Value;\n';
 const params='([[maybe_unused]] Context &c, [[maybe_unused]] const V &parent, [[maybe_unused]] const V &self, [[maybe_unused]] const List &args)';
 const generatedKey=s=>s.name?.text??'<default>';
 function parameterCount(node) {
@@ -249,7 +249,11 @@ function emitModule(record,prefix) {
         }
         function expr(n) {
             check(n,!!n,'expected expression');
-            if (ts.isBigIntLiteral(n)) return 'bigint('+string(BigInt(n.text.slice(0,-1)).toString())+')';
+            if (ts.isBigIntLiteral(n)) {
+                const v=BigInt(n.text.slice(0,-1));
+                check(n,v.toString(2).length<=4096,'BigInt literal exceeds 4096 bits');
+                return 'bigint('+string(v.toString())+')';
+            }
             if (ts.isNumericLiteral(n)) {
                 const v=Number(n.text);
                 check(n,Number.isFinite(v),'invalid numeric literal');
@@ -295,12 +299,13 @@ function emitModule(record,prefix) {
                     const step=op===K.PlusPlusToken?1:-1,post=ts.isPostfixUnaryExpression(n);
                     if (!ts.isIdentifier(n.operand)) return 'c.update('+ref(n.operand)+','+step+','+post+')';
                     const target=lookup(n.operand,n.operand.text,true),old=temp();
-                    return '('+old+'=V('+target+'.num()),'+target+'=V('+old+'.number+('+step+')),'+(post?old:target)+')';
+                    return '('+old+'=toNumeric('+target+'),'+target+'=increment('+old+','+step+'),'+(post?old:target)+')';
                 }
                 const v='('+expr(n.operand)+')';
                 if (op===K.ExclamationToken) return 'V(!'+v+'.truth())';
-                if (op===K.MinusToken||op===K.PlusToken) return 'V('+(op===K.MinusToken?'-':'')+v+'.num())';
-                if (op===K.TildeToken) return 'V(double(int32_t(~uint32('+v+'.num()))))';
+                if (op===K.MinusToken) return 'negate('+v+')';
+                if (op===K.PlusToken) return 'V('+v+'.num())';
+                if (op===K.TildeToken) return 'complement('+v+')';
             }
             // Large pure data literals otherwise produce thousands of C++
             // temporaries and exception cleanups in one function. Embed data

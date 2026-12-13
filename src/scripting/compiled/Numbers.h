@@ -2,6 +2,7 @@
 #include "Values.h"
 
 namespace JudasCompiled {
+std::string trimNumeric(const std::string &text);
 double parseNumber(const std::string &text);
 double power(double base,double exponent);
 void installNumbers(Context &context);

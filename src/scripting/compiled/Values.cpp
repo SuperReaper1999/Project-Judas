@@ -1,5 +1,6 @@
 #include "Values.h"
 #include "Numbers.h"
+#include "Integers.h"
 #include "Text.h"
 #include <algorithm>
 #include <charconv>
@@ -74,6 +75,7 @@ std::string Value::str() const {
     }
 }
 double Value::num() const {
+    if (type==Tag::Integer) fail("cannot convert a BigInt to a number implicitly");
     if (type == Tag::Boolean || type == Tag::Number) return number;
     if (type == Tag::Null) return 0;
     if (empty()) return nanValue;
@@ -120,6 +122,9 @@ bool same(const V &a, const V &b) {
 V binary(Op op, Pair p) {
     const auto &a = p.left, &b = p.right;
     if (op == Op::Strict || op == Op::StrictNe) return V(same(a,b) == (op == Op::Strict));
+    if ((a.type==Tag::Integer||b.type==Tag::Integer)&&op!=Op::Instance&&op!=Op::In&&
+        !(op==Op::Add&&(a.type==Tag::String||b.type==Tag::String||a.ptr||b.ptr)))
+        return integerOperation(op,a,b);
     if (op == Op::Loose || op == Op::Ne) {
         const bool eq = a.empty() || b.empty() ? (a.empty() && b.empty()) :
             (a.type == b.type ? same(a,b) : a.num() == b.num());
@@ -144,10 +149,9 @@ V binary(Op op, Pair p) {
         return V(hasProperty(b,a.str()));
     }
     double x = a.num(), y = b.num();
-    if (a.type == b.type && (a.type == Tag::String || a.type == Tag::Integer) &&
+    if (a.type == Tag::String && b.type == Tag::String &&
         (op == Op::Less || op == Op::Le || op == Op::Greater || op == Op::Ge)) {
-        x = a.type == Tag::Integer && a.text.size() != b.text.size() ?
-            (a.text.size() < b.text.size() ? -1 : 1) : a.text.compare(b.text);
+        x = utf16(a.text).compare(utf16(b.text));
         y = 0;
     }
     switch (op) {
@@ -401,9 +405,9 @@ V Context::put(Write w) {
     return value;
 }
 V Context::update(const Ref &r, double d, bool post) {
-    auto old = get(r).num();
-    put({r,V(old+d)});
-    return V(post ? old : old+d);
+    auto old=toNumeric(get(r));
+    auto value=put({r,increment(old,d)});
+    return post?old:value;
 }
 V Context::invoke(const V &fn, V self, const List &args,const V *construct) {
     V target = fn;
