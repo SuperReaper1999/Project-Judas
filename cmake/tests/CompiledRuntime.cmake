@@ -2,10 +2,13 @@
 # this test program only. It is never a dependency of the native player.
 if(JUDAS_ENABLE_VALIDATION AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT JUDAS_NATIVE_JS)
     file(GLOB compiled_examples CONFIGURE_DEPENDS tests/compiled_language/*.js)
+    # Give removal and renaming a timestamped input as well as additions.
+    set(compiled_inputs "${CMAKE_CURRENT_BINARY_DIR}/JudasCompiledCases.inputs")
+    file(GENERATE OUTPUT "${compiled_inputs}" CONTENT "$<JOIN:${compiled_examples},\n>\n")
     set(compiled_cases "${CMAKE_CURRENT_BINARY_DIR}/JudasCompiledCases.cpp")
     add_custom_command(OUTPUT "${compiled_cases}"
-        COMMAND node "${CMAKE_CURRENT_SOURCE_DIR}/tests/CompileRuntimeCases.mjs" "${compiled_cases}"
-        DEPENDS tests/CompileRuntimeCases.mjs tests/CompiledSurface.js ${compiled_examples} ${JUDAS_OBJECT_COMPILER_SOURCES}
+        COMMAND node "${CMAKE_CURRENT_SOURCE_DIR}/tests/CompileRuntimeCases.mjs" "${compiled_cases}" "${compiled_inputs}"
+        DEPENDS "${compiled_inputs}" tests/CompileRuntimeCases.mjs tests/CompiledSurface.js ${compiled_examples} ${JUDAS_OBJECT_COMPILER_SOURCES}
             docs/judasjs/api-inventory.json src/scripting/Modules.json
         VERBATIM)
     set_source_files_properties("${compiled_cases}" PROPERTIES COMPILE_OPTIONS "-O0;-fno-fast-math;-ffp-contract=off")
