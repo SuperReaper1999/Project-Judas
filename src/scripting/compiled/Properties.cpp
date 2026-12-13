@@ -111,6 +111,7 @@ bool applyChange(Context &c,const V &v,const Change &d) {
             o.indexed=true;
         }
     }
+    if (v.stringBox()&&owns(v.unbox(),d.key)) return true;
     if (v.ptr==c.objectProto.ptr&&indexOf(d.key)) o.indexed=true;
     if (auto p=o.own(d.key)) *p=std::move(field);
     else o.properties.push_back(std::move(field));
@@ -127,6 +128,7 @@ void defineMany(Context &c,const V &v,const V &descriptors) {
     }
 }
 std::string tag(const V &v) {
+    if (v.kind(Kind::Box)) return tag(v.unbox());
     if (v.none()) return "Undefined";
     if (v.type==Tag::Null) return "Null";
     if (v.type==Tag::String) return "String";
@@ -158,6 +160,7 @@ bool Context::setPrototype(const V &v,const V &proto) {
 
 std::optional<Property> Context::descriptor(const V &v,const std::string &key) {
     if (!owns(v,key)) return {};
+    if (v.stringBox()&&owns(v.unbox(),key)) return descriptor(v.unbox(),key);
     if (callable(v)&&key=="prototype") get({v,V(key)});
     if (v.ptr) if (auto *p=v.ptr->own(key)) {
         auto copy=*p;
@@ -187,6 +190,7 @@ V Context::describe(const V &v,const std::string &key) {
 
 bool Context::set(const V &v,const std::string &key,V value,const V &receiver) {
     if (!v.ptr) return false;
+    if (v.stringBox()&&owns(v.unbox(),key)) return false;
     if (callable(v)&&key=="prototype"&&v.ptr->flavor==Flavor::Normal&&!v.ptr->own(key))
         get({v,V(key)});
     // Consult the prototype's attributes before creating an own property.
@@ -246,7 +250,7 @@ V Context::erase(const Ref &ref,bool strict) {
     const auto &v=ref.receiver;
     if (v.type==Tag::Optional) return V(true);
     if (v.empty()) fail("invalid delete");
-    const auto key=ref.key.key();
+    const auto key=keyOf(ref.key);
     if (!owns(v,key)) return V(true);
     if (v.ptr&&!v.ptr->frozen&&!v.ptr->sealed) {
         auto &fields=v.ptr->properties;
@@ -273,14 +277,14 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
     if (name.rfind("object.",0)==0) {
         if (self.empty()) fail("null or undefined receiver");
         if (op=="valueOf") return self;
-        if (op=="hasOwnProperty") return V(owns(self,first.key()));
+        if (op=="hasOwnProperty") return V(owns(self,keyOf(first)));
         if (op=="isPrototypeOf") {
             if (self.ptr) for (auto p=first.ptr;p;p=p->prototype.ptr)
                 if (p->prototype.ptr==self.ptr) return V(true);
             return V(false);
         }
         if (op=="propertyIsEnumerable") {
-            auto d=descriptor(self,first.key());
+            auto d=descriptor(self,keyOf(first));
             return V(d&&d->visible);
         }
         if (op=="getProto") return self.ptr&&self.ptr->prototype.ptr?self.ptr->prototype:nullValue;
@@ -324,7 +328,10 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
         return V(true);
     }
     if (first.empty()) fail("expected an object");
-    if (op=="getPrototypeOf") return first.ptr?(first.ptr->prototype.ptr?first.ptr->prototype:nullValue):objectProto;
+    if (op=="getPrototypeOf") {
+        if (first.empty()) fail("missing object");
+        return first.ptr?(first.ptr->prototype.ptr?first.ptr->prototype:nullValue):primitivePrototype(first);
+    }
     if (op=="setPrototypeOf") {
         if (!second.ptr&&second.type!=Tag::Null) fail("invalid prototype");
         const bool ok=!first.ptr||setPrototype(first,second);
@@ -332,12 +339,12 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
         if (!ok) fail("cannot set prototype");
         return first;
     }
-    if (op=="hasOwn") return V(owns(first,second.key()));
-    if (op=="has") return V(hasProperty(first,second.key()));
+    if (op=="hasOwn") return V(owns(first,keyOf(second)));
+    if (op=="has") return V(hasProperty(first,keyOf(second)));
     if (op=="get") return get({first,second},false,a.size()>2?&third:nullptr);
-    if (op=="set") return V(set(first,second.key(),third,a.size()>3?a[3]:first));
+    if (op=="set") return V(set(first,keyOf(second),third,a.size()>3?a[3]:first));
     if (op=="deleteProperty") return erase({first,second},false);
-    if (op=="getOwnPropertyDescriptor") return describe(first,second.key());
+    if (op=="getOwnPropertyDescriptor") return describe(first,keyOf(second));
     if (op=="getOwnPropertyDescriptors") {
         auto out=make();
         for (const auto &key:keys(first,false,true)) define(out,key,describe(first,key));
@@ -345,7 +352,7 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
     }
     if (op=="defineProperty") {
         if (!first.ptr) fail("invalid property target");
-        auto change=readChange(*this,second.key(),third);
+        auto change=readChange(*this,keyOf(second),third);
         const bool ok=applyChange(*this,first,change);
         if (reflect) return V(ok);
         if (!ok) fail("cannot define property "+change.key);
@@ -356,10 +363,11 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
         return first;
     }
     if (op=="assign") {
-        if (!first.ptr) fail("missing Object.assign target");
+        if (first.empty()) fail("missing Object.assign target");
+        auto target=box(first);
         for (size_t i=1;i<a.size();++i) if (!a[i].empty())
-            for (const auto &k:keys(a[i],true,true)) put({{first,V(k)},get({a[i],V(k)})});
-        return first;
+            for (const auto &k:keys(a[i],true,true)) put({{target,V(k)},get({a[i],V(k)})});
+        return target;
     }
     if (op=="fromEntries") {
         V out=make(),it=iterator(first),entry;
@@ -368,7 +376,7 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
             step();
             if (!entry.ptr) fail("expected an entry object");
             auto key=get({entry,V("0")});
-            define(out,key.key(),get({entry,V("1")}));
+            define(out,keyOf(key),get({entry,V("1")}));
         }
         return out;
     }

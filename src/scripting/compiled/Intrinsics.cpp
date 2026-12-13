@@ -54,6 +54,7 @@ void Context::install() {
         for (auto *key:keys) target.ptr->store(key,builtin(name+"."+key),false);
     };
     installNumbers(*this);
+    installPrimitives();
     putMethods("BigInt",{"asIntN","asUintN"});
     putMethods("Object",{"keys","entries","values","assign","fromEntries","freeze","getOwnPropertyDescriptors",
                          "getOwnPropertyNames","getOwnPropertySymbols","getOwnPropertyDescriptor","getPrototypeOf","hasOwn","defineProperties",
@@ -73,6 +74,9 @@ void Context::install() {
     timeOrigin=monotonicMilliseconds();
     globalValue("performance").ptr->store("timeOrigin",V(timeOrigin));
     putMethods("JSON",{"parse","stringify"});
+    putMethods("String",{"fromCodePoint","fromCharCode","raw"});
+    for (auto name:{"encodeURIComponent","encodeURI","decodeURIComponent","decodeURI"})
+        global.ptr->store(name,builtin(name),false);
     globalValue("Object").ptr->store("prototype",objectProto,false);
     globalValue("Array").ptr->store("prototype",arrayProto,false);
     auto methods=[&](V target,const std::string &prefix,std::initializer_list<const char*> keys) {
@@ -99,23 +103,24 @@ void Context::install() {
 V Context::method(const V &self, const std::string &key) {
     if (key==iteratorKey) {
         if (self.kind(Kind::Iterator)) return builtin("iterator.identity");
-        if (self.type==Tag::String||self.kind(Kind::Arguments)) return builtin("iterate.values");
+        if (self.kind(Kind::Arguments)) return builtin("iterate.values");
     }
     if (self.kind(Kind::Iterator) && key=="next") return builtin("iterator.next");
     if (self.kind(Kind::RegExp) && oneOf(key,{"exec","test"})) return builtin("regex."+key);
-    if (self.type==Tag::String && oneOf(key,{"toUpperCase","toLowerCase","toLocaleLowerCase","toLocaleUpperCase",
-            "trim","trimStart","trimEnd","at","charAt","charCodeAt","codePointAt","startsWith","endsWith","includes",
-            "indexOf","lastIndexOf","slice","substring","split","padStart","padEnd","replace","replaceAll","repeat",
-            "search","match"}))
-        return builtin("string."+key);
-    if (self.type==Tag::Integer&&oneOf(key,{"toString","valueOf"})) return builtin("integer."+key);
-    if (self.type==Tag::Number && oneOf(key,{"valueOf","toString","toFixed","toExponential","toPrecision"})) return builtin("number."+key);
-    if (!self.ptr && key=="toString") return builtin("toString");
-    if (!self.ptr && objectProto.ptr->own(key)) return get({objectProto,V(key)});
+    if (!self.ptr&&!self.empty()) return get({primitivePrototype(self),V(key)},false,&self);
     return {};
 }
 V Context::dispatch(const std::string &name,const V &self,const List &a) {
-    if (name.rfind("Math.",0)==0) return numberMethod(name,self,a);
+    if (name.rfind("Math.",0)==0) {
+        // Numeric methods convert only the parameters they use. Extra
+        // arguments were evaluated at the call site but must not be coerced.
+        if (std::none_of(a.begin(),a.end(),[](const V &v){return bool(v.ptr);})) return numberMethod(name,self,a);
+        const auto count=oneOf(name,{"Math.max","Math.min","Math.hypot"})?a.size():
+            oneOf(name,{"Math.pow","Math.imul","Math.atan2"})?size_t(2):size_t(name!="Math.random");
+        List values;
+        for (size_t i=0;i<std::min(count,a.size());++i) values.push_back(primitive(a[i]));
+        return numberMethod(name,self,values);
+    }
     const auto first=arg(a,0), second=arg(a,1), third=arg(a,2);
     if (name.rfind("generator.",0)==0) return generatorMethod(*this,name,self,a);
     if (name=="__judas") {
@@ -130,18 +135,32 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         return v;
     }
     if (name=="Symbol"||name.rfind("Symbol.",0)==0||name.rfind("symbol.",0)==0)
-        return symbolMethod(name,self,a);
-    if (name=="String") {
-        if (a.empty()) return V("");
-        if (first.type==Tag::Symbol) return symbolMethod("symbol.toString",first,{});
-        return V(first.str());
+        return symbolMethod(name,self.unbox(),a);
+    if (name=="String"||name=="Boolean"||name=="Number") {
+        V value;
+        if (name=="String") {
+            if (first.type==Tag::Symbol&&newTarget().none())
+                return symbolMethod("symbol.toString",first,{});
+            value=V(a.empty()?"":textOf(first));
+        } else if (name=="Number") {
+            auto number=primitive(first);
+            value=V(a.empty()?0.:number.type==Tag::Integer?parseNumber(number.text):number.num());
+        } else value=V(first.truth());
+        return newTarget().none()?value:box(value,self);
     }
-    if (name=="Number") return V(a.empty()?0.:first.type==Tag::Integer?parseNumber(first.text):first.num());
-    if (name=="Boolean") return V(first.truth());
-    if (name=="Object") return first.empty()?make():first;
+    if (name=="Object") {
+        if (!newTarget().none()&&!same(newTarget(),globalValue("Object"))) return self;
+        return box(first);
+    }
+    if (name=="string.valueOf"||name=="string.toString"||name=="boolean.valueOf"||name=="boolean.toString") {
+        const auto &value=self.unbox();
+        if (value.type!=(name.front()=='s'?Tag::String:Tag::Boolean)) fail("incompatible primitive receiver");
+        return name.find("valueOf")!=std::string::npos?value:V(value.str());
+    }
     if (name=="BigInt"||name.rfind("BigInt.",0)==0||name.rfind("integer.",0)==0) {
         if (!newTarget().none()) fail("BigInt is not a constructor");
-        return integerMethod(name,self,a);
+        if (name=="BigInt"&&first.ptr) return integerMethod(name,self,{primitive(first)});
+        return integerMethod(name,self.unbox(),a);
     }
     if (name=="Array") {
         if (a.size()==1 && first.type==Tag::Number) return array(List(lengthOf(first),hole));
@@ -176,13 +195,21 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     if (name=="function.empty") return {};
     if (name.rfind("Object.",0)==0 || name.rfind("Reflect.",0)==0 || name.rfind("object.",0)==0)
         return objectMethod(name,self,a);
-    if (name=="toString") return V(self.str());
+    if (name=="toString") {
+        if (self.kind(Kind::Array)) {
+            auto join=get({self,V("join")});
+            return callable(join)?invoke(join,self,{}):objectMethod("object.toString",self,{});
+        }
+        return V(self.str());
+    }
     if (name=="performance.now")
         return V(monotonicMilliseconds()-timeOrigin);
     if (name=="Date.now") return V(double(std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count()));
-    if (name=="JSON.parse") return parse(first.str());
-    if (name=="JSON.stringify") return first.none() || first.type==Tag::Symbol || callable(first)?V{}:V(json(first));
+    if (name=="JSON.parse"||name=="JSON.stringify") return jsonMethod(name,a);
+    if (name.rfind("String.",0)==0||oneOf(name,{"string.concat","string.normalize","string.isWellFormed",
+            "string.toWellFormed","encodeURIComponent","decodeURIComponent","encodeURI","decodeURI"}))
+        return stringUtility(name,self,a);
     if (name=="Array.isArray") return V(first.kind(Kind::Array));
     if (name=="Array.of") return array(a);
     if (name=="Array.from") {
@@ -209,7 +236,11 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         return array(std::move(out));
     }
     if (name.rfind("Number.",0)==0||name.rfind("number.",0)==0||
-        oneOf(name,{"parseInt","parseFloat","isFinite","isNaN"})) return numberMethod(name,self,a);
+        oneOf(name,{"parseInt","parseFloat","isFinite","isNaN"})) {
+        if (first.ptr&&oneOf(name,{"parseInt","parseFloat","isFinite","isNaN"}))
+            return numberMethod(name,self,{primitive(first,name.rfind("parse",0)==0?Hint::String:Hint::Number),second});
+        return numberMethod(name,self.unbox(),a);
+    }
     if (name=="function.call" || name=="function.apply") {
         List args;
         if (name=="function.call") {

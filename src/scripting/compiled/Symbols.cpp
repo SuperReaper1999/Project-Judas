@@ -18,7 +18,7 @@ V Context::propertyKey(const std::string &key) const {
 V Context::symbolMethod(const std::string &name,const V &self,const List &args) {
     const auto first=arg(args,0);
     if (name=="Symbol.for") {
-        auto key=first.str();
+        auto key=textOf(first);
         if (auto it=registry.find(key);it!=registry.end()) return it->second;
         auto value=symbolMethod("Symbol",{}, {V(key)});
         registry.emplace(key,value);
@@ -29,7 +29,7 @@ V Context::symbolMethod(const std::string &name,const V &self,const List &args) 
         if (symbols.size()>=maxArray) throw Limit("symbol limit");
         V symbol(Tag::Symbol);
         symbol.number=double(symbols.size());
-        if (!first.none()) symbol.text=first.str();
+        if (!first.none()) symbol.text=textOf(first);
         symbols.push_back(symbol);
         described.push_back(!first.none());
         return symbol;
@@ -63,6 +63,9 @@ void Context::installSymbols() {
         field->writable=field->configurable=false;
         if (std::string_view(key)=="iterator") iteratorKey=sym.key();
         if (std::string_view(key)=="toStringTag") tagKey=sym.key();
+        if (std::string_view(key)=="toPrimitive") primitiveKey=sym.key();
+        if (std::string_view(key)=="hasInstance") instanceKey=sym.key();
+        if (std::string_view(key)=="isConcatSpreadable") concatKey=sym.key();
     }
 }
 void Context::closeIterator(const V &it) {

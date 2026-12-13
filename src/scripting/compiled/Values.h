@@ -23,9 +23,11 @@ struct Value;
 using List = std::vector<Value>;
 using Code = Value (*)(Context &, const Value &, const Value &, const List &);
 enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Symbol, Object, Exception, Optional, Uninitialized, Hole };
-enum class Kind { Plain, Array, Function, Scope, Map, Set, Typed, Buffer, DataView, Iterator, Generator, RegExp, Arguments };
+enum class Hint { Default, String, Number };
+enum class Kind { Plain, Box, Array, Function, Scope, Map, Set, Typed, Buffer, DataView, Iterator, Generator, RegExp, Arguments };
 enum class Flavor { Internal, Normal, Method, Class, Bound };
 enum class Element { I8, U8, Clamped, I16, U16, I32, U32, Float, Double, I64, U64 };
+std::string joinSurrogates(std::string text);
 struct Value {
     Tag type = Tag::Undefined;
     double number = 0;
@@ -35,11 +37,14 @@ struct Value {
     explicit Value(Tag tag) : type(tag) {}
     explicit Value(bool b) : type(Tag::Boolean), number(b) {}
     explicit Value(double d) : type(Tag::Number), number(d) {}
-    explicit Value(std::string s) : type(Tag::String), text(std::move(s)) {}
+    explicit Value(std::string s) : type(Tag::String),
+        text(s.find(char(0xed))==std::string::npos?std::move(s):joinSurrogates(std::move(s))) {}
     explicit Value(const char *s) : Value(std::string(s)) {}
     bool none() const { return type == Tag::Undefined || type == Tag::Optional || type == Tag::Hole; }
     bool empty() const { return none() || type == Tag::Null; }
     bool kind(Kind k) const;
+    bool stringBox() const;
+    const Value &unbox() const;
     bool truth() const {
         if (empty()) return false;
         if (type == Tag::Number || type == Tag::Boolean) return number != 0 && !std::isnan(number);
@@ -103,6 +108,8 @@ struct Object {
     }
 };
 inline bool Value::kind(Kind k) const { return ptr && ptr->kind == k; }
+inline const Value &Value::unbox() const { return kind(Kind::Box)?ptr->backing:*this; }
+inline bool Value::stringBox() const { return kind(Kind::Box)&&ptr->backing.type==Tag::String; }
 struct Fault {
     Value value;
     const char *category = nullptr;
@@ -160,7 +167,6 @@ bool same(const Value &, const Value &);
 std::string typeName(const Value &);
 std::string numberText(double);
 std::uint32_t uint32(double);
-Value binary(Op op, Pair p);
 Value canonical(Value v);
 Value bigint(const std::string &text);
 struct Module {
@@ -240,7 +246,14 @@ struct Context {
     Value makeError(const std::string &kind, const Value &message);
     Value caught(const Fault &fault);
     Value import(const std::string &name);
-    std::string iteratorKey,tagKey;
+    std::string iteratorKey,tagKey,primitiveKey,instanceKey,concatKey;
+    void installPrimitives();
+    Value primitivePrototype(const Value &v);
+    Value box(const Value &v,Value target={});
+    Value primitive(const Value &v,Hint hint=Hint::Number);
+    std::string keyOf(const Value &v);
+    std::string textOf(const Value &v);
+    Value binary(Op op,Pair p);
     Value propertyKey(const std::string &key) const;
     Value symbolMethod(const std::string &name,const Value &self,const List &args);
     void installSymbols();
@@ -257,6 +270,9 @@ struct Context {
     Value omit(const Value &object,const List &excluded);
     List values(const Value &iterable);
     std::shared_ptr<const RegexProgram> prepareRegex(const std::string &pattern,const std::string &flags);
+    Value templateStrings(const std::string &site,List cooked,List raw);
+    Value stringUtility(const std::string &name,const Value &self,const List &args);
+    Value jsonMethod(const std::string &name,const List &args);
     Value regex(const std::string &pattern, const std::string &flags);
     Value textMethod(const std::string &name, const Value &self, const List &args);
     void append(List &out, const Value &iterable);
@@ -273,10 +289,11 @@ struct Context {
     Value typed(const std::string &name,const Value &self,const List &args);
   private:
     std::map<std::pair<std::string,std::string>,std::shared_ptr<const RegexProgram>> regexPrograms;
+    std::vector<Object*> joining;
     size_t cycleThreshold = 2048;
     unsigned sweeps = 0;
     std::vector<std::weak_ptr<Object>> allocated;
-    std::map<std::string,Value> builtins,registry;
+    std::map<std::string,Value> builtins,registry,templates;
     std::vector<Value> symbols;
     std::vector<bool> described;
 };

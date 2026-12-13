@@ -121,7 +121,8 @@ V Context::textMethod(const std::string &name, const V &self, const List &args) 
     const auto first = arg(args,0), second = arg(args,1);
     const bool exec = name == "regex.exec" || name == "regex.test";
     const auto input = exec ? first : self;
-    const auto s = utf16(input.str());
+    if (!exec && self.empty()) fail("invalid string receiver");
+    const auto s = utf16(textOf(input));
     const int32_t n = s.length();
     if (name == "string.trim" || name == "string.trimStart" || name == "string.trimEnd") {
         int32_t left = 0, right = n;
@@ -141,7 +142,7 @@ V Context::textMethod(const std::string &name, const V &self, const List &args) 
     if (name == "string.padStart" || name == "string.padEnd" || name == "string.repeat") {
         double count = integer(first);
         if (name == "string.repeat") {
-            if (count < 0 || !std::isfinite(count) || count*n > maxText) fail("invalid repeat count");
+            if (count < 0 || !std::isfinite(count) || count*n > maxText) fail("invalid repeat count","RangeError");
             if (!n) return V("");
             Text out;
             for (int32_t i = 0; i < count; ++i) out.append(s);
@@ -177,7 +178,7 @@ V Context::textMethod(const std::string &name, const V &self, const List &args) 
     }
     if (name == "string.startsWith" || name == "string.endsWith" || name == "string.includes" ||
         name == "string.indexOf" || name == "string.lastIndexOf") {
-        auto needle = utf16(first.str());
+        auto needle = utf16(textOf(first));
         bool last = name == "string.lastIndexOf";
         auto pos = last && std::isnan(second.num()) ? n :
                    boundary(second,n,last || name == "string.endsWith" ? n : 0);
@@ -195,6 +196,15 @@ V Context::textMethod(const std::string &name, const V &self, const List &args) 
     const auto count = split && !second.none() ? uint32(second.num()) : UINT32_MAX;
     if (split && count == 0) return array({});
     if (split && first.none()) return array({self});
+    if (split && first.type == Tag::String && first.text.empty()) {
+        // Splitting on empty text uses UTF-16 units, including lone halves.
+        const auto length = std::min(count,uint32_t(n));
+        if (length>maxArray) throw Limit("string result limit");
+        List parts;
+        parts.reserve(length);
+        for (uint32_t i=0;i<length;++i) parts.emplace_back(utf8(s.tempSubString(int32_t(i),1)));
+        return array(std::move(parts));
+    }
     V re = exec ? self : first;
     const bool literal = !re.kind(Kind::RegExp);
     if (exec && literal) fail("invalid regular expression receiver");
@@ -208,7 +218,7 @@ V Context::textMethod(const std::string &name, const V &self, const List &args) 
     std::shared_ptr<const RegexProgram> program;
     std::unique_ptr<icu::RegexMatcher> matcher;
     if (literal) {
-        auto pattern=utf16(re.str());
+        auto pattern=utf16(textOf(re));
         uint32_t options=UREGEX_LITERAL;
         if (pattern.isEmpty()) {
             options=0;
@@ -260,7 +270,7 @@ V Context::textMethod(const std::string &name, const V &self, const List &args) 
             if (callable(second)) {
                 groups.emplace_back(double(start));
                 groups.emplace_back(utf8(s));
-                result.append(utf16(invoke(second,{},groups).str()));
+                result.append(utf16(textOf(invoke(second,{},groups))));
             } else result.append(substitute(utf16(second.str()),s,start,end,groups));
             checkTextSize(result);
             previous = end;

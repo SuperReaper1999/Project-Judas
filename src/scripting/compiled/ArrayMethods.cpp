@@ -66,6 +66,27 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
     const V first=arg(args,0), second=arg(args,1), third=arg(args,2);
     const bool typed=self.kind(Kind::Typed);
     if (self.empty()) fail("invalid array receiver");
+    if (key=="concat") {
+        List result;
+        auto append=[&](const V &v) {
+            auto marker=v.ptr?get({v,V(concatKey)}):V{};
+            if (!(marker.none()?v.kind(Kind::Array):marker.truth())) {
+                room(result.size()+1);
+                result.push_back(v);
+                return;
+            }
+            double count=integer(primitive(get({v,V("length")})));
+            if (count>maxArray-result.size()) throw Limit("array size limit");
+            for (size_t index=0;index<count;++index) {
+                step();
+                auto k=std::to_string(index);
+                result.push_back(hasProperty(v,k)?get({v,V(k)}):hole);
+            }
+        };
+        append(box(self));
+        for (const auto &v:args) append(v);
+        return array(std::move(result));
+    }
     const bool arrayReceiver=self.kind(Kind::Array);
     // Use ordinary Get, Set and Delete operations for attributed indices,
     // borrowed methods, non-extensible arrays and custom prototypes.
@@ -128,12 +149,15 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
         return result;
     }
     if (key=="join") {
-        const auto sep=first.none()?",":first.str();
+        if (self.ptr && std::find(joining.begin(),joining.end(),self.ptr.get())!=joining.end()) return V("");
+        joining.push_back(self.ptr.get());
+        struct Guard { std::vector<Object*> &items; ~Guard(){ items.pop_back(); } } guard{joining};
+        const auto sep=first.none()?",":textOf(first);
         std::string out;
         for (size_t i=0;i<n;++i) {
             if (i) out+=sep;
             auto value=read(i);
-            if (!value.empty()) out+=value.str();
+            if (!value.empty()) out+=textOf(value);
             if (out.size()>(1u<<24)) throw Limit("joined string too large");
         }
         return V(std::move(out));
@@ -148,22 +172,6 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
         if (key=="at") return read(size_t(i));
         List result;
         for (size_t j=0;j<n;++j) result.push_back(j==size_t(i)?second:read(j));
-        return array(std::move(result));
-    }
-    if (key=="concat") {
-        List result=arrayReceiver?copy(0,n):List{self};
-        for (const auto &v:args) {
-            if (v.kind(Kind::Array)) {
-                room(result.size()+v.ptr->items.size());
-                if (v.ptr->indexed) {
-                    auto part=arrayMethod("slice",v,{}).ptr;
-                    result.insert(result.end(),part->items.begin(),part->items.end());
-                } else result.insert(result.end(),v.ptr->items.begin(),v.ptr->items.end());
-            } else {
-                room(result.size()+1);
-                result.push_back(v);
-            }
-        }
         return array(std::move(result));
     }
     if (key=="toReversed"||key=="toSorted"||key=="toSpliced") {

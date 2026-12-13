@@ -12,7 +12,6 @@
 #include <cstdio>
 #include <utility>
 #include <unordered_set>
-#include "../../../third_party/nlohmann/json.hpp"
 
 namespace JudasCompiled {
 using V = Value;
@@ -107,6 +106,7 @@ bool owns(const V &v, const std::string &key) {
         if (auto i=indexOf(key)) return v.kind(Kind::Typed)?*i<v.ptr->count:
             *i<v.ptr->items.size() && v.ptr->items[*i].type!=Tag::Hole;
     }
+    if (v.stringBox()) return owns(v.unbox(),key);
     if (v.type==Tag::String) {
         if (key=="length") return true;
         if (auto i=indexOf(key)) return *i<size_t(utf16(v.text).length());
@@ -123,9 +123,16 @@ bool same(const V &a, const V &b) {
     if (a.none() && b.none()) return true;
     return a.type == b.type && a.ptr == b.ptr && a.number == b.number && a.text == b.text;
 }
-V binary(Op op, Pair p) {
+V Context::binary(Op op, Pair p) {
     const auto &a = p.left, &b = p.right;
     if (op == Op::Strict || op == Op::StrictNe) return V(same(a,b) == (op == Op::Strict));
+    if ((a.ptr||b.ptr)&&op!=Op::In&&op!=Op::Instance) {
+        const bool equality=op==Op::Loose||op==Op::Ne;
+        if (equality && (a.empty()||b.empty()||(a.ptr&&b.ptr))) return V(same(a,b)==(op==Op::Loose));
+        const auto hint=op==Op::Add||equality?Hint::Default:Hint::Number;
+        if (a.ptr) p.left=primitive(a,hint);
+        if (b.ptr) p.right=primitive(b,hint);
+    }
     if ((a.type==Tag::Symbol||b.type==Tag::Symbol)&&(op==Op::Loose||op==Op::Ne))
         return V(same(a,b)==(op==Op::Loose));
     if ((a.type==Tag::Integer||b.type==Tag::Integer)&&op!=Op::Instance&&op!=Op::In&&
@@ -142,17 +149,23 @@ V binary(Op op, Pair p) {
         return V(std::move(out));
     }
     if (op == Op::Instance) {
+        if (b.ptr) {
+            auto method=get({b,V(instanceKey)});
+            if (!method.empty()) return V(invoke(method,b,{a}).truth());
+        }
         if (!callable(b)) fail("invalid instanceof target");
         if (b.ptr->flavor==Flavor::Bound)
             return binary(op,{a,b.ptr->parent.ptr->items[0]});
-        auto *prop = b.ptr->own("prototype");
-        if (prop) for (auto q = a.ptr; q; q = q->prototype.ptr)
-            if (q->prototype.ptr && q->prototype.ptr == prop->value.ptr) return V(true);
+        if (!a.ptr) return V(false);
+        const auto proto=get({b,V("prototype")});
+        if (!proto.ptr) fail("invalid instanceof prototype");
+        for (auto q = a.ptr; q; q = q->prototype.ptr)
+            if (q->prototype.ptr == proto.ptr) return V(true);
         return V(false);
     }
     if (op == Op::In) {
         if (!b.ptr) fail("invalid in target");
-        return V(hasProperty(b,a.key()));
+        return V(hasProperty(b,keyOf(a)));
     }
     double x = a.num(), y = b.num();
     if (a.type == Tag::String && b.type == Tag::String &&
@@ -350,7 +363,7 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
     const V &v = ref.receiver;
     if (v.empty()) {
         if (safe || v.type == Tag::Optional) return optional;
-        fail("cannot read '" + ref.key.key() + "' of " + v.str());
+        fail("cannot read '" + keyOf(ref.key) + "' of " + v.str());
     }
     if (!ref.restricted && ref.key.type == Tag::Number && v.ptr) {
         const double n = ref.key.number;
@@ -364,7 +377,7 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
     // Constant property names are already keys. Avoid stringifying them on
     // every access, including prototype lookups from generated C++.
     std::string converted;
-    const auto &k = ref.key.type == Tag::String ? ref.key.text : (converted = ref.key.key());
+    const auto &k = ref.key.type == Tag::String ? ref.key.text : (converted = keyOf(ref.key));
     if (ref.restricted) {
         for (auto p=v.ptr; p; p=p->prototype.ptr) if (auto *field=p->own(k,true)) {
             if (callable(field->getter)) return invoke(field->getter,receiver?*receiver:v,{});
@@ -372,10 +385,8 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
         }
         fail("private member is unavailable on this receiver");
     }
-    if (v.type==Tag::Symbol) {
-        if (k=="description") return symbolMethod("symbol.description",v,{});
-        if (k=="valueOf"||k=="toString") return builtin("symbol."+k);
-    }
+    if (v.unbox().type==Tag::Symbol && k=="description")
+        return symbolMethod("symbol.description",v.unbox(),{});
     if (v.kind(Kind::Arguments) && (k=="callee" || k=="caller"))
         fail("restricted arguments property");
     if (callable(v) && !v.ptr->own(k)) {
@@ -390,6 +401,7 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
             return proto;
         }
     }
+    if (v.stringBox() && owns(v.unbox(),k)) return get({v.unbox(),V(k)},false,receiver);
     if (v.type == Tag::String) {
         if (k == "length") return V(double(utf16(v.text).length()));
         if (auto index=indexOf(k)) {
@@ -432,7 +444,7 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
 }
 V Context::put(Write w) {
     const auto &v = w.ref.receiver;
-    auto k = w.ref.key.key();
+    auto k = keyOf(w.ref.key);
     auto value = canonical(std::move(w.value));
     if (w.ref.restricted) {
         for (auto p=v.ptr; p; p=p->prototype.ptr) if (auto *field=p->own(k,true)) {
@@ -447,7 +459,7 @@ V Context::put(Write w) {
     return value;
 }
 V Context::update(const Ref &r, double d, bool post) {
-    auto old=toNumeric(get(r));
+    auto old=toNumeric(primitive(get(r)));
     auto value=put({r,increment(old,d)});
     return post?old:value;
 }
@@ -571,6 +583,7 @@ void Object::removed(size_t index,bool all) {
 V Context::iterator(const V &v, const std::string &mode) {
     if (v.kind(Kind::Iterator) && mode.empty()) return v;
     if (v.kind(Kind::Arguments)) return iterator(array(arrayLike(v)),mode);
+    if (v.stringBox()&&!mode.empty()) return iterator(v.unbox(),mode);
     if (mode.empty()) return externalIterator(v,get({v,V(iteratorKey)}));
     if (!sequence(v) && !v.kind(Kind::Map) && !v.kind(Kind::Set) && v.type!=Tag::String)
         fail("value is not iterable");
@@ -698,6 +711,7 @@ void Context::append(List &out, const V &iterable) {
 std::vector<std::string> Context::keys(const V &v, bool enumerable, bool allKeys) {
     if (v.empty()) fail("missing object");
     std::vector<std::string> result;
+    if (v.stringBox()) result=keys(v.unbox(),enumerable);
     if (sequence(v) || v.type == Tag::String) {
         auto count = v.kind(Kind::Typed) ? v.ptr->count : (v.ptr ? v.ptr->items.size() : size_t(utf16(v.text).length()));
         for (size_t i=0;i<count;++i)
@@ -720,59 +734,5 @@ uint32_t Context::atom(const std::string &key) {
     auto [it,inserted] = atomIds.emplace(key,uint32_t(atoms.size()));
     if (inserted) atoms.push_back(key);
     return it->second;
-}
-V Context::parse(const std::string &text) {
-    using Json = nlohmann::ordered_json;
-    auto parsed = Json::parse(text,nullptr,false);
-    if (parsed.is_discarded()) fail("invalid JSON","SyntaxError");
-    auto read = [&](auto &read, const Json &j, int depth) -> V {
-        if (depth > 128) fail("JSON nesting limit");
-        if (j.is_null()) return nullValue;
-        if (j.is_boolean()) return V(j.get<bool>());
-        if (j.is_number()) return V(j.get<double>());
-        if (j.is_string()) return V(j.get<std::string>());
-        auto obj = j.is_array() ? array() : make();
-        for (auto it=j.begin();it!=j.end();++it) {
-            auto v=read(read,it.value(),depth+1);
-            if (j.is_array()) obj.ptr->items.push_back(v);
-            else define(obj,it.key(),v);
-        }
-        return obj;
-    };
-    return read(read,parsed,0);
-}
-std::string Context::json(const V &v) {
-    std::string result;
-    std::vector<Object *> path;
-    auto write = [&](auto &write, const V &x) -> void {
-        if (result.size() > (1u<<24)) throw Limit("JSON size limit");
-        if (x.empty() || x.type==Tag::Symbol || callable(x)) result += "null";
-        else if (x.type == Tag::String) result += nlohmann::json(x.text).dump();
-        else if (x.type == Tag::Integer) fail("cannot stringify BigInt");
-        else if (x.type == Tag::Number && !std::isfinite(x.number)) result += "null";
-        else if (!x.ptr) result += x.str();
-        else {
-            if (path.size()>=128 || std::find(path.begin(),path.end(),x.ptr.get())!=path.end()) fail("invalid JSON graph");
-            path.push_back(x.ptr.get());
-            const bool list = x.kind(Kind::Array);
-            result += list ? '[' : '{';
-            bool comma = false;
-            const auto names=list?std::vector<std::string>{}:keys(x);
-            const size_t length=list?x.ptr->items.size():names.size();
-            for (size_t i=0;i<length;++i) {
-                const auto key=list?std::to_string(i):names[i];
-                auto item = get({x,V(key)});
-                if (!list && (item.none() || item.type==Tag::Symbol || callable(item))) continue;
-                if (comma) result += ',';
-                comma = true;
-                if (!list) result += nlohmann::json(key).dump() + ":";
-                write(write,item);
-            }
-            result += list ? ']' : '}';
-            path.pop_back();
-        }
-    };
-    write(write,v);
-    return result;
 }
 } // namespace JudasCompiled

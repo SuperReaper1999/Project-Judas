@@ -19,7 +19,7 @@ export function patterns({ts,check,temp,lookup,expr,property,ref}) {
             if (!array&&!object&&!ts.isIdentifier(node)) {
                 check(node,!declare&&!node.questionDotToken,'invalid assignment pattern');
                 target=temp('Ref');
-                out.push(target+'='+ref(node));
+                out.push(target+'='+ref(node,true));
             }
             if (initializer) {
                 const fetched=save(source);

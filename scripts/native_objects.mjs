@@ -14,7 +14,7 @@ const ts=loadTypeScript(), K=ts.SyntaxKind;
 const root=fileURLToPath(new URL('../',import.meta.url));
 const read=p=>fs.readFileSync(p,'utf8');
 const api=new Set(JSON.parse(read(path.join(root,'docs/judasjs/api-inventory.json'))).symbols.map(x=>x.symbol));
-const globals=new Set(['Symbol','parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
+const globals=new Set(['encodeURI','decodeURI','encodeURIComponent','decodeURIComponent','Symbol','parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
     'SyntaxError','EvalError','URIError','InternalError','Function','Reflect',
     'TypeError','Int32Array','Set','Map','BigInt','console','Float64Array','Float32Array','BigInt64Array',
     'BigUint64Array','Uint8ClampedArray','Int8Array','Uint8Array','Int16Array','Uint16Array','Uint32Array','ArrayBuffer','DataView']);
@@ -24,9 +24,21 @@ const operators=new Map(Object.entries({'+':'Add','-':'Sub','*':'Mul','/':'Div',
 const has=(s,k)=>s.modifiers?.some(m=>m.kind===k);
 const ident=node=>ts.isIdentifier(node)||ts.isPrivateIdentifier(node);
 const tag=s=>ts.isClassDeclaration(s)||ts.isFunctionDeclaration(s);
-const literal=text=>'"'+[...Buffer.from(text)].map(b=>b>=32&&b<127&&![34,63,92].includes(b)?String.fromCharCode(b):
+// Buffer.from replaces unmatched UTF-16 halves. Preserve them in source
+// literals, which use the same lossless encoding as the compiled runtime.
+function bytes(text) {
+    if (!/[\ud800-\udfff]/u.test(text)) return Buffer.from(text);
+    const out=[];
+    for (const ch of text) {
+        const code=ch.codePointAt(0);
+        if (code>=0xd800&&code<=0xdfff) out.push(0xed,0x80|((code>>6)&63),0x80|(code&63));
+        else out.push(...Buffer.from(ch));
+    }
+    return out;
+}
+const literal=text=>'"'+[...bytes(text)].map(b=>b>=32&&b<127&&![34,63,92].includes(b)?String.fromCharCode(b):
     '\\'+b.toString(8).padStart(3,'0')).join('')+'"';
-const string=text=>text.includes('\0')?'std::string('+literal(text)+','+Buffer.byteLength(text)+')':literal(text);
+const string=text=>text.includes('\0')?'std::string('+literal(text)+','+bytes(text).length+')':literal(text);
 const val=text=>'V('+string(text)+')';
 function check(node,test,message) {
     if (test) return;
@@ -150,15 +162,18 @@ function emitModule(record,prefix) {
         function property(n) {
             if (computed.has(n)) return lookup(n,computed.get(n))+'.text';
             if (ts.isPrivateIdentifier(n)) return lookup(n)+'.text';
-            if (ts.isComputedPropertyName(n)) return '('+expr(n.expression)+').key()';
+            if (ts.isComputedPropertyName(n)) return 'c.keyOf('+expr(n.expression)+')';
             check(n,ident(n)||ts.isStringLiteral(n)||ts.isNumericLiteral(n),'unsupported property key');
             return string(n.text);
         }
-        function ref(n) {
+        function ref(n,writing=false) {
             check(n,ts.isElementAccessExpression(n)||ts.isPropertyAccessExpression(n),'expected property reference');
             if (ts.isPropertyAccessExpression(n)&&ts.isPrivateIdentifier(n.name))
                 return 'Ref{'+expr(n.expression)+','+lookup(n.name)+',true}';
-            const key=ts.isElementAccessExpression(n)?expr(n.argumentExpression):val(n.name.text);
+            let key=ts.isElementAccessExpression(n)?expr(n.argumentExpression):val(n.name.text);
+            // Resolve an object key once before the RHS. A read-modify-write
+            // must use the same primitive for both halves of the operation.
+            if (writing&&ts.isElementAccessExpression(n)) key='c.primitive('+key+',Hint::String)';
             if (ts.isElementAccessExpression(n)&&ts.isOptionalChain(n)) {
                 // Do not evaluate a computed key after a short circuit.
                 const base=temp(), skip=n.questionDotToken?'.empty()':'.type==Tag::Optional';
@@ -204,7 +219,7 @@ function emitModule(record,prefix) {
             n.expression.kind===K.SuperKeyword;
         function superMember(n) {
             check(n,env.base,'unexpected super');
-            const key=n.name?string(n.name.text):'('+expr(n.argumentExpression)+').key()';
+            const key=n.name?string(n.name.text):'c.keyOf('+expr(n.argumentExpression)+')';
             return 'c.superMember('+lookup(n,env.base)+','+lookup(n,'<this>')+','+key+')';
         }
         function invoke(n,construct) {
@@ -243,7 +258,7 @@ function emitModule(record,prefix) {
                         (op==='||'?left+':'+r:r+':'+left)+')';
                 }
                 check(n,operators.has(op),'unsupported operator '+op);
-                return 'binary(Op::'+operators.get(op)+',{'+l+','+r+'})';
+                return 'c.binary(Op::'+operators.get(op)+',{'+l+','+r+'})';
             };
             if (ts.isAssignmentOperator(n.operatorToken.kind)) {
                 const left=n.left;
@@ -257,7 +272,7 @@ function emitModule(record,prefix) {
                 if (op!=='='&&!['??=','||=','&&='].includes(op)) value=operation(op.slice(0,-1),slot,right);
                 let write=direct?'('+slot+'=canonical('+value+'))':'c.put({'+handle+','+value+'})';
                 if (['??=','||=','&&='].includes(op)) write=operation(op.slice(0,-1),slot,write);
-                return direct?write:'('+handle+'='+ref(left)+','+write+')';
+                return direct?write:'('+handle+'='+ref(left,true)+','+write+')';
             }
             if (op===',') return '((void)('+expr(n.left)+'),'+right+')';
             return operation(op,expr(n.left),right);
@@ -277,10 +292,25 @@ function emitModule(record,prefix) {
                 return 'V(double('+String(v)+(Number.isInteger(v)&&!String(v).includes('e')?'.0':'')+'))';
             }
             if (ts.isStringLiteralLike(n)) return val(n.text);
+            if (ts.isTaggedTemplateExpression(n)) {
+                const tag=n.tag,site=string(record.path+':'+name());
+                let target;
+                if (superAccess(tag)) target=superMember(tag);
+                else if (ts.isPropertyAccessExpression(tag)||ts.isElementAccessExpression(tag))
+                    target='c.member('+ref(tag)+')';
+                else target='Target{'+expr(tag)+',V{}}';
+                const template=n.template, spans=template.templateSpans??[];
+                const parts=[template.head??template,...spans.map(s=>s.literal)];
+                const cooked=parts.map(p=>(p.templateFlags&ts.TokenFlags.ContainsInvalidEscape)?'V{}':val(p.text));
+                const raw=parts.map(p=>val((p.rawText??p.text).replace(/\r\n?/g,'\n')));
+                const first='c.templateStrings('+site+',List{'+cooked.join(',')+'},List{'+raw.join(',')+'})';
+                const args=[first,...spans.map(s=>'canonical('+expr(s.expression)+')')];
+                return 'c.call({'+target+',List{'+args.join(',')+'},'+location(n.getStart(),n.getSourceFile())+'})';
+            }
             if (ts.isTemplateExpression(n)) {
                 let out='std::string('+string(n.head.text)+')';
                 for (const s of n.templateSpans)
-                    out+=' .append(('+expr(s.expression)+').str()).append('+string(s.literal.text)+')';
+                    out+=' .append(c.textOf('+expr(s.expression)+')).append('+string(s.literal.text)+')';
                 return 'V('+out+')';
             }
             if (n.kind===K.NullKeyword) return 'nullValue';
@@ -323,15 +353,15 @@ function emitModule(record,prefix) {
                 const op=n.operator;
                 if (op===K.PlusPlusToken||op===K.MinusMinusToken) {
                     const step=op===K.PlusPlusToken?1:-1,post=ts.isPostfixUnaryExpression(n);
-                    if (!ts.isIdentifier(n.operand)) return 'c.update('+ref(n.operand)+','+step+','+post+')';
+                    if (!ts.isIdentifier(n.operand)) return 'c.update('+ref(n.operand,true)+','+step+','+post+')';
                     const target=lookup(n.operand,n.operand.text,true),old=temp();
-                    return '('+old+'=toNumeric('+target+'),'+target+'=increment('+old+','+step+'),'+(post?old:target)+')';
+                    return '('+old+'=toNumeric(c.primitive('+target+')),'+target+'=increment('+old+','+step+'),'+(post?old:target)+')';
                 }
                 const v='('+expr(n.operand)+')';
                 if (op===K.ExclamationToken) return 'V(!'+v+'.truth())';
-                if (op===K.MinusToken) return 'negate('+v+')';
-                if (op===K.PlusToken) return 'V('+v+'.num())';
-                if (op===K.TildeToken) return 'complement('+v+')';
+                if (op===K.MinusToken) return 'negate(c.primitive('+v+'))';
+                if (op===K.PlusToken) return 'V(c.primitive('+v+').num())';
+                if (op===K.TildeToken) return 'complement(c.primitive('+v+'))';
             }
             // Large pure data literals otherwise produce thousands of C++
             // temporaries and exception cleanups in one function. Embed data

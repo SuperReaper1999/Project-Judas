@@ -1,0 +1,259 @@
+#include "Values.h"
+#include "Text.h"
+#include "Numbers.h"
+#include <algorithm>
+#include <unordered_set>
+
+namespace JudasCompiled {
+namespace {
+using V=Value;
+constexpr size_t byteLimit=1u<<24;
+void checkLength(size_t bytes) { if (bytes>byteLimit) throw Limit("JSON size limit"); }
+[[noreturn]] void syntax() { fail("invalid JSON","SyntaxError"); }
+
+// String escapes are UTF-16 units, including lone surrogates. Parse directly
+// into script values to keep signed zero and the order of duplicate keys.
+struct Reader {
+    Context &c;
+    const std::string &s;
+    size_t i=0;
+    void space() { while (i<s.size()&&(s[i]==' '||s[i]=='\r'||s[i]=='\n'||s[i]=='\t')) ++i; }
+    bool take(char ch) { if (i==s.size()||s[i]!=ch) return false; ++i; return true; }
+    char next() { if (i==s.size()) syntax(); return s[i++]; }
+    std::string string() {
+        if (!take('"')) syntax();
+        std::string result;
+        while (!take('"')) {
+            const auto ch=next();
+            if (uint8_t(ch)<32) syntax();
+            if (ch!='\\') { result+=ch; continue; }
+            const char code=next();
+            switch (code) {
+            case '"': case '\\': case '/': result+=code; break;
+            case 'b': result+='\b'; break;
+            case 'f': result+='\f'; break;
+            case 'n': result+='\n'; break;
+            case 'r': result+='\r'; break;
+            case 't': result+='\t'; break;
+            case 'u': {
+                int n=0;
+                for (int j=0;j<4;++j) {
+                    const auto x=next();
+                    n*=16;
+                    if (x>='0'&&x<='9') n+=x-'0';
+                    else if (x>='a'&&x<='f') n+=x-'a'+10;
+                    else if (x>='A'&&x<='F') n+=x-'A'+10;
+                    else syntax();
+                }
+                result+=utf8(icu::UnicodeString(char16_t(n)));
+                break;
+            }
+            default: syntax();
+            }
+        }
+        return joinSurrogates(std::move(result));
+    }
+    void digits() {
+        const auto begin=i;
+        while (i<s.size()&&s[i]>='0'&&s[i]<='9') ++i;
+        if (i==begin) syntax();
+    }
+    V read(size_t depth=0) {
+        if (depth>128) throw Limit("JSON nesting limit");
+        space();
+        if (i==s.size()) syntax();
+        if (s[i]=='"') return V(string());
+        if (s.compare(i,4,"null")==0) { i+=4; return nullValue; }
+        if (s.compare(i,4,"true")==0) { i+=4; return V(true); }
+        if (s.compare(i,5,"false")==0) { i+=5; return V(false); }
+        if (take('[')) {
+            auto a=c.array();
+            space();
+            if (!take(']')) {
+                do {
+                    if (a.ptr->items.size()>=Context::maxArray) throw Limit("JSON array limit");
+                    a.ptr->items.push_back(read(depth+1));
+                    space();
+                } while (take(','));
+                if (!take(']')) syntax();
+            }
+            return a;
+        }
+        if (take('{')) {
+            auto obj=c.make();
+            space();
+            if (!take('}')) {
+                do {
+                    space();
+                    auto k=string();
+                    space();
+                    if (!take(':')) syntax();
+                    c.define(obj,k,read(depth+1));
+                    space();
+                } while (take(','));
+                if (!take('}')) syntax();
+            }
+            return obj;
+        }
+        const auto begin=i;
+        take('-');
+        if (!take('0')) digits();
+        if (take('.')) digits();
+        if (take('e')||take('E')) {
+            if (!take('-')) take('+');
+            digits();
+        }
+        return V(parseNumber(s.substr(begin,i-begin)));
+    }
+};
+
+V revive(Context &c,const V &holder,const std::string &key,const V &fn,size_t depth=0) {
+    if (depth>128) throw Limit("JSON reviver nesting limit");
+    V value=c.get({holder,V(key)});
+    if (value.ptr) {
+        const bool array=value.kind(Kind::Array);
+        auto keys=array?std::vector<std::string>{}:c.keys(value);
+        const auto n=array?value.ptr->items.size():keys.size();
+        for (size_t i=0;i<n;++i) {
+            const auto name=array?std::to_string(i):keys[i];
+            auto next=revive(c,value,name,fn,depth+1);
+            if (next.none()) c.erase({value,V(name)},false);
+            else if (array) c.set(value,name,next,value);
+            else c.define(value,name,next);
+        }
+    }
+    return c.invoke(fn,holder,{V(key),value});
+}
+
+struct Writer {
+    Context &c;
+    V replacer;
+    bool customize,filtered=false;
+    std::vector<std::string> filter;
+    std::vector<const Object*> path;
+    std::string out,gap;
+    Writer(Context &context,bool callbacks,const V &fn={},const V &indent={}):
+        c(context),replacer(fn),customize(callbacks) {
+        const auto &spacing=indent.unbox();
+        if (spacing.type==Tag::Number) gap.assign(size_t(std::clamp(std::max(0.,spacing.number),0.,10.)),' ');
+        else if (spacing.type==Tag::String) gap=utf8(utf16(spacing.text).tempSubString(0,10));
+        if (fn.kind(Kind::Array)) {
+            filtered=true;
+            std::unordered_set<std::string> seen;
+            const auto n=fn.ptr->items.size();
+            for (size_t i=0;i<n;++i) {
+                auto item=c.get({fn,V(std::to_string(i))});
+                if (item.unbox().type!=Tag::String&&item.unbox().type!=Tag::Number) continue;
+                auto key=c.textOf(item);
+                if (seen.insert(key).second) filter.push_back(std::move(key));
+            }
+        }
+    }
+    void quote(const std::string &text) {
+        constexpr char hex[]="0123456789abcdef";
+        auto escape=[&](uint16_t ch) {
+            out+="\\u";
+            for (int i=12;i>=0;i-=4) out+=hex[(ch>>i)&15];
+        };
+        out+='"';
+        for (size_t i=0;i<text.size();++i) {
+            if (surrogateAt(text,i)) { escape(surrogateUnit(text,i)); i+=2; continue; }
+            switch (text[i]) {
+            case '\\': out+="\\\\"; break;
+            case '"': out+="\\\""; break;
+            case '\n': out+="\\n"; break;
+            case '\r': out+="\\r"; break;
+            case '\t': out+="\\t"; break;
+            case '\f': out+="\\f"; break;
+            case '\b': out+="\\b"; break;
+            default:
+                if (uint8_t(text[i])<32) escape(uint8_t(text[i]));
+                else out+=text[i];
+            }
+        }
+        out+='"';
+        checkLength(out.size());
+    }
+    void indent() {
+        if (gap.empty()) return;
+        out+='\n';
+        for (size_t i=0;i<path.size();++i) out+=gap;
+        checkLength(out.size());
+    }
+    bool omitted(const V &value) const { return value.none()||callable(value)||value.type==Tag::Symbol; }
+    V transform(const V &holder,const std::string &key,V x) {
+        if (!customize) return x;
+        if (x.ptr||x.type==Tag::Integer) {
+            auto fn=c.get({x,V("toJSON")});
+            if (callable(fn)) x=c.invoke(fn,x,{V(key)});
+        }
+        if (callable(replacer)) x=c.invoke(replacer,holder,{V(key),x});
+        if (x.kind(Kind::Box)&&x.unbox().type!=Tag::Symbol) return x.unbox();
+        return x;
+    }
+    void write(const V &x) {
+        checkLength(out.size());
+        if (x.type==Tag::Null||omitted(x)||(x.type==Tag::Number&&!std::isfinite(x.number))) out+="null";
+        else if (x.type==Tag::String) quote(x.text);
+        else if (x.type==Tag::Integer) fail("cannot stringify BigInt");
+        else if (!x.ptr) out+=x.str();
+        else {
+            if (path.size()>=128||std::find(path.begin(),path.end(),x.ptr.get())!=path.end()) fail("invalid JSON graph");
+            path.push_back(x.ptr.get());
+            const bool list=x.kind(Kind::Array);
+            out+=list?'[':'{';
+            bool comma=false;
+            auto own=list||filtered?std::vector<std::string>{}:c.keys(x);
+            const auto &names=filtered?filter:own;
+            const auto n=list?x.ptr->items.size():names.size();
+            for (size_t i=0;i<n;++i) {
+                const std::string key=list?std::to_string(i):names[i];
+                auto item=transform(x,key,c.get({x,V(key)}));
+                if (!list&&omitted(item)) continue;
+                if (comma) out+=',';
+                comma=true;
+                indent();
+                if (!list) { quote(key); out+=gap.empty()?":":": "; }
+                write(item);
+            }
+            path.pop_back();
+            if (comma) indent();
+            out+=list?']':'}';
+        }
+    }
+};
+} // namespace
+
+V Context::parse(const std::string &input) {
+    checkLength(input.size());
+    Reader reader{*this,input};
+    auto value=reader.read();
+    reader.space();
+    if (reader.i!=input.size()) syntax();
+    return value;
+}
+std::string Context::json(const V &value) {
+    // Engine persistence has its own plain-data validation and never calls
+    // application replacement hooks or toJSON methods.
+    Writer writer(*this,false);
+    writer.write(value);
+    return std::move(writer.out);
+}
+V Context::jsonMethod(const std::string &name,const List &args) {
+    auto value=arg(args,0), fn=arg(args,1);
+    if (name=="JSON.parse") {
+        auto parsed=parse(textOf(value));
+        if (!callable(fn)) return parsed;
+        auto holder=make();
+        holder.ptr->store("",parsed);
+        return revive(*this,holder,"",fn);
+    }
+    Writer writer(*this,true,fn,arg(args,2));
+    V holder;
+    if (callable(fn)) { holder=make(); holder.ptr->store("",value); }
+    auto item=writer.transform(holder,"",value);
+    if (writer.omitted(item)) return {};
+    writer.write(item);
+    return V(std::move(writer.out));
+}
+} // namespace JudasCompiled

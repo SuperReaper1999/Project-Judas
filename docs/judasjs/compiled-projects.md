@@ -105,6 +105,22 @@ QuickJS player, `Object.defineProperties` applies descriptors in order. A
 malformed later descriptor leaves earlier definitions in place. This differs
 from ECMAScript's all-descriptors-first validation rule.
 
+A computed property key is converted once before the right-hand side of an
+assignment. Objects can supply `Symbol.toPrimitive`, `valueOf` or `toString`.
+The native runtime also handles boxed numbers, strings and booleans, custom
+`instanceof` checks and `Symbol.isConcatSpreadable`.
+
+Strings use UTF-16 indexing and code point iteration. A slice or an escape can
+produce a lone surrogate. JSON quotes it without silently replacing the unit.
+Use tagged templates, `String.raw`, Unicode normalization, code point conversion
+and the URI helpers as in the regular player. Template objects are frozen and
+keep their identity at a particular site for the lifetime of the script world.
+
+`JSON.parse` accepts a reviver. `JSON.stringify` supports `toJSON`, replacer
+functions, lists of properties and indentation. The plain-data requirements
+for engine persistence still apply to `this.state`. A replacer in application
+code cannot bypass the save validator.
+
 Use `DataView` to read and write unaligned integers and floating-point
 values in either byte order. Views share their `ArrayBuffer` with typed
 arrays. Slicing a buffer creates an independent copy.
