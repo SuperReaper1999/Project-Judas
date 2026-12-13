@@ -117,7 +117,7 @@ V Context::weakMethod(const std::string &name,const V &self,const List &args) {
 // Mark a weak-map value only when both the collection and the key have
 // separate paths from roots. A value can itself be another live key. Process
 // deferred edges as that key is discovered, even across several collections.
-void Context::traceWeak(const std::vector<std::shared_ptr<Object>> &live) {
+void Context::traceWeak(const std::vector<ObjectRef> &live) {
     const size_t none=WeakEntry::none;
     std::vector<size_t> internal(symbols.size(),1); // one entry in the symbol table
     std::vector<bool> marked(symbols.size());

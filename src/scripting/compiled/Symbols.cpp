@@ -30,7 +30,7 @@ V Context::symbolMethod(const std::string &name,const V &self,const List &args) 
         V symbol(Tag::Symbol);
         // An alias with a null pointer keeps the primitive value semantics.
         // The control block counts live copies outside the symbol table.
-        symbol.ptr=std::shared_ptr<Object>(std::make_shared<char>(),nullptr);
+        symbol.ptr=ObjectRef(new ObjectRef::Count{nullptr});
         symbol.number=double(symbols.size());
         if (!first.none()) symbol.text=textOf(first);
         symbols.push_back(symbol);

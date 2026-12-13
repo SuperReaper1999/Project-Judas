@@ -1,6 +1,7 @@
 #pragma once
 // Data and calls shared by the generated C++ and native engine bindings.
 // The exported player has no evaluator, bytecode reader or source loader.
+#include "ObjectRef.h"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -33,7 +34,7 @@ struct Value {
     Tag type = Tag::Undefined;
     double number = 0;
     std::string text;
-    std::shared_ptr<Object> ptr;
+    ObjectRef ptr;
     Value() = default;
     explicit Value(Tag tag) : type(tag) {}
     explicit Value(bool b) : type(Tag::Boolean), number(b) {}
@@ -70,7 +71,7 @@ struct Property {
 };
 struct WeakEntry {
     static constexpr size_t none=size_t(-1);
-    std::weak_ptr<Object> object;
+    WeakObject object;
     size_t symbol=none;
     Value value;
 };
@@ -80,13 +81,27 @@ struct FunctionSource {
     unsigned line,column;
 };
 struct Object {
+    Object() = default;
+    Object(const Object &) = delete;
+    Object &operator=(const Object &) = delete;
+    ~Object();
+private:
+    ObjectRef::Count owners{this};
+    std::shared_ptr<Object *> observers;
+    ObjectTable *table = nullptr;
+    size_t entry = 0;
+    friend class ObjectRef;
+    friend class WeakObject;
+    friend class ObjectTable;
+    friend struct Context;
+public:
     Kind kind = Kind::Plain;
     Value prototype, parent;
     std::vector<Property> properties;
     List items;
     // Live collection iterators adjust their cursor on deletion. Weak
     // references avoid retaining expired loops on long-lived maps.
-    std::vector<std::weak_ptr<Object>> cursors;
+    std::vector<WeakObject> cursors;
     std::unique_ptr<std::vector<WeakEntry>> weak;
     void removed(size_t index,bool all=false);
     // Views keep their buffer alive and share backing bytes with subarray().
@@ -321,7 +336,7 @@ struct Context {
     Value jsonMethod(const std::string &name,const List &args);
     void installWeak();
     Value weakMethod(const std::string &,const Value &,const List &);
-    void traceWeak(const std::vector<std::shared_ptr<Object>> &live);
+    void traceWeak(const std::vector<ObjectRef> &live);
     void installDate();
     Value dateMethod(const std::string &name,const Value &self,const List &args);
     Value ordinaryPrimitive(const Value &object,Hint hint);
@@ -347,7 +362,8 @@ struct Context {
     std::vector<Object*> joining;
     size_t cycleThreshold = 2048;
     unsigned sweeps = 0;
-    std::vector<std::weak_ptr<Object>> allocated;
+    ObjectTable objects;
+    size_t registrations = 0;
     std::map<std::string,Value> builtins,registry,templates;
     List weakRoots;
     std::vector<Value> symbols;

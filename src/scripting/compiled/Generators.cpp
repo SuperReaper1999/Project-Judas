@@ -62,7 +62,9 @@ V execute(Context &c,const V &frame,Operation op) {
             auto target=slots[Delegate];
             try {
                 const auto key=op.code==Action::Return?"return":"throw";
-                auto fn=op.code==Action::Next?slots[Advance]:c.get({target,V(key)});
+                V fn;
+                if (op.code==Action::Next) fn=slots[Advance];
+                else fn=c.get({target,V(key)});
                 if (op.code==Action::Raise&&fn.empty()) {
                     auto close=c.get({target,V("return")});
                     if (!close.empty()&&!c.invoke(close,target,{}).ptr) fail("invalid delegated return");

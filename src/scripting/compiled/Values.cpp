@@ -238,6 +238,53 @@ void Object::store(const std::string &key, V value, bool visible, bool restricte
     properties.push_back({key,std::move(value),{},{},visible,restricted});
 }
 
+ObjectRef ObjectRef::pin(Object *object) {
+    return ObjectRef(&object->owners);
+}
+void ObjectRef::dispose(Count *count) noexcept {
+    if (!count->object) { delete count; return; }
+    // A script can build a long list without nesting a single call. Reuse
+    // the dead handle as a link, so destruction needs neither recursion
+    // nor a heap allocation. No reference can lock it after the last owner.
+    static thread_local Object *pending=nullptr;
+    static thread_local bool draining=false;
+    auto *object=count->object;
+    object->observers.reset();
+    count->object=pending;
+    pending=object;
+    if (draining) return;
+    draining=true;
+    while (pending) {
+        auto *dead=pending;
+        pending=dead->owners.object;
+        delete dead;
+    }
+    draining=false;
+}
+WeakObject::WeakObject(const ObjectRef &ref) {
+    if (!ref) return;
+    if (!ref->observers) ref->observers=std::make_shared<Object *>(ref.get());
+    token=ref->observers;
+}
+ObjectRef WeakObject::lock() const {
+    auto owner=token.lock();
+    return owner?ObjectRef::pin(*owner):ObjectRef{};
+}
+void ObjectTable::remove(Object *object) {
+    auto *last=live.back();
+    live[object->entry]=last;
+    last->entry=object->entry;
+    live.pop_back();
+    object->table=nullptr;
+}
+ObjectTable::~ObjectTable() {
+    // Also detach surviving handles if context construction throws.
+    for (auto *object:live) object->table=nullptr;
+}
+Object::~Object() {
+    if (table) table->remove(this);
+}
+
 Context::Context() {
     objectProto = make();
     functionProto = builtin("function.empty");
@@ -248,7 +295,11 @@ Context::Context() {
 }
 Context::~Context() {
     // A context exclusively owns its graph, including cyclic project modules.
-    for (auto &w : allocated) if (auto v=w.lock()) v->edges([](V &edge){ edge = {}; });
+    while (!objects.live.empty()) {
+        auto v=ObjectRef::pin(objects.live.back());
+        objects.remove(v.get());
+        v->edges([](V &edge){ edge = {}; });
+    }
 }
 void Context::begin(unsigned budget) {
     if (depth) return;
@@ -256,32 +307,27 @@ void Context::begin(unsigned budget) {
     weakRoots.clear();
     ticks = 0;
     if (budget) limit = size_t(budget)*100;
-    if (allocated.size() < nextCollection) return;
-    // A weak registration outlives a short-lived value. Dropping expired
-    // registrations needs no graph traversal. Bound the delay for cycles
-    // even when the number of survivors stays flat across callbacks.
-    {
-        JUDAS_PROFILE_SCOPE("Compiled script expired registrations");
-        allocated.erase(std::remove_if(allocated.begin(), allocated.end(),
-            [](const auto &weak){ return weak.expired(); }), allocated.end());
-    }
-    if (allocated.size() >= cycleThreshold || ++sweeps >= 8) collect();
-    else nextCollection = allocated.size() + std::max<size_t>(2048,allocated.size()/2);
+    if (registrations < nextCollection) return;
+    // Preserve the bounded cycle-check cadence even in callbacks which
+    // create many transient values but leave the live count unchanged.
+    registrations=objects.live.size();
+    if (registrations>=cycleThreshold||++sweeps>=8) collect();
+    else nextCollection=registrations+std::max<size_t>(2048,registrations/2);
 }
 void Context::collect() {
     JUDAS_PROFILE_SCOPE("Compiled script cycle collection");
-    JUDAS_PROFILE_COUNTER("Compiled objects examined", allocated.size(), ProfileCounterMode::Sum);
-    // Any reference outside a graph edge roots its object. This covers engine
-    // callbacks held by AI, module bindings, active frames and instance slots.
-    std::vector<std::shared_ptr<Object>> live;
-    live.reserve(allocated.size());
-    for (auto &w : allocated) if (auto v=w.lock()) {
+    JUDAS_PROFILE_COUNTER("Compiled objects examined", objects.live.size(), ProfileCounterMode::Sum);
+    // Pin every object until all unreachable edges have been cleared.
+    // Outside references include engine callbacks, module bindings, active
+    // frames and instance slots. Do not count these temporary pins as roots.
+    std::vector<ObjectRef> live;
+    live.reserve(objects.live.size());
+    for (auto *v : objects.live) {
         v->internal = 0;
         v->marked = false;
-        live.push_back(std::move(v));
+        live.push_back(ObjectRef::pin(v));
     }
     JUDAS_PROFILE_COUNTER("Compiled objects still referenced", live.size(), ProfileCounterMode::Sum);
-    allocated.clear();
     for (auto &v : live) v->edges([](V &e){ if (e.ptr) ++e.ptr->internal; });
     if (std::any_of(live.begin(),live.end(),[](const auto &o){return bool(o->weak);})) {
         traceWeak(live);
@@ -296,26 +342,27 @@ void Context::collect() {
             o->edges([&](V &e){ if (e.ptr && !e.ptr->marked) work.push_back(e.ptr.get()); });
         }
     }
-    for (auto &v : live) {
-        if (v->marked) allocated.emplace_back(v);
-        else v->edges([](V &e){ e = {}; });
-    }
-    JUDAS_PROFILE_COUNTER("Compiled objects in unreachable cycles", live.size()-allocated.size(), ProfileCounterMode::Sum);
-    // Persistent worlds can already exceed the nursery size. Collect after
-    // new allocations, rather than traversing every live object per callback.
-    nextCollection = cycleThreshold = allocated.size() + std::max<size_t>(2048,allocated.size()/2);
+    const auto before=live.size();
+    for (auto &v:live) if (!v->marked) v->edges([](V &e){ e={}; });
+    live.clear();
+    registrations=objects.live.size();
+    JUDAS_PROFILE_COUNTER("Compiled objects in unreachable cycles", before-registrations, ProfileCounterMode::Sum);
+    nextCollection = cycleThreshold = registrations + std::max<size_t>(2048,registrations/2);
     sweeps = 0;
 }
 V Context::make(Kind k) {
-    if (allocated.size() >= 131072) {
+    if (registrations >= 131072) {
         collect();
-        if (allocated.size() >= 131072) throw Limit("compiled object allocation limit");
+        if (registrations >= 131072) throw Limit("compiled object allocation limit");
     }
     V v(Tag::Object);
-    v.ptr = std::make_shared<Object>();
+    v.ptr = ObjectRef::pin(new Object);
     v.ptr->kind = k;
     v.ptr->prototype = k == Kind::Array ? arrayProto : objectProto;
-    allocated.emplace_back(v.ptr);
+    v.ptr->entry=objects.live.size();
+    objects.live.push_back(v.ptr.get());
+    v.ptr->table=&objects;
+    ++registrations;
     return v;
 }
 V Context::array(List items) {

@@ -29,7 +29,7 @@ struct DebugActivation {
     int line, column;
     const DebugName *names = nullptr;
     const Value *locals = nullptr, *parent = nullptr;
-    std::shared_ptr<Object> scope;
+    ObjectRef scope;
     int lastStopLine = 0;
     bool explicitBreak = false;
 

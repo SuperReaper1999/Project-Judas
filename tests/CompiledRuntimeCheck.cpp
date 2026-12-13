@@ -122,7 +122,42 @@ size_t compare(const Module &module,const Names &names,bool surface,bool generat
 // observe by waiting a particular number of frames for collection.
 #define VERIFY(expr) require(bool(expr),#expr)
 void lifetime() {
-    std::weak_ptr<Object> escaped, abandoned;
+    WeakObject escaped, abandoned;
+    {
+        // Cascading destruction must not use one stack frame per owner.
+        Context c;
+        auto root=c.make();
+        WeakObject tail=root.ptr;
+        for (unsigned i=0;i<65536;++i) {
+            auto node=c.make();
+            node.ptr->parent=std::move(root);
+            root=std::move(node);
+        }
+        VERIFY(!tail.expired());
+        root={};
+        VERIFY(tail.expired());
+        c.collect();
+    }
+    {
+        // The engine can hold a value while the owning context tears down.
+        // An expired weak observer must not follow a recycled address.
+        Value survivor;
+        {
+            Context c;
+            survivor=c.make();
+            auto old=c.make();
+            escaped=survivor.ptr;
+            abandoned=old.ptr;
+            old={};
+            for (int i=0;i<8192;++i) c.make();
+            VERIFY(abandoned.expired()&&!abandoned.lock());
+            VERIFY(!escaped.expired()&&escaped.lock()==survivor.ptr);
+            c.collect();
+        }
+        VERIFY(escaped.lock()==survivor.ptr);
+        survivor={};
+        VERIFY(escaped.expired()&&!escaped.lock());
+    }
     {
         Context c;
         auto construct=[&](const std::string &s,List a=List{}){
@@ -153,7 +188,7 @@ void lifetime() {
         end.ptr->store("back",key);
         method(map,"set",{key,next});
         method(other,"set",{next,end});
-        std::weak_ptr<Object> ka=key.ptr,kb=next.ptr,kc=end.ptr;
+        WeakObject ka=key.ptr,kb=next.ptr,kc=end.ptr;
         end={};
         next={};
         c.collect();
@@ -221,7 +256,7 @@ void lifetime() {
             graph.ptr->items.push_back(item);
         }
         escaped=graph.ptr;
-        std::vector<std::weak_ptr<Object>> discarded;
+        std::vector<WeakObject> discarded;
         for(unsigned i=0;i<144000;++i) {
             auto cycle=c.make();
             cycle.ptr->parent=cycle;
