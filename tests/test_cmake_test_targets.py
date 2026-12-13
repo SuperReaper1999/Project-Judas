@@ -402,23 +402,25 @@ class SharedRuntimeSources(unittest.TestCase):
 
     def collect(self, source=None):
         source = source if source is not None else (ROOT / 'CMakeLists.txt').read_text(encoding='utf-8')
-        match = re.search(r'add_library\(judas_engine STATIC\s.*?\n\)', source, re.S)
+        match = re.search(r'^add_library\(judas_engine\s+STATIC\s+[^)]*\)', source, re.M)
         self.assertIsNotNone(match)
         boundary = source.index('if(EMSCRIPTEN)', match.end())
-        # Evaluate the actual common engine declaration with only these modules
-        # loaded. No compiler, SDL, network or cross toolchain is needed here.
-        includes = []
+        # CMake expands source lists at set() time. Replay the declarations
+        # and runtime includes in file order before the actual library call.
+        declarations = [(m.start(), m.group()) for m in re.finditer(
+            r'^set\(JUDAS_(?:ENGINE_CORE|SERVICE)_SOURCES\s+[^)]*\)', source[:match.start()], re.M)]
+        self.assertEqual(len(declarations), 2)
         for module in self.modules:
             statement = f'include(cmake/{module})'
             self.assertLess(source.index(statement), boundary,
                             module + ' registered after the mobile runtime split')
-            includes.append(f'include("{(ROOT / "cmake" / module).as_posix()}")')
+            declarations.append((source.index(statement), f'include("{(ROOT / "cmake" / module).as_posix()}")'))
         with tempfile.TemporaryDirectory(prefix='judas-common-runtime-') as folder:
             root = pathlib.Path(folder)
             trace = root / 'sources.txt'
             script = root / 'inspect.cmake'
             script.write_text('cmake_minimum_required(VERSION 3.20)\n' +
-                '\n'.join(includes) + '\n' +
+                '\n'.join(call for _, call in sorted(declarations)) + '\n' +
                 'function(add_library target kind)\n' +
                 f' file(WRITE "{trace.as_posix()}" "${{ARGN}}")\nendfunction()\n' +
                 match.group() + '\n', encoding='utf-8')
@@ -429,6 +431,7 @@ class SharedRuntimeSources(unittest.TestCase):
 
     def check_sources(self, source=None):
         sources = self.collect(source)
+        self.assertEqual(sources.count('src/ScriptSystem.cpp'), 1, 'missing/duplicated shared script service')
         # Authoring-only terrain sources are intentionally not mobile runtime.
         authoring = {'TerrainCook.cpp','TerrainGeneration.cpp','TerrainPreview.cpp'}
         runtime = [p for p in (ROOT/'src/terrain').glob('*.cpp') if p.name not in authoring]
