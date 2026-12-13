@@ -394,10 +394,12 @@ void Context::define(const V &obj, const std::string &key, V value, char mode, b
     auto *field=obj.ptr->own(key,restricted);
     if (!field) {
         if (!restricted&&!obj.ptr->extensible) fail("object is not extensible");
-        obj.ptr->store(key,{},visible,restricted);
-        field=obj.ptr->own(key,restricted);
-    } else if (!field->configurable) fail("cannot redefine property "+key);
-    if (mode=='v' || !field->accessor) *field={key,{}, {}, {},visible,restricted};
+        obj.ptr->properties.push_back({key,{}, {}, {},visible,restricted});
+        field=&obj.ptr->properties.back();
+    } else {
+        if (!field->configurable) fail("cannot redefine property "+key);
+        if (mode=='v'||!field->accessor) *field={key,{}, {}, {},visible,restricted};
+    }
     if (mode=='v') field->value=canonical(std::move(value));
     else {
         field->accessor=true;
@@ -508,8 +510,25 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
 }
 V Context::put(Write w) {
     const auto &v = w.ref.receiver;
-    auto k = keyOf(w.ref.key);
     auto value = canonical(std::move(w.value));
+    // An existing dense element has no setter or prototype dispatch.
+    // Keep sparse slots, descriptors, length changes and coercions on set().
+    if (!w.ref.restricted && w.ref.key.type==Tag::Number && v.ptr && !v.ptr->frozen) {
+        const double n=w.ref.key.number;
+        if (n>=0 && n<maxArray && n==std::trunc(n)) {
+            auto i=size_t(n);
+            if (v.kind(Kind::Array) && i<v.ptr->items.size() && v.ptr->items[i].type!=Tag::Hole) {
+                v.ptr->items[i]=value;
+                return value;
+            }
+            if (v.kind(Kind::Typed) && i<v.ptr->viewLength() && value.type==Tag::Number) {
+                v.ptr->write(i,value);
+                return value;
+            }
+        }
+    }
+    std::string converted;
+    const auto &k=w.ref.key.type==Tag::String?w.ref.key.text:(converted=keyOf(w.ref.key));
     if (w.ref.restricted) {
         for (auto p=v.ptr; p; p=p->prototype.ptr) if (auto *field=p->own(k,true)) {
             if (callable(field->setter)) invoke(field->setter,v,{value});

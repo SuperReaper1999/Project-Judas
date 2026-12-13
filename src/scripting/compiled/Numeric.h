@@ -1,0 +1,153 @@
+#pragma once
+// Guards for closed numeric functions in the export emitter. No user code,
+// observable writes or allocations on the JS heap occur until commit.
+#include "ArrayGuards.h"
+#include <cstring>
+#include <limits>
+
+namespace JudasCompiled {
+struct NumericMiss {};
+
+inline bool intrinsicMath(const Context &c,std::string_view name) {
+    auto *math=c.global.ptr->own("Math");
+    if (!math||math->accessor||!math->value.kind(Kind::Plain)) return false;
+    const auto *field=math->value.ptr->own(std::string(name.substr(5)));
+    return field&&!field->accessor&&field->value.kind(Kind::Function)&&field->value.ptr->builtin==name;
+}
+
+// Keep the actual loop and call charges. If the budget would run out,
+// replay the ordinary emitted body so its prior writes and stop site survive.
+struct NumericBudget {
+    size_t left;
+    explicit NumericBudget(const Context &c) : left(c.limit-c.ticks) {}
+    void step() {
+        if (!left) throw NumericMiss{};
+        --left;
+    }
+    void commit(Context &c) const { c.ticks=c.limit-left; }
+};
+
+inline double numericValue(const Value &value) {
+    if (value.type!=Tag::Number) throw NumericMiss{};
+    return value.number;
+}
+inline const Value &numericField(const Value &value,const std::string &key) {
+    if (value.kind(Kind::Plain)) {
+        auto *p=value.ptr->own(key);
+        if (p&&!p->accessor) return p->value;
+    }
+    throw NumericMiss{};
+}
+inline double numericIndex(const Value &value,double i) {
+    if (!value.kind(Kind::Array)||!(i>=0&&i<value.ptr->items.size()&&i==std::trunc(i))) throw NumericMiss{};
+    return numericValue(value.ptr->items[size_t(i)]);
+}
+inline double numericIndex(std::initializer_list<double> items,double i) {
+    if (!(i>=0&&i<items.size()&&i==std::trunc(i))) throw NumericMiss{};
+    return items.begin()[size_t(i)];
+}
+
+inline double numericExtremum(double a,double b,bool maximum) {
+    if (std::isnan(b)||(maximum?b>a:b<a)||(b==0&&a==0&&std::signbit(b)!=maximum)) return b;
+    return a;
+}
+
+enum class NumericFold { hypot, min, max };
+// No speculative getter, iterator, constructor or callback invocation.
+// A custom map, hole, non-number or budget failure replays the original
+// chain once. The JS result array and closure do not escape this expression.
+template<class F> double numericMap(const Context &c,NumericBudget &budget,const Value &input,
+                                    NumericFold fold,F transform) {
+    if (c.depth+2>=Context::maxDepth||!intrinsicArraySpecies(c,input)||
+        input.ptr->own("map")||input.ptr->indexed||c.arrayProto.ptr->indexed||c.objectProto.ptr->indexed)
+        throw NumericMiss{};
+    auto *map=c.arrayProto.ptr->own("map");
+    auto *iterator=c.arrayProto.ptr->own(c.iteratorKey);
+    if (!map||map->accessor||!map->value.kind(Kind::Function)||map->value.ptr->builtin!="array.map"||
+        !iterator||iterator->accessor||!iterator->value.kind(Kind::Function)||
+        iterator->value.ptr->builtin!="iterate.values") throw NumericMiss{};
+    budget.step(); // map
+    budget.step(); // species
+    double result=fold==NumericFold::hypot?0.:fold==NumericFold::max?-INFINITY:INFINITY;
+    auto &items=input.ptr->items;
+    for (size_t i=0;i<items.size();++i) {
+        budget.step(); // element
+        budget.step(); // callback
+        const double x=transform(numericValue(items[i]),double(i));
+        if (fold==NumericFold::hypot) result=i?std::hypot(result,x):std::abs(x);
+        else result=numericExtremum(result,x,fold==NumericFold::max);
+    }
+    budget.step(); // final Math call
+    return result;
+}
+
+class NumericBuffer {
+    Object *view=nullptr;
+    size_t count=0;
+    uint8_t *bytes=nullptr;
+    std::vector<uint8_t> staged;
+
+    size_t index(double i) const {
+        if (!(i>=0 && i<count && std::trunc(i)==i)) throw NumericMiss{};
+        return size_t(i);
+    }
+    template<class T> T load(size_t i) const {
+        T x;
+        std::memcpy(&x,bytes+i*sizeof(T),sizeof(T));
+        return x;
+    }
+    template<class T> void store(size_t i,T x) {
+        std::memcpy(bytes+i*sizeof(T),&x,sizeof(T));
+    }
+    bool standardLength() const {
+        for (auto *p=view;p;p=p->prototype.ptr.get()) {
+            if (p->kind==Kind::Proxy||(p!=view&&p->kind!=Kind::Plain)) return false;
+            if (auto *field=p->own("length"))
+                return field->accessor&&field->getter.kind(Kind::Function)&&
+                    field->getter.ptr->builtin=="typed.get length";
+        }
+        return false;
+    }
+public:
+    // A typed view can share a buffer with another argument, have a
+    // non-zero offset or acquire a custom length getter. Never invoke that
+    // getter speculatively. Aliases involving a write take the general path.
+    bool bind(const Value &input,bool write,bool length) {
+        if (!input.kind(Kind::Typed)) return false;
+        view=input.ptr.get();
+        if (view->element!=Element::Double&&view->element!=Element::Float&&view->element!=Element::I32)
+            return false;
+        auto &buffer=*view->backing.ptr;
+        if (buffer.shared||view->invalidView()||(length&&!standardLength())) return false;
+        count=view->viewLength();
+        if (count) bytes=buffer.bytes.data()+view->offset;
+        if (write) {
+            const size_t n=count*view->width();
+            if (buffer.immutable||view->frozen||n>65536) return false;
+            if (n) staged.assign(bytes,bytes+n);
+            bytes=staged.data();
+        }
+        return true;
+    }
+    bool aliases(const NumericBuffer &other) const {
+        return view->backing.ptr==other.view->backing.ptr;
+    }
+    double length() const { return double(count); }
+    double read(double key) const {
+        const size_t i=index(key);
+        if (view->element==Element::Double) return load<double>(i);
+        if (view->element==Element::Float) return load<float>(i);
+        return load<int32_t>(i);
+    }
+    void write(double key,double x) {
+        const size_t i=index(key);
+        if (view->element==Element::Double) store(i,x);
+        else if (view->element==Element::Float) store(i,float(x));
+        else store(i,uint32(x));
+    }
+    void commit() const {
+        if (!staged.empty())
+            std::memcpy(view->backing.ptr->bytes.data()+view->offset,staged.data(),staged.size());
+    }
+};
+} // namespace JudasCompiled

@@ -15,6 +15,15 @@ assert.ok(files.length);
 const {source,modules}=compileExamples(files);
 assert.equal(files.length,modules.length);
 assert.doesNotMatch(source,/DebugActivation|debug\.point\(|scripting\/compiled\/Debug\.h|debug\.raised\(/);
+// A guard miss must always have an ordinary compiled body to execute.
+const numericFile=path.join(folder,'numeric.js');
+const numerical=compileExamples([numericFile]).source;
+assert.match(numerical,/NumericBuffer n0;/);
+assert.match(numerical,/numericMap\(c,budget,/);
+assert.match(numerical,/n1\.commit\(\)/);
+assert.match(numerical,/c\.mathCall\(/);
+const [debugNumerical]=compilePlay([{id:'7'.repeat(32),path:'numeric.js',source:fs.readFileSync(numericFile,'utf8')}]);
+assert.doesNotMatch(debugNumerical,/NumericBudget/);
 const [debugModule]=compilePlay([{id:'1'.repeat(32),path:'game.js',source:
     'export function test(x){const y=x+1;\n debugger; return y;}'}]);
 assert.match(debugModule,/DebugActivation debug\(c,"game.js","test"/);

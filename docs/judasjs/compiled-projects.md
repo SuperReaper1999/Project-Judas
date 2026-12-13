@@ -140,8 +140,21 @@ and a closed module table. A serialized build step compiles the game unit and
 links a separate player against the engine, the compiled JudasJS library and
 the same C++ service implementations as the ordinary player. The generated
 player contains neither an evaluator nor the QuickJS archive. It does keep
-dynamic values, method lookup, closures and managed object lifetimes. Expect
-different costs from the earlier [numeric fast paths](native-export.md).
+dynamic values, method lookup, closures and managed object lifetimes.
+
+Linux Export automatically specialises closed numeric functions, including
+counted loops over numbers and Int32Array, Float32Array or Float64Array
+views. An immediate numeric array mapping spread into Math.min, Math.max or
+Math.hypot can run without materialising a callback or an intermediate array.
+These optimisations require no annotations or [migration bridge](native-export.md).
+
+The compiler retains the general C++ implementation. For example, a custom
+getter, a changed Math method or overlapping writable views can select that
+implementation. The numeric path stages the bytes of each writable view
+(up to 64 KiB) until the calculation completes. An unexpected index or an
+exhausted instruction budget discards the staged result and runs the general
+code once with the original inputs. This preserves the order of writes and
+errors. Source-host Play uses the general implementation for stepping.
 
 The project registry is the unit of compilation. A script outside the starting
 scene still needs to compile. Only imported or attached modules initialize at

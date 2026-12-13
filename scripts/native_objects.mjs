@@ -8,6 +8,7 @@ import {debugSites} from './native_debug.mjs';
 import {controlFlow} from './native_statements.mjs';
 import {linkProject} from './native_modules.mjs';
 import {patterns} from './native_patterns.mjs';
+import {numericBody,numericSpread} from './native_numeric.mjs';
 import {suspendable,sourcePosition,resumeBlock} from './native_generators.mjs';
 import {loadTypeScript} from './typescript_tooling.mjs';
 
@@ -332,6 +333,8 @@ function emitModule(record,prefix) {
             }
             if (numeric) return 'c.mathCall({'+target+','+actual+'})';
             const call='c.'+(construct?'create':'call')+'({'+target+','+actual+'})';
+            if (!construct&&!record.debug&&!record.eager)
+                return numericSpread(ts,n,env,depth,site,call);
             return call;
         }
         function binary(n) {
@@ -475,6 +478,10 @@ function emitModule(record,prefix) {
             });
             if (ts.isObjectLiteralExpression(n)) {
                 const obj=temp(), operations=[obj+'=c.make()'];
+                // The literal is fresh. Reserve fields before evaluating keys
+                // or values so small records don't relocate earlier entries.
+                if (n.properties.length>1)
+                    operations.push(obj+'.ptr->properties.reserve('+n.properties.length+')');
                 let prototype=false;
                 for (const p of n.properties) {
                     if (ts.isSpreadAssignment(p)) { operations.push('c.spread('+obj+','+expr(p.expression)+')');continue; }
@@ -792,7 +799,8 @@ function emitModule(record,prefix) {
         // may itself close over its parent without capturing its own locals.
         const stack=!top&&!opts.initialize&&!node.asteriskToken&&count<=24&&!ts.forEachChild(node,captures);
         const frame=stack?'LocalFrame<'+count+'> frame{parent}':'auto frame=c.scope(parent,'+count+')';
-        parts.push('static V '+id+params+' {\n[[maybe_unused]] '+frame+';\n'+
+        const numeric=top||record.debug||record.eager||opts.initialize?'':numericBody(ts,node,outer);
+        parts.push('static V '+id+params+' {\n'+numeric+'[[maybe_unused]] '+frame+';\n'+
             temps.join('\n')+'\nc.at('+location(node.getStart())+');\n'+(top?body:instrument(body))+'}');
         return id;
     }
@@ -881,7 +889,7 @@ function emitProject(registry) {
         entries.push(moduleEntry(rec,code));
         modules.push({path:rec.path,kind:rec.cls?'class':'module',status:'supported',profile:'objects'});
     }
-    const source=preamble+fragments.join('\n')+'\nconst std::vector<Module> &projectModules(){\n'+
+    const source='#include "scripting/compiled/Numeric.h"\n'+preamble+fragments.join('\n')+'\nconst std::vector<Module> &projectModules(){\n'+
         'static const std::vector<Module> all={\n'+entries.join(',\n')+'\n};\nreturn all;\n}\n}\n';
     return {source,modules};
 }

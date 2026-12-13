@@ -1,4 +1,4 @@
-#include "Values.h"
+#include "ArrayGuards.h"
 #include "Proxy.h"
 #include <algorithm>
 #include <limits>
@@ -21,19 +21,6 @@ bool present(const List &items,size_t i) {
 void room(size_t n) {
     if (n>Context::maxArray) throw Limit("array size limit");
 }
-// A direct array may still have an overridden constructor or species
-// getter. Skip exactly the intrinsic identity getter and charge its step.
-bool defaultSpecies(Context &c,const V &source) {
-    if (!source.kind(Kind::Array)||source.ptr->prototype.ptr!=c.arrayProto.ptr||
-        source.ptr->own("constructor")||c.depth>=Context::maxDepth) return false;
-    const auto *ctor=c.arrayProto.ptr->own("constructor");
-    if (!ctor||ctor->accessor||!ctor->value.kind(Kind::Function)||ctor->value.ptr->builtin!="Array") return false;
-    const auto *species=ctor->value.ptr->own(c.speciesKey);
-    if (!species||!species->accessor||!species->getter.kind(Kind::Function)||
-        species->getter.ptr->builtin!="collection.species") return false;
-    c.step();
-    return true;
-}
 // Species lookup can execute script even when it ultimately chooses Array.
 // Keep the compact vector for ordinary output. On a custom result define
 // each property immediately, so traps observe writes between callbacks.
@@ -43,7 +30,8 @@ struct ArrayOutput {
     List data;
     size_t count=0;
     ArrayOutput(Context &c,const V &source,size_t initial=0):c(c) {
-        if (!defaultSpecies(c,source)&&isArray(source)) {
+        if (intrinsicArraySpecies(c,source)) c.step();
+        else if (isArray(source)) {
             auto ctor=c.get({source,V("constructor")});
             if (ctor.ptr) {
                 ctor=c.get({ctor,V(c.speciesKey)});

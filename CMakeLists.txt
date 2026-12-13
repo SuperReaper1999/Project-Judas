@@ -545,7 +545,7 @@ set(JUDAS_COMPILED_VALUE_SOURCES
 )
 set(JUDAS_OBJECT_COMPILER_SOURCES
     scripts/native_objects.mjs scripts/native_statements.mjs scripts/native_patterns.mjs scripts/native_debug.mjs
-    scripts/native_modules.mjs scripts/native_generators.mjs scripts/typescript_tooling.mjs
+    scripts/native_modules.mjs scripts/native_generators.mjs scripts/native_numeric.mjs scripts/typescript_tooling.mjs
 )
 # Desktop launchers may have a shorter PATH than the configuring shell.
 # Use the same node for generated engine code, Play and subsequent exports.
