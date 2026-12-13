@@ -11,7 +11,7 @@ struct NumericMiss {};
 inline bool intrinsicMath(const Context &c,std::string_view name) {
     auto *math=c.global.ptr->own("Math");
     if (!math||math->accessor||!math->value.kind(Kind::Plain)) return false;
-    const auto *field=math->value.ptr->own(std::string(name.substr(5)));
+    const auto *field=math->value.ptr->own(name.substr(5));
     return field&&!field->accessor&&field->value.kind(Kind::Function)&&field->value.ptr->builtin==name;
 }
 
@@ -31,7 +31,7 @@ inline double numericValue(const Value &value) {
     if (value.type!=Tag::Number) throw NumericMiss{};
     return value.number;
 }
-inline const Value &numericField(const Value &value,const std::string &key) {
+inline const Value &numericField(const Value &value,std::string_view key) {
     if (value.kind(Kind::Plain)) {
         auto *p=value.ptr->own(key);
         if (p&&!p->accessor) return p->value;

@@ -117,3 +117,53 @@ export function changingStores() {
     try {locked.x=4;} catch(error){log.push(error.name);}
     return [first,second,third,changed,update,a.x,a.y,String(before),String(big.x),log,frozen.x,locked.x];
 }
+
+export function wideProperties() {
+    const proto={missing:"parent", get name(){return this.n;}};
+    const o=Object.create(proto), symbol=Symbol("hidden");
+    const read=v=>[v.name,v.missing,v.n,v[symbol],v.key15,v.key73,v.key300];
+    o.n=6;
+    const log=[read(o)];
+    for (let i=0;i<155;i++) o["key"+i]=i;
+    o[symbol]=64;
+    o.name2="tail";
+    log.push(read(o));
+    for (let i=0;i<155;i+=3) delete o["key"+i];
+    delete o.n;
+    Object.defineProperty(o,"n",{value:15,configurable:true});
+    Object.defineProperty(o,"key73",{get(){return this.n+1;},configurable:true});
+    o.missing=24;
+    log.push(read(o));
+    delete o.missing;
+    delete o[symbol];
+    o.key300=777;
+    log.push(read(o),Object.keys(o).slice(-6));
+    const proxy=new Proxy(o,{get(t,k,r){return k==="missing"?"trap":Reflect.get(t,k,r);}});
+    log.push(read(proxy),read(o));
+    const array=[];
+    for(let i=0;i<40;i++)Object.defineProperty(array,3*i,{value:i,configurable:true});
+    for(let i=0;i<40;i+=2)delete array[3*i];
+    log.push(Object.getOwnPropertyNames(array),array[57],array[60]);
+    return log;
+}
+
+export function forwardArguments() {
+    function show(a,b) {return [arguments.length,a,b,arguments[2]];}
+    function pass(a,...rest) {return show(a,...rest);}
+    const o={id:6,relay(...rest){return this.fn(...rest);},fn(n){return this.id+n;}};
+    const log=[pass(),pass(2),pass(2,3,4),o.relay(7)];
+    const original=Object.getOwnPropertyDescriptor(Array.prototype,Symbol.iterator);
+    let reads=0;
+    try {
+        Object.defineProperty(Array.prototype,Symbol.iterator,{
+            configurable:true,
+            get(){reads++;return function*(){yield 62;yield this[0];};}
+        });
+        log.push(pass(4,8),o.relay(1));
+    } finally {Object.defineProperty(Array.prototype,Symbol.iterator,original);}
+    Object.defineProperty(o,"fn",{get(){reads++;return function(x){return this.id-x;};}});
+    log.push(o.relay(2));
+    const proxy=new Proxy(o,{get(t,k,r){if(k==="fn")reads++;return Reflect.get(t,k,r);}});
+    log.push(proxy.relay(9));
+    return [log,reads];
+}

@@ -319,6 +319,41 @@ function emitModule(record,prefix) {
         const referenceType=n=>superAccess(n)?'SuperRef':namedAccess(n)?'NamedRef':'Ref';
         const store=(n,handle,value)=>superAccess(n)||namedAccess(n)?
             handle+'.write(c,'+value+')':'c.put({'+handle+','+value+'})';
+        // A rest array used only to forward the original arguments need
+        // not exist if neither lookup nor spreading can run authored code.
+        // Keep the complete body for short calls, getters, proxies, custom
+        // iterators and Play's inspectable local bindings.
+        function forwardRest() {
+            if (record.debug||node.asteriskToken||!node.body||ts.isConstructorDeclaration(node)) return '';
+            const params=node.parameters;
+            if (params.some(p=>!ts.isIdentifier(p.name)||p.initializer)) return '';
+            const count=params.length-1, rest=params[count].name.text;
+            const items=ts.isBlock(node.body)?node.body.statements:null;
+            if (items&&(items.length!==1||!ts.isReturnStatement(items[0]))) return '';
+            const call=items?items[0].expression:node.body;
+            if (!call||!ts.isCallExpression(call)||ts.isOptionalChain(call)||call.arguments.length!==params.length) return '';
+            for (let i=0;i<=count;i++) {
+                let arg=call.arguments[i];
+                if (i===count) {
+                    if (!ts.isSpreadElement(arg)) return '';
+                    arg=arg.expression;
+                }
+                if (!ts.isIdentifier(arg)||arg.text!==params[i].name.text) return '';
+            }
+            const e=call.expression, simple=n=>ts.isIdentifier(n)&&n.text!==rest&&local.has(n.text)&&!local.get(n.text).expr;
+            const site=location(call.arguments.pos,call.getSourceFile());
+            let dispatch;
+            if (simple(e)) {
+                dispatch='const auto &fn='+lookup(e)+';\nif (callable(fn)) { c.at('+site+');return c.invoke(fn,{},args); }';
+            } else if (ts.isPropertyAccessExpression(e)&&ts.isIdentifier(e.name)&&!ts.isOptionalChain(e)&&
+                (simple(e.expression)||e.expression.kind===K.ThisKeyword||
+                (ts.isIdentifier(e.expression)&&e.expression.text==='globalThis'&&!local.has('globalThis')))) {
+                dispatch='const auto &owner='+expr(e.expression)+';\n'+
+                    'if (owner.kind(Kind::Plain)) {\nconst auto *p=owner.ptr->own('+string(e.name.text)+');\n'+
+                    'if (p&&!p->accessor&&callable(p->value)) { c.at('+site+');return c.invoke(p->value,owner,args); }\n}';
+            } else return '';
+            return 'if (c.canForward(args,'+count+')) {\n'+dispatch+'\n}\n';
+        }
         function invoke(n,construct) {
             const site=location(construct?n.expression.getStart():n.arguments.pos,n.getSourceFile());
             const e=n.expression;
@@ -772,7 +807,10 @@ function emitModule(record,prefix) {
             for (const p of node.parameters??[]) for (const key of bindingNames(p.name)) body+=lexical(p,key);
             for (const [i,p] of (node.parameters??[]).entries()) {
                 let arg='arg(args,'+i+')';
-                if (p.dotDotDotToken) arg='c.array(List(args.begin()+std::min<size_t>('+i+',args.size()),args.end()))';
+                if (p.dotDotDotToken) {
+                    body+=forwardRest();
+                    arg='c.array(List(args.begin()+std::min<size_t>('+i+',args.size()),args.end()))';
+                }
                 if (p.initializer) arg='('+arg+'.none()?'+expr(p.initializer)+':'+arg+')';
                 body+=bind(p.name,arg);
             }

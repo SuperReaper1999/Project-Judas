@@ -71,6 +71,28 @@ struct Property {
     bool visible = true, restricted = false;
     bool writable = true, configurable = true, accessor = false;
 };
+// The vector defines enumeration order and descriptor storage. Wider
+// objects also get a derived, open-addressed index for own-property tests.
+// An empty bucket proves a miss on this object only, never on its prototype.
+class Properties {
+    std::vector<Property> fields;
+    std::vector<size_t> buckets;
+    void index(size_t offset);
+    void rebuild(size_t capacity);
+public:
+    Property *find(std::string_view key,bool restricted);
+    void push_back(Property field);
+    void erase(std::vector<Property>::iterator i);
+    void reserve(size_t size) { fields.reserve(size); }
+    bool empty() const { return fields.empty(); }
+    size_t size() const { return fields.size(); }
+    Property &back() { return fields.back(); }
+    Property &operator[](size_t i) { return fields[i]; }
+    auto begin() { return fields.begin(); }
+    auto end() { return fields.end(); }
+    auto begin() const { return fields.begin(); }
+    auto end() const { return fields.end(); }
+};
 struct WeakEntry {
     static constexpr size_t none=size_t(-1);
     WeakObject object;
@@ -99,7 +121,7 @@ private:
 public:
     Kind kind = Kind::Plain;
     Value prototype, parent;
-    std::vector<Property> properties;
+    Properties properties;
     List items;
     // Live collection iterators adjust their cursor on deletion. Weak
     // references avoid retaining expired loops on long-lived maps.
@@ -129,7 +151,9 @@ public:
     bool frozen = false, marked = false, proxyCallable = false;
     bool extensible = true, sealed = false, lengthWritable = true, indexed = false;
     size_t internal = 0;
-    Property *own(const std::string &key, bool restricted = false);
+    Property *own(std::string_view key,bool restricted=false) {
+        return properties.find(key,restricted);
+    }
     void store(const std::string &key, Value value, bool visible = true, bool restricted = false);
     template <class F> void edges(F visit,bool conditional=true) {
         visit(prototype);
@@ -284,6 +308,7 @@ struct Context {
                    size_t arity = 0, Flavor flavor = Flavor::Internal);
     Value arguments(const List &args);
     List arrayLike(const Value &v);
+    bool canForward(const List &args,size_t prefix) const;
     Value builtin(const std::string &name);
     Value klass(Code code, const Value &scope, const Value &base, const std::string &name,size_t arity);
     void define(const Value &obj, const std::string &key, Value value, char mode = 'v',

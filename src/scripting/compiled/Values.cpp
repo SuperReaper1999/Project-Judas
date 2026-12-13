@@ -230,8 +230,41 @@ V Context::binary(Op op, Pair p) {
     default: throw Limit("invalid generated operation");
     }
 }
-Property *Object::own(const std::string &key, bool restricted) {
-    for (auto &p : properties) if (p.restricted == restricted && p.key == key) return &p;
+void Properties::index(size_t offset) {
+    const auto mask=buckets.size()-1;
+    auto bucket=std::hash<std::string_view>{}(fields[offset].key)&mask;
+    while (buckets[bucket]) bucket=(bucket+1)&mask;
+    buckets[bucket]=offset+1;
+}
+void Properties::rebuild(size_t capacity) {
+    buckets.assign(capacity,0);
+    for (size_t i=0;i<fields.size();++i) index(i);
+}
+void Properties::push_back(Property field) {
+    // Grow before changing the list so an allocation failure cannot leave
+    // a field unreachable through the index. Keep small vectors unindexed.
+    if (buckets.empty()) {
+        if (fields.size()>=12) rebuild(32);
+    } else if (fields.size()>=buckets.size()/2) rebuild(buckets.size()*2);
+    fields.push_back(std::move(field));
+    if (!buckets.empty()) index(fields.size()-1);
+}
+void Properties::erase(std::vector<Property>::iterator i) {
+    fields.erase(i);
+    if (!buckets.empty()) rebuild(buckets.size());
+}
+Property *Properties::find(std::string_view key,bool restricted) {
+    if (buckets.empty()) {
+        for (auto &p:fields) if (p.restricted==restricted&&p.key==key) return &p;
+    } else {
+        const auto mask=buckets.size()-1;
+        auto bucket=std::hash<std::string_view>{}(key)&mask;
+        while (const auto offset=buckets[bucket]) {
+            auto &p=fields[offset-1];
+            if (p.restricted==restricted&&p.key==key) return &p;
+            bucket=(bucket+1)&mask;
+        }
+    }
     return nullptr;
 }
 void Object::store(const std::string &key, V value, bool visible, bool restricted) {
@@ -318,34 +351,43 @@ void Context::begin(unsigned budget) {
 void Context::collect() {
     JUDAS_PROFILE_SCOPE("Compiled script cycle collection");
     JUDAS_PROFILE_COUNTER("Compiled objects examined", objects.live.size(), ProfileCounterMode::Sum);
-    // Pin every object until all unreachable edges have been cleared.
-    // Outside references include engine callbacks, module bindings, active
-    // frames and instance slots. Do not count these temporary pins as roots.
-    std::vector<ObjectRef> live;
-    live.reserve(objects.live.size());
-    for (auto *v : objects.live) {
-        v->internal = 0;
-        v->marked = false;
-        live.push_back(ObjectRef::pin(v));
+    const auto before=objects.live.size();
+    JUDAS_PROFILE_COUNTER("Compiled objects still referenced", before, ProfileCounterMode::Sum);
+    bool weak=false;
+    for (auto *o:objects.live) {
+        o->internal=0;
+        o->marked=false;
+        weak|=bool(o->weak);
     }
-    JUDAS_PROFILE_COUNTER("Compiled objects still referenced", live.size(), ProfileCounterMode::Sum);
-    for (auto &v : live) v->edges([](V &e){ if (e.ptr) ++e.ptr->internal; });
-    if (std::any_of(live.begin(),live.end(),[](const auto &o){return bool(o->weak);})) {
-        traceWeak(live);
+    for (auto *o:objects.live)
+        o->edges([](const V &e){ if (auto *target=e.ptr.get()) ++target->internal; });
+    // Counting and ordinary marking never remove a reference. Pin only
+    // the unreachable objects immediately before severing any edges.
+    std::vector<ObjectRef> pinned;
+    if (weak) {
+        // Weak tracing can erase entries while visiting the live graph.
+        // Its external-root test discounts one pin on every object.
+        pinned.reserve(before);
+        for (auto *o:objects.live) pinned.push_back(ObjectRef::pin(o));
+        traceWeak(pinned);
     } else {
         std::vector<Object*> work;
-        for (auto &v : live) if (size_t(v.use_count()) > 1+v->internal) work.push_back(v.get());
-        while (!work.empty()) {
-            auto *o = work.back();
-            work.pop_back();
-            if (o->marked) continue;
-            o->marked = true;
-            o->edges([&](V &e){ if (e.ptr && !e.ptr->marked) work.push_back(e.ptr.get()); });
+        work.reserve(before);
+        const auto mark=[&](Object *o) {
+            if (!o||o->marked) return;
+            o->marked=true;
+            work.push_back(o);
+        };
+        for (auto *o:objects.live) if (o->owners.strong>o->internal) mark(o);
+        for (size_t i=0;i<work.size()&&work.size()<before;++i)
+            work[i]->edges([&](const V &e){ mark(e.ptr.get()); });
+        if (work.size()<before) {
+            pinned.reserve(before-work.size());
+            for (auto *o:objects.live) if (!o->marked) pinned.push_back(ObjectRef::pin(o));
         }
     }
-    const auto before=live.size();
-    for (auto &v:live) if (!v->marked) v->edges([](V &e){ e={}; });
-    live.clear();
+    for (auto &o:pinned) if (!o->marked) o->edges([](V &e){ e={}; });
+    pinned.clear();
     registrations=objects.live.size();
     JUDAS_PROFILE_COUNTER("Compiled objects in unreachable cycles", before-registrations, ProfileCounterMode::Sum);
     nextCollection = cycleThreshold = registrations + std::max<size_t>(2048,registrations/2);
@@ -465,12 +507,10 @@ Property *namedField(Context &c,Object &object,std::string_view key,unsigned sit
     auto &fields=object.properties;
     if (fields.empty()) return nullptr;
     auto &hint=c.fieldHints[(site+fields.size()*37)%c.fieldHints.size()];
-    const auto matches=[&](const Property &field){return !field.restricted&&field.key==key;};
-    if (hint<fields.size()&&matches(fields[hint])) return &fields[hint];
-    auto found=std::find_if(fields.begin(),fields.end(),matches);
-    if (found==fields.end()) return nullptr;
-    hint=static_cast<uint16_t>(found-fields.begin());
-    return &*found;
+    if (hint<fields.size()&&!fields[hint].restricted&&fields[hint].key==key) return &fields[hint];
+    auto *found=object.own(key);
+    if (found) hint=static_cast<uint16_t>(found-&fields[0]);
+    return found;
 }
 }
 V Context::readNamed(const V &receiver,std::string_view key,unsigned site,bool safe) {
@@ -888,6 +928,13 @@ List Context::values(const V &v) {
         result.push_back(item);
     }
     return result;
+}
+bool Context::canForward(const List &args,size_t prefix) const {
+    if (args.size()<prefix||args.size()>maxArray||arrayProto.ptr->indexed||objectProto.ptr->indexed)
+        return false;
+    const auto *method=arrayProto.ptr->own(iteratorKey);
+    return method&&!method->accessor&&method->value.kind(Kind::Function)&&
+           method->value.ptr->builtin=="iterate.values";
 }
 void Context::append(List &out, const V &iterable) {
     // The reference spread instruction first checks for the default array
