@@ -191,7 +191,7 @@ struct Context {
     void *host = nullptr;
     using Native = Value (*)(Context *, Value, int, Value *);
     Native native = nullptr;
-    Value global, objectProto, arrayProto, functionProto, error;
+    Value global, standard, objectProto, arrayProto, functionProto, error;
     std::map<std::string, Value> modules;
     std::vector<std::string> atoms{""};
     std::map<std::string, uint32_t> atomIds;

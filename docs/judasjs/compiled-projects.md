@@ -122,6 +122,15 @@ These algorithms are written in [JudasJS](../../src/scripting/compiled/StandardL
 and compiled to C++ with the gameplay emitter at engine build time.
 Exported games require no JavaScript evaluator for this library.
 
+Declare a synchronous resource with `using item = open()`. Its
+`[Symbol.dispose]()` method runs on leaving the block, including on an
+early return or exception. A `for (using item of items)` loop disposes
+each item before advancing. Put a block around a resource declared in a
+`switch` case. Use `DisposableStack` for a dynamic set of resources or to
+transfer ownership with `move()`. Cleanup is in reverse order. A failure
+during cleanup is combined with a pending failure in a `SuppressedError`.
+`await using` requires asynchronous execution and is rejected.
+
 Errors support subclassing, an optional cause, `AggregateError`,
 `SuppressedError` and `DOMException`. `Error.isError` distinguishes an actual
 error from an object which inherited its prototype. Native stack information

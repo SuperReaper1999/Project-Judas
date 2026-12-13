@@ -67,7 +67,8 @@ export function suspendable(ts,node,check) {
         return {line:loc.line+entry.originalLine,character:Math.max(0,entry.originalColumn+
             (entry.originalLine?0:loc.character-line.length))};
     });
-    const supported=['__generator','__values','__read','__spreadArray','__rest','__assign'];
+    const supported=['__generator','__values','__read','__spreadArray','__rest','__assign',
+        '__addDisposableResource','__disposeResources'];
     const helpers=new Map();
     let block;
     for (const decl of file.statements) {

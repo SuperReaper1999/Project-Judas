@@ -2,7 +2,7 @@
 // An abrupt completion which crosses a finally or targets a named statement
 // needs to unwind to its destination, including cleanup in nested handlers.
 export function controlFlow({ts,check,name,expr,scoped,iteration,prepare,statements,statement,
-                            variables,bind,finish,markFinally,returnsThroughFinally,top}) {
+                            variables,bind,using,managed,acquire,finish,markFinally,returnsThroughFinally,top}) {
     const jumps=new Map();
     function branch(s) {
         const again=ts.isContinueStatement(s);
@@ -66,17 +66,22 @@ export function controlFlow({ts,check,name,expr,scoped,iteration,prepare,stateme
         // iterable is being evaluated. Iterations get separate bindings.
         const [before,sequence]=scoped(()=>[declaration?variables(list,true):'',expr(s.expression)]);
         const source=ts.isForInStatement(s)?'c.enumerate('+sequence+')':sequence;
-        const body=iteration(s.statement,()=>{
+        const resource=declaration&&using(list);
+        const body=iteration(s.statement,()=>managed(resource,()=>{
             const init=declaration?variables(list,true):'';
             const target=declaration?list.declarations[0].name:list;
-            return init+bind(target,item,declaration)+statement(s.statement);
-        });
+            return init+bind(target,resource?acquire(list,item):item,declaration)+statement(s.statement);
+        }));
         return '{'+before+'V '+item+'; auto '+cursor+'=c.iterator('+source+');\n'+
             'IteratorScope '+name()+'{c,'+cursor+'};\n'+
             'while (c.advance('+cursor+','+item+')) { c.step();\n'+destination(s,body,true)+'}}\n';
     }
 
     function counted(s) {
+        const resource=s.initializer&&ts.isVariableDeclarationList(s.initializer)&&using(s.initializer);
+        return managed(resource,()=>countedBody(s));
+    }
+    function countedBody(s) {
         return '{\n'+iteration(s,fresh=>{
             const init=s.initializer;
             let out='';

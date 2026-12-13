@@ -14,7 +14,7 @@ const ts=loadTypeScript(), K=ts.SyntaxKind;
 const root=fileURLToPath(new URL('../',import.meta.url));
 const read=p=>fs.readFileSync(p,'utf8');
 const api=new Set(JSON.parse(read(path.join(root,'docs/judasjs/api-inventory.json'))).symbols.map(x=>x.symbol));
-const globals=new Set(['AggregateError','SuppressedError','DOMException','Iterator','WeakMap','WeakSet','WeakRef','RegExp','encodeURI','decodeURI','encodeURIComponent','decodeURIComponent','Symbol','parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
+const globals=new Set(['DisposableStack','AggregateError','SuppressedError','DOMException','Iterator','WeakMap','WeakSet','WeakRef','RegExp','encodeURI','decodeURI','encodeURIComponent','decodeURIComponent','Symbol','parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
     'SyntaxError','EvalError','URIError','InternalError','Function','Reflect',
     'TypeError','Int32Array','Set','Map','BigInt','console','Float64Array','Float32Array','BigInt64Array',
     'BigUint64Array','Uint8ClampedArray','Int8Array','Uint8Array','Int16Array','Uint16Array','Uint32Array','ArrayBuffer','DataView']);
@@ -421,7 +421,25 @@ function emitModule(record,prefix) {
         }
 
         const {bind,assign}=patterns({ts,check,temp,lookup,expr,property,ref});
-        const blockScoped=list=>list.flags&(ts.NodeFlags.Const|ts.NodeFlags.Let);
+        const blockScoped=list=>list.flags&ts.NodeFlags.BlockScoped;
+        const using=list=>!!(list?.flags&ts.NodeFlags.Using);
+        let resources;
+        // One stack per lexical scope, including a fresh stack per for-of
+        // iteration. C++ scope exit handles local return/break/continue.
+        function managed(active,render) {
+            if (!active) return render();
+            const stack=name(),previous=resources;
+            resources=stack;
+            const body=render();
+            resources=previous;
+            return '{\nResourceScope '+stack+'{c};\ntry {\n'+body+
+                '} catch (const Limit &) { throw; } catch (const Fault &failed) {\n'+
+                stack+'.close(&failed); throw;\n} catch (...) { '+stack+'.close(); throw; }\n}\n';
+        }
+        function acquire(site,value) {
+            check(site,resources,'using declaration requires a lexical block');
+            return resources+'.acquire('+value+')';
+        }
         function hoistVars(tree) {
             // Each var belongs to the nearest function, even inside a nested
             // block or loop. A repeated declaration does not reset its value.
@@ -440,15 +458,30 @@ function emitModule(record,prefix) {
             return lookup(n,key,false,true)+'=V(Tag::Uninitialized);\n';
         }
         function variables(list,predeclare=false) {
+            const resource=using(list);
+            if (resource) {
+                check(list,(list.flags&ts.NodeFlags.AwaitUsing)!==ts.NodeFlags.AwaitUsing,
+                    'asynchronous disposal is unsupported');
+                if (ts.isVariableStatement(list.parent)) {
+                    const parent=list.parent.parent;
+                    check(list,ts.isBlock(parent)||ts.isSourceFile(parent)||ts.isModuleBlock(parent),
+                        'wrap using in a lexical block');
+                }
+                check(list,!ts.isForInStatement(list.parent),'using is invalid in for-in');
+            }
             let out='';
             for (const item of list.declarations) {
+                if (resource) {
+                    check(item,ts.isIdentifier(item.name),'using requires an identifier');
+                    check(item,item.initializer||ts.isForOfStatement(list.parent),'missing using initializer');
+                }
                 if (predeclare) {
                     if (blockScoped(list)) for (const key of bindingNames(item.name))
-                        out+=lexical(item,key,!!(list.flags&ts.NodeFlags.Const));
+                        out+=lexical(item,key,resource||!!(list.flags&ts.NodeFlags.Const));
                 } else {
                     check(item,item.initializer||!(list.flags&ts.NodeFlags.Const),'missing const initializer');
                     if (item.initializer||blockScoped(list))
-                        out+=bind(item.name,item.initializer?expr(item.initializer):'V{}');
+                        out+=bind(item.name,resource?acquire(item,expr(item.initializer)):item.initializer?expr(item.initializer):'V{}');
                 }
             }
             return out;
@@ -532,6 +565,10 @@ function emitModule(record,prefix) {
             return init;
         }
         function statements(stmts,prepared=false) {
+            const disposes=stmts.some(s=>ts.isVariableStatement(s)&&using(s.declarationList));
+            return managed(disposes,()=>statementList(stmts,prepared));
+        }
+        function statementList(stmts,prepared) {
             let body=prepared?'':prepare(stmts);
             for (const s of stmts) {
                 if (ts.isImportDeclaration(s)||ts.isExportDeclaration(s)) continue;
@@ -586,7 +623,7 @@ function emitModule(record,prefix) {
             return 'c.at('+location(s.getStart(),s.getSourceFile())+');\n'+code;
         }
         const emitStatement=controlFlow({ts,check,name,expr,scoped,iteration,prepare,statements,statement,
-            variables,bind,finish,markFinally:()=>{hasFinally=true;},returnsThroughFinally:()=>hasFinally,top});
+            variables,bind,using,managed,acquire,finish,markFinally:()=>{hasFinally=true;},returnsThroughFinally:()=>hasFinally,top});
         let body='';
         if (top) {
             hoistVars(node);

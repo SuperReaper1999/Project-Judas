@@ -33,6 +33,11 @@ try {
     };
     diagnostic("import {missing} from './no-such-file.js';",/unregistered module/);
     diagnostic('export const huge=0x1'+'0'.repeat(1024)+'n;',/BigInt literal exceeds 4096 bits/);
+    diagnostic('export function leak(){using a=null;a=null;}',/assignment to constant a/);
+    diagnostic('export function leak(){using a;}',/missing using initializer/);
+    diagnostic('export function leak(){using {x}={};}',/using requires an identifier|unexpected|unsupported/);
+    diagnostic('export function leak(x){switch(x){case 0: using a=null;}}',/wrap using in a lexical block/);
+    diagnostic('await using pending=someResource();',/asynchronous disposal/);
     diagnostic('export function* bad(){const n=0;yield n;n=3;}',/assignment to constant n/);
     diagnostic('export function* invalid(){yield missingName;}',/unknown binding missingName/);
     diagnostic('export async function* unsupported(){yield 1;}',/asynchronous functions/);

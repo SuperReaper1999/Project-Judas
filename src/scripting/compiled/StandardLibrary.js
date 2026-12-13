@@ -378,3 +378,60 @@ for (let i=0;i<exceptionCodes.length;++i) {
     define(DOMException,key,descriptor);
     define(DOMException.prototype,key,descriptor);
 }
+
+// Both generated using scopes and DisposableStack share these records.
+// Capture the disposer when the value is acquired, including the receiver.
+export function addDisposableResource(env,value,asynchronous=false) {
+    if (asynchronous) throw new TypeError('asynchronous disposal is unsupported');
+    if (value!=null) {
+        const method=callable(requireObject(value)[Symbol.dispose]);
+        env.stack.push({method,receiver:value,args:[]});
+    }
+    return value;
+}
+export function disposeResources(env) {
+    let {stack,hasError,error}=env;
+    while (stack.length) {
+        const entry=stack.pop();
+        try { apply(entry.method,entry.receiver,entry.args); }
+        catch (failure) {
+            error=hasError?new SuppressedError(failure,error):failure;
+            hasError=true;
+        }
+    }
+    if (hasError) throw error;
+}
+function active(stack) {
+    if (!stack) throw new ReferenceError('stack is disposed');
+    return stack;
+}
+export class DisposableStack {
+    #stack=[];
+    get disposed() { return this.#stack===undefined; }
+    use(value) {
+        return addDisposableResource({stack:active(this.#stack)},value);
+    }
+    defer(method) {
+        active(this.#stack).push({method:callable(method),receiver:undefined,args:[]});
+    }
+    adopt(value,method) {
+        active(this.#stack).push({method:callable(method),receiver:undefined,args:[value]});
+        return value;
+    }
+    move() {
+        const result=new DisposableStack();
+        result.#stack=active(this.#stack);
+        this.#stack=undefined;
+        return result;
+    }
+    dispose() {
+        const stack=this.#stack;
+        if (!stack) return;
+        this.#stack=undefined;
+        disposeResources({stack,hasError:false,error:undefined});
+    }
+}
+define(DisposableStack.prototype,tag,{value:'DisposableStack',configurable:true});
+define(DisposableStack.prototype,Symbol.dispose,{
+    value:DisposableStack.prototype.dispose,writable:true,configurable:true
+});

@@ -165,6 +165,8 @@ V generatorMethod(Context &c,const std::string &name,const V &self,const List &a
         if (self.ptr->items[Throwing].truth()) throw Fault{self.ptr->items[Input]};
         return self.ptr->items[Input];
     }
+    if (name=="generator.addDisposableResource"||name=="generator.disposeResources")
+        return c.invoke(c.get({c.standard,V(name.substr(10))}),{},args);
     if (name=="generator.values") {
         auto it=c.iterator(first);
         return it.ptr->name=="external"?it.ptr->backing:it;

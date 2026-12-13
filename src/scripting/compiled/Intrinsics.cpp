@@ -91,8 +91,10 @@ void Context::install() {
     for (const auto key:{"Math","Reflect","JSON"}) tag(globalValue(key),key);
     for (const auto key:{"BigInt","Symbol","ArrayBuffer","DataView"})
         tag(get({globalValue(key),V("prototype")}),key);
-    auto standard=buildStandardLibrary(*this,{},{},{});
-    for (const auto &key:keys(standard))
+    standard=buildStandardLibrary(*this,{},{},{});
+    // Keep lowering helpers private. Only public constructors enter the
+    // script global environment.
+    for (const auto key:{"Iterator","DOMException","DisposableStack"})
         global.ptr->store(key,get({standard,V(key)}),false);
     ticks=0;
 }
