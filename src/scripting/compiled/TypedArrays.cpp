@@ -78,6 +78,8 @@ void Context::installArrays() {
         proto.ptr->store("constructor",ctor,false);
         if (key!="ArrayBuffer"&&key!="DataView") proto.ptr->store("toString",builtin("toString"),false);
         ctor.ptr->store("prototype",proto,false);
+        auto *property=ctor.ptr->own("prototype");
+        property->writable=property->configurable=false;
         global.ptr->store(key,ctor);
         return ctor;
     };
@@ -103,7 +105,11 @@ void Context::installArrays() {
                 data.ptr->store(method,builtin("DataView."+method),false);
             }
         }
-        ctor.ptr->store("BYTES_PER_ELEMENT",V(double(f.bytes)),false);
+        for (const auto &target:{ctor,proto}) {
+            target.ptr->store("BYTES_PER_ELEMENT",V(double(f.bytes)),false);
+            auto *size=target.ptr->own("BYTES_PER_ELEMENT");
+            size->writable=size->configurable=false;
+        }
         ctor.ptr->store("from",builtin(std::string(f.name)+".from"),false);
         ctor.ptr->store("of",builtin(std::string(f.name)+".of"),false);
     }

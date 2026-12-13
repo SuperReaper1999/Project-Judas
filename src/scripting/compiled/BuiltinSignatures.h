@@ -1,0 +1,51 @@
+#pragma once
+#include <algorithm>
+#include <initializer_list>
+#include <string>
+#include <string_view>
+
+// A dispatch key identifies the implementation. The public name and
+// required parameter count are observable separately through reflection,
+// Function.bind and callback adapters. Never consult QuickJS at runtime.
+namespace JudasCompiled {
+struct Signature {
+    std::string name;
+    size_t arity;
+};
+
+inline Signature signature(const std::string &dispatch) {
+    std::string_view key=dispatch;
+    if (key=="function.empty") return {"",0};
+    if (key=="iterator.identity"||key=="string.iterator") return {"[Symbol.iterator]",0};
+    if (key=="symbol.primitive"||key=="date.primitive") return {"[Symbol.toPrimitive]",1};
+    if (key=="function.hasInstance") return {"[Symbol.hasInstance]",1};
+    const auto dot=key.rfind('.');
+    auto name=key.substr(dot==key.npos?0:dot+1);
+    auto any=[](std::string_view value,std::initializer_list<std::string_view> set) {
+        return std::find(set.begin(),set.end(),value)!=set.end();
+    };
+    const auto arity=[&]() -> size_t {
+        if (any(key,{"Date","Date.UTC"})) return 7;
+        if (any(name,{"setHours","setUTCHours"})) return 4;
+        if (dot==key.npos&&name.size()>5&&name.substr(name.size()-5)=="Array") return 3;
+        if (any(key,{"JSON.stringify","Reflect.set","Reflect.apply"})||
+            any(name,{"defineProperty","setFullYear","setMinutes","setUTCFullYear","setUTCMinutes"})) return 3;
+        if ((key.substr(0,12)=="DataView.set")||
+            any(key,{"JSON.parse","function.apply","Reflect.get","Reflect.has","WeakMap.set","Map.set"})||
+            any(name,{"slice","asIntN","asUintN","atan2","hypot","imul","max","min","pow",
+                "assign","create","defineProperties","getOwnPropertyDescriptor","hasOwn","is","setPrototypeOf",
+                "construct","deleteProperty","RegExp","getOrInsert","getOrInsertComputed","copyWithin",
+                "splice","toSpliced","with","setMonth","setSeconds","setUTCMonth","setUTCSeconds",
+                "groupBy","parseInt","replace","replaceAll","split","substring","subarray"})) return 2;
+        if (any(key,{"Object.values","Object.keys","Object.entries","number.toString"})) return 1;
+        if (key.substr(0,8)=="date.get"||
+            any(name,{"of","now","Map","Set","WeakMap","WeakSet","Symbol","deref","random",
+                "flat","pop","reverse","shift","toReversed","toString","valueOf","clear","entries",
+                "toDateString","toISOString","toLocaleDateString","toLocaleString","toLocaleTimeString",
+                "toTimeString","toUTCString","keys","values","isWellFormed","normalize","toLocaleLowerCase",
+                "toLocaleUpperCase","toLowerCase","toUpperCase","toWellFormed","trim","trimEnd","trimStart"})) return 0;
+        return 1;
+    }();
+    return {std::string(name),arity};
+}
+} // namespace JudasCompiled

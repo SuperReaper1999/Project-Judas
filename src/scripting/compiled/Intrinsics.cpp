@@ -93,6 +93,13 @@ void Context::install() {
     methods(arrayProto,"iterate.",{"entries","keys","values"});
     arrayProto.ptr->store(iteratorKey,builtin("iterate.values"),false);
     installCollections(*this);
+    auto tag=[&](const V &v,const char *key) {
+        v.ptr->store(tagKey,V(key),false);
+        v.ptr->own(tagKey)->writable=false;
+    };
+    for (const auto key:{"Math","Reflect","JSON"}) tag(globalValue(key),key);
+    for (const auto key:{"BigInt","Symbol","ArrayBuffer","DataView"})
+        tag(get({globalValue(key),V("prototype")}),key);
 }
 V Context::method(const V &self, const std::string &key) {
     if (key==iteratorKey) {
@@ -242,6 +249,10 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     if (name=="RegExp"||name.rfind("regex.",0)==0||oneOf(name,{"string.replace","string.replaceAll",
             "string.search","string.split","string.match","string.matchAll"}))
         return regexMethod(name,self,a);
+    if (name=="string.iterator") {
+        if (self.empty()) fail("invalid string iterator receiver");
+        return iterator(V(textOf(self)),"values");
+    }
     if (name.rfind("string.",0)==0) return textMethod(name,self,a);
     if (name.rfind("iterate.",0)==0) return iterator(self,name.substr(8));
     if (name=="iterator.identity") return self;

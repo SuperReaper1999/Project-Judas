@@ -89,10 +89,11 @@ void Context::installPrimitives() {
                     "indexOf","lastIndexOf","slice","substring","split","padStart","padEnd","replace","replaceAll","repeat",
                     "search","match","matchAll","normalize","concat","isWellFormed","toWellFormed"})
                 proto.ptr->store(key,builtin(std::string("string.")+key),false);
-            proto.ptr->store(iteratorKey,builtin("iterate.values"),false);
+            proto.ptr->store(iteratorKey,builtin("string.iterator"),false);
         }
     }
     auto symbol=globalValue("Symbol").ptr->own("prototype")->value;
-    symbol.ptr->store(primitiveKey,builtin("symbol.valueOf"),false);
+    symbol.ptr->store(primitiveKey,builtin("symbol.primitive"),false);
+    symbol.ptr->own(primitiveKey)->writable=false;
 }
 } // namespace JudasCompiled

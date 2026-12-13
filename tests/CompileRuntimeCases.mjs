@@ -7,6 +7,7 @@ import {compileExamples} from '../scripts/native_objects.mjs';
 
 const folder=fileURLToPath(new URL('compiled_language/',import.meta.url));
 const files=fs.readdirSync(folder).filter(name=>name.endsWith('.js')).sort().map(name=>path.join(folder,name));
+files.push(fileURLToPath(new URL('CompiledSurface.js',import.meta.url)));
 const {source,modules}=compileExamples(files);
 const names=modules.map(({path:file})=>{
     if (path.basename(file).startsWith('_')) return [];

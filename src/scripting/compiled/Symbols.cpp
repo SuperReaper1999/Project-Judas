@@ -44,7 +44,7 @@ V Context::symbolMethod(const std::string &name,const V &self,const List &args) 
     }
     if (self.type!=Tag::Symbol) fail("invalid Symbol receiver");
     if (name=="symbol.description") return described.at(size_t(self.number))?V(self.text):V{};
-    if (name=="symbol.valueOf") return self;
+    if (name=="symbol.valueOf"||name=="symbol.primitive") return self;
     return V("Symbol("+self.text+")");
 }
 
@@ -56,6 +56,7 @@ void Context::installSymbols() {
     auto proto=make();
     ctor.ptr->store("prototype",proto,false);
     proto.ptr->store("constructor",ctor,false);
+    define(proto,"description",builtin("symbol.description"),'g',false);
     proto.ptr->store("valueOf",builtin("symbol.valueOf"),false);
     proto.ptr->store("toString",builtin("symbol.toString"),false);
     for (auto key:{"iterator","toStringTag","toPrimitive","hasInstance","species","isConcatSpreadable",

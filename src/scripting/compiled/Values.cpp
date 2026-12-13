@@ -1,4 +1,5 @@
 #include "Values.h"
+#include "BuiltinSignatures.h"
 #include "../../PerformanceProfiler.h"
 #include "Numbers.h"
 #include "Integers.h"
@@ -329,7 +330,8 @@ V Context::function(Code code, const V &scope, const std::string &name, size_t a
 V Context::builtin(const std::string &name) {
     auto [i,inserted] = builtins.try_emplace(name);
     if (inserted) {
-        i->second = function(nullptr,{},name);
+        auto spec=signature(name);
+        i->second = function(nullptr,{},spec.name,spec.arity);
         i->second.ptr->builtin = name;
     }
     return i->second;
@@ -391,8 +393,6 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
         }
         fail("private member is unavailable on this receiver");
     }
-    if (v.unbox().type==Tag::Symbol && k=="description")
-        return symbolMethod("symbol.description",v.unbox(),{});
     if (v.kind(Kind::Arguments) && (k=="callee" || k=="caller"))
         fail("restricted arguments property");
     if (callable(v) && !v.ptr->own(k)) {
@@ -426,7 +426,6 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
         if (k=="byteLength") return V(double(v.ptr->count*v.ptr->width()));
         if (k=="buffer") return v.ptr->backing;
         if (k=="byteOffset") return V(double(v.ptr->offset));
-        if (k=="BYTES_PER_ELEMENT") return V(double(v.ptr->width()));
         if (auto index=indexOf(k)) return v.ptr->read(*index);
     } else if (v.kind(Kind::Array)) {
         if (k == "length") return V(double(v.ptr->items.size()));

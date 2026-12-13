@@ -197,9 +197,17 @@ through the exported player below.
 ```sh
 python3 tools/workspace_storage.py run -- cmake --build "$b" --target judas_compiled_check -j2
 python3 tools/workspace_storage.py run -- "$b/judas_compiled_check"
+python3 tools/workspace_storage.py run -- python3 scripts/compiled_standard_library.py \
+  "$b/judas_compiled_check" --report "$b/standard-library.json"
 ```
 
-For the full inventory, use the same authoring build and run
+The report compares names, value kinds, property flags and declared parameter
+counts for shared built-ins. It lists missing entries separately, including
+features outside the engine's synchronous script contract. An inherited
+method can appear on several types. Counts describe this reflection check
+only. They do not measure behavioral coverage.
+
+For the project inventory, use the same authoring build and run
 
 ```sh
 python3 tools/workspace_storage.py run -- node scripts/compiled_project_check.mjs \

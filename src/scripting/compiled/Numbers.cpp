@@ -184,6 +184,11 @@ void installNumbers(Context &c) {
         auto p=target.ptr->own(key);
         p->writable=p->configurable=false;
     };
+    constant(c.global,"NaN",notNumber);
+    constant(c.global,"Infinity",std::numeric_limits<double>::infinity());
+    c.global.ptr->store("undefined",{},false);
+    auto *undefined=c.global.ptr->own("undefined");
+    undefined->writable=undefined->configurable=false;
     for (auto key:{"parseInt","parseFloat","isFinite","isNaN"}) c.global.ptr->store(key,c.builtin(key),false);
     for (auto key:{"parseInt","parseFloat"}) number.ptr->store(key,c.builtin(key),false);
     for (auto key:{"isFinite","isInteger","isSafeInteger","isNaN"})

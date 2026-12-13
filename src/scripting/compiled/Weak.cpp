@@ -14,6 +14,7 @@ void Context::installWeak() {
         entry->writable=entry->configurable=false;
         prototype.ptr->store("constructor",ctor,false);
         prototype.ptr->store(tagKey,V(name),false);
+        prototype.ptr->own(tagKey)->writable=false;
         auto method=[&](const char *key){ prototype.ptr->store(key,builtin(name+"."+key),false); };
         if (name=="WeakRef") method("deref");
         else {

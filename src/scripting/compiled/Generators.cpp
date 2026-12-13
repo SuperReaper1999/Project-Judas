@@ -25,6 +25,7 @@ V create(Context &c,const V &receiver,const V &body) {
             proto.ptr->store(key,c.builtin(std::string("generator.")+key),false);
         proto.ptr->store(c.iteratorKey,c.builtin("iterator.identity"),false);
         proto.ptr->store(c.tagKey,V("Generator"),false);
+        proto.ptr->own(c.tagKey)->writable=false;
     }
     auto g=c.make(Kind::Generator);
     g.ptr->prototype=proto;

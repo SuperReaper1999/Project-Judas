@@ -31,7 +31,7 @@ struct Handle {
     }
 };
 
-Names reference(const Module &module,const Names &names) {
+Names reference(const Module &module,const Names &names,bool surface) {
     std::unique_ptr<JSRuntime,decltype(&JS_FreeRuntime)> runtime(JS_NewRuntime(),JS_FreeRuntime);
     require(bool(runtime),"cannot create reference runtime");
     std::unique_ptr<JSContext,decltype(&JS_FreeContext)> context(JS_NewContext(runtime.get()),JS_FreeContext);
@@ -39,7 +39,8 @@ Names reference(const Module &module,const Names &names) {
     require(ctx,"cannot create reference context");
     std::string program(module.source);
     program+="\nglobalThis.__result__ = [";
-    for (const auto &name:names) program+="JSON.stringify("+name+"()),";
+    for (const auto &name:names)
+        program+="JSON.stringify("+name+(surface?"(globalThis)),":"()),");
     program+="];\n";
     Handle evaluated(ctx,JS_Eval(ctx,program.c_str(),program.size(),module.path.data(),JS_EVAL_TYPE_MODULE));
     if (JS_IsException(evaluated.value)) throw std::runtime_error(Handle(ctx,JS_GetException(ctx)).text());
@@ -59,9 +60,10 @@ Names reference(const Module &module,const Names &names) {
     return out;
 }
 
-size_t compare(const Module &module,const Names &names) {
-    const auto expected=reference(module,names);
+size_t compare(const Module &module,const Names &names,bool surface) {
+    const auto expected=reference(module,names,surface);
     Context c;
+    if (surface) c.begin(200000);
     auto ns=c.make();
     ns.ptr->prototype={};
     auto body=c.invoke(c.function(module.link,{}),ns,{});
@@ -74,9 +76,12 @@ size_t compare(const Module &module,const Names &names) {
     for (size_t i=0;i<names.size();++i) {
         c.begin();
         const auto fn=c.get({ns,Value(names[i])});
-        auto result=c.invoke(fn,{},{});
+        auto result=c.invoke(fn,{},surface?List{c.global}:List{});
         const auto actual=c.invoke(stringify,json,{result});
-        if (actual.type!=Tag::String||actual.text!=expected[i]) {
+        if (surface) {
+            require(actual.type==Tag::String,"invalid compiled surface");
+            std::cout<<"{\"reference\":"<<expected[i]<<",\"compiled\":"<<actual.text<<"}\n";
+        } else if (actual.type!=Tag::String||actual.text!=expected[i]) {
             std::cerr<<"FAIL "<<module.path<<" "<<names[i]<<"\n  compiled "<<actual.text
                      <<"\n  QuickJS  "<<expected[i]<<'\n';
             ++failed;
@@ -191,23 +196,28 @@ void lifetime() {
 
 } // namespace
 
-int main() {
+int main(int argc,char **argv) {
+    const bool surface=argc==2&&std::string_view(argv[1])=="--surface";
+    if (argc!=1&&!surface) return 2;
     const auto groups=compiledExamples();
     const auto &modules=JudasCompiled::projectModules();
     std::string_view location="lifetime";
     try {
-        lifetime();
+        if (!surface) lifetime();
         require(groups.size()==modules.size(),"module count mismatch");
         size_t count=0,failed=0,imports=0;
         for (size_t index=0;index<modules.size();++index) {
             const auto &module=modules[index];
+            const auto start=module.path.find_last_of('/');
+            if (surface!=(module.path.substr(start+1)=="CompiledSurface.js")) continue;
             if (groups[index].empty()) continue;
             if (!module.imports.empty()) { ++imports;continue; }
             location=module.path;
-            failed+=compare(module,groups[index]);
+            failed+=compare(module,groups[index],surface);
             count+=groups[index].size();
         }
         require(count!=0,"no checks ran");
+        if (surface) return count==1?0:1;
         if (failed) { std::cerr<<"FAIL "<<failed<<" differences\n"; return 1; }
         std::cout<<"PASS "<<count<<" independent functions matched QuickJS. "
                  <<imports<<" modules with imports require the player.\n";
