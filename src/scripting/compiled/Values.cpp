@@ -1,5 +1,6 @@
 #include "Values.h"
 #include "Proxy.h"
+#include "Generators.h"
 #include "Errors.h"
 #include "BuiltinSignatures.h"
 #include "StandardLibrary.h"
@@ -126,7 +127,8 @@ std::string typeName(const V &v) {
     return callable(v) ? "function" : "object";
 }
 bool owns(const V &v, const std::string &key) {
-    if (callable(v) && (key=="name" || key=="length" ||
+    if (v.kind(Kind::Function) && ((key=="name"&&v.ptr->initialName) ||
+        (key=="length"&&v.ptr->initialLength) ||
         (key=="prototype" && v.ptr->flavor==Flavor::Normal))) return true;
     if (v.ptr && v.ptr->own(key)) return true;
     if (sequence(v)) {
@@ -490,8 +492,11 @@ V Context::function(Code code, const V &scope, const std::string &name, size_t a
     f.ptr->code = code;
     f.ptr->parent = scope;
     f.ptr->name = name;
-    f.ptr->arity = arity;
+    f.ptr->arity = double(arity);
+    f.ptr->initialLength=f.ptr->initialName=true;
     f.ptr->flavor = flavor;
+    f.ptr->constructor = flavor==Flavor::Normal||flavor==Flavor::Class;
+    if (flavor==Flavor::Generator) installGeneratorFunction(*this,f);
     return f;
 }
 V Context::builtin(const std::string &name) {
@@ -508,9 +513,11 @@ V Context::klass(Code code, const V &scope, const V &base, const std::string &na
     if (!base.none()&&!base.ptr&&base.type!=Tag::Null) fail("invalid superclass");
     if (base.type==Tag::Null) proto.ptr->prototype={};
     if (base.ptr) {
-        if (!callable(base)) fail("invalid superclass");
+        if (!constructible(base)) fail("invalid superclass");
         ctor.ptr->prototype = base;
-        proto.ptr->prototype = get({base,V("prototype")});
+        auto parent=get({base,V("prototype")});
+        if (!parent.ptr&&parent.type!=Tag::Null) fail("invalid superclass prototype");
+        proto.ptr->prototype=std::move(parent);
     }
     ctor.ptr->store("prototype",proto,false);
     ctor.ptr->own("prototype")->writable=false;
@@ -629,18 +636,6 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
     if (v.kind(Kind::Proxy)) return ProxyTrap(*this,v,"get").read(k,receiver?*receiver:v);
     if (v.kind(Kind::Arguments) && (k=="callee" || k=="caller"))
         fail("restricted arguments property");
-    if (callable(v) && !v.ptr->own(k)) {
-        if (k=="name") return V(v.ptr->name);
-        if (k=="length") return V(double(v.ptr->arity));
-        if (k=="prototype" && v.ptr->flavor==Flavor::Normal) {
-            // Only functions used as constructors need this cyclic graph.
-            auto proto=make();
-            proto.ptr->store("constructor",v,false);
-            v.ptr->store("prototype",proto,false);
-            v.ptr->own("prototype")->configurable=false;
-            return proto;
-        }
-    }
     if (v.stringBox() && owns(v.unbox(),k)) return get({v.unbox(),V(k)},false,receiver);
     if (v.type == Tag::String) {
         if (k == "length") return V(double(utf16(v.text()).length()));
@@ -670,6 +665,20 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
         if (auto *field = p->own(k)) {
             if (callable(field->getter)) return invoke(field->getter,receiver?*receiver:v,{});
             return field->value;
+        }
+        if (p->kind==Kind::Function) {
+            if (k=="name"&&p->initialName) return V(p->name);
+            if (k=="length"&&p->initialLength) return V(p->arity);
+            if (k=="prototype"&&p->flavor==Flavor::Normal) {
+                // Delay the cyclic graph until the property is first read.
+                auto proto=make();
+                V ctor(Tag::Object);
+                ctor.ptr=p;
+                proto.ptr->store("constructor",std::move(ctor),false);
+                p->store("prototype",proto,false);
+                p->own("prototype")->configurable=false;
+                return proto;
+            }
         }
     }
     return method(v,k);
@@ -748,7 +757,7 @@ V Context::create(const Call &call,const V &target) {
     auto actual = call.args;
     auto ctor = target.none()?fn:target;
     at(call.site);
-    if (!callable(ctor) || ctor.ptr->flavor==Flavor::Method) fail("invalid new target");
+    if (!constructible(ctor)) fail("invalid new target");
     while (fn.kind(Kind::Function) && fn.ptr->flavor==Flavor::Bound) {
         const auto &state=fn.ptr->parent.ptr->items;
         const auto &prefix=state[1].ptr->items;
@@ -759,7 +768,7 @@ V Context::create(const Call &call,const V &target) {
         fn=std::move(inner);
         step();
     }
-    if (!callable(fn) || fn.ptr->flavor==Flavor::Method) fail("invalid constructor");
+    if (!constructible(fn)) fail("invalid constructor");
     if (fn.kind(Kind::Proxy))
         return ProxyTrap(*this,fn,"construct").invoke({},actual,&ctor);
     V self = make();
@@ -840,7 +849,22 @@ std::vector<std::string> Context::keys(const V &v, bool enumerable, bool allKeys
             if (!v.kind(Kind::Array) || v.ptr->items[i].type!=Tag::Hole) result.push_back(std::to_string(i));
         if (!enumerable && !v.kind(Kind::Typed)) result.emplace_back("length");
     }
-    if (v.ptr) for (auto &p : v.ptr->properties) if (!p.restricted&&!symbolKey(p.key)&&(p.visible||!enumerable)) result.push_back(p.key);
+    const bool fn=v.kind(Kind::Function);
+    if (fn) {
+        auto early=[&](const char *key) {
+            auto *p=v.ptr->own(key);
+            if (!enumerable||(p&&p->visible)) result.emplace_back(key);
+        };
+        if (v.ptr->initialLength) early("length");
+        if (v.ptr->initialName) early("name");
+        if (!enumerable&&v.ptr->flavor==Flavor::Normal) result.emplace_back("prototype");
+    }
+    if (v.ptr) for (auto &p:v.ptr->properties) {
+        if (p.restricted||symbolKey(p.key)||(!p.visible&&enumerable)) continue;
+        if (fn&&((v.ptr->initialLength&&p.key=="length")||(v.ptr->initialName&&p.key=="name")||
+                (v.ptr->flavor==Flavor::Normal&&p.key=="prototype"))) continue;
+        result.push_back(p.key);
+    }
     if (!sequence(v)||v.ptr->indexed) std::stable_sort(result.begin(),result.end(),[](const auto &a,const auto &b){
         return indexOf(a).value_or(UINT32_MAX)<indexOf(b).value_or(UINT32_MAX);
     });

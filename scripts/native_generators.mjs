@@ -7,7 +7,8 @@ import {SourceMap} from 'node:module';
 import {optionalPrivate} from './native_classes.mjs';
 
 const sources=new WeakMap();
-const resumes=new WeakSet();
+const resumes=new WeakSet(),loweredGenerators=new WeakSet();
+export const generatorFunction=node=>!!node.asteriskToken||loweredGenerators.has(node);
 export const resumeBlock=node=>resumes.has(node);
 export function sourcePosition(file,pos) {
     const loc=file.getLineAndCharacterOfPosition(pos);
@@ -207,8 +208,15 @@ export function suspendable(ts,node,check,instance=false,reserved=[]) {
     // An authored arguments reference still belongs to the generator.
     function visit(n) {
         if (ts.isCallExpression(n)&&ts.isIdentifier(n.expression)&&
-            helpers.get(n.expression.text)==='generator.generator'&&ts.isFunctionExpression(n.arguments[1]))
+            helpers.get(n.expression.text)==='generator.generator'&&ts.isFunctionExpression(n.arguments[1])) {
             resumes.add(n.arguments[1]);
+            // The transform can introduce nested generators for a captured
+            // loop binding, or lower a nested authored generator. Recover
+            // the owning function by the private helper, never its name.
+            let owner=n.parent;
+            while (owner&&!ts.isFunctionLike(owner)) owner=owner.parent;
+            if (owner) loweredGenerators.add(owner);
+        }
         ts.forEachChild(n,visit);
     }
     visit(block);

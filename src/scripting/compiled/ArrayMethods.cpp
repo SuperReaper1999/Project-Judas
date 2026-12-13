@@ -29,6 +29,7 @@ struct ArrayOutput {
     V custom;
     List data;
     size_t count=0;
+    explicit ArrayOutput(Context &c):c(c) {}
     ArrayOutput(Context &c,const V &source,size_t initial=0):c(c) {
         if (intrinsicArraySpecies(c,source)) c.step();
         else if (isArray(source)) {
@@ -103,6 +104,42 @@ void stableSort(Context &c,List &items,const V &compare) {
 
 Value Context::arrayMethod(const std::string &key,const Value &self,const List &args) {
     const V first=arg(args,0), second=arg(args,1), third=arg(args,2);
+    if (key=="from"||key=="of") {
+        const bool from=key=="from";
+        if (from&&!second.none()&&!callable(second)) fail("expected an array callback");
+        if (from&&first.empty()) fail("cannot convert null or undefined to an array");
+        // The reference selects the iterable branch before invoking the
+        // constructor, then looks up the iterator again when acquiring it.
+        const bool iterable=from&&!get({first,V(iteratorKey)}).none();
+        const auto size=iterable?size_t(0):from?arrayLength(*this,first):args.size();
+        room(size);
+        ArrayOutput out(*this);
+        if (constructible(self)&&!same(self,builtin("Array"))) {
+            List params;
+            if (!iterable) params.emplace_back(double(size));
+            out.custom=create({{self,{}},std::move(params)});
+        } else {
+            if (!from) return array(args);
+            out.data.reserve(size);
+        }
+        auto append=[&](V item) {
+            if (from) {
+                step();
+                if (!second.none()) item=invoke(second,third,{item,V(double(out.count))});
+            }
+            out.add(std::move(item));
+        };
+        if (iterable) {
+            auto it=iterator(first);
+            IteratorScope close{*this,it};
+            V item;
+            // Array.from closes its iterator even on a throwing next,
+            // done or value read. Ordinary loops abandon it in that case.
+            while (advanceGeneric(it,item,true)) append(item);
+        } else for (size_t i=0;i<size;++i)
+            append(from?get({first,V(std::to_string(i))}):args[i]);
+        return out.finish(true);
+    }
     const bool typed=self.kind(Kind::Typed);
     if (self.empty()) fail("invalid array receiver");
     if (key=="concat") {

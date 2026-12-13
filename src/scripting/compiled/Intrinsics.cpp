@@ -36,21 +36,20 @@ void Context::install() {
         global.ptr->store(name,value);
     }
     installErrors(*this);
-    functionProto.ptr->store("constructor",globalValue("Function"),false);
-    functionProto.ptr->store("toString",builtin("function.toString"),false);
-    for (auto *key:{"call","apply","bind"})
-        functionProto.ptr->store(key,builtin(std::string("function.")+key),false);
     globalValue("Function").ptr->store("prototype",functionProto,false);
     installSymbols();
-    functionProto.ptr->store(instanceKey,builtin("function.hasInstance"),false);
-    functionProto.ptr->own(instanceKey)->configurable=functionProto.ptr->own(instanceKey)->writable=false;
-    for (auto key:{"arguments","caller"}) {
+    for (auto key:{"caller","arguments"}) {
         auto restricted=builtin("function.restricted");
         define(functionProto,key,restricted,'g',false);
         define(functionProto,key,restricted,'s',false);
     }
+    for (auto *key:{"call","apply","bind","toString"})
+        functionProto.ptr->store(key,builtin(std::string("function.")+key),false);
     for (auto key:{"fileName","lineNumber","columnNumber"})
         define(functionProto,key,builtin(std::string("function.get ")+key),'g',false);
+    functionProto.ptr->store("constructor",globalValue("Function"),false);
+    functionProto.ptr->store(instanceKey,builtin("function.hasInstance"),false);
+    functionProto.ptr->own(instanceKey)->configurable=functionProto.ptr->own(instanceKey)->writable=false;
     installArrays();
     installBinaryText(*this);
     auto putMethods=[&](const std::string &name,std::initializer_list<const char*> keys) {
@@ -73,7 +72,7 @@ void Context::install() {
     define(objectProto,"__proto__",builtin("object.getProto"),'g',false);
     define(objectProto,"__proto__",builtin("object.setProto"),'s',false);
     arrayProto.ptr->store("toString",builtin("toString"),false);
-    putMethods("Array",{"from","isArray","of"});
+    putMethods("Array",{"isArray","from","of"});
     installDate();
     installWeak();
     global.ptr->store("Proxy",builtin("Proxy"),false);
@@ -107,6 +106,14 @@ void Context::install() {
     for (const auto key:{"Math","Reflect","JSON","Atomics"}) tag(globalValue(key),key);
     for (const auto key:{"BigInt","Symbol","ArrayBuffer","SharedArrayBuffer","DataView"})
         tag(get({globalValue(key),V("prototype")}),key);
+    // Record constructor capability when installing the intrinsics. Later
+    // writes to a method's public prototype cannot make it constructible.
+    // Proxy is itself a constructor without a prototype property.
+    for (auto &[name,fn]:builtins) {
+        auto *prototype=fn.ptr->own("prototype");
+        fn.ptr->constructor=name=="Proxy"||prototype;
+        if (prototype) prototype->writable=prototype->configurable=false;
+    }
     standard=buildStandardLibrary(*this,{},{},{});
     // Keep lowering helpers private. Only public constructors enter the
     // script global environment.
@@ -222,6 +229,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
                     "URIError","InternalError","AggregateError","SuppressedError"})) return errorMethod(*this,name,self,a);
     if (name=="Proxy"||name=="Proxy.revocable") return makeProxy(*this,first,second,name=="Proxy.revocable");
     if (name=="Reflect.construct") {
+        if (!constructible(first)||(a.size()>2&&!constructible(third))) fail("invalid constructor");
         return create({{first,{}},arrayLike(second)},third);
     }
     if (name=="Reflect.apply") return invoke(first,second,arrayLike(third));
@@ -256,30 +264,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
             "string.toWellFormed","encodeURIComponent","decodeURIComponent","encodeURI","decodeURI"}))
         return stringUtility(name,self,a);
     if (name=="Array.isArray") return V(isArray(first));
-    if (name=="Array.of") return array(a);
-    if (name=="Array.from") {
-        if (!second.none()&&!callable(second)) fail("expected an array callback");
-        if (first.empty()) fail("cannot convert null or undefined to an array");
-        List out;
-        auto add=[&](V value) {
-            step();
-            if (out.size()>=maxArray) throw Limit("array length limit");
-            if (!second.none()) value=invoke(second,third,{value,V(double(out.size()))});
-            out.push_back(std::move(value));
-        };
-        auto method=get({first,V(iteratorKey)});
-        if (!method.empty()) {
-            auto it=externalIterator(first,method);
-            IteratorScope close{*this,it};
-            V item;
-            while (advance(it,item)) add(item);
-        } else if (first.ptr) {
-            double length=std::trunc(get({first,V("length")}).num());
-            if (length>maxArray) throw Limit("array-like length limit");
-            for (size_t i=0;i<length;++i) add(get({first,V(std::to_string(i))}));
-        }
-        return array(std::move(out));
-    }
+    if (name=="Array.of"||name=="Array.from") return arrayMethod(name.substr(6),self,a);
     if (name.rfind("Number.",0)==0||name.rfind("number.",0)==0||
         oneOf(name,{"parseInt","parseFloat","isFinite","isNaN"})) {
         if (name=="parseInt"&&(first.ptr||second.ptr)) {
@@ -307,16 +292,25 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     }
     if (name=="function.bind") {
         if (!callable(self)) fail("bind requires a function");
+        double length=0;
+        if (descriptor(self,"length")) {
+            const auto n=get({self,V("length")});
+            if (n.type==Tag::Number)
+                length=std::max(0.,std::trunc(n.number)-double(a.empty()?0:a.size()-1));
+        }
+        const auto label=get({self,V("name")});
         auto state=scope({},2);
         state.ptr->items={self,array(a)};
-        return function([](Context &c,const V &env,const V &,const List &args){
+        auto bound=function([](Context &c,const V &env,const V &,const List &args){
             auto list=env.ptr->items[1].ptr->items;
             auto receiver=arg(list,0);
             if (!list.empty()) list.erase(list.begin());
             list.insert(list.end(),args.begin(),args.end());
             return c.invoke(env.ptr->items[0],receiver,list);
-        },state,"bound "+self.ptr->name,
-            self.ptr->arity-std::min(self.ptr->arity,a.empty()?size_t(0):a.size()-1),Flavor::Bound);
+        },state,"bound "+(label.type==Tag::String?label.text():std::string()),0,Flavor::Bound);
+        bound.ptr->arity=length;
+        bound.ptr->constructor=constructible(self);
+        return bound;
     }
     if (name=="RegExp"||name.rfind("regex.",0)==0||oneOf(name,{"string.replace","string.replaceAll",
             "string.search","string.split","string.match","string.matchAll"}))

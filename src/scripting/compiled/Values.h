@@ -27,7 +27,7 @@ using Code = Value (*)(Context &, const Value &, const Value &, const List &);
 enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Symbol, Object, PrivateName, SuperKey, Exception, Optional, Uninitialized, Hole };
 enum class Hint { Default, String, Number };
 enum class Kind { Plain, Box, Date, Array, Function, Scope, Map, Set, WeakMap, WeakSet, WeakRef, Typed, Buffer, DataView, Iterator, Generator, RegExp, Arguments, RawJSON, Proxy };
-enum class Flavor { Internal, Normal, Method, Class, Bound };
+enum class Flavor { Internal, Normal, Method, Class, Bound, Generator };
 enum class Element { I8, U8, Clamped, I16, U16, I32, U32, Half, Float, Double, I64, U64 };
 std::string joinSurrogates(std::string text);
 struct Value {
@@ -157,7 +157,12 @@ public:
     void write(size_t index,const Value &value);
     Code code = nullptr;
     Flavor flavor = Flavor::Internal;
-    size_t arity = 0;
+    bool constructor = false;
+    // Ordinary function metadata occupies the first two property slots.
+    // Materialise a descriptor only when a script changes one. Deletion
+    // releases its position so redefinition appends a regular own key.
+    bool initialLength = false, initialName = false;
+    double arity = 0;
     // Generated source literals have static storage duration.
     const FunctionSource *source = nullptr;
     std::string builtin, name;
@@ -199,6 +204,7 @@ inline Value arg(const List &a, size_t i) { return i < a.size() ? a[i] : Value{}
 inline bool callable(const Value &v) {
     return v.kind(Kind::Function) || (v.kind(Kind::Proxy) && v.ptr->proxyCallable);
 }
+inline bool constructible(const Value &v) { return v.ptr && v.ptr->constructor; }
 bool isArray(const Value &);
 inline Value &slot(const Value &frame, unsigned depth, unsigned index) {
     auto *p = frame.ptr.get();
@@ -386,7 +392,7 @@ struct Context {
     Value iterator(const Value &iterable, const std::string &mode = {});
     Value externalIterator(const Value &object,const Value &method);
     void closeIterator(const Value &cursor);
-    bool advanceGeneric(const Value &iterator, Value &value);
+    bool advanceGeneric(const Value &iterator, Value &value,bool retainOnError=false);
     bool advance(const Value &it,Value &value) {
         // Map.values() needs neither a key copy nor a JS result object.
         // Keep the live cursor: remove/clear adjusts it between iterations.

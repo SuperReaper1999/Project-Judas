@@ -9,7 +9,7 @@ import {controlFlow} from './native_statements.mjs';
 import {linkProject} from './native_modules.mjs';
 import {patterns} from './native_patterns.mjs';
 import {numericBody,numericSpread} from './native_numeric.mjs';
-import {suspendable,sourcePosition,resumeBlock} from './native_generators.mjs';
+import {suspendable,sourcePosition,resumeBlock,generatorFunction} from './native_generators.mjs';
 import {classMembers,optionalPrivate} from './native_classes.mjs';
 import {declareHelpers,specialiseCall} from './native_helpers.mjs';
 import {regexLiteral} from './native_regex.mjs';
@@ -286,7 +286,8 @@ function emitModule(record,prefix) {
             return literal('    at '+label+' ('+record.path+':'+(loc.line+1)+':'+(loc.character+1)+')\n');
         }
         function functionValue(n,options={},savedKey=null) {
-            const kind=!n.asteriskToken&&(ts.isFunctionExpression(n)||ts.isFunctionDeclaration(n))?'Normal':'Method';
+            const kind=generatorFunction(n)?'Generator':
+                ts.isFunctionExpression(n)||ts.isFunctionDeclaration(n)?'Normal':'Method';
             const prefix=ts.isGetAccessor(n)?'get ':ts.isSetAccessor(n)?'set ':'';
             const member=n.name&&ts.isComputedPropertyName(n.name);
             const display=member?string(prefix)+'+computedName(c,'+(savedKey??property(n.name))+')':

@@ -18,17 +18,13 @@ V result(Context &c,V value,bool done) {
 }
 V create(Context &c,const V &receiver,const V &body) {
     if (!callable(body)) fail("missing generator body");
-    auto &proto=c.builtin("generator.generator").ptr->backing;
-    if (!proto.ptr) {
-        proto=c.make();
-        for (auto key:{"next","throw","return"})
-            proto.ptr->store(key,c.builtin(std::string("generator.")+key),false);
-        proto.ptr->prototype=c.get({c.globalValue("Iterator"),V("prototype")});
-        proto.ptr->store(c.tagKey,V("Generator"),false);
-        proto.ptr->own(c.tagKey)->writable=false;
-    }
     auto g=c.make(Kind::Generator);
-    g.ptr->prototype=proto;
+    // The compiler's private resume helper is called directly by the
+    // generator. Consult its current prototype on every new activation.
+    const auto *fn=c.depth>=2?c.calling[c.depth-2]:nullptr;
+    if (!fn||!fn->ptr||fn->ptr->flavor!=Flavor::Generator) throw Limit("missing generator function");
+    const auto &proto=fn->ptr->own("prototype")->value;
+    g.ptr->prototype=proto.ptr?proto:c.builtin("generator.generator").ptr->backing;
     auto frame=c.make();
     g.ptr->backing=frame;
     frame.ptr->items.resize(SlotCount);
@@ -158,6 +154,40 @@ V resume(Context &c,const V &g,Action action,const V &value) {
     }
 }
 } // namespace
+
+void installGeneratorFunction(Context &c,const V &fn) {
+    // The two intrinsic prototypes are shared across the context. Every
+    // declaration gets a distinct object between instances and the
+    // shared iteration methods, even for generator methods on a class.
+    auto &proto=c.builtin("generator.generator").ptr->backing;
+    auto ctor=c.builtin("GeneratorFunction");
+    if (!proto.ptr) {
+        auto family=c.make();
+        family.ptr->prototype=c.functionProto;
+        ctor.ptr->prototype=c.builtin("Function");
+        ctor.ptr->constructor=true;
+        ctor.ptr->store("prototype",family,false);
+        ctor.ptr->own("prototype")->configurable=ctor.ptr->own("prototype")->writable=false;
+        proto=c.make();
+        proto.ptr->prototype=c.get({c.globalValue("Iterator"),V("prototype")});
+        for (auto key:{"next","return","throw"})
+            proto.ptr->store(key,c.builtin(std::string("generator.")+key),false);
+        auto readonly=[](const V &target,const std::string &key,const V &value) {
+            target.ptr->store(key,value,false);
+            target.ptr->own(key)->writable=false;
+        };
+        readonly(proto,"constructor",family);
+        readonly(proto,c.tagKey,V("Generator"));
+        readonly(family,"constructor",ctor);
+        readonly(family,"prototype",proto);
+        readonly(family,c.tagKey,V("GeneratorFunction"));
+    }
+    fn.ptr->prototype=ctor.ptr->own("prototype")->value;
+    auto own=c.make();
+    own.ptr->prototype=proto;
+    fn.ptr->store("prototype",own,false);
+    fn.ptr->own("prototype")->configurable=false;
+}
 
 V generatorMethod(Context &c,const std::string &name,const V &self,const List &args) {
     const auto first=arg(args,0),second=arg(args,1);

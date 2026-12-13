@@ -189,7 +189,11 @@ belong to the running context. Keep them in temporary fields. Use plain data
 in persisted `state`. The inspector never invokes a proxy to enumerate it.
 Array methods that construct derived results consult `Symbol.species`.
 The comparison cases include proxy forwarding, incompatible traps on frozen
-targets, revocation and custom result constructors.
+targets, revocation and custom result constructors. `Array.from` and
+`Array.of` also work with a subclass or an explicitly supplied constructor.
+For iterable input, `Array.from` constructs the result without a length
+argument. For array-like input it passes the source length. In both cases
+it defines the output properties in order, then sets the final length.
 
 Functions can capture `arguments` and `new.target` through arrows. Function
 constructors, bound calls, class expressions, computed fields, static blocks
@@ -200,6 +204,12 @@ Class and object methods resolve `super.x` against the current prototype of
 the object that defined the method. Inherited reads, writes and calls pass
 the actual receiver to getters, setters and proxy traps. Arrows within the
 method keep the same receiver and home object.
+
+`bind` reads the target's current `length` and `name` and preserves
+whether the function accepts `new`. Adding a `prototype` property to an
+arrow function does not make it a constructor. Each generator function
+has its own `prototype`. Replacing it affects subsequent calls while
+existing iterators retain the previous object.
 
 Private instance and static fields, methods and accessor pairs belong to
 the declaring class. A subclass with an identically spelled private name

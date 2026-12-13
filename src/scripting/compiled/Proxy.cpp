@@ -23,7 +23,7 @@ V makeProxy(Context &c,const V &target,const V &handler,bool revocable) {
     proxy.ptr->parent=handler;
     proxy.ptr->prototype={};
     proxy.ptr->proxyCallable=callable(target);
-    if (target.ptr->flavor==Flavor::Method) proxy.ptr->flavor=Flavor::Method;
+    proxy.ptr->constructor=constructible(target);
     if (!revocable) return proxy;
     auto pair=c.make();
     pair.ptr->store("proxy",proxy);

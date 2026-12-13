@@ -73,6 +73,10 @@ V Context::enumerate(const V &object) {
             if (p->kind(Kind::Proxy)) {
                 auto d=descriptor(*p,key);
                 if (!d||!d->visible) continue;
+            } else if (p->kind(Kind::Function)) {
+                // The default name, length and prototype may have no
+                // stored field yet. They still shadow inherited keys.
+                if (auto *prop=p->ptr->own(key); !prop||!prop->visible) continue;
             } else if (p->ptr) {
                 if (auto *prop=p->ptr->own(key); prop && !prop->visible) continue;
             }
@@ -84,7 +88,7 @@ V Context::enumerate(const V &object) {
     }
     return it;
 }
-bool Context::advanceGeneric(const V &it, V &value) {
+bool Context::advanceGeneric(const V &it, V &value,bool retainOnError) {
     if (!it.kind(Kind::Iterator)) fail("invalid iterator receiver");
     auto &obj=*it.ptr;
     auto &input=obj.backing;
@@ -103,7 +107,7 @@ bool Context::advanceGeneric(const V &it, V &value) {
                 }
             }
         } catch (...) {
-            input={};
+            if (!retainOnError) input={};
             throw;
         }
     } else if (obj.name=="for-in") {

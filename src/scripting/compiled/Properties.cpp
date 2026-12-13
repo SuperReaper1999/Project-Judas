@@ -243,7 +243,7 @@ std::optional<Property> Context::descriptor(const V &v,const std::string &key) {
     }
     const bool writable=v.ptr&&!v.ptr->frozen&&!callable(v)&&
             (key!="length"||v.ptr->lengthWritable);
-    const bool configurable=callable(v)||(v.ptr&&key!="length"&&!v.ptr->sealed&&!v.ptr->frozen);
+    const bool configurable=v.ptr&&(callable(v)||key!="length")&&!v.ptr->sealed&&!v.ptr->frozen;
     return Property{key,get({v,V(key)}),{},{},key!="length"&&!callable(v),false,writable,configurable,false};
 }
 V Context::describe(const V &v,const std::string &key) {
@@ -343,6 +343,11 @@ V Context::erase(const Ref &ref,bool strict) {
     if (v.ptr&&!v.ptr->frozen&&!v.ptr->sealed) {
         auto &fields=v.ptr->properties;
         auto i=std::find_if(fields.begin(),fields.end(),[&](const Property &p){return !p.restricted&&p.key==key;});
+        if (v.kind(Kind::Function)&&(key=="length"||key=="name")&&(i==fields.end()||i->configurable)) {
+            if (i!=fields.end()) fields.erase(i);
+            (key=="length"?v.ptr->initialLength:v.ptr->initialName)=false;
+            return V(true);
+        }
         if (i!=fields.end()) {
             if (i->configurable) { fields.erase(i); return V(true); }
         } else if (v.kind(Kind::Array)) {
