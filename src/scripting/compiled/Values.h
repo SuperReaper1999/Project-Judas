@@ -431,6 +431,30 @@ struct Context {
     std::vector<Value> symbols;
     std::vector<bool> described;
 };
+// A nested function may capture a loop binding. Reuse the empty scope
+// on the next trip only if this guard is its sole owner on the way out.
+// Clear user values even on break/continue or an exception. An escaped
+// closure or debugger reference keeps the entire old activation intact.
+struct LoopScope {
+    Value &spare;
+    Value frame;
+    LoopScope(Context &c,Value &storage,const Value &parent,unsigned width)
+        : spare(storage),frame(std::move(storage)) {
+        if (frame.ptr) frame.ptr->parent=parent;
+        else frame=c.scope(parent,width);
+    }
+    ~LoopScope() {
+        if (frame.ptr.use_count()!=1) return;
+        frame.ptr->parent={};
+        for (auto &value:frame.ptr->items) value={};
+        spare=std::move(frame);
+    }
+};
+
+inline Value testString(const Value &a,std::string_view literal,bool equal) {
+    return Value((a.type==Tag::String&&a.text()==literal)==equal);
+}
+
 // A C++ return or break also closes a script iterator. Exceptions raised
 // while advancing the iterator itself leave it closed without calling return.
 struct IteratorScope {

@@ -386,7 +386,12 @@ function emitModule(record,prefix) {
             return call;
         }
         function binary(n) {
-            const op=n.operatorToken.getText(),right=expr(n.right);
+            const op=n.operatorToken.getText();
+            if (!record.debug&&!record.eager&&(op==='==='||op==='!==')&&ts.isStringLiteralLike(n.right)) {
+                const text=n.right.text;
+                return 'testString('+expr(n.left)+',{'+literal(text)+','+bytes(text).length+'},'+(op==='===')+')';
+            }
+            const right=expr(n.right);
             const operation=(op,l,r)=>{
                 if (['&&','||','??'].includes(op)) {
                     const left=temp();
@@ -765,6 +770,9 @@ function emitModule(record,prefix) {
             const code=body(true), width=count;
             env.depth=--depth;
             count=saved;
+            if (!record.debug&&!record.eager)
+                return 'LoopScope '+parent+'{c,'+temp()+',frame,'+width+'};\n'+
+                    '[[maybe_unused]] auto &frame='+parent+'.frame;\n'+code;
             return 'auto '+parent+'=frame;\n[[maybe_unused]] auto frame=c.scope('+parent+','+width+');\n'+code;
         }
         function statement(s) {

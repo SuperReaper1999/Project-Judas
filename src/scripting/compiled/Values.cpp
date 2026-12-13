@@ -431,6 +431,7 @@ V Context::methodScope(const V &parent,const V &home) {
     return f;
 }
 V Context::nextIteration(const V &frame) {
+    if (frame.ptr.use_count()==1) return frame;
     auto next = scope(frame.ptr->parent,0);
     next.ptr->items = frame.ptr->items;
     return next;
