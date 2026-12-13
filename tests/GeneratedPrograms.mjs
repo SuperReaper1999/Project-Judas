@@ -56,8 +56,101 @@ export function program(seed,index,suite='core') {
         methodLookup:()=>`let log=[];const a={x:${k},get f(){log.push(1);return function(x){return x+this.x;};}};const b={x:${small()},f(x){return x%${n};}};let p=a;const first=p.f((p=b,${n}));return [first,p.f(${k}),log];`,
         mutation:()=>`let calls=[];const a=[${k},${n},${small()}];const b=a.${pick(['map','filter','every','some','find','flatMap'])}((v,i)=>{calls.push(i);if(i===0)Object.defineProperty(a,"${1+next()%2}",{get(){calls.push(${k});return ${value()};}});return v+${small()};});return [calls,b];`
     };
-    // Retain the first 16-family campaign's seed/index correspondence.
-    const cases=suite==='interactions'?interactions:recipes;
+    // Preserve both earlier seed/index mappings. Exercise the fast cases
+    // and their observable slow paths in the same generated environment.
+    const compiler={
+        aliasing:()=>`const raw=new ArrayBuffer(32), a=new Int32Array(raw,0,4);
+            const b=new Int32Array(raw,${pick([0,4,8,16])},4);
+            function update(a,b) {
+                for(let i=0;i<a.length;i++) b[i]=a[i]*${n}+${k};
+                return b[${next()%4}];
+            }
+            a.set([${real()},${small()},${real()},${next()}]);
+            return [update(a,b),[...a],[...b]];`,
+        numericGuard:()=>`const values=[${small()},${real()},${real()}],trace=[];
+            const p={x:${small()},y:${n},z:${k}};
+            ${pick(['','Object.defineProperty(p,"x",{get(){trace.push(1);return 2;}});',
+                'Object.defineProperty(values,1,{get(){trace.push(2);return 7;}});',
+                'values[0]={valueOf(){trace.push(3);return -1;}};','delete values[2];'])}
+            const q=Math.${pick(['min','max','hypot'])}(...values.map((v,i)=>Math.abs(v-[p.x,p.y,p.z][i])*${n}));
+            return [q,trace];`,
+        liveRecord:()=>`const result=[],o={a:${k},b:1,c:2,d:3,e:4,f:5,g:6,h:7,i:8,j:9,k:10,l:11,m:12,n:13};
+            for(const key of ["${pick(['b','d','g','m','a'])}","z","a","m"]){
+                delete o[key];
+                o[key]=${next()};
+                result.push(o.a,o.g,o.m,o.z,o.absent,Object.keys(o));
+            }
+            Object.defineProperty(o,"a",{get(){return ${n};}});
+            return [result,o.a];`,
+        transientLoop:()=>`const functions=[],a=[${small()},${small()},${small()},${k},${next()}];
+            for(const x of a) {
+                let y=x;
+                if (x%${n}===0) functions.push(()=>y+=${n});
+                else (v=>v+y)(${k});
+            }
+            for(let i=0;i<${n};i++) if(i%2) functions.push(()=>i);
+            return [functions.map(f=>f()),functions.map(f=>f())];`,
+        mapCursor:()=>`const m=new Map([[1,1],[2,2],[3,3],[4,4]]), trace=[], it=m.values();
+            for(const v of it) {
+                trace.push(v);
+                if (v===${1+next()%4}) {
+                    m.delete(${1+next()%4});
+                    m.set(6,${10+n});
+                    ${pick(['','m.clear();m.set(7,23);','break;'])}
+                }
+            }
+            return [trace,it.next(),[...m.values()],${next()}];`,
+        forwarded:()=>`function sink(...args){return args;}
+            function bridge(first,...items){return sink(first,...items);}
+            const p=Object.getPrototypeOf([].values()),f=p.next;
+            try {
+                ${pick(['','p.next=function(){const r=f.call(this); if(!r.done) r.value+=2;return r;};'])}
+                return bridge(${k},${n},${small()},${next()});
+            } finally { p.next=f; }`,
+        brands:()=>`class Parent {
+                #x=${k};
+                #plus(n){this.#x+=n;return this.#x;}
+                has(o){return [#x in o,#plus in o];}
+                go(x){return this.#plus(x);}
+            }
+            class Child extends Parent{
+                #x=${next()};
+                go(x){return [super.go(x),this.#x+x];}
+            }
+            const o=new Child(),d=Object.create(o),p=new Proxy(o,{});
+            ${pick(['Object.freeze(o);','Object.seal(o);',''])}
+            return [o.has(o),o.has(p),o.has(d),o.go(${n}),Reflect.ownKeys(o)];`,
+        suspension:()=>`class Base { get value(){return this.n;} set value(x){this.n=x;} }
+            class Child extends Base {
+                #n=${k}; n=${next()};
+                *go(d){ this.#n+=yield d;super.value+=yield this.#n;return [this.n,this.#n]; }
+            }
+            const it=new Child().go(${n});
+            return [it.next(),it.next(${small()}),it.${pick(['next','return'])}(${n}),it.next()];`,
+        stringSet:()=>{
+            const string=()=>Array.from({length:1+next()%4},()=>pick(['a','B','b','a','ç','🎲','β'])).join('');
+            const a=string(),b=string(),c=string(),v=JSON.stringify(a+b+c+b+a);
+            return `const re=/[\\q{${a}|${b}|${c}}${pick(['&&','--',''])}\\q{${c}|${a}}]/${pick(['giv','gv'])};
+                const text=${v};
+                return [text.match(re),[...text.matchAll(re)].map(x=>x.index),text.replace(re,${JSON.stringify(String(next()))})];`;
+        },
+        textCompare:()=>`let n=0;const test=x=>{n++;return x;};const a=${word()};
+            const b={toString(){n+=10;return a;}};
+            return [test(b)===${word()},test(a)!==${word()},a===${word()},test(a)===a,n,${next()}];`,
+        elementOrder:()=>`const log=[],a=[${small()},${next()},${real()}];
+            const i={toString(){log.push("key");return "1";}};
+            Object.defineProperty(a,1,{get(){log.push("read");return ${k};},set(v){log.push(v);}});
+            a[i]+=${n};
+            const b=new Proxy(a,{get(t,k){log.push(k);return t[k];}});
+            return [b[1],a[${pick(['NaN','Infinity','-0','0.5','2','2n'])}],log];`,
+        mapMutation:()=>`const o=new Map([[0,${next()}],[1,${small()}],[2,${k}]]),values=[];
+            const cursor=o.values(),normal=cursor.next,closed=()=>{values.push("close");return {};};
+            cursor.return=closed;
+            cursor.next=function(){const item=normal.call(this);values.push("next");return item;};
+            for (const x of cursor) {values.push(x); if(values.length>=${n})break; cursor.next=null;}
+            return [values,normal.call(cursor)];`
+    };
+    const cases=suite==='compiler'?compiler:suite==='interactions'?interactions:recipes;
     const family=Object.keys(cases)[index%Object.keys(cases).length];
     const body=cases[family]();
     return {index,family,source:wrap(body)};
