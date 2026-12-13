@@ -1,6 +1,7 @@
 #include "Values.h"
 #include "Numbers.h"
 #include "Integers.h"
+#include "Generators.h"
 #include <algorithm>
 #include <chrono>
 #include <charconv>
@@ -115,6 +116,7 @@ V Context::method(const V &self, const std::string &key) {
 }
 V Context::dispatch(const std::string &name,const V &self,const List &a) {
     const auto first=arg(a,0), second=arg(a,1), third=arg(a,2);
+    if (name.rfind("generator.",0)==0) return generatorMethod(*this,name,self,a);
     if (name=="__judas") {
         if (!native) fail("engine unavailable");
         List args=a;

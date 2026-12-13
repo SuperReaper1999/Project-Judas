@@ -120,7 +120,15 @@ bitwise operations preserve integer precision. Magnitudes are limited to
 result beyond that limit stops script execution. Mixing integer and Number
 arithmetic requires an explicit conversion.
 
-Unsupported constructs include async functions, generators and dynamic code
+Synchronous generators support `yield`, `yield*`, incoming values, exceptions
+and early returns. A suspended generator can live on a temporary instance
+field across ticks. Keep serializable progress separately in `this.state`.
+The pinned build-host TypeScript emitter supplies suspension labels for
+generator bodies. Judas compiles the labelled blocks to C++ with native
+helper calls. There is no runtime TypeScript or tslib dependency. Private
+names and `super` inside a generator currently produce a source diagnostic.
+
+Unsupported constructs include async functions and dynamic code
 evaluation. Regular expressions, numeric conversions and built-in methods
 have limited coverage. A dynamically selected method or
 value type can still fail at runtime or give a different result. Keep a
@@ -170,7 +178,8 @@ The authorship test creates a disposable project with independent scripts,
 runs the default exporter, compares closures, module state and data views,
 then tries invalid changes and checks that the old executable survived. The
 language suite stages independent scripts from `tests/compiled_language` and
-compares the JSON values they produce in fresh and reloaded scenes. The
+compares the JSON values they produce in fresh and reloaded scenes. It also
+checks a seven-tick generator against expected values on each scene load. The
 matrix checks startup, a short fixed-step route and reload. Neither exercises
 every script in every scene. Use longer targeted replays and inspect the
 actual package before accepting a game.

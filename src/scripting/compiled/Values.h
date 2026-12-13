@@ -20,7 +20,7 @@ struct Value;
 using List = std::vector<Value>;
 using Code = Value (*)(Context &, const Value &, const Value &, const List &);
 enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Symbol, Object, Exception, Optional, Uninitialized, Hole };
-enum class Kind { Plain, Array, Function, Scope, Map, Set, Typed, Buffer, DataView, Iterator, RegExp, Arguments };
+enum class Kind { Plain, Array, Function, Scope, Map, Set, Typed, Buffer, DataView, Iterator, Generator, RegExp, Arguments };
 enum class Flavor { Internal, Normal, Method, Class, Bound };
 enum class Element { I8, U8, Clamped, I16, U16, I32, U32, Float, Double, I64, U64 };
 struct Value {

@@ -52,9 +52,22 @@ function check(name, run) {
         console.log('EXCEPTION '+name+' '+e.name+' '+e.message);
     }
 }
+function* timeline() {
+    let total=0;
+    for (let index=1;index<=6;index++) total+=yield [index,total];
+    return total;
+}
 export default class {
     start() {
+        this.stream=timeline();
+        this.index=0;
 """ + '\n'.join(calls) + """
+    }
+    fixedUpdate() {
+        if (this.index<=6) {
+            const step=this.stream.next(this.index++);
+            console.log('TIMELINE '+JSON.stringify([step.value,step.done]));
+        }
     }
 }
 """)
@@ -63,7 +76,11 @@ export default class {
 
 def observations(stage, log, names):
     results = []
-    for line in log.read_text().splitlines():
+    lines = log.read_text().splitlines()
+    timeline = [json.loads(line.split(' ', 2)[2]) for line in lines if line.startswith('JS: TIMELINE ')]
+    expected = [[[i, i*(i-1)//2], False] for i in range(1, 7)] + [[21, True]]
+    require(timeline == expected * 2, f'{stage} unexpected generator lifetime {timeline}')
+    for line in lines:
         if line.startswith('JS: EXAMPLE '):
             _, _, name, value = line.split(' ', 3)
             json.loads(value)

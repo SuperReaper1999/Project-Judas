@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {controlFlow} from './native_statements.mjs';
 import {linkProject} from './native_modules.mjs';
 import {patterns} from './native_patterns.mjs';
+import {suspendable,sourcePosition,resumeBlock} from './native_generators.mjs';
 import {loadTypeScript} from './typescript_tooling.mjs';
 
 const ts=loadTypeScript(), K=ts.SyntaxKind;
@@ -29,7 +30,7 @@ const string=text=>text.includes('\0')?'std::string('+literal(text)+','+Buffer.b
 const val=text=>'V('+string(text)+')';
 function check(node,test,message) {
     if (test) return;
-    const file=node.getSourceFile(), p=file.getLineAndCharacterOfPosition(node.getStart(file));
+    const file=node.getSourceFile(), p=sourcePosition(file,node.getStart(file));
     throw Error(file.fileName+':'+(p.line+1)+':'+(p.character+1)+': native-only: '+message);
 }
 function unit(name,source) {
@@ -83,9 +84,18 @@ function emitModule(record,prefix) {
     let serial=0;
     const name=()=>prefix+'_'+serial++;
     function fn(node,outer=null,opts={}) {
+        if (node.asteriskToken&&!opts.validateGenerator) {
+            // The host transform lowers const/let to function-scoped vars.
+            // Check the original bindings and branches before it can obscure
+            // invalid writes or diagnostics on either side of a yield.
+            const size=parts.length, saved=serial;
+            fn(node,outer,{...opts,validateGenerator:true});
+            parts.length=size;
+            serial=saved;
+        }
         const id=name(), top=ts.isSourceFile(node), arrow=ts.isArrowFunction(node);
-        check(node,top||opts.initialize||(!node.asteriskToken&&!has(node,K.AsyncKeyword)&&node.body),
-            'asynchronous functions and generators are unsupported');
+        check(node,top||opts.initialize||(!has(node,K.AsyncKeyword)&&node.body),
+            'asynchronous functions are unsupported');
         let depth=(outer?.depth??-1)+1;
         check(node,depth<=32,'function nesting limit');
         const local=new Map(outer?.vars), own=new Set();
@@ -177,12 +187,12 @@ function emitModule(record,prefix) {
         // Construct the text of a stack only when an error actually occurs.
         const label=top?'<module>':ts.isConstructorDeclaration(node)?node.parent.name?.text||'<constructor>':
             node.name?.text||(ts.isVariableDeclaration(node.parent)&&node.parent.name.text)||'<anonymous>';
-        function location(pos) {
-            const loc=record.unit.getLineAndCharacterOfPosition(pos);
+        function location(pos,file=node.getSourceFile()) {
+            const loc=sourcePosition(file,pos);
             return literal('    at '+label+' ('+record.path+':'+(loc.line+1)+':'+(loc.character+1)+')\n');
         }
         function functionValue(n,options={}) {
-            const kind=ts.isFunctionExpression(n)||ts.isFunctionDeclaration(n)?'Normal':'Method';
+            const kind=!n.asteriskToken&&(ts.isFunctionExpression(n)||ts.isFunctionDeclaration(n))?'Normal':'Method';
             const prefix=ts.isGetAccessor(n)?'get ':ts.isSetAccessor(n)?'set ':'';
             return 'c.function('+fn(n,env,options)+',frame,'+string(prefix+inferredName(n))+','+
                 parameterCount(n)+',Flavor::'+kind+')';
@@ -198,7 +208,7 @@ function emitModule(record,prefix) {
             return 'c.superMember('+lookup(n,env.base)+','+lookup(n,'<this>')+','+key+')';
         }
         function invoke(n,construct) {
-            const site=location(construct?n.expression.getStart():n.arguments.pos);
+            const site=location(construct?n.expression.getStart():n.arguments.pos,n.getSourceFile());
             const e=n.expression, actual=argsFor(n.arguments??[])+','+site;
             let target;
             if (e.kind===K.SuperKeyword) {
@@ -249,6 +259,8 @@ function emitModule(record,prefix) {
         }
         function expr(n) {
             check(n,!!n,'expected expression');
+            if (ts.isYieldExpression(n)&&opts.validateGenerator)
+                return n.expression?expr(n.expression):'V{}';
             if (ts.isBigIntLiteral(n)) {
                 const v=BigInt(n.text.slice(0,-1));
                 check(n,v.toString(2).length<=4096,'BigInt literal exceeds 4096 bits');
@@ -524,7 +536,7 @@ function emitModule(record,prefix) {
         function statement(s) {
             const code=emitStatement(s);
             if (ts.isBlock(s)||!code) return code;
-            return 'c.at('+location(s.getStart())+');\n'+code;
+            return 'c.at('+location(s.getStart(),s.getSourceFile())+');\n'+code;
         }
         const emitStatement=controlFlow({ts,check,name,expr,scoped,iteration,prepare,statements,statement,
             variables,bind,finish,markFinally:()=>{hasFinally=true;},returnsThroughFinally:()=>hasFinally,top});
@@ -553,7 +565,7 @@ function emitModule(record,prefix) {
                     declare(node,node.name.text,true);
                     body+=lookup(node.name)+'=c.callee();\n';
                 }
-                if (!opts.initialize&&usesLocal(node,n=>ts.isIdentifier(n)&&n.text==='arguments')) {
+                if (!opts.initialize&&!resumeBlock(node)&&usesLocal(node,n=>ts.isIdentifier(n)&&n.text==='arguments')) {
                     declare(node,'arguments',true);
                     body+=lookup(node,'arguments')+'=c.arguments(args);\n';
                 }
@@ -580,8 +592,18 @@ function emitModule(record,prefix) {
                         ",'v',"+!ts.isPrivateIdentifier(field.name)+','+ts.isPrivateIdentifier(field.name)+');\n';
                 }
             } else {
-                if (ts.isBlock(node.body)) hoistVars(node.body);
-                body+=ts.isBlock(node.body)?statements(node.body.statements):'return canonical('+expr(node.body)+');\n';
+                let block=node.body;
+                if (node.asteriskToken&&!opts.validateGenerator) {
+                    const lowered=suspendable(ts,node,check);
+                    block=lowered.block;
+                    if (local.has('arguments')) local.set(lowered.alias,local.get('arguments'));
+                    for (const [helper,intrinsic] of lowered.helpers) {
+                        check(node,!local.has(helper),'generator helper shadows '+helper);
+                        declare(node,helper,true,'c.builtin('+string(intrinsic)+')');
+                    }
+                }
+                if (ts.isBlock(block)) hoistVars(block);
+                body+=ts.isBlock(block)?statements(block.statements):'return canonical('+expr(block)+');\n';
             }
             if (hasFinally) body='struct Return { V value; };\ntry {\n'+body+
                 '} catch (const Return &r) { return '+finish('r.value')+'; }\n';

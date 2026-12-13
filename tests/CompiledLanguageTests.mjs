@@ -33,6 +33,9 @@ try {
     };
     diagnostic("import {missing} from './no-such-file.js';",/unregistered module/);
     diagnostic('export const huge=0x1'+'0'.repeat(1024)+'n;',/BigInt literal exceeds 4096 bits/);
+    diagnostic('export function* bad(){const n=0;yield n;n=3;}',/assignment to constant n/);
+    diagnostic('export function* invalid(){yield missingName;}',/unknown binding missingName/);
+    diagnostic('export async function* unsupported(){yield 1;}',/asynchronous functions/);
     diagnostic('export {ghost};',/unbound export ghost/);
     diagnostic('export const a=0; export {a};',/duplicate export a/);
     diagnostic('export function bad() { break; }',/no enclosing target/);
