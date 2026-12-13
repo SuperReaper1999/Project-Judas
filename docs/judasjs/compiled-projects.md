@@ -147,8 +147,11 @@ counted loops over numbers and Int32Array, Float32Array or Float64Array
 views. The compiler can keep a local object’s numeric fields in C++ variables
 when no other code can observe the object. It can also combine small
 module-level arithmetic helpers, such as a subtraction followed by a vector
-length calculation. A returned object still has its own identity and writable
-fields. An immediate numeric array mapping spread into `Math.min`, `Math.max` or
+length calculation. These checks also run on entry to eligible helpers
+so imports and function references can use them. Repeated reads of the
+same ordinary data field can share one lookup. A spread into a temporary
+record requires plain data, including any fields the expression overwrites.
+A returned object still has its own identity and writable fields. An immediate numeric array mapping spread into `Math.min`, `Math.max` or
 `Math.hypot` can reuse stable inputs without allocating a callback or a result
 array. These optimisations require no annotations or [migration bridge](native-export.md).
 
@@ -528,6 +531,9 @@ and starting position. Run the CI sample with `--suite patterns --seed 5409
 --count 64`. The `numbers` suite uses pairs of 32-bit words to construct
 binary64 values and compares decimal and other radix conversions. Run
 the CI sample with `--suite numbers --seed 230853 --count 64`.
+The `helpers` suite checks module-level functions with direct calls,
+function references, default parameters, spread and observable properties.
+Run its CI sample with `--suite helpers --seed 7131 --count 40`.
 
 Use `--start INDEX --count 1` with the same suite and seed to
 replay one input. A failure record contains both outputs and the exact

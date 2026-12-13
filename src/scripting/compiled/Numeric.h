@@ -74,10 +74,18 @@ inline double numericValue(const Value &value) {
     if (value.type!=Tag::Number) throw NumericMiss{};
     return value.number;
 }
-inline const Value &numericField(const Value &value,std::string_view key) {
+// Spread reads all enumerable properties, including symbols and keys
+// that are later overwritten. A getter anywhere requires the normal
+// path, even when its value is never used by the arithmetic.
+inline void guardNumericSpread(const Value &value) {
+    if (!value.kind(Kind::Plain)) throw NumericMiss{};
+    for (const auto &p:value.ptr->properties)
+        if (p.visible&&!p.restricted&&p.accessor) throw NumericMiss{};
+}
+inline const Value &numericField(const Value &value,std::string_view key,bool copied=false) {
     if (value.kind(Kind::Plain)) {
         auto *p=value.ptr->own(key);
-        if (p&&!p->accessor) return p->value;
+        if (p&&!p->accessor&&(!copied||p->visible)) return p->value;
     }
     throw NumericMiss{};
 }

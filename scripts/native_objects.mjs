@@ -11,7 +11,7 @@ import {patterns} from './native_patterns.mjs';
 import {numericBody,numericSpread} from './native_numeric.mjs';
 import {suspendable,sourcePosition,resumeBlock,generatorFunction} from './native_generators.mjs';
 import {classMembers,optionalPrivate} from './native_classes.mjs';
-import {declareHelpers,specialiseCall} from './native_helpers.mjs';
+import {declareHelpers,specialiseCall,specialiseBody} from './native_helpers.mjs';
 import {regexLiteral} from './native_regex.mjs';
 import {loadTypeScript} from './typescript_tooling.mjs';
 
@@ -164,7 +164,7 @@ function emitModule(record,prefix) {
             parts.length=size;
             serial=saved;
         }
-        const id=helperIds.get(node)??name(), top=ts.isSourceFile(node), arrow=ts.isArrowFunction(node);
+        const id=helperIds.get(node)?.code??name(), top=ts.isSourceFile(node), arrow=ts.isArrowFunction(node);
         check(node,top||opts.initialize||(!has(node,K.AsyncKeyword)&&node.body),
             'asynchronous functions are unsupported');
         let depth=(outer?.depth??-1)+1;
@@ -896,7 +896,8 @@ function emitModule(record,prefix) {
         // may itself close over its parent without capturing its own locals.
         const stack=!top&&!opts.initialize&&!node.asteriskToken&&count<=24&&!ts.forEachChild(node,captures);
         const frame=stack?'LocalFrame<'+count+'> frame{parent}':'auto frame=c.scope(parent,'+count+')';
-        const numeric=top||record.debug||record.eager||opts.initialize?'':numericBody(ts,node,outer);
+        const numeric=top||record.debug||record.eager||opts.initialize?'':
+            numericBody(ts,node,outer)||specialiseBody(ts,helperIds.get(node),outer);
         parts.push('static V '+id+params+' {\n'+numeric+'[[maybe_unused]] '+frame+';\n'+
             temps.join('\n')+'\nc.at('+location(node.getStart())+');\n'+(top?body:instrument(body))+'}');
         return id;

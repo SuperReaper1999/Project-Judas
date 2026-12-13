@@ -44,6 +44,48 @@ export function program(seed,index,suite='core') {
             return results;`;
         return {index,family,source:wrap(body)};
     }
+    if (suite==='helpers') {
+        // Definitions must be at module scope. Exercise both a direct call
+        // and a first-class reference so the two speculative paths each
+        // encounter ordinary data, visible effects and coercion failures.
+        const arithmetic=()=>pick(['+','-','*','/','%']);
+        const data=()=>`{x:${real()},y:${real()},z:${small()}}`;
+        const probes={
+            plain:()=>`p.y=${real()};`,
+            strings:()=>`p.x=${word()};`,
+            inherited:()=>`p=Object.create(p);p.y=${small()};`,
+            hidden:()=>`Object.defineProperty(p,'x',{enumerable:false});`,
+            getter:()=>`Object.defineProperty(p,'${pick(['x','y','extra'])}',{enumerable:true,
+                get(){log.push("read");return ${value()};}});`,
+            symbol:()=>`Object.defineProperty(p,Symbol(),{enumerable:true,get(){log.push("symbol");}});`,
+            proxy:()=>`p=new Proxy(p,{get(t,k){log.push(String(k));return t[k];}});`,
+            conversion:()=>`p.x={valueOf(){log.push("valueOf");return ${value()};}};`,
+            missing:()=>`p.x=undefined;`,
+            error:()=>`Object.defineProperty(p,'x',{get(){throw new RangeError();}});`
+        };
+        const family=Object.keys(probes)[index%Object.keys(probes).length];
+        const head=`const log=[];
+const create=(x=log.push("x"),y=log.push("y"),z=${n})=>({x,y,z});
+const combine=(a,b)=>create(a.x${arithmetic()}b.y,a.y${arithmetic()}b.x,a.z${arithmetic()}b.z);
+function project(a,b,v=log.push("default")){
+    const p=combine({...a,z:v},b);
+    const q=combine(p,b);
+    return create(p.x${arithmetic()}q.x,p.y${arithmetic()}q.y,q.z);
+}
+`;
+        const body=`let p=${data()};
+            const a=${data()},b=${data()},table=[project];
+            function attempt(fn){try{return fn();}catch(e){return e.name;}}
+            const v=project(a,b,${k});
+            v.x=${next()};
+            ${probes[family]()}
+            const direct=attempt(()=>project(p,b,${n}));
+            const indirect=attempt(()=>table[0](p,b,${n}));
+            const fallback=attempt(()=>project(p,b,undefined));
+            const omitted=attempt(()=>table[0](p,b));
+            return [v,direct,indirect,fallback,omitted,log];`;
+        return {index,family,source:head+wrap(body)};
+    }
     if (suite==='numbers') {
         // Carry raw binary64 words, so neither the build host's decimal
         // formatting nor literal parsing supplies an expected answer.

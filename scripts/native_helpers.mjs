@@ -16,16 +16,29 @@ export function declareHelpers(ts,source,scope,name,ids,forward) {
         if (!entry?.constant||entry.depth!==0||node.asteriskToken||
             !node.body||node.parameters.length>6||node.getWidth()>768) return;
         for (const p of node.parameters)
-            if (!ts.isIdentifier(p.name)||p.initializer||p.dotDotDotToken) return;
+            if (!ts.isIdentifier(p.name)||p.dotDotDotToken) return;
         let expr=node.body;
+        const initializers=[];
         if (ts.isBlock(expr)) {
-            if (expr.statements.length!==1||!ts.isReturnStatement(expr.statements[0])) return;
-            expr=expr.statements[0].expression;
+            const body=expr.statements;
+            if (!body.length||body.length>6||!ts.isReturnStatement(body.at(-1))) return;
+            for (const statement of body.slice(0,-1)) {
+                if (!ts.isVariableStatement(statement)) return;
+                const list=statement.declarationList;
+                if (!(list.flags&ts.NodeFlags.Const)||(list.flags&ts.NodeFlags.Using)) return;
+                for (const d of list.declarations) {
+                    if (!ts.isIdentifier(d.name)||!d.initializer||initializers.length>=8) return;
+                    initializers.push([d.name.text,d.initializer]);
+                }
+            }
+            expr=body.at(-1).expression;
         }
         if (!expr) return;
         const code=name();
-        entry.helper={code,expr,params:node.parameters.map(p=>p.name.text),scope:env};
-        ids.set(node,code);
+        const params=node.parameters.map(p=>p.name.text);
+        const defaults=node.parameters.map(p=>!!p.initializer);
+        entry.helper={code,expr,params,defaults,initializers,scope:env};
+        ids.set(node,entry.helper);
         forward(code);
     }
     for (const s of source.statements) {
@@ -48,8 +61,21 @@ export function specialiseCall(ts,call,env,site) {
     }
 }
 
-function emit(ts,call,env,site) {
+// Imported functions and first-class references may not have an inline
+// call site. Guard the same closed expressions on entry, after ordinary
+// argument evaluation. The invocation already charged its own call step.
+export function specialiseBody(ts,fn,outer) {
+    if (!fn||outer?.depth!==0) return '';
+    try { return emit(ts,null,outer,null,fn); }
+    catch (error) {
+        if (error!==miss) throw error;
+        return '';
+    }
+}
+
+function emit(ts,call,env,site,body=null) {
     const statements=[],guards=new Set(),active=new Set();
+    const sources=new Map(),reads=new Map();
     let hops=0,peak=0,nodes=0,fields=0;
     function line(code,kind='number') {
         const id='v'+statements.length;
@@ -63,26 +89,38 @@ function emit(ts,call,env,site) {
     }
     function slot(binding) {
         need(binding&&!binding.expr&&binding.depth<=env.depth);
-        return 'slot(frame,'+(env.depth-binding.depth)+','+binding.index+')';
+        const frame=body?'parent':'frame';
+        return 'slot('+frame+','+(env.depth-binding.depth)+','+binding.index+')';
     }
     function source(binding) {
+        if (sources.has(binding)) return sources.get(binding);
         const value=line(slot(binding),'source');
         statements.push('if ('+value.id+'.type==Tag::Uninitialized) throw NumericMiss{};');
+        sources.set(binding,value);
         return value;
+    }
+    // The plan contains no writes or calls to user code. A repeated
+    // read of the same guarded data property can share its first result.
+    function field(base,key,copied=false) {
+        need(base?.kind==='source');
+        const guard=base.id+',"'+key+'"'+(copied?',true':'');
+        if (!reads.has(guard)) reads.set(guard,line('numericField('+guard+')','source'));
+        return reads.get(guard);
     }
     function invoke(depth) {
         need(++hops<=12&&depth<=6);
         peak=Math.max(peak,depth);
     }
     function expression(n,scope,locals,depth) {
-        need(++nodes<=96);
+        need(++nodes<=256);
         const read=child=>expression(child,scope,locals,depth);
         const scalar=child=>number(read(child));
         if (ts.isParenthesizedExpression(n)) return read(n.expression);
         if (ts.isIdentifier(n)) {
             if (!locals) return source(scope.get(n.text));
-            need(locals.has(n.text));
-            return locals.get(n.text);
+            const value=locals.get(n.text);
+            need(value);
+            return value;
         }
         if (ts.isNumericLiteral(n)) {
             const v=Number(n.text);
@@ -104,22 +142,35 @@ function emit(ts,call,env,site) {
             const base=read(n.expression),key=n.name.text;
             ++fields;
             if (base.kind==='record') {
-                need(base.members.has(key));
-                return base.members.get(key);
+                if (base.members.has(key)) return base.members.get(key);
+                return field(base.copied,key,true);
             }
-            need(base.kind==='source');
-            return line('numericField('+base.id+',"'+key+'")','source');
+            return field(base,key);
         }
         if (ts.isObjectLiteralExpression(n)) {
             need(n.properties.length&&n.properties.length<=8);
-            const members=new Map();
+            let members=new Map(),copied;
             for (const prop of n.properties) {
+                if (ts.isSpreadAssignment(prop)) {
+                    need(prop===n.properties[0]);
+                    const base=read(prop.expression);
+                    if (base.kind==='record') {
+                        members=new Map(base.members);
+                        copied=base.copied;
+                    } else {
+                        need(base.kind==='source');
+                        statements.push('guardNumericSpread('+base.id+');');
+                        copied=base;
+                    }
+                    continue;
+                }
                 need(ts.isPropertyAssignment(prop)||ts.isShorthandPropertyAssignment(prop));
                 const name=prop.name;
-                need(ts.isIdentifier(name)&&identifier.test(name.text)&&name.text!=='__proto__'&&!members.has(name.text));
+                need(ts.isIdentifier(name)&&identifier.test(name.text)&&name.text!=='__proto__');
                 members.set(name.text,line(scalar(prop.initializer??name)));
             }
-            return {kind:'record',members};
+            need(members.size<=8);
+            return {kind:'record',members,copied};
         }
         need(ts.isCallExpression(n)&&!ts.isOptionalChain(n));
         const target=n.expression;
@@ -146,15 +197,35 @@ function emit(ts,call,env,site) {
         guards.add('helperCode('+slot(binding)+','+fn.code+')');
         const args=n.arguments.map(read);
         invoke(depth+1);
+        return expand(fn,args,depth+1);
+    }
+    function expand(fn,args,depth) {
         active.add(fn);
         const bindings=new Map(fn.params.map((name,i)=>[name,args[i]]));
-        const value=expression(fn.expr,fn.scope,bindings,depth+1);
+        // Even an unused default can run code. A missing or undefined
+        // argument must execute the ordinary parameter initializers.
+        for (let i=0;i<args.length;++i) if (fn.defaults[i]&&args[i].kind==='source')
+            statements.push('if ('+args[i].id+'.none()) throw NumericMiss{};');
+        // Mark all locals before reading any initializer. This preserves
+        // lexical shadowing and declines a temporal dead zone read.
+        for (const [key] of fn.initializers) {
+            need(!bindings.has(key));
+            bindings.set(key,null);
+        }
+        for (const [key,value] of fn.initializers)
+            bindings.set(key,expression(value,fn.scope,bindings,depth));
+        const value=expression(fn.expr,fn.scope,bindings,depth);
         active.delete(fn);
         return value;
     }
-    const out=expression(call,env.vars,null,0);
+    if (body?.params.length) guards.add('args.size()>='+body.params.length);
+    const out=body?expand(body,body.params.map((_,i)=>({kind:'source',id:'args['+i+']'})),0):
+        expression(call,env.vars,null,0);
     // Leave ordinary scalar-only calls to the independent body optimiser.
-    need(fields>=2||out.kind==='record');
+    need((fields>=2||out.kind==='record')&&statements.length<=128);
+    // A dynamic spread may contain more fields than the helper reads.
+    // It must stay internal or the ordinary body must materialise it.
+    need(!out.copied);
     let result;
     if (out.kind==='record') {
         result='numericRecord(c,{'+[...out.members].map(([key,v])=>'{"'+key+'",'+number(v)+'}').join(',')+'})';
@@ -166,12 +237,12 @@ function emit(ts,call,env,site) {
     }
     // All reads are of ordinary data, all intermediates are unobservable.
     // No JS calls or writes before commit, including on a late guard miss.
-    return `if (c.depth+${peak}<=Context::maxDepth&&c.limit-c.ticks>=${hops}&&
-    ${[...guards].join('&&\n    ')}) {
+    if (hops) guards.add('c.depth+'+peak+'<=Context::maxDepth&&c.limit-c.ticks>='+hops);
+    return `if (${[...guards].join('&&\n    ')||'true'}) {
     try {
         ${statements.join('\n        ')}
-        c.ticks+=${hops};
-        c.at(${site});
+        ${hops?'c.ticks+='+hops+';':''}
+        ${body?'':'c.at('+site+');'}
         return ${result};
     } catch (const NumericMiss &) {}
 }
