@@ -405,6 +405,33 @@ void Context::define(const V &obj, const std::string &key, V value, char mode, b
     }
 }
 
+V Context::readNamed(const V &receiver,std::string_view key,unsigned site,bool safe) {
+    // Only identifiers reach here. Indexed reads, private names, symbols,
+    // exotic objects and accessors keep the complete reference semantics.
+    for (auto *p=receiver.ptr.get();p;p=p->prototype.ptr.get()) {
+        if (p->kind==Kind::Array) {
+            if (key=="length") return V(double(p->items.size()));
+        } else if (p->kind!=Kind::Plain) break;
+        const auto &fields=p->properties;
+        if (fields.empty()) continue;
+        auto &hint=fieldHints[(site+fields.size()*37)%fieldHints.size()];
+        const auto matches=[&](const Property &field){return !field.restricted&&field.key==key;};
+        if (hint<fields.size()&&matches(fields[hint])) {
+            if (!fields[hint].accessor) return fields[hint].value;
+            break;
+        }
+        auto found=std::find_if(fields.begin(),fields.end(),matches);
+        if (found==fields.end()) continue;
+        if (found->accessor) break;
+        hint=static_cast<uint16_t>(found-fields.begin());
+        return found->value;
+    }
+    return get({receiver,V(std::string(key))},safe);
+}
+Target Context::namedMember(V receiver,std::string_view key,unsigned site,bool safe) {
+    // Take the receiver by value before a getter can replace its binding.
+    return {readNamed(receiver,key,site,safe),std::move(receiver)};
+}
 V Context::get(const Ref &ref, bool safe, const V *receiver) {
     const V &v = ref.receiver;
     if (v.empty()) {

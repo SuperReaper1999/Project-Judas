@@ -260,6 +260,11 @@ struct Context {
     Value klass(Code code, const Value &scope, const Value &base, const std::string &name,size_t arity);
     void define(const Value &obj, const std::string &key, Value value, char mode = 'v',
                 bool visible = true, bool restricted = false);
+    // Named read sites retain an index only, never a property pointer,
+    // value or object identity across user code, GC or script reload.
+    std::array<uint16_t,512> fieldHints{};
+    Value readNamed(const Value &receiver,std::string_view key,unsigned site,bool safe=false);
+    Target namedMember(Value receiver,std::string_view key,unsigned site,bool safe=false);
     Value get(const Ref &ref, bool safe = false, const Value *receiver = nullptr);
     bool set(const Value &object,const std::string &key,Value value,const Value &receiver);
     bool hasProperty(const Value &object,const std::string &key);
@@ -286,7 +291,7 @@ struct Context {
     Value makeError(const std::string &kind, const Value &message);
     Value caught(const Fault &fault);
     Value import(const std::string &name);
-    std::string iteratorKey,tagKey,primitiveKey,instanceKey,concatKey;
+    std::string iteratorKey,tagKey,primitiveKey,instanceKey,concatKey,speciesKey;
     void installPrimitives();
     Value primitivePrototype(const Value &v);
     Value box(const Value &v,Value target={});

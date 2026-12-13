@@ -183,8 +183,11 @@ the actual receiver to getters, setters and proxy traps. Arrows within the
 method keep the same receiver and home object.
 
 For project functions, methods and classes, `Function.prototype.toString`
-reads the original code from the module bytes already embedded for package
-verification. Bound and built-in functions use the native-code form.
+reads the original code from the module bytes embedded for package
+verification. Authored classes and methods exported by `judas` expose their
+wrapper source in the same way. This allows the [API discovery example](examples/surface.js)
+to identify classes without constructing every exported function.
+Bound functions and intrinsic built-ins use the native-code form.
 `fileName`, `lineNumber` and `columnNumber` describe authored functions.
 File paths and locations can differ between players, especially for implicit
 constructors and generated helpers. Use them for diagnostics only.
@@ -300,7 +303,9 @@ accept integer typed arrays and perform input conversions before committing
 a change. Each world has a single synchronous script agent. Buffers stay
 in that world. There are no workers or inter-thread transfers, `notify` has
 no waiters to wake and `wait` raises a `TypeError` on the game thread.
-The same size limits apply to shared and ordinary buffers.
+The same size limits apply to shared and ordinary buffers. The packed
+[motion and pose bindings](entities.md#motion-rows) require ordinary buffers
+and reject views of shared storage before changing any rows.
 
 For hex and Base64 payloads, use `Uint8Array.fromHex`, `fromBase64`,
 `toHex` and `toBase64`. The in-place `setFromHex` and `setFromBase64`
@@ -544,3 +549,12 @@ Frame zero has no preceding interval. Use the raw `[HarnessPresent]` lines to
 compare the same simulation event in each trial. A single hitch can disappear
 from p99. These intervals include presentation and waiting, so use a separate
 profiler run to attribute CPU work.
+
+For CPU attribution repeat with `--profile-depth 4 --trials 3` in place
+of `--timing-from 120 --trials 3`. Place the event near the end of the
+route, within the profiler's 120 retained frames. This records a separate
+`profile.json` per launch, without per-script instruction profiling. The
+runner checks the configured depth and rejects dropped or truncated data.
+Align the same fixed step IDs and events before comparing scope durations.
+The main-thread `JavaScript fixedUpdate` scope includes work called through
+engine bindings on both paths. Nested scopes overlap their parents.

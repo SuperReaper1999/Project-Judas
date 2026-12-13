@@ -14,7 +14,17 @@ import {loadTypeScript} from './typescript_tooling.mjs';
 const ts=loadTypeScript(), K=ts.SyntaxKind;
 const root=fileURLToPath(new URL('../',import.meta.url));
 const read=p=>fs.readFileSync(p,'utf8');
-const api=new Set(JSON.parse(read(path.join(root,'docs/judasjs/api-inventory.json'))).symbols.map(x=>x.symbol));
+const inventory=JSON.parse(read(path.join(root,'docs/judasjs/api-inventory.json'))).symbols;
+const api=new Set(inventory.map(x=>x.symbol));
+const services=new Set(inventory.filter(x=>x.symbol.includes('.')).map(x=>x.symbol.split('.')[0]));
+const callable=new Set(inventory.filter(x=>x.kinds.includes('class')||x.kinds.includes('function')).map(x=>x.symbol));
+function knownMethod(service,key) {
+    // The engine inventory lists declared members. The ordinary prototypes
+    // still supply inherited methods such as world.hasOwnProperty and Entity.bind.
+    return api.has(service+'.'+key) ||
+        typeof Object.getOwnPropertyDescriptor(Object.prototype,key)?.value==='function' ||
+        callable.has(service)&&typeof Object.getOwnPropertyDescriptor(Function.prototype,key)?.value==='function';
+}
 const globals=new Set(['DisposableStack','AggregateError','SuppressedError','DOMException','Iterator','WeakMap','WeakSet','WeakRef','Proxy','RegExp','atob','btoa','escape','unescape','encodeURI','decodeURI','encodeURIComponent','decodeURIComponent','Symbol','parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
     'SyntaxError','EvalError','URIError','InternalError','Function','Reflect',
     'TypeError','Int32Array','Set','Map','BigInt','console','Float64Array','Float32Array','Float16Array','BigInt64Array',
@@ -99,7 +109,10 @@ function emitModule(record,prefix) {
     // Functions refer to spans of the same embedded module bytes checked
     // by the loader. Map TypeScript's UTF-16 offsets to byte offsets once.
     const payload=prefix+'_source';
-    const offsets=record.eager?null:new Uint32Array(record.source.length+1);
+    // Eager initialisation is independent of reflection. Public judas
+    // wrappers are authored classes and methods too. Only the private
+    // implementation of built-in algorithms uses the native-code form.
+    const offsets=record.intrinsic?null:new Uint32Array(record.source.length+1);
     if (offsets) {
         let index=0, byte=0;
         for (const ch of record.source) {
@@ -111,7 +124,7 @@ function emitModule(record,prefix) {
     }
     function definition(node) {
         const file=node.getSourceFile();
-        if (record.eager||file!==record.unit) return null;
+        if (!offsets||file!==record.unit) return null;
         let start=node.getStart(),pos=start;
         if (ts.isClassLike(node)) {
             start=node.getChildren().find(t=>t.kind===K.ClassKeyword).getStart();
@@ -192,7 +205,7 @@ function emitModule(record,prefix) {
                 return 'c.global';
             }
             check(n,globals.has(key),'unknown binding '+key);
-            return 'c.globalValue('+string(key)+')';
+            return 'c.readNamed(c.global,'+string(key)+','+n.getStart()+')';
         }
         function property(n) {
             if (computed.has(n)) return lookup(n,computed.get(n))+'.text';
@@ -219,15 +232,23 @@ function emitModule(record,prefix) {
                 return '('+base+'='+expr(n.expression)+','+base+skip+
                     '?Ref{optional,V{}}:Ref{'+base+','+key+'})';
             }
+            return 'Ref{'+expr(n.expression)+','+key+'}';
+        }
+        function readProperty(n,call=false) {
             if (ts.isPropertyAccessExpression(n)&&ts.isIdentifier(n.expression)) {
                 const service=local.get(n.expression.text)?.service;
                 // A service is an ordinary object. Projects can attach data to it.
                 // Diagnose an unknown required API call where its receiver is known.
                 if (service && ts.isCallExpression(n.parent) && n.parent.expression===n &&
-                    !n.parent.questionDotToken && [...api].some(k=>k.startsWith(service+'.')))
-                    check(n,api.has(service+'.'+n.name.text),'unknown engine member '+service+'.'+n.name.text);
+                    !n.parent.questionDotToken && services.has(service))
+                    check(n,knownMethod(service,n.name.text),'unknown engine member '+service+'.'+n.name.text);
             }
-            return 'Ref{'+expr(n.expression)+','+key+'}';
+            const safe=!!n.questionDotToken;
+            if (ts.isPropertyAccessExpression(n)&&!ts.isPrivateIdentifier(n.name)) {
+                return (call?'c.namedMember(':'c.readNamed(')+expr(n.expression)+','+
+                    string(n.name.text)+','+n.name.getStart()+','+safe+')';
+            }
+            return (call?'c.member(':'c.get(')+ref(n)+','+safe+')';
         }
         function argsFor(elements,borrow=false) {
             const item=e=>ts.isOmittedExpression(e)?'hole':'canonical('+expr(e)+')';
@@ -302,7 +323,7 @@ function emitModule(record,prefix) {
             }
             if (superAccess(e)) target=superMember(e);
             else if (ts.isPropertyAccessExpression(e)||ts.isElementAccessExpression(e))
-                target='c.member('+ref(e)+','+!!e.questionDotToken+')';
+                target=readProperty(e,true);
             else target='Target{'+expr(e)+',V{}}';
             if (ts.isOptionalChain(n)) {
                 const t=temp('Target');
@@ -362,7 +383,7 @@ function emitModule(record,prefix) {
                 let target;
                 if (superAccess(tag)) target=superMember(tag);
                 else if (ts.isPropertyAccessExpression(tag)||ts.isElementAccessExpression(tag))
-                    target='c.member('+ref(tag)+')';
+                    target=readProperty(tag,true);
                 else target='Target{'+expr(tag)+',V{}}';
                 const template=n.template, spans=template.templateSpans??[];
                 const parts=[template.head??template,...spans.map(s=>s.literal)];
@@ -412,7 +433,7 @@ function emitModule(record,prefix) {
                     return 'c.literalIndex({'+values+','+expr(n.argumentExpression)+'})';
                 }
             }
-            if (ts.isPropertyAccessExpression(n)||ts.isElementAccessExpression(n)) return 'c.get('+ref(n)+','+!!n.questionDotToken+')';
+            if (ts.isPropertyAccessExpression(n)||ts.isElementAccessExpression(n)) return readProperty(n);
             if (ts.isCallExpression(n)||ts.isNewExpression(n)) return invoke(n,ts.isNewExpression(n));
             if (ts.isBinaryExpression(n)) return binary(n);
             if (ts.isPrefixUnaryExpression(n)||ts.isPostfixUnaryExpression(n)) {
@@ -792,6 +813,7 @@ export function compileStandardLibrary() {
     const pathName='src/scripting/compiled/StandardLibrary.js';
     const record=makeRecord('',pathName,pathName,read(path.join(root,pathName)));
     record.eager=true;
+    record.intrinsic=true;
     linkProject(new Map([[record.path,record]]),{ts,check,has,tag,generatedKey,bindingNames});
     const code=emitModule(record,'standard');
     return preamble+code.source+'\nV buildStandardLibrary'+params+' { return '+code.main+'(c,parent,self,args); }\n}\n';

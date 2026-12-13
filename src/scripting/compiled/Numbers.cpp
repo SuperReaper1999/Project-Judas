@@ -220,6 +220,28 @@ template<class Args> static V calculate(const std::string &name,const V &self,co
     const V absent;
     const V &first=a.size()?*a.begin():absent;
     const V &second=a.size()>1?*(a.begin()+1):absent;
+    // Keep the common numeric calls on the same path for borrowed
+    // argument lists, spread calls and methods invoked via an alias.
+    if (name=="Math.abs") return V(std::abs(first.num()));
+    if (name=="Math.max"||name=="Math.min") {
+        const bool maximum=name=="Math.max";
+        double result=maximum?-INFINITY:INFINITY;
+        for (const auto &v:a) {
+            const double n=v.num();
+            // Even after a NaN, subsequent conversions can still throw.
+            if (std::isnan(n)||(maximum?n>result:n<result)||
+                (n==0&&result==0&&std::signbit(n)!=maximum)) result=n;
+        }
+        return V(result);
+    }
+    if (name=="Math.hypot") {
+        double length=0;
+        if (a.size()) {
+            length=std::abs(first.num());
+            for (auto i=a.begin()+1;i!=a.end();++i) length=std::hypot(length,i->num());
+        }
+        return V(length);
+    }
     if (name=="parseInt") return V(prefixInteger(first.str(),int32_t(uint32(second.num()))));
     if (name=="parseFloat") return V(decimal(trim(first.str()),false));
     if (name=="isFinite") return V(std::isfinite(first.num()));
@@ -243,30 +265,12 @@ template<class Args> static V calculate(const std::string &name,const V &self,co
                 (name!="Number.isSafeInteger" || std::abs(first.number)<=9007199254740991.));
     }
     if (name.rfind("Math.",0)==0) {
-        double x=first.num(),y=second.num();
-        if (name=="Math.hypot") {
-            double length=0;
-            for (auto &v:a) length=std::hypot(length,v.num());
-            return V(length);
-        }
-        if (name=="Math.max" || name=="Math.min") {
-            bool maximum=name=="Math.max";
-            double r=maximum?-INFINITY:INFINITY;
-            for (auto &v:a) {
-                double n=v.num();
-                if (std::isnan(n)) return V(n);
-                if (n==0&&r==0) {
-                    if (std::signbit(n)!=maximum) r=n;
-                } else r=maximum?std::fmax(n,r):std::fmin(n,r);
-            }
-            return V(r);
-        }
+        const double x=first.num();
         if (name=="Math.sign") return V(x==0 || std::isnan(x)?x:std::copysign(1.,x));
         if (name=="Math.round") {
             const auto f=std::floor(x);
             return V(x<0 && x>=-.5 ? -0. : (x-f>=.5?f+1:f));
         }
-        if (name=="Math.abs") return V(std::abs(x));
         if (name=="Math.ceil") return V(std::ceil(x));
         if (name=="Math.floor") return V(std::floor(x));
         if (name=="Math.sqrt") return V(std::sqrt(x));
@@ -281,8 +285,8 @@ template<class Args> static V calculate(const std::string &name,const V &self,co
         if (name=="Math.atan") return V(std::atan(x));
         if (name=="Math.asin") return V(std::asin(x));
         if (name=="Math.acos") return V(std::acos(x));
-        if (name=="Math.atan2") return V(std::atan2(x,y));
-        if (name=="Math.pow") return V(power(x,y));
+        if (name=="Math.atan2") return V(std::atan2(x,second.num()));
+        if (name=="Math.pow") return V(power(x,second.num()));
         if (name=="Math.sinh") return V(std::sinh(x));
         if (name=="Math.cosh") return V(std::cosh(x));
         if (name=="Math.tanh") return V(std::tanh(x));
@@ -300,7 +304,7 @@ template<class Args> static V calculate(const std::string &name,const V &self,co
         if (name=="Math.trunc") return V(std::trunc(x));
         if (name=="Math.f16round") return V(halfValue(halfBits(x)));
         if (name=="Math.fround") return V(double(float(x)));
-        if (name=="Math.imul") return V(double(int32_t(uint32(x)*uint32(y))));
+        if (name=="Math.imul") return V(double(int32_t(uint32(x)*uint32(second.num()))));
     }
     fail("unknown number operation "+name);
 }

@@ -98,8 +98,8 @@ void Context::install() {
     methods(arrayProto,"iterate.",{"entries","keys","values"});
     arrayProto.ptr->store(iteratorKey,builtin("iterate.values"),false);
     installCollections(*this);
-    define(globalValue("Array"),get({globalValue("Symbol"),V("species")}).key(),
-        builtin("collection.species"),'g',false);
+    speciesKey=get({globalValue("Symbol"),V("species")}).key();
+    define(globalValue("Array"),speciesKey,builtin("collection.species"),'g',false);
     auto tag=[&](const V &v,const char *key) {
         v.ptr->store(tagKey,V(key),false);
         v.ptr->own(tagKey)->writable=false;
@@ -142,6 +142,9 @@ V Context::method(const V &self, const std::string &key) {
     return {};
 }
 V Context::dispatch(const std::string &name,const V &self,const List &a) {
+    // Array methods read their own arguments. Dispatch them before copying
+    // the first three values for other families, especially in inner loops.
+    if (name.rfind("array.",0)==0) return arrayMethod(name.substr(6),self,a);
     if (name=="atob"||name=="btoa"||name.rfind("bytes.",0)==0) return binaryText(*this,name,self,a);
     if (name.rfind("Math.",0)==0) {
         if (name=="Math.sumPrecise") return preciseSum(*this,arg(a,0));
@@ -150,8 +153,11 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         if (std::none_of(a.begin(),a.end(),[](const V &v){return bool(v.ptr);})) return numberMethod(name,self,a);
         const auto count=oneOf(name,{"Math.max","Math.min","Math.hypot"})?a.size():
             oneOf(name,{"Math.pow","Math.imul","Math.atan2"})?size_t(2):size_t(name!="Math.random");
+        // Finish ToNumber for each argument before taking the next one.
+        // A Symbol or BigInt error prevents later valueOf calls.
         List values;
-        for (size_t i=0;i<std::min(count,a.size());++i) values.push_back(primitive(a[i]));
+        values.reserve(std::min(count,a.size()));
+        for (size_t i=0;i<std::min(count,a.size());++i) values.emplace_back(primitive(a[i]).num());
         return numberMethod(name,self,values);
     }
     const auto first=arg(a,0), second=arg(a,1), third=arg(a,2);
@@ -318,7 +324,6 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         result.ptr->store("done",V(!more));
         return result;
     }
-    if (name.rfind("array.",0)==0) return arrayMethod(name.substr(6),self,a);
     fail("unsupported intrinsic " + name);
 }
 } // namespace JudasCompiled

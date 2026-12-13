@@ -21,6 +21,19 @@ bool present(const List &items,size_t i) {
 void room(size_t n) {
     if (n>Context::maxArray) throw Limit("array size limit");
 }
+// A direct array may still have an overridden constructor or species
+// getter. Skip exactly the intrinsic identity getter and charge its step.
+bool defaultSpecies(Context &c,const V &source) {
+    if (!source.kind(Kind::Array)||source.ptr->prototype.ptr!=c.arrayProto.ptr||
+        source.ptr->own("constructor")||c.depth>=Context::maxDepth) return false;
+    const auto *ctor=c.arrayProto.ptr->own("constructor");
+    if (!ctor||ctor->accessor||!ctor->value.kind(Kind::Function)||ctor->value.ptr->builtin!="Array") return false;
+    const auto *species=ctor->value.ptr->own(c.speciesKey);
+    if (!species||!species->accessor||!species->getter.kind(Kind::Function)||
+        species->getter.ptr->builtin!="collection.species") return false;
+    c.step();
+    return true;
+}
 // Species lookup can execute script even when it ultimately chooses Array.
 // Keep the compact vector for ordinary output. On a custom result define
 // each property immediately, so traps observe writes between callbacks.
@@ -30,14 +43,13 @@ struct ArrayOutput {
     List data;
     size_t count=0;
     ArrayOutput(Context &c,const V &source,size_t initial=0):c(c) {
-        if (isArray(source)) {
+        if (!defaultSpecies(c,source)&&isArray(source)) {
             auto ctor=c.get({source,V("constructor")});
             if (ctor.ptr) {
-                auto species=c.get({c.globalValue("Symbol"),V("species")});
-                ctor=c.get({ctor,species});
+                ctor=c.get({ctor,V(c.speciesKey)});
                 if (ctor.type==Tag::Null) ctor={};
             }
-            if (!ctor.none()&&!same(ctor,c.globalValue("Array")))
+            if (!ctor.none()&&!same(ctor,c.builtin("Array")))
                 custom=c.create({{ctor,{}},{V(double(initial))}});
         }
         if (!custom.ptr) data.reserve(initial);
@@ -333,6 +345,13 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
     ArrayOutput result(*this,creates?self:V{},map?n:0);
     bool seeded=args.size()>1;
     V acc=second;
+    // invoke borrows a const list only for the synchronous call. Escaping
+    // arguments objects, parameters and rest arrays already own their values.
+    List callback;
+    if (!flat&&n) {
+        callback.resize(reduce?4:3);
+        callback.back()=self;
+    }
     for (size_t k=0;k<n;++k) {
         step();
         const size_t i=reverse?n-k-1:k;
@@ -342,12 +361,15 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
         }
         const auto v=read(i);
         if (flat) { flatten(*this,result,v,depth); continue; }
+        if (reduce&&!seeded) { acc=v; seeded=true; continue; }
+        callback[reduce?1:0]=v;
+        callback[reduce?2:1]=V(double(i));
         if (reduce) {
-            if (!seeded) { acc=v; seeded=true; }
-            else acc=invoke(first,{},{acc,v,V(double(i)),self});
+            callback[0]=std::move(acc);
+            acc=invoke(first,{},callback);
             continue;
         }
-        auto r=invoke(first,second,{v,V(double(i)),self});
+        auto r=invoke(first,second,callback);
         if (map) result.add(std::move(r));
         else if (key=="flatMap") flatten(*this,result,r,1);
         else if (key=="filter"&&r.truth()) result.add(v);

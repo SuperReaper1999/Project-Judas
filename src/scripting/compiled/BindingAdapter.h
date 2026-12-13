@@ -91,7 +91,9 @@ inline JSTypedArrayEnum JS_GetTypedArrayType(const JSValue &v) {
     if (v.ptr->element==JudasCompiled::Element::Double) return JS_TYPED_ARRAY_FLOAT64;
     return JS_TYPED_ARRAY_NONE;
 }
-inline bool JS_IsArrayBuffer(const JSValue &v) {return v.kind(JudasCompiled::Kind::Buffer);}
+// The ordinary-buffer predicate is stricter than JS_GetArrayBuffer.
+// Batch bindings rely on it to reject shared backing stores.
+inline bool JS_IsArrayBuffer(const JSValue &v) {return v.kind(JudasCompiled::Kind::Buffer)&&!v.ptr->shared;}
 inline int JS_IsImmutableArrayBuffer(const JSValue &v) {return JS_IsArrayBuffer(v)?int(v.ptr->immutable):-1;}
 inline JSValue JS_GetTypedArrayBuffer(JSContext *c,const JSValue &v,size_t *offset,size_t *bytes,size_t *width) {
     if (!v.kind(JudasCompiled::Kind::Typed)) return JS_ThrowTypeError(c,"expected typed array");
@@ -102,7 +104,7 @@ inline JSValue JS_GetTypedArrayBuffer(JSContext *c,const JSValue &v,size_t *offs
     return v.ptr->backing;
 }
 inline uint8_t *JS_GetArrayBuffer(JSContext *,size_t *capacity,const JSValue &v) {
-    if (!JS_IsArrayBuffer(v)||v.ptr->detached) return nullptr;
+    if (!v.kind(JudasCompiled::Kind::Buffer)||v.ptr->detached) return nullptr;
     *capacity=v.ptr->bytes.size();
     return v.ptr->bytes.data();
 }

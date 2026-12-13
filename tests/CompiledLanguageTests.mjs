@@ -23,7 +23,11 @@ assert.match(debugModule,/\{"y",0,\d+\}/);
 execFileSync(process.env.CXX||'c++',['-std=c++17','-Isrc','-x','c++','-fsyntax-only','-'],
     {cwd:root,input:debugModule,stdio:['pipe','inherit','inherit']});
 console.log('PASS authored debug positions and lexical slots are source-host only');
-for (const input of [compileLibrary(),compileStandardLibrary(),source]) {
+const wrappers=compileLibrary(),intrinsics=compileStandardLibrary();
+assert.match(wrappers,/static constexpr FunctionSource .*lib_source\+/);
+assert.doesNotMatch(intrinsics,/static constexpr FunctionSource /);
+assert.doesNotMatch(wrappers+intrinsics,/DebugActivation|debug\.point\(/);
+for (const input of [wrappers,intrinsics,source]) {
     execFileSync(process.env.CXX||'c++',['-std=c++17','-Isrc','-x','c++','-fsyntax-only','-'],
         {cwd:root,input,stdio:['pipe','inherit','inherit']});
 }
@@ -84,6 +88,7 @@ try {
     diagnostic('export function bad() { const [a,...b,c] = []; }',/rest must be last/);
     diagnostic("export function bad() { eval('1'); }",/unknown binding eval/);
     diagnostic("import {world} from 'judas'; world.noSuchMethod();",/unknown engine member/);
+    diagnostic("import {world} from 'judas'; world.bind(null);",/unknown engine member world.bind/);
     diagnostic("export {loop} from './unattached.js';",/unresolved or ambiguous export loop/);
     const other=path.join(temp,'other.js'), bridge=path.join(temp,'bridge.js');
     fs.writeFileSync(other,'export const collision = 1;\n');

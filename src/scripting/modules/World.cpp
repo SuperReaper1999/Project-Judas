@@ -33,7 +33,7 @@ struct MotionView {
     bool open(JSContext *c, JSValueConst value, JSTypedArrayEnum type, bool output = false) {
         if (JS_GetTypedArrayType(value) != type)
             return false;
-        size_t offset, bytes, width, capacity = 0;
+        size_t offset = 0, bytes = 0, width = 0, capacity = 0;
         auto buffer = JS_GetTypedArrayBuffer(c, value, &offset, &bytes, &width);
         if (JS_IsException(buffer))
             return false;

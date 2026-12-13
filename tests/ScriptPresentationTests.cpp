@@ -63,6 +63,16 @@ export default class {
             this.entity.character.velocity.x !== 3)
             throw Error('motion validation failed');
         motion[16] = 0;
+        const sharedIds = new BigUint64Array(new SharedArrayBuffer(ids.byteLength));
+        const sharedRows = new Float64Array(new SharedArrayBuffer(motion.byteLength));
+        sharedIds.set(ids);
+        sharedRows.set(motion);
+        if (!rejects(() => world.readCharacterMotion(sharedIds, motion)) ||
+            !rejects(() => world.readCharacterMotion(ids, sharedRows)) ||
+            !rejects(() => world.setCharacterVelocities(sharedIds, motion)) ||
+            !rejects(() => world.setCharacterVelocities(ids, sharedRows)) ||
+            this.entity.character.velocity.x !== 3 || motion[3] !== 7 || sharedRows[3] !== 7)
+            throw Error('shared motion batch accepted or partially published');
         world.setCharacterVelocities(ids, motion);
         if (this.entity.character.velocity.x !== 3) throw Error('duplicate row ordering');
         motion[15] = 4;
