@@ -1,4 +1,5 @@
 #include "Values.h"
+#include "../../PerformanceProfiler.h"
 #include "Numbers.h"
 #include "Integers.h"
 #include "Text.h"
@@ -95,7 +96,7 @@ std::string typeName(const V &v) {
     if (v.type == Tag::Boolean) return "boolean";
     return callable(v) ? "function" : "object";
 }
-V canonical(V v) { return v.none() ? V{} : v; }
+V canonical(V v) { return v.none() ? V{} : std::move(v); }
 bool owns(const V &v, const std::string &key) {
     if (callable(v) && (key=="name" || key=="length" ||
         (key=="prototype" && v.ptr->flavor==Flavor::Normal))) return true;
@@ -203,9 +204,21 @@ void Context::begin(unsigned budget) {
     if (depth) return;
     ticks = 0;
     if (budget) limit = size_t(budget)*100;
-    if (allocated.size() >= nextCollection) collect();
+    if (allocated.size() < nextCollection) return;
+    // A weak registration outlives a short-lived value. Dropping expired
+    // registrations needs no graph traversal. Bound the delay for cycles
+    // even when the number of survivors stays flat across callbacks.
+    {
+        JUDAS_PROFILE_SCOPE("Compiled script expired registrations");
+        allocated.erase(std::remove_if(allocated.begin(), allocated.end(),
+            [](const auto &weak){ return weak.expired(); }), allocated.end());
+    }
+    if (allocated.size() >= cycleThreshold || ++sweeps >= 8) collect();
+    else nextCollection = allocated.size() + std::max<size_t>(2048,allocated.size()/2);
 }
 void Context::collect() {
+    JUDAS_PROFILE_SCOPE("Compiled script cycle collection");
+    JUDAS_PROFILE_COUNTER("Compiled objects examined", allocated.size(), ProfileCounterMode::Sum);
     // Any reference outside a graph edge roots its object. This covers engine
     // callbacks held by AI, module bindings, active frames and instance slots.
     std::vector<std::shared_ptr<Object>> live;
@@ -215,6 +228,7 @@ void Context::collect() {
         v->marked = false;
         live.push_back(std::move(v));
     }
+    JUDAS_PROFILE_COUNTER("Compiled objects still referenced", live.size(), ProfileCounterMode::Sum);
     allocated.clear();
     for (auto &v : live) v->edges([](V &e){ if (e.ptr) ++e.ptr->internal; });
     std::vector<Object*> work;
@@ -230,9 +244,11 @@ void Context::collect() {
         if (v->marked) allocated.emplace_back(v);
         else v->edges([](V &e){ e = {}; });
     }
+    JUDAS_PROFILE_COUNTER("Compiled objects in unreachable cycles", live.size()-allocated.size(), ProfileCounterMode::Sum);
     // Persistent worlds can already exceed the nursery size. Collect after
     // new allocations, rather than traversing every live object per callback.
-    nextCollection = allocated.size() + std::max<size_t>(2048,allocated.size()/2);
+    nextCollection = cycleThreshold = allocated.size() + std::max<size_t>(2048,allocated.size()/2);
+    sweeps = 0;
 }
 V Context::make(Kind k) {
     if (allocated.size() >= 131072) {
@@ -335,7 +351,19 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
         if (safe || v.type == Tag::Optional) return optional;
         fail("cannot read '" + ref.key.key() + "' of " + v.str());
     }
-    auto k = ref.key.key();
+    if (!ref.restricted && ref.key.type == Tag::Number && v.ptr) {
+        const double n = ref.key.number;
+        if (n >= 0 && n < maxArray && n == std::trunc(n)) {
+            const auto i = size_t(n);
+            if (v.kind(Kind::Typed)) return v.ptr->read(i);
+            if (v.kind(Kind::Array) && i < v.ptr->items.size() && v.ptr->items[i].type != Tag::Hole)
+                return v.ptr->items[i];
+        }
+    }
+    // Constant property names are already keys. Avoid stringifying them on
+    // every access, including prototype lookups from generated C++.
+    std::string converted;
+    const auto &k = ref.key.type == Tag::String ? ref.key.text : (converted = ref.key.key());
     if (ref.restricted) {
         for (auto p=v.ptr; p; p=p->prototype.ptr) if (auto *field=p->own(k,true)) {
             if (callable(field->getter)) return invoke(field->getter,receiver?*receiver:v,{});
@@ -386,7 +414,7 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
         if (auto index=indexOf(k); index && *index<v.ptr->items.size() && v.ptr->items[*index].type!=Tag::Hole)
             return v.ptr->items[*index];
     }
-    if (v.ptr && !v.ptr->own(k) && k == "size" && (v.kind(Kind::Map) || v.kind(Kind::Set)))
+    if (k == "size" && (v.kind(Kind::Map) || v.kind(Kind::Set)) && !v.ptr->own(k))
         return V(double(v.ptr->items.size()/(v.kind(Kind::Map)?2:1)));
     for (auto p=v.ptr; p; p=p->prototype.ptr) {
         if (p!=v.ptr&&p->kind==Kind::Array) {

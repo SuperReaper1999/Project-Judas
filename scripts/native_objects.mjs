@@ -609,7 +609,11 @@ function emitModule(record,prefix) {
                 '} catch (const Return &r) { return '+finish('r.value')+'; }\n';
             body+='return '+finish('V{}')+';\n';
         }
-        parts.push('static V '+id+params+' {\n[[maybe_unused]] auto frame=c.scope(parent,'+count+');\n'+
+        // Keep small non-escaping activations off the object graph. A method
+        // may itself close over its parent without capturing its own locals.
+        const stack=!top&&!opts.initialize&&!node.asteriskToken&&count<=24&&!ts.forEachChild(node,captures);
+        const frame=stack?'LocalFrame<'+count+'> frame{parent}':'auto frame=c.scope(parent,'+count+')';
+        parts.push('static V '+id+params+' {\n[[maybe_unused]] '+frame+';\n'+
             temps.join('\n')+'\nc.at('+location(node.getStart())+');\n'+body+'}');
         return id;
     }

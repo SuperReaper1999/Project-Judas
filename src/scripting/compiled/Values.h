@@ -1,6 +1,7 @@
 #pragma once
 // Data and calls shared by the generated C++ and native engine bindings.
 // The exported player has no evaluator, bytecode reader or source loader.
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <exception>
@@ -115,6 +116,18 @@ inline Value &slot(const Value &frame, unsigned depth, unsigned index) {
     while (p && depth--) p = p->parent.ptr.get();
     if (!p || index >= p->items.size()) throw Limit("invalid generated lexical slot");
     return p->items[index];
+}
+// The compiler selects this storage only when no nested function, class
+// or generator can capture this activation. The borrowed parent outlives
+// the call. Values on the stack are roots during a nested collection.
+template<size_t Size> struct LocalFrame {
+    const Value &parent;
+    std::array<Value,Size> items{};
+};
+template<size_t Size> inline Value &slot(LocalFrame<Size> &frame, unsigned depth, unsigned index) {
+    if (depth) return slot(frame.parent,depth-1,index);
+    if (index >= Size) throw Limit("invalid generated local slot");
+    return frame.items[index];
 }
 // The compiler emits this only for a non-local branch. User catch
 // clauses handle Fault, so cleanup runs without exposing branch state.
@@ -250,6 +263,8 @@ struct Context {
     void installArrays();
     Value typed(const std::string &name,const Value &self,const List &args);
   private:
+    size_t cycleThreshold = 2048;
+    unsigned sweeps = 0;
     std::vector<std::weak_ptr<Object>> allocated;
     std::map<std::string,Value> builtins,registry;
     std::vector<Value> symbols;

@@ -115,6 +115,7 @@ V Context::method(const V &self, const std::string &key) {
     return {};
 }
 V Context::dispatch(const std::string &name,const V &self,const List &a) {
+    if (name.rfind("Math.",0)==0) return numberMethod(name,self,a);
     const auto first=arg(a,0), second=arg(a,1), third=arg(a,2);
     if (name.rfind("generator.",0)==0) return generatorMethod(*this,name,self,a);
     if (name=="__judas") {
@@ -207,7 +208,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         }
         return array(std::move(out));
     }
-    if (name.rfind("Number.",0)==0||name.rfind("Math.",0)==0||name.rfind("number.",0)==0||
+    if (name.rfind("Number.",0)==0||name.rfind("number.",0)==0||
         oneOf(name,{"parseInt","parseFloat","isFinite","isNaN"})) return numberMethod(name,self,a);
     if (name=="function.call" || name=="function.apply") {
         List args;
