@@ -77,8 +77,14 @@ drives lifecycle, scene, UI, save and physics callbacks. The compiler does not
 guarantee all ECMAScript semantics. The compiler handles function-scoped
 `var`, block-scoped `let` and `const`, `switch` with fallthrough, labelled
 branches, `do...while`, `for...in`, `for...of`, and nested array and object
-patterns with defaults and rest bindings. Unsupported constructs include async
-functions, generators, dynamic code evaluation and cyclic imports. Regular expressions, numeric conversions, BigInt operations
+patterns with defaults and rest bindings. It links registered modules before
+running initializers in dependency order. Named and star re-exports keep live
+bindings, including across cycles. Reading a lexical binding before its
+initializer runs raises a `ReferenceError`. A default expression captures its
+value when evaluated.
+
+Unsupported constructs include async functions, generators and dynamic code
+evaluation. Regular expressions, numeric conversions, BigInt operations
 and built-in methods have limited coverage. A dynamically selected method or
 value type can still fail at runtime or give a different result. Keep a
 reference replay for your game.
@@ -92,7 +98,9 @@ human acceptance.
 
 ## Reproduce the checks
 
-For a compiler inventory, use the same build and run
+For a fast check of generated C++ and source diagnostics, run
+`python3 tools/workspace_storage.py run -- node tests/CompiledLanguageTests.mjs`.
+For the full inventory, use the same authoring build and run
 
 ```sh
 python3 tools/workspace_storage.py run -- node scripts/compiled_project_check.mjs \

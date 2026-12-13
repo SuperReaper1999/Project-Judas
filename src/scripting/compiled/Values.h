@@ -127,7 +127,7 @@ Value canonical(Value v);
 Value bigint(const std::string &text);
 struct Module {
     std::string_view id, path, source;
-    Code init;
+    Code link;
     std::vector<std::string_view> imports;
 };
 const std::vector<Module> &projectModules();

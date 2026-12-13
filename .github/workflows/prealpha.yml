@@ -96,6 +96,7 @@ jobs:
           python3 scripts/prealpha_packaging_checks.py --output .cache/prealpha/ci/packaging.json
           python3 scripts/prealpha_distribution_checks.py --output .cache/prealpha/ci/distribution.json
           node tests/TypeScriptToolingTests.mjs
+          python3 tools/workspace_storage.py run -- node tests/CompiledLanguageTests.mjs
           node tests/CrashDrivingProjectTests.mjs
           node tests/PlayableCombinedProjectTests.mjs
           python3 -m unittest discover -s tests -p test_whole_engine_metrics.py

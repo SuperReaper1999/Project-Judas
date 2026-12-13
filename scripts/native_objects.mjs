@@ -5,6 +5,7 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {controlFlow} from './native_statements.mjs';
+import {linkProject} from './native_modules.mjs';
 import {patterns} from './native_patterns.mjs';
 import {loadTypeScript} from './typescript_tooling.mjs';
 
@@ -52,46 +53,13 @@ function bindingNames(pattern) {
     if (ts.isIdentifier(pattern)) return [pattern.text];
     return pattern.elements.flatMap(e=>ts.isOmittedExpression(e)?[]:bindingNames(e.name));
 }
-function exported(file) {
-    const set=new Set();
-    function add(s,name) {
-        check(s,!set.has(name),'duplicate export '+name);
-        set.add(name);
-    }
-    for (const s of file.statements) {
-        if (ts.isExportAssignment(s)) add(s,'default');
-        else if (ts.isExportDeclaration(s)) {
-            check(s,s.exportClause&&ts.isNamedExports(s.exportClause),'expected named module exports');
-            for (const item of s.exportClause.elements) add(item,item.name.text);
-        } else if (has(s,K.ExportKeyword)) {
-            if (has(s,K.DefaultKeyword)) add(s,'default');
-            else if (tag(s)) add(s,s.name.text);
-            else if (ts.isVariableStatement(s)) for (const d of s.declarationList.declarations)
-                for (const key of bindingNames(d.name)) add(s,key);
-        }
-    }
-    return set;
-}
 const preamble='#include "scripting/compiled/Values.h"\n#include <limits>\nnamespace JudasCompiled {\nusing V = Value;\n';
 const params='([[maybe_unused]] Context &c, [[maybe_unused]] const V &parent, [[maybe_unused]] const V &self, [[maybe_unused]] const List &args)';
-const generatedKey=s=>s.name?.text??'$default';
-function emitModule(record, registry, prefix) {
-    const parts=[], dependencies=new Set();
+const generatedKey=s=>s.name?.text??'<default>';
+function emitModule(record,prefix) {
+    const parts=[];
     let serial=0;
     const name=()=>prefix+'_'+serial++;
-    function resolve(s) {
-        check(s,ts.isStringLiteral(s.moduleSpecifier),'expected string import');
-        const spec=s.moduleSpecifier.text;
-        const relative=spec==='judas'?spec:path.posix.join(path.posix.dirname(record.path),spec);
-        check(s,(spec==='judas'||/^\.{1,2}\//.test(spec))&&registry.has(relative),'unregistered module '+spec);
-        dependencies.add(relative);
-        return relative;
-    }
-    function from(s,imported) {
-        const m=resolve(s);
-        check(s,registry.get(m).exports.has(imported),'module '+m+' has no export '+imported);
-        return 'c.get({c.import('+string(m)+'),'+val(imported)+'})';
-    }
     function fn(node,outer=null,opts={}) {
         const id=name(), top=ts.isSourceFile(node), arrow=ts.isArrowFunction(node);
         check(node,top||opts.initialize||(!node.asteriskToken&&!has(node,K.AsyncKeyword)&&node.body),
@@ -412,17 +380,19 @@ function emitModule(record, registry, prefix) {
             let init='';
             for (const s of stmts) {
                 if (ts.isVariableStatement(s)) init+=variables(s.declarationList,true);
-                else if (ts.isClassDeclaration(s)) init+=lexical(s,generatedKey(s),true);
+                else if (ts.isClassDeclaration(s)||ts.isExportAssignment(s)) init+=lexical(s,generatedKey(s),true);
                 else if (ts.isFunctionDeclaration(s)) declare(s,generatedKey(s),true);
                 else if (ts.isImportDeclaration(s)) {
-                    const which=resolve(s), clause=s.importClause;
-                    if (clause?.name) declare(s,clause.name.text,true,from(s,'default'));
-                    const names=clause?.namedBindings;
-                    if (names&&ts.isNamespaceImport(names)) declare(s,names.name.text,true,'c.import('+string(which)+')');
-                    else for (const item of names?.elements??[]) {
-                        const key=(item.propertyName??item.name).text;
-                        declare(item,item.name.text,true,from(s,key),which==='judas'?key:'');
+                    function imported(n) {
+                        const {dep,key}=record.bindings.get(n.text);
+                        const ns='c.import('+string(dep.path)+')';
+                        const value=key===undefined?ns:'c.get({'+ns+','+val(key)+'})';
+                        declare(n,n.text,true,value,dep.path==='judas'?key:'');
                     }
+                    const clause=s.importClause, names=clause?.namedBindings;
+                    if (clause?.name) imported(clause.name);
+                    if (names&&ts.isNamespaceImport(names)) imported(names.name);
+                    else for (const item of names?.elements??[]) imported(item.name);
                 }
             }
             for (const s of stmts) if (ts.isFunctionDeclaration(s))
@@ -430,40 +400,38 @@ function emitModule(record, registry, prefix) {
             return init;
         }
         function statements(stmts,prepared=false) {
-            let body=prepared?'':prepare(stmts),exports='';
-            const publish=(key,v)=>{exports+='c.define(ns,'+string(key)+','+v+');\n';};
-            function live(n,key,exportName=key) {
-                const data=local.get(key);
-                if (data&&!data.constant) {
-                    // Mutable module variables are shared live bindings.
-                    exports+='c.define(ns,'+string(exportName)+',c.function([]'+params+
-                        ' -> V { return slot(parent,0,'+data.index+'); },frame),\'g\');\n';
-                } else publish(exportName,lookup(n,key));
-            }
+            let body=prepared?'':prepare(stmts);
             for (const s of stmts) {
-                if (ts.isImportDeclaration(s)) continue;
-                if (ts.isExportDeclaration(s)) {
-                    for (const item of s.exportClause.elements) {
-                        const source=(item.propertyName??item.name).text;
-                        if (s.moduleSpecifier) publish(item.name.text,from(s,source));
-                        else live(item,source,item.name.text);
-                    }
-                    continue;
-                }
-                if (ts.isExportAssignment(s)) {
-                    check(s,!s.isExportEquals,'expected ES module export');
-                    body+='c.define(ns,"default",'+expr(s.expression)+');\n';
-                    continue;
-                }
-                if (ts.isClassDeclaration(s)) body+=scoped(()=>klass(s));
+                if (ts.isImportDeclaration(s)||ts.isExportDeclaration(s)) continue;
+                if (ts.isExportAssignment(s))
+                    body+=lookup(s,generatedKey(s),false,true)+'=canonical('+expr(s.expression)+');\n';
+                else if (ts.isClassDeclaration(s)) body+=scoped(()=>klass(s));
                 else if (!ts.isFunctionDeclaration(s)) body+=statement(s);
-                if (has(s,K.ExportKeyword)) {
-                    if (tag(s)) live(s,generatedKey(s),has(s,K.DefaultKeyword)?'default':generatedKey(s));
-                    else if (ts.isVariableStatement(s)) for (const d of s.declarationList.declarations)
-                        for (const key of bindingNames(d.name)) live(d,key);
-                }
             }
-            return body+exports;
+            return body;
+        }
+        function publish() {
+            let bindings='';
+            for (const [key,binding] of record.exports) {
+                let expression;
+                if (binding.namespace) expression='c.import('+string(binding.namespace.path)+')';
+                else if (binding.owner!==record)
+                    expression='c.get({c.import('+string(binding.owner.path)+'),'+val(binding.key)+'})';
+                else {
+                    check(binding.site,local.has(binding.local),'unbound export '+binding.local);
+                    expression=lookup(binding.site,binding.local);
+                    // The engine library is initialized eagerly and has no
+                    // cyclic dependencies. Its constants need no getter.
+                    if (record.path==='judas'&&local.get(binding.local).constant) {
+                        bindings+='c.define(ns,'+string(key)+','+expression+');\n';
+                        continue;
+                    }
+                    expression=expression.replace('slot(frame,','slot(parent,');
+                }
+                bindings+='c.define(ns,'+string(key)+',c.function([]'+params+
+                    " -> V { return "+expression+"; },frame),'g');\n";
+            }
+            return bindings;
         }
         // Closures can outlive their loop. Keep one environment per iteration
         // only if a nested function may retain the loop's lexical bindings.
@@ -490,7 +458,19 @@ function emitModule(record, registry, prefix) {
         let body='';
         if (top) {
             hoistVars(node);
-            body='V ns=c.make();\n'+statements(node.statements)+'return ns;\n';
+            const setup=prepare(node.statements), execute=statements(node.statements,true);
+            if (record.path==='judas') {
+                body='V ns=c.make();\n'+setup+execute+publish()+'return ns;\n';
+            } else {
+                // Declare functions and live exports before evaluating any
+                // body in a cycle. Both phases share the same lexical frame.
+                const run=name();
+                parts.push('static V '+run+params+' {\n[[maybe_unused]] const auto &frame=parent;\n'+
+                    temps.join('\n')+'\nc.at('+location(node.getStart())+');\n'+execute+'return {};\n}');
+                temps.length=0;
+                body='[[maybe_unused]] const auto &ns=self;\n'+setup+publish()+
+                    'return c.function('+run+',frame);\n';
+            }
         } else {
             if (!arrow) {
                 declare(node,'$this',true);
@@ -521,17 +501,18 @@ function emitModule(record, registry, prefix) {
         return id;
     }
     const main=fn(record.unit);
-    return {main,source:parts.join('\n'),imports:[...dependencies]};
+    return {main,source:parts.join('\n'),imports:record.imports};
 }
 
 function makeRecord(id,relative,filename,source) {
     const file=unit(filename,source);
     const cls=file.statements.some(s=>ts.isClassDeclaration(s)&&has(s,K.DefaultKeyword));
-    return {id,path:relative,unit:file,source,cls,exports:exported(file)};
+    return {id,path:relative,unit:file,source,cls};
 }
 const library=makeRecord('','judas','judas',librarySource());
 export function compileLibrary() {
-    const code=emitModule(library,new Map([['judas',library]]),'lib');
+    linkProject(new Map([['judas',library]]),{ts,check,has,tag,generatedKey,bindingNames});
+    const code=emitModule(library,'lib');
     return preamble+code.source+'\nV buildLibrary'+params+' { return '+code.main+'(c,parent,self,args); }\n}\n';
 }
 export function compileObjects(file,exporter) {
@@ -558,26 +539,16 @@ export function compileExamples(filenames) {
     return emitProject(registry);
 }
 function emitProject(registry) {
+    linkProject(registry,{ts,check,has,tag,generatedKey,bindingNames});
     const fragments=[],entries=[],modules=[];
     for (const rec of registry.values()) {
         if (rec===library) continue;
-        const code=emitModule(rec,registry,'module'+fragments.length);
-        rec.imports=code.imports;
+        const code=emitModule(rec,'module'+fragments.length);
         fragments.push(code.source);
         entries.push('{'+literal(rec.id)+','+literal(rec.path)+',std::string_view('+literal(rec.source)+','+
             Buffer.byteLength(rec.source)+'),'+code.main+',{'+code.imports.map(literal).join(',')+'}}');
         modules.push({path:rec.path,kind:rec.cls?'class':'module',status:'supported',profile:'objects'});
     }
-    const visiting=new Set(), visited=new Set(['judas']);
-    function visit(record) {
-        if (visited.has(record.path)) return;
-        check(record.unit,!visiting.has(record.path),'cyclic dependency '+record.path);
-        visiting.add(record.path);
-        for (const name of record.imports) visit(registry.get(name));
-        visiting.delete(record.path);
-        visited.add(record.path);
-    }
-    for (const record of registry.values()) visit(record);
     const source=preamble+fragments.join('\n')+'\nconst std::vector<Module> &projectModules(){\n'+
         'static const std::vector<Module> all={\n'+entries.join(',\n')+'\n};\nreturn all;\n}\n}\n';
     return {source,modules};

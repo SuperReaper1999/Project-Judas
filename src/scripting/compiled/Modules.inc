@@ -36,16 +36,88 @@ static bool CompiledSources(const AssetDatabase &database, std::string &error) {
     }
     return true;
 }
+// Link every reachable namespace before running the first user initializer.
+// Live export getters can then see hoisted functions around a cycle while
+// uninitialized lexical variables still raise a ReferenceError.
+struct CompiledInstance {
+    enum class State { New, Linked, Visiting, Done, Failed } state = State::New;
+    JSValue body, failure;
+    std::vector<CompiledInstance *> dependencies;
+    size_t index=0, low=0, next=0;
+};
+std::map<std::string, CompiledInstance> compiledInstances;
 JSValue CompiledNamespace(const std::string &path) {
-    if (auto it=ctx->modules.find(path);it!=ctx->modules.end()) return it->second;
-    const auto *entry=CompiledModule(path);
-    if (!entry) return JS_ThrowReferenceError(ctx,"uncompiled module %s",path.c_str());
-    for (auto name:entry->imports)
-        if (JS_IsException(CompiledNamespace(std::string(name)))) return JS_EXCEPTION;
-    ctx->begin(budget);
-    auto ns=JS_Call(ctx,ctx->function(entry->init,{}),{},0,nullptr);
-    if (!JS_IsException(ns)) ctx->modules.emplace(path,ns);
-    return ns;
+    using State=CompiledInstance::State;
+    if (path=="judas") return NamespaceLibrary();
+    auto &root=compiledInstances[path];
+    std::vector<std::string> graph{path};
+    for (size_t i=0;i<graph.size();++i) {
+        const auto key=graph[i];
+        auto &record=compiledInstances[key];
+        if (record.state!=State::New) continue;
+        const auto *entry=CompiledModule(key);
+        if (!entry) return JS_ThrowReferenceError(ctx,"uncompiled module %s",key.c_str());
+        ctx->begin(budget);
+        auto ns=ctx->make();
+        ns.ptr->prototype={};
+        record.body=JS_Call(ctx,ctx->function(entry->link,{}),ns,0,nullptr);
+        if (JS_IsException(record.body)) return JS_EXCEPTION;
+        ns.ptr->frozen=true;
+        ctx->modules.emplace(key,ns);
+        record.state=State::Linked;
+        for (auto name:entry->imports) {
+            if (name=="judas") continue;
+            graph.emplace_back(name);
+            record.dependencies.push_back(&compiledInstances[graph.back()]);
+        }
+    }
+    if (root.state==State::Done) return ctx->import(path);
+    if (root.state==State::Failed) { ctx->error=root.failure; return JS_EXCEPTION; }
+
+    // Evaluate depth first, in import order, without C++ recursion. A cycle
+    // completes together. Cache an error on every still-pending module so a
+    // second script slot cannot re-run a failed initializer or see half a cycle.
+    std::vector<CompiledInstance *> stack, pending;
+    size_t serial=0;
+    auto visit=[&](CompiledInstance *m) {
+        m->state=State::Visiting;
+        m->index=m->low=serial++;
+        stack.push_back(m);
+        pending.push_back(m);
+    };
+    auto failed=[&]() {
+        for (auto *m:pending) {
+            m->failure=ctx->error;
+            m->state=State::Failed;
+            m->body={};
+        }
+        return JS_EXCEPTION;
+    };
+    visit(&root);
+    while (!stack.empty()) {
+        auto *m=stack.back();
+        if (m->next<m->dependencies.size()) {
+            auto *dep=m->dependencies[m->next++];
+            if (dep->state==State::Linked) visit(dep);
+            else if (dep->state==State::Visiting) m->low=std::min(m->low,dep->index);
+            else if (dep->state==State::Failed) { ctx->error=dep->failure; return failed(); }
+            continue;
+        }
+        ctx->begin(budget);
+        if (JS_IsException(JS_Call(ctx,m->body,{},0,nullptr))) return failed();
+        m->body={};
+        if (m->low==m->index) {
+            while (true) {
+                auto *member=pending.back();
+                pending.pop_back();
+                member->state=State::Done;
+                if (member==m) break;
+            }
+        }
+        stack.pop_back();
+        if (!stack.empty()) stack.back()->low=std::min(stack.back()->low,m->low);
+    }
+    return ctx->import(path);
 }
 JSValue Namespace(const std::string &asset) {
     const auto *record=assets?assets->Find(asset):nullptr;
