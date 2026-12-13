@@ -143,6 +143,24 @@ void patternLimits() {
     std::cout<<"Pattern work, backtracking and nesting limits passed\n";
 }
 
+void propertyIndex() {
+    Properties fields;
+    // All of these keys have the same length and initial. Cross the
+    // index threshold and several resizes, then reinsert after erasure.
+    for (int i=100;i<300;++i) fields.push_back({"q"+std::to_string(i),Value(double(i)),{},{}});
+    fields.push_back({"",Value(-1.),{},{}});
+    fields.push_back({"q100",Value(7.),{},{},false,true});
+    VERIFY(fields.find("",false)->value.number==-1.);
+    VERIFY(!fields.find("q999",false)&&!fields.find("q200",true));
+    for (int i=100;i<300;++i) VERIFY(fields.find("q"+std::to_string(i),false)->value.number==i);
+    fields.erase(fields.begin());
+    VERIFY(!fields.find("q100",false)&&fields.find("q100",true)->value.number==7.);
+    fields.push_back({"q100",Value(8.),{},{}});
+    VERIFY(fields.find("q100",false)->value.number==8.);
+    VERIFY(fields.find("q299",false)->value.number==299.);
+    std::cout<<"Property collisions, private keys, resizing and replacement passed\n";
+}
+
 // These invariants concern reachability, which a script cannot reliably
 // observe by waiting a particular number of frames for collection.
 void lifetime() {
@@ -352,7 +370,7 @@ int main(int argc,char **argv) {
     std::string_view location="lifetime";
     try {
         if (generated) { generatedBatch(); return 0; }
-        if (!surface) { lifetime(); patternLimits(); }
+        if (!surface) { lifetime(); patternLimits(); propertyIndex(); }
         require(groups.size()==modules.size(),"module count mismatch");
         size_t count=0,failed=0,imports=0;
         for (size_t index=0;index<modules.size();++index) {

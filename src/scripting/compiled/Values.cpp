@@ -236,33 +236,37 @@ V Context::binary(Op op, Pair p) {
     }
 }
 void Properties::index(size_t offset) {
-    const auto mask=buckets.size()-1;
+    const auto mask=capacity-1;
     auto bucket=std::hash<std::string_view>{}(fields[offset].key)&mask;
     while (buckets[bucket]) bucket=(bucket+1)&mask;
     buckets[bucket]=offset+1;
 }
-void Properties::rebuild(size_t capacity) {
-    buckets.assign(capacity,0);
+void Properties::rebuild(size_t count) {
+    if (count!=capacity) {
+        buckets=std::make_unique<size_t[]>(count);
+        capacity=count;
+    } else std::fill_n(buckets.get(),capacity,0);
     for (size_t i=0;i<fields.size();++i) index(i);
 }
 void Properties::push_back(Property field) {
     // Grow before changing the list so an allocation failure cannot leave
     // a field unreachable through the index. Keep small vectors unindexed.
-    if (buckets.empty()) {
+    if (!capacity) {
         if (fields.size()>=12) rebuild(32);
-    } else if (fields.size()>=buckets.size()/2) rebuild(buckets.size()*2);
+    } else if (fields.size()>=capacity/2) rebuild(capacity*2);
     fields.push_back(std::move(field));
-    if (!buckets.empty()) index(fields.size()-1);
+    names|=bit(fields.back().key);
+    if (capacity) index(fields.size()-1);
 }
 void Properties::erase(std::vector<Property>::iterator i) {
     fields.erase(i);
-    if (!buckets.empty()) rebuild(buckets.size());
+    if (capacity) rebuild(capacity);
 }
-Property *Properties::find(std::string_view key,bool restricted) {
-    if (buckets.empty()) {
+Property *Properties::lookup(std::string_view key,bool restricted) {
+    if (!capacity) {
         for (auto &p:fields) if (p.restricted==restricted&&p.key==key) return &p;
     } else {
-        const auto mask=buckets.size()-1;
+        const auto mask=capacity-1;
         auto bucket=std::hash<std::string_view>{}(key)&mask;
         while (const auto offset=buckets[bucket]) {
             auto &p=fields[offset-1];

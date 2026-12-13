@@ -76,11 +76,24 @@ struct Property {
 // An empty bucket proves a miss on this object only, never on its prototype.
 class Properties {
     std::vector<Property> fields;
-    std::vector<size_t> buckets;
+    // Many script instances have no per-frame methods. One bit per
+    // key fingerprint can reject a miss even on a small object. A set
+    // bit never proves presence. Collisions and deleted fields simply
+    // take the regular lookup path. Keep the index the same size.
+    std::unique_ptr<size_t[]> buckets;
+    size_t capacity=0;
+    uint64_t names=0;
+    static constexpr uint64_t bit(std::string_view key) {
+        auto first=key.empty()?0:static_cast<unsigned char>(key.front());
+        return uint64_t(1)<<((first+key.size()*11)&63);
+    }
     void index(size_t offset);
-    void rebuild(size_t capacity);
+    void rebuild(size_t count);
+    Property *lookup(std::string_view key,bool restricted);
 public:
-    Property *find(std::string_view key,bool restricted);
+    Property *find(std::string_view key,bool restricted) {
+        return names&bit(key)?lookup(key,restricted):nullptr;
+    }
     void push_back(Property field);
     void erase(std::vector<Property>::iterator i);
     void reserve(size_t size) { fields.reserve(size); }
