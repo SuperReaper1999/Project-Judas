@@ -216,6 +216,8 @@ Context::~Context() {
 }
 void Context::begin(unsigned budget) {
     if (depth) return;
+    // A successful dereference keeps the target until the next script job.
+    weakRoots.clear();
     ticks = 0;
     if (budget) limit = size_t(budget)*100;
     if (allocated.size() < nextCollection) return;
@@ -245,14 +247,18 @@ void Context::collect() {
     JUDAS_PROFILE_COUNTER("Compiled objects still referenced", live.size(), ProfileCounterMode::Sum);
     allocated.clear();
     for (auto &v : live) v->edges([](V &e){ if (e.ptr) ++e.ptr->internal; });
-    std::vector<Object*> work;
-    for (auto &v : live) if (size_t(v.use_count()) > 1+v->internal) work.push_back(v.get());
-    while (!work.empty()) {
-        auto *o = work.back();
-        work.pop_back();
-        if (o->marked) continue;
-        o->marked = true;
-        o->edges([&](V &e){ if (e.ptr && !e.ptr->marked) work.push_back(e.ptr.get()); });
+    if (std::any_of(live.begin(),live.end(),[](const auto &o){return bool(o->weak);})) {
+        traceWeak(live);
+    } else {
+        std::vector<Object*> work;
+        for (auto &v : live) if (size_t(v.use_count()) > 1+v->internal) work.push_back(v.get());
+        while (!work.empty()) {
+            auto *o = work.back();
+            work.pop_back();
+            if (o->marked) continue;
+            o->marked = true;
+            o->edges([&](V &e){ if (e.ptr && !e.ptr->marked) work.push_back(e.ptr.get()); });
+        }
     }
     for (auto &v : live) {
         if (v->marked) allocated.emplace_back(v);

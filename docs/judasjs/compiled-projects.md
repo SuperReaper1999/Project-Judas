@@ -94,6 +94,11 @@ operations. For example, a callback passed to `map` skips those slots, while
 spreading the array produces explicit `undefined` values. Map and Set
 iterators and `forEach` track changes made while walking the collection.
 
+Use `WeakMap`, `WeakSet` and `WeakRef` with objects and unregistered symbols.
+A weak map cannot keep its own key alive through a reference in the stored
+value. As in ordinary JavaScript, collection timing is unspecified. Do not
+make a simulation or save depend on when a weak reference expires.
+
 Custom synchronous iterables can provide `[Symbol.iterator]()`. A loop
 that exits early or a pattern that takes only part of a sequence calls the
 iterator's `return` method if present. Symbol keys retain their identity

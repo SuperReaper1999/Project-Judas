@@ -71,6 +71,7 @@ void Context::install() {
     arrayProto.ptr->store("toString",builtin("toString"),false);
     putMethods("Array",{"from","isArray","of"});
     installDate();
+    installWeak();
     putMethods("performance",{"now"});
     timeOrigin=monotonicMilliseconds();
     globalValue("performance").ptr->store("timeOrigin",V(timeOrigin));
@@ -204,6 +205,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     }
     if (name=="performance.now")
         return V(monotonicMilliseconds()-timeOrigin);
+    if (name.rfind("Weak",0)==0) return weakMethod(name,self,a);
     if (name=="Date"||name.rfind("Date.",0)==0||name.rfind("date.",0)==0) return dateMethod(name,self,a);
     if (name=="JSON.parse"||name=="JSON.stringify") return jsonMethod(name,a);
     if (name.rfind("String.",0)==0||oneOf(name,{"string.concat","string.normalize","string.isWellFormed",

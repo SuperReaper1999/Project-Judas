@@ -24,7 +24,7 @@ using List = std::vector<Value>;
 using Code = Value (*)(Context &, const Value &, const Value &, const List &);
 enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Symbol, Object, Exception, Optional, Uninitialized, Hole };
 enum class Hint { Default, String, Number };
-enum class Kind { Plain, Box, Date, Array, Function, Scope, Map, Set, Typed, Buffer, DataView, Iterator, Generator, RegExp, Arguments };
+enum class Kind { Plain, Box, Date, Array, Function, Scope, Map, Set, WeakMap, WeakSet, WeakRef, Typed, Buffer, DataView, Iterator, Generator, RegExp, Arguments };
 enum class Flavor { Internal, Normal, Method, Class, Bound };
 enum class Element { I8, U8, Clamped, I16, U16, I32, U32, Float, Double, I64, U64 };
 std::string joinSurrogates(std::string text);
@@ -67,6 +67,12 @@ struct Property {
     bool visible = true, restricted = false;
     bool writable = true, configurable = true, accessor = false;
 };
+struct WeakEntry {
+    static constexpr size_t none=size_t(-1);
+    std::weak_ptr<Object> object;
+    size_t symbol=none;
+    Value value;
+};
 struct Object {
     Kind kind = Kind::Plain;
     Value prototype, parent;
@@ -75,6 +81,7 @@ struct Object {
     // Live collection iterators adjust their cursor on deletion. Weak
     // references avoid retaining expired loops on long-lived maps.
     std::vector<std::weak_ptr<Object>> cursors;
+    std::unique_ptr<std::vector<WeakEntry>> weak;
     void removed(size_t index,bool all=false);
     // Views keep their buffer alive and share backing bytes with subarray().
     Value backing;
@@ -95,7 +102,7 @@ struct Object {
     size_t internal = 0;
     Property *own(const std::string &key, bool restricted = false);
     void store(const std::string &key, Value value, bool visible = true, bool restricted = false);
-    template <class F> void edges(F visit) {
+    template <class F> void edges(F visit,bool conditional=true) {
         visit(prototype);
         visit(parent);
         visit(backing);
@@ -105,6 +112,9 @@ struct Object {
             visit(p.setter);
         }
         for (auto &v : items) visit(v);
+        // Conditional edges count as internal references, but only trace
+        // through a weak map once a separate path reaches its key.
+        if (conditional&&weak) for (auto &e:*weak) visit(e.value);
     }
 };
 inline bool Value::kind(Kind k) const { return ptr && ptr->kind == k; }
@@ -273,6 +283,9 @@ struct Context {
     Value templateStrings(const std::string &site,List cooked,List raw);
     Value stringUtility(const std::string &name,const Value &self,const List &args);
     Value jsonMethod(const std::string &name,const List &args);
+    void installWeak();
+    Value weakMethod(const std::string &,const Value &,const List &);
+    void traceWeak(const std::vector<std::shared_ptr<Object>> &live);
     void installDate();
     Value dateMethod(const std::string &name,const Value &self,const List &args);
     Value ordinaryPrimitive(const Value &object,Hint hint);
@@ -300,6 +313,7 @@ struct Context {
     unsigned sweeps = 0;
     std::vector<std::weak_ptr<Object>> allocated;
     std::map<std::string,Value> builtins,registry,templates;
+    List weakRoots;
     std::vector<Value> symbols;
     std::vector<bool> described;
 };
