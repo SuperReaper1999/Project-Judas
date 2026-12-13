@@ -1,0 +1,10 @@
+#pragma once
+namespace PlayConfig {
+constexpr char root[] = R"path(@CMAKE_CURRENT_SOURCE_DIR@)path";
+constexpr char compiler[] = R"path(@CMAKE_CXX_COMPILER@)path";
+constexpr char toolchain[] = "@CMAKE_CXX_COMPILER_ID@-@CMAKE_CXX_COMPILER_VERSION@-@CMAKE_SYSTEM_PROCESSOR@";
+constexpr char node[] = R"path(@JUDAS_NODE@)path";
+constexpr char stamp[] = "@play_stamp@";
+constexpr const char *inputs[] = {"@play_files@"};
+constexpr const char *flags[] = {@play_args@};
+} // namespace PlayConfig

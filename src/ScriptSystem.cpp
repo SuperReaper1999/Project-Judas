@@ -2,6 +2,9 @@
 #include "SceneSession.h"
 #include "WorldStreaming.h"
 #include "scripting/ScriptRuntimeInternal.h"
+#ifdef JUDAS_COMPILED_OBJECTS
+#include "scripting/compiled/ModuleHost.h"
+#endif
 #include "scripting/modules/AI.h"
 
 namespace ScriptRuntimeInternal {
@@ -56,7 +59,11 @@ JSValue ScriptSystem::Impl::RuntimeOperation(const std::string &op, int argc, JS
     if (op == "log") {
         auto text = String(c, arg(1));
         std::fprintf(stdout, "JS: %s\n", text.c_str());
-        if (s->debug) {
+        bool capture = bool(s->debug);
+#ifdef JUDAS_COMPILED_OBJECTS
+        capture = capture || JudasCompiled::ModuleHost::active;
+#endif
+        if (capture) {
             if (s->consoleMessages.size() >= 256)
                 s->consoleMessages.erase(s->consoleMessages.begin());
             s->consoleMessages.push_back(text.substr(0, 4096));
@@ -808,6 +815,17 @@ void ScriptSystem::DrainSignals(const InputSystem *input, float dt, bool ui) {
 }
 
 #ifdef JUDAS_COMPILED_OBJECTS
+void ScriptSystem::SetDebugger(ScriptDebugHandler handler) {
+    if (handler)
+        throw std::logic_error("Instruction debugging requires the mixed editor");
+}
+void ScriptSystem::SetBreakpoints(std::vector<ScriptBreakpoint> points) {
+    if (!points.empty())
+        throw std::logic_error("Instruction debugging requires the mixed editor");
+}
+void ScriptSystem::BreakOnNextInstruction() {
+    throw std::logic_error("Instruction debugging requires the mixed editor");
+}
 bool ScriptSystem::HasReloaded() const { return false; }
 const std::vector<std::string> &ScriptSystem::ConsoleMessages() const { return m->consoleMessages; }
 bool ScriptSystem::CheckSources(std::string &error) const {

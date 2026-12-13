@@ -17,6 +17,7 @@
 #include "ModelLoader.h"
 #include "SceneFingerprint.h"
 #include "ScriptSystem.h"
+#include "scripting/compiled/ModuleHost.h"
 #include "ResourceManager.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -310,7 +311,11 @@ void DrawScripts(EditorDocument &doc, SceneObject &o, EditorPanelState &state) {
         if (EditorDesign::ActionButton("Edit script", EditorDesign::Tone::Secondary))
             state.editScriptAsset = slot.asset;
         ImGui::EndDisabled();
-        if (record && !record->missing) {
+        // Native inspection may need a first compile. A folded section
+        // must never pay that cost just because the entity was selected.
+        const bool native = JudasCompiled::ModuleHost::load != nullptr;
+        if (record && !record->missing &&
+            (!native || InspectorDisclosure("Script settings", false, ImGui::GetID("Script settings")))) {
             struct Metadata {
                 std::filesystem::file_time_type time;
                 std::string schema, error;
@@ -331,8 +336,10 @@ void DrawScripts(EditorDocument &doc, SceneObject &o, EditorPanelState &state) {
             if (error.empty() &&
                 ScriptSystem::ReadProperties(metadata.schema, slot.properties, fields, error)) {
                 const auto settingsLabel = "Settings (" + std::to_string(fields.size()) + ")";
+                if (native && fields.empty())
+                    ImGui::TextDisabled("No script settings");
                 if (!fields.empty() &&
-                    InspectorDisclosure(settingsLabel.c_str(), false, ImGui::GetID("Script settings"))) {
+                    (native || InspectorDisclosure(settingsLabel.c_str(), false, ImGui::GetID("Script settings")))) {
                     for (auto &f : fields) {
                         const auto fieldId = ImGui::GetID(f.name.c_str());
                         const auto label = ScriptPropertyLabel(f.name);

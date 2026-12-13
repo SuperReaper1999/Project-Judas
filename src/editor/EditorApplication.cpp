@@ -111,7 +111,7 @@ bool EditorApplication::StartPlay(std::string &error) {
     EditorRequests requests;
     auto context = Context(requests);
     const bool started = m_playSession.StartPlay(context, m_sceneViewport, m_scriptTools, error);
-    if (started) {
+    if (started && !m_playSession.Preparing()) {
         m_panels.showGameView = true;
         m_shell.views.RequestGameFocus();
     }
@@ -126,6 +126,40 @@ void EditorApplication::StopPlay() {
 }
 void EditorApplication::HandleRequests(EditorRequests &requests) {
     auto context = Context(requests);
+    if (m_playSession.Preparing()) {
+        // Keep pumping the normal editor loop and uploads. No world or
+        // simulation clock exists while the compiler owns the saved snapshot.
+        constexpr const char *title = "Native Play###Judas.CompilePlay";
+        if (!ImGui::IsPopupOpen(title))
+            ImGui::OpenPopup(title);
+        const bool open = ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+        bool cancel = requests.quit || requests.stop || ImGui::IsKeyPressed(ImGuiKey_Escape);
+        if (open) {
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 440.f);
+            ImGui::TextWrapped("%s", m_playSession.scripts->summary.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::Spacing();
+            cancel = ImGui::Button("Cancel") || cancel;
+        }
+        std::string error;
+        if (cancel || m_playSession.PollStart(context, m_sceneViewport, m_scriptTools, error)) {
+            if (open)
+                ImGui::CloseCurrentPopup();
+            if (cancel) {
+                StopPlay();
+                m_panels.status = "Native Play cancelled";
+            } else if (!m_playSession.world) {
+                m_panels.status = "Play failed: " + error;
+            } else {
+                m_panels.showGameView = true;
+                m_shell.views.RequestGameFocus();
+            }
+        }
+        if (open)
+            ImGui::EndPopup();
+        if (!requests.quit)
+            return;
+    }
     auto services = ProjectServices();
     m_projectWorkflow.HandleRequests(context, services, requests);
 }
@@ -452,9 +486,14 @@ int EditorApplication::Run(int argc, char **argv) {
         deferredRequests = EditorRequests{};
         // Export automation submits the same UI request during an active ImGui
         // frame. HandleRequests also owns modal UI and cannot run after Render.
-        automation.BeforeRequests(requests);
+        const bool preparing = m_playSession.Preparing();
+        if (!preparing)
+            automation.BeforeRequests(requests);
         HandleRequests(requests);
-        automation.AfterRequests();
+        if (preparing)
+            automation.DuringPlayBuild();
+        else
+            automation.AfterRequests();
 
         DrawModelImportPreview(deltaSeconds);
         UpdateRetargetPreview(m_panels, renderer, deltaSeconds);
@@ -470,7 +509,8 @@ int EditorApplication::Run(int argc, char **argv) {
 
         m_assetPreview.DrawTextPreview(context);
 
-        automation.AfterRender(deferredRequests);
+        if (!preparing)
+            automation.AfterRender(deferredRequests);
         {
             JUDAS_PROFILE_WAIT("Swap present wait");
             window.SwapBuffers();
@@ -491,7 +531,7 @@ void EditorApplication::Shutdown(bool savePreferences) {
     auto &window = host.GetWindow();
     auto &renderer = host.GetRenderer();
     if (!window.UsesVulkan()) SDL_GL_MakeCurrent(window.NativeWindow(), window.NativeGLContext());
-    if (m_playSession.world)
+    if (m_playSession.world || m_playSession.Preparing())
         StopPlay();
     else
         CancelCameraNavigation();

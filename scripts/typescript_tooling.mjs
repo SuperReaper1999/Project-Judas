@@ -4,6 +4,15 @@ import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 
 export function loadTypeScript(explicit, environment = process.env) {
+  return findCompiler(explicit, environment, false);
+}
+
+// A warm editor cache needs the identity of the parser, without starting it.
+export function typeScriptPath() {
+  return findCompiler(undefined, process.env, true);
+}
+
+function findCompiler(explicit, environment, resolveOnly) {
   const require = createRequire(import.meta.url);
   const requested = explicit || environment.JUDAS_TYPESCRIPT;
   const candidates = requested ? [requested.startsWith('.') ? path.resolve(requested) : requested] : [
@@ -13,6 +22,7 @@ export function loadTypeScript(explicit, environment = process.env) {
   const errors = [];
   for (const candidate of candidates) {
     try {
+      if (resolveOnly) return require.resolve(candidate);
       const ts = require(candidate);
       if (typeof ts.createProgram !== 'function' || typeof ts.createSourceFile !== 'function')
         throw new Error('not a TypeScript compiler module');

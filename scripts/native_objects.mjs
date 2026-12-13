@@ -789,6 +789,29 @@ export function compileExamples(filenames) {
         registry.set(file,makeRecord('',file,file,read(file)));
     return emitProject(registry);
 }
+// Play receives the editor's current asset snapshot (including its content
+// view). Resolve the same closed graph as Export, then give each module a
+// separate translation unit. Local names must not depend on registry order.
+export function compilePlay(assets) {
+    const registry=new Map([['judas',library]]);
+    for (const {id,path:relative,source} of assets) {
+        if (!/^[a-fA-F0-9]{32}$/.test(id)||!relative||relative.includes('\0')||
+            path.posix.isAbsolute(relative)||relative.startsWith('../')||
+            path.posix.normalize(relative)!==relative||registry.has(relative)||Buffer.byteLength(source)>1024*1024)
+            throw Error('invalid or oversized script asset '+relative);
+        registry.set(relative,makeRecord(id,relative,relative,source));
+    }
+    linkProject(registry,{ts,check,has,tag,generatedKey,bindingNames});
+    return assets.map(({path})=>{
+        const record=registry.get(path),code=emitModule(record,'play');
+        return preamble+code.source+'\nextern "C" __attribute__((visibility("default"))) '+
+            'void judasPlayModule(Module *out) {\n*out=Module'+moduleEntry(record,code)+';\n}\n}\n';
+    });
+}
+function moduleEntry(record,code) {
+    return '{'+literal(record.id)+','+literal(record.path)+',std::string_view('+code.payload+','+
+        Buffer.byteLength(record.source)+'),'+code.main+',{'+code.imports.map(literal).join(',')+'}}';
+}
 function emitProject(registry) {
     linkProject(registry,{ts,check,has,tag,generatedKey,bindingNames});
     const fragments=[],entries=[],modules=[];
@@ -796,8 +819,7 @@ function emitProject(registry) {
         if (rec===library) continue;
         const code=emitModule(rec,'module'+fragments.length);
         fragments.push(code.source);
-        entries.push('{'+literal(rec.id)+','+literal(rec.path)+',std::string_view('+code.payload+','+
-            Buffer.byteLength(rec.source)+'),'+code.main+',{'+code.imports.map(literal).join(',')+'}}');
+        entries.push(moduleEntry(rec,code));
         modules.push({path:rec.path,kind:rec.cls?'class':'module',status:'supported',profile:'objects'});
     }
     const source=preamble+fragments.join('\n')+'\nconst std::vector<Module> &projectModules(){\n'+

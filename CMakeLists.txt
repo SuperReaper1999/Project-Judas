@@ -217,10 +217,13 @@ add_library(judas_navigation_cook STATIC src/NavigationGeometryBake.cpp src/navi
 target_include_directories(judas_navigation_cook SYSTEM PRIVATE third_party/recastnavigation/Recast/Include)
 target_include_directories(judas_navigation_cook PUBLIC src)
 target_link_libraries(judas_navigation_cook PUBLIC judas_navigation_backend ${JUDAS_GLM})
+# Authoring archives are shared by the native editor, mixed tools and tests.
+# Select one script runtime at the consuming executable, across every link edge.
+set(JUDAS_AUTHORING_ENGINE "$<IF:$<BOOL:$<TARGET_PROPERTY:JUDAS_COMPILED_EDITOR>>,judas_native_engine,judas_engine>")
 add_library(judas_navigation_baker STATIC src/NavigationBake.cpp)
 target_include_directories(judas_navigation_baker SYSTEM PRIVATE third_party/recastnavigation/Recast/Include)
 target_include_directories(judas_navigation_baker PUBLIC src)
-target_link_libraries(judas_navigation_baker PUBLIC judas_engine judas_navigation_backend)
+target_link_libraries(judas_navigation_baker PUBLIC ${JUDAS_AUTHORING_ENGINE} judas_navigation_backend)
 
 # GLAD 2 exposes modern desktop facilities; context negotiation retains GL 3.3 fallback.
 if(ANDROID OR EMSCRIPTEN)
@@ -514,7 +517,7 @@ target_compile_definitions(judas PRIVATE JUDAS_RUNTIME_BUILD_CONFIG="$<CONFIG>")
 judas_warnings(judas)
 
 set(JUDAS_NATIVE_JS "" CACHE FILEPATH "Optional game JS module or strict Linux .judasproj for the desktop export player")
-option(JUDAS_NATIVE_OBJECTS "Use the compiled object profile for whole-project JudasJS export" OFF)
+option(JUDAS_NATIVE_OBJECTS "Use compiled JudasJS for Linux Editor Play and whole-project export" OFF)
 # Shared by the shipping native library and independent language checks.
 set(JUDAS_COMPILED_VALUE_SOURCES
     src/scripting/compiled/Values.cpp src/scripting/compiled/Intrinsics.cpp src/scripting/compiled/Collections.cpp
@@ -779,12 +782,15 @@ add_library(judas_editor_core STATIC
     src/editor/ParticleEmitterEditor.cpp
     src/editor/GizmoMath.cpp
 )
-target_link_libraries(judas_editor_core PUBLIC judas_engine judas_editor_design judas_imgui judas_navigation_baker judas_model_import)
+target_link_libraries(judas_editor_core PUBLIC ${JUDAS_AUTHORING_ENGINE} judas_editor_design judas_imgui judas_navigation_baker judas_model_import)
 target_include_directories(judas_editor_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 judas_warnings(judas_editor_core)
 add_executable(judas_editor src/editor/EditorMain.cpp)
 target_link_libraries(judas_editor PRIVATE judas_editor_core)
 judas_warnings(judas_editor)
+if(JUDAS_NATIVE_OBJECTS AND NOT JUDAS_NATIVE_JS)
+    include(cmake/JudasNativePlay.cmake)
+endif()
 
 # Milestone 30: the scene authoring tool that writes the shipped demonstration
 # scenes and the tiny game scene (tools/SceneAuthor.cpp tools/StructuredAuthor.cpp).
@@ -1249,6 +1255,9 @@ judas_add_engine_test(judas_visual_particle_tests tests/VisualParticleTests.cpp 
 add_executable(judas_export src/ExportMain.cpp)
 target_link_libraries(judas_export PRIVATE judas_engine)
 judas_warnings(judas_export)
+if(JUDAS_NATIVE_OBJECTS AND NOT JUDAS_NATIVE_JS)
+    add_dependencies(judas_editor judas_export judas)
+endif()
 judas_add_engine_test(judas_export_tests tests/ExportTests.cpp)
 
 # M39: normal project/runtime/physics/GL classification consumers.
@@ -1435,7 +1444,7 @@ target_link_libraries(judas_post_consumer_metadata_tests PRIVATE judas_engine)
 add_library(judas_ufbx STATIC third_party/ufbx/ufbx.c)
 target_include_directories(judas_ufbx PUBLIC third_party/ufbx)
 add_library(judas_model_import STATIC src/FbxImport.cpp src/ObjImport.cpp src/ModelCook.cpp src/ModelCollision.cpp src/RigNormalization.cpp src/AnimationRetarget.cpp src/authoring/AnimationEventAuthoring.cpp)
-target_link_libraries(judas_model_import PUBLIC judas_engine judas_ufbx)
+target_link_libraries(judas_model_import PUBLIC ${JUDAS_AUTHORING_ENGINE} judas_ufbx)
 judas_warnings(judas_model_import)
 add_executable(judas_model_import_cli tools/ModelImportCli.cpp tools/RigNormalizationCli.cpp)
 target_link_libraries(judas_model_import_cli PRIVATE judas_model_import)
@@ -1464,7 +1473,7 @@ add_library(judas_world_authoring STATIC src/terrain/TerrainCook.cpp src/terrain
     src/terrain/TerrainGeneration.cpp
     src/authoring/NavigationDependencies.cpp src/authoring/ContentReferences.cpp src/authoring/WorldBuilder.cpp src/authoring/AuthoringDocument.cpp src/authoring/SkeletonAuthoring.cpp src/authoring/RecipePreview.cpp   src/authoring/ModAuthoring.cpp)
 target_include_directories(judas_world_authoring PUBLIC src/authoring)
-target_link_libraries(judas_world_authoring PUBLIC judas_engine judas_navigation_baker)
+target_link_libraries(judas_world_authoring PUBLIC ${JUDAS_AUTHORING_ENGINE} judas_navigation_baker)
 judas_warnings(judas_world_authoring)
 target_link_libraries(judas_navigation_bake PRIVATE judas_world_authoring)
 target_link_libraries(judas_scene_author PRIVATE judas_world_authoring)

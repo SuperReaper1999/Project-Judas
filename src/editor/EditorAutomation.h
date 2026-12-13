@@ -19,6 +19,7 @@ class EditorAutomation {
     bool Initialize();
     void BeforeRequests(EditorRequests &);
     void AfterRequests();
+    void DuringPlayBuild();
     void AfterRender(EditorRequests &deferredRequests);
     bool Active() const {
         return autotest != nullptr;
@@ -32,6 +33,9 @@ class EditorAutomation {
     void RunAssetsChecks();
     void RunWorkspaceChecks();
     void RunSimulationChecks(EditorRequests &);
+    void RunPlayCycle();
+    int playCycle = 0, playFrame = 0;
+    std::uint64_t playRequestedAt = 0;
     EditorAutomationNativePoint NativePoint(glm::vec2, const char *panelName = "Scene###Judas.Scene") const;
     SDL_Window *SceneWindow() const;
     void WarpPoint(glm::vec2, const char *panelName = "Scene###Judas.Scene");

@@ -1,0 +1,221 @@
+#include "AssetDatabase.h"
+#include "JudasNativePlayConfig.h"
+#include "ScriptSystem.h"
+#include "BrowserExportWorkflow.h"
+#include "scripting/compiled/ModuleHost.h"
+#include "scripting/compiled/Values.h"
+#include "../../third_party/nlohmann/json.hpp"
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <filesystem>
+#include <fstream>
+#include <thread>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace {
+namespace fs = std::filesystem;
+using Clock = std::chrono::steady_clock;
+using Host = JudasCompiled::ModuleHost;
+using Module = JudasCompiled::Module;
+using Json = nlohmann::json;
+
+// Never look for native libraries in a project. Only accept a private, owned
+// cache in the authoring checkout. Keep the lock through loading and clean up
+// only this call's mkdtemp directory, even when the compiler rejects a file.
+struct Request {
+    int lock = -1;
+    fs::path stage;
+    BrowserToolJob tool; // same bounded, cancellable process group as browser export
+    Json job;
+    Request() = default;
+    Request(const Request &) = delete;
+    ~Request() {
+        tool.Stop();
+        std::error_code ignored;
+        if (!stage.empty())
+            fs::remove_all(stage, ignored);
+        if (lock >= 0)
+            close(lock);
+    }
+    void Begin() {
+        auto cache = fs::path(PlayConfig::root) / ".cache" / "editor-play";
+        fs::create_directories(cache.parent_path());
+        if (fs::canonical(cache.parent_path()) != cache.parent_path())
+            throw std::runtime_error("Native Play cache parent must not be a symlink");
+        if (mkdir(cache.c_str(), 0700) != 0 && errno != EEXIST)
+            throw std::runtime_error("Cannot create " + cache.string());
+        lock = open(cache.c_str(), O_DIRECTORY | O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+        struct stat info {};
+        if (lock < 0 || fstat(lock, &info) != 0 || info.st_uid != geteuid() || (info.st_mode & 0077))
+            throw std::runtime_error("Native Play needs a private, owner-only directory at " + cache.string());
+        if (flock(lock, LOCK_EX | LOCK_NB) != 0)
+            throw std::runtime_error("Another editor is compiling JudasJS. Retry Play when it finishes.");
+        auto temp = (cache / "compile-XXXXXX").string();
+        if (!mkdtemp(temp.data()))
+            throw std::runtime_error("Cannot create Native Play staging directory");
+        stage = temp;
+    }
+};
+
+Json Snapshot(const AssetDatabase &assets) {
+    auto input = Json::array();
+    for (const auto &[id, record] : assets.Records()) {
+        if (record.type != AssetType::Script)
+            continue;
+        const auto path = fs::absolute(record.path);
+        if (record.missing || !IsValidAssetId(id) || !fs::is_regular_file(path) || fs::canonical(path) != path ||
+            fs::file_size(path) > 1024 * 1024)
+            throw std::runtime_error("Missing, linked or oversized script " + record.relativePath);
+        std::ifstream file(path, std::ios::binary);
+        std::string source{std::istreambuf_iterator<char>(file), {}};
+        if (!file || source.size() != fs::file_size(path))
+            throw std::runtime_error("Cannot read " + record.relativePath);
+        input.push_back({{"id", id}, {"path", record.relativePath}, {"source", std::move(source)}});
+    }
+    return input;
+}
+
+struct Image final : Host {
+    std::vector<void *> libraries;
+    std::vector<Module> modules;
+    std::unique_ptr<Request> request;
+    const Clock::time_point start = Clock::now();
+    bool Poll(const AssetDatabase &, std::string &, bool) override;
+
+    ~Image() override {
+        if (active == this)
+            active = nullptr;
+        modules.clear();
+        for (auto *handle : libraries)
+            dlclose(handle);
+    }
+
+    void Add(const fs::path &file, const Json &input, const AssetDatabase &assets) {
+        void *library = dlopen(file.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!library)
+            throw std::runtime_error(input.at("path").get<std::string>() + ": " + dlerror());
+        libraries.push_back(library);
+        auto fill = reinterpret_cast<void (*)(Module *)>(dlsym(library, "judasPlayModule"));
+        if (!fill)
+            throw std::runtime_error("Missing native Play module entry point");
+        Module module{};
+        fill(&module);
+        if (!module.link || module.id != input.at("id").get_ref<const std::string &>() ||
+            module.path != input.at("path").get_ref<const std::string &>() ||
+            module.source != input.at("source").get_ref<const std::string &>())
+            throw std::runtime_error("Native Play cache mismatch for " + input.at("path").get<std::string>());
+        for (auto dependency : module.imports)
+            if (dependency != "judas" &&
+                !assets.ModuleImportAllowed(std::string(module.path), std::string(dependency)))
+                throw std::runtime_error("Disallowed import in " + std::string(module.path) + " of " +
+                                         std::string(dependency));
+        modules.push_back(std::move(module));
+    }
+};
+
+std::unique_ptr<Image> Begin(const AssetDatabase &assets, std::string &error) {
+    error.clear();
+    try {
+        auto image = std::make_unique<Image>();
+        auto input = Snapshot(assets);
+        if (input.empty()) {
+            image->summary = "Native Play | No JudasJS scripts";
+            return image;
+        }
+        image->summary = "Checking " + std::to_string(input.size()) + " JudasJS modules...";
+        image->request = std::make_unique<Request>();
+        auto &request = *image->request;
+        request.Begin();
+        const auto &stage = request.stage;
+        request.job = {{"compiler", PlayConfig::compiler}, {"flags", PlayConfig::flags},
+                       {"toolchain", PlayConfig::toolchain}, {"inputs", PlayConfig::inputs},
+                       {"stamp", PlayConfig::stamp}, {"assets", std::move(input)}};
+        std::ofstream out(stage / "request.json", std::ios::binary);
+        out << request.job.dump();
+        out.close();
+        if (!out)
+            throw std::runtime_error("Cannot write Native Play request");
+        if (!request.tool.Start(PlayConfig::node, {std::string(PlayConfig::root) + "/scripts/native_play.mjs",
+                                                   stage.string()}, stage / "compiler.log", std::chrono::minutes(15)))
+            throw std::runtime_error(request.tool.Status());
+        return image;
+    } catch (const std::exception &exception) {
+        error = exception.what();
+        return {};
+    }
+}
+
+bool Image::Poll(const AssetDatabase &assets, std::string &error, bool wait) {
+    error.clear();
+    if (!request)
+        return true;
+    try {
+        auto &tool = request->tool;
+        while (tool.Running()) {
+            tool.Poll();
+            if (tool.Running()) {
+                if (!wait) {
+                    if (!tool.Output().empty())
+                        summary = tool.Output().substr(tool.Output().find_last_of('\n') + 1);
+                    return false;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+        }
+        if (!tool.Succeeded()) {
+            const auto &output = tool.Output();
+            const auto at = output.rfind("\nFailed: ");
+            error = output.empty() ? tool.Status() : at == std::string::npos ? output : output.substr(at+9);
+            return true;
+        }
+        const auto &stage = request->stage;
+        const auto result = Json::parse(std::ifstream(stage / "result.json"));
+        const auto &scripts = request->job.at("assets");
+        if (scripts != Snapshot(assets))
+            throw std::runtime_error("Scripts changed during compilation. Press Play again to build the new source.");
+        libraries.reserve(scripts.size());
+        for (size_t i = 0; i < scripts.size(); ++i)
+            Add(stage / (std::to_string(i) + ".so"), scripts.at(i), assets);
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
+        summary = "Native Play | " + std::to_string(result.at("built").size()) + " compiled, " +
+                  std::to_string(result.at("reused").size()) + " reused in " + std::to_string(elapsed) + " ms";
+        if (!result.at("transient").empty())
+            summary += " | Cache full";
+        std::fprintf(stderr, "[native Play] %s %s\n", summary.c_str(), result.dump().c_str());
+        request.reset();
+    } catch (const std::exception &exception) {
+        error = exception.what();
+    }
+    return true;
+}
+} // namespace
+
+const std::vector<JudasCompiled::Module> &JudasCompiled::projectModules() {
+    static const std::vector<Module> empty;
+    return Host::active ? static_cast<const Image *>(Host::active)->modules : empty;
+}
+
+void EnableNativePlay() {
+    // A desktop shortcut can start a nested source build from any working directory.
+    setenv("JUDAS_ENGINE_ROOT", PlayConfig::root, 0);
+    Host::load = [](const AssetDatabase &assets, std::string &error) -> Host::Lease {
+        if (Host::active) {
+            error = "Stop the current Native Play session before starting another";
+            return {};
+        }
+        return Begin(assets, error);
+    };
+}
+
+std::vector<ScriptDiagnostic> ScriptSystem::CheckProjectSources(const AssetDatabase &assets) {
+    std::string error;
+    auto image = Begin(assets, error);
+    if (image && image->Poll(assets, error, true) && error.empty())
+        return {};
+    return {{0, 0, {}, "native compile/link", error}};
+}

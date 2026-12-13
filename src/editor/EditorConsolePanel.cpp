@@ -5,6 +5,7 @@
 #include "EditorWorkspace.h"
 #include "RuntimeWorld.h"
 #include "ScriptSystem.h"
+#include "scripting/compiled/ModuleHost.h"
 #include "imgui.h"
 #include <algorithm>
 
@@ -45,7 +46,7 @@ void DrawConsolePanel(EditorPanelState &state) {
     }
     ImGui::TextDisabled("%zu diagnostics / %zu captured output lines", scripts->Diagnostics().size(),
                         scripts->ConsoleMessages().size());
-    if (scripts->ConsoleMessages().empty()) {
+    if (scripts->ConsoleMessages().empty() && !JudasCompiled::ModuleHost::load) {
         ImGui::TextWrapped("Script output capture uses the existing Scripting debugger. Errors remain "
                            "available here without capture.");
         if (ImGui::SmallButton("Open Scripting capture controls"))

@@ -216,3 +216,61 @@ void EditorAutomation::RunSimulationChecks(EditorRequests &deferredRequests) {
         app.m_quit = true;
     }
 }
+
+// The external test owns a disposable project and edits it only between
+// cycles. Marker files authorize the next click, never a path to execute.
+void EditorAutomation::RunPlayCycle() {
+    if (autotestFrame < 12 || app.m_playSession.Preparing())
+        return;
+    const std::string prefix = std::string(autotest) + "." + std::to_string(playCycle);
+    auto *toolbar = ImGui::FindWindowByName("##workspaceToolbar");
+    if (!toolbar || autotestFrame > 6000) {
+        navigationCheck(false, "Play cycle toolbar or timeout");
+        app.m_quit = true;
+        return;
+    }
+    if (playFrame == 0) {
+        if (fs::exists(prefix + ".quit"))
+            app.m_quit = true;
+        else if (fs::exists(prefix + ".play")) {
+            ImGui::ActivateItemByID(toolbar->GetID("Play"));
+            playFrame = 1;
+        }
+        return;
+    }
+    if (playFrame > 0) {
+        if (auto *world = app.m_playSession.world.get()) {
+            if (playRequestedAt && app.m_shell.views.ShouldRenderGame()) {
+                const auto ms = 1000.0 * double(SDL_GetPerformanceCounter() - playRequestedAt) /
+                                double(SDL_GetPerformanceFrequency());
+                std::fprintf(stderr, "[editor Play check] first Game frame %.3f ms\n", ms);
+                playRequestedAt = 0;
+            }
+            if (++playFrame < 32)
+                return;
+            const auto *scripts = world->Scripts();
+            const auto steps = app.m_playSession.play->FixedStepsSinceReset();
+            std::fprintf(stderr, "[editor Play check] cycle %d started steps=%zu diagnostics=%zu console=%zu\n",
+                         playCycle, size_t(steps), scripts ? scripts->Diagnostics().size() : 0,
+                         scripts ? scripts->ConsoleMessages().size() : 0);
+            if (scripts)
+                for (const auto &failure : scripts->Diagnostics())
+                    std::fprintf(stderr, "[editor Play check] %s %s\n", failure.callback.c_str(), failure.message.c_str());
+            if (fs::exists(prefix + ".capture"))
+                screenshot(prefix + ".png");
+            ImGui::ActivateItemByID(toolbar->GetID("Stop"));
+            playFrame = -1;
+            return;
+        }
+        std::fprintf(stderr, "[editor Play check] cycle %d rejected %s\n", playCycle, app.m_panels.status.c_str());
+    }
+    std::string scene;
+    SaveSceneToString(app.m_document.GetScene(), scene);
+    navigationCheck(!app.m_playSession.world && !app.m_playSession.scripts && !JudasCompiled::ModuleHost::active &&
+                        app.m_panels.mode == EditorMode::Edit && scene == autotestBaseline,
+                    "Play cycle returned to the unchanged document without a live image");
+    std::fflush(stdout);
+    std::fprintf(stderr, "[editor Play check] finished %d\n", playCycle++);
+    playFrame = 0;
+    autotestFrame = 12;
+}

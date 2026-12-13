@@ -51,6 +51,48 @@ bool EditorPlaySession::StartPlay(EditorContext &context, EditorSceneViewport &v
         context.project.SetModSession(playedProject.ModSession());
     }
     viewport.CancelCameraNavigation(context);
+    if (JudasCompiled::ModuleHost::load) {
+        scripts = JudasCompiled::ModuleHost::load(context.host.Assets(), outError);
+        if (!scripts) {
+            std::fprintf(stderr, "[native Play] %s\n", outError.c_str());
+            StopPlay(context, viewport);
+            return false;
+        }
+        pendingScene = std::make_unique<Scene>(std::move(playedScene));
+        context.panels.status = scripts->summary;
+        return true;
+    }
+    return BeginWorld(context, viewport, scriptTools, playedScene, outError);
+}
+
+bool EditorPlaySession::PollStart(EditorContext &context, EditorSceneViewport &viewport,
+                                  std::unique_ptr<ScriptTools> &scriptTools, std::string &outError) {
+    if (!scripts->Poll(context.host.Assets(), outError, false))
+        return false;
+    if (!outError.empty()) {
+        std::fprintf(stderr, "[native Play] %s\n", outError.c_str());
+        StopPlay(context, viewport);
+        if (scriptTools) {
+            scriptTools->projectDiagnostics = {{0, 0, {}, "native compile/link", outError}};
+            scriptTools->status = "Play failed. Fix the source and press Play again.";
+            context.panels.showScriptTools = true;
+        }
+        return true;
+    }
+    JudasCompiled::ModuleHost::active = scripts.get();
+    auto scene = std::move(pendingScene);
+    if (scriptTools) {
+        scriptTools->projectDiagnostics.clear();
+        scriptTools->status = scripts->summary;
+    }
+    BeginWorld(context, viewport, scriptTools, *scene, outError);
+    return true;
+}
+
+bool EditorPlaySession::BeginWorld(EditorContext &context, EditorSceneViewport &viewport,
+                                   std::unique_ptr<ScriptTools> &scriptTools, const Scene &playedScene,
+                                   std::string &outError) {
+    JUDAS_PROFILE_SCOPE("Editor Play world startup");
     world = std::make_unique<RuntimeWorld>();
     world->audioGroups = context.project.Settings().audio;
     world->ConfigureProject(context.project.Settings());
@@ -68,7 +110,9 @@ bool EditorPlaySession::StartPlay(EditorContext &context, EditorSceneViewport &v
     }
     if (!scriptTools)
         scriptTools = std::make_unique<ScriptTools>();
-    scriptTools->Attach(*world, *(&context.host));
+    if (scripts)
+        scriptTools->clockReset = true; // Compiler time is never a simulation delta.
+    scriptTools->Attach(*world, context.host);
     play = std::make_unique<InteractivePlay>();
     if (!play->Begin(*world, WorldCoordinates(playedScene.Settings().worldOrigin), outError)) {
         play.reset();
@@ -89,7 +133,7 @@ bool EditorPlaySession::StartPlay(EditorContext &context, EditorSceneViewport &v
     context.runtime = world.get();
     context.panels.renderPreviewHistory.reset();
     context.panels.mode = EditorMode::Play;
-    context.panels.status = "Playing project scripts; Stop restores authored state";
+    context.panels.status = scripts ? scripts->summary : "Playing project scripts; Stop restores authored state";
     // Keys pressed while editing (F to focus, R, Space, ...) must not fire
     // as gameplay requests on the first played frame, and a gizmo drag in
     // progress is abandoned.
@@ -111,6 +155,8 @@ void EditorPlaySession::StopPlay(EditorContext &context, EditorSceneViewport &vi
     context.host.GetWindow().Input().StopRumble();
     play.reset();
     world.reset(); // the authored Scene was never written; nothing to revert
+    pendingScene.reset();
+    scripts.reset();
     if (context.project.ModSession()) {
         auto retiringContent = context.project.ModSession(); // ResourceManager release joins late readers
         ResetEditorAssetThumbnails(context.panels);

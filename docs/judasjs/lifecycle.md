@@ -4,13 +4,15 @@
 
 ## Module model
 
-Registered `.js` assets are ES modules executed by QuickJS-NG v0.17.0. Import
+Registered `.js` assets are ES modules. The [prepared Linux editor and
+compiled player](compiled-projects.md) run generated C++ and the mixed
+runtime uses QuickJS-NG v0.17.0. Import
 `'judas'` for engine primitives. Relative `./` and `../` imports must resolve to
 registered script assets. Other bare imports, absolute paths, Node and browser
 modules are unavailable. Source modules are limited to 1 MiB. Modules are cached
-once per world's VM; module globals are shared between instances in that world.
-A new scene/reload/Play creates a fresh VM, not a retained module heap.
-[script-debugging's explicit editor script reload](../SCRIPT_DEBUGGING.md#deliberate-edit-and-reload)
+once per world. Module globals are shared between instances in that world.
+Each scene and Play session starts with fresh module state even on a native
+code cache hit. The [mixed editor's deliberate reload](../SCRIPT_DEBUGGING.md#deliberate-edit-and-reload)
 also replaces the VM, optionally retaining bounded instance JSON state while
 keeping the physical world. It runs constructors/start anew; it is not a save
 restore, automatic hot reload or a closure/object-graph migration.

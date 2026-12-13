@@ -1,4 +1,5 @@
 #include "ScriptTools.h"
+#include "scripting/compiled/ModuleHost.h"
 #include "AssetDatabase.h"
 #include "EngineHost.h"
 #include "RuntimeWorld.h"
@@ -58,6 +59,7 @@ bool ScriptTools::OpenForEditing(const std::string& path,const AssetDatabase& as
     editing=true;return true;
 }
 void ScriptTools::Attach(RuntimeWorld& world,EngineHost& host){
+    if (JudasCompiled::ModuleHost::load) return;
     if(!enabled){if(world.Scripts())world.Scripts()->SetDebugger({});return;}
     auto& scripts=world.PrepareScriptTools();
     scripts.SetDebugger([this, &host, &scripts, &world](const ScriptDebugStop& stop) {
@@ -89,7 +91,7 @@ bool ScriptTools::SaveSourceEdits(const AssetDatabase& assets){
         {std::ofstream out(staged,std::ios::binary|std::ios::trunc);out.write(bytes.data(),std::streamsize(bytes.size()));out.close();if(!out)throw std::runtime_error("Source staging write failed.");}
         if(Read(record->path)!=loadedBytes)throw std::runtime_error("Source changed during save; refusing to overwrite.");
         std::filesystem::permissions(staged,std::filesystem::status(record->path).permissions());
-        ReplaceStagedFile(staged,record->path);loadedBytes=bytes;editing=false;status="Source saved; check sources then deliberately reload.";return true;
+        ReplaceStagedFile(staged,record->path);loadedBytes=bytes;editing=false;status=JudasCompiled::ModuleHost::load ? "Source saved. Stop and Play to compile edits." : "Source saved; check sources then deliberately reload.";return true;
     }catch(const std::exception& e){if(!staged.empty()){std::error_code ec;std::filesystem::remove(staged,ec);}status=e.what();return false;}
 }
 void ScriptTools::Source(const AssetDatabase& assets,int activeLine,const std::string* compiled){
@@ -112,7 +114,9 @@ void ScriptTools::Source(const AssetDatabase& assets,int activeLine,const std::s
     }
     }
     if(editing){
-        ImGui::TextWrapped("Explicit disk save. Reload scripts separately. Unsaved text never executes.");
+        ImGui::TextWrapped("%s", JudasCompiled::ModuleHost::load
+            ? "Save changes, then Stop and Play to compile the saved text."
+            : "Explicit disk save. Reload scripts separately. Unsaved text never executes.");
         if(ImGui::Button("Save source"))SaveSourceEdits(assets);
         ImGui::SameLine();if(ImGui::Button("Discard edit")){editing=false;file.clear();Open(record->relativePath,assets);}
         ImGui::InputTextMultiline("##script",edit.data(),edit.size(),ImVec2(-1,250),ImGuiInputTextFlags_AllowTabInput);
@@ -135,7 +139,10 @@ void ScriptTools::Panel(RuntimeWorld* world,const AssetDatabase& assets){
     if(!visible)return;
     ImGui::SetNextWindowSize(ImVec2(820,700),ImGuiCond_FirstUseEver);
     if(!ImGui::Begin("JudasJS developer tools",&visible)){ImGui::End();return;}
-    ImGui::TextWrapped("Edit source, Save source, then Play. During Play, save and Reload scripts deliberately.");
+    const bool native = JudasCompiled::ModuleHost::load != nullptr;
+    ImGui::TextWrapped("%s", native
+        ? "Native Play compiles saved scripts. Stop and Play to apply edits. Instruction debugging requires judas_editor_mixed."
+        : "Edit source, Save source, then Play. During Play, save and Reload scripts deliberately.");
     ImGui::SetNextItemWidth(-1);
     if(ImGui::BeginCombo("Project script",file.empty()?"Choose source":file.c_str())){
         for(const auto& [id,a]:assets.Records())if(a.type==AssetType::Script){(void)id;if(ImGui::Selectable(a.relativePath.c_str(),file==a.relativePath))Open(a.relativePath,assets);}
@@ -146,7 +153,7 @@ void ScriptTools::Panel(RuntimeWorld* world,const AssetDatabase& assets){
         projectDiagnostics=ScriptSystem::CheckProjectSources(assets);
         status=projectDiagnostics.empty()?"Scripts compile and link. Press Play to test gameplay.":"Source errors below; open the affected file.";
     }
-    ImGui::SameLine();ImGui::BeginDisabled(!world);
+    ImGui::SameLine();ImGui::BeginDisabled(!world || native);
     if(ImGui::Button("Reload scripts"))reloadRequested=true;
     ImGui::EndDisabled();
     for(const auto& d:projectDiagnostics){ImGui::PushID(&d);if(ImGui::SmallButton("Open source"))OpenDiagnostic(d,assets);ImGui::SameLine();ImGui::TextWrapped("%s",d.message.c_str());ImGui::PopID();}
@@ -160,7 +167,7 @@ void ScriptTools::Panel(RuntimeWorld* world,const AssetDatabase& assets){
         }
         if(ImGui::CollapsingHeader("Console (latest 256)"))for(const auto& text:scripts.ConsoleMessages())ImGui::TextWrapped("%s",text.c_str());
     }
-    if(ImGui::CollapsingHeader("Debugger and reload options",enabled?ImGuiTreeNodeFlags_DefaultOpen:ImGuiTreeNodeFlags_None)){
+    if(!native && ImGui::CollapsingHeader("Debugger and reload options",enabled?ImGuiTreeNodeFlags_DefaultOpen:ImGuiTreeNodeFlags_None)){
         ImGui::Checkbox("Attach debugger (Play)",&enabled);
         ImGui::Checkbox("Keep JSON state",&preserve);
         if(world){

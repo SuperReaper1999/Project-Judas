@@ -1,5 +1,8 @@
 #include "../SceneFingerprint.h"
 #include "ScriptRuntimeInternal.h"
+#ifdef JUDAS_COMPILED_OBJECTS
+#include "compiled/ModuleHost.h"
+#endif
 
 ScriptMetadataStats ScriptSystem::MetadataStats() {
     return {metadataParserConstructions.load(), metadataReferenceInspections.load()};
@@ -30,6 +33,11 @@ bool ScriptSystem::ValidateJson(const std::string &text, std::string &error, boo
 }
 bool ScriptSystem::Inspect(const AssetDatabase &assets, const std::string &asset,
                            std::string &schema, std::string &error) {
+#ifdef JUDAS_COMPILED_OBJECTS
+    JudasCompiled::ModuleHost::Lease image;
+    if (!JudasCompiled::ModuleHost::ForMetadata(assets, image, error))
+        return false;
+#endif
     Impl vm(nullptr, &assets);
     vm.polls = 0;
     auto ns = vm.Namespace(asset);
@@ -154,6 +162,11 @@ std::string ScriptSystem::WriteProperties(const std::vector<ScriptProperty> &val
 }
 bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &scene,
                                      std::string &digest, std::string &error, bool strict) {
+#ifdef JUDAS_COMPILED_OBJECTS
+    JudasCompiled::ModuleHost::Lease image;
+    if (!JudasCompiled::ModuleHost::ForMetadata(assets, image, error))
+        return false;
+#endif
     Impl vm(nullptr, &assets);
     std::set<std::string> roots;
     std::map<std::string, std::string> sources;

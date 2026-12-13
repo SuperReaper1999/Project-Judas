@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {compileExamples,compileLibrary,compileStandardLibrary} from '../scripts/native_objects.mjs';
+import {compileExamples,compileLibrary,compilePlay,compileStandardLibrary} from '../scripts/native_objects.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const folder=path.join(root,'tests/compiled_language');
@@ -19,6 +19,30 @@ for (const input of [compileLibrary(),compileStandardLibrary(),source]) {
         {cwd:root,input,stdio:['pipe','inherit','inherit']});
 }
 console.log('PASS generated C++ for engine library and',files.length,'independent project files');
+
+// Play keys use the complete generated module. Reordering independent
+// registrations is cheap, but a changed star re-export must invalidate its
+// consumer even if that consumer's source text did not change.
+{
+    const asset=(path,source,n)=>({path,source,id:n.toString().padStart(32,'0')});
+    const base=asset('base.js','export const score=1;',1);
+    const star=asset('star.js',"export * from './base.js';",2);
+    const other=asset('spare.js','export const spare=0;',3);
+    const initial=compilePlay([base,star,other]);
+    assert.deepEqual(compilePlay([other,star,base]),initial.slice().reverse());
+    assert.deepEqual(compilePlay([base,star]),initial.slice(0,2));
+    const edit=compilePlay([{...base,source:'export const score=2;'},star,other]);
+    assert.notEqual(initial[0],edit[0]);
+    assert.deepEqual(initial.slice(1),edit.slice(1));
+    const api=compilePlay([{...base,source:base.source+' export const speed=1;'},star,other]);
+    assert.notEqual(initial[1],api[1]);
+    assert.equal(initial[2],api[2]);
+    assert.throws(()=>compilePlay([star]),/star.js:1:.*unregistered module/);
+    assert.throws(()=>compilePlay([base,base]),/invalid or oversized/);
+    assert.notEqual(compilePlay([{...base,id:other.id}])[0],initial[0]);
+    assert.notEqual(compilePlay([{...base,path:'new.js'}])[0],initial[0]);
+    console.log('PASS native Play registration order, removals, identity and star re-exports');
+}
 
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'judas-diagnostics-'));
 try {

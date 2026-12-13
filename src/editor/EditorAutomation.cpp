@@ -138,6 +138,13 @@ bool EditorAutomation::Initialize() {
         app.m_shell.views.RequestSceneFocus();
     }
     if (autotest) {
+        if (const char *scene = std::getenv("JUDAS_EDITOR_AUTOTEST_OPEN_SCENE")) {
+            std::string error;
+            if (!app.m_project.IsLoaded() || !app.OpenScene(app.m_project.Resolve(scene), error)) {
+                std::fprintf(stderr, "[editor autotest] cannot open project scene %s: %s\n", scene, error.c_str());
+                return false;
+            }
+        }
         if (const char *directory = std::getenv("JUDAS_EDITOR_AUTOTEST_NEW_PROJECT")) {
             std::string error;
             const char *twoD = std::getenv("JUDAS_EDITOR_AUTOTEST_NEW_2D");
@@ -266,6 +273,16 @@ bool EditorAutomation::Initialize() {
 }
 
 void EditorAutomation::BeforeRequests(EditorRequests &requests) {
+    if (autotest && std::getenv("JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES")) {
+        if (playFrame == 1) {
+            navigationCheck(requests.play, "toolbar Play activated");
+            playFrame = 2;
+            playRequestedAt = SDL_GetPerformanceCounter();
+        }
+        if (playFrame == -1)
+            navigationCheck(requests.stop, "toolbar Stop activated");
+        return;
+    }
     exportDestination = std::getenv("JUDAS_EDITOR_AUTOTEST_EXPORT");
     // Polish intentionally queues Escape at frame 14. Test export only
     // after that cancellation/release has completed, not in the same frame.
@@ -277,6 +294,8 @@ void EditorAutomation::BeforeRequests(EditorRequests &requests) {
         app.m_document.CommitEdit();
         app.m_project.Settings().name += " [unsaved export]";
         app.m_panels.exportDestination = exportDestination;
+        if (std::getenv("JUDAS_EDITOR_AUTOTEST_EXPORT_MIXED"))
+            app.m_panels.compileExportScripts = false;
         requests.exportProject = true;
     }
     if (importRecipe && autotestFrame == 1)
@@ -296,6 +315,15 @@ void EditorAutomation::BeforeRequests(EditorRequests &requests) {
                                                       ? "Use saved version"
                                                       : "Save all and continue"));
     }
+}
+
+void EditorAutomation::DuringPlayBuild() {
+    if (!autotest || !std::getenv("JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES"))
+        return;
+    const auto marker = std::string(autotest) + "." + std::to_string(playCycle) + ".cancel";
+    if (fs::exists(marker))
+        if (auto *dialog = ImGui::FindWindowByName("Native Play###Judas.CompilePlay"))
+            ImGui::ActivateItemByID(dialog->GetID("Cancel"));
 }
 
 void EditorAutomation::AfterRequests() {
@@ -374,6 +402,10 @@ void EditorAutomation::AfterRender(EditorRequests &deferredRequests) {
     if (!autotest)
         return;
     ++autotestFrame;
+    if (std::getenv("JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES")) {
+        RunPlayCycle();
+        return;
+    }
     RunTerrainAndAsyncChecks(deferredRequests);
     RunAssetsChecks();
     RunWorkspaceChecks();

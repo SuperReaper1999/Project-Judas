@@ -911,7 +911,7 @@ the unsupported console service.
 |---|---|
 | Strict Linux desktop export | Compiled classes, restricted start, fixedUpdate, restore, onSignal and onCollisionEnter. Delivery and Hair and Fur Lab have link audits and mixed replays. |
 | Host exporter and ordinary player | The exporter still uses QuickJS. The mixed player remains the reference for existing games. |
-| Editor Play and script reload | QuickJS lifecycle. Native Play, reload, destruction and state transfer need independent checks. |
+| Editor Play and script reload | [Native Play and incremental compilation](compiled-projects.md#play-in-the-editor) use the object profile on prepared Linux builds. In-place script reload and instruction debugging remain in the mixed editor. |
 | UI, presentation and variable updates | Limited uiUpdate, onUI and destroy. Variable and presentation updates can coexist with UI callbacks. |
 | Android and Web | No native project export proof. Repeat lifecycle and binding checks on each target. |
 

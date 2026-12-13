@@ -25,6 +25,8 @@
 #include "Prefab.h"
 #include "Project.h"
 #include "ProjectExporter.h"
+#include "ToolProcess.h"
+#include "scripting/compiled/ModuleHost.h"
 #include "RetargetPanel.h"
 #include "RuntimeWorld.h"
 #include "SceneSerialization.h"
@@ -202,13 +204,26 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
         ProjectExportOptions options;
         options.destination = context.panels.exportDestination;
         options.compileScripts = DesktopScriptCompilerAvailable() && context.panels.compileExportScripts;
-        ProjectExportResult result;
-        Project saved;
-        const bool exported =
-            saved.Load(context.project.ProjectFile(), error) && ExportProject(saved, options, result, error);
-        context.panels.runProjectInfo = exported ? "Exported " + result.packageDirectory + " (" +
-                                                       std::to_string(result.assetCount) + " assets)"
-                                                 : error;
+        if (JudasCompiled::ModuleHost::load) {
+            // Validate the saved project with the exporter, independently of
+            // Play. In particular an explicit mixed export can contain source
+            // outside the native profile and must never trigger a Play build.
+            std::string report;
+            const bool ok = CaptureToolOutput(fs::path(EngineExecutableDir()) / "judas_export",
+                {options.compileScripts ? "--native" : "--mixed", context.project.ProjectFile(), options.destination},
+                report, error, std::chrono::minutes(25), 65536, true);
+            while (!report.empty() && (report.back() == '\n' || report.back() == '\r'))
+                report.pop_back();
+            context.panels.runProjectInfo = ok ? report : "Export failed: " + (report.empty() ? error : report);
+        } else {
+            ProjectExportResult result;
+            Project saved;
+            const bool exported =
+                saved.Load(context.project.ProjectFile(), error) && ExportProject(saved, options, result, error);
+            context.panels.runProjectInfo = exported ? "Exported " + result.packageDirectory + " (" +
+                                                           std::to_string(result.assetCount) + " assets)"
+                                                     : error;
+        }
         context.panels.status = context.panels.runProjectInfo;
     }
     if (r.runProject) {

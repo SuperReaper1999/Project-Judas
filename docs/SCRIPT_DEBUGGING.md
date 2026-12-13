@@ -2,12 +2,13 @@
 
 [API index](JUDASJS.md) · [Lifecycle](judasjs/lifecycle.md) · [State/lifetime](judasjs/scenes-state.md) · [Lab](../projects/developer_lab/README.md)
 
-Current repository tooling, originally introduced in script-debugging. Judas remains JavaScript; neither a
-TypeScript runtime nor an external debugger service is required.
+This guide covers the QuickJS editor debugger. In a [prepared Linux source build](judasjs/compiled-projects.md#play-in-the-editor)
+use `judas_editor_mixed` for these steps. Native `judas_editor` supports console
+output and script diagnostics. Stop and Play again to compile saved edits.
 
 ## Start debugging
 
-1. Open any ordinary project in `judas_editor`.
+1. Open a project in the mixed editor.
 2. Choose **View → JudasJS developer tools**, or select an object's **Edit script**.
    The source pane comes first; ordinary editing does not require a debugger.
 3. Expand **Debugger and reload options** and enable **Attach debugger**. Set the

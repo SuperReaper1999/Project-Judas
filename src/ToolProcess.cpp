@@ -31,7 +31,7 @@ std::filesystem::path SystemHttpsProbeExecutable() {
 bool CaptureToolOutput(const std::filesystem::path& executable,
                        const std::vector<std::string>& arguments,
                        std::string& output, std::string& error,
-                       std::chrono::milliseconds timeout, std::size_t maximumBytes) {
+                       std::chrono::milliseconds timeout, std::size_t maximumBytes, bool captureStderr) {
     output.clear();
     error.clear();
     if (timeout.count() <= 0 || maximumBytes == 0) {
@@ -43,6 +43,7 @@ bool CaptureToolOutput(const std::filesystem::path& executable,
     // In particular, posix_spawn is unavailable at the supported API-26 floor.
     (void)executable;
     (void)arguments;
+    (void)captureStderr;
 #ifdef __EMSCRIPTEN__
     error = "External desktop tool probing is unavailable in the browser runtime";
 #else
@@ -65,7 +66,7 @@ bool CaptureToolOutput(const std::filesystem::path& executable,
     startup.cb = sizeof(startup);
     startup.dwFlags = STARTF_USESTDHANDLES;
     startup.hStdOutput = writer;
-    startup.hStdError = nullFile;
+    startup.hStdError = captureStderr ? writer : nullFile;
     startup.hStdInput = nullFile;
     std::wstring command = QuoteWindowsProcessArgument(executable.wstring());
     for (const auto& argument : arguments)
@@ -120,10 +121,13 @@ bool CaptureToolOutput(const std::filesystem::path& executable,
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     posix_spawn_file_actions_adddup2(&actions, pipes[1], STDOUT_FILENO);
+    if (captureStderr)
+        posix_spawn_file_actions_adddup2(&actions, pipes[1], STDERR_FILENO);
     posix_spawn_file_actions_addclose(&actions, pipes[0]);
     posix_spawn_file_actions_addclose(&actions, pipes[1]);
     posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    if (!captureStderr)
+        posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
     std::vector<std::string> storage{executable.string()};
     storage.insert(storage.end(), arguments.begin(), arguments.end());
     std::vector<char*> argv;
