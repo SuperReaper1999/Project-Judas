@@ -180,6 +180,18 @@ human acceptance.
 
 For a fast check of generated C++ and source diagnostics, run
 `python3 tools/workspace_storage.py run -- node tests/CompiledLanguageTests.mjs`.
+A Linux build configured with `-DJUDAS_ENABLE_VALIDATION=ON` also provides a
+headless comparison. The test executable links the bundled interpreter as a
+reference and compares the JSON results of independent functions in
+`tests/compiled_language`. It also checks live and discarded object graphs
+under allocation pressure. It skips modules with imports. Exercise those
+through the exported player below.
+
+```sh
+python3 tools/workspace_storage.py run -- cmake --build "$b" --target judas_compiled_check -j2
+python3 tools/workspace_storage.py run -- "$b/judas_compiled_check"
+```
+
 For the full inventory, use the same authoring build and run
 
 ```sh

@@ -515,6 +515,20 @@ judas_warnings(judas)
 
 set(JUDAS_NATIVE_JS "" CACHE FILEPATH "Optional game JS module or strict Linux .judasproj for the desktop export player")
 option(JUDAS_NATIVE_OBJECTS "Use the compiled object profile for whole-project JudasJS export" OFF)
+# Shared by the shipping native library and independent language checks.
+set(JUDAS_COMPILED_VALUE_SOURCES
+    src/scripting/compiled/Values.cpp src/scripting/compiled/Intrinsics.cpp
+    src/scripting/compiled/Conversions.cpp src/scripting/compiled/Regex.cpp src/scripting/compiled/Date.cpp
+    src/scripting/compiled/Strings.cpp src/scripting/compiled/Json.cpp
+    src/scripting/compiled/Symbols.cpp src/scripting/compiled/Weak.cpp src/scripting/compiled/Generators.cpp
+    src/scripting/compiled/Numbers.cpp src/scripting/compiled/Integers.cpp
+    src/scripting/compiled/ArrayMethods.cpp src/scripting/compiled/Properties.cpp
+    src/scripting/compiled/TypedArrays.cpp src/scripting/compiled/Text.cpp
+)
+set(JUDAS_OBJECT_COMPILER_SOURCES
+    scripts/native_objects.mjs scripts/native_statements.mjs scripts/native_patterns.mjs
+    scripts/native_modules.mjs scripts/native_generators.mjs scripts/typescript_tooling.mjs
+)
 function(judas_create_native_engine with_objects)
     if(with_objects)
         set(compiled_library "${CMAKE_CURRENT_BINARY_DIR}/JudasCompiledLibrary.cpp")
@@ -522,19 +536,11 @@ function(judas_create_native_engine with_objects)
         add_custom_command(OUTPUT "${compiled_library}"
             COMMAND "${JUDAS_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/native_objects.mjs"
                 --library "${compiled_library}"
-            DEPENDS scripts/native_objects.mjs scripts/native_statements.mjs scripts/native_patterns.mjs scripts/native_modules.mjs
-                    scripts/native_generators.mjs
-                scripts/typescript_tooling.mjs
+            DEPENDS ${JUDAS_OBJECT_COMPILER_SOURCES}
                 src/scripting/Modules.json ${library_headers}
             VERBATIM)
         add_library(judas_compiled_scripts OBJECT ${JUDAS_SERVICE_SOURCES}
-            src/scripting/compiled/Values.cpp src/scripting/compiled/Intrinsics.cpp
-            src/scripting/compiled/Conversions.cpp src/scripting/compiled/Regex.cpp src/scripting/compiled/Date.cpp
-            src/scripting/compiled/Strings.cpp src/scripting/compiled/Json.cpp
-            src/scripting/compiled/Symbols.cpp src/scripting/compiled/Weak.cpp src/scripting/compiled/Generators.cpp
-            src/scripting/compiled/Numbers.cpp src/scripting/compiled/Integers.cpp
-            src/scripting/compiled/ArrayMethods.cpp src/scripting/compiled/Properties.cpp
-            src/scripting/compiled/TypedArrays.cpp src/scripting/compiled/Text.cpp
+            ${JUDAS_COMPILED_VALUE_SOURCES}
             src/scripting/compiled/BindingAdapter.cpp "${compiled_library}")
         target_compile_definitions(judas_compiled_scripts PRIVATE JUDAS_COMPILED_OBJECTS=1)
         target_include_directories(judas_compiled_scripts PRIVATE src ${SDL2_INCLUDE_DIRS}
@@ -1920,6 +1926,7 @@ endif()
 judas_add_engine_test(judas_startup_movie_tests tests/StartupMovieTests.cpp)
 
 include(cmake/JudasValidation.cmake)
+include(cmake/tests/CompiledRuntime.cmake)
 
 # Stage-1 local structural fidelity harness. No external model is bundled;
 # callers supply their own non-distributed model and writable scratch directory.

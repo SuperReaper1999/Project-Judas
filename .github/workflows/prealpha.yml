@@ -112,6 +112,10 @@ jobs:
           target=judas_ci_tests
           if [ "${{ inputs.full }}" = true ]; then target=judas_prealpha_tests; fi
           cmake --build build --target "$target" judas_linux_sdk -j2
+      - name: Compare standalone compiled functions with bundled QuickJS
+        run: |
+          python3 tools/workspace_storage.py run -- cmake --build build --target judas_compiled_check -j2
+          python3 tools/workspace_storage.py run -- build/judas_compiled_check
       - name: Focused native gates
         run: |
           label=routine

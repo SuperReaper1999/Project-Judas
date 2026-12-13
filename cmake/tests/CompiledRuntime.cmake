@@ -1,0 +1,21 @@
+# Host-only differential checks. The reference interpreter is linked into
+# this test program only. It is never a dependency of the native player.
+if(JUDAS_ENABLE_VALIDATION AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT JUDAS_NATIVE_JS)
+    file(GLOB compiled_examples CONFIGURE_DEPENDS tests/compiled_language/*.js)
+    set(compiled_cases "${CMAKE_CURRENT_BINARY_DIR}/JudasCompiledCases.cpp")
+    add_custom_command(OUTPUT "${compiled_cases}"
+        COMMAND node "${CMAKE_CURRENT_SOURCE_DIR}/tests/CompileRuntimeCases.mjs" "${compiled_cases}"
+        DEPENDS tests/CompileRuntimeCases.mjs ${compiled_examples} ${JUDAS_OBJECT_COMPILER_SOURCES}
+            docs/judasjs/api-inventory.json src/scripting/Modules.json
+        VERBATIM)
+    set_source_files_properties("${compiled_cases}" PROPERTIES COMPILE_OPTIONS "-O0;-fno-fast-math;-ffp-contract=off")
+    add_executable(judas_compiled_check EXCLUDE_FROM_ALL tests/CompiledRuntimeCheck.cpp "${compiled_cases}")
+    if(TARGET judas_compiled_scripts)
+        target_link_libraries(judas_compiled_check PRIVATE judas_native_engine)
+    else()
+        target_sources(judas_compiled_check PRIVATE ${JUDAS_COMPILED_VALUE_SOURCES})
+        target_compile_definitions(judas_compiled_check PRIVATE JUDAS_COMPILED_OBJECTS=1)
+    endif()
+    target_link_libraries(judas_compiled_check PRIVATE judas_unicode judas_profiler judas_quickjs)
+    judas_warnings(judas_compiled_check)
+endif()
