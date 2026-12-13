@@ -84,6 +84,12 @@ try {
     diagnostic('export function leak(){using {x}={};}',/using requires an identifier|unexpected|unsupported/);
     diagnostic('export function leak(x){switch(x){case 0: using a=null;}}',/wrap using in a lexical block/);
     diagnostic('await using pending=someResource();',/asynchronous disposal/);
+    diagnostic('class Bad { #x; #x(){} }',/duplicate private name #x/);
+    diagnostic('class Bad { get #x(){return 1;} static set #x(v){} }',/duplicate private name #x/);
+    diagnostic('class Bad { #x; run(){delete this.#x;} }',/cannot delete a private member/);
+    diagnostic('class Bad { *run(){yield this.#missing;} }',/unknown binding #missing/);
+    diagnostic('class Bad { ok(o){return #missing in o;} }',/unknown binding #missing/);
+    diagnostic('class Bad { #x; run(){return #x;} }',/private names require a receiver|unexpected/i);
     diagnostic('export function* bad(){const n=0;yield n;n=3;}',/assignment to constant n/);
     diagnostic('export function* invalid(){yield missingName;}',/unknown binding missingName/);
     diagnostic('export async function* unsupported(){yield 1;}',/asynchronous functions/);

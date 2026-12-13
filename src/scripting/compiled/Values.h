@@ -24,7 +24,7 @@ struct Context;
 struct Value;
 using List = std::vector<Value>;
 using Code = Value (*)(Context &, const Value &, const Value &, const List &);
-enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Symbol, Object, Exception, Optional, Uninitialized, Hole };
+enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Symbol, Object, PrivateName, SuperKey, Exception, Optional, Uninitialized, Hole };
 enum class Hint { Default, String, Number };
 enum class Kind { Plain, Box, Date, Array, Function, Scope, Map, Set, WeakMap, WeakSet, WeakRef, Typed, Buffer, DataView, Iterator, Generator, RegExp, Arguments, RawJSON, Proxy };
 enum class Flavor { Internal, Normal, Method, Class, Bound };
@@ -216,7 +216,7 @@ inline Value &initialized(Value &v,const char *name) {
 inline void requireObject(const Value &v) {
     if (v.empty()) fail("Cannot destructure null or undefined");
 }
-struct Ref { Value receiver, key; bool restricted = false; };
+struct Ref { Value receiver, key; };
 // Dot assignment evaluates its receiver once. Revalidate the current
 // property after any getter, coercion or RHS has had a chance to change it.
 struct NamedRef {
@@ -286,7 +286,7 @@ struct Context {
         if (depth && site && *site) locations[depth-1] = site;
     }
     uint64_t privateKeys = 0;
-    Value privateKey() { return Value(std::to_string(++privateKeys)); }
+    Value privateKey() { return Value(std::to_string(++privateKeys),Tag::PrivateName); }
     double timeOrigin = 0;
     size_t ticks = 0, limit = 1000000, nextCollection = 2048;
     static constexpr size_t maxArray = 1048576;

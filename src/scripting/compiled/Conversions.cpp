@@ -5,7 +5,7 @@ namespace JudasCompiled {
 using V=Value;
 
 V Context::primitive(const V &input,Hint hint) {
-    if (!input.ptr) return input;
+    if (!input.ptr||input.type==Tag::SuperKey) return input;
     // Keep a root even when a user getter reassigns its source binding.
     V object=input;
     const auto exotic=get({object,V(primitiveKey)});

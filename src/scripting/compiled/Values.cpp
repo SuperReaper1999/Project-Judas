@@ -201,6 +201,12 @@ V Context::binary(Op op, Pair p) {
     }
     if (op == Op::In) {
         if (!b.ptr) fail("invalid in target");
+        if (a.type==Tag::PrivateName) {
+            const auto *p=b.ptr->own(a.text(),true);
+            // The bundled reference resolves accessor membership through
+            // its getter. A setter-only name can be written but tests false.
+            return V(p&&(!p->accessor||callable(p->getter)));
+        }
         return V(hasProperty(b,keyOf(a)));
     }
     double x = a.num(), y = b.num();
@@ -489,14 +495,22 @@ void Context::define(const V &obj, const std::string &key, V value, char mode, b
     if (!obj.ptr || (!restricted&&obj.ptr->frozen)) fail("invalid property definition");
     auto *field=obj.ptr->own(key,restricted);
     if (!field) {
-        if (!restricted&&!obj.ptr->extensible) fail("object is not extensible");
+        if (!obj.ptr->extensible) fail("object is not extensible");
         obj.ptr->properties.push_back({key,{}, {}, {},visible,restricted});
         field=&obj.ptr->properties.back();
     } else {
+        // A derived constructor can receive an already branded object
+        // from super(). Only the other half of an accessor may be added.
+        if (restricted&&(!field->accessor||(mode!='g'&&mode!='s')||
+                !(mode=='g'?field->getter:field->setter).none()))
+            fail("private member already present");
         if (!field->configurable) fail("cannot redefine property "+key);
         if (mode=='v'||!field->accessor) *field={key,{}, {}, {},visible,restricted};
     }
-    if (mode=='v') field->value=canonical(std::move(value));
+    if (mode=='v'||mode=='m') {
+        field->value=canonical(std::move(value));
+        if (mode=='m') field->writable=false;
+    }
     else {
         field->accessor=true;
         (mode=='g'?field->getter:field->setter)=std::move(value);
@@ -556,11 +570,14 @@ Target Context::namedMember(V receiver,std::string_view key,unsigned site,bool s
 }
 V Context::get(const Ref &ref, bool safe, const V *receiver) {
     const V &v = ref.receiver;
+    if (ref.key.type==Tag::SuperKey)
+        return SuperRef{v,ref.key.ptr->name,ref.key.ptr->parent}.member(*this).fn;
     if (v.empty()) {
         if (safe || v.type == Tag::Optional) return optional;
+        if (ref.key.type==Tag::PrivateName) fail("private member is unavailable on this receiver");
         fail("cannot read '" + keyOf(ref.key) + "' of " + v.str());
     }
-    if (!ref.restricted && ref.key.type == Tag::Number && v.ptr) {
+    if (ref.key.type == Tag::Number && v.ptr) {
         const double n = ref.key.number;
         if (n >= 0 && n < maxArray && n == std::trunc(n)) {
             const auto i = size_t(n);
@@ -569,17 +586,19 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
                 return v.ptr->items[i];
         }
     }
+    // Private elements belong to the exact receiver. A prototype or a
+    // proxy target with that class's brand cannot lend it to the receiver.
+    if (ref.key.type==Tag::PrivateName) {
+        auto *field=v.ptr?v.ptr->own(ref.key.text(),true):nullptr;
+        if (!field) fail("private member is unavailable on this receiver");
+        if (!field->accessor) return field->value;
+        if (!callable(field->getter)) fail("private member has no getter");
+        return invoke(field->getter,v,{});
+    }
     // Constant property names are already keys. Avoid stringifying them on
     // every access, including prototype lookups from generated C++.
     std::string converted;
     const auto &k = ref.key.type == Tag::String ? ref.key.text() : (converted = keyOf(ref.key));
-    if (ref.restricted) {
-        for (auto p=v.ptr; p; p=p->prototype.ptr) if (auto *field=p->own(k,true)) {
-            if (callable(field->getter)) return invoke(field->getter,receiver?*receiver:v,{});
-            return field->value;
-        }
-        fail("private member is unavailable on this receiver");
-    }
     if (v.kind(Kind::Proxy)) return ProxyTrap(*this,v,"get").read(k,receiver?*receiver:v);
     if (v.kind(Kind::Arguments) && (k=="callee" || k=="caller"))
         fail("restricted arguments property");
@@ -631,9 +650,11 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
 V Context::put(Write w) {
     const auto &v = w.ref.receiver;
     auto value = canonical(std::move(w.value));
+    if (w.ref.key.type==Tag::SuperKey)
+        return SuperRef{v,w.ref.key.ptr->name,w.ref.key.ptr->parent}.write(*this,std::move(value));
     // An existing dense element has no setter or prototype dispatch.
     // Keep sparse slots, descriptors, length changes and coercions on set().
-    if (!w.ref.restricted && w.ref.key.type==Tag::Number && v.ptr && !v.ptr->frozen) {
+    if (w.ref.key.type==Tag::Number && v.ptr && !v.ptr->frozen) {
         const double n=w.ref.key.number;
         if (n>=0 && n<maxArray && n==std::trunc(n)) {
             auto i=size_t(n);
@@ -647,17 +668,16 @@ V Context::put(Write w) {
             }
         }
     }
+    if (w.ref.key.type==Tag::PrivateName) {
+        auto *field=v.ptr?v.ptr->own(w.ref.key.text(),true):nullptr;
+        if (!field) fail("private member is unavailable on this receiver");
+        if (callable(field->setter)) invoke(field->setter,v,{value});
+        else if (!field->accessor&&field->writable) field->value=value;
+        else fail("private member is read-only");
+        return value;
+    }
     std::string converted;
     const auto &k=w.ref.key.type==Tag::String?w.ref.key.text():(converted=keyOf(w.ref.key));
-    if (w.ref.restricted) {
-        for (auto p=v.ptr; p; p=p->prototype.ptr) if (auto *field=p->own(k,true)) {
-            if (callable(field->setter)) invoke(field->setter,v,{value});
-            else if (p==v.ptr && !callable(field->getter)) field->value=value;
-            else fail("private member is read-only");
-            return value;
-        }
-        fail("private member is unavailable on this receiver");
-    }
     // The bundled player ignores direct element assignments on immutable
     // views. Reflect.set still reports the unsuccessful write.
     if (v.kind(Kind::Typed)&&v.ptr->backing.ptr->immutable&&indexOf(k)) return value;

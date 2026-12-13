@@ -10,7 +10,7 @@ export function debugSites({node,label,record,payload,local,depth,name,parts,lit
         // Show the nearest lexical bindings first if the snapshot is full.
         const names=[...local].sort((a,b)=>b[1].depth-a[1].depth);
         for (const [raw,binding] of names) {
-            if (binding.expr||raw.startsWith('#')) continue;
+            if (binding.expr||binding.internal||raw.startsWith('#')) continue;
             const key=raw==='<this>'?'this':raw==='<new.target>'?'new.target':raw;
             if (key.startsWith('<')) continue;
             fields.push('{'+literal(key)+','+(depth()-binding.depth)+','+binding.index+'}');

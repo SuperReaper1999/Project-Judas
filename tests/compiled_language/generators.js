@@ -136,3 +136,87 @@ export function controlTransfer() {
     try { recursive.next(); } catch(e) { trace.push(e.name); }
     return [x,trace];
 }
+
+export function suspendedPrivate() {
+    class Wallet {
+        #total=3;
+        get #double(){return this.#total*2;}
+        set #double(v){this.#total=v/2;}
+        #add(n){this.#total+=n;return this.#total;}
+        *balance(other) {
+            const $judasPrivate0=5;
+            const self=this;
+            const known=()=>#total in other;
+            const amount=function(x){return x.#double;};
+            yield [this.#double,$judasPrivate0,known(),other?.#total];
+            this.#total+=yield this.#total;
+            this.#double=yield this.#double;
+            yield this.#add(yield amount(self));
+            try { yield other.#total; }
+            finally {this.#total++;}
+        }
+        get value(){return this.#total;}
+        static #num=6;
+        static *values(){ yield this.#num; this.#num+=yield 0; return this.#num; }
+    }
+    const first=new Wallet(), second=new Wallet();
+    const cur=first.balance(second);
+    const sequence=[cur.next(),cur.next(),cur.next(5),cur.next(20),cur.next(4),cur.next(),cur.return(18)];
+    const bad=second.balance(null);
+    try { sequence.push(bad.next()); } catch(e){ sequence.push(e.name); }
+    sequence.push(bad.return());
+    const shared=Wallet.values();
+    return [sequence,first.value,second.value,shared.next(),shared.next(),shared.next(21)];
+}
+
+export function suspendedSuper() {
+    const log=[], key=Symbol('adjust');
+    class Parent {
+        static get tag(){return this.label;}
+        get x(){ log.push(["get",this.value]); return this.value; }
+        set x(n){ log.push(["set",this.value,n]);this.value=n; }
+        get adjust(){log.push("callee");return this[key];}
+        [key](n){return this.value+n;}
+    }
+    class Child extends Parent {
+        value=2;
+        static label="child";
+        static *tags(){yield super.tag;}
+        *run(){
+            const read=()=>super.x;
+            const which=()=>{log.push("key");return "x";};
+            yield read();
+            super[which()]+=yield "increment";
+            yield super.adjust(yield "offset");
+            yield super[key](4);
+            yield super[yield "name"];
+            return super.x++;
+        }
+    }
+    const c=new Child(), g=c.run();
+    const trace=[g.next(),g.next(),g.next(3),g.next(7),g.next(),g.next(),g.next("x"),g.next()];
+    const obj={__proto__:{show(){return this.label;}},label:17,*show(){yield super.show();}};
+    return [trace,log,c.value,[...Child.tags()],[...obj.show()]];
+}
+
+export function suspensionOrder() {
+    const log=[];
+    class Base {
+        get q(){log.push("old get");return 5;}
+        set q(v){log.push(["old set",v]);}
+    }
+    class Derived extends Base {
+        *run(){
+            const id={toString(){log.push("key");return "q";}};
+            super[id]+=yield "waiting";
+            return super.q;
+        }
+    }
+    const it=new Derived().run(), first=it.next();
+    Object.setPrototypeOf(Derived.prototype,{
+        get q(){log.push("new get");return 42;},
+        set q(v){log.push(["new set",v]);}
+    });
+    const later=it.next(7);
+    return [first,later,log];
+}

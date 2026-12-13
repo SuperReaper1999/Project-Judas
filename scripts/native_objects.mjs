@@ -10,6 +10,7 @@ import {linkProject} from './native_modules.mjs';
 import {patterns} from './native_patterns.mjs';
 import {numericBody,numericSpread} from './native_numeric.mjs';
 import {suspendable,sourcePosition,resumeBlock} from './native_generators.mjs';
+import {classMembers,optionalPrivate} from './native_classes.mjs';
 import {loadTypeScript} from './typescript_tooling.mjs';
 
 const ts=loadTypeScript(), K=ts.SyntaxKind;
@@ -66,7 +67,7 @@ function check(node,test,message) {
 }
 function unit(name,source) {
     const file=ts.createSourceFile(name,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS);
-    const diagnostic=file.parseDiagnostics[0];
+    const diagnostic=file.parseDiagnostics.find(d=>!optionalPrivate(ts,d));
     if (diagnostic) {
         const p=file.getLineAndCharacterOfPosition(diagnostic.start);
         throw Error(name+':'+(p.line+1)+':'+(p.character+1)+': native-only: '+diagnostic.messageText);
@@ -229,7 +230,7 @@ function emitModule(record,prefix) {
             }
             check(n,ts.isElementAccessExpression(n)||ts.isPropertyAccessExpression(n),'expected property reference');
             if (ts.isPropertyAccessExpression(n)&&ts.isPrivateIdentifier(n.name))
-                return 'Ref{'+expr(n.expression)+','+lookup(n.name)+',true}';
+                return 'Ref{'+expr(n.expression)+','+lookup(n.name)+'}';
             if (writing&&namedAccess(n))
                 return 'NamedRef{'+expr(n.expression)+','+string(n.name.text)+','+n.name.getStart()+'}';
             let key=ts.isElementAccessExpression(n)?expr(n.argumentExpression):val(n.name.text);
@@ -463,6 +464,11 @@ function emitModule(record,prefix) {
             if (n.kind===K.ThisKeyword) return local.has('<this>')?lookup(n,'<this>'):'V{}';
             if (ts.isMetaProperty(n)&&n.keywordToken===K.NewKeyword) return lookup(n,'<new.target>');
             if (superAccess(n)) return superMember(n)+'.fn';
+            if (ts.isPrivateIdentifier(n)) {
+                check(n,ts.isBinaryExpression(n.parent)&&n.parent.left===n&&n.parent.operatorToken.kind===K.InKeyword,
+                    'private names require a receiver');
+                return lookup(n);
+            }
             if (ts.isIdentifier(n)) return lookup(n);
             if (n.kind===K.RegularExpressionLiteral) {
                 const text=n.getText(), end=text.lastIndexOf('/');
@@ -483,7 +489,10 @@ function emitModule(record,prefix) {
                 return 'V(typeName('+expr(value)+'))';
             }
             if (ts.isVoidExpression(n)) return '((void)('+expr(n.expression)+'),V{})';
-            if (ts.isDeleteExpression(n)) return 'c.erase('+ref(n.expression)+')';
+            if (ts.isDeleteExpression(n)) {
+                check(n,!n.expression.name||!ts.isPrivateIdentifier(n.expression.name),'cannot delete a private member');
+                return 'c.erase('+ref(n.expression)+')';
+            }
             if (ts.isConditionalExpression(n)) return '(('+expr(n.condition)+').truth()?'+expr(n.whenTrue)+':'+expr(n.whenFalse)+')';
             if (ts.isElementAccessExpression(n)&&ts.isArrayLiteralExpression(n.expression)) {
                 const elements=n.expression.elements;
@@ -652,23 +661,14 @@ function emitModule(record,prefix) {
             declare(s,homeKey,true);
             const options={base:parentKey,home:{key:homeKey,instance:true}};
             const statics={base:parentKey,home:{key:homeKey}};
-            // Private names and computed keys are per class evaluation.
-            // Capture them once before running any static field initializer.
-            for (const m of s.members) {
-                if (m.name&&ts.isPrivateIdentifier(m.name)&&!own.has(m.name.text)) {
-                    declare(m,m.name.text,true);
-                    out+=lookup(m.name)+'=c.privateKey();\n';
-                } else if (m.name&&ts.isComputedPropertyName(m.name)) {
-                    const hidden='<'+name()+'>';
-                    declare(m,hidden,true);
-                    out+=lookup(m,hidden)+'=V('+property(m.name)+');\n';
-                    computed.set(m.name,hidden);
-                }
-            }
+            const fields=classMembers(s,{ts,has,check,name,declare,lookup,computed,property});
+            const {mode,methods}=fields;
+            out+=fields.out;
             const initializer=wantStatic=>{
                 const list=s.members.filter(field=>ts.isClassStaticBlockDeclaration(field)?wantStatic:
                     ts.isPropertyDeclaration(field)&&!!has(field,K.StaticKeyword)===wantStatic);
-                return list.length?fn(s,env,{initialize:list,...(wantStatic?statics:options)}):'';
+                return list.length||(!wantStatic&&methods.size)?
+                    fn(s,env,{initialize:list,privateMethods:wantStatic?null:methods,...(wantStatic?statics:options)}):'';
             };
             const instanceInit=initializer(false), classInit=initializer(true);
             let construct;
@@ -688,10 +688,14 @@ function emitModule(record,prefix) {
             for (const m of s.members) {
                 if (ts.isConstructorDeclaration(m)||ts.isPropertyDeclaration(m)||ts.isClassStaticBlockDeclaration(m)) continue;
                 check(m,ts.isMethodDeclaration(m)||ts.isGetAccessor(m)||ts.isSetAccessor(m),'unsupported class member');
-                const mode=ts.isGetAccessor(m)?'g':ts.isSetAccessor(m)?'s':'v';
+                const value=functionValue(m,has(m,K.StaticKeyword)?statics:options);
+                if (methods.has(m)) {
+                    out+=lookup(m,methods.get(m).hidden)+'='+value+';\n';
+                    continue;
+                }
                 const obj=has(m,K.StaticKeyword)?target:'c.get({'+target+',V("prototype")})';
-                out+='c.define('+obj+','+property(m.name)+','+functionValue(m,has(m,K.StaticKeyword)?statics:options)+
-                    ",'"+mode+"',false,"+ts.isPrivateIdentifier(m.name)+");\n";
+                out+='c.define('+obj+','+property(m.name)+','+value+
+                    ",'"+mode(m)+"',false,"+ts.isPrivateIdentifier(m.name)+");\n";
             }
             if (classInit) out+=classInit+'(c,frame,'+target+',{});\n';
             return out;
@@ -829,6 +833,11 @@ function emitModule(record,prefix) {
             }
             if (opts.initializeBeforeBody) body+=opts.initializeBeforeBody+'(c,parent,self,{});\n';
             if (opts.initialize) {
+                // Methods are shared across instances, present before the
+                // first field, and never inherited via Object.create.
+                for (const [m,{hidden,kind}] of opts.privateMethods??[]) {
+                    body+='c.define(self,'+property(m.name)+','+lookup(m,hidden)+",'"+kind+"',false,true);\n";
+                }
                 for (const field of opts.initialize) {
                     if (ts.isClassStaticBlockDeclaration(field)) {
                         body+=fn(field,env,{home:opts.home})+'(c,frame,self,{});\n';
@@ -840,9 +849,12 @@ function emitModule(record,prefix) {
             } else {
                 let block=node.body;
                 if (node.asteriskToken&&!opts.validateGenerator) {
-                    const lowered=suspendable(ts,node,check);
+                    const lowered=suspendable(ts,node,check,env.home?.instance,local.keys());
                     block=lowered.block;
                     if (local.has('arguments')) local.set(lowered.alias,local.get('arguments'));
+                    for (const [key,alias] of lowered.privateNames)
+                        local.set(alias,{...local.get(key),internal:true});
+                    if (lowered.home) local.set(lowered.home,{...local.get(env.home.key),internal:true});
                     for (const [helper,intrinsic] of lowered.helpers) {
                         check(node,!local.has(helper),'generator helper shadows '+helper);
                         declare(node,helper,true,'c.builtin('+string(intrinsic)+')');

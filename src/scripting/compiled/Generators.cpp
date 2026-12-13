@@ -162,6 +162,16 @@ V resume(Context &c,const V &g,Action action,const V &value) {
 V generatorMethod(Context &c,const std::string &name,const V &self,const List &args) {
     const auto first=arg(args,0),second=arg(args,1);
     if (name=="generator.generator") return create(c,first,second);
+    if (name=="generator.superKey") {
+        // The receiver is kept by the computed reference itself. Preserve
+        // the chosen base and converted key even across a yield on the RHS.
+        auto key=c.keyOf(first);
+        auto state=c.make(Kind::Scope);
+        state.type=Tag::SuperKey;
+        state.ptr->name=std::move(key);
+        state.ptr->parent=c.prototypeOf(second);
+        return state;
+    }
     if (name=="generator.sent") {
         if (!self.ptr||self.ptr->items.size()!=SlotCount) fail("invalid generator frame");
         if (self.ptr->items[Throwing].truth()) throw Fault{self.ptr->items[Input]};
