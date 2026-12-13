@@ -19,6 +19,9 @@ if(JUDAS_ENABLE_VALIDATION AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT JUDAS_
         target_sources(judas_compiled_check PRIVATE ${JUDAS_COMPILED_VALUE_SOURCES})
         target_compile_definitions(judas_compiled_check PRIVATE JUDAS_COMPILED_OBJECTS=1)
     endif()
-    target_link_libraries(judas_compiled_check PRIVATE judas_unicode judas_profiler judas_quickjs)
+    target_link_libraries(judas_compiled_check PRIVATE judas_unicode judas_profiler judas_quickjs ${CMAKE_DL_LIBS})
+    # Test-only generated modules resolve the exact value ABI used by this
+    # comparison binary. They are passed on a private inherited descriptor.
+    target_link_options(judas_compiled_check PRIVATE "LINKER:--export-dynamic-symbol=*13JudasCompiled*")
     judas_warnings(judas_compiled_check)
 endif()

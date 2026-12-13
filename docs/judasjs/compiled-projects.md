@@ -384,6 +384,37 @@ features outside the engine's synchronous script contract. An inherited
 method can appear on several types. Counts describe this reflection check
 only. They do not measure behavioral coverage.
 
+### Generated comparisons
+
+In the same Linux migration build, the seeded campaign generates separate
+JudasJS modules, compiles batches using the export emitter and runs each in
+a fresh native context and bundled QuickJS runtime. Only the comparison tool
+loads these private test batches. The negative control changes one emitted
+literal, reduces the discrepancy and verifies that the original still passes.
+
+```sh
+python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs \
+  "$b/judas_compiled_check" --self-test --seed 939132 --count 4096 --batch 128 \
+  --report "$evidence/generated.json"
+```
+
+Use `--start INDEX --count 1` with the same seed to replay one input. A failure
+record contains both outputs and the exact source. By default, up to three
+differences also get smaller reproductions. Pass `--shrink N` to adjust that
+limit. To rerun a saved case, write its `source` or `reduced.source` to a
+trusted file and use `--replay file.js`. Exit 1 indicates differing outputs.
+Exit 2 indicates an interrupted run or a failed negative control. If a batch
+fails to build or execute, the harness checks a known-good program and
+bisects the batch. Check the report's `interrupted` field for an isolated
+source, a batch-only failure or a failed control. Both runtimes bound
+execution, and the host also applies a process timeout.
+
+The recipes exercise finite synchronous expressions, control flow, captures,
+classes, iteration, proxies, collections, binary data, text and regexes.
+Comparison tags signed zero, nonfinite numbers and undefined values and
+checks exception classes. This is bounded differential testing. It cannot
+establish language completeness or prove that engine callbacks are correct.
+
 For the project inventory, use the same authoring build and run
 
 ```sh

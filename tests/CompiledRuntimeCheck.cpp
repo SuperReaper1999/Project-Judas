@@ -3,6 +3,9 @@
 #include "scripting/compiled/Values.h"
 #include <quickjs.h>
 #include <iostream>
+#include <dlfcn.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <stdexcept>
 
 std::vector<std::vector<std::string>> compiledExamples();
@@ -32,8 +35,14 @@ struct Handle {
 };
 
 Names reference(const Module &module,const Names &names,bool surface) {
+    unsigned interrupts=0;
     std::unique_ptr<JSRuntime,decltype(&JS_FreeRuntime)> runtime(JS_NewRuntime(),JS_FreeRuntime);
     require(bool(runtime),"cannot create reference runtime");
+    // Keep a faulty generated or reduced program from starving its batch.
+    JS_SetInterruptHandler(runtime.get(),[](JSRuntime *,void *opaque)->int {
+        return ++*static_cast<unsigned *>(opaque)>1000;
+    },&interrupts);
+    JS_SetMemoryLimit(runtime.get(),64u<<20);
     std::unique_ptr<JSContext,decltype(&JS_FreeContext)> context(JS_NewContext(runtime.get()),JS_FreeContext);
     auto *ctx=context.get();
     require(ctx,"cannot create reference context");
@@ -60,7 +69,7 @@ Names reference(const Module &module,const Names &names,bool surface) {
     return out;
 }
 
-size_t compare(const Module &module,const Names &names,bool surface) {
+size_t compare(const Module &module,const Names &names,bool surface,bool generated=false) {
     const auto expected=reference(module,names,surface);
     Context c;
     if (surface) c.begin(200000);
@@ -81,6 +90,11 @@ size_t compare(const Module &module,const Names &names,bool surface) {
             auto result=c.invoke(fn,{},surface?List{c.global}:List{});
             actual=c.invoke(stringify,json,{result});
         } catch (const Fault &fault) {
+            if (generated) {
+                std::cout<<expected[i]<<'\t'<<"<uncaught native fault>"<<'\n';
+                ++failed;
+                continue;
+            }
             auto error=c.caught(fault);
             std::cerr<<"FAIL "<<module.path<<" "<<names[i]<<" threw "<<c.textOf(error);
             if (error.ptr) std::cerr<<" "<<c.get({error,Value("stack")}).str();
@@ -88,7 +102,10 @@ size_t compare(const Module &module,const Names &names,bool surface) {
             ++failed;
             continue;
         }
-        if (surface) {
+        if (generated) {
+            std::cout<<expected[i]<<'\t'<<(actual.type==Tag::String?actual.text:"<no JSON>")<<'\n';
+            failed+=actual.type!=Tag::String||actual.text!=expected[i];
+        } else if (surface) {
             require(actual.type==Tag::String,"invalid compiled surface");
             std::cout<<"{\"reference\":"<<expected[i]<<",\"compiled\":"<<actual.text<<"}\n";
         } else if (actual.type!=Tag::String||actual.text!=expected[i]) {
@@ -114,6 +131,22 @@ void lifetime() {
         auto method=[&](const Value &v,const std::string &s,List a=List{}){
             return c.invoke(c.get({v,Value(s)}),v,a);
         };
+        // Callable identity belongs to the target even after revocation.
+        // A sweep must not classify proxies using their incoming edge count.
+        auto plain=construct("Proxy",{c.make(),c.make()});
+        auto holderForProxy=c.make();
+        holderForProxy.ptr->store("item",plain);
+        auto fun=construct("Proxy",{c.globalValue("String"),c.make()});
+        auto pair=method(c.globalValue("Proxy"),"revocable",{fun,c.make()});
+        auto revoked=c.get({pair,Value("proxy")});
+        method(pair,"revoke");
+        VERIFY(!callable(plain)&&callable(fun)&&callable(revoked));
+        c.collect();
+        VERIFY(!callable(plain)&&callable(fun)&&callable(revoked));
+        VERIFY(c.invoke(fun,{}, {Value(7.)}).text=="7");
+        bool threw=false;
+        try { c.invoke(revoked,{},{}); } catch (const Fault &) { threw=true; }
+        VERIFY(threw);
         auto map=construct("WeakMap");
         auto other=construct("WeakMap");
         auto key=c.make(),next=c.make(),end=c.make();
@@ -204,15 +237,36 @@ void lifetime() {
 }
 #undef VERIFY
 
+// The host harness compiles a batch through the export emitter. Only
+// this explicit validation mode loads its just-built, owner-only file.
+// Each case gets a fresh native Context and a fresh reference runtime.
+void generatedBatch() {
+    struct stat info{};
+    require(fstat(3,&info)==0&&S_ISREG(info.st_mode)&&info.st_uid==geteuid()&&
+        !(info.st_mode&0077),"expected private generated batch on fd 3");
+    auto *handle=dlopen("/proc/self/fd/3",RTLD_NOW|RTLD_LOCAL);
+    if (!handle) throw std::runtime_error(dlerror());
+    auto batch=reinterpret_cast<const std::vector<Module> &(*)()>(dlsym(handle,"generatedCases"));
+    require(batch,"missing generated case entry");
+    const auto &modules=batch();
+    require(!modules.empty()&&modules.size()<=256,"invalid generated batch size");
+    for (const auto &module:modules) {
+        require(module.imports.empty(),"generated tests must be self-contained");
+        compare(module,{"run"},false,true);
+    }
+    dlclose(handle);
+}
 } // namespace
 
 int main(int argc,char **argv) {
     const bool surface=argc==2&&std::string_view(argv[1])=="--surface";
-    if (argc!=1&&!surface) return 2;
+    const bool generated=argc==2&&std::string_view(argv[1])=="--generated";
+    if (argc!=1&&!surface&&!generated) return 2;
     const auto groups=compiledExamples();
     const auto &modules=JudasCompiled::projectModules();
     std::string_view location="lifetime";
     try {
+        if (generated) { generatedBatch(); return 0; }
         if (!surface) lifetime();
         require(groups.size()==modules.size(),"module count mismatch");
         size_t count=0,failed=0,imports=0;
