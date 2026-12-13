@@ -18,6 +18,7 @@
 #include "PhysicalMaterial.h"
 #include "AppIcon.h"
 #include "ScriptSystem.h"
+#include "scripting/compiled/ModuleHost.h"
 #include "AssetDatabase.h"
 #include "EnginePaths.h"
 #include "PlatformServices.h"
@@ -123,6 +124,10 @@ void References(const Scene& scene, const AssetDatabase& assets, const ProjectCl
 }
 }
 
+bool DesktopScriptCompilerRequired() {
+    return JudasCompiled::ModuleHost::nativeDesktop;
+}
+
 bool DesktopScriptCompilerAvailable() {
 #ifdef JUDAS_NATIVE_BUILDER
     return true;
@@ -155,6 +160,8 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
             Require(matches, "A matching runnable Release judas executable is required: " + runtime.string() +
                     (runtimeIdentityError.empty() ? "" : ": " + runtimeIdentityError));
         };
+        Require(!DesktopScriptCompilerRequired() || options.compileScripts,
+                "This native desktop build cannot export a mixed or supplied runtime. Use native export.");
         if (options.compileScripts) {
             Require(DesktopScriptCompilerAvailable(), "Native script export needs a compiler-enabled Linux Release editor");
             Require(options.runtimeExecutable.empty(), "Native script export cannot use a supplied executable");
@@ -180,6 +187,11 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
         Require(ValidateLocalizationAssets(project.Settings().localization,assets,error),"Localization: "+error);
         Require(assets.Problems().empty(), assets.Problems().empty() ? "" :
                 "Asset database: " + assets.Problems().front().path + ": " + assets.Problems().front().message);
+        // Share one verified registry across every scene and prefab. The package
+        // compiler still reads exactly the bytes inside the final staging tree.
+        JudasCompiled::ModuleHost::Lease scripts;
+        if (DesktopScriptCompilerRequired() && !JudasCompiled::ModuleHost::Acquire(assets, scripts, error))
+            throw std::runtime_error("Scripts: " + error);
         std::set<fs::path> scenes;
         Require(!project.Settings().startupScene.empty(), "Project has no startup scene");
         const auto startup = fs::absolute(project.StartupScenePath()).lexically_normal();

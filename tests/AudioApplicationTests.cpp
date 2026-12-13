@@ -57,6 +57,8 @@ int main(int argc,char** argv){std::string project=argc>1?argv[1]:"projects/audi
   };
  }
  Application app;char name[]="judas";char* args[]={name,project.data()};Check(app.Run(2,args,&c)==0,"normal standalone exits and drains safely");
- if(!device&&!doorCheck){Project p;ProjectExportOptions options;ProjectExportResult result;Check(p.Load(project,error),"export ordinary registered project");options.destination=(std::filesystem::path(".cache/m60-exports")/out.filename()).string();options.runtimeExecutable=std::filesystem::absolute("build/judas").string();Check(ExportProject(p,options,result,error),"ordinary export includes streamed music/environment assets");if(!error.empty())std::puts(error.c_str());std::printf("EXPORT assets=%zu bytes=%llu seconds=%.3f package=%s\n",result.assetCount,(unsigned long long)result.bytes,result.seconds,result.packageDirectory.c_str());}
+ if(!device&&!doorCheck){Project p;ProjectExportOptions options;ProjectExportResult result;Check(p.Load(project,error),"export ordinary registered project");options.destination=(std::filesystem::path(".cache/m60-exports")/out.filename()).string();
+ if(!options.compileScripts)options.runtimeExecutable=std::filesystem::absolute("build/judas").string();
+ Check(ExportProject(p,options,result,error),"ordinary export includes streamed music/environment assets");if(!error.empty())std::puts(error.c_str());std::printf("EXPORT assets=%zu bytes=%llu seconds=%.3f package=%s\n",result.assetCount,(unsigned long long)result.bytes,result.seconds,result.packageDirectory.c_str());}
  std::printf("SUMMARY checks=%d failures=%d\n",checks,failures);return failures?1:0;
 }

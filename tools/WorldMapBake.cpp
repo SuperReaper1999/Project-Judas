@@ -4,6 +4,7 @@
 #include "PlatformServices.h"
 #include "Project.h"
 #include "RuntimeWorld.h"
+#include "scripting/compiled/ModuleHost.h"
 #include "Scene.h"
 #include "SceneSerialization.h"
 #include "ScreenshotWriter.h"
@@ -83,6 +84,9 @@ int RunWorldMapBake(int argc, char** argv) {
         host.OpenProjectAssets(project.RootDir(), project.AssetsDir());
         auto& resources = host.Resources();
         resources.SetBlockingMode(true);
+        JudasCompiled::ModuleHost::Lease scripts;
+        if (!JudasCompiled::ModuleHost::Acquire(host.Assets(), scripts, error))
+            throw std::runtime_error(error);
         RuntimeWorld world;
         world.ConfigureProject(project.Settings());
         if (!world.Build(scene,&resources,error,&project.Settings().classification,&project.Settings().navigation))

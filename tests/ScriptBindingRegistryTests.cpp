@@ -1,5 +1,12 @@
 #include "scripting/BindingContext.h"
 #include "scripting/BindingRegistry.h"
+#ifdef JUDAS_COMPILED_OBJECTS
+#include "AssetDatabase.h"
+#include "scripting/compiled/ModuleHost.h"
+#include <filesystem>
+#include <fstream>
+#include <cstdlib>
+#endif
 
 #include <cstdio>
 #include <new>
@@ -68,8 +75,14 @@ class RuntimeStub final : public ScriptBindings::RuntimeServices {
 };
 
 struct Session {
+#ifdef JUDAS_COMPILED_OBJECTS
+    JudasCompiled::ModuleHost::Lease image;
+    JSContext storage;
+    JSContext *js = &storage;
+#else
     JSRuntime *runtime = JS_NewRuntime();
     JSContext *js = JS_NewContext(runtime);
+#endif
     RuntimeStub services;
     ScriptBindings::BindingStates states;
     const InputSystem *input = nullptr;
@@ -84,12 +97,14 @@ struct Session {
                                            slot,  stopping, retiring, animation};
     ~Session() {
         states.Clear();
+#ifndef JUDAS_COMPILED_OBJECTS
         JS_FreeContext(js);
         JS_FreeRuntime(runtime);
+#endif
     }
     bool TakeException() {
         JSValue exception = JS_GetException(js);
-        const bool present = !JS_IsNull(exception);
+        const bool present = !JS_IsNull(exception) && !JS_IsUndefined(exception);
         JS_FreeValue(js, exception);
         return present;
     }
@@ -188,7 +203,7 @@ int main() {
         value = registry.Dispatch(session.context, "allocationFailure", 0, nullptr);
         Check(JS_IsException(value) &&
                   session.TakeExceptionText().find("out of memory") != std::string::npos,
-              "native allocation failure uses QuickJS's out-of-memory error");
+              "native allocation failure reports an out-of-memory error");
         value = registry.Dispatch(session.context, "unknownFailure", 0, nullptr);
         Check(JS_IsException(value) &&
                   session.TakeExceptionText().find(
@@ -200,6 +215,38 @@ int main() {
               "existing JavaScript errors keep their original type and message");
 
         NativeCall call{registry, session.context};
+#ifdef JUDAS_COMPILED_OBJECTS
+        // Exercise a real authored catch through the same binding registry,
+        // including the InternalError prototype and continued execution.
+        namespace fs = std::filesystem;
+        auto temp = (fs::temp_directory_path() / "judas-boundary-XXXXXX").string();
+        if (!mkdtemp(temp.data())) throw std::runtime_error("cannot create binding fixture");
+        const fs::path root(temp), file = root / "Assets/boundary.js";
+        fs::create_directory(root / "Assets");
+        std::ofstream(file) << "export function run(nativeFailure) { let caught=false;"
+                               "try{nativeFailure()}catch(e){caught=e instanceof InternalError}"
+                               "return caught && 6*7; }";
+        AssetDatabase assets;
+        assets.Scan(temp, (root / "Assets").string());
+        AssetRecord record;
+        std::string diagnostic;
+        const bool built = assets.Track(file.string(), record, diagnostic) &&
+            JudasCompiled::ModuleHost::Open(assets, session.image, diagnostic);
+        fs::remove_all(root);
+        if (!built) throw std::runtime_error(diagnostic);
+        const auto &module = session.image->Registry().at(0);
+        auto &ctx = *session.js;
+        ctx.host = &call;
+        ctx.native = NativeCall::Invoke;
+        auto ns = ctx.make();
+        auto body = ctx.invoke(ctx.function(module.link, {}), ns, {});
+        ctx.modules.emplace(module.path, ns);
+        ctx.invoke(body, {}, {});
+        value = ctx.invoke(ctx.get({ns, JSValue("run")}), {}, {ctx.globalValue("__judas")});
+        Check(JS_IsNumber(value) && value.num() == 42,
+              "a script catches the native error and continues in the same live context");
+        ctx.host = nullptr;
+#else
         JS_SetContextOpaque(session.js, &call);
         auto global = JS_GetGlobalObject(session.js);
         JS_SetPropertyStr(session.js, global, "nativeFailure",
@@ -214,6 +261,7 @@ int main() {
               "a script catches the native error and continues in the same live context");
         JS_FreeValue(session.js, value);
         JS_SetContextOpaque(session.js, nullptr);
+#endif
     }
     {
         BindingStates states;

@@ -36,10 +36,16 @@ void ReliablePublication(RuntimeWorld &world, SceneObjectId id) {
     impact.weight = 42.5;
     auto &pool = world.VisualEmitters().front().pool;
     Check(pool.ImpactState().Add(impact, pool.settings), "queue actual reliable observation for binding publication");
+#ifdef JUDAS_COMPILED_OBJECTS
+    JSContext storage;
+    auto *js = &storage;
+    Check(js->global.ptr != nullptr, "independent binding allocation-failure control owns its context");
+#else
     auto *runtime = JS_NewRuntime();
     auto *js = runtime ? JS_NewContext(runtime) : nullptr;
     Check(js != nullptr, "independent binding allocation-failure control owns its VM");
     if (!js) { if (runtime) JS_FreeRuntime(runtime); return; }
+#endif
     UnusedServices services;
     ScriptBindings::BindingStates states;
     const InputSystem *input = nullptr;
@@ -53,6 +59,30 @@ void ReliablePublication(RuntimeWorld &world, SceneObjectId id) {
         retiring, animation};
     const auto &registry = ScriptBindings::BindingRegistry::Default();
     JSValue args[] = {JS_UNDEFINED, JS_NewString(js, std::to_string(id).c_str())};
+#ifdef JUDAS_COMPILED_OBJECTS
+    // Keep every allocation live until the native object limit is reached.
+    // An exhausted context may also be unable to allocate its error object.
+    std::vector<JSValue> retained;
+    bool exhausted = false;
+    try {
+        while (retained.size() <= 131072) retained.push_back(js->make());
+    } catch (const JudasCompiled::Limit &error) {
+        exhausted = std::string(error.what()) == "compiled object allocation limit";
+    }
+    bool rejected = false;
+    JSValue result;
+    try {
+        result = registry.Dispatch(context, "particleImpacts", 2, args);
+        rejected = JS_IsException(result);
+    } catch (const JudasCompiled::Limit &error) {
+        rejected = std::string(error.what()) == "compiled object allocation limit";
+    }
+    Check(exhausted && rejected && world.PeekParticleImpacts(id) &&
+              world.PeekParticleImpacts(id)->size() == 1,
+          "native allocation failure leaves reliable observations queued");
+    retained.clear();
+    js->collect();
+#else
     JS_SetMemoryLimit(runtime, 1);
     auto result = registry.Dispatch(context, "particleImpacts", 2, args);
     Check(JS_IsException(result) && world.PeekParticleImpacts(id) &&
@@ -60,6 +90,7 @@ void ReliablePublication(RuntimeWorld &world, SceneObjectId id) {
           "VM allocation failure leaves reliable native observations queued");
     JS_FreeValue(js, result);
     JS_SetMemoryLimit(runtime, std::numeric_limits<std::size_t>::max());
+#endif
     JS_FreeValue(js, JS_GetException(js));
     result = registry.Dispatch(context, "particleImpacts", 2, args);
     const bool published = !JS_IsException(result) && JS_IsArray(result);
@@ -68,7 +99,11 @@ void ReliablePublication(RuntimeWorld &world, SceneObjectId id) {
           "successful detached array publication acknowledges native queue exactly once");
     if (!published) {
         JS_FreeValue(js, result); JS_FreeValue(js, args[1]);
-        states.Clear(); JS_FreeContext(js); JS_FreeRuntime(runtime); return;
+        states.Clear();
+#ifndef JUDAS_COMPILED_OBJECTS
+        JS_FreeContext(js); JS_FreeRuntime(runtime);
+#endif
+        return;
     }
     auto item = JS_GetPropertyUint32(js, result, 0);
     auto receiver = JS_GetPropertyStr(js, item, "receiver");
@@ -86,7 +121,9 @@ void ReliablePublication(RuntimeWorld &world, SceneObjectId id) {
     JS_FreeCString(js, receiverText); JS_FreeCString(js, tickText);
     for (auto value : {x, position, receiver, tick, item, result, args[1]}) JS_FreeValue(js, value);
     states.Clear();
+#ifndef JUDAS_COMPILED_OBJECTS
     JS_FreeContext(js); JS_FreeRuntime(runtime);
+#endif
 }
 } // namespace
 

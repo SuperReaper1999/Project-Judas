@@ -141,7 +141,9 @@ void ScriptTools::Panel(RuntimeWorld* world,const AssetDatabase& assets){
     if(!ImGui::Begin("JudasJS developer tools",&visible)){ImGui::End();return;}
     const bool native = JudasCompiled::ModuleHost::load != nullptr;
     ImGui::TextWrapped("%s", native
-        ? "Native Play compiles saved scripts. Stop and Play to apply edits. Instruction debugging requires judas_editor_mixed."
+        ? (JudasCompiled::ModuleHost::nativeDesktop
+               ? "Native Play compiles saved scripts. Stop and Play to apply edits. This build has no instruction debugger."
+               : "Native Play compiles saved scripts. Stop and Play to apply edits. Instruction debugging requires judas_editor_mixed.")
         : "Edit source, Save source, then Play. During Play, save and Reload scripts deliberately.");
     ImGui::SetNextItemWidth(-1);
     if(ImGui::BeginCombo("Project script",file.empty()?"Choose source":file.c_str())){

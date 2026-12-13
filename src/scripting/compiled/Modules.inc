@@ -2,12 +2,15 @@
 // reload rebuilds module scope, just like a new ordinary script session.
 JSValue NamespaceLibrary() { return ctx->import("judas"); }
 
-static const JudasCompiled::Module *CompiledModule(std::string_view name) {
-    for (const auto &m : JudasCompiled::projectModules())
+const std::vector<JudasCompiled::Module> &Registry() const {
+    return ownedCode ? ownedCode->Registry() : JudasCompiled::projectModules();
+}
+const JudasCompiled::Module *CompiledModule(std::string_view name) const {
+    for (const auto &m : Registry())
         if (m.path == name) return &m;
     return nullptr;
 }
-static bool CompiledSources(const AssetDatabase &database, std::string &error) {
+bool CompiledSources(const AssetDatabase &database, std::string &error) const {
     size_t count=0;
     for (const auto &[id,record] : database.Records()) {
         if (record.type != AssetType::Script) continue;
@@ -30,7 +33,7 @@ static bool CompiledSources(const AssetDatabase &database, std::string &error) {
                 return false;
             }
     }
-    if (count!=JudasCompiled::projectModules().size()) {
+    if (count!=Registry().size()) {
         error="native-only: compiled registry differs from packaged project";
         return false;
     }

@@ -2,11 +2,16 @@
 #include "Project.h"
 #include <cstdint>
 
+// Source desktops compile every export. Migration hosts can still choose
+// between compiling the project and copying a matching Release runtime.
+bool DesktopScriptCompilerRequired();
+bool DesktopScriptCompilerAvailable();
+
 struct ProjectExportOptions {
     std::string destination; // exact package directory, not its parent
-    std::string runtimeExecutable; // empty: sibling Release judas
+    std::string runtimeExecutable; // mixed export only, defaults to sibling Release judas
     std::string engineDataRoot; // empty: resolve installed/development engine data
-    bool compileScripts = false;
+    bool compileScripts = DesktopScriptCompilerRequired();
 };
 struct ProjectExportResult {
     std::string packageDirectory;
@@ -20,8 +25,6 @@ struct ProjectExportResult {
 // staging: existing packages are replaced, arbitrary directories are refused.
 bool ExportProject(const Project& project, const ProjectExportOptions& options,
                    ProjectExportResult& result, std::string& error);
-
-bool DesktopScriptCompilerAvailable();
 
 class Scene;class AssetDatabase;
 // Shared eager typed reference/freshness validation, used by export and mod

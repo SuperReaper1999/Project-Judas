@@ -61,7 +61,9 @@ int main(int argc,char** argv){
   Scene prop;auto& object=prop.CreateObject("Prop");object.render=SceneRenderComponent{};object.render->meshAsset=mesh;object.render->textureAsset=texture;
   Check(SaveSceneToFile(prop,(assets/"prop.judasprefab").string(),error)&&AssetDatabase::WriteMeta((assets/"prop.judasprefab").string()+kAssetMetaExtension,prefab,AssetType::Prefab,"owned",error),error);
   project.Settings().startupScene="Scenes/start.judas";Scene main;main.CreateObject("root");Check(SaveSceneToFile(main,project.StartupScenePath(),error),error);
-  ProjectExportOptions exportOptions;exportOptions.runtimeExecutable=fs::absolute(argv[2]).string();exportOptions.destination=(out/"all").string();ProjectExportResult result;
+  ProjectExportOptions exportOptions;
+  if(!exportOptions.compileScripts)exportOptions.runtimeExecutable=fs::absolute(argv[2]).string();
+  exportOptions.destination=(out/"all").string();ProjectExportResult result;
   Check(ExportProject(project,exportOptions,result,error)&&result.assetCount==5,"legacy default retains all dynamic registered assets: "+error);
   project.Settings().exportAssetPolicy="closure";project.Settings().runtimeAssets={prefab,shared};Check(project.Save(error),error);
   ProjectSettings parsed;std::string named;Check(LegacyToNamed(Project::SerializeToString(project.Settings()),"project",named,error)&&Project::ParseFromString(named,parsed,error)&&parsed.runtimeAssets==project.Settings().runtimeAssets&&parsed.exportAssetPolicy=="closure","named/legacy export roots round trip");

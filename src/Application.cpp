@@ -21,6 +21,7 @@
 #include "GameSettings.h"
 #include <thread>
 #include "RuntimeWorld.h"
+#include "scripting/compiled/ModuleHost.h"
 #include "Scene.h"
 #include "SceneSession.h"
 #include "SaveService.h"
@@ -170,6 +171,24 @@ int Application::Run(int argc, char** argv, ApplicationControl* control) {
 
     if (control && control->hostReady) control->hostReady(host);
 
+    // Hold source modules through scene changes, restores and the last destroy callback.
+    using Scripts = JudasCompiled::ModuleHost;
+    Scripts::Lease scripts;
+    Scripts::Progress progress;
+    if (splash && Scripts::load) {
+        // A cold source build can take seconds. Service close events before
+        // a world exists, without advancing gameplay or a simulation clock.
+        progress = [&](const std::string &status) {
+            if (!splash->Present(status)) return false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            return true;
+        };
+    }
+    if (options.project.IsLoaded() && !Scripts::Acquire(host.Assets(), scripts, error, progress)) {
+        if (window.ShouldClose()) return 0;
+        std::fprintf(stderr, "Cannot compile project scripts: %s\n", error.c_str());
+        return 1;
+    }
     auto worldOwner=std::make_unique<RuntimeWorld>();
     auto sceneControl=std::make_shared<SceneSession>(options.project,options.scenePath);
     sceneControl->gameSettings = settings.get();

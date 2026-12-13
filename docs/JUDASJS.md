@@ -2,7 +2,7 @@
 
 [Native Scripting V2 architecture and extension guide](judasjs/scripting-v2.md).
 
-[Native Editor Play and desktop Export](judasjs/compiled-projects.md)
+[Native desktop, Editor Play and Export](judasjs/compiled-projects.md)
 
 [Practical ownership, readiness, presentation and save lessons](DEVELOPER_WORKFLOWS.md)
 
@@ -47,8 +47,8 @@ not built-in game rules.
 - Handles do not extend native lifetime. Reacquire after scene replacement, cold
   load or region retirement. [Lifetime rules](judasjs/scenes-state.md#safe-handle-rules)
   explain differences between Entity, Joint, UI and epoch-owned components.
-- Run trusted scripts only. The prepared Linux editor compiles JudasJS to
-  C++ for Play. Mixed builds use QuickJS. Neither provides a security sandbox,
+- Run trusted scripts only. The native Linux desktop compiles JudasJS to C++
+  for Play, Run Project and Export. The mixed player uses QuickJS. Neither provides a security sandbox,
   Node, the browser DOM, npm packages, timers or general asynchronous callbacks.
   The internal `__judas` dispatcher is unsupported.
 - Mixed editor breakpoints, stepping, inspection and deliberate VM reload are described

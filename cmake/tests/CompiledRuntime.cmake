@@ -1,6 +1,6 @@
 # Host-only differential checks. The reference interpreter is linked into
 # this test program only. It is never a dependency of the native player.
-if(JUDAS_ENABLE_VALIDATION AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT JUDAS_NATIVE_JS)
+if(JUDAS_ENABLE_VALIDATION AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT JUDAS_NATIVE_JS AND NOT JUDAS_NATIVE_DESKTOP)
     file(GLOB compiled_examples CONFIGURE_DEPENDS tests/compiled_language/*.js)
     # Give removal and renaming a timestamped input as well as additions.
     set(compiled_inputs "${CMAKE_CURRENT_BINARY_DIR}/JudasCompiledCases.inputs")

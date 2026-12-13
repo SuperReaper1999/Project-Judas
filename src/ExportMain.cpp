@@ -33,9 +33,16 @@ int main(int argc, char** argv) {
     if (argc == 3 && std::string(argv[1]) == "--script-index") return ScriptIndex(argv[2]);
     const bool native = argc > 1 && std::string(argv[1]) == "--native";
     const bool mixed = argc > 1 && std::string(argv[1]) == "--mixed";
+    if (DesktopScriptCompilerRequired() && (mixed || (!native && argc == 4))) {
+        std::fprintf(stderr, "This native desktop build cannot export a mixed or supplied runtime. Use judas_export [--native] project.judasproj package-directory.\n");
+        return 2;
+    }
     const int first = native || mixed ? 2 : 1;
     if (argc != first + 2 && !(first == 1 && argc == 4)) {
-        std::fprintf(stderr, "usage: judas_export [--native|--mixed] project.judasproj package-directory [Release-runtime]\n");
+        std::fputs(DesktopScriptCompilerRequired()
+            ? "usage: judas_export [--native] project.judasproj package-directory\n"
+            : "usage: judas_export [--native|--mixed] project.judasproj package-directory [Release-runtime]\n",
+            stderr);
         return 2;
     }
     Project project; ProjectExportOptions options; ProjectExportResult result; std::string error;

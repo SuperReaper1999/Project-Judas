@@ -1,7 +1,8 @@
 # Compile a whole JudasJS project for Editor Play and desktop Export
 
-The Experimental Linux desktop authoring build can compile registered scripts
-to C++ when you press Play or export a game. Keep writing ordinary JudasJS.
+The Experimental Linux desktop can compile registered scripts to C++ for
+Editor Play, Run Project, dedicated servers and standalone games. Keep
+writing ordinary JudasJS.
 The compiler reads the project registry, follows imports and compiles the
 engine's own JudasJS library too. It needs no function annotations, generated
 game sources in your project, edits to your calls or hand-written C++ gameplay.
@@ -12,21 +13,34 @@ Use a writable Linux Release source build with its normal dependencies, Node.js,
 the pinned TypeScript parser and Python 3.11 or newer. If needed, install the
 parser once with `npm ci --prefix tools/verification`. Alternatively set
 `JUDAS_TYPESCRIPT` to the installed TypeScript module. From the repository root,
-using an existing compatible build directory where possible, run
+using an existing compatible Ninja build directory where possible, run
 
 ```sh
 b=build
 python3 tools/workspace_storage.py check
-python3 tools/workspace_storage.py run -- cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Release \
-  -DJUDAS_BUILD_CHANNEL=Experimental -DJUDAS_NATIVE_OBJECTS=ON -DJUDAS_NATIVE_JS=
+python3 tools/workspace_storage.py run -- cmake -S . -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DJUDAS_BUILD_CHANNEL=Experimental -DJUDAS_NATIVE_DESKTOP=ON -DJUDAS_NATIVE_JS=
 python3 tools/workspace_storage.py run -- cmake --build "$b" -j2 \
-  --target judas_editor judas_export judas judas_native_engine
+  --target judas_desktop_tools
 ```
+
+The desktop option enables whole-project compilation. All Linux tools in
+the SDK inventory share the native engine. The build graph excludes QuickJS,
+the VM benchmark, the mixed editor and the interpreter comparison executable.
+For just the editor and its player and exporter, build the target
+`judas_editor`. Build `judas_script_check` to compile and link a project
+without running its scripts. Run it with the path to the `.judasproj`.
 
 Keep the source build, its compiler and any dependency paths available on the
 authoring machine. The game package runs independently of the build tools.
 The installed Alpha and portable SDKs do not acquire this feature from a
-separate source build.
+separate source build. This profile builds tools for use in their checkout.
+Use a separate mixed configuration for portable SDK staging.
+
+For the migration configuration, set `-DJUDAS_NATIVE_DESKTOP=OFF` and
+`-DJUDAS_NATIVE_OBJECTS=ON` instead. This keeps native Play and desktop
+Export alongside a QuickJS source player, exporter and optional mixed editor.
+With both options off the default build still uses QuickJS.
 
 ## Play in the editor
 
@@ -52,11 +66,12 @@ A scene transition reuses the code with fresh instances. **Stop** unloads the
 project modules and returns to the authored document. Save a script change and
 press Play again to apply it. The native editor captures console messages and
 script faults. For QuickJS breakpoints, stepping or in-place reload during
-migration, explicitly build and run the separate mixed editor.
+migration, explicitly build and run the separate mixed editor in a migration
+build directory. The following commands assume `mixed` points to that directory.
 
 ```sh
-python3 tools/workspace_storage.py run -- cmake --build "$b" -j2 --target judas_editor_mixed
-"$b/judas_editor_mixed" projects/browser_player_lab/Browser_Player_Lab.judasproj
+python3 tools/workspace_storage.py run -- cmake --build "$mixed" -j2 --target judas_editor_mixed
+"$mixed/judas_editor_mixed" projects/browser_player_lab/Browser_Player_Lab.judasproj
 ```
 
 ### Incremental compilation
@@ -64,7 +79,12 @@ python3 tools/workspace_storage.py run -- cmake --build "$b" -j2 --target judas_
 The editor uses the same emitter and module linker as Linux Export. Play
 compiles individual shared objects with optimization disabled to reduce
 iteration time. Export still builds the optimized standalone game unit.
-**Run project** launches the sibling ordinary player and does not use this cache.
+**Run project** launches the sibling player with the saved project.
+The native desktop player, dedicated server, metadata queries and project
+checker share the Play cache. Starting a source game waits for compilation
+before the first world starts. Loading a save or changing scenes keeps the
+same code and constructs new instances. Export validates the source registry,
+then compiles the staged package separately for the standalone player.
 
 - An exact match of the saved registry and compiler inputs skips parsing,
   C++ compilation and linking, including after reopening the editor.
@@ -83,8 +103,10 @@ iteration time. Export still builds the optimized standalone game unit.
 
 ## Build a game
 
-In the prepared editor, leave **Compile JudasJS to C++ (Experimental)** checked
-and use **Export desktop game**. Choose the saved version or save edits first.
+Use **Export desktop game**. Choose the saved version or save edits first.
+The native desktop always compiles scripts. It rejects `--mixed` and a
+supplied runtime. In the migration editor, leave **Compile JudasJS to C++
+(Experimental)** checked.
 The corresponding command line for a new output directory is
 
 ```sh
@@ -99,7 +121,7 @@ language feature. The previous package stays in place. Once exported, rebuild
 after changing scripts. The player checks the packaged asset IDs, paths and
 source bytes against its compiled registry.
 
-For a migration reference, clear the checkbox or use `--mixed`. The legacy
+In the migration build only, clear the checkbox or use `--mixed`. The legacy
 explicit-runtime argument also requests that specific executable. The export
 choice is independent of Editor Play. The prepared editor invokes its sibling
 `judas_export` for the saved project, including explicit mixed exports. Builds
@@ -299,8 +321,7 @@ reference replay for your game.
 
 This profile is for desktop Linux. Browser and Android builds and untrusted
 runtime source mods remain separate work. The native player requires an
-exact packaged script registry. QuickJS remains a migration dependency in
-the host exporter, mixed editor and ordinary player. A successful compilation count measures
+exact packaged script registry. A successful compilation count measures
 source coverage. It says nothing about gameplay branches, frame budgets or
 human acceptance.
 
@@ -317,10 +338,26 @@ python3 tools/workspace_storage.py run -- python3 projects/native_delivery/Tests
   "$b/judas_editor" "$evidence" --backend vulkan
 ```
 
+With all native desktop tools built, inspect the Ninja link inputs, shared
+engine archive, executable identities, symbols and dynamic dependencies.
+For the launcher check, point `launcher` at a shell script which starts
+`./Impact/judas` from its own directory on Vulkan. Use disposable `scratch`
+outside the project and build tree. The check compares direct launch with
+Run Project and exercises the dedicated server and saved editor export.
+It then breaks a source module, verifies the diagnostics, and runs the
+previously exported game through save, fresh-process load and scene reset.
+
+```sh
+python3 projects/native_delivery/Tests/audit_desktop.py "$b" > "$evidence/desktop-links.json"
+python3 tools/workspace_storage.py run -- python3 projects/native_delivery/Tests/prove_native_desktop.py \
+  "$b" "$launcher" "$scratch" "$evidence/desktop"
+```
+
 For a fast check of generated C++ and source diagnostics, run
 `python3 tools/workspace_storage.py run -- node tests/CompiledLanguageTests.mjs`.
-A Linux build configured with `-DJUDAS_ENABLE_VALIDATION=ON` also provides a
-headless comparison. The test executable links the bundled interpreter as a
+For the remaining interpreter comparisons, set `b` to the migration build
+directory. With `-DJUDAS_ENABLE_VALIDATION=ON` it provides a headless
+comparison. The test executable links the bundled interpreter as a
 reference and compares the JSON results of independent functions in
 `tests/compiled_language`. It also checks live and discarded object graphs
 under allocation pressure. It skips modules with imports. Exercise those

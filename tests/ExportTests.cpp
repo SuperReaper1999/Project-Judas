@@ -36,6 +36,12 @@ int main(int argc, char** argv) {
     ProjectExportOptions options; options.destination=(temp/"game").string();
     if(argc==2) options.runtimeExecutable=argv[1];
     ProjectExportResult result;
+    if (options.compileScripts && !options.runtimeExecutable.empty()) {
+        check(!ExportProject(project, options, result, error) && error.find("supplied") != std::string::npos &&
+              !fs::exists(options.destination), "native export refuses a supplied runtime before staging");
+        options.runtimeExecutable.clear();
+        error.clear();
+    }
     const bool exported=ExportProject(project,options,result,error);
     if(!exported)std::printf("ERROR %s\n",error.c_str());
     check(exported,"Release export succeeds");

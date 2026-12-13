@@ -2,9 +2,6 @@
 #include "SceneSession.h"
 #include "WorldStreaming.h"
 #include "scripting/ScriptRuntimeInternal.h"
-#ifdef JUDAS_COMPILED_OBJECTS
-#include "scripting/compiled/ModuleHost.h"
-#endif
 #include "scripting/modules/AI.h"
 
 namespace ScriptRuntimeInternal {
@@ -167,7 +164,16 @@ JSValue ScriptSystem::Impl::RuntimeOperation(const std::string &op, int argc, JS
 }
 
 ScriptSystem::ScriptSystem(RuntimeWorld *world, const AssetDatabase *assets)
-    : m(std::make_unique<Impl>(world, assets)) {}
+    : m(std::make_unique<Impl>(world, assets)) {
+#ifdef JUDAS_COMPILED_OBJECTS
+    using Host = JudasCompiled::ModuleHost;
+    if (assets && Host::load && !Host::active) {
+        std::string error;
+        if (!Host::Open(*assets, m->ownedCode, error))
+            throw std::runtime_error("Cannot compile project scripts: " + error);
+    }
+#endif
+}
 ScriptSystem::~ScriptSystem() = default;
 void ScriptSystem::SetBudget(unsigned n) {
     m->budget = std::max(1u, n);
@@ -829,7 +835,7 @@ void ScriptSystem::BreakOnNextInstruction() {
 bool ScriptSystem::HasReloaded() const { return false; }
 const std::vector<std::string> &ScriptSystem::ConsoleMessages() const { return m->consoleMessages; }
 bool ScriptSystem::CheckSources(std::string &error) const {
-    return m->assets && Impl::CompiledSources(*m->assets,error);
+    return m->assets && m->CompiledSources(*m->assets,error);
 }
 bool ScriptSystem::Reload(bool,std::string &error) {
     error="Compiled players require a new export to change scripts";

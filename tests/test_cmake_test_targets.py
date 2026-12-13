@@ -402,7 +402,7 @@ class SharedRuntimeSources(unittest.TestCase):
 
     def collect(self, source=None):
         source = source if source is not None else (ROOT / 'CMakeLists.txt').read_text(encoding='utf-8')
-        match = re.search(r'^add_library\(judas_engine\s+STATIC\s+[^)]*\)', source, re.M)
+        match = re.search(r'^[ \t]*add_library\(judas_engine\s+STATIC\s+[^)]*\)', source, re.M)
         self.assertIsNotNone(match)
         boundary = source.index('if(EMSCRIPTEN)', match.end())
         # CMake expands source lists at set() time. Replay the declarations

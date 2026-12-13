@@ -18,6 +18,9 @@
 #include "NativeFixed.h"
 #endif
 #include "BindingTypes.h"
+#ifdef JUDAS_COMPILED_OBJECTS
+#include "compiled/ModuleHost.h"
+#endif
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -59,6 +62,8 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
     RuntimeWorld *world;
     const AssetDatabase *assets;
 #ifdef JUDAS_COMPILED_OBJECTS
+    // Destroy every closure and value before unloading its shared object.
+    JudasCompiled::ModuleHost::Lease ownedCode;
     JSContext storage;
     JSContext *ctx = &storage;
 #else

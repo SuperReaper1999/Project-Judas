@@ -39,7 +39,9 @@ int main(){try{
  project.Settings().advancedFluidDynamics=true;
  Check(!PrepareWorldRegion(region,project,assets,prepared,error)&&!error.empty(),"opt-in rejects unsupported suspended water owners");
  project.Settings().advancedFluidDynamics=false;
- ProjectExportOptions options;options.destination=(root.parent_path()/(root.filename().string()+"-package")).string();options.runtimeExecutable=(std::filesystem::path(EngineExecutableDir())/RuntimeExecutableName()).string();ProjectExportResult result;
+ ProjectExportOptions options;options.destination=(root.parent_path()/(root.filename().string()+"-package")).string();
+ if(!options.compileScripts)options.runtimeExecutable=(std::filesystem::path(EngineExecutableDir())/RuntimeExecutableName()).string();
+ ProjectExportResult result;
  error.clear();
  Check(ExportProject(project,options,result,error),"disabled authored grid exports without solver allocation: "+error);
  Project packaged;Check(packaged.Load((std::filesystem::path(result.packageDirectory)/"game.judasproj").string(),error)&&!packaged.Settings().advancedFluidDynamics,"export preserves disabled project policy");

@@ -1,17 +1,27 @@
-# Keep a native authoring session on the same object implementation as an
-# export. Editor tools and ordinary test binaries still have a mixed target.
-set_property(TARGET judas_editor PROPERTY JUDAS_COMPILED_EDITOR ON)
-target_sources(judas_editor PRIVATE src/editor/NativePlay.cpp)
-target_compile_definitions(judas_editor PRIVATE JUDAS_NATIVE_PLAY=1)
-target_include_directories(judas_editor PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(judas_editor PRIVATE ${CMAKE_DL_LIBS})
-# Generated modules use the host's value runtime. Expose only that namespace.
-target_link_options(judas_editor PRIVATE "LINKER:--export-dynamic-symbol=*13JudasCompiled*"
-    "LINKER:-Map,${CMAKE_CURRENT_BINARY_DIR}/judas-editor.map")
-
-add_executable(judas_editor_mixed EXCLUDE_FROM_ALL src/editor/EditorMain.cpp)
-target_link_libraries(judas_editor_mixed PRIVATE judas_editor_core)
-judas_warnings(judas_editor_mixed)
+# A single loader object serves the source editor, player, exporter and tools.
+# Only the host exports the native value ABI. The fixed player supplies its
+# registry at link time and never pulls in the source loader or compiler.
+add_library(judas_desktop_host OBJECT src/scripting/compiled/DesktopHost.cpp)
+target_include_directories(judas_desktop_host PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(judas_desktop_host PRIVATE judas_native_engine)
+judas_warnings(judas_desktop_host)
+set(judas_host_abi "LINKER:--export-dynamic-symbol=*13JudasCompiled*")
+target_link_options(judas_editor PRIVATE "LINKER:-Map,${CMAKE_CURRENT_BINARY_DIR}/judas-editor.map")
+if(JUDAS_NATIVE_DESKTOP)
+    target_compile_definitions(judas_desktop_host PRIVATE JUDAS_NATIVE_DESKTOP=1)
+    target_sources(judas_engine INTERFACE "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:$<TARGET_OBJECTS:judas_desktop_host>>")
+    target_link_options(judas_engine INTERFACE "${judas_host_abi}")
+    target_link_libraries(judas_engine INTERFACE ${CMAKE_DL_LIBS})
+else()
+    set_property(TARGET judas_editor PROPERTY JUDAS_COMPILED_EDITOR ON)
+    target_sources(judas_editor PRIVATE $<TARGET_OBJECTS:judas_desktop_host>)
+    target_compile_definitions(judas_editor PRIVATE JUDAS_NATIVE_PLAY=1)
+    target_link_libraries(judas_editor PRIVATE ${CMAKE_DL_LIBS})
+    target_link_options(judas_editor PRIVATE "${judas_host_abi}")
+    add_executable(judas_editor_mixed EXCLUDE_FROM_ALL src/editor/EditorMain.cpp)
+    target_link_libraries(judas_editor_mixed PRIVATE judas_editor_core)
+    judas_warnings(judas_editor_mixed)
+endif()
 
 # A process built against old headers must never load freshly generated code
 # with a different C++ layout. Pin the emitter and the engine's library as well.

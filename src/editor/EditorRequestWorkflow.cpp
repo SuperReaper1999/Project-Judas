@@ -203,11 +203,11 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
     if (r.exportProject) {
         ProjectExportOptions options;
         options.destination = context.panels.exportDestination;
-        options.compileScripts = DesktopScriptCompilerAvailable() && context.panels.compileExportScripts;
+        options.compileScripts = DesktopScriptCompilerRequired() ||
+                                 (DesktopScriptCompilerAvailable() && context.panels.compileExportScripts);
         if (JudasCompiled::ModuleHost::load) {
-            // Validate the saved project with the exporter, independently of
-            // Play. In particular an explicit mixed export can contain source
-            // outside the native profile and must never trigger a Play build.
+            // The sibling exporter owns validation of the saved project. A
+            // running Play session may still reference different source bytes.
             std::string report;
             const bool ok = CaptureToolOutput(fs::path(EngineExecutableDir()) / "judas_export",
                 {options.compileScripts ? "--native" : "--mixed", context.project.ProjectFile(), options.destination},

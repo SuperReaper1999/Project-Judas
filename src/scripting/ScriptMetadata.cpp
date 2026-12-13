@@ -1,8 +1,5 @@
 #include "../SceneFingerprint.h"
 #include "ScriptRuntimeInternal.h"
-#ifdef JUDAS_COMPILED_OBJECTS
-#include "compiled/ModuleHost.h"
-#endif
 
 ScriptMetadataStats ScriptSystem::MetadataStats() {
     return {metadataParserConstructions.load(), metadataReferenceInspections.load()};
@@ -35,7 +32,7 @@ bool ScriptSystem::Inspect(const AssetDatabase &assets, const std::string &asset
                            std::string &schema, std::string &error) {
 #ifdef JUDAS_COMPILED_OBJECTS
     JudasCompiled::ModuleHost::Lease image;
-    if (!JudasCompiled::ModuleHost::ForMetadata(assets, image, error))
+    if (!JudasCompiled::ModuleHost::Acquire(assets, image, error))
         return false;
 #endif
     Impl vm(nullptr, &assets);
@@ -164,7 +161,7 @@ bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &s
                                      std::string &digest, std::string &error, bool strict) {
 #ifdef JUDAS_COMPILED_OBJECTS
     JudasCompiled::ModuleHost::Lease image;
-    if (!JudasCompiled::ModuleHost::ForMetadata(assets, image, error))
+    if (!JudasCompiled::ModuleHost::Acquire(assets, image, error))
         return false;
 #endif
     Impl vm(nullptr, &assets);
@@ -186,7 +183,7 @@ bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &s
             roots.insert(record->relativePath);
         }
 #ifdef JUDAS_COMPILED_OBJECTS
-    if (!Impl::CompiledSources(assets,error)) return false;
+    if (!vm.CompiledSources(assets,error)) return false;
 #else
     for (const auto &root : roots) {
         vm.polls = 0;

@@ -1,31 +1,56 @@
 #pragma once
+#include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 class AssetDatabase;
 
 namespace JudasCompiled {
-// Exported games provide a fixed projectModules() at link time. A source
-// editor can instead install a loader and pin one immutable image for the
-// entire Play session, including replacement worlds on load and scene change.
+struct Module;
+// Exported games provide a fixed projectModules() at link time. Source tools
+// can pin one immutable image for the session, including replacement worlds
+// on load and scene change.
 struct ModuleHost {
     virtual ~ModuleHost() = default;
     // False means still building. Completion carries either a verified
     // image or a diagnostic. Tool calls outside Play wait for the result.
     virtual bool Poll(const AssetDatabase &, std::string &error, bool wait) = 0;
+    virtual const std::vector<Module> &Registry() const = 0;
     std::string summary;
     using Lease = std::unique_ptr<ModuleHost>;
     using Loader = Lease (*)(const AssetDatabase &, std::string &error);
+    using Progress = std::function<bool(const std::string &)>;
     static inline Loader load = nullptr;
+    static inline bool nativeDesktop = false;
     static inline thread_local ModuleHost *active = nullptr;
 
-    // Authoring inspections may need a module before the first Play. Never
-    // swap the code backing active closures to perform an inspection.
-    static bool ForMetadata(const AssetDatabase &assets, Lease &lease, std::string &error) {
+    // Embedders that construct a ScriptSystem without an Application or
+    // editor session own an independent image until that system shuts down.
+    static bool Open(const AssetDatabase &assets, Lease &lease, std::string &error,
+                     const Progress &progress = {}) {
+        lease = load(assets, error);
+        if (!lease)
+            return false;
+        if (!progress)
+            return lease->Poll(assets, error, true) && error.empty();
+        do {
+            if (!progress(lease->summary)) {
+                error = "JudasJS compilation cancelled";
+                lease.reset();
+                return false;
+            }
+        } while (!lease->Poll(assets, error, false));
+        return error.empty();
+    }
+
+    // Pin code across world replacements. A nested metadata query uses the
+    // same immutable registry without swapping code under active closures.
+    static bool Acquire(const AssetDatabase &assets, Lease &lease, std::string &error,
+                        const Progress &progress = {}) {
         if (!load || active)
             return true;
-        lease = load(assets, error);
-        if (!lease || !lease->Poll(assets, error, true) || !error.empty())
+        if (!Open(assets, lease, error, progress))
             return false;
         active = lease.get();
         return true;

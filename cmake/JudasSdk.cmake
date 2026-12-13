@@ -31,6 +31,13 @@ foreach(array IN LISTS judas_sdk_arrays)
         list(APPEND JUDAS_SDK_TOOLS ${tool})
     endforeach()
 endforeach()
+if(JUDAS_NATIVE_DESKTOP)
+    # Source hosts use a checkout, a private module cache and the configured
+    # toolchain. Do not package them as a relocatable SDK.
+    add_custom_target(judas_desktop_tools DEPENDS ${JUDAS_SDK_TOOLS})
+    message(STATUS "Judas: native desktop tools use this checkout. Stage portable SDKs from a mixed build.")
+    return()
+endif()
 if(WIN32)
     set(judas_sdk_target judas_windows_sdk)
     set(judas_sdk_directory windows-sdk)

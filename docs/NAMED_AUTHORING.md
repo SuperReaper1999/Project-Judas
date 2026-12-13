@@ -106,7 +106,10 @@ build/judas_scene_author --import-model project-root/Imports/model.judasimport
 build/judas_scene_author --track-asset project.judasproj project-root/Assets/file.judasui
 build/judas_scene_author --cook-collision model.judasmodel stable-mesh-id collision.judascollision --overwrite
 build/judas_scene_author --fit-skeleton scene.judas project.judasproj 6 Spindle,Fork,Branch-A .18 fitted.judas
+# Mixed Release runtime
 build/judas_scene_author --build-project project.judasproj /tmp/package build/judas .
+# Linux authoring build with the JudasJS compiler
+build/judas_scene_author --build-project project.judasproj /tmp/native-package --native .
 ```
 
 Patch files are JSON Patch arrays, up to 256 operations: `add`, `replace`, `remove`,

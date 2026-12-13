@@ -1,10 +1,10 @@
 #include "AssetDatabase.h"
 #include "JudasNativePlayConfig.h"
 #include "ScriptSystem.h"
-#include "BrowserExportWorkflow.h"
+#include "ToolJob.h"
 #include "scripting/compiled/ModuleHost.h"
 #include "scripting/compiled/Values.h"
-#include "../../third_party/nlohmann/json.hpp"
+#include "../../../third_party/nlohmann/json.hpp"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -30,7 +30,7 @@ using Json = nlohmann::json;
 struct Request {
     int lock = -1;
     fs::path stage;
-    BrowserToolJob tool; // same bounded, cancellable process group as browser export
+    ToolJob tool; // same bounded, cancellable process group as browser export
     Json job;
     Request() = default;
     Request(const Request &) = delete;
@@ -54,7 +54,7 @@ struct Request {
         if (lock < 0 || fstat(lock, &info) != 0 || info.st_uid != geteuid() || (info.st_mode & 0077))
             throw std::runtime_error("Native Play needs a private, owner-only directory at " + cache.string());
         if (flock(lock, LOCK_EX | LOCK_NB) != 0)
-            throw std::runtime_error("Another editor is compiling JudasJS. Retry Play when it finishes.");
+            throw std::runtime_error("Another process is compiling JudasJS. Retry when it finishes.");
         auto temp = (cache / "compile-XXXXXX").string();
         if (!mkdtemp(temp.data()))
             throw std::runtime_error("Cannot create Native Play staging directory");
@@ -86,6 +86,7 @@ struct Image final : Host {
     std::unique_ptr<Request> request;
     const Clock::time_point start = Clock::now();
     bool Poll(const AssetDatabase &, std::string &, bool) override;
+    const std::vector<Module> &Registry() const override { return modules; }
 
     ~Image() override {
         if (active == this)
@@ -177,7 +178,7 @@ bool Image::Poll(const AssetDatabase &assets, std::string &error, bool wait) {
         const auto result = Json::parse(std::ifstream(stage / "result.json"));
         const auto &scripts = request->job.at("assets");
         if (scripts != Snapshot(assets))
-            throw std::runtime_error("Scripts changed during compilation. Press Play again to build the new source.");
+            throw std::runtime_error("Scripts changed during compilation. Retry to build the new source.");
         libraries.reserve(scripts.size());
         for (size_t i = 0; i < scripts.size(); ++i)
             Add(stage / (std::to_string(i) + ".so"), scripts.at(i), assets);
@@ -186,7 +187,10 @@ bool Image::Poll(const AssetDatabase &assets, std::string &error, bool wait) {
                   std::to_string(result.at("reused").size()) + " reused in " + std::to_string(elapsed) + " ms";
         if (!result.at("transient").empty())
             summary += " | Cache full";
-        std::fprintf(stderr, "[native Play] %s %s\n", summary.c_str(), result.dump().c_str());
+        // CLI stdout and stderr are parsed by callers such as Editor Export.
+        // Only interactive startup and toolbar requests report progress.
+        if (!wait)
+            std::fprintf(stderr, "[native Play] %s %s\n", summary.c_str(), result.dump().c_str());
         request.reset();
     } catch (const std::exception &exception) {
         error = exception.what();
@@ -197,7 +201,7 @@ bool Image::Poll(const AssetDatabase &assets, std::string &error, bool wait) {
 
 const std::vector<JudasCompiled::Module> &JudasCompiled::projectModules() {
     static const std::vector<Module> empty;
-    return Host::active ? static_cast<const Image *>(Host::active)->modules : empty;
+    return Host::active ? Host::active->Registry() : empty;
 }
 
 void EnableNativePlay() {
@@ -211,6 +215,19 @@ void EnableNativePlay() {
         return Begin(assets, error);
     };
 }
+
+#ifdef JUDAS_NATIVE_DESKTOP
+// Linked only into source-facing executables, including tools whose first
+// request can be a metadata query before a world or window exists.
+namespace {
+struct DesktopScripts {
+    DesktopScripts() {
+        EnableNativePlay();
+        Host::nativeDesktop = true;
+    }
+} desktopScripts;
+}
+#endif
 
 std::vector<ScriptDiagnostic> ScriptSystem::CheckProjectSources(const AssetDatabase &assets) {
     std::string error;

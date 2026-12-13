@@ -8,6 +8,7 @@
 #include "Project.h"
 #include "ResourceManager.h"
 #include "RuntimeWorld.h"
+#include "scripting/compiled/ModuleHost.h"
 #include "Scene.h"
 #include "SceneSerialization.h"
 #include "SceneSession.h"
@@ -79,6 +80,9 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration)
     // and resources ahead of the worker pool even if startup throws.
     JobSystem jobs(2);
     ResourceManager resources(nullptr, &assets, &jobs);
+    JudasCompiled::ModuleHost::Lease scripts;
+    if (!JudasCompiled::ModuleHost::Acquire(assets, scripts, error))
+        throw std::runtime_error("Cannot compile server scripts: " + error);
     auto control = std::make_shared<SceneSession>(project, project.StartupScenePath());
     RuntimeWorld world;
     world.audioGroups = project.Settings().audio;

@@ -3,7 +3,8 @@
 [API index](JUDASJS.md) · [Lifecycle](judasjs/lifecycle.md) · [State/lifetime](judasjs/scenes-state.md) · [Lab](../projects/developer_lab/README.md)
 
 This guide covers the QuickJS editor debugger. In a [prepared Linux source build](judasjs/compiled-projects.md#play-in-the-editor)
-use `judas_editor_mixed` for these steps. Native `judas_editor` supports console
+use `judas_editor_mixed` from a migration build for these steps.
+A build with `JUDAS_NATIVE_DESKTOP=ON` excludes the VM and this target. Native `judas_editor` supports console
 output and script diagnostics. Stop and Play again to compile saved edits.
 
 ## Start debugging
