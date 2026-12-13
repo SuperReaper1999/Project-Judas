@@ -46,6 +46,7 @@ std::string numberText(double n) {
 std::string Value::str() const {
     switch (type) {
     case Tag::Null: return "null";
+    case Tag::Symbol: fail("cannot implicitly convert a Symbol to a string");
     case Tag::Number: return numberText(number);
     case Tag::String: case Tag::Integer: return text;
     case Tag::Boolean: return number ? "true" : "false";
@@ -88,6 +89,7 @@ uint32_t uint32(double d) {
 std::string typeName(const V &v) {
     if (v.none()) return "undefined";
     if (v.type == Tag::String) return "string";
+    if (v.type == Tag::Symbol) return "symbol";
     if (v.type == Tag::Integer) return "bigint";
     if (v.type == Tag::Number) return "number";
     if (v.type == Tag::Boolean) return "boolean";
@@ -122,6 +124,8 @@ bool same(const V &a, const V &b) {
 V binary(Op op, Pair p) {
     const auto &a = p.left, &b = p.right;
     if (op == Op::Strict || op == Op::StrictNe) return V(same(a,b) == (op == Op::Strict));
+    if ((a.type==Tag::Symbol||b.type==Tag::Symbol)&&(op==Op::Loose||op==Op::Ne))
+        return V(same(a,b)==(op==Op::Loose));
     if ((a.type==Tag::Integer||b.type==Tag::Integer)&&op!=Op::Instance&&op!=Op::In&&
         !(op==Op::Add&&(a.type==Tag::String||b.type==Tag::String||a.ptr||b.ptr)))
         return integerOperation(op,a,b);
@@ -146,7 +150,7 @@ V binary(Op op, Pair p) {
     }
     if (op == Op::In) {
         if (!b.ptr) fail("invalid in target");
-        return V(hasProperty(b,a.str()));
+        return V(hasProperty(b,a.key()));
     }
     double x = a.num(), y = b.num();
     if (a.type == Tag::String && b.type == Tag::String &&
@@ -267,7 +271,7 @@ V Context::arguments(const List &args) {
 }
 List Context::arrayLike(const V &v) {
     if (!v.ptr) fail("expected an array-like object");
-    if (sequence(v)) return values(v);
+    if (v.kind(Kind::Typed)) return values(v);
     const double count=std::trunc(get({v,V("length")}).num());
     if (!(count>0)) return {};
     if (count>maxArray) throw Limit("array-like length limit");
@@ -329,15 +333,19 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
     const V &v = ref.receiver;
     if (v.empty()) {
         if (safe || v.type == Tag::Optional) return optional;
-        fail("cannot read '" + ref.key.str() + "' of " + v.str());
+        fail("cannot read '" + ref.key.key() + "' of " + v.str());
     }
-    auto k = ref.key.str();
+    auto k = ref.key.key();
     if (ref.restricted) {
         for (auto p=v.ptr; p; p=p->prototype.ptr) if (auto *field=p->own(k,true)) {
             if (callable(field->getter)) return invoke(field->getter,receiver?*receiver:v,{});
             return field->value;
         }
         fail("private member is unavailable on this receiver");
+    }
+    if (v.type==Tag::Symbol) {
+        if (k=="description") return symbolMethod("symbol.description",v,{});
+        if (k=="valueOf"||k=="toString") return builtin("symbol."+k);
     }
     if (v.kind(Kind::Arguments) && (k=="callee" || k=="caller"))
         fail("restricted arguments property");
@@ -395,7 +403,7 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
 }
 V Context::put(Write w) {
     const auto &v = w.ref.receiver;
-    auto k = w.ref.key.str();
+    auto k = w.ref.key.key();
     auto value = canonical(std::move(w.value));
     if (w.ref.restricted) {
         for (auto p=v.ptr; p; p=p->prototype.ptr) if (auto *field=p->own(k,true)) {
@@ -525,6 +533,7 @@ void Object::removed(size_t index,bool all) {
 V Context::iterator(const V &v, const std::string &mode) {
     if (v.kind(Kind::Iterator) && mode.empty()) return v;
     if (v.kind(Kind::Arguments)) return iterator(array(arrayLike(v)),mode);
+    if (mode.empty()) return externalIterator(v,get({v,V(iteratorKey)}));
     if (!sequence(v) && !v.kind(Kind::Map) && !v.kind(Kind::Set) && v.type!=Tag::String)
         fail("value is not iterable");
     auto it=make(Kind::Iterator);
@@ -534,6 +543,19 @@ V Context::iterator(const V &v, const std::string &mode) {
         v.ptr->cursors.emplace_back(it.ptr);
     }
     it.ptr->name=mode.empty()?(v.kind(Kind::Map)?"entries":"values"):mode;
+    return it;
+}
+V Context::externalIterator(const V &object,const V &method) {
+    if (!callable(method)) fail("value is not iterable");
+    if (method.ptr->builtin=="iterate.values") return iterator(object,"values");
+    if (method.ptr->builtin=="iterate.entries") return iterator(object,"entries");
+    auto cursor=invoke(method,object,{});
+    if (!cursor.ptr) fail("iterator must be an object");
+    if (cursor.kind(Kind::Iterator)) return cursor;
+    auto it=make(Kind::Iterator);
+    it.ptr->name="external";
+    it.ptr->backing=cursor;
+    it.ptr->items.push_back(get({cursor,V("next")}));
     return it;
 }
 V Context::enumerate(const V &object) {
@@ -560,7 +582,7 @@ V Context::enumerate(const V &object) {
 }
 V Context::omit(const V &object,const List &excluded) {
     auto out=make();
-    for (auto &key:keys(object)) {
+    for (auto &key:keys(object,true,true)) {
         if (std::none_of(excluded.begin(),excluded.end(),[&](const V &k){return k.text==key;}))
             define(out,key,get({object,V(key)}));
     }
@@ -571,7 +593,19 @@ bool Context::advance(const V &it, V &value) {
     auto &obj=*it.ptr;
     auto &input=obj.backing;
     if (input.none()) return false;
-    if (obj.name=="for-in") {
+    if (obj.name=="external") {
+        try {
+            auto result=invoke(obj.items[0],input,{});
+            if (!result.ptr) fail("iterator result must be an object");
+            if (!get({result,V("done")}).truth()) {
+                value=get({result,V("value")});
+                return true;
+            }
+        } catch (...) {
+            input={};
+            throw;
+        }
+    } else if (obj.name=="for-in") {
         while (obj.offset<obj.items.size()) {
             const auto &key=obj.items[obj.offset++];
             if (hasProperty(input,key.text)) { value=key; return true; }
@@ -601,8 +635,9 @@ bool Context::advance(const V &it, V &value) {
     return false;
 }
 List Context::values(const V &v) {
-    if (v.kind(Kind::Set)) return v.ptr->items;
-    if (v.kind(Kind::Array)&&!v.ptr->indexed&&!arrayProto.ptr->indexed&&!objectProto.ptr->indexed) {
+    if (v.kind(Kind::Array)&&!v.ptr->own(iteratorKey)&&v.ptr->prototype.ptr==arrayProto.ptr&&
+            arrayProto.ptr->own(iteratorKey)&&same(arrayProto.ptr->own(iteratorKey)->value,builtin("iterate.values"))&&
+            !v.ptr->indexed&&!arrayProto.ptr->indexed&&!objectProto.ptr->indexed) {
         auto copy=v.ptr->items;
         for (auto &item:copy) if (item.type==Tag::Hole) item={};
         return copy;
@@ -621,7 +656,7 @@ void Context::append(List &out, const V &iterable) {
     if (out.size()+v.size()>maxArray) throw Limit("argument limit exceeded");
     out.insert(out.end(),v.begin(),v.end());
 }
-std::vector<std::string> Context::keys(const V &v, bool enumerable) {
+std::vector<std::string> Context::keys(const V &v, bool enumerable, bool allKeys) {
     if (v.empty()) fail("missing object");
     std::vector<std::string> result;
     if (sequence(v) || v.type == Tag::String) {
@@ -630,14 +665,16 @@ std::vector<std::string> Context::keys(const V &v, bool enumerable) {
             if (!v.kind(Kind::Array) || v.ptr->items[i].type!=Tag::Hole) result.push_back(std::to_string(i));
         if (!enumerable && !v.kind(Kind::Typed)) result.emplace_back("length");
     }
-    if (v.ptr) for (auto &p : v.ptr->properties) if (!p.restricted && (p.visible || !enumerable)) result.push_back(p.key);
+    if (v.ptr) for (auto &p : v.ptr->properties) if (!p.restricted&&!symbolKey(p.key)&&(p.visible||!enumerable)) result.push_back(p.key);
     if (!sequence(v)||v.ptr->indexed) std::stable_sort(result.begin(),result.end(),[](const auto &a,const auto &b){
         return indexOf(a).value_or(UINT32_MAX)<indexOf(b).value_or(UINT32_MAX);
     });
+    if (allKeys&&v.ptr) for (auto &p:v.ptr->properties)
+        if (!p.restricted&&symbolKey(p.key)&&(p.visible||!enumerable)) result.push_back(p.key);
     return result;
 }
 void Context::spread(const V &out, const V &from) {
-    if (!from.empty()) for (auto &k : keys(from)) define(out,k,get({from,V(k)}));
+    if (!from.empty()) for (auto &k : keys(from,true,true)) define(out,k,get({from,V(k)}));
 }
 uint32_t Context::atom(const std::string &key) {
     if (atoms.size()>=262144) throw Limit("property name limit exceeded");
@@ -670,7 +707,7 @@ std::string Context::json(const V &v) {
     std::vector<Object *> path;
     auto write = [&](auto &write, const V &x) -> void {
         if (result.size() > (1u<<24)) throw Limit("JSON size limit");
-        if (x.empty() || callable(x)) result += "null";
+        if (x.empty() || x.type==Tag::Symbol || callable(x)) result += "null";
         else if (x.type == Tag::String) result += nlohmann::json(x.text).dump();
         else if (x.type == Tag::Integer) fail("cannot stringify BigInt");
         else if (x.type == Tag::Number && !std::isfinite(x.number)) result += "null";
@@ -686,7 +723,7 @@ std::string Context::json(const V &v) {
             for (size_t i=0;i<length;++i) {
                 const auto key=list?std::to_string(i):names[i];
                 auto item = get({x,V(key)});
-                if (!list && (item.none() || callable(item))) continue;
+                if (!list && (item.none() || item.type==Tag::Symbol || callable(item))) continue;
                 if (comma) result += ',';
                 comma = true;
                 if (!list) result += nlohmann::json(key).dump() + ":";

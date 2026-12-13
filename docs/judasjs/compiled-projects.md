@@ -94,6 +94,11 @@ operations. For example, a callback passed to `map` skips those slots, while
 spreading the array produces explicit `undefined` values. Map and Set
 iterators and `forEach` track changes made while walking the collection.
 
+Custom synchronous iterables can provide `[Symbol.iterator]()`. A loop
+that exits early or a pattern that takes only part of a sequence calls the
+iterator's `return` method if present. Symbol keys retain their identity
+through reflection, object spread and rest. JSON serialization skips them.
+
 Use property descriptors, prototypes, object integrity checks and ordinary
 `Reflect` operations for data objects and accessors. To match the bundled
 QuickJS player, `Object.defineProperties` applies descriptors in order. A

@@ -3,6 +3,7 @@
 // The exported player has no evaluator, bytecode reader or source loader.
 #include <cmath>
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <map>
 #include <memory>
@@ -18,7 +19,7 @@ struct Context;
 struct Value;
 using List = std::vector<Value>;
 using Code = Value (*)(Context &, const Value &, const Value &, const List &);
-enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Object, Exception, Optional, Uninitialized, Hole };
+enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Symbol, Object, Exception, Optional, Uninitialized, Hole };
 enum class Kind { Plain, Array, Function, Scope, Map, Set, Typed, Buffer, DataView, Iterator, RegExp, Arguments };
 enum class Flavor { Internal, Normal, Method, Class, Bound };
 enum class Element { I8, U8, Clamped, I16, U16, I32, U32, Float, Double, I64, U64 };
@@ -40,13 +41,18 @@ struct Value {
         if (empty()) return false;
         if (type == Tag::Number || type == Tag::Boolean) return number != 0 && !std::isnan(number);
         if (type == Tag::String) return !text.empty();
+        if (type == Tag::Symbol) return true;
         if (type == Tag::Integer) return text != "0";
         return !!ptr;
     }
+    std::string key() const;
     std::string str() const;
     double num() const;
 };
 inline const Value hole(Tag::Hole), nullValue(Tag::Null), exceptionValue(Tag::Exception), optional(Tag::Optional);
+inline bool symbolKey(const std::string &key) {
+    return !key.empty()&&uint8_t(key.front())==0xff;
+}
 struct Property {
     std::string key;
     Value value, getter, setter;
@@ -213,7 +219,13 @@ struct Context {
     Value makeError(const std::string &kind, const Value &message);
     Value caught(const Fault &fault);
     Value import(const std::string &name);
+    std::string iteratorKey,tagKey;
+    Value propertyKey(const std::string &key) const;
+    Value symbolMethod(const std::string &name,const Value &self,const List &args);
+    void installSymbols();
     Value iterator(const Value &iterable, const std::string &mode = {});
+    Value externalIterator(const Value &object,const Value &method);
+    void closeIterator(const Value &cursor);
     bool advance(const Value &iterator, Value &value);
     Value nextValue(const Value &iterator) {
         Value v;
@@ -226,7 +238,7 @@ struct Context {
     Value regex(const std::string &pattern, const std::string &flags);
     Value textMethod(const std::string &name, const Value &self, const List &args);
     void append(List &out, const Value &iterable);
-    std::vector<std::string> keys(const Value &object, bool enumerable = true);
+    std::vector<std::string> keys(const Value &object, bool enumerable = true, bool allKeys = false);
     void spread(const Value &out, const Value &from);
     Value parse(const std::string &text);
     std::string json(const Value &v);
@@ -239,6 +251,16 @@ struct Context {
     Value typed(const std::string &name,const Value &self,const List &args);
   private:
     std::vector<std::weak_ptr<Object>> allocated;
-    std::map<std::string,Value> builtins;
+    std::map<std::string,Value> builtins,registry;
+    std::vector<Value> symbols;
+    std::vector<bool> described;
+};
+// A C++ return or break also closes a script iterator. Exceptions raised
+// while advancing the iterator itself leave it closed without calling return.
+struct IteratorScope {
+    Context &context;
+    Value cursor;
+    int exceptions=std::uncaught_exceptions();
+    ~IteratorScope() noexcept(false);
 };
 } // namespace JudasCompiled

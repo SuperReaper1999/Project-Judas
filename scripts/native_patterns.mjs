@@ -32,7 +32,7 @@ export function patterns({ts,check,temp,lookup,expr,property,ref}) {
             }
             const base=save('canonical('+source+')');
             if (array) {
-                const cursor=save('c.iterator('+base+')');
+                const cursor=save('c.iterator('+base+')'),start=out.length;
                 for (const [i,entry] of node.elements.entries()) {
                     const next='c.nextValue('+cursor+')';
                     if (ts.isOmittedExpression(entry)) { out.push('(void)'+next); continue; }
@@ -42,6 +42,9 @@ export function patterns({ts,check,temp,lookup,expr,property,ref}) {
                     consume(name,rest?'c.array(c.values('+cursor+'))':next,
                         ts.isBindingElement(entry)?entry.initializer:undefined);
                 }
+                const body=out.splice(start);
+                out.push('([&]() { IteratorScope close{c,'+cursor+'}; '+
+                    body.map(s=>'(void)('+s+');').join(' ')+' }())');
                 return;
             }
             out.push('requireObject('+base+')');

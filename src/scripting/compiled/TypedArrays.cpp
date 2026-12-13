@@ -92,6 +92,7 @@ void Context::installArrays() {
                 "find","findIndex","findLast","findLastIndex","reduceRight","forEach","indexOf","lastIndexOf",
                 "includes","at","join","reverse","with","toReversed","copyWithin","sort","toSorted"})
             proto.ptr->store(key,builtin(std::string("typed.")+key),false);
+        proto.ptr->store(iteratorKey,builtin("iterate.values"),false);
         for (auto key:{"entries","keys","values"})
             proto.ptr->store(key,builtin(std::string("iterate.")+key),false);
         if (f.kind!=Element::Clamped) {
@@ -266,7 +267,7 @@ V Context::typed(const std::string &name,const V &self,const List &a) {
             n=third.none()?available/f.bytes:count(third,maxArray);
             return view(*this,f.kind,first,start,n);
         } else if (first.ptr) {
-            data=first.kind(Kind::Plain)||first.kind(Kind::Arguments)?arrayLike(first):values(first);
+            data=dispatch("Array.from",{}, {first}).ptr->items;
             n=data.size();
         } else n=count(first,maxArray);
         if (n>maxArray) throw Limit("typed array too large");

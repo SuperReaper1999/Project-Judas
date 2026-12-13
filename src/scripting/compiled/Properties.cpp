@@ -121,7 +121,7 @@ void defineMany(Context &c,const V &v,const V &descriptors) {
     // Preserve the shipped player's failure semantics. JS_ObjectDefineProperties
     // applies each descriptor immediately, so an invalid later descriptor
     // leaves successful earlier changes in place.
-    for (const auto &k:c.keys(descriptors)) {
+    for (const auto &k:c.keys(descriptors,true,true)) {
         auto change=readChange(c,k,c.get({descriptors,V(k)}));
         if (!applyChange(c,v,change)) fail("cannot define property "+k);
     }
@@ -133,6 +133,7 @@ std::string tag(const V &v) {
     if (v.type==Tag::Boolean) return "Boolean";
     if (v.type==Tag::Number) return "Number";
     if (v.type==Tag::Integer) return "BigInt";
+    if (v.type==Tag::Symbol) return "Symbol";
     if (callable(v)) return "Function";
     if (v.kind(Kind::Array)) return "Array";
     if (v.kind(Kind::Arguments)) return "Arguments";
@@ -245,7 +246,7 @@ V Context::erase(const Ref &ref,bool strict) {
     const auto &v=ref.receiver;
     if (v.type==Tag::Optional) return V(true);
     if (v.empty()) fail("invalid delete");
-    const auto key=ref.key.str();
+    const auto key=ref.key.key();
     if (!owns(v,key)) return V(true);
     if (v.ptr&&!v.ptr->frozen&&!v.ptr->sealed) {
         auto &fields=v.ptr->properties;
@@ -265,18 +266,21 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
     const bool reflect=name.rfind("Reflect.",0)==0;
     if (reflect&&!first.ptr) fail("Reflect requires an object");
     const auto op=name.substr(name.find('.')+1);
-    if (name=="object.toString") return V("[object "+tag(self)+"]");
+    if (name=="object.toString") {
+        auto custom=self.ptr?get({self,V(tagKey)}):V{};
+        return V("[object "+(custom.type==Tag::String?custom.text:tag(self))+"]");
+    }
     if (name.rfind("object.",0)==0) {
         if (self.empty()) fail("null or undefined receiver");
         if (op=="valueOf") return self;
-        if (op=="hasOwnProperty") return V(owns(self,first.str()));
+        if (op=="hasOwnProperty") return V(owns(self,first.key()));
         if (op=="isPrototypeOf") {
             if (self.ptr) for (auto p=first.ptr;p;p=p->prototype.ptr)
                 if (p->prototype.ptr==self.ptr) return V(true);
             return V(false);
         }
         if (op=="propertyIsEnumerable") {
-            auto d=descriptor(self,first.str());
+            auto d=descriptor(self,first.key());
             return V(d&&d->visible);
         }
         if (op=="getProto") return self.ptr&&self.ptr->prototype.ptr?self.ptr->prototype:nullValue;
@@ -313,7 +317,7 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
     if (op=="isSealed"||op=="isFrozen") {
         if (extensible(first)) return V(false);
         if (!first.ptr||first.ptr->frozen) return V(true);
-        for (const auto &k:keys(first,false)) {
+        for (const auto &k:keys(first,false,true)) {
             auto d=descriptor(first,k);
             if (d&&(d->configurable||(op=="isFrozen"&&!d->accessor&&d->writable))) return V(false);
         }
@@ -328,20 +332,20 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
         if (!ok) fail("cannot set prototype");
         return first;
     }
-    if (op=="hasOwn") return V(owns(first,second.str()));
-    if (op=="has") return V(hasProperty(first,second.str()));
+    if (op=="hasOwn") return V(owns(first,second.key()));
+    if (op=="has") return V(hasProperty(first,second.key()));
     if (op=="get") return get({first,second},false,a.size()>2?&third:nullptr);
-    if (op=="set") return V(set(first,second.str(),third,a.size()>3?a[3]:first));
+    if (op=="set") return V(set(first,second.key(),third,a.size()>3?a[3]:first));
     if (op=="deleteProperty") return erase({first,second},false);
-    if (op=="getOwnPropertyDescriptor") return describe(first,second.str());
+    if (op=="getOwnPropertyDescriptor") return describe(first,second.key());
     if (op=="getOwnPropertyDescriptors") {
         auto out=make();
-        for (const auto &key:keys(first,false)) define(out,key,describe(first,key));
+        for (const auto &key:keys(first,false,true)) define(out,key,describe(first,key));
         return out;
     }
     if (op=="defineProperty") {
         if (!first.ptr) fail("invalid property target");
-        auto change=readChange(*this,second.str(),third);
+        auto change=readChange(*this,second.key(),third);
         const bool ok=applyChange(*this,first,change);
         if (reflect) return V(ok);
         if (!ok) fail("cannot define property "+change.key);
@@ -354,24 +358,31 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
     if (op=="assign") {
         if (!first.ptr) fail("missing Object.assign target");
         for (size_t i=1;i<a.size();++i) if (!a[i].empty())
-            for (const auto &k:keys(a[i])) put({{first,V(k)},get({a[i],V(k)})});
+            for (const auto &k:keys(a[i],true,true)) put({{first,V(k)},get({a[i],V(k)})});
         return first;
     }
     if (op=="fromEntries") {
         V out=make(),it=iterator(first),entry;
+        IteratorScope close{*this,it};
         while (advance(it,entry)) {
             step();
             if (!entry.ptr) fail("expected an entry object");
             auto key=get({entry,V("0")});
-            define(out,key.str(),get({entry,V("1")}));
+            define(out,key.key(),get({entry,V("1")}));
         }
         return out;
+    }
+    if (op=="getOwnPropertySymbols") {
+        List out;
+        for (const auto &key:keys(first,false,true))
+            if (symbolKey(key)) out.push_back(propertyKey(key));
+        return array(std::move(out));
     }
     if (op=="values"||op=="keys"||op=="entries"||op=="getOwnPropertyNames"||op=="ownKeys") {
         List out;
         const bool all=op=="getOwnPropertyNames"||op=="ownKeys";
-        for (const auto &key:keys(first,!all)) {
-            if (op=="keys"||all) out.emplace_back(key);
+        for (const auto &key:keys(first,!all,op=="ownKeys")) {
+            if (op=="keys"||all) out.push_back(propertyKey(key));
             else if (owns(first,key)) {
                 V val=get({first,V(key)});
                 out.push_back(op=="values"?val:array({V(key),val}));

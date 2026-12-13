@@ -46,6 +46,7 @@ void Context::install() {
     for (auto *key:{"call","apply","bind"})
         functionProto.ptr->store(key,builtin(std::string("function.")+key),false);
     globalValue("Function").ptr->store("prototype",functionProto,false);
+    installSymbols();
     installArrays();
     auto putMethods=[&](const std::string &name,std::initializer_list<const char*> keys) {
         V target=globalValue(name);
@@ -54,7 +55,7 @@ void Context::install() {
     installNumbers(*this);
     putMethods("BigInt",{"asIntN","asUintN"});
     putMethods("Object",{"keys","entries","values","assign","fromEntries","freeze","getOwnPropertyDescriptors",
-                         "getOwnPropertyNames","getOwnPropertyDescriptor","getPrototypeOf","hasOwn","defineProperties",
+                         "getOwnPropertyNames","getOwnPropertySymbols","getOwnPropertyDescriptor","getPrototypeOf","hasOwn","defineProperties",
                          "defineProperty","create","setPrototypeOf","is","isSealed","isFrozen","seal","preventExtensions",
                          "isExtensible"});
     putMethods("Reflect",{"construct","apply","get","set","deleteProperty","defineProperty","getOwnPropertyDescriptor",
@@ -82,6 +83,7 @@ void Context::install() {
             "join","fill","reverse","sort","indexOf","lastIndexOf","includes","at","concat","copyWithin",
             "with","toSorted","toReversed","toSpliced"});
     methods(arrayProto,"iterate.",{"entries","keys","values"});
+    arrayProto.ptr->store(iteratorKey,builtin("iterate.values"),false);
     for (const std::string name:{"Map","Set"}) {
         auto proto=make(),ctor=globalValue(name);
         ctor.ptr->store("prototype",proto,false);
@@ -90,9 +92,14 @@ void Context::install() {
         if (name=="Map") methods(proto,"map.",{"get","set"});
         else methods(proto,"map.",{"add"});
         methods(proto,"iterate.",{"keys","values","entries"});
+        proto.ptr->store(iteratorKey,builtin(name=="Set"?"iterate.values":"iterate.entries"),false);
     }
 }
 V Context::method(const V &self, const std::string &key) {
+    if (key==iteratorKey) {
+        if (self.kind(Kind::Iterator)) return builtin("iterator.identity");
+        if (self.type==Tag::String||self.kind(Kind::Arguments)) return builtin("iterate.values");
+    }
     if (self.kind(Kind::Iterator) && key=="next") return builtin("iterator.next");
     if (self.kind(Kind::RegExp) && oneOf(key,{"exec","test"})) return builtin("regex."+key);
     if (self.type==Tag::String && oneOf(key,{"toUpperCase","toLowerCase","toLocaleLowerCase","toLocaleUpperCase",
@@ -119,7 +126,13 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         }
         return v;
     }
-    if (name=="String") return a.empty()?V(""):V(first.str());
+    if (name=="Symbol"||name.rfind("Symbol.",0)==0||name.rfind("symbol.",0)==0)
+        return symbolMethod(name,self,a);
+    if (name=="String") {
+        if (a.empty()) return V("");
+        if (first.type==Tag::Symbol) return symbolMethod("symbol.toString",first,{});
+        return V(first.str());
+    }
     if (name=="Number") return V(a.empty()?0.:first.type==Tag::Integer?parseNumber(first.text):first.num());
     if (name=="Boolean") return V(first.truth());
     if (name=="Object") return first.empty()?make():first;
@@ -137,9 +150,17 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     if (name=="Map" || name=="Set") {
         V out=make(name=="Map"?Kind::Map:Kind::Set);
         out.ptr->prototype=get({globalValue(name),V("prototype")});
-        if (!first.empty()) for (auto &x:values(first)) {
-            if (name=="Map") dispatch("map.set",out,values(x));
-            else dispatch("map.add",out,{x});
+        if (!first.empty()) {
+            auto it=iterator(first);
+            IteratorScope close{*this,it};
+            V x;
+            while (advance(it,x)) {
+                step();
+                if (name=="Map") {
+                    if (!x.ptr) fail("expected an entry object");
+                    dispatch("map.set",out,{get({x,V("0")}),get({x,V("1")})});
+                } else dispatch("map.add",out,{x});
+            }
         }
         return out;
     }
@@ -158,7 +179,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     if (name=="Date.now") return V(double(std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count()));
     if (name=="JSON.parse") return parse(first.str());
-    if (name=="JSON.stringify") return first.none() || callable(first)?V{}:V(json(first));
+    if (name=="JSON.stringify") return first.none() || first.type==Tag::Symbol || callable(first)?V{}:V(json(first));
     if (name=="Array.isArray") return V(first.kind(Kind::Array));
     if (name=="Array.of") return array(a);
     if (name=="Array.from") {
@@ -171,9 +192,10 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
             if (!second.none()) value=invoke(second,third,{value,V(double(out.size()))});
             out.push_back(std::move(value));
         };
-        if (first.kind(Kind::Array)||first.kind(Kind::Typed)||first.kind(Kind::Iterator)||first.kind(Kind::Map)||
-            first.kind(Kind::Set)||first.type==Tag::String) {
-            auto it=iterator(first);
+        auto method=get({first,V(iteratorKey)});
+        if (!method.empty()) {
+            auto it=externalIterator(first,method);
+            IteratorScope close{*this,it};
             V item;
             while (advance(it,item)) add(item);
         } else if (first.ptr) {
@@ -207,6 +229,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     }
     if (name.rfind("string.",0)==0 || name.rfind("regex.",0)==0) return textMethod(name,self,a);
     if (name.rfind("iterate.",0)==0) return iterator(self,name.substr(8));
+    if (name=="iterator.identity") return self;
     if (name=="iterator.next") {
         auto result=make();
         V value;

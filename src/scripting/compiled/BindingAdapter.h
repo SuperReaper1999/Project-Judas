@@ -29,7 +29,7 @@ inline bool JS_IsBool(const JSValue &v) { return v.type==JudasCompiled::Tag::Boo
 inline bool JS_IsFunction(JSContext *,const JSValue &v) { return callable(v); }
 inline bool JS_IsException(const JSValue &v) { return v.type==JudasCompiled::Tag::Exception; }
 inline bool JS_IsProxy(const JSValue &) { return false; }
-inline bool JS_IsSymbol(const JSValue &) { return false; }
+inline bool JS_IsSymbol(const JSValue &v) { return v.type==JudasCompiled::Tag::Symbol; }
 inline bool JS_HasException(JSContext *c) { return !c->error.none(); }
 inline JSValue JS_GetException(JSContext *c) { return std::exchange(c->error,JSValue{}); }
 inline JSValue JS_NewObject(JSContext *c) {return c->make();}
@@ -57,9 +57,9 @@ inline void JS_FreeValue(JSContext *,const JSValue &) {}
 inline JSValue JS_GetGlobalObject(JSContext *c) {return c->global;}
 inline JSValue JS_GetPrototype(JSContext *,const JSValue &v) {return v.ptr && v.ptr->prototype.ptr?v.ptr->prototype:JS_NULL;}
 inline int JS_PromiseState(JSContext *,const JSValue &) {return JS_PROMISE_NOT_A_PROMISE;}
-inline JSAtom JS_ValueToAtom(JSContext *c,const JSValue &v) {return c->atom(v.str());}
+inline JSAtom JS_ValueToAtom(JSContext *c,const JSValue &v) {return c->atom(v.key());}
 inline JSValue JS_AtomToString(JSContext *c,JSAtom k) {return JSValue(c->atoms.at(k));}
-inline JSValue JS_AtomToValue(JSContext *c,JSAtom k) {return JS_AtomToString(c,k);}
+inline JSValue JS_AtomToValue(JSContext *c,JSAtom k) {return c->propertyKey(c->atoms.at(k));}
 inline const char *JS_AtomToCString(JSContext *c,JSAtom k) {return JS_ToCString(c,JS_AtomToString(c,k));}
 inline void JS_FreeAtom(JSContext *,JSAtom) {}
 inline void js_free(JSContext *,void *ptr) {std::free(ptr);}

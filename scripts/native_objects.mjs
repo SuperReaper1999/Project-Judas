@@ -13,7 +13,7 @@ const ts=loadTypeScript(), K=ts.SyntaxKind;
 const root=fileURLToPath(new URL('../',import.meta.url));
 const read=p=>fs.readFileSync(p,'utf8');
 const api=new Set(JSON.parse(read(path.join(root,'docs/judasjs/api-inventory.json'))).symbols.map(x=>x.symbol));
-const globals=new Set(['parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
+const globals=new Set(['Symbol','parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
     'SyntaxError','EvalError','URIError','InternalError','Function','Reflect',
     'TypeError','Int32Array','Set','Map','BigInt','console','Float64Array','Float32Array','BigInt64Array',
     'BigUint64Array','Uint8ClampedArray','Int8Array','Uint8Array','Int16Array','Uint16Array','Uint32Array','ArrayBuffer','DataView']);
@@ -140,7 +140,7 @@ function emitModule(record,prefix) {
         function property(n) {
             if (computed.has(n)) return lookup(n,computed.get(n))+'.text';
             if (ts.isPrivateIdentifier(n)) return lookup(n)+'.text';
-            if (ts.isComputedPropertyName(n)) return '('+expr(n.expression)+').str()';
+            if (ts.isComputedPropertyName(n)) return '('+expr(n.expression)+').key()';
             check(n,ident(n)||ts.isStringLiteral(n)||ts.isNumericLiteral(n),'unsupported property key');
             return string(n.text);
         }
@@ -194,7 +194,7 @@ function emitModule(record,prefix) {
             n.expression.kind===K.SuperKeyword;
         function superMember(n) {
             check(n,env.base,'unexpected super');
-            const key=n.name?string(n.name.text):'('+expr(n.argumentExpression)+').str()';
+            const key=n.name?string(n.name.text):'('+expr(n.argumentExpression)+').key()';
             return 'c.superMember('+lookup(n,env.base)+','+lookup(n,'<this>')+','+key+')';
         }
         function invoke(n,construct) {

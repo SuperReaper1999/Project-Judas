@@ -72,6 +72,7 @@ export function controlFlow({ts,check,name,expr,scoped,iteration,prepare,stateme
             return init+bind(target,item,declaration)+statement(s.statement);
         });
         return '{'+before+'V '+item+'; auto '+cursor+'=c.iterator('+source+');\n'+
+            'IteratorScope '+name()+'{c,'+cursor+'};\n'+
             'while (c.advance('+cursor+','+item+')) { c.step();\n'+destination(s,body,true)+'}}\n';
     }
 
