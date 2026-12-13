@@ -1,5 +1,6 @@
 #include "Values.h"
 #include "BuiltinSignatures.h"
+#include "StandardLibrary.h"
 #include "../../PerformanceProfiler.h"
 #include "Numbers.h"
 #include "Integers.h"
@@ -592,6 +593,10 @@ V Context::iterator(const V &v, const std::string &mode) {
         fail("value is not iterable");
     auto it=make(Kind::Iterator);
     it.ptr->backing=v;
+    auto tag=v.kind(Kind::Map)?"Map Iterator":v.kind(Kind::Set)?"Set Iterator":
+        v.type==Tag::String?"String Iterator":"Array Iterator";
+    it.ptr->prototype=cursorPrototype(*this,tag);
+    it.ptr->builtin=it.ptr->prototype.ptr->own("next")->value.ptr->builtin;
     if (v.kind(Kind::Map) || v.kind(Kind::Set)) {
         if (v.ptr->cursors.size()>=64) v.ptr->removed(maxArray);
         v.ptr->cursors.emplace_back(it.ptr);

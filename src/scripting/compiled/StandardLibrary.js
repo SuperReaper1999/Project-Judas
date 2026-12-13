@@ -1,0 +1,334 @@
+// Pure, synchronous library code. This file is compiled with the gameplay
+// emitter at engine build time. It has no script loader or engine imports.
+const apply=Reflect.apply;
+const define=Object.defineProperty;
+const iterator=Symbol.iterator;
+const tag=Symbol.toStringTag;
+
+function requireObject(value) {
+    if (value===null||(typeof value!=='object'&&typeof value!=='function'))
+        throw new TypeError('expected an iterator object');
+    return value;
+}
+function callable(value) {
+    if (typeof value!=='function') throw new TypeError('expected a function');
+    return value;
+}
+function getIterator(value,strings) {
+    if (!strings||typeof value!=='string') requireObject(value);
+    const method=value[iterator];
+    return method==null?value:requireObject(apply(method,value,[]));
+}
+function direct(object) {
+    return {object,next:object.next,done:false};
+}
+function completed() {
+    return {value:undefined,done:true};
+}
+function read(cursor) {
+    if (cursor.done) return completed();
+    // If next itself throws, the iterator has already failed. A consumer's
+    // callback error, by contrast, should close the still-live source.
+    cursor.done=true;
+    const item=requireObject(apply(cursor.next,cursor.object,[]));
+    if (item.done) return completed();
+    const value=item.value;
+    cursor.done=false;
+    return {value,done:false};
+}
+function closeObject(object) {
+    const stop=object.return;
+    if (stop!=null) requireObject(apply(stop,object,[]));
+}
+function close(cursor) {
+    if (!cursor||cursor.done) return;
+    cursor.done=true;
+    closeObject(cursor.object);
+}
+function closeAfterError(cursor) {
+    try { close(cursor); } catch (_) { /* Preserve the original throw. */ }
+}
+function argumentError(object,error) {
+    try { closeObject(object); } catch (_) {}
+    throw error;
+}
+
+export class Iterator {
+    constructor() {
+        if (new.target===Iterator) throw new TypeError('Iterator is abstract');
+    }
+    static from(value) {
+        const object=getIterator(value,true);
+        return object instanceof Iterator?object:new IteratorWrapper(object);
+    }
+    static zip(inputs,options=undefined) { return zip(inputs,options,false); }
+    static zipKeyed(inputs,options=undefined) { return zip(inputs,options,true); }
+    static concat(...values) {
+        const sources=values.map(value=>[requireObject(value),callable(value[iterator])]);
+        let index=0,cursor;
+        return new IteratorHelper(()=>{
+            while (true) {
+                if (!cursor) {
+                    if (index===sources.length) return completed();
+                    const [object,method]=sources[index++];
+                    cursor=direct(requireObject(apply(method,object,[])));
+                }
+                const item=read(cursor);
+                if (!item.done) return item;
+                cursor=undefined;
+            }
+        },()=>close(cursor));
+    }
+    [Symbol.iterator]() { return this; }
+    [Symbol.dispose]() {
+        const stop=this.return;
+        if (stop!=null) apply(stop,this,[]);
+    }
+    get [Symbol.toStringTag]() { return 'Iterator'; }
+    set [Symbol.toStringTag](value) {
+        if (this===Iterator.prototype) throw new TypeError('invalid iterator receiver');
+        define(this,tag,{value,writable:true,configurable:true,enumerable:true});
+    }
+    map(fn) { return lazy(this,'map',fn); }
+    filter(fn) { return lazy(this,'filter',fn); }
+    flatMap(fn) { return lazy(this,'flatMap',fn); }
+    take(count) { return lazy(this,'take',count); }
+    drop(count) { return lazy(this,'drop',count); }
+    chunks(count) { return lazy(this,'chunks',count); }
+    windows(count,undersized=undefined) { return lazy(this,'windows',count,undersized); }
+    every(fn) { return consume(this,'every',fn); }
+    some(fn) { return consume(this,'some',fn); }
+    find(fn) { return consume(this,'find',fn); }
+    forEach(fn) { consume(this,'forEach',fn); }
+    includes(needle) { return consume(this,'includes',needle); }
+    join(separator) { return consume(this,'join',separator); }
+    reduce(fn) { return consume(this,'reduce',fn,arguments.length>1,arguments[1]); }
+    toArray() { return consume(this,'array'); }
+}
+
+class IteratorWrapper extends Iterator {
+    #cursor;
+    constructor(object) {
+        super();
+        this.#cursor=direct(object);
+    }
+    next() {
+        const cursor=this.#cursor;
+        const item=requireObject(apply(cursor.next,cursor.object,arguments));
+        return item.done?completed():{value:item.value,done:false};
+    }
+    return() {
+        const object=this.#cursor.object;
+        const stop=object.return;
+        return stop==null?completed():requireObject(apply(stop,object,arguments));
+    }
+}
+
+// Track both the outer and any active inner cursor through the closure.
+// Closing before the first next must also release the original source.
+class IteratorHelper extends Iterator {
+    #pull;
+    #finish;
+    #running=false;
+    #zip;
+    #failed=false;
+    constructor(pull,finish,zipper=false) {
+        super();
+        this.#zip=zipper;
+        this.#pull=pull;
+        this.#finish=finish;
+    }
+    next() {
+        if (this.#failed) throw new TypeError('running zipper');
+        if (this.#running) throw new TypeError('iterator is running');
+        if (!this.#pull) return completed();
+        this.#running=true;
+        try {
+            const step=this.#pull();
+            if (step.done) this.#pull=this.#finish=undefined;
+            return step;
+        } catch (error) {
+            // After a failed zip the bundled player rejects further reads
+            // and returns, even though all its inputs have been closed.
+            this.#failed=this.#zip;
+            try { this.#finish(); } catch (_) {}
+            this.#pull=this.#finish=undefined;
+            throw error;
+        } finally { this.#running=false; }
+    }
+    return() {
+        if (this.#failed) throw new TypeError('running zipper');
+        if (this.#running) throw new TypeError('iterator is running');
+        const finish=this.#finish;
+        this.#pull=this.#finish=undefined;
+        if (finish) finish();
+        return completed();
+    }
+}
+define(IteratorHelper.prototype,tag,{value:'Iterator Helper',configurable:true});
+
+function lazy(object,mode,option,undersized) {
+    requireObject(object);
+    let limit=0;
+    try {
+        if (mode==='drop'||mode==='take') {
+            limit=Math.trunc(+option);
+            if (Number.isNaN(limit)||limit<0) throw new RangeError('invalid iterator count');
+        } else if (mode==='chunks'||mode==='windows') {
+            if (!Number.isInteger(option)) throw new TypeError('expected an integer size');
+            if (option<1||option>4294967295) throw new RangeError('invalid iterator size');
+            if (undersized!==undefined&&undersized!=='only-full'&&undersized!=='allow-partial')
+                throw new TypeError('invalid undersized option');
+            limit=option;
+        } else callable(option);
+    } catch (error) { argumentError(object,error); }
+    const cursor=direct(object);
+    let index=0,inner,window=[];
+    function finish() {
+        try { close(inner); } finally { close(cursor); }
+    }
+    return new IteratorHelper(()=>{
+        while (true) {
+            if (inner) {
+                const nested=read(inner);
+                if (!nested.done) return nested;
+                inner=undefined;
+            }
+            if (mode==='take'&&index>=limit) {
+                close(cursor);
+                return completed();
+            }
+            const item=read(cursor);
+            if (item.done) {
+                if (window.length&&(mode==='chunks'||(index<limit&&undersized==='allow-partial'))) {
+                    const value=window;
+                    window=[];
+                    return {value,done:false};
+                }
+                return item;
+            }
+            const i=index++;
+            if (mode==='drop') {
+                if (i>=limit) return item;
+            } else if (mode==='take') return item;
+            else if (mode==='chunks'||mode==='windows') {
+                window.push(item.value);
+                if (window.length===limit) {
+                    const value=window;
+                    window=mode==='windows'?window.slice(1):[];
+                    return {value,done:false};
+                }
+            } else {
+                const value=option(item.value,i);
+                if (mode==='map') return {value,done:false};
+                if (mode==='flatMap') inner=direct(getIterator(value,false));
+                else if (value) return item;
+            }
+        }
+    },finish);
+}
+
+function consume(object,mode,option,initialized=false,total=undefined) {
+    requireObject(object);
+    try {
+        if (mode==='join') option=option===undefined?',':''+option;
+        else if (mode!=='array'&&mode!=='includes') callable(option);
+    } catch (error) { argumentError(object,error); }
+    const cursor=direct(object);
+    let index=0,text='';
+    const values=[];
+    try {
+        while (true) {
+            const {done,value}=read(cursor);
+            if (done) break;
+            const i=index++;
+            if (mode==='array') values.push(value);
+            else if (mode==='join') {
+                if (i) text+=option;
+                if (value!=null) text+=String(value);
+            } else if (mode==='reduce') {
+                total=initialized?option(total,value,i):value;
+                initialized=true;
+            } else if (mode==='includes') {
+                if (value===option||(Number.isNaN(value)&&Number.isNaN(option))) return true;
+            } else {
+                const yes=option(value,i);
+                if (mode==='some'&&yes) return true;
+                if (mode==='every'&&!yes) return false;
+                if (mode==='find'&&yes) return value;
+            }
+        }
+    } catch (error) { closeAfterError(cursor); throw error; }
+    finally { close(cursor); }
+    if (mode==='array') return values;
+    if (mode==='join') return text;
+    if (mode==='every') return true;
+    if (mode==='some'||mode==='includes') return false;
+    if (mode==='reduce') {
+        if (!initialized) throw new TypeError('empty iterator without initial value');
+        return total;
+    }
+}
+
+// Acquire inputs in order. On a short row, an early return, or a failure
+// during setup, release every open cursor in reverse acquisition order.
+function zip(inputs,options,keyed) {
+    requireObject(inputs);
+    if (options===undefined) options={};
+    requireObject(options);
+    const supplied=options.mode;
+    const mode=supplied===undefined?'shortest':supplied;
+    if (mode!=='shortest'&&mode!=='longest'&&mode!=='strict') throw new TypeError('invalid zip mode');
+    const padding=mode==='longest'?options.padding:undefined;
+    if (padding!==undefined) requireObject(padding);
+    const cursors=[],keys=[],fill=[];
+    function finish() {
+        let failed=false,reason;
+        for (let i=cursors.length-1;i>=0;--i) {
+            try { close(cursors[i]); }
+            catch (e) { if (!failed) {failed=true;reason=e;} }
+        }
+        if (failed) throw reason;
+    }
+    try {
+        if (keyed) {
+            for (const key of Reflect.ownKeys(inputs)) {
+                if (!Object.getOwnPropertyDescriptor(inputs,key)?.enumerable) continue;
+                const input=inputs[key];
+                if (input===undefined) continue;
+                keys.push(key);
+                cursors.push(direct(getIterator(input,false)));
+            }
+            if (padding!==undefined) for (const key of keys) fill.push(padding[key]);
+        } else {
+            for (const input of inputs) cursors.push(direct(getIterator(input,false)));
+            if (padding!==undefined) {
+                const values=direct(requireObject(apply(padding[iterator],padding,[])));
+                while (fill.length<cursors.length) {
+                    const item=read(values);
+                    if (item.done) break;
+                    fill.push(item.value);
+                }
+                close(values);
+            }
+        }
+    } catch (error) {
+        try { finish(); } catch (_) {}
+        throw error;
+    }
+    return new IteratorHelper(()=>{
+        const row=keyed?Object.create(null):[];
+        let ended=0;
+        for (let i=0;i<cursors.length;++i) {
+            const item=read(cursors[i]);
+            if (item.done) {
+                if (mode==='shortest') { finish();return completed(); }
+                ++ended;
+            }
+            if (mode==='strict'&&ended&&ended!==i+1) throw new TypeError('mismatched zip inputs');
+            row[keyed?keys[i]:i]=item.done?fill[i]:item.value;
+        }
+        if (ended===cursors.length) return completed();
+        return {value:row,done:false};
+    },finish,true);
+}

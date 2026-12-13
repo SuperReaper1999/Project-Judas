@@ -16,7 +16,8 @@ struct Signature {
 inline Signature signature(const std::string &dispatch) {
     std::string_view key=dispatch;
     if (key=="function.empty") return {"",0};
-    if (key=="iterator.identity"||key=="string.iterator") return {"[Symbol.iterator]",0};
+    if (key.substr(0,7)=="cursor.") return {"next",0};
+    if (key=="string.iterator") return {"[Symbol.iterator]",0};
     if (key=="symbol.primitive"||key=="date.primitive") return {"[Symbol.toPrimitive]",1};
     if (key=="function.hasInstance") return {"[Symbol.hasInstance]",1};
     const auto dot=key.rfind('.');

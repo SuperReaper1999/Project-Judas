@@ -111,6 +111,17 @@ that exits early or a pattern that takes only part of a sequence calls the
 iterator's `return` method if present. Symbol keys retain their identity
 through reflection, object spread and rest. JSON serialization skips them.
 
+Iterator helpers work on array, typed array, string, map and set iterators,
+generators and `Iterator.from` wrappers. Chain lazy `map`, `flatMap`, `filter`,
+`drop`, `take`, `chunks` and `windows`. Consume the results with a loop, a
+predicate, `reduce`, `join` or `toArray`. `Iterator.zip` and `Iterator.zipKeyed`
+accept shortest, longest and strict modes. A failed zip rejects further
+`next` and `return` calls in the bundled player and the compiled player.
+
+These algorithms are written in [JudasJS](../../src/scripting/compiled/StandardLibrary.js)
+and compiled to C++ with the gameplay emitter at engine build time.
+Exported games require no JavaScript evaluator for this library.
+
 Use property descriptors, prototypes, object integrity checks and ordinary
 `Reflect` operations for data objects and accessors. To match the bundled
 QuickJS player, `Object.defineProperties` applies descriptors in order. A

@@ -20,3 +20,17 @@ export function intrinsicFlags() {
         symbol.description,boxed.description,Uint16Array.BYTES_PER_ELEMENT,x.BYTES_PER_ELEMENT,
         [JSON,Math,Reflect,boxed,Object(2n)].map(v=>Object.prototype.toString.call(v))];
 }
+
+export function computedMemberNames() {
+    let calls=0;
+    const key=Symbol('member');
+    const object={ [key]() {}, [++calls]() {}, get ['value'](){return true;} };
+    class Type {
+        static [key]() {}
+        [++calls]() {}
+        set [key](v) { this.value=v; }
+    }
+    return [calls,object[key].name,object[1].name,Type[key].name,Type.prototype[2].name,
+        Object.getOwnPropertyDescriptor(Type.prototype,key).set.name,
+        Object.getOwnPropertyDescriptor(object,'value').get.name];
+}

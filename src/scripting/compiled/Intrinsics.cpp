@@ -1,5 +1,6 @@
 #include "Values.h"
 #include "Collections.h"
+#include "StandardLibrary.h"
 #include "Numbers.h"
 #include "Integers.h"
 #include "Generators.h"
@@ -100,13 +101,29 @@ void Context::install() {
     for (const auto key:{"Math","Reflect","JSON"}) tag(globalValue(key),key);
     for (const auto key:{"BigInt","Symbol","ArrayBuffer","DataView"})
         tag(get({globalValue(key),V("prototype")}),key);
+    auto standard=buildStandardLibrary(*this,{},{},{});
+    for (const auto &key:keys(standard))
+        global.ptr->store(key,get({standard,V(key)}),false);
+    ticks=0;
+}
+// The public iterator prototype is defined by engine-owned JudasJS.
+// The cursor and its next method still belong to the underlying storage.
+V cursorPrototype(Context &c,const std::string &tag) {
+    auto next=c.builtin("cursor."+tag+".next");
+    auto &proto=next.ptr->backing;
+    if (!proto.ptr) {
+        proto=c.make();
+        proto.ptr->prototype=c.get({c.globalValue("Iterator"),V("prototype")});
+        proto.ptr->store(c.tagKey,V(tag),false);
+        proto.ptr->own(c.tagKey)->writable=false;
+        proto.ptr->store("next",next,false);
+    }
+    return proto;
 }
 V Context::method(const V &self, const std::string &key) {
     if (key==iteratorKey) {
-        if (self.kind(Kind::Iterator)) return builtin("iterator.identity");
         if (self.kind(Kind::Arguments)) return builtin("iterate.values");
     }
-    if (self.kind(Kind::Iterator) && key=="next") return builtin("iterator.next");
     if (!self.ptr&&!self.empty()) return get({primitivePrototype(self),V(key)},false,&self);
     return {};
 }
@@ -166,8 +183,9 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         if (a.size()==1 && first.type==Tag::Number) return array(List(lengthOf(first),hole));
         return array(a);
     }
-    if (name.rfind("typed.",0)==0 || name.rfind("ArrayBuffer",0)==0 || name.rfind("DataView",0)==0 ||
-        (name.find("Array")!=std::string::npos && name.rfind("Array.",0)!=0))
+    const auto family=std::string_view(name).substr(0,name.find('.'));
+    if (family=="typed"||family=="ArrayBuffer"||family=="DataView"||
+        (family.size()>5&&family.substr(family.size()-5)=="Array"))
         return typed(name,self,a);
     if (name=="Map"||name=="Set"||name.rfind("Map.",0)==0||name.rfind("Set.",0)==0||
         name=="Object.groupBy"||name=="collection.species") return collectionMethod(*this,name,self,a);
@@ -255,8 +273,8 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     }
     if (name.rfind("string.",0)==0) return textMethod(name,self,a);
     if (name.rfind("iterate.",0)==0) return iterator(self,name.substr(8));
-    if (name=="iterator.identity") return self;
-    if (name=="iterator.next") {
+    if (name.rfind("cursor.",0)==0) {
+        if (!self.kind(Kind::Iterator)||self.ptr->builtin!=name) fail("invalid iterator receiver");
         auto result=make();
         V value;
         const bool more=advance(self,value);

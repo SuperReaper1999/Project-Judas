@@ -14,7 +14,7 @@ const ts=loadTypeScript(), K=ts.SyntaxKind;
 const root=fileURLToPath(new URL('../',import.meta.url));
 const read=p=>fs.readFileSync(p,'utf8');
 const api=new Set(JSON.parse(read(path.join(root,'docs/judasjs/api-inventory.json'))).symbols.map(x=>x.symbol));
-const globals=new Set(['WeakMap','WeakSet','WeakRef','RegExp','encodeURI','decodeURI','encodeURIComponent','decodeURIComponent','Symbol','parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
+const globals=new Set(['Iterator','WeakMap','WeakSet','WeakRef','RegExp','encodeURI','decodeURI','encodeURIComponent','decodeURIComponent','Symbol','parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
     'SyntaxError','EvalError','URIError','InternalError','Function','Reflect',
     'TypeError','Int32Array','Set','Map','BigInt','console','Float64Array','Float32Array','BigInt64Array',
     'BigUint64Array','Uint8ClampedArray','Int8Array','Uint8Array','Int16Array','Uint16Array','Uint32Array','ArrayBuffer','DataView']);
@@ -66,7 +66,7 @@ function bindingNames(pattern) {
     if (ts.isIdentifier(pattern)) return [pattern.text];
     return pattern.elements.flatMap(e=>ts.isOmittedExpression(e)?[]:bindingNames(e.name));
 }
-const preamble='#include "scripting/compiled/Values.h"\n#include "scripting/compiled/Integers.h"\n#include <limits>\nnamespace JudasCompiled {\nusing V = Value;\n';
+const preamble='#include "scripting/compiled/StandardLibrary.h"\n#include "scripting/compiled/Integers.h"\n#include <limits>\nnamespace JudasCompiled {\nusing V = Value;\n';
 const params='([[maybe_unused]] Context &c, [[maybe_unused]] const V &parent, [[maybe_unused]] const V &self, [[maybe_unused]] const List &args)';
 const generatedKey=s=>s.name?.text??'<default>';
 function parameterCount(node) {
@@ -206,10 +206,13 @@ function emitModule(record,prefix) {
             const loc=sourcePosition(file,pos);
             return literal('    at '+label+' ('+record.path+':'+(loc.line+1)+':'+(loc.character+1)+')\n');
         }
-        function functionValue(n,options={}) {
+        function functionValue(n,options={},savedKey=null) {
             const kind=!n.asteriskToken&&(ts.isFunctionExpression(n)||ts.isFunctionDeclaration(n))?'Normal':'Method';
             const prefix=ts.isGetAccessor(n)?'get ':ts.isSetAccessor(n)?'set ':'';
-            return 'c.function('+fn(n,env,options)+',frame,'+string(prefix+inferredName(n))+','+
+            const member=n.name&&ts.isComputedPropertyName(n.name);
+            const display=member?string(prefix)+'+computedName(c,'+(savedKey??property(n.name))+')':
+                string(prefix+inferredName(n));
+            return 'c.function('+fn(n,env,options)+',frame,'+display+','+
                 parameterCount(n)+',Flavor::'+kind+')';
         }
         const derived=ts.isConstructorDeclaration(node)&&!!opts.base;
@@ -408,7 +411,7 @@ function emitModule(record,prefix) {
                     else {
                         check(p,ts.isMethodDeclaration(p)||ts.isGetAccessor(p)||ts.isSetAccessor(p),'unsupported object member');
                         mode=ts.isGetAccessor(p)?'g':ts.isSetAccessor(p)?'s':'v';
-                        v=functionValue(p);
+                        v=functionValue(p,{},key);
                     }
                     operations.push('c.define('+obj+','+key+','+v+",'"+mode+"')");
                 }
@@ -551,7 +554,7 @@ function emitModule(record,prefix) {
                     expression=lookup(binding.site,binding.local);
                     // The engine library is initialized eagerly and has no
                     // cyclic dependencies. Its constants need no getter.
-                    if (record.path==='judas'&&local.get(binding.local).constant) {
+                    if (record.eager&&local.get(binding.local).constant) {
                         bindings+='c.define(ns,'+string(key)+','+expression+');\n';
                         continue;
                     }
@@ -588,7 +591,7 @@ function emitModule(record,prefix) {
         if (top) {
             hoistVars(node);
             const setup=prepare(node.statements), execute=statements(node.statements,true);
-            if (record.path==='judas') {
+            if (record.eager) {
                 body='V ns=c.make();\n'+setup+execute+publish()+'return ns;\n';
             } else {
                 // Declare functions and live exports before evaluating any
@@ -674,6 +677,17 @@ function makeRecord(id,relative,filename,source) {
     return {id,path:relative,unit:file,source,cls};
 }
 const library=makeRecord('','judas','judas',librarySource());
+library.eager=true;
+// Standard-library algorithms use the same compiler as gameplay. Their
+// source is a trusted engine input, never read by an exported player.
+export function compileStandardLibrary() {
+    const pathName='src/scripting/compiled/StandardLibrary.js';
+    const record=makeRecord('',pathName,pathName,read(path.join(root,pathName)));
+    record.eager=true;
+    linkProject(new Map([[record.path,record]]),{ts,check,has,tag,generatedKey,bindingNames});
+    const code=emitModule(record,'standard');
+    return preamble+code.source+'\nV buildStandardLibrary'+params+' { return '+code.main+'(c,parent,self,args); }\n}\n';
+}
 export function compileLibrary() {
     linkProject(new Map([['judas',library]]),{ts,check,has,tag,generatedKey,bindingNames});
     const code=emitModule(library,'lib');
@@ -721,7 +735,8 @@ if (path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
     const [input,out,flag,tool]=process.argv.slice(2);
     const exporter=flag==='--project'?tool:flag;
     try {
-        const source=input==='--library'?compileLibrary():compileObjects(input,exporter).source;
+        const source=input==='--library'?compileLibrary():input==='--standard-library'?compileStandardLibrary():
+            compileObjects(input,exporter).source;
         if (!fs.existsSync(out)||read(out)!==source) fs.writeFileSync(out,source);
     } catch (e) {
         console.error(e.message);

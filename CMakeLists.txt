@@ -529,6 +529,15 @@ set(JUDAS_OBJECT_COMPILER_SOURCES
     scripts/native_objects.mjs scripts/native_statements.mjs scripts/native_patterns.mjs
     scripts/native_modules.mjs scripts/native_generators.mjs scripts/typescript_tooling.mjs
 )
+set(standard_library "${CMAKE_CURRENT_BINARY_DIR}/JudasStandardLibrary.cpp")
+add_custom_command(OUTPUT "${standard_library}"
+    COMMAND node "${CMAKE_CURRENT_SOURCE_DIR}/scripts/native_objects.mjs" --standard-library "${standard_library}"
+    DEPENDS ${JUDAS_OBJECT_COMPILER_SOURCES} src/scripting/compiled/StandardLibrary.js
+        docs/judasjs/api-inventory.json src/scripting/Modules.json
+    VERBATIM)
+set_source_files_properties("${standard_library}" PROPERTIES COMPILE_OPTIONS "-O1;-fno-fast-math;-ffp-contract=off")
+list(APPEND JUDAS_COMPILED_VALUE_SOURCES "${standard_library}")
+
 function(judas_create_native_engine with_objects)
     if(with_objects)
         set(compiled_library "${CMAKE_CURRENT_BINARY_DIR}/JudasCompiledLibrary.cpp")

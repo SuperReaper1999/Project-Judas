@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {compileExamples,compileLibrary} from '../scripts/native_objects.mjs';
+import {compileExamples,compileLibrary,compileStandardLibrary} from '../scripts/native_objects.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const folder=path.join(root,'tests/compiled_language');
@@ -14,7 +14,7 @@ const files=fs.readdirSync(folder).filter(file=>file.endsWith('.js')).sort().map
 assert.ok(files.length);
 const {source,modules}=compileExamples(files);
 assert.equal(files.length,modules.length);
-for (const input of [compileLibrary(),source]) {
+for (const input of [compileLibrary(),compileStandardLibrary(),source]) {
     execFileSync(process.env.CXX||'c++',['-std=c++17','-Isrc','-x','c++','-fsyntax-only','-'],
         {cwd:root,input,stdio:['pipe','inherit','inherit']});
 }

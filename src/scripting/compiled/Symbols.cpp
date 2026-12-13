@@ -60,7 +60,7 @@ void Context::installSymbols() {
     proto.ptr->store("valueOf",builtin("symbol.valueOf"),false);
     proto.ptr->store("toString",builtin("symbol.toString"),false);
     for (auto key:{"iterator","toStringTag","toPrimitive","hasInstance","species","isConcatSpreadable",
-                   "match","matchAll","replace","search","split","unscopables","asyncIterator"}) {
+                   "match","matchAll","replace","search","split","unscopables","asyncIterator","dispose","asyncDispose"}) {
         auto sym=symbolMethod("Symbol",{}, {V(std::string("Symbol.")+key)});
         ctor.ptr->store(key,sym,false);
         auto field=ctor.ptr->own(key);

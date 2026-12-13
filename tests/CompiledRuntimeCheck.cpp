@@ -76,8 +76,18 @@ size_t compare(const Module &module,const Names &names,bool surface) {
     for (size_t i=0;i<names.size();++i) {
         c.begin();
         const auto fn=c.get({ns,Value(names[i])});
-        auto result=c.invoke(fn,{},surface?List{c.global}:List{});
-        const auto actual=c.invoke(stringify,json,{result});
+        Value actual;
+        try {
+            auto result=c.invoke(fn,{},surface?List{c.global}:List{});
+            actual=c.invoke(stringify,json,{result});
+        } catch (const Fault &fault) {
+            auto error=c.caught(fault);
+            std::cerr<<"FAIL "<<module.path<<" "<<names[i]<<" threw "<<c.textOf(error);
+            if (error.ptr) std::cerr<<" "<<c.get({error,Value("stack")}).str();
+            std::cerr<<'\n';
+            ++failed;
+            continue;
+        }
         if (surface) {
             require(actual.type==Tag::String,"invalid compiled surface");
             std::cout<<"{\"reference\":"<<expected[i]<<",\"compiled\":"<<actual.text<<"}\n";

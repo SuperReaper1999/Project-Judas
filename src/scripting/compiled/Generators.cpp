@@ -23,7 +23,7 @@ V create(Context &c,const V &receiver,const V &body) {
         proto=c.make();
         for (auto key:{"next","throw","return"})
             proto.ptr->store(key,c.builtin(std::string("generator.")+key),false);
-        proto.ptr->store(c.iteratorKey,c.builtin("iterator.identity"),false);
+        proto.ptr->prototype=c.get({c.globalValue("Iterator"),V("prototype")});
         proto.ptr->store(c.tagKey,V("Generator"),false);
         proto.ptr->own(c.tagKey)->writable=false;
     }
