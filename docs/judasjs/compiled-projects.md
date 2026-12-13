@@ -89,6 +89,13 @@ and derived initialization share the same call machinery. In a derived
 constructor, a replacement object from `super()` receives the derived fields.
 A script that reads `this` before calling `super()` gets a reference error.
 
+For project functions, methods and classes, `Function.prototype.toString`
+reads the original code from the module bytes already embedded for package
+verification. Bound and built-in functions use the native-code form.
+`fileName`, `lineNumber` and `columnNumber` describe authored functions.
+File paths and locations can differ between players, especially for implicit
+constructors and generated helpers. Use them for diagnostics only.
+
 Sparse arrays preserve missing slots through indexing, deletion and array
 operations. For example, a callback passed to `map` skips those slots, while
 spreading the array produces explicit `undefined` values. Map and Set

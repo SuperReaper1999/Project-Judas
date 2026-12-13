@@ -36,11 +36,20 @@ void Context::install() {
     }
     installErrors(*this);
     functionProto.ptr->store("constructor",globalValue("Function"),false);
-    functionProto.ptr->store("toString",builtin("toString"),false);
+    functionProto.ptr->store("toString",builtin("function.toString"),false);
     for (auto *key:{"call","apply","bind"})
         functionProto.ptr->store(key,builtin(std::string("function.")+key),false);
     globalValue("Function").ptr->store("prototype",functionProto,false);
     installSymbols();
+    functionProto.ptr->store(instanceKey,builtin("function.hasInstance"),false);
+    functionProto.ptr->own(instanceKey)->configurable=functionProto.ptr->own(instanceKey)->writable=false;
+    for (auto key:{"arguments","caller"}) {
+        auto restricted=builtin("function.restricted");
+        define(functionProto,key,restricted,'g',false);
+        define(functionProto,key,restricted,'s',false);
+    }
+    for (auto key:{"fileName","lineNumber","columnNumber"})
+        define(functionProto,key,builtin(std::string("function.get ")+key),'g',false);
     installArrays();
     installBinaryText(*this);
     auto putMethods=[&](const std::string &name,std::initializer_list<const char*> keys) {
@@ -206,6 +215,18 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     }
     if (name=="Reflect.apply") return invoke(first,second,arrayLike(third));
     if (name=="function.empty") return {};
+    if (name=="function.toString") {
+        if (!callable(self)) fail("expected a function");
+        return V(self.str());
+    }
+    if (name=="function.restricted") fail("restricted function property");
+    if (name=="function.hasInstance") return V(ordinaryInstance(first,self));
+    if (name.rfind("function.get ",0)==0) {
+        auto source=callable(self)?self.ptr->source:nullptr;
+        if (!source) return {};
+        if (name=="function.get fileName") return V(source->file);
+        return V(double(name=="function.get lineNumber"?source->line:source->column));
+    }
     if (name.rfind("Object.",0)==0 || name.rfind("Reflect.",0)==0 || name.rfind("object.",0)==0)
         return objectMethod(name,self,a);
     if (name=="toString") {

@@ -95,6 +95,40 @@ function emitModule(record,prefix) {
     const parts=[], computed=new Map(), regexPrograms=new Set();
     let serial=0;
     const name=()=>prefix+'_'+serial++;
+    // Functions refer to spans of the same embedded module bytes checked
+    // by the loader. Map TypeScript's UTF-16 offsets to byte offsets once.
+    const payload=prefix+'_source';
+    const offsets=record.eager?null:new Uint32Array(record.source.length+1);
+    if (offsets) {
+        let index=0, byte=0;
+        for (const ch of record.source) {
+            byte+=Buffer.byteLength(ch);
+            index+=ch.length;
+            offsets[index]=byte;
+        }
+        parts.push('static constexpr char '+payload+'[]='+literal(record.source)+';');
+    }
+    function definition(node) {
+        const file=node.getSourceFile();
+        if (record.eager||file!==record.unit) return null;
+        let start=node.getStart(),pos=start;
+        if (ts.isClassLike(node)) {
+            start=node.getChildren().find(t=>t.kind===K.ClassKeyword).getStart();
+            pos=node.members.find(ts.isConstructorDeclaration)?.getStart()??node.end-1;
+        } else if (ts.isFunctionDeclaration(node)||ts.isFunctionExpression(node)) {
+            start=pos=node.getChildren().find(t=>t.kind===K.FunctionKeyword).getStart();
+        } else if (node.name) {
+            pos=node.name.getStart();
+            if (has(node,K.StaticKeyword))
+                start=node.getChildren().find(t=>t.kind!==K.SyntaxList&&t.kind!==K.StaticKeyword).getStart();
+        }
+        const loc=sourcePosition(file,pos);
+        const key=name();
+        parts.push('static constexpr FunctionSource '+key+'{std::string_view('+payload+'+'+
+            offsets[start]+','+(offsets[node.end]-offsets[start])+'),'+literal(record.path)+','+
+            (loc.line+1)+','+(loc.character+1)+'};');
+        return key;
+    }
     function fn(node,outer=null,opts={}) {
         if (node.asteriskToken&&!opts.validateGenerator) {
             // The host transform lowers const/let to function-scoped vars.
@@ -212,8 +246,10 @@ function emitModule(record,prefix) {
             const member=n.name&&ts.isComputedPropertyName(n.name);
             const display=member?string(prefix)+'+computedName(c,'+(savedKey??property(n.name))+')':
                 string(prefix+inferredName(n));
-            return 'c.function('+fn(n,env,options)+',frame,'+display+','+
+            const metadata=definition(n);
+            const build='c.function('+fn(n,env,options)+',frame,'+display+','+
                 parameterCount(n)+',Flavor::'+kind+')';
+            return metadata?'withSource('+build+','+metadata+')':build;
         }
         const derived=ts.isConstructorDeclaration(node)&&!!opts.base;
         const receiver=()=>lookup(node,'<this>',false,true);
@@ -528,8 +564,8 @@ function emitModule(record,prefix) {
                     (instanceInit?instanceInit+'(c,parent,receiver,{});':'')+'return receiver; }');
             }
             out+=target+'=c.klass('+construct+',frame,'+parent+','+string(inferredName(s))+','+parameterCount(ctor)+');\n';
-            const start=s.getChildren().find(t=>t.kind===K.ClassKeyword).getStart();
-            out+=target+'.ptr->source='+literal(s.getSourceFile().text.slice(start,s.end))+';\n';
+            const metadata=definition(s);
+            if (metadata) out+=target+'.ptr->source=&'+metadata+';\n';
             for (const m of s.members) {
                 if (ts.isConstructorDeclaration(m)||ts.isPropertyDeclaration(m)||ts.isClassStaticBlockDeclaration(m)) continue;
                 check(m,ts.isMethodDeclaration(m)||ts.isGetAccessor(m)||ts.isSetAccessor(m),'unsupported class member');
@@ -705,7 +741,7 @@ function emitModule(record,prefix) {
         return id;
     }
     const main=fn(record.unit);
-    return {main,source:parts.join('\n'),imports:record.imports};
+    return {main,source:parts.join('\n'),imports:record.imports,payload};
 }
 
 function makeRecord(id,relative,filename,source) {
@@ -760,7 +796,7 @@ function emitProject(registry) {
         if (rec===library) continue;
         const code=emitModule(rec,'module'+fragments.length);
         fragments.push(code.source);
-        entries.push('{'+literal(rec.id)+','+literal(rec.path)+',std::string_view('+literal(rec.source)+','+
+        entries.push('{'+literal(rec.id)+','+literal(rec.path)+',std::string_view('+code.payload+','+
             Buffer.byteLength(rec.source)+'),'+code.main+',{'+code.imports.map(literal).join(',')+'}}');
         modules.push({path:rec.path,kind:rec.cls?'class':'module',status:'supported',profile:'objects'});
     }

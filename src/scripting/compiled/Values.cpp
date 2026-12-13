@@ -99,8 +99,8 @@ std::string Value::str() const {
             if (!message||message->value.type!=Tag::String||message->value.text.empty()) return category;
             return category.empty()?message->value.text:category+": "+message->value.text;
         }
-        if (callable(*this) && ptr->source) return ptr->source;
-        return callable(*this) ? "function " + ptr->name + "() { [native code] }" : "[object Object]";
+        if (callable(*this) && ptr->source) return std::string(ptr->source->text);
+        return callable(*this) ? "function " + ptr->name + "() {\n    [native code]\n}" : "[object Object]";
     default: return "undefined";
     }
 }
@@ -151,6 +151,17 @@ bool same(const V &a, const V &b) {
     if (a.none() && b.none()) return true;
     return a.type == b.type && a.ptr == b.ptr && a.number == b.number && a.text == b.text;
 }
+bool Context::ordinaryInstance(const V &value,const V &ctor) {
+    if (!callable(ctor)) return false;
+    if (ctor.ptr->flavor==Flavor::Bound)
+        return binary(Op::Instance,{value,ctor.ptr->parent.ptr->items[0]}).truth();
+    if (!value.ptr) return false;
+    const auto proto=get({ctor,V("prototype")});
+    if (!proto.ptr) fail("invalid instanceof prototype");
+    for (auto q=value.ptr;q;q=q->prototype.ptr)
+        if (q->prototype.ptr==proto.ptr) return true;
+    return false;
+}
 V Context::binary(Op op, Pair p) {
     const auto &a = p.left, &b = p.right;
     if (op == Op::Strict || op == Op::StrictNe) return V(same(a,b) == (op == Op::Strict));
@@ -182,14 +193,7 @@ V Context::binary(Op op, Pair p) {
             if (!method.empty()) return V(invoke(method,b,{a}).truth());
         }
         if (!callable(b)) fail("invalid instanceof target");
-        if (b.ptr->flavor==Flavor::Bound)
-            return binary(op,{a,b.ptr->parent.ptr->items[0]});
-        if (!a.ptr) return V(false);
-        const auto proto=get({b,V("prototype")});
-        if (!proto.ptr) fail("invalid instanceof prototype");
-        for (auto q = a.ptr; q; q = q->prototype.ptr)
-            if (q->prototype.ptr == proto.ptr) return V(true);
-        return V(false);
+        return V(ordinaryInstance(a,b));
     }
     if (op == Op::In) {
         if (!b.ptr) fail("invalid in target");

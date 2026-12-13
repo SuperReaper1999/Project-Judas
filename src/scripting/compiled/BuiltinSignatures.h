@@ -17,7 +17,7 @@ inline Signature signature(const std::string &dispatch) {
     std::string_view key=dispatch;
     if (key=="AggregateError"||key=="Error.captureStackTrace") return {std::string(key=="AggregateError"?"AggregateError":"captureStackTrace"),2};
     if (key=="SuppressedError") return {"SuppressedError",3};
-    if (key=="function.empty") return {"",0};
+    if (key=="function.empty"||key=="function.restricted") return {"",0};
     if (key.substr(0,7)=="cursor.") return {"next",0};
     if (key=="string.iterator") return {"[Symbol.iterator]",0};
     if (key=="symbol.primitive"||key=="date.primitive") return {"[Symbol.toPrimitive]",1};

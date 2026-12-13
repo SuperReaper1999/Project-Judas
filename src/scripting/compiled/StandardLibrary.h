@@ -2,6 +2,10 @@
 #include "Values.h"
 
 namespace JudasCompiled {
+inline Value withSource(Value fn,const FunctionSource &source) {
+    fn.ptr->source=&source;
+    return fn;
+}
 inline std::string computedName(Context &c,const std::string &key) {
     if (!symbolKey(key)) return key;
     auto description=c.symbolMethod("symbol.description",c.propertyKey(key),{});

@@ -73,6 +73,11 @@ struct WeakEntry {
     size_t symbol=none;
     Value value;
 };
+struct FunctionSource {
+    std::string_view text;
+    const char *file;
+    unsigned line,column;
+};
 struct Object {
     Kind kind = Kind::Plain;
     Value prototype, parent;
@@ -101,7 +106,7 @@ struct Object {
     Flavor flavor = Flavor::Internal;
     size_t arity = 0;
     // Generated source literals have static storage duration.
-    const char *source = nullptr;
+    const FunctionSource *source = nullptr;
     std::string builtin, name;
     bool frozen = false, marked = false;
     bool extensible = true, sealed = false, lengthWritable = true, indexed = false;
@@ -270,6 +275,7 @@ struct Context {
     std::string keyOf(const Value &v);
     std::string textOf(const Value &v);
     Value binary(Op op,Pair p);
+    bool ordinaryInstance(const Value &value,const Value &ctor);
     Value propertyKey(const std::string &key) const;
     Value symbolMethod(const std::string &name,const Value &self,const List &args);
     void installSymbols();
