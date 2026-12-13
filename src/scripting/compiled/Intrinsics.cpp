@@ -26,8 +26,8 @@ static double monotonicMilliseconds() {
 }
 void Context::install() {
     for (auto *name : {"Number","String","Array","Object","Boolean","Error","TypeError","RangeError",
-                       "Math","Date","Map","Set","JSON","BigInt","performance","Reflect","Function","__judas"}) {
-        V value=oneOf(name,{"Math","JSON","Date","performance","Reflect"}) ? make() : builtin(name);
+                       "Math","Map","Set","JSON","BigInt","performance","Reflect","Function","__judas"}) {
+        V value=oneOf(name,{"Math","JSON","performance","Reflect"}) ? make() : builtin(name);
         global.ptr->store(name,value);
     }
     for (auto *name : {"Error","TypeError","RangeError","ReferenceError","SyntaxError","EvalError",
@@ -70,7 +70,7 @@ void Context::install() {
     define(objectProto,"__proto__",builtin("object.setProto"),'s',false);
     arrayProto.ptr->store("toString",builtin("toString"),false);
     putMethods("Array",{"from","isArray","of"});
-    putMethods("Date",{"now"});
+    installDate();
     putMethods("performance",{"now"});
     timeOrigin=monotonicMilliseconds();
     globalValue("performance").ptr->store("timeOrigin",V(timeOrigin));
@@ -204,8 +204,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     }
     if (name=="performance.now")
         return V(monotonicMilliseconds()-timeOrigin);
-    if (name=="Date.now") return V(double(std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count()));
+    if (name=="Date"||name.rfind("Date.",0)==0||name.rfind("date.",0)==0) return dateMethod(name,self,a);
     if (name=="JSON.parse"||name=="JSON.stringify") return jsonMethod(name,a);
     if (name.rfind("String.",0)==0||oneOf(name,{"string.concat","string.normalize","string.isWellFormed",
             "string.toWellFormed","encodeURIComponent","decodeURIComponent","encodeURI","decodeURI"}))

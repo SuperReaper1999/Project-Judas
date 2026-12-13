@@ -145,6 +145,7 @@ std::string tag(const V &v) {
     if (v.kind(Kind::DataView)) return "DataView";
     if (v.kind(Kind::Typed)) return v.ptr->name;
     if (v.kind(Kind::RegExp)) return "RegExp";
+    if (v.kind(Kind::Date)) return "Date";
     return "Object";
 }
 } // namespace

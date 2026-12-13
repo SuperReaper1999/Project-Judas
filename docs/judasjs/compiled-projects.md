@@ -121,6 +121,12 @@ functions, lists of properties and indentation. The plain-data requirements
 for engine persistence still apply to `this.state`. A replacer in application
 code cannot bypass the save validator.
 
+Use `Date` with millisecond timestamps, ISO input and the output of
+`toString` or `toUTCString`. Local calendar operations use the player's
+timezone. Other legacy date formats are outside this subset. Save a timestamp
+or ISO string, then reconstruct the date after loading. Use simulation time
+instead of wall time for deterministic gameplay.
+
 Use `DataView` to read and write unaligned integers and floating-point
 values in either byte order. Views share their `ArrayBuffer` with typed
 arrays. Slicing a buffer creates an independent copy.

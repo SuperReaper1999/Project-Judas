@@ -15,6 +15,9 @@ V Context::primitive(const V &input,Hint hint) {
         if (result.ptr) fail("Symbol.toPrimitive returned an object");
         return result;
     }
+    return ordinaryPrimitive(object,hint);
+}
+V Context::ordinaryPrimitive(const V &object,Hint hint) {
     for (unsigned i=0;i<2;++i) {
         const auto key=(hint==Hint::String)==(i==0)?"toString":"valueOf";
         V method=get({object,V(key)});
