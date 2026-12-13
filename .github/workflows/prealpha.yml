@@ -120,6 +120,7 @@ jobs:
           python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs build/judas_compiled_check --suite interactions --seed 718231 --count 64 --report .cache/prealpha/ci/interactions.json
           python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs build/judas_compiled_check --suite compiler --seed 953771 --count 60 --report .cache/prealpha/ci/compiler.json
           python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs build/judas_compiled_check --suite patterns --seed 5409 --count 64 --report .cache/prealpha/ci/patterns.json
+          python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs build/judas_compiled_check --suite numbers --seed 230853 --count 64 --report .cache/prealpha/ci/numbers.json
           python3 tools/workspace_storage.py run -- python3 scripts/compiled_standard_library.py build/judas_compiled_check --require-synchronous --report .cache/prealpha/ci/standard-library.json
       - name: Focused native gates
         run: |

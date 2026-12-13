@@ -44,6 +44,29 @@ export function program(seed,index,suite='core') {
             return results;`;
         return {index,family,source:wrap(body)};
     }
+    if (suite==='numbers') {
+        // Carry raw binary64 words, so neither the build host's decimal
+        // formatting nor literal parsing supplies an expected answer.
+        const cases=[];
+        const digits='0123456789abcdefghijklmnopqrstuvwxyz';
+        for (let i=0;i<16;i++) {
+            const base=next()%35+2, length=pick([11,16,17,21,35,54,57,92,129,330]);
+            const text=Array.from({length},()=>digits[next()%base]).join('');
+            const high=i%4?next():(next()%2047)<<20;
+            cases.push([high,i%4?next():0,base,text,next()%100+1]);
+        }
+        const data=JSON.stringify(JSON.stringify(cases));
+        return {index,family:'numbers',source:wrap(`
+            const results=[],bits=new DataView(new ArrayBuffer(8));
+            for (const [hi,lo,base,text,n] of JSON.parse(${data})) {
+                bits.setUint32(0,hi);
+                bits.setUint32(4,lo);
+                const x=bits.getFloat64(0);
+                results.push([x.toString(base),String(parseInt(text,base)),
+                    String(x),x.toExponential(),x.toPrecision(n),x.toFixed(n)]);
+            }
+            return results;`)};
+    }
     if (suite==='patterns') {
         const leaf=()=>pick(['a','b','a','b','.','\\w','\\d','\\s','[ab]','[^a]','[a-b]','[\\db]','(?:)','🌙']);
         const q=()=>pick(['','','?','*','+','{0,2}','{1,3}?','??','+?','*?']);

@@ -7,6 +7,35 @@ export function parseNumbers() {
         Number.isNaN(parseInt('1',37)),Number.isNaN('abc'),Number.isFinite('3')];
 }
 
+export function numericOptions() {
+    const log=[];
+    const hook=(id,x)=>({[Symbol.toPrimitive](hint){log.push(id+':'+hint);return x;}});
+    const check=fn=>{try{return String(fn());}catch(e){return e.name;}};
+    const values=[];
+    for(const key of ['toString','toPrecision','toFixed','toExponential','valueOf','toLocaleString']){
+        for(const x of [1.25,NaN,new Number(42),'not numeric']) {
+            for(const n of [2,0n,undefined]){
+                values.push(check(()=>Number.prototype[key].call(x,hook('n',n))));
+            }
+        }
+    }
+    return [values,check(()=>parseInt(hook('input','ff'),hook('base',16))),
+        check(()=>parseInt(hook('input',Symbol()),hook('bad',2))),
+        check(()=>parseFloat(hook('decimal','2.5px'),hook('ignored',0))),
+        check(()=>NaN.toExponential(1n)),check(()=>Infinity.toPrecision(Symbol())),log];
+}
+
+export function exponentBoundaries() {
+    const out=[];
+    let x=Number.MIN_VALUE;
+    for(let i=-1074;i<=1023;++i) {
+        if(i%37===0||i===-1017||i===-1022||i===1023)
+            out.push([i,String(x),x.toExponential(),(-x).toExponential()]);
+        x*=2;
+    }
+    return out;
+}
+
 export function constants() {
     const values = [Number.MAX_SAFE_INTEGER,Number.MIN_SAFE_INTEGER,Number.EPSILON,Number.MIN_VALUE,
         Number.MAX_VALUE,Number.POSITIVE_INFINITY,Number.NEGATIVE_INFINITY,Number.NaN,
@@ -16,6 +45,24 @@ export function constants() {
         Math.expm1(0), Math.log1p(0), Math.hypot(3,4,12), Number.isNaN(1 ** Infinity),
         Object.is(Math.min(0,-0),-0),Object.is(Math.max(-0,0),0),Object.is(Math.round(-.5),-0),
         Object.is(Math.round(-0),-0), Math.random()>=0 && Math.random()<1];
+}
+
+export function radixBoundaries() {
+    const values=[.1,.25,.8,1/3,-3.4,23.3,Number.EPSILON,2**-1022,Number.MIN_VALUE,
+        Number.MAX_VALUE,Number.MAX_SAFE_INTEGER,2**53,2**64,1e23];
+    const input=['01011010011010001100001010000011000000011110101000011011',
+        '1'+'0'.repeat(52)+'1','1'+'0'.repeat(51)+'11','1'.repeat(1024),
+        '1'+'0'.repeat(1024),'0'.repeat(1200)+'1111'];
+    return [
+        values.map(x=>[2,3,5,8,16,24,32,36].map(base=>x.toString(base))),
+        input.map(text=>[String(parseInt(text,2)),String(Number('0b'+text)),
+            String(parseInt('-'+text+'x',2)),String(Number('0b'+text+'x'))]),
+        ['1ffffffffffffff','1ffffffffffffff0','23456789ab01234567','f'.repeat(257)]
+            .map(h=>[String(Number('0x'+h)),String(parseInt(h,16))]),
+        [-1,1].map(sign=>[String(parseInt(sign+'202672483982837487236546',10)),
+            String(parseInt(sign+'abc123xyz789',36))]),
+        String(Number('0o765432123456701234567')),
+    ];
 }
 
 export function formatNumbers() {

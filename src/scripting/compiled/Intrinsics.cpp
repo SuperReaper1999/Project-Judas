@@ -282,7 +282,19 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     }
     if (name.rfind("Number.",0)==0||name.rfind("number.",0)==0||
         oneOf(name,{"parseInt","parseFloat","isFinite","isNaN"})) {
-        if (first.ptr&&oneOf(name,{"parseInt","parseFloat","isFinite","isNaN"}))
+        if (name=="parseInt"&&(first.ptr||second.ptr)) {
+            // ToString on the input can throw before the radix is read.
+            auto text=V(textOf(first));
+            auto radix=primitive(second,Hint::Number);
+            return numberMethod(name,self,{text,radix});
+        }
+        if (first.ptr&&self.unbox().type==Tag::Number&&
+            oneOf(name,{"number.toString","number.toFixed","number.toPrecision","number.toExponential"})) {
+            // Validate the receiver first. An object yielding undefined
+            // is still an explicit precision argument, unlike omission.
+            return numberMethod(name,self.unbox(),{V(primitive(first,Hint::Number).num())});
+        }
+        if (first.ptr&&oneOf(name,{"parseFloat","isFinite","isNaN"}))
             return numberMethod(name,self,{primitive(first,name.rfind("parse",0)==0?Hint::String:Hint::Number),second});
         return numberMethod(name,self.unbox(),a);
     }

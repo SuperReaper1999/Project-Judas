@@ -304,7 +304,7 @@ static void addBinary64(Words &sum,double value) {
     }
     trim(sum);
 }
-static double roundedSum(const Words &sum) {
+static double roundedMagnitude(const Words &sum,int scale) {
     const auto width=bits(sum);
     const unsigned discarded=width>53?width-53:0;
     auto bit=[&](unsigned i){return (sum[i/32]>>(i%32))&1;};
@@ -315,7 +315,86 @@ static double roundedSum(const Words &sum) {
         for (unsigned i=0;!up&&i<discarded-1;++i) up=bit(i);
         if (up) ++top;
     }
-    return std::ldexp(double(top),int(discarded)-1074);
+    return std::ldexp(double(top),int(discarded)+scale);
+}
+
+// Accumulate the validated input exactly. Rounding the partial value at
+// each digit can lose bits that decide a halfway case much later.
+double parseRadixInteger(std::string_view digits,unsigned radix) {
+    Words magnitude;
+    for (char c:digits) {
+        const unsigned d=c>='0'&&c<='9'?unsigned(c-'0'):unsigned((c|32)-'a')+10;
+        accumulate(magnitude,radix,d);
+        if (magnitude.size()>32) return INFINITY;
+    }
+    return roundedMagnitude(magnitude,0);
+}
+
+static Words scaled(uint64_t n,unsigned power) {
+    Words result(power/32,0);
+    result.push_back(uint32_t(n));
+    if (n>>32) result.push_back(uint32_t(n>>32));
+    if (power%32) accumulate(result,uint32_t(1)<<(power%32),0);
+    return result;
+}
+
+// Express the magnitude and its binary rounding interval over one exact
+// denominator. In units of one quarter of an ulp, the upper midpoint is
+// two units away. An exact power of two above the smallest normal has a
+// closer lower neighbour. Subnormals all have the same spacing.
+std::string formatRadixMagnitude(double value,unsigned radix) {
+    uint64_t raw;
+    std::memcpy(&raw,&value,sizeof(raw));
+    const int exponent=int(raw>>52);
+    const uint64_t leading=uint64_t(1)<<52;
+    const uint64_t significand=(raw&(leading-1))|(exponent?leading:0);
+    const int shift=std::max(1,exponent)-1023-52-2;
+    const unsigned left=unsigned(std::max(0,shift));
+    auto num=scaled(4*significand,left);
+    auto lower=scaled(exponent>1&&significand==leading?1:2,left);
+    auto upper=scaled(2,left);
+    auto den=scaled(1,unsigned(std::max(0,-shift)));
+    int point=0;
+    while (compare(num,den)>=0) {
+        accumulate(den,radix,0);
+        ++point;
+    }
+
+    uint64_t prefix=0,best=0;
+    int scale=0;
+    Words complement;
+    for (;;) {
+        accumulate(num,radix,0);
+        accumulate(lower,radix,0);
+        accumulate(upper,radix,0);
+        // At most radix-1 subtractions per significant digit. Before
+        // the last step the lower margin is less than one digit unit,
+        // so the prefix always fits in 55 bits plus one radix digit.
+        prefix*=radix;
+        while (compare(num,den)>=0) { subtract(num,den); ++prefix; }
+        --point;
+        if (!prefix) continue;
+        complement=den;
+        subtract(complement,num);
+        const int side=compare(num,complement);
+        const bool up=side>0||(side==0&&(prefix&1));
+        const int edge=up?compare(complement,upper):compare(num,lower);
+        // The reference shortens the nearest numeral only while each
+        // precision round-trips. With unequal margins a shorter value
+        // can work even when the next longer one fails.
+        if (edge>0||(edge==0&&(significand&1))) best=0;
+        else if (!best) { best=prefix+up; scale=point; }
+        if (num.empty()||compare(lower,den)>=0) break;
+    }
+    char buffer[65];
+    auto end=std::to_chars(buffer,buffer+sizeof(buffer),best,int(radix));
+    std::string out(buffer,end.ptr);
+    const int position=int(out.size())+scale;
+    while (out.size()>1&&out.back()=='0') out.pop_back();
+    if (position<=0) return "0."+std::string(size_t(-position),'0')+out;
+    if (size_t(position)>=out.size()) out.resize(size_t(position),'0');
+    else out.insert(size_t(position),1,'.');
+    return out;
 }
 
 V preciseSum(Context &c,const V &input) {
@@ -339,7 +418,7 @@ V preciseSum(Context &c,const V &input) {
     const bool negate=compare(positive,negative)<0;
     if (negate) positive.swap(negative);
     subtract(positive,negative);
-    const auto magnitude=roundedSum(positive);
+    const auto magnitude=roundedMagnitude(positive,-1074);
     return V(negate?-magnitude:magnitude);
 }
 

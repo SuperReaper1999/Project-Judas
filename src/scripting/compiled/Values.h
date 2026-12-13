@@ -264,7 +264,7 @@ std::optional<size_t> indexOf(const std::string &key);
 bool owns(const Value &object,const std::string &key);
 bool same(const Value &, const Value &);
 std::string typeName(const Value &);
-std::string numberText(double);
+std::string numberText(double,bool scientific=false);
 std::uint32_t uint32(double);
 inline Value canonical(Value v) { return v.none()?Value{}:std::move(v); }
 Value bigint(const std::string &text);

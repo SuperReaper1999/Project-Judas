@@ -348,6 +348,13 @@ text into bytes separately.
 
 The number library includes `parseInt`, `parseFloat`, numeric constants,
 common radix and precision formatting and the standard Math functions.
+Integer text with many digits is rounded once when converted to a Number.
+Use `BigInt` to preserve the exact integer. `parseInt(text, base)` accepts
+a digit prefix in bases 2 through 36. `Number(text)` requires a complete
+number, including for `0x`, `0o` and `0b` inputs. For other bases,
+`x.toString(base)` chooses digits that round back to the same Number.
+The conversion checks cover halfway cases, subnormal values and overflow.
+
 Use `Math.sumPrecise(iterable)` to accumulate finite numbers exactly
 before rounding the total. It rejects non-numeric elements and closes
 the iterator on that error. Decimal text at binary exponent boundaries
@@ -508,7 +515,11 @@ python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs
 The `patterns` suite compares sixteen generated matches per script.
 It varies flags, anchors, references, lookaround, sets, captures, input
 and starting position. Run the CI sample with `--suite patterns --seed 5409
---count 64`. Use `--start INDEX --count 1` with the same suite and seed to
+--count 64`. The `numbers` suite uses pairs of 32-bit words to construct
+binary64 values and compares decimal and other radix conversions. Run
+the CI sample with `--suite numbers --seed 230853 --count 64`.
+
+Use `--start INDEX --count 1` with the same suite and seed to
 replay one input. A failure record contains both outputs and the exact
 source. By default, up to three
 differences also get smaller reproductions. Pass `--shrink N` to adjust that

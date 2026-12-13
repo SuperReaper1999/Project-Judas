@@ -28,12 +28,13 @@ std::optional<size_t> indexOf(const std::string &k) {
     if (result.ec != std::errc() || result.ptr != end || value >= UINT32_MAX) return {};
     return value;
 }
-std::string numberText(double n) {
-    if (n == 0) return "0";
+std::string numberText(double n,bool scientific) {
+    if (n == 0) return scientific?"0e+0":"0";
     if (std::isnan(n)) return "NaN";
     if (!std::isfinite(n)) return n < 0 ? "-Infinity" : "Infinity";
     char buf[128];
-    auto end = std::to_chars(buf,buf+sizeof(buf),n,std::chars_format::general).ptr;
+    const auto style=scientific?std::chars_format::scientific:std::chars_format::general;
+    auto end = std::to_chars(buf,buf+sizeof(buf),n,style).ptr;
     // At a normal binary exponent boundary the spacing below a positive
     // value is half the spacing above. The shortest round-trip string may
     // use the *farther* decimal. The bundled player chooses the nearest
@@ -47,7 +48,7 @@ std::string numberText(double n) {
             if (shortest>1) --shortest; // decimal point
             for (int digits=std::numeric_limits<double>::max_digits10;digits>=shortest;--digits) {
                 char candidate[128];
-                auto next=std::to_chars(candidate,candidate+sizeof(candidate),n,std::chars_format::general,digits).ptr;
+                auto next=std::to_chars(candidate,candidate+sizeof(candidate),n,style,digits-int(scientific)).ptr;
                 double rounded=0;
                 auto parsed=std::from_chars(candidate,next,rounded);
                 if (parsed.ec!=std::errc()||rounded!=n) break;
@@ -59,7 +60,7 @@ std::string numberText(double n) {
     const auto e = out.find('e');
     if (e == std::string::npos) return out;
     int exp = std::atoi(out.c_str()+e+1);
-    if (exp < -6 || exp >= 21)
+    if (scientific || exp < -6 || exp >= 21)
         return out.substr(0,e) + (exp >= 0 ? "e+" : "e") + std::to_string(exp);
     auto digits = out.substr(n < 0 ? 1 : 0,e-(n < 0 ? 1 : 0));
     if (digits.size() > 1 && digits[1] == '.') digits.erase(1,1);

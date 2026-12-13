@@ -34,10 +34,18 @@ unsigned digit(char c) {
     return 36;
 }
 double integer(const std::string &text,unsigned radix,size_t start,bool whole) {
-    double out=0;
+    uint64_t n=0;
     size_t i=start;
-    while (i<text.size()&&digit(text[i])<radix) out=out*radix+digit(text[i++]);
-    return i==start||(whole&&i<text.size())?notNumber:out;
+    for (;i<text.size();++i) {
+        const auto d=digit(text[i]);
+        if (d>=radix) break;
+        // A final multiply by at most 36 still fits in 64 bits. Keep
+        // scanning for invalid suffixes even after a long input overflows.
+        if (n<(uint64_t(1)<<53)) n=n*radix+d;
+    }
+    if (i==start||(whole&&i<text.size())) return notNumber;
+    if (n<(uint64_t(1)<<53)) return double(n);
+    return parseRadixInteger(std::string_view(text).substr(start,i-start),radix);
 }
 double prefixInteger(const std::string &input,int radix) {
     const auto s=trim(input);
@@ -89,47 +97,51 @@ int precision(const V &value,int min,int max) {
 std::string radixText(double x,int base) {
     if (base==10||!std::isfinite(x)||x==0) return numberText(x);
     const double m=std::abs(x);
-    double whole=std::floor(m),fraction=m-whole;
     std::string s;
-    do {
-        s.push_back(digits[int(std::fmod(whole,base))]);
-        whole=std::floor(whole/base);
-    } while (whole>0);
-    std::reverse(s.begin(),s.end());
-    if (fraction) {
-        s+='.';
-        double threshold=(std::nextafter(m,INFINITY)-m)/2;
-        for (int i=0;i<1100&&fraction>0;++i) {
+    if (m<0x1p53&&m==std::trunc(m)) {
+        char buffer[64];
+        auto end=std::to_chars(buffer,buffer+sizeof(buffer),uint64_t(m),base);
+        s.assign(buffer,end.ptr);
+    } else if ((base&(base-1))==0) {
+        // Power-of-two bases can extract digits without any rounding.
+        double whole=std::floor(m),fraction=m-whole;
+        do {
+            s.push_back(digits[int(std::fmod(whole,base))]);
+            whole=std::floor(whole/base);
+        } while (whole>0);
+        std::reverse(s.begin(),s.end());
+        if (fraction) s+='.';
+        while (fraction>0) {
             fraction*=base;
-            threshold*=base;
             const int part=int(fraction);
             s+=digits[part];
             fraction-=part;
-            if (fraction<=threshold) break;
-            if (1.-fraction<=threshold&&part<base-1) { s.back()=digits[part+1]; break; }
         }
-    }
+    } else s=formatRadixMagnitude(m,unsigned(base));
     return x<0?"-"+s:s;
 }
 // Binary64 has at most 1074 fractional bits. Obtain its exact decimal
 // expansion once, then perform the JS half-up rounding on its magnitude.
 std::string format(double x,const std::string &method,const V &count) {
     const bool fixed=method=="toFixed", exp=method=="toExponential";
-    if (method=="toPrecision"&&count.none()) return numberText(x);
-    if (!fixed&&!std::isfinite(x)) return numberText(x);
+    if (!fixed&&count.none()) return numberText(x,exp);
+    if (!fixed&&!std::isfinite(x)) {
+        // Conversion can throw even when the range check is skipped.
+        (void)count.num();
+        return numberText(x);
+    }
     const int n=precision(count,method=="toPrecision"?1:0,100);
     if (fixed&&(!std::isfinite(x)||std::abs(x)>=1e21)) return numberText(x);
     char buffer[1120];
     const auto mode=std::chars_format::scientific;
-    auto end=exp&&count.none()?std::to_chars(buffer,buffer+sizeof(buffer),std::abs(x),mode):
-        std::to_chars(buffer,buffer+sizeof(buffer),std::abs(x),mode,1075);
+    auto end=std::to_chars(buffer,buffer+sizeof(buffer),std::abs(x),mode,1075);
     if (end.ec!=std::errc()) fail("number format failed");
     std::string s(buffer,end.ptr);
     const auto pos=s.find('e');
     int e=std::atoi(s.c_str()+pos+1);
     s.resize(pos);
     if (s.size()>1) s.erase(1,1);
-    int keep=fixed?e+1+n:exp?(count.none()?int(s.size()):n+1):n;
+    int keep=fixed?e+1+n:exp?n+1:n;
     if (keep<0) { s="0"; e=0; }
     else if (size_t(keep)<s.size()) {
         bool increment=s[size_t(keep)]>='5';
