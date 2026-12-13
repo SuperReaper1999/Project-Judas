@@ -1,4 +1,5 @@
 #include "Values.h"
+#include "Numbers.h"
 #include "Text.h"
 #include <algorithm>
 #include <charconv>
@@ -76,12 +77,7 @@ double Value::num() const {
     if (type == Tag::Boolean || type == Tag::Number) return number;
     if (type == Tag::Null) return 0;
     if (empty()) return nanValue;
-    auto s = str();
-    auto first = s.find_first_not_of(" \r\n\t\v\f");
-    if (first == std::string::npos) return 0;
-    char *end;
-    double d = std::strtod(s.c_str()+first,&end);
-    return s.find_first_not_of(" \r\n\t\v\f",size_t(end-s.c_str())) == std::string::npos ? d : nanValue;
+    return parseNumber(str());
 }
 uint32_t uint32(double d) {
     if (!std::isfinite(d)) return 0;
@@ -160,7 +156,7 @@ V binary(Op op, Pair p) {
     case Op::Mul: return V(x*y);
     case Op::Div: return V(x/y);
     case Op::Mod: return V(std::fmod(x,y));
-    case Op::Pow: return V(std::pow(x,y));
+    case Op::Pow: return V(power(x,y));
     case Op::Less: return V(x<y);
     case Op::Le: return V(x<=y);
     case Op::Greater: return V(x>y);

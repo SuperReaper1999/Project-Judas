@@ -1,4 +1,5 @@
 #include "Values.h"
+#include "Numbers.h"
 #include <algorithm>
 #include <chrono>
 #include <charconv>
@@ -49,9 +50,7 @@ void Context::install() {
         V target=globalValue(name);
         for (auto *key:keys) target.ptr->store(key,builtin(name+"."+key),false);
     };
-    putMethods("Math",{"max","min","abs","round","floor","ceil","sin","cos","tan","sqrt","hypot","sign",
-                       "exp","log","pow","asin","acos","atan","atan2","imul","trunc","fround","log2","log10","cbrt"});
-    putMethods("Number",{"isInteger","isFinite","isNaN","isSafeInteger"});
+    installNumbers(*this);
     putMethods("Object",{"keys","entries","values","assign","fromEntries","freeze","getOwnPropertyDescriptors",
                          "getOwnPropertyNames","getOwnPropertyDescriptor","getPrototypeOf","hasOwn","defineProperties",
                          "defineProperty","create","setPrototypeOf","is","isSealed","isFrozen","seal","preventExtensions",
@@ -70,8 +69,6 @@ void Context::install() {
     timeOrigin=monotonicMilliseconds();
     globalValue("performance").ptr->store("timeOrigin",V(timeOrigin));
     putMethods("JSON",{"parse","stringify"});
-    globalValue("Math").ptr->store("PI",V(std::acos(-1.)),false);
-    globalValue("Math").ptr->store("E",V(std::exp(1.)),false);
     globalValue("Object").ptr->store("prototype",objectProto,false);
     globalValue("Array").ptr->store("prototype",arrayProto,false);
     auto methods=[&](V target,const std::string &prefix,std::initializer_list<const char*> keys) {
@@ -106,7 +103,7 @@ V Context::method(const V &self, const std::string &key) {
             "indexOf","lastIndexOf","slice","substring","split","padStart","padEnd","replace","replaceAll","repeat",
             "search","match"}))
         return builtin("string."+key);
-    if (self.type==Tag::Number && oneOf(key,{"toFixed","toExponential"})) return builtin("number."+key);
+    if (self.type==Tag::Number && oneOf(key,{"valueOf","toString","toFixed","toExponential","toPrecision"})) return builtin("number."+key);
     if (!self.ptr && key=="toString") return builtin("toString");
     if (!self.ptr && objectProto.ptr->own(key)) return get({objectProto,V(key)});
     return {};
@@ -189,56 +186,8 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         }
         return array(std::move(out));
     }
-    if (name.rfind("Number.",0)==0) {
-        if (first.type!=Tag::Number) return V(false);
-        if (name=="Number.isNaN") return V(std::isnan(first.number));
-        if (name=="Number.isFinite") return V(std::isfinite(first.number));
-        return V(std::isfinite(first.number) && first.number==std::trunc(first.number) &&
-                (name!="Number.isSafeInteger" || std::abs(first.number)<=9007199254740991.));
-    }
-    if (name.rfind("Math.",0)==0) {
-        double x=first.num(),y=second.num();
-        if (name=="Math.hypot") {
-            double length=0;
-            for (auto &v:a) length=std::hypot(length,v.num());
-            return V(length);
-        }
-        if (name=="Math.max" || name=="Math.min") {
-            bool maximum=name=="Math.max";
-            double r=maximum?-INFINITY:INFINITY;
-            for (auto &v:a) {
-                double n=v.num();
-                if (std::isnan(n)) return V(n);
-                r=maximum?std::fmax(n,r):std::fmin(n,r);
-            }
-            return V(r);
-        }
-        if (name=="Math.sign") return V(x==0 || std::isnan(x)?x:std::copysign(1.,x));
-        if (name=="Math.round") {
-            const auto f=std::floor(x);
-            return V(x<0 && x>=-.5 ? -0. : (x-f>=.5?f+1:f));
-        }
-        if (name=="Math.abs") return V(std::abs(x));
-        if (name=="Math.ceil") return V(std::ceil(x));
-        if (name=="Math.floor") return V(std::floor(x));
-        if (name=="Math.sqrt") return V(std::sqrt(x));
-        if (name=="Math.cbrt") return V(std::cbrt(x));
-        if (name=="Math.exp") return V(std::exp(x));
-        if (name=="Math.log") return V(std::log(x));
-        if (name=="Math.log2") return V(std::log2(x));
-        if (name=="Math.log10") return V(std::log10(x));
-        if (name=="Math.sin") return V(std::sin(x));
-        if (name=="Math.cos") return V(std::cos(x));
-        if (name=="Math.tan") return V(std::tan(x));
-        if (name=="Math.atan") return V(std::atan(x));
-        if (name=="Math.asin") return V(std::asin(x));
-        if (name=="Math.acos") return V(std::acos(x));
-        if (name=="Math.atan2") return V(std::atan2(x,y));
-        if (name=="Math.pow") return V(std::pow(x,y));
-        if (name=="Math.trunc") return V(std::trunc(x));
-        if (name=="Math.fround") return V(double(float(x)));
-        if (name=="Math.imul") return V(double(int32_t(uint32(x)*uint32(y))));
-    }
+    if (name.rfind("Number.",0)==0||name.rfind("Math.",0)==0||name.rfind("number.",0)==0||
+        oneOf(name,{"parseInt","parseFloat","isFinite","isNaN"})) return numberMethod(name,self,a);
     if (name=="function.call" || name=="function.apply") {
         List args;
         if (name=="function.call") {
@@ -258,22 +207,6 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
             return c.invoke(env.ptr->items[0],receiver,list);
         },state,"bound "+self.ptr->name,
             self.ptr->arity-std::min(self.ptr->arity,a.empty()?size_t(0):a.size()-1),Flavor::Bound);
-    }
-    if (name.rfind("number.",0)==0) {
-        auto x=self.number;
-        if (!std::isfinite(x) || (name=="number.toFixed" && std::abs(x)>=1e21)) return V(numberText(x));
-        const auto digits=first.none()?0.:std::trunc(first.num());
-        if (!(digits>=0 && digits<=100)) fail("invalid precision");
-        const bool exp=name=="number.toExponential";
-        char data[448];
-        auto format=exp?std::chars_format::scientific:std::chars_format::fixed;
-        auto end=exp && first.none()?std::to_chars(data,data+sizeof(data),x,format):
-            std::to_chars(data,data+sizeof(data),x==0?0.:x,format,int(digits));
-        if (end.ec!=std::errc()) fail("number format failed");
-        std::string s(data,end.ptr);
-        auto e=s.find('e');
-        if (e!=std::string::npos && e+3<s.size() && s[e+2]=='0') s.erase(e+2,1);
-        return V(s);
     }
     if (name.rfind("string.",0)==0 || name.rfind("regex.",0)==0) return textMethod(name,self,a);
     if (name.rfind("iterate.",0)==0) return iterator(self,name.substr(8));

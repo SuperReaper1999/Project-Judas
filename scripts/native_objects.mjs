@@ -13,7 +13,7 @@ const ts=loadTypeScript(), K=ts.SyntaxKind;
 const root=fileURLToPath(new URL('../',import.meta.url));
 const read=p=>fs.readFileSync(p,'utf8');
 const api=new Set(JSON.parse(read(path.join(root,'docs/judasjs/api-inventory.json'))).symbols.map(x=>x.symbol));
-const globals=new Set(['Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
+const globals=new Set(['parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
     'SyntaxError','EvalError','URIError','InternalError','Function','Reflect',
     'TypeError','Int32Array','Set','Map','BigInt','console','Float64Array','Float32Array','BigInt64Array',
     'BigUint64Array','Uint8ClampedArray','Int8Array','Uint8Array','Int16Array','Uint16Array','Uint32Array','ArrayBuffer']);

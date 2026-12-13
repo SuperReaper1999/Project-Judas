@@ -100,6 +100,11 @@ QuickJS player, `Object.defineProperties` applies descriptors in order. A
 malformed later descriptor leaves earlier definitions in place. This differs
 from ECMAScript's all-descriptors-first validation rule.
 
+The number library includes `parseInt`, `parseFloat`, numeric constants,
+common radix and precision formatting and the standard Math functions.
+Use a project-owned seeded sequence where a replay needs the same random
+values. `Math.random()` only promises a value in the range [0, 1).
+
 Unsupported constructs include async functions, generators and dynamic code
 evaluation. Regular expressions, numeric conversions, BigInt operations
 and built-in methods have limited coverage. A dynamically selected method or
