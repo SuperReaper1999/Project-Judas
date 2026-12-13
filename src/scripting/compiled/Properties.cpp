@@ -83,8 +83,11 @@ bool applyChange(Context &c,const V &v,const Change &d) {
 
     if (v.kind(Kind::Typed)) {
         if (auto i=indexOf(d.key)) {
-            if (*i>=o.count||field.accessor||!field.visible||!field.configurable||!field.writable) return false;
-            if (d.value) o.write(*i,*d.value);
+            if (*i>=o.viewLength()||field.accessor||!field.visible||!field.configurable||!field.writable) return false;
+            if (d.value) {
+                if (o.backing.ptr->immutable) return false;
+                o.write(*i,c.primitive(*d.value));
+            }
             return true;
         }
     }
@@ -236,12 +239,12 @@ bool Context::set(const V &v,const std::string &key,V value,const V &receiver) {
         }
     }
     if (receiver.kind(Kind::Typed)) {
-        if (auto i=indexOf(key)) { o.write(*i,value); return true; }
-        if (key=="length"||key=="buffer"||key=="byteOffset"||key=="byteLength"||
-            key=="BYTES_PER_ELEMENT") return false;
+        if (auto i=indexOf(key)) {
+            if (o.backing.ptr->immutable) return false;
+            o.write(*i,primitive(value));
+            return true;
+        }
     }
-    if (o.kind==Kind::Buffer&&key=="byteLength") return false;
-    if (o.kind==Kind::DataView&&(key=="buffer"||key=="byteLength"||key=="byteOffset")) return false;
     if (!o.extensible) return false;
     if ((receiver.ptr==objectProto.ptr||receiver.ptr==arrayProto.ptr)&&indexOf(key)) o.indexed=true;
     o.store(key,std::move(value));
@@ -309,7 +312,7 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
             auto &o=*first.ptr;
             o.extensible=false;
             if (op!="preventExtensions") {
-                if (op=="freeze"&&first.kind(Kind::Typed)&&o.count) fail("cannot freeze typed array elements");
+                if (op=="freeze"&&first.kind(Kind::Typed)&&o.viewLength()) fail("cannot freeze typed array elements");
                 o.sealed=true;
                 if (op=="freeze") o.frozen=true;
                 for (auto &p:o.properties) if (!p.restricted) {

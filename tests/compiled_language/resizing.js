@@ -1,0 +1,168 @@
+export function growingViews() {
+    const b=new ArrayBuffer(8,{maxByteLength:16});
+    const a=new Uint16Array(b,2),fixed=new Uint16Array(b,2,3);
+    const tail=a.subarray(1),part=a.subarray(1,3);
+    const v=new DataView(b,2),w=new DataView(b,2,3);
+    const log=[];
+    function details(x) {
+        try {return [x.length,x.byteLength,x.byteOffset,x.buffer===b,x[0]];}
+        catch (e) {return e.name;}
+    }
+    function record() {
+        log.push([b.byteLength,b.maxByteLength,b.resizable,b.detached,b.immutable,
+            ...[a,fixed,tail,part,v,w].map(details)]);
+    }
+    a.set([5,9,13]);
+    record();
+    for(const n of [7,4,2,1,6,11,16]) {b.resize(n);record();}
+    return [log,[...a],[...fixed],[...tail]];
+}
+
+export function movedViews() {
+    const b=new ArrayBuffer(4,{maxByteLength:8});
+    const view=new Uint8Array(b);
+    view.set([1,5,8,9]);
+    const slice=b.slice(1);
+    const v=new DataView(b);
+    const next=b.transfer(6);
+    const before=[b.detached,b.resizable,b.byteLength,b.maxByteLength,
+        next.resizable,next.maxByteLength,[...new Uint8Array(next)],
+        [...new Uint8Array(slice)],view.length,view.byteOffset,view.buffer===b,v.buffer===b];
+    const fixed=next.transferToFixedLength(3);
+    const errors=[];
+    for (const fn of [()=>v.byteLength,()=>v.byteOffset,()=>v.getInt8(0),
+        ()=>new DataView(b),()=>new Uint8Array(b),()=>view.map(x=>x),()=>[...view],
+        ()=>b.transfer(),()=>b.resize(2),()=>b.slice(),()=>fixed.resize(2),
+        ()=>new ArrayBuffer(5,{maxByteLength:4})]) {
+        try {fn();errors.push('ok');} catch(e) {errors.push(e.name);}
+    }
+    return [before,errors,fixed.resizable,fixed.maxByteLength,fixed.immutable,
+        next.detached,[...new Uint8Array(fixed)]];
+}
+
+export function immutableBuffers() {
+    const b=Uint8Array.of(1,2,3,4).buffer;
+    const copy=b.sliceToImmutable(1,3);
+    const a=new Uint8Array(copy);
+    const fixed=b.transferToImmutable(6);
+    const errors=[];
+    for(const fn of [()=>Reflect.set(a,0,12),()=>a.fill(1),()=>a.reverse(),()=>a.set([]),()=>a.sort(),
+        ()=>a.copyWithin(0,1),()=>{a[0]=0;},()=>new DataView(copy).setUint8(0,1),
+        ()=>copy.slice(),()=>copy.sliceToImmutable(),()=>copy.transfer(),()=>copy.transferToImmutable(),()=>copy.resize(1)]) {
+        try {fn();errors.push('ok');} catch(e) {errors.push(e.name);}
+    }
+    return [copy.immutable,copy.resizable,b.detached,fixed.immutable,
+        [...a],[...new Uint8Array(fixed)],errors,
+        Object.getOwnPropertyDescriptor(a,'0')];
+}
+
+export function viewCoercion() {
+    const log=[];
+    function attempt(run) {
+        try {log.push(run());} catch (e) {log.push(e.name);}
+    }
+    const b=new ArrayBuffer(8,{maxByteLength:12});
+    const v=new DataView(b);
+    const growing=new Uint8Array(b,2);
+    growing.fill(3);
+    const fixed=new Uint16Array(b,2,2);
+    attempt(()=>v.setUint32(3,{valueOf(){log.push('value');b.resize(4);return 5;}}));
+    attempt(()=>v.getUint32({valueOf(){log.push('index');b.resize(2);return 0;}}));
+    attempt(()=>fixed.at(0));
+    b.resize(11);
+    const tail=new Uint16Array(b,2);
+    log.push([tail.length,tail.byteLength]);
+    attempt(()=>growing.set({length:1,get 0(){b.resize(1);return 5;}}));
+    b.resize(8);
+    const iter=growing.values();
+    log.push(iter.next().value);
+    const next=b.transfer();
+    attempt(()=>iter.next());
+    attempt(()=>v.setInt8(0,{valueOf(){log.push('late');return 6;}}));
+    return [log,[...new Uint8Array(next)]];
+}
+
+export function viewPrototypes() {
+    const proto=Object.getPrototypeOf(Uint8Array.prototype);
+    const base=Object.getPrototypeOf(Uint8Array);
+    class Samples extends Uint8Array {}
+    const a=Samples.of(9,10,11);
+    const data=new DataView(a.buffer);
+    const log=[];
+    for (const [where,key] of [[proto,'length'],[proto,'byteLength'],[proto,'buffer'],
+        [DataView.prototype,'byteOffset'],[ArrayBuffer.prototype,'byteLength']]) {
+        const get=Object.getOwnPropertyDescriptor(where,key).get;
+        const receiver=where===proto?a:where===DataView.prototype?data:a.buffer;
+        const value=get.call(receiver);
+        log.push([get.name,key==='buffer'?value===a.buffer:value]);
+        try {get.call({});} catch(e) {log.push(e.name);}
+    }
+    for (const ctor of [Uint8Array,DataView,ArrayBuffer,base]) {
+        try {ctor(2);} catch(e) {log.push(e.name);}
+    }
+    const copied=Uint8Array.from.call(Int32Array,a,n=>n+256);
+    return [log,a.constructor.name,base.name,proto.constructor===base,
+        base===Object.getPrototypeOf(Int32Array),a instanceof Samples,a instanceof Uint8Array,
+        copied instanceof Int32Array,[...copied],Uint8Array.from===Float64Array.from,
+        proto[Symbol.toStringTag],Samples[Symbol.species]===Samples,
+        Object.prototype.toString.call(a),a.values===a[Symbol.iterator]];
+}
+
+export function viewSpecies() {
+    const log=[];
+    class Large extends Uint16Array {
+        constructor(...args) {super(...args); log.push('alloc '+this.length);}
+    }
+    class Samples extends Uint8Array {
+        static get [Symbol.species]() {log.push('species');return Large;}
+    }
+    const bytes=new Samples([1,3,5]);
+    const mapped=bytes.map(function(v,i) {
+        log.push('run '+i);
+        return { valueOf() {log.push('value '+i);return v+256;} };
+    });
+    const keep=bytes.filter((x,i)=>{log.push('keep '+i);return x>2;});
+    const slice=bytes.slice(1);
+    const reversed=bytes.toReversed();
+    const clipped=bytes.with(0,300);
+    const results=[mapped,keep,slice,reversed,clipped].map(v=>[v.constructor.name,[...v]]);
+    class Child extends Uint16Array {}
+    const a=new Child([5,8,6]);
+    const tail=a.subarray(1);
+    tail[0]=11;
+    let error;
+    class Broken extends Uint8Array {
+        static get [Symbol.species]() {return Array;}
+    }
+    try {new Broken([1]).slice();} catch (e) {error=e.name;}
+    return [results,log,tail instanceof Child,[...a],error];
+}
+
+export function shrinkingAssignment() {
+    const b=new ArrayBuffer(3,{maxByteLength:7});
+    const view=new Uint8Array(b);
+    const log=[];
+    view[1]={valueOf(){log.push('set');b.resize(1);return 34;}};
+    b.resize(3);
+    Object.defineProperty(view,'1',{value:{valueOf(){log.push('def');return 41;}}});
+    const kept=[...view];
+    const frozen=new Uint8Array(b.sliceToImmutable());
+    const result=Reflect.set(frozen,1,2);
+    return [log,kept,result,[...frozen]];
+}
+
+export function bufferSpecies() {
+    const log=[];
+    class Large extends ArrayBuffer {
+        constructor(n){super(n+1);log.push(n);}
+    }
+    class Binary extends ArrayBuffer {
+        static get [Symbol.species]() {log.push('species');return Large;}
+    }
+    const b=new Binary(4);
+    new Uint8Array(b).set([1,3,6,9]);
+    const copied=b.slice(1,-1);
+    const frozen=b.sliceToImmutable(1,-1);
+    return [copied.constructor.name,[...new Uint8Array(copied)],
+        frozen.constructor.name,[...new Uint8Array(frozen)],log];
+}

@@ -95,7 +95,7 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
             arrayProto.ptr->indexed || objectProto.ptr->indexed;
     List empty;
     auto &items=arrayReceiver?self.ptr->items:empty;
-    const double len=arrayReceiver?double(items.size()):typed?double(self.ptr->count):
+    const double len=arrayReceiver?double(items.size()):typed?double(self.ptr->viewLength()):
             std::max(0.,integer(get({self,V("length")})));
     if (len>maxArray) throw Limit("array-like length limit");
     const size_t n=size_t(len);

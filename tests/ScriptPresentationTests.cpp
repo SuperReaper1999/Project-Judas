@@ -57,6 +57,7 @@ export default class {
         if (!rejects(() => world.setCharacterVelocities(ids, motion)) ||
             !rejects(() => world.readCharacterMotion(ids, motion.subarray(1))) ||
             !rejects(() => world.readCharacterMotion(ids, new Float32Array(18))) ||
+            !rejects(() => world.readCharacterMotion(ids, new Float64Array(motion.buffer.sliceToImmutable(motion.byteOffset, motion.byteOffset + motion.byteLength)))) ||
             !rejects(() => world.readCharacterMotion(new BigUint64Array(257), new Float64Array(1542))) ||
             !rejects(() => world.readCharacterMotion(new BigUint64Array(shared,0,1), new Float64Array(shared,8))) ||
             this.entity.character.velocity.x !== 3)

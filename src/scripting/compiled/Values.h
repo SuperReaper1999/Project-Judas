@@ -88,6 +88,12 @@ struct Object {
     std::vector<uint8_t> bytes;
     Element element = Element::I32;
     size_t offset = 0, count = 0;
+    // A tracking view follows changes in the remaining bytes. Keep a
+    // fixed view's original bounds so it can become valid again on growth.
+    size_t maxByteLength = 0;
+    bool resizable=false, detached=false, immutable=false, tracking=false;
+    bool invalidView() const;
+    size_t viewLength() const;
     size_t width() const;
     Value read(size_t index) const;
     void write(size_t index,const Value &value);

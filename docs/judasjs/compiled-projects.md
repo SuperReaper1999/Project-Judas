@@ -171,6 +171,18 @@ arrays. Slicing a buffer creates an independent copy. `Float16Array`,
 `getFloat16`, `setFloat16` and `Math.f16round` round directly from Number
 to binary16, including ties, signed zero and subnormal values.
 
+Pass `{maxByteLength: n}` to `ArrayBuffer` to allow `resize`. A view with
+no explicit length tracks the remaining buffer. A fixed view keeps its
+original range and can become valid again after growth. Transferring
+detaches all previous views. Use `transferToFixedLength` to prevent future
+growth. `sliceToImmutable` and `transferToImmutable` create read-only data.
+As in the bundled player, an indexed assignment to an immutable view has no
+effect. Its mutating methods throw. The world motion service rejects an
+immutable output buffer before writing any row. Typed array subclasses may
+select their slice, subarray, map and filter result constructors with
+`Symbol.species`. The compiled limits are 8 MiB per buffer and 1,048,576
+elements per typed view.
+
 The number library includes `parseInt`, `parseFloat`, numeric constants,
 common radix and precision formatting and the standard Math functions.
 Use `Math.sumPrecise(iterable)` to accumulate finite numbers exactly

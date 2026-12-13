@@ -91,15 +91,17 @@ inline JSTypedArrayEnum JS_GetTypedArrayType(const JSValue &v) {
     return JS_TYPED_ARRAY_NONE;
 }
 inline bool JS_IsArrayBuffer(const JSValue &v) {return v.kind(JudasCompiled::Kind::Buffer);}
+inline int JS_IsImmutableArrayBuffer(const JSValue &v) {return JS_IsArrayBuffer(v)?int(v.ptr->immutable):-1;}
 inline JSValue JS_GetTypedArrayBuffer(JSContext *c,const JSValue &v,size_t *offset,size_t *bytes,size_t *width) {
     if (!v.kind(JudasCompiled::Kind::Typed)) return JS_ThrowTypeError(c,"expected typed array");
+    if (v.ptr->invalidView()) return JS_ThrowTypeError(c,"typed array is detached or out of bounds");
     *offset=v.ptr->offset;
     *width=v.ptr->width();
-    *bytes=v.ptr->count * *width;
+    *bytes=v.ptr->viewLength() * *width;
     return v.ptr->backing;
 }
 inline uint8_t *JS_GetArrayBuffer(JSContext *,size_t *capacity,const JSValue &v) {
-    if (!JS_IsArrayBuffer(v)) return nullptr;
+    if (!JS_IsArrayBuffer(v)||v.ptr->detached) return nullptr;
     *capacity=v.ptr->bytes.size();
     return v.ptr->bytes.data();
 }

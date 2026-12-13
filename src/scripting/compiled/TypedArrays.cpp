@@ -58,18 +58,20 @@ uint64_t integerBits(const V &v) {
     }
     return negative ? 0-n : n;
 }
-V view(Context &c, Element kind, V backing, size_t start, size_t length) {
+V view(Context &c, Element kind, V backing, size_t start, size_t length, bool tracking=false) {
     auto &f=format(kind);
+    if (backing.ptr->detached) fail("ArrayBuffer is detached");
     if (start%f.bytes || start>backing.ptr->bytes.size() ||
             length>(backing.ptr->bytes.size()-start)/f.bytes || length>Context::maxArray)
         fail("invalid typed array view","RangeError");
     auto v=c.make(Kind::Typed);
-    v.ptr->prototype=c.get({c.globalValue(f.name),V("prototype")});
+    v.ptr->prototype=c.get({c.builtin(f.name),V("prototype")});
     v.ptr->element=kind;
     v.ptr->name=f.name;
     v.ptr->backing=std::move(backing);
     v.ptr->offset=start;
     v.ptr->count=length;
+    v.ptr->tracking=tracking;
     return v;
 }
 }
@@ -78,27 +80,46 @@ void Context::installArrays() {
         auto ctor=builtin(key);
         auto proto=make();
         proto.ptr->store("constructor",ctor,false);
-        if (key!="ArrayBuffer"&&key!="DataView") proto.ptr->store("toString",builtin("toString"),false);
         ctor.ptr->store("prototype",proto,false);
         auto *property=ctor.ptr->own("prototype");
         property->writable=property->configurable=false;
-        global.ptr->store(key,ctor);
+        if (key!="TypedArray") global.ptr->store(key,ctor,false);
         return ctor;
     };
+    auto species=get({globalValue("Symbol"),V("species")}).key();
     auto buffer=add("ArrayBuffer");
+    define(buffer,species,builtin("collection.species"),'g',false);
     buffer.ptr->store("isView",builtin("ArrayBuffer.isView"),false);
-    get({buffer,V("prototype")}).ptr->store("slice",builtin("ArrayBuffer.slice"),false);
+    auto bp=get({buffer,V("prototype")});
+    for (auto key:{"slice","resize","transfer","transferToFixedLength","sliceToImmutable","transferToImmutable"})
+        bp.ptr->store(key,builtin(std::string("ArrayBuffer.")+key),false);
+    for (auto key:{"byteLength","maxByteLength","detached","immutable","resizable"})
+        define(bp,key,builtin(std::string("ArrayBuffer.get ")+key),'g',false);
+
     auto data=get({add("DataView"),V("prototype")});
+    auto common=add("TypedArray");
+    auto parent=get({common,V("prototype")});
+    define(common,species,builtin("collection.species"),'g',false);
+    for (auto key:{"from","of"}) common.ptr->store(key,builtin(std::string("TypedArray.")+key),false);
+    for (auto key:{"buffer","byteLength","byteOffset"}) {
+        define(data,key,builtin(std::string("DataView.get ")+key),'g',false);
+        define(parent,key,builtin(std::string("typed.get ")+key),'g',false);
+    }
+    define(parent,"length",builtin("typed.get length"),'g',false);
+    define(parent,tagKey,builtin("typed.get [Symbol.toStringTag]"),'g',false);
+    parent.ptr->store("toString",builtin("toString"),false);
+    for (auto key:{"subarray","slice","fill","set","map","filter","reduce","some","every",
+            "find","findIndex","findLast","findLastIndex","reduceRight","forEach","indexOf","lastIndexOf",
+            "includes","at","join","reverse","with","toReversed","copyWithin","sort","toSorted"})
+        parent.ptr->store(key,builtin(std::string("typed.")+key),false);
+    parent.ptr->store(iteratorKey,builtin("iterate.values"),false);
+    for (auto key:{"entries","keys","values"})
+        parent.ptr->store(key,builtin(std::string("iterate.")+key),false);
     for (auto &f:formats) {
         auto ctor=add(f.name);
         auto proto=get({ctor,V("prototype")});
-        for (auto key:{"subarray","slice","fill","set","map","filter","reduce","some","every",
-                "find","findIndex","findLast","findLastIndex","reduceRight","forEach","indexOf","lastIndexOf",
-                "includes","at","join","reverse","with","toReversed","copyWithin","sort","toSorted"})
-            proto.ptr->store(key,builtin(std::string("typed.")+key),false);
-        proto.ptr->store(iteratorKey,builtin("iterate.values"),false);
-        for (auto key:{"entries","keys","values"})
-            proto.ptr->store(key,builtin(std::string("iterate.")+key),false);
+        ctor.ptr->prototype=common;
+        proto.ptr->prototype=parent;
         if (f.kind!=Element::Clamped) {
             auto suffix=std::string(f.name);
             suffix.resize(suffix.size()-5);
@@ -112,11 +133,21 @@ void Context::installArrays() {
             auto *size=target.ptr->own("BYTES_PER_ELEMENT");
             size->writable=size->configurable=false;
         }
-        ctor.ptr->store("from",builtin(std::string(f.name)+".from"),false);
-        ctor.ptr->store("of",builtin(std::string(f.name)+".of"),false);
     }
 }
-size_t Object::width() const { return format(element).bytes; }
+size_t Object::width() const { return kind==Kind::DataView?1:format(element).bytes; }
+bool Object::invalidView() const {
+    const auto &buffer=*backing.ptr;
+    return buffer.detached||offset>buffer.bytes.size()||
+        (!tracking&&count>(buffer.bytes.size()-offset)/width());
+}
+size_t Object::viewLength() const {
+    if (invalidView()) return 0;
+    if (!tracking) return count;
+    const auto length=(backing.ptr->bytes.size()-offset)/width();
+    if (kind==Kind::Typed&&length>Context::maxArray) throw Limit("typed array too large");
+    return length;
+}
 static V loadElement(const uint8_t *p,Element element) {
     switch (element) {
     case Element::I8: return V(double(load<int8_t>(p)));
@@ -153,31 +184,130 @@ static void saveElement(uint8_t *p,Element element,const V &value) {
     }
 }
 V Object::read(size_t index) const {
-    if (index>=count) return {};
+    if (index>=viewLength()) return {};
     return loadElement(backing.ptr->bytes.data()+offset+index*width(),element);
 }
 void Object::write(size_t index,const V &value) {
-    if (index>=count) return;
+    if (index>=viewLength()||backing.ptr->immutable) return;
     saveElement(backing.ptr->bytes.data()+offset+index*width(),element,value);
 }
 
-static V accessView(const std::string &name,const V &self,const List &args) {
+static V species(Context &c,const V &self,const char *fallback) {
+    auto ctor=c.get({self,V("constructor")});
+    if (ctor.none()) return c.builtin(fallback);
+    if (!ctor.ptr) fail("invalid constructor property");
+    auto key=c.get({c.builtin("Symbol"),V("species")});
+    auto factory=c.get({ctor,key});
+    return factory.empty()?c.builtin(fallback):factory;
+}
+static bool bigElement(Element kind) {
+    return kind==Element::U64||kind==Element::I64;
+}
+static V derivedView(Context &c,const V &self,List args,bool output=true) {
+    auto ctor=species(c,self,format(self.ptr->element).name);
+    const auto count=output?size_t(args.front().number):0;
+    auto view=c.create({{ctor,{}},std::move(args)});
+    if (!view.kind(Kind::Typed)||view.ptr->invalidView()||view.ptr->viewLength()<count||
+        (output&&view.ptr->backing.ptr->immutable)||
+        bigElement(self.ptr->element)!=bigElement(view.ptr->element)) fail("invalid typed array species");
+    return view;
+}
+
+constexpr size_t maxBuffer=Context::maxArray*8;
+
+static V bufferMethod(Context &c,const std::string &name,const V &self,const List &args) {
+    auto first=arg(args,0),second=arg(args,1);
+    if (name=="ArrayBuffer.isView") return V(first.kind(Kind::Typed)||first.kind(Kind::DataView));
+    if (name=="ArrayBuffer") {
+        auto size=count(c.primitive(first),maxBuffer);
+        auto limit=second.ptr?c.get({second,V("maxByteLength")}):V{};
+        auto out=c.make(Kind::Buffer);
+        out.ptr->prototype=c.get({c.builtin("ArrayBuffer"),V("prototype")});
+        auto &b=*out.ptr;
+        b.resizable=!limit.none();
+        b.maxByteLength=b.resizable?count(c.primitive(limit),maxBuffer):size;
+        if (size>b.maxByteLength) fail("buffer exceeds maximum byte length","RangeError");
+        b.bytes.resize(size);
+        return out;
+    }
+    if (!self.kind(Kind::Buffer)) fail("invalid buffer receiver");
+    auto &b=*self.ptr;
+    if (name=="ArrayBuffer.get byteLength") return V(double(b.bytes.size()));
+    if (name=="ArrayBuffer.get maxByteLength") return V(double(b.resizable?b.maxByteLength:b.bytes.size()));
+    if (name=="ArrayBuffer.get resizable") return V(b.resizable);
+    if (name=="ArrayBuffer.get detached") return V(b.detached);
+    if (name=="ArrayBuffer.get immutable") return V(b.immutable);
+    auto validate=[&](){
+        if (b.detached) fail("ArrayBuffer is detached");
+        if (b.immutable) fail("ArrayBuffer is immutable");
+    };
+    if (name=="ArrayBuffer.resize") {
+        const auto size=count(c.primitive(first),maxBuffer);
+        validate();
+        if (!b.resizable) fail("ArrayBuffer is not resizable");
+        if (size>b.maxByteLength) fail("invalid array buffer length","RangeError");
+        b.bytes.resize(size);
+        return {};
+    }
+    if (name=="ArrayBuffer.slice"||name=="ArrayBuffer.sliceToImmutable") {
+        validate();
+        const auto size=b.bytes.size();
+        const auto start=offset(c.primitive(first),size,0);
+        const auto end=std::max(start,offset(c.primitive(second),size,size));
+        const bool immutable=name=="ArrayBuffer.sliceToImmutable";
+        auto ctor=immutable?c.builtin("ArrayBuffer"):species(c,self,"ArrayBuffer");
+        auto out=c.create({{ctor,{}},{V(double(end-start))}});
+        if (!out.kind(Kind::Buffer)||out.ptr==self.ptr||out.ptr->detached||
+            out.ptr->immutable||out.ptr->bytes.size()<end-start) fail("invalid ArrayBuffer species");
+        validate();
+        const auto bound=std::min(end,b.bytes.size());
+        if (bound>start) std::copy(b.bytes.begin()+start,b.bytes.begin()+bound,out.ptr->bytes.begin());
+        out.ptr->immutable=immutable;
+        return out;
+    }
+    if (name=="ArrayBuffer.transfer"||name=="ArrayBuffer.transferToFixedLength"||
+        name=="ArrayBuffer.transferToImmutable") {
+        const auto size=first.none()?b.bytes.size():count(c.primitive(first),maxBuffer);
+        validate();
+        const bool grow=b.resizable&&name=="ArrayBuffer.transfer";
+        if (grow&&size>b.maxByteLength) fail("invalid array buffer length");
+        auto out=c.typed("ArrayBuffer",{}, {V(0.)});
+        out.ptr->resizable=grow;
+        out.ptr->maxByteLength=grow?b.maxByteLength:size;
+        out.ptr->immutable=name=="ArrayBuffer.transferToImmutable";
+        b.bytes.resize(size);
+        out.ptr->bytes.swap(b.bytes);
+        b.detached=true;
+        return out;
+    }
+    fail("unknown buffer operation");
+}
+
+static V accessView(Context &c,const std::string &name,const V &self,const List &args) {
     if (!self.kind(Kind::DataView)) fail("invalid DataView receiver");
     const auto &v=*self.ptr;
+    if (name=="DataView.get buffer") return v.backing;
+    if (name=="DataView.get byteLength"||name=="DataView.get byteOffset") {
+        if (v.invalidView()) fail("invalid DataView");
+        return V(double(name=="DataView.get byteLength"?v.viewLength():v.offset));
+    }
     const bool write=name.rfind("DataView.set",0)==0;
     const auto type=name.substr(12)+"Array";
-    const auto pos=count(arg(args,0),v.count);
+    const auto pos=count(c.primitive(arg(args,0)),maxBuffer);
     for (auto &f:formats) if (type==f.name) {
-        if (f.bytes>v.count-pos) fail("DataView access outside view","RangeError");
+        // A valueOf callback can shrink or detach the buffer. Only borrow
+        // the byte pointer after all conversions and a fresh bounds check.
+        uint8_t bytes[8]{};
+        if (write) saveElement(bytes,f.kind,c.primitive(arg(args,1)));
+        if (v.invalidView()) fail("invalid DataView");
+        if (write&&v.backing.ptr->immutable) fail("ArrayBuffer is immutable");
+        const auto length=v.viewLength();
+        if (pos>length||f.bytes>length-pos) fail("DataView access outside view","RangeError");
         auto *address=v.backing.ptr->bytes.data()+v.offset+pos;
         const uint16_t one=1;
         const bool little=load<uint8_t>(reinterpret_cast<const uint8_t*>(&one))==1;
         const bool swap=little!=arg(args,write?2:1).truth();
-        // DataView allows unaligned reads in either byte order. Convert
-        // into a temporary before mutating the backing buffer.
-        uint8_t bytes[8]{};
-        if (write) saveElement(bytes,f.kind,arg(args,1));
-        else std::copy_n(address,f.bytes,bytes);
+        if (!write) std::copy_n(address,f.bytes,bytes);
         if (swap) std::reverse(bytes,bytes+f.bytes);
         if (!write) return loadElement(bytes,f.kind);
         std::copy_n(bytes,f.bytes,address);
@@ -188,27 +318,24 @@ static V accessView(const std::string &name,const V &self,const List &args) {
 
 V Context::typed(const std::string &name,const V &self,const List &a) {
     auto first=arg(a,0),second=arg(a,1),third=arg(a,2);
-    if (name=="ArrayBuffer.isView") return V(first.kind(Kind::Typed)||first.kind(Kind::DataView));
+    if (name.rfind("ArrayBuffer",0)==0) return bufferMethod(*this,name,self,a);
     if (name=="DataView") {
         if (!first.kind(Kind::Buffer)) fail("DataView requires an ArrayBuffer");
         auto out=make(Kind::DataView);
-        const auto size=first.ptr->bytes.size();
-        out.ptr->offset=count(second,size);
-        const auto available=size-out.ptr->offset;
-        out.ptr->count=third.none()?available:count(third,available);
-        out.ptr->backing=first;
-        out.ptr->prototype=get({globalValue("DataView"),V("prototype")});
+        auto &v=*out.ptr;
+        v.offset=count(primitive(second),maxBuffer);
+        if (first.ptr->detached) fail("ArrayBuffer is detached");
+        auto size=first.ptr->bytes.size();
+        if (v.offset>size) fail("invalid view offset","RangeError");
+        v.tracking=third.none()&&first.ptr->resizable;
+        v.count=third.none()?size-v.offset:count(primitive(third),size-v.offset);
+        v.backing=first;
+        if (first.ptr->detached) fail("ArrayBuffer is detached");
+        if (v.invalidView()) fail("invalid view size","RangeError");
+        v.prototype=get({builtin("DataView"),V("prototype")});
         return out;
     }
-    if (name.rfind("DataView.",0)==0) return accessView(name,self,a);
-    if (name=="ArrayBuffer.slice") {
-        if (!self.kind(Kind::Buffer)) fail("invalid buffer receiver");
-        const auto &bytes=self.ptr->bytes;
-        const auto start=offset(first,bytes.size(),0),end=std::max(start,offset(second,bytes.size(),bytes.size()));
-        auto out=typed("ArrayBuffer",{}, {V(double(end-start))});
-        std::copy(bytes.begin()+start,bytes.begin()+end,out.ptr->bytes.begin());
-        return out;
-    }
+    if (name.rfind("DataView.",0)==0) return accessView(*this,name,self,a);
     if (name=="typed.order") {
         if (first.type==Tag::Integer)
             return V(binary(Op::Less,{first,second}).truth()?-1.:same(first,second)?0.:1.);
@@ -218,64 +345,117 @@ V Context::typed(const std::string &name,const V &self,const List &a) {
         if (x==0&&y==0) return V(double(int(std::signbit(y))-int(std::signbit(x))));
         return V(x<y?-1.:x==y?0.:1.);
     }
-    if (name=="ArrayBuffer") {
-        auto out=make(Kind::Buffer);
-        out.ptr->prototype=get({globalValue("ArrayBuffer"),V("prototype")});
-        out.ptr->bytes.resize(count(first,maxArray*8));
+    if (name=="TypedArray.from"||name=="TypedArray.of") {
+        if (!callable(self)) fail("expected a typed array constructor");
+        auto data=name=="TypedArray.of"?a:values(dispatch("Array.from",{},a));
+        auto out=create({{self,{}},{V(double(data.size()))}});
+        if (!out.kind(Kind::Typed)||out.ptr->invalidView()||out.ptr->viewLength()<data.size())
+            fail("invalid constructed typed array");
+        if (out.ptr->backing.ptr->immutable) fail("ArrayBuffer is immutable");
+        for (size_t i=0;i<data.size();++i) out.ptr->write(i,primitive(data[i]));
         return out;
     }
     if (name.rfind("typed.",0)==0) {
+        if (name=="typed.get [Symbol.toStringTag]") return self.kind(Kind::Typed)?V(self.ptr->name):V{};
         if (!self.kind(Kind::Typed)) fail("invalid typed array receiver");
         auto &v=*self.ptr;
+        if (name=="typed.get buffer") return v.backing;
+        if (name=="typed.get length") return V(double(v.viewLength()));
+        if (name=="typed.get byteLength") return V(double(v.viewLength()*v.width()));
+        if (name=="typed.get byteOffset") return V(double(v.invalidView()?0:v.offset));
+        if (v.invalidView()) fail("typed array is detached or out of bounds");
+        if (v.backing.ptr->immutable&&(name=="typed.set"||name=="typed.fill"||name=="typed.reverse"||
+            name=="typed.copyWithin"||name=="typed.sort")) fail("ArrayBuffer is immutable");
+        const auto size=v.viewLength();
         if (name=="typed.set") {
-            auto pos=count(second,v.count);
+            auto pos=count(primitive(second),size);
             auto inputs=first.type==Tag::String?values(first):arrayLike(first);
-            if (inputs.size()>v.count-pos) fail("source exceeds destination","RangeError");
-            for (const auto &value:inputs) v.write(pos++,value);
+            if (inputs.size()>size-pos) fail("source exceeds destination","RangeError");
+            for (const auto &value:inputs) v.write(pos++,primitive(value));
             return {};
         }
         if (name=="typed.fill") {
-            auto end=offset(third,v.count,v.count);
-            for (size_t i=offset(second,v.count,0);i<end;++i) v.write(i,first);
+            const auto value=primitive(first);
+            const auto start=offset(primitive(second),size,0);
+            const auto end=offset(primitive(third),size,size);
+            if (v.invalidView()) fail("invalid typed array");
+            for (size_t i=start;i<end;++i) v.write(i,value);
             return self;
         }
-        if (name=="typed.subarray" || name=="typed.slice") {
-            auto start=offset(first,v.count,0);
-            auto end=std::max(start,offset(second,v.count,v.count));
-            V out=view(*this,v.element,v.backing,v.offset+start*v.width(),end-start);
-            return name=="typed.slice"?typed(format(v.element).name,{}, {out}):out;
+        if (name=="typed.subarray"||name=="typed.slice") {
+            const auto start=offset(primitive(first),size,0);
+            const auto end=std::max(start,offset(primitive(second),size,size));
+            if (name=="typed.subarray") {
+                List bounds{v.backing,V(double(v.offset+start*v.width()))};
+                if (!v.tracking||!second.none()) bounds.emplace_back(double(end-start));
+                return derivedView(*this,self,std::move(bounds),false);
+            }
+            auto result=derivedView(*this,self,{V(double(end-start))});
+            if (v.invalidView()) fail("invalid typed array");
+            const auto bound=std::min(end,v.viewLength());
+            if (bound<=start) return result;
+            // Custom species may change the element format, offset or
+            // even alias the input. Snapshot before an overlapping write.
+            if (result.ptr->element==v.element) {
+                std::memmove(result.ptr->backing.ptr->bytes.data()+result.ptr->offset,
+                    v.backing.ptr->bytes.data()+v.offset+start*v.width(),(bound-start)*v.width());
+            } else {
+                List elements;
+                for (size_t i=start;i<bound;++i) elements.push_back(v.read(i));
+                for (size_t i=0;i<elements.size();++i) result.ptr->write(i,elements[i]);
+            }
+            return result;
+        }
+        if (name=="typed.map"||name=="typed.filter") {
+            if (!callable(first)) fail("expected a typed array callback");
+            const bool map=name=="typed.map";
+            V out=map?derivedView(*this,self,{V(double(size))}):V{};
+            List kept;
+            for (size_t i=0;i<size;++i) {
+                step();
+                auto item=v.read(i);
+                auto r=invoke(first,second,{item,V(double(i)),self});
+                if (map) out.ptr->write(i,primitive(r));
+                else if (r.truth()) kept.push_back(item);
+            }
+            if (!map) {
+                out=derivedView(*this,self,{V(double(kept.size()))});
+                for (size_t i=0;i<kept.size();++i) out.ptr->write(i,kept[i]);
+            }
+            return out;
         }
         if (name=="typed.reverse") {
-            for (size_t i=0;i<v.count/2;++i) {
+            for (size_t i=0;i<size/2;++i) {
                 auto old=v.read(i);
-                v.write(i,v.read(v.count-1-i));
-                v.write(v.count-1-i,old);
+                v.write(i,v.read(size-1-i));
+                v.write(size-1-i,old);
             }
             return self;
         }
         const auto method=name.substr(6);
         auto out=(method=="sort"||method=="toSorted")&&first.none()?
             arrayMethod(method,self,{builtin("typed.order")}):arrayMethod(method,self,a);
-        if (method=="map" || method=="filter" || method=="with" || method=="toReversed" || method=="toSorted")
+        if (method=="with" || method=="toReversed" || method=="toSorted")
             return typed(format(v.element).name,{}, {out});
         return out;
     }
     const auto base=name.substr(0,name.find('.'));
     for (auto &f:formats) if (base==f.name) {
-        size_t n;
+        size_t n=0;
         List data;
-        if (name==base+".from") {
-            data=values(dispatch("Array.from",{},a));
-            n=data.size();
-        } else if (name==base+".of") {
-            data=a;
-            n=data.size();
-        } else if (first.kind(Kind::Buffer)) {
-            size_t start=count(second,first.ptr->bytes.size());
-            size_t available=first.ptr->bytes.size()-start;
-            if (third.none() && available%f.bytes) fail("unaligned buffer","RangeError");
-            n=third.none()?available/f.bytes:count(third,maxArray);
-            return view(*this,f.kind,first,start,n);
+        if (first.kind(Kind::Buffer)) {
+            size_t start=count(primitive(second),maxBuffer);
+            if (start%f.bytes) fail("misaligned typed array offset","RangeError");
+            if (!third.none()) n=count(primitive(third),maxArray);
+            if (first.ptr->detached) fail("ArrayBuffer is detached");
+            if (start>first.ptr->bytes.size()) fail("invalid typed array offset","RangeError");
+            const size_t available=first.ptr->bytes.size()-start;
+            const bool tracking=third.none()&&first.ptr->resizable;
+            if (third.none()) {
+                if (!tracking&&available%f.bytes) fail("unaligned buffer","RangeError");
+                n=available/f.bytes;
+            }
+            return view(*this,f.kind,first,start,n,tracking);
         } else if (first.ptr) {
             data=dispatch("Array.from",{}, {first}).ptr->items;
             n=data.size();
@@ -283,7 +463,7 @@ V Context::typed(const std::string &name,const V &self,const List &a) {
         if (n>maxArray) throw Limit("typed array too large");
         auto buf=typed("ArrayBuffer",{}, {V(double(n*f.bytes))});
         auto result=view(*this,f.kind,buf,0,n);
-        for (size_t i=0;i<data.size();++i) result.ptr->write(i,data[i]);
+        for (size_t i=0;i<data.size();++i) result.ptr->write(i,primitive(data[i]));
         return result;
     }
     fail("unknown typed array " + name);

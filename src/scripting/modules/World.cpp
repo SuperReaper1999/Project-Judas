@@ -30,14 +30,17 @@ struct MotionView {
     size_t count = 0;
     void *backing = nullptr;
 
-    bool open(JSContext *c, JSValueConst value, JSTypedArrayEnum type) {
+    bool open(JSContext *c, JSValueConst value, JSTypedArrayEnum type, bool output = false) {
         if (JS_GetTypedArrayType(value) != type)
             return false;
         size_t offset, bytes, width, capacity = 0;
         auto buffer = JS_GetTypedArrayBuffer(c, value, &offset, &bytes, &width);
         if (JS_IsException(buffer))
             return false;
-        auto *base = JS_IsArrayBuffer(buffer) ? JS_GetArrayBuffer(c, &capacity, buffer) : nullptr;
+        // The read operation writes a snapshot into the caller's rows.
+        // Reject immutable destinations before borrowing their bytes.
+        bool usable = JS_IsArrayBuffer(buffer) && (!output || JS_IsImmutableArrayBuffer(buffer) == 0);
+        auto *base = usable ? JS_GetArrayBuffer(c, &capacity, buffer) : nullptr;
         backing = JS_VALUE_GET_PTR(buffer);
         JS_FreeValue(c, buffer);
         if (!base || width != 8 || offset > capacity || bytes > capacity - offset)
@@ -54,7 +57,7 @@ JSValue CharacterMotion(BindingContext &context, JSValueConst ids, JSValueConst 
         return JS_ThrowTypeError(c, "character intent must be supplied in fixedUpdate");
     MotionView keys, rows;
     if (!keys.open(c, ids, JS_TYPED_ARRAY_BIG_UINT64) ||
-        !rows.open(c, packed, JS_TYPED_ARRAY_FLOAT64)) {
+        !rows.open(c, packed, JS_TYPED_ARRAY_FLOAT64, !write)) {
         if (JS_HasException(c))
             return JS_EXCEPTION;
         return JS_ThrowTypeError(c, "expected ordinary BigUint64Array and Float64Array");

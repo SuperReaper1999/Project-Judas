@@ -82,7 +82,7 @@ std::string Value::str() const {
             struct Guard { unsigned &d; ~Guard(){ --d; } } guard{nesting};
             ++nesting;
             std::string out;
-            auto length=kind(Kind::Typed)?ptr->count:ptr->items.size();
+            auto length=kind(Kind::Typed)?ptr->viewLength():ptr->items.size();
             for (size_t i=0; i<length; ++i) {
                 if (i) out += ',';
                 if (kind(Kind::Typed)) out += ptr->read(i).str();
@@ -131,7 +131,7 @@ bool owns(const V &v, const std::string &key) {
     if (v.ptr && v.ptr->own(key)) return true;
     if (sequence(v)) {
         if (key=="length" && v.kind(Kind::Array)) return true;
-        if (auto i=indexOf(key)) return v.kind(Kind::Typed)?*i<v.ptr->count:
+        if (auto i=indexOf(key)) return v.kind(Kind::Typed)?*i<v.ptr->viewLength():
             *i<v.ptr->items.size() && v.ptr->items[*i].type!=Tag::Hole;
     }
     if (v.stringBox()) return owns(v.unbox(),key);
@@ -442,17 +442,7 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
             return *index<size_t(s.length()) ? V(utf8(s.tempSubString(int32_t(*index),1))) : V{};
         }
     }
-    if (v.kind(Kind::DataView)) {
-        if (k=="buffer") return v.ptr->backing;
-        if (k=="byteOffset") return V(double(v.ptr->offset));
-        if (k=="byteLength") return V(double(v.ptr->count));
-    }
-    if (v.kind(Kind::Buffer) && k=="byteLength") return V(double(v.ptr->bytes.size()));
     if (v.kind(Kind::Typed)) {
-        if (k=="length") return V(double(v.ptr->count));
-        if (k=="byteLength") return V(double(v.ptr->count*v.ptr->width()));
-        if (k=="buffer") return v.ptr->backing;
-        if (k=="byteOffset") return V(double(v.ptr->offset));
         if (auto index=indexOf(k)) return v.ptr->read(*index);
     } else if (v.kind(Kind::Array)) {
         if (k == "length") return V(double(v.ptr->items.size()));
@@ -485,6 +475,9 @@ V Context::put(Write w) {
         }
         fail("private member is unavailable on this receiver");
     }
+    // The bundled player ignores direct element assignments on immutable
+    // views. Reflect.set still reports the unsuccessful write.
+    if (v.kind(Kind::Typed)&&v.ptr->backing.ptr->immutable&&indexOf(k)) return value;
     if (!set(v,k,value,v)) fail("cannot write property " + k);
     return value;
 }
@@ -603,6 +596,7 @@ V Context::iterator(const V &v, const std::string &mode) {
     if (v.kind(Kind::Arguments)) return iterator(array(arrayLike(v)),mode);
     if (v.stringBox()&&!mode.empty()) return iterator(v.unbox(),mode);
     if (mode.empty()) return externalIterator(v,get({v,V(iteratorKey)}));
+    if (v.kind(Kind::Typed)&&v.ptr->invalidView()) fail("invalid typed array iterator");
     if (!sequence(v) && !v.kind(Kind::Map) && !v.kind(Kind::Set) && v.type!=Tag::String)
         fail("value is not iterable");
     auto it=make(Kind::Iterator);
@@ -695,7 +689,8 @@ bool Context::advance(const V &it, V &value) {
     } else {
         const auto &items=input.ptr->items;
         const bool map=input.kind(Kind::Map), set=input.kind(Kind::Set), typed=input.kind(Kind::Typed);
-        const size_t size=typed?input.ptr->count:items.size()/(map?2:1);
+        if (typed&&input.ptr->invalidView()) fail("typed array changed during iteration");
+        const size_t size=typed?input.ptr->viewLength():items.size()/(map?2:1);
         if (obj.offset<size) {
             const auto i=obj.offset++;
             auto key=map?items[2*i]:set?items[i]:V(double(i));
@@ -736,7 +731,7 @@ std::vector<std::string> Context::keys(const V &v, bool enumerable, bool allKeys
     std::vector<std::string> result;
     if (v.stringBox()) result=keys(v.unbox(),enumerable);
     if (sequence(v) || v.type == Tag::String) {
-        auto count = v.kind(Kind::Typed) ? v.ptr->count : (v.ptr ? v.ptr->items.size() : size_t(utf16(v.text).length()));
+        auto count = v.kind(Kind::Typed) ? v.ptr->viewLength() : (v.ptr ? v.ptr->items.size() : size_t(utf16(v.text).length()));
         for (size_t i=0;i<count;++i)
             if (!v.kind(Kind::Array) || v.ptr->items[i].type!=Tag::Hole) result.push_back(std::to_string(i));
         if (!enumerable && !v.kind(Kind::Typed)) result.emplace_back("length");

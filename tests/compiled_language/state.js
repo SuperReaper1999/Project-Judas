@@ -1,4 +1,4 @@
-import { session } from 'judas';
+import { session, world } from 'judas';
 
 export function plainState() {
     const key = 'compiler.state';
@@ -29,4 +29,29 @@ export function plainState() {
     }
     if (getterCalls !== 0) throw new Error('validation called an accessor');
     return [events,getterCalls];
+}
+
+export function protectedDestinations() {
+    // A zero ID is a valid skipped row. Keep the shape valid so an
+    // unrelated length or missing-entity error cannot hide this regression.
+    const ids=BigUint64Array.of(0n);
+    const b=new ArrayBuffer(48,{maxByteLength:96});
+    const rows=new Float64Array(b,0,6).fill(11);
+    const frozen=new Float64Array(b.sliceToImmutable());
+    const log=[];
+    function read(dst) {
+        try {log.push(world.readCharacterMotion(ids,dst));}
+        catch (e) {log.push(e.name);}
+    }
+    read(rows);
+    read(frozen);
+    b.resize(16);
+    read(rows);
+    b.resize(48);
+    read(rows);
+    b.transfer();
+    read(rows);
+    if (log.join()!=='true,TypeError,TypeError,true,TypeError'||frozen.some(x=>x!==11))
+        throw Error('invalid motion destination '+log);
+    return [log,[...frozen]];
 }

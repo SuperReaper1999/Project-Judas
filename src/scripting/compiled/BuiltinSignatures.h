@@ -27,6 +27,8 @@ inline Signature signature(const std::string &dispatch) {
     auto any=[](std::string_view value,std::initializer_list<std::string_view> set) {
         return std::find(set.begin(),set.end(),value)!=set.end();
     };
+    if (name.substr(0,4)=="get ") return {std::string(name),0};
+    if (key=="TypedArray") return {"TypedArray",0};
     const auto arity=[&]() -> size_t {
         if (any(key,{"Date","Date.UTC"})) return 7;
         if (any(name,{"setHours","setUTCHours"})) return 4;
@@ -35,14 +37,14 @@ inline Signature signature(const std::string &dispatch) {
             any(name,{"defineProperty","setFullYear","setMinutes","setUTCFullYear","setUTCMinutes"})) return 3;
         if ((key.substr(0,12)=="DataView.set")||
             any(key,{"JSON.parse","function.apply","Reflect.get","Reflect.has","WeakMap.set","Map.set"})||
-            any(name,{"slice","asIntN","asUintN","atan2","hypot","imul","max","min","pow",
+            any(name,{"slice","sliceToImmutable","asIntN","asUintN","atan2","hypot","imul","max","min","pow",
                 "assign","create","defineProperties","getOwnPropertyDescriptor","hasOwn","is","setPrototypeOf",
                 "construct","deleteProperty","RegExp","getOrInsert","getOrInsertComputed","copyWithin",
                 "splice","toSpliced","with","setMonth","setSeconds","setUTCMonth","setUTCSeconds",
                 "groupBy","parseInt","replace","replaceAll","split","substring","subarray"})) return 2;
         if (any(key,{"Object.values","Object.keys","Object.entries","number.toString"})) return 1;
         if (key.substr(0,5)=="site."||key.substr(0,8)=="date.get"||
-            any(name,{"of","now","Map","Set","WeakMap","WeakSet","Symbol","deref","random",
+            any(name,{"transfer","transferToImmutable","transferToFixedLength","of","now","Map","Set","WeakMap","WeakSet","Symbol","deref","random",
                 "flat","pop","reverse","shift","toReversed","toString","valueOf","clear","entries",
                 "toDateString","toISOString","toLocaleDateString","toLocaleString","toLocaleTimeString",
                 "toTimeString","toUTCString","keys","values","isWellFormed","normalize","toLocaleLowerCase",
