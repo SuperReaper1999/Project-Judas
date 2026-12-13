@@ -403,8 +403,7 @@ struct Context {
     Value enumerate(const Value &object);
     Value omit(const Value &object,const List &excluded);
     List values(const Value &iterable);
-    std::shared_ptr<const RegexProgram> prepareRegex(const std::string &pattern,const std::string &flags,
-                                                     int32_t subjectUnits=0);
+    std::shared_ptr<const RegexProgram> prepareRegex(const std::string &pattern,const std::string &flags);
     Value templateStrings(const std::string &site,List cooked,List raw);
     Value stringUtility(const std::string &name,const Value &self,const List &args);
     Value jsonMethod(const std::string &name,const List &args);

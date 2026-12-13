@@ -67,6 +67,13 @@ export function unicodePatterns() {
         /\w/.test('é'),/\d/.test('٣'),/\s/u.test('\ufeff'),s.replaceAll('', '.')];
 }
 
+export function replacementTokens() {
+    const format='$0/$00/$01/$09/$10/$11/$12/$99/$000/$$00/$<m>/$<x>';
+    return ['ab'.replace(/(?<m>a)|(b)/g,format),'ab'.replaceAll('a',format),
+        '123456789AB'.replace(/(.)(.)(.)(.)(.)(.)(.)(.)(.)(.)(.)/,format),
+        'a😀a'.replace(/(?:)/gu,'$00'), 'aa'.replace(/a/g,'$00$&$00')];
+}
+
 export function escapingAndCompile() {
     const parts=["","abcd","9-foo","[a*(b)]/","_a#?,\'\"\\-\n\t\r\v\f",
         "\u0000\u007f\u0085\u00a0é中\u2028","🌲\ud800"];
@@ -241,4 +248,120 @@ export function flagReaders() {
     b.exec=function(input) {seen.push(input);return null;};
     const unchanged='x'.replace(b,'new');
     return [first,edited,a.flags,after,generic,derived,b.flags,unchanged,seen];
+}
+
+export function reverseCaptures() {
+    function result(r,s) {
+        const m=r.exec(s);
+        if (!m) return null;
+        return [m.index,[...m],m.groups,m.indices,m.indices?.groups];
+    }
+    const subject="x+y=28 abc abcde";
+    return [
+        result(/(?<=(a+))b/,'aaab'),
+        result(/(?<=\k<x>(?<x>a))b/,'aab'),
+        result(/(?<=\k<x>(?<x>a))b/,'ab'),
+        result(/(?<=([ab]+)([bc]+))$/d,'abc'),
+        result(/(?<=([ab]{1,2})([bc]{1,2}))$/d,'abc'),
+        result(/(?<=(?<key>[a-z]+)=)\d+/d,'currency=100'),
+        result(/(?<=([a-z])+)x/d,'abcx'),
+        result(/(?<!(x+))b/d,'ab'),
+        result(/(?<=([a-z]+)(?=\d))\d+/d,'abc50'),
+        result(/(?<=\1([a-z]+))!/d,'abcabc!'),
+        result(/(?<=(😀+))x/du,'😀😀x'),
+        result(/(?<=([a-z]+?)\+([a-z]+?))=/d,subject),
+        subject.replace(/(?<=([a-z]+)\+([a-z]+))=/,'[$1 $2]')
+    ];
+}
+
+export function expressionAlternatives() {
+    const r=/(?<id>[0-9]+)|(?<id>[a-z]+)/dg;
+    const tokens=[..."green 8 blue".matchAll(r)].map(m=>[m[0],m.groups.id,m.indices.groups.id]);
+    const names=/(?:(?<k>x)|(?<k>y))\k<k>/.exec('ayyz');
+    const source=/(?<\u0078>b)\k<x>/.exec('abb').groups;
+    const output="code: 123".replace(/(?<part>[a-z]+)|(?<part>\d+)/g,'[$<part>]');
+    const flags=/(?i:foo)(?-i:Bar)/;
+    return [tokens,names[0],source,output,flags.test('FOOBar'),flags.test('FOObar'),
+            /a(?s:.)b/.test('a\nb'),/(?m:^xyz$)/.test('w\nxyz\nk'),
+            /(?s-i:F.)/i.test('f\n')];
+}
+
+export function captureRollback() {
+    const cases=[
+        [/(a)?b\1/,'b'],[/(?<q>x\k<q>)/,'x'],[/\1(a)/,'a'],[/(a\1)/,'a'],
+        [/(?:(a)|(b))\1/,'b'],[/(a|(b))+c/,'abac'],[/(a+?)a\1/,'aaaaa'],
+        [/(?:()|x)*y/,'xxy'],[/((a)?b)+/,'abbb'],[/(?:|z){2,5}/,'zz'],
+        [/(?=(a+))a*b\1/,'baabac'],[/(?!(a))\1b/,'b'],[/(x)?(?:y|z)+/,'yz']
+    ];
+    return cases.map(([re,text])=>{
+        const m=re.exec(text);
+        return m&&[m.index,[...m],m.groups];
+    });
+}
+
+export function wordAndCaseRules() {
+    const s='Ωcaté\u0308cat😀_cat cat!';
+    return [[...s.matchAll(/\bcat\b/g)].map(m=>m.index),/\Bé/.test('é'),
+        /[a-z]/i.test('K'),/[a-z]/iu.test('K'),/\w/i.test('ſ'),/\w/iu.test('ſ'),
+        /ss/i.test('ß'),/ß/iu.test('ss'),/Σ/i.test('ς'),/s/i.test('ſ'),
+        /^a/m.test('\u0085a'),/\r$/m.test('\r\n'),/^\n/m.test('\r\n'),
+        /\v/.test('\n'),/[\b]/.test('\b'),/[\d-a]/.test('-')];
+}
+
+export function runtimeGrammar() {
+    const rows=[];
+    function check(p,f,s){
+        let result;
+        try {
+            const re=new RegExp(p,f), m=re.exec(s);
+            result=m?[m.index,m[0],m.slice(1),m.groups??null,m.indices??null]:null;
+        } catch(e){ result=e.name; }
+        rows.push(result);
+    }
+    for(const [p,s] of [
+        ['\\9','9'],['\\c1','1'],['\\k<q>','k<q>'],
+        ['a{','a{'],['a}','a}'],['(?<a>x)(?<a>y)','xy'],['(?i:Hello)','HELLO'],['(?i-i:x)','x'],
+        ['!!','!!'],['-/','-/'],['\\p{WSpace}',' '],['\\p{space}',' '],['\\p{sc=Hanb}','A'],
+        ['\\A','A'],['\\G','G'],['\\K','K'],['\\R','R'],['\\Qx\\E','QxE'],['\\Bé','é'],['\\bcat\\b','écaté'],['\\bcat\\b','\u0308cat\u0308'],
+        ['[\\b]','\b'],['\\z','z'],['\\h','h'],['\\H','H'],['\\p{L}','p{L}'],['\\p{letter}','猫'],['\\p{Letter}','猫'],
+        ['\\p{L&}','a'],['\\p{garbage}','?'],['\\p{sc=Greek}','Σ'],['\\p{Script=greek}','Σ'],['\\p{scx=Grek}','Σ'],['\\p{Basic_Emoji}','✅'],
+        ['\\p{blk=Greek}','Σ'],['\\p{Alphabetic}', 'w'], ['\\P{ASCII}','あ'],['\\p{ASCII_Hex_Digit}','9'],['\\p{EBase}','\u{1f600}'],['\\x','x'],
+        ['\\N{A}','N{A}'],['\\u','u'],['\\u{61}','a'],['\\u{2}','uu'],['\\u{1f600}','\u{1f600}'],['\\uD83D\\uDE00','\u{1f600}'],
+        ['\\1(a)','a'],['(a\\1)','a'],['(a)?b\\1','b'],['(?:(a)|(b))\\1','b'],['(?)',''],['\\0','\0'],['\\00','\0'],['\\11','\t'],['\\8','8'],['\\9','9'],['[\\1]','\x01'],['\\377','ÿ'],['\\400',' 0'],['a{','a{'],['a}','a}'],['[]',''],['[^]','\r'],['[&&]','&'],
+        ['\\k<unknown>','k<unknown>'],['\\k<q>(?<q>v)','v'],['(?<q>x\\k<q>)','x'],['(?<a>a)?b\\k<a>','b'],
+        ['(?<\\u0078>a)\\k<x>','aa'],['(?<x>a)\\k<\\u0078>','aa'],['(?<😀>a)','a'],['(?<α>a)','a'],['(?<x>a)|(?<x>b)','b'],
+        ['(?i:a)','A'],['(?ims-x:x)','X'],['(?i-s:a.)','AB'],['\\cJ','\n'],['\\c1','\\c1'],['[\\c1]','\x11'],
+        ['\\a','a'],['\\e','e'],['\\v','\n'],['\\v','\v'],['\\V','V'],['\\f','\f'],['\\_','_'],['\\-','-'],['\\!','!'],
+        ['\\x2ec','.c'],['\\u002ec','.c'],['[\\d-a]','-'],['^a$','a\n'],['^^ab$','ab\n'],
+        ['(?<=([ab]+)([bc]+))$','abc'],['(?<=(?<key>[a-z]+)=)\\d+','fuel=123'],['(?<=([ab]{1,2})([bc]{1,2}))$','abc'],
+        ['(?<=\\k<x>(?<x>a))b','aab'],['(?<!a+)x','ax'],['(?<=a*)x','ax'],['(?<=([a-z])+)x','abcx']
+    ]) for (const f of ['','u','v']) check(p,f,s);
+    for (const f of ['i','iu','iv']) {
+        for (const [p,s] of [['\\w','ſ'],['\\w','K'],['\\b','ſ'],['[a-z]','K'],['s','ſ'],['k','K'],['ss','ß'],['ß','ss'],['Σ','ς'],['A','a']])check(p,f,s);
+    }
+    for (const f of ['m','mu']) {
+        for (const [p,s] of [['a$','a\u0085b'],['^a','\u0085a'],['a$','a\r\nb'],['^',''],['x.$','x\r\n'],['^\\n','\r\n'],['\\r$','\r\n']])check(p,f,s);
+    }
+    return rows;
+}
+
+export function unicodeProperties() {
+    const upper='\u{16ea0}',lower='\u{16ebb}';
+    const results=[
+        /\p{Script=Beria_Erfe}/u.test(upper),/\p{scx=Berf}/v.test(lower),
+        /\p{General_Category=Uppercase_Letter}/u.test(upper),/\p{Lu}/u.test(upper),
+        /\p{Assigned}/u.test(lower),/\p{sc=Unknown}/u.test(upper),/\P{L}/u.test(lower),
+        /\p{sc=Hrkt}/u.test('あ'),/\p{IDSU}/u.test('\u2ffe'),
+        /\p{MCM}/u.test('\u0300'),/[\p{MCM}&&\p{Modifier_Combining_Mark}]/v.test('\u0300'),
+        /\p{RGI_Emoji}/v.exec('\u{1f46f}\u{1f3fb}')[0],
+        /\u{16ebb}/iu.test(upper),/[\u{16ea0}]/iv.test(lower),
+        /\ua7ce/i.test('\ua7cf'),/[\ua7cf]/i.test('\ua7ce'),
+        new RegExp('(?<'+upper+'>.)\\k<'+upper+'>','u').test('xx'),
+    ];
+    for(const prop of ['Script=Sidetic','sc=Tayo','Script_Extensions=Tolong_Siki',
+        'scx=Katakana_Or_Hiragana','sc=Hrkt','sc=Aran','sc=Hntl','sc=Visp','WSpace']) {
+        try { results.push(new RegExp('\\p{'+prop+'}','u').test('\u{10940}\u{1e6c0}\u{11db0}')); }
+        catch(e) { results.push(e.name); }
+    }
+    return results;
 }

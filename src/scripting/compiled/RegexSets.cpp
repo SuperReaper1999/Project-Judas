@@ -1,16 +1,18 @@
 #include "RegexSets.h"
+#include "RegexPattern.h"
 #include "Text.h"
 #include "Values.h"
 #include <algorithm>
-#include <charconv>
+#include <initializer_list>
 #include <unicode/uchar.h>
 #include <unicode/uniset.h>
-#include <unicode/usetiter.h>
 
 namespace JudasCompiled {
 namespace {
 using Set=icu::UnicodeSet;
 using Text=icu::UnicodeString;
+
+#include "RegexUnicode.inc"
 
 [[noreturn]] void invalid(const char *reason) {
     fail(std::string("invalid regular expression: ")+reason,"SyntaxError");
@@ -20,11 +22,11 @@ bool one(UChar32 c,std::string_view chars) {
 }
 
 // In v mode a set can contain both code points and whole strings. Resolve
-// the set algebra *before* passing alternatives to the ICU matcher. Doing
+// the set algebra *before* generating the matching alternatives. Doing
 // this by textual substitution loses intersections, empty strings and the
 // distinction between a literal dash and subtraction.
 struct Parser {
-    const Text text;
+    const Text &text;
     const bool fold;
     int32_t i=0;
     UChar32 peek(int32_t ahead=0) const {
@@ -101,7 +103,7 @@ struct Parser {
         }
     }
     void close(Set &s) const {
-        if (fold) s.closeOver(USET_SIMPLE_CASE_INSENSITIVE);
+        if (fold) regexClose(s);
         if (s.isBogus()) throw Limit("Unicode set allocation");
     }
     Set escapes() {
@@ -127,16 +129,8 @@ struct Parser {
             if (i==from) invalid("empty Unicode property");
             auto name=text.tempSubStringBetween(from,i);
             ++i;
-            UErrorCode error=U_ZERO_ERROR;
-            result.applyPattern(Text(u"\\p{").append(name).append(u'}'),error);
-            if (U_FAILURE(error)) invalid("unknown Unicode property");
-        } else if (escape=='w'||escape=='W') {
-            result.add('A','Z').add('a','z').add('0','9').add('_');
-        } else if (escape=='s'||escape=='S') {
-            result.add(9,13).add(32).add(0xa0).add(0x1680).add(0x2000,0x200a)
-                .add(0x2028,0x2029).add(0x202f).add(0x205f).add(0x3000).add(0xfeff);
-        } else if (escape=='d'||escape=='D') result.add('0','9');
-        else invalid("invalid Unicode set escape");
+            result=regexProperty(name,true);
+        } else result=regexClass(escape);
         close(result);
         if (one(escape,"PWSD")) {
             if (result.hasStrings()) invalid("cannot complement strings");
@@ -195,79 +189,149 @@ struct Parser {
     }
 };
 
-void scalar(std::string &out,UChar32 c) {
-    char digits[8];
-    auto last=std::to_chars(digits,digits+sizeof(digits),uint32_t(c),16);
-    out+="\\x{";
-    out.append(digits,last.ptr);
-    out+='}';
+bool exactAlias(std::string_view name, const char *shortName, const char *longName) {
+    return (shortName&&name==shortName)||(longName&&name==longName);
+}
+bool alias(UProperty property,const std::string &name) {
+    const auto id=u_getPropertyValueEnum(property,name.c_str());
+    if (id==UCHAR_INVALID_CODE) return false;
+    if (exactAlias(name,u_getPropertyValueName(property,id,U_SHORT_PROPERTY_NAME),
+                         u_getPropertyValueName(property,id,U_LONG_PROPERTY_NAME))) return true;
+    if (property==UCHAR_SCRIPT) return name=="Qaai"||name=="Qaac";
+    return name=="cntrl"||name=="digit"||name=="punct"||name=="Combining_Mark";
 }
 
-void ranges(std::string &out,const Set &s) {
-    out+='[';
-    for (int32_t j=0;j<s.getRangeCount();++j) {
-        auto a=s.getRangeStart(j),b=s.getRangeEnd(j);
-        scalar(out,a);
-        if (a!=b) {
-            out+='-';
-            scalar(out,b);
-        }
+// ICU accepts loose aliases, blocks, POSIX classes and property expressions.
+// JS accepts only exact property names and a subset of the Unicode database.
+bool accepted(const std::string &name,bool strings) {
+    if (name=="WSpace") return false;
+    auto eq=name.find('=');
+    if (eq!=std::string::npos) {
+        auto key=name.substr(0,eq),value=name.substr(eq+1);
+        if (key=="gc"||key=="General_Category") return alias(UCHAR_GENERAL_CATEGORY_MASK,value);
+        if (key=="sc"||key=="scx"||key=="Script"||key=="Script_Extensions") return alias(UCHAR_SCRIPT,value);
+        return false;
     }
-    out+=']';
-}
-
-std::string alternatives(const Set &s,bool fold) {
-    if (s.isBogus()) throw Limit("Unicode set allocation");
-    if (s.isEmpty()) return "(?!)";
-    // ICU's case-insensitive literal strings permit multi-code-point
-    // expansions. v+i requires simple folding per code point instead.
-    std::string out=fold?"(?-i:":"(?:";
-    bool seen=false,empty=false;
-    auto separate=[&]{
-        if (out.size()>maxSetExpansion) throw Limit("Unicode set expansion limit");
-        if (seen) out+='|';
-        seen=true;
+    if (name=="Any"||name=="ASCII"||name=="Assigned"||alias(UCHAR_GENERAL_CATEGORY_MASK,name)) return true;
+    if (name=="Basic_Emoji"||name=="Emoji_Keycap_Sequence"||name=="RGI_Emoji"||
+        name=="RGI_Emoji_Modifier_Sequence"||name=="RGI_Emoji_Flag_Sequence"||
+        name=="RGI_Emoji_Tag_Sequence"||name=="RGI_Emoji_ZWJ_Sequence") return strings;
+    const auto prop=u_getPropertyEnum(name.c_str());
+    if (prop<UCHAR_BINARY_START||prop>=UCHAR_BINARY_LIMIT) return false;
+    const auto *canonical=u_getPropertyName(prop,U_LONG_PROPERTY_NAME);
+    if (!canonical||(!exactAlias(name,u_getPropertyName(prop,U_SHORT_PROPERTY_NAME),canonical)&&name!="space"))
+        return false;
+    constexpr std::string_view binary[]={
+        "ASCII_Hex_Digit","Alphabetic","Bidi_Control","Bidi_Mirrored","Case_Ignorable","Cased",
+        "Changes_When_Casefolded","Changes_When_Casemapped","Changes_When_Lowercased",
+        "Changes_When_NFKC_Casefolded","Changes_When_Titlecased","Changes_When_Uppercased",
+        "Dash","Default_Ignorable_Code_Point","Deprecated","Diacritic","Emoji","Emoji_Component",
+        "Emoji_Modifier","Emoji_Modifier_Base","Emoji_Presentation","Extended_Pictographic","Extender",
+        "Grapheme_Base","Grapheme_Extend","Hex_Digit","ID_Continue","ID_Start","IDS_Binary_Operator",
+        "IDS_Trinary_Operator","IDS_Unary_Operator","Ideographic","Join_Control","Logical_Order_Exception","Lowercase",
+        "Math","Modifier_Combining_Mark","Noncharacter_Code_Point","Pattern_Syntax","Pattern_White_Space","Quotation_Mark",
+        "Radical","Regional_Indicator","Sentence_Terminal","Soft_Dotted","Terminal_Punctuation",
+        "Unified_Ideograph","Uppercase","Variation_Selector","White_Space","XID_Continue","XID_Start"
     };
-    if (s.hasStrings()) {
-        std::vector<Text> strings;
-        icu::UnicodeSetIterator it(s);
-        while (it.nextRange()) if (it.isString()) {
-            if (it.getString().isEmpty()) empty=true;
-            else strings.push_back(it.getString());
-        }
-        std::sort(strings.begin(),strings.end(),[](const Text &a,const Text &b){
-            return a.countChar32()>b.countChar32();
-        });
-        for (const auto &word:strings) {
-            separate();
-            for (int32_t i=0;i<word.length();) {
-                auto c=word.char32At(i);
-                i+=U16_LENGTH(c);
-                if (fold&&u_hasBinaryProperty(c,UCHAR_CASED)) {
-                    Set letters(c,c);
-                    letters.closeOver(USET_SIMPLE_CASE_INSENSITIVE);
-                    ranges(out,letters);
-                } else scalar(out,c);
+    return std::find(std::begin(binary),std::end(binary),canonical)!=std::end(binary);
+}
+
+// ICU's aliases must pass the exact JS grammar above. Use their canonical
+// names only to look up the data delta, before folding or complementing.
+const char *shortName(UProperty key,const std::string &value) {
+    return u_getPropertyValueName(key,u_getPropertyValueEnum(key,value.c_str()),U_SHORT_PROPERTY_NAME);
+}
+
+std::string canonicalName(const std::string &name,bool &addedScript) {
+    const auto eq=name.find('=');
+    if (eq!=std::string::npos) {
+        const auto key=name.substr(0,eq),value=name.substr(eq+1);
+        if (key=="sc"||key=="scx"||key=="Script"||key=="Script_Extensions") {
+            const std::string prefix=key=="sc"||key=="Script"?"sc=":"scx=";
+            for (const auto &script:additionalScripts) if (value==script.code||value==script.name) {
+                addedScript=true;
+                return prefix+std::string(script.code);
             }
-        }
+            if (auto code=shortName(UCHAR_SCRIPT,value)) return prefix+code;
+        } else if (auto code=shortName(UCHAR_GENERAL_CATEGORY_MASK,value)) return code;
+    } else {
+        if (auto code=shortName(UCHAR_GENERAL_CATEGORY_MASK,name)) return code;
+        if (auto key=u_getPropertyEnum(name.c_str());key>=UCHAR_BINARY_START&&key<UCHAR_BINARY_LIMIT)
+            if (auto value=u_getPropertyName(key,U_LONG_PROPERTY_NAME)) return value;
     }
-    // A singleton may be a prefix of a longer word. Keep ordinary regex
-    // backtracking available when the longer alternative cannot continue.
-    if (s.getRangeCount()) {
-        separate();
-        ranges(out,s);
-    }
-    if (empty) separate();
-    out+=')';
-    if (out.size()>maxSetExpansion) throw Limit("Unicode set expansion limit");
-    return out;
+    return name;
 }
 } // namespace
 
-std::string unicodeSetPattern(const std::string &source,size_t &start,bool fold) {
-    Parser parser{utf16(source.substr(start)),fold};
-    auto result=parser.peek()=='['?parser.nested():parser.escapes();
-    start+=utf8(parser.text.tempSubStringBetween(0,parser.i)).size()-1;
-    return alternatives(result,fold);
+icu::UnicodeSet regexProperty(const Text &name,bool strings) {
+    const auto spelling=utf8(name);
+    bool addedScript=false;
+    const auto key=canonicalName(spelling,addedScript);
+    Set result;
+    if (!addedScript) {
+        if (!accepted(spelling,strings)) invalid("unknown Unicode property");
+        UErrorCode error=U_ZERO_ERROR;
+        result.applyPattern(Text(u"\\p{").append(name).append(u'}'),error);
+        if (U_FAILURE(error)) invalid("invalid Unicode property");
+    }
+    for (const auto &change:unicodeChanges) if (key==change.name) {
+        for (auto range:change.add) result.add(range.first,range.last);
+        for (auto range:change.remove) result.remove(range.first,range.last);
+        break;
+    }
+    // Some ISO codes exposed by ICU have no corresponding Unicode script.
+    if (result.isEmpty()&&key!="sc=Hrkt"&&key!="scx=Hrkt"&&
+        (key.rfind("sc=",0)==0||key.rfind("scx=",0)==0)) invalid("unknown script property");
+    if (strings&&key.rfind("RGI_Emoji",0)==0) {
+        for (const auto &word:additionalEmoji)
+            if (key=="RGI_Emoji"||key==word.name) result.add(Text(word.text));
+    }
+    if (result.isBogus()) throw Limit("Unicode property allocation");
+    return result;
+}
+
+bool regexIdentifier(int32_t c,bool first) {
+    static const auto start=regexProperty(Text(u"ID_Start"),false);
+    static const auto more=regexProperty(Text(u"ID_Continue"),false);
+    return (first?start:more).contains(c);
+}
+
+int32_t regexFold(int32_t c,bool unicode) {
+    if (c<0) return c;
+    if (c>=additionalPairs[0].upper&&c<=std::end(additionalPairs)[-1].lower) {
+        for (auto pair:additionalPairs) {
+            if (unicode&&c==pair.upper) return pair.lower;
+            if (!unicode&&c==pair.lower) return pair.upper;
+        }
+    }
+    if (unicode) return u_foldCase(c,U_FOLD_CASE_DEFAULT);
+    const auto upper=u_toupper(c);
+    return c>=128&&upper<128?c:upper;
+}
+
+void regexClose(Set &set) {
+    set.closeOver(USET_SIMPLE_CASE_INSENSITIVE);
+    for (auto pair:additionalPairs) {
+        if (set.contains(pair.lower)) set.add(pair.upper);
+        else if (set.contains(pair.upper)) set.add(pair.lower);
+    }
+}
+
+icu::UnicodeSet regexClass(int c) {
+    Set result;
+    if (c=='w'||c=='W') result.add('A','Z').add('a','z').add('0','9').add('_');
+    else if (c=='s'||c=='S') {
+        result.add(9,13).add(32).add(0xa0).add(0x1680).add(0x2000,0x200a)
+            .add(0x2028,0x2029).add(0x202f).add(0x205f).add(0x3000).add(0xfeff);
+    } else if (c=='d'||c=='D') result.add('0','9');
+    else invalid("invalid character class");
+    return result;
+}
+
+icu::UnicodeSet readUnicodeSet(const Text &source,int &start,bool fold) {
+    Parser parser{source,fold,start};
+    auto value=parser.peek()=='['?parser.nested():parser.escapes();
+    start=parser.i;
+    return value;
 }
 } // namespace JudasCompiled

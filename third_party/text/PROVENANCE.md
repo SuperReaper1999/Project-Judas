@@ -15,6 +15,25 @@ boundary data are linked statically, not found via desktop ICU installation or
 packages needed for those libraries. Existing Linux system SDL2/glibc/libstdc++/
 OpenGL dependencies remain documented package requirements.
 
+The compiled JudasJS regular expression matcher also uses
+[Unicode 17 property differences](../../src/scripting/compiled/RegexUnicode.inc)
+derived from [ICU 78.2](https://github.com/unicode-org/icu/releases/tag/release-78.2)
+under [Unicode License V3](https://raw.githubusercontent.com/unicode-org/icu/release-78.2/LICENSE).
+Copyright © 2016-2025 Unicode, Inc. The changes cover regex character classes,
+case pairs, identifier characters and emoji sequences. The text stack still uses
+the pinned 76.1 archives. No 78.2 library is shipped or needed to build the engine.
+
+To reproduce the data on Linux, use a build containing the pinned static ICU
+libraries and a matching ICU 78.2 shared library on the maintainer machine.
+Run from the repository root, replacing BUILD with the build directory.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 tools/generate_regex_unicode.py BUILD
+```
+
+This checks the include byte for byte. Pass `--icu78 PATH` to select a specific
+library or `--write` to regenerate after reviewing upstream data changes.
+
 FreeType compression/PNG/Brotli/HarfBuzz integrations disabled. HarfBuzz OT shaping
 uses immutable font bytes; it is configured before FreeType to prevent upstream
 CMake from enabling its optional FT bridge automatically. No ICU shaper bridge,

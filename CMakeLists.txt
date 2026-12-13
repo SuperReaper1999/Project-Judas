@@ -535,7 +535,8 @@ judas_warnings(judas)
 # Shared by the shipping native library and independent language checks.
 set(JUDAS_COMPILED_VALUE_SOURCES
     src/scripting/compiled/Values.cpp src/scripting/compiled/Intrinsics.cpp src/scripting/compiled/Collections.cpp
-    src/scripting/compiled/Conversions.cpp src/scripting/compiled/Regex.cpp src/scripting/compiled/RegexSets.cpp
+    src/scripting/compiled/Conversions.cpp src/scripting/compiled/Regex.cpp
+    src/scripting/compiled/RegexPattern.cpp src/scripting/compiled/RegexMatcher.cpp src/scripting/compiled/RegexSets.cpp
     src/scripting/compiled/Date.cpp
     src/scripting/compiled/Strings.cpp src/scripting/compiled/Json.cpp src/scripting/compiled/Errors.cpp
     src/scripting/compiled/Symbols.cpp src/scripting/compiled/Weak.cpp src/scripting/compiled/Generators.cpp

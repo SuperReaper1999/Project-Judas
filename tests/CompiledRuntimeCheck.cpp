@@ -118,9 +118,33 @@ size_t compare(const Module &module,const Names &names,bool surface,bool generat
     return failed;
 }
 
+#define VERIFY(expr) require(bool(expr),#expr)
+void patternLimits() {
+    Context c;
+    auto exec=[&](std::string pattern,std::string text) {
+        auto re=c.regex(pattern,"");
+        return c.regexMethod("regex.exec",re,{Value(std::move(text))});
+    };
+    // A simple run can backtrack across long input without an entry for
+    // every character. Pathological branching and nesting must stop the
+    // operation deterministically, leaving the next matcher usable.
+    const std::string longLine(128*1024,'a');
+    auto result=exec("^a+a$",longLine);
+    VERIFY(result.kind(Kind::Array)&&result.ptr->items[0].text()==longLine);
+    auto bounded=[&](const std::string &pattern,const std::string &s,std::string_view expected) {
+        try { exec(pattern,s); }
+        catch (const Limit &e) { return std::string_view(e.what()).find(expected)!=std::string_view::npos; }
+        return false;
+    };
+    VERIFY(bounded("^(a+)+$",std::string(29,'a')+"!","operation limit"));
+    VERIFY(bounded("^(a)*$",longLine,"backtracking limit"));
+    VERIFY(bounded(std::string(64,'(')+"x"+std::string(64,')'),"x","nesting limit"));
+    VERIFY(exec("(?<=(a+))b","aaab").ptr->items[1].text()=="aaa");
+    std::cout<<"Pattern work, backtracking and nesting limits passed\n";
+}
+
 // These invariants concern reachability, which a script cannot reliably
 // observe by waiting a particular number of frames for collection.
-#define VERIFY(expr) require(bool(expr),#expr)
 void lifetime() {
     WeakObject escaped, abandoned;
     {
@@ -328,7 +352,7 @@ int main(int argc,char **argv) {
     std::string_view location="lifetime";
     try {
         if (generated) { generatedBatch(); return 0; }
-        if (!surface) lifetime();
+        if (!surface) { lifetime(); patternLimits(); }
         require(groups.size()==modules.size(),"module count mismatch");
         size_t count=0,failed=0,imports=0;
         for (size_t index=0;index<modules.size();++index) {

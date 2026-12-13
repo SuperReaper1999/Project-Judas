@@ -144,13 +144,19 @@ dynamic values, method lookup, closures and managed object lifetimes.
 
 Linux Export automatically specialises closed numeric functions, including
 counted loops over numbers and Int32Array, Float32Array or Float64Array
-views. An immediate numeric array mapping spread into Math.min, Math.max or
-Math.hypot can run without materialising a callback or an intermediate array.
-These optimisations require no annotations or [migration bridge](native-export.md).
+views. The compiler can keep a local object’s numeric fields in C++ variables
+when no other code can observe the object. It can also combine small
+module-level arithmetic helpers, such as a subtraction followed by a vector
+length calculation. A returned object still has its own identity and writable
+fields. An immediate numeric array mapping spread into `Math.min`, `Math.max` or
+`Math.hypot` can reuse stable inputs without allocating a callback or a result
+array. These optimisations require no annotations or [migration bridge](native-export.md).
 
 The compiler retains the general C++ implementation. For example, a custom
-getter, a changed Math method or overlapping writable views can select that
-implementation. The numeric path stages the bytes of each writable view
+getter, a changed Math method, a proxy or overlapping writable views can
+select that implementation. The guards check the actual function and data
+at the time of use. Optimised calls and loop iterations still count against
+the execution budget. The numeric path stages the bytes of each writable view
 (up to 64 KiB) until the calculation completes. An unexpected index or an
 exhausted instruction budget discards the staged result and runs the general
 code once with the original inputs. This preserves the order of writes and
@@ -194,6 +200,19 @@ Class and object methods resolve `super.x` against the current prototype of
 the object that defined the method. Inherited reads, writes and calls pass
 the actual receiver to getters, setters and proxy traps. Arrows within the
 method keep the same receiver and home object.
+
+Private instance and static fields, methods and accessor pairs belong to
+the declaring class. A subclass with an identically spelled private name
+gets a separate slot. Test the receiver with `#field in object` inside
+the class. An inherited prototype or a proxy around a branded instance
+does not grant access to that instance’s private members. Keep private
+references out of persisted state. Like other temporary fields, they must
+be reconstructed when restoring a saved game.
+
+For a data property with a computed key, the bundled player evaluates
+the key expression, evaluates the value and then converts the key to a
+property name. The native path preserves that order, including when a
+generator suspends in the middle of the definition.
 
 For project functions, methods and classes, `Function.prototype.toString`
 reads the original code from the module bytes embedded for package
@@ -347,8 +366,11 @@ and early returns. A suspended generator can live on a temporary instance
 field across ticks. Keep serializable progress separately in `this.state`.
 The pinned build-host TypeScript emitter supplies suspension labels for
 generator bodies. Judas compiles the labelled blocks to C++ with native
-helper calls. There is no runtime TypeScript or tslib dependency. Private
-names and `super` inside a generator currently produce a source diagnostic.
+helper calls. There is no runtime TypeScript or tslib dependency.
+Generator methods can call `super`, use private members and define inner
+classes or objects with their own methods. The comparison cases cover
+computed names, inherited accessors, private brands, cancellation and
+nested suspension. Debug positions in lowered bodies are approximate.
 
 Regular expressions support literals, runtime construction, `exec`, `test`,
 `matchAll`, replacement callbacks and named captures with index pairs.
@@ -360,10 +382,23 @@ replaces the pattern and resets the cursor of the existing object.
 
 The `d g i m s u v y` flags are available. Unicode modes `u` and `v` are
 mutually exclusive. Without either flag, matching advances by UTF-16
-unit. Match iterators have independent cursors. The ICU matcher has time,
-stack and 2,048-unit pattern limits. It supports a subset of ECMAScript
-patterns, including character-set intersection and subtraction in `v` mode.
-Avoid Unicode string sets, forward named references and unbounded lookbehind.
+unit. Match iterators have independent cursors. In `v` mode a set can
+include words (`\q{...}`), intersections and subtraction. The native
+matcher tries longer matching words first and can backtrack to a shorter
+one. It supports forward and unmatched references, scoped `i m s` flags,
+repeated capture groups and variable-length lookbehind with captures.
+A capture name can be reused in disjoint alternatives. Unicode property
+classes and simple case pairs use pinned ICU data with a [Unicode 17
+supplement](../../third_party/text/PROVENANCE.md) for regular expressions.
+
+A pattern is limited to 2,048 UTF-16 units, 63 nested groups and 64 levels
+of Unicode sets. The compiler checks literals at the source location.
+Invalid patterns passed to `new RegExp` raise `SyntaxError`. Expanded sets,
+backtracking and matching work have separate limits. Backtracking has a
+1 MiB budget for saved alternatives and capture changes. A matcher has
+4,194,304 work units plus eight per input unit. Exceeding a resource
+limit stops the script operation. Avoid ambiguous nested repetitions
+on long player-supplied text.
 
 Unsupported constructs include async functions and dynamic code
 evaluation. Regular expressions, numeric conversions and built-in methods
@@ -460,7 +495,20 @@ python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs
 The default `--suite core` preserves the original seed sequence. Add
 `--suite interactions` to combine coercion and mutation, custom receivers,
 subclasses, iterators, replacement callbacks, buffer growth and integer
-operations. Use `--start INDEX --count 1` with the same suite and seed to
+operations. Use `--suite compiler` to exercise numeric guards, class state,
+suspension, iteration and Unicode patterns. For example, a reproducible
+compiler comparison uses
+
+```sh
+python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs \
+  "$b/judas_compiled_check" --suite compiler --seed 953771 --count 2048 --batch 64 \
+  --report "$evidence/compiler.json"
+```
+
+The `patterns` suite compares sixteen generated matches per script.
+It varies flags, anchors, references, lookaround, sets, captures, input
+and starting position. Run the CI sample with `--suite patterns --seed 5409
+--count 64`. Use `--start INDEX --count 1` with the same suite and seed to
 replay one input. A failure record contains both outputs and the exact
 source. By default, up to three
 differences also get smaller reproductions. Pass `--shrink N` to adjust that

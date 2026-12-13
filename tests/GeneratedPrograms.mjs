@@ -20,6 +20,48 @@ export function program(seed,index,suite='core') {
     const op=()=>pick(['+','-','*','/','%','|','^','&','<<','>>','>>>','==','===','<','<=','>=','>','||','&&','??']);
     const expression=d=>d&&next()%4?'('+expression(d-1)+' '+op()+' '+expression(d-1)+')':value();
     const n=next()%8+1,k=small();
+
+    // Keep each source small enough to shrink, but check many actual
+    // matches per compilation. All matching happens in the two players.
+    function patternBatch(family,make) {
+        const rows=[];
+        for (let i=0;i<16;++i) {
+            const body=make();
+            const flags=pick(['','i','g','gu','v','giu','iy','d','du','dgv','imu','ms','y','dyu']);
+            const source=Array.from({length:next()%10},()=>pick(['a','a','b','a','1','\n','b','c','A',' ','ſ','🌙'])).join('');
+            rows.push([body,flags,source,next()%(source.length+2)]);
+        }
+        const input=JSON.stringify(JSON.stringify(rows));
+        const body=`const examples=JSON.parse(${input}), results=[];
+            for (const [pattern,flags,subject,from] of examples) {
+                try {
+                    const re=new RegExp(pattern,flags);
+                    re.lastIndex=from;
+                    const m=re.exec(subject);
+                    results.push([re.lastIndex,m&&[m.index,[...m],m.groups,m.indices,m.indices?.groups]]);
+                } catch (e) {results.push(e.name);}
+            }
+            return results;`;
+        return {index,family,source:wrap(body)};
+    }
+    if (suite==='patterns') {
+        const leaf=()=>pick(['a','b','a','b','.','\\w','\\d','\\s','[ab]','[^a]','[a-b]','[\\db]','(?:)','🌙']);
+        const q=()=>pick(['','','?','*','+','{0,2}','{1,3}?','??','+?','*?']);
+        const unit=()=>leaf()+q();
+        const families={
+            captures:()=>pick(['(','(?:','(?<n>'])+unit()+'|'+leaf()+')'+q()+pick(['\\1','','$','a']),
+            lookbehind:()=>pick(['(?<=','(?<!'])+'('+unit()+')'+unit()+')'+pick(['\\1',unit(),'$','\\b']),
+            assertions:()=>pick(['','^','\\b','\\B'])+unit()+pick(['(?=','(?!'])+'('+unit()+'))'+unit(),
+            repetitions:()=>'('+leaf()+pick(['|',''])+'('+leaf()+')?)'+q()+unit()+pick(['','\\1','\\2','$']),
+            references:()=>pick(['\\k<n>',''])+'(?<n>'+unit()+')'+q()+leaf()+'\\k<n>',
+            classes:()=>pick(['[a-z]','\\p{Letter}','\\p{sc=Grek}','[\\d-a]','[^\\S]','[\\q{a|ab|bb}]',
+                '[\\u{61}-z]','[a&&b]','[a--a]','[\\b1]','[\\D0]','[\\v\\n]','[\\x61b]'])+q()+unit(),
+            modifiers:()=>pick(['(?i:','(?-i:','(?s:','(?m:'])+pick(['','^'])+unit()+')'+pick(['','b','$']),
+            escapes:()=>pick(['\\a','\\v','\\y','\\c1','\\1','\\0','\\9','\\_','\\b','\\B','\\G','\\07','\\x61','\\u{61}'])+unit()
+        };
+        const family=Object.keys(families)[index%Object.keys(families).length];
+        return patternBatch(family,families[family]);
+    }
     const recipes={
         operators:()=>`return [${expression(3)},${expression(2)},${expression(1)}];`,
         numbers:()=>`const a=${real()},b=${real()};return [Math.${pick(['max','min','imul','pow','atan2','hypot'])}(a,b),Math.${pick(['round','trunc','ceil','fround','sign','abs','floor','clz32'])}(a),a/b];`,
