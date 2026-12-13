@@ -10,12 +10,35 @@ from player_trace import require, run_trace
 
 def probes(path):
     text = path.read_text()
-    samples = [json.loads(line.split("PLAYER_PROBE ", 1)[1]) for line in text.splitlines()
-               if line.startswith("JS: PLAYER_PROBE ")]
+    def observations(section):
+        return [json.loads(line.split("PLAYER_PROBE ", 1)[1]) for line in section.splitlines()
+                if line.startswith("JS: PLAYER_PROBE ")]
+
     if path.name != "start.log":
+        # Frame zero runs on the fresh scene. The load worker may then take
+        # enough zero-clock UI frames to log one or more fresh-controller
+        # probes. Account for these BEFORE the service boundary, never by
+        # trimming a prefix of the restored controller's sequence.
+        boundary = re.search(r"^\[TestHarness\] service save ready after (\d+) wait frames at frame 0$",
+                             text, re.MULTILINE)
+        require(boundary, "missing load completion boundary")
+        waiting = observations(text[:boundary.start()])
+        expected = list(range(5, int(boundary[1]) + 2, 5))
+        require([p["sequence"] for p in waiting] == expected, "unexpected pre-restore callbacks")
+        samples = observations(text[boundary.end():])
         require([p["sequence"] for p in samples] == list(range(5, 55, 5)) + list(range(5, 40, 5)),
                 "unexpected restore/reset callback sequence")
+        require(all(p["restored"] and not p["busy"] for p in samples[:10]) and
+                all(not p["restored"] and not p["busy"] for p in samples[10:]),
+                "unexpected restored or reset controller state")
+        fresh = samples[10]
+        for p in waiting:
+            require(abs(p["state"]["time"] - 1 / 60) < 1e-6, "simulation advanced during load wait")
+            expected_state = {**fresh["state"], "time": p["state"]["time"]}
+            require(p == {**fresh, "sequence": p["sequence"], "state": expected_state, "busy": True},
+                    "unexpected controller change while loading")
         return samples
+    samples = observations(text)
     # WAIT_SERVICES uses zero-clock UI frames. The save worker can finish
     # between any two of them. Account for every callback using the actual
     # wait length, then compare the same simulated frames across processes.
