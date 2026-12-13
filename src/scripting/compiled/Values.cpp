@@ -577,6 +577,19 @@ V Context::readNamed(const V &receiver,std::string_view key,unsigned site,bool s
             }
         }
         if (!p) return {};
+    } else if (receiver.type==Tag::String) {
+        if (key=="length") {
+            const auto &s=receiver.text();
+            return V(asciiOnly(s)?double(s.size()):double(utf16(s).length()));
+        }
+        // A method on a primitive string frequently resolves directly on
+        // String.prototype. Revalidate the current data cell, and retain
+        // the original receiver for inherited getters and other misses.
+        const auto proto=primitivePrototype(receiver);
+        if (proto.kind(Kind::Box)) {
+            auto *field=namedField(*this,*proto.ptr,key,site);
+            if (field&&!field->accessor) return field->value;
+        }
     }
     return get({receiver,V(std::string(key))},safe);
 }

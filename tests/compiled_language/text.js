@@ -63,3 +63,71 @@ export function copiedPrimitives() {
     return [old===copy.name,copy.name.length,copy.name.slice(-key.length),String(saved),
         String(copy.amount),a!==b,a.description===b.description,d[a],d[b],Reflect.ownKeys(d).length];
 }
+
+export function textConversions() {
+    const log=[],rows=[];
+    function hook(key,v) {return {[Symbol.toPrimitive](hint) {log.push([key,hint]);return v;}};}
+    function call(fn) {try{return fn();}catch(e){return e.name;}}
+    for (const key of ['slice','substring','substr','at','charAt','charCodeAt','codePointAt',
+        'startsWith','endsWith','includes','indexOf','lastIndexOf','padStart','padEnd','repeat','split','normalize']) {
+        for (const [x,y] of [[1,2],['a',undefined],[0,Symbol()],[6,'x'],[Symbol(),2],[0n,3]]) {
+            log.length=0;
+            const result=call(()=>String.prototype[key].call(hook('input',' ab '),hook('x',x),hook('y',y)));
+            rows.push([key,result,log.slice()]);
+        }
+    }
+    log.length=0;
+    const text=String.fromCharCode(hook('first',65),hook('second',66));
+    const code=String.fromCodePoint(hook('code',0x1f604));
+    const raw=String.raw({raw:{0:'x',1:'y',get length(){return hook('size',2);}}},1);
+    return [rows,text,code,raw,log];
+}
+
+export function literalUnits() {
+    const text='😄🐈A😄\0!';
+    const out=[];
+    for(const needle of ['\ud83d','\ude04','🐈','A','\0','!','']) {
+        for(const start of [undefined,-1,0,1,2,8,NaN]) {
+            out.push([text.indexOf(needle,start),text.lastIndexOf(needle,start),
+                text.startsWith(needle,start),text.endsWith(needle,start),text.includes(needle,start),
+                text.split(needle,start)]);
+        }
+        out.push([text.replace(needle,'|'),text.replaceAll(needle,'$&!')]);
+    }
+    return [out,text.length,' a\t\r\n'.trim(),'\0 a \0'.trim(),'i'.toLocaleUpperCase('tr'),
+        'I'.toLocaleLowerCase('tr'),new String('abc').padEnd(1,'!')];
+}
+
+export function replacedStringMethods() {
+    const trace=[];
+    const split=()=> 'abc|def'.split('|',1);
+    const trim=x=>x.trim();
+    const saved=Object.getOwnPropertyDescriptor(String.prototype,'trim');
+    const results=[trim(' a '),split()];
+    try {
+        String.prototype.trim=function(){return '['+this+']';};
+        results.push(trim(' b '));
+        Object.defineProperty(String.prototype,'trim',{configurable:true,
+            get(){trace.push(['get',typeof this]);return saved.value;}});
+        results.push(trim(' c '));
+        delete String.prototype.trim;
+        Object.defineProperty(Object.prototype,'trim',{configurable:true,
+            get(){trace.push(['parent',typeof this]);return saved.value;}});
+        results.push(trim(' d '));
+        Object.defineProperty(String.prototype,Symbol.split,{configurable:true,
+            get(){trace.push('split');return function(value,n){return [typeof this,this,value,n];};}});
+        results.push(split(),'abc|def'.split(new String('|'),1));
+        const pattern={
+            get [Symbol.matchAll]() {trace.push('matchAll');return s=>s.length;},
+            get [Symbol.match]() {trace.push('match');return true;},
+            get [Symbol.replace]() {trace.push('replace');return (s,t)=>s+t;},
+            get flags() {trace.push('flags');return 'g';}
+        };
+        results.push('abc'.matchAll(pattern),'def'.replaceAll(pattern,'!'));
+    } finally {
+        delete Object.prototype.trim;
+        delete String.prototype[Symbol.split];
+        Object.defineProperty(String.prototype,'trim',saved);
+    }
+    return [results,trace,trim(' e '),split()];
+}

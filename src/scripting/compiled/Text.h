@@ -1,11 +1,21 @@
 #pragma once
 #include <string>
+#include <string_view>
 #include <unicode/unistr.h>
 
 namespace JudasCompiled {
 struct Value;
 struct Context;
 bool isRegex(Context &,const Value &);
+inline bool asciiOnly(std::string_view s) {
+    for (unsigned char ch:s) if (ch>=0x80) return false;
+    return true;
+}
+// Literal JS searches match UTF-16 code units, including half of a
+// surrogate pair. ICU string searches can enforce code point boundaries.
+inline std::u16string_view codeUnits(const icu::UnicodeString &s) {
+    return s.isEmpty()?std::u16string_view{}:std::u16string_view(s.getBuffer(),size_t(s.length()));
+}
 // ECMAScript permits isolated UTF-16 surrogate code units. Use UTF-8 for
 // well-formed text and reserve the corresponding three-byte encodings for
 // lone halves internally. ICU's default conversion would replace them.

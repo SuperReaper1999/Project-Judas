@@ -152,6 +152,23 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     // Array methods read their own arguments. Dispatch them before copying
     // the first three values for other families, especially in inner loops.
     if (name.rfind("array.",0)==0) return arrayMethod(name.substr(6),self,a);
+    if (name.rfind("string.",0)==0) {
+        const auto method=std::string_view(name).substr(7);
+        if (method=="split"||method=="replace"||method=="replaceAll"||method=="search"||
+            method=="match"||method=="matchAll") return regexMethod(name,self,a);
+        if (method=="localeCompare"||method=="concat"||method=="normalize"||
+            method=="isWellFormed"||method=="toWellFormed") return stringUtility(name,self,a);
+        if (method=="valueOf"||method=="toString") {
+            const auto &value=self.unbox();
+            if (value.type!=Tag::String) fail("incompatible primitive receiver");
+            return value;
+        }
+        if (method=="iterator") {
+            if (self.empty()) fail("invalid string iterator receiver");
+            return iterator(V(textOf(self)),"values");
+        }
+        return textMethod(name,self,a);
+    }
     if (name=="atob"||name=="btoa"||name.rfind("bytes.",0)==0) return binaryText(*this,name,self,a);
     if (name.rfind("Math.",0)==0) {
         if (name=="Math.sumPrecise") return preciseSum(*this,arg(a,0));
@@ -198,9 +215,9 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         if (!newTarget().none()&&!same(newTarget(),globalValue("Object"))) return self;
         return box(first);
     }
-    if (name=="string.valueOf"||name=="string.toString"||name=="boolean.valueOf"||name=="boolean.toString") {
+    if (name=="boolean.valueOf"||name=="boolean.toString") {
         const auto &value=self.unbox();
-        if (value.type!=(name.front()=='s'?Tag::String:Tag::Boolean)) fail("incompatible primitive receiver");
+        if (value.type!=Tag::Boolean) fail("incompatible primitive receiver");
         return name.find("valueOf")!=std::string::npos?value:V(value.str());
     }
     if (name=="BigInt"||name.rfind("BigInt.",0)==0||name.rfind("integer.",0)==0) {
@@ -260,8 +277,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     if (name.rfind("Weak",0)==0) return weakMethod(name,self,a);
     if (name=="Date"||name.rfind("Date.",0)==0||name.rfind("date.",0)==0) return dateMethod(name,self,a);
     if (name.rfind("JSON.",0)==0) return jsonMethod(name,a);
-    if (name.rfind("String.",0)==0||oneOf(name,{"escape","unescape","string.localeCompare","string.concat","string.normalize","string.isWellFormed",
-            "string.toWellFormed","encodeURIComponent","decodeURIComponent","encodeURI","decodeURI"}))
+    if (name.rfind("String.",0)==0||oneOf(name,{"escape","unescape","encodeURIComponent","decodeURIComponent","encodeURI","decodeURI"}))
         return stringUtility(name,self,a);
     if (name=="Array.isArray") return V(isArray(first));
     if (name=="Array.of"||name=="Array.from") return arrayMethod(name.substr(6),self,a);
@@ -312,14 +328,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         bound.ptr->constructor=constructible(self);
         return bound;
     }
-    if (name=="RegExp"||name.rfind("regex.",0)==0||oneOf(name,{"string.replace","string.replaceAll",
-            "string.search","string.split","string.match","string.matchAll"}))
-        return regexMethod(name,self,a);
-    if (name=="string.iterator") {
-        if (self.empty()) fail("invalid string iterator receiver");
-        return iterator(V(textOf(self)),"values");
-    }
-    if (name.rfind("string.",0)==0) return textMethod(name,self,a);
+    if (name=="RegExp"||name.rfind("regex.",0)==0) return regexMethod(name,self,a);
     if (name.rfind("iterate.",0)==0) return iterator(self,name.substr(8));
     if (name.rfind("cursor.",0)==0) {
         if (!self.kind(Kind::Iterator)||self.ptr->builtin!=name) fail("invalid iterator receiver");

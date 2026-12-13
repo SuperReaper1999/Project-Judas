@@ -138,7 +138,7 @@ V Context::stringUtility(const std::string &name,const V &self,const List &args)
     if (name=="String.fromCodePoint"||name=="String.fromCharCode") {
         Text result;
         for (const auto &v:args) {
-            const double n=v.num();
+            const double n=primitive(v).num();
             if (name=="String.fromCharCode") result.append(char16_t(uint32(n)));
             else {
                 if (!(n>=0&&n<=0x10ffff&&std::trunc(n)==n)) fail("invalid code point","RangeError");
@@ -149,7 +149,7 @@ V Context::stringUtility(const std::string &name,const V &self,const List &args)
     }
     if (name=="String.raw") {
         const auto raw=get({first,V("raw")});
-        auto n=std::trunc(get({raw,V("length")}).num());
+        auto n=std::trunc(primitive(get({raw,V("length")})).num());
         if (n>maxArray) throw Limit("template length limit");
         std::string result;
         for (size_t i=0;i<n;++i) {
@@ -182,7 +182,7 @@ V Context::stringUtility(const std::string &name,const V &self,const List &args)
         return V(double((cmp>0)-(cmp<0)));
     }
     if (name=="string.normalize") {
-        const auto form=first.none()?"NFC":first.str();
+        const auto form=first.none()?"NFC":textOf(first);
         UErrorCode status=U_ZERO_ERROR;
         const auto *normalizer=form=="NFC"?icu::Normalizer2::getNFCInstance(status):
             form=="NFD"?icu::Normalizer2::getNFDInstance(status):

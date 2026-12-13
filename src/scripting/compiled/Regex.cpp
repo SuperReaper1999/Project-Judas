@@ -158,8 +158,58 @@ V escapePattern(const V &value) {
     return V(utf8(result));
 }
 
+// A literal separator never produces capture groups. Search the input
+// directly and preserve one budget step for each matched separator.
+template<class Ch,class Slice>
+V splitUnits(Context &c,std::basic_string_view<Ch> text,std::basic_string_view<Ch> separator,
+             const V &source,uint32_t count,Slice slice) {
+    List result;
+    if (separator.empty()) {
+        const auto length=std::min(text.size(),size_t(count));
+        if (length>Context::maxArray) throw Limit("string result limit");
+        result.reserve(length);
+        for (size_t i=0;i<length;++i) result.push_back(slice(i,1));
+    } else {
+        size_t start=0;
+        for (;;) {
+            const auto next=text.find(separator,start);
+            if (next==text.npos) {
+                result.push_back(start?slice(start,text.size()-start):source);
+                break;
+            }
+            c.step();
+            result.push_back(slice(start,next-start));
+            if (result.size()>=count) break;
+            if (result.size()>=Context::maxArray) throw Limit("string result limit");
+            start=next+separator.size();
+        }
+    }
+    return c.array(std::move(result));
+}
+V splitString(Context &c,const V &self,const V &separator,const V &limit) {
+    // Symbol.split dispatch has already happened. Coerce the receiver,
+    // limit and separator in this order, including when the limit is zero.
+    const auto source=self.type==Tag::String?self:V(c.textOf(self));
+    const auto count=limit.none()?UINT32_MAX:uint32(c.primitive(limit).num());
+    if (separator.none()) return count?c.array({source}):c.array({});
+    const auto part=separator.type==Tag::String?separator:V(c.textOf(separator));
+    if (!count) return c.array({});
+    const auto &input=source.text(),&needle=part.text();
+    // An ASCII separator cannot bisect a multibyte character. The
+    // empty separator needs UTF-16 units unless the input is ASCII too.
+    if (asciiOnly(needle)&&(!needle.empty()||asciiOnly(input))) {
+        return splitUnits(c,std::string_view(input),std::string_view(needle),source,count,
+            [&](size_t i,size_t n) {return V(input.substr(i,n));});
+    }
+    const auto s=utf16(input),p=utf16(needle);
+    return splitUnits(c,codeUnits(s),codeUnits(p),source,count,
+        [&](size_t i,size_t n) {return V(utf8(s.tempSubString(int32_t(i),int32_t(n))));});
+}
 V wellKnown(Context &c,const std::string &key) {
-    return c.get({c.builtin("Symbol"),V(key)});
+    // The well-known symbols are installed as immutable data properties.
+    auto *field=c.builtin("Symbol").ptr->own(key);
+    if (!field||field->value.type!=Tag::Symbol) throw Limit("missing well-known symbol");
+    return field->value;
 }
 V execute(Context &c,const V &receiver,const V &input) {
     auto method=c.get({receiver,V("exec")});
@@ -387,22 +437,26 @@ V Context::regexMethod(const std::string &name,const V &self,const List &args) {
     if (literal) {
         if (self.empty()) fail("invalid string receiver");
         const std::string operation=name=="string.replaceAll"?"replace":name.substr(7);
-        if (!first.empty()) {
+        // The migration runtime consults protocol methods only on objects.
+        // matchAll obtains its method before validating flags, replaceAll after.
+        if (first.ptr) {
+            auto method=name=="string.matchAll"?get({first,wellKnown(*this,operation)}):V{};
             if ((name=="string.replaceAll"||name=="string.matchAll")&&isRegex(*this,first)) {
                 const auto flags=get({first,V("flags")});
                 if (flags.empty()||!flag(textOf(flags),'g')) fail("expected a global pattern");
             }
-            auto method=get({first,wellKnown(*this,operation)});
+            if (name!="string.matchAll") method=get({first,wellKnown(*this,operation)});
             if (!method.empty())
                 return invoke(method,first,operation=="split"||operation=="replace"?List{self,second}:List{self});
         }
-        if (operation!="split"&&operation!="replace") {
+        if (operation=="split") return splitString(*this,self,first,second);
+        if (operation!="replace") {
             auto text=V(textOf(self));
             auto re=create({{builtin("RegExp"),{}},{first,operation=="matchAll"?V("g"):V{}}});
             return invoke(get({re,wellKnown(*this,operation)}),re,{text});
         }
     } else if (!self.ptr) fail("invalid regular expression receiver");
-    const bool exec=name=="regex.exec",split=name=="regex.split"||name=="string.split";
+    const bool exec=name=="regex.exec",split=name=="regex.split";
     const bool replace=name=="regex.replace"||name=="string.replace"||name=="string.replaceAll";
     const bool matchAll=name=="regex.matchAll";
     if (exec&&!self.kind(Kind::RegExp)) fail("invalid regular expression receiver");
@@ -432,7 +486,7 @@ V Context::regexMethod(const std::string &name,const V &self,const List &args) {
         it.ptr->items={V(input),V(global),V(unicode)};
         return it;
     }
-    if (!literal&&split) {
+    if (split) {
         if (!sticky) flags+='y';
         re=create({{ctor,{}},{re,V(flags)}});
     }
@@ -444,16 +498,6 @@ V Context::regexMethod(const std::string &name,const V &self,const List &args) {
         if (split) return splitByExec(*this,re,V(input),unicode,count);
         return viaExec(*this,re,V(input),global,unicode,replace,second,replacement);
     }
-    if (split&&literal&&first.none()) return array({V(input)});
-    if (split&&literal&&re.text().empty()) {
-        const auto length=std::min(count,uint32_t(n));
-        if (length>maxArray) throw Limit("string result limit");
-        List parts;
-        parts.reserve(length);
-        for (uint32_t i=0;i<length;++i) parts.emplace_back(utf8(s.tempSubString(int32_t(i),1)));
-        return array(std::move(parts));
-    }
-
     const bool all=split||(!exec&&(global||name=="string.replaceAll"));
     std::shared_ptr<const RegexProgram> program;
     std::optional<RegexMatcher> matcher;
@@ -472,9 +516,9 @@ V Context::regexMethod(const std::string &name,const V &self,const List &args) {
     RegexSpan whole;
     auto find=[&](int32_t i) {
         if (literal) {
-            const auto start=needle.isEmpty()?i:s.indexOf(needle,i);
-            if (start<0) return false;
-            whole={start,start+needle.length()};
+            const auto start=codeUnits(s).find(codeUnits(needle),size_t(i));
+            if (start==std::u16string_view::npos) return false;
+            whole={int32_t(start),int32_t(start)+needle.length()};
         } else {
             if (!matcher->find(i,anchored)) return false;
             whole=matcher->capture(0);

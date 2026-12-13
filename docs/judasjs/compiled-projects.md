@@ -395,8 +395,12 @@ nested suspension. Debug positions in lowered bodies are approximate.
 Regular expressions support literals, runtime construction, `exec`, `test`,
 `matchAll`, replacement callbacks and named captures with index pairs.
 Use `RegExp.escape(text)` to match a string literally. String operations
-respect the pattern's `Symbol.match`, `Symbol.matchAll`, `Symbol.search`,
-`Symbol.split` and `Symbol.replace` methods. The built-in methods observe
+respect an object pattern's `Symbol.match`, `Symbol.matchAll`, `Symbol.search`,
+`Symbol.split` and `Symbol.replace` methods. As in the bundled QuickJS,
+primitive separators bypass these hooks. Boxed strings can override them.
+Literal searches and splits use UTF-16 code units, including individual
+surrogates. Locale case conversions use the default Unicode mapping and
+ignore locale arguments. The built-in regular expression methods observe
 custom `exec` and species constructors. Use `compile` carefully, since it
 replaces the pattern and resets the cursor of the existing object.
 
