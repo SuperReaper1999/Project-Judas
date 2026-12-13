@@ -94,8 +94,12 @@ try {
     diagnostic('export function* invalid(){yield missingName;}',/unknown binding missingName/);
     diagnostic('export async function* unsupported(){yield 1;}',/asynchronous functions/);
     diagnostic('export function pattern() { return /key/gg; }',/invalid regular expression/);
+    diagnostic('export function behind() { return /(?<=(a+))b/; }',/captures in unbounded lookbehind/);
+    diagnostic('export function before() { return /(?<=\\k<x>(?<x>a))b/; }',/forward reference in lookbehind/);
     diagnostic('export function sets() { return /[a]/uv; }',/invalid regular expression/);
-    diagnostic('export function sets() { return /[\\q{ab}]/v; }',/Unicode string sets are unsupported/);
+    diagnostic('export function behind() { return /(?<=(a+))b/; }',/captures in unbounded lookbehind/);
+    diagnostic('export function before() { return /(?<=\\k<x>(?<x>a))b/; }',/forward reference in lookbehind/);
+    diagnostic('export function sets() { return /[^\\q{ab}]/v; }',/invalid regular expression/);
     diagnostic('export {ghost};',/unbound export ghost/);
     diagnostic('export const a=0; export {a};',/duplicate export a/);
     diagnostic('export function bad() { break; }',/no enclosing target/);

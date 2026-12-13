@@ -535,7 +535,8 @@ judas_warnings(judas)
 # Shared by the shipping native library and independent language checks.
 set(JUDAS_COMPILED_VALUE_SOURCES
     src/scripting/compiled/Values.cpp src/scripting/compiled/Intrinsics.cpp src/scripting/compiled/Collections.cpp
-    src/scripting/compiled/Conversions.cpp src/scripting/compiled/Regex.cpp src/scripting/compiled/Date.cpp
+    src/scripting/compiled/Conversions.cpp src/scripting/compiled/Regex.cpp src/scripting/compiled/RegexSets.cpp
+    src/scripting/compiled/Date.cpp
     src/scripting/compiled/Strings.cpp src/scripting/compiled/Json.cpp src/scripting/compiled/Errors.cpp
     src/scripting/compiled/Symbols.cpp src/scripting/compiled/Weak.cpp src/scripting/compiled/Generators.cpp
     src/scripting/compiled/Numbers.cpp src/scripting/compiled/Integers.cpp src/scripting/compiled/Iteration.cpp
@@ -546,7 +547,7 @@ set(JUDAS_COMPILED_VALUE_SOURCES
 set(JUDAS_OBJECT_COMPILER_SOURCES
     scripts/native_objects.mjs scripts/native_statements.mjs scripts/native_patterns.mjs scripts/native_debug.mjs
     scripts/native_modules.mjs scripts/native_generators.mjs scripts/native_classes.mjs
-    scripts/native_numeric.mjs scripts/typescript_tooling.mjs
+    scripts/native_numeric.mjs scripts/native_regex.mjs scripts/typescript_tooling.mjs
 )
 # Desktop launchers may have a shorter PATH than the configuring shell.
 # Use the same node for generated engine code, Play and subsequent exports.

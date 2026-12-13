@@ -3,6 +3,7 @@
 #include <unicode/uchar.h>
 #include "StandardLibrary.h"
 #include "Text.h"
+#include "RegexSets.h"
 #include <algorithm>
 #include <cctype>
 #include <unicode/regex.h>
@@ -12,6 +13,8 @@ using V=Value;
 using Text=icu::UnicodeString;
 struct RegexProgram {
     std::unique_ptr<icu::RegexPattern> pattern;
+    int32_t subjectBound=0;
+    size_t units=0;
     std::vector<std::pair<std::string,int32_t>> names;
 };
 
@@ -101,30 +104,69 @@ int hexValue(char c) {
     if (c>='A'&&c<='F') return c-'A'+10;
     return -1;
 }
-Text patternFor(RegexProgram &program,const std::string &source,const std::string &flags) {
+// ICU requires a finite maximum lookbehind width. A capture-free
+// assertion cannot distinguish additional repetitions beyond the number
+// of input units. Even a nullable operand has no observable empty trips.
+// Retain the authored minimum and preserve a following lazy suffix.
+bool boundRepeat(const std::string &source,size_t &i,int32_t bound,std::string &out) {
+    int32_t min=0;
+    if (source[i]=='+') min=1;
+    else if (source[i]=='{') {
+        size_t j=i+1;
+        while (j<source.size()&&source[j]>='0'&&source[j]<='9') {
+            if (min>0xffffff/10) invalid("repetition outside matcher limits");
+            min=min*10+(source[j++]-'0');
+        }
+        if (j==i+1||source.compare(j,2,",}")!=0) return false;
+        i=j+1;
+    } else if (source[i]!='*') return false;
+    out+="{"+std::to_string(min)+","+std::to_string(std::max(min,bound))+"}";
+    return true;
+}
+
+Text patternFor(RegexProgram &program,const std::string &source,const std::string &flags,int32_t bound) {
     const bool sets=flag(flags,'v'),unicode=sets||flag(flags,'u');
     unsigned levels=0;
     std::string out;
     bool inside=false;
     int32_t group=0;
+    std::vector<std::string> forward;
+    struct Group {
+        bool reverse,behind;
+        int32_t captures;
+        unsigned repeats;
+    };
+    std::vector<Group> stack;
+    unsigned repeats=0;
     auto named=[&](const std::string &name) {
         for (const auto &entry:program.names) if (entry.first==name) return entry.second;
         return int32_t(0);
     };
     for (size_t i=0;i<source.size();++i) {
         const char ch=source[i];
+        if (sets&&(ch=='['||(ch=='\\'&&i+1<source.size()&&(source[i+1]=='p'||source[i+1]=='P')))) {
+            out+=unicodeSetPattern(source,i,flag(flags,'i'));
+            if (out.size()>maxSetExpansion) throw Limit("Unicode set expansion limit");
+            continue;
+        }
         if (ch=='\\') {
             if (++i==source.size()) invalid("trailing backslash");
             const char next=source[i];
-            if (sets&&next=='q') invalid("Unicode string sets are unsupported");
+            if (sets&&next=='q') invalid("string disjunction requires a Unicode set");
             if (std::string_view("DdWwSs").find(next)!=std::string_view::npos) {
                 appendEscape(out,next,inside);
             } else if (!inside&&next=='k'&&source.compare(i+1,1,"<")==0) {
                 size_t end=source.find('>',i+2);
                 if (end==std::string::npos) invalid("unclosed group reference");
-                auto id=named(source.substr(i+2,end-i-2));
-                if (!id) invalid("unknown or forward group reference");
-                out+="\\k<"+groupId(id)+">";
+                auto name=source.substr(i+2,end-i-2);
+                if (auto id=named(name)) out+="\\k<"+groupId(id)+">";
+                else {
+                    // Before the capture has run, a forward reference
+                    // matches an empty string. Keep a group for quantifiers.
+                    if (!stack.empty()&&stack.back().reverse) invalid("forward reference in lookbehind");
+                    forward.push_back(name);
+                    out+="(?:)";
+                }
                 i=end;
             } else if (next=='u'&&unicode&&source.compare(i+1,1,"{")==0) {
                 // ICU spells JavaScript's braced code point escape with x.
@@ -147,7 +189,23 @@ Text patternFor(RegexProgram &program,const std::string &source,const std::strin
             }
             continue;
         }
+        if (!inside&&!stack.empty()&&stack.back().reverse&&boundRepeat(source,i,bound,out)) {
+            program.subjectBound=bound;
+            ++repeats;
+            continue;
+        }
+        if (!inside&&ch==')'&&!stack.empty()) {
+            auto open=stack.back();
+            stack.pop_back();
+            // The bundled engine evaluates captures in reverse order here.
+            // A forward ICU capture could select a different substring.
+            if (open.behind&&open.repeats!=repeats&&open.captures!=group)
+                invalid("captures in unbounded lookbehind");
+        }
         if (!inside&&ch=='(') {
+            const bool behind=source.compare(i,4,"(?<=")==0||source.compare(i,4,"(?<!")==0;
+            const bool ahead=source.compare(i,3,"(?=")==0||source.compare(i,3,"(?!")==0;
+            stack.push_back({behind||(!ahead&&!stack.empty()&&stack.back().reverse),behind,group,repeats});
             if (source.compare(i,3,"(?<")==0 && source.compare(i,4,"(?<=")!=0 && source.compare(i,4,"(?<!")!=0) {
                 size_t end=source.find('>',i+3);
                 if (end==std::string::npos) invalid("unclosed group name");
@@ -165,21 +223,17 @@ Text patternFor(RegexProgram &program,const std::string &source,const std::strin
         }
         if (!inside&&ch=='$'&&!flag(flags,'m')) { out+="\\z"; continue; }
         if (!inside&&ch=='.'&&!flag(flags,'s')) { out+="[^\\r\\n\\u2028\\u2029]"; continue; }
-        if (sets&&inside&&source.compare(i,2,"--")==0) {
-            // ICU writes set difference with one dash, ECMAScript with two.
-            out+='-';
-            ++i;
-            continue;
-        }
-        if (ch=='['&&(!inside||sets)) {
+        if (ch=='['&&!inside) {
             if (source.compare(i,3,"[^]")==0) {out+="[\\s\\S]"; i+=2; continue;}
             if (source.compare(i,2,"[]")==0) {out+="(?!)"; ++i; continue;}
             ++levels;
             inside=true;
         } else if (ch==']'&&inside) inside=--levels!=0;
-        else if (!sets&&inside&&(ch=='['||ch=='&')) out+='\\';
+        else if (inside&&(ch=='['||ch=='&')) out+='\\';
         out+=ch;
     }
+    for (const auto &name:forward) if (!named(name)) invalid("unknown group reference");
+    if (out.size()>maxSetExpansion) throw Limit("Unicode set expansion limit");
     auto pattern=utf16(out);
     if (unicode) return pattern;
     Text result;
@@ -392,22 +446,47 @@ V viaExec(Context &c,const V &re,const V &input,bool global,bool unicode,
 }
 } // namespace
 
-std::shared_ptr<const RegexProgram> Context::prepareRegex(const std::string &pattern,const std::string &flags) {
+std::shared_ptr<const RegexProgram> Context::prepareRegex(const std::string &pattern,const std::string &flags,
+                                                          int32_t subjectUnits) {
     if (pattern.size()>8192) invalid("pattern length exceeds 2048");
     const auto key=std::make_pair(pattern,flags);
-    if (auto found=regexPrograms.find(key);found!=regexPrograms.end()) return found->second;
+    auto found=regexPrograms.find(key);
+    if (found!=regexPrograms.end()&&(!found->second->subjectBound||found->second->subjectBound>=subjectUnits))
+        return found->second;
     if (pattern.size()>2048&&utf16(pattern).length()>2048) invalid("pattern length exceeds 2048");
     uint32_t options=0;
     if (flag(flags,'i')) options|=UREGEX_CASE_INSENSITIVE;
     if (flag(flags,'m')) options|=UREGEX_MULTILINE;
     if (flag(flags,'s')) options|=UREGEX_DOTALL;
-    auto program=std::make_shared<RegexProgram>();
-    const auto translated=pattern.empty()?utf16("(?:)"):patternFor(*program,pattern,flags);
-    UErrorCode status=U_ZERO_ERROR;
-    program->pattern.reset(icu::RegexPattern::compile(translated,options,status));
-    verify(status);
-    if (!program->pattern) throw Limit("regular expression allocation");
-    if (regexPrograms.size()<128) regexPrograms.emplace(key,program);
+    // Grow geometrically on longer subjects. Retry an exact width if the
+    // conservative bucket would exceed ICU's maximum encoded lookbehind.
+    int32_t bound=256;
+    while (bound<subjectUnits&&bound<(1<<24)) bound*=2;
+    std::shared_ptr<RegexProgram> program;
+    for (;;) {
+        program=std::make_shared<RegexProgram>();
+        const auto translated=pattern.empty()?utf16("(?:)"):patternFor(*program,pattern,flags,bound);
+        program->units=size_t(translated.length());
+        UErrorCode status=U_ZERO_ERROR;
+        program->pattern.reset(icu::RegexPattern::compile(translated,options,status));
+        if (program->subjectBound&&(status==U_REGEX_LOOK_BEHIND_LIMIT||status==U_REGEX_NUMBER_TOO_BIG)) {
+            const auto exact=std::max(subjectUnits,1);
+            if (bound!=exact) { bound=exact; continue; }
+            throw Limit("regular expression lookbehind width limit");
+        }
+        verify(status);
+        if (!program->pattern) throw Limit("regular expression allocation");
+        break;
+    }
+    // A short Unicode property can expand to thousands of alternatives.
+    // Count expanded units too, and replace a narrower cached pattern only
+    // after compilation has succeeded. Live matchers retain their program.
+    const auto prior=found!=regexPrograms.end()?found->second->units:0;
+    const auto total=cachedRegexUnits-prior+program->units;
+    if ((prior||regexPrograms.size()<128)&&total<=maxSetExpansion) {
+        regexPrograms.insert_or_assign(key,program);
+        cachedRegexUnits=total;
+    }
     return program;
 }
 void Context::installRegex() {
@@ -588,7 +667,7 @@ V Context::regexMethod(const std::string &name,const V &self,const List &args) {
         if (patternText.isEmpty()) { options=0; patternText=utf16("(?:)"); }
         matcher=std::make_unique<icu::RegexMatcher>(patternText,subject.text(),options,status);
     } else {
-        program=prepareRegex(re.ptr->name,flags);
+        program=prepareRegex(re.ptr->name,flags,n);
         matcher.reset(program->pattern->matcher(subject.text(),status));
     }
     verify(status);

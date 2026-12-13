@@ -11,6 +11,7 @@ import {patterns} from './native_patterns.mjs';
 import {numericBody,numericSpread} from './native_numeric.mjs';
 import {suspendable,sourcePosition,resumeBlock} from './native_generators.mjs';
 import {classMembers,optionalPrivate} from './native_classes.mjs';
+import {regexLiteral} from './native_regex.mjs';
 import {loadTypeScript} from './typescript_tooling.mjs';
 
 const ts=loadTypeScript(), K=ts.SyntaxKind;
@@ -471,13 +472,8 @@ function emitModule(record,prefix) {
             }
             if (ts.isIdentifier(n)) return lookup(n);
             if (n.kind===K.RegularExpressionLiteral) {
-                const text=n.getText(), end=text.lastIndexOf('/');
-                const pattern=text.slice(1,end), flags=text.slice(end+1);
-                check(n,/^[dgimsuvy]*$/.test(flags)&&pattern.length<=2048,'unsupported regular expression flags or length');
-                try { new RegExp(pattern,flags); } catch { check(n,false,'invalid regular expression'); }
-                check(n,!/\\[AGKQRXZEz]/.test(pattern),'unsupported regular expression escape');
-                check(n,!flags.includes('v')||!/\\q\{/.test(pattern),'Unicode string sets are unsupported');
-                const args=string(pattern)+','+string([...flags].sort().join(''));
+                const {pattern,flags}=regexLiteral(n,check);
+                const args=string(pattern)+','+string(flags);
                 regexPrograms.add('c.prepareRegex('+args+');');
                 return 'c.regex('+args+')';
             }

@@ -390,7 +390,8 @@ struct Context {
     Value enumerate(const Value &object);
     Value omit(const Value &object,const List &excluded);
     List values(const Value &iterable);
-    std::shared_ptr<const RegexProgram> prepareRegex(const std::string &pattern,const std::string &flags);
+    std::shared_ptr<const RegexProgram> prepareRegex(const std::string &pattern,const std::string &flags,
+                                                     int32_t subjectUnits=0);
     Value templateStrings(const std::string &site,List cooked,List raw);
     Value stringUtility(const std::string &name,const Value &self,const List &args);
     Value jsonMethod(const std::string &name,const List &args);
@@ -420,6 +421,7 @@ struct Context {
   private:
     std::map<std::pair<std::string,std::string>,std::shared_ptr<const RegexProgram>> regexPrograms;
     Value arrayNext;
+    size_t cachedRegexUnits=0;
     std::vector<Object*> joining;
     size_t cycleThreshold = 2048;
     unsigned sweeps = 0;

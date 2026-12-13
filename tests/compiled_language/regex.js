@@ -149,3 +149,64 @@ export function setPatterns() {
     return [r.flags,r.unicode,r.unicodeSets,"astro".match(r),"àbc!D".match(n),
         [..."x🌙".matchAll(/(?:)/gv)].map(m=>m.index),flags,invalid];
 }
+
+export function stringSets() {
+    const tokens="abc ab ax a".match(/[\q{a|abc|ab}x]+/gv);
+    const chosen=[..."🌎a✈️ab".matchAll(/(?<token>[\q{🌎a|✈️|ab}x])/gdv)]
+        .map(m=>[m.groups.token,m.indices.groups.token]);
+    const backtrack=/^[\q{a|ab}]b$/v.test('ab');
+    const diff="lime lemon leg log".match(/[[\q{lime|lemon|leg|log}]--[\q{log|lime}]]/gv);
+    const intersect="abdc".match(/[\q{ab|cd|b|d}&&\q{ab|xy|d}]/gv);
+    const escaped="|$ x-y 😀a".match(/[\q{\|\$|x\-y|\u{1f600}a}]/gv);
+    const empty=[..."Xa".matchAll(/[\q{|a}]/gv)].map(m=>[m.index,m[0]]);
+    const folded="SS ss ß eé EÉ".match(/[\q{ss|Eé}]/giv);
+    const constructed=new RegExp('[\\q{cat|dog|cat}]','vg');
+    return [tokens,chosen,backtrack,diff,intersect,escaped,empty,folded,
+        'cats and dogs'.replace(constructed,'pet'),constructed.source];
+}
+
+export function unicodePropertiesOfStrings() {
+    const value='one 🇬🇧 two 🇨🇦!';
+    const flags=/\p{RGI_Emoji_Flag_Sequence}/gv;
+    const rest=/[\p{RGI_Emoji_Flag_Sequence}--\q{🇨🇦}]/gv;
+    const emoji='a 1️⃣ b 👩🏽‍🚀 c 🌲 d 👩‍👧'.match(/\p{RGI_Emoji}/gv);
+    const caps="AaKkK xyz".match(/[[a-z]--[k]]+/giv);
+    return [value.match(flags),value.match(rest),emoji,caps,
+        /[\p{Letter}&&\p{ASCII}]/iv.test('λ'),/[\q{\uD83D\uDE00x}]/v.test('😀x')];
+}
+
+export function setSyntaxErrors() {
+    const issues=[];
+    for (const src of ['[^\\q{xy}]','[a--]','[a&&b--c]','\\q{a}','[\\q{x]',
+            '[\\q{\\d}]','[x-\\q{ab}]','\\P{RGI_Emoji}','[\\q{a}!!]','[a-b&&c]']) {
+        try { new RegExp(src,'v');issues.push(src); }
+        catch (e) { issues.push(e.name); }
+    }
+    return issues;
+}
+
+export function forwardReferences() {
+    const match=/\k<second>(?<first>a)\k<second>(?<second>b)\k<first>/d.exec('xaba');
+    const again=new RegExp('^\\k<a>(?<a>[A-Z]+)\\k<a>$','u');
+    let error;
+    try { new RegExp('\\k<missing>(?<ok>x)','u'); }catch(e) { error=e.name; }
+    return [match?.groups,match?.indices,again.test('ABAB'),again.test('AAB'),error,
+        /\k<late>+(?<late>z)/.test('z'),/\k<late>(?<late>x)/.test('x')];
+}
+
+export function expandingLookbehind() {
+    const run=/(?<=start:a+)b/g;
+    const indices=[];
+    for (const length of [0,1,255,256,257,8193,7]) {
+        const text="start:"+"a".repeat(length)+"b";
+        run.lastIndex=0;
+        indices.push([run.exec(text)?.index,run.lastIndex]);
+    }
+    const input="foo  1! fee 3! foo  45!";
+    const words=[...input.matchAll(/(?<=foo\s*)(?<word>\d+)/gd)].map(x=>[x[0],x.indices.groups.word]);
+    const suffixes=input.match(/(?<!foo +)\d+/g);
+    const remaining=new RegExp('(?<=x(?:ab){2,})q','g');
+    const codePoints="x😀😀Y".match(/(?<=x[😀]+)Y/u);
+    return [indices,words,suffixes,"xababq xabq".replace(remaining,'!'),codePoints,
+        /(?<=x\+\*a+)z/.test("x+*az"),/(?<=x[+*]b+)z/.test("x*bz"),/\\A/.test("\\A")];
+}
