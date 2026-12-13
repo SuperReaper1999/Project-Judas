@@ -31,9 +31,29 @@ void checkLength(const Text &text) {
     if (text.isBogus()||text.length()>(1<<24)) throw Limit("string size limit");
 }
 bool flag(const std::string &flags,char ch) { return flags.find(ch)!=std::string::npos; }
+constexpr std::pair<const char *,char> flagNames[]={
+    {"hasIndices",'d'},{"global",'g'},{"ignoreCase",'i'},{"multiline",'m'},
+    {"dotAll",'s'},{"unicode",'u'},{"unicodeSets",'v'},{"sticky",'y'}};
+
+// RegExp.prototype.flags is generic. Read the cached canonical ordering
+// only when all eight property reads would invoke the original getters.
+// Recheck on each use so an override between matches is observable.
+bool standardFlagReaders(const Context &c,const V &receiver) {
+    if (!receiver.kind(Kind::RegExp)||c.depth>=Context::maxDepth) return false;
+    const auto &proto=receiver.ptr->prototype;
+    if (!proto.kind(Kind::Plain)) return false;
+    for (const auto &[name,ch]:flagNames) {
+        if (receiver.ptr->own(name)) return false;
+        auto *p=proto.ptr->own(name);
+        if (!p||!p->accessor||!p->getter.kind(Kind::Function)) return false;
+        std::string_view id=p->getter.ptr->builtin;
+        if (id.substr(0,10)!="regex.get."||id.substr(10)!=name) return false;
+    }
+    return true;
+}
 std::string canonicalFlags(const std::string &flags) {
     std::string result;
-    for (char ch:std::string_view("dgimsuvy")) if (flag(flags,ch)) result+=ch;
+    for (const auto &[prop,ch]:flagNames) if (flag(flags,ch)) result+=ch;
     if (flag(flags,'v')&&flag(flags,'u')) invalid("u and v flags are mutually exclusive");
     if (result.size()!=flags.size()) invalid("unknown or duplicate flags");
     return result;
@@ -566,12 +586,13 @@ V Context::regexMethod(const std::string &name,const V &self,const List &args) {
     if (name.rfind("regex.get.",0)==0) {
         if (!self.ptr) fail("invalid regular expression receiver");
         const auto key=name.substr(10);
-        static constexpr std::pair<const char *,char> flags[]={
-            {"hasIndices",'d'},{"global",'g'},{"ignoreCase",'i'},{"multiline",'m'},
-            {"dotAll",'s'},{"unicode",'u'},{"unicodeSets",'v'},{"sticky",'y'}};
         if (key=="flags") {
+            if (standardFlagReaders(*this,self)) {
+                for (size_t i=0;i<std::size(flagNames);++i) step();
+                return V(self.ptr->builtin);
+            }
             std::string result;
-            for (const auto &[prop,ch]:flags) if (get({self,V(prop)}).truth()) result+=ch;
+            for (const auto &[prop,ch]:flagNames) if (get({self,V(prop)}).truth()) result+=ch;
             return V(std::move(result));
         }
         if (!self.kind(Kind::RegExp)) {
@@ -580,7 +601,7 @@ V Context::regexMethod(const std::string &name,const V &self,const List &args) {
             fail("invalid regular expression receiver");
         }
         if (key=="source") return V(sourceOf(self.ptr->name));
-        for (const auto &[prop,ch]:flags) if (key==prop) return V(flag(self.ptr->builtin,ch));
+        for (const auto &[prop,ch]:flagNames) if (key==prop) return V(flag(self.ptr->builtin,ch));
         fail("invalid regular expression property");
     }
     const bool literal=name.rfind("string.",0)==0;

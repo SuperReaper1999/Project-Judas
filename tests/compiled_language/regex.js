@@ -210,3 +210,35 @@ export function expandingLookbehind() {
     return [indices,words,suffixes,"xababq xabq".replace(remaining,'!'),codePoints,
         /(?<=x\+\*a+)z/.test("x+*az"),/(?<=x[+*]b+)z/.test("x*bz"),/\\A/.test("\\A")];
 }
+
+export function flagReaders() {
+    const seen=[],a=/x/ymigsud,b=/x/i;
+    const first=a.flags;
+    Object.defineProperty(a,'global',{configurable:true,get(){
+        seen.push('own');
+        Object.defineProperty(a,'ignoreCase',{value:false,configurable:true});
+        return false;
+    }});
+    const edited=a.flags;
+    delete a.global;
+    delete a.ignoreCase;
+    const proto=RegExp.prototype;
+    const flags=Object.getOwnPropertyDescriptor(proto,'flags').get;
+    const saved=Object.getOwnPropertyDescriptor(proto,'sticky');
+    let after;
+    try {
+        Object.defineProperty(proto,'sticky',{get(){seen.push('proto');return true;}});
+        after=b.flags;
+    } finally { Object.defineProperty(proto,'sticky',saved); }
+    const generic=flags.call(new Proxy({hasIndices:1,unicodeSets:true},{get(target,k){
+        seen.push(k);
+        return target[k];
+    }}));
+    const alt=Object.create(proto,{multiline:{get(){seen.push('derived');return true;}}});
+    Object.setPrototypeOf(b,alt);
+    const derived=b.flags;
+    Object.setPrototypeOf(b,proto);
+    b.exec=function(input) {seen.push(input);return null;};
+    const unchanged='x'.replace(b,'new');
+    return [first,edited,a.flags,after,generic,derived,b.flags,unchanged,seen];
+}
