@@ -145,6 +145,68 @@ export default class {
     Check(mapped&&scripts.Diagnostics().empty()&&State(scripts).find("\"caught\":2")!=std::string::npos,
           "exception stop is once per throw with caller position and captured loop scope; catch still runs");
     scripts.SetDebugger({});
+
+    // A sizeable instance used to exhaust the whole stop in its first
+    // binding, hiding the rest of this method and every calling frame.
+    Write(root/"Assets/driver.js",R"JS(export default class {
+ constructor(){
+  this.table=Array(32).fill(Array.from({length:32},(_,i)=>i));
+  this.state={};
+ }
+ update(){
+  const callerMarker=12;
+  this.inspect(callerMarker+1);
+  this.recurse(35);
+ }
+ inspect(amount){
+  const info={answer:amount+1,label:"preview"};
+  debugger;
+  this.state.answer=info.answer;
+ }
+ recurse(n,a,b,c,d,e,f,g,h,i,j,k,l,m,o,p,q,r){
+  if(n) this.recurse(n-1);
+  else debugger;
+ }
+})JS");
+    Check(scripts.Reload(false,error),"large debugger instance loads");
+    stops.clear();
+    scripts.SetBreakpoints({});
+    scripts.SetDebugger([&](const auto& stop){stops.push_back(stop);return ScriptDebugAction::Continue;});
+    world.UpdateScripts(&input,.01f);
+    bool argument=false,caller=false,preview=false,quoted=false,bounded=true;
+    size_t nodes=0;
+    auto countNodes=[&](auto&& visit,const auto& values,unsigned depth)->void {
+        nodes+=values.size();
+        bounded&=depth<=3&&values.size()<=(depth?32u:256u);
+        for(const auto& value:values)if(!value.children.empty())visit(visit,value.children,depth+1);
+    };
+    if (!stops.empty() && stops[0].frames.size()==2) {
+        const auto& frames=stops[0].frames;
+        for(const auto& frame:frames)countNodes(countNodes,frame.variables,0);
+        for(const auto& v:frames[0].variables) {
+            argument|=v.name=="local amount"&&v.value=="13";
+            if(v.name=="local info")for(const auto& c:v.children) {
+                preview|=c.name=="answer"&&c.value=="14";
+                quoted|=c.name=="label"&&c.value=="\"preview\"";
+            }
+        }
+        for(const auto& v:frames[1].variables)caller|=v.name=="local callerMarker"&&v.value=="12";
+    }
+    Check(argument&&caller,"large receiver preserves method arguments and caller locals");
+    Check(preview&&quoted,"shallow locals are visible before large collections are expanded");
+    Check(bounded&&nodes==512,"large debugger snapshot respects total, depth and per-object limits");
+    bool shared=stops.size()==2&&stops[1].frames.size()==32;
+    for(size_t i=0;shared&&i<32;++i) {
+        const auto& frame=stops[1].frames[i];
+        shared=frame.function=="recurse"&&frame.variables.size()==16&&
+            std::any_of(frame.variables.begin(),frame.variables.end(),[&](const auto& v) {
+                return v.name=="local n"&&v.value==std::to_string(i);
+            });
+    }
+    Check(shared,"stack limit shares the snapshot across frames when bindings alone fill the budget");
+    Check(scripts.Diagnostics().empty()&&State(scripts).find("\"answer\":14")!=std::string::npos,
+          "resuming from large snapshot executes original code");
+    scripts.SetDebugger({});
 #endif
     // Inspection must not invoke getters, proxies or toString implementations.
     Write(root/"Assets/driver.js",R"JS(export default class {

@@ -43,7 +43,11 @@ QuickJS instruction hooks and does not provide this exception option.
 
 Snapshots expose at most 32 project frames, 256 compiled bindings per frame,
 512 value nodes overall, three object levels, 32 own properties per object and
-truncated string previews. Compiled lexical bindings may include shadowed or
+truncated string previews. Native inspection takes one named binding from
+each frame in turn before expanding objects one level at a time. A large
+controller can have a partial preview while its method arguments and caller
+locals remain visible. If the bindings alone fill the budget, there is no
+room for object details. Compiled lexical bindings may include shadowed or
 out-of-scope/uninitialized entries; these are not a reconstructed lexical evaluator.
 Closures are included, but native stack frames and private object internals are not.
 
