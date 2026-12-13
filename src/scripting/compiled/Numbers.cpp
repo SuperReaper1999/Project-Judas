@@ -1,4 +1,5 @@
 #include "Numbers.h"
+#include "Half.h"
 #include "Text.h"
 #include <algorithm>
 #include <charconv>
@@ -210,7 +211,7 @@ void installNumbers(Context &c) {
     constant(math,"LOG2E",std::log2(std::exp(1.)));
     constant(math,"LOG10E",std::log10(std::exp(1.)));
     for (auto key:{"max","min","abs","round","floor","ceil","sin","cos","tan","sqrt","hypot","sign",
-                   "exp","log","pow","asin","acos","atan","atan2","imul","trunc","fround","log2","log10","cbrt",
+                   "exp","log","pow","asin","acos","atan","atan2","imul","trunc","fround","f16round","sumPrecise","log2","log10","cbrt",
                    "clz32","acosh","asinh","atanh","cosh","sinh","tanh","expm1","log1p","random"})
         math.ptr->store(key,c.builtin(std::string("Math.")+key),false);
 }
@@ -296,6 +297,7 @@ template<class Args> static V calculate(const std::string &name,const V &self,co
             return V(double(n));
         }
         if (name=="Math.trunc") return V(std::trunc(x));
+        if (name=="Math.f16round") return V(halfValue(halfBits(x)));
         if (name=="Math.fround") return V(double(float(x)));
         if (name=="Math.imul") return V(double(int32_t(uint32(x)*uint32(y))));
     }
@@ -310,6 +312,7 @@ V Context::mathCall(const MathCall &op) {
     // builtin with numeric operands, which cannot call back into script.
     const auto &fn=op.target.fn;
     if (depth<maxDepth && callable(fn) && fn.ptr->builtin.rfind("Math.",0)==0 &&
+        fn.ptr->builtin!="Math.sumPrecise" &&
         std::all_of(op.args.begin(),op.args.end(),[](const V &v){ return v.type==Tag::Number; })) {
         at(op.site);
         step();

@@ -127,6 +127,7 @@ V Context::method(const V &self, const std::string &key) {
 }
 V Context::dispatch(const std::string &name,const V &self,const List &a) {
     if (name.rfind("Math.",0)==0) {
+        if (name=="Math.sumPrecise") return preciseSum(*this,arg(a,0));
         // Numeric methods convert only the parameters they use. Extra
         // arguments were evaluated at the call site but must not be coerced.
         if (std::none_of(a.begin(),a.end(),[](const V &v){return bool(v.ptr);})) return numberMethod(name,self,a);

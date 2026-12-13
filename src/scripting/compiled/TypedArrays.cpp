@@ -1,4 +1,5 @@
 #include "Values.h"
+#include "Half.h"
 #include <algorithm>
 #include <charconv>
 #include <cstring>
@@ -16,7 +17,8 @@ constexpr Format formats[] = {
     {"Int8Array",Element::I8,1},{"Uint8Array",Element::U8,1},
     {"Uint8ClampedArray",Element::Clamped,1},{"Int16Array",Element::I16,2},
     {"Uint16Array",Element::U16,2},{"Int32Array",Element::I32,4},
-    {"Uint32Array",Element::U32,4},{"Float32Array",Element::Float,4},
+    {"Uint32Array",Element::U32,4},{"Float16Array",Element::Half,2},
+    {"Float32Array",Element::Float,4},
     {"Float64Array",Element::Double,8},{"BigUint64Array",Element::U64,8},
     {"BigInt64Array",Element::I64,8}
 };
@@ -124,6 +126,7 @@ static V loadElement(const uint8_t *p,Element element) {
     case Element::U16: return V(double(load<uint16_t>(p)));
     case Element::I32: return V(double(load<int32_t>(p)));
     case Element::U32: return V(double(load<uint32_t>(p)));
+    case Element::Half: return V(halfValue(load<uint16_t>(p)));
     case Element::Float: return V(double(load<float>(p)));
     case Element::Double: return V(load<double>(p));
     case Element::U64: return bigint(std::to_string(load<uint64_t>(p)));
@@ -143,6 +146,7 @@ static void saveElement(uint8_t *p,Element element,const V &value) {
     case Element::Clamped: save(p,uint8_t(std::nearbyint(std::min(255.,std::max(0.,x))))); return;
     case Element::I16: case Element::U16: save(p,uint16_t(uint32(x))); return;
     case Element::I32: case Element::U32: save(p,uint32(x)); return;
+    case Element::Half: save(p,halfBits(x)); return;
     case Element::Float: save(p,float(x)); return;
     case Element::Double: save(p,x); return;
     default: throw Limit("invalid typed array write");

@@ -167,10 +167,16 @@ instead of wall time for deterministic gameplay.
 
 Use `DataView` to read and write unaligned integers and floating-point
 values in either byte order. Views share their `ArrayBuffer` with typed
-arrays. Slicing a buffer creates an independent copy.
+arrays. Slicing a buffer creates an independent copy. `Float16Array`,
+`getFloat16`, `setFloat16` and `Math.f16round` round directly from Number
+to binary16, including ties, signed zero and subnormal values.
 
 The number library includes `parseInt`, `parseFloat`, numeric constants,
 common radix and precision formatting and the standard Math functions.
+Use `Math.sumPrecise(iterable)` to accumulate finite numbers exactly
+before rounding the total. It rejects non-numeric elements and closes
+the iterator on that error. Decimal text at binary exponent boundaries
+follows the bundled player's precision selection.
 Use a project-owned seeded sequence where a replay needs the same random
 values. `Math.random()` only promises a value in the range [0, 1).
 

@@ -34,6 +34,27 @@ std::string numberText(double n) {
     if (!std::isfinite(n)) return n < 0 ? "-Infinity" : "Infinity";
     char buf[128];
     auto end = std::to_chars(buf,buf+sizeof(buf),n,std::chars_format::general).ptr;
+    // At a normal binary exponent boundary the spacing below a positive
+    // value is half the spacing above. The shortest round-trip string may
+    // use the *farther* decimal. The bundled player chooses the nearest
+    // decimal at each precision, stopping when fewer digits first fail to
+    // round-trip. Even if a still shorter decimal would happen to work.
+    int exponent;
+    if ((std::abs(n)<1||std::abs(n)>=0x1p53)&&std::frexp(std::abs(n),&exponent)==.5) {
+        auto marker=std::find(buf,end,'e');
+        if (marker!=end) {
+            auto shortest=int(marker-buf)-(n<0);
+            if (shortest>1) --shortest; // decimal point
+            for (int digits=std::numeric_limits<double>::max_digits10;digits>=shortest;--digits) {
+                char candidate[128];
+                auto next=std::to_chars(candidate,candidate+sizeof(candidate),n,std::chars_format::general,digits).ptr;
+                double rounded=0;
+                auto parsed=std::from_chars(candidate,next,rounded);
+                if (parsed.ec!=std::errc()||rounded!=n) break;
+                end=std::copy(candidate,next,buf);
+            }
+        }
+    }
     std::string out(buf,end);
     const auto e = out.find('e');
     if (e == std::string::npos) return out;

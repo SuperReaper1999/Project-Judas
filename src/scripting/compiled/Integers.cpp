@@ -2,6 +2,7 @@
 #include "Numbers.h"
 #include <algorithm>
 #include <charconv>
+#include <cstring>
 
 namespace JudasCompiled {
 namespace {
@@ -279,6 +280,70 @@ std::optional<int> compareOther(const Integer &a,const V &b,bool equality) {
     catch (const Fault &) { return {}; }
 }
 } // namespace
+
+// All finite binary64 values are integers in units of 2^-1074. Add
+// magnitudes separately so even a temporarily overflowing subtotal can
+// cancel. Each significand touches at most three words before carry.
+static void addBinary64(Words &sum,double value) {
+    uint64_t raw;
+    static_assert(sizeof(raw)==sizeof(value));
+    std::memcpy(&raw,&value,sizeof(raw));
+    const auto exponent=unsigned(raw>>52)&2047;
+    const auto offset=exponent?exponent-1:0;
+    const uint64_t significand=(raw&((uint64_t(1)<<52)-1))|(uint64_t(exponent!=0)<<52);
+    size_t i=offset/32;
+    const unsigned shift=offset%32;
+    if (sum.size()<i+2) sum.resize(i+2);
+    uint64_t low=uint64_t(uint32_t(significand))<<shift;
+    low+=sum[i];
+    sum[i++]=uint32_t(low);
+    uint64_t carry=((significand>>32)<<shift)+(low>>32);
+    while (carry) {
+        if (i==sum.size()) sum.push_back(0);
+        carry+=sum[i];
+        sum[i++]=uint32_t(carry);
+        carry>>=32;
+    }
+    trim(sum);
+}
+static double roundedSum(const Words &sum) {
+    const auto width=bits(sum);
+    const unsigned discarded=width>53?width-53:0;
+    auto bit=[&](unsigned i){return (sum[i/32]>>(i%32))&1;};
+    uint64_t top=0;
+    for (unsigned i=width;i>discarded;--i) top=(top<<1)|bit(i-1);
+    if (discarded&&bit(discarded-1)) {
+        bool up=top&1;
+        for (unsigned i=0;!up&&i<discarded-1;++i) up=bit(i);
+        if (up) ++top;
+    }
+    return std::ldexp(double(top),int(discarded)-1074);
+}
+
+V preciseSum(Context &c,const V &input) {
+    auto it=c.iterator(input);
+    Words positive,negative;
+    bool minusZero=true;
+    double special=0;
+    V item;
+    while (c.advance(it,item)) {
+        if (item.type!=Tag::Number) {
+            IteratorScope close{c,it};
+            fail("Math.sumPrecise requires numbers");
+        }
+        const auto d=item.number;
+        if (!std::isfinite(d)) special+=d;
+        else if (d!=0) addBinary64(d<0?negative:positive,d);
+        minusZero=minusZero&&d==0&&std::signbit(d);
+    }
+    if (!std::isfinite(special)) return V(special);
+    if (minusZero) return V(-0.);
+    const bool negate=compare(positive,negative)<0;
+    if (negate) positive.swap(negative);
+    subtract(positive,negative);
+    const auto magnitude=roundedSum(positive);
+    return V(negate?-magnitude:magnitude);
+}
 
 V bigint(const std::string &text) { return parse(trimNumeric(text)).value(); }
 

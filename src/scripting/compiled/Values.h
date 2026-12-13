@@ -26,7 +26,7 @@ enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Symbol, Obje
 enum class Hint { Default, String, Number };
 enum class Kind { Plain, Box, Date, Array, Function, Scope, Map, Set, WeakMap, WeakSet, WeakRef, Typed, Buffer, DataView, Iterator, Generator, RegExp, Arguments };
 enum class Flavor { Internal, Normal, Method, Class, Bound };
-enum class Element { I8, U8, Clamped, I16, U16, I32, U32, Float, Double, I64, U64 };
+enum class Element { I8, U8, Clamped, I16, U16, I32, U32, Half, Float, Double, I64, U64 };
 std::string joinSurrogates(std::string text);
 struct Value {
     Tag type = Tag::Undefined;
