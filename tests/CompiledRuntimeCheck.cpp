@@ -155,6 +155,28 @@ void patternLimits() {
     std::cout<<"Pattern work, backtracking and nesting limits passed\n";
 }
 
+void referenceQueue() {
+    // Compare against a concrete result as well as against the compiled
+    // implementation. A pending promise can otherwise hide lost work.
+    constexpr auto source=R"JS(
+        function run() {
+            const out=[[],[],[]];
+            async function* fail(){ yield Promise.reject('bad'); }
+            async function* end(){ return await 1; }
+            const a=fail(), b=end(), c=end();
+            const requests=[[a.next(),a.next(),a.throw(5),a.return(6)],
+                [b.return(7),b.next()], [c.next(),c.next(),c.next(),c.next()]];
+            requests.forEach((queue,i)=>queue.forEach((p,j)=>
+                p.then(step=>out[i][j]=[step.done,step.value],error=>out[i][j]=['error',error])));
+            return out;
+        }
+    )JS";
+    const auto result=reference(Module{"","queue.js",source,nullptr,{}},{"run"},false);
+    constexpr auto expected=R"JS([[["error","bad"],[true,null],["error",5],[true,6]],[[true,7],[true,null]],[[true,1],[true,null],[true,null],[true,null]]])JS";
+    VERIFY(result.size()==1&&result[0]==expected);
+    std::cout<<"Reference async generator queue completion passed\n";
+}
+
 void jobLifetime() {
     Context c;
     const auto enqueue=c.globalValue("queueMicrotask");
@@ -438,7 +460,7 @@ int main(int argc,char **argv) {
     std::string_view location="lifetime";
     try {
         if (generated) { generatedBatch(); return 0; }
-        if (!surface) { lifetime(); patternLimits(); propertyIndex(); jobLifetime(); }
+        if (!surface) { lifetime(); patternLimits(); propertyIndex(); jobLifetime(); referenceQueue(); }
         require(groups.size()==modules.size(),"module count mismatch");
         size_t count=0,failed=0,imports=0;
         for (size_t index=0;index<modules.size();++index) {

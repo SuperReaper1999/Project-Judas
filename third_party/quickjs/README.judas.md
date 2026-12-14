@@ -13,3 +13,9 @@ version/license remain unchanged. See docs/M94_DEVELOPER_TOOLS.md and M94 eviden
 Local gameplay job extension: JS_DiscardPendingJobs reuses the runtime's
 pending-job cleanup when a callback faults or exceeds the checkpoint limit.
 This prevents executing its jobs under another slot's authority.
+
+Local async generator correction: keep servicing requests already queued
+when a generator completes or rejects, including requests queued during an
+awaited return. Previously the tail could remain pending until a later call.
+The comparison test asserts the expected settlements independently of the
+native implementation. The change applies to the migration VM only.
