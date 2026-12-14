@@ -385,7 +385,10 @@ constructor and `TypedArray.from` consume an iterable once before writing
 the output. With array-like inputs each read is followed by its conversion
 and write, so later getters can observe earlier effects. `set` checks the
 length before reading any entries. Borrowed Array methods observe the
-public length, while typed built-ins use the live view bounds.
+public length, while typed built-ins use the live view bounds. A mapper
+that shrinks or detaches the result of `TypedArray.from` or `map` can
+prevent an element from being stored without suppressing a Number or
+BigInt conversion error.
 
 For overlapping views of the same format, `set` and `copyWithin` preserve
 the original range. The bundled player and native path convert *different*

@@ -166,3 +166,60 @@ export function bufferSpecies() {
     return [copied.constructor.name,[...new Uint8Array(copied)],
         frozen.constructor.name,[...new Uint8Array(frozen)],log];
 }
+
+export function typedConversionAfterResize() {
+    const log=[];
+    function record(label,run) {
+        try {log.push([label,run()]);} catch (e) {log.push([label,e.name]);}
+    }
+    const data=new ArrayBuffer(4,{maxByteLength:8});
+    const numbers=new Uint8Array(data);
+    const numericResult=function(length) {return numbers;};
+    record('from',()=>Uint8Array.from.call(numericResult,[7,9],(value,i)=>{
+        if (!i) return value;
+        data.resize(1);
+        return 1n;
+    }).length);
+    log.push([...numbers]);
+    data.resize(4);
+    record('detached from',()=>Uint8Array.from.call(numericResult,[2],()=>{
+        data.transfer();
+        return Symbol('bad');
+    }).length);
+
+    const storage=new ArrayBuffer(16,{maxByteLength:32});
+    const integers=new BigInt64Array(storage);
+    record('bigint from',()=>BigInt64Array.from.call(function(length) {return integers;},[2n],()=>{
+        storage.resize(0);
+        return 2;
+    }).length);
+    record('bigint set',()=>Reflect.set(integers,3,2));
+    record('bad bigint text',()=>Reflect.set(integers,3,'not a number'));
+
+    const output=new ArrayBuffer(3,{maxByteLength:6});
+    const mapped=new Uint8Array(output);
+    class Input extends Uint8Array {
+        static get [Symbol.species]() {return function(length) {return mapped;};}
+    }
+    record('map',()=>new Input([2,3]).map((value,i)=>{
+        if (!i) return value;
+        output.resize(1);
+        return 1n;
+    }).length);
+    log.push([...mapped]);
+    return log;
+}
+
+export function typedWritesAfterResize() {
+    const data=new ArrayBuffer(4,{maxByteLength:8});
+    const numbers=new Uint8Array(data);
+    const log=[];
+    try {
+        numbers.set({length:2,0:7,get 1() {data.resize(1);return 1n;}});
+    } catch (e) {log.push(e.name);}
+    log.push(Reflect.set(numbers,2,{valueOf(){log.push('convert once');return 93;}}));
+    try { numbers[2]=Symbol('bad'); } catch (e) {log.push(e.name);}
+    data.resize(4);
+    log.push([...numbers]);
+    return log;
+}

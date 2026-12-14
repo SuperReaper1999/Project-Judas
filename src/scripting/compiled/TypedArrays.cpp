@@ -202,8 +202,15 @@ V Object::read(size_t index) const {
     return loadElement(backing.ptr->bytes.data()+offset+index*width(),element);
 }
 void Object::write(size_t index,const V &value) {
-    if (index>=viewLength()||backing.ptr->immutable) return;
-    saveElement(backing.ptr->bytes.data()+offset+index*width(),element,value);
+    if (backing.ptr->immutable) return;
+    if (index<viewLength()) {
+        saveElement(backing.ptr->bytes.data()+offset+index*width(),element,value);
+        return;
+    }
+    // A mapper or coercion can shrink or detach a destination. The write
+    // then has no target, but Number/BigInt conversion can still throw.
+    uint8_t discarded[8];
+    saveElement(discarded,element,value);
 }
 
 static V species(Context &c,const V &self,const char *fallback) {
