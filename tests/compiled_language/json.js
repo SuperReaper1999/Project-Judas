@@ -47,6 +47,30 @@ export function rawFragments() {
         JSON.stringify([n,2n],(_,v)=>typeof v==='bigint'?JSON.rawJSON(v):v),seen];
 }
 
+export function boxedStringify() {
+    const log=[];
+    const indent=new Number(2);
+    indent.valueOf=function(){log.push('indent');return 4;};
+    const keys=['a'];
+    Object.defineProperty(keys,'0',{get(){log.push('key');return 'a';}});
+    const a=new Number(2);
+    a.valueOf=function(){log.push('number');return 7;};
+    const text=JSON.stringify({a},keys,indent);
+
+    const s=new String('original');
+    s[Symbol.toPrimitive]=function(hint){log.push(hint);return 'abcdefghijk';};
+    const plain=JSON.stringify(s);
+    const spaced=JSON.stringify([1],null,s);
+    const b=new Boolean(false);
+    b.valueOf=function(){log.push('should not run');return true;};
+    const bool=JSON.stringify(b);
+
+    indent.valueOf=function(){log.push('throw');throw new Error('bad space');};
+    let failure;
+    try { JSON.stringify({a},keys,indent); } catch (e) { failure=e.message; }
+    return [text,plain,spaced,bool,failure,log];
+}
+
 export function jsonContext() {
     const text=' {"id": 90071992547409931234, "part":[1.500, -0, true, null, "\\u0042"], "z":1,"z":2.25e+4} ';
     const log=[];

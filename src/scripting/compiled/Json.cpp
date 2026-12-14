@@ -175,6 +175,19 @@ V revive(Context &c,const V &holder,const std::string &key,const V &fn,
     return c.invoke(fn,holder,{V(key),value,context});
 }
 
+V jsonWrapperPrimitive(Context &c,const V &value) {
+    if (value.kind(Kind::Box)) {
+        const auto &boxed=value.unbox();
+        switch (boxed.type) {
+        case Tag::Number: return V(c.primitive(value,Hint::Number).num());
+        case Tag::String: return V(c.textOf(value));
+        case Tag::Boolean: case Tag::Integer: return boxed;
+        default: break;
+        }
+    }
+    return value;
+}
+
 struct Writer {
     Context &c;
     V replacer;
@@ -184,9 +197,6 @@ struct Writer {
     std::string out,gap;
     Writer(Context &context,bool callbacks,const V &fn={},const V &indent={}):
         c(context),replacer(fn),customize(callbacks) {
-        const auto &spacing=indent.unbox();
-        if (spacing.type==Tag::Number) gap.assign(size_t(std::clamp(std::max(0.,spacing.number),0.,10.)),' ');
-        else if (spacing.type==Tag::String) gap=utf8(utf16(spacing.text()).tempSubString(0,10));
         if (isArray(fn)) {
             filtered=true;
             std::unordered_set<std::string> seen;
@@ -198,6 +208,9 @@ struct Writer {
                 if (seen.insert(key).second) filter.push_back(std::move(key));
             }
         }
+        const auto spacing=jsonWrapperPrimitive(c,indent);
+        if (spacing.type==Tag::Number) gap.assign(size_t(std::clamp(std::max(0.,spacing.number),0.,10.)),' ');
+        else if (spacing.type==Tag::String) gap=utf8(utf16(spacing.text()).tempSubString(0,10));
     }
     void quote(const std::string &text) {
         constexpr char hex[]="0123456789abcdef";
@@ -238,8 +251,7 @@ struct Writer {
             if (callable(fn)) x=c.invoke(fn,x,{V(key)});
         }
         if (callable(replacer)) x=c.invoke(replacer,holder,{V(key),x});
-        if (x.kind(Kind::Box)&&x.unbox().type!=Tag::Symbol) return x.unbox();
-        return x;
+        return jsonWrapperPrimitive(c,x);
     }
     void write(const V &x) {
         checkLength(out.size());
