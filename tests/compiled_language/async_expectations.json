@@ -1,0 +1,14 @@
+{
+  "async.inputs": {
+    "native": [0,0,1,"closed",2,[[2,5],[9,3],[true,1,2],19,true]],
+    "mixed": [0,0,1,"closed",2,"closed",[[2,5],[9,3],[true,1,2],19,true]]
+  },
+  "async.iteratorClosure": {
+    "native": [0],
+    "mixed": ["closed",0]
+  },
+  "async_iteration.disposal": {
+    "native": ["body",3,"sync",2,1,4],
+    "mixed": ["body","sync",3,2,1,4]
+  }
+}

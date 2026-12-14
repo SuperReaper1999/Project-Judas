@@ -9,6 +9,8 @@
 #include <stdexcept>
 
 std::vector<std::vector<std::string>> compiledExamples();
+size_t asyncContractCount();
+std::vector<std::string> asyncContract(const std::string &,const std::string &);
 
 namespace {
 using namespace JudasCompiled;
@@ -80,7 +82,7 @@ Names reference(const Module &module,const Names &names,bool surface) {
     return out;
 }
 
-size_t compare(const Module &module,const Names &names,bool surface,bool generated=false) {
+size_t compare(const Module &module,const Names &names,bool surface,bool generated=false,size_t *contracts=nullptr) {
     const auto expected=reference(module,names,surface);
     Context c;
     if (surface) c.begin(200000);
@@ -120,6 +122,14 @@ size_t compare(const Module &module,const Names &names,bool surface,bool generat
         } else if (surface) {
             require(actual.type==Tag::String,"invalid compiled surface");
             std::cout<<"{\"reference\":"<<expected[i]<<",\"compiled\":"<<actual.text()<<"}\n";
+        } else if (const auto answers=asyncContract(std::string(module.path),names[i]); !answers.empty()) {
+            if (contracts) ++*contracts;
+            if (actual.type!=Tag::String||actual.text()!=answers.at(0)||expected[i]!=answers.at(1)) {
+                std::cerr<<"FAIL "<<module.path<<" "<<names[i]<<" async contract"
+                         <<"\n  compiled "<<actual.text()<<" expected "<<answers[0]
+                         <<"\n  QuickJS  "<<expected[i]<<" expected "<<answers[1]<<'\n';
+                ++failed;
+            }
         } else if (actual.type!=Tag::String||actual.text()!=expected[i]) {
             std::cerr<<"FAIL "<<module.path<<" "<<names[i]<<"\n  compiled "<<actual.text()
                      <<"\n  QuickJS  "<<expected[i]<<'\n';
@@ -510,7 +520,7 @@ int main(int argc,char **argv) {
         if (generated) { generatedBatch(); return 0; }
         if (!surface) { lifetime(); patternLimits(); propertyIndex(); jobLifetime(); referenceQueue(); }
         require(groups.size()==modules.size(),"module count mismatch");
-        size_t count=0,failed=0,imports=0;
+        size_t count=0,failed=0,imports=0,contracts=0;
         for (size_t index=0;index<modules.size();++index) {
             const auto &module=modules[index];
             const auto start=module.path.find_last_of('/');
@@ -518,13 +528,15 @@ int main(int argc,char **argv) {
             if (groups[index].empty()) continue;
             if (!module.imports.empty()) { ++imports;continue; }
             location=module.path;
-            failed+=compare(module,groups[index],surface);
+            failed+=compare(module,groups[index],surface,false,&contracts);
             count+=groups[index].size();
         }
         require(count!=0,"no checks ran");
         if (surface) return count==1?0:1;
+        require(contracts==asyncContractCount(),"incomplete async contract coverage");
         if (failed) { std::cerr<<"FAIL "<<failed<<" differences\n"; return 1; }
-        std::cout<<"PASS "<<count<<" independent functions matched QuickJS. "
+        std::cout<<"PASS "<<(count-contracts)<<" independent functions matched QuickJS. "
+                 <<contracts<<" distinct async contracts passed. "
                  <<imports<<" modules with imports require the player.\n";
     } catch (const JudasCompiled::Fault &fault) {
         std::cerr<<"FAIL "<<location<<" "<<(fault.category?fault.category:"uncaught")<<" "<<fault.value.str()<<'\n';

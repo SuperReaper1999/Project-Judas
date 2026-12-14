@@ -545,7 +545,14 @@ Use a synchronous entry method such as `start` or `fixedUpdate`.
 Returning a promise from a lifecycle or event callback faults the slot.
 See [microtask timing and limits](lifecycle.md#microtasks-within-a-callback).
 `Array.fromAsync` accepts array-like inputs and both iterator protocols.
-The bundled reference calls an iterator's `return` even on exhaustion.
+Native execution leaves an exhausted iterator alone. A failed mapping or
+property write still closes it. The migration VM also calls `return()` on
+normal exhaustion, so avoid relying on that call for cleanup.
+An empty `await using` declaration can share the suspension of an async
+disposer in native code. The migration VM waits separately for each empty
+declaration. This can change when a cleanup callback runs relative to
+queued work. The standalone and exported comparisons check both exact
+sequences in `tests/compiled_language/async_expectations.json`.
 `AsyncDisposableStack` runs cleanup in reverse order. Call
 `await stack.disposeAsync()` from an async helper.
 

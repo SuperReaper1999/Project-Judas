@@ -18,3 +18,21 @@ fs.writeFileSync(process.argv[2],source+
     '\nstd::vector<std::vector<std::string>> compiledExamples() {\n    return {\n'+
     names.map(group=>'        {'+group.map(name=>JSON.stringify(name)).join(',')+'}').join(',\n')+
     '\n    };\n}\n');
+
+// These cases have distinct, exact answers on the migration VM and in
+// ECMAScript. Never derive either expectation from a live runtime.
+const contracts=JSON.parse(fs.readFileSync(new URL('compiled_language/async_expectations.json',import.meta.url)));
+const pairs=[];
+for (const [key,values] of Object.entries(contracts)) {
+    const [stem,name]=key.split('.');
+    const i=modules.findIndex(m=>path.basename(m.path)===stem+'.js');
+    if (i<0||!names[i].includes(name)||key!==stem+'.'+name)
+        throw Error('missing independent async example '+key);
+    const literal=value=>JSON.stringify(JSON.stringify(value));
+    pairs.push('    if (file=='+JSON.stringify(modules[i].path)+' && name=='+JSON.stringify(name)+
+        ') return {'+literal(values.native)+','+literal(values.mixed)+'};');
+}
+fs.appendFileSync(process.argv[2],
+    '\nstd::vector<std::string> asyncContract(const std::string &file,const std::string &name) {\n'+
+    pairs.join('\n')+'\n    return {};\n}\n');
+fs.appendFileSync(process.argv[2],'size_t asyncContractCount() { return '+pairs.length+'; }\n');

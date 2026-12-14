@@ -383,7 +383,7 @@ for (let i=0;i<exceptionCodes.length;++i) {
 // Capture the disposer when the value is acquired, including the receiver.
 export function addDisposableResource(env,value,asynchronous=false) {
     if (asynchronous) {
-        // Even a null resource suspends on leaving its scope.
+        // Record a missing async disposer so the scope can coalesce awaits.
         if (value==null) env.stack.push({empty:true});
         else addAsync(env.stack,value);
         env.asynchronous=true;
@@ -801,16 +801,28 @@ export function asyncDelegator(source) {
 // Asynchronous resources capture the disposer once, on acquisition. A
 // synchronous fallback ignores its return value, including thenables.
 async function disposeAsyncResources(stack,hasError=false,error=undefined) {
+    let needsAwait=false,hasAwaited=false;
     while (stack.length) {
         const {method,receiver,args,sync,empty,immediate}=stack.pop();
+        // DisposeResources only needs a separate suspension for empty
+        // entries before synchronous cleanup or at the end of the scope.
+        if (empty) { needsAwait=true; continue; }
+        if (immediate&&needsAwait&&!hasAwaited) {
+            await undefined;
+            needsAwait=false;
+        }
         try {
-            const result=empty?undefined:apply(method,receiver,args);
-            if (!immediate) await (sync?undefined:result);
+            const result=apply(method,receiver,args);
+            if (!immediate) {
+                hasAwaited=true;
+                await (sync?undefined:result);
+            }
         } catch (failure) {
             error=hasError?new SuppressedError(failure,error):failure;
             hasError=true;
         }
     }
+    if (needsAwait&&!hasAwaited) await undefined;
     if (hasError) throw error;
 }
 function addAsync(stack,value) {
@@ -882,16 +894,9 @@ async function arrayFromAsync(C,input,map,that) {
         const done=step.done;
         let value;
         if (sync) value=await step.value;
-        if (done) {
-            // The bundled reference closes even an exhausted iterator.
-            const stop=source.return;
-            if (stop!=null) {
-                const last=apply(stop,source,[]);
-                if (sync) await requireObject(last).value;
-                else await last;
-            }
-            break;
-        }
+        // Normal exhaustion is complete. Only abrupt mapping or
+        // property creation below closes the iterator.
+        if (done) break;
         if (!sync) value=step.value;
         try {
             if (map!==undefined) value=await apply(map,that,[value,index]);

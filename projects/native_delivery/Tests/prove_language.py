@@ -171,13 +171,24 @@ def compare(args):
                 for key, value in hashes.items():
                     if key != 'judas':
                         require(baseline.get(key) == value, f'mismatched script {key}')
-        errors = 0
+        contracts = json.loads((REPO / 'tests/compiled_language/async_expectations.json').read_text())
+        errors = checked = 0
         for name in names:
             a, b = (results[k][name] for k in ('native', 'mixed'))
-            if a != b or a.startswith('JS: EXCEPTION '):
+            if name in contracts:
+                checked += 1
+                outputs = {mode: json.dumps(value, separators=(',', ':')) for mode, value in contracts[name].items()}
+                if a == outputs['native'] and b == outputs['mixed']:
+                    continue
+                print(f'FAIL {name} expected {outputs}\n  native {a}\n  QuickJS {b}')
+                errors += 1
+            elif a != b or a.startswith('JS: EXCEPTION '):
                 print(f'FAIL {name}\n  native {a}\n  QuickJS {b}')
                 errors += 1
         require(errors == 0, f'{errors} of {len(names)} examples failed')
+        if not args.module:
+            require(checked == len(contracts), 'incomplete async contract coverage')
+        print(f'PASS {checked} separate native and QuickJS cleanup contracts')
         print(f'PASS {len(names)} language examples, each before and after scene reload, with matching gameplay')
 
 

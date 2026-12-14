@@ -40,3 +40,23 @@ for (const file of process.argv.slice(2)) {
     }
 }
 console.log('PASS',count,'async observations,',unique.size,'distinct inputs, Node',process.version,'V8',process.versions.v8);
+
+// A native correction can deliberately differ from the migration VM.
+// Check the native side of each pinned pair independently of both players.
+const fixtures=new URL('../tests/compiled_language/',import.meta.url);
+const contracts=JSON.parse(readFileSync(new URL('async_expectations.json',fixtures)));
+const checked=new Set();
+for (const stem of ['async','async_iteration']) {
+    const source=readFileSync(new URL(stem+'.js',fixtures));
+    const functions=await import('data:text/javascript;base64,'+source.toString('base64'));
+    for (const [name,fn] of Object.entries(functions)) {
+        const key=stem+'.'+name;
+        if (!Object.hasOwn(contracts,key)) continue;
+        const output=fn();
+        await new Promise(done=>setImmediate(done));
+        assert.deepStrictEqual(JSON.parse(JSON.stringify(output)),contracts[key].native,key);
+        checked.add(key);
+    }
+}
+assert.equal(checked.size,Object.keys(contracts).length,'missing async example');
+console.log('PASS',checked.size,'native cleanup expectations independently matched V8');
