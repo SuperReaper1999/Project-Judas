@@ -556,7 +556,7 @@ function(judas_create_native_engine with_objects)
             VERBATIM)
         add_library(judas_compiled_scripts OBJECT ${JUDAS_SERVICE_SOURCES}
             ${JUDAS_COMPILED_VALUE_SOURCES}
-            src/scripting/compiled/BindingAdapter.cpp "${compiled_library}")
+            src/scripting/compiled/BindingAdapter.cpp src/scripting/compiled/ModImage.cpp "${compiled_library}")
         target_compile_definitions(judas_compiled_scripts PRIVATE JUDAS_COMPILED_OBJECTS=1)
         target_include_directories(judas_compiled_scripts PRIVATE src ${SDL2_INCLUDE_DIRS}
             "${JUDAS_SCRIPTING_GENERATED_DIR}")
@@ -665,7 +665,8 @@ if(JUDAS_NATIVE_OBJECTS AND NOT JUDAS_NATIVE_JS)
         COMPILE_OPTIONS "-O2;-fno-fast-math;-ffp-contract=off")
     add_executable(judas_compiled_player EXCLUDE_FROM_ALL ${JUDAS_PLAYER_SOURCES} "${game_unit}")
     target_compile_definitions(judas_compiled_player PRIVATE JUDAS_RUNTIME_BUILD_CONFIG="$<CONFIG>")
-    target_link_libraries(judas_compiled_player PRIVATE judas_native_engine)
+    target_link_libraries(judas_compiled_player PRIVATE judas_native_engine ${CMAKE_DL_LIBS})
+    target_link_options(judas_compiled_player PRIVATE "LINKER:--export-dynamic-symbol=*13JudasCompiled*")
     target_link_options(judas_compiled_player PRIVATE "LINKER:-Map,${CMAKE_CURRENT_BINARY_DIR}/judas-compiled.map")
     judas_warnings(judas_compiled_player)
     set_property(SOURCE src/ProjectExporter.cpp APPEND PROPERTY COMPILE_DEFINITIONS JUDAS_NATIVE_BUILDER=1)

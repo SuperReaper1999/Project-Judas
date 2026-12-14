@@ -3,6 +3,7 @@
 #include "ScriptSystem.h"
 #include "ToolJob.h"
 #include "scripting/compiled/ModuleHost.h"
+#include "scripting/compiled/ModImage.h"
 #include "scripting/compiled/Values.h"
 #include "scripting/compiled/NativeDebugger.h"
 #include "../../../third_party/nlohmann/json.hpp"
@@ -150,7 +151,7 @@ struct Image final : Host {
     bool Poll(const AssetDatabase &, std::string &, bool) override;
 };
 
-std::unique_ptr<Image> Begin(const AssetDatabase &assets, std::string &error) {
+std::unique_ptr<Image> Begin(const AssetDatabase &assets, std::string &error, bool standaloneMod=false) {
     error.clear();
     try {
         auto image = std::make_unique<Image>();
@@ -167,6 +168,7 @@ std::unique_ptr<Image> Begin(const AssetDatabase &assets, std::string &error) {
         request.job = {{"compiler", PlayConfig::compiler}, {"flags", PlayConfig::flags},
                        {"toolchain", PlayConfig::toolchain}, {"inputs", PlayConfig::inputs},
                        {"stamp", PlayConfig::stamp}, {"assets", std::move(input)}};
+        if (standaloneMod) request.job["standaloneMod"] = true;
 #ifdef JUDAS_INSTALLED_COMPILER
         request.job["installed"] = true;
 #endif
@@ -214,9 +216,16 @@ bool Image::Poll(const AssetDatabase &assets, std::string &error, bool wait) {
         const auto &scripts = request->job.at("assets");
         if (scripts != Snapshot(assets))
             throw std::runtime_error("Scripts changed during compilation. Retry to build the new source.");
+        const bool preparing = request->job.value("standaloneMod",false);
         loading->libraries.reserve(scripts.size());
-        for (size_t i = 0; i < scripts.size(); ++i)
-            loading->Add(stage / (std::to_string(i) + ".so"), scripts.at(i), assets);
+        for (size_t i = 0; i < scripts.size(); ++i) {
+            const auto file = stage / (std::to_string(i) + ".so");
+            if (preparing) {
+                const auto id = scripts.at(i).at("id").get<std::string>();
+                const auto *record = assets.Find(id);
+                if (record && !record->owner.empty()) JudasCompiled::PublishModImage(assets, id, file);
+            } else loading->Add(file, scripts.at(i), assets);
+        }
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
         summary = "Native Play | " + std::to_string(result.at("built").size()) + " compiled, " +
                   std::to_string(result.at("reused").size()) + " reused in " + std::to_string(elapsed) + " ms";
@@ -238,6 +247,13 @@ bool Image::Poll(const AssetDatabase &assets, std::string &error, bool wait) {
 const std::vector<JudasCompiled::Module> &JudasCompiled::projectModules() {
     static const std::vector<Module> empty;
     return Host::active ? Host::active->Registry() : empty;
+}
+
+void JudasCompiled::PrepareNativeMods(const AssetDatabase &assets) {
+    std::string error;
+    auto image = Begin(assets, error, true);
+    if (!image || !image->Poll(assets, error, true) || !error.empty())
+        throw std::runtime_error("Native mod preparation: " + error);
 }
 
 void EnableNativePlay() {

@@ -30,7 +30,7 @@ def stage(build, destination, notices):
         for component in ('JudasScriptCompiler', 'JudasAuthoring'):
             subprocess.run(['cmake', '--install', build, '--component', component,
                             '--prefix', root], check=True)
-        for name in ('judas_editor', 'judas_export', 'judas', 'judas_sdk_script_check'):
+        for name in ('judas_editor', 'judas_export', 'judas_mod', 'judas', 'judas_sdk_script_check'):
             if package_sdk.probe_identity(root / 'bin' / name) != identity:
                 raise ValueError('Rebuild judas_native_authoring before staging: ' + name)
         if identity.get('vulkan'):
@@ -44,6 +44,9 @@ def stage(build, destination, notices):
         for item in command:
             if item == '-o':
                 next(command)
+                continue
+            if item == '-Wl,--export-dynamic-symbol=*13JudasCompiled*':
+                args.append(item)
                 continue
             if item.startswith(('-Wl,--dependency-file=', '-Wl,--export-dynamic-symbol=')):
                 continue

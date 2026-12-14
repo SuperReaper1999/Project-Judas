@@ -20,6 +20,7 @@
 #include "BindingTypes.h"
 #ifdef JUDAS_COMPILED_OBJECTS
 #include "compiled/ModuleHost.h"
+#include "compiled/ModImage.h"
 #include "compiled/NativeDebugger.h"
 #endif
 #include <algorithm>
@@ -193,6 +194,8 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
             // It must never pin whichever game happened to validate first.
             if (assets && JudasCompiled::ModuleHost::active)
                 code=JudasCompiled::ModuleHost::active->image;
+            else if (assets && !JudasCompiled::ModuleHost::load)
+                code=JudasCompiled::LoadModImages(*assets);
             auto library=JS_Call(ctx,ctx->function(JudasCompiled::buildLibrary,{}),{},0,nullptr);
             if (JS_IsException(library)) throw std::runtime_error("compiled library: "+Exception(ctx));
             auto entity=ctx->get({library,JSValue("Entity")});

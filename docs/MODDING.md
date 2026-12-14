@@ -83,6 +83,38 @@ PROJECT PACKAGE`, declare them in the manifest, and use published imports/export
 rather than private filesystem paths. Scripts see detached `mods.active`,
 `mods.contributions(point)` and `mods.resolve(owner,name)` descriptors.
 
+## Native Linux standalone games
+
+For an export built with native mod support, use the matching Linux authoring
+kit on the player's machine. Run the following from the exported directory.
+The example assumes you have reviewed the executable mod and verified its
+exact hash. Use the same user account and data directory for setup and play.
+
+```sh
+judas_mod install game.judasproj /path/my-mod.judasmod
+judas_mod list game.judasproj
+judas_mod enable game.judasproj my-mod 1.0.0 EXACT_SHA256 --trust-executable
+judas_mod prepare-native game.judasproj
+./judas
+```
+
+Preparation compiles the selected scripts locally. The authoring tool needs
+the [native Linux prerequisites](judasjs/compiled-projects.md). The exported
+game and base scripts stay unchanged. At launch the player checks the
+selection again, loads only prepared modules for the matching build and
+content, and checks their identities and imports. It needs no compiler or
+SDK at play time. Existing binaries from before this feature need a new
+export once. No QuickJS fallback is provided.
+
+Repeat preparation after a loadout or engine change. If preparation fails,
+disable the affected mod or use `./judas --no-mods`. The private generated
+files under `$XDG_DATA_HOME/judas/native-modules` (default
+`~/.local/share/judas/native-modules`) can be cleared with the game stopped.
+Prepare again before running with scripted mods. Use a local filesystem
+supporting executable mappings. Never copy native files from a mod author
+into this directory. File hashes detect corruption. The local account, its
+private storage and its toolchain are trusted, just as for the loadout.
+
 ## Validation and limits
 
 Package format 1 inventories every regular file with path, size and SHA-256.

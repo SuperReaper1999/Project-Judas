@@ -1027,7 +1027,7 @@ export function compileExamples(filenames) {
 // Play receives the editor's current asset snapshot (including its content
 // view). Resolve the same closed graph as Export, then give each module a
 // separate translation unit. Local names must not depend on registry order.
-export function compilePlay(assets) {
+export function compilePlay(assets, standaloneMod=false) {
     const registry=new Map([['judas',library]]);
     for (const {id,path:relative,source} of assets) {
         if (!/^[a-fA-F0-9]{32}$/.test(id)||!relative||relative.includes('\0')||
@@ -1039,9 +1039,10 @@ export function compilePlay(assets) {
     linkProject(registry,{ts,check,has,tag,generatedKey,bindingNames});
     return assets.map(({path})=>{
         const record=registry.get(path);
-        record.debug=true;
+        record.debug=!standaloneMod;
         const code=emitModule(record,'play');
-        return '#include "scripting/compiled/Debug.h"\n'+preamble+code.source+'\nextern "C" __attribute__((visibility("default"))) '+
+        const header=standaloneMod?'Numeric':'Debug';
+        return '#include "scripting/compiled/'+header+'.h"\n'+preamble+code.source+'\nextern "C" __attribute__((visibility("default"))) '+
             'void judasPlayModule(Module *out) {\n*out=Module'+moduleEntry(record,code)+';\n}\n}\n';
     });
 }

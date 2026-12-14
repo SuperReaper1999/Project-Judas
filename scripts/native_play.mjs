@@ -64,7 +64,7 @@ async function prepare(stage) {
     let sources;
     if (!keys) {
         const {compilePlay}=await import('./native_objects.mjs');
-        sources=compilePlay(assets);
+        sources=compilePlay(assets,request.standaloneMod===true);
         keys=sources.map(source=>digest(signature+source));
     }
     const result={warm:!sources,built:[],reused:[],transient:[]};

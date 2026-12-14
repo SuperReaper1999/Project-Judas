@@ -1,4 +1,4 @@
-"""Exercise a trusted replacement through the Linux source player in a fresh store."""
+"""Exercise a trusted replacement installed after Linux export, with an isolated fixed player."""
 import hashlib
 import json
 import os
@@ -11,7 +11,7 @@ from player_trace import require
 from prove_editor_play import LAB, REPO
 
 
-def check(build, root):
+def check(build, root, isolate=False):
     root.mkdir()
     env = dict(os.environ, XDG_DATA_HOME=str(root / 'user'), XDG_CONFIG_HOME=str(root / 'config'),
                XDG_CACHE_HOME=str(root / 'cache'), JUDAS_GRAPHICS='vulkan')
@@ -34,6 +34,43 @@ def check(build, root):
                     published={}, behaviors={}, extensions={}, editableSources=[],
                     replacements={'player': dict(target=target, revision=revision, interface={})})
     project.write_text(project.read_text().rstrip() + '\nmod-contract ' + json.dumps(json.dumps(contract)) + '\n')
+    game = root / 'Fixed'
+    with (root / 'export.log').open('w') as output:
+        subprocess.run([build / 'judas_export', project, game], env=env, stdout=output,
+                       stderr=subprocess.STDOUT, check=True, timeout=900)
+    fixed = game / 'game.judasproj'
+    binary = game / 'judas'
+    original = hashlib.sha256(binary.read_bytes()).hexdigest()
+    route = root / 'route.txt'
+    route.write_text('FRAMES 10\nFRAME_SECONDS 0.016666667\nENTITY 13\n')
+
+    def launch(label, expected, *args):
+        command = [binary, *args]
+        launch_env = dict(env, JUDAS_TEST_SCRIPT=str(route), PATH='/nonexistent')
+        if isolate:
+            # Mount only the player, store and input route from this checkout.
+            require(build.is_relative_to(REPO), 'stage the test SDK under the checkout')
+            command = [shutil.which('bwrap'), '--ro-bind', '/', '/', '--tmpfs', '/tmp',
+                       '--ro-bind-try', '/tmp/.X11-unix', '/tmp/.X11-unix', '--dev-bind', '/dev', '/dev',
+                       '--proc', '/proc', '--ro-bind', game, '/tmp/game', '--bind', root / 'user', '/tmp/user',
+                       '--ro-bind', route, '/tmp/input', '--tmpfs', REPO, '--chdir', '/tmp/game',
+                       '--die-with-parent', '--', '/tmp/game/judas', *args]
+            launch_env.update(HOME='/tmp', XDG_DATA_HOME='/tmp/user', XDG_CACHE_HOME='/tmp/cache',
+                              XDG_CONFIG_HOME='/tmp/config', JUDAS_TEST_SCRIPT='/tmp/input')
+        with (root / (label + '.log')).open('w') as log:
+            run = subprocess.run(command, env=launch_env,
+                                 cwd=game, stdout=log, stderr=subprocess.STDOUT, timeout=90)
+        text = (root / (label + '.log')).read_text()
+        require(run.returncode == (0 if expected else 1), label + ': ' + text[-500:])
+        if not expected:
+            require('mod session:' in text, 'missing mod diagnostic for ' + label)
+        require(text.count('JS: TRUSTED_MOD_FIRED') == int(expected == 'mod') and
+                text.count('JS: BASE_FIRED') == int(expected == 'base'), label + ': wrong script')
+        require(hashlib.sha256(binary.read_bytes()).hexdigest() == original, 'player changed')
+        print('PASS', label, original)
+
+    (root / 'user').mkdir(exist_ok=True)
+    launch('before-install', 'base')
     tool('kit', project, kit, REPO / 'docs')
     tool('new', kit, mod, 'velocity-test')
     author = next(mod.glob('*.judasproj'))
@@ -49,21 +86,45 @@ def check(build, root):
     package = root / 'test.judasmod'
     tool('package', author, package)
     sha = hashlib.sha256(package.read_bytes()).hexdigest()
-    tool('install', project, package)
-    enable = ['enable', project, 'velocity-test', '1.0.0', sha]
+    tool('install', fixed, package)
+    enable = ['enable', fixed, 'velocity-test', '1.0.0', sha]
     tool(*enable, reject=True)
+    tool('prepare-native', fixed, reject=True)
+    launch('untrusted', 'base')
     tool(*enable, '--trust-executable')
-    require(sha + ' trusted=1' in tool('list', project), 'incorrect trust')
-    route = root / 'route.txt'
-    route.write_text('FRAMES 10\nFRAME_SECONDS 0.016666667\nENTITY 13\n')
+    require(sha + ' trusted=1' in tool('list', fixed), 'incorrect trust')
+    launch('unprepared', None)
+    tool('prepare-native', fixed)
+    launch('trusted', 'mod')
+    launch('no-mods', 'base', '--no-mods')
+    image, = (root / 'user/judas/native-modules').glob('*.so')
+    original_image = image.read_bytes()
+    image.write_bytes(original_image + b'changed')
+    launch('changed-cache', None)
+    image.write_bytes(original_image)
+    selected = root / 'user/judas/mods/astra-probe/Loadout/selected.json'
+    prior = selected.read_bytes()
+    invalid = json.loads(prior)
+    invalid['selected'][0]['trustedHash'] = '0' * 64
+    selected.write_text(json.dumps(invalid))
+    launch('changed-trust', None)
+    selected.write_bytes(prior)
+    installed, = (selected.parents[1] / 'Installed').glob('*.judasmod')
+    original_package = installed.read_bytes()
+    installed.write_bytes(original_package + b'changed')
+    launch('changed-package', None)
+    installed.write_bytes(original_package)
+    launch('restored', 'mod')
     env['JUDAS_TEST_SCRIPT'] = str(route)
     with (root / 'run.log').open('w') as log:
         subprocess.run([build / 'judas', project], env=env, stdout=log, stderr=subprocess.STDOUT,
                        check=True, timeout=120)
     text = (root / 'run.log').read_text()
     require(text.count('JS: TRUSTED_MOD_FIRED') == 1 and 'BASE_FIRED' not in text, 'wrong provider')
+    tool('disable', fixed, 'velocity-test')
+    launch('disabled', 'base')
     print('PASS exact trust and replacement startup', sha)
 
 
 if __name__ == '__main__':
-    check(*(Path(p).resolve() for p in sys.argv[1:]))
+    check(*(Path(p).resolve() for p in sys.argv[1:3]), isolate=sys.argv[3:] == ['--isolate'])

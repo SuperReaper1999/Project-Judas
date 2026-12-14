@@ -73,7 +73,9 @@ python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Te
 ## Relocatable Linux Editor Play and Export
 
 The Experimental native authoring kit contains the editor, source player,
-checker, exporter, parser and fixed-player link inputs. Build on Linux with
+checker, exporter, mod tool, parser and fixed-player link inputs.
+See [native scripted mods](../MODDING.md#native-linux-standalone-games)
+for preparing trusted replacements after export. Build on Linux with
 CMake 3.21 or later, Ninja, the native desktop profile and the pinned parser.
 Use a fresh destination. For Vulkan, supply compiler provenance and licence
 files matching the actual glslang and SPIR-V Tools build. For system Debian
