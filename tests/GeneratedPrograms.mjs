@@ -488,7 +488,140 @@ function project(a,b,v=log.push("default")){
             apply(-${n});apply(${next()});apply(${small()});
             return [state,log];`
     };
-    const cases=suite==='lifecycle'?lifecycle:suite==='compiler'?compiler:suite==='interactions'?interactions:recipes;
+    // Keep references alive across grouping, getter side effects and method calls.
+    const receivers={
+        lengthConversion:()=>`const a=[${next()},2,3],log=[];
+            const size={valueOf(){log.push("coerce");return ${n%3};}};
+            try{${pick(['a.length=size','Object.defineProperty(a,"length",{value:size})','Reflect.defineProperty(a,"length",{value:size})'])};}
+            catch(e){log.push(e.name);}
+            return [a,log];`,
+        immutablePrototype:()=>`const proto=Object.prototype,base=Object.create(null);
+            base.id=${next()};
+            try{return [Reflect.setPrototypeOf(proto,null),Reflect.setPrototypeOf(proto,base),({}).id];}
+            finally{Reflect.setPrototypeOf(proto,null);}`,
+        proxyKeys:()=>`const keys=[],t={a:${next()},b:${n}};
+            const p=new Proxy(t,{has(obj,key){keys.push("has:"+key);return false;}});
+            for(const key in p)keys.push([key,p[key]]);
+            return keys;`,
+        stringKeys:()=>`const keys=[],s=String(${next()});
+            Object.defineProperty(String.prototype,"extra",{value:${n},configurable:true,enumerable:true});
+            try{for(const k in s)keys.push(k);
+                for(const k in new String(s))keys.push(k);}
+            finally{delete String.prototype.extra;}
+            return keys;`,
+        fieldOrder:()=>`const log=[];
+            class Actor {
+                speed=(log.push("field"),${next()});
+                constructor(v=(log.push("param"),this.speed)){this.v=v;}
+            }
+            const a=new Actor();
+            return [a.v,log];`,
+        methodReceiver:()=>`const a={score:${next()}, read(){return this?.score??-1;}};
+            return [(a.read)(),((a["read"]))(),(a?.read)?.(),(0,a.read)()];`,
+        groupedChain:()=>`const events=[];
+            const a={id:${next()},get read(){events.push("get");return function(){events.push(this?.id);};}};
+            const missing=null;
+            (a?.read)(events.push("arg"));
+            (missing?.read)?.(events.push("skip"));
+            try{(missing?.read)(events.push("arg2"));}catch(e){events.push(e.name);}
+            return events;`,
+        boxedReceiver:()=>`const p=Object.prototype,values=[${next()},${word()},false,2n,Symbol("id")];
+            return values.map(x=>{const boxed=p.valueOf.call(x);
+                return [typeof boxed,boxed===x,boxed.valueOf()===x,p.toString.call(boxed)];});`,
+        propertyKeyOrder:()=>`const log=[],key={toString(){log.push(${next()});return "x";}};
+            for(const method of ["hasOwnProperty","propertyIsEnumerable","isPrototypeOf"]){
+                try{log.push(Object.prototype[method].call(null,method==="isPrototypeOf"?0:key));}
+                catch(e){log.push(e.name);}
+            }
+            return log;`,
+        primitiveTag:()=>`const a=${next()},old=Object.getOwnPropertyDescriptor(Number.prototype,Symbol.toStringTag);
+            try{Object.defineProperty(Number.prototype,Symbol.toStringTag,{configurable:true,
+                get(){return "Score"+this.valueOf();}});
+                return [Object.prototype.toString.call(a),Object.prototype.toString.call(Object(a))];}
+            finally{if(old)Object.defineProperty(Number.prototype,Symbol.toStringTag,old);
+                else delete Number.prototype[Symbol.toStringTag];}`,
+        reviverProxy:()=>`const seen=[];
+            const a=JSON.parse("[1,2]",function(key,v){
+                if(key==="0"&&v===1)this[1]=new Proxy([,${next()}],{get(t,k){seen.push("get:"+k);return t[k];}});
+                seen.push(key);return v;});
+            return [seen,a];`,
+        applyOrder:()=>`const log=[],a={get length(){log.push(${next()});throw new RangeError();}};
+            for(const op of [()=>Reflect.apply({},null,a),()=>Function.prototype.apply.call({},null,a),
+                              ()=>Reflect.apply(()=>1,null,a)]){
+                try{op();}catch(e){log.push(e.name);}
+            }
+            return log;`,
+        numericOrder:()=>`const log=[],b={valueOf(){log.push(${next()});return ${k};}};
+            for(const op of [()=>Symbol() ${pick(['-','*','/','%','**'])} b,()=>Symbol() ${pick(['|','&','^','<<','>>','>>>'])} b,
+                              ()=>Symbol()+b,()=>Symbol()<b]){
+                try{op();}catch(e){log.push(e.name);}
+            }
+            return log;`
+    };
+    // Public object operations interact with getters, proxies, iteration and
+    // built-in internal slots. The trace includes reads that should NOT happen.
+    const properties={
+        shadowedTag:()=>`const kinds=[new Set(),new Map(),Object(2n),Object(Symbol()),new ArrayBuffer(8),
+                new DataView(new ArrayBuffer(8)),new Uint8Array(1),new TypeError(),/x/,new Date(1),[],()=>1];
+            const tag=o=>Object.prototype.toString.call(o);
+            return kinds.map(o=>{const old=tag(o);
+                Object.defineProperty(o,Symbol.toStringTag,{value:${next()}});
+                return [old,tag(o)];});`,
+        throwOrder:()=>`const l=[],key={toString(){l.push(${next()});throw new RangeError();}};
+            for(const fn of [()=>Object.hasOwn(null,key),()=>Object.getOwnPropertyDescriptor(null,key),
+                ()=>Object.defineProperty(null,key,{}),()=>Reflect.set(1,key,2),()=>Reflect.deleteProperty(1,key),
+                ()=>Reflect.has(1,key),()=>Reflect.getOwnPropertyDescriptor(1,key)]){
+                try{l.push(fn());}catch(e){l.push(e.name);}
+            }
+            return l;`,
+        inheritedAssignment:()=>`const l=[],target={},proto={};
+            Object.defineProperty(proto,"hp",{set(v){l.push(v);this.value=v;}});
+            Object.setPrototypeOf(target,proto);
+            const receiver=Object.create(target);
+            l.push(Reflect.set(target,"hp",${next()},receiver));
+            return [l,target.value,receiver.value,Object.keys(receiver)];`,
+        lengthFrozen:()=>`const l=[],a=[${next()},1],v={valueOf(){l.push("coerce");return ${n%3};}};
+            Object.defineProperty(a,"length",{writable:false});
+            for(const fn of [()=>Reflect.set(a,"length",v),()=>Object.defineProperty(a,"length",{value:v})===a,
+                ()=>Reflect.defineProperty(a,"length",{value:v}),()=>a.length=v]){
+                try{l.push(fn());}catch(e){l.push(e.name);}
+            }
+            return [l,a];`,
+        shrinkBlocker:()=>`const a=[${next()},2,3,4],i=${n%3};
+            Object.defineProperty(a,i,{configurable:false});
+            const ok=Reflect.defineProperty(a,"length",{value:i,writable:false});
+            return [a,ok,Object.getOwnPropertyDescriptor(a,"length"),Reflect.set(a,3,9)];`,
+        deletion:()=>`const events=[],x=null,y={first:{n:${next()}}};
+            const r=[delete x?.p,delete x?.[events.push("key")],delete y?.first.n,
+                delete (y.first.n),delete y.first?.missing];
+            return [events,r,y];`,
+        shadow:()=>`const proto={x:${next()},y:2},o=Object.create(proto);
+            Object.defineProperty(o,"x",{value:1});o.z=3;
+            const seen=[];for(const key in o)seen.push([key,o[key]]);
+            return [Object.keys(o),Reflect.ownKeys(o),seen];`,
+        changedDescriptor:()=>`const log=[],sym=Symbol("item"),input={
+                get a(){log.push("a");delete this.b;this.c=${next()};return 2;},b:3,[sym]:4};
+            const o=${pick(['Object.assign({},input)','{...input}'])};
+            return [log,Object.keys(o),o.a,o.b,o.c,o[sym]];`,
+        proxyKeyOrder:()=>`const seen=[],target={a:${next()},b:2},proxy=new Proxy(target,{
+                ownKeys(t){seen.push("keys");return ["b","a"];},
+                getOwnPropertyDescriptor(t,k){seen.push("desc "+k);return Reflect.getOwnPropertyDescriptor(t,k);},
+                get(t,k){seen.push("get "+k);return t[k];}
+            });
+            const out=${pick(['Object.assign({},proxy)','{...proxy}','Object.entries(proxy)','Object.values(proxy)'])};
+            return [seen,out];`,
+        arrayReceiver:()=>`const l=[],p=[1,2],a=[${next()},2,3],key={valueOf(){l.push(1);return ${n%4};}};
+            const ok=Reflect.set(p,"length",key,a);
+            return [a,p,l,ok];`,
+        prototypeChain:()=>`const base={x:${next()}},o=Object.create(base),l=[];
+            const p=new Proxy(o,{getPrototypeOf(t){l.push(1);return Object.getPrototypeOf(t);}});
+            l.push(base.isPrototypeOf(p),Object.prototype.isPrototypeOf(p),Reflect.setPrototypeOf(base,o));
+            return [l,p.x];`,
+        boxedKeys:()=>`const s=String(${next()});
+            return [s,Object.getOwnPropertyNames(s),Object.keys(Object(s)),Object.hasOwn(s,"0"),
+                Object.prototype.propertyIsEnumerable.call(s,"length"),Object.getOwnPropertyDescriptor(s,"1")];`
+    };
+    const cases=({properties,receivers,lifecycle,compiler,interactions})[suite]??recipes;
     const family=Object.keys(cases)[index%Object.keys(cases).length];
     const body=cases[family]();
     return {index,family,source:wrap(body)};

@@ -125,6 +125,9 @@ jobs:
           python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs build/judas_compiled_check --suite arrays --seed 891257 --count 32 --batch 16 --report .cache/prealpha/ci/arrays.json
           python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs build/judas_compiled_check --suite typed --seed 892311 --count 24 --batch 12 --report .cache/prealpha/ci/typed.json
           python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs build/judas_compiled_check --suite async --seed 147219 --count 24 --batch 12 --report .cache/prealpha/ci/async.json
+          python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs build/judas_compiled_check --suite lifecycle --seed 14122026 --count 32 --report .cache/prealpha/ci/lifecycle.json
+          python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs build/judas_compiled_check --suite receivers --seed 14122026 --count 52 --report .cache/prealpha/ci/receivers.json
+          python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs build/judas_compiled_check --suite properties --seed 14122026 --count 48 --report .cache/prealpha/ci/properties.json
           python3 tools/workspace_storage.py run -- python3 scripts/compiled_standard_library.py build/judas_compiled_check --require-synchronous --report .cache/prealpha/ci/standard-library.json
       - name: Focused native gates
         run: |

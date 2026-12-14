@@ -256,7 +256,10 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         if (!constructible(first)||(a.size()>2&&!constructible(third))) fail("invalid constructor");
         return create({{first,{}},arrayLike(second)},third);
     }
-    if (name=="Reflect.apply") return invoke(first,second,arrayLike(third));
+    if (name=="Reflect.apply") {
+        if (!callable(first)) fail("apply requires a function");
+        return invoke(first,second,arrayLike(third));
+    }
     if (name=="function.empty") return {};
     if (name=="function.toString") {
         if (!callable(self)) fail("expected a function");
@@ -307,6 +310,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         return numberMethod(name,self.unbox(),a);
     }
     if (name=="function.call" || name=="function.apply") {
+        if (!callable(self)) fail("call or apply requires a function");
         List args;
         if (name=="function.call") {
             if (!a.empty()) args.assign(a.begin()+1,a.end());

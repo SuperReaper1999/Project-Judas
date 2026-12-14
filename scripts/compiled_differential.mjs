@@ -19,10 +19,11 @@ const {values:options,positionals}=parseArgs({allowPositionals:true,options:{
     batch:{type:'string',default:'64'},shrink:{type:'string',default:'3'},report:{type:'string'},
     replay:{type:'string'},'self-test':{type:'boolean'},observations:{type:'boolean'}
 }});
+const suites=Object.keys(JSON.parse(fs.readFileSync(path.join(root,'tests/GeneratedSuites.json'),'utf8')));
 if (positionals.length!==1)
-    throw Error('Usage: node scripts/compiled_differential.mjs <judas_compiled_check> [--suite core|interactions|compiler|patterns|numbers|helpers|arrays|typed|async|lifecycle --seed N --start N --count N --batch N --shrink N --report file [--observations] --replay case.js --self-test]');
+    throw Error('Usage: node scripts/compiled_differential.mjs <judas_compiled_check> [--suite '+suites.join('|')+' --seed N --start N --count N --batch N --shrink N --report file [--observations] --replay case.js --self-test]');
 const {suite}=options;
-if (!['core','interactions','compiler','patterns','numbers','helpers','arrays','typed','async','lifecycle'].includes(suite)) throw Error('unknown --suite');
+if (!suites.includes(suite)) throw Error('unknown --suite');
 const check=fs.realpathSync(positionals[0]);
 const compiler=process.env.CXX||'c++';
 function number(key,min,max) {
@@ -36,6 +37,14 @@ const budget=number('shrink',0,32), report=options.report&&path.resolve(options.
 if (options.observations&&!report) throw Error('--observations requires --report');
 const replay=options.replay&&fs.readFileSync(options.replay,'utf8');
 const digest=x=>createHash('sha256').update(x).digest('hex');
+// Record the emitter used to build the private comparison library. The
+// checker executable itself can be reused across emitter-only edits.
+const emitter=createHash('sha256');
+for (const file of fs.readdirSync(path.join(root,'scripts')).sort()) {
+    if (/^(native_.*|typescript_tooling|compiled_differential)\.mjs$/.test(file))
+        emitter.update(file+'\0').update(fs.readFileSync(path.join(root,'scripts',file)));
+}
+const emitterHash=emitter.digest('hex');
 const cwd=process.cwd();
 const cache=path.join(root,'.cache');
 fs.mkdirSync(cache,{recursive:true});
@@ -195,7 +204,7 @@ function isolate(cases,error) {
 function run() {
     const record={suite,seed,start,count,batch,check:digest(fs.readFileSync(check)),
         compiler:execFileSync(compiler,['--version'],{encoding:'utf8'}).split('\n')[0],
-        generator:digest(fs.readFileSync(path.join(root,'tests/GeneratedPrograms.mjs'))),
+        generator:digest(fs.readFileSync(path.join(root,'tests/GeneratedPrograms.mjs'))),emitter:emitterHash,
         families:{},exceptions:{},completed:0,unique:0,failures:[],reduced:0};
     if (options.observations) record.observations=[];
     const sources=new Set(),before=performance.now();

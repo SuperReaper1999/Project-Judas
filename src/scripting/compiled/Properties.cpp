@@ -13,11 +13,17 @@ bool sameValue(const V &a,const V &b) {
     return same(a,b);
 }
 namespace {
-bool resizeArray(Context &c,const V &v,const V &value) {
+double checkedLength(Context &c,const V &value) {
+    // ArraySetLength performs both conversions. User code may change the
+    // array or return a different value on the second conversion.
+    const auto first=value.ptr?c.primitive(value,Hint::Number).num():value.num();
+    const auto n=value.ptr?c.primitive(value,Hint::Number).num():first;
+    if (!(n>=0&&n<=Context::maxArray&&n==uint32(first))) fail("invalid array length","RangeError");
+    return n==0?0:n;
+}
+bool resizeArray(Context &c,const V &v,double n) {
     auto &o=*v.ptr;
     if (o.frozen||!o.lengthWritable) return false;
-    const auto n=value.num();
-    if (!(n>=0&&n<=Context::maxArray&&std::trunc(n)==n)) fail("invalid array length","RangeError");
     // A failed shrink leaves length just above the first non-configurable
     // index encountered while deleting from the end.
     if (o.indexed||o.sealed) while (o.items.size()>size_t(n)) {
@@ -111,6 +117,17 @@ bool applyChange(Context &c,const V &v,const Change &d,Definition mode) {
         return true;
     }
     auto &o=*v.ptr;
+    if (v.kind(Kind::Array)&&d.key=="length") {
+        auto length=d;
+        if (d.value) length.value=V(checkedLength(c,*d.value));
+        const auto previous=c.descriptor(v,d.key);
+        Property field;
+        if (!mergeChange(previous,length,field)) return false;
+        const bool ok=!length.value||sameValue(previous->value,*length.value)||
+                      resizeArray(c,v,length.value->number);
+        o.lengthWritable=field.writable;
+        return ok;
+    }
     const auto previous=c.descriptor(v,d.key);
     if (!previous&&!c.extensible(v)) return false;
     Property field;
@@ -139,12 +156,6 @@ bool applyChange(Context &c,const V &v,const Change &d,Definition mode) {
         }
     }
     if (v.kind(Kind::Array)) {
-        if (d.key=="length") {
-            bool ok=true;
-            if (d.value&&!sameValue(previous->value,*d.value)) ok=resizeArray(c,v,*d.value);
-            o.lengthWritable=field.writable;
-            return ok;
-        }
         if (auto i=indexOf(d.key)) {
             if (*i>=Context::maxArray) throw Limit("array index limit");
             if (*i>=o.items.size()) {
@@ -203,16 +214,11 @@ std::string tag(const V &v) {
     if (v.type==Tag::String) return "String";
     if (v.type==Tag::Boolean) return "Boolean";
     if (v.type==Tag::Number) return "Number";
-    if (v.type==Tag::Integer) return "BigInt";
-    if (v.type==Tag::Symbol) return "Symbol";
+    // Collections, typed arrays, buffers, BigInt and Symbol get their
+    // names from @@toStringTag. A non-string override hides that name.
     if (callable(v)) return "Function";
     if (v.kind(Kind::Array)) return "Array";
     if (v.kind(Kind::Arguments)) return "Arguments";
-    if (v.kind(Kind::Map)) return "Map";
-    if (v.kind(Kind::Set)) return "Set";
-    if (v.kind(Kind::Buffer)) return v.ptr->shared?"SharedArrayBuffer":"ArrayBuffer";
-    if (v.kind(Kind::DataView)) return "DataView";
-    if (v.kind(Kind::Typed)) return v.ptr->name;
     if (errorObject(v)) return "Error";
     if (v.kind(Kind::RegExp)) return "RegExp";
     if (v.kind(Kind::Date)) return "Date";
@@ -243,7 +249,7 @@ bool Context::setPrototype(const V &v,const V &proto) {
         return true;
     }
     if (v.ptr->prototype.ptr==proto.ptr) return true;
-    if (!extensible(v)) return false;
+    if (v.ptr==objectProto.ptr||!extensible(v)) return false;
     for (auto p=proto.ptr;p;p=p->prototype.ptr) if (p==v.ptr) return false;
     v.ptr->prototype=proto.ptr?proto:V{};
     return true;
@@ -316,6 +322,8 @@ V Context::describe(const V &v,const std::string &key) {
 
 bool Context::set(const V &v,const std::string &key,V value,const V &receiver) {
     if (!v.ptr) return false;
+    if (v.kind(Kind::Array)&&key=="length"&&v.ptr==receiver.ptr)
+        return resizeArray(*this,receiver,checkedLength(*this,value));
     if (v.stringBox()&&owns(v.unbox(),key)) return false;
     if (callable(v)&&key=="prototype"&&v.ptr->flavor==Flavor::Normal&&!v.ptr->own(key))
         get({v,V(key)});
@@ -374,7 +382,7 @@ bool Context::set(const V &v,const std::string &key,V value,const V &receiver) {
         return true;
     }
     if (receiver.kind(Kind::Array)) {
-        if (key=="length") return resizeArray(*this,receiver,value);
+        if (key=="length") return resizeArray(*this,receiver,checkedLength(*this,value));
         if (auto index=indexOf(key)) {
             if (receiver.ptr==arrayProto.ptr) o.indexed=true;
             if (*index>=maxArray) throw Limit("array index limit");
@@ -436,15 +444,23 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
     if (reflect&&!first.ptr) fail("Reflect requires an object");
     const auto op=name.substr(name.find('.')+1);
     if (name=="object.toString") {
-        auto custom=self.ptr?get({self,V(tagKey)}):V{};
-        return V("[object "+(custom.type==Tag::String?custom.text():isArray(self)?std::string("Array"):tag(self))+"]");
+        if (self.empty()) return V("[object "+tag(self)+"]");
+        const auto object=box(self);
+        const auto fallback=isArray(object)?std::string("Array"):tag(object);
+        auto custom=get({object,V(tagKey)});
+        return V("[object "+(custom.type==Tag::String?custom.text():fallback)+"]");
     }
     if (name.rfind("object.",0)==0) {
+        if (op=="isPrototypeOf"&&!first.ptr) return V(false);
+        if (op=="hasOwnProperty") {
+            const auto key=keyOf(first);
+            if (self.empty()) fail("null or undefined receiver");
+            return V(bool(descriptor(self,key)));
+        }
         if (self.empty()) fail("null or undefined receiver");
-        if (op=="valueOf") return self;
-        if (op=="hasOwnProperty") return V(bool(descriptor(self,keyOf(first))));
+        if (op=="valueOf") return box(self);
         if (op=="isPrototypeOf") {
-            if (self.ptr&&first.ptr) for (auto p=prototypeOf(first);p.ptr;p=prototypeOf(p)) {
+            for (auto p=prototypeOf(first);p.ptr;p=prototypeOf(p)) {
                 step();
                 if (p.ptr==self.ptr) return V(true);
             }

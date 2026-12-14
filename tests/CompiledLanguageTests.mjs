@@ -114,6 +114,7 @@ try {
     diagnostic('class Bad { #x; #x(){} }',/duplicate private name #x/);
     diagnostic('class Bad { get #x(){return 1;} static set #x(v){} }',/duplicate private name #x/);
     diagnostic('class Bad { #x; run(){delete this.#x;} }',/cannot delete a private member/);
+    diagnostic('function bad(x){delete (x);}',/cannot delete an unqualified identifier/);
     diagnostic('class Bad { *run(){yield this.#missing;} }',/unknown binding #missing/);
     diagnostic('class Bad { ok(o){return #missing in o;} }',/unknown binding #missing/);
     diagnostic('class Bad { #x; run(){return #x;} }',/private names require a receiver|unexpected/i);

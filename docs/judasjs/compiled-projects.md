@@ -873,6 +873,24 @@ python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs
 Use `--suite lifecycle` for seeded queue mutation during dispatch, listener
 addition and deletion during Map iteration, sparse JSON round trips, and
 rollback followed by another update. These are language comparisons only.
+Use `--suite receivers` to check grouped calls and optional chains, constructor
+field order, revivers and coercion side effects. Use `--suite properties`
+for indexed and inherited writes, prototype changes, proxies, deletion and
+observable getters. The generator's suite names and larger campaign sizes
+live in `tests/GeneratedSuites.json`. A reproducer can use the saved suite,
+seed and `--start` index with `--count 1`.
+
+To run all of those sizes serially with a single seed, give the campaign
+a fresh directory. It retains each suite's JSON report, checker and emitter
+hashes, failing indices and per-family counts. Core and async also run the
+deliberate mutation and invalid-program controls. Async additionally requires
+the comparison tool to reject two unsettled results.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 projects/native_delivery/Tests/language_campaign.py \
+  "$loop/judas_compiled_check" "$evidence/language" --seed 14122026
+```
+
 The default `--suite core` preserves the original seed sequence. Add
 `--suite interactions` to combine coercion and mutation, custom receivers,
 subclasses, iterators, replacement callbacks, buffer growth and integer

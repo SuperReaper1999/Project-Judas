@@ -1,0 +1,14 @@
+{
+  "core": 512,
+  "interactions": 512,
+  "compiler": 512,
+  "patterns": 384,
+  "numbers": 192,
+  "helpers": 256,
+  "arrays": 160,
+  "typed": 128,
+  "async": 128,
+  "lifecycle": 384,
+  "receivers": 260,
+  "properties": 240
+}

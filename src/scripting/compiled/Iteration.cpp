@@ -107,9 +107,9 @@ V Context::enumerate(const V &object) {
     auto it=make(Kind::Iterator);
     it.ptr->name="for-in";
     if (object.empty()) return it;
-    it.ptr->backing=object;
+    it.ptr->backing=box(object);
     std::unordered_set<std::string> seen;
-    for (auto current=object;;current=prototypeOf(current)) {
+    for (auto current=it.ptr->backing;;current=prototypeOf(current)) {
         if (current.empty()) break;
         const auto *p=&current;
         for (const auto &key:keys(*p,false)) {
@@ -125,7 +125,7 @@ V Context::enumerate(const V &object) {
             } else if (p->ptr) {
                 if (auto *prop=p->ptr->own(key); prop && !prop->visible) continue;
             }
-            if (key=="length" && (p->kind(Kind::Array)||p->type==Tag::String)) continue;
+            if (key=="length" && (p->kind(Kind::Array)||p->stringBox())) continue;
             it.ptr->items.emplace_back(key);
         }
         if (!p->ptr || (!p->kind(Kind::Proxy)&&!p->ptr->prototype.ptr)) break;
@@ -158,7 +158,9 @@ bool Context::advanceGeneric(const V &it, V &value,bool retainOnError) {
     } else if (obj.name=="for-in") {
         while (obj.offset<obj.items.size()) {
             const auto &key=obj.items[obj.offset++];
-            if (hasProperty(input,key.text())) { value=key; return true; }
+            // The bundled QuickJS enumerator does not fire a second proxy
+            // trap to check whether each previously enumerated key survived.
+            if (input.kind(Kind::Proxy)||hasProperty(input,key.text())) { value=key; return true; }
         }
     } else if (input.ptr&&!input.kind(Kind::Array)&&!input.kind(Kind::Typed)&&!obj.collectionCursor) {
         auto receiver=input;

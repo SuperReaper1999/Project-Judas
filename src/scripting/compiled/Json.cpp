@@ -158,9 +158,10 @@ V revive(Context &c,const V &holder,const std::string &key,const V &fn,
     V value=c.get({holder,V(key)});
     if (record&&!record->matches(value)) record=nullptr;
     if (value.ptr) {
-        const bool array=value.kind(Kind::Array);
+        // An earlier reviver can replace a sibling with a proxied array.
+        const bool array=isArray(value);
         auto keys=array?std::vector<std::string>{}:c.keys(value);
-        const auto n=array?value.ptr->items.size():keys.size();
+        const auto n=array?arrayLength(c,value):keys.size();
         for (size_t i=0;i<n;++i) {
             const auto name=array?std::to_string(i):keys[i];
             auto next=revive(c,value,name,fn,input,record?record->child(name,i):nullptr,depth+1);

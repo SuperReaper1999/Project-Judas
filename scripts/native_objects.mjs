@@ -259,7 +259,7 @@ function emitModule(record,prefix) {
             // Resolve an object key once before the RHS. A read-modify-write
             // must use the same primitive for both halves of the operation.
             if (writing&&ts.isElementAccessExpression(n)) key='c.primitive('+key+',Hint::String)';
-            if (ts.isElementAccessExpression(n)&&ts.isOptionalChain(n)) {
+            if (ts.isOptionalChain(n)) {
                 // Do not evaluate a computed key after a short circuit.
                 const base=temp(), skip=n.questionDotToken?'.empty()':'.type==Tag::Optional';
                 return '('+base+'='+expr(n.expression)+','+base+skip+
@@ -396,6 +396,22 @@ function emitModule(record,prefix) {
             } else return '';
             return 'if (c.canForward(args,'+count+')) {\n'+dispatch+'\n}\n';
         }
+        function ungroup(n) {
+            while (ts.isParenthesizedExpression(n)) n=n.expression;
+            return n;
+        }
+        // Parentheses preserve the receiver of a reference. They do end
+        // optional chaining: (null?.m)() must still evaluate args and throw.
+        function callTarget(raw) {
+            const e=ungroup(raw);
+            if (superAccess(e)) return superMember(e);
+            if (!ts.isPropertyAccessExpression(e)&&!ts.isElementAccessExpression(e))
+                return 'Target{'+expr(raw)+',V{}}';
+            const target=readProperty(e,true);
+            if (e===raw||!ts.isOptionalChain(e)) return target;
+            const t=temp('Target');
+            return '('+t+'='+target+','+t+'.fn.type==Tag::Optional?Target{}:'+t+')';
+        }
         let expanding=false;
         function invoke(n,construct) {
             const site=location(construct?n.expression.getStart():n.arguments.pos,n.getSourceFile());
@@ -413,17 +429,13 @@ function emitModule(record,prefix) {
                 ts.isIdentifier(e.expression)&&e.expression.text==='Math'&&!local.has('Math')&&
                 n.arguments.length<=8&&!n.arguments.some(ts.isSpreadElement);
             const actual=argsFor(n.arguments??[],numeric)+','+callSite(n,site);
-            let target;
             if (e.kind===K.SuperKeyword) {
                 check(n,derived,'super() requires a derived constructor');
                 const value=receiver(), base=lookup(n,opts.base);
                 const init=opts.initializeAfterSuper?opts.initializeAfterSuper+'(c,parent,'+value+',{}),':'';
                 return '(c.initializeSuper('+value+',{{'+base+',self},'+actual+'}),'+init+value+')';
             }
-            if (superAccess(e)) target=superMember(e);
-            else if (ts.isPropertyAccessExpression(e)||ts.isElementAccessExpression(e))
-                target=readProperty(e,true);
-            else target='Target{'+expr(e)+',V{}}';
+            const target=callTarget(e);
             if (ts.isOptionalChain(n)) {
                 const t=temp('Target');
                 return '('+t+'='+target+','+t+'.fn.'+(n.questionDotToken?'empty()':'type==Tag::Optional')+
@@ -455,7 +467,7 @@ function emitModule(record,prefix) {
                 return 'c.binary(Op::'+code+','+pair+')';
             };
             if (ts.isAssignmentOperator(n.operatorToken.kind)) {
-                const left=n.left;
+                const left=ungroup(n.left);
                 if ((ts.isArrayLiteralExpression(left)||ts.isObjectLiteralExpression(left))&&op==='=')
                     return assign(left,right,false);
                 check(n,!left.questionDotToken,'invalid optional assignment');
@@ -497,11 +509,7 @@ function emitModule(record,prefix) {
             if (ts.isStringLiteralLike(n)) return val(n.text);
             if (ts.isTaggedTemplateExpression(n)) {
                 const tag=n.tag,site=string(record.path+':'+name());
-                let target;
-                if (superAccess(tag)) target=superMember(tag);
-                else if (ts.isPropertyAccessExpression(tag)||ts.isElementAccessExpression(tag))
-                    target=readProperty(tag,true);
-                else target='Target{'+expr(tag)+',V{}}';
+                const target=callTarget(tag);
                 const template=n.template, spans=template.templateSpans??[];
                 const parts=[template.head??template,...spans.map(s=>s.literal)];
                 const cooked=parts.map(p=>(p.templateFlags&ts.TokenFlags.ContainsInvalidEscape)?'V{}':val(p.text));
@@ -535,15 +543,19 @@ function emitModule(record,prefix) {
             }
             if (ts.isParenthesizedExpression(n)) return 'canonical('+expr(n.expression)+')';
             if (ts.isTypeOfExpression(n)) {
-                const value=n.expression;
+                const value=ungroup(n.expression);
                 if (ts.isIdentifier(value)&&!local.has(value.text)&&!globals.has(value.text)&&
                     !['globalThis','undefined','Infinity','NaN'].includes(value.text)) return val('undefined');
                 return 'V(typeName('+expr(value)+'))';
             }
             if (ts.isVoidExpression(n)) return '((void)('+expr(n.expression)+'),V{})';
             if (ts.isDeleteExpression(n)) {
-                check(n,!n.expression.name||!ts.isPrivateIdentifier(n.expression.name),'cannot delete a private member');
-                return 'c.erase('+ref(n.expression)+')';
+                const value=ungroup(n.expression);
+                check(n,!value.name||!ts.isPrivateIdentifier(value.name),'cannot delete a private member');
+                check(n,!ts.isIdentifier(value),'cannot delete an unqualified identifier in a module');
+                if (!ts.isPropertyAccessExpression(value)&&!ts.isElementAccessExpression(value))
+                    return '((void)('+expr(value)+'),V(true))';
+                return 'c.erase('+ref(value)+')';
             }
             if (ts.isConditionalExpression(n)) return '(('+expr(n.condition)+').truth()?'+expr(n.whenTrue)+':'+expr(n.whenFalse)+')';
             if (ts.isElementAccessExpression(n)&&ts.isArrayLiteralExpression(n.expression)) {
@@ -560,10 +572,11 @@ function emitModule(record,prefix) {
                 const op=n.operator;
                 if (op===K.PlusPlusToken||op===K.MinusMinusToken) {
                     const step=op===K.PlusPlusToken?1:-1,post=ts.isPostfixUnaryExpression(n);
-                    if (superAccess(n.operand)||namedAccess(n.operand))
-                        return ref(n.operand,true)+'.update(c,'+step+','+post+')';
-                    if (!ts.isIdentifier(n.operand)) return 'c.update('+ref(n.operand,true)+','+step+','+post+')';
-                    const target=lookup(n.operand,n.operand.text,true),old=temp();
+                    const operand=ungroup(n.operand);
+                    if (superAccess(operand)||namedAccess(operand))
+                        return ref(operand,true)+'.update(c,'+step+','+post+')';
+                    if (!ts.isIdentifier(operand)) return 'c.update('+ref(operand,true)+','+step+','+post+')';
+                    const target=lookup(operand,operand.text,true),old=temp();
                     return '('+old+'=toNumeric(c.primitive('+target+')),'+target+'=increment('+old+','+step+'),'+(post?old:target)+')';
                 }
                 const v='('+expr(n.operand)+')';
@@ -918,6 +931,9 @@ function emitModule(record,prefix) {
                     body+=lookup(node,'<new.target>')+'=c.newTarget();\n';
                 }
             }
+            // Base fields exist before defaults and destructuring execute.
+            // Derived fields still wait for the successful super() call.
+            if (opts.initializeBeforeBody) body+=opts.initializeBeforeBody+'(c,parent,self,{});\n';
             for (const p of node.parameters??[]) for (const key of bindingNames(p.name)) body+=lexical(p,key);
             for (const [i,p] of (node.parameters??[]).entries()) {
                 let arg='arg(args,'+i+')';
@@ -928,7 +944,6 @@ function emitModule(record,prefix) {
                 if (p.initializer) arg='('+arg+'.none()?'+expr(p.initializer)+':'+arg+')';
                 body+=bind(p.name,arg);
             }
-            if (opts.initializeBeforeBody) body+=opts.initializeBeforeBody+'(c,parent,self,{});\n';
             if (opts.initialize) {
                 // Methods are shared across instances, present before the
                 // first field, and never inherited via Object.create.

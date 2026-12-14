@@ -199,6 +199,12 @@ V Context::binary(Op op, Pair p) {
         if (equality && (a.empty()||b.empty()||(a.ptr&&b.ptr))) return V(same(a,b)==(op==Op::Loose));
         const auto hint=op==Op::Add||equality?Hint::Default:Hint::Number;
         if (a.ptr) p.left=primitive(a,hint);
+        // Numeric operators convert the left side before touching a right
+        // object's conversion hooks. Addition and comparisons need both
+        // primitive values before deciding on string vs numeric semantics.
+        if (b.ptr&&a.type==Tag::Symbol&&hint==Hint::Number&&
+            op!=Op::Less&&op!=Op::Le&&op!=Op::Greater&&op!=Op::Ge)
+            (void)toNumeric(a);
         if (b.ptr) p.right=primitive(b,hint);
     }
     if ((a.type==Tag::Symbol||b.type==Tag::Symbol)&&(op==Op::Loose||op==Op::Ne))
