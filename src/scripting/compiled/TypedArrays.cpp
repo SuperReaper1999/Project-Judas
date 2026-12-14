@@ -1,5 +1,6 @@
 #include "Values.h"
 #include "Half.h"
+#include "Proxy.h"
 #include <algorithm>
 #include <charconv>
 #include <cstring>
@@ -453,13 +454,41 @@ V Context::typed(const std::string &name,const V &self,const List &a) {
         return V(x<y?-1.:x==y?0.:1.);
     }
     if (name=="TypedArray.from"||name=="TypedArray.of") {
-        if (!callable(self)) fail("expected a typed array constructor");
-        auto data=name=="TypedArray.of"?a:values(dispatch("Array.from",{},a));
-        auto out=create({{self,{}},{V(double(data.size()))}});
-        if (!out.kind(Kind::Typed)||out.ptr->invalidView()||out.ptr->viewLength()<data.size())
+        const bool from=name=="TypedArray.from";
+        const bool mapping=from&&!second.none();
+        V source;
+        List data;
+        size_t size=a.size();
+        if (from) {
+            if (mapping&&!callable(second)) fail("expected a typed array callback");
+            if (first.empty()) fail("cannot convert null or undefined to a typed array");
+            const auto method=get({first,V(iteratorKey)});
+            if (!method.empty()) {
+                auto it=externalIterator(first,method,true);
+                IteratorScope close{*this,it};
+                V item;
+                while (advanceGeneric(it,item,true)) {
+                    if (data.size()>=maxArray) throw Limit("iterator size limit");
+                    data.push_back(std::move(item));
+                }
+                size=data.size();
+            } else {
+                source=first.ptr?first:box(first);
+                size=arrayLength(*this,source);
+            }
+        } else if (!callable(self)) fail("expected a typed array constructor");
+        // Drain iterable inputs before construction, but defer indexed
+        // reads of array-like inputs and every mapper call until after it.
+        auto out=create({{self,{}},{V(double(size))}});
+        if (!out.kind(Kind::Typed)||out.ptr->invalidView()||out.ptr->viewLength()<size)
             fail("invalid constructed typed array");
         if (out.ptr->backing.ptr->immutable) fail("ArrayBuffer is immutable");
-        for (size_t i=0;i<data.size();++i) out.ptr->write(i,primitive(data[i]));
+        for (size_t i=0;i<size;++i) {
+            step();
+            auto item=!from?a[i]:source.ptr?get({source,V(std::to_string(i))}):data[i];
+            if (mapping) item=invoke(second,third,{item,V(double(i))});
+            out.ptr->write(i,primitive(item));
+        }
         return out;
     }
     if (name.rfind("typed.",0)==0) {

@@ -46,3 +46,84 @@ export function typedMethods() {
         Array.from(e,n=>Object.is(n,-0)?'-0':String(n)),Array.from(f,String),[...g],
         a.findLastIndex(x=>x>10),[...a.with(-2,63)],a.reduceRight((p,q)=>p-q)];
 }
+
+export function typedFromArrayLikeOrder() {
+    const trace=[];
+    const source={
+        [Symbol.iterator]:null,
+        get length(){trace.push('length');return 2;},
+        get 0(){trace.push('read:0');return 4;},
+        1:5
+    };
+    let output;
+    function Result(n) {
+        trace.push('construct:'+n);
+        source[1]=8;
+        output=new Uint8Array(n);
+        return output;
+    }
+    const receiver={bonus:3};
+    const result=Uint8Array.from.call(Result,source,function(value,index) {
+        trace.push('map:'+index+':'+value+':'+output?.[0]+':'+(this===receiver));
+        return {valueOf(){trace.push('convert:'+index);return value+receiver.bonus;}};
+    },receiver);
+    return [trace,[...result],result===output];
+}
+
+export function typedFromIterableOrder() {
+    const trace=[];
+    let acquisitions=0;
+    const source={
+        get [Symbol.iterator]() {
+            trace.push('iterator:'+ ++acquisitions);
+            return function() {
+                let index=0;
+                return {
+                    next(){trace.push('next:'+index);return index<2?{value:++index,done:false}:{done:true};},
+                    return(){trace.push('unexpected close');return {done:true};}
+                };
+            };
+        }
+    };
+    function Result(n) {trace.push('construct:'+n);return new Uint8Array(n);}
+    const result=Uint8Array.from.call(Result,source,(value,index)=>{
+        trace.push('map:'+index);
+        return {valueOf(){trace.push('convert:'+index);return value*10;}};
+    });
+    return [trace,[...result]];
+}
+
+export function typedFromAbruptOrder() {
+    const trace=[];
+    const badInput={
+        get length(){trace.push('length');return 1;},
+        get 0(){trace.push('unexpected read');return 1;}
+    };
+    function TooShort(){trace.push('short');return new Uint8Array(0);}
+    function Result(n){trace.push('unexpected construct');return new Uint8Array(n);}
+    function mapper(value){trace.push('unexpected map');return value;}
+    const iterable={
+        get [Symbol.iterator]() {
+            trace.push('iterator');
+            return ()=>({
+                get next(){trace.push('get next');throw 'next getter failed';},
+                return(){trace.push('close');throw 'close failed';}
+            });
+        }
+    };
+    const badStep={
+        [Symbol.iterator]() {
+            return {
+                next(){trace.push('next');throw 'next call failed';},
+                return(){trace.push('close step');return {done:true};}
+            };
+        }
+    };
+    for (const run of [()=>Uint8Array.from.call(TooShort,badInput,mapper),
+        ()=>Uint8Array.from.call(Result,iterable,null),
+        ()=>Uint8Array.from.call(Result,iterable,mapper),
+        ()=>Uint8Array.from.call(Result,badStep,mapper)]) {
+        try {run();} catch (e) {trace.push(e.name||e);}
+    }
+    return trace;
+}

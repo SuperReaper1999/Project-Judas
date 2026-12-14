@@ -421,7 +421,7 @@ struct Context {
     Value symbolMethod(const std::string &name,const Value &self,const List &args);
     void installSymbols();
     Value iterator(const Value &iterable, const std::string &mode = {});
-    Value externalIterator(const Value &object,const Value &method);
+    Value externalIterator(const Value &object,const Value &method,bool closeOnNextError=false);
     void closeIterator(const Value &cursor);
     bool advanceGeneric(const Value &iterator, Value &value,bool retainOnError=false);
     bool advance(const Value &it,Value &value) {

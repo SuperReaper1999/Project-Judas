@@ -42,7 +42,7 @@ V Context::iterator(const V &v, const std::string &mode) {
     it.ptr->name=mode.empty()?(v.kind(Kind::Map)?"entries":"values"):mode;
     return it;
 }
-V Context::externalIterator(const V &object,const V &method) {
+V Context::externalIterator(const V &object,const V &method,bool closeOnNextError) {
     if (!callable(method)) fail("value is not iterable");
     auto cursor=method.ptr->builtin=="iterate.values"?iterator(object,"values"):
                 method.ptr->builtin=="iterate.entries"?iterator(object,"entries"):invoke(method,object,{});
@@ -50,10 +50,18 @@ V Context::externalIterator(const V &object,const V &method) {
     // A single iterator can have several consumers. Capture next once per
     // acquisition and look up return only on a premature exit. An empty
     // items list denotes the unmodified built-in next on its own receiver.
-    auto next=get({cursor,V("next")});
     auto it=make(Kind::Iterator);
     it.ptr->name="external";
     it.ptr->backing=cursor;
+    V next;
+    try { next=get({cursor,V("next")}); }
+    catch (...) {
+        if (closeOnNextError) {
+            // Preserve the acquisition error even if return() also fails.
+            try { closeIterator(it); } catch (...) {}
+        }
+        throw;
+    }
     if (!cursor.kind(Kind::Iterator)||!next.kind(Kind::Function)||cursor.ptr->builtin.empty()||
         next.ptr->builtin!=cursor.ptr->builtin)
         it.ptr->items.push_back(std::move(next));
