@@ -365,3 +365,15 @@ export function unicodeProperties() {
     }
     return results;
 }
+
+export function observableLastIndex() {
+    const re=/a/, log=[];
+    const index={valueOf(){log.push('read');return 100;}};
+    re.lastIndex=index;
+    log.push(re.exec('a')[0],re.test('a'),'a'.match(re)[0],'a'.replace(re,'x'),re.lastIndex===index);
+    re.lastIndex=Symbol();
+    try { re.exec('a'); } catch(e) { log.push(e.name); }
+    re.lastIndex={valueOf(){re.compile('b','y');return 1;}};
+    log.push(re.exec('ab')[0],re.lastIndex);
+    return log;
+}

@@ -473,6 +473,9 @@ V Context::regexMethod(const std::string &name,const V &self,const List &args) {
     if (literal&&!first.none()) re=V(textOf(first));
     const auto replacement=replace&&!callable(second)?utf16(textOf(second)):Text{};
     const V ctor=!literal&&(split||matchAll)?patternSpecies(*this,re):V{};
+    // RegExpBuiltinExec converts lastIndex even for plain patterns. A
+    // conversion hook can recompile the pattern before we read its flags.
+    const double execIndex=exec?cursor(*this,re):0.;
     auto flags=literal?std::string{}:exec?re.ptr->builtin:textOf(get({re,V("flags")}));
     const bool global=flag(flags,'g'),unicode=unicodeMode(flags),sticky=flag(flags,'y');
     if (matchAll) {
@@ -494,7 +497,10 @@ V Context::regexMethod(const std::string &name,const V &self,const List &args) {
     const auto n=s.length();
     const auto count=split&&!second.none()?uint32(primitive(second).num()):UINT32_MAX;
     if (split&&!count) return array({});
-    if (!literal&&!exec&&(!ordinaryMatcher(*this,re,flags)||(replace&&callable(second)))) {
+    // Preserve the outer string operation's flags when exec can run user
+    // code during ToLength. Global operations first overwrite lastIndex.
+    if (!literal&&!exec&&(!ordinaryMatcher(*this,re,flags)||(replace&&callable(second))||
+        (!split&&!global&&re.ptr->own("lastIndex")->value.type!=Tag::Number))) {
         if (split) return splitByExec(*this,re,V(input),unicode,count);
         return viaExec(*this,re,V(input),global,unicode,replace,second,replacement);
     }
@@ -512,7 +518,7 @@ V Context::regexMethod(const std::string &name,const V &self,const List &args) {
     const bool update=(global||sticky)&&!split;
     const bool anchored=sticky&&!split;
     if (global&&update&&!exec) setCursor(*this,re,0);
-    const auto from=update?cursor(*this,re):0.;
+    const auto from=update?(exec?execIndex:cursor(*this,re)):0.;
     RegexSpan whole;
     auto find=[&](int32_t i) {
         if (literal) {
