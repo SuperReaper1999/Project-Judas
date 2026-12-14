@@ -1,0 +1,45 @@
+# Android arm64 native JudasJS smoke
+
+This opt-in test uses the real JudasJS C++ emitter, value runtime and pinned ICU
+to link a small standalone Android executable. There is no QuickJS reference,
+engine/world adapter, SDL or APK. The normal Android build is unchanged and
+still uses QuickJS. A successful ELF audit does not establish device execution,
+APKs, gameplay or release qualification.
+
+From the repository root on Linux, use the pinned TypeScript dependency
+(`npm ci --prefix tools/verification` or the explicit `JUDAS_TYPESCRIPT`
+environment variable), Node, Ninja, CMake, and an installed Android NDK.
+The commands below target arm64-v8a at API 26 with NDK r27d:
+
+```sh
+out=.cache/android-native-smoke/arm64
+python3 tools/workspace_storage.py run -- cmake -S . -B "$out" -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+  -DCMAKE_BUILD_TYPE=Release -DANDROID_ABI=arm64-v8a \
+  -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static \
+  -DJUDAS_ANDROID_COMPILED_SMOKE_ONLY=ON
+python3 tools/workspace_storage.py run -- cmake --build "$out" \
+  --target judas_android_compiled_smoke -j 4
+python3 tests/android_native_smoke/Audit.py "$out/judas_android_compiled_smoke" \
+  "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+```
+
+The default configuration cross-builds ICU using the normal Android ICU recipe.
+Set `-DJUDAS_ICU_HOST_TOOLS=/absolute/path/to/matching/host/icu/build` to reuse a
+matching ICU 76.1 host build, or `-DJUDAS_ANDROID_SMOKE_ICU_PREFIX` to reuse the
+matching **Android arm64** ICU installation (not the desktop one).
+
+Optional device smoke, on an authorised disposable Android arm64 test device
+with API 26 or higher. Use `adb -s SERIAL` if multiple devices are attached:
+
+```sh
+adb push "$out/judas_android_compiled_smoke" /data/local/tmp/judas_android_compiled_smoke
+adb shell chmod 700 /data/local/tmp/judas_android_compiled_smoke
+adb shell /data/local/tmp/judas_android_compiled_smoke
+adb shell rm /data/local/tmp/judas_android_compiled_smoke
+```
+
+Expected output is
+`Android native JudasJS smoke: [17,"é",true,15,true,true]`. The results check a
+typed-array update, ICU normalisation and Unicode regexp, and decimal/scientific
+conversion including overflow and underflow.

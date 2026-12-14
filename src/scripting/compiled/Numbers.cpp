@@ -82,10 +82,19 @@ double decimal(const std::string &s,bool whole) {
     }
     if (whole&&i!=s.size()) return notNumber;
     double n=0;
+#if defined(__ANDROID__)
+    // NDK libc++ lacks floating-point from_chars. Bionic only supports
+    // a C numeric locale. Parse only the decimal token validated above.
+    const std::string token=s.substr(start,i-start);
+    char *end=nullptr;
+    n=std::strtod(token.c_str(),&end);
+    if (end!=token.c_str()+token.size()) return notNumber;
+#else
     auto parsed=std::from_chars(s.data()+start,s.data()+i,n,std::chars_format::general);
     if (parsed.ec==std::errc::result_out_of_range)
         n=std::strtod(s.substr(start,i-start).c_str(),nullptr);
     else if (parsed.ec!=std::errc()||parsed.ptr!=s.data()+i) return notNumber;
+#endif
     return negative?-n:n;
 }
 int precision(const V &value,int min,int max) {

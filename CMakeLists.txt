@@ -67,6 +67,12 @@ if(JUDAS_COMPILED_CHECK_ONLY)
     return()
 endif()
 
+option(JUDAS_ANDROID_COMPILED_SMOKE_ONLY "Configure only the Android arm64 native JudasJS smoke" OFF)
+if(JUDAS_ANDROID_COMPILED_SMOKE_ONLY)
+    include(cmake/JudasAndroidCompiledSmoke.cmake)
+    return()
+endif()
+
 include(cmake/JudasBuildIdentity.cmake)
 judas_build_identity("${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/judas-build-info-$<CONFIG>.json"

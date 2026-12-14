@@ -65,9 +65,13 @@ std::string numberText(double n,bool scientific) {
             for (int digits=std::numeric_limits<double>::max_digits10;digits>=shortest;--digits) {
                 char candidate[128];
                 auto next=std::to_chars(candidate,candidate+sizeof(candidate),n,style,digits-int(scientific)).ptr;
+#if defined(__ANDROID__)
+                if (parseNumber(std::string(candidate,next))!=n) break;
+#else
                 double rounded=0;
                 auto parsed=std::from_chars(candidate,next,rounded);
                 if (parsed.ec!=std::errc()||rounded!=n) break;
+#endif
                 end=std::copy(candidate,next,buf);
             }
         }
