@@ -17,12 +17,12 @@ const {values:options,positionals}=parseArgs({allowPositionals:true,options:{
     suite:{type:'string',default:'core'},
     seed:{type:'string',default:'43439'},start:{type:'string',default:'0'},count:{type:'string',default:'2048'},
     batch:{type:'string',default:'64'},shrink:{type:'string',default:'3'},report:{type:'string'},
-    replay:{type:'string'},'self-test':{type:'boolean'}
+    replay:{type:'string'},'self-test':{type:'boolean'},observations:{type:'boolean'}
 }});
 if (positionals.length!==1)
-    throw Error('Usage: node scripts/compiled_differential.mjs <judas_compiled_check> [--suite core|interactions|compiler|patterns|numbers|helpers|arrays|typed --seed N --start N --count N --batch N --shrink N --report file --replay case.js --self-test]');
+    throw Error('Usage: node scripts/compiled_differential.mjs <judas_compiled_check> [--suite core|interactions|compiler|patterns|numbers|helpers|arrays|typed|async --seed N --start N --count N --batch N --shrink N --report file [--observations] --replay case.js --self-test]');
 const {suite}=options;
-if (!['core','interactions','compiler','patterns','numbers','helpers','arrays','typed'].includes(suite)) throw Error('unknown --suite');
+if (!['core','interactions','compiler','patterns','numbers','helpers','arrays','typed','async'].includes(suite)) throw Error('unknown --suite');
 const check=fs.realpathSync(positionals[0]);
 const compiler=process.env.CXX||'c++';
 function number(key,min,max) {
@@ -33,6 +33,7 @@ function number(key,min,max) {
 const seed=number('seed',0,0xffffffff),start=number('start',0,0x7fffffff);
 const count=options.replay?1:number('count',1,100000),batch=number('batch',1,256);
 const budget=number('shrink',0,32), report=options.report&&path.resolve(options.report);
+if (options.observations&&!report) throw Error('--observations requires --report');
 const replay=options.replay&&fs.readFileSync(options.replay,'utf8');
 const digest=x=>createHash('sha256').update(x).digest('hex');
 const cwd=process.cwd();
@@ -50,7 +51,7 @@ function emit(cases) {
     return compileExamples(files).source;
 }
 
-function compare(cases,mutant=false,stats=null) {
+function compare(cases,mutant=false,stats=null,observations=null) {
     const library=path.join(scratch,'cases.so');
     let source=emit(cases);
     if (mutant) {
@@ -80,6 +81,9 @@ function compare(cases,mutant=false,stats=null) {
         const pair=row.split('\t');
         if (pair.length!==2) throw Error('missing comparison result for '+cases[i].index);
         const [reference,native]=pair;
+        if (cases[i].mustSettle&&reference===native&&JSON.parse(reference)?.settled!==true)
+            throw Error('both runtimes left a pending result for '+cases[i].index);
+        if (observations) observations.push({index:cases[i].index,sourceHash:digest(cases[i].source),reference,native});
         if (stats) {
             const out=JSON.parse(reference);
             if (typeof out==='string'&&out.startsWith('throw:')) {
@@ -140,12 +144,17 @@ function symptom(row) {
         const result=JSON.parse(output);
         return typeof result==='string'&&result.startsWith('throw:')?result:'value';
     }
+    if (row.mustSettle) {
+        const state=output=>output.startsWith('<')?output:JSON.parse(output)?.settled?'settled':'pending';
+        return [state(row.reference),state(row.native)].join('/');
+    }
     return [kind(row.reference),kind(row.native)].join('/');
 }
 function reduce(entry,mutant=false) {
     let best=entry;
     for (let step=0;step<8;++step) {
         const smaller=variants(best.source);
+        if (entry.mustSettle) for (const candidate of smaller) candidate.mustSettle=true;
         if (!smaller.length) break;
         let failure;
         try {
@@ -188,6 +197,7 @@ function run() {
         compiler:execFileSync(compiler,['--version'],{encoding:'utf8'}).split('\n')[0],
         generator:digest(fs.readFileSync(path.join(root,'tests/GeneratedPrograms.mjs'))),
         families:{},exceptions:{},completed:0,unique:0,failures:[],reduced:0};
+    if (options.observations) record.observations=[];
     const sources=new Set(),before=performance.now();
     const save=()=>{
         record.builds=builds;
@@ -198,6 +208,15 @@ function run() {
         }
     };
     if (options['self-test']) {
+        if (suite==='async') {
+            const probe={index:-3,mustSettle:true,source:'export function run(){return {settled:false};}'};
+            let caught=false;
+            try { compare([probe]); }
+            catch (error) { if (!String(error).includes('both runtimes left a pending result')) throw error; caught=true; }
+            if (!caught) throw Error('two pending jobs passed the comparison');
+            record.unsettledControl=probe.index;
+            console.log('PASS both runtimes must finish an asynchronous probe');
+        }
         const control={index:-1,source:wrap('const noise=[4,5,6]; return [noise.length,"@probe"];')};
         if (compare([control]).length) throw Error('unaltered control disagrees');
         const [changed]=compare([control],true);
@@ -218,13 +237,13 @@ function run() {
     }
     for (let i=0;i<count;i+=batch) {
         const tests=Array.from({length:Math.min(count-i,batch)},(_,j)=>replay!==undefined?
-            {index:start,family:'replay',source:replay}:program(seed,start+i+j,suite));
+            {index:start,family:'replay',source:replay,mustSettle:suite==='async'}:program(seed,start+i+j,suite));
         for (const test of tests) {
             sources.add(digest(test.source));
             record.families[test.family]=(record.families[test.family]||0)+1;
         }
         let failures;
-        try { failures=compare(tests,false,record.exceptions); }
+        try { failures=compare(tests,false,record.exceptions,record.observations); }
         catch (error) {
             record.interrupted=isolate(tests,error);
             save();

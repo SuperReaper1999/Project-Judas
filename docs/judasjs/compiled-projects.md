@@ -722,6 +722,20 @@ changes to the original receiver and the order of observable property
 accesses. Run its CI sample with `--suite arrays --seed 891257 --count 32
 --batch 16`.
 
+The async suite generates finite promise chains, concurrent requests on
+a generator, delegation, both iterator protocols, resource cleanup and class
+methods. It records results only after the job checkpoint. A pair of pending
+results is a failure. Add `--observations` to retain the source hash and both
+outputs for every case, including matches, for an independent check. This
+increases the report size. CI checks 24 cases with the same seed. Run the
+following command for twice that sample and the negative controls.
+
+```sh
+python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs \
+  "$b/judas_compiled_check" --suite async --seed 147219 --count 48 --batch 12 \
+  --self-test --observations --report "$evidence/async.json"
+```
+
 The typed array suite rotates through all twelve element formats. Each
 script compares sixteen operations, including source reads, iterator and
 conversion order, borrowing, and resizing or transferring a buffer from

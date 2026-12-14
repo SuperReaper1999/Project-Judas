@@ -44,6 +44,92 @@ export function program(seed,index,suite='core') {
             return results;`;
         return {index,family,source:wrap(body)};
     }
+    if (suite==='async') {
+        // Return a live observation. The host drains jobs before serializing
+        // it, so a pair of stranded queues cannot pass as two empty logs.
+        const input=()=>pick([String(k),'Promise.resolve('+n+')',
+            '{then(ok,bad){ok('+small()+');bad(404);}}']);
+        const request=()=>pick(['g.next('+small()+')','g.next()','g.throw('+small()+')',
+            'g.return('+next()+')','g.return(Promise.resolve('+small()+'))']);
+        const attempts=()=>Array.from({length:3+next()%5},request).join(',');
+        const cases={
+            reactions:()=>`
+                const ticket=Promise.withResolvers();
+                const p=ticket.promise.then(x=>{ log.push('value',x); return x; })
+                    .finally(()=>{log.push('finally');return ${input()};});
+                queueMicrotask(()=>{log.push('job');queueMicrotask(()=>log.push('tail'));});
+                ticket.resolve(${input()});
+                ticket.reject(${small()});
+                return await p;`,
+            generator:()=>`
+                async function* values() {
+                    try {
+                        const first=yield ${input()};
+                        log.push('sent',first);
+                        yield await ${input()};
+                        return ${input()};
+                    } catch (reason) {log.push('caught',reason);yield ${n};}
+                    finally {log.push('cleanup');${pick(['yield 8;','await 9;',''])}}
+                }
+                const g=values();
+                return Promise.allSettled([g.next(),${attempts()}]);`,
+            delegation:()=>`
+                async function* child() {yield ${input()};yield ${input()};return ${n};}
+                async function* parent() {
+                    try { const end=yield* ${pick(['child()','[1,2,3]'])};log.push('end',end);yield ${k}; }
+                    finally {log.push('done');}
+                }
+                const g=parent();
+                return Promise.allSettled([g.next(),${attempts()}]);`,
+            iteration:()=>`
+                let i=0;
+                const source={
+                    [Symbol.${pick(['iterator','asyncIterator'])}](){return this;},
+                    get next(){log.push('acquire');return ()=>({value:i++,done:i>${n}});},
+                    return(){log.push('return');${pick(['throw 11;','return {done:true};'])}}
+                };
+                for await (const item of source) {
+                    log.push(item);
+                    if (item===${next()%n}) ${pick(['break;','return item;','throw 17;','continue;'])}
+                }
+                return ${next()};`,
+            disposal:()=>`
+                const acquire=key=>({
+                    async [Symbol.asyncDispose](){
+                        log.push('async',key);await ${input()};${pick(['throw key;','log.push(key);'])}
+                    },
+                    [Symbol.dispose](){log.push('sync',key);}
+                });
+                await using one=acquire(${k});
+                ${pick(['await using','using'])} two=acquire(${n});
+                ${pick(['throw 27;','return 3;','return await 4;'])}`,
+            receivers:()=>`
+                class Base { score() {return ${k};} }
+                class Box extends Base {
+                    #n=${n};
+                    async *items(x) {yield await x; yield this.#n+super.score();yield arguments[0];}
+                }
+                const held=[];
+                for await (const item of new Box().items(${small()})) held.push(()=>item);
+                return held.map(read=>read());`
+        };
+        const family=Object.keys(cases)[index%Object.keys(cases).length];
+        const source=`async function exercise(log) {
+            ${cases[family]()}
+        }
+        export function run() {
+            const log=[],out={log,settled:false};
+            function reason(error) {
+                if (error instanceof SuppressedError) return [reason(error.error),reason(error.suppressed)];
+                return error instanceof Error?error.name:error;
+            }
+            exercise(log).then(value=>{out.value=value;out.settled=true;},
+                error=>{out.error=reason(error);out.settled=true;});
+            return out;
+        }
+        `;
+        return {index,family:'async-'+family,source,mustSettle:true};
+    }
     if (suite==='typed') {
         // Exercise live source reads and stale bounds across conversions.
         // Each operation gets a fresh buffer and its own observable log.
