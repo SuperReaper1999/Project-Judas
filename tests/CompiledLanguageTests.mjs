@@ -59,6 +59,12 @@ console.log('PASS generated C++ for engine library and',files.length,'independen
     const base=asset('base.js','export const score=1;',1);
     const star=asset('star.js',"export * from './base.js';",2);
     const other=asset('spare.js','export const spare=0;',3);
+    // A consumer must not embed an offset from the producer's frame.
+    const user=asset('user.js',"import {score} from './star.js'; export function read(){return score;}",4);
+    const move=asset('base.js','const padding=0; export let score=2;',1);
+    const consumer=compilePlay([base,star,user])[2];
+    assert.match(consumer,/c\.readImport\(slot\(frame,1,\d+\),"base\.js","score",true\)/);
+    assert.equal(compilePlay([move,star,user])[2],consumer);
     const initial=compilePlay([base,star,other]);
     assert.deepEqual(compilePlay([other,star,base]),initial.slice().reverse());
     assert.deepEqual(compilePlay([base,star]),initial.slice(0,2));

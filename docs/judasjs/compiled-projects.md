@@ -184,7 +184,11 @@ patterns with defaults and rest bindings. It links registered modules before
 running initializers in dependency order. Named and star re-exports keep live
 bindings, including across cycles. Reading a lexical binding before its
 initializer runs raises a `ReferenceError`. A default expression captures its
-value when evaluated.
+value when evaluated. On first use, a named import from another project
+module retains the export getter in the importing module's frame. Each
+subsequent read sees the current value. An edit that only reorders the
+exporter's private variables leaves compiled importers reusable. Scene
+reload creates fresh bindings.
 
 `Proxy` and `Proxy.revocable` support property, enumeration, prototype,
 extensibility, function and constructor traps. Proxy targets and handlers

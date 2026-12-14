@@ -9,7 +9,7 @@
 // values. Here every value is an ordinary RAII-managed C++ object.
 using JSContext = JudasCompiled::Context;
 using JSValue = JudasCompiled::Value;
-using JSValueConst = JSValue;
+using JSValueConst = const JSValue;
 using JSAtom = uint32_t;
 inline constexpr uint32_t JS_ATOM_NULL=0, JS_GPN_STRING_MASK=1, JS_GPN_SYMBOL_MASK=2, JS_GPN_ENUM_ONLY=4;
 inline constexpr int JS_PROMISE_NOT_A_PROMISE=-1;

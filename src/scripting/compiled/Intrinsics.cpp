@@ -187,8 +187,9 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     if (name.rfind("generator.",0)==0) return generatorMethod(*this,name,self,a);
     if (name=="__judas") {
         if (!native) fail("engine unavailable");
-        List args=a;
-        auto v=native(this,{},int(args.size()),args.data());
+        // The registered handlers synchronously borrow the argument
+        // vector. Retained values take their own references.
+        auto v=native(this,{},int(a.size()),a.data());
         if (v.type==Tag::Exception) {
             auto e=error;
             error={};

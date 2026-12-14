@@ -16,6 +16,17 @@ export function relay() {
     return [before, after, all.live, status, 'default' in all, Object.keys(all)];
 }
 
+export function liveAcrossCalls() {
+    const views=[];
+    function read() {return [level,original.level,renamed,all.live,world.level];}
+    for (let i=0;i<6;i++) {
+        views.push(()=>[i,read()]);
+        bump(i);
+        views.push([i,read()]);
+    }
+    return views.map(view=>typeof view==='function'?view():view);
+}
+
 export function evaluation() {
     return [ordered.log, Object.keys(ordered), ordered.tag, ordered.local];
 }

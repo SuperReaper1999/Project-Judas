@@ -196,7 +196,8 @@ function emitModule(record,prefix) {
             const binding=local.get(key);
             if (binding) {
                 check(n,!write||!binding.constant,'assignment to constant '+key);
-                const value=binding.expr||'slot(frame,'+(depth-binding.depth)+','+binding.index+')';
+                const slot='slot(frame,'+(depth-binding.depth)+','+binding.index+')';
+                const value=typeof binding.expr==='function'?binding.expr(slot):binding.expr||slot;
                 return binding.lexical&&!initialize?'initialized('+value+','+string(key)+')':value;
             }
             check(n,!write,'assignment to unbound name '+key);
@@ -716,6 +717,11 @@ function emitModule(record,prefix) {
             if (classInit) out+=classInit+'(c,frame,'+target+',{});\n';
             return out;
         }
+        function importExpression(dep,key,site) {
+            const ns='c.import('+string(dep.path)+')';
+            return key===undefined?ns:
+                'c.readNamed('+ns+','+string(key)+','+site.getStart()+')';
+        }
         function prepare(stmts) {
             let init='';
             for (const s of stmts) {
@@ -725,8 +731,12 @@ function emitModule(record,prefix) {
                 else if (ts.isImportDeclaration(s)) {
                     function imported(n) {
                         const {dep,key}=record.bindings.get(n.text);
-                        const ns='c.import('+string(dep.path)+')';
-                        const value=key===undefined?ns:'c.get({'+ns+','+val(key)+'})';
+                        // Module graph resolution identifies the exporting module, never
+                        // the offset of a lexical slot in another translation unit.
+                        const target=dep.exports.get(key);
+                        const value=target?.owner&&!target.owner.eager?
+                            slot=>'c.readImport('+slot+','+string(target.owner.path)+','+
+                                string(target.key)+','+(target.owner!==dep)+')':importExpression(dep,key,n);
                         declare(n,n.text,true,value,dep.path==='judas'?key:'');
                     }
                     const clause=s.importClause, names=clause?.namedBindings;
@@ -759,10 +769,10 @@ function emitModule(record,prefix) {
         function publish() {
             let bindings='';
             for (const [key,binding] of record.exports) {
-                let expression;
+                let expression,index;
                 if (binding.namespace) expression='c.import('+string(binding.namespace.path)+')';
                 else if (binding.owner!==record)
-                    expression='c.get({c.import('+string(binding.owner.path)+'),'+val(binding.key)+'})';
+                    expression=importExpression(binding.owner,binding.key,node);
                 else {
                     check(binding.site,local.has(binding.local),'unbound export '+binding.local);
                     expression=lookup(binding.site,binding.local);
@@ -772,10 +782,13 @@ function emitModule(record,prefix) {
                         bindings+='c.define(ns,'+string(key)+','+expression+');\n';
                         continue;
                     }
+                    const target=local.get(binding.local);
+                    if (!target.expr&&target.depth===depth) index=target.index;
                     expression=expression.replace('slot(frame,','slot(parent,');
                 }
-                bindings+='c.define(ns,'+string(key)+',c.function([]'+params+
-                    " -> V { return "+expression+"; },frame),'g');\n";
+                const getter='[]'+params+' -> V { return '+expression+'; },frame';
+                const method=index===undefined?'c.function('+getter+')':'c.binding('+getter+','+index+')';
+                bindings+='c.define(ns,'+string(key)+','+method+",'g');\n";
             }
             return bindings;
         }

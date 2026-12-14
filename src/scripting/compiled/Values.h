@@ -27,7 +27,7 @@ using Code = Value (*)(Context &, const Value &, const Value &, const List &);
 enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Symbol, Object, PrivateName, SuperKey, Exception, Optional, Uninitialized, Hole };
 enum class Hint { Default, String, Number };
 enum class Kind { Plain, Box, Date, Array, Function, Scope, Map, Set, WeakMap, WeakSet, WeakRef, Typed, Buffer, DataView, Iterator, Generator, RegExp, Arguments, RawJSON, Proxy };
-enum class Flavor { Internal, Normal, Method, Class, Bound, Generator };
+enum class Flavor { Internal, Normal, Method, Class, Bound, Generator, Binding };
 enum class Element { I8, U8, Clamped, I16, U16, I32, U32, Half, Float, Double, I64, U64 };
 std::string joinSurrogates(std::string text);
 struct Value {
@@ -285,7 +285,7 @@ Value buildLibrary(Context &, const Value &, const Value &, const List &);
 struct Context {
     void *host = nullptr;
     DebugSession *debugger = nullptr; // Only source-host modules emit probes.
-    using Native = Value (*)(Context *, Value, int, Value *);
+    using Native = Value (*)(Context *, Value, int, const Value *);
     Native native = nullptr;
     // Optional positive evidence of reachability. Missing roots are
     // recovered by counting external owners of the remaining subgraph.
@@ -301,7 +301,7 @@ struct Context {
     };
     void (*hostRoots)(void *,StrongRoots &)=nullptr;
     Value global, standard, objectProto, arrayProto, functionProto, error;
-    std::map<std::string, Value> modules;
+    std::map<std::string, Value, std::less<>> modules;
     std::vector<std::string> atoms{""};
     std::map<std::string, uint32_t> atomIds;
     static constexpr unsigned maxDepth = 128;
@@ -376,7 +376,9 @@ struct Context {
     Value globalValue(const std::string &key);
     Value makeError(const std::string &kind, const Value &message);
     Value caught(const Fault &fault);
-    Value import(const std::string &name);
+    Value import(std::string_view name);
+    Value binding(Code getter,const Value &scope,unsigned index);
+    Value readImport(Value &link,std::string_view module,std::string_view key,bool forwarded);
     std::string iteratorKey,tagKey,primitiveKey,instanceKey,concatKey,speciesKey;
     void installPrimitives();
     Value primitivePrototype(const Value &v);

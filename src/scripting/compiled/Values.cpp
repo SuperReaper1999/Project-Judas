@@ -499,6 +499,13 @@ V Context::function(Code code, const V &scope, const std::string &name, size_t a
     if (flavor==Flavor::Generator) installGeneratorFunction(*this,f);
     return f;
 }
+V Context::binding(Code getter,const V &scope,unsigned index) {
+    // The link function owns the layout. Readers never embed the slot
+    // number of a different module, so a source edit can move bindings.
+    auto fn=function(getter,scope,{},0,Flavor::Binding);
+    fn.ptr->offset=index;
+    return fn;
+}
 V Context::builtin(const std::string &name) {
     auto [i,inserted] = builtins.try_emplace(name);
     if (inserted) {
@@ -563,8 +570,8 @@ Property *namedField(Context &c,Object &object,std::string_view key,unsigned sit
 }
 }
 V Context::readNamed(const V &receiver,std::string_view key,unsigned site,bool safe) {
-    // Only identifiers reach here. Indexed reads, private names, symbols,
-    // exotic objects and accessors keep the complete reference semantics.
+    // Generated identifiers and namespace keys. Indexed reads on arrays,
+    // private names, symbols and exotic objects use the full lookup.
     auto *p=receiver.ptr.get();
     if (p) {
         for (;p;p=p->prototype.ptr.get()) {
@@ -572,8 +579,21 @@ V Context::readNamed(const V &receiver,std::string_view key,unsigned site,bool s
                 if (key=="length") return V(double(p->items.size()));
             } else if (p->kind!=Kind::Plain) break;
             if (auto *field=namedField(*this,*p,key,site)) {
-                if (!field->accessor) return field->value;
-                break;
+                if (!field->accessor||!callable(field->getter)) return field->value;
+                auto *getter=field->getter.ptr.get();
+                if (getter->flavor==Flavor::Binding&&depth<maxDepth) {
+                    // The generated getter reads exactly one live module
+                    // slot. Retain its instruction charge. An uninitialised
+                    // cyclic import must run the getter to report its name.
+                    const auto &value=slot(getter->parent,0,unsigned(getter->offset));
+                    if (value.type!=Tag::Uninitialized) {
+                        step();
+                        return canonical(value);
+                    }
+                }
+                // invoke snapshots the getter and receiver before user
+                // code can delete the property or change the prototype.
+                return invoke(field->getter,receiver,{});
             }
         }
         if (!p) return {};
@@ -838,10 +858,35 @@ V Context::globalValue(const std::string &key) {
     if (auto *field=global.ptr->own(key); field && !field->accessor) return field->value;
     return get({global,V(key)});
 }
-V Context::import(const std::string &name) {
+V Context::import(std::string_view name) {
     auto i=modules.find(name);
-    if (i==modules.end()) fail("module unavailable: " + name);
+    if (i==modules.end()) fail("module unavailable: " + std::string(name));
     return i->second;
+}
+V Context::readImport(V &link,std::string_view module,std::string_view key,bool forwarded) {
+    // Import declarations already have a private slot in the module frame.
+    // Resolve the getter on first use, after linking the complete graph.
+    // Retaining it like any other closure keeps the lexical frame live
+    // without borrowing addresses or pinning a particular exported value.
+    if (link.none()) {
+        const auto ns=import(module);
+        auto *field=ns.kind(Kind::Plain)&&ns.ptr->frozen?ns.ptr->own(key):nullptr;
+        if (!field||!field->accessor||!field->getter.kind(Kind::Function)||
+            field->getter.ptr->flavor!=Flavor::Binding)
+            return readNamed(ns,key,0);
+        link=field->getter;
+    }
+    // A re-export would invoke the forwarding and the local getter. Keep
+    // their original depth limits and charges even on a warm lookup.
+    if (forwarded) {
+        if (depth>=maxDepth) throw Limit("compiled script call depth exceeded");
+        step();
+    }
+    if (depth+unsigned(forwarded)>=maxDepth) throw Limit("compiled script call depth exceeded");
+    const auto &value=slot(link.ptr->parent,0,unsigned(link.ptr->offset));
+    if (value.type==Tag::Uninitialized) return invoke(link,{},{});
+    step();
+    return canonical(value);
 }
 V Context::omit(const V &object,const List &excluded) {
     auto out=make();
