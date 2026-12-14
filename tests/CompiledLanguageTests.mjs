@@ -34,6 +34,9 @@ assert.match(arithmetic,/guardNumericSpread\(/);
 assert.match(arithmetic,/numericField\(args\[0\],/);
 const [debugArithmetic]=compilePlay([{id:'8'.repeat(32),path:'record_math.js',source:fs.readFileSync(recordFile,'utf8')}]);
 assert.doesNotMatch(debugArithmetic,/helperCode\(|numericRecord\(|guardNumericSpread\(/);
+// integrate and nearest only. Neither the neighbour read nor the
+// loop-carried accumulator in rowScores is independent.
+assert.equal(numerical.match(/numericRows\(budget,/g)?.length,2);
 assert.match(numerical,/numericMap\(c,budget,/);
 assert.match(numerical,/n1\.commit\(\)/);
 assert.match(numerical,/c\.mathCall\(/);

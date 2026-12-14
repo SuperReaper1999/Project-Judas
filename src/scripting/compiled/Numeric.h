@@ -156,6 +156,54 @@ struct MapPolicy {
     }
 };
 
+// Only index-local operations on guarded, non-shared typed views enter here.
+// The owner waits before touching staged writes and folds in source order.
+template<class F,class Fold>
+inline void numericRows(NumericBudget &budget,size_t count,F row,Fold fold) {
+    const auto dispatch=mapDispatch;
+    const bool eligible=dispatch.run&&count>=1024&&count<=8192&&count<=budget.left/2;
+    static thread_local MapPolicy bands[4];
+    auto &policy=bands[(count>=2048)+(count>=4096)+(count>=8192)];
+    const auto start=eligible?MapPolicy::Clock::now():MapPolicy::Clock::time_point{};
+    const unsigned lanes=eligible&&!dispatch.serial&&(dispatch.force||policy.request())
+        ? dispatch.lanes(dispatch.pool) : 0;
+    size_t workers=0;
+    if (lanes>1) {
+        struct Result { double value; size_t steps; };
+        std::vector<Result> results(count);
+        workers=dispatch.run(dispatch.pool,lanes,count,[&](size_t i) {
+            NumericBudget local=budget;
+            try {
+                const double x=row(local,double(i));
+                results[i]={x,budget.left-local.left};
+            } catch (const NumericMiss &) {
+                results[i]={0,std::numeric_limits<size_t>::max()};
+            }
+        });
+        for (const auto &r:results) {
+            budget.step(); // length getter
+            budget.step(); // loop
+            if (r.steps>budget.left) throw NumericMiss{};
+            budget.left-=r.steps;
+            fold(r.value);
+        }
+    } else {
+        for (size_t i=0;i<count;++i) {
+            budget.step();
+            budget.step();
+            fold(row(budget,double(i)));
+        }
+    }
+    budget.step(); // final length getter
+    if (eligible) {
+        const auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(MapPolicy::Clock::now()-start).count();
+        if (!dispatch.force&&!dispatch.serial) policy.record(ns,workers!=0);
+        if (dispatch.trace)
+            std::fprintf(stderr,"[JudasJS loop] rows=%zu workers=%zu ns=%lld preferred=%d\n",
+                         count,workers,static_cast<long long>(ns),int(policy.preferred));
+    }
+}
+
 enum class NumericFold { hypot, min, max };
 // No speculative getter, iterator, constructor or callback invocation.
 // A custom map, hole, non-number or budget failure replays the original

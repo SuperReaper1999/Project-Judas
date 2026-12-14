@@ -196,3 +196,34 @@ export function mapCaptures() {
     const late=7;
     return [s,t,u,p,early,log];
 }
+
+export function rowScores() {
+    function nearest(xs,ys,out,z) {
+        let best=10000;
+        for (let i=0;i<xs.length;++i) {
+            const d=Math.hypot(xs[i]-z,ys[i]);
+            out[i]=d;
+            best=Math.min(best,out[i]);
+        }
+        return best;
+    }
+    function dependent(xs) {
+        for (let i=0;i<xs.length;i++) xs[i]=i>0?xs[i-1]+1:8;
+        return xs[2];
+    }
+    function recurrent(xs) {
+        let total=1;
+        for (let i=0;i<xs.length;i++) total+=total*xs[i];
+        return total;
+    }
+    const x=new Float64Array([3,1,4]), y=new Float64Array([4,0,3]);
+    const out=new Float32Array(3);
+    const wide=new Float64Array(1024), result=new Float32Array(1024);
+    wide[3]=4;
+    const minimum=nearest(wide,wide,result,1);
+    const saved=result[3];
+    const miss=nearest(wide,wide.subarray(1),result,2);
+    return [minimum,saved,Number.isNaN(miss),result[3],Number.isNaN(result[1023]),
+            nearest(x,y,out,0),...out,nearest(x,y,x,0),...x,
+            nearest(x,y.subarray(1),out,1),...out,recurrent(y),dependent(y)];
+}

@@ -22,7 +22,52 @@ def select(mode):
         os.environ['JUDAS_PARALLEL_MAP'] = mode
 
 
-def check(build, launcher, evidence):
+def loop_motor(source):
+    return """
+function closest(points, lateral, distances, z) {
+    let nearest=10000;
+    for(let i=0;i<points.length;i++) {
+        const dz=points[i]+z;
+        distances[i]=Math.hypot(dz,lateral[i]+Math.sin(dz));
+        nearest=Math.min(nearest,distances[i]);
+    }
+    return nearest;
+}
+function priority(distances, lateral, z) {
+    let best=-10;
+    for(let i=0;i<distances.length;i++) {
+        const bearing=Math.atan2(lateral[i],distances[i]);
+        const facing=Math.cos(bearing+z);
+        best=Math.max(best,facing/(1+distances[i]));
+    }
+    return best;
+}
+function total(distances) {
+    let sum=0;
+    for(let i=0;i<distances.length;i++) sum+=distances[i];
+    return sum;
+}
+""" + source.replace('this.entity=entity;', '''
+    this.points=new Float64Array(4096);
+    this.lateral=new Float64Array(4096);
+    this.distances=new Float64Array(4096);
+    for(let i=0;i<4096;i++) {
+        this.points[i]=i*.125;
+        this.lateral[i]=1+(i%7)*.125;
+    }
+    this.entity=entity;''').replace('    let velocity=motor.velocity;', '''
+    const z=pose.position.z;
+    const clearance=closest(this.points,this.lateral,this.distances,z);
+    const score=priority(this.distances,this.lateral,z);
+    const range=total(this.distances);
+    const speed=Math.min(this.properties.speed,1+clearance+.1*score+range*1e-8);
+    let velocity=motor.velocity;''').replace('mul(direction,this.properties.speed)', 'mul(direction,speed)')
+
+
+def check(build, launcher, evidence, loops=False):
+    labels = ('closest', 'priority', 'total') if loops else ('distance', 'near', 'score', 'extent', 'slope')
+    sizes = (4096,)*3 if loops else (4096,1024,2048,8192,8192)
+    kind = 'loop' if loops else 'map'
     evidence.mkdir()
     with TemporaryDirectory(dir=evidence) as tmp:
         work = Path(tmp)
@@ -31,7 +76,7 @@ def check(build, launcher, evidence):
         motor = game / 'Assets/motor.js'
         # An authored speed limiter. The closest obstacle along
         # the track controls the motor's speed, including after restore.
-        source = motor.read_text().replace('this.entity=entity;', '''
+        source = loop_motor(motor.read_text()) if loops else motor.read_text().replace('this.entity=entity;', '''
     this.near=Array.from({length:1024},(_,i)=>i*.125);
     this.targets=Array.from({length:2048},(_,i)=>i*.125);
     this.obstacles=Array.from({length:4096},(_,i)=>i*.125);
@@ -60,11 +105,11 @@ def check(build, launcher, evidence):
                 reference = result
             for name in ('start', 'load'):
                 trace = (result / (name + '.trace')).read_text()
-                samples = re.findall(r'JudasJS map\] rows=(\d+) workers=(\d+) ns=(\d+) preferred=(\d+)', trace)
-                require(len(samples) >= 5 and len(samples) % 5 == 0, 'missing numeric maps')
-                for i, label in enumerate(('distance', 'near', 'score', 'extent', 'slope')):
-                    batch = samples[i::5]
-                    require(all(int(v[0]) == (4096,1024,2048,8192,8192)[i] for v in batch), 'map order')
+                samples = re.findall(rf'JudasJS {kind}\] rows=(\d+) workers=(\d+) ns=(\d+) preferred=(\d+)', trace)
+                require(len(samples) >= len(labels) and len(samples) % len(labels) == 0, 'missing numeric maps')
+                for i, label in enumerate(labels):
+                    batch = samples[i::len(labels)]
+                    require(all(int(v[0]) == sizes[i] for v in batch), 'map order')
                     active = sum(int(v[1]) > 0 for v in batch)
                     if mode == '0':
                         require(active == 0, 'serial control dispatched workers')
@@ -118,4 +163,4 @@ PRESENT_ALL
 
 
 if __name__ == '__main__':
-    check(*(Path(p).resolve() for p in sys.argv[1:]))
+    check(*(Path(p).resolve() for p in sys.argv[1:4]), loops=sys.argv[4:] == ['--loops'])

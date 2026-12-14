@@ -121,13 +121,28 @@ size_t compare(const Module &module,const Names &names,bool surface,bool generat
     size_t failed=0;
     for (size_t i=0;i<names.size();++i) {
         c.begin();
+        // Exercise out-of-order completion and a late bounds miss against
+        // QuickJS. Real concurrent dispatch is covered by the player replay.
+        const bool reverseRows=!surface&&!generated&&names[i]=="rowScores";
+        size_t batches=0;
+        if (reverseRows) mapDispatch={&batches,[](void *) { return 2u; },
+            [](void *counter,unsigned,size_t count,const std::function<void(size_t)> &row) {
+                ++*static_cast<size_t *>(counter);
+                for (size_t j=count;j>0;--j) row(j-1);
+                return count;
+            },true};
         const auto fn=c.get({ns,Value(names[i])});
         Value actual;
         try {
             auto result=c.invoke(fn,{},surface?List{c.global}:List{});
+            if (reverseRows) {
+                mapDispatch={};
+                require(batches==2,"missing reverse-order typed loop trials");
+            }
             c.drainJobs();
             actual=c.invoke(stringify,json,{result});
         } catch (const Fault &fault) {
+            if (reverseRows) mapDispatch={};
             if (generated) {
                 std::cout<<expected[i]<<'\t'<<"<uncaught native fault>"<<'\n';
                 ++failed;

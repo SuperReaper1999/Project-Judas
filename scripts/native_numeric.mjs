@@ -209,6 +209,47 @@ function lower(ts,fn,outer,mapped=null) {
         active=saved;
         return result;
     }
+    // Recognise only zero-based unit strides. Every buffer access must be
+    // to this row and no worker may observe an earlier reduction result.
+    function independent(s) {
+        if (mapped||s.initializer.declarations.length!==1||!ts.isBinaryExpression(s.condition)) return null;
+        const d=s.initializer.declarations[0],test=s.condition,end=test.right,inc=s.incrementor;
+        const named=(n,id)=>ts.isIdentifier(n)&&n.text===id.text;
+        if (!ts.isIdentifier(d.name)||!d.initializer||!ts.isNumericLiteral(d.initializer)||Number(d.initializer.text)!==0||
+            !(s.initializer.flags&ts.NodeFlags.Let)||test.operatorToken.kind!==K.LessThanToken||
+            !named(test.left,d.name)||!ts.isPropertyAccessExpression(end)||end.name.text!=='length'||
+            !(ts.isPrefixUnaryExpression(inc)||ts.isPostfixUnaryExpression(inc))||
+            inc.operator!==K.PlusPlusToken||!named(inc.operand,d.name)) return null;
+        const lines=ts.isBlock(s.statement)?[...s.statement.statements]:[s.statement];
+        let acc=null,value=null,op='';
+        const last=lines.at(-1);
+        if (last&&ts.isExpressionStatement(last)&&ts.isBinaryExpression(last.expression)) {
+            const e=last.expression,r=e.right;
+            if (ts.isIdentifier(e.left)) {
+                acc=e.left;
+                if (!active.has(acc.text)) return null;
+                if (e.operatorToken.kind===K.PlusEqualsToken) { op='sum'; value=r; }
+                else if (e.operatorToken.kind===K.EqualsToken&&ts.isCallExpression(r)&&
+                    ts.isPropertyAccessExpression(r.expression)&&['min','max'].includes(r.expression.name.text)&&
+                    r.arguments.length===2&&named(r.arguments[0],acc)) {
+                    op=r.expression.name.text;
+                    value=r.arguments[1];
+                } else return null;
+                lines.pop();
+            }
+        }
+        function local(n) {
+            if (acc&&named(n,acc)) return false;
+            if (ts.isElementAccessExpression(n)&&!named(n.argumentExpression,d.name)) return false;
+            return !ts.forEachChild(n,child=>!local(child));
+        }
+        if ((value&&!local(value))||lines.some(line=>!local(line)||!(
+            (ts.isVariableStatement(line)&&line.declarationList.declarations.every(v=>ts.isIdentifier(v.name)&&
+                v.initializer&&!ts.isObjectLiteralExpression(v.initializer)))||
+            (ts.isExpressionStatement(line)&&ts.isBinaryExpression(line.expression)&&
+                ts.isElementAccessExpression(line.expression.left))))) return null;
+        return {lines,acc,value,op,end,index:d.name,reduction:acc?last.expression.right:null};
+    }
     function inner(s) {
         if (ts.isBlock(s)) return '{\n'+s.statements.map(statement).join('')+'}\n';
         if (ts.isVariableStatement(s)) return declaration(s.declarationList);
@@ -218,6 +259,27 @@ function lower(ts,fn,outer,mapped=null) {
         if (ts.isForStatement(s)) {
             accept(s.initializer&&ts.isVariableDeclarationList(s.initializer)&&s.condition&&s.incrementor);
             ++loops;
+            const plan=independent(s);
+            if (plan) {
+                declaration(s.initializer);
+                expression(s.condition,true);
+                const index=variable(plan.index).id, count=variable(plan.end.expression,'view').id;
+                const rows=plan.lines.map(statement).join('');
+                let fold='',result='0.0';
+                if (plan.acc) {
+                    const target=variable(plan.acc).id;
+                    if (plan.op==='sum') fold=target+'+=x;';
+                    else {
+                        expression(plan.reduction); // validate the intrinsic and register its guard
+                        fold='budget.step(); '+target+'=numericExtremum('+target+',x,'+(plan.op==='max')+');';
+                    }
+                    result=expression(plan.value);
+                }
+                return `numericRows(budget,size_t(${count}.length()),
+    [&]([[maybe_unused]] NumericBudget &budget,[[maybe_unused]] double ${index}) {
+${rows}        return ${result};
+    },[&]([[maybe_unused]] double x) { ${fold} });\n`;
+            }
             return '{\n'+declaration(s.initializer)+'for (;'+expression(s.condition,true)+';'+increment(s.incrementor)+
                 ') { budget.step();\n'+statement(s.statement)+'}\n}\n';
         }

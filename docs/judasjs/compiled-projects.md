@@ -135,6 +135,29 @@ results in array order. Indexed reads from captured arrays, custom
 callbacks and engine calls stay serial. The experimental window is 1,024
 to 8,192 entries for Math.min, Math.max and Math.hypot reductions.
 
+The same policy covers indexed loops in closed numeric functions, for example
+
+```js
+function nearest(xs, ys, distances, z) {
+    let best = 10000;
+    for (let i = 0; i < xs.length; ++i) {
+        distances[i] = Math.hypot(xs[i] - z, ys[i]);
+        best = Math.min(best, distances[i]);
+    }
+    return best;
+}
+```
+
+Use non-shared Float32Array, Float64Array or Int32Array inputs. The loop
+must start at zero and advance by one. Array accesses must use the loop
+index directly. Each iteration can compute local values, write its own
+output row and optionally contribute to a final sum, minimum or maximum.
+The owner combines results in index order. Overlapping writable views,
+custom lengths and failed bounds checks retain ordinary script semantics.
+Workers never access live scene entities. Sample positions on the owner
+before scoring candidates. Loop timings cover the loop and ordered fold,
+excluding function-level view staging and commit.
+
 Each generated transform learns separately per thread and size band
 (starting at 1,024, 2,048, 4,096 and 8,192). Five ordinary serial calls
 establish a median. At 45 microseconds or above, up to five subsequent
@@ -151,6 +174,7 @@ the Vulkan launcher. Use a new evidence directory.
 
 ```sh
 python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_parallel_map.py "$b" "$launcher" .cache/map-proof
+python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_parallel_map.py "$b" "$launcher" .cache/loop-proof --loops
 ```
 
 ## Play in the editor
