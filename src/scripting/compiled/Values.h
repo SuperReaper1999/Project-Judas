@@ -179,6 +179,7 @@ public:
     // Materialise a descriptor only when a script changes one. Deletion
     // releases its position so redefinition appends a regular own key.
     bool initialLength = false, initialName = false;
+    bool stringPrototype = false;
     double arity = 0;
     // Generated source literals have static storage duration.
     const FunctionSource *source = nullptr;
@@ -210,7 +211,7 @@ public:
 };
 inline bool Value::kind(Kind k) const { return ptr && ptr->kind == k; }
 inline const Value &Value::unbox() const { return kind(Kind::Box)?ptr->backing:*this; }
-inline bool Value::stringBox() const { return kind(Kind::Box)&&ptr->backing.type==Tag::String; }
+inline bool Value::stringBox() const { return kind(Kind::Box)&&ptr->backing.type==Tag::String&&!ptr->stringPrototype; }
 struct Fault {
     Value value;
     const char *category = nullptr;

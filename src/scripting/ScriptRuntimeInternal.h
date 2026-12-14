@@ -20,7 +20,7 @@
 #include "BindingTypes.h"
 #ifdef JUDAS_COMPILED_OBJECTS
 #include "compiled/ModuleHost.h"
-#ifndef __ANDROID__
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
 #include "compiled/ModImage.h"
 #endif
 #include "compiled/NativeDebugger.h"
@@ -196,7 +196,7 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
             // It must never pin whichever game happened to validate first.
             if (assets && JudasCompiled::ModuleHost::active)
                 code=JudasCompiled::ModuleHost::active->image;
-#ifndef __ANDROID__
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
             else if (assets && !JudasCompiled::ModuleHost::load)
                 code=JudasCompiled::LoadModImages(*assets);
 #endif

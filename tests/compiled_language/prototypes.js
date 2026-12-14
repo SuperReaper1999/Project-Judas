@@ -47,3 +47,28 @@ export function inheritedAccessors() {
     try {child.__defineSetter__('bad',3);} catch(e) {log.push(e.name);}
     return log;
 }
+
+export function iteratorPrototypeAccessors() {
+    const proto=Iterator.prototype;
+    const ctor=Object.getOwnPropertyDescriptor(proto,'constructor');
+    const tag=Object.getOwnPropertyDescriptor(proto,Symbol.toStringTag);
+    const child=Object.create(proto);
+    const result=[ctor.get.name,ctor.set.name,ctor.get.length,ctor.set.length,child.constructor===Iterator];
+    try { proto.constructor=1; } catch(e) { result.push(e.name); }
+    child.constructor=7;
+    result.push(child.constructor,Object.keys(child));
+    Object.defineProperty(child,Symbol.toStringTag,{value:'before',writable:true});
+    tag.set.call(child,'after');
+    result.push(child[Symbol.toStringTag],Object.getOwnPropertyDescriptor(child,Symbol.toStringTag).enumerable);
+    return result;
+}
+
+export function stringPrototypeLength() {
+    const proto=String.prototype;
+    const desc=Object.getOwnPropertyDescriptor(proto,'length');
+    try {
+        const box=new String('');
+        return [desc.configurable,desc.writable,Reflect.deleteProperty(proto,'length'),
+            Object.hasOwn(proto,'length'),proto.length,Reflect.deleteProperty(box,'length'),box.length];
+    } finally { Object.defineProperty(proto,'length',desc); }
+}

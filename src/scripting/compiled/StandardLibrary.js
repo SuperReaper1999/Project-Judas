@@ -4,6 +4,13 @@ const apply=Reflect.apply;
 const define=Object.defineProperty;
 const iterator=Symbol.iterator;
 const tag=Symbol.toStringTag;
+const owns=Object.hasOwn;
+function setIteratorProperty(receiver,key,value) {
+    requireObject(receiver);
+    if (receiver===Iterator.prototype) throw new TypeError('invalid iterator receiver');
+    if (owns(receiver,key)) receiver[key]=value;
+    else define(receiver,key,{value,writable:true,configurable:true,enumerable:true});
+}
 
 function requireObject(value) {
     if (value===null||(typeof value!=='object'&&typeof value!=='function'))
@@ -86,8 +93,7 @@ export class Iterator {
     }
     get [Symbol.toStringTag]() { return 'Iterator'; }
     set [Symbol.toStringTag](value) {
-        if (this===Iterator.prototype) throw new TypeError('invalid iterator receiver');
-        define(this,tag,{value,writable:true,configurable:true,enumerable:true});
+        setIteratorProperty(this,tag,value);
     }
     map(fn) { return lazy(this,'map',fn); }
     filter(fn) { return lazy(this,'filter',fn); }
@@ -105,6 +111,13 @@ export class Iterator {
     reduce(fn) { return consume(this,'reduce',fn,arguments.length>1,arguments[1]); }
     toArray() { return consume(this,'array'); }
 }
+
+// The intrinsic prototype is protected, but derived iterators can shadow it.
+define(Iterator.prototype,'constructor',{
+    configurable:true,
+    get:define(function(){return Iterator;},'name',{value:''}),
+    set:define(function(value){setIteratorProperty(this,'constructor',value);},'name',{value:''})
+});
 
 class IteratorWrapper extends Iterator {
     #cursor;

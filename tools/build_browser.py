@@ -10,7 +10,7 @@ import shutil
 import signal
 import subprocess
 import sys
-import uuid
+import tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -30,6 +30,7 @@ def parse_args(argv=None):
     p.add_argument('--build',type=Path,default=ROOT/'.cache/browser-build')
     p.add_argument('--exporter',type=Path,default=ROOT/'build/judas_export')
     p.add_argument('--desktop-runtime',type=Path,default=ROOT/'build/judas')
+    p.add_argument('--native-js',action='store_true',help='Compile staged JudasJS into the WebAssembly player')
     p.add_argument('--icu-host',type=Path)
     p.add_argument('--prepare-native',action='store_true',help='Refresh matching tools in their existing native Release build before exporting; --check only validates this setup')
     p.add_argument('--check',action='store_true',help='Report prerequisites as JSON without compiling, downloading or creating output/cache directories')
@@ -206,6 +207,15 @@ def preflight(a):
         check('Native ICU tools',lambda:need((a.icu_host/'config/icucross.mk').is_file(),'Choose the native ICU build containing config/icucross.mk'))
     return {'schema':1,'kind':'judas-browser-preflight','ready':all(c['ok'] for c in checks),'checks':checks}
 
+def prepare_scripts(a,package,node,environment):
+    if not a.native_js:
+        return None
+    # Use the frozen content snapshot, even if the author edits during linking.
+    run([a.exporter,'--native',a.project,package])
+    unit=a.build/'JudasBrowserProject.cpp'
+    run([*node,ROOT/'scripts/native_objects.mjs',package/'game.judasproj',unit,a.exporter],env=environment)
+    return unit
+
 def main(argv=None):
     a=parse_args(argv)
     if a.check:
@@ -238,9 +248,9 @@ def main(argv=None):
     try:fd=os.open(lock,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
     except FileExistsError:raise ValueError('Browser build is in use; inspect the recorded PID before removing a stale lock')
     os.write(fd,str(os.getpid()).encode());os.close(fd)
-    stage=a.build/('export-'+uuid.uuid4().hex)
+    stage=None
     try:
-        stage.mkdir()
+        stage=Path(tempfile.mkdtemp(prefix='export-',dir=a.build))
         # Keep large compiler temporaries on the selected build filesystem, not
         # a small RAM-backed /tmp. Each invocation owns its own temporary folder.
         temporary=stage/'temporary';temporary.mkdir()
@@ -248,6 +258,9 @@ def main(argv=None):
         project_text=a.project.read_text(encoding='utf-8')
         require_supported_project(project_text)
         command=[emcmake,'cmake','-S',ROOT,'-B',a.build,'-DCMAKE_BUILD_TYPE=Release','-DJUDAS_BUILD_CHANNEL='+native['runtime']['channel']]
+        package=stage/'native-content'
+        unit=prepare_scripts(a,package,node,environment)
+        command.append('-DJUDAS_BROWSER_NATIVE_UNIT:FILEPATH='+str(unit or ''))
         if a.icu_host:command+=['-DJUDAS_BROWSER_ICU_HOST_TOOLS='+str(a.icu_host.resolve())]
         run(command,env=environment)
         planned=json.loads((a.build/'judas-build-info-Release.json').read_text(encoding='utf-8'))
@@ -265,8 +278,8 @@ def main(argv=None):
             raise ValueError('Browser engine and native tools differ in source/version/channel; rebuild matching native tools before export')
         for name,path in [('exporter',a.exporter),('runtime',a.desktop_runtime)]:
             if probe(path)!=native[name]:raise ValueError('Native tools changed during browser compilation')
-        package=stage/'native-content'
-        run([a.exporter,a.project,package,a.desktop_runtime])
+        if not a.native_js:
+            run([a.exporter,a.project,package,a.desktop_runtime])
         content=stage/'content';content.mkdir()
         ignored={'judas','judas.exe','judas-runtime.txt','BUILD_PROVENANCE.json','BUILD_INFO.json'}
         for path in sorted(package.rglob('*')):
@@ -313,6 +326,9 @@ def main(argv=None):
         from browser_package import compress_payloads
         encodings = compress_payloads(output)
         receipt={'schema':1,'kind':'judas-browser-experimental','engine':wasm,'nativeTools':native,'experimentalOptIn':True,'requires':['WebAssembly','WebGL2','cross-origin isolation','SharedArrayBuffer','IndexedDB','Web Locks'],'hosting':'HTTP localhost or HTTPS with COOP same-origin and COEP require-corp','encodings':encodings,'files':{p.relative_to(output).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(output.rglob('*')) if p.is_file()}}
+        receipt['scripting']='native' if unit else 'quickjs'
+        if unit:
+            receipt['generatedUnitSha256']=hashlib.sha256(unit.read_bytes()).hexdigest()
         (output/'BROWSER_BUILD.json').write_text(json.dumps(receipt,indent=2)+'\n',encoding='utf-8')
         from browser_package import verify_package
         verify_package(output)
@@ -322,6 +338,7 @@ def main(argv=None):
         print('Experimental browser package:',a.output)
         print('Serve with: python3 tools/serve_browser.py',a.output)
     finally:
+        if stage is not None:shutil.rmtree(stage,ignore_errors=True)
         lock.unlink(missing_ok=True)
 
 if __name__=='__main__':

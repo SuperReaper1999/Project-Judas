@@ -11,7 +11,7 @@ function(judas_create_native_engine with_objects)
         add_library(judas_compiled_scripts OBJECT ${JUDAS_SERVICE_SOURCES}
             ${JUDAS_COMPILED_VALUE_SOURCES}
             src/scripting/compiled/BindingAdapter.cpp "${compiled_library}")
-        if(NOT ANDROID)
+        if(NOT ANDROID AND NOT EMSCRIPTEN)
             target_sources(judas_compiled_scripts PRIVATE src/scripting/compiled/ModImage.cpp)
         endif()
         target_compile_definitions(judas_compiled_scripts PRIVATE JUDAS_COMPILED_OBJECTS=1)

@@ -264,19 +264,41 @@ out vec2 uv;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=p;gl_Po
  const auto fs=std::string(R"(#version 330 core
 in vec2 uv;out vec4 result;uniform sampler2D image,depthImage,environment;uniform bool background,linearOutput;uniform float exposure,intensity;uniform mat4 inverseViewProjection;uniform mat3 environmentInverse;uniform vec3 eye;
 )") + JudasRender::Shaders::DisplayTransformSource() + R"(
-void main(){vec3 colour=texture(image,uv).rgb;if(background&&texture(depthImage,uv).r>=0.999999){vec4 w=inverseViewProjection*vec4(uv*2.0-1.0,1,1);vec3 d=environmentInverse*normalize(w.xyz/w.w-eye);vec2 e=vec2(atan(d.z,d.x)/6.28318530718,acos(clamp(d.y,-1.0,1.0))/3.14159265359);colour=textureLod(environment,e,0.0).rgb*intensity;}if(linearOutput){result=vec4(max(colour,vec3(0.0)),1);return;}result=vec4(JudasDisplayColour(colour,exposure),1.0);})";
+void main(){
+)"
+#ifdef __EMSCRIPTEN__
+ "gl_FragDepth=texelFetch(depthImage,ivec2(gl_FragCoord.xy),0).r;\n"
+#endif
+ R"(vec3 colour=texture(image,uv).rgb;if(background&&texture(depthImage,uv).r>=0.999999){vec4 w=inverseViewProjection*vec4(uv*2.0-1.0,1,1);vec3 d=environmentInverse*normalize(w.xyz/w.w-eye);vec2 e=vec2(atan(d.z,d.x)/6.28318530718,acos(clamp(d.y,-1.0,1.0))/3.14159265359);colour=textureLod(environment,e,0.0).rgb*intensity;}if(linearOutput){result=vec4(max(colour,vec3(0.0)),1);return;}result=vec4(JudasDisplayColour(colour,exposure),1.0);})";
  GLuint v=0,f=0;if(!CompileShader(GL_VERTEX_SHADER,vs,v)||!CompileShader(GL_FRAGMENT_SHADER,fs.c_str(),f)||!LinkProgram(v,f,m_outputProgram)){glDeleteShader(v);glDeleteShader(f);m_linearPass=false;return;}glDeleteShader(v);glDeleteShader(f);glGenVertexArrays(1,&m_outputVao);
  }
  glBindFramebuffer(GL_FRAMEBUFFER,GLuint(m_outputFramebuffer));glViewport(0,0,m_hdrWidth,m_hdrHeight);glDisable(GL_DEPTH_TEST);glDisable(GL_BLEND);glDisable(GL_CULL_FACE);
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
  glDisable(GL_FRAMEBUFFER_SRGB);
 #endif
+#ifdef __EMSCRIPTEN__
+ // WebGL forbids depth blits between unlike formats. The browser chooses
+ // the canvas format, so resolve depth alongside colour in the same draw.
+ GLint depthFunc;
+ GLboolean depthMask;
+ glGetIntegerv(GL_DEPTH_FUNC,&depthFunc);
+ glGetBooleanv(GL_DEPTH_WRITEMASK,&depthMask);
+ glEnable(GL_DEPTH_TEST);
+ glDepthFunc(GL_ALWAYS);
+ glDepthMask(GL_TRUE);
+#endif
 glUseProgram(m_outputProgram);
  auto loc=[&](const char* n){return glGetUniformLocation(m_outputProgram,n);};
  glActiveTexture(GL_TEXTURE0);glBindSampler(0,0);glBindTexture(GL_TEXTURE_2D,m_hdrColor);glUniform1i(loc("image"),0);glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,m_hdrDepth);glBindSampler(1,0);glUniform1i(loc("depthImage"),1);
  const GpuEnvironment* e=m_environment.IsValid()&&m_environment.id<m_environments.size()&&m_environments[m_environment.id].alive?&m_environments[m_environment.id]:nullptr;glActiveTexture(GL_TEXTURE2);glBindSampler(2,0);glBindTexture(GL_TEXTURE_2D,e?e->specular:0);glUniform1i(loc("environment"),2);glUniform1i(loc("background"),m_environmentBackground&&e);glUniform1i(loc("linearOutput"),sceneLinear);glUniform1f(loc("exposure"),m_exposure);glUniform1f(loc("intensity"),m_environmentIntensity);auto inv=glm::inverse(m_projection*m_view);auto rotation=glm::mat3_cast(glm::conjugate(m_environmentRotation));auto eye=glm::vec3(glm::inverse(m_view)[3]);glUniformMatrix4fv(loc("inverseViewProjection"),1,GL_FALSE,glm::value_ptr(inv));glUniformMatrix3fv(loc("environmentInverse"),1,GL_FALSE,glm::value_ptr(rotation));glUniform3fv(loc("eye"),1,glm::value_ptr(eye));glBindVertexArray(m_outputVao);glDrawArrays(GL_TRIANGLES,0,3);glBindVertexArray(0);
+#ifdef __EMSCRIPTEN__
+ glDepthFunc(GLenum(depthFunc));
+ glDepthMask(depthMask);
+#else
  // Preserve scene depth for the editor gizmo/debug pass after display resolve.
- glBindFramebuffer(GL_READ_FRAMEBUFFER,m_hdrFbo);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,GLuint(m_outputFramebuffer));glBlitFramebuffer(0,0,m_hdrWidth,m_hdrHeight,0,0,m_hdrWidth,m_hdrHeight,GL_DEPTH_BUFFER_BIT,GL_NEAREST);glBindFramebuffer(GL_FRAMEBUFFER,GLuint(m_outputFramebuffer));glActiveTexture(GL_TEXTURE0);glEnable(GL_DEPTH_TEST);m_linearPass=false;
+ glBindFramebuffer(GL_READ_FRAMEBUFFER,m_hdrFbo);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,GLuint(m_outputFramebuffer));glBlitFramebuffer(0,0,m_hdrWidth,m_hdrHeight,0,0,m_hdrWidth,m_hdrHeight,GL_DEPTH_BUFFER_BIT,GL_NEAREST);glBindFramebuffer(GL_FRAMEBUFFER,GLuint(m_outputFramebuffer));
+#endif
+ glActiveTexture(GL_TEXTURE0);glEnable(GL_DEPTH_TEST);m_linearPass=false;
 }
 std::size_t Renderer::AppearanceBytes()const{size_t bytes=0;for(auto& t:m_linearTargets)bytes+=size_t(t.width)*t.height*11;for(auto& e:m_environments)if(e.alive)bytes+=e.bytes;for(const auto& texture:m_textures)if(texture.alive&&texture.colourView.IsValid()&&m_textures[texture.colourView.id].alive)bytes+=m_textures[texture.colourView.id].uploadedBytes;return bytes;}
 void Renderer::ShutdownAppearance(){InvalidateMaterialUniformState();m_blendDraws.clear();for(unsigned i=0;i<m_materials.size();++i)DestroyMaterial({i,m_materials[i].generation});for(unsigned i=0;i<m_environments.size();++i)DestroyEnvironment({i});m_materials.clear();m_freeMaterials.clear();m_environments.clear();for(auto& t:m_linearTargets){glDeleteFramebuffers(1,&t.fbo);glDeleteTextures(1,&t.color);glDeleteTextures(1,&t.depth);}m_linearTargets.clear();if(m_outputProgram)glDeleteProgram(m_outputProgram);if(m_outputVao)glDeleteVertexArrays(1,&m_outputVao);m_hdrFbo=m_hdrColor=m_hdrDepth=m_outputProgram=m_outputVao=0;m_hdrWidth=m_hdrHeight=0;m_linearPass=false;m_materialUniforms.clear();}

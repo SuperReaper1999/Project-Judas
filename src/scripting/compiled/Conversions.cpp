@@ -84,6 +84,11 @@ void Context::installPrimitives() {
         if (tag==Tag::Boolean) for (const auto *key:{"valueOf","toString"})
             proto.ptr->store(key,builtin(std::string("boolean.")+key),false);
         if (tag==Tag::String) {
+            // The reference exposes a configurable length on the prototype.
+            // Deleting it must not uncover the synthetic boxed-string length.
+            proto.ptr->stringPrototype=true;
+            proto.ptr->store("length",V(0.),false);
+            proto.ptr->own("length")->writable=false;
             for (const auto *key:{"toString","valueOf","toUpperCase","toLowerCase","toLocaleLowerCase","toLocaleUpperCase",
                     "trim","trimStart","trimEnd","at","charAt","charCodeAt","codePointAt","startsWith","endsWith","includes",
                     "indexOf","lastIndexOf","slice","substring","substr","localeCompare","split","padStart","padEnd","replace","replaceAll","repeat",
