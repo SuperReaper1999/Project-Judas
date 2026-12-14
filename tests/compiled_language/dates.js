@@ -50,3 +50,43 @@ export function calendarText() {
             Date.parse(date.toDateString()),Object.is(date.getTimezoneOffset(),-0)];
     }),gap.toISOString(),overlap.toISOString()];
 }
+
+export function calendarInputs() {
+    const values=['12/31/49','12/31/50','1/2/2000','3/4/2001 1:05:09 pm',
+        'Thu, 01 Jan 1970 00:00:00 GMT','15 december 2024 6:45 EST',
+        '01-Feb-2004 03:04 UTC','Jan 01 2020 12:30:00 GMT+0530 (local)',
+        '2024-02-29T24:00Z','2024-02-29t24:00z','2024-02-29T24:01Z',
+        '2024-12-31T23:59:59.987654321Z','2024-12-31T23:59:59.9876543210Z',
+        '2024-02-01T09:20:30,100Z','08:05:00,2004','2024275760 01:20:45.123-03',
+        '2024-01-01T12:00+01','2024-01-01T12:00−01:30','-000000-01-01',
+        '2000 (nested (ok))','2000 (unterminated','(missing)','(invalid) )',
+        '2024-05-01\0junk','2000'+' '.repeat(123)+'ignored'];
+    const date=new Date(1704070867000);
+    values.push(date.toLocaleString(),date.toLocaleDateString());
+    return values.map(x=>[Date.parse(x),+new Date(x)]);
+}
+
+export function calendarBoundaries() {
+    const values=[-8640000000000000,-62167219200000,-1,0,8640000000000000].map(time=>{
+        const d=new Date(time);
+        return [d.toString(),d.getMinutes(),d.getSeconds(),d.getTimezoneOffset(),d.toISOString()];
+    });
+    const edge=['-271821-04-19T23:00-0100','+275760-09-13T00:00-0100',
+        '-271821-04-20T00:00+0100','+275760-09-13T01:00+0100'];
+    return [values,edge.map(t=>[Date.parse(t),+new Date(t)]),
+        Date.UTC(-271821,-1,1,0,1234567),Date.UTC(2024,1,29,-25,60)];
+}
+
+export function calendarConversions() {
+    const log=[],date=new Date(123456789);
+    const field=value=>({valueOf(){log.push([value,+date]);date.setTime(log.length);return value;}});
+    const utc=Date.UTC(field(2025),field(NaN),field(5));
+    const local=new Date(field(2020),field(Infinity),field(1));
+    const year=date.setYear(field(37));
+    const month=date.setMonth(field(NaN),field(15));
+    const afterMonth=+date;
+    const full=date.setUTCFullYear(field(2026),field(0),field(2));
+    const empty=date.setUTCDate();
+    const recover=date.setUTCFullYear(2000);
+    return [utc,+local,year,month,afterMonth,full,empty,recover,log];
+}

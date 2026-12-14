@@ -343,11 +343,18 @@ a record that happens to have a `rawJSON` property. Keep fragments and
 proxies out of save and session state. Store the digits of a large ID as
 a string there and recreate its numeric representation after loading.
 
-Use `Date` with millisecond timestamps, ISO input and the output of
-`toString` or `toUTCString`. Local calendar operations use the player's
-timezone. Other legacy date formats are outside this subset. Save a timestamp
-or ISO string, then reconstruct the date after loading. Use simulation time
-instead of wall time for deterministic gameplay.
+Use `Date` with millisecond timestamps or ISO input. Date-only ISO strings
+use UTC. An ISO time without a zone uses the player's local timezone.
+For compatibility the parser also accepts the player's calendar strings,
+English month names, numeric month/day/year, AM/PM and common zone
+abbreviations. In legacy numeric dates, two-digit years 00–49 select
+2000–2049 and 50–99 select 1950–1999. Parsing stops at the first NUL
+or 127 UTF-16 code units. Store a timestamp or an ISO string with an
+explicit zone to avoid ambiguous local dates.
+
+As in the mixed player, calendar field setters can return `NaN` after
+a nonfinite argument without replacing the receiver's time. Check the
+return value. Use simulation time for deterministic gameplay.
 
 Use `DataView` to read and write unaligned integers and floating-point
 values in either byte order. Views share their `ArrayBuffer` with typed
