@@ -153,3 +153,33 @@ export function nestedGeneratorProperties() {
             it instanceof f,it.next().value,name];
     });
 }
+
+export function constructionOrder() {
+    const log=[];
+    function Body(...values) {
+        this.args=values;
+        this.target=new.target===Body?'body':'wrapper';
+    }
+    const first=Body.bind(null,1);
+    const second=first.bind(null).bind(null,2);
+    const a=new second(3,4);
+    Body.prototype={kind:'later'};
+    const b=new second(5);
+    const args=[6,7];
+    const other=Body.bind(null);
+    Object.defineProperty(other,'prototype',{get(){
+        log.push('prototype');
+        args[0]=42;
+        return {kind:'getter'};
+    }});
+    const c=Reflect.construct(Body,args,other);
+    const wrapper=new Proxy(Body,{
+        get(t,k,r){log.push(k);return Reflect.get(t,k,r);},
+        construct(t,values,target){
+            log.push(values.slice(),target===wrapper);
+            return Reflect.construct(t,values,target);
+        }
+    });
+    const d=new (wrapper.bind(null,8))(9);
+    return [[a,b,c,d].map(o=>[o.args,o.kind,o.target]),log,args];
+}

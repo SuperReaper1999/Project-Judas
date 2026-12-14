@@ -149,8 +149,12 @@ when no other code can observe the object. It can also combine small
 module-level arithmetic helpers, such as a subtraction followed by a vector
 length calculation. These checks also run on entry to eligible helpers
 so imports and function references can use them. Repeated reads of the
-same ordinary data field can share one lookup. A spread into a temporary
-record requires plain data, including any fields the expression overwrites.
+same ordinary data field can share one lookup. Constructor calls reuse
+the caller's argument list unless they need to prepend bound arguments.
+They read the current prototype for each call. Assignments such as
+`this.x = x` keep inherited setters and read-only checks.
+A spread into a temporary record requires plain data, including any fields
+the expression overwrites.
 A returned object still has its own identity and writable fields. An immediate numeric array mapping spread into `Math.min`, `Math.max` or
 `Math.hypot` can reuse stable inputs without allocating a callback or a result
 array. These optimisations require no annotations or [migration bridge](native-export.md).
@@ -169,6 +173,11 @@ the execution budget. The numeric path stages the bytes of each writable view
 exhausted instruction budget discards the staged result and runs the general
 code once with the original inputs. This preserves the order of writes and
 errors. Source-host Play uses the general implementation for stepping.
+
+Engine operations that accept numeric or text conversions use the object's
+`Symbol.toPrimitive`, `valueOf` and `toString` methods in the same order
+as other script expressions. An API that explicitly requires a primitive
+type still validates it before conversion.
 
 The project registry is the unit of compilation. A script outside the starting
 scene still needs to compile. Only imported or attached modules initialize at

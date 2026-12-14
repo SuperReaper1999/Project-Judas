@@ -623,6 +623,15 @@ V NamedRef::write(Context &c,V value) const {
             return field->value;
         }
     }
+    // An ordinary object needs no computed-key conversion, array
+    // indices or private-key handling. Keep the full setter, prototype
+    // and extensibility checks when adding a named property.
+    if (receiver.kind(Kind::Plain)) {
+        value=canonical(std::move(value));
+        const std::string name(key);
+        if (!c.set(receiver,name,value,receiver)) fail("cannot write property "+name);
+        return value;
+    }
     return c.put({{receiver,V(std::string(key))},std::move(value)});
 }
 V NamedRef::update(Context &c,double d,bool post) const {
@@ -789,15 +798,24 @@ V Context::call(const Call &call) {
 }
 V Context::create(const Call &call,const V &target) {
     auto fn = call.target.fn;
-    auto actual = call.args;
+    // As with a normal call, the argument list lives through invoke().
+    // A bound prefix is the only reason to need a writable copy.
+    const List *actual=&call.args;
+    List prefixed;
     auto ctor = target.none()?fn:target;
     at(call.site);
     if (!constructible(ctor)) fail("invalid new target");
     while (fn.kind(Kind::Function) && fn.ptr->flavor==Flavor::Bound) {
         const auto &state=fn.ptr->parent.ptr->items;
         const auto &prefix=state[1].ptr->items;
-        if (prefix.size()+actual.size()>maxArray) throw Limit("argument limit exceeded");
-        if (!prefix.empty()) actual.insert(actual.begin(),prefix.begin()+1,prefix.end());
+        if (prefix.size()+actual->size()>maxArray) throw Limit("argument limit exceeded");
+        if (prefix.size()>1) {
+            if (actual!=&prefixed) {
+                prefixed=*actual;
+                actual=&prefixed;
+            }
+            prefixed.insert(prefixed.begin(),prefix.begin()+1,prefix.end());
+        }
         auto inner=state[0];
         if (same(ctor,fn)) ctor=inner;
         fn=std::move(inner);
@@ -805,11 +823,14 @@ V Context::create(const Call &call,const V &target) {
     }
     if (!constructible(fn)) fail("invalid constructor");
     if (fn.kind(Kind::Proxy))
-        return ProxyTrap(*this,fn,"construct").invoke({},actual,&ctor);
+        return ProxyTrap(*this,fn,"construct").invoke({},*actual,&ctor);
     V self = make();
-    V proto = get({ctor,V("prototype")});
+    // Read the current data cell each time. Keep proxy traps, accessors
+    // and lazy prototype creation on the full property path.
+    const auto *cell=ctor.kind(Kind::Function)?ctor.ptr->own("prototype"):nullptr;
+    V proto=cell&&!cell->accessor?cell->value:get({ctor,V("prototype")});
     if (proto.ptr) self.ptr->prototype = proto;
-    auto result = invoke(fn,self,actual,&ctor);
+    auto result = invoke(fn,self,*actual,&ctor);
     return result.ptr ? result : self;
 }
 V Context::superCall(const Call &call) {

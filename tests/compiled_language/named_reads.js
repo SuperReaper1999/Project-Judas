@@ -167,3 +167,27 @@ export function forwardArguments() {
     log.push(proxy.relay(9));
     return [log,reads];
 }
+
+export function firstNamedWrite() {
+    const log=[];
+    class Entry {
+        constructor(n){this.x=n;this.y=n+1;}
+    }
+    const read=()=>{const e=new Entry(3);return [Object.keys(e),e.x,e.y];};
+    log.push(read());
+    Object.defineProperty(Entry.prototype,'x',{configurable:true,
+        set(v){log.push(['set',v]);Object.defineProperty(this,'y',{value:v,writable:false});}});
+    try { read(); } catch(e){log.push(e.name);}
+    delete Entry.prototype.x;
+    const proto=new Proxy({},{
+        set(t,k,v,r){log.push([k,v]);return Reflect.set(t,k,v,r);}
+    });
+    Object.setPrototypeOf(Entry.prototype,proto);
+    log.push(read());
+    const target=Object.preventExtensions({});
+    try { target.missing=5; } catch(e){log.push(e.name);}
+    let seen=0;
+    const frozen=Object.freeze({set x(v){seen=v;}});
+    const assigned=frozen.x=10;
+    return [log,assigned,seen];
+}
