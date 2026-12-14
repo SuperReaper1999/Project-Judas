@@ -1,6 +1,7 @@
 #include "BindingAdapter.h"
 #include <algorithm>
 #include <cstdarg>
+#include <limits>
 
 using namespace JudasCompiled;
 template<class F> static Value bridge(Context *c,F run) {
@@ -11,6 +12,22 @@ template<class F> static Value bridge(Context *c,F run) {
     }
     catch (const std::exception &e) { c->error=Value(e.what()); }
     return JS_EXCEPTION;
+}
+// A public binding can receive an arbitrary object. Use the same primitive
+// conversion and exception channel as the emitted JS operators. A failed
+// coercion must return control to the binding's own validation code.
+int ConvertBindingNumber(Context *c,double *out,const Value &v) {
+    *out=std::numeric_limits<double>::quiet_NaN();
+    return JS_IsException(bridge(c,[&] {
+        *out=c->primitive(v).num();
+        return Value{};
+    }))?-1:0;
+}
+bool ConvertBindingText(Context *c,std::string &out,const Value &v) {
+    return !JS_IsException(bridge(c,[&] {
+        out=c->textOf(v);
+        return Value{};
+    }));
 }
 #define BINDING_ERROR(name, kind) \
 Value name(Context *c,const char *format,...) { \

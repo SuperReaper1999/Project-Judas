@@ -3,17 +3,27 @@
 #include <cstdlib>
 #include <cstring>
 namespace ScriptBindingValues {
-SceneObjectId ReadEntityId(JSContext *c, JSValueConst value) {
-    std::size_t length = 0;
-    const char* text = JS_ToCStringLen(c, &length, value);
-    if (!text)
-        return 0;
+static SceneObjectId ParseEntityId(const char* text, std::size_t length) {
     char* end = nullptr;
     errno = 0;
     const auto id = std::strtoull(text, &end, 10);
     const bool valid = end != text && end == text + length && errno != ERANGE;
-    JS_FreeCString(c, text);
     return valid ? id : 0;
+}
+
+SceneObjectId ReadEntityId(JSContext *c, JSValueConst value) {
+#ifdef JUDAS_COMPILED_OBJECTS
+    // The caller keeps the string alive throughout this synchronous parse.
+    // Use the full byte length so a NUL cannot truncate an ID.
+    if (JS_IsString(value)) return ParseEntityId(value.text().c_str(), value.text().size());
+#endif
+    std::size_t length = 0;
+    const char* text = JS_ToCStringLen(c, &length, value);
+    if (!text)
+        return 0;
+    const auto id = ParseEntityId(text, length);
+    JS_FreeCString(c, text);
+    return id;
 }
 
 JSValue Vec(JSContext *c, glm::vec3 v) {

@@ -11,10 +11,12 @@
 namespace ScriptBindingValues {
 inline std::string String(JSContext *c, JSValueConst v) {
 #ifdef JUDAS_COMPILED_OBJECTS
-    // The compiled adapter already produces owned bytes. Avoid copying
-    // every operation name through a separately allocated C string.
-    (void)c;
-    return v.str();
+    // Keep the fast path for operation names. Formatting diagnostics
+    // outside a script must not re-enter user code after a failed call.
+    if (JS_IsString(v) || !c->depth) return v.str();
+    std::string text;
+    ConvertBindingText(c, text, v);
+    return text;
 #else
     size_t length = 0;
     const char *p = JS_ToCStringLen(c, &length, v);

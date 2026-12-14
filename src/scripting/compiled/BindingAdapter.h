@@ -42,10 +42,24 @@ inline JSValue JS_NewUint32(JSContext *,uint32_t x) {return JSValue(double(x));}
 inline JSValue JS_NewString(JSContext *,const char *s) {return JSValue(s);}
 inline JSValue JS_NewStringLen(JSContext *,const char *s,size_t n) {return JSValue(std::string(s,n));}
 inline int JS_ToBool(JSContext *,const JSValue &v) {return v.truth();}
-inline int JS_ToFloat64(JSContext *,double *out,const JSValue &v) { *out=v.num(); return 0; }
-inline int JS_ToUint32(JSContext *,uint32_t *out,const JSValue &v) { *out=JudasCompiled::uint32(v.num()); return 0; }
-inline const char *JS_ToCStringLen(JSContext *,size_t *n,const JSValue &v) {
-    auto s=v.str();
+int ConvertBindingNumber(JSContext *,double *,const JSValue &);
+bool ConvertBindingText(JSContext *,std::string &,const JSValue &);
+inline int JS_ToFloat64(JSContext *c,double *out,const JSValue &v) {
+    if (JS_IsNumber(v)) { *out=v.number; return 0; }
+    return ConvertBindingNumber(c,out,v);
+}
+inline int JS_ToUint32(JSContext *c,uint32_t *out,const JSValue &v) {
+    double number;
+    const int status=JS_ToFloat64(c,&number,v);
+    *out=JudasCompiled::uint32(number);
+    return status;
+}
+inline const char *JS_ToCStringLen(JSContext *c,size_t *n,const JSValue &v) {
+    std::string s;
+    if (!ConvertBindingText(c,s,v)) {
+        if (n) *n=0;
+        return nullptr;
+    }
     auto *copy=new char[s.size()+1];
     if (n) *n=s.size();
     std::memcpy(copy,s.c_str(),s.size()+1);

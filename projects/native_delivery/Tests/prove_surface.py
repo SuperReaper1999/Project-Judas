@@ -10,7 +10,7 @@ from player_trace import require, run_trace
 from prove_authored import make_fixture
 
 PROBE = """import Surface from './motor.js';
-import {console, Entity, profiler} from 'judas';
+import {console, Entity, profiler, ui, UIDocument} from 'judas';
 
 class Score {
     static units = 'm';
@@ -36,8 +36,50 @@ export default class {
         catch (e) { errors.push(e instanceof SyntaxError, e.name); }
         try { throw "plain"; }
         catch (e) { errors.push(e); }
+        const conversions = [];
+        function capture(name, run) {
+            try { conversions.push([name, run()]); }
+            catch(e) { conversions.push([name, e.name]); }
+        }
+        const value = (label, result) => ({
+            [Symbol.toPrimitive](hint) {
+                conversions.push([label, hint]);
+                return result;
+            }
+        });
+        const counter = n => {profiler.counter('coerce', n); return true;};
+        capture('counter', () => {
+            profiler.counter('coerce', value('count', 3), value('mode', 'latest'));
+            return true;
+        });
+        capture('boxed', () => counter(new Number(17)));
+        capture('valueOf', () => counter({
+            valueOf() { conversions.push('number first'); return {}; },
+            toString() { conversions.push('number next'); return '4'; }
+        }));
+        capture('throws', () => counter({valueOf(){conversions.push('throw');throw 'bad';}}));
+        capture('invalid', () => counter(value('object', {})));
+        capture('symbol', () => counter(Symbol('counter')));
+        capture('bigint', () => counter(1n));
+        const name='browser_player', doc=ui.get(name);
+        capture('document', () => ui.get(value('lookup', name)).handle === doc.handle);
+        capture('fallback', () => ui.get({
+            toString() { conversions.push('string first'); return {}; },
+            valueOf() { conversions.push('string next'); return name; }
+        }).handle === doc.handle);
+        capture('nested', () => ui.get({
+            toString() { counter(2); conversions.push('inside'); return name; }
+        }).handle === doc.handle);
+        capture('handle', () => new UIDocument(value('uint', doc.handle+4294967296)).visible === doc.visible);
+        capture('entity', () => {
+            const owner=new Entity('13');
+            owner.id=value('id', '13');
+            return owner.valid;
+        });
+        capture('embedded NUL', () => new Entity('13'+String.fromCharCode(0)+'7').valid);
+        capture('after failure', () => counter(4));
         const fields = [Meter.units, meter.initial, meter.twice(), ++this.state.calls];
-        console.log('SURFACE ' + JSON.stringify({names:test.state.surface,errors,fields}));
+        console.log('SURFACE ' + JSON.stringify({names:test.state.surface,errors,fields,conversions}));
     }
 }
 """
@@ -71,15 +113,25 @@ def run(build, launcher, scratch, evidence):
             observations.append(samples[0])
             previous = root
         native, mixed = observations
-        for field in ("errors", "fields"):
+        for field in ("errors", "fields", "conversions"):
             require(native[field] == mixed[field], f"{field} {native[field]} vs {mixed[field]}")
         require(native["errors"] == [True, "ReferenceError", True, "TypeError", True, "SyntaxError", "plain"],
                 "unexpected error types")
         require(native["fields"] == ["m", 6, 8, 1], "incorrect static, inherited or instance fields")
+        expected = [
+            ["count", "number"], ["mode", "string"], ["counter", True], ["boxed", True],
+            "number first", "number next", ["valueOf", True], "throw", ["throws", "TypeError"],
+            ["object", "number"], ["invalid", "TypeError"], ["symbol", "TypeError"],
+            ["bigint", "TypeError"], ["lookup", "string"], ["document", True],
+            "string first", "string next", ["fallback", True], "inside", ["nested", True],
+            ["uint", "number"], ["handle", True], ["id", "string"], ["entity", True],
+            ["embedded NUL", False], ["after failure", True],
+        ]
+        require(native["conversions"] == expected, "binding conversion order, results or errors changed")
         left, right = map(lambda v: set(v["names"]), observations)
         require(left == right, f"missing {sorted(right - left)[:20]}, extra {sorted(left - right)[:20]}")
         require(left and native == mixed, "public names differ in order or content")
-        print(f"PASS {len(left)} reflected names, typed exceptions, class fields and reload")
+        print(f"PASS {len(left)} reflected names, typed exceptions, class fields, binding conversions and reload")
 
 
 if __name__ == "__main__":
