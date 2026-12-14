@@ -354,10 +354,30 @@ export default class {
     } else {
         Check(false,"build transform binding fixture");
     }
-    std::ofstream(root/"Assets/order.js")<<"let count=0;export default class {constructor(){this.state={};}start(){this.state.order=++count;}update(){}}";
+    std::ofstream(root/"Assets/order.js")<<"let count=0;export default class {constructor(){this.state={};}start(){this.state.order=++count;}update(){this.state.calls=(this.state.calls||0)+1;}}";
     AssetRecord ordered;db.Track(fs::absolute(root/"Assets/order.js").string(),ordered,error);Scene orderScene;auto& orderObject=orderScene.CreateObject("ordered slots");orderObject.scripts={{2,ordered.id,true,"{}"},{1,ordered.id,true,"{}"}};
     RuntimeWorld orderWorld;orderWorld.Build(orderScene,&resources,error);orderWorld.UpdateScripts(&input,.01f);auto orderedStates=orderWorld.Scripts()->Capture();
-    Check(orderedStates[0].slot==1&&orderedStates[0].json.find("\"order\":2")!=std::string::npos&&orderedStates[1].json.find("\"order\":1")!=std::string::npos,"authored slot order and shared session module caching");orderWorld.Destroy();
+    Check(orderedStates[0].slot==1&&orderedStates[0].json.find("\"order\":2")!=std::string::npos&&orderedStates[1].json.find("\"order\":1")!=std::string::npos,"authored slot order and shared session module caching");
+    // Keep the same world keys while removing and replacing map nodes.
+    // The next frame must retain the survivor and start only the new slot.
+    auto slots=orderWorld.ScriptSlots();
+    auto &schedule=*orderWorld.Scripts();
+    slots.at(0).scripts.at(0).enabled=false;
+    schedule.Synchronize(slots);
+    schedule.Frame(&input,.01f);
+    orderedStates=schedule.Capture();
+    Check(orderedStates.size()==1&&orderedStates[0].slot==1&&
+          orderedStates[0].json.find("\"calls\":2")!=std::string::npos,
+          "resolved schedule drops a disabled slot without restarting its sibling");
+    slots[0].scripts[0].enabled=true;
+    schedule.Synchronize(slots);
+    schedule.Frame(&input,.01f);
+    orderedStates=schedule.Capture();
+    Check(orderedStates.size()==2&&orderedStates[0].json.find("\"calls\":3")!=std::string::npos&&
+          orderedStates[1].json.find("\"order\":3")!=std::string::npos&&
+          orderedStates[1].json.find("\"calls\":1")!=std::string::npos,
+          "resolved schedule starts a reinserted slot at its authored position");
+    orderWorld.Destroy();
     Check(ScriptSystem::Inspect(db,ordered.id,schema,error),"no-world inspector reads code without constructing gameplay instances");
     std::ofstream(root/"Assets/version.js") << "import {engine} from 'judas';export default class {constructor(){const info=engine.buildInfo;let frozen=false;try{info.version='wrong'}catch{frozen=true}this.state={version:info.version,revision:info.source_revision,frozen,unchanged:engine.buildInfo.version===info.version};}}";
     AssetRecord versionRecord;db.Track(fs::absolute(root/"Assets/version.js").string(),versionRecord,error);

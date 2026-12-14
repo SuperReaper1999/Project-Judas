@@ -534,31 +534,85 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
     }
     bool animationControl = false; // only authoritative fixedUpdate, not
                                    // post-step contact/UI callbacks
-    // Many slots implement only an event handler. Prove absence directly
-    // on the current chain before entering the per-invocation bookkeeping.
-    // Do not retain a negative result across calls. A preceding slot can
-    // install a method, a getter, or a proxy in this very phase.
-    void FrameCallback(Instance &i, const char *name, bool presentation = false) {
-#ifdef JUDAS_COMPILED_OBJECTS
-        if (i.fault)
-            return;
-        auto *p = i.value.ptr.get();
-        if (p) {
-            const std::string_view key(name);
-            while (p && p->kind == JudasCompiled::Kind::Plain) {
-                if (p->own(key))
-                    break;
-                p = p->prototype.ptr.get();
+    // Resolve authored keys once per schedule. Map nodes survive insertions,
+    // but the membership snapshot must be retired before any structural edit.
+    // Never hold a method or an absence result across callbacks.
+    using SlotKey = RuntimeOrder::value_type;
+    struct FrameSlot {
+        SlotKey key;
+        Instance *instance;
+    };
+    using FrameOrder = std::vector<FrameSlot>;
+    std::shared_ptr<const FrameOrder> frameOrder;
+
+    void AddSlot(SlotKey key, Instance &&instance) {
+        frameOrder.reset();
+        instances.emplace(key, std::move(instance));
+    }
+    auto EraseSlot(decltype(instances)::iterator it) {
+        frameOrder.reset();
+        return instances.erase(it);
+    }
+    Instance *FindSlot(SlotKey key) {
+        auto it = instances.find(key);
+        return it == instances.end() ? nullptr : &it->second;
+    }
+    std::shared_ptr<const FrameOrder> FrameSlots() {
+        if (!frameOrder) {
+            auto slots = std::make_shared<FrameOrder>();
+            if (world) {
+                const auto keys = RuntimeKeys();
+                slots->reserve(keys->size());
+                for (auto key : *keys)
+                    slots->push_back({key, FindSlot(key)});
+            } else {
+                slots->reserve(instances.size());
+                for (auto &entry : instances)
+                    slots->push_back({entry.first, &entry.second});
             }
-            if (!p) {
-                currentOwner = i.entity;
-                currentSlot = i.slot.id;
-                polls = 0;
-                return;
-            }
+            frameOrder = std::move(slots);
         }
+        return frameOrder;
+    }
+#ifdef JUDAS_COMPILED_OBJECTS
+    // Only inspect plain data here. A getter, proxy or exotic prototype
+    // must go through normal dispatch after checking owner liveness.
+    static bool MissingMethod(const Instance &i, std::string_view name) {
+        auto *p = i.value.ptr.get();
+        while (p && p->kind == JudasCompiled::Kind::Plain) {
+            if (p->own(name))
+                return false;
+            p = p->prototype.ptr.get();
+        }
+        return !p;
+    }
 #endif
-        Callback(i, name, presentation);
+    template<class F> void VisitFrameSlots(const char *name, F visit, bool snapshotMembers = false) {
+        const auto order = FrameSlots();
+        for (const auto &slot : *order) {
+            // Keep phase order when an earlier callback changes the world.
+            // Once invalidated, resolve by key for the rest of this snapshot.
+            if (snapshotMembers && !slot.instance)
+                continue;
+            auto *i = order == frameOrder ? slot.instance : FindSlot(slot.key);
+            if (!i)
+                continue;
+#ifdef JUDAS_COMPILED_OBJECTS
+            // A started event-only slot needs no world lookup on a miss.
+            // Recheck the live chain each time, even within the same phase.
+            if (i->started && (i->fault || MissingMethod(*i, name)))
+                continue;
+#else
+            (void)name;
+#endif
+            if (world && !world->RuntimeDefinition(slot.key.first))
+                continue;
+            if (!i->started) {
+                i->started = true;
+                Callback(*i, i->loaded ? "restore" : "start");
+            }
+            visit(*i);
+        }
     }
     void Callback(Instance &i, const char *name, bool presentation = false) {
         struct AnimationControlScope {
@@ -660,6 +714,7 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
             Callback(*i, "destroy");
             JS_FreeValue(ctx, i->value);
         }
+        frameOrder.reset();
         instances.clear();
         signals.reset();
     }

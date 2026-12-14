@@ -13,9 +13,27 @@ from prove_authored import make_fixture
 
 PLAYER = """
 import {console,input} from 'judas';
-let count=0;
+let count=0,peer;
 export default class {
-    constructor() { this.id=++count; }
+    constructor() {
+        this.id=++count;
+        if (this.id===2) peer=this;
+        if (this.id===1) {
+            let ticks=0;
+            this.uiUpdate=()=>{
+                if (++ticks!==2) return;
+                // The peer already missed this phase once. Install a getter
+                // mid-phase, then remove it before a third invocation.
+                Object.defineProperty(peer,'uiUpdate',{configurable:true,get(){
+                    console.log('RESOLVE '+this.id);
+                    return function(){
+                        console.log('SCHEDULE '+this.id+' '+ticks);
+                        delete this.uiUpdate;
+                    };
+                }});
+            };
+        }
+    }
     update() {
         const action=input.pressed('jump')?1:input.pressed('move_forward')?2:input.pressed('strafe_left')?3:0;
         if (!action||(this.id!==4&&action!==this.id)) return;
@@ -59,7 +77,9 @@ def verify(out):
     log = (out / 'faults.log').read_text()
     trace = (out / 'faults.trace').read_text()
     require('LEAK' not in log, 'job ran after slot fault')
-    require([s for s in log.splitlines() if s.startswith('JS: ')] ==
+    callbacks = [s for s in log.splitlines() if s.startswith(('JS: RESOLVE ', 'JS: SCHEDULE '))]
+    require(callbacks == ['JS: RESOLVE 2', 'JS: SCHEDULE 2 2'] * 4, f'wrong live dispatch {callbacks}')
+    require([s for s in log.splitlines() if s.startswith('JS: ') and s not in callbacks] ==
             ['JS: ALIVE 4', 'JS: RECOVER 4 4'] * 3 + ['JS: ALIVE 4'], 'healthy slot did not recover across reload')
     faults = [line for line in trace.splitlines() if 'script asset=' in line]
     require(len(faults) == 3, str(faults))

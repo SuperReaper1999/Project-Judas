@@ -208,6 +208,7 @@ ScriptSystem::DeclaredReferences(SceneObjectId id, const SceneScriptSlot &slot) 
 void ScriptSystem::InvalidateRuntimeSchedule() {
     ++m->runtimeScheduleRevision;
     m->runtimeOrder.reset();
+    m->frameOrder.reset();
 }
 
 void ScriptSystem::SynchronizeRuntime() {
@@ -251,7 +252,7 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
                     if (m->world && m->world->UIIfLoaded())
                         m->world->UI().RemoveSlotOwner(object.id, slot.id);
                     JS_FreeValue(m->ctx, existing->second.value);
-                    m->instances.erase(existing);
+                    m->EraseSlot(existing);
                 }
                 Impl::Instance i;
                 i.generation = m->nextGeneration++;
@@ -265,7 +266,7 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
                 if (JS_IsException(ns)) {
                     m->Error(i, "module");
                     m->FinishJobs(i);
-                    m->instances.emplace(key, std::move(i));
+                    m->AddSlot(key, std::move(i));
                     continue;
                 }
                 auto schema = JS_GetPropertyStr(m->ctx, ns, "properties");
@@ -280,7 +281,7 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
                     JS_ThrowTypeError(m->ctx, "properties: %s", schemaError.c_str());
                     m->Error(i, "properties");
                     m->FinishJobs(i);
-                    m->instances.emplace(key, std::move(i));
+                    m->AddSlot(key, std::move(i));
                     continue;
                 }
                 for (const auto &field : fields)
@@ -344,7 +345,7 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
 #endif
                 }
                 m->FinishJobs(i);
-                m->instances.emplace(key, std::move(i));
+                m->AddSlot(key, std::move(i));
             }
     for (auto it = m->instances.begin(); it != m->instances.end();)
         if (!alive.count(it->first)) {
@@ -355,7 +356,7 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
             if (m->world && m->world->UIIfLoaded())
                 m->world->UI().RemoveSlotOwner(it->first.first, it->first.second);
             JS_FreeValue(m->ctx, it->second.value);
-            it = m->instances.erase(it);
+            it = m->EraseSlot(it);
         } else
             ++it;
 }
@@ -372,7 +373,7 @@ void ScriptSystem::RemoveEntities(const std::vector<SceneObjectId> &ids) {
             if (m->world && m->world->UIIfLoaded())
                 m->world->UI().RemoveSlotOwner(it->first.first, it->first.second);
             JS_FreeValue(m->ctx, it->second.value);
-            it = m->instances.erase(it);
+            it = m->EraseSlot(it);
         } else
             ++it;
     for (auto it = m->restored.begin(); it != m->restored.end();)
@@ -399,30 +400,7 @@ void ScriptSystem::Frame(const InputSystem *input, float dt) {
     m->input = input;
     m->delta = dt;
     m->fixed = false;
-    std::vector<std::pair<SceneObjectId, uint64_t>> order;
-    // Slot order follows authored vector order, not numeric slot identity.
-    if (m->world) {
-        const auto keys = m->RuntimeKeys();
-        order.reserve(keys->size());
-        for (auto key : *keys)
-            if (m->instances.count(key))
-                order.push_back(key);
-    } else {
-        order.reserve(m->instances.size());
-        for (const auto &entry : m->instances)
-            order.push_back(entry.first);
-    }
-    for (auto key : order) {
-        auto it = m->instances.find(key);
-        if (it == m->instances.end() || (m->world && !m->world->RuntimeDefinition(key.first)))
-            continue;
-        auto &i = it->second;
-        if (!i.started) {
-            i.started = true;
-            m->Callback(i, i.loaded ? "restore" : "start");
-        }
-        m->FrameCallback(i, "update");
-    }
+    m->VisitFrameSlots("update", [&](Impl::Instance &i) { m->Callback(i, "update"); }, true);
 }
 void ScriptSystem::Fixed(const InputSystem *input, float dt) {
     JUDAS_PROFILE_SCOPE("JavaScript fixedUpdate");
@@ -432,16 +410,7 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
     m->fixed = true;
     if (!m->world)
         return;
-    const auto keys = m->RuntimeKeys();
-    for (auto key : *keys) {
-        auto it = m->instances.find(key);
-        if (it == m->instances.end() || !m->world->RuntimeDefinition(key.first))
-            continue;
-        auto &i = it->second;
-        if (!i.started) {
-            i.started = true;
-            m->Callback(i, i.loaded ? "restore" : "start");
-        }
+    m->VisitFrameSlots("fixedUpdate", [&](Impl::Instance &i) {
 #ifndef JUDAS_COMPILED_OBJECTS
         if (i.native && !i.fault) {
             JUDAS_PROFILE_SCOPE("Native fixed instance");
@@ -478,8 +447,8 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
             }
         }
 #endif
-        m->FrameCallback(i, "fixedUpdate");
-    }
+        m->Callback(i, "fixedUpdate");
+    });
 }
 std::vector<ScriptStateRecord> ScriptSystem::Capture(bool required,
                                                      const std::vector<SceneObjectId> *only) const {
@@ -550,18 +519,9 @@ void ScriptSystem::UIFrame(const InputSystem *input, float dt) {
     m->delta = dt;
     m->fixed = false;
     m->inUI = true;
-    const auto keys = m->RuntimeKeys();
-    for (auto key : *keys) {
-        auto it = m->instances.find(key);
-        if (it == m->instances.end() || !m->world->RuntimeDefinition(key.first))
-            continue;
-        auto &i = it->second;
-        if (!i.started) {
-            i.started = true;
-            m->Callback(i, i.loaded ? "restore" : "start");
-        }
-        m->FrameCallback(i, "uiUpdate");
-    }
+    m->VisitFrameSlots("uiUpdate", [&](Impl::Instance &i) {
+        m->Callback(i, "uiUpdate");
+    });
     m->inUI = false;
 }
 void ScriptSystem::UIEvents(const InputSystem *input, float dt) {
@@ -805,18 +765,9 @@ void ScriptSystem::Presentation(const InputSystem *input, float dt, float alpha)
     m->fixed = false;
     m->presentationAlpha = std::clamp(alpha, 0.f, 1.f);
     m->inPresentation = true;
-    const auto keys = m->RuntimeKeys();
-    for (auto key : *keys) {
-        auto it = m->instances.find(key);
-        if (it == m->instances.end() || !m->world->RuntimeDefinition(key.first))
-            continue;
-        auto &instance = it->second;
-        if (!instance.started) {
-            instance.started = true;
-            m->Callback(instance, instance.loaded ? "restore" : "start");
-        }
-        m->FrameCallback(instance, "presentationUpdate", true);
-    }
+    m->VisitFrameSlots("presentationUpdate", [&](Impl::Instance &i) {
+        m->Callback(i, "presentationUpdate", true);
+    });
     m->inPresentation = false;
 }
 
