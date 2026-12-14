@@ -249,6 +249,14 @@ bool Context::setPrototype(const V &v,const V &proto) {
     return true;
 }
 
+bool Context::createDataProperty(const V &v,const std::string &key,V value) {
+    Change change;
+    change.key=key;
+    change.enumerable=change.configurable=change.writable=true;
+    change.value=std::move(value);
+    return applyChange(*this,v,change,Definition::Object);
+}
+
 std::optional<Property> Context::descriptor(const V &v,const std::string &key) {
     if (v.kind(Kind::Proxy)) {
         ProxyTrap trap(*this,v,"getOwnPropertyDescriptor");

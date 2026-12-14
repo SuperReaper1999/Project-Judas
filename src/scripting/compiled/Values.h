@@ -397,6 +397,7 @@ struct Context {
     Value klass(Code code, const Value &scope, const Value &base, const std::string &name,size_t arity);
     void define(const Value &obj, const std::string &key, Value value, char mode = 'v',
                 bool visible = true, bool restricted = false);
+    bool createDataProperty(const Value &obj,const std::string &key,Value value);
     // Named read sites retain an index only, never a property pointer,
     // value or object identity across user code, GC or script reload.
     std::array<uint16_t,512> fieldHints{};

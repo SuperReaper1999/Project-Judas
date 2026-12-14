@@ -165,8 +165,7 @@ V revive(Context &c,const V &holder,const std::string &key,const V &fn,
             const auto name=array?std::to_string(i):keys[i];
             auto next=revive(c,value,name,fn,input,record?record->child(name,i):nullptr,depth+1);
             if (next.none()) c.erase({value,V(name)},false);
-            else if (array) c.set(value,name,next,value);
-            else c.define(value,name,next);
+            else c.createDataProperty(value,name,std::move(next));
         }
     }
     auto context=c.make();

@@ -98,6 +98,26 @@ export function reviverChanges() {
     return [updated,log];
 }
 
+export function reviverPropertyReplacement() {
+    const log=[];
+    const array=JSON.parse('[1,2]',function(key,value) {
+        if (key==='0') Object.defineProperty(this,'1',{
+            configurable:true, enumerable:true,
+            get(){log.push('get');return 7;},
+            set(next){log.push('set:'+next);}
+        });
+        return key==='1'?value+2:value;
+    });
+    let object;
+    try {
+        object=JSON.parse('{"a":1,"b":2}',function(key,value) {
+            if (key==='a') Object.defineProperty(this,'b',{configurable:false,writable:false});
+            return typeof value==='number'?value+2:value;
+        });
+    } catch(e) {object=e.name;}
+    return [array,Object.getOwnPropertyDescriptor(array,'1'),log,object];
+}
+
 export function repeatedKeys() {
     const log=[];
     for (const count of [2,8,9,12]) {
