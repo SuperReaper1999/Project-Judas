@@ -116,6 +116,9 @@ python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Te
 * Continue language comparisons and real-project checks. Qualify Android
   and browser builds, save exchange and scene transitions before removing
   QuickJS from shipping tools and moving comparison tests off it.
+* The [Android ARM64 link check](../../tests/android_native_smoke/README.md)
+  and [freestanding Wasm comparison](../../tests/native_wasm/README.md)
+  are opt-in compiler tests. The normal APK and browser exports still use QuickJS.
 * **Multicore scripting** has an opt-in [headless kernel prototype](native-worker-kernel.md).
   Gameplay integration is planned. Start with independent batches of
   pure script calculations over immutable inputs using the existing

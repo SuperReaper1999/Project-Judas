@@ -15,6 +15,7 @@ const [input, output] = process.argv.slice(2);
 if (!input || !output) throw Error('usage: node scripts/compile_judasjs.mjs input.js output.cpp');
 const ts = loadTypeScript();
 const K = ts.SyntaxKind;
+const wasmSmoke = process.argv[4] === '--wasm-i32-smoke-body';
 const workerMode = process.argv[4] === '--worker-kernel';
 const batch = process.argv[4] === '--coverage-batch';
 const coverage = batch || process.argv[4] === '--coverage';
@@ -28,7 +29,7 @@ class Unsupported extends Error {
     constructor(reason) {
         const unit = location.getSourceFile();
         const {line, character} = unit.getLineAndCharacterOfPosition(location.getStart(unit));
-        super(exclusive || projectMode || workerMode ? `${unit.fileName}:${line + 1}:${character + 1}: native-only: ${reason}` : reason);
+        super(exclusive || projectMode || workerMode || wasmSmoke ? `${unit.fileName}:${line + 1}:${character + 1}: native-only: ${reason}` : reason);
     }
 }
 function requireForm(ok, reason) {
@@ -1188,10 +1189,11 @@ function bodyEndsWithReturn(body) {
 // Standalone validation only: exercise the same restricted numeric body
 // lowering used by native kernels, without the QuickJS bridge. This is not
 // a project exporter or a second script backend.
-if (process.argv[4] === '--wasm-i32-smoke-body') {
+if (wasmSmoke) {
     const [fn] = file.statements;
+    location = fn || file;
     requireForm(!file.parseDiagnostics.length && file.statements.length === 1 &&
-        ts.isFunctionDeclaration(fn) && fn.parameters.length === 2 &&
+        ts.isFunctionDeclaration(fn) && fn.body && !fn.modifiers && fn.parameters.length === 2 &&
         /(?:^|\n)[ \t]*\/\/ @judas-native i32\s*$/.test(text.slice(fn.getFullStart(),fn.getStart(file))),
         'expected one annotated i32 function with two buffers');
     function hasLoop(node) {

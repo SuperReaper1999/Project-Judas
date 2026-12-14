@@ -38,3 +38,11 @@ include(cmake/JudasReferenceVM.cmake)
 include(cmake/JudasCompiledValues.cmake)
 set(JUDAS_ENABLE_VALIDATION ON)
 include(cmake/tests/CompiledRuntime.cmake)
+
+# Exercise the NDK decimal path against the same reference suite on a host.
+# Keep the switch confined to the comparison build and these two sources.
+option(JUDAS_CHECK_ANDROID_DECIMAL "Check the Android decimal fallback on Linux" OFF)
+if(JUDAS_CHECK_ANDROID_DECIMAL)
+    set_property(SOURCE src/scripting/compiled/Numbers.cpp src/scripting/compiled/Values.cpp
+        APPEND PROPERTY COMPILE_DEFINITIONS JUDAS_TEST_ANDROID_DECIMAL=1)
+endif()

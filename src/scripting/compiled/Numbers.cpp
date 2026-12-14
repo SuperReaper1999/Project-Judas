@@ -82,7 +82,7 @@ double decimal(const std::string &s,bool whole) {
     }
     if (whole&&i!=s.size()) return notNumber;
     double n=0;
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(JUDAS_TEST_ANDROID_DECIMAL)
     // NDK libc++ lacks floating-point from_chars. Bionic only supports
     // a C numeric locale. Parse only the decimal token validated above.
     const std::string token=s.substr(start,i-start);

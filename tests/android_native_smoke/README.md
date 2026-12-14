@@ -43,3 +43,20 @@ Expected output is
 `Android native JudasJS smoke: [17,"é",true,15,true,true]`. The results check a
 typed-array update, ICU normalisation and Unicode regexp, and decimal/scientific
 conversion including overflow and underflow.
+
+For a host comparison without a phone, use the Linux
+[standalone comparison build](../../docs/judasjs/compiled-projects.md).
+With `loop` pointing at that configured directory, run the following under
+a C numeric locale. This exercises the two decimal conversion paths and
+the fixture with the host compiler. It cannot verify the Android ABI or
+the target C library.
+
+```sh
+python3 tools/workspace_storage.py run -- cmake -S . -B "$loop" -DJUDAS_CHECK_ANDROID_DECIMAL=ON
+python3 tools/workspace_storage.py run -- cmake --build "$loop" --target judas_compiled_check -j2
+python3 tools/workspace_storage.py run -- "$loop/judas_compiled_check"
+python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs "$loop/judas_compiled_check" --replay tests/android_native_smoke/Smoke.js
+```
+
+Restore the normal host parser by reconfiguring with
+`-DJUDAS_CHECK_ANDROID_DECIMAL=OFF` and rebuilding the checker.
