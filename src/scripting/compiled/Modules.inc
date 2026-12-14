@@ -14,6 +14,11 @@ bool CompiledSources(const AssetDatabase &database, std::string &error) const {
     size_t count=0;
     for (const auto &[id,record] : database.Records()) {
         if (record.type != AssetType::Script) continue;
+        // SetEffectiveRecords validates that replacement aliases share
+        // owner, file and type. Compile and count the namespace only once.
+        if (record.readOnly && !record.owner.empty() && !database.ModCatalog().empty() &&
+            database.FindByRelativePath(record.relativePath) != &record)
+            continue;
         ++count;
         const auto *entry=CompiledModule(record.relativePath);
         if (!entry || entry->id != id || record.missing) {

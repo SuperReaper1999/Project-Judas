@@ -89,7 +89,9 @@ void References(const Scene& scene, const AssetDatabase& assets, const ProjectCl
     Scene resolved; std::string error;
     Require(ResolvePrefabs(scene, &assets, resolved, error), "Prefab resolution: " + error);
     Require(ValidateSceneClassification(resolved,categories,error),"Classification: "+error);
-    std::string scripts;Require(ScriptSystem::SourceFingerprint(assets,resolved,scripts,error),"Scripts: "+error);
+    std::string scripts;
+    if (!ScriptSystem::SourceFingerprint(assets, resolved, scripts, error))
+        throw std::runtime_error("Scripts: " + error);
     // Overrides/source content must be validated too, not just placeholders.
     Scene flattened;Require(FlattenHierarchy(resolved,flattened,error),error);
     for (const auto& object : flattened.Objects()) {

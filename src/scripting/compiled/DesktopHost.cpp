@@ -88,6 +88,11 @@ Json Snapshot(const AssetDatabase &assets) {
     for (const auto &[id, record] : assets.Records()) {
         if (record.type != AssetType::Script)
             continue;
+        // SetEffectiveRecords validates that replacement aliases share
+        // owner, file and type. Compile and count the namespace only once.
+        if (record.readOnly && !record.owner.empty() && !assets.ModCatalog().empty() &&
+            assets.FindByRelativePath(record.relativePath) != &record)
+            continue;
         const auto path = fs::absolute(record.path);
         if (record.missing || !IsValidAssetId(id) || !fs::is_regular_file(path) || fs::canonical(path) != path ||
             fs::file_size(path) > 1024 * 1024)
