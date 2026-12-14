@@ -73,6 +73,7 @@ class AndroidIdentityTests(unittest.TestCase):
             self.assertIn("desktop='Alpha', Android='Experimental'", error.getvalue())
             self.assertEqual(run.call_count, 1)
             self.assertNotIn('--build', run.call_args.args[0])
+            self.assertIn('-DJUDAS_ANDROID_NATIVE_UNIT:FILEPATH=', run.call_args.args[0])
             self.assertFalse((root / 'game.apk').exists())
 
     def test_source_archive_contract(self):
@@ -88,6 +89,25 @@ class AndroidIdentityTests(unittest.TestCase):
         self.assertEqual(default.channel, 'Experimental')
         self.assertEqual(alpha.channel, 'Alpha')
         self.assertEqual(alpha.cache.parts[-1], 'Alpha')
+
+    def test_native_scripts_use_staged_content_and_fail_closed(self):
+        args = ['game.judasproj', '--output', 'game.apk']
+        self.assertFalse(parse_args(args)[0].native_js)
+        options, _ = parse_args(args + ['--native-js'])
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp)
+            package = cache / 'android-content'
+            with patch.object(build_android, 'run') as run:
+                unit = build_android.prepare_native_scripts(options, cache, package)
+                export, emit = [call.args[0] for call in run.call_args_list]
+                self.assertEqual(export, [options.exporter.resolve(), '--native',
+                                          options.project.resolve(), package])
+                self.assertEqual(emit[2:], [package / 'game.judasproj', unit,
+                                            options.exporter.resolve()])
+                run.side_effect = [None, RuntimeError('unsupported script')]
+                with self.assertRaisesRegex(RuntimeError, 'unsupported script'):
+                    build_android.prepare_native_scripts(options, cache, package)
+
 
 if __name__ == '__main__':
     unittest.main()
