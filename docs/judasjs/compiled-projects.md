@@ -603,6 +603,30 @@ python3 tools/workspace_storage.py run -- python3 scripts/compiled_standard_libr
   "$b/judas_compiled_check" --require-synchronous --report "$b/standard-library.json"
 ```
 
+For repeated language edits, keep the native editor build unchanged and
+configure a separate, headless comparison directory once. Set
+`desktop_build` to an existing Linux Judas build with its pinned ICU
+installed. The checker reuses that installation read-only, compiles the
+bundled QuickJS reference from the current checkout and needs no graphics
+dependencies. QuickJS is linked into the checker only.
+
+```sh
+loop=.cache/judas-language-loop
+python3 tools/workspace_storage.py run -- cmake -S . -B "$loop" -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DJUDAS_COMPILED_CHECK_ONLY=ON \
+  -DJUDAS_COMPILED_CHECK_ICU_PREFIX="$desktop_build/unicode/icu"
+
+# Repeat after editing the compiler, runtime or fixtures.
+python3 tools/workspace_storage.py run -- cmake --build "$loop" --target judas_compiled_check -j2
+python3 tools/workspace_storage.py run -- "$loop/judas_compiled_check"
+```
+
+For a single reproducer exporting `run()`, use
+`node scripts/compiled_differential.mjs "$loop/judas_compiled_check" --replay repro.js`
+under the same storage guard. This avoids regenerating the full fixture set.
+Reserve editor and bundled-player runs for integration and the final
+checkpoint; this loop cannot validate their behaviour or links.
+
 The differential harness drains queued work before each example's result
 is serialized. The exported player also checks constructor jobs, a promise
 settled on a later tick and clean scene reload. Use `--module jobs --module async`
