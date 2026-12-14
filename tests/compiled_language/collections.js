@@ -78,3 +78,55 @@ export function setLikeProtocol() {
     return [subset,disjoint,supersets,sym,intersection,steps,
         errors.map(x=>{try {a.union(x);} catch(e) {return e.name;}})];
 }
+
+export function wideCollections() {
+    const object={}, symbol=Symbol('key');
+    const special=[undefined,null,NaN,-0,Infinity,'0',true,false,1n,'',symbol,Symbol('key'),object,{}];
+    const keys=special.concat(Array.from({length:140},(_,i)=>i%2?'group '+i:i+1));
+    const map=new Map(), set=new Set();
+    keys.forEach((key,i)=>{map.set(key,i);set.add(key);});
+    map.set(NaN,900); map.set(0,901); map.set(symbol,902); map.set(object,903);
+    const describe=x=>typeof x==='object'&&x!==null||typeof x==='symbol'?['index',keys.indexOf(x)]:
+        [typeof x,String(x),Object.is(x,-0)];
+    const lookups=keys.map(k=>[map.get(k),set.has(k),map.has(k)]);
+    const order=[...map.keys()].map(describe);
+    for (const k of keys.slice(9,112)) {map.delete(k);set.delete(k);}
+    for (const k of keys.slice(45,90)) {map.set(k,-1);set.add(k);}
+    const each=[];
+    map.forEach((value,key)=>each.push([value,describe(key)]));
+    return [lookups,order,map.size,set.size,each,Array.from(set,describe),
+        map.has({}),set.has(Symbol('key')),map.has(1n),map.get(0),map.get(-0)];
+}
+
+export function collectionCursors() {
+    const ids=Array.from({length:96},(_,i)=>i);
+    const map=new Map(ids.map(i=>[i,i+100]));
+    const set=new Set(ids);
+    const readers=[map.keys(),map.values(),map.entries(),set.values(),set.entries()];
+    const walk=n=>readers.map((it,j)=>Array.from({length:n+j},()=>it.next().value));
+    const before=walk(11);
+    for (let i=0;i<80;i++) {map.delete(i);set.delete(i);}
+    for (let i=100;i<118;i++) {map.set(i,i+100);set.add(i);}
+    const between=walk(4);
+    map.clear(); set.clear();
+    for (const i of [3,1,2]) {map.set(i,i+300);set.add(i);}
+    const end=readers.map(it=>[...it]);
+    map.set(17,42);set.add(42);
+    return [before,between,end,readers.map(it=>it.next().done)];
+}
+
+export function collectionReentry() {
+    const ids=Array.from({length:128},(_,i)=>i);
+    const parts=new Map(ids.map(i=>[i,2*i]));
+    const result=parts.getOrInsertComputed(202,k=>{
+        for(let i=0;i<115;i++)parts.delete(i);
+        parts.set(k,'draft');
+        for(let i=300;i<372;i++)parts.set(i,-i);
+        return 'ready';
+    });
+    const left=new Set(ids),right=new Set(ids.slice(100).concat([200,500,1000]));
+    for(let i=1;i<60;i+=3)left.delete(i);
+    return [result,parts.size,parts.get(202),[...parts.values()],
+        [...left.intersection(right)],[...left.union(right)],[...left.symmetricDifference(right)],
+        [...left.difference(right)],[...Map.groupBy(ids.concat(ids),x=>x).values()].map(xs=>xs.length)];
+}

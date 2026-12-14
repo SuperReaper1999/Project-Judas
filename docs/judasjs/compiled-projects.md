@@ -257,8 +257,11 @@ Comparator call order can differ between runtimes. Avoid side effects in
 the comparator. During writeback, `sort` skips defined entries that stayed
 at their original positions.
 
-Map and Set
-iterators and `forEach` track changes made while walking the collection.
+Map and Set iterators and `forEach` track changes made while walking the
+collection. Larger collections index key positions separately from their
+insertion order. Deleting a key and inserting it again moves it to the end.
+An active iterator keeps its place when deleted entries are compacted.
+Once the iterator is exhausted, later insertions do not restart it.
 The collection constructors respect inherited initializers. Maps support
 `getOrInsert` and `getOrInsertComputed`. Set operations such as `union` and
 `intersection` accept set-like operands with `size`, `has` and `keys`.

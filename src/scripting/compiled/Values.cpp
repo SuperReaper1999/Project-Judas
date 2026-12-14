@@ -577,7 +577,7 @@ V Context::readNamed(const V &receiver,std::string_view key,unsigned site,bool s
         for (;p;p=p->prototype.ptr.get()) {
             if (p->kind==Kind::Array) {
                 if (key=="length") return V(double(p->items.size()));
-            } else if (p->kind!=Kind::Plain) break;
+            } else if (p->kind!=Kind::Plain&&p->kind!=Kind::Map&&p->kind!=Kind::Set) break;
             if (auto *field=namedField(*this,*p,key,site)) {
                 if (!field->accessor||!callable(field->getter)) return field->value;
                 auto *getter=field->getter.ptr.get();

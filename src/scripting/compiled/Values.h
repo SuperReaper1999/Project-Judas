@@ -112,6 +112,11 @@ struct WeakEntry {
     size_t symbol=none;
     Value value;
 };
+struct CollectionState {
+    std::vector<WeakObject> cursors;
+    std::vector<uint32_t> table;
+    size_t holes=0;
+};
 struct FunctionSource {
     std::string_view text;
     const char *file;
@@ -138,7 +143,11 @@ public:
     List items;
     // Live collection iterators adjust their cursor on deletion. Weak
     // references avoid retaining expired loops on long-lived maps.
-    std::vector<WeakObject> cursors;
+    std::unique_ptr<CollectionState> collection;
+    CollectionState &trackCollection() {
+        if (!collection) collection=std::make_unique<CollectionState>();
+        return *collection;
+    }
     std::unique_ptr<std::vector<WeakEntry>> weak;
     void removed(size_t index,bool all=false);
     // Views keep their buffer alive and share backing bytes with subarray().
@@ -424,8 +433,9 @@ struct Context {
             auto &cursor=*current.ptr;
             if (cursor.backing.kind(Kind::Map)&&cursor.name=="values") {
                 const auto &items=cursor.backing.ptr->items;
-                if (cursor.offset<items.size()/2) {
+                while (cursor.offset<items.size()/2) {
                     const auto i=cursor.offset++;
+                    if (items[2*i].type==Tag::Hole) continue;
                     value=items[2*i+1];
                     return true;
                 }

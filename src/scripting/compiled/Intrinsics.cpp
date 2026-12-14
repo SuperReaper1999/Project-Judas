@@ -169,6 +169,10 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         }
         return textMethod(name,self,a);
     }
+    if (!name.empty()&&(name.front()=='M'||name.front()=='S')&&
+        (name=="Map"||name=="Set"||name.rfind("Map.",0)==0||name.rfind("Set.",0)==0))
+        return collectionMethod(*this,name,self,a);
+    if (name=="Object.groupBy"||name=="collection.species") return collectionMethod(*this,name,self,a);
     if (name=="atob"||name=="btoa"||name.rfind("bytes.",0)==0) return binaryText(*this,name,self,a);
     if (name.rfind("Math.",0)==0) {
         if (name=="Math.sumPrecise") return preciseSum(*this,arg(a,0));
@@ -240,8 +244,6 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
             result.ptr->prototype=self.ptr->prototype;
         return result;
     }
-    if (name=="Map"||name=="Set"||name.rfind("Map.",0)==0||name.rfind("Set.",0)==0||
-        name=="Object.groupBy"||name=="collection.species") return collectionMethod(*this,name,self,a);
     if (name.rfind("error.",0)==0||name.rfind("Error.",0)==0||name.rfind("site.",0)==0||
         oneOf(name,{"TypeError","Error","RangeError","ReferenceError","SyntaxError","EvalError",
                     "URIError","InternalError","AggregateError","SuppressedError"})) return errorMethod(*this,name,self,a);

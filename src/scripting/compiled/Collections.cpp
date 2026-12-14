@@ -1,4 +1,5 @@
 #include "Collections.h"
+#include <limits>
 
 namespace JudasCompiled {
 namespace {
@@ -9,37 +10,128 @@ V normalize(V key) {
     return key;
 }
 
-// The ordered sequence is the iterator's source of truth. Never retain an
-// element address across a callback, which may delete keys or grow the map.
+// Values remain in insertion order. The optional table stores only
+// offsets, never an owning copy of a key or a pointer into a vector.
 struct Collection {
+    static constexpr size_t threshold=16;
     V object;
     bool map;
     size_t stride;
     List &items;
     explicit Collection(const V &self):object(self),map(self.kind(Kind::Map)),
         stride(map?2:1),items(self.ptr->items) {}
-    size_t size() const { return items.size()/stride; }
+    size_t physical() const { return items.size()/stride; }
+    size_t size() const {
+        auto *state=object.ptr->collection.get();
+        return physical()-(state?state->holes:0);
+    }
+    static bool equalKey(const V &a,const V &b) {
+        return same(a,b)||(a.type==Tag::Number&&b.type==Tag::Number&&
+                std::isnan(a.number)&&std::isnan(b.number));
+    }
+    static size_t hash(const V &key) {
+        if (key.type==Tag::String||key.type==Tag::Integer) return std::hash<std::string_view>{}(key.text());
+        if (key.ptr) return std::hash<Object *>{}(key.ptr.get())/alignof(Object);
+        // SameValueZero gives both zeros one key, and all NaNs one key.
+        if (key.none()) return 0;
+        auto n=std::isnan(key.number)?std::numeric_limits<double>::quiet_NaN():key.number;
+        return std::hash<double>{}(n)^size_t(key.type);
+    }
+    void index(size_t at) {
+        auto &table=object.ptr->collection->table;
+        auto mask=table.size()-1;
+        auto pos=hash(items[at])&mask;
+        while (table[pos]) pos=(pos+1)&mask;
+        table[pos]=uint32_t(at+1);
+    }
+    void rebuild() {
+        auto &table=object.ptr->trackCollection().table;
+        if (physical()<threshold) {
+            table.clear();
+            return;
+        }
+        size_t capacity=2*threshold;
+        while (capacity<2*physical()) capacity*=2;
+        table.assign(capacity,0);
+        for (size_t i=0;i<items.size();i+=stride)
+            if (items[i].type!=Tag::Hole) index(i);
+    }
     size_t find(const V &key) const {
-        for (size_t i=0;i<items.size();i+=stride) {
-            const auto &k=items[i];
-            if (same(k,key)||(k.type==Tag::Number&&key.type==Tag::Number&&
-                std::isnan(k.number)&&std::isnan(key.number))) return i;
+        const auto *state=object.ptr->collection.get();
+        if (state&&!state->table.empty()) {
+            const auto &table=state->table;
+            const auto mask=table.size()-1;
+            auto pos=hash(key)&mask;
+            while (table[pos]) {
+                size_t at=table[pos]-1;
+                if (items[at].type!=Tag::Hole&&equalKey(items[at],key)) return at;
+                pos=(pos+1)&mask;
+            }
+        } else {
+            for (size_t i=0;i<items.size();i+=stride) if (equalKey(items[i],key)) return i;
         }
         return items.size();
     }
     bool contains(const V &key) const { return find(key)<items.size(); }
+    void compact() {
+        auto &state=*object.ptr->collection;
+        // Reuse the old table for a prefix count. A live iterator must
+        // resume at the same logical position even after many deletions.
+        size_t keep=0;
+        for (size_t i=0;i<physical();++i) {
+            state.table[i]=uint32_t(keep);
+            if (items[i*stride].type==Tag::Hole) continue;
+            if (keep!=i) for (size_t j=0;j<stride;++j)
+                items[keep*stride+j]=std::move(items[i*stride+j]);
+            ++keep;
+        }
+        state.table[physical()]=uint32_t(keep);
+        for (const auto &weak:state.cursors) {
+            auto cursor=weak.lock();
+            if (cursor&&cursor->backing.ptr==object.ptr) cursor->offset=state.table[cursor->offset];
+        }
+        items.resize(keep*stride);
+        state.holes=0;
+        rebuild();
+    }
     void store(size_t at,V key,V value={}) {
         if (at==items.size()) {
-            if (items.size()+stride>Context::maxArray) throw Limit("collection size limit");
-            items.push_back(normalize(std::move(key)));
+            if (items.size()+stride>Context::maxArray) {
+                if (size()*stride==items.size()) throw Limit("collection size limit");
+                compact();
+                at=items.size();
+            }
+            items.push_back(normalize(canonical(std::move(key))));
             if (map) items.push_back(std::move(value));
+            if (physical()>=threshold) {
+                const auto *state=object.ptr->collection.get();
+                if (!state||state->table.size()<2*physical()) rebuild();
+                else index(at);
+            }
         } else if (map) items[at+1]=std::move(value);
     }
     bool erase(size_t at) {
         if (at==items.size()) return false;
-        object.ptr->removed(at/stride);
-        items.erase(items.begin()+at,items.begin()+at+stride);
+        auto *state=object.ptr->collection.get();
+        if (state&&!state->table.empty()) {
+            // Preserve probe chains, but release both references now.
+            // A subsequent insertion of this key appends a new entry.
+            items[at]=hole;
+            if (map) items[at+1]={};
+            if (++state->holes*3>=physical()) compact();
+        } else {
+            object.ptr->removed(at/stride);
+            items.erase(items.begin()+at,items.begin()+at+stride);
+        }
         return true;
+    }
+    void clear() {
+        object.ptr->removed(0,true);
+        if (auto *state=object.ptr->collection.get()) {
+            state->table.clear();
+            state->holes=0;
+        }
+        items.clear();
     }
 };
 
@@ -81,7 +173,7 @@ V groupBy(Context &c,bool map,const V &input,const V &fn) {
 
 // The right operand is a set-like record. Read size, has and keys once, in
 // that order. Smaller operands govern intersection order and early exits.
-V combine(Context &c,const std::string &op,const V &self,const V &other) {
+V combine(Context &c,std::string_view op,const V &self,const V &other) {
     if (!other.ptr) fail("expected a set-like object");
     auto count=c.primitive(c.get({other,V("size")})).num();
     if (std::isnan(count)) fail("invalid set-like size");
@@ -98,7 +190,12 @@ V combine(Context &c,const std::string &op,const V &self,const V &other) {
     const bool visitLeft=subset||((disjoint||op=="intersection"||op=="difference")&&size<=count);
     const bool predicate=subset||superset||disjoint;
     auto result=predicate?V{}:c.create({{c.builtin("Set"),{}},{}});
-    if (!predicate&&!visitLeft&&op!="intersection") result.ptr->items=left.items;
+    if (!predicate&&!visitLeft&&op!="intersection") {
+        auto &keys=result.ptr->items;
+        keys.reserve(left.size());
+        for (const auto &entry:left.items) if (entry.type!=Tag::Hole) keys.push_back(entry);
+        if (keys.size()>=Collection::threshold) Collection(result).rebuild();
+    }
     auto cursor=visitLeft?c.iterator(self,"values"):c.externalIterator(other,keys);
     IteratorScope close{c,cursor};
     V key;
@@ -174,17 +271,17 @@ V collectionMethod(Context &c,const std::string &name,const V &self,const List &
                 c.step();
                 if (map) {
                     if (!item.ptr) fail("expected an entry object");
-                    c.invoke(add,self,{c.get({item,V("0")}),c.get({item,V("1")})});
+                    c.invoke(add,self,{c.get({item,V(0.)}),c.get({item,V(1.)})});
                 } else c.invoke(add,self,{item});
             }
         }
         return self;
     }
     if (!self.kind(kind)) fail("invalid collection receiver");
-    const auto op=name.substr(4);
+    const auto op=std::string_view(name).substr(4);
     Collection data(self);
     if (op=="size") return V(double(data.size()));
-    if (op=="keys"||op=="values"||op=="entries") return c.iterator(self,op);
+    if (op=="keys"||op=="values"||op=="entries") return c.iterator(self,std::string(op));
     if (op=="forEach") {
         if (!callable(first)) fail("expected a collection callback");
         auto cursor=c.iterator(self,"entries");
@@ -196,8 +293,7 @@ V collectionMethod(Context &c,const std::string &name,const V &self,const List &
         return {};
     }
     if (op=="clear") {
-        self.ptr->removed(0,true);
-        data.items.clear();
+        data.clear();
         return {};
     }
     if (!map&&op!="add"&&op!="has"&&op!="delete") return combine(c,op,self,first);

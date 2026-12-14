@@ -8,6 +8,8 @@
 namespace JudasCompiled {
 using V = Value;
 void Object::removed(size_t index,bool all) {
+    if (!collection) return;
+    auto &cursors=collection->cursors;
     cursors.erase(std::remove_if(cursors.begin(),cursors.end(),[&](const auto &w){
         auto cursor=w.lock();
         if (!cursor || cursor->backing.ptr.get()!=this) return true;
@@ -33,8 +35,9 @@ V Context::iterator(const V &v, const std::string &mode) {
     it.ptr->prototype=cursorPrototype(*this,tag);
     it.ptr->builtin=std::string("cursor.")+tag+".next";
     if (v.kind(Kind::Map) || v.kind(Kind::Set)) {
-        if (v.ptr->cursors.size()>=64) v.ptr->removed(maxArray);
-        v.ptr->cursors.emplace_back(it.ptr);
+        auto &cursors=v.ptr->trackCollection().cursors;
+        if (cursors.size()>=64) v.ptr->removed(maxArray);
+        cursors.emplace_back(it.ptr);
     }
     it.ptr->name=mode.empty()?(v.kind(Kind::Map)?"entries":"values"):mode;
     return it;
@@ -139,8 +142,9 @@ bool Context::advanceGeneric(const V &it, V &value,bool retainOnError) {
         const bool map=input.kind(Kind::Map), set=input.kind(Kind::Set), typed=input.kind(Kind::Typed);
         if (typed&&input.ptr->invalidView()) fail("typed array changed during iteration");
         const size_t size=typed?input.ptr->viewLength():items.size()/(map?2:1);
-        if (obj.offset<size) {
+        while (obj.offset<size) {
             const auto i=obj.offset++;
+            if ((map||set)&&items[map?2*i:i].type==Tag::Hole) continue;
             auto key=map?items[2*i]:set?items[i]:V(double(i));
             if (obj.name=="keys") { value=key; return true; }
             auto x=map?items[2*i+1]:typed?input.ptr->read(i):
