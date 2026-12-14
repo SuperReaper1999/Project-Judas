@@ -75,3 +75,19 @@ export function formatNumbers() {
         (250).toString(16),(-33).toString(2), (42.5).toString(2), 1295..toString(36),
         0xff000000.toString(16), errors];
 }
+
+export function decimalIdentifiers() {
+    const lower=Number.MIN_SAFE_INTEGER,upper=Number.MAX_SAFE_INTEGER;
+    const values=[-0,-1,0,18,8001,999999,1000000,1000000.5,-2147483648,4294967296,
+        lower-3,lower-1,lower,lower+1,upper-1,upper,upper+1,upper+3,1e20,1e21];
+    const names=values.map(x=>[String(x),x.toString(),x.toExponential(),
+        new String(x).valueOf(),Object.keys({[x]:x})[0]]);
+    const seen=[];
+    const obj={[Symbol.toPrimitive](hint) {seen.push(hint);return 8001;}};
+    const raw='text\u0000\ud800';
+    const symbol=Symbol('id');
+    let error;
+    try {new String(symbol);} catch(e) {error=e.name;}
+    return [names,String(raw),new String(raw).valueOf(),String(obj),Number(obj),Boolean(obj),
+        new Number(obj).valueOf(),seen,Number(321n),String(symbol),error,String(),Number(),Boolean()];
+}

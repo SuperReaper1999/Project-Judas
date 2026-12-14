@@ -33,6 +33,10 @@ std::string numberText(double n,bool scientific) {
     if (n == 0) return scientific?"0e+0":"0";
     if (std::isnan(n)) return "NaN";
     if (!std::isfinite(n)) return n < 0 ? "-Infinity" : "Infinity";
+    // Safe integers have an exact decimal spelling without an exponent.
+    // Keep fractional, scientific and rounded large values on the general path.
+    if (!scientific && std::abs(n)<0x1p53 && std::trunc(n)==n)
+        return std::to_string(static_cast<int64_t>(n));
     char buf[128];
     const auto style=scientific?std::chars_format::scientific:std::chars_format::general;
     auto end = std::to_chars(buf,buf+sizeof(buf),n,style).ptr;

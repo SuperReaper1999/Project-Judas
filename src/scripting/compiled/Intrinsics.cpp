@@ -169,6 +169,21 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         }
         return textMethod(name,self,a);
     }
+    if (name=="String"||name=="Boolean"||name=="Number") {
+        // A conversion only inspects the first argument. Reuse an immutable
+        // string when possible and retain normal constructor boxing below.
+        const auto first=arg(a,0);
+        V value;
+        if (name=="String") {
+            if (first.type==Tag::Symbol&&newTarget().none())
+                return symbolMethod("symbol.toString",first,{});
+            value=first.type==Tag::String?first:V(a.empty()?"":textOf(first));
+        } else if (name=="Number") {
+            auto number=primitive(first);
+            value=V(a.empty()?0.:number.type==Tag::Integer?parseNumber(number.text()):number.num());
+        } else value=V(first.truth());
+        return newTarget().none()?value:box(value,self);
+    }
     if (!name.empty()&&(name.front()=='M'||name.front()=='S')&&
         (name=="Map"||name=="Set"||name.rfind("Map.",0)==0||name.rfind("Set.",0)==0))
         return collectionMethod(*this,name,self,a);
@@ -204,18 +219,6 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     const auto first=arg(a,0), second=arg(a,1), third=arg(a,2);
     if (name=="Symbol"||name.rfind("Symbol.",0)==0||name.rfind("symbol.",0)==0)
         return symbolMethod(name,self.unbox(),a);
-    if (name=="String"||name=="Boolean"||name=="Number") {
-        V value;
-        if (name=="String") {
-            if (first.type==Tag::Symbol&&newTarget().none())
-                return symbolMethod("symbol.toString",first,{});
-            value=V(a.empty()?"":textOf(first));
-        } else if (name=="Number") {
-            auto number=primitive(first);
-            value=V(a.empty()?0.:number.type==Tag::Integer?parseNumber(number.text()):number.num());
-        } else value=V(first.truth());
-        return newTarget().none()?value:box(value,self);
-    }
     if (name=="Object") {
         if (!newTarget().none()&&!same(newTarget(),globalValue("Object"))) return self;
         return box(first);
