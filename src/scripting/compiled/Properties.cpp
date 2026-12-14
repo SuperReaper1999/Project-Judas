@@ -100,10 +100,11 @@ bool compatible(const std::optional<Property> &previous,bool open,const Change &
     Property ignored;
     return mergeChange(previous,d,ignored);
 }
-bool applyChange(Context &c,const V &v,const Change &d) {
+enum class Definition { Object, Reflect, Receiver };
+bool applyChange(Context &c,const V &v,const Change &d,Definition mode) {
     if (v.kind(Kind::Proxy)) {
         ProxyTrap trap(c,v,"defineProperty");
-        if (!trap) return applyChange(c,trap.target,d);
+        if (!trap) return applyChange(c,trap.target,d,mode);
         if (!trap.call({trap.target,c.propertyKey(d.key),asDescriptor(c,d)}).truth()) return false;
         auto previous=c.descriptor(trap.target,d.key);
         if (!compatible(previous,c.extensible(trap.target),d)) fail("incompatible proxy definition");
@@ -117,11 +118,24 @@ bool applyChange(Context &c,const V &v,const Change &d) {
     if (v.kind(Kind::Typed)) {
         if (auto i=typedIndexOf(d.key)) {
             if (*i>=o.viewLength()||field.accessor||!field.visible||!field.configurable||!field.writable) return false;
-            if (d.value) {
-                if (o.backing.ptr->immutable) return false;
-                o.write(*i,c.primitive(*d.value));
+            if (!d.value) return true;
+            // Only Reflect.defineProperty converts an element conversion
+            // exception to false. Descriptor getters and proxy traps have
+            // already run, and execution limits must still escape.
+            try {
+                auto value=c.primitive(*d.value);
+                if (o.backing.ptr->immutable) {
+                    o.discardElement(value);
+                    return mode==Definition::Object;
+                }
+                o.write(*i,value);
+            } catch (const Fault &) {
+                if (mode==Definition::Reflect) return false;
+                throw;
             }
-            return true;
+            // Conversion can invalidate a fixed view or detach the buffer.
+            // A shorter length-tracking view can still be valid.
+            return mode!=Definition::Object||!o.invalidView();
         }
     }
     if (v.kind(Kind::Array)) {
@@ -179,7 +193,7 @@ void defineMany(Context &c,const V &v,const V &descriptors) {
     // leaves successful earlier changes in place.
     for (const auto &k:c.keys(descriptors,true,true)) {
         auto change=readChange(c,k,c.get({descriptors,V(k)}));
-        if (!applyChange(c,v,change)) fail("cannot define property "+k);
+        if (!applyChange(c,v,change,Definition::Object)) fail("cannot define property "+k);
     }
 }
 std::string tag(const V &v) {
@@ -343,7 +357,7 @@ bool Context::set(const V &v,const std::string &key,V value,const V &receiver) {
         d.key=key;
         d.value=std::move(value);
         if (!own) d.enumerable=d.configurable=d.writable=true;
-        return applyChange(*this,receiver,d);
+        return applyChange(*this,receiver,d,Definition::Receiver);
     }
     auto &o=*receiver.ptr;
     if (auto *field=o.own(key)) {
@@ -370,7 +384,7 @@ bool Context::set(const V &v,const std::string &key,V value,const V &receiver) {
             Change d;
             d.key=key;
             d.value=std::move(value);
-            return applyChange(*this,receiver,d);
+            return applyChange(*this,receiver,d,Definition::Receiver);
         }
     }
     if (!o.extensible) return false;
@@ -462,7 +476,7 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
                     if (!original) continue;
                     if (!original->accessor) d.writable=false;
                 }
-                if (!applyChange(*this,first,d)) fail("cannot seal proxy property");
+                if (!applyChange(*this,first,d,Definition::Object)) fail("cannot seal proxy property");
             }
         } else if (first.ptr&&!first.kind(Kind::Proxy)) {
             auto &o=*first.ptr;
@@ -516,7 +530,7 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
     if (op=="defineProperty") {
         if (!first.ptr) fail("invalid property target");
         auto change=readChange(*this,keyOf(second),third);
-        const bool ok=applyChange(*this,first,change);
+        const bool ok=applyChange(*this,first,change,reflect?Definition::Reflect:Definition::Object);
         if (reflect) return V(ok);
         if (!ok) fail("cannot define property "+change.key);
         return first;

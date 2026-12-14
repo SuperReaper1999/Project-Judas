@@ -276,3 +276,58 @@ export function typedWritesAfterResize() {
     log.push([...numbers]);
     return log;
 }
+
+export function typedDefinitionErrors() {
+    const log=[];
+    function check(label,op) {
+        try {log.push([label,op()]);} catch(e) {log.push([label,e.name]);}
+    }
+    const a=new Uint8Array([7]);
+    const bad={valueOf(){log.push('convert');throw new RangeError('element');}};
+    check('reflect',()=>Reflect.defineProperty(a,0,{value:bad}));
+    check('object',()=>Object.defineProperty(a,0,{value:bad})===a);
+    check('bigint',()=>Reflect.defineProperty(new BigInt64Array(1),0,{value:1}));
+    check('receiver',()=>Reflect.set({},0,bad,a));
+    check('descriptor',()=>Reflect.defineProperty(a,0,{get value(){throw new RangeError('getter');}}));
+    check('trap',()=>Reflect.defineProperty(new Proxy(a,{
+        defineProperty(){throw new RangeError('trap');}
+    }),0,{value:bad}));
+    check('forward',()=>Reflect.defineProperty(new Proxy(a,{}),0,{value:bad}));
+    check('invalid',()=>Reflect.defineProperty(a,-1,{value:bad}));
+    check('flags',()=>Reflect.defineProperty(a,0,{value:bad,enumerable:false}));
+    return [log,a[0]];
+}
+
+export function immutableElementDefinitions() {
+    const a=new Uint8Array(new Uint8Array([5]).buffer.sliceToImmutable());
+    const log=[];
+    const v={valueOf(){log.push('convert');return 8;}};
+    log.push(Reflect.defineProperty(a,0,{value:v}));
+    log.push(Object.defineProperty(a,0,{value:v})===a);
+    log.push(Object.defineProperties(a,{0:{value:v}})===a);
+    log.push(Reflect.set({},0,v,a));
+    log.push(Reflect.set(a,0,v,new Proxy(a,{})));
+    log.push(a[0]);
+    return log;
+}
+
+export function typedDefinitionDuringConversion() {
+    const results=[];
+    for(const method of ['object','reflect','many','receiver']){
+        for(const event of ['shrink','fixed','transfer']){
+            const b=new ArrayBuffer(2,{maxByteLength:4});
+            const a=event==='fixed'?new Uint8Array(b,0,2):new Uint8Array(b);
+            const v={valueOf(){if(event==='transfer')b.transfer();else b.resize(1);return 42;}};
+            let result;
+            try {
+                if(method==='reflect')result=Reflect.defineProperty(a,1,{value:v});
+                if(method==='object')result=Object.defineProperty(a,1,{value:v})===a;
+                if(method==='many')result=Object.defineProperties(a,{1:{value:v}})===a;
+                if(method==='receiver')result=Reflect.set({},1,v,a);
+            } catch(e) {result=e.name;}
+            if(!b.detached)b.resize(2);
+            results.push([method,event,result,a.length,a[1]]);
+        }
+    }
+    return results;
+}

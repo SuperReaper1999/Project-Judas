@@ -390,6 +390,13 @@ that shrinks or detaches the result of `TypedArray.from` or `map` can
 prevent an element from being stored without suppressing a Number or
 BigInt conversion error.
 
+For an in-range typed element the bundled runtime distinguishes property
+definitions from assignment. `Reflect.defineProperty` returns false if
+converting the element fails. An exception from reading the descriptor
+itself still propagates. `Object.defineProperty` propagates conversion
+errors and rejects a view invalidated by that conversion. An immutable
+view still converts a supplied value, even though its bytes cannot change.
+
 For overlapping views of the same format, `set` and `copyWithin` preserve
 the original range. The bundled player and native path convert *different*
 formats in increasing index order. An earlier write can then change a
