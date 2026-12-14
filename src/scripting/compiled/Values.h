@@ -26,7 +26,7 @@ using List = std::vector<Value>;
 using Code = Value (*)(Context &, const Value &, const Value &, const List &);
 enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Symbol, Object, PrivateName, SuperKey, Exception, Optional, Uninitialized, Hole };
 enum class Hint { Default, String, Number };
-enum class Kind { Plain, Box, Date, Array, Function, Scope, Map, Set, WeakMap, WeakSet, WeakRef, Typed, Buffer, DataView, Iterator, Generator, RegExp, Arguments, RawJSON, Proxy, Promise };
+enum class Kind { Plain, Box, Date, Array, Function, Scope, Map, Set, WeakMap, WeakSet, WeakRef, Typed, Buffer, DataView, Iterator, Generator, RegExp, Arguments, RawJSON, Proxy, Promise, FinalizationRegistry };
 enum class Flavor { Internal, Normal, Method, Class, Bound, Generator, Async, Binding, Closure, AsyncGenerator };
 enum class Element { I8, U8, Clamped, I16, U16, I32, U32, Half, Float, Double, I64, U64 };
 std::string joinSurrogates(std::string text);
@@ -107,11 +107,14 @@ public:
     auto begin() const { return fields.begin(); }
     auto end() const { return fields.end(); }
 };
-struct WeakEntry {
+struct WeakTarget {
     static constexpr size_t none=size_t(-1);
     WeakObject object;
     size_t symbol=none;
+};
+struct WeakEntry : WeakTarget {
     Value value;
+    std::unique_ptr<WeakTarget> token;
 };
 struct CollectionState {
     std::vector<WeakObject> cursors;
@@ -199,7 +202,10 @@ public:
         for (auto &v : items) visit(v);
         // Conditional edges count as internal references, but only trace
         // through a weak map once a separate path reaches its key.
-        if (conditional&&weak) for (auto &e:*weak) visit(e.value);
+        // A registry holds its cleanup argument strongly, even when its
+        // target is dead. The target and unregister token stay weak.
+        if (weak&&(conditional||kind==Kind::FinalizationRegistry))
+            for (auto &e:*weak) visit(e.value);
     }
 };
 inline bool Value::kind(Kind k) const { return ptr && ptr->kind == k; }
@@ -367,7 +373,10 @@ struct Context {
     // A checkpoint runs transitively enqueued jobs in the caller's budget.
     // Entries already taken still count towards the limit until it ends.
     static constexpr size_t maxJobs = 4096;
-    List jobs;
+    // An engaged holding denotes a finalizer, including one registered
+    // with undefined. Neither kind of job needs a JS allocation during GC.
+    struct Job { Value callback; std::optional<Value> holding; };
+    std::vector<Job> jobs;
     void drainJobs();
     void begin(unsigned budget = 0);
     void collect();

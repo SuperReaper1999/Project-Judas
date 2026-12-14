@@ -324,6 +324,54 @@ void lifetime() {
         auto method=[&](const Value &v,const std::string &s,List a=List{}){
             return c.invoke(c.get({v,Value(s)}),v,a);
         };
+        {
+            const auto seen=c.array();
+            auto cleanup=c.function([](Context &,const Value &log,const Value &receiver,const List &args) {
+                if (!receiver.none()||args.size()!=1) fail("invalid finalizer arguments");
+                log.ptr->items.push_back(args[0]);
+                return Value{};
+            },seen);
+            auto registry=construct("FinalizationRegistry",{cleanup});
+            auto held=c.make(), target=c.make(), token=c.make();
+            target.ptr->store("cycle",target);
+            held.ptr->store("indirect",target);
+            const WeakObject watched=target.ptr, saved=held.ptr, cancel=token.ptr;
+            method(registry,"register",{target,held,token});
+            method(registry,"register",{target,Value(2.)});
+            target=token={};
+            c.collect();
+            // The holding is a strong edge and can itself keep the target alive.
+            VERIFY(cancel.expired()&&!watched.expired()&&c.jobs.empty());
+            held.ptr->store("indirect",{});
+            held={};
+            c.collect();
+            VERIFY(watched.expired()&&!saved.expired()&&c.jobs.size()==2&&seen.ptr->items.empty());
+            c.collect();
+            VERIFY(c.jobs.size()==2&&!saved.expired());
+            c.drainJobs();
+            VERIFY(seen.ptr->items.size()==2&&seen.ptr->items[0].ptr==saved.lock());
+            VERIFY(seen.ptr->items[1].number==2.);
+            seen.ptr->items.clear();
+            c.collect();
+            VERIFY(saved.expired()&&c.jobs.empty());
+
+            auto targetSymbol=c.invoke(c.globalValue("Symbol"),{},{Value("local")});
+            method(registry,"register",{targetSymbol,Value{}});
+            c.collect();
+            VERIFY(c.jobs.empty());
+            targetSymbol={};
+            c.collect();
+            VERIFY(c.jobs.size()==1);
+            c.drainJobs();
+            VERIFY(seen.ptr->items.size()==1&&seen.ptr->items[0].none());
+            auto doomed=construct("FinalizationRegistry",{cleanup});
+            doomed.ptr->store("loop",doomed);
+            method(doomed,"register",{c.make(),Value(3.)});
+            doomed={};
+            c.collect();
+            VERIFY(c.jobs.empty());
+            std::cout<<"Registry reachability, tokens, deferred cleanup and exactly-once delivery passed\n";
+        }
         // Callable identity belongs to the target even after revocation.
         // A sweep must not classify proxies using their incoming edge count.
         auto plain=construct("Proxy",{c.make(),c.make()});

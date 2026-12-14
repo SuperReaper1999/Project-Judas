@@ -46,7 +46,7 @@ inline Signature signature(const std::string &dispatch) {
         if (any(key,{"JSON.stringify","Reflect.set","Reflect.apply"})||
             any(name,{"defineProperty","setFullYear","setMinutes","setUTCFullYear","setUTCMinutes"})) return 3;
         if ((key.substr(0,12)=="DataView.set")||
-            any(key,{"JSON.parse","function.apply","Reflect.get","Reflect.has","WeakMap.set","Map.set"})||
+            any(key,{"JSON.parse","function.apply","Reflect.get","Reflect.has","WeakMap.set","Map.set","FinalizationRegistry.register"})||
             any(name,{"slice","sliceToImmutable","asIntN","asUintN","atan2","hypot","imul","max","min","pow",
                 "assign","create","defineProperties","getOwnPropertyDescriptor","hasOwn","is","setPrototypeOf",
                 "construct","deleteProperty","RegExp","getOrInsert","getOrInsertComputed","copyWithin",

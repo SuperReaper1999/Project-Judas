@@ -34,10 +34,8 @@ def compare(data):
 
 
 def deferred(key):
-    """Remaining dynamic evaluation and GC callback APIs."""
-    if key == 'eval':
-        return True
-    return key == 'FinalizationRegistry' or key.startswith(('FinalizationRegistry.', 'FinalizationRegistry['))
+    """The standalone player has no runtime source evaluator."""
+    return key == 'eval'
 
 
 def main():

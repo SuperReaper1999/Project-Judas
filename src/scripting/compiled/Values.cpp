@@ -379,11 +379,12 @@ Context::~Context() {
     }
 }
 void Context::drainJobs() {
-    struct Clear { List &jobs; ~Clear() { jobs.clear(); } } clear{jobs};
+    struct Clear { std::vector<Job> &jobs; ~Clear() { jobs.clear(); } } clear{jobs};
     for (size_t index=0;index<jobs.size();++index) {
         // A job can append to the vector and invalidate references.
         auto task=std::move(jobs[index]);
-        invoke(task,global,{});
+        if (task.holding) invoke(task.callback,{},{*task.holding});
+        else invoke(task.callback,global,{});
     }
 }
 void Context::begin(unsigned budget) {
@@ -429,7 +430,10 @@ void Context::collect() {
         auto &work=roots.work;
         work.reserve(before);
         roots.mark(global);
-        for (const auto &job:jobs) roots.mark(job);
+        for (const auto &job:jobs) {
+            roots.mark(job.callback);
+            if (job.holding) roots.mark(*job.holding);
+        }
         roots.mark(standard);
         roots.mark(objectProto);
         roots.mark(arrayProto);

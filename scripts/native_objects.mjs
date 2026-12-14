@@ -32,7 +32,7 @@ function knownMethod(service,key) {
 const lifecycle=new Set(['start','restore','update','fixedUpdate','uiUpdate','presentationUpdate','destroy',
     'onOriginShift','onUI','onCollisionEnter','onCollisionStay','onCollisionExit',
     'onTriggerEnter','onTriggerStay','onTriggerExit','onFracture','onSignal']);
-const globals=new Set(['Promise','queueMicrotask','DisposableStack','AsyncDisposableStack','AggregateError','SuppressedError','DOMException','Iterator','WeakMap','WeakSet','WeakRef','Proxy','RegExp','atob','btoa','escape','unescape','encodeURI','decodeURI','encodeURIComponent','decodeURIComponent','Symbol','parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
+const globals=new Set(['Promise','queueMicrotask','DisposableStack','AsyncDisposableStack','AggregateError','SuppressedError','DOMException','Iterator','WeakMap','WeakSet','WeakRef','FinalizationRegistry','Proxy','RegExp','atob','btoa','escape','unescape','encodeURI','decodeURI','encodeURIComponent','decodeURIComponent','Symbol','parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
     'SyntaxError','EvalError','URIError','InternalError','Function','Reflect',
     'TypeError','Int32Array','Set','Map','BigInt','console','Float64Array','Float32Array','Float16Array','BigInt64Array',
     'BigUint64Array','Uint8ClampedArray','Int8Array','Uint8Array','Int16Array','Uint16Array','Uint32Array','ArrayBuffer','SharedArrayBuffer','Atomics','DataView']);

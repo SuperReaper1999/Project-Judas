@@ -284,6 +284,19 @@ A weak map cannot keep its own key alive through a reference in the stored
 value. As in ordinary JavaScript, collection timing is unspecified. Do not
 make a simulation or save depend on when a weak reference expires.
 
+`new FinalizationRegistry(cleanup)` tracks a target with
+`register(target, holding, token)`. The optional token lets
+`unregister(token)` cancel all matching registrations. The registry
+keeps the holding alive. A holding that points back to the target can
+therefore prevent collection. Keep the registry itself reachable while
+it is needed. The collector only queues cleanup for a live registry.
+It never calls script code while tracing objects. Queued callbacks run
+at a job checkpoint with the holding as their sole argument.
+
+Cleanup timing and order are unspecified. A world may end before a callback
+runs. Use explicit disposal for gameplay state and resources that must be
+released at a particular time.
+
 Custom synchronous iterables can provide `[Symbol.iterator]()`. A loop
 that exits early or a pattern that takes only part of a sequence calls the
 iterator's `return` method if present. Symbol keys retain their identity
@@ -650,9 +663,10 @@ checkpoint; this loop cannot validate their behaviour or links.
 
 The differential harness drains queued work before each example's result
 is serialized. The exported player also checks constructor jobs, a promise
-settled on a later tick and clean scene reload. The player also runs an async generator across a fixed tick and checks
-the order of early close and async disposal after reload. Use
-`--module jobs --module async --module async_iteration --module async_generators`
+settled on a later tick and clean scene reload. It runs an async generator
+across a fixed tick and checks the order of early close and async disposal
+after reload. Use
+`--module jobs --module async --module async_iteration --module async_generators --module finalization`
 with `prove_language.py` for the focused subset. Run `prove_job_faults.py`
 with the same four positional arguments to check a throwing job, a recursive
 queue and an invalid callback return. The harness expects one named fault
@@ -662,8 +676,7 @@ The report compares names, value kinds, property flags and declared parameter
 counts for shared built-ins. It lists missing entries separately, including
 features outside the engine's synchronous script contract. CI uses
 `--require-synchronous` to fail if a compiled entry goes missing. The only
-deferred entries are `eval` and `FinalizationRegistry` with its
-members. The report always lists actual gaps, including these. An inherited
+deferred entry is `eval`. The report always lists actual gaps. An inherited
 method can appear on several types. Counts describe this reflection check
 only. They do not measure behavioral coverage.
 

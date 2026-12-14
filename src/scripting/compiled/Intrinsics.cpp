@@ -280,7 +280,8 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     }
     if (name=="performance.now")
         return V(monotonicMilliseconds()-timeOrigin);
-    if (name.rfind("Weak",0)==0) return weakMethod(name,self,a);
+    if (name.rfind("Weak",0)==0||name.rfind("FinalizationRegistry",0)==0)
+        return weakMethod(name,self,a);
     if (name=="Date"||name.rfind("Date.",0)==0||name.rfind("date.",0)==0) return dateMethod(name,self,a);
     if (name.rfind("JSON.",0)==0) return jsonMethod(name,a);
     if (name.rfind("String.",0)==0||oneOf(name,{"escape","unescape","encodeURIComponent","decodeURIComponent","encodeURI","decodeURI"}))
@@ -349,7 +350,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         auto task=arg(a,0);
         if (!callable(task)) fail("queueMicrotask requires a function");
         if (jobs.size()>=maxJobs) throw Limit("microtask budget exceeded");
-        jobs.push_back(std::move(task));
+        jobs.push_back({std::move(task),std::nullopt});
         return {};
     }
     if (name=="internal.constructible") return V(constructible(arg(a,0)));

@@ -6,7 +6,7 @@ namespace JudasCompiled {
 using V=Value;
 
 void Context::installWeak() {
-    for (const std::string name:{"WeakMap","WeakSet","WeakRef"}) {
+    for (const std::string name:{"WeakMap","WeakSet","WeakRef","FinalizationRegistry"}) {
         auto ctor=builtin(name),prototype=make();
         global.ptr->store(name,ctor,false);
         ctor.ptr->store("prototype",prototype,false);
@@ -17,6 +17,7 @@ void Context::installWeak() {
         prototype.ptr->own(tagKey)->writable=false;
         auto method=[&](const char *key){ prototype.ptr->store(key,builtin(name+"."+key),false); };
         if (name=="WeakRef") method("deref");
+        else if (name=="FinalizationRegistry") { method("register"); method("unregister"); }
         else {
             method("has");
             method("delete");
@@ -29,7 +30,8 @@ V Context::weakMethod(const std::string &name,const V &self,const List &args) {
     const auto key=arg(args,0);
     const auto dot=name.find('.');
     const auto owner=name.substr(0,dot);
-    const auto kind=owner=="WeakMap"?Kind::WeakMap:owner=="WeakSet"?Kind::WeakSet:Kind::WeakRef;
+    const auto kind=owner=="WeakMap"?Kind::WeakMap:owner=="WeakSet"?Kind::WeakSet:
+                    owner=="FinalizationRegistry"?Kind::FinalizationRegistry:Kind::WeakRef;
     auto entry=[&](const V &value) {
         WeakEntry e;
         if (value.ptr) e.object=value.ptr;
@@ -48,7 +50,10 @@ V Context::weakMethod(const std::string &name,const V &self,const List &args) {
         if (newTarget().none()) fail(name+" requires new");
         self.ptr->kind=kind;
         self.ptr->weak=std::make_unique<std::vector<WeakEntry>>();
-        if (kind==Kind::WeakRef) {
+        if (kind==Kind::FinalizationRegistry) {
+            if (!callable(key)) fail("cleanup callback must be callable");
+            self.ptr->backing=key;
+        } else if (kind==Kind::WeakRef) {
             self.ptr->weak->push_back(entry(key));
             keep(key);
         } else if (!key.empty()) {
@@ -83,10 +88,29 @@ V Context::weakMethod(const std::string &name,const V &self,const List &args) {
         keep(value);
         return value;
     }
-    auto found=std::find_if(entries.begin(),entries.end(),[&](const WeakEntry &e){
+    const auto matches=[&](const WeakTarget &e){
         if (e.symbol!=WeakEntry::none) return key.type==Tag::Symbol&&size_t(key.number)==e.symbol;
         return key.ptr&&e.object.lock()==key.ptr;
-    });
+    };
+    if (kind==Kind::FinalizationRegistry) {
+        auto cell=entry(key); // The unregister token must also be a valid weak key.
+        if (op=="unregister") {
+            const auto before=entries.size();
+            entries.erase(std::remove_if(entries.begin(),entries.end(),[&](const WeakEntry &e){
+                return e.token&&matches(*e.token);
+            }),entries.end());
+            return V(before!=entries.size());
+        }
+        if (same(key,self)) return {}; // The reference ignores self-registration.
+        cell.value=arg(args,1);
+        if (same(key,cell.value)) fail("held value cannot be the target");
+        const auto token=arg(args,2);
+        if (!token.none()) cell.token=std::make_unique<WeakTarget>(entry(token));
+        if (entries.size()>=maxArray) throw Limit("finalization registry limit");
+        entries.push_back(std::move(cell));
+        return {};
+    }
+    auto found=std::find_if(entries.begin(),entries.end(),matches);
     if (op=="getOrInsert"||op=="getOrInsertComputed") {
         auto value=arg(args,1);
         const bool compute=op=="getOrInsertComputed";
@@ -163,6 +187,7 @@ void Context::traceWeak(const std::vector<ObjectRef> &live) {
         for (const auto &property:object->properties) if (!property.restricted&&symbolKey(property.key)) {
             if (auto symbol=indexOf(property.key.substr(1))) mark(nullptr,*symbol);
         }
+        if (object->kind==Kind::FinalizationRegistry) continue;
         if (object->weak) for (auto &entry:*object->weak) {
             auto k=node(entry);
             if (liveKey(k)) follow(entry.value);
@@ -172,7 +197,16 @@ void Context::traceWeak(const std::vector<ObjectRef> &live) {
     for (const auto &object:live) if (object->marked&&object->weak) {
         auto &entries=*object->weak;
         entries.erase(std::remove_if(entries.begin(),entries.end(),
-            [&](const WeakEntry &entry){ return !liveKey(node(entry)); }),entries.end());
+            [&](const WeakEntry &entry){
+                if (liveKey(node(entry))) return false;
+                if (object->kind==Kind::FinalizationRegistry) {
+                    // Never run user code from a mark/sweep or allocate a JS
+                    // function here. Retain excess cells for a later sweep.
+                    if (jobs.size()>=maxJobs) return false;
+                    jobs.push_back({object->backing,entry.value});
+                }
+                return true;
+            }),entries.end());
     }
 }
 } // namespace JudasCompiled
