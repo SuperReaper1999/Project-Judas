@@ -116,7 +116,8 @@ python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Te
 * Continue language comparisons and real-project checks. Qualify Android
   and browser builds, save exchange and scene transitions before removing
   QuickJS from shipping tools and moving comparison tests off it.
-* **Multicore scripting** is planned. Start with independent batches of
+* **Multicore scripting** has an opt-in [headless kernel prototype](native-worker-kernel.md).
+  Gameplay integration is planned. Start with independent batches of
   pure script calculations over immutable inputs using the existing
   `JobSystem::ParallelFor`. Keep script heaps, shared module state, engine
   writes and callback dispatch on the owning thread. Publish results in

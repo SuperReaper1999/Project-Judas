@@ -15,6 +15,7 @@ const [input, output] = process.argv.slice(2);
 if (!input || !output) throw Error('usage: node scripts/compile_judasjs.mjs input.js output.cpp');
 const ts = loadTypeScript();
 const K = ts.SyntaxKind;
+const workerMode = process.argv[4] === '--worker-kernel';
 const batch = process.argv[4] === '--coverage-batch';
 const coverage = batch || process.argv[4] === '--coverage';
 const projectMode = coverage || process.argv[4] === '--project';
@@ -27,7 +28,7 @@ class Unsupported extends Error {
     constructor(reason) {
         const unit = location.getSourceFile();
         const {line, character} = unit.getLineAndCharacterOfPosition(location.getStart(unit));
-        super(exclusive || projectMode ? `${unit.fileName}:${line + 1}:${character + 1}: native-only: ${reason}` : reason);
+        super(exclusive || projectMode || workerMode ? `${unit.fileName}:${line + 1}:${character + 1}: native-only: ${reason}` : reason);
     }
 }
 function requireForm(ok, reason) {
@@ -1143,6 +1144,27 @@ ${code}
 }
 `;
 }
+// Explicit prototype for a single data-only buffer kernel. Reuse the
+// checked native buffer emitter, not the JS runtime or a second evaluator.
+if (workerMode) {
+    const fn = file.statements[0];
+    location = fn || file;
+    requireForm(Buffer.byteLength(text) <= 8192 && !file.parseDiagnostics.length &&
+        file.statements.length === 1 && ts.isFunctionDeclaration(fn) && fn.body &&
+        !fn.asteriskToken && fn.parameters.length === 1 &&
+        fn.modifiers?.length === 1 && fn.modifiers[0].kind === K.ExportKeyword,
+        'worker kernel needs one exported synchronous function with one Int32Array parameter');
+    const body = compile(fn, true, 'buffers');
+    fs.writeFileSync(output, `#include "scripting/NativeFixed.h"
+namespace JudasFixed {
+inline double workerKernel([[maybe_unused]] unsigned &budget, std::array<IntBuffer,1> args) {
+${body}
+}
+}
+`);
+    process.exit(0);
+}
+
 function dispatch(suffix, ids) {
     return `static JSValue invoke${suffix}(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     if (!argc || !JS_IsString(argv[0])) return JS_UNDEFINED;
