@@ -48,3 +48,26 @@ foreach(flag IN LISTS play_flags)
     string(APPEND play_args "R\"arg(${flag})arg\",")
 endforeach()
 configure_file(cmake/JudasNativePlayConfig.h.in generated/JudasNativePlayConfig.h @ONLY)
+
+if(JUDAS_NATIVE_DESKTOP)
+    # Separate host so a broken installation can never fall back to the
+    # developer checkout, and source tools never discover adjacent scripts.
+    add_executable(judas_sdk_script_check EXCLUDE_FROM_ALL tools/ScriptCheck.cpp
+        src/scripting/compiled/DesktopHost.cpp src/scripting/compiled/DesktopDebugger.cpp)
+    target_include_directories(judas_sdk_script_check PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    target_compile_definitions(judas_sdk_script_check PRIVATE JUDAS_NATIVE_DESKTOP=1
+        JUDAS_INSTALLED_COMPILER=1 JUDAS_COMPILED_OBJECTS=1)
+    target_link_libraries(judas_sdk_script_check PRIVATE judas_native_engine ${CMAKE_DL_LIBS})
+    target_link_options(judas_sdk_script_check PRIVATE "${judas_host_abi}")
+    judas_warnings(judas_sdk_script_check)
+    install(TARGETS judas_sdk_script_check RUNTIME DESTINATION bin
+        COMPONENT JudasScriptCompiler EXCLUDE_FROM_ALL)
+    foreach(input IN LISTS play_inputs)
+        get_filename_component(folder "${input}" DIRECTORY)
+        install(FILES "${input}" DESTINATION "share/judas/compiler/${folder}"
+            COMPONENT JudasScriptCompiler EXCLUDE_FROM_ALL)
+    endforeach()
+    set(parser "tools/verification/node_modules/typescript")
+    install(FILES "${parser}/lib/typescript.js" "${parser}/LICENSE.txt" "${parser}/ThirdPartyNoticeText.txt"
+        DESTINATION share/judas/compiler/parser COMPONENT JudasScriptCompiler EXCLUDE_FROM_ALL)
+endif()

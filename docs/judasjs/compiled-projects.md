@@ -42,6 +42,51 @@ For the migration configuration, set `-DJUDAS_NATIVE_DESKTOP=OFF` and
 Export alongside a QuickJS source player, exporter and optional mixed editor.
 With both options off the default build still uses QuickJS.
 
+## Relocatable Linux script checker
+
+The experimental `JudasScriptCompiler` component installs a standalone
+project checker from a native desktop build. Install the pinned parser
+with `npm ci --prefix tools/verification` before staging. Choose a new
+prefix for each build. The entire directory can move together.
+
+```sh
+prefix="$PWD/.cache/script-check-sdk"
+python3 tools/workspace_storage.py run -- cmake --build "$b" --target judas_sdk_script_check -j2
+python3 tools/workspace_storage.py run -- cmake --install "$b" --component JudasScriptCompiler --prefix "$prefix"
+python3 tools/workspace_storage.py run -- "$prefix/bin/judas_sdk_script_check" projects/native_delivery/Delivery.judasproj
+```
+
+The checker locates its compiler beside the installed executable under
+`share/judas/compiler`. It includes the project's TypeScript parser and
+notices, uses Node on PATH and requires the compatible C++ toolchain at
+the configured compiler path and the Linux runtime libraries. It reads
+trusted projects and compiles and links their scripts without executing
+gameplay. It uses an owner-only `judas/editor-play` directory under
+`XDG_CACHE_HOME` or `~/.cache`. Run the relocation and stale-header check
+with an existing writable scratch directory.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_installed_compiler.py "$b" .cache
+```
+
+## Migration roadmap
+
+* Extend the installed compiler to Editor Play and standalone export.
+  Package the player link inputs and verify on a machine without the
+  source tree before switching the Linux default.
+* Continue language comparisons and real-project checks. Qualify Android
+  and browser builds, save exchange and scene transitions before removing
+  QuickJS from shipping tools and moving comparison tests off it.
+* **Multicore scripting** is planned. Start with independent batches of
+  pure script calculations over immutable inputs using the existing
+  `JobSystem::ParallelFor`. Keep script heaps, shared module state, engine
+  writes and callback dispatch on the owning thread. Publish results in
+  authored order after the join. Keep a serial path for small batches or
+  observable side effects. Compare one worker and multiple workers on the
+  same replay, including errors, cancellation, reload and save/restore.
+  Measure copying, scheduling, waits and whole-frame p99 before enabling
+  parallel work by default.
+
 ## Play in the editor
 
 Open the project with the prepared `judas_editor`. Save script edits to disk

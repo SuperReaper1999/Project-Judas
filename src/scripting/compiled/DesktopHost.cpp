@@ -25,8 +25,28 @@ using Host = JudasCompiled::ModuleHost;
 using Module = JudasCompiled::Module;
 using Json = nlohmann::json;
 
+#ifdef JUDAS_INSTALLED_COMPILER
+fs::path compilerRoot() {
+    return fs::read_symlink("/proc/self/exe").parent_path().parent_path() / "share/judas/compiler";
+}
+fs::path cacheRoot() {
+    const char *cache = std::getenv("XDG_CACHE_HOME");
+    if (cache && fs::path(cache).is_absolute())
+        return fs::path(cache) / "judas";
+    const char *home = std::getenv("HOME");
+    if (!home || !fs::path(home).is_absolute())
+        throw std::runtime_error("Native compiler needs an absolute XDG_CACHE_HOME or HOME");
+    return fs::path(home) / ".cache/judas";
+}
+constexpr auto nodeTool = "node";
+#else
+fs::path compilerRoot() { return PlayConfig::root; }
+fs::path cacheRoot() { return compilerRoot() / ".cache"; }
+constexpr auto nodeTool = PlayConfig::node;
+#endif
+
 // Never look for native libraries in a project. Only accept a private, owned
-// cache in the authoring checkout. Keep the lock through loading and clean up
+// cache. Keep the lock through loading and clean up
 // only this call's mkdtemp directory, even when the compiler rejects a file.
 struct Request {
     int lock = -1;
@@ -44,7 +64,7 @@ struct Request {
             close(lock);
     }
     void Begin() {
-        auto cache = fs::path(PlayConfig::root) / ".cache" / "editor-play";
+        auto cache = cacheRoot() / "editor-play";
         fs::create_directories(cache.parent_path());
         if (fs::canonical(cache.parent_path()) != cache.parent_path())
             throw std::runtime_error("Native Play cache parent must not be a symlink");
@@ -142,13 +162,17 @@ std::unique_ptr<Image> Begin(const AssetDatabase &assets, std::string &error) {
         request.job = {{"compiler", PlayConfig::compiler}, {"flags", PlayConfig::flags},
                        {"toolchain", PlayConfig::toolchain}, {"inputs", PlayConfig::inputs},
                        {"stamp", PlayConfig::stamp}, {"assets", std::move(input)}};
+#ifdef JUDAS_INSTALLED_COMPILER
+        request.job["installed"] = true;
+#endif
         std::ofstream out(stage / "request.json", std::ios::binary);
         out << request.job.dump();
         out.close();
         if (!out)
             throw std::runtime_error("Cannot write Native Play request");
-        if (!request.tool.Start(PlayConfig::node, {std::string(PlayConfig::root) + "/scripts/native_play.mjs",
-                                                   stage.string()}, stage / "compiler.log", std::chrono::minutes(15)))
+        const auto helper = compilerRoot() / "scripts/native_play.mjs";
+        if (!request.tool.Start(nodeTool, {helper.string(), stage.string()}, stage / "compiler.log",
+                                std::chrono::minutes(15)))
             throw std::runtime_error(request.tool.Status());
         return image;
     } catch (const std::exception &exception) {
@@ -212,8 +236,10 @@ const std::vector<JudasCompiled::Module> &JudasCompiled::projectModules() {
 }
 
 void EnableNativePlay() {
+#ifndef JUDAS_INSTALLED_COMPILER
     // A desktop shortcut can start a nested source build from any working directory.
     setenv("JUDAS_ENGINE_ROOT", PlayConfig::root, 0);
+#endif
     JudasCompiled::NativeDebugger::installed = JudasCompiled::NativeDebugHook;
     Host::prepareReload = [](const AssetDatabase &assets, std::string &error) -> Host::Lease {
         return Begin(assets, error);

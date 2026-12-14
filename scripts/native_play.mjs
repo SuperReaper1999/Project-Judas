@@ -51,6 +51,7 @@ function build(compiler,flags,source,output,asset) {
 async function prepare(stage) {
     const cache=path.dirname(stage), bytes=fs.readFileSync(path.join(stage,'request.json'));
     const request=JSON.parse(bytes), {assets}=request;
+    if (request.installed) process.env.JUDAS_TYPESCRIPT=path.join(root,'parser/typescript.js');
     const {flags,signature}=profile(request);
     const graph=digest(signature+digest(bytes)), manifest=path.join(cache,graph+'.json');
     let keys;
