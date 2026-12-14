@@ -60,3 +60,29 @@ python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs
 
 Restore the normal host parser by reconfiguring with
 `-DJUDAS_CHECK_ANDROID_DECIMAL=OFF` and rebuilding the checker.
+
+## SDL player cross-link
+
+The installer-free compile fixture can also be linked into the real Android
+`libmain.so` (SDL player, engine bindings and compiled JudasJS runtime). Use a
+different build directory from the standalone smoke. This exercises the real
+player link, but the fixture is **not** an exported game registry. The Android
+export tool does not yet stage project scripts for this target or package it
+into an APK. This check does not prove APK alignment, device startup, or game
+behaviour. The post-export native mod loader remains Linux-only.
+
+```sh
+out=.cache/android-native-player
+mkdir -p "$out"
+python3 tools/workspace_storage.py run -- node tests/android_native_smoke/Emit.mjs \
+  tests/android_native_smoke/Smoke.js "$out/JudasNativeScript.cpp"
+python3 tools/workspace_storage.py run -- cmake -S . -B "$out" -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+  -DCMAKE_BUILD_TYPE=Debug -DANDROID_ABI=arm64-v8a \
+  -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_shared \
+  -DJUDAS_ANDROID_NATIVE_UNIT="$PWD/$out/JudasNativeScript.cpp"
+python3 tools/workspace_storage.py run -- cmake --build "$out" --target main -j 4
+python3 tests/android_native_smoke/Audit.py "$out/libmain.so" \
+  "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin" \
+  --link-map "$out/android-native-player.map"
+```
