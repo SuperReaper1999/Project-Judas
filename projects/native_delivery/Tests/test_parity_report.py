@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from compiled_matrix import REPO, digest
-from language_campaign import emitter_hash, language, SUITES
+from language_campaign import emitter_hash, language, paired_writes, SUITES
 from parity_report import CHECKS, coverage, generated_ok, observe, read_trace
 from parity_snapshot import check_complete, encode, pixel_difference, verify_images, witnesses
 from prove_services import CASES, HERE
@@ -14,6 +14,12 @@ from prove_surface import check_names
 INVENTORY = dict(nativeOperations=["unseen", "valid", "velocity"], callbacks=["start", "uiUpdate", "restore"])
 GAME = ("callback start undefined", "operation valid true",
         "operation velocity throw", "operation velocity object")
+
+
+def forwarded_write():
+    effects = '[9,5],[["get","length"],["define","length",["value"]],"size","size"]'
+    return dict(index=2, family="proxyReceiver", sourceHash="e"*64, input=dict(first=9, length=2),
+                native=json.dumps('[true,'+effects+']'), reference=json.dumps('["TypeError",'+effects+']'))
 
 
 class ParityReport(unittest.TestCase):
@@ -172,14 +178,33 @@ class ParityReport(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "mixed language campaign"):
             language(self.folder)
 
+    def test_separate_outcomes_do_not_mask_bad_writes(self):
+        write = forwarded_write()
+        sample = dict(suite="descriptors",start=0,count=8,families=dict(proxyReceiver=1),
+                      failures=[],separateContracts=[write],observations=[{}, {}, write])
+        self.assertEqual(paired_writes(sample), [2])
+        for wrong in ([], [write,write], [dict(write,reference='"throw:TypeError"')],
+                      [dict(write,index=9)], [dict(write,native=write["reference"])],
+                      [dict(write,reference=write["native"])], [dict(write,sourceHash="9"*64)],
+                      [dict(write,input=dict(first=7,length=2))]):
+            with self.assertRaises(RuntimeError):
+                paired_writes(dict(sample,separateContracts=wrong))
+        failed = dict(sample,separateContracts=[],failures=[dict(index=2,family="proxyReceiver")])
+        self.assertEqual(paired_writes(failed), [])
+
     def test_controls_and_distinct_programs_are_required(self):
         for suite,count in SUITES.items():
             record = dict(suite=suite, generator=digest(REPO / "tests/GeneratedPrograms.mjs"),
                           emitter=emitter_hash(), count=count, completed=count, unique=count,
                           check="a"*64, seed=44, start=0, exceptions={}, failures=[], families={"probe":count},
                           negativeControl=dict(bytesBefore=30,bytesAfter=19),compileControl=-2,unsettledControl=-3)
+            if suite == "descriptors":
+                record.update(families={"probe":count-1,"proxyReceiver":1},separateContracts=[forwarded_write()])
             (self.folder / (suite+".json")).write_text(json.dumps(record))
-        self.assertTrue(generated_ok(language(self.folder)))
+        report = language(self.folder)
+        self.assertTrue(generated_ok(report))
+        self.assertEqual(report["separateContracts"], 1)
+        self.assertEqual(report["matched"],sum(SUITES.values())-1)
         path = self.folder / "async.json"
         base = json.loads(path.read_text())
         for changes in (dict(compileControl=None), dict(negativeControl={}), dict(unsettledControl=None),

@@ -39,6 +39,10 @@ def check_complete(report, inventory):
     lang = report["language"]
     require(generated_ok(lang) and set(lang["suites"]) == set(SUITES) and lang["library"] and lang["examples"],
             "missing language comparisons, controls, examples or library inventory")
+    require(lang["compared"] == sum(s["count"] for s in lang["suites"].values()) ==
+            lang["matched"]+lang["separateContracts"] and
+            lang["separateContracts"] == sum(len(s["separateContracts"]) for s in lang["suites"].values()) > 0,
+            "inconsistent paired language counts")
     require(lang["generator"] == digest(REPO / "tests/GeneratedPrograms.mjs") and
             lang["emitter"] == emitter_hash() and
             all(r["check"] == lang["checker"] and r["unique"] >= SUITES[key] and not r["mismatches"]
@@ -114,7 +118,7 @@ def snapshot(folder):
                     "Operation witnesses describe specific calls. Overloads, argument combinations, sequences and all error branches remain open.",
                     "Wait-frame activity is recorded separately. Wall-clock timing, latency and performance are unqualified.",
                     "Screenshots sample a single frame in the short replay. Audio uses a dummy output, networking uses loopback.",
-                    "The generated language campaign is finite. The separate async contracts have intentionally different observations.",
+                    "The generated language campaign is finite. Proxy forwarding and async cleanup have separately checked outcomes.",
                     "Dynamic code evaluation, top-level await and saving suspended activations remain unsupported.",
                     "Editor Play, Web, Android, other games, physical devices and human acceptance require separate checks.",
                 ])

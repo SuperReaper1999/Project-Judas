@@ -22,6 +22,38 @@ def emitter_hash():
     return sha.hexdigest()
 
 
+def paired_writes(data):
+    """Retain the exact, intentionally different VM result as a separate count."""
+    rows = data.get("separateContracts", [])
+    count = data["families"].get("proxyReceiver", 0)
+    failed = {r["index"] for r in data["failures"] if r.get("family") == "proxyReceiver"}
+    require(len(rows)+len(failed) == count and (not count or data["suite"] == "descriptors"),
+            "missing or unexpected separate contracts")
+    indices = []
+    for row in rows:
+        item = row["input"]
+        first, length = item["first"], item["length"]
+        require(type(first) is int and 0 <= first <= 0xffffffff and type(length) is int and 0 <= length <= 4,
+                "invalid forwarded descriptor inputs")
+        items = [first,5,6,"@undefined"][:length]
+        events = [["get","length"],["define","length",["value"]],"size","size"]
+        def expected(status):
+            return json.dumps(json.dumps([status,items,events],separators=(",",":")))
+        require(row["family"] == "proxyReceiver" and row["native"] == expected(True) and
+                row["reference"] == expected("TypeError") and re.fullmatch("[a-f0-9]{64}",row["sourceHash"]),
+                "unexpected forwarded descriptor observation")
+        index = row["index"]
+        require(index not in failed and data["start"] <= index < data["start"]+data["count"] and
+                (not indices or indices[-1]<index),
+                "out-of-order or duplicate descriptor result")
+        if "observations" in data:
+            observed = data["observations"][index-data["start"]]
+            require(all(row[k] == observed[k] for k in ("index","reference","native","sourceHash")),
+                    "inconsistent paired raw observations")
+        indices.append(index)
+    return indices
+
+
 def language(folder):
     generator, emitter = digest(REPO / "tests/GeneratedPrograms.mjs"), emitter_hash()
     records, missing_controls = {}, []
@@ -37,6 +69,9 @@ def language(folder):
         records[path.stem] = {key: data[key] for key in
                               ("check", "seed", "start", "count", "unique", "families", "exceptions")}
         records[path.stem]["mismatches"] = [case["index"] for case in data["failures"]]
+        records[path.stem]["separateContracts"] = paired_writes(data)
+        if path.stem == "descriptors" and not records[path.stem]["separateContracts"]:
+            missing_controls.append("descriptors")
         if path.stem in ("async", "core"):
             control = data.get("negativeControl", {})
             if not (0 < control.get("bytesAfter",0) < control.get("bytesBefore",0)
@@ -46,9 +81,11 @@ def language(folder):
     require(records, "no language reports")
     require(len({r["check"] for r in records.values()}) == 1, "mixed language checker binaries")
     require(len({r["seed"] for r in records.values()}) == 1, "mixed language campaign seeds")
-    return dict(generator=generator, emitter=emitter, suites=records,
-                compared=sum(r["count"] for r in records.values()),
-                mismatches=sum(len(r["mismatches"]) for r in records.values()),
+    compared = sum(r["count"] for r in records.values())
+    mismatches = sum(len(r["mismatches"]) for r in records.values())
+    separate = sum(len(r["separateContracts"]) for r in records.values())
+    return dict(generator=generator, emitter=emitter, suites=records, compared=compared,
+                matched=compared-mismatches-separate, mismatches=mismatches, separateContracts=separate,
                 missingSuites=sorted(SUITES.keys() - records.keys()),
                 missingControls=missing_controls,
                 smallerSuites=sorted(s for s, r in records.items() if r["unique"] < SUITES[s]))
@@ -70,6 +107,8 @@ def main():
                    "--suite", name, "--count", str(count), "--batch", str(batch), "--report", folder / (name+".json")]
         if name in ("core", "async"):
             command.append("--self-test")
+        if name in ("async", "descriptors"):
+            command.append("--observations")
         with (folder / (name+".log")).open("w") as out:
             if subprocess.run(command, cwd=REPO, stdout=out, stderr=subprocess.STDOUT).returncode:
                 failed.append(name)
@@ -80,7 +119,8 @@ def main():
     require(not report["missingSuites"] and not report["smallerSuites"] and
             not report["missingControls"] and not report["mismatches"],
             "incomplete campaign or language mismatch")
-    print("PASS", report["compared"], "comparisons in", len(report["suites"]), "suites")
+    print("PASS", report["matched"], "matching programs and", report["separateContracts"],
+          "separate contracts in", len(report["suites"]), "suites")
     return 0
 
 

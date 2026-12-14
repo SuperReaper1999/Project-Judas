@@ -241,7 +241,7 @@ def main():
                   launcher=digest(args.launcher), cases={}, failures={},
                   scope="Paired Linux exports, ordered gameplay dispatches and booleans. Other values need explicit assertions.")
     report["language"] = dict(suites={}, missingSuites=sorted(SUITES), smallerSuites=[], missingControls=[],
-                              compared=0, mismatches=0, library=None, examples=None)
+                              compared=0, matched=0, mismatches=0, separateContracts=0, library=None, examples=None)
     report["pending"] = list(dict.fromkeys(cases))
     report["publicSurface"] = dict(documented=len(inventory["symbols"]), reflected=None,
                                    scope="Name agreement with the inventory. Dispatch coverage is separate.")

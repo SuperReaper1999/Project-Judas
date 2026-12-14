@@ -10,5 +10,6 @@
   "async": 128,
   "lifecycle": 384,
   "receivers": 260,
-  "properties": 240
+  "properties": 240,
+  "descriptors": 192
 }

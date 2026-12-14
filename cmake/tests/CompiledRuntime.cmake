@@ -9,7 +9,7 @@ if(JUDAS_ENABLE_VALIDATION AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT JUDAS_
     add_custom_command(OUTPUT "${compiled_cases}"
         COMMAND node "${CMAKE_CURRENT_SOURCE_DIR}/tests/CompileRuntimeCases.mjs" "${compiled_cases}" "${compiled_inputs}"
         DEPENDS "${compiled_inputs}" tests/CompileRuntimeCases.mjs tests/CompiledSurface.js
-            tests/compiled_language/async_expectations.json ${compiled_examples} ${JUDAS_OBJECT_COMPILER_SOURCES}
+            tests/compiled_language/migration_expectations.json ${compiled_examples} ${JUDAS_OBJECT_COMPILER_SOURCES}
             docs/judasjs/api-inventory.json src/scripting/Modules.json
         VERBATIM)
     set_source_files_properties("${compiled_cases}" PROPERTIES COMPILE_OPTIONS "-O0;-fno-fast-math;-ffp-contract=off")

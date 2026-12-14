@@ -621,10 +621,70 @@ function project(a,b,v=log.push("default")){
             return [s,Object.getOwnPropertyNames(s),Object.keys(Object(s)),Object.hasOwn(s,"0"),
                 Object.prototype.propertyIsEnumerable.call(s,"length"),Object.getOwnPropertyDescriptor(s,"1")];`
     };
-    const cases=({properties,receivers,lifecycle,compiler,interactions})[suite]??recipes;
+    let forwarded;
+    const descriptors={
+        lockedPrototype:()=>`const p=[1,2],out=[];
+            Object.defineProperty(p,"length",{writable:false});
+            for(const t of [p,Object.create(p),new Proxy(p,{}),Object.create(new Proxy(p,{}))]){
+                const a=[${next()},4,5],log=[],receiver=${pick(['a','{}','new Proxy(a,{})','Object.create(a)'])};
+                const ok=Reflect.set(t,"length",{valueOf(){log.push(1);return ${n%4};}},receiver);
+                out.push([ok,log,a,Object.hasOwn(receiver,"length")]);
+            }
+            return out;`,
+        convertedLength:()=>`const out=[];
+            for(const when of [0,1,2]){
+                const a=[${next()},2,3],log=[];
+                function lock(){${pick(['Object.freeze(a)','Object.defineProperty(a,"length",{writable:false})'])};}
+                if(!when)lock();
+                const value={valueOf(){if(log.push(1)===when)lock();return ${pick([1,3])};}};
+                const ok=Reflect.set(${pick(['[1,2]','{}','{length:2}'])},"length",value,a);
+                out.push([ok,log,a,Object.getOwnPropertyDescriptor(a,"length").writable]);
+            }
+            return out;`,
+        proxyReceiver:()=>{
+            forwarded={first:next(),length:n%5};
+            return `const a=[${forwarded.first},5,6],log=[];
+            const receiver=new Proxy(a,{
+                getOwnPropertyDescriptor(t,k){log.push(["get",k]);return Reflect.getOwnPropertyDescriptor(t,k);},
+                defineProperty(t,k,d){log.push(["define",k,Object.keys(d)]);return Reflect.defineProperty(t,k,d);}
+            });
+            const size={valueOf(){log.push("size");return ${forwarded.length};}};
+            let outcome;
+            try{outcome=Reflect.set(${pick(['{}','[]'])},"length",size,receiver);}
+            catch(e){outcome=e.name;}
+            return [outcome,a,log];`;
+        },
+        blockedShrink:()=>`const a=[${next()},1,2,3,4,5],block=${1+n%4};
+            Object.defineProperty(a,String(block),{configurable:false});
+            const ok=Reflect.defineProperty(a,"length",{value:${n%4},writable:${!!(next()%2)}});
+            return [ok,a,Object.getOwnPropertyDescriptor(a,"length"),Reflect.set(a,"5",6)];`,
+        receiverAccessor:()=>`const a=[${next()},10],r={},log=[];
+            Object.defineProperty(r,"1",{set(v){log.push(v);},get(){return 8;},configurable:true});
+            const receiver=${pick(['r','new Proxy(r,{})','Object.create(r)'])};
+            const ok=Reflect.set(a,"1",${n},receiver);
+            return [ok,log,receiver[1],a,Object.hasOwn(receiver,"1")];`,
+        inheritedIndex:()=>`const a=[${next()},2,3],r=[1,,3];
+            Object.defineProperty(a,"1",{writable:${!!(n%2)},configurable:${!!(next()%2)}});
+            Object.setPrototypeOf(r,a);
+            const ok=Reflect.set(r,"1",${k});
+            return [ok,a[1],r[1],Object.hasOwn(r,1),Reflect.deleteProperty(r,"1"),r[1]];`,
+        frozenAccessor:()=>`const log=[],base=Object.freeze({
+                set v(value){log.push([this.name,value]);},get v(){return this.name;}});
+            const child=Object.create(base);
+            child.name=${next()};Object.freeze(child);
+            const target=${pick(['child','new Proxy(child,{})','base'])};
+            const ok=Reflect.set(target,"v",${n},child);
+            return [ok,log,child.v,Object.hasOwn(child,"v")];`,
+        lengthShadow:()=>`const a=[${next()},1,2],o=Object.create(a),log=[];
+            const size={valueOf(){log.push(1);return 1;}};
+            ${pick(['Object.preventExtensions(o);','Object.seal(a);','Object.freeze(a);',''])}
+            const ok=Reflect.set(o,"length",size);
+            return [ok,log,o.length===size,a.length,Object.hasOwn(o,"length")];`
+    };
+    const cases=({descriptors,properties,receivers,lifecycle,compiler,interactions})[suite]??recipes;
     const family=Object.keys(cases)[index%Object.keys(cases).length];
     const body=cases[family]();
-    return {index,family,source:wrap(body)};
+    return {index,family,source:wrap(body),forwarded};
 }
 
 // Tag the values JSON alone would drop or silently convert to null. The

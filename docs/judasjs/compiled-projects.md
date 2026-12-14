@@ -380,6 +380,22 @@ For iterable input, `Array.from` constructs the result without a length
 argument. For array-like input it passes the source length. In both cases
 it defines the output properties in order, then sets the final length.
 
+When `Reflect.set(target, "length", value, receiver)` writes through a
+different object, a read-only length on the target, its prototype or the
+receiving array can reject the write before conversion. A conversion can
+itself freeze or resize the array. The final definition checks the new
+length and flags.
+
+One proxy case has different completion results. If a `defineProperty`
+trap forwards a value-only descriptor to a writable array length, the
+bundled QuickJS version can throw `TypeError` **after** changing the array.
+Native returns true for this successful write, following the
+[ECMAScript proxy definition rules](https://tc39.es/ecma262/multipage/ordinary-and-exotic-objects-behaviours.html#sec-proxy-object-internal-methods-and-internal-slots-defineownproperty-p-desc).
+An omitted `writable` flag preserves the existing setting. Explicitly
+reporting a locked length while leaving it writable still fails. Avoid
+depending on a thrown error for rollback. See `forwardedArrayLength`
+in `tests/compiled_language/reference_order.js`.
+
 Functions can capture `arguments` and `new.target` through arrows. Function
 constructors, bound calls, class expressions, computed fields, static blocks
 and derived initialization share the same call machinery. In a derived
@@ -716,7 +732,7 @@ An empty `await using` declaration can share the suspension of an async
 disposer in native code. The migration VM waits separately for each empty
 declaration. This can change when a cleanup callback runs relative to
 queued work. The standalone and exported comparisons check both exact
-sequences in `tests/compiled_language/async_expectations.json`.
+sequences in `tests/compiled_language/migration_expectations.json`.
 `AsyncDisposableStack` runs cleanup in reverse order. Call
 `await stack.disposeAsync()` from an async helper.
 
@@ -876,7 +892,9 @@ rollback followed by another update. These are language comparisons only.
 Use `--suite receivers` to check grouped calls and optional chains, constructor
 field order, revivers and coercion side effects. Use `--suite properties`
 for indexed and inherited writes, prototype changes, proxies, deletion and
-observable getters. The generator's suite names and larger campaign sizes
+observable getters. Use `--suite descriptors` for length and element locks,
+receiver accessors, proxy definitions, partial shrinks and changes made
+by conversion hooks during a write. The generator's suite names and larger campaign sizes
 live in `tests/GeneratedSuites.json`. A reproducer can use the saved suite,
 seed and `--start` index with `--count 1`.
 
@@ -884,7 +902,10 @@ To run all of those sizes serially with a single seed, give the campaign
 a fresh directory. It retains each suite's JSON report, checker and emitter
 hashes, failing indices and per-family counts. Core and async also run the
 deliberate mutation and invalid-program controls. Async additionally requires
-the comparison tool to reject two unsettled results.
+the comparison tool to reject two unsettled results. For a forwarded proxy
+write, both runtimes must produce the exact expected array, trap log and
+return or error. The report counts these separately from matching programs.
+Standalone `--replay` still compares arbitrary source strictly.
 
 ```sh
 python3 tools/workspace_storage.py run -- python3 projects/native_delivery/Tests/language_campaign.py \
@@ -934,13 +955,18 @@ python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs
 ```
 
 For an optional third comparison, run the following with Node 24 or later.
-The verifier regenerates the trusted async cases locally from the seed,
-checks their hashes and compares both recorded results with V8. It accepts
+The verifier regenerates the trusted async and descriptor cases locally
+from the seed and checks their hashes. It compares all native results to
+V8, then checks the QuickJS observations including the expected proxy
+exception and the side effects that must precede it. It accepts
 complete generated reports only. It never executes source from a report.
 Use the same generator revision that produced the observations.
 
 ```sh
 node scripts/verify_async_observations.mjs "$evidence/async.json"
+# Alternatively, check both full suites from the campaign.
+node scripts/verify_async_observations.mjs "$evidence/language/async.json" \
+  "$evidence/language/descriptors.json"
 ```
 
 The typed array suite rotates through all twelve element formats. Each
@@ -1111,8 +1137,8 @@ JudasJS. The surface test checks names against the inventory as well as
 the other runtime, so a shared omission fails. A one-sided boolean result
 can be a useful test lead. Some operations throw on failure or always
 return a constant on success. Neither a return nor a matching image covers every argument,
-failure mode, game, platform or frame budget. Three separately specified
-asynchronous cleanup contracts remain distinct from matching examples.
+failure mode, game, platform or frame budget. Three asynchronous cleanup contracts and one
+proxy write contract remain distinct from matching examples.
 
 ### Compare another game
 

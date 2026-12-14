@@ -1,4 +1,4 @@
-// Independently replay the repository's generated async programs in Node.
+// Independently replay generated async and descriptor programs in Node.
 // Never import source from the report or from a user-supplied replay file.
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -7,46 +7,59 @@ import {program} from '../tests/GeneratedPrograms.mjs';
 
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const generator=digest(readFileSync(new URL('../tests/GeneratedPrograms.mjs',import.meta.url)));
-if (process.argv.length<3) throw Error('Pass async differential reports created with --observations');
+if (process.argv.length<3) throw Error('Pass async or descriptor reports created with --observations');
 if (typeof Promise.withResolvers!=='function'||typeof SuppressedError!=='function')
     throw Error('Use Node 24 or later with explicit resource management support');
 
-let count=0;
+let count=0,separate=0;
 const unique=new Set();
 for (const file of process.argv.slice(2)) {
     const report=JSON.parse(readFileSync(file,'utf8'));
-    assert.equal(report.suite,'async');
+    assert.ok(['async','descriptors'].includes(report.suite));
+    assert.deepStrictEqual(report.failures,[],'failed differential comparisons');
     assert.equal(report.generator,generator,'generator changed since capture');
     assert.ok(Number.isInteger(report.seed)&&report.seed>=0&&report.seed<=0xffffffff);
     assert.ok(Number.isInteger(report.start)&&report.start>=0&&report.start<=0x7fffffff);
     assert.ok(Number.isInteger(report.count)&&report.count>0&&report.count<=100000);
     assert.equal(report.completed,report.count,'incomplete run');
     assert.equal(report.observations?.length,report.count,'missing observations');
+    const pairs=report.separateContracts??[];
+    let pinned=0;
     for (const [offset,row] of report.observations.entries()) {
         const index=report.start+offset;
         const label=file+' index '+index;
         assert.equal(row.index,index,label);
-        const {source}=program(report.seed,index,'async');
+        const {source,forwarded}=program(report.seed,index,report.suite);
         assert.equal(row.sourceHash,digest(source),label+' input changed');
         const module=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64')+'#'+count);
         const output=module.run();
         await new Promise(done=>setImmediate(done));
-        assert.equal(output.settled,true,label+' still pending in V8');
+        if (report.suite==='async') assert.equal(output.settled,true,label+' still pending in V8');
         const expected=JSON.parse(JSON.stringify(output));
-        for (const runtime of ['reference','native'])
-            assert.deepStrictEqual(JSON.parse(row[runtime]),expected,label+' '+runtime+' differs from V8');
+        assert.deepStrictEqual(JSON.parse(row.native),expected,label+' native differs from V8');
+        if (forwarded) {
+            // The migration VM reports failure only after forwarding the
+            // descriptor. It must still match V8 on every side effect.
+            const pair=pairs[pinned++], result=JSON.parse(output);
+            assert.equal(result[0],true);
+            result[0]='TypeError';
+            assert.equal(JSON.parse(row.reference),JSON.stringify(result),label+' unexpected VM result');
+            assert.deepStrictEqual(pair,{...row,family:'proxyReceiver',input:forwarded},label+' missing paired evidence');
+            ++separate;
+        } else assert.deepStrictEqual(JSON.parse(row.reference),expected,label+' QuickJS differs from V8');
         unique.add(row.sourceHash);
         ++count;
     }
+    assert.equal(pinned,pairs.length,'unexpected separate contracts');
 }
-console.log('PASS',count,'async observations,',unique.size,'distinct inputs, Node',process.version,'V8',process.versions.v8);
+console.log('PASS',count,'native observations,',separate,'paired differences,',unique.size,'distinct inputs, Node',process.version,'V8',process.versions.v8);
 
 // A native correction can deliberately differ from the migration VM.
 // Check the native side of each pinned pair independently of both players.
 const fixtures=new URL('../tests/compiled_language/',import.meta.url);
-const contracts=JSON.parse(readFileSync(new URL('async_expectations.json',fixtures)));
+const contracts=JSON.parse(readFileSync(new URL('migration_expectations.json',fixtures)));
 const checked=new Set();
-for (const stem of ['async','async_iteration']) {
+for (const stem of ['async','async_iteration','reference_order']) {
     const source=readFileSync(new URL(stem+'.js',fixtures));
     const functions=await import('data:text/javascript;base64,'+source.toString('base64'));
     for (const [name,fn] of Object.entries(functions)) {
@@ -58,5 +71,5 @@ for (const stem of ['async','async_iteration']) {
         checked.add(key);
     }
 }
-assert.equal(checked.size,Object.keys(contracts).length,'missing async example');
-console.log('PASS',checked.size,'native cleanup expectations independently matched V8');
+assert.equal(checked.size,Object.keys(contracts).length,'missing migration example');
+console.log('PASS',checked.size,'native migration expectations independently matched V8');

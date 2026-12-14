@@ -60,7 +60,18 @@ function emit(cases) {
     return compileExamples(files).source;
 }
 
-function compare(cases,mutant=false,stats=null,observations=null) {
+// The bundled VM rejects the proxy's successful value-only definition
+// *after* forwarding it. ECMA-262 [[DefineOwnProperty]] only disallows
+// explicitly setting writable to false here. Both must actually update the
+// array, with the same order of traps and conversions. A throw alone fails.
+function forwardedWrite(input,reference,native) {
+    const items=[input.first,5,6,'@undefined'].slice(0,input.length);
+    const events=[['get','length'],['define','length',['value']],'size','size'];
+    const expected=status=>JSON.stringify(JSON.stringify([status,items,events]));
+    return reference===expected('TypeError')&&native===expected(true);
+}
+
+function compare(cases,mutant=false,stats=null,observations=null,separate=null) {
     const library=path.join(scratch,'cases.so');
     let source=emit(cases);
     if (mutant) {
@@ -93,6 +104,13 @@ function compare(cases,mutant=false,stats=null,observations=null) {
         if (cases[i].mustSettle&&reference===native&&JSON.parse(reference)?.settled!==true)
             throw Error('both runtimes left a pending result for '+cases[i].index);
         if (observations) observations.push({index:cases[i].index,sourceHash:digest(cases[i].source),reference,native});
+        if (cases[i].forwarded) {
+            if (!forwardedWrite(cases[i].forwarded,reference,native))
+                return {...cases[i],reference,native};
+            separate?.push({index:cases[i].index,family:cases[i].family,sourceHash:digest(cases[i].source),
+                            input:cases[i].forwarded,reference,native});
+            return null;
+        }
         if (stats) {
             const out=JSON.parse(reference);
             if (typeof out==='string'&&out.startsWith('throw:')) {
@@ -205,7 +223,7 @@ function run() {
     const record={suite,seed,start,count,batch,check:digest(fs.readFileSync(check)),
         compiler:execFileSync(compiler,['--version'],{encoding:'utf8'}).split('\n')[0],
         generator:digest(fs.readFileSync(path.join(root,'tests/GeneratedPrograms.mjs'))),emitter:emitterHash,
-        families:{},exceptions:{},completed:0,unique:0,failures:[],reduced:0};
+        families:{},exceptions:{},completed:0,unique:0,failures:[],separateContracts:[],reduced:0};
     if (options.observations) record.observations=[];
     const sources=new Set(),before=performance.now();
     const save=()=>{
@@ -252,7 +270,7 @@ function run() {
             record.families[test.family]=(record.families[test.family]||0)+1;
         }
         let failures;
-        try { failures=compare(tests,false,record.exceptions,record.observations); }
+        try { failures=compare(tests,false,record.exceptions,record.observations,record.separateContracts); }
         catch (error) {
             record.interrupted=isolate(tests,error);
             save();
@@ -265,10 +283,12 @@ function run() {
         record.unique=sources.size;
         record.failures.push(...failures);
         save();
-        console.log('Compared',record.completed,'of',count,'scripts | differences',record.failures.length);
+        console.log('Compared',record.completed,'of',count,'scripts | unexpected differences',record.failures.length,
+                    '| separate contracts',record.separateContracts.length);
     }
     for (const failure of record.failures.slice(0,budget)) {
-        failure.reduced=reduce(failure);
+        // Reducing a pinned case could remove the required side effect.
+        failure.reduced=failure.forwarded?{source:failure.source,reference:failure.reference,native:failure.native}:reduce(failure);
         if (failure.reduced.source.length<failure.source.length) ++record.reduced;
         save();
         console.error('MISMATCH suite',suite,'seed',seed,'index',failure.index,failure.family,
@@ -276,7 +296,8 @@ function run() {
     }
     save();
     console.log(record.failures.length?'FAIL':'PASS',record.completed,'compared,',record.unique,'distinct,',
-        record.failures.length,'differences,',record.reduced,'reduced in',record.seconds,'s');
+        record.failures.length,'unexpected differences,',record.separateContracts.length,'separate contracts,',
+        record.reduced,'reduced in',record.seconds,'s');
     if (record.failures.length) process.exitCode=1;
 }
 try {

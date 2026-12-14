@@ -1,4 +1,8 @@
 {
+  "reference_order.forwardedArrayLength": {
+    "native": [true,[1,2],[["value"],"size","size"],true],
+    "mixed": ["TypeError",[1,2],[["value"],"size","size"],true]
+  },
   "async.inputs": {
     "native": [0,0,1,"closed",2,[[2,5],[9,3],[true,1,2],19,true]],
     "mixed": [0,0,1,"closed",2,"closed",[[2,5],[9,3],[true,1,2],19,true]]

@@ -362,11 +362,15 @@ bool Context::set(const V &v,const std::string &key,V value,const V &receiver) {
         }
         if ((callable(*p)||p->kind(Kind::Array))&&owns(*p,key)) {
             if (p->ptr->frozen||callable(*p)) return false;
+            if (key=="length"&&!p->ptr->lengthWritable) return false;
             break;
         }
     }
     if (!receiver.ptr||receiver.ptr->frozen) return false;
-    if (receiver.kind(Kind::Proxy)) {
+    // A distinct array receiver uses its own property descriptor. Reject a
+    // locked length before valueOf runs, then re-read the descriptor after
+    // conversion in applyChange: the conversion can lock or resize the array.
+    if (receiver.kind(Kind::Proxy)||(receiver.kind(Kind::Array)&&key=="length")) {
         auto own=descriptor(receiver,key);
         if (own&&(!own->writable||own->accessor)) return false;
         Change d;
@@ -382,7 +386,6 @@ bool Context::set(const V &v,const std::string &key,V value,const V &receiver) {
         return true;
     }
     if (receiver.kind(Kind::Array)) {
-        if (key=="length") return resizeArray(*this,receiver,checkedLength(*this,value));
         if (auto index=indexOf(key)) {
             if (receiver.ptr==arrayProto.ptr) o.indexed=true;
             if (*index>=maxArray) throw Limit("array index limit");
