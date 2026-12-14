@@ -261,6 +261,18 @@ void Properties::push_back(Property field) {
     names|=bit(fields.back().key);
     if (capacity) index(fields.size()-1);
 }
+bool Properties::copyPlainData(const Properties &source) {
+    // Only a fresh literal can skip checking for existing definitions.
+    // No getters, excluded/private keys or hidden fields on this path.
+    if (!empty()||this==&source) return false;
+    for (const auto &p:source)
+        if (p.accessor||p.restricted||!p.visible) return false;
+    // Keep the space the emitter reserved for fields after the spread.
+    // Recreate ordinary descriptors even when the source was frozen.
+    fields.reserve(fields.capacity()+source.size());
+    for (const auto &p:source) push_back({p.key,p.value,{},{}});
+    return true;
+}
 void Properties::erase(std::vector<Property>::iterator i) {
     fields.erase(i);
     if (capacity) rebuild(capacity);
@@ -911,14 +923,6 @@ V Context::readImport(V &link,std::string_view module,std::string_view key,bool 
     step();
     return canonical(value);
 }
-V Context::omit(const V &object,const List &excluded) {
-    auto out=make();
-    for (auto &key:keys(object,true,true)) {
-        if (std::none_of(excluded.begin(),excluded.end(),[&](const V &k){return k.text()==key;}))
-            define(out,key,get({object,V(key)}));
-    }
-    return out;
-}
 std::vector<std::string> Context::keys(const V &v, bool enumerable, bool allKeys) {
     if (v.empty()) fail("missing object");
     if (v.kind(Kind::Proxy)) return ProxyTrap(*this,v,"ownKeys").keys(v,enumerable,allKeys);
@@ -952,9 +956,6 @@ std::vector<std::string> Context::keys(const V &v, bool enumerable, bool allKeys
     if (allKeys&&v.ptr) for (auto &p:v.ptr->properties)
         if (!p.restricted&&symbolKey(p.key)&&(p.visible||!enumerable)) result.push_back(p.key);
     return result;
-}
-void Context::spread(const V &out, const V &from) {
-    if (!from.empty()) for (auto &k : keys(from,true,true)) define(out,k,get({from,V(k)}));
 }
 uint32_t Context::atom(const std::string &key) {
     if (atoms.size()>=262144) throw Limit("property name limit exceeded");

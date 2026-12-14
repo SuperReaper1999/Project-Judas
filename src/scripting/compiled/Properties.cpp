@@ -154,6 +154,24 @@ bool applyChange(Context &c,const V &v,const Change &d) {
     else o.properties.push_back(std::move(field));
     return true;
 }
+bool visibleOwn(Context &c,const V &object,const std::string &key) {
+    const auto field=c.descriptor(object,key);
+    return field&&field->visible;
+}
+enum class WriteMode { Define, Assign };
+void copyProperties(Context &c,const V &out,const V &from,WriteMode mode,const List &excluded={}) {
+    // The bundled runtime snapshots enumerable keys on ordinary sources.
+    // Proxies expose each descriptor trap *after* exclusions and immediately
+    // before its read. An earlier read can change the next descriptor.
+    const bool proxy=from.kind(Kind::Proxy);
+    for (const auto &key:c.keys(from,!proxy,true)) {
+        if (std::any_of(excluded.begin(),excluded.end(),[&](const V &k){return k.text()==key;})) continue;
+        if (proxy&&!visibleOwn(c,from,key)) continue;
+        auto value=c.get({from,V(key)});
+        if (mode==WriteMode::Assign) c.put({{out,V(key)},std::move(value)});
+        else c.define(out,key,std::move(value));
+    }
+}
 void defineMany(Context &c,const V &v,const V &descriptors) {
     if (!v.ptr || descriptors.empty()) fail("invalid property definitions");
     // Preserve the shipped player's failure semantics. JS_ObjectDefineProperties
@@ -187,6 +205,18 @@ std::string tag(const V &v) {
     return "Object";
 }
 } // namespace
+
+void Context::spread(const V &out,const V &from) {
+    if (from.empty()) return;
+    if (from.kind(Kind::Plain)&&out.kind(Kind::Plain)&&out.ptr->extensible&&!out.ptr->frozen&&
+        out.ptr->properties.copyPlainData(from.ptr->properties)) return;
+    copyProperties(*this,out,from,WriteMode::Define);
+}
+V Context::omit(const V &object,const List &excluded) {
+    auto out=make();
+    copyProperties(*this,out,object,WriteMode::Define,excluded);
+    return out;
+}
 
 bool Context::setPrototype(const V &v,const V &proto) {
     if (!v.ptr||(!proto.ptr&&proto.type!=Tag::Null)) return false;
@@ -235,7 +265,7 @@ std::optional<Property> Context::descriptor(const V &v,const std::string &key) {
     }
     if (!owns(v,key)) return {};
     if (v.stringBox()&&owns(v.unbox(),key)) return descriptor(v.unbox(),key);
-    if (callable(v)&&key=="prototype") get({v,V(key)});
+    if (callable(v)&&key=="prototype"&&!v.ptr->own(key)) get({v,V(key)});
     if (v.ptr) if (auto *p=v.ptr->own(key)) {
         auto copy=*p;
         if (v.ptr->frozen) copy.writable=copy.configurable=false;
@@ -479,7 +509,7 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
         if (first.empty()) fail("missing Object.assign target");
         auto target=box(first);
         for (size_t i=1;i<a.size();++i) if (!a[i].empty())
-            for (const auto &k:keys(a[i],true,true)) put({{target,V(k)},get({a[i],V(k)})});
+            copyProperties(*this,target,a[i],WriteMode::Assign);
         return target;
     }
     if (op=="fromEntries") {
@@ -502,9 +532,14 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
     if (op=="values"||op=="keys"||op=="entries"||op=="getOwnPropertyNames"||op=="ownKeys") {
         List out;
         const bool all=op=="getOwnPropertyNames"||op=="ownKeys";
-        for (const auto &key:keys(first,!all,op=="ownKeys")) {
+        // values/entries take a key snapshot, then check visibility at
+        // each read. Only proxies or getters can change it during the walk.
+        const bool live=!all&&op!="keys"&&first.ptr&&
+            (first.kind(Kind::Proxy)||std::any_of(first.ptr->properties.begin(),first.ptr->properties.end(),
+                [](const Property &p){return p.accessor&&p.visible&&!p.restricted&&!symbolKey(p.key);}));
+        for (const auto &key:keys(first,!all&&!live,op=="ownKeys")) {
             if (op=="keys"||all) out.push_back(propertyKey(key));
-            else if (first.kind(Kind::Proxy)||owns(first,key)) {
+            else if (!live||visibleOwn(*this,first,key)) {
                 V val=get({first,V(key)});
                 out.push_back(op=="values"?val:array({V(key),val}));
             }

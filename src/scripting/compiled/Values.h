@@ -95,6 +95,7 @@ public:
         return names&bit(key)?lookup(key,restricted):nullptr;
     }
     void push_back(Property field);
+    bool copyPlainData(const Properties &source);
     void erase(std::vector<Property>::iterator i);
     void reserve(size_t size) { fields.reserve(size); }
     bool empty() const { return fields.empty(); }

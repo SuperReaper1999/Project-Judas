@@ -327,6 +327,14 @@ QuickJS player, `Object.defineProperties` applies descriptors in order. A
 malformed later descriptor leaves earlier definitions in place. This differs
 from ECMAScript's all-descriptors-first validation rule.
 
+A spread into a fresh object copies ordinary data fields directly. The
+new fields are writable, configurable and enumerable even when the source
+is frozen. Nested objects keep their identity. Spread, object rest and
+`Object.assign` use the bundled player's snapshot of enumerable keys for
+ordinary sources. For proxies they skip excluded keys before checking each
+descriptor and reading its value. `Object.values` and `Object.entries`
+check each key's current visibility when a getter can change later fields.
+
 A computed property key is converted once before the right-hand side of an
 assignment. Objects can supply `Symbol.toPrimitive`, `valueOf` or `toString`.
 The native runtime also handles boxed numbers, strings and booleans, custom

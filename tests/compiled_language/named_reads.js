@@ -191,3 +191,40 @@ export function firstNamedWrite() {
     const assigned=frozen.x=10;
     return [log,assigned,seen];
 }
+
+export function plainSpreadDescriptors() {
+    const symbol=Symbol('tag'), nested={n:1};
+    const input=Object.freeze({b:1,11:'second',2:'first',[symbol]:nested,
+        ['__proto__']:17,a:4,c:5,d:6,e:7,f:8,g:9,h:10,i:11,j:12,k:13,l:14});
+    const copy={...input,a:9,tail:true};
+    const overwrite={a:88,...input};
+    const keys=Reflect.ownKeys(copy).map(k=>k===symbol?'tag':k);
+    const before=Object.getOwnPropertyDescriptor(copy,'b');
+    copy.b=98;
+    delete copy.k;
+    copy[symbol].n++;
+    return [keys,before,copy.b,input.b,copy.a,overwrite.a,copy.__proto__,
+        Object.getPrototypeOf(copy)===Object.prototype,copy.tail,'k' in copy,
+        copy[symbol]===nested,nested.n,copy.l];
+}
+
+export function enumerableReadOrder() {
+    function run(operation) {
+        const o={get a() {
+            Object.defineProperty(this,'b',{enumerable:false});
+            Object.defineProperty(this,'c',{enumerable:true});
+            delete this.d;
+            this.f=6;
+            return 1;
+        },b:2,c:3,d:4,e:5};
+        Object.defineProperty(o,'c',{enumerable:false});
+        return operation(o);
+    }
+    const fn=()=>{};
+    let calls=0;
+    Object.defineProperty(fn,'prototype',{enumerable:true,get(){return ++calls;}});
+    const desc=Object.getOwnPropertyDescriptor(fn,'prototype');
+    return [run(o=>Object.entries(o)),run(o=>Object.values(o)),
+        run(o=>Reflect.ownKeys({...o})),run(o=>Reflect.ownKeys(Object.assign({},o))),
+        typeof desc.get,calls,Object.values(fn),calls];
+}

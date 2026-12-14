@@ -130,3 +130,38 @@ export function arrayReentry() {
     });
     return [trace,a,removed,0 in removed,b,c,changed];
 }
+
+export function proxyCopyOrder() {
+    function run(mode) {
+        const log=[],symbol=Symbol('copy');
+        const source={a:1,b:2,c:3,[symbol]:4};
+        const label=k=>k===symbol?'S':k;
+        const proxy=new Proxy(source,{
+            ownKeys(t) {log.push('keys');return Reflect.ownKeys(t);},
+            getOwnPropertyDescriptor(t,k) {
+                log.push('desc '+label(k));
+                return Reflect.getOwnPropertyDescriptor(t,k);
+            },
+            get(t,k) {
+                log.push('read '+label(k));
+                if(k==='a')delete t.b;
+                return t[k];
+            }
+        });
+        let result;
+        if(mode===0)result={...proxy};
+        if(mode===1)result=Object.assign({set a(v){
+            log.push('write '+v);
+            Object.defineProperty(source,'c',{enumerable:false});
+        }},proxy);
+        if(mode===2) {
+            const {c,[symbol]:s,...other}=proxy;
+            log.push(c,s);
+            result=other;
+        }
+        if(mode===3)result=Object.entries(proxy);
+        if(mode===4)result=Object.values(proxy);
+        return [log,Reflect.ownKeys(result).map(label),result[symbol],result];
+    }
+    return [0,1,2,3,4].map(run);
+}
