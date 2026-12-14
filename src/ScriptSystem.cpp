@@ -5,6 +5,7 @@
 #include "scripting/compiled/Numeric.h"
 namespace {
 struct FixedMapScope {
+    JudasCompiled::VelocityWrite previousWrite = JudasCompiled::writeVelocityBatch;
     JudasCompiled::PositionRead previousRead = JudasCompiled::positionRead;
     JudasCompiled::MapDispatch previous = JudasCompiled::mapDispatch;
     explicit FixedMapScope(ResourceManager *resources) {
@@ -23,6 +24,7 @@ struct FixedMapScope {
         }, mode == "1", trace, mode == "0"};
     }
     ~FixedMapScope() {
+        JudasCompiled::writeVelocityBatch = previousWrite;
         JudasCompiled::positionRead = previousRead;
         JudasCompiled::mapDispatch = previous;
     }
@@ -442,6 +444,42 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
         return;
 #ifdef JUDAS_COMPILED_OBJECTS
     FixedMapScope maps(m->world->Resources());
+    static const bool batchVelocity = !std::getenv("JUDAS_DISABLE_VELOCITY_BATCH");
+    JudasCompiled::writeVelocityBatch = nullptr;
+    if (batchVelocity && !m->world->NetworkClient())
+        JudasCompiled::writeVelocityBatch = [](void *host, const JSValue &list, const JSValue &value) {
+            using namespace JudasCompiled;
+            auto &runtime = *static_cast<Impl *>(host);
+            if (!runtime.fixed || !value.kind(Kind::Plain)) return false;
+            glm::vec3 velocity;
+            int axis = 0;
+            for (auto key : {"x", "y", "z"}) {
+                const auto *field = value.ptr->own(key);
+                if (!field || field->accessor || field->value.type != Tag::Number ||
+                    !std::isfinite(field->value.number) || std::abs(field->value.number) > 1e20) return false;
+                velocity[axis++] = static_cast<float>(field->value.number);
+            }
+            // Validate before writing. A miss replays the ordinary loop,
+            // including any prefix writes before a stale handle or exception.
+            std::array<CharacterMotor *, 256> motors;
+            size_t count = 0;
+            const auto setter = runtime.characterVelocitySetter.lock();
+            if (!setter) return false;
+            for (const auto &item : list.ptr->items) {
+                if (!item.kind(Kind::Plain) || item.ptr->own("velocity") || item.ptr->frozen) return false;
+                const auto &proto = item.ptr->prototype;
+                if (!proto.kind(Kind::Plain)) return false;
+                const auto *field = proto.ptr->own("velocity");
+                const auto *id = item.ptr->own("id");
+                if (!field || !field->accessor || field->setter.ptr != setter ||
+                    !id || id->accessor || id->value.type != Tag::String) return false;
+                auto *motor = runtime.world->RuntimeCharacter(ScriptBindingValues::ReadEntityId(runtime.ctx,id->value));
+                if (!motor) return false;
+                motors[count++] = motor;
+            }
+            for (size_t i=0; i<count; ++i) motors[i]->velocity = velocity;
+            return true;
+        };
     static const bool snapshots = !std::getenv("JUDAS_DISABLE_POSITION_BATCH");
     JudasCompiled::positionRead = nullptr;
     if (snapshots && !m->world->NetworkClient())

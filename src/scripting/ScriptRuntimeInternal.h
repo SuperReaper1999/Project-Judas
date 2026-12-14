@@ -67,7 +67,7 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
     JudasCompiled::ModuleHost::Pinned code;
     JudasCompiled::ModuleHost::Lease pendingCode;
     bool pendingPreserve = false;
-    JudasCompiled::WeakObject entityTransformGetter;
+    JudasCompiled::WeakObject entityTransformGetter, characterVelocitySetter;
     JSContext storage;
     JSContext *ctx = &storage;
 #else
@@ -199,6 +199,10 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
             auto proto=ctx->get({entity,JSValue("prototype")});
             if (auto *field=proto.ptr->own("transform");field&&field->accessor)
                 entityTransformGetter=JudasCompiled::WeakObject(field->getter.ptr);
+            auto character=ctx->get({library,JSValue("Character")});
+            auto motor=ctx->get({character,JSValue("prototype")});
+            if (auto *field=motor.ptr->own("velocity");field&&field->accessor)
+                characterVelocitySetter=JudasCompiled::WeakObject(field->setter.ptr);
             ctx->modules.emplace("judas",library);
         }
     }

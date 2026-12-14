@@ -216,6 +216,23 @@ inline void guardNumericMap(const Context &c,const Value &input) {
         !c.defaultArrayIterator()) throw NumericMiss{};
 }
 
+using VelocityWrite=bool (*)(void *,const Value &,const Value &);
+inline thread_local VelocityWrite writeVelocityBatch=nullptr;
+inline bool velocityBatch(Context &c,const Value &list,const Value &value) {
+    if (!writeVelocityBatch||!list.kind(Kind::Array)||list.ptr->prototype.ptr!=c.arrayProto.ptr||
+        list.ptr->indexed||list.ptr->own(c.iteratorKey)||!c.defaultArrayIterator()||
+        c.arrayProto.ptr->indexed||c.objectProto.ptr->indexed||c.depth+3>Context::maxDepth) return false;
+    const auto *bridge=c.global.ptr->own("__judas");
+    if (!bridge||bridge->accessor||!bridge->value.kind(Kind::Function)||
+        bridge->value.ptr->builtin!="__judas") return false;
+    const auto count=list.ptr->items.size();
+    // Loop, setter, call helper and native dispatch.
+    if (count<2||count>256||count>(c.limit-c.ticks)/4||!writeVelocityBatch(c.host,list,value)) return false;
+    c.ticks+=4*count;
+    if (mapDispatch.trace) std::fprintf(stderr,"[JudasJS velocity] rows=%zu\n",count);
+    return true;
+}
+
 // The host validates the standard Entity getter and resolves live positions
 // synchronously. Only these three numbers cross the worker boundary.
 struct PositionSample { double x,y,z; };

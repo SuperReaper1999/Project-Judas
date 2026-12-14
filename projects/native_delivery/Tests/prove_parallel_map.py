@@ -15,7 +15,11 @@ from player_trace import require, rows
 from prove_browser import play, probes
 
 
-def select(mode):
+def select(mode, velocity):
+    if velocity and mode == '0':
+        os.environ['JUDAS_DISABLE_VELOCITY_BATCH'] = '1'
+    else:
+        os.environ.pop('JUDAS_DISABLE_VELOCITY_BATCH', None)
     if mode == 'b':
         os.environ['JUDAS_DISABLE_POSITION_BATCH'] = '1'
         mode = '0'
@@ -99,7 +103,39 @@ def spatial_motor(game, source):
     let velocity=motor.velocity;''').replace('mul(direction,this.properties.speed)', 'mul(direction,speed)')
 
 
-def check(build, launcher, evidence, loops=False, spatial=False):
+def velocity_motor(game, source):
+    scene = game / 'Scenes/main.judas'
+    text = scene.read_text()
+    settings = text[text.index('  motor.enabled'):text.index('  ui.asset', text.index('  motor.enabled'))]
+    extras = ''.join(f'\nobject {i} "Follower {i}"\n{settings}  position {i*3} 1 6\n'
+                     '  rotation 1 0 0 0\n  scale 1 1 1\nend\n' for i in range(14, 77))
+    scene.write_text(text.replace('next-id 14', 'next-id 77') + extras)
+    return source.replace('this.entity=entity;', '''
+    this.group=[entity.character];
+    for(let i=14;i<77;i++) this.group.push(world.entity(i).character);
+    this.entity=entity;''').replace('motor.velocity=velocity;', '''
+    const group=this.group;
+    if(!this.checked) {
+        const stale=world.entity(14).character;
+        stale.id='999999';
+        const broken=[motor,stale];
+        const intent={x:3,y:0,z:0};
+        let failed=false;
+        try {for(const m of broken) m.velocity=intent;} catch(error) {failed=true;}
+        if(!failed||motor.velocity.x!==3) throw new Error('missing prefix write');
+        let calls=0;
+        const custom={get x(){return ++calls;},y:0,z:0};
+        const pair=[motor,motor];
+        for(const m of pair) m.velocity=custom;
+        if(calls!==2||motor.velocity.x!==2) throw new Error('lost ordered getter');
+        this.checked=true;
+    }
+    for(const m of group) m.velocity=velocity;
+    if(group[63].velocity.z!==motor.velocity.z) throw new Error('late velocity');
+    ''').replace('mul(direction,this.properties.speed)', 'mul(direction,3)')
+
+
+def check(build, launcher, evidence, loops=False, spatial=False, velocity=False):
     labels = ('closest', 'priority', 'total') if loops else ('distance', 'near', 'score', 'extent', 'slope')
     sizes = (4096,)*3 if loops else (4096,1024,2048,8192,8192)
     kind = 'loop' if loops else 'map'
@@ -129,6 +165,9 @@ def check(build, launcher, evidence, loops=False, spatial=False):
     let velocity=motor.velocity;''').replace('mul(direction,this.properties.speed)', 'mul(direction,speed)')
         if spatial:
             source = spatial_motor(game, motor.read_text())
+        if velocity:
+            source = velocity_motor(game, motor.read_text())
+            labels = ()
         motor.write_text(source)
         args = SimpleNamespace(build=build, project=next(game.glob('*.judasproj')), launcher=launcher,
                                graphics='vulkan', profile_depth=None, timing_from=60)
@@ -136,8 +175,8 @@ def check(build, launcher, evidence, loops=False, spatial=False):
         replay.export('native', package, evidence, args)
         entry = work / launcher.name
         shutil.copy2(launcher, entry)
-        for mode in ('b01a' if spatial else '01a'):
-            select(mode)
+        for mode in ('b01a' if spatial else '0a' if velocity else '01a'):
+            select(mode, velocity)
             os.environ['JUDAS_TRACE_MAP'] = '1'
             result = play(evidence, entry)
             if mode == ('b' if spatial else '0'):
@@ -153,7 +192,12 @@ def check(build, launcher, evidence, loops=False, spatial=False):
                         continue
                     require(len(snaps) == (110 if name == 'start' else 90), 'missing entity snapshots')
                     print(mode, name, 'snapshot ns', statistics.median(map(int, snaps)))
-                require(len(samples) >= len(labels) and len(samples) % len(labels) == 0, 'missing numeric maps')
+                if velocity:
+                    counts = re.findall(r'JudasJS velocity\] rows=(\d+)', trace)
+                    expected = 110 if name == 'start' else 90
+                    require(counts == ([] if mode == '0' else ['64']*expected), 'velocity batch count')
+                else:
+                    require(len(samples) >= len(labels) and len(samples) % len(labels) == 0, 'missing numeric maps')
                 for i, label in enumerate(labels):
                     batch = samples[i::len(labels)]
                     require(all(int(v[0]) == sizes[i] for v in batch), 'map order')
@@ -184,7 +228,7 @@ PRESENT_ALL
 ''')
             args.profile_depth, args.timing_from = None, 60
             for trial, mode in enumerate('b0aa0b' if spatial else '0aa0'):
-                select(mode)
+                select(mode, velocity)
                 out = evidence / f'{height}-{trial}-{mode}'
                 out.mkdir()
                 obs = replay.launch('native', package, out, args)
@@ -196,7 +240,7 @@ PRESENT_ALL
                 require(obs == control, 'changed timing run gameplay')
         args.profile_depth, args.timing_from = 4, None
         for trial, mode in enumerate('a0bb0a' if spatial else 'a00a'):
-            select(mode)
+            select(mode, velocity)
             out = evidence / f'profile-{trial}-{mode}'
             out.mkdir()
             obs = replay.launch('native', package, out, args)
@@ -211,4 +255,4 @@ PRESENT_ALL
 
 if __name__ == '__main__':
     check(*(Path(p).resolve() for p in sys.argv[1:4]), loops=sys.argv[4:] == ['--loops'],
-          spatial=sys.argv[4:] == ['--spatial'])
+          spatial=sys.argv[4:] == ['--spatial'], velocity=sys.argv[4:] == ['--velocity'])

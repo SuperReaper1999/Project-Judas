@@ -175,6 +175,14 @@ For comparison, set `JUDAS_DISABLE_POSITION_BATCH=1` to exercise the original
 getters. With batching enabled, `JUDAS_PARALLEL_MAP=0` measures serial scoring.
 The snapshot trace is included in loop time. Do not add those times together.
 
+Fixed updates can also broadcast one velocity to 2–256 Character handles.
+With local variables, write `for (const motor of motors) motor.velocity = intent;`.
+The owner validates the dense array, standard setters and plain numeric x/y/z
+fields before applying writes in order. Custom accessors, invalid handles and
+dependent computations use the ordinary loop so earlier writes remain visible
+if a later iteration throws. This saves binding calls without moving world
+writes onto workers. Set `JUDAS_DISABLE_VELOCITY_BATCH=1` for the original loop.
+
 Each generated transform learns separately per thread and size band
 (starting at 1,024, 2,048, 4,096 and 8,192). Five ordinary serial calls
 establish a median. At 45 microseconds or above, up to five subsequent
@@ -193,6 +201,7 @@ the Vulkan launcher. Use a new evidence directory.
 python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_parallel_map.py "$b" "$launcher" .cache/map-proof
 python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_parallel_map.py "$b" "$launcher" .cache/loop-proof --loops
 python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_parallel_map.py "$b" "$launcher" .cache/position-proof --spatial
+python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_parallel_map.py "$b" "$launcher" .cache/velocity-proof --velocity
 ```
 
 ## Play in the editor

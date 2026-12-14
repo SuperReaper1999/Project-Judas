@@ -846,9 +846,30 @@ function emitModule(record,prefix) {
                     '[[maybe_unused]] auto &frame='+parent+'.frame;\n'+code;
             return 'auto '+parent+'=frame;\n[[maybe_unused]] auto frame=c.scope('+parent+','+width+');\n'+code;
         }
+        // A broadcast has no loop-carried reads. Only peek at local slots:
+        // imports, getters, empty loops and TDZ failures keep ordinary evaluation.
+        function velocityBatch(s,ordinary) {
+            if (record.debug||record.eager||s.awaitModifier||!ts.isForOfStatement(s)||
+                !ts.isVariableDeclarationList(s.initializer)||!(s.initializer.flags&ts.NodeFlags.Const)||
+                !ts.isIdentifier(s.expression)) return ordinary;
+            const id=s.initializer.declarations[0].name;
+            const body=ts.isBlock(s.statement)&&s.statement.statements.length===1?s.statement.statements[0]:s.statement;
+            if (!ts.isIdentifier(id)||!ts.isExpressionStatement(body)) return ordinary;
+            const e=body.expression;
+            if (!ts.isBinaryExpression(e)||e.operatorToken.kind!==ts.SyntaxKind.EqualsToken||
+                !ts.isPropertyAccessExpression(e.left)||e.left.name.text!=='velocity'||
+                !ts.isIdentifier(e.left.expression)||e.left.expression.text!==id.text||!ts.isIdentifier(e.right)) return ordinary;
+            const slots=[];
+            for (const n of [s.expression,e.right]) {
+                const binding=local.get(n.text);
+                if (!binding||binding.expr||n.text===id.text||binding.depth!==depth) return ordinary;
+                slots.push('slot(frame,0,'+binding.index+')');
+            }
+            return 'if (!velocityBatch(c,'+slots.join(',')+')) {\n'+ordinary+'}\n';
+        }
         function statement(s) {
             if (ts.isDebuggerStatement(s)) return probe(s);
-            const code=emitStatement(s);
+            const code=velocityBatch(s,emitStatement(s));
             if (ts.isBlock(s)||!code) return code;
             return 'c.at('+location(s.getStart(),s.getSourceFile())+');\n'+probe(s)+code;
         }

@@ -235,3 +235,12 @@ export function positionGuards() {
     const maybe=Math.min(...entities.map((e,i)=>i>0?e.transform.position.x:7));
     return [score,maybe,calls];
 }
+
+export function orderedVelocityWrites() {
+    const seen=[];
+    const targets=[{set velocity(v){seen.push(v.x);}}, {set velocity(v){seen.push(v.y);}}];
+    const intent={x:2,y:3,z:4};
+    for(const m of targets) m.velocity=intent;
+    for(const m of targets) m.velocity={x:seen.length,y:seen.length};
+    return seen;
+}
