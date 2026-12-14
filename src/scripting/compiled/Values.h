@@ -476,7 +476,7 @@ struct Context {
     std::string json(const Value &v);
     uint32_t atom(const std::string &key);
     Value dispatch(const std::string &, const Value &, const List &);
-    Value arrayMethod(const std::string &,const Value &,const List &);
+    Value arrayMethod(const std::string &,const Value &,const List &,bool typedBuiltin=false);
     Value method(const Value &, const std::string &);
     void install();
     void installArrays();

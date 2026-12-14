@@ -117,7 +117,7 @@ std::vector<size_t> sortOrder(Context &c,const List &items,const V &compare) {
 }
 } // namespace
 
-Value Context::arrayMethod(const std::string &key,const Value &receiver,const List &args) {
+Value Context::arrayMethod(const std::string &key,const Value &receiver,const List &args,bool typedBuiltin) {
     const V first=arg(args,0), second=arg(args,1), third=arg(args,2);
     if (key=="from"||key=="of") {
         const bool from=key=="from";
@@ -186,7 +186,9 @@ Value Context::arrayMethod(const std::string &key,const Value &receiver,const Li
     const bool arrayReceiver=self.kind(Kind::Array);
     List empty;
     auto &items=arrayReceiver?self.ptr->items:empty;
-    const double len=arrayReceiver?double(items.size()):typed?double(self.ptr->viewLength()):
+    // Borrowed Array methods observe the public length, even for a typed
+    // receiver. TypedArray built-ins use the actual view length instead.
+    const double len=arrayReceiver?double(items.size()):typedBuiltin?double(self.ptr->viewLength()):
             std::max(0.,integer(primitive(get({self,V("length")}))));
     if (len>maxArray) throw Limit("array-like length limit");
     const size_t n=size_t(len);
@@ -200,7 +202,9 @@ Value Context::arrayMethod(const std::string &key,const Value &receiver,const Li
     };
     auto name=[](size_t i){return V(std::to_string(i));};
     auto exists=[&](size_t i){
-        return typed || (generic()?hasProperty(self,std::to_string(i)):present(items,i));
+        // An ordinary Array method sees holes beyond the live typed view.
+        if (typed) return typedBuiltin || i<self.ptr->viewLength();
+        return generic()?hasProperty(self,std::to_string(i)):present(items,i);
     };
     auto read=[&](size_t i){
         if (typed) return self.ptr->read(i);

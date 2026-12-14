@@ -133,3 +133,34 @@ export function copyTraps() {
     }
     return out;
 }
+
+export function borrowedTypedArrayMethods() {
+    const view = new Uint8Array([7, 8, 9]);
+    const trace = [];
+    Object.defineProperty(view, 'length', {
+        configurable: true, get() { trace.push('length'); return 1; }
+    });
+    const mapped = Array.prototype.map.call(view, (value, index, receiver) => {
+        trace.push([index, receiver === view]);
+        return value + 1;
+    });
+    const borrowedAt = Array.prototype.at.call(view, -1);
+    const typedAt = view.at(-1);
+    const typedMap = Array.from(view.map(value => value + 1));
+
+    Object.defineProperty(view, 'length', {configurable: true, value: 5});
+    const sparseMap = Array.prototype.map.call(view, value => value * 2);
+    const sparseSlice = Array.prototype.slice.call(view);
+    const hasUndefined = Array.prototype.includes.call(view, undefined);
+    const undefinedIndex = Array.prototype.indexOf.call(view, undefined);
+
+    Object.defineProperty(view, 'length', {
+        get() { throw new RangeError('custom length'); }
+    });
+    let thrown;
+    try { Array.prototype.join.call(view); }
+    catch (error) { thrown = error.name; }
+    return [trace, mapped, borrowedAt, typedAt, typedMap,
+        sparseMap, Object.keys(sparseMap), sparseSlice, Object.keys(sparseSlice),
+        hasUndefined, undefinedIndex, thrown, view.at(-1)];
+}

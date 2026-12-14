@@ -541,7 +541,7 @@ V Context::typed(const std::string &name,const V &self,const List &a) {
         }
         const auto method=name.substr(6);
         auto out=(method=="sort"||method=="toSorted")&&first.none()?
-            arrayMethod(method,self,{builtin("typed.order")}):arrayMethod(method,self,a);
+            arrayMethod(method,self,{builtin("typed.order")},true):arrayMethod(method,self,a,true);
         if (method=="with" || method=="toReversed" || method=="toSorted")
             return typed(format(v.element).name,{}, {out});
         return out;
