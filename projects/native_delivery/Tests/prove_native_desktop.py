@@ -94,7 +94,7 @@ def check(args, work):
     wrapper.chmod(0o700)
     source = play(evidence, wrapper)
     with motor.open("a") as output:
-        output.write("export async function unsupported() {}\n")
+        output.write("export async function* unsupported() {}\n")
     for label, cmd in (("bad-check", verify), ("bad-run", direct), ("bad-export", [export, project, package])):
         rejection = run(label, cmd, 1, JUDAS_TEST_SCRIPT=str(route))
         require(re.search(r"Assets/motor\.js:\d+:\d+: native-only: .+", rejection), label + " source location")

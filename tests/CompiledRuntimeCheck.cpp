@@ -155,6 +155,42 @@ void patternLimits() {
     std::cout<<"Pattern work, backtracking and nesting limits passed\n";
 }
 
+void jobLifetime() {
+    Context c;
+    const auto enqueue=c.globalValue("queueMicrotask");
+    auto post=[&](const Value &task){ c.invoke(enqueue,{},{task}); };
+    auto job=c.function([](Context &,const Value &state,const Value &,const List &){
+        state.ptr->store("done",Value(true));
+        return Value{};
+    },c.make());
+    WeakObject pending=job.ptr;
+    post(job);
+    job={};
+    c.collect();
+    VERIFY(!pending.expired());
+    const auto state=pending.lock()->parent;
+    c.drainJobs();
+    VERIFY(pending.expired()&&state.ptr->own("done")->value.truth());
+    auto again=c.function([](Context &ctx,const Value &task,const Value &,const List &){
+        return ctx.invoke(ctx.globalValue("queueMicrotask"),{},{task});
+    },{});
+    again.ptr->parent=again;
+    post(again);
+    bool limited=false;
+    try { c.drainJobs(); }
+    catch (const Limit &e) { limited=std::string_view(e.what())=="microtask budget exceeded"; }
+    VERIFY(limited&&c.jobs.empty());
+    c.begin();
+    post(c.function([](Context &,const Value &,const Value &,const List &)->Value {
+        fail("failed microtask");
+    },{}));
+    post(again);
+    bool failed=false;
+    try { c.drainJobs(); } catch (const Fault &) { failed=true; }
+    VERIFY(failed&&c.jobs.empty());
+    std::cout<<"Microtask roots, bounded recursive jobs and fault isolation passed\n";
+}
+
 void propertyIndex() {
     Properties fields;
     // All of these keys have the same length and initial. Cross the
@@ -402,7 +438,7 @@ int main(int argc,char **argv) {
     std::string_view location="lifetime";
     try {
         if (generated) { generatedBatch(); return 0; }
-        if (!surface) { lifetime(); patternLimits(); propertyIndex(); }
+        if (!surface) { lifetime(); patternLimits(); propertyIndex(); jobLifetime(); }
         require(groups.size()==modules.size(),"module count mismatch");
         size_t count=0,failed=0,imports=0;
         for (size_t index=0;index<modules.size();++index) {

@@ -1,4 +1,4 @@
-// Only the body of a synchronous generator needs suspension points. The
+// Generators and async helpers share suspension points. The
 // pinned TypeScript emitter supplies labelled blocks and jumps, with helpers
 // imported by name. They bind to engine C++ routines at build time. No tslib
 // module, JS helper source or evaluator is packaged in the game.
@@ -20,10 +20,13 @@ export function suspendable(ts,node,check,instance=false,reserved=[]) {
     const parent=node.getSourceFile();
     const body=node.body, start=body.getStart();
     const loc=sourcePosition(parent,start);
-    const line='export function* __body__() ';
+    const asynchronous=!!node.modifiers?.some(m=>m.kind===ts.SyntaxKind.AsyncKeyword);
+    const expression=!ts.isBlock(body);
+    const line=(asynchronous?'export async function':'export function*')+' __body__() '+
+        (expression?'{return (':'');
     // Parse the original signature normally. This keeps arity, internal
     // function names, captures, defaults and destructuring in the usual path.
-    const code=line+body.getText();
+    const code=line+body.getText()+(expression?');}':'');
     const used=new Set(reserved), privateNames=new Map();
     const preserved=new Map();
     function reserveNames(n) {
@@ -61,7 +64,7 @@ export function suspendable(ts,node,check,instance=false,reserved=[]) {
             // method bodies, fields or static blocks.
             let stop=0;
             function mark(child) {
-                if (ts.isYieldExpression(child)) stop=Math.max(stop,child.end);
+                if (ts.isYieldExpression(child)||ts.isAwaitExpression(child)) stop=Math.max(stop,child.end);
                 if (ts.isFunctionLike(child)||ts.isPropertyDeclaration(child)||
                     ts.isClassStaticBlockDeclaration(child)) {
                     if (child.name&&ts.isComputedPropertyName(child.name)) mark(child.name);
@@ -189,7 +192,7 @@ export function suspendable(ts,node,check,instance=false,reserved=[]) {
         return {line:loc.line+entry.originalLine,character:Math.max(0,entry.originalColumn+
             (entry.originalLine?0:loc.character-line.length))};
     });
-    const supported=['__generator','__values','__read','__spreadArray','__rest','__assign',
+    const supported=['__awaiter','__generator','__values','__read','__spreadArray','__rest','__assign',
         '__addDisposableResource','__disposeResources'];
     const helpers=new Map();
     let block;

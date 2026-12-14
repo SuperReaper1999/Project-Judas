@@ -29,7 +29,10 @@ function knownMethod(service,key) {
         typeof Object.getOwnPropertyDescriptor(Object.prototype,key)?.value==='function' ||
         callable.has(service)&&typeof Object.getOwnPropertyDescriptor(Function.prototype,key)?.value==='function';
 }
-const globals=new Set(['Promise','queueMicrotask','DisposableStack','AggregateError','SuppressedError','DOMException','Iterator','WeakMap','WeakSet','WeakRef','Proxy','RegExp','atob','btoa','escape','unescape','encodeURI','decodeURI','encodeURIComponent','decodeURIComponent','Symbol','parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
+const lifecycle=new Set(['start','restore','update','fixedUpdate','uiUpdate','presentationUpdate','destroy',
+    'onOriginShift','onUI','onCollisionEnter','onCollisionStay','onCollisionExit',
+    'onTriggerEnter','onTriggerStay','onTriggerExit','onFracture','onSignal']);
+const globals=new Set(['Promise','queueMicrotask','DisposableStack','AsyncDisposableStack','AggregateError','SuppressedError','DOMException','Iterator','WeakMap','WeakSet','WeakRef','Proxy','RegExp','atob','btoa','escape','unescape','encodeURI','decodeURI','encodeURIComponent','decodeURIComponent','Symbol','parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
     'SyntaxError','EvalError','URIError','InternalError','Function','Reflect',
     'TypeError','Int32Array','Set','Map','BigInt','console','Float64Array','Float32Array','Float16Array','BigInt64Array',
     'BigUint64Array','Uint8ClampedArray','Int8Array','Uint8Array','Int16Array','Uint16Array','Uint32Array','ArrayBuffer','SharedArrayBuffer','Atomics','DataView']);
@@ -155,7 +158,14 @@ function emitModule(record,prefix) {
         return key;
     }
     function fn(node,outer=null,opts={}) {
-        if (node.asteriskToken&&!opts.validateGenerator) {
+        const asynchronous=has(node,K.AsyncKeyword);
+        const suspends=asynchronous||!!node.asteriskToken;
+        if (asynchronous) {
+            check(node,!node.asteriskToken,'asynchronous functions with yield are unsupported');
+            if (ts.isMethodDeclaration(node)&&has(node.parent,K.DefaultKeyword)&&!has(node,K.StaticKeyword))
+                check(node,!lifecycle.has(node.name.text),'asynchronous gameplay callbacks are unsupported');
+        }
+        if (suspends&&!opts.validateGenerator) {
             // The host transform lowers const/let to function-scoped vars.
             // Check the original bindings and branches before it can obscure
             // invalid writes or diagnostics on either side of a yield.
@@ -165,8 +175,7 @@ function emitModule(record,prefix) {
             serial=saved;
         }
         const id=helperIds.get(node)?.code??name(), top=ts.isSourceFile(node), arrow=ts.isArrowFunction(node);
-        check(node,top||opts.initialize||(!has(node,K.AsyncKeyword)&&node.body),
-            'asynchronous functions are unsupported');
+        check(node,top||opts.initialize||node.body,'missing function body');
         let depth=(outer?.depth??-1)+1;
         check(node,depth<=32,'function nesting limit');
         const local=new Map(outer?.vars), own=new Set();
@@ -224,6 +233,7 @@ function emitModule(record,prefix) {
                 }
                 return 'c.global';
             }
+            if (record.intrinsic&&key==='__constructible') return 'c.builtin("internal.constructible")';
             if (record.intrinsic&&key==='__promiseState') return 'c.builtin("internal.promiseState")';
             check(n,globals.has(key),'unknown binding '+key);
             return 'c.readNamed(c.global,'+string(key)+','+n.getStart()+')';
@@ -296,7 +306,7 @@ function emitModule(record,prefix) {
             return literal('    at '+label+' ('+record.path+':'+(loc.line+1)+':'+(loc.character+1)+')\n');
         }
         function functionValue(n,options={},savedKey=null) {
-            const kind=generatorFunction(n)?'Generator':
+            const kind=has(n,K.AsyncKeyword)?'Async':generatorFunction(n)?'Generator':
                 ts.isFunctionExpression(n)||ts.isFunctionDeclaration(n)?'Normal':'Method';
             const prefix=ts.isGetAccessor(n)?'get ':ts.isSetAccessor(n)?'set ':'';
             const member=n.name&&ts.isComputedPropertyName(n.name);
@@ -319,7 +329,7 @@ function emitModule(record,prefix) {
             // Keep debugger frames and generated suspension scopes intact.
             const entry=n.parent;
             let capture;
-            if (!top&&!record.debug&&!record.eager&&ts.isArrowFunction(n)&&entry&&
+            if (!top&&!record.debug&&!record.eager&&!has(n,K.AsyncKeyword)&&ts.isArrowFunction(n)&&entry&&
                 ts.isVariableDeclaration(entry)&&entry.initializer===n&&ts.isIdentifier(entry.name)&&
                 ts.isVariableDeclarationList(entry.parent)&&(entry.parent.flags&ts.NodeFlags.Const)&&
                 n.getSourceFile()===record.unit&&!ts.forEachChild(n,captures)) {
@@ -355,7 +365,7 @@ function emitModule(record,prefix) {
         // Keep the complete body for short calls, getters, proxies, custom
         // iterators and Play's inspectable local bindings.
         function forwardRest() {
-            if (record.debug||node.asteriskToken||!node.body||ts.isConstructorDeclaration(node)) return '';
+            if (record.debug||suspends||!node.body||ts.isConstructorDeclaration(node)) return '';
             const params=node.parameters;
             if (params.some(p=>!ts.isIdentifier(p.name)||p.initializer)) return '';
             const count=params.length-1, rest=params[count].name.text;
@@ -463,7 +473,7 @@ function emitModule(record,prefix) {
         }
         function expr(n) {
             check(n,!!n,'expected expression');
-            if (ts.isYieldExpression(n)&&opts.validateGenerator)
+            if ((ts.isYieldExpression(n)||asynchronous&&ts.isAwaitExpression(n))&&opts.validateGenerator)
                 return n.expression?expr(n.expression):'V{}';
             if (ts.isBigIntLiteral(n)) {
                 const v=BigInt(n.text.slice(0,-1));
@@ -903,7 +913,7 @@ function emitModule(record,prefix) {
                 }
             } else {
                 let block=node.body;
-                if (node.asteriskToken&&!opts.validateGenerator) {
+                if (suspends&&!opts.validateGenerator) {
                     const lowered=suspendable(ts,node,check,env.home?.instance,local.keys());
                     block=lowered.block;
                     if (local.has('arguments')) local.set(lowered.alias,local.get('arguments'));
@@ -931,9 +941,9 @@ function emitModule(record,prefix) {
         if (top&&regexPrograms.size) body=[...regexPrograms].join('\n')+'\n'+body;
         // Keep small non-escaping activations off the object graph. A method
         // may itself close over its parent without capturing its own locals.
-        const stack=!top&&!opts.initialize&&!node.asteriskToken&&count<=24&&!ts.forEachChild(node,captures);
+        const stack=!top&&!opts.initialize&&!suspends&&count<=24&&!ts.forEachChild(node,captures);
         const frame=stack?'LocalFrame<'+count+'> frame{parent}':'auto frame=c.scope(parent,'+count+')';
-        const numeric=top||record.debug||record.eager||opts.initialize?'':
+        const numeric=top||suspends||record.debug||record.eager||opts.initialize?'':
             numericBody(ts,node,outer)||specialiseBody(ts,helperIds.get(node),outer);
         parts.push('static V '+id+params+' {\n'+numeric+'[[maybe_unused]] '+frame+';\n'+
             temps.join('\n')+'\nc.at('+location(node.getStart())+');\n'+(top?body:instrument(body))+'}');

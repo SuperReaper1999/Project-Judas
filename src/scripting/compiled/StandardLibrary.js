@@ -602,6 +602,144 @@ export class Promise {
 }
 define(Promise.prototype,tag,{value:'Promise',configurable:true});
 
+// Lowered async functions use the same native suspension frames as generators.
+// Start immediately. Only a continuation following await enters the queue.
+const promiseThen=Promise.prototype.then;
+export function rejectAsync(reason) {
+    return new Promise((resolve,reject)=>reject(reason));
+}
+export function awaiter(receiver,args,unused,body) {
+    return new Promise((resolve,reject)=>{
+        const stream=apply(body,receiver,args??[]);
+        function resume(method,value) {
+            try {
+                const step=stream[method](value);
+                if (step.done) resolve(step.value);
+                else apply(promiseThen,resolveFor(Promise,step.value),[
+                    result=>resume('next',result),error=>resume('throw',error)
+                ]);
+            } catch (error) { reject(error); }
+        }
+        resume('next',undefined);
+    });
+}
+
+// Asynchronous resources capture the disposer once, on acquisition. A
+// synchronous fallback ignores its return value, including thenables.
+async function disposeAsyncResources(stack,hasError=false,error=undefined) {
+    while (stack.length) {
+        const {method,receiver,args,sync}=stack.pop();
+        try {
+            const result=apply(method,receiver,args);
+            await (sync?undefined:result);
+        } catch (failure) {
+            error=hasError?new SuppressedError(failure,error):failure;
+            hasError=true;
+        }
+    }
+    if (hasError) throw error;
+}
+function addAsync(stack,value) {
+    if (value!=null) {
+        const asyncMethod=requireObject(value)[Symbol.asyncDispose];
+        const sync=asyncMethod==null;
+        const method=callable(sync?value[Symbol.dispose]:asyncMethod);
+        stack.push({method,receiver:value,args:[],sync});
+    }
+    return value;
+}
+export class AsyncDisposableStack {
+    #stack=[];
+    get disposed() { return this.#stack===undefined; }
+    use(value) { return addAsync(active(this.#stack),value); }
+    defer(method) {
+        active(this.#stack).push({method:callable(method),receiver:undefined,args:[]});
+    }
+    adopt(value,method) {
+        active(this.#stack).push({method:callable(method),receiver:undefined,args:[value]});
+        return value;
+    }
+    move() {
+        const result=new AsyncDisposableStack();
+        result.#stack=active(this.#stack);
+        this.#stack=undefined;
+        return result;
+    }
+    disposeAsync() {
+        try {
+            const stack=this.#stack;
+            this.#stack=undefined;
+            return disposeAsyncResources(stack??[]);
+        } catch (error) { return rejectAsync(error); }
+    }
+}
+define(AsyncDisposableStack.prototype,tag,{value:'AsyncDisposableStack',configurable:true});
+define(AsyncDisposableStack.prototype,Symbol.asyncDispose,{
+    value:AsyncDisposableStack.prototype.disposeAsync,writable:true,configurable:true
+});
+
+// Keep array-like reads and iterator steps sequential. A native async
+// iterator owns its values. A synchronous iterator unwraps each promise.
+async function arrayFromAsync(C,input,map,that) {
+    if (map!==undefined) callable(map);
+    const asyncMethod=input[Symbol.asyncIterator];
+    const sync=asyncMethod==null;
+    const method=sync?input[iterator]:asyncMethod;
+    const construct=__constructible(C);
+    if (method==null) {
+        const length=Math.min(9007199254740991,Math.max(0,Math.trunc(+input.length)||0));
+        const out=construct?new C(length):new Array(length);
+        for (let index=0;index<length;++index) {
+            let value=await input[index];
+            if (map!==undefined) value=await apply(map,that,[value,index]);
+            define(out,index,{value,writable:true,enumerable:true,configurable:true});
+        }
+        out.length=length;
+        return out;
+    }
+    callable(method);
+    const out=construct?new C():[];
+    const source=requireObject(apply(method,input,[]));
+    const next=source.next;
+    let index=0;
+    while (true) {
+        const result=apply(next,source,[]);
+        const step=requireObject(sync?result:await result);
+        const done=step.done;
+        let value;
+        if (sync) value=await step.value;
+        if (done) {
+            // The bundled reference closes even an exhausted iterator.
+            const stop=source.return;
+            if (stop!=null) {
+                const last=apply(stop,source,[]);
+                if (sync) await requireObject(last).value;
+                else await last;
+            }
+            break;
+        }
+        if (!sync) value=step.value;
+        try {
+            if (map!==undefined) value=await apply(map,that,[value,index]);
+            define(out,index,{value,writable:true,enumerable:true,configurable:true});
+            ++index;
+        } catch (error) {
+            try {
+                const stop=source.return;
+                if (stop!=null) {
+                    const last=apply(stop,source,[]);
+                    if (sync) await requireObject(last).value;
+                    else await last;
+                }
+            } catch (_) {}
+            throw error;
+        }
+    }
+    out.length=index;
+    return out;
+}
+methods(Array,{fromAsync(input,...rest){return arrayFromAsync(this,input,rest[0],rest[1]);}});
+
 // Small, generic prototype methods share the same property and receiver
 // rules as gameplay code. Keep internal references stable across overrides.
 const ownDescriptor=Object.getOwnPropertyDescriptor;

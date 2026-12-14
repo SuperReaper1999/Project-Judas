@@ -118,7 +118,7 @@ void Context::install() {
     standard=buildStandardLibrary(*this,{},{},{});
     // Keep lowering helpers private. Only public constructors enter the
     // script global environment.
-    for (const auto key:{"Iterator","DOMException","DisposableStack","Promise"})
+    for (const auto key:{"Iterator","DOMException","DisposableStack","AsyncDisposableStack","Promise"})
         global.ptr->store(key,get({standard,V(key)}),false);
     ticks=0;
 }
@@ -352,6 +352,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         jobs.push_back(std::move(task));
         return {};
     }
+    if (name=="internal.constructible") return V(constructible(arg(a,0)));
     if (name=="internal.promiseState") {
         // Only the trusted standard library can initialise or read this slot.
         auto target=arg(a,0);

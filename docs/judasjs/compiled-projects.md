@@ -187,7 +187,7 @@ still need different destinations.
 
 ## Scope and limits
 
-Use synchronous classes and functions, ordinary ES module imports and exports,
+Use classes, ordinary and async helper functions, ES module imports and exports,
 mutable module state, objects, arrays, maps, sets, typed array views, common
 string and number operations, and the engine API. The normal script system
 drives lifecycle, scene, UI, save and physics callbacks. The compiler does not
@@ -500,8 +500,43 @@ backtracking and matching work have separate limits. Backtracking has a
 limit stops the script operation. Avoid ambiguous nested repetitions
 on long player-supplied text.
 
-Unsupported constructs include async functions and dynamic code
-evaluation. Regular expressions, numeric conversions and built-in methods
+### Promises and async helpers
+
+A helper can use `async` and `await` in a function, method or arrow.
+The compiler emits a resumable C++ frame. Code runs immediately up to the
+first suspension. A fulfilled value resumes through the microtask queue.
+Rejection enters the helper's catch or finally block. An uncaught throw,
+including in a default argument, rejects the returned promise.
+
+```js
+import {console} from 'judas';
+
+async function total(values) {
+    const numbers = await Array.fromAsync(values);
+    return numbers.reduce((a, b) => a + b, 0);
+}
+
+export default class {
+    start() {
+        total([Promise.resolve(2), 3]).then(
+            score => console.log('Score ' + score),
+            error => console.log(String(error))
+        );
+    }
+}
+```
+
+Use a synchronous entry method such as `start` or `fixedUpdate`.
+Returning a promise from a lifecycle or event callback faults the slot.
+See [microtask timing and limits](lifecycle.md#microtasks-within-a-callback).
+`Array.fromAsync` accepts array-like inputs and both iterator protocols.
+The bundled reference calls an iterator's `return` even on exhaustion.
+`AsyncDisposableStack` runs cleanup in reverse order. Call
+`await stack.disposeAsync()` from an async helper.
+
+Async generators, `for await...of`, `await using`, top-level await and
+dynamic code evaluation remain unsupported.
+Regular expressions, numeric conversions and built-in methods
 have limited coverage. A dynamically selected method or
 value type can still fail at runtime or give a different result. Keep a
 reference replay for your game.
@@ -568,12 +603,19 @@ python3 tools/workspace_storage.py run -- python3 scripts/compiled_standard_libr
   "$b/judas_compiled_check" --require-synchronous --report "$b/standard-library.json"
 ```
 
+The differential harness drains queued work before each example's result
+is serialized. The exported player also checks constructor jobs, a promise
+settled on a later tick and clean scene reload. Use `--module jobs --module async`
+with `prove_language.py` for the focused subset. Run `prove_job_faults.py`
+with the same four positional arguments to check a throwing job, a recursive
+queue and an invalid callback return. The harness expects one named fault
+on each affected frame and checks a healthy slot across three reloads.
+
 The report compares names, value kinds, property flags and declared parameter
 counts for shared built-ins. It lists missing entries separately, including
 features outside the engine's synchronous script contract. CI uses
 `--require-synchronous` to fail if a compiled entry goes missing. The only
-deferred entries are `eval`, `Array.fromAsync`, `AsyncDisposableStack`
-and `FinalizationRegistry` with their
+deferred entries are `eval` and `FinalizationRegistry` with its
 members. The report always lists actual gaps, including these. An inherited
 method can appear on several types. Counts describe this reflection check
 only. They do not measure behavioral coverage.

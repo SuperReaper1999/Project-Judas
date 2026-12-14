@@ -63,7 +63,8 @@ editor script-session reload. Source edits never trigger automatic hot reload.
 ## Callbacks and order
 
 All callbacks are optional and synchronous. Return normally; do not return a
-Promise. Top-level await is unsupported.
+Promise. Call an async helper and handle its result inside the callback
+when needed. Top-level await is unsupported.
 
 ### Microtasks within a callback
 

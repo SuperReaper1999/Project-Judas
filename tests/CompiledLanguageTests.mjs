@@ -114,6 +114,10 @@ try {
     diagnostic('export function* bad(){const n=0;yield n;n=3;}',/assignment to constant n/);
     diagnostic('export function* invalid(){yield missingName;}',/unknown binding missingName/);
     diagnostic('export async function* unsupported(){yield 1;}',/asynchronous functions/);
+    diagnostic('export default class {async fixedUpdate(){await 1;}}',/asynchronous gameplay callbacks/);
+    diagnostic('export async function bad(){const x=1;await x;x=2;}',/assignment to constant x/);
+    diagnostic('export async function bad(){return await missingName;}',/unknown binding missingName/);
+    diagnostic('export function leak(p){return __promiseState(p);}',/unknown binding __promiseState/);
     diagnostic('export function pattern() { return /key/gg; }',/invalid regular expression/);
     diagnostic('export function sets() { return /[a]/uv; }',/invalid regular expression/);
     diagnostic('export function behind() { return /(?<=(a+))\\k<missing>/u; }',/invalid regular expression/);

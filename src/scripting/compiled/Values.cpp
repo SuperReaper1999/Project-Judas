@@ -535,6 +535,22 @@ V Context::function(Code code, const V &scope, const std::string &name, size_t a
     f.ptr->flavor = flavor;
     f.ptr->constructor = flavor==Flavor::Normal||flavor==Flavor::Class;
     if (flavor==Flavor::Generator) installGeneratorFunction(*this,f);
+    if (flavor==Flavor::Async) {
+        auto ctor=builtin("AsyncFunction");
+        if (!ctor.ptr->own("prototype")) {
+            auto family=make();
+            family.ptr->prototype=functionProto;
+            ctor.ptr->prototype=builtin("Function");
+            ctor.ptr->constructor=true;
+            ctor.ptr->store("prototype",family,false);
+            ctor.ptr->own("prototype")->configurable=ctor.ptr->own("prototype")->writable=false;
+            family.ptr->store("constructor",ctor,false);
+            family.ptr->own("constructor")->writable=false;
+            family.ptr->store(tagKey,V("AsyncFunction"),false);
+            family.ptr->own(tagKey)->writable=false;
+        }
+        f.ptr->prototype=ctor.ptr->own("prototype")->value;
+    }
     return f;
 }
 V Context::binding(Code getter,const V &scope,unsigned index) {
@@ -831,6 +847,10 @@ V Context::invoke(const V &fn, V self, const List &args,const V *construct) {
         if (!target.ptr->builtin.empty()) return dispatch(target.ptr->builtin,self,args);
         fail("unregistered native function");
     } catch (const Fault &fault) {
+        // A throwing parameter default precedes the generated awaiter.
+        // It rejects the call just like a throw inside the function body.
+        if (target.ptr->flavor==Flavor::Async)
+            return invoke(get({standard,V("rejectAsync")}),{},{caught(fault)});
         if (!fault.category) throw;
         throw Fault{caught(fault),nullptr,fault.reported};
     }
