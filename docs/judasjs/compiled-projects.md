@@ -870,6 +870,9 @@ python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs
   --report "$evidence/generated.json"
 ```
 
+Use `--suite lifecycle` for seeded queue mutation during dispatch, listener
+addition and deletion during Map iteration, sparse JSON round trips, and
+rollback followed by another update. These are language comparisons only.
 The default `--suite core` preserves the original seed sequence. Add
 `--suite interactions` to combine coercion and mutation, custom receivers,
 subclasses, iterators, replacement callbacks, buffer growth and integer
@@ -1013,6 +1016,22 @@ The second command includes two-way Browser Player Lab save exchange, a new
 process for each reload, both water labs, and the Developer Lab intentional
 fault. It compares the two executable paths while isolating user saves. A
 successful interchange test covers the exercised state and schema only.
+
+For a chained gameplay comparison, run the following with the same mixed
+build, scratch directory and Vulkan launcher. The test stages Delivery,
+extends its guide subscriber and imports the Physics Stress Lab box prefab
+and its tag definitions. The original contact callback drives the sequence.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 "$tests/prove_chain.py" \
+  "$b" "$launcher" "$scratch" "$b"
+```
+
+The rebound must deliver one signal, spawn two distinct objects and remove
+one before saving. Both exports reload their own slot and the other export's
+slot in fresh processes. Each must recover the contact state and surviving
+object, then destroy it. The harness compares parcel trajectories and event
+records. It uses disposable user directories and does not test older releases.
 
 To check another developer's game, use a fixed-frame route with
 `@OUTPUT@` as the directory for its screenshots. For example, with a local

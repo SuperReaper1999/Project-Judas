@@ -20,9 +20,9 @@ const {values:options,positionals}=parseArgs({allowPositionals:true,options:{
     replay:{type:'string'},'self-test':{type:'boolean'},observations:{type:'boolean'}
 }});
 if (positionals.length!==1)
-    throw Error('Usage: node scripts/compiled_differential.mjs <judas_compiled_check> [--suite core|interactions|compiler|patterns|numbers|helpers|arrays|typed|async --seed N --start N --count N --batch N --shrink N --report file [--observations] --replay case.js --self-test]');
+    throw Error('Usage: node scripts/compiled_differential.mjs <judas_compiled_check> [--suite core|interactions|compiler|patterns|numbers|helpers|arrays|typed|async|lifecycle --seed N --start N --count N --batch N --shrink N --report file [--observations] --replay case.js --self-test]');
 const {suite}=options;
-if (!['core','interactions','compiler','patterns','numbers','helpers','arrays','typed','async'].includes(suite)) throw Error('unknown --suite');
+if (!['core','interactions','compiler','patterns','numbers','helpers','arrays','typed','async','lifecycle'].includes(suite)) throw Error('unknown --suite');
 const check=fs.realpathSync(positionals[0]);
 const compiler=process.env.CXX||'c++';
 function number(key,min,max) {

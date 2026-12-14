@@ -456,7 +456,39 @@ function project(a,b,v=log.push("default")){
             for (const x of cursor) {values.push(x); if(values.length>=${n})break; cursor.next=null;}
             return [values,normal.call(cursor)];`
     };
-    const cases=suite==='compiler'?compiler:suite==='interactions'?interactions:recipes;
+    // State transitions like those in fixed callbacks. Keep old seed streams intact.
+    const lifecycle={
+        pending:()=>`const events=[],seen=[];
+            for(let i=0;i<${n};i++)events.push({id:i,amount:i+(${k})});
+            events.forEach(({id,amount},i)=>{
+                if(i===0)events.push({id:99,amount:${next()}});
+                if(i===1)delete events[2];
+                seen.push([id,amount]);
+            });
+            return [seen,JSON.parse(JSON.stringify(events))];`,
+        listeners:()=>`const handlers=new Map(),trace=[];
+            for(let i=0;i<${n};i++)handlers.set(i,v=>trace.push(v+i));
+            handlers.forEach((fn,id)=>{
+                if(id===0){handlers.delete(1);handlers.set(99,v=>trace.push(-v));}
+                fn(${next()});
+            });
+            return [trace,Array.from(handlers.keys())];`,
+        checkpoint:()=>`const state={tick:${next()},actors:[${elements()}]};
+            const text=JSON.stringify(state,(key,v)=>key==="0"?undefined:v);
+            const restored=JSON.parse(text,(key,v)=>key==="${n-1}"?undefined:v);
+            restored.actors.push(${k});
+            return [text,Object.keys(restored.actors),restored,state.actors.length];`,
+        recover:()=>`const log=[],state={value:${k}};
+            function apply(step){
+                const old=state.value;
+                try {state.value+=step; if(step<0)throw new RangeError("step");}
+                catch(e){state.value=old;log.push(e.name);}
+                finally{log.push(state.value);}
+            }
+            apply(-${n});apply(${next()});apply(${small()});
+            return [state,log];`
+    };
+    const cases=suite==='lifecycle'?lifecycle:suite==='compiler'?compiler:suite==='interactions'?interactions:recipes;
     const family=Object.keys(cases)[index%Object.keys(cases).length];
     const body=cases[family]();
     return {index,family,source:wrap(body)};
