@@ -80,7 +80,7 @@ function lower(ts,fn,outer,mapped=null) {
     // vector components in a callback. A speculative miss (even for an
     // unused branch or an empty input) replays the ordinary expression.
     const captures=new Map(),reads=[];
-    let pureRows=true;
+    let pureRows=true,positionReads=0,conditional=false;
     function capture(n,number) {
         if (!number) pureRows=false;
         const path=data(n);
@@ -103,6 +103,17 @@ function lower(ts,fn,outer,mapped=null) {
             return '('+a+' '+(op==='==='?'==':op==='!=='?'!=':op)+' '+b+')';
         }
         accept(!predicate);
+        if (mapped&&ts.isPropertyAccessExpression(n)&&!ts.isOptionalChain(n)&&
+            ['x','y','z'].includes(n.name.text)) {
+            const pos=n.expression,t=pos.expression;
+            if (ts.isPropertyAccessExpression(pos)&&pos.name.text==='position'&&
+                ts.isPropertyAccessExpression(t)&&t.name.text==='transform'&&
+                params.length&&ts.isIdentifier(t.expression)&&vars.get(t.expression.text)===params[0]) {
+                variable(t.expression,'position');
+                ++positionReads;
+                return 'n0.'+n.name.text;
+            }
+        }
         if (mapped&&(ts.isPropertyAccessExpression(n)||(ts.isIdentifier(n)&&!vars.has(n.text))))
             return capture(n,true);
         if (ts.isIdentifier(n)) return variable(n).id;
@@ -115,8 +126,10 @@ function lower(ts,fn,outer,mapped=null) {
             accept(n.operator===K.MinusToken||n.operator===K.PlusToken);
             return (n.operator===K.MinusToken?'(-':'(+')+expression(n.operand)+')';
         }
-        if (ts.isConditionalExpression(n))
+        if (ts.isConditionalExpression(n)) {
+            conditional=true;
             return '('+expression(n.condition,true)+'?'+expression(n.whenTrue)+':'+expression(n.whenFalse)+')';
+        }
         if (ts.isElementAccessExpression(n)&&!n.questionDotToken) {
             ++operations;
             if (mapped) {
@@ -305,14 +318,15 @@ ${rows}        return ${result};
         result=expression(last.expression);
     } else result=expression(fn.body);
     if (mapped) {
+        if (positionReads) accept(pureRows&&!conditional);
         methods.add(mapped.op);
         const checks=[...methods].map(m=>'intrinsicMath(c,"Math.'+m+'")').join('&&');
         return `if (${checks}) {
     NumericBudget budget(c);
     try {
         ${reads.join('\n        ')}
-        const double result=numericMap(c,budget,${data(mapped.source,true)},NumericFold::${mapped.op},${pureRows},
-            [${pureRows?'=':'&'}]([[maybe_unused]] NumericBudget &budget,[[maybe_unused]] double n0,[[maybe_unused]] double n1) { return ${result}; });
+        const double result=${positionReads?'positionMap':'numericMap'}(c,budget,${data(mapped.source,true)},NumericFold::${mapped.op},${positionReads||pureRows},
+            [${pureRows?'=':'&'}]([[maybe_unused]] NumericBudget &budget,[[maybe_unused]] ${positionReads?'PositionSample':'double'} n0,[[maybe_unused]] double n1) { return ${result}; });
         budget.commit(c);
         c.at(${mapped.site});
         return V(result);

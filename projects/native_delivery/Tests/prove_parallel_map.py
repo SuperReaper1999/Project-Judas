@@ -16,6 +16,11 @@ from prove_browser import play, probes
 
 
 def select(mode):
+    if mode == 'b':
+        os.environ['JUDAS_DISABLE_POSITION_BATCH'] = '1'
+        mode = '0'
+    else:
+        os.environ.pop('JUDAS_DISABLE_POSITION_BATCH', None)
     if mode == 'a':
         os.environ.pop('JUDAS_PARALLEL_MAP', None)
     else:
@@ -64,10 +69,42 @@ function total(distances) {
     let velocity=motor.velocity;''').replace('mul(direction,this.properties.speed)', 'mul(direction,speed)')
 
 
-def check(build, launcher, evidence, loops=False):
+def spatial_motor(game, source):
+    # Real scene markers and a pushable crate. No packed script-side inputs.
+    scene = game / 'Scenes/main.judas'
+    markers = ''.join(f'\nobject {14+i} "Waypoint {i}"\n  position {1+i%11} 0 {-i*.125}\n'
+                      '  rotation 1 0 0 0\n  scale 1 1 1\nend\n' for i in range(1023))
+    scene.write_text(scene.read_text().replace('next-id 14', 'next-id 1037') + markers)
+    return source.replace('this.entity=entity;', '''
+    this.targets=[world.entity(8)];
+    for(let i=14;i<1037;i++) this.targets.push(world.entity(i));
+    this.entity=entity;''').replace('    let velocity=motor.velocity;', '''
+    if(!this.checked) {
+        const probe=[world.entity(14)];
+        const first=Math.min(...probe.map(e=>e.transform.position.x));
+        probe[0].id='15';
+        const next=Math.min(...probe.map(e=>e.transform.position.x));
+        let calls=0, stale=false;
+        Object.defineProperty(probe[0],'transform',{get(){calls++;return {position:{x:calls}};}});
+        const custom=Math.min(...probe.map(e=>e.transform.position.x+e.transform.position.x));
+        const missing=[world.entity(999999)];
+        try {Math.min(...missing.map(e=>e.transform.position.x));} catch(error) {stale=true;}
+        if(first!==1||next!==2||calls!==2||custom!==3||!stale) throw new Error('snapshot guards');
+        this.checked=true;
+    }
+    const x=pose.position.x,z=pose.position.z;
+    const nearest=Math.min(...this.targets.map(e=>Math.hypot(
+        e.transform.position.x-x,e.transform.position.z-z)));
+    const speed=Math.min(this.properties.speed,2+nearest*.1);
+    let velocity=motor.velocity;''').replace('mul(direction,this.properties.speed)', 'mul(direction,speed)')
+
+
+def check(build, launcher, evidence, loops=False, spatial=False):
     labels = ('closest', 'priority', 'total') if loops else ('distance', 'near', 'score', 'extent', 'slope')
     sizes = (4096,)*3 if loops else (4096,1024,2048,8192,8192)
     kind = 'loop' if loops else 'map'
+    if spatial:
+        labels, sizes, kind = ('nearest',), (1024,), 'loop'
     evidence.mkdir()
     with TemporaryDirectory(dir=evidence) as tmp:
         work = Path(tmp)
@@ -90,6 +127,8 @@ def check(build, launcher, evidence, loops=False):
     const slope=Math.max(...this.terrain.map(x=>Math.sin(x+z)*Math.cos(x-z)+Math.sin(2*x+z)));
     const speed=Math.min(this.properties.speed,1+clearance,1+near,extent,4.5+score-slope*.1);
     let velocity=motor.velocity;''').replace('mul(direction,this.properties.speed)', 'mul(direction,speed)')
+        if spatial:
+            source = spatial_motor(game, motor.read_text())
         motor.write_text(source)
         args = SimpleNamespace(build=build, project=next(game.glob('*.judasproj')), launcher=launcher,
                                graphics='vulkan', profile_depth=None, timing_from=60)
@@ -97,15 +136,23 @@ def check(build, launcher, evidence, loops=False):
         replay.export('native', package, evidence, args)
         entry = work / launcher.name
         shutil.copy2(launcher, entry)
-        for mode in ('0', '1', 'a'):
+        for mode in ('b01a' if spatial else '01a'):
             select(mode)
             os.environ['JUDAS_TRACE_MAP'] = '1'
             result = play(evidence, entry)
-            if mode == '0':
+            if mode == ('b' if spatial else '0'):
                 reference = result
             for name in ('start', 'load'):
                 trace = (result / (name + '.trace')).read_text()
                 samples = re.findall(rf'JudasJS {kind}\] rows=(\d+) workers=(\d+) ns=(\d+) preferred=(\d+)', trace)
+                if spatial:
+                    snaps = re.findall(r'JudasJS snapshot\] rows=1024 ns=(\d+)', trace)
+                    require(len(snaps) == len(samples), 'snapshot count')
+                    if mode == 'b':
+                        require(not snaps, 'ordinary getter control used a snapshot')
+                        continue
+                    require(len(snaps) == (110 if name == 'start' else 90), 'missing entity snapshots')
+                    print(mode, name, 'snapshot ns', statistics.median(map(int, snaps)))
                 require(len(samples) >= len(labels) and len(samples) % len(labels) == 0, 'missing numeric maps')
                 for i, label in enumerate(labels):
                     batch = samples[i::len(labels)]
@@ -136,7 +183,7 @@ ACTION jump 1 90 91
 PRESENT_ALL
 ''')
             args.profile_depth, args.timing_from = None, 60
-            for trial, mode in enumerate('0aa0'):
+            for trial, mode in enumerate('b0aa0b' if spatial else '0aa0'):
                 select(mode)
                 out = evidence / f'{height}-{trial}-{mode}'
                 out.mkdir()
@@ -148,7 +195,7 @@ PRESENT_ALL
                     control = obs
                 require(obs == control, 'changed timing run gameplay')
         args.profile_depth, args.timing_from = 4, None
-        for trial, mode in enumerate('a00a'):
+        for trial, mode in enumerate('a0bb0a' if spatial else 'a00a'):
             select(mode)
             out = evidence / f'profile-{trial}-{mode}'
             out.mkdir()
@@ -163,4 +210,5 @@ PRESENT_ALL
 
 
 if __name__ == '__main__':
-    check(*(Path(p).resolve() for p in sys.argv[1:4]), loops=sys.argv[4:] == ['--loops'])
+    check(*(Path(p).resolve() for p in sys.argv[1:4]), loops=sys.argv[4:] == ['--loops'],
+          spatial=sys.argv[4:] == ['--spatial'])

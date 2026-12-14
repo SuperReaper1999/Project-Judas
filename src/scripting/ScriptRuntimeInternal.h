@@ -67,6 +67,7 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
     JudasCompiled::ModuleHost::Pinned code;
     JudasCompiled::ModuleHost::Lease pendingCode;
     bool pendingPreserve = false;
+    JudasCompiled::WeakObject entityTransformGetter;
     JSContext storage;
     JSContext *ctx = &storage;
 #else
@@ -194,6 +195,10 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
                 code=JudasCompiled::ModuleHost::active->image;
             auto library=JS_Call(ctx,ctx->function(JudasCompiled::buildLibrary,{}),{},0,nullptr);
             if (JS_IsException(library)) throw std::runtime_error("compiled library: "+Exception(ctx));
+            auto entity=ctx->get({library,JSValue("Entity")});
+            auto proto=ctx->get({entity,JSValue("prototype")});
+            if (auto *field=proto.ptr->own("transform");field&&field->accessor)
+                entityTransformGetter=JudasCompiled::WeakObject(field->getter.ptr);
             ctx->modules.emplace("judas",library);
         }
     }

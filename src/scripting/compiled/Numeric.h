@@ -159,12 +159,14 @@ struct MapPolicy {
 // Only index-local operations on guarded, non-shared typed views enter here.
 // The owner waits before touching staged writes and folds in source order.
 template<class F,class Fold>
-inline void numericRows(NumericBudget &budget,size_t count,F row,Fold fold) {
+inline void numericRows(NumericBudget &budget,size_t count,F row,Fold fold,
+                        MapPolicy::Clock::time_point begin={}) {
     const auto dispatch=mapDispatch;
     const bool eligible=dispatch.run&&count>=1024&&count<=8192&&count<=budget.left/2;
     static thread_local MapPolicy bands[4];
     auto &policy=bands[(count>=2048)+(count>=4096)+(count>=8192)];
-    const auto start=eligible?MapPolicy::Clock::now():MapPolicy::Clock::time_point{};
+    const auto start=begin!=MapPolicy::Clock::time_point{}?begin:
+        eligible?MapPolicy::Clock::now():MapPolicy::Clock::time_point{};
     const unsigned lanes=eligible&&!dispatch.serial&&(dispatch.force||policy.request())
         ? dispatch.lanes(dispatch.pool) : 0;
     size_t workers=0;
@@ -205,17 +207,69 @@ inline void numericRows(NumericBudget &budget,size_t count,F row,Fold fold) {
 }
 
 enum class NumericFold { hypot, min, max };
-// No speculative getter, iterator, constructor or callback invocation.
-// A custom map, hole, non-number or budget failure replays the original
-// chain once. The JS result array and closure do not escape this expression.
-template<class F> double numericMap(const Context &c,NumericBudget &budget,const Value &input,
-                                    NumericFold fold,bool pureRows,F transform) {
+inline void guardNumericMap(const Context &c,const Value &input) {
     if (c.depth+2>=Context::maxDepth||!intrinsicArraySpecies(c,input)||
         input.ptr->own("map")||input.ptr->indexed||c.arrayProto.ptr->indexed||c.objectProto.ptr->indexed)
         throw NumericMiss{};
     auto *map=c.arrayProto.ptr->own("map");
     if (!map||map->accessor||!map->value.kind(Kind::Function)||map->value.ptr->builtin!="array.map"||
         !c.defaultArrayIterator()) throw NumericMiss{};
+}
+
+// The host validates the standard Entity getter and resolves live positions
+// synchronously. Only these three numbers cross the worker boundary.
+struct PositionSample { double x,y,z; };
+using PositionRead=bool (*)(void *,const Value &,PositionSample &);
+inline thread_local PositionRead positionRead=nullptr;
+
+template<class F> double positionMap(const Context &c,NumericBudget &budget,const Value &input,
+                                    NumericFold fold,size_t reads,F transform) {
+    if (!positionRead||c.depth+5>=Context::maxDepth) throw NumericMiss{};
+    const auto *bridge=c.global.ptr->own("__judas");
+    if (!bridge||bridge->accessor||!bridge->value.kind(Kind::Function)||
+        bridge->value.ptr->builtin!="__judas") throw NumericMiss{};
+    guardNumericMap(c,input);
+    const auto &items=input.ptr->items;
+    if (items.empty()||items.size()>8192) throw NumericMiss{};
+    const auto start=MapPolicy::Clock::now();
+    budget.step(); // map
+    budget.step(); // species
+    // Preserve getter, library call and native bridge charges for each
+    // original property chain. Conditional reads are excluded by the emitter.
+    const size_t charges=3*reads*items.size();
+    if (charges>budget.left) throw NumericMiss{};
+    budget.left-=charges;
+    std::vector<PositionSample> positions;
+    positions.reserve(items.size());
+    for (const auto &entity:items) {
+        PositionSample sample;
+        if (!positionRead(c.host,entity,sample)) throw NumericMiss{};
+        positions.push_back(sample);
+    }
+    const auto snapshot=MapPolicy::Clock::now()-start;
+    double result=fold==NumericFold::hypot?0.:fold==NumericFold::max?-INFINITY:INFINITY;
+    bool first=true;
+    // numericRows charges two steps per row (element and callback here)
+    // and one trailing step (the Math call).
+    numericRows(budget,positions.size(),[&](NumericBudget &local,double i) {
+        return transform(local,positions[size_t(i)],i);
+    },[&](double x) {
+        if (fold==NumericFold::hypot) result=first?std::abs(x):std::hypot(result,x);
+        else result=numericExtremum(result,x,fold==NumericFold::max);
+        first=false;
+    },start);
+    if (mapDispatch.trace)
+        std::fprintf(stderr,"[JudasJS snapshot] rows=%zu ns=%lld\n",positions.size(),
+                     static_cast<long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(snapshot).count()));
+    return result;
+}
+
+// No speculative getter, iterator, constructor or callback invocation.
+// A custom map, hole, non-number or budget failure replays the original
+// chain once. The JS result array and closure do not escape this expression.
+template<class F> double numericMap(const Context &c,NumericBudget &budget,const Value &input,
+                                    NumericFold fold,bool pureRows,F transform) {
+    guardNumericMap(c,input);
     budget.step(); // map
     budget.step(); // species
     double result=fold==NumericFold::hypot?0.:fold==NumericFold::max?-INFINITY:INFINITY;

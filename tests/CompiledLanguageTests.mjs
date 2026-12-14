@@ -37,6 +37,8 @@ assert.doesNotMatch(debugArithmetic,/helperCode\(|numericRecord\(|guardNumericSp
 // integrate and nearest only. Neither the neighbour read nor the
 // loop-carried accumulator in rowScores is independent.
 assert.equal(numerical.match(/numericRows\(budget,/g)?.length,2);
+// Conditional getter reads cannot be charged as unconditional snapshots.
+assert.equal(numerical.match(/positionMap\(c,budget,/g)?.length,1);
 assert.match(numerical,/numericMap\(c,budget,/);
 assert.match(numerical,/n1\.commit\(\)/);
 assert.match(numerical,/c\.mathCall\(/);

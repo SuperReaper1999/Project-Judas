@@ -5,6 +5,7 @@
 #include "scripting/compiled/Numeric.h"
 namespace {
 struct FixedMapScope {
+    JudasCompiled::PositionRead previousRead = JudasCompiled::positionRead;
     JudasCompiled::MapDispatch previous = JudasCompiled::mapDispatch;
     explicit FixedMapScope(ResourceManager *resources) {
         using namespace JudasCompiled;
@@ -21,7 +22,10 @@ struct FixedMapScope {
             return static_cast<JobSystem *>(pool)->ParallelFor(count, 64, lanes, row, "JudasJS numeric map").workerItems;
         }, mode == "1", trace, mode == "0"};
     }
-    ~FixedMapScope() { JudasCompiled::mapDispatch = previous; }
+    ~FixedMapScope() {
+        JudasCompiled::positionRead = previousRead;
+        JudasCompiled::mapDispatch = previous;
+    }
 };
 }
 #endif
@@ -438,6 +442,27 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
         return;
 #ifdef JUDAS_COMPILED_OBJECTS
     FixedMapScope maps(m->world->Resources());
+    static const bool snapshots = !std::getenv("JUDAS_DISABLE_POSITION_BATCH");
+    JudasCompiled::positionRead = nullptr;
+    if (snapshots && !m->world->NetworkClient())
+        JudasCompiled::positionRead = [](void *host, const JSValue &entity, JudasCompiled::PositionSample &out) {
+            using namespace JudasCompiled;
+            auto &runtime = *static_cast<Impl *>(host);
+            if (!entity.kind(Kind::Plain) || entity.ptr->own("transform")) return false;
+            const auto &proto = entity.ptr->prototype;
+            if (!proto.kind(Kind::Plain)) return false;
+            const auto *field = proto.ptr->own("transform");
+            const auto *id = entity.ptr->own("id");
+            if (!field || !field->accessor || !field->getter.kind(Kind::Function) ||
+                field->getter.ptr != runtime.entityTransformGetter.lock() ||
+                !id || id->accessor || id->value.type != Tag::String) return false;
+            const auto *definition = runtime.world->RuntimeDefinition(
+                ScriptBindingValues::ReadEntityId(runtime.ctx, id->value));
+            if (!definition) return false;
+            const auto p = runtime.world->PresentedTransform(*definition, 1).position;
+            out = {p.x, p.y, p.z};
+            return true;
+        };
 #endif
     m->VisitFrameSlots("fixedUpdate", [&](Impl::Instance &i) {
 #ifndef JUDAS_COMPILED_OBJECTS

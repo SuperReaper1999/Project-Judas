@@ -227,3 +227,11 @@ export function rowScores() {
             nearest(x,y,out,0),...out,nearest(x,y,x,0),...x,
             nearest(x,y.subarray(1),out,1),...out,recurrent(y),dependent(y)];
 }
+
+export function positionGuards() {
+    let calls=0;
+    const entities=[{get transform(){return {position:{x:++calls,y:calls+3}};}}];
+    const score=Math.max(...entities.map(e=>e.transform.position.x+e.transform.position.y));
+    const maybe=Math.min(...entities.map((e,i)=>i>0?e.transform.position.x:7));
+    return [score,maybe,calls];
+}

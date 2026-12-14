@@ -154,9 +154,26 @@ index directly. Each iteration can compute local values, write its own
 output row and optionally contribute to a final sum, minimum or maximum.
 The owner combines results in index order. Overlapping writable views,
 custom lengths and failed bounds checks retain ordinary script semantics.
-Workers never access live scene entities. Sample positions on the owner
-before scoring candidates. Loop timings cover the loop and ordered fold,
+Workers never access live scene entities. Loop timings cover the loop and ordered fold,
 excluding function-level view staging and commit.
+
+For a dense array of ordinary Entity handles, a fixed update can also use
+
+```js
+const nearest = Math.min(...targets.map(e =>
+    Math.hypot(e.transform.position.x - x, e.transform.position.z - z)));
+```
+
+The owner resolves each handle once per expression and snapshots x, y and z
+before scoring. No packed input or opt-in is required. This uses the same
+numeric map reductions and supports up to 8,192 entries. Only unconditional
+position component reads with pure arithmetic qualify. The normal expression
+handles custom getters, stale handles, network clients and dependent code.
+A new expression reads the world again. Only the arithmetic can run on
+workers. Ordered reduction and snapshot time count towards the decision.
+For comparison, set `JUDAS_DISABLE_POSITION_BATCH=1` to exercise the original
+getters. With batching enabled, `JUDAS_PARALLEL_MAP=0` measures serial scoring.
+The snapshot trace is included in loop time. Do not add those times together.
 
 Each generated transform learns separately per thread and size band
 (starting at 1,024, 2,048, 4,096 and 8,192). Five ordinary serial calls
@@ -175,6 +192,7 @@ the Vulkan launcher. Use a new evidence directory.
 ```sh
 python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_parallel_map.py "$b" "$launcher" .cache/map-proof
 python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_parallel_map.py "$b" "$launcher" .cache/loop-proof --loops
+python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_parallel_map.py "$b" "$launcher" .cache/position-proof --spatial
 ```
 
 ## Play in the editor
