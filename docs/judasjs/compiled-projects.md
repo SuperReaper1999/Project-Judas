@@ -572,8 +572,8 @@ The report compares names, value kinds, property flags and declared parameter
 counts for shared built-ins. It lists missing entries separately, including
 features outside the engine's synchronous script contract. CI uses
 `--require-synchronous` to fail if a compiled entry goes missing. The only
-deferred entries are `eval`, `queueMicrotask`, `Array.fromAsync`,
-`Promise`, `AsyncDisposableStack` and `FinalizationRegistry` with their
+deferred entries are `eval`, `Array.fromAsync`, `AsyncDisposableStack`
+and `FinalizationRegistry` with their
 members. The report always lists actual gaps, including these. An inherited
 method can appear on several types. Counts describe this reflection check
 only. They do not measure behavioral coverage.

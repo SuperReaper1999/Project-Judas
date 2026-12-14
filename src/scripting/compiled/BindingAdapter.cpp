@@ -107,6 +107,9 @@ Value ParseBindingJson(Context *c,const char *data,size_t n,const char *) {
 Value JS_JSONStringify(Context *c,const Value &v,const Value &,const Value &) {
     return bridge(c,[&]{return Value(c->json(v));});
 }
+Value DrainNativeJobs(Context *c) {
+    return bridge(c,[&]{ c->drainJobs(); return Value{}; });
+}
 Value JS_Call(Context *c,const Value &fn,const Value &self,int n,Value *args) {
     return bridge(c,[&]{
         c->begin();

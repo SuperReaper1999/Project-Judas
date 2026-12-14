@@ -23,7 +23,7 @@ void Dispatch(Runtime& runtime,SceneObjectId owner,const char* callback,Builder 
             auto event=build(runtime.ctx);
             auto result=JS_Call(runtime.ctx,function,instance.value,1,&event);
             if(JS_IsException(result))runtime.Error(instance,callback);
-            else if(JS_PromiseState(runtime.ctx,result)!=JS_PROMISE_NOT_A_PROMISE){JS_ThrowTypeError(runtime.ctx,"async native world event callbacks unsupported");runtime.Error(instance,callback);}
+            else if(JS_IsPromise(result)){JS_ThrowTypeError(runtime.ctx,"async native world event callbacks unsupported");runtime.Error(instance,callback);}
             JS_FreeValue(runtime.ctx,result);JS_FreeValue(runtime.ctx,event);
         }
         JS_FreeValue(runtime.ctx,function);

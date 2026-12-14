@@ -34,11 +34,11 @@ def compare(data):
 
 
 def deferred(key):
-    """APIs requiring dynamic evaluation, a job queue or GC callbacks."""
-    if key in ('eval', 'queueMicrotask', 'Array.fromAsync'):
+    """Remaining dynamic evaluation, asynchronous library and GC callback APIs."""
+    if key in ('eval', 'Array.fromAsync'):
         return True
     return any(key == root or key.startswith((root + '.', root + '['))
-               for root in ('Promise', 'AsyncDisposableStack', 'FinalizationRegistry'))
+               for root in ('AsyncDisposableStack', 'FinalizationRegistry'))
 
 
 def main():

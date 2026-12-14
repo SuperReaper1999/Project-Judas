@@ -63,7 +63,24 @@ editor script-session reload. Source edits never trigger automatic hot reload.
 ## Callbacks and order
 
 All callbacks are optional and synchronous. Return normally; do not return a
-Promise. No async callback/top-level-await scheduler exists.
+Promise. Top-level await is unsupported.
+
+### Microtasks within a callback
+
+`queueMicrotask(fn)` and Promise reactions run in FIFO order after the
+outermost callback returns and before the engine visits the next slot. The
+same checkpoint follows construction, including initial module evaluation.
+A job queued by a job joins the end of the queue. Jobs run with the same
+slot, phase permissions and instruction budget. An exception escaping a
+microtask or exceeding 4,096 jobs faults that slot and discards its pending
+work. Exceptions in Promise handlers reject the resulting promise. Attach
+a rejection handler to observe failures.
+
+A pending promise may settle in a later callback. Its reactions run under
+the callback that settles it. Keep gameplay work with its owning slot.
+Keep pending tasks, functions and promise objects out of saved state.
+Reloading the world discards them. There is no background thread, timer
+service or wait across simulation ticks implicit in a microtask.
 
 | Callback | Actual boundary and argument |
 |---|---|

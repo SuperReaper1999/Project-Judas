@@ -1,4 +1,4 @@
-// Pure, synchronous library code. This file is compiled with the gameplay
+// Engine-owned library code. This file is compiled with the gameplay
 // emitter at engine build time. It has no script loader or engine imports.
 const apply=Reflect.apply;
 const define=Object.defineProperty;
@@ -435,6 +435,172 @@ define(DisposableStack.prototype,tag,{value:'DisposableStack',configurable:true}
 define(DisposableStack.prototype,Symbol.dispose,{
     value:DisposableStack.prototype.dispose,writable:true,configurable:true
 });
+
+// Promise records live in private, collector-visible object slots. The host
+// owns the queue and its execution limits. No source is evaluated at runtime.
+const enqueue=queueMicrotask;
+const species=Symbol.species;
+function capability(C) {
+    let resolve,reject;
+    const promise=new C((yes,no)=>{
+        if (resolve!==undefined||reject!==undefined) throw new TypeError('duplicate promise executor');
+        resolve=yes;
+        reject=no;
+    });
+    return {promise,resolve:callable(resolve),reject:callable(reject)};
+}
+function promiseSpecies(p) {
+    const C=p.constructor;
+    if (C===undefined) return Promise;
+    return requireObject(C)[species]??Promise;
+}
+function react(record,reaction) {
+    enqueue(()=>{
+        const fulfilled=record.status===1;
+        const handler=fulfilled?reaction.yes:reaction.no;
+        const {resolve,reject}=reaction.next;
+        if (typeof handler!=='function') {
+            if (fulfilled) resolve(record.value);
+            else reject(record.value);
+            return;
+        }
+        let value;
+        try { value=handler(record.value); }
+        catch (error) { reject(error); return; }
+        resolve(value);
+    });
+}
+function settle(p,status,value) {
+    const record=__promiseState(p);
+    record.status=status;
+    record.value=value;
+    const waiting=record.waiting;
+    record.waiting=undefined;
+    for (let index=0;index<waiting.length;++index) react(record,waiting[index]);
+}
+function resolving(p) {
+    // Each thenable gets a fresh pair. Its caller's pair is already spent,
+    // even while we are waiting for it to call us back.
+    let done=false;
+    const reject=reason=>{
+        if (done) return;
+        done=true;
+        settle(p,2,reason);
+    };
+    const resolve=value=>{
+        if (done) return;
+        done=true;
+        if (value===p) {
+            settle(p,2,new TypeError('promise cannot resolve itself'));
+            return;
+        }
+        if (value!==null&&(typeof value==='object'||typeof value==='function')) {
+            let then;
+            try { then=value.then; }
+            catch (error) { settle(p,2,error); return; }
+            if (typeof then==='function') {
+                enqueue(()=>{
+                    const pair=resolving(p);
+                    try { apply(then,value,[pair.resolve,pair.reject]); }
+                    catch (error) { pair.reject(error); }
+                });
+                return;
+            }
+        }
+        settle(p,1,value);
+    };
+    return {resolve,reject};
+}
+function resolveFor(C,value) {
+    requireObject(C);
+    if (__promiseState(value)&&value.constructor===C) return value;
+    const {promise,resolve}=capability(C);
+    resolve(value);
+    return promise;
+}
+function combine(C,input,mode) {
+    const {promise,resolve,reject}=capability(C);
+    try {
+        const resolveOne=callable(C.resolve);
+        const results=[];
+        // One reservation for the iterator in case a custom constructor's
+        // then() calls either callback synchronously during enumeration.
+        let pending=1;
+        const finish=()=>{
+            if (--pending!==0) return;
+            if (mode==='any') reject(new AggregateError(results,'All promises were rejected'));
+            else resolve(results);
+        };
+        for (const entry of input) {
+            const item=apply(resolveOne,C,[entry]);
+            if (mode==='race') {
+                item.then(resolve,reject);
+                continue;
+            }
+            const index=results.length;
+            results[index]=undefined;
+            ++pending;
+            let called=false;
+            const store=value=>{
+                if (called) return;
+                called=true;
+                results[index]=value;
+                finish();
+            };
+            if (mode==='all') item.then(store,reject);
+            else if (mode==='any') item.then(resolve,store);
+            else item.then(value=>store({status:'fulfilled',value}),reason=>store({status:'rejected',reason}));
+        }
+        if (mode!=='race') finish();
+    } catch (error) { reject(error); }
+    return promise;
+}
+export class Promise {
+    constructor(executor) {
+        callable(executor);
+        __promiseState(this,{status:0,value:undefined,waiting:[]});
+        const {resolve,reject}=resolving(this);
+        try { executor(resolve,reject); }
+        catch (error) { reject(error); }
+    }
+    static get [Symbol.species]() { return this; }
+    static resolve(value) { return resolveFor(this,value); }
+    static reject(reason) {
+        const {promise,reject}=capability(this);
+        reject(reason);
+        return promise;
+    }
+    static withResolvers() { return capability(this); }
+    static try(fn,...args) {
+        const {promise,resolve,reject}=capability(this);
+        let value;
+        try { value=apply(fn,undefined,args); }
+        catch (error) { reject(error); return promise; }
+        resolve(value);
+        return promise;
+    }
+    static all(input) { return combine(this,input,'all'); }
+    static race(input) { return combine(this,input,'race'); }
+    static any(input) { return combine(this,input,'any'); }
+    static allSettled(input) { return combine(this,input,'settled'); }
+    then(yes,no) {
+        const record=__promiseState(this);
+        if (!record) throw new TypeError('invalid promise receiver');
+        const next=capability(promiseSpecies(this));
+        const reaction={yes,no,next};
+        if (record.status) react(record,reaction);
+        else record.waiting[record.waiting.length]=reaction;
+        return next.promise;
+    }
+    catch(no) { return this.then(undefined,no); }
+    finally(callback) {
+        const C=promiseSpecies(requireObject(this));
+        if (typeof callback!=='function') return this.then(callback,callback);
+        return this.then(value=>resolveFor(C,callback()).then(()=>value),
+            reason=>resolveFor(C,callback()).then(()=>{throw reason;}));
+    }
+}
+define(Promise.prototype,tag,{value:'Promise',configurable:true});
 
 // Small, generic prototype methods share the same property and receiver
 // rules as gameplay code. Keep internal references stable across overrides.

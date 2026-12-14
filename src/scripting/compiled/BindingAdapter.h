@@ -12,7 +12,6 @@ using JSValue = JudasCompiled::Value;
 using JSValueConst = const JSValue;
 using JSAtom = uint32_t;
 inline constexpr uint32_t JS_ATOM_NULL=0, JS_GPN_STRING_MASK=1, JS_GPN_SYMBOL_MASK=2, JS_GPN_ENUM_ONLY=4;
-inline constexpr int JS_PROMISE_NOT_A_PROMISE=-1;
 inline const JSValue JS_UNDEFINED{}, JS_TRUE(true), JS_FALSE(false),
     JS_NULL(JudasCompiled::Tag::Null), JS_EXCEPTION(JudasCompiled::Tag::Exception);
 struct JSPropertyEnum { bool is_enumerable; JSAtom atom; };
@@ -71,7 +70,8 @@ inline JSValue JS_DupValue(JSContext *,const JSValue &v) {return v;}
 inline void JS_FreeValue(JSContext *,const JSValue &) {}
 inline JSValue JS_GetGlobalObject(JSContext *c) {return c->global;}
 inline JSValue JS_GetPrototype(JSContext *,const JSValue &v) {return v.ptr && v.ptr->prototype.ptr?v.ptr->prototype:JS_NULL;}
-inline int JS_PromiseState(JSContext *,const JSValue &) {return JS_PROMISE_NOT_A_PROMISE;}
+inline bool JS_IsPromise(const JSValue &v) {return v.kind(JudasCompiled::Kind::Promise);}
+JSValue DrainNativeJobs(JSContext *);
 inline JSAtom JS_ValueToAtom(JSContext *c,const JSValue &v) {return c->atom(v.key());}
 inline JSValue JS_AtomToString(JSContext *c,JSAtom k) {return JSValue(c->atoms.at(k));}
 inline JSValue JS_AtomToValue(JSContext *c,JSAtom k) {return c->propertyKey(c->atoms.at(k));}

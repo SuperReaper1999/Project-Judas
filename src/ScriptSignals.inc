@@ -25,11 +25,15 @@ const uint64_t signalWorld=nextSignalWorld.fetch_add(1);
 bool signalInvocation=false,signalTeardown=false;
 JSValue plainObjectPrototype=JS_UNDEFINED,plainArrayPrototype=JS_UNDEFINED;
 struct Invocation {
-    Impl& impl; bool active,teardown;
-    Invocation(Impl& s,Instance& i,bool dying=false):impl(s),active(s.signalInvocation),teardown(s.signalTeardown){
+    Impl& impl; Instance& owner; bool active,teardown;
+    Invocation(Impl& s,Instance& i,bool dying=false):impl(s),owner(i),active(s.signalInvocation),teardown(s.signalTeardown){
         s.currentOwner=i.entity;s.currentSlot=i.slot.id;s.signalInvocation=true;s.signalTeardown=dying;
     }
-    ~Invocation(){impl.signalInvocation=active;impl.signalTeardown=teardown;}
+    ~Invocation(){
+        // Finish before releasing phase, teardown and signal permissions.
+        if (!active) impl.FinishJobs(owner);
+        impl.signalInvocation=active;impl.signalTeardown=teardown;
+    }
 };
 void SignalCancel(uint64_t token){
     if(!signals)return;
@@ -182,7 +186,7 @@ void SignalDrain(bool ui){
             JSValue result;{JUDAS_PROFILE_SCOPE("Signals handler");result=JS_Call(ctx,fn,i.value,1,&envelope);}
             ++signals->delivered;
             if(JS_IsException(result))Error(i,callback.c_str());
-            else if(JS_PromiseState(ctx,result)!=JS_PROMISE_NOT_A_PROMISE){JS_ThrowTypeError(ctx,"async signal callbacks unsupported");Error(i,callback.c_str());}
+            else if(JS_IsPromise(result)){JS_ThrowTypeError(ctx,"async signal callbacks unsupported");Error(i,callback.c_str());}
             JS_FreeValue(ctx,result);JS_FreeValue(ctx,envelope);JS_FreeValue(ctx,fn);
         }
         if(event.recipients.empty()){signals->bytes-=event.Bytes();--signals->eventCount;batch.pop_front();}

@@ -49,7 +49,7 @@ Names reference(const Module &module,const Names &names,bool surface) {
     std::string program(module.source);
     program+="\nglobalThis.__result__ = [";
     for (const auto &name:names)
-        program+="JSON.stringify("+name+(surface?"(globalThis)),":"()),");
+        program+="()=>"+name+(surface?"(globalThis),":"(),");
     program+="];\n";
     Handle evaluated(ctx,JS_Eval(ctx,program.c_str(),program.size(),module.path.data(),JS_EVAL_TYPE_MODULE));
     if (JS_IsException(evaluated.value)) throw std::runtime_error(Handle(ctx,JS_GetException(ctx)).text());
@@ -62,7 +62,18 @@ Names reference(const Module &module,const Names &names,bool surface) {
     Handle results(ctx,JS_GetPropertyStr(ctx,global.value,"__result__"));
     Names out;
     for (size_t i=0;i<names.size();++i) {
-        Handle value(ctx,JS_GetPropertyUint32(ctx,results.value,uint32_t(i)));
+        Handle run(ctx,JS_GetPropertyUint32(ctx,results.value,uint32_t(i)));
+        Handle result(ctx,JS_Call(ctx,run.value,JS_UNDEFINED,0,nullptr));
+        if (JS_IsException(result.value)) throw std::runtime_error(names[i]+": "+Handle(ctx,JS_GetException(ctx)).text());
+        // Observe mutations made by a checkpoint before serialising its result.
+        unsigned jobs=0;
+        while (JS_IsJobPending(runtime.get())) {
+            require(++jobs<=Context::maxJobs,"reference microtask budget exceeded");
+            JSContext *job=nullptr;
+            if (JS_ExecutePendingJob(runtime.get(),&job)<0)
+                throw std::runtime_error(names[i]+": "+Handle(ctx,JS_GetException(ctx)).text());
+        }
+        Handle value(ctx,JS_JSONStringify(ctx,result.value,JS_UNDEFINED,JS_UNDEFINED));
         require(JS_IsString(value.value),names[i]+" must return JSON");
         out.push_back(value.text());
     }
@@ -88,6 +99,7 @@ size_t compare(const Module &module,const Names &names,bool surface,bool generat
         Value actual;
         try {
             auto result=c.invoke(fn,{},surface?List{c.global}:List{});
+            c.drainJobs();
             actual=c.invoke(stringify,json,{result});
         } catch (const Fault &fault) {
             if (generated) {

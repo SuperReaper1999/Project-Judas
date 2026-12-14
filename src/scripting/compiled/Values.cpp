@@ -378,6 +378,14 @@ Context::~Context() {
         v->edges([](V &edge){ edge = {}; });
     }
 }
+void Context::drainJobs() {
+    struct Clear { List &jobs; ~Clear() { jobs.clear(); } } clear{jobs};
+    for (size_t index=0;index<jobs.size();++index) {
+        // A job can append to the vector and invalidate references.
+        auto task=std::move(jobs[index]);
+        invoke(task,global,{});
+    }
+}
 void Context::begin(unsigned budget) {
     if (depth) return;
     // A successful dereference keeps the target until the next script job.
@@ -421,6 +429,7 @@ void Context::collect() {
         auto &work=roots.work;
         work.reserve(before);
         roots.mark(global);
+        for (const auto &job:jobs) roots.mark(job);
         roots.mark(standard);
         roots.mark(objectProto);
         roots.mark(arrayProto);

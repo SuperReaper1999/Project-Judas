@@ -19,7 +19,7 @@ from player_trace import require, run_trace
 from prove_authored import make_fixture
 
 
-def game(folder):
+def game(folder, selected=()):
     project = make_fixture(folder)
     scripts = folder / 'Assets'
     (scripts / 'motor.js').write_text('export const metadata = {suite: "language"};\n')
@@ -27,6 +27,8 @@ def game(folder):
     calls = []
     names = []
     for i, source in enumerate(sorted((REPO / 'tests/compiled_language').glob('*.js'))):
+        if selected and source.stem not in selected and not source.name.startswith('_'):
+            continue
         dest = scripts / source.name
         require(not dest.exists(), 'script collides with fixture ' + dest.name)
         shutil.copyfile(source, dest)
@@ -41,15 +43,15 @@ def game(folder):
         for name in functions:
             key = f'{source.stem}.{name}'
             names.append(key)
-            calls.append(f"check('{key}',suite{i}.{name});")
+            calls.append(f"this.observations.push(check('{key}',suite{i}.{name}));")
     require(names and len(names) == len(set(names)), 'missing or duplicate examples')
     (scripts / 'player.js').write_text('\n'.join(imports) + """
 function check(name, run) {
     try {
         const result = run();
-        console.log('EXAMPLE '+name+' '+JSON.stringify(result));
+        return ()=>console.log('EXAMPLE '+name+' '+JSON.stringify(result));
     } catch (e) {
-        console.log('EXCEPTION '+name+' '+e.name+' '+e.message);
+        return ()=>console.log('EXCEPTION '+name+' '+e.name+' '+e.message);
     }
 }
 function* timeline() {
@@ -59,11 +61,17 @@ function* timeline() {
 }
 export default class {
     start() {
+        this.observations=[];
         this.stream=timeline();
         this.index=0;
 """ + '\n'.join(calls) + """
     }
     fixedUpdate() {
+        if (this.index===0) {
+            // Observe results after start's microtasks have drained.
+            for (const report of this.observations) report();
+            this.observations=[];
+        }
         if (this.index<=6) {
             const step=this.stream.next(this.index++);
             console.log('TIMELINE '+JSON.stringify([step.value,step.done]));
@@ -89,14 +97,18 @@ def observations(stage, log, names):
             results.append((line.split(' ', 3)[2], line))
     require([key for key, _ in results] == names * 2, f'{stage} missing examples or duplicate lifecycle callbacks')
     require(results[:len(names)] == results[len(names):], f'{stage} reload changed results')
-    return dict(results)
+    values = dict(results)
+    if 'jobs.ordering' in values:
+        require(json.loads(values['jobs.ordering']) == ['start', 'executor', 'end', 3, 'job', 'second', 6, 'nested'],
+                f'{stage} missing or misordered microtasks')
+    return values
 
 
 def compare(args):
     args.evidence.mkdir(parents=True, exist_ok=False)
     with TemporaryDirectory(dir=args.scratch, prefix='language-') as tmp:
         work = Path(tmp)
-        project, names = game(work / 'Example Game')
+        project, names = game(work / 'Example Game', args.module)
         results = {}
         for mode in ('native', 'mixed'):
             stage = work / mode
@@ -139,4 +151,5 @@ if __name__ == '__main__':
     parser = ArgumentParser(description=__doc__)
     for field in ('build', 'launcher', 'scratch', 'evidence'):
         parser.add_argument(field, type=lambda s: Path(s).resolve())
+    parser.add_argument('--module', action='append', default=[], help='run just this test module stem (repeatable)')
     compare(parser.parse_args())

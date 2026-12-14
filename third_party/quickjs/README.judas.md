@@ -9,3 +9,7 @@ quickjs.h/c. Adds source-boundary instruction observation and read-only live
 frame bindings for editor tools, plus non-evaluating module linking; disabled by default. Frame-local source-map
 range caching has no allocation or collected-function identity cache. Upstream
 version/license remain unchanged. See docs/M94_DEVELOPER_TOOLS.md and M94 evidence.
+
+Local gameplay job extension: JS_DiscardPendingJobs reuses the runtime's
+pending-job cleanup when a callback faults or exceeds the checkpoint limit.
+This prevents executing its jobs under another slot's authority.

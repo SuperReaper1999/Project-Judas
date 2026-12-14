@@ -114,10 +114,11 @@ void Context::install() {
         fn.ptr->constructor=name=="Proxy"||prototype;
         if (prototype) prototype->writable=prototype->configurable=false;
     }
+    global.ptr->store("queueMicrotask",builtin("queueMicrotask"),false);
     standard=buildStandardLibrary(*this,{},{},{});
     // Keep lowering helpers private. Only public constructors enter the
     // script global environment.
-    for (const auto key:{"Iterator","DOMException","DisposableStack"})
+    for (const auto key:{"Iterator","DOMException","DisposableStack","Promise"})
         global.ptr->store(key,get({standard,V(key)}),false);
     ticks=0;
 }
@@ -343,6 +344,23 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         result.ptr->store("value",value);
         result.ptr->store("done",V(!more));
         return result;
+    }
+    if (name=="queueMicrotask") {
+        auto task=arg(a,0);
+        if (!callable(task)) fail("queueMicrotask requires a function");
+        if (jobs.size()>=maxJobs) throw Limit("microtask budget exceeded");
+        jobs.push_back(std::move(task));
+        return {};
+    }
+    if (name=="internal.promiseState") {
+        // Only the trusted standard library can initialise or read this slot.
+        auto target=arg(a,0);
+        if (a.size()>1) {
+            if (!target.kind(Kind::Plain)) fail("invalid promise receiver");
+            target.ptr->kind=Kind::Promise;
+            target.ptr->backing=a[1];
+        }
+        return target.kind(Kind::Promise)?target.ptr->backing:V{};
     }
     fail("unsupported intrinsic " + name);
 }

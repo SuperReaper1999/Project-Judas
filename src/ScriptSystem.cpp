@@ -264,6 +264,7 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
                 auto ns = m->Namespace(slot.asset);
                 if (JS_IsException(ns)) {
                     m->Error(i, "module");
+                    m->FinishJobs(i);
                     m->instances.emplace(key, std::move(i));
                     continue;
                 }
@@ -278,6 +279,7 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
                     JS_FreeValue(m->ctx, ns);
                     JS_ThrowTypeError(m->ctx, "properties: %s", schemaError.c_str());
                     m->Error(i, "properties");
+                    m->FinishJobs(i);
                     m->instances.emplace(key, std::move(i));
                     continue;
                 }
@@ -341,6 +343,7 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
                     }
 #endif
                 }
+                m->FinishJobs(i);
                 m->instances.emplace(key, std::move(i));
             }
     for (auto it = m->instances.begin(); it != m->instances.end();)
@@ -624,7 +627,7 @@ void ScriptSystem::UIEvents(const InputSystem *input, float dt) {
                 auto result = JS_Call(m->ctx, fn, i.value, 1, &e);
                 if (JS_IsException(result))
                     m->Error(i, "onUI");
-                else if (JS_PromiseState(m->ctx, result) != JS_PROMISE_NOT_A_PROMISE) {
+                else if (JS_IsPromise(result)) {
                     JS_ThrowTypeError(m->ctx, "async UI callback unsupported");
                     m->Error(i, "onUI");
                 }
@@ -727,7 +730,7 @@ void ScriptSystem::PhysicsEvent(SceneObjectId self, SceneObjectId other,
             auto result = JS_Call(m->ctx, fn, i.value, 1, &e);
             if (JS_IsException(result))
                 m->Error(i, name);
-            else if (JS_PromiseState(m->ctx, result) != JS_PROMISE_NOT_A_PROMISE) {
+            else if (JS_IsPromise(result)) {
                 JS_ThrowTypeError(m->ctx, "async contact callbacks unsupported");
                 m->Error(i, name);
             }
@@ -775,7 +778,7 @@ void ScriptSystem::ShiftOrigin(glm::dvec3 delta) {
             auto result = JS_Call(m->ctx, fn, i.value, 1, &event);
             if (JS_IsException(result))
                 m->Error(i, "onOriginShift");
-            else if (JS_PromiseState(m->ctx, result) != JS_PROMISE_NOT_A_PROMISE) {
+            else if (JS_IsPromise(result)) {
                 JS_ThrowTypeError(m->ctx, "async origin callbacks unsupported");
                 m->Error(i, "onOriginShift");
             }

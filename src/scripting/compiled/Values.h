@@ -26,7 +26,7 @@ using List = std::vector<Value>;
 using Code = Value (*)(Context &, const Value &, const Value &, const List &);
 enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Symbol, Object, PrivateName, SuperKey, Exception, Optional, Uninitialized, Hole };
 enum class Hint { Default, String, Number };
-enum class Kind { Plain, Box, Date, Array, Function, Scope, Map, Set, WeakMap, WeakSet, WeakRef, Typed, Buffer, DataView, Iterator, Generator, RegExp, Arguments, RawJSON, Proxy };
+enum class Kind { Plain, Box, Date, Array, Function, Scope, Map, Set, WeakMap, WeakSet, WeakRef, Typed, Buffer, DataView, Iterator, Generator, RegExp, Arguments, RawJSON, Proxy, Promise };
 enum class Flavor { Internal, Normal, Method, Class, Bound, Generator, Binding, Closure };
 enum class Element { I8, U8, Clamped, I16, U16, I32, U32, Half, Float, Double, I64, U64 };
 std::string joinSurrogates(std::string text);
@@ -364,6 +364,11 @@ struct Context {
     void step() {
         if (++ticks > limit) throw Limit("compiled script instruction budget exhausted");
     }
+    // A checkpoint runs transitively enqueued jobs in the caller's budget.
+    // Entries already taken still count towards the limit until it ends.
+    static constexpr size_t maxJobs = 4096;
+    List jobs;
+    void drainJobs();
     void begin(unsigned budget = 0);
     void collect();
     Value make(Kind k = Kind::Plain);

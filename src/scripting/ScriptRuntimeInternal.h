@@ -373,6 +373,28 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
         return module;
     }
 #endif
+    // One checkpoint per outer script entry. Nested binding calls do not
+    // drain the queue or grant a fresh instruction budget to each job.
+    void FinishJobs(Instance &i) {
+#ifdef JUDAS_COMPILED_OBJECTS
+        if (ctx->jobs.empty()) return;
+        if (i.fault || std::uncaught_exceptions()) ctx->jobs.clear();
+        else if (JS_IsException(DrainNativeJobs(ctx))) Error(i, "microtask");
+#else
+        if (!JS_IsJobPending(rt)) return;
+        unsigned count = 0;
+        while (!i.fault && !std::uncaught_exceptions() && JS_IsJobPending(rt)) {
+            JSContext *jobContext = nullptr;
+            if (++count > 4096) {
+                JS_ThrowTypeError(ctx, "microtask budget exceeded");
+                Error(i, "microtask");
+            } else if (JS_ExecutePendingJob(rt, &jobContext) < 0) {
+                Error(i, "microtask");
+            }
+        }
+        if (JS_IsJobPending(rt)) JS_DiscardPendingJobs(rt);
+#endif
+    }
     void Error(Instance &i, const char *callback) {
         i.fault = true;
         SignalRetire({i.entity, i.slot.id});
@@ -606,7 +628,7 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
             auto result = JS_Call(ctx, fn, i.value, presentation ? 2 : 1, args);
             if (JS_IsException(result))
                 Error(i, name);
-            else if (JS_PromiseState(ctx, result) != JS_PROMISE_NOT_A_PROMISE) {
+            else if (JS_IsPromise(result)) {
                 JS_ThrowTypeError(ctx, "async gameplay callbacks are unsupported");
                 Error(i, name);
             }
