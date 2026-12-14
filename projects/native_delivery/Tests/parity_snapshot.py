@@ -12,6 +12,7 @@ from compiled_matrix import REPO, digest
 from language_campaign import SUITES, emitter_hash
 from parity_report import CHECKS, GAMES, INVENTORY, KINDS, coverage, generated_ok, observe, source
 from player_trace import require
+from prove_surface import check_names
 
 
 def witnesses(section):
@@ -24,7 +25,8 @@ def witnesses(section):
         outcome_cases[name] = cases
     return dict(total=section["total"], returned=section["returned"],
                 exceptionsOnly=sorted(section["exceptionsOnly"]), unobserved=section["open"],
-                alsoThrew=section["alsoThrew"], nullOnly=section["nullOnly"], falseOnly=section["falseOnly"],
+                alsoThrew=section["alsoThrew"], nullOnly=section["nullOnly"],
+                trueOnly=section["trueOnly"], falseOnly=section["falseOnly"],
                 witnesses=outcome_cases)
 
 
@@ -77,6 +79,10 @@ def snapshot(folder):
     require(report["inventory"] == digest(INVENTORY) and report["source"] == source(),
             "run and checkout disagree")
     check_complete(report, inventory)
+    names = json.loads((folder / "surface/reflected.json").read_text())
+    check_names(names, inventory)
+    require(report["publicSurface"]["reflected"] == report["publicSurface"]["documented"] == len(names),
+            "public surface count changed")
     # Read the original evidence again before copying any totals. A partial
     # or edited summary cannot silently replace failed route comparisons.
     observations, cases, matrix = {}, {}, {}
@@ -102,6 +108,7 @@ def snapshot(folder):
     return dict(schema=1, commit=report["source"]["commit"], completed=report["completed"],
                 inventory=report["inventory"], exporter=report["exporter"], launcher=report["launcher"],
                 scope=report["scope"], cases=cases, bundled48FramesAndReload=matrix,
+                publicSurface=report["publicSurface"],
                 callbacks=witnesses(observed["callbacks"]), nativeOperations=witnesses(observed["nativeOperations"]),
                 language=lang, remaining=[
                     "Operation witnesses describe specific calls. Overloads, argument combinations, sequences and all error branches remain open.",

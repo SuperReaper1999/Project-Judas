@@ -166,6 +166,16 @@ export default class {
 """
 
 
+def check_names(names, inventory):
+    expected = [s["symbol"] for s in inventory["symbols"]]
+    require(len(set(expected)) == len(expected) and expected, "invalid public inventory")
+    missing = sorted(set(expected) - set(names))
+    extra = sorted(set(names) - set(expected))
+    require(not missing and not extra and len(names) == len(expected),
+            f"public names differ from inventory: missing {missing[:20]}, extra {extra[:20]}, "
+            f"{len(names)} names, expected {len(expected)}")
+
+
 def run(build, launcher, scratch, evidence):
     with TemporaryDirectory(dir=scratch, prefix="public-api-") as tmp:
         work = Path(tmp)
@@ -229,7 +239,10 @@ def run(build, launcher, scratch, evidence):
         require(same(native["gameplay"], gameplay), f"unexpected gameplay results: {native['gameplay']}")
         left, right = map(lambda v: set(v["names"]), observations)
         require(left == right, f"missing {sorted(right - left)[:20]}, extra {sorted(left - right)[:20]}")
-        require(left and native == mixed, "public names differ in order or content")
+        require(left and same(native, mixed), "public observations differ in order, type or content")
+        # Both players could omit the same documented name.
+        check_names(native["names"], json.loads((REPO / "docs/judasjs/api-inventory.json").read_text()))
+        (evidence / "reflected.json").write_text(json.dumps(native["names"], indent=2)+"\n")
         print(f"PASS {len(left)} reflected names, {len(gameplay)} gameplay probes, input edges, conversions and reload")
 
 

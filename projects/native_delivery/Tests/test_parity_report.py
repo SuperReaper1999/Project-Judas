@@ -9,6 +9,7 @@ from language_campaign import emitter_hash, language, SUITES
 from parity_report import CHECKS, coverage, generated_ok, observe, read_trace
 from parity_snapshot import check_complete, encode, pixel_difference, verify_images, witnesses
 from prove_services import CASES, HERE
+from prove_surface import check_names
 
 INVENTORY = dict(nativeOperations=["unseen", "valid", "velocity"], callbacks=["start", "uiUpdate", "restore"])
 GAME = ("callback start undefined", "operation valid true",
@@ -30,6 +31,13 @@ class ParityReport(unittest.TestCase):
                                               f"JudasJSParity {mode} {e}") + "\n" for e in events))
         return path
 
+    def test_shared_omissions_and_duplicate_names(self):
+        inventory = dict(symbols=[dict(symbol="input"), dict(symbol="time")])
+        check_names(["time", "input"], inventory)
+        for names in (["input"], ["input","unexpected"], ["time","input","input"]):
+            with self.assertRaisesRegex(RuntimeError, "differ from inventory"):
+                check_names(names, inventory)
+
     def test_order_and_recovery(self):
         wait = ("JudasJSWait begin", "operation unseen false", "callback uiUpdate undefined", "JudasJSWait end")
         self.trace("native", GAME + wait)
@@ -42,6 +50,7 @@ class ParityReport(unittest.TestCase):
         self.assertFalse(routes["api"]["sameWaitSequence"])
         report = coverage(INVENTORY, {"surface":observations})
         self.assertEqual(report["nativeOperations"]["open"], ["unseen"])
+        self.assertEqual(report["nativeOperations"]["trueOnly"], ["valid"])
         self.assertEqual(report["nativeOperations"]["paired"]["velocity"]["surface"], ["object", "throw"])
         self.assertEqual(report["callbacks"]["open"], ["restore", "uiUpdate"])
 

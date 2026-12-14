@@ -42,7 +42,7 @@ TOUCH_UP 15 0.25 0.375 20
 HAPTICS off 21
 """),
     "preferences": ("menu.js", None, None, ""),
-    "physics_stress_lab": ("lab.js", 5127, 22, ""),
+    "physics_stress_lab": ("lab.js", 5127, 128, ""),
     "menu_workshop": ("menu.js", 11, 25, "ACTION ui_right 1 4 8\n"),
     "tilemap_workshop": ("workshop.js", 1, 118, """ACTION top_view 1 35 36
 WAIT_SERVICES scene 30000 35
@@ -170,7 +170,18 @@ def stage(work, name, script, build):
                                   ("basin", "pool", "basin"),
                                   ("terrain_v2_workshop", "highlands", "navigation")):
         if name == key:
-            with (game / "Scenes" / (scene + ".judas")).open("a") as out:
+            path = game / "Scenes" / (scene + ".judas")
+            with path.open("a") as out:
+                if name == "terrain_v2_workshop":
+                    # A second copy of the actual heightfield gives the agent
+                    # a genuine disconnected destination, reachable only by link.
+                    source = path.read_text()
+                    start = source.index("\nobject 1 ")
+                    island = source[start:source.index("\nend\n", start)+5]
+                    require(island.count("\n position 0 0 0\n")==1 and "nav.surface.enabled" in island,
+                            "expected one navigation terrain at the origin")
+                    out.write(island.replace("\nobject 1 ", "\nobject 70 ", 1)
+                                    .replace("\n position 0 0 0\n", "\n position 64 0 0\n"))
                 out.write((HERE / "services" / (additions + ".scene")).read_text())
     # Keep the game's module and relative imports intact. The scene's script ID
     # now points to a subclass that calls the real controller and records results.
@@ -292,6 +303,7 @@ def verify(name, rows):
                 pos = ray["origin"][key]+ray["direction"][key]*point["distance"]
                 require(math.isclose(pos, target, abs_tol=1e-3), "local centre ray missed its subject")
         require(merged["left"] == 0 and merged["stale"] and merged["pointer"] and not merged["captured"] and
+                same(merged["captures"], [False, True, "TypeError", True]) and
                 all(math.isclose(merged["view"][part][key], merged["ray"][part][key], abs_tol=1e-4)
                     for part in ("origin","direction") for key in "xyz"), "player teardown or main view ray")
     elif name == "rig":
@@ -342,7 +354,7 @@ def verify(name, rows):
                 same(result["devices"], ["TypeError","TypeError","void",False,"void"]),
                 "UI lifetime, catalogue reload or unavailable phone input")
     elif name == "physics_stress_lab":
-        initial, motion, joint, end = rows
+        initial, motion, joint, end, asleep, awake = rows
         require(initial["errors"] == ["TypeError"] * 4 and same(initial["tags"], [False, True, True, True, False])
                 and same(initial["gravity"], [True, "2", True, -4, True]), "body or gravity controls")
         require(same(initial["state"], [True, True, 0] + [True]*5) and not initial["sleeping"] and
@@ -353,9 +365,13 @@ def verify(name, rows):
         require(same(joint["next"], [9,True,True,"dynamic"]) and
                 same(joint["link"], [True,True,True,False,"ReferenceError"]) and
                 end["removed"], "joint or body lifetime")
+        require(same(asleep, dict(asleep=True, found=True)) and same(awake, dict(awake=True, speed=1)),
+                "sleeping body should remain queryable and wake under impulse")
     elif name == "tilemap_workshop":
         entry, tiles, village, star, back, final = rows
-        require(same(tiles, dict(edits=["TypeError", True, True])), "tile edit validation, place or erase")
+        require(same(tiles["edits"], ["TypeError", True, True]), "tile edit validation, place or erase")
+        require(same(tiles["cancellation"], [True,True,True,"queued","TypeError",True,"cancelled",
+                                            False,False,False]), "busy save, cancellation or repeat request")
         visits = [entry, village, back]
         paths = ["Scenes/main.judas", "Scenes/village.judas"]
         require([r["scene"] for r in visits] == paths + paths[:1] and
@@ -365,7 +381,8 @@ def verify(name, rows):
                     for r in visits), "stable entity references")
         require([r["stars"] for r in visits] == [0, 0, 1] and
                 same(star, dict(star=False, stars=1, slot=True, result="completed", cancel=False)) and
-                same(final, dict(missing=True, stars=1, faults=0)), "collection, save completion or session cleanup")
+                same(final, dict(missing=True, leaked=False, stars=1, faults=0)),
+                "collection, save completion or session cleanup")
     elif name == "vehicle_v2_workshop":
         initial, parked, moving, braking, truck = rows
         require(initial["errors"] == ["TypeError"] * 3 and all(initial[k] is True for k in
@@ -418,7 +435,7 @@ def verify(name, rows):
                 "missing animation marker or interaction")
         require(end["targetZ"] < walk["targetZ"] - 1, "marker did not move the target")
     elif name == "terrain_v2_workshop":
-        created, path, agent, edits, published = rows
+        created, path, agent, link, traversal, edits, published = rows
         require(same(created,dict(errors=["TypeError"]*4,created=[True,True])) and
                 same(edits,dict(edits=[True,False,True,False])) and
                 same(published["published"], [[True,False,2,81,0,""],[True,False,2,81,1,""]]),
@@ -432,6 +449,10 @@ def verify(name, rows):
                 "agent did not acquire its route")
         require(agent["changes"] == [True, False, True, False, True, .75, True, True, True, False, True, True],
                 "stop, clear, obstacle or link edits")
+        require(same(link, dict(destination="70", disconnected=True, changed=True, requested=True)),
+                "independent destination and link setup")
+        require(same(traversal, dict(route="complete", handoff="67", arrived="70",
+                                     completions=[True,False], onLink=False)), "navigation link handoff or repeat")
     elif name == "native_delivery":
         stop, bounce = rows
         require([stop["id"], bounce["id"]] == ["4003", "4005"], "parcel order")

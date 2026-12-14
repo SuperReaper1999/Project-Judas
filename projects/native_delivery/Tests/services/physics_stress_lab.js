@@ -54,6 +54,24 @@ export default class extends Original {
             b.destroy();
         } else if (tick === 13) {
             console.log('SERVICE '+JSON.stringify({removed:!b.valid}));
+            // An isolated box in zero gravity can settle without depending on
+            // how long the workshop's articulated shelves take to come to rest.
+            this.resting = world.spawnPrefab(box,{position:v(50,8,0),rotation:{x:0,y:0,z:0,w:1}});
+        } else if (tick === 14) {
+            const idle = this.resting;
+            idle.gravity.setUniform(v());
+            idle.velocity = v();
+            idle.angularVelocity = v();
+        } else if (tick === 120) {
+            const idle = this.resting;
+            const asleep = idle.sleeping;
+            const hit = physics.closestPoint(idle.centerOfMass,1);
+            idle.applyImpulse(v(idle.mass,0,0));
+            console.log('SERVICE '+JSON.stringify({asleep,found:hit?.entity?.id===idle.id}));
+        } else if (tick === 121) {
+            const idle = this.resting;
+            console.log('SERVICE '+JSON.stringify({awake:!idle.sleeping,speed:idle.velocity.x}));
+            idle.destroy();
         }
     }
 }

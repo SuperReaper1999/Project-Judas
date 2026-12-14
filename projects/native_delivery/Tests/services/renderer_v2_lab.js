@@ -38,8 +38,15 @@ export default class extends Gallery {
         } else if (tick === 21) {
             const ray = world.unproject({x:.5,y:.5});
             const pointer = input.pointer;
+            const captures = [input.pointerCapture];
+            input.pointerCapture = true;
+            captures.push(input.pointerCapture);
+            try { input.pointerCapture = 'off'; captures.push('accepted'); }
+            catch (e) { captures.push(e.name); }
+            captures.push(input.pointerCapture);
+            input.pointerCapture = false;
             console.log('SERVICE '+JSON.stringify({left:players.list.length,stale:!this.first.valid,
-                pointer:!!pointer,captured:input.pointerCapture,view:world.viewRay,ray}));
+                pointer:!!pointer,captures,captured:input.pointerCapture,view:world.viewRay,ray}));
         }
     }
 }

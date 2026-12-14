@@ -22,6 +22,24 @@ export default class extends Original {
             }
             const created = [this.slope.createLandscape(source),this.pit.createLandscape(source)];
             console.log('SERVICE '+JSON.stringify({errors,created}));
+        } else if (this.step === 15) {
+            const walker = world.entity('65'), agent = walker.navigation;
+            const other = navigation.sample({x:66,y:1,z:13},5);
+            const prior = navigation.path(walker.transform.position,other.position);
+            const changed = world.entity('67').setNavigationLink({
+                localStart:{x:5,y:.14,z:0},localEnd:{x:69,y:.14,z:0}});
+            agent.stopped = false;
+            const requested = agent.setDestination(other.position);
+            console.log('SERVICE '+JSON.stringify({destination:other.surface.id,
+                disconnected:prior.status!=='complete',changed,requested}));
+        } else if (this.step === 18) {
+            const walker = world.entity('65'), agent = walker.navigation, state = agent.state;
+            // Traversal is script-owned. Only move on the engine's handoff.
+            if (state.onLink) walker.transform = {...walker.transform,position:state.linkEnd};
+            const completions = [agent.completeLink(),agent.completeLink()];
+            const arrived = navigation.sample(walker.transform.position,5);
+            console.log('SERVICE '+JSON.stringify({route:state.path.status,handoff:state.link?.id,
+                arrived:arrived.surface.id,completions,onLink:agent.state.onLink}));
         } else if (this.step === 19) {
             const add = () => this.slope.surfaceBrush({x:100,y:0,z:0},{kind:'raise',radius:2,strength:.5});
             const dig = () => this.pit.brush({x:-100,y:0,z:0},{kind:'remove',radius:1.5});

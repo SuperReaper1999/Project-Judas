@@ -18,6 +18,7 @@ import sys
 from compiled_matrix import REPO, HERE, digest
 from player_trace import require
 from prove_services import CASES
+from prove_surface import check_names
 from language_campaign import language, SUITES
 
 
@@ -27,7 +28,7 @@ CHECKS = {
     "developer_lab": "Deliberate script fault, isolation, pause, resume, reload and four matching images",
     "balance": "Two-leg balance diagnostics, motor handoff, physical ownership, cancellation and cleanup",
     "loopback": "Client join, interest, input, rejected writes and replicated acknowledgement from a same-player local host",
-    "renderer_v2_lab": "Split-screen player maps, viewport projection, material ownership and renderer visibility",
+    "renderer_v2_lab": "Split-screen player maps, pointer capture and rollback, viewport projection and materials",
     "components": "Sheet picking, loads, attachment release, powertrain enable and revision-checked part removal",
     "hair_fur_lab": "Weather profile validation, crosswind, quality, transition, strike and recovery",
     "pool": "Basic Water property validation, flow, detached reads and reset",
@@ -39,9 +40,9 @@ CHECKS = {
     "ragdoll": "Published ragdoll example, impulse, body lifetime, physical modes and unavailable balance",
     "motion": "Character motion, duplicate IDs, detachment, pose ordering, synthetic multi-touch, tilt and haptics",
     "preferences": "Settings write, reload, reset, preview and rollback via launcher, live backend switch via unpinned binary",
-    "physics_stress_lab": "Body queries, gravity selection, impulses, kinematic target and joint lifetime",
+    "physics_stress_lab": "Body queries, gravity, impulses, kinematic target, joints and sleeping body wake",
     "menu_workshop": "Preview camera, exposure, input, localization, profile scopes and inventory",
-    "tilemap_workshop": "Two scene switches, collection, session state, entity references and save status",
+    "tilemap_workshop": "Queued save cancellation, busy rejection, successful save, collection and two scene switches",
     "vehicle_v2_workshop": "Wheel configuration, driving, braking, steering and vehicle selection",
     "particle_v2_lab": "Particle commands, impact deposition and contact material changes",
     "materials": "Panel connection failure, transmission disconnection, explicit fracture and disk restore",
@@ -53,7 +54,7 @@ CHECKS = {
     "water_v2_workshop": "Grid water, swimming and slot restore",
     "audio_lab": "Emitter and group state, playback commands, invalid settings and recovery",
     "animation_studio": "Playback, root motion, authored markers and interactions",
-    "terrain_v2_workshop": "Terrain readiness, navigation sample, path, raycast and invalid filters",
+    "terrain_v2_workshop": "Terrain edits, navigation queries, invalid filters and crossing between disconnected surfaces",
     "native_delivery": "Contact and sensor phases, targeted signals, batched queries, menu and retry",
     "terrain_v2_planet_workshop": "World origin change, local and absolute points, planet sampling and collision readiness",
 }
@@ -154,6 +155,7 @@ def coverage(inventory, successes):
         result[field] = dict(total=len(inventory[field]), returned=len(sampled), rejectedOnly=len(rejected),
                              unobserved=len(missing), paired=sampled, exceptionsOnly=rejected, open=missing,
                              alsoThrew=sorted(k for k,v in results.items() if "throw" in v),
+                             trueOnly=sorted(k for k,v in results.items() if v-{"throw"} == {"true"}),
                              nullOnly=sorted(k for k,v in results.items() if v-{"throw"} == {"null"}),
                              falseOnly=sorted(k for k,v in results.items() if v-{"throw"} == {"false"}))
     return result
@@ -241,6 +243,8 @@ def main():
     report["language"] = dict(suites={}, missingSuites=sorted(SUITES), smallerSuites=[], missingControls=[],
                               compared=0, mismatches=0, library=None, examples=None)
     report["pending"] = list(dict.fromkeys(cases))
+    report["publicSurface"] = dict(documented=len(inventory["symbols"]), reflected=None,
+                                   scope="Name agreement with the inventory. Dispatch coverage is separate.")
     report["unrun"] = sorted(set([*CHECKS, *("matrix:"+n for n in GAMES)]) - set(cases))
     successes = {}
     report.update(coverage(inventory, successes))
@@ -261,6 +265,10 @@ def main():
             observed, routes, players = observe(folder, inventory, case)
             checks = CHECKS.get(case, "48 entity samples including scene reload")
             record = dict(checks=checks, routes=routes, players=players)
+            if case == "surface":
+                names = json.loads((folder / "reflected.json").read_text())
+                check_names(names, inventory)
+                report["publicSurface"]["reflected"] = len(names)
             if case.startswith("matrix:"):
                 item, = json.loads((folder / "summary.json").read_text())
                 require(item["matched"] and item["frames"] == 48 and players ==

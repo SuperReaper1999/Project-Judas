@@ -1102,12 +1102,15 @@ For unequal images it retains the mismatch and records changed pixel counts
 and bounds (left and top inclusive, right and bottom exclusive) or both
 dimensions if the sizes differ. It emits `parity-coverage.json` next to the raw report, with
 one example case per observed outcome. Look at `exceptionsOnly`,
-`unobserved`, `falseOnly`, `nullOnly` and the generated suite gaps before
+`unobserved`, `falseOnly`, `trueOnly`, `nullOnly` and the generated suite gaps before
 interpreting a return count. A name in `witnesses` means both runtimes
 made that dispatch. Consult the case assertions for values and side effects.
 The operation count differs from the number of public library symbols.
 Multiple methods can share an operation, and some helpers run entirely in
-JudasJS. Neither a return nor a matching image covers every argument,
+JudasJS. The surface test checks names against the inventory as well as
+the other runtime, so a shared omission fails. A one-sided boolean result
+can be a useful test lead. Some operations throw on failure or always
+return a constant on success. Neither a return nor a matching image covers every argument,
 failure mode, game, platform or frame budget. Three separately specified
 asynchronous cleanup contracts remain distinct from matching examples.
 
