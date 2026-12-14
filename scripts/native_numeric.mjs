@@ -80,7 +80,9 @@ function lower(ts,fn,outer,mapped=null) {
     // vector components in a callback. A speculative miss (even for an
     // unused branch or an empty input) replays the ordinary expression.
     const captures=new Map(),reads=[];
+    let pureRows=true;
     function capture(n,number) {
+        if (!number) pureRows=false;
         const path=data(n);
         const init=number?'numericValue('+path+')':path;
         if (!captures.has(init)) {
@@ -247,8 +249,8 @@ function lower(ts,fn,outer,mapped=null) {
     NumericBudget budget(c);
     try {
         ${reads.join('\n        ')}
-        const double result=numericMap(c,budget,${data(mapped.source,true)},NumericFold::${mapped.op},
-            [&]([[maybe_unused]] double n0,[[maybe_unused]] double n1) { return ${result}; });
+        const double result=numericMap(c,budget,${data(mapped.source,true)},NumericFold::${mapped.op},${pureRows},
+            [${pureRows?'=':'&'}]([[maybe_unused]] NumericBudget &budget,[[maybe_unused]] double n0,[[maybe_unused]] double n1) { return ${result}; });
         budget.commit(c);
         c.at(${mapped.site});
         return V(result);

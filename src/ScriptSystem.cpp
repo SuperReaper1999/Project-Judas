@@ -1,4 +1,27 @@
 #include "BuildIdentity.h"
+#ifdef JUDAS_COMPILED_OBJECTS
+#include "ResourceManager.h"
+#include "JobSystem.h"
+#include "scripting/compiled/Numeric.h"
+namespace {
+struct FixedMapScope {
+    JudasCompiled::MapDispatch previous = JudasCompiled::mapDispatch;
+    explicit FixedMapScope(ResourceManager *resources) {
+        using namespace JudasCompiled;
+        mapDispatch = {};
+        static const bool enabled = std::getenv("JUDAS_PARALLEL_MAP") &&
+            std::string_view(std::getenv("JUDAS_PARALLEL_MAP")) == "1";
+        if (!enabled || !resources || !resources->Jobs()) return;
+        mapDispatch = {resources->Jobs(), [](void *pool, size_t count, const std::function<void(size_t)> &row) {
+            const auto stats = static_cast<JobSystem *>(pool)->ParallelFor(count, 64, 4, row, "JudasJS numeric map");
+            static const bool trace = std::getenv("JUDAS_TRACE_MAP") != nullptr;
+            if (trace) std::fprintf(stderr, "[JudasJS map] rows=%zu workers=%zu\n", count, size_t(stats.workerItems));
+        }};
+    }
+    ~FixedMapScope() { JudasCompiled::mapDispatch = previous; }
+};
+}
+#endif
 #include "SceneSession.h"
 #include "WorldStreaming.h"
 #include "scripting/ScriptRuntimeInternal.h"
@@ -410,6 +433,9 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
     m->fixed = true;
     if (!m->world)
         return;
+#ifdef JUDAS_COMPILED_OBJECTS
+    FixedMapScope maps(m->world->Resources());
+#endif
     m->VisitFrameSlots("fixedUpdate", [&](Impl::Instance &i) {
 #ifndef JUDAS_COMPILED_OBJECTS
         if (i.native && !i.fault) {

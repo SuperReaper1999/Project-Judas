@@ -119,16 +119,29 @@ python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Te
 * The [Android ARM64 link check](../../tests/android_native_smoke/README.md)
   and [freestanding Wasm comparison](../../tests/native_wasm/README.md)
   are opt-in compiler tests. The normal APK and browser exports still use QuickJS.
-* **Multicore scripting** has an opt-in [headless kernel prototype](native-worker-kernel.md).
-  Gameplay integration is planned. Start with independent batches of
-  pure script calculations over immutable inputs using the existing
-  `JobSystem::ParallelFor`. Keep script heaps, shared module state, engine
-  writes and callback dispatch on the owning thread. Publish results in
-  authored order after the join. Keep a serial path for small batches or
-  observable side effects. Compare one worker and multiple workers on the
-  same replay, including errors, cancellation, reload and save/restore.
-  Measure copying, scheduling, waits and whole-frame p99 before enabling
-  parallel work by default.
+## Experimental multicore scripting
+
+Set `JUDAS_PARALLEL_MAP=1` when launching a native Linux export to let
+fixed updates distribute eligible numeric maps over the engine job pool.
+Serial execution is the default. Set `JUDAS_TRACE_MAP=1` for worker row
+counts during diagnosis. Editor debugger callbacks remain serial.
+
+The compiler recognises dense numeric expressions such as
+`Math.min(...samples.map(x => Math.hypot(x + offset, 1 + Math.sin(x))))`.
+Only independent transforms with numeric captures qualify. The owner
+snapshots inputs, waits for workers, charges the script budget and reduces
+results in array order. Indexed reads from captured arrays, custom
+callbacks and engine calls stay serial. The experimental window is 4,096
+to 8,192 entries. A 1,024-entry movement test was slower in parallel.
+
+The [worker prototype](native-worker-kernel.md) tests the underlying
+scheduling model separately. To test gameplay, export a disposable copy
+of Browser Player Lab with a numeric speed limiter and compare it through
+the Vulkan launcher. Use a new evidence directory.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_parallel_map.py "$b" "$launcher" .cache/map-proof
+```
 
 ## Play in the editor
 

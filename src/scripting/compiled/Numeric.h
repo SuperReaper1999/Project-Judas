@@ -103,12 +103,21 @@ inline double numericExtremum(double a,double b,bool maximum) {
     return a;
 }
 
+// Bound only while the owning thread dispatches fixed updates. Standalone
+// value tests and non-game hosts keep the serial implementation.
+struct MapDispatch {
+    using Run = void (*)(void *, size_t, const std::function<void(size_t)> &);
+    void *pool = nullptr;
+    Run run = nullptr;
+};
+inline thread_local MapDispatch mapDispatch;
+
 enum class NumericFold { hypot, min, max };
 // No speculative getter, iterator, constructor or callback invocation.
 // A custom map, hole, non-number or budget failure replays the original
 // chain once. The JS result array and closure do not escape this expression.
 template<class F> double numericMap(const Context &c,NumericBudget &budget,const Value &input,
-                                    NumericFold fold,F transform) {
+                                    NumericFold fold,bool pureRows,F transform) {
     if (c.depth+2>=Context::maxDepth||!intrinsicArraySpecies(c,input)||
         input.ptr->own("map")||input.ptr->indexed||c.arrayProto.ptr->indexed||c.objectProto.ptr->indexed)
         throw NumericMiss{};
@@ -119,10 +128,29 @@ template<class F> double numericMap(const Context &c,NumericBudget &budget,const
     budget.step(); // species
     double result=fold==NumericFold::hypot?0.:fold==NumericFold::max?-INFINITY:INFINITY;
     auto &items=input.ptr->items;
+    struct Row { double input,output; size_t steps; };
+    std::vector<Row> rows;
+    if (pureRows&&mapDispatch.run&&items.size()>=4096&&items.size()<=8192&&items.size()<=budget.left/2) {
+        rows.reserve(items.size());
+        for (const auto &v:items) rows.push_back({numericValue(v),0,0});
+        const auto limit=budget.left;
+        mapDispatch.run(mapDispatch.pool,rows.size(),[&](size_t i) {
+            auto &row=rows[i];
+            NumericBudget local=budget;
+            row.output=transform(local,row.input,double(i));
+            row.steps=limit-local.left;
+        });
+    }
     for (size_t i=0;i<items.size();++i) {
         budget.step(); // element
         budget.step(); // callback
-        const double x=transform(numericValue(items[i]),double(i));
+        double x;
+        if (rows.empty()) x=transform(budget,numericValue(items[i]),double(i));
+        else {
+            if (rows[i].steps>budget.left) throw NumericMiss{};
+            budget.left-=rows[i].steps;
+            x=rows[i].output;
+        }
         if (fold==NumericFold::hypot) result=i?std::hypot(result,x):std::abs(x);
         else result=numericExtremum(result,x,fold==NumericFold::max);
     }
