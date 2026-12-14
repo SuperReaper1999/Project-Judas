@@ -73,7 +73,11 @@ JSValue ScriptSystem::Impl::Native(JSContext *c, JSValueConst, int argc, JSValue
                                            self.stopping,
                                            self.retiringAI,
                                            self.animationControl};
-    return ScriptBindings::BindingRegistry::Default().Dispatch(context, operation, argc, argv);
+    const auto &registry = ScriptBindings::BindingRegistry::Default();
+    auto result = registry.Dispatch(context, operation, argc, argv);
+    if (self.traceBindings && registry.Has(operation))
+        self.TraceBinding("operation", operation.c_str(), result);
+    return result;
 }
 JSValue ScriptSystem::Impl::RuntimeOperation(const std::string &op, int argc, JSValueConst *argv) {
     auto *s = this;
@@ -677,6 +681,7 @@ void ScriptSystem::UIEvents(const InputSystem *input, float dt) {
                                       ? JS_NewString(m->ctx, std::to_string(event.player).c_str())
                                       : JS_NULL);
                 auto result = JS_Call(m->ctx, fn, i.value, 1, &e);
+                m->TraceBinding("callback", "onUI", result);
                 if (JS_IsException(result))
                     m->Error(i, "onUI");
                 else if (JS_IsPromise(result)) {
@@ -780,6 +785,7 @@ void ScriptSystem::PhysicsEvent(SceneObjectId self, SceneObjectId other,
                               event.impulseAvailable ? JS_NewFloat64(m->ctx, event.normalImpulse)
                                                      : JS_NULL);
             auto result = JS_Call(m->ctx, fn, i.value, 1, &e);
+            m->TraceBinding("callback", name, result);
             if (JS_IsException(result))
                 m->Error(i, name);
             else if (JS_IsPromise(result)) {
@@ -828,6 +834,7 @@ void ScriptSystem::ShiftOrigin(glm::dvec3 delta) {
             JS_SetPropertyStr(m->ctx, event, "revision",
                               JS_NewFloat64(m->ctx, double(m->world->OriginRevision())));
             auto result = JS_Call(m->ctx, fn, i.value, 1, &event);
+            m->TraceBinding("callback", "onOriginShift", result);
             if (JS_IsException(result))
                 m->Error(i, "onOriginShift");
             else if (JS_IsPromise(result)) {

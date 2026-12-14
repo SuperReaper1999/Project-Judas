@@ -1,4 +1,6 @@
 """Shared strict native and mixed launcher trace comparisons."""
+import hashlib
+import json
 import os
 import re
 import subprocess
@@ -7,6 +9,11 @@ import subprocess
 def require(ok, message):
     if not ok:
         raise RuntimeError(message)
+
+
+def same(left, right):
+    # Python equality alone accepts false for zero and true for one.
+    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
 
 
 def rows(path):
@@ -25,6 +32,9 @@ def run_trace(launcher, root, reference_root, name, entity, count, commands):
         env["JUDAS_DISABLE_FIXED"] = "1"
     else:
         env.update(JUDAS_NATIVE_ONLY="1", JUDAS_FORBID_QUICKJS="1", JUDAS_TRACE_FIXED="1")
+    if "JUDAS_TRACE_BINDINGS" in env:
+        player = launcher.parent / "Impact/judas"
+        (root / (name + ".sha256")).write_text(hashlib.sha256(player.read_bytes()).hexdigest() + "\n")
     with log.open("w") as out, (root / (name + ".trace")).open("w") as err:
         subprocess.run([launcher], cwd=launcher.parent, env=env, stdout=out, stderr=err, timeout=90, check=True)
     result = rows(log)

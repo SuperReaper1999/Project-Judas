@@ -269,7 +269,7 @@ const schema={checkpoint:'Current public module including Utility AI sensing/res
  else if(k.startsWith('physics.')&&!['physics.makeDynamic','physics.joint','physics.closestPoint','physics.gravity','physics.createJoint','physics.overlapShape'].includes(k))native=['cast'];
  const page=referencePage(k);
  return {symbol:k,kinds:v.kinds.slice().sort(),native,type:'docs/judas.d.ts:'+k,reference:'docs/judasjs/'+page};}),nativeOperations:nativeOps,
- callbacks:['onOriginShift','onSignal','onFracture','start','restore','update','fixedUpdate','uiUpdate','presentationUpdate','destroy','onUI','onCollisionEnter','onCollisionStay','onCollisionExit','onTriggerEnter','onTriggerStay','onTriggerExit'],
+ callbacks:['onOriginShift','onSignal','onFracture','onAttachmentFailure','start','restore','update','fixedUpdate','uiUpdate','presentationUpdate','destroy','onUI','onCollisionEnter','onCollisionStay','onCollisionExit','onTriggerEnter','onTriggerStay','onTriggerExit'],
  exceptions:{'globalThis.__judas':'Internal native dispatcher; unsupported, not a public API declaration.','globalThis.console':'Alias of exported console; no extra API.','result objects / config / property schema':'Native structured fields (including JointConfiguration.rotationalResistance, M83 DeformableAttachmentOptions/observations and PowertrainConnection/connected) and value validation reviewed manually; representative runtime/type examples cover shapes, not every invalid value.','types-only exports':'Interfaces/type aliases are tooling only; runtime export comparison excludes them.','setter-only accessors':'TypeScript cannot prohibit reads; docs state these return undefined.','callback ordering / phases':'Implementation traced manually; no AST checker proves temporal semantics.','callable argument counts':'Wrapper/declaration minimum and maximum counts (including aliases, rest arguments and overload bounds) are checked. Entity.setSocket has a null-target branch and Weather.strike explicitly accepts native undefined. Parameter types, overload gaps and native validation still require source/behavioural review.'}};
 if(args.includes('--write-inventory')){
  fs.writeFileSync(mapPath,JSON.stringify(schema,null,2)+'\n');
@@ -305,7 +305,9 @@ const stored=JSON.parse(fs.readFileSync(mapPath,'utf8'));
 if(JSON.stringify(stored)!==JSON.stringify(schema))throw Error('Inventory drift; review actual runtime/type/reference before updating');
 for(const row of stored.symbols)if(!fs.existsSync(path.join(root,row.reference)))throw Error('Missing reference '+row.reference);
 const callbackInterface=decl.statements.flatMap(n=>ts.isModuleDeclaration(n)?n.body.statements:[]).find(n=>ts.isInterfaceDeclaration(n)&&name(n.name)==='ScriptBehaviour');
-if(!callbackInterface||stored.callbacks.some(k=>!callbackInterface.members.some(m=>name(m.name)===k)))throw Error('Callback declaration missing');
+const declaredCallbacks=callbackInterface?.members.filter(ts.isMethodSignature).map(m=>name(m.name)).sort();
+if(JSON.stringify(declaredCallbacks)!==JSON.stringify([...stored.callbacks].sort()))
+ throw Error('ScriptBehaviour callback inventory drift: '+JSON.stringify(declaredCallbacks));
 const runtimeFile=option('--runtime');if(runtimeFile){const state=JSON.parse(fs.readFileSync(runtimeFile,'utf8')),rows=state.surface||state;if(JSON.stringify(rows.slice().sort())!==JSON.stringify(symbols))throw Error('Actual VM export/prototype/field enumeration differs from source inventory');}
 const examples=fs.readdirSync(path.join(root,'docs/judasjs/examples')).filter(n=>n.endsWith('.js')).map(n=>path.join(root,'docs/judasjs/examples',n));
 const typeContracts=path.join(root,'docs/judasjs/type-contracts.ts');

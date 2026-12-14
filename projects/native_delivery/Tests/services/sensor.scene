@@ -1,0 +1,16 @@
+
+object 4601 "Rebound checkpoint sensor"
+  body static box
+  body.sensor true
+  body.half-extents .75 1 .5
+  body.radius .5
+  body.mass 1
+  body.friction 0
+  body.restitution 0
+  body.initial-velocity 0 0 0
+  body.managed false
+  body.compound-count 0
+  position 3.5 -2 -34
+  rotation 1 0 0 0
+  scale 1 1 1
+end

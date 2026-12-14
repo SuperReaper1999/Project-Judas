@@ -1,0 +1,71 @@
+
+object 65 "Test agent"
+ position 0 1.14 13
+ rotation 1 0 0 0
+ scale 1 1 1
+ nav.agent.enabled "1"
+ nav.agent.avoidance "1"
+ nav.agent.profile "0"
+ nav.agent.areas "18446744073709551615"
+ nav.agent.speed "3"
+ nav.agent.arrival ".3"
+ nav.agent.cornerDistance ".25"
+ nav.agent.repathSeconds ".5"
+ nav.agent.costs ""
+end
+
+object 66 "Test obstacle"
+ position -8 1 13
+ rotation 1 0 0 0
+ scale 1 1 1
+ nav.obstacle.enabled "0"
+ nav.obstacle.cylinder "0"
+ nav.obstacle.halfExtents ".5 .5 .5"
+ nav.obstacle.radius ".5"
+ nav.obstacle.height "2"
+ nav.obstacle.updateDistance ".1"
+end
+
+object 67 "Test traversal link"
+ position -5 1 13
+ rotation 1 0 0 0
+ scale 1 1 1
+ nav.link.enabled "0"
+ nav.link.bidirectional "1"
+ nav.link.start "0 0 0"
+ nav.link.end "0 0 -2"
+ nav.link.radius ".5"
+ nav.link.area "0"
+end
+
+object 68 "Surface edits"
+ position 100 0 0
+ rotation 1 0 0 0
+ scale 1 1 1
+ body static box
+ body.half-extents 4 1 4
+ body.radius 1
+ body.mass 1
+ body.initial-velocity 0 0 0
+ body.managed false
+ body.compound-count 0
+ body.collision-asset ""
+ body.friction 0.75
+ body.restitution 0
+end
+
+object 69 "Excavation edits"
+ position -100 0 0
+ rotation 1 0 0 0
+ scale 1 1 1
+ body static box
+ body.half-extents 4 1 4
+ body.radius 1
+ body.mass 1
+ body.initial-velocity 0 0 0
+ body.managed false
+ body.compound-count 0
+ body.collision-asset ""
+ body.friction 0.75
+ body.restitution 0
+end

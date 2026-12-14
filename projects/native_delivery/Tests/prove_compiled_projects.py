@@ -16,11 +16,9 @@ def check(args, name, proof, use_editor):
     with TemporaryDirectory(dir=args.scratch, prefix="paired-") as temp:
         work = Path(temp)
         project = next((REPO / "projects" / name).glob("*.judasproj"))
-        if use_editor:
-            # The built-in workflow injects unsaved edits. Keep the original
-            # project, editor preferences and save slots completely separate.
-            shutil.copytree(project.parent, work / "game", ignore=shutil.ignore_patterns("Saves", ".cache"))
-            project = work / "game" / project.name
+        # Keep asset imports and any unsaved editor edits out of the original.
+        shutil.copytree(project.parent, work / "game", ignore=shutil.ignore_patterns("Saves", ".cache"))
+        project = work / "game" / project.name
         players = [work / mode for mode in ("native", "mixed")]
         for i, stage in enumerate(players):
             stage.mkdir()

@@ -4,6 +4,8 @@ import os
 import subprocess
 import sys
 from tempfile import mkdtemp
+from compiled_matrix import digest
+from player_trace import require
 
 def run(parent, launcher, native):
     root = Path(mkdtemp(prefix="native-" if native else "mixed-", dir=parent))
@@ -32,18 +34,21 @@ SCREENSHOT 90 {root}/after.png
         env.update(JUDAS_FORBID_QUICKJS="1",JUDAS_NATIVE_ONLY="1")
     else:
         env.update(JUDAS_DISABLE_FIXED="1")
-    with (root/"out").open("w") as out, (root/"trace").open("w") as err:
+    if "JUDAS_TRACE_BINDINGS" in env:
+        (root/"fault.sha256").write_text(digest(launcher.parent/"Impact/judas")+"\n")
+    trace = "fault.trace" if "JUDAS_TRACE_BINDINGS" in env else "trace"
+    with (root/"out").open("w") as out, (root/trace).open("w") as err:
         subprocess.run([launcher], cwd=launcher.parent, env=env, stdout=out, stderr=err,
                        timeout=90, check=True)
     log = (root/"out").read_text()
     rows = [line for line in log.splitlines() if line.split(",")[0].isdigit()]
-    assert len(rows) == 100 and log.count("JS: Worker started") == 2
-    assert "JSON-contexts=" in log and ("JSON-contexts=0" in log) == native
+    require(len(rows) == 100 and log.count("JS: Worker started") == 2, "missing frames or Worker starts")
+    require("JSON-contexts=" in log and ("JSON-contexts=0" in log) == native, "wrong metadata runtime")
     x = [float(row.split(",")[2]) for row in rows]
-    assert x[20] > x[5] and len(set(x[26:65])) == 1 and x[90] > x[70]
-    assert log.count("JS: Worker retired") == 1
+    require(x[20] > x[5] and len(set(x[26:65])) == 1 and x[90] > x[70], "motion across fault or reset")
+    require(log.count("JS: Worker retired") == 1, "wrong Worker retirement count")
     shots = {name: (root / (name+".png")).read_bytes() for name in ("before","fault","pause","after")}
-    assert len(set(shots.values())) == 4
+    require(len(set(shots.values())) == 4, "missing distinct screenshots")
     return rows, shots
 
 if __name__ == "__main__":
@@ -52,7 +57,7 @@ if __name__ == "__main__":
     if reference:
         other, expected = run(evidence,reference[0],False)
         for i,(a,b) in enumerate(zip(rows,other)):
-            assert a == b, (i,a,b)
+            require(a == b, (i,a,b))
         for name, image in shots.items():
-            assert image == expected[name], name + " screenshot differs"
+            require(image == expected[name], name + " screenshot differs")
         print("PASS 100 matching frames and four matching screenshots including fault, pause, resume and reload")

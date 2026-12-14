@@ -228,6 +228,14 @@ int Application::Run(int argc, char** argv, ApplicationControl* control) {
                 if(service=="scene")return !sceneControl->Pending();
                 if(service=="save")return !sceneControl->Saves(host.Resources())->Busy();
                 if(service=="stream"){auto* s=sceneControl->StreamingIfLoaded();return !s||(s->SaveReady()&&s->Stats().pending==0);}
+                if(service=="network"){
+                    const auto* session=worldOwner->NetworkIfLoaded();
+                    if(!session||session->Mode()!="client")
+                        throw std::runtime_error("network wait requires a joining client");
+                    if(session->Status()=="disconnected")
+                        throw std::runtime_error("client disconnected during network wait: "+session->Error());
+                    return session->Status()=="connected"&&session->Stats().snapshots>0;
+                }
                 throw std::runtime_error("unknown service wait: "+service);
             },[&](bool load){std::string saveError;auto* saves=sceneControl->Saves(host.Resources());if(!saves->Request(load?"load":"save","physics-debugger","Physics event checkpoint","{}",saveError))throw std::runtime_error(saveError);});
     }

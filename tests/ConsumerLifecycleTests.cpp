@@ -61,6 +61,10 @@ int main(int argc,char** argv){try{
  Check(harness("same-frame.txt","FRAMES 5\nEXPECT_NO_QUIT 2\n",true,frames)!=0,"same-frame unexpected quit fails");
  Check(harness("pending-capture.txt","FRAMES 8\nSCREENSHOT 7 skipped.png\n",true,frames)!=0,"early quit cannot skip capture");
  Check(harness("pending-service.txt","FRAMES 5\nWAIT_SERVICES save 100 2\n",true,frames)!=0,"quit cannot bypass incomplete same-frame service wait");
+ Check(harness("missing-replica.txt","FRAMES 5\nWAIT_REPLICA 0 null 50 1\n",false,frames)!=0&&frames==0,
+       "replica wait rejects an invalid entity before starting");
+ Check(harness("pending-replica.txt","FRAMES 5\nWAIT_REPLICA 10 null 50 4\n",true,frames)!=0&&frames==3,
+       "early quit cannot skip a replica-state assertion");
  Scene scene;const auto owner=scene.CreateObject("Fault owner").id;scene.Find(owner)->scripts.push_back({1,fault,true,"{}"});
  const auto healthy=scene.CreateObject("Healthy observer").id;scene.Find(healthy)->scripts.push_back({1,observer,true,"{}"});
  RuntimeWorld world;Check(world.Build(scene,&host.Resources(),error),error);InputSystem input;auto faultSession=std::make_shared<SceneSession>(project,project.StartupScenePath());world.SetSceneControl(faultSession);world.UpdateUIScripts(&input,.016f);

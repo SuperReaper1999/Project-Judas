@@ -5,6 +5,7 @@ files whose names begin with an underscore. All test scripts live outside the
 bundled project inventory and are staged only in a disposable project copy.
 """
 from argparse import ArgumentParser
+from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import hashlib
@@ -168,9 +169,9 @@ def compare(args):
             results[mode] = observations(mode, out / 'examples.log', names)
             if reference:
                 baseline = json.loads((reference / 'identity.json').read_text())
-                for key, value in hashes.items():
-                    if key != 'judas':
-                        require(baseline.get(key) == value, f'mismatched script {key}')
+                require(baseline['judas'] != hashes['judas'], 'same example player used twice')
+                require({k:v for k,v in baseline.items() if k != 'judas'} ==
+                        {k:v for k,v in hashes.items() if k != 'judas'}, 'mismatched example scripts')
         contracts = json.loads((REPO / 'tests/compiled_language/async_expectations.json').read_text())
         errors = checked = 0
         for name in names:
@@ -188,6 +189,11 @@ def compare(args):
         require(errors == 0, f'{errors} of {len(names)} examples failed')
         if not args.module:
             require(checked == len(contracts), 'incomplete async contract coverage')
+        summary = dict(examples=len(names), matched=len(names)-checked, sceneLoads=2,
+                       selectedModules=args.module, modules=Counter(n.split('.')[0] for n in names),
+                       separateContracts=sorted(set(contracts) & set(names)),
+                       players=dict(native=baseline['judas'], quickjs=hashes['judas']))
+        (args.evidence / 'summary.json').write_text(json.dumps(summary,indent=2,sort_keys=True)+'\n')
         print(f'PASS {checked} separate native and QuickJS cleanup contracts')
         print(f'PASS {len(names)} language examples, each before and after scene reload, with matching gameplay')
 

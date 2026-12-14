@@ -50,6 +50,11 @@ def compare(project, args):
 
     entity = observer(project)
     with tempfile.TemporaryDirectory(prefix="compiled-", dir=args.scratch) as temp:
+        # Export may refresh imported asset metadata. Both players should see
+        # one disposable copy, even when the original project is writable.
+        game = Path(temp) / "game"
+        shutil.copytree(project.parent, game, ignore=shutil.ignore_patterns("Saves", ".cache", "Tests"))
+        project = game / project.name
         native, mixed = [Path(temp) / n for n in ("native", "mixed")]
         for player in (native, mixed):
             player.mkdir()

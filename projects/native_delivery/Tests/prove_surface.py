@@ -6,7 +6,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory, mkdtemp
 from compiled_matrix import REPO, HERE
-from player_trace import require, run_trace
+from player_trace import require, run_trace, same
 from prove_authored import make_fixture
 
 PROBE = """import Surface from './motor.js';
@@ -164,11 +164,6 @@ export default class {
     }
 }
 """
-
-
-def same(left, right):
-    # Python equality alone accepts false for zero and true for one.
-    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
 
 
 def run(build, launcher, scratch, evidence):

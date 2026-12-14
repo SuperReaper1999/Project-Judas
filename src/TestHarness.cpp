@@ -3,6 +3,7 @@
 #include "PhysicsEventDebugger.h"
 #include "InteractivePlay.h"
 #include "RuntimeWorld.h"
+#include "NetworkSession.h"
 #include "DynamicBody.h"
 #include "ScriptSystem.h"
 #include "SceneSession.h"
@@ -89,6 +90,13 @@ Script Load(const std::string& path,const InputMap& map){
   else if(op=="EXPECT_BOUNDARY_ERROR")in>>c.begin>>std::quoted(c.name);
   else if(op=="EXPECT_SCENE")in>>c.name>>c.begin;
   else if(op=="WAIT_SERVICES")in>>c.name>>c.value>>c.begin;
+  else if(op=="WAIT_REPLICA"){
+   // Compare the compact state bytes the session published. The wait is
+   // read-only and shares the normal timeout, profiling and zero-clock path.
+   c.kind="WAIT_SERVICES";c.name="network";
+   in>>c.entity>>std::quoted(c.path)>>c.value>>c.begin;
+   Require(c.entity&&!c.path.empty()&&c.path.size()<=1024,"WAIT_REPLICA requires an entity and a compact state");
+  }
   else if(op=="EXPECT_PAUSED")in>>c.value>>c.begin;
   else throw std::runtime_error("unknown directive "+op);
   Require(!in.fail(),"invalid arguments at line "+std::to_string(index));std::string extra;Require(!(in>>extra),"extra argument at line "+std::to_string(index));
@@ -261,12 +269,28 @@ int RunTestHarness(Window& window,Renderer& renderer,InteractivePlay& play,const
    for(const auto& c:script.commands)if(c.kind=="WAIT_SERVICES"&&c.begin==frame){
     Require(bool(servicesReady)&&c.value>0&&c.value<=60000,"WAIT_SERVICES requires application services and a 1..60000ms bound");
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(int(c.value));unsigned waits=0;
+    const bool traceBindings=std::getenv("JUDAS_TRACE_BINDINGS")!=nullptr;
     frameProfile.End();
-    while(!servicesReady(c.name)){
+    auto ready=[&]{
+     if(!servicesReady(c.name))return false;
+     if(!c.entity)return true;
+     if(auto* session=play.World().NetworkIfLoaded())
+      for(const auto& entry:session->Entries())
+       if(entry.entity==c.entity&&entry.state==c.path)return true;
+     return false;
+    };
+    while(!ready()){
      Require(!play.QuitRequested(),"quit requested before service completed: "+c.name);
-     Require(std::chrono::steady_clock::now()<deadline,"service wait timed out: "+c.name+" at scripted frame "+std::to_string(frame));
+     Require(std::chrono::steady_clock::now()<deadline,"service wait timed out: "+c.name+
+         (c.entity?" entity "+std::to_string(c.entity):"")+" at scripted frame "+std::to_string(frame));
      ProfileFrame waitProfile("scripted service wait");if(beforeFrame)beforeFrame();window.BeginTestFrame();
-     play.Frame(window,renderer,0,false);if(auto* scripts=play.World().Scripts();scripts&&!scripts->Diagnostics().empty())throw std::runtime_error("script callback failed during service wait: "+scripts->Diagnostics().front().message);advance();++waits;SDL_Delay(1);
+     // The number of zero-clock UI frames depends on I/O completion.
+     // Boundary callbacks from advance() still belong to the ordered replay.
+     if(traceBindings)std::fputs("JudasJSWait begin\n",stderr);
+     play.Frame(window,renderer,0,false);
+     if(traceBindings)std::fputs("JudasJSWait end\n",stderr);
+     if(auto* scripts=play.World().Scripts();scripts&&!scripts->Diagnostics().empty())throw std::runtime_error("script callback failed during service wait: "+scripts->Diagnostics().front().message);
+     advance();++waits;SDL_Delay(1);
     }
     std::printf("[TestHarness] service %s ready after %u wait frames at frame %d\n",c.name.c_str(),waits,frame);
    }

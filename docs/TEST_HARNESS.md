@@ -144,13 +144,24 @@ these services. Each scripted frame has its own profiler frame boundary; startup
 separate record. Isolated callers that omit the outer callbacks remain isolated
 InteractivePlay tests, not full application-service tests.
 
-`WAIT_SERVICES scene|save|stream timeout-ms frame` waits at the specified scripted
-frame for pending scene replacement, save/load work, or streaming transactions.
+`WAIT_SERVICES scene|save|stream|network timeout-ms frame` waits at the specified
+scripted frame for pending scene replacement, save/load work, streaming transactions
+or a joining client's first accepted network snapshot. The network wait fails if
+there is no joining client or the client disconnects. A connection handshake alone
+does not guarantee that the client has received any entity state. This wait does
+not synchronize future packets or advance a remote host's simulation.
 The timeout must be 1–60000 ms. Waiting uses zero-clock application frames with
 normal UI callbacks and the same resource/service boundary; it does not accumulate
 fixed steps. Each wait frame is separately profiled and reported. A timeout names
 the service and scripted frame. Use this after requesting asynchronous work rather
 than assuming an arbitrary synthetic step count gives workers enough wall time.
+
+`WAIT_REPLICA entity-id "state" timeout-ms frame` additionally waits for a
+particular entity's replicated state on a connected client. Use the exact
+compact JSON the client receives, up to 1024 bytes, escaping inner quotes.
+For example, `WAIT_REPLICA 200 "{\"ack\":[0.75,-0.5]}" 10000 48` waits
+for a host acknowledgement before logging frame 48. Use a durable value.
+A state overwritten between packets might never be observed.
 
 `EXPECT_SCENE Scenes/example.judas frame` verifies the current registered scene after an earlier bounded scene-service wait.
 

@@ -1051,6 +1051,68 @@ slot in fresh processes. Each must recover the contact state and surviving
 object, then destroy it. The harness compares parcel trajectories and event
 records. It uses disposable user directories and does not test older releases.
 
+### Paired engine behaviour and language coverage
+
+Use a Linux desktop with Vulkan and OpenGL. Use the mixed Release migration
+build (`JUDAS_NATIVE_DESKTOP=OFF`, `JUDAS_NATIVE_OBJECTS=ON`,
+`JUDAS_ENABLE_VALIDATION=ON`, empty `JUDAS_NATIVE_JS`). The mechanical damage
+test stages two small scenes with its ordinary cooked assets. The other
+behaviour tests use temporary project copies. The unmodified short replays
+exercise the bundled games separately from those instrumented copies.
+
+Run the generated campaign above first. Keep `launcher` pointing to a script
+that changes to its own directory, sets `JUDAS_GRAPHICS=vulkan` and executes
+`./Impact/judas`. Choose a new output directory under the storage guard.
+
+```sh
+tests=projects/native_delivery/Tests
+python3 tools/workspace_storage.py run -- cmake --build "$b" -j2 \
+  --target judas judas_export judas_mechanical_damage_script_tests
+python3 tools/workspace_storage.py run -- python3 -Bu "$tests/parity_report.py" \
+  "$b" "$launcher" "$scratch" "$evidence/paired" --matrix --examples \
+  --language "$evidence/language" --checker "$loop/judas_compiled_check"
+python3 -B "$tests/parity_snapshot.py" "$evidence/paired"
+```
+
+For a short run, replace the options after the output path with
+`--cases chain motion matrix:browser_player_lab`. Use `--help` to list cases.
+Runs are serial. A loopback test launches a host and client from the same
+export, uses an ephemeral IPv4 port on 127.0.0.1 and waits for the first
+snapshot and acknowledged input. Only the client contributes to ordered
+call counts. The settings test uses fresh local preferences. It tests
+window preview, confirmation and rollback through the launcher. A separate
+process runs that same binary without the launcher's graphics override
+to exercise switching backends and switching back. Audio uses a dummy device.
+Touch, tilt and haptics use synthetic input.
+
+The runner writes `coverage.json` atomically as each check finishes.
+Only a successful pair with distinct executables and the expected routes
+contributes to coverage. Native link audits run on the packaged player.
+The reference deliberately runs QuickJS with fixed-script replacement
+disabled. Set `JUDAS_TRACE_BINDINGS=1` to reproduce the runner's stderr
+trace of operation and callback completions. It records booleans directly,
+other return categories and throws. It never reads an argument or invokes
+a script getter to gather evidence. Gameplay order must match exactly.
+Service waits can issue different numbers of zero-clock UI callbacks.
+Those frames are counted separately and earn no gameplay coverage.
+
+The snapshot command requires a clean checkout and all checks. It re-reads
+the traces, verifies the screenshot hashes and uses Pillow for differences.
+For unequal images it retains the mismatch and records changed pixel counts
+and bounds (left and top inclusive, right and bottom exclusive) or both
+dimensions if the sizes differ. It emits `parity-coverage.json` next to the raw report, with
+one example case per observed outcome. Look at `exceptionsOnly`,
+`unobserved`, `falseOnly`, `nullOnly` and the generated suite gaps before
+interpreting a return count. A name in `witnesses` means both runtimes
+made that dispatch. Consult the case assertions for values and side effects.
+The operation count differs from the number of public library symbols.
+Multiple methods can share an operation, and some helpers run entirely in
+JudasJS. Neither a return nor a matching image covers every argument,
+failure mode, game, platform or frame budget. Three separately specified
+asynchronous cleanup contracts remain distinct from matching examples.
+
+### Compare another game
+
 To check another developer's game, use a fixed-frame route with
 `@OUTPUT@` as the directory for its screenshots. For example, with a local
 Threshold project and the repository's traversal route, run

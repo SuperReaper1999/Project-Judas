@@ -7,6 +7,8 @@
 #include "InputSystem.h"
 #include "Deformable.h"
 #include "Powertrain.h"
+#include "Project.h"
+#include "SceneSerialization.h"
 #include "../third_party/nlohmann/json.hpp"
 #include <chrono>
 #include <cstdio>
@@ -32,15 +34,61 @@ Scene Fixture(const AssetId& material,const AssetId& script){
  PowertrainLink link;link.name="coupling";link.connection.owner=3;link.connection.attachment="patch";p.links={link};
  return scene;
 }
+
+DeformableAsset Patch(){
+ auto asset=MakeDeformableSheet(3,3,.4,.4);
+ auto& patch=asset.groups["patch"];
+ for(unsigned n=0;n<asset.nodes.size();++n)patch.push_back(n);
+ std::string error;
+ Check(PrepareDeformableAsset(asset,error),"registered fixture has an actual non-collinear physical material patch");
+ return asset;
+}
+
+// Reuse this same body/attachment/transmission in the exported-player proof.
+// Asset cooking is normal editor work. All loads and callbacks happen later
+// in the players, without direct calls to the script event dispatcher.
+void StageExport(const fs::path& root,const fs::path& source){
+ if(!fs::create_directory(root))throw std::runtime_error("export fixture requires a new directory");
+ std::string error;
+ Project project;
+ if(!Project::CreateNew(root.string(),"Materials",project,error))throw std::runtime_error(error);
+ const auto assets=root/"Assets";
+ fs::copy_file(source,assets/"probe.js");
+ std::ofstream(assets/"patch.judasdeform")<<EncodeDeformableAsset(Patch());
+ auto block=MakeFractureBlock({2,1,1},{1,.4,.4},false);
+ if(!PrepareDeformableAsset(block,error))throw std::runtime_error(error);
+ std::ofstream(assets/"block.judasdeform")<<EncodeDeformableAsset(block);
+ AssetDatabase db;
+ db.Scan(root.string(),assets.string());
+ auto track=[&](const char* file){
+  AssetRecord record;
+  if(!db.Track((assets/file).string(),record,error))throw std::runtime_error(error);
+  return record.id;
+ };
+ const auto script=track("probe.js");
+ auto scene=Fixture(track("patch.judasdeform"),script);
+ auto& object=scene.CreateObject("Cohesive block");
+ object.transform.position={-4,0,0};
+ object.deformable=DeformableSettings{};
+ object.deformable->asset=track("block.judasdeform");
+ object.deformable->selfContact=false;
+ object.deformable->collisionMask=0;
+ object.scripts={{1,script,true,"{}"}};
+ project.Settings().startupScene="Scenes/Materials.judas";
+ if(!SaveSceneToFile(scene,project.StartupScenePath(),error)||!project.Save(error))throw std::runtime_error(error);
+}
 }
 
 int main(int argc,char** argv){try{
+ if(argc==4&&std::string(argv[1])=="--stage-export"){
+  StageExport(fs::absolute(argv[2]),fs::absolute(argv[3]));
+  return 0;
+ }
  const auto destination=fs::absolute(argc>1?fs::path(argv[1]):fs::temp_directory_path()/"judas-m83-script");
  // Each execution owns its registration metadata. Reusing an old temporary
  // database must not accidentally make a successful VM test source-dependent.
  const auto root=destination/std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());fs::create_directories(root/"Assets");
- auto asset=MakeDeformableSheet(3,3,.4,.4);auto& patch=asset.groups["patch"];for(unsigned n=0;n<asset.nodes.size();++n)patch.push_back(n);std::string error;
- Check(PrepareDeformableAsset(asset,error),"registered fixture has an actual non-collinear physical material patch");
+ auto asset=Patch();std::string error;
  std::ofstream(root/"Assets/patch.judasdeform")<<EncodeDeformableAsset(asset);
  std::ofstream(root/"Assets/probe.js")<<R"JS(import {world,Deformable} from 'judas';
 export default class {

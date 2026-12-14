@@ -172,6 +172,22 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
     bool hasView = false;
     glm::vec3 viewOrigin{0}, viewDirection{0};
     unsigned budget = 10000, polls = 0;
+    // Export parity harness only. Never inspect properties, coerce arguments
+    // or consume the pending exception while observing calls.
+    const bool traceBindings = std::getenv("JUDAS_TRACE_BINDINGS") != nullptr;
+    void TraceBinding(const char *kind, const char *name, const JSValue &result) const {
+        if (!traceBindings || !world) return;
+#ifdef JUDAS_COMPILED_OBJECTS
+        constexpr auto runtime = "native";
+#else
+        constexpr auto runtime = "quickjs";
+#endif
+        const char *type = JS_IsException(result) ? "throw" : JS_IsUndefined(result) ? "undefined"
+                         : JS_IsNull(result) ? "null" : JS_IsBool(result) ? (JS_ToBool(ctx,result) ? "true" : "false")
+                         : JS_IsNumber(result) ? "number" : JS_IsString(result) ? "string"
+                         : JS_IsObject(result) ? "object" : "other";
+        std::fprintf(stderr, "JudasJSParity %s %s %s %s\n", runtime, kind, name, type);
+    }
 #ifdef JUDAS_COMPILED_OBJECTS
     const bool traceLifecycle = std::getenv("JUDAS_TRACE_FIXED") != nullptr;
 #endif
@@ -696,6 +712,7 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
             JUDAS_PROFILE_COUNTER("Script callback calls", 1, ProfileCounterMode::Sum);
             JSValue args[] = {JS_NewFloat64(ctx, delta), JS_NewFloat64(ctx, presentationAlpha)};
             auto result = JS_Call(ctx, fn, i.value, presentation ? 2 : 1, args);
+            TraceBinding("callback", name, result);
             if (JS_IsException(result))
                 Error(i, name);
             else if (JS_IsPromise(result)) {

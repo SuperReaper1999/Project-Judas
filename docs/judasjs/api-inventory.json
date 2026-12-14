@@ -8436,6 +8436,7 @@
     "onOriginShift",
     "onSignal",
     "onFracture",
+    "onAttachmentFailure",
     "start",
     "restore",
     "update",

@@ -184,6 +184,7 @@ void SignalDrain(bool ui){
             auto ns=NamespaceLibrary();auto entityFn=JS_GetPropertyStr(ctx,ns,"entity");auto id=JS_NewString(ctx,std::to_string(world->RuntimeDefinition(event.sender)?event.sender:0).c_str());auto sender=JS_Call(ctx,entityFn,JS_UNDEFINED,1,&id);
             JS_FreeValue(ctx,id);JS_FreeValue(ctx,entityFn);JS_FreeValue(ctx,ns);JS_SetPropertyStr(ctx,envelope,"sender",sender);
             JSValue result;{JUDAS_PROFILE_SCOPE("Signals handler");result=JS_Call(ctx,fn,i.value,1,&envelope);}
+            TraceBinding("callback","onSignal",result);
             ++signals->delivered;
             if(JS_IsException(result))Error(i,callback.c_str());
             else if(JS_IsPromise(result)){JS_ThrowTypeError(ctx,"async signal callbacks unsupported");Error(i,callback.c_str());}

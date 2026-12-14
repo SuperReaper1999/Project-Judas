@@ -101,6 +101,8 @@ jobs:
           node tests/PlayableCombinedProjectTests.mjs
           python3 -m unittest discover -s tests -p test_whole_engine_metrics.py
           node scripts/check_judasjs_api.mjs
+          python3 -B projects/native_delivery/Tests/test_browser_probes.py
+          python3 -B projects/native_delivery/Tests/test_parity_report.py
       - name: Configure an explicitly identified build
         env:
           CHANNEL: Alpha

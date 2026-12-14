@@ -1,0 +1,11 @@
+
+object 903 "Unoccupied pool"
+ position 100 0 0
+ rotation 1 0 0 0
+ scale 1 1 1
+ fluid-volume
+ fluid-volume.spacing 0.4
+ fluid-volume.count 12 10 12
+ fluid-volume.fill-height 2
+ fluid-volume.density 1000
+end
