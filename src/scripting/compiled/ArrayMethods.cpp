@@ -1,5 +1,6 @@
 #include "ArrayGuards.h"
 #include "Proxy.h"
+#include "Text.h"
 #include <algorithm>
 #include <limits>
 
@@ -73,36 +74,50 @@ void flatten(Context &c,ArrayOutput &out,const V &v,double depth,unsigned nestin
     } else out.add(v);
 }
 
-// Comparator code can modify the source array or be inconsistent. Merge
-// detached elements without imposing std::sort's strict ordering precondition.
-void stableSort(Context &c,List &items,const V &compare) {
-    if (!compare.none()&&!callable(compare)) fail("expected a comparison function");
-    List data=items, aux(items.size());
-    const size_t n=data.size();
-    auto less=[&](const V &x,const V &y) {
-        c.step();
-        if (x.type==Tag::Hole || y.type==Tag::Hole) return y.type==Tag::Hole && x.type!=Tag::Hole;
-        if (x.none() || y.none()) return y.none()&&!x.none();
-        if (compare.none()) return x.str()<y.str();
-        return c.invoke(compare,{},{x,y}).num()<0;
+// Compare a detached snapshot by index. The source may change during
+// value conversion or callback execution and the comparator need not
+// impose a strict ordering. Keep each default string key with its original
+// position, including when two elements refer to the same object.
+std::vector<size_t> sortOrder(Context &c,const List &items,const V &compare) {
+    const size_t n=items.size();
+    std::vector<size_t> order(n),aux(n);
+    size_t count=0;
+    for (size_t i=0;i<n;++i) if (!items[i].none()) order[count++]=i;
+    List keys(compare.none()&&count>1?n:0);
+    auto key=[&](size_t i) -> const std::string & {
+        if (items[i].type==Tag::String) return items[i].text();
+        if (keys[i].none()) keys[i]=V(c.textOf(items[i]));
+        return keys[i].text();
     };
-    for (size_t width=1;width<n;width*=2) {
-        for (size_t start=0;start<n;start+=2*width) {
-            const size_t mid=std::min(start+width,n),end=std::min(mid+width,n);
+    auto after=[&](size_t i,size_t j) {
+        c.step();
+        if (compare.none()) {
+            const auto &a=key(i);
+            const auto &b=key(j);
+            if (asciiOnly(a)&&asciiOnly(b)) return a>b;
+            return utf16(a).compare(utf16(b))>0;
+        }
+        return c.primitive(c.invoke(compare,{},{items[i],items[j]})).num()>0;
+    };
+    for (size_t width=1;width<count;width*=2) {
+        for (size_t start=0;start<count;start+=2*width) {
+            const size_t mid=std::min(start+width,count),end=std::min(mid+width,count);
             size_t i=start,j=mid;
             for (size_t k=start;k<end;++k) {
-                const bool right=i==mid || (j<end && less(data[j],data[i]));
-                aux[k]=std::move(data[right?j++:i++]);
+                const bool right=i==mid||(j<end&&after(order[i],order[j]));
+                aux[k]=right?order[j++]:order[i++];
             }
         }
-        data.swap(aux);
+        order.swap(aux);
     }
-    if (items.size()<n) items.resize(n,hole);
-    std::move(data.begin(),data.end(),items.begin());
+    // Explicit undefineds precede holes. Neither enters the comparator.
+    for (size_t i=0;i<n;++i) if (items[i].none()&&items[i].type!=Tag::Hole) order[count++]=i;
+    for (size_t i=0;i<n;++i) if (items[i].type==Tag::Hole) order[count++]=i;
+    return order;
 }
 } // namespace
 
-Value Context::arrayMethod(const std::string &key,const Value &self,const List &args) {
+Value Context::arrayMethod(const std::string &key,const Value &receiver,const List &args) {
     const V first=arg(args,0), second=arg(args,1), third=arg(args,2);
     if (key=="from"||key=="of") {
         const bool from=key=="from";
@@ -114,10 +129,10 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
         const auto size=iterable?size_t(0):from?arrayLength(*this,first):args.size();
         room(size);
         ArrayOutput out(*this);
-        if (constructible(self)&&!same(self,builtin("Array"))) {
+        if (constructible(receiver)&&!same(receiver,builtin("Array"))) {
             List params;
             if (!iterable) params.emplace_back(double(size));
-            out.custom=create({{self,{}},std::move(params)});
+            out.custom=create({{receiver,{}},std::move(params)});
         } else {
             if (!from) return array(args);
             out.data.reserve(size);
@@ -140,8 +155,14 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
             append(from?get({first,V(std::to_string(i))}):args[i]);
         return out.finish(true);
     }
+    if ((key=="sort"||key=="toSorted")&&!first.none()&&!callable(first))
+        fail("expected a comparison function");
+    if (receiver.empty()) fail("invalid array receiver");
+    // Generic methods box a primitive once. Callbacks and the returned
+    // object must see the same receiver across the operation.
+    V wrapper;
+    const auto &self=receiver.ptr?receiver:(wrapper=box(receiver));
     const bool typed=self.kind(Kind::Typed);
-    if (self.empty()) fail("invalid array receiver");
     if (key=="concat") {
         ArrayOutput result(*this,self);
         auto append=[&](const V &v) {
@@ -158,7 +179,7 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
                 result.add(hasProperty(v,k)?get({v,V(k)}):hole);
             }
         };
-        append(box(self));
+        append(self);
         for (const auto &v:args) append(v);
         return result.finish(true);
     }
@@ -175,7 +196,7 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
     auto generic=[&] {
         return !arrayReceiver || items.size()!=n || self.ptr->indexed || !self.ptr->extensible ||
             !self.ptr->lengthWritable || self.ptr->prototype.ptr!=arrayProto.ptr ||
-            arrayProto.ptr->indexed || objectProto.ptr->indexed;
+            arrayProto.ptr->prototype.ptr!=objectProto.ptr || arrayProto.ptr->indexed || objectProto.ptr->indexed;
     };
     auto name=[](size_t i){return V(std::to_string(i));};
     auto exists=[&](size_t i){
@@ -191,15 +212,19 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
     auto transfer=[&](size_t dst,size_t src){
         if (exists(src)) write(dst,read(src)); else remove(dst);
     };
+    // Copy-by-change methods in the bundled runtime ask whether an
+    // input key exists, then materialise a missing key as undefined.
+    // A proxy can observe both the presence check and the read.
+    auto copied=[&](size_t i,bool dense=true) {
+        return exists(i)?read(i):dense?V{}:hole;
+    };
     auto copy=[&](size_t begin,size_t end,bool dense=false){
         List out;
         out.reserve(end-begin);
-        for (size_t i=begin;i<end;++i) out.push_back(dense||exists(i)?read(i):hole);
+        for (size_t i=begin;i<end;++i) out.push_back(copied(i,dense));
         return out;
     };
-    auto writable=[&]{ if (self.ptr&&self.ptr->frozen) fail("array is not writable"); };
     if (key=="push"||key=="unshift") {
-        writable();
         room(n+args.size());
         if (generic()) {
             if (key=="unshift"&&!args.empty())
@@ -212,7 +237,6 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
         return V(double(items.size()));
     }
     if (key=="pop"||key=="shift") {
-        writable();
         if (!n) { if (generic()) resize(0); return {}; }
         if (generic()) {
             V result=read(key=="pop"?n-1:0);
@@ -253,13 +277,13 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
         }
         if (key=="at") return read(size_t(i));
         List result;
-        for (size_t j=0;j<n;++j) result.push_back(j==size_t(i)?second:read(j));
+        for (size_t j=0;j<n;++j) result.push_back(j==size_t(i)?second:copied(j));
         return array(std::move(result));
     }
     if (key=="toReversed"||key=="toSorted"||key=="toSpliced") {
         if (key=="toReversed") {
             List out;
-            for (size_t i=n;i>0;--i) out.push_back(read(i-1));
+            for (size_t i=n;i>0;--i) out.push_back(copied(i-1));
             return array(std::move(out));
         }
         if (key=="toSpliced") {
@@ -269,11 +293,13 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
             room(n-count+(args.size()>2?args.size()-2:0));
             auto out=copy(0,start,true);
             if (args.size()>2) out.insert(out.end(),args.begin()+2,args.end());
-            for (size_t i=start+count;i<n;++i) out.push_back(read(i));
+            for (size_t i=start+count;i<n;++i) out.push_back(copied(i));
             return array(std::move(out));
         }
-        auto out=copy(0,n,true);
-        stableSort(*this,out,first);
+        auto values=copy(0,n,true);
+        List out;
+        out.reserve(n);
+        for (auto i:sortOrder(*this,values,first)) out.push_back(std::move(values[i]));
         return array(std::move(out));
     }
     if (key=="slice"||key=="splice") {
@@ -303,7 +329,6 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
         return result;
     }
     if (key=="copyWithin") {
-        writable();
         const size_t to=boundary(*this,first,n),from=boundary(*this,second,n);
         const size_t count=std::min(n-to,std::max(from,boundary(*this,third,n,n))-from);
         if (generic()) {
@@ -316,7 +341,6 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
         return self;
     }
     if (key=="fill") {
-        writable();
         const size_t start=boundary(*this,second,n),end=boundary(*this,third,n,n);
         for (size_t i=start;i<end;++i) {
             if (generic()) write(i,first); else items[i]=first;
@@ -324,7 +348,6 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
         return self;
     }
     if (key=="sort"||key=="reverse") {
-        writable();
         if (key=="reverse"&&!generic()) std::reverse(items.begin(),items.end());
         else if (key=="reverse") {
             for (size_t i=0;i<n/2;++i) {
@@ -338,10 +361,14 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
             }
         } else {
             auto out=copy(0,n);
-            stableSort(*this,out,first);
-            // Comparisons can change the descriptors of the receiver.
+            const auto order=sortOrder(*this,out,first);
+            // Like the migration runtime, leave an element at its original
+            // position alone. Always write explicit undefineds. A frozen
+            // input only fails when an actual write or deletion fails.
             for (size_t i=0;i<n;++i) {
-                if (out[i].type==Tag::Hole) remove(i); else write(i,out[i]);
+                const auto source=order[i];
+                if (out[source].type==Tag::Hole) remove(i);
+                else if (source!=i||out[source].none()) write(i,out[source]);
             }
         }
         return self;
@@ -375,7 +402,8 @@ Value Context::arrayMethod(const std::string &key,const Value &self,const List &
     List callback;
     if (!flat&&n) {
         callback.resize(reduce?4:3);
-        callback.back()=self;
+        // QuickJS passes the original this value to the find family.
+        callback.back()=find?receiver:self;
     }
     for (size_t k=0;k<n;++k) {
         step();

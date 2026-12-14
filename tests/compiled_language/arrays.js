@@ -57,3 +57,79 @@ export function collections() {
     return [head, [...cursor], [...points], seen, [...values], points instanceof Map,
         values instanceof Set, typeof points.add, typeof values.get];
 }
+
+export function sortingConversions() {
+    const one={toString(){count++;return '10';}};
+    let count=0;
+    const data=[one,,,undefined,{toString(){count++;return '2';}},one,1];
+    const order=data.toSorted();
+    const checks=[count,order.map(x=>x===one?'one':typeof x),Object.keys(order)];
+    count=0;
+    data.sort();
+    checks.push(count,Object.keys(data),data.map(x=>x===one?'one':typeof x));
+    for(const method of ['sort','toSorted']) {
+        const result=[7,1,7,2][method]((a,b)=>({[Symbol.toPrimitive](hint){
+            if (hint!=='number') throw new Error(hint);
+            return a-b;
+        }}));
+        const words=['\ue000','😃','a','\ud83d','z','\u0000'][method]();
+        checks.push(result,words);
+        for(const fn of [()=>({valueOf(){throw new RangeError('order');}}),()=>1n,3]) {
+            try {Array.prototype[method].call({get length(){checks.push('size');return 2;},0:1,1:2},fn);}
+            catch(e) {checks.push(e.name);}
+        }
+    }
+    return checks;
+}
+
+export function genericReceivers() {
+    const out=[];
+    for(const name of ['every','map','filter','flatMap','some','find','findLastIndex','reduce']) {
+        const visited=[];
+        let first;
+        function see(v,i,a) {
+            if (!first) first=a;
+            visited.push([v,i,typeof a,a===first]);
+            return false;
+        }
+        const fn=name==='reduce'?(s,v,i,a)=>see(v,i,a):see;
+        Array.prototype[name].call('ab',fn,0);
+        out.push([name,visited]);
+    }
+    for(const v of ['a',true,3n,Symbol()]) {
+        out.push([Array.prototype.toString.call(v),
+            Object.prototype.toString.call(Array.prototype.reverse.call(v))]);
+    }
+    out.push(Array.prototype.toString.call({join(){return this.foo;},foo:'joined'}));
+    return out;
+}
+
+export function readonlyOperations() {
+    const out=[];
+    for(const method of ['sort','reverse','copyWithin','fill','shift','unshift','push','pop','splice']){
+        for(const a of [[],[1],[1,2],[2,1],[,],[undefined]]){
+            const frozen=Object.freeze(a);
+            const side={valueOf(){out.push('index');return 0;}};
+            const args=method==='fill'?[1,side,0]:method==='copyWithin'?[side,0,0]:[];
+            try {
+                const v=frozen[method](...args);
+                out.push([v===a,v]);
+            } catch(e){out.push(e.name);}
+        }
+    }
+    return out;
+}
+
+export function copyTraps() {
+    const out=[];
+    for(const name of ['with','toReversed','toSorted','toSpliced']) {
+        const log=[];
+        const source=new Proxy([3,,1,undefined],{
+            get(t,k){log.push(['get',k]);return t[k];},
+            has(t,k){log.push(['has',k]);return k in t;}
+        });
+        const copy=source[name](...(['with','toSpliced'].includes(name)?[0,1]:[]));
+        out.push([name,log,copy,Object.keys(copy)]);
+    }
+    return out;
+}

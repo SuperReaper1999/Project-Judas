@@ -44,6 +44,57 @@ export function program(seed,index,suite='core') {
             return results;`;
         return {index,family,source:wrap(body)};
     }
+    if (suite==='arrays') {
+        // Keep holes distinct from own undefineds. Vary the receiver's
+        // descriptors independently of the operation and its conversions.
+        const ops=['sort','toSorted','copyWithin','reverse','fill','push','pop','unshift','shift','splice',
+            'slice','toSpliced','toReversed','with','at','join','indexOf','includes','lastIndexOf',
+            'map','filter','find','findLastIndex','flatMap','reduce','every','some'];
+        const rows=Array.from({length:12},()=>[
+            pick(ops),pick(['dense','sparse','sealed','fixed','frozen','like','proxy','parent','accessor','mutate']),
+            Array.from({length:next()%8},()=>pick([null,true,'1','x','😄','\ue000','',small(),next()%10])),
+            next()%5,small()%7,small()%7,small()%7]);
+        return {index,family:'array-operations',source:wrap(`
+            const results=[];
+            for (const [op,shape,data,mode,x,y,z] of JSON.parse(${JSON.stringify(JSON.stringify(rows))})) {
+                const log=[];
+                let a=data;
+                if (shape!=='dense'&&a.length>1) delete a[1];
+                if (shape!=='dense'&&a.length>2) a[2]=undefined;
+                if (shape==='sealed') Object.seal(a);
+                if (shape==='frozen') Object.freeze(a);
+                if (shape==='fixed') Object.defineProperty(a,'length',{writable:false});
+                if (shape==='like') a={length:a.length,...a};
+                if (shape==='parent') Object.setPrototypeOf(a,{1:'base'});
+                if (shape==='accessor'&&a.length) Object.defineProperty(a,0,{
+                    get(){log.push('read');return 'A';},set(v){log.push(['set',v]);},configurable:true
+                });
+                if (shape==='proxy') a=new Proxy(data,{
+                    get(t,k){if (typeof k==='string') log.push('g'+k);return t[k];},
+                    has(t,k){log.push('h'+k);return k in t;},
+                    set(t,k,v){log.push('s'+k);t[k]=v;return true;},
+                    deleteProperty(t,k){log.push('d'+k);return delete t[k];}
+                });
+                const fn=(v,i,src)=>{
+                    if (shape==='mutate'&&i===0) {src[2]=42;delete src[1];}
+                    return mode%2?v:i+1;
+                };
+                const hook={valueOf(){log.push('number');if(shape==='mutate') a.length=1;return y;}};
+                let args=[[],[x],[x,y],[x,y,z],[x,hook,z]][mode];
+                if (['sort','toSorted'].includes(op)&&mode<4)
+                    args=mode?[function(l,r){return {valueOf(){return String(l).length-String(r).length;}};}]:[];
+                if (['map','filter','find','findLastIndex','flatMap','every','some'].includes(op)) args=[fn];
+                if (op==='reduce') args=[(sum,v)=>sum+String(v), ''];
+                let out;
+                try {const v=Array.prototype[op].apply(a,args);out=v===a?'@self':v;}
+                catch(e) {out='!'+e.name;}
+                const receiver=shape==='proxy'?data:a;
+                const events=log.slice();
+                results.push([out,events,receiver.length,Object.keys(receiver),receiver,
+                    Array.isArray(out)?Object.keys(out):null]);
+            }
+            return results;`)};
+    }
     if (suite==='helpers') {
         // Definitions must be at module scope. Exercise both a direct call
         // and a first-class reference so the two speculative paths each

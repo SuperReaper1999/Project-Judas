@@ -243,7 +243,16 @@ constructors and generated helpers. Use them for diagnostics only.
 
 Sparse arrays preserve missing slots through indexing, deletion and array
 operations. For example, a callback passed to `map` skips those slots, while
-spreading the array produces explicit `undefined` values. Map and Set
+spreading the array produces explicit `undefined` values. Like the bundled
+runtime, `with`, `toSorted`, `toReversed` and `toSpliced` check whether a
+property exists before reading it. A proxy can observe these checks.
+Sorting is stable. The default order uses UTF-16 string keys, converting
+each compared entry once. Supply a numeric comparator to order numbers.
+Comparator call order can differ between runtimes. Avoid side effects in
+the comparator. During writeback, `sort` skips defined entries that stayed
+at their original positions.
+
+Map and Set
 iterators and `forEach` track changes made while walking the collection.
 The collection constructors respect inherited initializers. Maps support
 `getOrInsert` and `getOrInsertComputed`. Set operations such as `union` and
@@ -542,6 +551,11 @@ the CI sample with `--suite numbers --seed 230853 --count 64`.
 The `helpers` suite checks module-level functions with direct calls,
 function references, default parameters, spread and observable properties.
 Run its CI sample with `--suite helpers --seed 7131 --count 40`.
+The `arrays` suite runs twelve operations per script on sparse, sealed,
+frozen, proxied and ordinary receivers. It checks returned values, holes,
+changes to the original receiver and the order of observable property
+accesses. Run its CI sample with `--suite arrays --seed 891257 --count 32
+--batch 16`.
 
 Use `--start INDEX --count 1` with the same suite and seed to
 replay one input. A failure record contains both outputs and the exact

@@ -267,11 +267,10 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     if (name.rfind("Object.",0)==0 || name.rfind("Reflect.",0)==0 || name.rfind("object.",0)==0)
         return objectMethod(name,self,a);
     if (name=="toString") {
-        if (isArray(self)) {
-            auto join=get({self,V("join")});
-            return callable(join)?invoke(join,self,{}):objectMethod("object.toString",self,{});
-        }
-        return V(self.str());
+        if (self.empty()) fail("invalid array receiver");
+        auto object=box(self);
+        auto join=get({object,V("join")});
+        return callable(join)?invoke(join,object,{}):objectMethod("object.toString",object,{});
     }
     if (name=="performance.now")
         return V(monotonicMilliseconds()-timeOrigin);
