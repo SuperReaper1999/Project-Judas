@@ -9,14 +9,17 @@ struct FixedMapScope {
     explicit FixedMapScope(ResourceManager *resources) {
         using namespace JudasCompiled;
         mapDispatch = {};
-        static const bool enabled = std::getenv("JUDAS_PARALLEL_MAP") &&
-            std::string_view(std::getenv("JUDAS_PARALLEL_MAP")) == "1";
-        if (!enabled || !resources || !resources->Jobs()) return;
-        mapDispatch = {resources->Jobs(), [](void *pool, size_t count, const std::function<void(size_t)> &row) {
-            const auto stats = static_cast<JobSystem *>(pool)->ParallelFor(count, 64, 4, row, "JudasJS numeric map");
-            static const bool trace = std::getenv("JUDAS_TRACE_MAP") != nullptr;
-            if (trace) std::fprintf(stderr, "[JudasJS map] rows=%zu workers=%zu\n", count, size_t(stats.workerItems));
-        }};
+        static const auto mode = std::getenv("JUDAS_PARALLEL_MAP")
+            ? std::string(std::getenv("JUDAS_PARALLEL_MAP")) : "auto";
+        static const bool trace = std::getenv("JUDAS_TRACE_MAP") != nullptr;
+        if ((mode == "0" && !trace) || !resources || !resources->Jobs()) return;
+        mapDispatch = {resources->Jobs(), [](void *pool) {
+            const auto stats = static_cast<JobSystem *>(pool)->Stats();
+            if (stats.queued || stats.running >= stats.workers) return 0u;
+            return unsigned(std::min<size_t>(4, 1 + stats.workers - stats.running));
+        }, [](void *pool, unsigned lanes, size_t count, const std::function<void(size_t)> &row) {
+            return static_cast<JobSystem *>(pool)->ParallelFor(count, 64, lanes, row, "JudasJS numeric map").workerItems;
+        }, mode == "1", trace, mode == "0"};
     }
     ~FixedMapScope() { JudasCompiled::mapDispatch = previous; }
 };

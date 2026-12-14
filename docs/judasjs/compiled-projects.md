@@ -121,18 +121,28 @@ python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Te
   are opt-in compiler tests. The normal APK and browser exports still use QuickJS.
 ## Experimental multicore scripting
 
-Set `JUDAS_PARALLEL_MAP=1` when launching a native Linux export to let
-fixed updates distribute eligible numeric maps over the engine job pool.
-Serial execution is the default. Set `JUDAS_TRACE_MAP=1` for worker row
-counts during diagnosis. Editor debugger callbacks remain serial.
+Native Linux exports automatically consider eligible numeric maps during
+fixed updates. No script annotations are needed. Set `JUDAS_PARALLEL_MAP=0`
+for a serial control or `1` to request workers whenever available.
+Set `JUDAS_TRACE_MAP=1` to log row counts, worker participation, elapsed
+nanoseconds and the learned preference. Editor debugger callbacks stay serial.
 
 The compiler recognises dense numeric expressions such as
 `Math.min(...samples.map(x => Math.hypot(x + offset, 1 + Math.sin(x))))`.
 Only independent transforms with numeric captures qualify. The owner
 snapshots inputs, waits for workers, charges the script budget and reduces
 results in array order. Indexed reads from captured arrays, custom
-callbacks and engine calls stay serial. The experimental window is 4,096
-to 8,192 entries. A 1,024-entry movement test was slower in parallel.
+callbacks and engine calls stay serial. The experimental window is 1,024
+to 8,192 entries for Math.min, Math.max and Math.hypot reductions.
+
+Each generated transform learns separately per thread and size band
+(starting at 1,024, 2,048, 4,096 and 8,192). Five ordinary serial calls
+establish a median. At 45 microseconds or above, up to five subsequent
+calls try workers. A median saving of at least 15% including copying,
+waiting and reduction selects parallel execution for the next 240 calls.
+The policy then samples again, sooner if a preferred worker path stalls
+or loses workers. A queued or saturated pool leaves the work on the owner.
+Timing never adds an extra invocation of the transform.
 
 The [worker prototype](native-worker-kernel.md) tests the underlying
 scheduling model separately. To test gameplay, export a disposable copy

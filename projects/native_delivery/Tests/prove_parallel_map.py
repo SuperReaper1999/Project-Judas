@@ -15,6 +15,13 @@ from player_trace import require, rows
 from prove_browser import play, probes
 
 
+def select(mode):
+    if mode == 'a':
+        os.environ.pop('JUDAS_PARALLEL_MAP', None)
+    else:
+        os.environ['JUDAS_PARALLEL_MAP'] = mode
+
+
 def check(build, launcher, evidence):
     evidence.mkdir()
     with TemporaryDirectory(dir=evidence) as tmp:
@@ -25,11 +32,18 @@ def check(build, launcher, evidence):
         # An authored speed limiter. The closest obstacle along
         # the track controls the motor's speed, including after restore.
         source = motor.read_text().replace('this.entity=entity;', '''
+    this.near=Array.from({length:1024},(_,i)=>i*.125);
+    this.targets=Array.from({length:2048},(_,i)=>i*.125);
     this.obstacles=Array.from({length:4096},(_,i)=>i*.125);
+    this.terrain=Array.from({length:8192},(_,i)=>i*.125);
     this.entity=entity;''').replace('    let velocity=motor.velocity;', '''
     const z=pose.position.z;
     const clearance=Math.min(...this.obstacles.map(x=>Math.hypot(x+z,1+Math.sin(x+z))));
-    const speed=Math.min(this.properties.speed,1+clearance);
+    const near=Math.min(...this.near.map(x=>Math.hypot(x+z,1+Math.sin(x+z))));
+    const score=Math.max(...this.targets.map(x=>Math.cos(x+z)/(1+Math.abs(x+z))));
+    const extent=Math.max(...this.terrain.map(x=>x+z));
+    const slope=Math.max(...this.terrain.map(x=>Math.sin(x+z)*Math.cos(x-z)+Math.sin(2*x+z)));
+    const speed=Math.min(this.properties.speed,1+clearance,1+near,extent,4.5+score-slope*.1);
     let velocity=motor.velocity;''').replace('mul(direction,this.properties.speed)', 'mul(direction,speed)')
         motor.write_text(source)
         args = SimpleNamespace(build=build, project=next(game.glob('*.judasproj')), launcher=launcher,
@@ -38,15 +52,27 @@ def check(build, launcher, evidence):
         replay.export('native', package, evidence, args)
         entry = work / launcher.name
         shutil.copy2(launcher, entry)
-        for mode in ('0', '1'):
-            os.environ.update(JUDAS_PARALLEL_MAP=mode, JUDAS_TRACE_MAP='1')
+        for mode in ('0', '1', 'a'):
+            select(mode)
+            os.environ['JUDAS_TRACE_MAP'] = '1'
             result = play(evidence, entry)
             if mode == '0':
                 reference = result
             for name in ('start', 'load'):
                 trace = (result / (name + '.trace')).read_text()
-                counts = re.findall(r'JudasJS map\] rows=4096 workers=(\d+)', trace)
-                require(bool(sum(map(int, counts))) == (mode == '1'), 'worker dispatch mismatch ' + mode)
+                samples = re.findall(r'JudasJS map\] rows=(\d+) workers=(\d+) ns=(\d+) preferred=(\d+)', trace)
+                require(len(samples) >= 5 and len(samples) % 5 == 0, 'missing numeric maps')
+                for i, label in enumerate(('distance', 'near', 'score', 'extent', 'slope')):
+                    batch = samples[i::5]
+                    require(all(int(v[0]) == (4096,1024,2048,8192,8192)[i] for v in batch), 'map order')
+                    active = sum(int(v[1]) > 0 for v in batch)
+                    if mode == '0':
+                        require(active == 0, 'serial control dispatched workers')
+                    elif mode == '1':
+                        require(active > 0, 'forced workers did no work')
+                    else:
+                        require(not any(int(v[1]) for v in batch[:5]), 'missing serial warmup')
+                    print(mode, name, label, active, len(batch), statistics.median(int(v[2]) for v in batch))
                 a, b = reference / (name + '.log'), result / (name + '.log')
                 require(rows(a) == rows(b) and probes(a) == probes(b), 'changed trajectory or script state')
             for name in ('first.png', 'third.png', 'loaded.png', 'reset.png'):
@@ -65,8 +91,8 @@ ACTION jump 1 90 91
 PRESENT_ALL
 ''')
             args.profile_depth, args.timing_from = None, 60
-            for trial, mode in enumerate('0110'):
-                os.environ['JUDAS_PARALLEL_MAP'] = mode
+            for trial, mode in enumerate('0aa0'):
+                select(mode)
                 out = evidence / f'{height}-{trial}-{mode}'
                 out.mkdir()
                 obs = replay.launch('native', package, out, args)
@@ -77,8 +103,8 @@ PRESENT_ALL
                     control = obs
                 require(obs == control, 'changed timing run gameplay')
         args.profile_depth, args.timing_from = 4, None
-        for trial, mode in enumerate('1001'):
-            os.environ['JUDAS_PARALLEL_MAP'] = mode
+        for trial, mode in enumerate('a00a'):
+            select(mode)
             out = evidence / f'profile-{trial}-{mode}'
             out.mkdir()
             obs = replay.launch('native', package, out, args)

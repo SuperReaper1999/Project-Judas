@@ -2,6 +2,9 @@
 // Guards for closed numeric functions in the export emitter. No user code,
 // observable writes or allocations on the JS heap occur until commit.
 #include "ArrayGuards.h"
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 
@@ -106,11 +109,52 @@ inline double numericExtremum(double a,double b,bool maximum) {
 // Bound only while the owning thread dispatches fixed updates. Standalone
 // value tests and non-game hosts keep the serial implementation.
 struct MapDispatch {
-    using Run = void (*)(void *, size_t, const std::function<void(size_t)> &);
+    using Run = size_t (*)(void *, unsigned, size_t, const std::function<void(size_t)> &);
     void *pool = nullptr;
+    unsigned (*lanes)(void *) = nullptr;
     Run run = nullptr;
+    bool force = false, trace = false, serial = false;
 };
 inline thread_local MapDispatch mapDispatch;
+
+// One policy per generated lambda and size band. Sample actual calls, never
+// replay a script for timing. Cold, cheap and inconclusive sites stay serial.
+struct MapPolicy {
+    using Clock = std::chrono::steady_clock;
+    long long serial[5]{}, parallel[5]{};
+    unsigned samples=0, remaining=0;
+    bool preferred=false;
+
+    bool request() const {
+        return remaining ? preferred : samples>=5;
+    }
+    static long long median(long long (&values)[5]) {
+        std::sort(values,values+5);
+        return values[2];
+    }
+    void record(long long ns,bool ran) {
+        if (remaining) {
+            // A sustained change in cost or worker availability warrants
+            // another serial baseline before using helpers again.
+            if (preferred&&(!ran||ns>serial[2]*2)) remaining=std::min(remaining,8u);
+            --remaining;
+            return;
+        }
+        if (samples<5) {
+            serial[samples++]=ns;
+            if (samples<5||median(serial)>=45000) return;
+            preferred=false;
+        } else {
+            if (ran) {
+                parallel[samples++-5]=ns;
+                if (samples<10) return;
+                preferred=median(parallel)*100<=serial[2]*85;
+            } else preferred=false;
+        }
+        samples=0;
+        remaining=240;
+    }
+};
 
 enum class NumericFold { hypot, min, max };
 // No speculative getter, iterator, constructor or callback invocation.
@@ -130,11 +174,19 @@ template<class F> double numericMap(const Context &c,NumericBudget &budget,const
     auto &items=input.ptr->items;
     struct Row { double input,output; size_t steps; };
     std::vector<Row> rows;
-    if (pureRows&&mapDispatch.run&&items.size()>=4096&&items.size()<=8192&&items.size()<=budget.left/2) {
+    const auto dispatch=mapDispatch;
+    const bool eligible=pureRows&&dispatch.run&&items.size()>=1024&&items.size()<=8192&&items.size()<=budget.left/2;
+    static thread_local MapPolicy bands[4];
+    auto &policy=bands[(items.size()>=2048)+(items.size()>=4096)+(items.size()>=8192)];
+    const auto start=eligible?MapPolicy::Clock::now():MapPolicy::Clock::time_point{};
+    size_t workers=0;
+    const unsigned lanes=eligible&&!dispatch.serial&&(dispatch.force||policy.request())
+        ? dispatch.lanes(dispatch.pool) : 0;
+    if (lanes>1) {
         rows.reserve(items.size());
         for (const auto &v:items) rows.push_back({numericValue(v),0,0});
         const auto limit=budget.left;
-        mapDispatch.run(mapDispatch.pool,rows.size(),[&](size_t i) {
+        workers=dispatch.run(dispatch.pool,lanes,rows.size(),[&](size_t i) {
             auto &row=rows[i];
             NumericBudget local=budget;
             row.output=transform(local,row.input,double(i));
@@ -155,6 +207,13 @@ template<class F> double numericMap(const Context &c,NumericBudget &budget,const
         else result=numericExtremum(result,x,fold==NumericFold::max);
     }
     budget.step(); // final Math call
+    if (eligible) {
+        const auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(MapPolicy::Clock::now()-start).count();
+        if (!dispatch.force&&!dispatch.serial) policy.record(ns,workers!=0);
+        if (dispatch.trace)
+            std::fprintf(stderr,"[JudasJS map] rows=%zu workers=%zu ns=%lld preferred=%d\n",
+                         items.size(),workers,static_cast<long long>(ns),int(policy.preferred));
+    }
     return result;
 }
 

@@ -1,6 +1,7 @@
 // Compare pure, independent authored modules against the engine's QuickJS.
 // This is a validation executable. No export or player links this adapter.
 #include "scripting/compiled/Values.h"
+#include "scripting/compiled/Numeric.h"
 #include <quickjs.h>
 #include <iostream>
 #include <dlfcn.h>
@@ -18,6 +19,29 @@ using Names=std::vector<std::string>;
 
 void require(bool ok,const std::string &reason) {
     if (!ok) throw std::runtime_error(reason);
+}
+
+void mapPolicy() {
+    MapPolicy cheap;
+    for (int i=0;i<5;++i) cheap.record(i==2?100000:12000,false);
+    require(!cheap.request()&&cheap.remaining,"cheap map sampled workers after one outlier");
+    for (int cost : {84000,86000}) {
+        MapPolicy site;
+        for (int i=0;i<5;++i) {
+            require(!site.request(),"expected a serial baseline");
+            site.record(100000,false);
+        }
+        for (int i=0;i<5;++i) {
+            require(site.request(),"missing worker trial");
+            site.record(i==0?200000:cost,true);
+        }
+        require(site.request()==(cost==84000),"unexpected 15 percent decision");
+        for (int i=0;i<240;++i) site.record(cost,site.request());
+        require(!site.request()&&!site.remaining,"expired map policy failed to remeasure");
+        for (int i=0;i<5;++i) site.record(100000,false);
+        site.record(1000,false);
+        require(!site.request(),"unavailable workers counted as a win");
+    }
 }
 
 struct Handle {
@@ -518,7 +542,7 @@ int main(int argc,char **argv) {
     std::string_view location="lifetime";
     try {
         if (generated) { generatedBatch(); return 0; }
-        if (!surface) { lifetime(); patternLimits(); propertyIndex(); jobLifetime(); referenceQueue(); }
+        if (!surface) { mapPolicy(); lifetime(); patternLimits(); propertyIndex(); jobLifetime(); referenceQueue(); }
         require(groups.size()==modules.size(),"module count mismatch");
         size_t count=0,failed=0,imports=0,contracts=0;
         for (size_t index=0;index<modules.size();++index) {
