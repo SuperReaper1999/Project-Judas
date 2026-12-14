@@ -737,9 +737,22 @@ function advanceRequest(state,method,value) {
     return true;
 }
 const asyncIteratorPrototype={
-    [Symbol.asyncIterator]() { return this; }
+    [Symbol.asyncIterator]() { return this; },
+    [Symbol.asyncDispose]() {
+        // The close hook is looked up at disposal, even for borrowed calls.
+        // Convert lookup/call failures to rejections and discard the result.
+        try {
+            const close=this.return;
+            if (close==null) return resolveFor(Promise,undefined);
+            const pending=resolveFor(Promise,apply(close,this,[]));
+            return apply(promiseThen,pending,[()=>undefined]);
+        } catch (error) {
+            return new Promise((_,reject)=>reject(error));
+        }
+    }
 };
 define(asyncIteratorPrototype,Symbol.asyncIterator,{enumerable:false});
+define(asyncIteratorPrototype,Symbol.asyncDispose,{enumerable:false});
 export class AsyncSequence {
     #state;
     constructor(stream) { this.#state={stream,head:undefined,tail:undefined}; }

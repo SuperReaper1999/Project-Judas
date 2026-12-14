@@ -91,3 +91,34 @@ export function delegatedReturn() {
     Promise.all([stream.next(),stream.return(6),stream.next()]).then(steps=>events.push(steps));
     return events;
 }
+
+export function scopedClose() {
+    const events=[];
+    async function* source() {
+        try { yield 7; yield 9; }
+        finally { events.push(await 'released'); }
+    }
+    async function consume() {
+        await using stream=source();
+        events.push((await stream.next()).value);
+    }
+    consume().then(()=>events.push('done'),error=>events.push(error.name));
+    return events;
+}
+
+export function borrowedClose() {
+    async function* empty() {}
+    const close=empty()[Symbol.asyncDispose];
+    const events=[];
+    const receiver={return(...args){
+        events.push(this===receiver,args.length);
+        return {then(yes){events.push('wait');yes(42);}};
+    }};
+    const calls=[receiver,{}, {get return(){throw 'lookup';}},
+        {return(){throw 'call';}}, {return(){return Promise.reject('later');}}, {return:3}];
+    Promise.all(calls.map(item=>close.call(item).then(
+        value=>value===undefined,error=>error instanceof TypeError?'TypeError':error)))
+        .then(values=>events.push(values));
+    events.push('sync');
+    return events;
+}

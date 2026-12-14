@@ -553,6 +553,11 @@ An `async function*` produces a stream of promises for iterator results.
 Its `next()`, `throw()` and `return()` requests run in order. A helper can
 consume either iterator protocol with `for await...of`. Leaving early
 waits for the iterator's `return()`, including a generator's `finally`.
+When reading just one item manually, declare `await using stream = scores(ticket)`
+inside an async helper. Leaving the scope calls the generator's `return()`
+and waits for cleanup, including any awaited work in `finally`. An error
+during cleanup rejects the disposal promise.
+
 For example, a producer can yield a value that a later fixed update supplies.
 
 ```js
