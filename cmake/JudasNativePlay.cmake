@@ -52,12 +52,15 @@ configure_file(cmake/JudasNativePlayConfig.h.in generated/JudasNativePlayConfig.
 if(JUDAS_NATIVE_DESKTOP)
     # Separate host so a broken installation can never fall back to the
     # developer checkout, and source tools never discover adjacent scripts.
-    add_executable(judas_sdk_script_check EXCLUDE_FROM_ALL tools/ScriptCheck.cpp
+    add_library(judas_sdk_host OBJECT EXCLUDE_FROM_ALL
         src/scripting/compiled/DesktopHost.cpp src/scripting/compiled/DesktopDebugger.cpp)
-    target_include_directories(judas_sdk_script_check PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-    target_compile_definitions(judas_sdk_script_check PRIVATE JUDAS_NATIVE_DESKTOP=1
+    target_include_directories(judas_sdk_host PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    target_compile_definitions(judas_sdk_host PRIVATE JUDAS_NATIVE_DESKTOP=1
         JUDAS_INSTALLED_COMPILER=1 JUDAS_COMPILED_OBJECTS=1)
-    target_link_libraries(judas_sdk_script_check PRIVATE judas_native_engine ${CMAKE_DL_LIBS})
+    target_link_libraries(judas_sdk_host PUBLIC judas_native_engine ${CMAKE_DL_LIBS})
+    judas_warnings(judas_sdk_host)
+    add_executable(judas_sdk_script_check EXCLUDE_FROM_ALL tools/ScriptCheck.cpp)
+    target_link_libraries(judas_sdk_script_check PRIVATE judas_sdk_host)
     target_link_options(judas_sdk_script_check PRIVATE "${judas_host_abi}")
     judas_warnings(judas_sdk_script_check)
     install(TARGETS judas_sdk_script_check RUNTIME DESTINATION bin
@@ -67,6 +70,9 @@ if(JUDAS_NATIVE_DESKTOP)
         install(FILES "${input}" DESTINATION "share/judas/compiler/${folder}"
             COMPONENT JudasScriptCompiler EXCLUDE_FROM_ALL)
     endforeach()
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.21)
+        include(cmake/JudasNativeAuthoring.cmake)
+    endif()
     set(parser "tools/verification/node_modules/typescript")
     install(FILES "${parser}/lib/typescript.js" "${parser}/LICENSE.txt" "${parser}/ThirdPartyNoticeText.txt"
         DESTINATION share/judas/compiler/parser COMPONENT JudasScriptCompiler EXCLUDE_FROM_ALL)

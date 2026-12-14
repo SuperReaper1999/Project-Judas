@@ -35,7 +35,8 @@ Keep the source build, its compiler and any dependency paths available on the
 authoring machine. The game package runs independently of the build tools.
 The installed Alpha and portable SDKs do not acquire this feature from a
 separate source build. This profile builds tools for use in their checkout.
-Use a separate mixed configuration for portable SDK staging.
+For the full existing SDK inventory use a separate mixed configuration.
+For native Linux authoring use the smaller kit below.
 
 For the migration configuration, set `-DJUDAS_NATIVE_DESKTOP=OFF` and
 `-DJUDAS_NATIVE_OBJECTS=ON` instead. This keeps native Play and desktop
@@ -69,11 +70,49 @@ with an existing writable scratch directory.
 python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_installed_compiler.py "$b" .cache
 ```
 
+## Relocatable Linux Editor Play and Export
+
+The Experimental native authoring kit contains the editor, source player,
+checker, exporter, parser and fixed-player link inputs. Build on Linux with
+CMake 3.21 or later, Ninja, the native desktop profile and the pinned parser.
+Use a fresh destination. For Vulkan, supply compiler provenance and licence
+files matching the actual glslang and SPIR-V Tools build. For system Debian
+packages, `tools/vulkan/debian_compiler_notices.py` can collect these.
+Omit the notices option for an OpenGL-only build.
+
+```sh
+sdk="$PWD/.cache/native-authoring"
+python3 tools/workspace_storage.py run -- cmake --build "$b" -j2 --target judas_native_authoring
+python3 tools/workspace_storage.py run -- python3 -B tools/stage_native_authoring.py "$b" "$sdk" --vulkan-notices "$notices"
+```
+
+Move the directory intact. On a compatible Linux host, put Node and
+Python 3.11+ on PATH and provide the configured C++ compiler, compatible
+standard library and system link libraries at the paths recorded in
+`share/judas/player/link.json`. This development kit assumes a trusted
+toolchain and projects. It does not include CMake, engine sources for a
+rebuild, or the Android and web SDKs. The installation can be read-only.
+
+```sh
+"$sdk/bin/judas_editor" /path/to/game.judasproj
+"$sdk/bin/judas_export" /path/to/game.judasproj /path/to/new-package
+```
+
+Use Play and Stop normally. Desktop Export compiles the staged scripts and
+links the fixed player in a temporary directory. The game runs without the
+authoring kit or compiler. Rebuild and restage after engine changes.
+To test on a Vulkan desktop with Bubblewrap, provide a launcher that runs
+`./Impact/judas` relative to itself. This test hides the checkout, moves
+the kit to a read-only path and uses disposable projects and saves.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_portable_authoring.py "$sdk" "$launcher" .cache
+```
+
 ## Migration roadmap
 
-* Extend the installed compiler to Editor Play and standalone export.
-  Package the player link inputs and verify on a machine without the
-  source tree before switching the Linux default.
+* Qualify the installed authoring kit on a separate clean machine,
+  including compiler and library discovery, before switching the Linux default.
 * Continue language comparisons and real-project checks. Qualify Android
   and browser builds, save exchange and scene transitions before removing
   QuickJS from shipping tools and moving comparison tests off it.
