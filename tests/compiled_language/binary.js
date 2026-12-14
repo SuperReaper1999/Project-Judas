@@ -127,3 +127,137 @@ export function typedFromAbruptOrder() {
     }
     return trace;
 }
+
+export function typedSourceOrder() {
+    const trace=[];
+    const values={
+        get length(){ trace.push('length');return 2; },
+        get 0(){ trace.push('read');return {valueOf(){trace.push('convert');values[1]++;return 4;}}; },
+        1:7,
+        [Symbol.iterator]:null
+    };
+    const made=new Uint8Array(values);
+    const target=new Uint8Array(4);
+    target.set(values,1);
+    try{target.set(values,3);}catch(e){trace.push(e.name);}
+    const iterable={
+        get [Symbol.iterator](){
+            trace.push('iterator');
+            return function*(){yield 3;yield 5;};
+        }
+    };
+    const result=new Uint8Array(iterable);
+    const bad={
+        [Symbol.iterator](){return {
+            next(){throw 'step';},
+            return(){trace.push('close');return {};}
+        };}
+    };
+    for(const op of [()=>new Uint8Array(bad),()=>Uint8Array.from(bad)]){
+        try{op();}catch(e){trace.push(e);}
+    }
+    return [trace,[...made],[...target],[...result]];
+}
+
+export function typedCopyAndApply() {
+    const trace=[];
+    const input=new Uint8Array([1,2,3]);
+    Object.defineProperties(input,{
+        length:{get(){trace.push('length');return 1;}},
+        [Symbol.iterator]:{get(){trace.push('iterator');return function*(){yield 9;};}}
+    });
+    const dest=new Uint8Array(5);
+    dest.set(input,1);
+    dest.set(dest.subarray(0,4),1);
+    const args=(...xs)=>xs;
+    const copy=new Uint8Array(input);
+    input[0]=4;
+    return [[...dest],[...copy],args.apply(null,input),Reflect.apply(args,null,input),
+        [...Uint8Array.from(input)],trace];
+}
+
+export function typedLiveBounds() {
+    const log=[],b=new ArrayBuffer(3,{maxByteLength:6}),a=new Uint8Array(b);
+    a.set([9,8,7]);
+    const result=a.with(-3,{valueOf(){b.resize(2);a[1]=77;return 31;}});
+    a.set({get length(){log.push('length');return 3;},get 0(){log.push('read');return 66;},1:5,2:6},
+          {valueOf(){b.resize(5);return 1;}});
+    try{a.with(1,{valueOf(){b.resize(1);return 2;}});}catch(e){log.push(e.name);}
+    try{a.fill(3n,{valueOf(){log.push('unexpected start');return 0;}});}catch(e){log.push(e.name);}
+    const before=[...a];
+    try{a.copyWithin({valueOf(){b.transfer();return 0;}},0,1);}catch(e){log.push(e.name);}
+    return [log,before,[...result]];
+}
+
+export function borrowedIterators() {
+    const map=new Map([[10,42],[11,43],[12,44]]);
+    map.length=2;
+    map[0]=6;
+    map[1]=8;
+    const generic=Array.prototype.values.call(map);
+    const first=generic.next().value;
+    map.delete(10);
+    const values=Uint8Array.prototype.values;
+    const trace=[];
+    try{values.call([1,2]);}catch(e){trace.push(e.name);}
+    const view=new Uint8Array([2,3]);
+    view.buffer.transfer();
+    try{
+        const cursor=Array.prototype.keys.call(view);
+        trace.push('created');
+        cursor.next();
+    }catch(e){trace.push(e.name);}
+    return [first,[...generic],[...map.values()],trace,values===Array.prototype.values,
+        [...Array.prototype.values.call('A🌙')].map(x=>x.charCodeAt(0)),
+        [...Array.prototype.keys.call(7)]];
+}
+
+export function typedRawCopies() {
+    const b=new ArrayBuffer(12);
+    const words=new Uint32Array(b),values=new Float32Array(b);
+    words.set([0x7fc01234,0x80000000,0xffc05678]);
+    const copied=new Float32Array(values);
+    const changed=values.with(1,19);
+    const reverse=values.toReversed();
+    const dest=new Float32Array(3);
+    dest.set(values.subarray(1,3),1);
+    values.copyWithin(1,0,2);
+    return [copied,changed,reverse,dest,values].map(v=>[...new Uint32Array(v.buffer)]);
+}
+
+export function typedSortViews() {
+    const b=new ArrayBuffer(3,{maxByteLength:6}),v=new Uint8Array(b);
+    v.set([7,5,6]);
+    const sorted=v.toSorted((x,y)=>{v[0]=0;return x-y;});
+    v.sort((x,y)=>{b.resize(1);return x-y;});
+    const a=new Int16Array([9,1,4,10,5,2,8,3]);
+    const normal=a.toSorted((x,y)=>y-x);
+    const invalid=[];
+    try{a.sort(()=>{a.buffer.transfer();return 0;});}catch(e){invalid.push(e.name);}
+    return [[...sorted],[...v],[...normal],invalid,a.length];
+}
+
+export function typedSliceEffects() {
+    const view=new Uint8Array([3,4,5,6]);
+    view.constructor={[Symbol.species]:function(n){return new Uint8Array(view.buffer,1,n);}};
+    const result=view.slice(0,3);
+    const empty=new Uint16Array(4);
+    const zero=empty.slice(2,{valueOf(){empty.buffer.transfer();return 0;}});
+    const source=new Uint8Array([22,17]);
+    const log=[];
+    source.constructor={[Symbol.species]:function(n){log.push(n);return new BigInt64Array(n);}};
+    const converted=source.map(value=>{log.push(value);return BigInt(value);});
+    return [[...result],[...view],zero.length,empty.buffer.detached,log,Array.from(converted,String)];
+}
+
+export function typedArgumentBounds() {
+    const trace=[];
+    const b=new ArrayBuffer(4,{maxByteLength:8}),a=new Uint8Array(b,1,2);
+    const length={valueOf(){trace.push('length');return 0;}};
+    try{new Uint16Array(b,8,length);}catch(e){trace.push(e.name);}
+    b.resize(0);
+    a.constructor={[Symbol.species]:function(buffer,off,n){
+        trace.push([buffer===b,off,n]);return new Uint8Array(2);
+    }};
+    return [a.subarray(0).length,trace];
+}

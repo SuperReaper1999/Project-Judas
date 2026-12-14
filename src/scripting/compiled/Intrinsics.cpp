@@ -331,7 +331,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         return bound;
     }
     if (name=="RegExp"||name.rfind("regex.",0)==0) return regexMethod(name,self,a);
-    if (name.rfind("iterate.",0)==0) return iterator(self,name.substr(8));
+    if (name.rfind("iterate.",0)==0) return arrayIterator(self,name.substr(8));
     if (name.rfind("cursor.",0)==0) {
         if (!self.kind(Kind::Iterator)||self.ptr->builtin!=name) fail("invalid iterator receiver");
         auto result=make();

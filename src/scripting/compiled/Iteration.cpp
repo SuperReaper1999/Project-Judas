@@ -18,34 +18,39 @@ void Object::removed(size_t index,bool all) {
         return false;
     }),cursors.end());
 }
+static V builtinCursor(Context &c,const V &receiver,const char *tag,const std::string &mode) {
+    auto it=c.make(Kind::Iterator);
+    it.ptr->backing=receiver;
+    it.ptr->prototype=cursorPrototype(c,tag);
+    it.ptr->builtin=std::string("cursor.")+tag+".next";
+    it.ptr->name=mode;
+    return it;
+}
+V Context::arrayIterator(const V &v,const std::string &mode) {
+    if (v.empty()) fail("invalid array iterator receiver");
+    // The generic Array method boxes primitives once. In particular it
+    // visits UTF-16 indices, unlike the string's own code point iterator.
+    return builtinCursor(*this,v.ptr?v:box(v),"Array Iterator",mode);
+}
 V Context::iterator(const V &v, const std::string &mode) {
     // Internal records (for-in and a partially consumed pattern) already
     // have a next method. Public cursors must consult Symbol.iterator.
     if (mode.empty()&&v.kind(Kind::Iterator)&&
         (v.ptr->name=="for-in"||v.ptr->name=="external"||!standard.ptr)) return v;
-    if (v.stringBox()&&!mode.empty()) return iterator(v.unbox(),mode);
     if (mode.empty()) return externalIterator(v,get({v,V(iteratorKey)}));
-    if (v.kind(Kind::Typed)&&v.ptr->invalidView()) fail("invalid typed array iterator");
-    if (!v.ptr && v.type!=Tag::String)
-        fail("value is not iterable");
-    auto it=make(Kind::Iterator);
-    it.ptr->backing=v;
-    auto tag=v.kind(Kind::Map)?"Map Iterator":v.kind(Kind::Set)?"Set Iterator":
-        v.type==Tag::String?"String Iterator":"Array Iterator";
-    it.ptr->prototype=cursorPrototype(*this,tag);
-    it.ptr->builtin=std::string("cursor.")+tag+".next";
-    if (v.kind(Kind::Map) || v.kind(Kind::Set)) {
-        auto &cursors=v.ptr->trackCollection().cursors;
-        if (cursors.size()>=64) v.ptr->removed(maxArray);
-        cursors.emplace_back(it.ptr);
-    }
-    it.ptr->name=mode.empty()?(v.kind(Kind::Map)?"entries":"values"):mode;
+    if (v.type==Tag::String) return builtinCursor(*this,v,"String Iterator",mode);
+    if (!v.kind(Kind::Map)&&!v.kind(Kind::Set)) return arrayIterator(v,mode);
+    auto it=builtinCursor(*this,v,v.kind(Kind::Map)?"Map Iterator":"Set Iterator",mode);
+    it.ptr->collectionCursor=true;
+    auto &cursors=v.ptr->trackCollection().cursors;
+    if (cursors.size()>=64) v.ptr->removed(maxArray);
+    cursors.emplace_back(it.ptr);
     return it;
 }
 V Context::externalIterator(const V &object,const V &method,bool closeOnNextError) {
     if (!callable(method)) fail("value is not iterable");
-    auto cursor=method.ptr->builtin=="iterate.values"?iterator(object,"values"):
-                method.ptr->builtin=="iterate.entries"?iterator(object,"entries"):invoke(method,object,{});
+    auto cursor=method.ptr->builtin=="iterate.values"?arrayIterator(object,"values"):
+                method.ptr->builtin=="iterate.entries"?arrayIterator(object,"entries"):invoke(method,object,{});
     if (!cursor.ptr) fail("iterator must be an object");
     // A single iterator can have several consumers. Capture next once per
     // acquisition and look up return only on a premature exit. An empty
@@ -126,7 +131,7 @@ bool Context::advanceGeneric(const V &it, V &value,bool retainOnError) {
             const auto &key=obj.items[obj.offset++];
             if (hasProperty(input,key.text())) { value=key; return true; }
         }
-    } else if (input.ptr&&!input.kind(Kind::Array)&&!input.kind(Kind::Typed)&&!input.kind(Kind::Map)&&!input.kind(Kind::Set)) {
+    } else if (input.ptr&&!input.kind(Kind::Array)&&!input.kind(Kind::Typed)&&!obj.collectionCursor) {
         auto receiver=input;
         if (obj.offset<arrayLength(*this,receiver)) {
             V key(double(obj.offset++));

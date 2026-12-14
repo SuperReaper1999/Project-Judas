@@ -3,6 +3,7 @@
 #include "Text.h"
 #include <algorithm>
 #include <limits>
+#include <numeric>
 
 namespace JudasCompiled {
 namespace {
@@ -74,13 +75,67 @@ void flatten(Context &c,ArrayOutput &out,const V &v,double depth,unsigned nestin
     } else out.add(v);
 }
 
+// Compare positions, not references into a possibly mutable receiver.
+// A user comparator need not define a strict weak ordering, so keep
+// the iteration bounds independent of the answers it returns.
+template<class After> void sortPositions(std::vector<size_t> &order,size_t count,After after) {
+    // Like the reference, use insertion order comparisons on short
+    // runs. Avoid a second allocation and preserve observable calls.
+    if (count<=6) {
+        for (size_t i=1;i<count;++i) {
+            const size_t key=order[i];
+            size_t j=i;
+            while (j&&after(order[j-1],key)) {
+                order[j]=order[j-1];
+                --j;
+            }
+            order[j]=key;
+        }
+        return;
+    }
+    std::vector<size_t> aux(order.size());
+    for (size_t width=1;width<count;width*=2) {
+        for (size_t start=0;start<count;start+=2*width) {
+            const size_t mid=std::min(start+width,count),end=std::min(mid+width,count);
+            size_t i=start,j=mid;
+            for (size_t k=start;k<end;++k) {
+                const bool right=i==mid||(j<end&&after(order[i],order[j]));
+                aux[k]=right?order[j++]:order[i++];
+            }
+        }
+        order.swap(aux);
+    }
+}
+
+// Typed comparators see live elements. A resize may remove some of the
+// original indices, and a detach may remove all of them. Never retain
+// backing pointers across a callback or reorder beyond the original view.
+void sortView(Context &c,Object &view,const V &compare) {
+    const size_t length=view.viewLength();
+    if (length<2) return;
+    std::vector<size_t> order(length);
+    std::iota(order.begin(),order.end(),size_t(0));
+    sortPositions(order,length,[&](size_t i,size_t j) {
+        c.step();
+        if (std::max(i,j)>=view.viewLength()) return false;
+        return c.primitive(c.invoke(compare,{},{view.read(i),view.read(j)})).num()>0;
+    });
+    const auto count=std::min(length,view.viewLength());
+    if (!count) return;
+    const auto width=view.width();
+    auto *data=view.backing.ptr->bytes.data()+view.offset;
+    std::vector<uint8_t> saved(data,data+count*width);
+    for (size_t i=0;i<count;++i) if (order[i]<count&&order[i]!=i)
+        std::copy_n(saved.data()+order[i]*width,width,data+i*width);
+}
+
 // Compare a detached snapshot by index. The source may change during
 // value conversion or callback execution and the comparator need not
 // impose a strict ordering. Keep each default string key with its original
 // position, including when two elements refer to the same object.
 std::vector<size_t> sortOrder(Context &c,const List &items,const V &compare) {
     const size_t n=items.size();
-    std::vector<size_t> order(n),aux(n);
+    std::vector<size_t> order(n);
     size_t count=0;
     for (size_t i=0;i<n;++i) if (!items[i].none()) order[count++]=i;
     List keys(compare.none()&&count>1?n:0);
@@ -99,17 +154,7 @@ std::vector<size_t> sortOrder(Context &c,const List &items,const V &compare) {
         }
         return c.primitive(c.invoke(compare,{},{items[i],items[j]})).num()>0;
     };
-    for (size_t width=1;width<count;width*=2) {
-        for (size_t start=0;start<count;start+=2*width) {
-            const size_t mid=std::min(start+width,count),end=std::min(mid+width,count);
-            size_t i=start,j=mid;
-            for (size_t k=start;k<end;++k) {
-                const bool right=i==mid||(j<end&&after(order[i],order[j]));
-                aux[k]=right?order[j++]:order[i++];
-            }
-        }
-        order.swap(aux);
-    }
+    sortPositions(order,count,after);
     // Explicit undefineds precede holes. Neither enters the comparator.
     for (size_t i=0;i<n;++i) if (items[i].none()&&items[i].type!=Tag::Hole) order[count++]=i;
     for (size_t i=0;i<n;++i) if (items[i].type==Tag::Hole) order[count++]=i;
@@ -158,6 +203,10 @@ Value Context::arrayMethod(const std::string &key,const Value &receiver,const Li
     if ((key=="sort"||key=="toSorted")&&!first.none()&&!callable(first))
         fail("expected a comparison function");
     if (receiver.empty()) fail("invalid array receiver");
+    if (typedBuiltin&&key=="sort") {
+        sortView(*this,*receiver.ptr,first);
+        return receiver;
+    }
     // Generic methods box a primitive once. Callbacks and the returned
     // object must see the same receiver across the operation.
     V wrapper;

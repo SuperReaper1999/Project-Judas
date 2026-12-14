@@ -479,7 +479,6 @@ V Context::arguments(const List &args) {
 }
 List Context::arrayLike(const V &v) {
     if (!v.ptr) fail("expected an array-like object");
-    if (v.kind(Kind::Typed)) return values(v);
     const auto count=arrayLength(*this,v);
     List out;
     out.reserve(size_t(count));

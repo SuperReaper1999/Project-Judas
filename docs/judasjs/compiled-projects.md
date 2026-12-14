@@ -349,6 +349,21 @@ arrays. Slicing a buffer creates an independent copy. `Float16Array`,
 `getFloat16`, `setFloat16` and `Math.f16round` round directly from Number
 to binary16, including ties, signed zero and subnormal values.
 
+Typed array constructors copy other typed views directly. Equal formats
+preserve the backing bytes, including floating-point payloads. Both the
+constructor and `TypedArray.from` consume an iterable once before writing
+the output. With array-like inputs each read is followed by its conversion
+and write, so later getters can observe earlier effects. `set` checks the
+length before reading any entries. Borrowed Array methods observe the
+public length, while typed built-ins use the live view bounds.
+
+For overlapping views of the same format, `set` and `copyWithin` preserve
+the original range. The bundled player and native path convert *different*
+formats in increasing index order. An earlier write can then change a
+later read on a shared allocation. Use an independent copy when converting
+between overlapping formats. A custom `slice` species returning an
+overlapping view can also observe earlier writes.
+
 Pass `{maxByteLength: n}` to `ArrayBuffer` to allow `resize`. A view with
 no explicit length tracks the remaining buffer. A fixed view keeps its
 original range and can become valid again after growth. Transferring
@@ -564,6 +579,12 @@ frozen, proxied and ordinary receivers. It checks returned values, holes,
 changes to the original receiver and the order of observable property
 accesses. Run its CI sample with `--suite arrays --seed 891257 --count 32
 --batch 16`.
+
+The typed array suite rotates through all twelve element formats. Each
+script compares sixteen operations, including source reads, iterator and
+conversion order, borrowing, and resizing or transferring a buffer from
+inside user code. Run the CI sample with `--suite typed --seed 892311
+--count 24 --batch 12`.
 
 Use `--start INDEX --count 1` with the same suite and seed to
 replay one input. A failure record contains both outputs and the exact

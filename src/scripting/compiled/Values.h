@@ -159,6 +159,9 @@ public:
     // fixed view's original bounds so it can become valid again on growth.
     size_t maxByteLength = 0;
     bool resizable=false, detached=false, immutable=false, tracking=false, shared=false;
+    // Array.prototype.values can be borrowed by a Map or Set. Only an
+    // actual collection cursor walks insertion slots or moves on deletion.
+    bool collectionCursor=false;
     bool invalidView() const;
     size_t viewLength() const;
     size_t width() const;
@@ -421,6 +424,7 @@ struct Context {
     Value symbolMethod(const std::string &name,const Value &self,const List &args);
     void installSymbols();
     Value iterator(const Value &iterable, const std::string &mode = {});
+    Value arrayIterator(const Value &receiver,const std::string &mode);
     Value externalIterator(const Value &object,const Value &method,bool closeOnNextError=false);
     void closeIterator(const Value &cursor);
     bool advanceGeneric(const Value &iterator, Value &value,bool retainOnError=false);
@@ -431,7 +435,7 @@ struct Context {
             auto &current=it.ptr->backing;
             if (current.none()) return false;
             auto &cursor=*current.ptr;
-            if (cursor.backing.kind(Kind::Map)&&cursor.name=="values") {
+            if (cursor.collectionCursor&&cursor.backing.kind(Kind::Map)&&cursor.name=="values") {
                 const auto &items=cursor.backing.ptr->items;
                 while (cursor.offset<items.size()/2) {
                     const auto i=cursor.offset++;

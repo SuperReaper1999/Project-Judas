@@ -44,6 +44,68 @@ export function program(seed,index,suite='core') {
             return results;`;
         return {index,family,source:wrap(body)};
     }
+    if (suite==='typed') {
+        // Exercise live source reads and stale bounds across conversions.
+        // Each operation gets a fresh buffer and its own observable log.
+        const types=['Int8','Uint8','Uint8Clamped','Int16','Uint16','Int32','Uint32',
+            'Float16','Float32','Float64','BigInt64','BigUint64'];
+        const type=types[index%types.length];
+        const ops=['construct','from','of','set','fill','with','copyWithin','slice','subarray',
+            'map','filter','toSorted','toReversed','at','apply','borrow'];
+        const rows=ops.map(op=>[op,pick(['iterator','arrayLike','typed','short','detach','grow','mutate','throw']),
+            pick(['offset','length','read','value','next','map','end']),next()%6,small()%7,small()%7,small()]);
+        return {index,family:'typed-'+type,source:wrap(`
+            const A=${type}Array,size=A.BYTES_PER_ELEMENT;
+            const cast=x=>${type.startsWith('Big')?'BigInt(x)':'x'};
+            const results=[];
+            for (const [op,mode,hook,n,x,y,z] of JSON.parse(${JSON.stringify(JSON.stringify(rows))})) {
+                const log=[],buffer=new ArrayBuffer(n*size,{maxByteLength:8*size}),view=new A(buffer);
+                for(let i=0;i<n;++i)view[i]=cast(z+i);
+                let fired=false,result,error;
+                function touch(name,v) {
+                    log.push(name);
+                    if (!fired&&name===hook) {
+                        fired=true;
+                        if (mode==='short') buffer.resize(size);
+                        if (mode==='grow') buffer.resize(8*size);
+                        if (mode==='detach') buffer.transfer();
+                        if (mode==='mutate') view[0]=cast(72);
+                        if (mode==='throw') throw 'hook';
+                    }
+                    return v;
+                }
+                const offset={valueOf(){return touch('offset',x);}},end={valueOf(){return touch('end',y);}};
+                const value={valueOf(){return touch('value',cast(z));}};
+                const source={get length(){return touch('length',2);},get 0(){return touch('read',value);},
+                    get 1(){log.push('later:'+view[0]);return cast(9);}};
+                if (mode==='iterator') Object.defineProperty(source,Symbol.iterator,{
+                    get(){log.push('iterator');return function*(){yield touch('next',value);yield cast(2);};}
+                });
+                if(mode==='typed'||op==='apply'||op==='borrow'){
+                    Object.defineProperty(view,'length',{get(){return touch('length',2);}});
+                }
+                const input=mode==='typed'?view:source;
+                const fn=(v,i)=>touch('map',i?v:value);
+                try {
+                    if(op==='construct')result=new A(input);
+                    if(op==='from')result=A.from(input,fn);
+                    if(op==='of')result=A.of(value,cast(y));
+                    if(op==='set')result=view.set(input,offset);
+                    if(op==='fill')result=view.fill(value,offset,end);
+                    if(op==='with')result=view.with(offset,value);
+                    if(op==='copyWithin')result=view.copyWithin(offset,y,end);
+                    if(op==='slice'||op==='subarray')result=view[op](offset,end);
+                    if(op==='map'||op==='filter')result=view[op](fn);
+                    if(op==='toSorted'||op==='toReversed')result=view[op]();
+                    if(op==='at')result=String(view.at(offset));
+                    if(op==='apply')result=Reflect.apply((...xs)=>xs.map(String),null,view);
+                    if(op==='borrow')result=Array.prototype.map.call(view,String);
+                    if(ArrayBuffer.isView(result))result=Array.from(result,String);
+                } catch(e) {error=e.name||e;}
+                results.push([op,log,error,result,buffer.detached?'detached':Array.from(view,String)]);
+            }
+            return results;`)};
+    }
     if (suite==='arrays') {
         // Keep holes distinct from own undefineds. Vary the receiver's
         // descriptors independently of the operation and its conversions.
