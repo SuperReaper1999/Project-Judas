@@ -31,6 +31,14 @@ in the same frame do not replace it. Unknown requests throw a useful JS error
 without queuing. After simulation, callback delivery, UI and rendering finish,
 Application and editor Play use the same `SceneSession::Apply` operation.
 
+When the appearance catalog contributes to the save fingerprint, Judas
+streams the current contents of every registered material, environment,
+texture and mesh. Scripts can assign any of these after loading. World
+construction can hash independent files on up to four lanes, including the
+calling thread. It combines digests and reports failures in asset ID order.
+Startup with a progress callback still reads one file at a time to keep
+splash updates on the calling thread. No digest is reused across builds.
+
 Loading/building and ordinary player construction are checked in an unstarted
 candidate before ending the live scene. A malformed/unbuildable candidate reports
 its error and leaves the live scene intact. On success, old scripts stop, scene UI

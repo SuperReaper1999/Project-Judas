@@ -1,4 +1,7 @@
 #include "AssetDatabase.h"
+#include "ResourceManager.h"
+#include "RuntimeWorld.h"
+#include "SceneFingerprint.h"
 
 #include <chrono>
 #include <filesystem>
@@ -87,7 +90,60 @@ struct Fixture {
         Check(Records(db) == beforeRecords, label + ": database identity and diagnostics unchanged");
     }
 };
+void AppearanceIdentity(const fs::path& base) {
+    Fixture f(base, "appearance");
+    const AssetType types[] = {AssetType::Mesh, AssetType::Material, AssetType::Texture,
+                               AssetType::Environment, AssetType::Font};
+    std::map<AssetId, AssetRecord> records;
+    std::string content = "Judas.MaterialSources.1";
+    for (int i = 0; i < 5; ++i) {
+        const auto id = std::string(32, char('1' + i));
+        auto& record = records[id];
+        record.id = id;
+        record.type = types[i];
+        record.relativePath = "source" + std::to_string(i);
+        record.path = (f.assets / record.relativePath).string();
+        // An unused asset can still be assigned by a script. Include an
+        // empty file and a binary file crossing the streaming hash boundary.
+        const auto bytes = i == 0 ? std::string(65537, '\0') : std::string(i - 1, 'b');
+        Write(record.path, bytes);
+        if (record.type != AssetType::Font) content += id + SceneFingerprintSha256(bytes);
+    }
+    std::string error, sceneHash;
+    Scene scene;
+    if (!f.db.SetEffectiveRecords(records, "", {}, error) ||
+        !ComputeSceneFingerprint(scene, sceneHash, error))
+        throw std::runtime_error("appearance fixture setup failed: " + error);
+    const auto expected = SceneFingerprintSha256("Judas.ScriptedRuntime.1:" +
+                          SceneFingerprintSha256(sceneHash + content));
+    JobSystem pool(3);
+    ResourceManager serial(nullptr, &f.db), parallel(nullptr, &f.db, &pool);
+    RuntimeWorld world;
+    auto matches = [&](ResourceManager& resources) {
+        return world.Build(scene, &resources, error) && world.BaselineFingerprint() == expected;
+    };
+    Check(matches(serial), "serial build preserves the authored appearance digest");
+    Check(matches(parallel), "worker build preserves the same asset-ID order");
+    unsigned progress = 0;
+    world.SetPreparationYield([&] { ++progress; });
+    Check(matches(parallel) && progress == records.size() + 1,
+          "preparation still yields once per catalog entry after its first callback");
+    world.SetPreparationYield({});
+    const auto& first = records.at(kIdA);
+    const auto stamp = fs::last_write_time(first.path);
+    Write(first.path, std::string(65537, 'x'));
+    fs::last_write_time(first.path, stamp);
+    Check(world.Build(scene, &parallel, error) && world.BaselineFingerprint() != expected,
+          "same-size appearance edit with restored timestamp changes the save identity");
+    const auto previous = world.BaselineFingerprint();
+    fs::remove(records.at(kIdB).path);
+    fs::remove(first.path);
+    Check(!world.Build(scene, &parallel, error) && error == "cannot read appearance asset source0" &&
+          world.IsBuilt() && world.BaselineFingerprint() == previous,
+          "first failed asset in catalog order leaves the current world intact");
+}
 void Run(const fs::path& base) {
+    AppearanceIdentity(base);
     for (bool absolute : {false, true}) {
         Fixture f(base, absolute ? "import_absolute_escape" : "import_relative_escape");
         const std::string target = absolute ? (f.root / "Assets_backup" / "escaped.obj").string() : "../Assets_backup/escaped.obj";

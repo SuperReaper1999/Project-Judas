@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -45,6 +46,61 @@ EntityPhysicalState StateFromDefinition(const SceneObject& o) {
     state.rotation = glm::normalize(o.transform.rotation);
     if (o.body) {state.linearVelocity = o.body->initialLinearVelocity;state.angularVelocity=o.body->initialAngularVelocity;}
     return state;
+}
+
+// The appearance catalog also covers resources that gameplay can assign
+// later. Hash each file afresh, then publish in asset-ID order exactly as
+// the save fingerprint requires. Workers never touch the world or its UI.
+bool FingerprintAppearance(const AssetDatabase& assets, JobSystem* jobs,
+                           const std::function<void()>& yield, std::string& fingerprint,
+                           std::string& error) {
+    JUDAS_PROFILE_SCOPE("Appearance source digests");
+    struct Source {
+        const AssetRecord& asset;
+        std::string digest;
+        void Read() {
+            if (asset.missing) return;
+            std::string detail;
+            if (!SceneFingerprintSha256File(asset.path, digest, detail)) digest.clear();
+        }
+    };
+    std::string content = "Judas.MaterialSources.1";
+    auto append = [&](const Source& source) {
+        if (source.digest.empty()) {
+            error = (source.asset.missing ? "missing appearance asset " : "cannot read appearance asset ")
+                    + source.asset.relativePath;
+            return false;
+        }
+        content += source.asset.id;
+        content += source.digest;
+        return true;
+    };
+
+    std::vector<Source> pending;
+    for (const auto& entry : assets.Records()) {
+        if (yield) yield();
+        const auto& asset = entry.second;
+        if (asset.type != AssetType::Material && asset.type != AssetType::Environment &&
+            asset.type != AssetType::Texture && asset.type != AssetType::Mesh) continue;
+        if (!jobs || yield) {
+            // Keep progress callbacks interleaved with the same reads.
+            Source source{asset, {}};
+            source.Read();
+            if (!append(source)) return false;
+        } else {
+            pending.push_back({asset, {}});
+            if (asset.missing) break;
+        }
+    }
+    if (!pending.empty()) {
+        const unsigned lanes = std::min(4u, jobs->WorkerCount() + 1);
+        jobs->ParallelFor(pending.size(), 1, lanes,
+            [&](std::size_t i) { pending[i].Read(); }, "Hash appearance files");
+        for (const auto& source : pending)
+            if (!append(source)) return false;
+    }
+    fingerprint = SceneFingerprintSha256(fingerprint + content);
+    return true;
 }
 }  // namespace
 
@@ -327,20 +383,9 @@ bool RuntimeWorld::Build(const Scene& authored, ResourceManager* resources, std:
         // Projects without optional M57 content retain their previous baseline.
         for(const auto& [id,record]:resources->Assets()->Records())
             appearanceDependencies|=record.type==AssetType::Material||record.type==AssetType::Environment;
-        if(appearanceDependencies){
-            std::string content="Judas.MaterialSources.1";
-            for(const auto& [id,record]:resources->Assets()->Records()){
-                if(m_preparationYield)m_preparationYield();
-                if(record.type!=AssetType::Material&&record.type!=AssetType::Environment&&record.type!=AssetType::Texture&&record.type!=AssetType::Mesh)continue;
-                if(record.missing){outError="missing appearance asset "+record.relativePath;return false;}
-                std::ifstream file(record.path,std::ios::binary);
-                if(!file){outError="cannot read appearance asset "+record.relativePath;return false;}
-                std::string bytes{std::istreambuf_iterator<char>(file),{}};
-                if(file.bad()){outError="failed reading appearance asset "+record.relativePath;return false;}
-                content+=id+SceneFingerprintSha256(bytes);
-            }
-            fingerprint=SceneFingerprintSha256(fingerprint+content);
-        }
+        if (appearanceDependencies &&
+            !FingerprintAppearance(*resources->Assets(), resources->Jobs(),
+                                   m_preparationYield, fingerprint, outError)) return false;
     }
 
     if(std::any_of(scene.Objects().begin(),scene.Objects().end(),[](const auto& o){return !o.scripts.empty();})){
