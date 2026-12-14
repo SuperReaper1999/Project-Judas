@@ -70,19 +70,32 @@ void Context::installSymbols() {
         if (std::string_view(key)=="isConcatSpreadable") concatKey=sym.key();
     }
 }
+static void callReturn(Context &c,const V &object) {
+    auto close=c.get({object,V("return")});
+    if (close.empty()) return;
+    if (!c.invoke(close,object,{}).ptr) fail("iterator return must yield an object");
+}
 void Context::closeIterator(const V &it) {
     if (!it.kind(Kind::Iterator)||it.ptr->name!="external"||!it.ptr->backing.ptr) return;
     V object=std::move(it.ptr->backing);
     it.ptr->backing={};
-    auto close=get({object,V("return")});
-    if (close.empty()) return;
-    if (!invoke(close,object,{}).ptr) fail("iterator return must yield an object");
+    callReturn(*this,object);
 }
 IteratorScope::~IteratorScope() noexcept(false) {
-    if (std::uncaught_exceptions()==exceptions) context.closeIterator(cursor);
+    if (cursor.none()) return;
+    auto close=[&] {
+        if (!cursor.kind(Kind::Array)) return context.closeIterator(cursor);
+        // A return accessor installed by the loop body can inspect and
+        // retain its receiver. Give it a genuine, correctly advanced cursor
+        // without looking up Symbol.iterator or next a second time.
+        auto object=context.arrayIterator(cursor,"values");
+        object.ptr->offset=position;
+        callReturn(context,object);
+    };
+    if (std::uncaught_exceptions()==exceptions) close();
     else {
         // A throwing loop body takes precedence over a failing return().
-        try { context.closeIterator(cursor); } catch (...) {}
+        try { close(); } catch (...) {}
     }
 }
 } // namespace JudasCompiled

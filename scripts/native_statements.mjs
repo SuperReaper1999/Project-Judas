@@ -84,9 +84,8 @@ export function controlFlow({ts,debug,check,name,expr,scoped,iteration,prepare,s
             const target=declaration?list.declarations[0].name:list;
             return init+bind(target,resource?acquire(list,item):item,declaration)+statement(s.statement);
         }));
-        return '{'+before+'V '+item+'; auto '+cursor+'=c.iterator('+source+');\n'+
-            'IteratorScope '+name()+'{c,'+cursor+'};\n'+
-            'while (c.advance('+cursor+','+item+')) { c.step();\n'+destination(s,body,true)+'}}\n';
+        return '{'+before+'V '+item+'; auto '+cursor+'=IteratorScope::loop(c,'+source+');\n'+
+            'while ('+cursor+'.advance('+item+')) { c.step();\n'+destination(s,body,true)+'}}\n';
     }
 
     function counted(s) {

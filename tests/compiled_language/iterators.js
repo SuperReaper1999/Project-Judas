@@ -124,3 +124,60 @@ export function replaceArrayNext() {
     } finally { proto.next=next; }
     return [spread,passed,values,total];
 }
+
+export function lateArrayClose() {
+    const input=[11,12,13],log=[];
+    const proto=Object.getPrototypeOf([].values());
+    const next=proto.next;
+    let kept;
+    try {
+        for(const x of input) {
+            log.push(x);
+            // The producer must keep its original next, but an early
+            // close must see this new accessor and a genuine cursor.
+            Object.defineProperty(proto,'return',{configurable:true,get(){
+                kept=this;
+                log.push(next.call(this).value);
+                return function(){log.push(this===kept);return {};};
+            }});
+            proto.next=()=>{throw 'replacement';};
+            break;
+        }
+        log.push(next.call(kept).value,next.call(kept).done);
+    } finally {
+        proto.next=next;
+        delete proto.return;
+    }
+    return log;
+}
+
+export function arrayLoopMutations() {
+    const log=[],a=[1,2,3],custom={1:71};
+    Object.setPrototypeOf(custom,Array.prototype);
+    for(const x of a) {
+        log.push(x);
+        if(x===1) {
+            delete a[1];
+            Object.setPrototypeOf(a,custom);
+            a.push(4);
+            a[Symbol.iterator]=function*(){yield 15;};
+        }
+        if(x===71)Object.defineProperty(a,2,{get(){log.push('access');return 6;}});
+    }
+    for(const x of a)log.push(x);
+    const b=[4,5,6,7];
+    for (const x of b){log.push(x);b.length=1;}
+    return log;
+}
+
+export function failedArrayIteration() {
+    const log=[],proto=Object.getPrototypeOf([].values()),a=[1,2,3];
+    try {
+        proto.return=function(){log.push('close');throw 'closing';};
+        Object.defineProperty(a,1,{get(){throw 'read';}});
+        try{for(const x of a)log.push(x);}catch(e){log.push(e);}
+        try{for(const x of a)throw 'body';}catch(e){log.push(e);}
+        try{for(const x of a)break;}catch(e){log.push(e);}
+    } finally {delete proto.return;}
+    return log;
+}

@@ -280,6 +280,12 @@ that exits early or a pattern that takes only part of a sequence calls the
 iterator's `return` method if present. Symbol keys retain their identity
 through reflection, object spread and rest. JSON serialization skips them.
 
+Compiled `for...of` loops over ordinary arrays with the built-in iterator
+read the live array directly. Appends, truncation, inherited entries and
+getters remain visible. An early exit still supplies an advanced iterator
+to a custom `return` method, even if the loop body installed it. Custom
+iterators and overridden `next` methods use the general iterator protocol.
+
 Iterator helpers work on array, typed array, string, map and set iterators,
 generators and `Iterator.from` wrappers. Chain lazy `map`, `flatMap`, `filter`,
 `drop`, `take`, `chunks` and `windows`. Consume the results with a loop, a

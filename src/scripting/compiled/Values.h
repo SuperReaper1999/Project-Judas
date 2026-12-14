@@ -530,6 +530,11 @@ struct IteratorScope {
     Context &context;
     Value cursor;
     int exceptions=std::uncaught_exceptions();
+    // In a generated loop the default array iterator cannot escape
+    // before a premature exit. Keep just the receiver and its position.
+    size_t position=0;
+    static IteratorScope loop(Context &c,Value source);
+    bool advance(Value &item);
     ~IteratorScope() noexcept(false);
 };
 } // namespace JudasCompiled

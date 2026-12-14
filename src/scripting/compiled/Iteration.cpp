@@ -72,6 +72,35 @@ V Context::externalIterator(const V &object,const V &method,bool closeOnNextErro
         it.ptr->items.push_back(std::move(next));
     return it;
 }
+IteratorScope IteratorScope::loop(Context &c,V source) {
+    if (source.kind(Kind::Array)&&source.ptr->prototype.ptr==c.arrayProto.ptr&&
+        !source.ptr->own(c.iteratorKey)&&c.defaultArrayIterator())
+        return {c,std::move(source)};
+    return {c,c.iterator(source)};
+}
+bool IteratorScope::advance(V &item) {
+    if (!cursor.kind(Kind::Array)) return context.advance(cursor,item);
+    // Like the built-in next method, check length on every step. A
+    // previous iteration may have resized the array or installed getters.
+    const auto &items=cursor.ptr->items;
+    if (position>=items.size()) {
+        cursor={};
+        return false;
+    }
+    const auto i=position++;
+    if (!cursor.ptr->indexed&&items[i].type!=Tag::Hole) {
+        item=items[i];
+        return true;
+    }
+    try {
+        item=context.get({cursor,V(double(i))});
+        return true;
+    } catch (...) {
+        // An abrupt next does not invoke return.
+        cursor={};
+        throw;
+    }
+}
 V Context::enumerate(const V &object) {
     // Snapshot keys once. Suppress inherited duplicates even when the
     // nearer property is non-enumerable. advance() checks for deletions.
