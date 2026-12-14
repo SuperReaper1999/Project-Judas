@@ -16,6 +16,12 @@ const {source,modules}=compileExamples(files);
 assert.equal(files.length,modules.length);
 assert.doesNotMatch(source,/DebugActivation|debug\.point\(|scripting\/compiled\/Debug\.h|debug\.raised\(/);
 // A guard miss must always have an ordinary compiled body to execute.
+const functions=path.join(folder,'activations.js');
+const closures=compileExamples([functions]).source;
+assert.match(closures,/captureConstants\(c\.function\(\w+,frame,"project"/);
+assert.doesNotMatch(closures,/captureConstants\(c\.function\(\w+,frame,"variable"/);
+const [debugClosures]=compilePlay([{id:'6'.repeat(32),path:'activations.js',source:fs.readFileSync(functions,'utf8')}]);
+assert.doesNotMatch(debugClosures,/captureConstants\(/);
 const numericFile=path.join(folder,'numeric.js');
 const numerical=compileExamples([numericFile]).source;
 assert.match(numerical,/NumericBuffer n0;/);

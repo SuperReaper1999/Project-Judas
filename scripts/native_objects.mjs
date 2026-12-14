@@ -196,6 +196,14 @@ function emitModule(record,prefix) {
             const binding=local.get(key);
             if (binding) {
                 check(n,!write||!binding.constant,'assignment to constant '+key);
+                // Keep the ordinary environment whenever a local cell can
+                // change, has special binding semantics or is very far away.
+                const capture=opts.capture;
+                if (capture&&binding.depth===outer.depth) {
+                    if (!binding.constant||!binding.lexical||binding.expr||binding.index>=24||
+                        key.startsWith('<')||key.startsWith('#')) capture.shared=true;
+                    else capture.slots.add(binding.index);
+                }
                 const slot='slot(frame,'+(depth-binding.depth)+','+binding.index+')';
                 const value=typeof binding.expr==='function'?binding.expr(slot):binding.expr||slot;
                 return binding.lexical&&!initialize?'initialized('+value+','+string(key)+')':value;
@@ -304,8 +312,23 @@ function emitModule(record,prefix) {
                 scope='c.methodScope(frame,'+options.literalHome+')';
                 options={home:{key:'<home>'}};
             }
-            const build='c.function('+fn(n,outerEnv,options)+','+scope+','+display+','+
-                parameterCount(n)+',Flavor::'+kind+')';
+            // A local arrow saved in the same frame it closes over can
+            // create a cycle on every loop iteration. Leaf arrows that only
+            // read constants in this frame can carry those bindings directly.
+            // Keep debugger frames and generated suspension scopes intact.
+            const entry=n.parent;
+            let capture;
+            if (!top&&!record.debug&&!record.eager&&ts.isArrowFunction(n)&&entry&&
+                ts.isVariableDeclaration(entry)&&entry.initializer===n&&ts.isIdentifier(entry.name)&&
+                ts.isVariableDeclarationList(entry.parent)&&(entry.parent.flags&ts.NodeFlags.Const)&&
+                n.getSourceFile()===record.unit&&!ts.forEachChild(n,captures)) {
+                capture={slots:new Set(),shared:false};
+                options={...options,capture};
+            }
+            const code=fn(n,outerEnv,options);
+            let build='c.function('+code+','+scope+','+display+','+parameterCount(n)+',Flavor::'+kind+')';
+            if (capture&&!capture.shared)
+                build='captureConstants('+build+',{'+[...capture.slots].join(',')+'})';
             return metadata?'withSource('+build+','+metadata+')':build;
         }
         const derived=ts.isConstructorDeclaration(node)&&!!opts.base;

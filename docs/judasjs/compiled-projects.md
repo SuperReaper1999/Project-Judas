@@ -155,6 +155,11 @@ A returned object still has its own identity and writable fields. An immediate n
 `Math.hypot` can reuse stable inputs without allocating a callback or a result
 array. These optimisations require no annotations or [migration bridge](native-export.md).
 
+A local arrow assigned to a `const` can retain just the constants it uses
+from the enclosing scope. An object reference still points to the same
+object, so changes to its fields remain visible. Mutable bindings, forward
+references and recursive functions continue to use their shared scope.
+
 The compiler retains the general C++ implementation. For example, a custom
 getter, a changed Math method, a proxy or overlapping writable views can
 select that implementation. The guards check the actual function and data

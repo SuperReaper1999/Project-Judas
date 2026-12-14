@@ -181,6 +181,26 @@ void lifetime() {
         c.collect();
     }
     {
+        // Storing a closure in a parent that supplies only immutable
+        // captures must not retain all the other locals until collection.
+        Context c;
+        auto frame=c.scope({},3);
+        slot(frame,0,2)=c.make();
+        WeakObject parent=frame.ptr, captured=slot(frame,0,2).ptr;
+        auto read=[](Context &,const Value &scope,const Value &,const List &) {
+            return slot(scope,0,2);
+        };
+        auto fn=captureConstants(c.function(read,frame,"read",0,Flavor::Method),{2});
+        slot(frame,0,0)=fn;
+        frame={};
+        VERIFY(parent.expired()&&!captured.expired());
+        c.collect();
+        VERIFY(c.invoke(fn,{},{}).ptr==captured.lock());
+        fn={};
+        VERIFY(captured.expired());
+        std::cout<<"Constant capture released its parent and retained the live value\n";
+    }
+    {
         // Ordinary sweeps must discover external stack roots left out
         // of the host hint, including an edge back into a known root.
         Context c;

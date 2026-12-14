@@ -771,7 +771,10 @@ V Context::invoke(const V &fn, V self, const List &args,const V *construct) {
     try {
         if (target.kind(Kind::Proxy))
             return ProxyTrap(*this,target,construct?"construct":"apply").invoke(self,args,construct);
-        if (target.ptr->code) return canonical(target.ptr->code(*this,target.ptr->parent,self,args));
+        if (target.ptr->code) {
+            const auto &parent=target.ptr->flavor==Flavor::Closure?target:target.ptr->parent;
+            return canonical(target.ptr->code(*this,parent,self,args));
+        }
         if (!target.ptr->builtin.empty()) return dispatch(target.ptr->builtin,self,args);
         fail("unregistered native function");
     } catch (const Fault &fault) {

@@ -27,7 +27,7 @@ using Code = Value (*)(Context &, const Value &, const Value &, const List &);
 enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Symbol, Object, PrivateName, SuperKey, Exception, Optional, Uninitialized, Hole };
 enum class Hint { Default, String, Number };
 enum class Kind { Plain, Box, Date, Array, Function, Scope, Map, Set, WeakMap, WeakSet, WeakRef, Typed, Buffer, DataView, Iterator, Generator, RegExp, Arguments, RawJSON, Proxy };
-enum class Flavor { Internal, Normal, Method, Class, Bound, Generator, Binding };
+enum class Flavor { Internal, Normal, Method, Class, Bound, Generator, Binding, Closure };
 enum class Element { I8, U8, Clamped, I16, U16, I32, U32, Half, Float, Double, I64, U64 };
 std::string joinSurrogates(std::string text);
 struct Value {
@@ -211,6 +211,26 @@ inline Value &slot(const Value &frame, unsigned depth, unsigned index) {
     while (p && depth--) p = p->parent.ptr.get();
     if (!p || index >= p->items.size()) throw Limit("invalid generated lexical slot");
     return p->items[index];
+}
+// For a leaf arrow the existing function object can hold a shallow copy
+// of the referenced constant slots. Its parent still leads to every outer
+// environment. Leave forward and recursive bindings on their original
+// frame so the temporal dead zone and later initialisation remain visible.
+inline Value captureConstants(Value fn,std::initializer_list<unsigned> slots) {
+    auto &function=*fn.ptr;
+    const auto &frame=function.parent;
+    if (function.flavor!=Flavor::Method||!frame.kind(Kind::Scope)) return fn;
+    size_t width=0;
+    for (auto index:slots) {
+        if (slot(frame,0,index).type==Tag::Uninitialized) return fn;
+        if (width<=index) width=size_t(index)+1;
+    }
+    function.items.resize(width);
+    for (auto index:slots) function.items[index]=slot(frame,0,index);
+    auto parent=frame.ptr->parent;
+    function.parent=std::move(parent);
+    function.flavor=Flavor::Closure;
+    return fn;
 }
 // The compiler selects this storage only when no nested function, class
 // or generator can capture this activation. The borrowed parent outlives

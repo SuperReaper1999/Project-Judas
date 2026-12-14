@@ -88,3 +88,51 @@ export function stringTests() {
     return [f()==='a\0b',obj!=='1',obj==='1',1n==='1',true==='true',n,
         'x'===String.fromCharCode(120),'\ud800'!=='\ufffd',null?.v==='undefined'];
 }
+
+export function capturedConstants() {
+    const kept=[],log=[];
+    function create(outside) {
+        const label={value:outside};
+        for (let i=0;i<4;i++) {
+            const step={add:i+5}, offset=i+2;
+            const project=n=>label.value+step.add*n+offset;
+            // Captures share object identity but must never appear as
+            // indexed properties of the arrow itself.
+            log.push([Object.keys(project),project[0],project(1)]);
+            project[0]=301;
+            project[1]=302;
+            kept.push(project);
+            step.add++;
+            if (i%2===0) continue;
+            log.push([project(2),project.apply(null,[2])]);
+        }
+        label.value++;
+    }
+    create(2); create(10);
+    return [log,kept.map(f=>[f(1),f.call(null,3),f[0],f[1],f.length,f.name])];
+}
+
+export function sharedCaptures() {
+    const trace=[];
+    let current=1;
+    const variable=()=>++current;
+    const later=()=>finish;
+    try {later();} catch(e) {trace.push(e.name);}
+    const self=n=>n?self(n-1)+1:0;
+    const finish=7;
+    trace.push(later(),self(5),variable(),variable(),current);
+    const next=()=>()=>++current;
+    const fn=next();
+    current=40;
+    class Parent { read(){return this.x;} }
+    class Child extends Parent {
+        constructor(x){super();this.x=x;}
+        run(value) {
+            const inner=()=>super.read()+arguments[0]+value;
+            return inner;
+        }
+    }
+    const child=new Child(5),read=child.run(6);
+    child.x++;
+    return [trace,fn(),variable(),current,read()];
+}
