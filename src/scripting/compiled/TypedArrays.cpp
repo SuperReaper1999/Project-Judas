@@ -209,6 +209,9 @@ void Object::write(size_t index,const V &value) {
     }
     // A mapper or coercion can shrink or detach a destination. The write
     // then has no target, but Number/BigInt conversion can still throw.
+    discardElement(value);
+}
+void Object::discardElement(const V &value) const {
     uint8_t discarded[8];
     saveElement(discarded,element,value);
 }

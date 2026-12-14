@@ -619,6 +619,11 @@ conversion order, borrowing, and resizing or transferring a buffer from
 inside user code. Run the CI sample with `--suite typed --seed 892311
 --count 24 --batch 12`.
 
+Standalone fixtures also check that invalid numeric property names such as
+`"-0"` and `"1.25"` cannot become ordinary properties on typed arrays.
+Non-canonical spellings such as `"01"` and the bundled QuickJS atom
+classifier's exception for `"NaN"` remain ordinary names.
+
 Use `--start INDEX --count 1` with the same suite and seed to
 replay one input. A failure record contains both outputs and the exact
 source. By default, up to three

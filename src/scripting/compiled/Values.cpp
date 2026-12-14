@@ -29,6 +29,17 @@ std::optional<size_t> indexOf(const std::string &k) {
     if (result.ec != std::errc() || result.ptr != end || value >= UINT32_MAX) return {};
     return value;
 }
+std::optional<size_t> typedIndexOf(const std::string &key) {
+    if (auto i=indexOf(key)) return i;
+    // The bundled QuickJS recognises canonical decimal spellings, -0 and
+    // infinities, but its atom classifier treats NaN as an ordinary name.
+    if (key=="-0"||key=="Infinity"||key=="-Infinity") return SIZE_MAX;
+    const size_t first=!key.empty()&&key[0]=='-'?1:0;
+    // At most a sign, "0.", five leading fractional zeros and 17 digits.
+    if (key.size()<=first||key.size()>25||key[first]<'0'||key[first]>'9') return {};
+    if (numberText(parseNumber(key))==key) return SIZE_MAX;
+    return {};
+}
 std::string numberText(double n,bool scientific) {
     if (n == 0) return scientific?"0e+0":"0";
     if (std::isnan(n)) return "NaN";
@@ -131,14 +142,14 @@ std::string typeName(const V &v) {
     return callable(v) ? "function" : "object";
 }
 bool owns(const V &v, const std::string &key) {
+    if (v.kind(Kind::Typed)) if (auto i=typedIndexOf(key)) return *i<v.ptr->viewLength();
     if (v.kind(Kind::Function) && ((key=="name"&&v.ptr->initialName) ||
         (key=="length"&&v.ptr->initialLength) ||
         (key=="prototype" && v.ptr->flavor==Flavor::Normal))) return true;
     if (v.ptr && v.ptr->own(key)) return true;
-    if (sequence(v)) {
-        if (key=="length" && v.kind(Kind::Array)) return true;
-        if (auto i=indexOf(key)) return v.kind(Kind::Typed)?*i<v.ptr->viewLength():
-            *i<v.ptr->items.size() && v.ptr->items[*i].type!=Tag::Hole;
+    if (v.kind(Kind::Array)) {
+        if (key=="length") return true;
+        if (auto i=indexOf(key)) return *i<v.ptr->items.size() && v.ptr->items[*i].type!=Tag::Hole;
     }
     if (v.stringBox()) return owns(v.unbox(),key);
     if (v.type==Tag::String) {
@@ -150,7 +161,10 @@ bool owns(const V &v, const std::string &key) {
 bool Context::hasProperty(const V &v,const std::string &key) {
     for (auto p=&v;;p=&p->ptr->prototype) {
         if (p->kind(Kind::Proxy)) return ProxyTrap(*this,*p,"has").has(key);
-        if (owns(*p,key)) return true;
+        if (p->kind(Kind::Typed)) {
+            if (auto i=typedIndexOf(key)) return *i<p->ptr->viewLength();
+            if (p->ptr->own(key)) return true;
+        } else if (owns(*p,key)) return true;
         if (!p->ptr) return false;
     }
 }
@@ -701,9 +715,7 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
             return *index<size_t(s.length()) ? V(utf8(s.tempSubString(int32_t(*index),1))) : V{};
         }
     }
-    if (v.kind(Kind::Typed)) {
-        if (auto index=indexOf(k)) return v.ptr->read(*index);
-    } else if (v.kind(Kind::Array)) {
+    if (v.kind(Kind::Array)) {
         if (k == "length") return V(double(v.ptr->items.size()));
         if (auto index=indexOf(k); index && *index<v.ptr->items.size() && v.ptr->items[*index].type!=Tag::Hole)
             return v.ptr->items[*index];
@@ -714,6 +726,7 @@ V Context::get(const Ref &ref, bool safe, const V *receiver) {
             proxy.ptr=p;
             return ProxyTrap(*this,proxy,"get").read(k,receiver?*receiver:v);
         }
+        if (p->kind==Kind::Typed) if (auto index=typedIndexOf(k)) return p->read(*index);
         if (p!=v.ptr&&p->kind==Kind::Array) {
             if (k=="length") return V(double(p->items.size()));
             if (auto index=indexOf(k); index&&*index<p->items.size()&&p->items[*index].type!=Tag::Hole)
@@ -755,8 +768,10 @@ V Context::put(Write w) {
                 v.ptr->items[i]=value;
                 return value;
             }
-            if (v.kind(Kind::Typed) && i<v.ptr->viewLength() && value.type==Tag::Number) {
-                v.ptr->write(i,value);
+            if (v.kind(Kind::Typed)) {
+                if (v.ptr->backing.ptr->immutable) v.ptr->discardElement(primitive(value));
+                else if (value.type==Tag::Number) v.ptr->write(i,value);
+                else v.ptr->write(i,primitive(value));
                 return value;
             }
         }
@@ -771,9 +786,14 @@ V Context::put(Write w) {
     }
     std::string converted;
     const auto &k=w.ref.key.type==Tag::String?w.ref.key.text():(converted=keyOf(w.ref.key));
-    // The bundled player ignores direct element assignments on immutable
-    // views. Reflect.set still reports the unsuccessful write.
-    if (v.kind(Kind::Typed)&&v.ptr->backing.ptr->immutable&&indexOf(k)) return value;
+    // In-bounds assignment on an immutable view coerces but doesn't write.
+    // Reflect.set still reports the unsuccessful write.
+    if (v.kind(Kind::Typed)&&v.ptr->backing.ptr->immutable) {
+        if (auto i=typedIndexOf(k); i&&*i<v.ptr->viewLength()) {
+            v.ptr->discardElement(primitive(value));
+            return value;
+        }
+    }
     if (!set(v,k,value,v)) fail("cannot write property " + k);
     return value;
 }

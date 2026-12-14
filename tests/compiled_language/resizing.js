@@ -151,6 +151,59 @@ export function shrinkingAssignment() {
     return [log,kept,result,[...frozen]];
 }
 
+export function typedNumericPropertyNames() {
+    const view=new Uint8Array([31]);
+    const child=Object.create(view);
+    const proto=Object.create(Uint8Array.prototype);
+    Object.setPrototypeOf(view,proto);
+    const log=[];
+    const keys=['0','1','-0','-1','1.25','Infinity','-Infinity','1e-7',
+        '1e+21','4294967295','0.000001','1000000000000000100','NaN','01','1.0','+1','0x0',' 1'];
+    function setBigInt(key) {
+        try {return Reflect.set(view,key,1n);} catch (e) {return e.name;}
+    }
+    return keys.map(key=>{
+        Object.defineProperty(proto,key,{value:'inherited',writable:true});
+        const before=[view[key],key in view,child[key],key in child,Object.hasOwn(view,key)];
+        const other={};
+        const value={valueOf(){log.push(key);return 9;}};
+        const alternate=Reflect.set(view,key,value,other);
+        const inherited=Reflect.set(child,key,value);
+        const conversion=setBigInt(key);
+        const write=Reflect.set(view,key,value);
+        const desc=Object.getOwnPropertyDescriptor(view,key);
+        return [key,before,alternate,Object.hasOwn(other,key),inherited,Object.hasOwn(child,key),
+            conversion,write,desc?.value===value?'object':desc?.value,
+            Reflect.defineProperty(view,key,{value:27}),Reflect.deleteProperty(view,key),log.slice()];
+    });
+}
+
+export function typedNumericPropertyConversionPaths() {
+    const log=[];
+    const buffer=new ArrayBuffer(1,{maxByteLength:4});
+    const view=new Uint8Array(buffer);
+    function grow(label) {
+        return {valueOf(){log.push(label);buffer.resize(2);return 19;}};
+    }
+    Reflect.set(view,'1',grow('reflect'));
+    const byReflect=view[1];
+    buffer.resize(1);
+    view['1']=grow('named');
+    const byName=view[1];
+    buffer.resize(1);
+    view[1]=grow('numeric');
+    const byNumber=view[1];
+    const immutable=new Uint8Array(buffer.sliceToImmutable());
+    const value={valueOf(){log.push('immutable');return 7;}};
+    immutable['0']=value;
+    const failed=Reflect.set(immutable,'0',value);
+    const dropped=Reflect.set(immutable,'-0',value);
+    const other=new Uint8Array(1);
+    const target={};
+    const notDefined=Reflect.set(target,'-1',value,other);
+    return [byReflect,byName,byNumber,[...immutable],failed,dropped,notDefined,Object.hasOwn(other,'-1'),log];
+}
+
 export function bufferSpecies() {
     const log=[];
     class Large extends ArrayBuffer {

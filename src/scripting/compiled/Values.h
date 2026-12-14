@@ -168,6 +168,7 @@ public:
     size_t width() const;
     Value read(size_t index) const;
     void write(size_t index,const Value &value);
+    void discardElement(const Value &value) const;
     Code code = nullptr;
     Flavor flavor = Flavor::Internal;
     bool constructor = false;
@@ -300,6 +301,8 @@ struct Write { Ref ref; Value value; };
 enum class Op { Add, Sub, Mul, Div, Mod, Pow, Less, Le, Greater, Ge, Strict, Loose, Ne, StrictNe,
                 BitAnd, BitOr, Xor, Shl, Shr, UShr, Instance, In };
 std::optional<size_t> indexOf(const std::string &key);
+// Non-numeric names have no index; recognised but invalid indices use SIZE_MAX.
+std::optional<size_t> typedIndexOf(const std::string &key);
 bool owns(const Value &object,const std::string &key);
 bool same(const Value &, const Value &);
 std::string typeName(const Value &);

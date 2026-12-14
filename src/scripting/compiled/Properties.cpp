@@ -115,7 +115,7 @@ bool applyChange(Context &c,const V &v,const Change &d) {
     Property field;
     if (!mergeChange(previous,d,field)) return false;
     if (v.kind(Kind::Typed)) {
-        if (auto i=indexOf(d.key)) {
+        if (auto i=typedIndexOf(d.key)) {
             if (*i>=o.viewLength()||field.accessor||!field.visible||!field.configurable||!field.writable) return false;
             if (d.value) {
                 if (o.backing.ptr->immutable) return false;
@@ -301,6 +301,25 @@ bool Context::set(const V &v,const std::string &key,V value,const V &receiver) {
     // Accessors still run on frozen receivers and may update captured state.
     for (auto p=&v;p->ptr;p=&p->ptr->prototype) {
         if (p->kind(Kind::Proxy)) return ProxyTrap(*this,*p,"set").write(key,value,receiver);
+        if (p->kind(Kind::Typed)) {
+            if (auto i=typedIndexOf(key)) {
+                // An invalid index ends the lookup even with another receiver.
+                // Only a write to the view itself coerces a discarded value.
+                auto &view=*p->ptr;
+                if (*i>=view.viewLength()) {
+                    if (p->ptr==receiver.ptr) view.discardElement(primitive(value));
+                    return true;
+                }
+                if (p->ptr!=receiver.ptr) break;
+                auto converted=primitive(value);
+                if (view.backing.ptr->immutable) {
+                    view.discardElement(converted);
+                    return false;
+                }
+                view.write(*i,converted);
+                return true;
+            }
+        }
         if (auto *field=p->ptr->own(key)) {
             if (field->accessor) {
                 if (!callable(field->setter)) return false;
@@ -311,7 +330,7 @@ bool Context::set(const V &v,const std::string &key,V value,const V &receiver) {
             if (p->ptr==receiver.ptr) { field->value=std::move(value); return true; }
             break;
         }
-        if ((callable(*p)||p->kind(Kind::Array)||p->kind(Kind::Typed))&&owns(*p,key)) {
+        if ((callable(*p)||p->kind(Kind::Array))&&owns(*p,key)) {
             if (p->ptr->frozen||callable(*p)) return false;
             break;
         }
@@ -347,10 +366,11 @@ bool Context::set(const V &v,const std::string &key,V value,const V &receiver) {
         }
     }
     if (receiver.kind(Kind::Typed)) {
-        if (auto i=indexOf(key)) {
-            if (o.backing.ptr->immutable) return false;
-            o.write(*i,primitive(value));
-            return true;
+        if (typedIndexOf(key)) {
+            Change d;
+            d.key=key;
+            d.value=std::move(value);
+            return applyChange(*this,receiver,d);
         }
     }
     if (!o.extensible) return false;
