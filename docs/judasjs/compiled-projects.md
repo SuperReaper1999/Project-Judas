@@ -741,6 +741,16 @@ python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs
   --self-test --observations --report "$evidence/async.json"
 ```
 
+For an optional third comparison, run the following with Node 24 or later.
+The verifier regenerates the trusted async cases locally from the seed,
+checks their hashes and compares both recorded results with V8. It accepts
+complete generated reports only. It never executes source from a report.
+Use the same generator revision that produced the observations.
+
+```sh
+node scripts/verify_async_observations.mjs "$evidence/async.json"
+```
+
 The typed array suite rotates through all twelve element formats. Each
 script compares sixteen operations, including source reads, iterator and
 conversion order, borrowing, and resizing or transferring a buffer from
