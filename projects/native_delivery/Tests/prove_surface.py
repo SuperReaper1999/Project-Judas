@@ -1,4 +1,4 @@
-"""Run the documentation's own public API discovery example in both players."""
+"""Compare API discovery and gameplay behaviour in exported native and QuickJS players."""
 from pathlib import Path
 import json
 import shutil
@@ -10,7 +10,7 @@ from player_trace import require, run_trace
 from prove_authored import make_fixture
 
 PROBE = """import Surface from './motor.js';
-import {console, Entity, profiler, ui, UIDocument, signals, physics} from 'judas';
+import {console, Entity, profiler, ui, UIDocument, signals, physics, input, saves, world} from 'judas';
 
 class Score {
     static units = 'm';
@@ -22,6 +22,7 @@ class Meter extends Score {
     constructor() { super(); this.total += 1; }
 }
 export default class {
+    constructor({entity}) { this.owner = entity; }
     state = {calls:0};
     start() {
         const test = new Surface();
@@ -94,11 +95,80 @@ export default class {
         capture('symbol key', () => emit({[Symbol('private')]:1}));
         capture('accessor', () => emit({get point(){conversions.push('unexpected read');return 1;}}));
         capture('after failure', () => counter(4));
+        const gameplay = [];
+        function probe(label, run) {
+            try { gameplay.push([label, run()]); }
+            catch (e) { gameplay.push([label, e.name]); }
+        }
+        const owner = this.owner;
+        probe('input idle', () => [input.pressed('save_game'),input.held('save_game'),input.released('save_game')]);
+        probe('input bad name', () => input.axis(Symbol('axis')));
+        probe('input recovery', () => input.axis('move_x'));
+        probe('hierarchy', () => [world.entity(owner.id).valid, owner.children.map(c => c.id)]);
+        probe('dead transform', () => new Entity('0').transform);
+        probe('position', () => Number.isFinite(owner.transform.position.x));
+        const motor = owner.character;
+        probe('velocity outside fixed', () => { motor.velocity = {x:1,y:0,z:0}; return false; });
+        probe('velocity read', () => Number.isFinite(motor.velocity.x));
+        const corner = doc.get('corner-0');
+        probe('visibility', () => {
+            const old = corner.visible;
+            try { corner.visible = !old; return corner.visible !== old; }
+            finally { corner.visible = old; }
+        });
+        probe('text round trip', () => {
+            const help = doc.get('help'), old = help.text;
+            try { help.text = 'Score 💜 42'; return help.text; }
+            finally { help.text = old; }
+        });
+        probe('layout trap', () => {
+            const marker = new RangeError('layout keys');
+            try { corner.setLayout(new Proxy({}, {ownKeys(){throw marker;}})); }
+            catch(e) { return e === marker; }
+            return false;
+        });
+        probe('layout recovery', () => corner.layout.size.x);
+        const filter = {ignored:[owner],includeSensors:false};
+        const ray = length => physics.raycast(position,{x:0,y:1,z:0},length,filter);
+        probe('bad ray', () => ray(NaN));
+        probe('ray recovery', () => ray(1) === null);
+        const box = radius => physics.cast2D({kind:'box',halfExtents:{x:radius,y:.24}},
+            owner.transform,{x:1,y:0,z:0},.1,filter);
+        probe('bad box', () => box(-1));
+        probe('box recovery', () => box(.24) === null);
+        probe('invalid slot', () => saves.load('../outside'));
+        probe('slot recovery', () => [saves.busy,saves.exists('player'),saves.list().length]);
         const fields = [Meter.units, meter.initial, meter.twice(), ++this.state.calls];
-        console.log('SURFACE ' + JSON.stringify({names:test.state.surface,errors,fields,conversions}));
+        this.result = {names:test.state.surface,errors,fields,conversions,gameplay};
+    }
+    uiUpdate() {
+        const key = 'move_forward';
+        const edge = [input.pressed(key),input.held(key),input.released(key),input.axis('move_y')];
+        if (edge.some(Boolean)) console.log('INPUT ' + JSON.stringify(edge));
+    }
+    fixedUpdate() {
+        if (!this.result) return;
+        const motor = this.owner.character, rows = this.result.gameplay;
+        if (!this.sent) {
+            this.sent = true;
+            try { motor.velocity = {x:NaN,y:0,z:1}; rows.push(['bad velocity',false]); }
+            catch(e) { rows.push(['bad velocity',e.name]); }
+            motor.velocity = {x:2,y:0,z:-3};
+            return;
+        }
+        const v = motor.velocity;
+        rows.push(['next fixed velocity',[v.x,v.z]]);
+        motor.velocity = {x:0,y:0,z:0};
+        console.log('SURFACE ' + JSON.stringify(this.result));
+        this.result = null;
     }
 }
 """
+
+
+def same(left, right):
+    # Python equality alone accepts false for zero and true for one.
+    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
 
 
 def run(build, launcher, scratch, evidence):
@@ -122,15 +192,20 @@ def run(build, launcher, scratch, evidence):
                     subprocess.run([sys.executable, HERE / "audit_link.py", "--desktop", build, stage / "Impact/judas"],
                                    check=True, timeout=120, stdout=out, stderr=subprocess.STDOUT)
             run_trace(stage / "PlayVulkan.sh", root, previous, "api", 13, 36,
+                      "ACTION move_forward 1 5 7\nACTION move_forward 1 25 27\n"
                       "RELOAD_SCENE 15\nWAIT_SERVICES scene 30000 15\n")
             samples = [json.loads(line.split("SURFACE ", 1)[1]) for line in (root / "api.log").read_text().splitlines()
                        if line.startswith("JS: SURFACE ")]
-            require(len(samples) == 2 and samples[0] == samples[1], f"{mode} API changed across reload")
+            require(len(samples) == 2 and same(samples[0], samples[1]), f"{mode} API changed across reload")
+            edges = [json.loads(line.split("INPUT ", 1)[1]) for line in (root / "api.log").read_text().splitlines()
+                     if line.startswith("JS: INPUT ")]
+            require(same(edges, [[True, True, False, 1], [False, True, False, 1], [False, False, True, 0]] * 2),
+                    f"{mode} unexpected input across reload: {edges}")
             observations.append(samples[0])
             previous = root
         native, mixed = observations
-        for field in ("errors", "fields", "conversions"):
-            require(native[field] == mixed[field], f"{field} {native[field]} vs {mixed[field]}")
+        for field in ("errors", "fields", "conversions", "gameplay"):
+            require(same(native[field], mixed[field]), f"{field} {native[field]} vs {mixed[field]}")
         require(native["errors"] == [True, "ReferenceError", True, "TypeError", True, "SyntaxError", "plain"],
                 "unexpected error types")
         require(native["fields"] == ["m", 6, 8, 1], "incorrect static, inherited or instance fields")
@@ -146,11 +221,21 @@ def run(build, launcher, scratch, evidence):
             ["contact", 0], ["dense", 0], ["sparse", "TypeError"],
             ["symbol key", "TypeError"], ["accessor", "TypeError"], ["after failure", True],
         ]
-        require(native["conversions"] == expected, "binding conversion order, results or errors changed")
+        require(same(native["conversions"], expected), "binding conversion order, results or errors changed")
+        gameplay = [
+            ["input idle", [False, False, False]], ["input bad name", 0], ["input recovery", 0],
+            ["hierarchy", [True, []]], ["dead transform", "ReferenceError"], ["position", True],
+            ["velocity outside fixed", "TypeError"], ["velocity read", True], ["visibility", True],
+            ["text round trip", "Score 💜 42"], ["layout trap", True], ["layout recovery", 24],
+            ["bad ray", "TypeError"], ["ray recovery", True], ["bad box", "TypeError"],
+            ["box recovery", True], ["invalid slot", "TypeError"], ["slot recovery", [False, False, 0]],
+            ["bad velocity", "TypeError"], ["next fixed velocity", [2, -3]],
+        ]
+        require(same(native["gameplay"], gameplay), f"unexpected gameplay results: {native['gameplay']}")
         left, right = map(lambda v: set(v["names"]), observations)
         require(left == right, f"missing {sorted(right - left)[:20]}, extra {sorted(left - right)[:20]}")
         require(left and native == mixed, "public names differ in order or content")
-        print(f"PASS {len(left)} reflected names, typed exceptions, class fields, binding conversions and reload")
+        print(f"PASS {len(left)} reflected names, {len(gameplay)} gameplay probes, input edges, conversions and reload")
 
 
 if __name__ == "__main__":

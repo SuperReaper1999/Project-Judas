@@ -992,7 +992,15 @@ actual package before accepting a game.
 For deeper checks, use fresh evidence directories under the guarded build.
 The editor test uses the built-in saved-project export action on a disposable
 copy. The surface test runs the API inventory script and checks the reflected
-names alongside executable class and exception examples.
+names alongside executable class and exception examples. It exports the same
+temporary Browser Player Lab controller twice, once native and once with
+QuickJS. Before and after reload it checks injected press, hold, release and
+axis values, entity lookup and invalid handles, character velocity writes
+and next-tick reads, UI visibility, Unicode text and layout exceptions,
+ray and 2D box misses after invalid queries, and invalid save requests with
+an isolated empty slot list. It checks explicit expected values as well as
+agreement between players. Reflected names alone do not establish behaviour.
+The query probes do not cover hit ordering or contact details.
 
 ```sh
 python3 tools/workspace_storage.py run -- python3 "$tests/prove_surface.py" \
