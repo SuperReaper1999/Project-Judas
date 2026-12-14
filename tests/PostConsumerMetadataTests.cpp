@@ -4,6 +4,7 @@
 #include "WorldStreaming.h"
 #include "SceneSerialization.h"
 #include "JobSystem.h"
+#include "fixtures/PublishedScriptSlot.h"
 #include <thread>
 #include <filesystem>
 #include <algorithm>
@@ -41,8 +42,22 @@ int main(){try{
  auto status=stream.Regions()[0];require(status.state=="active"&&std::find(status.pins.begin(),status.pins.end(),"external script entity property")!=status.pins.end(),"real declared reference pins and reports its reason");
  auto vmBefore=ScriptSystem::MetadataStats().parserConstructions;for(int i=0;i<100;++i)stream.Advance(false);require(ScriptSystem::MetadataStats().parserConstructions==vmBefore,"steady multi-region pins construct no VM/context");
  require(stream.Adopt(target,"b",error),"target adoption uses existing owner identity");stream.Advance(false);require(pump([&]{return stream.Regions()[0].state=="unloaded";}),"pin follows target adoption, old owner releases");stream.Release(other);stream.Advance(false);require(stream.Regions()[1].state=="active","new target owner remains pinned");
- require(stream.Adopt(target,"root",error),"adopted traveller explicitly returned to root");auto bTarget=stream.Resolve("b",1);auto* definition=const_cast<SceneObject*>(resident.RuntimeDefinition(ownerId));definition->scripts[0].properties="{\"ref\":{\"entity\":\""+std::to_string(bTarget)+"\"}}";resident.FixedScripts(nullptr,.016f);stream.Advance(false);require(stream.Regions()[1].state=="active","replacement references actual second-region target");definition->scripts[0].properties="{}";resident.FixedScripts(nullptr,.016f);require(pump([&]{return stream.Regions()[1].state=="unloaded";}),"authored property replacement releases typed demand");
+ auto replaceReference=[&](EntityId next){
+    EditPublishedSlotForTest(resident,ownerId,1,[&](auto& slot){
+        slot.properties=next?"{\"ref\":{\"entity\":\""+std::to_string(next)+"\"}}":"{}";
+    });
+    const auto& current=resident.RuntimeDefinition(ownerId)->scripts.at(0);
+    require(!resident.Scripts()->DeclaredReferences(ownerId,current),"stale instance cannot declare replacement references");
+    resident.FixedScripts(nullptr,.016f);
+    auto declared=resident.Scripts()->DeclaredReferences(ownerId,current);
+    auto expected=next?std::vector<SceneObjectId>{next}:std::vector<SceneObjectId>{};
+    require(declared&&*declared==expected,"replacement instance owns exactly the new references");
+ };
+ require(stream.Adopt(target,"root",error),"adopted traveller explicitly returned to root");
+ auto bTarget=stream.Resolve("b",1);require(bTarget!=0,"second-region target resolves");
+ replaceReference(bTarget);stream.Advance(false);require(stream.Regions()[1].state=="active","replacement references actual second-region target");
+ replaceReference(0);require(pump([&]{return stream.Regions()[1].state=="unloaded";}),"authored property replacement releases typed demand");
  demand=stream.Request("a",false,error);require(pump([&]{return stream.Status(demand)->state=="active";}),"reference region revisits");auto returned=stream.Resolve("a",2);require(returned&&returned!=target,"revisit does not alias retired target identity");
- definition=const_cast<SceneObject*>(resident.RuntimeDefinition(ownerId));definition->scripts[0].properties="{\"ref\":{\"entity\":\""+std::to_string(returned)+"\"}}";resident.FixedScripts(nullptr,.016f);stream.Release(demand);stream.Advance(false);require(stream.Regions()[0].state=="active","replacement pins fresh target");resident.DestroyEntity(returned);require(pump([&]{return stream.Regions()[0].state=="unloaded";}),"destroyed target removes dependency safely");resident.DestroyEntity(ownerId);
+ replaceReference(returned);stream.Release(demand);stream.Advance(false);require(stream.Regions()[0].state=="active","replacement pins fresh target");resident.DestroyEntity(returned);require(pump([&]{return stream.Regions()[0].state=="unloaded";}),"destroyed target removes dependency safely");resident.DestroyEntity(ownerId);
  world.Destroy();resources.Shutdown();fs::remove_all(root);std::cout<<"Metadata regressions "<<checks<<" checks PASS\n";return 0;
 }catch(const std::exception& e){std::cerr<<"FAIL "<<e.what()<<" after "<<checks<<" checks\n";return 1;}}

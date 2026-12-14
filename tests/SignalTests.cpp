@@ -5,6 +5,7 @@
 #include "InputSystem.h"
 #include "SceneSerialization.h"
 #include "Prefab.h"
+#include "fixtures/PublishedScriptSlot.h"
 #include "../third_party/nlohmann/json.hpp"
 #include <filesystem>
 #include <fstream>
@@ -109,9 +110,18 @@ int main(){
     }
     {
         Fixture f;auto r=f.Script("generation",R"JS(import {signals} from 'judas';export default class {constructor(){this.state={n:0};}start(){this.token=signals.subscribe('x');signals.emit('x');}onSignal(){this.state.n++;}})JS");auto id=f.Add(r);f.Build();
-        auto* d=const_cast<SceneObject*>(f.world.RuntimeDefinition(id));d->scripts[0].enabled=false;f.Drain();Check(f.State(id)["n"]==0,"disabled slot rejects accepted recipient before synchronization");
-        f.world.UpdateScripts(&f.input,.02f);d=const_cast<SceneObject*>(f.world.RuntimeDefinition(id));d->scripts[0].enabled=true;f.world.UpdateScripts(&f.input,.02f);f.Drain();
+        EditPublishedSlotForTest(f.world,id,1,[](auto& slot){slot.enabled=false;});
+        f.Drain();
+        Check(f.State(id)["n"]==0,"disabled slot rejects accepted recipient before synchronization");
+        f.world.UpdateScripts(&f.input,.02f);
+        Check(f.world.Scripts()->Capture().empty(),"disabled slot retired during synchronization");
+        EditPublishedSlotForTest(f.world,id,1,[](auto& slot){slot.enabled=true;});
+        f.world.UpdateScripts(&f.input,.02f);
+        Check(f.State(id)["n"]==0,"replacement starts fresh before the new signal is drained");
+        f.Drain();
         Check(f.State(id)["n"]==1,"re-enabled replacement instance receives only its new emission");
+        f.Drain();
+        Check(f.State(id)["n"]==1,"a second drain cannot redeliver either generation");
     }
     {
         Fixture f;auto s=f.Script("uiGuard",R"JS(import {signals,time} from 'judas';export default class {constructor({entity}){this.entity=entity;this.state={};}start(){signals.subscribe('x','ui');signals.emit('x',null,'ui');}onSignal(){try{this.entity.character.velocity={x:1,y:0,z:0}}catch(e){this.state.guarded=true;}this.state.fixed=time.fixed;}})JS");auto id=f.Add(s);f.scene.Find(id)->characterMotor=CharacterMotorSettings{};f.Build();f.Drain(true);
