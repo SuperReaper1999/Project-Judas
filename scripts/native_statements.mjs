@@ -2,7 +2,7 @@
 // An abrupt completion which crosses a finally or targets a named statement
 // needs to unwind to its destination, including cleanup in nested handlers.
 export function controlFlow({ts,debug,check,name,expr,scoped,iteration,prepare,statements,statement,
-                            variables,bind,using,managed,acquire,finish,markFinally,returnsThroughFinally,top}) {
+                            variables,bind,using,managed,acquire,finish,markFinally,returnsThroughFinally,top,validateAwait}) {
     const jumps=new Map();
     // In a branch only truthiness escapes. C++ short-circuiting preserves
     // operand order without retaining a whole JS value until function exit.
@@ -71,8 +71,10 @@ export function controlFlow({ts,debug,check,name,expr,scoped,iteration,prepare,s
 
     function each(s) {
         const list=s.initializer, declaration=ts.isVariableDeclarationList(list);
-        check(s,!s.awaitModifier&&(!declaration||list.declarations.length===1),
-            'expected synchronous loop with one binding');
+        // This path checks the original binding before the suspension pass.
+        // Only the lowered state machine can execute an asynchronous loop.
+        check(s,!s.awaitModifier||validateAwait,'for await requires an async function');
+        check(s,!declaration||list.declarations.length===1,'expected loop with one binding');
         const item=name(), cursor=name();
         // The lexical loop name shadows the outer one even while the
         // iterable is being evaluated. Iterations get separate bindings.

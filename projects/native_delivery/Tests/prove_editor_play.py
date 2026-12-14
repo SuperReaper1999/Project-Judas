@@ -97,7 +97,7 @@ def run(args):
         steps = [("cold", None), ("warm", None), ("edit", edit_motor),
                  ("broken", lambda: motor.write_text("export const invalid = ;\n")),
                  ("link", lambda: motor.write_text("export default class Motor {}\n")),
-                 ("unsupported", lambda: motor.write_text(original+"export async function* sample() {}\n")),
+                 ("unsupported", lambda: motor.write_text(original+"export const pending = await Promise.resolve(1);\n")),
                  ("cancel", lambda: motor.write_text(original+"// cancelled build\n")),
                  ("recover", lambda: motor.write_text(changed)),
                  ("revert", lambda: motor.write_text(original))]

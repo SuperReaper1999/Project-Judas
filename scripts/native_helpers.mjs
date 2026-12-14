@@ -14,6 +14,7 @@ export function declareHelpers(ts,source,scope,name,ids,forward) {
     function register(key,node) {
         const entry=scope.get(key);
         if (!entry?.constant||entry.depth!==0||node.asteriskToken||
+            node.modifiers?.some(m=>m.kind===ts.SyntaxKind.AsyncKeyword)||
             !node.body||node.parameters.length>6||node.getWidth()>768) return;
         for (const p of node.parameters)
             if (!ts.isIdentifier(p.name)||p.dotDotDotToken) return;

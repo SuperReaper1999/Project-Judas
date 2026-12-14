@@ -113,7 +113,10 @@ try {
     diagnostic('class Bad { #x; run(){return #x;} }',/private names require a receiver|unexpected/i);
     diagnostic('export function* bad(){const n=0;yield n;n=3;}',/assignment to constant n/);
     diagnostic('export function* invalid(){yield missingName;}',/unknown binding missingName/);
-    diagnostic('export async function* unsupported(){yield 1;}',/asynchronous functions/);
+    diagnostic('export const pending = await Promise.resolve(1);',/await requires an async function/);
+    diagnostic('export async function* invalid(){yield missingName;}',/unknown binding missingName/);
+    diagnostic('export async function invalid(){for await (const n of []) n=2;}',/assignment to constant n/);
+    diagnostic('export async function invalid(){await using a=null;a=null;}',/assignment to constant a/);
     diagnostic('export default class {async fixedUpdate(){await 1;}}',/asynchronous gameplay callbacks/);
     diagnostic('export async function bad(){const x=1;await x;x=2;}',/assignment to constant x/);
     diagnostic('export async function bad(){return await missingName;}',/unknown binding missingName/);

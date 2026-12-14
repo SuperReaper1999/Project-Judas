@@ -534,7 +534,7 @@ V Context::function(Code code, const V &scope, const std::string &name, size_t a
     f.ptr->initialLength=f.ptr->initialName=true;
     f.ptr->flavor = flavor;
     f.ptr->constructor = flavor==Flavor::Normal||flavor==Flavor::Class;
-    if (flavor==Flavor::Generator) installGeneratorFunction(*this,f);
+    if (flavor==Flavor::Generator||flavor==Flavor::AsyncGenerator) installGeneratorFunction(*this,f);
     if (flavor==Flavor::Async) {
         auto ctor=builtin("AsyncFunction");
         if (!ctor.ptr->own("prototype")) {

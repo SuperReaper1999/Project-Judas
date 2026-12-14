@@ -54,6 +54,19 @@ function check(name, run) {
         return ()=>console.log('EXCEPTION '+name+' '+e.name+' '+e.message);
     }
 }
+async function* delayed(ticket,events) {
+    try {
+        yield await ticket;
+        events.push('unexpected resume');
+    } finally { events.push('closed'); }
+}
+async function consume(ticket,events) {
+    await using lease={async [Symbol.asyncDispose]() { events.push(await 'disposed'); }};
+    for await (const item of delayed(ticket,events)) {
+        events.push(item);
+        break;
+    }
+}
 function* timeline() {
     let total=0;
     for (let index=1;index<=6;index++) total+=yield [index,total];
@@ -68,6 +81,8 @@ export default class {
         this.events.push('start');
         this.deferred=Promise.withResolvers();
         this.deferred.promise.then(value=>this.events.push(value));
+        this.asyncTrace=['started'];
+        consume(this.deferred.promise,this.asyncTrace).then(()=>this.asyncTrace.push('finished'));
         this.observations=[];
         this.stream=timeline();
         this.index=0;
@@ -78,10 +93,14 @@ export default class {
             // Observe results after start's microtasks have drained.
             for (const report of this.observations) report();
             this.observations=[];
+            this.asyncTrace.push('first tick');
             this.deferred.resolve('resolved');
             this.events.push('tick');
         }
-        if (this.index===1) console.log('CHECKPOINT '+JSON.stringify(this.events));
+        if (this.index===1) {
+            console.log('CHECKPOINT '+JSON.stringify(this.events));
+            console.log('ASYNC_TRACE '+JSON.stringify(this.asyncTrace));
+        }
         if (this.index<=6) {
             const step=this.stream.next(this.index++);
             console.log('TIMELINE '+JSON.stringify([step.value,step.done]));
@@ -97,6 +116,9 @@ def observations(stage, log, names):
     lines = log.read_text().splitlines()
     jobs = [json.loads(line.split(' ', 2)[2]) for line in lines if line.startswith('JS: CHECKPOINT ')]
     require(jobs == [['construct', 'ready', 'start', 'tick', 'resolved']] * 2, f'{stage} job lifetime {jobs}')
+    traces = [json.loads(line.split(' ', 2)[2]) for line in lines if line.startswith('JS: ASYNC_TRACE ')]
+    require(traces == [['started', 'first tick', 'resolved', 'closed', 'disposed', 'finished']] * 2,
+            f'{stage} async generator did not resume and close on the expected tick {traces}')
     timeline = [json.loads(line.split(' ', 2)[2]) for line in lines if line.startswith('JS: TIMELINE ')]
     expected = [[[i, i*(i-1)//2], False] for i in range(1, 7)] + [[21, True]]
     require(timeline == expected * 2, f'{stage} unexpected generator lifetime {timeline}')

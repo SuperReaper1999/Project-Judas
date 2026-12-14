@@ -9,7 +9,7 @@ import {controlFlow} from './native_statements.mjs';
 import {linkProject} from './native_modules.mjs';
 import {patterns} from './native_patterns.mjs';
 import {numericBody,numericSpread} from './native_numeric.mjs';
-import {suspendable,sourcePosition,resumeBlock,generatorFunction} from './native_generators.mjs';
+import {suspendable,sourcePosition,resumeBlock,generatorFunction,asyncGeneratorFunction} from './native_generators.mjs';
 import {classMembers,optionalPrivate} from './native_classes.mjs';
 import {declareHelpers,specialiseCall,specialiseBody} from './native_helpers.mjs';
 import {regexLiteral} from './native_regex.mjs';
@@ -161,7 +161,6 @@ function emitModule(record,prefix) {
         const asynchronous=has(node,K.AsyncKeyword);
         const suspends=asynchronous||!!node.asteriskToken;
         if (asynchronous) {
-            check(node,!node.asteriskToken,'asynchronous functions with yield are unsupported');
             if (ts.isMethodDeclaration(node)&&has(node.parent,K.DefaultKeyword)&&!has(node,K.StaticKeyword))
                 check(node,!lifecycle.has(node.name.text),'asynchronous gameplay callbacks are unsupported');
         }
@@ -306,7 +305,8 @@ function emitModule(record,prefix) {
             return literal('    at '+label+' ('+record.path+':'+(loc.line+1)+':'+(loc.character+1)+')\n');
         }
         function functionValue(n,options={},savedKey=null) {
-            const kind=has(n,K.AsyncKeyword)?'Async':generatorFunction(n)?'Generator':
+            const kind=asyncGeneratorFunction(n)||has(n,K.AsyncKeyword)&&n.asteriskToken?'AsyncGenerator':
+                has(n,K.AsyncKeyword)?'Async':generatorFunction(n)?'Generator':
                 ts.isFunctionExpression(n)||ts.isFunctionDeclaration(n)?'Normal':'Method';
             const prefix=ts.isGetAccessor(n)?'get ':ts.isSetAccessor(n)?'set ':'';
             const member=n.name&&ts.isComputedPropertyName(n.name);
@@ -473,7 +473,9 @@ function emitModule(record,prefix) {
         }
         function expr(n) {
             check(n,!!n,'expected expression');
-            if ((ts.isYieldExpression(n)||asynchronous&&ts.isAwaitExpression(n))&&opts.validateGenerator)
+            if (ts.isAwaitExpression(n))
+                check(n,asynchronous&&opts.validateGenerator,'await requires an async function');
+            if ((ts.isYieldExpression(n)||ts.isAwaitExpression(n))&&opts.validateGenerator)
                 return n.expression?expr(n.expression):'V{}';
             if (ts.isBigIntLiteral(n)) {
                 const v=BigInt(n.text.slice(0,-1));
@@ -669,8 +671,8 @@ function emitModule(record,prefix) {
         function variables(list,predeclare=false) {
             const resource=using(list);
             if (resource) {
-                check(list,(list.flags&ts.NodeFlags.AwaitUsing)!==ts.NodeFlags.AwaitUsing,
-                    'asynchronous disposal is unsupported');
+                check(list,(list.flags&ts.NodeFlags.AwaitUsing)!==ts.NodeFlags.AwaitUsing||
+                    asynchronous&&opts.validateGenerator,'asynchronous disposal requires an async function');
                 if (ts.isVariableStatement(list.parent)) {
                     const parent=list.parent.parent;
                     check(list,ts.isBlock(parent)||ts.isSourceFile(parent)||ts.isModuleBlock(parent),
@@ -851,7 +853,8 @@ function emitModule(record,prefix) {
             return 'c.at('+location(s.getStart(),s.getSourceFile())+');\n'+probe(s)+code;
         }
         const emitStatement=controlFlow({ts,debug,check,name,expr,scoped,iteration,prepare,statements,statement,
-            variables,bind,using,managed,acquire,finish,markFinally:()=>{hasFinally=true;},returnsThroughFinally:()=>hasFinally,top});
+            variables,bind,using,managed,acquire,finish,markFinally:()=>{hasFinally=true;},returnsThroughFinally:()=>hasFinally,top,
+            validateAwait:asynchronous&&opts.validateGenerator});
         let body='';
         if (top) {
             hoistVars(node);
@@ -877,7 +880,8 @@ function emitModule(record,prefix) {
                     declare(node,node.name.text,true);
                     body+=lookup(node.name)+'=c.callee();\n';
                 }
-                if (!opts.initialize&&!resumeBlock(node)&&usesLocal(node,n=>ts.isIdentifier(n)&&n.text==='arguments')) {
+                if (!opts.initialize&&!resumeBlock(node)&&(asynchronous&&node.asteriskToken||
+                        usesLocal(node,n=>ts.isIdentifier(n)&&n.text==='arguments'))) {
                     declare(node,'arguments',true);
                     body+=lookup(node,'arguments')+'=c.arguments(args);\n';
                 }

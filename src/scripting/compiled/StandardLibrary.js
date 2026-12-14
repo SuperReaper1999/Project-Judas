@@ -382,15 +382,22 @@ for (let i=0;i<exceptionCodes.length;++i) {
 // Both generated using scopes and DisposableStack share these records.
 // Capture the disposer when the value is acquired, including the receiver.
 export function addDisposableResource(env,value,asynchronous=false) {
-    if (asynchronous) throw new TypeError('asynchronous disposal is unsupported');
+    if (asynchronous) {
+        // Even a null resource suspends on leaving its scope.
+        if (value==null) env.stack.push({empty:true});
+        else addAsync(env.stack,value);
+        env.asynchronous=true;
+        return value;
+    }
     if (value!=null) {
         const method=callable(requireObject(value)[Symbol.dispose]);
-        env.stack.push({method,receiver:value,args:[]});
+        env.stack.push({method,receiver:value,args:[],immediate:true});
     }
     return value;
 }
 export function disposeResources(env) {
     let {stack,hasError,error}=env;
+    if (env.asynchronous) return disposeAsyncResources(stack,hasError,error);
     while (stack.length) {
         const entry=stack.pop();
         try { apply(entry.method,entry.receiver,entry.args); }
@@ -608,6 +615,22 @@ const promiseThen=Promise.prototype.then;
 export function rejectAsync(reason) {
     return new Promise((resolve,reject)=>reject(reason));
 }
+// A for-await result must be an object, even if its promise fulfilled
+// with a primitive. Validate it on the original continuation to avoid an
+// extra reaction that would change observable microtask order.
+class IteratorStep {
+    #result;
+    constructor(result) { this.#result=result; }
+    static wait(input,pass,fail) {
+        const check=input!==null&&(typeof input==='object'||typeof input==='function')&&#result in input;
+        const pending=resolveFor(Promise,check?input.#result:input);
+        apply(promiseThen,pending,[check?result=>{
+            if (result===null||(typeof result!=='object'&&typeof result!=='function'))
+                fail(new TypeError('invalid asynchronous iterator result'));
+            else pass(result);
+        }:pass,fail]);
+    }
+}
 export function awaiter(receiver,args,unused,body) {
     return new Promise((resolve,reject)=>{
         const stream=apply(body,receiver,args??[]);
@@ -615,23 +638,161 @@ export function awaiter(receiver,args,unused,body) {
             try {
                 const step=stream[method](value);
                 if (step.done) resolve(step.value);
-                else apply(promiseThen,resolveFor(Promise,step.value),[
-                    result=>resume('next',result),error=>resume('throw',error)
-                ]);
+                else IteratorStep.wait(step.value,result=>resume('next',result),error=>resume('throw',error));
             } catch (error) { reject(error); }
         }
         resume('next',undefined);
     });
 }
 
+// The suspension pass calls this helper once on entry to a for-await loop.
+// Capture next at acquisition. Look up return only on an abrupt exit.
+// A synchronous source must also unwrap promises carried in its values.
+export function asyncValues(input) {
+    const method=input[Symbol.asyncIterator];
+    const sync=method==null;
+    const source=requireObject(apply(sync?input[iterator]:method,input,[]));
+    const next=source.next;
+    function advance(fn,args) {
+        const step=requireObject(apply(fn,source,args));
+        const done=!!step.done;
+        return apply(promiseThen,resolveFor(Promise,step.value),[value=>({value,done})]);
+    }
+    function send(fn,args) {
+        return sync?advance(fn,args):new IteratorStep(apply(fn,source,args));
+    }
+    return {
+        next(...args) { return send(next,args); },
+        get return() {
+            const close=source.return;
+            if (close==null) return undefined;
+            return (...args)=>send(close,args);
+        },
+        get throw() {
+            const raise=source.throw;
+            return raise==null?undefined:(...args)=>send(raise,args);
+        },
+        [Symbol.asyncIterator]() { return this; }
+    };
+}
+
+// An async generator owns a suspended native frame and an ordered list
+// of requests. A private marker distinguishes suspension at await from a
+// value yielded to the caller. Only the head request may drive the frame.
+class AwaitMarker {
+    #value;
+    #returning;
+    constructor(value,returning=false) { this.#value=value; this.#returning=returning; }
+    static is(value) { return value!==null&&(typeof value==='object'||typeof value==='function')&&#value in value; }
+    static resume(marker,state) {
+        // A delegated return must still be a return after the await. A
+        // final result otherwise falls through into code after yield*.
+        const method=marker.#returning?'return':'next';
+        IteratorStep.wait(marker.#value,result=>continueRequest(state,method,result),
+            failure=>continueRequest(state,'throw',failure));
+    }
+}
+export function suspendValue(value) { return new AwaitMarker(value); }
+function enqueueRequest(state,method,value,resolve,reject) {
+    const request={method,value,resolve,reject,next:undefined};
+    if (state.tail) state.tail.next=request;
+    else state.head=request;
+    state.tail=request;
+    if (state.head===request) drive(state);
+}
+function drive(state) {
+    // A batch of next() calls may still be pending after the final return.
+    // Consume synchronous completions iteratively to bound the native stack.
+    while (state.head) {
+        const request=state.head;
+        if (request.method==='return') {
+            try {
+                apply(promiseThen,resolveFor(Promise,request.value),[
+                    value=>continueRequest(state,'return',value),
+                    error=>continueRequest(state,'throw',error)
+                ]);
+                return;
+            } catch (error) {
+                if (!advanceRequest(state,'throw',error)) return;
+            }
+        } else if (!advanceRequest(state,request.method,request.value)) return;
+    }
+}
+function continueRequest(state,method,value) {
+    if (advanceRequest(state,method,value)) drive(state);
+}
+function advanceRequest(state,method,value) {
+    const request=state.head;
+    const {resolve,reject}=request;
+    try {
+        const step=state.stream[method](value);
+        if (!step.done&&AwaitMarker.is(step.value)) {
+            AwaitMarker.resume(step.value,state);
+            return false;
+        }
+        resolve({value:step.value,done:!!step.done});
+    } catch (error) { reject(error); }
+    state.head=request.next;
+    if (!state.head) state.tail=undefined;
+    return true;
+}
+const asyncIteratorPrototype={
+    [Symbol.asyncIterator]() { return this; }
+};
+define(asyncIteratorPrototype,Symbol.asyncIterator,{enumerable:false});
+export class AsyncSequence {
+    #state;
+    constructor(stream) { this.#state={stream,head:undefined,tail:undefined}; }
+    next(value) { return new Promise((yes,no)=>enqueueRequest(this.#state,'next',value,yes,no)); }
+    throw(error) { return new Promise((yes,no)=>enqueueRequest(this.#state,'throw',error,yes,no)); }
+    return(value) { return new Promise((yes,no)=>enqueueRequest(this.#state,'return',value,yes,no)); }
+}
+Object.setPrototypeOf(AsyncSequence.prototype,asyncIteratorPrototype);
+export function asyncGenerator(receiver,args,body) {
+    return new AsyncSequence(apply(body,receiver,args));
+}
+
+// yield* delegates one request at a time. The synchronous suspension frame
+// alternates between issuing a request and receiving its awaited result.
+export function asyncDelegator(source) {
+    let waiting=false;
+    function dispatch(key,value) {
+        if (waiting) {
+            waiting=false;
+            if (key==='throw') throw value;
+            return requireObject(value);
+        }
+        const fn=source[key];
+        if (fn==null) {
+            if (key==='return') return {value,done:true};
+            const close=source.return;
+            if (close==null) throw new TypeError('iterator has no throw method');
+            const closed=apply(close,source,[]);
+            waiting=true;
+            return {value:suspendValue(new Promise((yes,no)=>{
+                IteratorStep.wait(closed,()=>no(new TypeError('iterator has no throw method')),no);
+            })),done:false};
+        }
+        const result=apply(fn,source,[value]);
+        waiting=true;
+        return {value:new AwaitMarker(result,key==='return'),done:false};
+    }
+    return {
+        next(value){return dispatch('next',value);},
+        throw(value){return dispatch('throw',value);},
+        return(value){return dispatch('return',value);},
+        [iterator](){return this;}
+    };
+}
+
 // Asynchronous resources capture the disposer once, on acquisition. A
 // synchronous fallback ignores its return value, including thenables.
 async function disposeAsyncResources(stack,hasError=false,error=undefined) {
     while (stack.length) {
-        const {method,receiver,args,sync}=stack.pop();
+        const {method,receiver,args,sync,empty,immediate}=stack.pop();
         try {
-            const result=apply(method,receiver,args);
-            await (sync?undefined:result);
+            const result=empty?undefined:apply(method,receiver,args);
+            if (!immediate) await (sync?undefined:result);
         } catch (failure) {
             error=hasError?new SuppressedError(failure,error):failure;
             hasError=true;

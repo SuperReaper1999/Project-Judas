@@ -7,7 +7,8 @@ import {SourceMap} from 'node:module';
 import {optionalPrivate} from './native_classes.mjs';
 
 const sources=new WeakMap();
-const resumes=new WeakSet(),loweredGenerators=new WeakSet();
+const resumes=new WeakSet(),loweredGenerators=new WeakSet(),asyncGenerators=new WeakSet();
+export const asyncGeneratorFunction=node=>asyncGenerators.has(node);
 export const generatorFunction=node=>!!node.asteriskToken||loweredGenerators.has(node);
 export const resumeBlock=node=>resumes.has(node);
 export function sourcePosition(file,pos) {
@@ -22,7 +23,7 @@ export function suspendable(ts,node,check,instance=false,reserved=[]) {
     const loc=sourcePosition(parent,start);
     const asynchronous=!!node.modifiers?.some(m=>m.kind===ts.SyntaxKind.AsyncKeyword);
     const expression=!ts.isBlock(body);
-    const line=(asynchronous?'export async function':'export function*')+' __body__() '+
+    const line='export '+(asynchronous?'async ':'')+'function'+(node.asteriskToken?'*':'')+' __body__() '+
         (expression?'{return (':'');
     // Parse the original signature normally. This keeps arity, internal
     // function names, captures, defaults and destructuring in the usual path.
@@ -192,7 +193,7 @@ export function suspendable(ts,node,check,instance=false,reserved=[]) {
         return {line:loc.line+entry.originalLine,character:Math.max(0,entry.originalColumn+
             (entry.originalLine?0:loc.character-line.length))};
     });
-    const supported=['__awaiter','__generator','__values','__read','__spreadArray','__rest','__assign',
+    const supported=['__asyncGenerator','__asyncDelegator','__await','__asyncValues','__awaiter','__generator','__values','__read','__spreadArray','__rest','__assign',
         '__addDisposableResource','__disposeResources'];
     const helpers=new Map();
     let block;
@@ -219,6 +220,12 @@ export function suspendable(ts,node,check,instance=false,reserved=[]) {
             let owner=n.parent;
             while (owner&&!ts.isFunctionLike(owner)) owner=owner.parent;
             if (owner) loweredGenerators.add(owner);
+        }
+        if (ts.isCallExpression(n)&&ts.isIdentifier(n.expression)&&
+            helpers.get(n.expression.text)==='generator.asyncGenerator') {
+            let owner=n.parent;
+            while (owner&&!ts.isFunctionLike(owner)) owner=owner.parent;
+            if (owner) asyncGenerators.add(owner);
         }
         ts.forEachChild(n,visit);
     }

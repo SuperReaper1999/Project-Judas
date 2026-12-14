@@ -159,8 +159,9 @@ void installGeneratorFunction(Context &c,const V &fn) {
     // The two intrinsic prototypes are shared across the context. Every
     // declaration gets a distinct object between instances and the
     // shared iteration methods, even for generator methods on a class.
-    auto &proto=c.builtin("generator.generator").ptr->backing;
-    auto ctor=c.builtin("GeneratorFunction");
+    const bool async=fn.ptr->flavor==Flavor::AsyncGenerator;
+    auto &proto=c.builtin(async?"generator.asyncGenerator":"generator.generator").ptr->backing;
+    auto ctor=c.builtin(async?"AsyncGeneratorFunction":"GeneratorFunction");
     if (!proto.ptr) {
         auto family=c.make();
         family.ptr->prototype=c.functionProto;
@@ -168,19 +169,24 @@ void installGeneratorFunction(Context &c,const V &fn) {
         ctor.ptr->constructor=true;
         ctor.ptr->store("prototype",family,false);
         ctor.ptr->own("prototype")->configurable=ctor.ptr->own("prototype")->writable=false;
-        proto=c.make();
-        proto.ptr->prototype=c.get({c.globalValue("Iterator"),V("prototype")});
-        for (auto key:{"next","return","throw"})
-            proto.ptr->store(key,c.builtin(std::string("generator.")+key),false);
+        if (async) {
+            auto stream=c.get({c.standard,V("AsyncSequence")});
+            proto=c.get({stream,V("prototype")});
+        } else {
+            proto=c.make();
+            proto.ptr->prototype=c.get({c.globalValue("Iterator"),V("prototype")});
+            for (auto key:{"next","return","throw"})
+                proto.ptr->store(key,c.builtin(std::string("generator.")+key),false);
+        }
         auto readonly=[](const V &target,const std::string &key,const V &value) {
             target.ptr->store(key,value,false);
             target.ptr->own(key)->writable=false;
         };
         readonly(proto,"constructor",family);
-        readonly(proto,c.tagKey,V("Generator"));
+        readonly(proto,c.tagKey,V(async?"AsyncGenerator":"Generator"));
         readonly(family,"constructor",ctor);
         readonly(family,"prototype",proto);
-        readonly(family,c.tagKey,V("GeneratorFunction"));
+        readonly(family,c.tagKey,V(async?"AsyncGeneratorFunction":"GeneratorFunction"));
     }
     fn.ptr->prototype=ctor.ptr->own("prototype")->value;
     auto own=c.make();
@@ -208,7 +214,19 @@ V generatorMethod(Context &c,const std::string &name,const V &self,const List &a
         if (self.ptr->items[Throwing].truth()) throw Fault{self.ptr->items[Input]};
         return self.ptr->items[Input];
     }
-    if (name=="generator.awaiter"||name=="generator.addDisposableResource"||name=="generator.disposeResources")
+    if (name=="generator.asyncGenerator") {
+        const auto *fn=c.depth>=2?c.calling[c.depth-2]:nullptr;
+        if (!fn||!fn->ptr||fn->ptr->flavor!=Flavor::AsyncGenerator)
+            throw Limit("missing async generator function");
+        auto proto=fn->ptr->own("prototype")->value;
+        auto stream=c.invoke(c.get({c.standard,V("asyncGenerator")}),{},args);
+        if (proto.ptr) stream.ptr->prototype=proto;
+        return stream;
+    }
+    if (name=="generator.await")
+        return c.invoke(c.get({c.standard,V("suspendValue")}),{},args);
+    if (name=="generator.asyncDelegator"||name=="generator.asyncValues"||name=="generator.awaiter"||
+        name=="generator.addDisposableResource"||name=="generator.disposeResources")
         return c.invoke(c.get({c.standard,V(name.substr(10))}),{},args);
     if (name=="generator.values") {
         auto it=c.iterator(first);

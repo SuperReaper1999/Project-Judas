@@ -27,7 +27,7 @@ using Code = Value (*)(Context &, const Value &, const Value &, const List &);
 enum class Tag { Undefined, Null, Boolean, Number, String, Integer, Symbol, Object, PrivateName, SuperKey, Exception, Optional, Uninitialized, Hole };
 enum class Hint { Default, String, Number };
 enum class Kind { Plain, Box, Date, Array, Function, Scope, Map, Set, WeakMap, WeakSet, WeakRef, Typed, Buffer, DataView, Iterator, Generator, RegExp, Arguments, RawJSON, Proxy, Promise };
-enum class Flavor { Internal, Normal, Method, Class, Bound, Generator, Async, Binding, Closure };
+enum class Flavor { Internal, Normal, Method, Class, Bound, Generator, Async, Binding, Closure, AsyncGenerator };
 enum class Element { I8, U8, Clamped, I16, U16, I32, U32, Half, Float, Double, I64, U64 };
 std::string joinSurrogates(std::string text);
 struct Value {

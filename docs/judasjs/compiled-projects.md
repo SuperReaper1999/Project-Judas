@@ -313,7 +313,9 @@ each item before advancing. Put a block around a resource declared in a
 `switch` case. Use `DisposableStack` for a dynamic set of resources or to
 transfer ownership with `move()`. Cleanup is in reverse order. A failure
 during cleanup is combined with a pending failure in a `SuppressedError`.
-`await using` requires asynchronous execution and is rejected.
+Inside an async helper, `await using item = open()` waits for
+`item[Symbol.asyncDispose]()` at scope exit. It also accepts a synchronous
+`Symbol.dispose` method. The callback that starts the helper remains synchronous.
 
 Errors support subclassing, an optional cause, `AggregateError`,
 `SuppressedError` and `DOMException`. `Error.isError` distinguishes an actual
@@ -534,8 +536,27 @@ The bundled reference calls an iterator's `return` even on exhaustion.
 `AsyncDisposableStack` runs cleanup in reverse order. Call
 `await stack.disposeAsync()` from an async helper.
 
-Async generators, `for await...of`, `await using`, top-level await and
-dynamic code evaluation remain unsupported.
+An `async function*` produces a stream of promises for iterator results.
+Its `next()`, `throw()` and `return()` requests run in order. A helper can
+consume either iterator protocol with `for await...of`. Leaving early
+waits for the iterator's `return()`, including a generator's `finally`.
+For example, a producer can yield a value that a later fixed update supplies.
+
+```js
+async function* scores(ticket) {
+    yield await ticket;
+}
+
+async function showFirst(ticket) {
+    for await (const value of scores(ticket)) {
+        console.log('First score ' + value);
+        break;
+    }
+}
+```
+
+Keep the stream in a temporary field. Saving a suspended activation is
+unsupported. Top-level await and dynamic code evaluation remain unsupported.
 Regular expressions, numeric conversions and built-in methods
 have limited coverage. A dynamically selected method or
 value type can still fail at runtime or give a different result. Keep a
@@ -629,7 +650,9 @@ checkpoint; this loop cannot validate their behaviour or links.
 
 The differential harness drains queued work before each example's result
 is serialized. The exported player also checks constructor jobs, a promise
-settled on a later tick and clean scene reload. Use `--module jobs --module async`
+settled on a later tick and clean scene reload. The player also runs an async generator across a fixed tick and checks
+the order of early close and async disposal after reload. Use
+`--module jobs --module async --module async_iteration --module async_generators`
 with `prove_language.py` for the focused subset. Run `prove_job_faults.py`
 with the same four positional arguments to check a throwing job, a recursive
 queue and an invalid callback return. The harness expects one named fault
