@@ -10,7 +10,7 @@ from player_trace import require, run_trace
 from prove_authored import make_fixture
 
 PROBE = """import Surface from './motor.js';
-import {console, Entity, profiler, ui, UIDocument} from 'judas';
+import {console, Entity, profiler, ui, UIDocument, signals, physics} from 'judas';
 
 class Score {
     static units = 'm';
@@ -77,6 +77,22 @@ export default class {
             return owner.valid;
         });
         capture('embedded NUL', () => new Entity('13'+String.fromCharCode(0)+'7').valid);
+        const position = {x:12,y:8,z:6};
+        const query = pose => Array.isArray(physics.overlapShape({kind:'sphere',radius:1},pose).hits);
+        capture('pose', () => query({position}));
+        capture('pose ownKeys', () => query(new Proxy({position}, {
+            ownKeys(){throw new RangeError('bad keys');}
+        })));
+        capture('pose descriptor', () => query(new Proxy({position}, {
+            getOwnPropertyDescriptor(){throw new RangeError('bad descriptor');}
+        })));
+        capture('pose after failure', () => query(new Proxy({position}, {})));
+        const emit = payload => signals.emit('yard.contact',payload).recipients;
+        capture('contact', () => emit({point:position,v:position,closing:5,normalImpulse:200}));
+        capture('dense', () => emit([1,2,3]));
+        capture('sparse', () => emit([1,,3]));
+        capture('symbol key', () => emit({[Symbol('private')]:1}));
+        capture('accessor', () => emit({get point(){conversions.push('unexpected read');return 1;}}));
         capture('after failure', () => counter(4));
         const fields = [Meter.units, meter.initial, meter.twice(), ++this.state.calls];
         console.log('SURFACE ' + JSON.stringify({names:test.state.surface,errors,fields,conversions}));
@@ -125,7 +141,10 @@ def run(build, launcher, scratch, evidence):
             ["bigint", "TypeError"], ["lookup", "string"], ["document", True],
             "string first", "string next", ["fallback", True], "inside", ["nested", True],
             ["uint", "number"], ["handle", True], ["id", "string"], ["entity", True],
-            ["embedded NUL", False], ["after failure", True],
+            ["embedded NUL", False], ["pose", True], ["pose ownKeys", "TypeError"],
+            ["pose descriptor", "TypeError"], ["pose after failure", True],
+            ["contact", 0], ["dense", 0], ["sparse", "TypeError"],
+            ["symbol key", "TypeError"], ["accessor", "TypeError"], ["after failure", True],
         ]
         require(native["conversions"] == expected, "binding conversion order, results or errors changed")
         left, right = map(lambda v: set(v["names"]), observations)

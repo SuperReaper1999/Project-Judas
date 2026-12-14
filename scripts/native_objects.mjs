@@ -220,9 +220,10 @@ function emitModule(record,prefix) {
             if (key==='undefined') return 'V{}';
             if (key==='NaN') return 'V(std::numeric_limits<double>::quiet_NaN())';
             if (key==='Infinity') return 'V(std::numeric_limits<double>::infinity())';
+            check(n,key!=='eval','eval is unsupported in native scripts; use a statically imported function');
             if (key==='Function')
                 check(n,ts.isPropertyAccessExpression(n.parent)&&n.parent.name.text==='prototype',
-                    'dynamic code generation is unsupported');
+                    'dynamic code generation is unsupported; replace Function with a declared function');
             if (key==='globalThis') {
                 if (record.path!=='judas') {
                     const member=n.parent;
@@ -474,7 +475,13 @@ function emitModule(record,prefix) {
         function expr(n) {
             check(n,!!n,'expected expression');
             if (ts.isAwaitExpression(n))
-                check(n,asynchronous&&opts.validateGenerator,'await requires an async function');
+                check(n,asynchronous&&opts.validateGenerator,top?
+                    'top-level await is unsupported; move await into an async helper':
+                    'await requires an async function');
+            if (n.kind===K.ImportKeyword)
+                check(n,false,'dynamic import() is unsupported; use a static import at module scope');
+            if (ts.isMetaProperty(n)&&n.keywordToken===K.ImportKeyword)
+                check(n,false,'import.meta is unsupported in native scripts; use project-relative asset paths');
             if ((ts.isYieldExpression(n)||ts.isAwaitExpression(n))&&opts.validateGenerator)
                 return n.expression?expr(n.expression):'V{}';
             if (ts.isBigIntLiteral(n)) {

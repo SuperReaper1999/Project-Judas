@@ -69,7 +69,16 @@ int JS_GetOwnPropertyNames(Context *c, JSPropertyEnum **items,uint32_t *n,const 
     *items=nullptr;
     *n=0;
     if (!v.ptr) return -1;
-    auto keys=c->keys(v,(flags&JS_GPN_ENUM_ONLY)!=0,(flags&JS_GPN_SYMBOL_MASK)!=0);
+    // ownKeys and descriptor traps can execute script. Report script faults
+    // through the binding exception channel so callers can validate options
+    // or propagate the original error. Leave resource limits fatal.
+    std::vector<std::string> keys;
+    try {
+        keys=c->keys(v,(flags&JS_GPN_ENUM_ONLY)!=0,(flags&JS_GPN_SYMBOL_MASK)!=0);
+    } catch (const Fault &fault) {
+        c->error=c->caught(fault);
+        return -1;
+    }
     if (!(flags&JS_GPN_STRING_MASK)) keys.erase(std::remove_if(keys.begin(),keys.end(),
         [](const auto &k){return !JudasCompiled::symbolKey(k);}),keys.end());
     if (keys.empty()) return 0;

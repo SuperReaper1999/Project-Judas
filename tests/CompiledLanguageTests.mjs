@@ -119,7 +119,7 @@ try {
     diagnostic('class Bad { #x; run(){return #x;} }',/private names require a receiver|unexpected/i);
     diagnostic('export function* bad(){const n=0;yield n;n=3;}',/assignment to constant n/);
     diagnostic('export function* invalid(){yield missingName;}',/unknown binding missingName/);
-    diagnostic('export const pending = await Promise.resolve(1);',/await requires an async function/);
+    diagnostic('export const pending = await Promise.resolve(1);',/top-level await is unsupported.*async helper/);
     diagnostic('export async function* invalid(){yield missingName;}',/unknown binding missingName/);
     diagnostic('export async function invalid(){for await (const n of []) n=2;}',/assignment to constant n/);
     diagnostic('export async function invalid(){await using a=null;a=null;}',/assignment to constant a/);
@@ -143,7 +143,10 @@ try {
     diagnostic('export function bad() { break; }',/no enclosing target/);
     diagnostic('export function bad() { start: { continue start; } }',/must name a loop/);
     diagnostic('export function bad() { const [a,...b,c] = []; }',/rest must be last/);
-    diagnostic("export function bad() { eval('1'); }",/unknown binding eval/);
+    diagnostic("export function bad() { eval('1'); }",/eval is unsupported.*statically imported/);
+    diagnostic("export function bad() { return import('./other.js'); }",/dynamic import.*static import/);
+    diagnostic("export const url = import.meta.url;",/import.meta is unsupported.*asset paths/);
+    diagnostic("export const body = new Function('return 1');",/dynamic code generation.*declared function/);
     diagnostic("import {world} from 'judas'; world.noSuchMethod();",/unknown engine member/);
     diagnostic("import {world} from 'judas'; world.bind(null);",/unknown engine member world.bind/);
     diagnostic("export {loop} from './unattached.js';",/unresolved or ambiguous export loop/);
