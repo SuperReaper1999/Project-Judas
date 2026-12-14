@@ -1185,6 +1185,23 @@ static Register${suffix} registration${suffix};
 function bodyEndsWithReturn(body) {
     return body.statements.length && ts.isReturnStatement(body.statements.at(-1));
 }
+// Standalone validation only: exercise the same restricted numeric body
+// lowering used by native kernels, without the QuickJS bridge. This is not
+// a project exporter or a second script backend.
+if (process.argv[4] === '--wasm-i32-smoke-body') {
+    const [fn] = file.statements;
+    requireForm(!file.parseDiagnostics.length && file.statements.length === 1 &&
+        ts.isFunctionDeclaration(fn) && fn.parameters.length === 2 &&
+        /(?:^|\n)[ \t]*\/\/ @judas-native i32\s*$/.test(text.slice(fn.getFullStart(),fn.getStart(file))),
+        'expected one annotated i32 function with two buffers');
+    function hasLoop(node) {
+        return ts.isForStatement(node) || ts.isForOfStatement(node) || ts.isForInStatement(node) ||
+            ts.isWhileStatement(node) || ts.isDoStatement(node) || ts.forEachChild(node,hasLoop);
+    }
+    requireForm(!hasLoop(fn),'loop budget exceptions are outside the freestanding smoke profile');
+    fs.writeFileSync(output,compile(fn,false,'buffers')+'\n');
+    process.exit(0);
+}
 const entries = [];
 for (const kind of ['i32', 'f64']) {
     const marked = file.statements.filter(s => ts.isFunctionDeclaration(s) &&
