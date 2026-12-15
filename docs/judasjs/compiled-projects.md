@@ -1274,23 +1274,29 @@ python3 tools/workspace_storage.py run -- python3 -Bu "$tests/prove_carnage.py" 
 ```
 
 The [450-frame drive](../../tests/CarnageDrive.txt) selects the vehicle in
-the garage. Both players must agree on the uninterrupted drive, then save
-while moving at frame 165. To repeat closer to impact, append
-`--checkpoint 190` and select a new evidence directory. The second route
-adds a frame-190 capture to the seven reference views. Both routes
-compare verified payloads separately
-from timestamped slot files. It starts four new processes, first with
-each player's own save, then with the other player's. It checks the copied
-bytes before and after use. The initial seven moving bodies are matched by
-entity ID because the saved scene enumerates them differently. Newly
-released bodies must still appear in order.
+the garage. Both players must agree on the uninterrupted drive. The default
+cut is frame 165. Select a fresh evidence directory for each repeat with
+`--checkpoint 190`, `--checkpoint 235` or `--checkpoint 337`. The first two
+cuts precede the collapse. Frame 235 catches both falling debris and the
+transient particle burst. Frame 337 catches debris after the burst clears.
+
+The check compares verified payloads separately from timestamped slot files.
+It starts four new processes, first with each player's own save, then with
+the other player's. It checks the copied bytes before and after use. Each
+checkpoint maps the original seven moving bodies by entity ID. A save after
+the collapse must also contain the four active pool bodies and all 15
+released parts in the controller's recorded order. The input that caused
+the collapse runs once, on the appropriate side of the checkpoint.
 
 Read `summary.json` even on failure. `boundary` records the restored pose,
 camera and velocities before the next input. `gameplay` requires matching
-restarts, advances beyond the coasting controls and the same 15 ordered
-releases at frame 210. `exactContinuation` additionally checks all 285
-or 260 overlapping samples, timed script messages and six screenshots against the
-uninterrupted drive. The command exits unsuccessfully if any check fails.
+restarts, advances beyond the coasting controls and the expected release
+sequence. `exactSimulation` compares every overlapping sample and timed
+script message against uninterrupted play. `exactContinuation` additionally
+requires every remaining screenshot to match. The command exits unsuccessfully
+if any check fails. Frame 235 is a diagnostic where a mismatch is expected
+while the original particle burst is still visible. The report includes live
+and resumed particle counts without exempting those images from comparison.
 The focused CI job runs the [asset-free controls](../../projects/native_delivery/Tests/test_carnage_checkpoint.py)
 for route splitting, slot integrity, event timing and detection of late
 drift. The full drive requires the private project.
@@ -1310,6 +1316,8 @@ vehicle had travelled 4.282 m farther than either coasting control.
 The first collapse released the same objects on schedule. Compared with
 uninterrupted play, motion diverged on the next step after loading.
 The [contact and ordering controls](../CARNAGE_PERFORMANCE.md#checkpoint-continuation-controls)
-isolate this second difference. Neither the game copy nor the physics
-experiments are part of the regular export. The changed project rejected
-the original slots on content identity. Existing-slot migration remains open.
+isolate this second difference. Carnage `d8c552a` now captures durable
+workshop state and rebinds handles, and the engine saves
+[contact history](../PERSISTENCE.md). The changed project still rejects
+older workshop content identities. Backward compatibility of the physics
+record applies within the same game content.

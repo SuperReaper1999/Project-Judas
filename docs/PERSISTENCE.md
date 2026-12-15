@@ -89,10 +89,27 @@ are not rollback transactions. A restore callback fault uses normal script error
 isolation. Constructors must likewise avoid unconditional new-game side effects.
 The saved simulation clock resumes; offline wall time is not catch-up physics.
 
-Contact-pair history preserves Stay/Exit semantics instead of replaying Enter on
-already touching objects. Broadphase, constraint warm starts and numerical caches
-rebuild. This promises validated immediate state and bounded continuation, not
-bit-identical indefinite future physics.
+Contact-pair history preserves Stay/Exit for already touching objects. The
+embedded scene retains the live order of durable physical bodies so that
+reconstruction preserves solver pair order. The `contacts` participant can
+also carry the producing interval and the final support and friction impulses
+for each eligible point. The solver matches them against fresh narrowphase
+contacts on the next step. These impulses never synthesize callbacks or
+controller observations.
+
+| Contacts version | Saved data |
+|---|---|
+| 1 | Touch pairs |
+| 2 | Touch pairs and completed observations for joint continuation |
+| 3 | Version 1 plus solver history |
+| 4 | Version 2 plus solver history |
+
+Versions 1 and 2 remain readable and start with cold contact impulses. New
+saves use those formats when no eligible rows exist. The extension checks
+stable entity IDs, physical context, primitive pairs, timing and finite
+impulses before publication. Generated terrain, excluded entities and stale
+rows do not supply seeds. Broadphase structures rebuild. Exact continuation
+on a measured route does not guarantee identical future motion in every scene.
 
 ## Policy, limits and compatibility
 

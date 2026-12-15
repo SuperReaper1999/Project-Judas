@@ -1665,3 +1665,77 @@ The extension exists only in private test executables. Shipping it would
 require a versioned participant, compatibility with existing saves and
 coverage of changed topology, transient bodies and unsupported contacts.
 The original workshop still needs its own load-aware lifecycle.
+
+### Versioned contact history and post-collapse restarts
+
+Carnage `d8c552a` saves workshop state on demand. First, the game change
+alone ran on clean Judas `c0929273`. New native and QuickJS exports then
+used `9aab77c0` with the contact-history change (local build fingerprint
+`b151d36930222dbe8fc2d63f97d8ffa6863b9e31447d1f5e19e2fb3f3a8326c4`).
+The regular [checkpoint run](judasjs/compiled-projects.md#carnage-checkpoint-and-save-exchange)
+used the private Vulkan launcher at 1920×1080. Each checkpoint used two
+fresh writers, four fresh readers and two separate coasting controls.
+The active readers tested each runtime's own save and both exchanges.
+
+| Frame | Bodies | Game fix alone, final error | With history, identical samples per reader | Matching images per reader | Powered lead over coasting |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 165 | 7 | 1.930 m | 285/285 | 6/6 | 4.282 m |
+| 190 | 7 | 1.979 m | 260/260 | 6/6 | 0.953 m |
+| 235 | 26 | 1.971 m | 215/215 | 2/3 | 3.543 m |
+| 337 | 26 | unmeasured | 113/113 | 2/2 | 1.836 m |
+
+The uninterrupted players agreed on all 450 telemetry samples, 29 messages,
+seven original views and the 15 releases at frame 210. Save payloads matched
+between runtimes at each cut. All 16 resumed runs with new saves matched
+the uninterrupted camera, reported positions and velocities, timed messages
+and body counts. No release repeated after loading the debris. The powered
+lead is measured along the drive axis at frame 209 for the first two cuts
+and 40 ticks after the later cuts.
+
+**The strict frame 235 visual comparison fails.** At frame 259 the
+uninterrupted player reported 375 particles while the loaded player reported
+zero. This agrees with the [transient particle policy](PERSISTENCE.md).
+The next two images matched. The last particles cleared at frame 336.
+At 337 the active pool and released parts were still present and five
+debris bodies exceeded 0.03 m/s. This later checkpoint passes the full gate.
+
+The extension cost 4,378 bytes per approach save and 11,918 bytes at
+frame 235. The new players also loaded the six unmodified version 1 contact
+records written with the same game content on `c0929273`. Their samples,
+events and images matched the original cold restarts, including their
+previous divergence from uninterrupted motion. These checks do not
+migrate older workshop scripts or certify other scenes and platforms.
+
+Four alternating native/QuickJS pairs ran the same complete drive without
+captures. The test used a Ryzen 5 5600, GTX 970, driver 580.196.07, Linux
+Vulkan, 1920×1080 drawable, interval 0, three shadow cascades, the storage
+monitor and a fixed 60 Hz simulation. There was no clipping, frame cap or
+discarded simulation time. The runs matched work counts and gameplay.
+Frame 210 presented 1,866 visible objects, 272 draws, 4,203,794 triangles
+and 485 particles. These are whole-frame presentation intervals in ms for
+frames 120–449, pooled across 1,320 samples per player.
+
+| Player | p50 | p95 | p99 | Maximum | Above 16.67 ms | Above 8.33 ms | Peak RSS (KiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Native | 10.945 | 11.835 | 12.244 | 13.465 | 0 | 1,319 | 1,196,108 |
+| QuickJS | 10.937 | 11.785 | 12.300 | 13.352 | 0 | 1,317 | 1,195,408 |
+
+Release frames measured 11.895, 11.737, 11.860 and 11.813 ms native,
+12.898, 12.545, 12.242 and 13.352 ms QuickJS. The slowest native sequence
+at 421–423 measured 10.683, 13.465 and 7.947 ms. The slowest QuickJS
+sequence at 209–211 measured 10.911, 13.352 and 7.962 ms. The separate
+garage scene load at frame 23 took 2,990–3,056 ms. Save waits, screenshots
+and editor overhead are outside these timings. This drive met the measured
+60 FPS budget and missed 120 FPS. The small aggregate differences do not
+establish a general performance lead.
+
+SHA-256 inputs for the local build above
+
+| Item | Digest |
+| --- | --- |
+| Native player | `66b9b6035584fb2f81ec4af368e72b7bf7a430b3bebee8959d6e5e55054eb3ae` |
+| QuickJS player | `4b0a6c1b2a2b9ab27539c39ebdcfd122a9de8d9dc28b87e42b45b98fe2ca5a86` |
+| Project | `490294615c2415856472c9927ebf6b7c78e27ac57966ed220bc06c820aa758ce` |
+| Workshop | `f6bd4fc9df17d937f91af6b5dc6f0720d3b9acb38eda8e30b4c9b8bddecbace0` |
+| Launcher | `327278eca606e0eacacf981750cdc2074873b52cafd70f561c31fee9b405a0cb` |
+| Timed route | `f75340e181702b113d64833b301a951e050ce01967372f985256ee56db7d14c9` |

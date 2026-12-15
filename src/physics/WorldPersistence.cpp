@@ -177,6 +177,110 @@ void PhysicsWorld::PersistTouches(SaveArchive &a,
     }
 }
 
+bool PhysicsWorld::PersistContactHistory(
+    SaveArchive &a, const std::function<uint64_t(BodyHandle)> &identity,
+    const std::function<BodyHandle(uint64_t)> &resolve,
+    const std::function<bool(BodyHandle)> &include) {
+    auto &w = *m_impl;
+    // Touch events carry total impact loads. The solver instead needs its
+    // final substep support and friction, including zero-load manifold points.
+    std::vector<CachedContact> rows;
+    float dt = w.contactWarmDt;
+    if (!a.reading) {
+        for (const auto &c : w.contactCache) {
+            auto ha = w.MakeHandle(c.key.slotA), hb = w.MakeHandle(c.key.slotB);
+            auto *x = w.Get(ha), *y = w.Get(hb);
+            if (!x || !y || x->generation != c.key.generationA || y->generation != c.key.generationB ||
+                x->contactObservationRevision != c.observationRevisionA ||
+                y->contactObservationRevision != c.observationRevisionB ||
+                !x->enabled || !y->enabled || x->sensor || y->sensor || x->queryOnly || y->queryOnly ||
+                !w.CanCollide(c.key.slotA, c.key.slotB) || (include && (!include(ha) || !include(hb))))
+                continue;
+            rows.push_back(c);
+        }
+        if (rows.empty()) return false;
+    }
+    uint32_t count = uint32_t(rows.size());
+    a(dt, count);
+    a.Require(dt > 0 && dt <= .1f && count > 0 && count <= 65536, "invalid contact history header");
+    if (a.reading) {
+        a.Require(w.contactCache.empty(), "contact history requires a fresh world");
+        rows.resize(count);
+    }
+
+    // Encode each participating physical context once, at first reference.
+    // Use stable entity IDs throughout. Neither a recycled slot nor a changed
+    // material/shape/pose may inherit an old impulse.
+    std::set<uint64_t> checked;
+    auto context = [&](uint64_t id, const auto &body) {
+        if (!checked.insert(id).second) return;
+        a.Require(checked.size() <= 8192, "contact history body limit");
+        if (a.reading) {
+            std::string saved;
+            a(saved);
+            SaveArchive comparison(std::move(saved));
+            w.ContinuationBodyContext(body, &comparison);
+            comparison.Finish();
+        } else {
+            auto bytes = w.ContinuationBodyContext(body);
+            a(bytes);
+        }
+    };
+    for (auto &c : rows) {
+        uint64_t first = 0, second = 0;
+        if (!a.reading) {
+            first = identity(w.MakeHandle(c.key.slotA));
+            second = identity(w.MakeHandle(c.key.slotB));
+        }
+        a(first, second, c.key.partA, c.key.partB, c.localAnchorA, c.normal, c.normalImpulse,
+          c.tangentImpulse, c.separation);
+        a.Require(first && second && first != second && c.normalImpulse >= 0 &&
+                      std::abs(glm::dot(c.normal, c.normal) - 1) < .01f,
+                  "invalid contact history row");
+        auto ha = resolve(first), hb = resolve(second);
+        auto *x = w.Get(ha), *y = w.Get(hb);
+        auto sa = ha.id & Impl::kSlotMask, sb = hb.id & Impl::kSlotMask;
+        a.Require(x && y && sa != sb && x->enabled && y->enabled && !x->sensor && !y->sensor &&
+                      !x->queryOnly && !y->queryOnly && w.CanCollide(sa, sb) &&
+                      c.key.partA >= 0 && c.key.partA < PrimitiveCount(x->shape) &&
+                      c.key.partB >= 0 && c.key.partB < PrimitiveCount(y->shape),
+                  "contact history body or primitive unavailable");
+        a.Require(a.reading || (sa == c.key.slotA && sb == c.key.slotB),
+                  "ambiguous contact history owner");
+        context(first, *x);
+        context(second, *y);
+        if (!a.reading) continue;
+        if (sa > sb) {
+            // The key is always ordered by current slot. Keep the same
+            // physical point and reverse the impulse on a reversed pair.
+            const auto point = glm::dvec3(x->rigidBody.position) +
+                               glm::mat3_cast(glm::dquat(x->rigidBody.orientation)) * c.localAnchorA;
+            c.localAnchorA = glm::transpose(glm::mat3_cast(glm::dquat(y->rigidBody.orientation))) *
+                             (point - glm::dvec3(y->rigidBody.position));
+            std::swap(x, y);
+            std::swap(sa, sb);
+            std::swap(c.key.partA, c.key.partB);
+            c.normal = -c.normal;
+            c.tangentImpulse = -c.tangentImpulse;
+        }
+        c.key.slotA = sa;
+        c.key.slotB = sb;
+        c.key.generationA = x->generation;
+        c.key.generationB = y->generation;
+        c.observationRevisionA = x->contactObservationRevision;
+        c.observationRevisionB = y->contactObservationRevision;
+    }
+    if (a.reading) {
+        a.Finish();
+        // Point order within a manifold breaks ties in nearest-anchor lookup.
+        std::stable_sort(rows.begin(), rows.end(),
+                         [](const auto &x, const auto &y) { return x.key < y.key; });
+        w.contactWarmDt = dt;
+        w.contactCache = std::move(rows);
+    }
+    return true;
+}
+
 void PhysicsWorld::PersistBodyForces(SaveArchive &archive, BodyHandle handle) {
     auto *body = m_impl->Get(handle);
     archive.Require(body != nullptr, "saved force body unavailable");

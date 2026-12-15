@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from prove_carnage import (CHECKPOINTS, INSPECT, RELEASE, SCENE, SLOT, checkpoint, continuation_messages,
-                           evaluate, observe, releases, routes, service, timeline)
+                           evaluate, observe, particles, releases, routes, service, timeline)
 
 CUT = 165
 
@@ -23,11 +23,14 @@ def string(value):
     return number(len(data)) + data
 
 
-def envelope(ids, version=2, name=SLOT):
+def envelope(ids, version=2, name=SLOT, state=None):
     scene = "JudasScene 3\n" + "".join(
         f'object {i} "Sample"\n  body dynamic box\nend\n' for i in ids)
     scene += 'object 100 "Floor"\n  body static box\nend\n'
-    payload = number(1) + string("entities") + number(2) + string(string(scene))
+    payload = number(1 + (state is not None)) + string("entities") + number(2) + string(string(scene))
+    if state is not None:
+        scripts = number(1) + struct.pack("<QQ", 1000, 1) + string(json.dumps(state))
+        payload += string("scripts") + number(1) + string(scripts)
     header = (number(version) + string("project") + string(SCENE) + string("content") +
               string(name) + string("{}") + struct.pack("<Q", 10) + number(1) +
               string(hashlib.sha256(payload).hexdigest()) + string("build"))
@@ -88,6 +91,53 @@ class CarnageCheckpoint(unittest.TestCase):
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn(b"checksum mismatch", bad.stderr)
 
+    def test_post_collapse_applies_action_only_before_the_save(self):
+        with TemporaryDirectory() as tmp:
+            direct, write, resume, coast = [p.read_text().splitlines() for p in routes(Path(tmp), 235)]
+        self.assertEqual(direct.count("SCREENSHOT 235 @OUTPUT@/235.png"), 1)
+        self.assertIn("ACTION shot 1 210 218", write)
+        self.assertIn("AXIS vehicle_throttle 1 100 236", write)
+        self.assertIn("AXIS vehicle_throttle 1 1 185", resume)
+        self.assertFalse(any(s.startswith("ACTION ") for s in resume + coast))
+        self.assertIn("FRAMES 215", resume)
+        self.assertEqual([s for s in resume if s.startswith("SCREENSHOT ")], [
+            "SCREENSHOT 24 @OUTPUT@/259.png", "SCREENSHOT 115 @OUTPUT@/350.png",
+            "SCREENSHOT 205 @OUTPUT@/440.png"])
+        self.assertIn("FRAMES 46", coast)
+
+    def test_post_collapse_requires_distinct_debris_and_the_saved_release_order(self):
+        authored = [str(i) for i in range(1, 8)]
+        debris = ["7601", "7602", "7603", "7606"]
+        released = ["8256", "8255"]
+        ids = authored + debris[::-1] + released[::-1]
+        state = {"rubbleTime": 2, "loose": [{"id": int(i), "removed": False} for i in released]}
+        with TemporaryDirectory() as tmp:
+            slot = Path(tmp) / "probe.save"
+            slot.write_bytes(envelope(ids, state=state))
+            info = checkpoint(slot, authored, released)
+            self.assertEqual([ids[i] for i in info["order"]], authored + debris + released)
+            with self.assertRaisesRegex(RuntimeError, "live collapse"):
+                checkpoint(slot, authored, released[::-1])
+            slot.write_bytes(envelope(ids[0:7] + ids[8:], state=state))
+            with self.assertRaisesRegex(RuntimeError, "unexpected saved bodies"):
+                checkpoint(slot, authored, released)
+
+    def test_after_burst_checkpoint_preserves_all_views_and_particle_diagnostic(self):
+        with TemporaryDirectory() as tmp:
+            direct, write, resume, coast = [p.read_text().splitlines() for p in routes(Path(tmp), 337)]
+            trace = Path(tmp) / "run.trace"
+            trace.write_text("[HarnessPresent] frame=1 particles=377 capture=0\n"
+                             "[HarnessPresent] frame=24 particles=375 capture=1\n")
+            self.assertEqual(particles(trace, 235), {"259.png": 375})
+        self.assertEqual([int(s.split()[1]) for s in direct if s.startswith("SCREENSHOT ")],
+                         [165, 209, 210, 235, 259, 337, 350, 440])
+        self.assertIn("ACTION shot 1 210 218", write)
+        self.assertIn("AXIS vehicle_throttle 1 1 83", resume)
+        self.assertFalse(any(s.startswith("ACTION ") for s in resume + coast))
+        self.assertIn("FRAMES 113", resume)
+        self.assertIn("SCREENSHOT 13 @OUTPUT@/350.png", resume)
+        self.assertIn("SCREENSHOT 103 @OUTPUT@/440.png", resume)
+
     def test_fixed_id_mapping_keeps_motion_and_new_bodies_observable(self):
         def row(bodies, steps):
             return ",".join(["0"] * 17 + [steps, "0"] + [str(i) for i in bodies for _ in range(6)])
@@ -120,17 +170,23 @@ class CarnageCheckpoint(unittest.TestCase):
         def row(z):
             return ",".join(["0"] * 17 + ["1", "0", "0", "0", str(z)] + ["0"] * 39)
 
-        views = {str(i): "image" for i in range(6)}
-        reference = {"samples": [row(-i) for i in range(450)], "screenshots": views}
         events = [(RELEASE, "JS: RELEASE 7 Column")]
         for cut in CHECKPOINTS:
+            views = {f"{f}.png": "image" for f in (209, 210, 235, 259, 350, 440) if f > cut}
+            reference = {"samples": [row(-i) for i in range(450)], "screenshots": views}
             samples = reference["samples"][cut:]
 
-            def check(images):
-                return evaluate(samples, images, events, reference, range(7), events, cut)
+            def check(images, resumed=events if cut < RELEASE else []):
+                return evaluate(samples, images, resumed, reference, range(7), events, cut)
 
             self.assertTrue(check(views)["exact"])
-            self.assertFalse(check({**views, "2": "changed"})["exact"])
+            changed_view = check({**views, "350.png": "changed"})
+            self.assertTrue(changed_view["exactSimulation"])
+            self.assertFalse(changed_view["exact"])
+            with self.assertRaisesRegex(RuntimeError, "visual comparison"):
+                check({k: v for k, v in views.items() if k != "350.png"})
+            if cut > RELEASE:
+                self.assertFalse(check(views, [(cut + 1, events[0][1])])["releaseMatches"])
             samples[-1] = row(-448)
             result = check(views)
             self.assertTrue(result["releaseMatches"] and result["moving"] and result["bodyCountsMatch"])

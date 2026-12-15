@@ -58,6 +58,32 @@ std::string SpriteContent(RuntimeWorld& w,const std::function<bool(uint64_t)>& i
 }
 bool NeedsAnimationObservation(const RuntimeWorld::AnimationInstance& instance){return instance.asset&&std::any_of(instance.asset->clips.begin(),instance.asset->clips.end(),[](const auto& clip){return !clip.events.empty()||!clip.motion.empty();});}
 uint32_t count(SaveArchive& a,size_t size,uint32_t limit=8192){uint32_t n=uint32_t(size);a(n);a.Require(n<=limit,"participant record limit");return n;}
+
+// ScriptObjects enumerates by entity ID, but Build creates bodies in scene
+// order. Even with identical poses, changing the order of constraint pairs
+// changes the next iterative solve. Permute only the durable body entries in
+// the embedded scene. Other objects and the ID-keyed state records stay put.
+void PreserveBodyOrder(RuntimeWorld& world, const std::vector<SceneObject>& objects, Scene& scene) {
+    std::map<decltype(BodyHandle::id), size_t> source;
+    std::vector<size_t> destinations;
+    for (size_t i = 0; i < objects.size(); ++i) {
+        if (!objects[i].body) continue;
+        auto handle = world.RuntimeBody(objects[i].id);
+        if (!handle.IsValid()) continue;
+        if (!source.emplace(handle.id, i).second)
+            throw std::runtime_error("duplicate saved body identity");
+        destinations.push_back(i);
+    }
+    size_t next = 0;
+    for (auto handle : world.Physics().AliveBodies()) {
+        auto from = source.find(handle.id);
+        if (from == source.end()) continue;
+        const auto to = destinations.at(next++);
+        if (to != from->second) scene.Objects()[to] = objects[from->second];
+    }
+    if (next != destinations.size()) throw std::runtime_error("missing saved body identity");
+}
+
 const char* UnsupportedSnapshotComponent(const SceneObject& object) {
  if(object.atmosphere)return "atmosphere";
  if(object.combustible)return "combustion";
@@ -89,6 +115,7 @@ void WorldPersistence::EntitiesExtended(RuntimeWorld& w,SaveArchive& a,unsigned 
    if(!scene.InsertObject(o))throw std::runtime_error("duplicate snapshot entity");
   }
   objects=scene.Objects();
+  PreserveBodyOrder(w,objects,scene);
   for(auto id:RetiredCameraReferences(w,[&](auto id){return IncludesEntity(w,id);})) {
    SceneObject camera;camera.id=id;camera.name="Destroyed camera reference";
    camera.renderCamera=SceneRenderCameraComponent{};camera.renderCamera->enabled=false;
@@ -336,9 +363,16 @@ bool WorldPersistence::CapturePrepared(RuntimeWorld& w,std::map<std::string,Save
  // participant. Mapped articulation bodies are engine-transient but remain
  // required by their durable owner; ordinary explicitly excluded actors do not.
  const auto includeBody=[&](BodyHandle h){if(w.m_runtimeTerrain&&w.m_runtimeTerrain->OwnsGenerated(h))return false;for(const auto& [_,planet]:w.m_planets)if(planet->Owns(h))return false;return IncludesEntity(w,w.EntityIdOfBody(h));};
- SaveArchive contacts;w.Physics().PersistTouches(contacts,[&](BodyHandle h){return w.EntityIdOfBody(h);},[&](uint64_t id){return w.RuntimeBody(id);},includeBody);
- if(chunks.at("articulation").version>=4)w.Physics().PersistCompletedContactObservations(contacts,[&](BodyHandle h){return w.EntityIdOfBody(h);},[&](uint64_t id){return w.RuntimeBody(id);},includeBody);
- chunks["contacts"]={chunks.at("articulation").version>=4?2u:1u,std::move(contacts.bytes)};
+ // Contacts 1/2 carry touch pairs without/with the completed joint publication.
+ // Versions 3/4 append warm history respectively, without adding a participant.
+ SaveArchive contacts;
+ auto identity=[&](BodyHandle h){return w.EntityIdOfBody(h);};
+ auto resolve=[&](uint64_t id){return w.RuntimeBody(id);};
+ const bool joints=chunks.at("articulation").version>=4;
+ w.Physics().PersistTouches(contacts,identity,resolve,includeBody);
+ if(joints)w.Physics().PersistCompletedContactObservations(contacts,identity,resolve,includeBody);
+ const bool warm=w.Physics().PersistContactHistory(contacts,identity,resolve,includeBody);
+ chunks["contacts"]={(joints?2u:1u)+(warm?2u:0u),std::move(contacts.bytes)};
  SaveArchive sleeping;std::vector<BodyHandle> sleepBodies;
  for(auto h:w.Physics().AliveBodies())if(w.Physics().IsDynamicBody(h)&&w.EntityIdOfBody(h)&&includeBody(h))sleepBodies.push_back(h);
  auto sleepCount=count(sleeping,sleepBodies.size());for(uint32_t i=0;i<sleepCount;++i){auto id=w.EntityIdOfBody(sleepBodies[i]);sleeping(id);w.Physics().PersistSleep(sleeping,sleepBodies[i]);}
@@ -428,10 +462,14 @@ if(auto it=chunks.find("runtime-terrain");it!=chunks.end()){if(it->second.versio
  if(hasJointContinuation){SaveArchive state(deferredJointContinuation);JointContinuation(w,state);state.Finish();}
  if(auto it=chunks.find("sleep");it!=chunks.end()){if(it->second.version!=1)throw std::runtime_error("newer sleep participant");SaveArchive sleeping(it->second.data);auto n=count(sleeping,0);std::set<EntityId> seen;for(uint32_t i=0;i<n;++i){EntityId id=0;sleeping(id);auto h=w.RuntimeBody(id);sleeping.Require(w.Physics().IsDynamicBody(h)&&seen.insert(id).second,"saved sleep body unavailable/duplicate");w.Physics().PersistSleep(sleeping,h);}sleeping.Finish();}
 if(needsParticleImpacts){SaveArchive observations(particleChunk->second.data);w.PersistParticleImpacts(observations);observations.Finish();}
-for(auto name:{"scripts","contacts"}){auto it=chunks.find(name);if(it==chunks.end()||(it->second.version!=1&&!(std::string(name)=="contacts"&&it->second.version==2)))throw std::runtime_error("required participant missing/newer");SaveArchive a(it->second.data);if(std::string(name)=="contacts"){
- a.Require((hasJointContinuation&&it->second.version==2)||(!hasJointContinuation&&it->second.version==1),"required joint/contact continuation pair missing");
- w.Physics().PersistTouches(a,[&](BodyHandle h){return w.EntityIdOfBody(h);},[&](uint64_t id){return w.RuntimeBody(id);});
- if(it->second.version>=2)w.Physics().PersistCompletedContactObservations(a,[&](BodyHandle h){return w.EntityIdOfBody(h);},[&](uint64_t id){return w.RuntimeBody(id);});
+for(auto name:{"scripts","contacts"}){auto it=chunks.find(name);if(it==chunks.end()||it->second.version<1||it->second.version>(std::string(name)=="contacts"?4u:1u))throw std::runtime_error("required participant missing/newer");SaveArchive a(it->second.data);if(std::string(name)=="contacts"){
+ const auto version=it->second.version;
+ a.Require(hasJointContinuation==(version==2||version==4),"required joint/contact continuation pair missing");
+ auto identity=[&](BodyHandle h){return w.EntityIdOfBody(h);};
+ auto resolve=[&](uint64_t id){return w.RuntimeBody(id);};
+ w.Physics().PersistTouches(a,identity,resolve);
+ if(hasJointContinuation)w.Physics().PersistCompletedContactObservations(a,identity,resolve);
+ if(version>=3)w.Physics().PersistContactHistory(a,identity,resolve);
 }else {std::vector<ScriptStateRecord> scripts;std::set<std::pair<EntityId,uint32_t>> seen;auto n=count(a,0,4096);for(uint32_t i=0;i<n;++i){ScriptStateRecord r;a(r.entity,r.slot,r.json);const auto* d=w.RuntimeDefinition(r.entity);a.Require(d&&std::any_of(d->scripts.begin(),d->scripts.end(),[&](const auto& s){return s.id==r.slot&&s.enabled;})&&seen.emplace(r.entity,r.slot).second,"saved script slot unavailable/duplicate");scripts.push_back(std::move(r));}for(const auto& o:w.ScriptObjects())if(!w.IsTransientEntity(o.id))for(const auto& slot:o.scripts)if(slot.enabled)a.Require(seen.count({o.id,slot.id}),"required restored script slot missing: entity "+std::to_string(o.id)+" slot "+std::to_string(slot.id));a.Require(w.RestoreScriptState(scripts,error,true),"saved script state invalid");}a.Finish();}if(auto it=chunks.find("view-projection");it!=chunks.end()){if((it->second.version!=1&&it->second.version!=2)||!w.view)throw std::runtime_error("invalid view-projection participant");SaveArchive v(it->second.data);float nearPlane=0,farPlane=0;CameraLens lens;v(nearPlane,farPlane);if(it->second.version>=2)v(lens);v.Require(w.SetRuntimeView(w.view->pose,w.view->fov,nearPlane,farPlane,lens),"invalid saved projection");v.Finish();}return true;}catch(const std::exception& e){error=e.what();return false;}}
 void WorldPersistence::Published(RuntimeWorld& w){w.m_restoreConstruction=false;
  // Wheels restore before deformable participants create their physical carriers.

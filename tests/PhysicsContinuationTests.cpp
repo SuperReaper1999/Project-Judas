@@ -185,7 +185,69 @@ struct Contacts {
  std::string Save(){SaveArchive a;world.PersistCompletedContactObservations(a,[&](BodyHandle h){return Id(h);},[&](uint64_t id){return Resolve(id);});return a.bytes;}
  void Restore(const std::string& bytes){SaveArchive a(bytes);world.PersistCompletedContactObservations(a,[&](BodyHandle h){return Id(h);},[&](uint64_t id){return Resolve(id);});a.Finish();}
  void Match(Contacts& source){CopyMotion(source.world,source.floor,world,floor);CopyMotion(source.world,source.body,world,body);}
+ bool History(SaveArchive& a,const std::function<bool(BodyHandle)>& include={}){
+  return world.PersistContactHistory(a,[&](BodyHandle h){return Id(h);},
+                                    [&](uint64_t id){return Resolve(id);},include);
+ }
 };
+void ContactHistory() {
+    Contacts source;
+    SaveArchive empty;
+    Check(!source.History(empty) && empty.bytes.empty(), "no contact extension at boot");
+    source.world.SetLinearVelocity(source.body, {1, 0, .3f});
+    for (int i = 0; i < 4; ++i) {
+        source.world.ApplyLinearAcceleration(source.body, {0, -9.81f, 0}, dt);
+        source.world.Step(dt);
+    }
+    SaveArchive excluded, saved;
+    Check(!source.History(excluded, [&](BodyHandle h) {return h.id != source.body.id;}) &&
+              excluded.bytes.empty(), "no solver seeds from an excluded pair");
+    Check(source.History(saved), "moving frictional contacts carry warm history");
+    if (saved.bytes.empty()) return;
+    Contacts same, reverse(true), checkpoint;
+    checkpoint.Match(source);
+    same.Match(source);
+    reverse.Match(source);
+    SaveArchive a(saved.bytes), b(saved.bytes), again;
+    Check(same.History(a) && same.History(again) && again.bytes == saved.bytes,
+          "fresh handles preserve every serialized warm row and point order");
+    Check(reverse.History(b) && !reverse.world.HasRestoredCompletedContactObservations(dt),
+          "reversed slots remap history without publishing synthetic impact samples");
+    for (int i = 0; i < 10; ++i) {
+        for (auto *fixture : {&source, &same, &reverse}) {
+            fixture->world.ApplyLinearAcceleration(fixture->body, {0, -9.81f, 0}, dt);
+            fixture->world.Step(dt);
+        }
+        Check(source.world.GetTransform(source.body).position == same.world.GetTransform(same.body).position &&
+                  source.world.GetLinearVelocity(source.body) == same.world.GetLinearVelocity(same.body) &&
+                  source.world.GetAngularVelocity(source.body) == same.world.GetAngularVelocity(same.body),
+              "a warm restore follows the uninterrupted solve exactly");
+    }
+    Check(Near(source.world.GetTransform(source.body).position,
+               reverse.world.GetTransform(reverse.body).position, .001f),
+          "changing the pair orientation preserves the direction of friction");
+    for (int mutation = 0; mutation < 9; ++mutation) {
+        auto bytes = saved.bytes;
+        if (mutation == 0) Word(bytes, 0, 0);            // zero interval
+        if (mutation == 1) Word(bytes, 4, 65537);        // excessive count
+        if (mutation == 2) Word(bytes, 8, 3);            // missing body
+        if (mutation == 3) Word(bytes, 16, 1);           // self pair
+        if (mutation == 4) Word(bytes, 24, 0xffffffff);  // negative primitive
+        if (mutation == 5) Word(bytes, 68, 0xbf800000);  // negative normal load
+        if (mutation == 6) Word(bytes, 72, 0x7fc00000);  // nonfinite friction
+        if (mutation == 7) bytes.pop_back();
+        if (mutation == 8) bytes.push_back(0);
+        SaveArchive bad(bytes), check;
+        Contacts fresh;
+        fresh.Match(checkpoint);
+        Check(Throws([&] {fresh.History(bad);}) && !fresh.History(check),
+              "invalid history rejected before installing any solver seeds");
+    }
+    Contacts wrong;
+    SaveArchive moved(saved.bytes);
+    Check(Throws([&] {wrong.History(moved);}), "matching IDs cannot warm a changed physical context");
+}
+
 void CompletedPublication(){
  Contacts boot,unpublished;auto beforeStep=boot.Save();unpublished.Restore(beforeStep);
  Check(!unpublished.world.HasRestoredCompletedContactObservations(dt),"unpublished boot state is not a completed-empty observation");
@@ -285,6 +347,85 @@ void IndependentQueryPublication(){
  connected.Restore(saved);pose=connected.world.GetTransform(proxy);connected.world.ResetBody(proxy,pose.position,pose.rotation);
  Check(!connected.world.HasRestoredCompletedContactObservations(dt),"mechanically connected query proxy remains a physical invalidation");
 }
+void WorldContactHistory(bool joint) {
+    // Deliberately create the support last in ID order, first in solve order.
+    Scene scene;
+    auto box = scene.CreateObject("box").id;
+    auto extra = scene.CreateObject("unrelated").id;
+    auto floor = scene.CreateObject("support").id;
+    scene.Find(floor)->body = SceneBodyComponent{};
+    scene.Find(floor)->body->halfExtents = {4, .5f, 4};
+    scene.Find(floor)->transform.position = {0, -.5f, 0};
+    scene.Find(box)->body = SceneBodyComponent{};
+    scene.Find(box)->body->motion = SceneBodyMotion::Dynamic;
+    scene.Find(box)->body->managed = true;
+    scene.Find(box)->transform.position = {0, .5f, 0};
+    std::swap(scene.Objects()[0], scene.Objects()[2]);
+    if (joint) {
+        auto other = scene.CreateObject("suspended").id;
+        scene.Find(other)->body = *scene.Find(box)->body;
+        scene.Find(other)->transform.position = {0, 5, 0};
+        auto pin = scene.CreateObject("pin").id;
+        SceneJointComponent definition;
+        definition.bodyA = other;
+        definition.settings.type = JointType::Ball;
+        scene.Find(pin)->joint = definition;
+        scene.Find(pin)->transform.position = {0, 5, 0};
+    }
+    RuntimeWorld source;
+    std::string error;
+    if (!source.Build(scene, nullptr, error)) throw std::runtime_error(error);
+    auto step = [&](RuntimeWorld &world) {
+        world.Physics().ApplyLinearAcceleration(world.RuntimeBody(box), {0, -9.81f, 0}, dt);
+        world.Physics().Step(dt);
+    };
+    source.Physics().SetLinearVelocity(source.RuntimeBody(box), {.7f, 0, .25f});
+    for (int i = 0; i < 3; ++i) step(source);
+    std::map<std::string, SaveChunk> chunks;
+    Scene loaded;
+    if (!WorldPersistence::Capture(source, chunks, error) ||
+        !WorldPersistence::SceneFrom(chunks, loaded, error)) throw std::runtime_error(error);
+    Check(loaded.Objects()[0].id == floor && loaded.Objects()[1].id == extra &&
+              loaded.Objects()[2].id == box, "only physical entries follow original solve order");
+    Check(chunks.at("contacts").version == (joint ? 4u : 3u), "warm extension respects joint publication");
+    auto restore = [&](RuntimeWorld &world, const auto &candidate) {
+        error.clear();
+        return world.Build(loaded, nullptr, error, nullptr, nullptr, true) &&
+               WorldPersistence::Prepare(world, error) && WorldPersistence::Restore(world, candidate, error);
+    };
+    RuntimeWorld restored;
+    if (!restore(restored, chunks)) throw std::runtime_error(error);
+    auto identity = [&](BodyHandle h) {return source.EntityIdOfBody(h);};
+    auto resolve = [&](uint64_t id) {return source.RuntimeBody(id);};
+    SaveArchive prior;
+    source.Physics().PersistTouches(prior, identity, resolve);
+    if (joint) source.Physics().PersistCompletedContactObservations(prior, identity, resolve);
+    auto old = chunks;
+    old.at("contacts") = {joint ? 2u : 1u, prior.bytes};
+    RuntimeWorld legacy;
+    Check(restore(legacy, old), "v1/v2 contact records still load without solver history");
+    step(legacy);
+    const auto &events = legacy.Physics().LastStepTouchEvents();
+    Check(events.size() == 1 && events.front().phase == PhysicsWorld::TouchPhase::Stay,
+          "old saves keep contact callback phase");
+    auto invalid = chunks;
+    invalid.at("contacts").data.pop_back();
+    RuntimeWorld damaged, mismatched;
+    Check(!restore(damaged, invalid), "truncated contact history prevents publication");
+    invalid = chunks;
+    invalid.at("contacts").version = joint ? 3u : 4u;
+    Check(!restore(mismatched, invalid), "wrong joint/contact pair cannot bypass validation");
+    for (int i = 0; i < 30; ++i) {
+        step(source);
+        step(restored);
+        const auto from = source.RuntimeBody(box), to = restored.RuntimeBody(box);
+        Check(source.Physics().GetTransform(from).position == restored.Physics().GetTransform(to).position &&
+                  source.Physics().GetLinearVelocity(from) == restored.Physics().GetLinearVelocity(to) &&
+                  source.Physics().GetAngularVelocity(from) == restored.Physics().GetAngularVelocity(to),
+              "restored contact solve follows uninterrupted motion");
+    }
+}
+
 void WorldParticipant(){
  Scene scene;auto a=scene.CreateObject("first joint body").id;auto b=scene.CreateObject("second joint body").id;
  for(auto id:{a,b}){auto* o=scene.Find(id);o->body=SceneBodyComponent{};o->body->managed=true;o->body->motion=SceneBodyMotion::Dynamic;}
@@ -422,4 +563,4 @@ void PhysicalEntityPersistence(){
  }
 }
 }
-int main(){try{JointContinuation();SignedZeroContinuation();CompletedPublication();PhasedContactPublication();IndependentQueryPublication();WorldParticipant();MassFieldValidation();DurableMassProperties();PhysicalEntityPersistence();}catch(const std::exception& e){Check(false,e.what());}std::printf("SUMMARY %d checks %d failures\n",checks,failures);return failures?1:0;}
+int main(){try{JointContinuation();SignedZeroContinuation();ContactHistory();WorldContactHistory(false);WorldContactHistory(true);CompletedPublication();PhasedContactPublication();IndependentQueryPublication();WorldParticipant();MassFieldValidation();DurableMassProperties();PhysicalEntityPersistence();}catch(const std::exception& e){Check(false,e.what());}std::printf("SUMMARY %d checks %d failures\n",checks,failures);return failures?1:0;}

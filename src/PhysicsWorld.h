@@ -242,6 +242,12 @@ public:
                                  const glm::vec3& velocity,const PhysicsQueryFilter* filter=nullptr);
     void FinishQueryTouches();
     void PersistTouches(class SaveArchive&,const std::function<uint64_t(BodyHandle)>&,const std::function<BodyHandle(uint64_t)>&,const std::function<bool(BodyHandle)>& include = {});
+    // Append solver seeds only when durable rows exist. These are independent
+    // of touch callbacks and of the published load seen by joint controllers.
+    bool PersistContactHistory(SaveArchive&,
+        const std::function<uint64_t(BodyHandle)>& identity,
+        const std::function<BodyHandle(uint64_t)>& resolve,
+        const std::function<bool(BodyHandle)>& include = {});
     void PersistBodyForces(class SaveArchive&,BodyHandle);
     // Durable physical properties; independent of disposable solver history.
     void PersistBodyMass(class SaveArchive&,BodyHandle);
