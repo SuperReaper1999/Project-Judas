@@ -120,3 +120,29 @@ export function iteratorClosure() {
     Array.fromAsync(source).then(array=>events.push(array.length));
     return events;
 }
+
+export function arrayFromAsyncIntrinsicLength() {
+    const events={settled:false,log:[],results:[]};
+    const savedArray=Array;
+    const savedTrunc=Math.trunc;
+    const savedMax=Math.max;
+    const savedMin=Math.min;
+    const from=Array.fromAsync;
+    let normal;
+    try {
+        Math.trunc=()=>{events.log.push('trunc override');return 0;};
+        Math.max=()=>{events.log.push('max override');return 0;};
+        Math.min=()=>{events.log.push('min override');return 0;};
+        const input={get length(){events.log.push('length');return 2;},0:5,1:8};
+        normal=from.call(savedArray,input);
+    } finally {
+        Math.trunc=savedTrunc;
+        Math.max=savedMax;
+        Math.min=savedMin;
+    }
+    Promise.all([normal]).then(values=>{
+        events.results=values.map(x=>[savedArray.isArray(x),x.length,x[0],x[1]]);
+        events.settled=true;
+    },error=>{events.results=[error.name];events.settled=true;});
+    return events;
+}

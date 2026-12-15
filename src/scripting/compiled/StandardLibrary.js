@@ -877,6 +877,10 @@ define(AsyncDisposableStack.prototype,Symbol.asyncDispose,{
     value:AsyncDisposableStack.prototype.disposeAsync,writable:true,configurable:true
 });
 
+// LengthOfArrayLike is an internal conversion. User replacements of
+// Math methods must not affect it.
+const truncateArrayLength=Math.trunc;
+
 // Keep array-like reads and iterator steps sequential. A native async
 // iterator owns its values. A synchronous iterator unwraps each promise.
 async function arrayFromAsync(C,input,map,that) {
@@ -886,7 +890,9 @@ async function arrayFromAsync(C,input,map,that) {
     const method=sync?input[iterator]:asyncMethod;
     const construct=__constructible(C);
     if (method==null) {
-        const length=Math.min(9007199254740991,Math.max(0,Math.trunc(+input.length)||0));
+        const size=+input.length;
+        const maxLength=9007199254740991;
+        const length=size>0?(size>=maxLength?maxLength:truncateArrayLength(size)):0;
         const out=construct?new C(length):new Array(length);
         for (let index=0;index<length;++index) {
             let value=await input[index];

@@ -489,6 +489,7 @@ function project(a,b,v=log.push("default")){
             return [state,log];`
     };
     // Keep references alive across grouping, getter side effects and method calls.
+    let propertyKeyOrder;
     const receivers={
         lengthConversion:()=>`const a=[${next()},2,3],log=[];
             const size={valueOf(){log.push("coerce");return ${n%3};}};
@@ -528,12 +529,15 @@ function project(a,b,v=log.push("default")){
         boxedReceiver:()=>`const p=Object.prototype,values=[${next()},${word()},false,2n,Symbol("id")];
             return values.map(x=>{const boxed=p.valueOf.call(x);
                 return [typeof boxed,boxed===x,boxed.valueOf()===x,p.toString.call(boxed)];});`,
-        propertyKeyOrder:()=>`const log=[],key={toString(){log.push(${next()});return "x";}};
+        propertyKeyOrder:()=>{
+            propertyKeyOrder={marker:next()};
+            return `const log=[],key={toString(){log.push(${propertyKeyOrder.marker});return "x";}};
             for(const method of ["hasOwnProperty","propertyIsEnumerable","isPrototypeOf"]){
                 try{log.push(Object.prototype[method].call(null,method==="isPrototypeOf"?0:key));}
                 catch(e){log.push(e.name);}
             }
-            return log;`,
+            return log;`;
+        },
         primitiveTag:()=>`const a=${next()},old=Object.getOwnPropertyDescriptor(Number.prototype,Symbol.toStringTag);
             try{Object.defineProperty(Number.prototype,Symbol.toStringTag,{configurable:true,
                 get(){return "Score"+this.valueOf();}});
@@ -684,7 +688,7 @@ function project(a,b,v=log.push("default")){
     const cases=({descriptors,properties,receivers,lifecycle,compiler,interactions})[suite]??recipes;
     const family=Object.keys(cases)[index%Object.keys(cases).length];
     const body=cases[family]();
-    return {index,family,source:wrap(body),forwarded};
+    return {index,family,source:wrap(body),forwarded,propertyKeyOrder};
 }
 
 // Tag the values JSON alone would drop or silently convert to null. The

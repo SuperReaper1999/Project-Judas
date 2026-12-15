@@ -111,6 +111,18 @@ function compare(cases,mutant=false,stats=null,observations=null,separate=null) 
                             input:cases[i].forwarded,reference,native});
             return null;
         }
+        if (cases[i].propertyKeyOrder) {
+            const {marker}=cases[i].propertyKeyOrder;
+            // Both still throw for a null receiver. Native must convert
+            // the key first for each method; QuickJS only does it for hasOwnProperty.
+            const expect=items=>JSON.stringify(JSON.stringify(items));
+            if (reference!==expect([marker,'TypeError','TypeError',false])||
+                native!==expect([marker,'TypeError',marker,'TypeError',false]))
+                return {...cases[i],reference,native};
+            separate?.push({index:cases[i].index,family:cases[i].family,sourceHash:digest(cases[i].source),
+                            input:cases[i].propertyKeyOrder,reference,native});
+            return null;
+        }
         if (stats) {
             const out=JSON.parse(reference);
             if (typeof out==='string'&&out.startsWith('throw:')) {
@@ -288,7 +300,7 @@ function run() {
     }
     for (const failure of record.failures.slice(0,budget)) {
         // Reducing a pinned case could remove the required side effect.
-        failure.reduced=failure.forwarded?{source:failure.source,reference:failure.reference,native:failure.native}:reduce(failure);
+        failure.reduced=(failure.forwarded||failure.propertyKeyOrder)?{source:failure.source,reference:failure.reference,native:failure.native}:reduce(failure);
         if (failure.reduced.source.length<failure.source.length) ++record.reduced;
         save();
         console.error('MISMATCH suite',suite,'seed',seed,'index',failure.index,failure.family,
