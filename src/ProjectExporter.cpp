@@ -126,18 +126,6 @@ void References(const Scene& scene, const AssetDatabase& assets, const ProjectCl
 }
 }
 
-bool DesktopScriptCompilerRequired() {
-    return JudasCompiled::ModuleHost::nativeDesktop;
-}
-
-bool DesktopScriptCompilerAvailable() {
-#ifdef JUDAS_NATIVE_BUILDER
-    return true;
-#else
-    return false;
-#endif
-}
-
 bool ExportProject(const Project& project, const ProjectExportOptions& options,
                    ProjectExportResult& result, std::string& error) {
     const auto start = std::chrono::steady_clock::now();
@@ -152,7 +140,7 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
 #ifdef _WIN32
             throw std::runtime_error("Cross-target staging requires Linux export tools");
 #endif
-            Require(!options.compileScripts && !options.runtimeExecutable.empty(),
+            Require(!options.runtimeExecutable.empty(),
                     "Cross-target staging requires a matching Release runtime and no desktop compilation");
             Require(!fs::exists(fs::symlink_status(options.destination)),
                     "Cross-target staging requires a fresh destination");
@@ -171,12 +159,10 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
             Require(matches, "A matching runnable Release judas executable is required: " + runtime.string() +
                     (runtimeIdentityError.empty() ? "" : ": " + runtimeIdentityError));
         };
-        Require(options.stageContentOnly || !DesktopScriptCompilerRequired() || options.compileScripts,
-                "This native desktop build cannot export a mixed or supplied runtime. Use native export.");
-        if (options.compileScripts) {
-            Require(DesktopScriptCompilerAvailable(), "Native script export needs a compiler-enabled Linux Release editor");
+        if (options.stageContentOnly)
+            verifyRuntime(executable);
+        else
             Require(options.runtimeExecutable.empty(), "Native script export cannot use a supplied executable");
-        } else verifyRuntime(executable);
         const auto engineRoot = options.engineDataRoot.empty()
             ? fs::path(ResolveEngineDataPath("assets/fonts/DejaVuSans.ttf")).parent_path().parent_path().parent_path()
             : fs::path(options.engineDataRoot);
@@ -201,7 +187,7 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
         // Share one verified registry across every scene and prefab. The package
         // compiler still reads exactly the bytes inside the final staging tree.
         JudasCompiled::ModuleHost::Lease scripts;
-        if (DesktopScriptCompilerRequired() && !JudasCompiled::ModuleHost::Acquire(assets, scripts, error))
+        if (!JudasCompiled::ModuleHost::Acquire(assets, scripts, error))
             throw std::runtime_error("Scripts: " + error);
         std::set<fs::path> scenes;
         Require(!project.Settings().startupScene.empty(), "Project has no startup scene");
@@ -381,14 +367,12 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
         if (!options.stageContentOnly) {
             // Compile the exact bytes that will ship. An editor save while the
             // compiler runs cannot mix new sources into the previous game unit.
-            if (options.compileScripts) {
-                const auto compiled = staging / RuntimeExecutableName();
-                std::string output, failure;
-                const bool built = CaptureToolOutput(fs::path(EngineExecutableDir()) / "judas_compile_game",
-                    {(staging / "game.judasproj").string(), compiled.string()}, output, failure, std::chrono::minutes(20), 65536);
-                Require(built, "Native script export failed: " + (output.empty() ? failure : output));
-                verifyRuntime(compiled);
-            } else Copy(executable, staging / RuntimeExecutableName());
+            const auto compiled = staging / RuntimeExecutableName();
+            std::string output, failure;
+            const bool built = CaptureToolOutput(fs::path(EngineExecutableDir()) / "judas_compile_game",
+                {(staging / "game.judasproj").string(), compiled.string()}, output, failure, std::chrono::minutes(20), 65536);
+            Require(built, "Native script export failed: " + (output.empty() ? failure : output));
+            verifyRuntime(compiled);
 #ifndef _WIN32
             fs::permissions(staging / "judas", fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
 #endif

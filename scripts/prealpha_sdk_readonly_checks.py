@@ -27,7 +27,7 @@ BUILD = {
     "source_tree": "unknown", "source_dirty": True, "source_fingerprint": "unknown",
     "source_origin": "unknown", "source_untracked_count": 0,
     "source_untracked_fingerprint": "0" * 64, "platform": "Linux",
-    "architecture": "x86_64", "configuration": "fixture",
+    "architecture": "x86_64", "configuration": "Release",
     "compiler": "synthetic-metadata", "compiler_version": "not-a-native-build",
 }
 
@@ -58,6 +58,25 @@ def write_json(path, value):
     path.write_text(json.dumps(value, sort_keys=True, indent=2) + "\n", encoding="utf-8")
 
 
+def compiler_fixture(directory):
+    """Metadata-only compiler and player inputs for the packaging controls."""
+    helper = directory / "judas_compile_game"
+    helper.write_bytes(b"#!/bin/sh\nexit 1\n")
+    helper.chmod(0o755)
+    objects = ["main.cpp.o", "libjudas_native_engine.a"]
+    compiler = ["scripts/native_play.mjs", "scripts/native_objects.mjs", "parser/typescript.js",
+                "parser/LICENSE.txt", "parser/ThirdPartyNoticeText.txt", "src/scripting/compiled/Values.h",
+                "src/scripting/compiled/Numeric.h", "src/scripting/compiled/ArrayGuards.h"]
+    hashes = {}
+    for category, files in (("player", objects), ("compiler", compiler)):
+        for name in files:
+            path = directory / "share/judas" / category / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"fixture data")
+            hashes[path.relative_to(directory).as_posix()] = sha(path.read_bytes())
+    write_json(directory / "share/judas/player/link.json", dict(compiler="c++", args=objects, hashes=hashes))
+
+
 def make_sdk(directory, source, *, remove_barrier):
     directory.mkdir(parents=True)
     (directory / "tools").mkdir()
@@ -72,6 +91,7 @@ def make_sdk(directory, source, *, remove_barrier):
         (directory / "tools" / name).write_bytes(payload)
         copied[name] = sha(payload)
     (directory / "judas").write_bytes(elf(62))
+    compiler_fixture(directory)
     write_json(directory / "BUILD_INFO.json", BUILD)
     write_json(directory / "packaging/sdk-inventory.json", {
         "schema": 1, "tools": ["judas"], "windows_tools": [],

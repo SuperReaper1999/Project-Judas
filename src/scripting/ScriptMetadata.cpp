@@ -30,11 +30,9 @@ bool ScriptSystem::ValidateJson(const std::string &text, std::string &error, boo
 }
 bool ScriptSystem::Inspect(const AssetDatabase &assets, const std::string &asset,
                            std::string &schema, std::string &error) {
-#ifdef JUDAS_COMPILED_OBJECTS
     JudasCompiled::ModuleHost::Lease image;
     if (!JudasCompiled::ModuleHost::Acquire(assets, image, error))
         return false;
-#endif
     Impl vm(nullptr, &assets);
     vm.polls = 0;
     auto ns = vm.Namespace(asset);
@@ -159,11 +157,9 @@ std::string ScriptSystem::WriteProperties(const std::vector<ScriptProperty> &val
 }
 bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &scene,
                                      std::string &digest, std::string &error, bool strict) {
-#ifdef JUDAS_COMPILED_OBJECTS
     JudasCompiled::ModuleHost::Lease image;
     if (!JudasCompiled::ModuleHost::Acquire(assets, image, error))
         return false;
-#endif
     Impl vm(nullptr, &assets);
     std::set<std::string> roots;
     std::map<std::string, std::string> sources;
@@ -182,20 +178,7 @@ bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &s
             }
             roots.insert(record->relativePath);
         }
-#ifdef JUDAS_COMPILED_OBJECTS
     if (!vm.CompiledSources(assets,error)) return false;
-#else
-    for (const auto &root : roots) {
-        vm.polls = 0;
-        auto *module = vm.Module(root);
-        if (!module || JS_ResolveModule(vm.ctx, JS_MKPTR(JS_TAG_MODULE, module)) < 0) {
-            error = root + ": " + Exception(vm.ctx);
-            if (strict)
-                return false;
-            break;
-        }
-    }
-#endif
     // Strict project-code compatibility also covers scripts loaded by future
     // runtime SpawnPrefab calls. IDs/content are portable; absolute paths are
     // not.

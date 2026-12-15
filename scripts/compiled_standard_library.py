@@ -50,12 +50,12 @@ def main():
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
-    print(f"Library entries shared {report['common']}, QuickJS only {len(report['reference_only'])}, "
+    print(f"Library entries shared {report['common']}, recorded only {len(report['reference_only'])}, "
           f"compiled only {len(report['compiled_only'])}")
     print('Descriptor differences', len(report['differences']))
     failures = 0
     for key, diff in report['differences'].items():
-        print(f'FAIL {key} [QuickJS, compiled] {diff}')
+        print(f'FAIL {key} [recorded, compiled] {diff}')
         failures += 1
     if args.require_synchronous:
         for key in report['reference_only']:

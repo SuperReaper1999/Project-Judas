@@ -1,4 +1,4 @@
-// Author scripts in this suite also run in the ordinary QuickJS player.
+// These examples also run through the standalone and source players.
 // The runner compares each observation across a full scene reload.
 export function selection() {
     const seen = [];

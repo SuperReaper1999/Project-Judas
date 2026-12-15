@@ -202,7 +202,7 @@ character/animation/physics work. Physics events and queued fixed signals
 publish at their established boundary. These orderings make current script
 writes observable to later operations in the same step.
 
-The main-thread QuickJS context and the creating entity/script-slot generation
+The main-thread script context and the creating entity/script-slot generation
 own the bindings. Tick and action callbacks execute synchronously there.
 Candidate functions execute only when the wrapper's native due check says they
 are needed. That wrapper still crosses the bridge on ordinary ticks, creating

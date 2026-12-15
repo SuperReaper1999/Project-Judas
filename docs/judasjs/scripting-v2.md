@@ -33,7 +33,7 @@ to rewrite their working internals merely to rename files.
 
 ## Shared runtime and ownership
 
-`ScriptSystem` owns QuickJS, module loading, budgets, callback order, debugger,
+`ScriptSystem` owns the script runtime, module loading, budgets, callback order, debugger,
 reload, JSON state and diagnostics. Every played world has one shared session;
 metadata parsing uses the existing isolated no-world context. No new VM is
 created per binding module. Projects without scripts still need no script VM.
@@ -49,7 +49,7 @@ metadata context. Ordinary dispatch does not construct session state.
 Only a module retaining native or JavaScript session resources needs a
 `BindingModuleState`. Its lifecycle hooks release claims, retire a slot and
 invalidate origin-sensitive state. AI retains its prior cleanup order. States
-are destroyed before their QuickJS context. RuntimeWorld continues owning actual
+are destroyed before their script context. RuntimeWorld continues owning actual
 entities, physics and subsystem simulation. Bindings do not create parallel
 simulation systems.
 

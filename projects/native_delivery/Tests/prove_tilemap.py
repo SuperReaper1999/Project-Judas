@@ -1,14 +1,17 @@
 """Exercise both original Tilemap Workshop scenes and isolated save roots."""
 from pathlib import Path
+import os
 import sys
 import tempfile
 
-from player_trace import require, run_trace
+from player_trace import require, run_trace, samples
 
-output, native, mixed = sys.argv[1:]
+os.environ["JUDAS_TRACE_SCRIPT_STATE"] = "1"
+
+output, native, source = sys.argv[1:]
 project = Path(__file__).resolve().parents[2] / "tilemap_workshop"
 reference = None
-for player in (native, mixed):
+for player in (native, source):
     launcher = Path(player).resolve(strict=True)
     root = Path(tempfile.mkdtemp(prefix="tilemap-", dir=output))
     print(root, flush=True)
@@ -29,7 +32,8 @@ WAIT_SERVICES save 30000 160
 """)
     require(trail[32][0] < -7 and trail[110][1] > 2 and trail[150][0] > -3, "missed route")
     if not reference:
-        require((root/"trail.trace").read_text().splitlines().count("NativeSession set stars=1") == 1,
+        require([e["value"] for e in samples(root / "trail.trace")
+                 if e.get("operation") == "sessionSet" and e["key"] == "stars"] == [1],
                 "expected exactly one collection")
     restored = run("restore", 25, f"""LOAD_SLOT test-tileproof 0
 WAIT_SERVICES save 30000 0

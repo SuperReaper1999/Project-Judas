@@ -367,25 +367,27 @@
       [
         "add_executable",
         [
-          "judas_script_vm_benchmark",
-          "tests/ScriptVMBenchmark.c"
+          "judas_script_benchmark",
+          "tests/ScriptBenchmark.cpp"
         ]
       ],
       [
         "set_target_properties",
         [
-          "judas_script_vm_benchmark",
+          "judas_script_benchmark",
           "PROPERTIES",
-          "C_STANDARD",
-          "11"
+          "CXX_STANDARD",
+          "17",
+          "EXCLUDE_FROM_ALL",
+          "TRUE"
         ]
       ],
       [
         "target_link_libraries",
         [
-          "judas_script_vm_benchmark",
+          "judas_script_benchmark",
           "PRIVATE",
-          "judas_quickjs"
+          "judas_native_engine"
         ]
       ],
       [
@@ -1105,25 +1107,27 @@
       [
         "add_executable",
         [
-          "judas_script_vm_benchmark",
-          "tests/ScriptVMBenchmark.c"
+          "judas_script_benchmark",
+          "tests/ScriptBenchmark.cpp"
         ]
       ],
       [
         "set_target_properties",
         [
-          "judas_script_vm_benchmark",
+          "judas_script_benchmark",
           "PROPERTIES",
-          "C_STANDARD",
-          "11"
+          "CXX_STANDARD",
+          "17",
+          "EXCLUDE_FROM_ALL",
+          "TRUE"
         ]
       ],
       [
         "target_link_libraries",
         [
-          "judas_script_vm_benchmark",
+          "judas_script_benchmark",
           "PRIVATE",
-          "judas_quickjs"
+          "judas_native_engine"
         ]
       ],
       [
@@ -1851,25 +1855,27 @@
       [
         "add_executable",
         [
-          "judas_script_vm_benchmark",
-          "tests/ScriptVMBenchmark.c"
+          "judas_script_benchmark",
+          "tests/ScriptBenchmark.cpp"
         ]
       ],
       [
         "set_target_properties",
         [
-          "judas_script_vm_benchmark",
+          "judas_script_benchmark",
           "PROPERTIES",
-          "C_STANDARD",
-          "11"
+          "CXX_STANDARD",
+          "17",
+          "EXCLUDE_FROM_ALL",
+          "TRUE"
         ]
       ],
       [
         "target_link_libraries",
         [
-          "judas_script_vm_benchmark",
+          "judas_script_benchmark",
           "PRIVATE",
-          "judas_quickjs"
+          "judas_native_engine"
         ]
       ],
       [

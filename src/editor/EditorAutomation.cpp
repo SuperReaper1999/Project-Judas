@@ -294,8 +294,6 @@ void EditorAutomation::BeforeRequests(EditorRequests &requests) {
         app.m_document.CommitEdit();
         app.m_project.Settings().name += " [unsaved export]";
         app.m_panels.exportDestination = exportDestination;
-        if (std::getenv("JUDAS_EDITOR_AUTOTEST_EXPORT_MIXED"))
-            app.m_panels.compileExportScripts = false;
         requests.exportProject = true;
     }
     if (importRecipe && autotestFrame == 1)

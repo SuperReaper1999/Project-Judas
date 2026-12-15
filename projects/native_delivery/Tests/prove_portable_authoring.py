@@ -62,7 +62,8 @@ def prove(root, sdk):
                       XDG_STATE_HOME=str(root / 'state'))
     if full:
         manifest = json.loads((sdk / 'SDK_MANIFEST.json').read_text())
-        require(manifest['preset'] == 'native-test', 'expected the separate native test SDK')
+        require(manifest['preset'] in ('development', 'release') and (sdk / 'share/judas/player/link.json').is_file(),
+                'expected a complete compiled SDK')
         check_examples(root, sdk)
     steps = [('cold', None), ('warm', None), ('edit', lambda: motor.write_text(edited))]
     for label, log, out in toolbar(editor, project, root / 'toolbar', steps, 'vulkan', installed=True):

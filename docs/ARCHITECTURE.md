@@ -76,11 +76,11 @@ build outputs or an accepted alternative runtime.
 
 ## Scripting boundary
 
-One QuickJS runtime exports the `judas` module. `ScriptSystem` coordinates slots,
+The compiled runtime exports the `judas` module. `ScriptSystem` coordinates slots,
 budgets, lifecycle and exceptions; `src/scripting/Modules.json` declares subsystem
 registration and embedded library fragments. Handlers live under
 `src/scripting/modules`; public wrappers under `src/scripting/library` share that
-VM and lifecycle. A subsystem's C++ interface does not imply a JudasJS binding.
+runtime and lifecycle. A subsystem's C++ interface does not imply a JudasJS binding.
 
 Use [the typed public API](judas.d.ts) and [reference index](JUDASJS.md).
 [The extension guide](judasjs/scripting-v2.md) explains ownership-safe native

@@ -44,7 +44,25 @@ for (const file of fs.readdirSync(path.join(root,'scripts')).sort()) {
     if (/^(native_.*|typescript_tooling|compiled_differential)\.mjs$/.test(file))
         emitter.update(file+'\0').update(fs.readFileSync(path.join(root,'scripts',file)));
 }
+// Node/V8 is the live reference. Pin the earlier byte-level answers for
+// exact inputs where the two references disagreed (notably radix strings).
+// A changed input cannot inherit another program's expected answer.
+const oracle=path.join(root,'tests/GeneratedReference.mjs');
+const recorded=path.join(root,'tests/GeneratedObservations.json');
+for (const file of [oracle,recorded]) emitter.update(fs.readFileSync(file));
 const emitterHash=emitter.digest('hex');
+const pins=JSON.parse(fs.readFileSync(recorded));
+if (Object.entries(pins).some(([input,result])=>!(/^[a-f0-9]{64}$/.test(input)&&
+    typeof result==='string'&&/^[a-f0-9]{64}$/.test(result)))) throw Error('invalid recorded observation');
+if (Number(process.versions.node.split('.')[0])<24) throw Error('Generated comparisons require Node 24+');
+function observe(cases) {
+    const output=execFileSync(process.execPath,['--experimental-vm-modules','--no-warnings',
+        '--max-old-space-size=256',oracle],{input:JSON.stringify(cases.map(c=>c.source)),
+        encoding:'utf8',timeout:30000,maxBuffer:8*1024*1024});
+    const rows=output.trimEnd().split('\n');
+    if (rows.length!==cases.length) throw Error('incomplete reference batch');
+    return rows;
+}
 const cwd=process.cwd();
 const cache=path.join(root,'.cache');
 fs.mkdirSync(cache,{recursive:true});
@@ -60,7 +78,7 @@ function emit(cases) {
     return compileExamples(files).source;
 }
 
-// The bundled VM rejects the proxy's successful value-only definition
+// The retired VM rejected the proxy's successful value-only definition
 // *after* forwarding it. ECMA-262 [[DefineOwnProperty]] only disallows
 // explicitly setting writable to false here. Both must actually update the
 // array, with the same order of traps and conversions. A throw alone fails.
@@ -68,10 +86,10 @@ function forwardedWrite(input,reference,native) {
     const items=[input.first,5,6,'@undefined'].slice(0,input.length);
     const events=[['get','length'],['define','length',['value']],'size','size'];
     const expected=status=>JSON.stringify(JSON.stringify([status,items,events]));
-    return reference===expected('TypeError')&&native===expected(true);
+    return reference===expected(true)&&native===reference;
 }
 
-function compare(cases,mutant=false,stats=null,observations=null,separate=null) {
+function compare(cases,mutant=false,stats=null,observations=null,separate=null,recordings=null) {
     const library=path.join(scratch,'cases.so');
     let source=emit(cases);
     if (mutant) {
@@ -97,29 +115,36 @@ function compare(cases,mutant=false,stats=null,observations=null,separate=null) 
             timeout:30000,maxBuffer:8*1024*1024}).trimEnd().split('\n');
     } finally { fs.closeSync(fd); }
     if (rows.length!==cases.length) throw Error('incomplete differential batch');
-    return rows.map((row,i)=>{
-        const pair=row.split('\t');
-        if (pair.length!==2) throw Error('missing comparison result for '+cases[i].index);
-        const [reference,native]=pair;
+    const references=observe(cases);
+    return rows.map((native,i)=>{
+        const sourceHash=digest(cases[i].source);
+        const reference=references[i], expectedHash=pins[sourceHash];
+        if (expectedHash) {
+            // Never use a live engine's approximation in place of a recorded
+            // observation. Keep both the V8 value and the exact rule in reports.
+            recordings?.push(cases[i].index);
+            observations?.push({index:cases[i].index,sourceHash,reference,native,expectedHash});
+            return digest(native)===expectedHash?null:{...cases[i],reference,native,expectedHash};
+        }
         if (cases[i].mustSettle&&reference===native&&JSON.parse(reference)?.settled!==true)
             throw Error('both runtimes left a pending result for '+cases[i].index);
-        if (observations) observations.push({index:cases[i].index,sourceHash:digest(cases[i].source),reference,native});
+        observations?.push({index:cases[i].index,sourceHash,reference,native});
         if (cases[i].forwarded) {
             if (!forwardedWrite(cases[i].forwarded,reference,native))
                 return {...cases[i],reference,native};
-            separate?.push({index:cases[i].index,family:cases[i].family,sourceHash:digest(cases[i].source),
+            separate?.push({index:cases[i].index,family:cases[i].family,sourceHash,
                             input:cases[i].forwarded,reference,native});
             return null;
         }
         if (cases[i].propertyKeyOrder) {
             const {marker}=cases[i].propertyKeyOrder;
             // Both still throw for a null receiver. Native must convert
-            // the key first for each method; QuickJS only does it for hasOwnProperty.
+            // the key first for each method.
             const expect=items=>JSON.stringify(JSON.stringify(items));
-            if (reference!==expect([marker,'TypeError','TypeError',false])||
+            if (reference!==native||
                 native!==expect([marker,'TypeError',marker,'TypeError',false]))
                 return {...cases[i],reference,native};
-            separate?.push({index:cases[i].index,family:cases[i].family,sourceHash:digest(cases[i].source),
+            separate?.push({index:cases[i].index,family:cases[i].family,sourceHash,
                             input:cases[i].propertyKeyOrder,reference,native});
             return null;
         }
@@ -232,7 +257,7 @@ function isolate(cases,error) {
 }
 
 function run() {
-    const record={suite,seed,start,count,batch,check:digest(fs.readFileSync(check)),
+    const record={suite,seed,start,count,batch,referenceEngine:'v8',v8:process.versions.v8,recorded:[],check:digest(fs.readFileSync(check)),
         compiler:execFileSync(compiler,['--version'],{encoding:'utf8'}).split('\n')[0],
         generator:digest(fs.readFileSync(path.join(root,'tests/GeneratedPrograms.mjs'))),emitter:emitterHash,
         families:{},exceptions:{},completed:0,unique:0,failures:[],separateContracts:[],reduced:0};
@@ -258,6 +283,16 @@ function run() {
         }
         const control={index:-1,source:wrap('const noise=[4,5,6]; return [noise.length,"@probe"];')};
         if (compare([control]).length) throw Error('unaltered control disagrees');
+        // A stale pin must fail even if the independent engine agrees with
+        // the current implementation. Do not modify the on-disk fixtures.
+        const key=digest(control.source), badDigest='0'.repeat(64);
+        if (Object.hasOwn(pins,key)) throw Error('control overlaps a recorded input');
+        pins[key]=badDigest;
+        const [stale]=compare([control]);
+        delete pins[key];
+        if (stale?.expectedHash!==badDigest||stale.native!==stale.reference)
+            throw Error('missed a deliberately wrong historical result');
+        record.recordingControl=true;
         const [changed]=compare([control],true);
         if (!changed) throw Error('differential check missed a deliberate mutation');
         const small=reduce(changed,true);
@@ -282,7 +317,7 @@ function run() {
             record.families[test.family]=(record.families[test.family]||0)+1;
         }
         let failures;
-        try { failures=compare(tests,false,record.exceptions,record.observations,record.separateContracts); }
+        try { failures=compare(tests,false,record.exceptions,record.observations,record.separateContracts,record.recorded); }
         catch (error) {
             record.interrupted=isolate(tests,error);
             save();
@@ -300,15 +335,15 @@ function run() {
     }
     for (const failure of record.failures.slice(0,budget)) {
         // Reducing a pinned case could remove the required side effect.
-        failure.reduced=(failure.forwarded||failure.propertyKeyOrder)?{source:failure.source,reference:failure.reference,native:failure.native}:reduce(failure);
+        failure.reduced=(failure.expectedHash||failure.forwarded||failure.propertyKeyOrder)?{source:failure.source,reference:failure.reference,native:failure.native}:reduce(failure);
         if (failure.reduced.source.length<failure.source.length) ++record.reduced;
         save();
         console.error('MISMATCH suite',suite,'seed',seed,'index',failure.index,failure.family,
-            'QuickJS',failure.reduced.reference,'native',failure.reduced.native,'\n'+failure.reduced.source);
+            'expected',failure.expectedHash||failure.reduced.reference,'native',failure.reduced.native,'\n'+failure.reduced.source);
     }
     save();
     console.log(record.failures.length?'FAIL':'PASS',record.completed,'compared,',record.unique,'distinct,',
-        record.failures.length,'unexpected differences,',record.separateContracts.length,'separate contracts,',
+        record.failures.length,'unexpected differences,',record.recorded.length,'recorded,',record.separateContracts.length,'pinned contracts,',
         record.reduced,'reduced in',record.seconds,'s');
     if (record.failures.length) process.exitCode=1;
 }

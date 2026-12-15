@@ -83,7 +83,7 @@ int main(){
     cam.hasFrustum=false;
     Check(Is(Centre(renderer,world),{1,0,0}),"clearing both restores the ordinary symmetric view");
     world.Destroy();
-    // Exercise the public wrapper in an ordinary registered QuickJS instance;
+    // Exercise the public wrapper in an ordinary registered JudasJS instance;
     // direct C++ camera configuration cannot prove keep/clear or atomic errors.
     namespace fs=std::filesystem;
     const auto root=fs::absolute("build/pr15-portal-script");fs::remove_all(root);fs::create_directories(root/"Assets");

@@ -49,11 +49,13 @@ def check(build, root, isolate=False):
         launch_env = dict(env, JUDAS_TEST_SCRIPT=str(route), PATH='/nonexistent')
         if isolate:
             # Mount only the player, store and input route from this checkout.
-            require(build.is_relative_to(REPO), 'stage the test SDK under the checkout')
+            # A relocated SDK can live outside the source tree. Hide both
+            # locations after binding the game and its disposable data.
+            hide_sdk = [] if build.is_relative_to(REPO) else ['--tmpfs', build]
             command = [shutil.which('bwrap'), '--ro-bind', '/', '/', '--tmpfs', '/tmp',
                        '--ro-bind-try', '/tmp/.X11-unix', '/tmp/.X11-unix', '--dev-bind', '/dev', '/dev',
                        '--proc', '/proc', '--ro-bind', game, '/tmp/game', '--bind', root / 'user', '/tmp/user',
-                       '--ro-bind', route, '/tmp/input', '--tmpfs', REPO, '--chdir', '/tmp/game',
+                       '--ro-bind', route, '/tmp/input', '--tmpfs', REPO, *hide_sdk, '--chdir', '/tmp/game',
                        '--die-with-parent', '--', '/tmp/game/judas', *args]
             launch_env.update(HOME='/tmp', XDG_DATA_HOME='/tmp/user', XDG_CACHE_HOME='/tmp/cache',
                               XDG_CONFIG_HOME='/tmp/config', JUDAS_TEST_SCRIPT='/tmp/input')

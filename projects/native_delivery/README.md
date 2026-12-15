@@ -16,7 +16,7 @@ Delivery also exports Carnage's walkSupports and resolveVehiclePedals.
 Guide imports them, latches the opposing pedal direction in nested state
 and checks a three-node support chain. On tick 157 the rebound removes
 the root, both dependent nodes drop in order and Guide corrects its lane.
-The launcher comparison uses this small graph. The separate QuickJS
+The launcher comparison uses this small graph. The separate Node/V8
 differential driver checks the intact 608-part yard plus each single
 removal. All 609 cases matched, including 244 cases with drops and
 640 total released nodes. All 80 consecutive pedal samples matched.
@@ -44,29 +44,33 @@ time and two flags alongside a nested steering offset and tick count.
 
 ## Reproduce
 
-From the repository root, use an existing configured Linux Release build with GNU ld
-and the project's normal dependencies. Choose a fresh export directory.
+Prepare a [compiled Linux build](../../docs/judasjs/compiled-projects.md)
+and choose a fresh directory for the package and evidence. Run the game
+with the launcher in its package. Use a writable copy of the project in the
+editor. To repeat the automated Delivery chain, point `launcher` at a script
+that starts `./Impact/judas` on Vulkan from its own directory.
 
 ```sh
-B=build/native-delivery
-P=projects/native_delivery
-python3 tools/workspace_storage.py run -- cmake -S . -B "$B" -DCMAKE_BUILD_TYPE=Release -DJUDAS_NATIVE_JS="$PWD/$P/Delivery.judasproj" -DJUDAS_NATIVE_PACKAGE="$PWD/$B/package"
-python3 tools/workspace_storage.py run -- cmake --build "$B" -j2 --target judas_native_export
-python3 tools/workspace_storage.py run -- node tests/NativeProjectTests.mjs "$B"
-python3 tools/workspace_storage.py run -- node tests/NativeMathTests.mjs "$B"
-python3 tools/workspace_storage.py run -- node tests/NativeBufferTests.mjs "$B"
-python3 tools/workspace_storage.py run -- python3 "$P/Tests/audit_link.py" "$B" "$B/package/judas"
-python3 tools/workspace_storage.py run -- python3 "$P/Tests/prove.py" "$B/package/judas" "$B/evidence"
+python3 tools/workspace_storage.py run -- "$b/judas_export" projects/native_delivery/Delivery.judasproj "$destination/Impact"
+python3 tools/workspace_storage.py run -- python3 -Bu projects/native_delivery/Tests/parity_report.py \
+  "$b" "$launcher" "$scratch" "$evidence" --cases chain
 ```
 
-The test also accepts a shell launcher that runs this package. It creates
-fresh XDG storage and compares a save process and a separate load process
-with an uninterrupted third launch. The reset uses the scene service.
-The trace records the restored row and tick count. The test checks all
-285 state samples, both bodies’ positions and velocities up to the reload
-boundary and the 32 post-reset samples. Screenshots and logs stay in
-the printed evidence directory. Clear JUDAS_NATIVE_JS in the build cache
-before building an ordinary player in the same tree.
+To check the unchanged game from a fresh save, copy `$launcher` beside
+an `Impact` export, then pass it to the proof. Use the evidence directory
+printed on the first line as `$run` for the second command.
+
+```sh
+tests=projects/native_delivery/Tests
+python3 tools/workspace_storage.py run -- python3 -Bu "$tests/prove.py" "$destination/PlayVulkan.sh" "$scratch"
+python3 tools/workspace_storage.py run -- python3 -Bu "$tests/compare_source.py" "$b" "$run" "$launcher" "$scratch"
+```
+
+The comparison exercises the fixed export and source player, both compiled.
+The [full comparison](../../docs/judasjs/compiled-projects.md#paired-engine-behaviour-and-language-coverage)
+checks recorded gameplay results from before retirement as well. The runs
+and prototype commands below are historical. They describe the previous
+engine and archived evidence, including the old fixed-slot profiles.
 
 ## Recorded Linux run
 

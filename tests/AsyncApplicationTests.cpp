@@ -341,7 +341,6 @@ int RunCase(const std::string& name,const fs::path& output) {
     std::printf("CASE %s %s frames=%d seconds=%.6f\n",name.c_str(),failures==before?"PASS":"FAIL",frames,seconds);
     return failures==before?0:1;
 }
-#ifdef JUDAS_COMPILED_OBJECTS
 void CancelSourceStartup() {
     Fixture fixture("source-startup");
     const auto file = fixture.a / "Assets/startup.js";
@@ -359,7 +358,6 @@ void CancelSourceStartup() {
     Check(Application{}.Run(2, argv, &control) == 0 && requested && !started,
           "closing during JudasJS compilation exits cleanly before world startup");
 }
-#endif
 
 void StartupUI(const fs::path& output) {
     Fixture fixture("startup-ui");
@@ -448,12 +446,10 @@ int main(int argc,char** argv) {
     if(std::getenv("JUDAS_TEST_SCRIPT")||std::getenv("JUDAS_RESOURCE_MODE")){std::fprintf(stderr,"Unset scripted/blocking overrides for async integration\n");return 2;}
     const std::vector<std::string> cases={"shared-progress","queued-cancel","read-cancel","cpu-ready-cancel","stale-generation","project-switch","project-close","missing-recovery","corrupt-recovery","residency","upload-budget","shutdown-outstanding"};
     bool ran=selected=="all"||selected=="startup-ui";if(ran)StartupUI(output);for(const auto& name:cases)if(selected=="all"||selected==name){ran=true;RunCase(name,output);}
-#ifdef JUDAS_COMPILED_OBJECTS
     if (selected == "all" || selected == "source-startup") {
         ran = true;
         CancelSourceStartup();
     }
-#endif
     if(!ran)return 2;
     std::printf("FTFT2 integration: %d checks, %d failures\n",checks,failures);return failures?1:0;
 }

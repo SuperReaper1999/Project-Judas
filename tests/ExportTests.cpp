@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
     ProjectExportOptions options; options.destination=(temp/"game").string();
     if(argc==2) options.runtimeExecutable=argv[1];
     ProjectExportResult result;
-    if (options.compileScripts && !options.runtimeExecutable.empty()) {
+    if (!options.runtimeExecutable.empty()) {
         check(!ExportProject(project, options, result, error) && error.find("supplied") != std::string::npos &&
               !fs::exists(options.destination), "native export refuses a supplied runtime before staging");
         options.runtimeExecutable.clear();
@@ -53,7 +53,6 @@ int main(int argc, char** argv) {
       {
         ProjectExportOptions snapshot;
         snapshot.stageContentOnly = true;
-        snapshot.compileScripts = false;
         snapshot.runtimeExecutable = argc == 2 ? argv[1] : (temp/"game/judas").string();
         snapshot.destination = (temp/"snapshot").string();
         ProjectExportResult staged;

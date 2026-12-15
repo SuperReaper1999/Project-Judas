@@ -1,7 +1,5 @@
 # A separate developer check, not an engine/SDK build or a desktop profile.
-# Only the test program links QuickJS, independently of the native desktop.
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING
-    OR JUDAS_NATIVE_DESKTOP OR JUDAS_NATIVE_JS OR JUDAS_NATIVE_OBJECTS)
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING)
     message(FATAL_ERROR "Use a separate Linux host build directory for JUDAS_COMPILED_CHECK_ONLY")
 endif()
 
@@ -34,7 +32,6 @@ add_library(judas_profiler STATIC src/PerformanceProfiler.cpp)
 target_include_directories(judas_profiler PUBLIC src)
 judas_warnings(judas_profiler)
 
-include(cmake/JudasReferenceVM.cmake)
 include(cmake/JudasCompiledValues.cmake)
 set(JUDAS_ENABLE_VALIDATION ON)
 include(cmake/tests/CompiledRuntime.cmake)

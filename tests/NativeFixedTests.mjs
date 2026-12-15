@@ -1,4 +1,4 @@
-// Standalone ABI test. No engine library or QuickJS in this build.
+// Standalone ABI test. This build only needs the compiler headers.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';

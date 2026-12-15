@@ -8,7 +8,7 @@ from player_trace import run_trace, require
 
 
 def play(parent, launcher, reference=None):
-    root = Path(mkdtemp(prefix="water-mixed-" if reference else "water-native-", dir=parent))
+    root = Path(mkdtemp(prefix="water-source-" if reference else "water-native-", dir=parent))
     print(root, flush=True)
     swim = run_trace(launcher, root, reference, "swim", 64, 213, f"""
 AXIS move_y 1 5 185
@@ -50,6 +50,6 @@ SCREENSHOT 73 {root}/fresh.png
 
 
 if __name__ == "__main__":
-    evidence, strict, mixed = [Path(p).resolve() for p in sys.argv[1:]]
-    play(evidence, mixed, play(evidence, strict))
+    evidence, strict, source = [Path(p).resolve() for p in sys.argv[1:]]
+    play(evidence, source, play(evidence, strict))
     print("PASS 301 matching Water V2 Workshop frames with pump, save, fresh-process load and reset")

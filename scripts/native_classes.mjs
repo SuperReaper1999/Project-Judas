@@ -20,6 +20,12 @@ export function classMembers(s,{ts,has,check,name,declare,lookup,computed,proper
     const mode=m=>ts.isGetAccessor(m)?'g':ts.isSetAccessor(m)?'s':
         ts.isPrivateIdentifier(m.name)&&ts.isMethodDeclaration(m)?'m':'v';
     for (const m of s.members) {
+        // The parser can accept type-only syntax even with ScriptKind.JS.
+        // Silently dropping those tokens changes the authored program.
+        if (ts.isPropertyDeclaration(m)) {
+            const annotation=m.exclamationToken||m.questionToken||m.type;
+            if (annotation) check(annotation,false,'TypeScript field annotations are not valid JudasJS');
+        }
         if (!m.name||!ts.isPrivateIdentifier(m.name)) continue;
         const key=m.name.text, prior=privates.get(key), kind=mode(m), shared=!!has(m,K.StaticKeyword);
         check(m,key!=='#constructor','invalid private constructor name');

@@ -6,7 +6,7 @@
 
 // A dispatch key identifies the implementation. The public name and
 // required parameter count are observable separately through reflection,
-// Function.bind and callback adapters. Never consult QuickJS at runtime.
+// Function.bind and callback adapters. Read from this table at runtime.
 namespace JudasCompiled {
 struct Signature {
     std::string name;

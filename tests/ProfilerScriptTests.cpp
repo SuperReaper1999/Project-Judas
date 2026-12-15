@@ -29,7 +29,7 @@ export default class {
         world.Destroy();check(profiler.Diagnostics().openScopes==0,"script/entity destruction leaves no open scopes");
     }
     check(profiler.Diagnostics().exhaustedLabels>0,"unique JS markers exhaust bounded cache visibly");
-    // Interrupt is QuickJS's existing runaway budget; the profiling wrapper must
+    // Interrupt is the script execution budget; the profiling wrapper must
     // preserve that exception and close its RAII token during unwinding.
     auto root=std::filesystem::absolute("build/m56-js-interrupt");std::filesystem::remove_all(root);std::filesystem::create_directories(root/"Assets");
     std::ofstream(root/"Assets/interrupt.js")<<"import {profiler} from 'judas';export default class {start(){profiler.scope('Runaway',()=>{while(true){}});}}";

@@ -11,7 +11,7 @@ import sys
 import time
 
 from compiled_matrix import REPO, HERE, digest
-from player_trace import require, run_trace, same
+from player_trace import stage_player, require, run_trace, same
 
 CASES = {
     "balance": ("lab.js", 10, 22, ""),
@@ -75,7 +75,12 @@ WAIT_SERVICES save 30000 149
 ACTION strike 1 130 131
 ACTION interact 1 197 198
 """),
-    "terrain_v2_workshop": ("explorer.js", 64, 54, "AXIS move_y 1 10 18\n"),
+    # Terrain workers publish on wall time. Wait after creation and editing,
+    # keeping the duplicate edits in the same callback to test backpressure.
+    "terrain_v2_workshop": ("explorer.js", 64, 54, """AXIS move_y 1 10 18
+WAIT_SERVICES terrain 30000 3
+WAIT_SERVICES terrain 30000 21
+"""),
     "terrain_v2_planet_workshop": ("explorer.js", 64, 80, "ACTION origin_shift 1 29 30\n"),
 }
 
@@ -119,7 +124,9 @@ def add_balance_rig(game):
 def stage(work, name, script, build):
     game = work / "game"
     if name in ("materials", "components"):
-        subprocess.run([build / "judas_mechanical_damage_script_tests", "--stage-export", game,
+        # The validation fixture generator deliberately lives outside a distributed SDK.
+        tools = Path(os.environ.get("JUDAS_TEST_TOOLS", build))
+        subprocess.run([tools / "judas_mechanical_damage_script_tests", "--stage-export", game,
                         HERE / "services" / script], check=True, timeout=30)
         return next(game.glob("*.judasproj"))
     if name == "ragdoll":
@@ -498,12 +505,7 @@ def loopback(entry, root, other, port, entity, count):
     binary = entry.parent / "Impact/judas"
     env = dict(os.environ, XDG_DATA_HOME=str(root / "host-user"), XDG_CONFIG_HOME=str(root / "host-config"),
                JUDAS_GRAPHICS="vulkan", JUDAS_WINDOW_SIZE="640x360")
-    for key in ("JUDAS_TEST_SCRIPT", "JUDAS_NATIVE_ONLY", "JUDAS_FORBID_QUICKJS", "JUDAS_DISABLE_FIXED"):
-        env.pop(key, None)
-    if other:
-        env["JUDAS_DISABLE_FIXED"] = "1"
-    else:
-        env.update(JUDAS_NATIVE_ONLY="1", JUDAS_FORBID_QUICKJS="1")
+    env.pop("JUDAS_TEST_SCRIPT", None)
     log = root / "host.log"
     with log.open("w") as out, (root / "host.stderr").open("w") as err:
         server = subprocess.Popen(["stdbuf", "-oL", binary, "--host", str(port)], cwd=binary.parent,
@@ -533,13 +535,8 @@ def loopback(entry, root, other, port, entity, count):
 
 def preferences(entry, root, mode):
     env = dict(os.environ, XDG_DATA_HOME=str(root / "user"), XDG_CONFIG_HOME=str(root / "config"))
-    for key in ("JUDAS_TEST_SCRIPT", "JUDAS_NATIVE_ONLY", "JUDAS_FORBID_QUICKJS", "JUDAS_DISABLE_FIXED",
-                "JUDAS_WINDOW_SIZE", "JUDAS_GRAPHICS"):
+    for key in ("JUDAS_TEST_SCRIPT", "JUDAS_WINDOW_SIZE", "JUDAS_GRAPHICS"):
         env.pop(key, None)
-    if mode == "native":
-        env.update(JUDAS_NATIVE_ONLY="1", JUDAS_FORBID_QUICKJS="1")
-    else:
-        env["JUDAS_DISABLE_FIXED"] = "1"
     rows = []
     binary = entry.parent / "Impact/judas"
     player = digest(binary)
@@ -571,7 +568,7 @@ def run(build, launcher, scratch, evidence, name):
             client = project.parent / "Assets/scripts" / script
             client.write_text(client.read_text().replace("PORT_FROM_TEST", str(port)))
         reference = None
-        for mode in ("native", "mixed"):
+        for mode in ("native", "source"):
             root = evidence / mode
             root.mkdir()
             stage_dir = work / mode
@@ -580,11 +577,7 @@ def run(build, launcher, scratch, evidence, name):
             shutil.copy2(launcher, entry)
             package = stage_dir / "Impact"
             with (root / "build.log").open("w") as out:
-                subprocess.run([build / "judas_export", "--"+mode, project, package],
-                               stdout=out, stderr=subprocess.STDOUT, check=True, timeout=1200)
-                if mode == "native":
-                    subprocess.run([sys.executable, HERE / "audit_link.py", "--desktop", build, package / "judas"],
-                                   stdout=out, stderr=subprocess.STDOUT, check=True, timeout=120)
+                stage_player(build, mode, project, package, out)
             other = evidence / "native" if reference is not None else None
             if name == "preferences":
                 rows = preferences(entry, root, mode)

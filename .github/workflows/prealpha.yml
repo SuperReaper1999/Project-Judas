@@ -49,7 +49,7 @@ jobs:
     if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     name: linux
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 100
     env:
       SDL_AUDIODRIVER: dummy
       LIBGL_ALWAYS_SOFTWARE: '1'
@@ -64,7 +64,7 @@ jobs:
           fetch-depth: 1
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
           cache-dependency-path: tools/verification/package-lock.json
       - name: Native and optional verification prerequisites
@@ -110,12 +110,9 @@ jobs:
         run: |
           ccache --zero-stats
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DJUDAS_BUILD_CHANNEL="$CHANNEL" -DJUDAS_ENABLE_VALIDATION=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-      - name: Build focused dependencies and public SDK
-        run: |
-          target=judas_ci_tests
-          if [ "${{ inputs.full }}" = true ]; then target=judas_prealpha_tests; fi
-          cmake --build build --target "$target" judas_linux_sdk -j2
-      - name: Compare standalone compiled functions with bundled QuickJS
+      - name: Build the public SDK
+        run: python3 tools/workspace_storage.py run -- cmake --build build --target judas_linux_sdk -j2
+      - name: Compare compiled functions with recorded answers and V8
         run: |
           python3 tools/workspace_storage.py run -- cmake --build build --target judas_compiled_check -j2
           python3 tools/workspace_storage.py run -- build/judas_compiled_check
@@ -135,9 +132,12 @@ jobs:
           python3 tools/workspace_storage.py run -- python3 scripts/compiled_standard_library.py build/judas_compiled_check --require-synchronous --report .cache/prealpha/ci/standard-library.json
       - name: Focused native gates
         run: |
-          label=routine
-          if [ "${{ inputs.full }}" = true ]; then label=prealpha; fi
-          xvfb-run -a ctest --test-dir build -L "$label" -j2 --output-on-failure
+          flags=()
+          if [ "${{ inputs.full }}" != true ]; then flags+=(--routine); fi
+          python3 tools/workspace_storage.py run -- xvfb-run -a \
+            python3 -Bu projects/native_delivery/Tests/qualify_native_suite.py build .cache/prealpha/native-suite \
+              --batch-size 12 --jobs 2 --temporary-binaries "${flags[@]}"
+        shell: bash
       - name: Qualify SDK on its declared Linux baseline
         run: |
           python3 build/linux-sdk/tools/inspect_sdk.py build/linux-sdk --host-check --max-glibc 2.39 --require-os ubuntu:24.04 --output .cache/prealpha/ci/sdk-qualification.json
@@ -152,6 +152,7 @@ jobs:
         with:
           name: prealpha-linux-${{ github.sha }}
           path: |
+            .cache/prealpha/native-suite/
             .cache/prealpha/validation/
             .cache/prealpha/ci/
             build/judas-build-info-Release.json

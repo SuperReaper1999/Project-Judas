@@ -188,7 +188,7 @@ int main(int argc, char** argv) {
             scripts.SetDebugger([&](const ScriptDebugStop& stop) {
                 ++stops;
                 Check(!stop.frames.empty() && stop.frames.front().file == "Assets/probe.js",
-                      "actual project instruction stops inside the owning QuickJS callback");
+                      "actual project instruction stops inside the owning JudasJS callback");
                 const auto physical = host.world.Physics().GetTransform(host.world.RuntimeBody(2));
                 const auto velocity = host.world.Physics().GetLinearVelocity(host.world.RuntimeBody(2));
                 const auto clock = host.world.SimulationTimeSeconds();

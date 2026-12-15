@@ -71,7 +71,7 @@ SCREENSHOT 75 {root}/reset.png
 
 
 def cross_load(parent, launcher, donor, native, same_backend):
-    root = Path(mkdtemp(prefix="cross-native-" if native else "cross-mixed-", dir=parent))
+    root = Path(mkdtemp(prefix="cross-native-" if native else "cross-source-", dir=parent))
     print(root, flush=True)
     saves = list((donor / "user").rglob("test-browser.save"))
     require(len(saves) == 1, "expected one isolated browser lab slot")
@@ -88,7 +88,7 @@ def cross_load(parent, launcher, donor, native, same_backend):
 
 
 def play(parent, launcher, reference=None):
-    root = Path(mkdtemp(prefix="browser-mixed-" if reference else "browser-native-", dir=parent))
+    root = Path(mkdtemp(prefix="browser-source-" if reference else "browser-native-", dir=parent))
     print(root, flush=True)
     start = run_trace(launcher, root, reference, "start", 13, 110, f"""
 AXIS move_y 1 5 80
@@ -123,9 +123,9 @@ WAIT_SERVICES save 30000 109
 
 
 if __name__ == "__main__":
-    evidence, strict, mixed = [Path(p).resolve() for p in sys.argv[1:]]
+    evidence, strict, source = [Path(p).resolve() for p in sys.argv[1:]]
     native_run = play(evidence, strict)
-    mixed_run = play(evidence, mixed, native_run)
-    cross_load(evidence, strict, mixed_run, True, native_run)
-    cross_load(evidence, mixed, native_run, False, mixed_run)
+    source_run = play(evidence, source, native_run)
+    cross_load(evidence, strict, source_run, True, native_run)
+    cross_load(evidence, source, native_run, False, source_run)
     print("PASS two-way slot interchange, 90 matching frames in each direction")

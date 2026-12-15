@@ -2,16 +2,10 @@
 #include "Project.h"
 #include <cstdint>
 
-// Source desktops compile every export. Migration hosts can still choose
-// between compiling the project and copying a matching Release runtime.
-bool DesktopScriptCompilerRequired();
-bool DesktopScriptCompilerAvailable();
-
 struct ProjectExportOptions {
     std::string destination; // exact package directory, not its parent
-    std::string runtimeExecutable; // matching Release tool for staging or mixed export
+    std::string runtimeExecutable; // matching Release tool for cross-target staging only
     std::string engineDataRoot; // empty: resolve installed/development engine data
-    bool compileScripts = DesktopScriptCompilerRequired();
     // Android/Web take a fresh validated snapshot, then compile for the target.
     bool stageContentOnly = false;
 };
@@ -22,7 +16,7 @@ struct ProjectExportResult {
     std::uintmax_t assetBytes=0,deduplicatedBytes=0,excludedAssetBytes=0;
     double seconds = 0;
 };
-// Linux desktop baseline. Copies a verified Release runtime, all registered
+// Linux desktop baseline. Compiles a fixed Release runtime, all registered
 // assets by default, or opt-in dependency closure with explicit runtime roots. Transactional
 // staging: existing packages are replaced, arbitrary directories are refused.
 bool ExportProject(const Project& project, const ProjectExportOptions& options,

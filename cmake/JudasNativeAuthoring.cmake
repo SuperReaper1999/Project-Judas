@@ -14,7 +14,6 @@ target_link_libraries(judas_sdk_editor PRIVATE judas_editor_core)
 judas_installed_tool(judas_sdk_export judas_export src/ExportMain.cpp)
 judas_installed_tool(judas_sdk_mod judas_mod tools/ModTool.cpp)
 target_link_libraries(judas_sdk_mod PRIVATE judas_world_authoring)
-target_compile_definitions(judas_sdk_mod PRIVATE JUDAS_COMPILED_OBJECTS=1)
 judas_installed_tool(judas_sdk_runtime judas ${JUDAS_PLAYER_SOURCES})
 target_compile_definitions(judas_sdk_runtime PRIVATE JUDAS_RUNTIME_BUILD_CONFIG="$<CONFIG>")
 # Record the actual host link inputs. The staged game replaces the two
@@ -31,15 +30,11 @@ add_custom_target(judas_native_authoring DEPENDS judas_sdk_script_check
 function(judas_install_game_compiler component tools)
     install(PROGRAMS scripts/compile_installed_game.py DESTINATION ${tools} RENAME judas_compile_game
         COMPONENT ${component} EXCLUDE_FROM_ALL)
-    install(FILES src/scripting/compiled/Numeric.h src/scripting/compiled/ArrayGuards.h
-        DESTINATION share/judas/compiler/src/scripting/compiled COMPONENT ${component} EXCLUDE_FROM_ALL)
 endfunction()
 judas_install_game_compiler(JudasAuthoring bin)
-if(JUDAS_NATIVE_TEST_SDK)
-    judas_record_player_link(judas native-test-link.json)
-    judas_install_compiler_inputs(JudasTestCompiler)
-    judas_install_game_compiler(JudasTestCompiler .)
-endif()
+judas_record_player_link(judas player-link.json)
+judas_install_compiler_inputs(JudasSDKCompiler)
+judas_install_game_compiler(JudasSDKCompiler .)
 install(DIRECTORY assets/fonts assets/branding assets/editor DESTINATION assets
     COMPONENT JudasAuthoring EXCLUDE_FROM_ALL)
 install(FILES LICENSE DESTINATION . COMPONENT JudasAuthoring EXCLUDE_FROM_ALL)

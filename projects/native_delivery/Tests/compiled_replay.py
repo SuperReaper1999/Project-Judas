@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 from compiled_matrix import HERE, REPO, digest
-from player_trace import require, rows
+from player_trace import stage_player, require, rows
 
 
 def trial_directory(args, mode, trial):
@@ -33,16 +33,8 @@ def replay(mode, work, args, trial):
 
 
 def export(mode, package, output, args):
-    strict = mode == "native"
-    command = [args.build / "judas_export"]
-    if not strict:
-        command.append("--mixed")
     with (output / "build.log").open("w") as log:
-        subprocess.run(command + [args.project, package], check=True, cwd=REPO, timeout=1500,
-                       stdout=log, stderr=subprocess.STDOUT)
-        if strict:
-            subprocess.run([sys.executable, HERE / "audit_link.py", "--desktop", args.build, package / "judas"],
-                           check=True, timeout=180, stdout=log, stderr=subprocess.STDOUT)
+        stage_player(args.build, mode, args.project, package, log)
 
 
 def launch(mode, package, output, args):
@@ -58,22 +50,23 @@ def launch(mode, package, output, args):
     environment = dict(os.environ, JUDAS_GRAPHICS=args.graphics, JUDAS_WINDOW_SIZE=args.size,
                        JUDAS_TEST_SCRIPT=str(route), JUDAS_METADATA_TRACE="1",
                        XDG_CONFIG_HOME=str(output / "config"), XDG_DATA_HOME=str(output / "user"))
-    for key in ("JUDAS_NATIVE_ONLY", "JUDAS_FORBID_QUICKJS", "JUDAS_DISABLE_FIXED", "JUDAS_TRACE_FIXED",
+    for key in ("JUDAS_TRACE_FIXED",
                 "JUDAS_ENGINE_ROOT", "JUDAS_HITCH_OUTPUT", "JUDAS_PROFILE", "JUDAS_PROFILE_OUTPUT",
                 "JUDAS_PROFILE_DEPTH", "JUDAS_PROFILE_SCRIPTS", "JUDAS_PROFILE_RENDER_DETAIL"):
         environment.pop(key, None)
     if args.profile_depth is not None:
         environment.update(JUDAS_PROFILE="1", JUDAS_PROFILE_OUTPUT=str(output / "profile.json"),
                            JUDAS_PROFILE_DEPTH=str(args.profile_depth), JUDAS_PROFILE_SCRIPTS="0")
-    if strict:
-        environment.update(JUDAS_NATIVE_ONLY="1", JUDAS_FORBID_QUICKJS="1")
-    else:
-        environment["JUDAS_DISABLE_FIXED"] = "1"
     files = [package / "judas", *sorted(package.rglob("*.js"))]
     identity = {"input": digest(args.route), "project": digest(args.project), "launcher": digest(launcher),
                 "package": {str(p.relative_to(package)): digest(p) for p in files}}
     (output / "identity.json").write_text(json.dumps(identity, indent=2)+"\n")
-    shutil.copy2(package / "BUILD_PROVENANCE.json", output)
+    if strict:
+        shutil.copy2(package / "BUILD_PROVENANCE.json", output)
+    else:
+        require(digest(package / "judas") == digest(args.build / "judas"), "source player changed")
+        identity = subprocess.check_output([package / "judas", "--build-info-json"], timeout=10)
+        (output / "SOURCE_BUILD_INFO.json").write_bytes(identity)
     log = output / "run.log"
     diagnostic = output / "run.trace"
     execute = [launcher]
@@ -85,7 +78,7 @@ def launch(mode, package, output, args):
     require("script asset=" not in diagnostic.read_text(), f"{mode} scripting fault")
     text = log.read_text()
     contexts = re.search(r"JSON-contexts=(\d+)", text)
-    require(contexts and (int(contexts[1]) == 0) == strict, f"unexpected {mode} metadata path")
+    require(contexts and int(contexts[1]) == 0, f"unexpected {mode} metadata path")
     samples = rows(log)
     require(len(samples) == int(count[1]), f"{mode} logged {len(samples)} of {count[1]} frames")
     require(all(int(line.split(",")[0]) == i for i, line in enumerate(samples)), f"{mode} frame order")
@@ -161,7 +154,7 @@ def compare(args):
     with TemporaryDirectory(dir=args.scratch, prefix="replay-") as tmp:
         reference, identities = None, {}
         for trial in range(args.trials):
-            order = ("native", "mixed") if trial % 2 == 0 else ("mixed", "native")
+            order = ("native", "source") if trial % 2 == 0 else ("source", "native")
             pair = {}
             for mode in order:
                 pair[mode] = replay(mode, Path(tmp), args, trial)
@@ -172,19 +165,19 @@ def compare(args):
                     pair[mode]["workload"] = json.loads((output / "workload.json").read_text())["frames"]
             if reference is None:
                 reference = pair["native"]
-            compare_trial(args.evidence, trial, pair["native"], pair["mixed"])
+            compare_trial(args.evidence, trial, pair["native"], pair["source"])
             require(reference == pair["native"], f"trial {trial + 1} differs from the first trial")
 
 
-def compare_trial(evidence, trial, native, mixed):
-    require(native["scripts"] == mixed["scripts"], "player packages contain different scripts")
+def compare_trial(evidence, trial, native, source):
+    require(native["scripts"] == source["scripts"], "player packages contain different scripts")
     differences = {}
     for key in ("samples", "messages", "workload"):
         if key not in native:
             continue
-        differences[key] = [i for i, (a, b) in enumerate(zip(native[key], mixed[key])) if a != b]
-        differences[key].extend(range(min(len(native[key]), len(mixed[key])), max(len(native[key]), len(mixed[key]))))
-    differences["screenshots"] = [p for p, image in native["screenshots"].items() if mixed["screenshots"][p] != image]
+        differences[key] = [i for i, (a, b) in enumerate(zip(native[key], source[key])) if a != b]
+        differences[key].extend(range(min(len(native[key]), len(source[key])), max(len(native[key]), len(source[key]))))
+    differences["screenshots"] = [p for p, image in native["screenshots"].items() if source["screenshots"][p] != image]
     name = "differences.json" if trial == 0 else f"differences-{trial + 1}.json"
     (evidence / name).write_text(json.dumps(differences, indent=2)+"\n")
     for key, mismatches in differences.items():

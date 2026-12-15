@@ -37,7 +37,7 @@ struct ParseRecord {
         if (names) {
             auto it=names->find(key);
             if (it==names->end()) return nullptr;
-            // QuickJS looks up the first parse record in a small object.
+            // The legacy runtime looks up the first parse record in a small object.
             // From nine members onward its index finds the most recent one.
             // This affects context.source only, never the final property.
             index=children.size()<=8?it->second.first:it->second.last;

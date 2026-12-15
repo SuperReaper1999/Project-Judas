@@ -31,9 +31,10 @@ See the [platform support matrix](docs/ALPHA_SUPPORT_MATRIX.md).
 Install the [native build prerequisites](docs/DISTRIBUTION.md). From the checkout:
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DJUDAS_BUILD_CHANNEL=Experimental -DJUDAS_ENABLE_VALIDATION=ON
-python3 tools/workspace_storage.py run -- cmake --build build --target judas_prealpha_tests judas_linux_sdk -j2
-python3 tools/workspace_storage.py run -- ctest --test-dir build -L prealpha -j1 --output-on-failure
+npm ci --ignore-scripts --prefix tools/verification
+python3 tools/workspace_storage.py run -- cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DJUDAS_VULKAN=OFF -DJUDAS_BUILD_CHANNEL=Experimental -DJUDAS_ENABLE_VALIDATION=ON
+python3 tools/workspace_storage.py run -- cmake --build build --target judas_linux_sdk -j2
+python3 tools/workspace_storage.py run -- python3 -Bu projects/native_delivery/Tests/qualify_native_suite.py build .cache/registered --jobs 2 --batch-size 4 --temporary-binaries
 ```
 
 Reuse the active build and keep outputs under the [bounded storage policy](docs/WORKSPACE_STORAGE.md).

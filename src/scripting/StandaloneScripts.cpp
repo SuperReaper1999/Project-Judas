@@ -938,9 +938,8 @@ bool ScriptSystem::ValidateJson(const std::string &text, std::string &error, boo
 bool ScriptSystem::SourceFingerprint(const AssetDatabase &assets, const Scene &scene,
                                      std::string &digest, std::string &error, bool) {
     const auto *program = JudasFixed::compiled;
-    if ((!JudasFixed::project && (!program || !program->standalone)) || std::getenv("JUDAS_DISABLE_FIXED") ||
-        std::getenv("JUDAS_DISABLE_NATIVE_JS")) {
-        error = "native-only: missing or disabled standalone program";
+    if (!JudasFixed::project && (!program || !program->standalone)) {
+        error = "native-only: missing standalone program";
         return false;
     }
     std::filesystem::path base;

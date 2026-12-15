@@ -4,7 +4,7 @@
 
 The [Linux source editor](judasjs/compiled-projects.md#play-in-the-editor)
 supports breakpoints, stepping, inspection and deliberate live reload on compiled
-JudasJS. The migration editor also supports the same core controls on QuickJS.
+JudasJS.
 Fixed game exports omit source debugger probes and the module loader.
 
 ## Start debugging
@@ -36,8 +36,7 @@ bound. Multiple statements and loops on one line are not independently steppable
 In native Play, `debugger;` pauses when attached. **Break on exceptions**
 stops once when an exception crosses a generated function or catch boundary,
 including caught exceptions. Continue lets the original handler run. Engine
-budget limits and cancellation bypass script catches. The mixed editor uses
-QuickJS instruction hooks and does not provide this exception option.
+budget limits and cancellation bypass script catches.
 
 ### What inspection means
 
@@ -60,8 +59,7 @@ Native stops read the embedded module bytes, including on late attachment.
 An 8 MiB copy budget per stop bounds the source pane. The debugger names the
 nearest lexical slots and skips imported getters. Step into the imported
 function to see its own bindings. Lowered generators can expose compiler
-temporaries. In the mixed editor the 8 MiB budget applies per session and
-source retention starts on attachment. The stopped view uses the loaded
+temporaries. The stopped view uses the loaded
 snapshot when available. The separate editor buffer retains unsaved work.
 
 ### Pause correctness
@@ -86,9 +84,7 @@ Source files remain ordinary `.js` files; an external editor works equally well.
 
 **Check sources** and **Check project scripts** compile and link without
 executing project code. Native Play checks the registered graph and reports
-the first failing dependency. In the mixed editor the first command checks
-enabled slots and their dependencies and the second checks the catalog,
-reporting up to 128 failures. Inspector metadata evaluation is separate and
+the first failing dependency. Inspector metadata evaluation is separate and
 does execute modules without a live world.
 
 **Reload scripts** schedules the change between callbacks. Close any network
@@ -96,7 +92,7 @@ session first. Finish pending saves and scene operations before reloading.
 
 1. Native Play snapshots the saved modules and builds changed units in the
    background. The old game continues to run. A second edit during compilation
-   rejects the stale candidate. The mixed editor preflights a fresh VM.
+   rejects the stale candidate.
 2. With **Keep JSON state**, validate each live instance's bounded JSON
    `state` at publication time, including ticks played during compilation.
 3. Run the old nonfaulted `destroy` callbacks and retire slot-owned signals,
@@ -143,7 +139,6 @@ load reinstates the saved `state` and skips `start()`. Move the lookup
 into a helper called by both `start()` and `restore()`. Keep new-game
 initialization such as resetting the score in `start()`. See the
 [lifecycle reference](judasjs/lifecycle.md) for callback ordering.
-The migration editor uses QuickJS source positions.
 
 For CI or an external editor:
 

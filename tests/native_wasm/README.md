@@ -26,8 +26,5 @@ over 381 inputs and verifies overflow traps without publishing partial writes.
 The limited, test-only body output rejects loops (the freestanding adapter does
 not provide the native runtime's budget exception machinery). It is not the
 full native object-value runtime, an Emscripten game export, proof of browser
-gameplay, or a claim that the existing browser player no longer needs QuickJS.
-Nothing in the existing player/export path changes. The next integration step
-is to link the object emitter, native values, and the existing cross-built ICU
-under the pinned Emscripten toolchain, then route a real browser export through
-that player with a QuickJS-free link audit and an actual browser run.
+gameplay or a link audit. See the [browser exporter](../../docs/BROWSER_SUPPORT.md)
+for the complete game path.

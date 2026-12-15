@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import package_sdk
 import build_android
 import package_source
+from prealpha_sdk_readonly_checks import compiler_fixture
 
 
 BUILD = {"schema": 1, "version": "0.1.0-prealpha", "maturity": "pre-alpha",
@@ -112,6 +113,12 @@ class PackagingChecks(unittest.TestCase):
         # The fixture tool is independent of Judas, so the test also detects absent probes.
         executable.write_text("#!" + sys.executable + "\nprint(" + repr(json.dumps(BUILD)) + ")\n")
         executable.chmod(0o755)
+        # Mock only the host-specific Ninja/CMake work. The real inventory,
+        # compiler validation, manifest and checksum checks still run.
+        staging = patch.object(package_sdk, "stage_compiler",
+                               side_effect=lambda source, build, root: compiler_fixture(root))
+        self.compiler_stage = staging.start()
+        self.addCleanup(staging.stop)
         self.args = argparse.Namespace(source=self.source, bin_dir=self.binaries,
                                        output=self.output, inventory=self.inventory,
                                        build_info=self.build_info, replace=True, probe_tools=os.name != "nt")
@@ -274,17 +281,16 @@ add_executable(${target} ${sources})
             probe.assert_called_once()
         self.assertFalse(self.output.exists())
 
-    def test_native_test_sdk_identity_cannot_be_relabelled_or_replace_regular_sdk(self):
+    def test_compiler_is_mandatory_and_legacy_test_build_cannot_replace_sdk(self):
         package_sdk.stage(self.args)
         receipt = (self.output / package_sdk.MANIFEST).read_bytes()
-        self.args.native_test = True
-        with self.assertRaisesRegex(ValueError, "JUDAS_NATIVE_TEST_SDK"):
-            package_sdk.stage(self.args)
+        self.compiler_stage.side_effect = lambda source, build, root: None
+        for self.args.release in (False, True):
+            with self.assertRaisesRegex(ValueError, "Incomplete compiled SDK"):
+                package_sdk.stage(self.args)
         self.build_info.write_text(json.dumps(dict(BUILD, build_id='fixture-native-test')))
-        with self.assertRaisesRegex(ValueError, "replace a conventional SDK"):
-            package_sdk.stage(self.args)
-        self.args.native_test = False
-        with self.assertRaisesRegex(ValueError, "JUDAS_NATIVE_TEST_SDK"):
+        self.args.release = False
+        with self.assertRaisesRegex(ValueError, "obsolete test build"):
             package_sdk.stage(self.args)
         with self.assertRaisesRegex(ValueError, "cannot be used for a release"):
             package_sdk.identity(self.build_info, release=True)
@@ -292,7 +298,7 @@ add_executable(${target} ${sources})
         package_sdk.verify(self.output)
 
     def test_native_player_uses_the_audited_link_and_excludes_host_objects(self):
-        record = self.binaries / 'native-test-link.json'
+        record = self.binaries / 'player-link.json'
         inputs = ['main.cpp.o', 'libjudas_native_engine.a']
         command = ['/usr/bin/c++', 'DesktopHost.cpp.o', 'DesktopDebugger.cpp.o', *inputs, '-o', 'judas']
         line = shlex.join(['stage.py', '--record', str(record), *command]) + ' && :'

@@ -1,6 +1,7 @@
 """Audit a Linux Release player before stripping or reconfiguring its build."""
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -29,6 +30,38 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+# An installed SDK ships audited archive inputs and a hash-checked
+# link plan. Unlike the build tree it does not retain generated objects.
+kit = args.build / "share/judas/player"
+if args.desktop and (args.build / "SDK_MANIFEST.json").is_file():
+    player = args.exported_player
+    receipt = json.loads((player.parent / "BUILD_PROVENANCE.json").read_text())
+    identity = json.loads((args.build / "BUILD_INFO.json").read_text())
+    require(receipt["runtime_sha256"] == digest(player) and
+            receipt["exporter"] == receipt["runtime"] == identity, "Incorrect SDK player identity")
+    plan = json.loads((kit / "link.json").read_text())
+    require("libjudas_native_engine.a" in plan["args"], "Missing native player archive")
+    for name in plan["args"]:
+        if name.endswith((".o", ".a")):
+            path = kit / name
+            key = str(path.relative_to(args.build))
+            require(digest(path) == plan["hashes"][key], "Changed SDK link input " + name)
+    engine = kit / "libjudas_native_engine.a"
+    members = inspect("ar", "t", engine)
+    symbols = inspect("nm", "-C", player)
+    for name in ("ScriptSystem.cpp.o", "BindingAdapter.cpp.o", "Values.cpp.o", "JudasCompiledLibrary.cpp.o"):
+        require(name in members, "Missing archive member " + name)
+    for name in ("ScriptSystem::Fixed(", "JudasCompiled::projectModules()", "JudasCompiled::buildLibrary(",
+                 "JudasCompiled::Context::invoke("):
+        require(name in symbols, "Missing compiled implementation " + name)
+    for text in (json.dumps(plan["args"]), members, symbols, inspect("readelf", "-d", player)):
+        require(not re.search(r"quickjs|libjudas_engine\.a|NativeGuard\.cpp\.o|DesktopHost\.cpp\.o|"
+                              r"DesktopDebugger\.cpp\.o|NativeDebugHook|DebugActivation::point|"
+                              r"JS_(?:NewRuntime|NewContext|Eval|FreeRuntime|ParseJSON|ResolveModule|ReadObject|WriteObject)",
+                              text, re.I), "Unexpected source host or interpreter input in SDK player")
+    print("PASS installed link plan, archive, symbols, dynamic dependencies and receipt", digest(player))
+    raise SystemExit(0)
+
 identity = digest(player)
 require(identity == digest(args.exported_player), "Packaged player differs from build")
 mapping = link_map.read_text()
@@ -50,8 +83,7 @@ if args.objects or args.desktop:
         game_symbols = inspect("nm", "-C", game)
         require("DebugActivation" not in game_symbols and "DebugSession" not in game_symbols,
                 "Interactive debugger probes in generated game object")
-    # The shared callback scheduler also builds for the mixed engine. Verify
-    # the exact scheduler object inside this archive came from the native target.
+    # Verify the scheduler in the archive came from the compiled target.
     compiled = args.build / "CMakeFiles/judas_compiled_scripts.dir/src/ScriptSystem.cpp.o"
     archived = subprocess.check_output(["ar", "p", args.build / "libjudas_native_engine.a", "ScriptSystem.cpp.o"])
     require(archived == compiled.read_bytes(), "Unexpected script scheduler object")

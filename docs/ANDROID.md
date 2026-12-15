@@ -40,7 +40,7 @@ python3 tools/build_android.py /path/to/Project/breakwater.judasproj \
 
 Every APK compiles the validated package scripts into each ABI. The older
 `--native-js` flag is accepted for compatibility. You can also use a matching
-Linux Release build configured with `-DJUDAS_NATIVE_DESKTOP=ON`. For example,
+[Linux Release build](judasjs/compiled-projects.md#prepare-the-authoring-build). For example,
 with `native` pointing to that desktop build directory:
 
 ```sh

@@ -13,5 +13,5 @@ system SDL2/GLM packages. No configure-time download.
 Archives are unmodified. tools/build_android.py copies SDL Java sources into its
 staging directory and makes two asserted receiver-registration adaptations for
 Android 13+ target SDK rules, described in docs/ANDROID.md. No other vendor source
-changes are applied. Existing pinned FreeType/HarfBuzz/ICU/QuickJS/Recast sources
+changes are applied. Existing pinned FreeType/HarfBuzz/ICU/Recast sources
 are reused; Android does not substitute a different physics or scripting runtime.

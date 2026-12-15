@@ -9,47 +9,33 @@ game sources in your project, edits to your calls or hand-written C++ gameplay.
 
 ## Prepare the authoring build
 
-Use a writable Linux Release source build with its normal dependencies, Node.js,
-the pinned TypeScript parser and Python 3.11 or newer. If needed, install the
-parser once with `npm ci --prefix tools/verification`. Alternatively set
-`JUDAS_TYPESCRIPT` to the installed TypeScript module. From the repository root,
-using an existing compatible Ninja build directory where possible, run
+Use a Linux Release build with the usual engine dependencies, CMake 3.21+,
+Ninja, Python 3.11+, Node.js and the pinned parser. The automated comparisons
+use Node 24. Install the parser before configuring. Keep the compiler and
+engine libraries available on the authoring machine. Players exported with
+a fixed registry run independently of the build tools.
 
 ```sh
 b=build
+npm ci --ignore-scripts --prefix tools/verification
 python3 tools/workspace_storage.py check
 python3 tools/workspace_storage.py run -- cmake -S . -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DJUDAS_BUILD_CHANNEL=Experimental -DJUDAS_NATIVE_DESKTOP=ON -DJUDAS_NATIVE_JS=
-python3 tools/workspace_storage.py run -- cmake --build "$b" -j2 \
-  --target judas_desktop_tools
+  -DJUDAS_BUILD_CHANNEL=Experimental -DJUDAS_VULKAN=OFF
+python3 tools/workspace_storage.py run -- cmake --build "$b" -j2 --target judas_desktop_tools
 ```
 
-The desktop option enables whole-project compilation. All Linux tools in
-the SDK inventory share the native engine. The build graph excludes QuickJS,
-the VM benchmark, the mixed editor and the interpreter comparison executable.
-For just the editor and its player and exporter, build the target
-`judas_editor`. Build `judas_script_check` to compile and link a project
-without running its scripts. Run it with the path to the `.judasproj`.
+All Linux tools in the SDK inventory use the same compiled engine.
+Build `judas_editor` for the editor with its player and exporter. Run
+`judas_script_check` with a `.judasproj` to compile and link a project
+without running its scripts. Reconfigure older build trees before use and
+remove any previous `JUDAS_NATIVE_JS` override. Older installed tools keep
+their original behaviour until you replace the installation.
 
-Keep the source build, its compiler and any dependency paths available on the
-authoring machine. The game package runs independently of the build tools.
-The installed Alpha and portable SDKs do not acquire this feature from a
-separate source build. This profile builds tools for use in their checkout.
-For installed native authoring, choose the full test SDK or the smaller
-authoring kit below.
+## Full Linux SDK
 
-For the migration configuration, set `-DJUDAS_NATIVE_DESKTOP=OFF` and
-`-DJUDAS_NATIVE_OBJECTS=ON` instead. This keeps native Play and desktop
-Export alongside a QuickJS source player, exporter and optional mixed editor.
-With all three native options off the default build still uses QuickJS.
-
-## Full Linux test SDK
-
-`JUDAS_NATIVE_TEST_SDK=ON` selects the native desktop engine and installed
-compiler for the entire public tool inventory. Use Linux, CMake 3.21+, Ninja,
-Python 3.11+, Node and the pinned parser. Keep the staged SDK together and
-copy example projects to writable directories. Run the tools from the
-installation root. The intermediate build tools expect the installed layout.
+Keep the staged SDK together. Copy example projects to writable directories.
+Use the staged tools from the installation root. Use `JUDAS_SDK_RELEASE=ON`
+for a candidate from a clean Release checkout with known provenance.
 
 For a system Vulkan build on Debian or Ubuntu, use compiler notices from the
 packages you actually link. For OpenGL alone, set `JUDAS_VULKAN=OFF` and
@@ -62,26 +48,20 @@ notices="$PWD/.cache/test-sdk-notices"
 python3 tools/vulkan/debian_compiler_notices.py "$notices"
 python3 tools/workspace_storage.py run -- cmake -S . -B "$b" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DJUDAS_BUILD_CHANNEL=Experimental \
-  -DJUDAS_NATIVE_TEST_SDK=ON -DJUDAS_SDK_RELEASE=OFF -DJUDAS_NATIVE_JS= \
   -DJUDAS_VULKAN=ON -DJUDAS_VULKAN_PACKAGE_METADATA="$notices"
-python3 tools/workspace_storage.py run -- cmake --build "$b" -j2 --target judas_linux_native_test_sdk
-sdk="$b/linux-native-test-sdk"
+python3 tools/workspace_storage.py run -- cmake --build "$b" -j2 --target judas_linux_sdk
+sdk="$b/linux-vulkan-sdk"  # linux-sdk for OpenGL only
 python3 "$sdk/tools/package_sdk.py" verify "$sdk"
 python3 "$sdk/tools/inspect_sdk.py" "$sdk" --host-check --output .cache/native-test-host.json
 ```
 
-To stage directly to a dedicated installation, configure
-`JUDAS_NATIVE_TEST_SDK_OUTPUT` with that absolute directory and use it for
-`sdk`. Restaging verifies the previous test inventory before replacement.
-Choose a new destination for a damaged installation. The target records
-`native-test-audit.json` and `native-test-link.json` under the build directory.
-The graph, engine archive, public binaries and recorded player link are checked
-for QuickJS. The manifest uses the `native-test` preset and the build ID ends
-in `-native-test`. Release packaging rejects that identity.
+Staging verifies the inventory and records `desktop-audit.json` and
+`player-link.json` under the build directory. The audit reads the Ninja
+build graph, engine archive, public binaries and actual player link inputs.
 
 The authoring dependencies are the same as the compact kit below. Inspect
 `share/judas/player/link.json` for the compiler path and system libraries.
-The Ubuntu 24.04 check uses Node 22, the system C++ compiler, SDL2 and Vulkan
+The Ubuntu 24.04 check uses Node 24, the system C++ compiler, SDL2 and Vulkan
 development packages, binutils and working graphics drivers. Games export
 with a fixed registry. No Node or C++ compiler is needed to play them.
 
@@ -95,7 +75,7 @@ SDK it also compiles and links the registered scripts in each shipped project
 without executing them. Run `scripts/qualify_sdk.py` as described in
 [distribution](../DISTRIBUTION.md). The compiled player must match the
 export receipt and SDK build, contain the fixed registry and exclude the
-interactive script host. The ordinary SDK retains its exact player-copy check.
+interactive script host.
 
 At `cfea88fe`, the [Ubuntu 24.04 installation test](https://github.com/SuperReaper1999/Project-Judas/actions/runs/49554995012)
 relocated the read-only SDK to a second runner without a checkout. It checked
@@ -138,7 +118,7 @@ The Experimental native authoring kit contains the editor, source player,
 checker, exporter, mod tool, parser and fixed-player link inputs.
 See [native scripted mods](../MODDING.md#native-linux-standalone-games)
 for preparing trusted replacements after export. Build on Linux with
-CMake 3.21 or later, Ninja, the native desktop profile and the pinned parser.
+CMake 3.21 or later, Ninja, a C++ compiler and the pinned parser.
 Use a fresh destination. For Vulkan, supply compiler provenance and licence
 files matching the actual glslang and SPIR-V Tools build. For system Debian
 packages, `tools/vulkan/debian_compiler_notices.py` can collect these.
@@ -173,20 +153,15 @@ the kit to a read-only path and uses disposable projects and saves.
 python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_portable_authoring.py "$sdk" "$launcher" .cache
 ```
 
-## Migration roadmap
+## Runtime and compatibility
 
-* Check other supported Linux installations and real project migrations
-  before changing the default. The opt-in SDK has passed the separate Ubuntu
-  runner above. A locally built kit can require a newer system C library.
-* Continue language comparisons and real-project checks. Expand the Android
-  and browser device matrix and save coverage before removing QuickJS
-  from shipping tools and moving comparison tests off it.
-* The [Android ARM64 link check](../../tests/android_native_smoke/README.md)
-  and [freestanding Wasm comparison](../../tests/native_wasm/README.md)
-  are opt-in compiler tests. The [APK](../ANDROID.md) and
-  [browser](../BROWSER_SUPPORT.md) exporters always compile the validated
-  project and audit the player link map. The Linux reference build remains
-  available for compatibility checks.
+Editor Play and the desktop source player compile the saved project modules.
+A desktop export links them into the game. [Android](../ANDROID.md) and
+[browser](../BROWSER_SUPPORT.md) exports compile the validated project and
+audit their player link maps. Compiler errors stop the operation. There is
+no interpreter fallback. The [Android ARM64 link check](../../tests/android_native_smoke/README.md)
+and [freestanding Wasm comparison](../../tests/native_wasm/README.md)
+exercise smaller compiler profiles separately.
 
 ### Android and browser compatibility
 
@@ -338,15 +313,6 @@ stepping, exceptions, console and state limitations. Source positions and
 lexical slot maps are generated for Play only. The fixed export emitter
 keeps error locations without interactive hooks.
 
-To compare the same authoring workflow with QuickJS during migration, build
-the separate mixed editor. The following commands assume `mixed` points to
-that build directory.
-
-```sh
-python3 tools/workspace_storage.py run -- cmake --build "$mixed" -j2 --target judas_editor_mixed
-"$mixed/judas_editor_mixed" projects/browser_player_lab/Browser_Player_Lab.judasproj
-```
-
 ### Incremental compilation
 
 The editor uses the same emitter and module linker as Linux Export. Play
@@ -384,9 +350,7 @@ private dispatcher outside the script global object.
 ## Build a game
 
 Use **Export desktop game**. Choose the saved version or save edits first.
-The native desktop always compiles scripts. It rejects `--mixed` and a
-supplied runtime. In the migration editor, leave **Compile JudasJS to C++
-(Experimental)** checked.
+The editor runs its sibling `judas_export` to compile the full project.
 The corresponding command line for a new output directory is
 
 ```sh
@@ -394,18 +358,12 @@ python3 tools/workspace_storage.py run -- "$b/judas_export" \
   projects/browser_player_lab/Browser_Player_Lab.judasproj "$destination"
 ```
 
-Pass `--native` before the project to require the compiler even when a build
-lacks the authoring option. A failed compile stops the export. Read the source
+The optional `--native` spelling still works. The exporter rejects
+`--mixed` and caller-supplied players. A failed compile stops the export. Read the source
 path, line, column and diagnostic and fix the script or report the missing
 language feature. The previous package stays in place. Once exported, rebuild
 after changing scripts. The player checks the packaged asset IDs, paths and
 source bytes against its compiled registry.
-
-In the migration build only, clear the checkbox or use `--mixed`. The legacy
-explicit-runtime argument also requests that specific executable. The export
-choice is independent of Editor Play. The prepared editor invokes its sibling
-`judas_export` for the saved project, including explicit mixed exports. Builds
-without the authoring option keep their previous defaults.
 
 ## What runs
 
@@ -499,7 +457,7 @@ length and flags.
 
 One proxy case has different completion results. If a `defineProperty`
 trap forwards a value-only descriptor to a writable array length, the
-bundled QuickJS version can throw `TypeError` **after** changing the array.
+former QuickJS version can throw `TypeError` **after** changing the array.
 Native returns true for this successful write, following the
 [ECMAScript proxy definition rules](https://tc39.es/ecma262/multipage/ordinary-and-exotic-objects-behaviours.html#sec-proxy-object-internal-methods-and-internal-slots-defineownproperty-p-desc).
 An omitted `writable` flag preserves the existing setting. Explicitly
@@ -509,7 +467,7 @@ in `tests/compiled_language/reference_order.js`.
 
 Native `Object.prototype.propertyIsEnumerable` converts the key before
 validating the receiver, as [ECMAScript specifies](https://tc39.es/ecma262/multipage/fundamental-objects.html#sec-object.prototype.propertyisenumerable).
-The bundled QuickJS rejects a nullish receiver before calling key
+The former QuickJS rejects a nullish receiver before calling key
 conversion. The `enumerableKeyBeforeReceiver` case checks both results.
 
 Functions can capture `arguments` and `new.target` through arrows. Function
@@ -526,7 +484,7 @@ Native `bind` captures the target's internal prototype before reading its
 `length` and `name`, as required by
 [ECMAScript](https://tc39.es/ecma262/multipage/fundamental-objects.html#sec-function.prototype.bind).
 A proxy's `getPrototypeOf` trap therefore runs first and can stop the
-operation. The bundled QuickJS instead uses the ordinary Function
+operation. The former QuickJS instead uses the ordinary Function
 prototype; `boundTargetPrototype` pins both results. This does not change
 whether the function accepts `new` or give the bound function its own
 `prototype` property. A generator's own `prototype` property still controls
@@ -574,7 +532,7 @@ Once the iterator is exhausted, later insertions do not restart it.
 The collection constructors respect inherited initializers. Maps support
 `getOrInsert` and `getOrInsertComputed`. Set operations such as `union` and
 `intersection` accept set-like operands with `size`, `has` and `keys`.
-For grouping, the compiled player follows the bundled QuickJS behavior.
+For grouping, the compiled player follows the former QuickJS behavior.
 If the callback passed to `Map.groupBy` or `Object.groupBy` throws, neither
 calls the underlying iterator's `return`. This differs from ECMAScript.
 Keep required cleanup in the caller's `finally` block.
@@ -684,7 +642,7 @@ abbreviations. In legacy numeric dates, two-digit years 00–49 select
 or 127 UTF-16 code units. Store a timestamp or an ISO string with an
 explicit zone to avoid ambiguous local dates.
 
-As in the mixed player, calendar field setters can return `NaN` after
+As in the legacy player, calendar field setters can return `NaN` after
 a nonfinite argument without replacing the receiver's time. Check the
 return value. Use simulation time for deterministic gameplay.
 
@@ -733,7 +691,7 @@ elements per typed view.
 
 A `SharedArrayBuffer` has fixed storage in Judas. Setting `maxByteLength`
 above its initial length raises a `TypeError`, just as it does in the
-engine's QuickJS host without a worker allocator. Use a resizable
+legacy QuickJS host without a worker allocator. Use a resizable
 `ArrayBuffer` for tracking views that need to grow. `Atomics` operations
 accept integer typed arrays and perform input conversions before committing
 a change. Each world has a single synchronous script agent. Buffers stay
@@ -787,7 +745,7 @@ Regular expressions support literals, runtime construction, `exec`, `test`,
 `matchAll`, replacement callbacks and named captures with index pairs.
 Use `RegExp.escape(text)` to match a string literally. String operations
 respect an object pattern's `Symbol.match`, `Symbol.matchAll`, `Symbol.search`,
-`Symbol.split` and `Symbol.replace` methods. As in the bundled QuickJS,
+`Symbol.split` and `Symbol.replace` methods. As in the former QuickJS,
 primitive separators bypass these hooks. Boxed strings can override them.
 Literal searches and splits use UTF-16 code units, including individual
 surrogates. Locale case conversions use the default Unicode mapping and
@@ -929,7 +887,6 @@ under Xvfb with Mesa software rendering.
 ```sh
 python3 tools/workspace_storage.py run -- cmake -S . -B "$b" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DJUDAS_BUILD_CHANNEL=Experimental \
-  -DJUDAS_NATIVE_DESKTOP=ON -DJUDAS_NATIVE_TEST_SDK=OFF -DJUDAS_NATIVE_JS= \
   -DJUDAS_ENABLE_VALIDATION=ON -DJUDAS_INCLUDE_KNOWN_FAILURES=OFF \
   -DJUDAS_VULKAN=ON -DJUDAS_EXPERIMENTAL_CHALLENGER=ON
 python3 tools/workspace_storage.py run -- python3 -u projects/native_delivery/Tests/qualify_native_suite.py \
@@ -964,11 +921,11 @@ python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Te
 
 For a fast check of generated C++ and source diagnostics, run
 `python3 tools/workspace_storage.py run -- node tests/CompiledLanguageTests.mjs`.
-For the remaining interpreter comparisons, set `b` to the migration build
-directory. With `-DJUDAS_ENABLE_VALIDATION=ON` it provides a headless
-comparison. The test executable links the bundled interpreter as a
-reference and compares the JSON results of independent functions in
-`tests/compiled_language`. It also checks live and discarded object graphs
+Configure with `-DJUDAS_ENABLE_VALIDATION=ON` for the headless checker.
+It compares independent functions in `tests/compiled_language` against
+the recorded pre-retirement JSON values in `observations.json`. The
+six intentional divergences have separate native and historical answers
+in `migration_expectations.json`. It also checks live and discarded object graphs
 under allocation pressure. It skips modules with imports. Exercise those
 through the exported player below.
 
@@ -982,9 +939,8 @@ python3 tools/workspace_storage.py run -- python3 scripts/compiled_standard_libr
 For repeated language edits, keep the native editor build unchanged and
 configure a separate, headless comparison directory once. Set
 `desktop_build` to an existing Linux Judas build with its pinned ICU
-installed. The checker reuses that installation read-only, compiles the
-bundled QuickJS reference from the current checkout and needs no graphics
-dependencies. QuickJS is linked into the checker only.
+installed. The checker reuses that installation read-only and needs no
+graphics dependencies or external script interpreter at run time.
 
 ```sh
 loop=.cache/judas-language-loop
@@ -1024,10 +980,14 @@ only. They do not measure behavioral coverage.
 
 ### Generated comparisons
 
-In the same Linux migration build, the seeded campaign generates separate
-JudasJS modules, compiles batches using the export emitter and runs each in
-a fresh native context and bundled QuickJS runtime. Only the comparison tool
-loads these private test batches. The negative control changes one emitted
+The seeded campaign generates JudasJS modules, compiles batches using
+the export emitter and compares fresh native contexts with isolated Node 24
+V8 modules. For inputs where the previous runtime differed from V8,
+`tests/GeneratedObservations.json` pins a digest of the result by the
+SHA-256 of the complete generated source. Reviewed differences also have
+explicit checks for the native result. Use the same seed when reproducing
+a campaign. Treat new differences as failures until independently verified.
+Only the comparison tool loads these private test batches. The negative control changes one emitted
 literal, reduces the discrepancy and verifies that the original still passes.
 
 ```sh
@@ -1053,7 +1013,7 @@ a fresh directory. It retains each suite's JSON report, checker and emitter
 hashes, failing indices and per-family counts. Core and async also run the
 deliberate mutation and invalid-program controls. Async additionally requires
 the comparison tool to reject two unsettled results. For a forwarded proxy
-write, both runtimes must produce the exact expected array, trap log and
+write, both players must produce the exact expected array, trap log and
 return or error. The receiver suite also checks property-key conversion on
 a null receiver. Native converts the key before both methods throw. QuickJS
 skips conversion for `propertyIsEnumerable`. The report verifies the exact
@@ -1108,10 +1068,10 @@ python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs
   --self-test --observations --report "$evidence/async.json"
 ```
 
-For an optional third comparison, run the following with Node 24 or later.
+For an independent check of the recorded reports, run the following with Node 24 or later.
 The verifier regenerates the trusted async, descriptor and receiver cases locally
 from the seed and checks their hashes. It compares all native results to
-V8, then checks the QuickJS observations including the expected proxy
+V8, then checks the recorded observations including the expected proxy
 exception, trap effects and receiver conversion order. It accepts
 complete generated reports only. It never executes source from a report.
 The same command also runs every local export named in
@@ -1136,7 +1096,7 @@ inside user code. Run the CI sample with `--suite typed --seed 892311
 
 Standalone fixtures also check that invalid numeric property names such as
 `"-0"` and `"1.25"` cannot become ordinary properties on typed arrays.
-Non-canonical spellings such as `"01"` and the bundled QuickJS atom
+Non-canonical spellings such as `"01"` and the former QuickJS atom
 classifier's exception for `"NaN"` remain ordinary names.
 
 Use `--start INDEX --count 1` with the same suite and seed to
@@ -1226,8 +1186,8 @@ For deeper checks, use fresh evidence directories under the guarded build.
 The editor test uses the built-in saved-project export action on a disposable
 copy. The surface test runs the API inventory script and checks the reflected
 names alongside executable class and exception examples. It exports the same
-temporary Browser Player Lab controller twice, once native and once with
-QuickJS. Before and after reload it checks injected press, hold, release and
+temporary Browser Player Lab controller as a fixed game and runs the same content through
+the desktop source player. Before and after reload it checks injected press, hold, release and
 axis values, entity lookup and invalid handles, character velocity writes
 and next-tick reads, UI visibility, Unicode text and layout exceptions,
 ray and 2D box misses after invalid queries, and invalid save requests with
@@ -1247,7 +1207,7 @@ process for each reload, both water labs, and the Developer Lab intentional
 fault. It compares the two executable paths while isolating user saves. A
 successful interchange test covers the exercised state and schema only.
 
-For a chained gameplay comparison, run the following with the same mixed
+For a chained gameplay comparison, run the following with the same Release
 build, scratch directory and Vulkan launcher. The test stages Delivery,
 extends its guide subscriber and imports the Physics Stress Lab box prefab
 and its tag definitions. The original contact callback drives the sequence.
@@ -1293,9 +1253,10 @@ expectations. Node 24 agreed with native on all 580 async, descriptor and
 receiver programs and the six pinned examples. The archived player report
 above still describes the earlier full run.
 
-Use a Linux desktop with Vulkan and OpenGL. Use the mixed Release migration
-build (`JUDAS_NATIVE_DESKTOP=OFF`, `JUDAS_NATIVE_OBJECTS=ON`,
-`JUDAS_ENABLE_VALIDATION=ON`, empty `JUDAS_NATIVE_JS`). The mechanical damage
+Use a Linux Release build with Vulkan, OpenGL and
+`JUDAS_ENABLE_VALIDATION=ON`. When testing an installed SDK set
+`JUDAS_TEST_TOOLS` to the matching source build for fixture generators.
+The mechanical damage
 test stages two small scenes with its ordinary cooked assets. The other
 behaviour tests use temporary project copies. The unmodified short replays
 exercise the bundled games separately from those instrumented copies.
@@ -1328,8 +1289,11 @@ Touch, tilt and haptics use synthetic input.
 The runner writes `coverage.json` atomically as each check finishes.
 Only a successful pair with distinct executables and the expected routes
 contributes to coverage. Native link audits run on the packaged player.
-The reference deliberately runs QuickJS with fixed-script replacement
-disabled. Set `JUDAS_TRACE_BINDINGS=1` to reproduce the runner's stderr
+The source player compiles the same content at launch. Both players use
+the native language implementation. To catch shared regressions the runner
+also checks the pre-retirement observations in `gameplay_observations.json`
+from `e18c6f22`. These cover ordered dispatch, simulation and gameplay
+output, alongside explicit assertions in the individual tests. Set `JUDAS_TRACE_BINDINGS=1` to reproduce the runner's stderr
 trace of operation and callback completions. It records booleans directly,
 other return categories and throws. It never reads an argument or invokes
 a script getter to gather evidence. Gameplay order must match exactly.
@@ -1343,7 +1307,7 @@ and bounds (left and top inclusive, right and bottom exclusive) or both
 dimensions if the sizes differ. It emits `parity-coverage.json` next to the raw report, with
 one example case per observed outcome. Look at `exceptionsOnly`,
 `unobserved`, `falseOnly`, `trueOnly`, `nullOnly` and the generated suite gaps before
-interpreting a return count. A name in `witnesses` means both runtimes
+interpreting a return count. A name in `witnesses` means both players
 made that dispatch. Consult the case assertions for values and side effects.
 The operation count differs from the number of public library symbols.
 Multiple methods can share an operation, and some helpers run entirely in
@@ -1400,7 +1364,7 @@ engine bindings on both paths. Nested scopes overlap their parents.
 
 ### Threshold checkpoint and save exchange
 
-Use a matching mixed Linux Release build, the reconstructed Threshold
+Use a matching Linux Release build, the reconstructed Threshold
 project and fresh evidence and scratch directories outside that project.
 The [checkpoint check](../../projects/native_delivery/Tests/prove_threshold.py)
 uses a temporary project copy and disposable exported players. Run it under
@@ -1440,7 +1404,7 @@ timing and other checkpoints unqualified.
 
 ### Carnage checkpoint and save exchange
 
-Use the same Linux migration build with the private Impact project and
+Use the same Linux Release build with the private Impact project and
 its `PlayVulkan.sh` launcher. Supply the project file, the launcher, a
 scratch directory outside the game and a fresh evidence directory.
 The [checkpoint check](../../projects/native_delivery/Tests/prove_carnage.py)

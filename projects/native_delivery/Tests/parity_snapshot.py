@@ -10,7 +10,7 @@ from pathlib import Path
 
 from compiled_matrix import REPO, digest
 from language_campaign import SUITES, emitter_hash
-from parity_report import CHECKS, GAMES, INVENTORY, KINDS, coverage, generated_ok, observe, source
+from parity_report import CHECKS, GAMES, INVENTORY, KINDS, OBSERVATIONS, coverage, generated_ok, observe, source
 from player_trace import require
 from prove_surface import check_names
 
@@ -31,7 +31,7 @@ def witnesses(section):
 
 
 def check_complete(report, inventory):
-    require(report["schema"] == 1 and report.get("completed") and not report["source"]["dirty"],
+    require(report["schema"] == 2 and report.get("completed") and not report["source"]["dirty"],
             "snapshot requires a completed run on a clean checkout")
     require(not (report["pending"] or report["failures"] or report["unrun"]) and
             set(report["cases"]) == set(CHECKS) | {"matrix:"+k for k in GAMES},
@@ -59,7 +59,7 @@ def check_complete(report, inventory):
 
 
 def verify_images(root, item):
-    images = [digest(root / mode / "scene.png") for mode in ("native", "mixed")]
+    images = [digest(root / mode / "scene.png") for mode in ("native", "source")]
     require(images == item["screenshots"] and item["imageMatch"] is (images[0] == images[1]),
             f"changed image comparison for {root.name}")
 
@@ -67,9 +67,9 @@ def verify_images(root, item):
 def pixel_difference(root):
     # Keep the original byte mismatch even when only the PNG encoding varies.
     from PIL import Image, ImageChops
-    with Image.open(root / "native/scene.png") as a, Image.open(root / "mixed/scene.png") as b:
+    with Image.open(root / "native/scene.png") as a, Image.open(root / "source/scene.png") as b:
         if a.size != b.size:
-            return dict(nativeSize=a.size, quickjsSize=b.size)
+            return dict(nativeSize=a.size, sourceSize=b.size)
         bands = ImageChops.difference(a.convert("RGBA"), b.convert("RGBA")).split()
         changed = bands[0]
         for band in bands[1:]:
@@ -83,6 +83,9 @@ def snapshot(folder):
     require(report["inventory"] == digest(INVENTORY) and report["source"] == source(),
             "run and checkout disagree")
     check_complete(report, inventory)
+    baseline = json.loads(OBSERVATIONS.read_text())
+    require(report["recordings"] == dict(commit=baseline["source"], sha256=digest(OBSERVATIONS)),
+            "recordings changed after capture")
     names = json.loads((folder / "surface/reflected.json").read_text())
     check_names(names, inventory)
     require(report["publicSurface"]["reflected"] == report["publicSurface"]["documented"] == len(names),
@@ -92,7 +95,7 @@ def snapshot(folder):
     observations, cases, matrix = {}, {}, {}
     for case, item in report["cases"].items():
         case_dir = folder / case.replace(":", "-")
-        rows, routes, players = observe(case_dir, inventory, case)
+        rows, routes, players = observe(case_dir, inventory, case, baseline["cases"])
         require(item["players"] == players and item["routes"] == routes, f"changed evidence for {case}")
         observations[case] = rows
         count = sum(r["orderedCalls"] for r in routes.values())
@@ -109,7 +112,7 @@ def snapshot(folder):
     lang = report["language"]
     for key,path in (("library","library.json"),("examples","examples/summary.json")):
         require(lang[key] == json.loads((folder / path).read_text()), f"changed {key} summary")
-    return dict(schema=1, commit=report["source"]["commit"], completed=report["completed"],
+    return dict(schema=2, recordings=report["recordings"], commit=report["source"]["commit"], completed=report["completed"],
                 inventory=report["inventory"], exporter=report["exporter"], launcher=report["launcher"],
                 scope=report["scope"], cases=cases, bundled48FramesAndReload=matrix,
                 publicSurface=report["publicSurface"],

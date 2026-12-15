@@ -1,4 +1,4 @@
-"""Compare native and mixed exports of Hair and Fur Lab or the separate clock test."""
+"""Compare native and source exports of Hair and Fur Lab or the separate clock test."""
 import argparse
 import math
 import os
@@ -40,18 +40,13 @@ def run(name, frames, commands, seconds=".016666667"):
     script.write_text(f"FRAMES {frames}\nFRAME_SECONDS {seconds}\n" + commands)
     env = dict(os.environ, XDG_DATA_HOME=str(root / "user"), JUDAS_TEST_SCRIPT=str(script),
                JUDAS_WINDOW_SIZE="960x540", JUDAS_METADATA_TRACE="1")
-    for key in ("JUDAS_NATIVE_ONLY", "JUDAS_FORBID_QUICKJS", "JUDAS_TRACE_FIXED", "JUDAS_DISABLE_FIXED"):
-        env.pop(key, None)
-    if args.reference:
-        env["JUDAS_DISABLE_FIXED"] = "1"
-    else:
-        env.update(JUDAS_NATIVE_ONLY="1", JUDAS_FORBID_QUICKJS="1", JUDAS_TRACE_FIXED="1")
+    env["JUDAS_TRACE_FIXED"] = "1"
     with log.open("w") as out, (root / (name + ".trace")).open("w") as err:
         subprocess.run([launcher], cwd=launcher.parent, env=env, stdout=out, stderr=err, timeout=150, check=True)
     result = rows(log)
     require(len(result) == frames, f"{name} expected {frames} frames")
     contexts = re.search(r"JSON-contexts=(\d+)", log.read_text())
-    require(contexts and (int(contexts[1]) > 0) == bool(args.reference), f"{name} wrong runtime")
+    require(contexts and int(contexts[1]) == 0, f"{name} wrong runtime")
     if args.reference:
         expected = rows(args.reference / log.name)
         require(len(expected) == frames, "reference length mismatch")

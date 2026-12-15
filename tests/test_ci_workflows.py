@@ -1,4 +1,5 @@
 import ast
+import json
 import copy
 import fnmatch
 import importlib.util
@@ -97,6 +98,14 @@ class Routing(unittest.TestCase):
                          'test "$CANDIDATE" = "$GITHUB_SHA"', '--vulkan --alpha-v2',
                          '--tmpfs "$GITHUB_WORKSPACE"', 'linux-sdk.tar.gz.sha256'):
             self.assertIn(fragment,workflow)
+
+    def test_vulkan_build_covers_each_selected_gate(self):
+        workflow = (ROOT / '.github/workflows/linux-vulkan.yml').read_text(encoding='utf-8')
+        manifest = json.loads((ROOT / 'tools/validation/suites.json').read_text(encoding='utf-8'))
+        targets = {e['name']: e['target'] for e in manifest['tests']}
+        selected = set(re.findall(r'--test ([\w-]+)', workflow))
+        self.assertTrue(selected)
+        self.assertEqual({targets[name] for name in selected}, set(re.findall(r'judas_\w+_tests\b', workflow)))
 
     def test_native_and_unknown_inputs_still_require_native_validation(self):
         ignored = path_patterns('prealpha.yml', 'paths-ignore')

@@ -294,14 +294,7 @@ void DrawEditorBuildExportPanel(EditorPanelState& state, EditorRequests& request
     ImGui::SetNextItemWidth(-1);
     if (ImGui::InputTextWithHint("##packageDirectory", "Package directory", destination, sizeof(destination)))
         state.exportDestination = destination;
-    if (DesktopScriptCompilerRequired()) {
-        ImGui::TextDisabled("Native desktop export compiles all saved JudasJS to C++.");
-    } else if (DesktopScriptCompilerAvailable()) {
-        ImGui::Checkbox("Compile JudasJS to C++ (Experimental)", &state.compileExportScripts);
-        ImGui::TextDisabled("%s", state.compileExportScripts
-            ? "Compile all script assets. Unsupported scripts stop export."
-            : "Use the QuickJS player for this export.");
-    }
+    ImGui::TextDisabled("Export compiles all saved JudasJS to C++.");
     if (ImGui::Button("Browse package folder...") && editing) requests.browseExport = true;
     ImGui::SameLine();
     ImGui::BeginDisabled(state.exportDestination.empty());

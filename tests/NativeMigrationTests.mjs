@@ -1,4 +1,5 @@
-// Run from the engine root with a mixed build and a fresh native_parity report.
+import {runInNewContext} from 'node:vm';
+// Run from the engine root with a desktop build and a fresh native_parity report.
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -84,47 +85,34 @@ export default class {
     }`;
         const cpp = path.join(work,'compare.cpp');
         fs.writeFileSync(cpp,`#include "generated.cpp"
-    #include "quickjs.h"
     #include <cassert>
     #include <sstream>
     #include <iostream>
     int main(){
-     auto *rt=JS_NewRuntime();
-     auto *ctx=JS_NewContext(rt);
-     auto eval=[&](std::string code){
-        auto result=JS_Eval(ctx,code.data(),code.size(),"reference.js",JS_EVAL_TYPE_GLOBAL);
-        assert(!JS_IsException(result));
-        const char *p=JS_ToCString(ctx,result);
-        assert(p);
-        std::string text(p);
-        JS_FreeCString(ctx,p);
-        JS_FreeValue(ctx,result);
-        return text;
-     };
-     eval(${JSON.stringify(js)});
      int cases=0;
      for(int x=-2;x<=2;x++) for(int y=-2;y<=2;y++) for(int z=-2;z<=2;z++)
      for(int sign : {-1,1}){
         if(!x && !z) continue;
         auto q=JudasFixed::math0_${camera ? 7 : 8}({double(x),double(y),double(z)},{0,double(sign),0})${camera ? '.rotation' : ''};
-        std::ostringstream code;
-        code<<"reference("<<x<<","<<y<<","<<z<<",0,"<<sign<<",0)";
-        std::istringstream expected(eval(code.str()));
         for(double actual : {q.w,q.x,q.y,q.z}){
             double ref;
-            assert(expected>>ref);
+            assert(std::cin>>ref);
             assert(std::abs(actual-ref)<1e-12);
         }
         ++cases;
      }
-     JS_FreeContext(ctx);
-     JS_FreeRuntime(rt);
-     std::cout<<"PASS "<<cases<<" QuickJS/native ${camera ? "camera" : "look"} rotations"<<std::endl;
+     assert(cases==240 && (std::cin>>std::ws).eof());
+     std::cout<<"PASS "<<cases<<" V8/native ${camera ? "camera" : "look"} rotations"<<std::endl;
     }`);
         const bin = path.join(work,'compare');
-        execFileSync(process.env.CXX || 'c++',['-std=c++17','-O1','-Isrc','-Ithird_party/quickjs',cpp,
-            path.join(build,'libjudas_quickjs.a'),'-pthread','-ldl','-lm','-o',bin],{stdio:'inherit'});
-        execFileSync(bin,[],{stdio:'inherit'});
+        execFileSync(process.env.CXX || 'c++',['-std=c++17','-O1','-Isrc',cpp,
+            '-pthread','-ldl','-lm','-o',bin],{stdio:'inherit'});
+        const samples=runInNewContext(js+`
+            const samples=[];
+            for(let x=-2;x<=2;x++) for(let y=-2;y<=2;y++) for(let z=-2;z<=2;z++)
+                for(const sign of [-1,1]) if(x||z) samples.push(reference(x,y,z,0,sign,0));
+            samples.join(' ')`,{}, {timeout:5000});
+        execFileSync(bin,[],{input:samples,stdio:['pipe','inherit','inherit']});
     }
     compareRotations(source,false);
     for(const bad of ['m[0]=2','i+=2','i=unknown']){

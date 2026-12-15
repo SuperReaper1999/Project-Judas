@@ -1,12 +1,10 @@
 #include "scripting/BindingContext.h"
 #include "scripting/BindingRegistry.h"
-#ifdef JUDAS_COMPILED_OBJECTS
 #include "AssetDatabase.h"
 #include "scripting/compiled/ModuleHost.h"
 #include <filesystem>
 #include <fstream>
 #include <cstdlib>
-#endif
 
 #include <cstdio>
 #include <new>
@@ -75,14 +73,9 @@ class RuntimeStub final : public ScriptBindings::RuntimeServices {
 };
 
 struct Session {
-#ifdef JUDAS_COMPILED_OBJECTS
     JudasCompiled::ModuleHost::Lease image;
     JSContext storage;
     JSContext *js = &storage;
-#else
-    JSRuntime *runtime = JS_NewRuntime();
-    JSContext *js = JS_NewContext(runtime);
-#endif
     RuntimeStub services;
     ScriptBindings::BindingStates states;
     const InputSystem *input = nullptr;
@@ -97,10 +90,6 @@ struct Session {
                                            slot,  stopping, retiring, animation};
     ~Session() {
         states.Clear();
-#ifndef JUDAS_COMPILED_OBJECTS
-        JS_FreeContext(js);
-        JS_FreeRuntime(runtime);
-#endif
     }
     bool TakeException() {
         JSValue exception = JS_GetException(js);
@@ -215,7 +204,6 @@ int main() {
               "existing JavaScript errors keep their original type and message");
 
         NativeCall call{registry, session.context};
-#ifdef JUDAS_COMPILED_OBJECTS
         // Exercise a real authored catch through the same binding registry,
         // including the InternalError prototype and continued execution.
         namespace fs = std::filesystem;
@@ -249,22 +237,6 @@ int main() {
         Check(JS_IsNumber(value) && value.num() == 42,
               "a script catches the native error and continues in the same live context");
         ctx.host = nullptr;
-#else
-        JS_SetContextOpaque(session.js, &call);
-        auto global = JS_GetGlobalObject(session.js);
-        JS_SetPropertyStr(session.js, global, "nativeFailure",
-                          JS_NewCFunction(session.js, NativeCall::Invoke, "nativeFailure", 0));
-        JS_FreeValue(session.js, global);
-        const char source[] =
-            "let caught=false;try{nativeFailure()}catch(e){caught=e instanceof InternalError}caught && 6*7";
-        value = JS_Eval(session.js, source, sizeof(source) - 1, "native-boundary.js",
-                        JS_EVAL_TYPE_GLOBAL);
-        int32_t result = 0;
-        Check(!JS_IsException(value) && JS_ToInt32(session.js, &result, value) == 0 && result == 42,
-              "a script catches the native error and continues in the same live context");
-        JS_FreeValue(session.js, value);
-        JS_SetContextOpaque(session.js, nullptr);
-#endif
     }
     {
         BindingStates states;

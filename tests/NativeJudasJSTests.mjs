@@ -1,4 +1,5 @@
-// Linux developer test. Pass the Release build directory containing libjudas_quickjs.a.
+// Run the authored fixture in Node and the generated kernels in a C++ process.
+import {runInNewContext} from 'node:vm';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -53,7 +54,7 @@ try {
     }
     const partial = emit(fixture + '\n' + pose.replace('Math.sin', 'custom'));
     assert.match(partial, /return run<2>/);
-    assert.doesNotMatch(partial, /entryF64/);
+    assert.doesNotMatch(partial, /invokeF64/);
     const direction = `// @judas-native f64
 function direction(input, out) {
     out[0] = Math.hypot(input[0], input[1]);
@@ -64,90 +65,105 @@ function direction(input, out) {
         assert.match(emit(direction.replace('Math.hypot(input[0], input[1])', bad)), /No eligible/);
     }
     const many = Array.from({length:17}, (_, i) => direction.replace('direction', 'dir' + i));
-    assert.equal(emit(many.slice(0,16).join('\n')).match(/static JSValue kernelf64_/g).length, 16);
+    assert.equal(emit(many.slice(0,16).join('\n')).match(/static Result kernelf64_/g).length, 16);
     assert.match(emit(many.join('\n')), /No eligible/);
     const mixed = [fixture, pose, direction, direction.replace('direction', 'other').replace('atan2', 'unknown')];
     const both = emit(mixed.join('\n'));
-    assert.equal(both.match(/static JSValue kernelf64_/g).length, 2);
+    assert.equal(both.match(/static Result kernelf64_/g).length, 2);
     assert.match(both, /return run<2>/);
     assert.match(both, /return run<2, double>/);
-    fs.writeFileSync(path.join(temp, 'test.cpp'), `#include "scripting/NativeI32.h"
-#include <cstdio>
-#include <cstring>
+    const {pick, transform, vector} = runInNewContext(
+        [fixture,pose,direction,'({pick,transform,vector:direction})'].join('\n'));
+    fs.writeFileSync(path.join(temp,'test.cpp'), `#include "generated.cpp"
+#include <cassert>
+#include <iostream>
+#include <iomanip>
+using namespace JudasNativeI32;
 int main() {
-    JSRuntime* rt=JS_NewRuntime();
-    JSContext* ctx=JS_NewContext(rt);
-    auto global=JS_GetGlobalObject(ctx);
-    JS_SetPropertyStr(ctx,global,"native",JS_NewCFunction(ctx,JudasNativeI32::entry,"native",1));
-    JS_SetPropertyStr(ctx,global,"nativeF",JS_NewCFunction(ctx,JudasNativeI32::entryF64,"nativeF",1));
-    JS_FreeValue(ctx,global);
-    const char* test=R"TEST(
-${fixture}
-const source=pick.toString();
-function check(ok){ if(!ok)throw Error('native equivalence'); }
-for(let n=0;n<128;n++){
-    const input=Int32Array.from({length:n},(_,i)=>i%17-3);
-    const js=new Int32Array(n), result=new Int32Array(n+2).subarray(1,n+1);
-    check(native(source,input,result)===pick(input,js));
-    check(result.join(',')===js.join(','));
-}
-const a=new Int32Array([1,2]), b=new Int32Array([55]);
-check(native(source,a,b)===undefined && b[0]===55);
-check(native(source,a,a)===undefined);
-check(native(source,new Float32Array(2),b)===undefined);
-check(native(source+' ',a,b)===undefined);
-check(native(source,a)===undefined);
-check(native(source,a,a.subarray(1))===undefined);
-${direction}
-for(const x of [-3, -0, 0, 4]){
-    for(const z of [-4, -0, 0, 3]){
-        const input=new Float64Array([x,z]), out=new Float64Array(2), ref=new Float64Array(2);
-        check(nativeF(direction.toString(),input,out)===direction(input,ref));
-        check(out.every((v,i)=>Object.is(v,ref[i])));
-        check(nativeF(direction.toString().replace('direction','different'),input,out)===undefined);
+    std::cout << std::setprecision(17);
+    std::string_view picker=R"TEST(${pick.toString()})TEST";
+    std::string_view vector=R"TEST(${vector.toString()})TEST";
+    std::string_view pose=R"TEST(${transform.toString()})TEST";
+    for(int n=0;n<128;n++) {
+        int32_t in[128]{}, out[130]{};
+        for(int i=0;i<n;i++) in[i]=i%17-3;
+        auto value=invoke(picker,{Buffer::slice(in,128,0,n),Buffer::slice(out,130,1,n)});
+        assert(value && !out[0] && !out[n+1]);
+        std::cout<<*value;
+        for(int i=1;i<=n;i++) std::cout<<" "<<out[i];
+        std::cout<<"\\n";
     }
-}
-${pose}
-const code=transform.toString();
-for(let i=-64;i<=64;i++){
-    const v=new Float64Array([i*.17, -0, 0, 1/3, -i, Math.abs(i)%5]);
-    const r=new Float64Array(5), buf=new Float64Array(7);
-    const actual=buf.subarray(1,6);
-    check(Object.is(nativeF(code,v,actual),transform(v,r)));
-    check(actual.every((x,j)=>Object.is(x,r[j])) && buf[0]===0 && buf[6]===0);
-}
-for(const index of [-1, 0.5, 5, NaN, Infinity]){
-    const v=new Float64Array([0, 1, 2, 3, 4, index]), out=new Float64Array(5).fill(123);
-    check(nativeF(code,v,out)===undefined && out.every(x=>x===123));
-}
-const val=new Float64Array([1,2,3,4,5,0]), out=new Float64Array(5);
-check(nativeF(code,val,val)===undefined);
-check(nativeF(code,val,new Float32Array(5))===undefined);
-check(nativeF(code+' ',val,out)===undefined);
-val[3]=Infinity;
-check(nativeF(code,val,out)===undefined && out.every(x=>x===0));
-)TEST";
-    JSValue result=JS_Eval(ctx,test,std::strlen(test),"fixture.js",JS_EVAL_TYPE_GLOBAL);
-    bool ok=!JS_IsException(result);
-    if(!ok) {
-        auto error=JS_GetException(ctx);
-        const char* text=JS_ToCString(ctx,error);
-        std::fprintf(stderr,"%s\\n",text);
-        JS_FreeCString(ctx,text);
-        JS_FreeValue(ctx,error);
+    int32_t a[]={1,2}, b[]={55};
+    float wrong[5]{};
+    assert(!invoke(picker,{Buffer::all(a),Buffer::all(b)}) && b[0]==55);
+    assert(!invoke(picker,{Buffer::all(a),Buffer::all(a)}));
+    assert(!invoke(picker,{Buffer::all(wrong),Buffer::all(b)}));
+    assert(!invoke(std::string(picker)+" ",{Buffer::all(a),Buffer::all(b)}));
+    assert(!invoke(picker,{Buffer::all(a)}));
+    assert(!invoke(picker,{Buffer::all(a),Buffer::slice(a,2,1,1)}));
+    assert(!invoke(picker,{Buffer::all(a),Buffer::slice(b,1,1,2)}));
+    for(double x:{-3.,-0.,0.,4.}) for(double z:{-4.,-0.,0.,3.}){
+        double input[]={x,z}, out[2]{};
+        auto value=invokeF64(vector,{Buffer::all(input),Buffer::all(out)});
+        assert(value);
+        std::cout<<*value<<" "<<out[0]<<" "<<out[1]<<"\\n";
+        assert(!invokeF64("different",{Buffer::all(input),Buffer::all(out)}));
     }
-    JS_FreeValue(ctx,result);
-    JS_FreeContext(ctx);
-    JS_FreeRuntime(rt);
-    return ok?0:1;
+    for(int i=-64;i<=64;i++){
+        double v[]={i*.17,-0.,0.,1./3.,-double(i),double(std::abs(i)%5)}, buf[7]{};
+        auto value=invokeF64(pose,{Buffer::all(v),Buffer::slice(buf,7,1,5)});
+        assert(value && buf[0]==0 && buf[6]==0);
+        std::cout<<*value;
+        for(int j=1;j<=5;j++) std::cout<<" "<<buf[j];
+        std::cout<<"\\n";
+    }
+    for(double index:{-1.,.5,5.,double(NAN),double(INFINITY)}){
+        double v[]={0.,1.,2.,3.,4.,index}, out[]={123.,123.,123.,123.,123.};
+        assert(!invokeF64(pose,{Buffer::all(v),Buffer::all(out)}));
+        for(double x:out) assert(x==123.);
+    }
+    double val[]={1.,2.,3.,4.,5.,0.}, out[5]{};
+    assert(!invokeF64(pose,{Buffer::all(val),Buffer::all(val)}));
+    assert(!invokeF64(pose,{Buffer::all(val),Buffer::all(wrong)}));
+    assert(!invokeF64(std::string(pose)+" ",{Buffer::all(val),Buffer::all(out)}));
+    val[3]=INFINITY;
+    assert(!invokeF64(pose,{Buffer::all(val),Buffer::all(out)}));
+    for(double x:out) assert(x==0.);
 }
 `);
     const binary=path.join(temp,'test');
-    execFileSync(process.env.CXX || 'c++', ['-std=c++17','-O2','-fno-fast-math','-ffp-contract=off','-I'+path.join(root,'src'),
-        '-I'+path.join(root,'third_party/quickjs'),cpp,path.join(temp,'test.cpp'),
-        path.join(build,'libjudas_quickjs.a'),'-pthread','-ldl','-lm','-o',binary], {stdio:'inherit'});
-    execFileSync(binary, [], {stdio:'inherit'});
-    console.log('Native JudasJS differential and fallback tests passed');
+    execFileSync(process.env.CXX || 'c++', ['-std=c++17','-O2','-fno-fast-math','-ffp-contract=off',
+        '-I'+path.join(root,'src'),path.join(temp,'test.cpp'),'-o',binary], {stdio:'inherit'});
+    const actual=execFileSync(binary,{encoding:'utf8'}).trim().split('\n').map(line=>line.split(' ').map(Number));
+    const samples=[];
+    for(let n=0;n<128;n++){
+        const input=Int32Array.from({length:n},(_,i)=>i%17-3), out=new Int32Array(n);
+        samples.push([pick(input,out),...out]);
+    }
+    for(const x of [-3,-0,0,4]) for(const z of [-4,-0,0,3]){
+        const input=new Float64Array([x,z]), out=new Float64Array(2);
+        samples.push([vector(input,out),...out]);
+    }
+    for(let i=-64;i<=64;i++){
+        const v=new Float64Array([i*.17,-0,0,1/3,-i,Math.abs(i)%5]), out=new Float64Array(5);
+        samples.push([transform(v,out),...out]);
+    }
+    // glibc and V8 round a few transcendental results differently. Preserve
+    // the exact pre-retirement expectations for these nine output cells
+    // (126231ea), including the two scalar results. No epsilon for other cells.
+    const reference = [
+        [131,1,4.242640687119285], [159,4,-25.787143871573473],
+        [185,0,-8.311850214216129], [185,4,-8.311850214216129],
+        [202,3,-2.638148645415528], [214,3,-2.638148645415528],
+        [231,0,8.311850214216129], [231,4,8.311850214216129], [257,4,25.787143871573473]
+    ];
+    for (const [row,column,value] of reference) {
+        assert.ok(Math.abs(samples[row][column]-value) <= Math.abs(value)*Number.EPSILON*2);
+        samples[row][column]=value;
+    }
+    assert.equal(actual.length,samples.length);
+    samples.forEach((expected,i)=>assert.deepEqual(actual[i],expected,'numeric sample '+i));
+    console.log('PASS native numeric kernels, transactional guards and independent samples',samples.length);
 } finally {
     fs.rmSync(temp, {recursive:true, force:true});
 }

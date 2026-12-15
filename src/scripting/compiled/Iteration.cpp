@@ -158,7 +158,7 @@ bool Context::advanceGeneric(const V &it, V &value,bool retainOnError) {
     } else if (obj.name=="for-in") {
         while (obj.offset<obj.items.size()) {
             const auto &key=obj.items[obj.offset++];
-            // The bundled QuickJS enumerator does not fire a second proxy
+            // The legacy runtime enumerator does not fire a second proxy
             // trap to check whether each previously enumerated key survived.
             if (input.kind(Kind::Proxy)||hasProperty(input,key.text())) { value=key; return true; }
         }

@@ -4,14 +4,12 @@
 #include <filesystem>
 #include <stdexcept>
 
-#ifdef JUDAS_COMPILED_OBJECTS
 #include "scripting/compiled/ModuleHost.h"
 #include "scripting/compiled/Values.h"
 
 namespace JudasCompiled {
 const std::vector<Module> &bindingProbes();
 }
-#endif
 
 // These are internal engine probes, deliberately using the raw dispatcher
 // which compiled games cannot import. Both runtimes read identical sources.
@@ -20,12 +18,10 @@ struct BindingProbePair {
     AssetDatabase assets;
     AssetRecord owner, foreign;
 
-#ifdef JUDAS_COMPILED_OBJECTS
     struct Image final : JudasCompiled::ModuleHost {
         bool Poll(const AssetDatabase &, std::string &, bool) override { return true; }
         ~Image() override { if (active == this) active = nullptr; }
     } probes;
-#endif
 
     BindingProbePair(const BindingProbePair &) = delete;
     BindingProbePair &operator=(const BindingProbePair &) = delete;
@@ -42,7 +38,6 @@ struct BindingProbePair {
         if (!assets.Track((folder / first).string(), owner, error) ||
             !assets.Track((folder / second).string(), foreign, error))
             throw std::runtime_error("Cannot register ownership probes: " + error);
-#ifdef JUDAS_COMPILED_OBJECTS
         using namespace JudasCompiled;
         if (ModuleHost::active) throw std::runtime_error("Unexpected active module image");
         auto registry = std::make_shared<std::vector<Module>>();
@@ -56,6 +51,5 @@ struct BindingProbePair {
         if (registry->size() != 2) throw std::runtime_error("Missing binding probe");
         probes.image = registry;
         ModuleHost::active = &probes;
-#endif
     }
 };

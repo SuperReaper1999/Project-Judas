@@ -10,6 +10,15 @@ authoritative selected regression configuration.
 `JUDAS_TEST_SCRIPT=SCRIPT build/judas PROJECT.judasproj`.
 Outputs/captures should use fresh caller-owned paths. Errors exit nonzero.
 
+For disposable regression fixtures, add `JUDAS_TRACE_SCRIPT_STATE=1` to a
+`JUDAS_TEST_SCRIPT` run to emit `JudasJSSample` JSON lines on stderr.
+These include plain stored instance fields at start, restore and fixed
+updates, contact events, signal emission, session writes and save status.
+The observer reads storage directly and ignores accessors and proxies.
+Field names and strings are limited to 128 bytes. Each state sample visits
+up to 64 fields across three levels. This is partial diagnostic data, never
+a save format. Keep traces private and disable them for timing measurements.
+
 ```text
 FRAMES 120
 ENTITY 10
@@ -144,15 +153,17 @@ these services. Each scripted frame has its own profiler frame boundary; startup
 separate record. Isolated callers that omit the outer callbacks remain isolated
 InteractivePlay tests, not full application-service tests.
 
-`WAIT_SERVICES scene|save|stream|network timeout-ms frame` waits at the specified
-scripted frame for pending scene replacement, save/load work, streaming transactions
-or a joining client's first accepted network snapshot. The network wait fails if
+`WAIT_SERVICES scene|save|stream|terrain|network timeout-ms frame` waits at the specified
+scripted frame for pending scene replacement, save/load work, streaming transactions,
+runtime terrain publication or a joining client's first accepted network snapshot. The network wait fails if
 there is no joining client or the client disconnects. A connection handshake alone
 does not guarantee that the client has received any entity state. This wait does
 not synchronize future packets or advance a remote host's simulation.
 The timeout must be 1–60000 ms. Waiting uses zero-clock application frames with
 normal UI callbacks and the same resource/service boundary; it does not accumulate
-fixed steps. Each wait frame is separately profiled and reported. A timeout names
+fixed steps. The harness logs the scripted frame's fixed-step count before each
+wait. After a nonempty wait, the legacy CSV reports the last zero-clock frame's
+count. Each wait frame is separately profiled and reported. A timeout names
 the service and scripted frame. Use this after requesting asynchronous work rather
 than assuming an arbitrary synthetic step count gives workers enough wall time.
 

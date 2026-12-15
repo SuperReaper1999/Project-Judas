@@ -7,7 +7,7 @@ import sys
 from tempfile import TemporaryDirectory, mkdtemp
 
 from compiled_matrix import HERE, REPO
-from player_trace import require, run_trace
+from player_trace import stage_player, require, run_trace
 
 
 # Instrument only the disposable subscriber. Leave both collision scripts intact.
@@ -87,7 +87,7 @@ def run(build, launcher, scratch, evidence):
         runs = []
         trajectories = {}
         load = "LOAD_SLOT test-chain 0\nWAIT_SERVICES save 30000 0\n"
-        for mode in ("native", "mixed"):
+        for mode in ("native", "source"):
             root = Path(mkdtemp(prefix="chain-"+mode+"-", dir=evidence))
             print(root, flush=True)
             package = work / mode
@@ -95,11 +95,7 @@ def run(build, launcher, scratch, evidence):
             entry = package / "PlayVulkan.sh"
             shutil.copy2(launcher, entry)
             with (root / "build.log").open("w") as out:
-                subprocess.run([build / "judas_export", "--"+mode, project, package / "Impact"],
-                               check=True, timeout=1200, stdout=out, stderr=subprocess.STDOUT)
-                if mode == "native":
-                    subprocess.run([sys.executable, HERE / "audit_link.py", "--desktop", build,
-                                    package / "Impact/judas"], check=True, stdout=out, stderr=subprocess.STDOUT)
+                stage_player(build, mode, project, package / "Impact", out)
             run_trace(entry, root, previous, "save", 4003, 186,
                       "SAVE_SLOT test-chain 185\nWAIT_SERVICES save 30000 185\n")
             require(len(list((root / "user").rglob("test-chain.save"))) == 1, "missing chain save")

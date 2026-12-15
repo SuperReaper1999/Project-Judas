@@ -1,7 +1,3 @@
-find_program(JUDAS_NODE node REQUIRED NO_CMAKE_FIND_ROOT_PATH)
-include(cmake/JudasCompiledValues.cmake)
-include(cmake/JudasNativeEngine.cmake)
-judas_create_native_engine(TRUE)
 target_compile_options(judas_compiled_scripts PRIVATE -fexceptions)
 target_sources(judas_native_engine PRIVATE src/BrowserPlatform.cpp)
 target_include_directories(judas_native_engine SYSTEM PRIVATE third_party/cgltf)

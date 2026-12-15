@@ -112,6 +112,8 @@ try {
             return true;
         });
     };
+    for (const field of ['invalid !','optional?','typed: number'])
+        diagnostic('export default class { '+field+' }',/TypeScript field annotations/);
     diagnostic("globalThis.__judas('bad');",/private engine global/);
     assert.throws(()=>compileBindingProbes([file]),/test fixture directory/);
     diagnostic("((globalThis)).__judas('bad');",/private engine global/);

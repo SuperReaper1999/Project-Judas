@@ -41,7 +41,6 @@ add_executable(judas_android_compiled_smoke "${fixture}/Main.cpp" "${unit}"
 if(TARGET judas_icu_build)
     add_dependencies(judas_android_compiled_smoke judas_icu_build)
 endif()
-target_compile_definitions(judas_android_compiled_smoke PRIVATE JUDAS_COMPILED_OBJECTS=1)
 target_include_directories(judas_android_compiled_smoke PRIVATE src)
 target_include_directories(judas_android_compiled_smoke SYSTEM PRIVATE "${android_smoke_icu}/include")
 target_compile_options(judas_android_compiled_smoke PRIVATE -fno-fast-math -ffp-contract=off)

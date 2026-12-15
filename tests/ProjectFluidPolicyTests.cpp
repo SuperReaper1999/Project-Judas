@@ -40,7 +40,7 @@ int main(){try{
  Check(!PrepareWorldRegion(region,project,assets,prepared,error)&&!error.empty(),"opt-in rejects unsupported suspended water owners");
  project.Settings().advancedFluidDynamics=false;
  ProjectExportOptions options;options.destination=(root.parent_path()/(root.filename().string()+"-package")).string();
- if(!options.compileScripts)options.runtimeExecutable=(std::filesystem::path(EngineExecutableDir())/RuntimeExecutableName()).string();
+
  ProjectExportResult result;
  error.clear();
  const bool disabledExport=ExportProject(project,options,result,error);

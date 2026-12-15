@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from player_trace import run_trace, require
+from player_trace import stage_player, run_trace, require
 
 REPO = Path(__file__).resolve().parents[3]
 HERE = Path(__file__).resolve().parent
@@ -44,10 +44,6 @@ def compare(project, args):
     work.mkdir()
     log = work / "build.log"
 
-    def invoke(*command, timeout=300):
-        with log.open("a") as out:
-            subprocess.run(command, cwd=REPO, stdout=out, stderr=subprocess.STDOUT, check=True, timeout=timeout)
-
     entity = observer(project)
     with tempfile.TemporaryDirectory(prefix="compiled-", dir=args.scratch) as temp:
         # Export may refresh imported asset metadata. Both players should see
@@ -55,26 +51,25 @@ def compare(project, args):
         game = Path(temp) / "game"
         shutil.copytree(project.parent, game, ignore=shutil.ignore_patterns("Saves", ".cache", "Tests"))
         project = game / project.name
-        native, mixed = [Path(temp) / n for n in ("native", "mixed")]
-        for player in (native, mixed):
+        native, source = [Path(temp) / n for n in ("native", "source")]
+        for player in (native, source):
             player.mkdir()
             shutil.copy2(args.launcher, player / "PlayVulkan.sh")
             (work / player.name).mkdir()
-        invoke(args.build / "judas_export", "--native", project, native / "Impact", timeout=1200)
-        invoke(args.build / "judas_export", "--mixed", project, mixed / "Impact")
-        invoke(sys.executable, HERE / "audit_link.py", "--desktop", args.build, native / "Impact/judas")
+            with log.open("a") as out:
+                stage_player(args.build, player.name, project, player / "Impact", out)
         routes = []
-        for player in (native, mixed):
+        for player in (native, source):
             root = work / player.name
             route = f"SCREENSHOT 15 {root}/scene.png\nRELOAD_SCENE 24\nWAIT_SERVICES scene 30000 24\n"
-            rows = run_trace(player / "PlayVulkan.sh", root, work / "native" if player == mixed else None,
+            rows = run_trace(player / "PlayVulkan.sh", root, work / "native" if player == source else None,
                              "run", entity, 48, route)
             require("script asset=" not in (root / "run.trace").read_text(), f"{player.name} script fault")
             routes.append((root, rows))
         frames_match = routes[0][1] == routes[1][1]
         images = [digest(path / "scene.png") for path, _ in routes]
         return dict(project=name, entity=entity, player=digest(native / "Impact/judas"),
-                    mixed=digest(mixed / "Impact/judas"),
+                    source=digest(source / "Impact/judas"),
                     frames=len(routes[0][1]), matched=frames_match, screenshots=images,
                     imageMatch=images[0] == images[1])
 

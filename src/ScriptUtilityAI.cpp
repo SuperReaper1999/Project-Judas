@@ -80,44 +80,8 @@ JSValue ScriptUtilityAI::Dispatch(const std::string& op, int argc, JSValueConst*
         }
         if (op == "aiInspect") return parsed(agent.Inspect());
         if (op == "aiSnapshot") {
-#ifdef JUDAS_COMPILED_OBJECTS
             // Return a fresh data graph without the interpreter-specific binary cache.
             return parsed(agent.Snapshot());
-#else
-            auto& entry = found->second;
-            auto& bytes = entry.snapshotDefinition;
-            constexpr std::size_t cacheBudget = 2 * 1024 * 1024;
-            if (!entry.triedSnapshotDefinition && m->snapshotDefinitionBytes < cacheBudget) {
-                auto definition = parsed(agent.SnapshotDefinition());
-                if (JS_IsException(definition)) return definition;
-                std::size_t length = 0;
-                auto freeBuffer = [c](uint8_t* value) { js_free(c, value); };
-                std::unique_ptr<uint8_t, decltype(freeBuffer)> buffer(
-                    JS_WriteObject(c, &length, definition, 0), freeBuffer);
-                JS_FreeValue(c, definition);
-                if (!buffer) return JS_EXCEPTION;
-                if (length <= cacheBudget - m->snapshotDefinitionBytes) {
-                    bytes.assign(buffer.get(), buffer.get() + length);
-                    m->snapshotDefinitionBytes += length;
-                }
-                entry.triedSnapshotDefinition = true;
-            }
-            if (bytes.empty()) return parsed(agent.Snapshot());
-            auto result = parsed(agent.SnapshotWithoutDefinition());
-            if (JS_IsException(result)) return result;
-            // Read only our own VM's data-only encoding. Fresh plain objects
-            // preserve the mutability and isolation of each returned snapshot.
-            auto definition = JS_ReadObject(c, bytes.data(), bytes.size(), 0);
-            if (JS_IsException(definition)) {
-                JS_FreeValue(c, result);
-                return definition;
-            }
-            if (JS_SetPropertyStr(c, result, "definition", definition) < 0) {
-                JS_FreeValue(c, result);
-                return JS_EXCEPTION;
-            }
-            return result;
-#endif
         }
         if (op == "aiRestore") {
             if (!JS_IsString(arg(2))) throw std::invalid_argument("AI snapshot JSON required");

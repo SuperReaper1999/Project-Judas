@@ -1,5 +1,9 @@
 # Experimental native JudasJS export on Linux
 
+> **Historical prototype.** The opt-in functions, manual runtime switches and
+> old export commands below describe the original experiments. Use the
+> [whole-project compiler](compiled-projects.md) for current builds and tests.
+
 For automatic compilation of ordinary scripts on desktop Export, start with
 [Compile a whole JudasJS project](compiled-projects.md). The earlier opt-in
 numeric paths and typed project profile are documented below.

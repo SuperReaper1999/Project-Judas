@@ -1,4 +1,4 @@
-name: Linux native scripting test SDK
+name: Linux compiled scripting SDK
 
 on:
   push:
@@ -54,7 +54,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Prepare the compiler, parser and Vulkan notices
         run: |
           sudo apt-get update
@@ -68,18 +68,18 @@ jobs:
             build/unicode
           key: native-test-sdk-ubuntu-24.04-v1-${{ github.sha }}
           restore-keys: native-test-sdk-ubuntu-24.04-v1-
-      - name: Build and audit the opt-in SDK
+      - name: Build and audit the standard SDK
         run: |
           python3 tools/workspace_storage.py run -- cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DJUDAS_BUILD_CHANNEL=Experimental \
-            -DJUDAS_NATIVE_TEST_SDK=ON -DJUDAS_VULKAN=ON \
+            -DJUDAS_SDK_RELEASE=ON -DJUDAS_VULKAN=ON \
             -DJUDAS_VULKAN_PACKAGE_METADATA="$RUNNER_TEMP/notices" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          python3 tools/workspace_storage.py run -- cmake --build build --target judas_linux_native_test_sdk -j2
-          python3 tools/package_sdk.py verify build/linux-native-test-sdk
+          python3 tools/workspace_storage.py run -- cmake --build build --target judas_linux_sdk -j2
+          python3 tools/package_sdk.py verify build/linux-vulkan-sdk
       - name: Transfer the SDK and the separate gameplay fixture
         run: |
-          tar -czf "$RUNNER_TEMP/installation.tar.gz" -C build linux-native-test-sdk \
+          tar -czf "$RUNNER_TEMP/installation.tar.gz" -C build linux-vulkan-sdk \
             -C "$GITHUB_WORKSPACE" projects/browser_player_lab \
             scripts/qualify_sdk.py scripts/qualify_sdk_workflows.py tools/build_linux_baseline.py tests/fixtures/rendering \
             projects/native_delivery/Tests/{prove_portable_authoring,prove_editor_play,prove_browser,player_trace}.py
@@ -96,9 +96,9 @@ jobs:
         with:
           name: native-desktop-audit-${{ github.sha }}
           path: |
-            build/native-test-audit.json
-            build/native-test-link.json
-            build/linux-native-test-sdk/SDK_MANIFEST.json
+            build/desktop-audit.json
+            build/player-link.json
+            build/linux-vulkan-sdk/SDK_MANIFEST.json
           if-no-files-found: error
           retention-days: 7
 
@@ -118,7 +118,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Prepare the source compiler and software display
         run: |
           sudo apt-get update
@@ -144,7 +144,7 @@ jobs:
         run: |
           python3 tools/workspace_storage.py run -- cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DJUDAS_BUILD_CHANNEL=Experimental \
-            -DJUDAS_NATIVE_DESKTOP=ON -DJUDAS_ENABLE_VALIDATION=ON \
+            -DJUDAS_ENABLE_VALIDATION=ON \
             -DJUDAS_VULKAN=ON -DJUDAS_EXPERIMENTAL_CHALLENGER=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           python3 tools/workspace_storage.py run -- xvfb-run -a -s '-screen 0 1920x1080x24 -nolisten tcp' \
@@ -176,7 +176,7 @@ jobs:
     steps:
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Install host dependencies without an engine checkout
         run: |
           sudo apt-get update
@@ -193,7 +193,7 @@ jobs:
           sha256sum --check installation.tar.gz.sha256
           tar -xzf installation.tar.gz
           sdk="$RUNNER_TEMP/Moved SDK"
-          mv linux-native-test-sdk "$sdk"
+          mv linux-vulkan-sdk "$sdk"
           chmod -R a-w "$sdk"
           python3 "$sdk/tools/package_sdk.py" verify "$sdk"
           python3 "$sdk/tools/inspect_sdk.py" "$sdk" --host-check --max-glibc 2.39 \

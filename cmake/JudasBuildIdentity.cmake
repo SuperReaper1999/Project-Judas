@@ -297,11 +297,6 @@ function(judas_build_identity source_root output_directory)
         string(SUBSTRING "${source_untracked_fingerprint}" 0 12 short_untracked)
         string(APPEND build_id "-u${short_untracked}")
     endif()
-    # Even on a clean commit the test installation and its games must be
-    # distinguishable from a conventional Release build of the same source.
-    if(JUDAS_NATIVE_TEST_SDK)
-        string(APPEND build_id "-native-test")
-    endif()
     set(platform "${CMAKE_SYSTEM_NAME}")
     if(platform STREQUAL "")
         set(platform "${CMAKE_HOST_SYSTEM_NAME}")

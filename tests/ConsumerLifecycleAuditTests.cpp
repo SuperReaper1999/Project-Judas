@@ -23,7 +23,7 @@
 #include <map>
 #include <thread>
 
-// An ordinary Application/QuickJS consumer, not a direct native-dispatch test.
+// An ordinary Application/JudasJS consumer, not a direct native-dispatch test.
 // Only the detached invalid save fixture is edited by the auditor. Game commands
 // below enter through project JS and the normal queued outer-boundary services.
 namespace {

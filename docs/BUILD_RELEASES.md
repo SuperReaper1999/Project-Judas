@@ -9,10 +9,11 @@ Git source and verified source archives retain different honest provenance.
 ## Configure and inspect
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+npm ci --ignore-scripts --prefix tools/verification
+python3 tools/workspace_storage.py run -- cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DJUDAS_VULKAN=OFF \
   -DJUDAS_BUILD_CHANNEL=Experimental -DJUDAS_ENABLE_VALIDATION=ON
 python3 tools/workspace_storage.py run -- cmake --build build \
-  --target judas_prealpha_tests judas_linux_sdk -j2
+  --target judas_linux_sdk -j2
 build/judas --build-info-json
 python3 build/linux-sdk/tools/package_sdk.py verify build/linux-sdk
 ```

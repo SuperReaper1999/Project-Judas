@@ -1,8 +1,7 @@
-// Compare pure, independent authored modules against the engine's QuickJS.
-// This is a validation executable. No export or player links this adapter.
+// Compare emitted C++ with recorded observations. Generated cases are
+// evaluated independently by the driver in a separate process.
 #include "scripting/compiled/Values.h"
 #include "scripting/compiled/Numeric.h"
-#include <quickjs.h>
 #include <iostream>
 #include <dlfcn.h>
 #include <sys/stat.h>
@@ -11,7 +10,7 @@
 
 std::vector<std::vector<std::string>> compiledExamples();
 size_t migrationContractCount();
-std::vector<std::string> migrationContract(const std::string &,const std::string &);
+std::vector<std::vector<std::string>> compiledExpectations();
 
 namespace {
 using namespace JudasCompiled;
@@ -44,70 +43,9 @@ void mapPolicy() {
     }
 }
 
-struct Handle {
-    JSContext *ctx;
-    JSValue value;
-    Handle(JSContext *ctx,JSValue value):ctx(ctx),value(value) {}
-    Handle(const Handle &)=delete;
-    Handle &operator=(const Handle &)=delete;
-    ~Handle() { JS_FreeValue(ctx,value); }
-    std::string text() const {
-        const char *s=JS_ToCString(ctx,value);
-        if (!s) return "<conversion failed>";
-        std::string result(s);
-        JS_FreeCString(ctx,s);
-        return result;
-    }
-};
-
-Names reference(const Module &module,const Names &names,bool surface) {
-    unsigned interrupts=0;
-    std::unique_ptr<JSRuntime,decltype(&JS_FreeRuntime)> runtime(JS_NewRuntime(),JS_FreeRuntime);
-    require(bool(runtime),"cannot create reference runtime");
-    // Keep a faulty generated or reduced program from starving its batch.
-    JS_SetInterruptHandler(runtime.get(),[](JSRuntime *,void *opaque)->int {
-        return ++*static_cast<unsigned *>(opaque)>1000;
-    },&interrupts);
-    JS_SetMemoryLimit(runtime.get(),64u<<20);
-    std::unique_ptr<JSContext,decltype(&JS_FreeContext)> context(JS_NewContext(runtime.get()),JS_FreeContext);
-    auto *ctx=context.get();
-    require(ctx,"cannot create reference context");
-    std::string program(module.source);
-    program+="\nglobalThis.__result__ = [";
-    for (const auto &name:names)
-        program+="()=>"+name+(surface?"(globalThis),":"(),");
-    program+="];\n";
-    Handle evaluated(ctx,JS_Eval(ctx,program.c_str(),program.size(),module.path.data(),JS_EVAL_TYPE_MODULE));
-    if (JS_IsException(evaluated.value)) throw std::runtime_error(Handle(ctx,JS_GetException(ctx)).text());
-    if (JS_IsPromise(evaluated.value)) {
-        if (JS_PromiseState(ctx,evaluated.value)==JS_PROMISE_REJECTED)
-            throw std::runtime_error(Handle(ctx,JS_PromiseResult(ctx,evaluated.value)).text());
-        require(JS_PromiseState(ctx,evaluated.value)==JS_PROMISE_FULFILLED,"suspended reference module");
-    }
-    Handle global(ctx,JS_GetGlobalObject(ctx));
-    Handle results(ctx,JS_GetPropertyStr(ctx,global.value,"__result__"));
-    Names out;
-    for (size_t i=0;i<names.size();++i) {
-        Handle run(ctx,JS_GetPropertyUint32(ctx,results.value,uint32_t(i)));
-        Handle result(ctx,JS_Call(ctx,run.value,JS_UNDEFINED,0,nullptr));
-        if (JS_IsException(result.value)) throw std::runtime_error(names[i]+": "+Handle(ctx,JS_GetException(ctx)).text());
-        // Observe mutations made by a checkpoint before serialising its result.
-        unsigned jobs=0;
-        while (JS_IsJobPending(runtime.get())) {
-            require(++jobs<=Context::maxJobs,"reference microtask budget exceeded");
-            JSContext *job=nullptr;
-            if (JS_ExecutePendingJob(runtime.get(),&job)<0)
-                throw std::runtime_error(names[i]+": "+Handle(ctx,JS_GetException(ctx)).text());
-        }
-        Handle value(ctx,JS_JSONStringify(ctx,result.value,JS_UNDEFINED,JS_UNDEFINED));
-        require(JS_IsString(value.value),names[i]+" must return JSON");
-        out.push_back(value.text());
-    }
-    return out;
-}
-
-size_t compare(const Module &module,const Names &names,bool surface,bool generated=false,size_t *contracts=nullptr) {
-    const auto expected=reference(module,names,surface);
+size_t compare(const Module &module,const Names &names,bool surface,const Names &expected={}) {
+    const bool generated=expected.empty();
+    require(generated||expected.size()==names.size(),"missing recorded observation");
     Context c;
     if (surface) c.begin(200000);
     auto ns=c.make();
@@ -122,7 +60,7 @@ size_t compare(const Module &module,const Names &names,bool surface,bool generat
     for (size_t i=0;i<names.size();++i) {
         c.begin();
         // Exercise out-of-order completion and a late bounds miss against
-        // QuickJS. Real concurrent dispatch is covered by the player replay.
+        // recorded values. The player replay covers real concurrent dispatch.
         const bool reverseRows=!surface&&!generated&&names[i]=="rowScores";
         size_t batches=0;
         if (reverseRows) mapDispatch={&batches,[](void *) { return 2u; },
@@ -144,7 +82,7 @@ size_t compare(const Module &module,const Names &names,bool surface,bool generat
         } catch (const Fault &fault) {
             if (reverseRows) mapDispatch={};
             if (generated) {
-                std::cout<<expected[i]<<'\t'<<"<uncaught native fault>"<<'\n';
+                std::cout<<"<uncaught native fault>"<<'\n';
                 ++failed;
                 continue;
             }
@@ -156,22 +94,13 @@ size_t compare(const Module &module,const Names &names,bool surface,bool generat
             continue;
         }
         if (generated) {
-            std::cout<<expected[i]<<'\t'<<(actual.type==Tag::String?actual.text():"<no JSON>")<<'\n';
-            failed+=actual.type!=Tag::String||actual.text()!=expected[i];
+            std::cout<<(actual.type==Tag::String?actual.text():"<no JSON>")<<'\n';
         } else if (surface) {
             require(actual.type==Tag::String,"invalid compiled surface");
             std::cout<<"{\"reference\":"<<expected[i]<<",\"compiled\":"<<actual.text()<<"}\n";
-        } else if (const auto answers=migrationContract(std::string(module.path),names[i]); !answers.empty()) {
-            if (contracts) ++*contracts;
-            if (actual.type!=Tag::String||actual.text()!=answers.at(0)||expected[i]!=answers.at(1)) {
-                std::cerr<<"FAIL "<<module.path<<" "<<names[i]<<" migration contract"
-                         <<"\n  compiled "<<actual.text()<<" expected "<<answers[0]
-                         <<"\n  QuickJS  "<<expected[i]<<" expected "<<answers[1]<<'\n';
-                ++failed;
-            }
         } else if (actual.type!=Tag::String||actual.text()!=expected[i]) {
             std::cerr<<"FAIL "<<module.path<<" "<<names[i]<<"\n  compiled "<<actual.text()
-                     <<"\n  QuickJS  "<<expected[i]<<'\n';
+                     <<"\n  expected "<<expected[i]<<'\n';
             ++failed;
         }
         c.collect();
@@ -202,28 +131,6 @@ void patternLimits() {
     VERIFY(bounded(std::string(64,'(')+"x"+std::string(64,')'),"x","nesting limit"));
     VERIFY(exec("(?<=(a+))b","aaab").ptr->items[1].text()=="aaa");
     std::cout<<"Pattern work, backtracking and nesting limits passed\n";
-}
-
-void referenceQueue() {
-    // Compare against a concrete result as well as against the compiled
-    // implementation. A pending promise can otherwise hide lost work.
-    constexpr auto source=R"JS(
-        function run() {
-            const out=[[],[],[]];
-            async function* fail(){ yield Promise.reject('bad'); }
-            async function* end(){ return await 1; }
-            const a=fail(), b=end(), c=end();
-            const requests=[[a.next(),a.next(),a.throw(5),a.return(6)],
-                [b.return(7),b.next()], [c.next(),c.next(),c.next(),c.next()]];
-            requests.forEach((queue,i)=>queue.forEach((p,j)=>
-                p.then(step=>out[i][j]=[step.done,step.value],error=>out[i][j]=['error',error])));
-            return out;
-        }
-    )JS";
-    const auto result=reference(Module{"","queue.js",source,nullptr,{}},{"run"},false);
-    constexpr auto expected=R"JS([[["error","bad"],[true,null],["error",5],[true,6]],[[true,7],[true,null]],[[true,1],[true,null],[true,null],[true,null]]])JS";
-    VERIFY(result.size()==1&&result[0]==expected);
-    std::cout<<"Reference async generator queue completion passed\n";
 }
 
 void jobLifetime() {
@@ -542,7 +449,7 @@ void generatedBatch() {
     require(!modules.empty()&&modules.size()<=256,"invalid generated batch size");
     for (const auto &module:modules) {
         require(module.imports.empty(),"generated tests must be self-contained");
-        compare(module,{"run"},false,true);
+        compare(module,{"run"},false);
     }
     dlclose(handle);
 }
@@ -557,9 +464,11 @@ int main(int argc,char **argv) {
     std::string_view location="lifetime";
     try {
         if (generated) { generatedBatch(); return 0; }
-        if (!surface) { mapPolicy(); lifetime(); patternLimits(); propertyIndex(); jobLifetime(); referenceQueue(); }
+        if (!surface) { mapPolicy(); lifetime(); patternLimits(); propertyIndex(); jobLifetime(); }
         require(groups.size()==modules.size(),"module count mismatch");
-        size_t count=0,failed=0,imports=0,contracts=0;
+        const auto expected=compiledExpectations();
+        require(expected.size()==modules.size(),"recorded module count mismatch");
+        size_t count=0,failed=0,imports=0;
         for (size_t index=0;index<modules.size();++index) {
             const auto &module=modules[index];
             const auto start=module.path.find_last_of('/');
@@ -567,15 +476,16 @@ int main(int argc,char **argv) {
             if (groups[index].empty()) continue;
             if (!module.imports.empty()) { ++imports;continue; }
             location=module.path;
-            failed+=compare(module,groups[index],surface,false,&contracts);
+            require(!expected[index].empty(),"no recorded answers for "+std::string(module.path));
+            failed+=compare(module,groups[index],surface,expected[index]);
             count+=groups[index].size();
         }
         require(count!=0,"no checks ran");
-        if (surface) return count==1?0:1;
-        require(contracts==migrationContractCount(),"incomplete migration contract coverage");
+        if (surface) return count==1&&!failed?0:1;
+
         if (failed) { std::cerr<<"FAIL "<<failed<<" differences\n"; return 1; }
-        std::cout<<"PASS "<<(count-contracts)<<" independent functions matched QuickJS. "
-                 <<contracts<<" distinct migration contracts passed. "
+        std::cout<<"PASS "<<count<<" independent functions matched recorded expectations including "
+                 <<migrationContractCount()<<" migration contracts. "
                  <<imports<<" modules with imports require the player.\n";
     } catch (const JudasCompiled::Fault &fault) {
         std::cerr<<"FAIL "<<location<<" "<<(fault.category?fault.category:"uncaught")<<" "<<fault.value.str()<<'\n';

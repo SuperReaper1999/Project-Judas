@@ -1,8 +1,6 @@
 #include "BuildIdentity.h"
 #include "ModAuthoring.h"
-#ifdef JUDAS_COMPILED_OBJECTS
 #include "scripting/compiled/ModImage.h"
-#endif
 #include "SceneFingerprint.h"
 #include "EnginePaths.h"
 #include <filesystem>
@@ -16,7 +14,6 @@ try{std::string error;if(argc<3)throw std::runtime_error("judas_mod prepare-nati
  if(command=="inspect"){Package p;need(ReadPackage(argv[2],p,error));std::cout<<ToJSON(p.manifest).dump(2)<<"\nsha256 "<<p.hash<<'\n';return 0;}
  if(command=="new"){if(argc!=5)throw std::runtime_error("new KIT DEST MOD_ID");Project p;need(NewModProject(argv[2],argv[3],argv[4],p,error));std::cout<<p.ProjectFile()<<'\n';return 0;}
  Project p;need(p.Load(argv[2],error));if(command=="registries"){if(argc!=3)throw std::runtime_error("registries PROJECT");std::cout<<RegistryIdentity(p)<<'\n';return 0;}if(command=="kit"){if(argc!=5)throw std::runtime_error("kit PROJECT DEST DOCS");need(ExportKit(p,argv[3],argv[4],error));return 0;}
-#ifdef JUDAS_COMPILED_OBJECTS
  if(command=="prepare-native"){
     if(argc!=3)throw std::runtime_error("prepare-native GAME");
     need(PrepareSession(p,false,error));
@@ -25,7 +22,6 @@ try{std::string error;if(argc<3)throw std::runtime_error("judas_mod prepare-nati
     std::cout<<"Prepared selected native scripts for this engine build.\n";
     return 0;
  }
-#endif
  if(command=="bind-dependency"){if(argc!=4)throw std::runtime_error("bind-dependency PROJECT PACKAGE");need(BindDependency(p,argv[3],error));return 0;}
  if(command=="identity"){if(argc!=4)throw std::runtime_error("identity PROJECT LOCAL_ASSET_ID");std::cout<<AuthorIdentity(p,argv[3])<<'\n';return 0;}
  if(command=="package"||command=="validate"){auto source=fs::u8path(p.RootDir())/"mod.json";if(fs::file_size(source)>Limits::Metadata)throw std::runtime_error("manifest exceeds 1 MiB");std::ifstream file(source);std::string text((std::istreambuf_iterator<char>(file)),{});Manifest m;need(ParseManifest(text,m,error,true));Package package;need(AuthorPackage(p,m,package,error));if(command=="package"){if(argc!=4)throw std::runtime_error("package PROJECT OUTPUT");need(WritePackage(argv[3],package,error));}std::cout<<package.manifest.id<<" "<<package.manifest.version<<" "<<package.hash<<'\n';return 0;}

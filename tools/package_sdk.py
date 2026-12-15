@@ -59,7 +59,7 @@ def validate_identity(value, release=False, origin="build identity"):
     if value["channel"] not in ("Alpha", "Beta", "Experimental", "Stable", "Local"):
         raise ValueError("Unknown build channel")
     if release and value["build_id"].endswith(NATIVE_TEST_SUFFIX):
-        raise ValueError("The native test SDK cannot be used for a release")
+        raise ValueError("The obsolete native test SDK cannot be used for a release")
     if not isinstance(value["source_dirty"], bool):
         raise ValueError("Build identity source_dirty must be Boolean")
     if type(value["source_untracked_count"]) is not int or value["source_untracked_count"] < 0:
@@ -167,12 +167,12 @@ def vulkan_notices(directory):
 
 def audited_player_link(build, audit):
     """Require the actual compiler invocation from this build's audited Ninja graph."""
-    recorded = build / "native-test-link.json"
+    recorded = build / "player-link.json"
     command = read_json(recorded)
     args = shlex.split(audit["links"]["judas"])
     index = args.index("--record")
     if Path(args[index + 1]) != recorded or command != args[index + 2:args.index("&&", index)]:
-        raise ValueError("Stale or different native test player link. Rebuild judas before staging")
+        raise ValueError("Stale or different compiled player link. Rebuild judas before staging")
     return command
 
 
@@ -222,7 +222,19 @@ def install_native_player(build, root, command):
     (kit / 'link.json').write_text(json.dumps(dict(compiler=compiler, args=args, hashes=hashes), indent=2))
 
 
-def verify_test_compiler(directory, files):
+def stage_compiler(source, binaries, prepared):
+    """Check the actual host graph before reusing any exported player objects."""
+    audit = source / "projects/native_delivery/Tests/audit_desktop.py"
+    receipt = binaries / "desktop-audit.json"
+    with receipt.open("wb") as report:
+        subprocess.run([sys.executable, "-B", audit, binaries], stdout=report, check=True)
+    command = audited_player_link(binaries, read_json(receipt))
+    subprocess.run(["cmake", "--install", binaries, "--component", "JudasSDKCompiler",
+                    "--prefix", prepared], check=True)
+    install_native_player(binaries, prepared, command)
+
+
+def verify_compiler(directory, files):
     """Cross-check the installed exporter's inputs against the SDK inventory."""
     required = {
         "judas_compile_game", "share/judas/compiler/scripts/native_play.mjs",
@@ -234,24 +246,24 @@ def verify_test_compiler(directory, files):
     }
     entries = {record["path"]: record["sha256"] for record in files}
     if not required <= entries.keys() or not os.access(directory / "judas_compile_game", os.X_OK):
-        raise ValueError("Incomplete native test SDK compiler")
+        raise ValueError("Incomplete compiled SDK compiler")
     link = read_json(directory / "share/judas/player/link.json")
     if not isinstance(link, dict) or not isinstance(link.get("compiler"), str) or not link["compiler"]:
-        raise ValueError("Missing native test SDK compiler command")
+        raise ValueError("Missing compiled SDK compiler command")
     hashes = {name: value for name, value in entries.items()
               if name.startswith("share/judas/") and name != "share/judas/player/link.json"}
     if link.get("hashes") != hashes:
-        raise ValueError("Native test SDK compiler input checksum mismatch")
+        raise ValueError("Compiled SDK compiler input checksum mismatch")
     args = link.get("args")
     if not isinstance(args, list) or not all(isinstance(item, str) for item in args):
-        raise ValueError("Invalid native test SDK link inputs")
+        raise ValueError("Invalid compiled SDK link inputs")
     objects = {item for item in args if item.endswith((".a", ".o"))}
     if (not {"main.cpp.o", "libjudas_native_engine.a"} <= objects or
             any("quickjs" in item.lower() or item in ("libjudas_engine.a", "DesktopHost.cpp.o",
                                                       "DesktopDebugger.cpp.o") for item in args) or
             {"share/judas/player/" + name for name in objects} !=
             {name for name in hashes if name.startswith("share/judas/player/")}):
-        raise ValueError("Unexpected native test SDK player inputs")
+        raise ValueError("Unexpected compiled SDK player inputs")
 
 
 def verify(directory):
@@ -275,14 +287,12 @@ def verify(directory):
              spec["tools"] + (spec["windows_tools"] if windows else [])]
     if manifest["tools"] != tools or not set(tools) <= names:
         raise ValueError("SDK manifest omits a required tool")
-    native_test = manifest.get("preset") == "native-test"
-    if native_test != build["build_id"].endswith(NATIVE_TEST_SUFFIX) or \
-            native_test != ("share/judas/player/link.json" in names):
-        raise ValueError("SDK preset does not match the native test build and player inputs")
-    if native_test:
+    if manifest.get("preset") not in ("release", "development") or build["build_id"].endswith(NATIVE_TEST_SUFFIX):
+        raise ValueError("Obsolete or invalid SDK preset")
+    if not windows:
         if build["platform"] != "Linux" or build["configuration"] != "Release":
-            raise ValueError("The native test SDK requires Linux Release tools")
-        verify_test_compiler(directory, expected)
+            raise ValueError("The compiled SDK requires Linux Release tools")
+        verify_compiler(directory, expected)
     if build.get("vulkan"):
         vulkan_notices(directory / VULKAN_NOTICES)
     checksums = "".join(f"{entry['sha256']}  {entry['path']}\n" for entry in expected)
@@ -302,19 +312,12 @@ def stage(args):
         raise ValueError("Existing destination has no SDK manifest; choose a new generated directory instead of replacing unrelated files")
     spec = inventory(args.inventory)
     release = getattr(args, "release", False)
-    native_test = getattr(args, "native_test", False)
     build = identity(args.build_info, release=release)
-    if native_test != build["build_id"].endswith(NATIVE_TEST_SUFFIX):
-        raise ValueError("--native-test must match the JUDAS_NATIVE_TEST_SDK build option")
-    if native_test:
-        if release or build["platform"] != "Linux" or build["configuration"] != "Release":
-            raise ValueError("Native test staging requires Linux Release tools without --release")
-        if (destination / MANIFEST).exists() and verify(destination).get("preset") != "native-test":
-            raise ValueError("Refusing to replace a conventional SDK with the native test SDK")
-        audit = source / "projects/native_delivery/Tests/audit_desktop.py"
-        with (binaries / "native-test-audit.json").open("wb") as report:
-            subprocess.run([sys.executable, "-B", audit, binaries], stdout=report, check=True)
-        command = audited_player_link(binaries, read_json(binaries / "native-test-audit.json"))
+    if build["build_id"].endswith(NATIVE_TEST_SUFFIX):
+        raise ValueError("Cannot repackage an obsolete test build as a standard SDK")
+    linux = build["platform"] == "Linux"
+    if linux and build["configuration"] != "Release":
+        raise ValueError("The compiled SDK requires Linux Release tools")
     if build.get("vulkan"):
         notices = getattr(args, "vulkan_notices", None)
         if notices is None:
@@ -339,7 +342,7 @@ def stage(args):
         for name in tools:
             filename = name + suffix
             tool = binaries / filename
-            if (args.probe_tools or native_test) and name not in spec["windows_tools"]:
+            if (linux or args.probe_tools) and name not in spec["windows_tools"]:
                 if probe_identity(tool) != build:
                     raise ValueError(f"Tool build identity mismatch: {name}")
             copy(tool, filename)
@@ -356,10 +359,8 @@ def stage(args):
         copy(args.inventory, "packaging/sdk-inventory.json")
         if build.get("vulkan"):
             shutil.copytree(notices, prepared / VULKAN_NOTICES, symlinks=True)
-        if native_test:
-            subprocess.run(["cmake", "--install", binaries, "--component", "JudasTestCompiler",
-                            "--prefix", prepared], check=True)
-            install_native_player(binaries, prepared, command)
+        if linux:
+            stage_compiler(source, binaries, prepared)
         # Existing Windows exporter expects this layout alongside each tool.
         if suffix:
             shutil.copytree(binaries / "windows-licenses", prepared / "windows-licenses")
@@ -374,7 +375,7 @@ def stage(args):
                 copy(binaries / line, line)
                 copy(binaries / line, "windows-runtime/" + line)
         (prepared / "BUILD_INFO.json").write_text(json.dumps(build, sort_keys=True, indent=2) + "\n", encoding="utf-8", newline="\n")
-        preset = "native-test" if native_test else "release" if release else "development"
+        preset = "release" if release else "development"
         manifest = {"schema": 1, "kind": "judas-native-sdk", "preset": preset, "build": build,
                     "tools": [name + suffix for name in tools], "files": file_records(prepared)}
         (prepared / MANIFEST).write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n", encoding="utf-8", newline="\n")
@@ -411,7 +412,6 @@ def main():
     package.add_argument("--vulkan-notices", type=Path, help="Vulkan shader compiler provenance and licence directory")
     package.add_argument("--replace", action="store_true")
     package.add_argument("--probe-tools", action="store_true", help="Execute each public tool's bounded identity query before publication")
-    package.add_argument("--native-test", action="store_true", help="Audit and include the Linux compiled scripting toolchain for qualification")
     package.add_argument("--release", action="store_true", help="Require clean known source provenance and Release configuration before publication")
     check = sub.add_parser("verify")
     check.add_argument("directory", type=Path)

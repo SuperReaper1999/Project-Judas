@@ -273,7 +273,7 @@ class SubsystemTargetContracts(unittest.TestCase):
         self.assert_rejected(source=candidate)
 
     def test_changed_final_language_property_is_detected(self):
-        candidate = self.source() + "\nset_target_properties(judas_script_vm_benchmark PROPERTIES C_STANDARD 99)\n"
+        candidate = self.source() + "\nset_target_properties(judas_script_benchmark PROPERTIES CXX_STANDARD 11)\n"
         self.assert_rejected(source=candidate)
 
     def test_lost_application_sources_are_detected(self):
@@ -402,13 +402,18 @@ class SharedRuntimeSources(unittest.TestCase):
 
     def collect(self, source=None):
         source = source if source is not None else (ROOT / 'CMakeLists.txt').read_text(encoding='utf-8')
-        match = re.search(r'^[ \t]*add_library\(judas_engine\s+STATIC\s+[^)]*\)', source, re.M)
-        self.assertIsNotNone(match)
-        boundary = source.index('if(EMSCRIPTEN)', match.end())
+        services = re.search(r'^[ \t]*add_library\(judas_compiled_scripts\s+OBJECT\s+[^)]*\)', source, re.M)
+        engine = re.search(r'^[ \t]*add_library\(judas_native_engine\s+STATIC\s+[^)]*\)', source, re.M)
+        self.assertIsNotNone(services)
+        self.assertIsNotNone(engine)
+        self.assertLess(services.end(), engine.start())
+        self.assertIn('$<TARGET_OBJECTS:judas_compiled_scripts>', engine.group())
+        boundary = source.index('if(EMSCRIPTEN)', engine.end())
+        self.assertLess(engine.end(), source.index('include(cmake/JudasBrowserRuntime.cmake)'))
         # CMake expands source lists at set() time. Replay the declarations
         # and runtime includes in file order before the actual library call.
         declarations = [(m.start(), m.group()) for m in re.finditer(
-            r'^set\(JUDAS_(?:ENGINE_CORE|SERVICE)_SOURCES\s+[^)]*\)', source[:match.start()], re.M)]
+            r'^set\(JUDAS_(?:ENGINE_CORE|SERVICE)_SOURCES\s+[^)]*\)', source[:services.start()], re.M)]
         self.assertEqual(len(declarations), 2)
         for module in self.modules:
             statement = f'include(cmake/{module})'
@@ -422,8 +427,8 @@ class SharedRuntimeSources(unittest.TestCase):
             script.write_text('cmake_minimum_required(VERSION 3.20)\n' +
                 '\n'.join(call for _, call in sorted(declarations)) + '\n' +
                 'function(add_library target kind)\n' +
-                f' file(WRITE "{trace.as_posix()}" "${{ARGN}}")\nendfunction()\n' +
-                match.group() + '\n', encoding='utf-8')
+                f' file(APPEND "{trace.as_posix()}" "${{ARGN}};")\nendfunction()\n' +
+                services.group() + '\n' + engine.group() + '\n', encoding='utf-8')
             result = subprocess.run(['cmake','-P',str(script)], capture_output=True,
                                     text=True, encoding='utf-8', timeout=15)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -450,6 +455,11 @@ class SharedRuntimeSources(unittest.TestCase):
         broken = source.replace(line, '') + '\n' + line + '\n'
         with self.assertRaises(AssertionError):
             self.check_sources(broken)
+
+    def test_disconnected_service_objects_are_detected(self):
+        source = (ROOT/'CMakeLists.txt').read_text(encoding='utf-8')
+        with self.assertRaises(AssertionError):
+            self.check_sources(source.replace('$<TARGET_OBJECTS:judas_compiled_scripts>', ''))
 
     def test_missing_runtime_group_is_detected(self):
         source = (ROOT/'CMakeLists.txt').read_text(encoding='utf-8')

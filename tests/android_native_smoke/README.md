@@ -2,8 +2,7 @@
 
 This opt-in test uses the real JudasJS C++ emitter, value runtime and pinned ICU
 to link a small standalone Android executable. There is no QuickJS reference,
-engine/world adapter, SDL or APK. The normal Android build is unchanged and
-still uses QuickJS. A successful ELF audit does not establish device execution,
+engine/world adapter, SDL or APK. See the [APK exporter](../../docs/ANDROID.md) for the complete player. A successful ELF audit does not establish device execution,
 APKs, gameplay or release qualification.
 
 From the repository root on Linux, use the pinned TypeScript dependency

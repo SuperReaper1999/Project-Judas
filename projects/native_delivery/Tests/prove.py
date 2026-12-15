@@ -1,8 +1,8 @@
-"""Run an exported player in three separate processes, with isolated saves."""
+"""Exercise the unchanged Delivery export across cold launches with isolated saves."""
 import argparse
 import os
 from pathlib import Path
-import re
+from player_trace import samples
 import subprocess
 import tempfile
 
@@ -27,7 +27,7 @@ def run(name, script, shots):
     route.write_text(script + "".join(
         f"\nSCREENSHOT {i} {root}/{name}-{i}.png" for i in shots) + "\n")
     env = dict(os.environ, JUDAS_TEST_SCRIPT=str(route), JUDAS_WINDOW_SIZE="1280x720",
-               JUDAS_NATIVE_ONLY="1", JUDAS_FORBID_QUICKJS="1", JUDAS_TRACE_FIXED="1",
+               JUDAS_TRACE_FIXED="1", JUDAS_TRACE_SCRIPT_STATE="1",
                JUDAS_METADATA_TRACE="1", XDG_DATA_HOME=str(root / "data"))
     log = root / (name + ".log")
     trace = root / (name + ".trace")
@@ -40,29 +40,44 @@ def run(name, script, shots):
     # Ignore the application frame counter and synthetic clock after a restart.
     physics = [row[2:14] + row[25:31] for row in rows]
     events = trace.read_text().splitlines()
-    phases = [line.split("phase=")[1] for line in events if line.startswith("NativeUI owner=675 phase=")]
+    phases = [line.split("phase=")[1] for line in events if line.startswith("CompiledScript owner=675 slot=1 phase=")]
     expected = ["start", "destroy"]
     if name == "load":
         expected += ["restore", "destroy"]
     if name in ("load", "menu"):
         expected += ["start", "destroy"]
     require(phases == expected, f"menu lifecycle {name} {phases}")
-    return physics, lifecycle(events, name, 4003), lifecycle(events, name, 4004)
+    captured = samples(trace)
+    return physics, lifecycle(captured, name, 4003), lifecycle(captured, name, 4004)
 
 
 def lifecycle(events, name, entity):
-    starts = [i for i, line in enumerate(events) if line == f"NativeFixed callback=start body={entity}"]
-    require(len(starts) == (2 if name in ("load", "menu") else 1), f"unexpected start count for {entity}")
-    states = []
-    for i, line in enumerate(events):
-        match = re.fullmatch(rf"body={entity} NativeFixed (tick=|restored ticks=)(\d+) state=(.+)", line)
-        if not match:
+    states, phases = [], []
+    for event in events:
+        if event["owner"] != entity or event.get("slot") != 1:
             continue
-        if match[1] == "restored ticks=":
-            require(name == "load" and len(states) == 1 and i < starts[-1], "restore ran start")
-        if match[2] == "1":
-            require(starts[0 if not states else -1] < i, "start must precede first tick")
-        states.append((int(match[2]), tuple(map(float, match[3].split(",")))))
+        phase = event["phase"]
+        s = event["state"]
+        if phase == "start":
+            phases.append(phase)
+            continue
+        if phase == "restore":
+            require(name == "load" and len(states) == 1, "restore ran start")
+            phases.append(phase)
+        else:
+            require(phase == "fixedUpdate" and phases, "callback order")
+        if entity == 4003:
+            tick = s["steering"]["ticks"]
+            row = (s["elapsed"], s["checkpoint"], s["done"], s["steering"]["offset"], tick)
+        else:
+            tick = s["ticks"]
+            row = (tick, s["distance"], s["impact"], s["sender"], s["parcelSpeed"],
+                   s["pedals"]["brakingDirection"], s["dropped"])
+        if tick == 1:
+            require(phases[-1] == "start", "start must precede first tick")
+        states.append((tick, row))
+    expected = {"load": ["start", "restore", "start"], "menu": ["start", "start"]}
+    require(phases == expected.get(name, ["start"]), f"{name} owner {entity} lifecycle {phases}")
     return states
 
 
@@ -91,11 +106,11 @@ require(all(row[2:4] == (0, 0) for _, row in guide[:156]) and
 require(all(row[4] == -12 for _, row in guide[:231]) and
         all(row[4] == 0 for _, row in guide[231:]), "world velocity read diverged")
 for name in ("load", "control"):
-    contacts = [line for line in (root / (name + ".trace")).read_text().splitlines()
-                if line.startswith("NativeContact ")]
-    require(len(contacts) == 2 and "body=4005 " in contacts[0] and contacts[0].endswith("emitted=1")
-            and "body=4003 " in contacts[1] and contacts[1].endswith("emitted=0"),
-            "expected one rebound signal and one stopped contact")
+    observed = samples(root / (name + ".trace"))
+    contacts = [e["owner"] for e in observed if e.get("phase") == "onCollisionEnter"]
+    signals = [e for e in observed if e.get("operation") == "signalEmit" and e["key"] == "yard.contact"]
+    require(contacts == [4005, 4003] and len(signals) == 1 and signals[0]["owner"] == 4005 and
+            abs(signals[0]["value"]["closing"] - 9.6) < 1e-5, "expected one rebound signal and one stopped contact")
 require(len(c) == 285 and len(b) == 233, "unexpected lifecycle length")
 require(all(len(row) == 5 and row[4] == tick for tick, row in a + b + c),
         "nested steering counter lost across restore or reset")
@@ -154,9 +169,9 @@ run("cadence", "FRAMES 20\nFRAME_SECONDS 0.033334\nENTITY 4003\n", [])
 
 
 def observer(name):
-    lines = (root / (name + ".trace")).read_text().splitlines()
-    return [tuple(map(float, line.split("state=")[1].split(","))) for line in lines
-            if line.startswith("body=4001 NativeFixed tick=")]
+    return [tuple(e["state"][key] for key in ("frames", "paused", "resumes", "fixed", "seconds"))
+            for e in samples(root / (name + ".trace"))
+            if e["owner"] == 4001 and e.get("phase") == "fixedUpdate" and "frames" in e["state"]]
 
 
 menu = observer("menu")

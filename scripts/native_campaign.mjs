@@ -10,35 +10,20 @@ const [action, directory, ...players] = process.argv.slice(2);
 if (action === '--all' && directory && players.length === 2) {
     const build = fs.realpathSync(players[0]);
     const launcher = fs.realpathSync(players[1]);
-    const cache = read(build+'/CMakeCache.txt');
-    if (!cache.split('\n').includes('CMAKE_HOME_DIRECTORY:INTERNAL='+process.cwd()) ||
-        !/^JUDAS_NATIVE_JS:FILEPATH=$/m.test(cache) || /^JUDAS_NATIVE_PACKAGE:/m.test(cache))
-        throw Error('Use an ordinary mixed build with no native package override');
     const output = path.resolve(directory);
     fs.mkdirSync(output);
     const run = (program,...args) => execFileSync(program,args,{stdio:'inherit'});
     const campaign = (...args) => run(process.execPath,process.argv[1],...args);
     campaign('--generate',output);
     const project = output+'/game/Delivery.judasproj';
-    const mixed = output+'/mixed', native = output+'/native';
-    for (const dir of [mixed,native]) {
+    const source = output+'/source', native = output+'/native';
+    for (const dir of [source,native]) {
         fs.mkdirSync(dir);
         fs.copyFileSync(launcher,dir+'/PlayVulkan.sh');
     }
-    const make = (...targets) => run('cmake','--build',build,'--parallel','2','--target',...targets);
-    const configure = (...options) => run('cmake','-S','.','-B',build,...options);
-    make('judas','judas_export');
-    run(build+'/judas_export',project,mixed+'/Impact',build+'/judas');
     run(process.execPath,'scripts/compile_judasjs.mjs',project,output+'/probe.cpp','--project',build+'/judas_export');
-    try {
-        configure('-DJUDAS_NATIVE_JS='+project,'-DJUDAS_NATIVE_PACKAGE='+native+'/Impact');
-        make('judas_native_export');
-        run('python3','projects/native_delivery/Tests/audit_link.py',build,native+'/Impact/judas');
-        campaign('--verify',output,native+'/PlayVulkan.sh',mixed+'/PlayVulkan.sh');
-    } finally {
-        configure('-DJUDAS_NATIVE_JS=','-UJUDAS_NATIVE_PACKAGE');
-        make('judas','judas_export');
-    }
+    run('python3','projects/native_delivery/Tests/player_trace.py',build,project,output);
+    campaign('--verify',output,native+'/PlayVulkan.sh',source+'/PlayVulkan.sh');
     process.exit(0);
 }
 if (!directory || !['--generate','--verify'].includes(action) ||

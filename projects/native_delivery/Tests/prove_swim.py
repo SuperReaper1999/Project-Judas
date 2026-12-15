@@ -6,7 +6,7 @@ from player_trace import run_trace, require
 
 
 def swim(parent, launcher, reference=None):
-    root = Path(mkdtemp(prefix="mixed-" if reference else "native-", dir=parent))
+    root = Path(mkdtemp(prefix="source-" if reference else "native-", dir=parent))
     print(root, flush=True)
     rows = run_trace(launcher, root, reference, "swim", 64, 230, f"""
 AXIS move_y 1 5 185
@@ -47,6 +47,6 @@ SCREENSHOT 90 {root}/jump.png
 
 
 if __name__ == "__main__":
-    evidence, strict, mixed = [Path(p).resolve() for p in sys.argv[1:]]
-    swim(evidence, mixed, swim(evidence, strict))
+    evidence, strict, source = [Path(p).resolve() for p in sys.argv[1:]]
+    swim(evidence, source, swim(evidence, strict))
     print("PASS Basic Water, 324 matching frames, five matching screenshots and fresh-process restore")

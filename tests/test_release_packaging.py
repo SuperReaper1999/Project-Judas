@@ -22,6 +22,7 @@ import assemble_release_run
 sys.path.insert(0,str(ROOT/'scripts'))
 import qualify_m100
 import qualify_sdk
+from prealpha_sdk_readonly_checks import compiler_fixture
 
 
 def sdk(path,platform,vulkan=True):
@@ -42,6 +43,7 @@ def sdk(path,platform,vulkan=True):
     (path/'engine-version.json').write_text(json.dumps(version));(path/'BUILD_INFO.json').write_text(json.dumps(build))
     (path/('judas.exe' if platform=='Windows' else 'judas')).write_text('Fixture, not a native executable')
     (path/'packaging/sdk-inventory.json').write_text(json.dumps(dict(schema=1,tools=['judas'],windows_tools=[],files=['engine-version.json'],directories=[],current_markdown='docs')))
+    if platform=='Linux':compiler_fixture(path)
     records=package_sdk.file_records(path)
     manifest=dict(schema=1,kind='judas-native-sdk',build=build,tools=['judas.exe' if platform=='Windows' else 'judas'],files=records,preset='release')
     (path/package_sdk.MANIFEST).write_text(json.dumps(manifest))
@@ -105,6 +107,11 @@ class QualificationScope(unittest.TestCase):
         for invalid in ('projects', 'projects/../private', 'projects/name/Assets'):
             with self.subTest(path=invalid),self.assertRaises(ValueError):
                 package_source.learning_projects({'directories':[invalid]})
+
+    def test_source_archive_includes_desktop_audit_and_qualification(self):
+        for name in ("audit_desktop.py", "compiled_matrix.py", "player_trace.py", "qualify_native_suite.py"):
+            script = "projects/native_delivery/Tests/" + name
+            self.assertTrue((ROOT / script).is_file() and package_source.selected(script, "engine"), script)
 
     def test_source_archive_uses_its_own_committed_inventory(self):
         with tempfile.TemporaryDirectory() as temporary:

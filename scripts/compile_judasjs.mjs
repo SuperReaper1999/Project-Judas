@@ -1137,8 +1137,8 @@ function compile(fn, fp, id, layout = null, helperName = '', moduleData = null, 
     // Byte identity also prevents stale native code running after a script edit.
     const bytes = Buffer.from(fn.getText(file));
     return `static constexpr unsigned char source${id}[] = {${[...bytes].join(',')}};
-static JSValue kernel${id}(JSContext* ctx, int argc, JSValueConst* argv) {
-    return run<${arrays.size}${fp ? ", double" : ""}>(ctx, argc, argv, [](auto& args) -> double {
+static Result kernel${id}(Arguments inputs) {
+    return run<${arrays.size}${fp ? ", double" : ""}>(inputs, [](auto& args) -> double {
         [[maybe_unused]] unsigned budget=65536;
 ${code}
     });
@@ -1167,27 +1167,18 @@ ${body}
 }
 
 function dispatch(suffix, ids) {
-    return `static JSValue invoke${suffix}(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
-    if (!argc || !JS_IsString(argv[0])) return JS_UNDEFINED;
-    size_t length=0;
-    const char* text=JS_ToCStringLen(ctx,&length,argv[0]);
-    if (!text) return JS_EXCEPTION;
-    const std::string_view key(text,length);
-    JSValue (*selected)(JSContext*, int, JSValueConst*) = nullptr;
+    return `Result invoke${suffix}(std::string_view key, Arguments inputs) {
 ${ids.map(id => `    if (key == std::string_view(reinterpret_cast<const char*>(source${id}), sizeof(source${id})))
-        selected = kernel${id};`).join('\n')}
-    JS_FreeCString(ctx,text);
-    return selected ? selected(ctx, argc, argv) : JS_UNDEFINED;
+        return kernel${id}(inputs);`).join('\n')}
+    return std::nullopt;
 }
-struct Register${suffix} { Register${suffix}() { entry${suffix}=invoke${suffix}; } };
-static Register${suffix} registration${suffix};
 `;
 }
 function bodyEndsWithReturn(body) {
     return body.statements.length && ts.isReturnStatement(body.statements.at(-1));
 }
 // Standalone validation only: exercise the same restricted numeric body
-// lowering used by native kernels, without the QuickJS bridge. This is not
+// lowering used by native kernels. This is not
 // a project exporter or a second script backend.
 if (wasmSmoke) {
     const [fn] = file.statements;
@@ -1220,7 +1211,7 @@ for (const kind of ['i32', 'f64']) {
             ids.push(id);
         } catch (error) {
             if (!(error instanceof Unsupported)) throw error;
-            console.warn('JudasJS kept on QuickJS:', kind, fn.name?.text, error.message);
+            console.warn('Skipping unsupported numeric specialization:', kind, fn.name?.text, error.message);
         }
     }
     if (ids.length) entries.push(dispatch(kind === 'f64' ? 'F64' : '', ids));
@@ -2188,7 +2179,7 @@ static const Program program{source, ${body}ULL, advance, ${exclusive}${start ? 
     } catch (error) {
         if (!(error instanceof Unsupported)) throw error;
         if (exclusive) throw error;
-        console.warn('JudasJS kept on QuickJS: fixed', error.message);
+        console.warn('Skipping unsupported numeric specialization: fixed', error.message);
     }
 }
 if (standalone) standalone = `#include "scripting/NativeData.h"

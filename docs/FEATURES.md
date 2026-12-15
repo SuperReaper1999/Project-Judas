@@ -48,7 +48,7 @@ what was actually tested. See the [developer index](README.md) for workflows.
   and queries, and static one-way platforms. Editable top-down, side-view and
   grid-RPG workflows. Planar and 3D bodies cannot share a physics world.
   [2D quick start](2D_QUICKSTART.md) · [Traversal](2D_TRAVERSAL.md)
-- **Included:** QuickJS modules with typed declarations, ordered frame/fixed/UI/
+- **Included:** Compiled JudasJS modules with typed declarations, ordered frame/fixed/UI/
   presentation callbacks, authored properties, signals and script debugging.
   Deliberate reload can retain selected JSON state or reject an invalid edit.
   No Node/DOM runtime, shipped JS-to-native compiler or general parallel script

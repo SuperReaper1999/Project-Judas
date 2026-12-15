@@ -27,7 +27,6 @@ struct ModuleHost {
     using Progress = std::function<bool(const std::string &)>;
     static inline Loader load = nullptr;
     static inline Loader prepareReload = nullptr;
-    static inline bool nativeDesktop = false;
     static inline thread_local ModuleHost *active = nullptr;
 
     // Embedders that construct a ScriptSystem without an Application or

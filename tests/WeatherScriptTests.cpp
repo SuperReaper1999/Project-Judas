@@ -52,7 +52,7 @@ export default class {
  auto& plain=scene.CreateObject("No weather component");plain.id=3;
  auto& retained=scene.CreateObject("Retained handle target");retained.id=4;retained.transform.position={100,0,0};retained.weather=WeatherSettings{};retained.weather->regionShape=WeatherRegionShape::Sphere;retained.weather->regionRadius=4;retained.weather->blendDistance=1;
  scene.SetNextId(5);ResourceManager resources(nullptr,&db);RuntimeWorld world;
- Check(world.Build(scene,&resources,error),"actual QuickJS world builds independent authored weather components");InputSystem input;InputMap bindings;bindings.Add("interact",false);bindings.AddBinding("interact",{"key:E"});Check(input.SetMap(bindings,error),"logical test input is explicitly project-authored");input.SetPhysical("key:E",1);world.UpdateScripts(&input,1.f/60);
+ Check(world.Build(scene,&resources,error),"actual JudasJS world builds independent authored weather components");InputSystem input;InputMap bindings;bindings.Add("interact",false);bindings.AddBinding("interact",{"key:E"});Check(input.SetMap(bindings,error),"logical test input is explicitly project-authored");input.SetPhysical("key:E",1);world.UpdateScripts(&input,1.f/60);
  Check(world.Scripts()&&world.Scripts()->Diagnostics().empty(),"frame-phase rejection remains caught and isolated in ordinary JS");
  for(unsigned i=0;i<12;++i)Step(world,input);
  auto state=State(world,1);for(const char* key:{"valid","absent","invalid","phase","input","negatives","immediate","quality","coordinates","disable","strike","detached","transition","interruption","endpoint"})Check(state.value(key,false),key);

@@ -6,11 +6,11 @@ import tempfile
 
 from player_trace import require, run_trace
 
-output, native, mixed, *names = sys.argv[1:]
+output, native, source, *names = sys.argv[1:]
 game = Path(output) / "game"
 reference = None
 require(bool(names), "no command fixtures")
-for player in (native, mixed):
+for player in (native, source):
     launcher = Path(player).resolve(strict=True)
     root = Path(tempfile.mkdtemp(prefix="commands-", dir=output))
     print(root, flush=True)

@@ -7,25 +7,15 @@
 #include <cmath>
 #include <string>
 
-// Keep coercion, bounds and QuickJS ownership identical across native bridges.
+// Keep coercion, bounds and value ownership identical across native bridges.
 namespace ScriptBindingValues {
 inline std::string String(JSContext *c, JSValueConst v) {
-#ifdef JUDAS_COMPILED_OBJECTS
     // Keep the fast path for operation names. Formatting diagnostics
     // outside a script must not re-enter user code after a failed call.
     if (JS_IsString(v) || !c->depth) return v.str();
     std::string text;
     ConvertBindingText(c, text, v);
     return text;
-#else
-    size_t length = 0;
-    const char *p = JS_ToCStringLen(c, &length, v);
-    if (!p)
-        return {};
-    std::string s(p, length);
-    JS_FreeCString(c, p);
-    return s;
-#endif
 }
 inline bool Number(JSContext *c, JSValueConst o, const char *key, float &value) {
     auto v = JS_GetPropertyStr(c, o, key);

@@ -1,4 +1,4 @@
-// M69: real QuickJS/public Judas API on the unchanged authoritative query path.
+// M69: real JudasJS/public Judas API on the unchanged authoritative query path.
 // One fixture covers correctness, prevalidation and a matched warmed 100-ray cost.
 #include "ScriptSystem.h"
 #include "RuntimeWorld.h"

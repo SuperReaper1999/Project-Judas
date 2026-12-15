@@ -73,15 +73,6 @@ if(JUDAS_ANDROID_COMPILED_SMOKE_ONLY)
     return()
 endif()
 
-option(JUDAS_NATIVE_TEST_SDK "Build the relocatable Linux SDK with compiled JudasJS for qualification" OFF)
-if(JUDAS_NATIVE_TEST_SDK)
-    if(CMAKE_VERSION VERSION_LESS 3.21 OR NOT CMAKE_GENERATOR STREQUAL "Ninja")
-        message(FATAL_ERROR "JUDAS_NATIVE_TEST_SDK requires CMake 3.21+ and Ninja for link auditing")
-    endif()
-    if(JUDAS_SDK_RELEASE)
-        message(FATAL_ERROR "The native scripting test SDK cannot be staged as a release")
-    endif()
-endif()
 include(cmake/JudasBuildIdentity.cmake)
 judas_build_identity("${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/judas-build-info-$<CONFIG>.json"
@@ -121,7 +112,7 @@ if(JUDAS_EXPERIMENTAL_CHALLENGER)
 endif()
 
 if(NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE Debug)
+    set(CMAKE_BUILD_TYPE Release)
 endif()
 
 if(EMSCRIPTEN)
@@ -217,11 +208,8 @@ set(JUDAS_PHYSICS_SOURCES
     src/Narrowphase.cpp
 )
 
-set(JUDAS_NATIVE_JS "" CACHE FILEPATH "Optional game JS module or strict Linux .judasproj for the desktop export player")
-option(JUDAS_NATIVE_OBJECTS "Use compiled JudasJS for Linux Editor Play and whole-project export" OFF)
-option(JUDAS_NATIVE_DESKTOP "Build the Linux desktop tools and source player without QuickJS" OFF)
-if(JUDAS_NATIVE_TEST_SDK)
-    set(JUDAS_NATIVE_DESKTOP ON)
+if(JUDAS_NATIVE_JS)
+    message(FATAL_ERROR "Per-script player builds have been retired. Build judas_export, then use judas_export project.judasproj package-directory.")
 endif()
 set(JUDAS_ANDROID_NATIVE_UNIT "" CACHE FILEPATH "Generated JudasJS project unit for the Android player")
 set(JUDAS_BROWSER_NATIVE_UNIT "" CACHE FILEPATH "Generated JudasJS project unit for the browser player")
@@ -231,28 +219,19 @@ elseif(EMSCRIPTEN AND NOT JUDAS_BROWSER_NATIVE_UNIT)
     message(FATAL_ERROR "Web requires a compiled JudasJS project. Use tools/build_browser.py to generate JUDAS_BROWSER_NATIVE_UNIT.")
 endif()
 if(JUDAS_BROWSER_NATIVE_UNIT)
-    if(NOT EMSCRIPTEN OR JUDAS_NATIVE_JS OR JUDAS_NATIVE_OBJECTS OR JUDAS_NATIVE_DESKTOP
+    if(NOT EMSCRIPTEN
        OR NOT EXISTS "${JUDAS_BROWSER_NATIVE_UNIT}" OR IS_DIRECTORY "${JUDAS_BROWSER_NATIVE_UNIT}")
         message(FATAL_ERROR "JUDAS_BROWSER_NATIVE_UNIT requires Emscripten and a generated project unit without desktop options")
     endif()
 endif()
 if(JUDAS_ANDROID_NATIVE_UNIT)
-    if(NOT ANDROID OR JUDAS_NATIVE_JS OR JUDAS_NATIVE_OBJECTS OR JUDAS_NATIVE_DESKTOP)
+    if(NOT ANDROID)
         message(FATAL_ERROR "JUDAS_ANDROID_NATIVE_UNIT requires an Android player build without desktop script options")
     endif()
     if(NOT EXISTS "${JUDAS_ANDROID_NATIVE_UNIT}" OR IS_DIRECTORY "${JUDAS_ANDROID_NATIVE_UNIT}")
         message(FATAL_ERROR "JUDAS_ANDROID_NATIVE_UNIT must name an existing generated project unit")
     endif()
 endif()
-if(JUDAS_NATIVE_DESKTOP)
-    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_BUILD_TYPE STREQUAL "Release" OR JUDAS_NATIVE_JS)
-        message(FATAL_ERROR "JUDAS_NATIVE_DESKTOP requires a Linux Release authoring build with JUDAS_NATIVE_JS empty")
-    endif()
-    set(JUDAS_NATIVE_OBJECTS ON)
-elseif(NOT ANDROID AND NOT EMSCRIPTEN)
-    include(cmake/JudasReferenceVM.cmake)
-endif()
-
 # Pinned RecastNavigation 1.6.0. Bounded geometry baking is shared with optional live terrain.
 file(GLOB JUDAS_DETOUR third_party/recastnavigation/Detour/Source/*.cpp third_party/recastnavigation/DetourTileCache/Source/*.cpp third_party/recastnavigation/DetourCrowd/Source/*.cpp)
 add_library(judas_navigation_backend STATIC ${JUDAS_DETOUR})
@@ -263,8 +242,8 @@ add_library(judas_navigation_cook STATIC src/NavigationGeometryBake.cpp src/navi
 target_include_directories(judas_navigation_cook SYSTEM PRIVATE third_party/recastnavigation/Recast/Include)
 target_include_directories(judas_navigation_cook PUBLIC src)
 target_link_libraries(judas_navigation_cook PUBLIC judas_navigation_backend ${JUDAS_GLM})
-# Authoring archives are shared by the native editor, mixed tools and tests.
-# Select one script runtime at the consuming executable, across every link edge.
+# The installed bin/ tools bring their own host object. Do not also link
+# the source host into those executables through an authoring archive.
 set(JUDAS_AUTHORING_ENGINE "$<IF:$<BOOL:$<TARGET_PROPERTY:JUDAS_COMPILED_EDITOR>>,judas_native_engine,judas_engine>")
 add_library(judas_navigation_baker STATIC src/NavigationBake.cpp)
 target_include_directories(judas_navigation_baker SYSTEM PRIVATE third_party/recastnavigation/Recast/Include)
@@ -519,19 +498,13 @@ if(UNIX)
     target_link_libraries(judas_audio_backend PUBLIC m)
 endif()
 set(JUDAS_ENGINE_DEPS judas_build_identity judas_app_icon judas_materials SDL2::SDL2 ${JUDAS_GLM} judas_glad Threads::Threads judas_audio_backend judas_navigation_backend judas_meshoptimizer judas_navigation_cook)
-if(NOT JUDAS_NATIVE_DESKTOP AND NOT ANDROID AND NOT EMSCRIPTEN)
-    add_library(judas_engine STATIC ${JUDAS_ENGINE_CORE_SOURCES} ${JUDAS_SERVICE_SOURCES})
-    target_include_directories(judas_engine PRIVATE "${JUDAS_SCRIPTING_GENERATED_DIR}")
-    target_include_directories(judas_engine PUBLIC src ${SDL2_INCLUDE_DIRS})
-    target_link_libraries(judas_engine PUBLIC judas_graphics_caps)
-    target_link_libraries(judas_engine PUBLIC ${JUDAS_ENGINE_DEPS})
-    judas_warnings(judas_engine)
-    target_include_directories(judas_engine SYSTEM PRIVATE third_party/cgltf)
-    target_link_libraries(judas_engine PUBLIC judas_quickjs judas_profiler judas_unicode)
-    if(WIN32)
-        target_link_libraries(judas_engine PUBLIC ws2_32)
-    endif()
-endif()
+# Desktop, Android and browser share the full script service and core.
+# Only source tools need the incremental compiler host.
+find_program(JUDAS_NODE node REQUIRED NO_CMAKE_FIND_ROOT_PATH)
+include(cmake/JudasCompiledValues.cmake)
+add_library(judas_compiled_scripts OBJECT ${JUDAS_SERVICE_SOURCES})
+add_library(judas_native_engine STATIC ${JUDAS_ENGINE_CORE_SOURCES} $<TARGET_OBJECTS:judas_compiled_scripts>)
+include(cmake/JudasNativeEngine.cmake)
 
 # The optional browser runtime reuses engine ownership; no desktop editor/tools
 # are cross-built. Host tools cook/export the content separately.
@@ -543,10 +516,6 @@ endif()
 # Android builds the same engine and application, loaded by SDL's native Activity.
 # Host editor, import/bake tools and test executables remain desktop-only.
 if(ANDROID)
-    find_program(JUDAS_NODE node REQUIRED NO_CMAKE_FIND_ROOT_PATH)
-    include(cmake/JudasCompiledValues.cmake)
-    include(cmake/JudasNativeEngine.cmake)
-    judas_create_native_engine(TRUE)
     target_sources(judas_native_engine PRIVATE src/AndroidPlatform.cpp)
     target_include_directories(judas_native_engine SYSTEM PRIVATE third_party/cgltf)
     target_link_libraries(judas_native_engine PUBLIC judas_unicode judas_profiler judas_jobs android log)
@@ -574,114 +543,27 @@ add_executable(judas ${JUDAS_PLAYER_SOURCES})
 target_compile_definitions(judas PRIVATE JUDAS_RUNTIME_BUILD_CONFIG="$<CONFIG>")
 judas_warnings(judas)
 
-# Desktop launchers may have a shorter PATH than the configuring shell.
-# Use the same node for generated engine code, Play and subsequent exports.
-if(JUDAS_NATIVE_JS OR JUDAS_NATIVE_OBJECTS)
-    find_program(JUDAS_NODE node REQUIRED)
-else()
-    set(JUDAS_NODE node)
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "Desktop JudasJS authoring requires Linux")
 endif()
-include(cmake/JudasCompiledValues.cmake)
+find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+add_library(judas_engine INTERFACE)
+target_link_libraries(judas_engine INTERFACE judas_native_engine)
+target_link_libraries(judas PRIVATE judas_engine)
 
-include(cmake/JudasNativeEngine.cmake)
-
-set(judas_standalone FALSE)
-if(JUDAS_NATIVE_JS)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${JUDAS_NATIVE_JS}")
-    file(READ "${JUDAS_NATIVE_JS}" native_module)
-    if(JUDAS_NATIVE_JS MATCHES "[.]judasproj$" OR native_module MATCHES "^[ \t\r\n]*// @judas-standalone\r?\n")
-        if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            message(FATAL_ERROR "Standalone fixed players currently require Linux")
-        endif()
-        set(judas_standalone TRUE)
-    endif()
-    set(native_script "${CMAKE_CURRENT_BINARY_DIR}/JudasNativeScript.cpp")
-    if(JUDAS_NATIVE_JS MATCHES "[.]judasproj$")
-        # Rescan on every build to pick up added and removed sidecars. The
-        # compiler preserves the output timestamp for an unchanged project.
-        if(JUDAS_NATIVE_OBJECTS)
-            set(script_compiler native_objects.mjs)
-        else()
-            set(script_compiler compile_judasjs.mjs)
-        endif()
-        add_custom_target(judas_project_scripts
-            COMMAND "${JUDAS_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/${script_compiler}"
-                    "${JUDAS_NATIVE_JS}" "${native_script}" --project "$<TARGET_FILE:judas_export>"
-            BYPRODUCTS "${native_script}"
-            DEPENDS judas_export
-            VERBATIM)
-        add_dependencies(judas judas_project_scripts)
-        set(JUDAS_NATIVE_PACKAGE "${CMAKE_CURRENT_BINARY_DIR}/native-package" CACHE PATH
-            "Destination for the compiled project export")
-        add_custom_target(judas_native_export
-            COMMAND "$<TARGET_FILE:judas_export>" "${JUDAS_NATIVE_JS}" "${JUDAS_NATIVE_PACKAGE}" "$<TARGET_FILE:judas>"
-            DEPENDS judas judas_export
-            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-            VERBATIM)
-    else()
-        add_custom_command(OUTPUT "${native_script}"
-            COMMAND "${JUDAS_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compile_judasjs.mjs"
-                    "${JUDAS_NATIVE_JS}" "${native_script}" --depfile "${native_script}.d"
-            DEPFILE "${native_script}.d"
-            DEPENDS "${JUDAS_NATIVE_JS}" scripts/compile_judasjs.mjs scripts/typescript_tooling.mjs scripts/native_math.mjs scripts/native_ui.mjs scripts/native_session.mjs scripts/native_inheritance.mjs scripts/native_saves.mjs scripts/native_physics.mjs scripts/native_body_access.mjs
-            VERBATIM)
-    endif()
-    target_sources(judas PRIVATE "${native_script}")
-    if(judas_standalone)
-        # Host tools still use judas_engine. Keep both the VM object files
-        # and its transitive dependencies out of the player target graph.
-        if(JUDAS_NATIVE_OBJECTS AND JUDAS_NATIVE_JS MATCHES "[.]judasproj$")
-            judas_create_native_engine(TRUE)
-        else()
-            judas_create_native_engine(FALSE)
-        endif()
-        target_link_libraries(judas PRIVATE judas_native_engine)
-        target_link_options(judas PRIVATE "LINKER:-Map,${CMAKE_CURRENT_BINARY_DIR}/judas-native.map")
-    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        target_sources(judas PRIVATE src/scripting/NativeGuard.cpp)
-        target_link_options(judas PRIVATE -Wl,--wrap=JS_NewRuntime -Wl,--wrap=JS_NewRuntime2)
-    endif()
-    # Preserve JavaScript rounding between multiply and add.
-    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-        set_source_files_properties("${native_script}" PROPERTIES COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off")
-    endif()
-endif()
-
-if(NOT judas_standalone)
-    target_link_libraries(judas PRIVATE judas_engine)
-endif()
-
-# The authoring build keeps the source player and a separate link target.
-# Export replaces only the generated translation unit, never the editor's
-# CMake cache, executable, or normal player.
-if(JUDAS_NATIVE_OBJECTS AND NOT JUDAS_NATIVE_JS)
-    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_BUILD_TYPE STREQUAL "Release")
-        message(FATAL_ERROR "Desktop native script export requires a Linux Release build")
-    endif()
-    find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
-    judas_create_native_engine(TRUE)
-    if(JUDAS_NATIVE_DESKTOP)
-        # Only source consumers get the loader. The immutable exported player
-        # links the same native engine directly, with its generated registry.
-        add_library(judas_engine INTERFACE)
-        # Engine consumers that include the binding headers need the same
-        # value layout as the scheduler, including third-party host tools.
-        target_compile_definitions(judas_engine INTERFACE JUDAS_COMPILED_OBJECTS=1)
-        target_link_libraries(judas_engine INTERFACE judas_native_engine)
-    endif()
-    set(game_unit "${CMAKE_CURRENT_BINARY_DIR}/JudasGameScript.cpp")
-    set_source_files_properties("${game_unit}" PROPERTIES GENERATED TRUE
-        COMPILE_OPTIONS "-O2;-fno-fast-math;-ffp-contract=off")
-    add_executable(judas_compiled_player EXCLUDE_FROM_ALL ${JUDAS_PLAYER_SOURCES} "${game_unit}")
-    target_compile_definitions(judas_compiled_player PRIVATE JUDAS_RUNTIME_BUILD_CONFIG="$<CONFIG>")
-    target_link_libraries(judas_compiled_player PRIVATE judas_native_engine ${CMAKE_DL_LIBS})
-    target_link_options(judas_compiled_player PRIVATE "LINKER:--export-dynamic-symbol=*13JudasCompiled*")
-    target_link_options(judas_compiled_player PRIVATE "LINKER:-Map,${CMAKE_CURRENT_BINARY_DIR}/judas-compiled.map")
-    judas_warnings(judas_compiled_player)
-    set_property(SOURCE src/ProjectExporter.cpp APPEND PROPERTY COMPILE_DEFINITIONS JUDAS_NATIVE_BUILDER=1)
-    configure_file(cmake/JudasBuildGame.py.in "${CMAKE_CURRENT_BINARY_DIR}/judas_compile_game"
-        @ONLY FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-endif()
+# Export replaces only the generated unit. The fixed player never links
+# the authoring host, even for a package with no authored scripts.
+set(game_unit "${CMAKE_CURRENT_BINARY_DIR}/JudasGameScript.cpp")
+set_source_files_properties("${game_unit}" PROPERTIES GENERATED TRUE
+    COMPILE_OPTIONS "-O2;-fno-fast-math;-ffp-contract=off")
+add_executable(judas_compiled_player EXCLUDE_FROM_ALL ${JUDAS_PLAYER_SOURCES} "${game_unit}")
+target_compile_definitions(judas_compiled_player PRIVATE JUDAS_RUNTIME_BUILD_CONFIG="$<CONFIG>")
+target_link_libraries(judas_compiled_player PRIVATE judas_native_engine ${CMAKE_DL_LIBS})
+target_link_options(judas_compiled_player PRIVATE "LINKER:--export-dynamic-symbol=*13JudasCompiled*")
+target_link_options(judas_compiled_player PRIVATE "LINKER:-Map,${CMAKE_CURRENT_BINARY_DIR}/judas-compiled.map")
+judas_warnings(judas_compiled_player)
+configure_file(cmake/JudasBuildGame.py.in "${CMAKE_CURRENT_BINARY_DIR}/judas_compile_game"
+    @ONLY FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 
 # Milestone 28: the editor. Dear ImGui (third_party/imgui, MIT — see its
 # README.md) is compiled into this target ONLY; judas_engine and judas
@@ -807,9 +689,7 @@ judas_warnings(judas_editor_core)
 add_executable(judas_editor src/editor/EditorMain.cpp)
 target_link_libraries(judas_editor PRIVATE judas_editor_core)
 judas_warnings(judas_editor)
-if(JUDAS_NATIVE_OBJECTS AND NOT JUDAS_NATIVE_JS)
-    include(cmake/JudasNativePlay.cmake)
-endif()
+include(cmake/JudasNativePlay.cmake)
 
 # Milestone 30: the scene authoring tool that writes the shipped demonstration
 # scenes and the tiny game scene (tools/SceneAuthor.cpp tools/StructuredAuthor.cpp).
@@ -1274,10 +1154,8 @@ judas_add_engine_test(judas_visual_particle_tests tests/VisualParticleTests.cpp 
 add_executable(judas_export src/ExportMain.cpp)
 target_link_libraries(judas_export PRIVATE judas_engine)
 judas_warnings(judas_export)
-if(JUDAS_NATIVE_OBJECTS AND NOT JUDAS_NATIVE_JS)
-    add_dependencies(judas_editor judas_export judas)
-    add_dependencies(judas_scene_author judas_export)
-endif()
+add_dependencies(judas_editor judas_export judas)
+add_dependencies(judas_scene_author judas_export)
 judas_add_engine_test(judas_export_tests tests/ExportTests.cpp)
 
 # M39: normal project/runtime/physics/GL classification consumers.
@@ -1321,7 +1199,7 @@ target_link_libraries(judas_ragdoll_tests PRIVATE judas_engine)
 
 judas_add_engine_test(judas_character_motor_tests tests/CharacterMotorTests.cpp)
 
-# M50 developer documentation examples; uses the normal engine/QuickJS runtime.
+# M50 developer documentation examples; uses the normal engine runtime.
 judas_add_engine_test(judas_cookbook_tests tests/JudasJSExamplesTests.cpp)
 
 # M51 ordinary project behaviour composition and explicit compatibility boundary.
@@ -1559,7 +1437,7 @@ judas_add_engine_test(judas_runtime_render_tests tests/RuntimeRenderTests.cpp)
 # M72 named/prefab durability, ordinary editor history and default compatibility.
 judas_add_engine_test(judas_runtime_render_authoring_tests tests/RuntimeRenderAuthoringTests.cpp SOURCES src/editor/EditorHistory.cpp)
 
-# M73: actual QuickJS slot ownership, transient signals, lanes and limits.
+# M73: actual JudasJS slot ownership, transient signals, lanes and limits.
 judas_add_engine_test(judas_signal_tests tests/SignalTests.cpp)
 
 # M74 CPU retarget/cook checks link authoring services, never a runtime evaluator.
@@ -1754,13 +1632,11 @@ add_dependencies(judas_project_fluid_policy_tests judas)
 
 # Source exports run judas_export --script-index even for a project without
 # scripts. Building an export test on its own must also build that tool.
-if(JUDAS_NATIVE_DESKTOP)
-    foreach(export_test IN ITEMS judas_export_tests judas_audio_application_tests
-            judas_developer_authoring_tests judas_scalability_pipeline_tests
-            judas_project_fluid_policy_tests)
-        add_dependencies(${export_test} judas_export)
-    endforeach()
-endif()
+foreach(export_test IN ITEMS judas_export_tests judas_audio_application_tests
+        judas_developer_authoring_tests judas_scalability_pipeline_tests
+        judas_project_fluid_policy_tests)
+    add_dependencies(${export_test} judas_export)
+endforeach()
 
 judas_add_engine_test(judas_editor_file_browser_tests tests/EditorFileBrowserTests.cpp
     SOURCES src/editor/FileBrowser.cpp LIBRARIES judas_imgui)

@@ -62,14 +62,27 @@ def main():
         "libjudas_graphics_caps.a", "libjudas_app_icon.a", "libjudas_materials.a",
         "libjudas_audio_backend.a", "libjudas_meshoptimizer.a",
         "libjudas_navigation_cook.a", "libjudas_navigation_backend.a",
-        "libjudas_quickjs.a", "libjudas_profiler.a", "libjudas_jobs.a",
+        "libjudas_profiler.a", "libjudas_jobs.a",
         "_deps/judas_freetype-build/libfreetype.a", "_deps/judas_harfbuzz-build/libharfbuzz.a",
         "unicode/icu/lib/libicui18n.a", "unicode/icu/lib/libicuuc.a", "unicode/icu/lib/libicudata.a",
     ]
+    # Older observer captures can depend on archives no longer built by
+    # Judas. Replay their original support list only from a verified receipt.
+    prior = baseline / "OBSERVER_BUILD.json"
+    if prior.is_file():
+        receipt = json.loads(prior.read_text(encoding="utf-8"))
+        archives = receipt["support_archives_sha256"]
+        if receipt["revision"] != original["revision"] or not set(library_names).issubset(archives):
+            raise RuntimeError("observer support receipt does not match the baseline")
+        for name, expected in archives.items():
+            path = support / name
+            if path.is_symlink() or not path.resolve().is_relative_to(support.resolve()) or digest(path) != expected:
+                raise RuntimeError(f"frozen observer input changed: {name}")
+        library_names = list(archives)
     support_libraries = {}
     for name in library_names:
-        source = build / name
         destination = support / name
+        source = destination if prior.is_file() else build / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         if destination.exists() and digest(destination) != digest(source):
             raise RuntimeError(f"support archive changed after first observer preparation: {name}")

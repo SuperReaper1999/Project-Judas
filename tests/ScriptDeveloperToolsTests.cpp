@@ -95,7 +95,6 @@ int main(){
     scripts.DrainSignals(&input,.02f,false);Check(State(scripts).find("\"received\":1")!=std::string::npos,"only replacement-generation signal callback receives the new event");
     std::map<std::string,SaveChunk> chunks;Check(!WorldPersistence::Capture(world,chunks,error)&&error.find("Stop and Play")!=std::string::npos,"reloaded baseline cannot publish incompatible modern saves");
     Check(scripts.Reload(false,error),"explicit fresh reload available");world.UpdateScripts(&input,.016f);Check(State(scripts).find("\"count\":35")!=std::string::npos,"fresh reload resets JS state but uses edited source");
-#ifdef JUDAS_COMPILED_OBJECTS
     Write(root/"Assets/driver.js",Source(11));
     Check(scripts.ReloadStep(true,error)==ScriptReloadStatus::Pending&&scripts.ReloadPending(),
           "editor begins an asynchronous compile without replacing the world");
@@ -207,7 +206,6 @@ export default class {
     Check(scripts.Diagnostics().empty()&&State(scripts).find("\"answer\":14")!=std::string::npos,
           "resuming from large snapshot executes original code");
     scripts.SetDebugger({});
-#endif
     // Inspection must not invoke getters, proxies or toString implementations.
     Write(root/"Assets/driver.js",R"JS(export default class {
  constructor(){this.state={getterCalls:0};}

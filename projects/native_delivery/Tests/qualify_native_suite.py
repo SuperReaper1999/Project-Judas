@@ -16,10 +16,9 @@ import xml.etree.ElementTree as ET
 from audit_desktop import REPO, audit_archive, audit_binary, check, graph, inspect, require
 
 
-def plan(build):
+def plan(build, routine=False):
     cache = (build / "CMakeCache.txt").read_text().splitlines()
-    for line in ("JUDAS_NATIVE_DESKTOP:BOOL=ON", "JUDAS_NATIVE_TEST_SDK:BOOL=OFF",
-                 "JUDAS_INCLUDE_KNOWN_FAILURES:BOOL=OFF", "JUDAS_ENABLE_VALIDATION:BOOL=ON",
+    for line in ("JUDAS_INCLUDE_KNOWN_FAILURES:BOOL=OFF", "JUDAS_ENABLE_VALIDATION:BOOL=ON",
                  f"CMAKE_HOME_DIRECTORY:INTERNAL={REPO}"):
         require(line in cache, "Expected " + line)
     graph(build, json.loads((REPO / "packaging/sdk-inventory.json").read_text())["tools"])
@@ -56,6 +55,13 @@ def plan(build):
         if test["name"] not in cases:
             require("unittest" in test["command"], "Unexpected case " + test["name"])
             cases[test["name"]] = None
+    if routine:
+        selected = {test["name"] for test in registered if any(
+            p["name"] == "LABELS" and "routine" in p["value"] for p in test["properties"])}
+        expected = set(cases) - {"prealpha." + e["name"] for e in entries if e.get("releaseOnly")}
+        require(expected == selected, f"Routine registration disagrees with manifest: {expected ^ selected}")
+        cases = {name: target for name, target in cases.items() if name in selected}
+        links = {name: line for name, line in links.items() if name in cases.values()}
     return cases, links
 
 
@@ -101,8 +107,8 @@ def record(xml, names, cases, binaries, source):
     return results
 
 
-def run(build, output, size, jobs, temporary):
-    cases, links = plan(build)
+def run(build, output, size, jobs, temporary, routine=False):
+    cases, links = plan(build, routine=True) if routine else plan(build)
     identity = build / "judas-build-info-Release.json"
     source = json.loads(identity.read_text())
     output.mkdir(parents=True, exist_ok=False)
@@ -157,9 +163,10 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path, help="New evidence directory")
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--routine", action="store_true", help="Run the exact routine CTest selection")
     parser.add_argument("--temporary-binaries", action="store_true",
                         help="Remove only newly linked, previously absent test executables after verification")
     args = parser.parse_args()
     require(args.jobs > 0, "Jobs must be positive")
     raise SystemExit(0 if run(args.build.resolve(), args.output.resolve(), args.batch_size,
-                              args.jobs, args.temporary_binaries) else 1)
+                              args.jobs, args.temporary_binaries, args.routine) else 1)

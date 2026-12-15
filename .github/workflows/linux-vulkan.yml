@@ -29,6 +29,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
       - name: Install Ubuntu development and software graphics packages
         run: |
           {
@@ -36,6 +39,7 @@ jobs:
             echo "XDG_CONFIG_HOME=$RUNNER_TEMP/judas-config"
             echo "XDG_DATA_HOME=$RUNNER_TEMP/judas-data"
           } >> "$GITHUB_ENV"
+          npm ci --ignore-scripts --prefix tools/verification
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build g++ ccache libsdl2-dev libglm-dev xvfb xauth libgl1-mesa-dri mesa-vulkan-drivers libvulkan-dev glslang-dev glslang-tools spirv-tools vulkan-validationlayers
           icd=$(dpkg-query -L mesa-vulkan-drivers | grep '/lvp_icd[^/]*\.json$')
@@ -58,7 +62,23 @@ jobs:
             -DJUDAS_VULKAN_PACKAGE_METADATA="$RUNNER_TEMP/vulkan-notices" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Build native tests and SDK
-        run: cmake --build build --target judas_prealpha_tests judas_linux_sdk -j2
+        # Build the targets for the graphics selections below. The separate
+        # source suite batches the complete registry under the storage guard.
+        run: |
+          python3 tools/workspace_storage.py run -- cmake --build build -j2 --target judas_linux_sdk \
+            judas_asset_pipeline_tests judas_asset_residency_tests \
+            judas_basic_water_preview_tests judas_compute_infrastructure_tests \
+            judas_editor_application_lifecycle_tests judas_editor_v2_viewport_tests \
+            judas_game_settings_tests judas_gpu_particles_tests \
+            judas_graphics_capabilities_tests judas_hair_groom_tests \
+            judas_lighting_lists_tests judas_portal_camera_tests \
+            judas_render_camera_tests judas_render_pass_state_tests \
+            judas_renderer_v2_submission_tests judas_rendering_architecture_tests \
+            judas_runtime_ui_tests judas_script_developer_consumer_tests \
+            judas_shadow_pass_cache_tests judas_shadow_sampling_render_tests \
+            judas_terrain_v2_planet_render_tests judas_terrain_v2_preview_render_tests \
+            judas_terrain_v2_transition_tests judas_water_visual_tests \
+            judas_weather_render_tests
       - uses: actions/cache/save@v6
         if: steps.build-cache.outputs.cache-hit != 'true'
         with:

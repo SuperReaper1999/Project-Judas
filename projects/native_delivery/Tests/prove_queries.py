@@ -9,7 +9,7 @@ from player_trace import require, run_trace
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("launcher", type=Path)
 parser.add_argument("output", type=Path)
-parser.add_argument("--reference", type=Path, help="Compare a mixed export with native evidence")
+parser.add_argument("--reference", type=Path, help="Compare a source export with native evidence")
 parser.add_argument("--platforms", action="store_true", help="Run the staged Workshop and Audio Lab cases")
 args = parser.parse_args()
 launcher = args.launcher.resolve(strict=True)

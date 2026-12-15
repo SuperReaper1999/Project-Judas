@@ -25,9 +25,11 @@ def check(label, text):
 
 def graph(build, tools):
     targets = inspect("ninja", "-C", build, "-t", "targets", "all")
-    require("judas_desktop_tools:" in targets, "Configure with JUDAS_NATIVE_DESKTOP=ON first")
-    for target in ("judas_quickjs", "judas_editor_mixed", "judas_script_vm_benchmark", "judas_compiled_check"):
+    require("judas_desktop_tools:" in targets, "Missing desktop SDK target")
+    for target in ("judas_quickjs", "judas_editor_mixed", "judas_script_vm_benchmark"):
         require(f"{target}:" not in targets, "Unexpected mixed target " + target)
+    if "judas_compiled_check:" in targets:
+        check("standalone validation", inspect("ninja", "-C", build, "-t", "commands", "judas_compiled_check"))
     check("default build", inspect("ninja", "-C", build, "-t", "commands", "all"))
     commands = inspect("ninja", "-C", build, "-t", "commands", "judas_desktop_tools")
     check("public desktop tools", commands)

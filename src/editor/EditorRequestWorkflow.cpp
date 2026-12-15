@@ -203,14 +203,12 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
     if (r.exportProject) {
         ProjectExportOptions options;
         options.destination = context.panels.exportDestination;
-        options.compileScripts = DesktopScriptCompilerRequired() ||
-                                 (DesktopScriptCompilerAvailable() && context.panels.compileExportScripts);
         if (JudasCompiled::ModuleHost::load) {
             // The sibling exporter owns validation of the saved project. A
             // running Play session may still reference different source bytes.
             std::string report;
             const bool ok = CaptureToolOutput(fs::path(EngineExecutableDir()) / "judas_export",
-                {options.compileScripts ? "--native" : "--mixed", context.project.ProjectFile(), options.destination},
+                {context.project.ProjectFile(), options.destination},
                 report, error, std::chrono::minutes(25), 65536, true);
             while (!report.empty() && (report.back() == '\n' || report.back() == '\r'))
                 report.pop_back();

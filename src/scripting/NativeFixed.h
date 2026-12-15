@@ -54,7 +54,7 @@ struct IntBuffer {
         at(i) = static_cast<int32_t>(v);
     }
 };
-using Row = NumericRow<4>; // Mixed fixed snapshot ABI stays four doubles.
+using Row = NumericRow<4>; // Fixed snapshot ABI stays four doubles.
 struct State : NumericRow<16> {
     // Never persist a world pointer or round an entity ID through a double.
     std::array<uint64_t, 4> references{};
@@ -167,9 +167,6 @@ inline const Program *entryFor(std::string_view id) {
     if (!project) return compiled;
     const auto *asset = assetFor(id);
     return asset ? asset->entry : nullptr;
-}
-inline bool only() {
-    return project || (compiled && compiled->standalone) || std::getenv("JUDAS_NATIVE_ONLY") != nullptr;
 }
 class Instance {
     const Program &program;

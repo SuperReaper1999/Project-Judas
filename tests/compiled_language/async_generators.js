@@ -122,3 +122,16 @@ export function borrowedClose() {
     events.push('sync');
     return events;
 }
+
+// Fully drain requests queued around a rejection and an early return.
+export function requestQueue() {
+    const out=[[],[],[]];
+    async function* fail(){ yield Promise.reject('bad'); }
+    async function* end(){ return await 1; }
+    const a=fail(), b=end(), c=end();
+    const requests=[[a.next(),a.next(),a.throw(5),a.return(6)],
+        [b.return(7),b.next()], [c.next(),c.next(),c.next(),c.next()]];
+    requests.forEach((queue,i)=>queue.forEach((p,j)=>
+        p.then(step=>out[i][j]=[step.done,step.value],error=>out[i][j]=['error',error])));
+    return out;
+}

@@ -268,6 +268,10 @@ int RunTestHarness(Window& window,Renderer& renderer,InteractivePlay& play,const
    // individually profiled; fixed simulation does not run while waiting.
    for(const auto& c:script.commands)if(c.kind=="WAIT_SERVICES"&&c.begin==frame){
     Require(bool(servicesReady)&&c.value>0&&c.value<=60000,"WAIT_SERVICES requires application services and a 1..60000ms bound");
+    // A zero-clock service frame overwrites LastFixedStepsThisFrame().
+    // Preserve the original count separately from the legacy CSV columns.
+    std::printf("[TestHarness] before %s wait at frame %d fixed steps %d\n",
+                c.name.c_str(),frame,play.LastFixedStepsThisFrame());
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(int(c.value));unsigned waits=0;
     const bool traceBindings=std::getenv("JUDAS_TRACE_BINDINGS")!=nullptr;
     frameProfile.End();

@@ -6,7 +6,7 @@ import unittest
 
 from compiled_matrix import REPO, digest
 from language_campaign import emitter_hash, language, paired_writes, SUITES
-from parity_report import CHECKS, coverage, generated_ok, observe, read_trace
+from parity_report import CHECKS, coverage, generated_ok, observation, observe, read_trace
 from parity_snapshot import check_complete, encode, pixel_difference, verify_images, witnesses
 from prove_services import CASES, HERE
 from prove_surface import check_names
@@ -43,6 +43,33 @@ class ParityReport(unittest.TestCase):
                                               f"JudasJSParity {mode} {e}") + "\n" for e in events))
         return path
 
+    def test_identical_players_cannot_validate_shared_regressions(self):
+        for mode in ("native", "source"):
+            path = self.trace(mode)
+            path.with_suffix(".log").write_text("0,id,45\nJS: accepted\n")
+        _, events, _, _ = read_trace(path, INVENTORY)
+        recorded = {"surface": {"api": observation("surface", path, events)}}
+        observe(self.folder, INVENTORY, "surface", recorded)
+        for field in ("events", "trajectory", "gameplay"):
+            changed = dict(recorded["surface"]["api"], **{field: "a"*64})
+            with self.assertRaisesRegex(RuntimeError, "changed recorded " + field):
+                observe(self.folder, INVENTORY, "surface", {"surface": {"api": changed}})
+        with self.assertRaisesRegex(RuntimeError, "stale route recordings"):
+            observe(self.folder, INVENTORY, "surface", {"surface": dict(recorded["surface"], extra={})})
+
+    def test_terrain_wait_preserves_the_measured_gameplay_step_count(self):
+        from player_trace import rows
+        sample = self.folder / "world.log"
+        frame = ",".join(["0"] * 17)
+        for waits in (0, 4):
+            sample.write_text("[TestHarness] before terrain wait at frame 0 fixed steps 2\n"
+                              f"[TestHarness] service terrain ready after {waits} wait frames at frame 0\n"
+                              f"{frame},{0 if waits else 2},0\n")
+            self.assertEqual(rows(sample), [frame + ",2,0"])
+        sample.write_text(sample.read_text().replace(frame + ",0,0", frame + ",1,0"))
+        with self.assertRaisesRegex(RuntimeError, "unexpected fixed steps"):
+            rows(sample)
+
     def test_shared_omissions_and_duplicate_names(self):
         inventory = dict(symbols=[dict(symbol="input"), dict(symbol="time")])
         check_names(["time", "input"], inventory)
@@ -53,12 +80,12 @@ class ParityReport(unittest.TestCase):
     def test_order_and_recovery(self):
         wait = ("JudasJSWait begin", "operation unseen false", "callback uiUpdate undefined", "JudasJSWait end")
         self.trace("native", GAME + wait)
-        self.trace("quickjs", GAME + wait * 3)
+        self.trace("source", GAME + wait * 3)
         observations, routes, _ = observe(self.folder, INVENTORY, "surface")
         self.assertEqual(routes["api"]["orderedCalls"], 4)
-        for mode in ("native", "quickjs"):
+        for mode in ("native", "source"):
             self.assertEqual(routes["api"]["traces"][mode], digest(self.folder / mode / "api.trace"))
-        self.assertEqual(routes["api"]["quickjsWaitFrames"], 3)
+        self.assertEqual(routes["api"]["sourceWaitFrames"], 3)
         self.assertFalse(routes["api"]["sameWaitSequence"])
         report = coverage(INVENTORY, {"surface":observations})
         self.assertEqual(report["nativeOperations"]["open"], ["unseen"])
@@ -68,7 +95,7 @@ class ParityReport(unittest.TestCase):
 
     def test_image_mismatch_preserved_and_changes_detected(self):
         images = []
-        for mode in ("native", "mixed"):
+        for mode in ("native", "source"):
             path = self.folder / mode / "scene.png"
             path.parent.mkdir()
             path.write_bytes(mode.encode())
@@ -82,7 +109,7 @@ class ParityReport(unittest.TestCase):
             verify_images(self.folder, item)
 
     def test_throw_only_is_not_a_successful_return(self):
-        for mode in ("native", "quickjs"):
+        for mode in ("native", "source"):
             self.trace(mode, GAME[:-1])
         events, _, _ = observe(self.folder, INVENTORY, "surface")
         result = coverage(INVENTORY, {"surface":events})["nativeOperations"]
@@ -94,7 +121,7 @@ class ParityReport(unittest.TestCase):
             from PIL import Image
         except ImportError:
             self.skipTest("Pillow required only for snapshot image analysis")
-        for mode in ("native", "mixed"):
+        for mode in ("native", "source"):
             root = self.folder / mode
             root.mkdir()
             frame = Image.new("RGBA", (20, 15))
@@ -120,7 +147,7 @@ class ParityReport(unittest.TestCase):
         self.assertEqual({p.stem for p in (HERE/"services").glob("*.js")}, set(CASES))
 
     def test_snapshot_rejects_interrupted_dirty_and_partial_runs(self):
-        record = dict(schema=1, source=dict(dirty=False), failures={}, unrun=[], cases={}, pending=[])
+        record = dict(schema=2, source=dict(dirty=False), failures={}, unrun=[], cases={}, pending=[])
         for changes in ({}, dict(completed="yes",source=dict(dirty=True)), dict(completed="yes"),
                         dict(completed="yes",pending=["game"]), dict(completed="yes",failures={"game":"error"})):
             with self.assertRaises(RuntimeError):
@@ -132,16 +159,16 @@ class ParityReport(unittest.TestCase):
             observe(self.folder, INVENTORY, "surface")
         for other in (GAME[::-1], GAME[:-1], GAME + GAME[:1], GAME[:-1] + ("operation velocity string",),
                       GAME[:1]+("operation valid false",)+GAME[2:]):
-            self.trace("quickjs", other)
+            self.trace("source", other)
             with self.assertRaisesRegex(RuntimeError, "gameplay call"):
                 observe(self.folder, INVENTORY, "surface")
-        self.trace("quickjs", binary="a")
+        self.trace("source", binary="a")
         with self.assertRaisesRegex(RuntimeError, "same player"):
             observe(self.folder, INVENTORY, "surface")
-        self.trace("quickjs")
+        self.trace("source")
         with self.assertRaisesRegex(RuntimeError, "expected routes"):
             observe(self.folder, INVENTORY, "chain")
-        (self.folder / "quickjs/api.trace").write_text("JudasJSParity native callback start undefined\n")
+        (self.folder / "source/api.trace").write_text("JudasJSParity native callback start undefined\n")
         with self.assertRaisesRegex(RuntimeError, "identity changed|duplicate"):
             observe(self.folder, INVENTORY, "surface")
 
@@ -154,12 +181,12 @@ class ParityReport(unittest.TestCase):
                 read_trace(path, INVENTORY)
         path = self.trace("native")
         with path.open("a") as out:
-            out.write("JudasJSParity quickjs callback start undefined\n")
-        with self.assertRaisesRegex(RuntimeError, "mixed runtime"):
+            out.write("JudasJSParity source callback start undefined\n")
+        with self.assertRaisesRegex(RuntimeError, "inconsistent runtime"):
             read_trace(path, INVENTORY)
 
     def test_partial_stale_and_replayed_language_reports(self):
-        src = dict(suite="core", generator=digest(REPO / "tests/GeneratedPrograms.mjs"), emitter=emitter_hash(),
+        src = dict(suite="core", referenceEngine="v8", v8="test", recorded=[], generator=digest(REPO / "tests/GeneratedPrograms.mjs"), emitter=emitter_hash(),
                    count=1, completed=1, unique=1, seed=13, start=2, check="a"*64, families={"example":1},
                    failures=[{"index":2}], exceptions={})
         path = self.folder / "core.json"
@@ -172,7 +199,7 @@ class ParityReport(unittest.TestCase):
         self.assertFalse(generated_ok(report))
         for changes in (dict(generator="old"), dict(emitter="old"), dict(completed=0),
                         dict(interrupted=True), dict(families={"replay":1}), dict(suite="other"),
-                        dict(check="bad"), dict(families={"a":-1,"b":2})):
+                        dict(check="bad"), dict(referenceEngine=None), dict(recorded=[2,2]), dict(recorded=[1]), dict(families={"a":-1,"b":2})):
             path.write_text(json.dumps({**src, **changes}))
             with self.assertRaises(RuntimeError):
                 language(self.folder)
@@ -218,7 +245,8 @@ class ParityReport(unittest.TestCase):
 
     def test_controls_and_distinct_programs_are_required(self):
         for suite,count in SUITES.items():
-            record = dict(suite=suite, generator=digest(REPO / "tests/GeneratedPrograms.mjs"),
+            record = dict(suite=suite, referenceEngine="v8", v8="test", recorded=[], recordingControl=True,
+                          generator=digest(REPO / "tests/GeneratedPrograms.mjs"),
                           emitter=emitter_hash(), count=count, completed=count, unique=count,
                           check="a"*64, seed=44, start=0, exceptions={}, failures=[], families={"probe":count},
                           negativeControl=dict(bytesBefore=30,bytesAfter=19),compileControl=-2,unsettledControl=-3)
@@ -226,6 +254,8 @@ class ParityReport(unittest.TestCase):
                 record.update(families={"probe":count-1,"proxyReceiver":1},separateContracts=[forwarded_write()])
             if suite == "receivers":
                 record.update(families={"probe":count-1,"propertyKeyOrder":1},separateContracts=[key_order()])
+            for row in record.get("separateContracts", ()):
+                row["reference"] = row["native"]
             (self.folder / (suite+".json")).write_text(json.dumps(record))
         report = language(self.folder)
         self.assertTrue(generated_ok(report))
@@ -240,7 +270,7 @@ class ParityReport(unittest.TestCase):
         receivers.write_text(original)
         path = self.folder / "async.json"
         base = json.loads(path.read_text())
-        for changes in (dict(compileControl=None), dict(negativeControl={}), dict(unsettledControl=None),
+        for changes in (dict(recordingControl=False), dict(compileControl=None), dict(negativeControl={}), dict(unsettledControl=None),
                         dict(unique=1),dict(failures=[dict(index=2)])):
             path.write_text(json.dumps({**base,**changes}))
             self.assertFalse(generated_ok(language(self.folder)))

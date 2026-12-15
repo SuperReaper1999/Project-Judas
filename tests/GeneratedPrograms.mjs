@@ -692,7 +692,7 @@ function project(a,b,v=log.push("default")){
 }
 
 // Tag the values JSON alone would drop or silently convert to null. The
-// reference runs this exact same source; no expected result comes from Node.
+// reference runs this exact same source in a separate process.
 export function wrap(body) {
     return `function exercise() {
     ${body}

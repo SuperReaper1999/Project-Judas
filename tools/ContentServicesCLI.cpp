@@ -41,13 +41,12 @@ bool overwrite=false;
 for(int i=2;i<argc;++i)overwrite|=std::string(argv[i])=="--overwrite";
 
   if(command=="--build-project"){
-   if(argc!=6)throw std::runtime_error("--build-project project destination [--native|releaseRuntime] engineData");
+   if(argc!=6)throw std::runtime_error("--build-project project destination --native engineData");
 Project project;
 if(!project.Load(argv[2],error))throw std::runtime_error(error);
 ProjectExportOptions options;
 options.destination=argv[3];
-if(std::string(argv[4])=="--native")options.compileScripts=true;
-else options.runtimeExecutable=argv[4];
+if(std::string(argv[4])!="--native")throw std::runtime_error("Use --native instead of a supplied runtime");
 options.engineDataRoot=argv[5];
 ProjectExportResult result;
 if(!ExportProject(project,options,result,error))throw std::runtime_error(error);

@@ -1,14 +1,17 @@
 """Check the unmodified Sprite Animation Workshop in both exported players."""
 from pathlib import Path
+import os
 import sys
 import tempfile
 
-from player_trace import require, run_trace
+from player_trace import require, run_trace, samples
 
-output, native, mixed = sys.argv[1:]
+os.environ["JUDAS_TRACE_SCRIPT_STATE"] = "1"
+
+output, native, source = sys.argv[1:]
 project = Path(__file__).resolve().parents[2] / "sprite_animation_workshop"
 reference = None
-for player in (native, mixed):
+for player in (native, source):
     launcher = Path(player).resolve(strict=True)
     root = Path(tempfile.mkdtemp(prefix="sprites-", dir=output))
     print(root, flush=True)
@@ -55,14 +58,15 @@ WAIT_SERVICES scene 30000 30
 EXPECT_SCENE Scenes/main.judas 32
 """)
     if not reference:
-        def state(name, marker):
-            rows = [s for s in (root/(name+".trace")).read_text().splitlines()
-                    if s.startswith("body=1 NativeFixed "+marker)]
-            require(rows, "missing native "+marker+" trace")
-            return tuple(map(float,rows[-1].split("state=")[1].split(",")))
-        require(state("strike","tick=")[2:4] == (1,1), "expected one strike and one impact")
-        require(state("player","tick=")[4] > 0, "no footstep event")
-        require(state("restore","restored")[4] > 0, "lost inherited instance state on restore")
+        def state(name, phase):
+            rows = [e["state"] for e in samples(root / (name + ".trace")) if e["owner"] == 1
+                    and e.get("phase") == phase and "footsteps" in e["state"]]
+            require(rows, "missing " + phase + " trace")
+            return rows[-1]
+        strike = state("strike", "fixedUpdate")
+        require((strike["strikes"], strike["impacts"]) == (1, 1), "expected one strike and one impact")
+        require(state("player", "fixedUpdate")["footsteps"] > 0, "no footstep event")
+        require(state("restore", "restore")["footsteps"] > 0, "lost inherited instance state on restore")
     if reference:
         for image in ("idle", "interact", "after", "run", "jump", "left", "rotated", "topdown", "loaded"):
             name = image + ".png"

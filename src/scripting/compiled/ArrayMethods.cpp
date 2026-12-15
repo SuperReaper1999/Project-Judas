@@ -455,7 +455,7 @@ Value Context::arrayMethod(const std::string &key,const Value &receiver,const Li
     List callback;
     if (!flat&&n) {
         callback.resize(reduce?4:3);
-        // QuickJS passes the original this value to the find family.
+        // The legacy runtime passes the original this value to the find family.
         callback.back()=find?receiver:self;
     }
     for (size_t k=0;k<n;++k) {

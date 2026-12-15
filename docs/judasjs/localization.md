@@ -1,7 +1,7 @@
 # `localization` — project messages and horizontal Unicode text
 
 Current localization API (introduced in text/localization), using ICU4C 76.1 MessageFormat and number data. Import
-`localization` from the virtual `judas` module. QuickJS has no `Intl` requirement.
+`localization` from the virtual `judas` module. JudasJS has no `Intl` requirement.
 Judas owns primitives; projects supply fonts/catalogs; scripts choose language policy.
 
 ## Namespace

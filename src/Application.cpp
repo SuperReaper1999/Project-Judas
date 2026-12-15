@@ -227,6 +227,7 @@ int Application::Run(int argc, char** argv, ApplicationControl* control) {
             },[&](const std::string& service){
                 if(service=="scene")return !sceneControl->Pending();
                 if(service=="save")return !sceneControl->Saves(host.Resources())->Busy();
+                if(service=="terrain")return worldOwner->LiveTerrain().ReadyToSave();
                 if(service=="stream"){auto* s=sceneControl->StreamingIfLoaded();return !s||(s->SaveReady()&&s->Stats().pending==0);}
                 if(service=="network"){
                     const auto* session=worldOwner->NetworkIfLoaded();

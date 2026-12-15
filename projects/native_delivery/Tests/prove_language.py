@@ -1,4 +1,4 @@
-"""Compare independent language examples in compiled and QuickJS desktop exports.
+"""Compare independent language examples in the standalone export and the source host.
 
 Every exported test function runs once per scene load. Keep module helpers in
 files whose names begin with an underscore. All test scripts live outside the
@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 from compiled_matrix import HERE, REPO, digest
-from player_trace import require, run_trace
+from player_trace import stage_player, require, run_trace
 from prove_authored import make_fixture
 
 
@@ -145,7 +145,7 @@ def compare(args):
         work = Path(tmp)
         project, names = game(work / 'Example Game', args.module)
         results = {}
-        for mode in ('native', 'mixed'):
+        for mode in ('native', 'source'):
             stage = work / mode
             stage.mkdir()
             package = stage / 'Impact'
@@ -154,15 +154,11 @@ def compare(args):
             out = args.evidence / mode
             out.mkdir()
             with (out / 'build.log').open('w') as log:
-                command = [args.build / 'judas_export', '--' + mode, project, package]
-                subprocess.run(command, cwd=REPO, check=True, timeout=1500, stdout=log, stderr=subprocess.STDOUT)
-                if mode == 'native':
-                    subprocess.run([sys.executable, HERE / 'audit_link.py', '--desktop', args.build, package / 'judas'],
-                                   check=True, timeout=120, stdout=log, stderr=subprocess.STDOUT)
+                stage_player(args.build, mode, project, package, log)
             files = [package / 'judas', *sorted(package.rglob('*.js'))]
             hashes = {str(p.relative_to(package)): digest(p) for p in files}
             (out / 'identity.json').write_text(json.dumps(hashes, indent=2) + '\n')
-            reference = args.evidence / 'native' if mode == 'mixed' else None
+            reference = args.evidence / 'native' if mode == 'source' else None
             run_trace(launcher, out, reference, 'examples', 13, 36,
                       'RELOAD_SCENE 15\nWAIT_SERVICES scene 30000 15\n')
             require('script asset=' not in (out / 'examples.trace').read_text(), f'{mode} script fault')
@@ -173,28 +169,30 @@ def compare(args):
                 require({k:v for k,v in baseline.items() if k != 'judas'} ==
                         {k:v for k,v in hashes.items() if k != 'judas'}, 'mismatched example scripts')
         contracts = json.loads((REPO / 'tests/compiled_language/migration_expectations.json').read_text())
+        expected = json.loads((REPO / 'tests/compiled_language/observations.json').read_text())
+        if not args.module:
+            require(set(names) == set(expected), 'missing or stale language observations')
         errors = checked = 0
         for name in names:
-            a, b = (results[k][name] for k in ('native', 'mixed'))
+            answer = expected[name]
             if name in contracts:
                 checked += 1
-                outputs = {mode: json.dumps(value, separators=(',', ':')) for mode, value in contracts[name].items()}
-                if a == outputs['native'] and b == outputs['mixed']:
-                    continue
-                print(f'FAIL {name} expected {outputs}\n  native {a}\n  QuickJS {b}')
-                errors += 1
-            elif a != b or a.startswith('JS: EXCEPTION '):
-                print(f'FAIL {name}\n  native {a}\n  QuickJS {b}')
-                errors += 1
+                require(answer == json.dumps(contracts[name]['mixed'], separators=(',', ':')),
+                        f'{name}: changed historical observation')
+                answer = json.dumps(contracts[name]['native'], separators=(',', ':'))
+            for mode, values in results.items():
+                if values[name] != answer:
+                    print(f'FAIL {mode} {name} expected {answer} got {values[name]}')
+                    errors += 1
         require(errors == 0, f'{errors} of {len(names)} examples failed')
         if not args.module:
             require(checked == len(contracts), 'incomplete migration contract coverage')
         summary = dict(examples=len(names), matched=len(names)-checked, sceneLoads=2,
                        selectedModules=args.module, modules=Counter(n.split('.')[0] for n in names),
                        separateContracts=sorted(set(contracts) & set(names)),
-                       players=dict(native=baseline['judas'], quickjs=hashes['judas']))
+                       players=dict(native=baseline['judas'], source=hashes['judas']))
         (args.evidence / 'summary.json').write_text(json.dumps(summary,indent=2,sort_keys=True)+'\n')
-        print(f'PASS {checked} separate native and QuickJS migration contracts')
+        print(f'PASS {checked} reviewed migration contracts on both launchers')
         print(f'PASS {len(names)} language examples, each before and after scene reload, with matching gameplay')
 
 

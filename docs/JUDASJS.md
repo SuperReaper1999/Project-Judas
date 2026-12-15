@@ -48,10 +48,10 @@ not built-in game rules.
   load or region retirement. [Lifetime rules](judasjs/scenes-state.md#safe-handle-rules)
   explain differences between Entity, Joint, UI and epoch-owned components.
 - Run trusted scripts only. The native Linux desktop compiles JudasJS to C++
-  for Play, Run Project and Export. The mixed player uses QuickJS. Neither provides a security sandbox,
+  for Play, Run Project and Export. It does not provide a security sandbox,
   Node, the browser DOM, npm packages, timers or general asynchronous callbacks.
   The internal `__judas` dispatcher is unsupported.
-- Native and mixed editor breakpoints, stepping, inspection and deliberate reload are described
+- Editor breakpoints, stepping, inspection and deliberate reload are described
   in [developer tools](SCRIPT_DEBUGGING.md). Source edits do not trigger automatic
   hot reload, and arbitrary closures/native handles are not reloadable save state.
 

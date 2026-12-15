@@ -21,7 +21,7 @@ checks and a detached viewport run on each backend. The detached viewport case
 is explicitly selected there and requires SDL X11 and present-fence capability
 for its Vulkan path.
 
-`linux-native-test-sdk.yml` exercises the opt-in Linux compiled scripting SDK
+`linux-native-test-sdk.yml` exercises the standard Linux SDK
 on relevant Experimental pushes, pull requests targeting Experimental and
 manual runs. It audits the build graph and links, then moves the test installation
 and fixtures to a second Ubuntu 24.04 job without the engine checkout. The

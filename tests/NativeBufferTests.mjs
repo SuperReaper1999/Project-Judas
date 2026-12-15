@@ -1,5 +1,6 @@
 // node tests/NativeBufferTests.mjs BUILD [CARNAGE_SCRIPTS]
-// Only this differential driver links QuickJS. The project player never does.
+// Run the trusted authored reference in Node before passing exact rows to C++.
+import {runInNewContext} from "node:vm";
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -66,28 +67,21 @@ function drive(throttle,speed,held) {
     const r=resolveVehiclePedals(state,throttle,speed,held);
     return [state.brakingDirection,r.drive,r.brake].join(',');
 }`;
+    const references = runInNewContext(js + `
+        const rows=[];
+        for(let i=-1; i<live.length; ++i) rows.push(test(i));
+        for(const held of [false,true]) for(const throttle of [0,.05,.5,1,-1,-.5,-.05,0])
+            for(const speed of [-10,-.2,0,.2,10]) rows.push(drive(throttle,speed,held));
+        rows.join('\\n')+'\\n'`, {}, {timeout:10000});
     const driver = path.join(work,'compare.cpp');
     fs.writeFileSync(driver,`#include "project.cpp"
-#include "quickjs.h"
 #include <cassert>
 #include <iostream>
 #include <sstream>
 #include <vector>
 using namespace JudasFixed;
 int main() {
-    auto *rt = JS_NewRuntime();
-    auto *ctx = JS_NewContext(rt);
-    auto run = [&](const std::string &code) {
-        auto result = JS_Eval(ctx,code.c_str(),code.size(),"reference.js",JS_EVAL_TYPE_GLOBAL);
-        assert(!JS_IsException(result));
-        const char *p = JS_ToCString(ctx,result);
-        assert(p);
-        std::string text(p);
-        JS_FreeCString(ctx,p);
-        JS_FreeValue(ctx,result);
-        return text;
-    };
-    run(${JSON.stringify(js)});
+    std::string expected;
     std::vector<int32_t> live(${N}), starts{${starts}}, parents{${parents}}, need{${need}}, dropped(${N});
     auto view = [](auto &v) { return IntBuffer{v.data(),v.size()}; };
     std::array<IntBuffer,5> buffers{view(live),view(starts),view(parents),view(need),view(dropped)};
@@ -106,7 +100,7 @@ int main() {
             const char *sep="|";
             for(auto x:*v) { actual<<sep<<x; sep=","; }
         }
-        assert(run("test("+std::to_string(i)+")")==actual.str());
+        assert(std::getline(std::cin,expected) && expected==actual.str());
     }
     unsigned budget=0;
     try { ${walk}(budget,buffers); assert(false); } catch(Retry &) {}
@@ -122,22 +116,20 @@ int main() {
     for(bool held:{false,true}) for(double throttle:{0.,.05,.5,1.,-1.,-.5,-.05,0.})
         for(double speed:{-10.,-.2,0.,.2,10.}) {
             auto output=${pedals}(state,throttle,speed,held);
-            std::ostringstream input, actual;
-            input<<"drive("<<throttle<<","<<speed<<","<<(held?"true":"false")<<")";
+            std::ostringstream actual;
             actual<<state<<","<<output[0]<<","<<output[1];
-            assert(run(input.str())==actual.str());
+            assert(std::getline(std::cin,expected) && expected==actual.str());
             ++cases;
         }
-    JS_FreeContext(ctx);
-    JS_FreeRuntime(rt);
+    assert(!std::getline(std::cin,expected));
     std::cout<<"PASS ${N+1} support cases, "<<affected<<" with drops, "<<total
              <<" total drops, "<<cases<<" pedal samples and array guards\\n";
 }`);
     const binary = path.join(work,'compare');
     execFileSync(process.env.CXX || 'c++',['-std=c++17','-O1','-I'+path.join(root,'src'),
-        '-I'+path.join(root,'third_party/quickjs'),driver,path.join(build,'libjudas_quickjs.a'),
+        driver,
         '-pthread','-ldl','-lm','-o',binary],{stdio:'inherit'});
-    execFileSync(binary,[],{stdio:'inherit'});
+    execFileSync(binary,[],{input:references,stdio:['pipe','inherit','inherit']});
     for (const [from,to] of [
         ['Int32Array(3)','Int32Array(dt)'], ['Int32Array(3)','Int32Array(8193)'],
         ['starts, parents, need, dropped);','starts, parents, need, dt);'],

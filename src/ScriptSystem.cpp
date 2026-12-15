@@ -1,5 +1,4 @@
 #include "BuildIdentity.h"
-#ifdef JUDAS_COMPILED_OBJECTS
 #include "ResourceManager.h"
 #include "JobSystem.h"
 #include "scripting/compiled/Numeric.h"
@@ -30,7 +29,6 @@ struct FixedMapScope {
     }
 };
 }
-#endif
 #include "SceneSession.h"
 #include "WorldStreaming.h"
 #include "scripting/ScriptRuntimeInternal.h"
@@ -48,6 +46,43 @@ std::string Exception(JSContext *c) {
     return s;
 }
 } // namespace ScriptRuntimeInternal
+
+namespace {
+// Inspect stored data exactly as the debugger does. JSON.stringify on live
+// state would be observable via proxies, accessors or a user toJSON method.
+// Limit diagnostic output even for cyclic state or adversarial field names.
+using Sample = nlohmann::json;
+Sample PlainSample(const JSValue &value, unsigned &remaining, unsigned depth = 0) {
+    if (JS_IsNumber(value)) return value.number;
+    if (JS_IsBool(value)) return bool(value.number);
+    if (JS_IsString(value) && value.text().size() <= 128) return value.text();
+    if (depth >= 3 || !value.kind(JudasCompiled::Kind::Plain)) return nullptr;
+    auto out = Sample::object();
+    for (const auto &field : value.ptr->properties) {
+        if (!remaining) break;
+        --remaining;
+        if (field.restricted || field.key.size() > 128 || JudasCompiled::symbolKey(field.key) ||
+            field.accessor || !field.getter.none() || !field.setter.none()) continue;
+        out[field.key] = PlainSample(field.value, remaining, depth + 1);
+    }
+    return out;
+}
+void WriteSample(const Sample &sample) {
+    std::fprintf(stderr, "JudasJSSample %s\n",
+                 sample.dump(-1, ' ', false, Sample::error_handler_t::replace).c_str());
+}
+} // namespace
+
+void ScriptSystem::Impl::TraceState(const Instance &instance, const char *phase) const {
+    if (std::strcmp(phase, "start") && std::strcmp(phase, "restore") && std::strcmp(phase, "fixedUpdate"))
+        return;
+    if (!instance.value.kind(JudasCompiled::Kind::Plain)) return;
+    const auto *state = instance.value.ptr->own("state");
+    if (!state || state->accessor || !state->getter.none() || !state->setter.none()) return;
+    unsigned remaining = 64;
+    WriteSample({{"owner", instance.entity}, {"slot", instance.slot.id}, {"phase", phase},
+                 {"state", PlainSample(state->value, remaining)}});
+}
 
 JSValue ScriptSystem::Impl::Native(JSContext *c, JSValueConst, int argc, JSValueConst *argv) {
     auto &self = *static_cast<Impl *>(JS_GetContextOpaque(c));
@@ -77,6 +112,17 @@ JSValue ScriptSystem::Impl::Native(JSContext *c, JSValueConst, int argc, JSValue
     auto result = registry.Dispatch(context, operation, argc, argv);
     if (self.traceBindings && registry.Has(operation))
         self.TraceBinding("operation", operation.c_str(), result);
+    if (self.traceSamples && !JS_IsException(result)) {
+        unsigned remaining = 16;
+        if ((operation == "sessionSet" || operation == "signalEmit") && argc >= 3) {
+            WriteSample({{"owner", self.currentOwner}, {"operation", operation},
+                         {"key", PlainSample(argv[1], remaining)}, {"value", PlainSample(argv[2], remaining)}});
+        } else if (operation == "saveStatus" && JS_IsObject(result)) {
+            const auto scene = self.world->SceneControl();
+            WriteSample({{"owner", self.currentOwner}, {"operation", operation}, {"status", PlainSample(result, remaining)},
+                         {"busy", scene && scene->OperationInProgress()}});
+        }
+    }
     return result;
 }
 JSValue ScriptSystem::Impl::RuntimeOperation(const std::string &op, int argc, JSValueConst *argv) {
@@ -93,9 +139,7 @@ JSValue ScriptSystem::Impl::RuntimeOperation(const std::string &op, int argc, JS
         auto text = String(c, arg(1));
         std::fprintf(stdout, "JS: %s\n", text.c_str());
         bool capture = bool(s->debug);
-#ifdef JUDAS_COMPILED_OBJECTS
         capture = capture || JudasCompiled::ModuleHost::active;
-#endif
         if (capture) {
             if (s->consoleMessages.size() >= 256)
                 s->consoleMessages.erase(s->consoleMessages.begin());
@@ -201,7 +245,6 @@ JSValue ScriptSystem::Impl::RuntimeOperation(const std::string &op, int argc, JS
 
 ScriptSystem::ScriptSystem(RuntimeWorld *world, const AssetDatabase *assets)
     : m(std::make_unique<Impl>(world, assets)) {
-#ifdef JUDAS_COMPILED_OBJECTS
     using Host = JudasCompiled::ModuleHost;
     if (assets && Host::load && !Host::active) {
         Host::Lease image;
@@ -210,26 +253,19 @@ ScriptSystem::ScriptSystem(RuntimeWorld *world, const AssetDatabase *assets)
             throw std::runtime_error("Cannot compile project scripts: " + error);
         m->code = image->image;
     }
-#endif
 }
 ScriptSystem::~ScriptSystem() = default;
 void ScriptSystem::SetBudget(unsigned n) {
     m->budget = std::max(1u, n);
-#ifdef JUDAS_COMPILED_OBJECTS
     m->ctx->begin(m->budget);
-#endif
 }
 const std::vector<ScriptDiagnostic> &ScriptSystem::Diagnostics() const { return m->diagnostics; }
 void ScriptSystem::Stop() {
     JUDAS_PROFILE_SCOPE("JavaScript destroy");
     if (m->debug && m->debug->inside)
         throw std::logic_error("Stop requires a callback boundary");
-#ifdef JUDAS_COMPILED_OBJECTS
     m->ctx->debugger = nullptr;
     m->pendingCode.reset();
-#else
-    JS_SetExecutionHook(m->rt, nullptr, nullptr);
-#endif
     InvalidateRuntimeSchedule();
     m->Stop();
 }
@@ -366,19 +402,6 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
                             m->ctx, i.value, "state",
                             ParseBindingJson(m->ctx, text.data(), text.size(), "saved state"));
                     JS_FreeValue(m->ctx, existing);
-#ifndef JUDAS_COMPILED_OBJECTS
-                    const auto *program = JudasFixed::compiled;
-                    if (program && m->fixedAssets.count(slot.asset) && state == m->restored.end() &&
-                        !m->world->NetworkClient() && m->world->RuntimeBody(program->body).IsValid()) {
-                        auto native = std::make_unique<Impl::FixedSlot>(*program, m->ctx);
-                        if (JS_IsException(native->output) ||
-                            JS_DefinePropertyValueStr(m->ctx, i.value, "__judasFixed",
-                                JS_DupValue(m->ctx, native->output), JS_PROP_CONFIGURABLE | JS_PROP_THROW) < 0)
-                            m->Error(i, "native start");
-                        else
-                            i.native = std::move(native);
-                    }
-#endif
                 }
                 m->FinishJobs(i);
                 m->AddSlot(key, std::move(i));
@@ -446,7 +469,6 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
     m->fixed = true;
     if (!m->world)
         return;
-#ifdef JUDAS_COMPILED_OBJECTS
     FixedMapScope maps(m->world->Resources());
     static const bool batchVelocity = !std::getenv("JUDAS_DISABLE_VELOCITY_BATCH");
     JudasCompiled::writeVelocityBatch = nullptr;
@@ -505,44 +527,7 @@ void ScriptSystem::Fixed(const InputSystem *input, float dt) {
             out = {p.x, p.y, p.z};
             return true;
         };
-#endif
     m->VisitFrameSlots("fixedUpdate", [&](Impl::Instance &i) {
-#ifndef JUDAS_COMPILED_OBJECTS
-        if (i.native && !i.fault) {
-            JUDAS_PROFILE_SCOPE("Native fixed instance");
-            auto &machine = i.native->machine;
-            const auto id = machine.body();
-            const auto *def = m->world->RuntimeDefinition(id);
-            const auto body = m->world->RuntimeBody(id);
-            auto &physics = m->world->Physics();
-            bool advanced = false;
-            if (def && body.IsValid() && !m->world->NetworkClient() &&
-                (physics.IsDynamicBody(body) || physics.IsKinematicBody(body))) {
-                const auto p = m->world->PresentedTransform(*def, 1).position;
-                const auto v = physics.GetLinearVelocity(body);
-                const double speed = std::hypot(std::hypot(double(v.x), double(v.y)), double(v.z));
-                advanced = machine.tick(dt, p.x, p.z, speed);
-            }
-            // Output-only migration bridge. The generated step above has
-            // no VM handle, call into JS or dependency on the HUD snapshot.
-            if (advanced) {
-                size_t bytes = 0;
-                auto *dst = JS_GetArrayBuffer(m->ctx, &bytes, i.native->output);
-                if (dst && bytes == sizeof(machine.fixedSnapshot()))
-                    std::memcpy(dst, machine.fixedSnapshot().data(), bytes);
-                else {
-                    if (!JS_HasException(m->ctx))
-                        JS_ThrowTypeError(m->ctx, "invalid fixed output");
-                    m->Error(i, "native snapshot");
-                }
-            } else {
-                i.native.reset();
-                if (JS_DefinePropertyValueStr(m->ctx, i.value, "__judasFixed", JS_UNDEFINED,
-                                              JS_PROP_CONFIGURABLE | JS_PROP_THROW) < 0)
-                    m->Error(i, "native fallback");
-            }
-        }
-#endif
         m->Callback(i, "fixedUpdate");
     });
 }
@@ -589,18 +574,6 @@ bool ScriptSystem::Restore(const std::vector<ScriptStateRecord> &records, std::s
         if (resume)
             m->resumed.insert(key);
         if (auto it = m->instances.find(key); it != m->instances.end()) {
-#ifndef JUDAS_COMPILED_OBJECTS
-            // Saves use the script's public state. Resume on the JS path
-            // until the native ABI has an explicit state restore schema.
-            if (it->second.native) {
-                it->second.native.reset();
-                if (JS_DefinePropertyValueStr(m->ctx, it->second.value, "__judasFixed", JS_UNDEFINED,
-                                              JS_PROP_CONFIGURABLE | JS_PROP_THROW) < 0) {
-                    error = Exception(m->ctx);
-                    return false;
-                }
-            }
-#endif
             JS_SetPropertyStr(m->ctx, it->second.value, "state",
                               ParseBindingJson(m->ctx, r.json.data(), r.json.size(), "saved state"));
         }
@@ -786,6 +759,8 @@ void ScriptSystem::PhysicsEvent(SceneObjectId self, SceneObjectId other,
                                                      : JS_NULL);
             auto result = JS_Call(m->ctx, fn, i.value, 1, &e);
             m->TraceBinding("callback", name, result);
+            if (m->traceSamples && !JS_IsException(result))
+                WriteSample({{"owner", self}, {"phase", name}, {"other", other}});
             if (JS_IsException(result))
                 m->Error(i, name);
             else if (JS_IsPromise(result)) {

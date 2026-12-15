@@ -164,7 +164,7 @@ def freeze(args):
     for filename, target in (
         ("judas_physics_stress_live_benchmark", "bin/judas_physics_stress_live_benchmark"),
         ("judas_physics_scaling_diagnostics", "bin/judas_physics_scaling_diagnostics"),
-        ("libjudas_engine.a", "libjudas_engine.a"),
+        ("libjudas_native_engine.a", "libjudas_native_engine.a"),
         ("judas-build-info-Release.json", "judas-build-info-Release.json"),
         ("CMakeCache.txt", "CMakeCache.txt"),
         ("compile_commands.json", "compile_commands.json"),

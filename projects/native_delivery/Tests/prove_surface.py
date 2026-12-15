@@ -1,4 +1,4 @@
-"""Compare API discovery and gameplay behaviour in exported native and QuickJS players."""
+"""Compare API discovery and gameplay behaviour in exported native and source host players."""
 from pathlib import Path
 import json
 import shutil
@@ -6,7 +6,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory, mkdtemp
 from compiled_matrix import REPO, HERE
-from player_trace import require, run_trace, same
+from player_trace import stage_player, require, run_trace, same
 from prove_authored import make_fixture
 
 PROBE = """import Surface from './motor.js';
@@ -184,18 +184,14 @@ def run(build, launcher, scratch, evidence):
         (project.parent / "Assets/player.js").write_text(PROBE)
         previous = None
         observations = []
-        for mode in ("native", "mixed"):
+        for mode in ("native", "source"):
             root = Path(mkdtemp(prefix="surface-"+mode+"-", dir=evidence))
             print(root, flush=True)
             stage = work / mode
             stage.mkdir()
             shutil.copy2(launcher, stage / "PlayVulkan.sh")
-            cmd = [build / "judas_export", "--"+mode, project, stage / "Impact"]
             with (root / "build.log").open("w") as out:
-                subprocess.run(cmd, check=True, timeout=1200, stdout=out, stderr=subprocess.STDOUT)
-                if mode == "native":
-                    subprocess.run([sys.executable, HERE / "audit_link.py", "--desktop", build, stage / "Impact/judas"],
-                                   check=True, timeout=120, stdout=out, stderr=subprocess.STDOUT)
+                stage_player(build, mode, project, stage / "Impact", out)
             run_trace(stage / "PlayVulkan.sh", root, previous, "api", 13, 36,
                       "ACTION move_forward 1 5 7\nACTION move_forward 1 25 27\n"
                       "RELOAD_SCENE 15\nWAIT_SERVICES scene 30000 15\n")
@@ -208,9 +204,9 @@ def run(build, launcher, scratch, evidence):
                     f"{mode} unexpected input across reload: {edges}")
             observations.append(samples[0])
             previous = root
-        native, mixed = observations
+        native, source = observations
         for field in ("errors", "fields", "conversions", "gameplay"):
-            require(same(native[field], mixed[field]), f"{field} {native[field]} vs {mixed[field]}")
+            require(same(native[field], source[field]), f"{field} {native[field]} vs {source[field]}")
         require(native["errors"] == [True, "ReferenceError", True, "TypeError", True, "SyntaxError", "plain"],
                 "unexpected error types")
         require(native["fields"] == ["m", 6, 8, 1], "incorrect static, inherited or instance fields")
@@ -239,7 +235,7 @@ def run(build, launcher, scratch, evidence):
         require(same(native["gameplay"], gameplay), f"unexpected gameplay results: {native['gameplay']}")
         left, right = map(lambda v: set(v["names"]), observations)
         require(left == right, f"missing {sorted(right - left)[:20]}, extra {sorted(left - right)[:20]}")
-        require(left and same(native, mixed), "public observations differ in order, type or content")
+        require(left and same(native, source), "public observations differ in order, type or content")
         # Both players could omit the same documented name.
         check_names(native["names"], json.loads((REPO / "docs/judasjs/api-inventory.json").read_text()))
         (evidence / "reflected.json").write_text(json.dumps(native["names"], indent=2)+"\n")

@@ -19,6 +19,8 @@ def emitter_hash():
         if path.name.startswith("native_") or path.name in ("typescript_tooling.mjs", "compiled_differential.mjs"):
             sha.update((path.name + "\0").encode())
             sha.update(path.read_bytes())
+    for name in ("GeneratedReference.mjs", "GeneratedObservations.json"):
+        sha.update((REPO / "tests" / name).read_bytes())
     return sha.hexdigest()
 
 
@@ -57,8 +59,11 @@ def paired_writes(data):
             "missing or unexpected separate contracts")
     indices = []
     for row in rows:
+        answers = paired_outcomes(family, row["input"])
+        if data.get("referenceEngine") == "v8":
+            answers = (answers[0], answers[0])
         require(row["family"] == family and re.fullmatch("[a-f0-9]{64}", row["sourceHash"]) and
-                (row["native"], row["reference"]) == paired_outcomes(family, row["input"]),
+                (row["native"], row["reference"]) == answers,
                 f"unexpected {family} observation")
         index = row["index"]
         require(type(index) is int and index not in failed and
@@ -88,6 +93,11 @@ def language(folder):
                 not data.get("interrupted"), f"incomplete or invalid suite {path}")
         records[path.stem] = {key: data[key] for key in
                               ("check", "seed", "start", "count", "unique", "families", "exceptions")}
+        indices = data.get("recorded")
+        require(data.get("referenceEngine") == "v8" and data.get("v8") and isinstance(indices, list)
+                and all(type(i) is int and data["start"] <= i < data["start"] + data["count"] for i in indices)
+                and indices == sorted(set(indices)), f"invalid reference provenance in {path}")
+        records[path.stem].update(v8=data["v8"], recorded=len(indices))
         records[path.stem]["mismatches"] = [case["index"] for case in data["failures"]]
         records[path.stem]["separateContracts"] = paired_writes(data)
         if path.stem in PAIRED_FAMILIES and not records[path.stem]["separateContracts"]:
@@ -95,7 +105,7 @@ def language(folder):
         if path.stem in ("async", "core"):
             control = data.get("negativeControl", {})
             if not (0 < control.get("bytesAfter",0) < control.get("bytesBefore",0)
-                    and data.get("compileControl")==-2
+                    and data.get("recordingControl") is True and data.get("compileControl")==-2
                     and (path.stem!="async" or data.get("unsettledControl")==-3)):
                 missing_controls.append(path.stem)
     require(records, "no language reports")

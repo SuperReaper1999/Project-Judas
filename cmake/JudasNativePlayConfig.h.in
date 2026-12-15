@@ -1,5 +1,6 @@
 #pragma once
 namespace PlayConfig {
+constexpr char build[] = R"path(@CMAKE_CURRENT_BINARY_DIR@)path";
 constexpr char root[] = R"path(@CMAKE_CURRENT_SOURCE_DIR@)path";
 constexpr char compiler[] = R"path(@CMAKE_CXX_COMPILER@)path";
 constexpr char toolchain[] = "@CMAKE_CXX_COMPILER_ID@-@CMAKE_CXX_COMPILER_VERSION@-@CMAKE_SYSTEM_PROCESSOR@";

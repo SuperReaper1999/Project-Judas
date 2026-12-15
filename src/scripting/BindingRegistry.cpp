@@ -42,8 +42,7 @@ JSValue BindingRegistry::Dispatch(BindingContext &context, const std::string &op
         return JS_ThrowInternalError(context.js, "native module %s operation %s: %s",
                                      found->second.module.c_str(), operation.c_str(), error.what());
     } catch (...) {
-        // Native handlers run beneath QuickJS's C interpreter. Even a module's
-        // non-standard exception must return through its JavaScript error path.
+        // Translate even non-standard module exceptions into script errors.
         return JS_ThrowInternalError(context.js, "native module %s operation %s: unknown failure",
                                      found->second.module.c_str(), operation.c_str());
     }

@@ -4,11 +4,12 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from player_trace import samples
 
 args = argparse.ArgumentParser(description=__doc__)
 args.add_argument("launcher", type=Path)
 args.add_argument("output", type=Path)
-args.add_argument("--reference", type=Path, help="Compare mixed export to native evidence")
+args.add_argument("--reference", type=Path, help="Compare source export to native evidence")
 options = args.parse_args()
 launcher = options.launcher.resolve(strict=True)
 options.output.mkdir(exist_ok=True, parents=True)
@@ -32,13 +33,7 @@ def rows(path):
 def environment(script, storage):
     env = dict(os.environ, LC_ALL="C", JUDAS_WINDOW_SIZE="1280x720", XDG_DATA_HOME=str(root / storage),
                JUDAS_TEST_SCRIPT=str(script), JUDAS_METADATA_TRACE="1")
-    env.pop("JUDAS_DISABLE_FIXED", None)
-    if options.reference:
-        for key in ("JUDAS_NATIVE_ONLY", "JUDAS_FORBID_QUICKJS", "JUDAS_TRACE_FIXED"):
-            env.pop(key, None)
-        env["JUDAS_DISABLE_FIXED"] = "1"
-    else:
-        env.update(JUDAS_NATIVE_ONLY="1", JUDAS_FORBID_QUICKJS="1", JUDAS_TRACE_FIXED="1")
+    env["JUDAS_TRACE_SCRIPT_STATE"] = "1"
     return env
 
 
@@ -67,11 +62,11 @@ SCREENSHOT {frame+4} {picture}
                 f"{name}: status HUD differs")
     else:
         require("JSON-contexts=0" in log.read_text(), "unexpected metadata VM")
-        trace = err.read_text()
+        trace = [(e["status"]["operation"], e["status"]["state"], e["busy"])
+                 for e in samples(err) if e.get("operation") == "saveStatus"]
         operation = "save" if name == "save" else "load"
         terminal = "failed" if name == "missing" else "completed"
-        require(f"op={operation} state=queued busy=1" in trace and
-                f"op={operation} state={terminal} busy=0" in trace,
+        require((operation, "queued", True) in trace and (operation, terminal, False) in trace,
                 f"{name}: missing queued or terminal request state")
     print("PASS", name, count, flush=True)
     return [line.split(",")[2:14] for line in data]

@@ -31,7 +31,7 @@ std::optional<size_t> indexOf(const std::string &k) {
 }
 std::optional<size_t> typedIndexOf(const std::string &key) {
     if (auto i=indexOf(key)) return i;
-    // The bundled QuickJS recognises canonical decimal spellings, -0 and
+    // The legacy runtime recognises canonical decimal spellings, -0 and
     // infinities, but its atom classifier treats NaN as an ordinary name.
     if (key=="-0"||key=="Infinity"||key=="-Infinity") return SIZE_MAX;
     const size_t first=!key.empty()&&key[0]=='-'?1:0;

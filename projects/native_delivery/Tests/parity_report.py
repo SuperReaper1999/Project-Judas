@@ -2,9 +2,10 @@
 
 Only successful, paired launcher proofs contribute evidence. A matching result
 category says nothing about the exact value unless the underlying proof checks it.
-Run serially under tools/workspace_storage.py from a matching mixed build.
+Run serially under tools/workspace_storage.py from a matching desktop build.
 """
 import argparse
+import hashlib
 from collections import defaultdict
 from datetime import datetime, timezone
 from itertools import zip_longest
@@ -16,12 +17,13 @@ import subprocess
 import sys
 
 from compiled_matrix import REPO, HERE, digest
-from player_trace import require
+from player_trace import require, rows
 from prove_services import CASES
 from prove_surface import check_names
 from language_campaign import language, SUITES
 
 
+OBSERVATIONS = HERE / "gameplay_observations.json"
 INVENTORY = REPO / "docs/judasjs/api-inventory.json"
 GAMES = {p.parent.name: p for p in sorted((REPO / "projects").glob("*/*.judasproj"))}
 CHECKS = {
@@ -91,7 +93,7 @@ def read_trace(path, inventory):
             if not line.startswith("JudasJSParity "):
                 continue
             _, runtime, kind, name, outcome = line.split()
-            require(runtime in ("native", "quickjs") and mode in (None, runtime), f"invalid or mixed runtime in {path}")
+            require(runtime in ("native", "source") and mode in (None, runtime), f"invalid or inconsistent runtime in {path}")
             mode = runtime
             require(kind in KINDS and name in inventory[KINDS[kind]], f"unknown {kind} {name}")
             require(outcome in OUTCOMES, f"unknown return category {outcome}")
@@ -104,7 +106,27 @@ def read_trace(path, inventory):
     return mode, events, waits, frames
 
 
-def observe(folder, inventory, case):
+def signature(values):
+    data = json.dumps(values, ensure_ascii=False, separators=(",", ":")).encode()
+    return hashlib.sha256(data).hexdigest()
+
+
+def observation(case, path, events):
+    log = path.with_suffix(".log")
+    if case == "developer_lab":
+        log = path.parent / "out"
+    frames = rows(log)
+    messages = [line.strip() for line in log.read_text().splitlines() if line.startswith("JS: ")]
+    if case == "browser_player_lab":
+        # Validate every asynchronous wait callback, then compare the exact
+        # simulated frames. The number of zero-clock callbacks depends on I/O.
+        from prove_browser import probes
+        messages = [m for m in messages if not m.startswith("JS: PLAYER_PROBE ")] + probes(log)
+    return dict(ordered=len(events), events=signature(events), frames=len(frames),
+                trajectory=signature(frames), messages=len(messages), gameplay=signature(messages))
+
+
+def observe(folder, inventory, case, recordings=None):
     pairs = defaultdict(dict)
     players = {}
     for path in sorted(folder.rglob("*.trace")):
@@ -112,6 +134,11 @@ def observe(folder, inventory, case):
         exchange = path.parent.name == "exchange" or path.parent.name.startswith("cross-")
         route = ("exchange/" if exchange else "") + path.stem
         mode, events, waits, frames = read_trace(path, inventory)
+        if recordings is not None:
+            expected = recordings[case][route]
+            actual = observation(case, path, events)
+            changed = [field for field in actual if actual[field] != expected[field]]
+            require(not changed, f"{case}/{route} {mode} changed recorded {', '.join(changed)}")
         player = path.with_suffix(".sha256").read_text().strip()
         require(re.fullmatch("[a-f0-9]{64}", player) and players.setdefault(mode, player) == player,
                 f"{mode} player identity changed during {case}")
@@ -119,23 +146,25 @@ def observe(folder, inventory, case):
         pairs[route][mode] = events, waits, frames, digest(path)
     expected = {"run"} if case.startswith("matrix:") else ROUTES.get(case, {"service"})
     require(set(pairs) == expected, f"{case} expected routes {sorted(expected)}, saw {sorted(pairs)}")
+    if recordings is not None:
+        require(set(pairs) == set(recordings[case]), f"{case} missing or stale route recordings")
     observed, routes = defaultdict(set), {}
     for route, sides in sorted(pairs.items()):
-        require(set(sides) == {"native", "quickjs"}, f"incomplete pair for {route}")
+        require(set(sides) == {"native", "source"}, f"incomplete pair for {route}")
         native, waits, frames, trace = sides["native"]
-        reference, other_waits, other_frames, other_trace = sides["quickjs"]
+        reference, other_waits, other_frames, other_trace = sides["source"]
         if native != reference:
             i = next(i for i, (a, b) in enumerate(zip_longest(native, reference)) if a != b)
-            raise RuntimeError(f"{route} gameplay call {i+1} native {native[i:i+3]} QuickJS {reference[i:i+3]}")
+            raise RuntimeError(f"{route} gameplay call {i+1} native {native[i:i+3]} source host {reference[i:i+3]}")
         for kind, name, outcome in native:
             observed[kind, name].add(outcome)
         # Service waits can perform different numbers of zero-clock UI updates.
         # Report them separately. They do not count toward gameplay coverage.
-        routes[route] = dict(orderedCalls=len(native), traces=dict(native=trace, quickjs=other_trace),
-                             nativeWaitFrames=frames, quickjsWaitFrames=other_frames,
-                             nativeWaitCalls=len(waits), quickjsWaitCalls=len(other_waits),
+        routes[route] = dict(orderedCalls=len(native), traces=dict(native=trace, source=other_trace),
+                             nativeWaitFrames=frames, sourceWaitFrames=other_frames,
+                             nativeWaitCalls=len(waits), sourceWaitCalls=len(other_waits),
                              sameWaitSequence=waits == other_waits)
-    require(players["native"] != players["quickjs"], "same player used in both modes")
+    require(players["native"] != players["source"], "same player used in both modes")
     return observed, routes, players
 
 
@@ -236,10 +265,12 @@ def main():
         cases.extend("matrix:"+n for n in GAMES)
     args.evidence.mkdir(parents=True, exist_ok=False)
     inventory = json.loads(INVENTORY.read_text())
-    report = dict(schema=1, inventory=digest(INVENTORY), exporter=digest(args.build / "judas_export"),
+    baseline = json.loads(OBSERVATIONS.read_text())
+    require(baseline["inventory"] == digest(INVENTORY), "API inventory needs reviewed observations")
+    report = dict(schema=2, recordings=dict(commit=baseline["source"], sha256=digest(OBSERVATIONS)), inventory=digest(INVENTORY), exporter=digest(args.build / "judas_export"),
                   started=datetime.now(timezone.utc).isoformat(timespec="seconds"), source=source(),
                   launcher=digest(args.launcher), cases={}, failures={},
-                  scope="Paired Linux exports, ordered gameplay dispatches and booleans. Other values need explicit assertions.")
+                  scope="Linux standalone and source players against recorded dispatches, frames and messages. Other values need explicit assertions.")
     report["language"] = dict(suites={}, missingSuites=sorted(SUITES), smallerSuites=[], missingControls=[],
                               compared=0, matched=0, mismatches=0, separateContracts=0, library=None, examples=None)
     report["pending"] = list(dict.fromkeys(cases))
@@ -262,7 +293,7 @@ def main():
         print("CHECK", case, flush=True)
         try:
             execute(args, case, folder)
-            observed, routes, players = observe(folder, inventory, case)
+            observed, routes, players = observe(folder, inventory, case, baseline["cases"])
             checks = CHECKS.get(case, "48 entity samples including scene reload")
             record = dict(checks=checks, routes=routes, players=players)
             if case == "surface":
@@ -272,7 +303,7 @@ def main():
             if case.startswith("matrix:"):
                 item, = json.loads((folder / "summary.json").read_text())
                 require(item["matched"] and item["frames"] == 48 and players ==
-                        dict(native=item["player"], quickjs=item["mixed"]), "incorrect matrix result or binary")
+                        dict(native=item["player"], source=item["source"]), "incorrect matrix result or binary")
                 record["imageMatch"] = item["imageMatch"]
                 record["screenshots"] = item["screenshots"]
             report["cases"][case] = record
@@ -285,7 +316,7 @@ def main():
         write_report(args.evidence, report)
         print("Returned", report["nativeOperations"]["returned"], "operations and",
               report["callbacks"]["returned"], "callbacks", flush=True)
-    if report["source"] != source() or report["exporter"] != digest(args.build / "judas_export") or \
+    if report["recordings"]["sha256"] != digest(OBSERVATIONS) or report["source"] != source() or report["exporter"] != digest(args.build / "judas_export") or \
             report["inventory"] != digest(INVENTORY) or report["launcher"] != digest(args.launcher):
         report["failures"]["identity"] = "source, inventory, exporter or launcher changed during the run"
     report["completed"] = datetime.now(timezone.utc).isoformat(timespec="seconds")

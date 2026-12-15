@@ -31,8 +31,8 @@ function findCompiler(explicit, environment, resolveOnly) {
       errors.push(`${candidate}: ${error.message.split('\n')[0]}`);
     }
   }
-  throw new Error('TypeScript is optional developer tooling and was not found. ' +
-    'Install the pinned checker with npm ci --prefix tools/verification, or set ' +
+  throw new Error('The JudasJS compiler could not find the TypeScript parser. ' +
+    'Install the pinned parser with npm ci --prefix tools/verification, or set ' +
     'JUDAS_TYPESCRIPT / --typescript to an installed TypeScript module. ' +
-    'No engine build or game runtime requires npm.\n' + errors.join('\n'));
+    'Exported standalone games do not require the parser. ' + errors.join('\n'));
 }

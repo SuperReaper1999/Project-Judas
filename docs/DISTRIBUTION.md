@@ -23,18 +23,22 @@ Official releases contain a Linux SDK and source archive. Windows is unsupported
 and earlier Windows packages are historical artifacts. See the
 [Windows policy](WINDOWS.md#platform-support-and-executable-trust).
 
-Configure separate build directories, then build the shared inventory target:
+For Linux authoring use CMake 3.21+, Ninja, a C++17 compiler, Python 3.11+,
+Node.js, npm, SDL2, GLM and GL development packages. Keep the parser and its
+compiler files together. The build below uses OpenGL. For Vulkan see
+[compiled JudasJS](judasjs/compiled-projects.md#full-linux-sdk).
+The installed editor and exporter require Node.js, Python and the system
+compiler and libraries recorded in `share/judas/player/link.json`. The
+standalone game can run without the development toolchain.
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DJUDAS_BUILD_CHANNEL=Experimental
-cmake --build build --target judas_linux_sdk -j2
+npm ci --ignore-scripts --prefix tools/verification
+python3 tools/workspace_storage.py run -- cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DJUDAS_VULKAN=OFF -DJUDAS_BUILD_CHANNEL=Experimental
+python3 tools/workspace_storage.py run -- cmake --build build --target judas_linux_sdk -j2
 python3 build/linux-sdk/tools/package_sdk.py verify build/linux-sdk
 ```
 
-For the opt-in [compiled JudasJS test SDK](judasjs/compiled-projects.md#full-linux-test-sdk),
-use `judas_linux_native_test_sdk` in a native test configuration. It uses the
-same tool and example inventory. The normal SDK target and release process
-remain separate. With the test installation in `$sdk`, use new work directories
+With the staged installation in `$sdk`, use new work directories
 for the editor, tools and relocated games. The Vulkan run requires validation layers.
 
 ```sh

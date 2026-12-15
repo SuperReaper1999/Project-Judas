@@ -7,7 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
-from player_trace import require, run_trace
+from player_trace import stage_player, require, run_trace
 
 SOURCE = Path(__file__).resolve().parents[2] / "browser_player_lab"
 
@@ -102,12 +102,11 @@ def authored(exporter, launcher, scratch, evidence):
         work = Path(d)
         project = make_fixture(work / "game with spaces")
         views = []
-        for mode in ("native", "mixed"):
+        for mode in ("native", "source"):
             stage = work / mode
             stage.mkdir()
             shutil.copy2(launcher, stage / "PlayVulkan.sh")
-            cmd = [exporter] + (["--mixed"] if mode == "mixed" else []) + [project, stage / "Impact"]
-            subprocess.run(cmd, check=True, timeout=1200)
+            stage_player(exporter.parent, mode, project, stage / "Impact")
             root = Path(mkdtemp(prefix="authored-"+mode+"-", dir=evidence))
             print(root, flush=True)
             run_trace(stage / "PlayVulkan.sh", root, views[0][0] if views else None,
@@ -151,7 +150,7 @@ def authored(exporter, launcher, scratch, evidence):
         route = root / "stale.txt"
         route.write_text("FRAMES 2\nFRAME_SECONDS 0.016666667\n")
         env = dict(os.environ, XDG_DATA_HOME=str(root / "user"), JUDAS_TEST_SCRIPT=str(route))
-        for key in ("JUDAS_NATIVE_ONLY", "JUDAS_FORBID_QUICKJS", "JUDAS_DISABLE_FIXED", "JUDAS_ENGINE_ROOT"):
+        for key in ("JUDAS_ENGINE_ROOT",):
             env.pop(key, None)
         stale = subprocess.run([work / "native/PlayVulkan.sh"], cwd=work / "native", timeout=90, env=env,
                                capture_output=True, text=True)

@@ -12,11 +12,9 @@ static SceneObjectId ParseEntityId(const char* text, std::size_t length) {
 }
 
 SceneObjectId ReadEntityId(JSContext *c, JSValueConst value) {
-#ifdef JUDAS_COMPILED_OBJECTS
     // The caller keeps the string alive throughout this synchronous parse.
     // Use the full byte length so a NUL cannot truncate an ID.
     if (JS_IsString(value)) return ParseEntityId(value.text().c_str(), value.text().size());
-#endif
     std::size_t length = 0;
     const char* text = JS_ToCStringLen(c, &length, value);
     if (!text)

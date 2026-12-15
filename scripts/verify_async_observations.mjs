@@ -42,7 +42,7 @@ for (const file of process.argv.slice(2)) {
             // descriptor. It must still match V8 on every side effect.
             const pair=pairs[pinned++], result=JSON.parse(output);
             assert.equal(result[0],true);
-            result[0]='TypeError';
+            if (report.referenceEngine!=='v8') result[0]='TypeError';
             assert.equal(JSON.parse(row.reference),JSON.stringify(result),label+' unexpected VM result');
             assert.deepStrictEqual(pair,{...row,family:'proxyReceiver',input:forwarded},label+' missing paired evidence');
             ++separate;
@@ -50,17 +50,18 @@ for (const file of process.argv.slice(2)) {
             // Both methods throw. QuickJS skips key conversion for propertyIsEnumerable.
             const {marker}=propertyKeyOrder;
             assert.equal(output,JSON.stringify([marker,'TypeError',marker,'TypeError',false]),label);
-            assert.equal(JSON.parse(row.reference),JSON.stringify([marker,'TypeError','TypeError',false]),label);
+            assert.equal(JSON.parse(row.reference),report.referenceEngine==='v8'?output:
+                JSON.stringify([marker,'TypeError','TypeError',false]),label);
             assert.deepStrictEqual(pairs[pinned++],{...row,family:'propertyKeyOrder',input:propertyKeyOrder},
                                    label+' missing paired evidence');
             ++separate;
-        } else assert.deepStrictEqual(JSON.parse(row.reference),expected,label+' QuickJS differs from V8');
+        } else assert.deepStrictEqual(JSON.parse(row.reference),expected,label+' reference differs from V8');
         unique.add(row.sourceHash);
         ++count;
     }
     assert.equal(pinned,pairs.length,'unexpected separate contracts');
 }
-console.log('PASS',count,'native observations,',separate,'paired differences,',unique.size,'distinct inputs, Node',process.version,'V8',process.versions.v8);
+console.log('PASS',count,'native observations,',separate,'pinned contracts,',unique.size,'distinct inputs, Node',process.version,'V8',process.versions.v8);
 
 // A native correction can deliberately differ from the migration VM.
 // Check the native side of each pinned pair independently of both players.

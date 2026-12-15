@@ -1,4 +1,4 @@
-// Public JudasJS only, executed in the real QuickJS VM. Physical attachment
+// Public JudasJS only, executed in the compiled runtime. Physical attachment
 // release is caused by a real body/material load rather than a script flag.
 #include "ScriptSystem.h"
 #include "RuntimeWorld.h"

@@ -80,7 +80,7 @@ if(JUDAS_ENABLE_VALIDATION)
             LABELS "${labels}" RUN_SERIAL ${serial} TIMEOUT ${ctest_timeout})
         # Native source players share the checkout's exclusive Editor Play
         # compiler cache. Other parallel gates can still run during a compile.
-        if(JUDAS_NATIVE_DESKTOP AND "scripting" IN_LIST labels)
+        if("scripting" IN_LIST labels)
             set_tests_properties(prealpha.${name} PROPERTIES RESOURCE_LOCK judas_native_play)
         endif()
     endforeach()

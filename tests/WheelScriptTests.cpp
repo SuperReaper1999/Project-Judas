@@ -1,4 +1,4 @@
-// Real QuickJS wrapper/dispatcher checks with independently authored physics.
+// Real JudasJS wrapper/dispatcher checks with independently authored physics.
 #include "ScriptSystem.h"
 #include "RuntimeWorld.h"
 #include "ResourceManager.h"
@@ -139,6 +139,6 @@ export default class {
  Scene surfaceScene=scene;surfaceScene.Find(3)->scripts={{1,enumeration.id,true,"{}"}};RuntimeWorld surface;
  Check(surface.Build(surfaceScene,&resources,error),"ordinary live API world");surface.UpdateScripts(&input,1.f/60);
  const auto published=State(surface);std::ofstream(root/"surface.json")<<published.dump(2)<<'\n';
- const auto& names=published.at("surface");Check(surface.Scripts()->Diagnostics().empty()&&std::find(names.begin(),names.end(),"Wheel.set")!=names.end()&&std::find(names.begin(),names.end(),"Entity.wheel")!=names.end(),"actual QuickJS module exposes the declared wheel surface");
+ const auto& names=published.at("surface");Check(surface.Scripts()->Diagnostics().empty()&&std::find(names.begin(),names.end(),"Wheel.set")!=names.end()&&std::find(names.begin(),names.end(),"Entity.wheel")!=names.end(),"actual JudasJS module exposes the declared wheel surface");
  surface.Destroy();world.Destroy();resources.Shutdown();std::printf("M81 wheel scripts: %u checks PASS\n",checks);return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"M81 wheel scripts FAIL after %u checks: %s\n",checks,e.what());return 1;}}

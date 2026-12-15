@@ -8,7 +8,7 @@ from compiled_matrix import digest
 from player_trace import require
 
 def run(parent, launcher, native):
-    root = Path(mkdtemp(prefix="native-" if native else "mixed-", dir=parent))
+    root = Path(mkdtemp(prefix="native-" if native else "source-", dir=parent))
     print(root, flush=True)
     route = root / "route.txt"
     route.write_text(f"""FRAMES 100
@@ -28,12 +28,6 @@ SCREENSHOT 90 {root}/after.png
 """)
     env = dict(os.environ, JUDAS_TEST_SCRIPT=str(route), JUDAS_WINDOW_SIZE="1280x720",
                XDG_DATA_HOME=str(root/"data"), JUDAS_METADATA_TRACE="1")
-    for key in ("JUDAS_FORBID_QUICKJS","JUDAS_NATIVE_ONLY","JUDAS_DISABLE_FIXED"):
-        env.pop(key,None)
-    if native:
-        env.update(JUDAS_FORBID_QUICKJS="1",JUDAS_NATIVE_ONLY="1")
-    else:
-        env.update(JUDAS_DISABLE_FIXED="1")
     if "JUDAS_TRACE_BINDINGS" in env:
         (root/"fault.sha256").write_text(digest(launcher.parent/"Impact/judas")+"\n")
     trace = "fault.trace" if "JUDAS_TRACE_BINDINGS" in env else "trace"
@@ -43,7 +37,7 @@ SCREENSHOT 90 {root}/after.png
     log = (root/"out").read_text()
     rows = [line for line in log.splitlines() if line.split(",")[0].isdigit()]
     require(len(rows) == 100 and log.count("JS: Worker started") == 2, "missing frames or Worker starts")
-    require("JSON-contexts=" in log and ("JSON-contexts=0" in log) == native, "wrong metadata runtime")
+    require("JSON-contexts=0" in log, "wrong metadata runtime")
     x = [float(row.split(",")[2]) for row in rows]
     require(x[20] > x[5] and len(set(x[26:65])) == 1 and x[90] > x[70], "motion across fault or reset")
     require(log.count("JS: Worker retired") == 1, "wrong Worker retirement count")

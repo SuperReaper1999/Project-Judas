@@ -123,7 +123,7 @@ def main():
     a=p.parse_args();sdk=a.sdk.resolve();work=a.work.resolve();work.mkdir(exist_ok=False,parents=True)
     windows=os.name=='nt';ext='.exe' if windows else '';rows=[]
     identity=json.loads((sdk/'BUILD_INFO.json').read_text())
-    native=json.loads((sdk/'SDK_MANIFEST.json').read_text()).get('preset')=='native-test'
+    native=identity['platform']=='Linux'
     if a.vulkan and (windows or a.rootfs or not identity.get('vulkan')):
         p.error('--vulkan requires a Vulkan-enabled SDK on a native Linux host')
     if a.alpha_v2 and not a.vulkan:

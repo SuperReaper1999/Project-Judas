@@ -1,4 +1,4 @@
-"""Compare the Carnage tank checkpoint in native and QuickJS desktop exports.
+"""Compare the Carnage tank checkpoint in native and source host desktop exports.
 
 Use an ordinary migration build, the private Impact.judasproj and PlayVulkan.sh.
 The route runs untouched first. Every save and restart gets a new user directory.
@@ -21,7 +21,7 @@ from player_trace import require, rows
 ROUTE = REPO / "tests/CarnageDrive.txt"
 INSPECT = REPO / "scripts/android/inspect_save.py"
 SCENE = "Scenes/ImpactTank.judas"
-MODES = ("native", "mixed")
+MODES = ("native", "source")
 SLOT = "test-carnage-tank"
 CHECKPOINTS = (165, 190, 235, 337)
 RELEASE = 210
@@ -209,18 +209,18 @@ def compare(args, work, write, resume, coast):
            if re.search(r"^[ \t]+body dynamic ", text, re.M)]
     require(len(ids) == 7 and ids[0] == "4003", "expected the tank and six shutter segments")
     direct = {mode: replay(mode, work, args, 0) for mode in MODES}
-    compare_trial(out, 0, direct["native"], direct["mixed"])
+    compare_trial(out, 0, direct["native"], direct["source"])
     builds = {}
-    for mode in MODES:
-        build = json.loads((out / mode / "BUILD_PROVENANCE.json").read_text())
-        require(build["runtime_sha256"] == digest(work / mode / "Impact/judas"), f"{mode} player changed")
-        require(build["runtime"]["build_id"] == build["exporter"]["build_id"], f"{mode} build mismatch")
-        builds[mode] = build["runtime"]
-    require(builds["native"]["build_id"] == builds["mixed"]["build_id"], "different player revisions")
+    build = json.loads((out / "native/BUILD_PROVENANCE.json").read_text())
+    require(build["runtime_sha256"] == digest(work / "native/Impact/judas"), "exported player changed")
+    require(build["runtime"]["build_id"] == build["exporter"]["build_id"], "export build mismatch")
+    builds["native"] = build["runtime"]
+    builds["source"] = json.loads((out / "source/SOURCE_BUILD_INFO.json").read_text())
+    require(builds["native"]["build_id"] == builds["source"]["build_id"], "different player revisions")
     reference = direct["native"]
     live = reference["samples"]
     expected = timeline(out / "native/run.log", 0)
-    require(expected == timeline(out / "mixed/run.log", 0), "uninterrupted callback timing differs")
+    require(expected == timeline(out / "source/run.log", 0), "uninterrupted callback timing differs")
     collapse = releases(expected)
     require(len(collapse) == 15 and len({msg.split()[2] for _, msg in collapse}) == 15
             and all(frame == RELEASE for frame, _ in collapse)
@@ -261,10 +261,10 @@ def compare(args, work, write, resume, coast):
         report["writes"][mode] = {**checkpoint(matches[0], ids, released), "waitFrames": wait}
         report["liveIds"] = report["writes"][mode]["liveIds"]
         save_report()
-    require(slots["native"] == slots["mixed"] and all(
-        report["writes"]["native"][k] == report["writes"]["mixed"][k] for k in ("project", "content")),
+    require(slots["native"] == slots["source"] and all(
+        report["writes"]["native"][k] == report["writes"]["source"][k] for k in ("project", "content")),
         "different project or save content identities")
-    report["equalPayloads"] = report["writes"]["native"]["payload"] == report["writes"]["mixed"]["payload"]
+    report["equalPayloads"] = report["writes"]["native"]["payload"] == report["writes"]["source"]["payload"]
     active, coasting = {}, {}
 
     def restart(source, target, control=False):
@@ -318,14 +318,14 @@ def compare(args, work, write, resume, coast):
             save_report()
             print(label, "boundary", entry["boundary"], "frames", len(samples), flush=True)
 
-    for source, target in (("native", "native"), ("mixed", "mixed"),
-                           ("native", "mixed"), ("mixed", "native")):
+    for source, target in (("native", "native"), ("source", "source"),
+                           ("native", "source"), ("source", "native")):
         restart(source, target)
     if len(active) == 4:
         for mode in MODES:
             restart(mode, mode, True)
     report["sameRestarts"] = len(active) == 4 and all(x == active["native-to-native"] for x in active.values())
-    report["sameCoasting"] = len(coasting) == 2 and coasting["native"] == coasting["mixed"]
+    report["sameCoasting"] = len(coasting) == 2 and coasting["native"] == coasting["source"]
     report["gameplay"] = report["sameRestarts"] and report["sameCoasting"] and all(
         item["completed"] and item["boundary"] and item["slotIntact"]
         and (name.startswith("coast-") or (item["releaseMatches"] and item["moving"]

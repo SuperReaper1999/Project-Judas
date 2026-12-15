@@ -1,4 +1,4 @@
-// Execute the public module in the real QuickJS VM, including negative controls.
+// Execute the public module in the compiled runtime, including negative controls.
 #include "ScriptSystem.h"
 #include "RuntimeWorld.h"
 #include "ResourceManager.h"

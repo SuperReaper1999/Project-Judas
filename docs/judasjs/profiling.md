@@ -16,7 +16,7 @@ profiler.counter('Peak queue', queue.length, 'max');
 
 `label: string`, `callback: () => T`, returns **T**. Synchronous callback executes
 exactly once, even with capture disabled. Original return value/exception and
-QuickJS runaway interruption propagate unchanged. Native RAII closes markers on
+script budget interruption propagate unchanged. Native RAII closes markers on
 normal return/error/destruction; nested scopes preserve hierarchy. Does not catch
 errors, reset interruption budgets or implement an async runtime. A returned
 Promise is merely the callback value; it does not extend the measured interval.

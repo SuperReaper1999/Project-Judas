@@ -1,6 +1,5 @@
 #include "WorldPersistence.h"
 #include "ScriptSystem.h"
-#include "scripting/NativeFixed.h"
 #include "BuildIdentity.h"
 #include "RuntimeWorld.h"
 #include "ResourceManager.h"
@@ -38,14 +37,14 @@ export default class {
     auto initial=world.Scripts()->Capture();
     Check(initial.size()==2&&initial[0].json.find("\"start\":1")!=std::string::npos&&initial[0].json.find("\"frames\":0")!=std::string::npos&&initial[0].json.find("\"steps\":0")!=std::string::npos,"startup invokes lifecycle exactly once without gameplay clocks");
     InputSystem input;input.SetPhysical("key:E",1);world.UpdateScripts(&input,.02f);world.FixedScripts(&input,1.f/60);world.FixedScripts(&input,1.f/60);
-    Check(world.Scripts()&&world.Scripts()->Diagnostics().empty(),"real VM runs callbacks without faults");
+    Check(world.Scripts()&&world.Scripts()->Diagnostics().empty(),"compiled runtime runs callbacks without faults");
     Check(world.Scripts()->InspectPhase(id,999)==ScriptInstancePhase::Absent,"missing slot is not ready");
     Check(world.Scripts()->InspectPhase(id,4)==ScriptInstancePhase::Running,"completed lifecycle callback is observable without JSON capture");
     auto states=world.Scripts()->Capture();for(const auto& state:states)std::printf("STATE %llu/%llu %s\n",(unsigned long long)state.entity,(unsigned long long)state.slot,state.json.c_str());
     Check(states.size()==2&&states[0].json.find("\"frames\":2")!=std::string::npos&&states[0].json.find("\"steps\":2")!=std::string::npos,"frame/fixed callbacks have separate cadence");
     Check(states.size()==2&&states[0].json.find("\"speed\":7")!=std::string::npos&&states[1].json.find("\"speed\":3")!=std::string::npos,"independent instances and authored overrides");
     auto saved=world.Scripts()->Capture(true);
-    RuntimeWorld restored;Check(restored.Build(scene,&resources,error)&&restored.RestoreScriptState(saved,error),"script state restores before VM callbacks");restored.UpdateScripts(&input,.02f);
+    RuntimeWorld restored;Check(restored.Build(scene,&resources,error)&&restored.RestoreScriptState(saved,error),"script state restores before compiled callbacks");restored.UpdateScripts(&input,.02f);
     auto after=restored.Scripts()->Capture();Check(after[0].json.find("\"frames\":4")!=std::string::npos,"restored state visible to resumed gameplay");
     auto bad=after;bad[0].json="not JSON";auto before=restored.Scripts()->Capture();Check(!restored.RestoreScriptState(bad,error)&&restored.Scripts()->Capture()[0].json==before[0].json,"invalid state leaves live script state unchanged");
     Check(ScriptSystem::ValidateJson("{\"x\":[true,null,2]}",error)&&!ScriptSystem::ValidateJson("{\"x\":1e999}",error),"JSON-like state accepts finite bounded data only");
@@ -224,7 +223,13 @@ export default class {
     std::ofstream(root/"Assets/syntax.js")<<"export default class { invalid ! }";
     AssetRecord syntax;db.Track(fs::absolute(root/"Assets/syntax.js").string(),syntax,error);scene.Find(id)->scripts.push_back({6,syntax.id,true,"{}"});
     scene.Find(id2)->scripts.push_back({4,std::string(32,'0'),true,"{}"});RuntimeWorld broken;
-    Check(broken.Build(scene,&resources,error),"syntax/missing script assets do not abort unrelated world construction");broken.UpdateScripts(&input,.01f);
+    const auto rejected=ScriptSystem::CheckProjectSources(db);
+    Check(rejected.size()==1 && rejected.front().message.find("syntax.js:1:")!=std::string::npos &&
+          rejected.front().message.find("TypeScript field annotations")!=std::string::npos,
+          "invalid field syntax blocks compilation with source coordinates");
+    std::ofstream(root/"Assets/syntax.js")<<"export default class {constructor(){throw new Error('intentional constructor fault')}}";
+    Check(broken.Build(scene,&resources,error),"repaired source compiles despite runtime and missing-asset faults");
+    broken.UpdateScripts(&input,.01f);
     Check(broken.Scripts()->Diagnostics().size()==4&&broken.Scripts()->Capture().size()==2,"module and callback faults remain isolated with useful diagnostics");broken.Destroy();
     auto transform=world.RuntimeDefinition(id)->transform;transform.position={0,-5,0};world.SetRuntimeTransform(id,transform);world.RestoreAuthoredState();
     Check(world.RuntimeDefinition(id)->transform.position==scene.Find(id)->transform.position&&!world.Scripts(),"reset restores authored scripted static transforms and fresh session");
@@ -387,14 +392,13 @@ export default class {
     Check(versionStates.size()==1&&versionStates[0].json.find(GetBuildIdentity().version)!=std::string::npos&&versionStates[0].json.find(GetBuildIdentity().sourceRevision)!=std::string::npos,"JudasJS reads actual embedded version and exact source revision");
     Check(versionStates.size()==1&&versionStates[0].json.find("\"frozen\":true")!=std::string::npos&&versionStates[0].json.find("\"unchanged\":true")!=std::string::npos,"script cannot mutate engine build provenance");
     versionWorld.Destroy();
-    // Native scheduling uses engine-owned state. The JS observer can
-    // corrupt its copy without affecting the next tick.
+    // Script instances own their state. Mutating a typed snapshot must not
+    // change the next tick. Live restore must replace the public state.
     {
         const std::string source = R"JS(export default class {
     constructor(){this.state={n:0};}
     fixedUpdate(){
-        if(!this.__judasFixed){this.state.n+=10;return;}
-        const output=new Float64Array(this.__judasFixed);
+        const output=new Float64Array([this.state.n+1]);
         this.state.n=output[0];
         output[0]=777;
     }
@@ -404,16 +408,7 @@ export default class {
         AssetRecord observer;
         Check(db.Track(path.string(),observer,error),"native observer asset");
         Scene fixture;
-        auto &body = fixture.CreateObject("sampled body");
-        body.body = SceneBodyComponent{};
-        body.body->motion = SceneBodyMotion::Dynamic;
-        const auto subject = body.id;
         fixture.CreateObject("observer").scripts={{1,observer.id,true,"{}"}};
-        const JudasFixed::Program program{source,subject,[](std::array<JudasFixed::Row,2> &args){
-            args[1].set(0,args[1].get(0)+1);
-            return 1.0;
-        }};
-        JudasFixed::compiled=&program;
         RuntimeWorld live;
         Check(live.Build(fixture,&resources,error),"fixed instance fixture builds");
         live.FixedScripts(&input,.01f);
@@ -425,16 +420,17 @@ export default class {
         Check(live.RestoreScriptState(first,error),"restore native observer save");
         live.FixedScripts(&input,.01f);
         auto resumed=live.Scripts()->Capture();
-        Check(resumed.size()==1 && resumed[0].json==R"({"n":11})","live restore retires native state");
+        Check(resumed.size()==1 && resumed[0].json==R"({"n":2})","live restore replaces the state observed by the next compiled tick");
         live.Destroy();
-        std::ofstream(path) << source << "\n";
+        auto revision=source;
+        revision.replace(revision.find("n+1"),3,"n+10");
+        std::ofstream(path) << revision;
         RuntimeWorld edited;
         Check(edited.Build(fixture,&resources,error),"edited fixture builds");
         edited.FixedScripts(&input,.01f);
-        auto fallback=edited.Scripts()->Capture();
-        Check(fallback.size()==1 && fallback[0].json==R"({"n":10})","stale module stays on JS");
+        auto updated=edited.Scripts()->Capture();
+        Check(updated.size()==1 && updated[0].json==R"({"n":10})","edit invalidates the previous compiled module");
         edited.Destroy();
-        JudasFixed::compiled=nullptr;
     }
 
     hostile.Destroy();world.Destroy();restored.Destroy();changed.Destroy();resources.Shutdown();

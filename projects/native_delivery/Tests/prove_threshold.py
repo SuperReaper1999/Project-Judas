@@ -1,6 +1,6 @@
-"""Compare Threshold Test 00 across fresh Linux native and QuickJS processes.
+"""Compare Threshold Test 00 across fresh Linux native and source host processes.
 
-Run under the storage guard with a mixed authoring build. The project lives
+Run under the storage guard with a desktop authoring build. The project lives
 outside this repository. Only disposable copies and isolated user data run.
 A failed load never counts as parity, even when every player fails alike.
 """
@@ -19,7 +19,7 @@ from compiled_replay import compare_trial, launch, replay
 from player_trace import require, rows
 
 ROUTE = REPO / "tests/ThresholdTraversal.txt"
-MODES = ("native", "mixed")
+MODES = ("native", "source")
 CHECKPOINT = 410  # Looking at the calibration cube after the portal, before Use.
 SLOT = "test-threshold"
 CUBE = slice(31, 37)  # obj2 position and velocity in the Test 00 harness trace.
@@ -87,7 +87,7 @@ def run(args):
                         ignore=shutil.ignore_patterns("Saves", ".cache"))
         args.project = work / "project" / args.project.name
         direct = {mode: replay(mode, work, args, 0) for mode in MODES}
-        compare_trial(evidence, 0, direct["native"], direct["mixed"])
+        compare_trial(evidence, 0, direct["native"], direct["source"])
         subprocess.run([sys.executable, ROUTE.with_suffix(".py"),
                         *(evidence / mode / "run.log" for mode in MODES)], check=True)
         reference = direct["native"]["samples"]
@@ -124,7 +124,7 @@ def run(args):
             require(len(files) == 1, f"{mode} expected a fresh slot")
             slots[mode] = files[0].relative_to(folder)
             report["writes"][mode] = {"sha256": digest(files[0]), "waitFrames": waits}
-        require(slots["native"] == slots["mixed"], "different project storage identities")
+        require(slots["native"] == slots["source"], "different project storage identities")
 
         def restart(source, target, control=False):
             label = ("idle-" + source) if control else (source + "-to-" + target)
@@ -175,8 +175,8 @@ def run(args):
 
         for mode in MODES:
             restart(mode, mode)
-        restart("native", "mixed")
-        restart("mixed", "native")
+        restart("native", "source")
+        restart("source", "native")
         for mode in MODES:
             if report["loads"][mode + "-to-" + mode]["passed"]:
                 restart(mode, mode, control=True)

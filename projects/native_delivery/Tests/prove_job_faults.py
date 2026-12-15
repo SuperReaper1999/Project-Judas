@@ -1,4 +1,4 @@
-"""Exercise callback fault isolation through real mixed and native exports."""
+"""Exercise callback fault isolation through real source and native exports."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from compiled_matrix import HERE, REPO, digest
-from player_trace import require, run_trace
+from player_trace import stage_player, require, run_trace
 from prove_authored import make_fixture
 
 
@@ -94,7 +94,7 @@ def compare(build, launcher, scratch, evidence):
     with TemporaryDirectory(dir=scratch, prefix='job-faults-') as tmp:
         work = Path(tmp)
         project = fixture(work / 'Jobs')
-        for mode in ('native', 'mixed'):
+        for mode in ('native', 'source'):
             stage = work / mode
             stage.mkdir()
             start = stage / 'PlayVulkan.sh'
@@ -103,11 +103,7 @@ def compare(build, launcher, scratch, evidence):
             out = evidence / mode
             out.mkdir()
             with (out / 'build.log').open('w') as log:
-                subprocess.run([build / 'judas_export', '--' + mode, project, package], cwd=REPO, check=True,
-                               stdout=log, stderr=subprocess.STDOUT, timeout=600)
-                if mode == 'native':
-                    subprocess.run([sys.executable, HERE / 'audit_link.py', '--desktop', build, package / 'judas'],
-                                   check=True, timeout=120, stdout=log, stderr=subprocess.STDOUT)
+                stage_player(build, mode, project, package, log)
             hashes = dict(launcher=digest(start), player=digest(package / 'judas'),
                           source=digest(package / 'Assets/player.js'))
             require(hashes['launcher'] == digest(launcher), 'launcher changed during staging')

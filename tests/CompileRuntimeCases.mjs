@@ -19,20 +19,27 @@ fs.writeFileSync(process.argv[2],source+
     names.map(group=>'        {'+group.map(name=>JSON.stringify(name)).join(',')+'}').join(',\n')+
     '\n    };\n}\n');
 
-// These cases have distinct, exact answers on the migration VM and in
-// ECMAScript. Never derive either expectation from a live runtime.
-const contracts=JSON.parse(fs.readFileSync(new URL('compiled_language/migration_expectations.json',import.meta.url)));
-const pairs=[];
-for (const [key,values] of Object.entries(contracts)) {
-    const [stem,name]=key.split('.');
-    const i=modules.findIndex(m=>path.basename(m.path)===stem+'.js');
-    if (i<0||!names[i].includes(name)||key!==stem+'.'+name)
-        throw Error('missing independent migration example '+key);
-    const literal=value=>JSON.stringify(JSON.stringify(value));
-    pairs.push('    if (file=='+JSON.stringify(modules[i].path)+' && name=='+JSON.stringify(name)+
-        ') return {'+literal(values.native)+','+literal(values.mixed)+'};');
-}
+// Preserve the exact JSON text. Re-parsing changes integer precision,
+// property ordering, escapes and other observable serialization details.
+const fixture=file=>JSON.parse(fs.readFileSync(new URL('compiled_language/'+file,import.meta.url)));
+const observations=new Map(Object.entries(fixture('observations.json')));
+const contracts=new Map(Object.entries(fixture('migration_expectations.json')));
+const count=contracts.size;
+const expected=modules.map(({path:file},i)=>names[i].map(name=>{
+    const stem=path.basename(file,'.js');
+    if (stem==='CompiledSurface') return JSON.stringify(fixture('standard_library.json'));
+    const key=stem+'.'+name, answer=observations.get(key);
+    if (!observations.delete(key)||typeof answer!=='string') throw Error('missing observation '+key);
+    JSON.parse(answer);
+    if (!contracts.has(key)) return answer;
+    const pair=contracts.get(key);
+    contracts.delete(key);
+    if (answer!==JSON.stringify(pair.mixed)) throw Error('invalid historical contract '+key);
+    return JSON.stringify(pair.native);
+}));
+if (observations.size||contracts.size)
+    throw Error('unused observations '+[...observations.keys(),...contracts.keys()].join(', '));
 fs.appendFileSync(process.argv[2],
-    '\nstd::vector<std::string> migrationContract(const std::string &file,const std::string &name) {\n'+
-    pairs.join('\n')+'\n    return {};\n}\n');
-fs.appendFileSync(process.argv[2],'size_t migrationContractCount() { return '+pairs.length+'; }\n');
+    '\nstd::vector<std::vector<std::string>> compiledExpectations() {\n    return {\n'+
+    expected.map(group=>'        {'+group.map(value=>JSON.stringify(value)).join(',')+'}').join(',\n')+
+    '\n    };\n}\nsize_t migrationContractCount() { return '+count+'; }\n');

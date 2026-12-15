@@ -6,6 +6,11 @@ libraries**, then qualify and run the output there. This optional workflow does
 not replace host libraries, change engine versions/channels, publish a release,
 or add container dependencies to ordinary native builds.
 
+Before starting the isolated build, run `npm ci --ignore-scripts --prefix tools/verification`
+in the checkout. The builder reads this pinned parser from the read-only source
+mount and invokes Node inside the Ubuntu environment. Linux SDK users need Node
+and a C++ compiler for authoring. A standalone game embeds its compiled scripts.
+
 ## Why the Ubuntu 26.04 SDK needs glibc 2.43
 
 The host's `libm.so.6` exports new default versions of `sqrtf`, `atan2f`, `asinf`,
@@ -74,7 +79,7 @@ bwrap --bind "$rootfs" / --dev /dev --proc /proc \
   --ro-bind /etc/resolv.conf /etc/resolv.conf --unshare-user --uid 0 --gid 0 \
   /bin/sh -ec 'apt-get -o APT::Sandbox::User=root update; \
   DEBIAN_FRONTEND=noninteractive apt-get -o APT::Sandbox::User=root install -y --no-install-recommends \
-  build-essential cmake ninja-build python3 git ca-certificates libsdl2-dev libglm-dev libgl1-mesa-dri xvfb xauth'
+  build-essential cmake ninja-build python3 nodejs git ca-certificates libsdl2-dev libglm-dev libgl1-mesa-dri xvfb xauth'
 python3 tools/build_linux_baseline.py --rootfs "$rootfs" --build build/linux-ubuntu24-Experimental --jobs 2
 ```
 

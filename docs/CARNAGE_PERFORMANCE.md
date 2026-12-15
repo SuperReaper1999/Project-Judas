@@ -1744,7 +1744,7 @@ SHA-256 inputs for the local build above
 
 Clean Experimental `cfea88fe` repeated the four checkpoints above with
 Carnage `d8c552a0`. Both migration players and the separate
-[Linux test SDK](judasjs/compiled-projects.md#full-linux-test-sdk) used source
+[Linux test SDK](judasjs/compiled-projects.md#full-linux-sdk) used source
 fingerprint `5f22f21c1f320e4febc556fa055d5ebda104c08122746b23976e84256076d33b`.
 The project, workshop, launcher, timed inputs, hardware, rendering and
 measurement window were unchanged.

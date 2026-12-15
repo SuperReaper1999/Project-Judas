@@ -1,20 +1,37 @@
 #pragma once
-#include "NativeI32.h"
+#include <optional>
 #include <array>
 #include <cmath>
 #include <type_traits>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
+#include <cstddef>
 #include <cstring>
-#include <new>
+#include <initializer_list>
 #include <string_view>
 #include <vector>
 
 namespace JudasNativeI32 {
-// Integer kernels reject overflow. Bail before a value
-// outside int32 could wrap or reach an unchecked index. The JS wrapper
-// retries against the original arrays if a guard fails.
+// Checked standalone numeric kernels stage their outputs until all reads,
+// writes and the return value are valid. The project compiler uses its own
+// Value ABI. This narrow data ABI also exercises the numeric emitter in tests.
+struct Buffer {
+    enum class Kind { Int32, Float64, Other };
+    Kind kind;
+    void *base;
+    size_t capacity, offset, bytes;
+    template<class T>
+    static Buffer slice(T *data, size_t count, size_t start, size_t size) {
+        constexpr auto type = std::is_same_v<T,int32_t> ? Kind::Int32 :
+                              std::is_same_v<T,double> ? Kind::Float64 : Kind::Other;
+        if (count > SIZE_MAX/sizeof(T) || start > count || size > count-start)
+            return {Kind::Other,nullptr,0,0,0};
+        return {type,data,count*sizeof(T),start*sizeof(T),size*sizeof(T)};
+    }
+    template<class T, size_t N>
+    static Buffer all(T (&data)[N]) { return slice(data,N,0,N); }
+};
+using Arguments = std::initializer_list<Buffer>;
+using Result = std::optional<double>;
 struct Retry {};
 inline int32_t checked(double x) {
     if (!(x >= INT32_MIN && x <= INT32_MAX)) throw Retry{};
@@ -42,50 +59,34 @@ template<class T> struct View {
 };
 
 template<size_t N, class T=int32_t, class Kernel>
-JSValue run(JSContext* ctx, int argc, JSValueConst* argv, Kernel kernel) {
-    if (argc != int(N)+1) return JS_UNDEFINED;
+Result run(Arguments inputs, Kernel kernel) {
+    if (inputs.size() != N) return std::nullopt;
     try {
         constexpr bool fp=std::is_same_v<T,double>;
         constexpr size_t width=sizeof(T);
         std::array<View<T>,N> views;
-        std::array<void*,N> buffers{};
         for (size_t i=0;i<N;++i) {
-            const auto value=argv[i+1];
-            if (JS_GetTypedArrayType(value)!=(fp ? JS_TYPED_ARRAY_FLOAT64 : JS_TYPED_ARRAY_INT32)) return JS_UNDEFINED;
-            size_t offset=0, bytes=0, stride=0, capacity=0;
-            auto buffer=JS_GetTypedArrayBuffer(ctx,value,&offset,&bytes,&stride);
-            if (JS_IsException(buffer)) return JS_EXCEPTION;
-            const bool ordinary=JS_IsArrayBuffer(buffer) && JS_IsImmutableArrayBuffer(buffer)==0;
-            buffers[i]=JS_VALUE_GET_PTR(buffer);
-            auto* data=ordinary ? JS_GetArrayBuffer(ctx,&capacity,buffer) : nullptr;
-            JS_FreeValue(ctx,buffer);
-            if (!ordinary) return JS_UNDEFINED;
-            if (!data && JS_HasException(ctx)) return JS_EXCEPTION;
-            if (stride!=width || bytes%width || bytes>262144 || offset>capacity || bytes>capacity-offset)
-                return JS_UNDEFINED;
+            const auto &buffer=inputs.begin()[i];
+            if (buffer.kind!=(fp ? Buffer::Kind::Float64 : Buffer::Kind::Int32) ||
+                buffer.bytes%width || buffer.bytes>262144 || buffer.offset>buffer.capacity ||
+                buffer.bytes>buffer.capacity-buffer.offset || (!buffer.base && buffer.bytes))
+                return std::nullopt;
             for (size_t j=0;j<i;++j)
-                if (buffers[j]==buffers[i]) return JS_UNDEFINED;
-            // Arguments root their backing stores. Never call into user JS
-            // while borrowing the data, even when committing outputs.
-            auto& view=views[i];
-            view.values.resize(bytes/width);
-            if (bytes) {
-                if (!data) return JS_UNDEFINED;
-                view.data=data+offset;
-                std::memcpy(view.values.data(),view.data,bytes);
+                if (buffer.base && inputs.begin()[j].base==buffer.base) return std::nullopt;
+            auto &view=views[i];
+            view.values.resize(buffer.bytes/width);
+            if (buffer.bytes) {
+                view.data=static_cast<uint8_t*>(buffer.base)+buffer.offset;
+                std::memcpy(view.values.data(),view.data,buffer.bytes);
             }
         }
         const double value=kernel(views);
         const double result=fp ? finiteValue(value) : double(checked(value));
         for (auto& v:views)
             if (v.dirty) std::memcpy(v.data,v.values.data(),v.values.size()*width);
-        if (std::getenv("JUDAS_TRACE_NATIVE_JS"))
-            std::fprintf(stderr,"JudasJS native %s executed, result=%.17g\n",fp?"f64":"i32",result);
-        return fp ? JS_NewFloat64(ctx,result) : JS_NewInt32(ctx,int32_t(result));
+        return result;
     } catch (const Retry&) {
-        return JS_UNDEFINED;
-    } catch (const std::bad_alloc&) {
-        return JS_ThrowOutOfMemory(ctx);
+        return std::nullopt;
     }
 }
 }

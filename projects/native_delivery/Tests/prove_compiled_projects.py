@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 from compiled_matrix import REPO, HERE, digest
-from player_trace import require
+from player_trace import stage_player, require
 
 
 def check(args, name, proof, use_editor):
@@ -19,7 +19,7 @@ def check(args, name, proof, use_editor):
         # Keep asset imports and any unsaved editor edits out of the original.
         shutil.copytree(project.parent, work / "game", ignore=shutil.ignore_patterns("Saves", ".cache"))
         project = work / "game" / project.name
-        players = [work / mode for mode in ("native", "mixed")]
+        players = [work / mode for mode in ("native", "source")]
         for i, stage in enumerate(players):
             stage.mkdir()
             package = stage / "Impact"
@@ -31,15 +31,14 @@ def check(args, name, proof, use_editor):
                     env.update(JUDAS_EDITOR_AUTOTEST=str(evidence / "editor"),
                                JUDAS_EDITOR_AUTOTEST_EXPORT=str(package),
                                JUDAS_EDITOR_AUTOTEST_EXPORT_SAVED="1")
-                    cmd = [args.build / "judas_editor", project]
+                    subprocess.run([args.build / "judas_editor", project], env=env, check=True, timeout=1500,
+                                   cwd=work, stdout=log, stderr=subprocess.STDOUT)
                 else:
-                    flags = ["--mixed"] if i else []
-                    cmd = [args.build / "judas_export", *flags, project, package]
-                subprocess.run(cmd, env=env, check=True, timeout=1500, cwd=work, stdout=log, stderr=subprocess.STDOUT)
+                    stage_player(args.build, stage.name, project, package, log, env)
                 require((package / "judas").is_file(), "missing exported executable")
                 log.write("player sha256 " + digest(package / "judas") + "\n")
                 log.flush()
-                if i == 0:
+                if i == 0 and use_editor:
                     subprocess.run([sys.executable, HERE / "audit_link.py", "--desktop", args.build, package / "judas"],
                                    check=True, timeout=120, stdout=log, stderr=subprocess.STDOUT)
         subprocess.run([sys.executable, HERE / proof, evidence, *(stage / "PlayVulkan.sh" for stage in players)],
