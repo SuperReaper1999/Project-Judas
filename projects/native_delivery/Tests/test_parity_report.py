@@ -16,6 +16,12 @@ GAME = ("callback start undefined", "operation valid true",
         "operation velocity throw", "operation velocity object")
 
 
+def key_order():
+    return dict(index=1, family="propertyKeyOrder", sourceHash="c"*64, input=dict(marker=42),
+                native=json.dumps('[42,"TypeError",42,"TypeError",false]'),
+                reference=json.dumps('[42,"TypeError","TypeError",false]'))
+
+
 def forwarded_write():
     effects = '[9,5],[["get","length"],["define","length",["value"]],"size","size"]'
     return dict(index=2, family="proxyReceiver", sourceHash="e"*64, input=dict(first=9, length=2),
@@ -192,6 +198,24 @@ class ParityReport(unittest.TestCase):
         failed = dict(sample,separateContracts=[],failures=[dict(index=2,family="proxyReceiver")])
         self.assertEqual(paired_writes(failed), [])
 
+    def test_property_key_order_retains_both_exact_results(self):
+        pair = key_order()
+        sample = dict(suite="receivers", start=1, count=7, families=dict(propertyKeyOrder=1),
+                      failures=[], separateContracts=[pair], observations=[pair])
+        self.assertEqual(paired_writes(sample), [1])
+        for wrong in (dict(suite="descriptors"), dict(observations=[]), dict(separateContracts=[]),
+                      dict(failures=[dict(index=1, family="other")]),
+                      dict(observations=[dict(pair, sourceHash="d"*64)])):
+            with self.assertRaises(RuntimeError):
+                paired_writes({**sample, **wrong})
+        for change in (dict(input=dict(marker=True)), dict(input=dict(marker=-1)),
+                       dict(input=dict(marker=2**32)), dict(input=dict(marker=40)),
+                       dict(family="proxyReceiver"), dict(native=pair["reference"]),
+                       dict(reference=pair["native"])):
+            bad = {**pair, **change}
+            with self.assertRaises(RuntimeError):
+                paired_writes(dict(sample, separateContracts=[bad], observations=[bad]))
+
     def test_controls_and_distinct_programs_are_required(self):
         for suite,count in SUITES.items():
             record = dict(suite=suite, generator=digest(REPO / "tests/GeneratedPrograms.mjs"),
@@ -200,11 +224,20 @@ class ParityReport(unittest.TestCase):
                           negativeControl=dict(bytesBefore=30,bytesAfter=19),compileControl=-2,unsettledControl=-3)
             if suite == "descriptors":
                 record.update(families={"probe":count-1,"proxyReceiver":1},separateContracts=[forwarded_write()])
+            if suite == "receivers":
+                record.update(families={"probe":count-1,"propertyKeyOrder":1},separateContracts=[key_order()])
             (self.folder / (suite+".json")).write_text(json.dumps(record))
         report = language(self.folder)
         self.assertTrue(generated_ok(report))
-        self.assertEqual(report["separateContracts"], 1)
-        self.assertEqual(report["matched"],sum(SUITES.values())-1)
+        self.assertEqual(report["separateContracts"], 2)
+        self.assertEqual(report["matched"],sum(SUITES.values())-2)
+        receivers = self.folder / "receivers.json"
+        original = receivers.read_text()
+        removed = json.loads(original)
+        removed.update(families={"probe":removed["count"]}, separateContracts=[])
+        receivers.write_text(json.dumps(removed))
+        self.assertFalse(generated_ok(language(self.folder)))
+        receivers.write_text(original)
         path = self.folder / "async.json"
         base = json.loads(path.read_text())
         for changes in (dict(compileControl=None), dict(negativeControl={}), dict(unsettledControl=None),

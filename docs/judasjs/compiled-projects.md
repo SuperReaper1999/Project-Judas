@@ -1017,7 +1017,11 @@ hashes, failing indices and per-family counts. Core and async also run the
 deliberate mutation and invalid-program controls. Async additionally requires
 the comparison tool to reject two unsettled results. For a forwarded proxy
 write, both runtimes must produce the exact expected array, trap log and
-return or error. The report counts these separately from matching programs.
+return or error. The receiver suite also checks property-key conversion on
+a null receiver. Native converts the key before both methods throw. QuickJS
+skips conversion for `propertyIsEnumerable`. The report verifies the exact
+marker sequence for each runtime and counts these cases separately from
+matching programs.
 Standalone `--replay` still compares arbitrary source strictly.
 
 ```sh
@@ -1068,10 +1072,10 @@ python3 tools/workspace_storage.py run -- node scripts/compiled_differential.mjs
 ```
 
 For an optional third comparison, run the following with Node 24 or later.
-The verifier regenerates the trusted async and descriptor cases locally
+The verifier regenerates the trusted async, descriptor and receiver cases locally
 from the seed and checks their hashes. It compares all native results to
 V8, then checks the QuickJS observations including the expected proxy
-exception and the side effects that must precede it. It accepts
+exception, trap effects and receiver conversion order. It accepts
 complete generated reports only. It never executes source from a report.
 The same command also runs every local export named in
 [`migration_expectations.json`](../../tests/compiled_language/migration_expectations.json)
@@ -1081,9 +1085,10 @@ Use the same generator revision that produced the observations.
 
 ```sh
 node scripts/verify_async_observations.mjs "$evidence/async.json"
-# Alternatively, check both full suites from the campaign.
+# Alternatively, check all three full suites from the campaign.
 node scripts/verify_async_observations.mjs "$evidence/language/async.json" \
-  "$evidence/language/descriptors.json"
+  "$evidence/language/descriptors.json" \
+  "$evidence/language/receivers.json"
 ```
 
 The typed array suite rotates through all twelve element formats. Each
@@ -1218,7 +1223,11 @@ The narrower `4a190ffa` rerun includes the bound-function prototype case.
 Of 308 examples before and after scene reload, 303 matched and five
 met separate expectations. Node 24 agreed with native on all five and
 on a fresh 128 async and 192 descriptor programs (seed 14122026).
-The archived report above still describes the earlier full run.
+A subsequent language-only run (seed 15122026) matched 3,816 of 3,860
+generated programs. All 24 proxy and 20 property-key cases met both
+expectations. Node 24 agreed with native on all 580 async, descriptor and
+receiver programs and the six pinned examples. The archived player report
+above still describes the earlier full run.
 
 Use a Linux desktop with Vulkan and OpenGL. Use the mixed Release migration
 build (`JUDAS_NATIVE_DESKTOP=OFF`, `JUDAS_NATIVE_OBJECTS=ON`,
@@ -1279,7 +1288,8 @@ the other runtime, so a shared omission fails. A one-sided boolean result
 can be a useful test lead. Some operations throw on failure or always
 return a constant on success. Neither a return nor a matching image covers every argument,
 failure mode, game, platform or frame budget. The separate contracts cover
-three asynchronous cleanup cases, a proxy write and a bound function's prototype.
+three asynchronous cleanup cases, a proxy write, a bound function's
+prototype and property-key conversion on a null receiver.
 
 ### Compare another game
 

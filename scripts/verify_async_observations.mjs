@@ -1,4 +1,4 @@
-// Independently replay generated async and descriptor programs in Node.
+// Independently replay generated async, descriptor and receiver programs in Node.
 // Never import source from the report or from a user-supplied replay file.
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -7,7 +7,7 @@ import {program} from '../tests/GeneratedPrograms.mjs';
 
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const generator=digest(readFileSync(new URL('../tests/GeneratedPrograms.mjs',import.meta.url)));
-if (process.argv.length<3) throw Error('Pass async or descriptor reports created with --observations');
+if (process.argv.length<3) throw Error('Pass async, descriptor or receiver reports created with --observations');
 if (typeof Promise.withResolvers!=='function'||typeof SuppressedError!=='function')
     throw Error('Use Node 24 or later with explicit resource management support');
 
@@ -15,7 +15,7 @@ let count=0,separate=0;
 const unique=new Set();
 for (const file of process.argv.slice(2)) {
     const report=JSON.parse(readFileSync(file,'utf8'));
-    assert.ok(['async','descriptors'].includes(report.suite));
+    assert.ok(['async','descriptors','receivers'].includes(report.suite));
     assert.deepStrictEqual(report.failures,[],'failed differential comparisons');
     assert.equal(report.generator,generator,'generator changed since capture');
     assert.ok(Number.isInteger(report.seed)&&report.seed>=0&&report.seed<=0xffffffff);
@@ -29,7 +29,7 @@ for (const file of process.argv.slice(2)) {
         const index=report.start+offset;
         const label=file+' index '+index;
         assert.equal(row.index,index,label);
-        const {source,forwarded}=program(report.seed,index,report.suite);
+        const {source,forwarded,propertyKeyOrder}=program(report.seed,index,report.suite);
         assert.equal(row.sourceHash,digest(source),label+' input changed');
         const module=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64')+'#'+count);
         const output=module.run();
@@ -45,6 +45,14 @@ for (const file of process.argv.slice(2)) {
             result[0]='TypeError';
             assert.equal(JSON.parse(row.reference),JSON.stringify(result),label+' unexpected VM result');
             assert.deepStrictEqual(pair,{...row,family:'proxyReceiver',input:forwarded},label+' missing paired evidence');
+            ++separate;
+        } else if (propertyKeyOrder) {
+            // Both methods throw. QuickJS skips key conversion for propertyIsEnumerable.
+            const {marker}=propertyKeyOrder;
+            assert.equal(output,JSON.stringify([marker,'TypeError',marker,'TypeError',false]),label);
+            assert.equal(JSON.parse(row.reference),JSON.stringify([marker,'TypeError','TypeError',false]),label);
+            assert.deepStrictEqual(pairs[pinned++],{...row,family:'propertyKeyOrder',input:propertyKeyOrder},
+                                   label+' missing paired evidence');
             ++separate;
         } else assert.deepStrictEqual(JSON.parse(row.reference),expected,label+' QuickJS differs from V8');
         unique.add(row.sourceHash);

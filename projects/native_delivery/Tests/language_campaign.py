@@ -22,33 +22,53 @@ def emitter_hash():
     return sha.hexdigest()
 
 
+PAIRED_FAMILIES = {"descriptors": "proxyReceiver", "receivers": "propertyKeyOrder"}
+
+
+def paired_outcomes(family, item):
+    """Expected native and migration VM results, each a JSON-encoded JS string."""
+    def encode(values):
+        return json.dumps(json.dumps(values, separators=(",", ":")))
+
+    if family == "propertyKeyOrder":
+        marker = item.get("marker")
+        require(len(item) == 1 and type(marker) is int and 0 <= marker <= 0xffffffff,
+                "invalid property key marker")
+        return (encode([marker, "TypeError", marker, "TypeError", False]),
+                encode([marker, "TypeError", "TypeError", False]))
+    first, length = item.get("first"), item.get("length")
+    require(family == "proxyReceiver" and len(item) == 2 and type(first) is int and
+            0 <= first <= 0xffffffff and type(length) is int and 0 <= length <= 4,
+            "invalid forwarded descriptor inputs")
+    items = [first, 5, 6, "@undefined"][:length]
+    events = [["get", "length"], ["define", "length", ["value"]], "size", "size"]
+    return encode([True, items, events]), encode(["TypeError", items, events])
+
+
 def paired_writes(data):
-    """Retain the exact, intentionally different VM result as a separate count."""
+    """Retain each exact, intentionally different VM result as a separate count."""
     rows = data.get("separateContracts", [])
-    count = data["families"].get("proxyReceiver", 0)
-    failed = {r["index"] for r in data["failures"] if r.get("family") == "proxyReceiver"}
-    require(len(rows)+len(failed) == count and (not count or data["suite"] == "descriptors"),
+    family = PAIRED_FAMILIES.get(data["suite"])
+    count = data["families"].get(family, 0)
+    failed = {r["index"] for r in data["failures"]}
+    failures = sum(1 for r in data["failures"] if family and r.get("family") == family)
+    require(len(rows) + failures == count and
+            all(name == family or name not in data["families"] for name in PAIRED_FAMILIES.values()),
             "missing or unexpected separate contracts")
     indices = []
     for row in rows:
-        item = row["input"]
-        first, length = item["first"], item["length"]
-        require(type(first) is int and 0 <= first <= 0xffffffff and type(length) is int and 0 <= length <= 4,
-                "invalid forwarded descriptor inputs")
-        items = [first,5,6,"@undefined"][:length]
-        events = [["get","length"],["define","length",["value"]],"size","size"]
-        def expected(status):
-            return json.dumps(json.dumps([status,items,events],separators=(",",":")))
-        require(row["family"] == "proxyReceiver" and row["native"] == expected(True) and
-                row["reference"] == expected("TypeError") and re.fullmatch("[a-f0-9]{64}",row["sourceHash"]),
-                "unexpected forwarded descriptor observation")
+        require(row["family"] == family and re.fullmatch("[a-f0-9]{64}", row["sourceHash"]) and
+                (row["native"], row["reference"]) == paired_outcomes(family, row["input"]),
+                f"unexpected {family} observation")
         index = row["index"]
-        require(index not in failed and data["start"] <= index < data["start"]+data["count"] and
-                (not indices or indices[-1]<index),
-                "out-of-order or duplicate descriptor result")
+        require(type(index) is int and index not in failed and
+                data["start"] <= index < data["start"] + data["count"] and
+                (not indices or indices[-1] < index), "out-of-order or duplicate paired result")
         if "observations" in data:
-            observed = data["observations"][index-data["start"]]
-            require(all(row[k] == observed[k] for k in ("index","reference","native","sourceHash")),
+            offset = index - data["start"]
+            require(offset < len(data["observations"]) and
+                    all(row[k] == data["observations"][offset].get(k)
+                        for k in ("index", "reference", "native", "sourceHash")),
                     "inconsistent paired raw observations")
         indices.append(index)
     return indices
@@ -70,8 +90,8 @@ def language(folder):
                               ("check", "seed", "start", "count", "unique", "families", "exceptions")}
         records[path.stem]["mismatches"] = [case["index"] for case in data["failures"]]
         records[path.stem]["separateContracts"] = paired_writes(data)
-        if path.stem == "descriptors" and not records[path.stem]["separateContracts"]:
-            missing_controls.append("descriptors")
+        if path.stem in PAIRED_FAMILIES and not records[path.stem]["separateContracts"]:
+            missing_controls.append(path.stem)
         if path.stem in ("async", "core"):
             control = data.get("negativeControl", {})
             if not (0 < control.get("bytesAfter",0) < control.get("bytesBefore",0)
@@ -107,7 +127,7 @@ def main():
                    "--suite", name, "--count", str(count), "--batch", str(batch), "--report", folder / (name+".json")]
         if name in ("core", "async"):
             command.append("--self-test")
-        if name in ("async", "descriptors"):
+        if name == "async" or name in PAIRED_FAMILIES:
             command.append("--observations")
         with (folder / (name+".log")).open("w") as out:
             if subprocess.run(command, cwd=REPO, stdout=out, stderr=subprocess.STDOUT).returncode:
