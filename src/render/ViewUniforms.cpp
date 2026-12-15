@@ -264,7 +264,7 @@ bool ViewUniforms::Shutdown(std::string *error) {
 const ViewUniformData &ViewUniforms::Data() const { return storage->values; }
 ViewUniformStats ViewUniforms::Stats() const { return storage->stats; }
 
-std::string MakeViewBlockSource(std::string_view canonical, std::string &error, bool viewTexture) {
+std::string MakeViewBlockSource(std::string_view canonical, std::string &error, bool legacySwiftShader) {
     error.clear();
     constexpr std::string_view cameraMatrices = "uniform mat4 uView;\nuniform mat4 uProjection;\n";
     constexpr std::string_view shadows = "uniform mat4 uLightSpaceMatrix[54];\n";
@@ -279,14 +279,32 @@ std::string MakeViewBlockSource(std::string_view canonical, std::string &error, 
                 "declarations.";
         return {};
     }
-    const auto *declarations = viewTexture ? TextureSource : BlockSource;
+    const auto *declarations = legacySwiftShader ? TextureSource : BlockSource;
     std::string result(canonical);
-    if (vertex)
+    if (vertex) {
         result.replace(result.find(cameraMatrices), cameraMatrices.size(), declarations);
-    else {
+        if (legacySwiftShader) {
+            constexpr std::string_view entry = "void main()";
+            if (!ExactlyOnce(canonical, entry)) {
+                error = "Expected a single canonical mesh vertex entry point.";
+                return {};
+            }
+            result.replace(result.find(entry), entry.size(), "void judasMeshVertex()");
+            // SwiftShader 4 miscomputes depth across a clipped triangle when
+            // a vertex lies exactly on the eye plane. Give that clipped vertex
+            // a nonzero divisor while keeping it behind the near plane.
+            result += R"GLSL(
+void main() {
+    judasMeshVertex();
+    if (gl_Position.w == 0.0 && gl_Position.z < 0.0)
+        gl_Position.w = -gl_Position.z * 1e-8;
+}
+)GLSL";
+        }
+    } else {
         result.replace(result.find(camera), camera.size(), "uniform vec3 uEmission;\n");
         result.replace(result.find(shadows), shadows.size(), declarations);
-        if (viewTexture) {
+        if (legacySwiftShader) {
             // Only replace the shadow array subscript. Further matrix indexing stays intact.
             constexpr std::string_view access = "uLightSpaceMatrix[";
             for (auto pos = result.find(access); pos != std::string::npos; pos = result.find(access, pos)) {

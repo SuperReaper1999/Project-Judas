@@ -60,5 +60,5 @@ class ViewUniforms {
 // The caller selects the known mesh VS/FS before invoking it. Canonical shader
 // storage/profile preparation remains untouched; unknown layouts fail explicitly.
 std::string MakeViewBlockSource(std::string_view canonical, std::string &error,
-                               bool viewTexture = false);
+                               bool legacySwiftShader = false);
 } // namespace JudasRender

@@ -97,6 +97,13 @@ void PureControls() {
           "unrelated shader declarations are rejected instead of broadly rewritten");
     const auto texVertex = JudasRender::MakeViewBlockSource(vertex, error, true);
     const auto texFragment = JudasRender::MakeViewBlockSource(fragment, error, true);
+    Check(preparedVertex.find("judasMeshVertex") == std::string::npos &&
+              texVertex.find("void judasMeshVertex()") != std::string::npos &&
+              texVertex.find("judasMeshVertex();") < texVertex.find("gl_Position.w == 0.0") &&
+              texVertex.find("gl_Position.w == 0.0 && gl_Position.z < 0.0") != std::string::npos,
+          "only the legacy driver guards vertices exactly on the eye plane behind the near clip");
+    Check(JudasRender::MakeViewBlockSource(vertex + "\nvoid main(){}", error, true).empty() &&
+              !error.empty(), "ambiguous mesh entry points cannot bypass the clip guard");
     Check(shaders::PrepareSource(texVertex, shaders::Profile::ES300, es, error) &&
               es.find("judasViewMatrix(4)") != std::string::npos &&
               shaders::PrepareSource(texFragment, shaders::Profile::ES300, es, error) &&

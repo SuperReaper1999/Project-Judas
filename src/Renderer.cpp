@@ -196,13 +196,13 @@ bool Renderer::CompileShader(GLenum type, const char* source, GLuint& result) co
     if(source==kVertexShaderSource || source==kFragmentShaderSource) {
         // The Android emulator's direct SwiftShader 4 driver charges std140
         // members against default uniform limits. ANGLE and hardware use the UBO.
-        bool viewTexture = false;
+        bool legacySwiftShader = false;
 #ifdef __ANDROID__
-        viewTexture = m_capabilities.versionString.find("OpenGL ES 3.0 SwiftShader 4.") != std::string::npos;
-        if (viewTexture && source == kVertexShaderSource)
+        legacySwiftShader = m_capabilities.versionString.find("OpenGL ES 3.0 SwiftShader 4.") != std::string::npos;
+        if (legacySwiftShader && source == kVertexShaderSource)
             std::fprintf(stderr, "[Graphics] SwiftShader 4 mesh view uses RGBA32F texels.\n");
 #endif
-        auto transformed=JudasRender::MakeViewBlockSource(source,error,viewTexture);
+        auto transformed=JudasRender::MakeViewBlockSource(source,error,legacySwiftShader);
         if(transformed.empty()){std::fprintf(stderr,"View shader: %s\n",error.c_str());return false;}
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
         if(source==kFragmentShaderSource&&m_capabilities.modernTier&&m_capabilities.textureViews&&m_capabilities.limits.fragmentTextureUnits>16)

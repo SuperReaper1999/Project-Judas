@@ -137,7 +137,10 @@ SwiftShader 4 driver counts view-block members against the regular uniform
 limit and rejects the mesh shader. On this driver Judas passes the same
 camera and 54 shadow matrices as 225 RGBA32F texels on mesh texture unit 3.
 Look for `SwiftShader 4 mesh view uses RGBA32F texels` in the player log.
-Hardware and ANGLE retain the standard uniform block. A translated ARM64
+The same driver puts the road in front of nearby objects when a long
+triangle has a vertex exactly on the camera plane. Its mesh vertex shader
+keeps those vertices behind the near plane with a nonzero clip divisor.
+Hardware and ANGLE retain the standard uniform block and projection. A translated ARM64
 run on an x86_64 AVD still requires a separate hardware check.
 
 For native logs, use `adb logcat -s Judas.Native SDL`. The bounded native stdout/
