@@ -57,7 +57,40 @@ int main(int argc, char** argv) {
       AssetId id;AssetType type;std::string provenance;
       check(AssetDatabase::ReadMeta((temp/"game/Assets/mesh.obj.judasmeta").string(),id,type,provenance,error)&&id==child.render->meshAsset&&provenance=="Assets/mesh.obj","normal stable ID and relative provenance");
       std::ofstream(temp/"game/stale.txt")<<"old export";
+#ifdef JUDAS_VULKAN
+      // An SDK installed system-wide can have 0555 directories, including
+      // nested licence folders. Only the destination should be writable.
+      const auto sdk = temp / "read-only SDK";
+      for (const auto* path : {"assets/fonts/DejaVuSans.ttf", "assets/fonts/DejaVuSans-LICENSE.txt",
+                               "third_party/RUNTIME_NOTICES.txt", "LICENSE"}) {
+          fs::create_directories((sdk / path).parent_path());
+          fs::copy_file(path, sdk / path);
+      }
+      const auto notices = sdk / "third_party/vulkan";
+      fs::create_directories(notices / "licences");
+      std::ofstream(notices / "PROVENANCE.json") << "{}\n";
+      std::ofstream(notices / "licences/compiler.txt") << "compiler-notice\n";
+      const auto readOnly = fs::perms::owner_read | fs::perms::owner_exec |
+                            fs::perms::group_read | fs::perms::group_exec |
+                            fs::perms::others_read | fs::perms::others_exec;
+      fs::permissions(notices / "licences", readOnly);
+      fs::permissions(notices, readOnly);
+      options.engineDataRoot = sdk.string();
+#endif
       check(ExportProject(project,options,result,error)&&!fs::exists(temp/"game/stale.txt"),"re-export replaces stale package files");
+#ifdef JUDAS_VULKAN
+      const auto copied = temp / "game/engine/third_party/vulkan";
+      std::string provenanceText, licence;
+      std::getline(std::ifstream(copied / "PROVENANCE.json"), provenanceText);
+      std::getline(std::ifstream(copied / "licences/compiler.txt"), licence);
+      check(provenanceText == "{}" && licence == "compiler-notice" &&
+            fs::status(notices).permissions() == readOnly &&
+            fs::status(notices / "licences").permissions() == readOnly,
+            "read-only SDK retains its modes and ships nested Vulkan notices");
+      fs::permissions(notices, fs::perms::owner_write, fs::perm_options::add);
+      fs::permissions(notices / "licences", fs::perms::owner_write, fs::perm_options::add);
+      options.engineDataRoot.clear();
+#endif
       fs::remove(assets/"texture.png");
       check(!ExportProject(project,options,result,error)&&!error.empty()&&fs::exists(temp/"game/Assets/texture.png"),"missing asset fails without damaging last complete export");
       fs::copy_file("tests/fixtures/engine-assets/textures/beacon.png", assets/"texture.png");
