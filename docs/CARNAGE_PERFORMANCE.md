@@ -1815,3 +1815,35 @@ The fourth run missed budget later at frame 422. The surrounding five
 intervals were 11.366, 10.575, 18.475, 6.219 and 7.665 ms. The first burst
 cleared 16.67 ms in every run. This measurement covers the migration
 toolchain's compiled player, separate from the installed SDK above.
+
+### Matched native SDK comparison
+
+Six alternating pairs repeated the timed drive with the two clean, read-only
+Linux test SDKs. Both used GNU 15.2 Release and the settings and inputs
+[recorded above](#clean-desktop-and-installed-sdk-repeat). Each launch had
+an empty application cache. The OS file cache was left alone. Only `judas`
+and `BUILD_PROVENANCE.json` differed among the 234 exported files.
+
+The control was the SDK player from `cfea88fe`. The candidate was
+`3ef4a704`, source fingerprint
+`dd7a8ecdaf275911d885c30176c74065fc9d5e0f1aa6d3c3f0e4f2c01765cc60`,
+player SHA-256 `5938a83fbea17faf48d61256435f44cfd1349e9247c4ebc7f243965e98806855`.
+All twelve runs agreed on 450 telemetry samples, 29 messages, the fifteen
+releases and every frame's step and render counts. There was no backlog
+discard. The following intervals are in ms across 1,980 gameplay frames per
+build. The release column gives the median of six frame 210 intervals.
+
+| Build | Release | p50 | p95 | p99 | Max | Over 16.67 | Over 8.33 | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `cfea88fe` | 22.895 | 10.930 | 11.832 | 12.459 | 24.582 | 6 | 1,965 | 1,255,204 |
+| `3ef4a704` | 11.857 | 10.925 | 11.809 | 12.292 | 14.581 | 0 | 1,975 | 1,260,576 |
+
+All six control misses were the first burst. The worst crossed three frames
+at 10.827, 24.582 and 5.417 ms. The candidate burst ranged from 11.750 to
+13.124 ms. Its slowest frame was 422. Garage load medians were 3.023 and
+3.043 seconds, with overlapping ranges. The improvement is specific to the
+first burst. Typical frame time barely moved.
+
+The relocated candidate also matched all eight captures. It read its own
+frame 337 save and both clean `139db805` saves in fresh processes, matching
+all 113 subsequent samples and the two remaining images in each case.
