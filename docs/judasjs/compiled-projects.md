@@ -1200,3 +1200,43 @@ the configured depth, and rejects dropped or truncated data.
 Align the same fixed step IDs and events before comparing scope durations.
 The main-thread `JavaScript fixedUpdate` scope includes work called through
 engine bindings on both paths. Nested scopes overlap their parents.
+
+### Threshold checkpoint and save exchange
+
+Use a matching mixed Linux Release build, the reconstructed Threshold
+project and fresh evidence and scratch directories outside that project.
+The [checkpoint check](../../projects/native_delivery/Tests/prove_threshold.py)
+uses a temporary project copy and disposable exported players. Run it under
+the workspace storage guard.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -Bu "$tests/prove_threshold.py" \
+  "$b" "$project" "$scratch" "$evidence/threshold-checkpoint"
+```
+
+The check runs the [960-frame traversal](../../tests/ThresholdTraversal.txt)
+before writing a new slot with each player at frame 410. It starts a fresh
+process per load, first for each player's own slot, then for each exchange.
+It checks the copied bytes before and after use. Read `summary.json` for
+each outcome. A successful load boundary can still precede a failed first
+callback. Successful continuations must match the uninterrupted player and
+object telemetry, chamber event and four overlapping screenshots. A separate
+run omits Use to check that the cube stays put.
+
+At `33c43e49` on Linux OpenGL, both exports of the unchanged reconstruction
+matched all 960 samples and six captures. They crossed the portal at 254 and
+reached Test 01 at 896. **All four restarts failed** after restoring the
+checkpoint pose. The first fixed update used unbound portal slots (entity 10)
+and missing indicator transforms (126 and 176). The scripts had no
+`restore()` callbacks. Modern [slot loading](saves.md#load-aware-lifecycle)
+installs saved state and skips new-game startup in both players.
+
+A separate diagnostic project rebound temporary references and applied saved
+yaw and pitch. All four combinations then carried the cube to the plate and
+reached Test 01, but CANTOR's subtitle differed in three captures. Persisting
+the current line, timer, queue and cue progress in that copy also matched
+all four captures and all 550 continuation samples. Each diagnostic version
+used its own fresh saves. Changed scripts changed the content fingerprint,
+and the original saves were rejected before world replacement. This leaves
+the original game's restore support, existing-slot migration, spoken audio
+timing and other checkpoints unqualified.
