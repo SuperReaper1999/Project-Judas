@@ -98,10 +98,8 @@ void PureControls() {
     const auto texVertex = JudasRender::MakeViewBlockSource(vertex, error, true);
     const auto texFragment = JudasRender::MakeViewBlockSource(fragment, error, true);
     Check(preparedVertex.find("judasMeshVertex") == std::string::npos &&
-              texVertex.find("void judasMeshVertex()") != std::string::npos &&
-              texVertex.find("judasMeshVertex();") < texVertex.find("gl_Position.w == 0.0") &&
-              texVertex.find("gl_Position.w == 0.0 && gl_Position.z < 0.0") != std::string::npos,
-          "only the legacy driver guards vertices exactly on the eye plane behind the near clip");
+              texVertex.find("void judasMeshVertex()") != std::string::npos,
+          "the projection guard is confined to legacy driver mesh vertices");
     Check(JudasRender::MakeViewBlockSource(vertex + "\nvoid main(){}", error, true).empty() &&
               !error.empty(), "ambiguous mesh entry points cannot bypass the clip guard");
     Check(shaders::PrepareSource(texVertex, shaders::Profile::ES300, es, error) &&
@@ -169,6 +167,61 @@ std::array<unsigned char, 4> Pixel(unsigned program) {
     return result;
 }
 
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+void CheckClipGuard() {
+    // Capture values before clipping. A framebuffer cannot show the affected
+    // vertices directly because both input and corrected vertices are outside.
+    std::string error;
+    const auto vertex = JudasRender::MakeViewBlockSource(R"GLSL(#version 330 core
+uniform mat4 uView;
+uniform mat4 uProjection;
+void main() {
+    const vec4 samples[4] = vec4[4](vec4(2, -3, -.2, 0), vec4(2, -3, -.0002, 0),
+                                   vec4(1, -1, .2, 1), vec4(1, -1, .2, 0));
+    gl_Position = samples[gl_VertexID];
+}
+)GLSL", error, true);
+    const auto program = Program(vertex, "#version 330 core\nout vec4 f; void main(){f=vec4(1);}");
+    if (!program) {
+        Check(false, "legacy clip control shader compiles");
+        return;
+    }
+    const char *varying = "gl_Position";
+    glTransformFeedbackVaryings(program, 1, &varying, GL_INTERLEAVED_ATTRIBS);
+    glLinkProgram(program);
+    GLint linked = 0;
+    glGetProgramiv(program, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        glDeleteProgram(program);
+        Check(false, "legacy clip control links with position feedback");
+        return;
+    }
+    std::array<glm::vec4, 4> clips{};
+    GLuint buffer = 0;
+    glGenBuffers(1, &buffer);
+    glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, buffer);
+    glBufferData(GL_TRANSFORM_FEEDBACK_BUFFER, sizeof(clips), nullptr, GL_STREAM_READ);
+    glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, buffer);
+    glUseProgram(program);
+    glEnable(GL_RASTERIZER_DISCARD);
+    glBeginTransformFeedback(GL_POINTS);
+    glDrawArrays(GL_POINTS, 0, 4);
+    glEndTransformFeedback();
+    glDisable(GL_RASTERIZER_DISCARD);
+    glGetBufferSubData(GL_TRANSFORM_FEEDBACK_BUFFER, 0, sizeof(clips), clips.data());
+    Check(clips[0].x == 2 && clips[0].y == -3 && std::abs(clips[0].w - .001f) < 1e-8f &&
+              std::abs(clips[0].z - clips[0].w + .2f) < 1e-7f && clips[0].z < -clips[0].w &&
+              clips[1].w > 0 && clips[1].w <= .0000251f && clips[1].z < -clips[1].w,
+          "clipped vertices keep stable depth and a bounded divisor even at a short near plane");
+    Check(clips[2] == glm::vec4(1, -1, .2f, 1) && clips[3] == glm::vec4(1, -1, .2f, 0),
+          "ordinary vertices and zero-w vertices beyond the far plane remain unchanged");
+    glUseProgram(0);
+    glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0);
+    glDeleteBuffers(1, &buffer);
+    glDeleteProgram(program);
+}
+#endif
+
 void NativeControls() {
     EngineHost host;
     std::string error;
@@ -203,6 +256,9 @@ void NativeControls() {
           "independent known-answer colour target is complete");
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    CheckClipGuard();
+#endif
     glViewport(0, 0, 8, 8);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);

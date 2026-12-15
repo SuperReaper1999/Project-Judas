@@ -292,12 +292,15 @@ std::string MakeViewBlockSource(std::string_view canonical, std::string &error, 
             result.replace(result.find(entry), entry.size(), "void judasMeshVertex()");
             // SwiftShader 4 miscomputes depth across a clipped triangle when
             // a vertex lies exactly on the eye plane. Give that clipped vertex
-            // a nonzero divisor while keeping it behind the near plane.
+            // a stable divisor while keeping it behind the near plane. A
+            // near-zero epsilon breaks interpolation of the clipped face.
+            // Shift z and w together to preserve z-w. Bound the shift to
+            // one millimetre and a fraction of the distance to the near clip.
             result += R"GLSL(
 void main() {
     judasMeshVertex();
     if (gl_Position.w == 0.0 && gl_Position.z < 0.0)
-        gl_Position.w = -gl_Position.z * 1e-8;
+        gl_Position.zw += vec2(min(-gl_Position.z * 0.125, 0.001));
 }
 )GLSL";
         }
