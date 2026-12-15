@@ -178,15 +178,52 @@ python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Te
 * Check other supported Linux installations and real project migrations
   before changing the default. The opt-in SDK has passed the separate Ubuntu
   runner above. A locally built kit can require a newer system C library.
-* Continue language comparisons and real-project checks. Qualify Android
-  and browser builds, save exchange and scene transitions before removing
-  QuickJS from shipping tools and moving comparison tests off it.
+* Continue language comparisons and real-project checks. Expand the Android
+  and browser device matrix and save coverage before removing QuickJS
+  from shipping tools and moving comparison tests off it.
 * The [Android ARM64 link check](../../tests/android_native_smoke/README.md)
   and [freestanding Wasm comparison](../../tests/native_wasm/README.md)
   are opt-in compiler tests. The [APK](../ANDROID.md) and
   [browser](../BROWSER_SUPPORT.md) exporters always compile the validated
   project and audit the player link map. The Linux reference build remains
   available for compatibility checks.
+
+### Android and browser compatibility
+
+The three development exports at `4de15c43` used the same generated script
+registry per game across WebAssembly, Android ARM64 and Android x86-64.
+All nine player link maps identified the compiled registry and native
+engine without QuickJS inputs. An unsupported `eval` stopped both exporters
+with a script path, line and column in a separate negative check.
+
+| Project | Automated checks |
+| --- | --- |
+| Delivery | Approach, dock, pause, retry and dock again. Android also covered touch, background return and an update over the earlier ARM64 build. |
+| Browser Player Lab | Move, save in third person, restart, restore the camera and exact position, then move again. |
+| Tilemap Workshop | Move from Trail to Village, save, restart in Trail, restore Village, move and return to Trail. |
+
+These checks ran in Firefox 157 and Chromium 156 on Linux and on an
+Android API 36 x86-64 emulator. Direct SwiftShader 4 used the x86-64 APK
+libraries. ARM64 ran through translation with host OpenGL. This leaves
+physical-device testing of this build, sustained frame times, thermal
+behaviour and broader browser and GPU coverage open.
+
+Browser Player Lab also loaded a save across a same-origin browser
+upgrade from `e22e0b6d` to `4de15c43`. Lab and Tilemap retained their
+save files across replacement Android installs. On the API 36 emulator,
+two early launches of the older Lab APK lost the window during an Android
+resource change before writing a save. The upgrade test passed after boot
+settled. Changing the display cutout during play also stopped the updated
+Lab activity at `4de15c43`.
+
+Separate migration checks transferred a Browser Player Lab save from the
+published Linux 2.1 QuickJS player to native Linux, Android x86-64 and
+both browsers at `e22e0b6d`. At `5d553468`, a Village save went from
+translated Android ARM64 through Chromium and Firefox and back to
+Android. Each receiving player loaded the file, moved and saved again.
+The harness copied the files between isolated stores. To test other
+projects at compile time, use the
+[cross-platform object check](#cross-platform-script-objects).
 
 ## Experimental multicore scripting
 
@@ -1130,6 +1167,33 @@ python3 tools/workspace_storage.py run -- node scripts/compiled_project_check.mj
 Append other project paths for a separate report. This generates and checks
 each complete C++ translation unit, including the engine library. The older
 `scripts/native_parity.mjs` measures the narrower typed profile independently.
+
+#### Cross-platform script objects
+
+For a quicker Android and browser compatibility sweep on Linux x86-64,
+point the same check at either installed toolchain or both. With SDK paths
+it compiles objects for the selected targets in place of the host syntax
+check. The NDK option covers both ARM64 and x86-64 at API 26.
+
+```sh
+python3 tools/workspace_storage.py run -- node scripts/compiled_project_check.mjs \
+  "$b/judas_export" "$b/cross-projects.json" --emsdk "$HOME/Programs/emsdk" \
+  --ndk "$ANDROID_HOME/ndk/28.2.13676358"
+```
+
+This checks the generated service and standard libraries, bundled projects
+and documentation examples. Each distinct generated source is compiled
+once per target at `-O0`. The checker verifies the object format and uses
+the SDK's `llvm-nm` to confirm that the object defines the expected entry
+point. It then removes the temporary object. Look up each `compiled`
+SHA-256 or library hash in
+`cross.objects` for the target digests, byte sizes and diagnostics.
+Appended projects stay in `extra` and do not change the bundled pass count
+or exit status. Check their diagnostics separately. A successful object
+check still needs a real export and gameplay test for link, packaging and
+runtime coverage.
+
+#### Desktop player comparisons
 
 On a Vulkan desktop, set `launcher` to a shell launcher that changes to its own
 directory and starts `./Impact/judas` with Vulkan. Use a writable, disposable
