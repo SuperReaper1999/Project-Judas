@@ -1079,6 +1079,24 @@ records. It uses disposable user directories and does not test older releases.
 
 ### Paired engine behaviour and language coverage
 
+The [Linux comparison report](parity-coverage.json) records the clean
+`e18c6f22` run. All 32 focused checks and 26 bundled replays passed.
+The players agreed on 255,130 ordered gameplay dispatches each across
+70 routes. All 369 registered operations and 18 callbacks returned normally
+at least once. Of these, 80 operations and the `update` callback also threw
+in the tests. Both players exposed the 548 documented names.
+
+Of the 26 replay screenshots, 23 matched byte for byte. The differences
+in the two terrain workshops and the water workshop were confined to
+timing text. Live settings sessions varied in UI refresh counts across
+builds, but the paired players agreed within each run.
+
+The players matched on 303 of 307 exported examples across two scene loads
+and 3,836 of 3,860 generated programs. The other four examples and 24
+generated proxy cases met their separate expectations. An independent
+Node 24 run agreed with native results on all 320 generated async and
+descriptor programs and the four examples with distinct expectations.
+
 Use a Linux desktop with Vulkan and OpenGL. Use the mixed Release migration
 build (`JUDAS_NATIVE_DESKTOP=OFF`, `JUDAS_NATIVE_OBJECTS=ON`,
 `JUDAS_ENABLE_VALIDATION=ON`, empty `JUDAS_NATIVE_JS`). The mechanical damage
