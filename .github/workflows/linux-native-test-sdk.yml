@@ -13,9 +13,17 @@ on:
       - 'tools/package_sdk.py'
       - 'tools/stage_native_authoring.py'
       - 'scripts/compile_installed_game.py'
-      - 'scripts/native_play.mjs'
+      - 'scripts/native_*.mjs'
+      - 'cmake/JudasValidation.cmake'
+      - 'cmake/tests/CompiledRuntime.cmake'
+      - 'tools/validation/suites.json'
+      - 'tests/*Script*'
+      - 'tests/fixtures/bindings/**'
+      - 'tests/CompileBindingProbes.mjs'
+      - 'tests/BindingProbePair.h'
+      - 'projects/native_delivery/Tests/*native_suite.py'
       - 'scripts/qualify_sdk*.py'
-      - 'src/scripting/compiled/DesktopHost.cpp'
+      - 'src/scripting/**'
       - 'src/ProjectExporter.cpp'
       - 'projects/native_delivery/Tests/audit_desktop.py'
       - 'projects/native_delivery/Tests/prove_portable_authoring.py'
@@ -92,6 +100,66 @@ jobs:
             build/native-test-link.json
             build/linux-native-test-sdk/SDK_MANIFEST.json
           if-no-files-found: error
+          retention-days: 7
+
+  source-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      SDL_VIDEODRIVER: x11
+      SDL_AUDIODRIVER: dummy
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      CCACHE_DIR: /home/runner/.cache/ccache
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Prepare the source compiler and software display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++ ccache libsdl2-dev libglm-dev libvulkan-dev glslang-dev glslang-tools spirv-tools xvfb xauth libgl1-mesa-dri mesa-vulkan-drivers vulkan-validationlayers
+          icd=$(dpkg-query -L mesa-vulkan-drivers | grep '/lvp_icd[^/]*\.json$')
+          test -f "$icd"
+          {
+            echo "VK_DRIVER_FILES=$icd"
+            echo "XDG_CACHE_HOME=$RUNNER_TEMP/judas-cache"
+            echo "XDG_CONFIG_HOME=$RUNNER_TEMP/judas-config"
+            echo "XDG_DATA_HOME=$RUNNER_TEMP/judas-data"
+          } >> "$GITHUB_ENV"
+          npm ci --ignore-scripts --prefix tools/verification
+          python3 projects/native_delivery/Tests/test_native_suite.py
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/ccache
+            build/unicode
+          key: native-source-ubuntu-24.04-v1-${{ github.sha }}
+          restore-keys: native-source-ubuntu-24.04-v1-
+      - name: Run the full registered suite without QuickJS
+        run: |
+          python3 tools/workspace_storage.py run -- cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DJUDAS_BUILD_CHANNEL=Experimental \
+            -DJUDAS_NATIVE_DESKTOP=ON -DJUDAS_ENABLE_VALIDATION=ON \
+            -DJUDAS_VULKAN=ON -DJUDAS_EXPERIMENTAL_CHALLENGER=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          python3 tools/workspace_storage.py run -- xvfb-run -a -s '-screen 0 1920x1080x24 -nolisten tcp' \
+            python3 -u projects/native_delivery/Tests/qualify_native_suite.py build .cache/native-suite \
+              --batch-size 16 --jobs 2 --temporary-binaries
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-source-regression-${{ github.sha }}
+          path: |
+            .cache/native-suite/
+            .cache/prealpha/validation/*/RESULTS.json
+            .cache/prealpha/validation/*/*.log
+          include-hidden-files: true
+          if-no-files-found: warn
           retention-days: 7
 
   installed:

@@ -31,6 +31,7 @@ def graph(build, tools):
     check("default build", inspect("ninja", "-C", build, "-t", "commands", "all"))
     commands = inspect("ninja", "-C", build, "-t", "commands", "judas_desktop_tools")
     check("public desktop tools", commands)
+    require("JudasBindingProbes" not in commands, "Private binding probes reached a desktop tool")
     links = {}
     for line in commands.splitlines():
         if " -o judas" not in line:
@@ -46,26 +47,37 @@ def graph(build, tools):
     return links
 
 
+def audit_archive(build):
+    archive = build / "libjudas_native_engine.a"
+    members = inspect("ar", "t", archive)
+    check(archive, members)
+    require("JudasBindingProbes" not in members, "Private binding probes reached the engine archive")
+    for member in ("ScriptSystem.cpp.o", "Values.cpp.o", "BindingAdapter.cpp.o"):
+        require(members.splitlines().count(member) == 1, "Missing or duplicate " + member)
+    return archive
+
+
+def audit_binary(binary, host=True):
+    symbols = inspect("nm", "-C", binary)
+    check(binary.name + " symbols", symbols)
+    check(binary.name + " dynamic dependencies", inspect("readelf", "-d", binary))
+    if host:
+        require("EnableNativePlay()" in symbols and "JudasCompiled::projectModules()" in symbols,
+                "Missing desktop host symbols in " + binary.name)
+
+
 def audit(build, selected):
     tools = json.loads((REPO / "packaging/sdk-inventory.json").read_text())["tools"]
     require(set(selected) <= set(tools), "Unknown desktop tool")
     links = graph(build, tools)
     expected = json.loads((build / "judas-build-info-Release.json").read_text())
-    archive = build / "libjudas_native_engine.a"
-    members = inspect("ar", "t", archive)
-    check(archive, members)
-    for member in ("ScriptSystem.cpp.o", "Values.cpp.o", "BindingAdapter.cpp.o"):
-        require(members.splitlines().count(member) == 1, "Missing or duplicate " + member)
+    archive = audit_archive(build)
     proof = {"build": expected, "archive": digest(archive), "links": links, "binaries": {}}
     for name in selected or tools:
         binary = build / name
         info = json.loads(inspect(binary, "--build-info-json"))
         require(all(info.get(k) == v for k, v in expected.items()), "Stale build identity for " + name)
-        symbols = inspect("nm", "-C", binary)
-        check(name + " symbols", symbols)
-        check(name + " dynamic dependencies", inspect("readelf", "-d", binary))
-        require("EnableNativePlay()" in symbols and "JudasCompiled::projectModules()" in symbols,
-                "Missing desktop host symbols in " + name)
+        audit_binary(binary)
         proof["binaries"][name] = digest(binary)
     return proof
 

@@ -336,6 +336,13 @@ then compiles the staged package separately for the standalone player.
   staging when full. The editor removes its own staging on completion or
   cancellation. It never purges earlier modules automatically.
 
+Scripts in the same runtime can share ordinary properties on `globalThis`.
+For example, a cleanup callback can increment a counter that another
+instance reads on its next fixed update. Treat this as transient state.
+Use the documented save hooks for values that must survive a new world.
+Use imports from `judas` for engine services. The native player keeps the
+private dispatcher outside the script global object.
+
 ## Build a game
 
 Use **Export desktop game**. Choose the saved version or save edits first.
@@ -875,6 +882,36 @@ python3 projects/native_delivery/Tests/audit_desktop.py "$b" > "$evidence/deskto
 python3 tools/workspace_storage.py run -- python3 projects/native_delivery/Tests/prove_native_desktop.py \
   "$b" "$launcher" "$scratch" "$evidence/desktop"
 ```
+
+For the full registered regression suite, start from the source desktop build
+above with CMake 3.21 or newer. Use a fresh evidence directory and a working
+OpenGL display. The Linux native test SDK workflow runs this check separately
+under Xvfb with Mesa software rendering.
+
+```sh
+python3 tools/workspace_storage.py run -- cmake -S . -B "$b" -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DJUDAS_BUILD_CHANNEL=Experimental \
+  -DJUDAS_NATIVE_DESKTOP=ON -DJUDAS_NATIVE_TEST_SDK=OFF -DJUDAS_NATIVE_JS= \
+  -DJUDAS_ENABLE_VALIDATION=ON -DJUDAS_INCLUDE_KNOWN_FAILURES=OFF \
+  -DJUDAS_VULKAN=ON -DJUDAS_EXPERIMENTAL_CHALLENGER=ON
+python3 tools/workspace_storage.py run -- python3 -u projects/native_delivery/Tests/qualify_native_suite.py \
+  "$b" .cache/native-suite --jobs 2 --batch-size 4 --temporary-binaries
+```
+
+The runner groups cases by executable and keeps cold-process variants
+together. CTest uses the ordinary manifest, including release-only cases.
+Native scripting tests share a resource lock because their source compiler
+uses one exclusive Play cache. The manual detached-viewport case remains
+separate. The runner checks the actual link commands, engine archive,
+symbols, dynamic dependencies, JUnit results and per-test build receipts.
+A skip, missing case or changed executable fails qualification.
+
+`--temporary-binaries` removes each batch's newly created test executables
+after checking their hashes and file identities. It preserves pre-existing
+executables, objects, logs and evidence. Omit it to keep all executables if
+they fit the [workspace limits](../WORKSPACE_STORAGE.md). The evidence
+directory contains `links.json`, `results.json` and the batch JUnit files.
+Keep the referenced `.cache/prealpha/validation` receipts with the report.
 
 Exercise breakpoints, Step into, Step over, Step out, a rejected edit,
 a successful incremental rebuild and Stop in a disposable copy of Browser
