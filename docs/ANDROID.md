@@ -132,12 +132,17 @@ still run. See [distribution](DISTRIBUTION.md).
 An Android 16 x86_64 AVD can use the SDK's `system-images;android-36;google_apis;x86_64`.
 Use hardware virtualization and a supported graphics backend. This host's emulator
 37.1.11 software Vulkan path crashed **the host emulator process**; the host-GL
-backend with Vulkan disabled is recorded as a separate follow-up. Such emulator
-failures are not evidence of phone-driver compatibility.
+backend with Vulkan disabled works for GLES testing. The direct GLES 3.0
+SwiftShader 4 driver counts view-block members against the regular uniform
+limit and rejects the mesh shader. On this driver Judas passes the same
+camera and 54 shadow matrices as 225 RGBA32F texels on mesh texture unit 3.
+Look for `SwiftShader 4 mesh view uses RGBA32F texels` in the player log.
+Hardware and ANGLE retain the standard uniform block. A translated ARM64
+run on an x86_64 AVD still requires a separate hardware check.
 
 For native logs, use `adb logcat -s Judas.Native SDL`. The bounded native stdout/
 stderr bridge retains existing script/resource/renderer diagnostics. To capture
-the existing profiler profiler, launch with `--ez judas.profile true`, play, then use
+the existing profiler, launch with `--ez judas.profile true`, play, then use
 Exit Game for a clean native shutdown. A debug build allows:
 
 ```sh

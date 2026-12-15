@@ -27,8 +27,8 @@ struct ViewUniformStats {
 };
 
 // One owning GL context/thread. Construction and value setters are CPU-only.
-// Bind changes UBO binding point zero (and the generic UBO binding), so each
-// draw can safely recover from state changes made by another presentation pass.
+// Bind restores UBO binding zero, or the mesh pass's view texture on unit 3
+// for legacy Android SwiftShader. Both transports publish identical values.
 // Call Shutdown while that context still exists. Destruction never calls GL.
 class ViewUniforms {
   public:
@@ -59,5 +59,6 @@ class ViewUniforms {
 // Closed transformation for the canonical mesh uniform declarations only.
 // The caller selects the known mesh VS/FS before invoking it. Canonical shader
 // storage/profile preparation remains untouched; unknown layouts fail explicitly.
-std::string MakeViewBlockSource(std::string_view canonical, std::string &error);
+std::string MakeViewBlockSource(std::string_view canonical, std::string &error,
+                               bool viewTexture = false);
 } // namespace JudasRender

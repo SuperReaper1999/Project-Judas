@@ -21,6 +21,23 @@ constexpr char BlockSource[] = R"GLSL(layout(std140) uniform JudasView {
 #define uCameraPosition judasViewCamera.xyz
 )GLSL";
 
+// RGBA32F stores one vec4 per texel, in the exact std140 byte order above.
+// Slot 3 is available in the mesh pass. Water uses it in its own pass.
+constexpr unsigned ViewUnit = 3;
+constexpr int ViewTexels = sizeof(ViewUniformData) / (4 * sizeof(float));
+static_assert(ViewTexels == 225 && offsetof(ViewUniformData, shadows) == 8 * 16);
+constexpr char TextureSource[] = R"GLSL(uniform highp sampler2D judasViewTexels;
+mat4 judasViewMatrix(int first) {
+    return mat4(texelFetch(judasViewTexels, ivec2(first, 0), 0),
+                texelFetch(judasViewTexels, ivec2(first + 1, 0), 0),
+                texelFetch(judasViewTexels, ivec2(first + 2, 0), 0),
+                texelFetch(judasViewTexels, ivec2(first + 3, 0), 0));
+}
+#define uView judasViewMatrix(0)
+#define uProjection judasViewMatrix(4)
+#define uCameraPosition texelFetch(judasViewTexels, ivec2(224, 0), 0).xyz
+)GLSL";
+
 std::uintptr_t CurrentContext() {
     return GraphicsContextIdentity();
 }
@@ -43,7 +60,7 @@ bool ExactlyOnce(std::string_view source, std::string_view token) {
 struct ViewUniforms::Storage {
     ViewUniformData values;
     ViewUniformStats stats;
-    unsigned buffer = 0;
+    unsigned buffer = 0, texture = 0;
     std::uintptr_t context = 0;
     std::thread::id thread;
     std::vector<unsigned> programs;
@@ -54,6 +71,30 @@ struct ViewUniforms::Storage {
         for (auto &shadow : values.shadows)
             shadow = values.view;
         values.camera = {0, 0, 0, 1};
+    }
+    bool ConfigureTexture(unsigned program, GLint sampler, std::string &error) {
+        if (!texture) {
+            glGenTextures(1, &texture);
+            if (!texture) {
+                error = "Cannot create the view texture.";
+                return false;
+            }
+            glActiveTexture(GL_TEXTURE0 + ViewUnit);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, ViewTexels, 1, 0, GL_RGBA, GL_FLOAT, nullptr);
+            glActiveTexture(GL_TEXTURE0);
+            dirty = true;
+        }
+        GLint previous = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &previous);
+        if (unsigned(previous) != program)
+            glUseProgram(program);
+        glUniform1i(sampler, ViewUnit);
+        if (unsigned(previous) != program)
+            glUseProgram(previous);
+        return true;
     }
     bool OwnContext(std::string &error) {
         const auto current = CurrentContext();
@@ -75,7 +116,7 @@ struct ViewUniforms::Storage {
 
 ViewUniforms::ViewUniforms() : storage(std::make_unique<Storage>()) {}
 ViewUniforms::~ViewUniforms() {
-    if (storage->buffer)
+    if (storage->buffer || storage->texture)
         std::fprintf(stderr, "[Graphics] ViewUniforms owner omitted Shutdown before context teardown; "
                              "destruction performs no GL calls.\n");
 }
@@ -115,17 +156,27 @@ bool ViewUniforms::Configure(unsigned program, std::string &error) {
     }
     const auto index = glGetUniformBlockIndex(program, BlockName);
     if (index == GL_INVALID_INDEX) {
-        error = "Shader program does not contain the canonical JudasView uniform block.";
-        return false;
+        const GLint sampler = glGetUniformLocation(program, "judasViewTexels");
+        if (sampler < 0 || storage->buffer || (!storage->programs.empty() && !storage->texture)) {
+            error = "Shader program does not contain the expected JudasView uniform block.";
+            return false;
+        }
+        if (!storage->ConfigureTexture(program, sampler, error))
+            return false;
+    } else {
+        if (storage->texture) {
+            error = "Cannot mix texture and uniform block view programs in one renderer.";
+            return false;
+        }
+        GLint bytes = 0;
+        glGetActiveUniformBlockiv(program, index, GL_UNIFORM_BLOCK_DATA_SIZE, &bytes);
+        if (bytes != GLint(sizeof(ViewUniformData))) {
+            error = "JudasView shader block must use the canonical 3600-byte std140 layout; observed " +
+                    std::to_string(bytes) + " bytes.";
+            return false;
+        }
+        glUniformBlockBinding(program, index, BindingPoint);
     }
-    GLint bytes = 0;
-    glGetActiveUniformBlockiv(program, index, GL_UNIFORM_BLOCK_DATA_SIZE, &bytes);
-    if (bytes != GLint(sizeof(ViewUniformData))) {
-        error = "JudasView shader block must use the canonical 3600-byte std140 layout; observed " +
-                std::to_string(bytes) + " bytes.";
-        return false;
-    }
-    glUniformBlockBinding(program, index, BindingPoint);
     if (std::find(storage->programs.begin(), storage->programs.end(), program) ==
         storage->programs.end())
         storage->programs.push_back(program);
@@ -146,7 +197,7 @@ bool ViewUniforms::Bind(unsigned program, std::string &error) {
             storage->programs.end() &&
         !Configure(program, error))
         return false;
-    if (!storage->buffer) {
+    if (!storage->texture && !storage->buffer) {
         glGenBuffers(1, &storage->buffer);
         if (!storage->buffer) {
             error = "Cannot create the view uniform buffer.";
@@ -164,17 +215,27 @@ bool ViewUniforms::Bind(unsigned program, std::string &error) {
         }
         storage->dirty = true;
     }
+    // A different pass can replace our binding even when the values did not change.
+    if (storage->texture) {
+        glActiveTexture(GL_TEXTURE0 + ViewUnit);
+        glBindTexture(GL_TEXTURE_2D, storage->texture);
+        glBindSampler(ViewUnit, 0);
+        if (storage->dirty)
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, ViewTexels, 1, GL_RGBA, GL_FLOAT, &storage->values);
+        glActiveTexture(GL_TEXTURE0);
+    } else {
+        if (storage->dirty) {
+            glBindBuffer(GL_UNIFORM_BUFFER, storage->buffer);
+            glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(ViewUniformData), &storage->values);
+        }
+        glBindBufferBase(GL_UNIFORM_BUFFER, BindingPoint, storage->buffer);
+    }
     if (storage->dirty) {
-        glBindBuffer(GL_UNIFORM_BUFFER, storage->buffer);
-        glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(ViewUniformData), &storage->values);
         storage->dirty = false;
         ++storage->stats.uploads;
         storage->stats.bytesUploaded += sizeof(ViewUniformData);
         storage->stats.lastUploadBytes = sizeof(ViewUniformData);
     }
-    // ImGui/another pass may replace the indexed binding even when our data did
-    // not change. Rebind every consumer; never confuse dirty data with GL state.
-    glBindBufferBase(GL_UNIFORM_BUFFER, BindingPoint, storage->buffer);
     ++storage->stats.binds;
     return true;
 }
@@ -182,7 +243,7 @@ bool ViewUniforms::Shutdown(std::string *error) {
     std::string local;
     if (error)
         error->clear();
-    if (storage->buffer && !storage->OwnContext(local)) {
+    if ((storage->buffer || storage->texture) && !storage->OwnContext(local)) {
         if (error)
             *error = local;
         else
@@ -191,7 +252,9 @@ bool ViewUniforms::Shutdown(std::string *error) {
     }
     if (storage->buffer)
         glDeleteBuffers(1, &storage->buffer);
-    storage->buffer = 0;
+    if (storage->texture)
+        glDeleteTextures(1, &storage->texture);
+    storage->texture = storage->buffer = 0;
     storage->programs.clear();
     storage->context = 0;
     storage->thread = {};
@@ -201,7 +264,7 @@ bool ViewUniforms::Shutdown(std::string *error) {
 const ViewUniformData &ViewUniforms::Data() const { return storage->values; }
 ViewUniformStats ViewUniforms::Stats() const { return storage->stats; }
 
-std::string MakeViewBlockSource(std::string_view canonical, std::string &error) {
+std::string MakeViewBlockSource(std::string_view canonical, std::string &error, bool viewTexture) {
     error.clear();
     constexpr std::string_view cameraMatrices = "uniform mat4 uView;\nuniform mat4 uProjection;\n";
     constexpr std::string_view shadows = "uniform mat4 uLightSpaceMatrix[54];\n";
@@ -216,12 +279,27 @@ std::string MakeViewBlockSource(std::string_view canonical, std::string &error) 
                 "declarations.";
         return {};
     }
+    const auto *declarations = viewTexture ? TextureSource : BlockSource;
     std::string result(canonical);
     if (vertex)
-        result.replace(result.find(cameraMatrices), cameraMatrices.size(), BlockSource);
+        result.replace(result.find(cameraMatrices), cameraMatrices.size(), declarations);
     else {
         result.replace(result.find(camera), camera.size(), "uniform vec3 uEmission;\n");
-        result.replace(result.find(shadows), shadows.size(), BlockSource);
+        result.replace(result.find(shadows), shadows.size(), declarations);
+        if (viewTexture) {
+            // Only replace the shadow array subscript. Further matrix indexing stays intact.
+            constexpr std::string_view access = "uLightSpaceMatrix[";
+            for (auto pos = result.find(access); pos != std::string::npos; pos = result.find(access, pos)) {
+                const auto first = pos + access.size();
+                const auto end = result.find(']', first);
+                if (end == std::string::npos || end == first || result.find('[', first) < end) {
+                    error = "Expected a simple shadow matrix index in the mesh shader.";
+                    return {};
+                }
+                const auto slot = result.substr(first, end - first);
+                result.replace(pos, end + 1 - pos, "judasViewMatrix(8 + 4 * (" + slot + "))");
+            }
+        }
     }
     return result;
 }

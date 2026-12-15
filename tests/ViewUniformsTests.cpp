@@ -95,11 +95,22 @@ void PureControls() {
     Check(JudasRender::MakeViewBlockSource("#version 330 core\nvoid main(){}", error).empty() &&
               !error.empty(),
           "unrelated shader declarations are rejected instead of broadly rewritten");
+    const auto texVertex = JudasRender::MakeViewBlockSource(vertex, error, true);
+    const auto texFragment = JudasRender::MakeViewBlockSource(fragment, error, true);
+    Check(shaders::PrepareSource(texVertex, shaders::Profile::ES300, es, error) &&
+              es.find("judasViewMatrix(4)") != std::string::npos &&
+              shaders::PrepareSource(texFragment, shaders::Profile::ES300, es, error) &&
+              es.find("uLightSpaceMatrix") == std::string::npos &&
+              es.find("judasViewMatrix(8 + 4 * (slot))") != std::string::npos &&
+              es.find("judasViewMatrix(8 + 4 * (i))") != std::string::npos &&
+              es.find("ivec2(224, 0)") != std::string::npos,
+          "GLES view texture covers both mesh stages, dynamic shadow lookups and the final camera");
     auto wrongCount = fragment;
     wrongCount.replace(wrongCount.find("uLightSpaceMatrix[54]"), std::strlen("uLightSpaceMatrix[54]"),
                        "uLightSpaceMatrix[8]");
     Check(
-        JudasRender::MakeViewBlockSource(wrongCount, error).empty() && !error.empty(),
+        JudasRender::MakeViewBlockSource(wrongCount, error).empty() &&
+            JudasRender::MakeViewBlockSource(wrongCount, error, true).empty() && !error.empty(),
         "a changed canonical shadow count fails explicitly rather than silently using a wrong layout");
     auto duplicate = vertex + "\nuniform mat4 uView;\nuniform mat4 uProjection;\n";
     Check(JudasRender::MakeViewBlockSource(duplicate, error).empty() &&
@@ -248,6 +259,34 @@ void NativeControls() {
           "unchanged values rebind after foreign presentation state without uploading again");
     Check(Pixel(block) == reference, "recovering a clobbered indexed binding preserves actual output");
 
+    const auto texVertex = JudasRender::MakeViewBlockSource(KnownVertex, error, true);
+    const auto texFragment = JudasRender::MakeViewBlockSource(KnownFragment, error, true);
+    const auto texProgram = Program(texVertex, texFragment);
+    ViewUniforms tex;
+    Check(texProgram && tex.SetCamera(camera, projection) && tex.SetShadow(53, shadow) &&
+              tex.Bind(texProgram, error) && tex.Stats().lastUploadBytes == sizeof(ViewUniformData) &&
+              Pixel(texProgram) == reference,
+          "float texels reproduce the camera and final shadow slot pixel exactly");
+    glActiveTexture(GL_TEXTURE3);
+    GLint texture = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    ViewUniformData texels{};
+    GLint width = 0, height = 0;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
+    if (texture && width == 225 && height == 1)
+        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_FLOAT, &texels);
+    Check(texture && width == 225 && height == 1 &&
+              std::memcmp(&texels, &view.Data(), sizeof(texels)) == 0,
+          "all 225 texels match the std140 view record byte for byte");
+#endif
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+    Check(!tex.Configure(block, error) && !view.Configure(texProgram, error) &&
+              tex.Bind(texProgram, error) && tex.Stats().uploads == 1 && Pixel(texProgram) == reference,
+          "a clobbered texture rebinds without another upload and mixed transports are rejected");
+
     bool rejectedThread = false;
     std::thread foreign([&] {
         std::string foreignError;
@@ -264,6 +303,12 @@ void NativeControls() {
     Check(changed != reference && std::abs(int(changed[0]) - 61) <= 1 &&
               std::abs(int(changed[1]) - 87) <= 1 && std::abs(int(changed[2]) - 112) <= 1,
           "changed block data produces the independent updated physical camera/shadow colour");
+    Check(tex.SetShadow(53, shadow) && tex.Bind(texProgram, error) &&
+              tex.Stats().uploads == 2 && Pixel(texProgram) == changed,
+          "a changed shadow updates the texture once and matches the updated block");
+    Check(tex.Shutdown(&error) && !glIsTexture(GLuint(texture)),
+          "explicit shutdown retires the context-owned view texture");
+    glDeleteProgram(texProgram);
     const auto wrong = Program("#version 330 core\nlayout(std140) uniform JudasView{vec4 wrong;};\n"
                                "void main(){gl_Position=wrong;}\n",
                                "#version 330 core\nout vec4 result;void main(){result=vec4(1);}\n");
