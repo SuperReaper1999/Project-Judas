@@ -39,7 +39,7 @@ void ReliablePublication(RuntimeWorld &world, SceneObjectId id) {
 #ifdef JUDAS_COMPILED_OBJECTS
     JSContext storage;
     auto *js = &storage;
-    Check(js->global.ptr != nullptr, "independent binding allocation-failure control owns its context");
+    Check(JS_IsObject(js->global), "independent binding allocation-failure control owns its context");
 #else
     auto *runtime = JS_NewRuntime();
     auto *js = runtime ? JS_NewContext(runtime) : nullptr;
@@ -210,7 +210,12 @@ int main() {
     object.particleEmitter = ParticleEmitterSettings{};
     object.scripts.push_back({1, script.id, true, "{}"});
     RuntimeWorld world;
-    Check(world.Build(scene, &resources, error), "build hostless world with ordinary shared scripting runtime");
+    const bool built = world.Build(scene, &resources, error);
+    Check(built, "build hostless world with ordinary shared scripting runtime");
+    if (!built) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return 2;
+    }
     InputSystem input;
     world.UpdateScripts(&input, .016f);
     world.UpdateVisualParticles(.016f);
@@ -225,9 +230,9 @@ int main() {
     Check(world.Scripts() && world.Scripts()->Diagnostics().empty(),
           "new bindings execute through their local module without script faults");
     Check(states.size() == 1 && states[0].json.find("\"passed\":true") != std::string::npos,
-          "settings readback, transactional rejection, exact masks, controls and stats pass in VM");
+          "settings readback, transactional rejection, exact masks, controls and stats pass in the script runtime");
     Check(states.size() == 1 && states[0].json.find("\"requiredUnavailable\":true") != std::string::npos,
-          "real shared VM reports null active backend for unavailable required GPU");
+          "shared script runtime reports null active backend for unavailable required GPU");
     Check(world.RuntimeDefinition(object.id)->particleEmitter->collisionLayers == kAllCategories,
           "script-edited emitter definition retains exact mask for ordinary saves");
     ReliablePublication(world, object.id);
