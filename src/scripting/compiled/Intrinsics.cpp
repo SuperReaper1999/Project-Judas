@@ -30,10 +30,11 @@ static double monotonicMilliseconds() {
     return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 void Context::install() {
+    global.ptr->store("globalThis",global,false);
     for (auto *name : {"Number","String","Array","Object","Boolean",
-                       "Math","Map","Set","JSON","BigInt","performance","Reflect","Function","__judas"}) {
+                       "Math","Map","Set","JSON","BigInt","performance","Reflect","Function"}) {
         V value=oneOf(name,{"Math","JSON","performance","Reflect"}) ? make() : builtin(name);
-        global.ptr->store(name,value);
+        global.ptr->store(name,value,false);
     }
     installErrors(*this);
     globalValue("Function").ptr->store("prototype",functionProto,false);
@@ -116,6 +117,9 @@ void Context::install() {
     }
     global.ptr->store("queueMicrotask",builtin("queueMicrotask"),false);
     standard=buildStandardLibrary(*this,{},{},{});
+    // The engine wrapper calls through the same private namespace as the
+    // lowering helpers. Aliasing the public global cannot expose this function.
+    standard.ptr->store("__judas",builtin("__judas"),false);
     // Keep lowering helpers private. Only public constructors enter the
     // script global environment.
     for (const auto key:{"Iterator","DOMException","DisposableStack","AsyncDisposableStack","Promise"})

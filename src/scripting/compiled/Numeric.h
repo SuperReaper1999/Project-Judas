@@ -222,7 +222,7 @@ inline bool velocityBatch(Context &c,const Value &list,const Value &value) {
     if (!writeVelocityBatch||!list.kind(Kind::Array)||list.ptr->prototype.ptr!=c.arrayProto.ptr||
         list.ptr->indexed||list.ptr->own(c.iteratorKey)||!c.defaultArrayIterator()||
         c.arrayProto.ptr->indexed||c.objectProto.ptr->indexed||c.depth+3>Context::maxDepth) return false;
-    const auto *bridge=c.global.ptr->own("__judas");
+    const auto *bridge=c.standard.ptr->own("__judas");
     if (!bridge||bridge->accessor||!bridge->value.kind(Kind::Function)||
         bridge->value.ptr->builtin!="__judas") return false;
     const auto count=list.ptr->items.size();
@@ -242,7 +242,7 @@ inline thread_local PositionRead positionRead=nullptr;
 template<class F> double positionMap(const Context &c,NumericBudget &budget,const Value &input,
                                     NumericFold fold,size_t reads,F transform) {
     if (!positionRead||c.depth+5>=Context::maxDepth) throw NumericMiss{};
-    const auto *bridge=c.global.ptr->own("__judas");
+    const auto *bridge=c.standard.ptr->own("__judas");
     if (!bridge||bridge->accessor||!bridge->value.kind(Kind::Function)||
         bridge->value.ptr->builtin!="__judas") throw NumericMiss{};
     guardNumericMap(c,input);

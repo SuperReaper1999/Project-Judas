@@ -1,4 +1,5 @@
 #include "ScriptSystem.h"
+#include "BindingProbePair.h"
 #include "RuntimeWorld.h"
 #include "ResourceManager.h"
 #include "WorldPersistence.h"
@@ -14,7 +15,7 @@ namespace fs=std::filesystem;
 using J=nlohmann::json;
 int checks=0,failures=0;
 void Check(bool ok,const std::string& message){++checks;if(!ok){++failures;std::cerr<<"FAIL "<<message<<'\n';}}
-int main(int argc,char** argv) {
+int main(int argc,char** argv) try {
     const bool cold=argc==3;
     const fs::path root=cold?fs::absolute(argv[2]):fs::temp_directory_path()/("judas-ai-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     const bool read=cold&&std::string(argv[1])=="read";
@@ -77,9 +78,13 @@ export default class {
             WorldPersistence::Restore(world,saved.participants,error);
         Check(loaded,"fresh process accepts modern physical/script participants: "+error);
         if(!loaded)return 2;
-    } else Check(world.Build(scene,&resources,error),"script-owned world builds: "+error);
+    } else {
+        const bool built=world.Build(scene,&resources,error);
+        Check(built,"script-owned world builds: "+error);
+        if(!built)return 2;
+    }
     for(int i=0;i<(read?1:6);++i)world.FixedScripts(&input,.02f);
-    auto* scripts=world.Scripts();Check(scripts&&scripts->Diagnostics().empty(),"real VM lifecycle and native calls remain fault-free");
+    auto* scripts=world.Scripts();Check(scripts&&scripts->Diagnostics().empty(),"script lifecycle and native calls remain fault-free");
     const auto state=scripts->Capture();Check(state.size()==1,"one script owner captured");
     if(state.empty())return 2;
     const auto values=J::parse(state[0].json);std::cout<<"STATE "<<values.dump()<<'\n';
@@ -108,34 +113,23 @@ export default class {
     }
     world.Destroy();
     if(!cold) {
-        std::ofstream(root/"Assets/owner.js")<<R"JS(
-export default class {
- constructor(){this.state={};}
- start(){globalThis.retirements=0;globalThis.testAI=globalThis.__judas('aiCreate',
- JSON.stringify({actions:[{id:'idle'}]}),'ownership control',()=>globalThis.retirements++);}
-})JS";
-        std::ofstream(root/"Assets/foreign.js")<<R"JS(
-export default class {
- constructor(){this.state={rejected:0,retirements:0};}
- start(){for(const op of ['aiInspect','aiSnapshot','aiDispose','aiDue','aiTick','aiRestore','aiFinish']) {
-  try{globalThis.__judas(op,globalThis.testAI,op==='aiFinish'?'success':.1,'[]');}
-  catch(error){this.state.rejected++;}
- }}
- fixedUpdate(){this.state.retirements=globalThis.retirements;}
-})JS";
-        assets.Scan(root.string(),(root/"Assets").string());
-        AssetRecord ownerAsset,foreignAsset;
-        Check(assets.Track((root/"Assets/owner.js").string(),ownerAsset,error)&&
-              assets.Track((root/"Assets/foreign.js").string(),foreignAsset,error),"registered adversarial ownership fixtures");
+        // These two engine fixtures deliberately pass a raw handle between slots.
+        BindingProbePair probes(root/"ownership", "");
+        const auto &ownerAsset=probes.owner, &foreignAsset=probes.foreign;
+        Check(!ownerAsset.id.empty()&&!foreignAsset.id.empty()&&ownerAsset.id!=foreignAsset.id,
+              "registered distinct raw owner and foreign scripts");
+        ResourceManager probeResources(nullptr,&probes.assets);
         Scene isolated;auto ownerId=isolated.CreateObject("owner").id;
         isolated.Find(ownerId)->scripts.push_back({1,ownerAsset.id,true,"{}"});
         auto foreignId=isolated.CreateObject("foreign").id;
         isolated.Find(foreignId)->scripts.push_back({1,foreignAsset.id,true,"{}"});
         RuntimeWorld ownership;ownership.ConfigureProject(project);
-        Check(ownership.Build(isolated,&resources,error),"independent owners construct");
+        const bool built=ownership.Build(isolated,&probeResources,error);
+        Check(built,"independent owners construct: "+error);
+        if(!built)return 2;
         ownership.FixedScripts(&input,.02f);
         auto captures=ownership.Scripts()->Capture();
-        Check(captures.size()==2&&J::parse(captures[1].json).at("rejected")==7&&
+        Check(ownership.Scripts()->Diagnostics().empty()&&captures.size()==2&&J::parse(captures[1].json).at("rejected")==7&&
               ownership.Scripts()->AIInspections().size()==1,"all foreign observation/mutation/disposal operations reject before changing the live owner");
         ownership.DestroyEntity(ownerId,&error);ownership.FixedScripts(&input,.02f);
         captures=ownership.Scripts()->Capture();
@@ -146,4 +140,7 @@ export default class {
     if(!cold)fs::remove_all(root);
     std::cout<<"Utility AI script: "<<checks<<" checks, "<<failures<<" failures\n";
     return failures?1:0;
+} catch(const std::exception& e) {
+    std::cerr<<"Utility AI script: "<<e.what()<<'\n';
+    return 2;
 }

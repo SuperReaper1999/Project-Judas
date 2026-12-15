@@ -1,4 +1,5 @@
 #include "ScriptSystem.h"
+#include "BindingProbePair.h"
 #include "RuntimeWorld.h"
 #include "ResourceManager.h"
 #include "WorldPersistence.h"
@@ -120,7 +121,10 @@ export default class {
         Command(world,first,"acquire");Tick(world,input);
         Check(!State(world,first).at("result"),"historical saved owner cannot steal a new runtime claim");
     } else {
-        Check(world.Build(scene,&resources,error),"ordinary script-owned world constructs");Tick(world,input);
+        const bool built=world.Build(scene,&resources,error);
+        Check(built,"ordinary script-owned world constructs: "+error);
+        if(!built)return 2;
+        Tick(world,input);
         Check(world.Scripts()->Diagnostics().empty(),"reservation constructors run through actual script lifecycle");
         Check(State(world,first).at("initial")&&!State(world,second).at("initial"),"first of two independently owned NPCs gets the exclusive last meal");
         Check(State(world,first).at("coercions")==0&&State(world,first).at("rejections")==3,"hostile target/duration coercion cannot dispose a borrowed native scope");
@@ -165,32 +169,21 @@ export default class {
     }
     world.Destroy();
     if(!cold) {
-        std::ofstream(root/"Assets/raw-owner.js")<<R"JS(
-export default class {
- constructor(){this.state={claimed:false};}
- start(){globalThis.foreignReservation=globalThis.__judas('reservationCreate');
-  this.state.claimed=globalThis.__judas('reservationAcquire',globalThis.foreignReservation,'raw-target',1);}
-}
-)JS";
-        std::ofstream(root/"Assets/raw-foreign.js")<<R"JS(
-import {AITargetReservations} from 'judas';
-export default class {
- constructor(){this.state={rejected:0,available:true};}
- start(){this.targets=new AITargetReservations();
-  for(const op of ['reservationAvailable','reservationAcquire','reservationRelease','reservationReleaseAll','reservationDispose']) {
-   try{globalThis.__judas(op,globalThis.foreignReservation,'raw-target',1);}catch(error){this.state.rejected++;}
-  }}
- fixedUpdate(){this.state.available=this.targets.available('raw-target');}
-}
-)JS";
-        assets.Scan(root.string(),(root/"Assets").string());AssetRecord ownerAsset,foreignAsset;
-        Check(assets.Track((root/"Assets/raw-owner.js").string(),ownerAsset,error)&&assets.Track((root/"Assets/raw-foreign.js").string(),foreignAsset,error),"register adversarial shared-handle fixtures");
+        // These two engine fixtures deliberately pass a raw handle between slots.
+        BindingProbePair probes(root/"ownership", "raw-");
+        const auto &ownerAsset=probes.owner, &foreignAsset=probes.foreign;
+        Check(!ownerAsset.id.empty()&&!foreignAsset.id.empty()&&ownerAsset.id!=foreignAsset.id,
+              "registered distinct raw owner and foreign scripts");
+        ResourceManager probeResources(nullptr,&probes.assets);
         Scene isolated;const auto owner=isolated.CreateObject("raw owner").id;
         isolated.Find(owner)->scripts.push_back({1,ownerAsset.id,true,"{}"});
         const auto foreign=isolated.CreateObject("raw foreign").id;
         isolated.Find(foreign)->scripts.push_back({1,foreignAsset.id,true,"{}"});
         RuntimeWorld ownership;ownership.ConfigureProject(project);
-        Check(ownership.Build(isolated,&resources,error),"independent reservation scope owners build");Tick(ownership,input);
+        const bool built=ownership.Build(isolated,&probeResources,error);
+        Check(built,"independent reservation scope owners build: "+error);
+        if(!built)return 2;
+        Tick(ownership,input);
         Check(ownership.Scripts()->Diagnostics().empty()&&State(ownership,owner).at("claimed")&&
               State(ownership,foreign).at("rejected")==5&&!State(ownership,foreign).at("available"),
               "foreign raw handle cannot inspect/acquire/release/dispose the actual native claim");

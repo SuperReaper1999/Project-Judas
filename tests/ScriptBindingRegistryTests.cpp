@@ -224,6 +224,7 @@ int main() {
         const fs::path root(temp), file = root / "Assets/boundary.js";
         fs::create_directory(root / "Assets");
         std::ofstream(file) << "export function run(nativeFailure) { let caught=false;"
+                               "const view=globalThis; if ('__judas' in view || Reflect.get(view,'__judas')) return -1;"
                                "try{nativeFailure()}catch(e){caught=e instanceof InternalError}"
                                "return caught && 6*7; }";
         AssetDatabase assets;
@@ -238,11 +239,13 @@ int main() {
         auto &ctx = *session.js;
         ctx.host = &call;
         ctx.native = NativeCall::Invoke;
+        Check(ctx.globalValue("__judas").none() && ctx.globalValue("globalThis").ptr == ctx.global.ptr,
+              "ordinary script globals cannot reach the private dispatcher");
         auto ns = ctx.make();
         auto body = ctx.invoke(ctx.function(module.link, {}), ns, {});
         ctx.modules.emplace(module.path, ns);
         ctx.invoke(body, {}, {});
-        value = ctx.invoke(ctx.get({ns, JSValue("run")}), {}, {ctx.globalValue("__judas")});
+        value = ctx.invoke(ctx.get({ns, JSValue("run")}), {}, {ctx.get({ctx.standard, JSValue("__judas")})});
         Check(JS_IsNumber(value) && value.num() == 42,
               "a script catches the native error and continues in the same live context");
         ctx.host = nullptr;

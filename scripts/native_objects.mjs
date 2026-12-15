@@ -225,13 +225,19 @@ function emitModule(record,prefix) {
                 check(n,ts.isPropertyAccessExpression(n.parent)&&n.parent.name.text==='prototype',
                     'dynamic code generation is unsupported; replace Function with a declared function');
             if (key==='globalThis') {
-                if (record.path!=='judas') {
-                    const member=n.parent;
-                    check(n,ts.isPropertyAccessExpression(member)&&member.expression===n&&
-                        (member.name.text==='console'||(['__judasNativeI32','__judasNativeF64'].includes(member.name.text)&&
-                        ts.isCallExpression(member.parent)&&member.parent.questionDotToken)),'private engine global');
+                let base=n;
+                while (ts.isParenthesizedExpression(base.parent)) base=base.parent;
+                const member=base.parent;
+                let property;
+                if (ts.isPropertyAccessExpression(member)&&member.expression===base) property=member.name.text;
+                if (ts.isElementAccessExpression(member)&&member.expression===base&&
+                    ts.isStringLiteralLike(member.argumentExpression)) property=member.argumentExpression.text;
+                if (property==='__judas') {
+                    check(n,privateBindings.has(record),'private engine global');
+                    return 'c.standard';
                 }
-                return 'c.global';
+                check(n,property!=='eval'&&property!=='Function','dynamic code generation is unsupported');
+                return 'c.readNamed(c.global,"globalThis",'+n.getStart()+')';
             }
             if (record.intrinsic&&key==='__constructible') return 'c.builtin("internal.constructible")';
             if (record.intrinsic&&key==='__promiseState') return 'c.builtin("internal.promiseState")';
@@ -389,7 +395,10 @@ function emitModule(record,prefix) {
                 dispatch='const auto &fn='+lookup(e)+';\nif (callable(fn)) { c.at('+site+');return c.invoke(fn,{},args); }';
             } else if (ts.isPropertyAccessExpression(e)&&ts.isIdentifier(e.name)&&!ts.isOptionalChain(e)&&
                 (simple(e.expression)||e.expression.kind===K.ThisKeyword||
-                (ts.isIdentifier(e.expression)&&e.expression.text==='globalThis'&&!local.has('globalThis')))) {
+                // Only the engine dispatcher has a fixed global receiver.
+                // An authored globalThis getter must run once even on a miss.
+                (e.name.text==='__judas'&&ts.isIdentifier(e.expression)&&e.expression.text==='globalThis'&&
+                 !local.has('globalThis')))) {
                 dispatch='const auto &owner='+expr(e.expression)+';\n'+
                     'if (owner.kind(Kind::Plain)) {\nconst auto *p=owner.ptr->own('+string(e.name.text)+');\n'+
                     'if (p&&!p->accessor&&callable(p->value)) { c.at('+site+');return c.invoke(p->value,owner,args); }\n}';
@@ -1006,6 +1015,9 @@ function makeRecord(id,relative,filename,source) {
     return {id,path:relative,unit:file,source,cls};
 }
 const library=makeRecord('','judas','judas',librarySource());
+// Authority is tied to compiler-created records, never to a path, imported
+// metadata or an author-visible build option.
+const privateBindings=new WeakSet([library]);
 library.eager=true;
 // Standard-library algorithms use the same compiler as gameplay. Their
 // source is a trusted engine input, never read by an exported player.
@@ -1046,6 +1058,20 @@ export function compileExamples(filenames) {
         registry.set(file,makeRecord('',file,file,read(file)));
     return emitProject(registry);
 }
+// Only the ownership tests link the generated bindingProbes registry.
+export function compileBindingProbes(files) {
+    const registry=new Map([['judas',library]]);
+    const fixtures=path.join(root,'tests/fixtures/bindings');
+    for (const file of files) {
+        if (path.dirname(fs.realpathSync(file))!==fixtures)
+            throw new Error('private engine probes must come from the test fixture directory');
+        const relative='Assets/'+path.basename(file);
+        const record=makeRecord('',relative,relative,read(file));
+        privateBindings.add(record);
+        registry.set(relative,record);
+    }
+    return emitProject(registry,'bindingProbes').source;
+}
 // Play receives the editor's current asset snapshot (including its content
 // view). Resolve the same closed graph as Export, then give each module a
 // separate translation unit. Local names must not depend on registry order.
@@ -1072,7 +1098,7 @@ function moduleEntry(record,code) {
     return '{'+literal(record.id)+','+literal(record.path)+',std::string_view('+code.payload+','+
         Buffer.byteLength(record.source)+'),'+code.main+',{'+code.imports.map(literal).join(',')+'}}';
 }
-function emitProject(registry) {
+function emitProject(registry,registryName='projectModules') {
     linkProject(registry,{ts,check,has,tag,generatedKey,bindingNames});
     const fragments=[],entries=[],modules=[];
     for (const rec of registry.values()) {
@@ -1082,7 +1108,7 @@ function emitProject(registry) {
         entries.push(moduleEntry(rec,code));
         modules.push({path:rec.path,kind:rec.cls?'class':'module',status:'supported',profile:'objects'});
     }
-    const source='#include "scripting/compiled/Numeric.h"\n'+preamble+fragments.join('\n')+'\nconst std::vector<Module> &projectModules(){\n'+
+    const source='#include "scripting/compiled/Numeric.h"\n'+preamble+fragments.join('\n')+'\nconst std::vector<Module> &'+registryName+'(){\n'+
         'static const std::vector<Module> all={\n'+entries.join(',\n')+'\n};\nreturn all;\n}\n}\n';
     return {source,modules};
 }

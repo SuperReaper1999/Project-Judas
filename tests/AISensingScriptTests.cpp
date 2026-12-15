@@ -64,11 +64,14 @@ export default class {
   npc.body=SceneBodyComponent{};npc.body->motion=SceneBodyMotion::Kinematic;npc.body->halfExtents={.2f,.2f,.2f};npc.scripts.push_back({1,script.id,true,"{}"});}
  auto& meal=scene.CreateObject("last meal");const auto mealId=meal.id;meal.transform.position={0,0,3};meal.tags=CategoryBit(tag);meal.body=SceneBodyComponent{};meal.body->halfExtents={.2f,.2f,.2f};
  ResourceManager resources(nullptr,&assets);RuntimeWorld world;world.ConfigureProject(project);
- Check(world.Build(scene,&resources,error,&project.classification),"two physical NPCs and one tagged food target build");InputSystem input;
+ const bool built=world.Build(scene,&resources,error,&project.classification);
+ Check(built,"two physical NPCs and one tagged food target build");
+ if(!built){std::cerr<<error<<'\n';return 2;}
+ InputSystem input;
  Window window;window.SetTestInputMode(true);
  Check(world.IsBuilt(),"ordinary played-world session starts");
  for(int i=0;i<180;++i)StepPlayedWorld(world,window,.05f);
- Check(world.Scripts()&&world.Scripts()->Diagnostics().empty(),"sensing, decisions, leases and physical movement execute in real VM without faults");
+ Check(world.Scripts()&&world.Scripts()->Diagnostics().empty(),"sensing, decisions, leases and physical movement execute in the script runtime without faults");
  unsigned eaten=0,observed=0,unknown=0;for(const auto& r:world.Scripts()->Capture()){
   const auto s=J::parse(r.json);std::cout<<"NPC "<<r.entity<<" "<<s.dump()<<'\n';eaten+=s.at("eaten").get<unsigned>();observed+=s.at("observed").get<unsigned>();unknown+=s.at("unknown").get<unsigned>();
  }

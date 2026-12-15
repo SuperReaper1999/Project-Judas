@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {compileExamples,compileLibrary,compilePlay,compileStandardLibrary} from '../scripts/native_objects.mjs';
+import {compileBindingProbes,compileExamples,compileLibrary,compilePlay,compileStandardLibrary} from '../scripts/native_objects.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const folder=path.join(root,'tests/compiled_language');
@@ -93,6 +93,14 @@ console.log('PASS generated C++ for engine library and',files.length,'independen
     console.log('PASS native Play registration order, removals, identity and star re-exports');
 }
 
+// A script cannot grant itself authority by copying probe paths or metadata.
+for (const standaloneMod of [false,true]) {
+    for (const field of ['.__judas', '["__judas"]']) {
+        const forged={id:'7'.repeat(32),path:'Assets/raw-owner.js',bindingProbe:true,
+                      source:"export function leak(){return globalThis"+field+"('bad');}"};
+        assert.throws(()=>compilePlay([forged],standaloneMod),/private engine global/);
+    }
+}
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'judas-diagnostics-'));
 try {
     const file=path.join(temp,'unattached.js');
@@ -104,6 +112,10 @@ try {
             return true;
         });
     };
+    diagnostic("globalThis.__judas('bad');",/private engine global/);
+    assert.throws(()=>compileBindingProbes([file]),/test fixture directory/);
+    diagnostic("((globalThis)).__judas('bad');",/private engine global/);
+    diagnostic("globalThis['__judas']('bad');",/private engine global/);
     diagnostic("import {missing} from './no-such-file.js';",/unregistered module/);
     diagnostic('export const huge=0x1'+'0'.repeat(1024)+'n;',/BigInt literal exceeds 4096 bits/);
     diagnostic('export function leak(){using a=null;a=null;}',/assignment to constant a/);

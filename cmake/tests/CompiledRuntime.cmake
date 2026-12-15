@@ -26,3 +26,24 @@ if(JUDAS_ENABLE_VALIDATION AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT JUDAS_
     target_link_options(judas_compiled_check PRIVATE "LINKER:--export-dynamic-symbol=*13JudasCompiled*")
     judas_warnings(judas_compiled_check)
 endif()
+
+# Compile the raw AI ownership probes exclusively into their two tests.
+# The mixed tests load the same fixtures from disk.
+if(JUDAS_NATIVE_DESKTOP)
+    set(probes
+        tests/fixtures/bindings/owner.js tests/fixtures/bindings/foreign.js
+        tests/fixtures/bindings/raw-owner.js tests/fixtures/bindings/raw-foreign.js)
+    file(GLOB probe_headers CONFIGURE_DEPENDS src/scripting/library/*.h)
+    set(probe_unit "${CMAKE_CURRENT_BINARY_DIR}/JudasBindingProbes.cpp")
+    add_custom_command(OUTPUT "${probe_unit}"
+        COMMAND "${JUDAS_NODE}" tests/CompileBindingProbes.mjs "${probe_unit}" ${probes}
+        DEPENDS ${probes} tests/CompileBindingProbes.mjs ${JUDAS_OBJECT_COMPILER_SOURCES}
+            docs/judasjs/api-inventory.json src/scripting/Modules.json ${probe_headers}
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        VERBATIM)
+    add_library(judas_binding_probes OBJECT EXCLUDE_FROM_ALL "${probe_unit}")
+    target_link_libraries(judas_binding_probes PRIVATE judas_native_engine)
+    foreach(target IN ITEMS judas_utility_ai_script_tests judas_ai_reservation_script_tests)
+        target_sources(${target} PRIVATE $<TARGET_OBJECTS:judas_binding_probes>)
+    endforeach()
+endif()
