@@ -1524,3 +1524,104 @@ Automated Linux checks only. Other platforms, networked play and human
 validation remain open. Removing QuickJS next requires native slot
 discovery and construction before the current Namespace and JS constructor
 calls. This component still shares a slot with interpreted gameplay.
+
+## Native and QuickJS desktop exports, 15 December 2026
+
+The clean Linux x86-64 Release build at
+`4a190ffa425bc8ca5e5913a156430dd54c81c213` used GCC 15.2.0. Both players
+exported the unchanged private Impact project at
+`716a31bd7c86f5223ac9b63593dc5a19e6fb3abd`. The strict player passed the
+standalone link audit. The mixed export ran with native fixed overrides
+disabled. Both used copies of the game's Vulkan launcher and its crumple
+clock setting. The [checkpoint procedure](judasjs/compiled-projects.md#carnage-checkpoint-and-save-exchange)
+also checks the full drive with captures.
+
+| Input or executable | SHA-256 |
+| --- | --- |
+| Native player | `734b6c734b94b2b56c233e2e4995794dc250a0cc4ec2e44edc483be4cf721ded` |
+| Mixed player | `29600e1e287225a34820380e44fab46b40b02a033b8d6e25b4bf99d0ff7867f2` |
+| PlayVulkan.sh | `327278eca606e0eacacf981750cdc2074873b52cafd70f561c31fee9b405a0cb` |
+| [Drive](../tests/CarnageDrive.txt) | `bbf488f89c24ef8435ebb9106339d9d047096e9a7f9a2704eafbd550b9d2c84d` |
+| Lean input, no screenshots | `f75340e181702b113d64833b301a951e050ce01967372f985256ee56db7d14c9` |
+| Short trace input | `cfaf940ce7b4e3c1fffcf99a90ede62f84081281ad6d3d46aaaafd35537b8d12` |
+
+Ryzen 5 5600, GTX 970 4 GiB, NVIDIA 580.196.07, Vulkan 1.4.312 on
+Wayland. Both drawables used `PRESENT_ALL`, interval zero, no frame cap
+and three shadow cascades. Each measured frame advanced one 1/60 s step
+with no discarded or clipped time. Visible counts ranged from 1,850 to
+1,961 with 264–275 draws, 4,171,976–4,475,146 triangles and 0–485 particles.
+The replay checked the moving vehicle and first collapse at frame 210
+(tick 199), with 15 releases and a change from seven to 26 dynamic bodies.
+The authored scripts, harness samples, messages and workload counters
+agreed between players. The separate capture runs matched all seven images.
+
+Four pairs per size alternated launch order. The table pools frames
+120–449 (1,320 per row) and uses nearest-rank percentiles of the wall
+interval between present returns in ms. Screen scanout was not measured.
+Garage selection and setup are separate. Frame 23 took 2.98–3.11 s.
+
+| Drawable and runtime | p50 | p95 | p99 | Max | Over 8.33 ms | Over 16.67 ms | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1920×1080 native | 10.970 | 11.848 | 12.394 | 13.702 | 1,315 | 0 | 1,222,100 |
+| 1920×1080 QuickJS | 10.981 | 11.896 | 12.398 | 14.699 | 1,317 | 0 | 1,200,972 |
+| 1280×720 native | 8.929 | 9.314 | 9.685 | 14.755 | 1,212 | 0 | 1,205,412 |
+| 1280×720 QuickJS | 8.928 | 9.269 | 9.450 | 13.983 | 1,196 | 0 | 1,200,796 |
+
+The following medians are in ms. Whole frames come from the lean runs.
+Script timings come from three separate depth-four trace pairs per size,
+with no dropped records. The short trace ends after frame 235 with the
+throttle held through that frame. It covers approach (120–209), release
+(210) and the next five frames (211–215). Script cost includes engine calls
+in the five non-overlapping main-thread scopes for UI update, update,
+fixed update, contact events and presentation.
+
+| Drawable and runtime | Release frame | Next five frames | Approach scripts | Release scripts | Next five scripts |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1080p native | 13.239 | 10.785 | 0.402 | 2.243 | 0.400 |
+| 1080p QuickJS | 12.773 | 10.868 | 0.622 | 3.005 | 0.631 |
+| 720p native | 12.107 | 8.800 | 0.412 | 2.332 | 0.398 |
+| 720p QuickJS | 12.933 | 8.663 | 0.611 | 2.648 | 0.561 |
+
+The main camera GPU median during approach was 10.45/10.49 ms at 1080p
+and 8.66/8.66 ms at 720p (native/QuickJS). GPU work overlaps submission
+and simulation. The resource payload peaked at 614,958,738 bytes.
+Native reduced the measured script cost. Whole-frame medians changed
+direction between pairs. Neither runtime sustained 120 FPS. Earlier
+`86c4da64` trials also saw one 720p release over 16.67 ms per player in
+ten attempts each, at 19.197 ms native and 17.856 ms QuickJS. Keep these
+outliers separate from the newer run. No general 60 FPS guarantee follows.
+
+### Checkpoint continuation controls
+
+The original project's four restarts all failed in the first UI callback.
+The following controls used a separate copy with a load-aware workshop
+controller. All four combinations of native and QuickJS then reached
+the collapse, with identical results between restarts. Against continuous
+play the vehicle position differed by 0.060 mm at release and 1.930 m at
+frame 449. The difference first appeared one step after the checkpoint.
+
+The [save contract](PERSISTENCE.md) rebuilds numerical caches. A disposable
+native observer recorded the support and friction impulses for 32 cached
+contacts at frame 165. Eight belonged to the moving vehicle. Removing
+those eight from a continuous run reproduced the reloaded vehicle through
+offset 179 and left a 0.031 m final difference. Restoring the authored
+order of the seven dynamic bodies alone did not close that gap.
+
+For the reverse check, a diagnostic player used the recorded values for
+this checkpoint, resolving stable entity IDs on reload. It left the slot
+bytes unchanged. The comparisons below use the uninterrupted drive as
+reference. The complete authored order includes all 948 scene objects.
+
+| Reconstruction | Contact history supplied | Matching samples / 285 | Matching images / 6 | Final error (m) |
+| --- | --- | ---: | ---: | ---: |
+| Saved order | None | 1 | 0 | 1.930 |
+| Saved order | All 32 | 48 | 2 | 1.010 |
+| Authored order | Vehicle eight | 285 | 6 | 0 |
+| Authored order | All 32 | 285 | 6 | 0 |
+| Authored order | All 32 without friction impulses | 1 | 0 | 2.015 |
+
+Both exact runs also matched the timed post-checkpoint script messages.
+The observer used separate diagnostic data unavailable to ordinary saves.
+This isolates two causes on one route. No runtime cache, object ordering
+or save schema changed. These automated measurements cover Linux Vulkan
+only and carry no human acceptance.

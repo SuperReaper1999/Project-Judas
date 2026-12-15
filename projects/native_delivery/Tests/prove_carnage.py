@@ -1,0 +1,306 @@
+"""Compare the Carnage tank checkpoint in native and QuickJS desktop exports.
+
+Use an ordinary migration build, the private Impact.judasproj and PlayVulkan.sh.
+The route runs untouched first. Every save and restart gets a new user directory.
+"""
+import argparse
+from copy import copy
+import json
+import math
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+from compiled_matrix import REPO, digest
+from compiled_replay import compare_trial, launch, replay
+from player_trace import require, rows
+
+ROUTE = REPO / "tests/CarnageDrive.txt"
+INSPECT = REPO / "scripts/android/inspect_save.py"
+SCENE = "Scenes/ImpactTank.judas"
+MODES = ("native", "mixed")
+SLOT = "test-carnage-tank"
+CUT = 165
+RELEASE = 210
+
+
+def routes(folder):
+    """Cut a held axis across a zero-clock load boundary without replaying the garage."""
+    lines = ROUTE.read_text().splitlines()
+    require(lines[:2] == ["FRAMES 450", "FRAME_SECONDS 0.016666667"]
+            and lines[6:9] == ["AXIS vehicle_throttle 1 100 420", "ACTION shot 1 210 218",
+                              "EXPECT_VIEWPORT 1920 1080 448"]
+            and lines[9:-1] == [f"SCREENSHOT {i} @OUTPUT@/{i}.png"
+                                for i in (CUT, 209, RELEASE, 235, 259, 350, 440)]
+            and lines[-1] == "PRESENT_ALL",
+            "review the changed drive before splitting it")
+    before = [f"FRAMES {CUT + 1}", *lines[1:6], f"AXIS vehicle_throttle 1 100 {CUT + 1}",
+              f"SAVE_SLOT {SLOT} {CUT}", f"WAIT_SERVICES save 30000 {CUT}",
+              f"EXPECT_SCENE {SCENE} {CUT}", "PRESENT_ALL"]
+    # EXPECT_SCENE executes before WAIT_SERVICES on the same frame.
+    load = [lines[1], f"LOAD_SLOT {SLOT} 0", "WAIT_SERVICES save 30000 0",
+            f"EXPECT_SCENE {SCENE} 1", "EXPECT_VIEWPORT 1920 1080 1"]
+    after = [f"FRAMES {450 - CUT}", *load, f"AXIS vehicle_throttle 1 1 {420 - CUT}",
+             f"ACTION shot 1 {RELEASE - CUT} {218 - CUT}", f"EXPECT_VIEWPORT 1920 1080 {448 - CUT}"]
+    for command in lines[9:-1]:
+        op, when, path = command.split()
+        if int(when) <= CUT:
+            before.append(command)
+        else:
+            after.append(f"{op} {int(when) - CUT} {path}")
+    after.append("PRESENT_ALL")
+    coast = [f"FRAMES {236 - CUT}", *load, "PRESENT_ALL"]
+    result = []
+    for name, commands in (("write", before), ("resume", after), ("coast", coast)):
+        path = folder / (name + ".txt")
+        path.write_text("\n".join(commands) + "\n")
+        result.append(path)
+    return result
+
+
+def bodies(line):
+    fields = line.split(",")[19:]
+    require(len(fields) >= 42 and len(fields) % 6 == 0, "incomplete tank or shutter data")
+    return [fields[i:i + 6] for i in range(0, len(fields), 6)]
+
+
+def observe(line, order, boundary=False):
+    # Runtime slots follow scene order. The persisted scene can enumerate the
+    # same bodies in a different order. Reorder the original seven by ID once.
+    # Any later bodies must still appear in the same order on both players.
+    fields = line.split(",")
+    objects = bodies(line)
+    return (fields[2:16], fields[18 if boundary else 17:19],
+            [objects[i] for i in order], objects[len(order):])
+
+
+def timeline(log, offset):
+    """The harness prints callback output immediately before the corresponding CSV row."""
+    next_frame = offset
+    events = []
+    for line in log.read_text().splitlines():
+        if line.startswith("JS: "):
+            events.append((next_frame, line))
+        if line.split(",")[0].isdigit():
+            next_frame += 1
+    return events
+
+
+def releases(events):
+    return [(frame, msg) for frame, msg in events if msg.startswith("JS: RELEASE ")]
+
+
+def continuation_messages(direct, restarted):
+    # Every process first opens the default scene. Only its original frame-zero
+    # startup messages should precede the loaded scene's continuation.
+    startup = [(CUT, msg) for f, msg in direct if f == 0]
+    remaining = [(f, msg) for f, msg in direct if f > CUT]
+    return restarted == startup + remaining
+
+
+def service(log, frame, samples):
+    waits = re.findall(r"^\[TestHarness\] service save ready after (\d+) wait frames at frame "
+                       + str(frame) + "$", log.read_text(), re.M)
+    require(len(waits) == 1 and len(samples) > frame, "expected one service boundary")
+    steps = samples[frame].split(",")
+    require(len(steps) >= 19 and steps[17] == ("0" if int(waits[0]) else "1"), "unexpected boundary steps")
+    return int(waits[0])
+
+
+def checkpoint(slot, authored_ids):
+    saved = json.loads(subprocess.check_output([sys.executable, INSPECT, slot], timeout=30))
+    ids = saved["entities"]["dynamicEntityIds"]
+    require(saved["scene"] == SCENE and saved["name"] == SLOT and saved["checksumVerified"],
+            "bad slot, save or scene")
+    require(len(ids) == len(set(ids)) == 7 and set(ids) == set(authored_ids), "unexpected saved bodies")
+    require(digest(slot) == saved["sha256"], "slot changed during inspection")
+    return {"slot": saved["sha256"], "payload": saved["payloadSha256"], "scene": saved["scene"],
+            "project": saved["project"], "content": saved["content"],
+            "order": [ids.index(entity) for entity in authored_ids], "ids": ids,
+            "scriptStates": len(saved["scripts"])}
+
+
+def evaluate(samples, pictures, events, reference, order, expected):
+    """Report exact continuity separately from agreement between cold starts."""
+    uninterrupted = reference["samples"][CUT:]
+    require(len(samples) == len(uninterrupted), "short continuation")
+    changed = []
+    errors = []
+    for i, (live, cold) in enumerate(zip(uninterrupted, samples)):
+        a = observe(live, range(7), i == 0)
+        b = observe(cold, order, i == 0)
+        if a != b:
+            changed.append(i)
+        errors.append(math.dist([float(x) for x in a[2][0][:3]], [float(x) for x in b[2][0][:3]]))
+    images = {k: h == reference["screenshots"][k] for k, h in pictures.items()}
+    delta = RELEASE - CUT
+    require(len(images) == 6, "incomplete visual comparison")
+    same_messages = continuation_messages(expected, events)
+    same_releases = releases(events) == releases(expected)
+    return {"releaseMatches": same_releases, "releases": releases(events), "messageMatches": same_messages,
+            "moving": float(bodies(samples[delta - 1])[order[0]][2]) <
+                      float(bodies(samples[0])[order[0]][2]) - 1,
+            "bodyCountsMatch": all(len(bodies(a)) == len(bodies(b)) for a, b in zip(uninterrupted, samples)),
+            "changedSamples": len(changed), "firstChange": changed[0] if changed else None,
+            "tankErrorMetres": {"atRelease": errors[delta], "max": max(errors), "final": errors[-1]},
+            "matchingImages": images, "exact": not changed and all(images.values()) and same_messages and same_releases}
+
+
+def run(args):
+    out = args.evidence
+    require(not any(p.is_relative_to(args.project.parent) for p in (args.scratch, out)),
+            "keep scratch and evidence outside the project")
+    out.mkdir(parents=True)
+    write, resume, coast = routes(out)
+    args.route = ROUTE
+    args.graphics, args.size = "vulkan", "1920x1080"
+    args.timing_from = args.profile_depth = None
+    with TemporaryDirectory(dir=args.scratch, prefix="carnage-checkpoint-") as temp:
+        compare(args, Path(temp), write, resume, coast)
+
+
+def compare(args, work, write, resume, coast):
+    out = args.evidence
+    shutil.copytree(args.project.parent, work / "project", ignore=shutil.ignore_patterns("Saves", ".cache"))
+    args.project = work / "project" / args.project.name
+    scene = (args.project.parent / SCENE).read_text()
+    ids = [key for key, text in re.findall(r"^object (\d+) [^\n]*\n(.*?)^end$", scene, re.M | re.S)
+           if re.search(r"^[ \t]+body dynamic ", text, re.M)]
+    require(len(ids) == 7 and ids[0] == "4003", "expected the tank and six shutter segments")
+    direct = {mode: replay(mode, work, args, 0) for mode in MODES}
+    compare_trial(out, 0, direct["native"], direct["mixed"])
+    builds = {}
+    for mode in MODES:
+        build = json.loads((out / mode / "BUILD_PROVENANCE.json").read_text())
+        require(build["runtime_sha256"] == digest(work / mode / "Impact/judas"), f"{mode} player changed")
+        require(build["runtime"]["build_id"] == build["exporter"]["build_id"], f"{mode} build mismatch")
+        builds[mode] = build["runtime"]
+    require(builds["native"]["build_id"] == builds["mixed"]["build_id"], "different player revisions")
+    reference = direct["native"]
+    live = reference["samples"]
+    expected = timeline(out / "native/run.log", 0)
+    require(expected == timeline(out / "mixed/run.log", 0), "uninterrupted callback timing differs")
+    collapse = releases(expected)
+    require(len(collapse) == 15 and len({msg.split()[2] for _, msg in collapse}) == 15
+            and all(frame == RELEASE for frame, _ in collapse)
+            and len(bodies(live[RELEASE - 1])) == 7 and len(bodies(live[RELEASE])) == 26
+            and float(bodies(live[CUT])[0][5]) < -1, "expected a moving tank and the first collapse")
+    report = {"route": digest(ROUTE), "cut": CUT, "liveIds": ids, "build": builds["native"]["build_id"],
+              "writes": {}, "loads": {}}
+
+    def save_report():
+        (out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
+
+    def invoke(mode, folder, route):
+        trial = copy(args)
+        trial.route = route
+        return launch(mode, work / mode / "Impact", folder, trial)
+
+    slots = {}
+    for mode in MODES:
+        folder = out / ("write-" + mode)
+        folder.mkdir()
+        result = invoke(mode, folder, write)
+        samples = result["samples"]
+        wait = service(folder / "run.log", CUT, samples)
+        require(samples[:-1] == live[:CUT] and
+                observe(samples[CUT], range(7), True) == observe(live[CUT], range(7), True),
+                f"{mode} checkpoint differs from uninterrupted drive")
+        require(result["screenshots"]["165.png"] == reference["screenshots"]["165.png"],
+                f"{mode} checkpoint view differs")
+        matches = list((folder / "user").rglob(SLOT + ".save"))
+        require(len(matches) == 1 and matches[0].resolve().is_relative_to(folder / "user"),
+                f"{mode} expected one isolated save")
+        slots[mode] = matches[0].relative_to(folder)
+        report["writes"][mode] = {**checkpoint(matches[0], ids), "waitFrames": wait}
+        save_report()
+    require(slots["native"] == slots["mixed"] and all(
+        report["writes"]["native"][k] == report["writes"]["mixed"][k] for k in ("project", "content")),
+        "different project or save content identities")
+    report["equalPayloads"] = report["writes"]["native"]["payload"] == report["writes"]["mixed"]["payload"]
+    active, coasting = {}, {}
+
+    def restart(source, target, control=False):
+        label = "coast-" + source if control else source + "-to-" + target
+        folder = out / label
+        original = out / ("write-" + source) / slots[source]
+        slot = folder / slots[target]
+        slot.parent.mkdir(parents=True)
+        shutil.copyfile(original, slot)
+        info = report["writes"][source]
+        require(digest(slot) == info["slot"], "copy changed")
+        entry = report["loads"][label] = {"slot": info["slot"], "completed": False}
+        order = info["order"]
+        log = folder / "run.log"
+        try:
+            result = invoke(target, folder, coast if control else resume)
+            samples = result["samples"]
+            events = timeline(log, CUT)
+            result["timeline"] = events
+            if control:
+                stop = RELEASE - CUT - 1
+                powered = active[source + "-to-" + source]["samples"]
+                require(not releases(events) and all(len(bodies(r)) == 7 for r in samples), "unexpected idle collapse")
+                advance = float(bodies(samples[stop])[order[0]][2]) - float(bodies(powered[stop])[order[0]][2])
+                entry["poweredAdvanceMetres"] = advance
+                require(advance > 0, "throttle made no forward progress")
+                coasting[source] = result
+            else:
+                entry.update(evaluate(samples, result["screenshots"], events, reference, order, expected))
+                active[label] = result
+            entry["completed"] = True
+        except (RuntimeError, subprocess.SubprocessError) as exc:
+            entry["failure"] = str(exc)
+            trace = folder / "run.trace"
+            if trace.exists():
+                entry["diagnostics"] = [s for s in trace.read_text(errors="replace").splitlines()
+                                        if "script asset=" in s or "[TestHarness]" in s][:5]
+        finally:
+            samples = rows(log) if log.exists() else []
+            entry["frames"] = len(samples)
+            entry["slotIntact"] = slot.is_file() and digest(slot) == digest(original) == info["slot"]
+            entry["boundary"] = False
+            if samples:
+                try:
+                    entry["waitFrames"] = service(log, 0, samples)
+                    entry["boundary"] = observe(samples[0], order, True) == observe(live[CUT], range(7), True)
+                except RuntimeError as exc:
+                    entry["boundaryError"] = str(exc)
+            save_report()
+            print(label, "boundary", entry["boundary"], "frames", len(samples), flush=True)
+
+    for source, target in (("native", "native"), ("mixed", "mixed"),
+                           ("native", "mixed"), ("mixed", "native")):
+        restart(source, target)
+    if len(active) == 4:
+        for mode in MODES:
+            restart(mode, mode, True)
+    report["sameRestarts"] = len(active) == 4 and all(x == active["native-to-native"] for x in active.values())
+    report["sameCoasting"] = len(coasting) == 2 and coasting["native"] == coasting["mixed"]
+    report["gameplay"] = report["sameRestarts"] and report["sameCoasting"] and all(
+        item["completed"] and item["boundary"] and item["slotIntact"]
+        and (name.startswith("coast-") or (item["releaseMatches"] and item["moving"]
+                                           and item["bodyCountsMatch"]))
+        for name, item in report["loads"].items())
+    report["exactContinuation"] = report["gameplay"] and all(report["loads"][k]["exact"] for k in active)
+    save_report()
+    require(report["equalPayloads"] and report["gameplay"], f"checkpoint failed, see {out / 'summary.json'}")
+    print("PASS own and exchanged gameplay, release order, coasting controls and restart agreement")
+    require(report["exactContinuation"], f"cold and uninterrupted drives differ, see {out / 'summary.json'}")
+    print("PASS uninterrupted telemetry, callback messages and captures")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("build", "project", "launcher", "scratch", "evidence"):
+        parser.add_argument(name, type=lambda s: Path(s).resolve())
+    try:
+        options = parser.parse_args()
+        run(options)
+    except subprocess.SubprocessError as error:
+        parser.exit(1, f"{error}\nSee the build and player logs in {options.evidence}\n")
+    except RuntimeError as error:
+        parser.exit(1, f"{error}\n")

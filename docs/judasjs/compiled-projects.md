@@ -1105,6 +1105,12 @@ generated proxy cases met their separate expectations. An independent
 Node 24 run agreed with native results on all 320 generated async and
 descriptor programs and the four examples with distinct expectations.
 
+The narrower `4a190ffa` rerun includes the bound-function prototype case.
+Of 308 examples before and after scene reload, 303 matched and five
+met separate expectations. Node 24 agreed with native on all five and
+on a fresh 128 async and 192 descriptor programs (seed 14122026).
+The archived report above still describes the earlier full run.
+
 Use a Linux desktop with Vulkan and OpenGL. Use the mixed Release migration
 build (`JUDAS_NATIVE_DESKTOP=OFF`, `JUDAS_NATIVE_OBJECTS=ON`,
 `JUDAS_ENABLE_VALIDATION=ON`, empty `JUDAS_NATIVE_JS`). The mechanical damage
@@ -1163,8 +1169,8 @@ JudasJS. The surface test checks names against the inventory as well as
 the other runtime, so a shared omission fails. A one-sided boolean result
 can be a useful test lead. Some operations throw on failure or always
 return a constant on success. Neither a return nor a matching image covers every argument,
-failure mode, game, platform or frame budget. Three asynchronous cleanup contracts and one
-proxy write contract remain distinct from matching examples.
+failure mode, game, platform or frame budget. The separate contracts cover
+three asynchronous cleanup cases, a proxy write and a bound function's prototype.
 
 ### Compare another game
 
@@ -1248,3 +1254,51 @@ used its own fresh saves. Changed scripts changed the content fingerprint,
 and the original saves were rejected before world replacement. This leaves
 the original game's restore support, existing-slot migration, spoken audio
 timing and other checkpoints unqualified.
+
+### Carnage checkpoint and save exchange
+
+Use the same Linux migration build with the private Impact project and
+its `PlayVulkan.sh` launcher. Supply the project file, the launcher, a
+scratch directory outside the game and a fresh evidence directory.
+The [checkpoint check](../../projects/native_delivery/Tests/prove_carnage.py)
+copies the project and launcher and gives each process its own save root.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -Bu "$tests/prove_carnage.py" \
+  "$b" "$project" "$launcher" "$scratch" "$evidence/carnage-checkpoint"
+```
+
+The [450-frame drive](../../tests/CarnageDrive.txt) selects the vehicle in
+the garage. Both players must agree on the uninterrupted drive, then save
+while moving at frame 165. The check compares verified payloads separately
+from timestamped slot files. It starts four new processes, first with
+each player's own save, then with the other player's. It checks the copied
+bytes before and after use. The initial seven moving bodies are matched by
+entity ID because the saved scene enumerates them differently. Newly
+released bodies must still appear in order.
+
+Read `summary.json` even on failure. `boundary` records the restored pose,
+camera and velocities before the next input. `gameplay` requires matching
+restarts, advances beyond the coasting controls and the same 15 ordered
+releases at frame 210. `exactContinuation` additionally checks all 285
+overlapping samples, timed script messages and six screenshots against the
+uninterrupted drive. The command exits unsuccessfully if any check fails.
+
+With Carnage `716a31bd` and engine `4a190ffa`, both players matched all
+450 samples, 29 messages and seven captures. They saved identical payloads
+with 369 script states. **All four unmodified restarts failed** after the
+correct boundary. The workshop controller binds its vehicle in `start()`
+only. Its first `uiUpdate` after load reads `fracture` on the missing owner
+(entity 1000, slot 1). [Loaded scripts](saves.md#load-aware-lifecycle)
+must reacquire temporary handles without repeating new-game effects.
+
+A separate project copy saved controller and crowd state and rebound
+temporary references in `restore()`. With fresh slots the four restarts
+agreed on every sample, message and image. At frame 209 the powered
+vehicle had travelled 4.282 m farther than either coasting control.
+The first collapse released the same objects on schedule. Compared with
+uninterrupted play, motion diverged on the next step after loading.
+The [contact and ordering controls](../CARNAGE_PERFORMANCE.md#checkpoint-continuation-controls)
+isolate this second difference. Neither the game copy nor the physics
+experiments are part of the regular export. The changed project rejected
+the original slots on content identity. Existing-slot migration remains open.
