@@ -11,7 +11,7 @@ export function boundMetadata(){
     }
     function combo(f){
         const b=Function.prototype.bind.call(f,null,1);
-        return [fields(b),Object.getPrototypeOf(b)===Object.getPrototypeOf(f)];
+        return fields(b);
     }
     for(const x of [1,2.6,-1,Infinity,NaN,null,undefined,'3',true,{},Symbol()] ){
         logCase('value:'+String(x),()=>{
@@ -23,7 +23,6 @@ export function boundMetadata(){
     }
     logCase('proxy',()=>{
         const f=new Proxy(function ping(a,b,c){}, {
-            getPrototypeOf(t){log.push('proto');return Object.getPrototypeOf(t);},
             getOwnPropertyDescriptor(t,k){log.push('desc:'+k);return Object.getOwnPropertyDescriptor(t,k);},
             get(t,k){log.push('get:'+k);return t[k];}
         });
@@ -131,7 +130,7 @@ export function generatorPrototypes(){
     check('tags',()=>[gen,proto(gen),gen.prototype,f,steps].map(v=>Object.prototype.toString.call(v)));
     check('method',()=>[chain(steps),steps.name,steps.length,source.steps().next()]);
     check('inherited',()=>{gen.prototype.x=7;return [f.x,gen().x,oth().x,f.next()];});
-    check('bound',()=>{const b=gen.bind(null,5);return [b().next(),b() instanceof b,proto(b)===proto(gen)];});
+    check('bound',()=>{const b=gen.bind(null,5);return [b().next(),b() instanceof b];});
     check('replaced',()=>{const old=gen.prototype;gen.prototype={key:true};
         const v=gen();return [proto(v)===gen.prototype,proto(f)===old,v.key,typeof v.next,old.next.call(v)];});
     check('fallback',()=>{gen.prototype=4;const v=gen();return [proto(v)===proto(oth.prototype),v.next()];});
@@ -182,4 +181,38 @@ export function constructionOrder() {
     });
     const d=new (wrapper.bind(null,8))(9);
     return [[a,b,c,d].map(o=>[o.args,o.kind,o.target]),log,args];
+}
+
+
+// QuickJS's bound wrapper uses the ordinary Function prototype. ECMAScript
+// snapshots the target's actual prototype before reading length or name.
+export function boundTargetPrototype() {
+    const bind=Function.prototype.bind;
+    const proto={marker:9};
+    function target(a,b) { return [this.x,a,b]; }
+    Object.setPrototypeOf(target,proto);
+    const bound=bind.call(target,{x:2},3);
+    Object.setPrototypeOf(target,null);
+    const bare=bind.call(target,{x:7},8);
+    function* generator() { yield 4; }
+    const generatorBound=generator.bind(null);
+
+    const log=[];
+    const proxy=new Proxy(function sample(x) {return x;},{
+        getPrototypeOf(){log.push('prototype');return proto;},
+        getOwnPropertyDescriptor(t,k){log.push('own:'+k);return Reflect.getOwnPropertyDescriptor(t,k);},
+        get(t,k,r){log.push('get:'+k);return Reflect.get(t,k,r);}
+    });
+    const wrapped=bind.call(proxy,null);
+    const throwing=new Proxy(function () {},{
+        getPrototypeOf(){log.push('throw prototype');throw 17;},
+        get(t,k,r){log.push('unexpected '+k);return Reflect.get(t,k,r);}
+    });
+    let failure='no throw';
+    try { bind.call(throwing,null); } catch (value) { failure=value; }
+    return [Object.getPrototypeOf(bound)===proto,bound.marker,bound(4),bound.length,
+        Object.getPrototypeOf(bare)===null,bare(6),
+        Object.getPrototypeOf(generatorBound)===Object.getPrototypeOf(generator),
+        generatorBound().next().value,
+        Object.getPrototypeOf(wrapped)===proto,wrapped(5),wrapped.name,wrapped.length,failure,log];
 }

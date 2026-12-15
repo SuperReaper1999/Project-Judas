@@ -319,6 +319,9 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
     }
     if (name=="function.bind") {
         if (!callable(self)) fail("bind requires a function");
+        // BoundFunctionCreate reads the target prototype before inspecting
+        // length and name. A Proxy trap can both supply it and throw.
+        auto prototype=prototypeOf(self);
         double length=0;
         if (descriptor(self,"length")) {
             const auto n=get({self,V("length")});
@@ -335,6 +338,7 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
             list.insert(list.end(),args.begin(),args.end());
             return c.invoke(env.ptr->items[0],receiver,list);
         },state,"bound "+(label.type==Tag::String?label.text():std::string()),0,Flavor::Bound);
+        bound.ptr->prototype=std::move(prototype);
         bound.ptr->arity=length;
         bound.ptr->constructor=constructible(self);
         return bound;

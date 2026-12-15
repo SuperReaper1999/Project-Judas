@@ -406,11 +406,15 @@ the object that defined the method. Inherited reads, writes and calls pass
 the actual receiver to getters, setters and proxy traps. Arrows within the
 method keep the same receiver and home object.
 
-`bind` reads the target's current `length` and `name` and preserves
-whether the function accepts `new`. Adding a `prototype` property to an
-arrow function does not make it a constructor. Each generator function
-has its own `prototype`. Replacing it affects subsequent calls while
-existing iterators retain the previous object.
+Native `bind` captures the target's internal prototype before reading its
+`length` and `name`, as required by
+[ECMAScript](https://tc39.es/ecma262/multipage/fundamental-objects.html#sec-function.prototype.bind).
+A proxy's `getPrototypeOf` trap therefore runs first and can stop the
+operation. The bundled QuickJS instead uses the ordinary Function
+prototype; `boundTargetPrototype` pins both results. This does not change
+whether the function accepts `new` or give the bound function its own
+`prototype` property. A generator's own `prototype` property still controls
+new iterators; existing iterators retain the previous object.
 
 Private instance and static fields, methods and accessor pairs belong to
 the declaring class. A subclass with an identically spelled private name
