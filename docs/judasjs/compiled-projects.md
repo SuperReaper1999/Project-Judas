@@ -97,6 +97,14 @@ without executing them. Run `scripts/qualify_sdk.py` as described in
 export receipt and SDK build, contain the fixed registry and exclude the
 interactive script host. The ordinary SDK retains its exact player-copy check.
 
+At `cfea88fe`, the [Ubuntu 24.04 installation test](https://github.com/SuperReaper1999/Project-Judas/actions/runs/49554995012)
+relocated the read-only SDK to a second runner without a checkout. It checked
+the 15 public tools, compiler and system dependencies, compiled and linked
+42 registered scripts across 17 projects, and exercised Play, Export and
+standalone save/reload. The project count measures compilation coverage.
+See the [Carnage continuation check](../CARNAGE_PERFORMANCE.md#clean-desktop-and-installed-sdk-repeat)
+for gameplay evidence from a separate local installation.
+
 ## Relocatable Linux script checker
 
 The experimental `JudasScriptCompiler` component installs a standalone
@@ -167,14 +175,18 @@ python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Te
 
 ## Migration roadmap
 
-* Qualify the installed authoring kit on a separate clean machine,
-  including compiler and library discovery, before switching the Linux default.
+* Check other supported Linux installations and real project migrations
+  before changing the default. The opt-in SDK has passed the separate Ubuntu
+  runner above. A locally built kit can require a newer system C library.
 * Continue language comparisons and real-project checks. Qualify Android
   and browser builds, save exchange and scene transitions before removing
   QuickJS from shipping tools and moving comparison tests off it.
 * The [Android ARM64 link check](../../tests/android_native_smoke/README.md)
   and [freestanding Wasm comparison](../../tests/native_wasm/README.md)
-  are opt-in compiler tests. The normal APK and browser exports still use QuickJS.
+  are opt-in compiler tests. The [APK](../ANDROID.md) and
+  [browser](../BROWSER_SUPPORT.md) exporters offer compiled scripts with
+  `--native-js`. Their default path still uses QuickJS.
+
 ## Experimental multicore scripting
 
 Native Linux exports automatically consider eligible numeric maps during

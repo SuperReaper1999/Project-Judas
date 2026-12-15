@@ -1739,3 +1739,51 @@ SHA-256 inputs for the local build above
 | Workshop | `f6bd4fc9df17d937f91af6b5dc6f0720d3b9acb38eda8e30b4c9b8bddecbace0` |
 | Launcher | `327278eca606e0eacacf981750cdc2074873b52cafd70f561c31fee9b405a0cb` |
 | Timed route | `f75340e181702b113d64833b301a951e050ce01967372f985256ee56db7d14c9` |
+
+### Clean desktop and installed SDK repeat
+
+Clean Experimental `cfea88fe` repeated the four checkpoints above with
+Carnage `d8c552a0`. Both migration players and the separate
+[Linux test SDK](judasjs/compiled-projects.md#full-linux-test-sdk) used source
+fingerprint `5f22f21c1f320e4febc556fa055d5ebda104c08122746b23976e84256076d33b`.
+The project, workshop, launcher, timed inputs, hardware, rendering and
+measurement window were unchanged.
+
+All 16 fresh processes matched their uninterrupted simulation and messages.
+The eight coasting controls still separated from powered motion. Each pair of
+writers produced identical save payloads. The full image check passed at
+165, 190 and 337. All four readers at 235 still lost the live dust at 259.
+All six legacy restarts retained their original cold-contact behaviour.
+
+The read-only SDK exported the same project independently. Its relocated
+player ran with the checkout, SDK and authoring tools hidden. It matched
+450 samples, 15 releases and eight captures. At 337, it continued from its
+own checkpoint and from each earlier clean desktop writer. All three
+loads matched 113 further samples and both remaining captures.
+
+Four more alternating pairs measured these intervals in ms. Each row
+contains 1,320 frames. The separate SDK row used four empty cache profiles.
+
+| Player | p50 | p95 | p99 | Max | Over 16.67 | Over 8.33 | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Native | 10.959 | 11.852 | 12.373 | 22.895 | 1 | 1,317 | 1,247,012 |
+| QuickJS | 10.951 | 11.811 | 12.327 | 14.869 | 0 | 1,318 | 1,217,704 |
+| SDK native, empty caches | 10.947 | 11.834 | 12.279 | 22.943 | 4 | 1,311 | 1,244,348 |
+
+Garage loading at frame 23 took 2,992–3,091 ms outside the gameplay window.
+The first native release at frame 210 spanned 10.642, 22.895 and 5.305 ms
+across three frames. Later native releases took 12.591, 13.653 and 12.162 ms.
+The near-equal p99 values give no evidence of a scripting speed advantage.
+The 120 FPS target remains open.
+
+The independent SDK launches missed 16.67 ms only at the first burst.
+Two more runs per cache condition, in mirrored order, isolated the effect.
+Frame 210 took 21.85/21.73 ms with empty caches, 19.39/19.96 ms with shader
+files alone, 15.01/15.25 ms with the Vulkan pipeline cache alone and
+13.80/13.13 ms with both. These runs used the same executable and work counts.
+
+| Player | SHA-256 |
+| --- | --- |
+| Native | `ee1d5eccd8f6e2591b177f8452cf33c8e8f03c9664213663af495601950252e3` |
+| QuickJS | `27489e3b0878971fb7c8bc000f54ad2d099005491cf5ca67dd381663d08c80f4` |
+| SDK native | `5d698216430b52de04f77ef279e65613c2a9efa4a3fb220f25f3a29931184cd7` |
