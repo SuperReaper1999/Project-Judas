@@ -118,6 +118,9 @@ def android_manifest(a, engine_version):
     # Native activity policy is authoritative; no per-frame orientation workaround.
     if a.orientation not in ('any', 'landscape', 'portrait', 'sensorLandscape', 'sensorPortrait'):
         raise ValueError('Unsupported Android orientation')
+    # System overlays (including display cutout changes) can replace Android's
+    # resource paths. Let SDL keep its native window through that change.
+    # Game files come from the immutable export and use no themed views.
     orientation = '' if a.orientation == 'any' else f' android:screenOrientation="{a.orientation}"'
     return f'''<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{a.id}" android:versionCode="{a.version_code}" android:versionName="{escape(a.version_name,{chr(34):"&quot;"})}">
 <uses-permission android:name="android.permission.INTERNET"/>
@@ -134,7 +137,7 @@ def android_manifest(a, engine_version):
 <meta-data android:name="judas.benchmark.key" android:value="{escape(a.benchmark_key,{chr(34):'&quot;'})}"/>
 <meta-data android:name="judas.benchmark.seconds" android:value="{a.benchmark_seconds}"/>
 <meta-data android:name="judas.benchmark.warmup" android:value="{a.benchmark_warmup}"/>
-<activity{orientation} android:name="org.projectjudas.runtime.JudasActivity" android:exported="true" android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|layoutDirection|density|navigation" android:resizeableActivity="true">
+<activity{orientation} android:name="org.projectjudas.runtime.JudasActivity" android:exported="true" android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|layoutDirection|density|navigation|assetsPaths" android:resizeableActivity="true">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
 </activity></application></manifest>'''
 

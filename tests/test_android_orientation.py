@@ -34,6 +34,17 @@ class AndroidOrientationTests(unittest.TestCase):
                 self.assertEqual(activity.get(ANDROID + 'resizeableActivity'), 'true')
                 self.assertEqual(root.find('uses-sdk').get(ANDROID + 'targetSdkVersion'), '36')
 
+    def test_resource_overlay_does_not_request_an_activity_restart(self):
+        # SDL owns a live native window. Keep config handling scoped to the
+        # named changes instead of absorbing arbitrary future reconfigurations.
+        for policy in ('any', 'landscape', 'portrait', 'sensorLandscape', 'sensorPortrait'):
+            with self.subTest(policy=policy):
+                args = self.args('--orientation', policy)
+                activity = ET.fromstring(android_manifest(args, '1.0')).find('application/activity')
+                changes = activity.get(ANDROID + 'configChanges', '').split('|')
+                self.assertIn('assetsPaths', changes)
+                self.assertNotIn('allKnown', changes)
+
     def test_invalid_policy_rejects(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             self.args('--orientation', 'sideways')

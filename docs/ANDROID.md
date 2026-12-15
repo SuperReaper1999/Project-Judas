@@ -301,6 +301,22 @@ Keep layouts responsive through UI anchors and
 size on every device. Desktop aspect tests are described in
 [the application harness guide](TEST_HARNESS.md#window-size-and-rotation-layout-tests).
 
+### Resource changes during play
+
+The exported activity handles Android
+[asset path changes](https://developer.android.com/reference/android/content/pm/ActivityInfo#CONFIG_ASSETS_PATHS)
+through SDL. For example, changing the simulated display cutout on Android 16
+can otherwise tear down the native window while a game is running. This flag
+covers Android resource overlays. It does not keep an app alive across a
+process kill or an APK update.
+
+To check on a disposable API 36 emulator, move in Browser Player Lab and
+switch to third person. Enable a simulated corner cutout in Developer options,
+move again, then restore the original setting. Check that the camera mode and
+position persist, input still moves the player and the gameplay tick counter
+keeps increasing. Inspect the SDL activity lifecycle in logcat too. A restarted
+activity can share the previous process ID.
+
 ### Orientation acceptance for the Alpha v1.0.4 patch
 
 ### Development whole-frame benchmark APKs
