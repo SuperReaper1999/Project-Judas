@@ -20,13 +20,15 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def toolbar(editor, project, evidence, steps, backend):
+def toolbar(editor, project, evidence, steps, backend, *, installed=False):
     evidence.mkdir()
     prefix = evidence / "toolbar"
     env = dict(os.environ, JUDAS_ENGINE_ROOT=str(REPO), JUDAS_GRAPHICS=backend,
                JUDAS_TRACE_FIXED="1", JUDAS_EDITOR_AUTOTEST=str(prefix),
                JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES="1", XDG_DATA_HOME=str(evidence / "user"),
                XDG_CONFIG_HOME=str(evidence / "config"), XDG_STATE_HOME=str(evidence / "state"))
+    if installed:
+        env.pop('JUDAS_ENGINE_ROOT')
     out, err = evidence / "stdout.log", evidence / "editor.log"
     with out.open("wb") as stdout, err.open("wb") as stderr:
         proc = subprocess.Popen([editor, project], env=env, cwd=project.parent, stdout=stdout, stderr=stderr)

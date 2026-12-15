@@ -35,13 +35,67 @@ Keep the source build, its compiler and any dependency paths available on the
 authoring machine. The game package runs independently of the build tools.
 The installed Alpha and portable SDKs do not acquire this feature from a
 separate source build. This profile builds tools for use in their checkout.
-For the full existing SDK inventory use a separate mixed configuration.
-For native Linux authoring use the smaller kit below.
+For installed native authoring, choose the full test SDK or the smaller
+authoring kit below.
 
 For the migration configuration, set `-DJUDAS_NATIVE_DESKTOP=OFF` and
 `-DJUDAS_NATIVE_OBJECTS=ON` instead. This keeps native Play and desktop
 Export alongside a QuickJS source player, exporter and optional mixed editor.
-With both options off the default build still uses QuickJS.
+With all three native options off the default build still uses QuickJS.
+
+## Full Linux test SDK
+
+`JUDAS_NATIVE_TEST_SDK=ON` selects the native desktop engine and installed
+compiler for the entire public tool inventory. Use Linux, CMake 3.21+, Ninja,
+Python 3.11+, Node and the pinned parser. Keep the staged SDK together and
+copy example projects to writable directories. Run the tools from the
+installation root. The intermediate build tools expect the installed layout.
+
+For a system Vulkan build on Debian or Ubuntu, use compiler notices from the
+packages you actually link. For OpenGL alone, set `JUDAS_VULKAN=OFF` and
+omit both the notices command and the metadata argument.
+
+```sh
+npm ci --ignore-scripts --prefix tools/verification
+b=build
+notices="$PWD/.cache/test-sdk-notices"
+python3 tools/vulkan/debian_compiler_notices.py "$notices"
+python3 tools/workspace_storage.py run -- cmake -S . -B "$b" -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DJUDAS_BUILD_CHANNEL=Experimental \
+  -DJUDAS_NATIVE_TEST_SDK=ON -DJUDAS_SDK_RELEASE=OFF -DJUDAS_NATIVE_JS= \
+  -DJUDAS_VULKAN=ON -DJUDAS_VULKAN_PACKAGE_METADATA="$notices"
+python3 tools/workspace_storage.py run -- cmake --build "$b" -j2 --target judas_linux_native_test_sdk
+sdk="$b/linux-native-test-sdk"
+python3 "$sdk/tools/package_sdk.py" verify "$sdk"
+python3 "$sdk/tools/inspect_sdk.py" "$sdk" --host-check --output .cache/native-test-host.json
+```
+
+To stage directly to a dedicated installation, configure
+`JUDAS_NATIVE_TEST_SDK_OUTPUT` with that absolute directory and use it for
+`sdk`. Restaging verifies the previous test inventory before replacement.
+Choose a new destination for a damaged installation. The target records
+`native-test-audit.json` and `native-test-link.json` under the build directory.
+The graph, engine archive, public binaries and recorded player link are checked
+for QuickJS. The manifest uses the `native-test` preset and the build ID ends
+in `-native-test`. Release packaging rejects that identity.
+
+The authoring dependencies are the same as the compact kit below. Inspect
+`share/judas/player/link.json` for the compiler path and system libraries.
+The Ubuntu 24.04 check uses Node 22, the system C++ compiler, SDL2 and Vulkan
+development packages, binutils and working graphics drivers. Games export
+with a fixed registry. No Node or C++ compiler is needed to play them.
+
+```sh
+"$sdk/judas_editor" /path/to/game.judasproj
+"$sdk/judas_export" /path/to/game.judasproj /path/to/new-package
+```
+
+Use the same portable authoring test below for either installation. On a full
+SDK it also compiles and links the registered scripts in each shipped project
+without executing them. Run `scripts/qualify_sdk.py` as described in
+[distribution](../DISTRIBUTION.md). The compiled player must match the
+export receipt and SDK build, contain the fixed registry and exclude the
+interactive script host. The ordinary SDK retains its exact player-copy check.
 
 ## Relocatable Linux script checker
 

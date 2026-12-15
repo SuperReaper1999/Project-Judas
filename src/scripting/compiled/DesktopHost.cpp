@@ -28,7 +28,11 @@ using Json = nlohmann::json;
 
 #ifdef JUDAS_INSTALLED_COMPILER
 fs::path compilerRoot() {
-    return fs::read_symlink("/proc/self/exe").parent_path().parent_path() / "share/judas/compiler";
+    auto prefix = fs::read_symlink("/proc/self/exe").parent_path();
+#ifndef JUDAS_SDK_ROOT_TOOLS
+    prefix = prefix.parent_path();
+#endif
+    return prefix / "share/judas/compiler";
 }
 fs::path cacheRoot() {
     const char *cache = std::getenv("XDG_CACHE_HOME");

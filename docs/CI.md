@@ -21,6 +21,16 @@ checks and a detached viewport run on each backend. The detached viewport case
 is explicitly selected there and requires SDL X11 and present-fence capability
 for its Vulkan path.
 
+`linux-native-test-sdk.yml` exercises the opt-in Linux compiled scripting SDK
+on relevant Experimental pushes, pull requests targeting Experimental and
+manual runs. It audits the build graph and links, then moves the test installation
+and fixtures to a second Ubuntu 24.04 job without the engine checkout. The
+consumer verifies the read-only SDK and host ABI, checks all shipped script
+projects, exercises the public tools and relocated games on software graphics,
+and checks incremental Play, Export,
+save, fresh-process reload and scene reset. The transfer archive has one day
+of retention. Neither this workflow nor its artifacts promote a release.
+
 Compiler caches validate actual inputs and preserve source-path semantics.
 Dependency keys include toolchain/dependency identities; SDKs are freshly staged.
 A cache hit is not qualification. Local [storage budgets](WORKSPACE_STORAGE.md)

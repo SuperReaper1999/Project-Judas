@@ -20,7 +20,28 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode=True
 
 
-def qualify_alpha_v2(sdk, work, env, run):
+def verify_export_player(sdk, package, native):
+    """A compiled game replaces the interactive script host with its own registry."""
+    executable = 'judas.exe' if os.name == 'nt' else 'judas'
+    with (package / executable).open('rb') as exported, (sdk / executable).open('rb') as packaged:
+        actual = hashlib.file_digest(exported, 'sha256').hexdigest()
+        original = hashlib.file_digest(packaged, 'sha256').hexdigest()
+    if not native:
+        if actual != original:
+            raise ValueError('Export runtime differs from SDK')
+        return
+    provenance = json.loads((package / 'BUILD_PROVENANCE.json').read_text())
+    build = json.loads((sdk / 'BUILD_INFO.json').read_text())
+    if (actual == original or actual != provenance['runtime_sha256'] or
+            provenance['runtime'] != build or provenance['exporter'] != build):
+        raise ValueError('Compiled game does not match its SDK and exported player receipt')
+    symbols = subprocess.check_output(['nm', '-C', package / executable], text=True, timeout=60)
+    if ('JudasCompiled::projectModules()' not in symbols or
+            any(name in symbols for name in ('EnableNativePlay', 'JS_NewRuntime', 'JS_Eval'))):
+        raise ValueError('Expected a fixed script registry without the authoring host or QuickJS')
+
+
+def qualify_alpha_v2(sdk, work, env, run, native):
     """Exercise the packaged, skinned groom project and a live API round trip."""
     project = work/'hair-project'
     shutil.copytree(sdk/'projects/hair_fur_lab', project)
@@ -69,13 +90,12 @@ Showcase.prototype.update = function () {
 export default Showcase;
 ''', encoding='utf-8')
     package = work/'hair-export'
-    run('hair-export', [sdk/'judas_export', project_file, package, sdk/'judas'])
+    runtime = [] if native else [sdk/'judas']
+    run('hair-export', [sdk/'judas_export', project_file, package, *runtime])
     moved = work/'hair-relocated'
     package.rename(moved)
     exe = moved/'judas'
-    with exe.open('rb') as exported, (sdk/'judas').open('rb') as packaged:
-        if hashlib.file_digest(exported, 'sha256').digest() != hashlib.file_digest(packaged, 'sha256').digest():
-            raise ValueError('Hair export runtime differs from the candidate SDK')
+    verify_export_player(sdk, moved, native)
     # Explicit backend launches exercise the same standalone archive that is
     # then run without a launch override for the in-process switch.
     for backend in ('opengl', 'vulkan'):
@@ -103,6 +123,7 @@ def main():
     a=p.parse_args();sdk=a.sdk.resolve();work=a.work.resolve();work.mkdir(exist_ok=False,parents=True)
     windows=os.name=='nt';ext='.exe' if windows else '';rows=[]
     identity=json.loads((sdk/'BUILD_INFO.json').read_text())
+    native=json.loads((sdk/'SDK_MANIFEST.json').read_text()).get('preset')=='native-test'
     if a.vulkan and (windows or a.rootfs or not identity.get('vulkan')):
         p.error('--vulkan requires a Vulkan-enabled SDK on a native Linux host')
     if a.alpha_v2 and not a.vulkan:
@@ -164,8 +185,7 @@ def main():
     run('sdk-verify-after',prefix()+[py,inner_sdk/'tools/package_sdk.py','verify',inner_sdk])
     for name in ['editor-export','cli-export']:
         source=work/name;moved=work/('moved-'+name);shutil.move(str(source),moved)
-        expected=hashlib.sha256((sdk/('judas'+ext)).read_bytes()).hexdigest()
-        if hashlib.sha256((moved/('judas'+ext)).read_bytes()).hexdigest()!=expected:raise ValueError('Export runtime differs from SDK')
+        verify_export_player(sdk, moved, native)
         if identity.get('vulkan'):
             compiler_notices='third_party/vulkan'
             for notice in (sdk/compiler_notices).rglob('*'):
@@ -187,7 +207,7 @@ def main():
                 dict(graphics_env,JUDAS_TEST_SCRIPT=str(driver/'smoke.test')),vulkan_graphics=a.vulkan)
         if not (driver/'moved.png').is_file():raise ValueError('Relocated game did not render a frame')
     if a.alpha_v2:
-        qualify_alpha_v2(sdk, work, base_env, run)
+        qualify_alpha_v2(sdk, work, base_env, run, native)
         run('sdk-verify-after-alpha-v2',[py, sdk/'tools/package_sdk.py','verify',sdk])
     (work/'COMPLETE.json').write_text(json.dumps({'passed':True,'build':identity,'sourceOnlyMounted':False,'packageOnlyNamespaces':bool(a.rootfs),'softwareGraphics':bool(a.rootfs or a.mesa),'hardwareAcceptance':False,'operations':len(rows),'alphaV2':a.alpha_v2},indent=2)+'\n')
     print('SDK workflows passed:',work)

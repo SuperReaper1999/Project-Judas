@@ -10,7 +10,11 @@ import tempfile
 
 
 def build(project, destination):
-    root = Path(__file__).resolve().parents[1]
+    tools = Path(__file__).resolve().parent
+    # The compact kit installs in bin/. Full SDK tools live beside BUILD_INFO.
+    root = tools if (tools / 'BUILD_INFO.json').is_file() else tools.parent
+    if root != tools and (tools.name != 'bin' or not (root / 'BUILD_INFO.json').is_file()):
+        raise ValueError('Missing installed SDK build identity')
     compiler = root / 'share/judas/compiler'
     kit = root / 'share/judas/player'
     link = json.loads((kit / 'link.json').read_text())
@@ -24,7 +28,7 @@ def build(project, destination):
         obj = source.with_suffix('.cpp.o')
         env = dict(os.environ, JUDAS_TYPESCRIPT=str(compiler / 'parser/typescript.js'))
         subprocess.run(['node', compiler / 'scripts/native_objects.mjs', project, source,
-                        '--project', root / 'bin/judas_export'], check=True, cwd=compiler, env=env)
+                        '--project', tools / 'judas_export'], check=True, cwd=compiler, env=env)
         subprocess.run([link['compiler'], '-std=gnu++17', '-DNDEBUG', '-O2', '-fno-fast-math',
                         '-ffp-contract=off', '-I', compiler / 'src', '-c', source, '-o', obj],
                        cwd=kit, check=True)

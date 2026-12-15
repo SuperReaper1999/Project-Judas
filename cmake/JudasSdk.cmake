@@ -2,6 +2,9 @@
 # Include after all executable declarations so late subsystems cannot disappear.
 find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
 if(NOT Python3_Interpreter_FOUND)
+    if(JUDAS_NATIVE_TEST_SDK)
+        message(FATAL_ERROR "JUDAS_NATIVE_TEST_SDK requires Python 3.11+")
+    endif()
     message(STATUS "Judas SDK staging requires Python 3.11+; native runtime targets are still available")
     return()
 endif()
@@ -37,7 +40,10 @@ if(JUDAS_NATIVE_DESKTOP)
     if(TARGET judas_native_authoring)
         message(STATUS "Judas: build judas_native_authoring for tools/stage_native_authoring.py")
     endif()
-    return()
+    if(NOT JUDAS_NATIVE_TEST_SDK)
+        return()
+    endif()
+    list(APPEND judas_sdk_preset --native-test)
 endif()
 if(WIN32)
     set(judas_sdk_target judas_windows_sdk)
@@ -54,13 +60,23 @@ else()
     else()
         set(judas_sdk_directory linux-sdk)
     endif()
+    if(JUDAS_NATIVE_TEST_SDK)
+        set(judas_sdk_target judas_linux_native_test_sdk)
+        set(judas_sdk_directory linux-native-test-sdk)
+    endif()
+endif()
+set(judas_sdk_output "${CMAKE_BINARY_DIR}/${judas_sdk_directory}")
+if(JUDAS_NATIVE_TEST_SDK)
+    set(JUDAS_NATIVE_TEST_SDK_OUTPUT "${judas_sdk_output}" CACHE PATH
+        "Separate installation directory for the compiled scripting test SDK")
+    set(judas_sdk_output "${JUDAS_NATIVE_TEST_SDK_OUTPUT}")
 endif()
 add_custom_target(${judas_sdk_target}
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/package_sdk.py" stage
         --source "${CMAKE_SOURCE_DIR}"
         --bin-dir "$<TARGET_FILE_DIR:judas>"
         --build-info "${CMAKE_BINARY_DIR}/judas-build-info-$<CONFIG>.json"
-        --output "${CMAKE_BINARY_DIR}/${judas_sdk_directory}"
+        --output "${judas_sdk_output}"
         --replace --probe-tools ${judas_sdk_preset}
     DEPENDS ${JUDAS_SDK_TOOLS}
     VERBATIM)

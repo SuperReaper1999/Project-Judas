@@ -9,6 +9,12 @@ set(judas_host_abi "LINKER:--export-dynamic-symbol=*13JudasCompiled*")
 target_link_options(judas_editor PRIVATE "LINKER:-Map,${CMAKE_CURRENT_BINARY_DIR}/judas-editor.map")
 if(JUDAS_NATIVE_DESKTOP)
     target_compile_definitions(judas_desktop_host PRIVATE JUDAS_NATIVE_DESKTOP=1)
+    if(JUDAS_NATIVE_TEST_SDK)
+        # The full SDK puts its executables at the root. They must never pick
+        # up compiler scripts from the checkout that built the SDK.
+        target_compile_definitions(judas_desktop_host PRIVATE
+            JUDAS_INSTALLED_COMPILER=1 JUDAS_SDK_ROOT_TOOLS=1)
+    endif()
     target_sources(judas_engine INTERFACE "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:$<TARGET_OBJECTS:judas_desktop_host>>")
     target_link_options(judas_engine INTERFACE "${judas_host_abi}")
     target_link_libraries(judas_engine INTERFACE ${CMAKE_DL_LIBS})
@@ -65,15 +71,21 @@ if(JUDAS_NATIVE_DESKTOP)
     judas_warnings(judas_sdk_script_check)
     install(TARGETS judas_sdk_script_check RUNTIME DESTINATION bin
         COMPONENT JudasScriptCompiler EXCLUDE_FROM_ALL)
-    foreach(input IN LISTS play_inputs)
-        get_filename_component(folder "${input}" DIRECTORY)
-        install(FILES "${input}" DESTINATION "share/judas/compiler/${folder}"
-            COMPONENT JudasScriptCompiler EXCLUDE_FROM_ALL)
-    endforeach()
+    function(judas_install_compiler_inputs component)
+        foreach(input IN LISTS play_inputs)
+            get_filename_component(folder "${input}" DIRECTORY)
+            install(FILES "${input}" DESTINATION "share/judas/compiler/${folder}"
+                COMPONENT ${component} EXCLUDE_FROM_ALL)
+        endforeach()
+        set(parser "tools/verification/node_modules/typescript")
+        if(JUDAS_NATIVE_TEST_SDK AND NOT EXISTS "${CMAKE_SOURCE_DIR}/${parser}/lib/typescript.js")
+            message(FATAL_ERROR "Native test SDK staging needs the bundled parser. Run npm ci --ignore-scripts --prefix tools/verification")
+        endif()
+        install(FILES "${parser}/lib/typescript.js" "${parser}/LICENSE.txt" "${parser}/ThirdPartyNoticeText.txt"
+            DESTINATION share/judas/compiler/parser COMPONENT ${component} EXCLUDE_FROM_ALL)
+    endfunction()
+    judas_install_compiler_inputs(JudasScriptCompiler)
     if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.21)
         include(cmake/JudasNativeAuthoring.cmake)
     endif()
-    set(parser "tools/verification/node_modules/typescript")
-    install(FILES "${parser}/lib/typescript.js" "${parser}/LICENSE.txt" "${parser}/ThirdPartyNoticeText.txt"
-        DESTINATION share/judas/compiler/parser COMPONENT JudasScriptCompiler EXCLUDE_FROM_ALL)
 endif()

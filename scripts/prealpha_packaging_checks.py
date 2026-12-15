@@ -11,6 +11,7 @@ import os
 from pathlib import Path, PureWindowsPath
 import re
 import shutil
+import shlex
 import sys
 import subprocess
 import tarfile
@@ -272,6 +273,50 @@ add_executable(${target} ${sources})
                 package_sdk.stage(self.args)
             probe.assert_called_once()
         self.assertFalse(self.output.exists())
+
+    def test_native_test_sdk_identity_cannot_be_relabelled_or_replace_regular_sdk(self):
+        package_sdk.stage(self.args)
+        receipt = (self.output / package_sdk.MANIFEST).read_bytes()
+        self.args.native_test = True
+        with self.assertRaisesRegex(ValueError, "JUDAS_NATIVE_TEST_SDK"):
+            package_sdk.stage(self.args)
+        self.build_info.write_text(json.dumps(dict(BUILD, build_id='fixture-native-test')))
+        with self.assertRaisesRegex(ValueError, "replace a conventional SDK"):
+            package_sdk.stage(self.args)
+        self.args.native_test = False
+        with self.assertRaisesRegex(ValueError, "JUDAS_NATIVE_TEST_SDK"):
+            package_sdk.stage(self.args)
+        with self.assertRaisesRegex(ValueError, "cannot be used for a release"):
+            package_sdk.identity(self.build_info, release=True)
+        self.assertEqual(receipt, (self.output / package_sdk.MANIFEST).read_bytes())
+        package_sdk.verify(self.output)
+
+    def test_native_player_uses_the_audited_link_and_excludes_host_objects(self):
+        record = self.binaries / 'native-test-link.json'
+        inputs = ['main.cpp.o', 'libjudas_native_engine.a']
+        command = ['/usr/bin/c++', 'DesktopHost.cpp.o', 'DesktopDebugger.cpp.o', *inputs, '-o', 'judas']
+        line = shlex.join(['stage.py', '--record', str(record), *command]) + ' && :'
+        audit = {'links': {'judas': line}}
+        record.write_text(json.dumps(command + ['-lquickjs']))
+        with self.assertRaisesRegex(ValueError, 'Stale or different'):
+            package_sdk.audited_player_link(self.binaries, audit)
+        record.write_text(json.dumps(command))
+        self.assertEqual(package_sdk.audited_player_link(self.binaries, audit), command)
+        for name in inputs:
+            (self.binaries / name).write_text(name)
+        for i, extra in enumerate((['-lquickjs'], ['libjudas_engine.a'], [])):
+            root = self.root / f'native {i}'
+            (root / 'share/judas').mkdir(parents=True)
+            if extra:
+                if extra[0].endswith('.a'):
+                    (self.binaries / extra[0]).write_text('mixed archive')
+                with self.assertRaisesRegex(ValueError, 'Interpreter dependency'):
+                    package_sdk.install_native_player(self.binaries, root, command + extra)
+                continue
+            package_sdk.install_native_player(self.binaries, root, command)
+            recipe = package_sdk.read_json(root / 'share/judas/player/link.json')
+            self.assertEqual(recipe['args'], inputs)
+            self.assertEqual(set(recipe['hashes']), {'share/judas/player/' + item for item in inputs})
 
     def test_refuse_replacing_binary_directory_ancestor(self):
         self.args.output = self.root

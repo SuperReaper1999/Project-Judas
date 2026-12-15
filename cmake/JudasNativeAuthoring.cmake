@@ -19,16 +19,27 @@ judas_installed_tool(judas_sdk_runtime judas ${JUDAS_PLAYER_SOURCES})
 target_compile_definitions(judas_sdk_runtime PRIVATE JUDAS_RUNTIME_BUILD_CONFIG="$<CONFIG>")
 # Record the actual host link inputs. The staged game replaces the two
 # interactive host objects with its own generated registry.
-set(recorder "${CMAKE_SOURCE_DIR}/tools/stage_native_authoring.py")
-set_property(TARGET judas_sdk_runtime PROPERTY CXX_LINKER_LAUNCHER
-    "${Python3_EXECUTABLE};-B;${recorder};--record;${CMAKE_BINARY_DIR}/authoring/link.json")
-set_property(TARGET judas_sdk_runtime APPEND PROPERTY LINK_DEPENDS "${recorder}")
+function(judas_record_player_link target filename)
+    set(recorder "${CMAKE_SOURCE_DIR}/tools/stage_native_authoring.py")
+    set_property(TARGET ${target} PROPERTY CXX_LINKER_LAUNCHER
+        "${Python3_EXECUTABLE};-B;${recorder};--record;${CMAKE_BINARY_DIR}/${filename}")
+    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${recorder}")
+endfunction()
+judas_record_player_link(judas_sdk_runtime authoring/link.json)
 add_custom_target(judas_native_authoring DEPENDS judas_sdk_script_check
     judas_sdk_editor judas_sdk_export judas_sdk_runtime judas_sdk_mod)
-install(PROGRAMS scripts/compile_installed_game.py DESTINATION bin RENAME judas_compile_game
-    COMPONENT JudasAuthoring EXCLUDE_FROM_ALL)
-install(FILES src/scripting/compiled/Numeric.h src/scripting/compiled/ArrayGuards.h
-    DESTINATION share/judas/compiler/src/scripting/compiled COMPONENT JudasAuthoring EXCLUDE_FROM_ALL)
+function(judas_install_game_compiler component tools)
+    install(PROGRAMS scripts/compile_installed_game.py DESTINATION ${tools} RENAME judas_compile_game
+        COMPONENT ${component} EXCLUDE_FROM_ALL)
+    install(FILES src/scripting/compiled/Numeric.h src/scripting/compiled/ArrayGuards.h
+        DESTINATION share/judas/compiler/src/scripting/compiled COMPONENT ${component} EXCLUDE_FROM_ALL)
+endfunction()
+judas_install_game_compiler(JudasAuthoring bin)
+if(JUDAS_NATIVE_TEST_SDK)
+    judas_record_player_link(judas native-test-link.json)
+    judas_install_compiler_inputs(JudasTestCompiler)
+    judas_install_game_compiler(JudasTestCompiler .)
+endif()
 install(DIRECTORY assets/fonts assets/branding assets/editor DESTINATION assets
     COMPONENT JudasAuthoring EXCLUDE_FROM_ALL)
 install(FILES LICENSE DESTINATION . COMPONENT JudasAuthoring EXCLUDE_FROM_ALL)

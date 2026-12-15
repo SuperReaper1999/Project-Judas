@@ -21,6 +21,7 @@ import publish_release
 import assemble_release_run
 sys.path.insert(0,str(ROOT/'scripts'))
 import qualify_m100
+import qualify_sdk
 
 
 def sdk(path,platform,vulkan=True):
@@ -60,6 +61,40 @@ class ReleaseNotes(unittest.TestCase):
 
 
 class QualificationScope(unittest.TestCase):
+    def test_compiled_export_requires_matching_receipts_and_a_fixed_player(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sdk_root = Path(tmp)
+            package = sdk_root / 'game'
+            package.mkdir()
+            name = 'judas.exe' if os.name == 'nt' else 'judas'
+            (sdk_root / name).write_bytes(b'authoring host')
+            game = package / name
+            game.write_bytes((sdk_root / name).read_bytes())
+            qualify_sdk.verify_export_player(sdk_root, package, False)
+            game.write_bytes(b'compiled game')
+            with self.assertRaisesRegex(ValueError, 'differs from SDK'):
+                qualify_sdk.verify_export_player(sdk_root, package, False)
+            build = {'build_id': 'compiled-native-test'}
+            (sdk_root / 'BUILD_INFO.json').write_text(json.dumps(build))
+            provenance = dict(exporter=build, runtime=build, runtime_sha256=package_sdk.digest(game))
+            receipt = package / 'BUILD_PROVENANCE.json'
+            receipt.write_text(json.dumps(provenance))
+            registry = 'JudasCompiled::projectModules()'
+            with patch.object(qualify_sdk.subprocess, 'check_output', return_value=registry):
+                qualify_sdk.verify_export_player(sdk_root, package, True)
+            for symbol in ('', registry + ' JS_NewRuntime', registry + ' EnableNativePlay'):
+                with patch.object(qualify_sdk.subprocess, 'check_output', return_value=symbol):
+                    with self.assertRaisesRegex(ValueError, 'fixed script registry'):
+                        qualify_sdk.verify_export_player(sdk_root, package, True)
+            for key in provenance:
+                receipt.write_text(json.dumps(dict(provenance, **{key: 'stale'})))
+                with self.assertRaisesRegex(ValueError, 'player receipt'):
+                    qualify_sdk.verify_export_player(sdk_root, package, True)
+            game.write_bytes((sdk_root / name).read_bytes())
+            receipt.write_text(json.dumps(dict(provenance, runtime_sha256=package_sdk.digest(game))))
+            with self.assertRaisesRegex(ValueError, 'player receipt'):
+                qualify_sdk.verify_export_player(sdk_root, package, True)
+
     def test_learning_projects_follow_inventory_without_selecting_other_games(self):
         spec=json.loads((ROOT/'packaging/sdk-inventory.json').read_text())
         spec['directories'].append('projects/future_workshop')

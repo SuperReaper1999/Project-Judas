@@ -1,0 +1,159 @@
+name: Linux native scripting test SDK
+
+on:
+  push:
+    branches: [Experimental]
+    paths:
+      - '.github/workflows/linux-native-test-sdk.yml'
+      - 'CMakeLists.txt'
+      - 'cmake/JudasNative*.cmake'
+      - 'cmake/JudasBuildIdentity.cmake'
+      - 'cmake/JudasSdk.cmake'
+      - 'packaging/sdk-inventory.json'
+      - 'tools/package_sdk.py'
+      - 'tools/stage_native_authoring.py'
+      - 'scripts/compile_installed_game.py'
+      - 'scripts/native_play.mjs'
+      - 'scripts/qualify_sdk*.py'
+      - 'src/scripting/compiled/DesktopHost.cpp'
+      - 'src/ProjectExporter.cpp'
+      - 'projects/native_delivery/Tests/audit_desktop.py'
+      - 'projects/native_delivery/Tests/prove_portable_authoring.py'
+  pull_request:
+    branches: [Experimental]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-test-sdk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      CCACHE_DIR: /home/runner/.cache/ccache
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Prepare the compiler, parser and Vulkan notices
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++ ccache libsdl2-dev libglm-dev libvulkan-dev glslang-dev glslang-tools spirv-tools
+          npm ci --ignore-scripts --prefix tools/verification
+          python3 tools/vulkan/debian_compiler_notices.py "$RUNNER_TEMP/notices"
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/ccache
+            build/unicode
+          key: native-test-sdk-ubuntu-24.04-v1-${{ github.sha }}
+          restore-keys: native-test-sdk-ubuntu-24.04-v1-
+      - name: Build and audit the opt-in SDK
+        run: |
+          python3 tools/workspace_storage.py run -- cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DJUDAS_BUILD_CHANNEL=Experimental \
+            -DJUDAS_NATIVE_TEST_SDK=ON -DJUDAS_VULKAN=ON \
+            -DJUDAS_VULKAN_PACKAGE_METADATA="$RUNNER_TEMP/notices" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          python3 tools/workspace_storage.py run -- cmake --build build --target judas_linux_native_test_sdk -j2
+          python3 tools/package_sdk.py verify build/linux-native-test-sdk
+      - name: Transfer the SDK and the separate gameplay fixture
+        run: |
+          tar -czf "$RUNNER_TEMP/installation.tar.gz" -C build linux-native-test-sdk \
+            -C "$GITHUB_WORKSPACE" projects/browser_player_lab \
+            scripts/qualify_sdk.py scripts/qualify_sdk_workflows.py tools/build_linux_baseline.py tests/fixtures/rendering \
+            projects/native_delivery/Tests/{prove_portable_authoring,prove_editor_play,prove_browser,player_trace}.py
+          cd "$RUNNER_TEMP"
+          sha256sum installation.tar.gz > installation.tar.gz.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-installation-${{ github.sha }}
+          path: ${{ runner.temp }}/installation.tar.gz*
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-desktop-audit-${{ github.sha }}
+          path: |
+            build/native-test-audit.json
+            build/native-test-link.json
+            build/linux-native-test-sdk/SDK_MANIFEST.json
+          if-no-files-found: error
+          retention-days: 7
+
+  installed:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    env:
+      SDL_VIDEODRIVER: x11
+      SDL_AUDIODRIVER: dummy
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Install host dependencies without an engine checkout
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ binutils libsdl2-dev libvulkan-dev xvfb xauth libgl1-mesa-dri mesa-vulkan-drivers vulkan-validationlayers
+          icd=$(dpkg-query -L mesa-vulkan-drivers | grep '/lvp_icd[^/]*\.json$')
+          test -f "$icd"
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
+      - name: Download this run's test installation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "test-installation-$GITHUB_SHA"
+      - name: Relocate and verify the read-only SDK
+        run: |
+          sha256sum --check installation.tar.gz.sha256
+          tar -xzf installation.tar.gz
+          sdk="$RUNNER_TEMP/Moved SDK"
+          mv linux-native-test-sdk "$sdk"
+          chmod -R a-w "$sdk"
+          python3 "$sdk/tools/package_sdk.py" verify "$sdk"
+          python3 "$sdk/tools/inspect_sdk.py" "$sdk" --host-check --max-glibc 2.39 \
+            --require-os ubuntu:24.04 --output "$RUNNER_TEMP/host.json"
+      - name: Exercise project creation, public tools and moved compiled exports
+        run: |
+          for backend in opengl vulkan; do
+            flags=()
+            if [[ "$backend" == vulkan ]]; then flags+=(--vulkan); fi
+            xvfb-run -a python3 -B scripts/qualify_sdk.py --sdk "$RUNNER_TEMP/Moved SDK" \
+              --work "$RUNNER_TEMP/qualification-$backend" "${flags[@]}"
+          done
+        shell: bash
+      - name: Check installed Play, Export and standalone save continuation
+        run: |
+          sdk="$RUNNER_TEMP/Moved SDK"
+          xvfb-run -a -s "-screen 0 1920x1080x24" python3 -Bu projects/native_delivery/Tests/prove_portable_authoring.py \
+            --installed "$sdk" "$RUNNER_TEMP" | tee "$RUNNER_TEMP/installed.log"
+          python3 "$sdk/tools/package_sdk.py" verify "$sdk"
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-test-host-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/host.json
+            ${{ runner.temp }}/installed.log
+            ${{ runner.temp }}/qualification-*/*.log
+            ${{ runner.temp }}/qualification-*/*.json
+            ${{ runner.temp }}/qualification-*/tool-operations/*.json
+          retention-days: 7

@@ -31,6 +31,17 @@ cmake --build build --target judas_linux_sdk -j2
 python3 build/linux-sdk/tools/package_sdk.py verify build/linux-sdk
 ```
 
+For the opt-in [compiled JudasJS test SDK](judasjs/compiled-projects.md#full-linux-test-sdk),
+use `judas_linux_native_test_sdk` in a native test configuration. It uses the
+same tool and example inventory. The normal SDK target and release process
+remain separate. With the test installation in `$sdk`, use new work directories
+for the editor, tools and relocated games. The Vulkan run requires validation layers.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -B scripts/qualify_sdk.py --sdk "$sdk" --work "$scratch/opengl"
+python3 tools/workspace_storage.py run -- python3 -B scripts/qualify_sdk.py --sdk "$sdk" --work "$scratch/vulkan" --vulkan
+```
+
 Independent Windows builds and exports are described in the
 [retained native build instructions](WINDOWS.md) and
 [MinGW cross-build instructions](WINDOWS_CROSS_BUILD.md).
