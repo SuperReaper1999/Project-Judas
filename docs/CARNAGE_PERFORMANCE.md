@@ -1550,6 +1550,8 @@ Wayland. Both drawables used `PRESENT_ALL`, interval zero, no frame cap
 and three shadow cascades. Each measured frame advanced one 1/60 s step
 with no discarded or clipped time. Visible counts ranged from 1,850 to
 1,961 with 264–275 draws, 4,171,976–4,475,146 triangles and 0–485 particles.
+The repository storage monitor ran during capture. Its polling overhead
+is included in the intervals.
 The replay checked the moving vehicle and first collapse at frame 210
 (tick 199), with 15 releases and a change from seven to 26 dynamic bodies.
 The authored scripts, harness samples, messages and workload counters
@@ -1625,3 +1627,41 @@ The observer used separate diagnostic data unavailable to ordinary saves.
 This isolates two causes on one route. No runtime cache, object ordering
 or save schema changed. These automated measurements cover Linux Vulkan
 only and carry no human acceptance.
+
+### Independent checkpoints with live history
+
+A follow-up used clean `3e9a56af` exports of the same load-aware project
+as controls. Each player saved twice in separate processes. The first
+checkpoint leaves 45 frames to the collapse, the second leaves 20.
+Both held the same throttle and used the same presentation policy.
+The script change alone allowed continued play, with shared trajectory
+differences in all four own-save and exchanged-save runs at both cuts.
+
+For a separate experiment, two disposable executables captured body
+order and numerical history from the live world during each save. No
+recorded values or scene-specific IDs were supplied to these players.
+They ordered 624 physical entities by the runtime's body enumeration,
+leaving unrelated entries in place. The temporary format added 32
+warm-start records with stable entity and part references, anchor,
+normal, normal and tangent impulses, separation, body context and the
+producer interval. Each player verified the restored bodies and resolved
+their new handles. The contact extension added 14,160 bytes per slot.
+
+| Frame | Ordinary final error | Ordinary matching samples | Experimental matching samples | Experimental matching images |
+| --- | ---: | ---: | ---: | ---: |
+| 165 | 1.930 m | 1/285 | 285/285 | 6/6 |
+| 190 | 1.979 m | 1/260 | 260/260 | 6/6 |
+
+Each row held for all four load directions. The experimental players
+also matched the uninterrupted callback messages, first release and
+subsequent body counts. Both idle controls kept seven bodies and produced
+no releases. At frame 209 the powered vehicle was 4.282 m and 0.953 m
+farther ahead respectively. The two ordinary players agreed with each
+other at both cuts, including zero matching continuation images versus
+uninterrupted play.
+
+This is a diagnostic result for a moving, pre-collapse checkpoint.
+The extension exists only in private test executables. Shipping it would
+require a versioned participant, compatibility with existing saves and
+coverage of changed topology, transient bodies and unsupported contacts.
+The original workshop still needs its own load-aware lifecycle.

@@ -1270,7 +1270,10 @@ python3 tools/workspace_storage.py run -- python3 -Bu "$tests/prove_carnage.py" 
 
 The [450-frame drive](../../tests/CarnageDrive.txt) selects the vehicle in
 the garage. Both players must agree on the uninterrupted drive, then save
-while moving at frame 165. The check compares verified payloads separately
+while moving at frame 165. To repeat closer to impact, append
+`--checkpoint 190` and select a new evidence directory. The second route
+adds a frame-190 capture to the seven reference views. Both routes
+compare verified payloads separately
 from timestamped slot files. It starts four new processes, first with
 each player's own save, then with the other player's. It checks the copied
 bytes before and after use. The initial seven moving bodies are matched by
@@ -1281,8 +1284,11 @@ Read `summary.json` even on failure. `boundary` records the restored pose,
 camera and velocities before the next input. `gameplay` requires matching
 restarts, advances beyond the coasting controls and the same 15 ordered
 releases at frame 210. `exactContinuation` additionally checks all 285
-overlapping samples, timed script messages and six screenshots against the
+or 260 overlapping samples, timed script messages and six screenshots against the
 uninterrupted drive. The command exits unsuccessfully if any check fails.
+The focused CI job runs the [asset-free controls](../../projects/native_delivery/Tests/test_carnage_checkpoint.py)
+for route splitting, slot integrity, event timing and detection of late
+drift. The full drive requires the private project.
 
 With Carnage `716a31bd` and engine `4a190ffa`, both players matched all
 450 samples, 29 messages and seven captures. They saved identical payloads

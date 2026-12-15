@@ -8,8 +8,10 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from prove_carnage import (CUT, INSPECT, RELEASE, SCENE, SLOT, checkpoint, continuation_messages,
-                           observe, releases, routes, service, timeline)
+from prove_carnage import (CHECKPOINTS, INSPECT, RELEASE, SCENE, SLOT, checkpoint, continuation_messages,
+                           evaluate, observe, releases, routes, service, timeline)
+
+CUT = 165
 
 
 def number(value):
@@ -37,7 +39,8 @@ def envelope(ids, version=2, name=SLOT):
 class CarnageCheckpoint(unittest.TestCase):
     def test_split_preserves_held_axis_and_delays_scene_check(self):
         with TemporaryDirectory() as tmp:
-            write, resume, coast = [p.read_text().splitlines() for p in routes(Path(tmp))]
+            direct, write, resume, coast = [p.read_text().splitlines() for p in routes(Path(tmp), CUT)]
+        self.assertEqual(sum(s.startswith("SCREENSHOT ") for s in direct), 7)
         self.assertIn("AXIS vehicle_throttle 1 100 166", write)
         self.assertIn("AXIS vehicle_throttle 1 1 255", resume)
         self.assertIn("ACTION shot 1 45 53", resume)
@@ -46,6 +49,21 @@ class CarnageCheckpoint(unittest.TestCase):
             self.assertIn("WAIT_SERVICES save 30000 0", route)
             self.assertIn(f"EXPECT_SCENE {SCENE} 1", route)
         self.assertIn("SCREENSHOT 45 @OUTPUT@/210.png", resume)
+
+    def test_later_checkpoint_changes_offset_and_retains_original_views(self):
+        with TemporaryDirectory() as tmp:
+            direct, write, resume, coast = [p.read_text().splitlines() for p in routes(Path(tmp), 190)]
+            with self.assertRaisesRegex(RuntimeError, "unqualified checkpoint"):
+                routes(Path(tmp), RELEASE)
+        self.assertIn("SCREENSHOT 165 @OUTPUT@/165.png", direct)
+        self.assertIn("SCREENSHOT 190 @OUTPUT@/190.png", direct)
+        self.assertIn("SCREENSHOT 190 @OUTPUT@/190.png", write)
+        self.assertIn("AXIS vehicle_throttle 1 100 191", write)
+        self.assertIn("FRAMES 260", resume)
+        self.assertIn("AXIS vehicle_throttle 1 1 230", resume)
+        self.assertIn("SCREENSHOT 20 @OUTPUT@/210.png", resume)
+        self.assertIn("EXPECT_VIEWPORT 1920 1080 258", resume)
+        self.assertIn("FRAMES 46", coast)
 
     def test_slot_header_checksum_body_ids_and_order(self):
         ids = ["1", "2", "7", "3", "4", "5", "6"]
@@ -93,10 +111,32 @@ class CarnageCheckpoint(unittest.TestCase):
     def test_only_initial_process_startup_can_repeat(self):
         direct = [(0, "JS: boot"), (23, "JS: enter"), (CUT, "JS: checkpoint"), (RELEASE, "JS: event")]
         resumed = [(CUT, "JS: boot"), (RELEASE, "JS: event")]
-        self.assertTrue(continuation_messages(direct, resumed))
+        self.assertTrue(continuation_messages(direct, resumed, CUT))
         for wrong in (resumed[1:], [resumed[0], *resumed], [resumed[0], direct[2], resumed[1]],
                       [resumed[0], (RELEASE + 1, "JS: event")]):
-            self.assertFalse(continuation_messages(direct, wrong))
+            self.assertFalse(continuation_messages(direct, wrong, CUT))
+
+    def test_matching_release_does_not_mask_late_drift_or_changed_images(self):
+        def row(z):
+            return ",".join(["0"] * 17 + ["1", "0", "0", "0", str(z)] + ["0"] * 39)
+
+        views = {str(i): "image" for i in range(6)}
+        reference = {"samples": [row(-i) for i in range(450)], "screenshots": views}
+        events = [(RELEASE, "JS: RELEASE 7 Column")]
+        for cut in CHECKPOINTS:
+            samples = reference["samples"][cut:]
+
+            def check(images):
+                return evaluate(samples, images, events, reference, range(7), events, cut)
+
+            self.assertTrue(check(views)["exact"])
+            self.assertFalse(check({**views, "2": "changed"})["exact"])
+            samples[-1] = row(-448)
+            result = check(views)
+            self.assertTrue(result["releaseMatches"] and result["moving"] and result["bodyCountsMatch"])
+            self.assertFalse(result["exact"])
+            self.assertEqual(result["firstChange"], len(samples) - 1)
+            self.assertEqual(result["tankErrorMetres"]["final"], 1)
 
     def test_wait_must_match_one_service_boundary_and_step_count(self):
         with TemporaryDirectory() as tmp:

@@ -23,37 +23,41 @@ INSPECT = REPO / "scripts/android/inspect_save.py"
 SCENE = "Scenes/ImpactTank.judas"
 MODES = ("native", "mixed")
 SLOT = "test-carnage-tank"
-CUT = 165
+CHECKPOINTS = (165, 190)
 RELEASE = 210
 
 
-def routes(folder):
+def routes(folder, cut):
     """Cut a held axis across a zero-clock load boundary without replaying the garage."""
+    require(cut in CHECKPOINTS, "unqualified checkpoint")
     lines = ROUTE.read_text().splitlines()
     require(lines[:2] == ["FRAMES 450", "FRAME_SECONDS 0.016666667"]
             and lines[6:9] == ["AXIS vehicle_throttle 1 100 420", "ACTION shot 1 210 218",
                               "EXPECT_VIEWPORT 1920 1080 448"]
             and lines[9:-1] == [f"SCREENSHOT {i} @OUTPUT@/{i}.png"
-                                for i in (CUT, 209, RELEASE, 235, 259, 350, 440)]
+                                for i in (165, 209, RELEASE, 235, 259, 350, 440)]
             and lines[-1] == "PRESENT_ALL",
             "review the changed drive before splitting it")
-    before = [f"FRAMES {CUT + 1}", *lines[1:6], f"AXIS vehicle_throttle 1 100 {CUT + 1}",
-              f"SAVE_SLOT {SLOT} {CUT}", f"WAIT_SERVICES save 30000 {CUT}",
-              f"EXPECT_SCENE {SCENE} {CUT}", "PRESENT_ALL"]
+    checkpoint_view = f"SCREENSHOT {cut} @OUTPUT@/{cut}.png"
+    direct = ROUTE
+    if cut != 165:
+        # Preserve all seven original captures and add the later boundary.
+        direct = folder / "drive.txt"
+        direct.write_text("\n".join([*lines[:10], checkpoint_view, *lines[10:]]) + "\n")
+    before = [f"FRAMES {cut + 1}", *lines[1:6], f"AXIS vehicle_throttle 1 100 {cut + 1}",
+              f"SAVE_SLOT {SLOT} {cut}", f"WAIT_SERVICES save 30000 {cut}",
+              f"EXPECT_SCENE {SCENE} {cut}", "PRESENT_ALL", checkpoint_view]
     # EXPECT_SCENE executes before WAIT_SERVICES on the same frame.
     load = [lines[1], f"LOAD_SLOT {SLOT} 0", "WAIT_SERVICES save 30000 0",
             f"EXPECT_SCENE {SCENE} 1", "EXPECT_VIEWPORT 1920 1080 1"]
-    after = [f"FRAMES {450 - CUT}", *load, f"AXIS vehicle_throttle 1 1 {420 - CUT}",
-             f"ACTION shot 1 {RELEASE - CUT} {218 - CUT}", f"EXPECT_VIEWPORT 1920 1080 {448 - CUT}"]
-    for command in lines[9:-1]:
+    after = [f"FRAMES {450 - cut}", *load, f"AXIS vehicle_throttle 1 1 {420 - cut}",
+             f"ACTION shot 1 {RELEASE - cut} {218 - cut}", f"EXPECT_VIEWPORT 1920 1080 {448 - cut}"]
+    for command in lines[10:-1]:
         op, when, path = command.split()
-        if int(when) <= CUT:
-            before.append(command)
-        else:
-            after.append(f"{op} {int(when) - CUT} {path}")
+        after.append(f"{op} {int(when) - cut} {path}")
     after.append("PRESENT_ALL")
-    coast = [f"FRAMES {236 - CUT}", *load, "PRESENT_ALL"]
-    result = []
+    coast = [f"FRAMES {236 - cut}", *load, "PRESENT_ALL"]
+    result = [direct]
     for name, commands in (("write", before), ("resume", after), ("coast", coast)):
         path = folder / (name + ".txt")
         path.write_text("\n".join(commands) + "\n")
@@ -93,11 +97,11 @@ def releases(events):
     return [(frame, msg) for frame, msg in events if msg.startswith("JS: RELEASE ")]
 
 
-def continuation_messages(direct, restarted):
+def continuation_messages(direct, restarted, cut):
     # Every process first opens the default scene. Only its original frame-zero
     # startup messages should precede the loaded scene's continuation.
-    startup = [(CUT, msg) for f, msg in direct if f == 0]
-    remaining = [(f, msg) for f, msg in direct if f > CUT]
+    startup = [(cut, msg) for f, msg in direct if f == 0]
+    remaining = [(f, msg) for f, msg in direct if f > cut]
     return restarted == startup + remaining
 
 
@@ -123,9 +127,9 @@ def checkpoint(slot, authored_ids):
             "scriptStates": len(saved["scripts"])}
 
 
-def evaluate(samples, pictures, events, reference, order, expected):
+def evaluate(samples, pictures, events, reference, order, expected, cut):
     """Report exact continuity separately from agreement between cold starts."""
-    uninterrupted = reference["samples"][CUT:]
+    uninterrupted = reference["samples"][cut:]
     require(len(samples) == len(uninterrupted), "short continuation")
     changed = []
     errors = []
@@ -136,9 +140,9 @@ def evaluate(samples, pictures, events, reference, order, expected):
             changed.append(i)
         errors.append(math.dist([float(x) for x in a[2][0][:3]], [float(x) for x in b[2][0][:3]]))
     images = {k: h == reference["screenshots"][k] for k, h in pictures.items()}
-    delta = RELEASE - CUT
+    delta = RELEASE - cut
     require(len(images) == 6, "incomplete visual comparison")
-    same_messages = continuation_messages(expected, events)
+    same_messages = continuation_messages(expected, events, cut)
     same_releases = releases(events) == releases(expected)
     return {"releaseMatches": same_releases, "releases": releases(events), "messageMatches": same_messages,
             "moving": float(bodies(samples[delta - 1])[order[0]][2]) <
@@ -154,8 +158,7 @@ def run(args):
     require(not any(p.is_relative_to(args.project.parent) for p in (args.scratch, out)),
             "keep scratch and evidence outside the project")
     out.mkdir(parents=True)
-    write, resume, coast = routes(out)
-    args.route = ROUTE
+    args.route, write, resume, coast = routes(out, args.checkpoint)
     args.graphics, args.size = "vulkan", "1920x1080"
     args.timing_from = args.profile_depth = None
     with TemporaryDirectory(dir=args.scratch, prefix="carnage-checkpoint-") as temp:
@@ -163,7 +166,7 @@ def run(args):
 
 
 def compare(args, work, write, resume, coast):
-    out = args.evidence
+    out, cut = args.evidence, args.checkpoint
     shutil.copytree(args.project.parent, work / "project", ignore=shutil.ignore_patterns("Saves", ".cache"))
     args.project = work / "project" / args.project.name
     scene = (args.project.parent / SCENE).read_text()
@@ -187,8 +190,8 @@ def compare(args, work, write, resume, coast):
     require(len(collapse) == 15 and len({msg.split()[2] for _, msg in collapse}) == 15
             and all(frame == RELEASE for frame, _ in collapse)
             and len(bodies(live[RELEASE - 1])) == 7 and len(bodies(live[RELEASE])) == 26
-            and float(bodies(live[CUT])[0][5]) < -1, "expected a moving tank and the first collapse")
-    report = {"route": digest(ROUTE), "cut": CUT, "liveIds": ids, "build": builds["native"]["build_id"],
+            and float(bodies(live[cut])[0][5]) < -1, "expected a moving tank and the first collapse")
+    report = {"route": digest(args.route), "cut": cut, "liveIds": ids, "build": builds["native"]["build_id"],
               "writes": {}, "loads": {}}
 
     def save_report():
@@ -205,11 +208,11 @@ def compare(args, work, write, resume, coast):
         folder.mkdir()
         result = invoke(mode, folder, write)
         samples = result["samples"]
-        wait = service(folder / "run.log", CUT, samples)
-        require(samples[:-1] == live[:CUT] and
-                observe(samples[CUT], range(7), True) == observe(live[CUT], range(7), True),
+        wait = service(folder / "run.log", cut, samples)
+        require(samples[:-1] == live[:cut] and
+                observe(samples[cut], range(7), True) == observe(live[cut], range(7), True),
                 f"{mode} checkpoint differs from uninterrupted drive")
-        require(result["screenshots"]["165.png"] == reference["screenshots"]["165.png"],
+        require(result["screenshots"][f"{cut}.png"] == reference["screenshots"][f"{cut}.png"],
                 f"{mode} checkpoint view differs")
         matches = list((folder / "user").rglob(SLOT + ".save"))
         require(len(matches) == 1 and matches[0].resolve().is_relative_to(folder / "user"),
@@ -238,10 +241,10 @@ def compare(args, work, write, resume, coast):
         try:
             result = invoke(target, folder, coast if control else resume)
             samples = result["samples"]
-            events = timeline(log, CUT)
+            events = timeline(log, cut)
             result["timeline"] = events
             if control:
-                stop = RELEASE - CUT - 1
+                stop = RELEASE - cut - 1
                 powered = active[source + "-to-" + source]["samples"]
                 require(not releases(events) and all(len(bodies(r)) == 7 for r in samples), "unexpected idle collapse")
                 advance = float(bodies(samples[stop])[order[0]][2]) - float(bodies(powered[stop])[order[0]][2])
@@ -249,7 +252,7 @@ def compare(args, work, write, resume, coast):
                 require(advance > 0, "throttle made no forward progress")
                 coasting[source] = result
             else:
-                entry.update(evaluate(samples, result["screenshots"], events, reference, order, expected))
+                entry.update(evaluate(samples, result["screenshots"], events, reference, order, expected, cut))
                 active[label] = result
             entry["completed"] = True
         except (RuntimeError, subprocess.SubprocessError) as exc:
@@ -266,7 +269,7 @@ def compare(args, work, write, resume, coast):
             if samples:
                 try:
                     entry["waitFrames"] = service(log, 0, samples)
-                    entry["boundary"] = observe(samples[0], order, True) == observe(live[CUT], range(7), True)
+                    entry["boundary"] = observe(samples[0], order, True) == observe(live[cut], range(7), True)
                 except RuntimeError as exc:
                     entry["boundaryError"] = str(exc)
             save_report()
@@ -297,6 +300,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("build", "project", "launcher", "scratch", "evidence"):
         parser.add_argument(name, type=lambda s: Path(s).resolve())
+    parser.add_argument("--checkpoint", type=int, choices=CHECKPOINTS, default=CHECKPOINTS[0],
+                        help="Save while approaching the first collapse (default: %(default)s)")
     try:
         options = parser.parse_args()
         run(options)
