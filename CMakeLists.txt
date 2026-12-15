@@ -1755,8 +1755,17 @@ judas_add_engine_test(judas_basic_water_application_tests tests/BasicWaterApplic
 judas_add_engine_test(judas_basic_water_preview_tests tests/BasicWaterPreviewTests.cpp)
 
 judas_add_engine_test(judas_project_fluid_policy_tests tests/ProjectFluidPolicyTests.cpp)
-
 add_dependencies(judas_project_fluid_policy_tests judas)
+
+# Source exports run judas_export --script-index even for a project without
+# scripts. Building an export test on its own must also build that tool.
+if(JUDAS_NATIVE_DESKTOP)
+    foreach(export_test IN ITEMS judas_export_tests judas_audio_application_tests
+            judas_developer_authoring_tests judas_scalability_pipeline_tests
+            judas_project_fluid_policy_tests)
+        add_dependencies(${export_test} judas_export)
+    endforeach()
+endif()
 
 judas_add_engine_test(judas_editor_file_browser_tests tests/EditorFileBrowserTests.cpp
     SOURCES src/editor/FileBrowser.cpp LIBRARIES judas_imgui)

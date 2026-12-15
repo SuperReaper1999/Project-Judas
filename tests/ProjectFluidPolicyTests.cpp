@@ -43,7 +43,8 @@ int main(){try{
  if(!options.compileScripts)options.runtimeExecutable=(std::filesystem::path(EngineExecutableDir())/RuntimeExecutableName()).string();
  ProjectExportResult result;
  error.clear();
- Check(ExportProject(project,options,result,error),"disabled authored grid exports without solver allocation: "+error);
+ const bool disabledExport=ExportProject(project,options,result,error);
+ Check(disabledExport,"disabled authored grid exports without solver allocation: "+error);
  Project packaged;Check(packaged.Load((std::filesystem::path(result.packageDirectory)/"game.judasproj").string(),error)&&!packaged.Settings().advancedFluidDynamics,"export preserves disabled project policy");
  Scene exported;Check(LoadSceneFromFile(packaged.StartupScenePath(),exported,error)&&exported.Find(object.id)->fluidVolume.has_value(),"export retains inert authored component");
  project.Settings().advancedFluidDynamics=true;options.destination+="-enabled";
