@@ -1444,7 +1444,16 @@ void Renderer::EndUIFrame() {
 }
 
 void Renderer::DrawParticles(const std::vector<ParticleBillboard>& particles,const VisualBounds& bounds,TextureHandle texture){
-    if(m_shadowPassActive||particles.empty())return;
+    if(m_shadowPassActive)return;
+    const auto profile=m_capabilities.modernTier?JudasRender::Shaders::Profile::Desktop450:JudasRender::Shaders::PortableProfile();
+    if(particles.empty()){
+#if defined(JUDAS_VULKAN)
+        // Burst-only emitters are empty in the first view of a loaded scene.
+        if(JudasVulkan::Active()&&AllowsLayer(m_renderLayer))
+            m_render->particlePass.Prewarm(m_linearRendering,profile);
+#endif
+        return;
+    }
     if(!AllowsLayer(m_renderLayer)){++m_stats.layerRejectedEmitters;return;}
     ++m_stats.particleEmittersConsidered;
     if(!IsVisible(bounds)){++m_stats.particleEmittersCulled;return;}
@@ -1454,7 +1463,6 @@ void Renderer::DrawParticles(const std::vector<ParticleBillboard>& particles,con
     if(m_activeTarget.IsValid()&&texture.id==RenderTargetTexture(m_activeTarget).id){texture={};++m_stats.feedbackFallbacks;}
     const auto before=m_render->particlePass.Stats();
     std::string error;
-    const auto profile=m_capabilities.modernTier?JudasRender::Shaders::Profile::Desktop450:JudasRender::Shaders::PortableProfile();
     if(!m_render->particlePass.Draw(m_view,m_projection,particles,ResolveTexture(texture),imageLinear,m_linearRendering,
                            m_render->persistentUploads&&m_capabilities.modernTier&&m_capabilities.bufferStorage,profile,error))
         std::fprintf(stderr,"Particle presentation failed: %s\n",error.c_str());

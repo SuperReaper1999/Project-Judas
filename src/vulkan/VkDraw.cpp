@@ -3,6 +3,7 @@
 // pipeline/descriptor construction, draws, clears and compute dispatch.
 #include <map>
 #include "VkCore.h"
+#include "VulkanBackend.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -443,11 +444,18 @@ struct VertexSetup {
     std::array<VkDeviceSize, 16> offsets{};
     std::uint32_t count = 0;
     std::uint64_t hash = 1469598103934665603ull;
+
+    void HashInput(std::uint32_t index) {
+        const auto mix = [&](std::uint64_t value) { hash = (hash ^ value) * 1099511628211ull; };
+        mix(attributes[index].location);
+        mix(std::uint64_t(attributes[index].format));
+        mix(bindings[index].stride);
+        mix(std::uint64_t(bindings[index].inputRate));
+    }
 };
 
 bool BuildVertexSetup(Program &program, VertexSetup &setup) {
     VertexArray &vao = CurrentVao();
-    const auto mix = [&](std::uint64_t value) { setup.hash = (setup.hash ^ value) * 1099511628211ull; };
     for (const AttributeInfo &input : program.attributes) {
         if (input.location >= 16 || setup.count >= 16) continue;
         const VertexAttrib &attribute = vao.attribs[input.location];
@@ -484,13 +492,13 @@ bool BuildVertexSetup(Program &program, VertexSetup &setup) {
                 setup.offsets[index] = value.offset;
             }
         }
-        mix(description.location); mix(std::uint64_t(description.format)); mix(binding.stride); mix(std::uint64_t(binding.inputRate));
+        setup.HashInput(index);
     }
     return true;
 }
 
-VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTopology topology) {
-    const GlState &gl = g->gl;
+VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTopology topology,
+                       const GlState &gl, const PassState &pass) {
     PipelineKey key;
     std::memset(&key, 0, sizeof(key));
     key.program = program.generation;
@@ -501,9 +509,9 @@ VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTo
                     (std::uint32_t(BlendFactor(gl.blendSrcAlpha)) << 13) | (std::uint32_t(BlendFactor(gl.blendDstAlpha)) << 19);
         key.blendEq = std::uint32_t(BlendOp(gl.blendEqRgb)) | (std::uint32_t(BlendOp(gl.blendEqAlpha)) << 8);
     }
-    key.colorCount = g->pass.colorCount;
-    for (std::uint32_t i = 0; i < g->pass.colorCount; ++i) key.colorFormats[i] = std::uint32_t(g->pass.colorFormats[i]);
-    key.depthFormat = std::uint32_t(g->pass.depthFormat);
+    key.colorCount = pass.colorCount;
+    for (std::uint32_t i = 0; i < pass.colorCount; ++i) key.colorFormats[i] = std::uint32_t(pass.colorFormats[i]);
+    key.depthFormat = std::uint32_t(pass.depthFormat);
     key.colorMask = (gl.colorMask[0] ? 1u : 0u) | (gl.colorMask[1] ? 2u : 0u) | (gl.colorMask[2] ? 4u : 0u) | (gl.colorMask[3] ? 8u : 0u);
     key.polygonMode = gl.polygonMode == GL_LINE && g->features.fillModeNonSolid ? 1u : 0u;
     key.depthBias = gl.polygonOffsetFill ? 1u : 0u;
@@ -541,7 +549,7 @@ VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTo
     VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     depth.maxDepthBounds = 1.0f;
     std::array<VkPipelineColorBlendAttachmentState, 8> attachments{};
-    for (std::uint32_t i = 0; i < g->pass.colorCount; ++i) {
+    for (std::uint32_t i = 0; i < pass.colorCount; ++i) {
         auto &a = attachments[i];
         a.colorWriteMask = key.colorMask;
         if (gl.blend) {
@@ -555,7 +563,7 @@ VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTo
         }
     }
     VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-    blend.attachmentCount = g->pass.colorCount;
+    blend.attachmentCount = pass.colorCount;
     blend.pAttachments = attachments.data();
     const VkDynamicState dynamicStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_CULL_MODE,
                                             VK_DYNAMIC_STATE_FRONT_FACE, VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE,
@@ -566,12 +574,12 @@ VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTo
     dynamic.dynamicStateCount = std::uint32_t(std::size(dynamicStates));
     dynamic.pDynamicStates = dynamicStates;
     std::array<VkFormat, 8> colorFormats{};
-    for (std::uint32_t i = 0; i < g->pass.colorCount; ++i) colorFormats[i] = g->pass.colorFormats[i];
+    for (std::uint32_t i = 0; i < pass.colorCount; ++i) colorFormats[i] = pass.colorFormats[i];
     VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
-    rendering.colorAttachmentCount = g->pass.colorCount;
+    rendering.colorAttachmentCount = pass.colorCount;
     rendering.pColorAttachmentFormats = colorFormats.data();
-    rendering.depthAttachmentFormat = g->pass.depthFormat;
-    if (AspectOf(g->pass.depthFormat) & VK_IMAGE_ASPECT_STENCIL_BIT) rendering.stencilAttachmentFormat = g->pass.depthFormat;
+    rendering.depthAttachmentFormat = pass.depthFormat;
+    if (AspectOf(pass.depthFormat) & VK_IMAGE_ASPECT_STENCIL_BIT) rendering.stencilAttachmentFormat = pass.depthFormat;
     VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
     info.pNext = &rendering;
     info.stageCount = stageCount;
@@ -1001,7 +1009,7 @@ bool PrepareDraw(GLenum mode) {
         VertexSetup setup;
         BuildVertexSetup(*program, setup);
         if ((dirty & (DirtyVertex | DirtyPipeline)) || setup.hash != cache.vertexHash || !cache.pipeline) {
-            cache.pipeline = GetPipeline(*program, setup, topology);
+            cache.pipeline = GetPipeline(*program, setup, topology, g->gl, g->pass);
             cache.vertexHash = setup.hash;
         }
         if (setup.count) vkCmdBindVertexBuffers(g->cmd, 0, setup.count, setup.buffers.data(), setup.offsets.data());
@@ -1009,7 +1017,7 @@ bool PrepareDraw(GLenum mode) {
         // Same vertex layout: only the pipeline's fixed state or formats changed.
         VertexSetup setup;
         BuildVertexSetup(*program, setup);
-        cache.pipeline = GetPipeline(*program, setup, topology);
+        cache.pipeline = GetPipeline(*program, setup, topology, g->gl, g->pass);
         cache.vertexHash = setup.hash;
     }
     if (!cache.pipeline) {
@@ -1418,3 +1426,29 @@ void InstallDrawEntries(std::unordered_map<std::string, void (*)(void)> &table) 
 }
 
 } // namespace JudasVulkan::detail
+
+bool JudasVulkan::PrewarmAlphaInstances(std::uint32_t name, std::uint32_t stride, bool linear) {
+    using namespace detail;
+    Program *program = g ? Lookup(g->programs, name) : nullptr;
+    if (!program || !program->linked || program->compute || !stride) return false;
+    VertexSetup setup;
+    for (const AttributeInfo &input : program->attributes) {
+        if (input.location >= setup.attributes.size() || setup.count >= setup.bindings.size() ||
+            input.base != UniformBase::Float || input.components != 4) return false;
+        const auto index = setup.count++;
+        setup.bindings[index] = {index, stride, VK_VERTEX_INPUT_RATE_INSTANCE};
+        setup.attributes[index] = {input.location, index, VK_FORMAT_R32G32B32A32_SFLOAT, 0};
+        setup.HashInput(index);
+    }
+    // Only the static pipeline state matters. Leave the active pass, GL state
+    // and command buffer untouched, including when a camera target is bound.
+    GlState gl;
+    gl.blend = true;
+    gl.blendSrcRgb = gl.blendSrcAlpha = GL_SRC_ALPHA;
+    gl.blendDstRgb = gl.blendDstAlpha = GL_ONE_MINUS_SRC_ALPHA;
+    PassState pass;
+    pass.colorCount = 1;
+    pass.colorFormats[0] = linear ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
+    pass.depthFormat = g->depth24Format;
+    return GetPipeline(*program, setup, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, gl, pass) != VK_NULL_HANDLE;
+}

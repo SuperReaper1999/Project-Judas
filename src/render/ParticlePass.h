@@ -40,6 +40,9 @@ class ParticlePass {
     ~ParticlePass();
     ParticlePass(const ParticlePass &) = delete;
     ParticlePass &operator=(const ParticlePass &) = delete;
+#if defined(JUDAS_VULKAN)
+    void Prewarm(bool sceneLinear, Shaders::Profile);
+#endif
     bool Draw(const glm::mat4 &view, const glm::mat4 &projection,
               const std::vector<ParticleBillboard> &particles, unsigned nativeTexture, bool imageLinear,
               bool sceneLinear, bool persistent, Shaders::Profile, std::string &error);

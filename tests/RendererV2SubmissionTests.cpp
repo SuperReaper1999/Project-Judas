@@ -46,10 +46,10 @@ Pixels Capture(Renderer &r, int width = Width, int height = Height) {
     r.CaptureFrame(width, height, result);
     return result;
 }
-void Begin(Renderer &r, int width = Width, int height = Height) {
+void Begin(Renderer &r, int width = Width, int height = Height, bool linear = false) {
     r.ResetStats();
     r.SetMaterialBindings({});
-    r.SetSceneAppearance(false, 1, {}, 1, {1, 0, 0, 0}, false, {0, 0, 0});
+    r.SetSceneAppearance(linear, 1, {}, 1, {1, 0, 0, 0}, false, {0, 0, 0});
     r.ClearWeather();
     r.SetRenderLayer(0);
     r.SetRenderMask(kAllCategories);
@@ -84,6 +84,39 @@ Pixels SpritePair(Renderer &r, TextureHandle texture, bool reversed, bool wrongO
     r.EndFrame();
     return Capture(r);
 }
+#if defined(JUDAS_VULKAN)
+void CheckBurstPreparation(Renderer &r, TextureHandle texture) {
+    if (!JudasVulkan::Active()) return;
+    VisualBounds bounds;
+    bounds.Include({-1, -1, -1});
+    bounds.Include({1, 1, 1});
+    for (bool linear : {false, true}) {
+        Begin(r, Width, Height, linear);
+        const auto before = JudasVulkan::Stats();
+        r.SetRenderMask(0);
+        r.DrawParticles({}, {}, texture);
+        Check(JudasVulkan::Stats().pipelinesCreated == before.pipelinesCreated,
+              "a masked empty emitter does not prepare a pipeline");
+        r.SetRenderMask(kAllCategories);
+        r.DrawParticles({}, {}, texture);
+        const auto prepared = JudasVulkan::Stats();
+        r.DrawParticles({}, {}, texture);
+        Check(r.Stats().drawCalls == 0 && r.Stats().particlesSubmitted == 0 &&
+                  r.Stats().particleEmittersConsidered == 0 && r.Stats().uploadedBytes == 0 &&
+                  JudasVulkan::Stats().draws == before.draws,
+              "empty emitters add no draws, uploads or visible particles");
+        Check(prepared.pipelinesCreated == before.pipelinesCreated + 1 &&
+                  JudasVulkan::Stats().pipelinesCreated == prepared.pipelinesCreated,
+              "only the first empty emitter prepares the Vulkan pipeline per target format");
+        r.DrawParticles({{{0, 0, 0}, 1, {1, 0, 0, 1}}}, bounds, texture);
+        const auto burst = JudasVulkan::Stats();
+        Check(burst.pipelinesCreated == prepared.pipelinesCreated &&
+                  burst.draws == prepared.draws + 1 && r.Stats().particlesSubmitted == 1,
+              "the first real billboard burst reuses the prepared Vulkan pipeline");
+        r.EndFrame();
+    }
+}
+#endif
 Pixels Particles(Renderer &r, TextureHandle texture, bool reversed, bool swappedDepth = false) {
     Begin(r);
     ParticleBillboard red{{0, 0, 0}, 3, {1, 0, 0, 1}}, blue{{0, 0, 1}, 2, {0, 0, 1, .5f}};
@@ -227,6 +260,9 @@ int main(int argc, char **argv) {
           "negative order control changes real pixels rather than merely reported draw counts");
     WriteRgbPng((out / "sprites.png").string(), Width, Height, ordered);
 
+#if defined(JUDAS_VULKAN)
+    CheckBurstPreparation(r, texture);
+#endif
     const auto particles = Particles(r, texture, false);
     const auto particlesReversed = Particles(r, texture, true);
     const auto wrongDepth = Particles(r, texture, false, true);

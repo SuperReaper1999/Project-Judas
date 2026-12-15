@@ -1787,3 +1787,31 @@ files alone, 15.01/15.25 ms with the Vulkan pipeline cache alone and
 | Native | `ee1d5eccd8f6e2591b177f8452cf33c8e8f03c9664213663af495601950252e3` |
 | QuickJS | `27489e3b0878971fb7c8bc000f54ad2d099005491cf5ca67dd381663d08c80f4` |
 | SDK native | `5d698216430b52de04f77ef279e65613c2a9efa4a3fb220f25f3a29931184cd7` |
+
+### Vulkan billboard preparation
+
+The first collapse is also the first burst from the yard's empty CPU
+emitters. The Vulkan submission test reproduced pipeline creation on that
+first draw for both standard and linear targets. The renderer now prepares
+the program and pipeline on the first empty presentation of an enabled,
+unmasked emitter. No synthetic particle, upload or draw enters the frame.
+The normal draw can still compile on demand. Effects that first appear
+already populated can still pay the cost on that first draw.
+
+An exported native candidate on `cfea88fe`, fingerprint
+`ed110aec2ebec798521fced2eb948f96d122eb91e2ecf673231d7cfb58679883`,
+player SHA-256 `88dfcb5321784e3d08a5bf18dc09aeaec3e33bf8f2053f93e2dbab3f04aeaee3`,
+ran the same private launcher and route. The validation-layer run matched
+every sample, release and capture and reported zero validation messages.
+Separate lean runs with four empty cache profiles matched the baseline
+work counts, with no clipped or discarded time. Frame 210 took 11.687,
+12.714, 11.880 and 12.225 ms. Garage loading took 3,025–3,099 ms.
+
+| 1,320 gameplay frames | p50 ms | p95 ms | p99 ms | Max ms | Over 16.67 | Over 8.33 | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Native, empty caches | 10.904 | 11.782 | 12.177 | 18.475 | 1 | 1,316 | 1,264,212 |
+
+The fourth run missed budget later at frame 422. The surrounding five
+intervals were 11.366, 10.575, 18.475, 6.219 and 7.665 ms. The first burst
+cleared 16.67 ms in every run. This measurement covers the migration
+toolchain's compiled player, separate from the installed SDK above.

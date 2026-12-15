@@ -56,6 +56,10 @@ void Shutdown();
 // True between a successful Init and Shutdown.
 bool Active();
 
+// Prepare a linked program with a per-instance vec4 at each input, triangle
+// lists and straight alpha blending. No render pass or vertex buffer required.
+bool PrewarmAlphaInstances(std::uint32_t program, std::uint32_t stride, bool linear);
+
 // Loader callback compatible with gladLoadGL. Unimplemented entry points
 // return null so capability discovery reports them as unavailable.
 using Proc = void (*)(void);

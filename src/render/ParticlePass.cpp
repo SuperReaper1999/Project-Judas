@@ -139,6 +139,7 @@ bool PrepareParticleOrder(const glm::mat4 &view, const std::vector<ParticleBillb
 struct ParticlePass::Storage {
     struct Program {
         unsigned handle = 0;
+        unsigned preparationAttempts = 0;
         int vp = -1, right = -1, up = -1, image = -1, imageLinear = -1, sceneLinear = -1;
     };
     std::array<Program, 3> programs;
@@ -224,6 +225,26 @@ ParticlePass::~ParticlePass() {
         std::fprintf(stderr, "[Graphics] ParticlePass owner omitted Shutdown before context teardown; "
                              "destruction performs no GL calls.\n");
 }
+#if defined(JUDAS_VULKAN)
+void ParticlePass::Prewarm(bool sceneLinear, Shaders::Profile profile) {
+    const int index = ProfileIndex(profile);
+    if (index < 0) return;
+    auto &attempts = storage->programs[std::size_t(index)].preparationAttempts;
+    const unsigned target = sceneLinear ? 2u : 1u;
+    if (attempts & target) return;
+    std::string error;
+    if (!storage->OwnContext(error)) return;
+    // Scene preparation can visit many empty emitters on successive frames.
+    // Keep ordinary first-draw compilation available if preparation fails.
+    attempts |= target;
+    Storage::Program *program = nullptr;
+    if (!storage->PrepareProgram(profile, program, error) ||
+        !JudasVulkan::PrewarmAlphaInstances(program->handle, sizeof(Instance), sceneLinear))
+        std::fprintf(stderr, "[Graphics] Particle pipeline preparation failed. Will retry on draw. %s\n",
+                     error.c_str());
+}
+#endif
+
 bool ParticlePass::Draw(const glm::mat4 &view, const glm::mat4 &projection,
                         const std::vector<ParticleBillboard> &particles, unsigned nativeTexture,
                         bool imageLinear, bool sceneLinear, bool persistent, Shaders::Profile profile,
