@@ -20,7 +20,7 @@ MANIFEST = json.loads((ROOT / 'tools/validation/suites.json').read_text(encoding
 
 class ValidationRegistrationTests(unittest.TestCase):
     def configure(self, include_known=False, omit_target=None, module=None, generator=None,
-                  channel='Experimental'):
+                  channel='Experimental', native_desktop=False):
         with tempfile.TemporaryDirectory(prefix='judas-ctest-contract-') as directory:
             source = Path(directory)
             build = source / 'build'
@@ -45,6 +45,7 @@ class ValidationRegistrationTests(unittest.TestCase):
                 'add_executable(judas IMPORTED)',
                 'set_property(TARGET judas PROPERTY IMPORTED_LOCATION "${CMAKE_BINARY_DIR}/judas")',
                 'set(JUDAS_ENABLE_VALIDATION ON CACHE BOOL "" FORCE)',
+                'set(JUDAS_NATIVE_DESKTOP ' + ('ON' if native_desktop else 'OFF') + ')',
                 f'set(JUDAS_ID_channel "{channel}")',
                 'set(JUDAS_INCLUDE_KNOWN_FAILURES ' + ('ON' if include_known else 'OFF') +
                     ' CACHE BOOL "" FORCE)',
@@ -106,6 +107,21 @@ class ValidationRegistrationTests(unittest.TestCase):
 
     def test_ordinary_registration_omits_only_explicit_manual_failures(self):
         self.assert_contract(self.configure())
+
+    def test_only_native_script_gates_share_the_compiler_lock(self):
+        for native in (False, True):
+            tests = self.configure(native_desktop=native)
+            self.assert_contract(tests)
+            locked = {name for name, case in tests.items()
+                      for prop in case['properties'] if prop['name'] == 'RESOURCE_LOCK'
+                      and prop['value'] == ['judas_native_play']}
+            expected = {'prealpha.' + entry['name'] for entry in MANIFEST['tests']
+                        if native and not entry.get('manual') and 'scripting' in entry['groups']}
+            self.assertEqual(locked, expected)
+            if native:
+                for name in ('scripting-registry', 'scripting-presentation',
+                             'grid-movement', '2d-helpers', 'tilemap'):
+                    self.assertIn('prealpha.' + name, locked)
 
     def test_alpha_runs_all_opt_in_v2_capabilities(self):
         self.assert_contract(self.configure(channel='Alpha'), channel='Alpha')

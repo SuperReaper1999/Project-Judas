@@ -1053,6 +1053,7 @@
       "target": "judas_grid_movement_tests",
       "groups": [
         "2d",
+        "scripting",
         "lifecycle"
       ],
       "args": [
@@ -1064,7 +1065,8 @@
       "name": "2d-helpers",
       "target": "judas_2d_helpers_tests",
       "groups": [
-        "2d"
+        "2d",
+        "scripting"
       ],
       "args": [
         "{root}/docs/judasjs/examples",
@@ -1159,7 +1161,8 @@
       "name": "tilemap",
       "target": "judas_tilemap_tests",
       "groups": [
-        "2d"
+        "2d",
+        "scripting"
       ],
       "args": [
         "{output}/tilemap"
