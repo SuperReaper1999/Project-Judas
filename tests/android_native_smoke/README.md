@@ -66,8 +66,9 @@ Restore the normal host parser by reconfiguring with
 The installer-free compile fixture can also be linked into the real Android
 `libmain.so` (SDL player, engine bindings and compiled JudasJS runtime). Use a
 different build directory from the standalone smoke. This exercises the real
-player link, but the fixture is **not** an exported game registry. For a real project APK use the Android exporter with
-`--native-js` as documented in [Android](../../docs/ANDROID.md). This check does not prove APK alignment, device startup, or game
+player link, but the fixture is **not** an exported game registry. For a
+real project APK use the [Android exporter](../../docs/ANDROID.md), which
+compiles the project automatically. This check does not prove APK alignment, device startup, or game
 behaviour. The post-export native mod loader remains Linux-only.
 
 ```sh

@@ -33,21 +33,21 @@ class BrowserExportTests(unittest.TestCase):
         for args in [('-ExpBrowserSupport=1',), ('-ExpBrowserSupport','1'), ('-ExpBrowserSupport','=','1')]:
             self.assertEqual(self.parse(*args).ExpBrowserSupport, '1')
 
-    def test_native_registry_uses_staged_scripts_only_when_requested(self):
+    def test_native_registry_uses_staged_scripts_by_default(self):
         options=self.parse('-ExpBrowserSupport=1')
         package=Path('/tmp/staged')
         with patch.object(browser,'run') as run:
-            self.assertIsNone(browser.prepare_scripts(options,package,['node'],{}))
-            run.assert_not_called()
-            options=self.parse('-ExpBrowserSupport=1','--native-js')
+            self.assertTrue(options.native_js)
+            self.assertEqual(options,self.parse('-ExpBrowserSupport=1','--native-js'))
             unit=browser.prepare_scripts(options,package,['node'],{})
             export,emit=(call.args[0] for call in run.call_args_list)
-            self.assertEqual(export,[options.exporter,'--native',options.project,package])
+            self.assertEqual(export,[options.exporter,'--stage-content',options.project,package,options.desktop_runtime])
             self.assertEqual(emit,['node',ROOT/'scripts/native_objects.mjs',
                                   package/'game.judasproj',unit,options.exporter])
             run.side_effect=[None,RuntimeError('unsupported source')]
             with self.assertRaisesRegex(RuntimeError,'unsupported source'):
                 browser.prepare_scripts(options,package,['node'],{})
+            self.assertEqual(run.call_count,4)
 
     def test_malformed_abbreviated_and_duplicate_switches_reject(self):
         for args in [('-ExpBrowserSupport=true',), ('-ExpBrowser=1',), ('-ExpBrowserSupport',),

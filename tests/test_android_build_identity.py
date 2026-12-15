@@ -2,6 +2,7 @@
 import copy
 import contextlib
 import io
+import hashlib
 import tempfile
 from unittest.mock import patch
 import sys
@@ -10,6 +11,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import build_android
+from native_player import audit_native_link
 from build_android import identity_differences, matching_identity, identity_mismatch_message, parse_args
 
 class AndroidIdentityTests(unittest.TestCase):
@@ -63,7 +65,10 @@ class AndroidIdentityTests(unittest.TestCase):
                                        '--sdk', str(sdk), '--cache', str(cache), '--abis', 'arm64-v8a'])
             native = dict(self.alpha, channel='Experimental')
             error = io.StringIO()
-            with patch.object(build_android, 'probe_identity', return_value=self.alpha), \
+            unit = cache / 'JudasAndroidProject.cpp'
+            unit.touch()
+            with patch.object(build_android, 'prepare_native_scripts', return_value=unit), \
+                 patch.object(build_android, 'probe_identity', return_value=self.alpha), \
                  patch.object(build_android, 'identity', return_value=native), \
                  patch.object(build_android, 'run') as run, contextlib.redirect_stderr(error):
                 with self.assertRaises(SystemExit) as caught:
@@ -73,8 +78,33 @@ class AndroidIdentityTests(unittest.TestCase):
             self.assertIn("desktop='Alpha', Android='Experimental'", error.getvalue())
             self.assertEqual(run.call_count, 1)
             self.assertNotIn('--build', run.call_args.args[0])
-            self.assertIn('-DJUDAS_ANDROID_NATIVE_UNIT:FILEPATH=', run.call_args.args[0])
+            self.assertIn(f'-DJUDAS_ANDROID_NATIVE_UNIT:FILEPATH={unit}', run.call_args.args[0])
             self.assertFalse((root / 'game.apk').exists())
+
+    def test_native_link_requires_registry_and_excludes_reference_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            link = root / 'player.map'
+            for platform in ('Browser', 'Android'):
+                unit = root / f'Judas{platform}Project.cpp'
+                unit.write_bytes(b'registry')
+                digest = hashlib.sha256(unit.read_bytes()).hexdigest()
+                engine = b'libjudas_native_engine.a(ScriptSystem.cpp.o)\n'
+                registry = unit.name.encode() + b'.o:(_ZN13JudasCompiled14projectModulesEv)\n'
+                valid = engine + registry
+                link.write_bytes(valid)
+                self.assertEqual(audit_native_link(link, unit, digest), hashlib.sha256(valid).hexdigest())
+                for bad in (engine, registry, engine + b'Other.o:(JudasCompiled14projectModules)',
+                            valid + b'libjudas_quickjs.a(vm.o)', valid + b'JS_NewRuntime',
+                            valid + b'libjudas_engine.a(App.o)'):
+                    link.write_bytes(bad)
+                    with self.assertRaises(ValueError):
+                        audit_native_link(link, unit, digest)
+                link.write_bytes(valid)
+                unit.write_bytes(b'changed')
+                with self.assertRaisesRegex(ValueError, 'changed'):
+                    audit_native_link(link, unit, digest)
+                link.unlink()
 
     def test_source_archive_contract(self):
         archive = {k: v for k, v in self.alpha.items() if not k.startswith('source_untracked')}
@@ -92,21 +122,23 @@ class AndroidIdentityTests(unittest.TestCase):
 
     def test_native_scripts_use_staged_content_and_fail_closed(self):
         args = ['game.judasproj', '--output', 'game.apk']
-        self.assertFalse(parse_args(args)[0].native_js)
-        options, _ = parse_args(args + ['--native-js'])
+        options, _ = parse_args(args)
+        self.assertTrue(options.native_js)
+        self.assertEqual(options, parse_args(args + ['--native-js'])[0])
         with tempfile.TemporaryDirectory() as tmp:
             cache = Path(tmp)
             package = cache / 'android-content'
             with patch.object(build_android, 'run') as run:
                 unit = build_android.prepare_native_scripts(options, cache, package)
                 export, emit = [call.args[0] for call in run.call_args_list]
-                self.assertEqual(export, [options.exporter.resolve(), '--native',
-                                          options.project.resolve(), package])
+                self.assertEqual(export, [options.exporter.resolve(), '--stage-content',
+                                          options.project.resolve(), package, options.desktop_runtime.resolve()])
                 self.assertEqual(emit[2:], [package / 'game.judasproj', unit,
                                             options.exporter.resolve()])
                 run.side_effect = [None, RuntimeError('unsupported script')]
                 with self.assertRaisesRegex(RuntimeError, 'unsupported script'):
                     build_android.prepare_native_scripts(options, cache, package)
+                self.assertEqual(run.call_count, 4)
 
 
 if __name__ == '__main__':

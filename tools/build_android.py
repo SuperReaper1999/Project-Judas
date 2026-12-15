@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline-after-SDK-setup native Judas APK builder (Node required for native JudasJS only).
+"""Offline-after-SDK-setup native Judas APK builder. Compiles JudasJS for every ABI.
 Uses the ordinary validated M38 content export and the Android-only CMake target.
 Signing credentials stay outside source control. Default signing is DEVELOPMENT ONLY.
 """
@@ -147,8 +147,7 @@ def parse_args(argv=None):
     p.add_argument('--preset',choices=['development','release'],default='development',help='Release requires explicit app version and private signing credentials')
     p.add_argument('--channel',choices=['Alpha','Beta','Experimental','Stable','Local'],default='Experimental',help='Engine build channel, independent of Android app version/signing')
     p.add_argument('--engine-version',help='Override checked-in engine version; does not change the game save/content identity')
-    p.add_argument('--native-js',action='store_true',
-                   help='Compile exported JudasJS to C++ for every ABI (requires Node and native export tools)')
+    p.add_argument('--native-js',action='store_true',default=True,help='Compatibility flag. JudasJS is always compiled to C++.')
     p.add_argument('--abis',default='arm64-v8a,x86_64')
     p.add_argument('--orientation', choices=['any','landscape','portrait','sensorLandscape','sensorPortrait'], default='any', help='Android activity orientation; any preserves device rotation. Android may override restrictions in large-screen or multi-window modes.')
     p.add_argument('--shadows',choices=['off','on'],default='off',help='Mobile graphics profile; physics is unchanged')
@@ -216,7 +215,7 @@ def main():
 def prepare_native_scripts(a, cache, package):
     # Compile the validated, frozen package so edits to the authoring project
     # during a multi-ABI build cannot change the scripts shipped as assets.
-    run([a.exporter.resolve(), '--native', a.project.resolve(), package])
+    run([a.exporter.resolve(), '--stage-content', a.project.resolve(), package, a.desktop_runtime.resolve()])
     unit = cache / 'JudasAndroidProject.cpp'
     run(['node', ROOT / 'scripts/native_objects.mjs', package / 'game.judasproj',
          unit, a.exporter.resolve()])
@@ -224,6 +223,12 @@ def prepare_native_scripts(a, cache, package):
 
 
 def build_apk(a,p,jdk,jdk_version,sdk,cache):
+    with tempfile.TemporaryDirectory(prefix='snapshot-',dir=cache) as folder:
+        _build_apk(a,p,jdk,jdk_version,sdk,cache,Path(folder)/'content')
+
+
+def _build_apk(a,p,jdk,jdk_version,sdk,cache,package):
+    from native_player import audit_native_link
     abis=a.abis.split(',')
     tools=sdk/'build-tools'/BUILD_TOOLS;android=sdk/'platforms/android-36/android.jar'
     ndk=sdk/'ndk'/NDK
@@ -231,10 +236,10 @@ def build_apk(a,p,jdk,jdk_version,sdk,cache):
         if not f.is_file():p.error(f'Missing {f}; see docs/ANDROID.md SDK setup')
     desktop_info={name:probe_identity(executable.resolve()) for name,executable in [('exporter',a.exporter),('desktopRuntime',a.desktop_runtime)]}
     if not matching_identity(desktop_info['exporter'],desktop_info['desktopRuntime']):p.error('Desktop exporter/runtime identities differ; rebuild both before compiling Android')
-    package=cache/'android-content'
-    unit=prepare_native_scripts(a,cache,package) if a.native_js else None
-    # Explicitly clear a previously configured native unit on a mixed build.
-    script_option=f'-DJUDAS_ANDROID_NATIVE_UNIT:FILEPATH={unit or ""}'
+    unit=prepare_native_scripts(a,cache,package)
+    unit_hash=digest(unit)
+    link_hashes={}
+    script_option=f'-DJUDAS_ANDROID_NATIVE_UNIT:FILEPATH={unit}'
     native={};build_identities={}
     known=sorted(cache.glob('android-*/unicode/host/src/judas_icu_host-build/config/icucross.mk'))
     host_tools=a.icu_host_tools.resolve() if a.icu_host_tools else known[0].parent.parent if known else None
@@ -251,6 +256,7 @@ def build_apk(a,p,jdk,jdk_version,sdk,cache):
         run(['cmake','--build',b,'--target','main','-j',a.jobs]);native[abi]=b
         completed=identity(b/'judas-build-info-Release.json',release=a.preset=='release')
         if completed!=build_identities[abi]:p.error(f'{abi} identity changed during native compilation; freeze one candidate and rebuild desktop/native tools before packaging')
+        link_hashes[abi]=audit_native_link(b/'android-native-player.map',unit,unit_hash)
         build_identities[abi]=completed
         own_host=b/'unicode/host/src/judas_icu_host-build'
         if (own_host/'config/icucross.mk').exists():host_tools=own_host
@@ -262,12 +268,10 @@ def build_apk(a,p,jdk,jdk_version,sdk,cache):
     stage=cache/'apk-staging'
     if stage.exists():shutil.rmtree(stage)
     stage.mkdir()
-    if not a.native_js:
-        run([a.exporter.resolve(),a.project.resolve(),package,a.desktop_runtime.resolve()])
     assets=stage/'assets';content=assets/'content';content.mkdir(parents=True)
-    (assets/'judas-build-info.json').write_text(json.dumps({'schema':1,'kind':'judas-android','abis':build_identities},sort_keys=True,indent=2)+'\n')
-    # M38 produces a native desktop executable; Android replaces only that
-    # platform artifact. Content, dependency validation and save identity remain.
+    (assets/'judas-build-info.json').write_text(json.dumps({'schema':1,'kind':'judas-android','abis':build_identities,
+        'scripting':'native','generatedUnitSha256':unit_hash},sort_keys=True,indent=2)+'\n')
+    # Never package a host binary or host provenance as Android assets.
     ignored={'judas','judas.exe','judas-runtime.txt','libSDL2-2.0.so.0','BUILD_PROVENANCE.json'}
     for path in sorted(package.rglob('*')):
         if not path.is_file() or path.relative_to(package).parts[0] in ignored:continue
@@ -344,9 +348,7 @@ def build_apk(a,p,jdk,jdk_version,sdk,cache):
             stub=ndk/f'toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/{triple}/26/{library}'
             if not stub.is_file():raise ValueError(f'Android system dependency has no API-26 NDK stub: {stub}')
     report={'schema':1,'kind':'judas-android-apk','application':{'id':a.id,'name':a.name,'versionCode':a.version_code,'versionName':a.version_name},'preset':a.preset,'engine':build_identities,'desktopTools':desktop_info,'abis':abis,'targetSdk':36,'minSdk':26,'ndk':NDK,'buildTools':BUILD_TOOLS,'jdk':jdk_version,'developmentSigning':a.keystore is None,'shadows':a.shadows,'orientation':a.orientation,'contentFiles':len(records),'contentBytes':sum(r['bytes'] for r in records),'native':{abi:{str(f.relative_to(b)):digest(f) for f in [b/'libmain.so',b/'_deps/judas_sdl-build/libSDL2.so']} for abi,b in native.items()},'shippedNative':verified['shippedNative']}
-    report['scripting']='native' if unit else 'quickjs'
-    if unit:
-        report['generatedUnitSha256']=digest(unit)
+    report.update(scripting='native',generatedUnitSha256=unit_hash,linkMapSha256=link_hashes)
     report=publish_apk(signed,output,report)
     print(f'APK: {output}\nSHA256: {report["sha256"]}')
 if __name__=='__main__':main()

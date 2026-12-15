@@ -113,6 +113,11 @@ def verify_apk(path, expected_identities=None, receipt=None, max_unpacked=2 * 10
             raise ValueError("APK contains native ABIs absent from engine identity")
     sha256 = digest(path)
     if receipt:
+        # Older packages predate embedded scripting metadata. When present,
+        # bind the receipt to the compiled registry inside the signed APK.
+        if "scripting" in identity and any(receipt.get(key) != identity.get(key)
+                                           for key in ("scripting", "generatedUnitSha256")):
+            raise ValueError("APK external receipt disagrees with embedded script identity")
         if receipt.get("sha256") != sha256 or receipt.get("engine") != identities or receipt.get("shippedNative") != native["files"]:
             raise ValueError("APK external receipt disagrees with shipped bytes/identity")
     return {"schema": 1, "kind": "judas-android-verification", "passed": True,

@@ -57,7 +57,7 @@ void BrowserExportWorkflow::Initialize(const Project& project) {
 }
 
 std::vector<std::string> BrowserExportWorkflow::Arguments(const Project& project, bool check) const {
-    std::vector<std::string> words{script, "-ExpBrowserSupport=1", "--project", project.ProjectFile(),
+    std::vector<std::string> words{script, "-ExpBrowserSupport=1", "--native-js", "--project", project.ProjectFile(),
         "--output", check ? NextDestination() : activeDestination, "--emsdk", sdk, "--build", cache,
         "--exporter", exporter, "--desktop-runtime", runtime, "--jobs", std::to_string(jobs)};
     if (!icu.empty()) { words.push_back("--icu-host"); words.push_back(icu); }

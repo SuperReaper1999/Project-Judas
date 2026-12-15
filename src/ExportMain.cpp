@@ -33,12 +33,17 @@ int main(int argc, char** argv) {
     if (argc == 3 && std::string(argv[1]) == "--script-index") return ScriptIndex(argv[2]);
     const bool native = argc > 1 && std::string(argv[1]) == "--native";
     const bool mixed = argc > 1 && std::string(argv[1]) == "--mixed";
+    const bool stage = argc > 1 && std::string(argv[1]) == "--stage-content";
+    if (stage && argc != 5) {
+        std::fputs("usage: judas_export --stage-content project.judasproj fresh-directory Release-runtime\n", stderr);
+        return 2;
+    }
     if (DesktopScriptCompilerRequired() && (mixed || (!native && argc == 4))) {
         std::fprintf(stderr, "This native desktop build cannot export a mixed or supplied runtime. Use judas_export [--native] project.judasproj package-directory.\n");
         return 2;
     }
-    const int first = native || mixed ? 2 : 1;
-    if (argc != first + 2 && !(first == 1 && argc == 4)) {
+    const int first = native || mixed || stage ? 2 : 1;
+    if (!stage && argc != first + 2 && !(first == 1 && argc == 4)) {
         std::fputs(DesktopScriptCompilerRequired()
             ? "usage: judas_export [--native] project.judasproj package-directory\n"
             : "usage: judas_export [--native|--mixed] project.judasproj package-directory [Release-runtime]\n",
@@ -48,7 +53,8 @@ int main(int argc, char** argv) {
     Project project; ProjectExportOptions options; ProjectExportResult result; std::string error;
     options.destination = argv[first+1];
     options.compileScripts = native || (argc == 3 && !mixed && DesktopScriptCompilerAvailable());
-    if (first == 1 && argc == 4) options.runtimeExecutable = argv[3];
+    options.stageContentOnly = stage;
+    if (stage || (first == 1 && argc == 4)) options.runtimeExecutable = argv[first+2];
     if (!project.Load(argv[first], error) || !ExportProject(project, options, result, error)) {
         std::fprintf(stderr, "%s\n", error.c_str()); return 1;
     }

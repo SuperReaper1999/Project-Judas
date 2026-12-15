@@ -30,7 +30,7 @@ def parse_args(argv=None):
     p.add_argument('--build',type=Path,default=ROOT/'.cache/browser-build')
     p.add_argument('--exporter',type=Path,default=ROOT/'build/judas_export')
     p.add_argument('--desktop-runtime',type=Path,default=ROOT/'build/judas')
-    p.add_argument('--native-js',action='store_true',help='Compile staged JudasJS into the WebAssembly player')
+    p.add_argument('--native-js',action='store_true',default=True,help='Compatibility flag. JudasJS is always compiled to C++.')
     p.add_argument('--icu-host',type=Path)
     p.add_argument('--prepare-native',action='store_true',help='Refresh matching tools in their existing native Release build before exporting; --check only validates this setup')
     p.add_argument('--check',action='store_true',help='Report prerequisites as JSON without compiling, downloading or creating output/cache directories')
@@ -153,6 +153,17 @@ def prepare_native(a,environment):
         os.close(fd)
         lock.unlink(missing_ok=True)
 
+def check_compiler(node):
+    # Use the emitter's actual resolution rules, including JUDAS_TYPESCRIPT.
+    tooling=(ROOT/'scripts/typescript_tooling.mjs').as_uri()
+    program=f'import {{typeScriptPath}} from {json.dumps(tooling)}; console.log(typeScriptPath())'
+    probe=subprocess.run([*node,'--input-type=module','--eval',program],
+                         capture_output=True,text=True,timeout=10)
+    if probe.returncode or not probe.stdout.strip():
+        raise ValueError('JudasJS needs TypeScript. Run npm ci --prefix tools/verification or set JUDAS_TYPESCRIPT to the compiler module.')
+    return probe.stdout.strip()
+
+
 def preflight(a):
     """Read-only checks. CMake remains authoritative for final source fingerprints."""
     checks=[]
@@ -182,6 +193,7 @@ def preflight(a):
         return 'Emscripten '+version+' (no SDK installation/download performed)'
     check('Saved project',project);check('Output folder',output);check('Emscripten SDK',toolchain)
     check('Node runtime',lambda:' '.join(resolve_node(a.emsdk)))
+    check('JudasJS compiler',lambda:check_compiler(resolve_node(a.emsdk)))
     for name in ['cmake','make']:
         check(name,lambda name=name:shutil.which(name) or (_ for _ in ()).throw(ValueError('Install '+name+' and put it on PATH')))
     if a.prepare_native:
@@ -208,10 +220,8 @@ def preflight(a):
     return {'schema':1,'kind':'judas-browser-preflight','ready':all(c['ok'] for c in checks),'checks':checks}
 
 def prepare_scripts(a,package,node,environment):
-    if not a.native_js:
-        return None
     # Use the frozen content snapshot, even if the author edits during linking.
-    run([a.exporter,'--native',a.project,package])
+    run([a.exporter,'--stage-content',a.project,package,a.desktop_runtime])
     unit=a.build/'JudasBrowserProject.cpp'
     run([*node,ROOT/'scripts/native_objects.mjs',package/'game.judasproj',unit,a.exporter],env=environment)
     return unit
@@ -260,7 +270,8 @@ def main(argv=None):
         command=[emcmake,'cmake','-S',ROOT,'-B',a.build,'-DCMAKE_BUILD_TYPE=Release','-DJUDAS_BUILD_CHANNEL='+native['runtime']['channel']]
         package=stage/'native-content'
         unit=prepare_scripts(a,package,node,environment)
-        command.append('-DJUDAS_BROWSER_NATIVE_UNIT:FILEPATH='+str(unit or ''))
+        unit_hash=hashlib.sha256(unit.read_bytes()).hexdigest()
+        command.append('-DJUDAS_BROWSER_NATIVE_UNIT:FILEPATH='+str(unit))
         if a.icu_host:command+=['-DJUDAS_BROWSER_ICU_HOST_TOOLS='+str(a.icu_host.resolve())]
         run(command,env=environment)
         planned=json.loads((a.build/'judas-build-info-Release.json').read_text(encoding='utf-8'))
@@ -278,8 +289,8 @@ def main(argv=None):
             raise ValueError('Browser engine and native tools differ in source/version/channel; rebuild matching native tools before export')
         for name,path in [('exporter',a.exporter),('runtime',a.desktop_runtime)]:
             if probe(path)!=native[name]:raise ValueError('Native tools changed during browser compilation')
-        if not a.native_js:
-            run([a.exporter,a.project,package,a.desktop_runtime])
+        from native_player import audit_native_link
+        link_hash=audit_native_link(a.build/'browser-native-player.map',unit,unit_hash)
         content=stage/'content';content.mkdir()
         ignored={'judas','judas.exe','judas-runtime.txt','BUILD_PROVENANCE.json','BUILD_INFO.json'}
         for path in sorted(package.rglob('*')):
@@ -326,9 +337,7 @@ def main(argv=None):
         from browser_package import compress_payloads
         encodings = compress_payloads(output)
         receipt={'schema':1,'kind':'judas-browser-experimental','engine':wasm,'nativeTools':native,'experimentalOptIn':True,'requires':['WebAssembly','WebGL2','cross-origin isolation','SharedArrayBuffer','IndexedDB','Web Locks'],'hosting':'HTTP localhost or HTTPS with COOP same-origin and COEP require-corp','encodings':encodings,'files':{p.relative_to(output).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(output.rglob('*')) if p.is_file()}}
-        receipt['scripting']='native' if unit else 'quickjs'
-        if unit:
-            receipt['generatedUnitSha256']=hashlib.sha256(unit.read_bytes()).hexdigest()
+        receipt.update(scripting='native',generatedUnitSha256=unit_hash,linkMapSha256=link_hash)
         (output/'BROWSER_BUILD.json').write_text(json.dumps(receipt,indent=2)+'\n',encoding='utf-8')
         from browser_package import verify_package
         verify_package(output)

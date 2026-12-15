@@ -124,7 +124,8 @@ class Routing(unittest.TestCase):
     def test_android_inputs_receive_both_tooling_and_native_validation(self):
         ignored = path_patterns('prealpha.yml', 'paths-ignore')
         tooling = path_patterns('ci-tooling.yml', 'paths')
-        for name in ('tools/build_android.py', 'tests/test_android_orientation.py',
+        for name in ('tools/build_android.py', 'tools/verify_android.py', 'tools/native_player.py',
+                     'tests/test_android_orientation.py',
                      'platform/android/java/org/projectjudas/runtime/JudasActivity.java'):
             self.assertTrue(any(fnmatch.fnmatchcase(name, p) for p in tooling), name)
             self.assertFalse(any(fnmatch.fnmatchcase(name, p) for p in ignored), name)

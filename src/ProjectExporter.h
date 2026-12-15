@@ -9,9 +9,11 @@ bool DesktopScriptCompilerAvailable();
 
 struct ProjectExportOptions {
     std::string destination; // exact package directory, not its parent
-    std::string runtimeExecutable; // mixed export only, defaults to sibling Release judas
+    std::string runtimeExecutable; // matching Release tool for staging or mixed export
     std::string engineDataRoot; // empty: resolve installed/development engine data
     bool compileScripts = DesktopScriptCompilerRequired();
+    // Android/Web take a fresh validated snapshot, then compile for the target.
+    bool stageContentOnly = false;
 };
 struct ProjectExportResult {
     std::string packageDirectory;

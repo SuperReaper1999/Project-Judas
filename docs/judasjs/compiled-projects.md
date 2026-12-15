@@ -184,8 +184,9 @@ python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Te
 * The [Android ARM64 link check](../../tests/android_native_smoke/README.md)
   and [freestanding Wasm comparison](../../tests/native_wasm/README.md)
   are opt-in compiler tests. The [APK](../ANDROID.md) and
-  [browser](../BROWSER_SUPPORT.md) exporters offer compiled scripts with
-  `--native-js`. Their default path still uses QuickJS.
+  [browser](../BROWSER_SUPPORT.md) exporters always compile the validated
+  project and audit the player link map. The Linux reference build remains
+  available for compatibility checks.
 
 ## Experimental multicore scripting
 

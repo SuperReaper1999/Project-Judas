@@ -37,21 +37,24 @@ python3 tools/build_browser.py -ExpBrowserSupport=1 \
 python3 tools/serve_browser.py /absolute/path/fresh-web-package --port 8080
 ```
 
-Add `--native-js` for a compiled JudasJS player. Use matching Linux Release
-tools configured with `-DJUDAS_NATIVE_DESKTOP=ON` and install the pinned
-TypeScript dependency with `npm ci --prefix tools/verification`. The exporter
-compiles the scripts in its staged game package and links the generated C++
-into WebAssembly. Compilation errors stop export. The build cache contains
-`browser-native-player.map` for link inspection. The package receipt names
-the scripting runtime and records the generated unit hash in native mode.
-Omit the switch and use mixed desktop tools for the QuickJS path.
+Both the editor and command line compile JudasJS to WebAssembly for every
+browser export. Keep the browser opt-in switch. The older `--native-js`
+flag is accepted for compatibility. Install the pinned TypeScript module
+with `npm ci --prefix tools/verification` before checking prerequisites.
+The editor's tool refresh option only controls rebuilding the Linux tools.
+
+The exporter validates a private content snapshot and compiles its scripts
+directly for WebAssembly. A compilation error, missing registry, changed
+project unit or linked QuickJS runtime stops publication. The build cache
+keeps `browser-native-player.map` for inspection. `BROWSER_BUILD.json`
+records the scripting mode, generated C++ SHA-256 and link map SHA-256.
 
 A matching native ICU 76.1 build may be reused with `--icu-host PATH` if its
 config/icucross.mk and data tools are intact; otherwise the browser build prepares
 native data tools. This is cross compilation, not linking system ICU into WASM.
-The first build is expensive; cache it. Subsequent game packaging reuses the
-runtime and produces separate game.data/JS files rather than embedding game
-rules in C++. Build/output ownership locks prevent concurrent cache mutation.
+Keep the build cache to reuse engine objects. Script edits rebuild the
+project registry and relink the player. The separate game.data package
+contains the project content. Ownership locks protect the build cache.
 Existing output directories are never silently replaced. Failed build stages
 remain under the selected build cache for diagnosis.
 
@@ -83,7 +86,7 @@ migration contracts still apply.
 
 ## Runtime scope and limitations
 
-- Same C++ engine, QuickJS or compiled JudasJS gameplay and MK2 solver; same sprite/tilemap renderer
+- Same C++ engine, compiled JudasJS gameplay and MK2 solver; same sprite/tilemap renderer
   through the existing GLES3 facilities. No second JS game implementation.
 - Script-owned projects only. Advanced Fluid Dynamics must be disabled: both the browser compiler preflight
   and runtime reject enabled projects. Retired native gameplay is absent.

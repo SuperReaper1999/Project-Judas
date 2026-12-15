@@ -50,6 +50,29 @@ int main(int argc, char** argv) {
       check(!fs::exists(temp/"game/Assets/development.log")&&!fs::exists(temp/"game/src"),"unregistered development junk excluded");
       check(fs::exists(temp/"game/engine/assets/branding/judas-startup.jsplash"),"startup animation included at package-relative engine path");
       GamePackage launch; check(ReadGamePackage((temp/"game").string(),launch,error)&&launch.projectFile=="game.judasproj","explicit package launch record");
+      {
+        ProjectExportOptions snapshot;
+        snapshot.stageContentOnly = true;
+        snapshot.compileScripts = false;
+        snapshot.runtimeExecutable = argc == 2 ? argv[1] : (temp/"game/judas").string();
+        snapshot.destination = (temp/"snapshot").string();
+        ProjectExportResult staged;
+        GamePackage record;
+        check(ExportProject(project,snapshot,staged,error) && staged.assetCount == result.assetCount &&
+              ReadGamePackage(snapshot.destination,record,error) && record.saveId == launch.saveId &&
+              fs::exists(temp/"snapshot/Assets/mesh.obj") && fs::exists(temp/"snapshot/DEPENDENCIES.json") &&
+              !fs::exists(temp/"snapshot/judas") && !fs::exists(temp/"snapshot/BUILD_PROVENANCE.json") &&
+              !fs::exists(temp/"snapshot/RUNTIME_REQUIREMENTS.txt"),
+              "cross-target snapshot retains validated assets and save ID without a host runtime");
+        snapshot.destination = options.destination;
+        check(!ExportProject(project,snapshot,staged,error) && error.find("fresh") != std::string::npos &&
+              fs::exists(temp/"game/judas"), "cross-target staging cannot replace a desktop game");
+        snapshot.destination = (temp/"bad-snapshot").string();
+        snapshot.runtimeExecutable = (temp/"missing").string();
+        check(!ExportProject(project,snapshot,staged,error) && error.find("matching runnable") != std::string::npos &&
+              !fs::exists(snapshot.destination), "cross-target staging still verifies host tools");
+        error.clear();
+      }
       Project shipped; check(shipped.Load((temp/"game/game.judasproj").string(),error)&&shipped.Settings().startupScene==project.Settings().startupScene&&shipped.Settings().input.Serialize()==project.Settings().input.Serialize(),"startup and project input map retained");
       AssetDatabase before,after;before.Scan(project.RootDir(),project.AssetsDir());after.Scan(shipped.RootDir(),shipped.AssetsDir());
       Scene a,b;std::string ha,hb;

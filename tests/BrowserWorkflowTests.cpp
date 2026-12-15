@@ -1,4 +1,6 @@
 #include "editor/BrowserExportWorkflow.h"
+#include "Project.h"
+#include <algorithm>
 #include "../third_party/nlohmann/json.hpp"
 #include <chrono>
 #include <filesystem>
@@ -29,6 +31,18 @@ int main() {
     const auto root = fs::temp_directory_path() / ("judas-browser-test-" +
         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(root);
+    {
+        BrowserExportWorkflow workflow;
+        Project project;
+        workflow.activeDestination = (root/"game").string();
+        for (const bool refresh : {false, true}) {
+            workflow.prepareNative = refresh;
+            const auto args = workflow.Arguments(project, false);
+            Check(std::count(args.begin(), args.end(), "--native-js") == 1 &&
+                  std::count(args.begin(), args.end(), "--prepare-native") == int(refresh),
+                  "Browser Export compiles scripts independently of desktop tool refresh");
+        }
+    }
     {
         BrowserToolJob job;
         const std::string literal = "space ' ; $(touch should-never-exist)";

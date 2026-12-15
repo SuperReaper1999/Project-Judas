@@ -259,7 +259,9 @@ class DistributionChecks(unittest.TestCase):
             commands.append(command)
             directory = args.cache / "android-arm64-v8a"; directory.mkdir(parents=True)
             (directory / "judas-build-info-Release.json").write_text(json.dumps(dict(BUILD, source_fingerprint="4" * 64)))
-        with patch.object(build_android, "parse_args", return_value=(args, parser)), \
+        unit = self.root / "JudasAndroidProject.cpp"; unit.touch()
+        with patch.object(build_android, "prepare_native_scripts", return_value=unit), \
+             patch.object(build_android, "parse_args", return_value=(args, parser)), \
              patch.object(build_android, "jdk_tools", return_value=({}, dict(os.environ, JAVA_HOME="/fixture", PATH=os.environ.get("PATH", "")), "fixture")), \
              patch.object(build_android, "probe_identity", return_value=BUILD), \
              patch.object(build_android, "run", side_effect=configure), \
@@ -300,10 +302,16 @@ class DistributionChecks(unittest.TestCase):
                 library.parent.mkdir(parents=True, exist_ok=True); library.write_bytes(elf_fixture(machine=183, needed='libc.so', required_label='LIBC'))
                 stub = library.parent / '26/libc.so'; stub.parent.mkdir(parents=True); stub.write_bytes(b'NDK public stub fixture')
             elif command[:2] == ['cmake', '--build']:
+                (Path(command[2]) / 'android-native-player.map').write_bytes(
+                    b'libjudas_native_engine.a(Engine.cpp.o)\nJudasAndroidProject.cpp.o:(JudasCompiled14projectModules)\n')
                 if change_during_build:
                     (Path(command[2]) / 'judas-build-info-Release.json').write_text(json.dumps(dict(BUILD, source_fingerprint='4' * 64)))
             elif command[0] == str(args.exporter.resolve()):
-                package = Path(command[2]); package.mkdir(parents=True); (package / 'project.json').write_bytes(b'project content')
+                self.assertEqual(command[1], '--stage-content')
+                package = Path(command[3]); package.mkdir(parents=True); (package / 'game.judasproj').write_bytes(b'project content')
+            elif command[0] == 'node':
+                self.assertEqual(Path(command[2]).read_bytes(), b'project content')
+                Path(command[3]).write_bytes(b'generated registry')
             elif Path(command[0]).name == 'aapt2' and command[1] == 'link':
                 with zipfile.ZipFile(following('-o'), 'w') as archive:
                     for path in following('-A').rglob('*'):
@@ -338,6 +346,11 @@ class DistributionChecks(unittest.TestCase):
         receipt = json.loads(output.with_suffix('.build.json').read_text())
         self.assertTrue(verify_android.verify_apk(output, receipt=receipt)['passed'])
         names = [Path(command[0]).name for command in commands]
+        self.assertEqual(names[:3], ['exporter', 'node', 'cmake'])
+        self.assertEqual(receipt['scripting'], 'native')
+        self.assertEqual(set(receipt['linkMapSha256']), {'arm64-v8a'})
+        with self.assertRaisesRegex(ValueError, 'script identity'):
+            verify_android.verify_apk(output, receipt=dict(receipt, generatedUnitSha256='0' * 64))
         self.assertIn('javac', names); self.assertIn('keytool', names); self.assertIn('apksigner', names)
         # All external tools are simulated; only packaging/ZIP/verification/I/O
         # are real here. This is not a signature, compiler or Android run pass.

@@ -176,10 +176,24 @@ class PreflightTests(unittest.TestCase):
 
     def test_matching_tools_and_opt_in_are_checked_without_build(self):
         identity=self.tools()
-        with patch.object(compiler.shutil,'which',return_value='/tool'),patch.object(compiler,'probe',return_value=identity):
+        with patch.object(compiler.shutil,'which',return_value='/tool'),patch.object(compiler,'probe',return_value=identity), \
+             patch.object(compiler,'check_compiler',return_value='typescript.js') as compiler_check:
             report=compiler.preflight(self.args)
+            compiler_check.assert_called_once()
         self.assertTrue(report['ready'],report)
         self.assertFalse((self.root/'web').exists());self.assertFalse((self.root/'cache').exists())
+
+    def test_missing_compiler_reports_setup_before_build(self):
+        identity=self.tools()
+        with patch.object(compiler.shutil,'which',return_value='/tool'),patch.object(compiler,'probe',return_value=identity), \
+             patch.object(compiler.subprocess,'run') as run:
+            run.return_value.returncode=1
+            report=compiler.preflight(self.args)
+        self.assertFalse(report['ready'])
+        failure,=[c for c in report['checks'] if not c['ok']]
+        self.assertEqual(failure['name'],'JudasJS compiler')
+        self.assertIn('npm ci --prefix tools/verification',failure['detail'])
+        self.assertFalse((self.root/'cache').exists())
 
     def test_mismatched_native_tools_fail(self):
         identity=self.tools()
@@ -203,7 +217,8 @@ class PreflightTests(unittest.TestCase):
 
     def test_auto_prepare_check_is_read_only(self):
         self.tools();native=self.native_cache();before=(native/'CMakeCache.txt').read_bytes()
-        with patch.object(compiler.shutil,'which',return_value='/tool'),patch.object(compiler,'probe',side_effect=AssertionError('must not run stale tools')):
+        with patch.object(compiler.shutil,'which',return_value='/tool'),patch.object(compiler,'probe',side_effect=AssertionError('must not run stale tools')), \
+             patch.object(compiler,'check_compiler',return_value='typescript.js'):
             self.assertTrue(compiler.preflight(self.args)['ready'])
         self.assertEqual(before,(native/'CMakeCache.txt').read_bytes())
         self.assertFalse((native/'.browser-native.lock').exists())

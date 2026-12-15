@@ -7,7 +7,7 @@ on:
       'scripts/check_ci_promotion.py', 'scripts/check_current_docs.py',
       'scripts/qualify_m100.py', 'scripts/qualify_sdk.py', 'scripts/qualify_sdk_workflows.py',
       'tools/workspace_storage.py', 'tools/storage-policy.json', 'tests/test_workspace_storage.py',
-      'tests/test_android_*.py', 'tools/build_android.py',
+      'tests/test_android_*.py', 'tools/build_android.py', 'tools/verify_android.py', 'tools/native_player.py',
       'platform/android/java/**',
       'tests/test_ci_workflows.py', 'tests/test_release_packaging.py', 'tests/test_release_manifest.py',
       'tools/assemble_release_run.py', 'tools/prepare_release.py', 'tools/publish_release.py',

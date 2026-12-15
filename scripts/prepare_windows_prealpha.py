@@ -16,7 +16,7 @@ FILES = ["engine-version.json", "src/BuildIdentity.cpp", "src/BuildIdentity.h",
          "cmake/JudasBuildIdentity.cmake", "cmake/JudasBuildIdentity.h.in",
          "cmake/JudasBuildIdentity.json.in", "cmake/JudasSourceInfo.json.in",
          "tools/package_sdk.py", "tools/binary_dependencies.py", "tools/inspect_sdk.py",
-         "tools/verify_android.py", "tools/build_android.py", "scripts/prealpha_distribution_checks.py"]
+         "tools/verify_android.py", "tools/build_android.py", "tools/native_player.py", "scripts/prealpha_distribution_checks.py"]
 
 
 def prepare(output, replace=False):

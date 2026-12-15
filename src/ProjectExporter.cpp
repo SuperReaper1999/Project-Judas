@@ -148,6 +148,15 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
         const bool settingsValid = Project::ParseFromString(Project::SerializeToString(project.Settings()), validated, validationError);
         Require(settingsValid, "Invalid project settings: " + validationError);
         Require(!options.destination.empty(), "Choose a package destination directory");
+        if (options.stageContentOnly) {
+#ifdef _WIN32
+            throw std::runtime_error("Cross-target staging requires Linux export tools");
+#endif
+            Require(!options.compileScripts && !options.runtimeExecutable.empty(),
+                    "Cross-target staging requires a matching Release runtime and no desktop compilation");
+            Require(!fs::exists(fs::symlink_status(options.destination)),
+                    "Cross-target staging requires a fresh destination");
+        }
         const auto root = fs::canonical(project.RootDir());
         const auto destination = fs::weakly_canonical(fs::absolute(options.destination));
         Require(!Inside(destination, root) && !Inside(root, destination) && destination != root,
@@ -162,7 +171,7 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
             Require(matches, "A matching runnable Release judas executable is required: " + runtime.string() +
                     (runtimeIdentityError.empty() ? "" : ": " + runtimeIdentityError));
         };
-        Require(!DesktopScriptCompilerRequired() || options.compileScripts,
+        Require(options.stageContentOnly || !DesktopScriptCompilerRequired() || options.compileScripts,
                 "This native desktop build cannot export a mixed or supplied runtime. Use native export.");
         if (options.compileScripts) {
             Require(DesktopScriptCompilerAvailable(), "Native script export needs a compiler-enabled Linux Release editor");
@@ -293,6 +302,7 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
         }
         fs::create_directories(destination.parent_path());
         if (fs::exists(destination)) {
+            Require(!options.stageContentOnly, "Cross-target staging requires a fresh destination");
             GamePackage old; std::string detail;
             Require(fs::is_directory(destination) && ReadGamePackage(destination.string(), old, detail),
                     "Refusing to replace a directory that is not a Judas package: " + destination.string());
@@ -368,27 +378,29 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
         auto packagedSettings=project.Settings();
         packagedSettings.saveIdentity=project.Settings().saveIdentity.empty()?SceneFingerprintSha256(project.Settings().name+"\n"+fs::path(project.ProjectFile()).filename().string()):project.Settings().saveIdentity;
         write("game.judasproj", Project::SerializeToString(packagedSettings));
-        // Compile the exact bytes that will ship. An editor save while the
-        // compiler runs cannot mix new sources into the previous game unit.
-        if (options.compileScripts) {
-            const auto compiled = staging / RuntimeExecutableName();
-            std::string output, failure;
-            const bool built = CaptureToolOutput(fs::path(EngineExecutableDir()) / "judas_compile_game",
-                {(staging / "game.judasproj").string(), compiled.string()}, output, failure, std::chrono::minutes(20), 65536);
-            Require(built, "Native script export failed: " + (output.empty() ? failure : output));
-            verifyRuntime(compiled);
-        } else Copy(executable, staging / RuntimeExecutableName());
+        if (!options.stageContentOnly) {
+            // Compile the exact bytes that will ship. An editor save while the
+            // compiler runs cannot mix new sources into the previous game unit.
+            if (options.compileScripts) {
+                const auto compiled = staging / RuntimeExecutableName();
+                std::string output, failure;
+                const bool built = CaptureToolOutput(fs::path(EngineExecutableDir()) / "judas_compile_game",
+                    {(staging / "game.judasproj").string(), compiled.string()}, output, failure, std::chrono::minutes(20), 65536);
+                Require(built, "Native script export failed: " + (output.empty() ? failure : output));
+                verifyRuntime(compiled);
+            } else Copy(executable, staging / RuntimeExecutableName());
 #ifndef _WIN32
-        fs::permissions(staging / "judas", fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
+            fs::permissions(staging / "judas", fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
 #endif
-        std::string runtimeHash;
-        const bool runtimeFingerprinted = SceneFingerprintSha256File(
-            (staging / RuntimeExecutableName()).string(), runtimeHash, error);
-        Require(runtimeFingerprinted,
-                "Cannot fingerprint packaged runtime: " + error);
-        write("BUILD_PROVENANCE.json", nlohmann::json{{"schema", 1},
-            {"exporter", nlohmann::json::parse(BuildIdentityJson())},
-            {"runtime", runtimeIdentity}, {"runtime_sha256", runtimeHash}}.dump(2) + "\n");
+            std::string runtimeHash;
+            const bool runtimeFingerprinted = SceneFingerprintSha256File(
+                (staging / RuntimeExecutableName()).string(), runtimeHash, error);
+            Require(runtimeFingerprinted,
+                    "Cannot fingerprint packaged runtime: " + error);
+            write("BUILD_PROVENANCE.json", nlohmann::json{{"schema", 1},
+                {"exporter", nlohmann::json::parse(BuildIdentityJson())},
+                {"runtime", runtimeIdentity}, {"runtime_sha256", runtimeHash}}.dump(2) + "\n");
+        }
         // Stable across moves/re-exports/settings edits. Equal project names AND
         // source project filenames share a legacy fallback namespace; explicit authored
         // identities distinguish new projects. Strict scene digest
@@ -403,7 +415,7 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
         Copy(engineRoot / "assets/fonts/DejaVuSans-LICENSE.txt", staging / "engine/licenses/DejaVuSans.txt");
         Copy(engineRoot / "third_party/RUNTIME_NOTICES.txt", staging / "engine/third_party/RUNTIME_NOTICES.txt");
         const auto vulkanNotices = engineRoot / "third_party/vulkan";
-        if (runtimeIdentity.value("vulkan", false) && fs::is_regular_file(vulkanNotices / "PROVENANCE.json")) {
+        if (!options.stageContentOnly && runtimeIdentity.value("vulkan", false) && fs::is_regular_file(vulkanNotices / "PROVENANCE.json")) {
             // Recursive fs::copy applies the SDK's directory modes before
             // copying children. A system installation may be read-only.
             const auto destination = staging / "engine/third_party/vulkan";
@@ -425,7 +437,7 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
             ? "Requires the system Vulkan loader (libvulkan.so.1). Default graphics: OpenGL 3.3 or later. "
               "Set JUDAS_GRAPHICS=vulkan to select a Vulkan 1.3 or later driver.\n"
             : "Requires an OpenGL 3.3 or later graphics driver.\n";
-        write("RUNTIME_REQUIREMENTS.txt",
+        if (!options.stageContentOnly) write("RUNTIME_REQUIREMENTS.txt",
               std::string("Judas Linux desktop Release package. Run ./judas (no arguments).\n"
                           "Requires compatible glibc/libstdc++, SDL2 and its system dependencies.\n") +
               graphicsRequirements +
@@ -441,6 +453,7 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
         for (const auto& entry : fs::recursive_directory_iterator(staging))
             if (entry.is_regular_file()) completed.bytes += entry.file_size();
         if (fs::exists(destination)) {
+            Require(!options.stageContentOnly, "Cross-target staging requires a fresh destination");
             backup = staging.string() + "-previous";
             fs::rename(destination, backup);
         }

@@ -13,20 +13,22 @@ Check the release page for subsequently published packages.
 
 Android is an **optional runtime target**. Linux and Windows keep their existing
 build/export workflow and do not need an Android SDK. Android builds use the same
-C++ Application, RuntimeWorld, Judas-owned physics, QuickJS or compiled JudasJS gameplay, resources,
+C++ Application, RuntimeWorld, Judas-owned physics, compiled JudasJS gameplay, resources,
 Unicode UI and miniaudio engine. SDL supplies the native Activity/window/device
 adapter; this is not a browser, remote desktop or streaming client.
 
 ## Build and export
 
 Install CMake 3.20+, a C/C++ host compiler, make, Python 3.11+, a complete JDK
-17+ (including javac/keytool), and Android SDK command-line tools. Android
-Studio/Gradle/npm are not required. Set `ANDROID_HOME` to your SDK and
+17+ (including javac/keytool), Node.js, TypeScript and the Android SDK
+command-line tools. The command below installs the pinned TypeScript module.
+Android Studio and Gradle are optional. Set `ANDROID_HOME` to your SDK and
 `JAVA_HOME`/PATH to the JDK. Install/accept the SDK licences normally:
 
 ```sh
 "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
   'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+npm ci --prefix tools/verification
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DJUDAS_BUILD_CHANNEL=Experimental
 cmake --build build --target judas judas_export -j4
 python3 tools/build_android.py /path/to/Project/breakwater.judasproj \
@@ -36,24 +38,25 @@ python3 tools/build_android.py /path/to/Project/breakwater.judasproj \
 
 ### Compiled JudasJS
 
-Pass `--native-js` to compile the validated package scripts into each Android
-player. Use a matching Release desktop build configured with
-`-DJUDAS_NATIVE_DESKTOP=ON`, its native export tools, Node and the pinned
-TypeScript dependency (`npm ci --prefix tools/verification`). For example,
+Every APK compiles the validated package scripts into each ABI. The older
+`--native-js` flag is accepted for compatibility. You can also use a matching
+Linux Release build configured with `-DJUDAS_NATIVE_DESKTOP=ON`. For example,
 with `native` pointing to that desktop build directory:
 
 ```sh
 python3 tools/workspace_storage.py run -- python3 tools/build_android.py \
-  projects/native_delivery/Delivery.judasproj --native-js --abis arm64-v8a \
+  projects/native_delivery/Delivery.judasproj --abis arm64-v8a \
   --exporter "$native/judas_export" --desktop-runtime "$native/judas" \
   --output .cache/android/Delivery.apk
 ```
 
-The exporter first produces a native desktop package for content validation.
-Only its content ships alongside the Android libraries. A script compilation
-failure stops packaging. The build receipt records the scripting runtime and,
-for compiled scripts, the generated C++ SHA-256. Omitting the flag selects
-QuickJS and requires the ordinary mixed desktop tools, even with a reused cache.
+The exporter validates the project and freezes its assets, dependencies and
+save ID once. The Android build compiles that snapshot for every ABI and
+checks each player link map before signing. Missing compiler support, a
+changed project unit, a missing registry or a linked QuickJS runtime stops
+the export. The APK embeds the scripting mode and generated C++ SHA-256.
+The receipt also records each link map hash. See the Android build cache
+under `android-<abi>/android-native-player.map` for the actual inputs.
 
 Use the installed versioned command-line-tools directory if it is not named
 `latest`. Download/SDK installation requires network; CMake uses only the pinned
