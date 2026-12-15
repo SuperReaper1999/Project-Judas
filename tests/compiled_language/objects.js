@@ -110,3 +110,44 @@ export function redefinition() {
     try { Reflect.set(target,'test',1); } catch (e) {got=e.name;}
     return [e.value, e instanceof Example, Object.getPrototypeOf(dict)===null, typeof dict.toString, applied, got];
 }
+
+export function fromEntriesReadOrder() {
+    const log=[];
+    const take=fn=>{try{return fn();}catch(e){return e.name??e;}};
+    function pair(mode) {
+        const key={toString(){log.push('key');if(mode==='key')throw 11;return 'slot';}};
+        return {get 0(){log.push('read 0'); return key;},get 1(){log.push('read 1');if(mode==='value')throw 12;return 23;}};
+    }
+    function iterable(mode) {
+        return {[Symbol.iterator](){let done=false;return {
+            next(){if(done)return {done:true};done=true;return {done:false,value:pair(mode)};},
+            return(){log.push('close');return {done:true};}
+        };}};
+    }
+    return ['normal','value','key'].map(mode=>{
+        log.length=0;
+        const result=take(()=>Object.fromEntries(iterable(mode)).slot);
+        return [result,log.slice()];
+    });
+}
+
+export function enumerableKeyBeforeReceiver() {
+    const log=[];
+    const take=fn=>{try{return fn();}catch(e){return e.name??e;}};
+    const key={toString(){log.push('key');return '0';}};
+    const throwKey={toString(){log.push('throw');throw 17;}};
+    const query=Object.prototype.propertyIsEnumerable;
+    return [take(()=>query.call(null,key)),take(()=>query.call(undefined,throwKey)),
+        query.call('x','0'),query.call('x','length'),query.call(Object('x'),key),log];
+}
+
+export function objectOnlyChecks() {
+    const log=[];
+    const key={toString(){log.push('key');return 'length';}};
+    const take=fn=>{try{return fn();}catch(e){return e.name;}};
+    return [take(()=>key in 'x'),take(()=>Reflect.has('x',key)),
+        take(()=>Reflect.get('x','length')),take(()=>Reflect.has(1n,'valueOf')),
+        take(()=>Object.create('x')),'length' in Object('x'),
+        Reflect.has(Object('x'),'0'),Object.hasOwn('x','length'),
+        Object.getPrototypeOf(Object.create(null))===null,log];
+}

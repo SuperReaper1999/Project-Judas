@@ -460,6 +460,13 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
             if (self.empty()) fail("null or undefined receiver");
             return V(bool(descriptor(self,key)));
         }
+        if (op=="propertyIsEnumerable") {
+            // ToPropertyKey precedes ToObject even for a nullish receiver.
+            const auto key=keyOf(first);
+            if (self.empty()) fail("null or undefined receiver");
+            auto d=descriptor(self,key);
+            return V(d&&d->visible);
+        }
         if (self.empty()) fail("null or undefined receiver");
         if (op=="valueOf") return box(self);
         if (op=="isPrototypeOf") {
@@ -468,10 +475,6 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
                 if (p.ptr==self.ptr) return V(true);
             }
             return V(false);
-        }
-        if (op=="propertyIsEnumerable") {
-            auto d=descriptor(self,keyOf(first));
-            return V(d&&d->visible);
         }
         if (op=="getProto") return prototypeOf(self);
         if (op=="setProto") {
@@ -580,7 +583,10 @@ V Context::objectMethod(const std::string &name,const V &self,const List &a) {
             step();
             if (!entry.ptr) fail("expected an entry object");
             auto key=get({entry,V("0")});
-            define(out,keyOf(key),get({entry,V("1")}));
+            // Both property reads precede key conversion. Do not rely on
+            // the C++ compiler's function argument evaluation order.
+            auto value=get({entry,V("1")});
+            define(out,keyOf(key),std::move(value));
         }
         return out;
     }

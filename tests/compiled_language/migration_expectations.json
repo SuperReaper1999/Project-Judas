@@ -1,4 +1,8 @@
 {
+  "objects.enumerableKeyBeforeReceiver": {
+    "native": ["TypeError",17,true,false,true,["key","throw","key"]],
+    "mixed": ["TypeError","TypeError",true,false,true,["key"]]
+  },
   "function_properties.boundTargetPrototype": {
     "native": [true,9,[2,3,4],1,true,[7,8,6],true,4,true,5,"bound sample",1,17,["prototype","own:length","get:length","get:name","throw prototype"]],
     "mixed": [false,null,[2,3,4],1,false,[7,8,6],false,4,false,5,"bound sample",1,"no throw",["own:length","get:length","get:name","unexpected length","unexpected name"]]

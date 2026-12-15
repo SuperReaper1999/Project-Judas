@@ -396,6 +396,11 @@ reporting a locked length while leaving it writable still fails. Avoid
 depending on a thrown error for rollback. See `forwardedArrayLength`
 in `tests/compiled_language/reference_order.js`.
 
+Native `Object.prototype.propertyIsEnumerable` converts the key before
+validating the receiver, as [ECMAScript specifies](https://tc39.es/ecma262/multipage/fundamental-objects.html#sec-object.prototype.propertyisenumerable).
+The bundled QuickJS rejects a nullish receiver before calling key
+conversion. The `enumerableKeyBeforeReceiver` case checks both results.
+
 Functions can capture `arguments` and `new.target` through arrows. Function
 constructors, bound calls, class expressions, computed fields, static blocks
 and derived initialization share the same call machinery. In a derived
