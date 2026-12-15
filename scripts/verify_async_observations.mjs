@@ -58,18 +58,19 @@ console.log('PASS',count,'native observations,',separate,'paired differences,',u
 // Check the native side of each pinned pair independently of both players.
 const fixtures=new URL('../tests/compiled_language/',import.meta.url);
 const contracts=JSON.parse(readFileSync(new URL('migration_expectations.json',fixtures)));
-const checked=new Set();
-for (const stem of ['async','async_iteration','reference_order']) {
+const examples=Object.entries(contracts);
+assert.ok(examples.length,'empty migration expectations');
+for (const [key,contract] of examples) {
+    // Only local fixture modules, never paths or source from an observation report.
+    const match=/^([a-zA-Z_][a-zA-Z_0-9]*)\.([a-zA-Z_$][a-zA-Z_$0-9]*)$/.exec(key);
+    assert.ok(match,'invalid migration example '+key);
+    const [,stem,name]=match;
     const source=readFileSync(new URL(stem+'.js',fixtures));
     const functions=await import('data:text/javascript;base64,'+source.toString('base64'));
-    for (const [name,fn] of Object.entries(functions)) {
-        const key=stem+'.'+name;
-        if (!Object.hasOwn(contracts,key)) continue;
-        const output=fn();
-        await new Promise(done=>setImmediate(done));
-        assert.deepStrictEqual(JSON.parse(JSON.stringify(output)),contracts[key].native,key);
-        checked.add(key);
-    }
+    const fn=functions[name];
+    assert.equal(typeof fn,'function','missing migration example '+key);
+    const output=fn();
+    await new Promise(done=>setImmediate(done));
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(output)),contract.native,key);
 }
-assert.equal(checked.size,Object.keys(contracts).length,'missing migration example');
-console.log('PASS',checked.size,'native migration expectations independently matched V8');
+console.log('PASS',examples.length,'native migration expectations independently matched V8');

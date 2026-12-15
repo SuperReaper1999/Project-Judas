@@ -964,6 +964,10 @@ from the seed and checks their hashes. It compares all native results to
 V8, then checks the QuickJS observations including the expected proxy
 exception and the side effects that must precede it. It accepts
 complete generated reports only. It never executes source from a report.
+The same command also runs every local export named in
+[`migration_expectations.json`](../../tests/compiled_language/migration_expectations.json)
+and compares its V8 result with the pinned native value. A missing export
+or a changed result fails the check.
 Use the same generator revision that produced the observations.
 
 ```sh
