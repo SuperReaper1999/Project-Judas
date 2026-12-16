@@ -9,10 +9,30 @@ from performance.comparison import compare
 import copy
 import json
 import tempfile
-from run_matrix import verify_state
+from run_matrix import freeze_binary, verify_state
 
 
 class WholeFrameMetricsTests(unittest.TestCase):
+    def test_frozen_benchmarks_keep_separate_native_play_compilers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            helper = Path('share/judas/compiler/scripts/native_play.mjs')
+            for mode, prefix in [('baseline', Path('.')), ('candidate', Path('bin'))]:
+                source = root / 'source' / mode
+                (source / prefix).mkdir(parents=True)
+                (source / helper).parent.mkdir(parents=True)
+                (source / helper).write_text(mode)
+                binary = source / prefix / 'benchmark'
+                binary.write_text(mode)
+                output = root / 'matrix' / mode
+                self.assertEqual(freeze_binary(binary, output), output / prefix / binary.name)
+                (source / helper).write_text('changed')
+                binary.write_text('changed')
+            for mode in ('baseline', 'candidate'):
+                output = root / 'matrix' / mode
+                self.assertEqual((output / helper).read_text(), mode)
+                self.assertEqual(next(output.rglob('benchmark')).read_text(), mode)
+
     def test_explicit_lean_clock_records_keep_profiler_off_loss_visible(self):
         rows = [dict(discarded_seconds=.1, incoming_delta_clipped_seconds=.75,
                      cap_reached=True, steps=8, accumulator_seconds=0,

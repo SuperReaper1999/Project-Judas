@@ -53,6 +53,22 @@ def verify_state(capture, case):
     (capture / 'WORKLOAD_STATE.json').write_text(json.dumps(dict(case=case, passed=True, observations=rows), indent=2) + '\n')
 
 
+def freeze_binary(source, destination):
+    """Keep each executable paired with its own native Play compiler."""
+    source = source.resolve()
+    relative = Path('share/judas/compiler')
+    compiler = source.parent / relative
+    installed = source.parent.name == 'bin' and not compiler.is_dir()
+    if installed:
+        compiler = source.parent.parent / relative
+    binary = destination / ('bin' if installed else '') / source.name
+    binary.parent.mkdir(parents=True, exist_ok=False)
+    shutil.copy2(source, binary)
+    if compiler.is_dir():
+        shutil.copytree(compiler, destination / relative)
+    return binary
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--baseline', type=Path, required=True)
@@ -85,10 +101,7 @@ def main():
     # campaign halfway through. The original files and branches are untouched.
     binaries = {}
     for mode, source in [('baseline', args.baseline), ('candidate', args.candidate)]:
-        source = source.resolve()
-        destination = out / (mode + source.suffix)
-        shutil.copy2(source, destination)
-        binaries[mode] = destination
+        binaries[mode] = freeze_binary(source, out / mode)
     campaign = dict(schema=1, cases=args.cases, results={},
                     binaries={name: dict(path=str(path), sha256=hashlib.sha256(path.read_bytes()).hexdigest())
                               for name, path in binaries.items()},
