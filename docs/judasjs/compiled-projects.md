@@ -7,6 +7,9 @@ The compiler reads the project registry, follows imports and compiles the
 engine's own JudasJS library too. It needs no function annotations, generated
 game sources in your project, edits to your calls or hand-written C++ gameplay.
 
+For full-world saves, [check setup needed on load](../SCRIPT_DEBUGGING.md#check-a-full-world-save-before-playing)
+before exporting. For runtime choices, [use a table of compiled functions](#runtime-rules-and-eval).
+
 ## Prepare the authoring build
 
 Use a Linux Release build with the usual engine dependencies, CMake 3.21+,
@@ -1004,6 +1007,65 @@ features outside the engine's synchronous script contract. CI uses
 deferred entry is `eval`. The report always lists actual gaps. An inherited
 method can appear on several types. Counts describe this reflection check
 only. They do not measure behavioral coverage.
+
+### Runtime rules and `eval`
+
+Keep full `eval` deferred. It would let a debugger evaluate an arbitrary
+watch expression against a paused callback, or let a game run code written
+after export. Neither use appeared in the scripts examined here.
+An author can already choose an objective, dialogue condition or action by
+name at runtime. Put the names in data and keep the
+permitted operations in ordinary JudasJS. For example, a door can select a rule
+from a level property.
+
+```js
+const objectives = new Map([
+  ['both', flags => flags.has('north') && flags.has('south')],
+  ['either', flags => flags.has('north') || flags.has('south')]
+]);
+
+export function eligible(rule, flags) {
+  const test = objectives.get(rule);
+  return test ? test(flags) : false;
+}
+```
+
+Unknown keys, including `constructor`, return false. Use the
+[Live Inspector](../EDITOR_GUIDE.md#tune-a-running-script) to tune exposed
+values during Play. For new behaviours, use static imports or the
+[trusted Linux scripting workflow](../MODDING.md#native-linux-standalone-games).
+
+**What the 2.3 investigation found.** A syntax scan of 70 bundled scripts,
+four documentation examples, 22 Threshold scripts and six Carnage scripts
+found no explicit call to the global evaluator or the `Function` constructor.
+Computed names can evade a scan. Threshold's `signals.eval` is a game method
+that reads Boolean signal names with `!`, `&` and `|`. It treats an empty
+expression as true. That convention belongs to the game.
+
+The compiler rejected literal and runtime `eval`, an alias, `globalThis.eval`
+and `new Function` at their source locations. A temporary Linux export
+ran the table above and Threshold's signal code together. All 44 checks
+passed across four flag combinations, including precedence and five unknown
+table keys per combination. These checks cover that example only.
+
+**What full support would require.** Direct `eval` can parse new program text
+at runtime and access the caller's bindings, including private names where
+applicable. Indirect calls use the global environment. The `Function`
+constructor has separate parameter and body parsing rules. See
+[ECMAScript PerformEval](https://tc39.es/ecma262/multipage/global-object.html#sec-performeval)
+and [CreateDynamicFunction](https://tc39.es/ecma262/multipage/fundamental-objects.html#sec-createdynamicfunction).
+Judas resolves names, local slots and captured variables while emitting C++.
+An exported player has a fixed registry and no runtime source evaluator.
+Arbitrary new code would require an execution engine on every target, access
+to live bindings, and rules for faults, debugging, time budgets and which
+inputs can author code. Precompiling a literal solves only that literal.
+
+**When to revisit this.** If designers need new combinations of rules
+without rebuilding, start with a small data format for named flags,
+`all`, `any` and `not`. Validate names and bound size, depth and work at
+load. Reject malformed rules with an asset path. Test invalid input, save
+round trips and matching decisions across desktop, browser and Android.
+This is a proposal. The engine exposes no new expression API.
 
 ### Generated comparisons
 

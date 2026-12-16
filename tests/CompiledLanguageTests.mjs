@@ -160,6 +160,13 @@ try {
     diagnostic('export function bad() { start: { continue start; } }',/must name a loop/);
     diagnostic('export function bad() { const [a,...b,c] = []; }',/rest must be last/);
     diagnostic("export function bad() { eval('1'); }",/eval is unsupported.*statically imported/);
+    diagnostic("export function bad(text) { const run = eval; return run(text); }",/eval is unsupported.*statically imported/);
+    diagnostic("export function bad(text) { return globalThis.eval(text); }",/dynamic code generation/);
+    // A game may choose a named, compiled rule and call its own eval method.
+    fs.writeFileSync(file, "const rules = new Map([['ready', flags => flags.has('ready')]]);\n" +
+        "export const signals = { eval(id, flags) { return rules.get(id)?.(flags) ?? false; } };\n" +
+        "export function eligible(id, flags) { return signals.eval(id, flags); }");
+    assert.doesNotThrow(()=>compileExamples([file]));
     diagnostic("export function bad() { return import('./other.js'); }",/dynamic import.*static import/);
     diagnostic("export const url = import.meta.url;",/import.meta is unsupported.*asset paths/);
     diagnostic("export const body = new Function('return 1');",/dynamic code generation.*declared function/);
