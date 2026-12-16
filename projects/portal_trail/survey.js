@@ -20,15 +20,33 @@ export function project(geo, reading) {
     };
 }
 
+function validSample(fix) {
+    return fix && [fix.sampleMs, fix.ageMs, fix.accuracy, fix.latitude, fix.longitude].every(Number.isFinite) &&
+        Math.abs(fix.latitude) <= 90 && Math.abs(fix.longitude) <= 180 &&
+        fix.sampleMs > 0 && fix.ageMs >= 0 && fix.accuracy > 0;
+}
+
+// Position is display-only. In particular, an Android estimate has no target
+// or confirmation history, no matter how small its reported error is.
+export function locate(geo, reading) {
+    if (!reading || !['ready', 'listening', 'invalid', 'stale'].includes(reading.state)) return null;
+    const satellite = reading.state === 'ready' && validSample(reading) && reading.ageMs <= maxAge;
+    const fix = satellite ? reading : reading.estimate;
+    if (!satellite && (!validSample(fix) || fix.ageMs > maxAge ||
+        !['network', 'fused'].includes(fix.provider))) return null;
+    const point = project(geo, fix);
+    const inside = point.x >= geo.min.x && point.x <= geo.max.x && point.z >= geo.min.z && point.z <= geo.max.z;
+    return {point: inside ? point : null, provider: satellite ? 'gps' : fix.provider,
+        accuracy: fix.accuracy, ageMs: fix.ageMs};
+}
+
 export function observe(geo, sites, sealed, previous, reading) {
     function reject(reason) {
         return {reason, point: null, target: null, ready: false};
     }
     if (!reading || reading.state !== 'ready') return reject(reading?.state || 'unavailable');
-    const {sampleMs, ageMs, accuracy, latitude, longitude} = reading;
-    if (![sampleMs, ageMs, accuracy, latitude, longitude].every(Number.isFinite) ||
-        Math.abs(latitude) > 90 || Math.abs(longitude) > 180 ||
-        sampleMs <= 0 || ageMs < 0 || accuracy <= 0) return reject('invalid');
+    if (!validSample(reading)) return reject('invalid');
+    const {sampleMs, ageMs, accuracy} = reading;
     if (ageMs > maxAge) return reject('stale');
     if (accuracy > maxError) return reject('coarse');
     const point = project(geo, reading);

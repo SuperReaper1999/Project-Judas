@@ -120,7 +120,7 @@ final class JudasAccess {
                     return new JSONObject().put("state", !foreground ? "inactive" :
                         grant.equals("granted") ? "approximate" : grant).toString();
                 }
-                return action.equals("gpsStart") ? gps.start() : gps.read();
+                return action.equals("gpsStart") ? gps.start("estimates".equals(name)) : gps.read();
             }
             String status = state(name);
             if (action.equals("permissionRequest") && foreground && pending == null &&

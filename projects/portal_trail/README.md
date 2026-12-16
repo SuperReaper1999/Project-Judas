@@ -16,6 +16,19 @@ use the same map, objective IDs, completion rules and progress slot.
    touch mode. After all three, **New patrol** asks for a second tap before
    replacing progress.
 
+The blue dot is the touch drone. The pink **YOU** marker shows your phone,
+including over an open or sealed ring. The heading identifies GPS or an
+Android estimate and shows the reported accuracy. Large uncertainty appears
+as a shaded circle. Only satellite fixes count toward GPS sealing. A network
+or fused estimate can show your position while waiting, even if Android
+reports a very small error. The map and objectives still work offline.
+
+If there is no position, check the elapsed time and satellite status at the
+bottom. After ten seconds the game suggests trying open sky or tapping a ring.
+Some phones do not report satellite counts. A missing count is distinct from
+zero satellites. No marker appears for an expired or off-map centre. Tap
+**Use touch** or any open ring to end the foreground session.
+
 You can test the permission change from anywhere. Close the first portal by
 touch, grant Precise from **Use GPS**, then tap **Save**. In Android's app
 settings switch **Use precise location** off and reopen the game. Look for
@@ -72,8 +85,12 @@ python3 tools/workspace_storage.py run -- python3 tools/build_android.py \
 - [prove_android.py](prove_android.py) starts its own disposable, read-only
   **English API 36** AVD with host graphics. Use an AVD without the game
   installed and a development APK with its matching receipt and survey.
-  This test uses system dialogs, simulated GNSS, a controlled test provider
-  for missing and poor fixes, and the Android Settings precision switch.
+  Install Python Pillow for the screenshot checks. The test checks the
+  rendered pink marker, parked blue drone and completed portal check mark.
+  This test uses system dialogs, simulated GNSS, controlled GPS, network and
+  fused providers, and the Android Settings precision switch. It checks a
+  silent satellite feed, display-only estimates, poor and stale fixes,
+  the phone marker at a portal and the explicit GPS closure.
   It checks process death, unchanged slot bytes, resumed play and revocation.
   It never installs on a connected phone.
 
@@ -87,7 +104,11 @@ python3 tools/workspace_storage.py run -- python3 -B projects/portal_trail/prove
 ```
 
 Each proof needs a fresh output directory. Use a Linux display that can fit a
-720 × 1400 window for the desktop test. To check the permission-free build too,
+720 × 1400 window for the desktop test. Pass `--upgrade-from path/to/old.apk`
+with a matching build receipt to verify an in-place update from an older
+GPS-enabled preview. The test earns a portal, grants Precise, installs the
+new APK over the old one and checks the saved bytes and continued play.
+To check the permission-free build too,
 pass `--control` with a second development APK built from the same survey with
 `--touch-only`, package ID `org.projectjudas.testtouch23`, portrait orientation
 and x86_64 support. The replay attempts to use GPS and closes a portal by touch

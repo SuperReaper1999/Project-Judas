@@ -37,18 +37,34 @@ function poll() {
 }
 ```
 
-`gps.start()` subscribes to foreground GPS only with a precise grant. It never
-opens a dialog. `gps.read()` observes the current sample. `gps.stop()` and
-pausing the Activity discard the sample and detach the listener. Start again
-after resuming if still wanted. No last-known position is imported.
+`gps.start()` listens for foreground satellite fixes only with a precise grant.
+It never opens a dialog. `gps.read()` observes the session. `gps.stop()` and
+pausing the Activity discard all positions and detach the listeners. Start
+again after resuming if still wanted. No last-known position is imported.
 
-Only `ready` supplies latitude and longitude in degrees, horizontal accuracy
-in metres, `ageMs` and monotonic `sampleMs`. Polling twice can return the same
-sample. An invalid or out-of-order observation clears the position. A sample
-older than ten seconds is `stale`. Other states include `inactive`, `disabled`,
-`listening`, `invalid`, `approximate` and access failures. Treat all of these
-as no position. Apply the game's own stricter age, accuracy and bounds tests
-before using a fix. [Android accuracy is an estimate](https://developer.android.com/reference/android/location/Location#getAccuracy()).
+Only `state === "ready"` supplies a satellite fix at the top level. Each fix
+has latitude and longitude in degrees, horizontal accuracy in metres,
+`ageMs` and monotonic `sampleMs`. Polling twice can return the same sample.
+An invalid or out-of-order observation clears that source. A sample older
+than ten seconds is `stale`. Other states include `inactive`, `disabled`,
+`listening`, `invalid`, `approximate` and access failures. Apply the game's
+own age, accuracy and bounds checks before using a fix.
+[Android accuracy is an estimate](https://developer.android.com/reference/android/location/Location#getAccuracy()).
+
+For a map preview, opt in with `gps.start({estimates: true})`. This also
+requests available Android network and fused (API 31+) updates. The system
+may use Wi-Fi or mobile services. The game requires no additional permission
+or library. `reading.estimate` is optional, has the same fix fields plus
+`provider` (`network` or `fused`), and can exist while GPS is still
+`listening`. It cannot set `ready`. Keep the estimate separate from any
+gameplay requiring satellite confirmation. Starting with the same options
+keeps the session. Changing the option starts a fresh one.
+
+Use `sessionMs` to explain a long wait. `satellitesSeen` and
+`satellitesUsed` appear only with recent Android satellite status. An absent
+count means no telemetry. Zero is a reported count. See the
+[Android providers](https://developer.android.com/reference/android/location/LocationManager)
+and [Rift Patrol](../../projects/portal_trail/README.md) for a working example.
 
 ## Runtime rebinding
 

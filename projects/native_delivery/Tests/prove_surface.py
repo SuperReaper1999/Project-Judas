@@ -143,6 +143,8 @@ export default class {
         probe('unknown permission', () => permissions.request('backgroundLocation'));
         probe('desktop permission', () => [permissions.status('location').precision,permissions.request('location').state]);
         probe('desktop gps', () => [gps.start().state,gps.read().state,gps.stop().state]);
+        probe('bad gps option', () => gps.start({estimates:'false'}));
+        probe('desktop gps estimate', () => [gps.start({estimates:true}).state,!!gps.read().estimate]);
         const fields = [Meter.units, meter.initial, meter.twice(), ++this.state.calls];
         this.result = {names:test.state.surface,errors,fields,conversions,gameplay};
     }
@@ -238,6 +240,7 @@ def run(build, launcher, scratch, evidence):
             ["wrong save mode", "TypeError"], ["slot recovery", [False, False, 0]],
             ["unknown permission", "TypeError"], ["desktop permission", ["none", "unavailable"]],
             ["desktop gps", ["unavailable", "unavailable", "unavailable"]],
+            ["bad gps option", "TypeError"], ["desktop gps estimate", ["unavailable", False]],
             ["bad velocity", "TypeError"], ["next fixed velocity", [2, -3]],
         ]
         require(same(native["gameplay"], gameplay), f"unexpected gameplay results: {native['gameplay']}")

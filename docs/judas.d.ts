@@ -1404,13 +1404,25 @@ declare module "judas" {
     status(name: PermissionName): PermissionStatus;
     request(name: PermissionName): PermissionStatus;
   };
-  export type GPSReading =
-    | { readonly state: "ready"; readonly latitude: number; readonly longitude: number;
-        readonly accuracy: number; readonly ageMs: number; readonly sampleMs: number }
+  export interface GPSPosition {
+    readonly latitude: number;
+    readonly longitude: number;
+    readonly accuracy: number;
+    readonly ageMs: number;
+    readonly sampleMs: number;
+  }
+  export type GPSReading = {
+    readonly sessionMs?: number;
+    readonly satellitesSeen?: number;
+    readonly satellitesUsed?: number;
+    /** Optional Android estimate for display. Only state "ready" supplies a GPS fix. */
+    readonly estimate?: GPSPosition & { readonly provider: "fused" | "network" };
+  } & (
+    | (GPSPosition & { readonly state: "ready" })
     | { readonly state: Exclude<AccessState, "granted"> | "inactive" | "disabled" | "listening" |
-        "stale" | "approximate" | "invalid" };
+        "stale" | "approximate" | "invalid" });
   export const gps: {
-    start(): GPSReading;
+    start(options?: { estimates?: boolean }): GPSReading;
     read(): GPSReading;
     stop(): GPSReading;
   };

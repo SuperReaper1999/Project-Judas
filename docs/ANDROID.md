@@ -48,7 +48,9 @@ Android may restart the game on a
 [Precise to Approximate change](https://developer.android.com/develop/sensors-and-location/location/permissions/runtime).
 Check the current grant each time and wait for game saves to complete before
 leaving. Judas stores the observed permission state in private preferences to
-detect revocation. The provider keeps fixes only in memory and stops on pause.
+detect revocation. Location listeners keep fixes only in memory and stop on
+pause. Games can opt in to Android estimates alongside satellite fixes with
+`gps.start({estimates: true})`. Only satellite fixes set `state` to `ready`.
 
 [Rift Patrol](../projects/portal_trail/README.md) includes the editable offline
 map generator, touch-only build option and an API 36 emulator replay covering

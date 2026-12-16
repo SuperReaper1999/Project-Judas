@@ -13,6 +13,7 @@ import socket
 import subprocess as sp
 import time
 import xml.etree.ElementTree as ET
+from PIL import Image
 
 
 APP = "org.projectjudas.riftpatrol"
@@ -131,12 +132,16 @@ class Device:
                 self.process.terminate()
                 self.process.wait(timeout=25)
 
-    def install(self, apk, package, abi):
+    def install(self, apk, package, abi, upgrade=False):
         receipt = json.loads(apk.with_suffix(".build.json").read_text())
         check(receipt["application"]["id"] == package and receipt["developmentSigning"] and
               hashlib.sha256(apk.read_bytes()).hexdigest() == receipt["sha256"], "wrong APK/receipt")
-        check(not self.shell("pm", "path", package, allow=True), "test app exists in base AVD")
-        check("Success" in self.run("install", "--abi", abi, apk, wait=120), "install failed")
+        if upgrade:
+            check(package == APP and package in self.records, "can only update our own disposable installation")
+        else:
+            check(not self.shell("pm", "path", package, allow=True), "test app exists in base AVD")
+        flags = ["-r"] if upgrade else []
+        check("Success" in self.run("install", *flags, "--abi", abi, apk, wait=120), "install failed")
         installed = self.shell("dumpsys", "package", package)
         (self.out / (package + ".txt")).write_text(installed)
         check("primaryCpuAbi=" + abi in installed, "wrong runtime ABI")
@@ -190,13 +195,35 @@ class Device:
     def tap(self, x, y):
         self.shell("input", "tap", str(x), str(y))
 
-    def travel(self, which, count):
-        self.run("logcat", "-c")
+    def site_pixel(self, which):
         site = self.survey["sites"][which]
         g = self.survey["extent"]
         x = (site["x"] - g["min"]["x"]) / (g["max"]["x"] - g["min"]["x"])
         y = (site["z"] - g["min"]["z"]) / (g["max"]["z"] - g["min"]["z"])
-        self.tap(round(34 + 652*x), round(184 + 776*y))
+        return round(34 + 652*x), round(184 + 776*y)
+
+    def marker(self, tag, visible, closed=False, drone=False):
+        # Check rendered pixels at the known test site, independently of script logs.
+        x, y = self.site_pixel(0)
+        with Image.open(self.out / (tag + ".png")) as shot:
+            rgb = shot.convert("RGB")
+            area = rgb.crop((x-29, y-29, x+29, y+29))
+            pink = sum(n for n, (r, g, b) in area.getcolors(4096) if r > 210 and g < 155 and b > g + 35)
+            check(pink > 100 if visible else pink == 0, "phone marker on " + tag)
+            if closed:
+                centre = rgb.crop((x-17, y-17, x+17, y+17))
+                check(sum(n for n, (r, g, b) in centre.getcolors(4096) if g > 200 and r < 155 and b > 145) > 60,
+                      "phone covered the saved check")
+            if drone:
+                parked = rgb.crop((345, 557, 375, 587))
+                check(sum(n for n, (r, g, b) in parked.getcolors(4096) if b > 222 and r < 100 and g > 115) > 60,
+                      "missing distinct blue drone")
+        self.record(tag + "-marker", dict(visible=visible, pinkPixels=pink, check=closed, drone=drone))
+
+    def travel(self, which, count):
+        self.run("logcat", "-c")
+        site = self.survey["sites"][which]
+        self.tap(*self.site_pixel(which))
         return self.event("arrived", ready=site["id"], sealed=count, input="touch")
 
     def seal(self, which, count, mode, tag):
@@ -243,11 +270,11 @@ class Device:
         else:
             self.record("denied", self.event("access", access="denied", input="touch"))
 
-    def fix(self, site, accuracy=None):
+    def fix(self, site, accuracy=None, provider="gps"):
         g = self.survey["extent"]
         lon, lat = g["lon"] + site["x"]/g["eastScale"], g["lat"] - site["z"]/g["northScale"]
         if accuracy is not None:
-            self.shell("cmd", "location", "providers", "set-test-provider-location", "gps",
+            self.shell("cmd", "location", "providers", "set-test-provider-location", provider,
                        "--location", f"{lat:.8f},{lon:.8f}", "--accuracy", str(accuracy))
             return
         check("OK" in self.run("emu", "geo", "fix", f"{lon:.8f}", f"{lat:.8f}", "50", "10"), "GPS injection")
@@ -270,6 +297,52 @@ class Device:
         self.choose("precision", ["Use precise location"])
         until(lambda: self.granted() == (True, False), "permission downgrade")
 
+    def fresh_profile(self):
+        # Only this process's newly installed, disposable test package is cleared.
+        check(APP in self.records, "no test package")
+        self.shell("am", "force-stop", APP)
+        check("Success" in self.shell("pm", "clear", APP), "reset isolated profile")
+
+    def upgrade(self):
+        self.install(self.args.upgrade_from, APP, self.args.abi)
+        self.record("previous-package", self.records[APP])
+        self.launch("previous", 0, "notRequested")
+        self.travel(0, 0)
+        self.seal(0, 1, "touch", "previous-save")
+        self.consent(True)
+        self.event("access", input="gps", access="listening")
+        self.shell("am", "force-stop", APP)
+        slot = self.slot()
+        self.install(self.args.apk, APP, self.args.abi, upgrade=True)
+        self.launch("updated", 1, "granted")
+        check(self.granted() == (True, True) and self.slot() == slot, "update lost progress or grant")
+        self.record("update-preserved", dict(slot=slot, grants=self.granted()))
+        self.travel(1, 1)
+        self.seal(1, 2, "touch", "updated-touch")
+        self.fresh_profile()
+
+    def estimates(self):
+        self.run("logcat", "-c")
+        self.tap(189, 1245)
+        self.record("silent", self.event("access", input="gps", access="listening", ready="", slow=True, marker=""))
+        time.sleep(.3)
+        self.screenshot("silent")
+        self.marker("silent", False, drone=True)
+        for source in ("network", "fused"):
+            # Even two estimates reporting 5 m accuracy at the target cannot seal it.
+            self.run("logcat", "-c")
+            for _ in range(2):
+                self.fix(self.survey["sites"][0], 5, source)
+                time.sleep(.75)
+            self.record(source, self.event("access", input="gps", access="listening", ready="", marker=source))
+            self.tap(360, 1148)
+            time.sleep(.35)
+            check(not any(e["sealed"] or e["ready"] for e in self.events()), source + " authorised a portal")
+            self.screenshot(source)
+            self.marker(source, True, drone=True)
+        # Tap through the location overlay to go back to the same objective by touch.
+        self.record("estimate-touch", self.travel(0, 0))
+
     def run_proof(self):
         if self.args.control:
             self.install(self.args.control, CONTROL, "x86_64")
@@ -285,7 +358,10 @@ class Device:
             self.seal(0, 1, "touch", "control")
             self.shell("am", "force-stop", CONTROL)
             self.record("touch-control", "no permissions, no dialog")
-        self.install(self.args.apk, APP, self.args.abi)
+        if self.args.upgrade_from:
+            self.upgrade()
+        else:
+            self.install(self.args.apk, APP, self.args.abi)
         self.launch("fresh", 0, "notRequested")
         self.travel(0, 0)
         self.seal(0, 1, "touch", "touch-seal")
@@ -293,48 +369,56 @@ class Device:
         self.consent(False)
         self.travel(1, 1)
         self.seal(1, 2, "touch", "denied-touch")
-        # Only this process's newly installed, disposable test package is cleared.
-        self.shell("am", "force-stop", APP)
-        check("Success" in self.shell("pm", "clear", APP), "reset isolated profile")
+        self.fresh_profile()
         self.launch("combined", 0, "notRequested")
         self.consent(True)
         self.event("access", input="gps", access="listening")
         self.acquire(0)
-        self.record("position", self.event("access", input="gps", access="inside", ready="canopy"))
+        self.record("position", self.event("access", input="gps", access="inside", ready="canopy", marker="gps"))
         self.screenshot("position")
+        self.marker("position", True, drone=True)
         self.shell("input", "keyevent", "KEYCODE_HOME")
         time.sleep(1)
-        # The AVD's simulated GNSS repeats fixes with fresh timestamps. A
-        # disposable Android test provider lets us withhold the next sample.
+        # The AVD's simulated GNSS repeats fixes with fresh timestamps. Use
+        # separate test providers to control which sources deliver a position.
         self.shell("appops", "set", "com.android.shell", "android:mock_location", "allow")
-        self.shell("cmd", "location", "providers", "add-test-provider", "gps", "--requiresSatellite")
-        self.shell("cmd", "location", "providers", "set-test-provider-enabled", "gps", "true")
+        sources = ("gps", "network", "fused")
+        for source in sources:
+            self.shell("cmd", "location", "providers", "add-test-provider", source)
+            self.shell("cmd", "location", "providers", "set-test-provider-enabled", source, "true")
         self.shell("am", "start", "-W", "-n", APP + ACTIVITY)
-        self.record("foreground-return", self.event("access", input="touch", access="inactive"))
+        self.record("foreground-return", self.event("access", input="touch", access="inactive", marker=""))
         time.sleep(.35)
+        self.estimates()
+        self.run("logcat", "-c")
         self.tap(189, 1245)
+        self.event("access", input="gps", access="listening", marker="")
         self.acquire(0, 5)
-        self.event("access", access="stale", timeout=18)
+        self.event("access", access="stale", marker="", timeout=18)
         self.tap(360, 1148)
         time.sleep(.5)
         check(not any(r["sealed"] for r in self.events()), "stale location triggered a portal")
         self.screenshot("stale")
+        self.marker("stale", False)
         self.record("stale-touch", self.travel(1, 0))
         self.tap(189, 1245)
         self.event("access", input="gps", access="listening")
         self.fix(self.survey["sites"][0], 80)
-        self.event("access", access="coarse", ready="")
+        self.event("access", access="coarse", ready="", marker="gps")
         self.tap(360, 1148)
         time.sleep(.5)
         check(not any(r["sealed"] for r in self.events()), "poor accuracy triggered a portal")
         self.screenshot("coarse")
+        self.marker("coarse", True)
         self.record("coarse-touch", self.travel(2, 0))
-        self.shell("cmd", "location", "providers", "remove-test-provider", "gps")
+        for source in sources:
+            self.shell("cmd", "location", "providers", "remove-test-provider", source)
         self.run("logcat", "-c")
         time.sleep(.35)
         self.tap(189, 1245)
         self.acquire(0)
         self.seal(0, 1, "gps", "gps-seal")
+        self.marker("gps-seal", True, closed=True)
         self.run("logcat", "-c")
         self.tap(515, 1245)
         self.event("save-completed", sealed=1)
@@ -369,6 +453,7 @@ def main():
     for key in ("game", "apk", "out"):
         parser.add_argument("--" + key, required=True, type=Path)
     parser.add_argument("--control", type=Path)
+    parser.add_argument("--upgrade-from", type=Path, help="first install a previous Rift Patrol APK with its receipt")
     parser.add_argument("--avd", required=True)
     parser.add_argument("--abi", choices=["arm64-v8a", "x86_64"], default="x86_64")
     parser.add_argument("--port", type=int, default=5566)

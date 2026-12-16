@@ -1651,7 +1651,7 @@
     {
       "symbol": "gps.start",
       "minimum": 0,
-      "maximum": 0
+      "maximum": 1
     },
     {
       "symbol": "gps.stop",

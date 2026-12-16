@@ -321,6 +321,11 @@ JSValue HandleWorld(BindingContext &context, const std::string &op, int argc, JS
             static const std::set<std::string> names{"location", "camera", "microphone", "notifications", "internet", "vibrate"};
             if (!JS_IsString(arg(1)) || !names.count(key = String(c, arg(1))))
                 return JS_ThrowTypeError(c, "expected location, camera, microphone, notifications, internet or vibrate");
+        } else if (op == "gpsStart" && !JS_IsUndefined(arg(1))) {
+            if (!JS_IsBool(arg(1)))
+                return JS_ThrowTypeError(c, "gps.start estimates must be a boolean");
+            if (JS_ToBool(c, arg(1)))
+                key = "estimates";
         }
         std::string result;
 #ifdef __ANDROID__

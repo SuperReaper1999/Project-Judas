@@ -89,7 +89,7 @@ export const permissions = {
     request: name => call("permissionRequest", name)
 };
 export const gps = {
-    start: () => call("gpsStart"),
+    start: (options = {}) => call("gpsStart", options.estimates),
     read: () => call("gpsRead"),
     stop: () => call("gpsStop")
 };

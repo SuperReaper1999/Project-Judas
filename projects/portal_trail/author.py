@@ -22,6 +22,7 @@ MINT = "71F3C6"
 GOLD = "FFBE66"
 WHITE = "F0F7FF"
 MUTED = "A6BBD1"
+PINK = "FF84BA"
 
 
 def uid(name):
@@ -51,6 +52,19 @@ def symbol(kind, file):
         circle(33, DARK)
         circle(27, WHITE)
         circle(17, "34A4FF")
+    elif kind == "uncertainty":
+        circle(62, PINK, .16)
+        circle(62, PINK, .82, 2)
+    elif kind == "phone":
+        circle(38, DARK)
+        circle(31, WHITE)
+        circle(24, "EB247C")
+        circle(8, WHITE)
+    elif kind == "reticle":
+        # The centre leaves the number or green check legible on arrival.
+        circle(53, DARK, 1, 19)
+        circle(53, WHITE, 1, 15)
+        circle(53, "EB247C", 1, 10)
     else:
         color = MINT if kind == "closed" else WHITE if kind == "selected" else GOLD
         if kind == "badge":
@@ -96,7 +110,7 @@ def document(sites, textures):
                 fontSize=30, textAlign=[.5, .5], color=rgb(ink)+[1])
 
     element("root", "heading", "panel", 34, 31, 652, 115)
-    label("heading", "kicker", 1, 0, 414, 31, "FIELD UNIT   /   SECTOR  00", 19, MINT)
+    label("heading", "kicker", 1, 0, 414, 31, "TOUCH   /   DRONE", 19, MINT)
     label("heading", "brand", -2, 28, 430, 75, "RIFT PATROL", 53)
     label("heading", "progress", 433, 0, 219, 31, "PORTALS SEALED", 18, MUTED, 1)
     label("heading", "total", 435, 30, 217, 66, "0 / 3", 46, MINT, 1)
@@ -107,12 +121,18 @@ def document(sites, textures):
     element("map", "scale", "panel", 509, 703, 126, 55, DARK)
     label("scale", "scaleText", 0, 0, 126, 35, "100 m", 19, WHITE, .5)
     element("scale", "scaleLine", "panel", 16, 38, 94, 3, MINT)
+    element("map", "uncertainty", "image", 0, 0, 1, 1, texture=textures["uncertainty"], visible=False)
     for i, site in enumerate(sites):
         name = site["id"]
         element("map", name, "button", 0, 0, 108, 108)
         element(name, name + "Icon", "image", 0, 0, 108, 108, texture=textures["open"])
         label(name, name + "Num", 0, 0, 108, 108, str(i+1), 30, WHITE, .5)
     element("map", "drone", "image", 0, 0, 62, 62, texture=textures["drone"])
+    element("drone", "parked", "panel", -14, 53, 91, 32, DARK, visible=False)
+    label("parked", "droneLabel", 0, 0, 91, 32, "DRONE", 17, "70CEFF", .5)
+    element("map", "phone", "image", 0, 0, 56, 56, texture=textures["phone"], visible=False)
+    element("phone", "pin", "panel", 61, -28, 74, 36, PINK)
+    label("pin", "you", 0, 0, 74, 36, "YOU", 20, DARK, .5)
     element("root", "controls", "panel", 34, 971, 652, 410)
     label("controls", "title", 0, 0, 652, 52, "Choose a portal", 38)
     label("controls", "help", 1, 56, 652, 39, "Tap a numbered ring to send your drone.", 24, MUTED)
@@ -146,7 +166,7 @@ def author(wmp, output, tool, touch_only):
             x, north = paths[distances.argmin()]
             sites.append(dict(id=name, name=title, x=float(x), z=-float(north)))
         textures = {"map": uid("map.png")}
-        for kind in ["open", "selected", "closed", "drone", "badge"]:
+        for kind in ["open", "selected", "closed", "drone", "phone", "reticle", "uncertainty", "badge"]:
             file = kind + ".png"
             symbol(kind, assets / file)
             textures[kind] = uid(file)
