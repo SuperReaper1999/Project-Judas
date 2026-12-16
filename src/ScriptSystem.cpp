@@ -386,6 +386,17 @@ void ScriptSystem::Synchronize(const std::vector<SceneObject> &objects) {
                 JS_FreeValue(m->ctx, id);
                 JS_FreeValue(m->ctx, entityFn);
                 JS_FreeValue(m->ctx, libraryNs);
+                if (!fields.empty() && m->world->SceneControl() && m->world->SceneControl()->IsEditorPlay()) {
+                    // Reload, save restore and Stop/Play can reuse every scene
+                    // ID and even the same address. Never reuse a widget target.
+                    static std::atomic<uint64_t> next{1};
+                    i.play = std::make_unique<Impl::PlayFields>();
+                    i.play->token = next.fetch_add(1, std::memory_order_relaxed);
+                    i.play->properties = JudasCompiled::WeakObject(props.ptr);
+                    if (self.ptr)
+                        i.play->entityPrototype = JudasCompiled::WeakObject(self.ptr->prototype.ptr);
+                    i.play->schema = std::move(fields);
+                }
                 JS_SetPropertyStr(m->ctx, args, "entity", self);
                 i.value = JS_CallConstructor(m->ctx, ctor, 1, &args);
                 JS_FreeValue(m->ctx, ctor);

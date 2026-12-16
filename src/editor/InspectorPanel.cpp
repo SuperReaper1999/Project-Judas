@@ -2,6 +2,7 @@
 #include "ComponentEditors.h"
 #include "EditorPanelWidgets.h"
 #include "EditorPanels.h"
+#include "LiveScriptFields.h"
 #include "EditorWidgets.h"
 #include "EditorWorkspace.h"
 #include "EditorTheme.h"
@@ -306,6 +307,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state) {
         return;
     }
     doc.PruneSelection();
+    auto liveScripts = SelectedLiveScripts(doc, state);
     if (state.mode == EditorMode::Edit && doc.Selection().size() > 1) {
         ImGui::Text("%zu selected", doc.Selection().size());
         static glm::vec3 delta(0), angles(0), factor(1);
@@ -395,10 +397,16 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state) {
     }
     std::optional<InspectorReadOnlyScope> authoredLock;
     if (state.mode == EditorMode::Play) {
-        ImGui::TextDisabled("Authored values are read-only while playing.");
+        if (liveScripts.empty())
+            ImGui::TextDisabled("Authored values are read-only while playing.");
+        else {
+            ImGui::TextColored(EditorSecondaryAccent(), "PLAY ONLY");
+            ImGui::SameLine();
+            ImGui::TextWrapped("%s", o->name.c_str());
+        }
         authoredLock.emplace(true);
     }
-    {
+    if (liveScripts.empty()) {
         EditorDesign::Surface identity(EditorDesign::Tone::Quiet);
         const float scale = ImGui::GetIO().FontGlobalScale;
         const auto origin = ImGui::GetCursorScreenPos();
@@ -446,12 +454,24 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state) {
         }
         ImGui::Unindent(40.f * scale);
     }
-    PinnedTransform(doc, *o);
-    // Name and Transform remain visible while component details scroll.
-    const float addHeight = ImGui::GetFontSize() + 16.f + ImGui::GetStyle().ItemSpacing.y;
+    // During live tuning, put disabled authoring controls below the active
+    // values so the Game camera and several fields fit on smaller displays.
+    if (liveScripts.empty())
+        PinnedTransform(doc, *o);
+    const float addHeight = liveScripts.empty() ? ImGui::GetFontSize() + 16.f + ImGui::GetStyle().ItemSpacing.y : 0;
+    if (!liveScripts.empty() && !state.playFieldSelection)
+        ImGui::SetNextWindowScroll({-1, 0});
     ImGui::BeginChild("Inspector component properties", {0, -addHeight});
     if (state.mode == EditorMode::Play && state.runtime) {
         authoredLock.reset();
+        DrawLiveScriptFields(doc, state, liveScripts);
+        // A rejected copy transaction can restore the document snapshot.
+        o = doc.SelectedObject();
+        if (!o) {
+            ImGui::EndChild();
+            ImGui::End();
+            return;
+        }
         DrawRuntimeRenderPreview(doc, o->id, state);
         DrawSelectedAIShortcuts(*o, state);
         if (ImGui::CollapsingHeader("Ownership & readiness")) {
@@ -462,6 +482,8 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state) {
             }
         }
         authoredLock.emplace(true);
+        if (!liveScripts.empty())
+            PinnedTransform(doc, *o);
     }
     if (state.mode == EditorMode::Edit)
         DrawSelectedAIShortcuts(*o, state);
@@ -724,7 +746,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state) {
         }
     } // Advanced object tools
     ImGui::EndChild();
-    {
+    if (liveScripts.empty()) {
         InspectorReadOnlyScope addLock(state.mode != EditorMode::Edit);
         if (auto *selected = doc.SelectedObject())
             DrawAddComponentMenu(doc, *selected, state);

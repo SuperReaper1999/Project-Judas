@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <glm/glm.hpp>
+#include <memory>
 #include <string>
 #include <vector>
 class EditorApplication;
@@ -34,6 +35,10 @@ class EditorAutomation {
     void RunWorkspaceChecks();
     void RunSimulationChecks(EditorRequests &);
     void RunPlayCycle();
+    struct LiveInspectorCheck;
+    std::shared_ptr<LiveInspectorCheck> liveInspector;
+    bool RunLiveInspectorCheck(const std::string &prefix);
+    void AfterLiveInspectorStop();
     void BeginDebuggerCheck(const std::string &prefix);
     bool RunReloadCheck(const std::string &prefix);
     int debuggerStops = 0, editorReloads = 0;

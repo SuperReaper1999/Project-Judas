@@ -41,14 +41,16 @@ public:
     void AdvanceSaves(std::unique_ptr<RuntimeWorld>&,InteractivePlay&,ResourceManager&,std::string&);
     // Shared shipping/harness outer boundary, after all frame callbacks return.
     bool AdvanceOuter(std::unique_ptr<RuntimeWorld>&,InteractivePlay&,ResourceManager&,InputSystem&,std::string&);
-    void SetEditorSaveIsolation(bool editor){m_editorSaves=editor;}
+    // Follows this Play session through scene changes and save restores.
+    void EnableEditorPlay(){m_editorPlay=true;}
+    bool IsEditorPlay()const{return m_editorPlay;}
     bool Pending() const { return !m_pending.empty(); }
     bool OperationInProgress() const; // includes queued scene replacement and active save work
     void EnableSaves(bool enabled) { m_saves=enabled; }
 private:
     friend class SaveService;
     std::unique_ptr<SaveService> m_saveService;
-    bool m_editorSaves=false;
+    bool m_editorPlay=false;
     std::unique_ptr<WorldStreaming> m_streaming;
     RuntimeWorld* m_streamWorld=nullptr;
     std::string m_streamError;

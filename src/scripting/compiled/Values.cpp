@@ -320,7 +320,10 @@ Property *Properties::lookup(std::string_view key,bool restricted) {
     return nullptr;
 }
 void Object::store(const std::string &key, V value, bool visible, bool restricted) {
-    if (auto *p = own(key,restricted)) { p->value = std::move(value); return; }
+    if (auto *p = own(key,restricted)) {
+        if (!p->playLocked) p->value = std::move(value);
+        return;
+    }
     properties.push_back({key,std::move(value),{},{},visible,restricted});
 }
 
@@ -688,6 +691,9 @@ V NamedRef::write(Context &c,V value) const {
     if (receiver.kind(Kind::Plain)&&!receiver.ptr->frozen) {
         auto *field=namedField(c,*receiver.ptr,key,site);
         if (field&&field->writable&&!field->accessor) {
+            // Assignment expressions still evaluate to the RHS. A subsequent
+            // read (including a HUD update in this callback) sees the lock.
+            if (field->playLocked) return canonical(std::move(value));
             field->value=canonical(std::move(value));
             return field->value;
         }

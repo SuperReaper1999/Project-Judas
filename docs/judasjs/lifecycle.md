@@ -59,6 +59,51 @@ top-level code declarative; importing `judas` is fine, calling its world API the
 fails (logging is allowed). Stop/Play starts fresh; script-debugging also provides deliberate
 editor script-session reload. Source edits never trigger automatic hot reload.
 
+### Live Inspector fields
+
+Native Editor Play reuses the `properties` schema read during construction.
+Each exposed key addresses one writable data field. By default the Inspector
+looks for an own field on `this`, then an own field in `this.state`, then the
+original constructor properties object if the script retained it. This works
+with aliases such as `this.props = properties`. Specify `live` to choose the
+source when more than one copy exists. The key has to match exactly.
+
+```js
+export const properties = {
+  ammo:       {type: 'number', default: 12, live: 'instance'},
+  heldHeight: {type: 'number', default: 1.05, live: 'properties'},
+  offHandY:   {type: 'number', default: 0, live: 'state'},
+  seed:       {type: 'number', default: 17, live: false}
+};
+
+export default class Carrier {
+  constructor({properties}) {
+    this.props = properties;
+    this.ammo = properties.ammo;
+    this.state = {offHandY: properties.offHandY};
+  }
+  fixedUpdate() {
+    this.ammo = Math.min(this.ammo, 30);
+    // Read this.props.heldHeight and this.state.offHandY when posing the prop.
+  }
+}
+```
+
+Use `live: false` for startup-only inputs. A declaration marked `static: true`
+is also excluded from live editing. Class statics, module bindings, private
+fields, getters, proxies, inherited values and arbitrary object paths are
+outside this interface. Only finite numbers, booleans, strings and entity
+references or null are editable. Missing or incompatible cells stay unavailable.
+
+[One-off edits and temporary locks](../EDITOR_GUIDE.md#tune-a-running-script)
+affect the selected running instance between callbacks. Locking preserves
+ordinary assignment results while subsequent reads see the held value, even
+within the same callback. A lock belongs to the data cell. Replacing the state
+object, retiring the field or replacing the instance ends that lock. No lock
+is serialized. Copying a value to the scene changes the input a future instance
+will receive. Initialize the corresponding field from that input when it should
+persist across Play sessions.
+
 ## Callbacks and order
 
 All callbacks are optional and synchronous. Return normally; do not return a

@@ -45,8 +45,15 @@ void RouteEditorShortcuts(EditorContext &context, const EditorCameraGestureState
             }
         }
     } else if (context.panels.mode == EditorMode::Play && !io.WantTextInput &&
-               !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) && ImGui::IsKeyPressed(ImGuiKey_F5)) {
-        context.requests.stop = true;
+               !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+        if (ImGui::IsKeyPressed(ImGuiKey_F5))
+            context.requests.stop = true;
+        // Losing Game focus releases capture through the normal input policy.
+        // Leave the game's own pointer request and pause state untouched.
+        if (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_F1, false)) {
+            context.panels.showInspector = true;
+            ImGui::SetWindowFocus("Inspector");
+        }
     }
 
     if (context.panels.mode == EditorMode::Play && ImGui::IsKeyPressed(ImGuiKey_F8)) {

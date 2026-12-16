@@ -314,7 +314,7 @@ void DrawScripts(EditorDocument &doc, SceneObject &o, EditorPanelState &state) {
         // Native inspection may need a first compile. A folded section
         // must never pay that cost just because the entity was selected.
         const bool native = JudasCompiled::ModuleHost::load != nullptr;
-        if (record && !record->missing &&
+        if (state.mode == EditorMode::Edit && record && !record->missing &&
             (!native || InspectorDisclosure("Script settings", false, ImGui::GetID("Script settings")))) {
             struct Metadata {
                 std::filesystem::file_time_type time;

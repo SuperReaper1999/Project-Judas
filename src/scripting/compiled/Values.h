@@ -70,6 +70,9 @@ struct Property {
     Value value, getter, setter;
     bool visible = true, restricted = false;
     bool writable = true, configurable = true, accessor = false;
+    // A held Inspector value is still an ordinary data property. This flag
+    // never appears in JS descriptors, copies, snapshots or serialized data.
+    bool playLocked = false;
 };
 // The vector defines enumeration order and descriptor storage. Wider
 // objects also get a derived, open-addressed index for own-property tests.

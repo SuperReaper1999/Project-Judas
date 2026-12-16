@@ -12,7 +12,13 @@ class AssetDatabase;
 class InputSystem;
 struct ScriptAIInspection { SceneObjectId entity=0; std::uint64_t slot=0; std::string name,json; };
 struct ScriptStateRecord { SceneObjectId entity=0;std::uint64_t slot=0;std::string json="{}"; };
-struct ScriptProperty {std::string name,type,text;double number=0;bool boolean=false;};
+enum class ScriptFieldSource { Automatic, Properties, Instance, State, Hidden };
+struct ScriptProperty {
+    std::string name, type, text;
+    double number = 0;
+    bool boolean = false;
+    ScriptFieldSource live = ScriptFieldSource::Automatic;
+};
 struct ScriptMetadataStats {uint64_t parserConstructions=0,referenceInspections=0;};
 enum class ScriptInstancePhase { Absent, AwaitingStart, AwaitingRestore, Running, Faulted };
 struct ScriptDiagnostic {SceneObjectId entity=0;std::uint64_t slot=0;std::string asset,callback,message;};
@@ -83,5 +89,6 @@ public:
     static std::vector<ScriptDiagnostic> CheckProjectSources(const AssetDatabase&);
     static bool Inspect(const AssetDatabase& assets,const std::string& asset,std::string& schema,std::string& error);
 private:
+    friend class PlayScriptInspector;
     struct Impl;static Impl& PropertyVM();std::unique_ptr<Impl> m;
 };

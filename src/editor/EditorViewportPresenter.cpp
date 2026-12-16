@@ -165,7 +165,7 @@ void EditorViewportPresenter::DrawGame(EditorContext &context, EditorPlaySession
         } else {
             ImGui::Spacing();
             ImGui::TextUnformatted("Play your scene");
-            ImGui::TextWrapped("Press Play or F5. Stop returns to your unchanged authored scene.");
+            ImGui::TextWrapped("Press Play or F5. Shift+F1 focuses the Inspector during Play.");
             if (ImGui::Button("Play scene"))
                 context.requests.play = true;
         }

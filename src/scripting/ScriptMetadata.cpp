@@ -72,6 +72,24 @@ bool ScriptSystem::ReadProperties(const std::string &schema, const std::string &
         auto type = JS_GetPropertyStr(c, spec, "type");
         field.type = String(c, type);
         JS_FreeValue(c, type);
+        // Only the public schema can opt a data cell into the Play Inspector.
+        // Unknown targets fail closed without changing authored defaults.
+        auto live = JS_GetPropertyStr(c, spec, "live");
+        auto shared = JS_GetPropertyStr(c, spec, "static");
+        if (JS_ToBool(c, shared))
+            field.live = ScriptFieldSource::Hidden;
+        else if (!JS_IsUndefined(live)) {
+            if (JS_IsString(live) && live.text() == "properties")
+                field.live = ScriptFieldSource::Properties;
+            else if (JS_IsString(live) && live.text() == "instance")
+                field.live = ScriptFieldSource::Instance;
+            else if (JS_IsString(live) && live.text() == "state")
+                field.live = ScriptFieldSource::State;
+            else
+                field.live = ScriptFieldSource::Hidden;
+        }
+        JS_FreeValue(c, live);
+        JS_FreeValue(c, shared);
         auto value = JS_GetProperty(c, data, keys[i].atom);
         if (JS_IsUndefined(value)) {
             JS_FreeValue(c, value);

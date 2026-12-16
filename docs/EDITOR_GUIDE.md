@@ -42,6 +42,31 @@ for gameplay controls, and Stop/F5 to return to authored content. Typing in a to
 must not move the player. Escape keeps its existing game pause/capture behavior.
 Closing or hiding Game does not destroy or duplicate the played world.
 
+### Tune a running script
+
+1. Start **Play** and keep **Game** visible. If gameplay owns the mouse, press
+   **Shift+F1** to focus the Inspector. Click Game to resume gameplay input.
+2. Select one object in **Hierarchy**. Under **Inspector → Live script fields**,
+   find the script and slot. Type a number or text and press **Enter** to apply it
+   once. Drag **< >** to adjust a number continuously. Toggles and entity choices
+   apply immediately. Escape cancels a text entry.
+3. Watch the actual result in Game and the Inspector. For example, setting a
+   counter to 999 can display 30 after a script caps it. To hold a value, click
+   **Lock** first, then edit it. **LOCKED** means the game can still read the
+   value while writes to that field are held. **Unlock** allows the next game
+   write. Selecting another object leaves the original lock in place.
+4. **Stop** discards temporary changes and locks. To keep values, tick the boxes
+   beside their names and click **Copy selected to scene** on that slot before
+   stopping. Each copy uses current values in one undoable edit. Stop, then
+   **Undo** or **Save** as usual. Checking a box alone changes nothing.
+
+The live panel uses the [exposed script properties](judasjs/lifecycle.md#live-inspector-fields)
+of the running instance. It does not compile source, call a constructor, or run
+an extra simulation step. Gameplay must actually consume a field for a visible
+change. A paused simulation applies its normal logic when it resumes. Copying is
+available on matching authored slots in the original scene without active mods.
+Runtime-only entity references cannot be copied.
+
 When opening a scene, the initial editor view prefers the world-transformed
 player start or CharacterMotor area, otherwise visible geometry or a spatial
 fallback. A metadata owner serialized first no longer determines the camera.

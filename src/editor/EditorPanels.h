@@ -107,6 +107,7 @@ struct ProfilerData {
 
 struct ModelCookTask;
 struct RuntimeRenderHistory;
+struct PlayFieldSelection;
 struct RetargetPanelState;
 struct BrowserExportWorkflow;
 struct EditorPanelState {
@@ -180,6 +181,7 @@ struct EditorPanelState {
     unsigned worldPreviewRevision = 0;
     RuntimeWorld *runtime = nullptr;
     std::shared_ptr<RuntimeRenderHistory> renderPreviewHistory; // discarded on Play/Stop or world replacement
+    std::shared_ptr<PlayFieldSelection> playFieldSelection;
     bool playPaused = false;
     bool showWorldBuilding = false;
     DebugLineList recipePreview;

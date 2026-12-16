@@ -1291,9 +1291,15 @@ declare module "judas" {
   export interface ContactEvent { other: Entity | null; point: Vec3; normal: Vec3; relativeVelocity: Vec3; physicalMaterial:AssetId|null; normalImpulse: number | null; selfBody: Entity | null; selfJoint: string | null; otherArticulation: Entity | null; otherJoint: string | null }
   export type ScriptProperties = Record<string, number | boolean | string | Entity | null>;
   /** Authored defaults; entity references become Entity|null in ScriptContext.properties. */
-  export type PropertySchema = Record<string,
+  export type PropertySchema = Record<string, (
     { type: "number"; default?: number } | { type: "boolean"; default?: boolean } |
-    { type: "string"; default?: string } | { type: "entity"; default?: {entity:EntityId} | null }>;
+    { type: "string"; default?: string } | { type: "entity"; default?: {entity:EntityId} | null }
+  ) & {
+    /** Same-name data cell in Editor Play. Use false for construction-only settings. */
+    live?: "instance" | "properties" | "state" | false;
+    /** Exclude this setting from per-instance live editing. */
+    static?: boolean;
+  }>;
   export type GraphicsBackend = "opengl" | "vulkan";
   export type GraphicsPreset = "low" | "medium" | "high" | "veryHigh" | "ultra";
   export interface GraphicsQuality {

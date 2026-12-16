@@ -1,7 +1,7 @@
 #pragma once
 
-// Private shared VM/session representation. Only runtime-owned lifecycle, metadata
-// and event implementations include this; subsystem bindings use BindingContext.
+// Private shared VM/session representation for lifecycle, metadata, events
+// and the editor's typed instance bridge. Bindings use BindingContext.
 #include "../../third_party/nlohmann/json.hpp"
 #include "../AssetDatabase.h"
 #include "../NetworkSession.h"
@@ -66,11 +66,27 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
     JudasCompiled::WeakObject entityTransformGetter, characterVelocitySetter;
     JSContext storage;
     JSContext *ctx = &storage;
+    // Populated only in Editor Play. Weak observations must not extend the
+    // lifetime of constructor arguments, replaced state or retired modules.
+    struct PlayFields {
+        uint64_t token = 0;
+        JudasCompiled::WeakObject properties, entityPrototype;
+        std::vector<ScriptProperty> schema;
+        std::map<std::string, JudasCompiled::WeakObject> locks;
+
+        ~PlayFields() {
+            for (auto &[key, owner] : locks)
+                if (auto object = owner.lock())
+                    if (auto *cell = object->own(key))
+                        cell->playLocked = false;
+        }
+    };
     struct Instance {
         SceneObjectId entity;
         SceneScriptSlot slot;
         std::vector<SceneObjectId> entityReferences;
         JSValue value = JS_UNDEFINED;
+        std::unique_ptr<PlayFields> play;
         bool started = false, fault = false, loaded = false, missingRestore = false;
         size_t order = 0;
         uint64_t generation = 0;
@@ -234,6 +250,7 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
     }
     void Error(Instance &i, const char *callback) {
         i.fault = true;
+        i.play.reset();
         SignalRetire({i.entity, i.slot.id});
         auto message = Exception(ctx);
         if (i.missingRestore)
@@ -407,6 +424,7 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
             }
             ~AnimationControlScope() { s.animationControl = previous; }
         } animationScope(*this, name);
+        const bool destroying = std::strcmp(name, "destroy") == 0;
         struct AIRetirement {
             Impl &self;
             Instance &instance;
@@ -423,9 +441,11 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
                     self.RetireAI(instance.entity, instance.slot.id);
                 self.retiringAI = previous;
             }
-        } aiRetirement{*this, i, std::strcmp(name, "destroy") == 0};
-        if (std::strcmp(name, "destroy") == 0)
+        } aiRetirement{*this, i, destroying};
+        if (destroying) {
+            i.play.reset();
             SignalRetire({i.entity, i.slot.id});
+        }
         if (i.fault)
             return;
         struct CallScope {

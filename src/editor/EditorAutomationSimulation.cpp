@@ -304,6 +304,8 @@ void EditorAutomation::RunPlayCycle() {
         if (fs::exists(prefix + ".quit"))
             app.m_quit = true;
         else if (fs::exists(prefix + ".play")) {
+            if (liveInspector && playCycle == 2 && fs::exists(prefix + ".fields"))
+                app.m_document.Redo();
             BeginDebuggerCheck(prefix);
             ImGui::ActivateItemByID(toolbar->GetID("Play"));
             playFrame = 1;
@@ -318,7 +320,10 @@ void EditorAutomation::RunPlayCycle() {
                 std::fprintf(stderr, "[editor Play check] first Game frame %.3f ms\n", ms);
                 playRequestedAt = 0;
             }
-            if (++playFrame < 32)
+            ++playFrame;
+            if (fs::exists(prefix + ".fields") && RunLiveInspectorCheck(prefix))
+                return;
+            if (playFrame < 32)
                 return;
             if (debuggerCheck && RunReloadCheck(prefix)) return;
             const auto *scripts = world->Scripts();
@@ -337,6 +342,8 @@ void EditorAutomation::RunPlayCycle() {
         }
         std::fprintf(stderr, "[editor Play check] cycle %d rejected %s\n", playCycle, app.m_panels.status.c_str());
     }
+    if (liveInspector)
+        AfterLiveInspectorStop();
     std::string scene;
     SaveSceneToString(app.m_document.GetScene(), scene);
     navigationCheck(!app.m_playSession.world && !app.m_playSession.scripts && !JudasCompiled::ModuleHost::active &&

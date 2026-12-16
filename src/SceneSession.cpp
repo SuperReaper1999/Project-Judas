@@ -88,7 +88,7 @@ bool SceneSession::Apply(std::unique_ptr<RuntimeWorld>& world,InteractivePlay& p
     return true;
 }
 
-SaveService* SceneSession::Saves(ResourceManager& resources){if(!m_saveService)m_saveService=std::make_unique<SaveService>(*this,resources,m_editorSaves);return m_saveService.get();}
+SaveService* SceneSession::Saves(ResourceManager& resources){if(!m_saveService)m_saveService=std::make_unique<SaveService>(*this,resources,m_editorPlay);return m_saveService.get();}
 void SceneSession::AdvanceSaves(std::unique_ptr<RuntimeWorld>& world,InteractivePlay& play,ResourceManager& resources,std::string& error){if(m_saveService)m_saveService->Advance(world,play,error);(void)resources;}
 
 bool SceneSession::AdvanceOuter(std::unique_ptr<RuntimeWorld>& owner,InteractivePlay& play,ResourceManager& resources,InputSystem& input,std::string& error){

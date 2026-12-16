@@ -132,6 +132,12 @@ bool applyChange(Context &c,const V &v,const Change &d,Definition mode) {
     if (!previous&&!c.extensible(v)) return false;
     Property field;
     if (!mergeChange(previous,d,field)) return false;
+    // A value-only defineProperty must respect the same lock as assignment.
+    // A structural change retires the data cell; never lock an accessor.
+    if (field.playLocked) {
+        if (field.accessor || !field.writable) field.playLocked=false;
+        else field.value=previous->value;
+    }
     if (v.kind(Kind::Typed)) {
         if (auto i=typedIndexOf(d.key)) {
             if (*i>=o.viewLength()||field.accessor||!field.visible||!field.configurable||!field.writable) return false;
@@ -357,7 +363,10 @@ bool Context::set(const V &v,const std::string &key,V value,const V &receiver) {
                 return true;
             }
             if (!field->writable||p->ptr->frozen) return false;
-            if (p->ptr==receiver.ptr) { field->value=std::move(value); return true; }
+            if (p->ptr==receiver.ptr) {
+                if (!field->playLocked) field->value=std::move(value);
+                return true;
+            }
             break;
         }
         if ((callable(*p)||p->kind(Kind::Array))&&owns(*p,key)) {
@@ -382,7 +391,7 @@ bool Context::set(const V &v,const std::string &key,V value,const V &receiver) {
     auto &o=*receiver.ptr;
     if (auto *field=o.own(key)) {
         if (!field->writable||field->accessor) return false;
-        field->value=std::move(value);
+        if (!field->playLocked) field->value=std::move(value);
         return true;
     }
     if (receiver.kind(Kind::Array)) {

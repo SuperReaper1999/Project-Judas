@@ -604,6 +604,8 @@ target_include_directories(judas_editor_design PUBLIC src)
 judas_warnings(judas_editor_design)
 
 add_library(judas_editor_core STATIC
+    src/scripting/PlayScriptInspector.cpp
+    src/editor/LiveScriptFields.cpp
     src/editor/EditorMilestoneNotice.cpp
     src/ExperimentalBrowser.cpp
     src/editor/EditorAIWorkflow.cpp
@@ -624,6 +626,7 @@ add_library(judas_editor_core STATIC
     src/editor/EditorWorkspace.cpp
     src/editor/EditorPlatformPlacement.cpp
     src/editor/EditorAutomation.cpp
+    src/editor/EditorAutomationInspector.cpp
     src/editor/EditorAutomationTerrainAndAsync.cpp
     src/editor/EditorAutomationAssets.cpp
     src/editor/EditorAutomationWorkspace.cpp

@@ -97,7 +97,7 @@ bool EditorPlaySession::BeginWorld(EditorContext &context, EditorSceneViewport &
     world->audioGroups = context.project.Settings().audio;
     world->ConfigureProject(context.project.Settings());
     world->SetSceneControl(std::make_shared<SceneSession>(context.project, context.document.Path()));
-    world->SceneControl()->SetEditorSaveIsolation(true);
+    world->SceneControl()->EnableEditorPlay();
     if (!world->Build(playedScene, &context.host.Resources(), outError,
                       &context.project.Settings().classification, &context.project.Settings().navigation)) {
         StopPlay(context, viewport);
@@ -132,6 +132,7 @@ bool EditorPlaySession::BeginWorld(EditorContext &context, EditorSceneViewport &
     context.panels.runtime = world.get();
     context.runtime = world.get();
     context.panels.renderPreviewHistory.reset();
+    context.panels.playFieldSelection.reset();
     context.panels.mode = EditorMode::Play;
     context.panels.status = scripts ? scripts->summary : "Playing project scripts; Stop restores authored state";
     // Keys pressed while editing (F to focus, R, Space, ...) must not fire
@@ -154,7 +155,7 @@ void EditorPlaySession::StopPlay(EditorContext &context, EditorSceneViewport &vi
         play->End();
     context.host.GetWindow().Input().StopRumble();
     play.reset();
-    world.reset(); // the authored Scene was never written; nothing to revert
+    world.reset(); // Only explicitly copied fields belong to the document.
     pendingScene.reset();
     scripts.reset();
     if (context.project.ModSession()) {
@@ -168,9 +169,10 @@ void EditorPlaySession::StopPlay(EditorContext &context, EditorSceneViewport &vi
     }
     context.panels.runtime = nullptr;
     context.panels.renderPreviewHistory.reset();
+    context.panels.playFieldSelection.reset();
     context.panels.mode = EditorMode::Edit;
     context.panels.runtimeInfo.clear();
-    context.panels.status = "Stopped: authored scene restored";
+    context.panels.status = "Stopped. Temporary Play changes and locks discarded.";
     context.host.GetWindow().SetMouseCaptured(false);
     context.host.GetWindow().Input().DiscardStickHistory();
 }
@@ -216,8 +218,10 @@ bool EditorPlaySession::Frame(EditorContext &context, std::unique_ptr<ScriptTool
         }
         if (!scenes->Apply(world, *play, host.Resources(), error))
             std::fprintf(stderr, "Scene transition: %s\n", error.c_str());
-        if (previousWorld != world.get())
+        if (previousWorld != world.get()) {
             window.Input().DiscardStickHistory();
+            context.panels.playFieldSelection.reset();
+        }
         context.panels.runtime = world.get();
         context.runtime = world.get();
     }

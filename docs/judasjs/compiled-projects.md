@@ -864,6 +864,23 @@ python3 tools/workspace_storage.py run -- python3 projects/native_delivery/Tests
   "$b/judas_editor" "$evidence" --backend vulkan
 ```
 
+The [live Inspector](../EDITOR_GUIDE.md#tune-a-running-script) check stages
+two copies of the same scripted figure with a held prop and a Game HUD.
+It uses the real toolbar, Inspector inputs, temporary lock and copy controls.
+The test reads the simulated prop and solved palm, checks both HUDs and the
+running instance tokens, then checks Stop, Undo, Redo and another Play.
+It verifies that the on-disk script and scene stay byte-identical.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_live_fields.py \
+  --editor "$b/judas_editor" --evidence "$evidence/live-fields" --backend vulkan
+```
+
+Use a fresh evidence directory for each run. With `--stage-only` the command
+just creates the project and prints its path. Open it, press Play, press
+Shift+F1 and select Carrier A. Try `ammo` at 999, `heldHeight` at 1.25 and
+`offHandY` at -0.18. Carrier B supplies the untouched comparison.
+
 With all native desktop tools built, inspect the Ninja link inputs, shared
 engine archive, executable identities, symbols and dynamic dependencies.
 For the launcher check, point `launcher` at a shell script which starts
