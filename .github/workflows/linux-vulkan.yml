@@ -3,6 +3,9 @@ name: Linux Vulkan and SDK qualification
 on:
   push:
     branches: [Experimental]
+    # Editorial changes and release receipts are covered by lightweight checks.
+    # Keep source, SDK tooling, and every manual qualification eligible.
+    paths-ignore: ['docs/**/*.md', 'docs/RELEASE_STATUS.json']
   pull_request:
     branches: [Experimental]
   workflow_dispatch:

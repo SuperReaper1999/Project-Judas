@@ -100,6 +100,18 @@ class Routing(unittest.TestCase):
                          '--tmpfs "$GITHUB_WORKSPACE"', 'linux-sdk.tar.gz.sha256'):
             self.assertIn(fragment,workflow)
 
+    def test_vulkan_skips_only_documentation_pushes(self):
+        workflow = (ROOT / '.github/workflows/linux-vulkan.yml').read_text(encoding='utf-8')
+        triggers = workflow.split('\non:\n', 1)[1].split('\n\n', 1)[0]
+        push, other = triggers.split('  pull_request:', 1)
+        self.assertIn('branches: [Experimental]', push)
+        self.assertIn('branches: [Experimental]', other)
+        self.assertIn('  workflow_dispatch:', other)
+        self.assertNotIn('paths', other)
+        self.assertIn('paths-ignore:', push)
+        self.assertEqual(path_patterns('linux-vulkan.yml', 'paths-ignore'),
+                         ['docs/**/*.md', 'docs/RELEASE_STATUS.json'])
+
     def test_vulkan_build_covers_each_selected_gate(self):
         manifest = json.loads((ROOT / 'tools/validation/suites.json').read_text(encoding='utf-8'))
         targets = {e['name']: e['target'] for e in manifest['tests']}
