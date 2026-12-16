@@ -9,6 +9,7 @@ if(JUDAS_ENABLE_VALIDATION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         COMMAND "${JUDAS_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/CompileRuntimeCases.mjs" "${compiled_cases}" "${compiled_inputs}"
         DEPENDS "${compiled_inputs}" tests/CompileRuntimeCases.mjs tests/CompiledSurface.js
             tests/compiled_language/standard_library.json tests/compiled_language/observations.json
+            tests/compiled_language/calendar.json
             tests/compiled_language/migration_expectations.json ${compiled_examples} ${JUDAS_OBJECT_COMPILER_SOURCES}
             docs/judasjs/api-inventory.json src/scripting/Modules.json
         VERBATIM)

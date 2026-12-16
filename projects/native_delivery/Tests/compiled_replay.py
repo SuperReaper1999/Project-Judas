@@ -65,8 +65,8 @@ def launch(mode, package, output, args):
         shutil.copy2(package / "BUILD_PROVENANCE.json", output)
     else:
         require(digest(package / "judas") == digest(args.build / "judas"), "source player changed")
-        identity = subprocess.check_output([package / "judas", "--build-info-json"], timeout=10)
-        (output / "SOURCE_BUILD_INFO.json").write_bytes(identity)
+        build_info = subprocess.check_output([package / "judas", "--build-info-json"], timeout=10)
+        (output / "SOURCE_BUILD_INFO.json").write_bytes(build_info)
     log = output / "run.log"
     diagnostic = output / "run.trace"
     execute = [launcher]

@@ -6,8 +6,10 @@ import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 
+from compiled_replay import launch
 from prove_carnage import (CHECKPOINTS, INSPECT, RELEASE, SCENE, SLOT, checkpoint, continuation_messages,
                            evaluate, observe, particles, releases, routes, service, timeline)
 
@@ -40,6 +42,38 @@ def envelope(ids, version=2, name=SLOT, state=None):
 
 
 class CarnageCheckpoint(unittest.TestCase):
+    def test_source_replay_keeps_script_identity_separate_from_player_info(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            package, output = root / "Impact", root / "proof"
+            package.mkdir()
+            output.mkdir()
+            player = package / "judas"
+            player.write_text("""#!/bin/sh
+if [ "$1" = "--build-info-json" ]; then
+  echo '{"build_id":"source-test"}'
+else
+  echo 'JSON-contexts=0'
+  echo '0,position'
+fi
+""")
+            player.chmod(0o700)
+            script = package / "route.js"
+            script.write_text("export default class Route {}")
+            route = root / "input.txt"
+            route.write_text("FRAMES 1\n")
+            args = SimpleNamespace(build=package, launcher=None, route=route, project=script,
+                                   graphics="opengl", size="640x360", profile_depth=None, timing_from=None)
+            run = launch("source", package, output, args)
+            expected = hashlib.sha256(script.read_bytes()).hexdigest()
+            self.assertEqual(run["scripts"], {"route.js": expected})
+            self.assertEqual(json.loads((output / "identity.json").read_text())["package"]["route.js"], expected)
+            self.assertEqual(json.loads((output / "SOURCE_BUILD_INFO.json").read_text()), {"build_id": "source-test"})
+            args.build = root
+            (root / "judas").write_text("different player")
+            with self.assertRaisesRegex(RuntimeError, "source player changed"):
+                launch("source", package, output, args)
+
     def test_split_preserves_held_axis_and_delays_scene_check(self):
         with TemporaryDirectory() as tmp:
             direct, write, resume, coast = [p.read_text().splitlines() for p in routes(Path(tmp), CUT)]

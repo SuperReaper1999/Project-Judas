@@ -43,3 +43,24 @@ fs.appendFileSync(process.argv[2],
     '\nstd::vector<std::vector<std::string>> compiledExpectations() {\n    return {\n'+
     expected.map(group=>'        {'+group.map(value=>JSON.stringify(value)).join(',')+'}').join(',\n')+
     '\n    };\n}\nsize_t migrationContractCount() { return '+count+'; }\n');
+
+// These additional local-calendar answers came from the pre-retirement
+// runner in each zone. Preserve full result strings, including UTC offsets.
+const dates=modules.findIndex(({path:file})=>path.basename(file)==='dates.js');
+const calendar=fixture('calendar.json');
+const zones=['UTC','America/New_York'];
+if (dates<0||Object.keys(calendar).length!==zones.length) throw Error('missing calendar control');
+const extra=zones.map(zone=>{
+    const row=calendar[zone];
+    if (!row||Object.keys(row).length!==names[dates].length) throw Error('invalid calendar for '+zone);
+    return [zone,...names[dates].map(name=>{
+        const result=row[name];
+        if (typeof result!=='string') throw Error('missing '+zone+' result for '+name);
+        JSON.parse(result);
+        return result;
+    })];
+});
+fs.appendFileSync(process.argv[2],
+    '\nstd::vector<std::vector<std::string>> calendarExpectations() {\n    return {\n'+
+    extra.map(row=>'        {'+row.map(x=>JSON.stringify(x)).join(',')+'}').join(',\n')+
+    '\n    };\n}\n');

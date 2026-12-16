@@ -925,9 +925,13 @@ Configure with `-DJUDAS_ENABLE_VALIDATION=ON` for the headless checker.
 It compares independent functions in `tests/compiled_language` against
 the recorded pre-retirement JSON values in `observations.json`. The
 six intentional divergences have separate native and historical answers
-in `migration_expectations.json`. It also checks live and discarded object graphs
-under allocation pressure. It skips modules with imports. Exercise those
-through the exported player below.
+in `migration_expectations.json`. The fixture runner and the example
+players use Europe/London, the time zone of the original recorded run. The
+standalone checker also compares the complete date module against separately
+recorded UTC and America/New_York results. These settings are confined to
+the test processes. The checker also exercises live and discarded object
+graphs under allocation pressure. Use the exported player below to test
+modules with imports.
 
 ```sh
 python3 tools/workspace_storage.py run -- cmake --build "$b" --target judas_compiled_check -j2

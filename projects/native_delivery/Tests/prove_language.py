@@ -10,6 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -197,6 +198,8 @@ def compare(args):
 
 
 if __name__ == '__main__':
+    # Match the original player recording without changing game defaults.
+    os.environ['TZ'] = 'Europe/London'
     parser = ArgumentParser(description=__doc__)
     for field in ('build', 'launcher', 'scratch', 'evidence'):
         parser.add_argument(field, type=lambda s: Path(s).resolve())

@@ -3,6 +3,8 @@
 #include "scripting/compiled/Values.h"
 #include "scripting/compiled/Numeric.h"
 #include <iostream>
+#include <cstdlib>
+#include <ctime>
 #include <dlfcn.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -11,6 +13,7 @@
 std::vector<std::vector<std::string>> compiledExamples();
 size_t migrationContractCount();
 std::vector<std::vector<std::string>> compiledExpectations();
+std::vector<std::vector<std::string>> calendarExpectations();
 
 namespace {
 using namespace JudasCompiled;
@@ -18,6 +21,13 @@ using Names=std::vector<std::string>;
 
 void require(bool ok,const std::string &reason) {
     if (!ok) throw std::runtime_error(reason);
+}
+
+// Only the standalone test binary changes its calendar. Generated batches
+// stay in the same time zone as their independent reference process.
+void calendarZone(const char *zone) {
+    require(setenv("TZ", zone, 1)==0,"cannot set calendar test zone");
+    tzset();
 }
 
 void mapPolicy() {
@@ -464,6 +474,7 @@ int main(int argc,char **argv) {
     std::string_view location="lifetime";
     try {
         if (generated) { generatedBatch(); return 0; }
+        if (!surface) calendarZone("Europe/London");
         if (!surface) { mapPolicy(); lifetime(); patternLimits(); propertyIndex(); jobLifetime(); }
         require(groups.size()==modules.size(),"module count mismatch");
         const auto expected=compiledExpectations();
@@ -478,6 +489,16 @@ int main(int argc,char **argv) {
             location=module.path;
             require(!expected[index].empty(),"no recorded answers for "+std::string(module.path));
             failed+=compare(module,groups[index],surface,expected[index]);
+            if (module.path.substr(start+1)=="dates.js") {
+                for (const auto &row:calendarExpectations()) {
+                    require(row.size()==groups[index].size()+1,"invalid recorded calendar");
+                    calendarZone(row.front().c_str());
+                    const auto differences=compare(module,groups[index],false,Names(row.begin()+1,row.end()));
+                    if (differences) std::cerr<<"calendar zone "<<row.front()<<'\n';
+                    failed+=differences;
+                }
+                calendarZone("Europe/London");
+            }
             count+=groups[index].size();
         }
         require(count!=0,"no checks ran");

@@ -751,9 +751,24 @@ int main(int argc, char **argv) try {
                       JudasVulkan::Stats().platformPresents > beforeEditPresent,
                   "Stop keeps the existing detached editor panel presenting in Edit");
             std::unique_ptr<ScriptTools> scriptTools;
-            const bool restarted = session.StartPlay(context, scene, scriptTools, error);
+            error.clear();
+            if (!session.StartPlay(context, scene, scriptTools, error))
+                throw std::runtime_error(error);
+            // StartPlay accepts the request. As in EditorApplication, keep the
+            // detached panel alive until the authored scene has a running world.
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+            while (session.Preparing()) {
+                if (std::chrono::steady_clock::now() >= deadline)
+                    throw std::runtime_error("timed out waiting for detached Play preparation");
+                if (session.PollStart(context, scene, scriptTools, error))
+                    break;
+                frame(true);
+            }
+            const bool restarted = error.empty() && !session.Preparing() && session.world && session.play &&
+                                   panels.mode == EditorMode::Play;
             Check(restarted, "ordinary editor Play recreates the runtime while the viewport is detached");
-            if (!restarted) throw std::runtime_error(error);
+            if (!restarted)
+                throw std::runtime_error(error.empty() ? "detached Play did not start" : error);
             frame(true);
             Check(frame(true).second && views.Game().windowId == gameId &&
                       ScenesEqual(authored, document.GetScene()),
