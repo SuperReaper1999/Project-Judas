@@ -131,6 +131,149 @@ Animation/IK still miss the 120 FPS target. Severe dense vehicle/CCD/material
 impacts and private-asset footprints retain content-dependent limits; those older
 stress results are not converted into fresh measurements of this snapshot.
 
+## Dense 3D district on Experimental
+
+Early rejection cut street camera visits by 88% while preserving the
+submitted geometry. Vulkan street met the 60 FPS budget on all 6,000
+indexed frames. OpenGL street and both aerial views still missed it.
+
+The moving-camera test used Linux with a Ryzen 5 5600, 16 GB RAM, GTX 970
+4 GB, NVIDIA 580.196.07, OpenGL 4.6 and Vulkan 1.4.312. Four adjacent tiles
+from World Map Pipeline supplied 6,246 individually submitted building
+sections split by material and connectivity, 536 road, marking and bridge
+sections in 96 m cells and 64 terrain patches. There were 435,048 source
+triangles. The private inputs remain local.
+The two clean GCC 15.2 Release exports had identical game content.
+
+The original colour walk reached mesh frustum rejection after owner sampling,
+resource lookup and material setup. The shadow snapshot visited every static
+owner, and every dirty chart walked the list again. In the original 720p GL
+street trace, median caster snapshot, shadow submission and opaque camera CPU
+times were 9.04, 12.75 and 11.46 ms respectively. With the tree they were 1.20,
+4.11 and 9.31 ms. A same-player linear control reproduced the work and images.
+These inclusive attribution traces lost records during startup only. Timing
+comparisons below use separate unprofiled runs.
+
+### Frame measurements
+
+Each process used the exported player, the [fixed harness](TEST_HARNESS.md),
+a hidden SDL X11 window on Wayland, one tick per swap at 1/60 s, interval
+zero, no cap, blocking resource loads, default graphics and batching, sun
+shadows, no local lights or particles.
+At both 1280×720 and 1920×1080 the `PRESENT_ALL` route ran 2,100 frames. Street
+and aerial views began at frames 0 and 1,050. Street X advanced at 9 m/s.
+The aerial view travelled diagonally at 10 m/s in X and −9 m/s in Z.
+Each view used 48 warm-up frames, 1,000 samples and two excluded frames for
+readback and settling. Of three fresh pairs, the second ran in reverse order.
+Storage checks, per-frame logging and one-second GPU process sampling stayed
+on. Percentiles are medians of per-trial nearest ranks.
+Maxima and counts over 16.67 ms cover 3,000 frames per build and view.
+
+| View | Original p50 / p95 / p99 / max (ms) | Indexed p50 / p95 / p99 / max (ms) | p99 change | Misses / 3,000 |
+| --- | ---: | ---: | ---: | ---: |
+| Vulkan 720p street | 24.93 / 27.14 / 29.90 / 51.71 | 7.84 / 8.64 / 9.76 / 12.86 | -67.4% | 3,000 → 0 |
+| Vulkan 720p wide | 44.23 / 47.88 / 51.30 / 76.55 | 29.62 / 32.37 / 34.70 / 50.07 | -32.4% | 3,000 → 3,000 |
+| Vulkan 1080p street | 24.42 / 26.51 / 29.42 / 49.44 | 7.71 / 8.82 / 9.80 / 13.32 | -66.7% | 3,000 → 0 |
+| Vulkan 1080p wide | 44.16 / 47.52 / 49.85 / 73.61 | 30.00 / 32.49 / 34.75 / 49.54 | -30.3% | 3,000 → 3,000 |
+| OpenGL 720p street | 35.64 / 39.33 / 41.30 / 53.87 | 16.29 / 18.82 / 20.27 / 35.30 | -50.9% | 3,000 → 1,404 |
+| OpenGL 720p wide | 85.69 / 90.97 / 96.53 / 125.41 | 70.52 / 75.36 / 77.75 / 122.52 | -19.5% | 3,000 → 3,000 |
+| OpenGL 1080p street | 35.30 / 38.70 / 41.42 / 68.26 | 16.02 / 18.13 / 19.73 / 23.24 | -52.4% | 3,000 → 1,081 |
+| OpenGL 1080p wide | 84.99 / 90.00 / 94.57 / 128.56 | 70.45 / 76.46 / 79.51 / 121.93 | -15.9% | 3,000 → 3,000 |
+
+Only Vulkan street met the 60 FPS p99 target. It still missed 8.33 ms at
+p99. Indexed OpenGL street had runs of up to eight frames over 1/60 s at
+720p and six at 1080p. Every wide OpenGL trial spent all 1,000 frames over
+50 ms. The 720p peak sequence was 76.60, 82.34, 122.52, 77.23, 72.32 ms.
+Its isolated peak remains unattributed. Indexed wide Vulkan had one frame
+over 50 ms at 720p and none at 1080p.
+
+| Per-process peaks (MiB) | RSS, original → indexed | Sampled framebuffer, original → indexed |
+| --- | ---: | ---: |
+| Vulkan 720p | 421 → 421 | 164 → 164 |
+| Vulkan 1080p | 421 → 420 | 178 → 178 |
+| OpenGL 720p | 445 → 445 | 138 → 138 |
+| OpenGL 1080p | 445 → 444 | 152 → 152 |
+
+### Traversal and submission
+
+Mean work per frame was identical across sizes and APIs. Inputs below are
+static visits in the linear path, verified with `JUDAS_STATIC_VISIBILITY=0`.
+The original and indexed builds matched visible counts, submitted work and
+shadow passes at every measured tick. Endpoint images matched byte for byte
+within each pair. No time was clipped or discarded. No frame hit a catch-up cap.
+The fixed route does not measure catch-up or physical display latency.
+
+| Pass | Inputs → visits | Branches rejected | Leaf tests | Draws | Triangles |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Street camera | 6,846 → 835 | 452 | 979 | 1,657 | 109,082 |
+| Street shadow redraws | 17,806 → 687 | 534 | 827 | 687 | 71,022 |
+| Street caster snapshot | 6,846 → 834 | 317 | 932 | — | — |
+| Wide camera | 6,846 → 5,453 | 86 | 5,497 | 10,841 | 525,915 |
+| Wide shadow redraws | 19,436 → 0 | 27 | 0 | 0 | 0 |
+| Wide caster snapshot | 6,846 → 0 | 14 | 0 | — | — |
+
+At 845 m altitude the sun charts miss the ground on both builds. The tree
+eliminates those empty walks. Wide camera setup itself got more expensive
+as fewer samples carried over from shadows. The 720p GL wide opaque pass
+grew from 75.08 to 81.83 ms in the linear/indexed control, with instance
+submission alone still about 70 ms. Vulkan spent about 23 ms in that same
+submission scope. Most small opaque meshes contribute a depth and a colour
+draw.
+
+### Next experiments
+
+Try distant groups before occlusion. An offline two-sided depth test at
+ten poses per view and size matched all 40 camera visit and draw counts.
+At 1080p, about 89% of street building sections covering a pixel were
+fully hidden, compared with 1% from above. Of the surviving aerial sections,
+86% occupied at most 64 pixels. Grouping distant sections by texture and tint
+in 96 m cells projected 10,841 → 2,695 aerial draws with 0.6% more submitted
+triangles. This estimates workload only. Test conservative group occlusion
+separately at street level and keep light selection independent.
+
+A separate 1080p diagnostic kept instancing on and omitted depth-only draws
+for batches containing one instance. The shorter route switched views at
+frame 260 with 210 samples per view, so it covered more aerial buildings.
+Across two pairs in opposite orders, aerial camera draws fell from 12,389 to
+6,232. Median intervals fell from 81.50/81.15 to 46.82/47.60 ms on OpenGL and
+33.57/34.76 to 22.62/22.39 ms on Vulkan. Visibility and shadow work matched
+on all 1,680 tick pairs, as did endpoint images. This private diagnostic
+player had SHA-256
+`209a4dd97bff9a52cbc63c4fa1afcb6e29eec22ae88b17203f04069e9f278e6e`.
+The default prepass is unchanged. Test repeated meshes and heavy overdraw
+before adopting this policy.
+
+### Startup and gameplay checks
+
+In the visible GL 720p application with asynchronous uploads, startup
+preparation fell from 158.59 s to 8.65 s. The original exceeded the short
+capture timeout. A longer direct run and the indexed run each advanced 601
+ticks without time loss over ten measured seconds after two seconds of
+warm-up. Automated Editor Play/Stop and normal standalone launches passed
+on both backends. A separate cold Play/Stop check that waited for all raw
+assets in Edit still took about 397 s. Human acceptance remains open.
+
+The combined terrain, 32 supported actors and 5,000 live GPU particles
+matrix ran unprofiled at GL 720p with no cap, interval zero and three 25 s
+trials per build. Original and indexed p50/p95/p99/max were 3.04/4.62/5.36/9.09
+and 3.06/4.59/5.15/7.93 ms across 25,182 and 25,095 samples. No simulation
+loss or 60 FPS misses occurred. Peak RSS was 248/250 MiB and peak whole-device
+GPU memory including the desktop was 447/454 MiB.
+
+### Measured identities
+
+| Identity | Original | Indexed |
+| --- | --- | --- |
+| Source | `8003ced49368bc35db9ad2347e95fff60c680d53` | `f3b794ff8f6757ac5e8786c07a3ce12147bdc382` |
+| Player SHA-256 | `7a2a31c891129f9c673f4724f4eb663e6da92ec5616d639135ff4eb60b087445` | `69a1f7a64262de063b6de0d0f6eaed06cfc7ef0ef6a326a1260be1296eec6bf7` |
+| Benchmark SHA-256 | `1c5990c17f71de1ff90f43426f5b681271fa741317d56e94ea0957e79e662a6c` | `898eebea3d189160daba82bd69467edd14347e192c0a5362239d05d8b9147e81` |
+
+Frozen workload SHA-256 values are
+`5b70d41ea414c3831a1656d3a07a0ad31bc0d09af62e847be02276c66918ab0f`
+for the WMP survey and
+`6afdf83fd476915be3239028c70f8c4bb93494251951e874e62298b6f6086eb1`
+for the combined matrix.
+
 ## Maintenance
 
 Retain concise qualification receipts needed for current support decisions; raw
