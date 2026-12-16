@@ -1,6 +1,8 @@
 #include "editor/EditorDesign.h"
+#include "editor/EditorMilestoneNotice.h"
 #include "editor/EditorTheme.h"
 #include "editor/EditorVisuals.h"
+#include "BuildIdentity.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include <cmath>
@@ -167,9 +169,83 @@ struct Frame {
         return false;
     }
 };
+
+void CheckUpdateNotice(ImVec2 display, float scale, bool longNotes) {
+    using Action = EditorMilestoneNotice::Action;
+    Frame ui(true);
+    auto &io = ImGui::GetIO();
+    ReleaseUpdateResult offer;
+    offer.channel = "Alpha";
+    offer.version = "2.2.0-alpha.1";
+    offer.sha256.assign(64, 'b');
+    offer.notes = "One small fix.";
+    if (longNotes) {
+        while (offer.notes.size() < 8192)
+            offer.notes += "\nThis release includes a long list of editor and player improvements.";
+        offer.notes.resize(8192);
+    }
+    const auto draw = [&] {
+        ImGui::NewFrame();
+        const auto action = EditorMilestoneNotice::DrawOffer(offer, GetBuildIdentity());
+        ImGui::Render();
+        return action;
+    };
+    // Resize an open notice so an appearing-only position will fail here.
+    draw();
+    io.DisplaySize = display;
+    io.FontGlobalScale = scale;
+    ImGui::GetStyle().ScaleAllSizes(scale);
+    draw();
+    draw();
+    auto *notice = ImGui::FindWindowByName("Judas update available");
+    const auto *viewport = ui.context->Viewports[0];
+    Check(notice && viewport->GetWorkRect().Contains(notice->Rect()) &&
+              notice->ScrollMax.y == 0 && notice->DC.ChildWindows.Size == 1,
+          "update fits the editor work area with a fixed footer and independent notes");
+    if (!notice || notice->DC.ChildWindows.Size != 1) return;
+    const auto *body = notice->DC.ChildWindows[0];
+    const auto point = body->Rect().GetCenter();
+    io.AddMousePosEvent(point.x, point.y);
+    draw();
+    io.AddMouseWheelEvent(0, -3);
+    draw();
+    draw();
+    Check((longNotes ? body->Scroll.y > 0 : body->ScrollMax.y == 0) && notice->Scroll.y == 0,
+          "scroll wheel moves only overflowing notes");
+
+    const auto click = [&](const char *label, Action expected) {
+        // Find the actual labelled item via keyboard navigation, then use its
+        // on-screen rectangle for a pointer click, including on stacked rows.
+        const auto id = notice->GetID(label);
+        for (int attempt = 0; attempt < 10 && ui.context->NavId != id; ++attempt) {
+            io.AddKeyEvent(ImGuiKey_Tab, true);
+            draw();
+            io.AddKeyEvent(ImGuiKey_Tab, false);
+            draw();
+        }
+        const auto rect = ImGui::WindowRectRelToAbs(notice, notice->NavRectRel[ImGuiNavLayer_Main]);
+        Check(ui.context->NavId == id && notice->InnerClipRect.Contains(rect) &&
+                  rect.Min.y >= body->Rect().Max.y && notice->Scroll.y == 0,
+              "complete update action stays visible below notes");
+        io.AddMousePosEvent(rect.GetCenter().x, rect.GetCenter().y);
+        draw();
+        io.AddMouseButtonEvent(0, true);
+        draw();
+        io.AddMouseButtonEvent(0, false);
+        Check(draw() == expected, label);
+    };
+    click("Release notes", Action::Notes);
+    click("Download (browser)", Action::Download);
+    click("Dismiss", Action::Dismiss);
+}
 } // namespace
 
 int main() {
+    CheckUpdateNotice({1920, 1080}, 1.f, false);
+    CheckUpdateNotice({1920, 1080}, 1.15f, true);
+    CheckUpdateNotice({1280, 800}, 1.f, true);
+    CheckUpdateNotice({1280, 720}, 1.5f, true);
+    CheckUpdateNotice({480, 400}, 1.5f, true);
     {
         Frame ui;
         Check(ui.actionItem.id == ImHashStr("Run##primary", 0,
