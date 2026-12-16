@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {compileBindingProbes,compileExamples,compileLibrary,compilePlay,compileStandardLibrary} from '../scripts/native_objects.mjs';
+import './RestoreWarningTests.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const folder=path.join(root,'tests/compiled_language');

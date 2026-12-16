@@ -11,8 +11,10 @@ int main(int argc,char** argv){
     if(!project.Load(argv[1],error)){std::fprintf(stderr,"Project: %s\n",error.c_str());return 2;}
     AssetDatabase assets;assets.Scan(project.RootDir(),project.AssetsDir());
     for(const auto& text:assets.Problems())std::fprintf(stderr,"Asset: %s\n",(text.path+": "+text.message).c_str());
-    auto errors=ScriptSystem::CheckProjectSources(assets);
+    std::vector<std::string> warnings;
+    auto errors=ScriptSystem::CheckProjectSources(assets, project.Settings().saveMode=="world" ? &warnings : nullptr);
     for(const auto& d:errors)std::fprintf(stderr,"%s\n",d.message.c_str());
+    for(const auto& warning:warnings)std::fprintf(stderr,"%s\n",warning.c_str());
     unsigned count=0;for(const auto& [id,a]:assets.Records()){(void)id;if(a.type==AssetType::Script)++count;}
     std::printf("%u registered script modules; %zu compile/link failures (maximum 128 reported). No project code executed.\n",count,errors.size());
     return errors.empty()&&assets.Problems().empty()?0:1;

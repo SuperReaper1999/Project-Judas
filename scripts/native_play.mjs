@@ -11,7 +11,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const digest=data=>createHash('sha256').update(data).digest('hex');
 const hashFile=file=>digest(fs.readFileSync(file));
 const imageStamp=(key,file)=>digest(key+hashFile(file));
-const graphStamp=(graph,keys)=>digest(graph+JSON.stringify(keys));
+const graphStamp=(graph,keys,warnings)=>digest(graph+JSON.stringify([keys,warnings]));
 const keyPattern=/^[0-9a-f]{64}$/;
 const limit=256*1024*1024;
 
@@ -54,20 +54,24 @@ async function prepare(stage) {
     if (request.installed) process.env.JUDAS_TYPESCRIPT=path.join(root,'parser/typescript.js');
     const {flags,signature}=profile(request);
     const graph=digest(signature+digest(bytes)), manifest=path.join(cache,graph+'.json');
-    let keys;
+    let keys, restoreWarnings=[];
     try {
         const recent=JSON.parse(fs.readFileSync(manifest,'utf8'));
         if (Array.isArray(recent.keys)&&recent.keys.length===assets.length&&
-            recent.stamp===graphStamp(graph,recent.keys)&&
-            recent.keys.every(key=>typeof key==='string'&&validObject(cache,key))) keys=recent.keys;
+            Array.isArray(recent.restoreWarnings)&&recent.restoreWarnings.every(w=>typeof w==='string')&&
+            recent.stamp===graphStamp(graph,recent.keys,recent.restoreWarnings)&&
+            recent.keys.every(key=>typeof key==='string'&&validObject(cache,key))) {
+            keys=recent.keys;
+            restoreWarnings=recent.restoreWarnings;
+        }
     } catch { /* A damaged or absent manifest is a cold graph. */ }
     let sources;
     if (!keys) {
         const {compilePlay}=await import('./native_objects.mjs');
-        sources=compilePlay(assets,request.standaloneMod===true);
+        sources=compilePlay(assets,request.standaloneMod===true,restoreWarnings);
         keys=sources.map(source=>digest(signature+source));
     }
-    const result={warm:!sources,built:[],reused:[],transient:[]};
+    const result={warm:!sources,built:[],reused:[],transient:[],restoreWarnings};
     let used=0;
     if (sources) {
         for (const name of fs.readdirSync(cache))
@@ -101,7 +105,7 @@ async function prepare(stage) {
     }
     if (sources&&!result.transient.length) {
         const temp=path.join(stage,'graph.json');
-        fs.writeFileSync(temp,JSON.stringify({stamp:graphStamp(graph,keys),keys}));
+        fs.writeFileSync(temp,JSON.stringify({stamp:graphStamp(graph,keys,restoreWarnings),keys,restoreWarnings}));
         if (used+fs.statSync(temp).blocks*512<=limit) fs.renameSync(temp,manifest);
     }
     fs.writeFileSync(path.join(stage,'result.json'),JSON.stringify(result));

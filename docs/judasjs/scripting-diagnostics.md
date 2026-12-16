@@ -1,5 +1,8 @@
 # Script diagnostics
 
+[Full-world save warnings](../SCRIPT_DEBUGGING.md#check-a-full-world-save-before-playing)
+are authoring advice. They never fault a slot or appear in `scripts.faults()`.
+
 `scripts.faults()` returns a detached snapshot of currently faulted script slots,
 newest first, at most 128 records. Each `ScriptFault` contains `entity`, `slot`,
 `asset` (asset ID), `callback`, `message`, and `truncated`. Text fields are limited

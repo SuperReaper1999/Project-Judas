@@ -6,6 +6,7 @@
 #include "EditorTheme.h"
 #include "EditorWorkspace.h"
 #include "EditorVisuals.h"
+#include "Project.h"
 #include "ScriptTools.h"
 #include "RuntimeWorld.h"
 #include <algorithm>
@@ -152,10 +153,7 @@ void JudasToolsPanel::Scripts(EditorContext &context, std::unique_ptr<ScriptTool
     if (FullButton("Check project sources", EditorVisuals::Icon::File)) {
         if (!scripts)
             scripts = std::make_unique<ScriptTools>();
-        scripts->projectDiagnostics = ScriptSystem::CheckProjectSources(context.assets);
-        scripts->status = scripts->projectDiagnostics.empty()
-                              ? "Scripts compile and link. Press Play to test gameplay."
-                              : "Source errors found. Open the scripting tools for details.";
+        scripts->CheckProject(context.assets, context.project.Settings().saveMode == "world");
         context.panels.showScriptTools = true;
     }
     if (scripts && !scripts->status.empty())

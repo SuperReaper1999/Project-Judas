@@ -122,6 +122,30 @@ ordinary game/scene loading otherwise retain their contracts.
 
 ## Actionable diagnostics
 
+### Check a full-world save before playing
+
+Save your source, open **Scripting** and choose **Check project scripts**.
+Under **Full-world save warnings**, **Open source** takes you to the setup
+line. For example, a HUD handle assigned in `start()` and dereferenced in
+`update()` may be missing on the first frame after loading. Move the lookup
+into a helper shared by `start()` and `restore()`. Leave score resets and
+initial spawns in `start()`. See the [load example](judasjs/saves.md#load-aware-lifecycle).
+
+Native Play, successful script reloads and desktop export also report this
+advice. The checker uses the saved modules, including ones outside the open
+scene. It looks for temporary fields and common setup such as UI loading,
+signal subscriptions and shared objects that cache entity handles. It follows
+simple inheritance, method calls and guards. It can miss dynamic calls or
+conditional writes, and intentional fresh-game behaviour can trigger it.
+It never runs gameplay to decide. Projects with saves off or progress only
+skip these messages.
+
+After fixing the source, check again. Stop and Play, write a fresh slot,
+restart and exercise the first action that needs the handle. A script reload
+alone does not test disk restore.
+
+### Runtime failures
+
 The developer panel presents runtime errors with asset/source stack, entity ID,
 slot and lifecycle callback, plus an **Open** action. It also shows the latest 256
 console messages (each bounded to 4096 bytes) while tools are attached. Messages
@@ -134,22 +158,18 @@ the instance loaded without a callable `restore()`. The original exception
 and source stack come first. Check the failing line before
 changing the script. A script can run correctly without a restore handler.
 
-For example, a controller might cache its vehicle in `start()`. A modern
-load reinstates the saved `state` and skips `start()`. Move the lookup
-into a helper called by both `start()` and `restore()`. Keep new-game
-initialization such as resetting the score in `start()`. See the
-[lifecycle reference](judasjs/lifecycle.md) for callback ordering.
-
-For CI or an external editor:
+### CI and external editors
 
 ```sh
 build/judas_script_check projects/developer_lab/developer_lab.judasproj
 ```
 
-Exit 0 means registered modules compile/link and the scanned catalog has no
-reported problems. Exit 1 reports source/catalog problems; exit 2 is invalid
-invocation/project. No project code runs, no sidecars are written, and this does
-not resolve an enabled mod session: check the actual effective project separately.
+Exit 0 means registered modules compile and link and the scanned catalog has
+no errors. Source advice appears on stderr as `file:line:column: warning [restore]`
+without blocking Play or export or changing the exit code. Exit 1 reports
+source or catalog errors. Exit 2 indicates an invalid invocation or project.
+The checker runs no project code and writes no sidecars. Check an enabled mod
+session separately against its effective project.
 
 ## Costs, portability and limits
 

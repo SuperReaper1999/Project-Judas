@@ -128,6 +128,7 @@ ScriptReloadStatus ScriptSystem::ReloadStep(bool preserveState, std::string &det
     if (Host::active && Host::active->image == m->code) {
         Host::active->image = candidate->image;
         Host::active->summary = candidate->summary;
+        Host::active->restoreWarnings = std::move(candidate->restoreWarnings);
     }
     m = std::move(replacement);
     if (handler) {

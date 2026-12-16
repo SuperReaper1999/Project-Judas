@@ -433,6 +433,8 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
               "Third-party notices: engine/third_party/RUNTIME_NOTICES.txt and engine/licenses.\n");
 #endif
         ProjectExportResult completed; completed.packageDirectory = destination.string();
+        if (scripts && project.Settings().saveMode == "world")
+            completed.restoreWarnings = scripts->restoreWarnings;
         completed.assetCount = included.size();completed.assetBytes=assetBytes;completed.deduplicatedBytes=deduplicated;completed.excludedAssetBytes=excluded; completed.sceneCount = scenes.size();
         for (const auto& entry : fs::recursive_directory_iterator(staging))
             if (entry.is_regular_file()) completed.bytes += entry.file_size();

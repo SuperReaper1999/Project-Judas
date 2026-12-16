@@ -13,7 +13,7 @@ set(JUDAS_COMPILED_VALUE_SOURCES
 )
 set(JUDAS_OBJECT_COMPILER_SOURCES
     scripts/native_objects.mjs scripts/native_statements.mjs scripts/native_patterns.mjs scripts/native_debug.mjs
-    scripts/native_modules.mjs scripts/native_generators.mjs scripts/native_classes.mjs
+    scripts/native_modules.mjs scripts/native_generators.mjs scripts/native_classes.mjs scripts/native_restore.mjs
     scripts/native_numeric.mjs scripts/native_helpers.mjs scripts/native_regex.mjs scripts/typescript_tooling.mjs
 )
 set(standard_library "${CMAKE_CURRENT_BINARY_DIR}/JudasStandardLibrary.cpp")

@@ -1,6 +1,7 @@
 #pragma once
 #include "Project.h"
 #include <cstdint>
+#include <vector>
 
 struct ProjectExportOptions {
     std::string destination; // exact package directory, not its parent
@@ -15,6 +16,7 @@ struct ProjectExportResult {
     std::uintmax_t bytes = 0;
     std::uintmax_t assetBytes=0,deduplicatedBytes=0,excludedAssetBytes=0;
     double seconds = 0;
+    std::vector<std::string> restoreWarnings;
 };
 // Linux desktop baseline. Compiles a fixed Release runtime, all registered
 // assets by default, or opt-in dependency closure with explicit runtime roots. Transactional

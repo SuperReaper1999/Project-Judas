@@ -53,5 +53,7 @@ int main(int argc, char** argv) {
     std::printf("Exported %s: %zu assets, %zu scenes, %ju bytes, %.3f seconds\n",
         result.packageDirectory.c_str(), result.assetCount, result.sceneCount,
         result.bytes, result.seconds);
+    for (const auto &warning : result.restoreWarnings)
+        std::fprintf(stderr, "%s\n", warning.c_str());
     return 0;
 }

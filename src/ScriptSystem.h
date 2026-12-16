@@ -86,7 +86,9 @@ public:
     static bool ReadProperties(const std::string& schema,const std::string& values,std::vector<ScriptProperty>& out,std::string& error);
     static std::string WriteProperties(const std::vector<ScriptProperty>& values);
     static bool SourceFingerprint(const AssetDatabase& assets,const Scene& scene,std::string& digest,std::string& error,bool strict=true);
-    static std::vector<ScriptDiagnostic> CheckProjectSources(const AssetDatabase&);
+    // Compile/link errors only. Full-world projects can also request nonfatal save advice.
+    static std::vector<ScriptDiagnostic> CheckProjectSources(const AssetDatabase&,
+        std::vector<std::string>* restoreWarnings = nullptr);
     static bool Inspect(const AssetDatabase& assets,const std::string& asset,std::string& schema,std::string& error);
 private:
     friend class PlayScriptInspector;

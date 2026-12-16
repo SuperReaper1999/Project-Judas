@@ -125,6 +125,12 @@ export default class {
 }
 ```
 
+Use [Check project scripts](../SCRIPT_DEBUGGING.md#check-a-full-world-save-before-playing)
+to find setup that may be missing on load. The warning points to the setup
+site. Keep values that should survive in `this.state` and rebuild temporary
+handles in `restore()`. An empty `restore()` cannot rebuild a handle. Test
+with a new slot after editing scripts because the content fingerprint can change.
+
 Callbacks run after publication. They may reacquire handles/UI/resources and apply
 project policy; they must not replay target hits, initial water, starting enemies
 or score initialization. Modules/closures/globals/UI focus are new, not serialized.

@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {debugSites} from './native_debug.mjs';
 import {controlFlow} from './native_statements.mjs';
 import {linkProject} from './native_modules.mjs';
+import {restoreWarnings} from './native_restore.mjs';
 import {patterns} from './native_patterns.mjs';
 import {numericBody,numericSpread} from './native_numeric.mjs';
 import {suspendable,sourcePosition,resumeBlock,generatorFunction,asyncGeneratorFunction} from './native_generators.mjs';
@@ -1075,7 +1076,7 @@ export function compileBindingProbes(files) {
 // Play receives the editor's current asset snapshot (including its content
 // view). Resolve the same closed graph as Export, then give each module a
 // separate translation unit. Local names must not depend on registry order.
-export function compilePlay(assets, standaloneMod=false) {
+export function compilePlay(assets, standaloneMod=false, warnings=null) {
     const registry=new Map([['judas',library]]);
     for (const {id,path:relative,source} of assets) {
         if (!/^[a-fA-F0-9]{32}$/.test(id)||!relative||relative.includes('\0')||
@@ -1085,7 +1086,7 @@ export function compilePlay(assets, standaloneMod=false) {
         registry.set(relative,makeRecord(id,relative,relative,source));
     }
     linkProject(registry,{ts,check,has,tag,generatedKey,bindingNames});
-    return assets.map(({path})=>{
+    const sources=assets.map(({path})=>{
         const record=registry.get(path);
         record.debug=!standaloneMod;
         const code=emitModule(record,'play');
@@ -1093,6 +1094,17 @@ export function compilePlay(assets, standaloneMod=false) {
         return '#include "scripting/compiled/'+header+'.h"\n'+preamble+code.source+'\nextern "C" __attribute__((visibility("default"))) '+
             'void judasPlayModule(Module *out) {\n*out=Module'+moduleEntry(record,code)+';\n}\n}\n';
     });
+    // An incomplete graph must report the real source error first. A deep
+    // chain of helper calls can exceed the analyser's stack even when each
+    // method compiles independently.
+    if (warnings && !standaloneMod) {
+        try { warnings.push(...restoreWarnings(registry,ts,lifecycle)); }
+        catch (error) {
+            if (!(error instanceof RangeError)) throw error;
+            warnings.push('warning [restore] Setup too deeply nested to check. Test a full-world load after restart.');
+        }
+    }
+    return sources;
 }
 function moduleEntry(record,code) {
     return '{'+literal(record.id)+','+literal(record.path)+',std::string_view('+code.payload+','+

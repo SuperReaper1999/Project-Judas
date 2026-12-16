@@ -70,20 +70,25 @@ void ScriptTools::Attach(RuntimeWorld& world,EngineHost& host){
     scripts.SetBreakpoints(points);
     if(pendingBreak){scripts.BreakOnNextInstruction();pendingBreak=false;}
 }
-void ScriptTools::ApplyReload(RuntimeWorld& world){
+bool ScriptTools::ApplyReload(RuntimeWorld& world,bool fullWorld){
     const bool pending=world.Scripts() && world.Scripts()->ReloadPending();
-    if(!reloadRequested&&!pending)return;
+    if(!reloadRequested&&!pending)return false;
     reloadRequested=false;
-    if(!pending&&editing){status="Save or discard source edits before reload.";return;}
+    if(!pending&&editing){status="Save or discard source edits before reload.";return true;}
     auto& scripts=world.PrepareScriptTools();
     std::string detail;
     const auto result=scripts.ReloadStep(preserve,detail);
-    if(result==ScriptReloadStatus::Pending){status=detail;return;}
+    if(result==ScriptReloadStatus::Pending){status=detail;return false;}
     clockReset=true;
-    if(result==ScriptReloadStatus::Failed){status="Reload rejected: "+detail;return;}
+    if(result==ScriptReloadStatus::Failed){status="Reload rejected: "+detail;return true;}
     status=detail.empty()?"":detail+" | ";
-    status+="Reloaded at callback boundary. Constructors and start run again. Stop and Play before saving.";
     projectDiagnostics.clear();
+    restoreWarnings.clear();
+    if(fullWorld && JudasCompiled::ModuleHost::active)
+        restoreWarnings=JudasCompiled::ModuleHost::active->restoreWarnings;
+    if(!restoreWarnings.empty())status+="Review full-world save warnings in Scripting. ";
+    status+="Reloaded at callback boundary. Constructors and start run again. Stop and Play before saving.";
+    return true;
 }
 bool ScriptTools::SaveSourceEdits(const AssetDatabase& assets){
     const auto* record=assets.FindByRelativePath(file);
@@ -98,7 +103,8 @@ bool ScriptTools::SaveSourceEdits(const AssetDatabase& assets){
         {std::ofstream out(staged,std::ios::binary|std::ios::trunc);out.write(bytes.data(),std::streamsize(bytes.size()));out.close();if(!out)throw std::runtime_error("Source staging write failed.");}
         if(Read(record->path)!=loadedBytes)throw std::runtime_error("Source changed during save; refusing to overwrite.");
         std::filesystem::permissions(staged,std::filesystem::status(record->path).permissions());
-        ReplaceStagedFile(staged,record->path);loadedBytes=bytes;editing=false;status="Source saved. Use Reload scripts to apply it during Play.";return true;
+        ReplaceStagedFile(staged,record->path);loadedBytes=bytes;editing=false;restoreWarnings.clear();
+        status="Source saved. Use Reload scripts to apply it during Play.";return true;
     }catch(const std::exception& e){if(!staged.empty()){std::error_code ec;std::filesystem::remove(staged,ec);}status=e.what();return false;}
 }
 void ScriptTools::Source(const AssetDatabase& assets,int activeLine,const std::string* compiled,
@@ -151,7 +157,14 @@ void ScriptTools::Variables(const ScriptDebugVariable& v){
     if(v.children.empty())ImGui::TextWrapped("%s = %s",v.name.c_str(),v.value.c_str());
     else if(ImGui::TreeNode(&v,"%s = %s",v.name.c_str(),v.value.c_str())){for(const auto& c:v.children)Variables(c);ImGui::TreePop();}
 }
-void ScriptTools::Panel(RuntimeWorld* world,const AssetDatabase& assets){
+void ScriptTools::CheckProject(const AssetDatabase& assets,bool fullWorld){
+    restoreWarnings.clear();
+    projectDiagnostics=ScriptSystem::CheckProjectSources(assets,fullWorld?&restoreWarnings:nullptr);
+    if(!projectDiagnostics.empty())status="Source errors found. Open the affected file in Scripting.";
+    else if(!restoreWarnings.empty())status="Scripts compile and link. Review full-world save warnings in Scripting.";
+    else status="Scripts compile and link. Press Play to test gameplay.";
+}
+void ScriptTools::Panel(RuntimeWorld* world,const AssetDatabase& assets,bool fullWorld){
     if(!visible)return;
     ImGui::SetNextWindowSize(ImVec2(820,700),ImGuiCond_FirstUseEver);
     if(!ImGui::Begin("JudasJS developer tools",&visible)){ImGui::End();return;}
@@ -166,14 +179,23 @@ void ScriptTools::Panel(RuntimeWorld* world,const AssetDatabase& assets){
         ImGui::EndCombo();
     }
     Source(assets);
-    if(ImGui::Button("Check project scripts")){
-        projectDiagnostics=ScriptSystem::CheckProjectSources(assets);
-        status=projectDiagnostics.empty()?"Scripts compile and link. Press Play to test gameplay.":"Source errors below; open the affected file.";
-    }
+    if(ImGui::Button("Check project scripts"))CheckProject(assets,fullWorld);
     ImGui::SameLine();ImGui::BeginDisabled(!world || pending || editing);
     if(ImGui::Button("Reload scripts"))reloadRequested=true;
     ImGui::EndDisabled();
     for(const auto& d:projectDiagnostics){ImGui::PushID(&d);if(ImGui::SmallButton("Open source"))OpenDiagnostic(d,assets);ImGui::SameLine();ImGui::TextWrapped("%s",d.message.c_str());ImGui::PopID();}
+    if(fullWorld && !restoreWarnings.empty() &&
+       ImGui::CollapsingHeader("Full-world save warnings",ImGuiTreeNodeFlags_DefaultOpen)){
+        for(const auto& warning:restoreWarnings){
+            ImGui::PushID(&warning);
+            if(warning.find(": warning [restore]")!=std::string::npos){
+                if(ImGui::SmallButton("Open source"))OpenDiagnostic({0,0,{},"restore",warning},assets);
+                ImGui::SameLine();
+            }
+            ImGui::TextWrapped("%s",warning.c_str());
+            ImGui::PopID();
+        }
+    }
     if(world){
         auto& scripts=world->PrepareScriptTools();
         if(!scripts.Diagnostics().empty()&&ImGui::CollapsingHeader("Runtime errors",ImGuiTreeNodeFlags_DefaultOpen)){

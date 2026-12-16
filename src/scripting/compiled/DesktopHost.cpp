@@ -215,10 +215,12 @@ bool Image::Poll(const AssetDatabase &assets, std::string &error, bool wait) {
             return true;
         }
         const auto &stage = request->stage;
-        const auto result = Json::parse(std::ifstream(stage / "result.json"));
+        auto result = Json::parse(std::ifstream(stage / "result.json"));
         const auto &scripts = request->job.at("assets");
         if (scripts != Snapshot(assets))
             throw std::runtime_error("Scripts changed during compilation. Retry to build the new source.");
+        restoreWarnings = result.at("restoreWarnings").get<std::vector<std::string>>();
+        result.erase("restoreWarnings"); // The host doesn't know the project's save policy.
         const bool preparing = request->job.value("standaloneMod",false);
         loading->libraries.reserve(scripts.size());
         for (size_t i = 0; i < scripts.size(); ++i) {
@@ -285,10 +287,14 @@ struct DesktopScripts {
 } desktopScripts;
 }
 
-std::vector<ScriptDiagnostic> ScriptSystem::CheckProjectSources(const AssetDatabase &assets) {
+std::vector<ScriptDiagnostic> ScriptSystem::CheckProjectSources(const AssetDatabase &assets,
+                                                              std::vector<std::string> *restoreWarnings) {
+    if (restoreWarnings) restoreWarnings->clear();
     std::string error;
     auto image = Begin(assets, error);
-    if (image && image->Poll(assets, error, true) && error.empty())
+    if (image && image->Poll(assets, error, true) && error.empty()) {
+        if (restoreWarnings) *restoreWarnings = std::move(image->restoreWarnings);
         return {};
+    }
     return {{0, 0, {}, "native compile/link", error}};
 }

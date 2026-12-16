@@ -22,6 +22,9 @@ struct ModuleHost {
     Pinned image;
     const std::vector<Module> &Registry() const { return *image; }
     std::string summary;
+    // Source advice follows this exact image. Only full-world authoring
+    // surfaces display it. Nothing is added to the player's script registry.
+    std::vector<std::string> restoreWarnings;
     using Lease = std::unique_ptr<ModuleHost>;
     using Loader = Lease (*)(const AssetDatabase &, std::string &error);
     using Progress = std::function<bool(const std::string &)>;

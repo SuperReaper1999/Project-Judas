@@ -12,6 +12,7 @@
 #include "SpriteSheetEditor.h"
 #include "TilemapEditor.h"
 #include "EngineHost.h"
+#include "Project.h"
 #include "AssetDatabase.h"
 #include "EditorTheme.h"
 #include "imgui.h"
@@ -36,7 +37,7 @@ void RegisterEditorToolPanels(EditorPanelRegistry &registry, EditorToolServices 
         [tools](auto &c) {
             PumpEditorScriptTools(c, tools.scripts);
             tools.scripts->visible = c.panels.showScriptTools;
-            tools.scripts->Panel(c.runtime, c.assets);
+            tools.scripts->Panel(c.runtime, c.assets, c.project.Settings().saveMode == "world");
             c.panels.showScriptTools = tools.scripts->visible;
         });
     registry.Add({"terrain", "Terrain tools", "World", author, &EditorPanelState::showTerrain},

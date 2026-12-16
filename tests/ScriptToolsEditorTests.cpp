@@ -71,7 +71,8 @@ int main(){
     auto prior=world.Physics().GetTransform(probeBody).position;world.Physics().Step(1.f/60);Check(world.Physics().GetTransform(probeBody).position!=prior,"physical pause probe actually moves when authoritative physics is advanced");
     vm.SetDebugger({});NewFrame();tools.Panel(&world,host.Assets());ImGui::Render();ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());window.SwapBuffers();
     Check(vm.Diagnostics().empty(),"scene and developer panel remain fault-free after resuming");
-    tools.reloadRequested=true;tools.preserve=true;tools.ApplyReload(world);
+    tools.reloadRequested=true;tools.preserve=true;
+    bool publishStatus=tools.ApplyReload(world);
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
     if (vm.ReloadPending()) {
         Check(!vm.HasReloaded(),"compiling a candidate leaves the previous session live");
@@ -80,7 +81,7 @@ int main(){
         while (vm.ReloadPending()&&std::chrono::steady_clock::now()<deadline) {
             window.PollEvents();
             SDL_Delay(10);
-            tools.ApplyReload(world);
+            publishStatus=tools.ApplyReload(world);
         }
         const auto after=vm.Capture(true);
         bool retained=!latest.empty()&&latest.size()==after.size();
@@ -90,6 +91,8 @@ int main(){
     }
     world.UpdateScripts(&window.Input(),.016f);
     Check(vm.HasReloaded()&&vm.Diagnostics().empty(),"editor reload action replaces the session at a callback boundary");
+    Check(publishStatus&&!tools.ApplyReload(world)&&tools.status.find("Reloaded")!=std::string::npos,
+          "reload replaces the previous footer status once, leaving later editor messages alone");
     {std::lock_guard<std::mutex> lock(mutex);finished=true;}watchdog.join();
     auto owned=std::filesystem::absolute(".cache/m94/editor-source-edit");std::filesystem::remove_all(owned);std::filesystem::create_directories(owned/"Assets");
     auto source=owned/"Assets/test.js";{std::ofstream(source)<<"export const oldValue=1;";}
@@ -106,6 +109,24 @@ int main(){
     const auto other=owned/"Assets/other.js";{std::ofstream(other)<<"export default class {}";}AssetRecord otherRecord;Check(editable.Track(other.string(),otherRecord,error),"second editable script fixture");
     Check(!tools.OpenForEditing(otherRecord.relativePath,editable)&&tools.file==record.relativePath&&std::string(tools.edit.data())==unsaved,
           "opening a different inspector script cannot discard unsaved source edits");
+    const std::string setup="import {ui} from 'judas';\nexport default class {\n"
+        " start(){ this.doc=ui.get('shop'); }\n uiUpdate(){ this.doc.modal=true; }\n";
+    {std::ofstream(other)<<setup<<"}\n";}
+    ScriptTools advice;
+    advice.CheckProject(editable,true);
+    const auto warnings=advice.restoreWarnings;
+    Check(advice.projectDiagnostics.empty()&&warnings.size()==1&&
+          warnings.front().find("Assets/other.js:3:11: warning [restore]")!=std::string::npos,
+          "full-world preflight points to temporary setup without turning it into a compile error");
+    advice.CheckProject(editable,false);
+    Check(advice.projectDiagnostics.empty()&&advice.restoreWarnings.empty(),
+          "switching save policy clears inapplicable full-world advice");
+    advice.CheckProject(editable,true);
+    Check(advice.restoreWarnings==warnings,"reused code retains the same source advice");
+    {std::ofstream(other)<<setup<<" restore(){ this.doc=ui.get('shop'); }\n}\n";}
+    advice.CheckProject(editable,true);
+    Check(advice.projectDiagnostics.empty()&&advice.restoreWarnings.empty(),
+          "rechecking the corrected source clears the warning");
     world.Destroy();window.SetEventHook(nullptr);ImGui_ImplOpenGL3_Shutdown();ImGui_ImplSDL2_Shutdown();ImGui::DestroyContext();host.Shutdown();
     std::printf("M94_EDITOR %d checks %d failures\n",checks,failures);return failures?1:0;
 }

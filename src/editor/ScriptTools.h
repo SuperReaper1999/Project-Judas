@@ -13,6 +13,7 @@ struct ScriptTools {
     std::string file,sourcePath,status,loadedBytes;
     std::vector<char> edit;
     std::vector<ScriptDiagnostic> projectDiagnostics;
+    std::vector<std::string> restoreWarnings;
     std::vector<ScriptBreakpoint> points;
     int requestedLine=1,selectedFrame=0;
     bool editing=false,scrollToLine=false;
@@ -25,8 +26,10 @@ struct ScriptTools {
     std::function<void(const ScriptDebugStop&,unsigned)> stoppedFrame;
 
     void Attach(RuntimeWorld&,EngineHost&);
-    void Panel(RuntimeWorld*,const AssetDatabase&);
-    void ApplyReload(RuntimeWorld&);
+    void CheckProject(const AssetDatabase&,bool fullWorld);
+    void Panel(RuntimeWorld*,const AssetDatabase&,bool fullWorld=true);
+    // Publish a new status to the editor footer only when a request finishes.
+    bool ApplyReload(RuntimeWorld&,bool fullWorld=true);
     bool SaveSourceEdits(const AssetDatabase&);
     bool OpenForEditing(const std::string& relativePath, const AssetDatabase&);
     ScriptDebugAction Pause(const ScriptDebugStop&,EngineHost&,bool online=false);

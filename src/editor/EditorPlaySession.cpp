@@ -79,6 +79,7 @@ bool EditorPlaySession::PollStart(EditorContext &context, EditorSceneViewport &v
         std::fprintf(stderr, "[native Play] %s\n", outError.c_str());
         StopPlay(context, viewport);
         if (scriptTools) {
+            scriptTools->restoreWarnings.clear();
             scriptTools->projectDiagnostics = {{0, 0, {}, "native compile/link", outError}};
             scriptTools->status = "Play failed. Fix the source and press Play again.";
             context.panels.showScriptTools = true;
@@ -87,10 +88,6 @@ bool EditorPlaySession::PollStart(EditorContext &context, EditorSceneViewport &v
     }
     JudasCompiled::ModuleHost::active = scripts.get();
     auto scene = std::move(pendingScene);
-    if (scriptTools) {
-        scriptTools->projectDiagnostics.clear();
-        scriptTools->status = scripts->summary;
-    }
     BeginWorld(context, viewport, scriptTools, *scene, outError);
     return true;
 }
@@ -116,8 +113,16 @@ bool EditorPlaySession::BeginWorld(EditorContext &context, EditorSceneViewport &
     }
     if (!scriptTools)
         scriptTools = std::make_unique<ScriptTools>();
-    if (scripts)
+    if (scripts) {
         scriptTools->clockReset = true; // Compiler time is never a simulation delta.
+        scriptTools->projectDiagnostics.clear();
+        scriptTools->restoreWarnings.clear();
+        if (context.project.Settings().saveMode == "world")
+            scriptTools->restoreWarnings = scripts->restoreWarnings;
+        scriptTools->status = scripts->summary;
+        if (!scriptTools->restoreWarnings.empty())
+            scriptTools->status += " | Review full-world save warnings in Scripting";
+    }
     scriptTools->Attach(*world, context.host);
     play = std::make_unique<InteractivePlay>();
     if (!play->Begin(*world, WorldCoordinates(playedScene.Settings().worldOrigin), outError)) {
@@ -140,7 +145,7 @@ bool EditorPlaySession::BeginWorld(EditorContext &context, EditorSceneViewport &
     context.panels.renderPreviewHistory.reset();
     context.panels.playFieldSelection.reset();
     context.panels.mode = EditorMode::Play;
-    context.panels.status = scripts ? scripts->summary : "Playing project scripts; Stop restores authored state";
+    context.panels.status = scripts ? scriptTools->status : "Playing project scripts; Stop restores authored state";
     // Keys pressed while editing (F to focus, R, Space, ...) must not fire
     // as gameplay requests on the first played frame, and a gizmo drag in
     // progress is abandoned.
@@ -194,7 +199,8 @@ bool EditorPlaySession::Frame(EditorContext &context, std::unique_ptr<ScriptTool
     if (!scriptTools)
         scriptTools = std::make_unique<ScriptTools>();
     scriptTools->Attach(*world, host);
-    scriptTools->ApplyReload(*world);
+    if (scriptTools->ApplyReload(*world, context.project.Settings().saveMode == "world"))
+        context.panels.status = scriptTools->status;
     play->SetPointerCaptureAllowed(allowCapture);
     // The identical frame the runtime runs. Escape opens the M13
     // pause menu, which releases the mouse for the editor panels.
