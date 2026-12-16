@@ -590,13 +590,21 @@ void TestScaleStatistics() {
                 s.totalMilliseconds, s.broadphaseMilliseconds, s.narrowphaseMilliseconds, s.solverMilliseconds);
     std::printf("    geometry predicates %zu, exact fallbacks %zu, unresolved %zu\n",
                 s.geometryPredicates, s.geometryExactFallbacks, s.geometryUnresolved);
-    std::printf("  cache orientation %zu hits %zu rebuilds; bounds %zu hits %zu rebuilds; shapes %zu; solver frames %zu; bytes %zu; allocations %zu\n",
+    std::printf("  cache orientation %zu hits %zu rebuilds; bounds %zu hits %zu rebuilds; shapes %zu; bytes %zu; allocations %zu\n",
                 s.orientationCacheHits, s.orientationCacheRebuilds, s.boundCacheHits,
                 s.boundCacheRebuilds, s.shapeCacheRebuilds,
                 s.geometryCacheBytes, s.geometryCacheAllocations);
-    Check(s.possiblePairs == 1500u * 1499u / 2u + 1500u, "possible-pair count is the all-pairs count");
+    // MK2 refreshes contacts four times per Step. The work counters sum
+    // those intervals, whereas the independent final-pose oracle runs once.
+    constexpr std::size_t intervals = 4;
+    const auto n = crates.size();
+    Check(s.possiblePairs == intervals * (n * (n - 1) / 2 + n),
+          "every interval accounts for all movable pairs and the floor");
     Check(s.candidatePairs < s.possiblePairs / 100, "broadphase hands the narrowphase < 1% of all pairs");
-    Check(s.collidingPairs == 1500 && Compare(world).missed == 0, "every crate touches the floor and nothing is missed");
+    Check(s.collidingPairs == intervals * n, "all four contact passes count one floor pair per crate");
+    const auto final = Compare(world);
+    Check(final.oracle == n && !final.missed && !final.spurious,
+          "final touching pairs match all 1,500 independent floor contacts exactly");
 }
 
 }  // namespace
