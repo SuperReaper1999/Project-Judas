@@ -149,14 +149,13 @@ outside the project. The equivalent command is:
 
 ```sh
 ./judas_export '/absolute/My First Game/My_First_Game.judasproj' \
-  '/absolute/My First Game Package' ./judas
+  '/absolute/My First Game Package'
 ```
 
-Use runtime/exporter binaries from the same build and channel. Exports reject
-mismatched provenance with an actionable message. A development export can
-record dirty source; release SDK/signing presets impose stricter clean-input
-requirements. On Windows use the matching `.exe` tools. Move the exported
-directory and launch its `judas`/`judas.exe`; do not move only the executable.
+The exporter [compiles the project's scripts](judasjs/compiled-projects.md)
+into its Linux player. Keep the exporter and compiler tools together. A
+development export can record dirty source. Release SDKs and signing presets
+require clean inputs. Move the entire exported directory and run its `judas`.
 
 ## Common first-project problems
 
@@ -168,7 +167,7 @@ directory and launch its `judas`/`judas.exe`; do not move only the executable.
 | Exits or faults on import | The VM has no Node/browser globals. Top-level native world operations belong in lifecycle callbacks. |
 | Walking keys do nothing | This starter supplies no movement. Author logical controls and a CharacterMotor separately. |
 | Export shows old content | Save the scene/project/source first. Export reads saved assets. |
-| Export rejects the runtime | Use matching version/channel/source tools; rebuild the pair rather than editing provenance. |
+| Export rejects the runtime | Pass the project and destination only. Use the tools from the same SDK. |
 | IDE shows no suggestions | Copy current `docs/judas.d.ts` to `Types/` and follow [IDE setup](judasjs/practices.md). This is optional tooling. |
 
 Next, follow [Making a game by hand](judasjs/getting-started.md) for input,

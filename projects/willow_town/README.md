@@ -130,7 +130,7 @@ The native application regression uses isolated project copies and real input:
 ```sh
 build/judas_willow_town_application_tests projects/willow_town/Willow_Town.judasproj /tmp/willow-check
 build/judas_willow_town_application_tests projects/willow_town/Willow_Town.judasproj /tmp/willow-check cold
-build/judas_export projects/willow_town/Willow_Town.judasproj /tmp/Willow-Town build/judas
+build/judas_export projects/willow_town/Willow_Town.judasproj /tmp/Willow-Town
 ```
 
 Use a fresh test directory. Move the **whole** exported package before launching;

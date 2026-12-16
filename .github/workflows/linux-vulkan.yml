@@ -62,8 +62,8 @@ jobs:
             -DJUDAS_VULKAN_PACKAGE_METADATA="$RUNNER_TEMP/vulkan-notices" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Build native tests and SDK
-        # Build the targets for the graphics selections below. The separate
-        # source suite batches the complete registry under the storage guard.
+        # Build only the graphics selections up front. The registry step
+        # links and retires the remaining test executables in batches.
         run: |
           python3 tools/workspace_storage.py run -- cmake --build build -j2 --target judas_linux_sdk \
             judas_asset_pipeline_tests judas_asset_residency_tests \
@@ -139,7 +139,7 @@ jobs:
           sdk="$RUNNER_TEMP/relocated-sdk"
           cp -a "$sdk/projects/hair_fur_lab" "$RUNNER_TEMP/hair-project"
           "$sdk/judas_export" "$RUNNER_TEMP/hair-project/hair_fur_lab.judasproj" \
-            "$RUNNER_TEMP/hair-export" "$sdk/judas"
+            "$RUNNER_TEMP/hair-export"
           mv "$RUNNER_TEMP/hair-export" "$RUNNER_TEMP/hair-relocated"
           cd "$RUNNER_TEMP/hair-relocated"
           for backend in opengl vulkan; do
@@ -147,7 +147,9 @@ jobs:
             JUDAS_TEST_SCRIPT="$RUNNER_TEMP/hair.test" JUDAS_GRAPHICS="$backend" \
               JUDAS_VULKAN_VALIDATION=1 timeout 120 xvfb-run -a ./judas > "$RUNNER_TEMP/hair-$backend.log" 2>&1
             test -s "$RUNNER_TEMP/hair-$backend.png"
-            ! grep -E 'SCRIPT STOPPED|\[Vulkan validation\]' "$RUNNER_TEMP/hair-$backend.log"
+            if grep -E 'SCRIPT STOPPED|\[Vulkan validation\]' "$RUNNER_TEMP/hair-$backend.log"; then
+              exit 1
+            fi
           done
       - name: Reject a Vulkan request without a usable driver
         run: |
@@ -161,7 +163,10 @@ jobs:
           grep 'Cannot start the Vulkan backend:' "$RUNNER_TEMP/no-vulkan-driver.log"
           ! grep '\[Graphics\] created OpenGL' "$RUNNER_TEMP/no-vulkan-driver.log"
       - name: Run the full registered native suite
-        run: xvfb-run -a ctest --test-dir build -L prealpha -j2 --output-on-failure
+        run: |
+          python3 tools/workspace_storage.py run -- xvfb-run -a -s '-screen 0 1920x1080x24 -nolisten tcp' \
+            python3 -Bu projects/native_delivery/Tests/qualify_native_suite.py build "$RUNNER_TEMP/vulkan-registry" \
+              --batch-size 10 --jobs 2 --temporary-binaries
       - name: Archive the qualified Linux SDK
         run: |
           tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
@@ -193,5 +198,6 @@ jobs:
             ${{ runner.temp }}/vulkan-synchronization/RESULTS.json
             ${{ runner.temp }}/*-detached/*.log
             ${{ runner.temp }}/*-detached/RESULTS.json
+            ${{ runner.temp }}/vulkan-registry/
             build/Testing/Temporary/
           retention-days: 14

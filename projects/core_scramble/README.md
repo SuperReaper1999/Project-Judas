@@ -52,7 +52,7 @@ Save/load is available through existing public developer APIs, not a new save me
 
 ```sh
 cmake --build build --target judas judas_export -j4
-build/judas_export projects/core_scramble/core_scramble.judasproj .cache/m89/CoreScramble-desktop build/judas
+build/judas_export projects/core_scramble/core_scramble.judasproj .cache/m89/CoreScramble-desktop
 python3 tools/build_android.py projects/core_scramble/core_scramble.judasproj \
   --id org.projectjudas.corescramble --name 'Core Scramble' \
   --cache .cache/m89/android --output .cache/m89/CoreScramble.apk

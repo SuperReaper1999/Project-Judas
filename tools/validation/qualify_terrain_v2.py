@@ -188,7 +188,7 @@ def main():
             if hashlib.sha256((products / filename).read_bytes()).hexdigest() != receipt[key]:
                 raise RuntimeError(f'Cooked {key} product does not match its receipt.')
         run('export', [build / 'judas_export', project / (project_name + '.judasproj'),
-                       out / 'original-package', build / 'judas'], repo)
+                       out / 'original-package'], repo)
         package = out / 'relocated game'
         (out / 'original-package').rename(package)
         if args.material_detail:

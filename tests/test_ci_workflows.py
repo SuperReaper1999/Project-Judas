@@ -5,6 +5,7 @@ import fnmatch
 import importlib.util
 from pathlib import Path
 import re
+import shlex
 import unittest
 import tempfile
 from unittest.mock import patch
@@ -106,6 +107,18 @@ class Routing(unittest.TestCase):
         selected = set(re.findall(r'--test ([\w-]+)', workflow))
         self.assertTrue(selected)
         self.assertEqual({targets[name] for name in selected}, set(re.findall(r'judas_\w+_tests\b', workflow)))
+
+    def test_vulkan_compiles_the_game_and_builds_the_full_registry(self):
+        workflow = (ROOT / '.github/workflows/linux-vulkan.yml').read_text(encoding='utf-8')
+        commands = [shlex.split(line) for line in workflow.replace('\\\n', ' ').splitlines()
+                    if 'judas_export' in line or 'qualify_native_suite.py' in line]
+        export, suite = commands
+        self.assertEqual(export, ['$sdk/judas_export', '$RUNNER_TEMP/hair-project/hair_fur_lab.judasproj',
+                                  '$RUNNER_TEMP/hair-export'])
+        self.assertIn('tools/workspace_storage.py', suite)
+        self.assertIn('projects/native_delivery/Tests/qualify_native_suite.py', suite)
+        self.assertIn('--temporary-binaries', suite)
+        self.assertNotIn('--routine', suite)
 
     def test_native_and_unknown_inputs_still_require_native_validation(self):
         ignored = path_patterns('prealpha.yml', 'paths-ignore')

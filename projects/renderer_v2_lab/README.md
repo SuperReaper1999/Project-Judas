@@ -9,7 +9,7 @@ Start here:
 ```sh
 build/judas projects/renderer_v2_lab/renderer_v2_lab.judasproj
 build/judas_editor projects/renderer_v2_lab/renderer_v2_lab.judasproj
-build/judas_export projects/renderer_v2_lab/renderer_v2_lab.judasproj /tmp/judas-renderer-v2-workshop build/judas
+build/judas_export projects/renderer_v2_lab/renderer_v2_lab.judasproj /tmp/judas-renderer-v2-workshop
 ```
 
 The modest **Ordinary gallery** starts with a moving watch camera. Click the

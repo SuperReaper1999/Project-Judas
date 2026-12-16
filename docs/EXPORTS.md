@@ -1,6 +1,8 @@
 # Standalone project exports
 
-An optional [native numeric export](judasjs/native-export.md) is available for selected JudasJS functions in Linux source builds.
+Linux desktop export [compiles the project's JudasJS](judasjs/compiled-projects.md)
+into the game executable. Authoring requires Node.js, the pinned parser and
+a C++ compiler. The exported player runs without those tools.
 
 Linux desktop packages include the standalone Release `judas` runtime. The
 editor exports the startup scene and settings saved on disk.
@@ -16,16 +18,15 @@ editor exports the startup scene and settings saved on disk.
    **Use saved version** to export the disk version, or **Cancel**. The
    Build & Export panel reports the package path or the error.
 
-Use the editor, exporter and runnable Release runtime from the same build and
-channel. The editor and CLI default to a sibling `judas`. An optional third CLI
-argument selects another matching Release runtime. The exporter checks its
-build identity before packaging and rejects mismatched provenance. See
+Use the editor, exporter and compiler from the same Release build.
+The exporter builds the player, checks its identity and rejects a supplied
+runtime. Resolve script diagnostics before retrying. See
 [First project](FIRST_PROJECT.md#4-save-and-export) for the end-to-end workflow.
 
 Command line from an existing Release CMake build:
 
 ```sh
-./build/judas_export /path/to/Project/MyGame.judasproj /path/to/MyGame ./build/judas
+./build/judas_export /path/to/Project/MyGame.judasproj /path/to/MyGame
 /path/to/MyGame/judas
 ```
 

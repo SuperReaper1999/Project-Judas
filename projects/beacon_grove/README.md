@@ -66,7 +66,7 @@ path outside the project:
 
 ```sh
 "$JUDAS_TOOLS/judas_export" ./Beacon_Grove.judasproj \
-  /absolute/path/to/BeaconGrovePackage "$JUDAS_TOOLS/judas"
+  /absolute/path/to/BeaconGrovePackage
 ```
 
 Move the entire package, then run its `judas` executable. Saves use the configured

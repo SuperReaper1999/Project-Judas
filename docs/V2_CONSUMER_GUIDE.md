@@ -133,10 +133,10 @@ contracts. Keep a backup of the project and saves before a major SDK upgrade.
 Run an actual game, save it, close the process, reload and verify the physical
 and game-owned result; a script syntax pass alone does not test persistence.
 
-Export with the selected SDK's matching exporter and runtime:
+Use the selected SDK to compile a standalone player.
 
 ```sh
-"$SDK/judas_export" "$PROJECT" /absolute/path/to/a/new-standalone "$SDK/judas"
+"$SDK/judas_export" "$PROJECT" /absolute/path/to/a/new-standalone
 ```
 
 Run the exported game after relocation, outside the engine checkout. Preserve
