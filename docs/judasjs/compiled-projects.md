@@ -1,6 +1,6 @@
 # Compile a whole JudasJS project for Editor Play and desktop Export
 
-The Experimental Linux desktop can compile registered scripts to C++ for
+The Linux desktop compiles registered scripts to C++ for
 Editor Play, Run Project, dedicated servers and standalone games. Keep
 writing ordinary JudasJS.
 The compiler reads the project registry, follows imports and compiles the
@@ -876,10 +876,14 @@ python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Te
   --editor "$b/judas_editor" --evidence "$evidence/live-fields" --backend vulkan
 ```
 
-Use a fresh evidence directory for each run. With `--stage-only` the command
-just creates the project and prints its path. Open it, press Play, press
-Shift+F1 and select Carrier A. Try `ammo` at 999, `heldHeight` at 1.25 and
-`offHandY` at -0.18. Carrier B supplies the untouched comparison.
+Use a fresh evidence directory for each run. Add `--installed` to test a
+relocated SDK without pointing the editor back at the checkout. With
+`--stage-only` the command just creates the project and prints its path.
+Open it, press Play and click Game. In Grip Match, use W/S to line up the
+teal grip with the gold marks. Press Space to score. Match all five heights
+before running out of ammo. R resets the round. Press Shift+F1 and select
+Carrier A. Try `ammo` at 999, `heldHeight` at 1.25 and `offHandY` at -0.18.
+Carrier B supplies the untouched comparison.
 
 With all native desktop tools built, inspect the Ninja link inputs, shared
 engine archive, executable identities, symbols and dynamic dependencies.

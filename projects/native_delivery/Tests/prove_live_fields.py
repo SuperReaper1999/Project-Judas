@@ -21,9 +21,15 @@ def stage(root):
         shutil.copyfile(fixture / name, assets / name)
     shutil.copyfile(Path(__file__).with_name("live_fields.js"), assets / "Carrier.js")
     hud = (REPO / "projects/browser_player_lab/Assets/hud.judasui").read_text().splitlines()
-    labels = [f'"{name}" "canvas" 2 0 1 1 0 1 1 0 0 0 0 {x} 34 340 68 0 0 0 0 0 0 0 0 0 0 0 0 '
-              f'0 0 0 0 0 0 1 1 1 1 8 32 0 0 1 "" "" ""' for name, x in (("A", 200), ("B", 760))]
-    (assets / "Counters.judasui").write_text("\n".join([hud[0], "1280 720 1 1 0 3", hud[2], *labels, ""]))
+    panels = [f'"{name}" "canvas" 1 0 1 1 0 0 1 0 0 0 0 12 596 {width} 114 0 0 0 0 0 0 0 0 0 0 0 0 0 0 '
+              f'{color} 1 1 1 1 8 18 0 0 1 "" "" ""'
+              for name, width, color in (("footer", 1256, ".018 .042 .073 .94"), ("accent", 7, ".08 .86 .76 1"))]
+    rows = [("A", 200, 26, 340, 32, ".33 1 .89 1"), ("B", 760, 26, 340, 32, "1 .73 .4 1"),
+            ("score", 40, 600, 1200, 30, "1 1 1 1"), ("controls", 40, 648, 1200, 26, ".70 .83 .97 1")]
+    labels = [f'"{name}" "canvas" 2 0 1 1 0 1 1 0 0 0 0 {x} {y} {width} 58 0 0 0 0 0 0 0 0 0 0 0 0 '
+              f'0 0 0 0 0 0 {color} 8 {size} 0 0 1 "" "" ""' for name, x, y, width, size, color in rows]
+    elements = [hud[2], *panels, *labels]
+    (assets / "Counters.judasui").write_text("\n".join([hud[0], f"1280 720 1 1 0 {len(elements)}", *elements, ""]))
 
     def meta(name, kind):
         identity = hashlib.sha256(name.encode()).hexdigest()[:32]
@@ -59,6 +65,8 @@ def stage(root):
     box(40, "Floor", [0, -.08, 0], [5, .05, 4], [.11, .16, .21])
     box(41, "Backdrop", [0, 1.5, -1.1], [5, 2, .1], [.08, .13, .19])
     add(50, "Game HUD", [0, 0, 0], {"ui.asset": ui, "ui.name": "lab", "ui.enabled": True})
+    for index, x in ((60, -1.31), (61, -.25)):
+        box(index, "Target " + str(index - 59), [x, 1.25, .43], [.085, .023, .04], [1, .74, .06])
     (root / "Scenes/Lab.judas").write_text(json.dumps(scene, indent=2) + "\n")
     return project
 
@@ -88,7 +96,8 @@ def run(args):
               "editorSha256": hashlib.sha256(args.editor.read_bytes()).hexdigest(),
               "sceneSha256": hashlib.sha256(before).hexdigest(),
               "scriptSha256": hashlib.sha256(authored).hexdigest(), "cycles": {}}
-    for label, log, _ in toolbar(args.editor.resolve(), project, evidence, steps, args.backend):
+    for label, log, _ in toolbar(args.editor.resolve(), project, evidence, steps, args.backend,
+                                 installed=args.installed):
         require("diagnostics=0" in log and "FAIL" not in log, f"{label}: {log}")
         checks = [line for line in log.splitlines() if line.startswith("[editor navigation]") and
                   line.endswith(": PASS")]
@@ -114,6 +123,7 @@ if __name__ == "__main__":
     parser.add_argument("--evidence", required=True, type=Path)
     parser.add_argument("--backend", choices=["vulkan", "opengl"], default="vulkan")
     parser.add_argument("--stage-only", action="store_true")
+    parser.add_argument("--installed", action="store_true", help="Resolve the editor's SDK without the checkout")
     args = parser.parse_args()
     if not args.stage_only and not args.editor:
         parser.error("--editor is required unless --stage-only is used")

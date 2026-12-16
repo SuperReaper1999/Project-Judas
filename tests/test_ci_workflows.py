@@ -101,12 +101,14 @@ class Routing(unittest.TestCase):
             self.assertIn(fragment,workflow)
 
     def test_vulkan_build_covers_each_selected_gate(self):
-        workflow = (ROOT / '.github/workflows/linux-vulkan.yml').read_text(encoding='utf-8')
         manifest = json.loads((ROOT / 'tools/validation/suites.json').read_text(encoding='utf-8'))
         targets = {e['name']: e['target'] for e in manifest['tests']}
-        selected = set(re.findall(r'--test ([\w-]+)', workflow))
-        self.assertTrue(selected)
-        self.assertEqual({targets[name] for name in selected}, set(re.findall(r'judas_\w+_tests\b', workflow)))
+        for path in ('linux-vulkan.yml', 'linux-release-candidate.yml'):
+            with self.subTest(path=path):
+                workflow = (ROOT / '.github/workflows' / path).read_text(encoding='utf-8')
+                selected = set(re.findall(r'--test ([\w-]+)', workflow))
+                self.assertTrue(selected)
+                self.assertEqual({targets[name] for name in selected}, set(re.findall(r'judas_\w+_tests\b', workflow)))
 
     def test_vulkan_compiles_the_game_and_builds_the_full_registry(self):
         workflow = (ROOT / '.github/workflows/linux-vulkan.yml').read_text(encoding='utf-8')

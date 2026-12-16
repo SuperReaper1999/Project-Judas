@@ -23,8 +23,8 @@ qualification to every device or imply main promotion/publication.
 | Native Linux x86-64 | Only officially supported development and distribution platform. Alpha V2 release SDK candidates include OpenGL by default and Vulkan by explicit selection. Ubuntu 24.04 is the reference build. | Vulkan needs a usable loader and driver. Host-native SDKs inherit the host ABI. Other distributions and devices need their own checks. |
 | Windows x64 MSVC or MinGW | **Unsupported.** Existing build instructions and historical packages are available for independent use. | Official Windows maintenance, qualification and distribution have ended. See [Windows policy](WINDOWS.md#platform-support-and-executable-trust). |
 | Portable GL / GLES3 | Capability-selected fallback code; portable controls on the tested desktop | Code-path testing is not every GLES/Android device certification |
-| Android | Optional game runtime/APK workflow | Complete JDK/NDK/SDK/device required; no current snapshot device qualification; no Android editor |
-| Browser | Explicit opt-in Experimental game export through WebAssembly/WebGL2 | Emscripten/isolation-capable hosting required; current snapshot browser runtime unqualified; no browser editor |
+| Android | Optional game export with compiled JudasJS for ARM64 and x86-64 | Requires a JDK, Android SDK and NDK. Emulator checks do not qualify physical phones. No Android editor. |
+| Browser | Optional compiled game export through WebAssembly/WebGL2 | Requires Emscripten and isolation-capable hosting. Browser results apply to the versions tested. No browser editor. |
 | macOS, iOS, consoles | No supported distribution pipeline | Unsupported |
 
 Older recorded human acceptance remains scoped to its original build/device. It
@@ -33,6 +33,10 @@ is neither withdrawn nor inherited by this changed source. See [Windows](WINDOWS
 
 ## Supported feature boundaries
 
+- [JudasJS](judasjs/compiled-projects.md) is compiled for Play and Export.
+  Unsupported source fails compilation. There is no QuickJS fallback.
+  Live fields and the source debugger are editor tools. Standalone games
+  include the compiled project and need no local compiler to run.
 - Production MK2 owns rigid contacts/CCD/joints. Dense/severe contacts, nominal
   elastic energy loss and extreme-spin/arrival limits remain content-dependent.
 - CharacterMotor, kinematics and planar physics expose mechanics; game scripts
@@ -44,7 +48,8 @@ is neither withdrawn nor inherited by this changed source. See [Windows](WINDOWS
   geographic charts, navigation, exports and cold persistence. One local physical
   chart and bounded owners/journals are deliberate limits. Mods do not admit
   native Terrain V2 assets; old terrain/liquid formats have no compatibility shim.
-- Directional cascades and point/spot shadows are implemented. Local shadow budgets,
+- Rigid meshes support separate caster geometry and a per-mesh casting switch.
+  Directional cascades and point/spot shadows are implemented. Local shadow budgets,
   exact invalidation and conservative redraw are explicit. True area/LTC emitters,
   universal GPU residency and arbitrary per-mip streaming are not supplied.
 - CPU particle fallback and portable graphics remain valid policies. Required-GPU

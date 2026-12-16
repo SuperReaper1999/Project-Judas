@@ -56,7 +56,7 @@ jobs:
           python3 tools/package_source.py --output "$RUNNER_TEMP/prepared/source.tar.gz" --channel "$CHANNEL"
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
           cache-dependency-path: tools/verification/package-lock.json
       - name: Install Linux build dependencies
@@ -91,7 +91,7 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DJUDAS_BUILD_CHANNEL="$CHANNEL" -DJUDAS_ENABLE_VALIDATION=ON -DJUDAS_SDK_RELEASE=ON -DJUDAS_EXPERIMENTAL_CHALLENGER=ON -DJUDAS_VULKAN=ON -DJUDAS_VULKAN_PACKAGE_METADATA="$RUNNER_TEMP/vulkan-notices" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Build Linux SDK
         run: |
-          cmake --build build --target judas_linux_sdk -j2
+          python3 tools/workspace_storage.py run -- cmake --build build --target judas_linux_sdk -j2
       - name: Verify exact Alpha V2 dual-backend SDK
         run: |
           sdk="$RUNNER_TEMP/linux-sdk"
@@ -109,10 +109,19 @@ jobs:
           python3 "$sdk/tools/inspect_sdk.py" "$sdk" --host-check --max-glibc 2.39 --require-os ubuntu:24.04 --output "$RUNNER_TEMP/prepared/SDK_ABI.json"
       - name: Complete Linux qualification
         run: |
-          xvfb-run -a python3 scripts/qualify_m100.py --build build --output .cache/release-qualification --jobs 2 --require-alpha-v2
+          python3 tools/workspace_storage.py run -- xvfb-run -a -s '-screen 0 1920x1080x24 -nolisten tcp' \
+            python3 scripts/qualify_m100.py --build build --output .cache/release-qualification --jobs 2 --require-alpha-v2
       - name: Vulkan release runtime and synchronization
         run: |
-          xvfb-run -a python3 scripts/prealpha_validate.py --build-dir build --expected-channel Alpha \
+          # The registry retires its temporary binaries. Link only the selected
+          # Vulkan tests for this second, validation-enabled run.
+          python3 tools/workspace_storage.py run -- cmake --build build -j2 --target \
+            judas_basic_water_preview_tests judas_editor_v2_viewport_tests judas_game_settings_tests \
+            judas_gpu_particles_tests judas_graphics_capabilities_tests judas_hair_groom_tests \
+            judas_lighting_lists_tests judas_render_camera_tests judas_renderer_v2_submission_tests \
+            judas_runtime_ui_tests judas_shadow_pass_cache_tests judas_shadow_sampling_render_tests \
+            judas_terrain_v2_transition_tests judas_water_visual_tests
+          xvfb-run -a -s '-screen 0 1920x1080x24 -nolisten tcp' python3 scripts/prealpha_validate.py --build-dir build --expected-channel Alpha \
             --graphics-backend vulkan --graphics-profile modern --output .cache/release-vulkan-gates \
             --test renderer-v2-submission --test renderer-shadow-reuse --test shadow-sampling \
             --test render-cameras --test editor-v2-detached-viewports --test terrain-v2-transition \
@@ -122,7 +131,7 @@ jobs:
       - name: Source-hidden SDK authoring and relocated exports on both backends
         run: |
           driver="$RUNNER_TEMP/driver"
-          mkdir -p "$driver"/{scripts,tools,tests/fixtures} "$RUNNER_TEMP"/{candidate-home,release-sdk-work}
+          mkdir -p "$driver"/{scripts,tools,tests/fixtures} "$RUNNER_TEMP"/{candidate-home/tmp,release-sdk-work}
           cp scripts/qualify_sdk{,_workflows}.py "$driver/scripts/"
           cp tools/build_linux_baseline.py "$driver/tools/"
           cp -a tests/fixtures/rendering "$driver/tests/fixtures/"
@@ -130,9 +139,10 @@ jobs:
             bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs "$GITHUB_WORKSPACE" \
               --bind "$RUNNER_TEMP/candidate-home" "$RUNNER_TEMP/candidate-home" \
               --bind "$RUNNER_TEMP/release-sdk-work" "$RUNNER_TEMP/release-sdk-work" \
+              --setenv TMPDIR "$RUNNER_TEMP/candidate-home/tmp" \
               --setenv HOME "$RUNNER_TEMP/candidate-home" --setenv XDG_DATA_HOME "$RUNNER_TEMP/candidate-home/data" \
               --setenv XDG_CACHE_HOME "$RUNNER_TEMP/candidate-home/cache" --chdir "$RUNNER_TEMP" -- \
-              setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups bash -euc '
+              setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups /usr/bin/env PATH="$PATH" bash -euc '
                 test ! -e "$GITHUB_WORKSPACE/engine-version.json"
                 sdk="$RUNNER_TEMP/linux-sdk"
                 work="$RUNNER_TEMP/release-sdk-work"
@@ -172,6 +182,7 @@ jobs:
           path: |
             ${{ runner.temp }}/prepared/
             .cache/release-qualification/
+            .cache/prealpha/validation/*/RESULTS.json
             .cache/release-vulkan-gates/RESULTS.json
             ${{ runner.temp }}/release-sdk-work/*/RESULTS.json
           include-hidden-files: true
@@ -183,6 +194,7 @@ jobs:
           name: candidate-Linux-failure-${{ inputs.candidate || github.sha }}
           path: |
             .cache/release-qualification/
+            .cache/prealpha/validation/*/RESULTS.json
             .cache/release-vulkan-gates/
             ${{ runner.temp }}/release-sdk-work/*/*.log
             ${{ runner.temp }}/release-sdk-work/*/RESULTS.json

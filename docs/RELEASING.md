@@ -64,7 +64,9 @@ The **Prepare Linux release candidate** workflow has read-only repository
 permissions. It builds the SDK and source archive for the exact Experimental
 tip. For Alpha V2, dispatch it with the exact SHA and `channel=Alpha`. It
 requires `JUDAS_VULKAN=ON`, verifies the Alpha identity and compiled Vulkan
-flag, and runs the full native suite. It also exercises the relocated SDK with
+flag, and runs the full registered suite in bounded batches. It keeps individual
+binary receipts and reruns the physical sled and cold-save producers in a
+shared directory for the release checks. It also exercises the relocated SDK with
 the source checkout hidden, including live OpenGL → Vulkan → OpenGL in the
 packaged Hair and Fur Lab. Use those exact archives for review and publication.
 Windows remains unsupported and excluded from official preparation and publication.

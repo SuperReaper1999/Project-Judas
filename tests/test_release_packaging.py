@@ -63,6 +63,33 @@ class ReleaseNotes(unittest.TestCase):
 
 
 class QualificationScope(unittest.TestCase):
+    def test_alpha_replays_are_additional_to_the_complete_registry(self):
+        manifest = json.loads((ROOT/'tools/validation/suites.json').read_text())
+        tests = qualify_m100.qualification_tests(manifest)
+        replays = qualify_m100.release_replays(tests)
+        self.assertEqual({t['name'] for t in replays}, qualify_m100.RELEASE_REPLAYS)
+        with self.assertRaisesRegex(ValueError, 'producer'):
+            qualify_m100.release_replays([t for t in tests if t['name'] != 'ccd-scheduling'])
+        identity = {'channel': 'Alpha', 'source_revision': 'a'*40}
+        rows = {'prealpha.' + t['name']: dict(passed=True, target=t['target'], receipt='RESULTS.json')
+                for t in tests}
+        rows['prealpha.gate-registration'] = dict(passed=True)
+        report = dict(source=identity, registered=len(rows), tests=rows, passed=True)
+        qualify_m100.verify_registry(report, tests, identity)
+        with self.assertRaises(ValueError):
+            qualify_m100.verify_registry(report, tests, dict(identity, source_revision='b'*40))
+        outside = next(t for t in tests if t not in replays)
+        name = 'prealpha.' + outside['name']
+        for bad in ({}, {'passed': False}, {'target': 'wrong_binary'}, {'receipt': ''}):
+            changed = copy.deepcopy(report)
+            if not bad:
+                del changed['tests'][name]
+                changed['registered'] -= 1
+            else:
+                changed['tests'][name].update(bad)
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                qualify_m100.verify_registry(changed, tests, identity)
+
     def test_compiled_export_requires_matching_receipts_and_a_fixed_player(self):
         with tempfile.TemporaryDirectory() as tmp:
             sdk_root = Path(tmp)
