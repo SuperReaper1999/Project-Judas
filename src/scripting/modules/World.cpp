@@ -1,4 +1,5 @@
 #include "../../AssetDatabase.h"
+#include "../../AndroidPlatform.h"
 #include "../../ResourceManager.h"
 #include "../../RuntimeWorld.h"
 #include "../BindingContext.h"
@@ -313,7 +314,24 @@ JSValue HandleWorld(BindingContext &context, const std::string &op, int argc, JS
         return JS_NewBool(c, scene && scene->OperationInProgress());
     }
 
-    if (op == "saveExclude" || op == "saveRequest" || op == "saveList" || op == "saveStatus" ||
+    if (op == "permissionStatus" || op == "permissionRequest" ||
+        op == "gpsStart" || op == "gpsRead" || op == "gpsStop") {
+        std::string key;
+        if (op == "permissionStatus" || op == "permissionRequest") {
+            static const std::set<std::string> names{"location", "camera", "microphone", "notifications", "internet", "vibrate"};
+            if (!JS_IsString(arg(1)) || !names.count(key = String(c, arg(1))))
+                return JS_ThrowTypeError(c, "expected location, camera, microphone, notifications, internet or vibrate");
+        }
+        std::string result;
+#ifdef __ANDROID__
+        result = AndroidAccess(op, key);
+#endif
+        if (result.empty())
+            result = R"({"state":"unavailable","precision":"none"})";
+        return ParseBindingJson(c, result.data(), result.size(), "Android capability");
+    }
+    if (op == "saveMode" || op == "saveProgressVersion" ||
+        op == "saveExclude" || op == "saveRequest" || op == "saveList" || op == "saveStatus" ||
         op == "saveCancel" || op == "saveReference" || op == "saveResolve") {
         if (op == "saveExclude") {
             EntityId id = 0;
@@ -334,7 +352,15 @@ JSValue HandleWorld(BindingContext &context, const std::string &op, int argc, JS
         }
         auto scenes = world.SceneControl();
         auto *resources = world.Resources();
-        if (!scenes || !resources || !resources->Jobs())
+        if (!scenes)
+            return JS_ThrowTypeError(c, "save project service unavailable");
+        // Inspecting policy must not allocate slots or fingerprint a world.
+        const auto &settings = scenes->ProjectConfig().Settings();
+        if (op == "saveMode")
+            return JS_NewString(c, settings.saveMode.c_str());
+        if (op == "saveProgressVersion")
+            return JS_NewUint32(c, settings.progressVersion);
+        if (!resources || !resources->Jobs())
             return JS_ThrowTypeError(c, "save project service unavailable");
         auto *service = scenes->Saves(*resources);
         if (op == "saveReference" || op == "saveResolve") {
@@ -369,7 +395,7 @@ JSValue HandleWorld(BindingContext &context, const std::string &op, int argc, JS
             return id ? JS_NewString(c, std::to_string(id).c_str()) : JS_NULL;
         }
         if (op == "saveRequest") {
-            std::string error, json = "{}", name;
+            std::string error, json = "{}", name, progress;
             bool migrate = false;
             auto options = arg(3);
             if (JS_IsObject(options)) {
@@ -390,9 +416,15 @@ JSValue HandleWorld(BindingContext &context, const std::string &op, int argc, JS
                 }
                 migrate = JS_ToBool(c, value) > 0;
                 JS_FreeValue(c, value);
+                value = JS_GetPropertyStr(c, options, "progress");
+                if (!JS_IsUndefined(value) && !s->Json(value, progress, error)) {
+                    JS_FreeValue(c, value);
+                    return JS_ThrowTypeError(c, "%s", error.c_str());
+                }
+                JS_FreeValue(c, value);
             }
             auto request =
-                service->Request(String(c, arg(1)), String(c, arg(2)), name, json, error, migrate);
+                service->Request(String(c, arg(1)), String(c, arg(2)), name, json, error, migrate, progress);
             return request ? JS_NewFloat64(c, double(request))
                            : JS_ThrowTypeError(c, "%s", error.c_str());
         }
@@ -457,6 +489,11 @@ JSValue HandleWorld(BindingContext &context, const std::string &op, int argc, JS
             JS_SetPropertyStr(c, o, item.first, JS_NewFloat64(c, item.second));
         JS_SetPropertyStr(c, o, "migrated", JS_NewBool(c, status->migrated));
         JS_SetPropertyStr(c, o, "recovered", JS_NewBool(c, status->recovered));
+        if (!status->progress.empty()) {
+            JS_SetPropertyStr(c, o, "progressVersion", JS_NewUint32(c, status->progressVersion));
+            JS_SetPropertyStr(c, o, "progress", ParseBindingJson(c, status->progress.data(),
+                                                                status->progress.size(), "saved progress"));
+        }
         return o;
     }
 
@@ -902,6 +939,13 @@ void RegisterWorldBindings(BindingRegistry &registry) {
                   "worldLocal",
                   "worldOriginRequest",
                   "lifecycleBusy",
+                  "permissionStatus",
+                  "permissionRequest",
+                  "gpsStart",
+                  "gpsRead",
+                  "gpsStop",
+                  "saveMode",
+                  "saveProgressVersion",
                   "saveExclude",
                   "saveRequest",
                   "saveList",

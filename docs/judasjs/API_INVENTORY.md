@@ -384,6 +384,10 @@ Native dispatcher operations are implementation details, not additional JS APIs.
 | `engine` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](engine.md) |
 | `engine.buildInfo` | `engineBuildInfo` | [declaration](../judas.d.ts) | [reference](engine.md) |
 | `entity` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](entities.md) |
+| `gps` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](input.md) |
+| `gps.read` | `gpsRead` | [declaration](../judas.d.ts) | [reference](input.md) |
+| `gps.start` | `gpsStart` | [declaration](../judas.d.ts) | [reference](input.md) |
+| `gps.stop` | `gpsStop` | [declaration](../judas.d.ts) | [reference](input.md) |
 | `input` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](input.md) |
 | `input.axis` | `axis` | [declaration](../judas.d.ts) | [reference](input.md) |
 | `input.canRumble` | `inputCanRumble` | [declaration](../judas.d.ts) | [reference](input.md) |
@@ -440,6 +444,9 @@ Native dispatcher operations are implementation details, not additional JS APIs.
 | `network.setInterest` | `networkInterest` | [declaration](../judas.d.ts) | [reference](network.md) |
 | `network.stats` | `networkInfo` | [declaration](../judas.d.ts) | [reference](network.md) |
 | `network.status` | `networkInfo` | [declaration](../judas.d.ts) | [reference](network.md) |
+| `permissions` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](input.md) |
+| `permissions.request` | `permissionRequest` | [declaration](../judas.d.ts) | [reference](input.md) |
+| `permissions.status` | `permissionStatus` | [declaration](../judas.d.ts) | [reference](input.md) |
 | `physics` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](physics.md) |
 | `physics.boxCast` | `cast` | [declaration](../judas.d.ts) | [reference](physics.md) |
 | `physics.capsuleCast` | `cast` | [declaration](../judas.d.ts) | [reference](physics.md) |
@@ -471,6 +478,8 @@ Native dispatcher operations are implementation details, not additional JS APIs.
 | `saves.exists` | `saveList` | [declaration](../judas.d.ts) | [reference](saves.md) |
 | `saves.list` | `saveList` | [declaration](../judas.d.ts) | [reference](saves.md) |
 | `saves.load` | `saveRequest` | [declaration](../judas.d.ts) | [reference](saves.md) |
+| `saves.mode` | `saveMode` | [declaration](../judas.d.ts) | [reference](saves.md) |
+| `saves.progressVersion` | `saveProgressVersion` | [declaration](../judas.d.ts) | [reference](saves.md) |
 | `saves.reference` | `saveReference` | [declaration](../judas.d.ts) | [reference](saves.md) |
 | `saves.refresh` | `saveRequest` | [declaration](../judas.d.ts) | [reference](saves.md) |
 | `saves.resolve` | `saveResolve` | [declaration](../judas.d.ts) | [reference](saves.md) |

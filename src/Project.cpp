@@ -1,4 +1,5 @@
 #include <iomanip>
+#include <charconv>
 #include <set>
 #include "Project.h"
 #include "BuildIdentity.h"
@@ -81,6 +82,13 @@ std::string Project::SerializeToString(const ProjectSettings& s) {
     out += "saves-dir " + Quote(s.savesDir) + "\n";
     if(!s.saveEvolution.empty())out += "save-evolution " + Quote(s.saveEvolution) + "\n";
     if(!s.saveIdentity.empty())out += "save-identity " + Quote(s.saveIdentity) + "\n";
+    if(s.saveMode!="world")out+="save-mode "+Quote(s.saveMode)+"\n";
+    if(s.progressVersion!=1)out+="progress-version "+Quote(std::to_string(s.progressVersion))+"\n";
+    if(s.androidPermissions!=std::vector<std::string>{"internet","vibrate"}){
+        std::string permissions;
+        for(const auto& id:s.androidPermissions)permissions+=(permissions.empty()?"":" ")+id;
+        out+="android-permissions "+Quote(permissions)+"\n";
+    }
     out += "input-map " + Quote(s.input.Serialize()) + "\n";
     if (!s.classification.IsDefault()) out += "classification " + Quote(s.classification.Serialize()) + "\n";
     out += "navigation " + Quote(s.navigation.Serialize()) + "\n";
@@ -174,6 +182,28 @@ bool Project::ParseFromString(const std::string& text, ProjectSettings& outSetti
         else if (key == "scenes-dir") s.scenesDir = value;
         else if (key == "saves-dir") s.savesDir = value;
         else if(key=="save-evolution"){if(!ValidateSaveEvolution(value,outError))return false;s.saveEvolution=value;}
+        else if(key=="save-mode"){
+            if(value!="off"&&value!="progress"&&value!="world"){outError="save-mode requires off, progress or world";return false;}
+            s.saveMode=value;
+        }
+        else if(key=="progress-version"){
+            const auto end=value.data()+value.size();
+            const auto result=std::from_chars(value.data(),end,s.progressVersion);
+            if(result.ec!=std::errc{}||result.ptr!=end||s.progressVersion<1||s.progressVersion>65535){
+                outError="progress-version requires 1..65535";return false;
+            }
+        }
+        else if(key=="android-permissions"){
+            static const std::set<std::string> supported{"internet","vibrate","location","preciseLocation","camera","microphone","notifications"};
+            std::set<std::string> seen;
+            s.androidPermissions.clear();
+            std::istringstream names(value);
+            for(std::string id;names>>id;){
+                if(!supported.count(id)||!seen.insert(id).second){outError="unknown or duplicate Android permission: "+id;return false;}
+                s.androidPermissions.push_back(id);
+            }
+            if(seen.count("location")&&seen.count("preciseLocation")){outError="choose one Android location precision";return false;}
+        }
         else if(key=="save-identity"){if(value.size()!=64||value.find_first_not_of("0123456789abcdef")!=std::string::npos){outError="invalid save identity";return false;}s.saveIdentity=value;}
 
         else if (key == "world-manifest") { s.worldManifest=value; }
@@ -266,6 +296,7 @@ bool Project::CreateNew(const std::string& rootDir, const std::string& name, Pro
     }
     Project project;
     project.m_settings = ProjectSettings{};
+    project.m_settings.androidPermissions.clear();
     // Authored identity survives renames/exports; unrelated same-name projects
     // must not share player slots. Existing projects retain their legacy identity.
     project.m_settings.saveIdentity = MintAssetId() + MintAssetId();

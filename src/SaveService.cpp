@@ -21,6 +21,26 @@ namespace {
 using Clock=std::chrono::steady_clock;
 double ms(Clock::time_point t){return std::chrono::duration<double,std::milli>(Clock::now()-t).count();}
 std::atomic<uint64_t> nextRequest{1};
+constexpr const char* progressFormat="Judas.Progress.1";
+std::string ProgressIdentity(unsigned version){
+ return SceneFingerprintSha256(std::string(progressFormat)+":"+std::to_string(version));
+}
+bool ProgressObject(const std::string& bytes,std::string& error){
+ const auto first=bytes.find_first_not_of(" \t\r\n");
+ if(first==std::string::npos||bytes[first]!='{'){
+  error="progress saves require a JSON object in options.progress";return false;
+ }
+ return ScriptSystem::ValidateJson(bytes,error);
+}
+template<class Header>
+std::string CheckProgress(const Header& saved,unsigned version,const std::string& mods,bool migrate){
+ if(saved.compatibility!=progressFormat||!saved.contentVersion||saved.contentVersion>65535||
+    saved.content!=ProgressIdentity(saved.contentVersion))return "unsupported progress format";
+ if(saved.modContext!=mods)return "progress requires the original mod set";
+ if(saved.contentVersion>version)return "progress was written by a newer schema";
+ if(saved.contentVersion<version&&!migrate)return "older progress schema; load with migrate:true and upgrade the returned values";
+ return {};
+}
 std::string ModSaveContext(const Project& p){if(!p.ModSession())return {};const auto& r=p.ModSession()->snapshot.resolution;auto active=nlohmann::json::array();for(auto& selected:r.ordered){auto& m=selected.package->manifest;active.push_back({{"id",m.id},{"version",m.version},{"sha256",selected.package->hash}});}return nlohmann::json({{"format",1},{"signature",r.signature},{"contractSha256",SceneFingerprintSha256(p.Settings().modContract)},{"active",active}}).dump();}
 
 }
@@ -28,6 +48,7 @@ bool ComputeSaveContentFingerprint(const Project& project,const AssetDatabase& a
  const std::vector<std::string>& scenes,std::string& result,std::string& error,const JobContext* cancel){
  try{
   auto settings=project.Settings();settings.visualBudgetMiB=0;settings.modContract.clear();settings.saveIdentity.clear();settings.saveEvolution.clear();settings.exportAssetPolicy="all";settings.runtimeAssets.clear();settings.startupUIAssets.clear();
+  settings.androidPermissions={"internet","vibrate"};settings.saveMode="world";settings.progressVersion=1;
   std::string bytes="Judas.SaveContent.1:"+Project::SerializeToString(settings),digest;
   for(const auto& scene:scenes){if(cancel&&cancel->CancelRequested())return false;if(!SceneFingerprintSha256File(project.Resolve(scene),digest,error))return false;bytes+=scene+":"+digest;}
   if(project.ModSession())bytes+="Judas.ModContext.1:"+project.ModSession()->snapshot.resolution.signature;
@@ -57,7 +78,14 @@ bool ComputeSaveContentFingerprint(const Project& project,const AssetDatabase& a
 struct SaveService::Product {GameSnapshot snapshot;std::vector<SaveSlotInfo> slots;std::string error,digest;bool recovered=false,migrated=false;std::string migrationReport;double migrationMs=0,elapsed=0,queueMs=0;size_t bytes=0;};
 SaveService::SaveService(SceneSession& session,ResourceManager& resources,bool editor):m_session(session),m_resources(resources){
  auto project=session.m_project;auto settings=project.Settings();m_identity=settings.saveIdentity.empty()?SceneFingerprintSha256(settings.name+"\n"+std::filesystem::path(project.ProjectFile()).filename().string()):settings.saveIdentity;
+ m_mode=settings.saveMode;m_progressVersion=settings.progressVersion;
+ if(m_mode=="off")return;
  GamePackage package{"",m_identity};std::string root;if(!PackageSaveDirectory(package,root,m_identityError))return;
+ if(m_mode=="progress"){
+  m_root=root+(editor?"/EditorProgressSlots":"/ProgressSlots");
+  m_content=ProgressIdentity(m_progressVersion);
+  return;
+ }
  m_root=root+(editor?"/EditorSlots":"/Slots");
  RefreshContent();
 }
@@ -71,7 +99,12 @@ void SaveService::RefreshContent(){
  },JobPriority::Normal,"save project identity");
 }
 SaveService::~SaveService(){if(auto* jobs=m_resources.Jobs()){jobs->Cancel(m_job);jobs->Cancel(m_identityJob);jobs->Forget(m_job);jobs->Forget(m_identityJob);}}
-uint64_t SaveService::Request(const std::string& operation,const std::string& slot,const std::string& name,const std::string& metadata,std::string& error,bool migrate){
+uint64_t SaveService::Request(const std::string& operation,const std::string& slot,const std::string& name,const std::string& metadata,std::string& error,bool migrate,const std::string& progress){
+ if(m_mode=="off"){error="game saves are disabled in Project Settings";return 0;}
+ if(!progress.empty()&&(m_mode!="progress"||operation!="save")){
+  error="options.progress requires Save mode Progress only and a save operation";return 0;
+ }
+ if(m_mode=="progress"&&operation=="save"&&!ProgressObject(progress,error))return 0;
  if(m_session.networkActive&&(operation=="save"||operation=="load")){error="Close the network session before saving or loading";return 0;}
  if(operation=="save"&&m_protectedSlots.count(slot)){error="migrated source slot is protected; save upgraded progress to a new slot";return 0;}
  if(Busy()||m_session.Pending()||!m_session.Accepting()){error="save/scene service busy";return 0;}
@@ -79,7 +112,8 @@ uint64_t SaveService::Request(const std::string& operation,const std::string& sl
  if(operation!="list"&&!SaveStorage::ValidSlot(slot)){error="invalid slot ID";return 0;}
  if(name.size()>1024||!ScriptSystem::ValidateJson(metadata,error)){if(error.empty())error="invalid slot display name/metadata";return 0;}
  if(!m_identityError.empty()){error=m_identityError;return 0;}
- if(!m_identityJob.IsValid())RefreshContent();
+ if(m_mode=="world"&&!m_identityJob.IsValid())RefreshContent();
+ m_progress=progress;
  auto id=nextRequest.fetch_add(1);m_restoreStart=Clock::now();m_active=id;m_name=name;m_metadata=metadata;m_allowMigration=migrate;SaveRequestStatus request;request.id=id;request.operation=operation;request.slot=slot;request.requestedAt=Clock::now();request.waitingFor=m_content.empty()?"identity":"boundary";m_requests[id]=std::move(request);while(m_requests.size()>32)m_requests.erase(m_requests.begin());return id;
 }
 bool SaveService::Cancel(uint64_t id){if(id!=m_active||!id)return false;auto& s=m_requests.at(id);if(s.state!="queued"&&s.state!="preparing")return false;m_staged.reset();m_stagedSession.reset();s.state="cancelled";s.elapsedMs=ms(s.requestedAt);s.waitingFor.clear();m_active=0;return true;}
@@ -93,26 +127,48 @@ void SaveService::Advance(std::unique_ptr<RuntimeWorld>& world,InteractivePlay& 
   s.queuedMs=s.elapsedMs;s.waitingFor="identity";
   if(!m_identityError.empty()){error=m_identityError;Finish(error);return;}if(m_content.empty())return;
   GameSnapshot snapshot;auto start=Clock::now();
+  const bool progress=m_mode=="progress";
+  const unsigned version=m_progressVersion;
   if(s.operation=="save"){
-   if(m_session.m_streaming&&!m_session.m_streaming->SaveReady()){s.waitingFor="streaming";return;}
-   if(!WorldPersistence::Prepare(*world,error)){s.waitingFor="resources";if(error=="loading"&&ms(m_restoreStart)<=30000){error.clear();return;}if(error=="loading")error="required save participants failed to prepare within 30 seconds";Finish(error);return;}
-   SaveEvolutionIdentity evolution;if(!SaveEvolutionCurrent(m_session.m_project.Settings().saveEvolution,evolution,error)){Finish(error);return;}snapshot.compatibility=evolution.compatibility;snapshot.contentVersion=evolution.version;
-   snapshot.diagnosticBuild=GetBuildIdentity().buildId;snapshot.modContext=ModSaveContext(m_session.m_project);snapshot.project=m_identity;snapshot.scene=m_session.Current();snapshot.content=m_content;snapshot.displayName=m_name;snapshot.metadata=m_metadata;snapshot.timestamp=uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
-   if(!WorldPersistence::Capture(*world,snapshot.participants,error)){Finish(error);return;}
-   try{SaveArchive a;auto values=m_session.m_values;auto locale=m_session.Localization(&m_resources).Locale();a(values,locale);snapshot.participants["session"]={1,std::move(a.bytes)};
-    SaveArchive stream;unsigned streamVersion=1;bool composed=m_session.ComposedProject();stream(composed);if(composed){std::string e;auto* coordinator=m_session.Streaming(*world,e);if(!coordinator)throw std::runtime_error(e);streamVersion=coordinator->ArchiveVersion();coordinator->Persist(stream,streamVersion);}snapshot.participants["streaming"]={streamVersion,std::move(stream.bytes)};
-   }catch(const std::exception& e){error=e.what();Finish(error);return;}
+   snapshot.diagnosticBuild=GetBuildIdentity().buildId;
+   snapshot.project=m_identity;snapshot.scene=m_session.Current();snapshot.content=m_content;
+   snapshot.displayName=m_name;snapshot.metadata=m_metadata;
+   snapshot.timestamp=uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+   if(progress){
+    snapshot.compatibility=progressFormat;
+    snapshot.contentVersion=version;
+    snapshot.participants["progress"]={1,std::move(m_progress)};
+   }else{
+    if(m_session.m_streaming&&!m_session.m_streaming->SaveReady()){s.waitingFor="streaming";return;}
+    if(!WorldPersistence::Prepare(*world,error)){s.waitingFor="resources";if(error=="loading"&&ms(m_restoreStart)<=30000){error.clear();return;}if(error=="loading")error="required save participants failed to prepare within 30 seconds";Finish(error);return;}
+    SaveEvolutionIdentity evolution;if(!SaveEvolutionCurrent(m_session.m_project.Settings().saveEvolution,evolution,error)){Finish(error);return;}snapshot.compatibility=evolution.compatibility;snapshot.contentVersion=evolution.version;
+    if(!WorldPersistence::Capture(*world,snapshot.participants,error)){Finish(error);return;}
+    try{SaveArchive a;auto values=m_session.m_values;auto locale=m_session.Localization(&m_resources).Locale();a(values,locale);snapshot.participants["session"]={1,std::move(a.bytes)};
+     SaveArchive stream;unsigned streamVersion=1;bool composed=m_session.ComposedProject();stream(composed);if(composed){std::string e;auto* coordinator=m_session.Streaming(*world,e);if(!coordinator)throw std::runtime_error(e);streamVersion=coordinator->ArchiveVersion();coordinator->Persist(stream,streamVersion);}snapshot.participants["streaming"]={streamVersion,std::move(stream.bytes)};
+    }catch(const std::exception& e){error=e.what();Finish(error);return;}
+   }
    s.captureMs=ms(start);
   }
   size_t snapshotBytes=0;for(const auto& [_,chunk]:snapshot.participants)snapshotBytes+=chunk.data.size()+128;if(snapshotBytes>8*1024*1024){error="snapshot exceeds 8 MiB payload limit";Finish(error);return;}JUDAS_PROFILE_COUNTER("Save snapshot bytes",double(snapshotBytes),ProfileCounterMode::Latest);
   auto product=m_product=std::make_shared<Product>();product->snapshot=std::move(snapshot);auto root=m_root,id=s.slot,operation=s.operation,identity=m_identity,content=m_content;auto policy=m_session.m_project.Settings().saveEvolution,mods=ModSaveContext(m_session.m_project);const bool allowMigration=m_allowMigration;
+  if(operation=="save")product->snapshot.modContext=mods;
   s.state=operation=="load"?"reading":operation=="save"?"writing":"working";s.waitingFor="worker";const auto submitted=Clock::now();
-  m_job=jobs->Submit([product,root,id,operation,identity,content,policy,mods,allowMigration,submitted](JobContext&){auto start=Clock::now();product->queueMs=ms(submitted);SaveStorage storage(root);bool ok=true;
-   if(operation=="save"){ok=storage.Write(id,product->snapshot,product->error,false,&product->bytes);}
+  m_job=jobs->Submit([product,root,id,operation,identity,content,policy,mods,allowMigration,submitted,progress,version](JobContext&){auto start=Clock::now();product->queueMs=ms(submitted);SaveStorage storage(root);bool ok=true;
+   if(operation=="save"){ok=storage.Write(id,product->snapshot,product->error,false,&product->bytes,progress);}
    else if(operation=="load"){
     ok=storage.Read(id,product->snapshot,product->recovered,product->error);
     if(ok){product->bytes=EncodeGameSnapshot(product->snapshot).size();
      if(product->snapshot.project!=identity){ok=false;product->error="save belongs to a different project identity";}
+     else if(progress){
+      const auto& saved=product->snapshot;
+      product->error=CheckProgress(saved,version,mods,allowMigration);
+      const auto it=saved.participants.find("progress");
+      if(product->error.empty()&&(saved.gameVersion!=1||saved.participants.size()!=1||
+         it==saved.participants.end()||it->second.version!=1))
+       product->error="unsupported progress payload";
+      ok=product->error.empty()&&ProgressObject(it->second.data,product->error);
+      if(ok)product->migrationReport=saved.contentVersion==version?"exact":"older progress returned for script migration";
+     }
      else{auto begin=Clock::now();GameSnapshot evolved;ok=EvolveSave(policy,content,mods,product->snapshot,allowMigration,evolved,product->migrationReport,product->error);product->migrationMs=ms(begin);product->migrated=ok&&product->migrationReport!="exact";if(ok)product->snapshot=std::move(evolved);}
     }
    }
@@ -126,18 +182,25 @@ void SaveService::Advance(std::unique_ptr<RuntimeWorld>& world,InteractivePlay& 
   auto jobError=jobs->ErrorOf(m_job);jobs->Forget(m_job);m_job={};if(m_product->error.empty())m_product->error=jobError;
   s.migrated=m_product->migrated;s.migrationMs=m_product->migrationMs;s.migrationReport=m_product->migrationReport;
   s.workerQueueMs=m_product->queueMs;s.workerMs=m_product->elapsed;s.bytes=m_product->bytes;s.recovered=m_product->recovered;m_slots=m_product->slots;
-  SaveEvolutionIdentity identity;std::string identityError;SaveEvolutionCurrent(m_session.m_project.Settings().saveEvolution,identity,identityError);
+  SaveEvolutionIdentity identity;std::string identityError;
+  if(m_mode=="world")SaveEvolutionCurrent(m_session.m_project.Settings().saveEvolution,identity,identityError);
   const auto currentMods=ModSaveContext(m_session.m_project);
   for(auto& slot:m_slots)if(slot.status!="corrupt"&&slot.content.size()==64){
    GameSnapshot saved;saved.content=slot.content;saved.compatibility=slot.compatibility;
    saved.contentVersion=slot.contentVersion;saved.modContext=slot.modContext;
-   auto diagnosis=DescribeSaveCompatibility(saved,m_content,identity,currentMods);
+   auto diagnosis=m_mode=="progress"?CheckProgress(saved,m_progressVersion,currentMods,false):
+                                    DescribeSaveCompatibility(saved,m_content,identity,currentMods);
    if(!diagnosis.empty()){slot.status="incompatible";slot.error=std::move(diagnosis);}
   }
 
   if(!m_product->error.empty()){error=m_product->error;Finish(error);return;}
   if(s.operation!="load"){Finish("");return;}
   auto& saved=m_product->snapshot;
+  if(m_mode=="progress"){
+   s.progressVersion=saved.contentVersion;
+   s.progress=std::move(saved.participants.at("progress").data);
+   Finish("");return;
+  }
   if(std::find(m_session.Scenes().begin(),m_session.Scenes().end(),saved.scene)==m_session.Scenes().end()){error="saved/migrated scene is not registered";Finish(error);return;}
   if(saved.gameVersion!=1||(saved.participants.size()<11||saved.participants.size()>kMaxSaveParticipants)){error="unsupported save game/participant schema";Finish(error);return;}
   Scene scene;if(!WorldPersistence::SceneFrom(saved.participants,scene,error)){Finish(error);return;}

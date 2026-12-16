@@ -1,4 +1,10 @@
 #include "SaveEvolution.h"
+#include "AssetDatabase.h"
+#include "InteractivePlay.h"
+#include "ResourceManager.h"
+#include "RuntimeWorld.h"
+#include "SaveService.h"
+#include "SceneSession.h"
 #include "Scene.h"
 #include "SceneSerialization.h"
 #include "NamedAuthoring.h"
@@ -9,8 +15,86 @@
 #include <filesystem>
 #include <fstream>
 #include <chrono>
+#include <thread>
+#include <cstdlib>
 using J=nlohmann::json;
 namespace {int checks=0,failures=0;void check(bool b,const char* s){++checks;failures+=!b;std::printf("%s %s\n",b?"PASS":"FAIL",s);}std::string h(char c){return std::string(64,c);}}
+#if defined(__linux__) && !defined(__ANDROID__)
+static void CheckProgressModes(const std::filesystem::path& scratch){
+ namespace fs=std::filesystem;
+ const auto home=fs::absolute(scratch/"profiles");
+ if(setenv("XDG_DATA_HOME",home.c_str(),1)!=0)throw std::runtime_error("cannot isolate profiles");
+ JobSystem jobs(1);
+ AssetDatabase assets;
+ ResourceManager resources(nullptr,&assets,&jobs);
+ Project project;
+ std::string error;
+ if(!Project::CreateNew((home/"sample").string(),"Profile",project,error)){
+  auto path=home/"sample/Profile.judasproj";
+  if(!project.Load(path.string(),error))throw std::runtime_error(error);
+ }
+ project.Settings().saveMode="off";
+ const auto scene=project.Resolve("Scenes/first.judas");
+ SceneSession off(project,scene);
+ auto& disabled=*off.Saves(resources);
+ for(auto op:{"list","load","save","delete"})
+  check(!disabled.Request(op,"demo","","{}",error)&&error.find("disabled")!=std::string::npos,
+        "disabled saves refuse every storage operation");
+ check(disabled.Root().empty()&&!disabled.Busy(),"disabled saves avoid slot and worker setup");
+
+ // No runtime world exists here. Any reliance on world capture or installation is a failure.
+ project.Settings().saveMode="progress";
+ std::unique_ptr<RuntimeWorld> absent;
+ InteractivePlay play;
+ auto run=[&](SaveService& service,const char* op,const char* slot,const std::string& payload="",bool migrate=false){
+  error.clear();
+  auto token=service.Request(op,slot,"demo","{}",error,migrate,payload);
+  if(!token)throw std::runtime_error(error);
+  auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+  while(service.Busy()){
+   if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("progress operation timeout");
+   service.Advance(absent,play,error);
+   std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  return *service.Status(token);
+ };
+ SceneSession first(project,scene);
+ auto& old=*first.Saves(resources);
+ for(auto payload:{"","42","[]","{bad","null"})
+  check(!old.Request("save","demo","","{}",error,false,payload),"missing or invalid progress rejected");
+ const std::string data=R"({"cash":25,"unlocks":["wash"]})";
+ check(!old.Request("load","demo","","{}",error,false,data),"load cannot smuggle a progress write");
+ auto oversized=std::string("{\"text\":\"")+std::string(65536,'x')+"\"}";
+ check(!old.Request("save","demo","","{}",error,false,oversized),"oversized progress rejected");
+ // Use a new slot on each run so a previous regression failure cannot hide behind stale state.
+ const auto key=std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+ const auto fresh=key+"next";
+ check(run(old,"save",key.c_str(),data).state=="completed","progress writes without a world");
+ SaveStorage storage(old.Root());GameSnapshot stored;bool recovered=false;
+ check(storage.Read(key,stored,recovered,error)&&stored.participants.size()==1&&
+       stored.participants.at("progress").data==data,"profile contains only the opted-in data");
+ SceneSession edited(project,project.Resolve("Scenes/replacement.judas"));
+ auto& same=*edited.Saves(resources);
+ auto loaded=run(same,"load",key.c_str());
+ check(loaded.state=="completed"&&loaded.progress==data&&loaded.progressVersion==1&&
+       edited.Current()=="Scenes/replacement.judas"&&!absent,"new scene retains its own state on progress read");
+ project.Settings().progressVersion=2;
+ SceneSession next(project,scene);
+ auto& newer=*next.Saves(resources);
+ check(run(newer,"load",key.c_str()).state=="failed","older schema needs explicit migration");
+ loaded=run(newer,"load",key.c_str(),"",true);
+ check(loaded.state=="completed"&&loaded.progress==data&&loaded.progressVersion==1&&!loaded.migrated,
+       "migration returns original schema and leaves conversion to gameplay");
+ check(run(newer,"save",key.c_str(),data).state=="failed","upgrade cannot overwrite source");
+ check(run(newer,"save",fresh.c_str(),R"({"credits":25})").state=="completed","save new schema separately");
+ check(run(old,"load",fresh.c_str(),"",true).state=="failed","future progress cannot be forced into an old reader");
+ check(run(old,"save",fresh.c_str(),data).state=="failed","old writer cannot downgrade a future slot");
+ SceneSession editor(project,scene);editor.EnableEditorPlay();
+ check(editor.Saves(resources)->Root()!=newer.Root(),"Editor progress isolated from player progress");
+ check(run(newer,"delete",fresh.c_str()).state=="completed"&&run(old,"delete",key.c_str()).state=="completed",
+       "explicit progress deletion");
+}
+#endif
 int main(int argc,char** argv){if(argc!=2)return 2;std::string error,report;GameSnapshot old;old.project=h('1');old.scene="Scenes/old.judas";old.content=h('a');old.metadata="{}";
  auto exact=DescribeSaveCompatibility(old,old.content,{},"");
  check(exact.empty(),"matching identities have no mismatch diagnosis");
@@ -56,5 +140,8 @@ int main(int argc,char** argv){if(argc!=2)return 2;std::string error,report;Game
  check(output.participants.at("entities").version==2&&output.participants.at("entities").data.find("opaque native entity tail")!=std::string::npos,"migration preserves v2 native physical tail and version exactly");
  auto futureEntities=old;futureEntities.participants["entities"].version=99;
  check(!EvolveSave(p.dump(),h('b'),"",futureEntities,true,output,report,error),"unknown entity participant version still fails closed");
+#if defined(__linux__) && !defined(__ANDROID__)
+ CheckProgressModes(argv[1]);
+#endif
  std::printf("Migration ms=%.6f bytes=%zu checks=%d failures=%d\n",elapsed,original.size(),checks,failures);return failures?1:0;
 }

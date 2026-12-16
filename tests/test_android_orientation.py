@@ -11,12 +11,46 @@ import unittest
 import xml.etree.ElementTree as ET
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from build_android import parse_args, android_manifest
+from build_android import parse_args, android_manifest, package_permissions, check_apk_permissions
 ANDROID = '{http://schemas.android.com/apk/res/android}'
 
 class AndroidOrientationTests(unittest.TestCase):
+    def test_signed_permissions(self):
+        base = 'package: org.projectjudas.test\n'
+        coarse = "uses-permission: name='android.permission.ACCESS_COARSE_LOCATION'\n"
+        fine = "uses-permission: name='android.permission.ACCESS_FINE_LOCATION'\n"
+        self.assertEqual(check_apk_permissions(base, []), [])
+        self.assertEqual(check_apk_permissions(base + fine + coarse, ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION']),
+                         ['android.permission.ACCESS_COARSE_LOCATION', 'android.permission.ACCESS_FINE_LOCATION'])
+        for dump in (base, base + fine, base + coarse * 2, base + coarse + fine,
+                     base + coarse + fine.replace('uses-permission:', 'uses-permission-sdk-23:')):
+            with self.assertRaisesRegex(ValueError, 'Final APK permissions'):
+                check_apk_permissions(dump, ['ACCESS_COARSE_LOCATION'])
+
     def args(self, *extra):
         return parse_args(['hinge.judasproj', '--output', '/tmp/hinge-orientation.apk', *extra])[0]
+
+    def test_staged_permissions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'game.judasproj'
+            def manifest(lines):
+                path.write_text('JudasProject 1\nname "game"\n' + lines, encoding='utf-8')
+                root = ET.fromstring(android_manifest(self.args(), '2.3', package_permissions(path)))
+                for feature in root.findall('uses-feature'):
+                    if feature.get(ANDROID + 'name'):
+                        self.assertEqual(feature.get(ANDROID + 'required'), 'false')
+                return [node.get(ANDROID + 'name').removeprefix('android.permission.')
+                        for node in root.findall('uses-permission')]
+            self.assertEqual(manifest(''), ['INTERNET', 'VIBRATE'])
+            self.assertEqual(manifest('android-permissions ""'), [])
+            self.assertEqual(manifest('android-permissions "location"'), ['ACCESS_COARSE_LOCATION'])
+            self.assertEqual(manifest('android-permissions "preciseLocation camera microphone notifications"'),
+                             ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'CAMERA',
+                              'RECORD_AUDIO', 'POST_NOTIFICATIONS'])
+            for line in ['"location preciseLocation"', '"camera camera"', '"ACCESS_BACKGROUND_LOCATION"',
+                         '"location"\nandroid-permissions ""', '"camera"/>']:
+                with self.subTest(line=line), self.assertRaises(ValueError):
+                    manifest('android-permissions ' + line)
 
     def test_default_keeps_rotation(self):
         a = self.args()

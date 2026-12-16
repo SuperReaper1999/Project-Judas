@@ -375,10 +375,14 @@
         "queuedMs",
         "identityMs",
         "workerQueueMs",
-        "elapsedMs"
+        "elapsedMs",
+        "progress",
+        "progressVersion"
       ],
       "nativeFile": "src/scripting/modules/World.cpp",
       "needles": [
+        "JS_SetPropertyStr(c,o,\"progress\",",
+        "JS_SetPropertyStr(c,o,\"progressVersion\",",
         "JS_SetPropertyStr(c,o,\"migrated\",JS_NewBool(c,status->migrated))",
         "{\"migrationMs\",status->migrationMs}",
         "{\"migrationReport\",&status->migrationReport}",
@@ -1640,6 +1644,21 @@
       "maximum": 1
     },
     {
+      "symbol": "gps.read",
+      "minimum": 0,
+      "maximum": 0
+    },
+    {
+      "symbol": "gps.start",
+      "minimum": 0,
+      "maximum": 0
+    },
+    {
+      "symbol": "gps.stop",
+      "minimum": 0,
+      "maximum": 0
+    },
+    {
       "symbol": "input.axis",
       "minimum": 1,
       "maximum": 1
@@ -1783,6 +1802,16 @@
       "symbol": "network.setInterest",
       "minimum": 2,
       "maximum": 2
+    },
+    {
+      "symbol": "permissions.request",
+      "minimum": 1,
+      "maximum": 1
+    },
+    {
+      "symbol": "permissions.status",
+      "minimum": 1,
+      "maximum": 1
     },
     {
       "symbol": "physics.boxCast",
@@ -6224,6 +6253,48 @@
       "reference": "docs/judasjs/entities.md"
     },
     {
+      "symbol": "gps",
+      "kinds": [
+        "namespace"
+      ],
+      "native": [],
+      "type": "docs/judas.d.ts:gps",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "gps.read",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "gpsRead"
+      ],
+      "type": "docs/judas.d.ts:gps.read",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "gps.start",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "gpsStart"
+      ],
+      "type": "docs/judas.d.ts:gps.start",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "gps.stop",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "gpsStop"
+      ],
+      "type": "docs/judas.d.ts:gps.stop",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
       "symbol": "input",
       "kinds": [
         "namespace"
@@ -6834,6 +6905,37 @@
       "reference": "docs/judasjs/network.md"
     },
     {
+      "symbol": "permissions",
+      "kinds": [
+        "namespace"
+      ],
+      "native": [],
+      "type": "docs/judas.d.ts:permissions",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "permissions.request",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "permissionRequest"
+      ],
+      "type": "docs/judas.d.ts:permissions.request",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "permissions.status",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "permissionStatus"
+      ],
+      "type": "docs/judas.d.ts:permissions.status",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
       "symbol": "physics",
       "kinds": [
         "namespace"
@@ -7164,6 +7266,28 @@
         "saveRequest"
       ],
       "type": "docs/judas.d.ts:saves.load",
+      "reference": "docs/judasjs/saves.md"
+    },
+    {
+      "symbol": "saves.mode",
+      "kinds": [
+        "get"
+      ],
+      "native": [
+        "saveMode"
+      ],
+      "type": "docs/judas.d.ts:saves.mode",
+      "reference": "docs/judasjs/saves.md"
+    },
+    {
+      "symbol": "saves.progressVersion",
+      "kinds": [
+        "get"
+      ],
+      "native": [
+        "saveProgressVersion"
+      ],
+      "type": "docs/judas.d.ts:saves.progressVersion",
       "reference": "docs/judasjs/saves.md"
     },
     {
@@ -8165,6 +8289,9 @@
     "fractureRemove",
     "fractureState",
     "fractureValid",
+    "gpsRead",
+    "gpsStart",
+    "gpsStop",
     "gravitySample",
     "gridWaterChange",
     "gridWaterExists",
@@ -8256,6 +8383,8 @@
     "particleStats",
     "particles",
     "pauseAudio",
+    "permissionRequest",
+    "permissionStatus",
     "physicalMaterialInfo",
     "physicalMaterialSet",
     "planetClear",
@@ -8336,6 +8465,8 @@
     "saveCancel",
     "saveExclude",
     "saveList",
+    "saveMode",
+    "saveProgressVersion",
     "saveReference",
     "saveRequest",
     "saveResolve",

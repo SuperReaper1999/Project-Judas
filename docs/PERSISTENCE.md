@@ -1,7 +1,24 @@
 # Save slots and cold restoration
 
-Judas owns storage, consistent snapshots and reconstruction. Project JavaScript
-chooses when to save and contributes bounded data. A save is not a VM/process dump.
+Choose **Project Settings → World and persistence → Game saves**. The
+[saves API](judasjs/saves.md) shows how to request operations and handle results.
+
+| Mode | Slot contents | When the scene changes |
+|---|---|---|
+| Off | No slot I/O. Existing saves stay on disk. | The game starts normally. |
+| Progress only | A JSON object up to 64 KiB under a stable game identity and progress version. | The script receives the saved fields. The running scene stays intact. |
+| Full world | World, participant and session snapshots. Existing games default to this mode. | Changed content may need a [migration](SAVE_EVOLUTION.md). |
+
+Progress uses a separate `ProgressSlots` directory and the same checksummed
+container, bounded slot count, worker and previous-good recovery as world saves.
+Editor Play uses `EditorProgressSlots`. There is no automatic conversion between
+full worlds and progress. A game changing modes can switch back to access its
+original slots. Keep the game identity stable. A progress version increase
+needs explicit script conversion into a new slot. Checking the destination
+under the write lock protects the old version even across simultaneous writers.
+
+The following participation and reconstruction rules apply to **Full world**.
+Project scripts choose when to save and contribute bounded data.
 
 ## Participation matrix
 

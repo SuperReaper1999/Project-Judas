@@ -260,7 +260,11 @@ class DistributionChecks(unittest.TestCase):
             directory = args.cache / "android-arm64-v8a"; directory.mkdir(parents=True)
             (directory / "judas-build-info-Release.json").write_text(json.dumps(dict(BUILD, source_fingerprint="4" * 64)))
         unit = self.root / "JudasAndroidProject.cpp"; unit.touch()
-        with patch.object(build_android, "prepare_native_scripts", return_value=unit), \
+        def stage(args, cache, package):
+            package.mkdir()
+            (package / "game.judasproj").write_text('JudasProject 1\nandroid-permissions ""\n')
+            return unit
+        with patch.object(build_android, "prepare_native_scripts", side_effect=stage), \
              patch.object(build_android, "parse_args", return_value=(args, parser)), \
              patch.object(build_android, "jdk_tools", return_value=({}, dict(os.environ, JAVA_HOME="/fixture", PATH=os.environ.get("PATH", "")), "fixture")), \
              patch.object(build_android, "probe_identity", return_value=BUILD), \
@@ -274,7 +278,8 @@ class DistributionChecks(unittest.TestCase):
         self.assertEqual(len(commands), 1)
         self.assertNotIn("--build", commands[0])
 
-    def builder(self, change_during_build=False):
+    def builder(self, change_during_build=False, extra_permission=False):
+        project = b'JudasProject 1\nname "Fixture"\nandroid-permissions "location"\n'
         sdk = self.root / 'sdk'; cache = self.root / 'cache'; source = self.root / 'source'
         paths = [f'build-tools/{build_android.BUILD_TOOLS}/{name}' for name in ('aapt2', 'd8', 'apksigner', 'zipalign')]
         paths += ['platforms/android-36/android.jar', f'ndk/{build_android.NDK}/build/cmake/android.toolchain.cmake']
@@ -308,10 +313,16 @@ class DistributionChecks(unittest.TestCase):
                     (Path(command[2]) / 'judas-build-info-Release.json').write_text(json.dumps(dict(BUILD, source_fingerprint='4' * 64)))
             elif command[0] == str(args.exporter.resolve()):
                 self.assertEqual(command[1], '--stage-content')
-                package = Path(command[3]); package.mkdir(parents=True); (package / 'game.judasproj').write_bytes(b'project content')
+                package = Path(command[3]); package.mkdir(parents=True); (package / 'game.judasproj').write_bytes(project)
             elif command[0] == 'node':
-                self.assertEqual(Path(command[2]).read_bytes(), b'project content')
+                self.assertEqual(Path(command[2]).read_bytes(), project)
                 Path(command[3]).write_bytes(b'generated registry')
+            elif Path(command[0]).name == 'aapt2' and command[1:3] == ['dump', 'permissions']:
+                self.assertTrue(Path(command[3]).is_file())
+                text = "package: org.projectjudas.test\nuses-permission: name='android.permission.ACCESS_COARSE_LOCATION'\n"
+                if extra_permission:
+                    text += "uses-permission: name='android.permission.ACCESS_FINE_LOCATION'\n"
+                return subprocess.CompletedProcess(command, 0, stdout=text)
             elif Path(command[0]).name == 'aapt2' and command[1] == 'link':
                 with zipfile.ZipFile(following('-o'), 'w') as archive:
                     for path in following('-A').rglob('*'):
@@ -348,12 +359,18 @@ class DistributionChecks(unittest.TestCase):
         names = [Path(command[0]).name for command in commands]
         self.assertEqual(names[:3], ['exporter', 'node', 'cmake'])
         self.assertEqual(receipt['scripting'], 'native')
+        self.assertEqual(receipt['permissions'], ['android.permission.ACCESS_COARSE_LOCATION'])
         self.assertEqual(set(receipt['linkMapSha256']), {'arm64-v8a'})
         with self.assertRaisesRegex(ValueError, 'script identity'):
             verify_android.verify_apk(output, receipt=dict(receipt, generatedUnitSha256='0' * 64))
         self.assertIn('javac', names); self.assertIn('keytool', names); self.assertIn('apksigner', names)
         # All external tools are simulated; only packaging/ZIP/verification/I/O
         # are real here. This is not a signature, compiler or Android run pass.
+
+    def test_android_wrong_precision_cannot_publish(self):
+        with self.assertRaisesRegex(ValueError, 'Final APK permissions'):
+            self.builder(extra_permission=True)
+        self.assertFalse((self.root / 'game.apk').exists())
 
     def test_native_build_reconfiguration_cannot_publish_stale_identity(self):
         output, commands = self.builder(change_during_build=True)

@@ -33,11 +33,11 @@ void DrawProjectSettingsPanel(EditorDocument& doc,EditorPanelState& state,Editor
     auto& s=project.Settings();
     int& page=state.projectSettingsPage;
     const char* categories[]={"General","Rendering","Physics and gravity","Input","Audio","World and persistence",
-                              "Navigation","Localization","Water","Networking","Experimental","Export"};
+                              "Navigation","Localization","Water","Networking","Experimental","Export","Android permissions"};
     ImGui::TextDisabled("%s",project.ProjectFile().c_str());
     if(project.IsDirty())ImGui::TextColored({1,.75f,.3f,1},"Unsaved project settings");
     ImGui::BeginChild("Categories",{182,-64},true);
-    for(int i=0;i<12;++i)if(ImGui::Selectable(categories[i],page==i))page=i;
+    for(int i=0;i<IM_ARRAYSIZE(categories);++i)if(ImGui::Selectable(categories[i],page==i))page=i;
     ImGui::EndChild();ImGui::SameLine();
     ImGui::BeginChild("Settings",{0,-64},true);
     ImGui::TextUnformatted(categories[page]);ImGui::Separator();
@@ -129,6 +129,23 @@ void DrawProjectSettingsPanel(EditorDocument& doc,EditorPanelState& state,Editor
     }
     }
     if(page==5){
+    ImGui::TextUnformatted("Game saves");
+    if(ImGui::RadioButton("Off",s.saveMode=="off")&&editing)s.saveMode="off";
+    ImGui::SameLine();
+    if(ImGui::RadioButton("Progress only",s.saveMode=="progress")&&editing)s.saveMode="progress";
+    ImGui::SameLine();
+    if(ImGui::RadioButton("Full world",s.saveMode=="world")&&editing)s.saveMode="world";
+    if(s.saveMode=="off"){
+        ImGui::TextWrapped("Game slots are disabled. Existing files stay on disk. Player preferences are separate.");
+    }else if(s.saveMode=="progress"){
+        ImGui::TextWrapped("Keep only the values your scripts pass to saves.save. Loading returns those values to the current scene. Editing a scene keeps progress valid.");
+        int version=int(s.progressVersion);
+        if(ImGui::InputInt("Progress version",&version)&&editing)s.progressVersion=unsigned(std::clamp(version,1,65535));
+        ImGui::TextWrapped("Change this only when the saved data format changes. Use saves.load with migrate enabled to read an older version.");
+    }else{
+        ImGui::TextWrapped("Restore the complete scene and simulation. Scene edits can require a migration. Progress slots stay separate.");
+    }
+    ImGui::Separator();
     if(state.assets&&ImGui::BeginCombo("Optional world manifest",s.worldManifest.empty()?"(single scene)":s.worldManifest.c_str())){
         if(ImGui::Selectable("(single scene)",s.worldManifest.empty()))s.worldManifest.clear();
         for(auto& [id,asset]:state.assets->Records())if(asset.type==AssetType::World&&ImGui::Selectable(asset.relativePath.c_str(),s.worldManifest==id))s.worldManifest=id;
@@ -138,7 +155,7 @@ void DrawProjectSettingsPanel(EditorDocument& doc,EditorPanelState& state,Editor
     ImGui::Text("Scenes: %s",s.scenesDir.c_str());
     ImGui::Text("Saves: %s",s.savesDir.c_str());
     ImGui::TextWrapped("Directories are project-relative. The optional world manifest owns streaming regions, suspension and budgets. Runtime saves use the existing platform save directory; no working-directory dependency.");
-    {
+    if(s.saveMode=="world"&&ImGui::CollapsingHeader("Advanced full-world migration")){
         static std::string evolutionProject;static std::vector<char> draft(1024*1024+1);
         if(evolutionProject!=project.ProjectFile()){evolutionProject=project.ProjectFile();CopyToBuffer(s.saveEvolution,draft.data(),draft.size());}
         ImGui::TextWrapped("Optional project-owned JSON policy. Pin exact old content hashes; explicit ordered migrations never relax native physics validation. See docs/SAVE_EVOLUTION.md. Restart Play after saving configuration.");
@@ -210,6 +227,42 @@ void DrawProjectSettingsPanel(EditorDocument& doc,EditorPanelState& state,Editor
         }
 
         ImGui::Separator();
+    }
+    if(page==12){
+        ImGui::TextWrapped("Choose what this game declares in its APK. Save the project and rebuild the APK after changing these settings.");
+        auto& permissions=s.androidPermissions;
+        auto has=[&](const char* id){return std::find(permissions.begin(),permissions.end(),id)!=permissions.end();};
+        auto set=[&](const char* id,bool on){
+            permissions.erase(std::remove(permissions.begin(),permissions.end(),id),permissions.end());
+            if(on)permissions.emplace_back(id);
+        };
+        auto toggle=[&](const char* title,const char* id){
+            bool enabled=has(id);
+            if(ImGui::Checkbox(title,&enabled)&&editing)set(id,enabled);
+        };
+        ImGui::Spacing();
+        ImGui::TextUnformatted("Available on install");
+        toggle("Internet","internet");
+        toggle("Vibration","vibrate");
+        ImGui::Separator();
+        ImGui::TextUnformatted("Ask the player when a feature is used");
+        ImGui::TextUnformatted("Foreground location");
+        auto location=[&](const char* label,const char* id){
+            if(ImGui::RadioButton(label,id?has(id):!has("location")&&!has("preciseLocation"))&&editing){
+                set("location",false);
+                set("preciseLocation",false);
+                if(id)permissions.emplace_back(id);
+            }
+        };
+        location("Off",nullptr);
+        ImGui::SameLine();location("Approximate only","location");
+        ImGui::SameLine();location("Precise and approximate","preciseLocation");
+        if(has("location")||has("preciseLocation"))ImGui::TextWrapped("The player can choose approximate access. Keep touch controls available. Judas never requests background location.");
+        toggle("Camera","camera");
+        toggle("Microphone","microphone");
+        toggle("Notifications","notifications");
+        ImGui::TextWrapped("A checkbox only declares access. Call permissions.request from the feature's button, then check permissions.status. Declaring a permission does not add hardware controls.");
+        if(ImGui::Button("Remove all permissions")&&editing)permissions.clear();
     }
     if(page==kExportSettingsPage){
     {

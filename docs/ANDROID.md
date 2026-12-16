@@ -17,6 +17,43 @@ C++ Application, RuntimeWorld, Judas-owned physics, compiled JudasJS gameplay, r
 Unicode UI and miniaudio engine. SDL supplies the native Activity/window/device
 adapter; this is not a browser, remote desktop or streaming client.
 
+## Per-game permissions
+
+Open **Project Settings → Android permissions**. Pick the features, save the
+project and rebuild the APK. The exporter reads the validated game snapshot,
+checks the signed APK's permission list with `aapt2` and records that list in
+the build receipt. A mismatch stops packaging before publication. Newly
+created games start empty. Existing projects with the field absent keep
+Internet and vibration. An explicit empty list removes both.
+
+| Editor choice | Project identifier | Manifest permission |
+| --- | --- | --- |
+| Internet | `internet` | INTERNET |
+| Vibration | `vibrate` | VIBRATE |
+| Approximate only | `location` | ACCESS_COARSE_LOCATION |
+| Precise and approximate | `preciseLocation` | ACCESS_COARSE_LOCATION and ACCESS_FINE_LOCATION |
+| Camera | `camera` | CAMERA |
+| Microphone | `microphone` | RECORD_AUDIO |
+| Notifications | `notifications` | POST_NOTIFICATIONS |
+
+Use one location choice. Text projects use e.g. `android-permissions "preciseLocation"`
+or `android-permissions ""`. Named projects use an `androidPermissions` array.
+The runtime always calls the location permission `location`. Internet and
+vibration need no dialog. Camera, microphone and notification options expose
+permission state only. Notifications use the existing OS setting before API 33.
+
+Touch play requires no location request. In the button that enables a feature,
+use [the permission and GPS methods](judasjs/input.md#android-permissions-and-foreground-gps).
+Android may restart the game on a
+[Precise to Approximate change](https://developer.android.com/develop/sensors-and-location/location/permissions/runtime).
+Check the current grant each time and wait for game saves to complete before
+leaving. Judas stores the observed permission state in private preferences to
+detect revocation. The provider keeps fixes only in memory and stops on pause.
+
+[Rift Patrol](../projects/portal_trail/README.md) includes the editable offline
+map generator, touch-only build option and an API 36 emulator replay covering
+denial, stale and inaccurate readings, precision changes and cold restore.
+
 ## Build and export
 
 Install CMake 3.20+, a C/C++ host compiler, make, Python 3.11+, a complete JDK

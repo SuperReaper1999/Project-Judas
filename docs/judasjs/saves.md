@@ -2,8 +2,59 @@
 
 [Save identity diagnostics and recovery walkthrough](../DEVELOPER_WORKFLOWS.md)
 
-Judas captures/reconstructs engine state. Projects decide when to save and what
-score, inventory or other game data belongs in script `state`/`session`.
+Choose **Project Settings → World and persistence → Game saves**. Read the
+selection with `saves.mode`. The game decides when to save.
+
+| Setting | Script value | Load behaviour |
+| --- | --- | --- |
+| Off | `off` | Slot requests throw. Existing files and independent player preferences stay intact. |
+| Progress only | `progress` | Return the game's saved JSON object to the running script. Keep the current scene and simulation. |
+| Full world | `world` | Capture and restore world, script and session state. This is the default for existing projects. |
+
+## Progress only
+
+Supply a JSON object of up to 64 KiB in `options.progress` on each save. A
+missing payload or one supplied to a full-world save is an error. The engine
+copies it at request time. Keep game data such as money, day and unlocked IDs
+here. Leave out transient entities, live permission state and device positions.
+
+```js
+import {saves} from 'judas';
+// After earning a reward, store the token and poll saves.status(token).
+const token = saves.save('profile', {progress: {cash: 45, unlocks: ['express']}});
+// On the next launch, refresh and check saves.exists('profile') first.
+// When idle, call saves.load('profile') and poll its own token.
+function readProfile(loadToken) {
+  const result = saves.status(loadToken);
+  if (result?.state === 'failed') throw new Error(result.error);
+  if (result?.state === 'completed' && result.progressVersion === saves.progressVersion)
+    return result.progress;
+}
+```
+
+Only completed progress reads expose `progress` and `progressVersion`. A
+progress load never changes the scene, session, callbacks or shift. Check the
+returned values before applying them. Keep the project's save identity stable.
+Scene and asset edits do not change progress compatibility. Active mods must
+still match. Progress uses `ProgressSlots` or `EditorProgressSlots` inside the
+usual save root, including previous-generation recovery. Switching modes
+preserves the other mode's files. There is no automatic extraction of arbitrary
+game rewards from a world snapshot.
+
+The independent progress version defaults to 1 and accepts 1 through 65535.
+To change the data schema, increment the version. A normal load refuses an
+older version. An explicit `saves.load('profile', {migrate:true})` returns an
+older object with its original version for game code to upgrade. Validate and
+save the converted object to a new slot. The engine performs no implicit
+conversion and leaves `migrated` false. Reads of newer versions and writes over
+incompatible versions fail. Use explicit deletion only after verifying the
+replacement. Text projects use `save-mode "progress"` and `progress-version "2"`.
+Named projects use `saveMode` and numeric `progressVersion`.
+
+## Full world
+
+Judas captures and reconstructs engine state. Projects choose the data that
+belongs in script `state` and `session`.
 See [participation and storage contract](../PERSISTENCE.md),
 [lifecycle](lifecycle.md), [scene/session](scenes-state.md),
 [streaming](streaming.md), [safe handles](entities.md).

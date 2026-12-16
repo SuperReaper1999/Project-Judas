@@ -25,6 +25,38 @@ int main(){
     auto child=[&](const char* component)->ImGuiWindow*{for(auto* w:ImGui::GetCurrentContext()->Windows)if(w->ParentWindow&&std::string(w->ParentWindow->Name)=="Project Settings"&&std::string(w->Name).find(std::string("/")+component+"_")!=std::string::npos)return w;return nullptr;};
     auto activate=[&](ImGuiWindow* w,const char* label){Check(w!=nullptr,"actual settings window available");if(w){ImGui::ActivateItemByID(w->GetID(label));frame();frame();}};
     frame();frame();
+    activate(child("Categories"),"Android permissions");
+    Check(project.Settings().androidPermissions.empty(),"a new game has no Android permissions");
+    activate(child("Settings"),"Camera");
+    activate(child("Settings"),"Approximate only");
+    Check(project.Settings().androidPermissions==std::vector<std::string>{"camera","location"},
+          "game selects a camera and approximate location");
+    activate(child("Settings"),"Precise and approximate");
+    Check(project.Settings().androidPermissions==std::vector<std::string>{"camera","preciseLocation"},
+          "precise option replaces the approximate-only declaration");
+    state.mode=EditorMode::Play;
+    activate(child("Settings"),"Remove all permissions");
+    Check(project.Settings().androidPermissions.size()==2,"Play cannot edit manifest permissions");
+    state.mode=EditorMode::Edit;
+    activate(child("Settings"),"Remove all permissions");
+    Check(project.Settings().androidPermissions.empty(),"touch-only configuration clears declarations");
+    activate(child("Categories"),"World and persistence");
+    Check(project.Settings().saveMode=="world","world restore remains the default");
+    activate(child("Settings"),"Off");
+    Check(project.Settings().saveMode=="off","disable slots via project settings");
+    activate(child("Settings"),"Progress only");
+    Check(project.Settings().saveMode=="progress","enable independent progress");
+    state.mode=EditorMode::Play;activate(child("Settings"),"Off");
+    Check(project.Settings().saveMode=="progress","Play cannot change the save policy");
+    state.mode=EditorMode::Edit;
+    project.Settings().progressVersion=3;frame();
+    Check(project.Save(error)&&!doc.IsDirty(),"save policy without editing a scene");
+    Project profile;
+    Check(profile.Load(project.ProjectFile(),error)&&profile.Settings().saveMode=="progress"&&
+          profile.Settings().progressVersion==3&&profile.Settings().androidPermissions.empty(),
+          "new editor session opens a progress-only game without permissions");
+    activate(child("Settings"),"Full world");
+    Check(project.Settings().saveMode=="world","full-world restore can be selected again");
     activate(child("Categories"),"Experimental");
     Check(!project.Settings().advancedFluidDynamics,"fresh project leaves advanced fluids disabled");
 

@@ -1394,7 +1394,31 @@ declare module "judas" {
     /** Writes defaults for the next launch. The live session keeps its current choices. */
     resetSaved(): boolean;
   };
-  export interface SaveOptions { name?: string; metadata?: { [key: string]: JSONValue } | JSONValue[] }
+  export type PermissionName = "location" | "camera" | "microphone" | "notifications" | "internet" | "vibrate";
+  export type AccessState = "unavailable" | "undeclared" | "notRequested" | "pending" | "granted" | "denied" | "revoked";
+  export interface PermissionStatus {
+    readonly state: AccessState;
+    readonly precision: "none" | "approximate" | "precise";
+  }
+  export const permissions: {
+    status(name: PermissionName): PermissionStatus;
+    request(name: PermissionName): PermissionStatus;
+  };
+  export type GPSReading =
+    | { readonly state: "ready"; readonly latitude: number; readonly longitude: number;
+        readonly accuracy: number; readonly ageMs: number; readonly sampleMs: number }
+    | { readonly state: Exclude<AccessState, "granted"> | "inactive" | "disabled" | "listening" |
+        "stale" | "approximate" | "invalid" };
+  export const gps: {
+    start(): GPSReading;
+    read(): GPSReading;
+    stop(): GPSReading;
+  };
+  export interface SaveOptions {
+    name?: string; metadata?: { [key: string]: JSONValue } | JSONValue[];
+    /** Required in Progress only. A bounded JSON object. */
+    progress?: { [key: string]: JSONValue };
+  }
   export interface SaveLoadOptions { migrate?: boolean }
   export interface SaveSlot {
     readonly id: string; readonly name: string; readonly scene: string; readonly timestamp: number;
@@ -1411,6 +1435,8 @@ declare module "judas" {
     readonly waitingFor: string;
     readonly queuedMs: number; readonly identityMs: number; readonly workerQueueMs: number; readonly elapsedMs: number;
     readonly migrated:boolean; readonly migrationMs:number; readonly migrationReport:string;
+    readonly progress?: { [key: string]: JSONValue };
+    readonly progressVersion?: number;
   }
   export interface ScriptFault {
     readonly entity: EntityId; readonly slot: string; readonly asset: string;
@@ -1418,6 +1444,8 @@ declare module "judas" {
   }
   export const scripts: { faults(): ScriptFault[] };
   export const saves: {
+    readonly mode: "off" | "progress" | "world";
+    readonly progressVersion: number;
     /** A save operation or scene replacement is in progress; does not allocate a save service. */
     readonly busy: boolean;
     save(slot: string, options?: SaveOptions): number;

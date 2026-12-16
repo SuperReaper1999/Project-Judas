@@ -84,7 +84,22 @@ export const settings = {
     save: () => call("settingsSave"),
     resetSaved: () => call("settingsResetSaved")
 };
+export const permissions = {
+    status: name => call("permissionStatus", name),
+    request: name => call("permissionRequest", name)
+};
+export const gps = {
+    start: () => call("gpsStart"),
+    read: () => call("gpsRead"),
+    stop: () => call("gpsStop")
+};
 export const saves = {
+    get mode() {
+        return call("saveMode");
+    },
+    get progressVersion() {
+        return call("saveProgressVersion");
+    },
     get busy() {
         return call("lifecycleBusy");
     },

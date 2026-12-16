@@ -1,5 +1,55 @@
 # Input, time and logging
 
+## Android permissions and foreground GPS
+
+Import `permissions` and `gps` from `judas`. Choose the APK declarations in
+[Android permissions](../ANDROID.md#per-game-permissions). On desktop and web
+these methods return `state: "unavailable"`. Keep the touch or mouse controls.
+
+`permissions.status(name)` reads access without prompting. Call
+`permissions.request(name)` only from the player's feature action, then poll
+status after returning from Android. Names are `location`, `camera`,
+`microphone`, `notifications`, `internet` and `vibrate`. Unknown names throw.
+The result has a `state` and `precision`. A state can be `undeclared`,
+`unavailable`, `notRequested`, `pending`, `granted`, `denied` or `revoked`.
+One dialog can be open at a time. Other requests return their current status.
+Revoked means this install observed a grant and later lost it. For location
+check precision too. A downgrade leaves the grant in place with
+`precision: "approximate"`. Other values are `precise` and `none`.
+
+```js
+import {permissions, gps} from 'judas';
+
+// Call enableGps from the feature button, then poll in uiUpdate.
+let waiting = false;
+function enableGps() {
+  permissions.request('location');
+  waiting = true;
+}
+function poll() {
+  if (!waiting) return;
+  const access = permissions.status('location');
+  if (access.state === 'pending') return;
+  waiting = false;
+  if (access.state === 'granted' && access.precision === 'precise')
+    return gps.start();
+  // Keep the game in touch mode for every other outcome.
+}
+```
+
+`gps.start()` subscribes to foreground GPS only with a precise grant. It never
+opens a dialog. `gps.read()` observes the current sample. `gps.stop()` and
+pausing the Activity discard the sample and detach the listener. Start again
+after resuming if still wanted. No last-known position is imported.
+
+Only `ready` supplies latitude and longitude in degrees, horizontal accuracy
+in metres, `ageMs` and monotonic `sampleMs`. Polling twice can return the same
+sample. An invalid or out-of-order observation clears the position. A sample
+older than ten seconds is `stale`. Other states include `inactive`, `disabled`,
+`listening`, `invalid`, `approximate` and access failures. Treat all of these
+as no position. Apply the game's own stricter age, accuracy and bounds tests
+before using a fix. [Android accuracy is an estimate](https://developer.android.com/reference/android/location/Location#getAccuracy()).
+
 ## Runtime rebinding
 
 `input.getBindings()` returns a detached array using the same `PlayerInputEntry`

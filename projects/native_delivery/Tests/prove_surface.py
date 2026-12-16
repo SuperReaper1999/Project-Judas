@@ -10,7 +10,7 @@ from player_trace import stage_player, require, run_trace, same
 from prove_authored import make_fixture
 
 PROBE = """import Surface from './motor.js';
-import {console, Entity, profiler, ui, UIDocument, signals, physics, input, saves, world} from 'judas';
+import {console, Entity, profiler, ui, UIDocument, signals, physics, input, saves, world, permissions, gps} from 'judas';
 
 class Score {
     static units = 'm';
@@ -137,7 +137,12 @@ export default class {
         probe('bad box', () => box(-1));
         probe('box recovery', () => box(.24) === null);
         probe('invalid slot', () => saves.load('../outside'));
+        probe('save policy', () => [saves.mode, saves.progressVersion]);
+        probe('wrong save mode', () => saves.save('player', {progress:{cash:4}}));
         probe('slot recovery', () => [saves.busy,saves.exists('player'),saves.list().length]);
+        probe('unknown permission', () => permissions.request('backgroundLocation'));
+        probe('desktop permission', () => [permissions.status('location').precision,permissions.request('location').state]);
+        probe('desktop gps', () => [gps.start().state,gps.read().state,gps.stop().state]);
         const fields = [Meter.units, meter.initial, meter.twice(), ++this.state.calls];
         this.result = {names:test.state.surface,errors,fields,conversions,gameplay};
     }
@@ -229,7 +234,10 @@ def run(build, launcher, scratch, evidence):
             ["velocity outside fixed", "TypeError"], ["velocity read", True], ["visibility", True],
             ["text round trip", "Score 💜 42"], ["layout trap", True], ["layout recovery", 24],
             ["bad ray", "TypeError"], ["ray recovery", True], ["bad box", "TypeError"],
-            ["box recovery", True], ["invalid slot", "TypeError"], ["slot recovery", [False, False, 0]],
+            ["box recovery", True], ["invalid slot", "TypeError"], ["save policy", ["world", 1]],
+            ["wrong save mode", "TypeError"], ["slot recovery", [False, False, 0]],
+            ["unknown permission", "TypeError"], ["desktop permission", ["none", "unavailable"]],
+            ["desktop gps", ["unavailable", "unavailable", "unavailable"]],
             ["bad velocity", "TypeError"], ["next fixed velocity", [2, -3]],
         ]
         require(same(native["gameplay"], gameplay), f"unexpected gameplay results: {native['gameplay']}")

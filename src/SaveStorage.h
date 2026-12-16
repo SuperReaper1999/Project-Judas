@@ -27,7 +27,7 @@ public:
  static bool ValidSlot(const std::string&);
  // Optional encoded-size observation avoids serializing a second time for telemetry.
  // Set after successful encoding; I/O may still fail and must be checked separately.
- bool Write(const std::string&,const GameSnapshot&,std::string&,bool onlyNew=false,size_t* encodedBytes=nullptr);
+ bool Write(const std::string&,const GameSnapshot&,std::string&,bool onlyNew=false,size_t* encodedBytes=nullptr,bool matchExisting=false);
  bool Read(const std::string&,GameSnapshot&,bool& recovered,std::string&);
  bool ReadPrevious(const std::string&,GameSnapshot&,std::string&);
  bool Delete(const std::string&,std::string&);
@@ -43,6 +43,7 @@ private:
 #endif
  bool Open(std::string&);bool ReadFile(const std::string&,GameSnapshot&,std::string&,bool metadataOnly=false,std::string* exactBytes=nullptr);
  bool Publish(const std::string&,const std::string&,std::string&);
+ bool CompatibleDestination(const std::string&,const GameSnapshot&,const GameSnapshot*,std::string&);
 };
 std::string EncodeGameSnapshot(const GameSnapshot&);
 bool DecodeGameSnapshot(const std::string&,GameSnapshot&,std::string&,bool metadataOnly=false);

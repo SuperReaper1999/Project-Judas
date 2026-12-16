@@ -101,7 +101,7 @@ bool SaveStorage::Publish(const std::string& file,const std::string& bytes,std::
   if(boundary)boundary("directory-synced");return true;
  }catch(const std::exception& e){error=published?"published; durability uncertain: "+std::string(e.what()):e.what();if(!published&&ownsTemporary)DeleteFileW(tmp.c_str());return false;}
 }
-bool SaveStorage::Write(const std::string& id,const GameSnapshot& value,std::string& error,bool onlyNew,size_t* encodedBytes){
+bool SaveStorage::Write(const std::string& id,const GameSnapshot& value,std::string& error,bool onlyNew,size_t* encodedBytes,bool matchExisting){
  error.clear();if(!ValidSlot(id)){error="invalid slot ID";return false;}if(!Open(error))return false;
  try {
   const auto root=fs::u8path(m_root);Lock lock(root);CheckDestination(root/(id+".save"));CheckDestination(root/(id+".previous"));
@@ -110,6 +110,7 @@ bool SaveStorage::Write(const std::string& id,const GameSnapshot& value,std::str
   bool good=ReadFile(id+".save",previous,oldError,false,&exactPrevious);
   if(!good&&oldError.find("unsupported newer save container version")!=std::string::npos){error="refusing to overwrite a newer save container; choose a new slot";return false;}
   if(!good&&(oldError.rfind("read slot:",0)==0||oldError.rfind("stat slot:",0)==0||oldError=="truncated/failed slot read")){error=oldError;return false;}
+  if(matchExisting&&names.count(id)&&!CompatibleDestination(id,value,good?&previous:nullptr,error))return false;
   if(good&&!Publish(id+".previous",exactPrevious,error))return false;
   if(boundary)boundary("previous-committed");return Publish(id+".save",bytes,error);
  }catch(const std::exception& e){error=e.what();return false;}

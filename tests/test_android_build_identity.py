@@ -67,7 +67,11 @@ class AndroidIdentityTests(unittest.TestCase):
             error = io.StringIO()
             unit = cache / 'JudasAndroidProject.cpp'
             unit.touch()
-            with patch.object(build_android, 'prepare_native_scripts', return_value=unit), \
+            def staged_source(options, build_cache, package):
+                package.mkdir(exist_ok=True)
+                (package / 'game.judasproj').write_text('JudasProject 1\nandroid-permissions ""\n')
+                return unit
+            with patch.object(build_android, 'prepare_native_scripts', side_effect=staged_source), \
                  patch.object(build_android, 'probe_identity', return_value=self.alpha), \
                  patch.object(build_android, 'identity', return_value=native), \
                  patch.object(build_android, 'run') as run, contextlib.redirect_stderr(error):

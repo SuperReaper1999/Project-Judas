@@ -23,6 +23,18 @@ std::string EnvelopeFixture(const GameSnapshot& source,bool includeDiagnostic=tr
 }
 int main(int argc,char** argv){namespace fs=std::filesystem;fs::path root=argc>1?argv[1]:".cache/m61-storage";if(root.filename().string().find("m61-storage")!=0){std::puts("Use an isolated m61-storage* directory");return 2;}fs::remove_all(root);fs::create_directories(root);SaveStorage store(root.string());GameSnapshot snapshot;snapshot.project="test-project";snapshot.scene="Scenes/main.judas";snapshot.content=SceneFingerprintSha256("fixture");snapshot.displayName="日本語 — résumé";snapshot.timestamp=1;snapshot.participants["fixture"]={1,"data"};std::string error;GameSnapshot loaded;bool recovered=false;
  Check(snapshot.diagnosticBuild=="unknown","an unrecorded build diagnostic defaults to unknown rather than inventing a milestone");
+ {
+  auto progress=snapshot;progress.compatibility="Judas.Progress.1";progress.contentVersion=2;
+  auto write=[&](const GameSnapshot& value){return store.Write("progress",value,error,false,nullptr,true);};
+  Check(write(progress)&&write(progress),"same progress schema rotates a recovery generation");
+  auto changed=progress;changed.contentVersion=1;
+  Check(!write(changed),"downgrade cannot overwrite newer progress");
+  changed=progress;changed.modContext=R"({"active":[]})";
+  Check(!write(changed),"another mod set cannot overwrite progress");
+  fs::remove(root/"progress.save");
+  Check(!write(changed)&&write(progress),"recovered generation also guards writes");
+  Check(store.Delete("progress",error),"remove isolated progress slot");
+ }
  auto historical=snapshot;historical.diagnosticBuild="sentinel previous output";
  Check(DecodeGameSnapshot(EnvelopeFixture(snapshot,false),historical,error)&&historical.diagnosticBuild=="unknown"&&historical.participants.at("fixture").data=="data",
        "independent old header without build diagnostic restores unknown and preserves participant bytes");

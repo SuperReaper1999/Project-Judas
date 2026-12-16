@@ -24,10 +24,19 @@ public final class JudasActivity extends SDLActivity {
     }
 
     private android.media.AudioFocusRequest audioFocus;
+    private final JudasAccess access = new JudasAccess(this);
+    public String judasAccess(String action, String name) {
+        return access.call(action, name);
+    }
+    @Override public void onRequestPermissionsResult(int code, String[] names, int[] grants) {
+        if (!access.onResult(code)) super.onRequestPermissionsResult(code, names, grants);
+    }
     private boolean vibrationActive;
     private android.os.Vibrator vibrator;
 
     public synchronized boolean judasVibration(int amplitude, int milliseconds) {
+        if (checkSelfPermission(android.Manifest.permission.VIBRATE) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            return false;
         if (milliseconds == 0) {
             if (vibrator != null) vibrator.cancel();
             return true;
@@ -54,6 +63,7 @@ public final class JudasActivity extends SDLActivity {
     }
     private static native void nativeAudioFocus(boolean focused);
     @Override protected void onResume() {
+        access.foreground(true);
         super.onResume();
         enableVibration(true);
         android.media.AudioManager manager=(android.media.AudioManager)getSystemService(AUDIO_SERVICE);
@@ -66,6 +76,7 @@ public final class JudasActivity extends SDLActivity {
         nativeAudioFocus(manager.requestAudioFocus(audioFocus)==android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
     }
     @Override protected void onPause() {
+        access.foreground(false);
         enableVibration(false);
         nativeAudioFocus(false);
         android.media.AudioManager manager=(android.media.AudioManager)getSystemService(AUDIO_SERVICE);

@@ -23,7 +23,7 @@ BUILD_TOOLS = '36.0.0'
 
 def run(args, **kw):
     print('+', ' '.join(map(str,args)), flush=True)
-    subprocess.run(list(map(str,args)), check=True, **kw)
+    return subprocess.run(list(map(str,args)), check=True, **kw)
 
 def digest(path):
     with path.open('rb') as stream:return hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -114,7 +114,50 @@ def publish_apk(signed,output,report):
             raise
     return report
 
-def android_manifest(a, engine_version):
+# Only these manifest entries may come from a project. The game's scripts
+# have a matching runtime allowlist and can never extend the installed set.
+ANDROID_PERMISSIONS = {
+    'internet': ('INTERNET',), 'vibrate': ('VIBRATE',),
+    'location': ('ACCESS_COARSE_LOCATION',),
+    'preciseLocation': ('ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION'),
+    'camera': ('CAMERA',), 'microphone': ('RECORD_AUDIO',),
+    'notifications': ('POST_NOTIFICATIONS',),
+}
+LEGACY_PERMISSIONS = ('internet', 'vibrate')
+
+
+def package_permissions(project):
+    """Read only the canonical text emitted by --stage-content, never the live editor file."""
+    lines = project.read_text(encoding='utf-8').split('\n')
+    if lines[0] != 'JudasProject 1':
+        raise ValueError('Expected the staged game.judasproj format')
+    entries = [line for line in lines if line.startswith('android-permissions')]
+    if not entries:
+        return LEGACY_PERMISSIONS
+    match = re.fullmatch(r'android-permissions "([a-zA-Z ]*)"', entries[0])
+    if len(entries) != 1 or not match:
+        raise ValueError('Invalid Android permissions in staged project')
+    return tuple(match[1].split())
+
+
+def manifest_permissions(permissions):
+    selected = set(permissions)
+    if (len(selected) != len(permissions) or not selected <= ANDROID_PERMISSIONS.keys()
+            or {'location', 'preciseLocation'} <= selected):
+        raise ValueError('Invalid, duplicate or conflicting Android permissions')
+    return [item for name, items in ANDROID_PERMISSIONS.items() if name in selected for item in items]
+
+
+def check_apk_permissions(dump, declared):
+    """Check the compiled manifest, including a touch-only game's empty list."""
+    entries = [line.strip() for line in dump.splitlines() if line.strip().startswith('uses-permission')]
+    expected = ['android.permission.' + name for name in declared]
+    if sorted(entries) != sorted(f"uses-permission: name='{name}'" for name in expected):
+        raise ValueError(f'Final APK permissions differ from project settings: {entries!r}, expected {expected!r}')
+    return expected
+
+
+def android_manifest(a, engine_version, permissions=LEGACY_PERMISSIONS):
     # Native activity policy is authoritative; no per-frame orientation workaround.
     if a.orientation not in ('any', 'landscape', 'portrait', 'sensorLandscape', 'sensorPortrait'):
         raise ValueError('Unsupported Android orientation')
@@ -122,9 +165,19 @@ def android_manifest(a, engine_version):
     # resource paths. Let SDL keep its native window through that change.
     # Game files come from the immutable export and use no themed views.
     orientation = '' if a.orientation == 'any' else f' android:screenOrientation="{a.orientation}"'
+    declarations = [f'<uses-permission android:name="android.permission.{name}"/>'
+                    for name in manifest_permissions(permissions)]
+    # Do not exclude touch-only devices through implied Play Store features.
+    optional = {'location': ('location', 'location.network'),
+                'preciseLocation': ('location', 'location.network', 'location.gps'),
+                'camera': ('camera', 'camera.autofocus'), 'microphone': ('microphone',)}
+    for key, features in optional.items():
+        if key in permissions:
+            declarations.extend(f'<uses-feature android:name="android.hardware.{feature}" android:required="false"/>'
+                                for feature in features)
+    policy = '\n'.join(declarations)
     return f'''<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{a.id}" android:versionCode="{a.version_code}" android:versionName="{escape(a.version_name,{chr(34):"&quot;"})}">
-<uses-permission android:name="android.permission.INTERNET"/>
-<uses-permission android:name="android.permission.VIBRATE"/>
+{policy}
 <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
 <uses-feature android:glEsVersion="0x00030000" android:required="true"/>
 <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
@@ -240,6 +293,8 @@ def _build_apk(a,p,jdk,jdk_version,sdk,cache,package):
     desktop_info={name:probe_identity(executable.resolve()) for name,executable in [('exporter',a.exporter),('desktopRuntime',a.desktop_runtime)]}
     if not matching_identity(desktop_info['exporter'],desktop_info['desktopRuntime']):p.error('Desktop exporter/runtime identities differ; rebuild both before compiling Android')
     unit=prepare_native_scripts(a,cache,package)
+    permissions=package_permissions(package/'game.judasproj')
+    declared=manifest_permissions(permissions)
     unit_hash=digest(unit)
     link_hashes={}
     script_option=f'-DJUDAS_ANDROID_NATIVE_UNIT:FILEPATH={unit}'
@@ -288,7 +343,7 @@ def _build_apk(a,p,jdk,jdk_version,sdk,cache,package):
     res=stage/'res/drawable';res.mkdir(parents=True)
     shutil.copyfile(ROOT/'assets/branding/judas-icon.png',res/'judas_icon.png')
     manifest=stage/'AndroidManifest.xml'
-    manifest.write_text(android_manifest(a, identities[0]['version']), encoding='utf-8')
+    manifest.write_text(android_manifest(a, identities[0]['version'], permissions), encoding='utf-8')
     java=stage/'java';java.mkdir();classes=stage/'classes';classes.mkdir()
     first=next(iter(native.values()))
     # SDL 2.32's receivers predate target-36 export flags. Patch only the
@@ -344,6 +399,8 @@ def _build_apk(a,p,jdk,jdk_version,sdk,cache,package):
     signed=stage/'signed.apk'
     run([tools/'apksigner','sign','--ks',keystore,'--ks-key-alias',a.key_alias,'--ks-pass','env:'+password,'--out',signed,aligned],env=env)
     run([tools/'apksigner','verify','--verbose',signed]);run([tools/'zipalign','-c','-P','16','4',signed])
+    permissions_dump=run([tools/'aapt2','dump','permissions',signed],stdout=subprocess.PIPE,text=True).stdout
+    installed_permissions=check_apk_permissions(permissions_dump,declared)
     verified=verify_apk(signed,expected_identities=build_identities)
     for name,binary in verified['native'].items():
         abi=name.split('/')[1];triple='aarch64-linux-android' if abi=='arm64-v8a' else 'x86_64-linux-android'
@@ -351,7 +408,8 @@ def _build_apk(a,p,jdk,jdk_version,sdk,cache,package):
             stub=ndk/f'toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/{triple}/26/{library}'
             if not stub.is_file():raise ValueError(f'Android system dependency has no API-26 NDK stub: {stub}')
     report={'schema':1,'kind':'judas-android-apk','application':{'id':a.id,'name':a.name,'versionCode':a.version_code,'versionName':a.version_name},'preset':a.preset,'engine':build_identities,'desktopTools':desktop_info,'abis':abis,'targetSdk':36,'minSdk':26,'ndk':NDK,'buildTools':BUILD_TOOLS,'jdk':jdk_version,'developmentSigning':a.keystore is None,'shadows':a.shadows,'orientation':a.orientation,'contentFiles':len(records),'contentBytes':sum(r['bytes'] for r in records),'native':{abi:{str(f.relative_to(b)):digest(f) for f in [b/'libmain.so',b/'_deps/judas_sdl-build/libSDL2.so']} for abi,b in native.items()},'shippedNative':verified['shippedNative']}
-    report.update(scripting='native',generatedUnitSha256=unit_hash,linkMapSha256=link_hashes)
+    report.update(scripting='native',generatedUnitSha256=unit_hash,linkMapSha256=link_hashes,
+                  permissions=installed_permissions)
     report=publish_apk(signed,output,report)
     print(f'APK: {output}\nSHA256: {report["sha256"]}')
 if __name__=='__main__':main()

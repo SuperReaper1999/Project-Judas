@@ -18,6 +18,7 @@
 
 #include "AssetDatabase.h"
 #include "Project.h"
+#include "NamedAuthoring.h"
 #include "ResourceManager.h"
 #include "RuntimeWorld.h"
 #include "Scene.h"
@@ -78,6 +79,17 @@ void SectionProjectFormat() {
               parsed.scenesDir == "Scenes" && parsed.savesDir == "Saves",
           "parse round-trips every field, including an escaped quote");
     Check(Project::SerializeToString(parsed) == text, "serialize -> parse -> serialize is byte-identical");
+    Check(parsed.saveMode=="world" && parsed.progressVersion==1 &&
+          parsed.androidPermissions==std::vector<std::string>{"internet","vibrate"} &&
+          text.find("android-permissions")==std::string::npos && text.find("save-mode")==std::string::npos &&
+          text.find("progress-version")==std::string::npos, "legacy contracts keep their original bytes");
+    auto portable=settings;
+    portable.androidPermissions={"preciseLocation","camera"};
+    portable.saveMode="progress"; portable.progressVersion=42;
+    const auto configured=Project::SerializeToString(portable);
+    std::string named;
+    Check(LegacyToNamed(configured,"project",named,error) && Project::ParseFromString(named,parsed,error) &&
+          Project::SerializeToString(parsed)==configured, "named settings retain the APK declaration and progress version");
 
     const auto fails = [&](const std::string& body, const char* label) {
         ProjectSettings out;
@@ -86,6 +98,12 @@ void SectionProjectFormat() {
     };
     fails("JudasProject 2\nname \"x\"\nstartup-scene \"\"\nassets-dir \"A\"\nscenes-dir \"S\"\nsaves-dir \"V\"\n", "an unknown version fails");
     fails("name \"x\"\n", "a missing header fails");
+    for(const auto* line:{"android-permissions \"camera camera\"","android-permissions \"location preciseLocation\"",
+                          "android-permissions \"ACCESS_BACKGROUND_LOCATION\"","save-mode \"all\"",
+                          "progress-version \"0\"","progress-version \"65536\"","progress-version \"2.0\""})
+        fails(text+line+"\n","invalid Android or save policy");
+    Check(Project::ParseFromString(text+"save-mode \"off\"\nandroid-permissions \"\"\n",parsed,error)&&
+          parsed.saveMode=="off"&&parsed.androidPermissions.empty(),"explicit empty permission set and disabled saves");
     fails("JudasProject 1\nname \"x\"\nstartup-scene \"\"\nassets-dir \"A\"\nscenes-dir \"S\"\n", "a missing required key fails");
     fails("JudasProject 1\nname \"x\"\nname \"y\"\nstartup-scene \"\"\nassets-dir \"A\"\nscenes-dir \"S\"\nsaves-dir \"V\"\n", "a duplicate key fails");
     fails("JudasProject 1\nname \"x\"\nstartup-scene \"\"\nassets-dir \"A\"\nscenes-dir \"S\"\nsaves-dir \"V\"\ncolour \"blue\"\n", "an unknown key fails");
@@ -95,6 +113,7 @@ void SectionProjectFormat() {
     TempDir temp("judas_project_format");
     Project project;
     Check(Project::CreateNew(temp.Str() + "/game", "My Game", project, error), "CreateNew creates a project: " + error);
+    Check(project.Settings().androidPermissions.empty(),"new games start without optional APK permissions");
     Check(fs::is_regular_file(project.ProjectFile()) && fs::is_directory(project.AssetsDir()) &&
               fs::is_directory(project.ScenesDir()) && fs::is_directory(project.SavesDir()),
           "CreateNew wrote the project file and the Assets/Scenes/Saves directories");

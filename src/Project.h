@@ -49,6 +49,10 @@ struct ProjectSettings {
     std::string name;
     std::string saveEvolution; // optional bounded, declarative migration policy
     std::string saveIdentity; // stable local/export save namespace; empty derives legacy name/file identity
+    std::string saveMode = "world"; // world, progress, off
+    unsigned progressVersion = 1; // game-owned data schema, independent of scene content
+    // Missing field preserves pre-2.3 APKs. CreateNew starts with an explicit empty list.
+    std::vector<std::string> androidPermissions{"internet", "vibrate"};
     std::string iconAsset; // optional texture asset ID; empty uses the Judas icon
     std::string exportAssetPolicy="all"; // opt-in "closure" requires explicit dynamic roots
     std::vector<std::string> startupUIAssets; // pinned Texture/Font IDs for the standalone startup session

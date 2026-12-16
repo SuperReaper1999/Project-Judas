@@ -15,6 +15,9 @@ struct SaveRequestStatus {
  std::string operation,slot,state="queued",error;
  bool recovered=false,migrated=false;
  std::string migrationReport;
+ // Populated only on a successful progress read. Never installs a replacement world.
+ std::string progress;
+ unsigned progressVersion=0;
  double migrationMs=0,captureMs=0,workerMs=0,restoreMs=0;
  size_t bytes=0;
  // Owner-boundary observations. Times may overlap and are not additive.
@@ -27,7 +30,7 @@ struct SaveRequestStatus {
 class SaveService {
 public:
  SaveService(SceneSession&,ResourceManager&,bool editor=false);~SaveService();
- uint64_t Request(const std::string& operation,const std::string& slot,const std::string& name,const std::string& metadata,std::string& error,bool migrate=false);
+ uint64_t Request(const std::string& operation,const std::string& slot,const std::string& name,const std::string& metadata,std::string& error,bool migrate=false,const std::string& progress={});
  bool Cancel(uint64_t);
  const SaveRequestStatus* Status(uint64_t)const;
  const std::vector<SaveSlotInfo>& List()const{return m_slots;}
@@ -38,6 +41,8 @@ public:
  const std::string& Content()const{return m_content;}
 private:
  struct Product;SceneSession& m_session;ResourceManager& m_resources;
+ std::string m_mode,m_progress;
+ unsigned m_progressVersion=1;
  std::string m_root,m_identity,m_content,m_identityError,m_name,m_metadata;std::set<std::string> m_protectedSlots;bool m_allowMigration=false;
  std::map<uint64_t,SaveRequestStatus> m_requests;std::vector<SaveSlotInfo> m_slots;
  uint64_t m_active=0;JobHandle m_job,m_identityJob;std::shared_ptr<Product> m_product,m_identityProduct;
