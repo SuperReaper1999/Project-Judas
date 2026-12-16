@@ -51,7 +51,8 @@ python3 tools/benchmarks/run_matrix.py --baseline /path/to/reference-benchmark \
 
 Outputs must be new owned paths. Preparation reads the specified Git revision,
 not local edits; `WORKLOADS.json` freezes exact content. Supply the terrain and
-scene tools to generate the large/combined cases. The matrix freezes executables,
+scene tools to generate the large/combined cases. The matrix freezes each
+executable and its adjacent native Play compiler in a separate directory,
 interleaves trials, checks workload identities/live outcomes and computes relative
 p99 regression results. IK enforces its longer observation duration. The default
 10% relative allowance is not an absolute latency or human-acceptance certificate.
@@ -80,6 +81,21 @@ JSON overhead. Counters report actual clock loss even with detailed profiling of
 `JUDAS_SHADOW_COALESCE=0`, `JUDAS_SHADOW_REUSE=0`, `JUDAS_RENDER_BATCHING=0` and
 explicit light-list/graphics policies are diagnostic controls. Record them; do not
 mix them between supposedly matched runs. Use one implementation per responsibility.
+
+For a traversal control, `JUDAS_STATIC_VISIBILITY=0` restores the ordered
+linear walk with the same final per-object culling and shadow cache. Normally
+the runtime indexes stable rigid roots in scenes with at least 256 static
+renderables. The index uses visual bounds independently of collision shapes.
+Each colour view and each redrawn light chart queries its own frustum.
+Cache snapshots use the union of that view's light frusta, so an off-camera
+caster can still affect an on-camera receiver. Unknown or changing geometry
+stays on the ordinary path. Network interpolation, visual streaming and
+disabled culling bypass this index. See the [pass counters](TEST_HARNESS.md).
+
+Measure startup separately. Dense non-streaming worlds defer hidden discovery
+draws while authored resources load. Their splash and upload pump continue,
+and gameplay still waits for the normal discovery and readiness checks.
+Report `JUDAS_RESOURCE_MODE` when using a blocking replay.
 
 On Vulkan, set `JUDAS_VULKAN_TRACE=1` for attributed captures. Profiled
 `frames.jsonl` rows include the present mode, image and global barrier counts,

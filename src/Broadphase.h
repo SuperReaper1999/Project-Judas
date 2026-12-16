@@ -79,6 +79,13 @@ public:
     // Visit order depends on tree shape; callers needing determinism sort.
     template <typename Callback>
     void Query(const Aabb& aabb, Callback&& callback) const {
+        QueryIf([&](const Aabb& bounds, bool) { return bounds.Overlaps(aabb); }, callback);
+    }
+
+    // A rejected internal bound rejects every descendant. The predicate
+    // must therefore be conservative over unions (e.g. a frustum test).
+    template <typename Predicate, typename Callback>
+    void QueryIf(Predicate&& intersects, Callback&& callback) const {
         if (m_root == kNull) return;
         std::vector<int>& stack = m_queryStack;
         stack.clear();
@@ -87,7 +94,7 @@ public:
             const int nodeId = stack.back();
             stack.pop_back();
             const Node& node = m_nodes[static_cast<std::size_t>(nodeId)];
-            if (!node.aabb.Overlaps(aabb)) continue;
+            if (!intersects(node.aabb, node.IsLeaf())) continue;
             if (node.IsLeaf()) {
                 callback(nodeId);
             } else {

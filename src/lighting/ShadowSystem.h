@@ -32,13 +32,14 @@ struct ShadowScene {
     bool compactCasterKeys=false;
 };
 std::string ShadowRenderKey(const SceneRenderComponent&);
-ShadowScene RuntimeShadowScene(const RuntimeWorld&,float alpha,JudasRender::PresentedObjects*);
+ShadowScene RuntimeShadowScene(const RuntimeWorld&,float alpha,JudasRender::PresentedObjects* = nullptr,
+                               const std::vector<Frustum>& charts = {});
 ShadowScene AuthoredShadowScene(const Scene&,ResourceManager&);
 // One owner for shadow planning in runtime, camera targets and Edit preview.
 // Every selected dirty chart is rendered before the consuming colour pass.
 void PrepareShadows(Renderer&,const SceneSettings&,const std::vector<DynamicLight>&,
                     const ShadowScene&,const std::function<void()>& draw);
 void PrepareRuntimeShadows(Renderer&,const SceneSettings&,const std::vector<DynamicLight>&,
-                          bool terrain, const std::function<const ShadowScene&()>& snapshot,
+                          bool terrain, const std::function<const ShadowScene&(const std::vector<Frustum>&)>& snapshot,
                           const std::function<void()>& draw);
 }

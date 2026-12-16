@@ -3,6 +3,14 @@
 #include <limits>
 #include <glm/glm.hpp>
 
+// Counts candidate selection before object sampling. A leaf test is only
+// a bounds test. Visited owners go on to the ordinary presentation path.
+struct StaticTraversalStats {
+    unsigned inputs=0, visited=0, leafTests=0, branchesRejected=0;
+    // Geometry pass totals include dynamic owners alongside the statics.
+    unsigned visible=0, draws=0, triangles=0;
+};
+
 // Presentation bounds only. Invalid/unknown bounds fail open.
 struct VisualBounds {
     glm::vec3 min{std::numeric_limits<float>::infinity()};

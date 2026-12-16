@@ -43,8 +43,9 @@ struct WeatherShelterGrid;
 // `triangles` include shadow-pass submissions (each shadow pass re-draws
 // the scene); `shadowPasses` says how many such passes ran; `debugLines`
 // counts line segments, which are not triangles.
-#define JUDAS_RENDER_STATS_VERSION 3
+#define JUDAS_RENDER_STATS_VERSION 4
 struct RenderStats {
+    StaticTraversalStats staticCamera, staticShadow, staticCasters;
     unsigned int drawCalls = 0;
     unsigned int layerRejectedDraws=0,layerRejectedEmitters=0;
     unsigned int renderablesConsidered=0,renderablesVisible=0,renderablesCulled=0;
@@ -165,6 +166,7 @@ public:
     void SetBasicWaterVolumes(const std::vector<BasicWaterInstance>& waters);
     void SetCullingEnabled(bool enabled){m_cullingEnabled=enabled;}
     bool CullingEnabled()const{return m_cullingEnabled;}
+    const Frustum& CurrentFrustum() const { return m_frustum; }
     void SetRenderMask(CategoryMask mask){m_renderMask=mask;}
     void SetRenderLayer(unsigned layer){m_renderLayer=layer;}
     bool AllowsLayer(unsigned layer)const{return (m_renderMask&CategoryBit(layer))!=0;}
@@ -222,6 +224,8 @@ public:
     void SetDirectionalCascadeCount(unsigned);
     JudasRender::ShadowPassCache& ShadowCache();
     std::uint64_t ShadowResourceRevision()const{return m_shadowResourceRevision;}
+    std::uint64_t MeshBoundsRevision() const { return m_meshBoundsRevision; }
+    VisualBounds RigidMeshBounds(MeshHandle);
     bool HasViewDependentMeshLods() const;
     VisualBounds ShadowSkinnedMeshBounds(MeshHandle, const std::vector<glm::mat4>&);
     bool SupportsStaticOpaqueShadowReuse(MeshHandle, const std::vector<MaterialBinding>&);
@@ -337,6 +341,8 @@ public:
 
     void ResetStats() { m_stats = RenderStats{}; }
     const RenderStats& Stats() const { return m_stats; }
+    StaticTraversalStats& StaticDrawStats() { return IsShadowPass() ? m_stats.staticShadow : m_stats.staticCamera; }
+    StaticTraversalStats& StaticCasterStats() { return m_stats.staticCasters; }
 
     // --- Milestone 15: shadow mapping ---
     //
@@ -492,6 +498,7 @@ private:
         GLsizei vertexCount = 0;  // used when ebo == 0 (glDrawArrays)
         GLsizei indexCount = 0;   // used when ebo != 0 (glDrawElements)
         bool alive = false;
+        bool mutableVertices = false;
         VisualBounds bounds;
         std::vector<glm::mat4> restSkin;
         std::vector<MeshSkinVertex> partOrientation;
@@ -543,6 +550,7 @@ private:
     void TraceResourceOperation(ResourceTracePoint point, unsigned int handle = 0, std::size_t bytes = 0) const;
     ResourceTrace m_resourceTrace;
     mutable std::uint64_t m_shadowResourceRevision=0;
+    mutable std::uint64_t m_meshBoundsRevision=0;
 
     GpuMesh* GetMesh(MeshHandle handle);
     GLuint ResolveTexture(TextureHandle handle) const;

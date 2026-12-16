@@ -108,6 +108,24 @@ logging, loading and service waits affect intervals. Separate those frames and
 the following interval when comparing steady play. The ordinary game clock,
 render path and default CSV columns are unchanged.
 
+For dense 3D comparisons, keep the same fixed ticks, camera and shadow settings.
+The `camera`, `shadow` and `caster` prefixes in each `[HarnessPresent]` row
+distinguish colour views, redrawn light charts and shadow-cache snapshot work.
+`Inputs` counts static draw owners before selection, summed across the relevant
+passes. `Leaves` counts individual bounds tests in the tree and
+`BranchesRejected` counts pruned internal nodes. `Visits` counts owners sent to
+ordinary object processing, including any that cannot safely be indexed.
+The camera and shadow `Visible`, `Draws` and `Triangles` fields cover geometry
+submission including dynamic objects. Later transparent, UI and compositor
+work can contribute to frame totals separately. A reused shadow chart has no
+draw traversal. Compare actual submissions and captured pixels too.
+
+In an editor toolbar Play-cycle test, create `<prefix>.<cycle>.resident`
+alongside the `.play` marker to wait for pending resources in Edit and Play.
+The check logs loaded meshes, failures, blocking mode and camera visits/inputs
+before Stop. Use this with `.capture` on large projects that would otherwise
+complete the short cycle while showing placeholders.
+
 `LOG_EVERY n` (0 disables), `ENTITY stable-id` select position/velocity/support telemetry.
 CSV preserves legacy step/time/pose/up/velocity/gravity/control and objN body columns,
 adding frame/fixed-step-count/paused. The first 19 fields are stable; runtime body

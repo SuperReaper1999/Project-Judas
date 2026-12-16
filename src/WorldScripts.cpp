@@ -107,7 +107,10 @@ bool RuntimeWorld::SetRuntimePlacement(EntityId id,const SceneTransform& t,bool 
             local.rotation=glm::inverse(parent.rotation)*transform.rotation;local.scale=transform.scale/parent.scale;}}
         o->transform=local;
     }
-    for(auto& r:m_staticRenderables)if(r.id==id){r.position=transform.position;r.rotation=transform.rotation;r.scale=transform.scale;}
+    for(auto& r:m_staticRenderables)if(r.id==id){
+        r.position=transform.position;r.rotation=transform.rotation;r.scale=transform.scale;
+        ExcludeFromStaticVisibility(r);
+    }
     for(auto& e:m_audioEmitters)if(e.id==id)e.transform=transform;
     for(auto& e:m_particleEmitters)if(e.id==id)e.transform=transform;
     for(auto& c:m_renderCameras)if(c.id==id)c.transform=transform;

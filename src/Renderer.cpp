@@ -497,6 +497,9 @@ Renderer::ScopedTerrainResources::~ScopedTerrainResources() {
 }
 void Renderer::TraceResourceOperation(ResourceTracePoint point, unsigned int handle, std::size_t bytes) const {
     if(m_render->trackShadowResources)++m_shadowResourceRevision;
+    if (m_render->trackShadowResources &&
+        (point == ResourceTracePoint::MeshCreated || point == ResourceTracePoint::MeshDestroyed))
+        ++m_meshBoundsRevision;
     if (!m_resourceTrace) return;
     ResourceTraceEvent event{point, {}, {}};
     event.handle = handle;
@@ -878,6 +881,12 @@ bool Renderer::UpdateMeshVertices(MeshHandle handle, const std::vector<MeshVerte
                  vertices.empty() ? nullptr : vertices.data(), GL_DYNAMIC_DRAW);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     if(invalidateShadowResources)++m_shadowResourceRevision;
+    // Once a mesh starts changing it takes the ordinary per-frame path.
+    // Further water, hair or deformable updates must not rebuild the district.
+    if (!mesh->mutableVertices) {
+        mesh->mutableVertices = true;
+        ++m_meshBoundsRevision;
+    }
     mesh->vertexCount = static_cast<GLsizei>(vertices.size());
     if(!mesh->lods.empty())mesh->lodPixels=0; // changed geometry invalidates offline error estimates
     mesh->bounds={};for(const auto& v:vertices)mesh->bounds.Include(v.position);
@@ -968,6 +977,12 @@ Renderer::GpuMesh* Renderer::GetMesh(MeshHandle handle) {
         return nullptr;
     }
     return &m_meshes[handle.id];
+}
+
+VisualBounds Renderer::RigidMeshBounds(MeshHandle handle) {
+    const auto* mesh = GetMesh(handle);
+    if (!mesh || mesh->mutableVertices || !mesh->restSkin.empty() || !mesh->structuralSections.empty()) return {};
+    return mesh->bounds;
 }
 
 VisualBounds Renderer::ShadowSkinnedMeshBounds(MeshHandle handle, const std::vector<glm::mat4>& skin) {

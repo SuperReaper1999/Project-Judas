@@ -12,6 +12,8 @@ struct PresentedObject {
 };
 struct PresentedObjects {
     std::vector<std::optional<PresentedObject>> statics, dynamics;
+    const StaticVisibility* visibility = nullptr;
+    StaticTraversalStats* casterStats = nullptr;
 };
 
 template<class SamplePose>

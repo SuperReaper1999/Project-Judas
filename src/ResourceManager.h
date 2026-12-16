@@ -218,6 +218,7 @@ public:
     static std::uint64_t EstimateTextureBytes(const TextureData& data);
 
     const ResourceStats& Stats() const;
+    bool HasPendingLoads() const { return !m_inFlight.empty(); }
     Renderer* GetRenderer() const { return m_renderer; }
     JobSystem* Jobs() const { return m_jobs; }
     // Snapshot of every entry for the editor (id, state, bytes, refs).

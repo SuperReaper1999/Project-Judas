@@ -3,6 +3,7 @@
 #include "WorldGraphicsState.h"
 #include "PlanetTiles.h"
 #include "WorldPresentation.h"
+#include "render/StaticVisibility.h"
 #include "CameraProjection.h"
 #include "PerformanceProfiler.h"
 #include "fluid/GameWaterRuntime.h"
@@ -13,6 +14,14 @@ bool RuntimeWorld::PrepareStartup(Renderer& renderer,int width,int height,bool& 
     JUDAS_PROFILE_SCOPE("Startup resource preparation");
     ready=false;error.clear();
     viewportWidth=width;viewportHeight=height;
+    // A dense non-streaming scene has already requested its authored meshes
+    // during Build. Keep pumping uploads and the splash, but don't submit the
+    // entire placeholder world on every batch. A real discovery draw and the
+    // normal readiness checks still run once the queue drains. Streaming views
+    // must keep drawing because they drive their own demand.
+    if (m_staticRenderables.size() >= JudasRender::StaticVisibility::kMinimumOwners &&
+        m_assets && !m_assets->VisualStreaming() && m_assets->HasPendingLoads())
+        return true;
     PrepareDeformableMechanics();
     UpdateAnimations(0);
     for(auto id:m_deformableOwners)if(IsPublished(id)){

@@ -38,6 +38,7 @@
 
 class NetworkSession;
 namespace JudasLighting { struct ShadowCaster; }
+namespace JudasRender { class StaticVisibility; }
 class PlanetTiles;
 struct PlanetView;
 class SceneSession;
@@ -314,6 +315,7 @@ public:
     const std::vector<DynamicVisual>& DynamicVisuals() const { return m_dynamicVisuals; }
     const std::vector<StaticBody>& StaticBodies() const { return m_staticBodies; }
     const std::vector<StaticRenderable>& StaticRenderables() const { return m_staticRenderables; }
+    const JudasRender::StaticVisibility* PresentationVisibility(Renderer&) const;
     bool SetLight(EntityId,const SceneLightComponent&);
     const std::vector<StaticLight>& StaticLights() const { return m_staticLights; }
     const std::vector<GravityRegion>& GravityRegions() const { return m_gravityRegions; }
@@ -788,6 +790,8 @@ private:
     std::map<EntityId,SpriteAnimationStep> m_spriteSteps;
     std::vector<StaticBody> m_staticBodies;
     std::vector<StaticRenderable> m_staticRenderables;
+    mutable std::unique_ptr<JudasRender::StaticVisibility> m_staticVisibility;
+    void ExcludeFromStaticVisibility(const StaticRenderable&);
     AudioSystem* m_audioSystem=nullptr;
     std::map<EntityId,std::string> m_audioIdentities;
     struct AudioResume {double time=0;AudioPlaybackState state=AudioPlaybackState::Stopped;bool requested=false,seekSubmitted=false;float groupGain=1;uint64_t fadeFrames=0;};

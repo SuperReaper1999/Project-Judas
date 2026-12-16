@@ -7,6 +7,7 @@
 #include "../PerformanceProfiler.h"
 #include "../render/ShadowPassCache.h"
 #include "../render/PresentedObjects.h"
+#include "../render/StaticVisibility.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <cstdlib>
 #include <cstring>
@@ -76,7 +77,8 @@ std::string ShadowRenderKey(const SceneRenderComponent& render) {
     Append(result,render);
     return result;
 }
-ShadowScene RuntimeShadowScene(const RuntimeWorld& world,float alpha,JudasRender::PresentedObjects* samples) {
+ShadowScene RuntimeShadowScene(const RuntimeWorld& world,float alpha,JudasRender::PresentedObjects* samples,
+                               const std::vector<Frustum>& charts) {
     JUDAS_PROFILE_SCOPE("Lighting caster snapshot");ShadowScene result;
     result.volatileContent=world.HasPlanets()||world.NetworkIfLoaded()||world.HasActiveRagdolls();
     // In large ordinary worlds a moving caster can invalidate every chart.
@@ -88,24 +90,27 @@ ShadowScene RuntimeShadowScene(const RuntimeWorld& world,float alpha,JudasRender
     // These draw owners already require every chart to be redrawn.
     if(result.volatileContent)return result;
     const auto& statics=world.StaticRenderables();
-    result.casters.reserve(statics.size());
-    for(std::size_t i=0;i<statics.size();++i){
+    const auto* index = samples ? samples->visibility : nullptr;
+    if (!index) result.casters.reserve(statics.size());
+    StaticTraversalStats ignored;
+    JudasRender::StaticVisibility::ForEach(index, statics.size(), charts.data(), charts.size(),
+        samples && samples->casterStats ? *samples->casterStats : ignored, [&](std::size_t i) {
         const auto& s=statics[i];
         const auto* def=world.RuntimeDefinition(s.id);
         if(!def||!world.IsPublished(s.id)||!s.render.visible||!s.render.castShadows||!def->renderVisible||
-           (def->render&&!def->render->visible))continue;
+           (def->render&&!def->render->visible))return;
         if(def->deformable||s.render.textureCamera)result.volatileContent=true;
-        if(s.render.shape==SceneShape::Sprite||s.render.shape==SceneShape::Planar)continue;
+        if(s.render.shape==SceneShape::Sprite||s.render.shape==SceneShape::Planar)return;
         const auto object=JudasRender::SampleObject(world,s.id,alpha,
             samples?&samples->statics[i]:nullptr,true,[&]{
                 return world.PresentedTransform(s.id,{s.position,s.rotation,s.scale},alpha);
             },def);
-        if(!object.visible)continue;
+        if(!object.visible)return;
         const bool moving=result.compactCasterKeys&&object.skin&&!object.skin->empty();
         auto& casters=moving?result.movingCasters:result.casters;
         casters.push_back(Caster(s.id,s.render,object.pose,world.Resources(),object.skin,
                                  result.compactCasterKeys,result.compactCasterKeys&&!moving));
-    }
+    });
     const auto& bodies=world.DynamicBodies();const auto& visuals=world.DynamicVisuals();
     for(size_t i=0;i<bodies.size();++i){
         const auto& v=visuals[i];
@@ -141,10 +146,10 @@ ShadowScene AuthoredShadowScene(const Scene& scene,ResourceManager& resources){
 }
 void PrepareShadows(Renderer& renderer,const SceneSettings& settings,const std::vector<DynamicLight>& lights,
                     const ShadowScene& scene,const std::function<void()>& draw) {
-    PrepareRuntimeShadows(renderer, settings, lights, false, [&]() -> const ShadowScene& {return scene;},draw);
+    PrepareRuntimeShadows(renderer, settings, lights, false, [&](const auto&) -> const ShadowScene& {return scene;},draw);
 }
 void PrepareRuntimeShadows(Renderer& renderer,const SceneSettings& settings,const std::vector<DynamicLight>& lights,
-                          bool terrain,const std::function<const ShadowScene&()>& snapshot,
+                          bool terrain,const std::function<const ShadowScene&(const std::vector<Frustum>&)>& snapshot,
                           const std::function<void()>& draw){
     JUDAS_PROFILE_SCOPE("Lighting shadow planning");
     const auto view=renderer.ViewMatrix(),projection=renderer.ProjectionMatrix();
@@ -188,7 +193,27 @@ void PrepareRuntimeShadows(Renderer& renderer,const SceneSettings& settings,cons
         (chosen||unchangedProjection)&&!(reuse&&std::strcmp(reuse,"0")==0);
     // When every projection must redraw, avoid serializing a large terrain
     // scene. After motion stops, observe a new exact key before enabling reuse.
-    const auto* scene=observeContent?&snapshot():nullptr;
+    // Plan the exact projections once. The caster snapshot must cover every
+    // light frustum, including point faces looking away from the camera.
+    struct Chart { int slot; std::uint64_t source; glm::mat4 matrix; };
+    std::array<Chart, kShadowMapCount> charts;
+    std::size_t count = 0;
+    for (unsigned i = 0; i < cascades; ++i)
+        charts[count++] = {int(i), 0, directional[i]};
+    for (const auto& l : selected) if (l.shadowMapIndex >= 0) {
+        if (l.kind == LightKind::Spot)
+            charts[count++] = {l.shadowMapIndex, l.identity, ComputeSpotShadowMatrix(
+                l.position, l.direction, l.outerConeDegrees, l.range)};
+        else for (unsigned face = 0; face < 6; ++face)
+            charts[count++] = {l.shadowMapIndex + int(face), l.identity,
+                               ComputePointShadowMatrix(l.position, l.range, face)};
+    }
+    std::vector<Frustum> frusta;
+    if (observeContent) {
+        frusta.reserve(count);
+        for (std::size_t i = 0; i < count; ++i) frusta.emplace_back(charts[i].matrix);
+    }
+    const auto* scene=observeContent?&snapshot(frusta):nullptr;
     const bool cacheable=scene&&!scene->volatileContent;
     std::vector<std::uint64_t> tokens,movingTokens;
     if(cacheable&&scene->compactCasterKeys){
@@ -196,7 +221,8 @@ void PrepareRuntimeShadows(Renderer& renderer,const SceneSettings& settings,cons
         tokens.resize(scene->casters.size());
         movingTokens.resize(scene->movingCasters.size());
     }
-    auto render=[&](int slot,std::uint64_t identity,const glm::mat4& matrix){
+    auto render=[&](std::size_t chart){
+        const auto& [slot, identity, matrix] = charts[chart];
         JudasRender::ShadowPassKey key;
         bool trackContent=cacheable;
         if(trackContent){
@@ -207,7 +233,7 @@ void PrepareRuntimeShadows(Renderer& renderer,const SceneSettings& settings,cons
             key.viewDependentLod=renderer.HasViewDependentMeshLods();
             if(key.viewDependentLod){key.cameraView=view;key.cameraProjection=projection;key.viewport=renderer.RenderTargetDiagnostics().viewport;}
             key.resourceRevision=renderer.ShadowResourceRevision();
-            const Frustum frustum(matrix);
+            const auto& frustum = frusta[chart];
             const auto appendCasters=[&](const std::vector<ShadowCaster>& casters,
                                          std::vector<std::uint64_t>& ids){
                 for(std::size_t i=0;i<casters.size();++i){
@@ -261,14 +287,8 @@ void PrepareRuntimeShadows(Renderer& renderer,const SceneSettings& settings,cons
         // next time. Unknown dynamic owners never publish reusable snapshots.
         if(trackContent)cache.Remember(key);
     };
-    if(renderer.ShadowsEnabled()){
-        for(unsigned cascade=0;cascade<cascades;++cascade)
-            render(cascade,0,directional[cascade]);
-        for(const auto& l:selected)if(l.shadowMapIndex>=0){
-            if(l.kind==LightKind::Spot)render(l.shadowMapIndex,l.identity,ComputeSpotShadowMatrix(l.position,l.direction,l.outerConeDegrees,l.range));
-            else for(unsigned face=0;face<6;++face)render(l.shadowMapIndex+int(face),l.identity,ComputePointShadowMatrix(l.position,l.range,face));
-        }
-    }
+    if (renderer.ShadowsEnabled())
+        for (std::size_t i = 0; i < count; ++i) render(i);
     renderer.SetDynamicLights(selected);
 }
 }

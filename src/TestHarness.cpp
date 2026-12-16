@@ -240,14 +240,27 @@ int RunTestHarness(Window& window,Renderer& renderer,InteractivePlay& play,const
     const double ms=1000./double(SDL_GetPerformanceFrequency());
     const auto& clock=play.LastClockState();
     const auto& stats=renderer.Stats();
+    const auto& camera=stats.staticCamera;
+    const auto& shadow=stats.staticShadow;
+    const auto& casters=stats.staticCasters;
     std::fprintf(stderr,"[HarnessPresent] frame=%d intervalMs=%.6f activeMs=%.6f steps=%d clipped=%.9g "
                  "discarded=%.9g capped=%d width=%d height=%d interval=%d visible=%u draws=%u triangles=%u "
-                 "shadows=%u lights=%u particles=%u capture=%d\n",
+                 "shadows=%u lights=%u particles=%u capture=%d "
+                 "cameraInputs=%u cameraVisits=%u cameraLeaves=%u cameraBranchesRejected=%u "
+                 "cameraVisible=%u cameraDraws=%u cameraTriangles=%u "
+                 "shadowInputs=%u shadowVisits=%u shadowLeaves=%u shadowBranchesRejected=%u "
+                 "shadowVisible=%u shadowDraws=%u shadowTriangles=%u "
+                 "casterInputs=%u casterVisits=%u casterLeaves=%u casterBranchesRejected=%u\n",
                  frame,previousSwap?double(now-previousSwap)*ms:0.,double(now-begin)*ms,
                  play.LastFixedStepsThisFrame(),clock.incomingClippedSeconds,clock.discardedSeconds,
                  int(clock.capReached),window.Width(),window.Height(),GraphicsGetSwapInterval(),
                  stats.renderablesVisible,stats.drawCalls,stats.triangles,stats.shadowPasses,
-                 stats.dynamicLights,stats.particlesSubmitted,int(capture));
+                 stats.dynamicLights,stats.particlesSubmitted,int(capture),
+                 camera.inputs,camera.visited,camera.leafTests,camera.branchesRejected,
+                 camera.visible,camera.draws,camera.triangles,
+                 shadow.inputs,shadow.visited,shadow.leafTests,shadow.branchesRejected,
+                 shadow.visible,shadow.draws,shadow.triangles,
+                 casters.inputs,casters.visited,casters.leafTests,casters.branchesRejected);
     previousSwap=now;
    }
    const Command *expectedError = nullptr;

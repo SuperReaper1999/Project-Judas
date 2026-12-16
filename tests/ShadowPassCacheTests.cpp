@@ -7,6 +7,7 @@
 #include "WorldGraphicsState.h"
 #include "ShadowTransforms.h"
 #include "render/ShadowPassCache.h"
+#include "render/StaticVisibility.h"
 #include "lighting/ShadowSystem.h"
 #include "terrain/TerrainBrush.h"
 #include <algorithm>
@@ -34,7 +35,48 @@ void Reuse(bool enabled) {
     setenv("JUDAS_SHADOW_REUSE", enabled ? "1" : "0", 1);
 #endif
 }
+void Hierarchy(bool enabled) {
+#ifdef _WIN32
+    _putenv_s("JUDAS_STATIC_VISIBILITY", enabled ? "1" : "0");
+#else
+    setenv("JUDAS_STATIC_VISIBILITY", enabled ? "1" : "0", 1);
+#endif
+}
+
+void VisibilityQueries() {
+    constexpr unsigned size = 1027;
+    JudasRender::StaticVisibility index(size, 2, 3);
+    std::vector<VisualBounds> bounds(size);
+    for (unsigned i = 0; i < size; ++i) {
+        // Deliberately interleave distant clusters and cross 64-bit page boundaries.
+        const glm::vec3 p(float((i * 37) % 61) - 30, float(i % 3) - 1, float((i * 23) % 41) - 20);
+        if (i % 99 != 0) bounds[i] = {p - glm::vec3(.5f), p + glm::vec3(.5f)};
+        index.Add(i, bounds[i]);
+    }
+    index.Exclude(127);
+    bounds[127] = {};
+    const auto matches = [&](const std::vector<Frustum>& views) {
+        std::vector<std::size_t> actual, expected;
+        for (unsigned i = 0; i < size; ++i)
+            if (std::any_of(views.begin(), views.end(), [&](const Frustum& f) { return f.IsVisible(bounds[i]); }))
+                expected.push_back(i);
+        StaticTraversalStats work;
+        JudasRender::StaticVisibility::ForEach(&index, size, views.data(), views.size(), work,
+                                               [&](std::size_t i) { actual.push_back(i); });
+        return actual == expected && work.inputs == size && work.visited == expected.size() &&
+               work.branchesRejected && work.leafTests < size / 2;
+    };
+    const auto camera = glm::perspective(glm::radians(52.f), 1.5f, .1f, 12.f);
+    Check(matches({Frustum(camera)}), "hierarchy prunes branches and preserves the exact ordered camera set");
+    Check(matches({Frustum(camera), Frustum(glm::ortho(-4.f, 3.f, -5.f, 8.f, -5.f, 5.f)),
+                   Frustum(camera * glm::translate(glm::mat4(1), glm::vec3(-13, 0, 2)))}),
+          "overlapping frusta visit unknown and selected owners once in authored order");
+    Check(index.Matches(size, 2, 3) && !index.Matches(size, 3, 3) &&
+          !index.Matches(size, 2, 4) && !index.Matches(size - 1, 2, 3),
+          "origin, resource and size changes invalidate cached bounds");
+}
 void Pure() {
+    VisibilityQueries();
     using namespace JudasRender;
     const auto stable=ComputeStableDirectionalShadowMatrix({0,0,0},{0,1,0},16,48,1024);
     const auto subtexel=ComputeStableDirectionalShadowMatrix({.001f,.001f,.001f},{0,1,0},16,48,1024);
@@ -255,15 +297,22 @@ void EmitterContracts(const std::filesystem::path& output) {
     renderer.DestroyMaterial(surface.handle);
 }
 
+void WriteCube(const std::filesystem::path& path, float halfWidth = 1) {
+    std::ofstream obj(path);
+    for (int z : {-1, 1}) {
+        obj << "v " << -halfWidth << " -1 " << z << "\nv " << halfWidth << " -1 " << z
+            << "\nv " << halfWidth << " 1 " << z << "\nv " << -halfWidth << " 1 " << z << '\n';
+    }
+    obj << "f 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 4 8 7 3\nf 1 5 8 4\nf 2 3 7 6\n";
+}
+
 // Exercise the editor viewport's authored path without rebuilding the scene
 // between edits. The receiving floor is itself a non-casting mesh.
 void AuthoredMeshSwitch(const std::filesystem::path& output) {
     const auto root = std::filesystem::absolute(output);
     std::filesystem::create_directories(root / "Assets");
     const auto obj = root / "cube.obj";
-    std::ofstream(obj) << "v -1 -1 -1\nv 1 -1 -1\nv 1 1 -1\nv -1 1 -1\n"
-                         "v -1 -1 1\nv 1 -1 1\nv 1 1 1\nv -1 1 1\n"
-                         "f 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 4 8 7 3\nf 1 5 8 4\nf 2 3 7 6\n";
+    WriteCube(obj);
     EngineHost host;
     std::string error;
     if (!host.Init("Authored mesh shadow switch", 320, 240, false, error)) {
@@ -566,6 +615,202 @@ void Native(const std::filesystem::path &output) {
           "restoring default quality recovers exact pixels with the same simulation clock");
     world.Destroy();
 }
+void OffscreenCaster(const std::filesystem::path& output) {
+    EngineHost host;
+    std::string error;
+    if (!host.Init("Independent visibility", 320, 240, false, error)) {
+        Check(false, error.c_str());
+        return;
+    }
+    const auto root = std::filesystem::absolute(output / "visibility-assets");
+    std::filesystem::create_directories(root / "Assets");
+    const auto path = root / "Assets" / "building.obj";
+    WriteCube(path);
+    host.OpenProjectAssets(root.string(), (root / "Assets").string());
+    auto& assets = host.Resources();
+    assets.SetBlockingMode(false);
+    AssetRecord mesh;
+    if (const auto* existing = host.Assets().FindByRelativePath("Assets/building.obj"))
+        mesh = *existing;
+    else if (!host.Assets().Track(path.string(), mesh, error)) {
+        Check(false, error.c_str());
+        return;
+    }
+    Scene scene;
+    scene.Settings().sunEnabled = true;
+    scene.Settings().sunDirection = glm::normalize(glm::vec3(1, .6f, .1f));
+    scene.Settings().ambientColor = {.08f, .08f, .08f};
+    auto& floor = scene.CreateObject("Receiver");
+    floor.transform.position = {0, -.1f, 0};
+    floor.render.emplace().halfExtents = {9, .1f, 9};
+    auto& building = scene.CreateObject("Offscreen caster");
+    const auto id = building.id;
+    building.transform.position = {4.5f, 1.5f, 0};
+    building.transform.scale = {.5f, 1.5f, .75f};
+    building.render.emplace().shape = SceneShape::Mesh;
+    building.render->meshAsset = mesh.id;
+    SceneObjectId farId = 0;
+    for (int i = 0; i < 300; ++i) {
+        auto& far = scene.CreateObject("Far district");
+        if (!i) farId = far.id;
+        far.transform.position = {1000.f + i, 0, -400.f};
+        far.render.emplace();
+    }
+    RuntimeWorld world;
+    if (!world.Build(scene, &host.Resources(), error)) {
+        Check(false, error.c_str());
+        return;
+    }
+    auto& renderer = host.GetRenderer();
+    renderer.ResetStats();
+    bool ready = false;
+    Check(assets.HasPendingLoads() && world.PrepareStartup(renderer, 320, 240, ready, error) &&
+          !ready && renderer.Stats().drawCalls == 0 && !renderer.Stats().staticCamera.inputs,
+          "pending non-streaming uploads do not repeatedly submit a dense placeholder scene");
+    assets.WaitForAll();
+    Check(assets.TryGetMesh(mesh.id).IsValid() && world.PrepareStartup(renderer, 320, 240, ready, error) &&
+          ready && renderer.Stats().staticCamera.inputs == 302 && world.SimulationTimeSeconds() == 0,
+          "resident discovery still renders the district before any gameplay steps");
+    assets.SetBlockingMode(true);
+    glm::vec3 target(0);
+    const auto frame = [&](bool hierarchy, bool cache) {
+        Hierarchy(hierarchy);
+        Reuse(cache);
+        renderer.ResetStats();
+        const auto eye = target + glm::vec3(0, 8, 0);
+        RenderWorldFrame(renderer, 320, 240, world, glm::lookAt(eye, target, glm::vec3(0, 0, -1)),
+                         glm::ortho(-3.2f, 3.2f, -2.4f, 2.4f, .1f, 30.f), eye, 1);
+        std::vector<unsigned char> image;
+        renderer.CaptureFrame(320, 240, image);
+        return image;
+    };
+    const auto reference = frame(false, false);
+    const auto linear = renderer.Stats();
+    const auto lit = frame(true, true);
+    const auto work = renderer.Stats();
+    Check(reference == lit && linear.drawCalls == work.drawCalls && linear.triangles == work.triangles &&
+          linear.staticCamera.visited == 302 && work.staticCamera.visited == 1 &&
+          work.staticShadow.visited == 2 * work.shadowPasses && work.staticCasters.visited == 2 &&
+          work.staticCamera.branchesRejected && work.staticShadow.branchesRejected,
+          "only the receiver visits the camera path while both owners contribute to the light");
+    Check(frame(true, true) == lit && renderer.Stats().reusedShadowPasses == 3,
+          "stationary indexed casters reuse all exact charts");
+    Check(world.SetRenderVisible(id, true, false), "hide the off-camera building");
+    const auto clear = frame(true, true);
+    std::size_t brighter = 0;
+    for (std::size_t i = 0; i < clear.size(); i += 3)
+        if (clear[i] > lit[i] + 8) ++brighter;
+    Check(brighter > 500 && clear == frame(false, false), "only the shadow disappears, including on a cache hit candidate");
+    WriteRgbPng((output / "off-camera-shadow.png").string(), 320, 240, lit);
+    WriteRgbPng((output / "off-camera-clear.png").string(), 320, 240, clear);
+    Check(world.SetRenderVisible(id, true, true), "restore the off-camera building");
+    const auto reload = [&](float halfWidth) {
+        WriteCube(path, halfWidth);
+        assets.Invalidate(mesh.id);
+        Check(assets.GetMesh(mesh.id, error).IsValid(), "reload geometry under the same asset ID");
+        return frame(true, true);
+    };
+    const auto enlarged = reload(5);
+    Check(renderer.Stats().staticCamera.visited == 2 && enlarged != lit && enlarged == frame(false, false),
+          "growing geometry crosses the camera edge and invalidates cached bounds and depth");
+    Check(reload(1) == lit && renderer.Stats().staticCamera.visited == 1,
+          "shrinking the mesh restores the original shadow and camera rejection");
+    auto pose = scene.Find(id)->transform;
+    pose.position.x = 0;
+    Check(world.SetRuntimeTransform(id, pose), "teleport an indexed building into the camera");
+    const auto moved = frame(true, true);
+    Check(moved != lit && moved == frame(false, false), "a moved owner cannot be hidden by an obsolete leaf");
+    Check(world.RequestOrigin({512, 0, 0}, error) && world.CommitOrigin(), "rebase the populated world");
+    target.x = -512;
+    const auto shifted = frame(true, true);
+    Check(shifted == frame(false, false) && shifted != clear, "rebased bounds match a fresh linear traversal");
+    renderer.SetCullingEnabled(false);
+    frame(true, false);
+    Check(renderer.Stats().staticCamera.visited == 302 && !renderer.Stats().staticCamera.branchesRejected,
+          "disabling frustum culling also bypasses hierarchical rejection");
+    renderer.SetCullingEnabled(true);
+    Reuse(true);
+    world.Destroy();
+
+    // Child bounds depend on another owner's pose. Moving its invisible
+    // parent must reveal it without relying on the child's placement setter.
+    const auto parent = scene.CreateObject("Building parent").id;
+    scene.Find(id)->parent = parent;
+    target = glm::vec3(0);
+    if (!world.Build(scene, &assets, error)) {
+        Check(false, error.c_str());
+        return;
+    }
+    Check(frame(true, true) == lit && renderer.Stats().staticCamera.visited == 2,
+          "a parented mesh stays on the ordered fallback path alongside indexed owners");
+    auto parentPose = scene.Find(parent)->transform;
+    parentPose.position.x = -4.5f;
+    Check(world.SetRuntimeTransform(parent, parentPose), "move the parent without moving its child directly");
+    const auto followed = frame(true, true);
+    Check(followed != lit && followed == frame(false, false),
+          "inherited motion reveals the same mesh and shadow as a full traversal");
+    SceneObject extra;
+    extra.name = "Runtime building";
+    extra.render.emplace();
+    extra.transform.position = {1000, 1, 0};
+    const auto distant = world.CreateEntity(extra, nullptr, &error);
+    Check(distant && frame(true, true) == followed && renderer.Stats().staticCamera.inputs == 303,
+          "a distant runtime owner joins the index without changing the view");
+    extra.transform.position = {-2, 1, 0};
+    Check(world.DestroyEntity(distant, &error) && world.CreateEntity(extra, nullptr, &error),
+          "replace a static owner between draws without changing the collection size");
+    const auto replaced = frame(true, true);
+    Check(renderer.Stats().staticCamera.inputs == 303 && renderer.Stats().staticCamera.visited == 3,
+          "a replacement cannot inherit the previous owner's off-screen leaf");
+    Check(replaced == frame(false, false), "the replacement and its shadow match a full traversal");
+    // A box the same colour as the floor can blend in under the building's
+    // shadow. Give the image comparison a separate positive control in sunlight.
+    extra.render->color = {.85f, .07f, .18f};
+    extra.transform.position = {2, 1, 1};
+    Check(world.CreateEntity(extra, nullptr, &error) != 0, "place a distinctive sunlit building");
+    const auto coloured = frame(true, true);
+    Check(coloured != replaced && coloured == frame(false, false),
+          "the new coloured building is visible from above and matches the reference");
+    world.Destroy();
+
+    // Two simultaneous views with disjoint districts. The secondary view
+    // also selects a local point light, with six independently culled faces.
+    auto& camera = scene.CreateObject("Remote district camera");
+    const auto cameraId = camera.id;
+    camera.transform.position = {1000, 6, -400};
+    camera.transform.rotation = glm::angleAxis(glm::radians(-90.f), glm::vec3(1, 0, 0));
+    camera.renderCamera.emplace().farPlane = 25;
+    auto& lamp = scene.CreateObject("Remote point light");
+    lamp.transform.position = {999, 3, -398};
+    lamp.light.emplace().range = 10;
+    lamp.light->castsShadow = true;
+    if (!world.Build(scene, &assets, error)) {
+        Check(false, error.c_str());
+        return;
+    }
+    const auto both = [&](bool indexed) {
+        auto main = frame(indexed, indexed);
+        TextureData remote;
+        Check(renderer.ReadTextureForDiagnostics(world.CameraTexture(cameraId), remote) && !remote.pixels.empty(),
+              "read back the remote camera texture");
+        return std::make_pair(std::move(main), std::move(remote.pixels));
+    };
+    const auto original = both(false);
+    const auto indexed = both(true);
+    const auto twoViews = renderer.Stats();
+    Check(indexed == original && twoViews.staticCamera.inputs == 604 &&
+          twoViews.staticCamera.visited < 20 && twoViews.staticCasters.inputs == 604 &&
+          twoViews.shadowPasses + twoViews.reusedShadowPasses >= 12,
+          "two cameras, their sun charts and the remote point faces match full traversal");
+    Check(world.SetRenderVisible(farId, true, false), "hide a building visible only from the remote view");
+    const auto hidden = both(true);
+    Check(hidden.first == indexed.first && hidden.second != indexed.second && hidden == both(false),
+          "the remote view changes without borrowing or corrupting the main view's cache");
+    Hierarchy(true);
+    Reuse(true);
+    world.Destroy();
+}
+
 void LargeWorldCacheContracts() {
     EngineHost host;
     std::string error;
@@ -784,6 +1029,7 @@ int main(int argc, char **argv) {
         EmitterContracts(output / "emitters");
         AuthoredMeshSwitch(output / "mesh-switch");
         Native(output);
+        OffscreenCaster(output);
         LargeWorldCacheContracts();
         TerrainCacheContracts();
     }

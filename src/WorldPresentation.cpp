@@ -27,6 +27,56 @@
 #include "PlanetTerrain.h"
 #include "lighting/ShadowSystem.h"
 #include "render/PresentedObjects.h"
+#include "render/StaticVisibility.h"
+
+namespace {
+VisualBounds StaticBounds(const RuntimeWorld& world, Renderer& renderer,
+                          const RuntimeWorld::StaticRenderable& object) {
+    const auto& render = object.render;
+    const auto* def = world.RuntimeDefinition(object.id);
+    // StaticRenderable also includes followers, physical owners and other
+    // varying poses. Never freeze those at a presentation sample.
+    if (!def || def->parent || def->body || def->characterMotor || def->wheel ||
+        def->socket || def->animation || def->ragdoll || def->deformable ||
+        def->landscape || def->planet || render.textureCamera || !render.shadowMeshAsset.empty())
+        return {};
+    VisualBounds local;
+    const auto pose = world.PresentedTransform(object.id, {object.position, object.rotation, object.scale}, 1);
+    auto scale = pose.scale;
+    if (render.shape == SceneShape::Box) {
+        local = {glm::vec3(-.5f), glm::vec3(.5f)};
+        scale = render.halfExtents * scale * 2.f;
+    } else if (render.shape == SceneShape::Sphere) {
+        local = {glm::vec3(-1), glm::vec3(1)};
+        scale *= render.radius;
+    } else if (render.shape == SceneShape::Mesh && world.Resources()) {
+        local = renderer.RigidMeshBounds(world.Resources()->TryGetMesh(render.meshAsset));
+    } else return {};
+    return TransformBounds(local, glm::translate(glm::mat4(1), pose.position) *
+                           glm::mat4_cast(pose.rotation) * glm::scale(glm::mat4(1), scale));
+}
+} // namespace
+
+const JudasRender::StaticVisibility* RuntimeWorld::PresentationVisibility(Renderer& renderer) const {
+    // Leave small worlds, remote interpolation and streaming demand unchanged.
+    const auto size = m_staticRenderables.size();
+    if (size < JudasRender::StaticVisibility::kMinimumOwners || !renderer.CullingEnabled() || NetworkIfLoaded() ||
+        (m_assets && m_assets->VisualStreaming())) return nullptr;
+    const auto* option = std::getenv("JUDAS_STATIC_VISIBILITY");
+    if (option && std::strcmp(option, "0") == 0) return nullptr;
+    const auto resources = renderer.MeshBoundsRevision();
+    if (!m_staticVisibility || !m_staticVisibility->Matches(size, OriginRevision(), resources)) {
+        // Startup presents a hidden frame for every upload batch. Wait for
+        // residency before indexing, never build a tree of placeholders.
+        if (m_assets && m_assets->HasPendingLoads()) return nullptr;
+        JUDAS_PROFILE_SCOPE("Static visibility build");
+        auto index = std::make_unique<JudasRender::StaticVisibility>(size, OriginRevision(), resources);
+        for (std::size_t i = 0; i < size; ++i)
+            index->Add(unsigned(i), StaticBounds(*this, renderer, m_staticRenderables[i]));
+        m_staticVisibility = std::move(index);
+    }
+    return m_staticVisibility.get();
+}
 
 std::vector<MaterialBinding> BuildRenderMaterialBindings(ResourceManager* resources,const SceneRenderComponent& render,const std::vector<MeshPrimitive>* derivedParts) {
     // An absent binding already inherits the mesh primitive's source
@@ -299,25 +349,28 @@ static void DrawWorldGeometry(Renderer& r, const RuntimeWorld& world, float alph
                               PresentedObjects* objects, MeshPreparation* prepared = nullptr) {
     JUDAS_PROFILE_SCOPE("World culling and opaque submission");
     RendererProfileScope opaqueGPU(r, r.IsShadowPass() ? nullptr : "World opaque geometry");
+    const auto before = r.Stats();
+    auto& pass = r.StaticDrawStats();
     r.BeginMeshBatch();
     const auto& quality=r.Quality();
     std::optional<glm::vec3> eye;
     if(options.limitDecorativeDistance&&!r.IsShadowPass()) eye=glm::vec3(glm::inverse(r.ViewMatrix())[3]);
     const auto& statics = world.StaticRenderables();
-    for (std::size_t i = 0; i < statics.size(); ++i) {
+    JudasRender::StaticVisibility::ForEach(objects ? objects->visibility : nullptr, statics.size(),
+                                          &r.CurrentFrustum(), 1, pass, [&](std::size_t i) {
         const auto& s = statics[i];
-        if(IsDecoration(s.render)&&!KeepOptionalVisual(s.id,quality.decorativeDensity))continue;
+        if(IsDecoration(s.render)&&!KeepOptionalVisual(s.id,quality.decorativeDensity))return;
         const auto [t, skin, layer, visible] = SampleObject(world, s.id, alpha, objects ? &objects->statics[i] : nullptr, true, [&] {
             return world.PresentedTransform(s.id, {s.position, s.rotation, s.scale}, alpha);
         });
-        if(!visible)continue;
-        if(!InDecorativeRange(s.render,t.position,eye,quality.decorativeDistanceScale))continue;
+        if(!visible)return;
+        if(!InDecorativeRange(s.render,t.position,eye,quality.decorativeDistanceScale))return;
         r.SetRenderLayer(layer);
         ShadowMeshBindings* reuse = prepared && s.render.shape == SceneShape::Mesh && !s.render.textureCamera
                                   ? &prepared->objects[i] : nullptr;
         DrawRenderable(r, world.Resources(), s.render, t.position, t.rotation, t.scale, 1.0f,
                        world.CameraTexture(s.render.textureCamera), skin, s.id, reuse, prepared);
-    }
+    });
     if (options.includeTerrain && world.HasPlanets()) {
         RendererProfileScope terrainGPU(r, r.IsShadowPass() ? nullptr : "Planet terrain");
         world.DrawPlanets(r);
@@ -368,6 +421,9 @@ static void DrawWorldGeometry(Renderer& r, const RuntimeWorld& world, float alph
 
     r.EndMeshBatch();
     world.DrawHair(r);
+    pass.visible += r.Stats().renderablesVisible - before.renderablesVisible;
+    pass.draws += r.Stats().drawCalls - before.drawCalls;
+    pass.triangles += r.Stats().triangles - before.triangles;
 }
 
 void DrawWorldGeometry(Renderer& renderer, const RuntimeWorld& world,                        float alpha, const WorldDrawOptions& options) {
@@ -578,6 +634,8 @@ void RenderWorldFrame(Renderer& renderer, int width, int height, const RuntimeWo
     // Targets/viewport are restored by Renderer; no pass borrows another eye's
     // directional coverage or stale spotlight assignment.
     PresentedObjects presentedObjects;
+    presentedObjects.visibility = world.PresentationVisibility(renderer);
+    presentedObjects.casterStats = &renderer.StaticCasterStats();
     presentedObjects.statics.resize(world.StaticRenderables().size());
     presentedObjects.dynamics.resize(world.DynamicBodies().size());
     std::optional<JudasLighting::ShadowScene> shadowScene;
@@ -596,8 +654,11 @@ void RenderWorldFrame(Renderer& renderer, int width, int height, const RuntimeWo
         // This sample's views borrow the same immutable inputs. Each view
         // still resolves camera textures, frustum membership and mesh LOD.
         JudasLighting::PrepareRuntimeShadows(renderer,settings,lights,world.HasRuntimeLandscapes(),
-            [&]() -> const JudasLighting::ShadowScene& {
-                if(!shadowScene)shadowScene.emplace(JudasLighting::RuntimeShadowScene(world,alpha,&presentedObjects));
+            [&](const std::vector<Frustum>& charts) -> const JudasLighting::ShadowScene& {
+                // An indexed snapshot covers only this view's charts. The
+                // unfiltered snapshot remains shareable across all cameras.
+                if (!shadowScene || presentedObjects.visibility)
+                    shadowScene.emplace(JudasLighting::RuntimeShadowScene(world,alpha,&presentedObjects,charts));
                 return *shadowScene;
             },[&]{
             if (reuse && prepared.objects.empty())
@@ -733,6 +794,9 @@ void RenderWorldFrame(Renderer& renderer, int width, int height, const RuntimeWo
     JUDAS_PROFILE_COUNTER("Submitted triangles all passes",stats.triangles-beforeStats.triangles,ProfileCounterMode::Sum);
     JUDAS_PROFILE_COUNTER("Visible renderables all passes",stats.renderablesVisible-beforeStats.renderablesVisible,ProfileCounterMode::Sum);
     JUDAS_PROFILE_COUNTER("Frustum rejected all passes",stats.renderablesCulled-beforeStats.renderablesCulled,ProfileCounterMode::Sum);
+    JUDAS_PROFILE_COUNTER("Camera static owners visited",stats.staticCamera.visited-beforeStats.staticCamera.visited,ProfileCounterMode::Sum);
+    JUDAS_PROFILE_COUNTER("Shadow static owners visited",stats.staticShadow.visited-beforeStats.staticShadow.visited,ProfileCounterMode::Sum);
+    JUDAS_PROFILE_COUNTER("Static caster snapshot visits",stats.staticCasters.visited-beforeStats.staticCasters.visited,ProfileCounterMode::Sum);
     JUDAS_PROFILE_COUNTER("Layer rejected all passes",stats.layerRejectedDraws-beforeStats.layerRejectedDraws,ProfileCounterMode::Sum);
     JUDAS_PROFILE_COUNTER("Particles submitted",stats.particlesSubmitted-beforeStats.particlesSubmitted,ProfileCounterMode::Sum);
     JUDAS_PROFILE_COUNTER("Secondary passes",stats.offscreenPasses-beforeStats.offscreenPasses,ProfileCounterMode::Sum);

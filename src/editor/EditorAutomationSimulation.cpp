@@ -304,6 +304,10 @@ void EditorAutomation::RunPlayCycle() {
         if (fs::exists(prefix + ".quit"))
             app.m_quit = true;
         else if (fs::exists(prefix + ".play")) {
+            // Dense captures can otherwise complete on placeholders. Let
+            // Edit drive its normal asynchronous demand before pressing Play.
+            if (fs::exists(prefix + ".resident") && host.Resources().HasPendingLoads())
+                return;
             const bool fields = fs::exists(prefix + ".fields");
             if (fields && !playCycle && BeforeLiveInspectorStart(prefix))
                 return;
@@ -328,6 +332,14 @@ void EditorAutomation::RunPlayCycle() {
                 return;
             if (playFrame < 32)
                 return;
+            if (fs::exists(prefix + ".resident")) {
+                if (host.Resources().HasPendingLoads()) return;
+                const auto& stats = host.Resources().Stats();
+                const auto& camera = host.GetRenderer().Stats().staticCamera;
+                std::fprintf(stderr, "[editor Play check] meshes=%zu failed=%zu blocking=%d camera=%u/%u\n",
+                             stats.loadedMeshes, stats.failed, int(host.Resources().BlockingMode()),
+                             camera.visited, camera.inputs);
+            }
             if (debuggerCheck && RunReloadCheck(prefix)) return;
             const auto *scripts = world->Scripts();
             const auto steps = app.m_playSession.play->FixedStepsSinceReset();

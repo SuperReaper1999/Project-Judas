@@ -5,6 +5,7 @@
 #include "SceneSession.h"
 #include "PerformanceProfiler.h"
 #include "RuntimeWorld.h"
+#include "render/StaticVisibility.h"
 #include "PlanarAuthoring.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include "CollisionAuthoring.h"
@@ -621,6 +622,9 @@ bool RuntimeWorld::AppendSceneObjects(const Scene& scene, bool authored,
             std::string assetError;
             if (!RequestVisualAssets(o, &assetError)) return fail(o, assetError);
             if (o.render->shape == SceneShape::Compound) return fail(o, "compound render needs a dynamic body");
+            // Removals change the size. An append can also replace a removed
+            // owner in the same tick. Dynamic spawns leave this order alone.
+            m_staticVisibility.reset();
             m_staticRenderables.push_back(sr);
         }
 
@@ -933,6 +937,11 @@ bool RuntimeWorld::GetEntityState(EntityId id, EntityPhysicalState& outState) co
     return true;
 }
 
+void RuntimeWorld::ExcludeFromStaticVisibility(const StaticRenderable& object) {
+    if (m_staticVisibility)
+        m_staticVisibility->Exclude(std::size_t(&object - m_staticRenderables.data()));
+}
+
 bool RuntimeWorld::SetEntityState(EntityId id, const EntityPhysicalState& state) {
     if(!PlanarCommandAllowed(m_physics,RuntimeBody(id),{state.position,state.rotation},&state.linearVelocity,&state.angularVelocity))return false;
     EntityRecord* e = FindEntity(id);
@@ -947,7 +956,10 @@ bool RuntimeWorld::SetEntityState(EntityId id, const EntityPhysicalState& state)
         SetRuntimeTransform(id,t);if(auto* motor=RuntimeCharacter(id))motor->velocity=state.linearVelocity;
     }
     if (e->slot == std::numeric_limits<std::size_t>::max()) {
-        for(auto& r:m_staticRenderables)if(r.id==id){r.position=state.position;r.rotation=state.rotation;}
+        for(auto& r:m_staticRenderables)if(r.id==id){
+            r.position=state.position;r.rotation=state.rotation;
+            ExcludeFromStaticVisibility(r);
+        }
         for(auto& b:m_staticBodies)if(b.id==id){m_physics.ResetBody(b.handle,state.position,state.rotation);b.position=state.position;b.rotation=state.rotation;}
         for(auto& a:m_audioEmitters)if(a.id==id){a.transform.position=state.position;a.transform.rotation=state.rotation;}
         for(auto& c:m_renderCameras)if(c.id==id){c.transform.position=state.position;c.transform.rotation=state.rotation;}
@@ -1416,6 +1428,8 @@ RuntimeWorld::LifecycleCounts RuntimeWorld::CountLifecycle() const {
 
 
 void RuntimeWorld::ReleasePresentationTargets() {
+    // A replacement graphics context can restart resource generations.
+    m_staticVisibility.reset();
     if (m_players) m_players->ReleasePresentationTargets();
     if (!m_cameraRenderer) return;
     for (auto& camera : m_renderCameras) {

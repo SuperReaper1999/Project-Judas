@@ -59,7 +59,10 @@ bool RuntimeWorld::StageRegionObject(const SceneObject& definition,const SceneOb
 }
 void RuntimeWorld::BindRegionCameraReference(EntityId id,EntityId target) {
     if(auto it=m_scriptDefinitions.find(id);it!=m_scriptDefinitions.end()&&it->second.render)it->second.render->textureCamera=target;
-    for(auto& r:m_staticRenderables)if(r.id==id)r.render.textureCamera=target;
+    for(auto& r:m_staticRenderables)if(r.id==id){
+        r.render.textureCamera=target;
+        ExcludeFromStaticVisibility(r);
+    }
     for(auto& r:m_dynamicVisuals)if(r.id==id)r.render.textureCamera=target;
 }
 void RuntimeWorld::HideRegion(const std::vector<EntityId>& ids) {
