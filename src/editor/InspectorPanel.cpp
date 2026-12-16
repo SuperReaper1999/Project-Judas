@@ -307,6 +307,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state) {
         return;
     }
     doc.PruneSelection();
+    DrawLiveScriptTargets(doc, state);
     auto liveScripts = SelectedLiveScripts(doc, state);
     if (state.mode == EditorMode::Edit && doc.Selection().size() > 1) {
         ImGui::Text("%zu selected", doc.Selection().size());
@@ -384,9 +385,18 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state) {
     SceneObject *o = doc.SelectedObject();
     if (!o) {
         ImGui::Spacing();
+        if (state.mode == EditorMode::Play) {
+            ImGui::TextWrapped("Click an object in Scene or select it in the Hierarchy.");
+            ImGui::Spacing();
+            ImGui::TextWrapped("Keep Game open to see your changes. Click inside Game to play again.");
+            ImGui::End();
+            return;
+        }
         ImGui::TextUnformatted("Select an object");
         ImGui::TextWrapped("Right-click the hierarchy to create an object, then select it here. Use Add "
                            "component for capabilities or Create script & attach for gameplay.");
+        ImGui::Spacing();
+        ImGui::TextWrapped("Use Play & tune to try script values while the game runs.");
         ImGui::Spacing();
         ImGui::BeginDisabled(state.mode != EditorMode::Edit);
         if (ImGui::Button("Scene settings"))
@@ -398,12 +408,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state) {
     std::optional<InspectorReadOnlyScope> authoredLock;
     if (state.mode == EditorMode::Play) {
         if (liveScripts.empty())
-            ImGui::TextDisabled("Authored values are read-only while playing.");
-        else {
-            ImGui::TextColored(EditorSecondaryAccent(), "PLAY ONLY");
-            ImGui::SameLine();
-            ImGui::TextWrapped("%s", o->name.c_str());
-        }
+            ImGui::TextWrapped("%s has no live fields. Scene properties are read-only during Play.", o->name.c_str());
         authoredLock.emplace(true);
     }
     if (liveScripts.empty()) {

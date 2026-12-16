@@ -50,10 +50,8 @@ void RouteEditorShortcuts(EditorContext &context, const EditorCameraGestureState
             context.requests.stop = true;
         // Losing Game focus releases capture through the normal input policy.
         // Leave the game's own pointer request and pause state untouched.
-        if (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_F1, false)) {
-            context.panels.showInspector = true;
-            ImGui::SetWindowFocus("Inspector");
-        }
+        if (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_F1, false))
+            context.panels.focusLiveInspector = true;
     }
 
     if (context.panels.mode == EditorMode::Play && ImGui::IsKeyPressed(ImGuiKey_F8)) {

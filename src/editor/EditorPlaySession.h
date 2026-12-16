@@ -4,12 +4,17 @@
 #include <memory>
 #include <string>
 struct EditorContext;
+class EditorDocument;
 struct EditorSceneViewport;
 struct ScriptTools;
 struct RenderTargetHandle;
 class RuntimeWorld;
 class Scene;
 class InteractivePlay;
+
+// Entity IDs can recur after a transition. Only the original scene can
+// address the authored hierarchy and Inspector by ID.
+bool IsEditorPlaySource(const EditorDocument&, const RuntimeWorld&);
 
 // Exactly one authoritative played world. Panel visibility never owns its lifetime.
 struct EditorPlaySession {

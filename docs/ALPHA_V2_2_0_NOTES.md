@@ -13,8 +13,9 @@ OpenGL is the default renderer and Vulkan is available on Linux. See the
   with a source diagnostic. Play reuses unchanged modules. Standalone games
   carry their own compiled scripts.
 - [Live Inspector](EDITOR_GUIDE.md#tune-a-running-script) edits exposed fields
-  on a selected running instance without restarting it. Press Shift+F1 to
-  release the Game cursor. Apply once, drag a number or lock a value for the
+  on a selected running instance without restarting it. Use **Play & tune**
+  or press **Shift+F1** during Play. Choose an object in the Inspector or
+  click it in **Scene**. Apply once, drag a number or lock a value for the
   session. Stop discards temporary changes. **Copy selected to scene** creates
   one undoable edit using the actual values after gameplay updates.
 - [Source debugging](SCRIPT_DEBUGGING.md) supports breakpoints, stepping,

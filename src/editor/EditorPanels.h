@@ -182,6 +182,7 @@ struct EditorPanelState {
     RuntimeWorld *runtime = nullptr;
     std::shared_ptr<RuntimeRenderHistory> renderPreviewHistory; // discarded on Play/Stop or world replacement
     std::shared_ptr<PlayFieldSelection> playFieldSelection;
+    bool focusLiveInspector = false; // One request, kept through asynchronous Play startup.
     bool playPaused = false;
     bool showWorldBuilding = false;
     DebugLineList recipePreview;

@@ -804,6 +804,39 @@ int main(int argc, char **argv) try {
         views.ConfigureInput(window, true);
         Check(SDL_GetWindowID(window.InputWindow()) == views.Game().windowId,
               "detached Game input belongs to its native window");
+        if (driver == "x11" && !windowManager) {
+            // The Inspector lives on the main SDL window. Focusing it must
+            // allow OS text input without handing the keyboard to Game.
+            SDL_RaiseWindow(window.NativeWindow());
+            if (SDL_SetWindowInputFocus(window.NativeWindow()) < 0)
+                std::fprintf(stderr, "Focusing the Inspector failed: %s\n", SDL_GetError());
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+            while (SDL_GetKeyboardFocus() != window.NativeWindow() && std::chrono::steady_clock::now() < deadline) {
+                SDL_Delay(5);
+                window.PollEvents();
+            }
+            Check(SDL_GetKeyboardFocus() == window.NativeWindow(), "keyboard focus moves back to the Inspector");
+            SDL_Event lost{};
+            lost.type = SDL_WINDOWEVENT;
+            lost.window.windowID = views.Game().windowId;
+            lost.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
+            SDL_PushEvent(&lost);
+            window.PollEvents();
+            window.SetInputClaimed(true, true);
+            window.SetHostTextInput(true);
+            window.SetTextInput(false);
+            Check(SDL_IsTextInputActive(), "host text stays active with keyboard focus outside the detached Game");
+            SDL_Event text{};
+            text.type = SDL_TEXTINPUT;
+            text.text.windowID = SDL_GetWindowID(window.NativeWindow());
+            text.text.text[0] = '9';
+            SDL_PushEvent(&text);
+            window.PollEvents();
+            Check(window.Input().TextEvents().empty(), "Inspector text does not leak to gameplay");
+            window.SetHostTextInput(false);
+            Check(!SDL_IsTextInputActive(), "closing the editor field ends detached text input");
+            views.ConfigureInput(window, true);
+        }
         Focus(window);
         Key(window, true);
         window.PollEvents();

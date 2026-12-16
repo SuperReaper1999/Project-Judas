@@ -19,6 +19,9 @@ struct PlayScriptSnapshot {
 class PlayScriptInspector {
 public:
     enum class Action { Set, Lock, Unlock };
+    // List IDs from running slot metadata only. Never inspect data fields on
+    // unselected instances or pin automatic field resolution while browsing.
+    static std::vector<SceneObjectId> Targets(RuntimeWorld &, std::size_t limit);
     static PlayScriptSnapshot Read(RuntimeWorld &, SceneObjectId entity, std::uint64_t slot);
     static bool Edit(RuntimeWorld &, const PlayScriptSnapshot &, const ScriptProperty &, Action,
                      std::string &error);

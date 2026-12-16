@@ -473,7 +473,13 @@ void Window::SetHostTextInput(bool enabled){
  UpdateNativeTextInput();
 }
 void Window::UpdateNativeTextInput(){
- const bool enabled=(m_hostTextInput||m_textActive)&&m_inputFocused&&m_applicationActive;
+ // The Game region owns gameplay focus only. A detached Inspector or an
+ // editor popup can own SDL keyboard focus while the Game window has none.
+ // Keep a host text session alive in that case without routing text to Play.
+ const auto* focused = m_hostTextInput ? SDL_GetKeyboardFocus() : nullptr;
+ const bool hostFocused = m_inputFocused || (focused && focused != InputWindow());
+ const bool enabled = m_applicationActive &&
+                      ((m_hostTextInput && hostFocused) || (m_textActive && m_inputFocused));
  if(enabled!=(SDL_IsTextInputActive()==SDL_TRUE)){
   if(enabled)SDL_StartTextInput();else SDL_StopTextInput();
  }
@@ -621,6 +627,8 @@ void Window::PollEvents(){
         const Uint32 ownerWindow = event.type == SDL_WINDOWEVENT && !focusEvent
             ? SDL_GetWindowID(m_window) : SDL_GetWindowID(InputWindow());
         if (eventWindow && eventWindow != ownerWindow) {
+            if (focusEvent && m_hostTextInput)
+                UpdateNativeTextInput();
 #if SDL_VERSION_ATLEAST(2,0,22)
             if (event.type == SDL_TEXTEDITING_EXT) SDL_free(event.editExt.text);
 #endif

@@ -44,21 +44,26 @@ Closing or hiding Game does not destroy or duplicate the played world.
 
 ### Tune a running script
 
-1. Start **Play** and keep **Game** visible. If gameplay owns the mouse, press
-   **Shift+F1** to focus the Inspector. Click Game to resume gameplay input.
-2. Select one object in **Hierarchy**. Under **Inspector → Live script fields**,
-   find the script and slot. Type a number or text and press **Enter** to apply it
-   once. Drag **< >** to adjust a number continuously. Toggles and entity choices
-   apply immediately. Escape cancels a text entry.
-3. Watch the actual result in Game and the Inspector. For example, setting a
-   counter to 999 can display 30 after a script caps it. To hold a value, click
-   **Lock** first, then edit it. **LOCKED** means the game can still read the
-   value while writes to that field are held. **Unlock** allows the next game
-   write. Selecting another object leaves the original lock in place.
-4. **Stop** discards temporary changes and locks. To keep values, tick the boxes
-   beside their names and click **Copy selected to scene** on that slot before
-   stopping. Each copy uses current values in one undoable edit. Stop, then
-   **Undo** or **Save** as usual. Checking a box alone changes nothing.
+1. Click **Play & tune**. The gameplay camera opens with the mouse free. Already
+   playing? Press **Shift+F1** or click **Tune values** to focus the Inspector.
+2. Choose an object under **Live tuning**. Larger lists let you search by name
+   or ID. You can also select an object in **Hierarchy** or click it in **Scene**
+   at its current position. Selecting in Scene leaves the simulation running.
+   Switch to the **Game** tab to watch the changes with the mouse free.
+   Click inside the game picture when you want to play again.
+3. Type a number or text and press **Enter** to set it once. **Escape** cancels
+   the entry. Pull **Drag** left or right to adjust a number continuously.
+   Toggles and entity choices apply immediately. Hover a label for its script
+   path. The Inspector reads back the actual result. For example, a game may
+   cap a counter at 30 after you enter 999.
+4. To hold a value, click **Lock** first, then edit it. **LOCKED** means the
+   game can read the value while writes to that field are held. **Unlock**
+   allows the next game write. Switching objects leaves the lock in place.
+5. **Stop** discards temporary changes and locks. To keep specific values,
+   click **Copy to scene…** on the script, choose the fields and click
+   **Copy selected to scene** before stopping. The copy uses the current
+   values in one undoable edit. Stop, then **Undo** or **Save** as usual.
+   Checking a box alone changes nothing.
 
 The live panel uses the [exposed script properties](judasjs/lifecycle.md#live-inspector-fields)
 of the running instance. It does not compile source, call a constructor, or run

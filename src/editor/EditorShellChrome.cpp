@@ -70,20 +70,34 @@ void DrawEditorWorkspaceChrome(EditorDocument &doc, EditorPanelState &state, Edi
         ImGui::Spacing();
     }
     const float actionHeight = 30 * scale;
-    ImGui::BeginDisabled(!editing);
-    if (EditorVisuals::ActionButton("Play", EditorVisuals::Icon::Play, true, {96 * scale, actionHeight}))
-        requests.play = true;
-    ToolbarHint("F5: play the scene using your project's scripts");
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    ImGui::BeginDisabled(editing);
-    if (EditorVisuals::ActionButton("Stop", EditorVisuals::Icon::Stop, false, {90 * scale, actionHeight}))
-        requests.stop = true;
-    ToolbarHint("F5: stop and restore your authored scene");
-    ImGui::EndDisabled();
+    if (editing) {
+        if (EditorVisuals::ActionButton("Play", EditorVisuals::Icon::Play, true, {96 * scale, actionHeight}))
+            requests.play = true;
+        ToolbarHint("F5 starts the game with gameplay controls.");
+        ImGui::SameLine();
+        if (EditorVisuals::ActionButton("Play & tune", EditorVisuals::Icon::Settings, false, {0, actionHeight})) {
+            state.focusLiveInspector = true;
+            requests.play = true;
+        }
+        ToolbarHint("Start the game with the mouse free. Choose an object in the Inspector to try live changes.");
+    } else {
+        if (EditorVisuals::ActionButton("Stop", EditorVisuals::Icon::Stop, false, {96 * scale, actionHeight}))
+            requests.stop = true;
+        ToolbarHint("F5 stops Play and discards temporary changes and locks.");
+        ImGui::SameLine();
+        if (EditorVisuals::ActionButton("Tune values", EditorVisuals::Icon::Settings, true, {0, actionHeight}))
+            state.focusLiveInspector = true;
+        ToolbarHint("Shift+F1 releases the mouse and opens live tuning in the Inspector.");
+    }
     ImGui::SameLine(0, 22 * scale);
-    ImGui::BeginDisabled(!editing);
-    if (logicalWidth >= 1200) {
+    if (!editing) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(logicalWidth >= 720 ? "Shift+F1 frees the mouse" : "Shift+F1");
+        if (logicalWidth >= 950) {
+            ImGui::SameLine(0, 20 * scale);
+            ImGui::TextDisabled("Select in Scene. Click inside Game to play.");
+        }
+    } else if (logicalWidth >= 1200) {
         const auto tool = [&](const char *label, GizmoMode mode, EditorVisuals::Icon icon, const char *hint) {
             if (EditorVisuals::ActionButton(label, icon, state.gizmoMode == mode, {0, actionHeight}))
                 state.gizmoMode = mode;
@@ -127,7 +141,6 @@ void DrawEditorWorkspaceChrome(EditorDocument &doc, EditorPanelState &state, Edi
             ImGui::EndPopup();
         }
     }
-    ImGui::EndDisabled();
     ImGui::SameLine(0, 22 * scale);
     if (EditorDesign::ActionButton("View...", EditorDesign::Tone::Quiet, {0, actionHeight}))
         ImGui::OpenPopup("toolbarView");
@@ -141,9 +154,8 @@ void DrawEditorWorkspaceChrome(EditorDocument &doc, EditorPanelState &state, Edi
     }
     // File/Edit/Create menus retain all project commands and shortcuts. Keep
     // only the small, everyday document actions beside the scene tool group.
-    if (logicalWidth >= 850) {
+    if (editing && logicalWidth >= 850) {
         ImGui::SameLine(0, 18 * scale);
-        ImGui::BeginDisabled(!editing);
         if (EditorVisuals::ActionButton("Save", EditorVisuals::Icon::File, false, {0, actionHeight}))
             requests.save = true;
         ToolbarHint("Ctrl+S: save scene. File contains project and export commands.");
@@ -156,7 +168,6 @@ void DrawEditorWorkspaceChrome(EditorDocument &doc, EditorPanelState &state, Edi
         ImGui::BeginDisabled(!doc.CanRedo());
         if (EditorDesign::ActionButton("Redo", EditorDesign::Tone::Quiet, {0, actionHeight}))
             requests.redo = true;
-        ImGui::EndDisabled();
         ImGui::EndDisabled();
     }
     if (!workflowSelector && workspaceSelector) {
@@ -187,6 +198,11 @@ void DrawEditorNavigationHelp(EditorPanelState &state, EditorRequests &requests)
         ImGui::Spacing();
         ImGui::TextWrapped("Start a camera drag inside the scene view. Release, Escape or leaving "
                            "the app ends capture.");
+        ImGui::Spacing();
+        ImGui::TextUnformatted("LIVE TUNING");
+        ImGui::Separator();
+        ImGui::TextWrapped("Use Play & tune or press Shift+F1 during Play. Choose an object in the Inspector "
+                           "or click it in Scene. Click Game to return to gameplay controls.");
         ImGui::Spacing();
         ImGui::TextUnformatted("AUTHORING");
         ImGui::Separator();
@@ -380,6 +396,11 @@ void DrawEditorMainMenu(EditorDocument &doc, EditorPanelState &state, EditorRequ
                 requests.play = true;
             else
                 requests.stop = true;
+        }
+        if (ImGui::MenuItem(editing ? "Play & tune" : "Tune values", editing ? nullptr : "Shift+F1")) {
+            state.focusLiveInspector = true;
+            if (editing)
+                requests.play = true;
         }
         if (ImGui::MenuItem("Run project", nullptr, false, hasProject && editing))
             requests.runProject = true;

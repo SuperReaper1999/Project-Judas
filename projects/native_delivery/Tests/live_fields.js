@@ -57,7 +57,7 @@ export default class Carrier {
             const mark = entity(id);
             mark.renderVisible = s.score < heights.length;
             if (mark.renderVisible)
-                mark.transform = {position:{x:-.78 + (id === 60 ? -.53 : .53), y:heights[s.score], z:.43}};
+                mark.transform = {position:{x:.78 + (id === 60 ? .53 : -.53), y:heights[s.score], z:-.43}};
         }
     }
     fixedUpdate(dt) {
@@ -84,7 +84,7 @@ export default class Carrier {
         }
         const p = this.props, origin = (p.follow || this.actor).transform.position;
         const y = p.heldHeight;
-        this.prop.transform = {position:{x:origin.x,y:origin.y+y,z:origin.z+.43}};
+        this.prop.transform = {position:{x:origin.x,y:origin.y+y,z:origin.z-.43}};
         this.prop.renderVisible = p.visible;
         const a = this.actor.animation;
         if (a && a.info.ready) {
@@ -98,7 +98,7 @@ export default class Carrier {
     }
     presentationUpdate() {
         if (this.side === 'A')
-            world.setView({position:{x:0,y:1.35,z:4.5},rotation:{x:0,y:0,z:0,w:1}}, 42);
+            world.setView({position:{x:0,y:1.35,z:-4.5},rotation:{x:0,y:1,z:0,w:0}}, 42);
     }
     uiUpdate() {
         const hud = ui.get('lab');

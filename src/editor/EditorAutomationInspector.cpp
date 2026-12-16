@@ -24,6 +24,41 @@ struct EditorAutomation::LiveInspectorCheck {
     float palmY = 0;
 };
 
+glm::vec2 EditorAutomation::CarrierPixel(unsigned id) const {
+    const auto *actor = app.m_document.GetScene().Find(id);
+    if (!actor)
+        return {-1, -1};
+    const auto &view = app.m_shell.views.Scene().bounds;
+    const auto &camera = app.m_sceneViewport.camera;
+    const auto point = actor->transform.position + glm::vec3(0, 1.4f, 0);
+    const auto clip = camera.ProjectionMatrix(view.size.x / view.size.y) * camera.ViewMatrix() * glm::vec4(point, 1);
+    return view.position + glm::vec2(1 + clip.x / clip.w, 1 - clip.y / clip.w) * .5f * view.size;
+}
+
+bool EditorAutomation::BeforeLiveInspectorStart(const std::string &prefix) {
+    if (!liveInspector)
+        liveInspector = std::make_shared<LiveInspectorCheck>();
+    auto &doc = app.m_document;
+    const auto &view = app.m_shell.views.Scene().bounds;
+    const auto empty = view.position + view.size * glm::vec2(.05f, .45f);
+    switch (liveInspector->phase++) {
+    case 0: ViewportPointer(CarrierPixel(10)); break;
+    case 1: ViewportPointer(CarrierPixel(10), 1); break;
+    case 2: ViewportPointer(CarrierPixel(10), 0); break;
+    case 3:
+        navigationCheck(doc.Selected() == 10 && !doc.IsDirty(), "Scene click selects Carrier A before Play");
+        screenshot(prefix + ".scene-edit.png");
+        ViewportPointer(empty);
+        break;
+    case 4: ViewportPointer(empty, 1); break;
+    case 5: ViewportPointer(empty, 0); break;
+    default:
+        navigationCheck(doc.Selection().empty(), "empty Scene click clears selection before tuning");
+        return false;
+    }
+    return true;
+}
+
 bool EditorAutomation::RunLiveInspectorCheck(const std::string &prefix) {
     if (!liveInspector)
         liveInspector = std::make_shared<LiveInspectorCheck>();
@@ -31,16 +66,19 @@ bool EditorAutomation::RunLiveInspectorCheck(const std::string &prefix) {
     auto &doc = app.m_document;
     auto &world = *app.m_playSession.world;
     if (playFrame == 3) {
-        doc.Select(10);
         test.phase = 0;
         test.generation = doc.Generation();
         test.step = 0;
         test.entry.clear();
-    } else if (playFrame == 10) {
-        // A later Play can keep focus on the last tool. Enter the existing
-        // Game tab as a user would, with the game's real capture request.
-        ImGui::SetWindowFocus("Game###Judas.Game");
-        window.SetMouseCaptured(world.pointerCapture);
+    } else if (!playCycle && playFrame == 8) {
+        navigationCheck(app.m_shell.views.ShouldRenderGame() && !window.IsMouseCaptured() &&
+                        !app.m_shell.views.Game().focused && doc.Selection().empty(),
+                        "Play & tune opens Game with the mouse free and no preselection");
+        screenshot(prefix + ".chooser.png");
+    } else if (playFrame >= 10 && playFrame <= 12) {
+        const auto &game = app.m_shell.views.Game();
+        ViewportPointer(game.bounds.position + game.bounds.size * .5f,
+                        playFrame == 10 ? -1 : int(playFrame == 11), "Game###Judas.Game");
     } else if (playFrame == 16) {
         navigationCheck(app.m_shell.views.ShouldRenderGame() && app.m_shell.views.Game().focused &&
                         world.pointerCapture && window.IsMouseCaptured(), "Game captured input before Inspector focus");
@@ -57,9 +95,34 @@ bool EditorAutomation::RunLiveInspectorCheck(const std::string &prefix) {
                         app.m_shell.views.ShouldRenderGame() && !app.m_shell.views.Game().focused &&
                         world.pointerCapture && !window.IsMouseCaptured(),
                         "Shift+F1 focuses the Inspector with the Game camera still running");
+        if (!playCycle)
+            app.m_shell.views.RequestSceneFocus();
+    } else if (!playCycle && playFrame >= 24 && playFrame <= 26) {
+        ViewportPointer(CarrierPixel(11), playFrame == 24 ? -1 : int(playFrame == 25));
+    } else if (!playCycle && playFrame == 28) {
+        const auto selected = SelectedLiveScripts(doc, app.m_panels);
+        navigationCheck(app.m_shell.views.Scene().visible && doc.Selected() == 11 && selected.size() == 1 &&
+                        selected.front().entity == 11 && !doc.IsDirty() && !doc.EditInProgress(),
+                        "Scene click selects the live Carrier B without authoring");
+        screenshot(prefix + ".scene-play.png");
+        app.m_shell.views.RequestGameFocus();
+    } else if (!playCycle && playFrame == 30) {
+        const auto &game = app.m_shell.views.Game();
+        ViewportPointer(game.bounds.position + game.bounds.size * .5f, -1, "Game###Judas.Game");
+    } else if (!playCycle && playFrame == 32) {
+        navigationCheck(app.m_shell.views.Game().hovered && !app.m_shell.views.Game().focused &&
+                        world.pointerCapture && !window.IsMouseCaptured(),
+                        "returning to the Game tab and hovering keeps the mouse free for tuning");
+        ImGui::ActivateItemByID(ImGui::FindWindowByName("##workspaceToolbar")->GetID("Tune values"));
+    } else if (playFrame == 36) {
+        if (auto *inspector = ImGui::FindWindowByName("Inspector"))
+            ImGui::ActivateItemByID(inspector->GetID("###live-object-10"));
+    } else if (playFrame == 39) {
+        navigationCheck(doc.Selected() == 10 && !window.IsMouseCaptured() && app.m_shell.views.ShouldRenderGame(),
+                        "Inspector chooser selects Carrier A while Game stays visible");
     }
     const auto step = app.m_playSession.play->FixedStepsSinceReset();
-    if (playFrame < 32 || step < 4)
+    if (playFrame < 40 || step < 4)
         return true;
     auto a = PlayScriptInspector::Read(world, 10, 1);
     auto b = PlayScriptInspector::Read(world, 11, 1);
@@ -118,9 +181,19 @@ bool EditorAutomation::RunLiveInspectorCheck(const std::string &prefix) {
         switch (test.inputStep++) {
         case 0:
             navigationCheck(g.ActiveId == test.target, "selected live field received keyboard focus");
-            io.AddInputCharactersUTF8(test.entry.c_str());
             break;
-        case 1: io.AddKeyEvent(ImGuiKey_Enter, true); break;
+        case 1:
+            break; // ImGui publishes WantTextInput for the next SDL poll.
+        case 2: {
+            SDL_Event event{};
+            event.type = SDL_TEXTINPUT;
+            event.text.windowID = Uint32(reinterpret_cast<intptr_t>(properties->Viewport->PlatformHandle));
+            SDL_strlcpy(event.text.text, test.entry.c_str(), sizeof(event.text.text));
+            navigationCheck(io.WantTextInput && SDL_IsTextInputActive() && SDL_PushEvent(&event) == 1,
+                            "live field accepts native text while Game input is released");
+            break;
+        }
+        case 3: io.AddKeyEvent(ImGuiKey_Enter, true); break;
         default:
             io.AddKeyEvent(ImGuiKey_Enter, false);
             test.entry.clear();
@@ -202,14 +275,14 @@ bool EditorAutomation::RunLiveInspectorCheck(const std::string &prefix) {
     case 3:
         navigationCheck(ammo(999, true), "lock held through normal caps on A only");
         screenshot(prefix + ".locked.png");
-        doc.Select(11);
+        ImGui::ActivateItemByID(properties->ParentWindow->GetID("###live-object-11"));
         delay();
         break;
     case 4: {
         auto selected = SelectedLiveScripts(doc, app.m_panels);
         navigationCheck(selected.size() == 1 && selected.front().token == b.token && ammo(999, true),
                         "B remains independent while A is locked off selection");
-        doc.Select(10);
+        ImGui::ActivateItemByID(properties->ParentWindow->GetID("###live-object-10"));
         delay();
         break;
     }
@@ -241,21 +314,21 @@ bool EditorAutomation::RunLiveInspectorCheck(const std::string &prefix) {
             ImGui::ActivateItemByID(widget("ammo", "Lock"));
             break;
         }
-        ImGui::ActivateItemByID(widget("ammo", "##copy"));
+        ImGui::ActivateItemByID(ImHashStr("Copy to scene...", 0, seed));
         break;
     case 9:
         if (!playCycle) {
             ImGui::ActivateItemByID(widget("visible", "##value"));
             break;
         }
-        ImGui::ActivateItemByID(widget("heldHeight", "##copy"));
+        ImGui::ActivateItemByID(widget("ammo", "##copy"));
         break;
     case 10:
         if (!playCycle) {
             type("label", "LIVE");
             break;
         }
-        ImGui::ActivateItemByID(ImHashStr("Copy selected to scene", 0, seed));
+        ImGui::ActivateItemByID(widget("heldHeight", "##copy"));
         break;
     case 11:
         if (!playCycle) {
@@ -265,12 +338,14 @@ bool EditorAutomation::RunLiveInspectorCheck(const std::string &prefix) {
             delay();
             break;
         }
-        navigationCheck(doc.Generation() == test.generation + 1 && doc.IsDirty() && !doc.EditInProgress(),
-                        "explicit copy is one document transaction");
+        navigationCheck(!doc.IsDirty() && doc.Generation() == test.generation, "choosing values alone leaves scene unchanged");
+        ImGui::ActivateItemByID(ImHashStr("Copy selected to scene", 0, seed));
         delay();
         break;
     default:
         if (playCycle) {
+            navigationCheck(doc.Generation() == test.generation + 1 && doc.IsDirty() && !doc.EditInProgress(),
+                            "explicit copy is one document transaction");
             navigationCheck(test.first.token == a.token && ammo(30, false) &&
                             lookup(a, "offHandY")->value.number == -.18, "copy did not restart the instance");
             return false;
@@ -278,7 +353,7 @@ bool EditorAutomation::RunLiveInspectorCheck(const std::string &prefix) {
         navigationCheck(!lookup(a, "visible")->value.boolean && !world.RenderVisible(20) &&
                         world.RenderVisible(21) && lookup(a, "label")->value.text == "LIVE" &&
                         counter("A") == "A    /    LIVE    30" && lookup(a, "follow")->value.text == "11" &&
-                        std::abs(world.SimulationTransform(20, grip->transform).position.x - .78f) < .001f,
+                        std::abs(world.SimulationTransform(20, grip->transform).position.x + .78f) < .001f,
                         "boolean, string and entity edits reached gameplay");
         doc.Select(11);
         navigationCheck(!CopyLiveScriptFields(doc, world, a, {"ammo"}, error) && lookup(a, "ammo")->locked,

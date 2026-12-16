@@ -9,6 +9,7 @@
 #include "ModelArchive.h"
 #include "Prefab.h"
 #include "ResourceManager.h"
+#include "RuntimeWorld.h"
 #include "SkeletalAnimation.h"
 #include "editor/EditorPicking.h"
 #include "editor/EditorSceneGeometry.h"
@@ -121,6 +122,44 @@ void FloorAndPrimitives() {
           "compound child offset and rotation match rendering without applying entity scale");
 
 
+}
+
+void LiveSelection() {
+    Scene scene;
+    const auto far = AddBox(scene, {0, 0, -2}, glm::vec3(.5f));
+    const auto near = AddBox(scene, {0, 0, 0}, glm::vec3(.5f));
+    const auto dynamic = AddBox(scene, {5, 0, 0}, glm::vec3(.5f));
+    scene.Find(dynamic)->body.emplace().motion = SceneBodyMotion::Dynamic;
+    EditorScenePicker picker;
+    const auto click = [&](float x, const EditorPickPresentation *live = nullptr) {
+        return picker.Pick(scene, {x, 0, 5}, {0, 0, -1}, nullptr, nullptr, nullptr, nullptr, live).id;
+    };
+    auto &front = *scene.Find(near);
+    front.renderVisible = false;
+    Check(click(0) == far, "hidden object cannot intercept an Edit click");
+    front.renderVisible = true;
+    front.render->visible = false;
+    Check(click(0) == far, "hidden Render cannot intercept an Edit click");
+    front.render->visible = true;
+
+    RuntimeWorld world;
+    std::string error;
+    const bool built = world.Build(scene, nullptr, error);
+    Check(built, "build a live picking scene");
+    if (!built) return;
+    const EditorPickPresentation live{world, .5f};
+    auto pose = front.transform;
+    pose.position.x = 2;
+    Check(world.SetRuntimeTransform(near, pose) && click(0, &live) == far && click(2, &live) == near,
+          "Play selects the moved geometry at its presented position");
+    Check(click(0) == near && !click(2), "live picking keeps original authoring geometry unchanged");
+    Check(world.SetRenderVisible(near, false, false) && !click(2, &live),
+          "disabling a live Render removes its hit immediately");
+    Check(world.SetRenderVisible(near, false, true) && click(2, &live) == near &&
+          world.SetRenderVisible(near, true, false) && !click(2, &live),
+          "entity visibility gates restored live geometry");
+    Check(click(5, &live) == dynamic && world.DestroyEntity(dynamic) &&
+          !click(5, &live) && click(5) == dynamic, "destroyed instance cannot select its authored counterpart");
 }
 
 void HierarchyAndFallback() {
@@ -384,6 +423,13 @@ void MirroredRestSkin(const std::filesystem::path &output) {
     Check(fixture && picker.Pick(scene, {0.5f, -0.5f, 5}, {0, 0, -1}, &assets).id == object.id &&
               picker.Pick(scene, {0.5f, -0.5f, -5}, {0, 0, 1}, &assets).id == 0,
           "mirrored rest-skinned primitive accepts its rendered front and rejects the culled back");
+    const auto restBounds = picker.SelectionBounds(object, assets, true);
+    std::vector<glm::mat4> moved{glm::mat4(1)};
+    moved[0][3].x = 10.f;
+    const auto posed = picker.SelectionBounds(object, assets, true, &moved);
+    Check(restBounds.Valid() && posed.Valid() && posed.min.x > restBounds.max.x + 5.f &&
+          picker.SelectionBounds(object, assets, true).min == restBounds.min,
+          "animated selection bounds follow their instance without moving the shared rest bounds");
     object.transform.scale = {-2, 1, 1};
     const auto hit = picker.Pick(scene, {-1, -0.5f, 5}, {0, 0, -1}, &assets);
     Check(hit.id == object.id && Near(hit.distance, 5) &&
@@ -394,6 +440,7 @@ void MirroredRestSkin(const std::filesystem::path &output) {
 
 int main(int argc, char **argv) {
     FloorAndPrimitives();
+    LiveSelection();
     HierarchyAndFallback();
     InitialCameraFraming();
     const auto output =

@@ -41,6 +41,27 @@
 #include <vector>
 
 namespace fs = std::filesystem;
+void EditorAutomation::ViewportPointer(glm::vec2 pixel, int buttonState, const char *panel) {
+    WarpPoint(pixel, panel);
+    const auto native = NativePoint(pixel, panel);
+    SDL_Event event{};
+    event.type = SDL_MOUSEMOTION;
+    event.motion.windowID = SDL_GetWindowID(native.window);
+    event.motion.x = native.position.x;
+    event.motion.y = native.position.y;
+    SDL_PushEvent(&event);
+    if (buttonState >= 0) {
+        event = SDL_Event{};
+        event.type = buttonState ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+        event.button.windowID = SDL_GetWindowID(native.window);
+        event.button.button = SDL_BUTTON_LEFT;
+        event.button.state = buttonState ? SDL_PRESSED : SDL_RELEASED;
+        event.button.x = native.position.x;
+        event.button.y = native.position.y;
+        SDL_PushEvent(&event);
+    }
+}
+
 void EditorAutomation::RunWorkspaceChecks() {
     auto &io = ImGui::GetIO();
     const std::string prefix = autotest;
@@ -56,26 +77,6 @@ void EditorAutomation::RunWorkspaceChecks() {
     if (pickingAutotest) {
         // A private authored fixture supplies two tiny children under
         // a rotated/scaled parent. Events use the real SDL/ImGui path.
-        const auto pointer = [&](glm::vec2 pixel, int buttonState = -1) {
-            WarpPoint(pixel);
-            const auto native = NativePoint(pixel);
-            SDL_Event event{};
-            event.type = SDL_MOUSEMOTION;
-            event.motion.windowID = SDL_GetWindowID(SceneWindow());
-            event.motion.x = native.position.x;
-            event.motion.y = native.position.y;
-            SDL_PushEvent(&event);
-            if (buttonState >= 0) {
-                event = SDL_Event{};
-                event.type = buttonState ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
-                event.button.windowID = SDL_GetWindowID(SceneWindow());
-                event.button.button = SDL_BUTTON_LEFT;
-                event.button.state = buttonState ? SDL_PRESSED : SDL_RELEASED;
-                event.button.x = native.position.x;
-                event.button.y = native.position.y;
-                SDL_PushEvent(&event);
-            }
-        };
         const auto wheel = [&](float steps) {
             SDL_Event event{};
             event.type = SDL_MOUSEWHEEL;
@@ -118,26 +119,26 @@ void EditorAutomation::RunWorkspaceChecks() {
         } else if (autotestFrame == 4) {
             navigationCheck(glm::length(app.m_sceneViewport.camera.Position() - dollyStartPosition) < 1e-4f,
                             "SDL inverse wheel restores camera position");
-            pointer({30, 150});
+            ViewportPointer({30, 150});
         } else if (autotestFrame == 5)
             wheel(2);
         else if (autotestFrame == 6) {
             navigationCheck(glm::length(app.m_sceneViewport.camera.Position() - dollyStartPosition) < 1e-4f,
                             "SDL wheel over hierarchy does not move scene camera");
             app.m_document.Select(kInvalidSceneObjectId);
-            pointer(childPixel(9001), 1);
+            ViewportPointer(childPixel(9001), 1);
         } else if (autotestFrame == 7)
-            pointer(childPixel(9001), 0);
+            ViewportPointer(childPixel(9001), 0);
         else if (autotestFrame == 8) {
             navigationCheck(app.m_document.Selected() == 9001,
                             "SDL viewport selects tiny nested box above large floor");
             screenshot(prefix + ".nested.png");
             app.m_document.Select(kInvalidSceneObjectId);
-            pointer(childPixel(9002));
+            ViewportPointer(childPixel(9002));
         } else if (autotestFrame == 9)
-            pointer(childPixel(9002), 1);
+            ViewportPointer(childPixel(9002), 1);
         else if (autotestFrame == 10)
-            pointer(childPixel(9002), 0);
+            ViewportPointer(childPixel(9002), 0);
         else if (autotestFrame == 11) {
             navigationCheck(app.m_document.Selected() == 9002,
                             "SDL viewport selects second child independently of parent proxy");

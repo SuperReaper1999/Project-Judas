@@ -113,8 +113,10 @@ void EditorViewportPresenter::DrawScene(EditorContext &context, EditorSceneViewp
             const auto position = ImVec2(scene.bounds.position.x + 12 * scale,
                                          scene.bounds.position.y + scene.bounds.size.y - 31 * scale);
             char status[512];
-            std::snprintf(status, sizeof(status), "%s    |    %s axes", selected->name.c_str(),
-                          context.panels.gizmoSpace == GizmoSpace::Local ? "Local" : "World");
+            const char *mode = context.phase == EditorPanelPhase::Edit
+                                   ? (context.panels.gizmoSpace == GizmoSpace::Local ? "Local axes" : "World axes")
+                                   : "Selected in Play";
+            std::snprintf(status, sizeof(status), "%s    |    %s", selected->name.c_str(), mode);
             auto background = EditorVisuals::SurfaceColor();
             background.w = .92f;
             const auto textSize = ImGui::CalcTextSize(status);
@@ -162,6 +164,15 @@ void EditorViewportPresenter::DrawGame(EditorContext &context, EditorPlaySession
             Surface(game);
             Image(game, context.host.GetRenderer(), gameTarget,
                   context.phase == EditorPanelPhase::DebugStopped, context.panels.status);
+            // Switching tabs to watch an edit gives ImGui window focus.
+            // Crossing the picture on the way to a field must not also
+            // return input or relative mouse capture to the game.
+            if (waitForGameClick) {
+                if (game.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+                    waitForGameClick = false;
+                else
+                    game.focused = false;
+            }
         } else {
             ImGui::Spacing();
             ImGui::TextUnformatted("Play your scene");
@@ -174,6 +185,10 @@ void EditorViewportPresenter::DrawGame(EditorContext &context, EditorPlaySession
     ImGui::PopStyleVar();
 }
 void EditorViewportPresenter::ConfigureInput(Window &window, bool playing) {
+    if (!playing)
+        waitForGameClick = false;
+    else if (scene.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        ReleaseGameFocus();
     const auto &surface = playing ? game : scene;
     if (!surface.visible) {
         if (!playing)

@@ -2,6 +2,7 @@
 #include "DebugDraw.h"
 #include "Prefab.h"
 #include "Scene.h"
+#include "Visibility.h"
 #include <algorithm>
 #include <optional>
 #include <glm/gtc/quaternion.hpp>
@@ -79,17 +80,24 @@ inline std::optional<InitialFrameTarget> InitialFraming(const Scene &authored) {
 }
 
 // The selection outline: the object's own shape where it has one.
-inline void BuildSelectionLines(const SceneObject &o, DebugLineList &out) {
+inline void BuildSelectionLines(const SceneObject &o, const SceneTransform &pose, DebugLineList &out,
+                                const VisualBounds &mesh = {}) {
     const glm::vec3 color(1.0f, 0.85f, 0.2f);
-    const glm::vec3 position = o.transform.position;
-    const glm::quat rotation = glm::normalize(o.transform.rotation);
+    const glm::vec3 position = pose.position;
+    const glm::quat rotation = glm::normalize(pose.rotation);
     bool drawn = false;
     if (o.render) {
-        if (o.render->shape == SceneShape::Box) {
-            out.Box(position, rotation, o.render->halfExtents * 1.02f, color);
+        if (o.render->shape == SceneShape::Mesh && mesh.Valid()) {
+            const auto centre = (mesh.max + mesh.min) * .5f * pose.scale;
+            const auto extent = (mesh.max - mesh.min) * .5f * glm::abs(pose.scale);
+            out.Box(position + rotation * centre, rotation, extent + glm::vec3(.01f), color);
+            drawn = true;
+        } else if (o.render->shape == SceneShape::Box) {
+            out.Box(position, rotation, o.render->halfExtents * glm::abs(pose.scale) * 1.02f, color);
             drawn = true;
         } else if (o.render->shape == SceneShape::Sphere) {
-            out.Sphere(position, o.render->radius * 1.02f, color);
+            const auto scale = glm::abs(pose.scale);
+            out.Sphere(position, o.render->radius * std::max({scale.x, scale.y, scale.z}) * 1.02f, color);
             drawn = true;
         }
     }

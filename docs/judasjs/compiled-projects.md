@@ -879,11 +879,13 @@ python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Te
 Use a fresh evidence directory for each run. Add `--installed` to test a
 relocated SDK without pointing the editor back at the checkout. With
 `--stage-only` the command just creates the project and prints its path.
-Open it, press Play and click Game. In Grip Match, use W/S to line up the
-teal grip with the gold marks. Press Space to score. Match all five heights
-before running out of ammo. R resets the round. Press Shift+F1 and select
-Carrier A. Try `ammo` at 999, `heldHeight` at 1.25 and `offHandY` at -0.18.
-Carrier B supplies the untouched comparison.
+Open it and click **Play & tune**, then **Carrier A** in the Inspector.
+Enter 999 for **Ammo** and press **Enter**. Watch the HUD and field return
+to 30. Set **Held height** to 1.25 and **Off hand Y** to -0.18. The teal
+grip and hand move while Carrier B stays independent. Click inside **Game**
+to play Grip Match. Use W/S to line up the teal grip with the gold marks.
+Press Space to score. Match all five heights before running out of ammo.
+R resets the round. **Shift+F1** returns to [live tuning](../EDITOR_GUIDE.md#tune-a-running-script).
 
 With all native desktop tools built, inspect the Ninja link inputs, shared
 engine archive, executable identities, symbols and dynamic dependencies.

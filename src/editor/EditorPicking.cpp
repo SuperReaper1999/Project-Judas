@@ -10,6 +10,7 @@
 #include "Prefab.h"
 #include "RadialTerrain.h"
 #include "ResourceManager.h"
+#include "RuntimeWorld.h"
 #include "SkeletalAnimation.h"
 #include "TextureLoader.h"
 #include "CookedTexture.h"
@@ -101,9 +102,27 @@ bool BackfaceCulling(const MeshData& mesh, std::size_t part, const SceneRenderCo
     return material && material->model != MaterialModel::Legacy && !material->doubleSided;
 }
 
+glm::mat4 SkinMatrix(const MeshSkinVertex& skin, const std::vector<glm::mat4>& palette) {
+    glm::mat4 matrix(0);
+    for (int k = 0; k < 4; ++k) {
+        if (skin.joints[k] < palette.size()) matrix += palette[skin.joints[k]] * skin.weights[k];
+        if (skin.joints1[k] < palette.size()) matrix += palette[skin.joints1[k]] * skin.weights1[k];
+    }
+    return matrix;
+}
+
 bool MeshHit(const MeshData& mesh, const Ray& ray, const SceneRenderComponent& render,
              bool linear, const ResourceManager* resources, double& distance,
-             const std::vector<bool>* mirroredParts = nullptr) {
+             const std::vector<bool>* mirroredParts = nullptr, const std::vector<glm::mat4>* skin = nullptr) {
+    // The same asset may be drawn with two entirely different poses. Skin
+    // into click-local scratch, never into the shared asset or the live rig.
+    std::vector<glm::vec3> posed;
+    if (skin && !skin->empty() && mesh.skinVertices.size() == mesh.vertices.size()) {
+        posed.reserve(mesh.vertices.size());
+        for (std::size_t i = 0; i < mesh.vertices.size(); ++i)
+            posed.emplace_back(SkinMatrix(mesh.skinVertices[i], *skin) * glm::vec4(mesh.vertices[i].position, 1));
+    }
+    const auto position = [&](std::size_t i) { return posed.empty() ? mesh.vertices[i].position : posed[i]; };
     const auto count = mesh.indices.empty() ? mesh.vertices.size() : mesh.indices.size();
     bool hit = false;
     distance = std::numeric_limits<double>::infinity();
@@ -117,8 +136,7 @@ bool MeshHit(const MeshData& mesh, const Ray& ray, const SceneRenderComponent& r
             if (a >= mesh.vertices.size() || b >= mesh.vertices.size() || c >= mesh.vertices.size()) continue;
             if (mirrored) std::swap(b, c);
             double candidate = 0;
-            if (TriangleHit(ray, mesh.vertices[a].position, mesh.vertices[b].position,
-                            mesh.vertices[c].position, cullBack, candidate) && candidate < distance) {
+            if (TriangleHit(ray, position(a), position(b), position(c), cullBack, candidate) && candidate < distance) {
                 distance = candidate;
                 hit = true;
             }
@@ -134,19 +152,11 @@ bool MeshHit(const MeshData& mesh, const Ray& ray, const SceneRenderComponent& r
     return hit;
 }
 
-void PrepareMesh(MeshData& mesh, std::vector<bool>& mirroredParts) {
+void PrepareMesh(MeshData& mesh, std::vector<bool>& mirroredParts, std::vector<glm::mat4>& palette) {
     if (mesh.skeletal && mesh.skinVertices.size() == mesh.vertices.size()) {
-        const auto palette = ResolveSkinMatrices(mesh.skeletal->skeleton, mesh.skeletal->skeleton.rest);
-        const auto skinMatrix = [&](const MeshSkinVertex& skin) {
-            glm::mat4 matrix(0);
-            for (int k = 0; k < 4; ++k) {
-                if (skin.joints[k] < palette.size()) matrix += palette[skin.joints[k]] * skin.weights[k];
-                if (skin.joints1[k] < palette.size()) matrix += palette[skin.joints1[k]] * skin.weights1[k];
-            }
-            return matrix;
-        };
+        palette = ResolveSkinMatrices(mesh.skeletal->skeleton, mesh.skeletal->skeleton.rest);
         // Renderer::DrawMesh corrects winding per primitive using the first
-        // vertex's rest-skin matrix. Preserve that sign before discarding skin.
+        // vertex's rest-skin matrix, even when an animation is running.
         mirroredParts.resize(mesh.primitives.size(), false);
         for (std::size_t n = 0; !palette.empty() && n < mesh.primitives.size(); ++n) {
             const auto& part = mesh.primitives[n];
@@ -155,15 +165,10 @@ void PrepareMesh(MeshData& mesh, std::vector<bool>& mirroredParts) {
             if (part.first >= count) continue;
             const auto vertex = mesh.indices.empty() ? part.first : mesh.indices[part.first];
             if (vertex >= mesh.skinVertices.size()) continue;
-            mirroredParts[n] = glm::determinant(glm::mat3(skinMatrix(mesh.skinVertices[vertex]))) < 0;
-        }
-        for (std::size_t n = 0; !palette.empty() && n < mesh.vertices.size(); ++n) {
-            const auto matrix = skinMatrix(mesh.skinVertices[n]);
-            mesh.vertices[n].position = glm::vec3(matrix * glm::vec4(mesh.vertices[n].position, 1));
+            mirroredParts[n] = glm::determinant(glm::mat3(SkinMatrix(mesh.skinVertices[vertex], palette))) < 0;
         }
     }
     mesh.skeletal.reset();
-    mesh.skinVertices.clear();
     for (auto& material : mesh.materials) material = MaterialSettings(material);
 }
 }
@@ -197,35 +202,94 @@ const MeshData* EditorScenePicker::AssetMesh(const std::string& id, bool collisi
             loaded = true;
         }
     }
-    if (loaded) { PrepareMesh(*mesh, entry.mirroredParts); entry.mesh = std::move(mesh); }
+    if (loaded) {
+        PrepareMesh(*mesh, entry.mirroredParts, entry.restSkin);
+        // Bound each joint's influenced vertices in bind space once. A live
+        // selection can then follow the pose without skinning every vertex
+        // on every editor frame. Blends lie inside the combined bounds.
+        entry.jointBounds.resize(entry.restSkin.size());
+        for (size_t i = 0; i < mesh->vertices.size(); ++i) {
+            const auto p = mesh->vertices[i].position;
+            entry.bounds.Include(p);
+            if (entry.jointBounds.empty()) continue;
+            const auto &v = mesh->skinVertices[i];
+            for (int k = 0; k < 4; ++k) {
+                if (v.weights[k] > 0 && v.joints[k] < entry.jointBounds.size())
+                    entry.jointBounds[v.joints[k]].Include(p);
+                if (v.weights1[k] > 0 && v.joints1[k] < entry.jointBounds.size())
+                    entry.jointBounds[v.joints1[k]].Include(p);
+            }
+        }
+        entry.mesh = std::move(mesh);
+    }
     return m_meshes.insert_or_assign(id, std::move(entry)).first->second.mesh.get();
 }
 
+VisualBounds EditorScenePicker::CachedMesh::PosedBounds(const std::vector<glm::mat4>* skin) const {
+    if (jointBounds.empty()) return bounds;
+    const auto &pose = skin && skin->size() == jointBounds.size() ? *skin : restSkin;
+    VisualBounds result;
+    for (size_t i = 0; i < jointBounds.size(); ++i) {
+        if (!jointBounds[i].Valid()) continue;
+        const auto joint = TransformBounds(jointBounds[i], pose[i]);
+        result.Include(joint.min);
+        result.Include(joint.max);
+    }
+    return result;
+}
 
+VisualBounds EditorScenePicker::SelectionBounds(const SceneObject& object, const AssetDatabase& assets,
+                                                bool single, const std::vector<glm::mat4>* skin) {
+    if (!object.render || object.render->shape != SceneShape::Mesh) return {};
+    const auto &id = object.render->meshAsset;
+    if (id == m_draftId && m_draft) return {};
+    // A hierarchy selection can precede the first scene click. Do not
+    // churn the bounded cache by loading an entire multi-selection.
+    if (single && !m_meshes.count(id)) AssetMesh(id, false, &assets);
+    const auto found = m_meshes.find(id);
+    return found == m_meshes.end() ? VisualBounds{} : found->second.PosedBounds(skin);
+}
+
+const SceneObject* EditorPickPresentation::Object(SceneObjectId id) const {
+    const auto* entity = world.FindEntity(id);
+    // A plain static visual in an unscripted scene has a live definition
+    // but need not have a lifecycle record. RuntimeDefinition also excludes
+    // destroyed and unpublished entities.
+    if (entity && (!entity->authored || entity->transient || entity->lifecycle != EntityLifecycle::Active))
+        return nullptr;
+    return world.RuntimeDefinition(id);
+}
 
 EditorPickHit EditorScenePicker::Pick(const Scene& authored, glm::vec3 origin, glm::vec3 direction,
                                      const AssetDatabase* assets, const ResourceManager* resources,
-                                     std::string* error,const std::set<SceneObjectId>* excluded) {
+                                     std::string* error,const std::set<SceneObjectId>* excluded,
+                                     const EditorPickPresentation* live) {
     if (error) error->clear();
     EditorPickHit best;
-    struct SpriteHit {const SceneObject* object;float distance;};
+    struct SpriteHit {const SceneObject* object;float distance, y;};
     std::vector<SpriteHit> spriteHits;
     const double length = glm::length(glm::dvec3(direction));
     if (!Finite(origin) || !Finite(direction) || !(length > 1e-12)) return best;
     const Ray world{origin, glm::dvec3(direction) / length};
     Scene flat;
     std::string hierarchyError;
-    if (!FlattenHierarchy(authored, flat, hierarchyError)) {
+    if (!live && !FlattenHierarchy(authored, flat, hierarchyError)) {
         if (error) *error = hierarchyError;
         return best;
     }
     const auto accept = [&](SceneObjectId id, double distance) {
         if (distance < best.distance) best = {id, float(distance), true};
     };
-    for (const auto& object : flat.Objects()) {
-        if(excluded&&excluded->count(object.id))continue;
-        if (!(flat.Settings().mainCameraRenderMask & CategoryBit(object.renderLayer))) continue;
-        const auto& transform = object.transform;
+    const auto& settings = live ? live->world.Settings() : flat.Settings();
+    const auto& objects = live ? authored.Objects() : flat.Objects();
+    for (const auto& source : objects) {
+        if (excluded && excluded->count(source.id)) continue;
+        const auto* current = live ? live->Object(source.id) : &source;
+        if (!current || !current->renderVisible || (current->render && !current->render->visible)) continue;
+        const auto& object = *current;
+        const unsigned layer = live ? live->world.RenderLayerOf(object.id) : object.renderLayer;
+        if (!(settings.mainCameraRenderMask & CategoryBit(layer))) continue;
+        const auto transform = live ? live->world.PresentedTransform(object, live->alpha) : object.transform;
         const auto primitive = [&](glm::vec3 position, glm::quat rotation, glm::vec3 scale,
                                    glm::vec3 half, float radius, bool sphere) {
             Ray local; double distance = 0;
@@ -236,7 +300,7 @@ EditorPickHit EditorScenePicker::Pick(const Scene& authored, glm::vec3 origin, g
         if (object.render) {
             const auto& render = *object.render;
             if(render.shape==SceneShape::Sprite) {
-                if(!object.renderVisible||!render.visible||render.alpha*render.sprite.tint.a<=0||!ValidSprite(render.sprite))continue;
+                if(render.alpha*render.sprite.tint.a<=0||!ValidSprite(render.sprite))continue;
                 Ray local;
                 if(!LocalRay(world,transform.position,transform.rotation,transform.scale,local)||std::abs(local.direction.z)<1e-12)continue;
                 const double distance=-local.origin.z/local.direction.z;
@@ -250,16 +314,25 @@ EditorPickHit EditorScenePicker::Pick(const Scene& authored, glm::vec3 origin, g
                         if(image->pixels[(size_t(y)*image->width+x)*4+3]==0)continue;
                     }
                 }
-                spriteHits.push_back({&object,float(distance)});
+                spriteHits.push_back({&object,float(distance),transform.position.y});
             } else if (render.shape == SceneShape::Mesh) {
                 const bool placeholder = resources && resources->StateOf(render.meshAsset) != ResourceState::Ready;
                 if (placeholder || (!assets && !resources))
                     primitive(transform.position, transform.rotation, transform.scale, glm::vec3(0.5f), 0, false);
                 else if (const auto* mesh = AssetMesh(render.meshAsset, false, assets)) {
                     Ray local; double distance = 0;
-                    if (LocalRay(world, transform.position, transform.rotation, transform.scale, local) &&
-                        MeshHit(*mesh, local, render, flat.Settings().linearRendering, resources, distance,
-                                &m_meshes.at(render.meshAsset).mirroredParts)) accept(object.id, distance);
+                    const auto found = m_meshes.find(render.meshAsset);
+                    const auto* entry = found != m_meshes.end() && found->second.mesh.get() == mesh ? &found->second : nullptr;
+                    const auto* skin = live ? live->world.AnimationSkin(object.id, live->alpha) : nullptr;
+                    if ((!skin || skin->empty()) && entry) skin = &entry->restSkin;
+                    // DrawMesh skips a stale palette after a rig change.
+                    if (entry && skin && skin->size() != entry->restSkin.size()) continue;
+                    if (!LocalRay(world, transform.position, transform.rotation, transform.scale, local)) continue;
+                    const auto bounds = entry ? entry->PosedBounds(skin) : VisualBounds{};
+                    if (bounds.Valid() && !BoxHit(local, glm::dvec3(bounds.min) - 1e-5,
+                                                  glm::dvec3(bounds.max) + 1e-5, distance)) continue;
+                    if (MeshHit(*mesh, local, render, settings.linearRendering, resources, distance,
+                                entry ? &entry->mirroredParts : nullptr, skin)) accept(object.id, distance);
                 }
             } else if (render.shape == SceneShape::Compound && object.body) {
                 for (const auto& child : object.body->compoundBoxes) {
@@ -314,13 +387,13 @@ EditorPickHit EditorScenePicker::Pick(const Scene& authored, glm::vec3 origin, g
     const SpriteHit* front=nullptr;
     const auto less=[](const SpriteHit& a,const SpriteHit& b){
         const auto& x=a.object->render->sprite;const auto& y=b.object->render->sprite;
-        return SpriteSortKey(x,a.object->transform.position.y,a.object->id)<SpriteSortKey(y,b.object->transform.position.y,b.object->id);
+        return SpriteSortKey(x,a.y,a.object->id)<SpriteSortKey(y,b.y,b.object->id);
     };
     for(const auto& hit:spriteHits)if(hit.distance<=opaqueDistance&&(!front||less(*front,hit)))front=&hit;
     if(front)best={front->object->id,front->distance,true};
     // Empty/light/body-only objects remain accessible through a small pivot
     // proxy, but cannot steal any actual rendered surface on this ray.
-    if (best.id != kInvalidSceneObjectId) return best;
+    if (best.id != kInvalidSceneObjectId || live) return best;
     for (const auto& object : flat.Objects()) {
         if(excluded&&excluded->count(object.id))continue;
         if (object.render || object.fluidVolume) continue;
@@ -353,8 +426,9 @@ const TextureData* EditorScenePicker::AssetImage(const std::string& id,const Ass
 }
 
 std::vector<EditorPickHit> EditorScenePicker::PickAll(const Scene& scene,glm::vec3 origin,glm::vec3 direction,
-                                                   const AssetDatabase* assets,const ResourceManager* resources,std::string* error) {
+                                                   const AssetDatabase* assets,const ResourceManager* resources,std::string* error,
+                                                   const EditorPickPresentation* live) {
     std::vector<EditorPickHit> hits;std::set<SceneObjectId> excluded;
-    for(unsigned i=0;i<64;++i){auto hit=Pick(scene,origin,direction,assets,resources,error,&excluded);if(!hit.id)break;hits.push_back(hit);excluded.insert(hit.id);}
+    for(unsigned i=0;i<64;++i){auto hit=Pick(scene,origin,direction,assets,resources,error,&excluded,live);if(!hit.id)break;hits.push_back(hit);excluded.insert(hit.id);}
     return hits;
 }

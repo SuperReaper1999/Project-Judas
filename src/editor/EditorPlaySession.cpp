@@ -34,6 +34,12 @@ namespace fs = std::filesystem;
 #include "EditorSceneViewport.h"
 EditorPlaySession::EditorPlaySession() = default;
 EditorPlaySession::~EditorPlaySession() = default;
+bool IsEditorPlaySource(const EditorDocument &doc, const RuntimeWorld &world) {
+    const auto session = world.SceneControl();
+    return session && session->IsEditorPlay() &&
+           session->ProjectConfig().MakeRelative(doc.Path()) == session->Current();
+}
+
 bool EditorPlaySession::StartPlay(EditorContext &context, EditorSceneViewport &viewport,
                                   std::unique_ptr<ScriptTools> &scriptTools, std::string &outError) {
     JUDAS_PROFILE_SCOPE("Editor Play startup");
@@ -143,7 +149,7 @@ bool EditorPlaySession::BeginWorld(EditorContext &context, EditorSceneViewport &
     if (context.document.EditInProgress())
         context.document.CancelEdit();
     context.host.GetWindow().ClearPendingRequests();
-    context.host.GetWindow().SetMouseCaptured(world->pointerCapture);
+    context.host.GetWindow().SetMouseCaptured(world->pointerCapture && !context.panels.focusLiveInspector);
     return true;
 }
 

@@ -13,6 +13,19 @@ bool active(const RuntimeWorld &world, SceneObjectId id) {
            world.IsPublished(id);
 }
 
+// Discovery and access agree on the lifetime and identity of a running
+// slot. A scene transition can reuse both the entity and the slot ID.
+template<class Instance>
+bool runningSlot(const RuntimeWorld &world, const Instance &instance) {
+    if (!instance.play || !instance.started || instance.fault || !instance.value.kind(Kind::Plain) ||
+        !active(world, instance.entity))
+        return false;
+    const auto *object = world.RuntimeDefinition(instance.entity);
+    return object && std::any_of(object->scripts.begin(), object->scripts.end(), [&](const SceneScriptSlot &slot) {
+        return slot.enabled && slot.id == instance.slot.id && slot.asset == instance.slot.asset;
+    });
+}
+
 // Never call a script getter, proxy, conversion hook or method from a widget.
 ObjectRef stateObject(const Value &instance) {
     auto *state = instance.kind(Kind::Plain) ? instance.ptr->own("state") : nullptr;
@@ -76,6 +89,32 @@ bool makeValue(Context &ctx, const RuntimeWorld &world, const ScriptProperty &in
 }
 } // namespace
 
+std::vector<SceneObjectId> PlayScriptInspector::Targets(RuntimeWorld &world, std::size_t limit) {
+    std::vector<SceneObjectId> ids;
+    auto *scripts = world.Scripts();
+    if (!limit || !scripts || !world.SceneControl() || !world.SceneControl()->IsEditorPlay())
+        return ids;
+    auto &vm = *scripts->m;
+    vm.CheckThread();
+    if (vm.stopping || vm.invocationDepth || vm.ctx->depth || (vm.debug && vm.debug->inside))
+        return ids;
+    // instances is ordered by (entity, slot). Count each actor just once.
+    for (const auto &[key, instance] : vm.instances) {
+        const auto id = key.first;
+        if ((!ids.empty() && ids.back() == id) || !instance.play ||
+            std::none_of(instance.play->schema.begin(), instance.play->schema.end(),
+                         [](const auto &spec) { return spec.live != ScriptFieldSource::Hidden; }))
+            continue;
+        const auto *record = world.FindEntity(id);
+        if (!record || !record->authored || !runningSlot(world, instance))
+            continue;
+        ids.push_back(id);
+        if (ids.size() == limit)
+            break;
+    }
+    return ids;
+}
+
 PlayScriptSnapshot PlayScriptInspector::Read(RuntimeWorld &world, SceneObjectId entity, uint64_t slot) {
     PlayScriptSnapshot result;
     result.entity = entity;
@@ -106,12 +145,7 @@ bool PlayScriptInspector::Access(RuntimeWorld &world, PlayScriptSnapshot &target
     if (vm.stopping || vm.invocationDepth || vm.ctx->depth || (vm.debug && vm.debug->inside))
         return reject("Finish the current script callback before editing.");
     auto *instance = vm.FindSlot({target.entity, target.slot});
-    auto *object = world.RuntimeDefinition(target.entity);
-    if (!instance || !instance->play || !instance->started || instance->fault ||
-        !instance->value.kind(JudasCompiled::Kind::Plain) || !object || !active(world, target.entity) ||
-        std::none_of(object->scripts.begin(), object->scripts.end(), [&](const SceneScriptSlot &slot) {
-            return slot.enabled && slot.id == target.slot && slot.asset == instance->slot.asset;
-        }))
+    if (!instance || !runningSlot(world, *instance))
         return reject("The script is no longer running.");
     auto &play = *instance->play;
     if (change && (target.token != play.token || target.asset != instance->slot.asset))

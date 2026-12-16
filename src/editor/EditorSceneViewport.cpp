@@ -53,15 +53,15 @@ void EditorSceneViewport::ViewportRay(EditorContext &context, int x, int y, glm:
                     origin, direction);
 }
 
-void EditorSceneViewport::PickAtPixel(EditorContext &context, int x, int y) {
+void EditorSceneViewport::PickAtPixel(EditorContext &context, int x, int y, const EditorPickPresentation *live) {
     glm::vec3 origin, direction;
     ViewportRay(context, x, y, origin, direction);
     std::string error;
     auto hit = picker.Pick(context.document.GetScene(), origin, direction, &context.host.Assets(),
-                           &context.host.Resources(), &error);
+                           &context.host.Resources(), &error, nullptr, live);
     if (ImGui::GetIO().KeyAlt && error.empty()) {
         const auto hits = picker.PickAll(context.document.GetScene(), origin, direction,
-                                         &context.host.Assets(), &context.host.Resources(), &error);
+                                         &context.host.Assets(), &context.host.Resources(), &error, live);
         for (std::size_t i = 0; i < hits.size(); ++i)
             if (hits[i].id == context.document.Selected()) {
                 hit = hits[(i + 1) % hits.size()];
@@ -190,7 +190,8 @@ void EditorSceneViewport::DrawEditOverlay(EditorContext &context, Renderer &rend
     debugLines.Append(context.panels.collisionPreview);
     for (auto id : context.document.Selection())
         if (const SceneObject *selected = scene.Find(id))
-            BuildSelectionLines(*selected, debugLines);
+            BuildSelectionLines(*selected, selected->transform, debugLines,
+                                picker.SelectionBounds(*selected, context.assets, context.document.Selection().size() == 1));
     if (const auto *selected = scene.Find(context.document.Selected())) {
         const auto *owner = selected->socket ? scene.Find(selected->socket->target) : selected;
         if (owner && owner->render) {
@@ -659,16 +660,36 @@ void EditorSceneViewport::RenderLive(EditorContext &context, const EditorPlaySes
     camera.UpdateLocal(dt, active == EditorCameraGesture::Look, dx, dy, io.KeyShift, movement);
     if (EditorCameraCanDolly(navigation, active, true))
         camera.Dolly(io.MouseWheel);
+    const EditorPickPresentation live{*session.world, session.lastAlpha};
+    const bool pick = context.phase != EditorPanelPhase::DebugStopped && context.panels.sceneViewHovered &&
+                      context.panels.workspace.viewport.Contains({io.MousePos.x, io.MousePos.y}) &&
+                      active == EditorCameraGesture::None && !navigation.middleDown && !navigation.rightDown &&
+                      ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+    const bool source = (pick || !context.document.Selection().empty()) &&
+                        IsEditorPlaySource(context.document, live.world);
+    if (pick) {
+        if (source)
+            PickAtPixel(context, int(io.MousePos.x), int(io.MousePos.y), &live);
+        else
+            context.panels.status = "Scene selection is available in the scene you started Play from.";
+    }
     RenderWorldFrame(renderer, size.x, size.y, *session.world, camera.ViewMatrix(),
                      camera.ProjectionMatrix(float(size.x) / size.y), camera.Position(), session.lastAlpha,
                      dt, primaryPresentation ? WorldRenderPurpose::ObserverFrame : WorldRenderPurpose::Observer,
                      primaryPresentation ? &target : nullptr);
     if (primaryPresentation && !renderer.BeginRenderTarget(target, true))
         return;
-    if (context.panels.debug.AnyEnabled()) {
+    if (context.panels.debug.AnyEnabled() || (source && !context.document.Selection().empty())) {
         debugLines.Clear();
-        BuildWorldDebugLines(*session.world, session.lastAlpha,
-                             context.panels.debug, debugLines);
+        if (context.panels.debug.AnyEnabled())
+            BuildWorldDebugLines(*session.world, session.lastAlpha, context.panels.debug, debugLines);
+        if (source)
+            for (auto id : context.document.Selection())
+                if (const auto *object = live.Object(id); object && object->renderVisible &&
+                    (!object->render || object->render->visible))
+                    BuildSelectionLines(*object, live.world.PresentedTransform(*object, live.alpha), debugLines,
+                        picker.SelectionBounds(*object, context.assets, context.document.Selection().size() == 1,
+                                               live.world.AnimationSkin(id, live.alpha)));
         renderer.DrawDebugLines(debugLines.Lines());
     }
     renderer.EndRenderTarget();

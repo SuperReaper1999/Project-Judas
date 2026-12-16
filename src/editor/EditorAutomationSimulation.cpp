@@ -304,10 +304,13 @@ void EditorAutomation::RunPlayCycle() {
         if (fs::exists(prefix + ".quit"))
             app.m_quit = true;
         else if (fs::exists(prefix + ".play")) {
-            if (liveInspector && playCycle == 2 && fs::exists(prefix + ".fields"))
+            const bool fields = fs::exists(prefix + ".fields");
+            if (fields && !playCycle && BeforeLiveInspectorStart(prefix))
+                return;
+            if (liveInspector && playCycle == 2 && fields)
                 app.m_document.Redo();
             BeginDebuggerCheck(prefix);
-            ImGui::ActivateItemByID(toolbar->GetID("Play"));
+            ImGui::ActivateItemByID(toolbar->GetID(fields && !playCycle ? "Play & tune" : "Play"));
             playFrame = 1;
         }
         return;

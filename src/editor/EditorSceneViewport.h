@@ -20,7 +20,7 @@ struct EditorSceneViewport {
     EditorSceneViewport();
     ~EditorSceneViewport();
     void ViewportRay(EditorContext &, int, int, glm::vec3 &, glm::vec3 &) const;
-    void PickAtPixel(EditorContext &, int, int);
+    void PickAtPixel(EditorContext &, int, int, const EditorPickPresentation* = nullptr);
     void UpdateGizmo(EditorContext &, bool);
     void DrawEditOverlay(EditorContext &, Renderer &, const Scene &);
     void CancelCameraNavigation(EditorContext &);

@@ -37,6 +37,8 @@ class EditorAutomation {
     void RunPlayCycle();
     struct LiveInspectorCheck;
     std::shared_ptr<LiveInspectorCheck> liveInspector;
+    bool BeforeLiveInspectorStart(const std::string &prefix);
+    glm::vec2 CarrierPixel(unsigned id) const;
     bool RunLiveInspectorCheck(const std::string &prefix);
     void AfterLiveInspectorStop();
     void BeginDebuggerCheck(const std::string &prefix);
@@ -48,6 +50,7 @@ class EditorAutomation {
     EditorAutomationNativePoint NativePoint(glm::vec2, const char *panelName = "Scene###Judas.Scene") const;
     SDL_Window *SceneWindow() const;
     void WarpPoint(glm::vec2, const char *panelName = "Scene###Judas.Scene");
+    void ViewportPointer(glm::vec2, int buttonState = -1, const char *panel = "Scene###Judas.Scene");
     void navigationCheck(bool, const char *);
     void navigationButton(bool);
     void navigationMotion(int, int);

@@ -27,6 +27,11 @@ class EditorViewportPresenter {
     void RequestGameFocus() {
         focusGame = true;
     }
+    bool GameFocusPending() const { return focusGame; }
+    void ReleaseGameFocus() {
+        game.focused = false;
+        waitForGameClick = true;
+    }
     bool ShouldRenderGame() const { return game.visible && gameTarget.IsValid(); }
     bool BeginGameTarget(Renderer &, bool renderHidden = false);
     void EndGameTarget(Renderer &);
@@ -45,4 +50,5 @@ class EditorViewportPresenter {
     EditorViewSurface scene, game;
     RenderTargetHandle gameTarget;
     bool focusScene = false, focusGame = false;
+    bool waitForGameClick = false;
 };

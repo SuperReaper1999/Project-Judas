@@ -490,6 +490,8 @@ int EditorApplication::Run(int argc, char **argv) {
         if (!preparing)
             automation.BeforeRequests(requests);
         HandleRequests(requests);
+        if (m_panels.mode == EditorMode::Edit && !m_playSession.Preparing())
+            m_panels.focusLiveInspector = false;
         if (preparing)
             automation.DuringPlayBuild();
         else

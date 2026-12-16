@@ -107,7 +107,19 @@ void EditorShell::Draw(EditorContext &c, EditorPreferences &preferences) {
             }
         });
     ImGui::EndDisabled();
+    const bool tune = !stopped && c.panels.mode == EditorMode::Play && c.panels.focusLiveInspector;
+    const bool openingGame = views.GameFocusPending();
+    if (tune)
+        c.panels.showInspector = true;
     panels.DrawAll(c);
+    // Let docking select the Game tab before moving keyboard focus. Focusing
+    // both windows in the same frame can leave the old Scene tab visible.
+    if (tune && !openingGame) {
+        ImGui::SetWindowFocus("Inspector");
+        c.panels.focusLiveInspector = false;
+    }
+    if (tune)
+        views.ReleaseGameFocus();
     DrawStatusBar(c.document, c.panels);
 }
 void EditorShell::DrawStopped(EditorContext &context, EditorPreferences &preferences) {

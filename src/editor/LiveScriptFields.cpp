@@ -3,17 +3,21 @@
 #include "EditorDesign.h"
 #include "EditorDocument.h"
 #include "EditorPanels.h"
+#include "EditorPlaySession.h"
 #include "EditorTheme.h"
 #include "Project.h"
 #include "RuntimeWorld.h"
 #include "SceneSession.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "../../third_party/nlohmann/json.hpp"
 #include <algorithm>
 #include <charconv>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <map>
 
 // Retain checkmarks only. The value shown on the next frame always comes
@@ -24,17 +28,31 @@ struct PlayFieldSelection {
 };
 
 namespace {
-bool originalScene(const EditorDocument &doc, const RuntimeWorld &world) {
-    const auto session = world.SceneControl();
-    return session && session->IsEditorPlay() &&
-           session->ProjectConfig().MakeRelative(doc.Path()) == session->Current();
+// Keep acronym runs intact. The exact script path stays in the tooltip.
+std::string fieldLabel(const std::string &name) {
+    std::string label;
+    for (size_t i = 0; i < name.size(); ++i) {
+        const auto c = static_cast<unsigned char>(name[i]);
+        if (c == '_' || c == '-') {
+            if (!label.empty() && label.back() != ' ')
+                label += ' ';
+            continue;
+        }
+        const bool nextLower = i + 1 < name.size() && std::islower(static_cast<unsigned char>(name[i+1]));
+        if (std::isupper(c) && !label.empty() && label.back() != ' ' &&
+            (nextLower || std::islower(static_cast<unsigned char>(label.back()))))
+            label += ' ';
+        label += char(label.empty() ? std::toupper(c) :
+                      label.back() == ' ' && nextLower ? std::tolower(c) : c);
+    }
+    return label.empty() ? name : label;
 }
 
 bool copyAllowed(const EditorDocument &doc, const RuntimeWorld &world, const PlayScriptSnapshot &snapshot) {
     const auto *record = world.FindEntity(snapshot.entity);
     const auto *object = doc.GetScene().Find(snapshot.entity);
     return doc.Selection().size() == 1 && doc.Selected() == snapshot.entity && object && record &&
-           record->authored && !record->transient && originalScene(doc, world) &&
+           record->authored && !record->transient && IsEditorPlaySource(doc, world) &&
            !world.SceneControl()->ProjectConfig().ModSession() &&
            std::any_of(object->scripts.begin(), object->scripts.end(), [&](const SceneScriptSlot &s) {
                return s.id == snapshot.slot && s.asset == snapshot.asset && s.enabled;
@@ -42,7 +60,7 @@ bool copyAllowed(const EditorDocument &doc, const RuntimeWorld &world, const Pla
 }
 
 bool numberInput(double &value, float width, std::string &status) {
-    const float handle = ImGui::GetFrameHeight() * 1.4f;
+    const float handle = ImGui::CalcTextSize("Drag").x + ImGui::GetFontSize() * 1.5f;
     const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
     const bool drag = width > handle + gap + ImGui::GetFontSize() * 4;
     bool changed = false;
@@ -64,15 +82,23 @@ bool numberInput(double &value, float width, std::string &status) {
                 status = "Enter a finite number to change this field.";
         }
     }
-    ImGui::SetItemTooltip("Type a number and press Enter to apply once. Escape cancels.");
+    if (!ImGui::IsItemActive())
+        ImGui::SetItemTooltip("Enter applies. Escape cancels.");
     if (drag) {
         ImGui::SameLine(0, gap);
         ImGui::SetNextItemWidth(handle);
         EditorDesign::FieldFrame frame;
         if (ImGui::DragScalar("##drag", ImGuiDataType_Double, &value, .005f, nullptr, nullptr,
-                              "< >", ImGuiSliderFlags_NoInput | ImGuiSliderFlags_NoRoundToFormat))
+                              "Drag", ImGuiSliderFlags_NoInput | ImGuiSliderFlags_NoRoundToFormat)) {
+            // ImGui takes a float speed. Keep its binary rounding noise out
+            // of the double field, down to the Alt-drag step of 0.00005.
+            if (std::abs(value) < 1e10)
+                value = std::round(value * 1e5) / 1e5;
             changed = true;
-        ImGui::SetItemTooltip("Drag to adjust live. Hold Alt for fine control.");
+        }
+        if (ImGui::IsItemHovered() || ImGui::IsItemActive())
+            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+        ImGui::SetItemTooltip("Drag left or right to adjust live. Hold Alt for fine control.");
     }
     return changed;
 }
@@ -117,32 +143,21 @@ bool valueInput(EditorPanelState &state, ScriptProperty &value, float width) {
     char text[65537];
     std::memcpy(text, value.text.c_str(), value.text.size() + 1);
     if (!ImGui::InputText("##value", text, sizeof(text), ImGuiInputTextFlags_EnterReturnsTrue)) {
-        ImGui::SetItemTooltip("Press Enter to apply once. Escape cancels.");
+        if (!ImGui::IsItemActive())
+            ImGui::SetItemTooltip("Enter applies. Escape cancels.");
         return false;
     }
     value.text = text;
     return true;
 }
 
-void drawField(EditorPanelState &state, const PlayScriptSnapshot &snapshot, PlayScriptField &field,
-               bool canCopy, std::set<std::string> &selected) {
+void drawField(EditorPanelState &state, const PlayScriptSnapshot &snapshot, PlayScriptField &field) {
     auto &value = field.value;
+    const auto label = fieldLabel(value.name);
     if (!field.unavailable.empty()) {
-        selected.erase(value.name);
-        ImGui::TextDisabled("%s", value.name.c_str());
+        ImGui::TextDisabled("%s  (unavailable)", label.c_str());
         ImGui::SetItemTooltip("%s", field.unavailable.c_str());
         return;
-    }
-    if (canCopy) {
-        bool checked = selected.count(value.name) != 0;
-        if (ImGui::Checkbox("##copy", &checked)) {
-            if (checked)
-                selected.insert(value.name);
-            else
-                selected.erase(value.name);
-        }
-        ImGui::SetItemTooltip("Include the current live value in Copy selected to scene.");
-        ImGui::SameLine();
     }
     const char *path = value.live == ScriptFieldSource::Properties ? "properties." :
                        value.live == ScriptFieldSource::State ? "this.state." : "this.";
@@ -150,7 +165,7 @@ void drawField(EditorPanelState &state, const PlayScriptSnapshot &snapshot, Play
         ImGui::TextColored(EditorSecondaryAccent(), "LOCKED");
         ImGui::SameLine();
     }
-    ImGui::TextWrapped("%s", value.name.c_str());
+    ImGui::TextWrapped("%s", label.c_str());
     ImGui::SetItemTooltip("%s%s (%s)", path, value.name.c_str(), value.type.c_str());
     auto apply = [&](PlayScriptInspector::Action action) {
         std::string error;
@@ -165,11 +180,28 @@ void drawField(EditorPanelState &state, const PlayScriptSnapshot &snapshot, Play
     if (!separate)
         ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - button);
     if (EditorDesign::ActionButton(field.locked ? "Unlock" : "Lock",
-                                  field.locked ? EditorDesign::Tone::Primary : EditorDesign::Tone::Quiet,
+                                  field.locked ? EditorDesign::Tone::Primary : EditorDesign::Tone::Secondary,
                                   {button, ImGui::GetFrameHeight()}))
         apply(field.locked ? PlayScriptInspector::Action::Unlock : PlayScriptInspector::Action::Lock);
-    ImGui::SetItemTooltip("%s", field.locked ? "Let the script write again. Stop also clears this lock."
-                                             : "Hold this value temporarily, even while the script writes it.");
+    ImGui::SetItemTooltip("%s", field.locked ? "Let the game change this value again. Stop also clears the lock."
+                                             : "Lock first, then edit. The value holds until Unlock or Stop.");
+}
+
+std::string copyValue(const ScriptProperty &value, RuntimeWorld &world) {
+    if (value.type == "boolean")
+        return value.boolean ? "True" : "False";
+    if (value.type == "number") {
+        char text[64];
+        const auto result = std::to_chars(text, text + sizeof(text), value.number);
+        return std::string(text, result.ptr);
+    }
+    if (value.type == "entity") {
+        if (value.text == "0")
+            return "None";
+        if (const auto *record = world.FindEntity(std::stoull(value.text)))
+            return record->name + " (" + value.text + ")";
+    }
+    return value.text;
 }
 } // namespace
 
@@ -221,6 +253,83 @@ bool CopyLiveScriptFields(EditorDocument &doc, RuntimeWorld &world, const PlaySc
     return error.empty();
 }
 
+void DrawLiveScriptTargets(EditorDocument &doc, EditorPanelState &state) {
+    if (state.mode != EditorMode::Play || !state.runtime)
+        return;
+    auto &world = *state.runtime;
+    ImGui::TextColored(EditorSecondaryAccent(), "LIVE TUNING");
+    ImGui::SameLine();
+    ImGui::TextDisabled("Temporary until Stop");
+    if (!IsEditorPlaySource(doc, world)) {
+        ImGui::TextWrapped("Return to the scene you started Play from to tune its objects.");
+        return;
+    }
+    // Common small scenes get one-click targets. Only enumerate a long list
+    // when the chooser is open. Never read fields of unselected instances.
+    const auto targets = PlayScriptInspector::Targets(world, 3);
+    if (targets.empty()) {
+        ImGui::TextWrapped("No running scripts have exposed fields here.");
+        return;
+    }
+    const auto choose = [&](SceneObjectId id) {
+        if (doc.GetScene().Find(id)) {
+            doc.Select(id);
+            state.revealHierarchyObject = id;
+        }
+    };
+    const auto title = [&](SceneObjectId id) {
+        const auto &name = world.FindEntity(id)->name;
+        return name.empty() ? "Object " + std::to_string(id) : name;
+    };
+    if (targets.size() <= 2) {
+        if (doc.Selection().size() != 1)
+            ImGui::TextWrapped("Choose an object to tune");
+        const float space = ImGui::GetContentRegionAvail().x;
+        const bool pair = targets.size() == 2;
+        const bool duplicate = pair && title(targets[0]) == title(targets[1]);
+        const float width = pair ? (space - ImGui::GetStyle().ItemSpacing.x) * .5f : space;
+        const bool stack = pair && (duplicate ||
+            std::max(ImGui::CalcTextSize(title(targets[0]).c_str()).x,
+                     ImGui::CalcTextSize(title(targets[1]).c_str()).x) + 32 * ImGui::GetIO().FontGlobalScale > width);
+        for (auto id : targets) {
+            if (!stack && id != targets.front())
+                ImGui::SameLine();
+            const auto name = title(id) + (duplicate ? " (" + std::to_string(id) + ")" : "");
+            const bool current = doc.Selection().size() == 1 && id == doc.Selected();
+            if (EditorDesign::ActionButton((name + "###live-object-" + std::to_string(id)).c_str(),
+                    current ? EditorDesign::Tone::Primary : EditorDesign::Tone::Secondary, {stack ? space : width, 0}))
+                choose(id);
+            ImGui::SetItemTooltip("Tune %s (object %llu)", name.c_str(), static_cast<unsigned long long>(id));
+        }
+        return;
+    }
+    const auto *selected = doc.Selection().size() == 1 ? doc.SelectedObject() : nullptr;
+    ImGui::SetNextItemWidth(-1);
+    const auto preview = selected ? selected->name + " (" + std::to_string(selected->id) + ")"
+                                  : "Choose an object to tune";
+    if (ImGui::BeginCombo("##live-targets", preview.c_str())) {
+        static char search[128]{};
+        if (ImGui::IsWindowAppearing()) {
+            search[0] = 0;
+            ImGui::SetKeyboardFocusHere();
+        }
+        EditorDesign::Search("##name", "Search by name or ID", search, sizeof(search));
+        bool matches = false;
+        for (auto id : PlayScriptInspector::Targets(world, std::numeric_limits<size_t>::max())) {
+            const auto name = title(id) + " (" + std::to_string(id) + ")";
+            if (*search && !ImStristr(name.c_str(), nullptr, search, nullptr))
+                continue;
+            matches = true;
+            if (ImGui::Selectable((name + "###live-object-" + std::to_string(id)).c_str(),
+                                  selected && selected->id == id))
+                choose(id);
+        }
+        if (!matches)
+            ImGui::TextDisabled("No matching objects");
+        ImGui::EndCombo();
+    }
+}
+
 std::vector<PlayScriptSnapshot> SelectedLiveScripts(const EditorDocument &doc, EditorPanelState &state) {
     auto &selection = state.playFieldSelection;
     if (selection && (selection->entity != doc.Selected() || doc.Selection().size() != 1))
@@ -230,7 +339,7 @@ std::vector<PlayScriptSnapshot> SelectedLiveScripts(const EditorDocument &doc, E
     auto &world = *state.runtime;
     const auto *record = world.FindEntity(doc.Selected());
     const auto *object = world.RuntimeDefinition(doc.Selected());
-    if (!object || !record || !record->authored || object->scripts.empty() || !originalScene(doc, world))
+    if (!object || !record || !record->authored || object->scripts.empty() || !IsEditorPlaySource(doc, world))
         return {};
     std::vector<PlayScriptSnapshot> scripts;
     for (const auto &slot : object->scripts) {
@@ -263,33 +372,76 @@ void DrawLiveScriptFields(EditorDocument &doc, EditorPanelState &state,
         selection = std::make_shared<PlayFieldSelection>();
         selection->entity = doc.Selected();
     }
-    if (!EditorDesign::Disclosure("Live script fields", true))
-        return;
-    ImGui::TextWrapped("Enter to apply once or drag < >. Lock holds until Unlock or Stop.");
+    if (selection->byInstance.empty())
+        ImGui::TextWrapped("Type a value and press Enter, or drag to adjust. Lock first to hold a value.");
     for (auto &live : scripts) {
         ImGui::PushID(std::to_string(live.token).c_str());
         EditorDesign::Surface card(EditorDesign::Tone::Secondary);
         const auto *asset = state.assets ? state.assets->Find(live.asset) : nullptr;
         const auto file = asset ? std::filesystem::u8path(asset->relativePath).filename().u8string() : live.asset;
-        ImGui::TextWrapped("%s  /  slot %llu", file.c_str(), static_cast<unsigned long long>(live.slot));
-        auto &checked = selection->byInstance[live.token];
+        ImGui::TextDisabled("%s  /  slot %llu", file.c_str(), static_cast<unsigned long long>(live.slot));
         const bool canCopy = copyAllowed(doc, world, live);
-        if (canCopy) {
+        auto &copies = selection->byInstance;
+        if (!canCopy)
+            copies.erase(live.token);
+        if (canCopy && !copies.count(live.token)) {
+            const float width = ImGui::CalcTextSize("Copy to scene...").x + 28.f * ImGui::GetIO().FontGlobalScale;
+            if (ImGui::GetContentRegionAvail().x > width + ImGui::GetItemRectSize().x + ImGui::GetStyle().ItemSpacing.x)
+                ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - width);
+            if (EditorDesign::ActionButton("Copy to scene...", EditorDesign::Tone::Secondary, {width, ImGui::GetFrameHeight()}))
+                copies.try_emplace(live.token);
+            ImGui::SetItemTooltip("Choose which live values to keep after Stop.");
+        }
+        ImGui::Separator();
+        if (copies.count(live.token)) {
+            auto &checked = copies.at(live.token);
+            ImGui::TextWrapped("Choose the current values to keep on %s after Stop.", doc.SelectedObject()->name.c_str());
+            for (const auto &field : live.fields)
+                if (!field.unavailable.empty())
+                    checked.erase(field.value.name);
+            // Keep the decision visible even when the field list is long.
+            const float cancelWidth = ImGui::CalcTextSize("Cancel").x + 28 * ImGui::GetIO().FontGlobalScale;
+            const float space = ImGui::GetContentRegionAvail().x - cancelWidth - ImGui::GetStyle().ItemSpacing.x;
+            const bool inlineCancel = space >= ImGui::CalcTextSize("Copy selected to scene").x +
+                                                   28 * ImGui::GetIO().FontGlobalScale;
             ImGui::BeginDisabled(checked.empty());
-            if (EditorDesign::ActionButton("Copy selected to scene", EditorDesign::Tone::Secondary, {-1, 0})) {
+            const bool copy = EditorDesign::ActionButton("Copy selected to scene", EditorDesign::Tone::Primary,
+                                                         {inlineCancel ? space : -1, 0});
+            ImGui::EndDisabled();
+            if (inlineCancel)
+                ImGui::SameLine();
+            const bool cancel = EditorDesign::ActionButton("Cancel", EditorDesign::Tone::Quiet,
+                                                           {inlineCancel ? cancelWidth : -1, 0});
+            for (size_t i = 0; i < live.fields.size(); ++i) {
+                const auto &field = live.fields[i];
+                const auto &key = field.value.name;
+                if (!field.unavailable.empty())
+                    continue;
+                ImGui::PushID(static_cast<int>(i));
+                bool include = checked.count(key);
+                if (ImGui::Checkbox("##copy", &include)) {
+                    if (include) checked.insert(key);
+                    else checked.erase(key);
+                }
+                ImGui::SameLine();
+                ImGui::TextWrapped("%s   %s", fieldLabel(key).c_str(), copyValue(field.value, world).c_str());
+                ImGui::PopID();
+            }
+            if (copy) {
                 std::string error;
                 if (CopyLiveScriptFields(doc, world, live, checked, error)) {
-                    state.status = "Copied live fields to the scene. Stop to undo or save.";
-                    checked.clear();
+                    state.status = "Copied to the scene. Stop, then Save or Undo.";
+                    copies.erase(live.token);
                 } else
                     state.status = error;
+            } else if (cancel)
+                copies.erase(live.token);
+        } else {
+            for (size_t i = 0; i < live.fields.size(); ++i) {
+                ImGui::PushID(static_cast<int>(i));
+                drawField(state, live, live.fields[i]);
+                ImGui::PopID();
             }
-            ImGui::EndDisabled();
-        }
-        for (size_t i = 0; i < live.fields.size(); ++i) {
-            ImGui::PushID(static_cast<int>(i));
-            drawField(state, live, live.fields[i], canCopy, checked);
-            ImGui::PopID();
         }
         ImGui::PopID();
     }
