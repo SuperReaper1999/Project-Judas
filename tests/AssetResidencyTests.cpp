@@ -153,8 +153,10 @@ int main(int argc, char **argv) {
   Scene scene;
   scene.Settings().sunEnabled = false;
   scene.Settings().ambientColor = {1, 1, 1};
+  SceneObjectId remote = 0;
   for (int i = 0; i < 3; ++i) {
     auto &o = scene.CreateObject("Independent geometry");
+    if (i == 1) remote = o.id;
     o.render = SceneRenderComponent{};
     o.render->shape = SceneShape::Mesh;
     o.render->meshAsset = models[i].id;
@@ -221,6 +223,32 @@ int main(int argc, char **argv) {
             assets.StateOf(models[0].id) == ResourceState::Ready,
         "disabled secondary view releases its demand and allows eviction while "
         "main stays intact");
+  // The demand pass and the actual draw must agree on the current pose,
+  // even when a mesh becomes visible again between presentation samples.
+  const auto capture = [&] {
+    frame();
+    std::vector<unsigned char> pixels;
+    renderer.CaptureFrame(640, 360, pixels);
+    return pixels;
+  };
+  const auto initial = capture();
+  const auto home = scene.Find(remote)->transform;
+  auto nearPose = home;
+  nearPose.position.x = 5;
+  Check(!initial.empty() && world.SetRenderVisible(remote, false, false) &&
+            world.SetRuntimeTransform(remote, nearPose) && capture() == initial &&
+            assets.StateOf(models[1].id) == ResourceState::Unloaded,
+        "moving a hidden mesh into view neither demands nor draws it");
+  Check(world.SetRenderVisible(remote, false, true) && capture() != initial &&
+            assets.StateOf(models[1].id) == ResourceState::Ready,
+        "showing the mesh loads and draws it at its new position in one frame");
+  Check(world.SetRuntimeTransform(remote, home) && capture() == initial,
+        "moving out of view discards the previous presentation pose");
+  for (int i = 0; i < 7; ++i)
+    frame();
+  Check(assets.StateOf(models[1].id) == ResourceState::Unloaded &&
+            assets.StateOf(models[0].id) == ResourceState::Ready,
+        "only the stationary mesh retains demand after the move");
   auto &players = world.Players();
   auto *first = players.Create("Main", InputMap{}, error);
   auto *second = players.Create("Independent", InputMap{}, error);

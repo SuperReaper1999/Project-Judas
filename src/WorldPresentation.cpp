@@ -592,6 +592,11 @@ void RenderWorldFrame(Renderer& renderer, int width, int height, const RuntimeWo
     world.PreparePlanets(renderer,planetViews,advancePresentation?frameSeconds:0);
     world.PrepareRuntimeTerrain(planetViews,advancePresentation?frameSeconds:0,renderer.Quality().heightfieldLodBias);
     }
+    // Streaming interest, shadow charts and camera draws share one sample.
+    // Moving a mesh between frames must sample it again.
+    PresentedObjects presentedObjects;
+    presentedObjects.statics.resize(world.StaticRenderables().size());
+    presentedObjects.dynamics.resize(world.DynamicBodies().size());
     if(auto* assets=world.Resources();assets&&assets->VisualStreaming()){
         struct Interest {Frustum frustum;CategoryMask mask;};std::vector<Interest> interests;
         auto addView=[&](glm::vec3 position,glm::quat rotation,float fov,int vw,int vh,float nearPlane,float farPlane,CategoryMask mask,const CameraLens& lens){auto frame=BuildCameraFrame(position,rotation,fov,nearPlane,farPlane,lens,vw,vh);interests.push_back({Frustum(frame.projection*frame.view),mask});};
@@ -603,15 +608,13 @@ void RenderWorldFrame(Renderer& renderer, int width, int height, const RuntimeWo
         // Use the same presentation owners as DrawWorldGeometry. Entities()
         // contains managed rigid bodies, not ordinary static renderables. Demand
         // all enabled views even on frames where a cached camera is not redrawn.
-        auto demand = [&](SceneObjectId id, const SceneRenderComponent& render,
-                          const SceneTransform& pose) {
-            if (!world.IsPublished(id) || !world.RenderVisible(id) ||
-                !render.visible || render.shape != SceneShape::Mesh) return;
+        auto requestInView = [&](const SceneRenderComponent& render, const SceneTransform& pose,
+                                 unsigned layer) {
             auto matrix = glm::translate(glm::mat4(1), pose.position) *
                           glm::mat4_cast(pose.rotation) * glm::scale(glm::mat4(1), pose.scale);
             auto bounds = TransformBounds(assets->VisualMeshBounds(render.meshAsset), matrix);
             for (const auto& interest : interests)
-                if ((interest.mask & CategoryBit(world.RenderLayerOf(id))) &&
+                if ((interest.mask & CategoryBit(layer)) &&
                     interest.frustum.IsVisible(bounds)) {
                     assets->DemandVisual(render.meshAsset);
                     if (!render.shadowMeshAsset.empty()) assets->DemandVisual(render.shadowMeshAsset);
@@ -619,9 +622,27 @@ void RenderWorldFrame(Renderer& renderer, int width, int height, const RuntimeWo
                     break;
                 }
         };
-        for (const auto& s : world.StaticRenderables())
-            demand(s.id, s.render, world.PresentedTransform(s.id,
-                   SceneTransform{s.position, s.rotation, s.scale}, alpha));
+        auto demand = [&](SceneObjectId id, const SceneRenderComponent& render,
+                          const SceneTransform& pose) {
+            if (render.visible && render.shape == SceneShape::Mesh && world.RenderVisible(id))
+                requestInView(render, pose, world.RenderLayerOf(id));
+        };
+        const auto& statics = world.StaticRenderables();
+        for (std::size_t i = 0; i < statics.size(); ++i) {
+            const auto& s = statics[i];
+            if (!s.render.visible || s.render.shape != SceneShape::Mesh) continue;
+            const auto* definition = world.RuntimeDefinition(s.id);
+            if (!definition) continue;
+            // Demand also covers terrain and deformables outside ordinary mesh draws.
+            // Leave animated skin sampling at its normal point in the pass.
+            if (definition->animation || definition->deformable || world.HasRuntimeTerrain(s.id)) {
+                demand(s.id, s.render, world.PresentedTransform(s.id, {s.position, s.rotation, s.scale}, alpha));
+                continue;
+            }
+            const auto owner = JudasRender::SampleStatic(world, i, alpha, &presentedObjects,
+                                                          nullptr, definition);
+            if (owner.visible) requestInView(s.render, owner.pose, owner.layer);
+        }
         const auto& bodies = world.DynamicBodies();
         const auto& visuals = world.DynamicVisuals();
         for (size_t i = 0; i < bodies.size(); ++i)
@@ -643,11 +664,8 @@ void RenderWorldFrame(Renderer& renderer, int width, int height, const RuntimeWo
     // Each camera receives its own relevance decision and actual shadow chart.
     // Targets/viewport are restored by Renderer; no pass borrows another eye's
     // directional coverage or stale spotlight assignment.
-    PresentedObjects presentedObjects;
     presentedObjects.visibility = world.PresentationVisibility(renderer);
     presentedObjects.casterStats = &renderer.StaticCasterStats();
-    presentedObjects.statics.resize(world.StaticRenderables().size());
-    presentedObjects.dynamics.resize(world.DynamicBodies().size());
     std::optional<JudasLighting::ShadowScene> shadowScene;
     MeshPreparation prepared;
     auto preparedMeshes = [&]() { return prepared.objects.empty() ? nullptr : &prepared; };
