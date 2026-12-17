@@ -240,8 +240,11 @@ Across two pairs in opposite orders, aerial camera draws fell from 12,389 to
 on all 1,680 tick pairs, as did endpoint images. This private diagnostic
 player had SHA-256
 `209a4dd97bff9a52cbc63c4fa1afcb6e29eec22ae88b17203f04069e9f278e6e`.
-The default prepass is unchanged. Test repeated meshes and heavy overdraw
-before adopting this policy.
+The prepass remained unchanged at that checkpoint. The subsequent
+[opaque rendering comparison](OPAQUE_RENDERING_23.md) repeated the test
+at 720p and 1080p. Heavy overdraw made a blanket skip expensive. The
+resulting filter keeps repeated batches and large single-instance depth
+draws. The report separates this change from the fully opaque shader.
 
 ### Startup and gameplay checks
 
