@@ -55,10 +55,11 @@ if(JUDAS_ENABLE_VALIDATION)
         endforeach()
         set(case_timeout_args "")
         set(ctest_timeout 150)
-        if(name STREQUAL "profiler-application")
-            # Twelve full rendering trials plus a timed capture can exceed the
-            # standard watchdog on software graphics. Each trial still checks
-            # the original fixed-step count and deterministic state.
+        if(name STREQUAL "profiler-application" OR name STREQUAL "willow-town-application")
+            # The profiler's twelve trials and Willow Town's 600 simulated
+            # seconds can exceed 120 s on software graphics. Match the native
+            # release replay watchdog and leave time for CTest to collect the
+            # result. Both workloads retain their full gameplay checks.
             set(case_timeout_args --timeout 180)
             set(ctest_timeout 210)
         endif()

@@ -84,7 +84,7 @@ class ValidationRegistrationTests(unittest.TestCase):
             command = ['--build-dir', case['command'][3], '--test', entry['name'],
                        '--expected-channel', channel]
             timeout = 150.0
-            if entry['name'] == 'profiler-application':
+            if entry['name'] in ('profiler-application', 'willow-town-application'):
                 command += ['--timeout', '180']
                 timeout = 210.0
             self.assertEqual(case['command'][2:], command)
