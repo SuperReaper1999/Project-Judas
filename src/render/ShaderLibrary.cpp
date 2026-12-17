@@ -453,7 +453,9 @@ void main() {
 
     vec4 texColor = uTerrain ? vec4(1.0) : texture(uTexture,materialUV);
     vec4 base=vec4((uMaterialModel==0||uBaseLinear)?texColor.rgb:decodeSRGB(texColor.rgb),texColor.a)*uBaseFactor*vTint;
+#ifndef JUDAS_SOLID_MESH
     if(uAlphaMode==1&&base.a<uAlphaCutoff)discard;
+#endif
     if(uTerrain)base.rgb*=terrainBase(terrainGeometricNormal,terrainLayerWeights);
     if(uHairShading&&vUV1.x<-.5){
         // Undercoat fibres are too fine for additional geometry at distance.
@@ -861,21 +863,25 @@ bool CompileShader(GLenum type, const char *source, GLuint &outShader, Profile p
     return true;
 }
 
-bool LinkProgram(GLuint vertex, GLuint fragment, GLuint &outProgram, const char *identity) {
-    const auto *name = identity && *identity ? identity : "render program";
+namespace {
+GLuint StartLink(GLuint vertex, GLuint fragment, const char *name) {
     if (!GraphicsContextCurrent() || !vertex || !fragment) {
         std::fprintf(
             stderr, "Program link error [%s]: current context and both shader stages required\n", name);
-        return false;
+        return 0;
     }
     const GLuint program = glCreateProgram();
     if (!program) {
         std::fprintf(stderr, "Program link error [%s]: program allocation failed\n", name);
-        return false;
+        return 0;
     }
     glAttachShader(program, vertex);
     glAttachShader(program, fragment);
     glLinkProgram(program);
+    return program;
+}
+bool FinishLink(GLuint program, GLuint &outProgram, const char *name) {
+    if (!program) return false;
     GLint success = GL_FALSE;
     glGetProgramiv(program, GL_LINK_STATUS, &success);
     if (!success) {
@@ -889,6 +895,44 @@ bool LinkProgram(GLuint vertex, GLuint fragment, GLuint &outProgram, const char 
     }
     outProgram = program;
     return true;
+}
+} // namespace
+
+bool LinkProgram(GLuint vertex, GLuint fragment, GLuint &outProgram, const char *identity) {
+    const auto *name = identity && *identity ? identity : "render program";
+    return FinishLink(StartLink(vertex, fragment, name), outProgram, name);
+}
+
+bool LinkMeshPrograms(GLuint vertex, GLuint fragment, GLuint solidFragment,
+                      GLuint &general, GLuint &solid) {
+    if (!solidFragment) return LinkProgram(vertex, fragment, general, "mesh");
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    // Some desktop drivers block inside glLinkProgram unless explicitly
+    // given a worker count. Limit the hint to this pair of expensive links.
+    using SetThreads = void (GLAD_API_PTR *)(GLuint);
+    SetThreads setThreads = nullptr;
+    GLint64 previous = 0;
+    if (!JudasVulkan::Active() && SDL_GL_GetCurrentContext() &&
+        SDL_GL_ExtensionSupported("GL_ARB_parallel_shader_compile")) {
+        setThreads = reinterpret_cast<SetThreads>(SDL_GL_GetProcAddress("glMaxShaderCompilerThreadsARB"));
+        if (setThreads) {
+            constexpr GLenum maxShaderCompilerThreadsARB = 0x91B0;
+            glGetInteger64v(maxShaderCompilerThreadsARB, &previous);
+            setThreads(2);
+        }
+    }
+#endif
+    const auto required = StartLink(vertex, fragment, "mesh");
+    const auto variant = required ? StartLink(vertex, solidFragment, "mesh-solid") : 0;
+    const bool linked = FinishLink(required, general, "mesh");
+    if (variant) {
+        if (linked) FinishLink(variant, solid, "mesh-solid");
+        else glDeleteProgram(variant);
+    }
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    if (setThreads) setThreads(static_cast<GLuint>(previous));
+#endif
+    return linked;
 }
 bool LinkComputeProgram(GLuint compute, GLuint &outProgram, const char *identity) {
     const auto *name = identity && *identity ? identity : "compute program";

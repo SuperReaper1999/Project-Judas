@@ -120,6 +120,21 @@ submission including dynamic objects. Later transparent, UI and compositor
 work can contribute to frame totals separately. A reused shadow chart has no
 draw traversal. Compare actual submissions and captured pixels too.
 
+`cameraLods` counts visible meshes with multiple levels before batching.
+`cameraReduced` counts those below the finest level. `cameraLodHash` records
+mesh slots and level choices in traversal order. `cameraGrids` and
+`cameraGridHash` cover visible terrain grids, sample strides, seam edges and
+fade intervals. The corresponding `shadow` fields describe redrawn light views.
+These hashes help spot different workloads in the same replay. Slot order
+can change with asset residency, so verify triangle counts and images too.
+
+`depthDraws` and `depthTriangles` count the optional opaque instance depth
+prepass, including the `singleDepthDraws` subset. They are already included in
+the draw and triangle totals. `solidDraws` counts colour draws that used the
+fully opaque shader. For CPU and GPU attribution, record a separate profile
+and inspect `Opaque depth prepass` and `Opaque instance colour` inside the
+opaque pass. Both are nested timings.
+
 In an editor toolbar Play-cycle test, create `<prefix>.<cycle>.resident`
 alongside the `.play` marker to wait for pending resources in Edit and Play.
 The check logs loaded meshes, failures, blocking mode and camera visits/inputs

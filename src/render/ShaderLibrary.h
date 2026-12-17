@@ -56,5 +56,9 @@ bool PrepareSource(std::string_view canonical, Profile profile, std::string &pre
 bool CompileShader(GLenum type, const char *source, GLuint &shader, Profile profile = PortableProfile(),
                    const char *identity = nullptr);
 bool LinkProgram(GLuint vertex, GLuint fragment, GLuint &program, const char *identity = nullptr);
+// Queue both mesh programs before waiting on either link. A missing or
+// failed optional fragment leaves the general shader available.
+bool LinkMeshPrograms(GLuint vertex, GLuint fragment, GLuint solidFragment,
+                      GLuint &general, GLuint &solid);
 bool LinkComputeProgram(GLuint compute, GLuint &program, const char *identity = nullptr);
 } // namespace JudasRender::Shaders

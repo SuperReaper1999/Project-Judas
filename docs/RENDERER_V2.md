@@ -43,6 +43,23 @@ sprite cannot cross an intervening draw. Cameras and shadow passes use their own
 frusta. Unknown/invalid bounds fail open; culling never disables physics, scripts,
 audio, residency or simulation. UI/debug lines are separate from mesh culling.
 
+The shared modern mesh renderer links a second colour program without fragment
+rejection. It uses the same lighting, view, weather and material inputs. An
+opaque collection draw can use it only when every primitive is opaque, every
+base factor and instance tint has unit alpha, and no hair shading is active.
+Mixed foliage, cutouts, sorted blends, terrain transitions, water and shadow
+passes keep their existing programs. Portable profiles and a failed optional
+link use the general program.
+
+The modern dense opaque prepass still requires at least two batches, 256
+cheap instances (at most 1,024 triangles per source mesh) and compatible
+depth and colour state. Repeated cheap batches keep their depth draw. For a
+single instance, Judas skips that extra draw only when a conservative estimate
+of the projected bounds covers less than 16,384 pixels in the current viewport.
+Unknown bounds and bounds crossing the eye keep the draw. Each colour draw
+still runs in its original order. A new viewport can change the prepass count
+even when the meshes and LOD choices stay the same.
+
 Skin matrices and local bounds are shared for identical immutable pose inputs in
 one frame. The bounds cache is bounded to 256 owners / 4 MiB and clears at frame
 and shutdown boundaries. It is not a persistent approximate-pose cache.
@@ -97,6 +114,8 @@ image-allocation API.
 | --- | --- |
 | `JUDAS_GL_PROFILE=auto|portable|modern` | Select validated capability policy; unsupported forced profiles reject |
 | `JUDAS_RENDER_BATCHING=0` | Comparison control for batching |
+| `JUDAS_SOLID_MESH=0` | Use the general fragment program for all mesh draws |
+| `JUDAS_FILTER_SINGLE_DEPTH=0` | Include every eligible one-instance depth draw in the dense prepass |
 | `JUDAS_PERSISTENT_UPLOADS=0` | Use portable upload ownership for comparison |
 | `JUDAS_SHADOW_REUSE=0` | Draw selected charts without cache reuse |
 | `JUDAS_SHADOW_COALESCE=0` | Retain original per-part shadow draws |

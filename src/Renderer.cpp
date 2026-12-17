@@ -189,7 +189,7 @@ constexpr GLenum kMaterialAnisotropyParameter=0x84FE; // GL_TEXTURE_MAX_ANISOTRO
 Renderer::Renderer():m_render(std::make_unique<JudasRender::RendererInfrastructure>()){}
 Renderer::~Renderer()=default;
 
-bool Renderer::CompileShader(GLenum type, const char* source, GLuint& result) const {
+bool Renderer::CompileShader(GLenum type, const char* source, GLuint& result, bool solid) const {
     const auto profile = m_capabilities.modernTier ? JudasRender::Shaders::Profile::Desktop450
                                                    : JudasRender::Shaders::PortableProfile();
     std::string error;
@@ -208,13 +208,27 @@ bool Renderer::CompileShader(GLenum type, const char* source, GLuint& result) co
         if(source==kFragmentShaderSource&&m_capabilities.modernTier&&m_capabilities.textureViews&&m_capabilities.limits.fragmentTextureUnits>16)
             transformed.insert(transformed.find('\n')+1,"#define JUDAS_CUBE_ARRAY 1\n");
 #endif
+        if(solid)transformed.insert(transformed.find('\n')+1,"#define JUDAS_SOLID_MESH 1\n");
         if(source==kFragmentShaderSource&&SupportsIndependentShadowResolution())
             transformed.insert(transformed.find('\n')+1,"#define JUDAS_SPLIT_SHADOWS 1\n");
         if(source==kFragmentShaderSource&&m_render->lightStorageVariant)
             transformed.insert(transformed.find('\n')+1,"#define JUDAS_LIGHT_STORAGE 1\n");
-        return JudasRender::Shaders::CompileShader(type,transformed.c_str(),result,profile,"mesh-view-block");
+        return JudasRender::Shaders::CompileShader(type,transformed.c_str(),result,profile,solid?"mesh-solid":"mesh-view-block");
     }
     return JudasRender::Shaders::CompileShader(type, source, result, profile);
+}
+
+// Shader variants share one set of view and lighting inputs. Publish every
+// change to both programs, leaving the general program current for draws
+// that set additional uniforms (water, terrain, depth-only).
+template<class Write>
+void Renderer::SetMeshGlobals(Write&& write) {
+    auto publish = [&](bool solid) {
+        glUseProgram(ColourProgram(solid));
+        write([&](const char* name) { return MaterialUniform(name, solid); });
+    };
+    if (m_solidProgram) publish(true);
+    publish(false);
 }
 
 bool Renderer::Init() {
@@ -265,31 +279,35 @@ bool Renderer::Init() {
         return false;
     }
 
-    bool linked = LinkProgram(vertexShader, fragmentShader, m_shaderProgram);
+    // The optional specialisation only removes fragment rejection. Keep
+    // the general shader usable on portable tiers and on a failed link.
+    const auto* solidPolicy = std::getenv("JUDAS_SOLID_MESH");
+    const bool specialise = m_capabilities.modernTier &&
+        (!solidPolicy || std::strcmp(solidPolicy,"0") != 0);
+    GLuint solidFragment = 0;
+    if (specialise)
+        CompileShader(GL_FRAGMENT_SHADER,kFragmentShaderSource,solidFragment,true);
+    const bool linked = LinkMeshPrograms(vertexShader,fragmentShader,solidFragment,
+                                         m_shaderProgram,m_solidProgram);
+    if (solidFragment) glDeleteShader(solidFragment);
+    if (linked && specialise && !m_solidProgram)
+        std::fprintf(stderr,"[Graphics] Solid mesh shader unavailable, using general mesh shader.\n");
     glDeleteShader(vertexShader);
     glDeleteShader(fragmentShader);
     if (!linked) {
         return false;
     }
+    for (bool solid : {false, true}) {
+        if (!ColourProgram(solid)) continue;
+        const auto loc = [&](const char* name){ return glGetUniformLocation(ColourProgram(solid), name); };
+        m_render->meshLocations[solid] = {
+            loc("uModel"), loc("uNormalMatrix"), loc("uColor"), loc("uInstanced"),
+            loc("uSkinned"), loc("uStructuralSkin"), loc("uStructuralSections[0]")
+        };
+    }
 
-    m_uModel = glGetUniformLocation(m_shaderProgram, "uModel");
-    m_uSkinned=glGetUniformLocation(m_shaderProgram,"uSkinned");m_uBones=glGetUniformLocation(m_shaderProgram,"uBones");
-    m_uStructuralSkin=glGetUniformLocation(m_shaderProgram,"uStructuralSkin");m_uStructuralSections=glGetUniformLocation(m_shaderProgram,"uStructuralSections[0]");
-    m_uNormalMatrix = glGetUniformLocation(m_shaderProgram, "uNormalMatrix");
-    m_uView = glGetUniformLocation(m_shaderProgram, "uView");
-    m_uProjection = glGetUniformLocation(m_shaderProgram, "uProjection");
-    m_uColor = glGetUniformLocation(m_shaderProgram, "uColor");
-    m_uTexture = glGetUniformLocation(m_shaderProgram, "uTexture");
-    m_uLightDirection = glGetUniformLocation(m_shaderProgram, "uLightDirection");
-    m_uLightColor = glGetUniformLocation(m_shaderProgram, "uLightColor");
-    m_uAmbientColor = glGetUniformLocation(m_shaderProgram, "uAmbientColor");
-
-    m_uInstanced=glGetUniformLocation(m_shaderProgram,"uInstanced");
-    for(int slot=0;slot<kShadowMapCount;++slot)m_uLightSpaceMatrix[slot]=glGetUniformLocation(m_shaderProgram,("uLightSpaceMatrix["+std::to_string(slot)+"]").c_str());
     // Unit 1: depth array; 14: tiled lights. Material, weather and pose units
     // retain their prior assignments, within the GLES3 sixteen-unit minimum.
-    glUseProgram(m_shaderProgram);
-    glUniform1i(m_uTexture, 0);
     // Sampler types must use distinct units even when uSkinned is false.
     // Initialize this before the first ordinary draw; a project need not
     // render a skeleton first to make its boxes and spheres valid GL draws.
@@ -300,12 +318,15 @@ bool Renderer::Init() {
     glVertexAttribI4ui(3, 0, 0, 0, 0);
     glVertexAttribI4ui(6, 0, 0, 0, 0);
 #endif
-    glUniform1i(m_uBones, 15);
-    glUniform1i(glGetUniformLocation(m_shaderProgram,"uWeatherNoise"),13);
-    glUniform1i(glGetUniformLocation(m_shaderProgram,"uShadowMaps"),1);
-    if(SupportsIndependentShadowResolution())
-        glUniform1i(glGetUniformLocation(m_shaderProgram,"uDirectionalShadowMaps"),17);
-    glUniform1i(glGetUniformLocation(m_shaderProgram,"uLightGrid"),14);
+    SetMeshGlobals([&](auto loc){
+        glUniform1i(loc("uTexture"),0);
+        glUniform1i(loc("uBones"),15);
+        glUniform1i(loc("uWeatherNoise"),13);
+        glUniform1i(loc("uShadowMaps"),1);
+        if(SupportsIndependentShadowResolution())
+            glUniform1i(loc("uDirectionalShadowMaps"),17);
+        glUniform1i(loc("uLightGrid"),14);
+    });
 
     glClearColor(0.08f, 0.09f, 0.11f, 1.0f);
     glEnable(GL_DEPTH_TEST);
@@ -481,8 +502,9 @@ bool Renderer::Init() {
         m_render->viewUniforms.SetShadow(unsigned(slot),alwaysOutOfRangeMatrix);
     }
 
-    glUseProgram(m_shaderProgram);
-    glUniform1i(glGetUniformLocation(m_shaderProgram,"uPointShadowMaps"),16);
+    SetMeshGlobals([&](auto loc){
+        glUniform1i(loc("uPointShadowMaps"),16);
+    });
     SetDirectionalCascadeCount(1);
     m_render->viewUniforms.SetCamera(m_view,m_projection);
     return InitNativeMeshPass();
@@ -555,6 +577,8 @@ void Renderer::Shutdown() {
     m_terrainGrids.clear();m_terrainGrid=false;
     m_render->instanceArena.Shutdown();
     m_render->viewUniforms.Shutdown();
+    if (m_solidProgram) glDeleteProgram(m_solidProgram);
+    m_solidProgram=0;
     m_shadowContentValid.fill(false);
     for (unsigned int i = 0; i < m_targets.size(); ++i) DestroyRenderTarget(RenderTargetHandle{i});
     m_targets.clear();
@@ -658,7 +682,9 @@ void Renderer::SetCamera(const glm::mat4& view, const glm::mat4& projection) {
     m_view = view;
     m_projection = projection;
     m_frustum=Frustum(projection*view);
-    if(m_shaderProgram){glUseProgram(m_shaderProgram);glUniform1i(glGetUniformLocation(m_shaderProgram,"uWaterVolumeCount"),0);}
+    if(m_shaderProgram)SetMeshGlobals([&](auto loc){
+        glUniform1i(loc("uWaterVolumeCount"),0);
+    });
 }
 
 void Renderer::SetBasicWaterVolumes(const std::vector<BasicWaterInstance>& waters) {
@@ -706,12 +732,13 @@ void Renderer::SetBasicWaterVolumes(const std::vector<BasicWaterInstance>& water
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
     }
     glTexSubImage2D(GL_TEXTURE_2D,0,0,0,width,rows,GL_RGBA,GL_FLOAT,m_waterVolumeRows.data());
-    glUseProgram(m_shaderProgram);
-    glUniform1i(glGetUniformLocation(m_shaderProgram,"uWaterVolumeCount"),GLint(count));
-    glUniform1i(glGetUniformLocation(m_shaderProgram,"uWaterVolumes"),4);
     const auto matrix=m_projection*m_view,inverse=glm::inverse(matrix);
-    glUniformMatrix4fv(glGetUniformLocation(m_shaderProgram,"uWaterViewProjection"),1,GL_FALSE,glm::value_ptr(matrix));
-    glUniformMatrix4fv(glGetUniformLocation(m_shaderProgram,"uWaterInverseViewProjection"),1,GL_FALSE,glm::value_ptr(inverse));
+    SetMeshGlobals([&](auto loc){
+        glUniform1i(loc("uWaterVolumeCount"),GLint(count));
+        glUniform1i(loc("uWaterVolumes"),4);
+        glUniformMatrix4fv(loc("uWaterViewProjection"),1,GL_FALSE,glm::value_ptr(matrix));
+        glUniformMatrix4fv(loc("uWaterInverseViewProjection"),1,GL_FALSE,glm::value_ptr(inverse));
+    });
     glActiveTexture(GL_TEXTURE0);
 }
 
@@ -720,13 +747,11 @@ void Renderer::SetLighting(const glm::vec3& direction, const glm::vec3& lightCol
     m_weatherSun=glm::length(direction)>1.e-6f?glm::normalize(direction):glm::vec3(0,1,0);
     m_weatherSunColour=lightColor;
     m_weatherAmbient=ambientColor;
-    glUseProgram(m_shaderProgram);
-    const glm::vec3 normalizedDirection =
-        glm::length(direction) > 1.0e-6f ? glm::normalize(direction) : glm::vec3(0.0f, 1.0f, 0.0f);
-    glUniform3f(m_uLightDirection, normalizedDirection.x, normalizedDirection.y,
-                normalizedDirection.z);
-    glUniform3f(m_uLightColor, lightColor.r, lightColor.g, lightColor.b);
-    glUniform3f(m_uAmbientColor, ambientColor.r, ambientColor.g, ambientColor.b);
+    SetMeshGlobals([&](auto loc){
+        glUniform3fv(loc("uLightDirection"),1,glm::value_ptr(m_weatherSun));
+        glUniform3fv(loc("uLightColor"),1,glm::value_ptr(lightColor));
+        glUniform3fv(loc("uAmbientColor"),1,glm::value_ptr(ambientColor));
+    });
 }
 
 #include "RendererScale.inl"
@@ -903,11 +928,12 @@ bool Renderer::UpdateMeshStructuralSections(MeshHandle handle,const std::vector<
     ++m_shadowResourceRevision;
     return true;
 }
-void Renderer::UploadStructuralSections(const GpuMesh& mesh,bool shadow) {
+void Renderer::UploadStructuralSections(const GpuMesh& mesh,bool shadow,bool solid) {
     const bool enabled=!mesh.structuralSections.empty();
-    glUniform1i(shadow?m_uShadowStructuralSkin:m_uStructuralSkin,enabled);
+    const auto& locations=m_render->meshLocations[solid];
+    glUniform1i(shadow?m_uShadowStructuralSkin:locations.structuralSkin,enabled);
     if(enabled){
-        glUniform4iv(shadow?m_uShadowStructuralSections:m_uStructuralSections,GLsizei(mesh.structuralSections.size()/4),mesh.structuralSections.data());
+        glUniform4iv(shadow?m_uShadowStructuralSections:locations.structuralSections,GLsizei(mesh.structuralSections.size()/4),mesh.structuralSections.data());
         JUDAS_PROFILE_COUNTER("Structural section upload bytes",double(mesh.structuralSections.size()*sizeof(int)),ProfileCounterMode::Sum);
     }
 }
@@ -1242,7 +1268,7 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
         return orientation;
     };
     auto reversedAt=[&](size_t i){return m_submittingBatch?m_activeBatchReversed:glm::determinant(glm::mat3(model*orientationAt(i)))<0;};
-    auto submit=[&](bool shadow){
+    auto submit=[&](bool shadow,bool solid){
         std::optional<JudasRender::ShadowPrimitiveRange> merged;
         if(shadow&&m_render->coalesceOpaqueShadow&&(!hiddenParts||hiddenParts->empty())&&gpuMesh->structuralSections.empty())
             merged=JudasRender::CoalesceOpaqueShadowRange(primitives.size(),[&](size_t i){
@@ -1250,7 +1276,40 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
                 const bool cull=material&&material->definition.model!=MaterialModel::Legacy&&!binding.overrides.doubleSided.value_or(material->definition.doubleSided);
                 return JudasRender::ShadowPrimitiveState{primitives[i].first,primitives[i].count,alphaAt(i,material)==MaterialAlpha::Opaque,cull,reversedAt(i)};
             });
-        for(size_t i=0;i<(merged?1:parts);++i){if(hiddenParts&&!primitives.empty()&&std::find(hiddenParts->begin(),hiddenParts->end(),primitives[i].part)!=hiddenParts->end())continue;if(!gpuMesh->structuralSections.empty()&&i<gpuMesh->structuralOrientations.size()&&std::none_of(gpuMesh->structuralOrientations[i].begin(),gpuMesh->structuralOrientations[i].end(),[&](const auto& v){return gpuMesh->structuralSections[v.joints1.x]>=0;}))continue;auto* m=materialAt(i);bool isBlend=alphaAt(i,m)==MaterialAlpha::Blend;if((shadow&&isBlend)||(!shadow&&isBlend!=m_flushingBlends))continue;const auto materialStarted=m_render->submissionTimings.Start();BindMaterial(m,bindingAt(i),texture,tintColor,alpha,shadow);m_render->submissionTimings.Material(materialStarted,shadow);if(!shadow)BindTerrainMaterial();BindTerrainGeometry(shadow);glFrontFace(reversedAt(i)?GL_CW:GL_CCW);unsigned first=0,count=unsigned(gpuMesh->ebo?gpuMesh->indexCount:gpuMesh->vertexCount);if(!primitives.empty()){first=primitives[i].first;count=primitives[i].count;}if(merged){first=merged->first;count=merged->count;}glBindVertexArray(gpuMesh->vao);const auto drawStarted=m_render->submissionTimings.Start();if(m_submittingBatch){if(gpuMesh->ebo)glDrawElementsInstanced(GL_TRIANGLES,GLsizei(count),GL_UNSIGNED_INT,reinterpret_cast<void*>(size_t(first)*4),GLsizei(m_activeInstances));else glDrawArraysInstanced(GL_TRIANGLES,GLint(first),GLsizei(count),GLsizei(m_activeInstances));++m_stats.instancedDraws;m_stats.instances+=m_activeInstances;}else {if(gpuMesh->ebo)glDrawElements(GL_TRIANGLES,GLsizei(count),GL_UNSIGNED_INT,reinterpret_cast<void*>(size_t(first)*4));else glDrawArrays(GL_TRIANGLES,GLint(first),GLsizei(count));}m_render->submissionTimings.Draw(drawStarted,shadow);if(lod)m_stats.lodReducedInstances+=(m_submittingBatch?m_activeInstances:1);++m_stats.drawCalls;m_stats.triangles+=count/3*(m_submittingBatch?m_activeInstances:1);}glFrontFace(GL_CCW);};
+        for(size_t i=0;i<(merged?1:parts);++i){
+            if(hiddenParts&&!primitives.empty()&&std::find(hiddenParts->begin(),hiddenParts->end(),primitives[i].part)!=hiddenParts->end())continue;
+            if(!gpuMesh->structuralSections.empty()&&i<gpuMesh->structuralOrientations.size()&&std::none_of(gpuMesh->structuralOrientations[i].begin(),gpuMesh->structuralOrientations[i].end(),[&](const auto& v){return gpuMesh->structuralSections[v.joints1.x]>=0;}))continue;
+            auto* m=materialAt(i);
+            const bool isBlend=alphaAt(i,m)==MaterialAlpha::Blend;
+            if((shadow&&isBlend)||(!shadow&&isBlend!=m_flushingBlends))continue;
+            const auto materialStarted=m_render->submissionTimings.Start();
+            BindMaterial(m,bindingAt(i),texture,tintColor,alpha,shadow,solid);
+            m_render->submissionTimings.Material(materialStarted,shadow);
+            if(!shadow)BindTerrainMaterial();
+            BindTerrainGeometry(shadow);
+            glFrontFace(reversedAt(i)?GL_CW:GL_CCW);
+            unsigned first=0,count=unsigned(gpuMesh->ebo?gpuMesh->indexCount:gpuMesh->vertexCount);
+            if(!primitives.empty()){first=primitives[i].first;count=primitives[i].count;}
+            if(merged){first=merged->first;count=merged->count;}
+            glBindVertexArray(gpuMesh->vao);
+            const auto drawStarted=m_render->submissionTimings.Start();
+            const auto* offset=reinterpret_cast<const void*>(size_t(first)*sizeof(GLuint));
+            if(m_submittingBatch){
+                if(gpuMesh->ebo)glDrawElementsInstanced(GL_TRIANGLES,GLsizei(count),GL_UNSIGNED_INT,offset,GLsizei(m_activeInstances));
+                else glDrawArraysInstanced(GL_TRIANGLES,GLint(first),GLsizei(count),GLsizei(m_activeInstances));
+                ++m_stats.instancedDraws;
+                m_stats.instances+=m_activeInstances;
+            }else{
+                if(gpuMesh->ebo)glDrawElements(GL_TRIANGLES,GLsizei(count),GL_UNSIGNED_INT,offset);
+                else glDrawArrays(GL_TRIANGLES,GLint(first),GLsizei(count));
+            }
+            m_render->submissionTimings.Draw(drawStarted,shadow);
+            if(lod)m_stats.lodReducedInstances+=(m_submittingBatch?m_activeInstances:1);
+            ++m_stats.drawCalls;
+            m_stats.triangles+=count/3*(m_submittingBatch?m_activeInstances:1);
+        }
+        glFrontFace(GL_CCW);
+    };
     if(palette->size()>kModelPaletteLimit||palette->size()!=gpuMesh->restSkin.size())return;
     VisualBounds bounds=gpuMesh->bounds;
     if(!palette->empty()){
@@ -1260,9 +1319,29 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
     if(!m_submittingBatch)++m_stats.renderablesConsidered;
     if(!m_submittingBatch&&!IsVisible(TransformBounds(bounds,model))){++m_stats.renderablesCulled;return;}
     if(!m_submittingBatch)++m_stats.renderablesVisible;
+    if(!m_submittingBatch && gpuMesh->lods.size()>1){
+        auto& detail=m_shadowPassActive ? m_stats.shadowDetail : m_stats.cameraDetail;
+        ++detail.meshes;
+        detail.reduced+=lod!=0;
+        detail.meshHash=((detail.meshHash ^ mesh.id)*16777619u ^ lod)*16777619u;
+    }
+    // A mesh can contain both covered and cutout primitives. Accept only
+    // wholly opaque draws, including every tint in an instance batch. Water
+    // and other draws outside the opaque collection use the general shader.
+    bool solid=m_solidProgram && !m_nativeMesh && !m_shadowPassActive && !m_flushingBlends &&
+        !m_terrainGrid && !m_terrainMaterial && !m_nativeTransparent &&
+        !m_render->orderedInstances && alpha==1.f &&
+        (m_submittingBatch ? m_activeBatchSolid : m_collectingBatch);
     bool blended=false, masked=false, opaque=false;
     for(size_t i=0;i<parts;++i){
-        const auto mode=alphaAt(i,materialAt(i));
+        const auto* material=materialAt(i);
+        const auto mode=alphaAt(i,material);
+        if(solid){
+            const auto& binding=bindingAt(i);
+            const auto& base=binding.overrides.baseColor;
+            solid=mode==MaterialAlpha::Opaque && !binding.hairShading &&
+                (base ? base->a==1.f : !material || material->definition.baseColor.a==1.f);
+        }
         blended|=mode==MaterialAlpha::Blend;
         masked|=mode==MaterialAlpha::Mask;
         opaque|=mode==MaterialAlpha::Opaque;
@@ -1303,7 +1382,7 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
         glUniform1i(m_uShadowInstanced,m_submittingBatch);
         glUniform1i(m_uShadowSkinned,!palette->empty());if(!palette->empty()){UploadPosePalette(*palette);glUniform1i(m_uShadowBones,15);}
         glUniformMatrix4fv(m_uShadowModel, 1, GL_FALSE, glm::value_ptr(model));
-        submit(true);
+        submit(true,false);
         return;
     }
 
@@ -1314,16 +1393,18 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
     // exactly this (normal-matrix) computation.
     const glm::mat3 normalMatrix = glm::inverseTranspose(glm::mat3(model));
 
-    glUseProgram(m_shaderProgram);
-    UploadStructuralSections(*gpuMesh,false);
-    glUniform1i(MaterialUniform("uInstanced"),m_submittingBatch);
-    glUniform1i(MaterialUniform("uBones"),15);
-    glUniform1i(MaterialUniform("uSkinned"),!palette->empty());if(!palette->empty()){UploadPosePalette(*palette);glUniform1i(MaterialUniform("uBones"),15);}
-    glUniformMatrix4fv(MaterialUniform("uModel"), 1, GL_FALSE, glm::value_ptr(model));
-    glUniformMatrix3fv(MaterialUniform("uNormalMatrix"), 1, GL_FALSE, glm::value_ptr(normalMatrix));
-    glUniform4f(MaterialUniform("uColor"), tintColor.r, tintColor.g, tintColor.b, alpha);
+    const GLuint program=ColourProgram(solid);
+    glUseProgram(program);
+    UploadStructuralSections(*gpuMesh,false,solid);
+    const auto& locations=m_render->meshLocations[solid];
+    glUniform1i(locations.instanced,m_submittingBatch);
+    glUniform1i(locations.skinned,!palette->empty());
+    if(!palette->empty())UploadPosePalette(*palette);
+    glUniformMatrix4fv(locations.model, 1, GL_FALSE, glm::value_ptr(model));
+    glUniformMatrix3fv(locations.normal, 1, GL_FALSE, glm::value_ptr(normalMatrix));
+    glUniform4f(locations.colour, tintColor.r, tintColor.g, tintColor.b, alpha);
     std::string viewError;const auto viewBefore=m_render->viewUniforms.Stats();
-    if(!m_render->viewUniforms.Bind(m_shaderProgram,viewError)){std::fprintf(stderr,"View upload failed: %s\n",viewError.c_str());return;}
+    if(!m_render->viewUniforms.Bind(program,viewError)){std::fprintf(stderr,"View upload failed: %s\n",viewError.c_str());return;}
     const auto viewAfter=m_render->viewUniforms.Stats();
     m_stats.uploadedBytes+=viewAfter.bytesUploaded-viewBefore.bytesUploaded;
     m_stats.uploadCalls+=viewAfter.uploads-viewBefore.uploads;
@@ -1346,7 +1427,9 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
     glActiveTexture(GL_TEXTURE0);  // restore the default active unit other calls (UI, texture creation) assume
 
     if(m_render->lightStorageReady){std::string lightError;if(!m_render->lightLists.Bind(lightError))std::fprintf(stderr,"Lighting bind: %s\n",lightError.c_str());}
-    submit(false);
+    const auto before=m_stats.drawCalls;
+    submit(false,solid);
+    if(solid)m_stats.solidDraws+=m_stats.drawCalls-before;
 }
 
 void Renderer::DrawBox(const glm::vec3& position, const glm::quat& rotation,

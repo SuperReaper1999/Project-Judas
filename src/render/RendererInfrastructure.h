@@ -42,6 +42,13 @@ struct SubmissionTimings {
     }
 };
 struct RendererInfrastructure {
+    // Resolve these once per linked program. A dense view can otherwise
+    // repeat six name lookups for every depth and colour draw.
+    struct MeshLocations {
+        GLint model=-1, normal=-1, colour=-1, instanced=-1, skinned=-1;
+        GLint structuralSkin=-1, structuralSections=-1;
+    };
+    std::array<MeshLocations,2> meshLocations;
     GLuint uiMapSampler = 0;
     SubmissionTimings submissionTimings;
     bool coalesceOpaqueShadow=true;

@@ -250,7 +250,10 @@ int RunTestHarness(Window& window,Renderer& renderer,InteractivePlay& play,const
                  "cameraVisible=%u cameraDraws=%u cameraTriangles=%u "
                  "shadowInputs=%u shadowVisits=%u shadowLeaves=%u shadowBranchesRejected=%u "
                  "shadowVisible=%u shadowDraws=%u shadowTriangles=%u "
-                 "casterInputs=%u casterVisits=%u casterLeaves=%u casterBranchesRejected=%u\n",
+                 "casterInputs=%u casterVisits=%u casterLeaves=%u casterBranchesRejected=%u "
+                 "cameraLods=%u cameraReduced=%u cameraLodHash=%u cameraGrids=%u cameraGridHash=%u "
+                 "shadowLods=%u shadowReduced=%u shadowLodHash=%u shadowGrids=%u shadowGridHash=%u "
+                 "depthDraws=%u depthTriangles=%u singleDepthDraws=%u solidDraws=%u\n",
                  frame,previousSwap?double(now-previousSwap)*ms:0.,double(now-begin)*ms,
                  play.LastFixedStepsThisFrame(),clock.incomingClippedSeconds,clock.discardedSeconds,
                  int(clock.capReached),window.Width(),window.Height(),GraphicsGetSwapInterval(),
@@ -260,7 +263,12 @@ int RunTestHarness(Window& window,Renderer& renderer,InteractivePlay& play,const
                  camera.visible,camera.draws,camera.triangles,
                  shadow.inputs,shadow.visited,shadow.leafTests,shadow.branchesRejected,
                  shadow.visible,shadow.draws,shadow.triangles,
-                 casters.inputs,casters.visited,casters.leafTests,casters.branchesRejected);
+                 casters.inputs,casters.visited,casters.leafTests,casters.branchesRejected,
+                 stats.cameraDetail.meshes,stats.cameraDetail.reduced,stats.cameraDetail.meshHash,
+                 stats.cameraDetail.grids,stats.cameraDetail.gridHash,
+                 stats.shadowDetail.meshes,stats.shadowDetail.reduced,stats.shadowDetail.meshHash,
+                 stats.shadowDetail.grids,stats.shadowDetail.gridHash,
+                 stats.depthDraws,stats.depthTriangles,stats.singleDepthDraws,stats.solidDraws);
     previousSwap=now;
    }
    const Command *expectedError = nullptr;

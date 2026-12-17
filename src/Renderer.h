@@ -43,7 +43,7 @@ struct WeatherShelterGrid;
 // `triangles` include shadow-pass submissions (each shadow pass re-draws
 // the scene); `shadowPasses` says how many such passes ran; `debugLines`
 // counts line segments, which are not triangles.
-#define JUDAS_RENDER_STATS_VERSION 4
+#define JUDAS_RENDER_STATS_VERSION 5
 struct RenderStats {
     StaticTraversalStats staticCamera, staticShadow, staticCasters;
     unsigned int drawCalls = 0;
@@ -55,6 +55,13 @@ struct RenderStats {
     unsigned int instancedDraws=0,instances=0,lightTileOverflow=0,lightRejected=0,maxTileLights=0;
     std::size_t lightBytes=0,instanceBytes=0,shadowBytes=0;
     unsigned int lodReducedInstances=0;
+    // Count visible LOD choices once before batching. A second depth draw
+    // must not look like a change in the selected level of detail.
+    struct DetailSelection {
+        unsigned meshes=0, reduced=0, grids=0;
+        std::uint32_t meshHash=0, gridHash=0;
+    } cameraDetail, shadowDetail;
+    unsigned depthDraws=0, depthTriangles=0, singleDepthDraws=0, solidDraws=0;
     unsigned int dynamicLights = 0;  // active view, after relevance selection
     unsigned int offscreenPasses = 0;
     unsigned int feedbackFallbacks = 0;
@@ -458,7 +465,7 @@ public:
 
 private:
     GraphicsCapabilities m_capabilities;
-    bool CompileShader(GLenum type, const char* source, GLuint& result) const;
+    bool CompileShader(GLenum type, const char* source, GLuint& result, bool solid=false) const;
     struct WeatherGPU {
         struct Scratch { GLuint framebuffer=0,colour=0,depth=0;int width=0,height=0,cloudWidth=0,cloudHeight=0;std::uint64_t used=0; };
         std::vector<Scratch> targets;std::uint64_t targetClock=0;
@@ -581,8 +588,12 @@ private:
     std::vector<GpuMaterial> m_materials;std::vector<GpuEnvironment> m_environments;
     std::vector<MaterialBinding> m_materialBindings;
     MaterialDefinition m_fallbackMaterial;
-    std::map<std::string,GLint,std::less<>> m_materialUniforms;
-    GLint MaterialUniform(const char* name);
+    // Uniform locations belong to a linked program, even when both
+    // fragments use the same source and vertex stage.
+    std::array<std::map<std::string,GLint,std::less<>>,2> m_materialUniforms;
+    template<class Write> void SetMeshGlobals(Write&& write);
+    GLuint ColourProgram(bool solid) const { return solid ? m_solidProgram : m_shaderProgram; }
+    GLint MaterialUniform(const char* name, bool solid=false);
     std::array<JudasRender::MaterialUniformCache,2> m_materialUniformState;
     void InvalidateMaterialUniformState() { for(auto& state:m_materialUniformState)state.Invalidate(); }
     TextureHandle ColourTexture(TextureHandle);
@@ -603,7 +614,7 @@ private:
     glm::vec2 m_terrainCoverage{0,1};
     float m_terrainSpacing=1;
     std::map<std::pair<unsigned,unsigned>,MeshHandle> m_terrainGrids;
-    void BindMaterial(const GpuMaterial*,const MaterialBinding&,TextureHandle,const glm::vec3&,float,bool shadow);
+    void BindMaterial(const GpuMaterial*,const MaterialBinding&,TextureHandle,const glm::vec3&,float,bool shadow,bool solid);
     void BeginLinearPass(int width,int height);
     void ResolveLinearPass(bool sceneLinear=false);
     void ShutdownAppearance();
@@ -626,7 +637,7 @@ private:
     GLuint m_waterVolumeTexture=0;
     unsigned m_waterVolumeCapacity=0;
     std::vector<glm::vec4> m_waterVolumeRows;
-    GLuint m_shaderProgram = 0;
+    GLuint m_shaderProgram = 0, m_solidProgram = 0;
 
     MeshHandle m_cubeMesh;
     MeshHandle m_transientSurface;
@@ -636,24 +647,14 @@ private:
 
     GLuint m_poseBuffer=0,m_poseTexture=0;
     void UploadPosePalette(const std::vector<glm::mat4>&);
-    void UploadStructuralSections(const GpuMesh&,bool shadow);
-    GLint m_uModel = -1,m_uSkinned=-1,m_uBones=-1,m_uStructuralSkin=-1,m_uStructuralSections=-1;
-    GLint m_uNormalMatrix = -1;
-    GLint m_uView = -1;
-    GLint m_uProjection = -1;
-    GLint m_uColor = -1;
-    GLint m_uTexture = -1;
-    GLint m_uLightDirection = -1;
-    GLint m_uLightColor = -1;
-    GLint m_uAmbientColor = -1;
-
+    void UploadStructuralSections(const GpuMesh&,bool shadow,bool solid=false);
     RenderLightGrid m_lightGrid;
     GLuint m_lightTexture=0,m_instanceBuffer=0,m_shadowArray=0,m_directionalShadowArray=0,m_pointShadowView=0;
     bool AllocateShadowLayers(unsigned layers, const GraphicsQuality&, bool preserve);
     GraphicsQuality m_graphicsQuality;
     unsigned m_lightTextureRows=0,m_shadowLayers=0;
     unsigned m_rejectedShadowLayers=0;
-    GLint m_uInstanced=-1,m_uShadowInstanced=-1;
+    GLint m_uShadowInstanced=-1;
     bool m_batchingEnabled=true,m_collectingBatch=false,m_submittingBatch=false;
     using Instance=JudasRender::MeshInstance;
     std::unique_ptr<JudasRender::RendererInfrastructure> m_render;
@@ -671,7 +672,7 @@ private:
     void NativeSubmitMesh(GpuMesh&,const std::vector<MeshPrimitive>&,unsigned lod,const glm::mat4& model,
                           const std::vector<glm::mat4>& palette,TextureHandle,const glm::vec3& tint,float alpha,
                           const std::vector<std::string>* hiddenParts,MaterialAt&&,BindingAt&&,AlphaAt&&);
-    unsigned m_activeInstances=0,m_activeBatchLod=0;bool m_activeBatchReversed=false;float m_meshLodMultiplier=1;
+    unsigned m_activeInstances=0,m_activeBatchLod=0;bool m_activeBatchReversed=false, m_activeBatchSolid=false;float m_meshLodMultiplier=1;
     void QueueMeshInstance(MeshHandle,TextureHandle,const glm::mat4&,glm::vec4,unsigned lod,
                            float shadowAlpha, const std::vector<MaterialBinding>&, bool bindingsStable);
 
@@ -699,11 +700,6 @@ private:
     GLuint m_shadowFbo[kShadowMapCount] = {0, 0, 0};
     glm::mat4 m_shadowLightSpaceMatrix[kShadowMapCount] = {glm::mat4(1.0f), glm::mat4(1.0f),
                                                             glm::mat4(1.0f)};
-    // Main shader's own shadow-sampling uniform locations — one mat4 +
-    // one sampler2D location PER SLOT, fetched once in Init (see the
-    // per-dynamic-light-field locations above for why these can't be a
-    // single cached array location).
-    GLint m_uLightSpaceMatrix[kShadowMapCount] = {-1, -1, -1};
     bool m_shadowPassActive = false;
     int m_currentShadowSlot = -1;
 

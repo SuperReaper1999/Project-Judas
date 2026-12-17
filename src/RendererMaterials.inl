@@ -18,7 +18,14 @@ TextureHandle Renderer::ColourTexture(TextureHandle source){
  if(!ReadTextureForDiagnostics(source,data))return source;
  auto view=CreateTexture(data,true);m_textures[source.id].colourView=view;return view;
 }
-GLint Renderer::MaterialUniform(const char* name){auto it=m_materialUniforms.find(std::string_view(name));if(it!=m_materialUniforms.end())return it->second;auto location=glGetUniformLocation(m_shaderProgram,name);m_materialUniforms.emplace(name,location);return location;}
+GLint Renderer::MaterialUniform(const char* name,bool solid){
+ auto& uniforms=m_materialUniforms[solid];
+ auto it=uniforms.find(std::string_view(name));
+ if(it!=uniforms.end())return it->second;
+ auto location=glGetUniformLocation(ColourProgram(solid),name);
+ uniforms.emplace(name,location);
+ return location;
+}
 // Immutable embedded image storage is shared; sampler and material overrides
 // remain per material. Only live owners retain entries, so unloading releases
 // the GPU allocation and no historical image cache accumulates.
@@ -101,13 +108,13 @@ EnvironmentHandle Renderer::CreateEnvironment(const EnvironmentData& data){
 void Renderer::DestroyEnvironment(EnvironmentHandle handle){if(!handle.IsValid()||handle.id>=m_environments.size())return;auto& e=m_environments[handle.id];if(!e.alive)return;glDeleteTextures(1,&e.specular);glDeleteTextures(1,&e.diffuse);glDeleteTextures(1,&e.brdf);e={};}
 void Renderer::SetSceneAppearance(bool linear,float exposure,EnvironmentHandle environment,float intensity,const glm::quat& rotation,bool background,const glm::vec3& colour){glClearColor(colour.x,colour.y,colour.z,1);m_weatherBackground=colour;m_linearRendering=linear;m_exposure=exposure;m_environment=environment;m_environmentIntensity=intensity;m_environmentRotation=glm::normalize(rotation);m_environmentBackground=background;}
 void Renderer::BindMaterial(const GpuMaterial* gpu, const MaterialBinding& binding,
-                            TextureHandle generated, const glm::vec3&, float alpha, bool shadow) {
+                            TextureHandle generated, const glm::vec3&, float alpha, bool shadow, bool solid) {
  ++m_stats.materialApplications;
- const auto program=shadow?m_shadowShaderProgram:m_shaderProgram;
+ const auto program=shadow?m_shadowShaderProgram:ColourProgram(solid);
  const auto publish=[&](const JudasRender::MaterialUniformBatch& uniforms,
                         MaterialModel model,bool doubleSided){
   // Other writers (notably terrain) invalidate the material-owned uniforms.
-  const auto location=[&](const char* name){return shadow?glGetUniformLocation(program,name):MaterialUniform(name);};
+  const auto location=[&](const char* name){return shadow?glGetUniformLocation(program,name):MaterialUniform(name,solid);};
   if(m_materialUniformState[shadow?1:0].Publish(uniforms,program,location))++m_stats.materialUniformPublishes;
   else ++m_stats.materialUniformReuses;
   if(model==MaterialModel::Legacy||doubleSided)glDisable(GL_CULL_FACE);
@@ -301,4 +308,4 @@ glUseProgram(m_outputProgram);
  glActiveTexture(GL_TEXTURE0);glEnable(GL_DEPTH_TEST);m_linearPass=false;
 }
 std::size_t Renderer::AppearanceBytes()const{size_t bytes=0;for(auto& t:m_linearTargets)bytes+=size_t(t.width)*t.height*11;for(auto& e:m_environments)if(e.alive)bytes+=e.bytes;for(const auto& texture:m_textures)if(texture.alive&&texture.colourView.IsValid()&&m_textures[texture.colourView.id].alive)bytes+=m_textures[texture.colourView.id].uploadedBytes;return bytes;}
-void Renderer::ShutdownAppearance(){InvalidateMaterialUniformState();m_blendDraws.clear();for(unsigned i=0;i<m_materials.size();++i)DestroyMaterial({i,m_materials[i].generation});for(unsigned i=0;i<m_environments.size();++i)DestroyEnvironment({i});m_materials.clear();m_freeMaterials.clear();m_environments.clear();for(auto& t:m_linearTargets){glDeleteFramebuffers(1,&t.fbo);glDeleteTextures(1,&t.color);glDeleteTextures(1,&t.depth);}m_linearTargets.clear();if(m_outputProgram)glDeleteProgram(m_outputProgram);if(m_outputVao)glDeleteVertexArrays(1,&m_outputVao);m_hdrFbo=m_hdrColor=m_hdrDepth=m_outputProgram=m_outputVao=0;m_hdrWidth=m_hdrHeight=0;m_linearPass=false;m_materialUniforms.clear();}
+void Renderer::ShutdownAppearance(){InvalidateMaterialUniformState();m_blendDraws.clear();for(unsigned i=0;i<m_materials.size();++i)DestroyMaterial({i,m_materials[i].generation});for(unsigned i=0;i<m_environments.size();++i)DestroyEnvironment({i});m_materials.clear();m_freeMaterials.clear();m_environments.clear();for(auto& t:m_linearTargets){glDeleteFramebuffers(1,&t.fbo);glDeleteTextures(1,&t.color);glDeleteTextures(1,&t.depth);}m_linearTargets.clear();if(m_outputProgram)glDeleteProgram(m_outputProgram);if(m_outputVao)glDeleteVertexArrays(1,&m_outputVao);m_hdrFbo=m_hdrColor=m_hdrDepth=m_outputProgram=m_outputVao=0;m_hdrWidth=m_hdrHeight=0;m_linearPass=false;for(auto& cache:m_materialUniforms)cache.clear();}

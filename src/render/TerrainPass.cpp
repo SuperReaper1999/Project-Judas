@@ -2,6 +2,7 @@
 #include "terrain/TerrainLod.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <cstring>
 
 void Renderer::BeginTerrainMaterial(TextureHandle weights,
                                     const std::array<TextureHandle, 4> &layers,
@@ -117,6 +118,17 @@ void Renderer::DrawTerrainGrid(TextureHandle heights, unsigned cells, glm::vec4 
     auto frame = glm::translate(glm::mat4(1), position) * glm::mat4_cast(rotation);
     if (!IsVisible(TransformBounds(bounds, frame)))
         return;
+    auto &detail = m_shadowPassActive ? m_stats.shadowDetail : m_stats.cameraDetail;
+    ++detail.grids;
+    // Include stride, stitching and complementary fades, even if two
+    // selections happen to have exactly the same triangle count.
+    for (float value : {float(cells), float(cellsZ), samples.x, samples.y, samples.z, samples.w,
+                         edges.x, edges.y, edges.z, edges.w, coverage.x, coverage.y}) {
+        std::uint32_t bits;
+        static_assert(sizeof(bits) == sizeof(value));
+        std::memcpy(&bits, &value, sizeof(bits));
+        detail.gridHash = (detail.gridHash ^ bits) * 16777619u;
+    }
     auto &grid = m_terrainGrids[{cells, cellsZ}];
     if (!grid.IsValid()) {
         ScopedTerrainResources resources(*this);

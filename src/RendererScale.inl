@@ -6,16 +6,22 @@ void Renderer::SetDynamicLights(const std::vector<DynamicLight>& lights){
  const bool storage=m_render->lightStorageVariant;
  const bool gpuBins=storage&&!m_render->lightStorageUnavailable&&((policy&&std::strcmp(policy,"compute")==0)||((!policy||std::strcmp(policy,"auto")==0)&&lights.size()>=128));
  m_lightGrid.Build(lights,m_view,m_projection,unsigned(std::max(1,viewport[2])),unsigned(std::max(1,viewport[3])),!gpuBins);
- glUseProgram(m_shaderProgram);glUniform4f(glGetUniformLocation(m_shaderProgram,"uLightViewport"),float(viewport[0]),float(viewport[1]),float(viewport[2]),float(viewport[3]));
- glUniform1i(glGetUniformLocation(m_shaderProgram,"uHasDynamicLights"),m_lightGrid.visible!=0);
- m_render->lightStorageReady=false;glUniform1i(glGetUniformLocation(m_shaderProgram,"uUseLightStorage"),0);
+ m_render->lightStorageReady=false;
+ SetMeshGlobals([&](auto loc){
+     glUniform4f(loc("uLightViewport"),float(viewport[0]),float(viewport[1]),float(viewport[2]),float(viewport[3]));
+     glUniform1i(loc("uHasDynamicLights"),m_lightGrid.visible!=0);
+     glUniform1i(loc("uUseLightStorage"),0);
+ });
  m_stats.shadowBytes=ShadowStorageBytes();
  if(!m_lightGrid.visible){m_stats.dynamicLights=0;m_stats.lightRejected+=m_lightGrid.rejected;return;}
  m_stats.dynamicLights=m_lightGrid.visible;m_stats.lightRejected+=m_lightGrid.rejected;m_stats.lightTileOverflow+=m_lightGrid.overflow;m_stats.maxTileLights=std::max(m_stats.maxTileLights,m_lightGrid.maxPerTile);
  if(storage){
   std::string error;
   if(m_render->lightLists.Upload(m_lightGrid,gpuBins,m_capabilities,error)){
-   m_render->lightStorageReady=true;glUseProgram(m_shaderProgram);glUniform1i(glGetUniformLocation(m_shaderProgram,"uUseLightStorage"),1);
+   m_render->lightStorageReady=true;
+   SetMeshGlobals([&](auto loc){
+       glUniform1i(loc("uUseLightStorage"),1);
+   });
    m_stats.lightBytes=m_render->lightLists.AllocatedBytes();m_stats.uploadedBytes+=m_lightGrid.texels.size()*sizeof(glm::vec4);++m_stats.uploadCalls;return;
   }
   m_render->lightStorageUnavailable=true;
@@ -45,6 +51,27 @@ void Renderer::QueueMeshInstance(MeshHandle mesh,TextureHandle texture,const glm
      EndMeshBatch();BeginMeshBatch();
  }
 }
+namespace {
+// This estimate only filters the extra depth draw. Keep it if the bounds
+// are unknown or cross the eye. For a visible point, |x/w| and |y/w| <= 1,
+// so variation in w can add at most extent.w to either clip-space radius
+// before division by the nearest w. This also covers orthographic cameras.
+bool SmallDepthFootprint(const VisualBounds& bounds, const glm::mat4& clip, float pixels) {
+    if (!bounds.Valid()) return false;
+    const auto half = (bounds.max - bounds.min) * .5f;
+    const auto center = clip * glm::vec4(bounds.min + half, 1.f);
+    const auto extent = glm::abs(clip[0]) * half.x + glm::abs(clip[1]) * half.y +
+                        glm::abs(clip[2]) * half.z;
+    const float nearest = center.w - extent.w;
+    if (!(nearest > 0.f) || !std::isfinite(nearest)) return false;
+    // Heuristic from overlapping, individually submitted meshes.
+    // Use pixels so a larger target can keep a useful occluder.
+    constexpr float minPixels = 128.f * 128.f;
+    return (extent.x + extent.w) * (extent.y + extent.w) * pixels <
+           minPixels * nearest * nearest;
+}
+} // namespace
+
 void Renderer::EndMeshBatch(){
  if(!m_collectingBatch)return;
  m_collectingBatch=false;
@@ -61,11 +88,15 @@ void Renderer::EndMeshBatch(){
      !m_render->orderedInstances&&!m_nativeTransparent&&!m_terrainGrid&&!m_terrainMaterial&&
      m_render->submission.Batches().size()>=2;
  std::size_t workingSet=0,cheapInstances=0;
+ bool hasSingles=false;
  for(const auto& batch:m_render->submission.Batches()){
      const auto bytes=batch.instances.size()*sizeof(Instance);
      if(candidate){
          const auto* mesh=GetMesh(batch.mesh);
-         if(mesh&&cheapMesh(*mesh))cheapInstances+=batch.instances.size();
+         if(mesh&&cheapMesh(*mesh)){
+             cheapInstances+=batch.instances.size();
+             hasSingles|=batch.instances.size()==1;
+         }
      }
      const auto aligned=(workingSet+255)&~std::size_t(255);
      workingSet=bytes>=JudasRender::StreamArena::PageBytes||aligned>JudasRender::StreamArena::PageBytes-bytes?
@@ -81,12 +112,28 @@ void Renderer::EndMeshBatch(){
      glGetBooleanv(GL_COLOR_WRITEMASK,color);
      prepass=func==GL_LESS&&write&&color[0]&&color[1]&&color[2]&&color[3];
  }
+ // Keep repeated batches and large singletons in the existing prepass.
+ // Read the viewport once per eligible pass, never once per object.
+ float viewportPixels=0;
+ glm::mat4 clipFromWorld(1.f);
+ if(prepass&&hasSingles){
+     const auto* filter=std::getenv("JUDAS_FILTER_SINGLE_DEPTH");
+     if(!filter||std::strcmp(filter,"0")!=0){
+         GLint viewport[4];
+         glGetIntegerv(GL_VIEWPORT,viewport);
+         viewportPixels=float(viewport[2])*float(viewport[3]);
+         clipFromWorld=m_projection*m_view;
+     }
+ }
  m_render->instanceArena.SetWorkingSetHint(prepass?std::min<std::size_t>(
      JudasRender::StreamArena::PageBytes,workingSet*2):workingSet);
  if(!m_nativeMesh&&!m_instanceBuffer)glGenBuffers(1,&m_instanceBuffer);
  const auto submit=[&](bool depthOnly){
  for(const auto& batch:m_render->submission.Batches()){auto* mesh=GetMesh(batch.mesh);
   if(!mesh||(depthOnly&&!cheapMesh(*mesh)))continue;
+  if(depthOnly && viewportPixels>0 && batch.instances.size()==1 &&
+     SmallDepthFootprint(mesh->bounds,clipFromWorld*batch.instances.front().model,viewportPixels))
+      continue;
   const auto bytes=batch.instances.size()*sizeof(Instance);
   if(m_nativeMesh){
       // Vulkan: the instance array is transient frame data bound by offset.
@@ -113,11 +160,18 @@ void Renderer::EndMeshBatch(){
   for(unsigned c=0;c<4;++c){glEnableVertexAttribArray(9+c);glVertexAttribPointer(9+c,4,GL_FLOAT,GL_FALSE,sizeof(Instance),reinterpret_cast<void*>(slice.offset+sizeof(glm::vec4)*c));glVertexAttribDivisor(9+c,1);}
   glEnableVertexAttribArray(13);glVertexAttribPointer(13,4,GL_FLOAT,GL_FALSE,sizeof(Instance),reinterpret_cast<void*>(slice.offset+offsetof(Instance,tint)));glVertexAttribDivisor(13,1);
   m_submittingBatch=true;m_activeInstances=unsigned(batch.instances.size());m_activeBatchReversed=batch.reversed;m_activeBatchLod=batch.lod;
+  m_activeBatchSolid=m_solidProgram && !depthOnly && !m_shadowPassActive &&
+      std::all_of(batch.instances.begin(),batch.instances.end(),[](const auto& item){return item.tint.a==1.f;});
+  const auto before=m_stats.drawCalls;
   DrawMeshBound(batch.mesh,{0,0,0},{1,0,0,0},{1,1,1},batch.texture,{1,1,1},batch.shadowAlpha,nullptr,nullptr,batch.bindings);
+  if(depthOnly&&batch.instances.size()==1)m_stats.singleDepthDraws+=m_stats.drawCalls-before;
   m_submittingBatch=false;glBindVertexArray(mesh->vao);for(unsigned c=9;c<=13;++c){glDisableVertexAttribArray(c);glVertexAttribDivisor(c,0);}
  }
  };
  if(prepass){
+     JUDAS_PROFILE_SCOPE("Opaque depth prepass");
+     RendererProfileScope depthGPU(*this,"Opaque depth prepass");
+     const auto draws=m_stats.drawCalls, triangles=m_stats.triangles;
      // Push provisional depths away from the eye. The original LESS pass
      // replaces them in submission order, preserving first-wins coplanar ties.
      GLfloat factor=0,units=0;
@@ -135,8 +189,14 @@ void Renderer::EndMeshBatch(){
      glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
      glUseProgram(m_shaderProgram);
      glUniform1i(depthUniform,0);
+     m_stats.depthDraws+=m_stats.drawCalls-draws;
+     m_stats.depthTriangles+=m_stats.triangles-triangles;
  }
- submit(false);
+ if(!m_shadowPassActive&&!m_render->orderedInstances&&!m_nativeTransparent){
+     JUDAS_PROFILE_SCOPE("Opaque instance colour");
+     RendererProfileScope colourGPU(*this,"Opaque instance colour");
+     submit(false);
+ }else submit(false);
  if(!m_nativeMesh)glBindVertexArray(0);
  m_render->submission.Clear();
 }
@@ -179,8 +239,9 @@ bool Renderer::SetGraphicsQuality(const GraphicsQuality& quality, std::string& e
  m_mainViewError.clear();
  m_failedMainViewSize={};
  if(quality.softShadows!=m_graphicsQuality.softShadows){
-  glUseProgram(m_shaderProgram);
-  glUniform1i(glGetUniformLocation(m_shaderProgram,"uFastShadows"),!quality.softShadows);
+  SetMeshGlobals([&](auto loc){
+      glUniform1i(loc("uFastShadows"),!quality.softShadows);
+  });
  }
  if(quality.materialAnisotropy!=m_graphicsQuality.materialAnisotropy)
   for(const auto& entry:m_anisotropicSamplers)
@@ -294,8 +355,9 @@ bool Renderer::AllocateShadowLayers(unsigned layers,const GraphicsQuality& quali
  m_shadowArray=next;m_directionalShadowArray=nextDirectional;m_shadowLayers=layers;
  if(SupportsIndependentShadowResolution()){
   GLint previous=0;glGetIntegerv(GL_CURRENT_PROGRAM,&previous);
-  glUseProgram(m_shaderProgram);
-  glUniform1i(MaterialUniform("uSeparateShadowMaps"),split);
+  SetMeshGlobals([&](auto loc){
+      glUniform1i(loc("uSeparateShadowMaps"),split);
+  });
   glUseProgram(GLuint(previous));
  }
  glBindFramebuffer(GL_DRAW_FRAMEBUFFER,GLuint(draw));glBindFramebuffer(GL_READ_FRAMEBUFFER,GLuint(read));
@@ -376,4 +438,8 @@ bool Renderer::ReuseShadowChart(int slot,const glm::mat4& matrix) {
 
 JudasRender::ShadowPassCache& Renderer::ShadowCache(){return m_render->shadowCache;}
 
-void Renderer::SetDirectionalCascadeCount(unsigned n){glUseProgram(m_shaderProgram);glUniform1i(glGetUniformLocation(m_shaderProgram,"uSunCascadeCount"),GLint(std::min(n,3u)));}
+void Renderer::SetDirectionalCascadeCount(unsigned n){
+ SetMeshGlobals([&](auto loc){
+     glUniform1i(loc("uSunCascadeCount"),GLint(std::min(n,3u)));
+ });
+}

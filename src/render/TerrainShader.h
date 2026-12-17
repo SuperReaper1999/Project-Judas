@@ -5,12 +5,14 @@
 uniform bool uTerrainGrid;
 uniform vec2 uTerrainCoverage;
 void terrainCoverage() {
+#ifndef JUDAS_SOLID_MESH
     if (!uTerrainGrid || (uTerrainCoverage.x<=0.0 && uTerrainCoverage.y>=1.0)) return;
     uvec2 p=uvec2(gl_FragCoord.xy);
     uint h=p.x*1664525u+p.y*1013904223u;
     h^=h>>16u;h*=2246822519u;h^=h>>13u;
     float sampleValue=(float(h&1023u)+0.5)/1024.0;
     if(sampleValue<uTerrainCoverage.x||sampleValue>=uTerrainCoverage.y)discard;
+#endif
 }
 )"
 

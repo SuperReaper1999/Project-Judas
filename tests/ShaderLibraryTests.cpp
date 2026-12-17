@@ -79,7 +79,11 @@ int main() {
     const std::array<std::uint64_t, 8> approved = {
         // Mesh fragment adds the guarded opaque PBR path, compared with a neutral MR map.
         // Rigid shadow vertices skip identity skinning. Opaque non-grid depth skips cutout UVs.
-        0x8e40d663fcf10b6bull, 0x716faa482ae6bd28ull, 0x35ac22cb93f43d64ull, 0x1abc6f5cd079ab39ull,
+        // The mesh fragment (716faa482ae6bd28) gains two coverage guards.
+        // The shadow fragment (1abc6f5cd079ab39) includes the same terrain
+        // function with its guard always open. RendererV2SubmissionTests
+        // checks covered, cutout, mixed and fading draws on real programs.
+        0x8e40d663fcf10b6bull, 0xa80ea2535f32441aull, 0x35ac22cb93f43d64ull, 0x9bf89d21ce59df9eull,
         0xee3dfe2e18412c0dull, 0x6f641e8eaa5da171ull, 0x0183210d9e1a752cull, 0xcabdf66de2492589ull};
     for (std::size_t i = 0; i < builtins.size(); ++i) {
         const auto *source = Source(builtins[i]);

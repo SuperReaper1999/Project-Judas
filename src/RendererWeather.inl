@@ -344,7 +344,7 @@ bool Renderer::InitWeather(){
 void Renderer::ClearWeather(){
  const bool wasEnabled=m_weather.enabled;
  m_weather.enabled=false;m_weather.sheltered=false;m_weather.particles=0;
- if(wasEnabled&&m_shaderProgram){glUseProgram(m_shaderProgram);glUniform1i(glGetUniformLocation(m_shaderProgram,"uWeatherEnabled"),0);}
+ if(wasEnabled&&m_shaderProgram)SetMeshGlobals([](auto loc){glUniform1i(loc("uWeatherEnabled"),0);});
 }
 void Renderer::SetWeather(const WeatherSample& sample,glm::dvec3 absoluteEye,unsigned quality){
  if(!sample.active||quality==0){ClearWeather();return;}
@@ -363,8 +363,9 @@ void Renderer::SetWeather(const WeatherSample& sample,glm::dvec3 absoluteEye,uns
  // Particle positions live in a small tangent chart but are anchored to absolute
  // coordinates. Modulo is done in double before upload, never on Earth floats.
  w.particlePhase={0,0,0}; // Per-representation phases are populated at draw time.
- glUseProgram(m_shaderProgram);auto loc=[&](const char* n){return glGetUniformLocation(m_shaderProgram,n);};
- glUniform1i(loc("uWeatherEnabled"),1);glUniform3fv(loc("uWeatherEye"),1,glm::value_ptr(w.eye));glUniform3fv(loc("uWeatherUp"),1,glm::value_ptr(w.up));glUniform3fv(loc("uWeatherPhase"),1,glm::value_ptr(w.noisePhase));glUniform4f(loc("uWeatherAmounts"),w.coverage,w.density,w.rain,w.snow);glUniform4f(loc("uWeatherLayer"),w.base,w.thickness,w.altitude,w.radius);glUniform1f(loc("uWeatherFlash"),w.flash);
+ SetMeshGlobals([&](auto loc){
+     glUniform1i(loc("uWeatherEnabled"),1);glUniform3fv(loc("uWeatherEye"),1,glm::value_ptr(w.eye));glUniform3fv(loc("uWeatherUp"),1,glm::value_ptr(w.up));glUniform3fv(loc("uWeatherPhase"),1,glm::value_ptr(w.noisePhase));glUniform4f(loc("uWeatherAmounts"),w.coverage,w.density,w.rain,w.snow);glUniform4f(loc("uWeatherLayer"),w.base,w.thickness,w.altitude,w.radius);glUniform1f(loc("uWeatherFlash"),w.flash);
+ });
  glActiveTexture(GL_TEXTURE13);glBindTexture(GL_TEXTURE_3D,w.noise);glBindSampler(13,0);glActiveTexture(GL_TEXTURE0);
 }
 void Renderer::SetWeatherShelter(const WeatherShelterGrid& grid){

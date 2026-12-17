@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <glm/gtc/matrix_transform.hpp>
 #include <initializer_list>
@@ -162,6 +163,114 @@ MeshData Triangle() {
     return data;
 }
 
+void CheckMeshCoverage(Renderer &r) {
+    const auto mesh = r.CreateMesh(Triangle());
+    const char *policy = std::getenv("JUDAS_SOLID_MESH");
+    const bool specialised = r.Capabilities().modernTier && (!policy || std::string(policy) != "0");
+    const auto draw = [&](MaterialBinding binding, float secondTint, glm::vec3 ambient,
+                          bool batch = true) {
+        Begin(r);
+        r.SetLighting({0, 1, 0}, {}, ambient);
+        r.SetMaterialBindings({binding});
+        if (batch) r.BeginMeshBatch();
+        for (float alpha : {1.f, secondTint})
+            r.DrawMesh(mesh, {}, {1, 0, 0, 0}, {1, 1, 1}, {}, {1, 1, 1}, alpha);
+        if (batch) r.EndMeshBatch();
+        r.FlushMaterialBlends();
+        r.EndFrame();
+        return Capture(r);
+    };
+    r.SetBatchingEnabled(true);
+    const glm::vec3 red{1, 0, 0}, blue{0, 0, 1};
+    const auto reference = draw({}, 1, red, false);
+    const auto solid = draw({}, 1, red);
+    Check(Near(Pixel(reference), {255, 0, 0}) && reference == solid &&
+              r.Stats().solidDraws == unsigned(specialised) && r.Stats().instancedDraws == 1,
+          "fully covered instances match the general program with current lighting");
+    const auto tinted = draw({}, .75f, blue);
+    Check(r.Stats().solidDraws == 0 && r.Stats().instancedDraws == 1 &&
+              Near(Pixel(tinted), {0, 0, 255}),
+          "one fading instance keeps its whole batch on the general program");
+    MaterialBinding binding;
+    binding.overrides.baseColor = glm::vec4(1, 1, 1, .25f);
+    draw(binding, 1, red);
+    Check(r.Stats().solidDraws == 0, "material opacity overrides retain the general program");
+    binding.overrides.alpha = MaterialAlpha::Mask;
+    const auto hole = draw(binding, 1, red);
+    Check(r.Stats().solidDraws == 0 && Near(Pixel(hole), {0, 0, 0}),
+          "cutout override discards pixels after an opaque draw");
+    // As in a tree with a solid trunk and masked canopy, the first
+    // primitive alone is insufficient to classify the mesh.
+    auto tree = Triangle();
+    tree.indices = {0, 1, 2, 0, 1, 2};
+    tree.primitives = {{0, 3}, {3, 3}};
+    const auto mixed = r.CreateMesh(tree);
+    Begin(r);
+    r.SetMaterialBindings({{}, binding});
+    r.BeginMeshBatch();
+    r.DrawMesh(mixed, {}, {1, 0, 0, 0}, {1, 1, 1}, {}, red);
+    r.EndMeshBatch();
+    r.EndFrame();
+    Check(mixed.IsValid() && r.Stats().solidDraws == 0 && r.Stats().drawCalls >= 2 &&
+              Near(Pixel(Capture(r)), {255, 0, 0}),
+          "a masked second primitive keeps the entire mesh on the general path");
+    r.DestroyMesh(mixed);
+    binding.overrides.alpha = MaterialAlpha::Blend;
+    draw(binding, 1, blue);
+    Check(r.Stats().solidDraws == 0, "sorted blends never use the solid program");
+    binding = {};
+    binding.hairShading = true;
+    draw(binding, 1, red);
+    Check(r.Stats().solidDraws == 0, "hair retains its original fragment program");
+    const auto next = draw({}, 1, blue);
+    Check(r.Stats().solidDraws == unsigned(specialised) && Near(Pixel(next), {0, 0, 255}),
+          "a later opaque draw sees the updated lighting after a program switch");
+    r.SetMaterialBindings({});
+    r.DestroyMesh(mesh);
+}
+
+void CheckDepthSelection(Renderer &r) {
+    const auto mesh = r.CreateMesh(Triangle());
+    const auto* filter = std::getenv("JUDAS_FILTER_SINGLE_DEPTH");
+    const bool filtered = !filter || std::string(filter) != "0";
+    const bool modern = r.Capabilities().modernTier;
+    // The same large object covers 180 x 180 or 90 x 90 pixels.
+    for (int scenario : {0, 1, 2}) {
+        const bool mixed = scenario != 0;
+        const int divisor = scenario == 2 ? 2 : 1;
+        const int width = Width / divisor, height = Height / divisor;
+        Begin(r, width, height);
+        r.SetBatchingEnabled(true);
+        r.BeginMeshBatch();
+        // 256 cheap instances activate the dense prepass. A material key
+        // separates small draws even when they share the same source mesh.
+        for (int i = 0; i < 256; ++i) {
+            MaterialBinding binding;
+            const int key = mixed && i == 255 ? 254 : i;
+            binding.overrides.roughness = .25f + float(key) * .001f;
+            r.SetMaterialBindings({binding});
+            const float size = mixed && i == 253 ? 1.5f : .1f;
+            const glm::vec3 tint = i ? glm::vec3(0, 0, 1) : glm::vec3(1, 0, 0);
+            r.DrawMesh(mesh, {}, {1, 0, 0, 0}, {size, size, 1}, {}, tint, 1);
+        }
+        r.EndMeshBatch();
+        r.EndFrame();
+        const auto &stats = r.Stats();
+        const unsigned singles = mixed ? 254 : 256;
+        const unsigned retained = !modern ? 0 : filtered ? unsigned(mixed && divisor == 1) : singles;
+        const unsigned repeated = modern && mixed ? 1 : 0;
+        Check(stats.singleDepthDraws == retained && stats.depthDraws == retained + repeated &&
+                  stats.depthTriangles == retained + repeated * 2,
+              "dense prepass uses projected pixels for singletons and keeps repeated batches");
+        Check(stats.instancedDraws == stats.depthDraws + singles + unsigned(mixed) &&
+                  stats.triangles == stats.depthTriangles + 256 &&
+                  Near(Pixel(Capture(r, width, height), width / 2, height / 2, width), {255, 0, 0}),
+              "every colour instance remains and the first coplanar surface still wins");
+    }
+    r.SetMaterialBindings({});
+    r.DestroyMesh(mesh);
+}
+
 void CheckCoplanarMaterials(Renderer &r, const std::filesystem::path &out) {
     MaterialDefinition opaque;
     opaque.model = MaterialModel::Unlit;
@@ -218,7 +327,10 @@ void CheckCoplanarMaterials(Renderer &r, const std::filesystem::path &out) {
                 r.DrawMesh(mesh, {}, {1, 0, 0, 0}, {1, 1, 1}, {}, {1, 1, 1}, 1);
         }
         r.EndMeshBatch();
-        Check(r.Stats().instancedDraws == (r.Capabilities().modernTier ? 4 : 2),
+        Check(r.Stats().instancedDraws == (r.Capabilities().modernTier ? 4 : 2) &&
+                  r.Stats().singleDepthDraws == 0 &&
+                  r.Stats().depthDraws == (r.Capabilities().modernTier ? 2u : 0u) &&
+                  r.Stats().depthTriangles == (r.Capabilities().modernTier ? 256u : 0u),
               "dense opaque submission uses a prepass only on modern profiles");
         r.EndFrame();
         const auto pixel = Pixel(Capture(r));
@@ -369,6 +481,8 @@ int main(int argc, char **argv) {
               r.Stats().drawCalls < immediateDraws,
           "mixed-material control exercises actual bounded instanced submission with all 64 instances");
     WriteRgbPng((out / "mixed.png").string(), Width, Height, batched);
+    CheckMeshCoverage(r);
+    CheckDepthSelection(r);
     CheckCoplanarMaterials(r, out);
     r.SetMaterialBindings({});
     for (auto material : materials)
