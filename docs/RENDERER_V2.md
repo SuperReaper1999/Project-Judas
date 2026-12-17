@@ -44,6 +44,20 @@ sprite cannot cross an intervening draw. Cameras and shadow passes use their own
 frusta. Unknown/invalid bounds fail open; culling never disables physics, scripts,
 audio, residency or simulation. UI/debug lines are separate from mesh culling.
 
+The static visibility index keeps the pose, render layer and entity
+visibility used to build each eligible bound. Component visibility and
+region publication are checked on traversal. Changing entity visibility
+updates the indexed entry. Moving an object returns it to ordinary
+sampling. Origin or mesh bounds changes require fresh bounds. A mesh
+slot is only a lookup hint. The resource manager checks the full asset
+ID and readiness before returning the current handle and counting use.
+
+With visual streaming enabled, the asset request pass supplies the pose
+of each ordinary static mesh to the shadow and camera passes for that
+presentation. The next presentation samples the pose again. Views keep
+their own frustum and layer checks. See the [per-object measurements](VISIBLE_OBJECTS_23.md)
+for the two paths, shadow checks and gameplay results.
+
 The shared modern mesh renderer links a second colour program without fragment
 rejection. It uses the same lighting, view, weather and material inputs. An
 opaque collection draw can use it only when every primitive is opaque, every

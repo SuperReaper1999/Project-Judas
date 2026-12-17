@@ -254,6 +254,14 @@ GTX 970 missed 16.67 ms on 22 frames with grouping enabled and all
 improved at both sizes. Carnage and Millbrook retained their existing
 draws on the routes tested. Occlusion remains a separate experiment.
 
+[Preparing visible objects](VISIBLE_OBJECTS_23.md) then reduced the
+Greatfield aerial CPU loop by 61–64% while visiting the same 6,245
+static objects in the median trace frame. At 720p and 1080p the
+independent Freight route also improved. Sharing streamed poses within
+a frame reduced Millbrook's median by 3.6–4.7%, but the market walk
+still missed 16.67 ms. The report includes the first patch's 1080p
+combined workload slowdown and the separate check of both changes.
+
 ### Startup and gameplay checks
 
 In the visible GL 720p application with asynchronous uploads, startup
