@@ -1,8 +1,8 @@
 # V2 support boundaries
 
 <!-- judas-release-status:start -->
-Source identity is **Judas Engine Alpha v2.2.0** (`2.2.0-alpha.1`).
-[Source notes](ALPHA_V2_2_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
+Source identity is **Judas Engine Alpha v2.3.0** (`2.3.0-alpha.1`).
+[Source notes](ALPHA_V2_3_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
 [Support boundaries](ALPHA_SUPPORT_MATRIX.md).
 
 Source identity and publication are separate. The
@@ -23,7 +23,7 @@ qualification to every device or imply main promotion/publication.
 | Native Linux x86-64 | Only officially supported development and distribution platform. Alpha V2 release SDK candidates include OpenGL by default and Vulkan by explicit selection. Ubuntu 24.04 is the reference build. | Vulkan needs a usable loader and driver. Host-native SDKs inherit the host ABI. Other distributions and devices need their own checks. |
 | Windows x64 MSVC or MinGW | **Unsupported.** Existing build instructions and historical packages are available for independent use. | Official Windows maintenance, qualification and distribution have ended. See [Windows policy](WINDOWS.md#platform-support-and-executable-trust). |
 | Portable GL / GLES3 | Capability-selected fallback code; portable controls on the tested desktop | Code-path testing is not every GLES/Android device certification |
-| Android | Optional game export with compiled JudasJS for ARM64 and x86-64 | Requires a JDK, Android SDK and NDK. Emulator checks do not qualify physical phones. No Android editor. |
+| Android | Optional game export with compiled JudasJS for ARM64 and x86-64. Games choose [permissions and foreground GPS](ANDROID.md#per-game-permissions). | Requires a JDK, Android SDK and NDK. Location depends on player consent, device settings and fix quality. No background tracking or Android editor. Emulator checks do not qualify physical phones. |
 | Browser | Optional compiled game export through WebAssembly/WebGL2 | Requires Emscripten and isolation-capable hosting. Browser results apply to the versions tested. No browser editor. |
 | macOS, iOS, consoles | No supported distribution pipeline | Unsupported |
 
@@ -49,6 +49,9 @@ is neither withdrawn nor inherited by this changed source. See [Windows](WINDOWS
   chart and bounded owners/journals are deliberate limits. Mods do not admit
   native Terrain V2 assets; old terrain/liquid formats have no compatibility shim.
 - Rigid meshes support separate caster geometry and a per-mesh casting switch.
+  [Distant mesh grouping](RENDERER_V2.md#distant-mesh-submission) requires
+  compatible geometry and desktop driver support. Camera and shadow visibility
+  remain independent. Large scenes can still exceed the frame budget.
   Directional cascades and point/spot shadows are implemented. Local shadow budgets,
   exact invalidation and conservative redraw are explicit. True area/LTC emitters,
   universal GPU residency and arbitrary per-mip streaming are not supplied.
@@ -63,7 +66,11 @@ is neither withdrawn nor inherited by this changed source. See [Windows](WINDOWS
 - Basic Water/swimming are default-enabled prescribed effects. Advanced Fluids
   uses one conservative game-water backend, default-off project opt-in in every
   V2 channel. It is not PBF or a hidden microscopic research backend.
-- Saves and streaming support explicit participants, current content identities
+- [Save modes](PERSISTENCE.md) include off, progress only and full world.
+  Existing games default to full world. Progress stores up to 64 KiB of
+  game-defined JSON and uses a separate version. Scripts own migration between
+  progress versions. Switching modes leaves the other slots on disk.
+  Full-world saves and streaming use explicit participants, content identities
   and controlled migrations. No automatic topology merge or reconstruction of
   missing historical physical state. Live articulations/unsupported assemblies
   retain documented region pins or reject unsupported suspension.

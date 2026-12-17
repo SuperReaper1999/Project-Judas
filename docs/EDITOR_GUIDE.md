@@ -362,10 +362,10 @@ See [full contracts, limits and CLI commands](MODDING.md).
 Use **Help → Check this channel for updates** for a manual check. **Editor
 preferences → Updates** controls automatic checking at startup and the selected
 channel. Alpha follows Alpha by default; Experimental is an explicit opt-in.
-The notice distinguishes installed and available versions, includes release notes
-and a browser download link, and provides the expected SHA-256. Nothing is
-installed automatically. Verify downloaded bytes with the packaged release tool
-before extraction; see [versioning and integrity](VERSIONING.md#updates).
+The notice shows the installed and available versions and the expected SHA-256.
+Long release notes scroll independently so **Download** and **Dismiss** stay
+visible. Download opens the browser. Verify the downloaded bytes with the
+packaged release tool before extraction. See [versioning and integrity](VERSIONING.md#updates).
 
 ## Project documents and first-project workflow
 
