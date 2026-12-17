@@ -51,6 +51,27 @@ def sdk(path,platform,vulkan=True):
 
 
 class ReleaseNotes(unittest.TestCase):
+    def test_unmarked_update_notes_preserve_text_and_respect_the_utf8_limit(self):
+        self.assertEqual(prepare_release.update_notes('A short update.'), 'A short update.')
+        self.assertEqual(prepare_release.update_notes('x' * 8191 + 'é'), 'x' * 8191)
+        self.assertEqual(prepare_release.update_notes('x' * 8190 + 'é!'), 'x' * 8190 + 'é')
+
+    def test_incomplete_or_ambiguous_summary_cannot_revert_to_long_notes(self):
+        start = '<!-- judas-update-summary:start -->'
+        end = '<!-- judas-update-summary:end -->'
+        self.assertEqual(prepare_release.update_notes(start + 'x' * 180 + end), 'x' * 180)
+        for body in (start, end, end + start, start + '  ' + end, (start + 'Brief' + end) * 2,
+                     start + 'x' * 181 + end, start + 'Text <!-- judas-update-summary -->' + end):
+            with self.subTest(body=body), self.assertRaisesRegex(ValueError, 'update summary'):
+                prepare_release.update_notes(body)
+
+    def test_23_update_uses_one_short_paragraph(self):
+        notes = (ROOT / 'docs/ALPHA_V2_3_0_NOTES.md').read_text(encoding='utf-8')
+        brief = prepare_release.update_notes(notes)
+        self.assertLessEqual(len(brief), 180)
+        self.assertEqual(brief.splitlines(), [brief])
+        self.assertNotIn('<!--', brief)
+
     def test_patch_uses_its_own_curated_notes(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);(root/'docs').mkdir()
@@ -286,6 +307,16 @@ class Packaging(unittest.TestCase):
         qualification=self.root/'qualification.json';qualification.write_text(json.dumps({'source_revision':'a'*40,'passed':True,'scope':'synthetic packaging fixture, not an engine qualification'}))
         self.args=argparse.Namespace(qualification=qualification,linux_sdk=self.root/'linux',source_archive=source,
             notes=notes,output=self.root/'candidate',channel='Alpha',epoch=1700000000)
+
+    def test_manifest_summary_keeps_complete_release_asset(self):
+        notes = ('# Example\n\n<!-- judas-update-summary:start -->\n'
+                 'Back up your projects\nbefore updating.\n<!-- judas-update-summary:end -->\n'
+                 '## Details\n' + 'Extended release notes.\n' * 500)
+        self.args.notes.write_text(notes, encoding='utf-8')
+        manifest = prepare_release.prepare(self.args)
+        self.assertEqual(manifest['notes'], 'Back up your projects before updating.')
+        self.assertEqual((self.args.output / 'RELEASE_NOTES.md').read_text(encoding='utf-8'), notes)
+        self.assertEqual(publish_release.validate_candidate(self.args.output, 'a' * 40), manifest)
 
     def test_reproducible_candidate_and_default_dry_run(self):
         first=prepare_release.prepare(self.args)

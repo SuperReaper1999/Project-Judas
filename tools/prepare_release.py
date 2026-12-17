@@ -17,6 +17,22 @@ def sha(path):
         return hashlib.file_digest(f, 'sha256').hexdigest()
 
 
+def update_notes(notes: str) -> str:
+    """Keep the download action reachable in editors predating scrollable notes."""
+    start = '<!-- judas-update-summary:start -->'
+    end = '<!-- judas-update-summary:end -->'
+    markers = notes.count('<!-- judas-update-summary')
+    if not markers:
+        # Older notes used the entire document up to the protocol's byte limit.
+        return notes.encode('utf-8')[:8192].decode('utf-8', errors='ignore')
+    if markers != 2 or start not in notes or end not in notes or notes.index(end) < notes.index(start):
+        raise ValueError('Expected one complete update summary')
+    summary = ' '.join(notes.partition(start)[2].partition(end)[0].split())
+    if not 1 <= len(summary) <= 180:
+        raise ValueError('The update summary must contain 1 to 180 characters')
+    return summary
+
+
 def archive(directory, output, epoch):
     files = sorted(p for p in directory.rglob('*') if p.is_file())
     if any(p.is_symlink() for p in directory.rglob('*')):
@@ -82,6 +98,7 @@ def prepare(args):
         raise ValueError('Source archive does not match binary candidate')
     verify_source_archive(args.source_archive,first)
     notes=args.notes.read_text(encoding='utf-8')
+    summary=update_notes(notes)
     output.mkdir(parents=True)
     artifacts=[]
     try:
@@ -93,7 +110,7 @@ def prepare(args):
         shutil.copyfile(args.source_archive,target)
         artifacts.append({'name':target.name,'platform':'Source','architecture':'any','bytes':target.stat().st_size,'sha256':sha(target),'url':BASE+'download/v'+first['version']+'/'+target.name})
         manifest={'schema':1,'channel':args.channel,'version':first['version'],'tag':'v'+first['version'],'source_revision':first['source_revision'],
-                  'compatibility':{'update_protocol':1,'engine_major':int(first['version'].split('.')[0])},'notes':notes[:8192],
+                  'compatibility':{'update_protocol':1,'engine_major':int(first['version'].split('.')[0])},'notes':summary,
                   'notes_url':BASE+'tag/v'+first['version'],'artifacts':artifacts}
         validate(manifest,args.channel)
         (output/'release-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')

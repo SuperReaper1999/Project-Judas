@@ -26,6 +26,12 @@ factual changelog with `tools/generate_changelog.py --base ACCEPTED_BASE --head
 CANDIDATE --output PATH`. Review notes rather than treating commit subjects as
 validation claims. Retain required current qualification/provenance receipts; superseded documentation belongs in Git history.
 
+Keep the update notice short for older editors. In the curated notes, put one
+plain-text paragraph of up to 180 characters between
+`<!-- judas-update-summary:start -->` and `<!-- judas-update-summary:end -->`.
+The manifest uses that paragraph. The release page and SDK retain the full
+notes. Unmarked historical notes keep the 8,192-byte protocol limit.
+
 Before freezing the candidate, refresh the maintained summaries and verify them:
 
 ```sh

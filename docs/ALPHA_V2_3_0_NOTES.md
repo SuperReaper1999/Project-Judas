@@ -1,8 +1,11 @@
 # Judas Engine Alpha v2.3.0
 
-`2.3.0-alpha.1` follows [Alpha v2.2.0](ALPHA_V2_2_0_NOTES.md). Games can now
-save progress across scene edits and choose which Android permissions they
-request. The desktop renderer does less work per object in dense scenes.
+<!-- judas-update-summary:start -->
+Judas 2.3 adds configurable saves, optional Android GPS and faster rendering
+in dense scenes. Back up your projects and saves before updating.
+<!-- judas-update-summary:end -->
+
+`2.3.0-alpha.1` follows [Alpha v2.2.0](ALPHA_V2_2_0_NOTES.md).
 
 ## Choose what survives a restart
 
