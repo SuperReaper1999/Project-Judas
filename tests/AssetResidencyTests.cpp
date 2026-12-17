@@ -194,6 +194,13 @@ int main(int argc, char **argv) {
             assets.StateOf(models[2].id) == ResourceState::Unloaded,
         "main and secondary viewpoints demand their distinct assets; unseen "
         "negative control stays unloaded");
+  const auto primaryMesh = assets.TryGetMesh(models[0].id);
+  const auto secondaryMesh = assets.TryGetMesh(models[1].id);
+  const auto other = assets.TryGetMesh(models[1].id, primaryMesh);
+  Check(primaryMesh.IsValid() && secondaryMesh.IsValid() && primaryMesh.id != secondaryMesh.id &&
+            other.id == secondaryMesh.id && other.generation == secondaryMesh.generation &&
+            !assets.TryGetMesh(models[2].id, primaryMesh).IsValid(),
+        "a slot hint cannot substitute another asset or make an unloaded mesh ready");
   assets.SetBudgetBytes(0);
   for (int i = 0; i < 7; ++i)
     frame();
@@ -210,6 +217,7 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 7; ++i)
     frame();
   Check(assets.StateOf(models[1].id) == ResourceState::Unloaded &&
+            !assets.TryGetMesh(models[1].id, secondaryMesh).IsValid() &&
             assets.StateOf(models[0].id) == ResourceState::Ready,
         "disabled secondary view releases its demand and allows eviction while "
         "main stays intact");
@@ -367,7 +375,7 @@ int main(int argc, char **argv) {
     const auto retiring = assets.TryGetMesh(models[0].id);
     const auto scriptState = scripts->Capture()[0].json;
     MeshData readback;
-    Check(retiring.IsValid() && detach() &&
+    Check(retiring.IsValid() && detach() && !assets.TryGetMesh(models[0].id, retiring).IsValid() &&
               !host.GetRenderer().ReadMeshForDiagnostics(retiring, readback) && !assets.GetRenderer() &&
               assets.RefCount(models[0].id) == references,
           "graphics detachment retires the mesh without releasing live world demand");
@@ -381,7 +389,7 @@ int main(int argc, char **argv) {
       return 1;
     }
     Check(host.GetWindow().UsesVulkan() == useVulkan &&
-              host.GetRenderer().ReadMeshForDiagnostics(assets.TryGetMesh(models[0].id), readback) &&
+              host.GetRenderer().ReadMeshForDiagnostics(assets.TryGetMesh(models[0].id, retiring), readback) &&
               assets.RefCount(models[0].id) == references && legacy.Scripts() == scripts &&
               scripts->Capture()[0].json == scriptState &&
               (!hasGpuPool || (legacy.VisualEmitters()[0].gpu &&

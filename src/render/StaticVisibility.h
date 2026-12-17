@@ -1,7 +1,9 @@
 #pragma once
 
 #include "../Broadphase.h"
+#include "../Scene.h"
 #include "../Visibility.h"
+#include "RenderTypes.h"
 
 #include <cmath>
 #include <cstdint>
@@ -15,29 +17,46 @@ class StaticVisibility {
 public:
     static constexpr std::size_t kMinimumOwners = 256;
 
+    // The same proof that lets a leaf keep its bounds also fixes the pose
+    // and layer used to build them. Keep no pointers into the live world.
+    struct Presentation {
+        SceneTransform pose;
+        unsigned layer = 0;
+        bool entityVisible = true;
+        MeshHandle mesh;
+    };
+
     StaticVisibility(std::size_t size, std::uint64_t origin, std::uint64_t resources)
         : originRevision(origin), resourceRevision(resources),
-          proxies(size, DynamicAabbTree::kNull), always((size + 63) / 64) {}
+          leaves(size), always((size + 63) / 64) {}
 
     bool Matches(std::size_t size, std::uint64_t origin, std::uint64_t resources) const {
-        return proxies.size() == size && origin == originRevision && resources == resourceRevision;
+        return leaves.size() == size && origin == originRevision && resources == resourceRevision;
     }
 
-    void Add(unsigned i, const VisualBounds& bounds) {
+    void Add(unsigned i, const VisualBounds& bounds, const Presentation& presentation) {
         if (!bounds.Valid() || !std::isfinite(glm::dot(bounds.min, bounds.min)) ||
             !std::isfinite(glm::dot(bounds.max, bounds.max))) {
             Mark(always, i);
             return;
         }
-        proxies[i] = tree.CreateProxy({bounds.min, bounds.max}, i);
+        leaves[i] = {tree.CreateProxy({bounds.min, bounds.max}, i), presentation};
+    }
+
+    const Presentation* Indexed(std::size_t i) const {
+        return leaves[i].proxy == DynamicAabbTree::kNull ? nullptr : &leaves[i].presentation;
+    }
+
+    void SetEntityVisible(std::size_t i, bool visible) {
+        if (i < leaves.size()) leaves[i].presentation.entityVisible = visible;
     }
 
     // A script can move a body-free visual every tick. Remove just that
     // leaf until the next rebuild instead of invalidating the entire tree.
     void Exclude(std::size_t i) {
-        if (i >= proxies.size() || proxies[i] == DynamicAabbTree::kNull) return;
-        tree.DestroyProxy(proxies[i]);
-        proxies[i] = DynamicAabbTree::kNull;
+        if (i >= leaves.size() || leaves[i].proxy == DynamicAabbTree::kNull) return;
+        tree.DestroyProxy(leaves[i].proxy);
+        leaves[i].proxy = DynamicAabbTree::kNull;
         Mark(always, i);
     }
 
@@ -78,7 +97,11 @@ private:
     }
     std::uint64_t originRevision, resourceRevision;
     DynamicAabbTree tree;
-    std::vector<int> proxies;
+    struct Leaf {
+        int proxy = DynamicAabbTree::kNull;
+        Presentation presentation;
+    };
+    std::vector<Leaf> leaves;
     std::vector<std::uint64_t> always;
 };
 

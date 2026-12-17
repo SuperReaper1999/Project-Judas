@@ -96,15 +96,16 @@ ShadowScene RuntimeShadowScene(const RuntimeWorld& world,float alpha,JudasRender
     JudasRender::StaticVisibility::ForEach(index, statics.size(), charts.data(), charts.size(),
         samples && samples->casterStats ? *samples->casterStats : ignored, [&](std::size_t i) {
         const auto& s=statics[i];
-        const auto* def=world.RuntimeDefinition(s.id);
-        if(!def||!world.IsPublished(s.id)||!s.render.visible||!s.render.castShadows||!def->renderVisible||
-           (def->render&&!def->render->visible))return;
-        if(def->deformable||s.render.textureCamera)result.volatileContent=true;
+        if(!s.render.visible||!s.render.castShadows)return;
+        const auto* indexed=index?index->Indexed(i):nullptr;
+        const SceneObject* def=nullptr;
+        if(!indexed){
+            def=world.RuntimeDefinition(s.id);
+            if(!def||!def->renderVisible||(def->render&&!def->render->visible))return;
+            if(def->deformable||s.render.textureCamera)result.volatileContent=true;
+        }
         if(s.render.shape==SceneShape::Sprite||s.render.shape==SceneShape::Planar)return;
-        const auto object=JudasRender::SampleObject(world,s.id,alpha,
-            samples?&samples->statics[i]:nullptr,true,[&]{
-                return world.PresentedTransform(s.id,{s.position,s.rotation,s.scale},alpha);
-            },def);
+        const auto object=JudasRender::SampleStatic(world,i,alpha,samples,indexed,def);
         if(!object.visible)return;
         const bool moving=result.compactCasterKeys&&object.skin&&!object.skin->empty();
         auto& casters=moving?result.movingCasters:result.casters;

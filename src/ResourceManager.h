@@ -149,7 +149,9 @@ public:
     MeshHandle GetMesh(const AssetId& id, std::string& outError, JobPriority priority = JobPriority::Normal);
     TextureHandle GetTexture(const AssetId& id, std::string& outError, JobPriority priority = JobPriority::Normal);
     // Pure lookups: a valid handle only if Ready; never start a load.
-    MeshHandle TryGetMesh(const AssetId& id);
+    // A previous mesh is only a lookup hint. Always return the requested
+    // asset's current ready generation, even after slot reuse or eviction.
+    MeshHandle TryGetMesh(const AssetId& id, MeshHandle hint = {});
     MeshHandle TryGetCollisionMesh(const AssetId& id); // optional Renderer-owned physical preview
 
     const std::vector<MeshPrimitive>* TryGetModelParts(const AssetId&)const;
@@ -311,6 +313,9 @@ private:
     std::thread::id m_ownerThread;
     std::uintptr_t m_graphicsContext = 0;
     std::map<AssetId, Entry> m_entries;
+    // The ordered registry owns stable nodes until Shutdown. Renderer slot
+    // numbers can be recycled, so a hit must still match the asset ID.
+    std::vector<decltype(m_entries)::value_type*> m_meshLookups;
     std::vector<std::shared_ptr<LoadTask>> m_inFlight;  // tasks with a job outstanding
     mutable ResourceStats m_stats;
     std::uint64_t m_budgetBytes = 256ull * 1024ull * 1024ull;

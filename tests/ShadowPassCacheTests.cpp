@@ -51,9 +51,17 @@ void VisibilityQueries() {
         // Deliberately interleave distant clusters and cross 64-bit page boundaries.
         const glm::vec3 p(float((i * 37) % 61) - 30, float(i % 3) - 1, float((i * 23) % 41) - 20);
         if (i % 99 != 0) bounds[i] = {p - glm::vec3(.5f), p + glm::vec3(.5f)};
-        index.Add(i, bounds[i]);
+        index.Add(i, bounds[i], {{p}, i % 8, true, {}});
     }
+    const auto* sample = index.Indexed(127);
+    Check(!index.Indexed(0) && sample && sample->layer == 7 &&
+          sample->pose.position == (bounds[127].min + bounds[127].max) * .5f,
+          "only proven leaves supply the original pose and layer");
+    index.SetEntityVisible(127, false);
+    Check(!index.Indexed(127)->entityVisible && index.Indexed(128)->entityVisible,
+          "entity visibility changes on one leaf without removing either bound");
     index.Exclude(127);
+    Check(!index.Indexed(127), "moving an indexed owner retires its presentation with its bounds");
     bounds[127] = {};
     const auto matches = [&](const std::vector<Frustum>& views) {
         std::vector<std::size_t> actual, expected;
@@ -703,17 +711,54 @@ void OffscreenCaster(const std::filesystem::path& output) {
     Check(brighter > 500 && clear == frame(false, false), "only the shadow disappears, including on a cache hit candidate");
     WriteRgbPng((output / "off-camera-shadow.png").string(), 320, 240, lit);
     WriteRgbPng((output / "off-camera-clear.png").string(), 320, 240, clear);
-    Check(world.SetRenderVisible(id, true, true), "restore the off-camera building");
-    const auto reload = [&](float halfWidth) {
+    Check(world.SetRenderVisible(id, false, false) && world.SetRenderVisible(id, true, true) &&
+          frame(true, true) == clear && frame(false, false) == clear,
+          "restoring the entity gate does not reveal a hidden render component");
+    Check(world.SetRenderVisible(id, false, true) && frame(true, true) == lit,
+          "restoring the component brings back its indexed shadow");
+    world.HideRegion({id});
+    Check(frame(true, true) == clear && frame(false, false) == clear,
+          "withdrawing a published region hides an indexed caster without moving it");
+    world.PublishRegion({id});
+    Check(frame(true, true) == lit, "republishing restores the same off-camera shadow");
+    const auto otherPath = root / "Assets" / "replacement.obj";
+    WriteCube(otherPath, .25f);
+    AssetRecord replacement;
+    if (const auto* existing = host.Assets().FindByRelativePath("Assets/replacement.obj"))
+        replacement = *existing;
+    else if (!host.Assets().Track(otherPath.string(), replacement, error)) {
+        Check(false, error.c_str());
+        return;
+    }
+    const auto reload = [&](float halfWidth, bool recycleSlot) {
         WriteCube(path, halfWidth);
+        const auto hits = assets.Stats().hits;
+        const auto old = assets.TryGetMesh(AssetId(mesh.id));
+        Check(old.IsValid() && assets.Stats().hits == hits + 1,
+              "a repeated mesh lookup still records the resource hit");
         assets.Invalidate(mesh.id);
-        Check(assets.GetMesh(mesh.id, error).IsValid(), "reload geometry under the same asset ID");
+        Check(!assets.TryGetMesh(mesh.id, old).IsValid() && assets.Stats().hits == hits + 1,
+              "invalidating the asset immediately retires the ready handle");
+        if (recycleSlot) {
+            // Claim the released slot for a different ID before reloading the original.
+            const auto loaded = assets.GetMesh(replacement.id, error);
+            const auto other = assets.TryGetMesh(replacement.id, old);
+            Check(loaded.IsValid() && loaded.id == old.id && loaded.generation != old.generation &&
+                  other.id == loaded.id && other.generation == loaded.generation &&
+                  !assets.TryGetMesh(mesh.id, old).IsValid(),
+                  "a recycled renderer slot cannot return another asset through an old hint");
+        }
+        const auto loaded = assets.GetMesh(mesh.id, error);
+        const auto current = assets.TryGetMesh(mesh.id, old);
+        Check(loaded.IsValid() && current.id == loaded.id && current.generation == loaded.generation &&
+              (old.id != current.id || old.generation != current.generation),
+              "reloading the same asset ID exposes only its new mesh generation");
         return frame(true, true);
     };
-    const auto enlarged = reload(5);
+    const auto enlarged = reload(5, true);
     Check(renderer.Stats().staticCamera.visited == 2 && enlarged != lit && enlarged == frame(false, false),
           "growing geometry crosses the camera edge and invalidates cached bounds and depth");
-    Check(reload(1) == lit && renderer.Stats().staticCamera.visited == 1,
+    Check(reload(1, false) == lit && renderer.Stats().staticCamera.visited == 1,
           "shrinking the mesh restores the original shadow and camera rejection");
     auto pose = scene.Find(id)->transform;
     pose.position.x = 0;

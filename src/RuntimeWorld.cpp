@@ -1653,7 +1653,11 @@ bool RuntimeWorld::SetRenderVisible(EntityId id,bool entityScope,bool visible){
  if(entityScope)d.renderVisible=visible;else d.render->visible=visible;
  if(auto* e=FindEntity(id)){e->definition.renderVisible=d.renderVisible;
  if(d.render)e->definition.render=d.render;}
- for(auto& r:m_staticRenderables)if(r.id==id&&d.render)r.render=*d.render;
+ for(auto& r:m_staticRenderables)if(r.id==id&&d.render){
+     r.render=*d.render;
+     if(entityScope&&m_staticVisibility)
+         m_staticVisibility->SetEntityVisible(std::size_t(&r-m_staticRenderables.data()),visible);
+ }
  for(auto& r:m_dynamicVisuals)if(r.id==id&&d.render)r.render=*d.render;
  return true;
 }

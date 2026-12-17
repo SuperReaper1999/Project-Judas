@@ -361,12 +361,24 @@ TextureHandle ResourceManager::GetTexture(const AssetId& id, std::string& outErr
     return entry.state == ResourceState::Ready ? entry.texture : TextureHandle{};
 }
 
-MeshHandle ResourceManager::TryGetMesh(const AssetId& id) {
-    const auto it = m_entries.find(id);
-    if (it == m_entries.end() || it->second.state != ResourceState::Ready) return MeshHandle{};
-    it->second.lastUse = ++m_useClock;
+MeshHandle ResourceManager::TryGetMesh(const AssetId& id, MeshHandle hint) {
+    if (id.empty()) return {};
+    auto* node = hint.id < m_meshLookups.size() ? m_meshLookups[hint.id] : nullptr;
+    if (!node || node->first != id) {
+        const auto it = m_entries.find(id);
+        if (it == m_entries.end() || it->second.state != ResourceState::Ready) return {};
+        node = &*it;
+        const auto mesh = node->second.mesh;
+        if (mesh.IsValid()) {
+            if (mesh.id >= m_meshLookups.size()) m_meshLookups.resize(mesh.id + 1);
+            m_meshLookups[mesh.id] = node;
+        }
+    }
+    auto& entry = node->second;
+    if (entry.state != ResourceState::Ready) return {};
+    entry.lastUse = ++m_useClock;
     ++m_stats.hits;
-    return it->second.mesh;
+    return entry.mesh;
 }
 
 MeshHandle ResourceManager::TryGetCollisionMesh(const AssetId& id) {
@@ -377,6 +389,7 @@ MeshHandle ResourceManager::TryGetCollisionMesh(const AssetId& id) {
 }
 
 TextureHandle ResourceManager::TryGetTexture(const AssetId& id) {
+    if (id.empty()) return {};
     const auto it = m_entries.find(id);
     if (it == m_entries.end() || it->second.state != ResourceState::Ready) return TextureHandle{};
     it->second.lastUse = ++m_useClock;
@@ -748,6 +761,7 @@ void ResourceManager::Shutdown() {
     if (m_shutDown) return;
     if (m_trace) m_trace(ResourceTraceEvent{ResourceTracePoint::ManagerShutdownBegin, {}, {}});
     ReleaseAll();
+    m_meshLookups.clear();
     m_entries.clear();
     m_shutDown = true;
     if (m_trace) m_trace(ResourceTraceEvent{ResourceTracePoint::ManagerShutdownEnd, {}, {}});

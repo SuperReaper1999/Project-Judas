@@ -31,17 +31,20 @@
 
 namespace {
 VisualBounds StaticBounds(const RuntimeWorld& world, Renderer& renderer,
-                          const RuntimeWorld::StaticRenderable& object) {
+                          const RuntimeWorld::StaticRenderable& object,
+                          JudasRender::StaticVisibility::Presentation& presentation) {
     const auto& render = object.render;
     const auto* def = world.RuntimeDefinition(object.id);
     // StaticRenderable also includes followers, physical owners and other
     // varying poses. Never freeze those at a presentation sample.
     if (!def || def->parent || def->body || def->characterMotor || def->wheel ||
         def->socket || def->animation || def->ragdoll || def->deformable ||
-        def->landscape || def->planet || render.textureCamera || !render.shadowMeshAsset.empty())
+        def->landscape || def->planet || world.HasRuntimeTerrain(object.id) ||
+        render.textureCamera || !render.shadowMeshAsset.empty())
         return {};
     VisualBounds local;
     const auto pose = world.PresentedTransform(object.id, {object.position, object.rotation, object.scale}, 1);
+    presentation = {pose, world.RenderLayerOf(object.id), def->renderVisible, {}};
     auto scale = pose.scale;
     if (render.shape == SceneShape::Box) {
         local = {glm::vec3(-.5f), glm::vec3(.5f)};
@@ -50,7 +53,8 @@ VisualBounds StaticBounds(const RuntimeWorld& world, Renderer& renderer,
         local = {glm::vec3(-1), glm::vec3(1)};
         scale *= render.radius;
     } else if (render.shape == SceneShape::Mesh && world.Resources()) {
-        local = renderer.RigidMeshBounds(world.Resources()->TryGetMesh(render.meshAsset));
+        presentation.mesh = world.Resources()->TryGetMesh(render.meshAsset);
+        local = renderer.RigidMeshBounds(presentation.mesh);
     } else return {};
     return TransformBounds(local, glm::translate(glm::mat4(1), pose.position) *
                            glm::mat4_cast(pose.rotation) * glm::scale(glm::mat4(1), scale));
@@ -71,8 +75,11 @@ const JudasRender::StaticVisibility* RuntimeWorld::PresentationVisibility(Render
         if (m_assets && m_assets->HasPendingLoads()) return nullptr;
         JUDAS_PROFILE_SCOPE("Static visibility build");
         auto index = std::make_unique<JudasRender::StaticVisibility>(size, OriginRevision(), resources);
-        for (std::size_t i = 0; i < size; ++i)
-            index->Add(unsigned(i), StaticBounds(*this, renderer, m_staticRenderables[i]));
+        for (std::size_t i = 0; i < size; ++i) {
+            JudasRender::StaticVisibility::Presentation presentation;
+            const auto bounds = StaticBounds(*this, renderer, m_staticRenderables[i], presentation);
+            index->Add(unsigned(i), bounds, presentation);
+        }
         m_staticVisibility = std::move(index);
     }
     return m_staticVisibility.get();
@@ -170,7 +177,8 @@ bool EntityRenderVisible(const RuntimeWorld& world,EntityId id){
 
 void DrawMeshOrPlaceholder(Renderer& r, ResourceManager* resources, const SceneRenderComponent& render,
                            const glm::vec3& position, const glm::quat& rotation, const glm::vec3& scale, float alpha, TextureHandle generated = {}, const std::vector<glm::mat4>* skin = nullptr,
-                           ShadowMeshBindings* prepared = nullptr, MeshPreparation* preparation = nullptr) {
+                           ShadowMeshBindings* prepared = nullptr, MeshPreparation* preparation = nullptr,
+                           MeshHandle hint = {}) {
     r.SetMeshLodMultiplier(render.lodMultiplier);
     if (r.IsShadowPass() && !render.castShadows) return;
     // A rigid proxy owns its own submeshes. Visual slots, bone palettes and
@@ -207,7 +215,7 @@ void DrawMeshOrPlaceholder(Renderer& r, ResourceManager* resources, const SceneR
     };
     if (prepared && prepared->mesh.IsValid()) {
         // Visit the resource every chart and reuse only the same ready generation.
-        const MeshHandle mesh = resources->TryGetMesh(render.meshAsset);
+        const MeshHandle mesh = resources->TryGetMesh(render.meshAsset, prepared->mesh);
         if (mesh.id == prepared->mesh.id && mesh.generation == prepared->mesh.generation &&
             prepared->resourceRevision == r.ShadowResourceRevision()) {
             draw(mesh,prepared->shared?*prepared->shared:prepared->bindings,prepared->shared!=nullptr);
@@ -217,7 +225,7 @@ void DrawMeshOrPlaceholder(Renderer& r, ResourceManager* resources, const SceneR
         prepared->bindings.clear();
         prepared->shared = nullptr;
     }
-    const MeshHandle mesh = resources ? resources->TryGetMesh(render.meshAsset) : MeshHandle{};
+    const MeshHandle mesh = resources ? resources->TryGetMesh(render.meshAsset, hint) : MeshHandle{};
     std::deque<SharedMeshBindings>* group = nullptr;
     const auto revision = r.ShadowResourceRevision();
     if(prepared&&preparation&&mesh.IsValid()&&!render.materials.empty()&&
@@ -266,7 +274,8 @@ void DrawCompoundChild(Renderer& renderer,ResourceManager* resources,const Compo
 
 void DrawRenderable(Renderer& r, ResourceManager* resources, const SceneRenderComponent& render,
                     const glm::vec3& position, const glm::quat& rotation, const glm::vec3& scale, float alpha, TextureHandle generated = {},const std::vector<glm::mat4>* skin = nullptr, SceneObjectId identity = 0,
-                    ShadowMeshBindings* prepared = nullptr, MeshPreparation* preparation = nullptr) {
+                    ShadowMeshBindings* prepared = nullptr, MeshPreparation* preparation = nullptr,
+                    MeshHandle hint = {}) {
     if(!render.visible)return;
     if(render.shape!=SceneShape::Mesh)r.SetMaterialBindings(BuildRenderMaterialBindings(resources,render));
     switch (render.shape) {
@@ -296,7 +305,7 @@ void DrawRenderable(Renderer& r, ResourceManager* resources, const SceneRenderCo
             r.DrawSphereTransformed(position,rotation,scale,render.radius,render.color,alpha*render.alpha,generated);
             break;
         case SceneShape::Mesh:
-            DrawMeshOrPlaceholder(r, resources, render, position, rotation, scale, alpha, generated,skin,prepared,preparation);
+            DrawMeshOrPlaceholder(r, resources, render, position, rotation, scale, alpha, generated,skin,prepared,preparation,hint);
             break;
         case SceneShape::Compound:
         case SceneShape::ConvexHull:
@@ -356,20 +365,21 @@ static void DrawWorldGeometry(Renderer& r, const RuntimeWorld& world, float alph
     std::optional<glm::vec3> eye;
     if(options.limitDecorativeDistance&&!r.IsShadowPass()) eye=glm::vec3(glm::inverse(r.ViewMatrix())[3]);
     const auto& statics = world.StaticRenderables();
-    JudasRender::StaticVisibility::ForEach(objects ? objects->visibility : nullptr, statics.size(),
+    const auto* index = objects ? objects->visibility : nullptr;
+    JudasRender::StaticVisibility::ForEach(index, statics.size(),
                                           &r.CurrentFrustum(), 1, pass, [&](std::size_t i) {
         const auto& s = statics[i];
         if(IsDecoration(s.render)&&!KeepOptionalVisual(s.id,quality.decorativeDensity))return;
-        const auto [t, skin, layer, visible] = SampleObject(world, s.id, alpha, objects ? &objects->statics[i] : nullptr, true, [&] {
-            return world.PresentedTransform(s.id, {s.position, s.rotation, s.scale}, alpha);
-        });
+        const auto* indexed = index ? index->Indexed(i) : nullptr;
+        const auto [t, skin, layer, visible] = JudasRender::SampleStatic(world, i, alpha, objects, indexed);
         if(!visible)return;
         if(!InDecorativeRange(s.render,t.position,eye,quality.decorativeDistanceScale))return;
         r.SetRenderLayer(layer);
         ShadowMeshBindings* reuse = prepared && s.render.shape == SceneShape::Mesh && !s.render.textureCamera
                                   ? &prepared->objects[i] : nullptr;
         DrawRenderable(r, world.Resources(), s.render, t.position, t.rotation, t.scale, 1.0f,
-                       world.CameraTexture(s.render.textureCamera), skin, s.id, reuse, prepared);
+                       world.CameraTexture(s.render.textureCamera), skin, s.id, reuse, prepared,
+                       indexed ? indexed->mesh : MeshHandle{});
     });
     if (options.includeTerrain && world.HasPlanets()) {
         RendererProfileScope terrainGPU(r, r.IsShadowPass() ? nullptr : "Planet terrain");
