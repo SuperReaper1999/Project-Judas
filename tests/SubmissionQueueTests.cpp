@@ -245,6 +245,33 @@ int main() {
         Check(queue.Batches().size() == 1 && queue.Batches()[0].bindings.empty() &&
                   queue.Batches()[0].instances.size() == 2,
               "ordinary default draws with no material slots remain a compatible fast-path control");
+        queue.Clear();
+        std::vector<Draw> variants(8, empty);
+        variants[1].mesh.id += 16384; // same fast lookup slot
+        variants[2].mesh.generation++;
+        variants[3].texture.generation++;
+        variants[4].texture.id++;
+        variants[5].reversed = true;
+        variants[6].lod++;
+        variants[7].bindings = {FullBinding()};
+        for (auto& v : variants) v.Add(queue);
+        for (auto it = variants.rbegin(); it != variants.rend(); ++it) it->Add(queue);
+        const auto& batches = queue.Batches();
+        Check(batches.size() == variants.size() &&
+              std::all_of(batches.begin(), batches.end(), [](const auto& b) { return b.instances.size()==2; }) &&
+              batches[1].mesh.id == variants[1].mesh.id && batches.back().bindings.size() == 1,
+              "plain lookups preserve first occurrence, collisions, generations and exact batch state");
+        queue.Add(empty.mesh, empty.texture, empty.model, empty.tint, empty.lod, false, {}, .5f);
+        empty.Add(queue, true);
+        empty.Add(queue);
+        Check(batches.size() == variants.size()+3 && batches[variants.size()].shadowAlpha == .5f &&
+              batches.front().instances.size() == 2 && batches.back().instances.size() == 1,
+              "plain draws preserve shadow alpha and cannot regroup across an ordered barrier");
+        queue.Clear();
+        bool flushed = false;
+        for (unsigned i = 0; i < 16383; ++i) flushed |= empty.Add(queue);
+        Check(!flushed && empty.Add(queue) && batches.size() == 1 && batches[0].instances.size() == 16384,
+              "directly indexed plain batches flush at the same instance limit");
     }
     {
         JudasRender::SubmissionQueue queue;

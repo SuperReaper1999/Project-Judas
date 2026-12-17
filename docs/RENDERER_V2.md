@@ -23,6 +23,7 @@ architecture. [Lighting and shadows](LUCIFER_V2.md),
 | `GraphicsCapabilities` | Actual context/entry-point/limit negotiation and selected profile |
 | `ShaderLibrary` | Canonical sources, profile adaptation and named shader failures |
 | `SubmissionQueue` | Typed compatibility groups and ordered transparent submission |
+| `GeometryPages` | Shared immutable vertex and index ranges for small, plain meshes |
 | `StreamArena` | Context-owned bounded upload pages, completion and portable orphaning |
 | `ViewUniforms` | Explicit camera/pass uniform transport and binding recovery |
 | `ShadowPassCache` / `ShadowSystem` | Exact relevant caster keys, chart allocation, invalidation and same-frame consumption |
@@ -59,6 +60,44 @@ of the projected bounds covers less than 16,384 pixels in the current viewport.
 Unknown bounds and bounds crossing the eye keep the draw. Each colour draw
 still runs in its original order. A new viewport can change the prepass count
 even when the meshes and LOD choices stay the same.
+
+### Distant mesh submission
+
+On the modern desktop path, Judas can submit adjacent opaque singletons in
+one indexed multi-draw. The camera still tests each object and selects its
+detail separately. Each command uses the original indices, transform and tint
+in queue order. A repeated mesh retains its instanced batch. The depth prepass
+and shadow charts still choose and submit their own objects.
+
+* Small, rigid indexed meshes share an append-only GPU buffer and VAO at upload.
+  A mesh needs one complete triangle range, no embedded materials, skin or LOD
+  chain, at most 1,024 triangles and at most 64 KiB of vertices and indices.
+  Pages grow from 64 KiB to 2 MiB. Allocation falls back to private buffers if
+  opening another page would take unused space over 8 MiB. The last owner frees
+  a page. Editing vertices gives that mesh a private vertex stream and VAO.
+  Its immutable indices stay in the original page.
+* The perspective camera can group consecutive draws from the same page when
+  the projected bound is below 16,384 pixels and its nearest point is beyond
+  32 times the near clip distance. These are conservative selection heuristics.
+  A texture or generation change, winding change, material binding, fade,
+  repeated instance batch or incompatible geometry ends the run.
+* At most 256 commands use one upload of instance attributes and indexed
+  commands. Vulkan also respects the device's draw limit and requires both
+  [multiple indirect draws](https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdDrawIndexedIndirect.html)
+  and [indirect first-instance support](https://docs.vulkan.org/refpages/latest/refpages/source/VkDrawIndexedIndirectCommand.html).
+  The portable profiles and the separate experimental native Vulkan mesh
+  pass use the existing individual buffers and draws.
+
+Set `JUDAS_DISTANT_GROUPS=0` before launch to disable both geometry pages and
+multi-draw. The queue's exact-key shortcut for draws without material slots
+operates independently. Compare `Geometry page bytes` and `Geometry payload
+bytes` in the profiler to see reserved space and the live ranges it holds.
+
+Run `tools/benchmarks/prepare_distant_groups.py --out .cache/freight` via the
+[workspace guard](WORKSPACE_STORAGE.md) to create a standalone test project.
+Launch `Freight.judasproj` with its `720.txt` or `1080.txt` as
+[`JUDAS_TEST_SCRIPT`](TEST_HARNESS.md) at the matching 16:9 size. The route
+travels between stacks, rises above them, then looks across the terminal.
 
 Skin matrices and local bounds are shared for identical immutable pose inputs in
 one frame. The bounds cache is bounded to 256 owners / 4 MiB and clears at frame

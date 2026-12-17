@@ -28,6 +28,10 @@ std::uint32_t Bits(float value) {
     std::memcpy(&bits, &value, sizeof(bits));
     return bits;
 }
+auto Identity(MeshHandle mesh, TextureHandle texture, unsigned lod, bool reversed, float shadowAlpha) {
+    return decltype(BatchKey::identity){mesh.id, mesh.generation, texture.id, texture.generation,
+                                       lod, unsigned(reversed), Bits(shadowAlpha)};
+}
 struct KeyWriter {
     BindingKey key;
     std::size_t at = 0;
@@ -63,6 +67,7 @@ struct SubmissionQueue::Storage {
     using StableLookup = std::pair<decltype(BatchKey::identity),std::size_t>;
     std::vector<OpaqueBatch> batches;
     std::map<BatchKey, std::size_t> lookup;
+    std::vector<unsigned> plain; // first unbound batch per slot, one-based
     std::unordered_map<const std::vector<MaterialBinding>*, std::vector<StableLookup>> stable;
     std::optional<BatchKey> lastOrdered;
 };
@@ -73,17 +78,36 @@ bool SubmissionQueue::Add(MeshHandle mesh, TextureHandle texture, const glm::mat
                            const std::vector<MaterialBinding>& bindings, float shadowAlpha,
                            bool bindingsStable) {
     storage->lastOrdered.reset();
-    BatchKey key{{mesh.id, mesh.generation, texture.id, texture.generation, lod, unsigned(reversed), Bits(shadowAlpha)}, {}};
+    const auto identity = Identity(mesh,texture,lod,reversed,shadowAlpha);
+    // Visible, distinct meshes with no material slots often only appear
+    // once. Index their first batch directly, keeping the full key lookup
+    // for collisions and alternate bindings on the same mesh.
+    if (bindings.empty()) {
+        constexpr unsigned slots = 16384; // bound the index even for sparse handles
+        const auto slot = mesh.id % slots;
+        auto& plain = storage->plain;
+        if (slot >= plain.size()) plain.resize(slot+1);
+        if (!plain[slot]) {
+            storage->batches.push_back({mesh,texture,{},reversed,lod,{{model,tint}},shadowAlpha});
+            plain[slot] = unsigned(storage->batches.size());
+            return false;
+        }
+        auto& batch = storage->batches[plain[slot]-1];
+        if (Identity(batch.mesh,batch.texture,batch.lod,batch.reversed,batch.shadowAlpha)==identity) {
+            batch.instances.push_back({model,tint});
+            return batch.instances.size() == 16384;
+        }
+    }
+    BatchKey key{identity, {}};
     auto* known = bindingsStable ? &storage->stable[&bindings] : nullptr;
     if (known) {
-        for (const auto& [identity, index] : *known) {
-            if (identity != key.identity) continue;
+        for (const auto& [cached, index] : *known) {
+            if (cached != identity) continue;
             auto& instances = storage->batches[index].instances;
             instances.push_back({model,tint});
             return instances.size() == 16384;
         }
     }
-    const auto identity = key.identity;
     key.bindings.reserve(bindings.size());
     for (const auto& binding : bindings) key.bindings.push_back(Key(binding));
     auto [it, inserted] = storage->lookup.emplace(std::move(key), storage->batches.size());
@@ -97,6 +121,7 @@ bool SubmissionQueue::AddOrdered(MeshHandle mesh, TextureHandle texture, const g
                                 glm::vec4 tint, unsigned lod, bool reversed,
                                 const std::vector<MaterialBinding>& bindings) {
     storage->lookup.clear(); // Ordered submissions form a barrier to global regrouping.
+    storage->plain.clear();
     storage->stable.clear();
     BatchKey key{{mesh.id,mesh.generation,texture.id,texture.generation,lod,unsigned(reversed)}, {}};
     key.bindings.reserve(bindings.size());
@@ -109,5 +134,11 @@ bool SubmissionQueue::AddOrdered(MeshHandle mesh, TextureHandle texture, const g
     return instances.size()==16384;
 }
 const std::vector<OpaqueBatch>& SubmissionQueue::Batches() const { return storage->batches; }
-void SubmissionQueue::Clear() { storage->batches.clear(); storage->lookup.clear(); storage->stable.clear(); storage->lastOrdered.reset(); }
+void SubmissionQueue::Clear() {
+    storage->batches.clear();
+    storage->lookup.clear();
+    storage->plain.clear();
+    storage->stable.clear();
+    storage->lastOrdered.reset();
+}
 } // namespace JudasRender

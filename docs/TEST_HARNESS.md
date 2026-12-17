@@ -128,6 +128,15 @@ fade intervals. The corresponding `shadow` fields describe redrawn light views.
 These hashes help spot different workloads in the same replay. Slot order
 can change with asset residency, so verify triangle counts and images too.
 
+`distantGroups` counts indexed multi-draw calls in the opaque colour pass.
+`distantCommands` counts the individual draws within them and
+`distantTriangles` counts their original triangles. Each group contributes
+one call to the draw totals and all its triangles to the triangle totals.
+For a single camera, add `distantCommands - distantGroups` to `cameraDraws`
+to compare logical submissions with `JUDAS_DISTANT_GROUPS=0`. Keep the
+viewport, LOD choices, depth and shadow controls matched. See
+[distant mesh submission](RENDERER_V2.md#distant-mesh-submission).
+
 `depthDraws` and `depthTriangles` count the optional opaque instance depth
 prepass, including the `singleDepthDraws` subset. They are already included in
 the draw and triangle totals. `solidDraws` counts colour draws that used the

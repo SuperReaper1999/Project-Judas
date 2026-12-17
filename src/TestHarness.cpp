@@ -253,7 +253,8 @@ int RunTestHarness(Window& window,Renderer& renderer,InteractivePlay& play,const
                  "casterInputs=%u casterVisits=%u casterLeaves=%u casterBranchesRejected=%u "
                  "cameraLods=%u cameraReduced=%u cameraLodHash=%u cameraGrids=%u cameraGridHash=%u "
                  "shadowLods=%u shadowReduced=%u shadowLodHash=%u shadowGrids=%u shadowGridHash=%u "
-                 "depthDraws=%u depthTriangles=%u singleDepthDraws=%u solidDraws=%u\n",
+                 "depthDraws=%u depthTriangles=%u singleDepthDraws=%u solidDraws=%u "
+                 "distantGroups=%u distantCommands=%u distantTriangles=%u\n",
                  frame,previousSwap?double(now-previousSwap)*ms:0.,double(now-begin)*ms,
                  play.LastFixedStepsThisFrame(),clock.incomingClippedSeconds,clock.discardedSeconds,
                  int(clock.capReached),window.Width(),window.Height(),GraphicsGetSwapInterval(),
@@ -268,7 +269,8 @@ int RunTestHarness(Window& window,Renderer& renderer,InteractivePlay& play,const
                  stats.cameraDetail.grids,stats.cameraDetail.gridHash,
                  stats.shadowDetail.meshes,stats.shadowDetail.reduced,stats.shadowDetail.meshHash,
                  stats.shadowDetail.grids,stats.shadowDetail.gridHash,
-                 stats.depthDraws,stats.depthTriangles,stats.singleDepthDraws,stats.solidDraws);
+                 stats.depthDraws,stats.depthTriangles,stats.singleDepthDraws,stats.solidDraws,
+                 stats.distantGroups,stats.distantCommands,stats.distantTriangles);
     previousSwap=now;
    }
    const Command *expectedError = nullptr;

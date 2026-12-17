@@ -43,7 +43,7 @@ struct WeatherShelterGrid;
 // `triangles` include shadow-pass submissions (each shadow pass re-draws
 // the scene); `shadowPasses` says how many such passes ran; `debugLines`
 // counts line segments, which are not triangles.
-#define JUDAS_RENDER_STATS_VERSION 5
+#define JUDAS_RENDER_STATS_VERSION 6
 struct RenderStats {
     StaticTraversalStats staticCamera, staticShadow, staticCasters;
     unsigned int drawCalls = 0;
@@ -62,6 +62,9 @@ struct RenderStats {
         std::uint32_t meshHash=0, gridHash=0;
     } cameraDetail, shadowDetail;
     unsigned depthDraws=0, depthTriangles=0, singleDepthDraws=0, solidDraws=0;
+    // drawCalls includes one call per grouped run. Its indexed commands
+    // still draw all the original instances and triangles.
+    unsigned distantGroups=0, distantCommands=0, distantTriangles=0;
     unsigned int dynamicLights = 0;  // active view, after relevance selection
     unsigned int offscreenPasses = 0;
     unsigned int feedbackFallbacks = 0;
@@ -502,6 +505,10 @@ private:
         GLuint vao = 0;
         GLuint vbo = 0,skinVbo=0;
         GLuint ebo = 0;          // 0 if non-indexed
+        // Zero-based offsets in a shared geometry page. A zero page handle
+        // denotes ordinary, individually allocated storage.
+        unsigned geometryPage=0, firstIndex=0;
+        GLint baseVertex=0;
         GLsizei vertexCount = 0;  // used when ebo == 0 (glDrawArrays)
         GLsizei indexCount = 0;   // used when ebo != 0 (glDrawElements)
         bool alive = false;

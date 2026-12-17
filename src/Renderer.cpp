@@ -20,6 +20,7 @@
 #include <vector>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 
 #include <SDL2/SDL.h>
 
@@ -507,7 +508,10 @@ bool Renderer::Init() {
     });
     SetDirectionalCascadeCount(1);
     m_render->viewUniforms.SetCamera(m_view,m_projection);
-    return InitNativeMeshPass();
+    if (!InitNativeMeshPass()) return false;
+    m_render->geometry.Configure(m_capabilities.modernTier && m_capabilities.multiDrawIndirect &&
+                                 !m_nativeMesh && m_batchingEnabled);
+    return true;
 }
 
 Renderer::ScopedTerrainResources::ScopedTerrainResources(Renderer& owner)
@@ -576,6 +580,7 @@ void Renderer::Shutdown() {
     m_render->waterPass.Shutdown();
     m_terrainGrids.clear();m_terrainGrid=false;
     m_render->instanceArena.Shutdown();
+    m_render->geometry.Configure(false);
     m_render->viewUniforms.Shutdown();
     if (m_solidProgram) glDeleteProgram(m_solidProgram);
     m_solidProgram=0;
@@ -842,43 +847,43 @@ MeshHandle Renderer::BeginMeshUpload(const MeshData& data) {
     for(const auto& v:data.vertices)mesh.bounds.Include(v.position);
     mesh.vertexCount = static_cast<GLsizei>(data.vertices.size());
 
-    glGenVertexArrays(1, &mesh.vao);
-    glBindVertexArray(mesh.vao);
+    if (auto range = m_render->geometry.Append(data)) {
+        mesh.geometryPage = range->page;
+        mesh.vao = range->vao;
+        mesh.vbo = mesh.ebo = range->buffer;
+        mesh.firstIndex = range->firstIndex;
+        mesh.baseVertex = range->baseVertex;
+        mesh.indexCount = GLsizei(data.indices.size());
+    } else {
+        glGenVertexArrays(1, &mesh.vao);
+        glBindVertexArray(mesh.vao);
 
-    glGenBuffers(1, &mesh.vbo);
-    glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
-    glBufferData(GL_ARRAY_BUFFER,
-                 static_cast<GLsizeiptr>(data.vertices.size() * sizeof(MeshVertex)),
-                 data.vertices.data(), GL_STATIC_DRAW);
+        glGenBuffers(1, &mesh.vbo);
+        glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
+        glBufferData(GL_ARRAY_BUFFER,
+                     static_cast<GLsizeiptr>(data.vertices.size() * sizeof(MeshVertex)),
+                     data.vertices.data(), GL_STATIC_DRAW);
 
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(MeshVertex),
-                           reinterpret_cast<const void*>(offsetof(MeshVertex, position)));
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(MeshVertex),
-                           reinterpret_cast<const void*>(offsetof(MeshVertex, normal)));
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(MeshVertex),
-                           reinterpret_cast<const void*>(offsetof(MeshVertex, uv)));
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(8,2,GL_FLOAT,GL_FALSE,sizeof(MeshVertex),reinterpret_cast<void*>(offsetof(MeshVertex,uv1)));glEnableVertexAttribArray(8);
-    glVertexAttribPointer(5,4,GL_FLOAT,GL_FALSE,sizeof(MeshVertex),reinterpret_cast<void*>(offsetof(MeshVertex,tangent)));glEnableVertexAttribArray(5);
-    if(!data.skinVertices.empty()){
-        glGenBuffers(1,&mesh.skinVbo);glBindBuffer(GL_ARRAY_BUFFER,mesh.skinVbo);
-        glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(data.skinVertices.size()*sizeof(MeshSkinVertex)),data.skinVertices.data(),GL_STATIC_DRAW);
-        glVertexAttribIPointer(3,4,GL_UNSIGNED_INT,sizeof(MeshSkinVertex),reinterpret_cast<void*>(offsetof(MeshSkinVertex,joints)));glEnableVertexAttribArray(3);
-        glVertexAttribPointer(4,4,GL_FLOAT,GL_FALSE,sizeof(MeshSkinVertex),reinterpret_cast<void*>(offsetof(MeshSkinVertex,weights)));glEnableVertexAttribArray(4);
-        glVertexAttribIPointer(6,4,GL_UNSIGNED_INT,sizeof(MeshSkinVertex),reinterpret_cast<void*>(offsetof(MeshSkinVertex,joints1)));glEnableVertexAttribArray(6);
-        glVertexAttribPointer(7,4,GL_FLOAT,GL_FALSE,sizeof(MeshSkinVertex),reinterpret_cast<void*>(offsetof(MeshSkinVertex,weights1)));glEnableVertexAttribArray(7);
-    }
+        JudasRender::BindMeshAttributes();
+        if(!data.skinVertices.empty()){
+            glGenBuffers(1,&mesh.skinVbo);glBindBuffer(GL_ARRAY_BUFFER,mesh.skinVbo);
+            glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(data.skinVertices.size()*sizeof(MeshSkinVertex)),data.skinVertices.data(),GL_STATIC_DRAW);
+            glVertexAttribIPointer(3,4,GL_UNSIGNED_INT,sizeof(MeshSkinVertex),reinterpret_cast<void*>(offsetof(MeshSkinVertex,joints)));glEnableVertexAttribArray(3);
+            glVertexAttribPointer(4,4,GL_FLOAT,GL_FALSE,sizeof(MeshSkinVertex),reinterpret_cast<void*>(offsetof(MeshSkinVertex,weights)));glEnableVertexAttribArray(4);
+            glVertexAttribIPointer(6,4,GL_UNSIGNED_INT,sizeof(MeshSkinVertex),reinterpret_cast<void*>(offsetof(MeshSkinVertex,joints1)));glEnableVertexAttribArray(6);
+            glVertexAttribPointer(7,4,GL_FLOAT,GL_FALSE,sizeof(MeshSkinVertex),reinterpret_cast<void*>(offsetof(MeshSkinVertex,weights1)));glEnableVertexAttribArray(7);
+        }
 
-    if (!data.indices.empty()) {
-        auto indices=data.indices;indices.insert(indices.end(),data.lodIndices.begin(),data.lodIndices.end());
-        mesh.indexCount = static_cast<GLsizei>(indices.size());
-        glGenBuffers(1, &mesh.ebo);
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER,
-                     static_cast<GLsizeiptr>(indices.size() * sizeof(std::uint32_t)),
-                     indices.data(), GL_STATIC_DRAW);
+        if (!data.indices.empty()) {
+            auto indices=data.indices;indices.insert(indices.end(),data.lodIndices.begin(),data.lodIndices.end());
+            mesh.indexCount = static_cast<GLsizei>(indices.size());
+            glGenBuffers(1, &mesh.ebo);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                         static_cast<GLsizeiptr>(indices.size() * sizeof(std::uint32_t)),
+                         indices.data(), GL_STATIC_DRAW);
+        }
+
     }
 
     glBindVertexArray(0);
@@ -901,6 +906,28 @@ bool Renderer::UpdateMeshVertices(MeshHandle handle, const std::vector<MeshVerte
     // Indexed deformables keep immutable topology; only their vertex stream
     // changes. Existing non-indexed transient surfaces may still resize.
     if (!mesh || mesh->geometryLease || (mesh->ebo != 0 && vertices.size()!=size_t(mesh->vertexCount))) return false;
+    if (mesh->geometryPage && !mesh->mutableVertices) {
+        // Keep the immutable index slice. The first vertex edit needs its
+        // own VAO and VBO before orphaning any storage shared with siblings.
+        GLuint vao=0, vbo=0;
+        glGenVertexArrays(1, &vao);
+        glGenBuffers(1, &vbo);
+        if (!vao || !vbo) {
+            glDeleteVertexArrays(1, &vao);
+            glDeleteBuffers(1, &vbo);
+            return false;
+        }
+        GLint previousVao=0;
+        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &previousVao);
+        glBindVertexArray(vao);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        JudasRender::BindMeshAttributes();
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh->ebo);
+        glBindVertexArray(GLuint(previousVao));
+        mesh->vao=vao;
+        mesh->vbo=vbo;
+        mesh->baseVertex=0;
+    }
     glBindBuffer(GL_ARRAY_BUFFER, mesh->vbo);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(MeshVertex)),
                  vertices.empty() ? nullptr : vertices.data(), GL_DYNAMIC_DRAW);
@@ -1023,11 +1050,17 @@ void Renderer::DestroyMesh(MeshHandle handle) {
     if (!mesh) return;
     m_render->waterPass.Forget((std::uint64_t(handle.generation)<<32)|handle.id);
     const bool releaseGeometry=!mesh->geometryLease||mesh->geometryLease.use_count()==1;
-    if (releaseGeometry&&mesh->ebo) glDeleteBuffers(1, &mesh->ebo);
-    if(releaseGeometry)glDeleteBuffers(1, &mesh->vbo);
+    if (releaseGeometry) {
+        if (!mesh->geometryPage || mesh->mutableVertices) {
+            glDeleteVertexArrays(1, &mesh->vao);
+            glDeleteBuffers(1, &mesh->vbo);
+        }
+        if (mesh->geometryPage)
+            m_render->geometry.Release(mesh->geometryPage, mesh->vertexCount, mesh->indexCount);
+        else if (mesh->ebo) glDeleteBuffers(1, &mesh->ebo);
+        if (mesh->skinVbo) glDeleteBuffers(1, &mesh->skinVbo);
+    }
     for(auto material:mesh->materials)DestroyMaterial(material);
-    if(releaseGeometry&&mesh->skinVbo)glDeleteBuffers(1,&mesh->skinVbo);
-    if(releaseGeometry)glDeleteVertexArrays(1, &mesh->vao);
     const std::size_t bytes = static_cast<std::size_t>(mesh->vertexCount) * sizeof(MeshVertex) +
                               static_cast<std::size_t>(mesh->indexCount) * sizeof(std::uint32_t);
     auto generation=mesh->generation;*mesh=GpuMesh{};mesh->generation=generation;
@@ -1089,43 +1122,38 @@ bool Renderer::ReadMeshForDiagnostics(MeshHandle handle, MeshData& outData) cons
     GLint previousBuffer = 0;
     glGetIntegerv(GL_COPY_READ_BUFFER, &previousBuffer);
     MeshData data;
-    glBindBuffer(GL_COPY_READ_BUFFER, mesh.vbo);
-    GLint64 vertexBytes = 0;
-    glGetBufferParameteri64v(GL_COPY_READ_BUFFER, GL_BUFFER_SIZE, &vertexBytes);
-    if (vertexBytes < 0 || vertexBytes % sizeof(MeshVertex) != 0) {
-        glBindBuffer(GL_COPY_READ_BUFFER, static_cast<GLuint>(previousBuffer));
-        return false;
-    }
-    data.vertices.resize(static_cast<std::size_t>(vertexBytes) / sizeof(MeshVertex));
-    if (vertexBytes) {
+    // Validate the requested slice against the allocation. The next mesh
+    // can start immediately after it, and the index and vertex buffers may
+    // be the same page, or separate again after a vertex edit.
+    const auto read = [](GLuint buffer, std::size_t first, std::size_t count, bool shared, auto& dest) {
+        constexpr auto stride = sizeof(typename std::decay_t<decltype(dest)>::value_type);
+        glBindBuffer(GL_COPY_READ_BUFFER, buffer);
+        GLint64 bytes=0;
+        glGetBufferParameteri64v(GL_COPY_READ_BUFFER, GL_BUFFER_SIZE, &bytes);
+        if (bytes < 0) return false;
+        const auto capacity = std::size_t(bytes) / stride;
+        if (first > capacity || count > capacity - first) return false;
+        if (!shared && (capacity != count || bytes % stride)) return false;
+        dest.resize(count);
+        if (!count) return true;
+        const auto offset = GLintptr(first * stride);
+        const auto length = GLsizeiptr(count * stride);
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
-        const void* mapped=glMapBufferRange(GL_COPY_READ_BUFFER,0,GLsizeiptr(vertexBytes),GL_MAP_READ_BIT);
-        if(!mapped){glBindBuffer(GL_COPY_READ_BUFFER,GLuint(previousBuffer));return false;}
-        std::memcpy(data.vertices.data(),mapped,std::size_t(vertexBytes));glUnmapBuffer(GL_COPY_READ_BUFFER);
+        const void* mapped=glMapBufferRange(GL_COPY_READ_BUFFER,offset,length,GL_MAP_READ_BIT);
+        if (!mapped) return false;
+        std::memcpy(dest.data(),mapped,std::size_t(length));
+        return glUnmapBuffer(GL_COPY_READ_BUFFER) == GL_TRUE;
 #else
-        glGetBufferSubData(GL_COPY_READ_BUFFER,0,GLsizeiptr(vertexBytes),data.vertices.data());
+        glGetBufferSubData(GL_COPY_READ_BUFFER,offset,length,dest.data());
+        return true;
 #endif
-    }
-    if (mesh.ebo) {
-        glBindBuffer(GL_COPY_READ_BUFFER, mesh.ebo);
-        GLint64 indexBytes = 0;
-        glGetBufferParameteri64v(GL_COPY_READ_BUFFER, GL_BUFFER_SIZE, &indexBytes);
-        if (indexBytes < 0 || indexBytes % sizeof(std::uint32_t) != 0) {
-            glBindBuffer(GL_COPY_READ_BUFFER, static_cast<GLuint>(previousBuffer));
-            return false;
-        }
-        data.indices.resize(static_cast<std::size_t>(indexBytes) / sizeof(std::uint32_t));
-        if (indexBytes) {
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
-            const void* mapped=glMapBufferRange(GL_COPY_READ_BUFFER,0,GLsizeiptr(indexBytes),GL_MAP_READ_BIT);
-            if(!mapped){glBindBuffer(GL_COPY_READ_BUFFER,GLuint(previousBuffer));return false;}
-            std::memcpy(data.indices.data(),mapped,std::size_t(indexBytes));glUnmapBuffer(GL_COPY_READ_BUFFER);
-#else
-            glGetBufferSubData(GL_COPY_READ_BUFFER,0,GLsizeiptr(indexBytes),data.indices.data());
-#endif
-        }
-    }
+    };
+    const bool ok = read(mesh.vbo, mesh.baseVertex, mesh.vertexCount,
+                         mesh.geometryPage && !mesh.mutableVertices, data.vertices) &&
+                    (!mesh.ebo || read(mesh.ebo, mesh.firstIndex, mesh.indexCount,
+                                       mesh.geometryPage != 0, data.indices));
     glBindBuffer(GL_COPY_READ_BUFFER, static_cast<GLuint>(previousBuffer));
+    if (!ok) return false;
     data.lods=mesh.lods;data.lodPixels=mesh.lodPixels;data.primitives=mesh.primitives;if(!data.lods.empty()){data.lodIndices.assign(data.indices.begin()+data.lods[0].count,data.indices.end());data.indices.resize(data.lods[0].count);}
     outData = std::move(data);
     return true;
@@ -1293,20 +1321,40 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
             if(merged){first=merged->first;count=merged->count;}
             glBindVertexArray(gpuMesh->vao);
             const auto drawStarted=m_render->submissionTimings.Start();
-            const auto* offset=reinterpret_cast<const void*>(size_t(first)*sizeof(GLuint));
+            const auto* offset=reinterpret_cast<const void*>((size_t(first)+gpuMesh->firstIndex)*sizeof(GLuint));
+            unsigned triangles=count/3*(m_submittingBatch?m_activeInstances:1);
             if(m_submittingBatch){
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+                const auto& run=m_render->distantRun;
+                if(run.commands){
+                    glMultiDrawElementsIndirect(GL_TRIANGLES,GL_UNSIGNED_INT,
+                        reinterpret_cast<const void*>(run.offset),GLsizei(run.commands),0);
+                    triangles=run.triangles;
+                    ++m_stats.distantGroups;
+                    m_stats.distantCommands+=run.commands;
+                    m_stats.distantTriangles+=triangles;
+                }else if(gpuMesh->baseVertex)
+                    glDrawElementsInstancedBaseVertex(GL_TRIANGLES,GLsizei(count),GL_UNSIGNED_INT,
+                                                       offset,GLsizei(m_activeInstances),gpuMesh->baseVertex);
+                else
+#endif
                 if(gpuMesh->ebo)glDrawElementsInstanced(GL_TRIANGLES,GLsizei(count),GL_UNSIGNED_INT,offset,GLsizei(m_activeInstances));
                 else glDrawArraysInstanced(GL_TRIANGLES,GLint(first),GLsizei(count),GLsizei(m_activeInstances));
                 ++m_stats.instancedDraws;
                 m_stats.instances+=m_activeInstances;
             }else{
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+                if(gpuMesh->baseVertex)
+                    glDrawElementsBaseVertex(GL_TRIANGLES,GLsizei(count),GL_UNSIGNED_INT,offset,gpuMesh->baseVertex);
+                else
+#endif
                 if(gpuMesh->ebo)glDrawElements(GL_TRIANGLES,GLsizei(count),GL_UNSIGNED_INT,offset);
                 else glDrawArrays(GL_TRIANGLES,GLint(first),GLsizei(count));
             }
             m_render->submissionTimings.Draw(drawStarted,shadow);
             if(lod)m_stats.lodReducedInstances+=(m_submittingBatch?m_activeInstances:1);
             ++m_stats.drawCalls;
-            m_stats.triangles+=count/3*(m_submittingBatch?m_activeInstances:1);
+            m_stats.triangles+=triangles;
         }
         glFrontFace(GL_CCW);
     };
@@ -1491,6 +1539,8 @@ void Renderer::CaptureFrame(int width, int height, std::vector<unsigned char>& o
 }
 
 void Renderer::EndFrame() {
+    JUDAS_PROFILE_COUNTER("Geometry page bytes",double(m_render->geometry.AllocatedBytes()),ProfileCounterMode::Latest);
+    JUDAS_PROFILE_COUNTER("Geometry payload bytes",double(m_render->geometry.LiveBytes()),ProfileCounterMode::Latest);
     JUDAS_PROFILE_COUNTER("Instance arena bytes",double(m_render->instanceArena.AllocatedBytes()),ProfileCounterMode::Latest);
     JUDAS_PROFILE_COUNTER("Billboard arena bytes",double(m_render->particlePass.Stats().arenaBytes),ProfileCounterMode::Latest);
     FlushMaterialBlends();FinishGridWater();const bool background=m_environmentBackground;
@@ -1727,7 +1777,7 @@ void Renderer::DrawGridWater(MeshHandle handle,const JudasWater::SurfaceField& f
     std::string error;
     const auto key=(std::uint64_t(handle.generation)<<32)|handle.id;
     const auto before=m_render->waterPass.Draws(),underwater=m_render->waterPass.UnderwaterDraws();
-    if(!m_render->waterPass.Draw(key,revision,mesh->vao,mesh->vertexCount,field,camera,error))
+    if(!m_render->waterPass.Draw(key,revision,mesh->vao,mesh->vertexCount,field,camera,error,mesh->baseVertex))
         std::fprintf(stderr,"Grid water rendering failed: %s\n",error.c_str());
     const auto draws=m_render->waterPass.Draws()-before;
     m_stats.drawCalls+=unsigned(draws);

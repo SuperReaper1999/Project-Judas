@@ -5,6 +5,7 @@
 #include "ScreenshotWriter.h"
 #include "SkeletalAnimation.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -227,6 +228,132 @@ void CheckMeshCoverage(Renderer &r) {
           "a later opaque draw sees the updated lighting after a program switch");
     r.SetMaterialBindings({});
     r.DestroyMesh(mesh);
+}
+
+void CheckDistantGroups(Renderer &r, TextureHandle white) {
+    const auto enabled = [](const char* name) {
+        const auto* setting = std::getenv(name);
+        return !setting || std::string(setting) != "0";
+    };
+    const auto* native = std::getenv("JUDAS_VULKAN_NATIVE_MESH");
+    const bool grouped = r.Capabilities().modernTier && enabled("JUDAS_DISTANT_GROUPS") &&
+        enabled("JUDAS_RENDER_BATCHING") && (!JudasVulkan::Active() ||
+        (JudasVulkan::IndexedIndirectLimit() >= 4 && (!native || std::string(native) != "1")));
+    auto triangle = Triangle();
+    triangle.indices = {0, 1, 2};
+    auto square = triangle;
+    square.vertices[2].position.x = 1;
+    square.vertices.push_back({{-1, 1, 0}, {0, 0, 1}, {0, 1}});
+    square.indices = {0, 1, 2, 0, 2, 3};
+    square.primitives.emplace_back(0, 6);
+    std::array<MeshHandle, 4> mesh{r.CreateMesh(triangle), r.CreateMesh(square),
+                                   r.CreateMesh(triangle), r.CreateMesh(square)};
+    const glm::vec3 colours[] = {{1,0,0}, {0,1,0}, {0,0,1}, {1,1,0}};
+    const auto frame = [&](float distance, bool batch, int barrier = 0) {
+        Begin(r);
+        r.SetCameraFrame(BuildCameraFrame({0,0,distance-20}, {1,0,0,0}, 60, .1f, 100, {}, Width, Height));
+        if (batch) r.BeginMeshBatch();
+        for (int i = 0; i < 4; ++i) {
+            const float size = distance / 20;
+            glm::vec3 scale{size, size, 1};
+            if (barrier == 1 && i == 1) scale.x = -size;
+            if (barrier == 5 && i == 1) scale = {5, 5, 1};
+            MaterialBinding binding;
+            binding.overrides.baseColor = glm::vec4(.25f, .5f, .75f, 1);
+            r.DrawMeshBound(mesh[i], {(i * 4 - 6) * size, 0, -20}, {1,0,0,0}, scale,
+                barrier == 2 && i == 1 ? white : TextureHandle{}, colours[i],
+                barrier == 3 && i == 1 ? .75f : 1.f, nullptr, nullptr,
+                barrier == 4 && i == 1 ? std::vector<MaterialBinding>{binding} : std::vector<MaterialBinding>{});
+        }
+        if (batch) r.EndMeshBatch();
+        r.EndFrame();
+        return Capture(r);
+    };
+    r.SetBatchingEnabled(true);
+    const auto ordinary = frame(20, false);
+    GLuint sentinel = 0;
+    if (r.Capabilities().modernTier) {
+        glGenBuffers(1, &sentinel);
+        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, sentinel);
+    }
+    const auto distant = frame(20, true);
+    const auto stats = r.Stats();
+    if (sentinel) {
+        GLint binding = 0;
+        glGetIntegerv(GL_DRAW_INDIRECT_BUFFER_BINDING, &binding);
+        Check(GLuint(binding) == sentinel, "grouped submission restores the caller's indirect binding");
+        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
+        glDeleteBuffers(1, &sentinel);
+    }
+    Check(stats.distantGroups == unsigned(grouped) && stats.distantCommands == (grouped ? 4u : 0u) &&
+              stats.distantTriangles == (grouped ? 6u : 0u) && stats.drawCalls == (grouped ? 1u : 4u) &&
+              stats.instances == 4 && stats.triangles == 6 && distant == ordinary,
+          "distinct indexed ranges preserve every pixel, transform, tint and triangle");
+    bool expected = true;
+    for (int i = 0; i < 4; ++i)
+        expected &= Near(Pixel(distant, 226+i*62, 180), colours[i]*255.f);
+    Check(expected, "independent colour probes see all four distant objects in order");
+    const auto near = frame(2, true);
+    Check(r.Stats().distantCommands == 0 && r.Stats().drawCalls == 4 && near == frame(2, false),
+          "near props take the ordinary path even at the same projected size");
+    const char* barriers[] = {"mirrored winding", "texture handle", "fade", "material override", "large footprint"};
+    for (int barrier : {1,2,3,4,5}) {
+        const auto reference = frame(20, false, barrier);
+        const auto result = frame(20, true, barrier);
+        Check(r.Stats().distantCommands == (grouped ? 2u : 0u) && result == reference,
+              (std::string("adjacent groups stop at a different ") + barriers[barrier-1]).c_str());
+    }
+    Begin(r);
+    r.SetCameraFrame(BuildCameraFrame({0,0,20}, {1,0,0,0}, 60, .1f, 100, {}, Width, Height));
+    r.BeginMeshBatch();
+    for (int i = 0; i < 4; ++i)
+        r.DrawMesh(mesh[i], {}, {1,0,0,0}, {1,1,1}, {}, colours[i]);
+    r.EndMeshBatch();
+    r.EndFrame();
+    Check(r.Stats().distantCommands == (grouped ? 4u : 0u) && Near(Pixel(Capture(r)), {255,0,0}),
+          "the first coplanar object still wins inside an indirect run");
+    const auto original = mesh[1];
+    mesh[1] = r.CloneImmutableMesh(original);
+    r.DestroyMesh(original);
+    MeshData read;
+    Check(!r.ReadMeshForDiagnostics(original, read) && r.ReadMeshForDiagnostics(mesh[1], read) &&
+              read.indices == square.indices && read.vertices.size() == 4 &&
+              read.vertices[3].position == square.vertices[3].position && frame(20, true) == distant,
+          "an immutable clone retains exactly its own slice after its original is destroyed");
+    if (r.ShadowsEnabled()) {
+        Begin(r);
+        const auto caster = [&] {
+            r.BeginMeshBatch();
+            r.DrawMesh(mesh[1], {50,0,0}, {1,0,0,0}, {1,1,1}, {}, {1,1,1});
+            r.DrawMesh(mesh[2], {52,0,0}, {1,0,0,0}, {1,1,1}, {}, {1,1,1});
+            r.EndMeshBatch();
+        };
+        caster();
+        const bool outside = !r.Stats().drawCalls;
+        r.BeginShadowPass(0, glm::ortho(-3.f,3.f,-3.f,3.f,.1f,100.f) *
+            glm::lookAt(glm::vec3(50,0,10),glm::vec3(50,0,0),glm::vec3(0,1,0)));
+        caster();
+        GLint viewport[4];
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        float depth = 1;
+        glReadPixels(viewport[2]/2, viewport[3]/2, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &depth);
+        r.EndShadowPass();
+        r.EndFrame();
+        Check(outside && depth < .9f && r.Stats().drawCalls == 2 && r.Stats().distantGroups == 0,
+              "off-camera page slices still write independent light-view depth");
+    }
+    auto changed = triangle.vertices;
+    changed[2].position.y = -.5f;
+    const bool updated = r.UpdateMeshVertices(mesh[2], changed);
+    const auto edited = frame(20, true);
+    Check(updated && r.Stats().distantCommands == (grouped ? 2u : 0u) &&
+              edited != distant && edited == frame(20, false) &&
+              r.ReadMeshForDiagnostics(mesh[2], read) && read.indices == triangle.indices &&
+              read.vertices[2].position == changed[2].position &&
+              r.ReadMeshForDiagnostics(mesh[3], read) && read.indices == square.indices &&
+              read.vertices[2].position == square.vertices[2].position,
+          "editing vertices detaches only that stream and leaves neighbouring geometry intact");
+    for (auto handle : mesh) r.DestroyMesh(handle);
 }
 
 void CheckDepthSelection(Renderer &r) {
@@ -482,6 +609,7 @@ int main(int argc, char **argv) {
           "mixed-material control exercises actual bounded instanced submission with all 64 instances");
     WriteRgbPng((out / "mixed.png").string(), Width, Height, batched);
     CheckMeshCoverage(r);
+    CheckDistantGroups(r, texture);
     CheckDepthSelection(r);
     CheckCoplanarMaterials(r, out);
     r.SetMaterialBindings({});

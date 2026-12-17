@@ -284,7 +284,7 @@ judas_warnings(judas_graphics_caps)
 include(cmake/JudasVulkan.cmake)
 set(JUDAS_RENDERER_SOURCES
     src/Renderer.cpp src/render/ShaderLibrary.cpp
-    src/render/SubmissionQueue.cpp src/render/StreamArena.cpp
+    src/render/SubmissionQueue.cpp src/render/StreamArena.cpp src/render/GeometryPages.cpp
     src/render/ViewUniforms.cpp src/render/ParticlePass.cpp
     src/render/ComputeDevice.cpp src/render/GpuParticlePass.cpp
     src/render/ShadowPassCache.cpp src/render/RenderTargets.cpp

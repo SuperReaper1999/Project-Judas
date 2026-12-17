@@ -55,6 +55,9 @@ bool Init(SDL_Window *window, int glMajor, int glMinor, std::string &error,
 void Shutdown();
 // True between a successful Init and Shutdown.
 bool Active();
+// Zero unless indexed indirect draws may use both multiple commands and
+// a different firstInstance per command on the active device.
+std::uint32_t IndexedIndirectLimit();
 
 // Prepare a linked program with a per-instance vec4 at each input, triangle
 // lists and straight alpha blending. No render pass or vertex buffer required.
@@ -101,6 +104,7 @@ inline bool Init(SDL_Window *, int, int, std::string &error, bool = false) {
 }
 inline void Shutdown() {}
 inline bool Active() { return false; }
+inline std::uint32_t IndexedIndirectLimit() { return 0; }
 using Proc = void (*)(void);
 inline Proc ProcAddress(const char *) { return nullptr; }
 inline void Present() {}

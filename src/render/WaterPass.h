@@ -22,7 +22,7 @@ public:
         bool linear=false;
     };
     bool Draw(std::uint64_t key,std::uint64_t revision,GLuint vao,GLsizei vertices,
-              const JudasWater::SurfaceField&,const View&,std::string& error);
+              const JudasWater::SurfaceField&,const View&,std::string& error,GLint firstVertex=0);
     bool Composite(std::string& error);
     bool HasPending() const {return !pending_.empty();}
     void Forget(std::uint64_t key);

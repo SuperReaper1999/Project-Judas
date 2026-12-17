@@ -1035,6 +1035,10 @@ using namespace detail;
 bool Compiled() { return true; }
 std::uint32_t WindowFlag() { return SDL_WINDOW_VULKAN; }
 bool Active() { return g != nullptr; }
+std::uint32_t IndexedIndirectLimit() {
+    if (!g || !g->features.multiDrawIndirect || !g->features.drawIndirectFirstInstance) return 0;
+    return g->properties.limits.maxDrawIndirectCount;
+}
 std::uintptr_t ContextIdentity() { return reinterpret_cast<std::uintptr_t>(g); }
 
 namespace {
@@ -1238,6 +1242,7 @@ bool Init(SDL_Window *window, int glMajor, int glMinor, std::string &error, bool
     enable.features.samplerAnisotropy = g->features.samplerAnisotropy;
     enable.features.textureCompressionBC = g->features.textureCompressionBC;
     enable.features.multiDrawIndirect = g->features.multiDrawIndirect;
+    enable.features.drawIndirectFirstInstance = g->features.drawIndirectFirstInstance;
     enable.features.fillModeNonSolid = g->features.fillModeNonSolid;
     enable.features.depthClamp = g->features.depthClamp;
     enable.features.depthBiasClamp = g->features.depthBiasClamp;

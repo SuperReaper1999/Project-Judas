@@ -45,30 +45,72 @@ void Renderer::BeginMeshBatch(){
 }
 void Renderer::QueueMeshInstance(MeshHandle mesh,TextureHandle texture,const glm::mat4& model,glm::vec4 tint,unsigned lod,
                                  float shadowAlpha,const std::vector<MaterialBinding>& bindings,bool bindingsStable){
+ const auto started=m_render->submissionTimings.Start();
  const bool reversed=glm::determinant(glm::mat3(model))<0;
- if(m_render->orderedInstances?m_render->submission.AddOrdered(mesh,texture,model,tint,lod,reversed,bindings):
-                       m_render->submission.Add(mesh,texture,model,tint,lod,reversed,bindings,shadowAlpha,bindingsStable)){
+ const bool flush=m_render->orderedInstances?m_render->submission.AddOrdered(mesh,texture,model,tint,lod,reversed,bindings):
+                       m_render->submission.Add(mesh,texture,model,tint,lod,reversed,bindings,shadowAlpha,bindingsStable);
+ m_render->submissionTimings.Queue(started,m_shadowPassActive);
+ if(flush){
      EndMeshBatch();BeginMeshBatch();
  }
 }
 namespace {
-// This estimate only filters the extra depth draw. Keep it if the bounds
-// are unknown or cross the eye. For a visible point, |x/w| and |y/w| <= 1,
+// Keep the ordinary path if bounds are unknown or cross the eye.
+// For a visible point, |x/w| and |y/w| <= 1,
 // so variation in w can add at most extent.w to either clip-space radius
 // before division by the nearest w. This also covers orthographic cameras.
-bool SmallDepthFootprint(const VisualBounds& bounds, const glm::mat4& clip, float pixels) {
+bool SmallFootprint(const VisualBounds& bounds, const glm::mat4& clip, float pixels,
+                    float minDistance = 0.f) {
     if (!bounds.Valid()) return false;
     const auto half = (bounds.max - bounds.min) * .5f;
     const auto center = clip * glm::vec4(bounds.min + half, 1.f);
     const auto extent = glm::abs(clip[0]) * half.x + glm::abs(clip[1]) * half.y +
                         glm::abs(clip[2]) * half.z;
     const float nearest = center.w - extent.w;
-    if (!(nearest > 0.f) || !std::isfinite(nearest)) return false;
+    if (!(nearest > minDistance) || !std::isfinite(nearest)) return false;
     // Heuristic from overlapping, individually submitted meshes.
     // Use pixels so a larger target can keep a useful occluder.
     constexpr float minPixels = 128.f * 128.f;
     return (extent.x + extent.w) * (extent.y + extent.w) * pixels <
            minPixels * nearest * nearest;
+}
+
+// Consume only adjacent, already-visible colour batches. No material sort,
+// approximate depth or cached transforms. One command addresses one slice
+// and the corresponding unmodified instance, even at coplanar ties.
+template<typename Resolve>
+JudasRender::DistantRun PackDistantRun(const JudasRender::OpaqueBatch* batches, std::size_t limit,
+                                       const glm::mat4& clip, float pixels, float minDistance,
+                                       std::vector<std::byte>& upload, Resolve resolve) {
+    using namespace JudasRender;
+    const auto& first=batches[0];
+    const auto* root=resolve(first.mesh);
+    if (!root || !root->geometryPage) return {};
+    unsigned count=0;
+    for (; count<limit; ++count) {
+        const auto& batch=batches[count];
+        if (batch.instances.size()!=1 || batch.lod || !batch.bindings.empty() || batch.shadowAlpha!=1.f ||
+            batch.instances.front().tint.a!=1.f || batch.reversed!=first.reversed ||
+            batch.texture.id!=first.texture.id || batch.texture.generation!=first.texture.generation)
+            break;
+        const auto* mesh=resolve(batch.mesh);
+        if (!mesh || mesh->geometryPage!=root->geometryPage || mesh->mutableVertices ||
+            !SmallFootprint(mesh->bounds,clip*batch.instances.front().model,pixels,minDistance))
+            break;
+    }
+    if (count<2) return {};
+    const auto commandOffset=count*sizeof(MeshInstance);
+    upload.resize(commandOffset + count*sizeof(IndexedCommand));
+    unsigned triangles=0;
+    for (unsigned i=0;i<count;++i) {
+        const auto& batch=batches[i];
+        const auto* mesh=resolve(batch.mesh);
+        const IndexedCommand command{unsigned(mesh->indexCount),1,mesh->firstIndex,mesh->baseVertex,i};
+        std::memcpy(upload.data()+i*sizeof(MeshInstance),batch.instances.data(),sizeof(MeshInstance));
+        std::memcpy(upload.data()+commandOffset+i*sizeof(command),&command,sizeof(command));
+        triangles+=command.count/3;
+    }
+    return {commandOffset,count,triangles};
 }
 } // namespace
 
@@ -113,28 +155,38 @@ void Renderer::EndMeshBatch(){
      prepass=func==GL_LESS&&write&&color[0]&&color[1]&&color[2]&&color[3];
  }
  // Keep repeated batches and large singletons in the existing prepass.
- // Read the viewport once per eligible pass, never once per object.
+ // Grouping uses the same footprint bound independently. Exclude the near
+ // field even for tiny props, using the camera's own scale and projection.
+ const bool group=candidate && hasSingles && m_render->geometry.LiveBytes() &&
+     m_projection[3][3]==0.f && m_projection[2][3]==-1.f && !m_flushingBlends;
+ const float minDistance=group ? 32.f*m_projection[3][2]/(m_projection[2][2]-1.f) : 0.f;
+ const auto* filter=prepass&&hasSingles?std::getenv("JUDAS_FILTER_SINGLE_DEPTH"):nullptr;
+ const bool filterDepth=prepass&&hasSingles&&(!filter||std::strcmp(filter,"0")!=0);
  float viewportPixels=0;
  glm::mat4 clipFromWorld(1.f);
- if(prepass&&hasSingles){
-     const auto* filter=std::getenv("JUDAS_FILTER_SINGLE_DEPTH");
-     if(!filter||std::strcmp(filter,"0")!=0){
-         GLint viewport[4];
-         glGetIntegerv(GL_VIEWPORT,viewport);
-         viewportPixels=float(viewport[2])*float(viewport[3]);
-         clipFromWorld=m_projection*m_view;
-     }
+ if(filterDepth||group){
+     GLint viewport[4];
+     glGetIntegerv(GL_VIEWPORT,viewport);
+     viewportPixels=float(viewport[2])*float(viewport[3]);
+     clipFromWorld=m_projection*m_view;
  }
  m_render->instanceArena.SetWorkingSetHint(prepass?std::min<std::size_t>(
      JudasRender::StreamArena::PageBytes,workingSet*2):workingSet);
  if(!m_nativeMesh&&!m_instanceBuffer)glGenBuffers(1,&m_instanceBuffer);
  const auto submit=[&](bool depthOnly){
- for(const auto& batch:m_render->submission.Batches()){auto* mesh=GetMesh(batch.mesh);
+ const auto& batches=m_render->submission.Batches();
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+ GLint previousIndirect=0;
+ bool boundIndirect=false;
+#endif
+ for(std::size_t i=0;i<batches.size();++i){
+  const auto& batch=batches[i];
+  auto* mesh=GetMesh(batch.mesh);
   if(!mesh||(depthOnly&&!cheapMesh(*mesh)))continue;
-  if(depthOnly && viewportPixels>0 && batch.instances.size()==1 &&
-     SmallDepthFootprint(mesh->bounds,clipFromWorld*batch.instances.front().model,viewportPixels))
+  if(depthOnly && filterDepth && viewportPixels>0 && batch.instances.size()==1 &&
+     SmallFootprint(mesh->bounds,clipFromWorld*batch.instances.front().model,viewportPixels))
       continue;
-  const auto bytes=batch.instances.size()*sizeof(Instance);
+  auto bytes=batch.instances.size()*sizeof(Instance);
   if(m_nativeMesh){
       // Vulkan: the instance array is transient frame data bound by offset.
       m_nativeMesh->instances=JudasVulkan::Gfx::AllocateTransient(std::uint32_t(bytes));
@@ -144,29 +196,54 @@ void Renderer::EndMeshBatch(){
       DrawMeshBound(batch.mesh,{0,0,0},{1,0,0,0},{1,1,1},batch.texture,{1,1,1},1,nullptr,nullptr,batch.bindings);
       m_submittingBatch=false;continue;
   }
+  const void* source=batch.instances.data();
+  auto& run=m_render->distantRun;
+  if(group&&!depthOnly&&viewportPixels>0&&minDistance>0&&mesh->geometryPage&&
+     !(m_activeTarget.IsValid()&&batch.texture.IsValid()&&batch.texture.id==RenderTargetTexture(m_activeTarget).id)){
+      const auto limit=std::min<std::size_t>(m_render->geometry.DrawLimit(),batches.size()-i);
+      run=PackDistantRun(&batch,limit,clipFromWorld,viewportPixels,minDistance,
+                         m_render->distantUpload,[&](auto handle){return GetMesh(handle);});
+      if(run.commands){
+          source=m_render->distantUpload.data();
+          bytes=m_render->distantUpload.size();
+          i+=run.commands-1;
+      }
+  }
   JudasRender::StreamSlice slice;std::string error;
-  if(!m_render->instanceArena.Upload(batch.instances.data(),bytes,m_render->persistentUploads&&m_capabilities.modernTier&&m_capabilities.bufferStorage,slice,error)){
+  if(!m_render->instanceArena.Upload(source,bytes,m_render->persistentUploads&&m_capabilities.modernTier&&m_capabilities.bufferStorage,slice,error)){
       // Preserve the draw if an optional streaming facility fails. Orphaned
       // storage has the same ownership and ordering as the portable renderer.
       std::fprintf(stderr,"Instance arena fallback; persistent uploads disabled for this renderer: %s\n",error.c_str());
       m_render->persistentUploads=false;
       glBindBuffer(GL_ARRAY_BUFFER,m_instanceBuffer);
-      glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(bytes),batch.instances.data(),GL_STREAM_DRAW);
+      glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(bytes),source,GL_STREAM_DRAW);
       slice={m_instanceBuffer,0};
   }
   glBindVertexArray(mesh->vao);glBindBuffer(GL_ARRAY_BUFFER,slice.buffer);
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+  if(run.commands){
+      if(!boundIndirect)glGetIntegerv(GL_DRAW_INDIRECT_BUFFER_BINDING,&previousIndirect);
+      boundIndirect=true;
+      glBindBuffer(GL_DRAW_INDIRECT_BUFFER,slice.buffer);
+      run.offset+=slice.offset;
+  }
+#endif
   m_stats.instanceBytes=std::max(m_stats.instanceBytes,bytes);
   m_stats.uploadedBytes+=bytes;++m_stats.uploadCalls;
   for(unsigned c=0;c<4;++c){glEnableVertexAttribArray(9+c);glVertexAttribPointer(9+c,4,GL_FLOAT,GL_FALSE,sizeof(Instance),reinterpret_cast<void*>(slice.offset+sizeof(glm::vec4)*c));glVertexAttribDivisor(9+c,1);}
   glEnableVertexAttribArray(13);glVertexAttribPointer(13,4,GL_FLOAT,GL_FALSE,sizeof(Instance),reinterpret_cast<void*>(slice.offset+offsetof(Instance,tint)));glVertexAttribDivisor(13,1);
-  m_submittingBatch=true;m_activeInstances=unsigned(batch.instances.size());m_activeBatchReversed=batch.reversed;m_activeBatchLod=batch.lod;
+  m_submittingBatch=true;m_activeInstances=run.commands?run.commands:unsigned(batch.instances.size());m_activeBatchReversed=batch.reversed;m_activeBatchLod=batch.lod;
   m_activeBatchSolid=m_solidProgram && !depthOnly && !m_shadowPassActive &&
       std::all_of(batch.instances.begin(),batch.instances.end(),[](const auto& item){return item.tint.a==1.f;});
   const auto before=m_stats.drawCalls;
   DrawMeshBound(batch.mesh,{0,0,0},{1,0,0,0},{1,1,1},batch.texture,{1,1,1},batch.shadowAlpha,nullptr,nullptr,batch.bindings);
+  run={};
   if(depthOnly&&batch.instances.size()==1)m_stats.singleDepthDraws+=m_stats.drawCalls-before;
   m_submittingBatch=false;glBindVertexArray(mesh->vao);for(unsigned c=9;c<=13;++c){glDisableVertexAttribArray(c);glVertexAttribDivisor(c,0);}
  }
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+ if(boundIndirect)glBindBuffer(GL_DRAW_INDIRECT_BUFFER,GLuint(previousIndirect));
+#endif
  };
  if(prepass){
      JUDAS_PROFILE_SCOPE("Opaque depth prepass");
