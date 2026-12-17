@@ -220,10 +220,10 @@ submission alone still about 70 ms. Vulkan spent about 23 ms in that same
 submission scope. Most small opaque meshes contribute a depth and a colour
 draw.
 
-### Next experiments
+### Follow-up experiments
 
-Try distant groups before occlusion. An offline two-sided depth test at
-ten poses per view and size matched all 40 camera visit and draw counts.
+An offline two-sided depth test at ten poses per view and size matched
+all 40 camera visit and draw counts.
 At 1080p, about 89% of street building sections covering a pixel were
 fully hidden, compared with 1% from above. Of the surviving aerial sections,
 86% occupied at most 64 pixels. Grouping distant sections by texture and tint
@@ -245,6 +245,14 @@ The prepass remained unchanged at that checkpoint. The subsequent
 at 720p and 1080p. Heavy overdraw made a blanket skip expensive. The
 resulting filter keeps repeated batches and large single-instance depth
 draws. The report separates this change from the fully opaque shader.
+
+The subsequent [distant mesh comparison](DISTANT_GROUPS_23.md) tested
+shared geometry and grouped colour draws without merging objects or
+changing detail selection. Across 12,000 Greatfield aerial frames the
+GTX 970 missed 16.67 ms on 22 frames with grouping enabled and all
+12,000 with grouping disabled. The separate Freight camera route also
+improved at both sizes. Carnage and Millbrook retained their existing
+draws on the routes tested. Occlusion remains a separate experiment.
 
 ### Startup and gameplay checks
 

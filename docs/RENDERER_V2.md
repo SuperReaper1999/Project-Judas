@@ -98,6 +98,9 @@ Run `tools/benchmarks/prepare_distant_groups.py --out .cache/freight` via the
 Launch `Freight.judasproj` with its `720.txt` or `1080.txt` as
 [`JUDAS_TEST_SCRIPT`](TEST_HARNESS.md) at the matching 16:9 size. The route
 travels between stacks, rises above them, then looks across the terminal.
+See [the desktop measurements](DISTANT_GROUPS_23.md) for the two
+resolutions, nearby-object and shadow checks, memory use and cases
+where the renderer kept individual draws.
 
 Skin matrices and local bounds are shared for identical immutable pose inputs in
 one frame. The bounds cache is bounded to 256 owners / 4 MiB and clears at frame
