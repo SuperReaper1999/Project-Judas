@@ -151,6 +151,20 @@ wait "$server_pid"
 build/judas_server path/to/game.judasproj 27999 0 --restore yard --checkpoint yard
 ```
 
+With `--checkpoint SLOT`, the host automatically saves every **300 seconds**
+of monotonic elapsed time and on connected peer departures, including drops
+once detected by the transport. Set `--autosave-seconds N` to a whole number
+of seconds. Zero disables only the timer. Without a destination there are no
+automatic writes and an explicit interval is rejected. SIGUSR1 remains available.
+For example, `--checkpoint yard --autosave-seconds 60` saves every minute.
+
+Keep durable player data keyed by game identity in the same snapshot as the
+shared world. Retain it when peers leave, including through the next fixed
+update. The disconnect trigger saves the whole host state, not a player file.
+Overlapping requests share a capture, with one more capture queued if the
+current write already started. The commit log identifies each trigger.
+A crash before acknowledgement can lose the latest changes.
+
 The destination flag alone does not load a slot. The server captures after a
 completed fixed step. Repeated pending signals can coalesce. A worker writes
 immutable data through the regular save storage, synchronizes the file,

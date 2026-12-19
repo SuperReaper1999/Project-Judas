@@ -29,6 +29,7 @@ public:
  void BeforeFixed(float);
  void AfterFixed(float);
  bool Active()const;
+ uint64_t HostDisconnectCount()const;
  bool Client()const;
  const std::string& Mode()const;
  const std::string& Status()const;

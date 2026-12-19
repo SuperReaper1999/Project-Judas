@@ -53,7 +53,7 @@ def check(server, root):
     env = dict(os.environ, HOME=str(root), XDG_DATA_HOME=str(root / 'data'),
                XDG_CONFIG_HOME=str(root / 'config'), XDG_CACHE_HOME=str(root / 'cache'))
 
-    def run(label, *flags, writes=0, fail=False, launch_port=port):
+    def run(label, *flags, writes=0, timer=False, fail=False, launch_port=port):
         log = root / (label + '.log')
         args = ['stdbuf', '-oL', '-eL', server, game / 'connected_workshop.judasproj', str(launch_port), '0', *flags]
         with log.open('w') as out, subprocess.Popen(
@@ -74,7 +74,8 @@ def check(server, root):
                     raise AssertionError(log.read_text())
                 wait()
                 for i in range(writes):
-                    child.send_signal(signal.SIGUSR1)
+                    if not timer:
+                        child.send_signal(signal.SIGUSR1)
                     wait(i+1)
                 if writes and fail:
                     assert child.poll() is None and 'checkpoint refused' in log.read_text(), log.read_text()
@@ -89,6 +90,11 @@ def check(server, root):
     save = ('--checkpoint', 'yard')
     load = ('--restore', 'yard')
     assert 'probe fresh' not in run('missing', *load, fail=True)
+    timed = run('timer', '--checkpoint', 'timed', '--autosave-seconds', '1', writes=2, timer=True)
+    assert timed.count('timer=1 disconnect=0 manual=0') >= 2, timed
+    assert 'probe restored' in run('timed-restart', '--restore', 'timed')
+    assert 'requires --checkpoint' in run('no-slot', '--autosave-seconds', '1', fail=True)
+    assert 'nonnegative' in run('negative', *save, '--autosave-seconds', '-1', fail=True)
     run('initial', *save, writes=2)
     slot, = root.rglob('DedicatedSlots/yard.save')
     result = run('callback', *load, fail=True, launch_port=1)

@@ -630,6 +630,7 @@ int main(int argc, char** argv) {
               glm::distance(client.world.Settings().worldOrigin + glm::dvec3(afterOrigin.position), absoluteBeforeOrigin) < .001,
               "buffered presentation preserves absolute placement through origin publication");
         const auto oldPeer = remote.PeerId();
+        const auto departures = server.HostDisconnectCount();
         remote.Close();
         EntityPhysicalState restoredOffline;
         Check(client.world.GetEntityState(2, restoredOffline) &&
@@ -642,6 +643,7 @@ int main(int argc, char** argv) {
               return true;
               }),
               "server observes actual client disconnect");
+        Check(server.HostDisconnectCount() == departures + 1, "host observes exactly one checkpoint trigger for a departed peer");
         Check(server.Input(oldPeer).empty(), "disconnect neutralizes held remote controls");
         Check(remote.Join(options, error), "same client process can reconnect deliberately");
         Check(driver.Until([&] { return remote.Status() == "connected"; }), "reconnect completes a fresh handshake");

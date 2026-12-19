@@ -95,6 +95,7 @@ bool Counter(const Json& j,const char* key,uint64_t& n){auto it=j.find(key);if(i
 struct NetworkSession::Impl {
  RuntimeWorld& world;NetworkTransport transport;Options options;Launch launch;
  std::string mode="offline",status="offline",error,peerId,content,session,reconnect;
+ uint64_t disconnects=0;
  uint64_t generation=1,nextEntity=1,nextPeer=1,tick=0,inputSequence=0;double now=0,lastPump=-1,lastSnapshot=-1,lastInputSend=-1,lastReceive=0,lastHeartbeat=-1,clientHandshake=-1,simulation=0;
  bool starting=false;
  struct Identity{std::string value,error;};std::shared_ptr<Identity> identity;JobHandle identityJob;
@@ -122,7 +123,7 @@ struct NetworkSession::Impl {
  void RemovePlayer(Remote& r){if(!r.peer.player)return;if(world.UIIfLoaded())world.UI().RemovePlayer(r.peer.player);if(auto* ps=world.PlayersIfLoaded())ps->Remove(r.peer.player);}
  bool Send(uint32_t socket,const Json& j,bool replaceable=false){std::string e;if(!transport.Send(socket,j.dump(),replaceable,e)){++rejected;error=e;return false;}return true;}
  void Reject(uint32_t socket,const std::string& why){++rejected;error=why;rejectedSockets.insert(socket);pending.erase(socket);
-  if(mode=="client"){status="disconnected";outgoing.clear();}else if(auto it=sockets.find(socket);it!=sockets.end()){auto& r=peers.at(it->second);r.peer.connected=false;r.absent=now;Neutral(r);sockets.erase(it);lastSnapshot=-1;}
+  if(mode=="client"){status="disconnected";outgoing.clear();}else if(auto it=sockets.find(socket);it!=sockets.end()){auto& r=peers.at(it->second);++disconnects;r.peer.connected=false;r.absent=now;Neutral(r);sockets.erase(it);lastSnapshot=-1;}
   transport.Disconnect(socket,why);
  }
  bool InputValue(const Json& j,std::map<std::string,float>& out){if(!j.is_object()||j.size()>32)return false;for(auto it=j.begin();it!=j.end();++it){if(std::find(options.controls.begin(),options.controls.end(),it.key())==options.controls.end()||!it.value().is_number())return false;double v=it.value().get<double>();auto* entry=world.SceneControl()->ProjectConfig().Settings().input.Find(it.key());if(!std::isfinite(v)||v< -1||v>1||!entry||entry->vector||(!entry->axis&&v!=0&&v!=1))return false;out[it.key()]=float(v);}return true;}
@@ -245,7 +246,7 @@ void NetworkSession::Pump(double now){
  p->transport.Poll(now);
  for(auto& ev:p->transport.Events()){
   if(ev.type==NetworkTransport::Event::Connected){if(p->mode=="host")p->pending[ev.peer]=now;else{p->clientHandshake=now;p->Send(1,{{"t","hello"},{"version",1},{"content",p->content},{"name",p->options.name},{"token",p->reconnect}});}}
-  else if(ev.type==NetworkTransport::Event::Disconnected||ev.type==NetworkTransport::Event::Error){if(p->mode=="client"){p->status="disconnected";p->error=ev.data;p->outgoing.clear();}else if(auto i=p->sockets.find(ev.peer);i!=p->sockets.end()){auto& r=p->peers.at(i->second);r.peer.connected=false;r.absent=now;p->Neutral(r);p->sockets.erase(i);p->lastSnapshot=-1;}p->pending.erase(ev.peer);}
+  else if(ev.type==NetworkTransport::Event::Disconnected||ev.type==NetworkTransport::Event::Error){if(p->mode=="client"){p->status="disconnected";p->error=ev.data;p->outgoing.clear();}else if(auto i=p->sockets.find(ev.peer);i!=p->sockets.end()){auto& r=p->peers.at(i->second);++p->disconnects;r.peer.connected=false;r.absent=now;p->Neutral(r);p->sockets.erase(i);p->lastSnapshot=-1;}p->pending.erase(ev.peer);}
   else if(ev.type==NetworkTransport::Event::Message){if(p->rejectedSockets.count(ev.peer))continue;try{auto j=Json::parse(ev.data,[](int depth,Json::parse_event_t,const Json&){if(depth>16)throw std::runtime_error("message nesting exceeds16");return true;});if(!j.is_object()||!j.contains("t")||!j["t"].is_string())throw std::runtime_error("message object/type required");if(p->mode=="host")p->HostMessage(ev.peer,j);else p->ClientMessage(j);}catch(const std::exception& ex){p->Reject(ev.peer,std::string("Invalid network message: ")+ex.what());}}
  }
  if(p->mode=="host")for(auto& pair:p->peers)if(!pair.second.peer.connected||now-pair.second.lastInput>.25)p->Neutral(pair.second);
@@ -256,6 +257,7 @@ void NetworkSession::Pump(double now){
 }
 void NetworkSession::BeforeFixed(float){/* Pump publishes levels/edges before the normal fixed-input snapshot. */}
 void NetworkSession::AfterFixed(float dt){if(p->mode!="host"||p->status!="listening")return;p->simulation+=dt;++p->tick;for(auto it=p->entries.begin();it!=p->entries.end();)if(!p->world.RuntimeDefinition(it->second.entity))it=p->entries.erase(it);else ++it;if(p->lastSnapshot<0||p->simulation-p->lastSnapshot>=1./p->options.snapshotHz)p->Snapshot();}
+uint64_t NetworkSession::HostDisconnectCount()const{return p->disconnects;}
 bool NetworkSession::Active()const{return p->mode!="offline";}
 bool NetworkSession::Client()const{return p->mode=="client";}
 const std::string& NetworkSession::Mode()const{return p->mode;}

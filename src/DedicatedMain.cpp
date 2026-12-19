@@ -61,6 +61,7 @@ double ParseDuration(const char* text) {
 
 struct Slots {
     std::string checkpoint, restore;
+    unsigned interval = 300;
 };
 
 int RunDedicated(const std::string& projectPath, unsigned port, double duration, const Slots& slots) {
@@ -152,15 +153,27 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
     if (!slots.checkpoint.empty()) std::signal(SIGUSR1, RequestCheckpoint);
 #endif
     uint64_t pending = 0;
+    enum Trigger : unsigned { Manual = 1, Timer = 2, Disconnect = 4 };
+    unsigned queued = 0, writing = 0;
+    uint64_t disconnects = 0;
+    double nextSave = slots.interval;
     auto checkpoint = [&] {
         try {
-            if (!pending && checkpointRequested) {
+            if (checkpointRequested) {
                 checkpointRequested = 0;
+                queued |= Manual;
+            }
+            // An in-flight image may predate the departure. Keep one trailing
+            // capture for all events arriving while the worker is busy.
+            if (!pending && queued) {
+                writing = queued;
+                queued = 0;
                 pending = request("save", slots.checkpoint);
             }
             if (pending && advance(pending)) {
-                std::printf("Dedicated checkpoint committed slot=%s bytes=%zu\n",
-                            slots.checkpoint.c_str(), service->Status(pending)->bytes);
+                std::printf("Dedicated checkpoint committed slot=%s bytes=%zu timer=%d disconnect=%d manual=%d\n",
+                            slots.checkpoint.c_str(), service->Status(pending)->bytes,
+                            int(bool(writing & Timer)), int(bool(writing & Disconnect)), int(bool(writing & Manual)));
                 std::fflush(stdout);
                 pending = 0;
             }
@@ -208,7 +221,18 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
         }
         // Owner-thread boundary after completed fixed updates. Only immutable
         // chunks cross to the storage worker. No socket state is serialized.
-        if (stepsThisFrame) checkpoint();
+        if (!slots.checkpoint.empty()) {
+            if (auto* net = world.NetworkIfLoaded()) {
+                const auto count = net->HostDisconnectCount();
+                if (count != disconnects) queued |= Disconnect;
+                disconnects = count;
+            }
+            if (slots.interval && elapsed >= nextSave) {
+                queued |= Timer;
+                nextSave = elapsed + slots.interval;
+            }
+            if (stepsThisFrame) checkpoint();
+        }
         const bool capped = stepsThisFrame == SimulationTiming::kMaxPhysicsStepsPerFrame;
         const auto discarded = capped ? accumulator : 0;
         PerformanceProfiler::Get().FixedState(accumulator, capped, discarded, false);
@@ -220,7 +244,7 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
         // busy synthetic-time server or accumulate an unbounded catch-up queue.
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    while (pending || checkpointRequested) {
+    while (pending || queued || checkpointRequested) {
         resources.Pump();
         checkpoint();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -238,7 +262,7 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
 int main(int argc, char** argv) {
     if (HandleBuildIdentityArguments(argc, argv, "server")) return 0;
     if (argc < 2) {
-        std::fprintf(stderr, "Usage: judas_server project.judasproj [port=27999] [seconds=0] [--checkpoint SLOT] [--restore SLOT]\n");
+        std::fprintf(stderr, "Usage: judas_server project.judasproj [port=27999] [seconds=0] [--checkpoint SLOT] [--autosave-seconds N] [--restore SLOT]\n");
         return 1;
     }
     try {
@@ -247,8 +271,18 @@ int main(int argc, char** argv) {
         unsigned port = positional() ? ParsePort(argv[i++]) : 27999;
         double duration = positional() ? ParseDuration(argv[i++]) : 0;
         Slots slots;
+        bool configured = false;
         while (i < argc) {
             std::string option = argv[i++];
+            if (option == "--autosave-seconds" && !configured && i < argc) {
+                configured = true;
+                const std::string value(argv[i++]);
+                const auto end = value.data() + value.size();
+                const auto parsed = std::from_chars(value.data(), end, slots.interval);
+                if (parsed.ec != std::errc{} || parsed.ptr != end)
+                    throw std::invalid_argument("autosave interval must be whole nonnegative seconds");
+                continue;
+            }
             if (i == argc || !SaveStorage::ValidSlot(argv[i]))
                 throw std::invalid_argument("missing or invalid dedicated slot");
             if (option == "--restore" && slots.restore.empty()) slots.restore = argv[i++];
@@ -257,6 +291,8 @@ int main(int argc, char** argv) {
 #endif
             else throw std::invalid_argument("unknown or repeated dedicated option: " + option);
         }
+        if (configured && slots.checkpoint.empty())
+            throw std::invalid_argument("--autosave-seconds requires --checkpoint SLOT");
         return RunDedicated(argv[1], port, duration, slots);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "Judas dedicated: %s\n", error.what());
