@@ -140,6 +140,8 @@ public:
     std::shared_ptr<const AudioEnvironmentSettings> GetAudioEnvironment(const AssetId&,std::string& error);
     std::string GetStreamAudioPath(const AssetId&,std::string& error)const;
     AudioSystem* GetAudioSystem() const { return m_audio; }
+    // A mapped rig needs a CPU skeleton even on a renderer-free host.
+    ResourceState RequestRig(const AssetId& id, JobPriority priority);
     ResourceState RequestMesh(const AssetId& id, JobPriority priority = JobPriority::Normal);
     ResourceState RequestTexture(const AssetId& id, JobPriority priority = JobPriority::Normal);
 
@@ -291,7 +293,7 @@ private:
         bool restoreGraphics = false;
     };
 
-    Entry& Begin(const AssetId& id, AssetType expected, JobPriority priority);
+    Entry& Begin(const AssetId& id, AssetType expected, JobPriority priority, bool rig = false);
     bool Resolve(const AssetId& id, AssetType expected, Entry& entry, std::string& outPath);
     static void RunLoadTask(LoadTask& task, const JobContext* context);
     static void TraceTask(const LoadTask& task, ResourceTracePoint point, std::size_t bytes = 0);

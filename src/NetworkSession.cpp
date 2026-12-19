@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <deque>
 #include <cmath>
+#include <cstring>
 #include <random>
 #include <sstream>
 using Json=nlohmann::json;
@@ -17,14 +18,17 @@ const char* RepresentationIssue(const SceneObject* d) {
     if (!d) return "entity is absent or destroyed";
     // One support inventory serves both host admission and client validation.
     // These remain explicit boundaries, never instructions to discard a component.
+    const bool rig = d->animation && d->animation->enabled && d->ragdoll &&
+        d->ragdoll->enabled && !d->ragdoll->playOnStart && !d->ragdoll->physicalAnimation &&
+        !d->body && !d->characterMotor;
     const std::pair<bool, const char*> restrictions[] = {
         {d->id >= kRuntimeEntityIdBase, "runtime-spawned identity has no replication contract"},
         {bool(d->parent), "parented entities require an authored root for replication"},
         {bool(d->wheel), "wheel state is not replicated"},
         {bool(d->powertrain), "powertrain state is not replicated"},
-        {bool(d->ragdoll), "ragdoll articulation is not replicated"},
+        {bool(d->ragdoll) && !rig, "ragdoll articulation is not replicated"},
         {bool(d->deformable), "deformable state is not replicated"},
-        {bool(d->animation), "animation state is not replicated"},
+        {bool(d->animation) && !rig, "animation state is not replicated"},
         {bool(d->joint), "joint state is not replicated"},
         {bool(d->socket), "socket attachment state is not replicated"},
         {bool(d->planet), "planet state is not replicated"},
@@ -33,6 +37,53 @@ const char* RepresentationIssue(const SceneObject* d) {
     for (const auto& restriction : restrictions)
         if (restriction.first) return restriction.second;
     return nullptr;
+}
+// Full local pose, including unmapped joints, so a new observer needs no
+// playback history. Fixed-width big-endian hex float bits in the JSON frame.
+constexpr char ReplicaPose[] = "networkRagdoll";
+std::string PackPose(const SkeletalPose& pose) {
+    std::string bytes;
+    bytes.reserve(80 * pose.local.size());
+    auto write = [&](float value) {
+        uint32_t bits;
+        static_assert(sizeof bits == sizeof value);
+        std::memcpy(&bits, &value, sizeof bits);
+        for (int shift=28; shift>=0; shift-=4)
+            bytes += "0123456789abcdef"[(bits >> shift) & 15];
+    };
+    for (const auto& joint : pose.local) {
+        for (int i=0;i<3;++i) write(joint.translation[i]);
+        for (int i=0;i<4;++i) write(joint.rotation[i]);
+        for (int i=0;i<3;++i) write(joint.scale[i]);
+    }
+    return bytes;
+}
+bool ReadPose(const Json& data, const Skeleton& skeleton, PoseContribution& result) {
+    if (!data.is_string()) return false;
+    const auto& bytes = data.get_ref<const std::string&>();
+    if (bytes.size()!=80*skeleton.rest.local.size() ||
+        bytes.find_first_not_of("0123456789abcdef")!=std::string::npos) return false;
+    size_t index=0;
+    auto read = [&]() {
+        uint32_t bits=0;
+        for (int i=0;i<8;++i) {
+            char c=bytes[index++];
+            bits=bits*16 + (c<='9'?c-'0':c-'a'+10);
+        }
+        float value;
+        std::memcpy(&value,&bits,sizeof value);
+        return value;
+    };
+    result.order=1000;
+    result.pose=skeleton.rest;
+    for (auto& joint : result.pose.local) {
+        for (int i=0;i<3;++i) joint.translation[i]=read();
+        for (int i=0;i<4;++i) joint.rotation[i]=read();
+        for (int i=0;i<3;++i) joint.scale[i]=read();
+        if (std::abs(glm::dot(joint.rotation,joint.rotation)-1)>.01f) return false;
+    }
+    std::string error;
+    return ValidPose(skeleton,result.pose,error);
 }
 bool Supported(const SceneObject* d) { return RepresentationIssue(d) == nullptr; }
 bool Data(const std::string& s){std::string error;return s.size()<=1024&&ScriptSystem::ValidateJson(s,error,false);}
@@ -52,7 +103,7 @@ struct NetworkSession::Impl {
  std::map<std::string,Remote> peers;std::map<uint32_t,std::string> sockets;std::map<uint32_t,double> pending;
  std::map<std::string,Entry> entries;std::map<std::string,float> outgoing;
  struct Sample{SceneTransform pose;glm::dvec3 absolute{0};double received=0;};
- struct Replica{EntityPhysicalState original;glm::dvec3 capturedOrigin{0};bool visible=true;std::deque<Sample> samples;bool initialized=false,relevant=false;};std::map<EntityId,Replica> replicas;
+ struct Replica{EntityPhysicalState original;glm::dvec3 capturedOrigin{0};bool visible=true;std::deque<Sample> samples;bool initialized=false,relevant=false,articulated=false;};std::map<EntityId,Replica> replicas;
  uint64_t snapshots=0,rejected=0;std::set<EntityId> published;
  explicit Impl(RuntimeWorld& w):world(w){}
  void Gate(bool value){if(auto c=world.SceneControl())c->networkActive=value;}
@@ -105,6 +156,7 @@ struct NetworkSession::Impl {
   if(remoteTick<=tick&&snapshots)return;
   // Validate the entire publication before mutating any world state.
   std::map<std::string,Entry> next;std::map<EntityId,EntityPhysicalState> poses;size_t newReplicas=0;
+  std::map<EntityId,PoseContribution> articulations;
   for(auto& row:j["entries"]){Entry e;std::string entity;glm::dvec3 position,velocity,angular;
    if(!Text(row,"id",e.id,160)||!Text(row,"entity",entity,20)||!Text(row,"owner",e.owner,20)||!row.contains("state")||!Data(row["state"].dump())||entity.empty()||entity.find_first_not_of("0123456789")!=std::string::npos){Reject(1,"Invalid replicated entry");return;}
    try{e.entity=std::stoull(entity);}catch(...){Reject(1,"Invalid entity key");return;}
@@ -113,20 +165,54 @@ struct NetworkSession::Impl {
    if(!replicas.count(e.entity)&&replicas.size()+ ++newReplicas>64){Reject(1,"Session replica capacity reached");return;}
    if(next.count(e.id)||poses.count(e.entity)){Reject(1,"Duplicate replicated identity");return;}
    EntityPhysicalState pose;pose.position=glm::vec3(position-world.Settings().worldOrigin);pose.rotation=glm::normalize(q);pose.linearVelocity=glm::vec3(velocity);pose.angularVelocity=glm::vec3(angular);
+   if(row.contains("rig")){
+    auto* a=world.RuntimeAnimation(e.entity);
+    if(!world.RuntimeDefinition(e.entity)->ragdoll || !a){Reject(1,"Unexpected rig");return;}
+    if(!a->asset)return; // Wait for the next complete snapshot after asset publication.
+    if((a->external.size()>=16&&!a->external.count(ReplicaPose)) ||
+       !ReadPose(row["rig"],a->asset->skeleton,articulations[e.entity])){
+     Reject(1,"Invalid replicated rig pose");return;
+    }
+   }
    e.state=row["state"].dump();poses[e.entity]=pose;next[e.id]=std::move(e);
   }
   std::map<std::string,Remote> nextPeers;for(auto& row:j["peers"]){Remote r;if(!Text(row,"id",r.peer.id,20)||!Text(row,"name",r.peer.name,64)||!row.contains("connected")||!row["connected"].is_boolean()){Reject(1,"Invalid peer roster");return;}r.peer.connected=row["connected"].get<bool>();if(nextPeers.count(r.peer.id)){Reject(1,"Duplicate peer");return;}nextPeers[r.peer.id]=std::move(r);}
   for(auto& pair:replicas)pair.second.relevant=false;
-  for(auto& pair:poses){auto& r=replicas[pair.first];if(!r.initialized){world.GetEntityState(pair.first,r.original);r.capturedOrigin=world.Settings().worldOrigin;r.visible=world.RenderVisible(pair.first);r.initialized=true;}
+  for(auto& pair:poses){auto& r=replicas[pair.first];if(!r.initialized){world.GetEntityState(pair.first,r.original);r.capturedOrigin=world.Settings().worldOrigin;r.visible=world.RuntimeDefinition(pair.first)->renderVisible;r.initialized=true;}
+   if(!r.articulated && world.RagdollActive(pair.first)){
+    std::string issue;
+    world.LeaveRagdoll(pair.first,0,issue);
+   }
+   auto rig=articulations.find(pair.first);
+   if(rig!=articulations.end()){
+    std::string issue;
+    if(!world.SetPoseContribution(pair.first,ReplicaPose,rig->second,issue)){Reject(1,issue);return;}
+    r.samples.clear(); // Present the root and joints from the same tick.
+    r.articulated=true;
+   }else if(r.articulated){
+    world.RemovePoseContribution(pair.first,ReplicaPose);
+    r.articulated=false;
+    r.samples.clear();
+   }
    Sample sample;sample.pose=world.RuntimeDefinition(pair.first)->transform;sample.absolute=world.Settings().worldOrigin+glm::dvec3(pair.second.position);sample.pose.position=pair.second.position;sample.pose.rotation=pair.second.rotation;sample.received=now;r.samples.push_back(sample);while(r.samples.size()>16)r.samples.pop_front();r.relevant=true;world.SetEntityState(pair.first,pair.second);world.SetRenderVisible(pair.first,true,r.visible);
   }
-  for(auto& pair:replicas)if(!pair.second.relevant)world.SetRenderVisible(pair.first,true,false);
+  for(auto& pair:replicas)if(!pair.second.relevant){
+   if(pair.second.articulated)world.RemovePoseContribution(pair.first,ReplicaPose);
+   pair.second.articulated=false;
+   world.SetRenderVisible(pair.first,true,false);
+  }
   entries=std::move(next);peers=std::move(nextPeers);tick=remoteTick;lastReceive=now;++snapshots;
  }
  void Snapshot(){
+  std::map<EntityId,std::string> packedRigs;
   Json roster=Json::array();roster.push_back({{"id","host"},{"name",options.name},{"connected",true}});for(auto& pair:peers)roster.push_back({{"id",pair.first},{"name",pair.second.peer.name},{"connected",pair.second.peer.connected}});
   for(auto& remote:peers){auto& peer=remote.second;if(!peer.peer.connected)continue;Json list=Json::array();for(auto& pair:entries){auto& e=pair.second;EntityPhysicalState pose;if(!world.RuntimeDefinition(e.entity)||!world.GetEntityState(e.entity,pose))continue;auto absolute=world.Settings().worldOrigin+glm::dvec3(pose.position);if(glm::length(absolute-peer.interest)>peer.radius)continue;
     list.push_back({{"id",e.id},{"entity",std::to_string(e.entity)},{"owner",e.owner},{"state",Json::parse(e.state)},{"p",V(absolute)},{"q",{pose.rotation.x,pose.rotation.y,pose.rotation.z,pose.rotation.w}},{"v",V(pose.linearVelocity)},{"w",V(pose.angularVelocity)}});
+    if(world.RuntimeDefinition(e.entity)->ragdoll && world.RagdollActive(e.entity)){
+     auto [packed,first]=packedRigs.try_emplace(e.entity);
+     if(first)packed->second=PackPose(world.RuntimeAnimation(e.entity)->finalPose);
+     list.back()["rig"]=packed->second;
+    }
    }
    const Json message={{"t","snapshot"},{"tick",tick},{"entries",list},{"peers",roster}};if(message.dump().size()>65536){error="Snapshot exceeds 64 KiB; reduce replicated state/entities";++rejected;continue;}Send(peer.socket,message,true);
   }++snapshots;lastSnapshot=simulation;
@@ -139,7 +225,7 @@ bool NetworkSession::Join(const Options& o,std::string& e){if(Active()&&p->statu
 void NetworkSession::Close(){
  if(p->identityJob.IsValid()){auto* r=p->world.Resources();if(r&&r->Jobs()){r->Jobs()->Cancel(p->identityJob);r->Jobs()->Forget(p->identityJob);}p->identityJob={};}p->identity.reset();
  p->transport.Stop();for(auto& pair:p->peers)p->RemovePlayer(pair.second);p->peers.clear();p->sockets.clear();p->pending.clear();
- for(auto& pair:p->replicas)if(p->world.RuntimeDefinition(pair.first)){auto original=pair.second.original;original.position=glm::vec3(pair.second.capturedOrigin+glm::dvec3(original.position)-p->world.Settings().worldOrigin);p->world.SetEntityState(pair.first,original);p->world.SetRenderVisible(pair.first,true,pair.second.visible);}
+ for(auto& pair:p->replicas)if(p->world.RuntimeDefinition(pair.first)){if(pair.second.articulated)p->world.RemovePoseContribution(pair.first,ReplicaPose);auto original=pair.second.original;original.position=glm::vec3(pair.second.capturedOrigin+glm::dvec3(original.position)-p->world.Settings().worldOrigin);p->world.SetEntityState(pair.first,original);p->world.SetRenderVisible(pair.first,true,pair.second.visible);}
  p->replicas.clear();p->entries.clear();p->published.clear();p->outgoing.clear();p->mode="offline";p->status="offline";p->error.clear();p->peerId.clear();p->reconnect.clear();p->starting=false;p->lastPump=-1;p->tick=0;p->simulation=0;p->snapshots=0;p->inputSequence=0;p->lastSnapshot=-1;p->lastInputSend=-1;p->lastHeartbeat=-1;p->lastReceive=0;p->clientHandshake=-1;++p->generation;p->Gate(false);
 }
 void NetworkSession::Pump(double now){

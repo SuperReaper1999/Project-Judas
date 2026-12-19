@@ -196,10 +196,12 @@ bool RuntimeWorld::RequestVisualAssets(const SceneObject& o, std::string* outErr
         m_referencedAssets.push_back(proxy);
         m_assets->RequestMesh(proxy, JobPriority::Normal);
     }
-    if(!m_assets->StreamableVisual(o.render->meshAsset)){
+    const bool rig = o.animation && o.ragdoll;
+    if(rig || !m_assets->StreamableVisual(o.render->meshAsset)){
         m_assets->AddRef(o.render->meshAsset);
         m_referencedAssets.push_back(o.render->meshAsset);
-        m_assets->RequestMesh(o.render->meshAsset, JobPriority::High);
+        if (rig) m_assets->RequestRig(o.render->meshAsset, JobPriority::High);
+        else m_assets->RequestMesh(o.render->meshAsset, JobPriority::High);
     }
     if (!o.render->textureAsset.empty()&&!m_assets->StreamableVisual(o.render->textureAsset)) {
         m_assets->AddRef(o.render->textureAsset);

@@ -164,8 +164,11 @@ void ResourceManager::RunLoadTask(LoadTask& task, const JobContext* context) {
     TraceTask(task, ResourceTracePoint::LoadComplete, bytes.size());
 }
 
-ResourceManager::Entry& ResourceManager::Begin(const AssetId& id, AssetType expected, JobPriority priority) {
+ResourceManager::Entry& ResourceManager::Begin(const AssetId& id, AssetType expected, JobPriority priority, bool rig) {
     Entry& entry = m_entries[id];
+    // A visual-only reference may have requested the same mesh first.
+    if (rig && !m_renderer && entry.state == ResourceState::Failed && entry.error == "no renderer (headless)")
+        entry.state = ResourceState::Unloaded;
     entry.lastUse = ++m_useClock;
     switch (entry.state) {
         case ResourceState::Ready:
@@ -183,7 +186,7 @@ ResourceManager::Entry& ResourceManager::Begin(const AssetId& id, AssetType expe
     ++m_stats.misses;
     entry.error.clear();
     if (m_shutDown) { Fail(entry, "resource manager is shut down"); return entry; }
-    if (expected != AssetType::SpriteSheet && expected != AssetType::PhysicalMaterial && expected != AssetType::Collision && expected != AssetType::Deformable && expected != AssetType::AudioEffect && expected != AssetType::Font && expected != AssetType::Catalog && expected != AssetType::Navigation && (expected == AssetType::Audio ? !m_audio : (!m_renderer && !m_headlessResidency))) { Fail(entry, expected == AssetType::Audio ? "no audio system" : "no renderer (headless)"); return entry; }
+    if (!rig && expected != AssetType::SpriteSheet && expected != AssetType::PhysicalMaterial && expected != AssetType::Collision && expected != AssetType::Deformable && expected != AssetType::AudioEffect && expected != AssetType::Font && expected != AssetType::Catalog && expected != AssetType::Navigation && (expected == AssetType::Audio ? !m_audio : (!m_renderer && !m_headlessResidency))) { Fail(entry, expected == AssetType::Audio ? "no audio system" : "no renderer (headless)"); return entry; }
     std::string path;
     if (!Resolve(id, expected, entry, path)) return entry;
 
@@ -257,7 +260,8 @@ void ResourceManager::CompleteTask(Entry& entry, const std::shared_ptr<LoadTask>
         Fail(entry, task->error.empty() ? std::string("load failed") : task->error);
         return;
     }
-    if (task->type != AssetType::SpriteSheet && task->type != AssetType::PhysicalMaterial && task->type != AssetType::Collision && task->type != AssetType::Deformable && task->type != AssetType::AudioEffect && task->type != AssetType::Font && task->type != AssetType::Catalog && task->type != AssetType::Navigation && (task->type == AssetType::Audio ? !m_audio : (!m_renderer && !m_headlessResidency))) { Fail(entry, task->type == AssetType::Audio ? "no audio system" : "no renderer (headless)"); return; }
+    const bool cpuRig = !m_renderer && task->type == AssetType::Mesh && task->mesh.skeletal;
+    if (!cpuRig && task->type != AssetType::SpriteSheet && task->type != AssetType::PhysicalMaterial && task->type != AssetType::Collision && task->type != AssetType::Deformable && task->type != AssetType::AudioEffect && task->type != AssetType::Font && task->type != AssetType::Catalog && task->type != AssetType::Navigation && (task->type == AssetType::Audio ? !m_audio : (!m_renderer && !m_headlessResidency))) { Fail(entry, task->type == AssetType::Audio ? "no audio system" : "no renderer (headless)"); return; }
     if(task->type==AssetType::Font){entry.font=task->font;entry.bytes=entry.font->bytes.size();
     } else if(task->type==AssetType::Catalog){entry.catalog=task->catalog;entry.bytes=0;for(auto& p:entry.catalog->messages)entry.bytes+=p.first.size()+p.second.size();
     } else if (task->type == AssetType::Mesh) {
@@ -298,7 +302,7 @@ void ResourceManager::CompleteTask(Entry& entry, const std::shared_ptr<LoadTask>
     entry.state = ResourceState::Ready;
     entry.loadMilliseconds =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - task->requested).count();
-    if(task->type!=AssetType::Collision&&task->type!=AssetType::Deformable&&task->type!=AssetType::Font&&task->type!=AssetType::Catalog&&task->type!=AssetType::Navigation)++m_stats.uploads;
+    if(!cpuRig&&task->type!=AssetType::Collision&&task->type!=AssetType::Deformable&&task->type!=AssetType::Font&&task->type!=AssetType::Catalog&&task->type!=AssetType::Navigation)++m_stats.uploads;
     m_stats.bytesResident += entry.bytes;
     m_stats.peakBytesResident = std::max(m_stats.peakBytesResident, m_stats.bytesResident);
 }
@@ -329,6 +333,12 @@ AudioClipHandle ResourceManager::GetAudio(const AssetId& id,std::string& error,J
     else if(e.state!=ResourceState::Ready)error="loading";
     else error.clear();
     return e.state==ResourceState::Ready?e.audio:AudioClipHandle{};
+}
+
+ResourceState ResourceManager::RequestRig(const AssetId& id, JobPriority priority) {
+    if (id.empty()) return ResourceState::Unloaded;
+    const auto& entry = Begin(id, AssetType::Mesh, priority, true);
+    return TypeMismatch(entry.state, entry.type, AssetType::Mesh) ? ResourceState::Failed : entry.state;
 }
 
 ResourceState ResourceManager::RequestMesh(const AssetId& id, JobPriority priority) {

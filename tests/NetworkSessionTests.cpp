@@ -412,6 +412,87 @@ void HandshakeDeadlineTests(Content& content) {
 }
 } // namespace
 
+void RagdollSession(const fs::path& root) {
+    Content content(root);
+    const auto fixtures = fs::path(__FILE__).parent_path() / "fixtures/animation";
+    for (const auto* file : {"bend_bar.glb", "bend_bar.glb.judasmeta"})
+        fs::copy_file(fixtures / "Assets" / file, root / "Assets" / file);
+    Scene authored;
+    std::string error, id;
+    Check(LoadSceneFromFile((fixtures / "ragdoll.judas").string(), authored, error), "load mapped rig");
+    auto avatar = *authored.Find(10);
+    avatar.scripts.clear();
+    avatar.render->visible=false;
+    content.scene.Objects().push_back(avatar);
+    content.scene.SetNextId(11);
+    Check(SaveSceneToFile(content.scene, content.project.StartupScenePath(), error), "write shared rig baseline");
+    content.assets.Scan(content.project.RootDir(), content.project.AssetsDir());
+    Instance host(content), first(content), second(content);
+    content.resources.WaitForAll();
+    NetworkSession::Options options;
+    options.address = "127.0.0.1";
+    options.port = 0;
+    Driver driver{content, host, {&first, &second}};
+    Check(host.Net().Host(options, error) &&
+          driver.Until([&] { return host.Net().Status()=="listening"; }), "rig host listens");
+    options.port = host.Net().Port();
+    Check(host.Net().Replicate(10,"host",R"({"gear":"jacket"})",id,error) &&
+          first.Net().Join(options,error) && second.Net().Join(options,error) &&
+          driver.Until([&]{return first.Net().Entries().size()==1 && second.Net().Entries().size()==1;}),
+          "both peers receive the living avatar");
+    Check(first.world.SetRenderVisible(10,false,true) && first.world.RenderVisible(10),
+          "an initially hidden mesh can be shown independently of entity relevance");
+    Check(!first.world.EnterRagdoll(10,error), "replica cannot start local simulation");
+    auto moved=avatar.transform;
+    moved.position={6,3,2};
+    Check(host.world.SetRuntimeTransform(10,moved), "move existing avatar away from spawn");
+    driver.Pump(10);
+    error.clear();
+    const bool entered=host.world.EnterRagdoll(10,error);
+    Check(entered, "host enters articulation: "+error);
+    auto received=[&](Instance& client){
+        const auto entries=client.Net().Entries();
+        const auto* entry=FindEntry(entries,id);
+        SceneTransform pose;
+        return entry && entry->entity==10 && entry->state==R"({"gear":"jacket"})" &&
+               client.Net().Presentation(10,pose) && pose.position.x>4 &&
+               client.world.RagdollActive(10) && !client.world.RagdollBody(10,"Root");
+    };
+    Check(driver.Until([&]{return received(first)&&received(second);}), "same identity, gear and remote articulation");
+    Check(!first.world.LeaveRagdoll(10,0,error) && !second.world.SetRagdollEnabled(10,false,error),
+          "clients cannot clear or disable an authoritative articulation");
+    driver.Pump(120);
+    Instance late(content);
+    driver.clients.push_back(&late);
+    Check(late.Net().Join(options,error) && driver.Until([&]{return received(late);}),
+          "late join reconstructs the current body without an activation event");
+    // Freeze simulation and drain the last sent frame for a same-tick comparison.
+    host.Net().AfterFixed(.1f);
+    driver.Pump(60,false);
+    const auto& expected=host.world.RuntimeAnimation(10)->finalPose.local;
+    for(auto* client : driver.clients){
+        const auto& actual=client->world.RuntimeAnimation(10)->finalPose.local;
+        Check(!expected.empty() && actual.size()==expected.size(), "matching rig dimensions");
+        for(size_t i=0;i<expected.size();++i)
+            Check(glm::distance(actual[i].translation,expected[i].translation)<.0001f &&
+                  glm::distance(actual[i].scale,expected[i].scale)<.0001f &&
+                  std::abs(glm::dot(actual[i].rotation,expected[i].rotation))>.99999f,
+                  "replica matches server joint");
+    }
+    Check(first.Net().SetInterest({100,100,100},2,error) &&
+          driver.Until([&]{return !first.world.RagdollActive(10) && !first.world.RenderVisible(10);}),
+          "interest exit clears the remote pose");
+    Check(first.Net().SetInterest({0,0,0},1000,error) &&
+          driver.Until([&]{return received(first) && first.world.RenderVisible(10);}),
+          "interest reentry restores articulated visibility");
+    late.Net().Close();
+    driver.clients.pop_back();
+    Check(!late.world.RagdollActive(10), "closing clears remote pose");
+    Check(host.world.LeaveRagdoll(10,0,error) &&
+          driver.Until([&]{return !first.world.RagdollActive(10)&&!second.world.RagdollActive(10);}),
+          "return to animation clears articulation for both observers");
+}
+
 int main(int argc, char** argv) {
     try {
         if (argc == 4 && std::string(argv[1]) == "--process-host")
@@ -421,6 +502,7 @@ int main(int argc, char** argv) {
                                  fs::absolute(argv[4]), std::stod(argv[5]), std::string(argv[6]) == "reconnect");
         const fs::path root = fs::absolute(argc > 1 ? argv[1] : ".cache/m99/session-native");
         Check(!fs::exists(root), "fresh evidence directory preserves previous failures");
+        RagdollSession(root / "rig");
         Content content(root / "current");
         HandshakeDeadlineTests(content);
         Instance host(content), client(content), other(content);

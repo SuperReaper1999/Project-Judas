@@ -1,3 +1,4 @@
+#include "NetworkSession.h"
 #include "PerformanceProfiler.h"
 #include "RuntimeWorld.h"
 #include <glm/gtc/matrix_transform.hpp>
@@ -234,14 +235,27 @@ void RuntimeWorld::PreparePhysicalAnimations(float dt){
     for(auto id:retired)m_physicalAnimations.erase(id);
     JUDAS_PROFILE_COUNTER("Physical animation participants",double(m_physicalAnimations.size()),ProfileCounterMode::Latest);
 }
-bool RuntimeWorld::RagdollActive(EntityId id)const{return m_ragdolls.count(id)!=0;}
+bool RuntimeWorld::RagdollActive(EntityId id)const{
+    const auto animation=m_animationInstances.find(id);
+    return m_ragdolls.count(id) || (animation!=m_animationInstances.end() &&
+        animation->second.external.count("networkRagdoll"));
+}
 EntityId RuntimeWorld::RagdollBody(EntityId id,const std::string& key)const{
     auto it=m_ragdolls.find(id);if(it==m_ragdolls.end())return 0;
     int node=FindSkeletonJoint(it->second.asset->skeleton,key);
     for(const auto& b:it->second.bodies)if(b.node==node&&RuntimeBody(b.entity).id==b.body.id&&m_physics.IsBodyEnabled(b.body))return b.entity;
     return 0;
 }
+namespace {
+bool RemoteRig(const RuntimeWorld& world, EntityId id, std::string& error){
+    SceneTransform sample;
+    if(!world.NetworkClient() || !world.NetworkIfLoaded()->Presentation(id,sample))return false;
+    error="replicated ragdolls require host authority";
+    return true;
+}
+}
 bool RuntimeWorld::EnterRagdoll(EntityId id,std::string& error){
+    if(RemoteRig(*this,id,error))return false;
     if(RagdollActive(id))return true;
     const auto* definition=RuntimeDefinition(id);
     if(!definition||!definition->ragdoll||!definition->ragdoll->enabled||!definition->animation||!definition->animation->enabled||definition->body){error="ragdoll needs an enabled animated entity without a separate root collider";return false;}
@@ -326,6 +340,7 @@ bool RuntimeWorld::EnterRagdoll(EntityId id,std::string& error){
     m_ragdollReturns.erase(id);RemovePoseContribution(id,"ragdollReturn");m_ragdolls.emplace(id,std::move(instance));UpdateRagdolls(0);return true;
 }
 bool RuntimeWorld::LeaveRagdoll(EntityId id,float seconds,std::string& error){
+    if(!m_ragdolls.count(id) && RemoteRig(*this,id,error))return false;
     if(!std::isfinite(seconds)||seconds<0||seconds>3600){error="invalid ragdoll return duration";return false;}
     CancelPhysicalBalance(id);
     auto it=m_ragdolls.find(id);if(it==m_ragdolls.end())return true;
@@ -343,6 +358,7 @@ bool RuntimeWorld::LeaveRagdoll(EntityId id,float seconds,std::string& error){
     return true;
 }
 bool RuntimeWorld::SetRagdollEnabled(EntityId id,bool enabled,std::string& error){
+    if(RemoteRig(*this,id,error))return false;
     const auto* d=RuntimeDefinition(id);if(!d||!d->ragdoll){error="no ragdoll component";return false;}
     if(!enabled&&!LeaveRagdoll(id,.2f,error))return false;
     m_scriptDefinitions.at(id).ragdoll->enabled=enabled;return true;

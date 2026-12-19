@@ -28,6 +28,31 @@ world rather than creating a second network physics engine.
 These are declared limits, not automatic compatibility promises for every Judas
 subsystem. Games must choose authoritative behaviour deliberately.
 
+## Host-driven passive ragdolls
+
+Register the existing animated root with `network.replicate` while alive.
+Use an enabled animation and passive ragdoll mapping with play-on-start off.
+Keep a separate movement collider if needed. A root with a body, motor or
+physical-animation controller is outside this mapping. Living playback and
+clothing selection still belong to the game.
+
+When the game decides to stop movement, disable its controller, then call
+`avatar.ragdoll.enter()` on the host once the animation is ready. The same
+record carries the root and resolved local joint pose in every relevant
+snapshot. Clients report `ragdoll.active` and present that sample directly,
+without constructing physics bodies. The host alone has joint body handles.
+Leaving the ragdoll, losing relevance or closing clears the pose override.
+No death event replay is required on join.
+
+Keep ownership of gear in authoritative game state. Validate the requesting
+peer, reach, current holder, item generation and destination before transferring
+an item. Publish the changed inventory with the existing records.
+
+Allow 80 wire bytes per skeleton node per active rig plus JSON, root and game
+state. The pose counts toward the same 64 KiB frame cap. Budget snapshot rate
+and interest accordingly. This path prioritises independent reconstruction
+over compression and does not persist a session across server restarts.
+
 ## Transport and bounded work
 
 `NetworkTransport` uses nonblocking IPv4 TCP sockets, four-byte unsigned network
