@@ -1,4 +1,6 @@
 #include "BuildIdentity.h"
+#include "SaveService.h"
+#include "ScriptSystem.h"
 #include "AssetDatabase.h"
 #include "InputSystem.h"
 #include "JobSystem.h"
@@ -31,6 +33,11 @@
 namespace {
 volatile std::sig_atomic_t stopRequested = 0;
 
+volatile std::sig_atomic_t checkpointRequested = 0;
+#ifdef SIGUSR1
+void RequestCheckpoint(int) { checkpointRequested = 1; }
+#endif
+
 void RequestStop(int) {
     stopRequested = 1;
 }
@@ -52,7 +59,11 @@ double ParseDuration(const char* text) {
     return seconds;
 }
 
-int RunDedicated(const std::string& projectPath, unsigned port, double duration) {
+struct Slots {
+    std::string checkpoint, restore;
+};
+
+int RunDedicated(const std::string& projectPath, unsigned port, double duration, const Slots& slots) {
     using Clock = std::chrono::steady_clock;
     ProfileRun profile("dedicated");
     Project project;
@@ -84,17 +95,82 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration)
     if (!JudasCompiled::ModuleHost::Acquire(assets, scripts, error))
         throw std::runtime_error("Cannot compile server scripts: " + error);
     auto control = std::make_shared<SceneSession>(project, project.StartupScenePath());
-    RuntimeWorld world;
-    world.audioGroups = project.Settings().audio;
-    world.SetSceneControl(control);
-    world.ConfigureProject(project.Settings());
-    if (!world.Build(scene, &resources, error, &project.Settings().classification,
+    auto owner = std::make_unique<RuntimeWorld>();
+    owner->audioGroups = project.Settings().audio;
+    owner->SetSceneControl(control);
+    owner->ConfigureProject(project.Settings());
+    if (!owner->Build(scene, &resources, error, &project.Settings().classification,
                      &project.Settings().navigation))
         throw std::runtime_error("World: " + error);
+    // This service is private to the operator. Script requests still use
+    // SceneSession's ordinary guarded service and cannot select server slots.
+    std::unique_ptr<SaveService> service;
+    if (!slots.checkpoint.empty() || !slots.restore.empty()) {
+        if (project.Settings().saveMode != "world")
+            throw std::runtime_error("dedicated checkpoints require full-world saves");
+        service = std::make_unique<SaveService>(*control, resources, false, SaveService::Scope::Dedicated);
+    }
+    auto request = [&](const char* operation, const std::string& slot) {
+        error.clear();
+        auto id = service->Request(operation, slot, slot, "{}", error);
+        if (!id) throw std::runtime_error(std::string(operation) + " " + slot + ": " + error);
+        return id;
+    };
+    auto advance = [&](uint64_t id) {
+        service->AdvanceDedicated(owner, error);
+        const auto* status = service->Status(id);
+        if (!status || status->state == "failed" || status->state == "cancelled")
+            throw std::runtime_error("dedicated checkpoint failed: " + (status ? status->error : error));
+        return status->state == "completed";
+    };
+    bool recovered = false;
+    if (!slots.restore.empty()) {
+        auto id = request("load", slots.restore);
+        while (!advance(id)) {
+            resources.Pump();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        recovered = service->Status(id)->recovered;
+    }
+    auto& world = *owner;
     world.Network().SetLaunch("host", "0.0.0.0", port, true);
     InputSystem input;
     if (!input.SetMap(project.Settings().input, error))
         throw std::runtime_error("Input: " + error);
+    if (!slots.restore.empty()) {
+        // Host() only queues the handshake. Run every restore callback and
+        // reject faults before the first network pump can bind a socket.
+        world.StartScripts(&input);
+        if (auto* scripts = world.Scripts()) {
+            for (const auto& diagnostic : scripts->Diagnostics())
+                throw std::runtime_error("dedicated restore callback: " + diagnostic.message);
+        }
+        std::printf("Dedicated restored slot=%s recovered=%d before network startup\n",
+                    slots.restore.c_str(), int(recovered));
+    }
+#ifdef SIGUSR1
+    if (!slots.checkpoint.empty()) std::signal(SIGUSR1, RequestCheckpoint);
+#endif
+    uint64_t pending = 0;
+    auto checkpoint = [&] {
+        try {
+            if (!pending && checkpointRequested) {
+                checkpointRequested = 0;
+                pending = request("save", slots.checkpoint);
+            }
+            if (pending && advance(pending)) {
+                std::printf("Dedicated checkpoint committed slot=%s bytes=%zu\n",
+                            slots.checkpoint.c_str(), service->Status(pending)->bytes);
+                std::fflush(stdout);
+                pending = 0;
+            }
+        } catch (const std::runtime_error& failure) {
+            // A failed operator write must not take connected players offline.
+            std::fprintf(stderr, "Dedicated checkpoint refused slot=%s: %s\n",
+                         slots.checkpoint.c_str(), failure.what());
+            pending = 0;
+        }
+    };
     std::signal(SIGINT, RequestStop);
     std::signal(SIGTERM, RequestStop);
     std::printf("Judas dedicated initialized: project=%s port=%u fixedHz=60 duration=%.3f\n",
@@ -130,6 +206,9 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration)
             ++stepsThisFrame;
             ++steps;
         }
+        // Owner-thread boundary after completed fixed updates. Only immutable
+        // chunks cross to the storage worker. No socket state is serialized.
+        if (stepsThisFrame) checkpoint();
         const bool capped = stepsThisFrame == SimulationTiming::kMaxPhysicsStepsPerFrame;
         const auto discarded = capped ? accumulator : 0;
         PerformanceProfiler::Get().FixedState(accumulator, capped, discarded, false);
@@ -139,6 +218,11 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration)
         }
         // Wall-time pacing matches the ordinary 60 Hz simulation. Never run a
         // busy synthetic-time server or accumulate an unbounded catch-up queue.
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    while (pending || checkpointRequested) {
+        resources.Pump();
+        checkpoint();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     world.EndScripts();
@@ -153,13 +237,27 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration)
 
 int main(int argc, char** argv) {
     if (HandleBuildIdentityArguments(argc, argv, "server")) return 0;
-    if (argc < 2 || argc > 4) {
-        std::fprintf(stderr, "Usage: judas_server project.judasproj [port=27999] [seconds=0]\n");
+    if (argc < 2) {
+        std::fprintf(stderr, "Usage: judas_server project.judasproj [port=27999] [seconds=0] [--checkpoint SLOT] [--restore SLOT]\n");
         return 1;
     }
     try {
-        return RunDedicated(argv[1], argc >= 3 ? ParsePort(argv[2]) : 27999,
-                            argc >= 4 ? ParseDuration(argv[3]) : 0);
+        int i = 2;
+        auto positional = [&]{ return i < argc && std::string(argv[i]).rfind("--",0) != 0; };
+        unsigned port = positional() ? ParsePort(argv[i++]) : 27999;
+        double duration = positional() ? ParseDuration(argv[i++]) : 0;
+        Slots slots;
+        while (i < argc) {
+            std::string option = argv[i++];
+            if (i == argc || !SaveStorage::ValidSlot(argv[i]))
+                throw std::invalid_argument("missing or invalid dedicated slot");
+            if (option == "--restore" && slots.restore.empty()) slots.restore = argv[i++];
+#ifdef SIGUSR1
+            else if (option == "--checkpoint" && slots.checkpoint.empty()) slots.checkpoint = argv[i++];
+#endif
+            else throw std::invalid_argument("unknown or repeated dedicated option: " + option);
+        }
+        return RunDedicated(argv[1], port, duration, slots);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "Judas dedicated: %s\n", error.what());
         return 1;

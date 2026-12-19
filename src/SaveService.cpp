@@ -76,7 +76,7 @@ bool ComputeSaveContentFingerprint(const Project& project,const AssetDatabase& a
  }catch(const std::exception& e){error=std::string("save content: ")+e.what();return false;}
 }
 struct SaveService::Product {GameSnapshot snapshot;std::vector<SaveSlotInfo> slots;std::string error,digest;bool recovered=false,migrated=false;std::string migrationReport;double migrationMs=0,elapsed=0,queueMs=0;size_t bytes=0;};
-SaveService::SaveService(SceneSession& session,ResourceManager& resources,bool editor):m_session(session),m_resources(resources){
+SaveService::SaveService(SceneSession& session,ResourceManager& resources,bool editor,Scope scope):m_dedicated(scope==Scope::Dedicated),m_session(session),m_resources(resources){
  auto project=session.m_project;auto settings=project.Settings();m_identity=settings.saveIdentity.empty()?SceneFingerprintSha256(settings.name+"\n"+std::filesystem::path(project.ProjectFile()).filename().string()):settings.saveIdentity;
  m_mode=settings.saveMode;m_progressVersion=settings.progressVersion;
  if(m_mode=="off")return;
@@ -86,7 +86,7 @@ SaveService::SaveService(SceneSession& session,ResourceManager& resources,bool e
   m_content=ProgressIdentity(m_progressVersion);
   return;
  }
- m_root=root+(editor?"/EditorSlots":"/Slots");
+ m_root=root+(m_dedicated?"/DedicatedSlots":editor?"/EditorSlots":"/Slots");
  RefreshContent();
 }
 void SaveService::RefreshContent(){
@@ -100,12 +100,15 @@ void SaveService::RefreshContent(){
 }
 SaveService::~SaveService(){if(auto* jobs=m_resources.Jobs()){jobs->Cancel(m_job);jobs->Cancel(m_identityJob);jobs->Forget(m_job);jobs->Forget(m_identityJob);}}
 uint64_t SaveService::Request(const std::string& operation,const std::string& slot,const std::string& name,const std::string& metadata,std::string& error,bool migrate,const std::string& progress){
+ if(m_dedicated && (m_mode!="world" || migrate || (operation!="save" && operation!="load"))){
+  error="dedicated checkpoints require full-world saves and exact content";return 0;
+ }
  if(m_mode=="off"){error="game saves are disabled in Project Settings";return 0;}
  if(!progress.empty()&&(m_mode!="progress"||operation!="save")){
   error="options.progress requires Save mode Progress only and a save operation";return 0;
  }
  if(m_mode=="progress"&&operation=="save"&&!ProgressObject(progress,error))return 0;
- if(m_session.networkActive&&(operation=="save"||operation=="load")){error="Close the network session before saving or loading";return 0;}
+ if(m_session.networkActive&&((operation=="save"&&!m_dedicated)||operation=="load")){error="Close the network session before saving or loading";return 0;}
  if(operation=="save"&&m_protectedSlots.count(slot)){error="migrated source slot is protected; save upgraded progress to a new slot";return 0;}
  if(Busy()||m_session.Pending()||!m_session.Accepting()){error="save/scene service busy";return 0;}
  if(operation!="save"&&operation!="load"&&operation!="delete"&&operation!="list"){error="invalid save operation";return 0;}
@@ -120,6 +123,13 @@ bool SaveService::Cancel(uint64_t id){if(id!=m_active||!id)return false;auto& s=
 const SaveRequestStatus* SaveService::Status(uint64_t id)const{auto it=m_requests.find(id);return it==m_requests.end()?nullptr:&it->second;}
 void SaveService::Finish(const std::string& error){auto& s=m_requests.at(m_active);s.error=error;s.state=error.empty()?"completed":"failed";s.elapsedMs=ms(s.requestedAt);s.waitingFor.clear();m_staged.reset();m_stagedSession.reset();m_product.reset();m_active=0;}
 void SaveService::Advance(std::unique_ptr<RuntimeWorld>& world,InteractivePlay& play,std::string& error){
+ AdvanceImpl(world,&play,error);
+}
+void SaveService::AdvanceDedicated(std::unique_ptr<RuntimeWorld>& world,std::string& error){
+ if(!m_dedicated){error="dedicated save service required";if(Busy())Finish(error);return;}
+ AdvanceImpl(world,nullptr,error);
+}
+void SaveService::AdvanceImpl(std::unique_ptr<RuntimeWorld>& world,InteractivePlay* play,std::string& error){
  auto* jobs=m_resources.Jobs();if(m_identityJob.IsValid()&&jobs->IsFinished(m_identityJob)){m_content=m_identityProduct->digest;if(m_active)m_requests.at(m_active).identityMs=m_identityProduct->elapsed;m_identityError=m_identityProduct->error;if(m_content.empty()&&m_identityError.empty())m_identityError="save content identity failed";jobs->Forget(m_identityJob);m_identityJob={};m_identityProduct.reset();}
  if(!m_active)return;
  auto& s=m_requests.at(m_active);s.elapsedMs=ms(s.requestedAt);
@@ -142,7 +152,8 @@ void SaveService::Advance(std::unique_ptr<RuntimeWorld>& world,InteractivePlay& 
     if(m_session.m_streaming&&!m_session.m_streaming->SaveReady()){s.waitingFor="streaming";return;}
     if(!WorldPersistence::Prepare(*world,error)){s.waitingFor="resources";if(error=="loading"&&ms(m_restoreStart)<=30000){error.clear();return;}if(error=="loading")error="required save participants failed to prepare within 30 seconds";Finish(error);return;}
     SaveEvolutionIdentity evolution;if(!SaveEvolutionCurrent(m_session.m_project.Settings().saveEvolution,evolution,error)){Finish(error);return;}snapshot.compatibility=evolution.compatibility;snapshot.contentVersion=evolution.version;
-    if(!WorldPersistence::Capture(*world,snapshot.participants,error)){Finish(error);return;}
+    auto capture=m_dedicated?WorldPersistence::CaptureDedicated:WorldPersistence::Capture;
+    if(!capture(*world,snapshot.participants,error)){Finish(error);return;}
     try{SaveArchive a;auto values=m_session.m_values;auto locale=m_session.Localization(&m_resources).Locale();a(values,locale);snapshot.participants["session"]={1,std::move(a.bytes)};
      SaveArchive stream;unsigned streamVersion=1;bool composed=m_session.ComposedProject();stream(composed);if(composed){std::string e;auto* coordinator=m_session.Streaming(*world,e);if(!coordinator)throw std::runtime_error(e);streamVersion=coordinator->ArchiveVersion();coordinator->Persist(stream,streamVersion);}snapshot.participants["streaming"]={streamVersion,std::move(stream.bytes)};
     }catch(const std::exception& e){error=e.what();Finish(error);return;}
@@ -153,8 +164,8 @@ void SaveService::Advance(std::unique_ptr<RuntimeWorld>& world,InteractivePlay& 
   auto product=m_product=std::make_shared<Product>();product->snapshot=std::move(snapshot);auto root=m_root,id=s.slot,operation=s.operation,identity=m_identity,content=m_content;auto policy=m_session.m_project.Settings().saveEvolution,mods=ModSaveContext(m_session.m_project);const bool allowMigration=m_allowMigration;
   if(operation=="save")product->snapshot.modContext=mods;
   s.state=operation=="load"?"reading":operation=="save"?"writing":"working";s.waitingFor="worker";const auto submitted=Clock::now();
-  m_job=jobs->Submit([product,root,id,operation,identity,content,policy,mods,allowMigration,submitted,progress,version](JobContext&){auto start=Clock::now();product->queueMs=ms(submitted);SaveStorage storage(root);bool ok=true;
-   if(operation=="save"){ok=storage.Write(id,product->snapshot,product->error,false,&product->bytes,progress);}
+  m_job=jobs->Submit([product,root,id,operation,identity,content,policy,mods,allowMigration,submitted,progress,version,dedicated=m_dedicated](JobContext&){auto start=Clock::now();product->queueMs=ms(submitted);SaveStorage storage(root);bool ok=true;
+   if(operation=="save"){ok=storage.Write(id,product->snapshot,product->error,false,&product->bytes,progress||dedicated);}
    else if(operation=="load"){
     ok=storage.Read(id,product->snapshot,product->recovered,product->error);
     if(ok){product->bytes=EncodeGameSnapshot(product->snapshot).size();
@@ -201,6 +212,7 @@ void SaveService::Advance(std::unique_ptr<RuntimeWorld>& world,InteractivePlay& 
    s.progress=std::move(saved.participants.at("progress").data);
    Finish("");return;
   }
+  if(m_dedicated && saved.scene!=m_session.Current()){Finish("dedicated checkpoint scene mismatch");return;}
   if(std::find(m_session.Scenes().begin(),m_session.Scenes().end(),saved.scene)==m_session.Scenes().end()){error="saved/migrated scene is not registered";Finish(error);return;}
   if(saved.gameVersion!=1||(saved.participants.size()<11||saved.participants.size()>kMaxSaveParticipants)){error="unsupported save game/participant schema";Finish(error);return;}
   Scene scene;if(!WorldPersistence::SceneFrom(saved.participants,scene,error)){Finish(error);return;}
@@ -242,15 +254,16 @@ void SaveService::Advance(std::unique_ptr<RuntimeWorld>& world,InteractivePlay& 
  }
  auto& localeControl=m_stagedSession->Localization(&m_resources);localeControl.Refresh();
  if(!localeControl.Configuration().locales.empty()){auto sessionIt=m_product->snapshot.participants.find("session");SaveArchive localeData(sessionIt->second.data);std::map<std::string,std::string> values;std::string wanted;localeData(values,wanted);if(localeControl.Locale()!=wanted)return;}
- if(!WorldPersistence::PrepareAudio(*m_staged,error)){if(error=="loading"){error.clear();return;}Finish(error);return;}
+ // Dedicated processes restore emitter data but never instantiate playback voices.
+ if(!m_dedicated&&!WorldPersistence::PrepareAudio(*m_staged,error)){if(error=="loading"){error.clear();return;}Finish(error);return;}
  auto& saved=m_product->snapshot;
  // Everything fallible above operated on a private world. The validated normal
  // session is published once; no legacy authored delta is overlaid on it.
  JUDAS_PROFILE_SCOPE("Save activation");
- auto control=world->SceneControl();m_session.m_accepting=false;play.End();m_session.m_streaming.reset();m_session.m_streamWorld=nullptr;
+ auto control=world->SceneControl();m_session.m_accepting=false;if(play)play->End();m_session.m_streaming.reset();m_session.m_streamWorld=nullptr;
  world=std::move(m_staged);m_session.m_values=std::move(m_stagedSession->m_values);std::string locale=m_stagedSession->Localization(&m_resources).Locale();if(!m_session.Localization(&m_resources).Configuration().locales.empty())m_session.Localization(&m_resources).SetLocale(locale,error);
  m_session.m_streaming=std::move(m_stagedSession->m_streaming);m_session.m_streamWorld=world.get();m_session.m_current=saved.scene;m_session.m_accepting=true;if(m_session.m_streaming)m_session.m_streaming->ResumeOwnership();world->SetSceneControl(std::move(control));
- if(!play.Begin(*world,WorldCoordinates(world->Settings().worldOrigin),error)){error="published save session start failed: "+error;Finish(error);return;}WorldPersistence::Published(*world);
+ if(play&&!play->Begin(*world,WorldCoordinates(world->Settings().worldOrigin),error)){error="published save session start failed: "+error;Finish(error);return;}WorldPersistence::Published(*world);
  if(s.migrated)m_protectedSlots.insert(s.slot);
  s.restoreMs=ms(m_restoreStart);Finish("");
 }

@@ -134,6 +134,49 @@ server run. The host still needs the project and collision/script assets. This i
 not a browser host or a promise to convert every graphical project into a server
 without checking its script dependencies.
 
+## Dedicated checkpoints on Linux
+
+Choose full-world saves and give the project a stable save identity. Start a
+dedicated host with a named checkpoint destination. Once the game is
+listening, send SIGUSR1 to that process to request one checkpoint.
+
+```sh
+build/judas_server path/to/game.judasproj 27999 0 --checkpoint yard &
+server_pid=$!
+# After the host is listening and the gameplay event has completed
+kill -USR1 "$server_pid"
+# Wait for "Dedicated checkpoint committed" before stopping the host
+kill -TERM "$server_pid"
+wait "$server_pid"
+build/judas_server path/to/game.judasproj 27999 0 --restore yard --checkpoint yard
+```
+
+The destination flag alone does not load a slot. The server captures after a
+completed fixed step. Repeated pending signals can coalesce. A worker writes
+immutable data through the regular save storage, synchronizes the file,
+renames it and synchronizes its directory before acknowledgement. Check the
+operator log for refusals. A refused write leaves the game running. Wait for
+the acknowledgement before relying on a new generation.
+
+Server slots live in the game's separate `Saves/DedicatedSlots` directory.
+Use the same service account, data directory, project and matching content
+when restarting. Incompatible destinations are protected. A damaged current
+generation can recover from a valid previous generation, logged as
+`recovered=1`. A failed restore exits before accepting connections. Desktop
+Play, clients and listen servers retain the offline save/load guard.
+
+Persist gameplay identifiers and authoritative values in script `this.state`.
+Keep session handles, peer IDs, reconnect tokens and input sequences out of
+that state. In `restore()`, recover game data, call `network.host` and register
+replication again using the restored entities. Never run fresh loot rolls or
+assign a spawn transform to a returning character. Match new connections to
+saved players using the game's identity policy. The engine does not authenticate
+player claims. The headless server restores emitter settings without opening
+audio playback devices. This path supports a single unmodded startup scene.
+
+Run the focused process regression from the repository root with
+`python3 -Bu tools/workspace_storage.py run -- python3 tests/test_dedicated_checkpoint.py --server build/judas_server`.
+
 ## Human review checklist
 
 1. Host the lab; join from a second desktop process or the phone on the same LAN.

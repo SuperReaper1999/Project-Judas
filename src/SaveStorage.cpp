@@ -39,7 +39,7 @@ bool SaveStorage::CompatibleDestination(const std::string& id,const GameSnapshot
  GameSnapshot fallback;
  if(!prior){
   if(!ReadFile(id+".previous",fallback,error)){
-   error="cannot verify existing progress slot; delete it explicitly or choose a new slot";
+   error="cannot verify existing save slot; delete it explicitly or choose a new slot";
    return false;
   }
   prior=&fallback;
@@ -47,7 +47,7 @@ bool SaveStorage::CompatibleDestination(const std::string& id,const GameSnapshot
  if(prior->project==next.project&&prior->gameVersion==next.gameVersion&&
     prior->compatibility==next.compatibility&&prior->contentVersion==next.contentVersion&&
     prior->content==next.content&&prior->modContext==next.modContext)return true;
- error="progress slot belongs to another project, version or mod set; choose a new slot";
+ error="save slot belongs to another project, version or mod set; choose a new slot";
  return false;
 }
 #ifndef _WIN32

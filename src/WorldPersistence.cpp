@@ -329,12 +329,23 @@ void WorldPersistence::Audio(RuntimeWorld& w,SaveArchive& a){
  std::set<std::string> groupNames;auto groups=w.audioGroups.groups;uint32_t size=uint32_t(groups.size());a(size);a.Require(size<=16,"saved audio group limit");for(uint32_t i=0;i<size;++i){std::string name;AudioGroupSettings settings;if(!a.reading){auto it=groups.begin();std::advance(it,i);name=it->first;settings=it->second;if(w.m_audioSystem)w.m_audioSystem->GetGroup(name,settings);}a(name,settings.gain,settings.mute,settings.paused);a.Require(groupNames.insert(name).second&&groups.count(name)&&name!="master"&&settings.gain>=0&&settings.gain<=1,"invalid saved project audio group");if(a.reading)w.audioGroups.groups[name]=settings;}
 }
 bool WorldPersistence::Capture(RuntimeWorld& world,std::map<std::string,SaveChunk>& chunks,std::string& error) {
+ if(world.NetworkIfLoaded() && world.NetworkIfLoaded()->Active()){
+  error="Close the network session before saving";return false;
+ }
  std::map<std::string,SaveChunk> prepared;
  if(!CapturePrepared(world,prepared,error))return false;
  chunks.swap(prepared);
  return true;
 }
-bool WorldPersistence::CapturePrepared(RuntimeWorld& w,std::map<std::string,SaveChunk>& chunks,std::string& error){if(w.NetworkIfLoaded()&&w.NetworkIfLoaded()->Active()){error="Close the network session before saving";return false;}if(w.Scripts()&&w.Scripts()->HasReloaded()){error="script session was reloaded; Stop and Play before saving a compatible baseline";return false;}JUDAS_PROFILE_SCOPE("Save capture");if(!Prepare(w,error))return false;try{chunks.clear();
+bool WorldPersistence::CaptureDedicated(RuntimeWorld& world,std::map<std::string,SaveChunk>& chunks,std::string& error){
+ const auto* session=world.NetworkIfLoaded();
+ if(!session || !session->LaunchOptions().dedicated || session->Mode()!="host" ||
+    session->Status()!="listening"){
+  error="checkpoint requires a listening dedicated host";return false;
+ }
+ return CapturePrepared(world,chunks,error);
+}
+bool WorldPersistence::CapturePrepared(RuntimeWorld& w,std::map<std::string,SaveChunk>& chunks,std::string& error){if(w.Scripts()&&w.Scripts()->HasReloaded()){error="script session was reloaded; Stop and Play before saving a compatible baseline";return false;}JUDAS_PROFILE_SCOPE("Save capture");if(!Prepare(w,error))return false;try{chunks.clear();
  const auto retiredCameras=RetiredCameraReferences(w,[&](auto id){return IncludesEntity(w,id);});
  if(!retiredCameras.empty()) {
   SaveArchive a;auto n=count(a,retiredCameras.size());(void)n;

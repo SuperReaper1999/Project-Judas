@@ -29,17 +29,21 @@ struct SaveRequestStatus {
 // they never retain world, VM, scene-session or native-resource pointers.
 class SaveService {
 public:
- SaveService(SceneSession&,ResourceManager&,bool editor=false);~SaveService();
+ enum class Scope { Desktop, Dedicated };
+ SaveService(SceneSession&,ResourceManager&,bool editor=false,Scope scope=Scope::Desktop);~SaveService();
  uint64_t Request(const std::string& operation,const std::string& slot,const std::string& name,const std::string& metadata,std::string& error,bool migrate=false,const std::string& progress={});
  bool Cancel(uint64_t);
  const SaveRequestStatus* Status(uint64_t)const;
  const std::vector<SaveSlotInfo>& List()const{return m_slots;}
  bool Busy()const{return m_active!=0;}
  void Advance(std::unique_ptr<RuntimeWorld>&,InteractivePlay&,std::string&);
+ void AdvanceDedicated(std::unique_ptr<RuntimeWorld>&,std::string&);
  const std::string& Root()const{return m_root;}
  const std::string& Identity()const{return m_identity;}
  const std::string& Content()const{return m_content;}
 private:
+ void AdvanceImpl(std::unique_ptr<RuntimeWorld>&,InteractivePlay*,std::string&);
+ const bool m_dedicated;
  struct Product;SceneSession& m_session;ResourceManager& m_resources;
  std::string m_mode,m_progress;
  unsigned m_progressVersion=1;

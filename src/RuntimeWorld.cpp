@@ -196,7 +196,9 @@ bool RuntimeWorld::RequestVisualAssets(const SceneObject& o, std::string* outErr
         m_referencedAssets.push_back(proxy);
         m_assets->RequestMesh(proxy, JobPriority::Normal);
     }
-    const bool rig = o.animation && o.ragdoll;
+    // Cold world restoration needs every animation owner, including rigs
+    // used only by an inventory preview on graphical clients.
+    const bool rig = o.animation && (o.ragdoll || !m_assets->GetRenderer());
     if(rig || !m_assets->StreamableVisual(o.render->meshAsset)){
         m_assets->AddRef(o.render->meshAsset);
         m_referencedAssets.push_back(o.render->meshAsset);
