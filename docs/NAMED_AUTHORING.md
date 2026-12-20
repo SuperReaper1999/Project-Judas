@@ -75,7 +75,7 @@ build/export even when its document parses; complete validation happens at build
 
 Runtime rendering uses this same scene/prefab field path for authored and durable
 render state. Optional fields include object `render-visible`; `render.visible`,
-`render.instance-overrides-v1`, `render.part-materials-v1`,
+`render.instance-overrides-v1`, `render.source-materials-v1`, `render.part-materials-v1`,
 `render.runtime-materials-v1`, `render.material-overrides-v1`; and settings
 `sun-enabled`, `sun-intensity`, `appearance-reset-v1`. Versioned values are bounded
 encoded strings validated by the ordinary material/appearance codecs, not a new

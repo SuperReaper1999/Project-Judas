@@ -30,7 +30,10 @@ struct MeshVertex {
 
 struct MeshSkinVertex {glm::uvec4 joints{0};glm::vec4 weights{1,0,0,0};glm::uvec4 joints1{0};glm::vec4 weights1{0};};
 
-struct MeshPrimitive {unsigned first=0,count=0;int material=-1;std::string part;int node=-1;MeshPrimitive(unsigned start=0,unsigned length=0,int slot=-1,std::string key={},int sourceNode=-1):first(start),count(length),material(slot),part(std::move(key)),node(sourceNode){}};
+struct MeshPrimitive {unsigned first=0,count=0;int material=-1;std::string part;int node=-1;
+    // Resolved at resource upload from the final material table (never parsed from part).
+    std::string sourceMaterialKey;
+    MeshPrimitive(unsigned start=0,unsigned length=0,int slot=-1,std::string key={},int sourceNode=-1):first(start),count(length),material(slot),part(std::move(key)),node(sourceNode){}};
 struct ModelSourceLocation {uint32_t node=0,element=0;};
 struct MeshLod {float error=0;unsigned first=0,count=0;std::vector<MeshPrimitive> primitives;};
 struct MeshData {

@@ -297,6 +297,7 @@ void MeshTriangles(const std::filesystem::path &output) {
     MaterialDefinition material;
     material.doubleSided = true;
     mesh.materials.push_back(material);
+    mesh.materialKeys = {"shared"};
     const auto path = output / "Assets/triangles.judasmodel";
     const std::string id(32, 'a');
     std::string error;
@@ -329,6 +330,14 @@ void MeshTriangles(const std::filesystem::path &output) {
           "ray inside mesh bounds but outside the actual triangle misses");
     Check(picker.Pick(scene, centre - forward * 10.0f, forward, &assets).id == objectId,
           "double-sided imported material permits a mesh backface hit");
+    object.render->sourceMaterials["shared"].overrides.doubleSided = false;
+    Check(!picker.Pick(scene, centre - forward * 10.0f, forward, &assets).id,
+          "source-key culling also applies to picking");
+    object.render->partMaterials["visible"].overrides.doubleSided = true;
+    Check(picker.Pick(scene, centre - forward * 10.0f, forward, &assets).id == objectId,
+          "exact part culling wins over shared material in picking");
+    object.render->sourceMaterials.clear();
+    object.render->partMaterials.clear();
     const auto partCentre = world({2.5f, -0.5f, 0});
     Check(picker.Pick(scene, partCentre + forward * 10.0f, -forward, &assets).id == objectId,
           "visible second primitive range can be selected");

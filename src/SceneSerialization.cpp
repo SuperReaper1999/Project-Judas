@@ -101,7 +101,10 @@ std::string EncodeRenderBindings(const std::map<std::string,MaterialSlot>& bindi
     return value.dump();
 }
 
-bool DecodeRenderBindings(const std::string& text,std::map<std::string,MaterialSlot>& out,bool runtime,std::string& error) {
+enum class BindingTarget { Part, Source, Runtime };
+bool DecodeRenderBindings(const std::string& text,std::map<std::string,MaterialSlot>& out,BindingTarget target,std::string& error) {
+    const bool runtime=target==BindingTarget::Runtime;
+    const bool sourceKeys=target==BindingTarget::Source;
     try {
         if(text.size()>1024*1024)throw std::runtime_error("render binding extension exceeds 1 MiB");
         auto value=nlohmann::ordered_json::parse(text);
@@ -115,8 +118,8 @@ bool DecodeRenderBindings(const std::string& text,std::map<std::string,MaterialS
             if(entry.contains("source"))slot.useSource=entry.at("source").get<bool>();
             if(key.empty()||key.size()>1024||key.find_first_of("\r\n")!=std::string::npos||(!slot.asset.empty()&&!IsValidAssetId(slot.asset)))
                 throw std::runtime_error("invalid render binding identity or material asset");
-            if(key=="*"&&!runtime)throw std::runtime_error("authored part bindings require an imported part identity");
-            if(key.front()=='#') {
+            if(!sourceKeys&&key=="*"&&!runtime)throw std::runtime_error("authored part bindings require an imported part identity");
+            if(!sourceKeys&&key.front()=='#') {
                 unsigned index=0;auto converted=std::from_chars(key.data()+1,key.data()+key.size(),index);
                 if(!runtime||converted.ec!=std::errc{}||converted.ptr!=key.data()+key.size()||index>=64||key!="#"+std::to_string(index))
                     throw std::runtime_error("runtime numeric material key must be #0 through #63");
@@ -254,6 +257,7 @@ void WriteObject(Writer& w, const SceneObject& o) {
         if(!r.materials.empty())w.Line("render.materials",Quote(EncodeMaterialSlots(r.materials)));
         if(!r.visible)w.Line("render.visible","false");
         if(!MaterialOverrideEmpty(r.instanceOverrides))w.Line("render.instance-overrides-v1",Quote(EncodeMaterialOverrides(r.instanceOverrides)));
+        if(!r.sourceMaterials.empty())w.Line("render.source-materials-v1",Quote(EncodeRenderBindings(r.sourceMaterials)));
         if(!r.partMaterials.empty())w.Line("render.part-materials-v1",Quote(EncodeRenderBindings(r.partMaterials)));
         if(!r.runtimeMaterials.empty())w.Line("render.runtime-materials-v1",Quote(EncodeRenderBindings(r.runtimeMaterials)));
         if(std::any_of(r.materials.begin(),r.materials.end(),[](const auto& slot){return slot.useSource||ExtendedMaterialOverride(slot.overrides);})) {
@@ -893,6 +897,11 @@ bool ParseObject(Reader& reader, const std::vector<Token>& header, const Block& 
             if(r.shape!=SceneShape::Sprite||!DecodeSprite(text,r.sprite,error))return reader.Fail(error.empty()?"sprite settings require sprite render shape":error);
         }
         if(p.Has("render.hidden-part-count")){int count=0;if(!p.Int("render.hidden-part-count",count)||count<0||count>16384)return false;for(int i=0;i<count;++i){std::string key;if(!p.String("render.hidden-part-"+std::to_string(i),key)||key.empty())return false;r.hiddenParts.push_back(key);}}
+        if(p.Has("render.source-materials-v1")){
+            std::string text,error;
+            if(!p.String("render.source-materials-v1",text))return false;
+            if(!DecodeRenderBindings(text,r.sourceMaterials,BindingTarget::Source,error))return reader.Fail(error);
+        }
         if(p.Has("render.materials")){std::string text;if(!p.String("render.materials",text))return false;std::string error;if(!DecodeMaterialSlots(text,r.materials,error))return reader.Fail(error);}
         if(p.Has("render.visible")&&!p.Bool("render.visible",r.visible))return false;
         for(const auto& key:{"render.instance-overrides-v1","render.part-materials-v1","render.runtime-materials-v1","render.material-overrides-v1"})if(p.Has(key)) {
@@ -901,7 +910,8 @@ bool ParseObject(Reader& reader, const std::vector<Token>& header, const Block& 
                 if(!DecodeMaterialOverrides(text,r.instanceOverrides,error))return reader.Fail(error);
             } else if(std::string(key)=="render.part-materials-v1"||std::string(key)=="render.runtime-materials-v1") {
                 bool runtime=std::string(key)=="render.runtime-materials-v1";
-                if(!DecodeRenderBindings(text,runtime?r.runtimeMaterials:r.partMaterials,runtime,error))return reader.Fail(error);
+                if(!DecodeRenderBindings(text,runtime?r.runtimeMaterials:r.partMaterials,
+                                         runtime?BindingTarget::Runtime:BindingTarget::Part,error))return reader.Fail(error);
             } else try {
                 if(text.size()>1024*1024)return reader.Fail("material overrides exceed 1 MiB");
                 auto value=nlohmann::ordered_json::parse(text);

@@ -94,9 +94,13 @@ bool DecodeMaterialOverrides(const std::string& text,MaterialOverride& out,std::
  if(!PatchMaterialOverrides(text,o,e))return false;
  out=std::move(o);
  return true;}
-MaterialSlot ResolveRenderMaterial(const SceneRenderComponent& render,unsigned slot,const std::string& part){
+MaterialSlot ResolveRenderMaterial(const SceneRenderComponent& render,unsigned slot,const std::string& part,const std::string& sourceKey){
  MaterialSlot result;result.overrides=render.instanceOverrides;
  auto apply=[&](const MaterialSlot& v){if(v.useSource||!v.asset.empty())result.asset=v.asset;result.overrides=ComposeMaterialOverrides(result.overrides,v.overrides);};
+ if(!sourceKey.empty()){
+  auto it=render.sourceMaterials.find(sourceKey);
+  if(it!=render.sourceMaterials.end())apply(it->second);
+ }
  if(slot<render.materials.size())apply(render.materials[slot]);
  if(auto it=render.partMaterials.find(part);it!=render.partMaterials.end())apply(it->second);
  if(!render.runtimeMaterials.empty())

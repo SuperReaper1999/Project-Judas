@@ -269,6 +269,9 @@ void ResourceManager::CompleteTask(Entry& entry, const std::shared_ptr<LoadTask>
         VisualBounds bounds;for(auto& vertex:task->mesh.vertices)bounds.Include(vertex.position);m_visualBounds[task->id]=bounds;
         entry.bytes = EstimateMeshBytes(task->mesh);
         for(auto& warning:task->mesh.importWarnings)std::fprintf(stderr,"asset %s: %s\n",task->id.c_str(),warning.c_str());
+        for(auto& part:task->mesh.primitives)
+            if(part.material>=0 && size_t(part.material)<task->mesh.materialKeys.size())
+                part.sourceMaterialKey=task->mesh.materialKeys[part.material];
         entry.skeletal=task->mesh.skeletal;entry.meshMaterials=std::move(task->mesh.materials);entry.meshPrimitives=std::move(task->mesh.primitives);for(auto& m:entry.meshMaterials)for(auto& map:m.maps){map.embedded=TextureData{};std::vector<uint8_t>().swap(map.encodedImage);}
     } else if(task->type==AssetType::Material){
         if(m_renderer)entry.material=m_renderer->CreateMaterial(*task->material);

@@ -557,15 +557,40 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
     MaterialDefinition wholeBase;wholeBase.model=MaterialModel::Legacy;wholeBase.baseColor=glm::vec4(r.color,r.alpha);
     if(ImGui::CollapsingHeader("Whole renderable material"))publish(r.instanceOverrides,wholeBase);
     if(!r.runtimeMaterials.empty()&&ImGui::Button("Clear saved runtime material bindings")){doc.BeginEdit();r.runtimeMaterials.clear();doc.CommitEdit();}
-    if(ImGui::Button("Add material slot")){doc.BeginEdit();if(r.materials.size()<64)r.materials.push_back({});doc.CommitEdit();}
+    // Show the inherited values at this layer, excluding later part/runtime edits.
+    auto editSlot=[&](MaterialSlot& slot, unsigned index, const MaterialSlot* shared,
+                      const MaterialSlot* positional, const MaterialDefinition* fallback=nullptr){
+        AssetField(doc,"Shared material",slot.asset,AssetType::Material,true,state);
+        auto inherited=r.instanceOverrides;
+        std::string asset;
+        for(const auto* lower:{shared,positional})if(lower){
+            if(lower->useSource||!lower->asset.empty())asset=lower->asset;
+            inherited=ComposeMaterialOverrides(inherited,lower->overrides);
+        }
+        if(slot.useSource||!slot.asset.empty())asset=slot.asset;
+        MaterialDefinition base=wholeBase;
+        if(!asset.empty()&&state.assets){
+            if(auto* record=state.assets->Find(asset)){
+                std::string error;LoadMaterial(record->path,base,error);
+            }
+        }else if(fallback)base=MaterialSettings(*fallback);
+        else if(state.resources){
+            if(auto imported=state.resources->TryGetMeshMaterial(r.meshAsset,index))base=MaterialSettings(*imported);
+        }
+        publish(slot.overrides,ApplyMaterialOverride(base,inherited));
+    };
+    auto sharedSlot=[&](const std::string& key)->const MaterialSlot*{
+        auto it=r.sourceMaterials.find(key);
+        return it==r.sourceMaterials.end()?nullptr:&it->second;
+    };
+    const auto* meshParts=state.resources?state.resources->TryGetModelParts(r.meshAsset):nullptr;
+    if(ImGui::Button("Add positional material slot")){doc.BeginEdit();if(r.materials.size()<64)r.materials.push_back({});doc.CommitEdit();}
     for(size_t i=0;i<r.materials.size();++i){
         ImGui::PushID(int(i));auto& slot=r.materials[i];
-        if(ImGui::TreeNode("Material slot","Material slot %zu (legacy numeric binding)",i)){
-            AssetField(doc,"Shared material",slot.asset,AssetType::Material,true,state);
-            MaterialDefinition source=wholeBase;
-            if(slot.asset.empty()&&state.resources){if(auto imported=state.resources->TryGetMeshMaterial(r.meshAsset,unsigned(i)))source=MaterialSettings(*imported);}
-            else if(state.assets){if(auto* record=state.assets->Find(slot.asset)){std::string error;LoadMaterial(record->path,source,error);}}
-            publish(slot.overrides,ApplyMaterialOverride(source,r.instanceOverrides));
+        if(ImGui::TreeNode("Material slot","Part position %zu (numeric binding)",i)){
+            const auto* part=meshParts&&i<meshParts->size()?&meshParts->at(i):nullptr;
+            if(part)ImGui::TextWrapped("%s -> source %s",part->part.c_str(),part->sourceMaterialKey.c_str());
+            editSlot(slot,unsigned(i),part?sharedSlot(part->sourceMaterialKey):nullptr,nullptr);
             ImGui::TreePop();
         }
         ImGui::PopID();
@@ -576,7 +601,40 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
         else state.resources->RequestMesh(r.meshAsset);
         const auto* parts=material?(material->structuralSkin?&material->structuralSkin->Parts():&material->render.primitives):state.resources->TryGetModelParts(r.meshAsset);
         if(parts) {
-            ImGui::TextWrapped("Imported render parts (stable identities)");
+            ImGui::TextWrapped("Part positions index the draw list. Source keys affect every matching part. "
+                               "Positional bindings take precedence over source keys, then exact parts win.");
+            if(!doc.GetScene().Settings().linearRendering && !parts->empty())
+                ImGui::TextWrapped("Enable Linear HDR world rendering in Scene Settings to display imported defaults.");
+            std::set<std::string> sources;
+            for(size_t i=0;i<parts->size();++i) {
+                const auto& key=parts->at(i).sourceMaterialKey;
+                if(key.empty() || !sources.insert(key).second)continue;
+                ImGui::PushID(int(i));
+                if(ImGui::TreeNode("source","Source key: %s",key.c_str())){
+                    auto found=r.sourceMaterials.find(key);
+                    if(found==r.sourceMaterials.end()){
+                        if(ImGui::Button("Override all matching parts") && r.sourceMaterials.size()<64){
+                            doc.BeginEdit();r.sourceMaterials[key]={};doc.CommitEdit();
+                        }
+                    }else{
+                        editSlot(found->second,unsigned(i),nullptr,nullptr);
+                        if(ImGui::Button("Remove source binding")){
+                            doc.BeginEdit();r.sourceMaterials.erase(found);doc.CommitEdit();
+                        }
+                    }
+                    ImGui::TreePop();
+                }
+                ImGui::PopID();
+            }
+            if(!sources.empty() && sources.size()==r.materials.size() && sources.size()!=parts->size())
+                ImGui::TextColored(ImVec4(1,.7f,.2f,1),"Check %zu positional slots for %zu parts",r.materials.size(),parts->size());
+            for(const auto& [key,_]:r.sourceMaterials)if(!sources.count(key)){
+                ImGui::TextColored(ImVec4(1,.4f,.2f,1),"Missing source key: %s",key.c_str());
+                ImGui::PushID(key.c_str());
+                bool remove=ImGui::Button("Remove missing binding");
+                ImGui::PopID();
+                if(remove){doc.BeginEdit();r.sourceMaterials.erase(key);doc.CommitEdit();break;}
+            }
             for(size_t index=0;index<parts->size();++index) {
                 const auto& part=parts->at(index);ImGui::PushID(part.part.c_str());
                 bool visible=std::find(r.hiddenParts.begin(),r.hiddenParts.end(),part.part)==r.hiddenParts.end();
@@ -585,20 +643,20 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
                     if(!visible)r.hiddenParts.push_back(part.part);
                     doc.CommitEdit();
                 }
-                ImGui::TextWrapped("%s",part.part.c_str());
+                ImGui::TextWrapped("Part %zu: %s -> source %s",index,part.part.c_str(),
+                                   part.sourceMaterialKey.empty()?"(none)":part.sourceMaterialKey.c_str());
                 if(ImGui::TreeNode("Part material")) {
                     auto found=r.partMaterials.find(part.part);
                     if(found==r.partMaterials.end()) {
                         if(ImGui::Button("Add part material override")&&r.partMaterials.size()<64){doc.BeginEdit();r.partMaterials[part.part]={};doc.CommitEdit();}
                     } else {
-                        auto& slot=found->second;AssetField(doc,"Shared material",slot.asset,AssetType::Material,true,state);
-                        MaterialDefinition source=wholeBase;
-                        if(slot.asset.empty()){
-                            if(material){const auto& materials=material->structuralSkin?material->structuralSkin->Materials():material->render.materials;if(part.material>=0&&size_t(part.material)<materials.size())source=MaterialSettings(materials[part.material]);}
-                            else if(auto imported=state.resources->TryGetMeshMaterial(r.meshAsset,unsigned(index)))source=MaterialSettings(*imported);
+                        const MaterialDefinition* fallback=nullptr;
+                        if(material){
+                            const auto& materials=material->structuralSkin?material->structuralSkin->Materials():material->render.materials;
+                            if(part.material>=0&&size_t(part.material)<materials.size())fallback=&materials[part.material];
                         }
-                        else if(state.assets){if(auto* record=state.assets->Find(slot.asset)){std::string error;LoadMaterial(record->path,source,error);}}
-                        publish(slot.overrides,ApplyMaterialOverride(source,r.instanceOverrides));
+                        editSlot(found->second,unsigned(index),sharedSlot(part.sourceMaterialKey),
+                                 index<r.materials.size()?&r.materials[index]:nullptr,fallback);
                         if(ImGui::Button("Remove part material binding")){doc.BeginEdit();r.partMaterials.erase(part.part);doc.CommitEdit();}
                     }
                     ImGui::TreePop();

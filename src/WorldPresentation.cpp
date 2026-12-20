@@ -88,14 +88,16 @@ const JudasRender::StaticVisibility* RuntimeWorld::PresentationVisibility(Render
 std::vector<MaterialBinding> BuildRenderMaterialBindings(ResourceManager* resources,const SceneRenderComponent& render,const std::vector<MeshPrimitive>* derivedParts) {
     // An absent binding already inherits the mesh primitive's source
     // material. Avoid allocating a default record for every primitive.
-    if (render.materials.empty() && render.partMaterials.empty() &&
+    if (render.materials.empty() && render.sourceMaterials.empty() && render.partMaterials.empty() &&
         render.runtimeMaterials.empty() && MaterialOverrideEmpty(render.instanceOverrides))
         return {};
     const auto* parts=derivedParts?derivedParts:resources?resources->TryGetModelParts(render.meshAsset):nullptr;
     const size_t count=parts&&!parts->empty()?parts->size():1;
     std::vector<MaterialBinding> bindings;bindings.reserve(count);
     for(size_t i=0;i<count;++i){
-        auto slot=ResolveRenderMaterial(render,unsigned(i),parts&&!parts->empty()?(*parts)[i].part:std::string{});
+        const auto* part=parts && !parts->empty()?&(*parts)[i]:nullptr;
+        static const std::string empty;
+        auto slot=ResolveRenderMaterial(render,unsigned(i),part?part->part:empty,part?part->sourceMaterialKey:empty);
         if(resources&&!slot.asset.empty())resources->RequestMaterial(slot.asset);
         MaterialBinding binding{resources?resources->TryGetMaterial(slot.asset):MaterialHandle{},slot.overrides,!slot.asset.empty(),resources&&resources->StateOf(slot.asset)==ResourceState::Failed};
         for(unsigned map=0;map<5;++map)if(slot.overrides.textures[map]){
@@ -229,7 +231,7 @@ void DrawMeshOrPlaceholder(Renderer& r, ResourceManager* resources, const SceneR
     std::deque<SharedMeshBindings>* group = nullptr;
     const auto revision = r.ShadowResourceRevision();
     if(prepared&&preparation&&mesh.IsValid()&&!render.materials.empty()&&
-       render.runtimeMaterials.empty()&&render.partMaterials.empty()&&MaterialOverrideEmpty(render.instanceOverrides)){
+       render.runtimeMaterials.empty()&&render.sourceMaterials.empty() && render.partMaterials.empty()&&MaterialOverrideEmpty(render.instanceOverrides)){
         group=&preparation->shared[mesh.id];
         for(const auto& entry:*group){
             if(entry.mesh.generation!=mesh.generation||entry.revision!=revision||!EqualSlots(entry.slots,render.materials))

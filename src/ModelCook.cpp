@@ -18,7 +18,7 @@
 #include "PlatformServices.h"
 namespace fs=std::filesystem;using Json=nlohmann::json;
 namespace {
-constexpr const char* Revision="M66-ufbx-0.23.1-cgltf-1.15-cook-12-M74-retarget-1-model-1-M95-events-1";
+constexpr const char* Revision="M66-ufbx-0.23.1-cgltf-1.15-cook-13-M74-retarget-1-model-1-M95-events-1";
 void Require(bool b,const std::string& e){if(!b)throw std::runtime_error(e);}
 Json ReadJson(const fs::path& path){JUDAS_PROFILE_SCOPE("Model recipe/receipt parsing");std::ifstream f(path);Require(bool(f),"cannot read recipe: "+path.string());Require(fs::file_size(path)<=4*1024*1024,"recipe/report exceeds 4 MiB");return Json::parse(f,[](int depth,Json::parse_event_t,const Json&){Require(depth<48,"recipe nesting bound");return true;},true,false);}
 void Write(const fs::path& p,const void* data,size_t size){fs::create_directories(p.parent_path());std::ofstream f(p,std::ios::binary);f.write(static_cast<const char*>(data),size);Require(bool(f),"write failed: "+p.string());}
@@ -127,7 +127,15 @@ void RootPolicy(SkeletalAsset& a,AnimationClip& clip,const Json& settings,double
  clip.tracks.push_back(std::move(translation));clip.tracks.push_back(std::move(rotation));if(policy=="inPlace"){clip.motion.clear();clip.motionTimes.clear();}
 }
 void AddMotionRoot(Skeleton& s){Require(FindSkeletonJoint(s,"__JudasMotionRoot")<0,"source reserves normalized motion root name");int i=int(s.names.size());Require(size_t(i)<kModelNodeLimit,"model hierarchy resource bound");s.motionRoot=i;s.names.push_back("__JudasMotionRoot");s.parents.push_back(-1);s.rest.local.emplace_back();if(!s.affine.empty())s.affine.push_back(glm::mat4(1));for(int k=0;k<i;++k)if(s.parents[k]<0)s.parents[k]=i;s.order.insert(s.order.begin(),i);}
-Json Report(const ModelCookTask& t,const MeshData& m,const Json& inputs,const std::string& recipeDigest){Json j={{"revision",Revision},{"recipeDigest",recipeDigest},{"inputs",inputs},{"sourceUnitMeters",t.report.sourceUnitMeters},{"vertices",m.vertices.size()},{"assetId",t.assetId},{"materialKeys",m.materialKeys},{"sourceBones",t.report.sourceBones},{"hierarchyNodes",t.report.hierarchyNodes},{"skinPaletteEntries",t.report.skinJoints},{"parts",Json::array()},{"clips",Json::array()},{"diagnostics",Json::array()}};for(auto& p:m.primitives)j["parts"].push_back({{"identity",p.part},{"node",p.node},{"triangles",p.count/3}});if(m.skeletal){auto& s=m.skeletal->skeleton;j["joints"]=Json::array();for(size_t i=0;i<s.names.size();++i)j["joints"].push_back(Key(s,int(i)));for(auto& c:m.skeletal->clips)j["clips"].push_back({{"name",c.name},{"duration",c.duration},{"motionExtracted",!c.motion.empty()},{"loop",c.loop}});}for(auto& d:t.report.diagnostics)j["diagnostics"].push_back({{"severity",d.severity},{"code",d.code},{"source",fs::path(d.source).filename().string()},{"node",d.node},{"face",d.face},{"vertex",d.vertex},{"message",d.message},{"action",d.action}});return j;}
+Json Report(const ModelCookTask& t,const MeshData& m,const Json& inputs,const std::string& recipeDigest){Json j={{"revision",Revision},{"recipeDigest",recipeDigest},{"inputs",inputs},{"sourceUnitMeters",t.report.sourceUnitMeters},{"vertices",m.vertices.size()},{"assetId",t.assetId},{"materialKeys",m.materialKeys},{"sourceBones",t.report.sourceBones},{"hierarchyNodes",t.report.hierarchyNodes},{"skinPaletteEntries",t.report.skinJoints},{"parts",Json::array()},{"clips",Json::array()},{"diagnostics",Json::array()}};
+ for(size_t i=0;i<m.primitives.size();++i){
+  const auto& p=m.primitives[i];
+  const bool keyed=p.material>=0&&size_t(p.material)<m.materialKeys.size();
+  j["parts"].push_back({{"identity",p.part},{"node",p.node},{"triangles",p.count/3},
+                        {"partIndex",i},{"sourceMaterialIndex",p.material},
+                        {"sourceMaterialKey",keyed?Json(m.materialKeys[p.material]):Json(nullptr)}});
+ }
+ if(m.skeletal){auto& s=m.skeletal->skeleton;j["joints"]=Json::array();for(size_t i=0;i<s.names.size();++i)j["joints"].push_back(Key(s,int(i)));for(auto& c:m.skeletal->clips)j["clips"].push_back({{"name",c.name},{"duration",c.duration},{"motionExtracted",!c.motion.empty()},{"loop",c.loop}});}for(auto& d:t.report.diagnostics)j["diagnostics"].push_back({{"severity",d.severity},{"code",d.code},{"source",fs::path(d.source).filename().string()},{"node",d.node},{"face",d.face},{"vertex",d.vertex},{"message",d.message},{"action",d.action}});return j;}
 }
 bool LoadModelRecipeTarget(const std::string& recipe,MeshData& result,ModelImportSettings& settings,std::string& projectRoot,std::string& error){try{
  auto root=fs::weakly_canonical(fs::path(recipe).parent_path().parent_path());auto j=ReadJson(recipe);Require(j.at("format")=="JudasImport"&&j.at("version")==1,"import recipe header/version");Require(IsValidAssetId(j.at("assetId")),"recipe asset identity");

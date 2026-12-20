@@ -225,7 +225,7 @@ void DrawRuntimeRenderPreview(EditorDocument &doc, SceneObjectId id, EditorPanel
                                                                parts ? parts->size() : size_t(0))));
              ++i) {
             auto key = "#" + std::to_string(i);
-            if (ImGui::Selectable(("Numeric slot " + key).c_str(), history.materialKey == key))
+            if (ImGui::Selectable(("Part position " + key).c_str(), history.materialKey == key))
                 history.materialKey = key;
         }
         if (parts)
@@ -279,7 +279,9 @@ void DrawRuntimeRenderPreview(EditorDocument &doc, SceneObjectId id, EditorPanel
                 }
         ImGui::EndCombo();
     }
-    auto effective = ResolveRenderMaterial(render, index, part);
+    const auto* primitive = parts && index < parts->size() ? &parts->at(index) : nullptr;
+    auto effective = ResolveRenderMaterial(render, index, primitive ? primitive->part : part,
+                                           primitive ? primitive->sourceMaterialKey : "");
     MaterialDefinition base;
     base.model = MaterialModel::Legacy;
     base.baseColor = glm::vec4(render.color, render.alpha);

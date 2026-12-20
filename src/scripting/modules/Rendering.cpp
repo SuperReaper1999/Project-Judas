@@ -409,6 +409,8 @@ JSValue HandleRendering(BindingContext &context, const std::string &op, int argc
             auto item = JS_NewObject(c);
             JS_SetPropertyStr(c, item, "identity", JS_NewString(c, p.part.c_str()));
             JS_SetPropertyStr(c, item, "materialSlot", JS_NewUint32(c, i));
+            JS_SetPropertyStr(c, item, "sourceMaterialKey", p.sourceMaterialKey.empty()
+                              ? JS_NULL : JS_NewString(c, p.sourceMaterialKey.c_str()));
             JS_SetPropertyStr(c, item, "triangles", JS_NewUint32(c, p.count / 3));
             bool visible = std::find(definition->render->hiddenParts.begin(),
                                      definition->render->hiddenParts.end(),
@@ -489,11 +491,10 @@ JSValue HandleRendering(BindingContext &context, const std::string &op, int argc
                                          "invalid material/texture asset, target or binding limit");
             return JS_TRUE;
         }
-        if (part.empty() && world.Resources())
-            if (auto *parts = world.Resources()->TryGetModelParts(render.meshAsset);
-                parts && slot < parts->size())
-                part = (*parts)[slot].part;
-        auto effective = ResolveRenderMaterial(render, slot, part);
+        auto* parts = world.Resources() ? world.Resources()->TryGetModelParts(render.meshAsset) : nullptr;
+        const auto* primitive = parts && slot < parts->size() ? &parts->at(slot) : nullptr;
+        auto effective = ResolveRenderMaterial(render, slot, primitive ? primitive->part : part,
+                                               primitive ? primitive->sourceMaterialKey : "");
         MaterialDefinition source;
         source.model = MaterialModel::Legacy;
         std::string status = "ready", error;

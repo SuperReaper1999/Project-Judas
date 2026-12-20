@@ -342,7 +342,7 @@ bool ComputeSceneFingerprint(const Scene& scene, std::string& outFingerprint,
         w.Text("Judas.AppearanceControls.1");w.Number(s.exposure);w.Number(s.environmentIntensity);w.Quaternion(s.environmentRotation);w.Boolean(s.environmentBackground);
     }
     auto extended=[](const MaterialOverride& v){return v.alpha||v.alphaCutoff||v.normalStrength||v.occlusionStrength||v.doubleSided||std::any_of(v.textures.begin(),v.textures.end(),[](const auto& texture){return texture.has_value();});};
-    auto altered=[&](const SceneObject& o){return !o.renderVisible||(o.render&&(!o.render->visible||!MaterialOverrideEmpty(o.render->instanceOverrides)||!o.render->partMaterials.empty()||!o.render->runtimeMaterials.empty()||std::any_of(o.render->materials.begin(),o.render->materials.end(),[&](const auto& slot){return slot.useSource||extended(slot.overrides);})));};
+    auto altered=[&](const SceneObject& o){return !o.renderVisible||(o.render&&(!o.render->visible||!MaterialOverrideEmpty(o.render->instanceOverrides)||!o.render->sourceMaterials.empty()||!o.render->partMaterials.empty()||!o.render->runtimeMaterials.empty()||std::any_of(o.render->materials.begin(),o.render->materials.end(),[&](const auto& slot){return slot.useSource||extended(slot.overrides);})));};
     size_t renderControlCount=std::count_if(scene.Objects().begin(),scene.Objects().end(),altered);
     if(renderControlCount) {
         w.Text("Judas.RenderControls.1");w.U64(renderControlCount);
@@ -351,6 +351,7 @@ bool ComputeSceneFingerprint(const Scene& scene, std::string& outFingerprint,
         for(const auto& o:scene.Objects())if(altered(o)) {
             w.U64(o.id);w.Boolean(o.renderVisible);w.Boolean(bool(o.render));if(!o.render)continue;
             const auto& r=*o.render;w.Boolean(r.visible);overrideRecord(r.instanceOverrides);bindings(r.partMaterials);bindings(r.runtimeMaterials);
+            if(!r.sourceMaterials.empty()){w.Text("Judas.SourceMaterials.1");bindings(r.sourceMaterials);}
             bool extra=std::any_of(r.materials.begin(),r.materials.end(),[&](const auto& slot){return slot.useSource||extended(slot.overrides);});w.Boolean(extra);
             if(extra){w.U64(r.materials.size());for(const auto& slot:r.materials){w.Boolean(slot.useSource);overrideRecord(slot.overrides);}}
         }

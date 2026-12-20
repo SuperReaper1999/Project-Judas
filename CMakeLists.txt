@@ -1347,6 +1347,9 @@ add_executable(judas_model_import_tests tests/ModelImportTests.cpp)
 target_link_libraries(judas_model_import_tests PRIVATE judas_model_import)
 judas_warnings(judas_model_import_tests)
 
+add_executable(judas_material_workflow_fixture EXCLUDE_FROM_ALL tests/MaterialWorkflowFixture.cpp)
+target_link_libraries(judas_material_workflow_fixture PRIVATE judas_model_import)
+
 add_executable(judas_model_reimport_tests tests/ModelReimportTests.cpp)
 target_link_libraries(judas_model_reimport_tests PRIVATE judas_model_import)
 judas_warnings(judas_model_reimport_tests)

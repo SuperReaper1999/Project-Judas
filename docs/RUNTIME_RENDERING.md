@@ -12,7 +12,7 @@ project JavaScript supplies time, transitions, sun paths and hiding policy.
 | Authored settings | Root scene settings own sun, ambient, background, exposure and environment defaults. Scene objects own entity visibility; optional Render components own component/part visibility and authored materials. Normal editor/named/prefab serializers share these fields. |
 | Runtime appearance | RuntimeWorld validates a complete prospective patch, then publishes its values together. The first change retains the root reset baseline; reset restores it. Additive regions retain the root owner's settings. Sequential valid writers use last-write-wins without a new arbitration service. |
 | Runtime render state | Live entity/component definitions own independent gates and bounded material patches. Ordinary cached static/dynamic submissions update from those definitions; a logical member does not share another entity's visibility/material patch. |
-| Material resolution | Imported/default or assigned material → authored whole/numeric/stable-part values → runtime whole/numeric/stable-part patches. More specific runtime fields win. Explicit imported/default source selection is distinct from inheriting authored assignment. |
+| Material resolution | Imported/default or assigned material → authored whole/source-key/numeric/stable-part values → runtime whole/numeric/stable-part patches. More specific runtime fields win. Explicit imported/default source selection is distinct from inheriting authored assignment. |
 | JS write/read | Existing world, Entity and Material handles validate before mutation and return detached state. Accepted values appear in subsequent reads and the next rendered sample; there is no renderer-only write discarded by the next simulation step. No new fixed scheduler or async JS callback is introduced. |
 | Render sample | WorldPresentation copies root appearance once and publishes lighting/environment before the existing shadow and camera passes. Those passes run no scripts and advance no transition clock. Sun direction/enabled state control direct lighting and the supported directional shadow together. |
 | Resource resolution | Shared ResourceManager requests registered materials/textures/environments, holds demanded references and retires work by generation. Renderer owns GL creation, upload, sampling and deletion. Factor/opacity writes reuse geometry/programs/resources. |
@@ -109,6 +109,44 @@ Auxiliary screens are not a main-view pixel or shadow-quality oracle. No parity
 upgrade, recursive portal/reflection clipping, additional per-camera shadow set
 or new expensive effect selector is introduced.
 
+## Imported model overrides
+
+Enable **Linear HDR world rendering** in Scene Settings for imported defaults.
+In **Model import / reimport**, open **Unique source materials and part mapping**
+after accepting the cook. **Derive material settings** creates a native material
+with the source factors, sampler and UV settings, including glTF's enabled
+**Flip texture V**. Assign registered project textures for embedded images.
+Change **Flip texture V** in material details to deliberately reverse the maps.
+Independent new materials still default to off. Existing files keep their own value.
+
+The cook report's `materialKeys` is the unique table. Each `parts` entry gives
+the zero-based `partIndex`, stable `identity`, `sourceMaterialIndex` into that
+table and `sourceMaterialKey` (null if unavailable). In the Render inspector,
+**Override all matching parts** under a source key writes a separate
+`render.source-materials-v1` binding, using the same bounded codec as exact
+part bindings. Names match literally, including names like `#0`. Missing
+keys remain unbound and the inspector flags them.
+
+For example, given keys A and B and parts B/A/B, a source binding for B
+covers positions 0 and 2. A positional assignment at 0 replaces the shared
+assignment there. An exact part assignment wins over both. Omitted fields
+inherit earlier values. Runtime patches still apply last. Existing positional
+lists are always indexed by part position, even if their length happens to
+equal the unique key count.
+
+### Live regression
+
+Use a fresh output path with an OpenGL display, Pillow and NumPy. The test
+generates synthetic glTF sources, saves and reopens the scene, runs standalone
+and toolbar Play, changes the source material order and repeats after reimport.
+It checks colour and occlusion quadrants, part colours and joint displacement
+in both applications' screenshots.
+
+```sh
+python3 tools/workspace_storage.py run -- cmake --build build --target judas judas_editor judas_model_import_cli judas_material_workflow_fixture -j2
+python3 tools/workspace_storage.py run -- python3 tests/test_material_workflow.py build build/material-workflow
+```
+
 ## Editor, authoring, saves and retention
 
 The ordinary inspector exposes **Entity render visible**, **Render component
@@ -130,7 +168,7 @@ Optional ordinary scene/prefab fields carry the state:
 | Field group | Durable values |
 | --- | --- |
 | Object | `render-visible` |
-| Render | `visible`, `instance-overrides-v1`, `part-materials-v1`, `runtime-materials-v1`, optional numeric `material-overrides-v1`; existing slot assignments and hidden-part keys remain |
+| Render | `visible`, `instance-overrides-v1`, `source-materials-v1`, `part-materials-v1`, `runtime-materials-v1`, optional numeric `material-overrides-v1`; existing slot assignments and hidden-part keys remain |
 | Scene settings | `sun-enabled`, `sun-intensity`, `appearance-reset-v1`, plus existing sun/ambient/background/environment settings |
 
 Versioned material binding/override blocks contain bounded encoded plain values,

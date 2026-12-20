@@ -69,6 +69,7 @@ Scene Fixture() {
     render.shape = SceneShape::Mesh; render.meshAsset = mesh; render.visible = false;
     render.hiddenParts = {removedPart}; render.instanceOverrides = FullOverride();
     MaterialSlot slot; slot.asset = material; slot.overrides = FullOverride(); slot.useSource = true;
+    render.sourceMaterials["#0"] = slot; // Literal source name, independent of numeric runtime syntax.
     render.materials = {slot}; render.partMaterials[stablePart] = slot;
     render.runtimeMaterials["*"] = slot;
     slot.asset.clear(); slot.overrides.textures[0] = ""; slot.overrides.alpha = MaterialAlpha::Mask;
@@ -102,9 +103,9 @@ int main(int argc, char** argv) {
     fs::create_directories(directory / "Assets");
     std::string error, legacy, named, decoded, fingerprint;
     Scene empty;
-    Check(kSceneFingerprintVersion == 5 && ComputeSceneFingerprint(empty, fingerprint, error) &&
-          fingerprint == "74ff6d15a7ff84dc8ba816b6bab6787a2146bd32c42f66d2e73e00848165dd87",
-          "default scene keeps independently established schema 5 fingerprint golden");
+    Check(kSceneFingerprintVersion == 6 && ComputeSceneFingerprint(empty, fingerprint, error) &&
+          fingerprint == "fc5bc0ba61e50845d67f15616ad389be8f7fd52f19b17337dc599b4cc9df3d78",
+          "default scene keeps independently established schema 6 fingerprint golden");
     // This positional text is the pre-M72 serializer output, retained verbatim.
     const std::string defaultText =
         "JudasScene 3\nsettings\n  name \"\"\n  world-origin 0 0 0\n"
@@ -123,6 +124,25 @@ int main(int argc, char** argv) {
     overrideOk &= DecodeMaterialOverrides(EncodeMaterialOverrides(roundOverride), removal, error) &&
                   removal.textures[0] && removal.textures[0]->empty() && !removal.textures[1];
     Check(overrideOk, "full material factors and all five maps round-trip with explicit removal distinct from inheritance");
+    SceneRenderComponent layered;
+    layered.instanceOverrides.metallic = .25f;
+    layered.sourceMaterials["B"].asset = "shared";
+    layered.sourceMaterials["B"].overrides.roughness = .75f;
+    layered.materials.resize(1);
+    layered.materials.front().asset = "position";
+    auto resolved = ResolveRenderMaterial(layered, 0, "left", "B");
+    Check(resolved.asset == "position" && resolved.overrides.metallic == .25f &&
+          resolved.overrides.roughness == .75f && ResolveRenderMaterial(layered, 1, "center", "A").asset.empty() &&
+          ResolveRenderMaterial(layered, 2, "right", "B").asset == "shared" &&
+          ResolveRenderMaterial(layered, 2, "B").asset.empty(),
+          "source key fans out only to matching parts and composes below positional values");
+    layered.partMaterials["left"].asset = "exact";
+    layered.partMaterials["right"].useSource = true;
+    Check(ResolveRenderMaterial(layered, 0, "left", "B").asset == "exact" &&
+          ResolveRenderMaterial(layered, 2, "right", "B").asset.empty(),
+          "exact part assignment and explicit imported reset win over shared and positional assignments");
+    layered.runtimeMaterials["*"].asset = "runtime";
+    Check(ResolveRenderMaterial(layered, 0, "left", "B").asset == "runtime", "runtime remains last");
     const auto scene = Fixture(); Scene round;
     Check(SaveSceneToString(scene, legacy) && LoadSceneFromString(legacy, round, error) && ScenesEqual(scene, round),
           "positional scene preserves visibility, stable parts, full authored/runtime bindings and appearance baseline: " + error);
@@ -219,6 +239,8 @@ int main(int argc, char** argv) {
 
     const auto entry = Json{{"key", stablePart}, {"asset", material}, {"overrides", "{}"}};
     auto bindings = Json{{"version", 1}, {"bindings", Json::array({entry, entry})}};
+    Check(Rejects(Field(legacy, "render.source-materials-v1", bindings.dump()), "duplicate render binding"),
+          "duplicate source keys reject atomically");
     Check(Rejects(Field(legacy, "render.part-materials-v1", bindings.dump()), "duplicate render binding"),
           "duplicate stable binding rejects atomically with a useful error");
     bindings["bindings"] = Json::array({entry}); bindings["bindings"][0]["key"] = "#0";
@@ -252,6 +274,7 @@ int main(int argc, char** argv) {
         DifferentFingerprint(scene, [](Scene& s) { s.Objects()[0].render->visible = true; }) &&
         DifferentFingerprint(scene, [](Scene& s) { s.Objects()[0].render->instanceOverrides.alpha = MaterialAlpha::Opaque; }) &&
         DifferentFingerprint(scene, [](Scene& s) { s.Objects()[0].render->materials[0].useSource = false; }) &&
+        DifferentFingerprint(scene, [](Scene& s) { s.Objects()[0].render->sourceMaterials.clear(); }) &&
         DifferentFingerprint(scene, [](Scene& s) { s.Objects()[0].render->partMaterials.clear(); }) &&
         DifferentFingerprint(scene, [](Scene& s) { s.Objects()[0].render->runtimeMaterials.clear(); });
     Check(fingerprintCoverage, "optional M72 canonical tags cover sun/reset/visibility/full factors/source selection and binding maps");

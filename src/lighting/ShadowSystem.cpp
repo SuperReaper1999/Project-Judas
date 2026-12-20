@@ -36,7 +36,7 @@ void Append(std::string& out,const SceneRenderComponent& r){
     Append(out,r.decorative);
     Append(out,r.instanceOverrides);Append(out,std::uint64_t(r.materials.size()));for(const auto& m:r.materials)Append(out,m);
     Append(out,std::uint64_t(r.hiddenParts.size()));for(const auto& part:r.hiddenParts)Append(out,part);
-    for(const auto* bindings:{&r.partMaterials,&r.runtimeMaterials}){Append(out,std::uint64_t(bindings->size()));for(const auto& [key,slot]:*bindings){Append(out,key);Append(out,slot);}}
+    for(const auto* bindings:{&r.sourceMaterials, &r.partMaterials,&r.runtimeMaterials}){Append(out,std::uint64_t(bindings->size()));for(const auto& [key,slot]:*bindings){Append(out,key);Append(out,slot);}}
 }
 std::string EncodeObject(SceneObjectId id,const SceneRenderComponent& render,
                          glm::vec3 position,glm::quat rotation,glm::vec3 scale) {

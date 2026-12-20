@@ -77,6 +77,7 @@ struct SceneRenderComponent {
     bool decorative=false;
     float decorativeDistance=0; // metres from camera to renderable origin; 0 is unlimited
     MaterialOverride instanceOverrides; // authored whole-renderable factors
+    std::map<std::string,MaterialSlot> sourceMaterials; // exact source key, shared across matching parts
     std::map<std::string,MaterialSlot> partMaterials; // stable imported part identity
     // Runtime intent is separate from authored defaults; clear restores the authored state.
     // Keys: * (whole), #<legacy primitive slot>, or stable imported part identity.
@@ -420,7 +421,7 @@ bool SceneObjectsEqual(const SceneObject& a, const SceneObject& b);
 bool ScenesEqual(const Scene& a, const Scene& b);
 
 // Effective bindings are resolved once per logical draw, shared by all passes.
-MaterialSlot ResolveRenderMaterial(const SceneRenderComponent&,unsigned,const std::string& part);
+MaterialSlot ResolveRenderMaterial(const SceneRenderComponent&,unsigned,const std::string& part,const std::string& sourceKey={});
 bool ValidateAppearance(const SceneSettings&,std::string&);
 std::string EncodeAppearanceState(const SceneSettings&);
 bool DecodeAppearanceState(const std::string&,SceneSettings&,std::string&);

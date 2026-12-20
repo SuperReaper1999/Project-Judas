@@ -26,7 +26,7 @@ void CollectSceneAssetReferences(const Scene& scene,std::set<AssetId>& ids){
    auto overrides=[&](const MaterialOverride& value){for(const auto& texture:value.textures)if(texture)add(ids,*texture);};
    overrides(o.render->instanceOverrides);
    for(const auto& slot:o.render->materials){add(ids,slot.asset);overrides(slot.overrides);}
-   for(const auto* bindings:{&o.render->partMaterials,&o.render->runtimeMaterials})for(const auto& [_,slot]:*bindings){add(ids,slot.asset);overrides(slot.overrides);}
+   for(const auto* bindings:{&o.render->sourceMaterials, &o.render->partMaterials,&o.render->runtimeMaterials})for(const auto& [_,slot]:*bindings){add(ids,slot.asset);overrides(slot.overrides);}
  }
   if(o.body){add(ids,o.body->collisionAsset);add(ids,o.body->physicalMaterial);for(auto& b:o.body->compoundBoxes)add(ids,b.assetId);}
   for(auto& s:o.scripts)add(ids,s.asset);

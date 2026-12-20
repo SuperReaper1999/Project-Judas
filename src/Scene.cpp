@@ -139,6 +139,7 @@ bool SceneObjectsEqual(const SceneObject& a, const SceneObject& b) {
                    x.castShadows == y.castShadows && x.meshAsset == y.meshAsset && x.shadowMeshAsset == y.shadowMeshAsset && x.textureAsset == y.textureAsset && x.textureCamera == y.textureCamera &&
                    x.visible==y.visible&&x.hiddenParts==y.hiddenParts&&RenderSlotsEqual(x.materials,y.materials)&&
                    EncodeMaterialOverrides(x.instanceOverrides)==EncodeMaterialOverrides(y.instanceOverrides)&&
+                   RenderBindingsEqual(x.sourceMaterials,y.sourceMaterials)&&
                    RenderBindingsEqual(x.partMaterials,y.partMaterials)&&RenderBindingsEqual(x.runtimeMaterials,y.runtimeMaterials);
         })) {
         return false;

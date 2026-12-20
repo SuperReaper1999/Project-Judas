@@ -1637,7 +1637,7 @@ void RuntimeWorld::ReconcileRenderResources(EntityId id){
  auto textures=[&](const MaterialOverride& o){for(const auto& t:o.textures)if(t&&!t->empty())demand.insert(*t);};
  textures(d->render->instanceOverrides);
  for(const auto& v:d->render->materials){if(!v.asset.empty())demand.insert(v.asset);textures(v.overrides);}
- for(auto* map:{&d->render->partMaterials,&d->render->runtimeMaterials})for(const auto& [key,v]:*map){if(!v.asset.empty())demand.insert(v.asset);textures(v.overrides);}
+ for(auto* map:{&d->render->sourceMaterials, &d->render->partMaterials,&d->render->runtimeMaterials})for(const auto& [key,v]:*map){if(!v.asset.empty())demand.insert(v.asset);textures(v.overrides);}
  }
  if(!m_assets)return;
  auto& previous=m_renderAssetDemand[id];

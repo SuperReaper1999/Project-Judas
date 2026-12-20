@@ -217,10 +217,12 @@ See [runtime-rendering ownership and limits](../RUNTIME_RENDERING.md).
 
 ## `Entity.modelParts` and `Entity.setPartVisible(identity, visible)`
 
-`modelParts` returns a detached array of `{identity,materialSlot,triangles,visible}`
+`modelParts` returns a detached array of `{identity,materialSlot,sourceMaterialKey,triangles,visible}`
 for a ready rendered model, otherwise null. Identity is the cooked stable part key;
-`materialSlot` selects the existing per-instance `entity.material(slot)` facade;
-runtime-rendering also accepts the stable `identity` itself as a material target. `visible`
+`materialSlot` is the zero-based part position for `entity.material(slot)`.
+`sourceMaterialKey` is the shared imported material name or null when unavailable.
+Multiple parts can share it. The
+runtime also accepts the stable `identity` itself as a material target. `visible`
 reports this part's own flag, not the effective entity/component gate combination.
 `setPartVisible` changes this runtime instance only and returns false for a missing
 part/unready mesh. Stale entity handles throw through normal validity checks.

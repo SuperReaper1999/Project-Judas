@@ -85,21 +85,22 @@ bool TriangleHit(const Ray& ray, glm::dvec3 a, glm::dvec3 b, glm::dvec3 c,
 
 bool BackfaceCulling(const MeshData& mesh, std::size_t part, const SceneRenderComponent& render,
                      bool linear, const ResourceManager* resources) {
+    const auto* primitive = part < mesh.primitives.size() ? &mesh.primitives[part] : nullptr;
+    const auto index = primitive ? std::size_t(primitive->material) : mesh.materials.size();
+    const auto binding = ResolveRenderMaterial(render, unsigned(part), primitive ? primitive->part : "",
+        index < mesh.materialKeys.size() ? mesh.materialKeys[index] : "");
     std::shared_ptr<const MaterialDefinition> explicitMaterial;
-    if (part < render.materials.size() && !render.materials[part].asset.empty() && resources) {
-        explicitMaterial = resources->TryGetMaterialDefinition(render.materials[part].asset);
-        // Renderer uses a single-sided Unlit material while an explicit
-        // material is pending or failed; it does not fall back to Legacy.
-        if (!explicitMaterial) return true;
+    const MaterialDefinition* material = nullptr;
+    if (!binding.asset.empty()) {
+        if (resources) explicitMaterial = resources->TryGetMaterialDefinition(binding.asset);
+        // Pending/failed explicit materials use the single-sided Unlit fallback.
+        if (!explicitMaterial) return !binding.overrides.doubleSided.value_or(false);
+        material = explicitMaterial.get();
+    } else if (linear && index < mesh.materials.size()) {
+        material = &mesh.materials[index];
     }
-    const MaterialDefinition* material = explicitMaterial.get();
-    // Imported materials are submitted only in the scene's linear mode.
-    if (!material && linear && part < mesh.primitives.size() &&
-        !(part < render.materials.size() && !render.materials[part].asset.empty())) {
-        const auto slot = mesh.primitives[part].material;
-        if (slot >= 0 && std::size_t(slot) < mesh.materials.size()) material = &mesh.materials[slot];
-    }
-    return material && material->model != MaterialModel::Legacy && !material->doubleSided;
+    return material && material->model != MaterialModel::Legacy &&
+           !binding.overrides.doubleSided.value_or(material->doubleSided);
 }
 
 glm::mat4 SkinMatrix(const MeshSkinVertex& skin, const std::vector<glm::mat4>& palette) {

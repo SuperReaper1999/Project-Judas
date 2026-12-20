@@ -39,6 +39,19 @@ using namespace EditorPanelWidgets;
 
 void DrawAssetImportTools(EditorDocument &doc, EditorPanelState &state, EditorRequests &requests,
                           const AssetDatabase &db, bool revealModelTools) {
+    auto createMaterial = [&](const MaterialDefinition& definition) {
+        auto directory = std::filesystem::path(db.AssetsDir()) / "materials";
+        std::filesystem::create_directories(directory);
+        auto path = directory / "material.judasmat";
+        unsigned n = 2;
+        while (std::filesystem::exists(path))
+            path = directory / ("material" + std::to_string(n++) + ".judasmat");
+        std::string error;
+        if (SaveMaterial(path.string(), definition, error))
+            requests.trackAssetPath = path.string();
+        else
+            state.status = error;
+    };
     ImGui::BeginChild("assetTools", {0, 0});
     if (ImGui::Button("Animation retargeting: map / preview / bake"))
         OpenRetargetPanel(state, {}, state.modelRecipe);
@@ -158,7 +171,8 @@ void DrawAssetImportTools(EditorDocument &doc, EditorPanelState &state, EditorRe
                         }
                         ImGui::PopID();
                     }
-                    if (state.importAccepted && state.importAccepted->preview) {
+                    if (state.importAccepted && state.importAccepted->preview &&
+                        state.importAccepted->assetId == recipe.at("assetId")) {
                         auto &preview = *state.importAccepted->preview;
                         if (ImGui::TreeNode("Import part selection (empty = all)")) {
                             auto parts = settings.value("selectedParts", std::vector<std::string>{});
@@ -187,11 +201,26 @@ void DrawAssetImportTools(EditorDocument &doc, EditorPanelState &state, EditorRe
                             }
                             ImGui::TreePop();
                         }
-                        if (ImGui::TreeNode("Source material slots")) {
-                            for (size_t i = 0; i < preview.materialKeys.size(); ++i)
-                                ImGui::BulletText("%zu: %s", i, preview.materialKeys[i].c_str());
-                            ImGui::TextWrapped("Author material overrides in the normal Render "
-                                               "inspector; imported defaults are separate.");
+                        if (ImGui::TreeNode("Unique source materials and part mapping")) {
+                            ImGui::TextWrapped("Numeric scene overrides use part positions. Bind by source "
+                                               "key in Render to affect all matching parts.");
+                            for (size_t i = 0; i < preview.primitives.size(); ++i) {
+                                const auto& part = preview.primitives[i];
+                                const auto slot = size_t(part.material);
+                                ImGui::BulletText("Part %zu: %s -> %s", i, part.part.c_str(),
+                                    slot < preview.materialKeys.size() ? preview.materialKeys[slot].c_str() : "(none)");
+                            }
+                            ImGui::TextWrapped("Derived materials keep UV settings. Assign project textures "
+                                               "for embedded images and adjust Flip texture V in material details.");
+                            for (size_t i = 0; i < preview.materialKeys.size() && i < preview.materials.size(); ++i) {
+                                const auto& source = preview.materials[i];
+                                ImGui::PushID(int(i));
+                                ImGui::TextWrapped("Source %s (Flip V %s)", preview.materialKeys[i].c_str(),
+                                                   source.flipV ? "on" : "off");
+                                if (state.mode == EditorMode::Edit && ImGui::Button("Derive material settings"))
+                                    createMaterial(MaterialSettings(source));
+                                ImGui::PopID();
+                            }
                             ImGui::TreePop();
                         }
                     }
@@ -389,19 +418,8 @@ void DrawAssetImportTools(EditorDocument &doc, EditorPanelState &state, EditorRe
         }
     }
 
-    if (state.mode == EditorMode::Edit && ImGui::Button("Create material")) {
-        auto directory = std::filesystem::path(db.AssetsDir()) / "materials";
-        std::filesystem::create_directories(directory);
-        auto path = directory / "material.judasmat";
-        unsigned n = 2;
-        while (std::filesystem::exists(path))
-            path = directory / ("material" + std::to_string(n++) + ".judasmat");
-        std::string error;
-        if (SaveMaterial(path.string(), MaterialDefinition{}, error))
-            requests.trackAssetPath = path.string();
-        else
-            state.status = error;
-    }
+    if (state.mode == EditorMode::Edit && ImGui::Button("Create material"))
+        createMaterial(MaterialDefinition{});
     if (state.mode == EditorMode::Edit && ImGui::Button("Create reverb settings")) {
         auto directory = std::filesystem::path(db.AssetsDir()) / "audio";
         std::filesystem::create_directories(directory);

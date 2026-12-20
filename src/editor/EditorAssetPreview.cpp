@@ -176,7 +176,7 @@ void EditorAssetPreview::RefreshAssetDemand(EditorContext &context) {
                 wanted.push_back(slot.asset);
             overrides(slot.overrides);
         }
-        for (const auto *bindings : {&o.render->partMaterials, &o.render->runtimeMaterials})
+        for (const auto *bindings : {&o.render->sourceMaterials, &o.render->partMaterials, &o.render->runtimeMaterials})
             for (const auto &[_, slot] : *bindings) {
                 if (!slot.asset.empty())
                     wanted.push_back(slot.asset);
