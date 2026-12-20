@@ -4,12 +4,13 @@ set -euo pipefail
 bin=$(realpath "$1")
 out=$(realpath -m "$2")
 mkdir "$out"  # refuse to overwrite a project, slot or an earlier result
-export XDG_CACHE_HOME="$out/cache" XDG_CONFIG_HOME="$out/config" XDG_DATA_HOME="$out/data"
+export XDG_CACHE_HOME="${RECOVERY_CACHE:-$out/cache}" XDG_CONFIG_HOME="$out/config" XDG_DATA_HOME="$out/data"
 export SDL_AUDIODRIVER=dummy JUDAS_WINDOW_SIZE=960x540 JUDAS_GRAPHICS=opengl
-python3 -B tests/recovery_lab/generate.py "$out/lab"
+python3 -B tests/recovery_lab/generate.py "$out/lab" "${3:-}"
 "$bin/judas_model_import_cli" --recipe "$out/lab/Imports/performer.judasimport" >"$out/cook.json"
 sha256sum "$bin/judas" "$bin/judas_model_import_cli" "$out/lab/Scenes/studio.judas" "$out/lab/Assets/models/performer.judasmodel" "$out/lab/Assets/scripts/lab.js" >"$out/identity"
 runs=(normal moderate weak)
+if [[ ${3:-} == supine || ${3:-} == blocked ]]; then runs=("$3"); fi
 if [[ ${3:-} == slopes ]]; then runs=(normal uphill downhill across); fi
 cp "$out/lab/Scenes/studio.judas" "$out/flat.judas"
 for run in "${runs[@]}"; do
@@ -30,6 +31,7 @@ for run in "${runs[@]}"; do
     } >"$dir/route"
     JUDAS_TEST_SCRIPT="$dir/route" timeout 150 "$bin/judas" "$out/lab/lab.judasproj" >"$dir/log" 2>&1
 done
+if [[ ${3:-} == supine || ${3:-} == blocked ]]; then exec python3 -B tests/recovery_lab/cases.py "$out" "$3"; fi
 if [[ ${3:-} == slopes ]]; then
     cp "$out/flat.judas" "$out/lab/Scenes/studio.judas"
     exec python3 -B tests/recovery_lab/slopes.py "$out"

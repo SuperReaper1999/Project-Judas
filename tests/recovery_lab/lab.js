@@ -1,4 +1,4 @@
-import {world,input,console} from 'judas';
+import {world,input,console,physics} from 'judas';
 export const properties={};
 function chain(side){
  return {upper:'Thigh'+side,lower:'Shin'+side,foot:'Sole'+side,contactOffset:[0,-.041,0],
@@ -10,7 +10,7 @@ function region(id,joints,stiffness,damping,maxTorque,effortWeight=1){
 export default class Recovery {
  constructor({entity}){this.actor=entity;this.tick=0;this.stable=0;this.state={};}
  presentationUpdate(){
-  world.setView({position:{x:2.43,y:1.25,z:-1.12},rotation:{x:-.048,y:.839,z:.075,w:.537}});
+  world.setView({position:this.supine ? {x:3.12,y:1.38,z:-2.08} : {x:2.43,y:1.25,z:-1.12},rotation:{x:-.048,y:.839,z:.075,w:.537}});
  }
  fixedUpdate(dt){
   const e=this.actor,a=e.animation,r=e.ragdoll;
@@ -53,15 +53,21 @@ export default class Recovery {
   const q=r.body('Pivot').transform.rotation;
   const up=1-2*(q.x*q.x+q.z*q.z);
   console.log('rise '+JSON.stringify([k,p.x,p.y+.98,p.z,up,l,h,left,right,a.time]));
+  if(k===1){this.supine=2*(q.w*q.x-q.y*q.z)>0;console.log('supine '+this.supine);}
+  // Probe the remaining upright headroom before committing to the tuck.
+  if(k===75){
+   const hit=physics.sphereCast({x:root.x,y:root.y+.45,z:root.z},.2,{x:0,y:1,z:0},1.05,{ignored:[e]});
+   if(hit){this.blocked=true;console.log('blocked '+hit.entity.id);}
+  }
   if(this.aborted){
    if(k===this.aborted+4)console.log('afterRelease '+JSON.stringify(r.physicalState));
    return;
   }
   // If one palm stops carrying its share during the press, unload the
   // actuators instead of continuing the crouch with an unsupported chest.
-  if(k>45 && k<110 && l+h>3 && Math.min(l,h)<.25*(l+h))this.unbalanced=(this.unbalanced??0)+1;
+  if(!this.supine && k>45 && k<110 && l+h>3 && Math.min(l,h)<.25*(l+h))this.unbalanced=(this.unbalanced??0)+1;
   else this.unbalanced=0;
-  if(l===null || h===null || left===null || right===null || k>350 || this.unbalanced>=8){
+  if(this.blocked || l===null || h===null || left===null || right===null || k>350 || this.unbalanced>=8){
    this.aborted=k;
    console.log('release '+k);
    r.setMode('passive',{motorHandoff:true});

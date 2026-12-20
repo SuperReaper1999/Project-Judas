@@ -43,3 +43,27 @@ ticks 51–65 for the press and 200–220 for the planted feet, horizontal sole
 centre travel from tick 220 to handover, pivot displacement at handover and
 horizontal movement during the 22 idle samples before walking. Centre travel
 includes rocking on a contact patch. It does not measure pure friction slip.
+
+## Clearance and face-up starts
+
+Run the same guarded command twice with distinct output directories, appending
+`blocked` for the prone attempt below a static slab and `supine` for the clear
+face-up start. To reuse a test cache across launches, set RECOVERY_CACHE to
+a dedicated cache directory. With both output directories available, run
+
+```sh
+bash tests/recovery_lab/compare_cases.sh /tmp/blocked /tmp/supine /tmp/cases.mp4
+```
+
+The slab underside is 1.16 m above the floor. At tick 75 an upward sphere sweep
+tests the remaining space above the pivot. Any hit releases the drives. The
+test checks the hit identity, passive torque, head clearance and absence of
+motor takeover. This single preflight assumes a static obstruction covering the
+rise. It cannot guarantee clearance against a moving beam or a lateral obstacle.
+
+The supine fixture imports a different Rise target clip on the same skeleton.
+It draws the heels in, braces on the palms and rotates the soles onto the floor.
+The controller reads the pivot orientation to distinguish the prone pressure
+check from a seated brace. Both paths share the drive settings, balance and
+motor gate. The fixture selects the initial clip at generation time. Selecting
+a recovery clip after an arbitrary fall in gameplay remains outside this lab.

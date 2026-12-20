@@ -3,6 +3,9 @@ from pathlib import Path
 import json, base64, sys, shutil, math
 import numpy as np
 from pose import keys, angle
+face_up = len(sys.argv) > 2 and sys.argv[2] == "supine"
+if face_up:
+ from pose import supine as keys
 here=Path(__file__).parent
 stock=here.parents[1]/'projects/animation_studio'
 out=Path(sys.argv[1]).resolve()
@@ -42,6 +45,9 @@ globalQ=[]
 fixture=(here.parents[1]/'tests/fixtures/animation/ragdoll.judas').read_text()
 scene=fixture.split('object 10 ')[0].replace('0.8 0.8 0.8','0.18 0.23 0.30').replace('0.8 0.8 0.8','0.2 0.2 0.2').replace('body.friction 0.6','body.friction 0.95').replace('body.restitution 0.1','body.restitution 0')
 scene=scene.replace('  next-id','  linear-rendering true\n  next-id')
+if len(sys.argv)>2 and sys.argv[2]=='blocked':
+ floor=scene[scene.index('object 1 "Floor"'):scene.index('object 3 "Uniform gravity"')]
+ scene+=floor.replace('1 "Floor"','2 "Ceiling"').replace('0 -0.3 0','0 1.22 0').replace('25 0.3 25','1.05 0.06 1.6').replace('0.18 0.23 0.30','0.8 0.34 0.12')
 scene+='''object 10 "Performer"
   position 0 -0.845 0
   rotation 1 0 0 0
@@ -84,7 +90,7 @@ for i,name in enumerate(names):
  M=pitch(0)
  if a in [2,3,5,6]:M=align([0,-1,0],g['nodes'][node+1]['translation'])
  if a==4:M=align([0,0,-1],[-1 if i==4 else 1,0,0])
- q=[mul(pitch(angle(r, a, i)),inv(M)) for r in keys]
+ q=[mul(pitch(r[a+1] if face_up else angle(r, a, i)),inv(M)) for r in keys]
  parent=parents[i]
  local=q if not i else [mul(inv(p),v) for p,v in zip(globalQ[parent],q)]
  globalQ.append(q)
