@@ -33,6 +33,15 @@ bool RegionMapping(const RagdollDefinition& definition,const Skeleton& skeleton,
         for(size_t j=0;j<region.joints.size();++j){const int node=FindSkeletonJoint(skeleton,region.joints[j]);
             auto b=std::find(nodes.begin(),nodes.end(),node);
             if(node<0||b==nodes.end()||!seen.insert(node).second){error="physical region["+std::to_string(r)+"] joint["+std::to_string(j)+"] is missing, ambiguous, duplicate or not physically mapped";return false;}
+            if(settings.solverDrives && region.enabled){
+                const auto& bone=definition.bones[size_t(b-nodes.begin())];
+                const auto& joint=bone.constraint;
+                if(bone.parent.empty() || !joint.enabled || joint.motor || joint.spring ||
+                   (joint.type!=JointType::Ball && joint.type!=JointType::Hinge)){
+                    error="solver drives require a mapped non-root ball or hinge without a motor or spring";
+                    return false;
+                }
+            }
             if(region.enabled)regions[size_t(b-nodes.begin())]=int(r);
         }
     }return true;
@@ -88,6 +97,12 @@ bool RuntimeWorld::ConfigurePhysicalAnimation(EntityId id,const std::optional<Ph
         bool changed=previous.size()!=current.size();for(size_t i=0;i<std::min(previous.size(),current.size());++i)changed|=(previous[i]>=0)!=(current[i]>=0);
         if(changed){if(current.empty()||current.front()>=0||std::none_of(current.begin(),current.end(),[](int r){return r>=0;})){error="partial reconfiguration must retain an animation-owned physical root and a selected region";return false;}
             state.rebuild=true;PhysicalAnimationRequest request;request.mode=PhysicalAnimationMode::Partial;state.pending=request;}
+    }
+    // Removing or changing the muscle map also retires its persistent rows.
+    if(definition->ragdoll->physicalAnimation && definition->ragdoll->physicalAnimation->solverDrives){
+        auto rig=m_ragdolls.find(id);
+        if(rig!=m_ragdolls.end())
+            for(auto joint:rig->second.joints)m_physics.SetJointAngularDrive(joint,{});
     }
     m_scriptDefinitions.at(id).ragdoll->physicalAnimation=settings;
     state.previousDriveTargets.clear();ClearRegionCache(state);
@@ -211,6 +226,37 @@ void RuntimeWorld::PreparePhysicalAnimations(float dt){
             }
         }
         if(PhysicalBalanceOwnsJoints(id))continue; // M77 is the sole actuator owner.
+        // Optional stance feedback biases the animated ankles. It never moves
+        // a body, starts a recovery task, or counts a reference pose as support.
+        int feet[2]={-1,-1};
+        glm::quat ankleBias(1,0,0,0);
+        const auto& balance=definition->ragdoll->balance;
+        if(settings && settings->solverDrives && state.mode==PhysicalAnimationMode::Active &&
+           balance && balance->enabled){
+            const auto& tuning=balance->settings;
+            for(int f=0;f<2;++f)
+                feet[f]=FindSkeletonJoint(skeleton,balance->chains[f].foot);
+            glm::vec3 com(0),velocity(0),centre(0);
+            float mass=0;
+            int foundFeet=0;
+            for(const auto& bone:instance.bodies){
+                const float m=m_physics.GetMass(bone.body);
+                const auto p=m_physics.GetCenterOfMass(bone.body);
+                com+=m*p;
+                velocity+=m*m_physics.GetLinearVelocity(bone.body);
+                mass+=m;
+                if(bone.node==feet[0]||bone.node==feet[1]){centre+=p;++foundFeet;}
+            }
+            if(foundFeet==2 && mass>0){
+                const auto gravity=SampleEntityGravity(instance.bodies.front().entity,com/mass);
+                if(glm::length(gravity)>1e-5f){
+                    const auto error=tuning.positionResponse*(centre*.5f-com/mass)-tuning.velocityResponse*velocity/mass;
+                    const auto bend=glm::cross(glm::normalize(gravity),error);
+                    const float angle=glm::length(bend);
+                    if(angle>1e-5f)ankleBias=glm::angleAxis(std::min(angle,tuning.maximumLean),bend/angle);
+                }
+            }
+        }
         if(state.previousDriveTargets.size()!=instance.bodies.size())state.previousDriveTargets.assign(instance.bodies.size(),glm::quat(0,0,0,0));
         for(size_t i=0;i<instance.bodies.size();++i){auto& child=instance.bodies[i];if(!instance.dynamic[i]||child.parent<0||i>=regions.size()||regions[i]<0||!settings)continue;
             const auto& region=settings->regions[size_t(regions[i])];auto& parent=instance.bodies[size_t(child.parent)];PhysicalDriveObservation observation;observation.joint=state.mappedJointKeys[i];observation.region=region.id;
@@ -226,6 +272,37 @@ void RuntimeWorld::PreparePhysicalAnimations(float dt){
             const bool changed=glm::dot(previous,previous)<.5f||std::abs(glm::dot(previous,target))<1-1e-7f;state.previousDriveTargets[i]=target;
             auto childPose=m_physics.GetTransform(child.body),parentPose=m_physics.GetTransform(parent.body);
             auto applied=region;if(state.mode==PhysicalAnimationMode::Passive)applied.effortWeight=0;
+            if(settings->solverDrives && !instance.partial){
+                // Full dynamic mappings store one joint per non-root body.
+                // Solver convention is B relative to A (parent relative to child).
+                JointAngularDrive drive;
+                drive.enabled=applied.effortWeight>0 && applied.maxTorque>0;
+                drive.target=glm::inverse(target);
+                if(child.node==feet[0]||child.node==feet[1]){
+                    const auto r=childPose.rotation;
+                    drive.target=glm::inverse(r)*glm::inverse(ankleBias)*r*drive.target;
+                }
+                drive.stiffness=applied.stiffness*applied.effortWeight;
+                drive.damping=applied.damping*applied.effortWeight;
+                drive.maxTorque=applied.maxTorque*applied.effortWeight;
+                const auto joint=instance.joints.at(i-1);
+                JointState prior;
+                if(m_physics.GetJoint(joint,prior) && prior.angularDrive.enabled){
+                    // Completed solver impulse, never a commanded torque estimate.
+                    observation.torque=glm::length(prior.angularDrive.impulses)/dt;
+                    const auto peak=glm::abs(prior.angularDrive.impulses);
+                    observation.saturated=std::max({peak.x,peak.y,peak.z}) >=
+                        prior.angularDrive.maxTorque*dt*.999f/(constraint.type==JointType::Hinge?1.f:std::sqrt(3.f));
+                }
+                const auto relative=glm::inverse(childPose.rotation)*parentPose.rotation;
+                observation.angleError=2*std::acos(std::min(1.f,std::abs(glm::dot(relative,drive.target))));
+                observation.saturated|=limitSaturated;
+                observation.sleeping=m_physics.IsSleeping(child.body)&&m_physics.IsSleeping(parent.body);
+                state.observations.push_back(std::move(observation));
+                if(!m_physics.SetJointAngularDrive(joint,drive))
+                    state.diagnostic="solver rejected physical animation joint drive";
+                continue;
+            }
             auto torque=CalculatePhysicalTorque(target,childPose.rotation,parentPose.rotation,m_physics.GetAngularVelocity(child.body),m_physics.GetAngularVelocity(parent.body),m_physics.GetInertiaWorld(child.body),m_physics.IsDynamicBody(parent.body)?glm::inverse(m_physics.GetInertiaWorld(parent.body)):glm::mat3(0),applied,dt);
             observation.angleError=torque.angleError;observation.saturated=torque.saturated||limitSaturated;observation.sleeping=m_physics.IsSleeping(child.body)&&(!m_physics.IsDynamicBody(parent.body)||m_physics.IsSleeping(parent.body));
             if(!observation.sleeping||changed){m_physics.ApplyTorque(child.body,torque.torque,changed);m_physics.ApplyTorque(parent.body,-torque.torque,changed);observation.torque=glm::length(torque.torque);}

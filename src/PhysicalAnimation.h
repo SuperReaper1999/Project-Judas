@@ -22,6 +22,7 @@ struct PhysicalAnimationRegion {
 struct PhysicalAnimationSettings {
     bool enabled=true;
     std::vector<PhysicalAnimationRegion> regions; // later enabled region wins overlaps
+    bool solverDrives=false; // full active rigs only, paired angular constraints
 };
 struct PhysicalAnimationPlacement {
     glm::vec3 position{0};

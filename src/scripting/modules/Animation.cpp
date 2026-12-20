@@ -255,6 +255,20 @@ JSValue HandleAnimation(BindingContext &context, const std::string &op, int argc
         }
         if (op == "ragdollActive")
             return JS_NewBool(c, world.RagdollActive(id));
+        if (op == "ragdollContactImpulse") {
+            if (!JS_IsString(arg(2)))
+                return JS_ThrowTypeError(c, "joint key required");
+            const auto support = world.RuntimeBody(ReadEntityId(c, arg(3)));
+            const auto bone = world.RuntimeBody(world.RagdollBody(id, String(c, arg(2))));
+            std::vector<PhysicsWorld::BodyContactSample> samples;
+            if (!support.IsValid() || !bone.IsValid() || !world.Physics().ReadBodyContactSample(bone, samples))
+                return JS_NULL;
+            double impulse = 0;
+            for (const auto &sample : samples)
+                if (sample.other.id == support.id && sample.separation <= .015f && sample.normalImpulse > 0)
+                    impulse += sample.normalImpulse;
+            return JS_NewFloat64(c, impulse);
+        }
         if (op == "ragdollBody") {
             if (!JS_IsString(arg(2)))
                 return JS_ThrowTypeError(c, "joint key required");
@@ -752,6 +766,7 @@ void RegisterAnimationBindings(BindingRegistry &registry) {
                   "ragdollMode",
                   "ragdollPhysicalState",
                   "ragdollActive",
+                  "ragdollContactImpulse",
                   "ragdollBody",
                   "ragdollEnter",
                   "ragdollLeave",

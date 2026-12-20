@@ -78,6 +78,36 @@ float RotationDiagnostics(std::shared_ptr<const SkeletalAsset> asset,std::string
 }
 }
 int main(){
+    {
+        auto scene=Fixture();
+        auto& settings=*scene.Find(10)->ragdoll->physicalAnimation;
+        std::string error;
+        PhysicalAnimationSettings parsed;
+        Check(SerializePhysicalAnimationSettings(settings).find("solverDrives")==std::string::npos,
+              "legacy settings retain their encoding");
+        settings.solverDrives=true;
+        Check(ParsePhysicalAnimationSettings(SerializePhysicalAnimationSettings(settings),parsed,error)
+              && parsed.solverDrives && PhysicalAnimationSettingsEqual(parsed,settings),
+              "opt-in joint solver policy round trips");
+        RuntimeWorld w;
+        if(!Build(w,scene,Asset(),error))return 1;
+        PhysicalAnimationRequest request;
+        request.mode=PhysicalAnimationMode::Active;
+        request.motorHandoff=true;
+        Check(w.RequestPhysicalAnimation(10,request,error),"solver drive entry");
+        Advance(w,3);
+        Check(w.PhysicalAnimationSnapshot(10).observations.size()==2,"both paired drives observed");
+        auto invalid=settings;
+        invalid.regions[0].joints={"Pivot"};
+        Check(!w.ConfigurePhysicalAnimation(10,invalid,error),"root servo rejected");
+        request.mode=PhysicalAnimationMode::Passive;
+        Check(w.RequestPhysicalAnimation(10,request,error),"actuation can be released");
+        Advance(w,3);
+        const auto passive=w.PhysicalAnimationSnapshot(10);
+        Check(passive.mode==PhysicalAnimationMode::Passive && passive.observations.size()==2 &&
+              passive.observations.front().torque==0 && passive.observations.back().torque==0,
+              "passive handoff clears solver effort");
+    }
     for (float scale : {1.f, 100.f}) {
         for (bool nonuniform : {false, true}) {
             auto asset = std::make_shared<SkeletalAsset>(*Asset());

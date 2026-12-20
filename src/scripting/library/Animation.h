@@ -27,6 +27,9 @@ export class Ragdoll {
     body(joint) {
         return entity(call("ragdollBody", this.id, joint));
     }
+    contactImpulse(joint, support) {
+        return call("ragdollContactImpulse", this.id, joint, support.id);
+    }
     configurePhysical(settings) {
         return call("ragdollPhysicalConfigure", this.id, settings);
     }

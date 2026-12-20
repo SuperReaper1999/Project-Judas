@@ -1,0 +1,30 @@
+# Prone recovery lab
+
+From the repo root with NumPy, a desktop session and a Release build containing
+judas and judas_model_import_cli, supply the binary directory and a new output directory.
+
+```sh
+python3 -Bu tools/workspace_storage.py run -- bash tests/recovery_lab/run.sh build/carnage23/native /tmp/judas-rise-review
+```
+
+The harness generates a disposable Animation Studio performer project, imports it
+and starts the normal player three times. Open lab/lab.judasproj to replay the full arm
+strength case. The moderate route holds jump for 50% shoulder and elbow effort. The weak route holds the run action at startup to reduce one
+shoulder and elbow to 8% effort. Both use identical authored joint targets.
+Each directory contains a log and screenshots every three simulation ticks.
+Run measure.py with the output directory to recheck all three logs.
+
+The opt-in solverDrives setting uses bounded relative angular drives on the
+full active rig. Reserve driven joints for the controller. The authored clip
+supplies intent. The feet and centre of mass feed back into ankle control.
+The script reads solved palm contacts against the floor and releases the drives
+on sustained asymmetric support. It waits for sustained upright foot support
+before requesting character movement. The normal animation path remains the default.
+
+This single flat-floor rig uses simplified joint geometry. The tuck is stiff.
+No obstacle handling, universal joint limits or general recovery policy is implied.
+
+Run `bash tests/recovery_lab/compare.sh /path/to/output` with FFmpeg and DejaVu
+Sans installed for a synchronized comparison. The first knee leads in mid-tuck,
+then both legs converge for the transfer. The test checks the change from
+palm-dominant pressure to sustained foot loading as well as the motor handover.

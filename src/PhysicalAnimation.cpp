@@ -30,7 +30,7 @@ bool ValidPhysicalAnimationSettings(const PhysicalAnimationSettings& settings,st
     }return true;
 }
 bool PhysicalAnimationSettingsEqual(const PhysicalAnimationSettings& a,const PhysicalAnimationSettings& b){
-    if(a.enabled!=b.enabled||a.regions.size()!=b.regions.size())return false;
+    if(a.solverDrives!=b.solverDrives||a.enabled!=b.enabled||a.regions.size()!=b.regions.size())return false;
     for(size_t i=0;i<a.regions.size();++i){const auto& x=a.regions[i];const auto& y=b.regions[i];
         if(x.id!=y.id||x.joints!=y.joints||x.enabled!=y.enabled||x.stiffness!=y.stiffness||x.damping!=y.damping||x.maxTorque!=y.maxTorque||x.effortWeight!=y.effortWeight||x.poseWeight!=y.poseWeight)return false;
     }return true;
@@ -45,6 +45,7 @@ bool ValidPhysicalAnimationRequest(const PhysicalAnimationRequest& r,std::string
 std::string SerializePhysicalAnimationSettings(const PhysicalAnimationSettings& settings){
     nlohmann::ordered_json j={{"enabled",settings.enabled},{"regions",nlohmann::ordered_json::array()}};
     for(const auto& r:settings.regions)j["regions"].push_back({{"id",r.id},{"joints",r.joints},{"enabled",r.enabled},{"stiffness",r.stiffness},{"damping",r.damping},{"maxTorque",r.maxTorque},{"effortWeight",r.effortWeight},{"poseWeight",r.poseWeight}});
+    if(settings.solverDrives)j["solverDrives"]=true;
     return j.dump();
 }
 bool ParsePhysicalAnimationSettings(const std::string& text,PhysicalAnimationSettings& output,std::string& error){
@@ -52,7 +53,7 @@ bool ParsePhysicalAnimationSettings(const std::string& text,PhysicalAnimationSet
         auto j=nlohmann::ordered_json::parse(text,[](int depth,nlohmann::ordered_json::parse_event_t,const nlohmann::ordered_json&){if(depth>8)throw std::runtime_error("physical animation nesting bound");return true;});
         if(!j.is_object()||!j.contains("regions")||!j["regions"].is_array())throw std::runtime_error("physical animation requires regions array");
         if(j["regions"].size()>8)throw std::runtime_error("physical animation has an eight-region limit");
-        PhysicalAnimationSettings s;s.enabled=j.value("enabled",true);
+        PhysicalAnimationSettings s;s.enabled=j.value("enabled",true);s.solverDrives=j.value("solverDrives",false);
         for(const auto& item:j["regions"]){PhysicalAnimationRegion r;r.id=item.at("id").get<std::string>();r.joints=item.at("joints").get<std::vector<std::string>>();r.enabled=item.value("enabled",true);r.stiffness=item.value("stiffness",30.f);r.damping=item.value("damping",4.f);r.maxTorque=item.value("maxTorque",20.f);r.effortWeight=item.value("effortWeight",1.f);r.poseWeight=item.value("poseWeight",1.f);s.regions.push_back(std::move(r));}
         if(!ValidPhysicalAnimationSettings(s,error))return false;
         output=std::move(s);return true;
