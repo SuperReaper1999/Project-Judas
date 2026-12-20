@@ -11,10 +11,12 @@ Use a separate material asset for a different height setup.
 * **Parallax occlusion** uses 4–32 depth layers with a refined crossing.
   The ray length in filtered texels controls the layer count. A short ray
   through a distant surface needs fewer steps than a close grazing ray.
-  Recesses receive less ambient light according to the difference between
-  the hit height and the neighbourhood mip. The effect fades below the
-  pixel footprint. This approximates local occlusion and cannot cast shadows
-  on another surface. Use mipmapped height maps for the best result.
+  At the intersection the height slope supplies missing normal detail.
+  Normal strength 1 or higher leaves the authored normal in control.
+  Both parallax hits and resolved displaced surfaces sample four directions
+  at two distances to estimate how much ambient light reaches a recess.
+  The sampling radius tracks the filtered pixel footprint. This local
+  shading cannot cast a shadow on another surface. Use mipmapped heights.
   Scale is a UV distance. Start around 0.02. The ray offsets UV0 shading maps
   only. UV1, geometry, depth and cast shadows stay unchanged.
 * **GPU displacement** uses scale in local mesh units, from zero to one.

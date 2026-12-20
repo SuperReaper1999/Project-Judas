@@ -1371,6 +1371,17 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
                 patch=ResolveRelief(mesh,gpuMesh,m,bindingAt(i).overrides,first,count,reliefDetail());
             }
             if(patch && patch->count){
+                // Only resolved patches sample cavity visibility. Unsupported
+                // meshes and the depth and shadow programs need no height reads.
+                const GLint height=shadow?-1:MaterialUniform("uPatchHeight",solid);
+                if(height>=0){
+                    glUniform1f(height,patch->scale);
+                    glUniform1i(MaterialUniform("uTerrainDetailNormal",solid),12);
+                    glActiveTexture(GL_TEXTURE12);
+                    glBindTexture(GL_TEXTURE_2D,patch->texture);
+                    glBindSampler(12,patch->sampler);
+                    glActiveTexture(GL_TEXTURE0);
+                }
                 // Only change vertex-rate attributes. Preserve queued instance attributes.
                 glBindBuffer(GL_ARRAY_BUFFER,patch->buffer);
                 JudasRender::BindMeshAttributes();
@@ -1378,6 +1389,7 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
                     glDrawArraysInstanced(GL_TRIANGLES,0,patch->count,m_activeInstances);
                     ++m_stats.instancedDraws;m_stats.instances+=m_activeInstances;
                 }else glDrawArrays(GL_TRIANGLES,0,patch->count);
+                if(height>=0)glUniform1f(height,0.f);
                 triangles=unsigned(patch->count/3)*(m_submittingBatch?m_activeInstances:1);
                 glBindBuffer(GL_ARRAY_BUFFER,gpuMesh->vbo);
                 JudasRender::BindMeshAttributes();

@@ -326,13 +326,46 @@ uniform float uAlphaCutoff,uMetallic,uRoughness,uNormalStrength,uOcclusionStreng
 uniform bool uFlipV,uModern,uEnvironmentEnabled,uBaseLinear;
 uniform vec4 uBaseFactor,uUVTransform;
 uniform int uMapUVSet[5];uniform vec4 uMapUVTransform[5];uniform float uMapUVRotation[5];
+uniform bool uHasMR,uHasNormal,uHasOcclusion,uHasEmissive,uEmissiveLinear;
 vec2 reliefOffset=vec2(0);
 float reliefAmbient=1.0;
 vec2 mapUV(int i){vec2 p=(uMapUVSet[i]==1?vUV1:vUV+reliefOffset)*uMapUVTransform[i].xy;float c=cos(uMapUVRotation[i]),s=sin(uMapUVRotation[i]);p=mat2(c,s,-s,c)*p+uMapUVTransform[i].zw;p=p*uUVTransform.xy+uUVTransform.zw;if(uFlipV)p.y=1.0-p.y;return p;}
 uniform vec3 uEmission,uCameraPosition;
 #if __VERSION__ >= 450 && !defined(GL_ES)
 uniform float uParallax;
-vec2 reliefRay(vec3 n){
+uniform float uPatchHeight;
+vec4 reliefNeighbours(vec2 st,vec2 stepUV,float lod){
+    vec2 du=vec2(stepUV.x,0),dv=vec2(0,stepUV.y);
+    return vec4(textureLod(uTerrainDetailNormal,st-du,lod).r,
+                textureLod(uTerrainDetailNormal,st+du,lod).r,
+                textureLod(uTerrainDetailNormal,st-dv,lod).r,
+                textureLod(uTerrainDetailNormal,st+dv,lod).r);
+}
+// Integrate cosine-weighted visibility over four horizon directions.
+// A wider sample catches the opposing shoulder of a broad recess.
+float reliefVisibility(vec2 st,float h,vec2 stepUV,float lod,vec4 nearHeights,vec2 scale){
+    vec4 farHeights=reliefNeighbours(st,stepUV*2.5,lod+0.5);
+    vec4 horizon=max(vec4(0),max(nearHeights-h,(farHeights-h)*0.4))*abs(scale.xxyy);
+    return dot(1.0/(1.0+horizon*horizon),vec4(0.25));
+}
+float patchVisibility(){
+    vec2 st=vUV*uUVTransform.xy+uUVTransform.zw;
+    if(uFlipV)st.y=1.0-st.y;
+    vec2 dx=dFdx(st),dy=dFdy(st);
+    vec3 a=dFdx(vWorldPos),b=dFdy(vWorldPos);
+    float area=max(length(cross(a,b)),1e-12);
+    // The inverse-transposed unit normal converts local height into the
+    // perpendicular distance between transformed tangent planes.
+    float height=uPatchHeight/max(length(vWorldNormal),1e-6);
+    vec2 amplitude=height*vec2(length(dx.x*b-dy.x*a),length(dx.y*b-dy.y*a))/area;
+    vec2 size=vec2(textureSize(uTerrainDetailNormal,0));
+    float width=max(1.0,max(length(dx*size),length(dy*size)));
+    float lod=log2(width);
+    vec2 stepUV=max(width/size,0.25*amplitude);
+    float h=textureLod(uTerrainDetailNormal,st,lod).r;
+    return reliefVisibility(st,h,stepUV,lod,reliefNeighbours(st,stepUV,lod),amplitude/stepUV);
+}
+vec2 reliefRay(inout vec3 n){
     vec3 t=vWorldTangent.xyz-n*dot(vWorldTangent.xyz,n);
     if(dot(t,t)<1e-8 || min(abs(uUVTransform.x),abs(uUVTransform.y))<1e-5)return vec2(0);
     t=normalize(t);
@@ -357,13 +390,20 @@ vec2 reliefRay(vec3 n){
         float gap=1.0-textureLod(uTerrainDetailNormal,uv+float(i)*delta,lod).r-float(i)/layers;
         if(gap<=0.0){
             float hit=max(0.0,float(i)+gap/max(prev-gap,1e-6));
-            // Compare the crossing height with the surrounding footprint.
-            // A constant height bias must not darken the whole material.
-            float radius=length(uUVTransform.xy*size)*uParallax;
-            float local=textureLod(uTerrainDetailNormal,uv+hit*delta,
-                                   log2(max(1.0,2.0*radius))).r;
-            float weight=smoothstep(0.0,1.0,radius*inversesqrt(width));
-            reliefAmbient=1.0-weight*clamp((local+hit/layers-1.0)*2.0,0.0,0.55);
+            // Resolve the slope and sky obstruction at the actual intersection.
+            // Keep the stencil at least one filtered texel wide as the view recedes.
+            vec2 st=uv+hit*delta;
+            vec2 amplitude=uUVTransform.xy*uParallax;
+            if(uFlipV)amplitude.y=-amplitude.y;
+            vec2 stepUV=max(vec2(sqrt(width))/size,0.25*abs(amplitude));
+            vec4 heights=reliefNeighbours(st,stepUV,lod);
+            vec2 scale=amplitude/stepUV;
+            vec2 slope=(heights.yw-heights.xz)*0.5*scale;
+            // Blend the macro slope with authored detail without doubling a
+            // full-strength normal map from the same height source.
+            float amount=uHasNormal?1.0-clamp(uNormalStrength,0.0,1.0):1.0;
+            n=normalize(n-(t*slope.x+b*slope.y)*amount);
+            reliefAmbient=reliefVisibility(st,1.0-hit/layers,stepUV,lod,heights,scale);
             return ray*(hit/layers);
         }
         prev=gap;
@@ -372,7 +412,6 @@ vec2 reliefRay(vec3 n){
 }
 #endif
 
-uniform bool uHasMR,uHasNormal,uHasOcclusion,uHasEmissive,uEmissiveLinear;
 uniform float uEnvironmentIntensity,uEnvLevels;
 uniform mat3 uEnvironmentInverse;
 const float PI=3.14159265358979323846;
@@ -431,6 +470,7 @@ void main() {
 #if __VERSION__ >= 450 && !defined(GL_ES)
     if(uParallax>0.0 && !uTerrain && uMaterialModel==1 && uAlphaMode==0)
         reliefOffset=reliefRay(normal);
+    else if(uPatchHeight>0.0)reliefAmbient=patchVisibility();
 #endif
     vec2 materialUV=mapUV(0);
     if(uMaterialModel!=0&&uHasNormal&&!uTerrain){vec3 t=vWorldTangent.xyz-normal*dot(normal,vWorldTangent.xyz);if(dot(t,t)>0.000001){t=normalize(t);vec3 b=cross(normal,t)*vWorldTangent.w;t*=uUVTransform.x<0.0?-1.0:1.0;b*=uUVTransform.y<0.0?-1.0:1.0;vec3 map=texture(uNormal,mapUV(2)).xyz*2.0-1.0;map.xy*=uNormalStrength;normal=normalize(mat3(t,b,normal)*map);}}
