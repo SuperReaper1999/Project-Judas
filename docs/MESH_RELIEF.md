@@ -49,9 +49,14 @@ at most 512 input triangles and no additional LODs. On first use GL_PATCHES or a
 feeds adaptive tessellation control and evaluation shaders. The GPU samples mip
 zero and captures the resulting triangles in a vertex buffer. Colour, depth
 and shadow draws reuse it, including instanced draws. A separately assigned
-shadow proxy remains a different mesh. First use includes shader compilation
-and a synchronous primitive count query. Vulkan also flushes the capture
-submission and waits for it. Avoid spawning many unique patches in a frame. The cache key includes height texture, sampler, scale, UV transform, range and detail.
+shadow proxy remains a different mesh. The first eligible material creation compiles the shared shader. The player
+prepares resident static props at startup, including initially invisible
+props, in non-streaming worlds. It tries the finest allowed level then
+coarser ones and stops starting speculative captures at 8 MiB resident.
+Previously drawn meshes keep their existing levels. Unprepared variants,
+streamed meshes, runtime changes and cache misses still pay for capture
+and a synchronous primitive count query. Vulkan flushes the capture and
+waits for it. Avoid spawning many unique patches in a frame. The cache key includes height texture, sampler, scale, UV transform, range and detail.
 Avoid animating UV transforms. See [adaptive relief](ADAPTIVE_RELIEF.md) for the
 24 MiB cache limit, detail policy and measurements.
 
@@ -109,7 +114,7 @@ python3 tests/check_relief_parity.py "$out"
 
 GTX 970, NVIDIA 580.196.07, OpenGL 4.6 and Vulkan 1.4.312. The 67° and
 87° orthographic views use parallax/displacement scales of .045/.18 for
-the synthetic panel and .008/.016 for brick. Each backend captured 768
+the synthetic panel and .008/.016 for brick. Before perimeter closure each backend captured 768
 triangles from two inputs. Depth from the camera-aligned shadow pass and
 the separate oblique light agreed between backends within 1e-5. The wall
 receiver changed only for displacement. Maximum foreground mean absolute

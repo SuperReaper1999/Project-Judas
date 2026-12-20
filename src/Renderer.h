@@ -116,6 +116,8 @@ public:
                          const glm::vec3& position,const glm::quat& rotation,float width,
                          float minimum,float maximum,const glm::vec3& colour,float alpha,
                          glm::vec2 coverage={0,1}, bool preparedPage=false, unsigned cellsZ=0, float depth=0);
+    // Called at the existing scene loading barrier for resident mesh/material pairs.
+    void PrepareMeshRelief(MeshHandle,const std::vector<MaterialBinding>&);
     void SetMaterialBindings(const std::vector<MaterialBinding>& slots){m_materialBindings=slots;}
     void SetSceneAppearance(bool linear,float exposure,EnvironmentHandle environment,float intensity,const glm::quat& rotation,bool background,const glm::vec3& colour={.08f,.09f,.11f});
     void FlushMaterialBlends();
@@ -516,6 +518,8 @@ private:
     void ReleaseRelief(const ReliefPatch&);
     struct GpuMesh {
         std::vector<ReliefPatch> relief;
+        struct Boundary { std::array<float,512> edges{};unsigned faces=0; };
+        std::shared_ptr<Boundary> boundary;
         unsigned generation=0;
         std::shared_ptr<const int> geometryLease;
         GLuint vao = 0;
@@ -604,6 +608,8 @@ private:
     std::pair<TextureHandle,std::string> AcquireMaterialImage(const TextureData&,bool srgb);
     void ReleaseMaterialImage(TextureHandle,const std::string&);
     struct GpuMaterial {std::array<std::string,6> imageKeys;unsigned generation=0;bool alive=false;MaterialDefinition definition;std::array<TextureHandle,6> textures;std::array<GLuint,6> samplers{};};
+    void PrepareReliefProgram(const MaterialDefinition&);
+    ReliefPatch* ResolveRelief(MeshHandle,GpuMesh*,const GpuMaterial*,const MaterialOverride&,unsigned,unsigned,unsigned);
     GLuint MaterialMapSampler(const GpuMaterial*, unsigned map, TextureHandle, bool eligible);
     std::map<std::pair<int,int>,GLuint> m_anisotropicSamplers;
     unsigned m_maxMaterialAnisotropy=1;

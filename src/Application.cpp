@@ -216,7 +216,21 @@ int Application::Run(int argc, char** argv, ApplicationControl* control) {
                  scene.Settings().name.c_str(), options.scenePath.c_str(), worldCoordinates.Origin().x,
                  worldCoordinates.Origin().y, worldCoordinates.Origin().z);
 
+    // Prepare hidden props once assets are resident. Blocking launches
+    // bypass the splash loop. Leave streaming demand unchanged.
+    auto prepareRelief=[&]{
+        if(auto* assets=world.Resources();assets && !assets->VisualStreaming()){
+            for(const auto& object:world.StaticRenderables()){
+                const auto& render=object.render;
+                if(render.shape!=SceneShape::Mesh)continue;
+                auto mesh=assets->TryGetMesh(render.meshAsset);
+                if(mesh.IsValid())renderer.PrepareMeshRelief(mesh,BuildRenderMaterialBindings(assets,render));
+            }
+        }
+    };
+
     if (options.IsTestRun()) {
+        prepareRelief();
         startupProfile.End();
         return RunTestHarness(window, renderer, play, options.testScriptPath,
             [&]{host.PumpResources();},
@@ -266,6 +280,7 @@ int Application::Run(int argc, char** argv, ApplicationControl* control) {
     }
 
 
+    prepareRelief();
     RuntimeDiagnostics diagnostics(options.fluidDiagnostics,
                                    options.fireDiagnostics, options.liveTelemetry);
     play.SetFixedStepMeasurementFlags(options.fireDiagnostics,

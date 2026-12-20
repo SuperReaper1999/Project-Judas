@@ -116,7 +116,7 @@ static int ReliefFixture(Renderer& r,const std::filesystem::path& out){
             cast.write((char*)pixels.data(),pixels.size());
             r.DestroyMaterial(wall);
             auto err=glGetError();
-            const int expected=mode==2 && !std::getenv("JUDAS_RELIEF_EXPECT_FLAT")?768:2;
+            const int expected=mode==2 && !std::getenv("JUDAS_RELIEF_EXPECT_FLAT")?960:2;
             if(err || triangles!=expected || shadowTriangles!=expected){
                 std::fprintf(stderr,"relief pass GL %x, shadow %llu\n",err,(unsigned long long)shadowTriangles);
                 return 1;

@@ -29,6 +29,11 @@ def check(root, height):
     print(height, "parallax changed", shifted.sum(), "pixels")
     assert shifted.sum() > outlines[0].sum() * .05
     assert (outlines[0] ^ outlines[2]).sum() > outlines[0].sum() * .1
+    # The central scanlines of the sheet must remain solid at grazing incidence.
+    for mask in (outlines[2], shadows[2]):
+        rows = mask[height // 3:2 * height // 3]
+        inside = np.maximum.accumulate(rows, axis=1) & np.maximum.accumulate(rows[:, ::-1], axis=1)[:, ::-1]
+        assert not (inside & ~rows).any(), "sky visible through displaced panel"
 
 
 if __name__ == "__main__":

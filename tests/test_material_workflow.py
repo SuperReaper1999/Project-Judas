@@ -133,7 +133,7 @@ def capture(build, root, run):
     run.mkdir()
     project, = root.glob("*.judasproj")
     prefix = run / "editor"
-    env = dict(os.environ, JUDAS_GRAPHICS="opengl", SDL_AUDIODRIVER="dummy",
+    env = dict(os.environ, JUDAS_GRAPHICS=os.getenv("JUDAS_GRAPHICS","opengl"), SDL_AUDIODRIVER="dummy",
                XDG_DATA_HOME=str(run / "data"), XDG_CONFIG_HOME=str(run / "config"),
                XDG_STATE_HOME=str(run / "state"))
     script = run / "frames.txt"
@@ -151,7 +151,7 @@ def capture(build, root, run):
     assert "cycle 0 started" in output and "finished 0" in output and "failed=0" in output
     if os.getenv("JUDAS_RELIEF_TEST"):
         for log in ("runtime.log", "editor.log"):
-            assert "Relief GPU patches 2 -> 768 triangles" in (run / log).read_text(), log
+            assert "Relief GPU patches 2 -> 960 triangles" in (run / log).read_text(), log
     for name in ("runtime.png", "editor.0.png"):
         verify(run / name)
 

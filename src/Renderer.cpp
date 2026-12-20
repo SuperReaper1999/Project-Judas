@@ -1,3 +1,4 @@
+#include <chrono>
 #include "render/RendererInfrastructure.h"
 #include "PerformanceProfiler.h"
 #include "CookedTexture.h"
@@ -1355,54 +1356,7 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
                !m_terrainGrid && !m_terrainMaterial && !gpuMesh->mutableVertices &&
                palette->empty() && parts==1 && gpuMesh->lods.size()<=1 &&
                count && count<=3*ReliefMaxTriangles && count%3==0 && ValidTexture(m->textures[5])){
-                const auto& def=m->definition;
-                const auto& o=bindingAt(i).overrides;
-                glm::vec4 uv(o.uvScale.value_or(def.uvScale),o.uvOffset.value_or(def.uvOffset));
-                if(def.flipV){uv.y=-uv.y;uv.w=1-uv.w;}
-                const GLuint tex=ResolveTexture(m->textures[5]);
-                auto& cache=gpuMesh->relief;
-                unsigned level=reliefDetail();
-                // A denser source already supplies some of the needed detail.
-                while(level && ReliefBytes(count,level)>ReliefMaxStream)level/=2;
-                auto compatible=[&](const ReliefPatch& item){
-                    return item.texture==tex && item.sampler==m->samplers[5] && item.scale==def.heightScale &&
-                           item.uv==uv && item.first==first && item.inputCount==count;
-                };
-                for(;level>=2;level/=2){
-                    for(auto& item:cache){
-                        if(item.level==level && compatible(item)){
-                            item.lastFrame=m_reliefFrame;
-                            patch=&item;
-                            break;
-                        }
-                    }
-                    if(patch)break;
-                    const auto bytes=ReliefBytes(count,level);
-                    if(!ReserveRelief(bytes))continue;
-                    if(!m_reliefProgram)m_reliefProgram=BuildReliefProgram();
-                    if(!m_reliefProgram)break;
-                    ReliefPatch entry;
-                    entry.texture=tex;entry.sampler=m->samplers[5];entry.uv=uv;
-                    entry.first=first;entry.inputCount=count;entry.scale=def.heightScale;
-                    entry.level=level;entry.bytes=bytes;entry.lastFrame=m_reliefFrame;
-                    entry.count=CaptureRelief(m_reliefProgram,entry.buffer,tex,entry.sampler,uv,
-                        def.heightScale,first,count,gpuMesh->firstIndex,gpuMesh->baseVertex,gpuMesh->ebo!=0,level,bytes);
-                    if(!entry.count){glDeleteBuffers(1,&entry.buffer);break;}
-                    m_reliefBytes+=bytes;
-                    m_reliefPeak=std::max(m_reliefPeak,m_reliefBytes);
-                    if(std::getenv("JUDAS_RELIEF_STATS"))
-                        std::fprintf(stderr,"Relief level %u bytes %zu peak %zu\n",level,m_reliefBytes,m_reliefPeak);
-                    patch=&cache.emplace_back(entry);
-                    break;
-                }
-                // Under pressure reuse an existing finer stream instead of
-                // flattening the surface just because its coarse level is absent.
-                if(!patch){
-                    for(auto& item:cache)
-                        if(compatible(item) && (!patch || item.level<patch->level))patch=&item;
-                    if(patch)patch->lastFrame=m_reliefFrame;
-                    else if(std::getenv("JUDAS_RELIEF_STATS"))std::fprintf(stderr,"Relief flat fallback\n");
-                }
+                patch=ResolveRelief(mesh,gpuMesh,m,bindingAt(i).overrides,first,count,reliefDetail());
             }
             if(patch && patch->count){
                 // Only change vertex-rate attributes. Preserve queued instance attributes.

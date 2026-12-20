@@ -46,6 +46,9 @@ void Renderer::ReleaseMaterialImage(TextureHandle texture,const std::string& key
  if(--found->second.users==0){DestroyTexture(texture);m_materialImages.erase(found);}
 }
 MaterialHandle Renderer::CreateMaterial(const MaterialDefinition& definition){
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    PrepareReliefProgram(definition);
+#endif
  std::string error;if(!ValidateMaterial(definition,error))return {};
  GpuMaterial m;m.alive=true;m.definition=MaterialSettings(definition);
  for(size_t i=0;i<6;++i){const auto& image=definition.maps[i];if(image.embedded.HasImage()){auto acquired=AcquireMaterialImage(image.embedded,(i==0||i==4)&&definition.model!=MaterialModel::Legacy);m.textures[i]=acquired.first;m.imageKeys[i]=std::move(acquired.second);glGenSamplers(1,&m.samplers[i]);auto& s=image.sampler;glSamplerParameteri(m.samplers[i],GL_TEXTURE_WRAP_S,s.wrapS);glSamplerParameteri(m.samplers[i],GL_TEXTURE_WRAP_T,s.wrapT);glSamplerParameteri(m.samplers[i],GL_TEXTURE_MIN_FILTER,s.minFilter);glSamplerParameteri(m.samplers[i],GL_TEXTURE_MAG_FILTER,s.magFilter);}m.definition.maps[i].embedded=TextureData{};}
