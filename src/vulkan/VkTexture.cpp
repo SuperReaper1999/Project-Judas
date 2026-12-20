@@ -3,6 +3,7 @@
 // a rendered picture), so texture coordinates, gl_FragCoord, readbacks and
 // blits need no per-call orientation changes.
 #include "VkCore.h"
+#include "StaticTextureUpload.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1042,6 +1043,9 @@ bool RealizeTexture(Texture &texture) {
     if (texture.image) return true;
     if (texture.specs.empty() || !texture.specs[0].specified || texture.target == GL_TEXTURE_BUFFER) return false;
     const LevelSpec &base = texture.specs[0];
+    if (g->trace)
+        std::fprintf(stderr, "[Vulkan image] %dx%d format=%u serial=%llu\n", base.width, base.height,
+                     unsigned(texture.format), static_cast<unsigned long long>(g->serial));
     std::uint32_t specified = 0;
     while (specified < texture.specs.size() && texture.specs[specified].specified) ++specified;
     const bool layered = IsLayeredTarget(texture.target);
@@ -1333,3 +1337,35 @@ void InstallTextureEntries(std::unordered_map<std::string, void (*)(void)> &tabl
 }
 
 } // namespace JudasVulkan::detail
+
+namespace JudasVulkan {
+void PrepareStaticTexture(std::uint32_t name) {
+    using namespace detail;
+    if (!g || g->pass.active) return;
+    auto* texture = GetTexture(name);
+    if (!texture || texture->image || texture->target != GL_TEXTURE_2D || texture->specs.empty()) return;
+    constexpr VkDeviceSize batch = 32ull << 20;
+    VkDeviceSize bytes = 0;
+    for (const auto& level : texture->specs) bytes += level.data.size();
+    if (bytes < (1ull << 20) || bytes > batch) return;
+
+    // Leave headroom for targets, other applications and later visible assets.
+    VkDeviceSize heap = 0;
+    for (unsigned i = 0; i < g->memoryProperties.memoryHeapCount; ++i) {
+        const auto& h = g->memoryProperties.memoryHeaps[i];
+        if (h.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) heap = std::max(heap, h.size);
+    }
+    if (g->imageBytes + g->deviceBufferBytes + 2 * bytes > heap / 4 * 3) return;
+
+    // The upload ring retains its high water mark. Retire batches during
+    // loading instead of staging the whole scene in a single submission.
+    VkDeviceSize staged = 0;
+    for (const auto& chunk : g->ring)
+        if (chunk.serial == g->serial) staged += chunk.cursor;
+    if (staged + bytes > batch) Flush(true);
+    if (RealizeTexture(*texture) && g->trace)
+        std::fprintf(stderr, "[Vulkan preload] bytes=%llu images=%llu buffers=%llu\n",
+                     static_cast<unsigned long long>(bytes), static_cast<unsigned long long>(g->imageBytes),
+                     static_cast<unsigned long long>(g->bufferBytes));
+}
+} // namespace JudasVulkan

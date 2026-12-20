@@ -228,3 +228,36 @@ feedback binding and texture selection. It now preserves those and generates
 960 triangles at full detail. Both roof edge cases and both route resolutions
 rendered cleanly. The historical black frame lacked a framebuffer trace,
 so the link to this specific failure remains unconfirmed.
+
+### First-use texture stalls on the same route
+
+The remaining two stalls above were four late 2048² Vulkan images each.
+Opaque instance colour CPU self time reached 24.29 and 13.29 ms.
+The non-streaming player loading barrier now prepares resident static
+material maps, including ordinary surfaces, before the relief checks.
+It uses the existing Vulkan image and mip path. Speculative uploads are
+limited to 1–32 MiB of source data per texture, with a 32 MiB staging
+batch threshold and a conservative device heap check. This threshold
+does not cap total ring memory. Streaming, dynamic objects, small maps,
+oversized maps and memory pressure can still incur first-use work.
+JUDAS_VULKAN_TRACE=1 logs image realization and successful preloads.
+
+GTX 970, 580.196.07, offscreen, full shadows, interval zero, uncapped.
+Active ms across frames 1–309 excluding seven screenshot readbacks
+(302 samples). No clipped or discarded steps. Frame zero is separate.
+
+| Player | p50 / p95 / p99 / max | Frame 250 / 297 | Frame zero |
+| --- | --- | --- | --- |
+| Vulkan 1080p warm before, trace | 6.64 / 8.74 / 12.29 / 29.46 | 29.46 / 18.96 | 226.54 |
+| Vulkan 1080p warm | 6.58 / 7.88 / 8.57 / 8.66 | 6.60 / 6.79 | 176.04 |
+| Vulkan 1080p cold, trace | 6.69 / 8.08 / 8.58 / 8.71 | 7.15 / 7.42 | 1635.46 |
+| Vulkan 720p warm | 5.49 / 6.77 / 7.22 / 7.25 | 6.09 / 6.04 | 176.72 |
+| GL 1080p warm | 5.70 / 7.07 / 7.71 / 7.88 | 6.21 / 6.96 | 177.47 |
+
+Warm 1080p Vulkan matched 389 draws / 1,956,873 triangles and 450 /
+2,150,312 at those frames respectively. All seven RGB captures matched.
+Some other runs varied by a few draws. Cold trace preloaded 104 images
+(605,107,520 source bytes). Cold peak RSS 1,578,992 KiB. Relief cache
+peak remained 3,286,080 bytes. Preparation costs loading time before
+frame zero. These numbers exclude that work and do not establish a
+launch speedup or a sustained 120 FPS guarantee.

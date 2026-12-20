@@ -241,8 +241,35 @@ bool Renderer::ReserveRelief(std::size_t bytes){
     return m_reliefBytes+bytes<=limit;
 }
 
+#if defined(JUDAS_VULKAN)
+#include "vulkan/StaticTextureUpload.h"
+#endif
 void Renderer::PrepareMeshRelief(MeshHandle handle,const std::vector<MaterialBinding>& bindings){
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+#if defined(JUDAS_VULKAN)
+    // The non-streaming startup walk already resolves the resident mesh
+    // and its material slots. Include ordinary materials before relief filters.
+    if(JudasVulkan::Active()){
+        auto* mesh=GetMesh(handle);
+        if(!mesh)return;
+        const MaterialBinding empty{};
+        const size_t slots=std::max(size_t(1),mesh->primitives.size());
+        for(size_t i=0;i<slots;++i){
+            const auto& binding=i<bindings.size()?bindings[i]:empty;
+            auto material=binding.handle;
+            if(!material.IsValid() && !binding.explicitAsset && i<mesh->primitives.size()){
+                const auto index=size_t(mesh->primitives[i].material);
+                if(index<mesh->materials.size())material=mesh->materials[index];
+            }
+            const auto* gpu=ValidMaterial(material)?&m_materials[material.id]:nullptr;
+            for(size_t map=0;map<6;++map){
+                const bool replaced=map<binding.textureOverrides.size() && binding.textureOverrides[map];
+                const auto t=replaced?binding.textures[map]:(gpu?gpu->textures[map]:TextureHandle{});
+                if(ValidTexture(t))JudasVulkan::PrepareStaticTexture(m_textures[t.id].textureId);
+            }
+        }
+    }
+#endif
     // Bound speculative work. Preserve space for visible objects and
     // avoid loading additional levels into a busy cache.
     if(!m_reliefProgram || m_reliefBytes>=ReliefBudget/3)return;
