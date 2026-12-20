@@ -502,10 +502,18 @@ private:
     struct ReliefPatch { GLuint buffer=0,sampler=0;
         GLsizei count=0;
         GLuint texture=0;
-        unsigned first=0,inputCount=0;
+        unsigned first=0,inputCount=0,level=0;
+        std::size_t bytes=0;
+        std::uint64_t lastFrame=0;
         float scale=0;
         glm::vec4 uv{}; };
     GLuint m_reliefProgram=0;
+    unsigned m_activeReliefLevel=0;
+    int m_reliefViewportHeight=1;
+    std::uint64_t m_reliefFrame=0;
+    std::size_t m_reliefBytes=0,m_reliefPeak=0;
+    bool ReserveRelief(std::size_t);
+    void ReleaseRelief(const ReliefPatch&);
     struct GpuMesh {
         std::vector<ReliefPatch> relief;
         unsigned generation=0;
@@ -688,7 +696,7 @@ private:
                           const std::vector<glm::mat4>& palette,TextureHandle,const glm::vec3& tint,float alpha,
                           const std::vector<std::string>* hiddenParts,MaterialAt&&,BindingAt&&,AlphaAt&&);
     unsigned m_activeInstances=0,m_activeBatchLod=0;bool m_activeBatchReversed=false, m_activeBatchSolid=false;float m_meshLodMultiplier=1;
-    void QueueMeshInstance(MeshHandle,TextureHandle,const glm::mat4&,glm::vec4,unsigned lod,
+    void QueueMeshInstance(MeshHandle,TextureHandle,const glm::mat4&,glm::vec4,unsigned lod,unsigned reliefLevel,
                            float shadowAlpha, const std::vector<MaterialBinding>&, bool bindingsStable);
 
     GLint m_shadowSavedFramebuffer=0;glm::ivec4 m_shadowSavedViewport{0};

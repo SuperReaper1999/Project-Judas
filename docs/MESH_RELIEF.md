@@ -45,15 +45,15 @@ missing height and zero scale leave the base surface in place. No automatic
 switch from displacement to parallax. Terrain uses its own material system.
 
 Displacement requires one static, immutable, unskinned triangle primitive,
-at most 128 input triangles and no additional LODs. On first use GL_PATCHES or a Vulkan patch list
-feeds level-16 tessellation control and evaluation shaders. The GPU samples mip
+at most 512 input triangles and no additional LODs. On first use GL_PATCHES or a Vulkan patch list
+feeds adaptive tessellation control and evaluation shaders. The GPU samples mip
 zero and captures the resulting triangles in a vertex buffer. Colour, depth
 and shadow draws reuse it, including instanced draws. A separately assigned
 shadow proxy remains a different mesh. First use includes shader compilation
 and a synchronous primitive count query. Vulkan also flushes the capture
-submission and waits for it. Avoid spawning many unique patches in a frame. Each mesh caches up to four variants
-by height texture, sampler, scale, UV transform and range. Each input triangle
-costs about 63 KiB of captured vertices per variant. Avoid animating UV transforms.
+submission and waits for it. Avoid spawning many unique patches in a frame. The cache key includes height texture, sampler, scale, UV transform, range and detail.
+Avoid animating UV transforms. See [adaptive relief](ADAPTIVE_RELIEF.md) for the
+24 MiB cache limit, detail policy and measurements.
 
 Collision and visibility bounds remain those of the original mesh. Leave margin
 for displacement near frustum edges. Split normals, mismatched UV seams or

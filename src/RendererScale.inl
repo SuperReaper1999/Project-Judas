@@ -43,12 +43,12 @@ void Renderer::BeginMeshBatch(){
  if(m_collectingBatch)return;
  m_render->submission.Clear();m_collectingBatch=true;
 }
-void Renderer::QueueMeshInstance(MeshHandle mesh,TextureHandle texture,const glm::mat4& model,glm::vec4 tint,unsigned lod,
+void Renderer::QueueMeshInstance(MeshHandle mesh,TextureHandle texture,const glm::mat4& model,glm::vec4 tint,unsigned lod,unsigned reliefLevel,
                                  float shadowAlpha,const std::vector<MaterialBinding>& bindings,bool bindingsStable){
  const auto started=m_render->submissionTimings.Start();
  const bool reversed=glm::determinant(glm::mat3(model))<0;
- const bool flush=m_render->orderedInstances?m_render->submission.AddOrdered(mesh,texture,model,tint,lod,reversed,bindings):
-                       m_render->submission.Add(mesh,texture,model,tint,lod,reversed,bindings,shadowAlpha,bindingsStable);
+ const bool flush=m_render->orderedInstances?m_render->submission.AddOrdered(mesh,texture,model,tint,lod,reversed,bindings,reliefLevel):
+                       m_render->submission.Add(mesh,texture,model,tint,lod,reversed,bindings,shadowAlpha,bindingsStable,reliefLevel);
  m_render->submissionTimings.Queue(started,m_shadowPassActive);
  if(flush){
      EndMeshBatch();BeginMeshBatch();
@@ -192,7 +192,7 @@ void Renderer::EndMeshBatch(){
       m_nativeMesh->instances=JudasVulkan::Gfx::AllocateTransient(std::uint32_t(bytes));
       std::memcpy(m_nativeMesh->instances.data,batch.instances.data(),bytes);
       m_stats.instanceBytes=std::max(m_stats.instanceBytes,bytes);m_stats.uploadedBytes+=bytes;++m_stats.uploadCalls;
-      m_submittingBatch=true;m_activeInstances=unsigned(batch.instances.size());m_activeBatchReversed=batch.reversed;m_activeBatchLod=batch.lod;
+      m_submittingBatch=true;m_activeInstances=unsigned(batch.instances.size());m_activeBatchReversed=batch.reversed;m_activeBatchLod=batch.lod;m_activeReliefLevel=batch.reliefLevel;
       DrawMeshBound(batch.mesh,{0,0,0},{1,0,0,0},{1,1,1},batch.texture,{1,1,1},1,nullptr,nullptr,batch.bindings);
       m_submittingBatch=false;continue;
   }
@@ -237,7 +237,7 @@ void Renderer::EndMeshBatch(){
   m_stats.uploadedBytes+=bytes;++m_stats.uploadCalls;
   for(unsigned c=0;c<4;++c){glEnableVertexAttribArray(9+c);glVertexAttribPointer(9+c,4,GL_FLOAT,GL_FALSE,sizeof(Instance),reinterpret_cast<void*>(slice.offset+sizeof(glm::vec4)*c));glVertexAttribDivisor(9+c,1);}
   glEnableVertexAttribArray(13);glVertexAttribPointer(13,4,GL_FLOAT,GL_FALSE,sizeof(Instance),reinterpret_cast<void*>(slice.offset+offsetof(Instance,tint)));glVertexAttribDivisor(13,1);
-  m_submittingBatch=true;m_activeInstances=run.commands?run.commands:unsigned(batch.instances.size());m_activeBatchReversed=batch.reversed;m_activeBatchLod=batch.lod;
+  m_submittingBatch=true;m_activeInstances=run.commands?run.commands:unsigned(batch.instances.size());m_activeBatchReversed=batch.reversed;m_activeBatchLod=batch.lod;m_activeReliefLevel=batch.reliefLevel;
   m_activeBatchSolid=m_solidProgram && !depthOnly && !m_shadowPassActive &&
       std::all_of(batch.instances.begin(),batch.instances.end(),[](const auto& item){return item.tint.a==1.f;});
   const auto before=m_stats.drawCalls;
@@ -501,6 +501,7 @@ size_t Renderer::EnvironmentResidentBytes(EnvironmentHandle h) const {
 }
 
 bool Renderer::HasViewDependentMeshLods() const {
+    if(m_reliefBytes)return true;
     // The multiplier is set per renderable. The previous object's choice is
     // not a world-wide policy and cannot qualify reuse for another camera.
     for (const auto& mesh : m_meshes)

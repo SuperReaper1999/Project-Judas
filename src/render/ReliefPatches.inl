@@ -14,6 +14,7 @@ void main(){v.p=p;v.n=n;v.uv=uv;v.secondary=secondary;v.tangent=tangent;}
 )";
     const char* control=R"(#version 450 core
 layout(vertices=3) out;
+uniform float detail;
 in Control { vec3 p,n; vec2 uv,secondary; vec4 tangent; } v[];
 out PatchData { vec3 p,n; vec2 uv,secondary; vec4 tangent; } c[];
 void main(){
@@ -23,8 +24,8 @@ void main(){
     c[gl_InvocationID].secondary=v[gl_InvocationID].secondary;
     c[gl_InvocationID].tangent=v[gl_InvocationID].tangent;
     if(gl_InvocationID==0){
-        gl_TessLevelInner[0]=16;
-        gl_TessLevelOuter[0]=gl_TessLevelOuter[1]=gl_TessLevelOuter[2]=16;
+        gl_TessLevelInner[0]=detail;
+        gl_TessLevelOuter[0]=gl_TessLevelOuter[1]=gl_TessLevelOuter[2]=detail;
     }
 }
 )";
@@ -74,7 +75,7 @@ void main(){
 
 GLsizei CaptureRelief(GLuint program,GLuint& buffer,GLuint texture,GLuint sampler,
                       glm::vec4 uv,float scale,GLuint first,GLuint count,
-                      GLuint firstIndex,GLint base,bool indexed){
+                      GLuint firstIndex,GLint base,bool indexed,unsigned level,std::size_t bytes){
     static_assert(sizeof(MeshVertex)==14*sizeof(float));
     GLint previous=0,patch=0,oldTexture=0,oldSampler=0;
     glGetIntegerv(GL_CURRENT_PROGRAM,&previous);
@@ -86,10 +87,10 @@ GLsizei CaptureRelief(GLuint program,GLuint& buffer,GLuint texture,GLuint sample
     glUseProgram(program);
     glUniform4fv(glGetUniformLocation(program,"transformUV"),1,glm::value_ptr(uv));
     glUniform1f(glGetUniformLocation(program,"amplitude"),scale);
+    glUniform1f(glGetUniformLocation(program,"detail"),float(level));
     glGenBuffers(1,&buffer);
     glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER,buffer);
-    // Tessellation level 16 emits 384 triangles per triangular domain.
-    glBufferData(GL_TRANSFORM_FEEDBACK_BUFFER,GLsizeiptr(count)*384*sizeof(MeshVertex),nullptr,GL_STATIC_COPY);
+    glBufferData(GL_TRANSFORM_FEEDBACK_BUFFER,GLsizeiptr(bytes),nullptr,GL_STATIC_COPY);
     glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER,0,buffer);
     GLuint query=0,written=0;
     if(JudasVulkan::Active()){
@@ -116,7 +117,43 @@ GLsizei CaptureRelief(GLuint program,GLuint& buffer,GLuint texture,GLuint sample
     glUseProgram(previous);
     glBindTexture(GL_TEXTURE_2D,oldTexture);glBindSampler(0,oldSampler);
     std::fprintf(stderr,"Relief GPU patches %u -> %u triangles\n",count/3,written);
-    return GLsizei(written*3);
+    return written*3*sizeof(MeshVertex)==bytes ? GLsizei(written*3) : 0;
 }
 }
 #endif
+
+// The cache owns only the interleaved generated streams. Limit the total
+// independently of source mesh count and the number of material variants.
+namespace {
+constexpr std::size_t ReliefBudget = 24u*1024*1024;
+constexpr unsigned ReliefMaxTriangles = 512;
+constexpr std::size_t ReliefBytes(unsigned vertices,unsigned level){
+    // Equal even outer and inner factors give 3*level^2/2 triangles per patch.
+    return std::size_t(vertices)*(3*level*level/2)*sizeof(MeshVertex);
+}
+constexpr auto ReliefMaxStream=ReliefBytes(32*3,16);
+static_assert(ReliefBytes(ReliefMaxTriangles*3,4)==ReliefMaxStream);
+}
+void Renderer::ReleaseRelief(const ReliefPatch& item){
+    glDeleteBuffers(1,&item.buffer);
+    m_reliefBytes-=item.bytes;
+}
+bool Renderer::ReserveRelief(std::size_t bytes){
+    // Large streams cannot consume the tail reserved for coarse patches.
+    const auto limit=bytes>ReliefBytes(ReliefMaxTriangles*3,2)?14u*1024*1024:ReliefBudget;
+    if(m_reliefBytes+bytes<=limit)return true;
+    // Reclaim stale levels in one sweep, keeping current and previous frames
+    // pinned. A shadow draw cannot evict geometry required by its colour draw.
+    if(m_render->reliefSweep!=m_reliefFrame){
+        m_render->reliefSweep=m_reliefFrame;
+        for(auto& mesh:m_meshes){
+            auto& entries=mesh.relief;
+            entries.erase(std::remove_if(entries.begin(),entries.end(),[&](const ReliefPatch& entry){
+                if(entry.lastFrame+1>=m_reliefFrame)return false;
+                ReleaseRelief(entry);
+                return true;
+            }),entries.end());
+        }
+    }
+    return m_reliefBytes+bytes<=limit;
+}

@@ -14,6 +14,7 @@ struct OpaqueBatch {
     unsigned lod = 0;
     std::vector<MeshInstance> instances;
     float shadowAlpha = 1.0f;
+    unsigned reliefLevel = 0;
 };
 // Owns only pass-scoped compatibility and draw records. It never resolves GPU
 // handles or changes scene/resource ownership. Keys compare typed material state
@@ -26,11 +27,11 @@ class SubmissionQueue {
     SubmissionQueue& operator=(const SubmissionQueue&) = delete;
     bool Add(MeshHandle, TextureHandle, const glm::mat4&, glm::vec4, unsigned lod,
              bool reversed, const std::vector<MaterialBinding>&, float shadowAlpha = 1.0f,
-             bool bindingsStable = false);
+             bool bindingsStable = false, unsigned reliefLevel = 0);
     // Consecutive-compatible batching for already sorted alpha submissions.
     // Unlike Add, this never groups across an intervening incompatible draw.
     bool AddOrdered(MeshHandle, TextureHandle, const glm::mat4&, glm::vec4, unsigned lod,
-                    bool reversed, const std::vector<MaterialBinding>&);
+                    bool reversed, const std::vector<MaterialBinding>&, unsigned reliefLevel = 0);
     const std::vector<OpaqueBatch>& Batches() const;
     void Clear();
   private:

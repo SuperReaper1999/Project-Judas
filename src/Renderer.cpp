@@ -673,6 +673,8 @@ void Renderer::DrawDebugLines(const std::vector<DebugLine>& lines, bool depthTes
 }
 
 void Renderer::BeginFrame(int windowWidth, int windowHeight) {
+    ++m_reliefFrame;
+    m_reliefViewportHeight=windowHeight;
     m_render->skinnedBounds.Clear();
     m_render->submissionTimings.Begin();
     InvalidateMaterialUniformState();
@@ -1053,7 +1055,7 @@ void Renderer::DestroyMesh(MeshHandle handle) {
     GpuMesh* mesh = GetMesh(handle);
     if (!mesh) return;
     m_render->waterPass.Forget((std::uint64_t(handle.generation)<<32)|handle.id);
-    for(auto& item:mesh->relief)glDeleteBuffers(1,&item.buffer);
+    for(auto& item:mesh->relief)ReleaseRelief(item);
     mesh->relief.clear();
     const bool releaseGeometry=!mesh->geometryLease||mesh->geometryLease.use_count()==1;
     if (releaseGeometry) {
@@ -1302,6 +1304,21 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
         return orientation;
     };
     auto reversedAt=[&](size_t i){return m_submittingBatch?m_activeBatchReversed:glm::determinant(glm::mat3(model*orientationAt(i)))<0;};
+    // Pick once per instance, before batching. Shadow charts use the same
+    // camera and viewport as colour, never the shadow atlas resolution.
+    auto reliefDetail=[&]() -> unsigned {
+        if(m_submittingBatch)return m_activeReliefLevel;
+        if(parts!=1)return 0;
+        const auto* material=materialAt(0);
+        if(!material || material->definition.relief!=MaterialDefinition::Relief::Displacement)return 0;
+        const auto magnitude=glm::abs(scale);
+        const float radius=glm::length((gpuMesh->bounds.max-gpuMesh->bounds.min)*magnitude)*.5f;
+        const auto centre=m_view*model*glm::vec4((gpuMesh->bounds.max+gpuMesh->bounds.min)*.5f,1);
+        float pixels=.5f*m_reliefViewportHeight*std::abs(m_projection[1][1])*
+            material->definition.heightScale*std::max({magnitude.x,magnitude.y,magnitude.z});
+        if(std::abs(m_projection[3][3])<.5f)pixels/=std::max(.01f,-centre.z-radius);
+        return pixels>4.f?16:pixels>2.f?8:pixels>1.f?4:2;
+    };
     auto submit=[&](bool shadow,bool solid){
         std::optional<JudasRender::ShadowPrimitiveRange> merged;
         if(shadow&&m_render->coalesceOpaqueShadow&&(!hiddenParts||hiddenParts->empty())&&gpuMesh->structuralSections.empty())
@@ -1337,29 +1354,54 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
                (!JudasVulkan::Active() || JudasVulkan::CanCapturePatches()) &&
                !m_terrainGrid && !m_terrainMaterial && !gpuMesh->mutableVertices &&
                palette->empty() && parts==1 && gpuMesh->lods.size()<=1 &&
-               count && count<=384 && count%3==0 && ValidTexture(m->textures[5])){
+               count && count<=3*ReliefMaxTriangles && count%3==0 && ValidTexture(m->textures[5])){
                 const auto& def=m->definition;
                 const auto& o=bindingAt(i).overrides;
                 glm::vec4 uv(o.uvScale.value_or(def.uvScale),o.uvOffset.value_or(def.uvOffset));
                 if(def.flipV){uv.y=-uv.y;uv.w=1-uv.w;}
                 const GLuint tex=ResolveTexture(m->textures[5]);
                 auto& cache=gpuMesh->relief;
-                for(auto& item:cache)
-                    if(item.texture==tex && item.sampler==m->samplers[5] && item.scale==def.heightScale &&
-                       item.uv==uv && item.first==first && item.inputCount==count)patch=&item;
-                if(!patch){
-                    if(!m_reliefProgram)m_reliefProgram=BuildReliefProgram();
-                    if(m_reliefProgram){
-                        if(cache.size()>=4){
-                            glDeleteBuffers(1,&cache.front().buffer);
-                            cache.erase(cache.begin());
+                unsigned level=reliefDetail();
+                // A denser source already supplies some of the needed detail.
+                while(level && ReliefBytes(count,level)>ReliefMaxStream)level/=2;
+                auto compatible=[&](const ReliefPatch& item){
+                    return item.texture==tex && item.sampler==m->samplers[5] && item.scale==def.heightScale &&
+                           item.uv==uv && item.first==first && item.inputCount==count;
+                };
+                for(;level>=2;level/=2){
+                    for(auto& item:cache){
+                        if(item.level==level && compatible(item)){
+                            item.lastFrame=m_reliefFrame;
+                            patch=&item;
+                            break;
                         }
-                        patch=&cache.emplace_back();
-                        patch->texture=tex;patch->sampler=m->samplers[5];patch->uv=uv;
-                        patch->first=first;patch->inputCount=count;patch->scale=def.heightScale;
-                        patch->count=CaptureRelief(m_reliefProgram,patch->buffer,tex,m->samplers[5],uv,
-                            def.heightScale,first,count,gpuMesh->firstIndex,gpuMesh->baseVertex,gpuMesh->ebo!=0);
                     }
+                    if(patch)break;
+                    const auto bytes=ReliefBytes(count,level);
+                    if(!ReserveRelief(bytes))continue;
+                    if(!m_reliefProgram)m_reliefProgram=BuildReliefProgram();
+                    if(!m_reliefProgram)break;
+                    ReliefPatch entry;
+                    entry.texture=tex;entry.sampler=m->samplers[5];entry.uv=uv;
+                    entry.first=first;entry.inputCount=count;entry.scale=def.heightScale;
+                    entry.level=level;entry.bytes=bytes;entry.lastFrame=m_reliefFrame;
+                    entry.count=CaptureRelief(m_reliefProgram,entry.buffer,tex,entry.sampler,uv,
+                        def.heightScale,first,count,gpuMesh->firstIndex,gpuMesh->baseVertex,gpuMesh->ebo!=0,level,bytes);
+                    if(!entry.count){glDeleteBuffers(1,&entry.buffer);break;}
+                    m_reliefBytes+=bytes;
+                    m_reliefPeak=std::max(m_reliefPeak,m_reliefBytes);
+                    if(std::getenv("JUDAS_RELIEF_STATS"))
+                        std::fprintf(stderr,"Relief level %u bytes %zu peak %zu\n",level,m_reliefBytes,m_reliefPeak);
+                    patch=&cache.emplace_back(entry);
+                    break;
+                }
+                // Under pressure reuse an existing finer stream instead of
+                // flattening the surface just because its coarse level is absent.
+                if(!patch){
+                    for(auto& item:cache)
+                        if(compatible(item) && (!patch || item.level<patch->level))patch=&item;
+                    if(patch)patch->lastFrame=m_reliefFrame;
+                    else if(std::getenv("JUDAS_RELIEF_STATS"))std::fprintf(stderr,"Relief flat fallback\n");
                 }
             }
             if(patch && patch->count){
@@ -1459,7 +1501,7 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
         // batch. With GL_LESS the first surface wins at equal depth.
         const bool opaqueBatch=!blended&&!masked;
         if((opaqueBatch||shadowBatch||m_render->orderedInstances)&&std::abs(glm::determinant(glm::mat3(model)))>1e-12f){
-            QueueMeshInstance(mesh,texture,model,{tintColor,alpha},lod,shadowBatch&&masked?alpha:1.0f,
+            QueueMeshInstance(mesh,texture,model,{tintColor,alpha},lod,reliefDetail(),shadowBatch&&masked?alpha:1.0f,
                               bindings,bindingsStable);
             return;
         }

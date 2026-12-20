@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <fstream>
 #include "ReliefFixture.inl"
+#include "ReliefStreet.inl"
 int main(int argc,char** argv){std::string error;unsigned checks=0,failures=0;auto check=[&](bool ok,const char* message){++checks;failures+=!ok;std::printf("%s %s\n",ok?"PASS":"FAIL",message);};std::filesystem::path out=argc>1?argv[1]:"build/m57-tests";std::filesystem::create_directories(out);
  {
     MaterialDefinition height,loaded;
@@ -26,6 +27,7 @@ int main(int argc,char** argv){std::string error;unsigned checks=0,failures=0;au
  }
  MaterialDefinition m,round;m.metallic=.3;m.maps[0].asset="57575757575757575757575757575701";check(ParseMaterial(SerializeMaterial(m),round,error)&&SerializeMaterial(round)==SerializeMaterial(m),"material round trip");check(!ParseMaterial("JudasMaterial 1 roughness -1",round,error),"invalid parameter rejected");MaterialOverride o;o.roughness=.9;check(ApplyMaterialOverride(m,o).roughness==.9f&&m.roughness==.5f,"isolated instance override");check(ApplyMaterialOverride(m,{}).roughness==m.roughness,"revert returns source");std::vector<MaterialSlot> slots{{m.maps[0].asset,o}},back;check(DecodeMaterialSlots(EncodeMaterialSlots(slots),back,error)&&EncodeMaterialSlots(back)==EncodeMaterialSlots(slots),"slot overrides round trip");
  EngineHost host;check(host.Init("M57 GL material checks",std::getenv("JUDAS_RELIEF_TEST")?1920:256,std::getenv("JUDAS_RELIEF_TEST")?1080:256,false,error),"actual OpenGL host");if(failures){std::puts(error.c_str());return 1;}auto& r=host.GetRenderer();std::printf("GPU %s / %s\n",glGetString(GL_VENDOR),glGetString(GL_RENDERER));auto view=glm::lookAt(glm::vec3(0,0,4),glm::vec3(0),glm::vec3(0,1,0));auto projection=glm::perspective(glm::radians(45.f),1.f,.1f,20.f);r.SetCamera(view,projection);r.SetLighting({0,0,1},{1,1,1},{0,0,0});
+ if(auto folder=std::getenv("JUDAS_RELIEF_STREET"))return ReliefStreet(r,out,folder);
  if(std::getenv("JUDAS_RELIEF_TEST"))return ReliefFixture(r,out);
  // M71's ordinary primitive-only lab exposed a sampler-type conflict that
  // rendering a skinned asset earlier accidentally hid. Prove a cold first

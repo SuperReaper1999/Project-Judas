@@ -81,6 +81,16 @@ bool SameMatrix(const glm::mat4 &a, const glm::mat4 &b) {
 } // namespace
 
 int main() {
+    for (bool plain : {true,false}) {
+        JudasRender::SubmissionQueue queue;
+        Draw draw;
+        if (plain) draw.bindings.clear();
+        for (unsigned level : {2u,16u,2u})
+            queue.Add(draw.mesh,draw.texture,draw.model,draw.tint,0,false,draw.bindings,1.f,true,level);
+        const auto& batches=queue.Batches();
+        Check(batches.size()==2 && batches[0].reliefLevel==2 && batches[1].reliefLevel==16 &&
+              batches[0].instances.size()==2,"relief levels split batches and retain equal-level instancing");
+    }
     {
         JudasRender::SubmissionQueue queue;
         Draw draw;

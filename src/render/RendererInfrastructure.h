@@ -46,6 +46,7 @@ struct SubmissionTimings {
     }
 };
 struct RendererInfrastructure {
+    std::uint64_t reliefSweep=0;
     // Resolve these once per linked program. A dense view can otherwise
     // repeat six name lookups for every depth and colour draw.
     struct MeshLocations {

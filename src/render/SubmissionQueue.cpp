@@ -19,7 +19,7 @@ struct BindingKey {
     }
 };
 struct BatchKey {
-    std::array<unsigned, 7> identity;
+    std::array<unsigned, 8> identity;
     std::vector<BindingKey> bindings;
     bool operator<(const BatchKey& b) const { return std::tie(identity, bindings) < std::tie(b.identity, b.bindings); }
 };
@@ -28,9 +28,9 @@ std::uint32_t Bits(float value) {
     std::memcpy(&bits, &value, sizeof(bits));
     return bits;
 }
-auto Identity(MeshHandle mesh, TextureHandle texture, unsigned lod, bool reversed, float shadowAlpha) {
+auto Identity(MeshHandle mesh, TextureHandle texture, unsigned lod, bool reversed, float shadowAlpha, unsigned level) {
     return decltype(BatchKey::identity){mesh.id, mesh.generation, texture.id, texture.generation,
-                                       lod, unsigned(reversed), Bits(shadowAlpha)};
+                                       lod, unsigned(reversed), Bits(shadowAlpha), level};
 }
 struct KeyWriter {
     BindingKey key;
@@ -76,9 +76,9 @@ SubmissionQueue::~SubmissionQueue() = default;
 bool SubmissionQueue::Add(MeshHandle mesh, TextureHandle texture, const glm::mat4& model,
                            glm::vec4 tint, unsigned lod, bool reversed,
                            const std::vector<MaterialBinding>& bindings, float shadowAlpha,
-                           bool bindingsStable) {
+                           bool bindingsStable, unsigned level) {
     storage->lastOrdered.reset();
-    const auto identity = Identity(mesh,texture,lod,reversed,shadowAlpha);
+    const auto identity = Identity(mesh,texture,lod,reversed,shadowAlpha,level);
     // Visible, distinct meshes with no material slots often only appear
     // once. Index their first batch directly, keeping the full key lookup
     // for collisions and alternate bindings on the same mesh.
@@ -88,12 +88,12 @@ bool SubmissionQueue::Add(MeshHandle mesh, TextureHandle texture, const glm::mat
         auto& plain = storage->plain;
         if (slot >= plain.size()) plain.resize(slot+1);
         if (!plain[slot]) {
-            storage->batches.push_back({mesh,texture,{},reversed,lod,{{model,tint}},shadowAlpha});
+            storage->batches.push_back({mesh,texture,{},reversed,lod,{{model,tint}},shadowAlpha,level});
             plain[slot] = unsigned(storage->batches.size());
             return false;
         }
         auto& batch = storage->batches[plain[slot]-1];
-        if (Identity(batch.mesh,batch.texture,batch.lod,batch.reversed,batch.shadowAlpha)==identity) {
+        if (Identity(batch.mesh,batch.texture,batch.lod,batch.reversed,batch.shadowAlpha,batch.reliefLevel)==identity) {
             batch.instances.push_back({model,tint});
             return batch.instances.size() == 16384;
         }
@@ -111,7 +111,7 @@ bool SubmissionQueue::Add(MeshHandle mesh, TextureHandle texture, const glm::mat
     key.bindings.reserve(bindings.size());
     for (const auto& binding : bindings) key.bindings.push_back(Key(binding));
     auto [it, inserted] = storage->lookup.emplace(std::move(key), storage->batches.size());
-    if (inserted) storage->batches.push_back({mesh, texture, bindings, reversed, lod, {}, shadowAlpha});
+    if (inserted) storage->batches.push_back({mesh, texture, bindings, reversed, lod, {}, shadowAlpha,level});
     if (known) known->emplace_back(identity,it->second);
     auto& instances = storage->batches[it->second].instances;
     instances.push_back({model, tint});
@@ -119,15 +119,15 @@ bool SubmissionQueue::Add(MeshHandle mesh, TextureHandle texture, const glm::mat
 }
 bool SubmissionQueue::AddOrdered(MeshHandle mesh, TextureHandle texture, const glm::mat4& model,
                                 glm::vec4 tint, unsigned lod, bool reversed,
-                                const std::vector<MaterialBinding>& bindings) {
+                                const std::vector<MaterialBinding>& bindings, unsigned level) {
     storage->lookup.clear(); // Ordered submissions form a barrier to global regrouping.
     storage->plain.clear();
     storage->stable.clear();
-    BatchKey key{{mesh.id,mesh.generation,texture.id,texture.generation,lod,unsigned(reversed)}, {}};
+    BatchKey key{{mesh.id,mesh.generation,texture.id,texture.generation,lod,unsigned(reversed),0,level}, {}};
     key.bindings.reserve(bindings.size());
     for(const auto& binding:bindings)key.bindings.push_back(Key(binding));
     if(!storage->lastOrdered || key<*storage->lastOrdered || *storage->lastOrdered<key)
-        storage->batches.push_back({mesh,texture,bindings,reversed,lod,{}});
+        storage->batches.push_back({mesh,texture,bindings,reversed,lod,{},1.f,level});
     storage->lastOrdered=std::move(key);
     auto& instances=storage->batches.back().instances;
     instances.push_back({model,tint});

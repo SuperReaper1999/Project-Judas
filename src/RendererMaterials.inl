@@ -76,7 +76,7 @@ void Renderer::DestroyMaterial(MaterialHandle handle){if(!ValidMaterial(handle))
  if(m.samplers[5])for(auto& mesh:m_meshes){
   mesh.relief.erase(std::remove_if(mesh.relief.begin(),mesh.relief.end(),[&](const auto& patch){
    if(patch.sampler!=m.samplers[5])return false;
-   glDeleteBuffers(1,&patch.buffer);return true;
+   ReleaseRelief(patch);return true;
   }),mesh.relief.end());
  }
  for(size_t i=0;i<m.textures.size();++i)ReleaseMaterialImage(m.textures[i],m.imageKeys[i]);
