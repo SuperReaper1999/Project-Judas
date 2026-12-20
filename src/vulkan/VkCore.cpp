@@ -1302,6 +1302,15 @@ bool Init(SDL_Window *window, int glMajor, int glMinor, std::string &error, bool
             vkGetPhysicalDeviceFeatures2(g->physical, &query);
             if (feedback.transformFeedback) {
                 g->transformFeedback = true;
+                VkPhysicalDeviceTransformFeedbackPropertiesEXT limits{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TRANSFORM_FEEDBACK_PROPERTIES_EXT};
+                VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+                props.pNext = &limits;
+                vkGetPhysicalDeviceProperties2(g->physical, &props);
+                const auto* policy = std::getenv("JUDAS_VULKAN_TESSELLATION");
+                g->patchCapture = (!policy || std::strcmp(policy,"0")) &&
+                    g->features.tessellationShader && limits.transformFeedbackQueries &&
+                    limits.maxTransformFeedbackBufferDataStride >= 56 && limits.maxTransformFeedbackBufferSize >= 384*384*56;
+                enable.features.tessellationShader = g->patchCapture;
                 deviceExtensions.push_back(VK_EXT_TRANSFORM_FEEDBACK_EXTENSION_NAME);
                 feedback.geometryStreams = VK_FALSE;
                 feedback.pNext = const_cast<void *>(enable13.pNext);

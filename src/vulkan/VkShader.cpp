@@ -26,10 +26,13 @@ constexpr unsigned kUniformShift = 0, kStorageShift = 64, kSamplerShift = 128, k
 bool glslangReady = false;
 
 EShLanguage StageOf(GLenum type) {
+    if (type == GL_TESS_CONTROL_SHADER) return EShLangTessControl;
+    if (type == GL_TESS_EVALUATION_SHADER) return EShLangTessEvaluation;
     return type == GL_VERTEX_SHADER ? EShLangVertex : type == GL_FRAGMENT_SHADER ? EShLangFragment
                                                                                  : EShLangCompute;
 }
-int ModuleIndex(GLenum type) { return type == GL_VERTEX_SHADER ? 0 : type == GL_FRAGMENT_SHADER ? 1 : 2; }
+int ModuleIndex(GLenum type) { return type == GL_VERTEX_SHADER ? 0 : type == GL_FRAGMENT_SHADER ? 1 :
+    type == GL_TESS_CONTROL_SHADER ? 3 : type == GL_TESS_EVALUATION_SHADER ? 4 : 2; }
 
 // Vulkan clip space has z in [0, w]; OpenGL has z in [-w, w]. The renderer's
 // matrices and shaders are written for OpenGL. Devices with
@@ -633,7 +636,8 @@ void FinishReflection(Program &program) {
 bool BuildLayouts(Program &program, std::string &error) {
     std::vector<VkDescriptorSetLayoutBinding> bindings;
     const VkShaderStageFlags stages = program.compute ? VkShaderStageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                                                      : VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
+                                                      : VkShaderStageFlags(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT |
+                                                          (program.modules[4] ? VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT : 0));
     program.dynamicBindings.clear();
     const auto add = [&](std::uint32_t binding, VkDescriptorType type, std::uint32_t count) {
         for (const auto &existing : bindings)
@@ -906,12 +910,13 @@ bool Link(Program &program) {
         StoreCompiled(key, compiled);
     }
     const auto &declared = compiled.declared;
+    const bool patches = std::find(types.begin(),types.end(),GL_TESS_EVALUATION_SHADER)!=types.end();
     BindingPlan plan;
     for (std::size_t i = 0; i < types.size(); ++i) {
         std::vector<std::uint32_t> &code = compiled.code[i];
         UnifyBindings(code, plan);
-        UnifyVaryings(code, types[i], plan);
-        if (types[i] == GL_VERTEX_SHADER && !program.feedbackVaryings.empty()) {
+        if (!patches) UnifyVaryings(code, types[i], plan);
+        if (types[i] == (patches ? GL_TESS_EVALUATION_SHADER : GL_VERTEX_SHADER) && !program.feedbackVaryings.empty()) {
             if (!g->transformFeedback) {
                 program.log = "transform feedback capture needs VK_EXT_transform_feedback on this device";
                 return false;

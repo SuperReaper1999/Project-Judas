@@ -1,4 +1,5 @@
 #include "AssetCook.h"
+#include "TextureLoader.h"
 #include <chrono>
 #include <algorithm>
 #include <cstdlib>
@@ -34,15 +35,26 @@ static int ReliefFixture(Renderer& r,const std::filesystem::path& out){
         std::fprintf(stderr,"Height cook failed: %s\n",error.c_str());return 1;
     }
     mesh.materials.clear();mesh.primitives[0].material=-1;
+    const char* real=std::getenv("JUDAS_RELIEF_BRICK");
+    if(real){
+        for(auto [slot,suffix]:{std::pair{0,"Color"}, {2,"NormalGL"}, {5,"Displacement"}}){
+            if(!LoadTextureFromFile(std::string(real)+suffix+".jpg",m.maps[slot].embedded,error)){
+                std::fprintf(stderr,"%s\n",error.c_str());return 1;
+            }
+        }
+    }
+    const bool edge=std::getenv("JUDAS_RELIEF_EDGE");
     auto handle=r.CreateMesh(mesh);
-    const auto view=glm::lookAt(glm::vec3(2.7f,.3f,1.12f),glm::vec3(0),glm::vec3(0,1,0));
+    const auto view=glm::lookAt(glm::vec3(2.7f,.3f,edge?.16f:1.12f),glm::vec3(0),glm::vec3(0,1,0));
     const auto projection=glm::ortho(-1.95f,1.95f,-1.096875f,1.096875f,.1f,10.f);
     r.SetSceneAppearance(true,1,{},1,{1,0,0,0},false);
     r.SetLighting({0,0,1},{1,1,1},{.2f,.2f,.2f});
     for(int h:{720,1080}){
         int w=h*16/9;
         for(int mode=0;mode<3;++mode){
-            m.relief=Mode(mode);m.heightScale=mode==1?.045f:.18f;
+            m.relief=Mode(mode);m.heightScale=real?(mode==1?.008f:.016f):(mode==1?.045f:.18f);
+            // A previous case may have left the oblique shadow chart populated.
+            r.BeginShadowPass(0,projection*view);r.EndShadowPass();
             auto mat=r.CreateMaterial(m);
             auto draw=[&]{
                 r.SetMaterialBindings({{mat,{}}});
@@ -77,9 +89,36 @@ static int ReliefFixture(Renderer& r,const std::filesystem::path& out){
             std::ofstream shadow(prefix.string()+".pgm",std::ios::binary);
             shadow<<"P5\n"<<viewport[2]<<" "<<viewport[3]<<"\n255\n";
             for(auto v:depth)shadow.put(v<1?255:0);
+            auto writeDepth=[&](const std::string& suffix){
+                std::ofstream raw(prefix.string()+suffix,std::ios::binary);
+                raw.write(reinterpret_cast<const char*>(depth.data()),depth.size()*sizeof(float));
+            };
+            writeDepth(".depth");
+            const auto light=glm::lookAt(glm::vec3(-2,1.1f,1.7f),glm::vec3(0),glm::vec3(0,1,0));
+            r.ResetStats();r.BeginShadowPass(0,projection*light);draw();
+            glReadPixels(0,0,viewport[2],viewport[3],GL_DEPTH_COMPONENT,GL_FLOAT,depth.data());
+            r.EndShadowPass();
+            writeDepth(".cast");
+            const auto shadowTriangles=r.Stats().triangles;
+            // Show the cast alone on a neutral surface behind the caster.
+            MaterialDefinition receiver;
+            receiver.roughness=1;
+            auto wall=r.CreateMaterial(receiver);
+            r.BeginFrame(w,h);
+            r.SetCamera(glm::lookAt(glm::vec3(0,0,3),glm::vec3(0),glm::vec3(0,1,0)),
+                        glm::ortho(-2.4f,2.4f,-1.35f,1.35f,.1f,10.f));
+            r.SetMaterialBindings({{wall,{}}});
+            r.DrawMesh(handle,{0,0,-.1f},{1,0,0,0},{3,2,1},{},{1,1,1});
+            r.EndFrame();
+            r.CaptureFrame(w,h,pixels);
+            std::ofstream cast(prefix.string()+"-cast.ppm",std::ios::binary);
+            cast<<"P6\n"<<w<<" "<<h<<"\n255\n";
+            cast.write((char*)pixels.data(),pixels.size());
+            r.DestroyMaterial(wall);
             auto err=glGetError();
-            if(err || (mode==2 && (triangles<100 || r.Stats().triangles<100))){
-                std::fprintf(stderr,"relief pass GL %x, shadow %llu\n",err,(unsigned long long)r.Stats().triangles);
+            const int expected=mode==2 && !std::getenv("JUDAS_RELIEF_EXPECT_FLAT")?768:2;
+            if(err || triangles!=expected || shadowTriangles!=expected){
+                std::fprintf(stderr,"relief pass GL %x, shadow %llu\n",err,(unsigned long long)shadowTriangles);
                 return 1;
             }
             r.DestroyMaterial(mat);

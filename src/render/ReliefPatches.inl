@@ -78,7 +78,7 @@ GLsizei CaptureRelief(GLuint program,GLuint& buffer,GLuint texture,GLuint sample
     static_assert(sizeof(MeshVertex)==14*sizeof(float));
     GLint previous=0,patch=0,oldTexture=0,oldSampler=0;
     glGetIntegerv(GL_CURRENT_PROGRAM,&previous);
-    glGetIntegerv(GL_PATCH_VERTICES,&patch);
+    if(!JudasVulkan::Active())glGetIntegerv(GL_PATCH_VERTICES,&patch);
     glActiveTexture(GL_TEXTURE0);
     glGetIntegerv(GL_TEXTURE_BINDING_2D,&oldTexture);
     glGetIntegerv(GL_SAMPLER_BINDING,&oldSampler);
@@ -92,23 +92,29 @@ GLsizei CaptureRelief(GLuint program,GLuint& buffer,GLuint texture,GLuint sample
     glBufferData(GL_TRANSFORM_FEEDBACK_BUFFER,GLsizeiptr(count)*384*sizeof(MeshVertex),nullptr,GL_STATIC_COPY);
     glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER,0,buffer);
     GLuint query=0,written=0;
-    glGenQueries(1,&query);
-    glPatchParameteri(GL_PATCH_VERTICES,3);
-    glEnable(GL_RASTERIZER_DISCARD);
-    glBeginQuery(GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN,query);
-    glBeginTransformFeedback(GL_TRIANGLES);
-    if(indexed)glDrawElementsBaseVertex(GL_PATCHES,count,GL_UNSIGNED_INT,
-        reinterpret_cast<void*>((size_t(first)+firstIndex)*sizeof(GLuint)),base);
-    else glDrawArrays(GL_PATCHES,first,count);
-    glEndTransformFeedback();
-    glEndQuery(GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN);
-    glDisable(GL_RASTERIZER_DISCARD);
+    if(JudasVulkan::Active()){
+        glEnable(GL_RASTERIZER_DISCARD);
+        written=JudasVulkan::CapturePatches(indexed?first+firstIndex:first,count,base,indexed);
+        glDisable(GL_RASTERIZER_DISCARD);
+    }else{
+        glGenQueries(1,&query);
+        glPatchParameteri(GL_PATCH_VERTICES,3);
+        glEnable(GL_RASTERIZER_DISCARD);
+        glBeginQuery(GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN,query);
+        glBeginTransformFeedback(GL_TRIANGLES);
+        if(indexed)glDrawElementsBaseVertex(GL_PATCHES,count,GL_UNSIGNED_INT,
+            reinterpret_cast<void*>((size_t(first)+firstIndex)*sizeof(GLuint)),base);
+        else glDrawArrays(GL_PATCHES,first,count);
+        glEndTransformFeedback();
+        glEndQuery(GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN);
+        glDisable(GL_RASTERIZER_DISCARD);
+        glPatchParameteri(GL_PATCH_VERTICES,patch);
+        glGetQueryObjectuiv(query,GL_QUERY_RESULT,&written);
+        glDeleteQueries(1,&query);
+    }
     glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER,0,0);
-    glPatchParameteri(GL_PATCH_VERTICES,patch);
     glUseProgram(previous);
     glBindTexture(GL_TEXTURE_2D,oldTexture);glBindSampler(0,oldSampler);
-    glGetQueryObjectuiv(query,GL_QUERY_RESULT,&written);
-    glDeleteQueries(1,&query);
     std::fprintf(stderr,"Relief GPU patches %u -> %u triangles\n",count/3,written);
     return GLsizei(written*3);
 }

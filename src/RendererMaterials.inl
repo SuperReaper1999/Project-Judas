@@ -201,7 +201,7 @@ void Renderer::BindMaterial(const GpuMaterial* gpu, const MaterialBinding& bindi
  bindBase(anisotropic);
   if(m_capabilities.modernTier){
    // Ordinary mesh and terrain draws are mutually exclusive on unit 12.
-   const bool pom=gpu && !JudasVulkan::Active() && m.relief==MaterialDefinition::Relief::Parallax &&
+   const bool pom=gpu && m.relief==MaterialDefinition::Relief::Parallax &&
        m.heightScale>0 && ValidTexture(gpu->textures[5]);
    uniforms.Float("uParallax",pom?m.heightScale:0.f);
    if(pom){

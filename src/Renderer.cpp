@@ -186,6 +186,7 @@ constexpr GLenum kMaterialAnisotropyParameter=0x84FE; // GL_TEXTURE_MAX_ANISOTRO
 }  // namespace
 
 #include "render/NativeMeshPass.inl"
+#include "vulkan/VkRelief.h"
 #include "render/ReliefPatches.inl"
 
 Renderer::Renderer():m_render(std::make_unique<JudasRender::RendererInfrastructure>()){}
@@ -1332,7 +1333,8 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
             ReliefPatch* patch=nullptr;
             if(m && m->definition.relief==MaterialDefinition::Relief::Displacement &&
                m->definition.heightScale>0 && m->definition.model==MaterialModel::PBR &&
-               alphaAt(i,m)==MaterialAlpha::Opaque && m_capabilities.modernTier && !JudasVulkan::Active() &&
+               alphaAt(i,m)==MaterialAlpha::Opaque && m_capabilities.modernTier &&
+               (!JudasVulkan::Active() || JudasVulkan::CanCapturePatches()) &&
                !m_terrainGrid && !m_terrainMaterial && !gpuMesh->mutableVertices &&
                palette->empty() && parts==1 && gpuMesh->lods.size()<=1 &&
                count && count<=384 && count%3==0 && ValidTexture(m->textures[5])){

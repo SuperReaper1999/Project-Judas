@@ -207,7 +207,7 @@ struct Program {
     bool linked = false, alive = false, deletePending = false, compute = false;
     std::string log;
     std::uint64_t generation = 0;
-    VkShaderModule modules[3] = {VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE}; // vs, fs, cs
+    VkShaderModule modules[5]{}; // vs, fs, cs, tessellation control and evaluation
     VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkPipeline computePipeline = VK_NULL_HANDLE;
@@ -395,7 +395,7 @@ struct Context {
     // VK_EXT_depth_clip_control: the device applies OpenGL's [-w, w] clip volume itself.
     bool depthClipControl = false;
     // VK_EXT_transform_feedback (used by diagnostic captures of shader outputs).
-    bool transformFeedback = false;
+    bool transformFeedback = false, patchCapture = false;
     PFN_vkCmdBindTransformFeedbackBuffersEXT bindFeedbackBuffers = nullptr;
     PFN_vkCmdBeginTransformFeedbackEXT beginFeedback = nullptr;
     PFN_vkCmdEndTransformFeedbackEXT endFeedback = nullptr;

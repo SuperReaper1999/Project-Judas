@@ -32,18 +32,26 @@ Reimport previously cooked source after adding the extras.
 
 ## Support and limits
 
-Both effects target modern desktop OpenGL 4.5+ opaque PBR mesh rendering.
-Vulkan, portable GL, Android and Web use ordinary shading. Unsupported draws,
+Both effects target opaque PBR mesh rendering on modern desktop OpenGL 4.5+
+and the default desktop Vulkan renderer. Both consume the same material.
+Vulkan displacement requires the tessellationShader feature and
+VK_EXT_transform_feedback with stream queries, a 56-byte capture stride
+and room for the maximum patch buffer (8,257,536 bytes). The device can
+still run parallax without tessellation. Set JUDAS_VULKAN_TESSELLATION=0
+to test the ordinary displacement fallback. The experimental
+JUDAS_VULKAN_NATIVE_MESH=1 bisect path bypasses the shared mesh submission
+and is outside this support. Portable GL, Android and Web use ordinary shading. Unsupported draws,
 missing height and zero scale leave the base surface in place. No automatic
 switch from displacement to parallax. Terrain uses its own material system.
 
 Displacement requires one static, immutable, unskinned triangle primitive,
-at most 128 input triangles and no additional LODs. On first use GL_PATCHES
+at most 128 input triangles and no additional LODs. On first use GL_PATCHES or a Vulkan patch list
 feeds level-16 tessellation control and evaluation shaders. The GPU samples mip
 zero and captures the resulting triangles in a vertex buffer. Colour, depth
 and shadow draws reuse it, including instanced draws. A separately assigned
 shadow proxy remains a different mesh. First use includes shader compilation
-and a synchronous primitive count query. Each mesh caches up to four variants
+and a synchronous primitive count query. Vulkan also flushes the capture
+submission and waits for it. Avoid spawning many unique patches in a frame. Each mesh caches up to four variants
 by height texture, sampler, scale, UV transform and range. Each input triangle
 costs about 63 KiB of captured vertices per variant. Avoid animating UV transforms.
 
@@ -72,17 +80,61 @@ projection, allowing rasterisation differences. Timings cover 120 warmed
 frames with glFinish after each frame, excluding swap, first-use generation
 and the separate shadow capture. They measure this renderer fixture only.
 
-GTX 970, NVIDIA 580.196.07, OpenGL 4.6, 67° grazing panel. Times in ms.
+## Desktop parity run
 
-| View | Mode | Triangles | p50 | p95 | p99 | max |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 720p | Off | 2 | .271 | .399 | .654 | .656 |
-| 720p | Parallax | 2 | .399 | .546 | .781 | .781 |
-| 720p | Displaced | 768 | .347 | .492 | .729 | .729 |
-| 1080p | Off | 2 | .520 | .668 | .900 | .900 |
-| 1080p | Parallax | 2 | .641 | .774 | .993 | .995 |
-| 1080p | Displaced | 768 | .531 | .628 | .886 | .896 |
+Use the ambientCG Bricks059 1K JPG archive unpacked locally. Set BRICK_PREFIX
+to the filename prefix including the trailing underscore before Color.jpg,
+NormalGL.jpg and Displacement.jpg. Raw captures are compressed per case.
+Run in a fresh output directory with the storage guard passing.
 
-Parallax changed 102,458 and 341,929 pixels respectively above a 15/255
-channel threshold without changing either outline. Displaced colour and
-shadow masks differed over 0.328% and 0.327% of visible area.
+```sh
+set -e
+export SDL_AUDIODRIVER=dummy JUDAS_RELIEF_TEST=1
+for scene in synthetic brick; do
+  unset JUDAS_RELIEF_BRICK
+  if [ "$scene" = brick ]; then export JUDAS_RELIEF_BRICK="${BRICK_PREFIX:?}"; fi
+  for angle in grazing edge; do
+    unset JUDAS_RELIEF_EDGE
+    if [ "$angle" = edge ]; then export JUDAS_RELIEF_EDGE=1; fi
+    for api in opengl vulkan; do
+      dir="$out/$scene-$angle-$api"
+      mkdir -p "$dir"
+      JUDAS_GRAPHICS=$api "$build/judas_material_tests" "$dir" >"$dir/run.log" 2>&1
+      gzip -1 "$dir"/*.ppm "$dir"/*.pgm "$dir"/*.depth "$dir"/*.cast
+    done
+  done
+done
+python3 tests/check_relief_parity.py "$out"
+```
+
+GTX 970, NVIDIA 580.196.07, OpenGL 4.6 and Vulkan 1.4.312. The 67° and
+87° orthographic views use parallax/displacement scales of .045/.18 for
+the synthetic panel and .008/.016 for brick. Each backend captured 768
+triangles from two inputs. Depth from the camera-aligned shadow pass and
+the separate oblique light agreed between backends within 1e-5. The wall
+receiver changed only for displacement. Maximum foreground mean absolute
+colour difference across all pairs was 0.272 on a 0–255 scale. The real
+brick texture loses fine detail near edge-on and level 16 cannot reproduce
+every narrow mortar joint. The synthetic folds deliberately exaggerate relief.
+
+Warmed frame times in ms per cell are p50 / p95 / p99 / max. These isolated
+draws exclude presentation, gameplay, the receiver and driver validation.
+
+| Surface | View | API | Size | Off | Parallax | Displaced |
+| --- | --- | --- | --- | --- | --- | --- |
+| brick | edge | opengl | 720 | 0.217 / 0.255 / 0.582 / 1.184 | 0.227 / 0.256 / 0.360 / 1.028 | 0.229 / 0.251 / 0.556 / 1.046 |
+| brick | edge | opengl | 1080 | 0.313 / 0.337 / 0.633 / 0.968 | 0.335 / 0.366 / 0.657 / 1.246 | 0.332 / 0.356 / 0.647 / 1.155 |
+| brick | edge | vulkan | 720 | 0.321 / 0.372 / 0.460 / 0.643 | 0.330 / 0.382 / 0.496 / 0.655 | 0.329 / 0.385 / 0.468 / 0.655 |
+| brick | edge | vulkan | 1080 | 0.547 / 0.680 / 0.872 / 0.872 | 0.566 / 0.675 / 0.889 / 0.892 | 0.561 / 0.671 / 0.880 / 0.886 |
+| brick | grazing | opengl | 720 | 0.289 / 0.320 / 0.611 / 1.056 | 0.350 / 0.473 / 0.670 / 1.265 | 0.317 / 0.337 / 0.639 / 1.130 |
+| brick | grazing | opengl | 1080 | 0.479 / 0.587 / 0.800 / 1.279 | 0.610 / 0.735 / 0.929 / 1.409 | 0.519 / 0.625 / 0.834 / 1.321 |
+| brick | grazing | vulkan | 720 | 0.374 / 0.429 / 0.507 / 0.696 | 0.441 / 0.539 / 0.753 / 0.759 | 0.395 / 0.435 / 0.532 / 0.721 |
+| brick | grazing | vulkan | 1080 | 0.658 / 0.779 / 0.988 / 0.988 | 0.779 / 0.913 / 1.110 / 1.116 | 0.683 / 0.816 / 1.013 / 1.020 |
+| synthetic | edge | opengl | 720 | 0.214 / 0.240 / 0.377 / 0.535 | 0.227 / 0.264 / 0.390 / 0.543 | 0.240 / 0.264 / 0.372 / 0.559 |
+| synthetic | edge | opengl | 1080 | 0.307 / 0.324 / 0.426 / 0.440 | 0.331 / 0.349 / 0.475 / 0.646 | 0.356 / 0.483 / 0.675 / 0.678 |
+| synthetic | edge | vulkan | 720 | 0.320 / 0.349 / 0.477 / 0.690 | 0.334 / 0.377 / 0.472 / 0.672 | 0.340 / 0.472 / 0.683 / 0.718 |
+| synthetic | edge | vulkan | 1080 | 0.544 / 0.654 / 0.866 / 0.945 | 0.566 / 0.678 / 0.891 / 0.898 | 0.598 / 0.705 / 0.905 / 0.906 |
+| synthetic | grazing | opengl | 720 | 0.312 / 0.340 / 0.481 / 0.700 | 0.396 / 0.424 / 0.780 / 0.786 | 0.324 / 0.350 / 0.476 / 0.675 |
+| synthetic | grazing | opengl | 1080 | 0.480 / 0.598 / 0.831 / 0.832 | 0.589 / 0.713 / 0.912 / 0.983 | 0.492 / 0.621 / 0.817 / 0.984 |
+| synthetic | grazing | vulkan | 720 | 0.364 / 0.408 / 0.503 / 0.694 | 0.433 / 0.544 / 0.757 / 0.761 | 0.384 / 0.421 / 0.524 / 0.707 |
+| synthetic | grazing | vulkan | 1080 | 0.637 / 0.759 / 0.962 / 0.966 | 0.761 / 0.892 / 1.081 / 1.082 | 0.666 / 0.798 / 0.963 / 0.991 |

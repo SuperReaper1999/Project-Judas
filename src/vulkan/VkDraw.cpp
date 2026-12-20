@@ -3,6 +3,7 @@
 // pipeline/descriptor construction, draws, clears and compute dispatch.
 #include <map>
 #include "VkCore.h"
+#include "VkRelief.h"
 #include "VulkanBackend.h"
 
 #include <algorithm>
@@ -427,6 +428,7 @@ VkCompareOp CompareOp(GLenum function) {
 }
 bool Topology(GLenum mode, VkPrimitiveTopology &topology) {
     switch (mode) {
+    case GL_PATCHES: topology = VK_PRIMITIVE_TOPOLOGY_PATCH_LIST; return true;
     case GL_TRIANGLES: topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; return true;
     case GL_TRIANGLE_STRIP: topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP; return true;
     case GL_TRIANGLE_FAN: topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN; return true;
@@ -518,7 +520,7 @@ VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTo
     const auto found = g->pipelines.find(key);
     if (found != g->pipelines.end()) return found->second;
 
-    VkPipelineShaderStageCreateInfo stages[2]{};
+    VkPipelineShaderStageCreateInfo stages[4]{};
     stages[0].sType = stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
     stages[0].module = program.modules[0];
@@ -526,7 +528,7 @@ VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTo
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
     stages[1].module = program.modules[1];
     stages[1].pName = "main";
-    const std::uint32_t stageCount = program.modules[1] ? 2u : 1u; // vertex-only programs capture or write depth
+    std::uint32_t stageCount = program.modules[1] ? 2u : 1u; // vertex-only programs capture or write depth
     VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     vertexInput.vertexBindingDescriptionCount = setup.count;
     vertexInput.pVertexBindingDescriptions = setup.bindings.data();
@@ -582,6 +584,22 @@ VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTo
     if (AspectOf(pass.depthFormat) & VK_IMAGE_ASPECT_STENCIL_BIT) rendering.stencilAttachmentFormat = pass.depthFormat;
     VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
     info.pNext = &rendering;
+    VkPipelineTessellationStateCreateInfo tess{VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO};
+    // Match OpenGL domain winding before transform feedback captures the triangles.
+    VkPipelineTessellationDomainOriginStateCreateInfo origin{VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_DOMAIN_ORIGIN_STATE_CREATE_INFO};
+    origin.domainOrigin = VK_TESSELLATION_DOMAIN_ORIGIN_LOWER_LEFT;
+    tess.pNext = &origin;
+    if (topology == VK_PRIMITIVE_TOPOLOGY_PATCH_LIST) {
+        tess.patchControlPoints = 3;
+        info.pTessellationState = &tess;
+        for (unsigned i=3; i<=4; ++i) {
+            auto& stage=stages[stageCount++];
+            stage.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+            stage.stage=i==3 ? VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT : VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
+            stage.pName="main";
+            stage.module=program.modules[i];
+        }
+    }
     info.stageCount = stageCount;
     info.pStages = stages;
     info.pVertexInputState = &vertexInput;
@@ -979,6 +997,7 @@ bool PrepareDraw(GLenum mode) {
     Program *program = CurrentProgram();
     if (!program || !program->linked || program->compute) return false;
     VkPrimitiveTopology topology;
+    if ((mode==GL_PATCHES) != bool(program->modules[4])) return false;
     if (!Topology(mode, topology)) {
         Warn("unsupported primitive mode 0x%x", mode);
         return false;
@@ -1451,4 +1470,50 @@ bool JudasVulkan::PrewarmAlphaInstances(std::uint32_t name, std::uint32_t stride
     pass.colorFormats[0] = linear ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
     pass.depthFormat = g->depth24Format;
     return GetPipeline(*program, setup, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, gl, pass) != VK_NULL_HANDLE;
+}
+
+bool JudasVulkan::CanCapturePatches() {
+    using namespace detail;
+    return g && g->transformFeedback && g->patchCapture;
+}
+
+// First use only. Query both written and needed counts so a truncated patch
+// cannot replace the original mesh. End feedback before rebinding as vertices.
+unsigned JudasVulkan::CapturePatches(unsigned first, unsigned count, int base, bool indexed) {
+    using namespace detail;
+    auto* program = CurrentProgram();
+    auto* buffer = GetBuffer(g->gl.feedbackBinding.buffer);
+    if (!CanCapturePatches() || !program || !program->modules[3] || !program->modules[4] ||
+        program->feedbackStride != 56 || !buffer || !buffer->storage) return 0;
+    auto begin = reinterpret_cast<PFN_vkCmdBeginQueryIndexedEXT>(vkGetDeviceProcAddr(g->device,"vkCmdBeginQueryIndexedEXT"));
+    auto end = reinterpret_cast<PFN_vkCmdEndQueryIndexedEXT>(vkGetDeviceProcAddr(g->device,"vkCmdEndQueryIndexedEXT"));
+    if (!begin || !end) return 0;
+    VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+    info.queryType = VK_QUERY_TYPE_TRANSFORM_FEEDBACK_STREAM_EXT;
+    info.queryCount = 1;
+    VkQueryPool pool{};
+    if (vkCreateQueryPool(g->device,&info,nullptr,&pool)!=VK_SUCCESS) return 0;
+    EndPass();
+    vkCmdResetQueryPool(g->cmd,pool,0,1);
+    VkDeviceSize offset = 0;
+    const bool ready = PrepareDraw(GL_PATCHES) && (!indexed ||
+        BindIndices(GL_UNSIGNED_INT,reinterpret_cast<const void*>(size_t(first)*4),offset));
+    if (ready) {
+        const VkDeviceSize bytes = buffer->size;
+        g->bindFeedbackBuffers(g->cmd,0,1,&buffer->storage.block->buffer,&buffer->storage.offset,&bytes);
+        begin(g->cmd,pool,0,0,0);
+        g->beginFeedback(g->cmd,0,0,nullptr,nullptr);
+        if (indexed) vkCmdDrawIndexed(g->cmd,count,1,unsigned(offset/4),base,0);
+        else vkCmdDraw(g->cmd,count,1,first,0);
+        g->endFeedback(g->cmd,0,0,nullptr,nullptr);
+        end(g->cmd,pool,0,0);
+        buffer->lastUse = buffer->lastGpuWrite = g->serial;
+        MemoryBarrierAll();
+    }
+    Flush(true);
+    uint64_t results[2]{};
+    const bool complete = ready && vkGetQueryPoolResults(g->device,pool,0,1,sizeof results,results,
+        sizeof results,VK_QUERY_RESULT_64_BIT)==VK_SUCCESS && results[0]==results[1];
+    vkDestroyQueryPool(g->device,pool,nullptr);
+    return complete ? unsigned(results[0]) : 0;
 }
