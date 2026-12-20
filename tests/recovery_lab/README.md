@@ -67,3 +67,20 @@ The controller reads the pivot orientation to distinguish the prone pressure
 check from a seated brace. Both paths share the drive settings, balance and
 motor gate. The fixture selects the initial clip at generation time. Selecting
 a recovery clip after an arbitrary fall in gameplay remains outside this lab.
+
+## Live gameplay fall
+
+Append `fall` to the guarded run command. The generated project contains both
+recovery clips. Open its lab.judasproj and press E once after spawn. Hold Left
+Shift before E for a backward knock, Space for a lateral hit, or both for a
+torso impact. Relaunch for a new trial. The input selects only the impulse.
+An upright Idle character hands off to passive physics before the impulse.
+The fixed-step script waits for 18 consecutive low-speed, load-bearing samples,
+checks facing and support distribution and switches targets on the existing
+rig. It does not place the body at either clip's starting pose.
+
+The backward case must brace, transfer load and walk. The tested forward fall
+leaves a hand unsupported, so it must release after sustained imbalance. The
+side and torso cases must remain passive. These checks describe the measured
+landings of this stock rig, not a promise about arbitrary impacts. The pose
+test assumes the performer's local forward axis and world-Y gravity.
