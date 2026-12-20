@@ -499,6 +499,16 @@ bool BuildVertexSetup(Program &program, VertexSetup &setup) {
     return true;
 }
 
+// A late transparent draw can share the opaque pipeline when both
+// blend controls are dynamic. Keep MRT and depth-only passes unchanged.
+bool DynamicBlend(const PassState &pass) {
+#ifdef VK_EXT_extended_dynamic_state3
+    return pass.colorCount == 1 && g->setBlendEnable && g->setBlendEquation;
+#else
+    return false;
+#endif
+}
+
 VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTopology topology,
                        const GlState &gl, const PassState &pass) {
     PipelineKey key;
@@ -506,7 +516,7 @@ VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTo
     key.program = program.generation;
     key.vertexHash = setup.hash;
     key.topology = std::uint32_t(topology);
-    if (gl.blend) {
+    if (gl.blend && !DynamicBlend(pass)) {
         key.blend = 1u | (std::uint32_t(BlendFactor(gl.blendSrcRgb)) << 1) | (std::uint32_t(BlendFactor(gl.blendDstRgb)) << 7) |
                     (std::uint32_t(BlendFactor(gl.blendSrcAlpha)) << 13) | (std::uint32_t(BlendFactor(gl.blendDstAlpha)) << 19);
         key.blendEq = std::uint32_t(BlendOp(gl.blendEqRgb)) | (std::uint32_t(BlendOp(gl.blendEqAlpha)) << 8);
@@ -554,7 +564,7 @@ VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTo
     for (std::uint32_t i = 0; i < pass.colorCount; ++i) {
         auto &a = attachments[i];
         a.colorWriteMask = key.colorMask;
-        if (gl.blend) {
+        if (gl.blend && !DynamicBlend(pass)) {
             a.blendEnable = VK_TRUE;
             a.srcColorBlendFactor = BlendFactor(gl.blendSrcRgb);
             a.dstColorBlendFactor = BlendFactor(gl.blendDstRgb);
@@ -571,9 +581,16 @@ VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTo
                                             VK_DYNAMIC_STATE_FRONT_FACE, VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE,
                                             VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE, VK_DYNAMIC_STATE_DEPTH_COMPARE_OP,
                                             VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY, VK_DYNAMIC_STATE_DEPTH_BIAS,
-                                            VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE};
+                                            VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE,
+#ifdef VK_EXT_extended_dynamic_state3
+                                            VK_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT, VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT,
+#endif
+                                            };
     VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
     dynamic.dynamicStateCount = std::uint32_t(std::size(dynamicStates));
+#ifdef VK_EXT_extended_dynamic_state3
+    if (!DynamicBlend(pass)) dynamic.dynamicStateCount -= 2;
+#endif
     dynamic.pDynamicStates = dynamicStates;
     std::array<VkFormat, 8> colorFormats{};
     for (std::uint32_t i = 0; i < pass.colorCount; ++i) colorFormats[i] = pass.colorFormats[i];
@@ -614,7 +631,16 @@ VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTo
     VkPipeline pipeline = VK_NULL_HANDLE;
     const auto started = std::chrono::steady_clock::now();
     const VkResult created = vkCreateGraphicsPipelines(g->device, g->pipelineCache, 1, &info, nullptr, &pipeline);
-    g->pipelineSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    const double elapsed=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+    g->pipelineSeconds += elapsed;
+    if(g->trace){
+        std::fprintf(stderr,"[Vulkan pipeline] %.3f ms program=%llu vertex=%llu topology=%u blend=%u format=%u depth=%u mask=%u bias=%u",
+            elapsed*1000,static_cast<unsigned long long>(key.program),static_cast<unsigned long long>(key.vertexHash),
+            key.topology,key.blend,key.colorFormats[0],key.depthFormat,key.colorMask,key.depthBias);
+        for(unsigned i=0;i<setup.count;++i)
+            std::fprintf(stderr," %u:%u/%u/%u",setup.attributes[i].location,setup.attributes[i].format,setup.bindings[i].stride,setup.bindings[i].inputRate);
+        std::fprintf(stderr,"\n");
+    }
     ++g->pipelinesCreated;
     if (created != VK_SUCCESS) {
         Warn("graphics pipeline creation failed");
@@ -1043,10 +1069,24 @@ bool PrepareDraw(GLenum mode) {
         cache.valid = false;
         return false;
     }
-    if (g->dynamic.pipeline != cache.pipeline) {
+    const bool bindPipeline = g->dynamic.pipeline != cache.pipeline;
+    if (bindPipeline) {
         vkCmdBindPipeline(g->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, cache.pipeline);
         g->dynamic.pipeline = cache.pipeline;
     }
+#ifdef VK_EXT_extended_dynamic_state3
+    // A previously bound static pipeline invalidates dynamic blend state.
+    // The same pipeline can also stay bound across a GL blend state change.
+    if (DynamicBlend(g->pass) && (bindPipeline || !g->dynamic.valid || (dirty & DirtyPipeline))) {
+        const auto& state = g->gl;
+        const VkBool32 enabled = state.blend ? VK_TRUE : VK_FALSE;
+        const VkColorBlendEquationEXT equation{
+            BlendFactor(state.blendSrcRgb), BlendFactor(state.blendDstRgb), BlendOp(state.blendEqRgb),
+            BlendFactor(state.blendSrcAlpha), BlendFactor(state.blendDstAlpha), BlendOp(state.blendEqAlpha)};
+        g->setBlendEnable(g->cmd,0,1,&enabled);
+        g->setBlendEquation(g->cmd,0,1,&equation);
+    }
+#endif
     const bool moved = RefreshDefaults(*program);
     const bool newDefaultsBuffer = program->hasDefaultBlock && program->defaultsRange.block->buffer != cache.defaultsBuffer;
     if ((dirty & (DirtyTextures | DirtyBuffers)) || newDefaultsBuffer || !cache.set) {

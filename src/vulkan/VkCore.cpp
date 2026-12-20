@@ -1264,6 +1264,9 @@ bool Init(SDL_Window *window, int glMajor, int glMinor, std::string &error, bool
     queueInfo.queueFamilyIndex = g->queueFamily;
     queueInfo.queueCount = 1;
     queueInfo.pQueuePriorities = &priority;
+#ifdef VK_EXT_extended_dynamic_state3
+    VkPhysicalDeviceExtendedDynamicState3FeaturesEXT blendState{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT};
+#endif
     std::vector<const char *> deviceExtensions;
     if (g->surface) deviceExtensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
     // Prefer the device's own OpenGL-convention depth transform: it reproduces
@@ -1277,6 +1280,25 @@ bool Init(SDL_Window *window, int glMajor, int glMinor, std::string &error, bool
         vkEnumerateDeviceExtensionProperties(g->physical, nullptr, &count, nullptr);
         std::vector<VkExtensionProperties> available(count);
         vkEnumerateDeviceExtensionProperties(g->physical, nullptr, &count, available.data());
+#ifdef VK_EXT_extended_dynamic_state3
+        const char* blendPolicy = std::getenv("JUDAS_VULKAN_DYNAMIC_BLEND");
+        if ((!blendPolicy || std::strcmp(blendPolicy,"0")) &&
+            std::any_of(available.begin(),available.end(),[](const auto& e){
+                return std::strcmp(e.extensionName,VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME)==0;
+            })) {
+            auto supported = blendState;
+            VkPhysicalDeviceFeatures2 query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+            query.pNext = &supported;
+            vkGetPhysicalDeviceFeatures2(g->physical,&query);
+            if (supported.extendedDynamicState3ColorBlendEnable && supported.extendedDynamicState3ColorBlendEquation) {
+                blendState.extendedDynamicState3ColorBlendEnable = VK_TRUE;
+                blendState.extendedDynamicState3ColorBlendEquation = VK_TRUE;
+                blendState.pNext = enable13.pNext;
+                enable13.pNext = &blendState;
+                deviceExtensions.push_back(VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME);
+            }
+        }
+#endif
         if (platformSurface && std::any_of(available.begin(), available.end(), [](const auto &property) {
                 return std::strcmp(property.extensionName, VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME) == 0;
             })) {
@@ -1347,6 +1369,12 @@ bool Init(SDL_Window *window, int glMajor, int glMinor, std::string &error, bool
     }
     if (result != VK_SUCCESS) return fail("vkCreateDevice failed (" + std::to_string(int(result)) + ")");
     vkGetDeviceQueue(g->device, g->queueFamily, 0, &g->queue);
+#ifdef VK_EXT_extended_dynamic_state3
+    if (blendState.extendedDynamicState3ColorBlendEnable) {
+        g->setBlendEnable = reinterpret_cast<PFN_vkCmdSetColorBlendEnableEXT>(vkGetDeviceProcAddr(g->device,"vkCmdSetColorBlendEnableEXT"));
+        g->setBlendEquation = reinterpret_cast<PFN_vkCmdSetColorBlendEquationEXT>(vkGetDeviceProcAddr(g->device,"vkCmdSetColorBlendEquationEXT"));
+    }
+#endif
     if (g->transformFeedback) {
         // Extension commands are not exported by the loader library.
         g->bindFeedbackBuffers = reinterpret_cast<PFN_vkCmdBindTransformFeedbackBuffersEXT>(

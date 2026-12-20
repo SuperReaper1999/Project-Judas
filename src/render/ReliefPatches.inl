@@ -128,7 +128,32 @@ GLsizei CaptureRelief(GLuint program,GLuint& buffer,GLuint texture,GLuint sample
     static_assert(sizeof(MeshVertex)==14*sizeof(float));
     GLint previous=0,patch=0,oldTexture=0,oldSampler=0;
     glGetIntegerv(GL_CURRENT_PROGRAM,&previous);
-    if(!JudasVulkan::Active())glGetIntegerv(GL_PATCH_VERTICES,&patch);
+    const bool nativeGL=!JudasVulkan::Active();
+    GLint unit=0,previousTarget=0,previousFeedback=0,previousBuffer=0;
+    GLuint target=0,feedback=0;
+    bool discard=false;
+    if(nativeGL){
+        // A transform feedback draw still requires a complete framebuffer,
+        // even under rasterizer discard. The startup drawable may not exist
+        // yet, or a caller may be assembling an offscreen target.
+        GLint active=0,query=0;
+        glGetIntegerv(GL_TRANSFORM_FEEDBACK_ACTIVE,&active);
+        glGetQueryiv(GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN,GL_CURRENT_QUERY,&query);
+        if(active || query)return 0;
+        glGetIntegerv(GL_PATCH_VERTICES,&patch);
+        glGetIntegerv(GL_ACTIVE_TEXTURE,&unit);
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&previousTarget);
+        glGetIntegerv(GL_TRANSFORM_FEEDBACK_BINDING,&previousFeedback);
+        glGetIntegerv(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING,&previousBuffer);
+        discard=glIsEnabled(GL_RASTERIZER_DISCARD);
+        glGenFramebuffers(1,&target);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,target);
+        glFramebufferParameteri(GL_DRAW_FRAMEBUFFER,GL_FRAMEBUFFER_DEFAULT_WIDTH,1);
+        glFramebufferParameteri(GL_DRAW_FRAMEBUFFER,GL_FRAMEBUFFER_DEFAULT_HEIGHT,1);
+        glDrawBuffer(GL_NONE);
+        glGenTransformFeedbacks(1,&feedback);
+        glBindTransformFeedback(GL_TRANSFORM_FEEDBACK,feedback);
+    }
     glActiveTexture(GL_TEXTURE0);
     glGetIntegerv(GL_TEXTURE_BINDING_2D,&oldTexture);
     glGetIntegerv(GL_SAMPLER_BINDING,&oldSampler);
@@ -158,7 +183,7 @@ GLsizei CaptureRelief(GLuint program,GLuint& buffer,GLuint texture,GLuint sample
         else glDrawArrays(GL_PATCHES,first,count);
         glEndTransformFeedback();
         glEndQuery(GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN);
-        glDisable(GL_RASTERIZER_DISCARD);
+        if(!discard)glDisable(GL_RASTERIZER_DISCARD);
         glPatchParameteri(GL_PATCH_VERTICES,patch);
         glGetQueryObjectuiv(query,GL_QUERY_RESULT,&written);
         glDeleteQueries(1,&query);
@@ -166,6 +191,14 @@ GLsizei CaptureRelief(GLuint program,GLuint& buffer,GLuint texture,GLuint sample
     glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER,0,0);
     glUseProgram(previous);
     glBindTexture(GL_TEXTURE_2D,oldTexture);glBindSampler(0,oldSampler);
+    if(nativeGL){
+        glActiveTexture(unit);
+        glBindTransformFeedback(GL_TRANSFORM_FEEDBACK,previousFeedback);
+        glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER,previousBuffer);
+        glDeleteTransformFeedbacks(1,&feedback);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,previousTarget);
+        glDeleteFramebuffers(1,&target);
+    }
     std::fprintf(stderr,"Relief GPU patches %u -> %u triangles\n",count/3,written);
     return written*3*sizeof(MeshVertex)==bytes ? GLsizei(written*3) : 0;
 }

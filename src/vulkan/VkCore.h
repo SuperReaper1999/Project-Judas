@@ -396,6 +396,10 @@ struct Context {
     bool depthClipControl = false;
     // VK_EXT_transform_feedback (used by diagnostic captures of shader outputs).
     bool transformFeedback = false, patchCapture = false;
+#ifdef VK_EXT_extended_dynamic_state3
+    PFN_vkCmdSetColorBlendEnableEXT setBlendEnable = nullptr;
+    PFN_vkCmdSetColorBlendEquationEXT setBlendEquation = nullptr;
+#endif
     PFN_vkCmdBindTransformFeedbackBuffersEXT bindFeedbackBuffers = nullptr;
     PFN_vkCmdBeginTransformFeedbackEXT beginFeedback = nullptr;
     PFN_vkCmdEndTransformFeedbackEXT endFeedback = nullptr;

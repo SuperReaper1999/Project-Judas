@@ -1,4 +1,5 @@
 #include "AssetCook.h"
+#include "vulkan/VulkanBackend.h"
 #include "TextureLoader.h"
 #include <chrono>
 #include <algorithm>
@@ -45,6 +46,44 @@ static int ReliefFixture(Renderer& r,const std::filesystem::path& out){
     }
     const bool edge=std::getenv("JUDAS_RELIEF_EDGE");
     auto handle=r.CreateMesh(mesh);
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    // A caller may still be constructing its draw target when a static
+    // prop becomes resident. Capture must not depend on that target or
+    // overwrite a different pass's feedback stream and texture selection.
+    if(!JudasVulkan::Active() && !std::getenv("JUDAS_RELIEF_EXPECT_FLAT")){
+        const auto material=r.CreateMaterial(m);
+        GLint priorFbo=0,priorUnit=0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&priorFbo);
+        glGetIntegerv(GL_ACTIVE_TEXTURE,&priorUnit);
+        GLuint target=0,sentinel=0;
+        glGenFramebuffers(1,&target);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,target);
+        glGenBuffers(1,&sentinel);
+        glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER,sentinel);
+        glBufferData(GL_TRANSFORM_FEEDBACK_BUFFER,256,nullptr,GL_STATIC_COPY);
+        glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER,0,sentinel);
+        glActiveTexture(GL_TEXTURE3);
+        glEnable(GL_RASTERIZER_DISCARD);
+        r.PrepareMeshRelief(handle,{{material,{}}});
+        GLint fbo=0,feedback=0,unit=0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&fbo);
+        glGetIntegeri_v(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING,0,&feedback);
+        glGetIntegerv(GL_ACTIVE_TEXTURE,&unit);
+        const bool discard=glIsEnabled(GL_RASTERIZER_DISCARD);
+        GLenum err=glGetError();
+        glDisable(GL_RASTERIZER_DISCARD);
+        glActiveTexture(priorUnit);
+        glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER,0,0);
+        glDeleteBuffers(1,&sentinel);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,priorFbo);
+        glDeleteFramebuffers(1,&target);
+        r.DestroyMaterial(material);
+        if(err || !discard || GLuint(fbo)!=target || GLuint(feedback)!=sentinel || unit!=GL_TEXTURE3){
+            std::fprintf(stderr,"capture state error=%x discard=%d fbo=%d feedback=%d unit=%x\n",err,discard,fbo,feedback,unit);
+            return 1;
+        }
+    }
+#endif
     const auto view=glm::lookAt(glm::vec3(2.7f,.3f,edge?.16f:1.12f),glm::vec3(0),glm::vec3(0,1,0));
     const auto projection=glm::ortho(-1.95f,1.95f,-1.096875f,1.096875f,.1f,10.f);
     r.SetSceneAppearance(true,1,{},1,{1,0,0,0},false);

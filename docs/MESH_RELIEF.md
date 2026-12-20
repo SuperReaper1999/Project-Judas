@@ -194,3 +194,37 @@ runs and do not establish a sustained throughput improvement.
 | GL | Brick | 6.14 / 7.51 / 7.80 / 7.82 | 6.16 / 7.96 / 8.16 / 8.23 |
 | Vulkan | Roof | 5.73 / 7.81 / 8.03 / 8.21 | 6.18 / 7.11 / 7.32 / 7.59 |
 | Vulkan | Brick | 7.78 / 10.05 / 16.98 / 29.14 | 7.45 / 9.56 / 17.14 / 30.39 |
+
+### Cold blend pipeline and GL capture isolation
+
+On the isolated Moor End player route (GTX 970, 580.196.07, offscreen,
+uncapped, interval 0, shadows on), JUDAS_VULKAN_TRACE=1 identified a
+691.13 ms creation for program 1 with only its blend state changed.
+Single-colour passes now share that pipeline on devices with both dynamic
+blend enable and equation. JUDAS_VULKAN_DYNAMIC_BLEND=0 forces the static
+path for comparison. Depth-only, multiple targets and unsupported devices
+keep static state. The 1080p cold run went from seven pipelines to six
+(2209 to 1518 ms aggregate). Frame 278 went from 696.99 to 7.77 ms with
+425 draws, 2,045,411 triangles and two steps in both. Frame zero still
+cost 1724 ms including startup. Frames 250 and 297 still cost 29.91 and
+18.72 ms. This is a hitch fix, with no sustained speedup established.
+
+Active ms p50 / p95 / p99 / max, frames 33–180 and 182–309 excluding
+screenshots. Vulkan uses fresh graphics caches, GL populated caches with
+diagnostics. Peak generated storage 3,286,080 bytes, no dropped steps.
+
+| Backend | Roof | Brick |
+| --- | --- | --- |
+| Vulkan 1080p trace before | 5.62 / 6.90 / 7.34 / 7.44 | 7.44 / 9.75 / 26.82 / 696.99 |
+| Vulkan 1080p | 5.69 / 6.92 / 7.49 / 7.70 | 7.62 / 9.92 / 17.18 / 29.91 |
+| Vulkan 720p | 5.13 / 5.86 / 6.40 / 8.77 | 6.25 / 8.92 / 17.06 / 28.46 |
+| GL 1080p | 5.48 / 6.00 / 6.29 / 6.84 | 6.10 / 8.07 / 8.64 / 9.01 |
+| GL 720p | 5.48 / 5.95 / 6.17 / 6.29 | 5.94 / 6.95 / 7.73 / 7.85 |
+
+GL capture now uses a complete private draw target and private feedback
+object. The relief fixture previously produced GL_INVALID_FRAMEBUFFER_OPERATION
+and zero triangles with an incomplete caller framebuffer, losing discard,
+feedback binding and texture selection. It now preserves those and generates
+960 triangles at full detail. Both roof edge cases and both route resolutions
+rendered cleanly. The historical black frame lacked a framebuffer trace,
+so the link to this specific failure remains unconfirmed.
