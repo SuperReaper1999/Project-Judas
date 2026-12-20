@@ -1,3 +1,5 @@
+#include <future>
+#include "MeshWarmup.h"
 #include <chrono>
 // Vulkan backend: buffer objects, vertex arrays, render-pass management,
 // pipeline/descriptor construction, draws, clears and compute dispatch.
@@ -509,7 +511,7 @@ bool DynamicBlend(const PassState &pass) {
 #endif
 }
 
-VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTopology topology,
+PipelineKey GraphicsKey(Program &program, const VertexSetup &setup, VkPrimitiveTopology topology,
                        const GlState &gl, const PassState &pass) {
     PipelineKey key;
     std::memset(&key, 0, sizeof(key));
@@ -527,9 +529,25 @@ VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTo
     key.colorMask = (gl.colorMask[0] ? 1u : 0u) | (gl.colorMask[1] ? 2u : 0u) | (gl.colorMask[2] ? 4u : 0u) | (gl.colorMask[3] ? 8u : 0u);
     key.polygonMode = gl.polygonMode == GL_LINE && g->features.fillModeNonSolid ? 1u : 0u;
     key.depthBias = gl.polygonOffsetFill ? 1u : 0u;
-    const auto found = g->pipelines.find(key);
-    if (found != g->pipelines.end()) return found->second;
+    return key;
+}
 
+struct WarmResult {
+    VkPipeline handle = VK_NULL_HANDLE;
+    double seconds = 0;
+};
+struct PendingMesh {
+    PipelineKey key{};
+    std::future<WarmResult> result;
+};
+PendingMesh pendingMeshes[2];
+bool warmRequested = false, warmLinear = false;
+
+// The worker receives copies of the shader handles and the vertex and pass
+// descriptions. Device capabilities are immutable. The Vulkan cache uses
+// internal synchronization. Only the owner publishes results and statistics.
+WarmResult CompileGraphics(const Program& program, const VertexSetup& setup, VkPrimitiveTopology topology,
+                           const GlState& gl, const PassState& pass, const PipelineKey& key) {
     VkPipelineShaderStageCreateInfo stages[4]{};
     stages[0].sType = stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
@@ -632,22 +650,49 @@ VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTo
     const auto started = std::chrono::steady_clock::now();
     const VkResult created = vkCreateGraphicsPipelines(g->device, g->pipelineCache, 1, &info, nullptr, &pipeline);
     const double elapsed=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
-    g->pipelineSeconds += elapsed;
-    if(g->trace){
-        std::fprintf(stderr,"[Vulkan pipeline] %.3f ms program=%llu vertex=%llu topology=%u blend=%u format=%u depth=%u mask=%u bias=%u",
+
+    if (g->trace) {
+        // Emit one line even when the two startup workers finish together.
+        char layout[768]{};
+        std::size_t used = 0;
+        for (unsigned i=0; i<setup.count; ++i) {
+            int n = std::snprintf(layout+used, sizeof(layout)-used, " %u:%u/%u/%u", setup.attributes[i].location,
+                                  setup.attributes[i].format, setup.bindings[i].stride, setup.bindings[i].inputRate);
+            if (n<0 || std::size_t(n)>=sizeof(layout)-used) break;
+            used += std::size_t(n);
+        }
+        std::fprintf(stderr,"[Vulkan pipeline] %.3f ms program=%llu vertex=%llu topology=%u blend=%u format=%u depth=%u mask=%u bias=%u%s\n",
             elapsed*1000,static_cast<unsigned long long>(key.program),static_cast<unsigned long long>(key.vertexHash),
-            key.topology,key.blend,key.colorFormats[0],key.depthFormat,key.colorMask,key.depthBias);
-        for(unsigned i=0;i<setup.count;++i)
-            std::fprintf(stderr," %u:%u/%u/%u",setup.attributes[i].location,setup.attributes[i].format,setup.bindings[i].stride,setup.bindings[i].inputRate);
-        std::fprintf(stderr,"\n");
+            key.topology,key.blend,key.colorFormats[0],key.depthFormat,key.colorMask,key.depthBias,layout);
     }
+    return {created == VK_SUCCESS ? pipeline : VK_NULL_HANDLE, elapsed};
+}
+
+VkPipeline PublishGraphics(const PipelineKey& key, WarmResult result) {
     ++g->pipelinesCreated;
-    if (created != VK_SUCCESS) {
+    g->pipelineSeconds += result.seconds;
+    if (!result.handle) {
         Warn("graphics pipeline creation failed");
         return VK_NULL_HANDLE;
     }
-    g->pipelines.emplace(key, pipeline);
-    return pipeline;
+    g->pipelines.emplace(key, result.handle);
+    return result.handle;
+}
+
+VkPipeline GetPipeline(Program &program, const VertexSetup &setup, VkPrimitiveTopology topology,
+                       const GlState &gl, const PassState &pass) {
+    const auto key = GraphicsKey(program, setup, topology, gl, pass);
+    const auto found = g->pipelines.find(key);
+    if (found != g->pipelines.end()) return found->second;
+    for (auto& job : pendingMeshes)
+        if (job.result.valid() && job.key == key) {
+            if (auto pipeline = PublishGraphics(key, job.result.get())) {
+                if (g->trace) std::fprintf(stderr, "[Vulkan warm hit] program=%llu vertex=%llu\n",
+                    static_cast<unsigned long long>(key.program), static_cast<unsigned long long>(key.vertexHash));
+                return pipeline;
+            }
+        }
+    return PublishGraphics(key, CompileGraphics(program, setup, topology, gl, pass, key));
 }
 
 // ---- descriptors ----
@@ -1485,6 +1530,58 @@ void InstallDrawEntries(std::unordered_map<std::string, void (*)(void)> &table) 
 }
 
 } // namespace JudasVulkan::detail
+
+void JudasVulkan::RequestMeshWarmup(bool enabled, bool linear) {
+    detail::warmLinear = linear;
+    detail::warmRequested = enabled;
+}
+
+void JudasVulkan::FinishMeshWarmup(std::uint64_t generation) {
+    using namespace detail;
+    if (!generation) warmRequested = false;
+    for (auto& job : pendingMeshes)
+        if (job.result.valid() && (!generation || job.key.program == generation))
+            PublishGraphics(job.key, job.result.get());
+}
+
+void JudasVulkan::WarmBoundMesh(std::uint32_t general, std::uint32_t solid, std::uint32_t instanceStride) {
+    using namespace detail;
+    if (!warmRequested) return;
+    warmRequested = false;
+    for (unsigned i = 0; i < 2; ++i) {
+        auto& job = pendingMeshes[i];
+        auto* source = Lookup(g->programs, i ? solid : general);
+        if (!source || !source->linked || job.result.valid()) continue;
+        VertexSetup setup;
+        if (!BuildVertexSetup(*source, setup)) continue;
+        setup.hash = VertexSetup{}.hash;
+        for (unsigned j = 0; j < setup.count; ++j) {
+            const auto location = setup.attributes[j].location;
+            if (location >= 9 && location <= 13) {
+                setup.bindings[j].stride = i ? instanceStride : 0;
+                setup.bindings[j].inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
+            }
+            setup.HashInput(j);
+        }
+        PassState pass;
+        pass.colorCount = 1;
+        pass.colorFormats[0] = warmLinear ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
+        pass.depthFormat = g->depth24Format;
+        Program snapshot;
+        snapshot.modules[0] = source->modules[0];
+        snapshot.modules[1] = source->modules[1];
+        snapshot.layout = source->layout;
+        job.key = GraphicsKey(*source, setup, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, GlState{}, pass);
+        if (g->pipelines.count(job.key)) continue;
+        try {
+            job.result = std::async(std::launch::async, [snapshot = std::move(snapshot), setup, pass, key = job.key] {
+                return CompileGraphics(snapshot, setup, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, GlState{}, pass, key);
+            });
+        } catch (const std::system_error&) {
+            // No worker available. The first matching draw can still build synchronously.
+        }
+    }
+}
 
 bool JudasVulkan::PrewarmAlphaInstances(std::uint32_t name, std::uint32_t stride, bool linear) {
     using namespace detail;

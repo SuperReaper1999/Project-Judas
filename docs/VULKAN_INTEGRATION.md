@@ -12,9 +12,13 @@ bridge for integration testing.
 The Vulkan bridge uses transient uploads by default. Busy ranges are replaced and
 retired after their Vulkan submission completes, which avoids waiting on
 persistent OpenGL stream pages during draw submission. Static draw buffers
-prefer mapped device-local memory when available. Requests up to 8 MiB share
-8 MiB blocks and stay within half the eligible heap. Larger requests use
-dedicated blocks. A dedicated request may cross the halfway mark only if
+prefer mapped device-local memory when available. Static and GPU-owned
+storage now use separate 8 MiB pools to avoid reserving a 32 MiB mapped
+block for small feedback buffers. Host staging keeps its 32 MiB pages.
+Pooled static requests stay within half the eligible heap. Requests over
+8 MiB use dedicated blocks. If a new static page cannot fit, a request
+of at least 1 MiB gets one exact-sized dedicated allocation attempt.
+A dedicated request may cross the halfway mark only if
 total mapped device-local buffer allocations then fit within half the heap
 plus the smaller of 32 MiB and one eighth of the heap. Requests that exceed
 the budget or fail allocation fall back to host memory.
@@ -174,3 +178,84 @@ known differences, and reproduction commands. Linux CI exercises Vulkan with
 Mesa llvmpipe on Ubuntu 24.04 and qualifies relocated OpenGL and Vulkan exports.
 Software-driver evidence covers functional behaviour. GPU performance and
 human editor acceptance require separate evidence.
+
+## Mesh pipeline preparation on Linux
+
+For a player startup scene with mesh components the Vulkan bridge uses
+the stock mesh VAO to prepare two common triangle pipelines while assets
+load. It predicts the scene colour format, the general mesh layout and
+the solid instanced layout. Workers compile from snapshots. The render
+thread alone publishes results, and only an exact pipeline key match can
+consume a job. Other layouts, unavailable threads and failed speculation
+retain on-demand creation. Shader retirement and device shutdown join
+outstanding work before releasing the corresponding Vulkan objects.
+The driver pipeline cache remains internally synchronized.
+
+Use JUDAS_VULKAN_TRACE=1 to match each warm hit to its pipeline program
+generation and vertex layout. Worker timings overlap each other and
+resource loading. Compare process launch through the first frame with
+fresh graphics caches and identical script caches, rather than adding
+pipeline times. The normal desktop player draws during splash loading.
+JUDAS_TEST_SCRIPT uses blocking resources and bypasses that splash.
+
+The loading barrier prepares already resident static mesh maps even when
+visual streaming is enabled. Cooked demand-loaded meshes are skipped.
+A previous discovery draw may have prepared just one displacement level.
+Fill the missing levels under the existing relief budget before gameplay.
+
+For a traced player scene drawing both standard mesh layouts, run
+`python3 tests/check_vulkan_mesh_warmup.py path/to/stderr.log` after
+shutdown. The check requires both layouts to be consumed and compiled
+before their hit records. A scene using just one layout is unsuitable for
+this check. Measure latency separately because a hit can wait for a job.
+
+### Moor End startup and streaming evidence
+
+GTX 970, driver 580.196.07, Linux Vulkan player, fresh graphics caches,
+same native script cache inputs, modern profile and shadows enabled.
+In a disposable mixed project eight wall meshes were cooked with
+`judas_cook` and kept their original asset IDs. Source meshes remained
+pinned. The 1024 MiB streaming setting deliberately undersized this
+project. Its pinned resources alone exceed the limit. The 3584 MiB
+desktop check fit with zero reported excess in the retained frames.
+
+The 1080p offscreen scripted player uses blocking resource loads.
+Launch to first harness present fell from 18.44 to 17.08 s for the
+resident project and 18.34 to 17.04 s for mixed. Frame zero fell from
+1688 to 233 ms and 1709 to 236 ms respectively. Across frames 1–309
+excluding seven screenshot readbacks, p50 / p95 / p99 / max in ms:
+
+| 1080p player | Before | After |
+| --- | --- | --- |
+| Resident | 6.52 / 8.44 / 8.62 / 8.69 | 5.09 / 5.72 / 6.39 / 6.60 |
+| Mixed | 6.51 / 10.01 / 27.12 / 79.05 | 5.20 / 5.88 / 6.23 / 9.12 |
+
+All seven resident RGB captures matched. The mixed runs differed by up
+to four draws at the sampled events. Six images matched and the seventh
+had differences within a 17 × 7 px region. No simulation steps were
+discarded. Interval zero, uncapped. Peak mixed process RSS 1,632,636 KiB.
+
+The desktop player used asynchronous resources, the same camera sequence,
+shadows enabled, render scale 1, VSync off and no cap. The script logged
+settings and quit after the route. The profiler retains the final 119
+gameplay frames plus shutdown. These percentiles exclude shutdown and
+do not cover the entire route. The desktop reduced a windowed request to
+1920×998, so both 1080p samples below used verified borderless 1920×1080.
+
+| Desktop player | Startup s | p50 / p95 / p99 / max ms |
+| --- | ---: | --- |
+| 1080p before | 17.65 | 19.89 / 29.90 / 30.56 / 32.33 |
+| 1080p after | 16.56 | 5.15 / 9.75 / 10.00 / 10.04 |
+| 720p after | 16.45 | 3.81 / 4.83 / 5.04 / 5.21 |
+
+Both borderless captures submitted a median 2,084,615 triangles.
+Median aggregate shadow GPU time fell from 14.31 to 2.02 ms. In the
+windowed investigation, changing only the loading policy to blocking
+also reduced shadow time but delayed launch. A trace showed four spilled
+vertex buffers including 4,548,432 bytes used by an 11-instance draw.
+Relaxing pooled eligibility alone did not help. Smaller GPU-owned pools
+and exact-sized retries kept those buffers local with asynchronous loading.
+Peak mapped static allocation rose from 119.96 to 130.80 MiB, under the
+existing dedicated limit. Small allocations can still fall back to host
+memory. Borderless peak RSS was 3,134,028 KiB. This test covers the route
+through a mixed scene, not sustained churn across an open world.

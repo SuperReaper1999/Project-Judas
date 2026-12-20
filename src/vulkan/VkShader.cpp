@@ -3,6 +3,7 @@
 // uniforms into one block. That block, the opaque uniforms and the interface
 // blocks are then reflected from the generated SPIR-V itself, so the layout
 // used on the CPU is exactly the layout the driver executes.
+#include "MeshWarmup.h"
 #include "VkCore.h"
 #include <system_error>
 #include <fstream>
@@ -700,6 +701,7 @@ bool BuildLayouts(Program &program, std::string &error) {
 }
 
 void ResetLink(Program &program) {
+    if (program.generation) FinishMeshWarmup(program.generation);
     const std::uint64_t serial = g->serial;
     for (auto &module : program.modules) {
         Retire(Retired::ModuleKind, std::uint64_t(module), serial);

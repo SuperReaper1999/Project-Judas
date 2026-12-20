@@ -275,7 +275,9 @@ void Renderer::PrepareMeshRelief(MeshHandle handle,const std::vector<MaterialBin
     if(!m_reliefProgram || m_reliefBytes>=ReliefBudget/3)return;
     auto* g=GetMesh(handle);
     if(!g || g->mutableVertices || !g->restSkin.empty() || g->lods.size()>1 ||
-       g->primitives.size()>1 || !g->relief.empty())return;
+       g->primitives.size()>1)return;
+    // A splash discovery draw can already have cached one level. ResolveRelief
+    // reuses exact matches and fills any missing retreat levels under budget.
     const auto binding=bindings.empty()?MaterialBinding{}:bindings.front();
     auto material=binding.handle;
     unsigned first=0,count=g->ebo?g->indexCount:g->vertexCount;

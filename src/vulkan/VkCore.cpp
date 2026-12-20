@@ -1,5 +1,6 @@
 // Vulkan backend core: instance/device/swapchain ownership, memory, command
 // submission and presentation. See VulkanBackend.h for the backend contract.
+#include "MeshWarmup.h"
 #include "VkCore.h"
 #include <thread>
 #include <chrono>
@@ -232,9 +233,21 @@ Range AllocateBuffer(VkDeviceSize size, BufferPlacement placement) {
                 return range;
             }
     }
-    const auto page = placement == BufferPlacement::StaticDraw ? kStaticBlockBytes : kBufferBlockBytes;
+    // GPU-owned ranges share the mapped aperture with static geometry.
+    // Do not reserve a 32 MiB page for a small feedback or storage buffer.
+    const auto page = placement == BufferPlacement::Host ? kBufferBlockBytes : kStaticBlockBytes;
     auto block = CreateBufferBlock(dedicated ? rounded : page, dedicated, placement);
-    if (!block) return AllocateBuffer(size, BufferPlacement::Host);
+    // A whole new page can exceed the pooled allowance even when a
+    // large mesh fits the existing dedicated budget. Bound the number
+    // of retries by excluding sub-MiB allocations.
+    if (!block && placement == BufferPlacement::StaticDraw && !dedicated && rounded >= (1ull << 20))
+        block = CreateBufferBlock(rounded, true, placement);
+    if (!block) {
+        if (g->trace && placement == BufferPlacement::StaticDraw)
+            std::fprintf(stderr, "[Vulkan static fallback] bytes=%llu mapped=%llu\n",
+                         static_cast<unsigned long long>(size), static_cast<unsigned long long>(g->deviceBufferBytes));
+        return AllocateBuffer(size, BufferPlacement::Host);
+    }
     g->bufferBlocks.push_back(std::move(block));
     range.block = g->bufferBlocks.back().get();
     if (!BlockAllocate(*range.block, rounded, g->bufferAlignment, range.offset))
@@ -1459,6 +1472,7 @@ bool Init(SDL_Window *window, int glMajor, int glMinor, std::string &error, bool
 void Shutdown() {
     if (!g) return;
     if (g->device) {
+        FinishMeshWarmup();
         PrintDispatchTiming();
         SavePipelineCache();
         vkDeviceWaitIdle(g->device);

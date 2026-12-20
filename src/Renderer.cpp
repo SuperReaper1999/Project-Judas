@@ -1,3 +1,4 @@
+#include "vulkan/MeshWarmup.h"
 #include <chrono>
 #include "render/RendererInfrastructure.h"
 #include "PerformanceProfiler.h"
@@ -337,6 +338,17 @@ bool Renderer::Init() {
     glDepthFunc(GL_LESS);
 
     auto cube=BuildCubeMeshData();GenerateMeshTangents(cube);m_cubeMesh=CreateMesh(cube);
+#if defined(JUDAS_VULKAN)
+    // Use the stock mesh VAO before loading any project resources. Even
+    // streaming worlds may draw primitives before their first asset arrives.
+    if (JudasVulkan::Active() && !m_nativeMesh) {
+        if (auto* mesh = GetMesh(m_cubeMesh)) {
+            glBindVertexArray(mesh->vao);
+            JudasVulkan::WarmBoundMesh(m_shaderProgram, m_solidProgram, sizeof(JudasRender::MeshInstance));
+            glBindVertexArray(0);
+        }
+    }
+#endif
     auto sphere=GenerateUnitSphereMeshData(kSphereLatitudeSegments,kSphereLongitudeSegments);GenerateMeshTangents(sphere);m_sphereMesh=CreateMesh(sphere);
 
     // The "no real texture" fallback DrawMesh substitutes for an invalid

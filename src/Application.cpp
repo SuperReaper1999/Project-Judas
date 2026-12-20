@@ -1,3 +1,4 @@
+#include "vulkan/MeshWarmup.h"
 #include "NetworkSession.h"
 #include "PerformanceProfiler.h"
 #include "Application.h"
@@ -8,6 +9,7 @@
 
 #include <SDL2/SDL.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -110,10 +112,21 @@ int Application::Run(int argc, char** argv, ApplicationControl* control) {
     const auto requestedBackend = settings ? settings->BackendRequest() : std::nullopt;
     auto hostOwner = std::make_unique<EngineHost>();
     const auto initHost = [&](std::optional<bool> backend) {
-        return hostOwner->Init(options.project.IsLoaded() ? options.project.Settings().name.c_str() : "Project Judas",
+#if defined(JUDAS_VULKAN)
+        const auto& objects = scene.Objects();
+        const bool hasMeshes = std::any_of(objects.begin(), objects.end(), [](const auto& o) {
+            return o.render && o.render->shape == SceneShape::Mesh;
+        });
+        JudasVulkan::RequestMeshWarmup(hasMeshes, scene.Settings().linearRendering);
+#endif
+        const bool initialized = hostOwner->Init(options.project.IsLoaded() ? options.project.Settings().name.c_str() : "Project Judas",
                                options.windowWidth, options.windowHeight,
                                !options.IsTestRun() && !(control && control->hidden), error,
                                control ? control->resourceTrace : ResourceTrace{}, false, backend);
+#if defined(JUDAS_VULKAN)
+        JudasVulkan::RequestMeshWarmup(false, false);
+#endif
+        return initialized;
     };
     if (!initHost(requestedBackend)) {
         if (requestedBackend == true) {
@@ -219,10 +232,12 @@ int Application::Run(int argc, char** argv, ApplicationControl* control) {
     // Prepare hidden props once assets are resident. Blocking launches
     // bypass the splash loop. Leave streaming demand unchanged.
     auto prepareRelief=[&]{
-        if(auto* assets=world.Resources();assets && !assets->VisualStreaming()){
+        if(auto* assets=world.Resources()){
             for(const auto& object:world.StaticRenderables()){
                 const auto& render=object.render;
-                if(render.shape!=SceneShape::Mesh)continue;
+                // A streaming project can still contain pinned source meshes.
+                // Never request or pin a demand-loaded cooked mesh here.
+                if(render.shape!=SceneShape::Mesh || assets->StreamableVisual(render.meshAsset))continue;
                 auto mesh=assets->TryGetMesh(render.meshAsset);
                 if(mesh.IsValid())renderer.PrepareMeshRelief(mesh,BuildRenderMaterialBindings(assets,render));
             }
