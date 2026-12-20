@@ -28,3 +28,18 @@ Run `bash tests/recovery_lab/compare.sh /path/to/output` with FFmpeg and DejaVu
 Sans installed for a synchronized comparison. The first knee leads in mid-tuck,
 then both legs converge for the transfer. The test checks the change from
 palm-dominant pressure to sustained foot loading as well as the motor handover.
+
+## Five-degree grade check
+
+Append `slopes` to the run.sh command to test full strength on flat ground,
+head uphill, head downhill and across the grade. The fixture rotates the
+floor and prone performer around the same origin. Gravity stays vertical.
+The controller receives no heading or incline parameter. The same model,
+clip, muscle settings and input run in every case.
+
+Use `bash tests/recovery_lab/compare_slopes.sh /path/to/output` for a four-way
+video. The player logs and slopes.json include normal force averaged over
+ticks 51–65 for the press and 200–220 for the planted feet, horizontal sole
+centre travel from tick 220 to handover, pivot displacement at handover and
+horizontal movement during the 22 idle samples before walking. Centre travel
+includes rocking on a contact patch. It does not measure pure friction slip.

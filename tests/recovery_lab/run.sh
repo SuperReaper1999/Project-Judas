@@ -9,9 +9,16 @@ export SDL_AUDIODRIVER=dummy JUDAS_WINDOW_SIZE=960x540 JUDAS_GRAPHICS=opengl
 python3 -B tests/recovery_lab/generate.py "$out/lab"
 "$bin/judas_model_import_cli" --recipe "$out/lab/Imports/performer.judasimport" >"$out/cook.json"
 sha256sum "$bin/judas" "$bin/judas_model_import_cli" "$out/lab/Scenes/studio.judas" "$out/lab/Assets/models/performer.judasmodel" "$out/lab/Assets/scripts/lab.js" >"$out/identity"
-for run in normal moderate weak; do
+runs=(normal moderate weak)
+if [[ ${3:-} == slopes ]]; then runs=(normal uphill downhill across); fi
+cp "$out/lab/Scenes/studio.judas" "$out/flat.judas"
+for run in "${runs[@]}"; do
     dir="$out/$run"
     mkdir "$dir"
+    if [[ ${3:-} == slopes ]]; then
+        python3 -B tests/recovery_lab/grade.py "$out/flat.judas" "$out/lab/Scenes/studio.judas" "$run"
+        cp "$out/lab/Scenes/studio.judas" "$dir/scene.judas"
+    fi
     {
         echo 'FRAMES 452'
         echo 'FRAME_SECONDS 0.016666667'
@@ -23,4 +30,8 @@ for run in normal moderate weak; do
     } >"$dir/route"
     JUDAS_TEST_SCRIPT="$dir/route" timeout 150 "$bin/judas" "$out/lab/lab.judasproj" >"$dir/log" 2>&1
 done
+if [[ ${3:-} == slopes ]]; then
+    cp "$out/flat.judas" "$out/lab/Scenes/studio.judas"
+    exec python3 -B tests/recovery_lab/slopes.py "$out"
+fi
 python3 -B tests/recovery_lab/measure.py "$out"

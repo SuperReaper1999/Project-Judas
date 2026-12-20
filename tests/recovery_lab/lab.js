@@ -39,7 +39,8 @@ export default class Recovery {
    if(!this.done){if(k===2)console.log('NO RIG '+r.physicalState.diagnostic);return;}
    const m=e.character;
    if(k===this.done+22)a.play('Walk');
-   if(k>=this.done+22)m.velocity={x:0,y:m.velocity.y,z:k<this.done+95 ? -.85 : 0};
+   if(k<this.done+22)m.velocity={x:0,y:m.velocity.y,z:0};
+   else m.velocity={x:0,y:m.velocity.y,z:k<this.done+95 ? -.85 : 0};
    if(k===this.done+95)a.play('Idle');
    console.log('motor '+JSON.stringify([k,p.x,p.y,p.z,m.supported]));
    return;
@@ -47,6 +48,8 @@ export default class Recovery {
   const floor=world.entity('1');
   const l=r.contactImpulse('PalmA',floor),h=r.contactImpulse('PalmB',floor);
   const left=r.contactImpulse('SoleA',floor),right=r.contactImpulse('SoleB',floor);
+  const footA=r.body('SoleA').transform.position,footB=r.body('SoleB').transform.position;
+  console.log('support '+JSON.stringify([k,footA,footB,r.body('PalmA').transform.position,r.body('PalmB').transform.position,r.body('Cranial').transform.position]));
   const q=r.body('Pivot').transform.rotation;
   const up=1-2*(q.x*q.x+q.z*q.z);
   console.log('rise '+JSON.stringify([k,p.x,p.y+.98,p.z,up,l,h,left,right,a.time]));
@@ -68,10 +71,15 @@ export default class Recovery {
    this.transferred=true;
    r.configureBalance({chains:[chain('A'),chain('B')],positionResponse:1,velocityResponse:.31,maximumLean:.31});
   }
-  if(k>275 && up>.985 && left>0 && right>0 && Math.abs(p.y)<.035)this.stable++;
+  // Wait for the hips to clear the tuck before increasing ankle feedback.
+  if(this.transferred && !this.balancing && up>.8 && left>0 && right>0){
+   this.balancing=true;
+   r.configureBalance({chains:[chain('A'),chain('B')],positionResponse:2.5,velocityResponse:.7,maximumLean:.31});
+  }
+  if(k>275 && up>.985 && left>0 && right>0 && Math.abs(root.y-(footA.y+footB.y)*.5-.94)<.035)this.stable++;
   else this.stable=0;
   if(this.stable===24){
-   r.setMode('animation',{resumeMotor:true,fade:.32,placement:{position:[p.x,p.y,p.z],rotation:[0,0,0,1]}});
+   r.setMode('animation',{resumeMotor:true,fade:.32,placement:{position:[root.x,root.y-.98,root.z],rotation:[0,0,0,1]}});
    this.done=k;
   }
  }
