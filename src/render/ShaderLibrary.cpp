@@ -326,8 +326,34 @@ uniform float uAlphaCutoff,uMetallic,uRoughness,uNormalStrength,uOcclusionStreng
 uniform bool uFlipV,uModern,uEnvironmentEnabled,uBaseLinear;
 uniform vec4 uBaseFactor,uUVTransform;
 uniform int uMapUVSet[5];uniform vec4 uMapUVTransform[5];uniform float uMapUVRotation[5];
-vec2 mapUV(int i){vec2 p=(uMapUVSet[i]==1?vUV1:vUV)*uMapUVTransform[i].xy;float c=cos(uMapUVRotation[i]),s=sin(uMapUVRotation[i]);p=mat2(c,s,-s,c)*p+uMapUVTransform[i].zw;p=p*uUVTransform.xy+uUVTransform.zw;if(uFlipV)p.y=1.0-p.y;return p;}
+vec2 reliefOffset=vec2(0);
+vec2 mapUV(int i){vec2 p=(uMapUVSet[i]==1?vUV1:vUV+reliefOffset)*uMapUVTransform[i].xy;float c=cos(uMapUVRotation[i]),s=sin(uMapUVRotation[i]);p=mat2(c,s,-s,c)*p+uMapUVTransform[i].zw;p=p*uUVTransform.xy+uUVTransform.zw;if(uFlipV)p.y=1.0-p.y;return p;}
 uniform vec3 uEmission,uCameraPosition;
+#if __VERSION__ >= 450 && !defined(GL_ES)
+uniform float uParallax;
+vec2 reliefRay(vec3 n){
+    vec3 t=vWorldTangent.xyz-n*dot(vWorldTangent.xyz,n);
+    if(dot(t,t)<1e-8 || min(abs(uUVTransform.x),abs(uUVTransform.y))<1e-5)return vec2(0);
+    t=normalize(t);
+    vec3 b=cross(n,t)*vWorldTangent.w;
+    vec3 eye=normalize(uCameraPosition-vWorldPos);
+    float z=max(dot(eye,n),0.08);
+    float layers=mix(32.0,10.0,min(z,1.0));
+    vec2 stepUV=-vec2(dot(eye,t),dot(eye,b))*uParallax/(z*layers);
+    vec2 uv=vUV*uUVTransform.xy+uUVTransform.zw;
+    if(uFlipV)uv.y=1.0-uv.y;
+    vec2 delta=stepUV*uUVTransform.xy;
+    if(uFlipV)delta.y=-delta.y;
+    vec2 dx=dFdx(uv),dy=dFdy(uv);
+    float prev=0.0;
+    for(int i=0;i<=32;++i){
+        float gap=1.0-textureGrad(uTerrainDetailNormal,uv+float(i)*delta,dx,dy).r-float(i)/layers;
+        if(gap<=0.0)return stepUV*max(0.0,float(i)+gap/max(prev-gap,1e-6));
+        prev=gap;
+    }
+    return vec2(0);
+}
+#endif
 
 uniform bool uHasMR,uHasNormal,uHasOcclusion,uHasEmissive,uEmissiveLinear;
 uniform float uEnvironmentIntensity,uEnvLevels;
@@ -382,8 +408,13 @@ void main() {
 #endif
     shadowWorldDx=dFdx(vWorldPos);
     shadowWorldDy=dFdy(vWorldPos);
-    vec2 materialUV=mapUV(0);
+
     vec3 normal = normalize(vWorldNormal);if(uMaterialModel!=0&&!gl_FrontFacing)normal=-normal;
+#if __VERSION__ >= 450 && !defined(GL_ES)
+    if(uParallax>0.0 && !uTerrain && uMaterialModel==1 && uAlphaMode==0)
+        reliefOffset=reliefRay(normal);
+#endif
+    vec2 materialUV=mapUV(0);
     if(uMaterialModel!=0&&uHasNormal&&!uTerrain){vec3 t=vWorldTangent.xyz-normal*dot(normal,vWorldTangent.xyz);if(dot(t,t)>0.000001){t=normalize(t);vec3 b=cross(normal,t)*vWorldTangent.w;t*=uUVTransform.x<0.0?-1.0:1.0;b*=uUVTransform.y<0.0?-1.0:1.0;vec3 map=texture(uNormal,mapUV(2)).xyz*2.0-1.0;map.xy*=uNormalStrength;normal=normalize(mat3(t,b,normal)*map);}}
 
 

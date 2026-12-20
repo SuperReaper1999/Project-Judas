@@ -186,6 +186,7 @@ constexpr GLenum kMaterialAnisotropyParameter=0x84FE; // GL_TEXTURE_MAX_ANISOTRO
 }  // namespace
 
 #include "render/NativeMeshPass.inl"
+#include "render/ReliefPatches.inl"
 
 Renderer::Renderer():m_render(std::make_unique<JudasRender::RendererInfrastructure>()){}
 Renderer::~Renderer()=default;
@@ -582,6 +583,8 @@ void Renderer::Shutdown() {
     m_render->instanceArena.Shutdown();
     m_render->geometry.Configure(false);
     m_render->viewUniforms.Shutdown();
+    if(m_reliefProgram)glDeleteProgram(m_reliefProgram);
+    m_reliefProgram=0;
     if (m_solidProgram) glDeleteProgram(m_solidProgram);
     m_solidProgram=0;
     m_shadowContentValid.fill(false);
@@ -816,7 +819,7 @@ void Renderer::InvalidateShadowSlot(int shadowSlot) {
 MeshHandle Renderer::CreateMesh(const MeshData& data) {
     auto handle=BeginMeshUpload(data);
     if(!handle.IsValid())return {};
-    for(size_t i=0;i<data.materials.size();++i)for(size_t j=0;j<5;++j)
+    for(size_t i=0;i<data.materials.size();++i)for(size_t j=0;j<6;++j)
         if(!UploadMeshMap(handle,data,i,j)){DestroyMesh(handle);return {};}
     return handle;
 }
@@ -1003,14 +1006,14 @@ bool Renderer::UpdateMeshSkinTopology(MeshHandle handle,const std::vector<uint32
 MeshHandle Renderer::CloneImmutableMesh(MeshHandle source){
     auto* original=GetMesh(source);if(!original)return {};
     if(!original->geometryLease)original->geometryLease=std::make_shared<const int>(0);
-    auto copy=*original;copy.materials.clear();
+    auto copy=*original;copy.materials.clear();copy.relief.clear();
     // Material slots/samplers remain independent. Their immutable images use
     // the same leases as ordinary mesh uploads; no CPU image copy/readback.
     for(auto handle:original->materials){
         const auto material=m_materials.at(handle.id);
         auto cloned=CreateMaterial(material.definition);auto& target=m_materials[cloned.id];
         target.textures=material.textures;target.imageKeys=material.imageKeys;
-        for(size_t i=0;i<5;++i){
+        for(size_t i=0;i<target.textures.size();++i){
             if(!target.imageKeys[i].empty())++m_materialImages.at(target.imageKeys[i]).users;
             if(material.samplers[i]){glGenSamplers(1,&target.samplers[i]);const auto& sampler=material.definition.maps[i].sampler;
                 glSamplerParameteri(target.samplers[i],GL_TEXTURE_WRAP_S,sampler.wrapS);glSamplerParameteri(target.samplers[i],GL_TEXTURE_WRAP_T,sampler.wrapT);
@@ -1049,6 +1052,8 @@ void Renderer::DestroyMesh(MeshHandle handle) {
     GpuMesh* mesh = GetMesh(handle);
     if (!mesh) return;
     m_render->waterPass.Forget((std::uint64_t(handle.generation)<<32)|handle.id);
+    for(auto& item:mesh->relief)glDeleteBuffers(1,&item.buffer);
+    mesh->relief.clear();
     const bool releaseGeometry=!mesh->geometryLease||mesh->geometryLease.use_count()==1;
     if (releaseGeometry) {
         if (!mesh->geometryPage || mesh->mutableVertices) {
@@ -1323,6 +1328,51 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
             const auto drawStarted=m_render->submissionTimings.Start();
             const auto* offset=reinterpret_cast<const void*>((size_t(first)+gpuMesh->firstIndex)*sizeof(GLuint));
             unsigned triangles=count/3*(m_submittingBatch?m_activeInstances:1);
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+            ReliefPatch* patch=nullptr;
+            if(m && m->definition.relief==MaterialDefinition::Relief::Displacement &&
+               m->definition.heightScale>0 && m->definition.model==MaterialModel::PBR &&
+               alphaAt(i,m)==MaterialAlpha::Opaque && m_capabilities.modernTier && !JudasVulkan::Active() &&
+               !m_terrainGrid && !m_terrainMaterial && !gpuMesh->mutableVertices &&
+               palette->empty() && parts==1 && gpuMesh->lods.size()<=1 &&
+               count && count<=384 && count%3==0 && ValidTexture(m->textures[5])){
+                const auto& def=m->definition;
+                const auto& o=bindingAt(i).overrides;
+                glm::vec4 uv(o.uvScale.value_or(def.uvScale),o.uvOffset.value_or(def.uvOffset));
+                if(def.flipV){uv.y=-uv.y;uv.w=1-uv.w;}
+                const GLuint tex=ResolveTexture(m->textures[5]);
+                auto& cache=gpuMesh->relief;
+                for(auto& item:cache)
+                    if(item.texture==tex && item.sampler==m->samplers[5] && item.scale==def.heightScale &&
+                       item.uv==uv && item.first==first && item.inputCount==count)patch=&item;
+                if(!patch){
+                    if(!m_reliefProgram)m_reliefProgram=BuildReliefProgram();
+                    if(m_reliefProgram){
+                        if(cache.size()>=4){
+                            glDeleteBuffers(1,&cache.front().buffer);
+                            cache.erase(cache.begin());
+                        }
+                        patch=&cache.emplace_back();
+                        patch->texture=tex;patch->sampler=m->samplers[5];patch->uv=uv;
+                        patch->first=first;patch->inputCount=count;patch->scale=def.heightScale;
+                        patch->count=CaptureRelief(m_reliefProgram,patch->buffer,tex,m->samplers[5],uv,
+                            def.heightScale,first,count,gpuMesh->firstIndex,gpuMesh->baseVertex,gpuMesh->ebo!=0);
+                    }
+                }
+            }
+            if(patch && patch->count){
+                // Only change vertex-rate attributes. Preserve queued instance attributes.
+                glBindBuffer(GL_ARRAY_BUFFER,patch->buffer);
+                JudasRender::BindMeshAttributes();
+                if(m_submittingBatch){
+                    glDrawArraysInstanced(GL_TRIANGLES,0,patch->count,m_activeInstances);
+                    ++m_stats.instancedDraws;m_stats.instances+=m_activeInstances;
+                }else glDrawArrays(GL_TRIANGLES,0,patch->count);
+                triangles=unsigned(patch->count/3)*(m_submittingBatch?m_activeInstances:1);
+                glBindBuffer(GL_ARRAY_BUFFER,gpuMesh->vbo);
+                JudasRender::BindMeshAttributes();
+            }else
+#endif
             if(m_submittingBatch){
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
                 const auto& run=m_render->distantRun;

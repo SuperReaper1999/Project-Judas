@@ -304,8 +304,12 @@ void DrawAssetDetails(EditorDocument &doc, EditorPanelState &state, EditorReques
                     ImGui::DragFloat2("UV tiling", &draft.uvScale.x, .01f);
                     ImGui::DragFloat2("UV offset", &draft.uvOffset.x, .01f);
                     const char *labels[] = {"Base colour sRGB", "Metallic B / roughness G linear",
-                                            "Normal linear", "Occlusion R linear", "Emission sRGB"};
-                    for (size_t i = 0; i < 5; ++i) {
+                                            "Normal linear", "Occlusion R linear", "Emission sRGB", "Height R linear"};
+                    int relief=int(draft.relief);
+                    if(ImGui::Combo("Height mode",&relief,"Off\0Parallax occlusion\0GPU displacement\0"))
+                        draft.relief=MaterialDefinition::Relief(relief);
+                    ImGui::SliderFloat("Height scale",&draft.heightScale,0.f,1.f,"%.4f");
+                    for (size_t i = 0; i < draft.maps.size(); ++i) {
                         auto &map = draft.maps[i];
                         std::string label = map.asset.empty() ? "(none)" : map.asset;
                         if (ImGui::BeginCombo(labels[i], label.c_str())) {

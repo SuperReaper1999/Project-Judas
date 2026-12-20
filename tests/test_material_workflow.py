@@ -55,6 +55,13 @@ def generate(root, skin):
         model["textures"] = [dict(source=i) for i in range(2)]
         model["materials"] = [dict(name="Board", occlusionTexture=dict(index=1),
                                    pbrMetallicRoughness=dict(metallicFactor=0, baseColorTexture=dict(index=0)))]
+        if os.getenv("JUDAS_RELIEF_TEST"):
+            import numpy as np
+            y, x = np.indices((256, 256))
+            Image.fromarray((127 + 127*np.cos(x*np.pi/32)*np.cos(y*np.pi/32)).astype("uint8")).save(root / "height.png")
+            model["images"].append(dict(uri="height.png"))
+            model["textures"].append(dict(source=2))
+            model["materials"][0]["extras"] = dict(judasHeight=dict(texture=2, mode="displacement", scale=.18))
     corners = [(-1, -1), (1, -1), (1, 1), (-1, -1), (1, 1), (-1, 1)]
     for i, center in enumerate([-.72, 0, .72] if skin else [0]):
         size = .31 if skin else .98
@@ -142,6 +149,9 @@ def capture(build, root, run):
                        timeout=180, check=True)
     output = (run / "editor.log").read_text()
     assert "cycle 0 started" in output and "finished 0" in output and "failed=0" in output
+    if os.getenv("JUDAS_RELIEF_TEST"):
+        for log in ("runtime.log", "editor.log"):
+            assert "Relief GPU patches 2 -> 768 triangles" in (run / log).read_text(), log
     for name in ("runtime.png", "editor.0.png"):
         verify(run / name)
 

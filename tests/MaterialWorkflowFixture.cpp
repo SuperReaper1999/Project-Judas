@@ -62,6 +62,13 @@ int main(int argc, char** argv) try {
     require(derived.flipV, "glTF orientation");
     derived.maps[0].asset = texture("labels.png");
     derived.maps[3].asset = texture("ao.png");
+    if (fs::exists(root / "height.png")) {
+        require(derived.relief == MaterialDefinition::Relief::Displacement &&
+                derived.heightScale == .18f, "glTF displacement metadata");
+        derived.maps[5].asset = texture("height.png");
+        derived.relief = MaterialDefinition::Relief::Parallax;
+        derived.heightScale = .045f;
+    }
     const auto normal = save(derived, "derived");
     derived.flipV = false;
     const auto flipped = save(derived, "custom");

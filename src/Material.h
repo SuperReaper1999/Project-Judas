@@ -21,7 +21,10 @@ struct MaterialDefinition {
  glm::vec3 emissive{0};float emissiveIntensity=1,normalStrength=1,occlusionStrength=1,alphaCutoff=.5f;
  bool doubleSided=false,flipV=false;glm::vec2 uvScale{1},uvOffset{0};
  // base colour, metallic-roughness, normal, occlusion, emissive
- std::array<MaterialMap,5> maps;
+ std::array<MaterialMap,6> maps; // slot 5 is linear height (red), UV0
+ enum class Relief { Off, Parallax, Displacement };
+ Relief relief=Relief::Off;
+ float heightScale=0;
 };
 struct MaterialOverride {
  std::optional<glm::vec4> baseColor;

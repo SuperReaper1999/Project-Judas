@@ -3,6 +3,7 @@
 #define CGLTF_IMPLEMENTATION
 #include "cgltf.h"
 #include "GltfLoader.h"
+#include "../third_party/nlohmann/json.hpp"
 #include "SkeletalAnimation.h"
 #include "PoseComposition.h"
 #include "TextureLoader.h"
@@ -104,7 +105,25 @@ bool ParseGltfMeshSource(const void* bytes,size_t size,const std::string& source
    }else throw std::runtime_error("external glTF image requires approved import source root");
    out.encodedImage.assign(bytes,bytes+size);std::string error;if(!DecodeTextureFromMemory(bytes,size,"embedded glTF image",out.embedded,error))throw std::runtime_error(error);
   };
-  for(size_t i=0;i<data->materials_count;++i){const auto& src=data->materials[i];MaterialDefinition m;m.flipV=true;m.model=src.unlit?MaterialModel::Unlit:MaterialModel::PBR;auto& pbr=src.pbr_metallic_roughness;m.baseColor={pbr.base_color_factor[0],pbr.base_color_factor[1],pbr.base_color_factor[2],pbr.base_color_factor[3]};m.metallic=pbr.metallic_factor;m.roughness=pbr.roughness_factor;m.emissive={src.emissive_factor[0],src.emissive_factor[1],src.emissive_factor[2]};m.alpha=src.alpha_mode==cgltf_alpha_mode_mask?MaterialAlpha::Mask:src.alpha_mode==cgltf_alpha_mode_blend?MaterialAlpha::Blend:MaterialAlpha::Opaque;m.alphaCutoff=src.alpha_cutoff;m.doubleSided=src.double_sided;m.normalStrength=src.normal_texture.scale;m.occlusionStrength=src.occlusion_texture.scale;map(pbr.base_color_texture,m.maps[0]);map(pbr.metallic_roughness_texture,m.maps[1]);map(src.normal_texture,m.maps[2]);map(src.occlusion_texture,m.maps[3]);map(src.emissive_texture,m.maps[4]);std::string error;if(!ValidateMaterial(m,error))throw std::runtime_error(error);mesh.materialKeys.push_back(src.name?src.name:"unnamed-material");mesh.materials.push_back(std::move(m));}
+  for(size_t i=0;i<data->materials_count;++i){const auto& src=data->materials[i];MaterialDefinition m;m.flipV=true;m.model=src.unlit?MaterialModel::Unlit:MaterialModel::PBR;auto& pbr=src.pbr_metallic_roughness;m.baseColor={pbr.base_color_factor[0],pbr.base_color_factor[1],pbr.base_color_factor[2],pbr.base_color_factor[3]};m.metallic=pbr.metallic_factor;m.roughness=pbr.roughness_factor;m.emissive={src.emissive_factor[0],src.emissive_factor[1],src.emissive_factor[2]};m.alpha=src.alpha_mode==cgltf_alpha_mode_mask?MaterialAlpha::Mask:src.alpha_mode==cgltf_alpha_mode_blend?MaterialAlpha::Blend:MaterialAlpha::Opaque;m.alphaCutoff=src.alpha_cutoff;m.doubleSided=src.double_sided;m.normalStrength=src.normal_texture.scale;m.occlusionStrength=src.occlusion_texture.scale;map(pbr.base_color_texture,m.maps[0]);map(pbr.metallic_roughness_texture,m.maps[1]);map(src.normal_texture,m.maps[2]);map(src.occlusion_texture,m.maps[3]);map(src.emissive_texture,m.maps[4]);
+   if(src.extras.data){
+    const auto extras=nlohmann::json::parse(src.extras.data);
+    if(extras.contains("judasHeight")){
+     const auto& height=extras.at("judasHeight");
+     const auto& index=height.at("texture");
+     if(!index.is_number_unsigned()||index.get<uint64_t>()>=data->textures_count)
+      throw std::runtime_error("judasHeight.texture must reference a glTF texture");
+     const auto mode=height.at("mode").get<std::string>();
+     if(mode=="parallax")m.relief=MaterialDefinition::Relief::Parallax;
+     else if(mode=="displacement")m.relief=MaterialDefinition::Relief::Displacement;
+     else throw std::runtime_error("invalid judasHeight.mode");
+     m.heightScale=height.at("scale").get<float>();
+     cgltf_texture_view heightView{};
+     heightView.texture=&data->textures[index.get<size_t>()];
+     map(heightView,m.maps[5]);
+    }
+   }
+   std::string error;if(!ValidateMaterial(m,error))throw std::runtime_error(error);mesh.materialKeys.push_back(src.name?src.name:"unnamed-material");mesh.materials.push_back(std::move(m));}
   bool missingTangents=false;
   size_t meshNodes=0;
   for(size_t ni=0;ni<data->nodes_count;++ni){const auto* meshNode=&data->nodes[ni];auto* source=meshNode->mesh;if(!source)continue;++meshNodes;

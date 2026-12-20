@@ -499,7 +499,15 @@ private:
     // One GPU-resident mesh: a VAO/VBO pair, an optional EBO (0 if the mesh
     // is drawn non-indexed — see MeshData's own convention), and enough
     // count/type information to issue the right draw call.
+    struct ReliefPatch { GLuint buffer=0,sampler=0;
+        GLsizei count=0;
+        GLuint texture=0;
+        unsigned first=0,inputCount=0;
+        float scale=0;
+        glm::vec4 uv{}; };
+    GLuint m_reliefProgram=0;
     struct GpuMesh {
+        std::vector<ReliefPatch> relief;
         unsigned generation=0;
         std::shared_ptr<const int> geometryLease;
         GLuint vao = 0;
@@ -587,7 +595,7 @@ private:
     std::map<std::string,SharedMaterialImage> m_materialImages;
     std::pair<TextureHandle,std::string> AcquireMaterialImage(const TextureData&,bool srgb);
     void ReleaseMaterialImage(TextureHandle,const std::string&);
-    struct GpuMaterial {std::array<std::string,5> imageKeys;unsigned generation=0;bool alive=false;MaterialDefinition definition;std::array<TextureHandle,5> textures;std::array<GLuint,5> samplers{};};
+    struct GpuMaterial {std::array<std::string,6> imageKeys;unsigned generation=0;bool alive=false;MaterialDefinition definition;std::array<TextureHandle,6> textures;std::array<GLuint,6> samplers{};};
     GLuint MaterialMapSampler(const GpuMaterial*, unsigned map, TextureHandle, bool eligible);
     std::map<std::pair<int,int>,GLuint> m_anisotropicSamplers;
     unsigned m_maxMaterialAnisotropy=1;

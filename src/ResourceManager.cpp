@@ -457,11 +457,11 @@ bool ResourceManager::AdvanceUpload(const std::shared_ptr<LoadTask>& task,double
         task->stagedMesh=m_renderer->BeginMeshUpload(task->mesh);
         if(!task->stagedMesh.IsValid()){task->succeeded=false;task->error="mesh geometry upload failed";return true;}
     }
-    const size_t maps=task->mesh.materials.size()*5;
+    const size_t maps=task->mesh.materials.size()*6;
     while(task->uploadCursor<maps){
         if(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()>=budgetMs)return false;
         auto cursor=task->uploadCursor++;
-        if(!m_renderer->UploadMeshMap(task->stagedMesh,task->mesh,cursor/5,cursor%5)){
+        if(!m_renderer->UploadMeshMap(task->stagedMesh,task->mesh,cursor/6,cursor%6)){
             DropUpload(*task);task->succeeded=false;task->error="mesh material upload failed";return true;
         }
     }

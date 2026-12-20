@@ -48,7 +48,7 @@ void Renderer::ReleaseMaterialImage(TextureHandle texture,const std::string& key
 MaterialHandle Renderer::CreateMaterial(const MaterialDefinition& definition){
  std::string error;if(!ValidateMaterial(definition,error))return {};
  GpuMaterial m;m.alive=true;m.definition=MaterialSettings(definition);
- for(size_t i=0;i<5;++i){const auto& image=definition.maps[i];if(image.embedded.HasImage()){auto acquired=AcquireMaterialImage(image.embedded,(i==0||i==4)&&definition.model!=MaterialModel::Legacy);m.textures[i]=acquired.first;m.imageKeys[i]=std::move(acquired.second);glGenSamplers(1,&m.samplers[i]);auto& s=image.sampler;glSamplerParameteri(m.samplers[i],GL_TEXTURE_WRAP_S,s.wrapS);glSamplerParameteri(m.samplers[i],GL_TEXTURE_WRAP_T,s.wrapT);glSamplerParameteri(m.samplers[i],GL_TEXTURE_MIN_FILTER,s.minFilter);glSamplerParameteri(m.samplers[i],GL_TEXTURE_MAG_FILTER,s.magFilter);}m.definition.maps[i].embedded=TextureData{};}
+ for(size_t i=0;i<6;++i){const auto& image=definition.maps[i];if(image.embedded.HasImage()){auto acquired=AcquireMaterialImage(image.embedded,(i==0||i==4)&&definition.model!=MaterialModel::Legacy);m.textures[i]=acquired.first;m.imageKeys[i]=std::move(acquired.second);glGenSamplers(1,&m.samplers[i]);auto& s=image.sampler;glSamplerParameteri(m.samplers[i],GL_TEXTURE_WRAP_S,s.wrapS);glSamplerParameteri(m.samplers[i],GL_TEXTURE_WRAP_T,s.wrapT);glSamplerParameteri(m.samplers[i],GL_TEXTURE_MIN_FILTER,s.minFilter);glSamplerParameteri(m.samplers[i],GL_TEXTURE_MAG_FILTER,s.magFilter);}m.definition.maps[i].embedded=TextureData{};}
  // Encoded source images belong to the immutable CPU resource/cooked archive.
  // Retaining them here would copy megabytes in ApplyMaterialOverride on every
  // draw. The GPU material only needs uploaded handles and lightweight settings.
@@ -59,7 +59,7 @@ MaterialHandle Renderer::CreateMaterial(const MaterialDefinition& definition){
 }
 bool Renderer::UploadMeshMap(MeshHandle mesh,const MeshData& data,size_t material,size_t map){
  JUDAS_PROFILE_SCOPE("Mesh texture upload unit");
- auto* gpu=GetMesh(mesh);if(!gpu||material>=gpu->materials.size()||map>=5)return false;
+ auto* gpu=GetMesh(mesh);if(!gpu||material>=gpu->materials.size()||map>=6)return false;
  auto handle=gpu->materials[material];if(!ValidMaterial(handle))return false;
  const auto& definition=data.materials.at(material);const auto& image=definition.maps[map];
  auto& m=m_materials[handle.id];if(!image.embedded.HasImage())return true;
@@ -72,7 +72,16 @@ bool Renderer::UploadMeshMap(MeshHandle mesh,const MeshData& data,size_t materia
  glSamplerParameteri(m.samplers[map],GL_TEXTURE_WRAP_S,s.wrapS);glSamplerParameteri(m.samplers[map],GL_TEXTURE_WRAP_T,s.wrapT);
  glSamplerParameteri(m.samplers[map],GL_TEXTURE_MIN_FILTER,s.minFilter);glSamplerParameteri(m.samplers[map],GL_TEXTURE_MAG_FILTER,s.magFilter);return true;
 }
-void Renderer::DestroyMaterial(MaterialHandle handle){if(!ValidMaterial(handle))return;auto& m=m_materials[handle.id];for(size_t i=0;i<m.textures.size();++i)ReleaseMaterialImage(m.textures[i],m.imageKeys[i]);for(auto s:m.samplers)if(s)glDeleteSamplers(1,&s);auto generation=m.generation;m={};m.generation=generation;if(generation!=0xFFFFFFFFu){++m.generation;m_freeMaterials.push_back(handle.id);}if(m_render->trackShadowResources)++m_shadowResourceRevision;}
+void Renderer::DestroyMaterial(MaterialHandle handle){if(!ValidMaterial(handle))return;auto& m=m_materials[handle.id];
+ if(m.samplers[5])for(auto& mesh:m_meshes){
+  mesh.relief.erase(std::remove_if(mesh.relief.begin(),mesh.relief.end(),[&](const auto& patch){
+   if(patch.sampler!=m.samplers[5])return false;
+   glDeleteBuffers(1,&patch.buffer);return true;
+  }),mesh.relief.end());
+ }
+ for(size_t i=0;i<m.textures.size();++i)ReleaseMaterialImage(m.textures[i],m.imageKeys[i]);
+ for(auto s:m.samplers)if(s)glDeleteSamplers(1,&s);
+ auto generation=m.generation;m={};m.generation=generation;if(generation!=0xFFFFFFFFu){++m.generation;m_freeMaterials.push_back(handle.id);}if(m_render->trackShadowResources)++m_shadowResourceRevision;}
 
 GLuint Renderer::MaterialMapSampler(const GpuMaterial* material, unsigned map,
                                     TextureHandle texture, bool eligible) {
@@ -190,6 +199,18 @@ void Renderer::BindMaterial(const GpuMaterial* gpu, const MaterialBinding& bindi
  if(m.model!=MaterialModel::Legacy)emissionTexture=ColourTexture(emissionTexture);
  const bool anisotropic=m.alpha==MaterialAlpha::Opaque;
  bindBase(anisotropic);
+  if(m_capabilities.modernTier){
+   // Ordinary mesh and terrain draws are mutually exclusive on unit 12.
+   const bool pom=gpu && !JudasVulkan::Active() && m.relief==MaterialDefinition::Relief::Parallax &&
+       m.heightScale>0 && ValidTexture(gpu->textures[5]);
+   uniforms.Float("uParallax",pom?m.heightScale:0.f);
+   if(pom){
+    uniforms.Int("uTerrainDetailNormal",12);
+    glActiveTexture(GL_TEXTURE12);
+    glBindTexture(GL_TEXTURE_2D,ResolveTexture(gpu->textures[5]));
+    glBindSampler(12,gpu->samplers[5]);
+   }
+  }
   uniforms.Int("uMaterialModel",int(m.model));
   uniforms.Int("uHairShading",binding.hairShading);
   uniforms.Int("uModern",m_linearRendering);

@@ -202,7 +202,12 @@ void Renderer::EndMeshBatch(){
      !(m_activeTarget.IsValid()&&batch.texture.IsValid()&&batch.texture.id==RenderTargetTexture(m_activeTarget).id)){
       const auto limit=std::min<std::size_t>(m_render->geometry.DrawLimit(),batches.size()-i);
       run=PackDistantRun(&batch,limit,clipFromWorld,viewportPixels,minDistance,
-                         m_render->distantUpload,[&](auto handle){return GetMesh(handle);});
+                         m_render->distantUpload,[&](auto handle)->GpuMesh*{
+                             auto* candidate=GetMesh(handle);
+                             if(candidate)for(auto h:candidate->materials)
+                                 if(ValidMaterial(h)&&m_materials[h.id].definition.relief==MaterialDefinition::Relief::Displacement)return nullptr;
+                             return candidate;
+                         });
       if(run.commands){
           source=m_render->distantUpload.data();
           bytes=m_render->distantUpload.size();
