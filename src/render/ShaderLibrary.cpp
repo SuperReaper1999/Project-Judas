@@ -327,6 +327,7 @@ uniform bool uFlipV,uModern,uEnvironmentEnabled,uBaseLinear;
 uniform vec4 uBaseFactor,uUVTransform;
 uniform int uMapUVSet[5];uniform vec4 uMapUVTransform[5];uniform float uMapUVRotation[5];
 vec2 reliefOffset=vec2(0);
+float reliefAmbient=1.0;
 vec2 mapUV(int i){vec2 p=(uMapUVSet[i]==1?vUV1:vUV+reliefOffset)*uMapUVTransform[i].xy;float c=cos(uMapUVRotation[i]),s=sin(uMapUVRotation[i]);p=mat2(c,s,-s,c)*p+uMapUVTransform[i].zw;p=p*uUVTransform.xy+uUVTransform.zw;if(uFlipV)p.y=1.0-p.y;return p;}
 uniform vec3 uEmission,uCameraPosition;
 #if __VERSION__ >= 450 && !defined(GL_ES)
@@ -338,17 +339,33 @@ vec2 reliefRay(vec3 n){
     vec3 b=cross(n,t)*vWorldTangent.w;
     vec3 eye=normalize(uCameraPosition-vWorldPos);
     float z=max(dot(eye,n),0.08);
-    float layers=mix(32.0,10.0,min(z,1.0));
-    vec2 stepUV=-vec2(dot(eye,t),dot(eye,b))*uParallax/(z*layers);
+    vec2 ray=-vec2(dot(eye,t),dot(eye,b))*uParallax/z;
     vec2 uv=vUV*uUVTransform.xy+uUVTransform.zw;
-    if(uFlipV)uv.y=1.0-uv.y;
-    vec2 delta=stepUV*uUVTransform.xy;
-    if(uFlipV)delta.y=-delta.y;
-    vec2 dx=dFdx(uv),dy=dFdy(uv);
+    vec2 travel=ray*uUVTransform.xy;
+    if(uFlipV){uv.y=1.0-uv.y;travel.y=-travel.y;}
+    // The original UV footprint is constant along a ray. Resolve the mip
+    // once, then budget samples in filtered texels, not just by angle.
+    vec2 size=vec2(textureSize(uTerrainDetailNormal,0));
+    vec2 dx=dFdx(uv)*size,dy=dFdy(uv)*size;
+    float width=max(1.0,max(dot(dx,dx),dot(dy,dy)));
+    float lod=0.5*log2(width);
+    float distanceTexels=length(travel*size)*inversesqrt(width);
+    float layers=clamp(distanceTexels*1.5+2.0,4.0,32.0);
+    vec2 delta=travel/layers;
     float prev=0.0;
     for(int i=0;i<=32;++i){
-        float gap=1.0-textureGrad(uTerrainDetailNormal,uv+float(i)*delta,dx,dy).r-float(i)/layers;
-        if(gap<=0.0)return stepUV*max(0.0,float(i)+gap/max(prev-gap,1e-6));
+        float gap=1.0-textureLod(uTerrainDetailNormal,uv+float(i)*delta,lod).r-float(i)/layers;
+        if(gap<=0.0){
+            float hit=max(0.0,float(i)+gap/max(prev-gap,1e-6));
+            // Compare the crossing height with the surrounding footprint.
+            // A constant height bias must not darken the whole material.
+            float radius=length(uUVTransform.xy*size)*uParallax;
+            float local=textureLod(uTerrainDetailNormal,uv+hit*delta,
+                                   log2(max(1.0,2.0*radius))).r;
+            float weight=smoothstep(0.0,1.0,radius*inversesqrt(width));
+            reliefAmbient=1.0-weight*clamp((local+hit/layers-1.0)*2.0,0.0,0.55);
+            return ray*(hit/layers);
+        }
         prev=gap;
     }
     return vec2(0);
@@ -393,6 +410,7 @@ vec3 pbrLight(vec3 base,float metal,float rough,vec3 n,vec3 v,vec2 uv){
  vec3 lightPosition=lp.xyz,lightColor=lc.xyz,lightDirection=ld.xyz;
  float lightRange=lp.w,innerCos=ld.w,outerCos=ls.x;int isSpot=int(lc.w),shadowSlot=int(ls.y);vec3 to=lightPosition-vWorldPos;float distance=length(to);vec3 l=distance>0.00001?to/distance:n;float f=clamp(distance/max(lightRange,0.0001),0.0,1.0),w=clamp(1.0-f*f*f*f,0.0,1.0);float attenuation=w*w/(distance*distance+1.0);float spot=isSpot!=0?spotWeight(outerCos,innerCos,dot(-l,lightDirection)):1.0;if(attenuation<=0.0||spot<=0.0||dot(n,l)<=0.0)continue;float shadow=1.0;shadow=LocalShadow(shadowSlot,isSpot,lightPosition,vWorldPos,max(dot(n,l),0.0));result+=SurfaceReflectance(base,metal,rough,n,v,l)*lightColor*attenuation*spot*shadow;}
  float ao=(uHasOcclusion&&!uTerrain)?mix(1.0,texture(uOcclusion,mapUV(3)).r,uOcclusionStrength):1.0;
+ ao*=reliefAmbient;
  vec3 f0=mix(vec3(0.04),base,metal);
  if(uEnvironmentEnabled){float nv=max(dot(n,v),0.0);vec3 f=f0+(max(vec3(1.0-rough),f0)-f0)*pow(1.0-nv,5.0);vec3 diffuse=texture(uEnvDiffuse,envUV(uEnvironmentInverse*n)).rgb*base*(vec3(1.0)-f)*(1.0-metal);vec3 reflection=reflect(-v,n);vec3 spec=textureLod(uEnvSpecular,envUV(uEnvironmentInverse*reflection),rough*(uEnvLevels-1.0)).rgb;vec2 brdf=texture(uBRDF,vec2(nv,rough)).rg;result+=(diffuse+spec*(f0*brdf.x+brdf.y))*uEnvironmentIntensity*ao;
  }else result+=uAmbientColor*base*(1.0-metal)*ao;

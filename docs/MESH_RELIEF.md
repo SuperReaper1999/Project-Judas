@@ -8,13 +8,25 @@ The height map has its own sampler but no independent UV transform.
 Use a separate material asset for a different height setup.
 
 * **Off** is the default. Existing five-map materials and model archives still load.
-* **Parallax occlusion** uses 10–32 depth layers with a refined crossing.
+* **Parallax occlusion** uses 4–32 depth layers with a refined crossing.
+  The ray length in filtered texels controls the layer count. A short ray
+  through a distant surface needs fewer steps than a close grazing ray.
+  Recesses receive less ambient light according to the difference between
+  the hit height and the neighbourhood mip. The effect fades below the
+  pixel footprint. This approximates local occlusion and cannot cast shadows
+  on another surface. Use mipmapped height maps for the best result.
   Scale is a UV distance. Start around 0.02. The ray offsets UV0 shading maps
   only. UV1, geometry, depth and cast shadows stay unchanged.
 * **GPU displacement** uses scale in local mesh units, from zero to one.
   White lifts the surface by the full scale along the interpolated normal.
   Start with a small value relative to the panel size. Pair with a matching
-  normal map for fine lighting. Shading normals are interpolated, not rebuilt.
+  normal map for fine lighting. During geometry capture Judas takes
+  central differences of height and transforms the slopes into the local
+  surface plane. The sampling radius depends on scale and texel size,
+  keeping the slope consistent across tessellation levels. The bottom
+  of each rim shades outward. Degenerate faces retain the source normal.
+  If a strong normal map already contains the broad shapes, lower its
+  strength to avoid exaggerating slopes.
 
 ## Import and cook
 
@@ -85,7 +97,7 @@ projection, allowing rasterisation differences. Timings cover 120 warmed
 frames with glFinish after each frame, excluding swap, first-use generation
 and the separate shadow capture. They measure this renderer fixture only.
 
-## Desktop parity run
+## Historical desktop parity run before slope lighting
 
 Use the ambientCG Bricks059 1K JPG archive unpacked locally. Set BRICK_PREFIX
 to the filename prefix including the trailing underscore before Color.jpg,
@@ -143,3 +155,42 @@ draws exclude presentation, gameplay, the receiver and driver validation.
 | synthetic | grazing | opengl | 1080 | 0.480 / 0.598 / 0.831 / 0.832 | 0.589 / 0.713 / 0.912 / 0.983 | 0.492 / 0.621 / 0.817 / 0.984 |
 | synthetic | grazing | vulkan | 720 | 0.364 / 0.408 / 0.503 / 0.694 | 0.433 / 0.544 / 0.757 / 0.761 | 0.384 / 0.421 / 0.524 / 0.707 |
 | synthetic | grazing | vulkan | 1080 | 0.637 / 0.759 / 0.962 / 0.966 | 0.761 / 0.892 / 1.081 / 1.082 | 0.666 / 0.798 / 0.963 / 0.991 |
+
+## Lighting regression
+
+Use the panel and street runs above with the same authored materials.
+The two-colour wave has no normal map or baked AO. In the middle of the
+panel, UV shifts alone cannot produce a shade darker than the dark tile.
+The panel check now requires both relief modes to produce darker troughs.
+It fails on the previous player captures. Across the paired synthetic and
+brick panels at both sizes and angles, the no-height renders, raw depth
+from both views and cast receivers were byte-identical to fc604e17.
+
+On the same [Moor End route](ADAPTIVE_RELIEF.md) the updated lighting
+kept the exact four buffers (3,286,080 bytes). The shader uses extra
+samples during displacement capture. Parallax uses an extra neighbourhood
+sample at the hit and computes the mip once outside the march. A first
+attempt with a gradient lookup per step and only angle-based stepping
+raised the 1080p Vulkan brick median to 7.71 ms and was discarded.
+
+Fresh Vulkan graphics caches on GTX 970 still showed an exceptional
+frame 278 on the brick retreat, 701.39 ms before and 694.50 ms after.
+Each trace recorded seven pipeline creations, 2.24 s and 2.19 s total
+respectively. The candidate repeated that frame in 7.25 ms with the cache
+populated. These totals do not identify the pipeline on that frame.
+A separate intermediate GL run returned zero primitives on the first
+capture and showed black surfaces. This had also happened during the
+perimeter work. Preserve the log and check the full image if it recurs.
+
+Matched 1080p repeats with populated caches on the same route, in ms.
+Values are active-frame p50 / p95 / p99 / max. The two GL runs used
+GPU diagnostics. The 720p revised medians were 5.48 and 5.81 ms for
+GL roof and brick, 5.01 and 6.13 ms for Vulkan. Results vary between
+runs and do not establish a sustained throughput improvement.
+
+| API | Section | fc604e17 | Slope and cavity lighting |
+| --- | --- | --- | --- |
+| GL | Roof | 5.54 / 6.95 / 7.76 / 8.99 | 5.51 / 6.01 / 6.31 / 6.57 |
+| GL | Brick | 6.14 / 7.51 / 7.80 / 7.82 | 6.16 / 7.96 / 8.16 / 8.23 |
+| Vulkan | Roof | 5.73 / 7.81 / 8.03 / 8.21 | 6.18 / 7.11 / 7.32 / 7.59 |
+| Vulkan | Brick | 7.78 / 10.05 / 16.98 / 29.14 | 7.45 / 9.56 / 17.14 / 30.39 |

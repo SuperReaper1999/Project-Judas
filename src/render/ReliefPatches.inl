@@ -61,8 +61,38 @@ void main(){
     }
     uv=INTERP(uv); secondary=INTERP(secondary);
     tangent=INTERP(tangent); normal=normalize(INTERP(n));
-    float h=textureLod(heights,uv*transformUV.xy+transformUV.zw,0.0).r;
+    vec2 st=uv*transformUV.xy+transformUV.zw;
+    float h=textureLod(heights,st,0.0).r;
     position=INTERP(p)+normal*(amplitude*(rim?-0.03:h));
+    // Evaluate the macro slope once in the capture, in local mesh units.
+    // Project the UV gradients onto the shading plane. This is independent
+    // of the chosen tessellation level and handles mirrored islands.
+    vec3 a=c[1].p-c[0].p,b=c[2].p-c[0].p;
+    float area=dot(normal,cross(a,b));
+    if(rim){
+        vec3 side=vec3(0);
+        for(int i=0;i<3;i++){
+            if((openMask&(1<<i))!=0 && bary[i]==0.0){
+                vec3 edge=c[(i+2)%3].p-c[(i+1)%3].p;
+                side+=cross(edge,normal)*sign(area);
+            }
+        }
+        if(dot(side,side)>1e-12)normal=normalize(side);
+    }else if(abs(area)>1e-10){
+        vec2 da=(c[1].uv-c[0].uv)*transformUV.xy;
+        vec2 db=(c[2].uv-c[0].uv)*transformUV.xy;
+        vec3 ga=cross(b,normal)/area,gb=cross(normal,a)/area;
+        vec3 gu=ga*da.x+gb*db.x,gv=ga*da.y+gb*db.y;
+        vec2 stepUV=max(1.0/vec2(textureSize(heights,0)),
+                        0.25*amplitude*vec2(length(gu),length(gv)));
+        vec2 du=vec2(stepUV.x,0),dv=vec2(0,stepUV.y);
+        vec2 slope=vec2(textureLod(heights,st+du,0).r-textureLod(heights,st-du,0).r,
+                        textureLod(heights,st+dv,0).r-textureLod(heights,st-dv,0).r)
+                   *(0.5*amplitude)/stepUV;
+        vec3 gradient=gu*slope.x+gv*slope.y;
+        // Leave fine relief to the normal map and limit outliers at UV seams.
+        normal=normalize(normal-gradient*inversesqrt(1.0+dot(gradient,gradient)));
+    }
     gl_Position=vec4(position,1);
 }
 )";

@@ -29,6 +29,14 @@ def check(root, height):
     print(height, "parallax changed", shifted.sum(), "pixels")
     assert shifted.sum() > outlines[0].sum() * .05
     assert (outlines[0] ^ outlines[2]).sum() > outlines[0].sum() * .1
+    # This wave has a two-tone base colour and no normal or AO map.
+    # UV motion alone cannot shade a trough below the darker tile.
+    centre = tuple(slice(n // 2 - height // 14, n // 2 + height // 14)
+                   for n in outlines[0].shape)
+    floor = np.percentile(colours[0][centre], 1)
+    for mode in (1, 2):
+        assert outlines[mode][centre].all()
+        assert np.percentile(colours[mode][centre], 1) < floor, "flat relief lighting"
     # The central scanlines of the sheet must remain solid at grazing incidence.
     for mask in (outlines[2], shadows[2]):
         rows = mask[height // 3:2 * height // 3]
