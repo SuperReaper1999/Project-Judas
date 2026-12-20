@@ -259,3 +259,29 @@ Peak mapped static allocation rose from 119.96 to 130.80 MiB, under the
 existing dedicated limit. Small allocations can still fall back to host
 memory. Borderless peak RSS was 3,134,028 KiB. This test covers the route
 through a mixed scene, not sustained churn across an open world.
+
+### Uncapped primary presentation
+
+On the primary IMMEDIATE surface Judas requests five swapchain images, clamped
+to surface limits. This leaves spare images during scanout without changing the
+two-frame submission throttle. FIFO, mailbox and auxiliary surfaces keep their
+previous policy. Check actual counts with `JUDAS_VULKAN_TRACE=1`. Two extra
+RGBA8 images cost about 15.8 MiB at 1080p before driver padding.
+
+Moor End relief gameplay on GTX 970 (580.196.07, X11, 99.90 Hz), VSync off,
+uncapped, shadows on. Last 119 standalone frames per launch, excluding startup
+(16.4–17.1 s), no discarded simulation time. Milliseconds below.
+
+| view / images | p50 | p95 | p99 | max | >8.33 ms |
+|---|---:|---:|---:|---:|---:|
+| 1080p borderless bff65a6d | 5.15 | 9.75 | 10.00 | 10.04 | 11 |
+| 1080p 3 traced | 5.05 | 8.37 | 10.01 | 10.03 | 6 |
+| 1080p 4 traced | 4.84 | 6.06 | 7.83 | 8.59 | 1 |
+| 1080p 5 | 4.72 | 5.74 | 5.95 | 6.04 | 0 |
+| 1080p 5 repeat | 4.98 | 5.69 | 5.95 | 6.05 | 0 |
+| 720p windowed bff65a6d | 3.81 | 4.83 | 5.04 | 5.21 | 0 |
+| 720p windowed 5 | 3.85 | 5.04 | 5.39 | 5.47 | 0 |
+
+Three-image tracing showed 6.46 ms inside acquire. Median submitted triangles
+were 2.085M for both the baseline and five-image repeat. These are game frame
+times, not scanout latency. The windowed run showed no improvement.

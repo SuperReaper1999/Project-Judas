@@ -831,7 +831,10 @@ VkResult BuildSwapchain(Swapchain &swapchain, VkSurfaceKHR surface, int width, i
     }
     VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
     info.surface = surface;
-    info.minImageCount = std::max(caps.minImageCount, 2u);
+    // Immediate presentation can still retain images for scanout. Leave room for
+    // both in-flight frames without increasing the submission queue depth.
+    const bool immediatePrimary = surface == g->surface && mode == VK_PRESENT_MODE_IMMEDIATE_KHR;
+    info.minImageCount = std::max(caps.minImageCount, immediatePrimary ? 5u : 2u);
     if (caps.maxImageCount && info.minImageCount > caps.maxImageCount)
         info.minImageCount = caps.maxImageCount;
     info.imageFormat = chosen.format;
@@ -863,6 +866,9 @@ VkResult BuildSwapchain(Swapchain &swapchain, VkSurfaceKHR surface, int width, i
     swapchain.extent = extent;
     swapchain.mode = mode;
     VK_CHECK(vkGetSwapchainImagesKHR(g->device, created, &count, nullptr));
+    if (g->trace)
+        std::fprintf(stderr, "[Vulkan swapchain] %ux%u mode=%u images=%u minimum=%u\n",
+                     extent.width, extent.height, unsigned(mode), count, caps.minImageCount);
     swapchain.images.resize(count);
     VK_CHECK(vkGetSwapchainImagesKHR(g->device, created, &count, swapchain.images.data()));
     if (!g->platformWindows) {
