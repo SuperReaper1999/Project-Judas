@@ -173,6 +173,7 @@ uniform vec3 ambientColour,sunColour,waterColour;
 uniform float opacity;
 uniform ivec3 cells;
 uniform float spacing,seconds;
+uniform int columnRow;
 uniform vec2 captureScale;
 vec3 local(vec3 p){return inverseBasis*(p-origin);}
 vec3 unproject(float depth){vec4 p=inverseVP*vec4(uv*2.-1.,depth*2.-1.,1);return p.xyz/p.w;}
@@ -185,10 +186,16 @@ float mediumDepth(vec3 p){
     for(int z=0;z<2;++z)for(int x=0;x<2;++x){
         ivec2 q=clamp(first+ivec2(x,z),ivec2(0),cells.xz-1);
         vec4 interval=vec4(0);
-        for(int dy=-1;dy<=1;++dy){int yy=y+dy;if(yy<0||yy>=cells.y)continue;
-            vec4 candidate=intervalAt(ivec3(q.x,yy,q.y));
-            if(candidate.z>0.&&p.y>=candidate.x-.01&&p.y<=candidate.y+.08){interval=candidate;break;}}
-        if(interval.z<=0.)continue;
+        if(columnRow>=0){
+            int i=q.y*cells.x+q.x;
+            interval=texelFetch(field,ivec2(i%1024,columnRow+i/1024),0);
+            if(float(y)<interval.z||float(y)>interval.w||p.y<interval.x-.01||p.y>interval.y+.08)continue;
+        }else{
+            for(int dy=-1;dy<=1;++dy){int yy=y+dy;if(yy<0||yy>=cells.y)continue;
+                vec4 candidate=intervalAt(ivec3(q.x,yy,q.y));
+                if(candidate.z>0.&&p.y>=candidate.x-.01&&p.y<=candidate.y+.08){interval=candidate;break;}}
+            if(interval.z<=0.)continue;
+        }
         float w=(x==0?1.-f.x:f.x)*(z==0?1.-f.y:f.y);
         lower+=w*interval.x;upper+=w*interval.y;weight+=w;
     }

@@ -1,4 +1,5 @@
 #include "WaterPass.h"
+#include "../vulkan/MeshWarmup.h"
 #include "WaterShaders.h"
 #include "ShaderLibrary.h"
 #include <glm/gtc/type_ptr.hpp>
@@ -104,16 +105,24 @@ bool WaterPass::Draw(std::uint64_t key,std::uint64_t revision,GLuint mesh,GLsize
     State state;
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
     glPixelStorei(GL_UNPACK_SKIP_ROWS,0);glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);
+    const bool preparing=!underwater_;
     if(!Prepare(error)||!Capture(camera.linear,error))return false;
+#if defined(JUDAS_VULKAN)
+    if(preparing)JudasVulkan::WarmFullscreen(underwater_,camera.linear);
+#else
+    (void)preparing;
+#endif
     auto &field=fields_[key];
     if(!field.texture)glGenTextures(1,&field.texture);
     if(state.scissor)glEnable(GL_SCISSOR_TEST);
     glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,field.texture);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+    const auto columnCount=std::size_t(data.cells.x)*data.cells.z;
+    const int columnRow=int((data.intervals.size()+1023)/1024);
     const bool resized=field.cells!=data.cells;
     if(resized){
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,1024,int((data.intervals.size()+1023)/1024),0,GL_RGBA,GL_FLOAT,nullptr);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,1024,columnRow+int((columnCount+1023)/1024),0,GL_RGBA,GL_FLOAT,nullptr);
         field.cells=data.cells;
     }
     if(resized||field.revision!=revision){
@@ -122,6 +131,31 @@ bool WaterPass::Draw(std::uint64_t key,std::uint64_t revision,GLuint mesh,GLsize
         const auto rows=data.intervals.size()/1024,remainder=data.intervals.size()%1024;
         if(rows)glTexSubImage2D(GL_TEXTURE_2D,0,0,0,1024,int(rows),GL_RGBA,GL_FLOAT,data.intervals.data());
         if(remainder)glTexSubImage2D(GL_TEXTURE_2D,0,0,int(rows),int(remainder),1,GL_RGBA,GL_FLOAT,data.intervals.data()+rows*1024);
+        // A single wet run repeats its bounds in every occupied cell.
+        // Keep the exact range of candidate Y indices (including +/-1)
+        // so the compact post-process lookup has identical edge semantics.
+        // A second run anywhere requires the original 3D search.
+        columns_.resize(columnCount);
+        field.columnRow=columnRow;
+        for(int z=0;z<data.cells.z && field.columnRow>=0;++z)for(int x=0;x<data.cells.x;++x){
+            glm::vec4 run(0,0,1,-1);
+            int previous=-2;
+            for(int y=0;y<data.cells.y;++y){
+                auto v=data.intervals[data.Index(x,y,z)];
+                if(v.z<=0)continue;
+                if(previous<0)run={v.x,v.y,float(y-1),float(y+1)};
+                else if(y!=previous+1 || v.x!=run.x || v.y!=run.y){field.columnRow=-1;break;}
+                run.w=float(y+1);
+                previous=y;
+            }
+            if(field.columnRow<0)break;
+            columns_[z*data.cells.x+x]=run;
+        }
+        if(field.columnRow>=0){
+            const int full=int(columnCount/1024),tail=int(columnCount%1024);
+            if(full)glTexSubImage2D(GL_TEXTURE_2D,0,0,columnRow,1024,full,GL_RGBA,GL_FLOAT,columns_.data());
+            if(tail)glTexSubImage2D(GL_TEXTURE_2D,0,0,columnRow+full,tail,1,GL_RGBA,GL_FLOAT,columns_.data()+full*1024);
+        }
         field.revision=revision;
     }
     const glm::mat4 vp=camera.projection*camera.view,inverse=glm::inverse(vp);
@@ -185,6 +219,7 @@ bool WaterPass::Composite(std::string& error){
         glUniformMatrix3fv(Location(underwater_,"inverseBasis"),1,GL_FALSE,glm::value_ptr(inverseBasis));
         Vector(underwater_,"origin",pending.origin);Vector(underwater_,"extent",glm::vec3(pending.cells)*pending.spacing);
         glUniform3i(Location(underwater_,"cells"),pending.cells.x,pending.cells.y,pending.cells.z);
+        glUniform1i(Location(underwater_,"columnRow"),field->second.columnRow);
         glUniform1f(Location(underwater_,"spacing"),pending.spacing);
         glUniform1f(Location(underwater_,"seconds"),pending.camera.seconds);
         Vector(underwater_,"ambientColour",pending.camera.ambient);Vector(underwater_,"sunColour",pending.camera.sunColour);
@@ -212,6 +247,6 @@ void WaterPass::Shutdown(){
 }
 std::size_t WaterPass::Bytes() const {
     std::size_t size=std::size_t(width_)*height_*(linear_?12:8);
-    for(const auto &[key,f]:fields_){(void)key;size+=((std::size_t(f.cells.x)*f.cells.y*f.cells.z+1023)/1024)*1024*16;}return size;
+    for(const auto &[key,f]:fields_){(void)key;const auto n=std::size_t(f.cells.x)*f.cells.z;size+=((n*f.cells.y+1023)/1024+(n+1023)/1024)*1024*16;}return size;
 }
 } // namespace JudasRender

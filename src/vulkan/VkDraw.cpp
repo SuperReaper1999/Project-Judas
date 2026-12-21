@@ -540,7 +540,7 @@ struct PendingMesh {
     PipelineKey key{};
     std::future<WarmResult> result;
 };
-PendingMesh pendingMeshes[2];
+PendingMesh pendingMeshes[3]; // two mesh layouts and one fullscreen program
 bool warmRequested = false, warmLinear = false;
 
 // The worker receives copies of the shader handles and the vertex and pass
@@ -1580,6 +1580,31 @@ void JudasVulkan::WarmBoundMesh(std::uint32_t general, std::uint32_t solid, std:
         } catch (const std::system_error&) {
             // No worker available. The first matching draw can still build synchronously.
         }
+    }
+}
+
+void JudasVulkan::WarmFullscreen(std::uint32_t name, bool linear) {
+    using namespace detail;
+    auto* source=g?Lookup(g->programs,name):nullptr;
+    auto& job=pendingMeshes[2];
+    if(!source || !source->linked || source->compute || !source->attributes.empty() || job.result.valid())return;
+    VertexSetup setup;
+    PassState pass;
+    pass.colorCount=1;
+    pass.colorFormats[0]=linear?VK_FORMAT_R16G16B16A16_SFLOAT:VK_FORMAT_R8G8B8A8_UNORM;
+    pass.depthFormat=g->depth24Format;
+    Program snapshot;
+    snapshot.modules[0]=source->modules[0];
+    snapshot.modules[1]=source->modules[1];
+    snapshot.layout=source->layout;
+    job.key=GraphicsKey(*source,setup,VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,GlState{},pass);
+    if(g->pipelines.count(job.key))return;
+    try {
+        job.result=std::async(std::launch::async,[snapshot=std::move(snapshot),setup,pass,key=job.key]{
+            return CompileGraphics(snapshot,setup,VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,GlState{},pass,key);
+        });
+    } catch(const std::system_error&) {
+        // The normal draw path retries synchronously.
     }
 }
 
