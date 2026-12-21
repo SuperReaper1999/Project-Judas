@@ -1374,14 +1374,20 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
         return pixels>4.f?16:pixels>2.f?8:pixels>1.f?4:2;
     };
     auto submit=[&](bool shadow,bool solid){
-        std::optional<JudasRender::ShadowPrimitiveRange> merged;
-        if(shadow&&m_render->coalesceOpaqueShadow&&(!hiddenParts||hiddenParts->empty())&&gpuMesh->structuralSections.empty())
-            merged=JudasRender::CoalesceOpaqueShadowRange(primitives.size(),[&](size_t i){
-                const auto* material=materialAt(i);const auto& binding=bindingAt(i);
-                const bool cull=material&&material->definition.model!=MaterialModel::Legacy&&!binding.overrides.doubleSided.value_or(material->definition.doubleSided);
-                return JudasRender::ShadowPrimitiveState{primitives[i].first,primitives[i].count,alphaAt(i,material)==MaterialAlpha::Opaque,cull,reversedAt(i)};
-            });
-        for(size_t i=0;i<(merged?1:parts);++i){
+        const bool canMerge=shadow && m_render->coalesceOpaqueShadow && primitives.size()>1 &&
+                            (!hiddenParts||hiddenParts->empty()) && gpuMesh->structuralSections.empty();
+        for(size_t i=0;i<parts;++i){
+            std::optional<JudasRender::ShadowPrimitiveRange> merged;
+            if(canMerge)
+                merged=JudasRender::CoalesceOpaqueShadowRange(parts-i,[&](size_t offset){
+                    const auto slot=i+offset;
+                    const auto* material=materialAt(slot);
+                    const auto& binding=bindingAt(slot);
+                    const bool cull=material&&material->definition.model!=MaterialModel::Legacy&&
+                        !binding.overrides.doubleSided.value_or(material->definition.doubleSided);
+                    return JudasRender::ShadowPrimitiveState{primitives[slot].first,primitives[slot].count,
+                        alphaAt(slot,material)==MaterialAlpha::Opaque,cull,reversedAt(slot)};
+                });
             if(hiddenParts&&!primitives.empty()&&std::find(hiddenParts->begin(),hiddenParts->end(),primitives[i].part)!=hiddenParts->end())continue;
             if(!gpuMesh->structuralSections.empty()&&i<gpuMesh->structuralOrientations.size()&&std::none_of(gpuMesh->structuralOrientations[i].begin(),gpuMesh->structuralOrientations[i].end(),[&](const auto& v){return gpuMesh->structuralSections[v.joints1.x]>=0;}))continue;
             auto* m=materialAt(i);
@@ -1467,6 +1473,7 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
             m_render->submissionTimings.Draw(drawStarted,shadow);
             if(lod)m_stats.lodReducedInstances+=(m_submittingBatch?m_activeInstances:1);
             ++m_stats.drawCalls;
+            if(merged)i+=merged->parts-1;
             m_stats.triangles+=triangles;
         }
         glFrontFace(GL_CCW);
@@ -1540,9 +1547,10 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
     if (m_shadowPassActive) {
         glUseProgram(m_shadowShaderProgram);
         UploadStructuralSections(*gpuMesh,true);
-        glUniform1i(m_uShadowInstanced,m_submittingBatch);
+        const bool single=m_submittingBatch && m_activeInstances==1;
+        glUniform1i(m_uShadowInstanced,m_submittingBatch && !single);
         glUniform1i(m_uShadowSkinned,!palette->empty());if(!palette->empty()){UploadPosePalette(*palette);glUniform1i(m_uShadowBones,15);}
-        glUniformMatrix4fv(m_uShadowModel, 1, GL_FALSE, glm::value_ptr(model));
+        glUniformMatrix4fv(m_uShadowModel, 1, GL_FALSE, glm::value_ptr(single ? m_render->singleShadowModel : model));
         submit(true,false);
         return;
     }

@@ -17,6 +17,10 @@ void RangeContracts(){
  std::vector<S> parts{{3,3,true,true,false},{6,6,true,true,false}};
  auto resolve=[&]{return JudasRender::CoalesceOpaqueShadowRange(parts.size(),[&](size_t i){return parts[i];});};
  auto range=resolve();Check(range&&range->first==3&&range->count==9,"contiguous opaque triangles retain exact index coverage");
+ parts.push_back({9,3,false,true,false});
+ auto prefix=resolve();
+ Check(prefix&&prefix->parts==2&&prefix->count==9,"later cutout preserves the preceding opaque run");
+ parts.pop_back();
  parts[1].first=9;Check(!resolve(),"gaps are not filled with unintended triangles");parts[1].first=3;Check(!resolve(),"overlapping ranges are not reordered or duplicated");parts[1].first=6;
  parts[1].count=0;Check(!resolve(),"empty ranges retain their original draw semantics");parts[1].count=5;Check(!resolve(),"incomplete triangles cannot join across draw boundaries");parts[1].count=6;
  parts[1].opaque=false;Check(!resolve(),"masked or blended parts retain material-specific draws");parts[1].opaque=true;
@@ -39,11 +43,16 @@ MeshData Mesh(bool indexed,bool skinned){
 }
 void RenderContract(Renderer& r,bool indexed,bool skinned,int variant){
  std::printf("CASE indexed=%d skinned=%d variant=%d\n",indexed,skinned,variant);
- auto data=Mesh(indexed,skinned);auto mesh=r.CreateMesh(data);Check(mesh.IsValid(),"native test mesh uploads");
+ auto data=Mesh(indexed,skinned);
+ if(variant==9){
+  data.indices.insert(data.indices.end(),{0,1,2,0,1,2,3,4,5});
+  data.primitives.insert(data.primitives.end(),{{6,3,2,"mask"},{9,3,3,"again"},{12,3,4,"last"}});
+ }
+ auto mesh=r.CreateMesh(data);Check(mesh.IsValid(),"native test mesh uploads");
  if(variant==5||variant==6)Check(r.UpdateMeshStructuralSections(mesh,variant==5?std::vector<int>{0,0}:std::vector<int>{-1,0}),"authored structural sections publish");
  MaterialDefinition definition;definition.model=MaterialModel::Unlit;
  const auto first=r.CreateMaterial(definition);
- if(variant==1){definition.alpha=MaterialAlpha::Mask;definition.baseColor.a=.1f;definition.alphaCutoff=.5f;}
+ if(variant==1||variant==9){definition.alpha=MaterialAlpha::Mask;definition.baseColor.a=.1f;definition.alphaCutoff=.5f;}
  if(variant==2)definition.doubleSided=true;
  if(variant==7)definition.alpha=MaterialAlpha::Blend;
  const auto second=r.CreateMaterial(definition);
@@ -53,7 +62,7 @@ void RenderContract(Renderer& r,bool indexed,bool skinned,int variant){
  std::vector<std::string> hidden;if(variant==3)hidden={"right"};
  auto capture=[&](bool merge,unsigned& draws,unsigned& triangles){
   SDL_setenv("JUDAS_SHADOW_COALESCE",merge?"1":"0",1);
-  r.BeginFrame(128,128);r.SetMaterialBindings({left,right});
+  r.BeginFrame(128,128);if(variant==9)r.SetMaterialBindings({left,left,right,left,left});else r.SetMaterialBindings({left,right});
   const auto before=r.Stats().drawCalls;const auto beforeTriangles=r.Stats().triangles;
   r.BeginShadowPass(0,glm::ortho(-2.f,2.f,-2.f,2.f,.1f,10.f)*glm::lookAt(glm::vec3(0,0,3),glm::vec3(0),glm::vec3(0,1,0)));
   if(variant==8)r.BeginMeshBatch();
@@ -66,7 +75,8 @@ void RenderContract(Renderer& r,bool indexed,bool skinned,int variant){
  Check(originalTriangles==mergedTriangles,"actual submitted triangle count is unchanged");
  Check(original==merged,"actual shadow depth is identical to retained per-part submission");
  Check(std::any_of(merged.begin(),merged.end(),[](float value){return value<.99f;}),"comparison contains real rendered occluders");
- Check((variant==0||variant==8)?(originalDraws>0&&originalDraws==mergedDraws*2):originalDraws==mergedDraws,"only compatible opaque parts reduce draw work");
+ if(variant==9)Check(originalDraws==5&&mergedDraws==3,"merge both opaque runs around a cutout");
+ else Check((variant==0||variant==8)?(originalDraws>0&&originalDraws==mergedDraws*2):originalDraws==mergedDraws,"only compatible opaque parts reduce draw work");
  r.DestroyMesh(mesh);r.DestroyMaterial(first);r.DestroyMaterial(second);
 }
 void OpaqueAndMaskedDepth(Renderer& renderer) {
@@ -144,6 +154,7 @@ void MaskedInstanceDepth(Renderer& renderer) {
 int main(){
  RangeContracts();EngineHost host;std::string error;if(!host.Init("Opaque shadow range fidelity",128,128,false,error)){std::puts(error.c_str());return 1;}
  for(bool indexed:{false,true})for(bool skinned:{false,true})for(int variant=0;variant<9;++variant){if((variant>=4&&variant<=6&&!skinned)||(variant==8&&skinned))continue;RenderContract(host.GetRenderer(),indexed,skinned,variant);}
+ RenderContract(host.GetRenderer(),true,false,9);
  OpaqueAndMaskedDepth(host.GetRenderer());
  MaskedInstanceDepth(host.GetRenderer());
  host.Shutdown();return failures?1:0;

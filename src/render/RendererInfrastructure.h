@@ -63,6 +63,7 @@ struct RendererInfrastructure {
     bool coalesceOpaqueShadow=true;
     SubmissionQueue submission;
     std::vector<MeshInstance> depthInstances;
+    glm::mat4 singleShadowModel{1.f};
     struct SurfaceInstance { MeshInstance instance; glm::vec4 base; glm::vec2 surface; };
     std::vector<SurfaceInstance> surfaceInstances;
     StreamArena instanceArena;

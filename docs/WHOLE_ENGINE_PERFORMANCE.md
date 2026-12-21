@@ -352,3 +352,40 @@ zero. Keep these three costs separate when reproducing the work.
   continuous collision time at release and at most 1.01 ms on the next
   five ticks. Script fixed update took 4.71/5.01 ms at release. These are
   event measurements, not a sustained CCD cost or a change to the solver.
+
+### Shadow submission follow-up (Experimental base 8339775c)
+
+Use the same Millbrook control at 720p and 1080p. The shared submission
+path can bind a singleton caster's model directly instead of streaming
+matrix and tint attributes. For meshes with multiple parts, combine each
+contiguous opaque run with matching winding and culling. Resume at the
+first incompatible part. Keep cutouts, hidden parts and structural skin
+conservative. The optional Vulkan native mesh path remains separate.
+
+At 1080p on GL, presentation uploads averaged 329 → 238 calls per frame
+with singleton handling. Adding partial runs cut mean shadow draws from
+2,759 to 1,709. The three corresponding exclusive shadow submission CPU
+means were 6.95, 6.61 and 6.46 ms (first 105 frames of each retained
+120-frame trace). Keep the traces separate from lean frame intervals.
+
+Three GL pairs, median of the three run percentiles in ms, including
+the camera turn, measured on the same GTX 970 with interval zero:
+
+| Route | p50 before → after | p95 before → after | p99 before → after |
+| --- | --- | --- | --- |
+| 720p | 27.35 → 26.28 | 30.14 → 29.55 | 33.57 → 31.56 |
+| 1080p | 27.29 → 26.85 | 30.96 → 31.31 | 36.30 → 34.25 |
+
+The old 720p turn peaked at 236.74 ms in one run. Do not infer a cold
+hitch fix. Individual p99 pairs regressed at both sizes. All 360 intervals
+per run missed 60 FPS. The GL Carnage tank control retained the same
+post-impact image and draw counts, with no material frame-time gain.
+Use the shadow primitive range and renderer V2 submission suites for
+depth and upload checks alongside gameplay.
+
+One Vulkan pair per size on the default bridge measured p50/p95/p99/max
+of 23.22/26.24/27.91/55.40 → 22.81/25.49/27.81/53.48 ms at 720p and
+23.29/26.59/29.93/60.28 → 22.86/25.72/27.65/56.83 ms at 1080p.
+Across eight GL/Vulkan pairs the captured start/end PNGs matched within
+each pair. All non-timing harness fields matched frame by frame apart from
+total and shadow draws. No simulation time was discarded.

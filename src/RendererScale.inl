@@ -227,6 +227,20 @@ void Renderer::EndMeshBatch(){
       DrawMeshBound(batch.mesh,{0,0,0},{1,0,0,0},{1,1,1},batch.texture,{1,1,1},1,nullptr,nullptr,batch.bindings);
       m_submittingBatch=false;continue;
   }
+  // Shadow vertices consume only the model matrix. For a singleton use
+  // the existing uniform path, keeping the queued LOD, winding and mask.
+  // The native Vulkan branch above owns a separate instance layout.
+  if(m_shadowPassActive && batch.instances.size()==1){
+      m_render->singleShadowModel=batch.instances.front().model;
+      m_submittingBatch=true;
+      m_activeInstances=1;
+      m_activeBatchReversed=batch.reversed;
+      m_activeBatchLod=batch.lod;
+      m_activeReliefLevel=batch.reliefLevel;
+      DrawMeshBound(batch.mesh,{0,0,0},{1,0,0,0},{1,1,1},batch.texture,{1,1,1},batch.shadowAlpha,nullptr,nullptr,batch.bindings);
+      m_submittingBatch=false;
+      continue;
+  }
   const void* source=batch.instances.data();
   std::size_t instanceCount=batch.instances.size();
   if(batch.instances.size()>1 && (depthOnly||m_shadowPassActive) && m_capabilities.modernTier && !JudasVulkan::Active() && !m_render->orderedInstances &&

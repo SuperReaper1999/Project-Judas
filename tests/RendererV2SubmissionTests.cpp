@@ -332,7 +332,11 @@ void CheckDistantGroups(Renderer &r, TextureHandle white) {
         const bool outside = !r.Stats().drawCalls;
         r.BeginShadowPass(0, glm::ortho(-3.f,3.f,-3.f,3.f,.1f,100.f) *
             glm::lookAt(glm::vec3(50,0,10),glm::vec3(50,0,0),glm::vec3(0,1,0)));
+        const auto beforeUploads = r.Stats().uploadCalls;
         caster();
+        if (!JudasVulkan::Active())
+            Check(r.Stats().uploadCalls == beforeUploads,
+                  "single shadow casters use model uniforms without instance uploads");
         GLint viewport[4];
         glGetIntegerv(GL_VIEWPORT, viewport);
         float depth = 1;
