@@ -1,5 +1,7 @@
 #include "RoadSpline.h"
 #include "RoadGrading.h"
+#include "RoadJunction.h"
+#include "../../third_party/nlohmann/json.hpp"
 #include "TerrainV2Editor.h"
 #include "terrain/TerrainAsset.h"
 #include "terrain/TerrainCook.h"
@@ -24,13 +26,14 @@ namespace RoadSpline {
 namespace fs=std::filesystem;
 namespace {
 constexpr const char* kinds[]={"Two-lane road","Single-lane road","Highway (4 lanes)","Pavement","Railway"};
-std::string Recipe(const Draft& d,unsigned version=3) {
+std::string Recipe(const Draft& d,unsigned version=4) {
     std::ostringstream s;
     s.imbue(std::locale::classic());
     s<<std::setprecision(9);
     if(version==1)s<<"JudasRoad 1 two-lane "<<d.width;
     else s<<"JudasRoad "<<version<<' '<<ProfileText(d)<<' '<<d.loop<<' '<<std::quoted(d.modelHash);
     if(version>=3)s<<' '<<d.shoulder<<' '<<d.clearance;
+    if(version>=4)s<<' '<<d.layout;
     s<<' '<<d.points.size()<<'\n';
     for(size_t i=0;i<d.points.size();++i){
         auto p=d.points[i];
@@ -56,8 +59,7 @@ bool Original(const SceneObject* o,const std::string& mesh) {
 }
 }
 
-bool Load(Draft& d,EditorContext& c) {
-    auto* o=c.document.SelectedObject();
+static bool ReadObject(Draft& d,EditorContext& c,const SceneObject* o) {
     if(!o || !o->render || !Original(o,o->render->meshAsset)) return false;
     auto mesh=o->render->meshAsset;
     auto record=c.assets.Find(mesh);
@@ -71,8 +73,9 @@ bool Load(Draft& d,EditorContext& c) {
     if(!(in>>magic>>version) || magic!="JudasRoad")return false;
     if(version==1){
         if(!(in>>profile>>edit.width) || profile!="two-lane")return false;
-    }else if((version!=2 && version!=3) || !ReadProfile(in,edit) || !(in>>edit.loop>>std::quoted(edit.modelHash)))return false;
+    }else if((version<2 || version>4) || !ReadProfile(in,edit) || !(in>>edit.loop>>std::quoted(edit.modelHash)))return false;
     if(version>=3 && !(in>>edit.shoulder>>edit.clearance))return false;
+    if(version>=4 && (!(in>>edit.layout) || edit.layout<0 || edit.layout>Turnout))return false;
     if(!(in>>count) || count<2 || count>256)return false;
     edit.points.resize(count);
     edit.sections.resize(count);
@@ -96,6 +99,123 @@ bool Load(Draft& d,EditorContext& c) {
     edit.elevation=edit.points.back().y;
     d=std::move(edit);
     return true;
+}
+
+bool Load(Draft& d,EditorContext& c) {
+    return ReadObject(d,c,c.document.SelectedObject());
+}
+
+namespace {
+bool Describe(const Draft& d,Network& graph,std::string& error){
+    if(d.layout)return Junction(d,graph,nullptr,error);
+    Bend bend;
+    if(!Generate(d.points,d.width,bend,error,true,&d,d.loop,d.sections))return false;
+    Movement path{0,d.loop?0u:1u,{}};
+    for(const auto& row:bend.rows)path.path.push_back(row.center);
+    if(!d.loop){
+        for(size_t i:{size_t(0),d.points.size()-1}){
+            auto delta=d.points[i]-d.points[i?i-1:1];
+            graph.ports.push_back({d.points[i],glm::normalize(delta),d.width*d.sections[i].scale,d.kind});
+        }
+    }else graph.ports.push_back({d.points.front(),{},d.width,d.kind});
+    graph.moves.push_back(path);
+    std::swap(path.from,path.to);
+    std::reverse(path.path.begin(),path.path.end());
+    graph.moves.push_back(std::move(path));
+    return true;
+}
+}
+
+bool Join(Draft& d,EditorContext& c,std::string& message){
+    if(d.layout || d.loop || d.points.size()<2 || d.selected<0 ||
+       (d.selected!=0 && size_t(d.selected)!=d.points.size()-1)){
+        message="Select the first or last point of an open spline.";return false;
+    }
+    size_t i=size_t(d.selected),j=i?i-1:1;
+    float nearest=5;
+    Port match{};
+    for(const auto& object:c.document.GetScene().Objects()){
+        if(object.id==d.object)continue;
+        Draft other;
+        Network graph;
+        if(!ReadObject(other,c,&object) || !other.layout || !Describe(other,graph,message))continue;
+        for(const auto& port:graph.ports){
+            float distance=glm::distance(port.position,d.points[i]);
+            if(distance<nearest && port.kind==d.kind && std::abs(port.width-d.width*d.sections[i].scale)<.001f){
+                match=port;nearest=distance;
+            }
+        }
+    }
+    if(nearest>=5){message="No matching junction within 5 m. Check the section and end width.";return false;}
+    auto points=d.points;
+    points[i]=match.position;
+    // A short lead-in makes the final cross-section parallel to the mouth.
+    auto delta=points[j]-points[i];
+    float length=glm::dot(delta,match.outward);
+    if(length<1){message="Place the next point outside the junction.";return false;}
+    auto keys=d.sections;
+    keys[i].bank=0;
+    if(glm::length(delta-match.outward*length)>.0001f){
+        if(points.size()>=256){message="No room for an alignment handle.";return false;}
+        size_t at=i?i:1;
+        Section key=keys[i];
+        keys.insert(keys.begin()+at,key);
+        points.insert(points.begin()+at,match.position+match.outward*(length*.5f));
+    }
+    Bend check;
+    if(!Generate(points,d.width,check,message,true,&d,false,keys))return false;
+    d.points=std::move(points);d.sections=std::move(keys);
+    d.selected=i?int(d.points.size()-1):0;
+    message="Aligned to junction. Apply to save this connection.";
+    return true;
+}
+
+bool ExportGraph(EditorContext& c,std::string& message){
+    using Json=nlohmann::json;
+    auto xyz=[](glm::vec3 p){return Json::array({p.x,p.y,p.z});};
+    Json nodes=Json::array(),links=Json::array();
+    std::vector<Port> ports;
+    std::vector<size_t> owners;
+    std::vector<bool> used;
+    for(const auto& object:c.document.GetScene().Objects()){
+        Draft d;
+        Network graph;
+        if(!ReadObject(d,c,&object))continue;
+        if(!Describe(d,graph,message))return false;
+        size_t base=ports.size();
+        Json paths=Json::array();
+        for(auto& move:graph.moves){
+            Json line=Json::array();
+            for(auto p:move.path)line.push_back(xyz(p));
+            paths.push_back({{"from",base+move.from},{"to",base+move.to},{"points",line}});
+        }
+        Json ends=Json::array();
+        for(auto& port:graph.ports){
+            size_t id=ports.size();
+            ends.push_back({{"id",id},{"position",xyz(port.position)},{"out",xyz(port.outward)},{"width",port.width}});
+            used.push_back(false);
+            for(size_t k=0;k<id;++k){
+                if(owners[k]==nodes.size() || !Connectable(ports[k],port))continue;
+                if(used[k] || used[id]){message="Ambiguous junction. Remove overlapping ends.";return false;}
+                links.push_back({k,id});
+                used[k]=used[id]=true;
+            }
+            ports.push_back(port);owners.push_back(nodes.size());
+        }
+        nodes.push_back({{"object",std::to_string(object.id)},{"mesh",d.mesh},{"section",kinds[d.kind]},
+                         {"layout",layouts[d.layout]},{"ports",ends},{"movements",paths}});
+    }
+    if(nodes.empty()){message="Apply a road before exporting.";return false;}
+    auto root=fs::path(c.project.RootDir())/"Authoring"/"RoadNetworks";
+    auto data=Json{{"version",1},{"nodes",nodes},{"joins",links}}.dump(2);
+    auto path=root/(Id(data)+".json");
+    try{
+        fs::create_directories(root);
+        if(!fs::exists(path))Write(path,data);
+        message=std::to_string(nodes.size())+" pieces, "+std::to_string(links.size())+
+                " joins in Authoring/RoadNetworks/"+path.filename().string();
+        return true;
+    }catch(const std::exception& e){message=e.what();return false;}
 }
 
 namespace {
@@ -225,7 +345,11 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade) {
         if(!LoadModelMesh(path.string(),repeated,error))return false;
         if(repeated.skeletal || !repeated.skinVertices.empty()){error="Use a static repeated mesh.";return false;}
     }
-    if(!Generate(local.points,local.width,bend,error,false,&local,local.loop,local.sections,
+    if(local.layout){
+        if(grade){error="Grade the approaches separately.";return false;}
+        Network graph;
+        if(!Junction(local,graph,&bend,error))return false;
+    }else if(!Generate(local.points,local.width,bend,error,false,&local,local.loop,local.sections,
                  local.model.empty()?nullptr:&repeated))return false;
     const auto recipe=Recipe(local), mesh=Id(recipe), collider=Id("surface:"+recipe);
     const std::string defaults[]={Id("asphalt:"+mesh),Id("paint:"+mesh),Id("trim:"+mesh),Id("prop:"+mesh)};
@@ -297,7 +421,7 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade) {
         terrain->render->textureAsset=products.texture;
     }
     if(!draft.object) {
-        o=&doc.GetScene().CreateObject(kinds[draft.kind]);
+        o=&doc.GetScene().CreateObject(draft.layout?layouts[draft.layout]:kinds[draft.kind]);
         o->transform.position=origin;
         o->render.emplace();
         o->render->color=glm::vec3(1);
@@ -333,20 +457,34 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         ImGui::SameLine();
         if(ImGui::Button("Edit selected road")&&!Load(d,c))
             d.message="Select an unscaled, unrotated road root.";
-        ImGui::TextUnformatted("Click to extend. Drag a point to move it.");
-        ImGui::TextUnformatted("Apply before saving or entering Play.");
-        ImGui::SetNextItemWidth(145);
-        if(ImGui::Combo("Section",&d.kind,kinds,5)){
-            const float widths[]={7,3.5f,14,2,3};
-            d.width=widths[d.kind];
-            d.spacing=d.kind==Profile::Rail?.6f:4.f;
-            d.walk=0;
+        ImGui::BeginDisabled(d.points.size()>2);
+        bool changedLayout=ImGui::Combo("Layout",&d.layout,layouts,7);
+        ImGui::EndDisabled();
+        if(changedLayout && d.layout){
+            d.kind=d.layout==Turnout?Profile::Rail:d.layout>=Merge?Profile::Single:Profile::Two;
+            d.width=d.kind==Profile::Rail?3:d.kind==Profile::Single?3.5f:7;
+            d.spacing=.6f;
+            d.model.clear();d.loop=false;d.walk=0;
+            d.sections.assign(d.points.size(),Section{});
         }
-        ImGui::Checkbox("Closed loop",&d.loop);
+        ImGui::TextUnformatted(d.layout?"Click centre, then heading and reach.":"Click to extend. Drag a point to move it.");
+        ImGui::TextUnformatted("Apply before saving or entering Play.");
+        if(!d.layout){
+            ImGui::SetNextItemWidth(145);
+            if(ImGui::Combo("Section",&d.kind,kinds,5)){
+                const float widths[]={7,3.5f,14,2,3};
+                d.width=widths[d.kind];
+                d.spacing=d.kind==Profile::Rail?.6f:4.f;
+                d.walk=0;
+            }
+            ImGui::Checkbox("Closed loop",&d.loop);
+            if(ImGui::Button("Join selected end to junction"))Join(d,c,d.message);
+        }
+        if(ImGui::Button("Export applied network"))ExportGraph(c,d.message);
         ImGui::DragFloat("Width (m)",&d.width,.05f,2,32);
-        ImGui::DragFloat("Pavement each side (m)",&d.walk,.05f,0,6);
+        if(!d.layout)ImGui::DragFloat("Pavement each side (m)",&d.walk,.05f,0,6);
         if(d.walk>0)ImGui::DragFloat("Kerb height (m)",&d.kerb,.005f,0,.4f);
-        if(c.project.IsLoaded() && ImGui::CollapsingHeader("Project profiles")){
+        if(!d.layout && c.project.IsLoaded() && ImGui::CollapsingHeader("Project profiles")){
             auto dir=fs::path(c.project.AssetsDir())/"RoadProfiles";
             ImGui::InputText("Name",d.preset,sizeof(d.preset));
             try{
@@ -393,22 +531,22 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         choose(d.kind==Profile::Rail?"Ballast":"Asphalt",d.asphalt);
         choose("Markings",d.paint);
         choose("Kerb / rails",d.trim);
-        choose("Repeat mesh",d.model,AssetType::Mesh);
+        if(!d.layout)choose("Repeat mesh",d.model,AssetType::Mesh);
         choose("Prop / sleeper",d.prop);
         if(d.kind==Profile::Rail || !d.model.empty()){
             ImGui::DragFloat("Spacing (m)",&d.spacing,.05f,.25f,100);
-            ImGui::DragFloat("Offset (m)",&d.offset,.05f,-25,25);
+            if(!d.layout)ImGui::DragFloat("Offset (m)",&d.offset,.05f,-25,25);
         }
         if(d.selected>=0){
             ImGui::Text("Point %d of %d",d.selected+1,int(d.points.size()));
             ImGui::SetNextItemWidth(295);
             auto& section=d.sections[d.selected];
-            ImGui::DragFloat("Width multiplier",&section.scale,.01f,.5f,2);
-            ImGui::DragFloat("Bank (degrees)",&section.bank,.1f,-35,35);
-            if(section.bridge || d.loop || d.selected+1<int(d.points.size()))
+            if(!d.layout)ImGui::DragFloat("Width multiplier",&section.scale,.01f,.5f,2);
+            if(!d.layout)ImGui::DragFloat("Bank (degrees)",&section.bank,.1f,-35,35);
+            if(!d.layout && (section.bridge || d.loop || d.selected+1<int(d.points.size())))
                 ImGui::Checkbox("Protect span to next point (bridge)",&section.bridge);
             ImGui::DragFloat3("##point",&d.points[d.selected].x,.05f);
-            if(ImGui::Button("Insert after") && d.selected+1<int(d.points.size()) && d.points.size()<256){
+            if(!d.layout && ImGui::Button("Insert after") && d.selected+1<int(d.points.size()) && d.points.size()<256){
                 auto mid=(d.points[d.selected]+d.points[d.selected+1])*.5f;
                 d.points.insert(d.points.begin()+d.selected+1,mid);
                 auto next=d.sections[d.selected+1];
@@ -423,7 +561,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
                 d.selected=-1;
             }
         }
-        if(ImGui::CollapsingHeader("Landscape")){
+        if(!d.layout && ImGui::CollapsingHeader("Landscape")){
             auto* current=c.document.GetScene().Find(d.landscape);
             if(ImGui::BeginCombo("Target",current && current->landscape?current->name.c_str():"Choose landscape")){
                 for(const auto& o:c.document.GetScene().Objects())if(o.landscape && !o.landscape->planet){
@@ -450,7 +588,12 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
                 d.message=why;
             }
         }
-        if(ImGui::Button(d.object?"Apply changes":"Create road")){
+        if(d.layout){
+            Network preview;
+            std::string why;
+            if(!Junction(d,preview,nullptr,why))ImGui::TextWrapped("%s",why.c_str());
+        }
+        if(ImGui::Button(d.object?"Apply changes":d.layout?"Create junction":"Create road")){
             std::string error;
             d.message=Apply(d,c,error)?"Mesh and collider ready. Save the scene.":error;
         }
@@ -473,7 +616,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
             }
         }
         if(hit>=0){d.selected=hit;d.dragging=true;}
-        else if(std::abs(ray.y)>.0001f && d.points.size()<256){
+        else if(std::abs(ray.y)>.0001f && d.points.size()<(d.layout?2u:256u)){
             float t=(d.elevation-origin.y)/ray.y;
             if(t>0){d.selected=int(d.points.size());d.points.push_back(origin+t*ray);d.sections.emplace_back();}
         }
@@ -490,7 +633,13 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
                      int(i)==d.selected?glm::vec3(1,.6f,0):glm::vec3(.2f,1,.9f),12);
     Bend bend;
     std::string reason;
-    if(Generate(d.points,d.width,bend,reason,true,&d,d.loop,d.sections)){
+    if(d.layout){
+        Network preview;
+        if(Junction(d,preview,nullptr,reason)){
+            for(auto& edge:preview.outline)lines.Line(edge.first,edge.second,{.2f,1,.8f});
+            for(auto& port:preview.ports)lines.Arrow(port.position,port.position+port.outward,{1,.75f,.1f});
+        }
+    }else if(Generate(d.points,d.width,bend,reason,true,&d,d.loop,d.sections)){
         for(size_t i=1;i<bend.rows.size();++i){
             auto& a=bend.rows[i-1];auto& b=bend.rows[i];
             if(!b.skipGrade && d.landscape)for(float sign:{-1.f,1.f})

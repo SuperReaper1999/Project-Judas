@@ -6,7 +6,7 @@
 #include "EditorApplication.h"
 #include "EditorAutomation.h"
 #include "EditorContext.h"
-#include "RoadSpline.h"
+#include "RoadJunction.h"
 #include "EngineHost.h"
 #include "InteractivePlay.h"
 #include "ModAuthoring.h"
@@ -394,6 +394,33 @@ void EditorAutomation::RunPlayCycle() {
             ring.sections[2]={1.1f,5};
             ok = ok && RoadSpline::Apply(ring, ctx, error) && RoadSpline::Load(restored, ctx)
                  && restored.loop && restored.sections[2].bank == 5;
+        }
+        if (ok && fs::exists(prefix + ".network")) {
+            using namespace RoadSpline;
+            auto piece = [&](int layout,float x,float z,float reach) {
+                Draft node;
+                node.layout=layout;
+                node.points={{x,0,z},{x,0,z-reach}};
+                node.kind=layout==Turnout?Profile::Rail:layout>=Merge?Profile::Single:Profile::Two;
+                node.width=layout==Turnout?3.f:layout>=Merge?3.5f:7.f;
+                node.spacing=.6f;
+                Draft restored;
+                return Apply(node,ctx,error) && Load(restored,ctx) && restored.layout==layout;
+            };
+            ok = piece(Cross,-14,-4,8) && piece(Tee,-14,-24,8) && piece(Circle,18,-10,18)
+                 && piece(Merge,-40,0,15) && piece(Split,-40,-36,15) && piece(Turnout,12,-48,18);
+            auto attach = [&](Draft& approach,int end) {
+                approach.sections.resize(approach.points.size());
+                approach.selected=end;
+                return Join(approach,ctx,error);
+            };
+            Draft middle,exit;
+            middle.points={{-14,0,-12.1f},{-14,0,-15.9f}};
+            exit.points={{-14,0,-32.1f},{-14,0,-75}};
+            ok = ok && attach(road,1) && Apply(road,ctx,error) &&
+                 attach(middle,0) && attach(middle,1) && Apply(middle,ctx,error) &&
+                 attach(exit,0) && Apply(exit,ctx,error) && ExportGraph(ctx,error);
+            std::fprintf(stderr,"[road] Network %s\n",error.c_str());
         }
         if (ok) ok = SaveSceneToFile(ctx.document.GetScene(), prefix + ".saved.judas", error);
         std::fprintf(stderr, "[road] author %s %s\n", ok ? "PASS" : "FAIL", error.c_str());

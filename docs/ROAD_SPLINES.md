@@ -84,3 +84,48 @@ Planet charts and automatic multi-tile stitching are outside this tool.
 Use JUDAS_TEST_ROAD_TERRAIN=1 with the Workshop test above for the graded
 drive. Run the isolated checks with
 `c++ -std=c++20 -Isrc tests/RoadGradingTests.cpp -o /tmp/road-grade && /tmp/road-grade`.
+
+## Junctions and route networks
+
+In **Create → Road spline** choose **New road**, then a layout. Click once
+at the centre and again for heading and reach. Drag either handle. The
+arrows show connection points. Apply and save as with an ordinary road.
+Keep both handles level. Junctions have fixed geometry and cannot be
+graded directly. Grade approaches separately.
+
+- T-junction and crossroads use a two-lane section. The extra T arm goes
+  right looking from the centre toward the heading handle.
+- Roundabouts have a raised central island and four arms. The exported
+  movements run counterclockwise as viewed from above with forward up.
+- A single lane splits into two or merges from two. Arrows mark travel.
+- A railway switch has a through track and a diverging branch. Both paths
+  connect to the stem. Rails and sleepers are visual, with collision on
+  the ballast. This is static turnout geometry and route data. It does
+  not operate switch blades, signals or trains.
+
+To connect, draw a matching open spline with its endpoint within 5 m of a
+junction arrow. Choose the same section and end width. Select the endpoint,
+click **Join selected end to junction**, then Apply. The command levels the
+end bank and inserts an alignment point when necessary. Leave enough straight
+run outside the junction. Connections are geometric. If a junction moves,
+rejoin the affected ends. Intersections are placed explicitly. Crossing two
+existing splines does not cut their meshes.
+
+**Export applied network** writes a JSON snapshot under Authoring/RoadNetworks.
+Export again after changing the scene. Each piece records its scene object
+and mesh IDs, ports and directed movement polylines in scene coordinates.
+A join pairs two coincident compatible ports with opposite tangents. Each
+pair can be crossed when the movement directions allow it. The graph is
+authoring data for future navigation, not a runtime traffic controller.
+
+For the junction Workshop integration check use JUDAS_TEST_ROAD_NETWORK=1
+with the test command above, without either of the profile or grading flags.
+The last two cameras inspect the network and switch after the timed drive.
+For an isolated topology check against the built native collision cooker run
+
+```sh
+c++ -std=c++20 -Isrc tests/RoadJunctionTests.cpp -o /tmp/road-junctions \
+  -Lbuild/carnage23/native -Wl,--gc-sections -ljudas_native_engine \
+  -ljudas_model_import -ljudas_meshoptimizer -ljudas_materials -ljudas_jobs -lz -lpthread
+/tmp/road-junctions
+```

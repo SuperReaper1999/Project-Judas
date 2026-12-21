@@ -30,6 +30,10 @@ def prepare(run):
     (run / "play.0.road-reopen").write_text("3" if profiles else "1")
     if profiles:
         (run / "create.0.profiles").write_text("56ba5e07836cb906d3e4a627b2a2d3b2\n")
+    if os.environ.get("JUDAS_TEST_ROAD_NETWORK"):
+        (run / "create.0.network").touch()
+        (run / "create.0.road").write_text("-14 0 21\n-14 0 4.3\n")
+        (run / "play.0.road-reopen").write_text("9")
     scripts = game / "Assets/Scripts"
     layout = scripts / "layout.js"
     cars = json.loads(layout.read_text().split("=", 1)[1].strip().rstrip(";"))
@@ -44,6 +48,18 @@ def prepare(run):
         if(this.t%15===0)console.log("ROAD "+JSON.stringify([this.t,pos.x,pos.y,pos.z,wheelsOf(car).filter(w=>w.wheel.state.contact).length]));""")
     text = text.replace("input.axis('vehicle_throttle')", "(this.t>30?.62:0)")
     text = text.replace("-input.axis('vehicle_steer')", "(pos.z < -5 && pos.z > -37 ? -.09 : 0)")
+    if os.environ.get("JUDAS_TEST_ROAD_NETWORK"):
+        text = text.replace("(pos.z < -5 && pos.z > -37 ? -.09 : 0)", "0")
+        # Inspect the entire layout and the switch after the timed drive.
+        text = text.replace("        const chosen=vehicles", """        if(this.t>465){this.hud.get('hud').visible=false;this.hud.get('telemetry').visible=false;return;}
+        const chosen=vehicles""")
+        text = text.replace("presentationUpdate(){chaseVehicle", """presentationUpdate(){
+            if(this.t>465){
+                const eye=this.t>486?{x:14,y:17,z:-48}:{x:-6,y:94,z:-24};
+                world.setView({position:eye,rotation:{x:-.70710678,y:0,z:0,w:.70710678}},65,{near:.1,far:700});
+                return;
+            }
+            chaseVehicle""")
     driver.write_text(text)
     for suffix in ["0.play", "0.drive", "0.resident", "0.capture", "1.quit"]:
         (run / ("play." + suffix)).touch()
@@ -55,7 +71,11 @@ def samples(log):
     drive = [row for row in rows if 15 <= row[0] <= 450]
     assert [p[0] for p in drive] == list(range(15, 451, 15)), rows
     assert all(p[4] == 4 and .65 < p[2] < .95 for p in drive), drive
-    assert drive[-1][3] < -35 and drive[-1][1] > -10, drive[-1]
+    assert drive[-1][3] < -35, drive[-1]
+    if os.environ.get("JUDAS_TEST_ROAD_NETWORK"):
+        assert all(abs(p[1]+14)<.1 for p in drive)
+    else:
+        assert drive[-1][1] > -10, drive[-1]
     return drive
 
 
@@ -91,6 +111,16 @@ def main(build, run):
         assert max(abs(diff[i*65]) for i in range(65)) < 1e-5
         assert abs(new["heights"][26*65+28] - .47) < 1e-4
         print("Grade", min(diff), max(diff))
+    if (run / "create.0.network").exists():
+        graphs = project.parent / "Authoring/RoadNetworks"
+        graph = json.loads(next(graphs.glob("*.json")).read_text())
+        ports = {port["id"]: port for n in graph["nodes"] for port in n["ports"]}
+        for a,b in graph["joins"]:
+            assert ports[a]["position"] == ports[b]["position"]
+            assert ports[a]["width"] == ports[b]["width"]
+            assert all(x == -y for x,y in zip(ports[a]["out"],ports[b]["out"]))
+        assert len(graph["nodes"]) == 9 and len(graph["joins"]) == 4, graph["joins"]
+        assert sorted(len(n["movements"]) for n in graph["nodes"]) == [2,2,2,2,2,4,6,12,12]
     play = editor("play")
     assert "[road] reopened" in play
     assert "finished 0" in play and "failed=0" in play and "diagnostics=0" in play
@@ -106,6 +136,10 @@ def main(build, run):
             width = height * 16 // 9
             route.write_text(f"FRAMES 231\nENTITY 100\nFRAME_SECONDS 0.033333333\nPRESENT_ALL\n"
                              f"EXPECT_VIEWPORT {width} {height} 30\nSCREENSHOT 175 {run}/{name}.png\n")
+            if (run / "create.0.network").exists():
+                route.write_text(route.read_text().replace("FRAMES 231", "FRAMES 254") +
+                                 f"SCREENSHOT 240 {run}/{name}-network.png\n" +
+                                 f"SCREENSHOT 251 {run}/{name}-switch.png\n")
             result = launch(name, [moved / "judas"], JUDAS_TEST_SCRIPT=str(route),
                             JUDAS_WINDOW_SIZE=f"{width}x{height}", JUDAS_GRAPHICS=api)
             actual = samples(result)

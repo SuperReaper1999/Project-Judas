@@ -10,6 +10,7 @@ struct EditorContext;
 namespace RoadSpline {
 struct Draft : Profile {
     bool loop=false;
+    int layout=0;
     unsigned long long landscape=0;
     float shoulder=3, clearance=.08f;
     std::vector<Section> sections;
@@ -23,6 +24,8 @@ struct Draft : Profile {
     std::string mesh, scene, message;
 };
 bool Load(Draft&, EditorContext&);
+bool Join(Draft&,EditorContext&,std::string&);
+bool ExportGraph(EditorContext&,std::string&);
 bool Snap(Draft&, EditorContext&, bool selectedOnly, std::string& error);
 bool Apply(Draft&, EditorContext&, std::string& error, bool grade=false);
 bool Tool(Draft&, EditorContext&, DebugLineList&, bool, glm::vec3 origin, glm::vec3 direction, TerrainV2Editor*);
