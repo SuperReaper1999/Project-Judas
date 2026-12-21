@@ -655,7 +655,7 @@ void Renderer::Shutdown() {
     if (m_debugVao) { glDeleteVertexArrays(1, &m_debugVao); m_debugVao = 0; }
     if (m_debugShaderProgram) { glDeleteProgram(m_debugShaderProgram); m_debugShaderProgram = 0; }
     m_transientSurface={};m_basicWaterMesh={};
-    m_render->lakeMesh={};m_render->lakeShape.clear();
+    m_render->waterPatches.clear();
     m_fontLoaded=false;m_uiFonts.clear();m_defaultUIFont.clear();m_defaultTextFont.reset();m_textFonts.clear();
     TraceResourceOperation(ResourceTracePoint::RendererShutdownEnd);
 }
@@ -1790,7 +1790,10 @@ void Renderer::DrawBasicWater(const BasicWaterSettings& water,const glm::vec3& p
     if(!water.footprint.empty()){
         std::vector<glm::vec2> shape;
         for(auto p:water.footprint)shape.push_back(p/glm::vec2(water.halfExtents.x,water.halfExtents.z));
-        if(shape!=m_render->lakeShape || !m_render->lakeMesh.IsValid()){
+        auto& patches=m_render->waterPatches;
+        auto found=std::find_if(patches.begin(),patches.end(),[&](const auto& patch){return patch.shape==shape;});
+        if(found!=patches.end())surface=found->mesh;
+        else{
             MeshData fan;
             for(size_t i=2;i<shape.size();++i){
                 for(auto p:{shape[0],shape[i],shape[i-1]}){
@@ -1799,11 +1802,15 @@ void Renderer::DrawBasicWater(const BasicWaterSettings& water,const glm::vec3& p
                     fan.vertices.push_back(v);
                 }
             }
-            if(m_render->lakeMesh.IsValid())DestroyMesh(m_render->lakeMesh);
-            m_render->lakeMesh=CreateMesh(fan);
-            m_render->lakeShape=std::move(shape);
+            surface=CreateMesh(fan);
+            if(surface.IsValid()){
+                if(patches.size()>=32){
+                    DestroyMesh(patches.front().mesh);
+                    patches.erase(patches.begin());
+                }
+                patches.push_back({surface,std::move(shape)});
+            }
         }
-        surface=m_render->lakeMesh;
         if(!surface.IsValid())return;
     }else if(!m_basicWaterMesh.IsValid()){
         MeshData grid;constexpr unsigned cells=48;

@@ -47,8 +47,8 @@ struct SubmissionTimings {
     }
 };
 struct RendererInfrastructure {
-    MeshHandle lakeMesh;
-    std::vector<glm::vec2> lakeShape;
+    struct WaterPatch { MeshHandle mesh; std::vector<glm::vec2> shape; };
+    std::vector<WaterPatch> waterPatches;
     std::uint64_t reliefSweep=0;
     // Resolve these once per linked program. A dense view can otherwise
     // repeat six name lookups for every depth and colour draw.

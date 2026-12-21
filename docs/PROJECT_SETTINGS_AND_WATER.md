@@ -68,3 +68,33 @@ terrain grid, so use finer spacing for tight shore corners. The water
 volume follows the polygon down to full depth, including below sloping
 banks where terrain blocks the player. Box water stays version 1. Polygon
 water uses version 2 and needs an updated reader.
+
+### Basic Water river
+
+Select **Create → Water Brush → New river** on a clean planar tile.
+Click 2–9 centre points from upstream to downstream. Drag to adjust
+the bend. The preview shows the centreline and both banks. Set a level
+waterline, width, depth, bank width (at most half the width), and
+current in metres per second (0–20, zero for still water). Use
+**Apply river and bed** and save the scene. Select the terrain or any
+generated section and use **Edit selected** to change the river.
+Keep the same control count after applying. Edit through the brush
+rather than moving generated sections. Undo restores the whole revision.
+
+The river replaces the one-lake allocation on that landscape. It uses
+three straight reaches per Catmull–Rom span. Each supplies a constant
+tangent velocity through `world.fluidSample`; the character controller
+must respond to that velocity. Stillwater does. This is a flat prescribed
+current without downhill flow simulation, branching or rigid-body forces.
+Tight folds and self-crossings are rejected. Allow space for the banks.
+
+For a crossing, author and grade the road first. Mark **Protect span to
+next point (bridge)** across the channel. Keep the deck above the player
+and the banks clear of the approaches. The brush cuts terrain underneath
+and leaves the road mesh and collision asset alone. It does not design
+supports or guarantee headroom. Regrading the landscape after carving
+can invalidate the brush recipe.
+
+Run the editor and relocated-player crossing regression with
+`JUDAS_TEST_RIVER=1 python3 tests/test_lake_editor.py BUILD_DIR NEW_SCRATCH_DIR`
+through the workspace storage wrapper. Omit the variable for the lake.

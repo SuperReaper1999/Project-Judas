@@ -10,7 +10,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def prepare(run):
+def prepare(run, river=False):
     game = run / "game"
     shutil.copytree(ROOT / "projects/basic_water_lab", game)
     tile = ROOT / "projects/vehicle_v2_workshop"
@@ -22,6 +22,28 @@ def prepare(run):
     scene.write_text(text.replace("position 0 1.05 9", "position 2 2 12") +
                      terrain.replace("position 62 0 -25", "position 0 0.3 0"))
     player = game / "Assets/scripts/player.js"
+    if river:
+        scene.write_text(scene.read_text().replace("position 2 2 12","position 2 -0.9 10"))
+        text = player.read_text().replace("import {input,", "import {physics,console,input,")
+        text = text.replace("Walk down the steps or jump into the pool.", "Drift under the protected span.")
+        text = text.replace("Basic water / no particle or flow components authored","Basic Water / 3.2 m/s river")
+        text = text.replace("fixedUpdate(dt){", """fixedUpdate(dt){
+  this.tick=(this.tick??0)+1;""")
+        text = text.replace("this.immersion=water.immersion;", """this.immersion=water.immersion;
+  if(this.tick%15===0)console.log("DRIFT "+JSON.stringify([this.tick,pose.position.x,pose.position.y,pose.position.z,this.immersion,water.velocity.x,water.velocity.z]));
+  if(this.tick===60){
+   const wet=world.fluidSample({x:2,y:-1,z:0},up,.01,.02,right);
+   const dry=world.fluidSample({x:10,y:-1,z:0},up,.01,.02,right);
+   const bend=world.fluidSample({x:5,y:-1,z:-18},up,.01,.02,right);
+   const deck=physics.raycast({x:2,y:9,z:0},{x:0,y:-1,z:0},20,{ignored:[this.entity]});
+   const bed=physics.raycast({x:2,y:1,z:0},{x:0,y:-1,z:0},20,{ignored:[this.entity]});
+   console.log("CROSS "+JSON.stringify([wet.immersion,dry.immersion,bend.velocity.x,bend.velocity.z,deck.point.y,bed.point.y,Number(deck.entity.id),Number(bed.entity.id)]));
+  }""")
+        text = text.replace("presentationUpdate(){this.camera", """presentationUpdate(){
+  if(this.tick>465){world.setView({position:{x:2,y:48,z:0},rotation:{x:-.70710678,y:0,z:0,w:.70710678}},65);return;}
+  this.camera""")
+        player.write_text(text)
+        return game / "basic_water_lab.judasproj", scene
     # Drive the existing character through its ordinary input decisions.
     text = player.read_text().replace("import {input,", "import {console,input,")
     text = text.replace("input.axis('move_y')", "(this.tick>30 && this.tick<=215?1:0)")
@@ -83,9 +105,33 @@ def check_bed(run):
     print("Recovered samples outside expanded bounds", restored)
 
 
+def drift(log):
+    drive = [json.loads(row) for row in re.findall(r"DRIFT (\[[^\n]+?\])", log)]
+    drive = [row for row in drive if row[0]<=450]
+    assert [r[0] for r in drive] == list(range(15,451,15)), drive
+    crossing = json.loads(re.search(r"CROSS (\[[^\n]+?\])",log)[1])
+    assert crossing[:2]==[1,0] and crossing[2]>0 and crossing[3]<0, crossing
+    assert 3.9<crossing[4]<4.5 and abs(crossing[5]+3)<.01, crossing
+    assert crossing[6:]==[999,50], crossing
+    assert drive[0][3]>9 and drive[-1][3]<-4, drive[-1]
+    assert all(row[4]>0 and row[6]<-2 for row in drive if abs(row[3])<4)
+    return drive
+
+
+def check_span(run):
+    def span(path):
+        return re.search(r"^object 999 .*?^end\n",path.read_text(),re.M|re.S)[0]
+    bridge = span(run/"new.0.bridge.judas")
+    for action in ("new","edit"):
+        assert span(run/(action+".0.saved.judas"))==bridge
+
+
 def main(build, run):
     run.mkdir()
-    project, scene = prepare(run)
+    river = bool(os.environ.get("JUDAS_TEST_RIVER"))
+    kind = "river" if river else "lake"
+    observations = drift if river else samples
+    project, scene = prepare(run, river)
     env = dict(os.environ, SDL_AUDIODRIVER="dummy", JUDAS_ENGINE_ROOT=str(ROOT),
                XDG_DATA_HOME=str(run / "data"), XDG_CONFIG_HOME=str(run / "config"),
                XDG_CACHE_HOME=str(run / "cache"), XDG_STATE_HOME=str(run / "state"))
@@ -103,17 +149,17 @@ def main(build, run):
                       JUDAS_EDITOR_AUTOTEST=str(run / name), JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES="1")
 
     for action in ["new","edit"]:
-        (run / (action+".0.lake-"+action)).touch()
+        (run / (action+".0."+kind+"-"+action)).touch()
         log=editor(action)
-        assert "[lake] PASS" in log,log[-500:]
+        assert f"[{kind}] PASS" in log,log[-500:]
         shutil.copyfile(run / (action+".0.saved.judas"),scene)
         print(action,"saved")
-    check_bed(run)
-    for suffix in ["0.play","0.drive","0.lake-check","0.resident","0.capture","1.quit"]:
+    (check_span if river else check_bed)(run)
+    for suffix in ["0.play","0.drive",f"0.{kind}-check","0.resident","0.capture","1.quit"]:
         (run / ("play."+suffix)).touch()
     play=editor("play")
     assert "finished 0" in play and "diagnostics=0" in play
-    expected=samples(play)
+    expected=observations(play)
     print(expected)
     launch("export",[build/"judas_export","--native",project,run/"cooked"])
     moved=run/"relocated"
@@ -126,7 +172,7 @@ def main(build, run):
                          "EXPECT_VIEWPORT 1280 720 30\n"+
                          "".join(f"SCREENSHOT {i} {run}/{name}-{i}.png\n" for i in [24,88,156,220,240]))
         log=launch(name,[moved/"judas"],JUDAS_TEST_SCRIPT=str(route),JUDAS_WINDOW_SIZE="1280x720",JUDAS_GRAPHICS=api)
-        actual=samples(log)
+        actual=observations(log)
         assert all(abs(a-b)<.0001 for p,q in zip(actual,expected) for a,b in zip(p,q))
         print(name,actual[-1])
 

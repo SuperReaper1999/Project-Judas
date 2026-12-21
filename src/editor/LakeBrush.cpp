@@ -1,4 +1,4 @@
-#include "LakeBrush.h"
+#include "RiverBrush.h"
 #include "TerrainRevision.h"
 #include "TerrainV2Editor.h"
 #include "EditorDocument.h"
@@ -34,13 +34,13 @@ bool ReadBase(const Draft& d,EditorContext& c,TerrainV2::Source& source,std::str
         return Fail(error,"Use a planar landscape up to 513 x 513 samples without volume edits.");
     if(!d.water){
         if(fs::exists(Folder(c)/(o->landscape->asset+".lake")))
-            return Fail(error,"This landscape already has a lake. Edit it instead.");
+            return Fail(error,"This landscape already has water. Edit it instead.");
         return pages.ReadAll(source,error);
     }
     auto* water=c.document.GetScene().Find(d.water);
     if(!water || !water->basicWater || water->parent || water->prefabRoot ||
        water->transform.rotation!=glm::quat(1,0,0,0) || d.revision!=o->landscape->asset)
-        return Fail(error,"Lake changed. Reload the lake before applying.");
+        return Fail(error,"Lake changed. Reload the water before applying.");
     std::ifstream recipe(Folder(c)/(d.revision+".lake"));
     unsigned long long id=0;
     std::string base,product;
@@ -54,6 +54,13 @@ bool ReadBase(const Draft& d,EditorContext& c,TerrainV2::Source& source,std::str
         return Fail(error,"The original terrain snapshot is missing or damaged.");
     std::ifstream input(file,std::ios::binary);
     return TerrainV2::Parse(std::string(std::istreambuf_iterator<char>(input),{}),source,error);
+}
+
+std::string SectionState(const SceneObject& o){
+    auto p=o.transform.position;
+    std::ostringstream text;
+    text<<std::setprecision(9)<<o.id<<' '<<p.x<<' '<<p.y<<' '<<p.z<<' '<<EncodeBasicWater(*o.basicWater);
+    return text.str();
 }
 
 bool Shape(const Draft& d,glm::vec3 terrain,glm::vec3& center,BasicWaterSettings& lake,
@@ -121,16 +128,28 @@ bool Load(Draft& d,EditorContext& c,std::string& error){
         if(!(in>>next.water>>next.original>>fingerprint>>next.bank))continue;
         auto* w=scene.Find(next.water);
         if(!w || !w->basicWater || w->basicWater->footprint.empty())continue;
-        if(c.document.Selected()!=next.water && c.document.Selected()!=next.terrain)continue;
+        std::string type;
+        if(in>>type){
+            unsigned count;
+            if(type!="river1" || !(in>>next.width>>next.current>>count) || count<2 || count>9)continue;
+            next.river=true;
+            next.points.resize(count);
+            for(auto& p:next.points)in>>p.x>>p.y;
+            next.reaches.resize(3*(count-1));
+            for(auto& id:next.reaches)in>>id;
+            if(!in || next.reaches.front()!=next.water)continue;
+        }
+        if(std::find(next.reaches.begin(),next.reaches.end(),c.document.Selected())==next.reaches.end() &&
+           c.document.Selected()!=next.water && c.document.Selected()!=next.terrain)continue;
         next.scene=c.document.Path();
         next.level=w->transform.position.y;
         next.depth=w->basicWater->halfExtents.y;
-        for(auto p:w->basicWater->footprint)
+        if(!next.river)for(auto p:w->basicWater->footprint)
             next.points.push_back(p+glm::vec2(w->transform.position.x,w->transform.position.z));
         d=std::move(next);
         return true;
     }
-    return Fail(error,"Select a brush lake or its landscape.");
+    return Fail(error,"Select brush water or its landscape.");
 }
 
 bool Apply(Draft& d,EditorContext& c,std::string& error){
@@ -147,7 +166,32 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         auto& scene=doc.GetScene();
         auto lake=d.water?*scene.Find(d.water)->basicWater:BasicWaterSettings{};
         glm::vec3 center;
-        if(!Shape(d,scene.Find(d.terrain)->transform.position,center,lake,source,error))return false;
+        std::vector<Reach> reaches;
+        auto position=scene.Find(d.terrain)->transform.position;
+        if(d.river){
+            if(!Ribbon(d,lake,reaches,error) || !Channel(d,position,source,reaches,error) ||
+               !TerrainV2::Validate(source,error))return false;
+            if(d.water){
+                if(d.reaches.size()!=reaches.size())return Fail(error,"Keep the original number of river controls.");
+                std::ifstream saved(Folder(c)/(d.revision+".lake"));
+                std::string line;
+                std::getline(saved,line);
+                std::string expected;
+                std::getline(saved,expected);
+                std::ostringstream state;
+                for(auto id:d.reaches){
+                    auto* o=scene.Find(id);
+                    if(!o || !o->basicWater || o->parent || o->prefabRoot || o->transform.rotation!=glm::quat(1,0,0,0))
+                        return Fail(error,"River section missing or transformed.");
+                    state<<SectionState(*o);
+                }
+                if(SceneFingerprintSha256(state.str())!=expected)
+                    return Fail(error,"Generated river changed outside the brush.");
+            }
+        }else{
+            if(!Shape(d,position,center,lake,source,error))return false;
+            reaches.push_back({center,lake});
+        }
         auto original=folder/(hash+".base");
         if(!ValidateTerrainWritePath(original.string(),error))return false;
         if(!fs::exists(original)){
@@ -163,18 +207,33 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         if(!pages.Open(c.assets.Find(products.terrain)->path,error))return false;
         doc.BeginEdit();
         TerrainRevision::Install(scene.Find(d.terrain),products);
-        auto& w=d.water?*scene.Find(d.water):scene.CreateObject("Basic Water lake");
-        w.basicWater=std::move(lake);
-        w.transform.position=center;
-        auto id=w.id;
+        std::vector<unsigned long long> ids;
+        std::ostringstream state;
+        for(size_t i=0;i<reaches.size();++i){
+            auto& w=d.water?*scene.Find(d.river?d.reaches[i]:d.water):
+                scene.CreateObject(d.river?"Basic Water river "+std::to_string(i+1):"Basic Water lake");
+            w.basicWater=std::move(reaches[i].water);
+            w.transform.position=reaches[i].center;
+            ids.push_back(w.id);
+            state<<SectionState(w);
+        }
+        auto id=ids.front();
         std::ostringstream recipe;
-        recipe<<id<<' '<<hash<<' '<<pages.Index().fingerprint<<' '<<std::setprecision(9)<<d.bank<<'\n';
+        recipe<<id<<' '<<hash<<' '<<pages.Index().fingerprint<<' '<<std::setprecision(9)<<d.bank;
+        if(d.river){
+            recipe<<" river1 "<<d.width<<' '<<d.current<<' '<<d.points.size();
+            for(auto p:d.points)recipe<<' '<<p.x<<' '<<p.y;
+            for(auto section:ids)recipe<<' '<<section;
+            recipe<<'\n'<<SceneFingerprintSha256(state.str());
+        }
+        recipe<<'\n';
         auto target=folder/(products.terrain+".lake");
         if(!PublishAuthoringOutputs(folder.string(),{{target.string(),recipe.str(),{},false}},error)){
             doc.CancelEdit();return false;
         }
         doc.CommitEdit();
         if(!doc.ValidationError().empty()){error=doc.ValidationError();return false;}
+        if(d.river)d.reaches=std::move(ids);
         d.water=id;d.original=hash;d.revision=products.terrain;d.scene=doc.Path();
         doc.Select(id);
         return true;
@@ -199,8 +258,10 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
     ImGui::SetNextWindowSize({350,0},ImGuiCond_FirstUseEver);
     bool visible=ImGui::Begin("Water Brush",&open,ImGuiWindowFlags_AlwaysAutoResize);
     if(visible){
-        ImGui::TextUnformatted("Basic Water  /  Lake");
+        ImGui::TextUnformatted(d.river?"Basic Water / River":"Basic Water / Lake");
         if(ImGui::Button("New lake"))reset();
+        ImGui::SameLine();
+        if(ImGui::Button("New river")){reset();d.river=true;}
         ImGui::SameLine();
         if(ImGui::Button("Edit selected")){
             std::string why;
@@ -217,8 +278,14 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
             ImGui::EndCombo();
         }
         ImGui::EndDisabled();
-        ImGui::TextUnformatted("Click around the shore in order. Drag to reshape.");
-        ImGui::Text("Convex outline   %u / 16",unsigned(d.points.size()));
+        if(d.river){
+            ImGui::Text("Click upstream to downstream   %u / 9",unsigned(d.points.size()));
+            ImGui::DragFloat("Width (m)",&d.width,.1f,1,200,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+            ImGui::DragFloat("Current (m/s)",&d.current,.05f,0,20,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+        }else{
+            ImGui::TextUnformatted("Click around the shore in order. Drag to reshape.");
+            ImGui::Text("Convex outline   %u / 16",unsigned(d.points.size()));
+        }
         ImGui::DragFloat("Waterline Y (m)",&d.level,.025f);
         ImGui::DragFloat("Depth (m)",&d.depth,.025f,.25f,50,"%.2f",ImGuiSliderFlags_AlwaysClamp);
         ImGui::DragFloat("Bank width (m)",&d.bank,.05f,.125f,100,"%.2f",ImGuiSliderFlags_AlwaysClamp);
@@ -235,14 +302,14 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         }
         if(d.selected>=0){
             ImGui::DragFloat2("Point X/Z",&d.points[d.selected].x,.025f);
-            if(ImGui::Button("Remove point")){
+            if(!(d.river && d.water) && ImGui::Button("Remove point")){
                 d.points.erase(d.points.begin()+d.selected);d.selected=-1;
             }
         }
-        if(ImGui::Button("Apply lake and bed")){
+        if(ImGui::Button(d.river?"Apply river and bed":"Apply lake and bed")){
             std::string why;
             if(terrain && !terrain->Guard(c.panels))d.message="Save or discard pending terrain edits first.";
-            else d.message=Apply(d,c,why)?"Lake and bed updated. Save the scene.":why;
+            else d.message=Apply(d,c,why)?"Water and bed updated. Save the scene.":why;
         }
         if(!c.project.Settings().waterSwimming)ImGui::TextUnformatted("Swimming disabled in Project Settings.");
         if(!d.message.empty())ImGui::TextWrapped("%s",d.message.c_str());
@@ -260,7 +327,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
                 if(glm::distance(point(d.points[i]),p)<std::max(.18f,glm::distance(eye,p)*.016f)){
                     d.selected=int(i);break;
                 }
-            if(d.selected<0 && d.points.size()<16){
+            if(d.selected<0 && d.points.size()<(d.river?9:16) && !(d.river && d.water)){
                 d.selected=int(d.points.size());d.points.emplace_back(p.x,p.z);
             }
             d.dragging=true;
@@ -269,9 +336,20 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
     }
     for(size_t i=0;i<d.points.size();++i){
         auto a=point(d.points[i]),b=point(d.points[(i+1)%d.points.size()]);
-        lines.Line(a,b,{.15f,.8f,1});
+        if(!d.river)lines.Line(a,b,{.15f,.8f,1});
         lines.Sphere(a,std::max(.12f,glm::distance(eye,a)*.009f),
                      int(i)==d.selected?glm::vec3(1,.7f,.2f):glm::vec3(.15f,.8f,1),12);
+    }
+    if(d.river){
+        auto path=Curve(d);
+        for(size_t i=1;i<path.size();++i)lines.Line(point(path[i-1]),point(path[i]),{.15f,.8f,1});
+        std::vector<Reach> preview;
+        std::string why;
+        if(Ribbon(d,{},preview,why))for(auto& reach:preview){
+            auto& p=reach.water.footprint;
+            auto at=[&](unsigned j){return reach.center+glm::vec3(p[j].x,0,p[j].y);};
+            for(unsigned j:{0u,2u})lines.Line(at(j),at(j+1),{.5f,.9f,1});
+        }
     }
     return true;
 }

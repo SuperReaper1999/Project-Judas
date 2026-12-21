@@ -7,6 +7,9 @@ class TerrainV2Editor;
 struct EditorContext;
 namespace LakeBrush {
 struct Draft {
+    bool river=false;
+    float width=12,current=2;
+    std::vector<unsigned long long> reaches;
     std::vector<glm::vec2> points;
     unsigned long long terrain=0,water=0;
     float level=0,depth=3,bank=4;

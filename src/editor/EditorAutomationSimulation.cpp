@@ -297,6 +297,44 @@ void EditorAutomation::RunPlayCycle() {
     if (autotestFrame < 12 || app.m_playSession.Preparing())
         return;
     const std::string prefix = std::string(autotest) + "." + std::to_string(playCycle);
+    if (!playFrame && (fs::exists(prefix+".river-new") || fs::exists(prefix+".river-edit") ||
+                       fs::exists(prefix+".river-check"))) {
+        EditorRequests requests;
+        auto ctx=app.Context(requests);
+        auto& doc=ctx.document;
+        std::string error;
+        RoadSpline::Draft road;
+        LakeBrush::Draft river;
+        bool creating=fs::exists(prefix+".river-new");
+        bool checking=fs::exists(prefix+".river-check");
+        bool ok=true;
+        if(creating){
+            road.points={{-25,1,0},{-12,4,0},{12,4,0},{25,1,0}};
+            road.sections.resize(4);
+            road.sections[1].bridge=true;
+            road.landscape=50;
+            ok=RoadSpline::Apply(road,ctx,error,true) &&
+                SaveSceneToFile(doc.GetScene(),prefix+".bridge.judas",error);
+            river.terrain=50;
+            river.river=true;
+            river.points={{-4,24},{2,12},{2,-12},{8,-24}};
+            river.width=12;river.bank=3;river.depth=3;river.current=1;
+        }else{
+            doc.Select(50);
+            ok=LakeBrush::Load(river,ctx,error) && river.river && river.reaches.size()==9 &&
+                river.current==(checking?3.2f:1.f);
+            road.object=999;
+            river.current=3.2f;
+        }
+        if(ok && !checking)ok=LakeBrush::Apply(river,ctx,error);
+        doc.Select(road.object);
+        RoadSpline::Draft restored;
+        ok=ok && RoadSpline::Load(restored,ctx) && restored.sections.at(1).bridge;
+        if(ok && !checking)ok=SaveSceneToFile(doc.GetScene(),prefix+".saved.judas",error);
+        std::fprintf(stderr,"[river] %s %s\n",ok?"PASS":"FAIL",error.c_str());
+        navigationCheck(ok,"Protected crossing and river recipe");
+        if(!ok || !checking){app.m_quit=true;return;}
+    }
     if (!playFrame && (fs::exists(prefix+".lake-new") || fs::exists(prefix+".lake-edit") ||
                        fs::exists(prefix+".lake-check"))) {
         EditorRequests requests;

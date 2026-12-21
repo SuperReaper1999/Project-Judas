@@ -11,8 +11,14 @@ bool Finite(glm::vec3 v) {
 bool Inside(const BasicWaterInstance& w, glm::vec3 point) {
     const auto p = glm::inverse(w.rotation) * (point - w.position);
     const auto h = w.settings.halfExtents;
-    for(size_t i=0;i<w.settings.footprint.size();++i)
-        if(glm::dot(w.settings.EdgePlane(i),glm::vec3(p.x,p.z,1))<0)return false;
+    // Adjacent reaches store their common edge relative to different origins.
+    // Include roundoff at the seam without expanding legacy boxes.
+    if(!w.settings.footprint.empty()){
+        const float tolerance=8*std::numeric_limits<float>::epsilon()*std::max({1.f,h.x,h.z});
+        for(size_t i=0;i<w.settings.footprint.size();++i)
+            if(glm::dot(w.settings.EdgePlane(i),glm::vec3(p.x,p.z,1)) < -tolerance)return false;
+        return p.y<=0 && p.y>=-h.y;
+    }
     return std::abs(p.x) <= h.x && p.y <= 0 && p.y >= -h.y && std::abs(p.z) <= h.z;
 }
 }

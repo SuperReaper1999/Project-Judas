@@ -1,0 +1,129 @@
+#pragma once
+#include "LakeBrush.h"
+#include "BasicWater.h"
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace LakeBrush {
+struct Reach {
+    glm::vec3 center;
+    BasicWaterSettings water;
+};
+
+inline std::vector<glm::vec2> Curve(const Draft& d){
+    std::vector<glm::vec2> curve;
+    const auto& p=d.points;
+    if(p.empty())return curve;
+    for(size_t i=1;i<p.size();++i){
+        auto a=p[i-1], b=p[i];
+        auto m=i>1?(b-p[i-2])*.5f:b-a;
+        auto n=i+1<p.size()?(p[i+1]-a)*.5f:b-a;
+        for(int j=0;j<3;++j){
+            float t=j/3.f,u=1-t;
+            curve.push_back((1+2*t)*u*u*a+t*u*u*m+t*t*(1+2*u)*b-t*t*u*n);
+        }
+    }
+    curve.push_back(p.back());
+    return curve;
+}
+
+inline bool Ribbon(const Draft& d,const BasicWaterSettings& style,std::vector<Reach>& out,std::string& error){
+    out.clear();
+    if(d.points.size()<2 || d.points.size()>9 || !(d.width>=1 && d.width<=200 &&
+       d.current>=0 && d.current<=20 && d.bank<=d.width*.5f && d.depth>=.25f &&
+       d.depth<=50 && std::isfinite(d.level))){
+        error="Draw 2–9 points. Bank width must fit within half the river width.";return false;
+    }
+    auto path=Curve(d);
+    std::vector<glm::vec2> left,right;
+    for(size_t i=0;i<path.size();++i){
+        auto a=i?path[i]-path[i-1]:path[1]-path[0];
+        auto b=i+1<path.size()?path[i+1]-path[i]:a;
+        if(!(glm::length(a)>.05f && glm::length(b)>.05f)){
+            error="Separate the river points.";return false;
+        }
+        a=glm::normalize(a);b=glm::normalize(b);
+        if(glm::dot(a,b)<.5f){error="Use a gentler bend.";return false;}
+        auto t=(a+b)*(d.width*.5f/(1+glm::dot(a,b)));
+        glm::vec2 side(-t.y,t.x);
+        left.push_back(path[i]+side);
+        right.push_back(path[i]-side);
+        if(!i)continue;
+        auto mid=(path[i]+path[i-1])*.5f;
+        auto s=style;
+        s.waveAmplitude=0;
+        s.flow={a.x*d.current,0,a.y*d.current};
+        s.footprint={right[i-1]-mid,right[i]-mid,left[i]-mid,left[i-1]-mid};
+        s.halfExtents={0,d.depth,0};
+        for(auto p:s.footprint){
+            s.halfExtents.x=std::max(s.halfExtents.x,std::abs(p.x));
+            s.halfExtents.z=std::max(s.halfExtents.z,std::abs(p.y));
+        }
+        if(!ValidateBasicWater(s,error)){error="Bend folds the river. Reduce width or smooth the curve.";return false;}
+        // Separating axis test against earlier non-adjacent reaches.
+        Reach next{{mid.x,d.level,mid.y},s};
+        auto separated=[](const Reach& u,const Reach& v){
+            auto delta=v.center-u.center;
+            for(unsigned k=0;k<4;++k){
+                auto plane=u.water.EdgePlane(k);
+                bool outside=true;
+                for(auto p:v.water.footprint)
+                    outside &= glm::dot(plane,glm::vec3(p.x+delta.x,p.y+delta.z,1))<0;
+                if(outside)return true;
+            }
+            return false;
+        };
+        for(size_t j=0;j+1<out.size();++j)
+            if(!separated(out[j],next) && !separated(next,out[j])){
+                error="River crosses itself.";return false;
+            }
+        out.push_back(std::move(next));
+    }
+    return true;
+}
+
+// Only the outside banks and two end caps slope. Internal joints stay submerged.
+template<class Source>
+bool Channel(const Draft& d,glm::vec3 terrain,Source& source,const std::vector<Reach>& reaches,std::string& error){
+    float cell=source.spacing;
+    if(!(d.bank>=cell)){error="Bank width must be at least one terrain cell.";return false;}
+    glm::vec2 span=glm::vec2(source.samplesX-1,source.samplesZ-1)*(.5f*cell);
+    std::vector<float> distance(source.heights.size(),-2*cell);
+    for(size_t i=0;i<reaches.size();++i){
+        const auto& r=reaches[i];
+        auto delta=r.center-terrain;
+        glm::vec2 origin(delta.x,delta.z);
+        auto h=r.water.halfExtents;
+        auto bounds=glm::vec2(h.x,h.z)+2.f*cell;
+        if(glm::any(glm::greaterThan(glm::abs(origin)+bounds,span))){
+            error="Leave two cells around the river.";return false;
+        }
+        auto lo=glm::max(glm::ivec2(0),glm::ivec2(glm::floor((span+origin-bounds)/cell)));
+        auto hi=glm::min(glm::ivec2(source.samplesX-1,source.samplesZ-1),
+                         glm::ivec2(glm::ceil((span+origin+bounds)/cell)));
+        auto a=r.water.EdgePlane(0),b=r.water.EdgePlane(1);
+        auto c=r.water.EdgePlane(2),e=r.water.EdgePlane(3);
+        for(int z=lo.y;z<=hi.y;++z)for(int x=lo.x;x<=hi.x;++x){
+            auto p=glm::vec3(glm::vec2(x,z)*cell-span-origin,1);
+            float start=glm::dot(e,p),end=glm::dot(b,p);
+            if((i && start<-.0001f) || (i+1<reaches.size() && end<-.0001f))continue;
+            float side=std::min(glm::dot(a,p),glm::dot(c,p));
+            if(!i)side=std::min(side,start);
+            if(i+1==reaches.size())side=std::min(side,end);
+            auto& value=distance[z*source.samplesX+x];
+            value=std::max(value,side);
+        }
+    }
+    bool bottom=false;
+    for(size_t i=0;i<distance.size();++i){
+        float t=distance[i];
+        if(t<=-2*cell)continue;
+        bottom|=t>=d.bank;
+        float bed=d.level-terrain.y-d.depth*glm::clamp(t/d.bank,-.25f,1.f);
+        source.heights[i]=glm::mix(bed,source.heights[i],glm::smoothstep(cell,2*cell,-t));
+    }
+    if(!bottom)error="Widen or lengthen the river to reach full depth.";
+    return bottom;
+}
+}
