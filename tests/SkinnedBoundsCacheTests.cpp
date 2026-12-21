@@ -1,3 +1,4 @@
+#include "render/PoseUploadCache.h"
 #include "render/SkinnedBoundsCache.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <cstdio>
@@ -45,5 +46,28 @@ int main() {
           "large legal palettes obey the byte limit independently of entry count");
     cache.Clear();
     check(cache.Entries() == 0 && cache.PoseBytes() == 0, "frame/context retirement releases pose snapshots");
+    using Uploads = JudasRender::PoseUploadCache;
+    Uploads uploads;
+    std::vector<glm::mat4> first(2, glm::mat4(1));
+    const auto copy = first;
+    check(uploads.Resolve(first).upload && !uploads.Resolve(copy).upload,
+          "unrelated owners share identical matrix bytes");
+    first.back()[3][0] = 7;
+    auto changed = uploads.Resolve(first);
+    check(changed.upload && changed.slot == 1 && uploads.Resolve(copy).slot == 0,
+          "in-place animation preserves the previous draw's immutable slot");
+    first.resize(1);
+    check(uploads.Resolve(first).slot == 2, "different bone counts cannot alias");
+    for (std::size_t i = 3; i <= Uploads::Slots; ++i) {
+        first.front()[3][0] = float(i);
+        if (uploads.Resolve(first).slot != i) ++failures;
+    }
+    check(uploads.Resolve(first).slot == Uploads::Slots && !uploads.Resolve(copy).upload,
+          "overflow streams without evicting active palettes");
+    uploads.Clear();
+    check(uploads.Resolve(copy).upload && uploads.Resolve(copy).slot == 0,
+          "new frame must populate storage before reuse");
+    first.resize(Uploads::MaxJoints + 1);
+    check(uploads.Resolve(first).slot == Uploads::Slots, "large skeletons stream unchanged");
     return failures ? 1 : 0;
 }

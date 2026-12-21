@@ -559,6 +559,31 @@ void Renderer::UploadPosePalette(const std::vector<glm::mat4>& pose) {
     glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,4,GLsizei(pose.size()),0,GL_RGBA,GL_FLOAT,pose.data());
     glActiveTexture(GL_TEXTURE0);
 #else
+    if (!JudasVulkan::Active()) {
+        auto lookup = m_render->poseUploads.Resolve(pose);
+        if (lookup.slot < m_render->poseStorage.size()) {
+            auto& storage = m_render->poseStorage[lookup.slot];
+            const bool create = !storage.buffer;
+            if (create) {
+                glGenBuffers(1, &storage.buffer);
+                glGenTextures(1, &storage.texture);
+            }
+            glActiveTexture(GL_TEXTURE15);
+            glBindTexture(GL_TEXTURE_BUFFER, storage.texture);
+            if (lookup.upload) {
+                const auto bytes = pose.size() * sizeof(glm::mat4);
+                glBindBuffer(GL_TEXTURE_BUFFER, storage.buffer);
+                glBufferData(GL_TEXTURE_BUFFER, GLsizeiptr(bytes), pose.data(), GL_STREAM_DRAW);
+                if (create) glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, storage.buffer);
+                JUDAS_PROFILE_COUNTER("Pose upload bytes",double(bytes),ProfileCounterMode::Sum);
+            } else {
+                JUDAS_PROFILE_COUNTER("Pose upload reuses",1,ProfileCounterMode::Sum);
+            }
+            glActiveTexture(GL_TEXTURE0);
+            return;
+        }
+    }
+    // Oversize and overflow poses keep the original streaming path.
     if(!m_poseBuffer)glGenBuffers(1,&m_poseBuffer);
     if(!m_poseTexture)glGenTextures(1,&m_poseTexture);
     glBindBuffer(GL_TEXTURE_BUFFER,m_poseBuffer);
@@ -580,6 +605,12 @@ void Renderer::Shutdown() {
     if(m_directionalShadowArray)glDeleteTextures(1,&m_directionalShadowArray);
     m_shadowArray=0;m_directionalShadowArray=0;m_shadowLayers=0;
     ShutdownWeather();
+    m_render->poseUploads.Clear();
+    for (auto& storage : m_render->poseStorage) {
+        if (storage.texture) glDeleteTextures(1, &storage.texture);
+        if (storage.buffer) glDeleteBuffers(1, &storage.buffer);
+        storage = {};
+    }
     if(m_poseTexture){glDeleteTextures(1,&m_poseTexture);m_poseTexture=0;}
     if(m_poseBuffer){glDeleteBuffers(1,&m_poseBuffer);m_poseBuffer=0;}
     ResetProjectText();
@@ -690,6 +721,7 @@ void Renderer::BeginFrame(int windowWidth, int windowHeight) {
     ++m_reliefFrame;
     m_reliefViewportHeight=windowHeight;
     m_render->skinnedBounds.Clear();
+    m_render->poseUploads.Clear();
     m_render->submissionTimings.Begin();
     InvalidateMaterialUniformState();
     PollProfileGPU();

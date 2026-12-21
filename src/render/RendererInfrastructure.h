@@ -12,6 +12,7 @@
 #include "WaterPass.h"
 #include "ShadowPassCache.h"
 #include "SkinnedBoundsCache.h"
+#include "PoseUploadCache.h"
 #include "../lighting/LightLists.h"
 #include "../PerformanceProfiler.h"
 #include <cstdlib>
@@ -71,6 +72,9 @@ struct RendererInfrastructure {
     WaterPass waterPass;
     ShadowPassCache shadowCache;
     SkinnedBoundsCache skinnedBounds;
+    PoseUploadCache poseUploads;
+    struct PoseStorage { GLuint buffer=0, texture=0; };
+    std::array<PoseStorage, PoseUploadCache::Slots> poseStorage{};
     JudasLighting::LightLists lightLists;
     bool lightStorageReady=false,lightStorageUnavailable=false,lightStorageVariant=false;
     bool persistentUploads=true, orderedInstances=false, trackShadowResources=true;

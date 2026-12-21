@@ -120,6 +120,18 @@ Skin matrices and local bounds are shared for identical immutable pose inputs in
 one frame. The bounds cache is bounded to 256 owners / 4 MiB and clears at frame
 and shutdown boundaries. It is not a persistent approximate-pose cache.
 
+Desktop OpenGL also shares uploaded skin palettes across shadow and colour
+draws. Each frame starts with an empty index. The key is the complete matrix
+byte sequence, including its length, so an in-place animation change cannot
+reuse stale bones. Two characters can share a palette without sharing their
+model transforms. The renderer keeps at most 256 buffer/texture pairs for
+palettes of up to 256 joints each (4 MiB of matrix payload per side at
+64 bytes per matrix, excluding driver renaming and allocator overhead).
+Larger palettes and overflow still stream through the ordinary draw path.
+Shutdown deletes the GL objects. Vulkan, Web and Android retain their own
+upload paths. In a profile, compare `Pose upload bytes` and `Pose upload reuses`
+for cached draws with `Pose palette upload` time and whole-frame intervals.
+
 Compatible opaque mesh parts can submit one contiguous shadow draw. Eligibility
 requires complete contiguous triangles, identical face-culling/winding and opaque
 materials, with safe draw counts. Hidden parts and structural sections retain
