@@ -622,7 +622,7 @@ int main(int argc, char **argv) {
                   MeanDifference(reference, Materials(r, {changed}, true)) > .01,
               "non-neutral metallic/roughness map changes visible PBR pixels");
         Check(MeanDifference(reference, Materials(r, {simple}, true)) < .01,
-              "opaque PBR shortcut matches the general path with a neutral map");
+              "opaque PBR matches equivalent neutral mapped material");
         r.SetMaterialBindings({});
         for(auto material : {simple, mapped, changed})
             r.DestroyMaterial(material);

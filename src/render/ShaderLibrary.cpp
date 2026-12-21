@@ -250,19 +250,8 @@ float ComputeShadowFromChart(sampler2DArray depthMaps, int layer, int slot, vec3
     vec2 phase=fract(texel);
     float bias=slot>=6?max(0.00004*(1.0-ndotl),0.00001):max(0.006*(1.0-ndotl),0.0015); // Existing numerical bias, unchanged.
     float lit=0.0;
-    if(uFastShadows!=0){
-        for(int x=0;x<2;++x){
-            float wx=x==0?1.0-phase.x:phase.x;
-            for(int y=0;y<2;++y){
-                float wy=y==0?1.0-phase.y:phase.y;
-                ivec2 pixel=clamp(center+ivec2(x,y),ivec2(0),size-1);
-                lit+=wx*wy*ShadowComparison(depthMaps,layer,slot,pixel,size,projected,slope,bias);
-            }
-        }
-        return lit;
-    }
 #if __VERSION__ >= 400 && !defined(GL_ES)
-    if (!samplingPointShadow) {
+    if (uFastShadows==0 && !samplingPointShadow) {
         // Gather at the corner shared by each group of four texels.
         // Array samplers clamp to edge, so clamp the receiver plane too.
         vec2 corner = vec2(center);
@@ -282,15 +271,19 @@ float ComputeShadowFromChart(sampler2DArray depthMaps, int layer, int slot, vec3
         return lit/9.0;
     }
 #endif
-    for(int x=-1;x<=2;++x){
-        float wx=x==-1?1.0-phase.x:(x==2?phase.x:1.0);
-        for(int y=-1;y<=2;++y){
-            float wy=y==-1?1.0-phase.y:(y==2?phase.y:1.0);
-            ivec2 pixel=clamp(center+ivec2(x,y),ivec2(0),size-1);
+    // Keep one scalar filter for both footprints. Fixed nested loops
+    // duplicate the entire cube-face projection at every tap on some drivers.
+    int taps=uFastShadows!=0?2:4;
+    ivec2 origin=center-ivec2(taps/2-1);
+    for(int x=0;x<taps;++x){
+        float wx=x==0?1.0-phase.x:(x==taps-1?phase.x:1.0);
+        for(int y=0;y<taps;++y){
+            float wy=y==0?1.0-phase.y:(y==taps-1?phase.y:1.0);
+            ivec2 pixel=clamp(origin+ivec2(x,y),ivec2(0),size-1);
             lit+=wx*wy*ShadowComparison(depthMaps,layer,slot,pixel,size,projected,slope,bias);
         }
     }
-    return lit/9.0;
+    return uFastShadows!=0?lit:lit/9.0;
 }
 
 float ComputeShadowFactor(int slot, vec3 worldPosition, float ndotl) {
@@ -324,8 +317,14 @@ float SunShadow(vec3 position,float ndotl){
         vec3 p=clip.xyz/clip.w;
         float edge=max(abs(p.x),abs(p.y));
         if(edge<=1.0&&abs(p.z)<=1.0){
-            float value=ComputeShadowFactor(i,position,ndotl);
-            if(i+1<uSunCascadeCount&&edge>.85)value=mix(value,ComputeShadowFactor(i+1,position,ndotl),smoothstep(.85,1.0,edge));
+            // One filter call site for the selected cascade and its optional
+            // neighbour. The second projection still handles out-of-chart UVs.
+            int last=(i+1<uSunCascadeCount && edge>.85)?i+1:i;
+            float value=1.0;
+            for(int chart=i;chart<=last;++chart){
+                float sampleValue=ComputeShadowFactor(chart,position,ndotl);
+                value=chart==i?sampleValue:mix(value,sampleValue,smoothstep(.85,1.0,edge));
+            }
             return value;
         }
     }return 1.0;
@@ -458,12 +457,11 @@ vec3 SurfaceReflectance(vec3 base,float metal,float rough,vec3 n,vec3 v,vec3 l){
     float broad=pow(max(0.0,1.0-aniso*aniso),mix(50.0,7.0,rough));
     return base*(.23+.27*sqrt(max(0.0,1.0-tf*tf)))*normalLight+vec3(.10*broad*normalLight);
 }
-vec3 pbrLight(vec3 base,float metal,float rough,vec3 n,vec3 v,vec2 uv){
+vec3 pbrLight(vec3 base,float metal,float rough,vec3 n,vec3 v,float sunDiffuse,float dirShadow){
  // BRDF returns zero here. Avoid projecting and filtering the shadow when
  // sunlight cannot contribute. The receiver derivatives are captured in main.
- float sunDiffuse=max(dot(n,uLightDirection),0.0);
  vec3 result=sunDiffuse==0.0?vec3(0.0):
-     SurfaceReflectance(base,metal,rough,n,v,uLightDirection)*uLightColor*SunShadow(vWorldPos,sunDiffuse);
+     SurfaceReflectance(base,metal,rough,n,v,uLightDirection)*uLightColor*dirShadow;
  ivec2 tileInfo=uHasDynamicLights?lightTile():ivec2(0);vec4 tileHeader=uHasDynamicLights?lightTexel(1+tileInfo.x):vec4(0);
  for(int item=0;item<int(tileHeader.y);++item){int record=tileInfo.y+int(lightTexel(int(tileHeader.x)+item).x)*4;
  vec4 lp=lightTexel(record),lc=lightTexel(record+1),ld=lightTexel(record+2),ls=lightTexel(record+3);
@@ -516,19 +514,8 @@ void main() {
         reliefAmbient*=clamp((1.0+0.8*normal.y)/(1.0+0.8*reference.y),0.35,1.85);
     }
 #endif
-#if __VERSION__ >= 400 && !defined(GL_ES)
-    // Draw-uniform shortcut for opaque PBR without layer or weather effects.
-    if(uModern && uMaterialModel==1 && uAlphaMode==0 && !uTerrain && !uTerrainGrid &&
-       !uHairShading && !uHasMR && !uHasEmissive && !uWeatherEnabled &&
-       !uBasicWater && uWaterVolumeCount==0){
-        vec3 texel=texture(uTexture,materialUV).rgb;
-        vec3 albedo=(uBaseLinear?texel:decodeSRGB(texel))*baseFactor.rgb*vTint.rgb;
-        vec3 view=normalize(uCameraPosition-vWorldPos);
-        vec3 lit=pbrLight(albedo,metallicFactor,clamp(roughnessFactor,0.05,1.0),normal,view,materialUV);
-        FragColor=vec4(clamp(lit+uEmission*uEmissionIntensity,vec3(0.0),vec3(60000.0)),1.0);
-        return;
-    }
-#endif
+    // Share the PBR call site. Inlining a second copy of the tiled light
+    // and shadow loops here makes desktop drivers compile both copies.
     vec3 terrainGeometricNormal=normal;
     vec4 terrainLayerWeights=vec4(1.0,0.0,0.0,0.0);
     if(uTerrain){
@@ -540,8 +527,9 @@ void main() {
     // Material model is uniform for the draw. PBR evaluates its own BRDF/light
     // loop below; Unlit needs neither light loop. Geometric derivatives above
     // remain outside all branches, and weather still uses diffuseFactor.
+    float dirShadow = (uMaterialModel == 2 || diffuseFactor == 0.0)
+        ? 1.0 : SunShadow(vWorldPos, diffuseFactor);
     if (uMaterialModel == 0) {
-    float dirShadow = diffuseFactor == 0.0 ? 1.0 : SunShadow(vWorldPos, diffuseFactor);
     lighting = uAmbientColor + uLightColor * diffuseFactor * dirShadow;
 
     ivec2 tileInfo=uHasDynamicLights?lightTile():ivec2(0);vec4 tileHeader=uHasDynamicLights?lightTexel(1+tileInfo.x):vec4(0);
@@ -599,7 +587,7 @@ void main() {
         base.rgb*=1.0+smoothstep(0.0,.19,vUV.y)*(grain*.24*visible+tufts*.095);
     }
     if(uMaterialModel==0){FragColor=vec4(lighting*base.rgb,base.a);if(uModern)FragColor.rgb=decodeSRGB(FragColor.rgb);}
-    else {vec3 emission=uEmission*(uHasEmissive?(uEmissiveLinear?texture(uEmissive,mapUV(4)).rgb:decodeSRGB(texture(uEmissive,mapUV(4)).rgb)):vec3(1.0))*uEmissionIntensity;float metal=metallicFactor,rough=roughnessFactor;if(uTerrain)rough*=dot(terrainLayerWeights,uTerrainRoughness);if(uHasMR&&!uTerrain){vec4 mr=texture(uMR,mapUV(1));rough*=mr.g;metal*=mr.b;}vec3 v=normalize(uCameraPosition-vWorldPos);FragColor=vec4((uMaterialModel==2?base.rgb:pbrLight(base.rgb,metal,clamp(rough,0.05,1.0),normal,v,materialUV))+emission,uAlphaMode==0?1.0:base.a);}
+    else {vec3 emission=uEmission*(uHasEmissive?(uEmissiveLinear?texture(uEmissive,mapUV(4)).rgb:decodeSRGB(texture(uEmissive,mapUV(4)).rgb)):vec3(1.0))*uEmissionIntensity;float metal=metallicFactor,rough=roughnessFactor;if(uTerrain)rough*=dot(terrainLayerWeights,uTerrainRoughness);if(uHasMR&&!uTerrain){vec4 mr=texture(uMR,mapUV(1));rough*=mr.g;metal*=mr.b;}vec3 v=normalize(uCameraPosition-vWorldPos);FragColor=vec4((uMaterialModel==2?base.rgb:pbrLight(base.rgb,metal,clamp(rough,0.05,1.0),normal,v,diffuseFactor,dirShadow))+emission,uAlphaMode==0?1.0:base.a);}
 
     if(uBasicWater){
         vec3 n=normalize(gl_FrontFacing?normal:-normal);

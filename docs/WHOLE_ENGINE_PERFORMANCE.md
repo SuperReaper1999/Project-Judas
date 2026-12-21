@@ -301,3 +301,21 @@ tracked archive. Git records superseded experiments. When implementation or work
 changes, select affected cases plus a combined application regression, record new
 identities, and revise the supported boundary honestly. A source-only documentation
 change does not justify repeating an unchanged expensive performance campaign.
+
+### Mesh shader cold-start regression
+
+Use a linked player for the startup comparison. A source project also compiles
+JudasJS into the editor-play cache on first use, which can hide asynchronous
+Vulkan pipeline work. For five pairs per backend, give each cold process a new
+XDG cache directory and a matching private driver shader cache directory,
+then launch a second process on those same directories. Keep the OS file
+cache intact. Record process start to first presented input response separately
+from frame-zero active time. Check an input on frame zero, a camera turn and
+a water entry. Include steady, visible PBR throughput as a separate control.
+
+The mesh shader deliberately shares the PBR light loop, directional shadow
+lookup and both cascade blend samples. Duplicating those sites can multiply
+driver link cost. Keep the scalar filter zero-based and run
+`judas_shadow_sampling_render_tests` on both GLSL profiles after changes.
+The signed-loop prototype failed the scalar 330 checks on the GTX 970 even
+when the 450 gather path passed. Never infer correctness from link success.

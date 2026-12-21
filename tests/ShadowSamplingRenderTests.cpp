@@ -48,7 +48,11 @@ std::string ProductionFunction() {
     const auto end=text.find("\n}",sampler);
     if(begin==std::string::npos||sampler==std::string::npos||end==std::string::npos)
         throw std::runtime_error("Production shadow sampling functions not found in ShaderLibrary");
-    return text.substr(begin,end+2-begin);
+    const auto sun = text.find("float SunShadow(", end);
+    const auto sunEnd = text.find("\n}", sun);
+    if (sun == std::string::npos || sunEnd == std::string::npos)
+        throw std::runtime_error("Production cascade selection not found in ShaderLibrary");
+    return text.substr(begin,end+2-begin) + "\n" + text.substr(sun,sunEnd+2-sun);
 }
 
 glm::mat4 LightMatrix(float projective) {
@@ -72,7 +76,8 @@ void main() {
         const auto fragment = Compile(GL_FRAGMENT_SHADER, version + R"GLSL(
 uniform sampler2DArray uShadowMaps;
 uniform mat4 uLightSpaceMatrix[54];
-uniform int uFastShadows;
+uniform int uFastShadows, uSunCascadeCount;
+uniform bool testSun;
 uniform vec3 plane;
 uniform bool tiled, fixedPoint;
 uniform vec3 point;
@@ -88,7 +93,7 @@ void main() {
     shadowWorldDx = dFdx(p);
     shadowWorldDy = dFdy(p);
     int slot = tiled && uv.x >= .5 ? 1 : requestedSlot;
-    color = vec4(vec3(ComputeShadowFactor(slot, p, 1.0)), 1);
+    color = vec4(vec3(testSun ? SunShadow(p, 1.0) : ComputeShadowFactor(slot, p, 1.0)), 1);
 })GLSL");
         const auto program = glCreateProgram();
         glAttachShader(program, vertex);
@@ -303,6 +308,27 @@ void main() {
                 Check(std::abs(pixels[0] - 6.25f/9.f) < 1e-4f, "chart corner clamps every filter tap");
             }
         }
+
+        // A fully shadowed first chart and fully lit second chart isolate
+        // cascade blending from the footprint of either filter.
+        std::fill(atlas.begin(), atlas.end(), .25f);
+        std::fill(atlas.begin() + kSize*kSize, atlas.end(), .75f);
+        upload();
+        glUniformMatrix4fv(uniform("uLightSpaceMatrix[1]"), 1, GL_FALSE, glm::value_ptr(identity));
+        glUniform1i(uniform("testSun"), true);
+        for (int fast : {0, 1}) {
+            glUniform1i(uniform("uFastShadows"), fast);
+            glUniform3f(uniform("point"), .925f, 0, 0);
+            for (int count : {0, 1, 2}) {
+                glUniform1i(uniform("uSunCascadeCount"), count);
+                draw();
+                const float expected = count == 0 ? 1.f : count == 1 ? 0.f : .5f;
+                Check(std::abs(pixels[0] - expected) < 1e-4f,
+                      "sun cascade blend only reads an available neighbour");
+            }
+        }
+        glUniform1i(uniform("testSun"), false);
+        glUniform1i(uniform("uFastShadows"), 0);
 
         // Nine was the old atlas limit. It is now a valid chart, so exercise
         // both it and the last V2 chart against real depth before testing the
