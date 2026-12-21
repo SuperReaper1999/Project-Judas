@@ -248,7 +248,7 @@ PRESENT_ALL
                     'changed profiled gameplay')
             frames = json.loads((out / 'profile.json').read_text())['frames']
             times = [s['inclusive_ns'] / 1000 for f in frames for s in f['scopes']
-                     if s['thread'] == f['main_thread'] and s['name'] == 'JavaScript fixedUpdate']
+                     if s['thread'] == f['main_thread'] and s['name'] in ('JudasJS fixedUpdate', 'JavaScript fixedUpdate')]
             require(len(times) >= 100, 'missing fixed callbacks')
             print('fixedUpdate median us', mode, statistics.median(times))
 

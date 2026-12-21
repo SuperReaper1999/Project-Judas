@@ -29,6 +29,10 @@ for slots that have no matching method. Use the same setting on both sides
 of a comparison. `JUDAS_PROFILE_SPIKE_MS=40` changes the diagnostic spike
 threshold. Neither changes the simulation. CPU capture also works without GL.
 
+Compiled lifecycle phases use the `JudasJS` prefix, including `JudasJS update`
+and `JudasJS fixedUpdate`. Older recordings use `JavaScript` for those same
+phases. Phase totals include callback dispatch and synchronous engine calls.
+
 ## Automatic hitch recording
 
 To save the first slow frame and its neighbours without having to stop

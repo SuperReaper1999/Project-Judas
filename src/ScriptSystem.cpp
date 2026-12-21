@@ -261,7 +261,7 @@ void ScriptSystem::SetBudget(unsigned n) {
 }
 const std::vector<ScriptDiagnostic> &ScriptSystem::Diagnostics() const { return m->diagnostics; }
 void ScriptSystem::Stop() {
-    JUDAS_PROFILE_SCOPE("JavaScript destroy");
+    JUDAS_PROFILE_SCOPE("JudasJS destroy");
     if (m->debug && m->debug->inside)
         throw std::logic_error("Stop requires a callback boundary");
     m->ctx->debugger = nullptr;
@@ -465,7 +465,7 @@ void ScriptSystem::Start(const InputSystem* input) {
     }
 }
 void ScriptSystem::Frame(const InputSystem *input, float dt) {
-    JUDAS_PROFILE_SCOPE("JavaScript update");
+    JUDAS_PROFILE_SCOPE("JudasJS update");
     m->CheckThread();
     m->input = input;
     m->delta = dt;
@@ -473,7 +473,7 @@ void ScriptSystem::Frame(const InputSystem *input, float dt) {
     m->VisitFrameSlots("update", [&](Impl::Instance &i) { m->Callback(i, "update"); }, true);
 }
 void ScriptSystem::Fixed(const InputSystem *input, float dt) {
-    JUDAS_PROFILE_SCOPE("JavaScript fixedUpdate");
+    JUDAS_PROFILE_SCOPE("JudasJS fixedUpdate");
     m->CheckThread();
     m->input = input;
     m->delta = dt;
@@ -593,7 +593,7 @@ bool ScriptSystem::Restore(const std::vector<ScriptStateRecord> &records, std::s
 }
 
 void ScriptSystem::UIFrame(const InputSystem *input, float dt) {
-    JUDAS_PROFILE_SCOPE("JavaScript UI update");
+    JUDAS_PROFILE_SCOPE("JudasJS UI update");
     m->CheckThread();
     m->input = input;
     m->delta = dt;
@@ -605,7 +605,7 @@ void ScriptSystem::UIFrame(const InputSystem *input, float dt) {
     m->inUI = false;
 }
 void ScriptSystem::UIEvents(const InputSystem *input, float dt) {
-    JUDAS_PROFILE_SCOPE("JavaScript UI events");
+    JUDAS_PROFILE_SCOPE("JudasJS UI events");
     m->CheckThread();
     m->input = input;
     m->delta = dt;
@@ -843,7 +843,7 @@ void ScriptSystem::SetView(const glm::mat4 &view) {
 }
 
 void ScriptSystem::Presentation(const InputSystem *input, float dt, float alpha) {
-    JUDAS_PROFILE_SCOPE("JavaScript presentation");
+    JUDAS_PROFILE_SCOPE("JudasJS presentation");
     m->CheckThread();
     m->input = input;
     m->delta = dt;
