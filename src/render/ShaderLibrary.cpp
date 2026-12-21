@@ -59,6 +59,12 @@ uniform bool uWaterSurfaceMesh;
 uniform vec4 uBasicWaterWave; // amplitude, wavelength, speed, time
 uniform vec2 uBasicWaterSize;
 out vec4 vTint;
+#ifdef JUDAS_INSTANCE_FACTORS
+layout(location=14) in vec4 aBaseFactor;
+layout(location=15) in vec2 aSurface;
+flat out vec4 vBaseFactor;
+flat out vec2 vSurface;
+#endif
 
 out vec3 vWorldNormal;
 out vec4 vWorldTangent;
@@ -73,6 +79,10 @@ out vec2 vUV1;
 void main() {
     mat4 model=uInstanced?aInstanceModel:uModel;
     mat3 normalMatrix=uInstanced?transpose(inverse(mat3(model))):uNormalMatrix;
+#ifdef JUDAS_INSTANCE_FACTORS
+    vBaseFactor=aBaseFactor;
+    vSurface=aSurface;
+#endif
     vTint=uInstanced?aInstanceTint:uColor;
     // uNormalMatrix = transpose(inverse(mat3(model))), computed on the CPU
     // once per draw call (see DrawMesh) — the standard correction so
@@ -121,6 +131,11 @@ out vec4 FragColor;
 
 uniform sampler2D uTexture;
 in vec4 vTint;
+#ifdef JUDAS_INSTANCE_FACTORS
+uniform bool uInstanceFactors;
+flat in vec4 vBaseFactor;
+flat in vec2 vSurface;
+#endif
 uniform bool uBasicWater;
 uniform vec3 uBasicWaterUp;
 uniform int uWaterVolumeCount;
@@ -466,6 +481,15 @@ vec3 pbrLight(vec3 base,float metal,float rough,vec3 n,vec3 v,vec2 uv){
 uniform bool uOpaqueDepthOnly;
 #endif
 void main() {
+    vec4 baseFactor=uBaseFactor;
+    float metallicFactor=uMetallic,roughnessFactor=uRoughness;
+#ifdef JUDAS_INSTANCE_FACTORS
+    if(uInstanceFactors){
+        baseFactor=vBaseFactor;
+        metallicFactor=vSurface.x;
+        roughnessFactor=vSurface.y;
+    }
+#endif
 #if __VERSION__ >= 400 && !defined(GL_ES)
     if(uOpaqueDepthOnly){FragColor=vec4(0);return;}
 #endif
@@ -498,9 +522,9 @@ void main() {
        !uHairShading && !uHasMR && !uHasEmissive && !uWeatherEnabled &&
        !uBasicWater && uWaterVolumeCount==0){
         vec3 texel=texture(uTexture,materialUV).rgb;
-        vec3 albedo=(uBaseLinear?texel:decodeSRGB(texel))*uBaseFactor.rgb*vTint.rgb;
+        vec3 albedo=(uBaseLinear?texel:decodeSRGB(texel))*baseFactor.rgb*vTint.rgb;
         vec3 view=normalize(uCameraPosition-vWorldPos);
-        vec3 lit=pbrLight(albedo,uMetallic,clamp(uRoughness,0.05,1.0),normal,view,materialUV);
+        vec3 lit=pbrLight(albedo,metallicFactor,clamp(roughnessFactor,0.05,1.0),normal,view,materialUV);
         FragColor=vec4(clamp(lit+uEmission*uEmissionIntensity,vec3(0.0),vec3(60000.0)),1.0);
         return;
     }
@@ -557,7 +581,7 @@ void main() {
     }
 
     vec4 texColor = uTerrain ? vec4(1.0) : texture(uTexture,materialUV);
-    vec4 base=vec4((uMaterialModel==0||uBaseLinear)?texColor.rgb:decodeSRGB(texColor.rgb),texColor.a)*uBaseFactor*vTint;
+    vec4 base=vec4((uMaterialModel==0||uBaseLinear)?texColor.rgb:decodeSRGB(texColor.rgb),texColor.a)*baseFactor*vTint;
 #ifndef JUDAS_SOLID_MESH
     if(uAlphaMode==1&&base.a<uAlphaCutoff)discard;
 #endif
@@ -575,7 +599,7 @@ void main() {
         base.rgb*=1.0+smoothstep(0.0,.19,vUV.y)*(grain*.24*visible+tufts*.095);
     }
     if(uMaterialModel==0){FragColor=vec4(lighting*base.rgb,base.a);if(uModern)FragColor.rgb=decodeSRGB(FragColor.rgb);}
-    else {vec3 emission=uEmission*(uHasEmissive?(uEmissiveLinear?texture(uEmissive,mapUV(4)).rgb:decodeSRGB(texture(uEmissive,mapUV(4)).rgb)):vec3(1.0))*uEmissionIntensity;float metal=uMetallic,rough=uRoughness;if(uTerrain)rough*=dot(terrainLayerWeights,uTerrainRoughness);if(uHasMR&&!uTerrain){vec4 mr=texture(uMR,mapUV(1));rough*=mr.g;metal*=mr.b;}vec3 v=normalize(uCameraPosition-vWorldPos);FragColor=vec4((uMaterialModel==2?base.rgb:pbrLight(base.rgb,metal,clamp(rough,0.05,1.0),normal,v,materialUV))+emission,uAlphaMode==0?1.0:base.a);}
+    else {vec3 emission=uEmission*(uHasEmissive?(uEmissiveLinear?texture(uEmissive,mapUV(4)).rgb:decodeSRGB(texture(uEmissive,mapUV(4)).rgb)):vec3(1.0))*uEmissionIntensity;float metal=metallicFactor,rough=roughnessFactor;if(uTerrain)rough*=dot(terrainLayerWeights,uTerrainRoughness);if(uHasMR&&!uTerrain){vec4 mr=texture(uMR,mapUV(1));rough*=mr.g;metal*=mr.b;}vec3 v=normalize(uCameraPosition-vWorldPos);FragColor=vec4((uMaterialModel==2?base.rgb:pbrLight(base.rgb,metal,clamp(rough,0.05,1.0),normal,v,materialUV))+emission,uAlphaMode==0?1.0:base.a);}
 
     if(uBasicWater){
         vec3 n=normalize(gl_FrontFacing?normal:-normal);

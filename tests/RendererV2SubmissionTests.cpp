@@ -470,6 +470,40 @@ void CheckCoplanarMaterials(Renderer &r, const std::filesystem::path &out) {
               "dense coplanar batches preserve the first surface in either order");
     }
     }
+    MaterialDefinition finish;
+    finish.baseColor = {1, .05f, .1f, 1};
+    const auto warm = r.CreateMaterial(finish);
+    finish.baseColor = {.1f, .05f, 1, 1};
+    finish.metallic = .45f;
+    finish.roughness = .25f;
+    const auto cool = r.CreateMaterial(finish);
+    const auto surfaces = [&](bool split) {
+        Begin(r);
+        r.SetLighting({0, 0, 1}, {.4f, .4f, .4f}, {.3f, .3f, .3f});
+        r.BeginMeshBatch();
+        for (auto handle : {warm, cool}) {
+            MaterialBinding binding{handle, {}};
+            if (split) binding.overrides.normalStrength = 1.f;
+            r.SetMaterialBindings({binding});
+            for (float y : {-.45f, .45f})
+                r.DrawMesh(mesh, {handle.id == warm.id ? -.5f : .5f, y, 0},
+                           {1, 0, 0, 0}, {.4f, .4f, 1}, {}, {1, 1, 1}, 1);
+        }
+        r.EndMeshBatch();
+        r.EndFrame();
+        return Capture(r);
+    };
+    const auto separate = surfaces(true);
+    Check(r.Stats().instancedDraws == 2, "material overrides keep separate PBR draws");
+    const auto shared = surfaces(false);
+    const auto *policy = std::getenv("JUDAS_SOLID_MESH");
+    const bool merge = r.Capabilities().modernTier && !JudasVulkan::Active() &&
+                       (!policy || std::string(policy) != "0");
+    Check(shared == separate && r.Stats().instancedDraws == (merge ? 1u : 2u),
+          "per-instance PBR factors preserve the separate draw image");
+    Check(surfaces(true) == separate, "surface factors do not leak into subsequent draws");
+    r.DestroyMaterial(warm);
+    r.DestroyMaterial(cool);
     r.DestroyMaterial(twoSidedVariant);
     r.DestroyMaterial(blue);
     r.SetMaterialBindings({});

@@ -213,6 +213,8 @@ bool Renderer::CompileShader(GLenum type, const char* source, GLuint& result, bo
         if(source==kFragmentShaderSource&&m_capabilities.modernTier&&m_capabilities.textureViews&&m_capabilities.limits.fragmentTextureUnits>16)
             transformed.insert(transformed.find('\n')+1,"#define JUDAS_CUBE_ARRAY 1\n");
 #endif
+        if(m_capabilities.modernTier && !JudasVulkan::Active() && (solid || source==kVertexShaderSource))
+            transformed.insert(transformed.find('\n')+1,"#define JUDAS_INSTANCE_FACTORS 1\n");
         if(solid)transformed.insert(transformed.find('\n')+1,"#define JUDAS_SOLID_MESH 1\n");
         if(source==kFragmentShaderSource&&SupportsIndependentShadowResolution())
             transformed.insert(transformed.find('\n')+1,"#define JUDAS_SPLIT_SHADOWS 1\n");
@@ -307,7 +309,8 @@ bool Renderer::Init() {
         const auto loc = [&](const char* name){ return glGetUniformLocation(ColourProgram(solid), name); };
         m_render->meshLocations[solid] = {
             loc("uModel"), loc("uNormalMatrix"), loc("uColor"), loc("uInstanced"),
-            loc("uSkinned"), loc("uStructuralSkin"), loc("uStructuralSections[0]")
+            loc("uSkinned"), loc("uStructuralSkin"), loc("uStructuralSections[0]"),
+            solid && !JudasVulkan::Active() ? loc("uInstanceFactors") : -1
         };
     }
 

@@ -55,7 +55,7 @@ struct RendererInfrastructure {
     // repeat six name lookups for every depth and colour draw.
     struct MeshLocations {
         GLint model=-1, normal=-1, colour=-1, instanced=-1, skinned=-1;
-        GLint structuralSkin=-1, structuralSections=-1;
+        GLint structuralSkin=-1, structuralSections=-1, instanceFactors=-1;
     };
     std::array<MeshLocations,2> meshLocations;
     GLuint uiMapSampler = 0;
@@ -63,6 +63,8 @@ struct RendererInfrastructure {
     bool coalesceOpaqueShadow=true;
     SubmissionQueue submission;
     std::vector<MeshInstance> depthInstances;
+    struct SurfaceInstance { MeshInstance instance; glm::vec4 base; glm::vec2 surface; };
+    std::vector<SurfaceInstance> surfaceInstances;
     StreamArena instanceArena;
     GeometryPages geometry;
     std::vector<std::byte> distantUpload;

@@ -114,6 +114,25 @@ JudasRender::DistantRun PackDistantRun(const JudasRender::OpaqueBatch* batches, 
 }
 } // namespace
 
+// Only base colour, metallic and roughness may vary within a surface draw.
+template<class Material>
+static bool SameSurfaceMaps(const Material& a,const Material& b){
+    const auto& x=a.definition;
+    const auto& y=b.definition;
+    if(x.doubleSided!=y.doubleSided || x.flipV!=y.flipV || x.uvScale!=y.uvScale ||
+       x.uvOffset!=y.uvOffset || x.emissive!=y.emissive || x.emissiveIntensity!=y.emissiveIntensity ||
+       x.normalStrength!=y.normalStrength || x.occlusionStrength!=y.occlusionStrength)return false;
+    for(unsigned k=0;k<5;++k){
+        const auto& m=x.maps[k];
+        const auto& n=y.maps[k];
+        if(a.textures[k].id!=b.textures[k].id || a.textures[k].generation!=b.textures[k].generation ||
+           m.uvSet!=n.uvSet || m.scale!=n.scale || m.offset!=n.offset || m.rotation!=n.rotation ||
+           m.sampler.wrapS!=n.sampler.wrapS || m.sampler.wrapT!=n.sampler.wrapT ||
+           m.sampler.minFilter!=n.sampler.minFilter || m.sampler.magFilter!=n.sampler.magFilter)return false;
+    }
+    return true;
+}
+
 void Renderer::EndMeshBatch(){
  if(!m_collectingBatch)return;
  m_collectingBatch=false;
@@ -210,7 +229,7 @@ void Renderer::EndMeshBatch(){
   }
   const void* source=batch.instances.data();
   std::size_t instanceCount=batch.instances.size();
-  if((depthOnly||m_shadowPassActive) && m_capabilities.modernTier && !JudasVulkan::Active() && !m_render->orderedInstances &&
+  if(batch.instances.size()>1 && (depthOnly||m_shadowPassActive) && m_capabilities.modernTier && !JudasVulkan::Active() && !m_render->orderedInstances &&
      !m_terrainGrid && !m_terrainMaterial && mesh->primitives.empty() && mesh->lods.empty() &&
      i+1<batches.size()){
       const int cull=depthClass(batch);
@@ -226,6 +245,52 @@ void Renderer::EndMeshBatch(){
               source=joined.data();
               instanceCount=joined.size();
               bytes=instanceCount*sizeof(Instance);
+              ++i;
+          }
+      }
+  }
+  // Only widen the upload once a second compatible batch is found.
+  // Preserve queue order and leave the ordinary instance ABI untouched.
+  using SurfaceInstance=JudasRender::RendererInfrastructure::SurfaceInstance;
+  GLint factors=-1;
+  if(batch.instances.size()>1 && candidate && !depthOnly && m_solidProgram && !JudasVulkan::Active() && !m_flushingBlends &&
+     mesh->primitives.empty() && mesh->lods.empty() && !batch.texture.IsValid() && i+1<batches.size()){
+      const auto surface=[&](const JudasRender::OpaqueBatch& b)->const GpuMaterial*{
+          if(depthClass(b)<0 || b.texture.IsValid())return nullptr;
+          const auto& bind=b.bindings.front();
+          const auto& o=bind.overrides;
+          if(bind.failed || bind.hairShading || o.alpha || o.alphaCutoff || o.doubleSided ||
+             o.baseColor || o.metallic || o.roughness || o.emissive || o.emissiveIntensity ||
+             o.normalStrength || o.occlusionStrength || o.uvScale || o.uvOffset ||
+             std::any_of(bind.textureOverrides.begin(),bind.textureOverrides.end(),[](bool v){return v;}))return nullptr;
+          const auto& gpu=m_materials[bind.handle.id];
+          const auto& m=gpu.definition;
+          if(m.model!=MaterialModel::PBR || m.baseColor.a!=1.f || m.relief!=MaterialDefinition::Relief::Off ||
+             !std::all_of(b.instances.begin(),b.instances.end(),[](const auto& v){return v.tint.a==1.f;}))return nullptr;
+          return &gpu;
+      };
+      auto& packed=m_render->surfaceInstances;
+      const auto append=[&](const auto& items,const auto& m){
+          for(const auto& v:items)packed.push_back({v,m.baseColor,{m.metallic,m.roughness}});
+      };
+      if(const auto* first=surface(batch)){
+          while(i+1<batches.size()){
+              const auto& next=batches[i+1];
+              if(next.mesh.id!=batch.mesh.id || next.mesh.generation!=batch.mesh.generation ||
+                 next.reversed!=batch.reversed ||
+                 instanceCount+next.instances.size()>JudasRender::StreamArena::PageBytes/sizeof(SurfaceInstance))break;
+              const auto* other=surface(next);
+              if(!other || !SameSurfaceMaps(*first,*other))break;
+              if(factors<0){
+                  factors=m_render->meshLocations[true].instanceFactors;
+                  if(factors<0)break;
+                  packed.clear();
+                  append(batch.instances,first->definition);
+              }
+              append(next.instances,other->definition);
+              source=packed.data();
+              instanceCount=packed.size();
+              bytes=instanceCount*sizeof(SurfaceInstance);
               ++i;
           }
       }
@@ -268,13 +333,31 @@ void Renderer::EndMeshBatch(){
 #endif
   m_stats.instanceBytes=std::max(m_stats.instanceBytes,bytes);
   m_stats.uploadedBytes+=bytes;++m_stats.uploadCalls;
-  for(unsigned c=0;c<4;++c){glEnableVertexAttribArray(9+c);glVertexAttribPointer(9+c,4,GL_FLOAT,GL_FALSE,sizeof(Instance),reinterpret_cast<void*>(slice.offset+sizeof(glm::vec4)*c));glVertexAttribDivisor(9+c,1);}
-  glEnableVertexAttribArray(13);glVertexAttribPointer(13,4,GL_FLOAT,GL_FALSE,sizeof(Instance),reinterpret_cast<void*>(slice.offset+offsetof(Instance,tint)));glVertexAttribDivisor(13,1);
+  const auto stride=factors>=0?sizeof(SurfaceInstance):sizeof(Instance);
+  if(factors>=0){
+      glUseProgram(m_solidProgram);
+      glUniform1i(factors,1);
+      glEnableVertexAttribArray(14);
+      glVertexAttribPointer(14,4,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(slice.offset+offsetof(SurfaceInstance,base)));
+      glVertexAttribDivisor(14,1);
+      glEnableVertexAttribArray(15);
+      glVertexAttribPointer(15,2,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(slice.offset+offsetof(SurfaceInstance,surface)));
+      glVertexAttribDivisor(15,1);
+  }
+  for(unsigned c=0;c<4;++c){glEnableVertexAttribArray(9+c);glVertexAttribPointer(9+c,4,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(slice.offset+sizeof(glm::vec4)*c));glVertexAttribDivisor(9+c,1);}
+  glEnableVertexAttribArray(13);glVertexAttribPointer(13,4,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(slice.offset+offsetof(Instance,tint)));glVertexAttribDivisor(13,1);
   m_submittingBatch=true;m_activeInstances=run.commands?run.commands:unsigned(instanceCount);m_activeBatchReversed=batch.reversed;m_activeBatchLod=batch.lod;m_activeReliefLevel=batch.reliefLevel;
   m_activeBatchSolid=m_solidProgram && !depthOnly && !m_shadowPassActive &&
       std::all_of(batch.instances.begin(),batch.instances.end(),[](const auto& item){return item.tint.a==1.f;});
   const auto before=m_stats.drawCalls;
   DrawMeshBound(batch.mesh,{0,0,0},{1,0,0,0},{1,1,1},batch.texture,{1,1,1},batch.shadowAlpha,nullptr,nullptr,batch.bindings);
+  if(factors>=0){
+      glUseProgram(m_solidProgram);
+      glUniform1i(factors,0);
+      glBindVertexArray(mesh->vao);
+      glDisableVertexAttribArray(14);
+      glDisableVertexAttribArray(15);
+  }
   run={};
   if(depthOnly&&batch.instances.size()==1)m_stats.singleDepthDraws+=m_stats.drawCalls-before;
   m_submittingBatch=false;glBindVertexArray(mesh->vao);for(unsigned c=9;c<=13;++c){glDisableVertexAttribArray(c);glVertexAttribDivisor(c,0);}

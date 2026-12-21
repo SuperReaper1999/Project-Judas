@@ -89,8 +89,17 @@ The mesh must have no primitive ranges or LOD chain. The batches need the
 same winding and effective culling, one valid material binding each and
 no displacement. Masked surfaces, ordered draws and singletons stay separate.
 The renderer copies transforms and tints in submission order into reusable
-scratch space, limiting each combined upload to one stream page. Colour
-keeps the original material batches. Vulkan retains its normal submission path.
+scratch space, limiting each combined upload to one stream page. Vulkan retains its normal submission path.
+
+For colour, the modern OpenGL solid shader can combine adjacent repeated
+PBR batches that differ only in base colour, roughness and metallic factors.
+It reads those factors from two extra instance attributes on combined draws.
+The original tint and transforms are unchanged. The renderer compares the
+resolved texture handles, sampling and UV settings, sidedness, emission and
+normal and occlusion strengths. It leaves overrides, hair, relief, fades,
+generated textures, meshes with primitive ranges or LOD chains and ordered
+draws separate. Disabling the solid shader also disables this optimisation.
+The wider stream uses the same per-upload page limit as depth grouping.
 
 * Small, rigid indexed meshes share an append-only GPU buffer and VAO at upload.
   A mesh needs one complete triangle range, no embedded materials, skin or LOD
