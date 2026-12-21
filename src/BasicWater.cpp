@@ -134,6 +134,7 @@ std::vector<glm::vec2> BasicWaterOpticalPaths(const std::vector<BasicWaterInstan
         const float distance=glm::length(end-start);if (!(distance>0)) continue;
         const auto direction=(end-start)/distance;
         float first=distance,last=0;
+        bool polygon=false;
         for (const auto& w:waters) if (w.settings.enabled) {
             const auto inv=glm::inverse(w.rotation);const auto p=inv*(start-w.position),d=inv*direction;
             const auto h=w.settings.halfExtents;const glm::vec3 lo(-h.x,-h.y,-h.z),hi(h.x,0,h.z);
@@ -151,7 +152,16 @@ std::vector<glm::vec2> BasicWaterOpticalPaths(const std::vector<BasicWaterInstan
                 else if(slope>0)enter=std::max(enter,-side/slope);
                 else exit=std::min(exit,-side/slope);
             }
-            if (exit>enter && enter<first) {first=enter;last=exit;}
+            if(exit>enter){
+                const bool patch=!w.settings.footprint.empty();
+                const float tolerance=1e-5f*distance;
+                if(polygon && patch && (std::abs(enter-last)<tolerance || std::abs(exit-first)<tolerance)){
+                    first=std::min(first,enter);
+                    last=std::max(last,exit);
+                }else if(enter<first){
+                    first=enter;last=exit;polygon=patch;
+                }
+            }
         }
         if(last>first)result[size_t(y)*columns+x]={first,last};
     }

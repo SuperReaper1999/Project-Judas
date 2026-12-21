@@ -593,6 +593,7 @@ void main() {
         vec3 origin=nearPoint.xyz/nearPoint.w;
         vec3 segment=vWorldPos-origin;
         float first=1.0,last=0.0;
+        bool polygon=false;
         for(int i=0;i<uWaterVolumeCount;++i){
             ivec2 texel=ivec2(4*(i%64),i/64);
             vec4 x=texelFetch(uWaterVolumes,texel,0);
@@ -627,11 +628,19 @@ void main() {
                     if(k+1>=int(plane.w) || leave<=enter)break;
                 }
             }
-            // Preserve the nearest-volume rule for overlapping water. A
-            // surface seen from air ends the segment at its actual entry.
-            if(leave>enter && enter<first){
-                first=enter;
-                last=leave;
+            // Adjacent brush strips share a submerged boundary. Integrate
+            // across it from either viewing direction, retaining the nearest
+            // interval for separate volumes and overlapping legacy boxes.
+            if(leave>enter){
+                if(polygon && info.w>0.0 &&
+                   (abs(enter-last)<1e-5 || abs(leave-first)<1e-5)){
+                    first=min(enter,first);
+                    last=max(leave,last);
+                }else if(enter<first){
+                    first=enter;
+                    last=leave;
+                    polygon=info.w>0.0;
+                }
             }
         }
         if(last>first){

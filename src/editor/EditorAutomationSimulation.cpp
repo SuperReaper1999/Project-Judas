@@ -297,6 +297,47 @@ void EditorAutomation::RunPlayCycle() {
     if (autotestFrame < 12 || app.m_playSession.Preparing())
         return;
     const std::string prefix = std::string(autotest) + "." + std::to_string(playCycle);
+    if (!playFrame && (fs::exists(prefix+".coast-new") || fs::exists(prefix+".coast-edit") ||
+                       fs::exists(prefix+".coast-check"))) {
+        EditorRequests requests;
+        auto ctx=app.Context(requests);
+        auto& doc=ctx.document;
+        std::string error;
+        LakeBrush::Draft coast;
+        bool creating=fs::exists(prefix+".coast-new");
+        bool checking=fs::exists(prefix+".coast-check");
+        bool ok=true;
+        if(creating){
+            coast.shape=LakeBrush::Draft::Coastline;
+            coast.terrain=50;
+            coast.points={{-28,10},{-10,8},{-3,14},{6,14},{15,10},{28,15}};
+            coast.depth=4;coast.bank=5;coast.level=.25f;
+        }else{
+            doc.Select(50);
+            ok=LakeBrush::Load(coast,ctx,error) && coast.shape==LakeBrush::Draft::Coastline &&
+                coast.edge==0 && coast.reaches.size()==5 && coast.depth==(checking?2.5f:4.f);
+            if(!checking){
+                for(auto& p:coast.points)p.y-=6;
+                coast.depth=2.5f;coast.level=0;
+            }
+        }
+        auto previous=coast.revision;
+        if(ok && !checking)ok=LakeBrush::Apply(coast,ctx,error);
+        if(ok && !checking && !creating){
+            doc.Undo();
+            doc.Select(50);
+            LakeBrush::Draft old,restored;
+            ok=LakeBrush::Load(old,ctx,error) && old.revision==previous && old.depth==4;
+            doc.Redo();
+            doc.Select(coast.reaches.back());
+            ok=ok && LakeBrush::Load(restored,ctx,error) && restored.points==coast.points &&
+                restored.revision==coast.revision && restored.reaches==coast.reaches;
+        }
+        if(ok && !checking)ok=SaveSceneToFile(doc.GetScene(),prefix+".saved.judas",error);
+        std::fprintf(stderr,"[coast] %s %s\n",ok?"PASS":"FAIL",error.c_str());
+        navigationCheck(ok,"Coast and beach revision");
+        if(!ok || !checking){app.m_quit=true;return;}
+    }
     if (!playFrame && (fs::exists(prefix+".river-new") || fs::exists(prefix+".river-edit") ||
                        fs::exists(prefix+".river-check"))) {
         EditorRequests requests;
@@ -316,12 +357,12 @@ void EditorAutomation::RunPlayCycle() {
             ok=RoadSpline::Apply(road,ctx,error,true) &&
                 SaveSceneToFile(doc.GetScene(),prefix+".bridge.judas",error);
             river.terrain=50;
-            river.river=true;
+            river.shape=LakeBrush::Draft::River;
             river.points={{-4,24},{2,12},{2,-12},{8,-24}};
             river.width=12;river.bank=3;river.depth=3;river.current=1;
         }else{
             doc.Select(50);
-            ok=LakeBrush::Load(river,ctx,error) && river.river && river.reaches.size()==9 &&
+            ok=LakeBrush::Load(river,ctx,error) && river.shape==LakeBrush::Draft::River && river.reaches.size()==9 &&
                 river.current==(checking?3.2f:1.f);
             road.object=999;
             river.current=3.2f;

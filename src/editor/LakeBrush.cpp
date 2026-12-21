@@ -1,4 +1,4 @@
-#include "RiverBrush.h"
+#include "CoastBrush.h"
 #include "TerrainRevision.h"
 #include "TerrainV2Editor.h"
 #include "EditorDocument.h"
@@ -131,11 +131,16 @@ bool Load(Draft& d,EditorContext& c,std::string& error){
         std::string type;
         if(in>>type){
             unsigned count;
-            if(type!="river1" || !(in>>next.width>>next.current>>count) || count<2 || count>9)continue;
-            next.river=true;
+            if(type=="river1"){
+                if(!(in>>next.width>>next.current>>count) || count<2 || count>9)continue;
+                next.shape=Draft::River;
+            }else if(type=="coast1"){
+                if(!(in>>next.edge>>count) || next.edge<0 || next.edge>3 || count<2 || count>16)continue;
+                next.shape=Draft::Coastline;
+            }else continue;
             next.points.resize(count);
             for(auto& p:next.points)in>>p.x>>p.y;
-            next.reaches.resize(3*(count-1));
+            next.reaches.resize((next.shape==Draft::River?3:1)*(count-1));
             for(auto& id:next.reaches)in>>id;
             if(!in || next.reaches.front()!=next.water)continue;
         }
@@ -144,7 +149,7 @@ bool Load(Draft& d,EditorContext& c,std::string& error){
         next.scene=c.document.Path();
         next.level=w->transform.position.y;
         next.depth=w->basicWater->halfExtents.y;
-        if(!next.river)for(auto p:w->basicWater->footprint)
+        if(next.shape==Draft::Lake)for(auto p:w->basicWater->footprint)
             next.points.push_back(p+glm::vec2(w->transform.position.x,w->transform.position.z));
         d=std::move(next);
         return true;
@@ -156,6 +161,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
     auto& doc=c.document;
     if(!c.project.IsLoaded() || doc.EditInProgress() || (d.water && d.scene!=doc.Path()))
         return Fail(error,"Open the project and finish the active edit first.");
+    if(d.mode!=Draft::Mode::Basic)return Fail(error,"Unsupported water mode.");
     if(!c.project.Settings().basicWater)return Fail(error,"Enable Basic Water in Project Settings first.");
     try{
         TerrainV2::Source source;
@@ -168,11 +174,13 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         glm::vec3 center;
         std::vector<Reach> reaches;
         auto position=scene.Find(d.terrain)->transform.position;
-        if(d.river){
-            if(!Ribbon(d,lake,reaches,error) || !Channel(d,position,source,reaches,error) ||
-               !TerrainV2::Validate(source,error))return false;
+        if(d.shape!=Draft::Lake){
+            if(d.shape==Draft::Coastline){
+                if(!Coast(d,position,source,lake,reaches,error))return false;
+            }else if(!Ribbon(d,lake,reaches,error) || !Channel(d,position,source,reaches,error))return false;
+            if(!TerrainV2::Validate(source,error))return false;
             if(d.water){
-                if(d.reaches.size()!=reaches.size())return Fail(error,"Keep the original number of river controls.");
+                if(d.reaches.size()!=reaches.size())return Fail(error,"Keep the original number of controls.");
                 std::ifstream saved(Folder(c)/(d.revision+".lake"));
                 std::string line;
                 std::getline(saved,line);
@@ -182,11 +190,11 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
                 for(auto id:d.reaches){
                     auto* o=scene.Find(id);
                     if(!o || !o->basicWater || o->parent || o->prefabRoot || o->transform.rotation!=glm::quat(1,0,0,0))
-                        return Fail(error,"River section missing or transformed.");
+                        return Fail(error,"Water section missing or transformed.");
                     state<<SectionState(*o);
                 }
                 if(SceneFingerprintSha256(state.str())!=expected)
-                    return Fail(error,"Generated river changed outside the brush.");
+                    return Fail(error,"Generated water changed outside the brush.");
             }
         }else{
             if(!Shape(d,position,center,lake,source,error))return false;
@@ -210,8 +218,9 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         std::vector<unsigned long long> ids;
         std::ostringstream state;
         for(size_t i=0;i<reaches.size();++i){
-            auto& w=d.water?*scene.Find(d.river?d.reaches[i]:d.water):
-                scene.CreateObject(d.river?"Basic Water river "+std::to_string(i+1):"Basic Water lake");
+            auto& w=d.water?*scene.Find(d.shape!=Draft::Lake?d.reaches[i]:d.water):
+                scene.CreateObject(d.shape==Draft::Lake?"Basic Water lake":
+                    (d.shape==Draft::River?"Basic Water river ":"Basic Water coast ")+std::to_string(i+1));
             w.basicWater=std::move(reaches[i].water);
             w.transform.position=reaches[i].center;
             ids.push_back(w.id);
@@ -220,8 +229,9 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         auto id=ids.front();
         std::ostringstream recipe;
         recipe<<id<<' '<<hash<<' '<<pages.Index().fingerprint<<' '<<std::setprecision(9)<<d.bank;
-        if(d.river){
-            recipe<<" river1 "<<d.width<<' '<<d.current<<' '<<d.points.size();
+        if(d.shape!=Draft::Lake){
+            if(d.shape==Draft::Coastline)recipe<<" coast1 "<<d.edge<<' '<<d.points.size();
+            else recipe<<" river1 "<<d.width<<' '<<d.current<<' '<<d.points.size();
             for(auto p:d.points)recipe<<' '<<p.x<<' '<<p.y;
             for(auto section:ids)recipe<<' '<<section;
             recipe<<'\n'<<SceneFingerprintSha256(state.str());
@@ -233,7 +243,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         }
         doc.CommitEdit();
         if(!doc.ValidationError().empty()){error=doc.ValidationError();return false;}
-        if(d.river)d.reaches=std::move(ids);
+        if(d.shape!=Draft::Lake)d.reaches=std::move(ids);
         d.water=id;d.original=hash;d.revision=products.terrain;d.scene=doc.Path();
         doc.Select(id);
         return true;
@@ -258,11 +268,12 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
     ImGui::SetNextWindowSize({350,0},ImGuiCond_FirstUseEver);
     bool visible=ImGui::Begin("Water Brush",&open,ImGuiWindowFlags_AlwaysAutoResize);
     if(visible){
-        ImGui::TextUnformatted(d.river?"Basic Water / River":"Basic Water / Lake");
+        ImGui::Text("Mode: Basic Water  /  %s",d.shape==Draft::Lake?"Lake":d.shape==Draft::River?"River":"Coast");
         if(ImGui::Button("New lake"))reset();
         ImGui::SameLine();
-        if(ImGui::Button("New river")){reset();d.river=true;}
+        if(ImGui::Button("New river")){reset();d.shape=Draft::River;}
         ImGui::SameLine();
+        if(ImGui::Button("New coast")){reset();d.shape=Draft::Coastline;}
         if(ImGui::Button("Edit selected")){
             std::string why;
             if(!Load(d,c,why))d.message=why;
@@ -278,7 +289,11 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
             ImGui::EndCombo();
         }
         ImGui::EndDisabled();
-        if(d.river){
+        if(d.shape==Draft::Coastline){
+            ImGui::Combo("Sea edge",&d.edge,"-Z\0+Z\0-X\0+X\0");
+            ImGui::Text("Open shore   %u / 16",unsigned(d.points.size()));
+            ImGui::TextUnformatted(d.edge<2?"Draw across X. Ends snap to sides.":"Draw across Z. Ends snap to sides.");
+        }else if(d.shape==Draft::River){
             ImGui::Text("Click upstream to downstream   %u / 9",unsigned(d.points.size()));
             ImGui::DragFloat("Width (m)",&d.width,.1f,1,200,"%.2f",ImGuiSliderFlags_AlwaysClamp);
             ImGui::DragFloat("Current (m/s)",&d.current,.05f,0,20,"%.2f",ImGuiSliderFlags_AlwaysClamp);
@@ -302,11 +317,11 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         }
         if(d.selected>=0){
             ImGui::DragFloat2("Point X/Z",&d.points[d.selected].x,.025f);
-            if(!(d.river && d.water) && ImGui::Button("Remove point")){
+            if(!(d.shape!=Draft::Lake && d.water) && ImGui::Button("Remove point")){
                 d.points.erase(d.points.begin()+d.selected);d.selected=-1;
             }
         }
-        if(ImGui::Button(d.river?"Apply river and bed":"Apply lake and bed")){
+        if(ImGui::Button(d.shape==Draft::Lake?"Apply lake and bed":d.shape==Draft::River?"Apply river and bed":"Apply coast and bed")){
             std::string why;
             if(terrain && !terrain->Guard(c.panels))d.message="Save or discard pending terrain edits first.";
             else d.message=Apply(d,c,why)?"Water and bed updated. Save the scene.":why;
@@ -327,7 +342,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
                 if(glm::distance(point(d.points[i]),p)<std::max(.18f,glm::distance(eye,p)*.016f)){
                     d.selected=int(i);break;
                 }
-            if(d.selected<0 && d.points.size()<(d.river?9:16) && !(d.river && d.water)){
+            if(d.selected<0 && d.points.size()<(d.shape==Draft::River?9:16) && !(d.shape!=Draft::Lake && d.water)){
                 d.selected=int(d.points.size());d.points.emplace_back(p.x,p.z);
             }
             d.dragging=true;
@@ -336,11 +351,31 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
     }
     for(size_t i=0;i<d.points.size();++i){
         auto a=point(d.points[i]),b=point(d.points[(i+1)%d.points.size()]);
-        if(!d.river)lines.Line(a,b,{.15f,.8f,1});
+        if(d.shape==Draft::Lake)lines.Line(a,b,{.15f,.8f,1});
         lines.Sphere(a,std::max(.12f,glm::distance(eye,a)*.009f),
                      int(i)==d.selected?glm::vec3(1,.7f,.2f):glm::vec3(.15f,.8f,1),12);
     }
-    if(d.river){
+    if(d.shape==Draft::Coastline && d.points.size()>1){
+        auto* tile=c.document.GetScene().Find(d.terrain);
+        if(tile && tile->render){
+            auto sea=SeaDirection(d.edge);
+            glm::vec2 along(sea.y,-sea.x);
+            auto h=tile->render->halfExtents;
+            auto pos=tile->transform.position;
+            float extent=std::abs(glm::dot(along,glm::vec2(h.x,h.z)));
+            auto path=d.points;
+            if(glm::dot(path.back()-path.front(),along)<0)std::reverse(path.begin(),path.end());
+            float center=glm::dot(along,glm::vec2(pos.x,pos.z));
+            path.front()+=along*(center-extent-glm::dot(path.front(),along));
+            path.back()+=along*(center+extent-glm::dot(path.back(),along));
+            for(size_t i=1;i<path.size();++i){
+                lines.Line(point(path[i-1]),point(path[i]),{.15f,.8f,1});
+                auto mid=(path[i-1]+path[i])*.5f;
+                lines.Line(point(mid),point(mid+sea*d.bank),{.5f,.9f,1});
+            }
+        }
+    }
+    if(d.shape==Draft::River){
         auto path=Curve(d);
         for(size_t i=1;i<path.size();++i)lines.Line(point(path[i-1]),point(path[i]),{.15f,.8f,1});
         std::vector<Reach> preview;

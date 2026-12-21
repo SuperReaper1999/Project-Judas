@@ -98,3 +98,42 @@ can invalidate the brush recipe.
 Run the editor and relocated-player crossing regression with
 `JUDAS_TEST_RIVER=1 python3 tests/test_lake_editor.py BUILD_DIR NEW_SCRATCH_DIR`
 through the workspace storage wrapper. Omit the variable for the lake.
+
+### Basic coastline
+
+In **Create → Water Brush**, choose **New coast** and the sea-facing
+tile edge. For −Z or +Z draw across X. For −X or +X draw across Z.
+Place 2–16 points in either order, at least one cell apart along that
+axis. The end points extend to the two side boundaries. The short
+blue lines point offshore. Water fills to the selected tile edge.
+The outline can bend into bays but cannot double back.
+
+Set **Waterline Y** and **Depth** in metres. Bank width is the distance
+along the sea axis to full depth. Leave that much room offshore and
+two cells inland for the dry transition back to the original terrain.
+Choose **Apply coast and bed**, then save. Select any coastal section
+or its landscape and use **Edit selected** after reopening. Move the
+line or change the waterline, depth, width or sea side with the same
+point count. Undo/redo includes both the beach and the water sections.
+
+This mode supports one Basic body on one planar tile. The water ends
+at the boundary. There is no infinite ocean, surf simulation or
+multi-tile stitching. Beach collision is sampled at terrain resolution.
+Use the same regression command as for the river with
+`JUDAS_TEST_COAST=1` instead of `JUDAS_TEST_RIVER=1`.
+
+#### Advanced integration still required
+
+Keep shape, control points, level, bed, original terrain reference and
+revision history on the same Water Brush body. Existing recipes imply
+Basic. Persist a mode and stable owner independently from the generated
+section IDs before allowing conversion. Add an Advanced output path
+that replaces Basic sections in the same scene transaction and restores
+them on undo. Use one stationary fluidVolume per connected domain,
+with terrain solids and a shore-constrained initial fill. Check the
+262144 active-cell budget, overlaps and Advanced Fluid Dynamics setting
+before applying. Do not leave duplicate Basic swimming or rendering
+active. Grid Water currently has closed lateral walls and a height-only
+initial fill. Define the seaward boundary and exclude disconnected
+inland depressions before offering an open coast. Exercise both conversion
+directions, save/load and the common RuntimeWorld::SampleWater query.

@@ -7,7 +7,9 @@ class TerrainV2Editor;
 struct EditorContext;
 namespace LakeBrush {
 struct Draft {
-    bool river=false;
+    enum Shape { Lake, River, Coastline } shape=Lake;
+    enum class Mode { Basic } mode=Mode::Basic;
+    int edge=0;
     float width=12,current=2;
     std::vector<unsigned long long> reaches;
     std::vector<glm::vec2> points;

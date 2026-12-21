@@ -10,7 +10,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def prepare(run, river=False):
+def prepare(run, river=False, coast=False):
     game = run / "game"
     shutil.copytree(ROOT / "projects/basic_water_lab", game)
     tile = ROOT / "projects/vehicle_v2_workshop"
@@ -63,6 +63,14 @@ def prepare(run, river=False):
     text = text.replace("presentationUpdate(){this.camera", """presentationUpdate(){
   if(this.tick>465){world.setView({position:{x:2,y:28,z:0},rotation:{x:-.70710678,y:0,z:0,w:.70710678}},65);return;}
   this.camera""")
+    if coast:
+        text = text.replace("x:-13,y:-1,z:0", "x:-13,y:-1,z:7")
+        text = text.replace("Walk down the steps or jump into the pool.", "Walk into the sea.")
+        text = text.replace("x:2,y:28,z:0","x:0,y:53,z:0")
+        text = text.replace('const below=', """const edge=world.fluidSample({x:2,y:-1,z:-31},up,.01,.02,right);
+   const outside=world.fluidSample({x:2,y:-1,z:-33},up,.01,.02,right);
+   console.log("COAST "+JSON.stringify([edge.immersion,outside.immersion]));
+   const below=""")
     player.write_text(text)
     return game / "basic_water_lab.judasproj", scene
 
@@ -81,7 +89,7 @@ def samples(log):
     return drive
 
 
-def check_bed(run):
+def check_bed(run, coast=False):
     folder = run / "game/Authoring"
     base, = (folder / "Lakes").glob("*.base")
     original = json.loads(base.read_text())["heights"]
@@ -93,6 +101,14 @@ def check_bed(run):
 
     old, new = heights("new"), heights("edit")
     assert len(old)==len(new)==len(original)==65*65
+    if coast:
+        assert abs(old[38*65+34]+.3+3.75)<.001
+        assert abs(new[40*65+34]+.3)<.001
+        assert abs(new[34]+.3+2.5)<.001
+        assert all(abs(h+.3+2.5)<.001 for h in new[:65])
+        assert new[43*65:]==original[43*65:]
+        assert sum(a!=b for a,b in zip(old[43*65:],original[43*65:]))>100
+        return
     assert abs(old[32*65+18]+.3+3.75)<.001
     assert abs(new[32*65+34]+.3+2.5)<.001
     assert abs(new[40*65+34]+.3)<.001
@@ -129,9 +145,11 @@ def check_span(run):
 def main(build, run):
     run.mkdir()
     river = bool(os.environ.get("JUDAS_TEST_RIVER"))
-    kind = "river" if river else "lake"
+    coast = bool(os.environ.get("JUDAS_TEST_COAST"))
+    assert not (river and coast)
+    kind = "river" if river else "coast" if coast else "lake"
     observations = drift if river else samples
-    project, scene = prepare(run, river)
+    project, scene = prepare(run, river, coast)
     env = dict(os.environ, SDL_AUDIODRIVER="dummy", JUDAS_ENGINE_ROOT=str(ROOT),
                XDG_DATA_HOME=str(run / "data"), XDG_CONFIG_HOME=str(run / "config"),
                XDG_CACHE_HOME=str(run / "cache"), XDG_STATE_HOME=str(run / "state"))
@@ -154,11 +172,15 @@ def main(build, run):
         assert f"[{kind}] PASS" in log,log[-500:]
         shutil.copyfile(run / (action+".0.saved.judas"),scene)
         print(action,"saved")
-    (check_span if river else check_bed)(run)
+    if river:
+        check_span(run)
+    else:
+        check_bed(run, coast)
     for suffix in ["0.play","0.drive",f"0.{kind}-check","0.resident","0.capture","1.quit"]:
         (run / ("play."+suffix)).touch()
     play=editor("play")
     assert "finished 0" in play and "diagnostics=0" in play
+    if coast: assert "COAST [1,0]" in play
     expected=observations(play)
     print(expected)
     launch("export",[build/"judas_export","--native",project,run/"cooked"])
@@ -172,6 +194,7 @@ def main(build, run):
                          "EXPECT_VIEWPORT 1280 720 30\n"+
                          "".join(f"SCREENSHOT {i} {run}/{name}-{i}.png\n" for i in [24,88,156,220,240]))
         log=launch(name,[moved/"judas"],JUDAS_TEST_SCRIPT=str(route),JUDAS_WINDOW_SIZE="1280x720",JUDAS_GRAPHICS=api)
+        if coast: assert "COAST [1,0]" in log
         actual=observations(log)
         assert all(abs(a-b)<.0001 for p,q in zip(actual,expected) for a,b in zip(p,q))
         print(name,actual[-1])
