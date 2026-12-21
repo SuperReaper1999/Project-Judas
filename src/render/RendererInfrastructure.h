@@ -62,6 +62,7 @@ struct RendererInfrastructure {
     SubmissionTimings submissionTimings;
     bool coalesceOpaqueShadow=true;
     SubmissionQueue submission;
+    std::vector<MeshInstance> depthInstances;
     StreamArena instanceArena;
     GeometryPages geometry;
     std::vector<std::byte> distantUpload;

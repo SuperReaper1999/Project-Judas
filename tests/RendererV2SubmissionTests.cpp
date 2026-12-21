@@ -444,26 +444,33 @@ void CheckCoplanarMaterials(Renderer &r, const std::filesystem::path &out) {
           "alpha-masked surface below its cutoff leaves the coplanar opaque surface visible");
     opaque.baseColor = {0, 0, 1, 1};
     const auto blue = r.CreateMaterial(opaque);
-    for (bool redFirst : {true, false}) {
+    opaque.doubleSided = !opaque.doubleSided;
+    const auto twoSidedVariant = r.CreateMaterial(opaque);
+    for (auto second : {blue, twoSidedVariant}) {
+      for (bool redFirst : {true, false}) {
         Begin(r);
         r.SetSceneAppearance(true, 1, {}, 1, {1, 0, 0, 0}, false, {0, 0, 0});
         r.BeginMeshBatch();
-        for (auto material : {redFirst ? red : blue, redFirst ? blue : red}) {
+        for (auto material : {redFirst ? red : second, redFirst ? second : red}) {
             r.SetMaterialBindings({{material, {}}});
             for (int i = 0; i < 128; ++i)
                 r.DrawMesh(mesh, {}, {1, 0, 0, 0}, {1, 1, 1}, {}, {1, 1, 1}, 1);
         }
         r.EndMeshBatch();
-        Check(r.Stats().instancedDraws == (r.Capabilities().modernTier ? 4 : 2) &&
+        const bool joined = second.id == blue.id && !JudasVulkan::Active();
+        const unsigned depth = r.Capabilities().modernTier ? (joined ? 1u : 2u) : 0u;
+        Check(r.Stats().instancedDraws == 2 + depth &&
                   r.Stats().singleDepthDraws == 0 &&
-                  r.Stats().depthDraws == (r.Capabilities().modernTier ? 2u : 0u) &&
+                  r.Stats().depthDraws == depth &&
                   r.Stats().depthTriangles == (r.Capabilities().modernTier ? 256u : 0u),
-              "dense opaque submission uses a prepass only on modern profiles");
+              "modern GL joins compatible depth batches only and retains both colour draws");
         r.EndFrame();
         const auto pixel = Pixel(Capture(r));
         Check(redFirst ? pixel.r > 150 && pixel.b < 2 : pixel.b > 150 && pixel.r < 2,
               "dense coplanar batches preserve the first surface in either order");
     }
+    }
+    r.DestroyMaterial(twoSidedVariant);
     r.DestroyMaterial(blue);
     r.SetMaterialBindings({});
     r.DestroyMesh(mesh);

@@ -173,6 +173,18 @@ void Renderer::EndMeshBatch(){
  m_render->instanceArena.SetWorkingSetHint(prepass?std::min<std::size_t>(
      JudasRender::StreamArena::PageBytes,workingSet*2):workingSet);
  if(!m_nativeMesh&&!m_instanceBuffer)glGenBuffers(1,&m_instanceBuffer);
+ // An opaque depth draw only consumes geometry and sidedness. Keep
+ // material boundaries for colour, masks, authored parts and relief.
+ const auto depthClass=[&](const JudasRender::OpaqueBatch& b)->int {
+     if(b.instances.size()<2 || b.bindings.size()!=1 || b.reliefLevel)return -1;
+     const auto& binding=b.bindings.front();
+     if(!ValidMaterial(binding.handle))return -1;
+     const auto& material=m_materials[binding.handle.id].definition;
+     if(binding.overrides.alpha.value_or(material.alpha)!=MaterialAlpha::Opaque ||
+        material.relief==MaterialDefinition::Relief::Displacement)return -1;
+     return material.model!=MaterialModel::Legacy &&
+            !binding.overrides.doubleSided.value_or(material.doubleSided);
+ };
  const auto submit=[&](bool depthOnly){
  const auto& batches=m_render->submission.Batches();
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
@@ -197,6 +209,27 @@ void Renderer::EndMeshBatch(){
       m_submittingBatch=false;continue;
   }
   const void* source=batch.instances.data();
+  std::size_t instanceCount=batch.instances.size();
+  if((depthOnly||m_shadowPassActive) && m_capabilities.modernTier && !JudasVulkan::Active() && !m_render->orderedInstances &&
+     !m_terrainGrid && !m_terrainMaterial && mesh->primitives.empty() && mesh->lods.empty() &&
+     i+1<batches.size()){
+      const int cull=depthClass(batch);
+      if(cull>=0){
+          auto& joined=m_render->depthInstances;
+          while(i+1<batches.size()){
+              const auto& next=batches[i+1];
+              if(next.mesh.id!=batch.mesh.id || next.mesh.generation!=batch.mesh.generation ||
+                 next.reversed!=batch.reversed || depthClass(next)!=cull ||
+                 instanceCount+next.instances.size()>JudasRender::StreamArena::PageBytes/sizeof(Instance))break;
+              if(source==batch.instances.data())joined.assign(batch.instances.begin(),batch.instances.end());
+              joined.insert(joined.end(),next.instances.begin(),next.instances.end());
+              source=joined.data();
+              instanceCount=joined.size();
+              bytes=instanceCount*sizeof(Instance);
+              ++i;
+          }
+      }
+  }
   auto& run=m_render->distantRun;
   if(group&&!depthOnly&&viewportPixels>0&&minDistance>0&&mesh->geometryPage&&
      !(m_activeTarget.IsValid()&&batch.texture.IsValid()&&batch.texture.id==RenderTargetTexture(m_activeTarget).id)){
@@ -237,7 +270,7 @@ void Renderer::EndMeshBatch(){
   m_stats.uploadedBytes+=bytes;++m_stats.uploadCalls;
   for(unsigned c=0;c<4;++c){glEnableVertexAttribArray(9+c);glVertexAttribPointer(9+c,4,GL_FLOAT,GL_FALSE,sizeof(Instance),reinterpret_cast<void*>(slice.offset+sizeof(glm::vec4)*c));glVertexAttribDivisor(9+c,1);}
   glEnableVertexAttribArray(13);glVertexAttribPointer(13,4,GL_FLOAT,GL_FALSE,sizeof(Instance),reinterpret_cast<void*>(slice.offset+offsetof(Instance,tint)));glVertexAttribDivisor(13,1);
-  m_submittingBatch=true;m_activeInstances=run.commands?run.commands:unsigned(batch.instances.size());m_activeBatchReversed=batch.reversed;m_activeBatchLod=batch.lod;m_activeReliefLevel=batch.reliefLevel;
+  m_submittingBatch=true;m_activeInstances=run.commands?run.commands:unsigned(instanceCount);m_activeBatchReversed=batch.reversed;m_activeBatchLod=batch.lod;m_activeReliefLevel=batch.reliefLevel;
   m_activeBatchSolid=m_solidProgram && !depthOnly && !m_shadowPassActive &&
       std::all_of(batch.instances.begin(),batch.instances.end(),[](const auto& item){return item.tint.a==1.f;});
   const auto before=m_stats.drawCalls;

@@ -83,6 +83,15 @@ detail separately. Each command uses the original indices, transform and tint
 in queue order. A repeated mesh retains its instanced batch. The depth prepass
 and shadow charts still choose and submit their own objects.
 
+Within each of those depth-only passes, modern OpenGL can combine adjacent
+instanced draws of the same rigid mesh across different opaque materials.
+The mesh must have no primitive ranges or LOD chain. The batches need the
+same winding and effective culling, one valid material binding each and
+no displacement. Masked surfaces, ordered draws and singletons stay separate.
+The renderer copies transforms and tints in submission order into reusable
+scratch space, limiting each combined upload to one stream page. Colour
+keeps the original material batches. Vulkan retains its normal submission path.
+
 * Small, rigid indexed meshes share an append-only GPU buffer and VAO at upload.
   A mesh needs one complete triangle range, no embedded materials, skin or LOD
   chain, at most 1,024 triangles and at most 64 KiB of vertices and indices.
