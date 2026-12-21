@@ -44,7 +44,16 @@ export default class {
   if(this.props.role==='host'){
    network.host({address:'127.0.0.1',port:this.props.port,controls:['thrust','activate']});
    this.entry=network.replicate(world.entity('2'),{owner:'host',state:{value:7}});
-   const neutral=network.replicate(world.entity('3'));this.state.defaultState=neutral.state===null;neutral.state=[1,true];this.state.arrayState=Array.isArray(neutral.state);neutral.forget();
+   const neutral=network.replicate(world.entity('3'));this.state.defaultState=neutral.state===null;neutral.state=[1,true];this.state.arrayState=Array.isArray(neutral.state);neutral.state={items:[{name:'jacket',qty:2}],tag:null};
+   const original=neutral.state;
+   original.items[0].name='changed';
+   original.items.push({});
+   const fresh=neutral.state;
+   this.state.detached=fresh.items.length===1&&fresh.items[0].name==='jacket'&&fresh.tag===null;
+   neutral.state={items:[{name:'tin'}]};
+   this.state.updated=neutral.state.items[0].name==='tin'&&fresh.items[0].name==='jacket';
+   neutral.forget();
+   try{neutral.state}catch(e){this.state.forgotten=!neutral.valid&&e instanceof ReferenceError}
    try{network.replicate(world.entity('4'),{owner:'host',state:{}})}catch(e){this.state.nestedRejected=e instanceof TypeError}
   }else network.join({address:'127.0.0.1',port:this.props.port,name:'Actual JS client'});
  }
@@ -53,7 +62,13 @@ export default class {
   if(network.status==='connected'){
    network.sendInput({thrust:input.axis('thrust'),activate:input.held('activate')?1:0});
    this.entry=network.entities.find(e=>e.entity?.id==='2')||this.entry;
-   if(this.entry){this.state.received=this.entry.state.value;this.state.owner=this.entry.owner;
+   if(this.entry){
+    const sample=this.entry.state;
+    if(sample.value===9){
+     sample.slots[0].name='mutated';
+     this.state.clientCopy=this.entry.state.slots[0].name==='coat';
+    }
+    this.state.received=this.entry.state.value;this.state.owner=this.entry.owner;
     if(!this.state.tested){this.state.tested=true;
      try{this.entry.state={value:99}}catch(e){this.state.stateDenied=e instanceof TypeError}
      try{this.entry.owner='host'}catch(e){this.state.ownerDenied=e instanceof TypeError}
@@ -68,7 +83,7 @@ export default class {
   const peer=network.peers.find(p=>p.id!=='host'&&p.connected);if(!peer)return;
   this.state.peer=peer.id;this.state.raw=network.input(peer.id).thrust||0;
   if(peer.player){peer.player.entity=world.entity('3');this.state.player=peer.player.valid;this.state.logical=peer.player.input.axis('thrust');if(peer.player.input.pressed('activate'))this.state.pulses=(this.state.pulses||0)+1;}
-  if(!this.state.transferred){this.entry.owner=peer.id;this.entry.state={value:9};this.state.transferred=true;}
+  if(!this.state.transferred){this.entry.owner=peer.id;this.entry.state={value:9,slots:[{name:"coat"}]};this.state.transferred=true;}
   if(this.state.raw>0)world.entity('2').applyForce({x:10*this.state.raw,y:0,z:0});
  }
 })JS";
@@ -83,6 +98,7 @@ int Bindings(const fs::path& root){
  Check(SaveSceneToFile(scene,(root/"Scenes/fixture.judas").string(),error),"fixture scene writes: "+error);
  Content content(root/"fixture.judasproj");Instance host(content,content.scene);host.Frame(100);Check(State(host.world).value("offline",false)&&State(host.world).value("nestedRejected",false),"actual public JS opts in and rejects unsupported replication");
  Check(State(host.world).value("defaultState",false)&&State(host.world).value("arrayState",false),"default null and nonobject plain JSON replication state match the public contract");
+ Check(State(host.world).value("detached",false)&&State(host.world).value("updated",false)&&State(host.world).value("forgotten",false),"nested copies, immediate replacement and forgotten handles");
  double now=100;for(unsigned i=0;i<600&&host.world.Network().Status()!="listening";++i){content.resources.Pump();host.Frame(now+=1./60);std::this_thread::sleep_for(std::chrono::milliseconds(1));}
  Check(host.world.Network().Status()=="listening","public host binding reaches real listener");
  Check(!host.world.Scripts()->Reload(true,error)&&error.find("network")!=std::string::npos,"active network rejects script-VM replacement before lifecycle mutation");
@@ -90,7 +106,7 @@ int Bindings(const fs::path& root){
  auto pump=[&](unsigned count){for(unsigned i=0;i<count;++i){now+=1./60;content.resources.Pump();client.Frame(now);host.Frame(now);std::this_thread::sleep_for(std::chrono::milliseconds(1));}};
  for(unsigned i=0;i<600&&client.world.Network().Status()!="connected";++i)pump(1);
  Check(client.world.Network().Status()=="connected","public join binding completes content-checked handshake");pump(20);
- auto state=State(client.world);Check(state.value("received",0)==9&&state.value("owner",std::string())==client.world.Network().PeerId(),"actual JS observes replicated JSON and controlled ownership");
+ auto state=State(client.world);Check(state.value("clientCopy",false),"client state reads return independent nested values");Check(state.value("received",0)==9&&state.value("owner",std::string())==client.world.Network().PeerId(),"actual JS observes replicated JSON and controlled ownership");
  Check(state.value("stateDenied",false)&&state.value("ownerDenied",false)&&state.value("channelDenied",false),"client cannot publish host state, ownership or undeclared channels");
  client.input.SetPhysical("key:D",.75f);client.input.SetPhysical("key:Space",1);pump(24);
  auto observed=State(host.world);Check(observed.value("player",false)&&std::abs(observed.value("raw",0.)-.75)<1e-6&&std::abs(observed.value("logical",0.)-.75)<1e-6,"custom project channel reaches raw network intent and existing PlayerInput equally");

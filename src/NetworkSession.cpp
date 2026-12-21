@@ -489,6 +489,7 @@ const std::string& NetworkSession::PeerId()const{return p->peerId;}
 void NetworkSession::SetLaunch(std::string mode,std::string address,unsigned port,bool dedicated){p->launch={std::move(mode),std::move(address),port,dedicated};}
 const NetworkSession::Launch& NetworkSession::LaunchOptions()const{return p->launch;}
 std::vector<NetworkSession::Peer> NetworkSession::Peers()const{std::vector<Peer> out;if(p->mode=="host")out.push_back({"host",p->options.name,true,0});for(auto& pair:p->peers)out.push_back(pair.second.peer);return out;}
+const std::map<std::string,NetworkSession::Entry>& NetworkSession::EntryIndex()const{return p->entries;}
 std::vector<NetworkSession::Entry> NetworkSession::Entries()const{std::vector<Entry> out;for(auto& pair:p->entries)out.push_back(pair.second);return out;}
 bool NetworkSession::Replicate(EntityId entity,const std::string& owner,const std::string& state,std::string& id,std::string& e){
  EntityPhysicalState initial;

@@ -11,16 +11,16 @@ export class NetworkEntity {
         return call("networkValid", this.id, this.generation);
     }
     get entity() {
-        return entity(call("networkEntry", this.id, this.generation).entity);
+        return entity(call("networkEntry", this.id, this.generation, "entity"));
     }
     get owner() {
-        return call("networkEntry", this.id, this.generation).owner;
+        return call("networkEntry", this.id, this.generation, "owner");
     }
     set owner(value) {
         call("networkOwner", this.id, this.generation, value);
     }
     get state() {
-        return call("networkEntry", this.id, this.generation).state;
+        return call("networkEntry", this.id, this.generation, "state");
     }
     set state(value) {
         call("networkState", this.id, this.generation, value);
@@ -71,7 +71,7 @@ export const network = {
     },
     get entities() {
         const generation = call("networkInfo").generation;
-        return call("networkEntities").map(e => new NetworkEntity(e.id, generation));
+        return call("networkEntities", true).map(id => new NetworkEntity(id, generation));
     }
 };
 )JS";

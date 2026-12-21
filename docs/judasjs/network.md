@@ -120,10 +120,16 @@ Server scripts must check ownership and interpret input deliberately.
   lifetime; if the underlying entity disappears before the entry is retired,
   accessing that stale entity's native properties throws rather than returning null.
 - `owner`: copied string; host-only assignment.
-- `state`: copied JSON; host-only assignment. Mutating a returned object does not
-  publish an update; assign a new value.
+- `state` returns a fresh copy of the current JSON value. Even nested arrays and
+  objects are independent across reads. Only a host assignment publishes a change.
 - `forget()`: host-only, returns true; stops replication without destroying the
   underlying entity. A subsequent snapshot removes it from the client entry list.
+
+Reading `network.entities` enumerates handles in network ID order. Reading an
+entity or owner does not decode its gameplay state. Judas reuses decoded state
+while the underlying JSON stays unchanged, then copies it for each script read.
+For several fields in one calculation, read `const state = entry.state` once.
+Read again after an assignment or a new snapshot to observe the new value.
 
 Other operations on a stale wrapper throw `ReferenceError`. Valid client wrappers
 remain read-only in authority terms: setters/forget throw `TypeError`. Ordinary

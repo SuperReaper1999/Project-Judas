@@ -20,6 +20,44 @@
 using namespace ScriptBindingValues;
 namespace ScriptBindings {
 namespace {
+// This tree comes exclusively from the plain JSON parser. Never expose its
+// mutable nodes, even to a second read in the same callback.
+JSValue CopyState(JSContext& context, const JSValue& source) {
+    if (!source.ptr) return source;
+    if (JS_IsArray(source)) {
+        JudasCompiled::List items;
+        items.reserve(source.ptr->items.size());
+        for (const auto& item : source.ptr->items) items.push_back(CopyState(context, item));
+        return context.array(std::move(items));
+    }
+    auto copy = context.make();
+    copy.ptr->properties.reserve(source.ptr->properties.size());
+    for (const auto& field : source.ptr->properties)
+        copy.ptr->properties.push_back({field.key, CopyState(context, field.value), {}, {}});
+    return copy;
+}
+
+struct NetworkObservations final : BindingModuleState {
+    struct State { std::string text; JSValue value; };
+    std::map<std::string, State> cache;
+
+    JSValue Read(JSContext& context, const NetworkSession::Entry& entry) {
+        // Keys include the session token. Bound retained values even across
+        // repeated interest changes, despawns and reconnects.
+        if (cache.size() >= 64 && !cache.count(entry.id)) cache.clear();
+        auto& state = cache[entry.id];
+        if (state.text != entry.state) {
+            // Keep the original JSON key order and number normalization of
+            // the binding, paying the conversion only when the state changes.
+            auto text = nlohmann::json::parse(entry.state).dump();
+            auto value = ParseBindingJson(&context, text.data(), text.size(), "network state");
+            if (JS_IsException(value)) return value;
+            state = {entry.state, std::move(value)};
+        }
+        return CopyState(context, state.value);
+    }
+};
+
 JSValue HandleNetwork(BindingContext &context, const std::string &op, int argc,
                       JSValueConst *argv) {
     auto *s = &context;
@@ -136,8 +174,14 @@ JSValue HandleNetwork(BindingContext &context, const std::string &op, int argc,
             return json(values);
         }
         if (op == "networkEntities") {
+            if (JS_IsBool(arg(1)) && JS_ToBool(c, arg(1))) {
+                JudasCompiled::List ids;
+                ids.reserve(net.EntryIndex().size());
+                for (const auto& pair : net.EntryIndex()) ids.emplace_back(pair.first);
+                return c->array(std::move(ids));
+            }
             nlohmann::json values = nlohmann::json::array();
-            for (auto &e : net.Entries())
+            for (const auto& [id, e] : net.EntryIndex())
                 values.push_back({{"id", e.id},
                                   {"entity", std::to_string(e.entity)},
                                   {"owner", e.owner},
@@ -207,21 +251,23 @@ JSValue HandleNetwork(BindingContext &context, const std::string &op, int argc,
         double generation = 0;
         JS_ToFloat64(c, &generation, arg(2));
         const auto key = String(c, arg(1));
-        std::optional<NetworkSession::Entry> found;
-        if (generation == double(net.Generation()))
-            for (auto &e : net.Entries())
-                if (e.id == key) {
-                    found = e;
-                    break;
-                }
+        const auto field = op == "networkEntry" && argc > 3 ? String(c, arg(3)) : std::string{};
+        const auto& entries = net.EntryIndex();
+        auto it = generation == double(net.Generation()) ? entries.find(key) : entries.end();
         if (op == "networkValid")
-            return JS_NewBool(c, found.has_value());
-        if (!found)
+            return JS_NewBool(c, it != entries.end());
+        if (it == entries.end())
             return JS_ThrowReferenceError(c, "stale network entity");
-        if (op == "networkEntry")
-            return json({{"entity", std::to_string(found->entity)},
-                         {"owner", found->owner},
-                         {"state", nlohmann::json::parse(found->state)}});
+        if (op == "networkEntry") {
+            const auto& entry = it->second;
+            if (field == "entity") return JSValue(std::to_string(entry.entity));
+            if (field == "owner") return JSValue(entry.owner);
+            if (field == "state")
+                return s->states.GetOrCreate<NetworkObservations>("Network").Read(*c, entry);
+            // Older compiled libraries ask for the complete record.
+            return json({{"entity", std::to_string(entry.entity)}, {"owner", entry.owner},
+                         {"state", nlohmann::json::parse(entry.state)}});
+        }
         if (op == "networkForget") {
             if (!net.Forget(key, error))
                 return JS_ThrowTypeError(c, "%s", error.c_str());

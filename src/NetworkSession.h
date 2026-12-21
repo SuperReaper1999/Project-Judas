@@ -39,6 +39,8 @@ public:
  const Launch& LaunchOptions()const;
  std::vector<Peer> Peers()const;
  std::vector<Entry> Entries()const;
+ // Owner-thread view, borrowed only until the next session mutation.
+ const std::map<std::string,Entry>& EntryIndex()const;
  bool Replicate(EntityId,const std::string& owner,const std::string& state,std::string& id,std::string& error);
  bool Forget(const std::string& id,std::string& error);
  bool SetOwner(const std::string& id,const std::string& peer,std::string& error);
