@@ -17,7 +17,10 @@ world rather than creating a second network physics engine.
   host identity, pose and public state. Clients resolve local assets and allocate
   local handles. Missing runtime entries retire their physics and presentation
   together. A later snapshot can recreate a still-live entry without a spawn log.
-  Checkpoint restore does not reconstruct runtime prefab provenance or session IDs.
+  A living runtime rig receives the host's final joint transforms. A separate
+  passive ragdoll pose takes over on death. Both count against the 64 KiB frame
+  limit. A joining observer waits for the matching skeleton before applying the
+  complete snapshot.
 - Client presentation interpolates received motion. It does not claim predicted
   local physics, rollback, deterministic lockstep or lag-compensated shooting.
 - A connection peer, a session peer, a `LocalPlayer` and a controlled entity are
@@ -180,6 +183,17 @@ when restarting. Incompatible destinations are protected. A damaged current
 generation can recover from a valid previous generation, logged as
 `recovered=1`. A failed restore exits before accepting connections. Desktop
 Play, clients and listen servers retain the offline save/load guard.
+
+Single-object runtime spawns carry an optional `spawn-origins` world-save
+participant. Restore validates each surviving root against a locally available
+single-object prefab and keeps the saved mutable definition, physical state and
+animation playback. Existing saves without this record still load. An older
+flattened runtime object has no reliable prefab ID for republication.
+Destroyed roots contribute no record. Do not spawn a second copy in restore.
+
+Run the separate-process regression with
+`python3 tests/test_dedicated_runtime_rig.py --server BUILD/judas_server --observer BUILD/judas_network_session_tests`.
+It uses a disposable project and isolated save directory.
 
 Persist gameplay identifiers and authoritative values in script `this.state`.
 Keep session handles, peer IDs, reconnect tokens and input sequences out of

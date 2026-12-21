@@ -1,3 +1,4 @@
+#include "Prefab.h"
 #include "NetworkSession.h"
 #include "PlanetTiles.h"
 #include "WorldPersistence.h"
@@ -347,6 +348,17 @@ bool WorldPersistence::CaptureDedicated(RuntimeWorld& world,std::map<std::string
 }
 bool WorldPersistence::CapturePrepared(RuntimeWorld& w,std::map<std::string,SaveChunk>& chunks,std::string& error){if(w.Scripts()&&w.Scripts()->HasReloaded()){error="script session was reloaded; Stop and Play before saving a compatible baseline";return false;}JUDAS_PROFILE_SCOPE("Save capture");if(!Prepare(w,error))return false;try{chunks.clear();
  const auto retiredCameras=RetiredCameraReferences(w,[&](auto id){return IncludesEntity(w,id);});
+ // Store provenance separately from flattened, mutable world definitions.
+ // No connection, session entry or observer state belongs in a checkpoint.
+ std::map<EntityId,AssetId> origins;
+ for(const auto& [id,asset]:w.m_spawnedPrefabs)
+  if(IncludesEntity(w,id))origins.emplace(id,asset);
+ if(!origins.empty()){
+  SaveArchive a;
+  count(a,origins.size());
+  for(auto& entry:origins){auto id=entry.first;a(id,entry.second);}
+  chunks["spawn-origins"]={1,std::move(a.bytes)};
+ }
  if(!retiredCameras.empty()) {
   SaveArchive a;auto n=count(a,retiredCameras.size());(void)n;
   for(auto id:retiredCameras){auto value=id;a(value);}
@@ -433,6 +445,24 @@ bool WorldPersistence::Prepare(RuntimeWorld& w,std::string& error){
  }
  for(auto id:w.m_animationOwners){auto* v=w.RuntimeAnimation(id);if(!v||!v->asset){auto* d=w.RuntimeDefinition(id);auto* resources=w.Resources();if(d&&d->render&&resources&&resources->StateOf(d->render->meshAsset)==ResourceState::Failed){error="required skeleton "+std::to_string(id)+": "+resources->ErrorOf(d->render->meshAsset);return false;}error="loading";return false;}}return true;}
 bool WorldPersistence::Restore(RuntimeWorld& w,const std::map<std::string,SaveChunk>& chunks,std::string& error){if(w.NetworkIfLoaded()&&w.NetworkIfLoaded()->Active()){error="Close the network session before loading";return false;}JUDAS_PROFILE_SCOPE("Save restoration");try{
+ if(auto it=chunks.find("spawn-origins");it!=chunks.end()){
+  SaveArchive a(it->second.data);
+  a.Require(it->second.version==1,"unsupported spawn provenance version");
+  auto n=count(a,0);
+  std::set<AssetId> checked;
+  for(uint32_t i=0;i<n;++i){
+   EntityId id=0;AssetId asset;a(id,asset);
+   const auto* d=w.RuntimeDefinition(id);
+   a.Require(id>=kRuntimeEntityIdBase&&d&&!d->parent&&w.m_spawnedPrefabs.emplace(id,asset).second,
+             "invalid or duplicate spawned root");
+   if(checked.insert(asset).second){
+    Scene source;std::string issue;
+    a.Require(w.Resources()&&w.Resources()->Assets()&&LoadPrefab(*w.Resources()->Assets(),asset,source,issue)&&
+              source.Objects().size()==1,"missing or incompatible saved spawn prefab");
+   }
+  }
+  a.Finish();
+ }
  if(auto it=chunks.find("retired-render-cameras");it!=chunks.end()) {
   SaveArchive a(it->second.data);a.Require(it->second.version==1,"newer retired-camera state");
   uint32_t n=0;a(n);a.Require(n>0&&n<=8192,"retired camera identity limit");

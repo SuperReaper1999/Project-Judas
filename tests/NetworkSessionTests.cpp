@@ -1,3 +1,5 @@
+#include "scripting/compiled/ModuleHost.h"
+#include <iostream>
 #include "AssetDatabase.h"
 #include "InputSystem.h"
 #include "JobSystem.h"
@@ -612,7 +614,88 @@ void RuntimeSpawnSession(const fs::path& root) {
           host.world.RuntimeDefinition(rootId),"close and forget release replicas without killing host object");
 }
 
+// Independent receiving process for test_dedicated_runtime_rig.py. Host-only
+// gameplay stays gated by the dedicated launch flag in the shared script.
+int RigObserver(const fs::path& file,unsigned port,const fs::path& signal,bool empty) {
+    Project project;
+    Scene scene;
+    std::string error;
+    Check(project.Load(file.string(),error)&&LoadSceneFromFile(project.StartupScenePath(),scene,error),"observer project");
+    AssetDatabase assets;
+    assets.Scan(project.RootDir(),project.AssetsDir());
+    JobSystem jobs(2);
+    ResourceManager resources(nullptr,&assets,&jobs);
+    JudasCompiled::ModuleHost::Lease modules;
+    if(!JudasCompiled::ModuleHost::Acquire(assets,modules,error))throw std::runtime_error(error);
+    RuntimeWorld world;
+    world.SetSceneControl(std::make_shared<SceneSession>(project,project.StartupScenePath()));
+    world.ConfigureProject(project.Settings());
+    InputSystem input;
+    const bool built=world.Build(scene,&resources,error,&project.Settings().classification,&project.Settings().navigation);
+    Check(built&&
+          input.SetMap(project.Settings().input,error),"observer world "+error);
+    auto& net=world.Network();
+    NetworkSession::Options options;
+    options.address="127.0.0.1";
+    options.port=port;
+    options.controls={"interact"};
+    Check(net.Join(options,error),"observer joins");
+    std::string identity;
+    EntityId handle=0;
+    std::string firstPose;
+    bool ready=false,requested=false;
+    const auto start=std::chrono::steady_clock::now();
+    for(;;){
+        double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+        if(now>60||net.Status()=="error"||net.Status()=="disconnected")
+            throw std::runtime_error("rig observer "+net.Status()+" "+net.Error());
+        resources.Pump();
+        world.PumpNetwork(now);
+        input.BeginFixedStep();
+        StepAuthoritativeWorld(world,input,1.f/60);
+        const auto entries=net.Entries();
+        size_t count=0;
+        for(const auto& d:world.ScriptObjects())if(d.id>=kRuntimeEntityIdBase&&d.animation)++count;
+        if(entries.empty()){
+            if(count)throw std::runtime_error("orphan rig");
+            if((empty&&net.Stats().snapshots>=6)||handle){
+                if(handle&&world.RuntimeDefinition(handle))throw std::runtime_error("stale actor");
+                Check(net.Stats().rejected==0,"clean empty session");
+                net.Close();
+                return 0;
+            }
+        }else{
+            const auto& e=entries.front();
+            if(empty||entries.size()!=1||count!=1||(handle&&(identity!=e.id||handle!=e.entity)))
+                throw std::runtime_error("unexpected or duplicate rig");
+            identity=e.id;
+            handle=e.entity;
+            auto* a=world.RuntimeAnimation(handle);
+            EntityPhysicalState state;
+            if(!a||!a->asset||!a->external.count("networkAnimation")||world.RagdollActive(handle)||
+               !world.RenderVisible(handle)||!world.GetEntityState(handle,state)||
+               glm::distance(state.position,glm::vec3(7,3,2))>.001f)
+                throw std::runtime_error("missing living pose or incorrect transform");
+            const auto& pose=a->external.at("networkAnimation").pose.local;
+            std::string sample;
+            for(const auto& joint:pose)
+                sample.append(reinterpret_cast<const char*>(&joint.rotation),sizeof(joint.rotation));
+            if(firstPose.empty())firstPose=sample;
+            if(!ready&&sample!=firstPose){
+                std::cout<<"OBSERVED "<<identity<<" "<<e.state<<std::endl;
+                ready=true;
+            }
+            if(ready&&!requested&&fs::exists(signal)){
+                Check(net.SendInput({{"interact",1}},error),"request despawn");
+                requested=true;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(8));
+    }
+}
+
 int main(int argc, char** argv) {
+    if(argc==6&&std::string(argv[1])=="--rig-observer")return RigObserver(argv[2],std::stoul(argv[3]),argv[4],std::string(argv[5])=="empty");
     try {
         if (argc == 4 && std::string(argv[1]) == "--process-host")
             return ProcessHost(fs::absolute(argv[2]), std::stod(argv[3]));

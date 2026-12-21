@@ -1080,6 +1080,12 @@ bool RuntimeWorld::DestroyEntity(EntityId id, std::string* outError) {
     m_powertrains.erase(id);m_powertrainOwners.erase(id);RefreshPowertrainParticipants();
     RemoveDeformable(id);m_deformableOwners.erase(id);
     LeaveRagdoll(id,0,error);m_physicalAnimations.erase(id);m_balances.erase(id);
+    // Checkpoint preparation waits for every registered skeleton. A retired
+    // owner must disappear from both playback and the readiness inventory.
+    m_animationOwners.erase(id);
+    m_animationInstances.erase(id);
+    m_ragdollAutostarted.erase(id);
+    m_ragdollReturns.erase(id);
     EntityRecord* e = FindEntity(id);
     if (e->lifecycle == EntityLifecycle::Destroyed) return true;
     const bool extra=e->slot==std::numeric_limits<std::size_t>::max();

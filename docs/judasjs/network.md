@@ -82,9 +82,12 @@ const record = network.replicate(actor, {owner:"host",state:{kind:"infected"}});
 // record.forget() instead ends replication while keeping the host object.
 ```
 
-Use a simple visible body or CharacterMotor. Keep its scale fixed. Observers
-instantiate the local prefab without its scripts. Runtime hierarchies, animated
-rigs, joint assemblies, navigation systems and arbitrary constructed entities are
+Use a simple visible body, CharacterMotor or skeletal mesh. Keep its scale fixed. Observers
+instantiate the local prefab without its scripts. A living skeletal root receives the host pose, including for late joins.
+A passive ragdoll mapping follows the existing authored rig restrictions.
+Store the actor ID and game data in script state, then call `network.replicate`
+on the restored entity in `restore()`. Never save a network wrapper.
+Runtime hierarchies, joint assemblies, navigation systems and arbitrary constructed entities are
 outside this path. Authored passive ragdolls retain their separate support.
 
 Each entry synchronizes authoritative root pose, linear/angular velocity and a

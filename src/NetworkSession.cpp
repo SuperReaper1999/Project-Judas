@@ -24,7 +24,7 @@ const char* RepresentationIssue(const SceneObject* d, bool spawned=false) {
         !d->body && !d->characterMotor;
     const std::pair<bool, const char*> restrictions[] = {
         {d->id >= kRuntimeEntityIdBase && !spawned, "runtime-spawned identity has no replication contract"},
-        {spawned && (rig || d->landscape || d->basicWater || d->hairGroom || d->weather ||
+        {spawned && (d->landscape || d->basicWater || d->hairGroom || d->weather ||
             d->weatherResponse || d->navigationSurface || d->navigationAgent || d->navigationObstacle ||
             d->navigationLink || d->navigationModifier || d->ui || d->renderCamera || d->audioEmitter ||
             d->particleEmitter || d->audioListener || d->audioZone || d->gravity || d->light ||
@@ -34,7 +34,7 @@ const char* RepresentationIssue(const SceneObject* d, bool spawned=false) {
         {bool(d->powertrain), "powertrain state is not replicated"},
         {bool(d->ragdoll) && !rig, "ragdoll articulation is not replicated"},
         {bool(d->deformable), "deformable state is not replicated"},
-        {bool(d->animation) && !rig, "animation state is not replicated"},
+        {bool(d->animation) && !rig && !(spawned && d->animation->enabled && d->render && !d->render->meshAsset.empty()), "animation state is not replicated"},
         {bool(d->joint), "joint state is not replicated"},
         {bool(d->socket), "socket attachment state is not replicated"},
         {bool(d->planet), "planet state is not replicated"},
@@ -47,6 +47,7 @@ const char* RepresentationIssue(const SceneObject* d, bool spawned=false) {
 // Full local pose, including unmapped joints, so a new observer needs no
 // playback history. Fixed-width big-endian hex float bits in the JSON frame.
 constexpr char ReplicaPose[] = "networkRagdoll";
+constexpr char LivePose[] = "networkAnimation";
 std::string PackPose(const SkeletalPose& pose) {
     std::string bytes;
     bytes.reserve(80 * pose.local.size());
@@ -110,7 +111,7 @@ struct NetworkSession::Impl {
  std::map<std::string,Remote> peers;std::map<uint32_t,std::string> sockets;std::map<uint32_t,double> pending;
  std::map<std::string,Entry> entries;std::map<std::string,float> outgoing;
  struct Sample{SceneTransform pose;glm::dvec3 absolute{0};double received=0;};
- struct Replica{EntityPhysicalState original;glm::dvec3 capturedOrigin{0};bool visible=true;std::deque<Sample> samples;bool initialized=false,relevant=false,articulated=false;};std::map<EntityId,Replica> replicas;
+ struct Replica{EntityPhysicalState original;glm::dvec3 capturedOrigin{0};bool visible=true;std::deque<Sample> samples;bool initialized=false,relevant=false,articulated=false,live=false;};std::map<EntityId,Replica> replicas;
  struct Spawn {EntityId local,remote; AssetId asset; glm::vec3 scale;};
  using Spawns=std::map<std::string,Spawn>;
  Spawns spawned;
@@ -128,7 +129,7 @@ struct NetworkSession::Impl {
   AssetId asset;
   glm::dvec3 scale;
   if(!Text(row,"prefab",asset,128)||!row.contains("scale")||!Vec(row["scale"],scale,1e6)||
-     row.contains("rig")||!world.Resources()||!world.Resources()->Assets())return false;
+     !world.Resources()||!world.Resources()->Assets())return false;
   Spawn spawn{0,e.entity,asset,glm::vec3(scale)};
   if(auto old=spawned.find(e.id);old!=spawned.end()){
    spawn.local=old->second.local;
@@ -202,7 +203,7 @@ struct NetworkSession::Impl {
   // Validate the entire publication before mutating any world state.
   std::map<std::string,Entry> next;std::map<EntityId,EntityPhysicalState> poses;size_t newReplicas=0;
   Spawns incoming;
-  std::set<EntityId> wireIds;
+  std::set<EntityId> wireIds,living;
   std::map<EntityId,SceneObject> pending;
   std::map<EntityId,PoseContribution> articulations;
   for(auto& row:j["entries"]){Entry e;std::string entity;glm::dvec3 position,velocity,angular;
@@ -220,14 +221,27 @@ struct NetworkSession::Impl {
    if((runtime||!replicas.count(e.entity))&&replicas.size()-spawned.size()+ ++newReplicas>64){Reject(1,"Session replica capacity reached");return;}
    if(next.count(e.id)||poses.count(e.entity)){Reject(1,"Duplicate replicated identity");return;}
    EntityPhysicalState pose;pose.position=glm::vec3(position-world.Settings().worldOrigin);pose.rotation=glm::normalize(q);pose.linearVelocity=glm::vec3(velocity);pose.angularVelocity=glm::vec3(angular);
-   if(row.contains("rig")){
-    auto* a=world.RuntimeAnimation(e.entity);
-    if(!world.RuntimeDefinition(e.entity)->ragdoll || !a){Reject(1,"Unexpected rig");return;}
-    if(!a->asset)return; // Wait for the next complete snapshot after asset publication.
-    if((a->external.size()>=16&&!a->external.count(ReplicaPose)) ||
-       !ReadPose(row["rig"],a->asset->skeleton,articulations[e.entity])){
+   if(row.contains("rig")||row.contains("animated")){
+    const bool live=row.contains("animated");
+    const auto* d=pending.count(e.entity)?&pending.at(e.entity):world.RuntimeDefinition(e.entity);
+    if(!d||!d->animation||!d->render||(live?(!runtime||row.contains("rig")):!d->ragdoll)){
+     Reject(1,"Unexpected rig");return;
+    }
+    // A first publication may precede the local object. Resolve the skeleton
+    // before committing any of the snapshot, then retry on the next full tick.
+    auto* resources=world.Resources();
+    const auto& mesh=d->render->meshAsset;
+    auto asset=resources->TryGetSkeletal(mesh);
+    if(!asset){
+     if(resources->RequestRig(mesh,JobPriority::High)==ResourceState::Failed)Reject(1,"Missing replica skeleton");
+     return;
+    }
+    const auto* a=pending.count(e.entity)?nullptr:world.RuntimeAnimation(e.entity);
+    if((a&&a->external.size()>=16&&!a->external.count(ReplicaPose)&&!a->external.count(LivePose))||
+       !ReadPose(row[live?"animated":"rig"],asset->skeleton,articulations[e.entity])){
      Reject(1,"Invalid replicated rig pose");return;
     }
+    if(live)living.insert(e.entity);
    }
    e.state=row["state"].dump();poses[e.entity]=pose;next[e.id]=std::move(e);
   }
@@ -253,20 +267,23 @@ struct NetworkSession::Impl {
     world.LeaveRagdoll(pair.first,0,issue);
    }
    auto rig=articulations.find(pair.first);
-   if(rig!=articulations.end()){
-    std::string issue;
-    if(!world.SetPoseContribution(pair.first,ReplicaPose,rig->second,issue)){Reject(1,issue);return;}
-    r.samples.clear(); // Present the root and joints from the same tick.
-    r.articulated=true;
-   }else if(r.articulated){
-    world.RemovePoseContribution(pair.first,ReplicaPose);
+   const bool live=living.count(pair.first);
+   if(r.articulated && (rig==articulations.end()||live!=r.live)){
+    world.RemovePoseContribution(pair.first,r.live?LivePose:ReplicaPose);
     r.articulated=false;
     r.samples.clear();
+   }
+   if(rig!=articulations.end()){
+    r.live=live;
+    std::string issue;
+    if(!world.SetPoseContribution(pair.first,live?LivePose:ReplicaPose,rig->second,issue)){Reject(1,issue);return;}
+    r.samples.clear(); // Present the root and joints from the same tick.
+    r.articulated=true;
    }
    Sample sample;sample.pose=world.RuntimeDefinition(pair.first)->transform;sample.absolute=world.Settings().worldOrigin+glm::dvec3(pair.second.position);sample.pose.position=pair.second.position;sample.pose.rotation=pair.second.rotation;sample.received=now;r.samples.push_back(sample);while(r.samples.size()>16)r.samples.pop_front();r.relevant=true;world.SetEntityState(pair.first,pair.second);world.SetRenderVisible(pair.first,true,r.visible);
   }
   for(auto& pair:replicas)if(!pair.second.relevant){
-   if(pair.second.articulated)world.RemovePoseContribution(pair.first,ReplicaPose);
+   if(pair.second.articulated)world.RemovePoseContribution(pair.first,pair.second.live?LivePose:ReplicaPose);
    pair.second.articulated=false;
    world.SetRenderVisible(pair.first,true,false);
   }
@@ -281,10 +298,14 @@ struct NetworkSession::Impl {
      list.back()["prefab"]=*asset;
      list.back()["scale"]=V(glm::dvec3(world.RuntimeDefinition(e.entity)->transform.scale));
     }
-    if(world.RuntimeDefinition(e.entity)->ragdoll && world.RagdollActive(e.entity)){
+    const auto* definition=world.RuntimeDefinition(e.entity);
+    const bool fallen=definition->ragdoll&&world.RagdollActive(e.entity);
+    if(fallen||(definition->animation&&world.SpawnedPrefab(e.entity))){
+     auto* animation=world.RuntimeAnimation(e.entity);
+     if(!animation||!animation->asset||animation->finalPose.local.empty()){list.erase(list.size()-1);continue;}
      auto [packed,first]=packedRigs.try_emplace(e.entity);
-     if(first)packed->second=PackPose(world.RuntimeAnimation(e.entity)->finalPose);
-     list.back()["rig"]=packed->second;
+     if(first)packed->second=PackPose(animation->finalPose);
+     list.back()[fallen?"rig":"animated"]=packed->second;
     }
    }
    const Json message={{"t","snapshot"},{"tick",tick},{"entries",list},{"peers",roster}};if(message.dump().size()>65536){error="Snapshot exceeds 64 KiB; reduce replicated state/entities";++rejected;continue;}Send(peer.socket,message,true);
@@ -299,7 +320,7 @@ void NetworkSession::Close(){
  p->ClearSpawned();
  if(p->identityJob.IsValid()){auto* r=p->world.Resources();if(r&&r->Jobs()){r->Jobs()->Cancel(p->identityJob);r->Jobs()->Forget(p->identityJob);}p->identityJob={};}p->identity.reset();
  p->transport.Stop();for(auto& pair:p->peers)p->RemovePlayer(pair.second);p->peers.clear();p->sockets.clear();p->pending.clear();
- for(auto& pair:p->replicas)if(p->world.RuntimeDefinition(pair.first)){if(pair.second.articulated)p->world.RemovePoseContribution(pair.first,ReplicaPose);auto original=pair.second.original;original.position=glm::vec3(pair.second.capturedOrigin+glm::dvec3(original.position)-p->world.Settings().worldOrigin);p->world.SetEntityState(pair.first,original);p->world.SetRenderVisible(pair.first,true,pair.second.visible);}
+ for(auto& pair:p->replicas)if(p->world.RuntimeDefinition(pair.first)){if(pair.second.articulated)p->world.RemovePoseContribution(pair.first,pair.second.live?LivePose:ReplicaPose);auto original=pair.second.original;original.position=glm::vec3(pair.second.capturedOrigin+glm::dvec3(original.position)-p->world.Settings().worldOrigin);p->world.SetEntityState(pair.first,original);p->world.SetRenderVisible(pair.first,true,pair.second.visible);}
  p->replicas.clear();p->entries.clear();p->published.clear();p->outgoing.clear();p->mode="offline";p->status="offline";p->error.clear();p->peerId.clear();p->reconnect.clear();p->starting=false;p->lastPump=-1;p->tick=0;p->simulation=0;p->snapshots=0;p->inputSequence=0;p->lastSnapshot=-1;p->lastInputSend=-1;p->lastHeartbeat=-1;p->lastReceive=0;p->clientHandshake=-1;++p->generation;p->Gate(false);
 }
 void NetworkSession::Pump(double now){
