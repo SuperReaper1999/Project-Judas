@@ -13,7 +13,7 @@ Use a separate material asset for a different height setup.
   through a distant surface needs fewer steps than a close grazing ray.
   At the intersection the height slope supplies missing normal detail.
   Normal strength 1 or higher leaves the authored normal in control.
-  Both parallax hits and resolved displaced surfaces sample four directions
+  Without authored AO, parallax and displacement sample four directions
   at two distances to estimate how much ambient light reaches a recess.
   The sampling radius tracks the filtered pixel footprint. This local
   shading cannot cast a shadow on another surface. Use mipmapped heights.
@@ -78,6 +78,51 @@ Collision and visibility bounds remain those of the original mesh. Leave margin
 for displacement near frustum edges. Split normals, mismatched UV seams or
 different heights on neighbouring patches can open cracks. This is intended
 for small continuous panels.
+
+## Keeping recessed detail visible at walking distance
+
+For relief materials without an environment map, the desktop shader weights
+ambient light by the change in upward-facing area between the surface and its
+shaded normal. This approximates a brighter sky and darker ground in Y-up
+scenes. It does not change direct light, scene exposure, or the environment
+map path. An irradiance map is preferable for interiors.
+
+For shallow masonry or corrugated panels, bake visibility before filtering
+the height map. This keeps narrow joints visible as mip levels change.
+Run the offline tool with Python, NumPy and Pillow. Supply one tile's physical
+width and length and the full black-to-white height in the same units.
+
+```sh
+python3 tools/bake_relief.py brick-height.png brick-ao.png --size 2.4 2.4 --depth 0.037
+```
+
+The input is a linear grayscale or RGB image (red channel). The output is
+a new grayscale PNG. Repeat wrapping is the default. Use `--clamp` for a
+nonrepeating surface. Import as linear **Occlusion** on UV0 with the same
+tiling and orientation as the height map, then save the material. Keep the
+original height texture. Rebuild the bake if its source or proportions change.
+The example corresponds to a parallax scale of about 0.0154 on a square,
+untiled UV island. A mortar groove spanning a quarter of the height range
+will be about 9 mm deep.
+
+Full-strength authored occlusion supplies broad visibility in place of the
+second ring of parallax samples or the displaced surface's visibility estimate.
+With full-strength normal and occlusion maps, parallax uses the supplied
+normal and skips neighbourhood reads after the interpolated ray hit. If the
+supplied AO lacks fine detail, lower its strength to retain both sampling radii. The bake costs an extra
+texture and sampler read when no AO was previously present.
+
+### Corrugated sheets
+
+Count the ridges across the entire panel, including repeats. Spend the
+source grid across the ridges instead of along their length. For example,
+28 ridges per tile at 2.64 repeats span about 74 periods. An 8 by 12 grid
+at tessellation level four only gives 48 intervals in V and aliases badly.
+For a straight planar sheet with the same UVs, a 1 by 148 grid gives 592
+intervals at level four. Its 296 source triangles are still within the
+512 triangle limit. The grid itself is flat. The GPU supplies the height.
+Use more rows along a ridge if the sheet bends or carries large dents,
+and recheck silhouette and cache usage when changing the grid.
 
 ## Reproduce on Linux with a display
 

@@ -344,7 +344,9 @@ vec4 reliefNeighbours(vec2 st,vec2 stepUV,float lod){
 // Integrate cosine-weighted visibility over four horizon directions.
 // A wider sample catches the opposing shoulder of a broad recess.
 float reliefVisibility(vec2 st,float h,vec2 stepUV,float lod,vec4 nearHeights,vec2 scale){
-    vec4 farHeights=reliefNeighbours(st,stepUV*2.5,lod+0.5);
+    // Authored AO already resolves broad cavities at the source resolution.
+    vec4 farHeights=uHasOcclusion && uOcclusionStrength>=1.0
+        ? vec4(h) : reliefNeighbours(st,stepUV*2.5,lod+0.5);
     vec4 horizon=max(vec4(0),max(nearHeights-h,(farHeights-h)*0.4))*abs(scale.xxyy);
     return dot(1.0/(1.0+horizon*horizon),vec4(0.25));
 }
@@ -383,13 +385,17 @@ vec2 reliefRay(inout vec3 n){
     float width=max(1.0,max(dot(dx,dx),dot(dy,dy)));
     float lod=0.5*log2(width);
     float distanceTexels=length(travel*size)*inversesqrt(width);
-    float layers=clamp(distanceTexels*1.5+2.0,4.0,32.0);
+    // With both surface detail maps authored, trace at one step per filtered
+    // texel. The crossing is interpolated and requires no neighbourhood reads.
+    bool baked=uHasNormal && uNormalStrength>=1.0 && uHasOcclusion && uOcclusionStrength>=1.0;
+    float layers=clamp(distanceTexels*(baked?1.0:1.5)+2.0,4.0,32.0);
     vec2 delta=travel/layers;
     float prev=0.0;
     for(int i=0;i<=32;++i){
         float gap=1.0-textureLod(uTerrainDetailNormal,uv+float(i)*delta,lod).r-float(i)/layers;
         if(gap<=0.0){
             float hit=max(0.0,float(i)+gap/max(prev-gap,1e-6));
+            if(baked)return ray*(hit/layers);
             // Resolve the slope and sky obstruction at the actual intersection.
             // Keep the stencil at least one filtered texel wide as the view recedes.
             vec2 st=uv+hit*delta;
@@ -470,12 +476,22 @@ void main() {
 #if __VERSION__ >= 450 && !defined(GL_ES)
     if(uParallax>0.0 && !uTerrain && uMaterialModel==1 && uAlphaMode==0)
         reliefOffset=reliefRay(normal);
-    else if(uPatchHeight>0.0)reliefAmbient=patchVisibility();
+    else if(uPatchHeight>0.0 && !(uHasOcclusion && uOcclusionStrength>=1.0))
+        reliefAmbient=patchVisibility();
 #endif
     vec2 materialUV=mapUV(0);
     if(uMaterialModel!=0&&uHasNormal&&!uTerrain){vec3 t=vWorldTangent.xyz-normal*dot(normal,vWorldTangent.xyz);if(dot(t,t)>0.000001){t=normalize(t);vec3 b=cross(normal,t)*vWorldTangent.w;t*=uUVTransform.x<0.0?-1.0:1.0;b*=uUVTransform.y<0.0?-1.0:1.0;vec3 map=texture(uNormal,mapUV(2)).xyz*2.0-1.0;map.xy*=uNormalStrength;normal=normalize(mat3(t,b,normal)*map);}}
 
 
+#if __VERSION__ >= 450 && !defined(GL_ES)
+    // Without an irradiance map, account for the sky-facing fraction of a
+    // relief facet relative to the undetailed surface. Preserve flat faces.
+    if(!uEnvironmentEnabled && !uTerrain && (uParallax>0.0 || uPatchHeight>0.0)){
+        vec3 reference=normalize(vWorldNormal);
+        if(!gl_FrontFacing)reference=-reference;
+        reliefAmbient*=clamp((1.0+0.8*normal.y)/(1.0+0.8*reference.y),0.35,1.85);
+    }
+#endif
 #if __VERSION__ >= 400 && !defined(GL_ES)
     // Draw-uniform shortcut for opaque PBR without layer or weather effects.
     if(uModern && uMaterialModel==1 && uAlphaMode==0 && !uTerrain && !uTerrainGrid &&
