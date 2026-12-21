@@ -50,3 +50,37 @@ Preview shows section outlines and rails. Apply to see the finished models.
 For the multi-profile Workshop check set JUDAS_TEST_ROAD_PROFILES=1 in
 the integration command above. Geometry checks also run separately with
 `c++ -std=c++20 -Isrc tests/RoadProfileTests.cpp -o /tmp/road-profiles && /tmp/road-profiles`.
+
+## Fit a route to a landscape
+
+1. Publish any sculpting changes first. In **Create → Road spline**, draw
+   a route or **Edit selected road**. Expand **Landscape** and choose the
+   target tile. The tool uses the last published native surface.
+2. Choose **Snap selected** or **Snap all** to move control points to the
+   surface plus clearance. This changes the draft only. For bridges and
+   elevated crossings tick **Protect span to next point** on the starting
+   point. Both endpoints skip snapping. The orange centre line identifies
+   protected spans. A bridge needs its own authored structure.
+3. Adjust heights, width and banking. **Clearance** lowers the bed below
+   the road (default 8 cm). **Blend** fades to the existing height over
+   0–20 m (default 3 m) beyond a one-sample edge margin. Green lines are
+   nominal shoulder guides. **Apply road and grade terrain** cuts and fills
+   the tile and reports changed samples. Plain **Apply changes** leaves
+   terrain alone. Save the scene to keep the result.
+
+Scene Undo/Redo switches the road and landscape together. Grading forks
+the target into a new Authoring/grade-*.judasterrain2 and Assets/Terrain
+revision. Keep the original files. Grading again starts from the currently
+assigned tile, so undo first to replace an earlier cut. The normal terrain
+editor can edit the copy. Surface weights and excavation operations are
+retained. Samples near volume edits and protected spans stay untouched.
+Check those boundaries manually, especially on coarse grids or tight banks.
+
+One upright planar tile per operation, up to 513 × 513 samples and 16 million
+candidate visits. Translation and yaw are supported. Snap refuses off-tile
+points. Grading clips at tile edges and runs synchronously on Apply.
+Planet charts and automatic multi-tile stitching are outside this tool.
+
+Use JUDAS_TEST_ROAD_TERRAIN=1 with the Workshop test above for the graded
+drive. Run the isolated checks with
+`c++ -std=c++20 -Isrc tests/RoadGradingTests.cpp -o /tmp/road-grade && /tmp/road-grade`.

@@ -1,5 +1,9 @@
 #include "RoadSpline.h"
-#include "RoadGeometry.h"
+#include "RoadGrading.h"
+#include "TerrainV2Editor.h"
+#include "terrain/TerrainAsset.h"
+#include "terrain/TerrainCook.h"
+#include "authoring/AuthoringDocument.h"
 #include "AssetCook.h"
 #include "ModelLoader.h"
 #include "AssetDatabase.h"
@@ -20,17 +24,19 @@ namespace RoadSpline {
 namespace fs=std::filesystem;
 namespace {
 constexpr const char* kinds[]={"Two-lane road","Single-lane road","Highway (4 lanes)","Pavement","Railway"};
-std::string Recipe(const Draft& d,bool legacy=false) {
+std::string Recipe(const Draft& d,unsigned version=3) {
     std::ostringstream s;
     s.imbue(std::locale::classic());
     s<<std::setprecision(9);
-    if(legacy)s<<"JudasRoad 1 two-lane "<<d.width;
-    else s<<"JudasRoad 2 "<<ProfileText(d)<<' '<<d.loop<<' '<<std::quoted(d.modelHash);
+    if(version==1)s<<"JudasRoad 1 two-lane "<<d.width;
+    else s<<"JudasRoad "<<version<<' '<<ProfileText(d)<<' '<<d.loop<<' '<<std::quoted(d.modelHash);
+    if(version>=3)s<<' '<<d.shoulder<<' '<<d.clearance;
     s<<' '<<d.points.size()<<'\n';
     for(size_t i=0;i<d.points.size();++i){
         auto p=d.points[i];
         s<<p.x<<' '<<p.y<<' '<<p.z;
-        if(!legacy)s<<' '<<d.sections[i].scale<<' '<<d.sections[i].bank;
+        if(version>=2)s<<' '<<d.sections[i].scale<<' '<<d.sections[i].bank;
+        if(version>=3)s<<' '<<d.sections[i].bridge;
         s<<'\n';
     }
     return s.str();
@@ -65,16 +71,18 @@ bool Load(Draft& d,EditorContext& c) {
     if(!(in>>magic>>version) || magic!="JudasRoad")return false;
     if(version==1){
         if(!(in>>profile>>edit.width) || profile!="two-lane")return false;
-    }else if(version!=2 || !ReadProfile(in,edit) || !(in>>edit.loop>>std::quoted(edit.modelHash)))return false;
+    }else if((version!=2 && version!=3) || !ReadProfile(in,edit) || !(in>>edit.loop>>std::quoted(edit.modelHash)))return false;
+    if(version>=3 && !(in>>edit.shoulder>>edit.clearance))return false;
     if(!(in>>count) || count<2 || count>256)return false;
     edit.points.resize(count);
     edit.sections.resize(count);
     for(unsigned i=0;i<count;++i){
         auto& p=edit.points[i];
         if(!(in>>p.x>>p.y>>p.z))return false;
-        if(version==2 && !(in>>edit.sections[i].scale>>edit.sections[i].bank))return false;
+        if(version>=2 && !(in>>edit.sections[i].scale>>edit.sections[i].bank))return false;
+        if(version>=3 && !(in>>edit.sections[i].bridge))return false;
     }
-    if(Id(Recipe(edit,version==1))!=mesh)return false;
+    if(Id(Recipe(edit,version))!=mesh)return false;
     for(auto& p:edit.points)p+=o->transform.position;
     if(version==1 && o->render->materials.size()==7) {
         edit.asphalt=o->render->materials[0].asset;
@@ -90,7 +98,110 @@ bool Load(Draft& d,EditorContext& c) {
     return true;
 }
 
-bool Apply(Draft& draft,EditorContext& c,std::string& error) {
+namespace {
+bool Landscape(const Draft& d,EditorContext& c,TerrainV2::Source& source,std::string& error){
+    auto* o=c.document.GetScene().Find(d.landscape);
+    if(!o || !o->landscape || o->landscape->planet || o->parent || o->prefabRoot ||
+       !o->body || !o->render || glm::distance(o->transform.rotation*glm::vec3(0,1,0),glm::vec3(0,1,0))>.00001f){
+        error="Choose a level, root, non-planet landscape.";return false;
+    }
+    auto* asset=c.assets.Find(o->landscape->asset);
+    if(!asset || asset->missing || asset->type!=AssetType::Terrain){
+        error="Missing native landscape.";return false;
+    }
+    TerrainV2::AssetPages pages;
+    if(!pages.Open(asset->path,error))return false;
+    auto& meta=pages.Index().metadata;
+    if(meta.chart || meta.samplesX>513 || meta.samplesZ>513){
+        error="Road tool supports planar tiles up to 513 x 513 samples.";return false;
+    }
+    return pages.ReadAll(source,error);
+}
+struct Products {
+    std::string terrain=MintAssetId(), mesh=MintAssetId(), texture=MintAssetId();
+    glm::vec3 bounds{};
+};
+bool CookGrade(const Draft& d,EditorContext& c,const Bend& bend,glm::vec3 origin,
+               Products& products,std::string& error){
+    TerrainV2::Source source;
+    if(!Landscape(d,c,source,error))return false;
+    auto& transform=c.document.GetScene().Find(d.landscape)->transform;
+    auto inverse=glm::inverse(transform.rotation);
+    Bend local;
+    local.rows=bend.rows;
+    for(auto& row:local.rows){
+        row.center=inverse*(row.center+origin-transform.position);
+        row.right=inverse*row.right;
+    }
+    Earthworks stats;
+    if(!Grade(source,local,d,d.shoulder,d.clearance,stats,error) ||
+       !TerrainV2::Validate(source,error))return false;
+    auto heights=std::minmax_element(source.heights.begin(),source.heights.end());
+    products.bounds={(source.samplesX-1)*source.spacing*.5f,
+                     std::max(std::abs(*heights.first),std::abs(*heights.second))+1,
+                     (source.samplesZ-1)*source.spacing*.5f};
+    auto root=fs::path(c.project.RootDir());
+    auto stem="grade-"+products.terrain;
+    auto input=root/"Authoring"/(stem+".judasterrain2");
+    auto folder=fs::path(c.project.AssetsDir())/"Terrain"/products.terrain;
+    auto output=folder/(stem+".judasmodel");
+    if(!ValidateTerrainWritePath(input.string(),error) ||
+       !ValidateTerrainWritePath(output.string(),error))return false;
+    if(!PublishAuthoringOutputs(input.parent_path().string(),
+            {{input.string(),TerrainV2::Serialize(source),{},false}},error))return false;
+    std::string name="terrain",mode="v2-native",in=input.string(),out=output.string();
+    char* args[]={name.data(),mode.data(),in.data(),out.data()};
+    if(TerrainV2AuthorCommand(4,args)!=0){
+        error="Terrain cook failed. Original landscape retained.";return false;
+    }
+    auto meta=[&](const char* extension,const std::string& id,AssetType type){
+        auto file=output;
+        file.replace_extension(extension);
+        return AssetDatabase::WriteMeta(file.string()+".judasmeta",id,type,
+                                        input.lexically_relative(root).generic_string(),error);
+    };
+    if(!meta(".judasmodel",products.mesh,AssetType::Mesh) ||
+       !meta(".preview.tga",products.texture,AssetType::Texture) ||
+       !meta(".judasterrain",products.terrain,AssetType::Terrain))return false;
+    c.assets.Scan(c.project.RootDir(),c.project.AssetsDir());
+    for(auto& id:{products.mesh,products.texture,products.terrain}){
+        auto record=c.assets.Find(id);
+        if(!record || record->missing){error="Graded landscape not registered.";return false;}
+    }
+    error="Graded samples: "+std::to_string(stats.cut)+" cut, "+std::to_string(stats.fill)+" filled. Save the scene.";
+    return true;
+}
+}
+
+bool Snap(Draft& d,EditorContext& c,bool selectedOnly,std::string& error){
+    TerrainV2::Source source;
+    if(!Landscape(d,c,source,error))return false;
+    auto& transform=c.document.GetScene().Find(d.landscape)->transform;
+    auto points=d.points;
+    bool snapped=false;
+    for(size_t i=0;i<points.size();++i){
+        if(selectedOnly && int(i)!=d.selected)continue;
+        if(d.sections.size()==points.size() &&
+           (d.sections[i].bridge || ((i || d.loop) && d.sections[(i+points.size()-1)%points.size()].bridge)))continue;
+        auto local=glm::inverse(transform.rotation)*(points[i]-transform.position);
+        if(std::abs(local.x)>(source.samplesX-1)*source.spacing*.5f ||
+           std::abs(local.z)>(source.samplesZ-1)*source.spacing*.5f){
+            error="Point outside landscape. Snap an individual point instead.";return false;
+        }
+        for(auto& edit:source.edits)
+            if(glm::distance(glm::vec2(local.x,local.z),glm::vec2(edit.point.x,edit.point.z))<=edit.radius+1.5f*source.spacing){
+                error="Point crosses a volume edit. Protect this span first.";return false;
+            }
+        points[i].y=transform.position.y+TerrainV2::Height(source,local.x,local.z)+d.clearance;
+        snapped=true;
+    }
+    if(!snapped){error="Select a point outside protected spans.";return false;}
+    d.points=std::move(points);
+    return true;
+}
+
+bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade) {
+    Products products;
     auto& doc=c.document;
     auto* o=doc.GetScene().Find(draft.object);
     if(!c.project.IsLoaded() || doc.EditInProgress() ||
@@ -170,11 +281,21 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error) {
                 throw std::runtime_error("Road material unavailable");
         }
         if(!c.assets.Find(mesh)||!c.assets.Find(collider))throw std::runtime_error("Unable to register road assets");
+        if(grade && !CookGrade(draft,c,bend,origin,products,error))return false;
     }catch(const std::exception& e){
         if(staging){std::error_code ec;fs::remove_all(stage,ec);}
         error=e.what();return false;
     }
     doc.BeginEdit();
+    if(grade){
+        auto* terrain=doc.GetScene().Find(draft.landscape);
+        terrain->landscape->asset=products.terrain;
+        terrain->body->halfExtents=products.bounds;
+        terrain->render->halfExtents=products.bounds;
+        terrain->render->shape=SceneShape::Mesh;
+        terrain->render->meshAsset=products.mesh;
+        terrain->render->textureAsset=products.texture;
+    }
     if(!draft.object) {
         o=&doc.GetScene().CreateObject(kinds[draft.kind]);
         o->transform.position=origin;
@@ -199,7 +320,7 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error) {
     return true;
 }
 
-bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 origin,glm::vec3 ray) {
+bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 origin,glm::vec3 ray,TerrainV2Editor* terrain) {
     bool& open=c.panels.showRoadSpline;
     if(!open){d.dragging=false;return false;}
     if(d.scene!=c.document.Path()){d=Draft{};d.scene=c.document.Path();}
@@ -284,12 +405,14 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
             auto& section=d.sections[d.selected];
             ImGui::DragFloat("Width multiplier",&section.scale,.01f,.5f,2);
             ImGui::DragFloat("Bank (degrees)",&section.bank,.1f,-35,35);
+            if(section.bridge || d.loop || d.selected+1<int(d.points.size()))
+                ImGui::Checkbox("Protect span to next point (bridge)",&section.bridge);
             ImGui::DragFloat3("##point",&d.points[d.selected].x,.05f);
             if(ImGui::Button("Insert after") && d.selected+1<int(d.points.size()) && d.points.size()<256){
                 auto mid=(d.points[d.selected]+d.points[d.selected+1])*.5f;
                 d.points.insert(d.points.begin()+d.selected+1,mid);
                 auto next=d.sections[d.selected+1];
-                Section key{(section.scale+next.scale)/2,(section.bank+next.bank)/2};
+                Section key{(section.scale+next.scale)/2,(section.bank+next.bank)/2,section.bridge};
                 d.sections.insert(d.sections.begin()+d.selected+1,key);
                 ++d.selected;
             }
@@ -298,6 +421,33 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
                 d.sections.erase(d.sections.begin()+d.selected);
                 d.points.erase(d.points.begin()+d.selected);
                 d.selected=-1;
+            }
+        }
+        if(ImGui::CollapsingHeader("Landscape")){
+            auto* current=c.document.GetScene().Find(d.landscape);
+            if(ImGui::BeginCombo("Target",current && current->landscape?current->name.c_str():"Choose landscape")){
+                for(const auto& o:c.document.GetScene().Objects())if(o.landscape && !o.landscape->planet){
+                    ImGui::PushID(std::to_string(o.id).c_str());
+                    if(ImGui::Selectable(o.name.c_str(),o.id==d.landscape))d.landscape=o.id;
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::DragFloat("Blend (m)",&d.shoulder,.1f,0,20,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+            ImGui::DragFloat("Clearance (m)",&d.clearance,.005f,.02f,1,"%.3f",ImGuiSliderFlags_AlwaysClamp);
+            ImGui::TextWrapped("Uses saved terrain. Grade makes an editable copy. Undo restores both.");
+            std::string why;
+            auto ready=[&]{
+                if(!terrain || terrain->Guard(c.panels))return true;
+                d.message="Save or discard terrain edits and wait for the terrain cook first.";
+                return false;
+            };
+            if(ImGui::Button("Snap selected") && ready())d.message=Snap(d,c,true,why)?"Point snapped.":why;
+            ImGui::SameLine();
+            if(ImGui::Button("Snap all") && ready())d.message=Snap(d,c,false,why)?"Route snapped.":why;
+            if(ImGui::Button("Apply road and grade terrain") && ready()){
+                Apply(d,c,why,true);
+                d.message=why;
             }
         }
         if(ImGui::Button(d.object?"Apply changes":"Create road")){
@@ -343,13 +493,16 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
     if(Generate(d.points,d.width,bend,reason,true,&d,d.loop,d.sections)){
         for(size_t i=1;i<bend.rows.size();++i){
             auto& a=bend.rows[i-1];auto& b=bend.rows[i];
+            if(!b.skipGrade && d.landscape)for(float sign:{-1.f,1.f})
+                lines.Line(a.center+sign*(.5f*d.width*a.scale+d.walk+d.shoulder)*a.right,
+                           b.center+sign*(.5f*d.width*b.scale+d.walk+d.shoulder)*b.right,{.45f,.82f,.26f});
             if(d.walk>0)for(float sign:{-1.f,1.f})
                 lines.Line(a.center+sign*(.5f*d.width*a.scale+d.walk)*a.right+d.kerb*a.up,
                            b.center+sign*(.5f*d.width*b.scale+d.walk)*b.right+d.kerb*b.up,{.8f,.8f,.8f});
             if(d.kind==Profile::Rail)for(float x:{-.75f,.75f})
                 lines.Line(a.center+x*a.right+.28f*a.up,b.center+x*b.right+.28f*b.up,{1,.7f,.2f});
             for(float x:{-.5f*d.width,0.f,.5f*d.width})
-                lines.Line(a.center+x*a.scale*a.right,b.center+x*b.scale*b.right,x==0?glm::vec3(1,.9f,.4f):glm::vec3(.2f,1,.8f));
+                lines.Line(a.center+x*a.scale*a.right,b.center+x*b.scale*b.right,x==0?(b.skipGrade?glm::vec3(1,.3f,.1f):glm::vec3(1,.9f,.4f)):glm::vec3(.2f,1,.8f));
         }
     }else for(size_t i=1;i<d.points.size();++i)
         lines.Line(d.points[i-1],d.points[i],{1,.2f,.1f});

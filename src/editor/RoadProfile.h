@@ -14,6 +14,7 @@ struct Profile {
 };
 struct Section {
     float scale=1, bank=0;
+    bool bridge=false;
 };
 inline std::string ProfileText(const Profile& p){
     std::ostringstream out;

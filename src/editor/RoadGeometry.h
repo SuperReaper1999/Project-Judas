@@ -12,6 +12,7 @@ struct Station {
     float distance;
     float scale=1;
     glm::vec3 up{0,1,0};
+    bool skipGrade=false;
 };
 struct Bend {
     std::vector<Station> rows;
@@ -186,7 +187,7 @@ inline bool Generate(const std::vector<glm::vec3>& points, float width, Bend& ou
             auto bend=right*(scale*.5f*width+side)-rows.back().right*(rows.back().scale*.5f*width+side);
             if (std::abs(glm::dot(step,bend))>=.98f*length*length) return false;
         }
-        rows.push_back({p,right,distance,scale,up});
+        rows.push_back({p,right,distance,scale,up,!keys.empty() && keys[segment].bridge});
         return true;
     };
     auto split=[&](auto&& self,glm::vec3 a,glm::vec3 b,glm::vec3 c,glm::vec3 d,int depth,float lo,float hi)->bool {
@@ -210,6 +211,7 @@ inline bool Generate(const std::vector<glm::vec3>& points, float width, Bend& ou
     if(loop){
         float length=rows.back().distance;
         rows.back()=rows.front();
+        rows.back().skipGrade=!keys.empty() && keys.back().bridge;
         rows.back().distance=length;
     }
     if(profile && !preview && !Sweep(*profile,road,loop,model,error))return false;

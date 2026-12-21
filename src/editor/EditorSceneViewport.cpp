@@ -391,9 +391,10 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         if (FlattenHierarchy(context.document.GetScene(), flat, error)) {
             glm::vec3 ro, rd;
             ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), ro, rd);
+            const bool canSculpt = viewportOwnsMouse && !context.panels.showRoadSpline;
             brushOwns = terrain->Stroke(flat, context.document.Selected(), ro, rd,
-                                        viewportOwnsMouse && ImGui::IsMouseClicked(ImGuiMouseButton_Left),
-                                        viewportOwnsMouse && io.MouseDown[ImGuiMouseButton_Left],
+                                        canSculpt && ImGui::IsMouseClicked(ImGuiMouseButton_Left),
+                                        canSculpt && io.MouseDown[ImGuiMouseButton_Left],
                                         ImGui::IsKeyPressed(ImGuiKey_Escape),
                                         focused && !terrain->Busy(), context.panels.status);
         }
@@ -414,7 +415,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), roadOrigin, roadRay);
     }
     const bool roadActive = context.panels.showRoadSpline &&
-        RoadSpline::Tool(road, context, gizmoLines, viewportOwnsMouse && !brushOwns, roadOrigin, roadRay);
+        RoadSpline::Tool(road, context, gizmoLines, viewportOwnsMouse && !brushOwns, roadOrigin, roadRay, terrain);
     if (roadActive) {
         brushOwns = true;
         hoverAxis = GizmoAxis::None;

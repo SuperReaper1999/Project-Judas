@@ -17,6 +17,10 @@ def prepare(run):
     # No ground, original lane or alternate vehicles. Only the generated road
     # can support the workshop's original powered chassis and four wheels.
     keep = {1, 1000, *range(100, 200)}
+    if os.environ.get("JUDAS_TEST_ROAD_TERRAIN"):
+        keep.add(50)
+        scene.write_text(scene.read_text().replace("position 62 0 -25", "position -10 -0.55 -14"))
+        (run / "create.0.grade").write_text("50")
     scene.write_text(re.sub(r"^object (\d+) .*?^end\n",
                             lambda m: m[0] if int(m[1]) in keep else "",
                             scene.read_text(), flags=re.M | re.S))
@@ -77,6 +81,16 @@ def main(build, run):
     author = editor("create")
     assert "[road] author PASS" in author
     shutil.copyfile(run / "create.0.saved.judas", scene)
+    if (run / "create.0.grade").exists():
+        assert "cut," in author and "filled" in author, author
+        sources = project.parent / "Authoring"
+        old = json.loads((sources / "offroad.judasterrain2").read_text())
+        new = json.loads(next(sources.glob("grade-*.judasterrain2")).read_text())
+        diff = [b-a for a,b in zip(old["heights"], new["heights"])]
+        assert min(diff) < -.05 and max(diff) > .05
+        assert max(abs(diff[i*65]) for i in range(65)) < 1e-5
+        assert abs(new["heights"][26*65+28] - .47) < 1e-4
+        print("Grade", min(diff), max(diff))
     play = editor("play")
     assert "[road] reopened" in play
     assert "finished 0" in play and "failed=0" in play and "diagnostics=0" in play
