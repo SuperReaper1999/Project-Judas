@@ -22,6 +22,10 @@ def prepare(run):
                             scene.read_text(), flags=re.M | re.S))
     (run / "create.0.road").write_text(
         "-14 0 21\n-14 0 5\n-15 0 -8\n-12 0 -23\n-7 0 -40\n1 0 -60\n12 0 -85\n")
+    profiles = os.environ.get("JUDAS_TEST_ROAD_PROFILES")
+    (run / "play.0.road-reopen").write_text("3" if profiles else "1")
+    if profiles:
+        (run / "create.0.profiles").write_text("56ba5e07836cb906d3e4a627b2a2d3b2\n")
     scripts = game / "Assets/Scripts"
     layout = scripts / "layout.js"
     cars = json.loads(layout.read_text().split("=", 1)[1].strip().rstrip(";"))
@@ -74,6 +78,7 @@ def main(build, run):
     assert "[road] author PASS" in author
     shutil.copyfile(run / "create.0.saved.judas", scene)
     play = editor("play")
+    assert "[road] reopened" in play
     assert "finished 0" in play and "failed=0" in play and "diagnostics=0" in play
     expected = samples(play)
     launch("export", [build / "judas_export", "--native", project, run / "cooked"])

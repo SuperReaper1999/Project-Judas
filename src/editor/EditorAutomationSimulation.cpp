@@ -296,6 +296,25 @@ void EditorAutomation::RunPlayCycle() {
     if (autotestFrame < 12 || app.m_playSession.Preparing())
         return;
     const std::string prefix = std::string(autotest) + "." + std::to_string(playCycle);
+    if (!playFrame && fs::exists(prefix + ".road-reopen")) {
+        EditorRequests requests;
+        auto ctx = app.Context(requests);
+        unsigned count = 0, expected = 0;
+        std::ifstream(prefix + ".road-reopen") >> expected;
+        for (const auto& object : ctx.document.GetScene().Objects()) {
+            if (!object.render || !object.body || object.body->shape != SceneShape::TriangleMesh)
+                continue;
+            ctx.document.Select(object.id);
+            RoadSpline::Draft restored;
+            if (RoadSpline::Load(restored, ctx)) ++count;
+        }
+        std::fprintf(stderr, "[road] reopened %u of %u\n", count, expected);
+        navigationCheck(expected && count == expected, "Reopen road recipes");
+        if (!expected || count != expected) {
+            app.m_quit = true;
+            return;
+        }
+    }
     // Test-only authoring pass. Only write the autotest snapshot, never the input scene.
     if (!playFrame && fs::exists(prefix + ".road")) {
         EditorRequests requests;
@@ -305,6 +324,14 @@ void EditorAutomation::RunPlayCycle() {
         std::string error;
         glm::vec3 point;
         while (input >> point.x >> point.y >> point.z) road.points.push_back(point);
+        std::ifstream profiles(prefix + ".profiles");
+        if (profiles) {
+            road.walk = 1.4f;
+            road.sections.resize(road.points.size());
+            road.sections.back() = {1.25f, 4};
+            profiles >> road.model;
+            road.offset = -4.5f;
+        }
         bool ok = RoadSpline::Apply(road, ctx, error);
         const auto original = road.mesh;
         if (ok && road.points.size() >= 3) {
@@ -317,6 +344,27 @@ void EditorAutomation::RunPlayCycle() {
                 ctx.document.Redo();
                 ok = ok && RoadSpline::Load(restored, ctx) && restored.points == road.points;
             }
+        }
+        if (ok && !road.model.empty()) {
+            RoadSpline::Draft track;
+            track.kind = RoadSpline::Profile::Rail;
+            track.width = 3;
+            track.spacing = .6f;
+            track.points = road.points;
+            for (auto& p : track.points) p.x += 8;
+            RoadSpline::Draft restored;
+            ok = RoadSpline::Apply(track, ctx, error) && RoadSpline::Load(restored, ctx)
+                 && restored.kind == track.kind && restored.spacing == track.spacing;
+            RoadSpline::Draft ring;
+            ring.kind = RoadSpline::Profile::Highway;
+            ring.width = 14;
+            ring.loop = true;
+            ring.points = {{-55,0,25},{-37.32f,0,17.68f},{-30,0,0},{-37.32f,0,-17.68f},
+                           {-55,0,-25},{-72.68f,0,-17.68f},{-80,0,0},{-72.68f,0,17.68f}};
+            ring.sections.resize(ring.points.size());
+            ring.sections[2]={1.1f,5};
+            ok = ok && RoadSpline::Apply(ring, ctx, error) && RoadSpline::Load(restored, ctx)
+                 && restored.loop && restored.sections[2].bank == 5;
         }
         if (ok) ok = SaveSceneToFile(ctx.document.GetScene(), prefix + ".saved.judas", error);
         std::fprintf(stderr, "[road] author %s %s\n", ok ? "PASS" : "FAIL", error.c_str());
