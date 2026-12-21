@@ -13,14 +13,14 @@ world rather than creating a second network physics engine.
   command to mutate arbitrary engine state. Project scripts decide how accepted
   controls affect ordinary entities and CharacterMotors.
 - Explicit registration of authored roots and [runtime single-object prefabs](judasjs/network.md#authority-and-replication).
-  Each complete interest snapshot carries the runtime prefab asset ID, scale,
-  host identity, pose and public state. Clients resolve local assets and allocate
+  Every publication lists all relevant IDs. New entries include prefab asset ID,
+  scale, host identity, pose and public state. Clients resolve local assets and allocate
   local handles. Missing runtime entries retire their physics and presentation
   together. A later snapshot can recreate a still-live entry without a spawn log.
-  A living runtime rig receives the host's final joint transforms. A separate
-  passive ragdoll pose takes over on death. Both count against the 64 KiB frame
-  limit. A joining observer waits for the matching skeleton before applying the
-  complete snapshot.
+  Ordinary living runtime rigs receive the clip name, authoritative time, speed,
+  loop, playback and pause flags. Clients sample the matching asset locally
+  between updates. A newly loading skeleton can wait while other entries update.
+  Layered animation, blends, IK and explicit pose overrides use resolved poses.
 - Client presentation interpolates received motion. It does not claim predicted
   local physics, rollback, deterministic lockstep or lag-compensated shooting.
 - A connection peer, a session peer, a `LocalPlayer` and a controlled entity are
@@ -43,8 +43,7 @@ clothing selection still belong to the game.
 
 When the game decides to stop movement, disable its controller, then call
 `avatar.ragdoll.enter()` on the host once the animation is ready. The same
-record carries the root and resolved local joint pose in every relevant
-snapshot. Clients report `ragdoll.active` and present that sample directly,
+record continues carrying root motion. Resolved joints update as bandwidth permits. Clients report `ragdoll.active` and present that sample directly,
 without constructing physics bodies. The host alone has joint body handles.
 Leaving the ragdoll, losing relevance or closing clears the pose override.
 No death event replay is required on join.
@@ -53,10 +52,14 @@ Keep ownership of gear in authoritative game state. Validate the requesting
 peer, reach, current holder, item generation and destination before transferring
 an item. Publish the changed inventory with the existing records.
 
-Allow 80 wire bytes per skeleton node per active rig plus JSON, root and game
-state. The pose counts toward the same 64 KiB frame cap. Budget snapshot rate
-and interest accordingly. This path prioritises independent reconstruction
-over compression and does not persist a session across server restarts.
+Resolved poses cost 80 wire bytes per skeleton node plus framing. Each peer
+gets up to 48 KiB per second for these samples with a 48 KiB burst. Samples
+rotate across relevant actors. Clients hold the previous pose between samples
+and may initially wait for the first one. An individual sample above 48 KiB
+cannot be sent. Root and game data take priority and still need to fit the
+64 KiB packet limit independently. A 120 KiB/s combined allowance for pose
+selection reserves space for control traffic. Sustained gameplay data alone
+above the transport budget will still reduce cadence.
 
 ## Transport and bounded work
 
@@ -67,10 +70,12 @@ native POSIX sockets. No external networking library or service is required.
 
 TCP supplies ordered reliable delivery. Packet loss can therefore delay later
 state behind retransmissions; this initial transport is suitable for modest
-cooperative/party games, not a claim of competitive shooter latency. Snapshots
-can replace entirely unsent older snapshots. Already partially transmitted frames
-and reliable control messages are preserved, so coalescing cannot corrupt framing
-or discard a control transition.
+cooperative/party games, not a claim of competitive shooter latency. Protocol 2 requires matching builds on both ends. Rebuild server
+and clients together. Within one connection, unchanged entity fields are
+omitted against the last queued snapshot. TCP preserves their order. The
+server skips new publications while more than 64 bytes remain queued for a
+peer. It never replaces a queued delta. Reconnection clears the baseline,
+and interest re-entry sends the complete entry again.
 
 Default transport limits are eight connections, 65,536 payload bytes per frame,
 262,144 queued wire bytes and 131,072 bytes/second per peer in each direction.

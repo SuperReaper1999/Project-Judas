@@ -386,7 +386,7 @@ void HandshakeDeadlineTests(Content& content) {
         Check(client.Net().Status() == "connecting" && client.Net().Stats().transport.framesReceived >= 20,
               "repeated valid pings demonstrably arrive before the unchanged five-second handshake deadline");
         if (delayedWelcome) {
-            Check(service.Send(peer, Json{{"t", "welcome"}, {"version", 1}, {"session", "deadline-positive"},
+            Check(service.Send(peer, Json{{"t", "welcome"}, {"version", 2}, {"session", "deadline-positive"},
                     {"peer", "7"}, {"token", "deadline-token"},
                     {"controls", Json::array({"network_custom"})}}.dump(), false, error),
                   "independent service queues a genuine delayed but timely welcome");
@@ -672,11 +672,11 @@ int RigObserver(const fs::path& file,unsigned port,const fs::path& signal,bool e
             handle=e.entity;
             auto* a=world.RuntimeAnimation(handle);
             EntityPhysicalState state;
-            if(!a||!a->asset||!a->external.count("networkAnimation")||world.RagdollActive(handle)||
+            if(!a||!a->asset||!a->external.empty()||a->playback.speed!=.625f||world.RagdollActive(handle)||
                !world.RenderVisible(handle)||!world.GetEntityState(handle,state)||
                glm::distance(state.position,glm::vec3(7,3,2))>.001f)
                 throw std::runtime_error("missing living pose or incorrect transform");
-            const auto& pose=a->external.at("networkAnimation").pose.local;
+            const auto& pose=a->finalPose.local;
             std::string sample;
             for(const auto& joint:pose)
                 sample.append(reinterpret_cast<const char*>(&joint.rotation),sizeof(joint.rotation));
@@ -694,6 +694,132 @@ int RigObserver(const fs::path& file,unsigned port,const fs::path& signal,bool e
     }
 }
 
+void AnimatedCrowd(const fs::path& root) {
+    Content content(root);
+    const auto fixtures=fs::path(__FILE__).parent_path()/"fixtures/animation";
+    for(auto file:{"bend_bar.glb","bend_bar.glb.judasmeta"})
+        fs::copy_file(fixtures/"Assets"/file,root/"Assets"/file);
+    Scene source,prefab;
+    std::string error,control;
+    Check(LoadSceneFromFile((fixtures/"ragdoll.judas").string(),source,error),"crowd rig");
+    auto actor=*source.Find(10);
+    actor.scripts.clear();
+    prefab.Objects().push_back(actor);
+    prefab.SetNextId(11);
+    AssetRecord asset;
+    auto path=(root/"Assets/infected.judasprefab").string();
+    Check(SaveSceneToFile(prefab,path,error)&&content.assets.Track(path,asset,error),"crowd prefab");
+    content.assets.Scan(content.project.RootDir(),content.project.AssetsDir());
+    Instance host(content),first(content),second(content),late(content);
+    Driver driver{content,host,{&first,&second}};
+    NetworkSession::Options options;
+    options.port=0;
+    options.address="127.0.0.1";
+    Check(host.Net().Host(options,error)&&driver.Until([&]{return host.Net().Status()=="listening";}),"crowd host");
+    options.port=host.Net().Port();
+    Check(host.Net().Replicate(2,"host","0",control,error)&&first.Net().Join(options,error)&&
+          second.Net().Join(options,error),"crowd clients");
+    std::map<std::string,EntityId> actors;
+    auto visible=[&](Instance& client){
+        auto entries=client.Net().Entries();
+        if(entries.size()!=actors.size()+1)return false;
+        for(auto& [id,rootId]:actors){
+            auto* e=FindEntry(entries,id);
+            if(!e||!client.world.RenderVisible(e->entity))return false;
+            auto* a=client.world.RuntimeAnimation(e->entity);
+            if(!a||!a->asset||a->finalPose.local.empty()||!a->external.empty()||
+               a->playback.clip!="Wave"||a->playback.speed!=.625f)return false;
+        }
+        return true;
+    };
+    for(unsigned target:{5,10,20}){
+        while(actors.size()<target){
+            SceneTransform t;
+            t.position={float(actors.size()*2),3,0};
+            auto handle=host.world.SpawnPrefab(asset.id,t,error);
+            std::string key;
+            Check(handle&&host.Net().Replicate(handle,"host",Json(std::string(800,'x')).dump(),key,error),"crowd spawn");
+            actors[key]=handle;
+        }
+        content.resources.WaitForAll();
+        for(auto& [key,h]:actors)host.world.RuntimeAnimation(h)->playback.speed=.625f;
+        Check(driver.Until([&]{return visible(first)&&visible(second);}),"both reconstruct all living rigs");
+        driver.Pump(30);
+        auto rotations=[&](Instance& client){
+            std::map<std::string,glm::quat> values;
+            for(auto& e:client.Net().Entries())if(actors.count(e.id))
+                values[e.id]=client.world.RuntimeAnimation(e.entity)->finalPose.local.at(1).rotation;
+            return values;
+        };
+        std::map<Instance*,NetworkSession::Statistics> before;
+        std::map<Instance*,std::map<std::string,glm::quat>> initial;
+        std::map<Instance*,std::set<std::string>> moving;
+        for(auto* client:driver.clients){
+            before[client]=client->Net().Stats();
+            initial[client]=rotations(*client);
+        }
+        auto sent=host.Net().Stats();
+        auto begin=std::chrono::steady_clock::now();
+        for(unsigned tick=1;tick<=180;++tick){
+            for(auto& [id,h]:actors){
+                EntityPhysicalState pose;
+                if(!host.world.GetEntityState(h,pose))throw std::runtime_error("crowd pose");
+                pose.position.z=.01f*tick;
+                if(!host.world.SetEntityState(h,pose))throw std::runtime_error("crowd movement");
+            }
+            host.Net().SetState(control,std::to_string(tick),error);
+            driver.Pump();
+            for(auto* client:driver.clients)for(auto& [id,q]:rotations(*client))
+                if(std::abs(glm::dot(q,initial[client].at(id)))<.99999f)moving[client].insert(id);
+            std::this_thread::sleep_until(begin+std::chrono::microseconds(tick*1000000ull/60));
+        }
+        double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
+        auto attempts=host.Net().Stats().snapshots-sent.snapshots;
+        for(auto* client:driver.clients){
+            auto stats=client->Net().Stats();
+            auto accepted=stats.snapshots-before[client].snapshots;
+            auto bytes=stats.transport.bytesReceived-before[client].transport.bytesReceived;
+            auto entries=client->Net().Entries();
+            auto* other=FindEntry(entries,control);
+            std::cout<<"CROWD actors="<<target<<" peer="<<client->Net().PeerId()<<" animated="<<moving[client].size()
+                     <<" ticksPerSec="<<180/seconds<<" attempted="<<attempts<<" accepted="<<accepted
+                     <<" Hz="<<accepted/seconds<<" bytes="<<bytes<<" rejected="<<stats.rejected
+                     <<" dropped="<<host.Net().Stats().transport.dropped<<std::endl;
+            Check(visible(*client)&&moving[client].size()==target&&accepted>=58&&accepted+1>=attempts&&
+                  !stats.rejected&&!host.Net().Stats().rejected&&other&&std::stoi(other->state)>=174,
+                  "crowd pose changes and independent gameplay delivery");
+        }
+    }
+    driver.clients.push_back(&late);
+    Check(late.Net().Join(options,error)&&driver.Until([&]{return visible(late);}),"late crowd baseline");
+    // Force every actor onto the non-reconstructible path. The pose
+    // allowance must rotate while unrelated authoritative state progresses.
+    const auto start=first.Net().Stats().snapshots;
+    for(int tick=1;tick<=240;++tick){
+        for(auto& [id,h]:actors){
+            auto pose=host.world.RuntimeAnimation(h)->asset->skeleton.rest;
+            pose.local[1].rotation=glm::angleAxis(.01f*tick,glm::vec3(0,1,0));
+            if(!host.world.SetFinalPose(h,pose,error))throw std::runtime_error(error);
+        }
+        host.Net().SetState(control,std::to_string(tick),error);
+        driver.Pump();
+    }
+    for(auto* client:driver.clients){
+        auto entries=client->Net().Entries();
+        auto* other=FindEntry(entries,control);
+        size_t recent=0;
+        for(auto& entry:entries)if(actors.count(entry.id)){
+            auto* a=client->world.RuntimeAnimation(entry.entity);
+            if(a&&a->external.count("networkAnimation")&&a->finalPose.local[1].rotation.y>.8f)++recent;
+        }
+        Check(other&&std::stoi(other->state)>=234&&recent==actors.size(),"pose rotation preserves gameplay delivery");
+    }
+    Check(first.Net().Stats().snapshots-start>=78,"full pose load retains root cadence");
+    for(auto& [id,h]:actors)host.world.DestroyEntity(h,&error);
+    actors.clear();
+    Check(driver.Until([&]{return visible(first)&&visible(second)&&visible(late);}),"crowd despawn leaves control");
+}
+
 int main(int argc, char** argv) {
     if(argc==6&&std::string(argv[1])=="--rig-observer")return RigObserver(argv[2],std::stoul(argv[3]),argv[4],std::string(argv[5])=="empty");
     try {
@@ -706,6 +832,7 @@ int main(int argc, char** argv) {
         Check(!fs::exists(root), "fresh evidence directory preserves previous failures");
         RagdollSession(root / "rig");
         RuntimeSpawnSession(root / "runtime");
+        AnimatedCrowd(root / "crowd");
         Content content(root / "current");
         HandshakeDeadlineTests(content);
         Instance host(content), client(content), other(content);
@@ -875,7 +1002,7 @@ int main(int argc, char** argv) {
             adversary.Poll(driver.now);
             for (const auto& event : adversary.Events()) {
                 if (event.type == NetworkTransport::Event::Connected)
-                    adversary.Send(1, Json{{"t", "hello"}, {"version", 1}, {"content", fingerprint},
+                    adversary.Send(1, Json{{"t", "hello"}, {"version", 2}, {"content", fingerprint},
                                           {"name", "Wire adversary"}, {"token", ""}}.dump(), false, error);
                 if (event.type == NetworkTransport::Event::Message) {
                     auto value = Json::parse(event.data);

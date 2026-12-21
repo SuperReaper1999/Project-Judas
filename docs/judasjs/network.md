@@ -83,7 +83,9 @@ const record = network.replicate(actor, {owner:"host",state:{kind:"infected"}});
 ```
 
 Use a simple visible body, CharacterMotor or skeletal mesh. Keep its scale fixed. Observers
-instantiate the local prefab without its scripts. A living skeletal root receives the host pose, including for late joins.
+instantiate the local prefab without its scripts. Ordinary living rigs sample the host clip
+locally. Blends, IK, external poses and passive ragdolls share the
+[bounded pose allowance](../NETWORKING.md#host-driven-passive-ragdolls).
 A passive ragdoll mapping follows the existing authored rig restrictions.
 Store the actor ID and game data in script state, then call `network.replicate`
 on the restored entity in `restore()`. Never save a network wrapper.

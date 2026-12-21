@@ -92,6 +92,30 @@ bool ReadPose(const Json& data, const Skeleton& skeleton, PoseContribution& resu
     std::string error;
     return ValidPose(skeleton,result.pose,error);
 }
+// Simple clip playback is deterministic with matching assets. Keep IK,
+// layered, externally driven and physical results on the pose channel.
+bool ClipOnly(const SceneObject& d,const RuntimeWorld::AnimationInstance& a){
+ return a.layers.empty()&&!a.fullBodyIK&&a.external.empty()&&d.animation->limbs.empty()&&
+        !a.mixer.Transitioning();
+}
+Json Playback(const RuntimeWorld::AnimationInstance& a){
+ const auto& p=a.playback;
+ return Json::array({p.clip,p.time,p.speed,p.playing,p.loop,p.stopped,a.mixer.paused});
+}
+struct ClockState {AnimationPlayback playback;bool paused=false;};
+bool ReadClock(const Json& j,const SkeletalAsset& asset,ClockState& state){
+ if(!j.is_array()||j.size()!=7||!j[0].is_string()||!j[1].is_number()||!j[2].is_number())return false;
+ for(size_t i=3;i<7;++i)if(!j[i].is_boolean())return false;
+ auto& p=state.playback;
+ p.clip=j[0].get<std::string>();p.time=j[1].get<float>();p.speed=j[2].get<float>();
+ p.playing=j[3].get<bool>();p.loop=j[4].get<bool>();p.stopped=j[5].get<bool>();state.paused=j[6].get<bool>();
+ if(!std::isfinite(p.time)||p.time<0||!std::isfinite(p.speed))return false;
+ return p.clip.empty()||std::any_of(asset.clips.begin(),asset.clips.end(),[&](const auto& clip){
+  return clip.name==p.clip&&p.time<=clip.duration+.001f;
+ });
+}
+using Baseline=std::map<std::string,Json>;
+constexpr const char* DeltaFields[]={"entity","owner","state","p","q","v","w","scale","prefab"};
 bool Supported(const SceneObject* d) { return RepresentationIssue(d) == nullptr; }
 bool Data(const std::string& s){std::string error;return s.size()<=1024&&ScriptSystem::ValidateJson(s,error,false);}
 Json V(glm::dvec3 v){return Json::array({v.x,v.y,v.z});}
@@ -106,7 +130,8 @@ struct NetworkSession::Impl {
  uint64_t generation=1,nextEntity=1,nextPeer=1,tick=0,inputSequence=0;double now=0,lastPump=-1,lastSnapshot=-1,lastInputSend=-1,lastReceive=0,lastHeartbeat=-1,clientHandshake=-1,simulation=0;
  bool starting=false;
  struct Identity{std::string value,error;};std::shared_ptr<Identity> identity;JobHandle identityJob;
- struct Remote{Peer peer;uint32_t socket=0;std::string secret;double absent=0,lastInput=-1;uint64_t sequence=0;std::map<std::string,float> input;glm::dvec3 interest{0};double radius=1e12;};
+ Baseline received;
+ struct Remote{Baseline sent;double poseCredit=49152,wireCredit=122880,refill=0;size_t cursor=0;Peer peer;uint32_t socket=0;std::string secret;double absent=0,lastInput=-1;uint64_t sequence=0;std::map<std::string,float> input;glm::dvec3 interest{0};double radius=1e12;};
  std::set<uint32_t> rejectedSockets;
  std::map<std::string,Remote> peers;std::map<uint32_t,std::string> sockets;std::map<uint32_t,double> pending;
  std::map<std::string,Entry> entries;std::map<std::string,float> outgoing;
@@ -173,11 +198,12 @@ struct NetworkSession::Impl {
  }
  bool InputValue(const Json& j,std::map<std::string,float>& out){if(!j.is_object()||j.size()>32)return false;for(auto it=j.begin();it!=j.end();++it){if(std::find(options.controls.begin(),options.controls.end(),it.key())==options.controls.end()||!it.value().is_number())return false;double v=it.value().get<double>();auto* entry=world.SceneControl()->ProjectConfig().Settings().input.Find(it.key());if(!std::isfinite(v)||v< -1||v>1||!entry||entry->vector||(!entry->axis&&v!=0&&v!=1))return false;out[it.key()]=float(v);}return true;}
  void Welcome(uint32_t socket,const Json& j){
-  std::string hash,name,secret;if(!Text(j,"content",hash,64)||hash!=content||!Text(j,"name",name,64)||!Text(j,"token",secret,160)||j.value("version",0)!=1){Reject(socket,"Protocol/content mismatch or invalid hello");return;}
+  std::string hash,name,secret;if(!Text(j,"content",hash,64)||hash!=content||!Text(j,"name",name,64)||!Text(j,"token",secret,160)||j.value("version",0)!=2){Reject(socket,"Protocol/content mismatch or invalid hello");return;}
   Remote* remote=nullptr;for(auto& pair:peers)if(!secret.empty()&&pair.second.secret==secret&&!pair.second.peer.connected&&now-pair.second.absent<15)remote=&pair.second;
   if(!remote){if(peers.size()>=options.maxPeers){Reject(socket,"Session peer/reservation capacity reached");return;}Remote r;r.peer.id=std::to_string(nextPeer++);r.peer.name=name;r.secret=Token();std::string e;auto* player=world.Players().Create(name,world.SceneControl()->ProjectConfig().Settings().input,e);if(!player){Reject(socket,e);return;}player->input.SetLogicalMode(true);r.peer.player=player->id;remote=&peers.emplace(r.peer.id,std::move(r)).first->second;}
+  remote->sent.clear();remote->poseCredit=49152;remote->wireCredit=122880;remote->refill=simulation;
   remote->socket=socket;remote->peer.connected=true;remote->sequence=0;remote->lastInput=now;Neutral(*remote);sockets[socket]=remote->peer.id;pending.erase(socket);
-  Send(socket,{{"t","welcome"},{"version",1},{"session",session},{"peer",remote->peer.id},{"token",remote->secret},{"controls",options.controls}});
+  Send(socket,{{"t","welcome"},{"version",2},{"session",session},{"peer",remote->peer.id},{"token",remote->secret},{"controls",options.controls}});
   lastSnapshot=-1;
  }
  void HostMessage(uint32_t socket,const Json& j){
@@ -193,20 +219,36 @@ struct NetworkSession::Impl {
  }
  void ClientMessage(const Json& j){
   const auto type=j.value("t",std::string());if(type=="welcome"){
-   std::string nextSession,id,token;if(status!="connecting"||j.value("version",0)!=1||!Text(j,"session",nextSession,160)||!Text(j,"peer",id,20)||!Text(j,"token",token,160)||!j.contains("controls")||!j["controls"].is_array()||j["controls"].size()>32){Reject(1,"Invalid welcome");return;}
+   std::string nextSession,id,token;if(status!="connecting"||j.value("version",0)!=2||!Text(j,"session",nextSession,160)||!Text(j,"peer",id,20)||!Text(j,"token",token,160)||!j.contains("controls")||!j["controls"].is_array()||j["controls"].size()>32){Reject(1,"Invalid welcome");return;}
    options.controls.clear();for(auto& x:j["controls"]){if(!x.is_string()||x.get<std::string>().size()>64){Reject(1,"Invalid control schema");return;}options.controls.push_back(x.get<std::string>());}session=nextSession;peerId=id;reconnect=token;status="connected";error.clear();lastReceive=now;return;
   }
   if(type=="ping")return;
   if(type!="snapshot"||status!="connected"){Reject(1,"Unexpected server message");return;}
   uint64_t remoteTick=0;if(!Counter(j,"tick",remoteTick)||!j.contains("entries")||!j["entries"].is_array()||j["entries"].size()>64||!j.contains("peers")||!j["peers"].is_array()||j["peers"].size()>8){Reject(1,"Invalid snapshot envelope");return;}
   if(remoteTick<=tick&&snapshots)return;
+  // TCP deltas refer to the last delivered packet, even while a local
+  // skeleton is loading. Membership itself is always complete.
+  Baseline decoded;
+  for(auto row:j["entries"]){
+   std::string key;
+   if(!Text(row,"id",key,160)||decoded.count(key)){Reject(1,"Invalid snapshot identity");return;}
+   if(auto old=received.find(key);old!=received.end()){
+    for(auto field:DeltaFields)if(!row.contains(field)&&old->second.contains(field))row[field]=old->second[field];
+    for(auto field:{"rig","animated"})if(row.contains(field)&&row[field].is_null()){
+     if(old->second.contains(field))row[field]=old->second[field];else row.erase(field);
+    }
+   }
+   decoded.emplace(key,std::move(row));
+  }
+  received=std::move(decoded);
+  std::map<EntityId,ClockState> clocks;
   // Validate the entire publication before mutating any world state.
   std::map<std::string,Entry> next;std::map<EntityId,EntityPhysicalState> poses;size_t newReplicas=0;
   Spawns incoming;
   std::set<EntityId> wireIds,living;
   std::map<EntityId,SceneObject> pending;
   std::map<EntityId,PoseContribution> articulations;
-  for(auto& row:j["entries"]){Entry e;std::string entity;glm::dvec3 position,velocity,angular;
+  for(auto& [key,row]:received){Entry e;std::string entity;glm::dvec3 position,velocity,angular;
    if(!Text(row,"id",e.id,160)||!Text(row,"entity",entity,20)||!Text(row,"owner",e.owner,20)||!row.contains("state")||!Data(row["state"].dump())||entity.empty()||entity.find_first_not_of("0123456789")!=std::string::npos){Reject(1,"Invalid replicated entry");return;}
    try{e.entity=std::stoull(entity);}catch(...){Reject(1,"Invalid entity key");return;}
    if(!wireIds.insert(e.entity).second){Reject(1,"Duplicate replicated root");return;}
@@ -221,8 +263,10 @@ struct NetworkSession::Impl {
    if((runtime||!replicas.count(e.entity))&&replicas.size()-spawned.size()+ ++newReplicas>64){Reject(1,"Session replica capacity reached");return;}
    if(next.count(e.id)||poses.count(e.entity)){Reject(1,"Duplicate replicated identity");return;}
    EntityPhysicalState pose;pose.position=glm::vec3(position-world.Settings().worldOrigin);pose.rotation=glm::normalize(q);pose.linearVelocity=glm::vec3(velocity);pose.angularVelocity=glm::vec3(angular);
-   if(row.contains("rig")||row.contains("animated")){
-    const bool live=row.contains("animated");
+   if(row.contains("rig")||row.contains("animated")||row.contains("clip")){
+    const bool clock=row.contains("clip");
+    if(clock&&(!runtime||row.contains("rig")||row.contains("animated"))){Reject(1,"Invalid playback mode");return;}
+    const bool live=clock||row.contains("animated");
     const auto* d=pending.count(e.entity)?&pending.at(e.entity):world.RuntimeDefinition(e.entity);
     if(!d||!d->animation||!d->render||(live?(!runtime||row.contains("rig")):!d->ragdoll)){
      Reject(1,"Unexpected rig");return;
@@ -233,15 +277,23 @@ struct NetworkSession::Impl {
     const auto& mesh=d->render->meshAsset;
     auto asset=resources->TryGetSkeletal(mesh);
     if(!asset){
-     if(resources->RequestRig(mesh,JobPriority::High)==ResourceState::Failed)Reject(1,"Missing replica skeleton");
+     if(resources->RequestRig(mesh,JobPriority::High)==ResourceState::Failed){
+      Reject(1,"Missing replica skeleton");return;
+     }
+     // Retry only this new root. Other actors and despawns still publish.
+     if(pending.erase(e.entity)){incoming.erase(e.id);continue;}
      return;
     }
-    const auto* a=pending.count(e.entity)?nullptr:world.RuntimeAnimation(e.entity);
-    if((a&&a->external.size()>=16&&!a->external.count(ReplicaPose)&&!a->external.count(LivePose))||
-       !ReadPose(row[live?"animated":"rig"],asset->skeleton,articulations[e.entity])){
-     Reject(1,"Invalid replicated rig pose");return;
+    if(clock){
+     if(!ReadClock(row["clip"],*asset,clocks[e.entity])){Reject(1,"Invalid animation clock");return;}
+    }else{
+     const auto* a=pending.count(e.entity)?nullptr:world.RuntimeAnimation(e.entity);
+     if((a&&a->external.size()>=16&&!a->external.count(ReplicaPose)&&!a->external.count(LivePose))||
+        !ReadPose(row[live?"animated":"rig"],asset->skeleton,articulations[e.entity])){
+      Reject(1,"Invalid replicated rig pose");return;
+     }
+     if(live)living.insert(e.entity);
     }
-    if(live)living.insert(e.entity);
    }
    e.state=row["state"].dump();poses[e.entity]=pose;next[e.id]=std::move(e);
   }
@@ -273,6 +325,13 @@ struct NetworkSession::Impl {
     r.articulated=false;
     r.samples.clear();
    }
+   if(auto clock=clocks.find(pair.first);clock!=clocks.end()){
+    auto* a=world.RuntimeAnimation(pair.first);
+    a->mixer.Clear();a->mixer.paused=clock->second.paused;
+    a->playback=clock->second.playback;
+    a->preparedM70=false;
+    world.ResolveAnimationPose(*a,0);
+   }
    if(rig!=articulations.end()){
     r.live=live;
     std::string issue;
@@ -289,10 +348,62 @@ struct NetworkSession::Impl {
   }
   entries=std::move(next);peers=std::move(nextPeers);tick=remoteTick;lastReceive=now;++snapshots;
  }
+ // One ordered baseline per connection. Never replace an enqueued delta.
+ // Rotate expensive pose samples independently of the complete root roster.
+ void Publish(Remote& peer,Json& list,const Json& roster){
+  Baseline next;
+  std::vector<size_t> physical;
+  for(size_t i=0;i<list.size();++i){
+   auto& row=list[i];
+   auto id=row.at("id").get<std::string>();
+   next[id]=row;
+   if(auto old=peer.sent.find(id);old!=peer.sent.end()){
+    for(auto field:DeltaFields)
+     if(row.contains(field)&&old->second.contains(field)&&old->second[field]==row[field])row.erase(field);
+   }
+   if(row.contains("rig")||row.contains("animated")){
+    physical.push_back(i);
+    row[row.contains("rig")?"rig":"animated"]=nullptr;
+   }
+  }
+  Json message={{"t","snapshot"},{"tick",tick},{"entries",std::move(list)},{"peers",roster}};
+  size_t bytes=message.dump().size();
+  if(bytes>65536){error="Root snapshot exceeds 64 KiB";++rejected;return;}
+  auto& rows=message["entries"];
+  const double elapsed=simulation-peer.refill;
+  // Leave transport headroom for control traffic and charge gameplay first.
+  const double wire=std::min(122880.,peer.wireCredit+elapsed*122880.);
+  double credit=std::min(49152.,peer.poseCredit+elapsed*49152.);
+  size_t cursor=peer.cursor;
+  bool blocked=false;
+  for(size_t n=0;n<physical.size();++n){
+   const size_t index=(peer.cursor+n)%physical.size();
+   auto& row=rows[physical[index]];
+   const auto id=row.at("id").get<std::string>();
+   const char* field=row.contains("rig")?"rig":"animated";
+   auto& pose=next.at(id)[field];
+   const auto cost=pose.get_ref<const std::string&>().size();
+   auto old=peer.sent.find(id);
+   const bool known=old!=peer.sent.end()&&old->second.contains(field);
+   if(known&&old->second[field]==pose)continue;
+   if(cost<=credit&&bytes+cost<=wire&&bytes+cost<=65536&&!blocked){
+    row[field]=pose;
+    bytes+=cost;credit-=cost;cursor=index+1;
+   }else{
+    if(known)pose=old->second[field];
+    else {next.at(id).erase(field);row.erase(field);}
+    if(cost<=49152&&bytes+cost<=65536)blocked=true;
+    if(cost>49152)error="Physical pose exceeds 48 KiB sample budget";
+   }
+  }
+  if(Send(peer.socket,message)){
+   peer.sent=std::move(next);peer.wireCredit=std::max(0.,wire-bytes-4);peer.poseCredit=credit;peer.refill=simulation;peer.cursor=cursor;
+  }
+ }
  void Snapshot(){
   std::map<EntityId,std::string> packedRigs;
   Json roster=Json::array();roster.push_back({{"id","host"},{"name",options.name},{"connected",true}});for(auto& pair:peers)roster.push_back({{"id",pair.first},{"name",pair.second.peer.name},{"connected",pair.second.peer.connected}});
-  for(auto& remote:peers){auto& peer=remote.second;if(!peer.peer.connected)continue;Json list=Json::array();for(auto& pair:entries){auto& e=pair.second;EntityPhysicalState pose;if(!world.RuntimeDefinition(e.entity)||!world.GetEntityState(e.entity,pose))continue;auto absolute=world.Settings().worldOrigin+glm::dvec3(pose.position);if(glm::length(absolute-peer.interest)>peer.radius)continue;
+  for(auto& remote:peers){auto& peer=remote.second;if(!peer.peer.connected||transport.PendingBytes(peer.socket)>64)continue;Json list=Json::array();for(auto& pair:entries){auto& e=pair.second;EntityPhysicalState pose;if(!world.RuntimeDefinition(e.entity)||!world.GetEntityState(e.entity,pose))continue;auto absolute=world.Settings().worldOrigin+glm::dvec3(pose.position);if(glm::length(absolute-peer.interest)>peer.radius)continue;
     list.push_back({{"id",e.id},{"entity",std::to_string(e.entity)},{"owner",e.owner},{"state",Json::parse(e.state)},{"p",V(absolute)},{"q",{pose.rotation.x,pose.rotation.y,pose.rotation.z,pose.rotation.w}},{"v",V(pose.linearVelocity)},{"w",V(pose.angularVelocity)}});
     if(const auto* asset=world.SpawnedPrefab(e.entity)){
      list.back()["prefab"]=*asset;
@@ -303,12 +414,16 @@ struct NetworkSession::Impl {
     if(fallen||(definition->animation&&world.SpawnedPrefab(e.entity))){
      auto* animation=world.RuntimeAnimation(e.entity);
      if(!animation||!animation->asset||animation->finalPose.local.empty()){list.erase(list.size()-1);continue;}
+     if(!fallen&&ClipOnly(*definition,*animation)){
+      list.back()["clip"]=Playback(*animation);
+      continue;
+     }
      auto [packed,first]=packedRigs.try_emplace(e.entity);
      if(first)packed->second=PackPose(animation->finalPose);
      list.back()[fallen?"rig":"animated"]=packed->second;
     }
    }
-   const Json message={{"t","snapshot"},{"tick",tick},{"entries",list},{"peers",roster}};if(message.dump().size()>65536){error="Snapshot exceeds 64 KiB; reduce replicated state/entities";++rejected;continue;}Send(peer.socket,message,true);
+   Publish(peer,list,roster);
   }++snapshots;lastSnapshot=simulation;
  }
 };
@@ -321,7 +436,7 @@ void NetworkSession::Close(){
  if(p->identityJob.IsValid()){auto* r=p->world.Resources();if(r&&r->Jobs()){r->Jobs()->Cancel(p->identityJob);r->Jobs()->Forget(p->identityJob);}p->identityJob={};}p->identity.reset();
  p->transport.Stop();for(auto& pair:p->peers)p->RemovePlayer(pair.second);p->peers.clear();p->sockets.clear();p->pending.clear();
  for(auto& pair:p->replicas)if(p->world.RuntimeDefinition(pair.first)){if(pair.second.articulated)p->world.RemovePoseContribution(pair.first,pair.second.live?LivePose:ReplicaPose);auto original=pair.second.original;original.position=glm::vec3(pair.second.capturedOrigin+glm::dvec3(original.position)-p->world.Settings().worldOrigin);p->world.SetEntityState(pair.first,original);p->world.SetRenderVisible(pair.first,true,pair.second.visible);}
- p->replicas.clear();p->entries.clear();p->published.clear();p->outgoing.clear();p->mode="offline";p->status="offline";p->error.clear();p->peerId.clear();p->reconnect.clear();p->starting=false;p->lastPump=-1;p->tick=0;p->simulation=0;p->snapshots=0;p->inputSequence=0;p->lastSnapshot=-1;p->lastInputSend=-1;p->lastHeartbeat=-1;p->lastReceive=0;p->clientHandshake=-1;++p->generation;p->Gate(false);
+ p->received.clear();p->replicas.clear();p->entries.clear();p->published.clear();p->outgoing.clear();p->mode="offline";p->status="offline";p->error.clear();p->peerId.clear();p->reconnect.clear();p->starting=false;p->lastPump=-1;p->tick=0;p->simulation=0;p->snapshots=0;p->inputSequence=0;p->lastSnapshot=-1;p->lastInputSend=-1;p->lastHeartbeat=-1;p->lastReceive=0;p->clientHandshake=-1;++p->generation;p->Gate(false);
 }
 void NetworkSession::Pump(double now){
  if(!Active()||!std::isfinite(now)||(p->lastPump>=0&&now<p->lastPump))return;
@@ -339,7 +454,7 @@ void NetworkSession::Pump(double now){
   p->Reject(1,"Session handshake timed out");
  p->transport.Poll(now);
  for(auto& ev:p->transport.Events()){
-  if(ev.type==NetworkTransport::Event::Connected){if(p->mode=="host")p->pending[ev.peer]=now;else{p->clientHandshake=now;p->Send(1,{{"t","hello"},{"version",1},{"content",p->content},{"name",p->options.name},{"token",p->reconnect}});}}
+  if(ev.type==NetworkTransport::Event::Connected){if(p->mode=="host")p->pending[ev.peer]=now;else{p->clientHandshake=now;p->Send(1,{{"t","hello"},{"version",2},{"content",p->content},{"name",p->options.name},{"token",p->reconnect}});}}
   else if(ev.type==NetworkTransport::Event::Disconnected||ev.type==NetworkTransport::Event::Error){if(p->mode=="client"){p->status="disconnected";p->error=ev.data;p->outgoing.clear();}else if(auto i=p->sockets.find(ev.peer);i!=p->sockets.end()){auto& r=p->peers.at(i->second);++p->disconnects;r.peer.connected=false;r.absent=now;p->Neutral(r);p->sockets.erase(i);p->lastSnapshot=-1;}p->pending.erase(ev.peer);}
   else if(ev.type==NetworkTransport::Event::Message){if(p->rejectedSockets.count(ev.peer))continue;try{auto j=Json::parse(ev.data,[](int depth,Json::parse_event_t,const Json&){if(depth>16)throw std::runtime_error("message nesting exceeds16");return true;});if(!j.is_object()||!j.contains("t")||!j["t"].is_string())throw std::runtime_error("message object/type required");if(p->mode=="host")p->HostMessage(ev.peer,j);else p->ClientMessage(j);}catch(const std::exception& ex){p->Reject(ev.peer,std::string("Invalid network message: ")+ex.what());}}
  }
