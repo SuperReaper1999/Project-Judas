@@ -319,3 +319,36 @@ driver link cost. Keep the scalar filter zero-based and run
 `judas_shadow_sampling_render_tests` on both GLSL profiles after changes.
 The signed-loop prototype failed the scalar 330 checks on the GTX 970 even
 when the 450 gather path passed. Never infer correctness from link success.
+
+### Phase 4 CPU controls (Experimental base 3363510a)
+
+Linux Release, Ryzen 5 5600, GTX 970 driver 580.196.07. No cap, interval
+zero. Keep these three costs separate when reproducing the work.
+
+* **Millbrook** uses a disposable March Island project and a fresh quick save
+  at (47, 2.22, -31). The historical save was unavailable. At 1920×1080
+  present all 500 frames at one simulated 60 Hz tick each, load at 40,
+  look (750,0) at 131 and hold W then S for 180 frames each. Compare
+  intervals 131–490 and include the turn. Check the images at 124 and 495
+  and all per-frame draw, triangle, LOD and step counts. Matching the camera
+  alone is insufficient. The GL colour material counter averaged 5.22 → 2.90
+  ms in separate detailed traces. Only packets with one writer per uniform
+  may publish deltas. Keep invalidation for terrain and other external writes.
+  Both APIs still exceed 16.67 ms at the median.
+* **Combined courtyard** uses the whole-engine combined project with two
+  seconds of warm-up and six uncapped seconds. Filter to one-step frames
+  separately because most frames have no motor work. The 7 s GL 1080p
+  profile measured motor p95 1.63 → 1.45 ms with prepared poses, then
+  1.12 ms with endpoint rejection. Preserve candidate order, moving-body
+  interpolation and interior triangle crossings. The first lean one-step
+  p99 pairs in ms were GL 720p 4.93 → 4.35, Vulkan 720p 4.57 → 3.64,
+  Vulkan 1080p 4.43 → 3.95 and GL 1080p 5.07 → 6.26. Repeats overlapped
+  on GL 1080p. The 10% whole-frame improvement is unproven there. Verify
+  capture dimensions after desktop resize, all 32 supported actors, 5,000
+  live GPU particles, positive contacts and zero lost time.
+* **Carnage Impact** uses the tank, throttle from frame 100 and shot at
+  210. Align on the first release of column 8251 and the following five
+  ticks. The two final 1080p GL profiles recorded 4.50/4.82 ms inclusive
+  continuous collision time at release and at most 1.01 ms on the next
+  five ticks. Script fixed update took 4.71/5.01 ms at release. These are
+  event measurements, not a sustained CCD cost or a change to the solver.

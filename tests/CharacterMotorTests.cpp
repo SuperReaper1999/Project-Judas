@@ -17,6 +17,31 @@ bool Near(glm::vec3 a,glm::vec3 b,float eps=.02f){return glm::length(a-b)<eps;}
 void Tick(CharacterMotor& m,PhysicsWorld& p,const GravityField& g,int n){for(int i=0;i<n;++i){p.Step(1.f/60);m.Step(p,g,1.f/60);}}
 
 namespace {
+void PreparedSupportProbe() {
+    PhysicsWorld world;
+    world.Init();
+    const auto floor = world.CreateStaticBox({0,-.25f,0},{2,.25f,2},.6f,0);
+    world.SetMotionType(floor,BodyMotionType::Kinematic);
+    world.SetKinematicVelocity(floor,{0,6,0},{0,0,0});
+    world.Step(1.f/60);
+    const auto sweep = [&](float x, bool interpolate, float start) {
+        return world.SweepCapsuleMotion(.25f,.5f,{x,1,0},{1,0,0,0},{0,-.5f,0},
+                                        interpolate,start,1);
+    };
+    bool equal=true;
+    for(int i=-40;i<=40;++i) {
+        const float x=i/16.f;
+        const auto frozen=sweep(x,false,0), sampled=sweep(x,true,1);
+        equal &= frozen.hit==sampled.hit && frozen.distance==sampled.distance &&
+                 frozen.point==sampled.point && frozen.normal==sampled.normal &&
+                 frozen.hitBody.id==sampled.hitBody.id;
+    }
+    Check(equal,"prepared current support matches sampled pose across platform edges");
+    const auto moving=sweep(0,true,0),end=sweep(0,false,0);
+    Check(moving.hit && end.hit && moving.distance>end.distance && moving.distance<.25f,
+          "moving support still interpolates instead of freezing at the endpoint");
+}
+
 void StationaryCapsuleProbe() {
     PhysicsWorld world;
     world.Init();
@@ -263,6 +288,7 @@ void QuerySensorPaths(){
 }
 
 int main(){
+ PreparedSupportProbe();
  StationaryCapsuleProbe();
  QuerySensorPaths();
  UniformGravity g({0,-9.81f,0}),zero({0,0,0});PhysicsWorld p;p.Init();auto floor=p.CreateStaticBox({0,-.5,0},{20,.5,20},.6,0);

@@ -127,7 +127,7 @@ void Renderer::BindMaterial(const GpuMaterial* gpu, const MaterialBinding& bindi
                         MaterialModel model,bool doubleSided){
   // Other writers (notably terrain) invalidate the material-owned uniforms.
   const auto location=[&](const char* name){return shadow?glGetUniformLocation(program,name):MaterialUniform(name,solid);};
-  if(m_materialUniformState[shadow?1:0].Publish(uniforms,program,location))++m_stats.materialUniformPublishes;
+  if(m_materialUniformState[shadow?1:0].Publish(uniforms,program,location,true))++m_stats.materialUniformPublishes;
   else ++m_stats.materialUniformReuses;
   if(model==MaterialModel::Legacy||doubleSided)glDisable(GL_CULL_FACE);
   else {glEnable(GL_CULL_FACE);glCullFace(GL_BACK);}
@@ -179,12 +179,16 @@ void Renderer::BindMaterial(const GpuMaterial* gpu, const MaterialBinding& bindi
   publish(uniforms,authored.model,o.doubleSided.value_or(authored.doubleSided));
   return;
  }
- auto m=ApplyMaterialOverride(authored,binding.overrides);
+ // Texture handles are already resolved by mapTexture. Read scalar overrides
+ // directly so a draw never copies image data or asset strings.
+ const auto& m=authored;
+ const auto& o=binding.overrides;
+ const auto mode=o.alpha.value_or(m.alpha);
  JudasRender::MaterialUniformBatch uniforms;
- uniforms.Int("uAlphaMode",int(m.alpha));
- uniforms.Float("uAlphaCutoff",m.alphaCutoff);
+ uniforms.Int("uAlphaMode",int(mode));
+ uniforms.Float("uAlphaCutoff",o.alphaCutoff.value_or(m.alphaCutoff));
  uniforms.Int("uFlipV",m.flipV);
- const glm::vec4 uv(m.uvScale,m.uvOffset);
+ const glm::vec4 uv(o.uvScale.value_or(m.uvScale),o.uvOffset.value_or(m.uvOffset));
  uniforms.Vec4("uUVTransform",glm::value_ptr(uv));
  const char* uvSets[]={"uMapUVSet[0]","uMapUVSet[1]","uMapUVSet[2]","uMapUVSet[3]","uMapUVSet[4]"};
  const char* uvTransforms[]={"uMapUVTransform[0]","uMapUVTransform[1]","uMapUVTransform[2]","uMapUVTransform[3]","uMapUVTransform[4]"};
@@ -200,7 +204,7 @@ void Renderer::BindMaterial(const GpuMaterial* gpu, const MaterialBinding& bindi
  // temporarily change texture state. Texture/sampler binding is never cached.
  auto emissionTexture=mapTexture(4);
  if(m.model!=MaterialModel::Legacy)emissionTexture=ColourTexture(emissionTexture);
- const bool anisotropic=m.alpha==MaterialAlpha::Opaque;
+ const bool anisotropic=mode==MaterialAlpha::Opaque;
  bindBase(anisotropic);
   if(m_capabilities.modernTier){
    // Ordinary mesh and terrain draws are mutually exclusive on unit 12.
@@ -218,10 +222,10 @@ void Renderer::BindMaterial(const GpuMaterial* gpu, const MaterialBinding& bindi
   uniforms.Int("uHairShading",binding.hairShading);
   uniforms.Int("uModern",m_linearRendering);
   uniforms.Int("uBaseLinear",ValidTexture(base)&&(m_textures[base.id].sceneLinear||m_textures[base.id].srgb));
-  uniforms.Vec4("uBaseFactor",glm::value_ptr(m.baseColor));
-  uniforms.Float("uMetallic",m.metallic); uniforms.Float("uRoughness",m.roughness);
-  uniforms.Float("uNormalStrength",m.normalStrength); uniforms.Float("uOcclusionStrength",m.occlusionStrength);
-  uniforms.Vec3("uEmission",glm::value_ptr(m.emissive)); uniforms.Float("uEmissionIntensity",m.emissiveIntensity);
+  uniforms.Vec4("uBaseFactor",glm::value_ptr(o.baseColor.value_or(m.baseColor)));
+  uniforms.Float("uMetallic",o.metallic.value_or(m.metallic)); uniforms.Float("uRoughness",o.roughness.value_or(m.roughness));
+  uniforms.Float("uNormalStrength",o.normalStrength.value_or(m.normalStrength)); uniforms.Float("uOcclusionStrength",o.occlusionStrength.value_or(m.occlusionStrength));
+  uniforms.Vec3("uEmission",glm::value_ptr(o.emissive.value_or(m.emissive))); uniforms.Float("uEmissionIntensity",o.emissiveIntensity.value_or(m.emissiveIntensity));
   uniforms.Int("uEmissiveLinear",ValidTexture(emissionTexture)&&(m_textures[emissionTexture.id].srgb||m_textures[emissionTexture.id].sceneLinear));
   const char* names[]={"uMR","uNormal","uOcclusion","uEmissive"};
   const char* present[]={"uHasMR","uHasNormal","uHasOcclusion","uHasEmissive"};
@@ -243,7 +247,7 @@ void Renderer::BindMaterial(const GpuMaterial* gpu, const MaterialBinding& bindi
    glActiveTexture(GL_TEXTURE0+9+i); glBindTexture(GL_TEXTURE_2D,textures[i]); glBindSampler(9+i,0);
    uniforms.Int(envNames[i],int(9+i));
   }
- publish(uniforms,m.model,m.doubleSided);
+ publish(uniforms,m.model,o.doubleSided.value_or(m.doubleSided));
 }
 void Renderer::FlushMaterialBlends(){
  if(m_blendDraws.empty())return;

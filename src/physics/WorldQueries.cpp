@@ -2,6 +2,40 @@
 
 using namespace JudasPhysicsDetail;
 
+namespace {
+void ConsiderCapsulePrimitive(ClosestBodyResult& result, unsigned i, const PrimitivePose& primitive,
+                              const glm::vec3& segA, const glm::vec3& segB, float capsuleRadius) {
+    CapsuleDistance capsuleDistance;
+    if (primitive.shape.type == ShapeType::Sphere) {
+        capsuleDistance = CapsuleDistanceToSphere(
+            segA, segB, capsuleRadius, primitive.body.position, primitive.shape.radius);
+    } else if (primitive.shape.type == ShapeType::Box) {
+        capsuleDistance =
+            CapsuleDistanceToBox(segA, segB, capsuleRadius, primitive.body.position,
+                                 primitive.body.orientation, primitive.shape.halfExtents);
+    } else if (primitive.shape.asset) {
+        // This sampler only uses distance <= 0 to bracket overlap. A
+        // triangle outside the capsule AABB cannot overlap it; use
+        // the cooked BVH instead of scanning the entire mesh at
+        // every one of the 24 sweep/20 refinement samples. Convex
+        // containment still takes the evaluator's full inside path.
+        const auto d = SegmentGeometry(glm::dvec3(segA), glm::dvec3(segB), capsuleRadius,
+                                       primitive, 0);
+        if (!d.valid)
+            return;
+        capsuleDistance = {float(d.gap), glm::vec3(d.normal), glm::vec3(d.point)};
+    } else {
+        return;
+    }
+    if (capsuleDistance.distance < result.distance) {
+        result.distance = capsuleDistance.distance;
+        result.normal = capsuleDistance.normal;
+        result.point = capsuleDistance.otherPoint;
+        result.bodyIndex = static_cast<int>(i);
+    }
+}
+}
+
 auto PhysicsWorld::Impl::ClosestBodyToCapsule(const std::vector<unsigned int> &candidates,
                                               const glm::vec3 &segA, const glm::vec3 &segB,
                                               float capsuleRadius, float bodyMotionAlpha,
@@ -64,34 +98,7 @@ auto PhysicsWorld::Impl::ClosestBodyToCapsule(const std::vector<unsigned int> &c
         }
         for (int part = 0; part < PrimitiveCount(body.shape); ++part) {
             const PrimitivePose primitive = PrimitiveAt(body.shape, sampledBody, part);
-            CapsuleDistance capsuleDistance;
-            if (primitive.shape.type == ShapeType::Sphere) {
-                capsuleDistance = CapsuleDistanceToSphere(
-                    segA, segB, capsuleRadius, primitive.body.position, primitive.shape.radius);
-            } else if (primitive.shape.type == ShapeType::Box) {
-                capsuleDistance =
-                    CapsuleDistanceToBox(segA, segB, capsuleRadius, primitive.body.position,
-                                         primitive.body.orientation, primitive.shape.halfExtents);
-            } else if (primitive.shape.asset) {
-                // This sampler only uses distance <= 0 to bracket overlap. A
-                // triangle outside the capsule AABB cannot overlap it; use
-                // the cooked BVH instead of scanning the entire mesh at
-                // every one of the 24 sweep/20 refinement samples. Convex
-                // containment still takes the evaluator's full inside path.
-                const auto d = SegmentGeometry(glm::dvec3(segA), glm::dvec3(segB), capsuleRadius,
-                                               primitive, 0);
-                if (!d.valid)
-                    continue;
-                capsuleDistance = {float(d.gap), glm::vec3(d.normal), glm::vec3(d.point)};
-            } else {
-                continue;
-            }
-            if (capsuleDistance.distance < result.distance) {
-                result.distance = capsuleDistance.distance;
-                result.normal = capsuleDistance.normal;
-                result.point = capsuleDistance.otherPoint;
-                result.bodyIndex = static_cast<int>(i);
-            }
+            ConsiderCapsulePrimitive(result, i, primitive, segA, segB, capsuleRadius);
         }
     }
     return result;
@@ -252,6 +259,21 @@ ShapeSweepHit PhysicsWorld::SweepCapsuleMotion(
         std::any_of(candidates.begin(), candidates.end(), [&](unsigned slot) {
             return m_impl->bodies[slot].HasMotion();
         });
+    // Static poses are invariant throughout the march and bisection. Resolve
+    // cooked assets once in broadphase order. Keep the sampled path for motion,
+    // terrain, multi-part shapes and single-sample penetration probes.
+    std::vector<PrimitivePose> prepared;
+    if (!interpolateBody && displacement != glm::vec3(0) &&
+        std::all_of(candidates.begin(), candidates.end(), [&](unsigned slot) {
+            const auto& shape = m_impl->bodies[slot].shape;
+            return shape.type != ShapeType::Terrain && PrimitiveCount(shape) == 1;
+        })) {
+        prepared.reserve(candidates.size());
+        for (auto slot : candidates) {
+            const auto& body = m_impl->bodies[slot];
+            prepared.push_back(PrimitiveAt(body.shape, body.rigidBody, 0));
+        }
+    }
     glm::vec3 previousCenter(0);
     float previousAlpha = 0;
     std::optional<ClosestBodyResult> previousResult;
@@ -265,8 +287,14 @@ ShapeSweepHit PhysicsWorld::SweepCapsuleMotion(
             (!interpolateBody || previousAlpha==bodyMotionAlpha))
             return *previousResult;
         const auto [segA, segB] = worldSegmentAt(center);
-        const auto sample = m_impl->ClosestBodyToCapsule(candidates, segA, segB, capsuleRadius,
+        ClosestBodyResult sample;
+        if (!prepared.empty()) {
+            for (size_t i = 0; i < prepared.size(); ++i)
+                ConsiderCapsulePrimitive(sample, candidates[i], prepared[i], segA, segB, capsuleRadius);
+        } else {
+            sample = m_impl->ClosestBodyToCapsule(candidates, segA, segB, capsuleRadius,
                                                         bodyMotionAlpha, interpolateDynamicBodyMotion);
+        }
         previousCenter = center;
         previousAlpha = bodyMotionAlpha;
         previousResult = sample;

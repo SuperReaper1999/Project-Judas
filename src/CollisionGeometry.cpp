@@ -32,6 +32,14 @@ void segmentPair(V a,V b,V c,V d,V& p,V& q) {
  p=a+s*v;q=c+t*w;
 }
 std::pair<V,V> segmentTriangle(V a,V b,V x,V y,V z) {
+ // A linear projection reaches its extrema at triangle vertices. If the
+ // whole triangle projects beyond one endpoint, that endpoint is closest
+ // for every triangle point. No plane intersection or edge pairs required.
+ const V axis=b-a;
+ if(glm::dot(axis,x-a)<-eps && glm::dot(axis,y-a)<-eps && glm::dot(axis,z-a)<-eps)
+  return {a,nearestTriangle(a,x,y,z)};
+ if(glm::dot(axis,x-b)>eps && glm::dot(axis,y-b)>eps && glm::dot(axis,z-b)>eps)
+  return {b,nearestTriangle(b,x,y,z)};
  V n=unit(glm::cross(y-x,z-x));double da=glm::dot(n,a-x),db=glm::dot(n,b-x);
  if(da*db<=0&&std::abs(da-db)>eps){V p=a+(b-a)*(da/(da-db));V q=nearestTriangle(p,x,y,z);if(glm::length(p-q)<eps)return {p,p};}
  V p=a,q=nearestTriangle(a,x,y,z);double best=glm::dot(p-q,p-q);

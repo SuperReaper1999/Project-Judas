@@ -54,6 +54,16 @@ int main() {
     Check(same,"actual GPU matrix retains all nine values");
     GLint integer=-1;glGetUniformiv(GLuint(program),location("uAlphaMode"),&integer);
     Check(integer==0,"integer uniform is published without float reinterpretation");
+    JudasRender::MaterialUniformBatch changed;
+    changed.Int("uAlphaMode",0); changed.Float("uRoughness",.625f);
+    changed.Vec4("uBaseFactor",colour); changed.Vec3("uEmission",emission);
+    changed.Mat3("uEnvironmentInverse",matrix);
+    unsigned queries=0;
+    const auto countLocation=[&](const char* name){++queries;return location(name);};
+    cache.Publish(changed,GLuint(program),countLocation,true);
+    glGetUniformfv(GLuint(program),location("uRoughness"),&value);
+    Check(queries==1 && value==.625f,"only changed material scalar reaches GL");
+    cache.Publish(packet,GLuint(program),location,true);
     glUniform1f(location("uRoughness"),.9f);cache.Invalidate();
     Check(cache.Publish(packet,GLuint(program),location),"external writer invalidation forces restoration");
     glGetUniformfv(GLuint(program),location("uRoughness"),&value);

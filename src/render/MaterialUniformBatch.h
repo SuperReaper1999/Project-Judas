@@ -35,9 +35,19 @@ public:
             visit(write.name.data(), write.kind, write.integer, m_data.data() + write.offset);
         }
     }
-    template<class Resolve> void Publish(Resolve&& location) const {
+    // Delta publication requires a single write per uniform, including aliases.
+    // Compare names as well as positions because optional maps change the layout.
+    template<class Resolve> void Publish(Resolve&& location, const MaterialUniformBatch* prior=nullptr) const {
         for (unsigned i = 0; i < m_count; ++i) {
             const auto& write = m_writes[i];
+            if (prior && i < prior->m_count) {
+                const auto& old = prior->m_writes[i];
+                const unsigned end = i+1 < m_count ? m_writes[i+1].offset : m_values;
+                if (write.kind == old.kind && write.integer == old.integer &&
+                    !std::strcmp(write.name.data(), old.name.data()) &&
+                    !std::memcmp(m_data.data()+write.offset, prior->m_data.data()+old.offset,
+                                 (end-write.offset)*sizeof(GLfloat))) continue;
+            }
             const auto uniform = location(write.name.data());
             const auto* value = m_data.data() + write.offset;
             switch (write.kind) {
@@ -72,12 +82,13 @@ struct MaterialUniformCache {
     GLuint program=0;
     bool valid=false;
     void Invalidate() { valid=false; }
-    template<class Resolve> bool Publish(const MaterialUniformBatch& next, GLuint shader, Resolve&& location) {
+    template<class Resolve> bool Publish(const MaterialUniformBatch& next, GLuint shader, Resolve&& location, bool uniqueWrites=false) {
         if (valid && program == shader && values.Same(next)) return false;
         // If lookup/allocation throws partway through publication, never claim
         // the old values still describe the current GL program.
+        const auto* prior = uniqueWrites && valid && program == shader ? &values : nullptr;
         valid=false;
-        next.Publish(location);
+        next.Publish(location, prior);
         values=next; program=shader; valid=true;
         return true;
     }

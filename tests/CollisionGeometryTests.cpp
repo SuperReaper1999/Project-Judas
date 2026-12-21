@@ -88,6 +88,21 @@ int main(){try{
  // Tilted face contacts must report their own witness depths, not one SAT
  // minimum copied onto every corner. Verify geometry independently of solver.
  PrimitivePose tilted,flatSheet;tilted.shape=Shape::Box({.4,.2,.3});tilted.parentPosition={0,.23,0};tilted.parentOrientation=glm::angleAxis(.3f,glm::vec3(0,0,1));flatSheet.shape=mesh;
+ // A whole face beyond a capsule end must give the same witness as the
+ // endpoint alone, including on the shared diagonal and beyond a rim.
+ for(double x:{0.,3.,10.125}) {
+  const glm::dvec3 foot(x,.25,0),head(x,1.25,0);
+  const auto reference=SegmentGeometry(foot,foot,.3,flatSheet);
+  for(bool reverse:{false,true}) {
+   const auto hit=SegmentGeometry(reverse?head:foot,reverse?foot:head,.3,flatSheet);
+   require(reference.valid && hit.valid && hit.gap==reference.gap &&
+           hit.point==reference.point && hit.normal==reference.normal,
+           "capsule endpoint agrees with point witness in either direction");
+  }
+ }
+ const auto crossing=SegmentGeometry({0,-.1,0},{0,.2,0},.3,flatSheet);
+ require(crossing.valid && std::abs(crossing.gap+.3)<1e-9,
+         "interior crossing still tests the segment");
  for(double margin:{0.,.2}){auto contact=CookedContacts(tilted,flatSheet,margin);require(contact.count>0,"inclined box real mesh contacts exist");for(int i=0;i<contact.count;++i){auto& c=contact.points[i];auto wa=glm::dvec3(tilted.parentPosition)+glm::mat3_cast(glm::normalize(glm::dquat(tilted.parentOrientation)))*c.localWitnessA;auto wb=c.localWitnessB;require(std::abs(c.signedSeparation-glm::dot(c.preciseNormal,wa-wb))<1e-9,"each clipped contact uses its actual witness plane gap");require(c.signedSeparation<=margin,"above-margin tilted witnesses are excluded");}}
  require(asset.polygons.size()==6&&asset.edges.size()==12,"cooked cube has six full contact faces, twelve physical edges");
  // CCD asks an exact Boolean question; physical response still uses the full
