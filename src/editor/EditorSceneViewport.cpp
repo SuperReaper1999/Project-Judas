@@ -408,7 +408,17 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
             io.MouseDown[ImGuiMouseButton_Left], io.MouseDown[ImGuiMouseButton_Right],
             ImGui::IsKeyPressed(ImGuiKey_Escape), context.panels.status);
     }
-    if (tilemapEditor && tilemapEditor->painting) {
+    glm::vec3 roadOrigin, roadRay;
+    if (context.panels.showRoadSpline) {
+        gizmoLines.Clear();
+        ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), roadOrigin, roadRay);
+    }
+    const bool roadActive = context.panels.showRoadSpline &&
+        RoadSpline::Tool(road, context, gizmoLines, viewportOwnsMouse && !brushOwns, roadOrigin, roadRay);
+    if (roadActive) {
+        brushOwns = true;
+        hoverAxis = GizmoAxis::None;
+    } else if (tilemapEditor && tilemapEditor->painting) {
         gizmoLines.Clear();
         hoverAxis = GizmoAxis::None;
     } else

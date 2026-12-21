@@ -310,6 +310,7 @@ void DrawEditorMainMenu(EditorDocument &doc, EditorPanelState &state, EditorRequ
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Create", editing)) {
+        ImGui::MenuItem("Road spline...", nullptr, &state.showRoadSpline);
         DrawEditorCreationItems(state, requests);
         ImGui::EndMenu();
     }

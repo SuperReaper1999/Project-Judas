@@ -1,5 +1,6 @@
 #pragma once
 #include "DebugDraw.h"
+#include "RoadSpline.h"
 #include "EditorCamera.h"
 #include "EditorPicking.h"
 #include "GizmoMath.h"
@@ -31,6 +32,7 @@ struct EditorSceneViewport {
     void BeginObservation(glm::dvec3 authoredOrigin);
     void EndObservation(EditorContext &);
     EditorCamera camera;
+    RoadSpline::Draft road;
     EditorScenePicker picker;
     RenderTargetHandle target;
     EditorCameraGestureState gesture;

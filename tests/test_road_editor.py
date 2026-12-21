@@ -1,0 +1,98 @@
+"""Launch the editor and exported Vehicles Workshop in a fresh scratch directory."""
+from pathlib import Path
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def prepare(run):
+    game = run / "game"
+    shutil.copytree(ROOT / "projects/vehicle_v2_workshop", game)
+    scene = game / "Scenes/workshop.judas"
+    # No ground, original lane or alternate vehicles. Only the generated road
+    # can support the workshop's original powered chassis and four wheels.
+    keep = {1, 1000, *range(100, 200)}
+    scene.write_text(re.sub(r"^object (\d+) .*?^end\n",
+                            lambda m: m[0] if int(m[1]) in keep else "",
+                            scene.read_text(), flags=re.M | re.S))
+    (run / "create.0.road").write_text(
+        "-14 0 21\n-14 0 5\n-15 0 -8\n-12 0 -23\n-7 0 -40\n1 0 -60\n12 0 -85\n")
+    scripts = game / "Assets/Scripts"
+    layout = scripts / "layout.js"
+    cars = json.loads(layout.read_text().split("=", 1)[1].strip().rstrip(";"))
+    layout.write_text("export const vehicles=" + json.dumps(cars[:1]) + ";\n")
+    # Supply the same pedal and steering commands to the real driver in both
+    # processes. Never write pose, velocity, wheel contact or support forces.
+    driver = scripts / "workshop.js"
+    text = driver.read_text().replace("import {world,", "import {console,world,")
+    text = text.replace("fixedUpdate(){", """fixedUpdate(){
+        this.t=(this.t??0)+1;
+        const car=world.entity('100'), pos=car.transform.position;
+        if(this.t%15===0)console.log("ROAD "+JSON.stringify([this.t,pos.x,pos.y,pos.z,wheelsOf(car).filter(w=>w.wheel.state.contact).length]));""")
+    text = text.replace("input.axis('vehicle_throttle')", "(this.t>30?.62:0)")
+    text = text.replace("-input.axis('vehicle_steer')", "(pos.z < -5 && pos.z > -37 ? -.09 : 0)")
+    driver.write_text(text)
+    for suffix in ["0.play", "0.drive", "0.resident", "0.capture", "1.quit"]:
+        (run / ("play." + suffix)).touch()
+    return game / "Vehicle_V2_Workshop.judasproj", scene
+
+
+def samples(log):
+    rows = [json.loads(line) for line in re.findall(r"ROAD (\[[^\n]+?\])", log)]
+    drive = [row for row in rows if 15 <= row[0] <= 450]
+    assert [p[0] for p in drive] == list(range(15, 451, 15)), rows
+    assert all(p[4] == 4 and .65 < p[2] < .95 for p in drive), drive
+    assert drive[-1][3] < -35 and drive[-1][1] > -10, drive[-1]
+    return drive
+
+
+def main(build, run):
+    run.mkdir()
+    project, scene = prepare(run)
+    env = dict(os.environ, SDL_AUDIODRIVER="dummy", JUDAS_ENGINE_ROOT=str(ROOT),
+               XDG_DATA_HOME=str(run / "data"), XDG_CONFIG_HOME=str(run / "config"),
+               XDG_CACHE_HOME=str(run / "cache"), XDG_STATE_HOME=str(run / "state"))
+
+    def launch(name, args, **extra):
+        log = run / (name + ".log")
+        err = run / (name + ".stderr")
+        with log.open("w") as out, err.open("w") as diagnostics:
+            subprocess.run(args, env=dict(env, **extra), cwd=ROOT, timeout=240,
+                           stdout=out, stderr=diagnostics, check=True)
+        return log.read_text() + "\n" + err.read_text()
+
+    def editor(name):
+        return launch(name, [build / "judas_editor", project],
+                      JUDAS_EDITOR_AUTOTEST=str(run / name), JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES="1")
+
+    author = editor("create")
+    assert "[road] author PASS" in author
+    shutil.copyfile(run / "create.0.saved.judas", scene)
+    play = editor("play")
+    assert "finished 0" in play and "failed=0" in play and "diagnostics=0" in play
+    expected = samples(play)
+    launch("export", [build / "judas_export", "--native", project, run / "cooked"])
+    moved = run / "relocated"
+    (run / "cooked").rename(moved)
+    (run / "game").rename(run / "source-away")
+    for api in ("opengl", "vulkan"):
+        for height in (720, 1080):
+            name = f"{api}-{height}"
+            route = run / (name + ".txt")
+            width = height * 16 // 9
+            route.write_text(f"FRAMES 231\nENTITY 100\nFRAME_SECONDS 0.033333333\nPRESENT_ALL\n"
+                             f"EXPECT_VIEWPORT {width} {height} 30\nSCREENSHOT 175 {run}/{name}.png\n")
+            result = launch(name, [moved / "judas"], JUDAS_TEST_SCRIPT=str(route),
+                            JUDAS_WINDOW_SIZE=f"{width}x{height}", JUDAS_GRAPHICS=api)
+            actual = samples(result)
+            assert all(abs(x-y) < 1e-4 for a,b in zip(actual,expected) for x,y in zip(a,b))
+            print(name, actual[-1])
+
+
+if __name__ == "__main__":
+    main(*(Path(p).resolve() for p in sys.argv[1:]))

@@ -234,6 +234,7 @@ struct EditorPanelState {
     bool gizmoIndividualOrigins = false;
     DebugViewOptions debug;
     bool showTilemapEditor = false;
+    bool showRoadSpline = false;
     std::string tilemapPalette;
     bool showSpriteSheetEditor = false;
     std::string spriteSheetEdit;

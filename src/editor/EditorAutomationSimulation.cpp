@@ -5,6 +5,8 @@
 #include "ComponentEditors.h"
 #include "EditorApplication.h"
 #include "EditorAutomation.h"
+#include "EditorContext.h"
+#include "RoadSpline.h"
 #include "EngineHost.h"
 #include "InteractivePlay.h"
 #include "ModAuthoring.h"
@@ -294,6 +296,34 @@ void EditorAutomation::RunPlayCycle() {
     if (autotestFrame < 12 || app.m_playSession.Preparing())
         return;
     const std::string prefix = std::string(autotest) + "." + std::to_string(playCycle);
+    // Test-only authoring pass. Only write the autotest snapshot, never the input scene.
+    if (!playFrame && fs::exists(prefix + ".road")) {
+        EditorRequests requests;
+        auto ctx = app.Context(requests);
+        RoadSpline::Draft road;
+        std::ifstream input(prefix + ".road");
+        std::string error;
+        glm::vec3 point;
+        while (input >> point.x >> point.y >> point.z) road.points.push_back(point);
+        bool ok = RoadSpline::Apply(road, ctx, error);
+        const auto original = road.mesh;
+        if (ok && road.points.size() >= 3) {
+            road.points[2].x += 1;
+            ok = RoadSpline::Apply(road, ctx, error) && original != road.mesh;
+            if (ok) {
+                ctx.document.Undo();
+                RoadSpline::Draft restored;
+                ok = RoadSpline::Load(restored, ctx) && restored.mesh == original;
+                ctx.document.Redo();
+                ok = ok && RoadSpline::Load(restored, ctx) && restored.points == road.points;
+            }
+        }
+        if (ok) ok = SaveSceneToFile(ctx.document.GetScene(), prefix + ".saved.judas", error);
+        std::fprintf(stderr, "[road] author %s %s\n", ok ? "PASS" : "FAIL", error.c_str());
+        navigationCheck(ok, "Road generation and edit");
+        app.m_quit = true;
+        return;
+    }
     auto *toolbar = ImGui::FindWindowByName("##workspaceToolbar");
     if (!toolbar || autotestFrame > 6000) {
         navigationCheck(false, "Play cycle toolbar or timeout");
@@ -329,6 +359,8 @@ void EditorAutomation::RunPlayCycle() {
             }
             ++playFrame;
             if (fs::exists(prefix + ".fields") && RunLiveInspectorCheck(prefix))
+                return;
+            if (fs::exists(prefix + ".drive") && app.m_playSession.play->FixedStepsSinceReset() < 460)
                 return;
             if (playFrame < 32)
                 return;
