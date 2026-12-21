@@ -3,6 +3,7 @@
 #include "RoadJunction.h"
 #include "../../third_party/nlohmann/json.hpp"
 #include "TerrainV2Editor.h"
+#include "TerrainRevision.h"
 #include "terrain/TerrainAsset.h"
 #include "terrain/TerrainCook.h"
 #include "authoring/AuthoringDocument.h"
@@ -237,10 +238,7 @@ bool Landscape(const Draft& d,EditorContext& c,TerrainV2::Source& source,std::st
     }
     return pages.ReadAll(source,error);
 }
-struct Products {
-    std::string terrain=MintAssetId(), mesh=MintAssetId(), texture=MintAssetId();
-    glm::vec3 bounds{};
-};
+using TerrainRevision::Products;
 bool CookGrade(const Draft& d,EditorContext& c,const Bend& bend,glm::vec3 origin,
                Products& products,std::string& error){
     TerrainV2::Source source;
@@ -256,38 +254,7 @@ bool CookGrade(const Draft& d,EditorContext& c,const Bend& bend,glm::vec3 origin
     Earthworks stats;
     if(!Grade(source,local,d,d.shoulder,d.clearance,stats,error) ||
        !TerrainV2::Validate(source,error))return false;
-    auto heights=std::minmax_element(source.heights.begin(),source.heights.end());
-    products.bounds={(source.samplesX-1)*source.spacing*.5f,
-                     std::max(std::abs(*heights.first),std::abs(*heights.second))+1,
-                     (source.samplesZ-1)*source.spacing*.5f};
-    auto root=fs::path(c.project.RootDir());
-    auto stem="grade-"+products.terrain;
-    auto input=root/"Authoring"/(stem+".judasterrain2");
-    auto folder=fs::path(c.project.AssetsDir())/"Terrain"/products.terrain;
-    auto output=folder/(stem+".judasmodel");
-    if(!ValidateTerrainWritePath(input.string(),error) ||
-       !ValidateTerrainWritePath(output.string(),error))return false;
-    if(!PublishAuthoringOutputs(input.parent_path().string(),
-            {{input.string(),TerrainV2::Serialize(source),{},false}},error))return false;
-    std::string name="terrain",mode="v2-native",in=input.string(),out=output.string();
-    char* args[]={name.data(),mode.data(),in.data(),out.data()};
-    if(TerrainV2AuthorCommand(4,args)!=0){
-        error="Terrain cook failed. Original landscape retained.";return false;
-    }
-    auto meta=[&](const char* extension,const std::string& id,AssetType type){
-        auto file=output;
-        file.replace_extension(extension);
-        return AssetDatabase::WriteMeta(file.string()+".judasmeta",id,type,
-                                        input.lexically_relative(root).generic_string(),error);
-    };
-    if(!meta(".judasmodel",products.mesh,AssetType::Mesh) ||
-       !meta(".preview.tga",products.texture,AssetType::Texture) ||
-       !meta(".judasterrain",products.terrain,AssetType::Terrain))return false;
-    c.assets.Scan(c.project.RootDir(),c.project.AssetsDir());
-    for(auto& id:{products.mesh,products.texture,products.terrain}){
-        auto record=c.assets.Find(id);
-        if(!record || record->missing){error="Graded landscape not registered.";return false;}
-    }
+    if(!TerrainRevision::Cook(source,c,products,"grade-",error))return false;
     error="Graded samples: "+std::to_string(stats.cut)+" cut, "+std::to_string(stats.fill)+" filled. Save the scene.";
     return true;
 }
@@ -413,12 +380,7 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade) {
     doc.BeginEdit();
     if(grade){
         auto* terrain=doc.GetScene().Find(draft.landscape);
-        terrain->landscape->asset=products.terrain;
-        terrain->body->halfExtents=products.bounds;
-        terrain->render->halfExtents=products.bounds;
-        terrain->render->shape=SceneShape::Mesh;
-        terrain->render->meshAsset=products.mesh;
-        terrain->render->textureAsset=products.texture;
+        TerrainRevision::Install(terrain,products);
     }
     if(!draft.object) {
         o=&doc.GetScene().CreateObject(draft.layout?layouts[draft.layout]:kinds[draft.kind]);

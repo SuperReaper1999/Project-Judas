@@ -7,6 +7,7 @@
 #include "EditorAutomation.h"
 #include "EditorContext.h"
 #include "RoadJunction.h"
+#include "LakeBrush.h"
 #include "EngineHost.h"
 #include "InteractivePlay.h"
 #include "ModAuthoring.h"
@@ -296,6 +297,54 @@ void EditorAutomation::RunPlayCycle() {
     if (autotestFrame < 12 || app.m_playSession.Preparing())
         return;
     const std::string prefix = std::string(autotest) + "." + std::to_string(playCycle);
+    if (!playFrame && (fs::exists(prefix+".lake-new") || fs::exists(prefix+".lake-edit") ||
+                       fs::exists(prefix+".lake-check"))) {
+        EditorRequests requests;
+        auto ctx=app.Context(requests);
+        auto& doc=ctx.document;
+        std::string error;
+        LakeBrush::Draft d;
+        bool creating=fs::exists(prefix+".lake-new");
+        bool checking=fs::exists(prefix+".lake-check");
+        bool ok=true;
+        if(!creating){
+            doc.Select(50);
+            ok=LakeBrush::Load(d,ctx,error);
+        }
+        if(checking){
+            ok=ok && d.depth==2.5f && d.points.size()==8 && d.points.front().x==11;
+            navigationCheck(ok,"Reopened editable lake");
+            if(!ok){app.m_quit=true;return;}
+        }else{
+            if(creating){
+                d.terrain=50;d.level=.25f;d.depth=4;d.bank=5;
+                d.points={{14,0},{8,12},{-4,16},{-16,12},{-22,0},{-16,-12},{-4,-16},{8,-12}};
+            }else{
+                d.depth=2.5f;d.level=0;
+                for(auto& point:d.points)point=glm::vec2(2,0)+.5f*(point+glm::vec2(4,0));
+            }
+            auto previous=d.revision;
+            ok=ok && LakeBrush::Apply(d,ctx,error);
+            if(ok && !creating){
+                const auto id=d.water;
+                doc.Undo();
+                doc.Select(50);
+                LakeBrush::Draft old;
+                ok=LakeBrush::Load(old,ctx,error) && old.revision==previous && old.depth==4 &&
+                    old.water==id && old.level==.25f && old.points.front().x==14;
+                doc.Redo();
+                doc.Select(50);
+                LakeBrush::Draft revised;
+                ok=ok && LakeBrush::Load(revised,ctx,error) && revised.revision==d.revision &&
+                    revised.water==id && revised.points==d.points && revised.depth==d.depth && revised.level==0;
+            }
+            if(ok)ok=SaveSceneToFile(doc.GetScene(),prefix+".saved.judas",error);
+            std::fprintf(stderr,"[lake] %s %s\n",ok?"PASS":"FAIL",error.c_str());
+            navigationCheck(ok,"Lake and bed revision");
+            app.m_quit=true;
+            return;
+        }
+    }
     if (!playFrame && fs::exists(prefix + ".road-reopen")) {
         EditorRequests requests;
         auto ctx = app.Context(requests);

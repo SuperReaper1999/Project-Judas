@@ -598,7 +598,8 @@ void main() {
             vec4 x=texelFetch(uWaterVolumes,texel,0);
             vec4 y=texelFetch(uWaterVolumes,texel+ivec2(1,0),0);
             vec4 z=texelFetch(uWaterVolumes,texel+ivec2(2,0),0);
-            vec3 extent=texelFetch(uWaterVolumes,texel+ivec2(3,0),0).xyz;
+            vec4 info=texelFetch(uWaterVolumes,texel+ivec2(3,0),0);
+            vec3 extent=info.xyz;
             vec4 start=vec4(origin,1.0);
             vec3 p=vec3(dot(x,start),dot(y,start),dot(z,start));
             vec3 d=vec3(dot(x.xyz,segment),dot(y.xyz,segment),dot(z.xyz,segment));
@@ -612,6 +613,18 @@ void main() {
                     float b=(upper[axis]-p[axis])/d[axis];
                     enter=max(enter,min(a,b));
                     leave=min(leave,max(a,b));
+                }
+            }
+            if(info.w>0.0 && leave>enter){
+                int baseIndex=4*uWaterVolumeCount+int(info.w)-1;
+                for(int k=0;k<16;++k){
+                    int index=baseIndex+k;
+                    vec4 plane=texelFetch(uWaterVolumes,ivec2(index%256,index/256),0);
+                    float side=dot(plane.xyz,vec3(p.xz,1.0)),slope=dot(plane.xy,d.xz);
+                    if(abs(slope)<1e-7){if(side<0.0)leave=-1.0;}
+                    else if(slope>0.0)enter=max(enter,-side/slope);
+                    else leave=min(leave,-side/slope);
+                    if(k+1>=int(plane.w) || leave<=enter)break;
                 }
             }
             // Preserve the nearest-volume rule for overlapping water. A

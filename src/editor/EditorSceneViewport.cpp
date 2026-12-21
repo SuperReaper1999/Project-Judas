@@ -391,7 +391,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         if (FlattenHierarchy(context.document.GetScene(), flat, error)) {
             glm::vec3 ro, rd;
             ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), ro, rd);
-            const bool canSculpt = viewportOwnsMouse && !context.panels.showRoadSpline;
+            const bool canSculpt = viewportOwnsMouse && !context.panels.showRoadSpline && !context.panels.showLakeBrush;
             brushOwns = terrain->Stroke(flat, context.document.Selected(), ro, rd,
                                         canSculpt && ImGui::IsMouseClicked(ImGuiMouseButton_Left),
                                         canSculpt && io.MouseDown[ImGuiMouseButton_Left],
@@ -410,13 +410,15 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
             ImGui::IsKeyPressed(ImGuiKey_Escape), context.panels.status);
     }
     glm::vec3 roadOrigin, roadRay;
-    if (context.panels.showRoadSpline) {
+    if (context.panels.showRoadSpline || context.panels.showLakeBrush) {
         gizmoLines.Clear();
         ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), roadOrigin, roadRay);
     }
     const bool roadActive = context.panels.showRoadSpline &&
         RoadSpline::Tool(road, context, gizmoLines, viewportOwnsMouse && !brushOwns, roadOrigin, roadRay, terrain);
-    if (roadActive) {
+    const bool lakeActive = context.panels.showLakeBrush &&
+        LakeBrush::Tool(lake, context, gizmoLines, viewportOwnsMouse && !brushOwns, roadOrigin, roadRay, terrain);
+    if (roadActive || lakeActive) {
         brushOwns = true;
         hoverAxis = GizmoAxis::None;
     } else if (tilemapEditor && tilemapEditor->painting) {

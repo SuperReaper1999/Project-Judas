@@ -1,0 +1,20 @@
+#pragma once
+#include <glm/glm.hpp>
+#include <string>
+#include <vector>
+class DebugLineList;
+class TerrainV2Editor;
+struct EditorContext;
+namespace LakeBrush {
+struct Draft {
+    std::vector<glm::vec2> points;
+    unsigned long long terrain=0,water=0;
+    float level=0,depth=3,bank=4;
+    std::string scene,original,revision,message;
+    bool dragging=false;
+    int selected=-1;
+};
+bool Load(Draft&,EditorContext&,std::string&);
+bool Apply(Draft&,EditorContext&,std::string&);
+bool Tool(Draft&,EditorContext&,DebugLineList&,bool,glm::vec3,glm::vec3,TerrainV2Editor*);
+}

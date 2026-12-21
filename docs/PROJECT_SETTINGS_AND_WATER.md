@@ -37,3 +37,34 @@ The sole advanced backend is [Game Water V2](ADVANCED_FLUIDS_V2.md): a coarse co
 With advanced simulation disabled, fluid component metadata remains editable but allocates no solver, contributes no advanced force and creates no advanced-fluid region pin. Current policy tests cover default water, dormant authored regions, save staging and export. Existing unsupported region/origin combinations still reject explicitly when enabled.
 
 Use [Water V2 Workshop](../projects/water_v2_workshop/README.md) on Experimental for the accepted physical/presentation workflow. Basic Water remains independent. The accepted solver is unchanged. V2 remains on Experimental; removing the channel restriction does not promote it to main.
+
+## Terrain V2 lake (Basic Water)
+
+Enable Basic Water and swimming in Project Settings. Use a player with
+swimming controls, such as the one in Stillwater. Select a planar landscape
+and open **Create → Water Brush**. Choose the landscape, set the world Y
+waterline, and click around the shore in Scene view. Points lie on the
+waterline plane. Drag a point to adjust it. Draw 3–16 corners in order
+around one convex outline. Leave two terrain cells clear on every side.
+
+Depth is measured down from the waterline (0.25–50 m). Bank width is the
+horizontal distance to full depth, at least one grid cell. Leave room for
+a full-depth centre. **Apply lake and bed** cooks the bed and collider,
+creates the flat water surface and swimming volume, and commits one undo
+step. Save the scene. Reopen, select the lake or landscape, use **Edit
+selected**, then move, resize or change the depth and apply again.
+After undo or redo reload the draft with **Edit selected**. Use the brush
+for shape changes. Moving the water entity alone does not move the bed.
+
+Keep Authoring/Lakes (original heights and revision recipes), generated
+terrain sources and Assets/Terrain with the project. Each revision rebuilds
+from the original, so abandoned banks recover. Keep older products for
+undo and other scenes. External bed changes can invalidate the recipe.
+The player uses cooked assets and scene data without the authoring files.
+
+Scope is one lake on an unparented, unrotated, unit-scale planar landscape
+up to 513 × 513 samples without volume edits. Bed and collision follow the
+terrain grid, so use finer spacing for tight shore corners. The water
+volume follows the polygon down to full depth, including below sloping
+banks where terrain blocks the player. Box water stays version 1. Polygon
+water uses version 2 and needs an updated reader.

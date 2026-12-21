@@ -655,6 +655,7 @@ void Renderer::Shutdown() {
     if (m_debugVao) { glDeleteVertexArrays(1, &m_debugVao); m_debugVao = 0; }
     if (m_debugShaderProgram) { glDeleteProgram(m_debugShaderProgram); m_debugShaderProgram = 0; }
     m_transientSurface={};m_basicWaterMesh={};
+    m_render->lakeMesh={};m_render->lakeShape.clear();
     m_fontLoaded=false;m_uiFonts.clear();m_defaultUIFont.clear();m_defaultTextFont.reset();m_textFonts.clear();
     TraceResourceOperation(ResourceTracePoint::RendererShutdownEnd);
 }
@@ -718,6 +719,7 @@ void Renderer::SetBasicWaterVolumes(const std::vector<BasicWaterInstance>& water
     // Four RGBA texels per visible box: world-to-water affine rows, then
     // extents. A reusable table avoids a uniform-array limit on older tiers.
     m_waterVolumeRows.clear();
+    std::vector<glm::vec4> planes;
     for(const auto& water:waters){
         if(!water.settings.enabled)continue;
         const auto extents=water.settings.halfExtents;
@@ -733,13 +735,17 @@ void Renderer::SetBasicWaterVolumes(const std::vector<BasicWaterInstance>& water
             const auto row=worldToLocal[axis];
             m_waterVolumeRows.emplace_back(row,-glm::dot(row,water.position));
         }
-        m_waterVolumeRows.emplace_back(extents,0);
+        // The fourth extent channel points into the packed plane tail, plus one.
+        auto n=water.settings.footprint.size();
+        m_waterVolumeRows.emplace_back(extents,n?float(planes.size()+1):0.f);
+        for(size_t i=0;i<n;++i)planes.emplace_back(water.settings.EdgePlane(i),float(n));
     }
     constexpr unsigned volumesPerRow=64;
     constexpr unsigned width=4*volumesPerRow;
     const auto count=unsigned(m_waterVolumeRows.size()/4);
     if(!count)return;
-    const unsigned rows=(count+volumesPerRow-1)/volumesPerRow;
+    m_waterVolumeRows.insert(m_waterVolumeRows.end(),planes.begin(),planes.end());
+    const unsigned rows=unsigned((m_waterVolumeRows.size()+width-1)/width);
     const unsigned maxRows=unsigned(m_capabilities.limits.textureSize);
     if(rows>maxRows){
         std::fprintf(stderr,"Basic Water optical volume table exceeds device texture limit\n");
@@ -1780,14 +1786,33 @@ void Renderer::DrawBasicWater(const BasicWaterSettings& water,const glm::vec3& p
     if(m_shadowPassActive||!water.enabled||!AllowsLayer(m_renderLayer))return;
     JUDAS_PROFILE_SCOPE("Basic water surface");
     RendererProfileScope gpu(*this,"Basic water surface");
-    if(!m_basicWaterMesh.IsValid()){
+    MeshHandle surface=m_basicWaterMesh;
+    if(!water.footprint.empty()){
+        std::vector<glm::vec2> shape;
+        for(auto p:water.footprint)shape.push_back(p/glm::vec2(water.halfExtents.x,water.halfExtents.z));
+        if(shape!=m_render->lakeShape || !m_render->lakeMesh.IsValid()){
+            MeshData fan;
+            for(size_t i=2;i<shape.size();++i){
+                for(auto p:{shape[0],shape[i],shape[i-1]}){
+                    MeshVertex v{};
+                    v.position={p.x,0,p.y};v.normal={0,1,0};v.uv=p*.5f+.5f;
+                    fan.vertices.push_back(v);
+                }
+            }
+            if(m_render->lakeMesh.IsValid())DestroyMesh(m_render->lakeMesh);
+            m_render->lakeMesh=CreateMesh(fan);
+            m_render->lakeShape=std::move(shape);
+        }
+        surface=m_render->lakeMesh;
+        if(!surface.IsValid())return;
+    }else if(!m_basicWaterMesh.IsValid()){
         MeshData grid;constexpr unsigned cells=48;
         auto vertex=[&](unsigned x,unsigned z){MeshVertex v{};v.position={2.f*x/cells-1,0,2.f*z/cells-1};v.normal={0,1,0};v.uv={float(x)/cells,float(z)/cells};return v;};
         for(unsigned z=0;z<cells;++z)for(unsigned x=0;x<cells;++x){
             const auto a=vertex(x,z),b=vertex(x+1,z),c=vertex(x,z+1),d=vertex(x+1,z+1);
             for(const auto& v:{a,c,b,b,c,d})grid.vertices.push_back(v);
         }
-        m_basicWaterMesh=CreateMesh(grid);
+        surface=m_basicWaterMesh=CreateMesh(grid);
         if(!m_basicWaterMesh.IsValid())return;
         // Conservative shader-displacement bounds, independent of visual phase.
         m_meshes[m_basicWaterMesh.id].bounds.Include({-1,-5,-1});
@@ -1801,7 +1826,7 @@ void Renderer::DrawBasicWater(const BasicWaterSettings& water,const glm::vec3& p
     const auto up=rotation*glm::vec3(0,1,0);
     glUniform3f(glGetUniformLocation(m_shaderProgram,"uBasicWaterUp"),up.x,up.y,up.z);
     GLboolean cull=glIsEnabled(GL_CULL_FACE);glDisable(GL_CULL_FACE);
-    DrawMesh(m_basicWaterMesh,position,rotation,{water.halfExtents.x,1,water.halfExtents.z},{},water.color,water.opacity);
+    DrawMesh(surface,position,rotation,{water.halfExtents.x,1,water.halfExtents.z},{},water.color,water.opacity);
     if(cull)glEnable(GL_CULL_FACE);
     glUseProgram(m_shaderProgram);glUniform1i(glGetUniformLocation(m_shaderProgram,"uBasicWater"),0);
 }

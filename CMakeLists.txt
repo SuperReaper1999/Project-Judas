@@ -637,6 +637,7 @@ add_library(judas_editor_core STATIC
     src/editor/EditorPlaySession.cpp
     src/editor/EditorSceneViewport.cpp
     src/editor/RoadSpline.cpp
+    src/editor/LakeBrush.cpp
     src/editor/EditorAssetPreview.cpp
     src/editor/EditorDiagnostics.cpp
     src/editor/EditorShortcuts.cpp

@@ -1,6 +1,7 @@
 #pragma once
 #include "DebugDraw.h"
 #include "RoadSpline.h"
+#include "LakeBrush.h"
 #include "EditorCamera.h"
 #include "EditorPicking.h"
 #include "GizmoMath.h"
@@ -33,6 +34,7 @@ struct EditorSceneViewport {
     void EndObservation(EditorContext &);
     EditorCamera camera;
     RoadSpline::Draft road;
+    LakeBrush::Draft lake;
     EditorScenePicker picker;
     RenderTargetHandle target;
     EditorCameraGestureState gesture;

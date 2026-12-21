@@ -11,6 +11,8 @@ bool Finite(glm::vec3 v) {
 bool Inside(const BasicWaterInstance& w, glm::vec3 point) {
     const auto p = glm::inverse(w.rotation) * (point - w.position);
     const auto h = w.settings.halfExtents;
+    for(size_t i=0;i<w.settings.footprint.size();++i)
+        if(glm::dot(w.settings.EdgePlane(i),glm::vec3(p.x,p.z,1))<0)return false;
     return std::abs(p.x) <= h.x && p.y <= 0 && p.y >= -h.y && std::abs(p.z) <= h.z;
 }
 }
@@ -28,14 +30,35 @@ bool ValidateBasicWater(const BasicWaterSettings& s, std::string& error) {
         error = "basic water: invalid dimensions, waves, colour, flow or density";
         return false;
     }
+    const auto& points=s.footprint;
+    if(!points.empty() && (points.size()<3 || points.size()>16)){
+        error="basic water requires 3 to 16 shoreline points";return false;
+    }
+    for(size_t i=0;i<points.size();++i){
+        auto v=points[i];
+        if(!(std::abs(v.x)<=s.halfExtents.x && std::abs(v.y)<=s.halfExtents.z &&
+             glm::distance(v,points[(i+1)%points.size()])>.01f)){
+            error="Invalid water edge or extents";return false;
+        }
+        auto plane=s.EdgePlane(i);
+        for(size_t j=0;j<points.size();++j)
+            if(j!=i && j!=(i+1)%points.size() && glm::dot(plane,glm::vec3(points[j],1))<.001f){
+                error="Draw one convex lake, without crossing or collinear edges.";return false;
+            }
+    }
     error.clear(); return true;
 }
 std::string EncodeBasicWater(const BasicWaterSettings& s) {
-    return AuthoringJSON::J{{"version",1},{"enabled",s.enabled},
+    AuthoringJSON::J result={{"version",1},{"enabled",s.enabled},
         {"halfExtents",{s.halfExtents.x,s.halfExtents.y,s.halfExtents.z}},
         {"color",{s.color.x,s.color.y,s.color.z}}, {"flow",{s.flow.x,s.flow.y,s.flow.z}},
         {"waveAmplitude",s.waveAmplitude},{"wavelength",s.wavelength},
-        {"waveSpeed",s.waveSpeed},{"opacity",s.opacity},{"density",s.density}}.dump();
+        {"waveSpeed",s.waveSpeed},{"opacity",s.opacity},{"density",s.density}};
+    if(!s.footprint.empty()){
+        result["version"]=2;
+        for(auto p:s.footprint)result["footprint"].push_back({p.x,p.y});
+    }
+    return result.dump();
 }
 bool DecodeBasicWater(const std::string& text, BasicWaterSettings& out, std::string& error) {
     try {
@@ -44,8 +67,17 @@ bool DecodeBasicWater(const std::string& text, BasicWaterSettings& out, std::str
         const auto schema=AuthoringJSON::J::parse(EncodeBasicWater(s));
         if (!j.is_object()) throw std::runtime_error("basic water requires an object");
         for (auto it=j.begin();it!=j.end();++it)
-            if (!schema.contains(it.key())) throw std::runtime_error("unknown basic water key: "+it.key());
-        if (!j.contains("version") || j["version"]!=1) throw std::runtime_error("unsupported basic water version");
+            if (it.key()!="footprint" && !schema.contains(it.key())) throw std::runtime_error("unknown basic water key: "+it.key());
+        if(j.contains("footprint")){
+            auto& points=j["footprint"];
+            if(j.at("version")!=2 || !points.is_array() || points.size()<3 || points.size()>16)
+                throw std::runtime_error("invalid lake footprint");
+            for(auto& point:points){
+                if(!point.is_array() || point.size()!=2 || !point[0].is_number() || !point[1].is_number())
+                    throw std::runtime_error("invalid lake point");
+                s.footprint.emplace_back(point[0].get<float>(),point[1].get<float>());
+            }
+        }else if(j.at("version")!=1)throw std::runtime_error("unsupported basic water version");
         if (j.contains("enabled")) {
             if (!j["enabled"].is_boolean()) throw std::runtime_error("basic water enabled requires boolean");
             s.enabled=j["enabled"].get<bool>();
@@ -104,6 +136,14 @@ std::vector<glm::vec2> BasicWaterOpticalPaths(const std::vector<BasicWaterInstan
                 if (std::abs(d[axis])<1e-8f) { if(p[axis]<lo[axis]||p[axis]>hi[axis]) {exit=-1;break;} }
                 else {float u=(lo[axis]-p[axis])/d[axis],v=(hi[axis]-p[axis])/d[axis];
                     enter=std::max(enter,std::min(u,v));exit=std::min(exit,std::max(u,v));}
+            }
+            for(size_t i=0;i<w.settings.footprint.size() && exit>enter;++i){
+                auto plane=w.settings.EdgePlane(i);
+                float side=glm::dot(plane,glm::vec3(p.x,p.z,1));
+                float slope=glm::dot(plane,glm::vec3(d.x,d.z,0));
+                if(std::abs(slope)<1e-8f){if(side<0)exit=-1;}
+                else if(slope>0)enter=std::max(enter,-side/slope);
+                else exit=std::min(exit,-side/slope);
             }
             if (exit>enter && enter<first) {first=enter;last=exit;}
         }

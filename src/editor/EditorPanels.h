@@ -235,6 +235,7 @@ struct EditorPanelState {
     DebugViewOptions debug;
     bool showTilemapEditor = false;
     bool showRoadSpline = false;
+    bool showLakeBrush = false;
     std::string tilemapPalette;
     bool showSpriteSheetEditor = false;
     std::string spriteSheetEdit;

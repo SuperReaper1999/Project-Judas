@@ -16,6 +16,13 @@ struct BasicWaterSettings {
     glm::vec3 flow{0}; // local prescribed current, used only by swimming queries
     float waveAmplitude = .10f, wavelength = 5, waveSpeed = 1;
     float opacity = .82f, density = 1000;
+    // Empty for legacy boxes. Otherwise a convex CCW boundary in local XZ.
+    std::vector<glm::vec2> footprint;
+    glm::vec3 EdgePlane(std::size_t i) const {
+        const auto a=footprint[i], d=footprint[(i+1)%footprint.size()]-a;
+        const auto n=glm::normalize(glm::vec2(-d.y,d.x));
+        return {n,-glm::dot(n,a)};
+    }
 };
 struct BasicWaterInstance {
     BasicWaterSettings settings;

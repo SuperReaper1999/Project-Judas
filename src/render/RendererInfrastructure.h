@@ -3,6 +3,7 @@
 // implementation owners: changing a particle/stream/shader owner need not
 // recompile physics, gameplay or editor translation units that use Renderer.
 #include "ParticlePass.h"
+#include "RenderTypes.h"
 #include "StreamArena.h"
 #include "GeometryPages.h"
 #include "SubmissionQueue.h"
@@ -46,6 +47,8 @@ struct SubmissionTimings {
     }
 };
 struct RendererInfrastructure {
+    MeshHandle lakeMesh;
+    std::vector<glm::vec2> lakeShape;
     std::uint64_t reliefSweep=0;
     // Resolve these once per linked program. A dense view can otherwise
     // repeat six name lookups for every depth and colour draw.
