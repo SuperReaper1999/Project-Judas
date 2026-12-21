@@ -209,6 +209,10 @@ void WriteObject(CanonicalWriter& w, const SceneObject& o) {
         w.Number(f.spacing); w.Integer(f.countX); w.Integer(f.countY); w.Integer(f.countZ);
         {
             w.Number(f.fillHeight); w.Number(f.density); w.Vector(f.color); w.Number(f.opacity);
+            if(!f.fillOutline.empty() || f.seaEdge!=-1){
+                w.Integer(f.seaEdge);w.Integer(f.fillOutline.size());
+                for(auto p:f.fillOutline){w.Number(p.x);w.Number(p.y);}
+            }
             if (f.countX < 2 || f.countY < 2 || f.countZ < 2 ||
                 f.countX > 262144 || f.countY > 262144 || f.countZ > 262144 ||
                 std::int64_t(f.countX) * f.countY * f.countZ > 262144 || f.spacing <= .01f ||

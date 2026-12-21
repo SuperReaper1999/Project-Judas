@@ -104,6 +104,7 @@ class Grid {
     void AddImpulse(glm::vec3 world, glm::vec3 impulse, float radius = 0);
     // Returns accepted signed m3. Sources admit only open/atmospheric capacity;
     // a sealed or full receiver applies backpressure instead of losing volume.
+    void ExchangeSea(int edge, float level, float dt);
     double ChangeWater(glm::vec3 world, float radius, double cubicMetres);
     double Quantity() const;
     double InitialQuantity() const { return initialQuantity_; }

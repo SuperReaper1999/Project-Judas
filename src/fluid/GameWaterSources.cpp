@@ -10,6 +10,50 @@ double Grid::Quantity() const {
         quantity += cell.water + cell.displaced;
     return quantity;
 }
+// A finite coastal reservoir. Only the selected outside column exchanges
+// mass, with the same water and atmospheric ledgers as explicit sources.
+void Grid::ExchangeSea(int edge,float level,float dt){
+    if(edge<0 || edge>3 || !(dt>0 && dt<=.1f) || !std::isfinite(level) || cells_.empty())return;
+    UpdateHeights();
+    ClassifyAir();
+    airInitialized_=true;
+    const auto n=settings_.cells;
+    const float h=settings_.cellSize;
+    const double relaxation=1.-std::exp(-4.*dt);
+    for(int k=0;k<(edge<2?n.x:n.z);++k)for(int y=0;y<n.y;++y){
+        int x=edge<2?k:(edge==2?0:n.x-1);
+        int z=edge>=2?k:(edge==0?0:n.z-1);
+        const int i=Index(x,y,z);
+        auto& cell=cells_[i];
+        const double target=cell.capacity*glm::clamp(level/h-y,0.f,1.f);
+        const double delta=(target-cell.water)*relaxation;
+        if(delta==0)continue;
+        bool vented=cell.air>=0 && air_[cell.air].atmosphere;
+        // Small surface deficits do not own an air pocket. A dry upward
+        // face into atmospheric gas still vents them. Never bypass a lid
+        // or a resolved pocket with its own pressure.
+        if(cell.air<0 && delta>0){
+            for(int f:incident_[i]){
+                const auto& face=faces_[f];
+                if(face.a!=i || face.axis!=1 || DryArea(f)<=.5f)continue;
+                int above=cells_[face.b].air;
+                vented=above>=0 && air_[above].atmosphere;
+                break;
+            }
+        }
+        if(delta>0 && !vented)continue;
+        if(delta>0)addedQuantity_+=delta;
+        else removedQuantity_-=delta;
+        cell.water+=delta;
+        if(vented){
+            const double gas=std::min(cell.airMass,1.2*delta);
+            cell.airMass-=gas;
+            exteriorAirMass_+=gas;
+        }
+    }
+    UpdateHeights();
+}
+
 double Grid::ChangeWater(glm::vec3 world, float radius, double quantity) {
     if (cells_.empty() || !std::isfinite(glm::dot(world, world)) || !std::isfinite(radius) ||
         radius <= 0 || !std::isfinite(quantity))

@@ -8,7 +8,8 @@ struct EditorContext;
 namespace LakeBrush {
 struct Draft {
     enum Shape { Lake, River, Coastline } shape=Lake;
-    enum class Mode { Basic } mode=Mode::Basic;
+    float cell=1;
+    enum class Mode { Basic, Advanced } mode=Mode::Basic;
     int edge=0;
     float width=12,current=2;
     std::vector<unsigned long long> reaches;

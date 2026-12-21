@@ -211,7 +211,8 @@ bool SceneObjectsEqual(const SceneObject& a, const SceneObject& b) {
     }
     if (!OptEq(a.fluidVolume, b.fluidVolume,
                [](const SceneFluidVolumeComponent& x, const SceneFluidVolumeComponent& y) {
-                   return x.spacing == y.spacing && x.countX == y.countX && x.countY == y.countY &&
+                   return x.seaEdge==y.seaEdge && x.fillOutline==y.fillOutline &&
+                          x.spacing == y.spacing && x.countX == y.countX && x.countY == y.countY &&
                           x.countZ == y.countZ && x.fillHeight == y.fillHeight &&
                           x.density == y.density && Eq(x.color,y.color) && x.opacity == y.opacity;
                })) {

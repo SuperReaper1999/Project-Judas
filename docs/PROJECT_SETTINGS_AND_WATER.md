@@ -30,13 +30,13 @@ Try [Stillwater](../projects/basic_water_lab/README.md). Its project-owned contr
 
 ## Advanced Fluids V2
 
-`advanced-fluid-dynamics "false"` is the default. Every V2 build channel requires explicit project opt-in; the editor asks for confirmation of the performance/limitations warning. Alpha is a build label, not a separate fluid implementation or an execution restriction. Disable the setting to use Basic Water. There is no conversion of advanced saves into Basic Water.
+`advanced-fluid-dynamics "false"` is the default. Every V2 build channel requires explicit project opt-in; the editor asks for confirmation of the performance/limitations warning. Alpha is a build label, not a separate fluid implementation or an execution restriction. Basic Water can coexist on a separate body. Disabling Advanced does not convert a grid. There is no conversion of advanced saves into Basic Water.
 
 The sole advanced backend is [Game Water V2](ADVANCED_FLUIDS_V2.md): a coarse conservative physical grid, finite air reservoirs, MK2 body coupling and a separately reconstructed visual surface. The fluid volume component owns grid dimensions, cell size and initial fill. Retired backend selectors, PBF emitters and reservoir-liquid bakes are not supported.
 
 With advanced simulation disabled, fluid component metadata remains editable but allocates no solver, contributes no advanced force and creates no advanced-fluid region pin. Current policy tests cover default water, dormant authored regions, save staging and export. Existing unsupported region/origin combinations still reject explicitly when enabled.
 
-Use [Water V2 Workshop](../projects/water_v2_workshop/README.md) on Experimental for the accepted physical/presentation workflow. Basic Water remains independent. The accepted solver is unchanged. V2 remains on Experimental; removing the channel restriction does not promote it to main.
+Use [Water V2 Workshop](../projects/water_v2_workshop/README.md) on Experimental for the accepted physical/presentation workflow. Basic Water remains independent. Coastal exchange is opt-in on authored grids. V2 remains on Experimental; removing the channel restriction does not promote it to main.
 
 ## Terrain V2 lake (Basic Water)
 
@@ -122,18 +122,39 @@ multi-tile stitching. Beach collision is sampled at terrain resolution.
 Use the same regression command as for the river with
 `JUDAS_TEST_COAST=1` instead of `JUDAS_TEST_RIVER=1`.
 
-#### Advanced integration still required
+### Switching a Water Brush body
 
-Keep shape, control points, level, bed, original terrain reference and
-revision history on the same Water Brush body. Existing recipes imply
-Basic. Persist a mode and stable owner independently from the generated
-section IDs before allowing conversion. Add an Advanced output path
-that replaces Basic sections in the same scene transaction and restores
-them on undo. Use one stationary fluidVolume per connected domain,
-with terrain solids and a shore-constrained initial fill. Check the
-262144 active-cell budget, overlaps and Advanced Fluid Dynamics setting
-before applying. Do not leave duplicate Basic swimming or rendering
-active. Grid Water currently has closed lateral walls and a height-only
-initial fill. Define the seaward boundary and exclude disconnected
-inland depressions before offering an open coast. Exercise both conversion
-directions, save/load and the common RuntimeWorld::SampleWater query.
+Enable **Advanced Fluid Dynamics** in Project Settings, confirm the experimental
+warning and keep Basic Water enabled for switching back. In **Create → Water
+Brush**, select the existing body or landscape, choose **Edit selected**, then
+change **Mode** and apply. Save the scene. Switch before Play, never mid-step.
+Older brush recipes start in Basic. This is scene authoring, not conversion of
+live simulation or saves. Preserve Authoring/Lakes alongside generated terrain.
+
+The body keeps its first entity ID, controls, style, depth, bed source, bank
+and Basic river current. Advanced owns one grid. Other generated section
+entities retain IDs for undo and reversal with no active water components.
+Switching back restores Basic patches and removes the grid. Basic uses
+prescribed immersion and flow. Advanced starts at rest, samples terrain
+solids, seeds only inside the drawn footprint and then simulates freely.
+The river current setting does not drive a grid. Scene view previews the
+initial footprint. Play shows the simulated surface at grid resolution.
+
+Choose cells from 0.05 to 10 metres, at most the depth and bank width.
+The enclosing X/Z spans round up to whole cells. Vertical coverage includes
+one extra air layer. Apply checks the 262144-cell scene budget, eight-grid
+limit and conservative domain overlap before cooking. Separate rotated
+grids may require additional clearance. The brush rejects other parented
+grids. These limits do not guarantee a particular frame rate.
+
+Only coastlines select a sea edge. The outside row on that face exchanges
+water with a fixed-level reservoir, relaxing toward the authoring level at
+4 per second. Atmospheric capacity limits intake. Accepted volume appears
+in addedQuantity and removedQuantity. There is no inter-tile flow, tidal
+forcing or absorbing wave boundary. Other faces and inland grids stay closed.
+
+Run `python3 -B tools/workspace_storage.py run -- python3 -B tests/test_water_modes.py BUILD_DIR NEW_SCRATCH_DIR`
+for the native desktop crossing between modes, separate mixed scene and
+matched standalone profiles. Existing scenes with no grid footprint retain
+height-only fill and closed boundaries. Older engines cannot read new
+fluid-volume.shore records.

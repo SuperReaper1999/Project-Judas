@@ -234,6 +234,9 @@ struct SceneFluidVolumeComponent {
     float density = 1000.f;
     glm::vec3 color{.035f, .30f, .38f};
     float opacity = .82f;
+    // Optional brush seed in metres from the grid origin (local XZ).
+    std::vector<glm::vec2> fillOutline;
+    int seaEdge=-1; // closed, or reservoir at -Z, +Z, -X, +X
     glm::vec3 HalfExtents() const {return .5f*spacing*glm::vec3(countX,countY,countZ);}
     glm::vec3 LocalCenter() const {return {0,HalfExtents().y,0};}
 };

@@ -870,7 +870,25 @@ void DrawAuthoredWaterSurfaces(Renderer& r, const Scene& scene, ResourceManager&
             const auto& f=*o.fluidVolume;BasicWaterSettings style;style.color=f.color;style.opacity=f.opacity;
             style.halfExtents={f.HalfExtents().x*o.transform.scale.x,f.fillHeight*o.transform.scale.y,f.HalfExtents().z*o.transform.scale.z};
             style.waveAmplitude=0;
-            r.DrawBasicWater(style,o.transform.position+o.transform.rotation*glm::vec3(0,f.fillHeight*o.transform.scale.y,0),o.transform.rotation,0);
+            const auto top=o.transform.position+o.transform.rotation*glm::vec3(0,f.fillHeight*o.transform.scale.y,0);
+            if(f.fillOutline.empty())r.DrawBasicWater(style,top,o.transform.rotation,0);
+            else{
+                // Brush grids store an ordered pair of banks or a convex lake.
+                // Preview the initial fill, never the rectangular solver domain.
+                auto point=[&](size_t i){
+                    auto p=f.fillOutline[i];
+                    return glm::vec2((p.x-f.HalfExtents().x)*o.transform.scale.x,
+                                     (p.y-f.HalfExtents().z)*o.transform.scale.z);
+                };
+                size_t n=f.fillOutline.size();
+                if(n%2){
+                    for(size_t i=0;i<n;++i)style.footprint.push_back(point(i));
+                    r.DrawBasicWater(style,top,o.transform.rotation,0);
+                }else for(size_t i=0;i+1<n/2;++i){
+                    style.footprint={point(i),point(i+1),point(n-2-i),point(n-1-i)};
+                    r.DrawBasicWater(style,top,o.transform.rotation,0);
+                }
+            }
         }
     }
     r.SetRenderLayer(0);

@@ -429,6 +429,11 @@ void WriteObject(Writer& w, const SceneObject& o) {
             w.Line("fluid-volume.density", F(f.density));
             w.Line("fluid-volume.color", V(f.color));
             w.Line("fluid-volume.opacity", F(f.opacity));
+            if(!f.fillOutline.empty() || f.seaEdge!=-1){
+                auto seed=std::to_string(f.seaEdge);
+                for(auto point:f.fillOutline)seed+=" "+F(point.x)+" "+F(point.y);
+                w.Line("fluid-volume.shore",seed);
+            }
         }
     }
 
@@ -1221,6 +1226,20 @@ bool ParseObject(Reader& reader, const std::vector<Token>& header, const Block& 
              glm::any(glm::lessThan(f.color, glm::vec3(0))) ||
              glm::any(glm::greaterThan(f.color, glm::vec3(1)))))
             return reader.Fail("grid water: invalid dimensions, fill, density, colour or opacity; use runtime volume sources instead of particle emitters");
+        if(p.Has("fluid-volume.shore")){
+            auto seed=p.Header("fluid-volume.shore",7,129);
+            long long edge;
+            if(!seed || !(seed->size()%2) || !ParseInt((*seed)[0],edge) || edge< -1 || edge>3)
+                return reader.Fail("grid water requires a sea edge (-1..3) and 3–64 shoreline pairs");
+            f.seaEdge=int(edge);
+            for(size_t i=1;i<seed->size();i+=2){
+                glm::vec2 point;
+                if(!ParseFloat((*seed)[i],point.x) || !ParseFloat((*seed)[i+1],point.y) ||
+                   !(point.x>=-.001f && point.y>=-.001f && point.x<=cx*f.spacing+.001f && point.y<=cz*f.spacing+.001f))
+                    return reader.Fail("shoreline outside grid water domain");
+                f.fillOutline.push_back(point);
+            }
+        }
         o.fluidVolume = f;
     }
 

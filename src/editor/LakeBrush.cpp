@@ -1,4 +1,5 @@
 #include "CoastBrush.h"
+#include "BrushGrid.h"
 #include "TerrainRevision.h"
 #include "TerrainV2Editor.h"
 #include "EditorDocument.h"
@@ -38,7 +39,7 @@ bool ReadBase(const Draft& d,EditorContext& c,TerrainV2::Source& source,std::str
         return pages.ReadAll(source,error);
     }
     auto* water=c.document.GetScene().Find(d.water);
-    if(!water || !water->basicWater || water->parent || water->prefabRoot ||
+    if(!water || (!water->basicWater && !water->fluidVolume) || water->parent || water->prefabRoot ||
        water->transform.rotation!=glm::quat(1,0,0,0) || d.revision!=o->landscape->asset)
         return Fail(error,"Lake changed. Reload the water before applying.");
     std::ifstream recipe(Folder(c)/(d.revision+".lake"));
@@ -59,7 +60,13 @@ bool ReadBase(const Draft& d,EditorContext& c,TerrainV2::Source& source,std::str
 std::string SectionState(const SceneObject& o){
     auto p=o.transform.position;
     std::ostringstream text;
-    text<<std::setprecision(9)<<o.id<<' '<<p.x<<' '<<p.y<<' '<<p.z<<' '<<EncodeBasicWater(*o.basicWater);
+    text<<std::setprecision(9)<<o.id<<' '<<p.x<<' '<<p.y<<' '<<p.z<<' ';
+    if(o.basicWater)text<<EncodeBasicWater(*o.basicWater);
+    if(o.fluidVolume){
+        auto& g=*o.fluidVolume;
+        text<<"grid "<<g.spacing<<' '<<g.countX<<' '<<g.countY<<' '<<g.countZ<<' '<<g.fillHeight<<' '<<g.seaEdge;
+        for(auto point:g.fillOutline)text<<' '<<point.x<<' '<<point.y;
+    }
     return text.str();
 }
 
@@ -127,9 +134,25 @@ bool Load(Draft& d,EditorContext& c,std::string& error){
         std::string fingerprint;
         if(!(in>>next.water>>next.original>>fingerprint>>next.bank))continue;
         auto* w=scene.Find(next.water);
-        if(!w || !w->basicWater || w->basicWater->footprint.empty())continue;
+        if(!w)continue;
         std::string type;
-        if(in>>type){
+        in>>type;
+        if(type=="body2"){
+            int shape,advanced;
+            unsigned count,slots;
+            if(!(in>>shape>>advanced>>next.cell>>next.edge>>next.width>>next.current>>next.level>>next.depth>>count)
+               || shape<0 || shape>2 || advanced<0 || advanced>1 || next.edge<0 || next.edge>3 ||
+               count<2 || count>16 || bool(w->fluidVolume)!=bool(advanced) || bool(w->basicWater)==bool(advanced))continue;
+            next.mode=advanced?Draft::Mode::Advanced:Draft::Mode::Basic;
+            next.shape=Draft::Shape(shape);
+            next.points.resize(count);
+            for(auto& p:next.points)in>>p.x>>p.y;
+            if(!(in>>slots) || !slots || slots>24)continue;
+            next.reaches.resize(slots);
+            for(auto& id:next.reaches)in>>id;
+            if(!in || next.reaches.front()!=next.water)continue;
+        }else if(!w->basicWater || w->basicWater->footprint.empty())continue;
+        else if(!type.empty()){
             unsigned count;
             if(type=="river1"){
                 if(!(in>>next.width>>next.current>>count) || count<2 || count>9)continue;
@@ -147,10 +170,12 @@ bool Load(Draft& d,EditorContext& c,std::string& error){
         if(std::find(next.reaches.begin(),next.reaches.end(),c.document.Selected())==next.reaches.end() &&
            c.document.Selected()!=next.water && c.document.Selected()!=next.terrain)continue;
         next.scene=c.document.Path();
-        next.level=w->transform.position.y;
-        next.depth=w->basicWater->halfExtents.y;
-        if(next.shape==Draft::Lake)for(auto p:w->basicWater->footprint)
-            next.points.push_back(p+glm::vec2(w->transform.position.x,w->transform.position.z));
+        if(type!="body2"){
+            next.level=w->transform.position.y;
+            next.depth=w->basicWater->halfExtents.y;
+            if(next.shape==Draft::Lake)for(auto p:w->basicWater->footprint)
+                next.points.push_back(p+glm::vec2(w->transform.position.x,w->transform.position.z));
+        }
         d=std::move(next);
         return true;
     }
@@ -161,8 +186,10 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
     auto& doc=c.document;
     if(!c.project.IsLoaded() || doc.EditInProgress() || (d.water && d.scene!=doc.Path()))
         return Fail(error,"Open the project and finish the active edit first.");
-    if(d.mode!=Draft::Mode::Basic)return Fail(error,"Unsupported water mode.");
-    if(!c.project.Settings().basicWater)return Fail(error,"Enable Basic Water in Project Settings first.");
+    bool advanced=d.mode==Draft::Mode::Advanced;
+    if(advanced && !c.project.Settings().advancedFluidDynamics)
+        return Fail(error,"Enable Advanced Fluid Dynamics in Project Settings first.");
+    if(!advanced && !c.project.Settings().basicWater)return Fail(error,"Enable Basic Water in Project Settings first.");
     try{
         TerrainV2::Source source;
         if(!ReadBase(d,c,source,error))return false;
@@ -170,7 +197,15 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         const auto hash=SceneFingerprintSha256(bytes);
         const auto folder=Folder(c);
         auto& scene=doc.GetScene();
-        auto lake=d.water?*scene.Find(d.water)->basicWater:BasicWaterSettings{};
+        BasicWaterSettings lake;
+        if(d.water){
+            const auto* owner=scene.Find(d.water);
+            if(owner->basicWater)lake=*owner->basicWater;
+            else{
+                auto& g=*owner->fluidVolume;
+                lake.color=g.color;lake.opacity=g.opacity;lake.density=g.density;
+            }
+        }
         glm::vec3 center;
         std::vector<Reach> reaches;
         auto position=scene.Find(d.terrain)->transform.position;
@@ -179,27 +214,30 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
                 if(!Coast(d,position,source,lake,reaches,error))return false;
             }else if(!Ribbon(d,lake,reaches,error) || !Channel(d,position,source,reaches,error))return false;
             if(!TerrainV2::Validate(source,error))return false;
-            if(d.water){
-                if(d.reaches.size()!=reaches.size())return Fail(error,"Keep the original number of controls.");
-                std::ifstream saved(Folder(c)/(d.revision+".lake"));
-                std::string line;
-                std::getline(saved,line);
-                std::string expected;
-                std::getline(saved,expected);
-                std::ostringstream state;
-                for(auto id:d.reaches){
-                    auto* o=scene.Find(id);
-                    if(!o || !o->basicWater || o->parent || o->prefabRoot || o->transform.rotation!=glm::quat(1,0,0,0))
-                        return Fail(error,"Water section missing or transformed.");
-                    state<<SectionState(*o);
-                }
-                if(SceneFingerprintSha256(state.str())!=expected)
-                    return Fail(error,"Generated water changed outside the brush.");
-            }
         }else{
             if(!Shape(d,position,center,lake,source,error))return false;
             reaches.push_back({center,lake});
         }
+        if(d.water && !d.reaches.empty()){
+            if(d.reaches.size()!=reaches.size())return Fail(error,"Keep the original number of controls.");
+            std::ifstream saved(Folder(c)/(d.revision+".lake"));
+            std::string line;
+            std::getline(saved,line);
+            std::string expected;
+            std::getline(saved,expected);
+            std::ostringstream state;
+            for(auto id:d.reaches){
+                auto* o=scene.Find(id);
+                if(!o || o->transform.scale!=glm::vec3(1) || o->parent || o->prefabRoot || o->transform.rotation!=glm::quat(1,0,0,0))
+                    return Fail(error,"Water section missing or transformed.");
+                state<<SectionState(*o);
+            }
+            if(SceneFingerprintSha256(state.str())!=expected)
+                return Fail(error,"Generated water changed outside the brush.");
+        }
+        SceneFluidVolumeComponent grid;
+        glm::vec3 gridPosition;
+        if(advanced && !BuildGrid(d,reaches,scene,grid,gridPosition,error))return false;
         auto original=folder/(hash+".base");
         if(!ValidateTerrainWritePath(original.string(),error))return false;
         if(!fs::exists(original)){
@@ -218,32 +256,36 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         std::vector<unsigned long long> ids;
         std::ostringstream state;
         for(size_t i=0;i<reaches.size();++i){
-            auto& w=d.water?*scene.Find(d.shape!=Draft::Lake?d.reaches[i]:d.water):
-                scene.CreateObject(d.shape==Draft::Lake?"Basic Water lake":
-                    (d.shape==Draft::River?"Basic Water river ":"Basic Water coast ")+std::to_string(i+1));
-            w.basicWater=std::move(reaches[i].water);
+            auto existing=i<d.reaches.size()?d.reaches[i]:(i?0:d.water);
+            auto& w=existing?*scene.Find(existing):scene.CreateObject(
+                d.shape==Draft::Lake?"Water lake":(d.shape==Draft::River?"Water river ":"Water coast ")+std::to_string(i+1));
+            w.basicWater.reset();
+            w.fluidVolume.reset();
             w.transform.position=reaches[i].center;
+            if(!advanced)w.basicWater=std::move(reaches[i].water);
+            else if(!i){
+                w.fluidVolume=grid;
+                w.transform.position=gridPosition;
+            }
             ids.push_back(w.id);
             state<<SectionState(w);
         }
         auto id=ids.front();
         std::ostringstream recipe;
         recipe<<id<<' '<<hash<<' '<<pages.Index().fingerprint<<' '<<std::setprecision(9)<<d.bank;
-        if(d.shape!=Draft::Lake){
-            if(d.shape==Draft::Coastline)recipe<<" coast1 "<<d.edge<<' '<<d.points.size();
-            else recipe<<" river1 "<<d.width<<' '<<d.current<<' '<<d.points.size();
-            for(auto p:d.points)recipe<<' '<<p.x<<' '<<p.y;
-            for(auto section:ids)recipe<<' '<<section;
-            recipe<<'\n'<<SceneFingerprintSha256(state.str());
-        }
-        recipe<<'\n';
+        recipe<<" body2 "<<int(d.shape)<<' '<<advanced<<' '<<d.cell<<' '<<d.edge<<' '
+              <<d.width<<' '<<d.current<<' '<<d.level<<' '<<d.depth<<' '<<d.points.size();
+        for(auto p:d.points)recipe<<' '<<p.x<<' '<<p.y;
+        recipe<<' '<<ids.size();
+        for(auto section:ids)recipe<<' '<<section;
+        recipe<<'\n'<<SceneFingerprintSha256(state.str())<<'\n';
         auto target=folder/(products.terrain+".lake");
         if(!PublishAuthoringOutputs(folder.string(),{{target.string(),recipe.str(),{},false}},error)){
             doc.CancelEdit();return false;
         }
         doc.CommitEdit();
         if(!doc.ValidationError().empty()){error=doc.ValidationError();return false;}
-        if(d.shape!=Draft::Lake)d.reaches=std::move(ids);
+        d.reaches=std::move(ids);
         d.water=id;d.original=hash;d.revision=products.terrain;d.scene=doc.Path();
         doc.Select(id);
         return true;
@@ -268,7 +310,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
     ImGui::SetNextWindowSize({350,0},ImGuiCond_FirstUseEver);
     bool visible=ImGui::Begin("Water Brush",&open,ImGuiWindowFlags_AlwaysAutoResize);
     if(visible){
-        ImGui::Text("Mode: Basic Water  /  %s",d.shape==Draft::Lake?"Lake":d.shape==Draft::River?"River":"Coast");
+        ImGui::Text("Water body: %s",d.shape==Draft::Lake?"Lake":d.shape==Draft::River?"River":"Coast");
         if(ImGui::Button("New lake"))reset();
         ImGui::SameLine();
         if(ImGui::Button("New river")){reset();d.shape=Draft::River;}
@@ -277,6 +319,14 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         if(ImGui::Button("Edit selected")){
             std::string why;
             if(!Load(d,c,why))d.message=why;
+        }
+        int mode=int(d.mode);
+        if(ImGui::Combo("Mode",&mode,"Basic\0Advanced (grid)\0"))d.mode=Draft::Mode(mode);
+        if(d.mode==Draft::Mode::Advanced){
+            ImGui::DragFloat("Cell size (m)",&d.cell,.025f,.05f,10,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+            ImGui::TextUnformatted("Experimental / 262144 cells per scene");
+            if(!c.project.Settings().advancedFluidDynamics)ImGui::TextWrapped("Enable Advanced Fluid Dynamics in Project Settings.");
+            if(d.shape==Draft::River)ImGui::TextWrapped("Advanced uses simulated flow. Authored current is retained for Basic.");
         }
         auto* current=c.document.GetScene().Find(d.terrain);
         ImGui::BeginDisabled(d.water!=0);
@@ -324,7 +374,12 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         if(ImGui::Button(d.shape==Draft::Lake?"Apply lake and bed":d.shape==Draft::River?"Apply river and bed":"Apply coast and bed")){
             std::string why;
             if(terrain && !terrain->Guard(c.panels))d.message="Save or discard pending terrain edits first.";
-            else d.message=Apply(d,c,why)?"Water and bed updated. Save the scene.":why;
+            else if(!Apply(d,c,why))d.message=why;
+            else{
+                d.message="Water and bed updated. Save the scene.";
+                if(auto& f=c.document.GetScene().Find(d.water)->fluidVolume)
+                    d.message+=" "+std::to_string(f->countX*f->countY*f->countZ)+" cells.";
+            }
         }
         if(!c.project.Settings().waterSwimming)ImGui::TextUnformatted("Swimming disabled in Project Settings.");
         if(!d.message.empty())ImGui::TextWrapped("%s",d.message.c_str());

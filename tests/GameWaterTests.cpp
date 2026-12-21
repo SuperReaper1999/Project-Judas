@@ -25,6 +25,34 @@ int main() {
     Grid grid;
     Settings settings;
     std::string error;
+    for(int edge=0;edge<4;++edge){
+        Grid sea;
+        Settings chart;
+        chart.cells={4,4,4};chart.cellSize=1;
+        Check(sea.Initialize(chart,error),"coastal grid initializes");
+        sea.Fill([](glm::vec3){return false;});
+        sea.ExchangeSea(edge,1,.1f);
+        Check(sea.AddedQuantity()>0 && std::abs(sea.Quantity()-sea.AddedQuantity())<1e-9,
+              "reservoir credits admitted water");
+        for(int z=0;z<4;++z)for(int x=0;x<4;++x){
+            bool boundary=edge==0?z==0:edge==1?z==3:edge==2?x==0:x==3;
+            Check((sea.Cells()[x+16*z].water>0)==boundary,"only the authored sea face exchanges");
+        }
+        sea.ExchangeSea(edge,0,.1f);
+        Check(sea.RemovedQuantity()>0 && std::abs(sea.Quantity()+sea.RemovedQuantity()-sea.AddedQuantity())<1e-9,
+              "reservoir records outflow");
+    }
+    for(bool lid:{false,true}){
+        Grid sea;
+        Settings chart;
+        chart.cells={4,4,4};chart.cellSize=2;
+        Check(sea.Initialize(chart,error),"coast initializes for small deficit");
+        if(lid)sea.BakeStatic([](glm::vec3 p){return p.y>=4;});
+        sea.Fill([](glm::vec3 p){return p.y<4;});
+        Check(sea.ChangeWater({1,3,1},.8f,-.25)==-.25,"small surface drain");
+        sea.ExchangeSea(0,4,1.f/60);
+        Check(lid?sea.AddedQuantity()==0:sea.AddedQuantity()>0,"small intake requires open upward face");
+    }
     float unusedHeight = 123;
     Check(!grid.Surface(0, 0, unusedHeight) && grid.Velocity({}) == glm::vec3(0) &&
               grid.NearbyMass({}, 1) == 0,

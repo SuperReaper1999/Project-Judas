@@ -297,6 +297,68 @@ void EditorAutomation::RunPlayCycle() {
     if (autotestFrame < 12 || app.m_playSession.Preparing())
         return;
     const std::string prefix = std::string(autotest) + "." + std::to_string(playCycle);
+    if(!playFrame && fs::exists(prefix+".water-mode")){
+        EditorRequests requests;
+        auto ctx=app.Context(requests);
+        auto& doc=ctx.document;
+        auto& scene=doc.GetScene();
+        std::string action,error;
+        std::ifstream(prefix+".water-mode")>>action;
+        using Brush=LakeBrush::Draft;
+        Brush d;
+        bool creating=action=="basic";
+        bool checking=action=="check";
+        bool ok=true;
+        if(creating){
+            d.shape=Brush::Coastline;d.terrain=50;
+            d.points={{-28,2},{-10,4},{-4,8},{8,8},{18,2},{28,6}};
+            d.depth=4;d.bank=6;d.cell=2;
+        }else{
+            doc.Select(50);
+            ok=LakeBrush::Load(d,ctx,error) && d.water==999 && d.shape==Brush::Coastline &&
+                d.reaches.size()==5 && d.cell==2 && d.points[2].y==8;
+        }
+        if(ok && action=="advanced"){
+            auto revision=d.revision;
+            d.mode=Brush::Mode::Advanced;
+            d.cell=.125f;
+            ok=!LakeBrush::Apply(d,ctx,error) && error.find("262144")!=std::string::npos &&
+               scene.Find(50)->landscape->asset==revision && scene.Find(999)->basicWater.has_value();
+            std::fprintf(stderr,"[water budget] %s\n",error.c_str());
+            d.cell=2;error.clear();
+        }
+        if(ok && action=="back"){
+            ok=d.mode==Brush::Mode::Advanced && scene.Find(999)->fluidVolume.has_value();
+            d.mode=Brush::Mode::Basic;
+        }
+        if(ok && !checking)ok=LakeBrush::Apply(d,ctx,error);
+        if(ok && action=="advanced"){
+            doc.Undo();
+            ok=scene.Find(999)->basicWater.has_value() && !scene.Find(999)->fluidVolume;
+            doc.Redo();
+            ok=ok && scene.Find(999)->fluidVolume.has_value() && !scene.Find(999)->basicWater;
+        }
+        if(ok){
+            int grids=0,patches=0;
+            for(auto id:d.reaches){
+                auto* o=scene.Find(id);
+                if(!o){ok=false;break;}
+                grids+=bool(o->fluidVolume);patches+=bool(o->basicWater);
+            }
+            ok=ok && (d.mode==Brush::Mode::Advanced?(grids==1 && !patches):(!grids && patches==5));
+        }
+        if(ok && !checking)ok=SaveSceneToFile(scene,prefix+".saved.judas",error);
+        if(ok && action=="advanced"){
+            auto& other=scene.CreateObject("Independent Basic basin");
+            other.transform.position={38,0,-12};
+            other.basicWater.emplace();
+            other.basicWater->halfExtents={5,4,10};
+            ok=SaveSceneToFile(scene,prefix+".both.judas",error);
+        }
+        std::fprintf(stderr,"[water mode] %s %s %s\n",action.c_str(),ok?"PASS":"FAIL",error.c_str());
+        navigationCheck(ok,"Water Brush mode round trip");
+        if(!ok || !checking){app.m_quit=true;return;}
+    }
     if (!playFrame && (fs::exists(prefix+".coast-new") || fs::exists(prefix+".coast-edit") ||
                        fs::exists(prefix+".coast-check"))) {
         EditorRequests requests;

@@ -114,7 +114,18 @@ bool WorldSystem::Build(const Scene &scene, std::string &error) {
         region->statics.swap(region->pendingStatics);
         region->terrains.swap(region->pendingTerrains);
         region->grid.Fill([&](glm::vec3 p) {
-            return region->grid.ToLocal(p).y < component.fillHeight * scale.x;
+            const auto q=region->grid.ToLocal(p)/scale.x;
+            if(q.y>=component.fillHeight)return false;
+            const auto& loop=component.fillOutline;
+            if(loop.empty())return true;
+            bool inside=false;
+            auto a=loop.back();
+            for(auto b:loop){
+                if((a.y>q.z)!=(b.y>q.z) && q.x<(b.x-a.x)*(q.z-a.y)/(b.y-a.y)+a.x)
+                    inside=!inside;
+                a=b;
+            }
+            return inside;
         });
         staged.emplace(object.id, std::move(region));
     }
@@ -168,6 +179,9 @@ bool WorldSystem::Step(float seconds, std::string &error) {
             return false;
         }
         region.preparationMs = elapsed(begin);
+        if(region.authored.seaEdge>=0)
+            region.staging.ExchangeSea(region.authored.seaEdge,
+                region.authored.fillHeight*region.staging.Configuration().cellSize/region.authored.spacing,seconds);
         if (!region.staging.Step(seconds, error)) {
             region.error = error;
             region.paused = true;

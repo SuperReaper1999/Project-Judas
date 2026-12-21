@@ -138,7 +138,9 @@ tests, not identical-geometry comparisons with the microscopic research solver.
   not automatic watertight volumetric interiors. Moving triangle shells reject;
   use solid primitives/convex compounds. The active budget is 8 regions, 262,144 total
   cells and 512 nearby bodies per region; these are bounds, not a 60 Hz promise.
-- Each grid has closed sides/bottom and atmospheric gas at its top. It does not
+- Grids default to closed sides/bottom and atmospheric gas at the top. A
+  [brush coastline](PROJECT_SETTINGS_AND_WATER.md#switching-a-water-brush-body)
+  can exchange accounted volume in the outer row at one sea edge. Water does not
   automatically spill through its outer bounds. Explicit signed sources/drains
   return actual accepted cubic metres and preserve the unaccepted amount for game
   rules. A sealed/full positive receiver applies backpressure. Sources do not
