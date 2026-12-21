@@ -389,3 +389,57 @@ of 23.22/26.24/27.91/55.40 → 22.81/25.49/27.81/53.48 ms at 720p and
 Across eight GL/Vulkan pairs the captured start/end PNGs matched within
 each pair. All non-timing harness fields matched frame by frame apart from
 total and shadow draws. No simulation time was discarded.
+
+### Phase 5 qualification of 9245db71
+
+This qualifies the shared shadow change against the retained Phase 4
+pre-shadow executables on Linux Release, Ryzen 5 5600 and GTX 970
+(580.196.07). The control was built from the 3363510a worktree with
+Phase 4 changes before the 8339775c commit. Results do not establish
+performance on other hardware. Use three unprofiled pairs per cell,
+alternating the order AB/BA/AB with cap and swap interval zero.
+
+| Scene and API | Size | p99 before → after (ms) | After p50 / p95 / worst (ms) |
+| --- | --- | --- | --- |
+| Combined GL | 720p | 3.398 → 3.426 | 1.322 / 3.184 / 5.643 |
+| Combined GL | 1080p | 4.259 → 4.351 | 1.998 / 4.009 / 7.440 |
+| Combined Vulkan | 720p | 3.089 → 3.014 | 0.913 / 2.714 / 4.506 |
+| Combined Vulkan | 1080p | 3.260 → 3.397 | 1.546 / 2.922 / 4.584 |
+| Market GL | 720p | 30.649 → 30.500 | 26.175 / 29.293 / 50.224 |
+| Market GL | 1080p | 32.653 → 32.134 | 26.590 / 29.923 / 50.966 |
+| Market Vulkan | 720p | 27.189 → 26.317 | 22.850 / 25.416 / 54.366 |
+| Market Vulkan | 1080p | 27.144 → 28.124 | 23.159 / 26.090 / 58.413 |
+
+Values are medians of run percentiles and the largest observed maximum.
+The combined benchmark used the frozen workload manifest, 2 s warm-up
+and 20 s samples. Excluded the unmanifested GL 1080p group and a 998px
+Vulkan capture. Both screenshots of every accepted run had the requested
+size after desktop resizing. The combined benchmark passed the 5% p99
+gate at all settings, with no time loss or intervals over 16.67 ms.
+
+For the disposable Millbrook save above, repeat forward/back three times
+without resetting, measuring harness intervals 131–1210. Each run covers
+at least 25 seconds. Comparing just the first 20 wall seconds also passed
+the 5% limit. Each of the 12,960 candidate intervals missed the 60 FPS
+floor. The turn at 131 was always worst. Simulation steps, geometry, LOD
+and visibility matched each pair. Only the draw counts changed. Peak GL
+1080p RSS rose from 746 to 765 MiB across runs. This is a high-water
+observation, not a leak test. Other market peaks differed by under 2 MiB.
+One GL launch took roughly a minute longer before the measured walk.
+Startup remains outside this gate.
+
+Separately tested a disposable combined project through editor toolbar
+Play/Stop on both APIs. Each completed 460 fixed steps, zero diagnostics
+and an unchanged document on Stop. Exported two scenes and 17 assets,
+moved the package, unset JUDAS_ENGINE_ROOT and launched its own player
+from outside the project. Both backends ran 510 frames at 720p with 32
+supported characters, 5,000 live GPU particles and positive contacts.
+These are automated functional checks. The market still fails the
+absolute gameplay budget despite passing the relative check.
+
+Separate 1080p movement captures at frames 145, 180, 245, 305, 330 and
+385 matched byte for byte within each backend, including ground shadows.
+These sampled images do not rule out between-frame artefacts. The extra
+GL capture pair peaked at 745/747 MiB, so the larger RSS gap above did
+not repeat. Timed runs used player 9a0d3a36 before the clean editor build
+relinked the same source as cfae7c85 for the motion captures.
