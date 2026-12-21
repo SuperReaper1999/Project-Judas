@@ -432,6 +432,7 @@ void RagdollSession(const fs::path& root) {
     NetworkSession::Options options;
     options.address = "127.0.0.1";
     options.port = 0;
+    options.controls={"network_custom"};
     Driver driver{content, host, {&first, &second}};
     Check(host.Net().Host(options, error) &&
           driver.Until([&] { return host.Net().Status()=="listening"; }), "rig host listens");
@@ -485,12 +486,130 @@ void RagdollSession(const fs::path& root) {
     Check(first.Net().SetInterest({0,0,0},1000,error) &&
           driver.Until([&]{return received(first) && first.world.RenderVisible(10);}),
           "interest reentry restores articulated visibility");
+    // The fixture owns the inventory rule. Both requests arrive before arbitration.
+    Check(first.Net().SendInput({{"network_custom",1}},error) &&
+          second.Net().SendInput({{"network_custom",1}},error) &&
+          driver.Until([&]{
+              for(auto* client:{&first,&second}){
+                  auto controls=host.Net().Input(client->Net().PeerId());
+                  if(controls["network_custom"]!=1)return false;
+              }
+              return true;
+          }),"host receives both jacket claims");
+    std::string winner;
+    unsigned transfers=0;
+    for(auto* client:{&first,&second}){
+        const auto entries=host.Net().Entries();
+        const auto* entry=FindEntry(entries,id);
+        if(!entry || entry->state!=R"({"gear":"jacket"})")continue;
+        winner=client->Net().PeerId();
+        if(host.Net().SetState(id,Json{{"jacketOwner",winner}}.dump(),error))++transfers;
+    }
+    Check(transfers==1&&driver.Until([&]{
+        for(auto* client:driver.clients){
+            const auto entries=client->Net().Entries();
+            const auto* entry=FindEntry(entries,id);
+            if(!entry||entry->state!=Json{{"jacketOwner",winner}}.dump())return false;
+        }
+        return true;
+    }),"one jacket transfer and all three observers agree");
     late.Net().Close();
     driver.clients.pop_back();
     Check(!late.world.RagdollActive(10), "closing clears remote pose");
     Check(host.world.LeaveRagdoll(10,0,error) &&
           driver.Until([&]{return !first.world.RagdollActive(10)&&!second.world.RagdollActive(10);}),
           "return to animation clears articulation for both observers");
+}
+
+void RuntimeSpawnSession(const fs::path& root) {
+    Content content(root);
+    Scene prefab;
+    SceneObject npc;
+    npc.id=1;
+    npc.name="Infected";
+    npc.render=SceneRenderComponent{};
+    npc.body=SceneBodyComponent{};
+    npc.body->motion=SceneBodyMotion::Kinematic;
+    prefab.Objects().push_back(npc);
+    prefab.SetNextId(2);
+    std::string error,id;
+    AssetRecord asset;
+    const auto path=(root/"Assets/infected.judasprefab").string();
+    Check(SaveSceneToFile(prefab,path,error) && content.assets.Track(path,asset,error),"save infected prefab");
+    content.assets.Scan(content.project.RootDir(),content.project.AssetsDir());
+    Instance host(content), first(content), second(content), late(content), fresh(content);
+    Driver driver{content,host,{&first,&second}};
+    NetworkSession::Options options;
+    options.address="127.0.0.1";
+    options.port=0;
+    options.maxPeers=5;
+    Check(host.Net().Host(options,error)&&driver.Until([&]{return host.Net().Status()=="listening";}),"runtime listen");
+    options.port=host.Net().Port();
+    Check(first.Net().Join(options,error)&&second.Net().Join(options,error)&&
+          driver.Until([&]{return first.Net().Stats().snapshots && second.Net().Stats().snapshots;}),"join empty world");
+    SceneObject local;
+    local.name="Client decoration";
+    const auto decoration=first.world.CreateEntity(local,nullptr,&error);
+    SceneTransform placement;
+    placement.position={10,1,6};
+    placement.scale={1,1.5f,1};
+    auto rootId=host.world.SpawnPrefab(asset.id,placement,error);
+    Check(rootId && rootId==decoration,"deliberately overlap host and client handles");
+    Check(host.Net().Replicate(rootId,"host",R"({"kind":"infected"})",id,error),"publish infected");
+    auto observed=[&](Instance& client)->EntityId{
+        auto entries=client.Net().Entries();
+        auto* entry=FindEntry(entries,id);
+        if(!entry||entries.size()!=1||entry->state!=R"({"kind":"infected"})")return 0;
+        auto handle=entry->entity;
+        auto* def=client.world.RuntimeDefinition(handle);
+        EntityPhysicalState pose;
+        return def && def->transform.scale==placement.scale && client.world.RenderVisible(handle) &&
+            client.world.RuntimeBody(handle).IsValid() && client.world.GetEntityState(handle,pose) &&
+            glm::distance(pose.position,placement.position)<.001f ? handle : 0;
+    };
+    Check(driver.Until([&]{return observed(first)&&observed(second);}),"both see runtime infected");
+    auto original=observed(first);
+    Check(original!=decoration&&!first.Net().Forget(id,error),"client cannot unpublish");
+    driver.clients.push_back(&late);
+    Check(late.Net().Join(options,error)&&driver.Until([&]{return observed(late);}),"late infected");
+    auto gone=[](Instance& client,EntityId handle){
+        EntityPhysicalState pose;
+        return client.Net().Entries().empty() && !client.world.RuntimeDefinition(handle) &&
+               !client.world.RuntimeBody(handle).IsValid() && !client.world.GetEntityState(handle,pose);
+    };
+    auto leave=[&](EntityId handle){
+        Check(first.Net().SetInterest({500,0,0},1,error)&&driver.Until([&]{return gone(first,handle);}),
+              "interest exit removes body and handle");
+    };
+    leave(original);
+    EntityPhysicalState moved;
+    Check(host.world.GetEntityState(rootId,moved),"read infected");
+    placement.position.x+=3;
+    moved.position=placement.position;
+    Check(host.world.SetEntityState(rootId,moved)&&first.Net().SetInterest({10,1,6},20,error)&&
+          driver.Until([&]{return observed(first)&&observed(second)&&observed(late);}),"return at current pose");
+    auto returned=observed(first), other=observed(second), observer=observed(late);
+    Check(returned!=original&&!first.world.RuntimeDefinition(original),"stale handle stays dead");
+    leave(returned);
+    Check(host.world.DestroyEntity(rootId,&error)&&driver.Until([&]{return gone(second,other)&&gone(late,observer);}),
+          "host destruction retires observers");
+    Check(!host.Net().SetState(id,"{}",error)&&!host.Net().SetOwner(id,"host",error),"dead network id rejects updates");
+    driver.clients.push_back(&fresh);
+    auto before=first.Net().Stats().snapshots;
+    Check(first.Net().SetInterest({10,1,6},20,error)&&fresh.Net().Join(options,error)&&
+          driver.Until([&]{return fresh.Net().Stats().snapshots>=3&&first.Net().Stats().snapshots>=before+3;}),
+          "fresh snapshots after destruction");
+    Check(gone(first,returned)&&gone(second,other)&&gone(late,observer)&&fresh.Net().Entries().empty()&&
+          first.world.RuntimeDefinition(decoration),"no resurrection or damage to local object");
+    const auto retired=id;
+    rootId=host.world.SpawnPrefab(asset.id,placement,error);
+    Check(rootId&&host.Net().Replicate(rootId,"host",R"({"kind":"infected"})",id,error)&&
+          retired!=id&&driver.Until([&]{return observed(first)&&observed(second);}),"replacement has fresh identity");
+    auto replacement=observed(first);
+    other=observed(second);
+    first.Net().Close();
+    Check(gone(first,replacement)&&host.Net().Forget(id,error)&&driver.Until([&]{return gone(second,other);})&&
+          host.world.RuntimeDefinition(rootId),"close and forget release replicas without killing host object");
 }
 
 int main(int argc, char** argv) {
@@ -503,6 +622,7 @@ int main(int argc, char** argv) {
         const fs::path root = fs::absolute(argc > 1 ? argv[1] : ".cache/m99/session-native");
         Check(!fs::exists(root), "fresh evidence directory preserves previous failures");
         RagdollSession(root / "rig");
+        RuntimeSpawnSession(root / "runtime");
         Content content(root / "current");
         HandshakeDeadlineTests(content);
         Instance host(content), client(content), other(content);

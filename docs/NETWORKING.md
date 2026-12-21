@@ -12,10 +12,12 @@ world rather than creating a second network physics engine.
 - The server owns physical simulation. Remote input is validated data, not a
   command to mutate arbitrary engine state. Project scripts decide how accepted
   controls affect ordinary entities and CharacterMotors.
-- Explicitly registered, authored root entities with runtime physical-state
-  records and matching content on both ends. Definitions without a supported
-  physical-state record reject. This initial foundation does not reconstruct arbitrary runtime prefabs or
-  replicate every engine component automatically.
+- Explicit registration of authored roots and [runtime single-object prefabs](judasjs/network.md#authority-and-replication).
+  Each complete interest snapshot carries the runtime prefab asset ID, scale,
+  host identity, pose and public state. Clients resolve local assets and allocate
+  local handles. Missing runtime entries retire their physics and presentation
+  together. A later snapshot can recreate a still-live entry without a spawn log.
+  Checkpoint restore does not reconstruct runtime prefab provenance or session IDs.
 - Client presentation interpolates received motion. It does not claim predicted
   local physics, rollback, deterministic lockstep or lag-compensated shooting.
 - A connection peer, a session peer, a `LocalPlayer` and a controlled entity are

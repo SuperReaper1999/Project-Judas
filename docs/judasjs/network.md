@@ -67,17 +67,25 @@ and single-player scripts remain independent.
 ## Authority and replication
 
 `network.replicate(entity, {owner:'host', state:null}={})` is host-only and returns a
-`NetworkEntity`. It accepts at most 64 simultaneous entries and 64 distinct root
-entities over one session. Forgetting/re-registering the same root is allowed;
-forgetting entries does not create an unlimited client restoration cache. The entity must be an existing
-authored root with an existing runtime physical-state record, represented identically
-in the client's matching scene. A definition alone is insufficient: some body-free
-or static roots without a script/runtime record cannot be registered. Ordinary
-physical props and CharacterMotors in the game have the required records. Runtime
-spawned entities, hierarchies, joint owners, wheels/powertrains, animation/ragdolls,
-deformables, sockets, planets, terrain bodies and fluid owners are excluded from
-this initial replication representation. Registration is explicit; no scene-name,
-object-name or gameplay-class inference occurs.
+`NetworkEntity`. Up to 64 roots share the session budget. Each distinct authored
+root stays reserved for restoration on close. Runtime roots release their slot on
+forget or destruction. Registration requires a physical or transform state record.
+
+For a runtime root, spawn a single-object prefab on the host and publish it once.
+The prefab must be available in each player's content. For example, inside a
+host callback with a configured prefab asset ID:
+
+```js
+const actor = world.spawnPrefab(this.props.prefab, {position:{x:10,y:1,z:6}});
+const record = network.replicate(actor, {owner:"host",state:{kind:"infected"}});
+// Later, on the host, actor.destroy() retires this publication.
+// record.forget() instead ends replication while keeping the host object.
+```
+
+Use a simple visible body or CharacterMotor. Keep its scale fixed. Observers
+instantiate the local prefab without its scripts. Runtime hierarchies, animated
+rigs, joint assemblies, navigation systems and arbitrary constructed entities are
+outside this path. Authored passive ragdolls retain their separate support.
 
 Each entry synchronizes authoritative root pose, linear/angular velocity and a
 project-owned JSON state of at most 1024 UTF-8 bytes. It does **not** automatically
@@ -170,7 +178,10 @@ network.setInterest(world.toAbsolute(player.transform.position), 120);
 ```
 
 The host filters registered entries by distance from this centre. Out-of-interest
-replicas are hidden; the unchanged static scene is not streamed by this filter.
+authored replicas are hidden. Runtime replicas are removed, including their
+colliders. On return, look up the same `NetworkEntity.id` and reacquire its
+`entity`. The local handle can change. A host destruction while away leaves
+no entry for returning or joining clients. Network IDs last for the session only.
 Default interest includes the small authored scene. Interest does not authorize a
 client to read private state, suspend authoritative objects or independently
 stream a planetary world. Snapshot positions are transmitted in absolute
@@ -225,9 +236,10 @@ is implied. See [transport, Android LAN instructions and security limits](../NET
 ### Query and presentation boundary
 
 Client queries read the locally loaded collision world and latest received poses;
-they are not lag-compensated server queries. Out-of-interest or forgotten proxies
+they are not lag-compensated server queries. Out-of-interest or forgotten authored proxies
 are hidden and removed from `network.entities`, but their authored query bodies
-remain at the last received pose until close/restoration. Interest culling saves
+remain at the last received pose until close/restoration. Runtime prefab bodies
+are removed immediately on snapshot retirement. Interest culling saves
 bandwidth/presentation work, not the full scene's memory. Validate gameplay hits
 and physical actions on the server. The lab does this explicitly.
 

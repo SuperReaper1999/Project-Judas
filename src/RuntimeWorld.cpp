@@ -1074,6 +1074,7 @@ bool RuntimeWorld::DestroyEntity(EntityId id, std::string* outError) {
     if (!ValidateEntityDestruction(id, error)) { if (outError) *outError = error; return false; }
     if(m_runtimeTerrain)m_runtimeTerrain->Remove(id);
     m_planets.erase(id);m_weather.erase(id);m_weatherResponses.erase(id);
+    m_spawnedPrefabs.erase(id);
     for(auto it=spawnStates.begin();it!=spawnStates.end();)if(it->first.first==id)it=spawnStates.erase(it);else++it;
     m_wheels.erase(id);m_wheelOwners.erase(id);RefreshWheelParticipants();
     m_powertrains.erase(id);m_powertrainOwners.erase(id);RefreshPowertrainParticipants();
@@ -1257,6 +1258,9 @@ EntityId RuntimeWorld::CreateEntity(const SceneObject& definitionIn, const Entit
         m_extraEntities.push_back(e);
         ++m_entityVersion; // Publish non-dynamic owners to versioned metadata consumers too.
     }
+    // Interest eviction uses the same hard removal path as region unloading.
+    if(NetworkClient() && before<m_referencedAssets.size())
+        m_regionAssets[definition.id]={m_referencedAssets.begin()+before,m_referencedAssets.end()};
     FindEntity(definition.id)->definition=local;
     m_hierarchy.InsertObject(local);
     if(state)SetEntityState(definition.id,*state);
@@ -1309,6 +1313,7 @@ EntityId RuntimeWorld::SpawnPrefab(const AssetId& asset,const SceneTransform& pl
         if(!progress){error="cyclic runtime camera/parent creation dependencies";for(auto prior:created)DestroyEntity(prior);return 0;}
     }
     if(options.angularVelocity){EntityPhysicalState state;if(GetEntityState(root,state)){state.angularVelocity=*options.angularVelocity;SetEntityState(root,state);}}
+    if(created.size()==1)m_spawnedPrefabs.emplace(root,asset);
     spawnStates.insert(states.begin(),states.end());
     SynchronizeJoints();
     return root;
@@ -1451,7 +1456,7 @@ void RuntimeWorld::Destroy() {
  JUDAS_PROFILE_SCOPE("World destroy"); PerformanceProfiler::Get().Boundary("World destroy");
     m_scripts.reset();m_network.reset();m_players.reset();m_planets.clear();
     EndWeatherAudio();m_weather.clear();m_weatherResponses.clear();m_weatherShelter={};weatherQuality=1;m_weatherWork={};
-    m_pendingOrigin.reset();m_originRevision=0;m_originError.clear();spawnStates.clear();
+    m_pendingOrigin.reset();m_originRevision=0;m_originError.clear();spawnStates.clear();m_spawnedPrefabs.clear();
     m_ragdolls.clear();m_ragdollReturns.clear();m_ragdollAutostarted.clear();
     ClearDeformables();m_deformableOwners.clear();
     ClearCharacters();

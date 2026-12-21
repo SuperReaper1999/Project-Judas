@@ -615,6 +615,12 @@ public:
     SceneTransform SimulationTransform(SceneObjectId id,const SceneTransform& fallback) const;
     struct PrefabScriptInit {SceneObjectId source=0;uint64_t slot=0;std::string properties,state="null";};
     struct PrefabSpawnOptions {std::optional<glm::vec3> velocity,angularVelocity;std::vector<PrefabScriptInit> scripts;};
+    // Live provenance only. Never infer a network archetype from a name or
+    // an arbitrary runtime ID, or serialize a transient session into a save.
+    const AssetId* SpawnedPrefab(EntityId root) const {
+        auto it=m_spawnedPrefabs.find(root);
+        return it==m_spawnedPrefabs.end()?nullptr:&it->second;
+    }
     EntityId SpawnPrefab(const AssetId& asset, const SceneTransform& placement, std::string& error,const PrefabSpawnOptions& options={});
     std::string TakeSpawnState(EntityId id,uint64_t slot);
     bool DestroyHierarchy(EntityId root, std::string& error);
@@ -844,6 +850,7 @@ private:
 
     std::vector<EntityRecord> m_entities;
     std::unique_ptr<FidelityPolicy> m_policy;
+    std::map<EntityId,AssetId> m_spawnedPrefabs;
     EntityId m_nextRuntimeId = kRuntimeEntityIdBase;
     unsigned int m_entityVersion = 0;
     unsigned int m_transitionsThisStep = 0;
