@@ -418,12 +418,21 @@ void EditorAutomation::AfterRender(EditorRequests &deferredRequests) {
 void EditorAutomation::RunPluginCheck(const std::string &mode) {
     if (autotestFrame < 12)
         return;
+    if (mode == "multi" || mode == "multi-invalid" || mode == "multi-fault") {
+        RunMultiPluginCheck(mode);
+        return;
+    }
+    if (!app.m_shell.plugins.Find("")) {
+        navigationCheck(false, "single plugin test requires a legacy configuration");
+        app.m_quit = true;
+        return;
+    }
     if (mode == "drop" || mode == "drop-hidden" || mode == "drop-cancel" || mode == "drop-unload" ||
         mode == "drop-reset" || mode == "drop-shutdown" || mode == "drop-invalid") {
         RunDropCheck(mode);
         return;
     }
-    auto &hostPanel = app.m_shell.plugin;
+    auto &hostPanel = app.m_shell.plugins.Find("")->host;
     auto &doc = app.m_document;
     const auto &objects = doc.GetScene().Objects();
     auto check = [&](bool ok, const char *label) {
@@ -550,8 +559,9 @@ void EditorAutomation::RunPluginCheck(const std::string &mode) {
 }
 
 void EditorAutomation::RunDropCheck(const std::string &mode) {
-    auto &plugin = app.m_shell.plugin;
-    auto &job = app.m_shell.simulation;
+    auto &legacy = *app.m_shell.plugins.Find("");
+    auto &plugin = legacy.host;
+    auto &job = legacy.simulation;
     auto &doc = app.m_document;
     auto finish = [&](bool ok, const char *label) {
         std::string actual;
@@ -622,5 +632,96 @@ void EditorAutomation::RunDropCheck(const std::string &mode) {
                      job.Completed(), job.Height(), job.PeakSpeed());
         finish((mode == "drop" || mode == "drop-hidden") && job.Completed() == 480 && std::abs(job.Height() - .25f) < .02f &&
                    job.PeakSpeed() > 5 && job.PeakSpeed() < 6.5f, "supported drop result");
+    }
+}
+
+void EditorAutomation::RunMultiPluginCheck(const std::string &mode) {
+    using Action = EditorPluginHost::Action;
+    auto &set = app.m_shell.plugins;
+    auto &doc = app.m_document;
+    auto check = [&](bool ok, const char *label) {
+        navigationCheck(ok, label);
+        if (!ok)
+            app.m_quit = true;
+        return ok;
+    };
+    if (mode == "multi-invalid") {
+        fprintf(stderr, "[plugins] %s\n", set.error.c_str());
+        check(!set.error.empty() && set.order.empty(), "invalid configuration rejected");
+        app.m_quit = true;
+        return;
+    }
+    auto *review = set.Find("review"), *counter = set.Find("counter"), *drop = set.Find("drop");
+    auto *twin = set.Find("twin");
+    if (!review || !counter || !drop || (!twin && mode == "multi") || autotestFrame > 900) {
+        check(false, "multi plugin configuration or timeout");
+        return;
+    }
+    if (autotestFrame == 12) {
+        if (!check(!review->host.Enabled() && !drop->host.Enabled() && !counter->host.Enabled() &&
+                       !set.Act(*review, Action::Enable) && set.Act(*drop, Action::Enable) &&
+                       set.Act(*counter, Action::Enable) && set.Act(*review, Action::Enable) &&
+                       !set.Act(*counter, Action::Disable) && !set.Act(*counter, Action::Reload),
+                   "explicit activation and dependency locks"))
+            return;
+        doc.Select(doc.GetScene().Objects().front().id);
+        autotestBaseline = doc.SelectedObject()->name;
+        return;
+    }
+    if (mode == "multi-fault") {
+        if (autotestFrame == 18) {
+            check(!review->host.Enabled() && !counter->host.Enabled() && !counter->host.Error().empty() &&
+                      drop->host.Enabled(), "provider failure isolated");
+            app.m_quit = true;
+        }
+        return;
+    }
+    auto *a = ImGui::FindWindowByName("###judas.external.plugin.counter");
+    auto *b = ImGui::FindWindowByName("###judas.external.plugin.review");
+    auto *c = ImGui::FindWindowByName("###judas.external.plugin.drop");
+    if (autotestFrame == 14)
+        check(a && b && c && a != b && b != c && a != c, "distinct panels");
+    if (autotestFrame == 21) {
+        screenshot(std::string(autotest) + ".panels.png");
+        if (check(!a->Hidden && !b->Hidden && !c->Hidden, "three visible panels"))
+            ImGui::ActivateItemByID(c->GetID("Run drop"));
+    }
+    auto &job = drop->simulation;
+    if (job.Completed() == lastDropSteps)
+        return;
+    lastDropSteps = job.Completed();
+    if (lastDropSteps == 48)
+        ImGui::ActivateItemByID(a->GetID("Add one"));
+    if (lastDropSteps == 96)
+        ImGui::ActivateItemByID(b->GetID("Mark for review"));
+    if (lastDropSteps == 160) {
+        screenshot(std::string(autotest) + ".edit.png");
+        if (!check(doc.IsDirty() && doc.CanUndo() && doc.SelectedObject()->name == "Review - " + autotestBaseline &&
+                       set.Act(*review, Action::Reload) && set.Act(*review, Action::Disable) &&
+                       job.State() == JUDAS_DROP_RUNNING && counter->host.Enabled(), "edit and reload during job"))
+            return;
+        doc.Undo();
+        check(doc.SelectedObject()->name == autotestBaseline && !doc.CanUndo(), "undo after panel unload");
+    }
+    if (lastDropSteps == 192)
+        check(set.Act(*twin, Action::Enable), "enable second simulation");
+    if (lastDropSteps == 256) {
+        auto *other = ImGui::FindWindowByName("###judas.external.plugin.twin");
+        if (check(other && other != c && !other->Hidden, "independent equal titles"))
+            ImGui::ActivateItemByID(other->GetID("Run drop"));
+    }
+    if (lastDropSteps == 368) {
+        screenshot(std::string(autotest) + ".jobs.png");
+        check(twin->simulation.State() == JUDAS_DROP_RUNNING && twin->simulation.Completed() > 0 &&
+                  set.Act(*twin, Action::Disable) && twin->simulation.State() == JUDAS_DROP_IDLE &&
+                  job.State() == JUDAS_DROP_RUNNING, "independent job retirement");
+    }
+    if (job.State() == JUDAS_DROP_COMPLETE) {
+        screenshot(std::string(autotest) + ".result.png");
+        check(lastDropSteps == 480 && std::abs(job.Height() - .25f) < .02f && counter->host.Enabled() &&
+                  !review->host.Enabled() && doc.CanRedo(), "independent simulation completed");
+        set.Shutdown();
+        check(job.State() == JUDAS_DROP_IDLE && !drop->host.Enabled() && !counter->host.Enabled(), "set shutdown");
+        app.m_quit = true;
     }
 }

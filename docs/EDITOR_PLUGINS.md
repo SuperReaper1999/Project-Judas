@@ -1,6 +1,6 @@
 # Trusted editor panels (Experimental, Linux)
 
-This development API adds one optional dockable panel to a source-built
+This development API adds optional dockable panels to a source-built
 editor. Use a build containing the plugin host. The frozen 2.4 SDK predates it.
 
 **Enable only native code you trust.** The library runs in the editor process
@@ -32,6 +32,45 @@ JUDAS_EDITOR_PLUGIN="$plugins/counter.so" "$build/judas_editor" "$project"
 3. **Disable and unload** releases the instance. Exit and launch without
    `JUDAS_EDITOR_PLUGIN` to remove the menu entirely. No project settings or
    enablement are saved. The editor does not scan project directories.
+
+## Several trusted panels
+
+Build Counter, Review and Drop as above with distinct output files. Replace
+the example paths with absolute paths to your own trusted libraries.
+
+```sh
+unset JUDAS_EDITOR_PLUGIN
+export JUDAS_EDITOR_PLUGINS='[
+  {"id":"review","path":"/opt/judas/review.so","requires":{"counter":2}},
+  {"id":"counter","path":"/opt/judas/counter.so","version":2},
+  {"id":"drop","path":"/opt/judas/drop.so"}
+]'
+python3 tools/workspace_storage.py run -- "$build/judas_editor" "$project"
+```
+
+Under **Window → Editor plugins**, enable counter, review and drop individually.
+Run the drop and mark a selection for review. Disable review and undo the edit.
+The counter and simulation keep their own state. The example dependency
+demonstrates ordering. The Review library itself can also run alone.
+
+- Use one launch variable at a time. Unset both for a plugin-free launch.
+  The JSON list allows 1–8 entries in 16 KiB. Keep IDs stable across launches
+  for docking. Use 1–64 lowercase ASCII letters, digits, dots, underscores or
+  hyphens. Each ID and library must be unique.
+- Versions are operator declarations (integers 1–65535, default 1).
+  Each dependency requires an exact match. This describes load order and
+  lifetime only. It provides no binary authentication, symbol sharing or
+  automatic discovery. The loader independently checks each library's C ABI.
+- Invalid lists, missing dependencies, incompatible versions and cycles
+  reject the whole list before loading. The menu shows the reason. Enable
+  providers first. Disable dependents before reloading or removing a provider.
+  A failed panel draw unloads its dependents before the failed instance.
+  Shutdown follows reverse dependency order. Project replacement clears
+  all jobs. Ordinary panel unload retires only its own job.
+
+Run `tests/editor-plugin/multiple.py` with Python through the workspace
+guard, passing the desktop build directory and a fresh output directory.
+The test uses X11 and both GL and Vulkan.
 
 ## ABI 1
 
@@ -126,12 +165,12 @@ request slot. Write only `JUDAS_DROP_CANCEL` to its action to cancel. Keep
 the slot zero to observe. Read results only in `JUDAS_DROP_COMPLETE`.
 The error string, view and output slot expire when draw returns.
 
-- One low-priority job per editor, 1–1,200 fixed steps at 120 Hz, finite
+- One low-priority job per enabled simulation panel, 1–1,200 fixed steps at 120 Hz, finite
   height 0.25–20 m. The private headless Judas physics world contains a
   1 kg sphere of radius 0.25 m and a static level floor at zero. Acceleration
   is 9.81 m/s² downward. There is no rendering, script execution or asset I/O
   in the worker.
-- The host submits at most one batch of 16 steps per editor frame. Progress
+- The host submits at most one batch of 16 steps per panel per editor frame. Progress
   reflects finished batches. Wall time includes scheduler and frame delays.
   The ten-second deadline is cooperative, checked between steps and on poll.
   This is a fixed experiment, not a general scene runner.

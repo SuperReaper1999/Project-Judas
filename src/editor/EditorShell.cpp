@@ -26,19 +26,13 @@ void EditorShell::RegisterPanels(EditorSceneViewport &scene, EditorPlaySession &
                [this, &session](auto &c) { views.DrawGame(c, session); });
     RegisterEditorCorePanels(panels);
     RegisterEditorToolPanels(panels, tools);
-    plugin.beforeUnload = [this] { ResetPluginJobs(); };
-    plugin.Configure(std::getenv("JUDAS_EDITOR_PLUGIN"));
-    if (plugin.Configured())
-        panels.Add({"external-panel", "Editor plugin", "Project", kEditorAllPanelPhases, nullptr},
-                   [this](auto &context) {
-                       if (plugin.SimulationPanel())
-                           simulation.Draw(plugin, context);
-                       else
-                           pluginSelection.Draw(plugin, context);
-                   });
+    plugins.Configure(std::getenv("JUDAS_EDITOR_PLUGIN"), std::getenv("JUDAS_EDITOR_PLUGINS"));
+    if (plugins.Configured())
+        panels.Add({"external-panel", "Editor plugins", "Project", kEditorAllPanelPhases, nullptr},
+                   [this](auto &context) { plugins.Draw(context); });
 }
 void EditorShell::Destroy(Renderer &renderer) {
-    plugin.Disable();
+    plugins.Shutdown();
     views.Destroy(renderer);
     renderer.DestroyTexture(brandTexture);
     brandTexture = {};
@@ -63,7 +57,7 @@ void EditorShell::Draw(EditorContext &c, EditorPreferences &preferences) {
     ImGui::BeginDisabled(stopped);
     DrawEditorMainMenu(c.document, c.panels, c.requests, [&] {
         panels.DrawWindowMenu(c);
-        plugin.DrawMenu();
+        plugins.DrawMenu();
     });
     ImGui::EndDisabled();
     workspace.BeginFrame(c.panels, preferences);

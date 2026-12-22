@@ -8,8 +8,10 @@ EditorPluginHost::~EditorPluginHost() {
     Disable();
 }
 
-void EditorPluginHost::Configure(const char *absolutePath) {
+void EditorPluginHost::Configure(const char *absolutePath, const std::string &id) {
     Disable();
+    error.clear();
+    suffix = id.empty() ? "###judas.external.panel" : "###judas.external.plugin." + id;
     path = absolutePath ? absolutePath : "";
 }
 
@@ -39,7 +41,7 @@ bool EditorPluginHost::Enable() {
         else if (!plugin->title || !*plugin->title || !plugin->create || !plugin->draw || !plugin->destroy)
             error = "Incomplete editor plugin descriptor.";
         else {
-            window = std::string(plugin->title) + "###judas.external.panel";
+            window = std::string(plugin->title) + suffix;
             if (!(instance = plugin->create()))
                 error = "Plugin initialization failed.";
         }
@@ -76,21 +78,26 @@ void EditorPluginHost::Disable() {
         error = dlerror();
 }
 
-void EditorPluginHost::DrawMenu() {
-    if (!Configured() || !ImGui::BeginMenu("Editor plugin"))
-        return;
+EditorPluginHost::Action EditorPluginHost::DrawMenu(const char *label, const std::string &blocker) {
+    if (!Configured() || !ImGui::BeginMenu(label))
+        return Action::None;
+    auto action = Action::None;
     ImGui::TextUnformatted(path.c_str());
-    if (Enabled()) {
+    if (Enabled())
         ImGui::MenuItem("Show panel", nullptr, &visible);
+    if (!blocker.empty())
+        ImGui::TextUnformatted(blocker.c_str());
+    else if (Enabled()) {
         if (ImGui::MenuItem("Reload"))
-            Reload();
+            action = Action::Reload;
         else if (ImGui::MenuItem("Disable and unload"))
-            Disable();
+            action = Action::Disable;
     } else if (ImGui::MenuItem("Enable trusted plugin"))
-        Enable();
+        action = Action::Enable;
     if (!error.empty())
         ImGui::TextUnformatted(error.c_str());
     ImGui::EndMenu();
+    return action;
 }
 
 bool EditorPluginHost::DrawPanel(JudasPanelUI *extension) {

@@ -620,6 +620,7 @@ add_library(judas_editor_core STATIC
     src/editor/JudasToolsPanel.cpp
     src/editor/EditorToolPanels.cpp
     src/editor/EditorPluginHost.cpp
+    src/editor/EditorPluginSet.cpp
     src/editor/EditorPluginSelection.cpp
     src/editor/EditorSimulationJob.cpp
     src/editor/EditorShell.cpp

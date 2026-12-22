@@ -11,14 +11,16 @@ class EditorPluginHost {
     EditorPluginHost(const EditorPluginHost &) = delete;
     EditorPluginHost &operator=(const EditorPluginHost &) = delete;
     ~EditorPluginHost();
-    void Configure(const char *absolutePath);
+    void Configure(const char *absolutePath, const std::string &id = {});
     bool Configured() const { return !path.empty(); }
     bool Enabled() const { return instance != nullptr; }
+    bool Visible() const { return visible && Enabled(); }
     const std::string &Error() const { return error; }
     bool Enable();
     bool Reload();
     void Disable();
-    void DrawMenu();
+    enum class Action { None, Enable, Disable, Reload };
+    Action DrawMenu(const char *label, const std::string &blocker);
     bool NeedsSelection() const {
         return visible && Enabled() && plugin->abi != JUDAS_EDITOR_PLUGIN_ABI;
     }
@@ -29,7 +31,7 @@ class EditorPluginHost {
     bool DrawPanel(JudasPanelUI *extension = nullptr);
 
   private:
-    std::string path, error, window;
+    std::string path, error, window, suffix;
     void *library = nullptr;
     const JudasEditorPlugin *plugin = nullptr;
     void *instance = nullptr;
