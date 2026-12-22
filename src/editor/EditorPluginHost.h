@@ -1,0 +1,29 @@
+#pragma once
+#include "JudasEditorPlugin.h"
+#include <string>
+
+// One explicitly selected trusted library. No code or pointers from the
+// library are stored in the panel registry.
+class EditorPluginHost {
+  public:
+    EditorPluginHost() = default;
+    EditorPluginHost(const EditorPluginHost &) = delete;
+    EditorPluginHost &operator=(const EditorPluginHost &) = delete;
+    ~EditorPluginHost();
+    void Configure(const char *absolutePath);
+    bool Configured() const { return !path.empty(); }
+    bool Enabled() const { return instance != nullptr; }
+    const std::string &Error() const { return error; }
+    bool Enable();
+    bool Reload();
+    void Disable();
+    void DrawMenu();
+    void DrawPanel();
+
+  private:
+    std::string path, error, window;
+    void *library = nullptr;
+    const JudasEditorPlugin *plugin = nullptr;
+    void *instance = nullptr;
+    bool visible = false;
+};

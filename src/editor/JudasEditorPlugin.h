@@ -1,0 +1,28 @@
+#pragma once
+#include <stdint.h>
+
+// Linux editor ABI. All calls are synchronous on the UI thread. No exceptions
+// may cross this boundary. The host owns the window and the borrowed UI table.
+#ifdef __cplusplus
+extern "C" {
+#endif
+#define JUDAS_EDITOR_PLUGIN_ABI 1u
+typedef struct JudasPanelUI {
+    void (*text)(const char *utf8);
+    int (*button)(const char *label);
+} JudasPanelUI;
+
+typedef struct JudasEditorPlugin {
+    uint32_t abi;
+    uint32_t size;
+    const char *title;
+    void *(*create)(void); // null on failure, otherwise owned by destroy
+    int (*draw)(void *instance, const JudasPanelUI *ui); // zero disables the plugin
+    void (*destroy)(void *instance);
+} JudasEditorPlugin;
+
+// Export this symbol. The returned descriptor stays valid until unload.
+const JudasEditorPlugin *judas_editor_plugin(void);
+#ifdef __cplusplus
+}
+#endif

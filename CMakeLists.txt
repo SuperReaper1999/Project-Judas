@@ -619,6 +619,7 @@ add_library(judas_editor_core STATIC
     src/editor/EditorCorePanels.cpp
     src/editor/JudasToolsPanel.cpp
     src/editor/EditorToolPanels.cpp
+    src/editor/EditorPluginHost.cpp
     src/editor/EditorShell.cpp
     src/editor/EditorVulkanViewports.cpp
     src/editor/EditorViewportPresenter.cpp
@@ -688,6 +689,7 @@ add_library(judas_editor_core STATIC
     src/editor/ParticleEmitterEditor.cpp
     src/editor/GizmoMath.cpp
 )
+target_link_libraries(judas_editor_core PRIVATE ${CMAKE_DL_LIBS})
 target_link_libraries(judas_editor_core PUBLIC ${JUDAS_AUTHORING_ENGINE} judas_editor_design judas_imgui judas_navigation_baker judas_model_import)
 target_include_directories(judas_editor_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 judas_warnings(judas_editor_core)
