@@ -73,6 +73,7 @@ void ReplaceStorage(Buffer &buffer, VkDeviceSize size, bool copy) {
     // New storage means new VkBuffer/offset for every binding of this buffer;
     // a texel view of the old storage also changes descriptor contents.
     MarkDirty(DirtyBuffers | (buffer.texelView ? DirtyTextures : 0u));
+    buffer.DropDrawCopy();
     Range replacement = AllocateBuffer(size, Placement(buffer));
     if (copy && buffer.storage) std::memcpy(replacement.Data(), buffer.storage.Data(), std::size_t(std::min(size, buffer.size)));
     DropTexelView(buffer);
@@ -89,12 +90,16 @@ void BufferDataImpl(Buffer *buffer, GLsizeiptr size, const void *data, GLenum us
     const bool busy = buffer->lastUse > g->completedSerial || buffer->lastGpuWrite > g->completedSerial;
     const bool placementChanged = buffer->storage && Placement(*buffer) != Placement(usage);
     const bool wasPersistent = buffer->persistent;
+    buffer->DropDrawCopy();
     buffer->usage = usage;
     buffer->persistent = false;
     buffer->storageFlags = 0;
     if (!buffer->storage || bytes != buffer->size || busy || wasPersistent || placementChanged)
         ReplaceStorage(*buffer, bytes, false);
-    if (data && bytes) std::memcpy(buffer->storage.Data(), data, std::size_t(bytes));
+    if (data && bytes) {
+        std::memcpy(buffer->storage.Data(), data, std::size_t(bytes));
+        if (usage == GL_STATIC_DRAW) buffer->CacheStaticDraw();
+    }
 }
 void BufferSubDataImpl(Buffer *buffer, GLintptr offset, GLsizeiptr size, const void *data) {
     if (!buffer || !buffer->storage || !data || size <= 0 || offset < 0 || VkDeviceSize(offset + size) > buffer->size) return;
@@ -129,6 +134,7 @@ void GLAD_API_PTR DeleteBuffers(GLsizei count, const GLuint *names) {
     for (GLsizei i = 0; i < count; ++i) {
         Buffer *buffer = GetBuffer(names[i]);
         if (!buffer) continue;
+        buffer->DropDrawCopy();
         DropTexelView(*buffer);
         RetireRange(buffer->storage, std::max(buffer->lastUse, buffer->lastGpuWrite));
         GlState &gl = g->gl;
@@ -166,6 +172,7 @@ void *GLAD_API_PTR MapBufferRange(GLenum target, GLintptr offset, GLsizeiptr len
     Buffer *buffer = BoundBuffer(target);
     if (!buffer || !buffer->storage || offset < 0 || length < 0 || VkDeviceSize(offset + length) > buffer->size) return nullptr;
     if (access & GL_MAP_WRITE_BIT) {
+        buffer->DropDrawCopy();
         if (!buffer->persistent && !(access & GL_MAP_UNSYNCHRONIZED_BIT))
             PrepareBufferWrite(*buffer, (access & GL_MAP_INVALIDATE_BUFFER_BIT) != 0);
     } else
@@ -227,6 +234,7 @@ void GLAD_API_PTR CopyBufferSubData(GLenum readTarget, GLenum writeTarget, GLint
     vkCmdCopyBuffer(g->cmd, source->storage.block->buffer, destination->storage.block->buffer, 1, &region);
     MemoryBarrierAll();
     source->lastUse = g->serial;
+    destination->DropDrawCopy();
     destination->lastUse = destination->lastGpuWrite = g->serial;
 }
 void BindIndexed(GLenum target, GLuint index, GLuint name, VkDeviceSize offset, VkDeviceSize size) {
@@ -475,8 +483,8 @@ bool BuildVertexSetup(Program &program, VertexSetup &setup) {
             binding.stride = attribute.stride ? std::uint32_t(attribute.stride) : AttributeBytes(attribute);
             binding.inputRate = attribute.divisor ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX;
             description.format = AttributeFormat(attribute);
-            setup.buffers[index] = buffer->storage.block->buffer;
-            setup.offsets[index] = buffer->storage.offset + attribute.offset;
+            setup.buffers[index] = buffer->DrawRange().block->buffer;
+            setup.offsets[index] = buffer->DrawRange().offset + attribute.offset;
             buffer->lastUse = g->serial;
         } else {
             // No array: OpenGL supplies the generic attribute value (0,0,0,1).
@@ -900,7 +908,7 @@ bool BindDescriptors(Program &program, VkPipelineBindPoint bindPoint, Descriptor
             info.range = storage ? available : std::min<VkDeviceSize>(available, std::max<std::uint32_t>(block.size, 16));
             offset = std::uint32_t(buffer->storage.offset + indexed.offset);
             buffer->lastUse = g->serial;
-            if (storage && markGpuWrites) buffer->lastGpuWrite = g->serial;
+            if (storage && markGpuWrites) { buffer->DropDrawCopy(); buffer->lastGpuWrite = g->serial; }
         } else {
             // Nothing bound: OpenGL reads undefined data; provide zeros.
             const Range zero = RingAllocate(std::max<std::uint32_t>(block.size, 16), g->bufferAlignment);
@@ -1159,7 +1167,7 @@ bool BindIndices(GLenum type, const void *indices, VkDeviceSize &firstIndexBytes
     }
     buffer->lastUse = g->serial;
     firstIndexBytes = reinterpret_cast<std::uintptr_t>(indices);
-    vkCmdBindIndexBuffer(g->cmd, buffer->storage.block->buffer, buffer->storage.offset,
+    vkCmdBindIndexBuffer(g->cmd, buffer->DrawRange().block->buffer, buffer->DrawRange().offset,
                          type == GL_UNSIGNED_INT ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
     return true;
 }
@@ -1179,6 +1187,7 @@ void GLAD_API_PTR DrawArraysInstancedBaseInstance(GLenum mode, GLint first, GLsi
             vkCmdDraw(g->cmd, std::uint32_t(count), std::uint32_t(instances), std::uint32_t(first), baseInstance);
             g->endFeedback(g->cmd, 0, 0, nullptr, nullptr);
             g->gl.feedbackWritten += bytes;
+            capture->DropDrawCopy();
             capture->lastUse = capture->lastGpuWrite = g->serial;
             return;
         }
@@ -1373,6 +1382,7 @@ void PrintDispatchTiming() {
 }
 
 void PrepareBufferWrite(Buffer &buffer, bool discard) {
+    buffer.DropDrawCopy();
     if (buffer.persistent) return;
     if (buffer.lastGpuWrite > g->completedSerial) {
         // GPU-written contents must exist before the CPU modifies part of them.
@@ -1669,6 +1679,7 @@ unsigned JudasVulkan::CapturePatches(unsigned first, unsigned count, int base, b
         else vkCmdDraw(g->cmd,count,1,first,0);
         g->endFeedback(g->cmd,0,0,nullptr,nullptr);
         end(g->cmd,pool,0,0);
+        buffer->DropDrawCopy();
         buffer->lastUse = buffer->lastGpuWrite = g->serial;
         MemoryBarrierAll();
     }

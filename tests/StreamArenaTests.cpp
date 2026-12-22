@@ -1,4 +1,7 @@
 #include "EngineHost.h"
+#if defined(JUDAS_VULKAN) && JUDAS_VULKAN
+#include "vulkan/VkCore.h"
+#endif
 #include "GraphicsApi.h"
 #include "render/StreamArena.h"
 
@@ -150,6 +153,37 @@ void main(){copied=value;gl_Position=vec4(0,0,0,1);}
         glUseProgram(0);
     }
 };
+
+#if defined(JUDAS_VULKAN) && JUDAS_VULKAN
+void StaticFallbackLifetime() {
+    using namespace JudasVulkan::detail;
+    if (!g || !g->transformFeedback) return;
+    Consumer consumer;
+    if (!consumer.Init(3)) { Check(false, "static fallback consumer links"); return; }
+    GLuint name = 0;
+    glGenBuffers(1, &name);
+    glBindBuffer(GL_ARRAY_BUFFER, name);
+    // Exceed the pooled threshold so startup geometry cannot supply a free slice.
+    const auto first = Pattern(9u << 20, 1), second = Pattern(256, 2), third = Pattern(65536, 3);
+    // Reproduce contention without exhausting the adapter or starting a second process.
+    const bool exhausted = g->deviceBufferHeapExhausted;
+    g->deviceBufferHeapExhausted = true;
+    glBufferData(GL_ARRAY_BUFFER, first.size(), first.data(), GL_STATIC_DRAW);
+    g->deviceBufferHeapExhausted = exhausted;
+    Check(GetBuffer(name)->storage.block->placement == BufferPlacement::Host, "forced static fallback");
+    std::printf("static fallback draw copy active=%d\n", int(bool(GetBuffer(name)->drawCopy)));
+    consumer.Consume({name,0},0);
+    glBindBuffer(GL_ARRAY_BUFFER, name);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, 256, second.data());
+    Check(!GetBuffer(name)->drawCopy, "partial write invalidates the draw copy");
+    consumer.Consume({name,0},1);
+    glBindBuffer(GL_ARRAY_BUFFER, name);
+    glBufferData(GL_ARRAY_BUFFER, third.size(), third.data(), GL_STATIC_DRAW);
+    consumer.Consume({name,0},2);
+    glDeleteBuffers(1,&name);
+    Check(consumer.Matches({first,second,third}), "queued static draws survive mutation, replacement and deletion");
+}
+#endif
 
 GLuint timedOutFence = 0;
 unsigned timeoutCalls = 0;
@@ -438,6 +472,9 @@ void NativeControls() {
         return;
     }
     Check(glGetError() == GL_NO_ERROR, "engine startup leaves a clean graphics-error baseline");
+#if defined(JUDAS_VULKAN) && JUDAS_VULKAN
+    StaticFallbackLifetime();
+#endif
     {
         StreamArena arena;
         StreamSlice slice;

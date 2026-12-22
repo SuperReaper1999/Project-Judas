@@ -23,7 +23,7 @@ void Warn(const char *format, ...);
 // ---------------------------------------------------------------- memory ---
 // One device allocation subdivided by a first-fit free list. Buffer blocks
 // also own a VkBuffer covering the whole block (bound with offsets).
-enum class BufferPlacement { Host, GpuOwned, StaticDraw };
+enum class BufferPlacement { Host, GpuOwned, StaticDraw, DrawCopy };
 
 struct MemBlock {
     VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -124,6 +124,10 @@ struct Framebuffer {
 // --------------------------------------------------------------- buffers ---
 struct Buffer {
     Range storage;
+    Range drawCopy;
+    const Range &DrawRange() const { return drawCopy ? drawCopy : storage; }
+    void DropDrawCopy();
+    void CacheStaticDraw();
     VkDeviceSize size = 0;
     std::uint64_t lastUse = 0;      // serial of the last command referencing storage
     std::uint64_t lastGpuWrite = 0; // serial of the last GPU-side write
@@ -480,6 +484,8 @@ struct Context {
     std::uint64_t frames = 0, submissions = 0, renderPasses = 0, draws = 0, descriptorSets = 0,
                   validationMessages = 0, bufferBytes = 0, imageBytes = 0, deviceBufferBytes = 0;
     bool deviceBufferHeapExhausted = false;
+    VkDeviceSize drawCopyBytes = 0;
+    unsigned drawCopyCount = 0;
     VkDeviceSize staticDrawBytes = 0, peakStaticDrawBytes = 0;
     // Draw-state cache: accumulated since the last draw; DirtyAll disables reuse.
     std::uint32_t dirty = DirtyAll;

@@ -208,6 +208,10 @@ void DestroyBlock(MemBlock &block) {
     if (block.buffer) {
         vkDestroyBuffer(g->device, block.buffer, nullptr);
         g->bufferBytes -= block.size;
+        if (block.placement == BufferPlacement::DrawCopy) {
+            g->drawCopyBytes -= block.allocationSize;
+            --g->drawCopyCount;
+        }
         if (block.countedAsDeviceLocal)
             g->deviceBufferBytes -= block.allocationSize;
         if (block.placement == BufferPlacement::StaticDraw)
@@ -218,6 +222,69 @@ void DestroyBlock(MemBlock &block) {
     block = MemBlock{};
 }
 } // namespace
+
+// When concurrent applications fill the small mapped VRAM aperture, repeated
+// vertex fetch from the host fallback can saturate PCIe. Keep the mapped
+// original authoritative for reads/writes. Only vertex/index fetch uses the
+// immutable copy. Budget includes pending retirements, even after deletion.
+void Buffer::DropDrawCopy() {
+    if (!drawCopy) return;
+    RetireRange(drawCopy, lastUse);
+    drawCopy = {};
+    MarkDirty(DirtyBuffers);
+}
+
+void Buffer::CacheStaticDraw() {
+    constexpr VkDeviceSize budget = 96ull << 20;
+    if (size < (64u << 10) || size % 4 || !storage || storage.block->placement != BufferPlacement::Host ||
+        g->drawCopyCount >= 96 || size > budget - g->drawCopyBytes || !g->cmd) return;
+    auto block = std::make_unique<MemBlock>();
+    VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    info.size = size;
+    info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (vkCreateBuffer(g->device, &info, nullptr, &block->buffer) != VK_SUCCESS) return;
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(g->device, block->buffer, &req);
+    bool bound = false;
+    for (unsigned i = 0; i < g->memoryProperties.memoryTypeCount; ++i) {
+        const auto &type = g->memoryProperties.memoryTypes[i];
+        if (!(req.memoryTypeBits & (1u << i)) || !(type.propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) ||
+            (type.propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) || req.size > budget - g->drawCopyBytes) continue;
+        VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        alloc.memoryTypeIndex = i;
+        alloc.allocationSize = req.size;
+        if (vkAllocateMemory(g->device, &alloc, nullptr, &block->memory) == VK_SUCCESS) {
+            bound = vkBindBufferMemory(g->device, block->buffer, block->memory, 0) == VK_SUCCESS;
+            if (!bound) vkFreeMemory(g->device, block->memory, nullptr);
+        }
+        break;
+    }
+    if (!bound) {
+        vkDestroyBuffer(g->device, block->buffer, nullptr);
+        return;
+    }
+    block->dedicated = true;
+    block->placement = BufferPlacement::DrawCopy;
+    block->size = size;
+    block->allocationSize = req.size;
+    g->bufferBytes += size;
+    g->drawCopyBytes += req.size;
+    ++g->drawCopyCount;
+    drawCopy = {block.get(), 0, size};
+    g->bufferBlocks.push_back(std::move(block));
+    EndPass();
+    VkBufferCopy region{storage.offset, 0, size};
+    vkCmdCopyBuffer(g->cmd, storage.block->buffer, drawCopy.block->buffer, 1, &region);
+    VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT;
+    vkCmdPipelineBarrier(g->cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+                         0, 1, &barrier, 0, nullptr, 0, nullptr);
+    lastUse = g->serial;
+    MarkDirty(DirtyBuffers);
+    if (g->trace) std::fprintf(stderr, "[Vulkan static copy] bytes=%llu total=%llu\n",
+        static_cast<unsigned long long>(size), static_cast<unsigned long long>(g->drawCopyBytes));
+}
 
 Range AllocateBuffer(VkDeviceSize size, BufferPlacement placement) {
     size = std::max<VkDeviceSize>(size, 1);
@@ -1505,6 +1572,7 @@ void Shutdown() {
             renderbuffer.image.reset();
         }
         for (auto &buffer : g->buffers) {
+            RetireRange(buffer.drawCopy, 0);
             RetireRange(buffer.storage, 0);
             buffer.storage = {};
         }

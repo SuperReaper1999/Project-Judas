@@ -627,8 +627,8 @@ void Draw(const DrawDesc &draw) {
             buffer = VkBuffer(draw.streams[stream].transient.buffer);
             offset = draw.streams[stream].transient.offset + draw.streams[stream].offset;
         } else if (Buffer *source = GetBuffer(draw.streams[stream].buffer); source && source->storage) {
-            buffer = source->storage.block->buffer;
-            offset = source->storage.offset + draw.streams[stream].offset;
+            buffer = source->DrawRange().block->buffer;
+            offset = source->DrawRange().offset + draw.streams[stream].offset;
             source->lastUse = g->serial;
         } else
             return; // a required stream is missing
@@ -644,10 +644,10 @@ void Draw(const DrawDesc &draw) {
         Buffer *indices = GetBuffer(draw.indexBuffer);
         if (!indices || !indices->storage) return;
         indices->lastUse = g->serial;
-        if (s.indexBuffer != indices->storage.block->buffer || s.indexOffset != indices->storage.offset) {
-            vkCmdBindIndexBuffer(g->cmd, indices->storage.block->buffer, indices->storage.offset, VK_INDEX_TYPE_UINT32);
-            s.indexBuffer = indices->storage.block->buffer;
-            s.indexOffset = indices->storage.offset;
+        if (s.indexBuffer != indices->DrawRange().block->buffer || s.indexOffset != indices->DrawRange().offset) {
+            vkCmdBindIndexBuffer(g->cmd, indices->DrawRange().block->buffer, indices->DrawRange().offset, VK_INDEX_TYPE_UINT32);
+            s.indexBuffer = indices->DrawRange().block->buffer;
+            s.indexOffset = indices->DrawRange().offset;
         }
         vkCmdDrawIndexed(g->cmd, draw.count, draw.instances, draw.first, 0, 0);
     } else
