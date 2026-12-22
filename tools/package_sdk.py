@@ -238,6 +238,7 @@ def verify_compiler(directory, files):
     """Cross-check the installed exporter's inputs against the SDK inventory."""
     required = {
         "judas_compile_game", "share/judas/compiler/scripts/native_play.mjs",
+        "share/judas/compiler/scripts/authoring_node.sh",
         "share/judas/compiler/scripts/native_objects.mjs", "share/judas/compiler/parser/typescript.js",
         "share/judas/compiler/parser/LICENSE.txt", "share/judas/compiler/parser/ThirdPartyNoticeText.txt",
         "share/judas/compiler/src/scripting/compiled/Values.h", "share/judas/player/link.json",

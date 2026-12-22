@@ -14,7 +14,7 @@ target_link_libraries(judas_engine INTERFACE ${CMAKE_DL_LIBS})
 # A process built against old headers must never load freshly generated code
 # with a different C++ layout. Pin the emitter and the engine's library as well.
 file(GLOB play_library_headers RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS src/scripting/library/*.h)
-set(play_inputs ${JUDAS_OBJECT_COMPILER_SOURCES} scripts/native_play.mjs
+set(play_inputs ${JUDAS_OBJECT_COMPILER_SOURCES} scripts/native_play.mjs scripts/authoring_node.sh
     src/scripting/compiled/StandardLibrary.h src/scripting/compiled/Integers.h
     src/scripting/compiled/Numeric.h src/scripting/compiled/ArrayGuards.h
     src/scripting/compiled/Values.h src/scripting/compiled/ObjectRef.h

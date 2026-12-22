@@ -10,6 +10,18 @@ game sources in your project, edits to your calls or hand-written C++ gameplay.
 For full-world saves, [check setup needed on load](../SCRIPT_DEBUGGING.md#check-a-full-world-save-before-playing)
 before exporting. For runtime choices, [use a table of compiled functions](#runtime-rules-and-eval).
 
+## Launching an installed Linux SDK
+
+Editor Play and Linux Export need Node.js even when opened from the desktop.
+The SDK checks an explicit absolute `JUDAS_NODE` executable first, then
+absolute PATH directories, NVM_BIN and a user installation under NVM_DIR
+(default `~/.nvm`). A numeric NVM default such as `20` selects the newest
+matching installed version. With several versions and no numeric default,
+set `JUDAS_NODE` in your desktop session and restart the editor. For a
+one-off launch from a terminal where Node works, use
+`JUDAS_NODE="$(command -v node)" ./judas_editor`.
+No shell profile or project .nvmrc is sourced. No downloads run automatically.
+
 ## Prepare the authoring build
 
 Use a Linux Release build with the usual engine dependencies, CMake 3.21+,

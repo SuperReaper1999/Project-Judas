@@ -64,7 +64,7 @@ def compiler_fixture(directory):
     helper.write_bytes(b"#!/bin/sh\nexit 1\n")
     helper.chmod(0o755)
     objects = ["main.cpp.o", "libjudas_native_engine.a"]
-    compiler = ["scripts/native_play.mjs", "scripts/native_objects.mjs", "parser/typescript.js",
+    compiler = ["scripts/authoring_node.sh", "scripts/native_play.mjs", "scripts/native_objects.mjs", "parser/typescript.js",
                 "parser/LICENSE.txt", "parser/ThirdPartyNoticeText.txt", "src/scripting/compiled/Values.h",
                 "src/scripting/compiled/Numeric.h", "src/scripting/compiled/ArrayGuards.h"]
     hashes = {}

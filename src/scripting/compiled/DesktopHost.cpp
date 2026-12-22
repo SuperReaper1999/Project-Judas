@@ -181,7 +181,11 @@ std::unique_ptr<Image> Begin(const AssetDatabase &assets, std::string &error, bo
         if (!out)
             throw std::runtime_error("Cannot write Native Play request");
         const auto helper = compilerRoot() / "scripts/native_play.mjs";
-        if (!request.tool.Start(localBuild() ? PlayConfig::node : "node", {helper.string(), stage.string()}, stage / "compiler.log",
+        std::vector<std::string> arguments{helper.string(), stage.string()};
+        const bool local = localBuild();
+        if (!local)
+            arguments.insert(arguments.begin(), (helper.parent_path() / "authoring_node.sh").string());
+        if (!request.tool.Start(local ? PlayConfig::node : "/bin/sh", arguments, stage / "compiler.log",
                                 std::chrono::minutes(15)))
             throw std::runtime_error(request.tool.Status());
         return image;

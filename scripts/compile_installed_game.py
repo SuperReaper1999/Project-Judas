@@ -27,7 +27,8 @@ def build(project, destination):
         source = Path(tmp) / 'JudasGameScript.cpp'
         obj = source.with_suffix('.cpp.o')
         env = dict(os.environ, JUDAS_TYPESCRIPT=str(compiler / 'parser/typescript.js'))
-        subprocess.run(['node', compiler / 'scripts/native_objects.mjs', project, source,
+        subprocess.run(['/bin/sh', compiler / 'scripts/authoring_node.sh',
+                        compiler / 'scripts/native_objects.mjs', project, source,
                         '--project', tools / 'judas_export'], check=True, cwd=compiler, env=env)
         subprocess.run([link['compiler'], '-std=gnu++17', '-DNDEBUG', '-O2', '-fno-fast-math',
                         '-ffp-contract=off', '-I', compiler / 'src', '-c', source, '-o', obj],

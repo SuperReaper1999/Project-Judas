@@ -6,6 +6,12 @@ Judas 2.4 adds dedicated server saves, replicated runtime actors, road and rail 
 
 `2.4.0-alpha.1` follows [Alpha v2.3.0](ALPHA_V2_3_0_NOTES.md).
 
+## Launch from the Linux desktop
+
+Play and Export can find Node.js in a user NVM installation when the desktop
+does not inherit your terminal PATH. See [authoring setup](judasjs/compiled-projects.md#launching-an-installed-linux-sdk)
+for explicit version selection and missing-tool troubleshooting.
+
 ## Upgrade a multiplayer game
 
 Rebuild the host and all clients together. [Protocol 2](NETWORKING.md)
