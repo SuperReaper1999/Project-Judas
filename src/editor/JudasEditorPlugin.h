@@ -45,6 +45,31 @@ typedef struct JudasAudioUI {
     uint64_t *apply;
 } JudasAudioUI;
 
+// ABI 4: one host-owned sphere drop. All view values are snapshots.
+// Write at most one request during draw. No plugin code runs on a worker.
+#define JUDAS_EDITOR_SIMULATION_ABI 4u
+enum JudasDropState {
+    JUDAS_DROP_IDLE, JUDAS_DROP_RUNNING, JUDAS_DROP_COMPLETE,
+    JUDAS_DROP_CANCELLED, JUDAS_DROP_FAILED
+};
+enum JudasDropAction { JUDAS_DROP_NONE, JUDAS_DROP_START, JUDAS_DROP_CANCEL };
+typedef struct JudasDropRequest {
+    uint32_t action;
+    uint32_t steps; // 1..1200 at 120 Hz
+    float height;   // initial centre height, 0.25..20 metres
+} JudasDropRequest;
+typedef struct JudasSimulationUI {
+    JudasPanelUI panel;
+    uint32_t available;
+    uint32_t state;
+    uint32_t completed_steps;
+    uint32_t total_steps;
+    float final_height;
+    float peak_downward_speed;
+    const char *error;
+    JudasDropRequest *request;
+} JudasSimulationUI;
+
 typedef struct JudasEditorPlugin {
     uint32_t abi;
     uint32_t size;

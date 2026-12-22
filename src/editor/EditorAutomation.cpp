@@ -418,6 +418,11 @@ void EditorAutomation::AfterRender(EditorRequests &deferredRequests) {
 void EditorAutomation::RunPluginCheck(const std::string &mode) {
     if (autotestFrame < 12)
         return;
+    if (mode == "drop" || mode == "drop-hidden" || mode == "drop-cancel" || mode == "drop-unload" ||
+        mode == "drop-reset" || mode == "drop-shutdown" || mode == "drop-invalid") {
+        RunDropCheck(mode);
+        return;
+    }
     auto &hostPanel = app.m_shell.plugin;
     auto &doc = app.m_document;
     const auto &objects = doc.GetScene().Objects();
@@ -542,4 +547,80 @@ void EditorAutomation::RunPluginCheck(const std::string &mode) {
     const auto path = std::string(autotest) + ".saved.judas";
     if (check(!fs::exists(path) && doc.SaveAs(path, error) && !doc.IsDirty(), "save clears dirty flag"))
         check(doc.Load(path, error) && matches(expected) && !doc.IsDirty(), "reopen without plugin");
+}
+
+void EditorAutomation::RunDropCheck(const std::string &mode) {
+    auto &plugin = app.m_shell.plugin;
+    auto &job = app.m_shell.simulation;
+    auto &doc = app.m_document;
+    auto finish = [&](bool ok, const char *label) {
+        std::string actual;
+        SaveSceneToString(doc.GetScene(), actual);
+        navigationCheck(ok, label);
+        navigationCheck(!doc.IsDirty() && !doc.CanUndo() && actual == autotestBaseline,
+                        "drop preserved authored document");
+        app.m_quit = true;
+    };
+    if (autotestFrame == 12) {
+        if (!plugin.Enable() || !plugin.SimulationPanel() || doc.GetScene().Objects().size() < 2)
+            finish(false, "enable simulation panel");
+        return;
+    }
+    auto *panel = ImGui::FindWindowByName("###judas.external.panel");
+    if (autotestFrame > 1200 || !plugin.Enabled()) {
+        finish(false, "simulation panel timeout or fault");
+        return;
+    }
+    if (mode == "drop-invalid") {
+        if (autotestFrame == 24)
+            finish(job.State() == JUDAS_DROP_FAILED && !job.Error().empty() && !job.Completed(),
+                   "invalid drop rejected");
+        return;
+    }
+    if (autotestFrame == 16 && panel)
+        ImGui::ActivateItemByID(panel->GetID("Run drop"));
+    if (job.State() == JUDAS_DROP_FAILED) {
+        std::fprintf(stderr, "[drop] %s\n", job.Error().c_str());
+        finish(false, "simulation failed");
+        return;
+    }
+    if (job.State() == JUDAS_DROP_RUNNING && lastDropSteps == job.Completed())
+        return;
+    lastDropSteps = job.Completed();
+    const auto target = doc.GetScene().Objects()[1].id;
+    if (job.State() == JUDAS_DROP_RUNNING && job.Completed() == 48) {
+        doc.Select(target);
+        screenshot(std::string(autotest) + ".progress.png");
+    }
+    if (job.State() == JUDAS_DROP_RUNNING && job.Completed() == 96) {
+        navigationCheck(doc.Selected() == target, "selection changed during simulation");
+        if (mode == "drop-hidden")
+            plugin.ShowPanel(false);
+        if (mode == "drop-cancel" && panel)
+            ImGui::ActivateItemByID(panel->GetID("Cancel drop"));
+        if (mode == "drop-unload") {
+            plugin.Disable();
+            finish(job.State() == JUDAS_DROP_IDLE && !plugin.Enabled(), "unload retires drop");
+        }
+        if (mode == "drop-reset") {
+            std::string error;
+            const auto file = app.m_project.ProjectFile();
+            finish(app.OpenProject(file, error) && job.State() == JUDAS_DROP_IDLE, "project replacement retires drop");
+        }
+        if (mode == "drop-shutdown")
+            finish(true, "quit while drop active");
+    }
+    if (mode == "drop-hidden" && job.Completed() == 160) {
+        navigationCheck(!plugin.NeedsSelection(), "simulation advanced with panel hidden");
+        plugin.ShowPanel(true);
+    }
+    if (job.State() == JUDAS_DROP_CANCELLED)
+        finish(mode == "drop-cancel" && job.Completed() < 480, "drop cancelled");
+    if (job.State() == JUDAS_DROP_COMPLETE) {
+        screenshot(std::string(autotest) + ".result.png");
+        std::fprintf(stderr, "[drop] steps=%u height=%.9g peak=%.9g\n",
+                     job.Completed(), job.Height(), job.PeakSpeed());
+        finish((mode == "drop" || mode == "drop-hidden") && job.Completed() == 480 && std::abs(job.Height() - .25f) < .02f &&
+                   job.PeakSpeed() > 5 && job.PeakSpeed() < 6.5f, "supported drop result");
+    }
 }

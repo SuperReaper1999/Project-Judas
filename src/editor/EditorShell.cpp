@@ -26,10 +26,16 @@ void EditorShell::RegisterPanels(EditorSceneViewport &scene, EditorPlaySession &
                [this, &session](auto &c) { views.DrawGame(c, session); });
     RegisterEditorCorePanels(panels);
     RegisterEditorToolPanels(panels, tools);
+    plugin.beforeUnload = [this] { ResetPluginJobs(); };
     plugin.Configure(std::getenv("JUDAS_EDITOR_PLUGIN"));
     if (plugin.Configured())
         panels.Add({"external-panel", "Editor plugin", "Project", kEditorAllPanelPhases, nullptr},
-                   [this](auto &context) { pluginSelection.Draw(plugin, context); });
+                   [this](auto &context) {
+                       if (plugin.SimulationPanel())
+                           simulation.Draw(plugin, context);
+                       else
+                           pluginSelection.Draw(plugin, context);
+                   });
 }
 void EditorShell::Destroy(Renderer &renderer) {
     plugin.Disable();

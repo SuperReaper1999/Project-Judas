@@ -62,7 +62,7 @@ objects by name. Try this on a test scene. Undo and Redo work after unloading.
 Use the ordinary scene Save command to keep the change.
 
 Use `JUDAS_EDITOR_SELECTION_ABI` for the ABI 2 descriptor. The host accepts
-ABIs 1, 2 and 3. Older hosts reject version 2. The ABI 1 callback signature stays
+ABIs 1 through 4. Older hosts reject version 2. The ABI 1 callback signature stays
 the same. For version 2 only, cast the UI argument to
 `const JudasSelectionUI *`. The first member is the original UI table.
 
@@ -108,6 +108,41 @@ the project assets directory with the existing audio loader. A failed draw,
 stale token or invalid file cannot commit an edit. No filesystem API or
 component pointers are exposed. Native code still requires full trust.
 
+## ABI 4 — background sphere drop
+
+Build `tools/editor-plugin/Drop.c` with the counter command, substituting
+`Drop.c`, `drop.new.so` and `drop.so`. Launch the editor with the absolute
+library path. Open a project in Edit mode and choose **Window → Editor
+plugin → Enable trusted plugin**. Dock **Drop test** and choose **Run drop**.
+Try selecting another object while progress advances, or choose **Cancel
+drop**. Completion reports the sphere centre height and peak downward speed.
+The experiment leaves the document and undo history alone.
+
+Declare `JUDAS_EDITOR_SIMULATION_ABI` and cast the UI argument to
+`const JudasSimulationUI *`. This is a separate view with the ABI 1 UI
+prefix. Read the host snapshot synchronously. Submit by writing
+`JUDAS_DROP_START`, the step count and the initial centre height into the
+request slot. Write only `JUDAS_DROP_CANCEL` to its action to cancel. Keep
+the slot zero to observe. Read results only in `JUDAS_DROP_COMPLETE`.
+The error string, view and output slot expire when draw returns.
+
+- One low-priority job per editor, 1–1,200 fixed steps at 120 Hz, finite
+  height 0.25–20 m. The private headless Judas physics world contains a
+  1 kg sphere of radius 0.25 m and a static level floor at zero. Acceleration
+  is 9.81 m/s² downward. There is no rendering, script execution or asset I/O
+  in the worker.
+- The host submits at most one batch of 16 steps per editor frame. Progress
+  reflects finished batches. Wall time includes scheduler and frame delays.
+  The ten-second deadline is cooperative, checked between steps and on poll.
+  This is a fixed experiment, not a general scene runner.
+- Hiding the panel preserves the job. Cancel discards its result. Leaving
+  Edit mode, project replacement, plugin disable, reload and editor shutdown
+  discard transient state. Workers check cancellation before each step. A
+  step in flight may finish using its private data, with no callback into
+  the unloaded library. Shutdown joins workers through the engine job pool.
+- Plugins cannot submit arbitrary code, shell commands, files or simulation
+  callbacks through this API. The in-process library itself remains trusted.
+
 ## Focused check
 
 After building the editor, run the following from the source root.
@@ -137,4 +172,13 @@ saved scene for relocated OpenGL and Vulkan runs. It uses dummy audio.
 
 ```sh
 python3 tools/workspace_storage.py run -- python3 tests/editor-plugin/audio.py "$build" "$audio_output"
+```
+
+Run the drop controls under the same guard with a fresh output directory.
+The test compares repeated results on OpenGL and Vulkan and checks invalid
+requests, selection during progress, cancel, unload, project replacement and
+exit during a run.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 tests/editor-plugin/drop.py "$build" "$drop_output"
 ```

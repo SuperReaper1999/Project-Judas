@@ -1,6 +1,7 @@
 #pragma once
 #include "JudasEditorPlugin.h"
 #include <string>
+#include <functional>
 
 // One explicitly selected trusted library. No code or pointers from the
 // library are stored in the panel registry.
@@ -21,6 +22,9 @@ class EditorPluginHost {
     bool NeedsSelection() const {
         return visible && Enabled() && plugin->abi != JUDAS_EDITOR_PLUGIN_ABI;
     }
+    void ShowPanel(bool show) { visible = Enabled() && show; }
+    bool SimulationPanel() const { return Enabled() && plugin->abi == JUDAS_EDITOR_SIMULATION_ABI; }
+    std::function<void()> beforeUnload;
     bool AudioPanel() const { return Enabled() && plugin->abi == JUDAS_EDITOR_AUDIO_ABI; }
     bool DrawPanel(JudasPanelUI *extension = nullptr);
 

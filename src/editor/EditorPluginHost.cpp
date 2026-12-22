@@ -1,6 +1,7 @@
 #include "EditorPluginHost.h"
 #include "imgui.h"
 #include <dlfcn.h>
+#include <cfloat>
 #include <utility>
 
 EditorPluginHost::~EditorPluginHost() {
@@ -31,9 +32,10 @@ bool EditorPluginHost::Enable() {
             error = "Missing judas_editor_plugin entry point.";
         else if (!(plugin = query()) || (plugin->abi != JUDAS_EDITOR_PLUGIN_ABI &&
                                        plugin->abi != JUDAS_EDITOR_SELECTION_ABI &&
-                                       plugin->abi != JUDAS_EDITOR_AUDIO_ABI) ||
+                                       plugin->abi != JUDAS_EDITOR_AUDIO_ABI &&
+                                       plugin->abi != JUDAS_EDITOR_SIMULATION_ABI) ||
                  plugin->size != sizeof(JudasEditorPlugin))
-            error = "Incompatible editor plugin. Expected ABI 1, 2 or 3.";
+            error = "Incompatible editor plugin. Expected ABI 1, 2, 3 or 4.";
         else if (!plugin->title || !*plugin->title || !plugin->create || !plugin->draw || !plugin->destroy)
             error = "Incomplete editor plugin descriptor.";
         else {
@@ -60,6 +62,8 @@ bool EditorPluginHost::Reload() {
 
 void EditorPluginHost::Disable() {
     visible = false;
+    if (instance && beforeUnload)
+        beforeUnload();
     if (auto *state = std::exchange(instance, nullptr)) {
         try {
             plugin->destroy(state);
@@ -96,6 +100,9 @@ bool EditorPluginHost::DrawPanel(JudasPanelUI *extension) {
         [](const char *text) { ImGui::TextUnformatted(text); },
         [](const char *label) -> int { return ImGui::Button(label); }};
     bool ok = true;
+    if (SimulationPanel())
+        ImGui::SetNextWindowSizeConstraints({ImGui::GetFontSize() * 19, ImGui::GetFrameHeight() * 7},
+                                           {FLT_MAX, FLT_MAX});
     if (ImGui::Begin(window.c_str(), &visible)) {
         try {
             if (NeedsSelection()) {

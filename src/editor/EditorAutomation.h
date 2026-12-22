@@ -35,6 +35,7 @@ class EditorAutomation {
     void RunWorkspaceChecks();
     void RunSimulationChecks(EditorRequests &);
     void RunPlayCycle();
+    void RunDropCheck(const std::string &mode);
     void RunPluginCheck(const std::string &mode);
     struct LiveInspectorCheck;
     std::shared_ptr<LiveInspectorCheck> liveInspector;
@@ -64,6 +65,7 @@ class EditorAutomation {
     int initialWindowWidth, initialWindowHeight;
     const char *autotest;
     int autotestFrame = 0;
+    unsigned lastDropSteps = 0;
     bool navigationAutotest, projectUnsavedAutotest, polishAutotest, pickingAutotest, workspaceAutotest;
     glm::vec3 dollyStartPosition{0}, dollyAnchor{0}, navigationStartPosition{0}, navigationStartFocus{0},
         navigationStartForward{0}, navigationExpectedPosition{0};
