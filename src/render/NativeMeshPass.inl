@@ -300,8 +300,8 @@ void Renderer::NativeSubmitMesh(GpuMesh& gpuMesh,const std::vector<MeshPrimitive
         const bool reversed=instanced?m_activeBatchReversed:glm::determinant(glm::mat3(model*orientation))<0;
         unsigned first=0,count=unsigned(gpuMesh.ebo?gpuMesh.indexCount:gpuMesh.vertexCount);
         if(!primitives.empty()){
-            // Alpha-tested parts need their original UVs and triangle coverage.
-            const auto& part=shadow && gpuMesh.skinVbo && alphaAt(i,m)==MaterialAlpha::Mask
+            // Keep original coverage and order for cutouts and transparent parts.
+            const auto& part=gpuMesh.skinVbo && alphaAt(i,m)!=MaterialAlpha::Opaque
                 ? gpuMesh.primitives[i] : primitives[i];
             first=part.first;count=part.count;
         }

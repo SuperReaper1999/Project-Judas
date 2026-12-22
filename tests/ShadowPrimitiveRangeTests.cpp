@@ -13,7 +13,8 @@
 namespace {
 unsigned failures=0;
 void Check(bool ok,const char* label){std::printf("%s %s\n",ok?"PASS":"FAIL",label);failures+=!ok;}
-void SkinShadowContracts(){
+MeshData Mesh(bool indexed,bool skinned);
+void SkinShadowContracts(Renderer& r){
  MeshData data;
  constexpr unsigned side=33;
  for(unsigned y=0;y<side;++y)for(unsigned x=0;x<side;++x){
@@ -28,7 +29,7 @@ void SkinShadowContracts(){
  data.primitives.push_back({unsigned(data.indices.size()),3,1,"button"});
  data.indices.insert(data.indices.end(),{0,1,side});
  auto indices=data.indices;
- auto shadow=JudasRender::AppendSkinnedShadow(data,indices);
+ auto shadow=JudasRender::AppendSkinnedLod(data,indices,JudasRender::SkinPass::Shadow);
  Check(shadow.count && shadow.count<data.indices.size()/2,"dense skinned grid reduces");
  Check(std::equal(data.indices.begin(),data.indices.end(),indices.begin()) &&
        *std::max_element(indices.begin(),indices.end())<data.vertices.size(),"original indices and vertex identity preserved");
@@ -44,16 +45,42 @@ void SkinShadowContracts(){
  }
  std::swap(split.primitives[0],split.primitives[1]);
  auto corners=split.indices;
- auto welded=JudasRender::AppendSkinnedShadow(split,corners);
+ auto welded=JudasRender::AppendSkinnedLod(split,corners,JudasRender::SkinPass::Shadow);
  Check(welded.count && welded.count<split.indices.size()/2,"split triangle corners share equivalent skin inputs");
  Check(welded.primitives.size()==2 && welded.primitives[0].part=="button" &&
        welded.primitives[1].part=="coat","out-of-order material ranges retain authored slots");
+ auto camera=JudasRender::AppendSkinnedLod(split,corners,JudasRender::SkinPass::Camera);
+ Check(camera.count && camera.first==welded.first+welded.count && camera.error>0 &&
+       camera.primitives[1].first==camera.first,"camera indices follow independent shadow tail");
+ for(size_t i=0;i<split.vertices.size();++i)split.vertices[i].uv.x=float(i);
+ corners=split.indices;
+ Check(!JudasRender::AppendSkinnedLod(split,corners,JudasRender::SkinPass::Camera).count &&
+       corners==split.indices,"camera does not weld distinct UV seams");
  indices=data.indices;
  data.primitives[0].count+=3;
- Check(!JudasRender::AppendSkinnedShadow(data,indices).count && indices==data.indices,"overlapping ranges keep base geometry");
+ Check(!JudasRender::AppendSkinnedLod(data,indices,JudasRender::SkinPass::Shadow).count && indices==data.indices,"overlapping ranges keep base geometry");
  data.primitives[0].count-=3;
+ data.skeletal=Mesh(true,true).skeletal;
+ auto handle=r.CreateMesh(data);
+ Check(handle.IsValid(),"upload camera LOD fixture");
+ r.BeginFrame(128,128);
+ r.SetCamera(glm::mat4(1),glm::perspective(glm::radians(60.f),1.f,.1f,500.f));
+ auto triangles=[&](float depth,float multiplier){
+    r.SetMeshLodMultiplier(multiplier);
+    auto before=r.Stats().triangles;
+    r.DrawMesh(handle,{-16,-16,-depth},{1,0,0,0},{1,1,1},{},{1,1,1},1);
+    return r.Stats().triangles-before;
+ };
+ const auto full=data.indices.size()/3;
+ Check(triangles(24,1)==full,"near camera retains original skinned triangles");
+ auto farCount=triangles(200,1);
+ Check(farCount && farCount<full,"distant camera selects reduced skinned triangles");
+ Check(triangles(200,0)==full,"zero multiplier forces full geometry");
+ r.SetMeshLodMultiplier(1);
+ r.EndFrame();
+ r.DestroyMesh(handle);
  data.skinVertices.clear();
- Check(!JudasRender::AppendSkinnedShadow(data,indices).count && indices==data.indices,"rigid mesh unchanged");
+ Check(!JudasRender::AppendSkinnedLod(data,indices,JudasRender::SkinPass::Shadow).count && indices==data.indices,"rigid mesh unchanged");
 }
 void RangeContracts(){
  using S=JudasRender::ShadowPrimitiveState;
@@ -195,7 +222,8 @@ void MaskedInstanceDepth(Renderer& renderer) {
 }
 }
 int main(){
- SkinShadowContracts();RangeContracts();EngineHost host;std::string error;if(!host.Init("Opaque shadow range fidelity",128,128,false,error)){std::puts(error.c_str());return 1;}
+ RangeContracts();EngineHost host;std::string error;if(!host.Init("Opaque shadow range fidelity",128,128,false,error)){std::puts(error.c_str());return 1;}
+ SkinShadowContracts(host.GetRenderer());
  for(bool indexed:{false,true})for(bool skinned:{false,true})for(int variant=0;variant<9;++variant){if((variant>=4&&variant<=6&&!skinned)||(variant==8&&skinned))continue;RenderContract(host.GetRenderer(),indexed,skinned,variant);}
  RenderContract(host.GetRenderer(),true,false,9);
  OpaqueAndMaskedDepth(host.GetRenderer());

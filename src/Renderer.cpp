@@ -937,10 +937,13 @@ MeshHandle Renderer::BeginMeshUpload(const MeshData& data) {
 
         if (!data.indices.empty()) {
             auto indices=data.indices;indices.insert(indices.end(),data.lodIndices.begin(),data.lodIndices.end());
-            auto shadow=JudasRender::AppendSkinnedShadow(data,indices);
+            auto shadow=JudasRender::AppendSkinnedLod(data,indices,JudasRender::SkinPass::Shadow);
+            auto camera=JudasRender::AppendSkinnedLod(data,indices,JudasRender::SkinPass::Camera);
             mesh.indexCount = static_cast<GLsizei>(indices.size());
             glGenBuffers(1, &mesh.ebo);
-            if(shadow.count)m_render->skinShadows.emplace(mesh.ebo,std::move(shadow));
+            if(shadow.count || camera.count)
+                m_render->skinDetails.emplace(mesh.ebo,JudasRender::RendererInfrastructure::SkinDetail{
+                    unsigned(data.indices.size()),std::move(shadow),std::move(camera)});
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
             glBufferData(GL_ELEMENT_ARRAY_BUFFER,
                          static_cast<GLsizeiptr>(indices.size() * sizeof(std::uint32_t)),
@@ -1058,7 +1061,7 @@ bool Renderer::UpdateMeshSkinTopology(MeshHandle handle,const std::vector<uint32
     JUDAS_PROFILE_COUNTER("Structural topology publications",1,ProfileCounterMode::Sum);
     ++m_shadowResourceRevision;
     mesh->structuralEligible=eligible;mesh->structuralOrientations=std::move(orientations);
-    m_render->skinShadows.erase(mesh->ebo);
+    m_render->skinDetails.erase(mesh->ebo);
     mesh->indexCount=GLsizei(indices.size());mesh->primitives=primitives;mesh->partOrientation.clear();
     for(const auto& p:primitives)mesh->partOrientation.push_back(p.count?skin[indices[p.first]]:MeshSkinVertex{});
     return true;
@@ -1123,7 +1126,7 @@ void Renderer::DestroyMesh(MeshHandle handle) {
         }
         if (mesh->geometryPage)
             m_render->geometry.Release(mesh->geometryPage, mesh->vertexCount, mesh->indexCount);
-        else if (mesh->ebo) {m_render->skinShadows.erase(mesh->ebo);glDeleteBuffers(1, &mesh->ebo);}
+        else if (mesh->ebo) {m_render->skinDetails.erase(mesh->ebo);glDeleteBuffers(1, &mesh->ebo);}
         if (mesh->skinVbo) glDeleteBuffers(1, &mesh->skinVbo);
     }
     for(auto material:mesh->materials)DestroyMaterial(material);
@@ -1220,7 +1223,7 @@ bool Renderer::ReadMeshForDiagnostics(MeshHandle handle, MeshData& outData) cons
                                        mesh.geometryPage != 0, data.indices));
     glBindBuffer(GL_COPY_READ_BUFFER, static_cast<GLuint>(previousBuffer));
     if (!ok) return false;
-    if(auto it=m_render->skinShadows.find(mesh.ebo);it!=m_render->skinShadows.end())data.indices.resize(it->second.first);
+    if(auto it=m_render->skinDetails.find(mesh.ebo);it!=m_render->skinDetails.end())data.indices.resize(it->second.baseCount);
     data.lods=mesh.lods;data.lodPixels=mesh.lodPixels;data.primitives=mesh.primitives;if(!data.lods.empty()){data.lodIndices.assign(data.indices.begin()+data.lods[0].count,data.indices.end());data.indices.resize(data.lods[0].count);}
     outData = std::move(data);
     return true;
@@ -1325,7 +1328,13 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
     if(!m_submittingBatch&&!m_shadowPassActive&&!AllowsLayer(m_renderLayer)){++m_stats.layerRejectedDraws;return;}
 
     unsigned lod=0;
-    if(!gpuMesh->lods.empty()){
+    const MeshLod* cameraDetail=nullptr;
+    if(!m_shadowPassActive && gpuMesh->skinVbo && gpuMesh->structuralSections.empty() &&
+       !gpuMesh->mutableVertices && !m_submittingBatch){
+        const auto it=m_render->skinDetails.find(gpuMesh->ebo);
+        if(it!=m_render->skinDetails.end() && it->second.camera.count)cameraDetail=&it->second.camera;
+    }
+    if(cameraDetail || !gpuMesh->lods.empty()){
         if(m_submittingBatch)lod=m_activeBatchLod;
         else if(m_meshLodMultiplier>0&&gpuMesh->lodPixels>0){
             GLint viewport[4];glGetIntegerv(GL_VIEWPORT,viewport);
@@ -1337,21 +1346,24 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
                 projected/=distance;
             }
             const float bias = m_shadowPassActive ? 1.f : m_graphicsQuality.meshLodBias;
-            for(unsigned i=1;i<gpuMesh->lods.size();++i)if(gpuMesh->lods[i].error*projected<=gpuMesh->lodPixels*m_meshLodMultiplier*bias)lod=i;
+            const float tolerance=gpuMesh->lodPixels*m_meshLodMultiplier*bias;
+            if(cameraDetail && cameraDetail->error*projected<=tolerance)lod=1;
+            for(unsigned i=1;i<gpuMesh->lods.size();++i)if(gpuMesh->lods[i].error*projected<=tolerance)lod=i;
         }
     }
-    const auto* selected=lod?&gpuMesh->lods[lod].primitives:&gpuMesh->primitives;
+    const auto* selected=&gpuMesh->primitives;
+    if(lod)selected=cameraDetail?&cameraDetail->primitives:&gpuMesh->lods[lod].primitives;
     if(m_shadowPassActive && m_currentShadowSlot>=0 && gpuMesh->skinVbo &&
        gpuMesh->structuralSections.empty() && !gpuMesh->mutableVertices && m_meshLodMultiplier>0) {
-        auto it=m_render->skinShadows.find(gpuMesh->ebo);
-        if(it!=m_render->skinShadows.end()){
+        auto it=m_render->skinDetails.find(gpuMesh->ebo);
+        if(it!=m_render->skinDetails.end() && it->second.shadow.count){
             const auto& light=m_shadowLightSpaceMatrix[m_currentShadowSlot];
             const float pixels=.5f*std::max(m_graphicsQuality.SunShadowResolution(),m_graphicsQuality.shadowResolution);
             const float stretch=std::max({std::abs(scale.x),std::abs(scale.y),std::abs(scale.z)});
             const auto rows=glm::transpose(light);
             const float projected=pixels*stretch*std::max(glm::length(glm::vec3(rows[0])),glm::length(glm::vec3(rows[1])));
-            if(light[3][3]==1.f && projected*it->second.error<=m_meshLodMultiplier)
-                selected=&it->second.primitives;
+            if(light[3][3]==1.f && projected*it->second.shadow.error<=m_meshLodMultiplier)
+                selected=&it->second.shadow.primitives;
         }
     }
     const auto& primitives=*selected;
@@ -1420,8 +1432,8 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
             glFrontFace(reversedAt(i)?GL_CW:GL_CCW);
             unsigned first=0,count=unsigned(gpuMesh->ebo?gpuMesh->indexCount:gpuMesh->vertexCount);
             if(!primitives.empty()){
-                // Alpha-tested parts need their original UVs and triangle coverage.
-                const auto& part=shadow && gpuMesh->skinVbo && alphaAt(i,m)==MaterialAlpha::Mask
+                // Keep original coverage and order for cutouts and transparent parts.
+                const auto& part=gpuMesh->skinVbo && alphaAt(i,m)!=MaterialAlpha::Opaque
                     ? gpuMesh->primitives[i] : primitives[i];
                 first=part.first;count=part.count;
             }
@@ -1511,7 +1523,7 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
     if(!m_submittingBatch)++m_stats.renderablesConsidered;
     if(!m_submittingBatch&&!IsVisible(TransformBounds(bounds,model))){++m_stats.renderablesCulled;return;}
     if(!m_submittingBatch)++m_stats.renderablesVisible;
-    if(!m_submittingBatch && gpuMesh->lods.size()>1){
+    if(!m_submittingBatch && (cameraDetail || gpuMesh->lods.size()>1)){
         auto& detail=m_shadowPassActive ? m_stats.shadowDetail : m_stats.cameraDetail;
         ++detail.meshes;
         detail.reduced+=lod!=0;

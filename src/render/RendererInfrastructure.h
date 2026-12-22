@@ -50,7 +50,8 @@ struct SubmissionTimings {
     }
 };
 struct RendererInfrastructure {
-    std::unordered_map<unsigned,MeshLod> skinShadows;
+    struct SkinDetail { unsigned baseCount; MeshLod shadow, camera; };
+    std::unordered_map<unsigned,SkinDetail> skinDetails;
     struct WaterPatch { MeshHandle mesh; std::vector<glm::vec2> shape; };
     std::vector<WaterPatch> waterPatches;
     std::uint64_t reliefSweep=0;
