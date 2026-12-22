@@ -34,6 +34,18 @@ def visibility(height, width, length, depth, repeat=True):
     return result / 16
 
 
+def normalized_height(image):
+    # Older Pillow decodes unsigned 16-bit grayscale PNGs into signed 32-bit storage.
+    if image.mode == 'I;16' or (image.mode == 'I' and image.format == 'PNG'):
+        channel = np.asarray(image)
+        if image.mode == 'I' and (channel.min() < 0 or channel.max() > 65535):
+            raise ValueError('height samples outside unsigned 16-bit range')
+        return channel.astype(np.float32) / 65535
+    if image.mode not in ('L', 'LA', 'RGB', 'RGBA'):
+        raise ValueError('expected a grayscale or RGB height map')
+    return np.asarray(image.getchannel(0), dtype=np.float32) / 255
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
@@ -47,10 +59,10 @@ def main():
     if args.output.exists() or args.output.suffix.lower() != '.png':
         parser.error('choose a new output PNG')
     with Image.open(args.source) as image:
-        if image.mode not in ('L', 'LA', 'RGB', 'RGBA', 'I;16'):
-            parser.error('expected a grayscale or RGB height map')
-        channel = np.asarray(image if len(image.getbands()) == 1 else image.getchannel(0))
-        height = channel.astype(np.float32) / np.iinfo(channel.dtype).max
+        try:
+            height = normalized_height(image)
+        except ValueError as error:
+            parser.error(str(error))
     ao = visibility(height, *args.size, args.depth, not args.clamp)
     with args.output.open('xb') as stream:
         Image.fromarray(np.rint(ao * 255).astype(np.uint8)).save(stream, format='PNG')

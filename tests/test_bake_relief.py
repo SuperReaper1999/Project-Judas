@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from bake_relief import visibility
+from bake_relief import normalized_height, visibility
 
 
 class ReliefBake(unittest.TestCase):
@@ -30,6 +30,23 @@ class ReliefBake(unittest.TestCase):
             original = output.read_bytes()
             self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
             self.assertEqual(output.read_bytes(), original)
+
+    def test_png_decoder_precision(self):
+        samples = np.array([[0, 1, 32768, 65535]], dtype=np.uint16)
+        for dtype in (np.uint16, np.int32):
+            with self.subTest(dtype=dtype):
+                decoded = Image.fromarray(samples.astype(dtype))
+                decoded.format = 'PNG'
+                np.testing.assert_array_equal(normalized_height(decoded),
+                                              samples.astype(np.float32) / 65535)
+
+    def test_reject_unsupported_integer_maps(self):
+        for source, value in [('TIFF', 1), ('PNG', -1), ('PNG', 65536)]:
+            with self.subTest(source=source, value=value):
+                decoded = Image.new('I', (1, 1), value)
+                decoded.format = source
+                with self.assertRaises(ValueError):
+                    normalized_height(decoded)
 
     def test_constant_height(self):
         h = np.full((16, 32), .4, dtype=np.float32)
