@@ -1,3 +1,4 @@
+#include "render/SkinnedShadow.h"
 #include "EngineHost.h"
 #include "SkeletalAnimation.h"
 #include "render/ShadowPrimitiveRange.h"
@@ -12,6 +13,48 @@
 namespace {
 unsigned failures=0;
 void Check(bool ok,const char* label){std::printf("%s %s\n",ok?"PASS":"FAIL",label);failures+=!ok;}
+void SkinShadowContracts(){
+ MeshData data;
+ constexpr unsigned side=33;
+ for(unsigned y=0;y<side;++y)for(unsigned x=0;x<side;++x){
+    MeshVertex v;v.position={float(x),float(y),0};data.vertices.push_back(v);
+    MeshSkinVertex skin;skin.joints.x=x<16?0:1;data.skinVertices.push_back(skin);
+    if(x&&y){
+        unsigned i=y*side+x;
+        data.indices.insert(data.indices.end(),{i-side-1,i-side,i,i-side-1,i,i-1});
+    }
+ }
+ data.primitives.push_back({0,unsigned(data.indices.size()),2,"coat"});
+ data.primitives.push_back({unsigned(data.indices.size()),3,1,"button"});
+ data.indices.insert(data.indices.end(),{0,1,side});
+ auto indices=data.indices;
+ auto shadow=JudasRender::AppendSkinnedShadow(data,indices);
+ Check(shadow.count && shadow.count<data.indices.size()/2,"dense skinned grid reduces");
+ Check(std::equal(data.indices.begin(),data.indices.end(),indices.begin()) &&
+       *std::max_element(indices.begin(),indices.end())<data.vertices.size(),"original indices and vertex identity preserved");
+ Check(shadow.primitives.size()==2 && shadow.primitives[0].part=="coat" &&
+       shadow.primitives[0].first==data.indices.size() && shadow.primitives[0].material==2 &&
+       shadow.primitives[1].first==data.primitives[1].first,"part metadata and small part retained");
+ MeshData split;
+ split.primitives=data.primitives;
+ for(auto index:data.indices){
+    split.indices.push_back(unsigned(split.indices.size()));
+    split.vertices.push_back(data.vertices[index]);
+    split.skinVertices.push_back(data.skinVertices[index]);
+ }
+ std::swap(split.primitives[0],split.primitives[1]);
+ auto corners=split.indices;
+ auto welded=JudasRender::AppendSkinnedShadow(split,corners);
+ Check(welded.count && welded.count<split.indices.size()/2,"split triangle corners share equivalent skin inputs");
+ Check(welded.primitives.size()==2 && welded.primitives[0].part=="button" &&
+       welded.primitives[1].part=="coat","out-of-order material ranges retain authored slots");
+ indices=data.indices;
+ data.primitives[0].count+=3;
+ Check(!JudasRender::AppendSkinnedShadow(data,indices).count && indices==data.indices,"overlapping ranges keep base geometry");
+ data.primitives[0].count-=3;
+ data.skinVertices.clear();
+ Check(!JudasRender::AppendSkinnedShadow(data,indices).count && indices==data.indices,"rigid mesh unchanged");
+}
 void RangeContracts(){
  using S=JudasRender::ShadowPrimitiveState;
  std::vector<S> parts{{3,3,true,true,false},{6,6,true,true,false}};
@@ -152,7 +195,7 @@ void MaskedInstanceDepth(Renderer& renderer) {
 }
 }
 int main(){
- RangeContracts();EngineHost host;std::string error;if(!host.Init("Opaque shadow range fidelity",128,128,false,error)){std::puts(error.c_str());return 1;}
+ SkinShadowContracts();RangeContracts();EngineHost host;std::string error;if(!host.Init("Opaque shadow range fidelity",128,128,false,error)){std::puts(error.c_str());return 1;}
  for(bool indexed:{false,true})for(bool skinned:{false,true})for(int variant=0;variant<9;++variant){if((variant>=4&&variant<=6&&!skinned)||(variant==8&&skinned))continue;RenderContract(host.GetRenderer(),indexed,skinned,variant);}
  RenderContract(host.GetRenderer(),true,false,9);
  OpaqueAndMaskedDepth(host.GetRenderer());

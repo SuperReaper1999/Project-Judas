@@ -8,6 +8,7 @@
 #include "render/ShaderLibrary.h"
 #include "render/StructuralSkinState.h"
 #include "render/ShadowPrimitiveRange.h"
+#include "render/SkinnedShadow.h"
 #include "SkeletalAnimation.h"
 #include "Weather.h"
 #include "BasicWater.h"
@@ -936,8 +937,10 @@ MeshHandle Renderer::BeginMeshUpload(const MeshData& data) {
 
         if (!data.indices.empty()) {
             auto indices=data.indices;indices.insert(indices.end(),data.lodIndices.begin(),data.lodIndices.end());
+            auto shadow=JudasRender::AppendSkinnedShadow(data,indices);
             mesh.indexCount = static_cast<GLsizei>(indices.size());
             glGenBuffers(1, &mesh.ebo);
+            if(shadow.count)m_render->skinShadows.emplace(mesh.ebo,std::move(shadow));
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
             glBufferData(GL_ELEMENT_ARRAY_BUFFER,
                          static_cast<GLsizeiptr>(indices.size() * sizeof(std::uint32_t)),
@@ -1055,6 +1058,7 @@ bool Renderer::UpdateMeshSkinTopology(MeshHandle handle,const std::vector<uint32
     JUDAS_PROFILE_COUNTER("Structural topology publications",1,ProfileCounterMode::Sum);
     ++m_shadowResourceRevision;
     mesh->structuralEligible=eligible;mesh->structuralOrientations=std::move(orientations);
+    m_render->skinShadows.erase(mesh->ebo);
     mesh->indexCount=GLsizei(indices.size());mesh->primitives=primitives;mesh->partOrientation.clear();
     for(const auto& p:primitives)mesh->partOrientation.push_back(p.count?skin[indices[p.first]]:MeshSkinVertex{});
     return true;
@@ -1119,7 +1123,7 @@ void Renderer::DestroyMesh(MeshHandle handle) {
         }
         if (mesh->geometryPage)
             m_render->geometry.Release(mesh->geometryPage, mesh->vertexCount, mesh->indexCount);
-        else if (mesh->ebo) glDeleteBuffers(1, &mesh->ebo);
+        else if (mesh->ebo) {m_render->skinShadows.erase(mesh->ebo);glDeleteBuffers(1, &mesh->ebo);}
         if (mesh->skinVbo) glDeleteBuffers(1, &mesh->skinVbo);
     }
     for(auto material:mesh->materials)DestroyMaterial(material);
@@ -1216,6 +1220,7 @@ bool Renderer::ReadMeshForDiagnostics(MeshHandle handle, MeshData& outData) cons
                                        mesh.geometryPage != 0, data.indices));
     glBindBuffer(GL_COPY_READ_BUFFER, static_cast<GLuint>(previousBuffer));
     if (!ok) return false;
+    if(auto it=m_render->skinShadows.find(mesh.ebo);it!=m_render->skinShadows.end())data.indices.resize(it->second.first);
     data.lods=mesh.lods;data.lodPixels=mesh.lodPixels;data.primitives=mesh.primitives;if(!data.lods.empty()){data.lodIndices.assign(data.indices.begin()+data.lods[0].count,data.indices.end());data.indices.resize(data.lods[0].count);}
     outData = std::move(data);
     return true;
@@ -1335,11 +1340,25 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
             for(unsigned i=1;i<gpuMesh->lods.size();++i)if(gpuMesh->lods[i].error*projected<=gpuMesh->lodPixels*m_meshLodMultiplier*bias)lod=i;
         }
     }
-    const auto& primitives=lod?gpuMesh->lods[lod].primitives:gpuMesh->primitives;
+    const auto* selected=lod?&gpuMesh->lods[lod].primitives:&gpuMesh->primitives;
+    if(m_shadowPassActive && m_currentShadowSlot>=0 && gpuMesh->skinVbo &&
+       gpuMesh->structuralSections.empty() && !gpuMesh->mutableVertices && m_meshLodMultiplier>0) {
+        auto it=m_render->skinShadows.find(gpuMesh->ebo);
+        if(it!=m_render->skinShadows.end()){
+            const auto& light=m_shadowLightSpaceMatrix[m_currentShadowSlot];
+            const float pixels=.5f*std::max(m_graphicsQuality.SunShadowResolution(),m_graphicsQuality.shadowResolution);
+            const float stretch=std::max({std::abs(scale.x),std::abs(scale.y),std::abs(scale.z)});
+            const auto rows=glm::transpose(light);
+            const float projected=pixels*stretch*std::max(glm::length(glm::vec3(rows[0])),glm::length(glm::vec3(rows[1])));
+            if(light[3][3]==1.f && projected*it->second.error<=m_meshLodMultiplier)
+                selected=&it->second.primitives;
+        }
+    }
+    const auto& primitives=*selected;
+    size_t parts=std::max(size_t(1),primitives.size());
     static const GpuMaterial failed=[](){GpuMaterial m;m.definition.model=MaterialModel::Unlit;m.definition.baseColor={.8f,.02f,.65f,1};return m;}();
     static const GpuMaterial pending=[](){GpuMaterial m;m.definition.model=MaterialModel::Unlit;m.definition.baseColor={.25f,.25f,.28f,1};return m;}();
     auto materialAt=[&](size_t slot)->const GpuMaterial* {MaterialHandle handle;if(slot<bindings.size())handle=bindings[slot].handle;if(!handle.IsValid()&&slot<bindings.size()&&bindings[slot].explicitAsset)return bindings[slot].failed?&failed:&pending;if(!handle.IsValid()&&slot<primitives.size()&&m_linearRendering){int index=primitives[slot].material;if(index>=0&&size_t(index)<gpuMesh->materials.size())handle=gpuMesh->materials[index];}return ValidMaterial(handle)?&m_materials[handle.id]:nullptr;};
-    size_t parts=std::max(size_t(1),primitives.size());
     static const MaterialBinding defaultBinding;
     auto bindingAt=[&](size_t slot)->const MaterialBinding&{return slot<bindings.size()?bindings[slot]:defaultBinding;};
     auto alphaAt=[&](size_t slot,const GpuMaterial* material){return bindingAt(slot).overrides.alpha.value_or(material?material->definition.alpha:MaterialAlpha::Opaque);};
@@ -1400,7 +1419,12 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
             BindTerrainGeometry(shadow);
             glFrontFace(reversedAt(i)?GL_CW:GL_CCW);
             unsigned first=0,count=unsigned(gpuMesh->ebo?gpuMesh->indexCount:gpuMesh->vertexCount);
-            if(!primitives.empty()){first=primitives[i].first;count=primitives[i].count;}
+            if(!primitives.empty()){
+                // Alpha-tested parts need their original UVs and triangle coverage.
+                const auto& part=shadow && gpuMesh->skinVbo && alphaAt(i,m)==MaterialAlpha::Mask
+                    ? gpuMesh->primitives[i] : primitives[i];
+                first=part.first;count=part.count;
+            }
             if(merged){first=merged->first;count=merged->count;}
             glBindVertexArray(gpuMesh->vao);
             const auto drawStarted=m_render->submissionTimings.Start();

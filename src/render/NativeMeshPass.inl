@@ -299,7 +299,12 @@ void Renderer::NativeSubmitMesh(GpuMesh& gpuMesh,const std::vector<MeshPrimitive
         if(i<gpuMesh.partOrientation.size()&&!palette.empty()){orientation=glm::mat4(0);auto& w=gpuMesh.partOrientation[i];for(int k=0;k<4;++k)orientation+=palette.at(w.joints[k])*w.weights[k]+palette.at(w.joints1[k])*w.weights1[k];}
         const bool reversed=instanced?m_activeBatchReversed:glm::determinant(glm::mat3(model*orientation))<0;
         unsigned first=0,count=unsigned(gpuMesh.ebo?gpuMesh.indexCount:gpuMesh.vertexCount);
-        if(!primitives.empty()){first=primitives[i].first;count=primitives[i].count;}
+        if(!primitives.empty()){
+            // Alpha-tested parts need their original UVs and triangle coverage.
+            const auto& part=shadow && gpuMesh.skinVbo && alphaAt(i,m)==MaterialAlpha::Mask
+                ? gpuMesh.primitives[i] : primitives[i];
+            first=part.first;count=part.count;
+        }
         Gfx::DrawDesc draw;
         draw.pipeline=set.pipeline[blendedPass?1:0][skinnedMesh?1:0][instanced?1:0];
         draw.bindings=&bound;

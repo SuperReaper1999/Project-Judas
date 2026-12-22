@@ -2,6 +2,8 @@
 // Private coordinator state. Public Renderer users do not depend on individual
 // implementation owners: changing a particle/stream/shader owner need not
 // recompile physics, gameplay or editor translation units that use Renderer.
+#include "../MeshData.h"
+#include <unordered_map>
 #include "ParticlePass.h"
 #include "RenderTypes.h"
 #include "StreamArena.h"
@@ -48,6 +50,7 @@ struct SubmissionTimings {
     }
 };
 struct RendererInfrastructure {
+    std::unordered_map<unsigned,MeshLod> skinShadows;
     struct WaterPatch { MeshHandle mesh; std::vector<glm::vec2> shape; };
     std::vector<WaterPatch> waterPatches;
     std::uint64_t reliefSweep=0;
