@@ -208,7 +208,6 @@ void PinnedTransform(EditorDocument &doc, SceneObject &object) {
 bool ComponentHeader(EditorDocument &doc, const ComponentEditor &editor, SceneObject &o,
                      EditorPanelState &state) {
     ImGui::PushID(editor.name);
-    const bool revealClip = state.revealComponent == "Audio emitter" && state.revealComponent == editor.name;
     if (state.revealComponent == editor.name) {
         ImGui::SetNextItemOpen(true);
         state.revealComponent.clear();
@@ -222,8 +221,6 @@ bool ComponentHeader(EditorDocument &doc, const ComponentEditor &editor, SceneOb
             : editor.name;
     const auto headerId = ImGui::GetID(originalTitle);
     bool open = InspectorDisclosure(title, common, headerId, ImGui::GetFontSize() + 9);
-    if (revealClip)
-        ImGui::SetScrollHereY(0.08f);
     const auto minimum = ImGui::GetItemRectMin(), maximum = ImGui::GetItemRectMax();
     const float size = ImGui::GetFontSize();
     const float top = minimum.y + (maximum.y - minimum.y - size) * .5f;

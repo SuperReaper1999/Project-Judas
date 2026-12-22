@@ -1,6 +1,5 @@
 #pragma once
 #include "EditorPanelRegistry.h"
-#include "EditorPluginSet.h"
 #include "render/RenderTypes.h"
 #include "EditorViewportPresenter.h"
 #include "EditorWorkspace.h"
@@ -21,14 +20,11 @@ class EditorShell {
     void Present(EngineHost &);
     void PresentVulkanViewports(EngineHost &);
     void Destroy(Renderer &);
-    void ResetPluginJobs() { plugins.ResetJobs(); }
     EditorViewportPresenter views;
 
   private:
     TextureHandle brandTexture;
     bool brandAttempted = false;
-    friend class EditorAutomation;
-    EditorPluginSet plugins;
     EditorPanelRegistry panels;
     EditorWorkspace workspace;
 };

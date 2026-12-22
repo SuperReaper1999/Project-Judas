@@ -1,6 +1,5 @@
 {
   "schema": 1,
-  "editor_plugin_kit": 1,
   "tools": [
     "judas",
     "judas_editor",
@@ -10,7 +9,6 @@
     "judas_environment_bake",
     "judas_deformable_bake",
     "judas_collision_cook",
-    "judas_physics_runner",
     "judas_model_import_cli",
     "judas_terrain_author",
     "judas_mod",

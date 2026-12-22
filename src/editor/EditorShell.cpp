@@ -2,7 +2,6 @@
 #include "EditorShell.h"
 #include "AppIcon.h"
 #include <cstdio>
-#include <cstdlib>
 #include "EditorCorePanels.h"
 #include "EditorToolPanels.h"
 #include "EditorPanels.h"
@@ -26,13 +25,8 @@ void EditorShell::RegisterPanels(EditorSceneViewport &scene, EditorPlaySession &
                [this, &session](auto &c) { views.DrawGame(c, session); });
     RegisterEditorCorePanels(panels);
     RegisterEditorToolPanels(panels, tools);
-    plugins.Configure(std::getenv("JUDAS_EDITOR_PLUGIN"), std::getenv("JUDAS_EDITOR_PLUGINS"));
-    if (plugins.Configured())
-        panels.Add({"external-panel", "Editor plugins", "Project", kEditorAllPanelPhases, nullptr},
-                   [this](auto &context) { plugins.Draw(context); });
 }
 void EditorShell::Destroy(Renderer &renderer) {
-    plugins.Shutdown();
     views.Destroy(renderer);
     renderer.DestroyTexture(brandTexture);
     brandTexture = {};
@@ -55,10 +49,7 @@ void EditorShell::Draw(EditorContext &c, EditorPreferences &preferences) {
     c.panels.sceneViewHovered = false;
     const bool stopped = c.phase == EditorPanelPhase::DebugStopped;
     ImGui::BeginDisabled(stopped);
-    DrawEditorMainMenu(c.document, c.panels, c.requests, [&] {
-        panels.DrawWindowMenu(c);
-        plugins.DrawMenu();
-    });
+    DrawEditorMainMenu(c.document, c.panels, c.requests, [&] { panels.DrawWindowMenu(c); });
     ImGui::EndDisabled();
     workspace.BeginFrame(c.panels, preferences);
     ImGui::BeginDisabled(stopped);

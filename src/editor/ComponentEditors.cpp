@@ -73,12 +73,6 @@ bool DrawMaterialOverrideControls(MaterialOverride& candidate,const MaterialDefi
 // The inspector's asset fields: a combo over the project's assets of one
 // type (name shown, id stored), a drop target for the Asset Browser's
 // drag payload, full identity on hover, and explicit missing-file status.
-void CommitInspectorAsset(EditorDocument &doc, std::string &field, const std::string &id) {
-    doc.BeginEdit();
-    field = id;
-    doc.CommitEdit();
-}
-
 void AssetField(EditorDocument& doc, const char* label, std::string& assetId, AssetType type, bool allowNone,
                 EditorPanelState& state) {
     std::vector<std::string> labels, values;
@@ -110,7 +104,9 @@ void AssetField(EditorDocument& doc, const char* label, std::string& assetId, As
             const std::string droppedId(static_cast<const char*>(payload->Data), payload->DataSize);
             const AssetRecord* record = state.assets ? state.assets->Find(droppedId) : nullptr;
             if (record && record->type == type) {
-                CommitInspectorAsset(doc, assetId, droppedId);
+                doc.BeginEdit();
+                assetId = droppedId;
+                doc.CommitEdit();
             } else {
                 state.status = std::string("Dropped asset is not a ") + AssetTypeName(type);
             }

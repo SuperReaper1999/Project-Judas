@@ -89,8 +89,6 @@ bool EditorProjectWorkflow::OpenProject(EditorContext &context, EditorProjectSer
 
     RetireRetargetProject(context.panels);
     auto retiringContent = context.project.ModSession(); // retain leases until old jobs are joined
-    if (services.resetPluginJobs)
-        services.resetPluginJobs();
     context.project = project;
     ResetEditorHierarchyView(context.panels);
     context.panels.view2D = context.project.Settings().editor2D;

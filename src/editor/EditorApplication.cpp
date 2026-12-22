@@ -52,8 +52,7 @@ EditorProjectServices EditorApplication::ProjectServices() {
             m_spriteSheetEditor,
             m_quit,
             [this](std::string &error) { return StartPlay(error); },
-            [this]() { StopPlay(); },
-            [this]() { m_shell.ResetPluginJobs(); }};
+            [this]() { StopPlay(); }};
 }
 EditorContext EditorApplication::Context(EditorRequests &requests) {
     return {m_document,
