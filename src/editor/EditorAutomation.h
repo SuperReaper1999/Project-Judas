@@ -35,6 +35,7 @@ class EditorAutomation {
     void RunWorkspaceChecks();
     void RunSimulationChecks(EditorRequests &);
     void RunPlayCycle();
+    void RunPluginCheck(const std::string &mode);
     struct LiveInspectorCheck;
     std::shared_ptr<LiveInspectorCheck> liveInspector;
     bool BeforeLiveInspectorStart(const std::string &prefix);

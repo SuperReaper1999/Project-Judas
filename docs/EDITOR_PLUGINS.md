@@ -49,8 +49,37 @@ threads running or throw across the ABI. Inspect **Window → Editor plugin**
 for load or callback errors.
 
 Only the editor target includes the host. The sample is built separately.
-Games do not load these libraries. There is no project mutation, undo,
-serialization, Inspector, asset service, job API or training dependency.
+Games do not load these libraries. ABI 1 has no document access.
+
+## ABI 2 — review one selected object
+
+Build `tools/editor-plugin/Review.c` using the counter instructions, replacing
+`Counter.c` with `Review.c` and `counter` with `review` in both filenames
+and the launch path. Enable the panel from **Window → Editor plugin**.
+In Edit mode select one object, then choose **Mark for review**. The panel
+adds `Review - ` to its name once. Renaming can affect scripts that look up
+objects by name. Try this on a test scene. Undo and Redo work after unloading.
+Use the ordinary scene Save command to keep the change.
+
+Use `JUDAS_EDITOR_SELECTION_ABI` for the ABI 2 descriptor. The host accepts
+both versions. Older hosts reject version 2. The ABI 1 callback signature stays
+the same. For version 2 only, cast the UI argument to
+`const JudasSelectionUI *`. The first member is the original UI table.
+
+- Read project and selected names during the current draw only. A missing
+  project or ambiguous selection gives no selected name. The host exposes
+  no document pointers or filesystem operations through this interface.
+- A nonzero token authorizes one rename in this draw only. Copy it into
+  `rename->token`, copy 1–200 UTF-8 bytes into `rename->name` and set
+  `rename->length`. Leave the request zeroed for no change. Avoid control
+  characters and blank names. No null terminator is required.
+- The host discards requests from a failed draw. It checks the token, project,
+  document generation and selection before committing one ordinary Inspector
+  edit. Play, pause, debug stops and active edits do not issue tokens.
+  Rejections appear in the editor status bar. No plugin data is serialized.
+
+Project settings, Inspector extensions, asset services, jobs and training are
+outside this interface.
 
 ## Focused check
 
@@ -63,3 +92,13 @@ python3 tools/workspace_storage.py run -- bash tests/editor-plugin/check.sh "$bu
 The test docks the panel, clicks the counter and checks reload and failure
 recovery in an in-memory ImGui context. Also check manual docking in the
 editor and launch a relocated game with the sample absent before qualifying.
+
+
+For both supported ABIs on a Linux desktop with X11 and Vulkan, supply a
+fresh output directory outside any game project. The test uses the Delivery
+scene, saves to that directory and opens the result in a fresh editor without
+the plugin. It also checks rejected commands with and without a project.
+
+```sh
+python3 tools/workspace_storage.py run -- bash tests/editor-plugin/editor.sh "$build" "$output"
+```

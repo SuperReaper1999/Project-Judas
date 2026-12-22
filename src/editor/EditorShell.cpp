@@ -29,7 +29,7 @@ void EditorShell::RegisterPanels(EditorSceneViewport &scene, EditorPlaySession &
     plugin.Configure(std::getenv("JUDAS_EDITOR_PLUGIN"));
     if (plugin.Configured())
         panels.Add({"external-panel", "Editor plugin", "Project", kEditorAllPanelPhases, nullptr},
-                   [this](auto &) { plugin.DrawPanel(); });
+                   [this](auto &context) { pluginSelection.Draw(plugin, context); });
 }
 void EditorShell::Destroy(Renderer &renderer) {
     plugin.Disable();

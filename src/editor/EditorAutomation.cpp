@@ -400,6 +400,10 @@ void EditorAutomation::AfterRender(EditorRequests &deferredRequests) {
     if (!autotest)
         return;
     ++autotestFrame;
+    if (const char *mode = std::getenv("JUDAS_EDITOR_AUTOTEST_PLUGIN")) {
+        RunPluginCheck(mode);
+        return;
+    }
     if (std::getenv("JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES")) {
         RunPlayCycle();
         return;
@@ -408,4 +412,87 @@ void EditorAutomation::AfterRender(EditorRequests &deferredRequests) {
     RunAssetsChecks();
     RunWorkspaceChecks();
     RunSimulationChecks(deferredRequests);
+}
+
+// Explicit automation only. Never save over the input project.
+void EditorAutomation::RunPluginCheck(const std::string &mode) {
+    if (autotestFrame < 12)
+        return;
+    auto &hostPanel = app.m_shell.plugin;
+    auto &doc = app.m_document;
+    const auto &objects = doc.GetScene().Objects();
+    auto check = [&](bool ok, const char *label) {
+        navigationCheck(ok, label);
+        if (!ok)
+            app.m_quit = true;
+        return ok;
+    };
+    if (autotestFrame == 12) {
+        if (mode == "reopen") {
+            check(!hostPanel.Configured() && !doc.IsDirty() && !objects.empty() &&
+                      objects.front().name.rfind("Review - ", 0) == 0, "cold reopen without plugin");
+            app.m_quit = true;
+            return;
+        }
+        if (!check(mode == "counter" || mode == "review" || mode == "reject", "known plugin test"))
+            return;
+        if (!check(objects.size() >= 2 && !doc.IsDirty() && !hostPanel.Enabled() && hostPanel.Enable(),
+                   "explicitly enable trusted test panel"))
+            return;
+        doc.Select(objects.front().id);
+        autotestBaseline = objects.front().name;
+        return;
+    }
+    if (mode == "reject") {
+        if (autotestFrame == 16)
+            doc.Select(objects[1].id);
+        if (autotestFrame == 21)
+            doc.Select(objects.front().id, true);
+        if (autotestFrame == 24)
+            doc.Select(0);
+        if (autotestFrame == 27) {
+            check(!doc.IsDirty() && !doc.CanUndo() && hostPanel.Enabled(), "rejected edits leave no history");
+            app.m_quit = true;
+        }
+        return;
+    }
+    auto *panel = ImGui::FindWindowByName("###judas.external.panel");
+    if (autotestFrame == 14 && check(panel && panel->Active, "plugin panel active")) {
+        auto *inspector = ImGui::FindWindowByName("Inspector");
+        if (check(inspector && inspector->DockId, "Inspector dock available"))
+            ImGui::DockBuilderDockWindow(panel->Name, inspector->DockId);
+    }
+    if (autotestFrame == 17 && check(panel && panel->DockIsActive, "plugin panel docked"))
+        ImGui::SetWindowFocus(panel->Name);
+    if (autotestFrame == 21 && check(panel && !panel->Hidden, "plugin panel visible")) {
+        screenshot(std::string(autotest) + ".panel.png");
+        ImGui::ActivateItemByID(panel->GetID(mode == "counter" ? "Add one" : "Mark for review"));
+    }
+    if (autotestFrame != 24)
+        return;
+    app.m_quit = true;
+    screenshot(std::string(autotest) + ".result.png");
+    hostPanel.Disable();
+    if (mode == "counter") {
+        check(!doc.IsDirty() && !doc.CanUndo(), "ABI 1 leaves document unchanged");
+        return;
+    }
+    const auto id = objects.front().id;
+    const auto expected = "Review - " + autotestBaseline;
+    auto named = [&](const std::string &name) {
+        auto *object = doc.GetScene().Find(id);
+        return object && object->name == name;
+    };
+    if (!check(named(expected) && doc.IsDirty() && doc.CanUndo(), "rename dirty after unload"))
+        return;
+    doc.Undo();
+    if (!check(named(autotestBaseline) && !doc.CanUndo() && doc.CanRedo(), "one undo restores name"))
+        return;
+    doc.Redo();
+    if (!check(named(expected) && doc.IsDirty(), "redo restores review name"))
+        return;
+    std::string error;
+    const auto path = std::string(autotest) + ".saved.judas";
+    if (check(!fs::exists(path) && doc.SaveAs(path, error) && !doc.IsDirty(), "save clears dirty flag"))
+        check(doc.Load(path, error) && named(expected) && !doc.IsDirty(), "reopen without plugin");
 }

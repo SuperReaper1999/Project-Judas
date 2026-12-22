@@ -12,6 +12,25 @@ typedef struct JudasPanelUI {
     int (*button)(const char *label);
 } JudasPanelUI;
 
+// ABI 2 keeps the descriptor and ABI 1 UI prefix. Only ABI 2 callbacks
+// may cast their UI argument to const JudasSelectionUI *. The strings and
+// output slot are valid only for that invocation. No object handles escape.
+#define JUDAS_EDITOR_SELECTION_ABI 2u
+#define JUDAS_EDITOR_NAME_BYTES 200u
+typedef struct JudasRenameRequest {
+    uint64_t token; // copy selection_token to request one edit
+    uint32_t length;
+    char name[JUDAS_EDITOR_NAME_BYTES]; // UTF-8 bytes, no terminator required
+} JudasRenameRequest;
+
+typedef struct JudasSelectionUI {
+    JudasPanelUI panel;
+    const char *project_name; // null without a project
+    const char *selected_name; // null unless one object is selected
+    uint64_t selection_token; // zero when editing is unavailable
+    JudasRenameRequest *rename;
+} JudasSelectionUI;
+
 typedef struct JudasEditorPlugin {
     uint32_t abi;
     uint32_t size;

@@ -1,6 +1,7 @@
 #pragma once
 #include "EditorPanelRegistry.h"
 #include "EditorPluginHost.h"
+#include "EditorPluginSelection.h"
 #include "render/RenderTypes.h"
 #include "EditorViewportPresenter.h"
 #include "EditorWorkspace.h"
@@ -26,7 +27,9 @@ class EditorShell {
   private:
     TextureHandle brandTexture;
     bool brandAttempted = false;
+    friend class EditorAutomation;
     EditorPluginHost plugin;
+    EditorPluginSelection pluginSelection;
     EditorPanelRegistry panels;
     EditorWorkspace workspace;
 };
