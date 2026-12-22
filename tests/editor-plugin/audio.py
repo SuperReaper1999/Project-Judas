@@ -67,7 +67,13 @@ def main(build, out):
     for mode, source in [('audio', 'tools/editor-plugin/Audio.c'),
                          ('audio-reject', 'tests/editor-plugin/RejectAudio.c')]:
         plugin = out / (mode + '.so')
-        subprocess.run(['cc', '-std=c11', '-shared', '-fPIC', '-I', ROOT/'src/editor',
+        kit = build/'share/judas/editor-plugin/v1'
+        include = ROOT/'src/editor'
+        if (build/'SDK_MANIFEST.json').is_file():
+            include = kit/'include'
+            if mode == 'audio':
+                source = kit/'examples/Audio.c'
+        subprocess.run(['cc', '-std=c11', '-shared', '-fPIC', '-I', include,
                         ROOT/source, '-o', plugin], check=True)
         for api in ('opengl', 'vulkan'):
             name = api + '-' + mode

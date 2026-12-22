@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "editor_plugin_kit": 1,
   "tools": [
     "judas",
     "judas_editor",

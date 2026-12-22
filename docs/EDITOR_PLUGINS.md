@@ -1,6 +1,6 @@
 # Trusted editor panels (Experimental, Linux)
 
-This development API adds optional dockable panels to a source-built
+This development API adds optional dockable panels to the Linux
 editor. Use a build containing the plugin host. The frozen 2.4 SDK predates it.
 
 **Enable only native code you trust.** The library runs in the editor process
@@ -8,7 +8,52 @@ with your permissions. Even library constructors run before ABI validation.
 A crash, memory corruption or an infinite loop can take down the editor.
 There is no sandbox. Never point the loader at an untrusted project or mod.
 
-## Try the counter
+## Linux SDK quick start
+
+Use a Linux SDK containing `share/judas/editor-plugin/v1`, Python 3 and a
+C11 compiler targeting the editor's architecture. No engine checkout, engine
+link library or ImGui headers are needed. Start in a writable directory
+outside the SDK. Set `sdk` and `project` to absolute paths in Bash.
+
+```sh
+set -e
+python3 -B "$sdk/tools/package_sdk.py" verify "$sdk"
+kit="$sdk/share/judas/editor-plugin/v1"
+dest="$HOME/.local/lib/judas/editor"
+mkdir -p "$dest"
+mkdir "$dest/counter" "$dest/drop"
+for id in counter drop; do
+  cp "$kit/examples/${id^}.c" "./$id.c"
+  cc -std=c11 -shared -fPIC -I"$kit/include" "./$id.c" -o "$dest/$id/plugin.so"
+done
+echo '{"schema":1,"id":"counter","version":1}' > "$dest/counter/plugin.json"
+echo '{"schema":1,"id":"drop","version":1,"requires":{"counter":1}}' > "$dest/drop/plugin.json"
+unset JUDAS_EDITOR_PLUGIN
+panels=$(python3 -B "$kit/bundle.py" "$dest/counter" "$dest/drop")
+JUDAS_EDITOR_PLUGINS="$panels" "$sdk/judas_editor" "$project"
+```
+
+In **Window → Editor plugins**, check each path. Enable counter then drop,
+click **Run drop**, then **Add one**. Unload drop and check the count remains.
+This example declares an ordering dependency to demonstrate the lock.
+Omit `requires` for independent panels. For your own tool change the title,
+draw function and ID. Build replacements to a new file and rename atomically
+before Reload. Install outside the SDK so its receipt stays valid.
+
+A v1 bundle directory contains regular files `plugin.so` and UTF-8
+`plugin.json` (16 KiB maximum). The helper rejects linked files, duplicate
+keys, unknown fields and unsupported schemas. It prints a launch list without
+opening libraries. The editor checks conflicts and dependencies as described
+below and validates the descriptor when explicitly enabled. Schema 1 describes
+packaging, version is your plugin's compatibility number, and the descriptor
+selects exactly one UI ABI. None establishes trust. Distribute only to
+developers who can verify your build and its native dependencies.
+
+Future AI Studio panels can use the same panel lifecycle, dependency order and
+job status pattern. ABI 4 only runs the bounded sphere test. Custom workers,
+training, model execution and general scene jobs have no host API here.
+
+## Try the counter from source
 
 From the checkout root, set `build` to the configured native build directory
 and `project` to an existing project file. Run these commands in Bash.
