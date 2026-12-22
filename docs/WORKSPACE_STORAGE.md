@@ -4,12 +4,16 @@ This is a source-checkout developer workflow. Packaged SDK consumers keep the
 checksum-verified SDK read-only and place their projects/exports outside it;
 the source build/test commands below are not SDK consumer commands.
 
-`tools/storage-policy.json` sets allocated-byte budgets: 8 GiB for `.cache`,
-14 GiB for `build`, 16 GiB combined, and 256 MiB per whole-engine capture.
-These are workspace limits, not engine runtime memory or performance budgets.
-The full native regression build plus atomic SDK preparation exceeded the first
-12 GiB build allowance (12.09 GiB observed when stopped). The 14 GiB allowance
-covers that measured temporary second payload; the combined ceiling stays 16 GiB.
+The allocated-byte limits in `tools/storage-policy.json` are 10 GiB for
+`.cache`, 17 GiB for `build`, 21 GiB combined and 256 MiB per whole-engine
+capture. These limits apply to the workspace only. Both directory limits
+and the combined limit apply at the same time.
+
+Keeping a frozen release archive, receipts and extracted SDK for review
+alongside native validation used about 17.6 GiB during the 2.4 handoff.
+The additional 2 GiB of cache and 3 GiB of build capacity allow candidate
+review to overlap the next development build and test links. Reuse the
+active build and review obsolete outputs before starting another campaign.
 
 ```sh
 python3 tools/workspace_storage.py check
