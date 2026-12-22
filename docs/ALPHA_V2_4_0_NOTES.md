@@ -12,6 +12,12 @@ Play and Export can find Node.js in a user NVM installation when the desktop
 does not inherit your terminal PATH. See [authoring setup](judasjs/compiled-projects.md#launching-an-installed-linux-sdk)
 for explicit version selection and missing-tool troubleshooting.
 
+## Edit landscapes
+
+Colour-only and textured landscape previews stay visible in Scene view when
+shadows are enabled, including after stopping Play. Existing projects need
+no terrain conversion.
+
 ## Upgrade a multiplayer game
 
 Rebuild the host and all clients together. [Protocol 2](NETWORKING.md)

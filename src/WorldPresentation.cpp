@@ -898,7 +898,8 @@ void DrawAuthoredWaterSurfaces(Renderer& r, const Scene& scene, ResourceManager&
 void DrawAuthoredScene(Renderer& r,const Scene& scene,ResourceManager& assets){
     DrawAuthoredScene(r,scene,assets,true);
 }
-void DrawAuthoredScene(Renderer& r, const Scene& scene, ResourceManager& assets, bool basicWater) {
+void DrawAuthoredScene(Renderer& r, const Scene& scene, ResourceManager& assets, bool basicWater,
+                       std::string_view previewMesh) {
     JUDAS_PROFILE_SCOPE("Editor authored submission");
     r.BeginMeshBatch();
     SetAuthoredSceneAppearance(r, scene, assets);
@@ -911,6 +912,7 @@ void DrawAuthoredScene(Renderer& r, const Scene& scene, ResourceManager& assets,
             const SceneRenderComponent& render = *o.render;
             if(render.shape!=SceneShape::Mesh)r.SetMaterialBindings(BuildRenderMaterialBindings(&assets,render));
             if (render.shape == SceneShape::Mesh) {
+                if (!previewMesh.empty() && render.meshAsset == previewMesh) continue;
                 // Edit mode expresses demand by requesting each frame (a
                 // hit once loaded); the editor holds the references.
                 assets.RequestMesh(render.meshAsset);

@@ -545,6 +545,10 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         regionPreview.clear();
         regionPreviewKey.clear();
     }
+    // Replace only the baked mesh in each pass. Shadow cascades and the camera
+    // share this scene, so drawing a draft must never clear authored visibility.
+    const std::string_view previewMesh = terrain && terrain->Loaded() && terrain->Preview()
+        ? std::string_view(terrain->MeshId()) : std::string_view{};
     auto shadowScene=JudasLighting::AuthoredShadowScene(scene,context.host.Resources());
     for(const auto& region:regionPreview){
         auto snapshot=JudasLighting::AuthoredShadowScene(region,context.host.Resources());
@@ -556,7 +560,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
             if(terrain)terrain->Draw(renderer,scene,context.host.Resources());
             std::string shadowPlanetError;
             planetPreview.Draw(renderer,scene,context.host.Resources(),shadowPlanetError);
-            DrawAuthoredScene(renderer,scene,context.host.Resources(),false);
+            DrawAuthoredScene(renderer,scene,context.host.Resources(),false,previewMesh);
             for(auto& region:regionPreview)DrawAuthoredScene(renderer,region,context.host.Resources(),false);
         });
     if (terrain)
@@ -564,7 +568,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     std::string planetError;
     planetPreview.Draw(renderer, scene, context.host.Resources(), planetError);
     if (!planetError.empty()) context.panels.status = planetError;
-    DrawAuthoredScene(renderer, scene, context.host.Resources(), false);
+    DrawAuthoredScene(renderer, scene, context.host.Resources(), false, previewMesh);
     for(auto& region:regionPreview)DrawAuthoredScene(renderer,region,context.host.Resources(),false);
     {
         DrawAuthoredWaterSurfaces(renderer, scene, context.host.Resources(),context.project.Settings().basicWater);

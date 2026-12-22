@@ -607,7 +607,7 @@ bool TerrainV2Editor::Stroke(const Scene &scene, SceneObjectId id, glm::vec3 ori
         status = error;
     return down;
 }
-void TerrainV2Editor::Draw(Renderer &renderer, Scene &scene, ResourceManager &resources) {
+void TerrainV2Editor::Draw(Renderer &renderer, const Scene &scene, ResourceManager &resources) {
     if (!loaded || !preview)
         return;
     std::array<TextureHandle, 4> layers;
@@ -622,7 +622,8 @@ void TerrainV2Editor::Draw(Renderer &renderer, Scene &scene, ResourceManager &re
         normal = resources.TryGetTexture(source.materialDetail.normalTexture);
     }
     for (auto &object : scene.Objects())
-        if (object.render && object.render->visible && object.render->meshAsset == meshId) {
+        if (object.renderVisible && object.render && object.render->visible &&
+            object.render->meshAsset == meshId && (!renderer.IsShadowPass() || object.render->castShadows)) {
             renderer.SetRenderLayer(object.renderLayer);
             renderer.SetMaterialBindings(BuildRenderMaterialBindings(&resources, *object.render));
             renderer.BeginTerrainMaterial(
@@ -633,7 +634,6 @@ void TerrainV2Editor::Draw(Renderer &renderer, Scene &scene, ResourceManager &re
             previewRenderer.Draw(renderer, object.transform.position, object.transform.rotation,
                                  object.render->color, brushHint);
             renderer.EndTerrainMaterial();
-            object.render->visible = false;
         }
 }
 bool TerrainV2Editor::Guard(EditorPanelState &state) {
