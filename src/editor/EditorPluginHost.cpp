@@ -30,9 +30,10 @@ bool EditorPluginHost::Enable() {
         if (!query)
             error = "Missing judas_editor_plugin entry point.";
         else if (!(plugin = query()) || (plugin->abi != JUDAS_EDITOR_PLUGIN_ABI &&
-                                       plugin->abi != JUDAS_EDITOR_SELECTION_ABI) ||
+                                       plugin->abi != JUDAS_EDITOR_SELECTION_ABI &&
+                                       plugin->abi != JUDAS_EDITOR_AUDIO_ABI) ||
                  plugin->size != sizeof(JudasEditorPlugin))
-            error = "Incompatible editor plugin. Expected ABI 1 or 2.";
+            error = "Incompatible editor plugin. Expected ABI 1, 2 or 3.";
         else if (!plugin->title || !*plugin->title || !plugin->create || !plugin->draw || !plugin->destroy)
             error = "Incomplete editor plugin descriptor.";
         else {
@@ -88,8 +89,8 @@ void EditorPluginHost::DrawMenu() {
     ImGui::EndMenu();
 }
 
-bool EditorPluginHost::DrawPanel(JudasSelectionUI *selection) {
-    if (!visible || !Enabled() || (NeedsSelection() && !selection))
+bool EditorPluginHost::DrawPanel(JudasPanelUI *extension) {
+    if (!visible || !Enabled() || (NeedsSelection() && !extension))
         return false;
     static const JudasPanelUI ui{
         [](const char *text) { ImGui::TextUnformatted(text); },
@@ -98,8 +99,8 @@ bool EditorPluginHost::DrawPanel(JudasSelectionUI *selection) {
     if (ImGui::Begin(window.c_str(), &visible)) {
         try {
             if (NeedsSelection()) {
-                selection->panel = ui;
-                ok = plugin->draw(instance, &selection->panel) != 0;
+                *extension = ui;
+                ok = plugin->draw(instance, extension) != 0;
             } else {
                 ok = plugin->draw(instance, &ui) != 0;
             }

@@ -19,9 +19,10 @@ class EditorPluginHost {
     void Disable();
     void DrawMenu();
     bool NeedsSelection() const {
-        return visible && Enabled() && plugin->abi == JUDAS_EDITOR_SELECTION_ABI;
+        return visible && Enabled() && plugin->abi != JUDAS_EDITOR_PLUGIN_ABI;
     }
-    bool DrawPanel(JudasSelectionUI *selection = nullptr);
+    bool AudioPanel() const { return Enabled() && plugin->abi == JUDAS_EDITOR_AUDIO_ABI; }
+    bool DrawPanel(JudasPanelUI *extension = nullptr);
 
   private:
     std::string path, error, window;

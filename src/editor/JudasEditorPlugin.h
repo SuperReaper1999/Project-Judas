@@ -31,6 +31,20 @@ typedef struct JudasSelectionUI {
     JudasRenameRequest *rename;
 } JudasSelectionUI;
 
+// ABI 3 is an audio assignment panel, not a superset of ABI 2.
+// A nonzero token binds one emitter to one Assets selection for this draw.
+// Copy it into *apply to request the displayed change. No asset IDs or paths
+// can be submitted by the plugin.
+#define JUDAS_EDITOR_AUDIO_ABI 3u
+typedef struct JudasAudioUI {
+    JudasPanelUI panel;
+    const char *emitter_name; // null if unsupported
+    const char *current_clip; // project-relative display label or null
+    const char *proposed_clip; // null unless a project audio clip is selected
+    uint64_t assignment_token;
+    uint64_t *apply;
+} JudasAudioUI;
+
 typedef struct JudasEditorPlugin {
     uint32_t abi;
     uint32_t size;

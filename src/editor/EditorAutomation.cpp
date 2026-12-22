@@ -427,6 +427,8 @@ void EditorAutomation::RunPluginCheck(const std::string &mode) {
             app.m_quit = true;
         return ok;
     };
+    const bool audio = mode == "audio" || mode == "audio-reject";
+    const auto *clip = audio ? host.Assets().FindByRelativePath("Assets/audio/pulse.wav") : nullptr;
     if (autotestFrame == 12) {
         if (mode == "reopen") {
             check(!hostPanel.Configured() && !doc.IsDirty() && !objects.empty() &&
@@ -434,13 +436,53 @@ void EditorAutomation::RunPluginCheck(const std::string &mode) {
             app.m_quit = true;
             return;
         }
-        if (!check(mode == "counter" || mode == "review" || mode == "reject", "known plugin test"))
+        if (!check(audio || mode == "counter" || mode == "review" || mode == "reject", "known plugin test"))
             return;
         if (!check(objects.size() >= 2 && !doc.IsDirty() && !hostPanel.Enabled() && hostPanel.Enable(),
                    "explicitly enable trusted test panel"))
             return;
-        doc.Select(objects.front().id);
-        autotestBaseline = objects.front().name;
+        if (audio) {
+            if (!check(clip && doc.GetScene().Find(21) && doc.GetScene().Find(21)->audioEmitter,
+                       "audio assignment fixture"))
+                return;
+            doc.Select(21);
+            app.m_panels.browserSelection = clip->id;
+            app.m_panels.revealComponent = "Audio emitter";
+            autotestBaseline = doc.SelectedObject()->audioEmitter->asset;
+        } else {
+            doc.Select(objects.front().id);
+            autotestBaseline = objects.front().name;
+        }
+        return;
+    }
+    if (mode == "audio-reject") {
+        // Let the panel retain a token, then change the asset and selection.
+        if (autotestFrame == 16)
+            app.m_panels.browserSelection = "not-an-asset-id";
+        if (autotestFrame == 18) {
+            if (auto *wrong = host.Assets().FindByRelativePath("Assets/audio/hall.judasreverb"))
+                app.m_panels.browserSelection = wrong->id;
+            else
+                check(false, "wrong-type fixture");
+        }
+        if (autotestFrame == 20) {
+            app.m_panels.browserSelection = clip->id;
+            doc.Select(objects.front().id);
+        }
+        if (autotestFrame == 23) {
+            doc.Select(21);
+            if (auto *bad = host.Assets().FindByRelativePath("Assets/audio/corrupt.wav"))
+                app.m_panels.browserSelection = bad->id;
+            else
+                check(false, "corrupt fixture");
+        }
+        if (autotestFrame == 26) {
+            check(!doc.IsDirty() && !doc.CanUndo() && hostPanel.Enabled() && doc.SelectedObject() &&
+                      doc.SelectedObject()->audioEmitter &&
+                      doc.SelectedObject()->audioEmitter->asset == autotestBaseline,
+                  "invalid clip requests leave emitter and history unchanged");
+            app.m_quit = true;
+        }
         return;
     }
     if (mode == "reject") {
@@ -458,15 +500,19 @@ void EditorAutomation::RunPluginCheck(const std::string &mode) {
     }
     auto *panel = ImGui::FindWindowByName("###judas.external.panel");
     if (autotestFrame == 14 && check(panel && panel->Active, "plugin panel active")) {
-        auto *inspector = ImGui::FindWindowByName("Inspector");
-        if (check(inspector && inspector->DockId, "Inspector dock available"))
+        auto *inspector = ImGui::FindWindowByName(audio ? "Hierarchy" : "Inspector");
+        if (check(inspector && inspector->DockId, "panel dock available"))
             ImGui::DockBuilderDockWindow(panel->Name, inspector->DockId);
     }
     if (autotestFrame == 17 && check(panel && panel->DockIsActive, "plugin panel docked"))
         ImGui::SetWindowFocus(panel->Name);
     if (autotestFrame == 21 && check(panel && !panel->Hidden, "plugin panel visible")) {
         screenshot(std::string(autotest) + ".panel.png");
-        ImGui::ActivateItemByID(panel->GetID(mode == "counter" ? "Add one" : "Mark for review"));
+        if (audio && !check(!doc.IsDirty() && !doc.CanUndo() && doc.SelectedObject() && doc.SelectedObject()->audioEmitter &&
+                            doc.SelectedObject()->audioEmitter->asset == autotestBaseline,
+                            "preview is read only"))
+            return;
+        ImGui::ActivateItemByID(panel->GetID(audio ? "Apply clip" : mode == "counter" ? "Add one" : "Mark for review"));
     }
     if (autotestFrame != 24)
         return;
@@ -477,22 +523,23 @@ void EditorAutomation::RunPluginCheck(const std::string &mode) {
         check(!doc.IsDirty() && !doc.CanUndo(), "ABI 1 leaves document unchanged");
         return;
     }
-    const auto id = objects.front().id;
-    const auto expected = "Review - " + autotestBaseline;
-    auto named = [&](const std::string &name) {
+    const auto id = audio ? 21 : objects.front().id;
+    const auto expected = audio ? clip->id : "Review - " + autotestBaseline;
+    auto matches = [&](const std::string &value) {
         auto *object = doc.GetScene().Find(id);
-        return object && object->name == name;
+        return object && (audio ? object->audioEmitter && object->audioEmitter->asset == value
+                                : object->name == value);
     };
-    if (!check(named(expected) && doc.IsDirty() && doc.CanUndo(), "rename dirty after unload"))
+    if (!check(matches(expected) && doc.IsDirty() && doc.CanUndo(), "edit dirty after unload"))
         return;
     doc.Undo();
-    if (!check(named(autotestBaseline) && !doc.CanUndo() && doc.CanRedo(), "one undo restores name"))
+    if (!check(matches(autotestBaseline) && !doc.CanUndo() && doc.CanRedo(), "one undo restores property"))
         return;
     doc.Redo();
-    if (!check(named(expected) && doc.IsDirty(), "redo restores review name"))
+    if (!check(matches(expected) && doc.IsDirty(), "redo restores property"))
         return;
     std::string error;
     const auto path = std::string(autotest) + ".saved.judas";
     if (check(!fs::exists(path) && doc.SaveAs(path, error) && !doc.IsDirty(), "save clears dirty flag"))
-        check(doc.Load(path, error) && named(expected) && !doc.IsDirty(), "reopen without plugin");
+        check(doc.Load(path, error) && matches(expected) && !doc.IsDirty(), "reopen without plugin");
 }

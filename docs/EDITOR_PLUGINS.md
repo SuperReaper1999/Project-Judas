@@ -62,7 +62,7 @@ objects by name. Try this on a test scene. Undo and Redo work after unloading.
 Use the ordinary scene Save command to keep the change.
 
 Use `JUDAS_EDITOR_SELECTION_ABI` for the ABI 2 descriptor. The host accepts
-both versions. Older hosts reject version 2. The ABI 1 callback signature stays
+ABIs 1, 2 and 3. Older hosts reject version 2. The ABI 1 callback signature stays
 the same. For version 2 only, cast the UI argument to
 `const JudasSelectionUI *`. The first member is the original UI table.
 
@@ -81,6 +81,33 @@ the same. For version 2 only, cast the UI argument to
 Project settings, Inspector extensions, asset services, jobs and training are
 outside this interface.
 
+## ABI 3 — assign an Audio emitter clip
+
+Build `tools/editor-plugin/Audio.c` with the same compiler command as the
+counter. Use `audio.new.so` and `audio.so` for the output and launch path.
+
+1. Open Audio Lab. Enable the trusted **Assign sound** panel from Window.
+2. Select **Moving tone** in the hierarchy. In Assets, single-click
+   **audio/pulse.wav**. The panel previews the change from `tone.wav`
+   to `pulse.wav`. This is a comparison of assignments, with no audio
+   audition or change to the scene.
+3. Click **Apply clip**. Expand **Audio emitter** in the ordinary Inspector
+   to see the new **Audio clip**. Undo restores the old clip. Redo and Save
+   keep the new asset ID in the scene, even if the plugin is removed.
+
+Declare `JUDAS_EDITOR_AUDIO_ABI` and cast the UI argument to
+`const JudasAudioUI *`. This version has its own view of the ABI 1 panel.
+It does not include ABI 2's rename request. The emitter name and clip labels
+are borrowed for this draw. The host chooses the candidate from Assets.
+Only a different, registered base-project audio clip is eligible. Missing,
+read-only, mod and wrong-type records are excluded.
+
+To apply, copy the current nonzero `assignment_token` into `*apply`.
+The host checks both selections again and validates the actual file inside
+the project assets directory with the existing audio loader. A failed draw,
+stale token or invalid file cannot commit an edit. No filesystem API or
+component pointers are exposed. Native code still requires full trust.
+
 ## Focused check
 
 After building the editor, run the following from the source root.
@@ -94,11 +121,20 @@ recovery in an in-memory ImGui context. Also check manual docking in the
 editor and launch a relocated game with the sample absent before qualifying.
 
 
-For both supported ABIs on a Linux desktop with X11 and Vulkan, supply a
+For ABI 1 and ABI 2 on a Linux desktop with X11 and Vulkan, supply a
 fresh output directory outside any game project. The test uses the Delivery
 scene, saves to that directory and opens the result in a fresh editor without
 the plugin. It also checks rejected commands with and without a project.
 
 ```sh
 python3 tools/workspace_storage.py run -- bash tests/editor-plugin/editor.sh "$build" "$output"
+```
+
+For the audio panel, use a separate fresh output directory. The test builds
+a minimal emitter scene with two Audio Lab clips, verifies the preview,
+assignment and invalid requests, then removes the plugins and exports the
+saved scene for relocated OpenGL and Vulkan runs. It uses dummy audio.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 tests/editor-plugin/audio.py "$build" "$audio_output"
 ```
