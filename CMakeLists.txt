@@ -1324,6 +1324,10 @@ endforeach()
 add_executable(judas_collision_geometry_tests tests/CollisionGeometryTests.cpp)
 target_link_libraries(judas_collision_geometry_tests PRIVATE judas_engine)
 
+add_executable(judas_physics_runner tools/PhysicsRunner.cpp)
+target_link_libraries(judas_physics_runner PRIVATE judas_engine)
+judas_warnings(judas_physics_runner)
+
 add_executable(judas_collision_cook tools/CollisionCook.cpp)
 target_link_libraries(judas_collision_cook PRIVATE judas_engine)
 
