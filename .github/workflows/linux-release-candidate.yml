@@ -1,12 +1,10 @@
 name: Prepare Linux release candidate (never publishes)
 on:
-  push:
-    branches: [Experimental]
-    paths: [.github/workflows/linux-release-candidate.yml]
+  # Merging a release repair forward must not package unrelated development.
   workflow_dispatch:
     inputs:
       candidate:
-        description: Exact 40-character Experimental candidate commit
+        description: Exact 40-character commit on Experimental or release/2.4
         required: true
         type: string
       channel:
@@ -22,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   linux:
-    if: github.actor == github.repository_owner && github.ref == 'refs/heads/Experimental'
+    if: github.actor == github.repository_owner && (github.ref == 'refs/heads/Experimental' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/2.4'))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -41,9 +39,9 @@ jobs:
         run: python3 -c 'import os,re; assert re.fullmatch("[0-9a-f]{40}",os.environ["CANDIDATE"])'
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.candidate || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Verify exact Experimental checkout
+      - name: Verify exact candidate checkout
         run: |
           test "$CANDIDATE" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD)" = "$CANDIDATE"

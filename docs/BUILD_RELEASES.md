@@ -62,7 +62,8 @@ qualification as well as the dedicated documentation checks.
 Main promotion requires operator acceptance of the exact candidate. The machine
 proof in `scripts/check_ci_promotion.py` currently accepts a completed successful
 **Linux release-candidate workflow with its successful `linux` job**, from
-this repository's Experimental branch at that exact SHA. Routine focused gates
+this repository at that exact SHA on Experimental or an owner dispatch on
+`release/2.4`. Routine focused gates
 alone are not that promotion proof. Incomplete/skipped/foreign-source or tooling-
 only success rejects. This check still does not establish human acceptance.
 

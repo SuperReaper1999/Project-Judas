@@ -43,7 +43,8 @@ jobs:
           r=json.loads(subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/'+run]))
           assert r['conclusion']=='success' and r['head_sha']==sha
           assert r['path']=='.github/workflows/linux-release-candidate.yml'
-          assert r['event'] in ('push','workflow_dispatch') and r['head_branch']=='Experimental'
+          assert ((r['head_branch']=='Experimental' and r['event'] in ('push','workflow_dispatch'))
+                  or (r['head_branch']=='release/2.4' and r['event']=='workflow_dispatch'))
           assert r['head_repository']['full_name']==os.environ['GITHUB_REPOSITORY']
           PY
       - uses: actions/checkout@v7

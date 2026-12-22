@@ -76,6 +76,18 @@ class Promotion(unittest.TestCase):
             run = copy.deepcopy(self.run);run[key] = value
             self.assertFalse(self.accepted(run=run))
 
+    def test_only_explicit_maintenance_dispatch(self):
+        run = dict(self.run, head_branch='release/2.4')
+        self.assertTrue(self.accepted(run=run))
+        for overrides in (dict(event='push'), dict(head_branch='release/2.5'),
+                          dict(head_branch='release/2.4/dev'), dict(head_sha='b'*40),
+                          dict(head_repository={'full_name': 'fork/engine'})):
+            self.assertFalse(self.accepted(run=dict(run, **overrides)))
+        legacy = copy.deepcopy(self.jobs)
+        legacy[0]['steps'][0]['name'] = 'Verify exact Experimental checkout'
+        self.assertTrue(self.accepted(jobs=legacy))
+        self.assertFalse(self.accepted(run=run, jobs=legacy))
+
     def test_linux_candidate_accepts_manual_or_workflow_bootstrap_push(self):
         self.assertTrue(self.accepted())
         self.assertTrue(self.accepted(run=dict(self.run, event='push')))
@@ -84,6 +96,15 @@ class Promotion(unittest.TestCase):
 
 
 class Routing(unittest.TestCase):
+    def test_candidate_dispatch_is_pinned_to_a_trusted_ref(self):
+        workflow = (ROOT/'.github/workflows/linux-release-candidate.yml').read_text()
+        self.assertNotIn('  push:', workflow)
+        self.assertIn('github.actor == github.repository_owner', workflow)
+        self.assertEqual(re.findall(r"github.ref == '([^']+)'", workflow),
+                         ['refs/heads/Experimental', 'refs/heads/release/2.4'])
+        self.assertIn('ref: ${{ github.sha }}', workflow)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$CANDIDATE"', workflow)
+
     def test_release_freezes_strict_source_before_running_qualification(self):
         workflow=(ROOT/'.github/workflows/linux-release-candidate.yml').read_text(encoding='utf-8')
         self.assertLess(workflow.index('Snapshot exact tracked source'),workflow.index('scripts/qualify_m100.py'))

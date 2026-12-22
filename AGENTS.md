@@ -10,13 +10,14 @@
 ## Main release promotion
 
 - `main` is the human-tested release branch and requires explicit operator acceptance of the exact candidate. Never promote automatically from an Experimental push or an automated pass.
-- Preserve a reviewed candidate commit when promoting; do not manufacture an untested intermediate state. Fast-forward `main` from the accepted Experimental checkpoint. If main has diverged, stop and establish the actual integration state before promotion.
+- Preserve a reviewed candidate commit when promoting; do not manufacture an untested intermediate state. Fast-forward `main` from the accepted Experimental or approved release/2.4 checkpoint. If main has diverged, stop and establish the actual integration state before promotion.
 - Push normally. No force pushes, history rewriting or milestone tags unless specifically authorized.
 - The release lineage begins at `3102bf6c6e4b5c57eb3ab66a71fa502f8fc423f6`, expressly designated by the operator. After M82 acceptance, the operator retired the duplicate `Stable` branch and made `main` the release/default branch. This workflow change does not retroactively certify outstanding milestone, Windows or performance validation.
 
 ## Repository continuity
 
 - The two primary branches are `main` for accepted releases and `Experimental` for development. Keep development on `Experimental`; do not update `main` automatically or promote unreviewed implementation through it.
+- For isolated 2.4 repairs only, branch temporary `release/2.4` from the pinned candidate. Qualify the exact commit by owner dispatch and merge fixes forward into Experimental. Human acceptance, fast-forward and separate publication approval still apply.
 - Preserve protected historical evidence, independent research and unrelated assets. Document actual failures and limitations rather than weakening fixtures to obtain a pass.
 - GitHub protects main against force pushes and deletion, including administrator actions. Human-test acceptance is an operator workflow requirement; GitHub does not independently prove that testing occurred.
 
