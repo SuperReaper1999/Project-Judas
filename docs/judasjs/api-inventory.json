@@ -1415,6 +1415,11 @@
       "maximum": 1
     },
     {
+      "symbol": "Ragdoll.contactImpulse",
+      "minimum": 2,
+      "maximum": 2
+    },
+    {
       "symbol": "Ragdoll.enter",
       "minimum": 0,
       "maximum": 0
@@ -4819,9 +4824,7 @@
       "kinds": [
         "get"
       ],
-      "native": [
-        "networkEntry"
-      ],
+      "native": [],
       "type": "docs/judas.d.ts:NetworkEntity.entity",
       "reference": "docs/judasjs/network.md"
     },
@@ -4861,7 +4864,6 @@
         "set"
       ],
       "native": [
-        "networkEntry",
         "networkOwner"
       ],
       "type": "docs/judas.d.ts:NetworkEntity.owner",
@@ -4874,7 +4876,6 @@
         "set"
       ],
       "native": [
-        "networkEntry",
         "networkState"
       ],
       "type": "docs/judas.d.ts:NetworkEntity.state",
@@ -4885,9 +4886,7 @@
       "kinds": [
         "get"
       ],
-      "native": [
-        "networkValid"
-      ],
+      "native": [],
       "type": "docs/judas.d.ts:NetworkEntity.valid",
       "reference": "docs/judasjs/network.md"
     },
@@ -5183,6 +5182,17 @@
       ],
       "native": [],
       "type": "docs/judas.d.ts:Ragdoll.constructor",
+      "reference": "docs/judasjs/animation-ragdolls.md"
+    },
+    {
+      "symbol": "Ragdoll.contactImpulse",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "ragdollContactImpulse"
+      ],
+      "type": "docs/judas.d.ts:Ragdoll.contactImpulse",
       "reference": "docs/judasjs/animation-ragdolls.md"
     },
     {
@@ -6743,8 +6753,7 @@
         "get"
       ],
       "native": [
-        "networkEntities",
-        "networkInfo"
+        "networkEntities"
       ],
       "type": "docs/judas.d.ts:network.entities",
       "reference": "docs/judasjs/network.md"
@@ -6754,9 +6763,7 @@
       "kinds": [
         "get"
       ],
-      "native": [
-        "networkInfo"
-      ],
+      "native": [],
       "type": "docs/judas.d.ts:network.error",
       "reference": "docs/judasjs/network.md"
     },
@@ -6798,9 +6805,7 @@
       "kinds": [
         "get"
       ],
-      "native": [
-        "networkInfo"
-      ],
+      "native": [],
       "type": "docs/judas.d.ts:network.launch",
       "reference": "docs/judasjs/network.md"
     },
@@ -6809,9 +6814,7 @@
       "kinds": [
         "get"
       ],
-      "native": [
-        "networkInfo"
-      ],
+      "native": [],
       "type": "docs/judas.d.ts:network.mode",
       "reference": "docs/judasjs/network.md"
     },
@@ -6820,9 +6823,7 @@
       "kinds": [
         "get"
       ],
-      "native": [
-        "networkInfo"
-      ],
+      "native": [],
       "type": "docs/judas.d.ts:network.peerId",
       "reference": "docs/judasjs/network.md"
     },
@@ -6842,9 +6843,7 @@
       "kinds": [
         "get"
       ],
-      "native": [
-        "networkInfo"
-      ],
+      "native": [],
       "type": "docs/judas.d.ts:network.port",
       "reference": "docs/judasjs/network.md"
     },
@@ -6854,7 +6853,6 @@
         "call"
       ],
       "native": [
-        "networkInfo",
         "networkReplicate"
       ],
       "type": "docs/judas.d.ts:network.replicate",
@@ -6887,9 +6885,7 @@
       "kinds": [
         "get"
       ],
-      "native": [
-        "networkInfo"
-      ],
+      "native": [],
       "type": "docs/judas.d.ts:network.stats",
       "reference": "docs/judasjs/network.md"
     },
@@ -6898,9 +6894,7 @@
       "kinds": [
         "get"
       ],
-      "native": [
-        "networkInfo"
-      ],
+      "native": [],
       "type": "docs/judas.d.ts:network.status",
       "reference": "docs/judasjs/network.md"
     },
@@ -8361,10 +8355,8 @@
     "navStopped",
     "networkClose",
     "networkEntities",
-    "networkEntry",
     "networkForget",
     "networkHost",
-    "networkInfo",
     "networkInput",
     "networkInterest",
     "networkJoin",
@@ -8373,7 +8365,6 @@
     "networkReplicate",
     "networkSendInput",
     "networkState",
-    "networkValid",
     "overlap",
     "overlapShape",
     "parent",
@@ -8430,6 +8421,7 @@
     "ragdollBalanceState",
     "ragdollBody",
     "ragdollContactEvents",
+    "ragdollContactImpulse",
     "ragdollEnabled",
     "ragdollEnter",
     "ragdollExists",

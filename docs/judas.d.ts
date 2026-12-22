@@ -898,6 +898,7 @@ declare module "judas" {
     /** Opt in to external mapped-body M42 callbacks on owner scripts. Default false; not aggregate events. */
     receiveContactEvents: boolean;
     body(joint: string): Entity | null;
+    contactImpulse(joint: string, support: Entity): number | null;
     configurePhysical(settings: PhysicalAnimationSettings | null): boolean;
     setMode(mode: PhysicalAnimationMode, options?: PhysicalAnimationModeOptions): boolean;
     readonly physicalState: PhysicalAnimationState;

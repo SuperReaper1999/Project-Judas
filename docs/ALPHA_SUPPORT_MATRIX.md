@@ -1,8 +1,8 @@
 # V2 support boundaries
 
 <!-- judas-release-status:start -->
-Source identity is **Judas Engine Alpha v2.3.0** (`2.3.0-alpha.1`).
-[Source notes](ALPHA_V2_3_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
+Source identity is **Judas Engine Alpha v2.4.0** (`2.4.0-alpha.1`).
+[Source notes](ALPHA_V2_4_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
 [Support boundaries](ALPHA_SUPPORT_MATRIX.md).
 
 Source identity and publication are separate. The
@@ -43,11 +43,16 @@ is neither withdrawn nor inherited by this changed source. See [Windows](WINDOWS
   supply controllers. Native planar and 3D physical bodies cannot coexist.
 - Vehicles/materials/fracture use finite authored representations. Full sheet CCD,
   automatic semantic vehicle/panel discovery and universal industrial mechanics
-  are not promised. Natural humanoid get-up remains unavailable.
+  are not promised. Recovery Lab demonstrates opt-in
+  driven get-up from supported poses. Clearance and available limb strength
+  can prevent a rise. Arbitrary rigs and terrain remain unqualified.
 - Terrain supports native heightfields, local excavation, independent residency,
   geographic charts, navigation, exports and cold persistence. One local physical
   chart and bounded owners/journals are deliberate limits. Mods do not admit
   native Terrain V2 assets; old terrain/liquid formats have no compatibility shim.
+- Desktop GL and Vulkan support height-map parallax and bounded adaptive
+  displacement on eligible meshes and devices. A height map alone cannot
+  guarantee a displaced silhouette on unsupported hardware.
 - Rigid meshes support separate caster geometry and a per-mesh casting switch.
   [Distant mesh grouping](RENDERER_V2.md#distant-mesh-submission) requires
   compatible geometry and desktop driver support. Camera and shadow visibility
@@ -74,7 +79,11 @@ is neither withdrawn nor inherited by this changed source. See [Windows](WINDOWS
   and controlled migrations. No automatic topology merge or reconstruction of
   missing historical physical state. Live articulations/unsupported assemblies
   retain documented region pins or reject unsupported suspension.
-- Online sessions support explicit authored-root authority/replication. Streamed or
+- [Protocol 2](NETWORKING.md) requires matching builds. Hosts replicate
+  authored roots, supported single-object runtime prefabs and passive ragdolls.
+  Dedicated checkpoints restore before joins. Two local Z-Night clients
+  exercised 30 animated infected on one GTX 970. Physical LAN and other GPUs
+  remain unqualified for this workload. Streamed or
   mod-enabled dedicated roots, hostile public-Internet deployment and arbitrary
   assembly replication are outside the current foundation.
 - Linux editor native detachment requires the SDL X11 video driver. Vulkan

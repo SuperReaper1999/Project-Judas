@@ -81,6 +81,11 @@ animation; duration 0..3600, zero immediate. `enabled` is setter-only (read unde
 `body(jointKey)` returns mapped ordinary Entity or null; check validity before
 force/impulse/query use. No built-in death/recovery/balance. The separate IK/physical-animation API below adds bounded physical pose drives.
 
+`contactImpulse(joint, support)` returns the sum of positive normal impulses
+from the mapped joint against the supplied support entity for sampled contacts
+within 0.015 m. Zero means no qualifying load. An unavailable body or contact
+sample returns `null`. Use a string joint key and a valid support entity.
+
 Mappings and constraints are authored via ordinary scene/editor/prefabs; JS does
 not construct mappings. joint joints/normal PhysicsWorld own articulation, pose-composition
 resolves its physics contribution into the same skeleton. Owner translation

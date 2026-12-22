@@ -250,13 +250,13 @@ Native dispatcher operations are implementation details, not additional JS APIs.
 | `NavigationAgent.stopped` | `navStopped` | [declaration](../judas.d.ts) | [reference](navigation.md) |
 | `NetworkEntity` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](network.md) |
 | `NetworkEntity.constructor` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](network.md) |
-| `NetworkEntity.entity` | `networkEntry` | [declaration](../judas.d.ts) | [reference](network.md) |
+| `NetworkEntity.entity` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](network.md) |
 | `NetworkEntity.forget` | `networkForget` | [declaration](../judas.d.ts) | [reference](network.md) |
 | `NetworkEntity.generation` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](network.md) |
 | `NetworkEntity.id` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](network.md) |
-| `NetworkEntity.owner` | `networkEntry`, `networkOwner` | [declaration](../judas.d.ts) | [reference](network.md) |
-| `NetworkEntity.state` | `networkEntry`, `networkState` | [declaration](../judas.d.ts) | [reference](network.md) |
-| `NetworkEntity.valid` | `networkValid` | [declaration](../judas.d.ts) | [reference](network.md) |
+| `NetworkEntity.owner` | `networkOwner` | [declaration](../judas.d.ts) | [reference](network.md) |
+| `NetworkEntity.state` | `networkState` | [declaration](../judas.d.ts) | [reference](network.md) |
+| `NetworkEntity.valid` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](network.md) |
 | `PlayerInput` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](local-multiplayer.md) |
 | `PlayerInput.axis` | `playerInput` | [declaration](../judas.d.ts) | [reference](local-multiplayer.md) |
 | `PlayerInput.constructor` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](local-multiplayer.md) |
@@ -285,6 +285,7 @@ Native dispatcher operations are implementation details, not additional JS APIs.
 | `Ragdoll.configureBalance` | `ragdollBalanceConfigure` | [declaration](../judas.d.ts) | [reference](animation-ragdolls.md) |
 | `Ragdoll.configurePhysical` | `ragdollPhysicalConfigure` | [declaration](../judas.d.ts) | [reference](animation-ragdolls.md) |
 | `Ragdoll.constructor` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](animation-ragdolls.md) |
+| `Ragdoll.contactImpulse` | `ragdollContactImpulse` | [declaration](../judas.d.ts) | [reference](animation-ragdolls.md) |
 | `Ragdoll.enabled` | `ragdollEnabled` | [declaration](../judas.d.ts) | [reference](animation-ragdolls.md) |
 | `Ragdoll.enter` | `ragdollEnter` | [declaration](../judas.d.ts) | [reference](animation-ragdolls.md) |
 | `Ragdoll.id` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](animation-ragdolls.md) |
@@ -429,21 +430,21 @@ Native dispatcher operations are implementation details, not additional JS APIs.
 | `navigation.sample` | `navSample` | [declaration](../judas.d.ts) | [reference](navigation.md) |
 | `network` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](network.md) |
 | `network.close` | `networkClose` | [declaration](../judas.d.ts) | [reference](network.md) |
-| `network.entities` | `networkEntities`, `networkInfo` | [declaration](../judas.d.ts) | [reference](network.md) |
-| `network.error` | `networkInfo` | [declaration](../judas.d.ts) | [reference](network.md) |
+| `network.entities` | `networkEntities` | [declaration](../judas.d.ts) | [reference](network.md) |
+| `network.error` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](network.md) |
 | `network.host` | `networkHost` | [declaration](../judas.d.ts) | [reference](network.md) |
 | `network.input` | `networkInput` | [declaration](../judas.d.ts) | [reference](network.md) |
 | `network.join` | `networkJoin` | [declaration](../judas.d.ts) | [reference](network.md) |
-| `network.launch` | `networkInfo` | [declaration](../judas.d.ts) | [reference](network.md) |
-| `network.mode` | `networkInfo` | [declaration](../judas.d.ts) | [reference](network.md) |
-| `network.peerId` | `networkInfo` | [declaration](../judas.d.ts) | [reference](network.md) |
+| `network.launch` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](network.md) |
+| `network.mode` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](network.md) |
+| `network.peerId` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](network.md) |
 | `network.peers` | `networkPeers` | [declaration](../judas.d.ts) | [reference](network.md) |
-| `network.port` | `networkInfo` | [declaration](../judas.d.ts) | [reference](network.md) |
-| `network.replicate` | `networkInfo`, `networkReplicate` | [declaration](../judas.d.ts) | [reference](network.md) |
+| `network.port` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](network.md) |
+| `network.replicate` | `networkReplicate` | [declaration](../judas.d.ts) | [reference](network.md) |
 | `network.sendInput` | `networkSendInput` | [declaration](../judas.d.ts) | [reference](network.md) |
 | `network.setInterest` | `networkInterest` | [declaration](../judas.d.ts) | [reference](network.md) |
-| `network.stats` | `networkInfo` | [declaration](../judas.d.ts) | [reference](network.md) |
-| `network.status` | `networkInfo` | [declaration](../judas.d.ts) | [reference](network.md) |
+| `network.stats` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](network.md) |
+| `network.status` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](network.md) |
 | `permissions` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](input.md) |
 | `permissions.request` | `permissionRequest` | [declaration](../judas.d.ts) | [reference](input.md) |
 | `permissions.status` | `permissionStatus` | [declaration](../judas.d.ts) | [reference](input.md) |

@@ -1,8 +1,8 @@
 # Native Android games
 
 <!-- judas-release-status:start -->
-Source identity is **Judas Engine Alpha v2.3.0** (`2.3.0-alpha.1`).
-[Source notes](ALPHA_V2_3_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
+Source identity is **Judas Engine Alpha v2.4.0** (`2.4.0-alpha.1`).
+[Source notes](ALPHA_V2_4_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
 [Support boundaries](ALPHA_SUPPORT_MATRIX.md).
 
 Source identity and publication are separate. The

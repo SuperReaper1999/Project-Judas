@@ -37,7 +37,7 @@ struct Fixture {
 // the owner's normal 2 ms soft budget multiple indivisible driver units.
 Fixture GenerateFixture(const fs::path& output, std::string& error) {
     Fixture fixture{output / "fixture", output / "fixture/Assets", {}, FixtureId,
-                    "generated", MaterialCount, MaterialCount * 5};
+                    "generated", MaterialCount, MaterialCount * unsigned(MaterialDefinition{}.maps.size())};
     fs::create_directories(fixture.assets);
     fixture.model = fixture.assets / "staged.judasmodel";
     MeshData mesh;
