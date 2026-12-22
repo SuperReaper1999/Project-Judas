@@ -31,7 +31,7 @@ struct Content {
 };
 struct Instance {
  RuntimeWorld world;InputSystem input;Content& content;
- explicit Instance(Content& c,const Scene& source):content(c){std::string error;world.viewportWidth=1280;world.viewportHeight=720;world.SetSceneControl(std::make_shared<SceneSession>(c.project,c.project.StartupScenePath()));Check(world.Build(source,&c.resources,error,&c.project.Settings().classification,&c.project.Settings().navigation),"headless world builds through ordinary resource path: "+error);Check(input.SetMap(c.project.Settings().input,error)&&world.IsBuilt(),"authoritative session starts: "+error);}
+ explicit Instance(Content& c,const Scene& source):content(c){std::string error;world.viewportWidth=1280;world.viewportHeight=720;world.SetSceneControl(std::make_shared<SceneSession>(c.project,c.project.StartupScenePath()));const bool built=world.Build(source,&c.resources,error,&c.project.Settings().classification,&c.project.Settings().navigation);Check(built,"headless world builds through ordinary resource path: "+error);Check(input.SetMap(c.project.Settings().input,error)&&world.IsBuilt(),"authoritative session starts: "+error);}
  ~Instance(){world.EndScripts();world.Destroy();}
  void Frame(double now){input.BeginFrame();world.PumpNetwork(now);world.UpdateUIScripts(&input,1.f/60);world.UpdateScripts(&input,1.f/60);input.BeginFixedStep();if(auto* players=world.PlayersIfLoaded())players->BeginFixedStep();StepAuthoritativeWorld(world,input,1.f/60);Healthy(world);}
 };
@@ -41,9 +41,11 @@ export default class {
  constructor({properties}){this.props=properties;this.state={};}
  start(){
   this.state.offline=network.mode==='offline';
+  this.state.beforePort=network.port;
   if(this.props.role==='host'){
    network.host({address:'127.0.0.1',port:this.props.port,controls:['thrust','activate']});
    this.entry=network.replicate(world.entity('2'),{owner:'host',state:{value:7}});
+   this.state.info=[network.mode,network.status,network.peerId,network.port,network.error,this.entry.generation];
    const neutral=network.replicate(world.entity('3'));this.state.defaultState=neutral.state===null;neutral.state=[1,true];this.state.arrayState=Array.isArray(neutral.state);neutral.state={items:[{name:'jacket',qty:2}],tag:null};
    const original=neutral.state;
    original.items[0].name='changed';
@@ -96,7 +98,12 @@ int Bindings(const fs::path& root){
  std::ofstream(root/"fixture.judasproj")<<Project::SerializeToString(settings);
  Scene scene;auto& owner=scene.CreateObject("Binding probe");owner.scripts={{1,script.id,true,"{}"}};auto& box=scene.CreateObject("Physical target");box.body=SceneBodyComponent{};box.body->motion=SceneBodyMotion::Dynamic;box.body->mass=2;box.transform.position={0,2,0};auto& motor=scene.CreateObject("Associated motor");motor.characterMotor=CharacterMotorSettings{};motor.characterMotor->gravityScale=0;auto& nested=scene.CreateObject("Unsupported child");nested.parent=2;
  Check(SaveSceneToFile(scene,(root/"Scenes/fixture.judas").string(),error),"fixture scene writes: "+error);
- Content content(root/"fixture.judasproj");Instance host(content,content.scene);host.Frame(100);Check(State(host.world).value("offline",false)&&State(host.world).value("nestedRejected",false),"actual public JS opts in and rejects unsupported replication");
+ Content content(root/"fixture.judasproj");Instance host(content,content.scene);host.Frame(100);
+ const auto& live=host.world.Network();
+ Check(State(host.world).at("beforePort")==0 && State(host.world).at("info")==nlohmann::json::array({
+     live.Mode(),live.Status(),live.PeerId(),live.Port(),live.Error(),live.Generation()}),
+     "live network scalar getters agree with session before and after host");
+ Check(State(host.world).value("offline",false)&&State(host.world).value("nestedRejected",false),"actual public JS opts in and rejects unsupported replication");
  Check(State(host.world).value("defaultState",false)&&State(host.world).value("arrayState",false),"default null and nonobject plain JSON replication state match the public contract");
  Check(State(host.world).value("detached",false)&&State(host.world).value("updated",false)&&State(host.world).value("forgotten",false),"nested copies, immediate replacement and forgotten handles");
  double now=100;for(unsigned i=0;i<600&&host.world.Network().Status()!="listening";++i){content.resources.Pump();host.Frame(now+=1./60);std::this_thread::sleep_for(std::chrono::milliseconds(1));}

@@ -7,20 +7,22 @@ export class NetworkEntity {
         this.id = String(id);
         this.generation = generation;
     }
+    // Roster scans can invoke these getters thousands of times per frame.
+    // Keep the live bridge lookup but avoid the call helper's rest/spread array.
     get valid() {
-        return call("networkValid", this.id, this.generation);
+        return globalThis.__judas("networkValid", this.id, this.generation);
     }
     get entity() {
-        return entity(call("networkEntry", this.id, this.generation, "entity"));
+        return entity(globalThis.__judas("networkEntry", this.id, this.generation, "entity"));
     }
     get owner() {
-        return call("networkEntry", this.id, this.generation, "owner");
+        return globalThis.__judas("networkEntry", this.id, this.generation, "owner");
     }
     set owner(value) {
         call("networkOwner", this.id, this.generation, value);
     }
     get state() {
-        return call("networkEntry", this.id, this.generation, "state");
+        return globalThis.__judas("networkEntry", this.id, this.generation, "state");
     }
     set state(value) {
         call("networkState", this.id, this.generation, value);
@@ -37,31 +39,31 @@ export const network = {
         if (!(value instanceof Entity))
             throw new TypeError("Entity required");
         const id = call("networkReplicate", value.id, options);
-        return new NetworkEntity(id, call("networkInfo").generation);
+        return new NetworkEntity(id, globalThis.__judas("networkInfo", "generation"));
     },
     sendInput: values => call("networkSendInput", values),
     input: peer => call("networkInput", String(peer)),
     setInterest: (position, radius) => call("networkInterest", position, radius),
     get mode() {
-        return call("networkInfo").mode;
+        return globalThis.__judas("networkInfo", "mode");
     },
     get status() {
-        return call("networkInfo").status;
+        return globalThis.__judas("networkInfo", "status");
     },
     get error() {
-        return call("networkInfo").error;
+        return globalThis.__judas("networkInfo", "error");
     },
     get peerId() {
-        return call("networkInfo").peerId;
+        return globalThis.__judas("networkInfo", "peerId");
     },
     get port() {
-        return call("networkInfo").port;
+        return globalThis.__judas("networkInfo", "port");
     },
     get launch() {
-        return call("networkInfo").launch;
+        return globalThis.__judas("networkInfo").launch;
     },
     get stats() {
-        return call("networkInfo").stats;
+        return globalThis.__judas("networkInfo").stats;
     },
     get peers() {
         return call("networkPeers").map(p => ({
@@ -70,7 +72,7 @@ export const network = {
         }));
     },
     get entities() {
-        const generation = call("networkInfo").generation;
+        const generation = globalThis.__judas("networkInfo", "generation");
         return call("networkEntities", true).map(id => new NetworkEntity(id, generation));
     }
 };

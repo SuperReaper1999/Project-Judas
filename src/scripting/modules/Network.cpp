@@ -73,6 +73,18 @@ JSValue HandleNetwork(BindingContext &context, const std::string &op, int argc,
             return ParseBindingJson(c, text.data(), text.size(), "network observation");
         };
         if (op == "networkInfo") {
+            // Scalar getters can run inside a roster scan. Read the live value
+            // without constructing the unrelated statistics and launch trees.
+            if (argc > 1 && JS_IsString(argv[1])) {
+                const auto& field = argv[1].text();
+                if (field == "peerId") return JSValue(net.PeerId());
+                if (field == "generation") return JSValue(double(net.Generation()));
+                if (field == "mode") return JSValue(net.Mode());
+                if (field == "status") return JSValue(net.Status());
+                if (field == "port") return JSValue(double(net.Port()));
+                if (field == "error") return JSValue(net.Error());
+                return JS_ThrowTypeError(c, "Unknown networkInfo field");
+            }
             auto stats = net.Stats();
             const auto &t = stats.transport;
             const auto &launch = net.LaunchOptions();
