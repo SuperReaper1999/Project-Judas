@@ -8,6 +8,8 @@ struct EditorPanelState;
 enum class AssetType;
 
 // Shared typed asset picker, including Asset Browser drag/drop and undo.
+// Same undo transaction for an Inspector drop or a validated panel assignment.
+void CommitInspectorAsset(EditorDocument &, std::string &field, const std::string &id);
 void AssetField(EditorDocument&, const char*, std::string&, AssetType, bool allowNone,
                 EditorPanelState&);
 

@@ -222,6 +222,20 @@ def install_native_player(build, root, command):
     (kit / 'link.json').write_text(json.dumps(dict(compiler=compiler, args=args, hashes=hashes), indent=2))
 
 
+def editor_plugin_files(spec):
+    # Older SDK inventories predate the editor extension surface.
+    if "editor_plugin_kit" not in spec:
+        return {}
+    if spec["editor_plugin_kit"] != 1:
+        raise ValueError("Unknown editor plugin development kit")
+    base = "share/judas/editor-plugin/v1/"
+    files = {"include/JudasEditorPlugin.h": "src/editor/JudasEditorPlugin.h",
+             "bundle.py": "tools/editor-plugin/bundle.py"}
+    for sample in ("Counter", "Review", "Audio", "Drop"):
+        files[f"examples/{sample}.c"] = f"tools/editor-plugin/{sample}.c"
+    return {base + dest: src for dest, src in files.items()}
+
+
 def stage_compiler(source, binaries, prepared):
     """Check the actual host graph before reusing any exported player objects."""
     audit = source / "projects/native_delivery/Tests/audit_desktop.py"
@@ -294,6 +308,9 @@ def verify(directory):
         if build["platform"] != "Linux" or build["configuration"] != "Release":
             raise ValueError("The compiled SDK requires Linux Release tools")
         verify_compiler(directory, expected)
+        kit = editor_plugin_files(spec)
+        if kit and not (set(kit) | {"docs/EDITOR_PLUGINS.md"}) <= names:
+            raise ValueError("Missing editor plugin development files")
     if build.get("vulkan"):
         vulkan_notices(directory / VULKAN_NOTICES)
     checksums = "".join(f"{entry['sha256']}  {entry['path']}\n" for entry in expected)
@@ -361,6 +378,8 @@ def stage(args):
         if build.get("vulkan"):
             shutil.copytree(notices, prepared / VULKAN_NOTICES, symlinks=True)
         if linux:
+            for dest, origin in editor_plugin_files(spec).items():
+                copy(source / origin, dest)
             stage_compiler(source, binaries, prepared)
         # Existing Windows exporter expects this layout alongside each tool.
         if suffix:

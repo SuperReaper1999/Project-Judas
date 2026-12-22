@@ -619,6 +619,11 @@ add_library(judas_editor_core STATIC
     src/editor/EditorCorePanels.cpp
     src/editor/JudasToolsPanel.cpp
     src/editor/EditorToolPanels.cpp
+    src/editor/EditorPluginHost.cpp
+    src/editor/EditorPluginSet.cpp
+    src/editor/EditorProcessJob.cpp
+    src/editor/EditorPluginSelection.cpp
+    src/editor/EditorSimulationJob.cpp
     src/editor/EditorShell.cpp
     src/editor/EditorVulkanViewports.cpp
     src/editor/EditorViewportPresenter.cpp
@@ -688,6 +693,7 @@ add_library(judas_editor_core STATIC
     src/editor/ParticleEmitterEditor.cpp
     src/editor/GizmoMath.cpp
 )
+target_link_libraries(judas_editor_core PRIVATE ${CMAKE_DL_LIBS})
 target_link_libraries(judas_editor_core PUBLIC ${JUDAS_AUTHORING_ENGINE} judas_editor_design judas_imgui judas_navigation_baker judas_model_import)
 target_include_directories(judas_editor_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 judas_warnings(judas_editor_core)
@@ -1318,6 +1324,10 @@ endforeach()
 
 add_executable(judas_collision_geometry_tests tests/CollisionGeometryTests.cpp)
 target_link_libraries(judas_collision_geometry_tests PRIVATE judas_engine)
+
+add_executable(judas_physics_runner tools/PhysicsRunner.cpp)
+target_link_libraries(judas_physics_runner PRIVATE judas_engine)
+judas_warnings(judas_physics_runner)
 
 add_executable(judas_collision_cook tools/CollisionCook.cpp)
 target_link_libraries(judas_collision_cook PRIVATE judas_engine)

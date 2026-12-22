@@ -1,0 +1,331 @@
+# Trusted editor panels (Experimental, Linux)
+
+This development API adds optional dockable panels to the Linux
+editor. Use a build containing the plugin host. The frozen 2.4 SDK predates it.
+
+**Enable only native code you trust.** The library runs in the editor process
+with your permissions. Even library constructors run before ABI validation.
+A crash, memory corruption or an infinite loop can take down the editor.
+There is no sandbox. Never point the loader at an untrusted project or mod.
+
+## Linux SDK quick start
+
+Use a Linux SDK containing `share/judas/editor-plugin/v1`, Python 3 and a
+C11 compiler targeting the editor's architecture. No engine checkout, engine
+link library or ImGui headers are needed. Start in a writable directory
+outside the SDK. Set `sdk` and `project` to absolute paths in Bash.
+
+```sh
+set -e
+python3 -B "$sdk/tools/package_sdk.py" verify "$sdk"
+kit="$sdk/share/judas/editor-plugin/v1"
+dest="$HOME/.local/lib/judas/editor"
+mkdir -p "$dest"
+mkdir "$dest/counter" "$dest/drop"
+for id in counter drop; do
+  cp "$kit/examples/${id^}.c" "./$id.c"
+  cc -std=c11 -shared -fPIC -I"$kit/include" "./$id.c" -o "$dest/$id/plugin.so"
+done
+echo '{"schema":1,"id":"counter","version":1}' > "$dest/counter/plugin.json"
+echo '{"schema":1,"id":"drop","version":1,"requires":{"counter":1}}' > "$dest/drop/plugin.json"
+unset JUDAS_EDITOR_PLUGIN
+panels=$(python3 -B "$kit/bundle.py" "$dest/counter" "$dest/drop")
+JUDAS_EDITOR_PLUGINS="$panels" "$sdk/judas_editor" "$project"
+```
+
+In **Window → Editor plugins**, check each path. Enable counter then drop,
+click **Run drop**, then **Add one**. Unload drop and check the count remains.
+This example declares an ordering dependency to demonstrate the lock.
+Omit `requires` for independent panels. For your own tool change the title,
+draw function and ID. Build replacements to a new file and rename atomically
+before Reload. Install outside the SDK so its receipt stays valid.
+
+A v1 bundle directory contains regular files `plugin.so` and UTF-8
+`plugin.json` (16 KiB maximum). The helper rejects linked files, duplicate
+keys, unknown fields and unsupported schemas. It prints a launch list without
+opening libraries. The editor checks conflicts and dependencies as described
+below and validates the descriptor when explicitly enabled. Schema 1 describes
+packaging, version is your plugin's compatibility number, and the descriptor
+selects exactly one UI ABI. None establishes trust. Distribute only to
+developers who can verify your build and its native dependencies.
+
+Future AI Studio panels can use the same panel lifecycle, dependency order and
+job status pattern. ABI 4 only runs the bounded sphere test. Custom workers,
+training, model execution and general scene jobs have no host API here.
+
+## Try the counter from source
+
+From the checkout root, set `build` to the configured native build directory
+and `project` to an existing project file. Run these commands in Bash.
+
+```sh
+python3 tools/workspace_storage.py run -- cmake --build "$build" --target judas_editor -j2
+plugins="$HOME/.local/lib/judas/editor"
+mkdir -p "$plugins"
+python3 tools/workspace_storage.py run -- cc -std=c11 -shared -fPIC -Isrc/editor \
+  tools/editor-plugin/Counter.c -o "$plugins/counter.new.so" &&
+  mv "$plugins/counter.new.so" "$plugins/counter.so"
+JUDAS_EDITOR_PLUGIN="$plugins/counter.so" "$build/judas_editor" "$project"
+```
+
+1. Choose **Window → Editor plugin → Enable trusted plugin**. Check the
+   absolute path before enabling. Drag **Example counter** by its tab to dock.
+2. Click **Add one**. Close the panel and select **Show panel**. The count
+   survives hiding. **Reload** destroys the instance and starts at zero.
+   Replace a library by renaming a complete new file as above. Never truncate
+   a mapped file. Reload failures leave the panel disabled.
+3. **Disable and unload** releases the instance. Exit and launch without
+   `JUDAS_EDITOR_PLUGIN` to remove the menu entirely. No project settings or
+   enablement are saved. The editor does not scan project directories.
+
+## Several trusted panels
+
+Build Counter, Review and Drop as above with distinct output files. Replace
+the example paths with absolute paths to your own trusted libraries.
+
+```sh
+unset JUDAS_EDITOR_PLUGIN
+export JUDAS_EDITOR_PLUGINS='[
+  {"id":"review","path":"/opt/judas/review.so","requires":{"counter":2}},
+  {"id":"counter","path":"/opt/judas/counter.so","version":2},
+  {"id":"drop","path":"/opt/judas/drop.so"}
+]'
+python3 tools/workspace_storage.py run -- "$build/judas_editor" "$project"
+```
+
+Under **Window → Editor plugins**, enable counter, review and drop individually.
+Run the drop and mark a selection for review. Disable review and undo the edit.
+The counter and simulation keep their own state. The example dependency
+demonstrates ordering. The Review library itself can also run alone.
+
+- Use one launch variable at a time. Unset both for a plugin-free launch.
+  The JSON list allows 1–8 entries in 16 KiB. Keep IDs stable across launches
+  for docking. Use 1–64 lowercase ASCII letters, digits, dots, underscores or
+  hyphens. Each ID and library must be unique.
+- Versions are operator declarations (integers 1–65535, default 1).
+  Each dependency requires an exact match. This describes load order and
+  lifetime only. It provides no binary authentication, symbol sharing or
+  automatic discovery. The loader independently checks each library's C ABI.
+- Invalid lists, missing dependencies, incompatible versions and cycles
+  reject the whole list before loading. The menu shows the reason. Enable
+  providers first. Disable dependents before reloading or removing a provider.
+  A failed panel draw unloads its dependents before the failed instance.
+  Shutdown follows reverse dependency order. Project replacement clears
+  all jobs. Ordinary panel unload retires only its own job.
+
+Run `tests/editor-plugin/multiple.py` with Python through the workspace
+guard, passing the desktop build directory and a fresh output directory.
+The test uses X11 and both GL and Vulkan.
+
+## ABI 1
+
+Use `src/editor/JudasEditorPlugin.h`. Export `judas_editor_plugin` with C
+linkage. Return a static descriptor with the exact ABI and size. The host
+checks all callbacks before creating state. Supply a unique plain UTF-8
+title without ImGui ID markers. Use only valid null-terminated strings.
+
+The editor owns the window and calls draw only while its contents are visible.
+Use the text and button functions only during that draw on the UI thread.
+Return null from create or zero from draw on failure. A successful create
+gets one destroy call on disable, reload, draw failure or orderly shutdown.
+Finish all work before destroy returns. Do not retain host callbacks, leave
+threads running or throw across the ABI. Inspect **Window → Editor plugin**
+for load or callback errors.
+
+Only the editor target includes the host. The sample is built separately.
+Games do not load these libraries. ABI 1 has no document access.
+
+## ABI 2 — review one selected object
+
+Build `tools/editor-plugin/Review.c` using the counter instructions, replacing
+`Counter.c` with `Review.c` and `counter` with `review` in both filenames
+and the launch path. Enable the panel from **Window → Editor plugin**.
+In Edit mode select one object, then choose **Mark for review**. The panel
+adds `Review - ` to its name once. Renaming can affect scripts that look up
+objects by name. Try this on a test scene. Undo and Redo work after unloading.
+Use the ordinary scene Save command to keep the change.
+
+Use `JUDAS_EDITOR_SELECTION_ABI` for the ABI 2 descriptor. The host accepts
+ABIs 1 through 5. Older hosts reject version 2. The ABI 1 callback signature stays
+the same. For version 2 only, cast the UI argument to
+`const JudasSelectionUI *`. The first member is the original UI table.
+
+- Read project and selected names during the current draw only. A missing
+  project or ambiguous selection gives no selected name. The host exposes
+  no document pointers or filesystem operations through this interface.
+- A nonzero token authorizes one rename in this draw only. Copy it into
+  `rename->token`, copy 1–200 UTF-8 bytes into `rename->name` and set
+  `rename->length`. Leave the request zeroed for no change. Avoid control
+  characters and blank names. No null terminator is required.
+- The host discards requests from a failed draw. It checks the token, project,
+  document generation and selection before committing one ordinary Inspector
+  edit. Play, pause, debug stops and active edits do not issue tokens.
+  Rejections appear in the editor status bar. No plugin data is serialized.
+
+Project settings, Inspector extensions, asset services, jobs and training are
+outside this interface.
+
+## ABI 3 — assign an Audio emitter clip
+
+Build `tools/editor-plugin/Audio.c` with the same compiler command as the
+counter. Use `audio.new.so` and `audio.so` for the output and launch path.
+
+1. Open Audio Lab. Enable the trusted **Assign sound** panel from Window.
+2. Select **Moving tone** in the hierarchy. In Assets, single-click
+   **audio/pulse.wav**. The panel previews the change from `tone.wav`
+   to `pulse.wav`. This is a comparison of assignments, with no audio
+   audition or change to the scene.
+3. Click **Apply clip**. Expand **Audio emitter** in the ordinary Inspector
+   to see the new **Audio clip**. Undo restores the old clip. Redo and Save
+   keep the new asset ID in the scene, even if the plugin is removed.
+
+Declare `JUDAS_EDITOR_AUDIO_ABI` and cast the UI argument to
+`const JudasAudioUI *`. This version has its own view of the ABI 1 panel.
+It does not include ABI 2's rename request. The emitter name and clip labels
+are borrowed for this draw. The host chooses the candidate from Assets.
+Only a different, registered base-project audio clip is eligible. Missing,
+read-only, mod and wrong-type records are excluded.
+
+To apply, copy the current nonzero `assignment_token` into `*apply`.
+The host checks both selections again and validates the actual file inside
+the project assets directory with the existing audio loader. A failed draw,
+stale token or invalid file cannot commit an edit. No filesystem API or
+component pointers are exposed. Native code still requires full trust.
+
+## ABI 4 — background sphere drop
+
+Build `tools/editor-plugin/Drop.c` with the counter command, substituting
+`Drop.c`, `drop.new.so` and `drop.so`. Launch the editor with the absolute
+library path. Open a project in Edit mode and choose **Window → Editor
+plugin → Enable trusted plugin**. Dock **Drop test** and choose **Run drop**.
+Try selecting another object while progress advances, or choose **Cancel
+drop**. Completion reports the sphere centre height and peak downward speed.
+The experiment leaves the document and undo history alone.
+
+Declare `JUDAS_EDITOR_SIMULATION_ABI` and cast the UI argument to
+`const JudasSimulationUI *`. This is a separate view with the ABI 1 UI
+prefix. Read the host snapshot synchronously. Submit by writing
+`JUDAS_DROP_START`, the step count and the initial centre height into the
+request slot. Write only `JUDAS_DROP_CANCEL` to its action to cancel. Keep
+the slot zero to observe. Read results only in `JUDAS_DROP_COMPLETE`.
+The error string, view and output slot expire when draw returns.
+
+- One low-priority job per enabled simulation panel, 1–1,200 fixed steps at 120 Hz, finite
+  height 0.25–20 m. The private headless Judas physics world contains a
+  1 kg sphere of radius 0.25 m and a static level floor at zero. Acceleration
+  is 9.81 m/s² downward. There is no rendering, script execution or asset I/O
+  in the worker.
+- The host submits at most one batch of 16 steps per panel per editor frame. Progress
+  reflects finished batches. Wall time includes scheduler and frame delays.
+  The ten-second deadline is cooperative, checked between steps and on poll.
+  This is a fixed experiment, not a general scene runner.
+- Hiding the panel preserves the job. Cancel discards its result. Leaving
+  Edit mode, project replacement, plugin disable, reload and editor shutdown
+  discard transient state. Workers check cancellation before each step. A
+  step in flight may finish using its private data, with no callback into
+  the unloaded library. Shutdown joins workers through the engine job pool.
+- Plugins cannot submit arbitrary code, shell commands, files or simulation
+  callbacks through this API. The in-process library itself remains trusted.
+
+## Focused check
+
+After building the editor, run the following from the source root.
+
+```sh
+python3 tools/workspace_storage.py run -- bash tests/editor-plugin/check.sh "$build"
+```
+
+The test docks the panel, clicks the counter and checks reload and failure
+recovery in an in-memory ImGui context. Also check manual docking in the
+editor and launch a relocated game with the sample absent before qualifying.
+
+
+For ABI 1 and ABI 2 on a Linux desktop with X11 and Vulkan, supply a
+fresh output directory outside any game project. The test uses the Delivery
+scene, saves to that directory and opens the result in a fresh editor without
+the plugin. It also checks rejected commands with and without a project.
+
+```sh
+python3 tools/workspace_storage.py run -- bash tests/editor-plugin/editor.sh "$build" "$output"
+```
+
+For the audio panel, use a separate fresh output directory. The test builds
+a minimal emitter scene with two Audio Lab clips, verifies the preview,
+assignment and invalid requests, then removes the plugins and exports the
+saved scene for relocated OpenGL and Vulkan runs. It uses dummy audio.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 tests/editor-plugin/audio.py "$build" "$audio_output"
+```
+
+Run the drop controls under the same guard with a fresh output directory.
+The test compares repeated results on OpenGL and Vulkan and checks invalid
+requests, selection during progress, cancel, unload, project replacement and
+exit during a run.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 tests/editor-plugin/drop.py "$build" "$drop_output"
+```
+
+## ABI 5 — supervised local process (Linux Experimental)
+
+Use a kit whose public header declares `JUDAS_EDITOR_PROCESS_ABI`. Older
+editors reject this descriptor. The first four descriptors retain their own
+layouts. The panel casts its UI to `const JudasProcessUI *`. It reads
+availability, state, completed units, total units, a numeric metric and
+error text, and writes at most one action to the borrowed slot on a button
+press. All views expire when draw returns. No executable field is available.
+
+Configure one reviewed worker from your launch environment alongside the
+explicit plural plugin list. For example, given a panel with ID worker:
+
+```sh
+export JUDAS_EDITOR_WORKER='{"owner":"worker","argv":["/absolute/path/to/reviewed-tool","--offline"]}'
+```
+
+This is an operator trust decision. Inspect the executable, libraries,
+arguments, input and output paths. Use protected absolute locations and
+review replacements before launching. Never derive the setting from project
+files. The host invokes the executable directly without a shell, under /
+with only PATH=/usr/bin:/bin and LC_ALL=C.UTF-8. Use isolated interpreters
+and absolute script paths. Configuration is limited to 8 KiB, 16 strings
+of at most 2048 bytes, with an absolute executable and a configured owner.
+The owner must still be explicitly enabled. Only request jobs in Edit mode.
+A trusted plugin can request a job without further confirmation.
+
+### Local protocol v1
+
+Each generation gets a fresh private Linux AF_UNIX SOCK_SEQPACKET connection
+on stdin/stdout. Use one read or write per ASCII record, no newline, no
+buffered prints. Redirect subprocess streams separately. No inherited editor
+descriptors. A worker must stay in its private group and close or reap its
+children before success. This is fault containment for trusted tools, not
+a sandbox. Descendants that deliberately detach are unsupported.
+
+- First packet is `v1 start` or `v1 restore`. The latter requests a worker-owned
+  compatible checkpoint. Further commands are `v1 pause`, `v1 resume` and
+  `v1 cancel`. The worker decides safe boundaries and durability.
+- Send `v1 sequence completed total metric status`, e.g. `v1 1 3 20 0.25 progress`.
+  Start at sequence 1, increment exactly once per packet. Counts are
+  nondecreasing integers, total fixed in 1–10000000. Metric is finite
+  with absolute value ≤1e12. Use progress as heartbeat even when paused,
+  without advancing paused counts. Acknowledge pause with paused. End with
+  done at total or cancelled after cancel, then exit zero. A completed
+  job racing cancellation can report done. Errors are failed, storage or
+  checkpoint. Unexpected records or unclean exit fail the job.
+- At most 128 bytes per packet, 100000 replies, 16 reads per editor frame.
+  Send at least once every five seconds while active. A pause has five
+  seconds to acknowledge, cancellation two. Deadline 900 seconds including
+  pauses. Per-process limits are 1536 MiB address space, 900 CPU seconds,
+  64 MiB per file and no core dumps. Linux close_range support is required.
+  Workers must separately bound aggregate disk, memory and descendant count.
+- Hidden panels continue polling. Leaving Edit, project replacement, unload,
+  reload and shutdown discard the channel and terminate the group. Use
+  Cancel for a cooperative stop. The host uses nonblocking IPC, then kills
+  and reaps the leader at teardown. Deadlines are checked by the editor
+  loop, so a blocked editor or abrupt editor process death is outside this
+  guarantee. Workers should exit on EOF. No implicit retry.
+
+Run `tests/editor-plugin/worker.py` via guarded Python with the desktop
+build and a fresh evidence directory. This uses a fixture with a child
+process to check cancellation, invalid messages, hangs and lifecycle.

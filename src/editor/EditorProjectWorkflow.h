@@ -24,6 +24,7 @@ struct EditorProjectServices {
     bool &quit;
     std::function<bool(std::string &)> startPlay;
     std::function<void()> stopPlay;
+    std::function<void()> resetPluginJobs;
 };
 
 // Project/document commands and their pending confirmation/file-dialog state.

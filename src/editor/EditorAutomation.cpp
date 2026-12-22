@@ -28,6 +28,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -400,6 +401,10 @@ void EditorAutomation::AfterRender(EditorRequests &deferredRequests) {
     if (!autotest)
         return;
     ++autotestFrame;
+    if (const char *mode = std::getenv("JUDAS_EDITOR_AUTOTEST_PLUGIN")) {
+        RunPluginCheck(mode);
+        return;
+    }
     if (std::getenv("JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES")) {
         RunPlayCycle();
         return;
@@ -408,4 +413,386 @@ void EditorAutomation::AfterRender(EditorRequests &deferredRequests) {
     RunAssetsChecks();
     RunWorkspaceChecks();
     RunSimulationChecks(deferredRequests);
+}
+
+// Explicit automation only. Never save over the input project.
+void EditorAutomation::RunPluginCheck(const std::string &mode) {
+    if (autotestFrame < 12)
+        return;
+    if (mode.rfind("worker", 0) == 0) {
+        RunProcessCheck(mode);
+        return;
+    }
+    if (mode == "multi" || mode == "multi-invalid" || mode == "multi-fault") {
+        RunMultiPluginCheck(mode);
+        return;
+    }
+    if (!app.m_shell.plugins.Find("")) {
+        navigationCheck(false, "single plugin test requires a legacy configuration");
+        app.m_quit = true;
+        return;
+    }
+    if (mode == "drop" || mode == "drop-hidden" || mode == "drop-cancel" || mode == "drop-unload" ||
+        mode == "drop-reset" || mode == "drop-shutdown" || mode == "drop-invalid") {
+        RunDropCheck(mode);
+        return;
+    }
+    auto &hostPanel = app.m_shell.plugins.Find("")->host;
+    auto &doc = app.m_document;
+    const auto &objects = doc.GetScene().Objects();
+    auto check = [&](bool ok, const char *label) {
+        navigationCheck(ok, label);
+        if (!ok)
+            app.m_quit = true;
+        return ok;
+    };
+    const bool audio = mode == "audio" || mode == "audio-reject";
+    const auto *clip = audio ? host.Assets().FindByRelativePath("Assets/audio/pulse.wav") : nullptr;
+    if (autotestFrame == 12) {
+        if (mode == "reopen") {
+            check(!hostPanel.Configured() && !doc.IsDirty() && !objects.empty() &&
+                      objects.front().name.rfind("Review - ", 0) == 0, "cold reopen without plugin");
+            app.m_quit = true;
+            return;
+        }
+        if (!check(audio || mode == "counter" || mode == "review" || mode == "reject", "known plugin test"))
+            return;
+        if (!check(objects.size() >= 2 && !doc.IsDirty() && !hostPanel.Enabled() && hostPanel.Enable(),
+                   "explicitly enable trusted test panel"))
+            return;
+        if (audio) {
+            if (!check(clip && doc.GetScene().Find(21) && doc.GetScene().Find(21)->audioEmitter,
+                       "audio assignment fixture"))
+                return;
+            doc.Select(21);
+            app.m_panels.browserSelection = clip->id;
+            app.m_panels.revealComponent = "Audio emitter";
+            autotestBaseline = doc.SelectedObject()->audioEmitter->asset;
+        } else {
+            doc.Select(objects.front().id);
+            autotestBaseline = objects.front().name;
+        }
+        return;
+    }
+    if (mode == "audio-reject") {
+        // Let the panel retain a token, then change the asset and selection.
+        if (autotestFrame == 16)
+            app.m_panels.browserSelection = "not-an-asset-id";
+        if (autotestFrame == 18) {
+            if (auto *wrong = host.Assets().FindByRelativePath("Assets/audio/hall.judasreverb"))
+                app.m_panels.browserSelection = wrong->id;
+            else
+                check(false, "wrong-type fixture");
+        }
+        if (autotestFrame == 20) {
+            app.m_panels.browserSelection = clip->id;
+            doc.Select(objects.front().id);
+        }
+        if (autotestFrame == 23) {
+            doc.Select(21);
+            if (auto *bad = host.Assets().FindByRelativePath("Assets/audio/corrupt.wav"))
+                app.m_panels.browserSelection = bad->id;
+            else
+                check(false, "corrupt fixture");
+        }
+        if (autotestFrame == 26) {
+            check(!doc.IsDirty() && !doc.CanUndo() && hostPanel.Enabled() && doc.SelectedObject() &&
+                      doc.SelectedObject()->audioEmitter &&
+                      doc.SelectedObject()->audioEmitter->asset == autotestBaseline,
+                  "invalid clip requests leave emitter and history unchanged");
+            app.m_quit = true;
+        }
+        return;
+    }
+    if (mode == "reject") {
+        if (autotestFrame == 16)
+            doc.Select(objects[1].id);
+        if (autotestFrame == 21)
+            doc.Select(objects.front().id, true);
+        if (autotestFrame == 24)
+            doc.Select(0);
+        if (autotestFrame == 27) {
+            check(!doc.IsDirty() && !doc.CanUndo() && hostPanel.Enabled(), "rejected edits leave no history");
+            app.m_quit = true;
+        }
+        return;
+    }
+    auto *panel = ImGui::FindWindowByName("###judas.external.panel");
+    if (autotestFrame == 14 && check(panel && panel->Active, "plugin panel active")) {
+        auto *inspector = ImGui::FindWindowByName(audio ? "Hierarchy" : "Inspector");
+        if (check(inspector && inspector->DockId, "panel dock available"))
+            ImGui::DockBuilderDockWindow(panel->Name, inspector->DockId);
+    }
+    if (autotestFrame == 17 && check(panel && panel->DockIsActive, "plugin panel docked"))
+        ImGui::SetWindowFocus(panel->Name);
+    if (autotestFrame == 21 && check(panel && !panel->Hidden, "plugin panel visible")) {
+        screenshot(std::string(autotest) + ".panel.png");
+        if (audio && !check(!doc.IsDirty() && !doc.CanUndo() && doc.SelectedObject() && doc.SelectedObject()->audioEmitter &&
+                            doc.SelectedObject()->audioEmitter->asset == autotestBaseline,
+                            "preview is read only"))
+            return;
+        ImGui::ActivateItemByID(panel->GetID(audio ? "Apply clip" : mode == "counter" ? "Add one" : "Mark for review"));
+    }
+    if (autotestFrame != 24)
+        return;
+    app.m_quit = true;
+    screenshot(std::string(autotest) + ".result.png");
+    hostPanel.Disable();
+    if (mode == "counter") {
+        check(!doc.IsDirty() && !doc.CanUndo(), "ABI 1 leaves document unchanged");
+        return;
+    }
+    const auto id = audio ? 21 : objects.front().id;
+    const auto expected = audio ? clip->id : "Review - " + autotestBaseline;
+    auto matches = [&](const std::string &value) {
+        auto *object = doc.GetScene().Find(id);
+        return object && (audio ? object->audioEmitter && object->audioEmitter->asset == value
+                                : object->name == value);
+    };
+    if (!check(matches(expected) && doc.IsDirty() && doc.CanUndo(), "edit dirty after unload"))
+        return;
+    doc.Undo();
+    if (!check(matches(autotestBaseline) && !doc.CanUndo() && doc.CanRedo(), "one undo restores property"))
+        return;
+    doc.Redo();
+    if (!check(matches(expected) && doc.IsDirty(), "redo restores property"))
+        return;
+    std::string error;
+    const auto path = std::string(autotest) + ".saved.judas";
+    if (check(!fs::exists(path) && doc.SaveAs(path, error) && !doc.IsDirty(), "save clears dirty flag"))
+        check(doc.Load(path, error) && matches(expected) && !doc.IsDirty(), "reopen without plugin");
+}
+
+void EditorAutomation::RunDropCheck(const std::string &mode) {
+    auto &legacy = *app.m_shell.plugins.Find("");
+    auto &plugin = legacy.host;
+    auto &job = legacy.simulation;
+    auto &doc = app.m_document;
+    auto finish = [&](bool ok, const char *label) {
+        std::string actual;
+        SaveSceneToString(doc.GetScene(), actual);
+        navigationCheck(ok, label);
+        navigationCheck(!doc.IsDirty() && !doc.CanUndo() && actual == autotestBaseline,
+                        "drop preserved authored document");
+        app.m_quit = true;
+    };
+    if (autotestFrame == 12) {
+        if (!plugin.Enable() || !plugin.SimulationPanel() || doc.GetScene().Objects().size() < 2)
+            finish(false, "enable simulation panel");
+        return;
+    }
+    auto *panel = ImGui::FindWindowByName("###judas.external.panel");
+    if (autotestFrame > 1200 || !plugin.Enabled()) {
+        finish(false, "simulation panel timeout or fault");
+        return;
+    }
+    if (mode == "drop-invalid") {
+        if (autotestFrame == 24)
+            finish(job.State() == JUDAS_DROP_FAILED && !job.Error().empty() && !job.Completed(),
+                   "invalid drop rejected");
+        return;
+    }
+    if (autotestFrame == 16 && panel)
+        ImGui::ActivateItemByID(panel->GetID("Run drop"));
+    if (job.State() == JUDAS_DROP_FAILED) {
+        std::fprintf(stderr, "[drop] %s\n", job.Error().c_str());
+        finish(false, "simulation failed");
+        return;
+    }
+    if (job.State() == JUDAS_DROP_RUNNING && lastDropSteps == job.Completed())
+        return;
+    lastDropSteps = job.Completed();
+    const auto target = doc.GetScene().Objects()[1].id;
+    if (job.State() == JUDAS_DROP_RUNNING && job.Completed() == 48) {
+        doc.Select(target);
+        screenshot(std::string(autotest) + ".progress.png");
+    }
+    if (job.State() == JUDAS_DROP_RUNNING && job.Completed() == 96) {
+        navigationCheck(doc.Selected() == target, "selection changed during simulation");
+        if (mode == "drop-hidden")
+            plugin.ShowPanel(false);
+        if (mode == "drop-cancel" && panel)
+            ImGui::ActivateItemByID(panel->GetID("Cancel drop"));
+        if (mode == "drop-unload") {
+            plugin.Disable();
+            finish(job.State() == JUDAS_DROP_IDLE && !plugin.Enabled(), "unload retires drop");
+        }
+        if (mode == "drop-reset") {
+            std::string error;
+            const auto file = app.m_project.ProjectFile();
+            finish(app.OpenProject(file, error) && job.State() == JUDAS_DROP_IDLE, "project replacement retires drop");
+        }
+        if (mode == "drop-shutdown")
+            finish(true, "quit while drop active");
+    }
+    if (mode == "drop-hidden" && job.Completed() == 160) {
+        navigationCheck(!plugin.NeedsSelection(), "simulation advanced with panel hidden");
+        plugin.ShowPanel(true);
+    }
+    if (job.State() == JUDAS_DROP_CANCELLED)
+        finish(mode == "drop-cancel" && job.Completed() < 480, "drop cancelled");
+    if (job.State() == JUDAS_DROP_COMPLETE) {
+        screenshot(std::string(autotest) + ".result.png");
+        std::fprintf(stderr, "[drop] steps=%u height=%.9g peak=%.9g\n",
+                     job.Completed(), job.Height(), job.PeakSpeed());
+        finish((mode == "drop" || mode == "drop-hidden") && job.Completed() == 480 && std::abs(job.Height() - .25f) < .02f &&
+                   job.PeakSpeed() > 5 && job.PeakSpeed() < 6.5f, "supported drop result");
+    }
+}
+
+void EditorAutomation::RunMultiPluginCheck(const std::string &mode) {
+    using Action = EditorPluginHost::Action;
+    auto &set = app.m_shell.plugins;
+    auto &doc = app.m_document;
+    auto check = [&](bool ok, const char *label) {
+        navigationCheck(ok, label);
+        if (!ok)
+            app.m_quit = true;
+        return ok;
+    };
+    if (mode == "multi-invalid") {
+        fprintf(stderr, "[plugins] %s\n", set.error.c_str());
+        check(!set.error.empty() && set.order.empty(), "invalid configuration rejected");
+        app.m_quit = true;
+        return;
+    }
+    auto *review = set.Find("review"), *counter = set.Find("counter"), *drop = set.Find("drop");
+    auto *twin = set.Find("twin");
+    if (!review || !counter || !drop || (!twin && mode == "multi") || autotestFrame > 900) {
+        check(false, "multi plugin configuration or timeout");
+        return;
+    }
+    if (autotestFrame == 12) {
+        if (!check(!review->host.Enabled() && !drop->host.Enabled() && !counter->host.Enabled() &&
+                       !set.Act(*review, Action::Enable) && set.Act(*drop, Action::Enable) &&
+                       set.Act(*counter, Action::Enable) && set.Act(*review, Action::Enable) &&
+                       !set.Act(*counter, Action::Disable) && !set.Act(*counter, Action::Reload),
+                   "explicit activation and dependency locks"))
+            return;
+        doc.Select(doc.GetScene().Objects().front().id);
+        autotestBaseline = doc.SelectedObject()->name;
+        return;
+    }
+    if (mode == "multi-fault") {
+        if (autotestFrame == 18) {
+            check(!review->host.Enabled() && !counter->host.Enabled() && !counter->host.Error().empty() &&
+                      drop->host.Enabled(), "provider failure isolated");
+            app.m_quit = true;
+        }
+        return;
+    }
+    auto *a = ImGui::FindWindowByName("###judas.external.plugin.counter");
+    auto *b = ImGui::FindWindowByName("###judas.external.plugin.review");
+    auto *c = ImGui::FindWindowByName("###judas.external.plugin.drop");
+    if (autotestFrame == 14)
+        check(a && b && c && a != b && b != c && a != c, "distinct panels");
+    if (autotestFrame == 21) {
+        screenshot(std::string(autotest) + ".panels.png");
+        if (check(!a->Hidden && !b->Hidden && !c->Hidden, "three visible panels"))
+            ImGui::ActivateItemByID(c->GetID("Run drop"));
+    }
+    auto &job = drop->simulation;
+    if (job.Completed() == lastDropSteps)
+        return;
+    lastDropSteps = job.Completed();
+    if (lastDropSteps == 48)
+        ImGui::ActivateItemByID(a->GetID("Add one"));
+    if (lastDropSteps == 96)
+        ImGui::ActivateItemByID(b->GetID("Mark for review"));
+    if (lastDropSteps == 160) {
+        screenshot(std::string(autotest) + ".edit.png");
+        if (!check(doc.IsDirty() && doc.CanUndo() && doc.SelectedObject()->name == "Review - " + autotestBaseline &&
+                       set.Act(*review, Action::Reload) && set.Act(*review, Action::Disable) &&
+                       job.State() == JUDAS_DROP_RUNNING && counter->host.Enabled(), "edit and reload during job"))
+            return;
+        doc.Undo();
+        check(doc.SelectedObject()->name == autotestBaseline && !doc.CanUndo(), "undo after panel unload");
+    }
+    if (lastDropSteps == 192)
+        check(set.Act(*twin, Action::Enable), "enable second simulation");
+    if (lastDropSteps == 256) {
+        auto *other = ImGui::FindWindowByName("###judas.external.plugin.twin");
+        if (check(other && other != c && !other->Hidden, "independent equal titles"))
+            ImGui::ActivateItemByID(other->GetID("Run drop"));
+    }
+    if (lastDropSteps == 368) {
+        screenshot(std::string(autotest) + ".jobs.png");
+        check(twin->simulation.State() == JUDAS_DROP_RUNNING && twin->simulation.Completed() > 0 &&
+                  set.Act(*twin, Action::Disable) && twin->simulation.State() == JUDAS_DROP_IDLE &&
+                  job.State() == JUDAS_DROP_RUNNING, "independent job retirement");
+    }
+    if (job.State() == JUDAS_DROP_COMPLETE) {
+        screenshot(std::string(autotest) + ".result.png");
+        check(lastDropSteps == 480 && std::abs(job.Height() - .25f) < .02f && counter->host.Enabled() &&
+                  !review->host.Enabled() && doc.CanRedo(), "independent simulation completed");
+        set.Shutdown();
+        check(job.State() == JUDAS_DROP_IDLE && !drop->host.Enabled() && !counter->host.Enabled(), "set shutdown");
+        app.m_quit = true;
+    }
+}
+
+void EditorAutomation::RunProcessCheck(const std::string &mode) {
+    auto &set = app.m_shell.plugins;
+    auto finish = [&](bool ok) {
+        std::string scene;
+        SaveSceneToString(app.m_document.GetScene(), scene);
+        navigationCheck(ok && scene == autotestBaseline && !app.m_document.IsDirty(), "worker and unchanged scene");
+        if (!processFrames.empty()) {
+            std::sort(processFrames.begin(), processFrames.end());
+            fprintf(stderr, "[worker] frames=%zu p95_ms=%.3f max_ms=%.3f\n", processFrames.size(),
+                    processFrames[processFrames.size() * 95 / 100], processFrames.back());
+        }
+        app.m_quit = true;
+    };
+    auto *entry = set.Find("worker");
+    if (!entry || autotestFrame > 30000) {
+        finish(false);
+        return;
+    }
+    auto &job = entry->process;
+    if (autotestFrame == 12) {
+        if (!set.Act(*entry, EditorPluginHost::Action::Enable) || !entry->host.ProcessPanel())
+            finish(false);
+        return;
+    }
+    if (autotestFrame < 18)
+        return;
+    auto *panel = ImGui::FindWindowByName("###judas.external.plugin.worker");
+    if (!panel || !entry->host.Enabled()) {
+        finish(false);
+        return;
+    }
+    auto click = [&](const char *name) { ImGui::ActivateItemByID(panel->GetID(name)); };
+    if (autotestFrame == 18) {
+        click(mode == "worker-restore" ? "Restore job" : "Start job");
+        return;
+    }
+    double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (processFrameTime)
+        processFrames.push_back((now - processFrameTime) * 1000);
+    processFrameTime = now;
+    if (job.State() == JUDAS_JOB_FAILED) {
+        fprintf(stderr, "[worker] %s\n", job.Error().c_str());
+        finish(mode == "worker-fail");
+    } else if (job.State() == JUDAS_JOB_RUNNING && job.Completed() && !processPhase) {
+        processPhase = 1;
+        if (mode == "worker-unload") {
+            finish(set.Act(*entry, EditorPluginHost::Action::Disable) && job.State() == JUDAS_JOB_IDLE);
+        } else if (mode == "worker-close") {
+            std::string error;
+            const auto file = app.m_project.ProjectFile();
+            finish(app.OpenProject(file, error) && job.State() == JUDAS_JOB_IDLE);
+        } else if (mode == "worker-cancel")
+            click("Cancel job");
+        else if (mode == "worker")
+            click("Pause job");
+    } else if (job.State() == JUDAS_JOB_PAUSED && processPhase == 1) {
+        processPhase = 2;
+        screenshot(std::string(autotest) + ".paused.png");
+        click("Resume job");
+    } else if (job.State() == JUDAS_JOB_DONE) {
+        screenshot(std::string(autotest) + ".done.png");
+        finish((mode == "worker" && processPhase == 2) || mode == "worker-restore");
+    } else if (job.State() == JUDAS_JOB_CANCELLED)
+        finish(mode == "worker-cancel");
 }
