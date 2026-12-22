@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 REQUIRED_STEPS = (
-    'Verify exact Experimental checkout',
+    'Verify exact candidate checkout',
     'Verify exact Alpha V2 dual-backend SDK',
     'Complete Linux qualification',
     'Vulkan release runtime and synchronization',
@@ -24,7 +24,8 @@ REQUIRED_STEPS = (
 def qualifies(run, jobs, repository, revision):
     if (run.get('head_sha') != revision or run.get('status') != 'completed' or run.get('conclusion') != 'success'
             or (run.get('head_repository') or {}).get('full_name') != repository
-            or run.get('head_branch') != 'Experimental'):
+            or (run.get('head_branch') != 'Experimental' and
+                (run.get('head_branch'), run.get('event')) != ('release/2.4', 'workflow_dispatch'))):
         return False
     workflow = run.get('path')
     if workflow != '.github/workflows/linux-release-candidate.yml' or run.get('event') not in ('push', 'workflow_dispatch'):
@@ -34,6 +35,9 @@ def qualifies(run, jobs, repository, revision):
         return False
     successful = {step.get('name') for step in jobs[0].get('steps', [])
                   if step.get('status') == 'completed' and step.get('conclusion') == 'success'}
+    # Previous Experimental receipts used the original checkout step name.
+    if run.get('head_branch') == 'Experimental' and 'Verify exact Experimental checkout' in successful:
+        successful.add(REQUIRED_STEPS[0])
     return all(step in successful for step in REQUIRED_STEPS)
 
 
@@ -55,7 +59,7 @@ def main():
                 print(json.dumps({'passed': True, 'revision': revision,
                                   'proofRun': run['html_url'], 'humanAcceptance': False}))
                 return
-    raise ValueError('No completed native qualification for this exact Experimental commit. '
+    raise ValueError('No completed native qualification for this exact candidate commit. '
                      'Complete exact-candidate Linux release qualification. '
                      'A skipped job, tooling-only pass or different commit is not proof.')
 

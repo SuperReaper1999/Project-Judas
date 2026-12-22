@@ -624,6 +624,24 @@ void EditorAutomation::RunPlayCycle() {
         app.m_quit = true;
         return;
     }
+    // Exercise the live landscape preview through the ordinary Inspector request.
+    if (playFrame == 0 && fs::exists(prefix + ".landscape")) {
+        app.m_panels.showSceneView = true;
+        app.m_shell.views.RequestSceneFocus();
+        if (!playCycle && autotestFrame == 12) {
+            std::ifstream(prefix + ".landscape") >> app.m_panels.terrainEditAsset;
+            app.m_panels.showTerrain = true;
+            return;
+        }
+        if (!app.m_terrain || !app.m_terrain->Preview() || app.m_terrain->Busy())
+            return;
+        if (app.m_panels.showTerrain) {
+            app.m_panels.showTerrain = false;
+            return;
+        }
+        if (autotestFrame < 60 || host.Resources().HasPendingLoads()) return;
+        screenshot(prefix + ".edit.png");
+    }
     if (playFrame == 0) {
         if (fs::exists(prefix + ".quit"))
             app.m_quit = true;

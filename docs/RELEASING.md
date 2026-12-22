@@ -67,8 +67,15 @@ is required. All 15 common Linux tools have actual representative operations, no
 version probes. Positive/negative script and collision controls are included.
 
 The **Prepare Linux release candidate** workflow has read-only repository
-permissions. It builds the SDK and source archive for the exact Experimental
-tip. For Alpha V2, dispatch it with the exact SHA and `channel=Alpha`. It
+permissions. Preparation is manual so merging a repair forward does not create
+a second candidate from development. It builds the SDK and source archive for the exact dispatch
+SHA. For Alpha V2 use Experimental or, for a 2.4 repair after development has
+moved on, pin the temporary `release/2.4` branch at the reviewed base plus
+only release repairs. Dispatch as repository owner with that ref, its exact
+40-character SHA and `channel=Alpha`. The workflow checks out the immutable
+event SHA and rejects a different input. Later branch advances do not change
+the receipt. Merge repairs forward into Experimental. Promote only the
+human-accepted SHA by fast-forward. No other release ref is allowed. It
 requires `JUDAS_VULKAN=ON`, verifies the Alpha identity and compiled Vulkan
 flag, and runs the full registered suite in bounded batches. It keeps individual
 binary receipts and reruns the physical sled and cold-save producers in a

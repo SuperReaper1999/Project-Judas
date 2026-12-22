@@ -1,6 +1,7 @@
 #pragma once
 
 #include <vector>
+#include <string_view>
 
 #include <glm/glm.hpp>
 
@@ -59,7 +60,8 @@ void RenderWorldFrame(Renderer& renderer, int width, int height, const RuntimeWo
 // their authored transforms, with no physics and no runtime instance.
 // Meshes/terrains resolve through `resources`; unresolvable ones are skipped.
 void DrawAuthoredScene(Renderer& renderer, const Scene& scene, ResourceManager& resources);
-void DrawAuthoredScene(Renderer& renderer, const Scene& scene, ResourceManager& resources, bool basicWater);
+void DrawAuthoredScene(Renderer& renderer, const Scene& scene, ResourceManager& resources, bool basicWater,
+                       std::string_view previewMesh = {});
 // For composed editor views: submit all scenes with basicWater=false, then draw
 // their water surfaces after all opaque terrain/region geometry is complete.
 void DrawAuthoredWaterSurfaces(Renderer& renderer, const Scene& scene, ResourceManager& resources,bool basicWater=true);

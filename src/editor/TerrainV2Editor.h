@@ -15,7 +15,7 @@ class TerrainV2Editor {
     void Prepare(Renderer &, const EditorPanelState &);
     bool Stroke(const Scene &, SceneObjectId, glm::vec3, glm::vec3, bool, bool, bool, bool,
                 std::string &);
-    void Draw(Renderer &, Scene &, ResourceManager &);
+    void Draw(Renderer &, const Scene &, ResourceManager &);
     bool Guard(EditorPanelState &);
     void Shutdown(Renderer &, JobSystem *);
     bool Active() const { return activeProject || creation.Active(); }
