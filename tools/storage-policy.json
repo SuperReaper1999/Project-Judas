@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "directory_limits_bytes": {
-    ".cache": 10737418240,
-    "build": 18253611008
+    ".cache": 15032385536,
+    "build": 24696061952
   },
-  "total_limit_bytes": 22548578304,
+  "total_limit_bytes": 33285996544,
   "capture_limit_bytes": 268435456,
   "retention": "Reuse one build per active toolchain/configuration. Keep only the current experiment campaign. Stop on budget; review exact owned paths before cleanup. No automatic deletion. Source experiments belong on Git branches outside generated directories."
 }
