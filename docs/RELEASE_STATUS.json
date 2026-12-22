@@ -2,11 +2,11 @@
   "schema": 1,
   "publication": {
     "channel": "Alpha",
-    "version": "2.3.0-alpha.1",
-    "tag": "v2.3.0-alpha.1",
-    "source_revision": "4c67131848011d7f4d4fc2b3a9728c2ef0749d9f",
-    "published_at": "2026-12-17T18:07:48Z",
-    "preparation_run": 50103426504,
-    "publication_run": 50120911180
+    "version": "2.4.0-alpha.1",
+    "tag": "v2.4.0-alpha.1",
+    "source_revision": "57c07207fddf9611a4853049e019b1516ee23bea",
+    "published_at": "2026-12-22T22:28:45Z",
+    "preparation_run": 51169533846,
+    "publication_run": 51185588023
   }
 }
