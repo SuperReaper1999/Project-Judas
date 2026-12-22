@@ -3,6 +3,7 @@
 #include "imgui.h"
 #include <algorithm>
 #include <cstring>
+#include <cstdlib>
 #include <filesystem>
 #include <stdexcept>
 
@@ -122,6 +123,18 @@ void EditorPluginSet::Configure(const char *single, const char *list) {
                         (*std::find_if(entries.begin(), entries.end(), [&](const auto &e) { return !added(e.get()); }))->id);
             }
         }
+        // Operator configuration is read once, before any library is opened.
+        if (const char *config = std::getenv("JUDAS_EDITOR_WORKER"); config && *config && list && *list) {
+            if (std::strlen(config) > 8192)
+                throw std::invalid_argument("Worker configuration exceeds 8 KiB.");
+            const auto worker = Json::parse(config);
+            if (!worker.is_object() || worker.size() != 2 || !worker.contains("owner") || !worker.contains("argv"))
+                throw std::invalid_argument("Expected worker owner and argv.");
+            auto *owner = Find(worker.at("owner").get<std::string>());
+            if (!owner)
+                throw std::invalid_argument("Unknown worker owner.");
+            owner->process.Configure(worker.at("argv").get<std::vector<std::string>>());
+        }
         for (auto *entry : order)
             entry->host.beforeUnload = [this, entry] { Retire(*entry); };
     } catch (const std::exception &e) {
@@ -166,6 +179,7 @@ void EditorPluginSet::Retire(Entry &entry) {
             child.host.Disable();
     }
     entry.simulation.Reset();
+    entry.process.Reset();
 }
 
 void EditorPluginSet::DrawMenu() {
@@ -195,7 +209,9 @@ void EditorPluginSet::Draw(EditorContext &context) {
             ImGui::SetNextWindowPos({view.Pos.x + view.Size.x * (.06f + .30f * (i % 3)),
                                      view.Pos.y + view.Size.y * (.2f + .25f * (i / 3))}, ImGuiCond_FirstUseEver);
         }
-        if (e->host.SimulationPanel())
+        if (e->host.ProcessPanel())
+            e->process.Draw(e->host, context);
+        else if (e->host.SimulationPanel())
             e->simulation.Draw(e->host, context);
         else
             e->selection.Draw(e->host, context);
@@ -203,8 +219,10 @@ void EditorPluginSet::Draw(EditorContext &context) {
 }
 
 void EditorPluginSet::ResetJobs() {
-    for (auto *entry : order)
+    for (auto *entry : order) {
         entry->simulation.Reset();
+        entry->process.Reset();
+    }
 }
 
 void EditorPluginSet::Shutdown() {

@@ -28,6 +28,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -418,6 +419,10 @@ void EditorAutomation::AfterRender(EditorRequests &deferredRequests) {
 void EditorAutomation::RunPluginCheck(const std::string &mode) {
     if (autotestFrame < 12)
         return;
+    if (mode.rfind("worker", 0) == 0) {
+        RunProcessCheck(mode);
+        return;
+    }
     if (mode == "multi" || mode == "multi-invalid" || mode == "multi-fault") {
         RunMultiPluginCheck(mode);
         return;
@@ -724,4 +729,70 @@ void EditorAutomation::RunMultiPluginCheck(const std::string &mode) {
         check(job.State() == JUDAS_DROP_IDLE && !drop->host.Enabled() && !counter->host.Enabled(), "set shutdown");
         app.m_quit = true;
     }
+}
+
+void EditorAutomation::RunProcessCheck(const std::string &mode) {
+    auto &set = app.m_shell.plugins;
+    auto finish = [&](bool ok) {
+        std::string scene;
+        SaveSceneToString(app.m_document.GetScene(), scene);
+        navigationCheck(ok && scene == autotestBaseline && !app.m_document.IsDirty(), "worker and unchanged scene");
+        if (!processFrames.empty()) {
+            std::sort(processFrames.begin(), processFrames.end());
+            fprintf(stderr, "[worker] frames=%zu p95_ms=%.3f max_ms=%.3f\n", processFrames.size(),
+                    processFrames[processFrames.size() * 95 / 100], processFrames.back());
+        }
+        app.m_quit = true;
+    };
+    auto *entry = set.Find("worker");
+    if (!entry || autotestFrame > 30000) {
+        finish(false);
+        return;
+    }
+    auto &job = entry->process;
+    if (autotestFrame == 12) {
+        if (!set.Act(*entry, EditorPluginHost::Action::Enable) || !entry->host.ProcessPanel())
+            finish(false);
+        return;
+    }
+    if (autotestFrame < 18)
+        return;
+    auto *panel = ImGui::FindWindowByName("###judas.external.plugin.worker");
+    if (!panel || !entry->host.Enabled()) {
+        finish(false);
+        return;
+    }
+    auto click = [&](const char *name) { ImGui::ActivateItemByID(panel->GetID(name)); };
+    if (autotestFrame == 18) {
+        click(mode == "worker-restore" ? "Restore job" : "Start job");
+        return;
+    }
+    double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (processFrameTime)
+        processFrames.push_back((now - processFrameTime) * 1000);
+    processFrameTime = now;
+    if (job.State() == JUDAS_JOB_FAILED) {
+        fprintf(stderr, "[worker] %s\n", job.Error().c_str());
+        finish(mode == "worker-fail");
+    } else if (job.State() == JUDAS_JOB_RUNNING && job.Completed() && !processPhase) {
+        processPhase = 1;
+        if (mode == "worker-unload") {
+            finish(set.Act(*entry, EditorPluginHost::Action::Disable) && job.State() == JUDAS_JOB_IDLE);
+        } else if (mode == "worker-close") {
+            std::string error;
+            const auto file = app.m_project.ProjectFile();
+            finish(app.OpenProject(file, error) && job.State() == JUDAS_JOB_IDLE);
+        } else if (mode == "worker-cancel")
+            click("Cancel job");
+        else if (mode == "worker")
+            click("Pause job");
+    } else if (job.State() == JUDAS_JOB_PAUSED && processPhase == 1) {
+        processPhase = 2;
+        screenshot(std::string(autotest) + ".paused.png");
+        click("Resume job");
+    } else if (job.State() == JUDAS_JOB_DONE) {
+        screenshot(std::string(autotest) + ".done.png");
+        finish((mode == "worker" && processPhase == 2) || mode == "worker-restore");
+    } else if (job.State() == JUDAS_JOB_CANCELLED)
+        finish(mode == "worker-cancel");
 }

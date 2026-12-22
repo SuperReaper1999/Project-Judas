@@ -25,6 +25,7 @@ class EditorPluginHost {
         return visible && Enabled() && plugin->abi != JUDAS_EDITOR_PLUGIN_ABI;
     }
     void ShowPanel(bool show) { visible = Enabled() && show; }
+    bool ProcessPanel() const { return Enabled() && plugin->abi == JUDAS_EDITOR_PROCESS_ABI; }
     bool SimulationPanel() const { return Enabled() && plugin->abi == JUDAS_EDITOR_SIMULATION_ABI; }
     std::function<void()> beforeUnload;
     bool AudioPanel() const { return Enabled() && plugin->abi == JUDAS_EDITOR_AUDIO_ABI; }

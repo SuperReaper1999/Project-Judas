@@ -69,6 +69,25 @@ typedef struct JudasSimulationUI {
     const char *error;
     JudasDropRequest *request;
 } JudasSimulationUI;
+// ABI 5: one explicitly configured process per owner. The plugin cannot
+// select an executable or send arbitrary data. All pointers expire on return.
+#define JUDAS_EDITOR_PROCESS_ABI 5u
+enum JudasProcessState {
+    JUDAS_JOB_IDLE, JUDAS_JOB_RUNNING, JUDAS_JOB_PAUSING, JUDAS_JOB_PAUSED,
+    JUDAS_JOB_CANCELLING, JUDAS_JOB_CANCELLED, JUDAS_JOB_DONE, JUDAS_JOB_FAILED
+};
+enum JudasProcessAction {
+    JUDAS_JOB_NONE, JUDAS_JOB_START, JUDAS_JOB_RESTORE, JUDAS_JOB_PAUSE,
+    JUDAS_JOB_RESUME, JUDAS_JOB_CANCEL
+};
+typedef struct JudasProcessUI {
+    JudasPanelUI panel;
+    uint32_t available, state, completed, total;
+    double metric;
+    const char *error;
+    uint32_t *action;
+} JudasProcessUI;
+
 
 typedef struct JudasEditorPlugin {
     uint32_t abi;

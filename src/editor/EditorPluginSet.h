@@ -1,5 +1,6 @@
 #pragma once
 #include "EditorPluginHost.h"
+#include "EditorProcessJob.h"
 #include "EditorPluginSelection.h"
 #include "EditorSimulationJob.h"
 #include <memory>
@@ -13,6 +14,7 @@ class EditorPluginSet {
         unsigned version = 1;
         std::vector<Entry *> dependencies;
         EditorSimulationJob simulation;
+        EditorProcessJob process;
         EditorPluginSelection selection;
         EditorPluginHost host;
     };

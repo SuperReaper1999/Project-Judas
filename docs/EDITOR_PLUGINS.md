@@ -146,7 +146,7 @@ objects by name. Try this on a test scene. Undo and Redo work after unloading.
 Use the ordinary scene Save command to keep the change.
 
 Use `JUDAS_EDITOR_SELECTION_ABI` for the ABI 2 descriptor. The host accepts
-ABIs 1 through 4. Older hosts reject version 2. The ABI 1 callback signature stays
+ABIs 1 through 5. Older hosts reject version 2. The ABI 1 callback signature stays
 the same. For version 2 only, cast the UI argument to
 `const JudasSelectionUI *`. The first member is the original UI table.
 
@@ -266,3 +266,66 @@ exit during a run.
 ```sh
 python3 tools/workspace_storage.py run -- python3 tests/editor-plugin/drop.py "$build" "$drop_output"
 ```
+
+## ABI 5 — supervised local process (Linux Experimental)
+
+Use a kit whose public header declares `JUDAS_EDITOR_PROCESS_ABI`. Older
+editors reject this descriptor. The first four descriptors retain their own
+layouts. The panel casts its UI to `const JudasProcessUI *`. It reads
+availability, state, completed units, total units, a numeric metric and
+error text, and writes at most one action to the borrowed slot on a button
+press. All views expire when draw returns. No executable field is available.
+
+Configure one reviewed worker from your launch environment alongside the
+explicit plural plugin list. For example, given a panel with ID worker:
+
+```sh
+export JUDAS_EDITOR_WORKER='{"owner":"worker","argv":["/absolute/path/to/reviewed-tool","--offline"]}'
+```
+
+This is an operator trust decision. Inspect the executable, libraries,
+arguments, input and output paths. Use protected absolute locations and
+review replacements before launching. Never derive the setting from project
+files. The host invokes the executable directly without a shell, under /
+with only PATH=/usr/bin:/bin and LC_ALL=C.UTF-8. Use isolated interpreters
+and absolute script paths. Configuration is limited to 8 KiB, 16 strings
+of at most 2048 bytes, with an absolute executable and a configured owner.
+The owner must still be explicitly enabled. Only request jobs in Edit mode.
+A trusted plugin can request a job without further confirmation.
+
+### Local protocol v1
+
+Each generation gets a fresh private Linux AF_UNIX SOCK_SEQPACKET connection
+on stdin/stdout. Use one read or write per ASCII record, no newline, no
+buffered prints. Redirect subprocess streams separately. No inherited editor
+descriptors. A worker must stay in its private group and close or reap its
+children before success. This is fault containment for trusted tools, not
+a sandbox. Descendants that deliberately detach are unsupported.
+
+- First packet is `v1 start` or `v1 restore`. The latter requests a worker-owned
+  compatible checkpoint. Further commands are `v1 pause`, `v1 resume` and
+  `v1 cancel`. The worker decides safe boundaries and durability.
+- Send `v1 sequence completed total metric status`, e.g. `v1 1 3 20 0.25 progress`.
+  Start at sequence 1, increment exactly once per packet. Counts are
+  nondecreasing integers, total fixed in 1–10000000. Metric is finite
+  with absolute value ≤1e12. Use progress as heartbeat even when paused,
+  without advancing paused counts. Acknowledge pause with paused. End with
+  done at total or cancelled after cancel, then exit zero. A completed
+  job racing cancellation can report done. Errors are failed, storage or
+  checkpoint. Unexpected records or unclean exit fail the job.
+- At most 128 bytes per packet, 100000 replies, 16 reads per editor frame.
+  Send at least once every five seconds while active. A pause has five
+  seconds to acknowledge, cancellation two. Deadline 900 seconds including
+  pauses. Per-process limits are 1536 MiB address space, 900 CPU seconds,
+  64 MiB per file and no core dumps. Linux close_range support is required.
+  Workers must separately bound aggregate disk, memory and descendant count.
+- Hidden panels continue polling. Leaving Edit, project replacement, unload,
+  reload and shutdown discard the channel and terminate the group. Use
+  Cancel for a cooperative stop. The host uses nonblocking IPC, then kills
+  and reaps the leader at teardown. Deadlines are checked by the editor
+  loop, so a blocked editor or abrupt editor process death is outside this
+  guarantee. Workers should exit on EOF. No implicit retry.
+
+Run `tests/editor-plugin/worker.py` via guarded Python with the desktop
+build and a fresh evidence directory. This uses a fixture with a child
+process to check cancellation, invalid messages, hangs and lifecycle.

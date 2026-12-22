@@ -35,9 +35,10 @@ bool EditorPluginHost::Enable() {
         else if (!(plugin = query()) || (plugin->abi != JUDAS_EDITOR_PLUGIN_ABI &&
                                        plugin->abi != JUDAS_EDITOR_SELECTION_ABI &&
                                        plugin->abi != JUDAS_EDITOR_AUDIO_ABI &&
-                                       plugin->abi != JUDAS_EDITOR_SIMULATION_ABI) ||
+                                       plugin->abi != JUDAS_EDITOR_SIMULATION_ABI &&
+                                       plugin->abi != JUDAS_EDITOR_PROCESS_ABI) ||
                  plugin->size != sizeof(JudasEditorPlugin))
-            error = "Incompatible editor plugin. Expected ABI 1, 2, 3 or 4.";
+            error = "Incompatible editor plugin. Expected ABI 1, 2, 3, 4 or 5.";
         else if (!plugin->title || !*plugin->title || !plugin->create || !plugin->draw || !plugin->destroy)
             error = "Incomplete editor plugin descriptor.";
         else {
@@ -107,7 +108,7 @@ bool EditorPluginHost::DrawPanel(JudasPanelUI *extension) {
         [](const char *text) { ImGui::TextUnformatted(text); },
         [](const char *label) -> int { return ImGui::Button(label); }};
     bool ok = true;
-    if (SimulationPanel())
+    if (SimulationPanel() || ProcessPanel())
         ImGui::SetNextWindowSizeConstraints({ImGui::GetFontSize() * 19, ImGui::GetFrameHeight() * 7},
                                            {FLT_MAX, FLT_MAX});
     if (ImGui::Begin(window.c_str(), &visible)) {
