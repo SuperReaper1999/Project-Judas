@@ -1,8 +1,15 @@
 # Road and rail splines
 
-In a saved project scene open **Create → Road spline**. Click in Scene to
-extend the bend at New point Y. Drag a point horizontally or edit its XYZ
-values. Select the earlier point of a segment to insert a midpoint.
+In a saved project scene open **Create → Road spline**. New routes default to
+**Follow landscape**. Select an eligible landscape before starting, or
+the tool picks the only eligible tile. For several tiles, choose a target
+in **Landscape**. Clicks and drags use the first visible heightfield crossing
+along the cursor ray plus clearance. Off-tile clicks and volume edits are
+rejected. Publish pending sculpting first. With no eligible landscape,
+or with Follow landscape off, placement uses **New point Y**.
+Manual XYZ edits and inserted midpoints remain under your control.
+Loaded routes default to manual placement. Junctions and protected spans
+keep their own height rules. Select the earlier point of a segment to insert a midpoint.
 Use Remove point to delete it. The outline previews the bend. Choose asphalt
 and paint materials or use the supplied defaults.
 
@@ -15,7 +22,7 @@ Earlier revisions can still be referenced by other scenes.
 
 Use 2–256 points and a 2–32 m base width. Keep the root unparented with identity
 rotation and scale. Avoid overlapping bends and coplanar ground colliders.
-There is no junction generation or terrain grading. The player loads baked
+Junctions and grading are separate authoring operations. The player loads baked
 assets and does no spline sampling.
 
 Run the desktop integration check with a built editor and exporter using
@@ -53,6 +60,10 @@ the integration command above. Geometry checks also run separately with
 
 ## Fit a route to a landscape
 
+Following only sets point heights. Terrain can still cross a wide road
+or a long span between points. Add points or explicitly grade for a clear
+bed. Creating a road alone never cuts or fills a landscape.
+
 1. Publish any sculpting changes first. In **Create → Road spline**, draw
    a route or **Edit selected road**. Expand **Landscape** and choose the
    target tile. The tool uses the last published native surface.
@@ -76,7 +87,7 @@ editor can edit the copy. Surface weights and excavation operations are
 retained. Samples near volume edits and protected spans stay untouched.
 Check those boundaries manually, especially on coarse grids or tight banks.
 
-One upright planar tile per operation, up to 513 × 513 samples and 16 million
+One upright, unscaled planar root tile per operation, up to 513 × 513 samples and 16 million
 candidate visits. Translation and yaw are supported. Snap refuses off-tile
 points. Grading clips at tile edges and runs synchronously on Apply.
 Planet charts and automatic multi-tile stitching are outside this tool.

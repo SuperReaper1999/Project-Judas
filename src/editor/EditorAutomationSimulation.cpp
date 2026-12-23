@@ -532,6 +532,33 @@ void EditorAutomation::RunPlayCycle() {
         };
         if (grade) {
             previousTerrain = terrainAsset();
+            RoadSpline::Draft fresh;
+            const auto originalSelection = ctx.document.Selected();
+            ctx.document.Select(road.landscape);
+            auto target = road.points[2];
+            auto expected = road;
+            expected.selected = 2;
+            ok = RoadSpline::Snap(expected, ctx, true, error);
+            target = expected.points[2] - glm::vec3(0, fresh.clearance, 0);
+            const glm::vec3 eye = target + glm::vec3(3, 20, 2);
+            ok = ok && RoadSpline::PlacePoint(fresh, ctx, eye, glm::normalize(target-eye), false)
+                 && fresh.landscape == road.landscape && fresh.points.size() == 1
+                 && glm::distance(fresh.points[0], expected.points[2]) < .0001f;
+            ctx.document.Select(originalSelection);
+            const glm::vec3 down(0,-1,0);
+            ok = ok && !RoadSpline::PlacePoint(fresh, ctx, {200,30,200}, down, false)
+                 && fresh.points.size() == 1;
+            fresh.landscape = 0;
+            ok = ok && RoadSpline::PlacePoint(fresh, ctx, eye, down, true)
+                 && fresh.landscape == road.landscape && terrainAsset() == previousTerrain;
+            auto dragged = fresh;
+            ok = ok && RoadSpline::Snap(dragged, ctx, true, error)
+                 && glm::distance(dragged.points[0], fresh.points[0]) < .0001f;
+            fresh.followTerrain = false;
+            fresh.elevation = 7;
+            ok = ok && RoadSpline::PlacePoint(fresh, ctx, eye, down, false)
+                 && std::abs(fresh.points.back().y - 7) < .0001f;
+            std::fprintf(stderr, "[road] cursor placement %s\n", ok ? "PASS" : "FAIL");
             road.sections.resize(road.points.size());
             if (road.points.size() < 4) ok = false;
             else {
@@ -539,7 +566,7 @@ void EditorAutomation::RunPlayCycle() {
                 auto probe = road;
                 probe.selected = 2;
                 probe.points[2].y = 100;
-                ok = RoadSpline::Snap(probe, ctx, true, error) && probe.points[2].y < 10
+                ok = ok && RoadSpline::Snap(probe, ctx, true, error) && probe.points[2].y < 10
                      && probe.points[1] == road.points[1];
                 probe.selected = int(probe.points.size())-1;
                 std::string why;
@@ -547,6 +574,8 @@ void EditorAutomation::RunPlayCycle() {
             }
         }
         ok = ok && RoadSpline::Apply(road, ctx, error);
+        if (grade)
+            ok = ok && !road.followTerrain && terrainAsset() == previousTerrain;
         const auto original = road.mesh;
         if (ok && road.points.size() >= 3) {
             road.points[2].x += 1;
@@ -561,7 +590,7 @@ void EditorAutomation::RunPlayCycle() {
                 ctx.document.Redo();
                 ok = ok && RoadSpline::Load(restored, ctx) && restored.points == road.points
                      && terrainAsset() == revised;
-                if (grade) ok = ok && restored.sections[road.points.size()-2].bridge;
+                if (grade) ok = ok && !restored.followTerrain && restored.sections[road.points.size()-2].bridge;
             }
         }
         if (ok && !road.model.empty()) {

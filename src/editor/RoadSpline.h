@@ -2,6 +2,8 @@
 #include "RoadProfile.h"
 #include <glm/glm.hpp>
 #include <string>
+#include <memory>
+namespace TerrainV2 { struct Source; }
 #include <vector>
 
 class DebugLineList;
@@ -20,12 +22,17 @@ struct Draft : Profile {
     float elevation = 0;
     int selected = -1;
     bool dragging = false;
+    // Session only. Applied and reloaded roads never opt into placement implicitly.
+    bool followTerrain = true;
+    std::shared_ptr<const TerrainV2::Source> dragSurface;
     unsigned long long object = 0;
     std::string mesh, scene, message;
 };
 bool Load(Draft&, EditorContext&);
 bool Join(Draft&,EditorContext&,std::string&);
 bool ExportGraph(EditorContext&,std::string&);
+bool PlacePoint(Draft&, EditorContext&, glm::vec3 origin, glm::vec3 ray, bool moving,
+                TerrainV2Editor* terrain = nullptr);
 bool Snap(Draft&, EditorContext&, bool selectedOnly, std::string& error);
 bool Apply(Draft&, EditorContext&, std::string& error, bool grade=false);
 bool Tool(Draft&, EditorContext&, DebugLineList&, bool, glm::vec3 origin, glm::vec3 direction, TerrainV2Editor*);

@@ -18,6 +18,7 @@
 #include "Project.h"
 #include "SceneFingerprint.h"
 #include "imgui.h"
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -94,6 +95,7 @@ static bool ReadObject(Draft& d,EditorContext& c,const SceneObject* o) {
         if(edit.asphalt==Id("asphalt:"+mesh))edit.asphalt.clear();
         if(edit.paint==Id("paint:"+mesh))edit.paint.clear();
     }
+    edit.followTerrain=false;
     edit.object=o->id;
     edit.mesh=mesh;
     edit.scene=c.document.Path();
@@ -220,11 +222,27 @@ bool ExportGraph(EditorContext& c,std::string& message){
 }
 
 namespace {
+bool Eligible(const SceneObject& o){
+    return o.landscape && !o.landscape->planet && !o.parent && !o.prefabRoot && o.body && o.render &&
+           o.transform.scale==glm::vec3(1) &&
+           glm::distance(o.transform.rotation*glm::vec3(0,1,0),glm::vec3(0,1,0))<=.00001f;
+}
+void ChooseLandscape(Draft& d,EditorContext& c){
+    if(d.layout || d.object || d.landscape || !d.followTerrain)return;
+    const auto& scene=c.document.GetScene();
+    auto* selected=scene.Find(c.document.Selected());
+    if(selected && Eligible(*selected)){d.landscape=selected->id;return;}
+    SceneObjectId candidate=0;
+    for(const auto& o:scene.Objects())if(Eligible(o)){
+        if(candidate){d.message="Multiple landscapes. Choose a target in Landscape.";return;}
+        candidate=o.id;
+    }
+    d.landscape=candidate;
+}
 bool Landscape(const Draft& d,EditorContext& c,TerrainV2::Source& source,std::string& error){
     auto* o=c.document.GetScene().Find(d.landscape);
-    if(!o || !o->landscape || o->landscape->planet || o->parent || o->prefabRoot ||
-       !o->body || !o->render || glm::distance(o->transform.rotation*glm::vec3(0,1,0),glm::vec3(0,1,0))>.00001f){
-        error="Choose a level, root, non-planet landscape.";return false;
+    if(!o || !Eligible(*o)){
+        error="Choose an upright, unscaled, root, non-planet landscape.";return false;
     }
     auto* asset=c.assets.Find(o->landscape->asset);
     if(!asset || asset->missing || asset->type!=AssetType::Terrain){
@@ -258,6 +276,92 @@ bool CookGrade(const Draft& d,EditorContext& c,const Bend& bend,glm::vec3 origin
     error="Graded samples: "+std::to_string(stats.cut)+" cut, "+std::to_string(stats.fill)+" filled. Save the scene.";
     return true;
 }
+}
+
+// The terrain is piecewise linear between grid and diagonal crossings.
+// Test in ray order so a ridge cannot be skipped by a coarse marching step.
+static bool SurfaceHit(const TerrainV2::Source& s,glm::vec3 eye,glm::vec3 ray,glm::vec3& hit){
+    const float x=(s.samplesX-1)*s.spacing*.5f,z=(s.samplesZ-1)*s.spacing*.5f;
+    float near=0,far=std::numeric_limits<float>::max();
+    auto clip=[&](float p,float v,float lo,float hi){
+        if(std::abs(v)<1e-8f)return p>=lo && p<=hi;
+        float a=(lo-p)/v,b=(hi-p)/v;
+        near=std::max(near,std::min(a,b));far=std::min(far,std::max(a,b));
+        return near<=far;
+    };
+    if(!clip(eye.x,ray.x,-x,x)||!clip(eye.z,ray.z,-z,z)||!clip(eye.y,ray.y,s.bottom,s.top))
+        return false;
+    std::vector<float> cuts{near,far};
+    auto grid=[&](float p,float v,float extent,unsigned count){
+        if(std::abs(v)<1e-8f)return;
+        for(unsigned i=1;i+1<count;++i){
+            float t=(i*s.spacing-extent-p)/v;
+            if(t>near && t<far)cuts.push_back(t);
+        }
+    };
+    grid(eye.x,ray.x,x,s.samplesX);
+    grid(eye.z,ray.z,z,s.samplesZ);
+    grid(eye.x+eye.z,ray.x+ray.z,x+z,s.samplesX+s.samplesZ-1);
+    std::sort(cuts.begin(),cuts.end());
+    auto gap=[&](float t){auto p=eye+t*ray;return p.y-TerrainV2::Height(s,p.x,p.z);};
+    float before=gap(near);
+    for(size_t i=1;i<cuts.size();++i){
+        float after=gap(cuts[i]);
+        if(before>=0 && after<=0 && before>after){
+            hit=eye+glm::mix(cuts[i-1],cuts[i],before/(before-after))*ray;
+            return true;
+        }
+        before=after;
+    }
+    return false;
+}
+
+bool PlacePoint(Draft& d,EditorContext& c,glm::vec3 origin,glm::vec3 ray,bool moving,TerrainV2Editor* terrain){
+    if(moving && (d.selected<0 || size_t(d.selected)>=d.points.size()))return false;
+    if(!moving && d.points.size()>=(d.layout?2u:256u))return false;
+    ChooseLandscape(d,c);
+    const size_t i=moving?size_t(d.selected):d.points.size();
+    const bool bridge=(i<d.sections.size() && d.sections[i].bridge) ||
+        (i && i<=d.sections.size() && d.sections[i-1].bridge) ||
+        (!i && d.loop && !d.sections.empty() && d.sections.back().bridge);
+    glm::vec3 point;
+    if(d.followTerrain && !d.layout && !bridge && d.landscape){
+        if(terrain && !terrain->Guard(c.panels)){
+            d.message="Publish or discard landscape edits before snapping.";return false;
+        }
+        if(!moving || !d.dragSurface){
+            auto source=std::make_shared<TerrainV2::Source>();
+            if(!Landscape(d,c,*source,d.message))return false;
+            d.dragSurface=source;
+        }
+        const auto* tile=c.document.GetScene().Find(d.landscape);
+        if(!tile || !Eligible(*tile))return false;
+        const auto& t=tile->transform;
+        auto inverse=glm::inverse(t.rotation);
+        glm::vec3 local;
+        const auto& surface=*d.dragSurface;
+        if(!SurfaceHit(surface,inverse*(origin-t.position),inverse*ray,local)){
+            d.message="Outside the target. Turn off Follow landscape for manual height.";return false;
+        }
+        for(const auto& edit:surface.edits)
+            if(glm::distance(glm::vec2(local.x,local.z),glm::vec2(edit.point.x,edit.point.z))<=edit.radius+1.5f*surface.spacing){
+                d.message="Volume edit under point. Use manual placement.";return false;
+            }
+        point=t.position+t.rotation*local;
+        point.y+=d.clearance;
+    }else{
+        if(d.followTerrain && !d.layout && !bridge){
+            for(const auto& o:c.document.GetScene().Objects())if(Eligible(o))return false;
+        }
+        if(std::abs(ray.y)<.0001f)return false;
+        float distance=((moving?d.points[i].y:d.elevation)-origin.y)/ray.y;
+        if(distance<=0)return false;
+        point=origin+distance*ray;
+    }
+    if(moving)d.points[i]=point;
+    else{d.selected=int(i);d.points.push_back(point);d.sections.emplace_back();d.dragSurface.reset();}
+    d.message.clear();
+    return true;
 }
 
 bool Snap(Draft& d,EditorContext& c,bool selectedOnly,std::string& error){
@@ -402,6 +506,7 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade) {
     doc.CommitEdit();
     if(!doc.ValidationError().empty()){error=doc.ValidationError();return false;}
     doc.Select(id);
+    draft.followTerrain=false;
     draft.object=id;draft.mesh=mesh;draft.scene=doc.Path();
     return true;
 }
@@ -415,7 +520,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
     bool visible=ImGui::Begin("Road spline",&open,ImGuiWindowFlags_AlwaysAutoResize);
     if(visible){
         d.sections.resize(d.points.size());
-        if(ImGui::Button("New road")){d=Draft{};d.scene=c.document.Path();}
+        if(ImGui::Button("New road")){d=Draft{};d.scene=c.document.Path();ChooseLandscape(d,c);}
         ImGui::SameLine();
         if(ImGui::Button("Edit selected road")&&!Load(d,c))
             d.message="Select an unscaled, unrotated road root.";
@@ -478,6 +583,15 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         }
 
         ImGui::SetNextItemWidth(145);
+        if(!d.layout){
+            ImGui::Checkbox("Follow landscape",&d.followTerrain);
+            if(d.followTerrain){
+                if(ImGui::IsWindowAppearing() || ImGui::IsItemActivated())ChooseLandscape(d,c);
+                const auto* tile=c.document.GetScene().Find(d.landscape);
+                if(tile)ImGui::TextWrapped("New points and drags snap to %s. Grading is separate.",tile->name.c_str());
+                else ImGui::TextWrapped("Select a tile or click to use the only eligible tile. Without terrain, points use manual Y.");
+            }
+        }
         ImGui::DragFloat("New point Y (m)",&d.elevation,.02f);
         auto choose=[&](const char* label,std::string& id,AssetType type=AssetType::Material) {
             auto* record=c.assets.Find(id);
@@ -577,19 +691,12 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
                 nearest=t;hit=int(i);
             }
         }
-        if(hit>=0){d.selected=hit;d.dragging=true;}
-        else if(std::abs(ray.y)>.0001f && d.points.size()<(d.layout?2u:256u)){
-            float t=(d.elevation-origin.y)/ray.y;
-            if(t>0){d.selected=int(d.points.size());d.points.push_back(origin+t*ray);d.sections.emplace_back();}
-        }
-        d.message.clear();
+        if(hit>=0){d.selected=hit;d.dragging=true;d.dragSurface.reset();d.message.clear();}
+        else PlacePoint(d,c,origin,ray,false,terrain);
     }
-    if(!ImGui::IsMouseDown(0))d.dragging=false;
-    if(d.dragging && d.selected>=0 && canPick && std::abs(ray.y)>.0001f){
-        auto& p=d.points[d.selected];
-        float t=(p.y-origin.y)/ray.y;
-        if(t>0 && ImGui::IsMouseDragging(0))p=origin+t*ray;
-    }
+    if(!ImGui::IsMouseDown(0)){d.dragging=false;d.dragSurface.reset();}
+    if(d.dragging && canPick && ImGui::IsMouseDragging(0))
+        PlacePoint(d,c,origin,ray,true,terrain);
     for(size_t i=0;i<d.points.size();++i)
         lines.Sphere(d.points[i],std::max(.12f,.009f*glm::distance(origin,d.points[i])),
                      int(i)==d.selected?glm::vec3(1,.6f,0):glm::vec3(.2f,1,.9f),12);

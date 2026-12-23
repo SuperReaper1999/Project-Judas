@@ -102,6 +102,7 @@ def main(build, run):
     assert "[road] author PASS" in author
     shutil.copyfile(run / "create.0.saved.judas", scene)
     if (run / "create.0.grade").exists():
+        assert "[road] cursor placement PASS" in author, author
         assert "cut," in author and "filled" in author, author
         sources = project.parent / "Authoring"
         old = json.loads((sources / "offroad.judasterrain2").read_text())
