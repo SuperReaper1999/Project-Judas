@@ -1,3 +1,4 @@
+#include "InspectorFieldLabel.h"
 #include "TerrainV2Inspector.h"
 #include "EditorDesign.h"
 #include "EditorPanels.h"
@@ -13,9 +14,10 @@ namespace {
 void Draw(EditorDocument &document, SceneObject &object, EditorPanelState &state) {
     const auto &id = object.landscape->asset;
     const auto *asset = state.assets ? state.assets->Find(id) : nullptr;
+    if (state.mode == EditorMode::Edit && state.landscapeControls && asset)
+        state.landscapeControls(object);
     ImGui::TextWrapped("%s", asset ? asset->relativePath.c_str() : "Missing terrain source");
-    ImGui::TextWrapped("This source owns the landscape, painted surfaces, caves and generated "
-                       "collision. Edit the source here or in Terrain tools.");
+
     if (object.landscape->planet) {
         const auto *planet = document.GetScene().Find(object.landscape->planet);
         ImGui::TextWrapped("Planet: %s — fixed geographic placement",
@@ -23,8 +25,6 @@ void Draw(EditorDocument &document, SceneObject &object, EditorPanelState &state
         ImGui::TextWrapped("Use the brushes to change this patch. Moving or scaling its object "
                            "would detach it from the planet and is rejected at Play.");
     }
-    if (state.mode == EditorMode::Edit && state.landscapeControls && asset)
-        state.landscapeControls(object);
     if (ImGui::Button("Open Terrain tools")) {
         state.terrainEditAsset = id;
         state.showTerrain = true;
@@ -92,7 +92,7 @@ void DrawTerrainV2Navigation(EditorDocument &document, SceneObject &object,
     if (state.project) {
         const auto &profiles = state.project->Settings().navigation.profiles;
         const auto selected = profiles.find(candidate.profile);
-        if (ImGui::BeginCombo("Agent profile", selected == profiles.end()
+        if (InspectorFieldLabel field("Agent profile"); ImGui::BeginCombo(field, selected == profiles.end()
                                                    ? "Missing profile"
                                                    : selected->second.name.c_str())) {
             for (const auto &[id, profile] : profiles)
@@ -104,16 +104,16 @@ void DrawTerrainV2Navigation(EditorDocument &document, SceneObject &object,
         }
     }
     auto coverage = candidate.halfExtents * 2.f;
-    if (ImGui::DragFloat3("Coverage size (metres)", &coverage.x, .1f, .2f, 8192)) {
+    if (ImGui::DragFloat3(InspectorFieldLabel("Coverage size (metres)"), &coverage.x, .1f, .2f, 8192)) {
         candidate.halfExtents = coverage * .5f;
         changed = true;
     }
-    changed |= ImGui::DragFloat("Cell size (metres)", &candidate.cellSize, .01f, .02f, 2);
-    changed |= ImGui::DragFloat("Height resolution (metres)", &candidate.cellHeight, .01f, .01f, 1);
+    changed |= ImGui::DragFloat(InspectorFieldLabel("Cell size (metres)"), &candidate.cellSize, .01f, .02f, 2);
+    changed |= ImGui::DragFloat(InspectorFieldLabel("Height resolution (metres)"), &candidate.cellHeight, .01f, .01f, 1);
     if (ImGui::TreeNode("Advanced navigation")) {
-        changed |= ImGui::SliderInt("Tile size (cells)", &candidate.tileSize, 16, 128);
-        changed |= ImGui::SliderInt("Minimum region (cells)", &candidate.minRegion, 0, 100);
-        changed |= ImGui::DragFloat("Simplification", &candidate.simplification, .1f, .1f, 10);
+        changed |= ImGui::SliderInt(InspectorFieldLabel("Tile size (cells)"), &candidate.tileSize, 16, 128);
+        changed |= ImGui::SliderInt(InspectorFieldLabel("Minimum region (cells)"), &candidate.minRegion, 0, 100);
+        changed |= ImGui::DragFloat(InspectorFieldLabel("Simplification"), &candidate.simplification, .1f, .1f, 10);
         ImGui::TreePop();
     }
     if (changed) {

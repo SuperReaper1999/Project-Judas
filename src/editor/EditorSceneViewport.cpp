@@ -410,6 +410,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                                    gesture.Active() == EditorCameraGesture::None && !navigation.middleDown &&
                                    !navigation.rightDown;
     bool brushOwns = false;
+    bool terrainTarget = false;
     if (terrain && terrain->Loaded()) {
         terrain->Prepare(renderer, context.panels);
         picker.SetDraftMesh(terrain->MeshId(), terrain->Preview());
@@ -418,12 +419,19 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         if (FlattenHierarchy(context.document.GetScene(), flat, error)) {
             glm::vec3 ro, rd;
             ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), ro, rd);
-            const bool canSculpt = viewportOwnsMouse && !context.panels.showRoadSpline && !context.panels.showLakeBrush;
+            const bool canSculpt = viewportOwnsMouse && context.document.Selection().size() == 1 &&
+                                   !context.panels.showRoadSpline && !context.panels.showLakeBrush;
+            const auto *selected = context.document.SelectedObject();
+            terrainTarget = terrain->Editing() && context.document.Selection().size() == 1 &&
+                            selected && selected->landscape && selected->render &&
+                            selected->render->meshAsset == terrain->MeshId();
             brushOwns = terrain->Stroke(flat, context.document.Selected(), ro, rd,
                                         canSculpt && ImGui::IsMouseClicked(ImGuiMouseButton_Left),
                                         canSculpt && io.MouseDown[ImGuiMouseButton_Left],
                                         ImGui::IsKeyPressed(ImGuiKey_Escape),
-                                        focused && !terrain->Busy(), context.panels.status);
+                                        // Rebuilding a chunk is not focus loss. Stroke gates new dabs
+                                        // while busy and keeps one undo snapshot until release.
+                                        !io.AppFocusLost && (focused || canSculpt), context.panels.status);
         }
     }
 
@@ -448,7 +456,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     if (roadActive || lakeActive) {
         brushOwns = true;
         hoverAxis = GizmoAxis::None;
-    } else if (tilemapEditor && tilemapEditor->painting) {
+    } else if (terrainTarget || (tilemapEditor && tilemapEditor->painting)) {
         gizmoLines.Clear();
         hoverAxis = GizmoAxis::None;
     } else

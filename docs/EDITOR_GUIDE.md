@@ -77,7 +77,11 @@ Pasting replaces that component. Use **Paste to selection** to apply a copied
 component across multiple objects. Authored changes require a scene save.
 Live values and their temporary locks remain separate during Play.
 
-- Landscape keeps Sculpt, Paint and Materials with its terrain controls. Open
+- Select a landscape, choose **Sculpt** or **Paint** in the Inspector and drag
+  directly in Scene. **Materials** turns the brush off. Escape during a stroke
+  cancels it. Escape in Scene between strokes returns to object selection.
+  Expand **Landscape transform** for placement. Use **Save and update** for
+  terrain edits and save the scene separately. Open
   Road spline or Water Brush from the Inspector and explicitly load the selected
   route or brush body in that tool. Opening a tool does not discard a draft or
   grade terrain. Use **Apply road and grade terrain** only for intentional

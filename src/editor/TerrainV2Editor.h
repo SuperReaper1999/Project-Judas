@@ -67,6 +67,8 @@ class TerrainV2Editor {
     bool activeProject = false, loaded = false, editing = false, dirty = false, gesture = false,
          appearanceDirty = true;
     int mode = 0;
+    int inspectorFrame = -1;
+    bool wasDirty = false, neededUpdate = false;
     uint64_t revision = 0;
     bool productsDirty = false, resetPending = false;
     bool DrawWindow(EditorDocument &, EditorPanelState &, EditorRequests &);

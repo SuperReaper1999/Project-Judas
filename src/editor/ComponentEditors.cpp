@@ -1,3 +1,4 @@
+#include "InspectorFieldLabel.h"
 #include "../PowertrainAuthoring.h"
 #include "SkeletonAuthoring.h"
 #include <set>
@@ -84,23 +85,23 @@ bool DrawTypedAssetRows(EditorPanelState &state, AssetType type, const std::stri
 
 bool DrawMaterialOverrideControls(MaterialOverride& candidate,const MaterialDefinition& base,EditorPanelState& state) {
     auto resolved=ApplyMaterialOverride(base,candidate);bool changed=false;
-    auto colour=resolved.baseColor;if(ImGui::ColorEdit4("Base colour / opacity (linear)",&colour.x)){candidate.baseColor=colour;changed=true;}
-    int alpha=int(resolved.alpha);if(ImGui::Combo("Alpha mode",&alpha,"Opaque\0Cutout\0Alpha blend\0")){candidate.alpha=MaterialAlpha(alpha);changed=true;}
-    float cutoff=resolved.alphaCutoff;if(ImGui::SliderFloat("Cutout threshold",&cutoff,0,1)){candidate.alphaCutoff=cutoff;changed=true;}
-    float rough=resolved.roughness;if(ImGui::SliderFloat("Roughness",&rough,0,1)){candidate.roughness=rough;changed=true;}
-    float metal=resolved.metallic;if(ImGui::SliderFloat("Metallic",&metal,0,1)){candidate.metallic=metal;changed=true;}
-    auto emission=resolved.emissive;if(ImGui::ColorEdit3("Emission (linear)",&emission.x,ImGuiColorEditFlags_HDR)){candidate.emissive=emission;changed=true;}
-    float intensity=resolved.emissiveIntensity;if(ImGui::DragFloat("Emission intensity",&intensity,.05f,0,100000)){candidate.emissiveIntensity=intensity;changed=true;}
-    float normal=resolved.normalStrength;if(ImGui::SliderFloat("Normal strength",&normal,0,8)){candidate.normalStrength=normal;changed=true;}
-    float occlusion=resolved.occlusionStrength;if(ImGui::SliderFloat("Occlusion strength",&occlusion,0,1)){candidate.occlusionStrength=occlusion;changed=true;}
+    auto colour=resolved.baseColor;if(ImGui::ColorEdit4(InspectorFieldLabel("Base colour / opacity (linear)"),&colour.x)){candidate.baseColor=colour;changed=true;}
+    int alpha=int(resolved.alpha);if(ImGui::Combo(InspectorFieldLabel("Alpha mode"),&alpha,"Opaque\0Cutout\0Alpha blend\0")){candidate.alpha=MaterialAlpha(alpha);changed=true;}
+    float cutoff=resolved.alphaCutoff;if(ImGui::SliderFloat(InspectorFieldLabel("Cutout threshold"),&cutoff,0,1)){candidate.alphaCutoff=cutoff;changed=true;}
+    float rough=resolved.roughness;if(ImGui::SliderFloat(InspectorFieldLabel("Roughness"),&rough,0,1)){candidate.roughness=rough;changed=true;}
+    float metal=resolved.metallic;if(ImGui::SliderFloat(InspectorFieldLabel("Metallic"),&metal,0,1)){candidate.metallic=metal;changed=true;}
+    auto emission=resolved.emissive;if(ImGui::ColorEdit3(InspectorFieldLabel("Emission (linear)"),&emission.x,ImGuiColorEditFlags_HDR)){candidate.emissive=emission;changed=true;}
+    float intensity=resolved.emissiveIntensity;if(ImGui::DragFloat(InspectorFieldLabel("Emission intensity"),&intensity,.05f,0,100000)){candidate.emissiveIntensity=intensity;changed=true;}
+    float normal=resolved.normalStrength;if(ImGui::SliderFloat(InspectorFieldLabel("Normal strength"),&normal,0,8)){candidate.normalStrength=normal;changed=true;}
+    float occlusion=resolved.occlusionStrength;if(ImGui::SliderFloat(InspectorFieldLabel("Occlusion strength"),&occlusion,0,1)){candidate.occlusionStrength=occlusion;changed=true;}
     bool sided=resolved.doubleSided;if(ImGui::Checkbox("Double sided",&sided)){candidate.doubleSided=sided;changed=true;}
-    auto uvScale=resolved.uvScale;if(ImGui::DragFloat2("UV scale",&uvScale.x,.05f)){candidate.uvScale=uvScale;changed=true;}
-    auto uvOffset=resolved.uvOffset;if(ImGui::DragFloat2("UV offset",&uvOffset.x,.01f)){candidate.uvOffset=uvOffset;changed=true;}
+    auto uvScale=resolved.uvScale;if(ImGui::DragFloat2(InspectorFieldLabel("UV scale"),&uvScale.x,.05f)){candidate.uvScale=uvScale;changed=true;}
+    auto uvOffset=resolved.uvOffset;if(ImGui::DragFloat2(InspectorFieldLabel("UV offset"),&uvOffset.x,.01f)){candidate.uvOffset=uvOffset;changed=true;}
     const char* labels[]={"Base colour texture","Metallic / roughness texture","Normal texture","Occlusion texture","Emission texture"};
     for(size_t i=0;i<5;++i) {
         ImGui::PushID(int(i));auto& override=candidate.textures[i];const auto* asset=override&&state.assets?state.assets->Find(*override):nullptr;
         std::string label=!override?"Inherit source":override->empty()?"Remove texture":asset?asset->relativePath:*override;
-        if(ImGui::BeginCombo(labels[i],label.c_str())) {
+        if (InspectorFieldLabel field(labels[i]); ImGui::BeginCombo(field,label.c_str())) {
             if(ImGui::Selectable("Inherit source",!override)){override.reset();changed=true;}
             if(ImGui::Selectable("Remove texture",override&&override->empty())){override=std::string{};changed=true;}
             std::string picked;
@@ -199,7 +200,7 @@ void DrawUIComponent(EditorDocument& doc,SceneObject& o,EditorPanelState& state)
 void DrawWheel(EditorDocument& doc,SceneObject& object,EditorPanelState& state){
     auto& v=*object.wheel;Checkbox(doc,"Wheel enabled",v.enabled);
     const auto* chassis=doc.GetScene().Find(v.chassis);
-    if(ImGui::BeginCombo("Chassis",chassis?chassis->name.c_str():"Select dynamic body")){
+    if (InspectorFieldLabel field("Chassis"); ImGui::BeginCombo(field,chassis?chassis->name.c_str():"Select dynamic body")){
         for(const auto& candidate:doc.GetScene().Objects())if(((candidate.body&&candidate.body->motion==SceneBodyMotion::Dynamic)||candidate.deformable)&&candidate.id!=object.id&&ImGui::Selectable((candidate.name+" ##"+std::to_string(candidate.id)).c_str(),candidate.id==v.chassis)){
             doc.BeginEdit();v.chassis=candidate.id;doc.CommitEdit();}
         ImGui::EndCombo();
@@ -207,7 +208,7 @@ void DrawWheel(EditorDocument& doc,SceneObject& object,EditorPanelState& state){
     TextField(doc,"Rigid partition part key (optional)",v.part);
     DragVec3(doc,"Mount (chassis/part local)",v.mount);
     auto degrees=glm::degrees(glm::eulerAngles(glm::normalize(v.orientation)));
-    if(ImGui::DragFloat3("Frame rotation degrees",&degrees.x,.5f))v.orientation=glm::normalize(glm::quat(glm::radians(degrees)));
+    if(ImGui::DragFloat3(InspectorFieldLabel("Frame rotation degrees"),&degrees.x,.5f))v.orientation=glm::normalize(glm::quat(glm::radians(degrees)));
     TrackEdit(doc);
     DragScalar(doc,"Wheel radius m",v.radius,.01f);
     DragScalar(doc,"Tread width m",v.width,.01f);
@@ -242,8 +243,8 @@ void DrawWheel(EditorDocument& doc,SceneObject& object,EditorPanelState& state){
 void PowertrainNumber(EditorDocument& doc,const char* label,double& value){double next=value;if(ImGui::InputDouble(label,&next,0,0,"%.8g")&&std::isfinite(next)){doc.BeginEdit();value=next;doc.CommitEdit();}}
 void DrawPowertrain(EditorDocument& doc,SceneObject& object,EditorPanelState& state){
     auto& train=*object.powertrain;Checkbox(doc,"Mechanical assembly enabled",train.enabled);
-    auto entity=[&](const char* label,uint64_t& id,bool wheel,bool allowNone){const auto* target=doc.GetScene().Find(id);if(ImGui::BeginCombo(label,target?target->name.c_str():"None / missing")){if(allowNone&&ImGui::Selectable("World / no bearing",id==0)){doc.BeginEdit();id=0;doc.CommitEdit();}for(const auto& candidate:doc.GetScene().Objects())if((wheel?bool(candidate.wheel):bool(candidate.body))&&ImGui::Selectable((candidate.name+" ##"+std::to_string(candidate.id)).c_str(),candidate.id==id)){doc.BeginEdit();id=candidate.id;doc.CommitEdit();}ImGui::EndCombo();}};
-    auto shaft=[&](const char* label,unsigned& index){const char* preview=index<train.shafts.size()?train.shafts[index].name.c_str():"Missing shaft";if(ImGui::BeginCombo(label,preview)){for(unsigned i=0;i<train.shafts.size();++i)if(ImGui::Selectable((train.shafts[i].name+" ##"+std::to_string(i)).c_str(),i==index)){doc.BeginEdit();index=i;doc.CommitEdit();}ImGui::EndCombo();}};
+    auto entity=[&](const char* label,uint64_t& id,bool wheel,bool allowNone){const auto* target=doc.GetScene().Find(id);if (InspectorFieldLabel field(label); ImGui::BeginCombo(field,target?target->name.c_str():"None / missing")){if(allowNone&&ImGui::Selectable("World / no bearing",id==0)){doc.BeginEdit();id=0;doc.CommitEdit();}for(const auto& candidate:doc.GetScene().Objects())if((wheel?bool(candidate.wheel):bool(candidate.body))&&ImGui::Selectable((candidate.name+" ##"+std::to_string(candidate.id)).c_str(),candidate.id==id)){doc.BeginEdit();id=candidate.id;doc.CommitEdit();}ImGui::EndCombo();}};
+    auto shaft=[&](const char* label,unsigned& index){const char* preview=index<train.shafts.size()?train.shafts[index].name.c_str():"Missing shaft";if (InspectorFieldLabel field(label); ImGui::BeginCombo(field,preview)){for(unsigned i=0;i<train.shafts.size();++i)if(ImGui::Selectable((train.shafts[i].name+" ##"+std::to_string(i)).c_str(),i==index)){doc.BeginEdit();index=i;doc.CommitEdit();}ImGui::EndCombo();}};
     const char* shaftKinds[]={"Internal rotor","Wheel terminal","Body rotor"};
     for(size_t i=0;i<train.shafts.size();++i){ImGui::PushID(int(i));auto& v=train.shafts[i];if(ImGui::TreeNode("shaft", "%zu: %s",i,v.name.c_str())){
         TextField(doc,"Shaft name",v.name);int representation=int(v.kind);if(EnumCombo("Shaft representation",representation,shaftKinds,3)){doc.BeginEdit();v.kind=PowertrainShaftKind(representation);if(v.kind==PowertrainShaftKind::Internal)v.target=0;if(v.kind==PowertrainShaftKind::Wheel)v.bearing=0;doc.CommitEdit();}
@@ -263,7 +264,7 @@ void DrawPowertrain(EditorDocument& doc,SceneObject& object,EditorPanelState& st
     for(size_t i=0;i<train.links.size();++i){ImGui::PushID(200+int(i));auto& v=train.links[i];if(ImGui::TreeNode("link","Coupling: %s",v.name.c_str())){TextField(doc,"Coupling name",v.name);Combo(doc,"Coupling mechanism",v.kind,linkKinds,3);shaft("Input shaft",v.input);shaft("Output shaft",v.output);if(v.kind==PowertrainLinkKind::Differential)shaft("Second output shaft",v.outputB);PowertrainNumber(doc,"Output / input speed ratio",v.ratio);if(v.kind==PowertrainLinkKind::Clutch)PowertrainNumber(doc,"Clutch output torque capacity N m",v.maxTorque);if(ImGui::TreeNode("Physical connection prerequisite (optional)")){
             auto& connection=v.connection;
             const auto* owner=doc.GetScene().Find(connection.owner);
-            if(ImGui::BeginCombo("Material owner",owner?owner->name.c_str():"None (M82 independent link)")){
+            if (InspectorFieldLabel field("Material owner"); ImGui::BeginCombo(field,owner?owner->name.c_str():"None (M82 independent link)")){
                 if(ImGui::Selectable("None",connection.owner==0)){doc.BeginEdit();connection={};doc.CommitEdit();}
                 for(const auto& candidate:doc.GetScene().Objects())if(candidate.deformable&&ImGui::Selectable((candidate.name+" ##material"+std::to_string(candidate.id)).c_str(),candidate.id==connection.owner)){
                     doc.BeginEdit();connection={};connection.owner=candidate.id;doc.CommitEdit();
@@ -274,7 +275,7 @@ void DrawPowertrain(EditorDocument& doc,SceneObject& object,EditorPanelState& st
                 owner=doc.GetScene().Find(connection.owner);
                 Checkbox(doc,"Use material groups (no attachment constraint)",connection.groups);
                 auto group=[&](const char* label,std::string& key,bool optional){
-                    if(ImGui::BeginCombo(label,key.empty()?(optional?"None (attachment only)":"Select attachment"):key.c_str())){
+                    if (InspectorFieldLabel field(label); ImGui::BeginCombo(field,key.empty()?(optional?"None (attachment only)":"Select attachment"):key.c_str())){
                         if(optional&&ImGui::Selectable("None",key.empty())){doc.BeginEdit();key.clear();doc.CommitEdit();}
                         if(connection.groups)TextField(doc,label,key);
                         if(!connection.groups&&owner&&owner->deformable)for(const auto& attachment:owner->deformable->attachments)if(ImGui::Selectable(attachment.group.c_str(),attachment.group==key)){doc.BeginEdit();key=attachment.group;doc.CommitEdit();}
@@ -493,7 +494,7 @@ void DrawAudioEmitter(EditorDocument& doc,SceneObject& o,EditorPanelState& state
     AssetField(doc,"Audio clip",a.asset,AssetType::Audio,true,state);
     Checkbox(doc,"Enabled",a.enabled);Checkbox(doc,"Play on start",a.playOnStart);
     const char* const policies[]={"Buffered (short effects)","Streamed (bounded PCM)"};Combo(doc,"Loading policy",a.loading,policies,2);
-    if(a.loading==AudioLoading::Streamed){int frames=int(a.streamPageFrames);bool changed=ImGui::InputInt("Stream page frames (4 pages)",&frames);if(ImGui::IsItemActivated())doc.BeginEdit();if(changed)a.streamPageFrames=unsigned(std::clamp(frames,1024,16384));if(ImGui::IsItemDeactivatedAfterEdit())doc.CommitEdit();else if(ImGui::IsItemDeactivated())doc.CancelEdit();}
+    if(a.loading==AudioLoading::Streamed){int frames=int(a.streamPageFrames);bool changed=ImGui::InputInt(InspectorFieldLabel("Stream page frames (4 pages)"),&frames);if(ImGui::IsItemActivated())doc.BeginEdit();if(changed)a.streamPageFrames=unsigned(std::clamp(frames,1024,16384));if(ImGui::IsItemDeactivatedAfterEdit())doc.CommitEdit();else if(ImGui::IsItemDeactivated())doc.CancelEdit();}
     TextField(doc,"Sound group (empty = master)",a.group);
     Checkbox(doc,"Effect bypass",a.bypass);DragScalar(doc,"Environment send",a.send,.01f,0,1);
     Checkbox(doc,"Loop",a.loop);Checkbox(doc,"Spatial (3D)",a.spatial);
@@ -532,7 +533,7 @@ void DrawRenderCamera(EditorDocument& doc, SceneObject& o, EditorPanelState& sta
     DragInt(doc, "Target height", c.height, 1, 4096);
     DragInt(doc, "Every N rendered frames", c.updateEveryFrames, 1, 100000);
     int projection=int(c.lens.projection);
-    if(ImGui::Combo("Projection",&projection,"Perspective\0Orthographic (2D)\0")){doc.BeginEdit();c.lens.projection=CameraProjectionKind(projection);if(projection==0)c.lens.pixelPerfect=false;doc.CommitEdit();}
+    if(ImGui::Combo(InspectorFieldLabel("Projection"),&projection,"Perspective\0Orthographic (2D)\0")){doc.BeginEdit();c.lens.projection=CameraProjectionKind(projection);if(projection==0)c.lens.pixelPerfect=false;doc.CommitEdit();}
     if(projection==0)DragScalar(doc, "Vertical FOV (deg)", c.verticalFovDegrees, 0.1f, 1.0f, 178.0f);
     else {
         DragScalar(doc,"Visible height (world units)",c.lens.height,.1f,.01f,1e8f);
@@ -548,7 +549,7 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
     SceneRenderComponent& r = *o.render;
     Checkbox(doc,"Render component visible",r.visible);
     int shape=r.shape==SceneShape::Sprite?5:int(r.shape);
-    if(ImGui::Combo("Shape",&shape,"Box\0Sphere\0Compound\0Mesh\0Terrain\0Sprite (2D)\0")) {
+    if(ImGui::Combo(InspectorFieldLabel("Shape"),&shape,"Box\0Sphere\0Compound\0Mesh\0Terrain\0Sprite (2D)\0")) {
         doc.BeginEdit();
         r.shape = shape == 5 ? SceneShape::Sprite : SceneShape(shape);
         if (r.shape != SceneShape::Mesh) { r.shadowMeshAsset.clear(); r.castShadows = true; }
@@ -562,17 +563,17 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
                 auto& p=*r.spritePlayback;AssetField(doc,"Sheet asset",p.sheet,AssetType::SpriteSheet,true,state);
                 if(state.resources&&!p.sheet.empty()){
                     std::string error;if(auto sheet=state.resources->GetSpriteSheet(p.sheet,error)){
-                        if(ImGui::BeginCombo("Clip (or still frame)",p.clip.empty()?"Still frame":p.clip.c_str())){
+                        if (InspectorFieldLabel field("Clip (or still frame)"); ImGui::BeginCombo(field,p.clip.empty()?"Still frame":p.clip.c_str())){
                             if(ImGui::Selectable("Still frame",p.clip.empty())){doc.BeginEdit();p.clip.clear();p.time=0;doc.CommitEdit();}
                             for(const auto& c:sheet->clips)if(ImGui::Selectable(c.name.c_str(),p.clip==c.name)){doc.BeginEdit();p.clip=c.name;p.time=0;doc.CommitEdit();}
                             ImGui::EndCombo();
                         }
-                        if(p.clip.empty()&&ImGui::BeginCombo("Named frame",p.frame.c_str())){for(const auto& f:sheet->frames)if(ImGui::Selectable((f.name+"##"+f.id).c_str(),p.frame==f.id)){doc.BeginEdit();p.frame=f.id;doc.CommitEdit();}ImGui::EndCombo();}
+                        if(p.clip.empty()) if (InspectorFieldLabel field("Named frame"); ImGui::BeginCombo(field,p.frame.c_str())){for(const auto& f:sheet->frames)if(ImGui::Selectable((f.name+"##"+f.id).c_str(),p.frame==f.id)){doc.BeginEdit();p.frame=f.id;doc.CommitEdit();}ImGui::EndCombo();}
                         SpriteSettings sampled=r.sprite;if(SampleSpriteFrame(*sheet,p,sampled,error)&&!(sampled==r.sprite)){doc.BeginEdit();r.sprite=sampled;doc.CommitEdit();}
                     }
                     if(!error.empty())ImGui::TextWrapped("%s",error.c_str());
                 }
-                Checkbox(doc,"Play on start",p.playing);Checkbox(doc,"Loop clip",p.loop);{float speed=p.speed;if(ImGui::DragFloat("Playback speed",&speed,.05f,-100,100)){doc.BeginEdit();p.speed=speed;doc.CommitEdit();}}
+                Checkbox(doc,"Play on start",p.playing);Checkbox(doc,"Loop clip",p.loop);{float speed=p.speed;if(ImGui::DragFloat(InspectorFieldLabel("Playback speed"),&speed,.05f,-100,100)){doc.BeginEdit();p.speed=speed;doc.CommitEdit();}}
                 if(ImGui::Button("Edit sheet / clips")){state.spriteSheetEdit=p.sheet;state.showSpriteSheetEditor=true;}
                 ImGui::SameLine();if(ImGui::Button("Remove animation")){doc.BeginEdit();r.spritePlayback.reset();doc.CommitEdit();}
             }
@@ -582,7 +583,7 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
         DragVec2(doc,"Pivot (image top-left 0..1)",sprite.pivot,.01f,0,1);
         Checkbox(doc,"Flip horizontally",sprite.flipX);Checkbox(doc,"Flip vertically",sprite.flipY);
         auto tint=sprite.tint;
-        const bool tintChanged=ImGui::ColorEdit4("Tint / opacity",&tint.x);
+        const bool tintChanged=ImGui::ColorEdit4(InspectorFieldLabel("Tint / opacity"),&tint.x);
         if(ImGui::IsItemActivated())doc.BeginEdit();
         if(tintChanged)sprite.tint=glm::clamp(tint,glm::vec4(0),glm::vec4(1));
         TrackEdit(doc);
@@ -594,7 +595,7 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
             Checkbox(doc,"Select visible pixels (off = bounds)",sprite.alphaPick);
             Checkbox(doc,"Snap presentation in pixel-perfect cameras",sprite.pixelSnap);
             auto rect=sprite.rect;
-            const bool changed=ImGui::DragFloat4("Source x / y / width / height",&rect.x,.005f,0,1,"%.4g",ImGuiSliderFlags_AlwaysClamp);
+            const bool changed=ImGui::DragFloat4(InspectorFieldLabel("Source x / y / width / height"),&rect.x,.005f,0,1,"%.4g",ImGuiSliderFlags_AlwaysClamp);
             if(ImGui::IsItemActivated())doc.BeginEdit();
             if(changed){auto candidate=sprite;candidate.rect=rect;if(ValidSprite(candidate))sprite=candidate;}
             TrackEdit(doc);
@@ -765,7 +766,7 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
     if (r.shape == SceneShape::Box || r.shape == SceneShape::Sphere || r.shape == SceneShape::Mesh) {
         const auto* selected = doc.GetScene().Find(r.textureCamera);
         const std::string label = selected ? selected->name : (r.textureCamera ? "(missing camera)" : "(disk/untextured)");
-        if (ImGui::BeginCombo("Camera texture", label.c_str())) {
+        if (InspectorFieldLabel field("Camera texture"); ImGui::BeginCombo(field, label.c_str())) {
             if (ImGui::Selectable("(disk/untextured)", r.textureCamera == 0)) {
                 doc.BeginEdit(); r.textureCamera = 0; doc.CommitEdit();
             }
@@ -796,7 +797,7 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
 
 void JointPicker(EditorDocument& doc,SceneObject& source,EditorPanelState& state,const char* label,std::string& key,bool optional=false){
  std::shared_ptr<const SkeletalAsset> asset;if(source.render&&state.resources){state.resources->RequestMesh(source.render->meshAsset);asset=state.resources->TryGetSkeletal(source.render->meshAsset);}
- if(ImGui::BeginCombo(label,key.empty()?"None / select imported joint":key.c_str())){
+ if (InspectorFieldLabel field(label); ImGui::BeginCombo(field,key.empty()?"None / select imported joint":key.c_str())){
   if(optional&&ImGui::Selectable("None",key.empty())){doc.BeginEdit();key.clear();doc.CommitEdit();}
   if(asset)for(size_t i=0;i<asset->skeleton.names.size();++i){auto name=SkeletonJointKey(asset->skeleton,int(i));if(ImGui::Selectable(name.c_str(),name==key)){doc.BeginEdit();key=name;doc.CommitEdit();}}
   else ImGui::TextDisabled("Select/load a skinned mesh first");
@@ -806,9 +807,9 @@ void JointPicker(EditorDocument& doc,SceneObject& source,EditorPanelState& state
 }
 void DrawSocket(EditorDocument& doc,SceneObject& object,EditorPanelState& state){
  auto& s=*object.socket;auto* target=doc.GetScene().Find(s.target);
- if(ImGui::BeginCombo("Skeleton entity",target?target->name.c_str():"Select skeleton")){for(auto& o:doc.GetScene().Objects())if(o.animation&&o.id!=object.id&&ImGui::Selectable((o.name+" ##"+std::to_string(o.id)).c_str(),o.id==s.target)){doc.BeginEdit();s.target=o.id;doc.CommitEdit();}ImGui::EndCombo();}
+ if (InspectorFieldLabel field("Skeleton entity"); ImGui::BeginCombo(field,target?target->name.c_str():"Select skeleton")){for(auto& o:doc.GetScene().Objects())if(o.animation&&o.id!=object.id&&ImGui::Selectable((o.name+" ##"+std::to_string(o.id)).c_str(),o.id==s.target)){doc.BeginEdit();s.target=o.id;doc.CommitEdit();}ImGui::EndCombo();}
  target=doc.GetScene().Find(s.target);if(target)JointPicker(doc,*target,state,"Socket joint",s.joint);
- Checkbox(doc,"Socket enabled",s.enabled);DragVec3(doc,"Socket local offset",s.offset.position,.01f);auto angles=glm::degrees(glm::eulerAngles(s.offset.rotation));if(ImGui::DragFloat3("Socket local orientation",&angles.x,1))s.offset.rotation=glm::quat(glm::radians(angles));TrackEdit(doc);DragVec3(doc,"Socket local scale",s.offset.scale,.01f);
+ Checkbox(doc,"Socket enabled",s.enabled);DragVec3(doc,"Socket local offset",s.offset.position,.01f);auto angles=glm::degrees(glm::eulerAngles(s.offset.rotation));if(ImGui::DragFloat3(InspectorFieldLabel("Socket local orientation"),&angles.x,1))s.offset.rotation=glm::quat(glm::radians(angles));TrackEdit(doc);DragVec3(doc,"Socket local scale",s.offset.scale,.01f);
  ImGui::TextWrapped("Visual/query attachment only. Dynamic physical attachment uses joints. Local X/Y/Z axes appear in viewport.");
 }
 void DrawAnimation(EditorDocument& doc,SceneObject& object,EditorPanelState& state){
@@ -822,7 +823,7 @@ void DrawAnimation(EditorDocument& doc,SceneObject& object,EditorPanelState& sta
     if(ImGui::Button("Add limb IK")&&a.limbs.size()<16){doc.BeginEdit();LimbIKSettings k;k.id="Limb "+std::to_string(a.limbs.size()+1);a.limbs.push_back(k);doc.CommitEdit();}
     for(size_t i=0;i<a.limbs.size();++i){auto& k=a.limbs[i];ImGui::PushID(int(100+i));if(ImGui::TreeNode(k.id.c_str())){
         TextField(doc,"Contributor ID",k.id);JointPicker(doc,object,state,"Root",k.root);JointPicker(doc,object,state,"Middle",k.middle);JointPicker(doc,object,state,"End",k.end);
-        DragVec3(doc,"Target (world metres)",k.target,.01f);DragVec3(doc,"Pole (world point)",k.pole,.01f);DragScalar(doc,"Weight",k.weight,.01f,0,1);Checkbox(doc,"Enabled",k.enabled);int order=k.order;if(ImGui::InputInt("Order 1..999",&order)){doc.BeginEdit();k.order=std::clamp(order,1,999);doc.CommitEdit();}
+        DragVec3(doc,"Target (world metres)",k.target,.01f);DragVec3(doc,"Pole (world point)",k.pole,.01f);DragScalar(doc,"Weight",k.weight,.01f,0,1);Checkbox(doc,"Enabled",k.enabled);int order=k.order;if(ImGui::InputInt(InspectorFieldLabel("Order 1..999"),&order)){doc.BeginEdit();k.order=std::clamp(order,1,999);doc.CommitEdit();}
         if(ImGui::Button("Remove limb")){doc.BeginEdit();a.limbs.erase(a.limbs.begin()+i);doc.CommitEdit();ImGui::TreePop();ImGui::PopID();break;}ImGui::TreePop();}ImGui::PopID();}
     if(!a.fullBodyIK&&ImGui::Button("Add shared full-body IK")){doc.BeginEdit();a.fullBodyIK=FullBodyIKSettings{};doc.CommitEdit();}
     if(a.fullBodyIK&&ImGui::CollapsingHeader("Shared full-body IK")){
@@ -849,8 +850,8 @@ void DrawRagdoll(EditorDocument& doc,SceneObject& object,EditorPanelState& state
     auto& r=*object.ragdoll;Checkbox(doc,"Ragdoll enabled",r.enabled);Checkbox(doc,"Start in ragdoll",r.playOnStart);Checkbox(doc,"Self collision",r.selfCollision);Checkbox(doc,"Receive mapped contact events",r.receiveContactEvents);
     ImGui::TextWrapped("Joint keys are imported hierarchy paths or unique names. Parent mapping must precede children. Bodies use normal physics. Optional physical regions drive the separate pose reference. Positive uniform scales only.");
     if(ImGui::Button("Add mapped bone")&&r.bones.size()<32){doc.BeginEdit();RagdollBone b;b.joint="Root";r.bones.push_back(b);doc.CommitEdit();}
-    if(object.render&&state.resources){auto asset=state.resources->TryGetSkeletal(object.render->meshAsset);if(asset&&ImGui::CollapsingHeader("Skeleton selection / mapping tools")){static std::set<std::string> selected;static std::string owner;static char search[256]{};static float thickness=.15f,resistance=.05f,lower=-.75f,upper=.75f;static bool editLimits=false,editResistance=false;static RagdollDefinition preview;static bool hasPreview=false;auto key=object.render->meshAsset+":"+std::to_string(object.id);if(owner!=key){owner=key;selected.clear();hasPreview=false;state.skeletonFitPreview.reset();}ImGui::InputText("Filter joints",search,sizeof(search));ImGui::BeginChild("Joint hierarchy",{0,160},true);for(auto n:asset->skeleton.order){auto& name=asset->skeleton.names[n];if(*search&&name.find(search)==std::string::npos)continue;if(ImGui::Selectable(name.c_str(),selected.count(name))){if(!ImGui::GetIO().KeyCtrl)selected.clear();if(selected.count(name))selected.erase(name);else selected.insert(name);hasPreview=false;state.skeletonFitPreview.reset();}}ImGui::EndChild();state.skeletonPicked.assign(selected.begin(),selected.end());ImGui::InputFloat("Fit thickness (joint-local m)",&thickness);if(ImGui::Button("Preview fit selected chain")){std::vector<std::string> keys(selected.begin(),selected.end());std::string error;hasPreview=FitSkeletonChain(asset->skeleton,r,keys,thickness,preview,error);state.skeletonFitPreview=hasPreview?std::optional<RagdollDefinition>(preview):std::nullopt;state.skeletonFitOwner=object.id;state.skeletonFitGeneration=doc.Generation();state.status=hasPreview?"Preview ready. Existing mass, limits and resistance are retained.":error;}if(hasPreview&&state.skeletonFitGeneration==doc.Generation()){ImGui::Text("Preview: %zu mapped bodies; rest-pose fit is a starting estimate",preview.bones.size());if(ImGui::Button("Accept fitted mappings")){doc.BeginEdit();r=preview;doc.CommitEdit();hasPreview=false;state.skeletonFitPreview.reset();}}
-    ImGui::Checkbox("Set limits on selected mappings",&editLimits);ImGui::InputFloat("Lower radians/metres",&lower);ImGui::InputFloat("Upper radians/metres",&upper);ImGui::Checkbox("Set rotational resistance",&editResistance);ImGui::InputFloat("Resistance N m s/rad",&resistance);if(ImGui::Button("Apply selected constraint fields")){auto candidate=r;for(auto& b:candidate.bones)if(selected.count(b.joint)){if(editLimits){b.constraint.limits=true;b.constraint.lower=lower;b.constraint.upper=upper;}if(editResistance)b.constraint.rotationalResistance=resistance;}std::string error;if(!ValidRagdollDefinition(candidate,error))state.status=error;else{doc.BeginEdit();r=std::move(candidate);doc.CommitEdit();}}
+    if(object.render&&state.resources){auto asset=state.resources->TryGetSkeletal(object.render->meshAsset);if(asset&&ImGui::CollapsingHeader("Skeleton selection / mapping tools")){static std::set<std::string> selected;static std::string owner;static char search[256]{};static float thickness=.15f,resistance=.05f,lower=-.75f,upper=.75f;static bool editLimits=false,editResistance=false;static RagdollDefinition preview;static bool hasPreview=false;auto key=object.render->meshAsset+":"+std::to_string(object.id);if(owner!=key){owner=key;selected.clear();hasPreview=false;state.skeletonFitPreview.reset();}ImGui::InputText("Filter joints",search,sizeof(search));ImGui::BeginChild("Joint hierarchy",{0,160},true);for(auto n:asset->skeleton.order){auto& name=asset->skeleton.names[n];if(*search&&name.find(search)==std::string::npos)continue;if(ImGui::Selectable(name.c_str(),selected.count(name))){if(!ImGui::GetIO().KeyCtrl)selected.clear();if(selected.count(name))selected.erase(name);else selected.insert(name);hasPreview=false;state.skeletonFitPreview.reset();}}ImGui::EndChild();state.skeletonPicked.assign(selected.begin(),selected.end());ImGui::InputFloat(InspectorFieldLabel("Fit thickness (joint-local m)"),&thickness);if(ImGui::Button("Preview fit selected chain")){std::vector<std::string> keys(selected.begin(),selected.end());std::string error;hasPreview=FitSkeletonChain(asset->skeleton,r,keys,thickness,preview,error);state.skeletonFitPreview=hasPreview?std::optional<RagdollDefinition>(preview):std::nullopt;state.skeletonFitOwner=object.id;state.skeletonFitGeneration=doc.Generation();state.status=hasPreview?"Preview ready. Existing mass, limits and resistance are retained.":error;}if(hasPreview&&state.skeletonFitGeneration==doc.Generation()){ImGui::Text("Preview: %zu mapped bodies; rest-pose fit is a starting estimate",preview.bones.size());if(ImGui::Button("Accept fitted mappings")){doc.BeginEdit();r=preview;doc.CommitEdit();hasPreview=false;state.skeletonFitPreview.reset();}}
+    ImGui::Checkbox("Set limits on selected mappings",&editLimits);ImGui::InputFloat(InspectorFieldLabel("Lower radians/metres"),&lower);ImGui::InputFloat(InspectorFieldLabel("Upper radians/metres"),&upper);ImGui::Checkbox("Set rotational resistance",&editResistance);ImGui::InputFloat(InspectorFieldLabel("Resistance N m s/rad"),&resistance);if(ImGui::Button("Apply selected constraint fields")){auto candidate=r;for(auto& b:candidate.bones)if(selected.count(b.joint)){if(editLimits){b.constraint.limits=true;b.constraint.lower=lower;b.constraint.upper=upper;}if(editResistance)b.constraint.rotationalResistance=resistance;}std::string error;if(!ValidRagdollDefinition(candidate,error))state.status=error;else{doc.BeginEdit();r=std::move(candidate);doc.CommitEdit();}}
     }}
     size_t remove=r.bones.size();
     for(size_t i=0;i<r.bones.size();++i){auto& b=r.bones[i];ImGui::PushID(int(i));if(ImGui::TreeNode("Mapped bone","%s",b.joint.c_str())){
@@ -888,7 +889,7 @@ void DrawRagdoll(EditorDocument& doc,SceneObject& object,EditorPanelState& state
         DragScalar(doc,"Standing root/support height (m)",s.standingHeight,.01f,.01f,10);DragScalar(doc,"Standing height tolerance (m)",s.standingTolerance,.01f,.001f,2);DragScalar(doc,"Settled relative speed (m/s)",s.standingSpeed,.01f,.001f,2);DragScalar(doc,"Physical standing dwell (s)",s.settleSeconds,.1f,.01f,30);DragScalar(doc,"Attempt deadline (s)",s.attemptSeconds,.1f,.01f,120);DragScalar(doc,"Initial reference fade (s)",s.referenceSeconds,.1f,.01f,30);
         DragScalar(doc,"COM position response (rad/m)",s.positionResponse,.01f,.001f,10);DragScalar(doc,"COM velocity response (rad s/m)",s.velocityResponse,.01f,.001f,10);DragScalar(doc,"Maximum lean (rad)",s.maximumLean,.01f,.001f,1);DragScalar(doc,"Leg lean fraction",s.legLeanFraction,.01f,0,1);DragScalar(doc,"Trunk lean fraction",s.trunkLeanFraction,.01f,0,1);DragScalar(doc,"Planted orientation weight",s.plantedOrientationWeight,.01f,0,1);DragScalar(doc,"Per-body gravity coherence dot",s.gravityCoherence,.001f,.001f,1);
         DragScalar(doc,"Capture step trigger (m)",s.stepTrigger,.01f,.001f,2);DragScalar(doc,"Maximum step reach (m)",s.stepReach,.01f,.001f,3);DragScalar(doc,"Swing clearance (m)",s.stepHeight,.01f,.001f,2);DragScalar(doc,"Swing reference duration (s)",s.stepSeconds,.01f,.01f,5);DragScalar(doc,"Touchdown tolerance (m)",s.touchdownTolerance,.01f,.001f,1);DragScalar(doc,"Stance load fraction",s.transferLoadFraction,.01f,.001f,1);DragScalar(doc,"Stance patch radius fraction",s.transferRadiusFraction,.01f,.001f,1);DragScalar(doc,"Load transfer deadline (s)",s.transferSeconds,.1f,.01f,10);
-        int steps=int(s.maximumSteps);if(ImGui::SliderInt("Maximum corrective landings",&steps,0,8)){doc.BeginEdit();s.maximumSteps=unsigned(steps);doc.CommitEdit();}
+        int steps=int(s.maximumSteps);if(ImGui::SliderInt(InspectorFieldLabel("Maximum corrective landings"),&steps,0,8)){doc.BeginEdit();s.maximumSteps=unsigned(steps);doc.CommitEdit();}
         if(state.project){DrawCategoryMask(doc,"Foothold layers",s.query.includeLayers,state.project->Settings().classification.collision);DrawCategoryMask(doc,"Excluded foothold layers",s.query.excludeLayers,state.project->Settings().classification.collision);DrawCategoryMask(doc,"Required foothold tags",s.query.requiredTags,state.project->Settings().classification.tags);DrawCategoryMask(doc,"Excluded foothold tags",s.query.excludedTags,state.project->Settings().classification.tags);}
         if(ImGui::Button("Remove balance configuration")){doc.BeginEdit();r.balance.reset();doc.CommitEdit();}
     }
@@ -899,7 +900,7 @@ void DrawGravitySelection(EditorDocument& doc,SceneObject& object,EditorPanelSta
     auto candidate=*object.gravitySelection;
     const char* modes[]={"Uniform acceleration","Selected field"};
     int mode=int(candidate.mode);bool changed=false;
-    if(ImGui::Combo("Gravity selection mode",&mode,modes,2)){
+    if(ImGui::Combo(InspectorFieldLabel("Gravity selection mode"),&mode,modes,2)){
         GravitySelection next;next.mode=GravitySelection::Mode(mode);
         if(next.mode==GravitySelection::Mode::Field){
             for(const auto& source:doc.GetScene().Objects())if(source.gravity){next.source=source.id;break;}
@@ -908,10 +909,10 @@ void DrawGravitySelection(EditorDocument& doc,SceneObject& object,EditorPanelSta
         if(ValidGravitySelection(next,error)){candidate=next;changed=true;}
     }
     if(candidate.mode==GravitySelection::Mode::Uniform)
-        changed|=ImGui::DragFloat3("Acceleration (world m/s^2)",&candidate.acceleration.x,.05f);
+        changed|=ImGui::DragFloat3(InspectorFieldLabel("Acceleration (world m/s^2)"),&candidate.acceleration.x,.05f);
     else{
         auto* source=doc.GetScene().Find(candidate.source);
-        if(ImGui::BeginCombo("Selected gravity field",source?source->name.c_str():"Missing field")){
+        if (InspectorFieldLabel field("Selected gravity field"); ImGui::BeginCombo(field,source?source->name.c_str():"Missing field")){
             for(const auto& field:doc.GetScene().Objects())if(field.gravity&&ImGui::Selectable((field.name+" ##"+std::to_string(field.id)).c_str(),field.id==candidate.source)){
                 candidate.source=field.id;changed=true;}
             ImGui::EndCombo();}
@@ -926,14 +927,14 @@ void DrawJoint(EditorDocument& doc, SceneObject& object, EditorPanelState&) {
     auto& joint=*object.joint;auto& settings=joint.settings;
     const char* names[]={"Fixed","Hinge","Ball/socket","Slider","2D pin","2D weld"};
     int jointType=int(settings.type);
-    if(ImGui::Combo("Joint type",&jointType,names,6)) {
+    if(ImGui::Combo(InspectorFieldLabel("Joint type"),&jointType,names,6)) {
         doc.BeginEdit();settings.type=JointType(jointType);
         if(settings.type==JointType::PlanarWeld){settings.motor=settings.spring=settings.limits=false;settings.rotationalResistance=0;}
         doc.CommitEdit();
     }
     auto bodyField=[&](const char* label,SceneObjectId& id,bool world){
         const auto* body=doc.GetScene().Find(id);const std::string preview=body?body->name:world&&id==0?"World anchor":"Select body";
-        if(ImGui::BeginCombo(label,preview.c_str())){
+        if (InspectorFieldLabel field(label); ImGui::BeginCombo(field,preview.c_str())){
             if(world&&ImGui::Selectable("World anchor",id==0)){doc.BeginEdit();id=0;doc.CommitEdit();}
             for(const auto& candidate:doc.GetScene().Objects())if(candidate.body&&ImGui::Selectable((candidate.name+" ##"+std::to_string(candidate.id)).c_str(),candidate.id==id)){doc.BeginEdit();id=candidate.id;doc.CommitEdit();}
             ImGui::EndCombo();
@@ -963,17 +964,17 @@ void DrawJoint(EditorDocument& doc, SceneObject& object, EditorPanelState&) {
 void DrawPlanarCollider(EditorDocument& doc,SceneObject& o,EditorPanelState& state) {
     auto& body=*o.body;auto shape=body.planar?*body.planar:*PlanarBox({.5,.5});
     int kind=int(shape.kind);bool changed=false;
-    if(ImGui::Combo("2D geometry",&kind,"Circle\0Box\0Capsule\0Convex polygon\0Static chain\0")){
+    if(ImGui::Combo(InspectorFieldLabel("2D geometry"),&kind,"Circle\0Box\0Capsule\0Convex polygon\0Static chain\0")){
         shape=kind==0?*PlanarCircle(.5):kind==1?*PlanarBox({.5,.5}):kind==2?*PlanarCapsule(.3,.4):
             kind==3?*PlanarConvex({{-.5,-.5},{.5,-.5},{0,.5}}):*PlanarChain({{-2,0},{0,0},{2,1}});changed=true;
     }
     changed|=ImGui::Checkbox("Lock 2D rotation",&shape.lockRotation);
     if(shape.kind==PlanarKind::Chain&&shape.vertices.size()==2){changed|=ImGui::Checkbox("One-way platform (jump through)",&shape.oneWay);ImGui::TextWrapped("Jump through the non-blocking side; land on the blocking side. Enable Preview collision to see its arrow. A left-to-right edge blocks from above. Static straight segments only.");}
-    if(shape.kind==PlanarKind::Circle||shape.kind==PlanarKind::Capsule){float r=float(shape.radius);if(ImGui::DragFloat("Radius (m)",&r,.01f,.001f,10000)){shape.radius=r;changed=true;}}
-    if(shape.kind==PlanarKind::Box){glm::vec2 half=-glm::vec2(shape.vertices[0]);if(ImGui::DragFloat2("Half size (m)",&half.x,.01f,.001f,10000)){shape.vertices={{-half.x,-half.y},{half.x,-half.y},{half.x,half.y},{-half.x,half.y}};changed=true;}}
-    if(shape.kind==PlanarKind::Capsule){float h=float(shape.vertices[1].y);if(ImGui::DragFloat("Core half height (m)",&h,.01f,0,10000)){shape.vertices={{0,-h},{0,h}};changed=true;}}
+    if(shape.kind==PlanarKind::Circle||shape.kind==PlanarKind::Capsule){float r=float(shape.radius);if(ImGui::DragFloat(InspectorFieldLabel("Radius (m)"),&r,.01f,.001f,10000)){shape.radius=r;changed=true;}}
+    if(shape.kind==PlanarKind::Box){glm::vec2 half=-glm::vec2(shape.vertices[0]);if(ImGui::DragFloat2(InspectorFieldLabel("Half size (m)"),&half.x,.01f,.001f,10000)){shape.vertices={{-half.x,-half.y},{half.x,-half.y},{half.x,half.y},{-half.x,half.y}};changed=true;}}
+    if(shape.kind==PlanarKind::Capsule){float h=float(shape.vertices[1].y);if(ImGui::DragFloat(InspectorFieldLabel("Core half height (m)"),&h,.01f,0,10000)){shape.vertices={{0,-h},{0,h}};changed=true;}}
     if(shape.kind==PlanarKind::Convex||shape.kind==PlanarKind::Chain){
-        for(size_t i=0;i<shape.vertices.size();++i){ImGui::PushID(int(i));glm::vec2 v(shape.vertices[i]);if(ImGui::DragFloat2("Vertex XY",&v.x,.01f)){shape.vertices[i]=v;changed=true;}ImGui::PopID();}
+        for(size_t i=0;i<shape.vertices.size();++i){ImGui::PushID(int(i));glm::vec2 v(shape.vertices[i]);if(ImGui::DragFloat2(InspectorFieldLabel("Vertex XY"),&v.x,.01f)){shape.vertices[i]=v;changed=true;}ImGui::PopID();}
         if(shape.vertices.size()<(shape.kind==PlanarKind::Chain?1024u:64u)&&ImGui::Button("Add vertex")) {
             if(shape.kind==PlanarKind::Chain) {
                 shape.vertices.push_back(2.*shape.vertices.back()-shape.vertices[shape.vertices.size()-2]);changed=true;
@@ -1025,7 +1026,7 @@ void DrawBody(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
     ImGui::SeparatorText("Collider shape");
     const char* shapes[]={kBodyShapeNames[0],kBodyShapeNames[1],kBodyShapeNames[2],kBodyShapeNames[3],kBodyShapeNames[4],kBodyShapeNames[5],kBodyShapeNames[6],"Native 2D"};
     int shape=b.shape==SceneShape::Planar?7:int(b.shape);
-    if(ImGui::Combo("Collider",&shape,shapes,8)) {
+    if(ImGui::Combo(InspectorFieldLabel("Collider"),&shape,shapes,8)) {
         doc.BeginEdit();b.shape=shape==7?SceneShape::Planar:SceneShape(shape);
         b.planar=shape==7?PlanarBox({.5,.5}):nullptr;doc.CommitEdit();
     }
@@ -1051,8 +1052,8 @@ void DrawBody(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
             // Folding changes only layout: the child widgets keep their
             // existing index scope and edit/undo identities.
             DragVec3(doc, "Center", b.compoundBoxes[i].localCenter, 0.005f);
-            auto& child=b.compoundBoxes[i];int kind=child.type==ShapeType::Sphere?1:child.type==ShapeType::ConvexHull?2:0;const char* kinds[]={"Box","Sphere","Convex hull"};if(ImGui::Combo("Child type",&kind,kinds,3)){doc.BeginEdit();child.type=kind==1?ShapeType::Sphere:kind==2?ShapeType::ConvexHull:ShapeType::Box;if(kind==1&&child.radius<=0)child.radius=.1f;doc.CommitEdit();}
-            glm::vec3 angles=glm::degrees(glm::eulerAngles(child.rotation));if(ImGui::DragFloat3("Local rotation (degrees)",&angles.x,.5f)){doc.BeginEdit();child.rotation=glm::normalize(glm::quat(glm::radians(angles)));doc.CommitEdit();}
+            auto& child=b.compoundBoxes[i];int kind=child.type==ShapeType::Sphere?1:child.type==ShapeType::ConvexHull?2:0;const char* kinds[]={"Box","Sphere","Convex hull"};if(ImGui::Combo(InspectorFieldLabel("Child type"),&kind,kinds,3)){doc.BeginEdit();child.type=kind==1?ShapeType::Sphere:kind==2?ShapeType::ConvexHull:ShapeType::Box;if(kind==1&&child.radius<=0)child.radius=.1f;doc.CommitEdit();}
+            glm::vec3 angles=glm::degrees(glm::eulerAngles(child.rotation));if(ImGui::DragFloat3(InspectorFieldLabel("Local rotation (degrees)"),&angles.x,.5f)){doc.BeginEdit();child.rotation=glm::normalize(glm::quat(glm::radians(angles)));doc.CommitEdit();}
             ImGui::Text("Child key: %u",child.key?child.key:unsigned(i+1));
             if(child.type==ShapeType::Box)DragVec3(doc, "Half extents", child.halfExtents, 0.005f);
             else if(child.type==ShapeType::Sphere)DragScalar(doc,"Radius",child.radius,.005f,.001f,100000.f);
@@ -1136,14 +1137,14 @@ void DrawFluidVolume(EditorDocument& doc, SceneObject& o, EditorPanelState&) {
         ImGui::TextWrapped("Experimental: conserved game-resolution water. Requires Project Settings > Experimental > Advanced Fluid Dynamics; Alpha remains locked.");
         DragScalar(doc,"Cell size (m)",f.spacing,.01f,.02f,10);
         int dimensions[3]={f.countX,f.countY,f.countZ};
-        if(ImGui::DragInt3("Domain cells",dimensions,1,2,256)){f.countX=dimensions[0];f.countY=dimensions[1];f.countZ=dimensions[2];}
+        if(ImGui::DragInt3(InspectorFieldLabel("Domain cells"),dimensions,1,2,256)){f.countX=dimensions[0];f.countY=dimensions[1];f.countZ=dimensions[2];}
         TrackEdit(doc);
         const auto cells=std::int64_t(f.countX)*f.countY*f.countZ;
         ImGui::Text("Domain: %.2f x %.2f x %.2f m | %lld cells",f.countX*f.spacing,f.countY*f.spacing,f.countZ*f.spacing,(long long)cells);
         if(cells>262144)ImGui::TextWrapped("Too many cells. Reduce the domain dimensions or increase cell size before Play.");
         DragScalar(doc,"Initial fill height (m)",f.fillHeight,.05f,0,f.countY*f.spacing);
         DragScalar(doc,"Density (kg/m3)",f.density,1,1,10000);
-        ImGui::ColorEdit3("Water colour",&f.color.x);TrackEdit(doc);
+        ImGui::ColorEdit3(InspectorFieldLabel("Water colour"),&f.color.x);TrackEdit(doc);
         DragScalar(doc,"Opacity",f.opacity,.01f,0,1);
         ImGui::TextWrapped("The owner is the bottom centre of a stationary domain. Rotate local +Y away from gravity. Cells below your resolution are approximate; use larger domains sparingly.");
 
@@ -1156,7 +1157,7 @@ void DrawHairGroom(EditorDocument& doc, SceneObject& object, EditorPanelState& s
     auto candidate = *object.hairGroom;
     bool changed = false;
     const char* presets[] = {"Animal coat", "Mane", "Tail", "Human hair", "Beard"};
-    if (ImGui::BeginCombo("Starting preset", "Choose preset")) {
+    if (InspectorFieldLabel field("Starting preset"); ImGui::BeginCombo(field, "Choose preset")) {
         for (unsigned i = 0; i < 5; ++i)
             if (ImGui::Selectable(presets[i])) {
                 candidate = JudasHair::MakePreset(static_cast<JudasHair::Preset>(i));
@@ -1168,10 +1169,10 @@ void DrawHairGroom(EditorDocument& doc, SceneObject& object, EditorPanelState& s
     changed |= ImGui::Checkbox("Simulate guides", &candidate.simulated);
     changed |= ImGui::Checkbox("Cast shadows", &candidate.castsShadow);
     changed |= ImGui::Checkbox("Sweep guide tips against world", &candidate.worldCollision);
-    changed |= ImGui::DragFloat3("Patch centre", &candidate.center.x, .005f, -64, 64, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-    changed |= ImGui::DragFloat3("Patch extent", &candidate.extent.x, .005f, .001f, 32, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-    changed |= ImGui::DragFloat3("Comb direction", &candidate.flow.x, .025f, -1, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-    changed |= ImGui::ColorEdit3("Groom colour", &candidate.color.x);
+    changed |= ImGui::DragFloat3(InspectorFieldLabel("Patch centre"), &candidate.center.x, .005f, -64, 64, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+    changed |= ImGui::DragFloat3(InspectorFieldLabel("Patch extent"), &candidate.extent.x, .005f, .001f, 32, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+    changed |= ImGui::DragFloat3(InspectorFieldLabel("Comb direction"), &candidate.flow.x, .025f, -1, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    changed |= ImGui::ColorEdit3(InspectorFieldLabel("Groom colour"), &candidate.color.x);
     const auto scalar = [&](const char* label, float& value, float step, float low, float high) {
         changed |= ImGui::DragFloat(label, &value, step, low, high, "%.3f", ImGuiSliderFlags_AlwaysClamp);
     };
@@ -1189,22 +1190,22 @@ void DrawHairGroom(EditorDocument& doc, SceneObject& object, EditorPanelState& s
     scalar("LOD start (m)",candidate.lodStart,.25f,.1f,std::min(5000.f,candidate.lodEnd));
     scalar("LOD end (m)",candidate.lodEnd,.25f,candidate.lodStart,10000);
     int guides=int(candidate.guides), segments=int(candidate.segments), strands=int(candidate.strands);
-    if (ImGui::SliderInt("Guides", &guides, 4, 32)) {
+    if (ImGui::SliderInt(InspectorFieldLabel("Guides"), &guides, 4, 32)) {
         candidate.guides=unsigned(guides);
         candidate.strands=std::max(candidate.strands,candidate.guides);
         changed=true;
     }
-    if (ImGui::SliderInt("Guide segments", &segments, 2, 8)) {
+    if (ImGui::SliderInt(InspectorFieldLabel("Guide segments"), &segments, 2, 8)) {
         candidate.segments=unsigned(segments); changed=true;
     }
-    if (ImGui::SliderInt("Rendered fibres", &strands, guides, 512)) {
+    if (ImGui::SliderInt(InspectorFieldLabel("Rendered fibres"), &strands, guides, 512)) {
         candidate.strands=unsigned(strands); changed=true;
     }
     for (size_t i=0;i<candidate.colliders.size();++i) {
         ImGui::PushID(int(i));
         auto& collider=candidate.colliders[i];
-        changed |= ImGui::DragFloat3("Capsule start", &collider.start.x, .005f, -64, 64, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-        changed |= ImGui::DragFloat3("Capsule end", &collider.end.x, .005f, -64, 64, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::DragFloat3(InspectorFieldLabel("Capsule start"), &collider.start.x, .005f, -64, 64, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::DragFloat3(InspectorFieldLabel("Capsule end"), &collider.end.x, .005f, -64, 64, "%.3f", ImGuiSliderFlags_AlwaysClamp);
         scalar("Capsule radius (m)", collider.radius, .005f, .001f, 16);
         const bool remove=ImGui::Button("Remove capsule");
         ImGui::PopID();
@@ -1290,7 +1291,7 @@ void DrawWeather(EditorDocument& doc,SceneObject& o,EditorPanelState&) {
     auto candidate=*o.weather;
     bool changed=false;
     changed|=ImGui::Checkbox("Enabled##weather",&candidate.enabled);
-    if(ImGui::BeginCombo("Apply profile preset","Choose explicit starting values")) {
+    if (InspectorFieldLabel field("Apply profile preset"); ImGui::BeginCombo(field,"Choose explicit starting values")) {
         for(const char* preset:{"sunny","cloudy","rain","snow","blizzard","thunderstorm","tornado","fog"}) {
             if(ImGui::Selectable(preset))changed|=WeatherPreset(preset,candidate.profile);
         }
@@ -1304,10 +1305,10 @@ void DrawWeather(EditorDocument& doc,SceneObject& o,EditorPanelState&) {
         changed|=ImGui::InputScalarN(name,ImGuiDataType_Double,&value.x,3,nullptr,nullptr,"%.8g");
     };
     if(ImGui::TreeNodeEx("Region and coordinate frame",ImGuiTreeNodeFlags_DefaultOpen)) {
-        changed|=ImGui::InputInt("Region priority",&candidate.priority);
-        changed|=ImGui::InputScalar("Deterministic seed",ImGuiDataType_U32,&candidate.seed);
+        changed|=ImGui::InputInt(InspectorFieldLabel("Region priority"),&candidate.priority);
+        changed|=ImGui::InputScalar(InspectorFieldLabel("Deterministic seed"),ImGuiDataType_U32,&candidate.seed);
         int shape=int(candidate.regionShape);
-        if(ImGui::Combo("Region shape",&shape,"Global\0Sphere\0Box\0")) {
+        if(ImGui::Combo(InspectorFieldLabel("Region shape"),&shape,"Global\0Sphere\0Box\0")) {
             candidate.regionShape=WeatherRegionShape(shape);changed=true;
         }
         if(candidate.regionShape!=WeatherRegionShape::Global) {
@@ -1316,7 +1317,7 @@ void DrawWeather(EditorDocument& doc,SceneObject& o,EditorPanelState&) {
             else {
                 vector("Region half extents (local m)",candidate.regionHalfExtents);
                 glm::vec3 degrees=glm::degrees(glm::eulerAngles(glm::quat(candidate.regionRotation)));
-                if(ImGui::DragFloat3("Region rotation (local degrees)",&degrees.x,.5f)) {
+                if(ImGui::DragFloat3(InspectorFieldLabel("Region rotation (local degrees)"),&degrees.x,.5f)) {
                     candidate.regionRotation=glm::dquat(glm::quat(glm::radians(degrees)));changed=true;
                 }
             }
@@ -1357,7 +1358,7 @@ void DrawWeather(EditorDocument& doc,SceneObject& o,EditorPanelState&) {
         number("Tornado radius (m)",p.tornadoRadius,1);
         number("Tornado height (m)",p.tornadoHeight,10);
         number("Tornado travel speed (m/s)",p.tornadoSpeed,.5);
-        changed|=ImGui::InputScalarN("Tornado north/east offset (m)",ImGuiDataType_Double,&candidate.tornadoOffset.x,2,nullptr,nullptr,"%.8g");
+        changed|=ImGui::InputScalarN(InspectorFieldLabel("Tornado north/east offset (m)"),ImGuiDataType_Double,&candidate.tornadoOffset.x,2,nullptr,nullptr,"%.8g");
         vector("Tornado travel direction (owner local)",candidate.tornadoDirection);
         ImGui::TreePop();
     }
@@ -1372,9 +1373,9 @@ void DrawWeather(EditorDocument& doc,SceneObject& o,EditorPanelState&) {
 void DrawWeatherResponse(EditorDocument& doc,SceneObject& o,EditorPanelState& state) {
     auto candidate=*o.weatherResponse;
     bool changed=ImGui::Checkbox("Enabled##weather-response",&candidate.enabled);
-    changed|=ImGui::InputDouble("Effective wind area (m2)",&candidate.area,.1,1,"%.6g");
-    changed|=ImGui::InputDouble("Wind drag coefficient",&candidate.dragCoefficient,.1,1,"%.6g");
-    changed|=ImGui::InputDouble("Maximum wind acceleration (m/s2)",&candidate.maxAcceleration,1,10,"%.6g");
+    changed|=ImGui::InputDouble(InspectorFieldLabel("Effective wind area (m2)"),&candidate.area,.1,1,"%.6g");
+    changed|=ImGui::InputDouble(InspectorFieldLabel("Wind drag coefficient"),&candidate.dragCoefficient,.1,1,"%.6g");
+    changed|=ImGui::InputDouble(InspectorFieldLabel("Maximum wind acceleration (m/s2)"),&candidate.maxAcceleration,1,10,"%.6g");
     static SceneObjectId errorOwner=0;static std::string error;
     if(errorOwner!=o.id){errorOwner=o.id;error.clear();}
     if(changed&&ValidateWeatherResponseSettings(candidate,error)) {
@@ -1387,19 +1388,19 @@ void DrawWeatherResponse(EditorDocument& doc,SceneObject& o,EditorPanelState& st
 
 void DrawPlanet(EditorDocument& doc,SceneObject& o,EditorPanelState&){
  auto candidate=*o.planet;bool changed=false;
- changed|=ImGui::InputDouble("Radius (m)",&candidate.radius,10,1000,"%.8f");
- changed|=ImGui::InputScalarN("Absolute centre",ImGuiDataType_Double,&candidate.center.x,3);
- changed|=ImGui::InputDouble("Screen error (pixels)",&candidate.pixelError,.25,1);
- changed|=ImGui::InputDouble("Collision spacing (m)",&candidate.collisionSpacing,.05,.25);
- changed|=ImGui::InputDouble("Collision interest radius (m)",&candidate.collisionRadius,1,10);
- int budget=int(candidate.maxTiles);if(ImGui::InputInt("Visual leaf budget",&budget)){candidate.maxTiles=unsigned(std::max(6,budget));candidate.maxResident=std::max(candidate.maxResident,candidate.maxTiles*2);changed=true;}
+ changed|=ImGui::InputDouble(InspectorFieldLabel("Radius (m)"),&candidate.radius,10,1000,"%.8f");
+ changed|=ImGui::InputScalarN(InspectorFieldLabel("Absolute centre"),ImGuiDataType_Double,&candidate.center.x,3);
+ changed|=ImGui::InputDouble(InspectorFieldLabel("Screen error (pixels)"),&candidate.pixelError,.25,1);
+ changed|=ImGui::InputDouble(InspectorFieldLabel("Collision spacing (m)"),&candidate.collisionSpacing,.05,.25);
+ changed|=ImGui::InputDouble(InspectorFieldLabel("Collision interest radius (m)"),&candidate.collisionRadius,1,10);
+ int budget=int(candidate.maxTiles);if(ImGui::InputInt(InspectorFieldLabel("Visual leaf budget"),&budget)){candidate.maxTiles=unsigned(std::max(6,budget));candidate.maxResident=std::max(candidate.maxResident,candidate.maxTiles*2);changed=true;}
  if(ImGui::TreeNode("Procedural height bands")){
-  for(size_t i=0;i<candidate.bands.size();++i){ImGui::PushID(int(i));auto& b=candidate.bands[i];changed|=ImGui::InputDouble("Amplitude (m)",&b.amplitude,.1,10,"%.9g");changed|=ImGui::InputScalarN("Wave (radians/metre)",ImGuiDataType_Double,&b.wave.x,3);if(ImGui::SmallButton("Remove band")){candidate.bands.erase(candidate.bands.begin()+i);changed=true;ImGui::PopID();break;}ImGui::Separator();ImGui::PopID();}
+  for(size_t i=0;i<candidate.bands.size();++i){ImGui::PushID(int(i));auto& b=candidate.bands[i];changed|=ImGui::InputDouble(InspectorFieldLabel("Amplitude (m)"),&b.amplitude,.1,10,"%.9g");changed|=ImGui::InputScalarN(InspectorFieldLabel("Wave (radians/metre)"),ImGuiDataType_Double,&b.wave.x,3);if(ImGui::SmallButton("Remove band")){candidate.bands.erase(candidate.bands.begin()+i);changed=true;ImGui::PopID();break;}ImGui::Separator();ImGui::PopID();}
   if(candidate.bands.size()<16&&ImGui::Button("Add height band")){candidate.bands.push_back({10,{.0001,0,.0001}});changed=true;}ImGui::TreePop();
  }
  if(ImGui::TreeNode("Authored height patches")){
-  for(size_t i=0;i<candidate.patches.size();++i){ImGui::PushID(int(i));auto& p=candidate.patches[i];changed|=ImGui::InputScalarN("Model direction",ImGuiDataType_Double,&p.direction.x,3);changed|=ImGui::InputDouble("Half width (m)",&p.extent,1,10);
-   static int cell[2]{0,0};ImGui::InputInt2("Sample column / row",cell);for(auto& c:cell)c=std::clamp(c,0,int(p.resolution)-1);changed|=ImGui::InputDouble("Sample elevation (m)",&p.heights[size_t(cell[1])*p.resolution+cell[0]],.01,.1,"%.9g");ImGui::Text("%u x %u embedded source samples",p.resolution,p.resolution);
+  for(size_t i=0;i<candidate.patches.size();++i){ImGui::PushID(int(i));auto& p=candidate.patches[i];changed|=ImGui::InputScalarN(InspectorFieldLabel("Model direction"),ImGuiDataType_Double,&p.direction.x,3);changed|=ImGui::InputDouble(InspectorFieldLabel("Half width (m)"),&p.extent,1,10);
+   static int cell[2]{0,0};ImGui::InputInt2(InspectorFieldLabel("Sample column / row"),cell);for(auto& c:cell)c=std::clamp(c,0,int(p.resolution)-1);changed|=ImGui::InputDouble(InspectorFieldLabel("Sample elevation (m)"),&p.heights[size_t(cell[1])*p.resolution+cell[0]],.01,.1,"%.9g");ImGui::Text("%u x %u embedded source samples",p.resolution,p.resolution);
    if(ImGui::SmallButton("Remove patch")){candidate.patches.erase(candidate.patches.begin()+i);changed=true;ImGui::PopID();break;}ImGui::Separator();ImGui::PopID();}
   if(candidate.patches.size()<64&&ImGui::Button("Add 5 x 5 height patch")){PlanetHeightPatch p;p.extent=20;p.resolution=5;p.heights.assign(25,0);candidate.patches.push_back(std::move(p));changed=true;}ImGui::TreePop();
  }

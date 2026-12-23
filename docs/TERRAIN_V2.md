@@ -18,9 +18,14 @@ its identity, scripts and children while restoring the prior appearance/collisio
 An old enabled floor underneath a landscape still blocks an excavated tunnel.
 Gravity keeps its authored bounds; enlarge them for a larger landscape.
 
-Use **Edit landscape → Select landscape** for raise/lower, flatten, smooth, paint,
-dig and add. One gesture is one Undo item. **Save and update playable terrain**
-publishes source and cooked products; ordinary scene Save is separate. Pending
+Select a landscape in the Hierarchy. Choose **Sculpt** or **Paint** in the
+Inspector and drag in Scene. Pick the tool, radius and strength in the same
+card. Escape during a stroke cancels it. Escape between strokes in Scene
+turns off the brush. **Materials** lets you change layers without sculpting.
+The separate Terrain tools window also supports **Edit landscape → Select
+landscape**. One gesture is one Undo item. **Save and update playable terrain**
+(**Save and update** in narrow panels) publishes source and cooked products.
+Save the scene separately. Pending
 or unsaved terrain work remains visible and must be completed/discarded before
 conflicting publication. The editor never applies a worker result to a different
 project or source revision.

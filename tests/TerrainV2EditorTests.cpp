@@ -68,7 +68,7 @@ int main(int argc, char **argv) {
         auto frame = [&] {
             ImGui::NewFrame();
             ImGui::SetNextWindowPos({0, 0}, ImGuiCond_Always);
-            ImGui::SetNextWindowSize({650, 760}, ImGuiCond_Always);
+            ImGui::SetNextWindowSize({inlineTools ? 310.f : 650.f, 760}, ImGuiCond_Always);
             if (inlineTools) {
                 editor.PollCook(state, requests);
                 ImGui::Begin("Inspector");
@@ -104,7 +104,10 @@ int main(int argc, char **argv) {
             activate("Materials");
             wait();
             Check(editor.Loaded() && !editor.Editing(), "material choices leave sculpting disarmed");
+            state.showWorldBuilding = state.showTerrain = state.showRoadSpline = true;
             activate("Paint");
+            Check(!state.showWorldBuilding && !state.showTerrain && !state.showRoadSpline,
+                  "Inspector brush takes ownership without leaving competing windows");
             Check(editor.Editing() && !state.showTerrain, "paint works without a floating window");
             activate("Sculpt");
         } else
@@ -116,6 +119,16 @@ int main(int argc, char **argv) {
             activate("Select landscape");
         Check(document.Selected() == 1, "selection control selects the actual terrain owner");
         const float before = Highest(editor.Preview());
+        if (inlineTools) {
+            Check(!editor.Stroke(document.GetScene(), 0, {0, 12, 0}, {0, -1, 0}, true, true, false, true,
+                                 state.status), "an inactive owner does not swallow Scene picking");
+            Check(editor.Stroke(document.GetScene(), 1, {0, 12, 0}, {0, -1, 0}, true, true, false, true,
+                                state.status), "start cancellable stroke");
+            editor.Stroke(document.GetScene(), 1, {0, 12, 0}, {0, -1, 0}, false, true, true, true, state.status);
+            wait();
+            Check(editor.Guard(state) && std::abs(Highest(editor.Preview()) - before) < 1e-5f,
+                  "cancelling during rebuild restores clean geometry and permits Play");
+        }
         Check(editor.Stroke(document.GetScene(), 1, {0, 12, 0}, {0, -1, 0}, true, true, false, true,
                             state.status),
               "viewport starts an actual sculpt gesture");
@@ -125,6 +138,8 @@ int main(int argc, char **argv) {
         Check(Highest(editor.Preview()) > before + .1f,
               "viewport stroke changes actual terrain geometry");
         Check(!editor.Guard(state), "unsaved source prevents stale Play");
+        if (inlineTools)
+            Check(!state.showTerrain, "dirty draft keeps its Inspector instead of opening a floating window");
         activate("Undo");
         wait();
         Check(std::abs(Highest(editor.Preview()) - before) < 1e-5f,

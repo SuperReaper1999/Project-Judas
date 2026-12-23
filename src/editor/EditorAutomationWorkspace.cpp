@@ -302,6 +302,51 @@ void EditorAutomation::RunCommandCheck(const char *route) {
     auto &io = ImGui::GetIO();
     auto &doc = app.m_document;
     auto &ui = app.m_panels;
+    if (std::string(route) == "landscape-brush") {
+        auto &terrain = app.m_terrain;
+        const auto view = ui.workspace.viewport;
+        const auto center = view.position + view.size * .5f;
+        ImGuiWindow *properties = nullptr;
+        for (auto *w : ImGui::GetCurrentContext()->Windows)
+            if (w->Active && std::strstr(w->Name, "Inspector component properties"))
+                properties = w;
+        if (autotestFrame == 12) {
+            for (const auto &o : doc.GetScene().Objects())
+                if (o.landscape) {
+                    doc.Select(o.id);
+                    ui.revealComponent = "Landscape";
+                    app.m_sceneViewport.camera.LookAt(o.transform.position, 24);
+                    break;
+                }
+        }
+        if (autotestFrame == 18 && properties)
+            ImGui::ActivateItemByID(ImHashStr("Sculpt", 0, properties->GetID("Landscape tools")));
+        if (autotestFrame == 25 && properties)
+            ImGui::SetScrollY(properties, properties->Scroll.y + 55);
+        if (autotestFrame == 50) {
+            navigationCheck(terrain && terrain->Editing() && terrain->Preview() &&
+                            !ui.showTerrain && !ui.showWorldBuilding, "inline sculpt with unobstructed Scene");
+            ViewportPointer(center);
+        }
+        if (autotestFrame == 54) {
+            screenshot(std::string(autotest) + ".brush.png");
+            ViewportPointer(center, 1);
+        }
+        if (autotestFrame == 58) ViewportPointer(center + glm::vec2(48, 0));
+        if (autotestFrame == 66) ViewportPointer(center, 0);
+        if (autotestFrame == 90) {
+            navigationCheck(terrain && !terrain->Busy() && !terrain->Guard(ui) && !ui.showTerrain &&
+                            doc.SelectedObject() && doc.SelectedObject()->landscape && !doc.IsDirty(),
+                            "Scene drag edits the landscape without opening a tool window");
+            io.AddKeyEvent(ImGuiKey_Escape, true);
+        }
+        if (autotestFrame == 92) {
+            io.AddKeyEvent(ImGuiKey_Escape, false);
+            navigationCheck(terrain && !terrain->Editing(), "Escape returns Scene picking");
+            app.m_quit = true;
+        }
+        return;
+    }
     if (std::string(route) == "ui-workspace") {
         // Only exercise asset creation in a deliberately marked scratch project.
         if (!fs::is_regular_file(fs::path(app.m_project.RootDir()) / ".ui-workspace-fixture")) {

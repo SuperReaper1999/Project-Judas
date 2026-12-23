@@ -1,3 +1,4 @@
+#include "InspectorFieldLabel.h"
 #include "UIAssetEditor.h"
 #include "InspectorTasks.h"
 #include "EditorCreationMenu.h"
@@ -75,7 +76,7 @@ void DrawSelectionFields(EditorDocument &doc, EditorPanelState &state) {
                 draft.delta = true;
             }
             if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-            ImGui::InputFloat("Value", &draft.value, 0, 0, "%.6g");
+            ImGui::InputFloat(InspectorFieldLabel("Value"), &draft.value, 0, 0, "%.6g");
             if (ImGui::Button("Apply axis")) {
                 std::string error;
                 if (doc.SetSelectionAxis(draft.field, draft.axis, draft.value, draft.delta, error))

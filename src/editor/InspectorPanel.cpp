@@ -1,3 +1,4 @@
+#include "InspectorFieldLabel.h"
 #include "TransformField.h"
 #include "InspectorTasks.h"
 #include "SceneSerialization.h"
@@ -350,11 +351,10 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
             static glm::vec3 delta(0), angles(0), factor(1);
             static bool worldAxes = true, individual = true;
             ImGui::Checkbox("World axes", &worldAxes);
-            ImGui::SameLine();
             ImGui::Checkbox("Individual origins", &individual);
-            ImGui::DragFloat3("Translation delta", &delta.x, .05f);
-            ImGui::DragFloat3("Rotation delta degrees", &angles.x, 1);
-            ImGui::DragFloat3("Scale multiplier", &factor.x, .01f);
+            ImGui::DragFloat3(InspectorFieldLabel("Translation delta"), &delta.x, .05f);
+            ImGui::DragFloat3(InspectorFieldLabel("Rotation delta degrees"), &angles.x, 1);
+            ImGui::DragFloat3(InspectorFieldLabel("Scale multiplier"), &factor.x, .01f);
             if (ImGui::Button("Apply transform delta")) {
                 std::string error;
                 if (!doc.BatchTransform(delta, glm::quat(glm::radians(angles)), factor, error, individual,
@@ -366,7 +366,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                 }
             }
         }
-        if (ImGui::BeginCombo("Parent all (keep world pose)", "Choose parent")) {
+        if (InspectorFieldLabel fieldLabel("Parent all (keep world pose)"); ImGui::BeginCombo(fieldLabel, "Choose parent")) {
             if (ImGui::Selectable("None")) {
                 std::string error;
                 if (!doc.ReparentSelection(0, error))
@@ -401,7 +401,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                                "use normal record notation.");
             static std::string field;
             static char value[2048]{};
-            if (ImGui::BeginCombo("Common property", field.c_str())) {
+            if (InspectorFieldLabel fieldLabel("Common property"); ImGui::BeginCombo(fieldLabel, field.c_str())) {
                 for (auto &[key, v] : common)
                     if (key != "_name" &&
                         ImGui::Selectable((key + (mixed.count(key) ? " (mixed)" : "")).c_str(),
@@ -411,7 +411,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                     }
                 ImGui::EndCombo();
             }
-            ImGui::InputText("New value", value, sizeof(value));
+            ImGui::InputText(InspectorFieldLabel("New value"), value, sizeof(value));
             if (ImGui::Button("Apply field") && !field.empty() && common.count(field)) {
                 std::string error;
                 if (!doc.BatchProperties({{field, value}}, error))
@@ -458,21 +458,22 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                                 {origin.x + 1, origin.y + 5.f * scale}, 29.f * scale,
                                 ImGui::GetColorU32(EditorSecondaryAccent()));
         ImGui::Indent(40.f * scale);
-        // Keep TextField("Name")'s original ID, buffer bound and transaction
+        // Keep TextField("Name")'s original ID and transaction
         // boundary while making the editable actual name the primary line.
-        char name[512];
-        CopyToBuffer(o->name, name, sizeof(name));
+        std::string name = o->name;
+        name.resize(name.size() + 512);
         ImGui::PushOverrideID(ImGui::GetID("Name"));
         ImGui::PushFont(EditorVisuals::HeadingFont());
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {6, 3});
         ImGui::SetNextItemWidth(-1);
         {
             EditorDesign::FieldFrame nameField;
-            const bool renamed = ImGui::InputText("", name, sizeof(name));
+            const bool renamed = ImGui::InputText("", name.data(), name.size());
             if (ImGui::IsItemActivated())
                 doc.BeginEdit();
             if (renamed)
-                o->name = name;
+                o->name = name.c_str();
+            ImGui::SetItemTooltip("%s", o->name.c_str());
             TrackEdit(doc);
         }
         ImGui::PopStyleVar();
@@ -500,7 +501,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     }
     // During live tuning, put disabled authoring controls below the active
     // values so the Game camera and several fields fit on smaller displays.
-    if (liveScripts.empty())
+    if (liveScripts.empty() && (!o->landscape || InspectorDisclosure("Landscape transform", false)))
         PinnedTransform(doc, *o);
     const float addHeight = liveScripts.empty() ? ImGui::GetFontSize() + 16.f + ImGui::GetStyle().ItemSpacing.y : 0;
     if (!liveScripts.empty() && !state.playFieldSelection)
@@ -601,7 +602,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         // Rejected removals can restore the scene from an undo snapshot.
         o = doc.GetScene().Find(ownerId);
         if (expanded) {
-            if (std::string(editor.name) != "Scripts")
+            if (std::string(editor.name) != "Scripts" && std::string(editor.name) != "Landscape")
                 ImGui::TextWrapped("%s", ComponentPurpose(editor.name));
             editor.draw(doc, *o, state);
             if (std::string(editor.name) == "Scripts" && editor.has(*o) &&

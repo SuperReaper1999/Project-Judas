@@ -370,6 +370,7 @@ desktop windows, not physical phone or safe-area qualification.
 
 | Workflow | Evidence | Limits |
 | --- | --- | --- |
+| Inspector landscape brush | Set `JUDAS_EDITOR_AUTOTEST_COMMANDS=landscape-brush` and `JUDAS_EDITOR_AUTOTEST` to a fresh output prefix, then open Terrain V2 Workshop. The route selects the landscape, activates Sculpt, captures the Inspector, drags in Scene and exits brush mode with Escape. Use `JUDAS_EDITOR_AUTOTEST_1080=1` for 1080p, otherwise 720p. | Injected button activation and SDL pointer events. The draft is intentionally left unsaved. The terrain editor tests separately check geometry, Undo and publication. |
 | Task switch with an unsaved edit | `desktop_editor_commands.py` activates the toolbar popup, switches World Building → Materials → Previous → Playtest, hides and recovers Inspector, resets, compares scene, selection and camera, then undoes the rename | Injected ImGui activation, no human click timing |
 | Restart | The same probe reopens the project in a new process with the same isolated profile, named preset, scale and task | Unsaved document changes only survive in-session switches |
 | Docking and recovery | `judas_editor_v2_workspace_tests` compares actual panel sizes, tab visibility, serialized splits, visibility history and an off-screen window. `judas_editor_preferences_tests` covers older profiles and invalid layouts | Synthetic disconnection. Detached native windows require a supported desktop backend |
