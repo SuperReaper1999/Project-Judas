@@ -93,7 +93,9 @@ bool RequestEditorCreation(EditorPanelState &state, EditorRequests &requests, co
     } else if (id == "open.road" || id == "open.water") {
         state.showRoadSpline = id == "open.road";
         state.showLakeBrush = !state.showRoadSpline;
-        state.focusCommandWindow = state.showRoadSpline ? "Road spline" : "Water Brush";
+        state.showInspector = true;
+        state.focusCommandWindow = "Inspector";
+        state.session.active = EditorToolSession::Select;
     } else {
         requests.createKind = id.substr(7);
         requests.createPosition = state.cameraFocus;

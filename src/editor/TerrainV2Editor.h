@@ -19,6 +19,9 @@ class TerrainV2Editor {
                 std::string &);
     void Draw(Renderer &, const Scene &, ResourceManager &);
     bool Guard(EditorPanelState &);
+    bool Pending() const {
+        return Active() && (dirty || PaletteDirty() || productsDirty || Busy() || gesture);
+    }
     void Shutdown(Renderer &, JobSystem *);
     bool Active() const { return activeProject || creation.Active(); }
     void BeginCreation() {

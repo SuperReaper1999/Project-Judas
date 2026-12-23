@@ -147,6 +147,7 @@ struct EditorPanelState {
     bool utilityAILiveRequested = false, utilityAIAuthorRequested = false;
     std::string newAIBehaviourName = "Guard", aiWorkflowMessage;
     std::function<void(const SceneObject &)> landscapeControls;
+    std::function<void()> worldControls;
     bool showTerrain = false;
     std::string terrainEditAsset;
     bool terrainCreateRequested = false;

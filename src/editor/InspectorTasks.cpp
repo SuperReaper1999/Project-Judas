@@ -145,9 +145,9 @@ void DrawInspectorTasks(const SceneObject &o, EditorPanelState &state, EditorReq
             RequestEditorCreation(state, requests, "open.water");
         ImGui::EndDisabled();
         if (road)
-            ImGui::TextWrapped("Use Edit selected road to load its route. Grading requires a separate Apply.");
+            ImGui::TextWrapped("Roads follow the landscape. Grading changes terrain only on explicit request.");
         if (water)
-            ImGui::TextWrapped("Use Edit selected for a brush body. Apply updates the water and bed together.");
+            ImGui::TextWrapped("Apply updates the water and bed together. Save the scene to keep both.");
     }
     if (o.gravity || o.gravitySelection || o.celestial || o.characterMotor || o.body) {
         if (ImGui::CollapsingHeader("How gravity works")) {

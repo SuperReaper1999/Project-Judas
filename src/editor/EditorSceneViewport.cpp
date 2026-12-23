@@ -371,6 +371,69 @@ void EditorSceneViewport::UpdateCameraNavigation(EditorContext &context,
     context.panels.cameraFocus = camera.Is2D() ? camera.Focus() : camera.Position() + camera.Forward() * 8.0f;
 }
 
+// Inspector and Scene share a single draft. Observe the entire frame as one
+// gesture, including numeric edits made before viewport input is processed.
+void EditorSceneViewport::DrawWorldControls(EditorContext &context, TerrainV2Editor *terrain) {
+    auto &ui = context.panels;
+    auto &session = ui.session;
+    const bool route = ui.showRoadSpline;
+    if (ImGui::Button("Back to selection")) {
+        ui.showRoadSpline = ui.showLakeBrush = false;
+        session.active = EditorToolSession::Select;
+        session.reviewPlay = false;
+        return;
+    }
+    if (terrain && terrain->Pending()) {
+        ImGui::TextWrapped("Update the landscape before editing roads or water. Your draft is kept.");
+        for (const auto &object : context.document.GetScene().Objects()) {
+            if (object.landscape && object.render && object.render->meshAsset == terrain->MeshId()) {
+                if (ImGui::Button("Review landscape edits")) {
+                    context.document.Select(object.id);
+                    ui.showRoadSpline = ui.showLakeBrush = false;
+                }
+                break;
+            }
+        }
+        session.active = EditorToolSession::Select;
+        return;
+    }
+    if (session.reviewPlay && !session.roadDirty && !session.waterDirty) {
+        ImGui::TextWrapped("Draft resolved. Play will check other pending edits.");
+        if (ImGui::Button("Continue to Play")) {
+            session.reviewPlay = false;
+            context.requests.play = true;
+        }
+    }
+    ImGui::SeparatorText(route ? "Road spline" : "Water Brush");
+    if (ImGui::BeginChild(route ? "Road draft" : "Water draft")) {
+        ImGui::PushItemWidth(-1);
+        if (route) {
+            if (ImGui::IsWindowAppearing() && !session.roadDirty && !session.reviewPlay) {
+                RoadSpline::Draft selected;
+                RoadSpline::Load(selected, context);
+                road = std::move(selected);
+                session.resetRoad = true;
+            }
+            beforeRoad = road;
+            RoadSpline::Controls(road, context, terrain);
+        } else {
+            if (ImGui::IsWindowAppearing() && !session.waterDirty && !session.reviewPlay) {
+                lake = {};
+                const auto *selected = context.document.SelectedObject();
+                if (selected && (selected->basicWater || selected->fluidVolume)) {
+                    std::string error;
+                    if (!LakeBrush::Load(lake, context, error)) ui.status = error;
+                }
+                session.resetWater = true;
+            }
+            beforeWater = lake;
+            LakeBrush::Controls(lake, context, terrain);
+        }
+        ImGui::PopItemWidth();
+    }
+    ImGui::EndChild();
+}
+
 void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSeconds, TerrainV2Editor *terrain,
                                         TilemapEditor *tilemapEditor) {
     JUDAS_PROFILE_SCOPE("Editor viewport");
@@ -459,12 +522,18 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     const bool escape = keyboardAvailable && ImGui::IsKeyPressed(ImGuiKey_Escape);
     const bool held = io.MouseDown[0] || io.WantTextInput;
     bool roadActive = false, lakeActive = false;
+    if (!context.panels.showInspector) {
+        context.panels.showRoadSpline = context.panels.showLakeBrush = false;
+        if (session.active == Tool::Route || session.active == Tool::Body) session.active = Tool::Select;
+    }
+    if (session.active == Tool::Select) gizmoLines.Clear();
     if (context.panels.showRoadSpline || context.panels.showLakeBrush)
         ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), roadOrigin, roadRay);
 
     if (context.panels.showRoadSpline) {
         if (session.active == Tool::Route) gizmoLines.Clear();
-        auto before = road;
+        auto before = beforeRoad ? std::move(*beforeRoad) : road;
+        beforeRoad.reset();
         before.dragging = false;
         before.dragSurface.reset();
         roadActive = RoadSpline::Tool(road, context, gizmoLines, viewportOwnsMouse && !brushOwns,
@@ -486,7 +555,8 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     }
     if (context.panels.showLakeBrush) {
         if (session.active == Tool::Body) gizmoLines.Clear();
-        auto before = lake;
+        auto before = beforeWater ? std::move(*beforeWater) : lake;
+        beforeWater.reset();
         before.dragging = false;
         lakeActive = LakeBrush::Tool(lake, context, gizmoLines, viewportOwnsMouse && !brushOwns,
                                      roadOrigin, roadRay, terrain);
@@ -517,13 +587,16 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         brushOwns = true;
         hoverAxis = GizmoAxis::None;
     } else if (session.active == Tool::Select || terrainTarget || (tilemapEditor && tilemapEditor->painting)) {
-        gizmoLines.Clear();
+        if (session.active != Tool::Select) gizmoLines.Clear();
         hoverAxis = GizmoAxis::None;
     } else
         UpdateGizmo(context, viewportOwnsMouse && !brushOwns);
     if (viewportOwnsMouse && !brushOwns && !drag.Active() && hoverAxis == GizmoAxis::None &&
         ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        const auto previous = context.document.Selected();
         PickAtPixel(context, static_cast<int>(io.MousePos.x), static_cast<int>(io.MousePos.y));
+        if (previous != context.document.Selected())
+            context.panels.showRoadSpline = context.panels.showLakeBrush = false;
     }
 
     // The Scene image accepts an actual ImGui drag-delivery. The viewport

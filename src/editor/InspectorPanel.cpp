@@ -342,6 +342,12 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         return;
     }
     doc.PruneSelection();
+    if (state.mode == EditorMode::Edit && state.worldControls &&
+        (state.showRoadSpline || state.showLakeBrush)) {
+        state.worldControls();
+        ImGui::End();
+        return;
+    }
     DrawLiveScriptTargets(doc, state);
     auto liveScripts = SelectedLiveScripts(doc, state);
     if (state.mode == EditorMode::Edit && doc.Selection().size() > 1) {

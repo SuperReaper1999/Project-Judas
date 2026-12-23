@@ -81,7 +81,32 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
     const bool terrainReplaces = r.quit || r.newScene || r.open || r.newProject || r.openProject || r.play ||
                                  r.runProject || r.exportProject || r.exportBrowser ||
                                  !r.openSceneRelative.empty();
-    const auto &session = context.panels.session;
+    auto &session = context.panels.session;
+    constexpr auto review = "Before Play";
+    if (r.play && (session.roadDirty || session.waterDirty)) {
+        session.active = EditorToolSession::Select;
+        ImGui::OpenPopup(review);
+    }
+    if (ImGui::BeginPopupModal(review, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        const bool road = session.roadDirty;
+        const std::string label = road ? "road" : session.waterLabel;
+        ImGui::TextWrapped("Your %s is still a draft. Apply or discard it before playing.", label.c_str());
+        if (ImGui::Button(("Review " + label + " draft").c_str())) {
+            auto &ui = context.panels;
+            ui.showInspector = true;
+            ui.showRoadSpline = road;
+            ui.showLakeBrush = !road;
+            ui.focusCommandWindow = "Inspector";
+            session.reviewPlay = true;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        context.panels.status = "Apply or discard the draft before Play.";
+        return;
+    }
     if ((terrainReplaces || r.save || r.saveAs) && (session.roadDirty || session.waterDirty)) {
         context.panels.status = session.roadDirty ? "Open Road spline and apply or discard the draft first." :
                                                     "Open Water Brush and apply or discard the draft first.";

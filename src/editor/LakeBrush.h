@@ -22,5 +22,6 @@ struct Draft {
 };
 bool Load(Draft&,EditorContext&,std::string&);
 bool Apply(Draft&,EditorContext&,std::string&);
+void Controls(Draft&, EditorContext&, TerrainV2Editor*);
 bool Tool(Draft&,EditorContext&,DebugLineList&,bool,glm::vec3,glm::vec3,TerrainV2Editor*);
 }

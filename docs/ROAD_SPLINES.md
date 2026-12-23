@@ -65,11 +65,11 @@ or a long span between points. Add points or explicitly grade for a clear
 bed. Creating a road alone never cuts or fills a landscape.
 
 1. Publish any sculpting changes first. In **Create → Road spline**, draw
-   a route or **Edit selected road**. Expand **Landscape** and choose the
+   a route or **Edit selected road**. Expand **Snap and grade terrain** and choose the
    target tile. The tool uses the last published native surface.
 2. Choose **Snap selected** or **Snap all** to move control points to the
    surface plus clearance. This changes the draft only. For bridges and
-   elevated crossings tick **Protect span to next point** on the starting
+   elevated crossings tick **Bridge to next point** under **Point, bank and bridge** on the starting
    point. Both endpoints skip snapping. The orange centre line identifies
    protected spans. A bridge needs its own authored structure.
 3. Adjust heights, width and banking. **Clearance** lowers the bed below

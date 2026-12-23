@@ -1,3 +1,4 @@
+#include "InspectorFieldLabel.h"
 #include "RoadSpline.h"
 #include "RoadGrading.h"
 #include "RoadJunction.h"
@@ -511,40 +512,54 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade) {
     return true;
 }
 
-bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 origin,glm::vec3 ray,TerrainV2Editor* terrain) {
-    bool& open=c.panels.showRoadSpline;
-    if(!open){d.dragging=false;return false;}
+void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
     if(d.scene!=c.document.Path()){d=Draft{};d.scene=c.document.Path();}
-    const auto *view=ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos({view->WorkPos.x+view->WorkSize.x-8, view->WorkPos.y+116},
-                            ImGuiCond_FirstUseEver,{1,0});
-    ImGui::SetNextWindowSize({340,0},ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSizeConstraints({300,100},{680,std::max(100.f,ImGui::GetIO().DisplaySize.y-156)});
-    bool visible=ImGui::Begin("Road spline",&open,ImGuiWindowFlags_AlwaysAutoResize);
     auto &session=c.panels.session;
-    if(visible){
+    {
         d.sections.resize(d.points.size());
         if(ImGui::Button(session.active==EditorToolSession::Route?"Finish drawing":"Draw road"))
             session.active=session.active==EditorToolSession::Route?EditorToolSession::Select:EditorToolSession::Route;
         if(session.roadDirty){
-            ImGui::SameLine();
             if(ImGui::Button("Discard draft")){
                 d=Draft{};
                 session.resetRoad=true;
                 session.active=EditorToolSession::Select;
+                return;
             }
-            ImGui::TextWrapped("Unapplied draft. Apply or discard before saving or playing.");
+            ImGui::TextWrapped("Draft only. Apply or discard before Save or Play.");
         }
+        if(ImGui::Button(d.object?"Apply changes":d.layout?"Create junction":"Create road")){
+            std::string error;
+            session.resetRoad=Apply(d,c,error);
+            if(session.resetRoad)session.active=EditorToolSession::Select;
+            d.message=session.resetRoad?"Mesh and collider ready. Save the scene.":error;
+        }
+        if(!d.layout && d.points.size()>=2){
+            ImGui::BeginDisabled(!d.landscape);
+            ImGui::TextWrapped("%s",d.landscape ? "Snapping moves points only. Grade to fit the ground under the road." :
+                               "Choose a landscape in Snap and grade terrain to grade this route.");
+            if(ImGui::Button("Apply road and grade terrain")){
+                std::string why;
+                if(terrain && !terrain->Guard(c.panels))why="Update the landscape first.";
+                else if(Apply(d,c,why,true)){
+                    session.resetRoad=true;
+                    session.active=EditorToolSession::Select;
+                }
+                d.message=why;
+            }
+            ImGui::EndDisabled();
+        }
+        if(!d.message.empty())ImGui::TextWrapped("%s",d.message.c_str());
+        ImGui::Separator();
         ImGui::BeginDisabled(session.roadDirty);
         if(ImGui::Button("New road")){session.active=EditorToolSession::Route;session.resetRoad=true;d=Draft{};d.scene=c.document.Path();ChooseLandscape(d,c);}
-        ImGui::SameLine();
         if(ImGui::Button("Edit selected road")){
             if(Load(d,c)){session.resetRoad=true;session.active=EditorToolSession::Route;} else
             d.message="Select an unscaled, unrotated road root.";
         }
         ImGui::EndDisabled();
         ImGui::BeginDisabled(d.points.size()>2);
-        bool changedLayout=ImGui::Combo("Layout",&d.layout,layouts,7);
+        bool changedLayout=ImGui::Combo(InspectorFieldLabel("Layout"),&d.layout,layouts,7);
         ImGui::EndDisabled();
         if(changedLayout && d.layout){
             d.kind=d.layout==Turnout?Profile::Rail:d.layout>=Merge?Profile::Single:Profile::Two;
@@ -553,11 +568,11 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
             d.model.clear();d.loop=false;d.walk=0;
             d.sections.assign(d.points.size(),Section{});
         }
-        ImGui::TextUnformatted(d.layout?"Click centre, then heading and reach.":"Click to extend. Drag a point to move it.");
-        ImGui::TextUnformatted("Apply before saving or entering Play.");
+        ImGui::TextWrapped(d.layout?"Click centre, then heading and reach.":"Click to extend. Drag a point to move it.");
+
         if(!d.layout){
-            ImGui::SetNextItemWidth(145);
-            if(ImGui::Combo("Section",&d.kind,kinds,5)){
+
+            if(ImGui::Combo(InspectorFieldLabel("Section"),&d.kind,kinds,5)){
                 const float widths[]={7,3.5f,14,2,3};
                 d.width=widths[d.kind];
                 d.spacing=d.kind==Profile::Rail?.6f:4.f;
@@ -567,12 +582,12 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
             if(ImGui::Button("Join selected end to junction"))Join(d,c,d.message);
         }
         if(ImGui::Button("Export applied network"))ExportGraph(c,d.message);
-        ImGui::DragFloat("Width (m)",&d.width,.05f,2,32);
-        if(!d.layout)ImGui::DragFloat("Pavement each side (m)",&d.walk,.05f,0,6);
-        if(d.walk>0)ImGui::DragFloat("Kerb height (m)",&d.kerb,.005f,0,.4f);
+        ImGui::DragFloat(InspectorFieldLabel("Width (m)"),&d.width,.05f,2,32);
+        if(!d.layout)ImGui::DragFloat(InspectorFieldLabel("Pavement each side (m)"),&d.walk,.05f,0,6);
+        if(d.walk>0)ImGui::DragFloat(InspectorFieldLabel("Kerb height (m)"),&d.kerb,.005f,0,.4f);
         if(!d.layout && c.project.IsLoaded() && ImGui::CollapsingHeader("Project profiles")){
             auto dir=fs::path(c.project.AssetsDir())/"RoadProfiles";
-            ImGui::InputText("Name",d.preset,sizeof(d.preset));
+            ImGui::InputText(InspectorFieldLabel("Name"),d.preset,sizeof(d.preset));
             try{
                 if(ImGui::Button("Save as new profile")){
                     std::string name=d.preset;
@@ -584,7 +599,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
                     Write(path,ProfileText(d));
                     d.message="Profile saved.";
                 }
-                if(ImGui::BeginCombo("Load copy","Select profile")){
+                if(InspectorFieldLabel caption("Load copy"); ImGui::BeginCombo(caption,"Select profile")){
                     std::error_code ec;
                     for(fs::directory_iterator it(dir,ec),end; !ec && it!=end;it.increment(ec)){
                         auto path=it->path();
@@ -601,7 +616,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
             }catch(const std::exception& e){d.message=e.what();}
         }
 
-        ImGui::SetNextItemWidth(145);
+
         if(!d.layout){
             ImGui::Checkbox("Follow landscape",&d.followTerrain);
             if(d.followTerrain){
@@ -611,36 +626,38 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
                 else ImGui::TextWrapped("Select a tile or click to use the only eligible tile. Without terrain, points use manual Y.");
             }
         }
-        ImGui::DragFloat("New point Y (m)",&d.elevation,.02f);
-        auto choose=[&](const char* label,std::string& id,AssetType type=AssetType::Material) {
-            auto* record=c.assets.Find(id);
-            ImGui::SetNextItemWidth(202);
-            if(ImGui::BeginCombo(label,id.empty()?"Default":record?record->relativePath.c_str():"Missing")){
-                if(ImGui::Selectable("Default",id.empty()))id.clear();
-                for(auto& [key,asset]:c.assets.Records())
-                    if(asset.type==type && !asset.missing && asset.source!="Road spline" &&
-                       ImGui::Selectable(asset.relativePath.c_str(),key==id))id=key;
-                ImGui::EndCombo();
+        ImGui::DragFloat(InspectorFieldLabel("New point Y (m)"),&d.elevation,.02f);
+        if(ImGui::CollapsingHeader("Materials and repeated models")){
+            auto choose=[&](const char* label,std::string& id,AssetType type=AssetType::Material) {
+                auto* record=c.assets.Find(id);
+
+                if(InspectorFieldLabel caption(label); ImGui::BeginCombo(caption,id.empty()?"Default":record?record->relativePath.c_str():"Missing")){
+                    if(ImGui::Selectable("Default",id.empty()))id.clear();
+                    for(auto& [key,asset]:c.assets.Records())
+                        if(asset.type==type && !asset.missing && asset.source!="Road spline" &&
+                           ImGui::Selectable(asset.relativePath.c_str(),key==id))id=key;
+                    ImGui::EndCombo();
+                }
+            };
+            choose(d.kind==Profile::Rail?"Ballast":"Asphalt",d.asphalt);
+            choose("Markings",d.paint);
+            choose("Kerb / rails",d.trim);
+            if(!d.layout)choose("Repeat mesh",d.model,AssetType::Mesh);
+            choose("Prop / sleeper",d.prop);
+            if(d.kind==Profile::Rail || !d.model.empty()){
+                ImGui::DragFloat(InspectorFieldLabel("Spacing (m)"),&d.spacing,.05f,.25f,100);
+                if(!d.layout)ImGui::DragFloat(InspectorFieldLabel("Offset (m)"),&d.offset,.05f,-25,25);
             }
-        };
-        choose(d.kind==Profile::Rail?"Ballast":"Asphalt",d.asphalt);
-        choose("Markings",d.paint);
-        choose("Kerb / rails",d.trim);
-        if(!d.layout)choose("Repeat mesh",d.model,AssetType::Mesh);
-        choose("Prop / sleeper",d.prop);
-        if(d.kind==Profile::Rail || !d.model.empty()){
-            ImGui::DragFloat("Spacing (m)",&d.spacing,.05f,.25f,100);
-            if(!d.layout)ImGui::DragFloat("Offset (m)",&d.offset,.05f,-25,25);
         }
-        if(d.selected>=0){
+        if(d.selected>=0 && ImGui::CollapsingHeader("Point, bank and bridge")){
             ImGui::Text("Point %d of %d",d.selected+1,int(d.points.size()));
-            ImGui::SetNextItemWidth(295);
+
             auto& section=d.sections[d.selected];
-            if(!d.layout)ImGui::DragFloat("Width multiplier",&section.scale,.01f,.5f,2);
-            if(!d.layout)ImGui::DragFloat("Bank (degrees)",&section.bank,.1f,-35,35);
+            if(!d.layout)ImGui::DragFloat(InspectorFieldLabel("Width multiplier"),&section.scale,.01f,.5f,2);
+            if(!d.layout)ImGui::DragFloat(InspectorFieldLabel("Bank (degrees)"),&section.bank,.1f,-35,35);
             if(!d.layout && (section.bridge || d.loop || d.selected+1<int(d.points.size())))
-                ImGui::Checkbox("Protect span to next point (bridge)",&section.bridge);
-            ImGui::DragFloat3("##point",&d.points[d.selected].x,.05f);
+                ImGui::Checkbox("Bridge to next point",&section.bridge);
+            ImGui::DragFloat3(InspectorFieldLabel("##point"),&d.points[d.selected].x,.05f);
             if(!d.layout && ImGui::Button("Insert after") && d.selected+1<int(d.points.size()) && d.points.size()<256){
                 auto mid=(d.points[d.selected]+d.points[d.selected+1])*.5f;
                 d.points.insert(d.points.begin()+d.selected+1,mid);
@@ -656,9 +673,9 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
                 d.selected=-1;
             }
         }
-        if(!d.layout && ImGui::CollapsingHeader("Landscape")){
+        if(!d.layout && ImGui::CollapsingHeader("Snap and grade terrain")){
             auto* current=c.document.GetScene().Find(d.landscape);
-            if(ImGui::BeginCombo("Target",current && current->landscape?current->name.c_str():"Choose landscape")){
+            if(InspectorFieldLabel caption("Target"); ImGui::BeginCombo(caption,current && current->landscape?current->name.c_str():"Choose landscape")){
                 for(const auto& o:c.document.GetScene().Objects())if(o.landscape && !o.landscape->planet){
                     ImGui::PushID(std::to_string(o.id).c_str());
                     if(ImGui::Selectable(o.name.c_str(),o.id==d.landscape))d.landscape=o.id;
@@ -666,8 +683,8 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
                 }
                 ImGui::EndCombo();
             }
-            ImGui::DragFloat("Blend (m)",&d.shoulder,.1f,0,20,"%.2f",ImGuiSliderFlags_AlwaysClamp);
-            ImGui::DragFloat("Clearance (m)",&d.clearance,.005f,.02f,1,"%.3f",ImGuiSliderFlags_AlwaysClamp);
+            ImGui::DragFloat(InspectorFieldLabel("Blend (m)"),&d.shoulder,.1f,0,20,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+            ImGui::DragFloat(InspectorFieldLabel("Clearance (m)"),&d.clearance,.005f,.02f,1,"%.3f",ImGuiSliderFlags_AlwaysClamp);
             ImGui::TextWrapped("Uses saved terrain. Grade makes an editable copy. Undo restores both.");
             std::string why;
             auto ready=[&]{
@@ -678,31 +695,30 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
             if(ImGui::Button("Snap selected") && ready())d.message=Snap(d,c,true,why)?"Point snapped.":why;
             ImGui::SameLine();
             if(ImGui::Button("Snap all") && ready())d.message=Snap(d,c,false,why)?"Route snapped.":why;
-            if(ImGui::Button("Apply road and grade terrain") && ready()){
-                if(Apply(d,c,why,true)){session.resetRoad=true;session.active=EditorToolSession::Select;}
-                d.message=why;
-            }
+
         }
         if(d.layout){
             Network preview;
             std::string why;
             if(!Junction(d,preview,nullptr,why))ImGui::TextWrapped("%s",why.c_str());
         }
-        if(ImGui::Button(d.object?"Apply changes":d.layout?"Create junction":"Create road")){
-            std::string error;
-            session.resetRoad=Apply(d,c,error);
-            if(session.resetRoad)session.active=EditorToolSession::Select;
-            d.message=session.resetRoad?"Mesh and collider ready. Save the scene.":error;
-        }
-        if(!d.message.empty())ImGui::TextWrapped("%s",d.message.c_str());
+
     }
-    ImGui::End();
-    if(!visible || !open || (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape))){
+}
+
+bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 origin,glm::vec3 ray,TerrainV2Editor* terrain) {
+    auto& session=c.panels.session;
+    auto& open=c.panels.showRoadSpline;
+    if(!open || (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape))){
         d.dragging=false;
-        if(visible)open=false;
+        open=false;
         return false;
     }
-    if(session.active!=EditorToolSession::Route || session.resetRoad){d.dragging=false;return false;}
+    const bool drawing=session.active==EditorToolSession::Route;
+    if(!drawing)d.dragging=false;
+    if(!drawing && !(session.active==EditorToolSession::Select && session.roadDirty))return false;
+    canPick=canPick && drawing;
+    if(session.resetRoad){d.dragging=false;return false;}
     if(canPick && ImGui::IsMouseClicked(0)){
         int hit=-1;
         float nearest=1e9f;
@@ -746,6 +762,6 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         }
     }else for(size_t i=1;i<d.points.size();++i)
         lines.Line(d.points[i-1],d.points[i],{1,.2f,.1f});
-    return true;
+    return drawing;
 }
 }

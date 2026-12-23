@@ -309,17 +309,83 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         if (shift) io.AddKeyEvent(ImGuiMod_Shift, frame == at);
         io.AddKeyEvent(key, frame == at);
     };
+    auto draftPanel = [](const char *name) -> ImGuiWindow * {
+        for (auto *window : ImGui::GetCurrentContext()->Windows)
+            if (window->Active && std::string(window->Name).find(name) != std::string::npos)
+                return window;
+        return nullptr;
+    };
+    if (std::string(route) == "world-inspector") {
+        auto &viewport = app.m_sceneViewport;
+        auto activate = [&](int at, const char *panel, const char *button) {
+            if (frame != at) return;
+            auto *w = draftPanel(panel);
+            navigationCheck(w != nullptr, button);
+            if (w) ImGui::ActivateItemByID(w->GetID(button));
+        };
+        auto place = [&](int at, float x, float z) {
+            if (frame != at && frame != at+2 && frame != at+4) return;
+            const auto &v = ui.workspace.viewport;
+            const auto clip = viewport.camera.ProjectionMatrix(v.size.x/v.size.y) *
+                              viewport.camera.ViewMatrix() * glm::vec4(x,0,z,1);
+            ViewportPointer(v.position + v.size * glm::vec2(1 + clip.x/clip.w, 1 - clip.y/clip.w) * .5f,
+                            frame == at ? -1 : int(frame == at+2));
+        };
+        if (frame == 12) {
+            doc.Select(1);
+            viewport.camera.LookAt(glm::vec3(0), 48);
+        }
+        activate(18, "Inspector component properties", "Open Road spline");
+        activate(24, "Road draft", "Draw road");
+        place(30,-10,9);
+        place(38,-10,-9);
+        activate(46,"Road draft","Apply road and grade terrain");
+        if (frame == 52) {
+            const auto *road = doc.SelectedObject();
+            navigationCheck(road && road->render && road->body && road->body->shape == SceneShape::TriangleMesh &&
+                            viewport.road.object && !ui.session.roadDirty, "applied drivable mesh");
+            std::fprintf(stderr,"[route] %s\n",viewport.road.message.c_str());
+            doc.Select(1);
+        }
+        if (frame == 54) ImGui::ActivateItemByID(ImGui::FindWindowByName("Inspector")->GetID("Back to selection"));
+        activate(60,"Inspector component properties","Open Water Brush");
+        activate(66,"Water draft","Draw water");
+        place(72,-1,-8);
+        place(80,15,-8);
+        place(88,15,8);
+        place(96,-1,8);
+        activate(104,"Water draft","Apply lake and bed");
+        if (frame == 110) {
+            const auto *water = doc.SelectedObject();
+            navigationCheck(water && water->basicWater && water->basicWater->footprint.size()==4 &&
+                            !ui.session.waterDirty, "applied pond with road");
+            std::fprintf(stderr,"[pond] %s\n",viewport.lake.message.c_str());
+            screenshot(std::string(autotest)+".combined.png");
+        }
+        chord(112,ImGuiKey_Z);
+        if (frame == 117)
+            navigationCheck(!doc.GetScene().Find(viewport.lake.water) && doc.GetScene().Find(viewport.road.object),
+                            "undo pond keeps road");
+        chord(118,ImGuiKey_Y);
+        chord(124,ImGuiKey_S);
+        if (frame == 130) {
+            navigationCheck(doc.GetScene().Find(viewport.lake.water) && doc.GetScene().Find(viewport.road.object) &&
+                            !doc.IsDirty(), "redo and save both");
+            app.m_quit = true;
+        }
+        return;
+    }
     if (std::string(route) == "water-history") {
         chord(12, ImGuiKey_P, true);
         if (frame == 16) io.AddInputCharactersUTF8("shoreline");
         if (frame == 18 || frame == 19) io.AddKeyEvent(ImGuiKey_Enter, frame == 18);
-        auto *panel = ImGui::FindWindowByName("Water Brush");
+        auto *panel = draftPanel("Water draft");
         if (frame == 24)
             navigationCheck(panel && ui.showLakeBrush && ui.session.active != EditorToolSession::Body,
                             "opening Water leaves selection alone");
         if (panel && (frame == 26 || frame == 28 || frame == 30))
             ViewportPointer({panel->DC.CursorStartPos.x+34, panel->DC.CursorStartPos.y+34},
-                            frame == 26 ? -1 : int(frame == 28), "Water Brush");
+                            frame == 26 ? -1 : int(frame == 28), "Inspector");
         auto &lake = app.m_sceneViewport.lake;
         const auto &v = ui.workspace.viewport;
         auto center = v.position + v.size * .5f;
@@ -332,11 +398,34 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         chord(42, ImGuiKey_Z);
         if (frame == 46) navigationCheck(lake.points.empty() && !doc.IsDirty(), "water undo leaves scene clean");
         chord(47, ImGuiKey_Y);
-        if (frame == 52 || frame == 53) io.AddKeyEvent(ImGuiKey_F5, frame == 52);
+        if (frame == 50) navigationStartPosition = app.m_sceneViewport.camera.Position();
+        if (frame == 50 || frame == 51) io.AddKeyEvent(ImGuiKey_Escape, frame == 50);
+        if (frame == 52 || frame == 53 || frame == 64 || frame == 65)
+            io.AddKeyEvent(ImGuiKey_F5, frame == 52 || frame == 64);
+        if (frame == 58 || frame == 69) {
+            auto *modal = ImGui::FindWindowByName("Before Play");
+            navigationCheck(modal && modal->Active, "Play offers draft review");
+            if (modal) ImGui::ActivateItemByID(modal->GetID(frame == 58 ? "Cancel" : "Review pond draft"));
+        }
+        if (frame == 62)
+            navigationCheck(!ui.showLakeBrush && ui.session.waterDirty && lake.points.size() == 1,
+                            "cancel retains pond");
+        if (frame == 74) {
+            navigationCheck(ui.showLakeBrush && ui.session.reviewPlay && ui.session.active == EditorToolSession::Select &&
+                lake.points.size() == 1 && !doc.IsDirty() &&
+                glm::distance(navigationStartPosition,app.m_sceneViewport.camera.Position()) < .0001f &&
+                !app.m_sceneViewport.gizmoLines.Lines().empty(), "review keeps selection mode");
+            screenshot(std::string(autotest) + ".review.png");
+            if (panel) ImGui::ActivateItemByID(panel->GetID("Discard draft"));
+        }
+        if (frame == 80) {
+            navigationCheck(lake.points.empty() && !ui.session.waterDirty && !doc.IsDirty() &&
+                ui.mode == EditorMode::Edit, "discard waits for explicit Play");
+            app.m_quit = true;
+        }
         if (frame == 58) {
             navigationCheck(lake.points.size() == 1 && !doc.IsDirty() && ui.mode == EditorMode::Edit &&
                 ui.status.find("discard") != std::string::npos, "water redo guards Play");
-            app.m_quit = true;
         }
         return;
     }
@@ -349,13 +438,13 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         palette(12, "tps");
         palette(26, "kerb");
         const auto &road = app.m_sceneViewport.road;
-        auto *panel = ImGui::FindWindowByName("Road spline");
+        auto *panel = draftPanel("Road draft");
         if (frame == 38)
             navigationCheck(panel && ui.showRoadSpline && doc.CanUndo() && road.points.empty() &&
                             ui.session.active != EditorToolSession::Route, "open panel leaves drawing inactive");
         if (panel && (frame == 39 || frame == 41 || frame == 43))
             ViewportPointer({panel->DC.CursorStartPos.x+35, panel->DC.CursorStartPos.y+10},
-                            frame == 39 ? -1 : int(frame == 41), "Road spline");
+                            frame == 39 ? -1 : int(frame == 41), "Inspector");
         chord(46, ImGuiKey_Z);
         if (frame == 50)
             navigationCheck(ui.session.active == EditorToolSession::Route && doc.CanUndo() && !doc.CanRedo(),

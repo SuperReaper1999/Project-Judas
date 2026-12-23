@@ -11,7 +11,7 @@ def check(build, out, api, size, route):
     directory.mkdir(parents=True)
     fixtures = Path(__file__).resolve().parents[1]
     project = directory / 'workshop'
-    terrain = route in ('landscape-brush', 'water-history')
+    terrain = route in ('landscape-brush', 'water-history', 'world-inspector')
     shutil.copytree(fixtures / 'projects' / ('terrain_v2_workshop' if terrain else 'browser_player_lab'), project)
     path = project / ('terrain_v2_workshop.judasproj' if terrain else 'Browser_Player_Lab.judasproj')
     scene = project / 'Scenes' / ('highlands.judas' if terrain else 'main.judas')
@@ -46,7 +46,14 @@ def check(build, out, api, size, route):
         assert before == (path.read_bytes(), scene.read_bytes()), log
         print(directory.name, 'PASS', flush=True)
         return
+    if route == 'world-inspector':
+        assert 'redo and save both: PASS' in text and 'FAIL' not in text, log
+        assert scene.read_bytes() != before[1], log
+        print(directory.name, 'PASS', flush=True)
+        return
     if route == 'water-history':
+        for check_name in ('discard waits for explicit Play', 'cancel retains pond', 'review keeps selection mode', 'Play offers draft review'):
+            assert check_name + ': PASS' in text, log
         assert 'water redo guards Play: PASS' in text and 'FAIL' not in text, log
         assert before == (path.read_bytes(), scene.read_bytes()), log
         print(directory.name, 'PASS', flush=True)
@@ -76,5 +83,5 @@ if __name__ == '__main__':
     out.mkdir()
     for api in ('opengl', 'vulkan'):
         for size in ('1280x720', '1920x1080'):
-            for route in ('menu', 'palette', 'draft-history', 'landscape-brush', 'water-history', 'layouts', 'layouts-large'):
+            for route in ('menu', 'palette', 'draft-history', 'landscape-brush', 'water-history', 'world-inspector', 'layouts', 'layouts-large'):
                 check(build, out, api, size, route)

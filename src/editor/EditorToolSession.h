@@ -19,6 +19,8 @@ struct EditorToolSession {
     enum Tool { Select, Transform, Brush, Route, Body, Tiles } active = Transform;
     EditorHistoryTarget world, asset, pending;
     bool roadDirty = false, waterDirty = false;
+    bool reviewPlay = false;
+    std::string waterLabel = "pond";
     bool resetRoad = false, resetWater = false;
     bool assetSeen = false, requested = false, forward = false, text = false;
 

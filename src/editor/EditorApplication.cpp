@@ -474,7 +474,11 @@ int EditorApplication::Run(int argc, char **argv) {
                 m_terrain = std::make_unique<TerrainV2Editor>();
             m_terrain->Inspector(m_document, m_panels, object);
         };
+        m_panels.worldControls = [this, &context] {
+            m_sceneViewport.DrawWorldControls(context, m_terrain.get());
+        };
         m_shell.Draw(context, m_preferences);
+        m_panels.worldControls = {};
         m_panels.landscapeControls = {};
         if (m_preferences.ConsumeSaveRequest())
             SaveEditorPreferences();

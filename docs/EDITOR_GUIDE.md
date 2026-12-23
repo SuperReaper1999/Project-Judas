@@ -82,8 +82,9 @@ Live values and their temporary locks remain separate during Play.
   cancels it. Escape in Scene between strokes returns to object selection.
   Expand **Landscape transform** for placement. Use **Save and update** for
   terrain edits and save the scene separately. Open
-  Road spline or Water Brush from the Inspector and explicitly load the selected
-  route or brush body in that tool. Opening a tool does not discard a draft or
+  Road spline or Water Brush from the landscape Inspector. The controls stay
+  in the Inspector. A retained draft takes priority over loading another
+  selection. Use **Back to selection** to see object properties again. Opening a tool does not discard a draft or
   grade terrain. Use **Apply road and grade terrain** only for intentional
   terrain edits. Save the scene after applying.
 - **Edit UI document** opens the bound shared UI asset by ID in its own dock.
@@ -156,13 +157,22 @@ Initial framing changes no project data, authored transforms or selection.
 ### Scene tools and contextual history
 
 Choose **Select** for picking without handles. Move, Rotate and Scale restore the gizmo.
-Opening Road spline or Water Brush leaves Scene picking available. Choose
+Use **Flatten** on a landscape to level a patch. Publish the source with
+**Save and update** before drawing on it. Opening Road spline or Water Brush
+leaves Scene picking available. Choose
 **Draw road** or **Draw water** to start placing points. A new or explicitly
 loaded route/body also enters drawing. **Finish drawing** returns to selection.
 Escape exits drawing and retains completed draft edits. Reopen the same tool
 to resume, apply or discard. A pending road or water draft blocks scene Save,
 Play and project replacement. Applying changes the authored scene. Save it
 separately. Road grading still requires the explicit grading action.
+
+If Play finds an unfinished pond, **Cancel** keeps it. **Review pond draft**
+shows its outline and controls without drawing. Apply the water and bed or
+discard the draft. **Continue to Play** requests Play again through the
+ordinary checks. If another route or body is pending, resolve that too.
+Swimming queries and the water mode can be checked in **Water settings**.
+The game supplies movement controls.
 
 Check the target beside Undo and Redo. While a brush or drawing tool is active,
 history stays with that tool even when its stack is empty. A point drag is one

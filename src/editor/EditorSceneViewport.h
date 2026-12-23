@@ -34,6 +34,9 @@ struct EditorSceneViewport {
     void BeginObservation(glm::dvec3 authoredOrigin);
     void EndObservation(EditorContext &);
     EditorCamera camera;
+    void DrawWorldControls(EditorContext &, TerrainV2Editor *);
+    std::optional<RoadSpline::Draft> beforeRoad;
+    std::optional<LakeBrush::Draft> beforeWater;
     RoadSpline::Draft road;
     LakeBrush::Draft lake;
     EditorDraftHistory<RoadSpline::Draft> roadHistory;

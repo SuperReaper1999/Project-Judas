@@ -582,7 +582,7 @@ void TerrainV2Editor::Draw(Renderer &renderer, const Scene &scene, ResourceManag
         }
 }
 bool TerrainV2Editor::Guard(EditorPanelState &state) {
-    if (Active() && (dirty || PaletteDirty() || productsDirty || Busy() || gesture)) {
+    if (Pending()) {
         if (!state.showInspector || !ImGui::GetCurrentContext() || inspectorFrame != ImGui::GetFrameCount())
             state.showTerrain = true;
         error = "Save and update terrain, or discard the source edits, before Play or closing.";
@@ -677,15 +677,16 @@ void TerrainV2Editor::Inspector(EditorDocument &doc, EditorPanelState &state, co
             6 * ImGui::GetStyle().FramePadding.x + 2 * ImGui::GetStyle().ItemSpacing.x)
         ImGui::SameLine();
     const bool materials = ImGui::Button("Materials");
+    const bool flatten = ImGui::Button("Flatten");
     ImGui::EndDisabled();
-    if (sculpt || paint || materials) {
+    if (sculpt || paint || materials || flatten) {
         if (!matches()) {
             state.terrainEditAsset = object.landscape->asset;
             ProcessSource(doc, state);
             state.terrainEditAsset.clear();
         }
         if (matches()) {
-            mode = paint ? 4 : 0;
+            mode = flatten ? 2 : paint ? 4 : 0;
             editing = !materials;
             state.showTerrain = state.showWorldBuilding = false;
             if (editing) FocusBrushScene(state);

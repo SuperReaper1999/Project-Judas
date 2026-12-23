@@ -1,3 +1,4 @@
+#include "InspectorFieldLabel.h"
 #include "CoastBrush.h"
 #include "BrushGrid.h"
 #include "TerrainRevision.h"
@@ -295,9 +296,8 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
     }
 }
 
-bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 eye,
-          glm::vec3 ray,TerrainV2Editor* terrain){
-    auto& open=c.panels.showLakeBrush;
+void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
+
     auto reset=[&]{
         d={};d.scene=c.document.Path();
         for(auto& o:c.document.GetScene().Objects())if(o.landscape && !o.landscape->planet){
@@ -307,89 +307,21 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         }
     };
     if(d.scene!=c.document.Path() || !d.terrain)reset();
-    const auto *view=ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos({view->WorkPos.x+view->WorkSize.x-8, view->WorkPos.y+116},
-                            ImGuiCond_FirstUseEver,{1,0});
-    ImGui::SetNextWindowSize({380,440},ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSizeConstraints({300,100},{680,std::max(100.f,view->WorkSize.y-130)});
-    bool visible=ImGui::Begin("Water Brush",&open);
     auto &session=c.panels.session;
-    if(visible && !d.terrain) ImGui::TextWrapped("Create or select a flat landscape before drawing water.");
-    if(visible && d.terrain){
-        ImGui::Text("Water body: %s",d.shape==Draft::Lake?"Lake":d.shape==Draft::River?"River":"Coast");
+    if(!d.terrain) ImGui::TextWrapped("Create or select a flat landscape before drawing water.");
+    if(d.terrain){
+        session.waterLabel=d.shape==Draft::Lake?"pond":d.shape==Draft::River?"river":"coast";
+        ImGui::Text("Water body: %s",d.shape==Draft::Lake?"Pond / lake":d.shape==Draft::River?"River":"Coast");
         if(ImGui::Button(session.active==EditorToolSession::Body?"Finish drawing":"Draw water"))
             session.active=session.active==EditorToolSession::Body?EditorToolSession::Select:EditorToolSession::Body;
         if(session.waterDirty){
-            ImGui::SameLine();
             if(ImGui::Button("Discard draft")){
                 d=Draft{};
                 session.resetWater=true;
                 session.active=EditorToolSession::Select;
+                return;
             }
-            ImGui::TextWrapped("Unapplied draft. Apply or discard before saving or playing.");
-        }
-        ImGui::BeginDisabled(session.waterDirty);
-        if(ImGui::Button("New lake")){session.active=EditorToolSession::Body;session.resetWater=true;reset();}
-        ImGui::SameLine();
-        if(ImGui::Button("New river")){session.active=EditorToolSession::Body;session.resetWater=true;reset();d.shape=Draft::River;}
-        ImGui::SameLine();
-        if(ImGui::Button("New coast")){session.active=EditorToolSession::Body;session.resetWater=true;reset();d.shape=Draft::Coastline;}
-        if(ImGui::Button("Edit selected")){
-            std::string why;
-            if(!Load(d,c,why))d.message=why;
-            else {session.resetWater=true;session.active=EditorToolSession::Body;}
-        }
-        ImGui::EndDisabled();
-        int mode=int(d.mode);
-        if(ImGui::Combo("Mode",&mode,"Basic\0Advanced (grid)\0"))d.mode=Draft::Mode(mode);
-        if(d.mode==Draft::Mode::Advanced){
-            ImGui::DragFloat("Cell size (m)",&d.cell,.025f,.05f,10,"%.2f",ImGuiSliderFlags_AlwaysClamp);
-            ImGui::TextUnformatted("Experimental / 262144 cells per scene");
-            if(!c.project.Settings().advancedFluidDynamics)ImGui::TextWrapped("Enable Advanced Fluid Dynamics in Project Settings.");
-            if(d.shape==Draft::River)ImGui::TextWrapped("Advanced uses simulated flow. Authored current is retained for Basic.");
-        }
-        auto* current=c.document.GetScene().Find(d.terrain);
-        ImGui::BeginDisabled(d.water!=0);
-        if(ImGui::BeginCombo("Landscape",current?current->name.c_str():"Choose landscape")){
-            for(const auto& o:c.document.GetScene().Objects())if(o.landscape && !o.landscape->planet){
-                ImGui::PushID(std::to_string(o.id).c_str());
-                if(ImGui::Selectable(o.name.c_str(),d.terrain==o.id))d.terrain=o.id;
-                ImGui::PopID();
-            }
-            ImGui::EndCombo();
-        }
-        ImGui::EndDisabled();
-        if(d.shape==Draft::Coastline){
-            ImGui::Combo("Sea edge",&d.edge,"-Z\0+Z\0-X\0+X\0");
-            ImGui::Text("Open shore   %u / 16",unsigned(d.points.size()));
-            ImGui::TextUnformatted(d.edge<2?"Draw across X. Ends snap to sides.":"Draw across Z. Ends snap to sides.");
-        }else if(d.shape==Draft::River){
-            ImGui::Text("Click upstream to downstream   %u / 9",unsigned(d.points.size()));
-            ImGui::DragFloat("Width (m)",&d.width,.1f,1,200,"%.2f",ImGuiSliderFlags_AlwaysClamp);
-            ImGui::DragFloat("Current (m/s)",&d.current,.05f,0,20,"%.2f",ImGuiSliderFlags_AlwaysClamp);
-        }else{
-            ImGui::TextUnformatted("Click around the shore in order. Drag to reshape.");
-            ImGui::Text("Convex outline   %u / 16",unsigned(d.points.size()));
-        }
-        ImGui::DragFloat("Waterline Y (m)",&d.level,.025f);
-        ImGui::DragFloat("Depth (m)",&d.depth,.025f,.25f,50,"%.2f",ImGuiSliderFlags_AlwaysClamp);
-        ImGui::DragFloat("Bank width (m)",&d.bank,.05f,.125f,100,"%.2f",ImGuiSliderFlags_AlwaysClamp);
-        if(!d.points.empty()){
-            glm::vec2 center(0);
-            for(auto p:d.points)center+=p;
-            center/=float(d.points.size());
-            auto pos=center;
-            if(ImGui::DragFloat2("Move X/Z",&pos.x,.05f))
-                for(auto& p:d.points)p+=pos-center;
-            if(ImGui::Button("Shrink 10%"))for(auto& p:d.points)p=center+.9f*(p-center);
-            ImGui::SameLine();
-            if(ImGui::Button("Grow 10%"))for(auto& p:d.points)p=center+1.1f*(p-center);
-        }
-        if(d.selected>=0){
-            ImGui::DragFloat2("Point X/Z",&d.points[d.selected].x,.025f);
-            if(!(d.shape!=Draft::Lake && d.water) && ImGui::Button("Remove point")){
-                d.points.erase(d.points.begin()+d.selected);d.selected=-1;
-            }
+            ImGui::TextWrapped("Draft only. Apply or discard before Save or Play.");
         }
         if(ImGui::Button(d.shape==Draft::Lake?"Apply lake and bed":d.shape==Draft::River?"Apply river and bed":"Apply coast and bed")){
             std::string why;
@@ -403,13 +335,96 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
                     d.message+=" "+std::to_string(f->countX*f->countY*f->countZ)+" cells.";
             }
         }
-        if(!c.project.Settings().waterSwimming)ImGui::TextUnformatted("Swimming disabled in Project Settings.");
+        const auto &settings=c.project.Settings();
+        const bool basic=d.mode==Draft::Mode::Basic;
+        if(basic && !settings.basicWater)ImGui::TextWrapped("Enable Basic water before applying.");
+        if(!settings.waterSwimming)ImGui::TextWrapped("Swimming queries are off.");
+        if(!settings.waterSwimming || !(basic?settings.basicWater:settings.advancedFluidDynamics)){
+            if(ImGui::Button("Water settings")){
+                c.panels.showProjectSettings=true;
+                c.panels.projectSettingsPage=8;
+                c.panels.focusCommandWindow="Project Settings";
+            }
+        }
         if(!d.message.empty())ImGui::TextWrapped("%s",d.message.c_str());
+        ImGui::Separator();
+        ImGui::BeginDisabled(session.waterDirty);
+        if(ImGui::Button("New lake")){session.active=EditorToolSession::Body;session.resetWater=true;reset();}
+        ImGui::SameLine();
+        if(ImGui::Button("New river")){session.active=EditorToolSession::Body;session.resetWater=true;reset();d.shape=Draft::River;}
+        if(ImGui::Button("New coast")){session.active=EditorToolSession::Body;session.resetWater=true;reset();d.shape=Draft::Coastline;}
+        if(ImGui::Button("Edit selected")){
+            std::string why;
+            if(!Load(d,c,why))d.message=why;
+            else {session.resetWater=true;session.active=EditorToolSession::Body;}
+        }
+        ImGui::EndDisabled();
+        int mode=int(d.mode);
+        if(ImGui::Combo(InspectorFieldLabel("Mode"),&mode,"Basic\0Advanced (grid)\0"))d.mode=Draft::Mode(mode);
+        if(d.mode==Draft::Mode::Advanced){
+            ImGui::DragFloat(InspectorFieldLabel("Cell size (m)"),&d.cell,.025f,.05f,10,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+            ImGui::TextWrapped("Experimental / 262144 cells per scene");
+            if(!c.project.Settings().advancedFluidDynamics)ImGui::TextWrapped("Enable Advanced Fluid Dynamics in Project Settings.");
+            if(d.shape==Draft::River)ImGui::TextWrapped("Advanced uses simulated flow. Authored current is retained for Basic.");
+        }
+        auto* current=c.document.GetScene().Find(d.terrain);
+        ImGui::BeginDisabled(d.water!=0);
+        if(InspectorFieldLabel caption("Landscape"); ImGui::BeginCombo(caption,current?current->name.c_str():"Choose landscape")){
+            for(const auto& o:c.document.GetScene().Objects())if(o.landscape && !o.landscape->planet){
+                ImGui::PushID(std::to_string(o.id).c_str());
+                if(ImGui::Selectable(o.name.c_str(),d.terrain==o.id))d.terrain=o.id;
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+        if(d.shape==Draft::Coastline){
+            ImGui::Combo(InspectorFieldLabel("Sea edge"),&d.edge,"-Z\0+Z\0-X\0+X\0");
+            ImGui::Text("Open shore   %u / 16",unsigned(d.points.size()));
+            ImGui::TextWrapped(d.edge<2?"Draw across X. Ends snap to sides.":"Draw across Z. Ends snap to sides.");
+        }else if(d.shape==Draft::River){
+            ImGui::Text("Click upstream to downstream   %u / 9",unsigned(d.points.size()));
+            ImGui::DragFloat(InspectorFieldLabel("Width (m)"),&d.width,.1f,1,200,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+            ImGui::DragFloat(InspectorFieldLabel("Current (m/s)"),&d.current,.05f,0,20,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+        }else{
+            ImGui::TextWrapped("Click around the shore in order. Drag to reshape.");
+            ImGui::Text("Convex outline   %u / 16",unsigned(d.points.size()));
+        }
+        ImGui::DragFloat(InspectorFieldLabel("Waterline Y (m)"),&d.level,.025f);
+        ImGui::DragFloat(InspectorFieldLabel("Depth (m)"),&d.depth,.025f,.25f,50,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat(InspectorFieldLabel("Bank width (m)"),&d.bank,.05f,.125f,100,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+        if(!d.points.empty() && ImGui::CollapsingHeader("Move or resize outline")){
+            glm::vec2 center(0);
+            for(auto p:d.points)center+=p;
+            center/=float(d.points.size());
+            auto pos=center;
+            if(ImGui::DragFloat2(InspectorFieldLabel("Move X/Z"),&pos.x,.05f))
+                for(auto& p:d.points)p+=pos-center;
+            if(ImGui::Button("Shrink 10%"))for(auto& p:d.points)p=center+.9f*(p-center);
+            ImGui::SameLine();
+            if(ImGui::Button("Grow 10%"))for(auto& p:d.points)p=center+1.1f*(p-center);
+        }
+        if(d.selected>=0){
+            ImGui::DragFloat2(InspectorFieldLabel("Point X/Z"),&d.points[d.selected].x,.025f);
+            if(!(d.shape!=Draft::Lake && d.water) && ImGui::Button("Remove point")){
+                d.points.erase(d.points.begin()+d.selected);d.selected=-1;
+            }
+        }
+
     }
-    ImGui::End();
+}
+
+bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 eye,
+          glm::vec3 ray,TerrainV2Editor*){
+    auto& session=c.panels.session;
+    auto& open=c.panels.showLakeBrush;
     if(!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape)) open=false;
-    if(!visible || !open){d.dragging=false;return false;}
-    if(!d.terrain || session.active!=EditorToolSession::Body || session.resetWater){d.dragging=false;return false;}
+    if(!open){d.dragging=false;return false;}
+    const bool drawing=session.active==EditorToolSession::Body;
+    if(!drawing)d.dragging=false;
+    if(!drawing && !(session.active==EditorToolSession::Select && session.waterDirty))return false;
+    canPick=canPick && drawing;
+    if(!d.terrain || session.resetWater){d.dragging=false;return false;}
     auto point=[&](glm::vec2 p){return glm::vec3(p.x,d.level,p.y);};
     if(!ImGui::IsMouseDown(0))d.dragging=false;
     if(canPick && std::abs(ray.y)>.0001f && (d.level-eye.y)/ray.y>0){
@@ -464,6 +479,6 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
             for(unsigned j:{0u,2u})lines.Line(at(j),at(j+1),{.5f,.9f,1});
         }
     }
-    return true;
+    return drawing;
 }
 }
