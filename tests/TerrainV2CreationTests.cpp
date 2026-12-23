@@ -109,7 +109,7 @@ int main(int argc, char **argv) {
         Check(source.samplesX == 129 && source.heights.front() == 0,
               "default terrain is a sensible editable flat surface at zero");
         Check(tools.Loaded() && tools.Preview() && tools.Sources().size() == 1,
-              "creation enters live viewport editing automatically");
+              "creation prepares a live viewport preview");
         const auto firstPath = tools.Sources().front();
         document.Undo();
         Check(!document.GetScene().Find(first),
@@ -118,6 +118,9 @@ int main(int argc, char **argv) {
         document.Select(first);
         Check(document.GetScene().Find(first) && host.Assets().Find(sourceId),
               "Redo restores placement and asset identity");
+        Check(!tools.Editing(), "creating a landscape leaves picking available");
+        click("Brush in scene view");
+        Check(tools.Editing() && state.session.active == EditorToolSession::Brush, "brush explicitly owns viewport");
         Check(tools.Stroke(document.GetScene(), first, {0, 10, 0}, {0, -1, 0}, true, true,
                                false, true, state.status),
               "sculpt fresh terrain through actual viewport hook");
@@ -178,10 +181,12 @@ int main(int argc, char **argv) {
         click(texture.relativePath.c_str());
         click("Apply surface materials");
         click("Surface materials");
-        click("Undo");
+        click("Undo terrain");
         wait();
-        click("Redo");
+        Check(tools.History().redo, "terrain Undo leaves a redoable material revision");
+        click("Redo terrain");
         wait();
+        Check(tools.History().undo && !tools.History().redo, "terrain Redo consumes that revision");
         click("Save and update playable terrain");
         wait();
         const auto nativePath = host.Assets().Find(sourceId)->path;

@@ -51,6 +51,19 @@ def sdk(path,platform,vulkan=True):
 
 
 class ReleaseNotes(unittest.TestCase):
+    def test_renatus_folds_stay_out_of_the_legacy_feed(self):
+        notes = (ROOT / 'docs/EDITOR_RENATUS.md').read_text(encoding='utf-8')
+        brief = prepare_release.update_notes(notes)
+        self.assertTrue(0 < len(brief) <= 180)
+        self.assertNotIn('<', brief)
+        self.assertIn(brief, notes.partition('<details>')[0])
+        self.assertIn('Known limits', notes.partition('<details>')[0])
+        self.assertGreater(notes.count('<details>'), 0)
+        self.assertEqual(notes.count('<details>'), notes.count('</details>'))
+        self.assertEqual(brief, prepare_release.update_notes(notes.replace(
+            '</details>', 'More editor detail. ' * 500 + '</details>')))
+
+
     def test_unmarked_update_notes_preserve_text_and_respect_the_utf8_limit(self):
         self.assertEqual(prepare_release.update_notes('A short update.'), 'A short update.')
         self.assertEqual(prepare_release.update_notes('x' * 8191 + 'é'), 'x' * 8191)

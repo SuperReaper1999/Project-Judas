@@ -31,6 +31,9 @@ plain-text paragraph of up to 180 characters between
 `<!-- judas-update-summary:start -->` and `<!-- judas-update-summary:end -->`.
 The manifest uses that paragraph. The release page and SDK retain the full
 notes. Unmarked historical notes keep the 8,192-byte protocol limit.
+Use the [Renatus example](EDITOR_RENATUS.md) for longer notes. Leave highlights,
+backups, compatibility and limitations visible. Fold optional detail in Markdown
+with blank lines around each details body. Keep the feed summary outside folds.
 
 Before freezing the candidate, refresh the maintained summaries and verify them:
 

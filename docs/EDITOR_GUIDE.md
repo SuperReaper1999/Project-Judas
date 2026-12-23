@@ -4,6 +4,7 @@ The native Linux editor, engine and matching SDK share the qualified development
 workflow in [the readiness matrix](DEVELOPMENT_READINESS.md). Use documentation
 from your selected SDK. Automated desktop checks do not imply human or every-platform
 acceptance. Start with [your first project](FIRST_PROJECT.md).
+See the [Renatus changelog and interaction guide](EDITOR_RENATUS.md) for Experimental changes.
 
 ## Making a 2D game
 
