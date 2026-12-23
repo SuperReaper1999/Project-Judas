@@ -1,3 +1,4 @@
+#include "UIAssetEditor.h"
 #include "EditorAssetPreview.h"
 #include "AssetBrowserPanel.h"
 #include "AssetPublicationWorkflow.h"
@@ -206,7 +207,7 @@ void EditorAssetPreview::RefreshAssetDemand(EditorContext &context) {
 }
 
 void EditorAssetPreview::DrawUIAuthoringPreview(EditorContext &context) {
-    if (context.panels.mode != EditorMode::Edit || !context.panels.showAssetBrowser ||
+    if (context.panels.mode != EditorMode::Edit || !UIWorkspacePreviewVisible(context.panels) ||
         !context.panels.uiCanvasPreview || !context.panels.uiPreviewRevision)
         return;
     JUDAS_PROFILE_SCOPE("UI authoring canvas");

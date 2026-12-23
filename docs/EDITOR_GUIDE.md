@@ -27,7 +27,7 @@ the authoring arrangement. **Playtest** brings Game and Profiler forward without
 starting Play. **World Building** docks world and terrain tools beside Scene.
 **Materials** puts Asset Browser tools in the centre. **Scripting**, **Animation**,
 **UI** and **Audio** bring forward their existing tools. Audio uses project audio
-settings and UI uses the registered UI document selected in the browser.
+settings. UI gives the document its own full-width dock with the other tools available as tabs.
 The workflow strip offers shortcuts, with **Workflows…** on smaller windows.
 
 - Use **Show selection in Inspector** to bring back a closed Inspector for the
@@ -76,9 +76,37 @@ Live values and their temporary locks remain separate during Play.
   route or brush body in that tool. Opening a tool does not discard a draft or
   grade terrain. Use **Apply road and grade terrain** only for intentional
   terrain edits. Save the scene after applying.
-- **Edit UI document** opens the bound shared UI asset by ID in Asset Details.
+- **Edit UI document** opens the bound shared UI asset by ID in its own dock.
   Save document edits separately. Check the binding if the button is disabled.
 - **How gravity works** links to the [gravity walkthrough](GRAVITY_SELECTION.md#first-gravity-walkthrough).
+
+### Author a menu and HUD
+
+1. Choose **UI** from Workspaces, double-click a UI asset, or use **Edit UI
+   document** on a scene object. The dock keeps its own document selection.
+   You can browse other assets without changing the canvas.
+2. Choose **New menu** for a toggle and slider or **New HUD** for objective and
+   score labels. Each creates a registered project asset. Click **Add to scene**
+   to create a Runtime UI object in one scene edit. Undo removes the binding
+   and leaves the file available. Existing bindings show **In scene**.
+3. Select a row or click a visible element in the runtime preview. The cyan
+   outline follows the selected layout rectangle. Choose an **Anchor preset**
+   to set anchors and pivot and clear the offset. Enter reference-pixel offsets
+   and use **Snap offset to grid** when wanted. Parent flow, spacing, padding
+   and margins still affect the result.
+4. Try **Desktop**, **Phone** and **Rotate**. Preview resolution changes the
+   simulated display. The canvas reference size belongs to the document.
+   **5% guide** is a framing aid only. Device cutouts and system insets are
+   not simulated. Use the actual target to check text size.
+5. Use **Undo UI**, **Redo UI** and **Save UI source** for the shared document.
+   **Save** on the main toolbar saves the scene separately. Switching a dirty
+   document offers to keep editing or discard. Apply or discard a named source
+   draft before visual editing. Save before closing the project or editor.
+6. In Play, release mouse capture to click non-modal controls. **Modal**
+   pauses gameplay and enables keyboard focus. Bind the standard UI actions
+   and provide a way to close a modal menu in game code. Starter controls
+   demonstrate input. Connecting volume, hints, objectives or score to game
+   state is up to the project. See Satchel Menu Workshop for a scripted menu.
 
 ### Tune a running script
 

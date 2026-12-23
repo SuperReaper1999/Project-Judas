@@ -121,6 +121,19 @@ void EditorWorkspace::BuildDefault(const std::string &workspace, ImVec2 size) {
     const float leftWidth = std::min(size.x * .27f, 250.f * scale);
     const float rightWidth = std::min(size.x * .38f, 340.f * scale);
     ImGuiID center = dockspace;
+    if (workspace == "UI") {
+        // The UI document owns its hierarchy and properties. Give its canvas
+        // the full work area and keep scene tools reachable as sibling tabs.
+        for (const char *title : {"Hierarchy", "Inspector", "Scene###Judas.Scene", "Game###Judas.Game",
+                                  "Asset Browser", "Console", "UI document"})
+            ImGui::DockBuilderDockWindow(title, center);
+        ImGui::DockBuilderFinish(dockspace);
+        if (auto *node = ImGui::DockBuilderGetNode(center))
+            node->SelectedTabId = ImHashStr("UI document");
+        pendingDefaultFocus = "UI document";
+        pendingBottomTab.clear();
+        return;
+    }
     ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, leftWidth / size.x, nullptr, &center);
     ImGuiID right = ImGui::DockBuilderSplitNode(
         center, ImGuiDir_Right, rightWidth / std::max(1.f, size.x - leftWidth), nullptr, &center);
@@ -145,8 +158,6 @@ void EditorWorkspace::BuildDefault(const std::string &workspace, ImVec2 size) {
     } else if (workspace == "Animation") {
         ImGui::DockBuilderDockWindow("Animation timeline", bottom);
         ImGui::DockBuilderDockWindow("Animation retargeting | IMPORT > MAP > PREVIEW > BAKE", right);
-    } else if (workspace == "UI") {
-        ImGui::DockBuilderDockWindow("Asset Browser", center);
     } else if (workspace == "Audio") {
         ImGui::DockBuilderDockWindow("Project Settings", center);
     }
@@ -154,13 +165,13 @@ void EditorWorkspace::BuildDefault(const std::string &workspace, ImVec2 size) {
     if (auto *node = ImGui::DockBuilderGetNode(center)) {
         const char *selected = workspace == "Scripting" ? "JudasJS developer tools"
                                : workspace == "Playtest" ? "Game###Judas.Game"
-                               : workspace == "Materials" || workspace == "UI" ? "Asset Browser"
+                               : workspace == "Materials" ? "Asset Browser"
                                : workspace == "Audio"   ? "Project Settings"
                                                         : "Scene###Judas.Scene";
         node->SelectedTabId = ImHashStr(selected);
         pendingDefaultFocus = selected;
     }
-    pendingBottomTab = workspace == "Scripting" || workspace == "Materials" || workspace == "UI"
+    pendingBottomTab = workspace == "Scripting" || workspace == "Materials"
                            ? "Console" : workspace == "Playtest" ? "Profiler" : "Asset Browser";
     if (auto *node = ImGui::DockBuilderGetNode(bottom))
         node->SelectedTabId = ImHashStr(pendingBottomTab.c_str());

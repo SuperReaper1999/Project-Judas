@@ -334,7 +334,7 @@ two-process restore and uninterrupted control.
 | Workflow | Evidence | Limits |
 | --- | --- | --- |
 | Typed selection | `judas_editor_inspector_workflow_tests` edits only local Y through ImGui on 20 objects, including a parent and child. Checks exact Undo/Redo, delta, cancel, stale selection, fixed planet patch, Play and invalid inputs. `judas_prefab_tests` checks override maps on two linked members. | Local Euler angles use the same representation as the single Inspector. World and shared-pivot gestures remain separate. |
-| Components and bound UI | Inspector tests cover the ten clipboard keys, Body copy, removal, multi-target particle paste, Undo, actual UI navigation and missing or wrong asset types. | Does not exercise every possible clip or reference combination. UI document editing still belongs to Asset Details. |
+| Components and bound UI | Inspector tests cover the ten clipboard keys, Body copy, removal, multi-target particle paste, Undo, actual UI navigation and missing or wrong asset types. | Does not exercise every possible clip or reference combination. The UI workspace checks below cover document editing. |
 | World tools | Inspector tests request Road and Water Brush without editing. Run `JUDAS_TEST_ROAD_TERRAIN=1 python3 tools/workspace_storage.py run -- python3 tests/test_road_editor.py "$BUILD" build/road-inspector-check` for placement, paired Undo/Redo, save, reopen and driving in a relocated export. | Tool opening and actual grading are separate actions. |
 | Gravity | `judas_gravity_selection_tests` checks rotated bounds, zero-G precedence and spatial versus entity samples before, during and after an override. Use [the shipped planet](GRAVITY_SELECTION.md#first-gravity-walkthrough) to test moving and jumping. | Source tests include entity API calls. The ordinary planet game does not set a test override. |
 
@@ -352,6 +352,18 @@ two-process restore and uninterrupted control.
   generated project. Check the renderer logs as well as the image assertions.
 - Fixture automation covers repeated source keys, explicit part precedence,
   texture orientation and animation. Human acceptance of issue #38 remains open.
+
+### Renatus UI workspace coverage
+
+Run `python3 -B tests/desktop_ui_workspace.py BUILD FRESH_OUTPUT` through the
+workspace guard on a desktop with GL and Vulkan. The test marks its own
+Browser Player Lab fixtures, opens UI from the toolbar, creates two documents,
+changes a child anchor and checks UI history independently of binding history.
+It clicks the rendered portrait canvas, cancels a dirty document switch,
+saves, reopens in Play and runs a relocated
+export with the authored project hidden. Pointer and keyboard checks inspect
+the rendered toggle and slider at desktop and portrait resolutions. These are
+desktop windows, not physical phone or safe-area qualification.
 
 ### Renatus workspace coverage
 

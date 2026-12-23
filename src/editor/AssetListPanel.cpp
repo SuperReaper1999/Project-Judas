@@ -1,3 +1,4 @@
+#include "UIAssetEditor.h"
 #include "EditorCreationMenu.h"
 #include "AssetBrowserModel.h"
 #include "AssetBrowserPanel.h"
@@ -32,6 +33,7 @@ void SelectAsset(const AssetRecord &record, EditorPanelState &state, const Asset
 void OpenAsset(const AssetRecord &record, EditorPanelState &state) {
     const auto &id = record.id;
     const auto name = std::filesystem::path(record.relativePath).filename().string();
+    if (record.type == AssetType::UI && OpenUIDocument(state, id)) return;
     if (record.type == AssetType::Terrain) {
         state.terrainEditAsset = id;
         state.showTerrain = true;

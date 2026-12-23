@@ -1,3 +1,4 @@
+#include "UIAssetEditor.h"
 #include "Prefab.h"
 #include "ComponentEditors.h"
 #include "EditorPanelWidgets.h"
@@ -443,14 +444,7 @@ void DrawAssetDetails(EditorDocument &doc, EditorPanelState &state, EditorReques
             }
             if (record->type == AssetType::UI && state.mode == EditorMode::Edit) {
                 if (ImGui::Button("Edit UI document"))
-                    state.showUIDocument = true;
-                if (state.showUIDocument) {
-                    ImGui::SetNextWindowPos({120, 45}, ImGuiCond_FirstUseEver);
-                    ImGui::SetNextWindowSize({1040, 700}, ImGuiCond_FirstUseEver);
-                    if (ImGui::Begin("UI document", &state.showUIDocument))
-                        DrawUIAssetDocument(*record, state);
-                    ImGui::End();
-                }
+                    OpenUIDocument(state, record->id);
             }
             if (record->type == AssetType::Prefab && state.mode == EditorMode::Edit &&
                 ImGui::Button("Place prefab instance")) {

@@ -1,4 +1,5 @@
 #include "AssetBrowserPanel.h"
+#include "UIAssetEditor.h"
 #include "../authoring/AuthoringDocument.h"
 #include "AnimationTimeline.h"
 #include "AuthoringJSON.h"
@@ -301,6 +302,145 @@ void EditorAutomation::RunCommandCheck(const char *route) {
     auto &io = ImGui::GetIO();
     auto &doc = app.m_document;
     auto &ui = app.m_panels;
+    if (std::string(route) == "ui-workspace") {
+        // Only exercise asset creation in a deliberately marked scratch project.
+        if (!fs::is_regular_file(fs::path(app.m_project.RootDir()) / ".ui-workspace-fixture")) {
+            navigationCheck(false, "missing isolated UI fixture marker");
+            app.m_quit = true;
+            return;
+        }
+        auto *bar = ImGui::FindWindowByName("##workspaceToolbar");
+        auto *panel = ImGui::FindWindowByName("UI document");
+        auto &stack = ImGui::GetCurrentContext()->OpenPopupStack;
+        auto press = [&](ImGuiWindow *window, const char *label) {
+            if (window) ImGui::ActivateItemByID(window->GetID(label));
+            else navigationCheck(false, label);
+        };
+        ImGuiWindow *structure = nullptr;
+        for (auto *w : ImGui::GetCurrentContext()->Windows)
+            if (w->Active && w->ParentWindow == panel && std::strstr(w->Name, "UI document/UI structure")) structure = w;
+        const auto has = [&](const char *id) { return ui.uiPreviewLayout.count(id) != 0; };
+        switch (autotestFrame) {
+        case 12: press(bar, "###workspacePreset"); break;
+        case 15: if (!stack.empty()) press(stack.back().Window, "UI"); break;
+        case 21:
+            navigationCheck(panel && panel->DockTabIsVisible && panel->Size.x > width*.85f &&
+                            app.m_preferences.WorkspaceName() == "UI", "dedicated UI workspace");
+            press(panel, "New menu");
+            break;
+        case 26:
+            navigationCheck(has("volume") && has("hints") && ui.uiPreviewToken && !doc.IsDirty(),
+                            "menu preview leaves scene clean");
+            screenshot(std::string(autotest) + ".menu.png");
+            press(structure, "Add child panel");
+            break;
+        case 29:
+            navigationCheck(has("element_5"), "add UI child");
+            for (auto *w : ImGui::GetCurrentContext()->Windows)
+                if (w->Active && w->ParentWindow == panel && std::strstr(w->Name, "UI properties and source"))
+                    press(w, "Anchor preset");
+            break;
+        case 32:
+            if (!stack.empty()) press(stack.back().Window, "Bottom right");
+            break;
+        case 35:
+            navigationCheck(has("element_5") && ui.uiPreviewLayout.at("element_5").rect.position.x > 900,
+                            "bottom right anchor moves child");
+            press(structure, "Undo UI");
+            break;
+        case 38:
+            navigationCheck(has("element_5") && ui.uiPreviewLayout.at("element_5").rect.position.x < 10,
+                            "anchor undo restores origin");
+            press(structure, "Redo UI");
+            break;
+        case 40:
+            press(structure, "Modal (pause gameplay)");
+            break;
+        case 42:
+            navigationCheck(ui.uiPreviewDocument.modal, "modal keyboard focus enabled");
+            break;
+        case 45:
+            navigationCheck(has("element_5") && ui.uiPreviewLayout.at("element_5").rect.position.x > 900, "anchor redo");
+            press(structure, "Save UI source");
+            break;
+        case 48: press(panel, "Add to scene"); break;
+        case 51:
+            navigationCheck(doc.IsDirty() && doc.CanUndo(), "menu scene binding");
+            press(panel, "New HUD");
+            break;
+        case 56:
+            navigationCheck(has("score") && has("objective"), "HUD preview");
+            press(panel, "Add to scene");
+            break;
+        case 60: {
+            std::string error;
+            const auto count = [&] {
+                const auto &objects = doc.GetScene().Objects();
+                return std::count_if(objects.begin(), objects.end(), [](const auto &o) {
+                    return o.ui && o.ui->name.find("ui_") == 0;
+                });
+            };
+            navigationCheck(count() == 2, "two independent UI documents");
+            doc.Undo();
+            navigationCheck(count() == 1 && has("score"), "scene undo retains UI asset");
+            doc.Redo();
+            navigationCheck(count() == 2 && doc.Save(error), "scene redo and save");
+            screenshot(std::string(autotest) + ".hud.png");
+            const auto *hud = ui.assets->FindByRelativePath("Assets/ui/hud.judasui");
+            if (panel && hud) {
+                const auto seed = panel->GetID(hud->id.c_str());
+                const auto table = ImHashStr("UI authoring columns", 0, seed);
+                ImGui::ActivateItemByID(ImHashStr("Phone", 0, table));
+            }
+            break;
+        }
+        case 65:
+            navigationCheck(ui.uiPreviewResolution == glm::ivec2(390,844) && has("score") &&
+                            ui.uiPreviewLayout.at("score").rect.position.y > 300,
+                            "portrait preview uses runtime layout");
+            screenshot(std::string(autotest) + ".phone.png");
+            break;
+        case 66:
+        case 68:
+        case 70: {
+            // Map the real preview image and runtime element bounds back to desktop pixels.
+            if (!panel || !has("score")) break;
+            const auto &box = ui.uiPreviewLayout.at("score").rect;
+            const auto point = (box.position + box.size*.5f) / glm::vec2(ui.uiPreviewResolution);
+            auto *draw = panel->DrawList;
+            for (const auto &cmd : draw->CmdBuffer) {
+                if (cmd.GetTexID() != ImTextureID(ui.uiPreviewToken) || cmd.ElemCount != 6) continue;
+                auto a = draw->VtxBuffer[draw->IdxBuffer[cmd.IdxOffset]+cmd.VtxOffset].pos;
+                auto b = draw->VtxBuffer[draw->IdxBuffer[cmd.IdxOffset+2]+cmd.VtxOffset].pos;
+                const glm::vec2 target{a.x+(b.x-a.x)*point.x, a.y+(b.y-a.y)*point.y};
+                WarpPoint(target, "UI document");
+                if (autotestFrame != 66) io.AddMouseButtonEvent(0, autotestFrame == 68);
+                break;
+            }
+            break;
+        }
+        case 73: press(structure, "Add child panel"); break;
+        case 76: {
+            const auto &elements = ui.uiPreviewDocument.elements;
+            navigationCheck(elements.size() == 4 && elements.back().parent == "score",
+                            "canvas pick directs child to HUD score");
+            const auto *menuAsset = ui.assets->FindByRelativePath("Assets/ui/menu.judasui");
+            if (menuAsset) OpenUIDocument(ui, menuAsset->id);
+            break;
+        }
+        case 79: press(panel, "Keep editing"); break;
+        case 82:
+            navigationCheck(has("score") && has("element_4") && !doc.IsDirty(),
+                            "cancel document switch keeps draft outside scene history");
+            press(structure, "Undo UI");
+            break;
+        case 85:
+            navigationCheck(has("score") && !has("element_4"), "undo recovered draft");
+            app.m_quit = true;
+            break;
+        }
+        return;
+    }
     if (std::string(route) == "layouts" || std::string(route) == "restart") {
         auto &prefs = app.m_preferences;
         const float scale = std::getenv("JUDAS_EDITOR_AUTOTEST_LARGE") ? 1.5f : 1.f;

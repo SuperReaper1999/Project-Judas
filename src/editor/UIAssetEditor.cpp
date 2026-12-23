@@ -1,3 +1,5 @@
+#include "UIAssetEditor.h"
+#include "AssetBrowserPanel.h"
 #include "ComponentEditors.h"
 #include "EditorPanelWidgets.h"
 #include "EditorPanels.h"
@@ -24,6 +26,11 @@ using namespace EditorPanelWidgets;
 
 // Per-editor authoring draft: no function-static document shared between sessions.
 struct EditorUIAssetState {
+    std::string root, request, active;
+    int canvasFrame = -1;
+    glm::ivec2 lastResolution{};
+    int grid = 8;
+    bool guide = false;
     AuthoringDocument document;
     UIDocument source;
     std::string error;
@@ -36,6 +43,181 @@ struct EditorUIAssetState {
     UIElement clipboard;
     bool hasClipboard = false;
 };
+
+namespace {
+EditorUIAssetState &Session(EditorPanelState &state) {
+    const auto root = state.assets ? state.assets->AssetsDir() : std::string{};
+    if (!state.uiAuthoring || state.uiAuthoring->root != root) {
+        state.uiAuthoring = std::make_shared<EditorUIAssetState>();
+        state.uiAuthoring->root = root;
+        state.uiCanvasPreview = true;
+        state.uiPreviewToken = 0;
+        state.uiCanvasSelected.clear();
+        state.uiCanvasPick = {-1, -1};
+        state.uiPreviewLayout.clear();
+    }
+    return *state.uiAuthoring;
+}
+
+void CreateLayout(EditorPanelState &state, bool menu) {
+    namespace fs = std::filesystem;
+    auto &db = *state.assets;
+    auto directory = fs::path(db.AssetsDir()) / "ui";
+    std::error_code ec;
+    if (fs::is_symlink(directory, ec) || (!fs::create_directories(directory, ec) && ec)) {
+        state.status = "Cannot create the project UI folder";
+        return;
+    }
+    UIDocument layout;
+    auto add = [&](const char *id, UIKind kind, glm::vec2 anchor, glm::vec2 offset,
+                   glm::vec2 size, const char *label) {
+        auto &item = layout.elements.emplace_back();
+        item.id = id;
+        item.kind = kind;
+        if (kind != UIKind::Canvas) item.parent = "canvas";
+        item.anchorMin = item.anchorMax = item.align = anchor;
+        item.offset = offset;
+        item.size = size;
+        item.text = label;
+        item.textAlign = {.5f,.5f};
+        item.accessibleLabel = label;
+        if (kind != UIKind::Canvas) item.background = {.05f,.1f,.16f,.95f};
+    };
+    add("canvas", UIKind::Canvas, {}, {}, {}, "");
+    if (menu) {
+        add("title", UIKind::Text, {.5f,.5f}, {0,-64}, {320,52}, "Hints and volume");
+        add("hints", UIKind::Toggle, {.5f,.5f}, {}, {320,52}, "Show hints");
+        add("volume", UIKind::Slider, {.5f,.5f}, {0,64}, {320,52}, "Volume");
+        layout.elements.back().value = .65f;
+        layout.elements.back().color = {.12f,.77f,.75f,1};
+        layout.elements.back().text.clear(); // Slider fill and text share a tint.
+        layout.elements.back().accessibleLabel = "Volume";
+    } else {
+        add("objective", UIKind::Text, {0,0}, {24,24}, {320,52}, "Reach the checkpoint");
+        add("score", UIKind::Text, {1,0}, {-24,24}, {160,52}, "Score 0");
+    }
+    const std::string stem = menu ? "menu" : "hud";
+    for (unsigned i = 1; i <= 1000; ++i) {
+        auto path = directory / (stem + (i == 1 ? "" : std::to_string(i)) + ".judasui");
+        auto available = [&](const fs::path &candidate) {
+            return fs::symlink_status(candidate, ec).type() == fs::file_type::not_found;
+        };
+        if (!available(path) || !available(path.string() + kAssetMetaExtension)) continue;
+        std::string error;
+        AssetRecord created;
+        if (!SaveUIDocument(path.string(), layout, error)) {
+            state.status = error;
+            return;
+        }
+        if (!db.Track(path.string(), created, error)) {
+            fs::remove(path, ec);
+            state.status = error;
+            return;
+        }
+        OpenUIDocument(state, created.id);
+        state.status = "Created " + created.relativePath + ". Assign it to a Runtime UI component for Play.";
+        return;
+    }
+    state.status = "Choose a different name in Asset Browser.";
+}
+} // namespace
+
+bool OpenUIDocument(EditorPanelState &state, const std::string &id) {
+    const auto *asset = state.assets ? state.assets->Find(id) : nullptr;
+    if (state.mode != EditorMode::Edit || !asset || asset->missing || asset->type != AssetType::UI)
+        return false;
+    auto &ui = Session(state);
+    ui.request = id;
+    state.showUIDocument = true;
+    state.focusCommandWindow = "UI document";
+    return true;
+}
+
+bool UIWorkspacePreviewVisible(const EditorPanelState &state) {
+    return state.showUIDocument && state.uiAuthoring && state.uiAuthoring->loaded &&
+           state.uiAuthoring->canvasFrame == ImGui::GetFrameCount();
+}
+
+void DrawUIDocumentPanel(EditorDocument &doc, EditorPanelState &state) {
+    const auto size = ImGui::GetMainViewport()->WorkSize;
+    ImGui::SetNextWindowSize({std::min(1140.f, size.x*.92f), std::min(730.f, size.y*.86f)}, ImGuiCond_FirstUseEver);
+    if (!BeginEditorPanel("UI document", &state.showUIDocument, state)) {
+        ImGui::End();
+        return;
+    }
+    if (!state.assets || !state.project || !state.project->IsLoaded() || state.mode != EditorMode::Edit) {
+        ImGui::TextWrapped("Open a project in Edit mode to author a menu or HUD.");
+        ImGui::End();
+        return;
+    }
+    auto &ui = Session(state);
+    if (ui.request.empty() && ui.active.empty()) OpenUIDocument(state, state.browserSelection);
+    auto *current = state.assets->Find(ui.active);
+    ImGui::SetNextItemWidth(std::clamp(ImGui::GetContentRegionAvail().x*.45f, 120.f, 420.f));
+    if (ImGui::BeginCombo("##document", current ? current->relativePath.c_str() : "Choose a UI document")) {
+        std::string picked;
+        if (DrawTypedAssetRows(state, AssetType::UI, ui.active, picked)) OpenUIDocument(state, picked);
+        ImGui::EndCombo();
+    }
+    if (current && current->type == AssetType::UI && !current->missing && ui.loaded) {
+        const auto &objects = doc.GetScene().Objects();
+        const bool bound = std::any_of(objects.begin(), objects.end(), [&](const auto &o) {
+            return o.ui && o.ui->asset == current->id;
+        });
+        if (ImGui::GetContentRegionAvail().x > 200) ImGui::SameLine();
+        ImGui::BeginDisabled(bound || ui.document.Dirty() || ui.pending || ui.sourceDirty);
+        if (ImGui::Button(bound ? "In scene" : "Add to scene")) {
+            const std::string name = "ui_" + current->id;
+            doc.BeginEdit();
+            auto &object = doc.GetScene().CreateObject(std::filesystem::path(current->path).stem().string());
+            object.ui = SceneUIComponent{current->id, name, true};
+            doc.Select(object.id);
+            doc.CommitEdit(false);
+            state.status = doc.ValidationError().empty() ? "Added Runtime UI. Save the scene before exporting."
+                                                          : doc.ValidationError();
+        }
+        ImGui::EndDisabled();
+    }
+    const bool dirty = ui.loaded && (ui.document.Dirty() || ui.pending || ui.sourceDirty);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(dirty);
+    if (ImGui::Button("New menu")) CreateLayout(state, true);
+    ImGui::SameLine();
+    if (ImGui::Button("New HUD")) CreateLayout(state, false);
+    ImGui::EndDisabled();
+    if (dirty) {
+        ImGui::SameLine();
+        ImGui::TextColored({1,.72f,.34f,1}, "Unsaved UI");
+    }
+    if (ui.request == ui.active) ui.request.clear();
+    if (!ui.request.empty() && dirty) {
+        ImGui::TextWrapped("Save the current draft below before switching, or choose an action.");
+        if (ImGui::Button("Keep editing")) ui.request.clear();
+        ImGui::SameLine();
+        if (ImGui::Button("Discard and switch")) ui.loaded = false;
+    }
+    if (!ui.request.empty() && (!dirty || !ui.loaded)) {
+        ui.active = ui.request;
+        ui.request.clear();
+        ui.loaded = false;
+        ui.document = {};
+        state.uiCanvasSelected.clear();
+        state.uiCanvasPick = {-1,-1};
+        state.uiPreviewLayout.clear();
+        state.uiPreviewToken = 0;
+    }
+    current = state.assets->Find(ui.active);
+    if (!current || current->missing || current->type != AssetType::UI) {
+        ImGui::TextWrapped("Choose a registered UI document or create one above. Add Runtime UI to an object and bind the document before Play.");
+    } else if (current->readOnly) {
+        ImGui::TextWrapped("This document is read-only. Choose a writable project asset.");
+    } else {
+        ImGui::PushID(current->id.c_str());
+        DrawUIAssetDocument(*current, state);
+        ImGui::PopID();
+    }
+    ImGui::End();
+}
 
 void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
     if (!state.uiAuthoring)
@@ -63,7 +245,7 @@ void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
         ++state.uiPreviewRevision;
         textGeneration = ~uint64_t(0);
     };
-    if (document.Path() != record.path) {
+    if (!loaded || document.Path() != record.path) {
         if (loaded && (document.Dirty() || pending || sourceDirty)) {
             ImGui::TextWrapped("Unsaved UI %s. Save or discard before opening another document.",
                                document.Path().c_str());
@@ -91,13 +273,18 @@ void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
         pending = false;
         return true;
     };
-    if (!ImGui::BeginTable("UI authoring columns", 2, ImGuiTableFlags_Resizable))
+    const float width = ImGui::GetContentRegionAvail().x;
+    const float em = ImGui::GetFontSize();
+    const bool wide = width >= em * 64;
+    if (!ImGui::BeginTable(wide ? "UI authoring columns" : "UI compact", wide ? 3 : 2,
+                           ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV))
         return;
-    ImGui::TableSetupColumn("Properties / source", ImGuiTableColumnFlags_WidthFixed, 440);
+    if (wide) ImGui::TableSetupColumn("Elements", ImGuiTableColumnFlags_WidthFixed, em * 14);
+    ImGui::TableSetupColumn("Properties", ImGuiTableColumnFlags_WidthFixed, std::min(width*.46f, em*23));
     ImGui::TableSetupColumn("Canvas", ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableNextColumn();
-    ImGui::BeginChild("UI properties and source", {0, 0}, true);
-    ImGui::Text("%s%s", record.relativePath.c_str(), document.Dirty() || pending ? " *" : "");
+    ImGui::BeginChild("UI structure", {0, 0}, true);
+    ImGui::TextUnformatted("Document");
     if (document.ExternalChanged())
         ImGui::TextColored({1, .6f, .2f, 1},
                            "External edit detected; saving is blocked until reviewed reload.");
@@ -109,12 +296,18 @@ void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
         else
             state.status = error;
     }
-    ImGui::SameLine();
-    if (ImGui::Button("Reload (discard dirty UI)")) {
-        if (document.Load("ui", record.path, error))
-            reloadTyped();
+    if (ImGui::Button("Reload source")) {
+        if (pending || sourceDirty || document.Dirty()) ImGui::OpenPopup("Discard UI edits?");
+        else if (document.Load("ui", record.path, error)) reloadTyped();
     }
-    ImGui::SameLine();
+    if (ImGui::BeginPopup("Discard UI edits?")) {
+        if (ImGui::Button("Discard and reload")) {
+            if (document.Load("ui", record.path, error)) reloadTyped();
+            ImGui::CloseCurrentPopup();
+        }
+        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
     if (ImGui::Button("Undo UI")) {
         if (sourceDirty)
             state.status = "Apply or explicitly discard the named source draft before visual undo";
@@ -125,23 +318,27 @@ void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
     if (ImGui::Button("Redo UI")) {
         if (sourceDirty)
             state.status = "Apply or explicitly discard the named source draft before visual redo";
-        else if (document.Redo())
+        else if (flush() && document.Redo())
             reloadTyped();
     }
     if (selected < 0 || selected >= int(source.elements.size()))
         selected = 0;
     if (!state.uiCanvasSelected.empty()) {
+        selection.clear();
         for (size_t i = 0; i < source.elements.size(); ++i)
             if (source.elements[i].id == state.uiCanvasSelected)
                 selected = int(i);
         state.uiCanvasSelected.clear();
     }
     auto before = SerializeUIDocument(source);
+    ImGui::BeginDisabled(sourceDirty);
     ImGui::Checkbox("Document visible", &source.visible);
-    ImGui::SameLine();
     ImGui::Checkbox("Document enabled", &source.enabled);
     ImGui::Checkbox("Modal (pause gameplay)", &source.modal);
-    ImGui::BeginChild("UI hierarchy", {0, 130}, true);
+    ImGui::SetItemTooltip("Modal takes keyboard focus and pauses simulation. Provide a close action in your script. Non-modal controls need an uncaptured pointer.");
+    ImGui::TextUnformatted("Hierarchy");
+    ImGui::BeginChild("UI hierarchy", {0, wide ? std::max(110.f, ImGui::GetContentRegionAvail().y - em*6) : 120.f}, true,
+                      ImGuiWindowFlags_HorizontalScrollbar);
     for (size_t i = 0; i < source.elements.size(); ++i) {
         ImGui::PushID(int(i));
         auto &e = source.elements[i];
@@ -168,7 +365,6 @@ void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
         source.elements.push_back(e);
         selected = int(source.elements.size()) - 1;
     }
-    ImGui::SameLine();
     if (selected && ImGui::Button("Duplicate subtree")) {
         auto root = source.elements[selected].id;
         std::set<std::string> members{root};
@@ -200,6 +396,15 @@ void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
             }
         source.elements.insert(source.elements.end(), copies.begin(), copies.end());
     }
+    ImGui::EndDisabled();
+    if (wide) {
+        ImGui::EndChild();
+        ImGui::TableNextColumn();
+        ImGui::BeginChild("UI properties and source", {0, 0}, true);
+    }
+    ImGui::BeginDisabled(sourceDirty);
+    ImGui::TextUnformatted("Properties");
+    ImGui::PushItemWidth(-ImGui::GetFontSize()*9);
     auto &e = source.elements[selected];
     auto str = [](const char *label, std::string &s) {
         char b[16385];
@@ -210,17 +415,18 @@ void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
     ImGui::TextDisabled("Stable ID: %s", e.id.c_str());
     if (selected) {
         if (ImGui::BeginCombo("Parent", e.parent.c_str())) {
-            for (auto &parent : source.elements)
-                if (parent.id != e.id && ImGui::Selectable(parent.id.c_str(), e.parent == parent.id))
-                    e.parent = parent.id;
+            for (int i = 0; i < selected; ++i) {
+                const auto &parent = source.elements[i];
+                if (ImGui::Selectable(parent.id.c_str(), e.parent == parent.id)) e.parent = parent.id;
+            }
             ImGui::EndCombo();
         }
     }
-    int kind = int(e.kind);
+    int kind = int(e.kind) - 1;
     if (selected && ImGui::Combo("Element type", &kind,
-                                 "Canvas\0Panel\0Text\0Image\0Button\0Slider\0Toggle\0Text "
+                                 "Panel\0Text\0Image\0Button\0Slider\0Toggle\0Text "
                                  "input\0Scroll container\0Virtual list\0"))
-        e.kind = UIKind(kind);
+        e.kind = UIKind(kind + 1);
     int flow = int(e.flow);
     if (ImGui::Combo("Child layout", &flow, "Free\0Horizontal\0Vertical\0"))
         e.flow = UIFlow(flow);
@@ -236,6 +442,23 @@ void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
     ImGui::SameLine();
     ImGui::Checkbox("Enabled", &e.enabled);
     ImGui::Checkbox("Clip children", &e.clip);
+    if (selected) {
+        if (ImGui::BeginCombo("Anchor preset", "Place and align...")) {
+            const char *places[] = {"Top left", "Top centre", "Top right", "Centre left", "Centre",
+                                    "Centre right", "Bottom left", "Bottom centre", "Bottom right"};
+            for (int i = 0; i < 9; ++i)
+                if (ImGui::Selectable(places[i])) {
+                    e.anchorMin = e.anchorMax = e.align = glm::vec2((i%3)*.5f, (i/3)*.5f);
+                    e.offset = {};
+                }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("Sets anchors and pivot, then clears offset. Parent flow still applies.");
+        ImGui::SliderInt("Grid (px)", &ui.grid, 1, 64);
+        if (ImGui::Button("Snap offset to grid"))
+            e.offset = glm::round(e.offset / float(ui.grid)) * float(ui.grid);
+    } else ImGui::InputFloat2("Reference pixels", &source.reference.x);
+    ImGui::BeginDisabled(!selected);
     ImGui::InputFloat2("Anchor min", &e.anchorMin.x);
     ImGui::InputFloat2("Anchor max", &e.anchorMax.x);
     ImGui::InputFloat2("Offset (reference px)", &e.offset.x);
@@ -243,6 +466,7 @@ void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
     ImGui::InputFloat2("Relative size", &e.relativeSize.x);
     ImGui::InputFloat2("Pivot alignment", &e.align.x);
     ImGui::InputFloat4("Margins L T R B", &e.margin.x);
+    ImGui::EndDisabled();
     ImGui::InputFloat4("Padding L T R B", &e.padding.x);
     ImGui::InputFloat("Spacing", &e.spacing);
     ImGui::ColorEdit4("Background", &e.background.x);
@@ -298,7 +522,7 @@ void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
     if (ImGui::CollapsingHeader("Drag and drop")) {
         str("Drag category", e.dragType);
         str("Accept category", e.dropType);
-        ImGui::TextWrapped("Matching nonempty categories permit transfer requests. JavaScript owns item "
+        ImGui::TextWrapped("Matching nonempty categories permit transfer requests. JudasJS owns item "
                            "validation and mutation. Pointer drag or focus + Activate; Back cancels.");
     }
     if (e.kind == UIKind::Image)
@@ -335,6 +559,8 @@ void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
                               source.elements.end());
         selected = 0;
     }
+    ImGui::PopItemWidth();
+    ImGui::EndDisabled();
     auto after = SerializeUIDocument(source);
     if (after != before)
         pending = true;
@@ -368,7 +594,16 @@ void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
     }
     ImGui::EndChild();
     ImGui::TableNextColumn();
-    ImGui::TextUnformatted("Canvas - normal runtime layout / shaping");
+    ui.canvasFrame = ImGui::GetFrameCount();
+    ImGui::TextUnformatted("Canvas");
+    if (ImGui::Button("Desktop")) state.uiPreviewResolution = {1280,720};
+    ImGui::SameLine();
+    if (ImGui::Button("Phone")) state.uiPreviewResolution = {390,844};
+    ImGui::SameLine();
+    if (ImGui::Button("Rotate")) std::swap(state.uiPreviewResolution.x, state.uiPreviewResolution.y);
+    ImGui::Checkbox("5% guide", &ui.guide);
+    ImGui::SetItemTooltip("Preview only. This guide does not read device insets or change layout.");
+    ImGui::SameLine();
     ImGui::Checkbox("Runtime canvas preview", &state.uiCanvasPreview);
     ImGui::InputInt2("Preview resolution", &state.uiPreviewResolution.x);
     state.uiPreviewResolution =
@@ -386,16 +621,35 @@ void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
             ImGui::EndCombo();
         }
     }
-    if (state.uiCanvasPreview && state.uiPreviewToken) {
-        float width = std::max(160.f, ImGui::GetContentRegionAvail().x),
-              height = width * state.uiPreviewResolution.y / state.uiPreviewResolution.x;
+    const auto resolution = state.uiPreviewResolution;
+    if (state.uiCanvasPreview && state.uiPreviewToken && ui.lastResolution == resolution &&
+        ImGui::GetContentRegionAvail().x > 0) {
+        const float scale = std::min(ImGui::GetContentRegionAvail().x / resolution.x,
+                                     std::max(64.f, ImGui::GetContentRegionAvail().y - em) / resolution.y);
+        const float width = resolution.x * scale, height = resolution.y * scale;
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (ImGui::GetContentRegionAvail().x-width)*.5f);
         auto origin = ImGui::GetCursorScreenPos();
         ImGui::Image(ImTextureID(state.uiPreviewToken), {width, height}, {0, 1}, {1, 0});
+        auto outline = [&](glm::vec2 lo, glm::vec2 hi, ImU32 colour) {
+            ImGui::GetWindowDrawList()->AddRect({origin.x + lo.x*scale, origin.y + lo.y*scale},
+                {origin.x + hi.x*scale, origin.y + hi.y*scale}, colour, 0, 0, 2);
+        };
+        ImGui::PushClipRect(origin, {origin.x + width, origin.y + height}, true);
+        if (ui.guide) outline(glm::vec2(resolution)*.05f, glm::vec2(resolution)*.95f, IM_COL32(255,208,83,180));
+        if (selected >= 0 && selected < int(source.elements.size())) {
+            auto it = state.uiPreviewLayout.find(source.elements[selected].id);
+            if (it != state.uiPreviewLayout.end() && it->second.visible) {
+                const auto &box = it->second.rect;
+                outline(box.position, box.position + box.size, IM_COL32(74,229,224,255));
+            }
+        }
+        ImGui::PopClipRect();
         if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(0)) {
             auto mouse = ImGui::GetMousePos();
             state.uiCanvasPick = {(mouse.x - origin.x) / width * state.uiPreviewResolution.x,
                                   (mouse.y - origin.y) / height * state.uiPreviewResolution.y};
         }
     }
+    ui.lastResolution = state.uiCanvasPreview ? resolution : glm::ivec2{};
     ImGui::EndTable();
 }

@@ -1,3 +1,4 @@
+#include "UIAssetEditor.h"
 #include "EditorCorePanels.h"
 #include "EditorConsolePanel.h"
 #include "EditorPanelRegistry.h"
@@ -18,6 +19,9 @@ void RegisterEditorCorePanels(EditorPanelRegistry &registry) {
                  [](auto &c) { DrawInspectorPanel(c.document, c.panels, &c.requests); });
     registry.Add({"assets", "Asset Browser", "Content", author, &EditorPanelState::showAssetBrowser, {}, "files content library"},
                  [](auto &c) { DrawAssetBrowserPanel(c.document, c.panels, c.requests); });
+    registry.Add({"ui", "UI document", "Content", author, &EditorPanelState::showUIDocument, {},
+                  "canvas HUD menu anchors layout"},
+                 [](auto &c) { DrawUIDocumentPanel(c.document, c.panels); });
     registry.Add({"scene-settings", "Scene settings", "Scene", author, &EditorPanelState::showSceneSettings},
                  [](auto &c) { DrawSceneSettingsPanel(c.document, c.panels); });
     registry.Add({"world", "World building", "World", author, &EditorPanelState::showWorldBuilding},

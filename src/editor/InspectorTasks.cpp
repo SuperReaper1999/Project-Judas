@@ -1,3 +1,4 @@
+#include "UIAssetEditor.h"
 #include "InspectorTasks.h"
 #include "EditorCreationMenu.h"
 #include "EditorPanels.h"
@@ -108,7 +109,7 @@ bool InspectBoundUI(const SceneObject &o, EditorPanelState &state) {
     if (state.mode != EditorMode::Edit || !o.ui || !state.assets)
         return false;
     const auto *record = state.assets->Find(o.ui->asset);
-    if (!record || record->type != AssetType::UI)
+    if (!record || record->missing || record->type != AssetType::UI)
         return false;
     const auto old = state.browserSelection;
     state.browserSelection = record->id;
@@ -116,8 +117,7 @@ bool InspectBoundUI(const SceneObject &o, EditorPanelState &state) {
         state.browserSelection = old;
         return false;
     }
-    state.showUIDocument = true;
-    return true;
+    return OpenUIDocument(state, record->id);
 }
 
 void DrawInspectorTasks(const SceneObject &o, EditorPanelState &state, EditorRequests &requests) {
