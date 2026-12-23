@@ -401,6 +401,10 @@ void EditorAutomation::AfterRender(EditorRequests &deferredRequests) {
     if (!autotest)
         return;
     ++autotestFrame;
+    if (const char *route = std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS")) {
+        RunCommandCheck(route);
+        return;
+    }
     if (const char *mode = std::getenv("JUDAS_EDITOR_AUTOTEST_PLUGIN")) {
         RunPluginCheck(mode);
         return;
@@ -663,11 +667,24 @@ void EditorAutomation::RunMultiPluginCheck(const std::string &mode) {
         return;
     }
     if (autotestFrame == 12) {
+        std::vector<EditorAction> actions;
+        std::string focus;
+        set.AppendActions(actions);
+        if (!check(actions.empty() && !set.Reveal("gone", focus) && !set.Reveal("counter", focus),
+                   "search cannot load disabled or missing plugins"))
+            return;
         if (!check(!review->host.Enabled() && !drop->host.Enabled() && !counter->host.Enabled() &&
                        !set.Act(*review, Action::Enable) && set.Act(*drop, Action::Enable) &&
                        set.Act(*counter, Action::Enable) && set.Act(*review, Action::Enable) &&
                        !set.Act(*counter, Action::Disable) && !set.Act(*counter, Action::Reload),
                    "explicit activation and dependency locks"))
+            return;
+        set.AppendActions(actions);
+        counter->host.ShowPanel(false);
+        if (!check(std::any_of(actions.begin(), actions.end(), [](const auto &a) {
+                       return a.id == "plugin.counter" && a.Matches("counter");
+                   }) && set.Reveal("counter", focus) && counter->host.Visible() &&
+                       focus == counter->host.WindowName(), "enabled plugin resolves by stable ID"))
             return;
         doc.Select(doc.GetScene().Objects().front().id);
         autotestBaseline = doc.SelectedObject()->name;

@@ -319,6 +319,38 @@ two-process restore and uninterrupted control.
 
 ## Desktop editor and SDK checks
 
+### Renatus command coverage
+
+| Surface | Shared actions | Evidence and limits |
+| --- | --- | --- |
+| Create, hierarchy and palette | 32 object kinds and three root-only world tools | Creation-menu and hierarchy tests cover filtered activation, parent placement, unknown ID, missing project, incompatible inputs, Play rejection and cancellation. The desktop probe creates a third-person player and checks one Undo. |
+| Window and palette | 24 visibility-backed panels | The workspace test checks disabled phases, missing IDs and focus requests. Visibility does not guarantee that every panel has data to display. |
+| Scene | Save, Undo, Redo and Focus selection | Menu and keyboard share the request path. Save, Undo and Redo also have toolbar controls. The desktop probe exercises Undo through both command routes. |
+| Content | Asset tools and selected asset details | The desktop probe opens tools from Edit → Find command and checks that Redo survives. Asset-specific edits still belong to the browser. |
+| Plugins | One result per enabled panel | The multi-plugin check resolves an enabled panel and rejects missing and disabled entries. Plugin activation remains in Window. |
+
+Run the desktop command check on a 1920×1080 desktop with both backends.
+Use a fresh output directory and the path to either the native binary directory
+or a staged SDK. The test copies Browser Player Lab from the checkout as
+external user content. It uses ImGui menu activation and injected keyboard
+events in the real editor. It checks the drawable size, backend, scene
+history, player creation and unchanged saved scene and project. It does not
+measure human search time. The 1080p pass uses desktop fullscreen.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -B tests/desktop_editor_commands.py "$SDK" build/command-check
+```
+
+The baseline interaction is two menu activations (Create, then the item)
+versus a shortcut, a search term and Enter with no mouse clicks. Each
+`[dispatch]` log line times the final activation to the next rendered
+editor frame. It includes frame scheduling, excludes typing and does not
+measure asynchronous tool completion. Keep the two renderers and sizes
+separate. Project dialogs, import recipes, destructive edits and individual
+plugin buttons are outside this initial command inventory.
+
+### Desktop project workflows
+
 In the Hierarchy root creation menu or Create, search for **heightmap** to
 create a landscape, **railway** for Road spline or **shoreline** for Water Brush.
 Selecting an existing landscape exposes Sculpt, Paint and Materials in its

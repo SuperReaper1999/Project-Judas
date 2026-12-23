@@ -1,3 +1,4 @@
+#include "AssetBrowserPanel.h"
 #include "../authoring/AuthoringDocument.h"
 #include "AnimationTimeline.h"
 #include "AuthoringJSON.h"
@@ -279,5 +280,112 @@ void EditorAutomation::RunWorkspaceChecks() {
                                 app.m_sceneViewport.gesture.Active() == EditorCameraGesture::None,
                             "ordinary Stop returns an uncaptured scene camera");
         }
+    }
+}
+
+void EditorAutomation::RunCommandCheck(const char *route) {
+    // The desktop harness supplies an isolated writable fixture and a requested drawable.
+    const bool menu = std::string(route) == "menu";
+    const int width = std::getenv("JUDAS_EDITOR_AUTOTEST_1080") ? 1920 : 1280;
+    const int height = width == 1920 ? 1080 : 720;
+    if (autotestFrame == 1) {
+        SDL_SetWindowBordered(window.NativeWindow(), SDL_FALSE);
+        SDL_SetWindowSize(window.NativeWindow(), width, height);
+        if (width == 1920)
+            SDL_SetWindowFullscreen(window.NativeWindow(), SDL_WINDOW_FULLSCREEN_DESKTOP);
+    }
+    if (autotestFrame == 11) {
+        std::fprintf(stderr, "[drawable] %dx%d\n", window.Width(), window.Height());
+        navigationCheck(window.Width() == width && window.Height() == height, "requested drawable");
+    }
+    auto &io = ImGui::GetIO();
+    auto &doc = app.m_document;
+    auto &ui = app.m_panels;
+    const int step = (autotestFrame - 12) / 12;
+    const int tick = (autotestFrame - 12) % 12;
+    if (autotestFrame < 12) return;
+    constexpr const char *labels[] = {"Landscape (terrain)...", "Road spline...", "Water Brush...",
+                                      "Third-person player (JS + motor)", "Undo"};
+    constexpr const char *terms[] = {"heightmap", "kerb", "shoreline", "tps", "undo"};
+    if (step == 5 && !menu) {
+        // Enter the palette through Edit, then open the existing asset tools.
+        if (tick == 0) {
+            auto *bar = ImGui::FindWindowByName("##MainMenuBar");
+            if (bar) ImGui::ActivateItemByID(ImHashStr("Edit", 0, ImHashStr("##MenuBar", 0, bar->ID)));
+        }
+        auto &stack = ImGui::GetCurrentContext()->OpenPopupStack;
+        if (tick == 3 && !stack.empty() && stack.back().Window)
+            ImGui::ActivateItemByID(stack.back().Window->GetID("Find command..."));
+        if (tick == 7) io.AddInputCharactersUTF8("import tools");
+        if (tick == 8) io.AddKeyEvent(ImGuiKey_Enter, true);
+        if (tick == 9) io.AddKeyEvent(ImGuiKey_Enter, false);
+        if (tick == 11) {
+            navigationCheck(ui.showAssetBrowser && ui.assetBrowser && ui.assetBrowser->page == 2 && doc.CanRedo(),
+                            "Edit menu opens palette and material tools without losing Redo");
+            app.m_quit = true;
+        }
+        return;
+    }
+    if (step >= 5) {
+        app.m_quit = true;
+        return;
+    }
+    if (tick == 0) {
+        if (menu) {
+            const auto *bar = ImGui::FindWindowByName("##MainMenuBar");
+            if (!bar) {
+                navigationCheck(false, "main menu missing");
+                app.m_quit = true;
+                return;
+            }
+            ImGui::ActivateItemByID(ImHashStr(step == 4 ? "Edit" : "Create", 0, ImHashStr("##MenuBar", 0, bar->ID)));
+        } else {
+            io.AddKeyEvent(ImGuiMod_Ctrl, true);
+            io.AddKeyEvent(ImGuiMod_Shift, true);
+            io.AddKeyEvent(ImGuiKey_P, true);
+        }
+    }
+    if (!menu && tick == 1) {
+        io.AddKeyEvent(ImGuiKey_P, false);
+        io.AddKeyEvent(ImGuiMod_Shift, false);
+        io.AddKeyEvent(ImGuiMod_Ctrl, false);
+    }
+    if (tick == 4) {
+        auto &stack = ImGui::GetCurrentContext()->OpenPopupStack;
+        if (stack.empty() || !stack.back().Window) {
+            navigationCheck(false, "command surface did not open");
+            app.m_quit = true;
+            return;
+        }
+        if (menu) {
+            playRequestedAt = SDL_GetPerformanceCounter();
+            ImGui::ActivateItemByID(stack.back().Window->GetID(labels[step]));
+        }
+        else
+            io.AddInputCharactersUTF8(terms[step]);
+    }
+    if (!menu && tick == 6) {
+        if (step == 1) screenshot(std::string(autotest) + ".palette.png");
+        playRequestedAt = SDL_GetPerformanceCounter();
+        io.AddKeyEvent(ImGuiKey_Enter, true);
+    }
+    if (!menu && tick == 7) io.AddKeyEvent(ImGuiKey_Enter, false);
+    if (tick == (menu ? 5 : 7))
+        std::fprintf(stderr, "[dispatch] %s %s %.2f ms to next rendered frame\n", route, labels[step],
+                     1000.0 * (SDL_GetPerformanceCounter() - playRequestedAt) / SDL_GetPerformanceFrequency());
+    if (tick == 10) {
+        std::string current;
+        SaveSceneToString(doc.GetScene(), current);
+        const auto *player = doc.SelectedObject();
+        const bool unchanged = current == autotestBaseline && !doc.IsDirty() && !doc.CanUndo();
+        const bool ok = step == 0 ? unchanged && ui.showTerrain && !ui.terrainCreateRequested :
+                        step == 1 ? unchanged && ui.showRoadSpline && !ui.showLakeBrush :
+                        step == 2 ? unchanged && !ui.showRoadSpline && ui.showLakeBrush :
+                        step == 3 ? player && player->characterMotor && !player->scripts.empty() &&
+                                        player->name == "Third-person player" && doc.IsDirty() && doc.CanUndo() :
+                                    current == autotestBaseline && doc.CanRedo() && !doc.CanUndo();
+        navigationCheck(ok, labels[step]);
+        std::fprintf(stderr, "[commands] %s %s %s\n", route, labels[step], ui.status.c_str());
+        if (!ok) app.m_quit = true;
     }
 }

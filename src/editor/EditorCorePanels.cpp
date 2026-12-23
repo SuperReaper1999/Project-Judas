@@ -16,7 +16,7 @@ void RegisterEditorCorePanels(EditorPanelRegistry &registry) {
                  [](auto &c) { DrawHierarchyPanel(c.document, c.panels, c.requests); });
     registry.Add({"inspector", "Inspector", "Scene", observe, &EditorPanelState::showInspector},
                  [](auto &c) { DrawInspectorPanel(c.document, c.panels); });
-    registry.Add({"assets", "Asset Browser", "Content", author, &EditorPanelState::showAssetBrowser},
+    registry.Add({"assets", "Asset Browser", "Content", author, &EditorPanelState::showAssetBrowser, {}, "files content library"},
                  [](auto &c) { DrawAssetBrowserPanel(c.document, c.panels, c.requests); });
     registry.Add({"scene-settings", "Scene settings", "Scene", author, &EditorPanelState::showSceneSettings},
                  [](auto &c) { DrawSceneSettingsPanel(c.document, c.panels); });
@@ -24,9 +24,9 @@ void RegisterEditorCorePanels(EditorPanelRegistry &registry) {
                  [](auto &c) { DrawWorldBuildingPanel(c.document, c.panels); });
     registry.Add({"project", "Project Settings", "Project", author, &EditorPanelState::showProjectSettings},
                  [](auto &c) { DrawProjectSettingsPanel(c.document, c.panels, c.requests); });
-    registry.Add({"build", "Build and export", "Project", author, &EditorPanelState::showBuildExport},
+    registry.Add({"build", "Build and export", "Project", author, &EditorPanelState::showBuildExport, "Build & Export"},
                  [](auto &c) { DrawEditorBuildExportPanel(c.panels, c.requests); });
-    registry.Add({"retarget", "Animation retargeting", "Animation", author, &EditorPanelState::showRetarget},
+    registry.Add({"retarget", "Animation retargeting", "Animation", author, &EditorPanelState::showRetarget, "Animation retargeting | IMPORT > MAP > PREVIEW > BAKE"},
                  [](auto &c) { DrawRetargetPanel(c.panels, c.requests); });
     registry.Add({"regions", "World regions", "World", observe, &EditorPanelState::showWorldRegions},
                  [](auto &c) { DrawStreamingPanel(c.document, c.panels, c.requests); });
@@ -34,9 +34,9 @@ void RegisterEditorCorePanels(EditorPanelRegistry &registry) {
                  [](auto &c) { DrawRuntimeInspector(c.panels, c.requests); });
     registry.Add({"profiler", "Profiler", "Debug", observe, &EditorPanelState::showProfiler},
                  [](auto &c) { DrawProfilerPanel(c.panels); });
-    registry.Add({"help", "Navigation and shortcuts", "Help", observe, &EditorPanelState::showNavigationHelp},
+    registry.Add({"help", "Navigation and shortcuts", "Help", observe, &EditorPanelState::showNavigationHelp, "Editor help"},
                  [](auto &c) { DrawEditorNavigationHelp(c.panels, c.requests); });
     registry.Add(
-        {"browser-export", "Browser export", "Project", author, &EditorPanelState::showBrowserExport},
+        {"browser-export", "Browser export", "Project", author, &EditorPanelState::showBrowserExport, "Export your game for the web"},
         [](auto &c) { DrawBrowserExportWindow(c.panels, c.requests); });
 }

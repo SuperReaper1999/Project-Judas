@@ -360,7 +360,7 @@ void DrawAssetList(EditorDocument &doc, EditorPanelState &state, EditorRequests 
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Materials, audio and asset tools..."))
-            state.selectModelImportTools = true;
+            OpenAssetTools(state, false);
         ImGui::EndPopup();
     }
     ImGui::EndDisabled();
@@ -401,11 +401,11 @@ void DrawAssetList(EditorDocument &doc, EditorPanelState &state, EditorRequests 
         ImGui::Separator();
         if (ImGui::MenuItem("Selected asset details", nullptr, false,
                             db.Find(state.browserSelection) != nullptr))
-            state.selectAssetDetails = true;
+            OpenAssetTools(state, true);
         if (ImGui::MenuItem("Rescan project files"))
             requests.rescanAssets = true;
         if (ImGui::MenuItem("Import and asset tools"))
-            state.selectModelImportTools = true;
+            OpenAssetTools(state, false);
         ImGui::EndPopup();
     }
     ToolbarHint("Thumbnail size, detailed list and project rescan.");

@@ -162,7 +162,18 @@ int main() {
     ImGui::Render();
     Check(drawn == std::vector<int>{1}, "hidden panel performs no callback work");
     drawn.clear();
-    state.showInspector = true;
+    std::vector<EditorAction> results;
+    registry.AppendActions(results, EditorPanelPhase::Play);
+    Check(results.size() == 1 && results.front().id == "panel.authoring" &&
+          !results.front().disabled.empty() && results.front().Matches("authoring") && !state.showInspector,
+          "search exposes a disabled reason and cannot open panels");
+    context.phase = EditorPanelPhase::Play;
+    Check(!registry.SetVisible(context, "authoring", true) && !state.showInspector,
+          "Play cannot activate Edit-only panels");
+    context.phase = EditorPanelPhase::Edit;
+    Check(!registry.SetVisible(context, "missing", true) && registry.SetVisible(context, "authoring", true) &&
+          state.showInspector && state.focusCommandWindow == "Authoring only",
+          "open resolves the current descriptor and queues panel focus");
     context.phase = EditorPanelPhase::DebugStopped;
     ImGui::NewFrame();
     registry.DrawAll(context);

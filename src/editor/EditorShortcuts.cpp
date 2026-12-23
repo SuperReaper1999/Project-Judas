@@ -1,3 +1,4 @@
+#include "EditorDocumentActions.h"
 #include "EditorShortcuts.h"
 #include "EditorAssetActions.h"
 #include "EditorCamera.h"
@@ -14,11 +15,11 @@ void RouteEditorShortcuts(EditorContext &context, const EditorCameraGestureState
         (!io.WantCaptureKeyboard || context.panels.sceneViewHovered)) {
         const bool ctrl = io.KeyCtrl;
         if (ctrl && ImGui::IsKeyPressed(ImGuiKey_S))
-            context.requests.save = true;
+            EditorDocumentActions::Request(EditorDocumentActions::save, context.document, context.panels, context.requests);
         if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z))
-            context.requests.undo = true;
+            EditorDocumentActions::Request(EditorDocumentActions::undo, context.document, context.panels, context.requests);
         if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Y))
-            context.requests.redo = true;
+            EditorDocumentActions::Request(EditorDocumentActions::redo, context.document, context.panels, context.requests);
         if (ctrl && ImGui::IsKeyPressed(ImGuiKey_D))
             context.requests.duplicateId = context.document.Selected();
         if (!ctrl && ImGui::IsKeyPressed(ImGuiKey_F2) && gesture.Active() == EditorCameraGesture::None)
@@ -32,7 +33,7 @@ void RouteEditorShortcuts(EditorContext &context, const EditorCameraGestureState
         }
         if (gesture.Active() == EditorCameraGesture::None && !ctrl) {
             if (ImGui::IsKeyPressed(ImGuiKey_F))
-                context.requests.focusSelection = true;
+                EditorDocumentActions::Request(EditorDocumentActions::frame, context.document, context.panels, context.requests);
             if (ImGui::IsKeyPressed(ImGuiKey_W))
                 context.panels.gizmoMode = GizmoMode::Translate;
             if (ImGui::IsKeyPressed(ImGuiKey_E))

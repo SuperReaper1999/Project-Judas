@@ -1,5 +1,6 @@
 #pragma once
 #include "Scene.h"
+#include "EditorAction.h"
 
 struct EditorPanelState;
 struct EditorRequests;
@@ -7,6 +8,13 @@ class EditorDocument;
 class AssetDatabase;
 SceneObjectId CreateEditorSpriteFromImage(EditorDocument&,const AssetDatabase&,const std::string& image,
                                          glm::vec3 position,SceneObjectId parent,std::string& error);
+
+const std::vector<EditorAction> &EditorCreationActions();
+std::string CreationBlocker(const EditorPanelState &, const EditorAction &, SceneObjectId parent = kInvalidSceneObjectId);
+bool RequestEditorCreation(EditorPanelState &, EditorRequests &, const std::string &id,
+                           SceneObjectId parent = kInvalidSceneObjectId);
+
+bool OpenAssetTools(EditorPanelState &, bool details);
 
 // Shared by the main Create menu and hierarchy context menus.
 void DrawEditorCreationItems(EditorPanelState&, EditorRequests&,

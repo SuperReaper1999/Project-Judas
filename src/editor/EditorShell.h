@@ -1,5 +1,6 @@
 #pragma once
 #include "EditorPanelRegistry.h"
+#include "EditorCommandPalette.h"
 #include "EditorPluginSet.h"
 #include "render/RenderTypes.h"
 #include "EditorViewportPresenter.h"
@@ -25,10 +26,12 @@ class EditorShell {
     EditorViewportPresenter views;
 
   private:
+    void DrawCommands(EditorContext &);
     TextureHandle brandTexture;
     bool brandAttempted = false;
     friend class EditorAutomation;
     EditorPluginSet plugins;
     EditorPanelRegistry panels;
+    EditorCommandPalette palette;
     EditorWorkspace workspace;
 };

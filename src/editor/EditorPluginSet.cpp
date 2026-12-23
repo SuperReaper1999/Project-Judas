@@ -199,6 +199,27 @@ void EditorPluginSet::DrawMenu() {
         ImGui::EndMenu();
 }
 
+void EditorPluginSet::AppendActions(std::vector<EditorAction> &actions) const {
+    for (const auto *entry : order) {
+        if (!entry->host.Enabled()) continue;
+        const auto &window = entry->host.WindowName();
+        auto label = window.substr(0, window.find("###"));
+        if (!entry->id.empty()) label += " (" + entry->id + ")";
+        actions.push_back({"plugin." + entry->id, "Open " + label, "Show this enabled plugin panel.",
+                           "Plugins", entry->id, {}});
+    }
+}
+
+bool EditorPluginSet::Reveal(const std::string &id, std::string &focus) {
+    for (auto *entry : order) {
+        if (entry->id != id || !entry->host.Enabled()) continue;
+        entry->host.ShowPanel(true);
+        focus = entry->host.WindowName();
+        return true;
+    }
+    return false;
+}
+
 void EditorPluginSet::Draw(EditorContext &context) {
     for (size_t i = 0; i < order.size(); ++i) {
         auto *e = order[i];

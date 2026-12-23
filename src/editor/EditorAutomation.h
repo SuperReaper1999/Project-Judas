@@ -33,6 +33,7 @@ class EditorAutomation {
     void RunTerrainAndAsyncChecks(EditorRequests &);
     void RunAssetsChecks();
     void RunWorkspaceChecks();
+    void RunCommandCheck(const char *route);
     void RunSimulationChecks(EditorRequests &);
     void RunPlayCycle();
     void RunProcessCheck(const std::string &mode);

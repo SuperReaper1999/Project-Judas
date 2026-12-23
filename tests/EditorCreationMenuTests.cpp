@@ -3,6 +3,10 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 
+#include "editor/EditorCommandPalette.h"
+#include "Project.h"
+#include <filesystem>
+#include <set>
 #include <iostream>
 #include <stdexcept>
 
@@ -24,7 +28,65 @@ int main() {
         int width, height;
         io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
         EditorPanelState state;
+        Project project;
+        state.project = &project;
+        EditorRequests rejected;
+        check(!RequestEditorCreation(state, rejected, "create.third-person-player") &&
+              !RequestEditorCreation(state, rejected, "open.road") && !state.showRoadSpline &&
+              rejected.createKind.empty(), "project actions fail closed without a project");
+        std::string loadError;
+        const auto repoRoot = std::filesystem::path(__FILE__).parent_path().parent_path();
+        check(project.Load((repoRoot / "projects/vehicle_v2_workshop/Vehicle_V2_Workshop.judasproj").string(),
+                           loadError) && !RequestEditorCreation(state, rejected, "create.third-person-player") &&
+              rejected.createKind.empty(), "vehicle-only input map cannot create a character");
+        check(project.Load((repoRoot / "projects/browser_player_lab/Browser_Player_Lab.judasproj").string(),
+                           loadError), "load existing project for creation commands");
         state.cameraFocus = {3, 4, 5};
+        std::set<std::string> ids;
+        for (const auto &item : EditorCreationActions())
+            check(!item.id.empty() && ids.insert(item.id).second, "stable unique creation ID");
+        check(!RequestEditorCreation(state, rejected, "create.unknown") &&
+              !RequestEditorCreation(state, rejected, "open.road", 77) && !state.showRoadSpline,
+              "unknown and parent-incompatible actions fail without side effects");
+        EditorCommandPalette palette;
+        auto paletteFrame = [&]() {
+            ImGui::NewFrame();
+            std::string id;
+            if (palette.Begin(state, false)) {
+                auto actions = EditorCreationActions();
+                for (auto &a : actions) a.disabled = CreationBlocker(state, a);
+                id = palette.Choose(actions);
+            }
+            ImGui::Render();
+            return id;
+        };
+        const auto search = [&](const char *query, ImGuiKey key) {
+            state.commandPaletteRequested = true;
+            paletteFrame(); paletteFrame(); paletteFrame();
+            io.AddInputCharactersUTF8(query);
+            paletteFrame(); paletteFrame();
+            io.AddKeyEvent(key, true);
+            auto result = paletteFrame();
+            io.AddKeyEvent(key, false);
+            paletteFrame();
+            return result;
+        };
+        EditorRequests player;
+        check(search("tps", ImGuiKey_Escape).empty() && !state.showTerrain &&
+              !state.showRoadSpline, "Escape dismisses search without action");
+        const auto playerId = search("tps", ImGuiKey_Enter);
+        check(playerId == "create.third-person-player" && RequestEditorCreation(state, player, playerId) &&
+              player.createKind == "third-person-player" && player.createPosition == state.cameraFocus,
+              "palette uses the player creation request at camera focus");
+        EditorRequests tools;
+        const auto land = search("hills", ImGuiKey_Enter);
+        check(land == "open.landscape" && RequestEditorCreation(state, tools, land) &&
+              state.terrainCreateRequested && state.showTerrain, "open landscape creation from alias");
+        state.terrainCreateRequested = state.showTerrain = false;
+        const auto road = search("kerb", ImGuiKey_Enter);
+        check(road == "open.road" && RequestEditorCreation(state, tools, road) &&
+              state.showRoadSpline && tools.createKind.empty(), "road opens without creation");
+        state.showRoadSpline = false;
         bool openChildMenu = false;
         const SceneObjectId parentId = 77;
         const auto frame = [&]() {
@@ -102,6 +164,9 @@ int main() {
         check(childRequest.createKind == "dynamic-box" && childRequest.createParent == parentId,
               "row creation preserves the exact requested parent");
         state.mode = EditorMode::Play;
+        check(!RequestEditorCreation(state, rejected, "open.water") &&
+              !RequestEditorCreation(state, rejected, "create.box") &&
+              !state.showLakeBrush && rejected.createKind.empty(), "Play blocks tools and creation");
         rightClick();
         check(frame().createKind.empty() && ImGui::GetCurrentContext()->OpenPopupStack.empty(),
               "right-click cannot create scene objects during Play");

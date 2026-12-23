@@ -1,3 +1,4 @@
+#include "EditorPlayerInputs.h"
 #include "Project.h"
 #include "EnginePaths.h"
 #include <stdexcept>
@@ -8,7 +9,7 @@
 #include "AssetDatabase.h"
 #include "TextureLoader.h"
 
-void DrawEditorCreationItems(EditorPanelState& state, EditorRequests& requests, SceneObjectId parent) {
+const std::vector<EditorAction> &EditorCreationActions() {
     struct CreationItem { const char* label; const char* kind; const char* description; };
     static constexpr CreationItem items[] = {
         {"Empty object", "empty", "A transform to organize children or attach your own components."},
@@ -44,6 +45,75 @@ void DrawEditorCreationItems(EditorPanelState& state, EditorRequests& requests, 
         {"Audio emitter", "audio-emitter", "A sound source. Choose an audio asset in the inspector."},
         {"Audio listener", "audio-listener", "An authored listening position for scene audio."}
     };
+    static const auto actions = [] {
+        std::vector<EditorAction> result{
+            {"open.landscape", "Landscape (terrain)...", "Open landscape creation.", "World",
+             "hills ground sculpt paint heightmap caves", {}},
+            {"open.road", "Road spline...", "Open the spline tool.", "World",
+             "railway rails street pavement highway kerb", {}},
+            {"open.water", "Water Brush...", "Open the water body tool.", "World",
+             "lake river coast sea shoreline", {}}
+        };
+        for (const auto &item : items) {
+            const std::string kind = item.kind;
+            result.push_back({"create." + kind, item.label, item.description, "Create",
+                              kind == "third-person-player" ? "third person character tps 3rd person" : "", {}});
+        }
+        return result;
+    }();
+    return actions;
+}
+
+std::string CreationBlocker(const EditorPanelState &state, const EditorAction &action, SceneObjectId parent) {
+    if (state.mode != EditorMode::Edit)
+        return "Stop Play to author the scene.";
+    const auto &id = action.id;
+    const bool tool = id.rfind("open.", 0) == 0;
+    if (tool && parent != kInvalidSceneObjectId)
+        return "Open this tool from the root Create menu.";
+    if ((tool || id.find("-player") != std::string::npos || id.rfind("create.vehicle-", 0) == 0 ||
+         id == "create.pause-menu-example" || id == "create.capsule" || id == "create.cylinder" ||
+         id == "create.planar-circle" || id == "create.planar-capsule") &&
+        (!state.project || !state.project->IsLoaded()))
+        return "Open a project first.";
+    if (id == "create.third-person-player" || id == "create.first-person-player")
+        return EditorPlayerInputBlocker(state.project->Settings().input);
+    return {};
+}
+
+bool RequestEditorCreation(EditorPanelState &state, EditorRequests &requests, const std::string &id,
+                           SceneObjectId parent) {
+    const auto &all = EditorCreationActions();
+    const auto found = std::find_if(all.begin(), all.end(), [&](const auto &a) { return a.id == id; });
+    if (found == all.end() || !CreationBlocker(state, *found, parent).empty())
+        return false;
+    if (id == "open.landscape") {
+        state.terrainCreateRequested = state.showTerrain = true;
+        state.focusCommandWindow = "Terrain - sculpt / paint";
+    } else if (id == "open.road" || id == "open.water") {
+        state.showRoadSpline = id == "open.road";
+        state.showLakeBrush = !state.showRoadSpline;
+        state.focusCommandWindow = state.showRoadSpline ? "Road spline" : "Water Brush";
+    } else {
+        requests.createKind = id.substr(7);
+        requests.createPosition = state.cameraFocus;
+        requests.createParent = parent;
+    }
+    return true;
+}
+
+bool OpenAssetTools(EditorPanelState &state, bool details) {
+    if (state.mode != EditorMode::Edit || !state.project || !state.project->IsLoaded() || !state.assets ||
+        (details && !state.assets->Find(state.browserSelection)))
+        return false;
+    state.showAssetBrowser = true;
+    state.selectModelImportTools = !details;
+    state.selectAssetDetails = details;
+    state.focusCommandWindow = "Asset Browser";
+    return true;
+}
+
+void DrawEditorCreationItems(EditorPanelState& state, EditorRequests& requests, SceneObjectId parent) {
     // Only one creation popup is active at a time; each opening starts unfiltered.
     static ImGuiTextFilter filter;
     if (ImGui::IsWindowAppearing()) { filter.Clear(); ImGui::SetKeyboardFocusHere(); }
@@ -51,36 +121,18 @@ void DrawEditorCreationItems(EditorPanelState& state, EditorRequests& requests, 
     if (ImGui::InputTextWithHint("##createSearch", "Find an object or capability...", filter.InputBuf, sizeof(filter.InputBuf))) filter.Build();
     ImGui::Separator();
     bool any = false;
-    const bool editing = state.mode == EditorMode::Edit;
-    if (parent == kInvalidSceneObjectId && editing) {
-        if (filter.PassFilter("Landscape terrain hills ground sculpt paint heightmap caves")) {
-            any = true;
-            if (ImGui::MenuItem("Landscape (terrain)..."))
-                state.terrainCreateRequested = state.showTerrain = true;
-        }
-        if (filter.PassFilter("Road spline railway rails street pavement highway kerb")) {
-            any = true;
-            if (ImGui::MenuItem("Road spline...", nullptr, &state.showRoadSpline))
-                state.showLakeBrush = false;
-        }
-        if (filter.PassFilter("Water Brush lake river coast sea shoreline")) {
-            any = true;
-            if (ImGui::MenuItem("Water Brush...", nullptr, &state.showLakeBrush))
-                state.showRoadSpline = false;
-        }
-    }
-    for (const auto& item : items) {
-        const std::string search = std::string(item.label) + " " + item.description;
+    for (const auto &action : EditorCreationActions()) {
+        if (parent != kInvalidSceneObjectId && action.id.rfind("open.", 0) == 0) continue;
+        const std::string search = action.label + " " + action.description + " " + action.aliases;
         if (!filter.PassFilter(search.c_str())) continue;
         any = true;
-        if (ImGui::MenuItem(item.label, nullptr, false, editing) && editing) {
-            requests.createKind = item.kind;
-            requests.createPosition = state.cameraFocus;
-            requests.createParent = parent;
-        }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("%s", item.description);
-        }
+        const auto reason = CreationBlocker(state, action, parent);
+        const bool checked = (action.id == "open.road" && state.showRoadSpline) ||
+                             (action.id == "open.water" && state.showLakeBrush);
+        if (ImGui::MenuItem(action.label.c_str(), nullptr, checked, reason.empty()))
+            RequestEditorCreation(state, requests, action.id, parent);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", reason.empty() ? action.description.c_str() : reason.c_str());
     }
     if (!any) ImGui::TextDisabled("No matching objects. Try a name such as light or player.");
 }

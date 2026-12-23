@@ -1,4 +1,6 @@
 #include "Prefab.h"
+#include "Project.h"
+#include <filesystem>
 #include "SceneSerialization.h"
 #include "editor/EditorCreationMenu.h"
 #include "editor/EditorDocument.h"
@@ -195,7 +197,14 @@ void ActualChildShape(const char *label, const char *kind) {
 }
 
 void SearchWorldTool(const char *alias, const char *label, bool EditorPanelState::*opened) {
+    Project project;
+    std::string error;
+    const auto root = std::filesystem::path(__FILE__).parent_path().parent_path();
+    if (!Check(project.Load((root / "projects/browser_player_lab/Browser_Player_Lab.judasproj").string(), error),
+               "open project before using project-backed tools"))
+        return;
     HierarchyFrames ui;
+    ui.panels.project = &project;
     const auto *list = ui.List();
     if (!Check(list, "world tool search uses hierarchy list"))
         return;

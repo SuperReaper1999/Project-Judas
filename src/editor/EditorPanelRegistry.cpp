@@ -21,6 +21,27 @@ bool EditorPanelRegistry::Contains(const std::string &id) const {
                        [&](const auto &entry) { return entry.descriptor.id == id; });
 }
 
+void EditorPanelRegistry::AppendActions(std::vector<EditorAction> &actions, EditorPanelPhase phase) const {
+    for (const auto &entry : entries) {
+        const auto &p = entry.descriptor;
+        if (p.visibility)
+            actions.push_back({"panel." + p.id, "Open " + p.title, "Show and focus this panel.", p.category,
+                               p.aliases, (p.phases & EditorPhaseMask(phase)) ? "" : "Unavailable in this editor mode."});
+    }
+}
+
+bool EditorPanelRegistry::SetVisible(EditorContext &c, const std::string &id, bool visible) const {
+    for (const auto &entry : entries) {
+        const auto &p = entry.descriptor;
+        if (p.id != id || !p.visibility || !(p.phases & EditorPhaseMask(c.phase))) continue;
+        c.panels.*p.visibility = visible;
+        if (visible)
+            c.panels.focusCommandWindow = p.windowName.empty() ? p.title : p.windowName;
+        return true;
+    }
+    return false;
+}
+
 void EditorPanelRegistry::DrawAll(EditorContext &context) {
     if (drawing)
         throw std::logic_error("Editor panels cannot recursively draw the registry");
@@ -55,7 +76,12 @@ void EditorPanelRegistry::DrawWindowMenu(EditorContext &context) const {
             const auto &panel = entry.descriptor;
             if (panel.category != category || !panel.visibility)
                 continue;
-            ImGui::MenuItem(panel.title.c_str(), nullptr, &(context.panels.*panel.visibility));
+            const bool visible = context.panels.*panel.visibility;
+            const bool available = panel.phases & EditorPhaseMask(context.phase);
+            if (ImGui::MenuItem(panel.title.c_str(), nullptr, visible, available))
+                SetVisible(context, panel.id, !visible);
+            if (!available && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Unavailable in this editor mode.");
         }
         ImGui::EndMenu();
     }

@@ -1,5 +1,6 @@
 #pragma once
 #include "EditorPluginHost.h"
+#include "EditorAction.h"
 #include "EditorProcessJob.h"
 #include "EditorPluginSelection.h"
 #include "EditorSimulationJob.h"
@@ -22,6 +23,8 @@ class EditorPluginSet {
     void Configure(const char *single, const char *list);
     bool Configured() const;
     void DrawMenu();
+    void AppendActions(std::vector<EditorAction> &) const;
+    bool Reveal(const std::string &id, std::string &focus);
     void Draw(EditorContext &);
     void ResetJobs();
     void Shutdown();

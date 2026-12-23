@@ -40,13 +40,13 @@ void RegisterEditorToolPanels(EditorPanelRegistry &registry, EditorToolServices 
             tools.scripts->Panel(c.runtime, c.assets, c.project.Settings().saveMode == "world");
             c.panels.showScriptTools = tools.scripts->visible;
         });
-    registry.Add({"terrain", "Terrain tools", "World", author, &EditorPanelState::showTerrain},
+    registry.Add({"terrain", "Terrain tools", "World", author, &EditorPanelState::showTerrain, "Terrain - sculpt / paint", "landscape sculpt paint brush"},
                  [tools](auto &c) {
                      if (!tools.terrain)
                          tools.terrain = std::make_unique<TerrainV2Editor>();
                      tools.terrain->Panel(c.document, c.panels, c.requests);
                  });
-    registry.Add({"mods", "Local mods", "Project", author, &EditorPanelState::showMods}, [tools](auto &c) {
+    registry.Add({"mods", "Local mods", "Project", author, &EditorPanelState::showMods, "Local mods / game kits"}, [tools](auto &c) {
         if (!tools.mods)
             tools.mods = std::make_unique<ModTools>();
         tools.mods->Panel(c.panels, c.requests);

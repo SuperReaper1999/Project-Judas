@@ -246,6 +246,8 @@ struct EditorPanelState {
     bool showProjectSettings = false;
     bool showBuildExport = false;
     int projectSettingsPage = 0;
+    std::string focusCommandWindow;
+    bool commandPaletteRequested = false;
     bool showAssetBrowser = true;
     ProfilerData profiler;
     std::string exportDestination;

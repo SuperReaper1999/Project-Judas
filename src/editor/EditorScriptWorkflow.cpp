@@ -1,3 +1,4 @@
+#include "EditorPlayerInputs.h"
 #include "EditorScriptWorkflow.h"
 #include "EditorAIWorkflow.h"
 #include "EditorPanels.h"
@@ -162,11 +163,8 @@ SceneObjectId CreateEditorFirstPersonPlayer(EditorDocument& doc, Project& projec
     if(doc.EditInProgress()){error="Finish the current inspector edit before creating a player.";return 0;}
     if(!project.IsLoaded()){error="Open or create a project before adding a player.";return 0;}
     if(parent&&!doc.GetScene().Find(parent)){error="The chosen parent no longer exists.";return 0;}
-    for(const auto* name:{"move_x","move_y","look_x","look_y","jump","pause","view_toggle"}){
-        const auto* entry=project.Settings().input.Find(name);
-        const bool axisInput=std::string(name)!="jump"&&std::string(name)!="pause"&&std::string(name)!="view_toggle";
-        if(!entry||entry->axis!=axisInput){error=std::string("Configure logical input '")+name+"' in Project Settings > Input first.";return 0;}
-    }
+    error = EditorPlayerInputBlocker(project.Settings().input);
+    if (!error.empty()) return 0;
     const auto read=[](const std::string& path){std::ifstream f(path,std::ios::binary);return std::string(std::istreambuf_iterator<char>(f),{});};
     const auto playerSource=read(ResolveEngineDataPath("docs/judasjs/examples/first-person-player.js"));
     if(playerSource.empty()){error="First-person player template is missing from this SDK's docs/judasjs/examples folder.";return 0;}

@@ -1,3 +1,4 @@
+#include "EditorDocumentActions.h"
 #include "EditorOverlayMenu.h"
 #include "EditorVisuals.h"
 #include "EditorAssetActions.h"
@@ -157,17 +158,17 @@ void DrawEditorWorkspaceChrome(EditorDocument &doc, EditorPanelState &state, Edi
     if (editing && logicalWidth >= 850) {
         ImGui::SameLine(0, 18 * scale);
         if (EditorVisuals::ActionButton("Save", EditorVisuals::Icon::File, false, {0, actionHeight}))
-            requests.save = true;
+            EditorDocumentActions::Request(EditorDocumentActions::save, doc, state, requests);
         ToolbarHint("Ctrl+S: save scene. File contains project and export commands.");
         ImGui::SameLine();
         ImGui::BeginDisabled(!doc.CanUndo());
         if (EditorDesign::ActionButton("Undo", EditorDesign::Tone::Quiet, {0, actionHeight}))
-            requests.undo = true;
+            EditorDocumentActions::Request(EditorDocumentActions::undo, doc, state, requests);
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(!doc.CanRedo());
         if (EditorDesign::ActionButton("Redo", EditorDesign::Tone::Quiet, {0, actionHeight}))
-            requests.redo = true;
+            EditorDocumentActions::Request(EditorDocumentActions::redo, doc, state, requests);
         ImGui::EndDisabled();
     }
     if (!workflowSelector && workspaceSelector) {
@@ -191,6 +192,7 @@ void DrawEditorNavigationHelp(EditorPanelState &state, EditorRequests &requests)
 
     ImGui::SetNextWindowSize({440, 340}, ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Editor help", &state.showNavigationHelp)) {
+        ImGui::TextWrapped("Ctrl+Shift+P: find a command, tool or enabled plugin panel.");
         ImGui::TextUnformatted("SCENE NAVIGATION");
         ImGui::Separator();
         ImGui::TextWrapped("Wheel: zoom in / out. Middle drag: pan. Right drag: orbit selection or look if empty. Shift: free look. Hold WASD / Q "
@@ -273,7 +275,7 @@ void DrawEditorMainMenu(EditorDocument &doc, EditorPanelState &state, EditorRequ
         if (ImGui::MenuItem("Open scene...", nullptr, false, editing))
             requests.open = true;
         if (ImGui::MenuItem("Save scene", "Ctrl+S", false, editing))
-            requests.save = true;
+            EditorDocumentActions::Request(EditorDocumentActions::save, doc, state, requests);
         if (ImGui::MenuItem("Save scene as...", nullptr, false, editing))
             requests.saveAs = true;
         ImGui::Separator();
@@ -282,10 +284,13 @@ void DrawEditorMainMenu(EditorDocument &doc, EditorPanelState &state, EditorRequ
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Edit")) {
+        if (ImGui::MenuItem("Find command...", "Ctrl+Shift+P"))
+            state.commandPaletteRequested = true;
+        ImGui::Separator();
         if (ImGui::MenuItem("Undo", "Ctrl+Z", false, editing && doc.CanUndo()))
-            requests.undo = true;
+            EditorDocumentActions::Request(EditorDocumentActions::undo, doc, state, requests);
         if (ImGui::MenuItem("Redo", "Ctrl+Y", false, editing && doc.CanRedo()))
-            requests.redo = true;
+            EditorDocumentActions::Request(EditorDocumentActions::redo, doc, state, requests);
         ImGui::Separator();
         const bool selected = doc.Selected() != kInvalidSceneObjectId;
         if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, editing && selected))
@@ -293,7 +298,7 @@ void DrawEditorMainMenu(EditorDocument &doc, EditorPanelState &state, EditorRequ
         if (ImGui::MenuItem("Rename", "F2", false, editing && doc.Selection().size() == 1))
             BeginEditorRename(doc, state);
         if (ImGui::MenuItem("Focus selection", "F", false, selected))
-            requests.focusSelection = true;
+            EditorDocumentActions::Request(EditorDocumentActions::frame, doc, state, requests);
         ImGui::Separator();
         if (ImGui::MenuItem("Translate gizmo", "W", state.gizmoMode == GizmoMode::Translate))
             state.gizmoMode = GizmoMode::Translate;

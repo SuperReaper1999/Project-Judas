@@ -1,0 +1,47 @@
+"""Opt-in. Run through workspace_storage.py run -- python3 -B tests/desktop_editor_commands.py BUILD NEW_OUTPUT."""
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import sys
+
+
+def check(build, out, api, size, route):
+    directory = out / (api + '-' + size + '-' + route)
+    directory.mkdir(parents=True)
+    fixtures = Path(__file__).resolve().parents[1]
+    project = directory / 'workshop'
+    shutil.copytree(fixtures / 'projects/browser_player_lab', project)
+    path = project / 'Browser_Player_Lab.judasproj'
+    scene = project / 'Scenes/main.judas'
+    before = path.read_bytes(), scene.read_bytes()
+    env = {k: v for k, v in os.environ.items() if not k.startswith('JUDAS_')}
+    env.update(JUDAS_GRAPHICS=api, SDL_AUDIODRIVER='dummy',
+               JUDAS_EDITOR_AUTOTEST=str(directory / 'commands'), JUDAS_EDITOR_AUTOTEST_COMMANDS=route,
+               XDG_CONFIG_HOME=str(directory / 'config'), XDG_DATA_HOME=str(directory / 'data'),
+               XDG_STATE_HOME=str(directory / 'state'), XDG_CACHE_HOME=str(directory / 'cache'))
+    if size == '1920x1080':
+        env['JUDAS_EDITOR_AUTOTEST_1080'] = '1'
+    log = directory / 'editor.log'
+    with log.open('w') as handle:
+        subprocess.run([build / 'judas_editor', path], env=env, stdout=handle, stderr=subprocess.STDOUT,
+                       timeout=90, check=True)
+    text = log.read_text()
+    assert '[drawable] ' + size in text, log
+    assert ('renderer=Vulkan' in text) == (api == 'vulkan'), log
+    assert text.count('[commands]') == 5 and 'Undo: PASS' in text and 'FAIL' not in text, log
+    assert 'requested_kind=third-person-player requested_parent=0' in text, log
+    if route == 'palette':
+        assert 'Edit menu opens palette and material tools without losing Redo: PASS' in text, log
+    assert before == (path.read_bytes(), scene.read_bytes()), log
+    assert (project / 'Assets/Scripts/Player.js').is_file(), log
+    print(directory.name, 'PASS', flush=True)
+
+
+if __name__ == '__main__':
+    build, out = [Path(value).resolve() for value in sys.argv[1:]]
+    out.mkdir()
+    for api in ('opengl', 'vulkan'):
+        for size in ('1280x720', '1920x1080'):
+            for route in ('menu', 'palette'):
+                check(build, out, api, size, route)

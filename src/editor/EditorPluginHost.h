@@ -13,6 +13,7 @@ class EditorPluginHost {
     ~EditorPluginHost();
     void Configure(const char *absolutePath, const std::string &id = {});
     bool Configured() const { return !path.empty(); }
+    const std::string &WindowName() const { return window; }
     bool Enabled() const { return instance != nullptr; }
     bool Visible() const { return visible && Enabled(); }
     const std::string &Error() const { return error; }

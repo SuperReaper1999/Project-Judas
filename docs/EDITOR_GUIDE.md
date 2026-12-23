@@ -98,6 +98,30 @@ Layouts and colours are personal preferences, outside projects/exports. See
 [appearance and saved layouts](#personal-appearance-and-saved-layouts) for storage,
 migration, recovery and named snapshots.
 
+## Find a command
+
+Press **Ctrl+Shift+P** or choose **Edit → Find command…**. Type words in any
+order, use Up/Down to pick a row and press Enter, or click a result. Escape
+cancels. Finish any text edit and release camera capture before using the
+shortcut. The palette is unavailable at a debugger stop.
+
+| Search | Result |
+| --- | --- |
+| `tps` | Create a third-person player in front of the Scene camera. The command needs a project with the player input bindings. |
+| `heightmap` | Open landscape creation. Creating the source still takes a separate confirmation. |
+| `terrain tools` | Show the existing sculpt and paint panel. |
+| `kerb` or `railway` | Open Road spline. Applying and grading are separate operations. |
+| `shoreline` | Open Water Brush. No water is applied by opening the tool. |
+| `import tools` | Open material, audio and import controls in the Asset Browser. |
+| `inspect selected asset` | Open Details for the current browser selection. |
+
+**Create** actions place objects at the scene root. Use the hierarchy row menu
+to create a child. Undo reverses the scene transaction. Generated project
+assets, such as a player script, can remain on disk. **Open** actions reveal
+tools without applying their edits. Unavailable rows explain prerequisites.
+Plugin panels appear only after you explicitly enable a trusted plugin.
+Searching cannot install or enable one.
+
 ## Move around and author objects
 
 | Task | Control |

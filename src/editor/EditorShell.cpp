@@ -1,7 +1,11 @@
 #include "EditorVisuals.h"
+#include "EditorCreationMenu.h"
+#include "EditorDocumentActions.h"
+#include "Project.h"
 #include "EditorShell.h"
 #include "AppIcon.h"
 #include <cstdio>
+#include <utility>
 #include <cstdlib>
 #include "EditorCorePanels.h"
 #include "EditorToolPanels.h"
@@ -20,9 +24,9 @@
 
 void EditorShell::RegisterPanels(EditorSceneViewport &scene, EditorPlaySession &session,
                                  EditorToolServices tools) {
-    panels.Add({"scene-view", "Scene", "Scene", kEditorAllPanelPhases, &EditorPanelState::showSceneView},
+    panels.Add({"scene-view", "Scene", "Scene", kEditorAllPanelPhases, &EditorPanelState::showSceneView, "Scene###Judas.Scene"},
                [this, &scene](auto &c) { views.DrawScene(c, scene); });
-    panels.Add({"game-view", "Game", "Scene", kEditorAllPanelPhases, &EditorPanelState::showGameView},
+    panels.Add({"game-view", "Game", "Scene", kEditorAllPanelPhases, &EditorPanelState::showGameView, "Game###Judas.Game"},
                [this, &session](auto &c) { views.DrawGame(c, session); });
     RegisterEditorCorePanels(panels);
     RegisterEditorToolPanels(panels, tools);
@@ -120,7 +124,14 @@ void EditorShell::Draw(EditorContext &c, EditorPreferences &preferences) {
     const bool openingGame = views.GameFocusPending();
     if (tune)
         c.panels.showInspector = true;
+    const auto focus = std::exchange(c.panels.focusCommandWindow, {});
     panels.DrawAll(c);
+    if (!focus.empty() && !stopped) {
+        ImGui::SetWindowCollapsed(focus.c_str(), false);
+        ImGui::SetWindowFocus(focus.c_str());
+    }
+    if (!stopped && palette.Begin(c.panels, c.host.GetWindow().IsMouseCaptured()))
+        DrawCommands(c);
     // Let docking select the Game tab before moving keyboard focus. Focusing
     // both windows in the same frame can leave the old Scene tab visible.
     if (tune && !openingGame) {
@@ -131,6 +142,43 @@ void EditorShell::Draw(EditorContext &c, EditorPreferences &preferences) {
         views.ReleaseGameFocus();
     DrawStatusBar(c.document, c.panels);
 }
+// Collect from the live owners only while searching. Resolve the chosen ID
+// against those owners again before it can issue a request.
+void EditorShell::DrawCommands(EditorContext &c) {
+    auto actions = EditorCreationActions();
+    for (auto &action : actions) {
+        action.disabled = CreationBlocker(c.panels, action);
+        if (action.id.rfind("open.", 0) == 0)
+            action.label = "Open " + action.label;
+    }
+    for (const auto &cmd : EditorDocumentActions::all) {
+        const auto *reason = EditorDocumentActions::Blocker(cmd, c.document, c.panels);
+        actions.push_back({cmd.id, cmd.label, cmd.keys, "Scene", cmd.aliases, reason ? reason : ""});
+    }
+    const std::string blocked = c.phase != EditorPanelPhase::Edit ? "Stop Play first." :
+                                !c.project.IsLoaded() ? "Open a project first." : "";
+    actions.push_back({"asset.tools", "Open materials, audio and import tools", "Show Asset Browser tools.",
+                       "Content", "texture mesh model", blocked});
+    actions.push_back({"asset.details", "Inspect selected asset", "Show the selected asset in Details.",
+                       "Content", "edit shared material", blocked.empty() && !c.assets.Find(c.panels.browserSelection)
+                           ? "Select an asset first." : blocked});
+    panels.AppendActions(actions, c.phase);
+    plugins.AppendActions(actions);
+    const auto id = palette.Choose(actions);
+    if (id.rfind("panel.", 0) == 0)
+        panels.SetVisible(c, id.substr(6), true);
+    else if (id.rfind("plugin.", 0) == 0)
+        plugins.Reveal(id.substr(7), c.panels.focusCommandWindow);
+    else if (id == "asset.tools" || id == "asset.details")
+        OpenAssetTools(c.panels, id == "asset.details");
+    else if (id.rfind("scene.", 0) == 0) {
+        for (const auto &cmd : EditorDocumentActions::all)
+            if (id == cmd.id)
+                EditorDocumentActions::Request(cmd, c.document, c.panels, c.requests);
+    } else if (!id.empty())
+        RequestEditorCreation(c.panels, c.requests, id);
+}
+
 void EditorShell::DrawStopped(EditorContext &context, EditorPreferences &preferences) {
     auto stopped = context;
     stopped.phase = EditorPanelPhase::DebugStopped;

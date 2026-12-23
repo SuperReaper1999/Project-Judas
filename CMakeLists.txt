@@ -664,6 +664,7 @@ add_library(judas_editor_core STATIC
     src/editor/AssetPublicationWorkflow.cpp
     src/editor/RuntimeInspector.cpp
     src/editor/EditorCreationMenu.cpp
+    src/editor/EditorCommandPalette.cpp
     src/editor/EditorScriptWorkflow.cpp
     src/editor/EditorAssetActions.cpp
     src/editor/EditorPreferences.cpp
@@ -1659,7 +1660,7 @@ endforeach()
 judas_add_engine_test(judas_editor_file_browser_tests tests/EditorFileBrowserTests.cpp
     SOURCES src/editor/FileBrowser.cpp LIBRARIES judas_imgui)
 judas_add_engine_test(judas_editor_creation_menu_tests tests/EditorCreationMenuTests.cpp
-    SOURCES src/editor/EditorCreationMenu.cpp src/editor/EditorHistory.cpp LIBRARIES judas_imgui)
+    SOURCES src/editor/EditorCreationMenu.cpp src/editor/EditorCommandPalette.cpp src/editor/EditorHistory.cpp LIBRARIES judas_imgui)
 judas_add_engine_test(judas_editor_asset_actions_tests tests/EditorAssetActionsTests.cpp
     SOURCES src/editor/EditorAssetActions.cpp src/editor/EditorHistory.cpp LIBRARIES judas_imgui judas_model_import)
 judas_add_engine_test(judas_editor_preferences_tests tests/EditorPreferencesTests.cpp
