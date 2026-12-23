@@ -49,9 +49,9 @@ packaging, version is your plugin's compatibility number, and the descriptor
 selects exactly one UI ABI. None establishes trust. Distribute only to
 developers who can verify your build and its native dependencies.
 
-Future AI Studio panels can use the same panel lifecycle, dependency order and
-job status pattern. ABI 4 only runs the bounded sphere test. Custom workers,
-training, model execution and general scene jobs have no host API here.
+AI Studio is an external consumer of the public kit. ABI 4 only runs the
+bounded sphere test. ABI 5 supervises explicitly configured local workers.
+Training, model execution and arbitrary scene tasks are outside the host API.
 
 ## Try the counter from source
 

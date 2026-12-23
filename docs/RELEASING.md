@@ -1,8 +1,8 @@
 # Prepare, qualify and publish Judas
 
 <!-- judas-release-status:start -->
-Source identity is **Judas Engine Alpha v2.4.0** (`2.4.0-alpha.1`).
-[Source notes](ALPHA_V2_4_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
+Source identity is **Judas Engine Alpha v2.5.0** (`2.5.0-alpha.1`).
+[Source notes](ALPHA_V2_5_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
 [Support boundaries](ALPHA_SUPPORT_MATRIX.md).
 
 Verified publication on **2026-12-22** is
@@ -63,8 +63,9 @@ Run `scripts/qualify_sdk.py --sdk SDK --work FRESH_WORK --rootfs
 PREPARED_UBUNTU24_ROOT`. It mounts only the SDK for project/editor/tool work and
 only each moved game for standalone smoke. Frozen test fixtures make the tool
 workflows reproducible from engine-only source archives. No deleted /tmp script
-is required. All 15 common Linux tools have actual representative operations, not merely
-version probes. Positive/negative script and collision controls are included.
+is required. Check the packaged physics runner separately with
+`python3 -B tests/physics_runner.py SDK`. Keep functional tool checks separate
+from version probes. Positive/negative script and collision controls are included.
 
 The **Prepare Linux release candidate** workflow has read-only repository
 permissions. Preparation is manual so merging a repair forward does not create

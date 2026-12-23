@@ -1,14 +1,24 @@
 # V2 support boundaries
 
 <!-- judas-release-status:start -->
-Source identity is **Judas Engine Alpha v2.4.0** (`2.4.0-alpha.1`).
-[Source notes](ALPHA_V2_4_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
+Source identity is **Judas Engine Alpha v2.5.0** (`2.5.0-alpha.1`).
+[Source notes](ALPHA_V2_5_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
 [Support boundaries](ALPHA_SUPPORT_MATRIX.md).
 
 Source identity and publication are separate. The
 [publication record](RELEASE_STATUS.json) is a dated receipt.
 Check the release page for subsequently published packages.
 <!-- judas-release-status:end -->
+
+## Linux editor extensions
+
+The [plugin kit](EDITOR_PLUGINS.md) supports explicitly trusted native
+panels and reviewed local workers on Linux. Libraries run in-process.
+Version and dependency checks do not sandbox code. Exported games need
+neither the editor plugin nor a trainer. The [physics runner](PHYSICS_RUNNER.md)
+is limited to its documented axis experiment. Validate custom integrations
+and assets independently. Road placement samples a single eligible tile at
+control points. Only explicit grading writes a new landscape revision.
 
 ## Qualification versus capability
 
