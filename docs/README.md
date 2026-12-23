@@ -35,7 +35,7 @@ For a release-wide overview, start with the [feature index](FEATURES.md).
 
 - [Architecture/ownership](ARCHITECTURE.md), [physics overview](PHYSICS_V2.md), [MK2 contract](MK2_PHYSICS_ARCHITECTURE.md), [physics modules](../src/physics/WorldModules.md).
 - [Collision authoring](COLLISION_AUTHORING.md), [continuity](COLLISION_CONTINUITY.md), [events](COLLISION_EVENTS.md), [queries](PHYSICS_QUERIES.md), [batches](BATCHED_QUERIES.md), [sleep/scaling](PHYSICS_SCALING.md).
-- [Character motor](CHARACTER_MOTOR.md), [kinematic bodies](KINEMATIC_BODIES.md), [joints](JOINTS.md), [gravity](GRAVITY_SELECTION.md).
+- [Character motor](CHARACTER_MOTOR.md), [kinematic bodies](KINEMATIC_BODIES.md), [joints](JOINTS.md), [gravity walkthrough and owner overrides](GRAVITY_SELECTION.md#first-gravity-walkthrough).
 - [Animation/pose composition](ANIMATION.md), [timeline/root motion/events](ANIMATION_WORKFLOW.md), [retargeting](ANIMATION_RETARGETING.md), [IK](MULTI_TARGET_IK.md), [ragdolls/physical modes](RAGDOLLS.md), [balance limits](BALANCE.md).
 - [Hair and fur](HAIR_AND_FUR.md), [Hair and Fur Lab](../projects/hair_fur_lab/README.md).
 - [Vehicles/wheels](VEHICLES_V2.md), [powertrains](POWERTRAINS.md), [structures](STRUCTURES.md), [mechanical damage](MECHANICAL_DAMAGE.md), [finite crash sections](COARSE_CRASH.md).

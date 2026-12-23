@@ -43,6 +43,22 @@ int main(int argc,char** argv){
  RuntimeWorld world;Check(world.Build(scene,nullptr,error),"oriented root zone builds");
  Check(Near(world.Gravity().Sample({0,1,0}),{9.81f,0,0}),"root zone uses authored rotated bounds");
  Check(Near(world.Gravity().Sample({1,0,0}),{0,0,0}),"outside rotated zone stays unclaimed");}
+ {
+  Scene scene;
+  auto &room=scene.CreateObject("Zero-G room");
+  room.gravity.emplace();
+  room.gravity->kind=SceneGravityKind::Uniform;
+  room.gravity->magnitude=0;
+  room.gravity->regionRadius=2;
+  auto &background=scene.CreateObject("Down");
+  background.gravity.emplace();
+  background.gravity->kind=SceneGravityKind::Uniform;
+  background.gravity->regionRadius=20;
+  RuntimeWorld world;
+  Check(world.Build(scene,nullptr,error),"zero room inside ordinary gravity builds");
+  Check(Near(world.Gravity().Sample({1,0,0}),{0,0,0}) &&
+        Near(world.Gravity().Sample({3,0,0}),{0,-9.81f,0}), "earlier zero room claims only its bounds");
+ }
  EngineHost host;Check(host.Init("Gravity selection",320,240,false,error),"ordinary real host");if(failures)return 1;
  auto fixture=fs::absolute(output/"fixture");fs::create_directories(fixture/"Assets");
  const AssetId scriptId="73737373737373737373737373737301";
@@ -80,6 +96,14 @@ export default class {
  auto direct=selection;direct.source=2;world.SetGravitySelection(11,direct,error);
  Check(Near(world.SampleEntityGravity(11,{-3,1,0}),{5,0,0}),"field selection samples actual source, never follows selection chains");
  world.SetGravitySelection(11,std::nullopt,error);
+ const glm::vec3 probe{-3,1,0}, down{0,-9.81f,0};
+ Check(Near(world.Gravity().Sample(probe),down) && Near(world.SampleEntityGravity(11,probe),down),
+       "before override spatial query and owner agree");
+ GravitySelection zero;zero.mode=GravitySelection::Mode::Uniform;zero.acceleration={0,0,0};
+ Check(world.SetGravitySelection(11,zero,error) && Near(world.Gravity().Sample(probe),down) &&
+       Near(world.SampleEntityGravity(11,probe),glm::vec3(0)), "zero-G override leaves spatial query unchanged");
+ Check(world.SetGravitySelection(11,std::nullopt,error) && Near(world.Gravity().Sample(probe),down) &&
+       Near(world.SampleEntityGravity(11,probe),down), "after clear spatial query and owner agree");
 
  auto expected=glm::normalize(glm::vec3(100,20,0)-world.RuntimeDefinition(20)->transform.position)*10.f;
  Check(Near(world.SampleEntityGravity(20,world.RuntimeDefinition(20)->transform.position),expected),"selected RadicalGravity remains position-addressed");

@@ -111,6 +111,16 @@ struct PlayFieldSelection;
 struct RetargetPanelState;
 struct BrowserExportWorkflow;
 struct EditorPanelState {
+    struct AxisDraft {
+        std::vector<SceneObjectId> targets;
+        uint64_t generation = 0;
+        EditorDocument::LocalField field{};
+        unsigned axis = 0;
+        float value = 0;
+        bool delta = false;
+    } axisDraft;
+    char componentFilter[96]{};
+
     std::uintptr_t brandImage = 0; // Frame-scoped borrowed token; EditorShell owns the texture.
     std::shared_ptr<BrowserExportWorkflow> browserExport;
     bool showBrowserExport = false;
@@ -271,7 +281,7 @@ void DrawEditorWorkspaceChrome(EditorDocument &doc, EditorPanelState &state, Edi
                                const std::function<void()> &workflowSelector = {});
 void ResetEditorHierarchyView(EditorPanelState&);
 void DrawHierarchyPanel(EditorDocument &doc, EditorPanelState &state, EditorRequests &requests);
-void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state);
+void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequests *requests = nullptr);
 void DrawSceneSettingsPanel(EditorDocument &doc, EditorPanelState &state);
 void DrawAssetBrowserPanel(EditorDocument &doc, EditorPanelState &state, EditorRequests &requests);
 void DrawProjectSettingsPanel(EditorDocument &doc, EditorPanelState &state, EditorRequests &requests);

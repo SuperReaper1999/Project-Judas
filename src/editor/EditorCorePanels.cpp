@@ -15,7 +15,7 @@ void RegisterEditorCorePanels(EditorPanelRegistry &registry) {
     registry.Add({"hierarchy", "Hierarchy", "Scene", observe, &EditorPanelState::showHierarchy},
                  [](auto &c) { DrawHierarchyPanel(c.document, c.panels, c.requests); });
     registry.Add({"inspector", "Inspector", "Scene", observe, &EditorPanelState::showInspector},
-                 [](auto &c) { DrawInspectorPanel(c.document, c.panels); });
+                 [](auto &c) { DrawInspectorPanel(c.document, c.panels, &c.requests); });
     registry.Add({"assets", "Asset Browser", "Content", author, &EditorPanelState::showAssetBrowser, {}, "files content library"},
                  [](auto &c) { DrawAssetBrowserPanel(c.document, c.panels, c.requests); });
     registry.Add({"scene-settings", "Scene settings", "Scene", author, &EditorPanelState::showSceneSettings},

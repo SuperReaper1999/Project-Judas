@@ -27,7 +27,9 @@ glm::mat4 Matrix(const SceneTransform& t){return glm::translate(glm::mat4(1),t.p
 bool SetWorld(SceneObject& o,const SceneTransform& t,const Scene& flat,std::string& error){auto m=Matrix(t);if(o.parent){auto* parent=flat.Find(o.parent);if(!parent){error="missing transform parent";return false;}m=glm::inverse(Matrix(parent->transform))*m;}JointTransform v;if(!DecomposeRigidPose(m,v,error))return false;o.transform={v.translation,v.rotation,v.scale};return true;}
 bool ComponentKey(const std::string& key,const std::string& prefix){
  if(key==prefix||key.rfind(prefix+".",0)==0)return true;
- return (prefix=="audio"&&key=="audio-emitter")||(prefix=="scripts"&&key.rfind("script.",0)==0);
+ return (prefix == "audio" && key == "audio-emitter") ||
+        (prefix == "particle" && key == "particle-emitter") ||
+        (prefix == "scripts" && key.rfind("script.", 0) == 0);
 }
 }
 
@@ -150,6 +152,52 @@ bool EditorDocument::BatchProperties(const std::map<std::string,std::string>& pr
  auto candidate=m_scene;for(auto id:m_selection)if(!ApplyObjectProperties(*candidate.Find(id),properties,error))return false;
  return CommitCandidate(std::move(candidate),error);
 }
+glm::vec3 EditorDocument::LocalValues(const SceneTransform &t, LocalField field) {
+    if (field == LocalField::RotationDegrees)
+        return glm::degrees(glm::eulerAngles(glm::normalize(t.rotation)));
+    return field == LocalField::Position ? t.position : t.scale;
+}
+
+bool EditorDocument::SetSelectionAxis(LocalField field, unsigned axis, float value, bool delta,
+                                      std::string &error) {
+    if (m_editInProgress || m_selection.empty() || axis >= 3 || !std::isfinite(value) ||
+        (field != LocalField::Position && field != LocalField::RotationDegrees && field != LocalField::Scale)) {
+        error = "Finish the current edit and choose a valid axis and finite value.";
+        return false;
+    }
+    // These are explicit local fields, including selected descendants. Moving a
+    // hierarchy as a unit still uses BatchTransform and SelectionRoots.
+    auto candidate = m_scene;
+    for (auto id : m_selection) {
+        auto *object = candidate.Find(id);
+        if (!object) {
+            error = "Selection changed. Select the objects again.";
+            return false;
+        }
+        if (object->landscape && object->landscape->planet) {
+            error = "Planet landscape placement is fixed. Deselect the patch or use its brushes.";
+            return false;
+        }
+        auto &t = object->transform;
+        auto values = LocalValues(t, field);
+        const float next = delta ? values[axis] + value : value;
+        if (!std::isfinite(next) || (field == LocalField::Scale && next <= 0.f)) {
+            error = "Every result must be finite, with positive scale.";
+            return false;
+        }
+        if (values[axis] == next)
+            continue;
+        values[axis] = next;
+        if (field == LocalField::RotationDegrees)
+            t.rotation = glm::normalize(glm::quat(glm::radians(values)));
+        else if (field == LocalField::Position)
+            t.position = values;
+        else
+            t.scale = values;
+    }
+    return CommitCandidate(std::move(candidate), error);
+}
+
 bool EditorDocument::BatchTransform(glm::vec3 translation,glm::quat rotation,glm::vec3 scale,std::string& error,bool individual,bool world){
  PruneSelection();if(m_selection.empty()){error="select objects first";return false;}if(!std::isfinite(glm::dot(translation,translation))||!std::isfinite(glm::dot(rotation,rotation))||glm::dot(rotation,rotation)<1e-10f||!std::isfinite(glm::dot(scale,scale))||glm::any(glm::lessThanEqual(scale,glm::vec3(0)))){error="finite translation, nonzero rotation and positive scale required";return false;}
  auto roots=SelectionRoots();Scene flat;if(!FlattenHierarchy(m_scene,flat,error))return false;glm::vec3 pivot(0);for(auto id:roots)pivot+=flat.Find(id)->transform.position;pivot/=float(roots.size());auto candidate=m_scene;
@@ -162,8 +210,43 @@ bool EditorDocument::ReparentSelection(SceneObjectId parent,std::string& error,b
  return CommitCandidate(std::move(candidate),error);
 }
 bool EditorDocument::GroupSelection(std::string& error){PruneSelection();if(m_selection.empty()){error="select objects before grouping";return false;}BeginEdit();auto name="Folder "+std::to_string(m_scene.NextId());for(auto id:m_selection)m_scene.Find(id)->authoringFolder=name;CommitEdit(false);return true;}
-void EditorDocument::CopyComponent(const std::string& prefix){m_componentClipboard.clear();m_clipboardPrefix=prefix;auto* o=SelectedObject();if(!o)return;for(auto& [key,value]:ObjectProperties(*o))if(ComponentKey(key,prefix))m_componentClipboard[key]=value;}
-bool EditorDocument::PasteComponent(std::string& error){if(m_componentClipboard.empty()){error="component clipboard is empty";return false;}auto candidate=m_scene;for(auto id:m_selection){auto* o=candidate.Find(id);if(!o)continue;auto properties=m_componentClipboard;for(const auto& [key,_]:ObjectProperties(*o))if(ComponentKey(key,m_clipboardPrefix)&&!properties.count(key))properties[key]="@remove";if(!ApplyObjectProperties(*o,properties,error))return false;}return CommitCandidate(std::move(candidate),error);}
+void EditorDocument::CopyComponent(const std::string &prefix) {
+    m_componentClipboard.clear();
+    m_clipboardPrefix.clear();
+    if (const auto *owner = SelectedObject()) {
+        for (const auto &[key, value] : ObjectProperties(*owner))
+            if (ComponentKey(key, prefix))
+                m_componentClipboard[key] = value;
+        if (!m_componentClipboard.empty())
+            m_clipboardPrefix = prefix;
+    }
+}
+
+bool EditorDocument::PasteComponent(std::string &error) {
+    if (m_editInProgress || m_selection.empty()) {
+        error = "Finish the edit and select a target.";
+        return false;
+    }
+    if (m_componentClipboard.empty()) {
+        error = "Component clipboard is empty.";
+        return false;
+    }
+    auto candidate = m_scene;
+    for (auto id : m_selection) {
+        auto *object = candidate.Find(id);
+        if (!object) {
+            error = "Missing paste target.";
+            return false;
+        }
+        auto properties = m_componentClipboard;
+        for (const auto &[key, _] : ObjectProperties(*object))
+            if (ComponentKey(key, m_clipboardPrefix) && !properties.count(key))
+                properties[key] = "@remove";
+        if (!ApplyObjectProperties(*object, properties, error))
+            return false;
+    }
+    return CommitCandidate(std::move(candidate), error);
+}
 bool EditorDocument::DuplicateSelection(std::string& error){
  PruneSelection();if(m_selection.empty())return false;std::set<SceneObjectId> members(m_selection.begin(),m_selection.end());bool changed=true;while(changed){changed=false;for(auto& o:m_scene.Objects())if(members.count(o.parent))changed|=members.insert(o.id).second;}
  auto candidate=m_scene;std::map<SceneObjectId,SceneObjectId> ids;for(auto id:members)ids[id]=candidate.CreateObject("copy").id;

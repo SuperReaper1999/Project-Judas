@@ -5,6 +5,53 @@ On 2026-10-09 the operator marked human validated and authorized this gravity
 API follow-up for commit/push. Existing automated evidence remains unchanged;
 this authorization does not claim additional gravity-demo or Windows human tests.
 
+## First gravity walkthrough
+
+Open the shipped [Planetary Workshop](../projects/terrain_v2_planet_workshop/README.md)
+in a writable project. In its Highlands scene, select **Radial gravity**. Its
+**Gravity region** uses a sphere of radius 10,000 m and magnitude 9.81 m/s².
+Press Play, walk with WASD and jump with Space on the supported surface.
+Explorer changes its up direction as it moves around the planet. Stop before
+editing the scene. The script owns the camera and jump behaviour.
+
+| Goal | Authoring choice | What changes |
+| --- | --- | --- |
+| Flat floor or tilted room | Create → Gravity region → Uniform | Local −Y transformed by the region rotation, inside a box or sphere |
+| Planet with consistent walking weight | Radial | Pull toward the object's centre with constant magnitude away from the centre |
+| Newtonian attraction | Celestial on participating physics bodies | Separate opt-in forces using mass or a static source's gravitational parameter. This does not create a walking region |
+
+Try a small room in a scratch scene. Give a Uniform region box half extents
+of (3, 2, 3) metres and magnitude 9.81. A +90° rotation around Z makes local
+−Y point along world +X. Drop a dynamic box inside. Change magnitude to 0
+for a zero-G room. The first matching region in scene order wins, including
+a zero-strength region. Put the room before a broader background region.
+Unclaimed space has zero spatial gravity. A zero acceleration does not remove
+existing velocity.
+
+To change only one actor, select it and choose **Add component → Gravity
+selection**. **Uniform acceleration** takes a world-space vector such as
+(0, 0, 0). **Selected field** needs an existing Gravity region and samples
+that source even outside its bounds. Remove **Gravity selection** via the
+card's **…** menu to resume spatial routing. The field itself is unchanged.
+
+For a script check in a normal 9.81 m/s² downward region, compare both queries
+at the same point on an actor starting without a selection. This example
+temporarily changes the actor, so use a test scene.
+
+```js
+// Import physics from 'judas' in the module. Run inside a behaviour method.
+const p = this.entity.transform.position;
+const g = this.entity.gravity;
+const before = [physics.gravity(p).y, g.acceleration.y]; // [-9.81, -9.81]
+g.setUniform({x:0, y:0, z:0});
+const during = [physics.gravity(p).y, g.acceleration.y]; // [-9.81, 0]
+g.clear();
+const after = [physics.gravity(p).y, g.acceleration.y];   // [-9.81, -9.81]
+```
+
+A gravity change alone cannot attach feet to a wall or turn a camera.
+Check [consumers and limits](#consumers-and-limits) before applying this to a rig.
+
 ## Default remains spatial
 
 Absent `SceneObject.gravitySelection` means ordinary position-based gravity.

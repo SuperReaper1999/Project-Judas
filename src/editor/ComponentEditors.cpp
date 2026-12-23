@@ -142,7 +142,7 @@ const char* const kViewNames[] = {"third-person", "first-person"};
 void DrawUIComponent(EditorDocument& doc,SceneObject& o,EditorPanelState& state){
     auto& u=*o.ui;AssetField(doc,"UI document",u.asset,AssetType::UI,false,state);Checkbox(doc,"Enabled",u.enabled);
     TextField(doc,"Runtime document name",u.name);
-    ImGui::TextWrapped("Select the UI asset in the Asset Browser to edit its hierarchy. Runtime changes never edit this source.");
+    ImGui::TextWrapped("Edit UI document opens this shared asset. Save its changes separately from the scene.");
 }
 void DrawWheel(EditorDocument& doc,SceneObject& object,EditorPanelState& state){
     auto& v=*object.wheel;Checkbox(doc,"Wheel enabled",v.enabled);
@@ -999,7 +999,7 @@ void DrawGravity(EditorDocument& doc, SceneObject& o, EditorPanelState&) {
     else DragVec3(doc, "Region half extents", g.regionHalfExtents, 0.1f);
     ImGui::TextDisabled(g.kind == SceneGravityKind::Radial ? "Pulls toward this object's position."
                                                             : "Pulls along this object's local -Y.");
-    ImGui::TextDisabled("Earlier objects win where regions overlap.");
+    ImGui::TextDisabled("Earlier regions win overlaps. Outside all regions spatial gravity is zero.");
 }
 
 void DrawLight(EditorDocument& doc, SceneObject& o, EditorPanelState&) {

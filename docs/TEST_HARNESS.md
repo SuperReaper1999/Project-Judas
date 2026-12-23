@@ -329,6 +329,15 @@ two-process restore and uninterrupted control.
 | Content | Asset tools and selected asset details | The desktop probe opens tools from Edit → Find command and checks that Redo survives. Asset-specific edits still belong to the browser. |
 | Plugins | One result per enabled panel | The multi-plugin check resolves an enabled panel and rejects missing and disabled entries. Plugin activation remains in Window. |
 
+### Renatus Inspector coverage
+
+| Workflow | Evidence | Limits |
+| --- | --- | --- |
+| Typed selection | `judas_editor_inspector_workflow_tests` edits only local Y through ImGui on 20 objects, including a parent and child. Checks exact Undo/Redo, delta, cancel, stale selection, fixed planet patch, Play and invalid inputs. `judas_prefab_tests` checks override maps on two linked members. | Local Euler angles use the same representation as the single Inspector. World and shared-pivot gestures remain separate. |
+| Components and bound UI | Inspector tests cover the ten clipboard keys, Body copy, removal, multi-target particle paste, Undo, actual UI navigation and missing or wrong asset types. | Does not exercise every possible clip or reference combination. UI document editing still belongs to Asset Details. |
+| World tools | Inspector tests request Road and Water Brush without editing. Run `JUDAS_TEST_ROAD_TERRAIN=1 python3 tools/workspace_storage.py run -- python3 tests/test_road_editor.py "$BUILD" build/road-inspector-check` for placement, paired Undo/Redo, save, reopen and driving in a relocated export. | Tool opening and actual grading are separate actions. |
+| Gravity | `judas_gravity_selection_tests` checks rotated bounds, zero-G precedence and spatial versus entity samples before, during and after an override. Use [the shipped planet](GRAVITY_SELECTION.md#first-gravity-walkthrough) to test moving and jumping. | Source tests include entity API calls. The ordinary planet game does not set a test override. |
+
 ### Renatus workspace coverage
 
 | Workflow | Evidence | Limits |

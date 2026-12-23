@@ -3,6 +3,7 @@
 #include "Project.h"
 #include "ResourceManager.h"
 #include "editor/ComponentEditors.h"
+#include "editor/InspectorTasks.h"
 #include "editor/EditorDocument.h"
 #include "editor/EditorPanels.h"
 #include "editor/EditorScriptWorkflow.h"
@@ -78,7 +79,7 @@ class InspectorFrames {
         ImGui::NewFrame();
         ImGui::SetNextWindowPos({40, 40}, ImGuiCond_Always);
         ImGui::SetNextWindowSize({width, 800}, ImGuiCond_Always);
-        DrawInspectorPanel(doc, state);
+        DrawInspectorPanel(doc, state, &requests);
         ImGui::Render();
     }
     ImGuiID Axis(const char *label, int axis) const {
@@ -177,6 +178,7 @@ class InspectorFrames {
 
     EditorDocument doc;
     EditorPanelState state;
+    EditorRequests requests;
     float width = 380;
 
   private:
@@ -418,6 +420,87 @@ void ScriptPropertyLayoutAndUndo() {
     ui.doc.Undo();
     Check(ui.Bytes() == before, "one Undo restores exact scene bytes before the script-property edit");
 }
+void SelectionTasks() {
+    InspectorFrames ui;
+    auto &doc = ui.doc;
+    const auto root = doc.Selected();
+    for (int i = 1; i < 20; ++i) {
+        auto &o = doc.GetScene().CreateObject("Mixed " + std::to_string(i));
+        o.transform.position = {float(i), float(i * 3), float(i * 5)};
+        if (i == 1) o.parent = root;
+        if (i % 2) o.light.emplace();
+        doc.Select(o.id, true);
+    }
+    ui.Frame();
+    const auto before = ui.Bytes();
+    const auto original = doc.GetScene();
+    const auto axis = ui.Window()->GetID("###axis01");
+    ui.Activate(axis, false);
+    ui.Frame();
+    auto popup = []() -> ImGuiWindow * {
+        auto &stack = ImGui::GetCurrentContext()->OpenPopupStack;
+        return stack.empty() ? nullptr : stack.back().Window;
+    };
+    if (!Check(popup() && ui.state.axisDraft.targets.size() == 20, "mixed Y opens a twenty-object draft"))
+        return;
+    ui.ReplaceText("7.25");
+    ui.Activate(popup()->GetID("Apply axis"), false);
+    ui.Frame();
+    bool exact = doc.CanUndo();
+    for (auto id : doc.Selection()) {
+        auto t = original.Find(id)->transform;
+        t.position.y = 7.25f;
+        const auto &a = doc.GetScene().Find(id)->transform;
+        exact &= a.position == t.position && a.rotation == t.rotation && a.scale == t.scale;
+    }
+    Check(exact, "only local Y changes on mixed types including child and parent");
+    const auto after = ui.Bytes();
+    doc.Undo();
+    Check(ui.Bytes() == before && !doc.CanUndo(), "one undo restores every authored byte");
+    doc.Redo();
+    Check(ui.Bytes() == after, "one redo restores the mixed transaction");
+    ui.Activate(axis, false);
+    ui.Frame();
+    if (popup()) ui.Activate(popup()->GetID("Cancel"), false);
+    Check(ui.Bytes() == after && !popup(), "cancel leaves selection untouched");
+    ui.Activate(axis, false);
+    doc.Select(root, true);
+    ui.Frame();
+    ui.Frame();
+    Check(!popup() && ui.Bytes() == after, "selection changes invalidate an open draft");
+    std::string error;
+    using Field = EditorDocument::LocalField;
+    Check(!doc.SetSelectionAxis(Field::Scale, 0, -2, true, error) &&
+              !doc.SetSelectionAxis(Field::Position, 3, 0, false, error) && ui.Bytes() == after,
+          "invalid scale and missing axis reject the whole edit");
+    Check(doc.SetSelectionAxis(Field::Position, 1, -2, true, error) &&
+              doc.SelectedObject()->transform.position.y == 5.25f, "delta adds to each field");
+    doc.Undo();
+    doc.SelectedObject()->landscape.emplace();
+    doc.SelectedObject()->landscape->planet = 123;
+    Check(!doc.SetSelectionAxis(Field::Position, 1, 12, false, error) &&
+              error.find("fixed") != std::string::npos, "anchored patch blocks the entire edit");
+    doc.SelectedObject()->landscape.reset();
+    ui.state.mode = EditorMode::Play;
+    ui.Activate(axis, false);
+    Check(!popup() && ui.Bytes() == after, "Play cannot open the authored batch editor");
+    ui.state.mode = EditorMode::Edit;
+    doc.Select(root);
+    ui.Object().particleEmitter.emplace();
+    doc.CopyComponent("particle");
+    const auto captured = ui.Bytes();
+    for (const auto &item : doc.GetScene().Objects())
+        if (item.id != root) doc.Select(item.id, true);
+    Check(doc.PasteComponent(error) && doc.SelectedObject()->particleEmitter.has_value(),
+          "particle paste includes the emitter header on previously empty objects");
+    doc.Undo();
+    Check(ui.Bytes() == captured, "one Undo restores all paste targets");
+    unsigned keys = 0;
+    for (const auto &component : ComponentEditorRegistry())
+        keys += InspectorClipboardKey(component.name) != nullptr;
+    Check(keys == 10 && !InspectorClipboardKey("Runtime UI"), "only ten supported clipboard cards");
+}
+
 void ModelInspectionShortcut() {
     namespace fs = std::filesystem;
     const auto root = fs::temp_directory_path() /
@@ -446,6 +529,38 @@ void ModelInspectionShortcut() {
     InspectorFrames ui;
     ui.state.project = &project;
     ui.state.assets = &assets;
+    ui.Object().landscape.emplace();
+    ui.Frame();
+    ui.Activate(ui.Properties()->GetID("Open Road spline"), false);
+    Check(ui.state.showRoadSpline && !ui.state.showLakeBrush && !ui.doc.IsDirty(),
+          "landscape opens existing road tool without grading");
+    ui.Activate(ui.Properties()->GetID("Open Water Brush"), false);
+    Check(!ui.state.showRoadSpline && ui.state.showLakeBrush && !ui.doc.CanUndo(),
+          "landscape opens existing brush without an authored change");
+    ui.Object().landscape.reset();
+    ui.state.showLakeBrush = false;
+    const auto path = fs::path(project.AssetsDir()) / "menu.judasui";
+    UIDocument document;
+    UIElement canvas;
+    canvas.id = "root";
+    canvas.kind = UIKind::Canvas;
+    document.elements.push_back(canvas);
+    if (!Check(SaveUIDocument(path.string(), document, error), "write valid UI document")) return;
+    AssetRecord menu;
+    if (!Check(assets.Track(path.string(), menu, error), "track bound UI document")) return;
+    ui.Object().ui = SceneUIComponent{menu.id, "menu", true};
+    ui.Frame();
+    const auto originalUI = ui.Bytes();
+    ui.Activate(ui.Properties()->GetID("Edit UI document"), false);
+    Check(ui.state.browserSelection == menu.id && ui.state.showUIDocument && ui.state.selectAssetDetails &&
+              ui.Bytes() == originalUI, "direct UI action resolves the binding without a scene change");
+    ui.Object().ui->asset = record.id;
+    Check(!InspectBoundUI(ui.Object(), ui.state) && ui.state.browserSelection == menu.id,
+          "wrong asset type cannot replace the current UI selection");
+    ui.Object().ui->asset = "ffffffffffffffffffffffffffffffff";
+    Check(!InspectBoundUI(ui.Object(), ui.state), "missing UI document rejects");
+    ui.Object().ui.reset();
+    ui.state.showUIDocument = ui.state.selectAssetDetails = false;
     ui.Object().render = SceneRenderComponent{};
     ui.Object().render->shape = SceneShape::Mesh;
     ui.Object().render->meshAsset = record.id;
@@ -514,12 +629,22 @@ void ReadOnlyDisclosureNavigation() {
         return ImVec2(headerRect.Max.x - 16, headerRect.Min.y + 14);
     };
     ui.Click(ellipsis(editHeader));
+    ui.Frame();
+    if (!ImGui::GetCurrentContext()->OpenPopupStack.empty()) {
+        auto *popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+        ui.Activate(popup->GetID("Copy component"), false);
+        Check(ui.doc.ClipboardComponent() == "body" && ui.Bytes() == before,
+              "component card copies without changing authored state");
+        ui.Frame();
+        ui.Click(ellipsis(editHeader));
+    }
     Check(!ImGui::GetCurrentContext()->OpenPopupStack.empty(),
           "Edit pointer reaches the real component-actions button and opens its menu");
     if (!ImGui::GetCurrentContext()->OpenPopupStack.empty()) {
         ui.Frame(); // Popup auto-size resolves before observing its actual row bounds.
         auto *popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
-        ui.Click(popup->InnerClipRect.GetCenter());
+        // Remove is the last row, below Copy and Paste. Use the same pointer target in Play.
+        ui.Click({popup->InnerClipRect.GetCenter().x, popup->DC.CursorMaxPos.y - ImGui::GetFontSize() / 2});
         Check(!ui.Object().body, "enabled component menu genuinely removes the body");
         ui.doc.Undo();
     }
@@ -564,7 +689,8 @@ void ReadOnlyDisclosureNavigation() {
     if (!ImGui::GetCurrentContext()->OpenPopupStack.empty()) {
         ui.Frame(); // Popup auto-size resolves before observing its actual row bounds.
         auto *popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
-        ui.Click(popup->InnerClipRect.GetCenter());
+        // Remove is the last row, below Copy and Paste. Use the same pointer target in Play.
+        ui.Click({popup->InnerClipRect.GetCenter().x, popup->DC.CursorMaxPos.y - ImGui::GetFontSize() / 2});
         ui.Key(ImGuiKey_Escape, true);
         ui.Key(ImGuiKey_Escape, false);
     }
@@ -607,6 +733,7 @@ void NativeDeformableAuthoring(){
 
 int main() {
     try {
+        SelectionTasks();
         IdleFrames();
         PositionAxis(0, "12.5", 12.5f);
         PositionAxis(1, "-8.25", -8.25f);

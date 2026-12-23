@@ -650,6 +650,7 @@ add_library(judas_editor_core STATIC
     src/editor/EditorShellChrome.cpp
     src/editor/HierarchyPanel.cpp
     src/editor/InspectorPanel.cpp
+    src/editor/InspectorTasks.cpp
     src/editor/SceneSettingsPanel.cpp
     src/editor/EditorProfilerPanel.cpp
     src/editor/EditorObjectActions.cpp

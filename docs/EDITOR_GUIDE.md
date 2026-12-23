@@ -53,6 +53,33 @@ for gameplay controls, and Stop/F5 to return to authored content. Typing in a to
 must not move the player. Escape keeps its existing game pause/capture behavior.
 Closing or hiding Game does not destroy or duplicate the played world.
 
+### Inspect a selection
+
+Select multiple objects in Edit. Click an X, Y or Z button under Position,
+Rotation or Scale. **Mixed** means values differ. **Set** assigns an absolute
+local value, **Add delta** adds to each value, including scale. Choose **Apply
+axis** once or cancel. Selecting both a parent and its child edits both local
+values. Use **Move hierarchy roots** for world motion without a second child
+offset. **Show all** and **Hide all** affect only render visibility. One Undo
+restores the selection edit. Raw common fields remain under Advanced batch
+properties. Select one object for the component cards.
+
+Search attached cards by name or purpose. Open **…** on Appearance, Physics
+body, Animation, Attachment, Character movement, Audio emitter, Particle
+emitter, Joint, Ragdoll or Scripts to copy or paste a supported component.
+Pasting replaces that component. Use **Paste to selection** to apply a copied
+component across multiple objects. Authored changes require a scene save.
+Live values and their temporary locks remain separate during Play.
+
+- Landscape keeps Sculpt, Paint and Materials with its terrain controls. Open
+  Road spline or Water Brush from the Inspector and explicitly load the selected
+  route or brush body in that tool. Opening a tool does not discard a draft or
+  grade terrain. Use **Apply road and grade terrain** only for intentional
+  terrain edits. Save the scene after applying.
+- **Edit UI document** opens the bound shared UI asset by ID in Asset Details.
+  Save document edits separately. Check the binding if the button is disabled.
+- **How gravity works** links to the [gravity walkthrough](GRAVITY_SELECTION.md#first-gravity-walkthrough).
+
 ### Tune a running script
 
 1. Click **Play & tune**. The gameplay camera opens with the mouse free. Already

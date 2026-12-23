@@ -76,6 +76,16 @@ int main(){
     Check(doc.GetScene().Find(childA)->prefabOverrides.count("light.range"),"ordinary editor property edit creates override");doc.Undo();
     Check(doc.GetScene().Find(childA)->light->range!=42,"prefab edit undo restores authored state");
     // Representation changes still use ordinary component headers/fields.
+    doc.Select(childA);
+    doc.Select(childB,true);
+    Check(doc.SetSelectionAxis(EditorDocument::LocalField::Position,1,3,false,error) &&
+          doc.GetScene().Find(childA)->prefabOverrides.count("position") &&
+          doc.GetScene().Find(childB)->prefabOverrides.count("position"),
+          "axis command captures both linked prefab overrides");
+    doc.Undo();
+    Check(doc.GetScene().Find(childA)->transform.position.y==2 &&
+          !doc.GetScene().Find(childB)->prefabOverrides.count("position"),
+          "one undo restores prefab source values and override maps");
     before=resolved;resolved.Find(childA)->audioEmitter=SceneAudioEmitterComponent{};
     CapturePrefabEdits(before,resolved);Scene withAudio;
     Check(ResolvePrefabs(resolved,&assets,withAudio,error)&&withAudio.Find(childA)->audioEmitter.has_value(),"generic component addition override");
