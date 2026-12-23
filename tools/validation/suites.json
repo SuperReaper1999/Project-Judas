@@ -697,6 +697,13 @@
       ]
     },
     {
+      "name": "editor-transform-input",
+      "target": "judas_editor_widget_tests",
+      "groups": [
+        "editor"
+      ]
+    },
+    {
       "name": "editor-inspector-workflow",
       "target": "judas_editor_inspector_workflow_tests",
       "groups": [

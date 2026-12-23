@@ -310,8 +310,6 @@ void DrawEditorMainMenu(EditorDocument &doc, EditorPanelState &state, EditorRequ
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Create", editing)) {
-        if(ImGui::MenuItem("Road spline...", nullptr, &state.showRoadSpline))state.showLakeBrush=false;
-        if(ImGui::MenuItem("Water Brush...", nullptr, &state.showLakeBrush))state.showRoadSpline=false;
         DrawEditorCreationItems(state, requests);
         ImGui::EndMenu();
     }

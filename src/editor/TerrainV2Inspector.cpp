@@ -15,7 +15,7 @@ void Draw(EditorDocument &document, SceneObject &object, EditorPanelState &state
     const auto *asset = state.assets ? state.assets->Find(id) : nullptr;
     ImGui::TextWrapped("%s", asset ? asset->relativePath.c_str() : "Missing terrain source");
     ImGui::TextWrapped("This source owns the landscape, painted surfaces, caves and generated "
-                       "collision. Use Terrain tools to edit it.");
+                       "collision. Edit the source here or in Terrain tools.");
     if (object.landscape->planet) {
         const auto *planet = document.GetScene().Find(object.landscape->planet);
         ImGui::TextWrapped("Planet: %s — fixed geographic placement",
@@ -23,7 +23,9 @@ void Draw(EditorDocument &document, SceneObject &object, EditorPanelState &state
         ImGui::TextWrapped("Use the brushes to change this patch. Moving or scaling its object "
                            "would detach it from the planet and is rejected at Play.");
     }
-    if (EditorDesign::ActionButton("Edit landscape source", EditorDesign::Tone::Primary)) {
+    if (state.mode == EditorMode::Edit && state.landscapeControls && asset)
+        state.landscapeControls(object);
+    if (ImGui::Button("Open Terrain tools")) {
         state.terrainEditAsset = id;
         state.showTerrain = true;
     }

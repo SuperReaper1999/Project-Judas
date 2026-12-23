@@ -237,8 +237,24 @@ void TerrainV2Editor::PalettePanel(const EditorPanelState &state) {
     if (ImGui::Button("Revert material choices"))
         ReadPalette();
 }
+static void SelectTerrainOwner(EditorDocument &doc, const std::string &meshId) {
+    const auto *selected = doc.GetScene().Find(doc.Selected());
+    if (selected && selected->render && selected->render->meshAsset == meshId)
+        return;
+    for (const auto &object : doc.GetScene().Objects())
+        if (object.render && object.render->meshAsset == meshId) {
+            doc.Select(object.id);
+            break;
+        }
+}
 bool TerrainV2Editor::Panel(EditorDocument &doc, EditorPanelState &state,
                             EditorRequests &requests) {
+    PollCook(state, requests);
+    if (!ProcessSource(doc, state))
+        return false;
+    return DrawWindow(doc, state, requests);
+}
+bool TerrainV2Editor::ProcessSource(EditorDocument &doc, EditorPanelState &state) {
     if (!state.project || !state.assets)
         return false;
     if (projectKey != state.project->ProjectFile()) {
@@ -257,16 +273,6 @@ bool TerrainV2Editor::Panel(EditorDocument &doc, EditorPanelState &state,
             activeProject = true;
         }
     }
-    auto selectOwner = [&] {
-        const auto *selected = doc.GetScene().Find(doc.Selected());
-        if (selected && selected->render && selected->render->meshAsset == meshId)
-            return;
-        for (const auto &object : doc.GetScene().Objects())
-            if (object.render && object.render->meshAsset == meshId) {
-                doc.Select(object.id);
-                break;
-            }
-    };
     if (state.terrainCreateRequested) {
         if (dirty || PaletteDirty() || productsDirty || Busy() || gesture)
             state.status =
@@ -312,13 +318,16 @@ bool TerrainV2Editor::Panel(EditorDocument &doc, EditorPanelState &state,
                 resetPending = true;
                 loaded = false;
                 if (Open(state))
-                    selectOwner();
+                    SelectTerrainOwner(doc, meshId);
             }
             state.terrainEditAsset.clear();
         }
     }
     activeProject = true;
     frameState = &state;
+    return true;
+}
+bool TerrainV2Editor::DrawWindow(EditorDocument &doc, EditorPanelState &state, EditorRequests &requests) {
     if (!state.showTerrain)
         return true;
     ImGui::SetNextWindowSize({480, 650}, ImGuiCond_FirstUseEver);
@@ -346,7 +355,7 @@ bool TerrainV2Editor::Panel(EditorDocument &doc, EditorPanelState &state,
                 resetPending = true;
                 loaded = false;
                 if (Open(state))
-                    selectOwner();
+                    SelectTerrainOwner(doc, meshId);
             }
         ImGui::EndCombo();
     }
@@ -384,94 +393,9 @@ bool TerrainV2Editor::Panel(EditorDocument &doc, EditorPanelState &state,
                 break;
             }
     }
-    ImGui::Checkbox("Brush in scene view", &editing);
-    ImGui::BeginDisabled(Busy());
-    const char *modes[] = {"Raise", "Lower", "Flatten", "Smooth", "Paint", "Excavate", "Add rock"};
-    ImGui::Combo("Tool", &mode, modes, 7);
-    const float maximumRadius = mode >= 5 ? 64.f : 128.f;
-    if (source.spacing <= maximumRadius) {
-        brush.radius = std::clamp(brush.radius, source.spacing, maximumRadius);
-        ImGui::SliderFloat("Radius (metres)", &brush.radius, source.spacing, maximumRadius);
-    } else
-        ImGui::TextWrapped("This source is too coarse for excavation; use a local detailed "
-                           "landscape patch with spacing of 64 metres or less.");
-    ImGui::SliderFloat("Strength", &brush.strength, .01f, 1);
-    PalettePanel(state);
-    if (mode == 4) {
-        std::array<std::string, 4> names;
-        for (unsigned i = 0; i < 4; ++i) {
-            auto *a = state.assets->Find(source.layerTextures[i]);
-            names[i] = a ? fs::path(a->path).stem().string() : "Material " + std::to_string(i + 1);
-        }
-        if (ImGui::BeginCombo("Paint material", names[brush.layer].c_str())) {
-            for (unsigned i = 0; i < 4; ++i) {
-                ImGui::PushID(int(i));
-                const auto c = source.layerColours[i];
-                ImGui::ColorButton("Colour", {c.r, c.g, c.b, 1});
-                ImGui::SameLine();
-                if (ImGui::Selectable(names[i].c_str(), brush.layer == i))
-                    brush.layer = i;
-                ImGui::PopID();
-            }
-            ImGui::EndCombo();
-        }
-    }
-    ImGui::TextWrapped("Drag on the selected landscape. One gesture = one undo. Escape cancels. "
-                       "Excavation works through the actual hillside, including chunk boundaries.");
-    if (ImGui::Button("Undo")) Undo(state);
-    ImGui::SameLine();
-    if (ImGui::Button("Redo")) Redo(state);
-    if (EditorDesign::ActionButton("Save and update playable terrain",
-                                   EditorDesign::Tone::Primary)) {
-        ApplyPalette();
-        const auto bytes = TerrainV2::Serialize(source);
-        const auto journal = fs::path(path).parent_path().string();
-        const std::vector<AuthoringOutput> outputs{{path, bytes, disk, true}};
-        if (ValidateTerrainWritePath(path, error) &&
-            PublishAuthoringOutputs(journal, outputs, error)) {
-            disk = bytes;
-            dirty = false;
-            const auto *asset = state.assets->Find(meshId);
-            if (asset) {
-                auto work = std::make_shared<Cook>();
-                const auto sourcePath = path, output = asset->path;
-                work->job = state.importJobs->Submit(
-                    [work, sourcePath, output](JobContext &context) {
-                        std::string a = "terrain", b = "v2-native",
-                                    c = sourcePath, d = output;
-                        char *argv[] = {a.data(), b.data(), c.data(), d.data()};
-                        if (TerrainV2AuthorCommand(4, argv) != 0) {
-                            work->error =
-                                "Terrain cook failed; see the console. Saved source retained.";
-                            context.SetError(work->error);
-                        }
-                    },
-                    JobPriority::Normal, "Terrain V2 publish authoring products");
-                cook = std::move(work);
-            }
-        }
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Discard edits"))
-        Open(state);
-    ImGui::EndDisabled();
-    if (cook && state.importJobs->IsFinished(cook->job)) {
-        if (state.importJobs->StateOf(cook->job) != JobState::Completed)
-            error = state.importJobs->ErrorOf(cook->job);
-        else {
-            requests.rescanAssets = true;
-            error.clear();
-            productsDirty = false;
-        }
-        state.importJobs->Forget(cook->job);
-        cook.reset();
-    }
-    ImGui::Text("%u x %u samples | %zu chunks | %s", source.samplesX, source.samplesZ,
-                previewData ? previewData->Chunks().size() : size_t(0), dirty ? "Unsaved" : "Saved");
-    if (Busy())
-        ImGui::TextUnformatted("Preparing changed chunks in the background…");
-    if (!error.empty())
-        ImGui::TextWrapped("%s", error.c_str());
+    ImGui::Text("%u x %u samples | %zu chunks", source.samplesX, source.samplesZ,
+                previewData ? previewData->Chunks().size() : size_t(0));
+    BrushControls(state);
     ImGui::End();
     return true;
 }
@@ -691,3 +615,136 @@ void TerrainV2Editor::Redo(EditorPanelState &state) {
         Queue(All(source), state);
         TrimHistory();
     }
+
+void TerrainV2Editor::PollCook(EditorPanelState &state, EditorRequests &requests) {
+    if (cook && state.importJobs->IsFinished(cook->job)) {
+        if (state.importJobs->StateOf(cook->job) != JobState::Completed)
+            error = state.importJobs->ErrorOf(cook->job);
+        else {
+            requests.rescanAssets = true;
+            error.clear();
+            productsDirty = false;
+        }
+        state.importJobs->Forget(cook->job);
+        cook.reset();
+    }
+}
+
+void TerrainV2Editor::Inspector(EditorDocument &doc, EditorPanelState &state, const SceneObject &object) {
+    auto matches = [&] {
+        return loaded && projectKey == state.project->ProjectFile() && object.render &&
+               object.render->meshAsset == meshId;
+    };
+    if (!state.project || !object.landscape || !object.render || !state.importJobs)
+        return;
+    ImGui::PushID("Landscape tools");
+    ImGui::BeginDisabled(Busy() || gesture || creation.Active());
+    const bool sculpt = ImGui::Button("Sculpt");
+    ImGui::SameLine();
+    const bool paint = ImGui::Button("Paint");
+    ImGui::SameLine();
+    const bool materials = ImGui::Button("Materials");
+    ImGui::EndDisabled();
+    if (sculpt || paint || materials) {
+        if (!matches()) {
+            state.terrainEditAsset = object.landscape->asset;
+            ProcessSource(doc, state);
+            state.terrainEditAsset.clear();
+        }
+        if (matches()) {
+            mode = paint ? 4 : 0;
+            editing = !materials;
+            state.showRoadSpline = state.showLakeBrush = false;
+            ImGui::GetStateStorage()->SetBool(ImGui::GetID("Surface materials"), materials);
+        }
+    }
+    if (!matches() && !error.empty())
+        ImGui::TextWrapped("%s", error.c_str());
+    if (matches()) {
+        BrushControls(state);
+        if (doc.IsDirty())
+            ImGui::TextWrapped("Scene changes still need Save Scene.");
+    }
+    ImGui::PopID();
+}
+
+void TerrainV2Editor::BrushControls(EditorPanelState &state) {
+    ImGui::TextWrapped("%s", cook ? "Updating playable terrain..." :
+        PaletteDirty() ? "Materials pending. Apply to preview or save to publish." :
+        dirty ? "Preview changed. Save and update to use in Play." :
+        productsDirty ? "Saved source needs a playable update." : "Terrain saved and up to date.");
+    ImGui::Checkbox("Brush in scene view", &editing);
+    ImGui::BeginDisabled(Busy());
+    const char *modes[] = {"Raise", "Lower", "Flatten", "Smooth", "Paint", "Excavate", "Add rock"};
+    ImGui::Combo("Tool", &mode, modes, 7);
+    const float maximumRadius = mode >= 5 ? 64.f : 128.f;
+    if (source.spacing <= maximumRadius) {
+        brush.radius = std::clamp(brush.radius, source.spacing, maximumRadius);
+        ImGui::SliderFloat("Radius (metres)", &brush.radius, source.spacing, maximumRadius);
+    } else
+        ImGui::TextWrapped("This source is too coarse for excavation; use a local detailed "
+                           "landscape patch with spacing of 64 metres or less.");
+    ImGui::SliderFloat("Strength", &brush.strength, .01f, 1);
+    PalettePanel(state);
+    if (mode == 4) {
+        std::array<std::string, 4> names;
+        for (unsigned i = 0; i < 4; ++i) {
+            auto *a = state.assets->Find(source.layerTextures[i]);
+            names[i] = a ? fs::path(a->path).stem().string() : "Material " + std::to_string(i + 1);
+        }
+        if (ImGui::BeginCombo("Paint material", names[brush.layer].c_str())) {
+            for (unsigned i = 0; i < 4; ++i) {
+                ImGui::PushID(int(i));
+                const auto c = source.layerColours[i];
+                ImGui::ColorButton("Colour", {c.r, c.g, c.b, 1});
+                ImGui::SameLine();
+                if (ImGui::Selectable(names[i].c_str(), brush.layer == i))
+                    brush.layer = i;
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+    }
+    ImGui::TextWrapped("Drag on the selected landscape. One gesture = one undo. Escape cancels. "
+                       "Excavation works through the actual hillside, including chunk boundaries.");
+    if (ImGui::Button("Undo")) Undo(state);
+    ImGui::SameLine();
+    if (ImGui::Button("Redo")) Redo(state);
+    if (EditorDesign::ActionButton("Save and update playable terrain",
+                                   EditorDesign::Tone::Primary)) {
+        ApplyPalette();
+        const auto bytes = TerrainV2::Serialize(source);
+        const auto journal = fs::path(path).parent_path().string();
+        const std::vector<AuthoringOutput> outputs{{path, bytes, disk, true}};
+        if (ValidateTerrainWritePath(path, error) &&
+            PublishAuthoringOutputs(journal, outputs, error)) {
+            disk = bytes;
+            dirty = false;
+            const auto *asset = state.assets->Find(meshId);
+            if (asset) {
+                auto work = std::make_shared<Cook>();
+                const auto sourcePath = path, output = asset->path;
+                work->job = state.importJobs->Submit(
+                    [work, sourcePath, output](JobContext &context) {
+                        std::string a = "terrain", b = "v2-native",
+                                    c = sourcePath, d = output;
+                        char *argv[] = {a.data(), b.data(), c.data(), d.data()};
+                        if (TerrainV2AuthorCommand(4, argv) != 0) {
+                            work->error =
+                                "Terrain cook failed; see the console. Saved source retained.";
+                            context.SetError(work->error);
+                        }
+                    },
+                    JobPriority::Normal, "Terrain V2 publish authoring products");
+                cook = std::move(work);
+            }
+        }
+    }
+    if (ImGui::Button("Discard edits"))
+        Open(state);
+    ImGui::EndDisabled();
+    if (Busy())
+        ImGui::TextUnformatted("Preparing changed chunks in the background…");
+    if (!error.empty())
+        ImGui::TextWrapped("%s", error.c_str());
+}

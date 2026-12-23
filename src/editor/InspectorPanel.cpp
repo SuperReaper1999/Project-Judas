@@ -1,3 +1,4 @@
+#include "TransformField.h"
 #include "SceneSerialization.h"
 #include "ComponentEditors.h"
 #include "EditorPanelWidgets.h"
@@ -174,8 +175,8 @@ void CompactAxes(EditorDocument &doc, const char *id, const char *label, glm::ve
         ImGui::SameLine(0, 2.f * scale);
         ImGui::SetNextItemWidth(std::max(1.f, fieldWidth - axisWidth - 2.f * scale));
         EditorDesign::FieldFrame field;
-        const bool changed = ImGui::DragFloat("", &values[axis], speed, 0, 0, format);
-        if (ImGui::IsItemActivated())
+        const bool changed = TransformField(values[axis], speed, format);
+        if (changed || ImGui::IsItemActivated())
             doc.BeginEdit(); // Snapshot the authored quaternion before Euler conversion.
         if (changed)
             publish(values);
@@ -284,7 +285,10 @@ void DrawAddComponentMenu(EditorDocument &doc, SceneObject &o, EditorPanelState 
         const auto &editor = *entry;
         if (editor.has(o) || (!editor.add && !editor.requestAdd))
             continue;
-        if (!filter.PassFilter(editor.name) && !filter.PassFilter(ComponentTitle(editor, o)))
+        std::string search = std::string(editor.name) + " " + ComponentTitle(editor, o);
+        if (std::strcmp(editor.name, "Landscape") == 0)
+            search += " ground hills sculpt paint heightmap caves";
+        if (!filter.PassFilter(search.c_str()))
             continue;
         const std::string label = std::string(ComponentTitle(editor, o)) + "###" + editor.name;
         if (EditorDesign::Row(label.c_str(), false)) {

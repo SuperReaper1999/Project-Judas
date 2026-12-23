@@ -8,7 +8,7 @@
 #include "AssetDatabase.h"
 #include "TextureLoader.h"
 
-void DrawEditorCreationItems(const EditorPanelState& state, EditorRequests& requests, SceneObjectId parent) {
+void DrawEditorCreationItems(EditorPanelState& state, EditorRequests& requests, SceneObjectId parent) {
     struct CreationItem { const char* label; const char* kind; const char* description; };
     static constexpr CreationItem items[] = {
         {"Empty object", "empty", "A transform to organize children or attach your own components."},
@@ -52,6 +52,23 @@ void DrawEditorCreationItems(const EditorPanelState& state, EditorRequests& requ
     ImGui::Separator();
     bool any = false;
     const bool editing = state.mode == EditorMode::Edit;
+    if (parent == kInvalidSceneObjectId && editing) {
+        if (filter.PassFilter("Landscape terrain hills ground sculpt paint heightmap caves")) {
+            any = true;
+            if (ImGui::MenuItem("Landscape (terrain)..."))
+                state.terrainCreateRequested = state.showTerrain = true;
+        }
+        if (filter.PassFilter("Road spline railway rails street pavement highway kerb")) {
+            any = true;
+            if (ImGui::MenuItem("Road spline...", nullptr, &state.showRoadSpline))
+                state.showLakeBrush = false;
+        }
+        if (filter.PassFilter("Water Brush lake river coast sea shoreline")) {
+            any = true;
+            if (ImGui::MenuItem("Water Brush...", nullptr, &state.showLakeBrush))
+                state.showRoadSpline = false;
+        }
+    }
     for (const auto& item : items) {
         const std::string search = std::string(item.label) + " " + item.description;
         if (!filter.PassFilter(search.c_str())) continue;
@@ -68,7 +85,7 @@ void DrawEditorCreationItems(const EditorPanelState& state, EditorRequests& requ
     if (!any) ImGui::TextDisabled("No matching objects. Try a name such as light or player.");
 }
 
-void DrawHierarchyCreationPopup(const EditorPanelState& state, EditorRequests& requests) {
+void DrawHierarchyCreationPopup(EditorPanelState& state, EditorRequests& requests) {
     if (state.mode == EditorMode::Edit &&
         ImGui::BeginPopupContextWindow("Create object", ImGuiPopupFlags_MouseButtonRight |
                                                       ImGuiPopupFlags_NoOpenOverItems)) {

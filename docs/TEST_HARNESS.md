@@ -316,3 +316,39 @@ only IDs beginning with `test-`. Follow either command with
 service. Pair it with `WAIT_SERVICES scene 30000 frame`. See the
 [native delivery test](../projects/native_delivery/README.md) for a
 two-process restore and uninterrupted control.
+
+## Desktop editor and SDK checks
+
+In the Hierarchy root creation menu or Create, search for **heightmap** to
+create a landscape, **railway** for Road spline or **shoreline** for Water Brush.
+Selecting an existing landscape exposes Sculpt, Paint and Materials in its
+Inspector. Materials opens the palette with the brush off. Apply surface
+materials updates the preview. Save and update playable terrain publishes
+the source and its products. Save Scene separately for scene changes. Road
+grading remains an explicit authoring operation.
+
+For transform axes click once to insert at a digit, double-click to replace
+the value, or drag to adjust. Enter confirms a typed value. The registered
+`editor-transform-input` case checks pointer input and undo. The
+`editor-inspector-workflow` and `editor-hierarchy-creation` cases exercise
+the actual panels, including read-only Play and creation search.
+
+Run the following opt-in checks on a Linux desktop with both backends. Use
+a new output directory each time, a verified Linux SDK with the editor
+plugin kit and physics runner, a C compiler, Python with Pillow and a working
+Node executable available to the test driver. These are functional checks,
+not benchmarks. The SDK work happens in private profiles and test projects.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 tests/desktop_sdk_workflow.py "$SDK" build/sdk-desktop-check
+python3 tools/workspace_storage.py run -- python3 tests/test_landscape_editor.py "$SDK" build/sdk-terrain-check
+python3 tools/workspace_storage.py run -- build/carnage23/native/judas_terrain_v2_editor_tests build/inline-check projects/terrain_v2_workshop --inspector
+```
+
+| Workflow | Evidence | Limit |
+| --- | --- | --- |
+| Highlands with shadows | Textured and colour-only Edit, Game and post-Stop ground pixels, unchanged scene, negative sky and gizmo image | Fixed green landscape and cameras. Does not measure shadow quality or arbitrary materials. |
+| Landscape controls | Inline source opening, brush mode, sculpted height, Undo/Redo, stale Play guard, saved source and rescan | Embedded controls in an ImGui host. Manual layout and palette review still matter. |
+| Desktop scripted Play | Vehicle Workshop cold compile with Node outside PATH, Stop, missing-Node export diagnostic | Simulated login environment, no installation or desktop launcher registration |
+| Packaged extension and simulation | Drop built from SDK headers, result and document checks, runner reset/replay, invalid protocol and terminal states | Separate interfaces. No claim about every plugin or worker lifecycle. |
+| Native export | Relocated car travels with throttle on both renderers after hiding the copied project, test plugin and test Node install | Single route, no multiplayer, prior saves or platform qualification |

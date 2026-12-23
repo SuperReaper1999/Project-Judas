@@ -194,6 +194,25 @@ void ActualChildShape(const char *label, const char *kind) {
     Check(ui.emitted == 1, "dismissed nested menu cannot repeat a creation request on later frames");
 }
 
+void SearchWorldTool(const char *alias, const char *label, bool EditorPanelState::*opened) {
+    HierarchyFrames ui;
+    const auto *list = ui.List();
+    if (!Check(list, "world tool search uses hierarchy list"))
+        return;
+    ui.Move({list->WorkRect.Min.x + 30, list->InnerClipRect.Max.y - 35});
+    ui.Click(ImGuiMouseButton_Right);
+    if (!Check(ui.Popup(), "world tool search popup opens"))
+        return;
+    ui.Frame();
+    ImGui::GetIO().AddInputCharactersUTF8(alias);
+    ui.Frame();
+    ui.Frame();
+    if (!Check(ImGui::GetIO().WantTextInput && ui.HoverItem(ui.Popup(), label), alias))
+        return;
+    ui.Click(ImGuiMouseButton_Left);
+    Check(ui.panels.*opened && ui.emitted == 0, "filtered tool opens without creating an object");
+}
+
 void NativeRootAndNegativeControls() {
     HierarchyFrames ui;
     const auto *list = ui.List();
@@ -223,6 +242,9 @@ int main() {
         ActualChildShape("Static box", "box");
         ActualChildShape("Dynamic sphere", "dynamic-sphere");
         NativeRootAndNegativeControls();
+        SearchWorldTool("heightmap", "Landscape (terrain)...", &EditorPanelState::terrainCreateRequested);
+        SearchWorldTool("railway", "Road spline...", &EditorPanelState::showRoadSpline);
+        SearchWorldTool("shoreline", "Water Brush...", &EditorPanelState::showLakeBrush);
     } catch (const std::exception &error) {
         Check(false, error.what());
     }

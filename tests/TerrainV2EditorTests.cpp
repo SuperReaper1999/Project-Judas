@@ -59,21 +59,33 @@ int main(int argc, char **argv) {
         state.project = &project;
         state.assets = &host.Assets();
         state.importJobs = &host.Jobs();
-        state.showTerrain = true;
+        const bool inlineTools = argc == 4 && std::string(argv[3]) == "--inspector";
+        state.showTerrain = !inlineTools;
+        if (inlineTools)
+            document.Select(1);
         EditorRequests requests;
         TerrainV2Editor editor;
         auto frame = [&] {
             ImGui::NewFrame();
             ImGui::SetNextWindowPos({0, 0}, ImGuiCond_Always);
             ImGui::SetNextWindowSize({650, 760}, ImGuiCond_Always);
-            if (!editor.Panel(document, state, requests))
+            if (inlineTools) {
+                editor.PollCook(state, requests);
+                ImGui::Begin("Inspector");
+                editor.Inspector(document, state, *document.GetScene().Find(1));
+                ImGui::End();
+            } else if (!editor.Panel(document, state, requests))
                 throw std::runtime_error("V2 source selects V2 authoring module");
             ImGui::Render();
             editor.Prepare(host.GetRenderer(), state);
         };
         auto activate = [&](const char *label) {
-            auto *window = ImGui::FindWindowByName("Terrain - sculpt / paint");
+            auto *window = ImGui::FindWindowByName(inlineTools ? "Inspector" : "Terrain - sculpt / paint");
+            if (inlineTools)
+                window->IDStack.push_back(window->GetID("Landscape tools"));
             ImGui::ActivateItemByID(window->GetID(label));
+            if (inlineTools)
+                window->IDStack.pop_back();
             frame();
         };
         auto wait = [&] {
@@ -87,11 +99,21 @@ int main(int argc, char **argv) {
         };
         frame();
         frame();
-        activate("Edit landscape");
+        if (inlineTools) {
+            Check(!editor.Loaded(), "selecting a landscape does not arm a brush");
+            activate("Materials");
+            wait();
+            Check(editor.Loaded() && !editor.Editing(), "material choices leave sculpting disarmed");
+            activate("Paint");
+            Check(editor.Editing() && !state.showTerrain, "paint works without a floating window");
+            activate("Sculpt");
+        } else
+            activate("Edit landscape");
         wait();
         Check(editor.Loaded() && editor.Preview(),
               "real open control builds a native landscape preview");
-        activate("Select landscape");
+        if (!inlineTools)
+            activate("Select landscape");
         Check(document.Selected() == 1, "selection control selects the actual terrain owner");
         const float before = Highest(editor.Preview());
         Check(editor.Stroke(document.GetScene(), 1, {0, 12, 0}, {0, -1, 0}, true, true, false, true,

@@ -448,7 +448,15 @@ int EditorApplication::Run(int argc, char **argv) {
         PumpEditorScriptTools(context, m_scriptTools);
         DrawEditorImportReview(m_panels, requests);
         m_preferences.Draw(m_panels);
+        if (m_terrain)
+            m_terrain->PollCook(m_panels, requests);
+        m_panels.landscapeControls = [this](const SceneObject &object) {
+            if (!m_terrain)
+                m_terrain = std::make_unique<TerrainV2Editor>();
+            m_terrain->Inspector(m_document, m_panels, object);
+        };
         m_shell.Draw(context, m_preferences);
+        m_panels.landscapeControls = {};
         if (m_preferences.ConsumeSaveRequest())
             SaveEditorPreferences();
         m_milestoneNotice.Draw(m_panels.status, m_preferences.updateChannel);

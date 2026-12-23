@@ -4,7 +4,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "editor/EditorWidgets.h"
-#include "imgui.h"
+#include "editor/TransformField.h"
 
 namespace {
 int checks = 0;
@@ -70,6 +70,22 @@ public:
         textFillsRow = ImGui::GetItemRectMax().x - ImGui::GetItemRectMin().x >= availableWidth - 2;
         textPoint = ImVec2(ImGui::GetItemRectMin().x + 40,
                           (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f);
+        ImGui::PushID("Axis");
+        auto x = Object().transform.position.x;
+        const bool changed = TransformField(x, .05f, "%.4g");
+        if (changed || ImGui::IsItemActivated())
+            doc.BeginEdit();
+        if (changed)
+            Object().transform.position.x = x;
+        TrackEdit(doc);
+        axisPoint = ImGui::GetItemRectMin();
+        axisPoint.x += ImGui::GetItemRectSize().x / 2;
+        axisPoint.y += ImGui::GetItemRectSize().y / 2;
+        const auto axis = ImGui::GetID("");
+        auto *input = ImGui::GetInputTextState(axis);
+        typing = input && ImGui::TempInputIsActive(axis);
+        selected = typing && input->HasSelection();
+        ImGui::PopID();
         ImGui::Button("Finish edit");
         finishPoint = ImVec2((ImGui::GetItemRectMin().x + ImGui::GetItemRectMax().x) * 0.5f,
                             (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f);
@@ -98,6 +114,8 @@ public:
     }
 
     EditorDocument doc;
+    ImVec2 axisPoint;
+    bool typing = false, selected = false;
     ImVec2 rotationPoint, textPoint, finishPoint;
     bool rotationChanged = false;
     bool textChanged = false;
@@ -110,6 +128,44 @@ private:
     ImGuiContext* context = nullptr;
     SceneObjectId id = kInvalidSceneObjectId;
 };
+
+void AxisCaret() {
+    WidgetFrames ui;
+    ui.Object().transform.position.x = 1234;
+    ui.Frame();
+    ui.Move(ui.axisPoint);
+    ui.Mouse(true);
+    ui.Mouse(false);
+    ui.Type("5");
+    Check(ui.Object().transform.position.x == 12534, "middle click position inserts between digits");
+}
+
+void AxisInput() {
+    WidgetFrames ui;
+    ui.Object().transform.position.x = 1234;
+    ui.Frame();
+    ui.Move(ui.axisPoint);
+    ui.Mouse(true);
+    ui.Mouse(false);
+    ui.Frame();
+    Check(ui.typing && !ui.selected, "single click places a caret");
+    ui.Mouse(true);
+    ui.Mouse(false);
+    Check(ui.typing && ui.selected, "double click selects the whole number");
+    ui.Type("56");
+    ui.Key(ImGuiKey_Enter, true);
+    ui.Key(ImGuiKey_Enter, false);
+    Check(ui.Object().transform.position.x == 56 && ui.doc.CanUndo(), "typing replaces the number");
+    ui.doc.Undo();
+    Check(ui.Object().transform.position.x == 1234 && !ui.doc.CanUndo(), "one Undo restores typed axis");
+    for (int i = 0; i < 25; ++i) ui.Frame();
+    ui.Mouse(true);
+    ui.Move({ui.axisPoint.x + 40, ui.axisPoint.y});
+    ui.Mouse(false);
+    Check(!ui.typing && ui.Object().transform.position.x > 1234, "drag changes axis without typing");
+    ui.doc.Undo();
+    Check(ui.Object().transform.position.x == 1234 && !ui.doc.CanUndo(), "one Undo restores dragged axis");
+}
 
 void RotationUndo() {
     WidgetFrames ui;
@@ -187,6 +243,8 @@ void TextUndo() {
 }
 
 int main() {
+    AxisCaret();
+    AxisInput();
     RotationUndo();
     TextUndo();
     std::printf("Editor widget lifecycle: %d checks, %d failures\n", checks, failures);

@@ -12,6 +12,8 @@
 class TerrainV2Editor {
   public:
     bool Panel(EditorDocument &, EditorPanelState &, EditorRequests &);
+    void Inspector(EditorDocument &, EditorPanelState &, const SceneObject &);
+    void PollCook(EditorPanelState &, EditorRequests &);
     void Prepare(Renderer &, const EditorPanelState &);
     bool Stroke(const Scene &, SceneObjectId, glm::vec3, glm::vec3, bool, bool, bool, bool,
                 std::string &);
@@ -67,6 +69,9 @@ class TerrainV2Editor {
     int mode = 0;
     uint64_t revision = 0;
     bool productsDirty = false, resetPending = false;
+    bool DrawWindow(EditorDocument &, EditorPanelState &, EditorRequests &);
+    bool ProcessSource(EditorDocument &, EditorPanelState &);
+    void BrushControls(EditorPanelState &);
     bool Open(EditorPanelState &);
     void ClearPreview() {
         preview.reset();
