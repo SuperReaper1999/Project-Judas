@@ -31,6 +31,7 @@ class TerrainV2Editor {
     void Undo(EditorPanelState &);
     void Redo(EditorPanelState &);
     bool Loaded() const { return loaded; }
+    bool Flattening() const { return gesture && strokeMode == 2; }
     bool Editing() const { return editing; }
     void Deactivate() { if (!gesture) editing = false; }
     EditorHistoryTarget History() const {
@@ -75,7 +76,7 @@ class TerrainV2Editor {
     glm::vec3 lastDab{0};
     bool activeProject = false, loaded = false, editing = false, dirty = false, gesture = false,
          appearanceDirty = true;
-    int mode = 0;
+    int mode = 0, strokeMode = 0;
     int inspectorFrame = -1;
     bool wasDirty = false, neededUpdate = false;
     uint64_t revision = 0;

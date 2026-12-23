@@ -342,6 +342,13 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         return;
     }
     doc.PruneSelection();
+    if (state.inspectorOwner != doc.Selected() || state.inspectorScene != doc.Path() ||
+        doc.Selection().size() != 1 || state.mode != EditorMode::Edit) {
+        state.inspectorTask.clear();
+        state.inspectorOwner = doc.Selected();
+        state.inspectorScene = doc.Path();
+    }
+    state.revealScriptFields = false;
     if (state.mode == EditorMode::Edit && state.worldControls &&
         (state.showRoadSpline || state.showLakeBrush)) {
         state.worldControls();
@@ -505,12 +512,64 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         }
         ImGui::Unindent(40.f * scale);
     }
+    // Keep ordinary authoring ahead of specialist systems regardless of the
+    // engine component registry's historical registration order.
+    std::vector<const ComponentEditor *> attached;
+    for (const auto &editor : ComponentEditorRegistry())
+        if (editor.has(*o))
+            attached.push_back(&editor);
+    const auto priority = [](const ComponentEditor *editor) {
+        const std::string name(editor->name);
+        return name == "Landscape" ? -1
+               : name == "Scripts" ? 0
+               : name == "Render"          ? 1
+               : name == "Body"            ? 2
+               : name == "Character motor" ? 3
+               : name == "Animation"       ? 4
+                                           : 5;
+    };
+    std::stable_sort(attached.begin(), attached.end(),
+                     [&](const auto *a, const auto *b) { return priority(a) < priority(b); });
+    // Focus the existing card. The component registry is also the task inventory.
+    auto taskTitle = [&](const ComponentEditor &item) -> const char * {
+        const std::string name = item.name;
+        if (name == "Scripts") return o->characterMotor ? "Movement and script settings" : "Behaviour settings";
+        if (name == "Character motor") return "Capsule and ground support";
+        if (name == "Render" && o->render->shape != SceneShape::Sprite) return "Appearance and materials";
+        if (name == "Audio emitter") return "Sound and playback";
+        if (name == "Animation") return "Clip and playback";
+        if (name == "Runtime UI") return "HUD binding";
+        return ComponentTitle(item, *o);
+    };
+    if (!state.revealComponent.empty() ||
+        std::none_of(attached.begin(), attached.end(), [&](auto *item) { return state.inspectorTask == item->name; }))
+        state.inspectorTask.clear();
+    if (!state.inspectorTask.empty()) {
+        if (ImGui::Button("All properties")) state.inspectorTask.clear();
+    } else if (!attached.empty() && liveScripts.empty()) {
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::BeginCombo("##jumpCard", "Edit this object...")) {
+            for (const auto *item : attached) {
+                ImGui::PushID(item->name);
+                if (ImGui::Selectable(taskTitle(*item))) {
+                    state.revealComponent = item->name;
+                    if (state.mode == EditorMode::Edit) {
+                        state.inspectorTask = item->name;
+                        state.revealScriptFields = state.inspectorTask == "Scripts";
+                    }
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+    }
+    const bool task = !state.inspectorTask.empty();
     // During live tuning, put disabled authoring controls below the active
     // values so the Game camera and several fields fit on smaller displays.
-    if (liveScripts.empty() && (!o->landscape || InspectorDisclosure("Landscape transform", false)))
+    if (!task && liveScripts.empty() && (!o->landscape || InspectorDisclosure("Landscape transform", false)))
         PinnedTransform(doc, *o);
     const float addHeight = liveScripts.empty() ? ImGui::GetFontSize() + 16.f + ImGui::GetStyle().ItemSpacing.y : 0;
-    if (!liveScripts.empty() && !state.playFieldSelection)
+    if ((!liveScripts.empty() && !state.playFieldSelection) || state.revealScriptFields)
         ImGui::SetNextWindowScroll({-1, 0});
     ImGui::BeginChild("Inspector component properties", {0, -addHeight});
     if (state.mode == EditorMode::Play && state.runtime) {
@@ -538,28 +597,10 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     }
     bool paste = false;
     if (state.mode == EditorMode::Edit) {
-        DrawSelectedAIShortcuts(*o, state);
+        if (!task) DrawSelectedAIShortcuts(*o, state);
         if (requests)
             DrawInspectorTasks(*o, state, *requests);
     }
-    // Keep ordinary authoring ahead of specialist systems regardless of the
-    // engine component registry's historical registration order.
-    std::vector<const ComponentEditor *> attached;
-    for (const auto &editor : ComponentEditorRegistry())
-        if (editor.has(*o))
-            attached.push_back(&editor);
-    const auto priority = [](const ComponentEditor *editor) {
-        const std::string name(editor->name);
-        return name == "Landscape" ? -1
-               : name == "Scripts" ? 0
-               : name == "Render"          ? 1
-               : name == "Body"            ? 2
-               : name == "Character motor" ? 3
-               : name == "Animation"       ? 4
-                                           : 5;
-    };
-    std::stable_sort(attached.begin(), attached.end(),
-                     [&](const auto *a, const auto *b) { return priority(a) < priority(b); });
     const auto drawScriptStarter = [&] {
         EditorDesign::Surface scriptCard(EditorDesign::Tone::Secondary);
         ImGui::PushFont(EditorVisuals::HeadingFont());
@@ -573,16 +614,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     // A landscape's primary workflow is editing its source, not attaching a
     // script. Keep the optional script starter available below its components.
     const bool landscape = bool(o->landscape);
-    if (attached.size() > 1) {
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::BeginCombo("##jumpCard", "Go to component...")) {
-            for (const auto *item : attached)
-                if (ImGui::Selectable(ComponentTitle(*item, *o)))
-                    state.revealComponent = item->name;
-            ImGui::EndCombo();
-        }
-    }
-    if (!attached.empty() || state.componentFilter[0]) {
+    if (!task && (!attached.empty() || state.componentFilter[0])) {
         ImGui::SetNextItemWidth(-1);
         ImGui::InputTextWithHint("##filterCards", "Search components...", state.componentFilter,
                                  sizeof(state.componentFilter), ImGuiInputTextFlags_EscapeClearsAll);
@@ -592,11 +624,12 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     const bool filtering = state.componentFilter[0] != 0;
     const bool starterFirst = !landscape && !o->light && !o->audioEmitter && !o->gravity &&
                               !o->ui && !o->wheel && !o->powertrain && !o->basicWater && !o->fluidVolume;
-    if (o->scripts.empty() && starterFirst && !filtering)
+    if (!task && o->scripts.empty() && starterFirst && !filtering)
         drawScriptStarter();
     bool matched = false;
     for (const auto *entry : attached) {
         const auto &editor = *entry;
+        if (task && state.inspectorTask != editor.name) continue;
         if (filtering && !ImStristr(editor.name, nullptr, state.componentFilter, nullptr) &&
             !ImStristr(ComponentTitle(editor, *o), nullptr, state.componentFilter, nullptr) &&
             !ImStristr(ComponentPurpose(editor.name), nullptr, state.componentFilter, nullptr))
@@ -621,7 +654,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     }
     if (!matched && filtering)
         ImGui::TextWrapped("No matching components. Clear the search to see all cards.");
-    if (o->scripts.empty() && !starterFirst && !filtering)
+    if (!task && o->scripts.empty() && !starterFirst && !filtering)
         drawScriptStarter();
     authoredLock.reset();
     ImGui::Spacing();

@@ -421,6 +421,64 @@ void ScriptPropertyLayoutAndUndo() {
     ui.doc.Undo();
     Check(ui.Bytes() == before, "one Undo restores exact scene bytes before the script-property edit");
 }
+void FocusedSpecialists() {
+    for (bool audio : {true, false}) {
+        InspectorFrames ui;
+        if (audio) ui.Object().audioEmitter.emplace();
+        else {
+            auto &render = ui.Object().render.emplace();
+            render.shape = SceneShape::Mesh;
+            render.meshAsset = "test-rig";
+            ui.Object().animation.emplace();
+        }
+        ui.Frame();
+        const auto before = ui.Bytes();
+        ui.Activate(ui.Window()->GetID("##jumpCard"), false);
+        ui.Frame();
+        auto &stack = ImGui::GetCurrentContext()->OpenPopupStack;
+        if (!Check(!stack.empty() && stack.back().Window, "open task selector")) return;
+        const char *kind = audio ? "Audio emitter" : "Animation";
+        const auto id = stack.back().Window->GetID(kind);
+        ui.Activate(ImHashStr(audio ? "Sound and playback" : "Clip and playback", 0, id), false);
+        ui.Frame();
+        Check(ui.state.inspectorTask == kind && ui.Bytes() == before && !ui.doc.CanUndo(),
+              "specialist focus only changes navigation");
+        ui.Activate(ui.Properties()->GetID(audio ? "Enabled" : "Animation enabled"), false);
+        ui.Frame();
+        const auto after = ui.Bytes();
+        Check(after != before && ui.doc.CanUndo(), "playback toggle creates one scene transaction");
+        ui.doc.Undo();
+        Check(ui.Bytes() == before && !ui.doc.CanUndo(), "specialist undo restores exact scene");
+        ui.doc.Redo();
+        Check(ui.Bytes() == after, "specialist redo");
+        ui.Activate(ui.Window()->GetID("All properties"), false);
+        Check(ui.state.inspectorTask.empty(), "return to all component cards");
+    }
+}
+
+void MaterialGesture() {
+    InspectorFrames ui;
+    ui.Object().render.emplace();
+    ui.state.revealComponent = "Render";
+    ui.Frame();
+    auto *properties = ui.Properties();
+    ui.Activate(properties->GetID("Whole renderable material"), false);
+    ui.Frame();
+    const auto before = ui.Bytes();
+    const auto slider = properties->GetID("Roughness");
+    ui.Activate(slider);
+    if (!Check(ImGui::GetActiveID() == slider, "focus instance roughness")) return;
+    ui.ReplaceText("0.2");
+    ImGui::GetIO().AddInputCharactersUTF8("5");
+    ui.Frame();
+    ui.Confirm();
+    const auto &roughness = ui.Object().render->instanceOverrides.roughness;
+    Check(roughness && std::abs(*roughness-.25f)<.0001f && ui.doc.CanUndo() && !ui.doc.EditInProgress(),
+          "multi-frame instance roughness is committed");
+    ui.doc.Undo();
+    Check(ui.Bytes()==before && !ui.doc.CanUndo(), "one undo removes the override without changing the source");
+}
+
 void SelectionTasks() {
     InspectorFrames ui;
     auto &doc = ui.doc;
@@ -758,6 +816,8 @@ void NativeDeformableAuthoring(){
 
 int main() {
     try {
+        FocusedSpecialists();
+        MaterialGesture();
         SelectionTasks();
         IdleFrames();
         PositionAxis(0, "12.5", 12.5f);

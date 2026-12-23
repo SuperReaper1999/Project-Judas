@@ -371,6 +371,8 @@ void DrawScripts(EditorDocument &doc, SceneObject &o, EditorPanelState &state) {
         // Native inspection may need a first compile. A folded section
         // must never pay that cost just because the entity was selected.
         const bool native = JudasCompiled::ModuleHost::load != nullptr;
+        if (state.revealScriptFields && native && record && !record->missing)
+            ImGui::SetNextItemOpen(true);
         if (state.mode == EditorMode::Edit && record && !record->missing &&
             (!native || InspectorDisclosure("Script settings", false, ImGui::GetID("Script settings")))) {
             struct Metadata {
@@ -453,8 +455,9 @@ void DrawScripts(EditorDocument &doc, SceneObject &o, EditorPanelState &state) {
                         if (changed) {
                             doc.BeginEdit();
                             slot.properties = ScriptSystem::WriteProperties(fields);
-                            doc.CommitEdit();
+                            if (f.type == "boolean" || f.type == "entity") doc.CommitEdit();
                         }
+                        if (f.type != "boolean" && f.type != "entity") TrackEdit(doc);
                     }
                 }
             }
@@ -492,14 +495,17 @@ void DrawScripts(EditorDocument &doc, SceneObject &o, EditorPanelState &state) {
 void DrawAudioEmitter(EditorDocument& doc,SceneObject& o,EditorPanelState& state){
     auto& a=*o.audioEmitter;
     AssetField(doc,"Audio clip",a.asset,AssetType::Audio,true,state);
+    if (a.asset.empty()) ImGui::TextWrapped("Choose a clip for this emitter. Playback settings belong to this object.");
     Checkbox(doc,"Enabled",a.enabled);Checkbox(doc,"Play on start",a.playOnStart);
-    const char* const policies[]={"Buffered (short effects)","Streamed (bounded PCM)"};Combo(doc,"Loading policy",a.loading,policies,2);
-    if(a.loading==AudioLoading::Streamed){int frames=int(a.streamPageFrames);bool changed=ImGui::InputInt(InspectorFieldLabel("Stream page frames (4 pages)"),&frames);if(ImGui::IsItemActivated())doc.BeginEdit();if(changed)a.streamPageFrames=unsigned(std::clamp(frames,1024,16384));if(ImGui::IsItemDeactivatedAfterEdit())doc.CommitEdit();else if(ImGui::IsItemDeactivated())doc.CancelEdit();}
-    TextField(doc,"Sound group (empty = master)",a.group);
-    Checkbox(doc,"Effect bypass",a.bypass);DragScalar(doc,"Environment send",a.send,.01f,0,1);
     Checkbox(doc,"Loop",a.loop);Checkbox(doc,"Spatial (3D)",a.spatial);
     DragScalar(doc,"Volume",a.volume,.01f,0,1);DragScalar(doc,"Pitch",a.pitch,.01f,.125f,8);
-    if(a.spatial){
+    if (InspectorDisclosure("Streaming and mixing")) {
+        const char* const policies[]={"Buffered (short effects)","Streamed (bounded PCM)"};Combo(doc,"Loading policy",a.loading,policies,2);
+        if(a.loading==AudioLoading::Streamed){int frames=int(a.streamPageFrames);bool changed=ImGui::InputInt(InspectorFieldLabel("Stream page frames (4 pages)"),&frames);if(ImGui::IsItemActivated())doc.BeginEdit();if(changed)a.streamPageFrames=unsigned(std::clamp(frames,1024,16384));if(ImGui::IsItemDeactivatedAfterEdit())doc.CommitEdit();else if(ImGui::IsItemDeactivated())doc.CancelEdit();}
+        TextField(doc,"Sound group (empty = master)",a.group);
+        Checkbox(doc,"Effect bypass",a.bypass);DragScalar(doc,"Environment send",a.send,.01f,0,1);
+    }
+    if(a.spatial && InspectorDisclosure("Distance and obstruction")){
         const char* const models[]={"None","Inverse distance","Linear distance"};
         Combo(doc,"Attenuation",a.attenuation,models,3);
         DragScalar(doc,"Reference distance",a.referenceDistance,.1f,.001f,a.maximumDistance-.001f);
@@ -606,12 +612,23 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
     }
     auto publish=[&](MaterialOverride& destination,const MaterialDefinition& source){
         auto candidate=destination;
-        if(DrawMaterialOverrideControls(candidate,source,state)){
+        // The group forwards the active child and its deactivation. Keep one
+        // scene transaction for the entire slider/colour drag. Live previews
+        // use their own publish path and never enter this authored transaction.
+        ImGui::BeginGroup();
+        const bool changed = DrawMaterialOverrideControls(candidate,source,state);
+        ImGui::EndGroup();
+        if(changed){
             std::string error;if(!ValidateMaterial(ApplyMaterialOverride(MaterialDefinition{},candidate),error)){state.status=error;return;}
-            doc.BeginEdit();destination=std::move(candidate);doc.CommitEdit();
+            doc.BeginEdit();
+            destination=std::move(candidate);
+            if (!ImGui::IsItemActive()) doc.CommitEdit();
         }
+        TrackEdit(doc);
     };
     MaterialDefinition wholeBase;wholeBase.model=MaterialModel::Legacy;wholeBase.baseColor=glm::vec4(r.color,r.alpha);
+    ImGui::SeparatorText("Materials");
+    ImGui::TextWrapped("Override this object here. Open a part to change its shared material or make a separate copy.");
     if(ImGui::CollapsingHeader("Whole renderable material"))publish(r.instanceOverrides,wholeBase);
     if(!r.runtimeMaterials.empty()&&ImGui::Button("Clear saved runtime material bindings")){doc.BeginEdit();r.runtimeMaterials.clear();doc.CommitEdit();}
     // Show the inherited values at this layer, excluding later part/runtime edits.
@@ -628,6 +645,7 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
         if (!asset.empty() && state.assets && EditorCanAssignAsset(state.assets->Find(asset), AssetType::Material)) {
             ImGui::TextWrapped("%s: %s", slot.asset.empty() ? "Inherited shared asset" : "Shared asset",
                                state.assets->Find(asset)->relativePath.c_str());
+            ImGui::TextWrapped("Edit shared changes every user. Make unique assigns a saved copy to this slot.");
             if (ImGui::Button("Edit shared material")) {
                 state.browserSelection = asset;
                 state.moveAssetInput = EditorAssetBrowserPath(*state.assets->Find(asset), state.assets->AssetsDir());
@@ -815,33 +833,39 @@ void DrawSocket(EditorDocument& doc,SceneObject& object,EditorPanelState& state)
 void DrawAnimation(EditorDocument& doc,SceneObject& object,EditorPanelState& state){
     auto& a=*object.animation;Checkbox(doc,"Animation enabled",a.enabled);Checkbox(doc,"Play on start",a.playOnStart);Checkbox(doc,"Loop clip",a.loop);
     TextField(doc,"Clip name (empty = first)",a.clip);DragScalar(doc,"Playback speed",a.speed);DragScalar(doc,"Start time (seconds)",a.time,.05f,0,100000);
-    if(ImGui::Button("Add pose layer")&&a.layers.size()<16){doc.BeginEdit();AnimationLayerSettings l;l.id="Layer "+std::to_string(a.layers.size()+1);a.layers.push_back(l);doc.CommitEdit();}
-    for(size_t i=0;i<a.layers.size();++i){ImGui::PushID(int(i));auto& l=a.layers[i];if(ImGui::TreeNode(l.id.c_str())){
-        TextField(doc,"Layer ID",l.id);TextField(doc,"Clip",l.clip);Checkbox(doc,"Enabled",l.enabled);Checkbox(doc,"Additive",l.additive);DragScalar(doc,"Weight",l.weight,.01f,0,1);DragScalar(doc,"Speed",l.speed);DragScalar(doc,"Time",l.time,.05f,0,100000);TextField(doc,"Reference clip (empty = rest)",l.referenceClip);DragScalar(doc,"Reference time",l.referenceTime,.05f,0,100000);
-        if(ImGui::Button("Add masked joint")){doc.BeginEdit();l.mask.push_back("Root");doc.CommitEdit();}for(size_t n=0;n<l.mask.size();++n){ImGui::PushID(int(n));JointPicker(doc,object,state,"Masked joint",l.mask[n]);ImGui::SameLine();if(ImGui::Button("Remove")){doc.BeginEdit();l.mask.erase(l.mask.begin()+n);doc.CommitEdit();ImGui::PopID();break;}ImGui::PopID();}
-        if(ImGui::Button("Remove layer")){doc.BeginEdit();a.layers.erase(a.layers.begin()+i);doc.CommitEdit();ImGui::TreePop();ImGui::PopID();break;}ImGui::TreePop();}ImGui::PopID();}
-    if(ImGui::Button("Add limb IK")&&a.limbs.size()<16){doc.BeginEdit();LimbIKSettings k;k.id="Limb "+std::to_string(a.limbs.size()+1);a.limbs.push_back(k);doc.CommitEdit();}
-    for(size_t i=0;i<a.limbs.size();++i){auto& k=a.limbs[i];ImGui::PushID(int(100+i));if(ImGui::TreeNode(k.id.c_str())){
-        TextField(doc,"Contributor ID",k.id);JointPicker(doc,object,state,"Root",k.root);JointPicker(doc,object,state,"Middle",k.middle);JointPicker(doc,object,state,"End",k.end);
-        DragVec3(doc,"Target (world metres)",k.target,.01f);DragVec3(doc,"Pole (world point)",k.pole,.01f);DragScalar(doc,"Weight",k.weight,.01f,0,1);Checkbox(doc,"Enabled",k.enabled);int order=k.order;if(ImGui::InputInt(InspectorFieldLabel("Order 1..999"),&order)){doc.BeginEdit();k.order=std::clamp(order,1,999);doc.CommitEdit();}
-        if(ImGui::Button("Remove limb")){doc.BeginEdit();a.limbs.erase(a.limbs.begin()+i);doc.CommitEdit();ImGui::TreePop();ImGui::PopID();break;}ImGui::TreePop();}ImGui::PopID();}
-    if(!a.fullBodyIK&&ImGui::Button("Add shared full-body IK")){doc.BeginEdit();a.fullBodyIK=FullBodyIKSettings{};doc.CommitEdit();}
-    if(a.fullBodyIK&&ImGui::CollapsingHeader("Shared full-body IK")){
-        auto& k=*a.fullBodyIK;Checkbox(doc,"Shared IK enabled",k.enabled);JointPicker(doc,object,state,"Skeletal body root",k.bodyRoot);Checkbox(doc,"Root rotation participates",k.rootRotation);DragVec3(doc,"Root correction minimum (model m)",k.rootMin,.01f);DragVec3(doc,"Root correction maximum (model m)",k.rootMax,.01f);
-        auto frame=[&](const char* label,glm::quat& q){auto v=glm::degrees(glm::eulerAngles(q));if(ImGui::DragFloat3(label,&v.x,.5f))q=glm::normalize(glm::quat(glm::radians(v)));TrackEdit(doc);};
-        if(ImGui::Button("Add spine participant")){doc.BeginEdit();k.spine.push_back("");doc.CommitEdit();}for(size_t n=0;n<k.spine.size();++n){ImGui::PushID(int(1000+n));JointPicker(doc,object,state,"Spine joint",k.spine[n]);ImGui::SameLine();if(ImGui::Button("Remove")){doc.BeginEdit();k.spine.erase(k.spine.begin()+n);doc.CommitEdit();ImGui::PopID();break;}ImGui::PopID();}
-        if(ImGui::Button("Add effector chain")&&k.chains.size()<12){doc.BeginEdit();k.chains.push_back({"chain"+std::to_string(k.chains.size()+1),{}});doc.CommitEdit();}
-        for(size_t n=0;n<k.chains.size();++n){ImGui::PushID(int(2000+n));auto& chain=k.chains[n];if(ImGui::TreeNode("Chain","%s",chain.id.c_str())){TextField(doc,"Stable chain ID",chain.id);if(ImGui::Button("Add chain joint")){doc.BeginEdit();chain.joints.push_back("");doc.CommitEdit();}for(size_t j=0;j<chain.joints.size();++j){ImGui::PushID(int(j));JointPicker(doc,object,state,"Ancestor / end joint",chain.joints[j]);ImGui::SameLine();if(ImGui::Button("Remove")){doc.BeginEdit();chain.joints.erase(chain.joints.begin()+j);doc.CommitEdit();ImGui::PopID();break;}ImGui::PopID();}if(ImGui::Button("Remove chain")){doc.BeginEdit();k.chains.erase(k.chains.begin()+n);doc.CommitEdit();ImGui::TreePop();ImGui::PopID();break;}ImGui::TreePop();}ImGui::PopID();}
-        if(ImGui::Button("Add contact target")&&k.targets.size()<12){doc.BeginEdit();FullBodyIKTarget t;t.id="target"+std::to_string(k.targets.size()+1);if(!k.chains.empty())t.chain=k.chains.front().id;k.targets.push_back(t);doc.CommitEdit();}
-        for(size_t n=0;n<k.targets.size();++n){ImGui::PushID(int(3000+n));auto& target=k.targets[n];if(ImGui::TreeNode("Target","%s",target.id.c_str())){TextField(doc,"Stable target ID",target.id);TextField(doc,"Mapped chain ID",target.chain);Checkbox(doc,"Target enabled",target.enabled);const char* spaces[]={"Model","World"};Combo(doc,"Target space",target.space,spaces,2);auto v=glm::vec3(target.position);DragVec3(doc,"Contact position (m)",v,.01f);target.position=v;frame("Contact orientation",target.orientation);DragScalar(doc,"Position influence",target.positionWeight,.01f,0,1);DragScalar(doc,"Orientation influence",target.orientationWeight,.01f,0,1);DragVec3(doc,"Effector-local contact offset",target.offset,.01f);frame("Effector-local contact frame",target.frame);if(ImGui::Button("Remove target")){doc.BeginEdit();k.targets.erase(k.targets.begin()+n);doc.CommitEdit();ImGui::TreePop();ImGui::PopID();break;}ImGui::TreePop();}ImGui::PopID();}
-        if(ImGui::Button("Add local joint limit")&&k.limits.size()<64){doc.BeginEdit();k.limits.push_back({});doc.CommitEdit();}
-        for(size_t n=0;n<k.limits.size();++n){ImGui::PushID(int(4000+n));auto& limit=k.limits[n];if(ImGui::TreeNode("Limit","%s",limit.joint.c_str())){JointPicker(doc,object,state,"Limited joint",limit.joint);frame("Authored limit frame",limit.frame);DragVec3(doc,"Minimum rotation-vector (rad)",limit.min,.01f);DragVec3(doc,"Maximum rotation-vector (rad)",limit.max,.01f);DragVec3(doc,"Preferred bend (rad)",limit.preferred,.01f);DragScalar(doc,"Bend preference influence",limit.preferenceWeight,.01f,0,1);if(ImGui::Button("Remove limit")){doc.BeginEdit();k.limits.erase(k.limits.begin()+n);doc.CommitEdit();ImGui::TreePop();ImGui::PopID();break;}ImGui::TreePop();}ImGui::PopID();}
-        std::string error;if(!ValidFullBodyIKSettings(k,error))ImGui::TextColored(ImVec4(1,.4f,.2f,1),"%s",error.c_str());
-        ImGui::TextWrapped("One shared bounded solve; contact frames are explicit. Root correction changes the pose, never the entity or motor. Live residuals are available through animation.ikStatus.");
-        if(ImGui::Button("Remove shared IK")){doc.BeginEdit();a.fullBodyIK.reset();doc.CommitEdit();}
+    if (InspectorDisclosure("Pose layers and masks")) {
+        if(ImGui::Button("Add pose layer")&&a.layers.size()<16){doc.BeginEdit();AnimationLayerSettings l;l.id="Layer "+std::to_string(a.layers.size()+1);a.layers.push_back(l);doc.CommitEdit();}
+        for(size_t i=0;i<a.layers.size();++i){ImGui::PushID(int(i));auto& l=a.layers[i];if(ImGui::TreeNode(l.id.c_str())){
+            TextField(doc,"Layer ID",l.id);TextField(doc,"Clip",l.clip);Checkbox(doc,"Enabled",l.enabled);Checkbox(doc,"Additive",l.additive);DragScalar(doc,"Weight",l.weight,.01f,0,1);DragScalar(doc,"Speed",l.speed);DragScalar(doc,"Time",l.time,.05f,0,100000);TextField(doc,"Reference clip (empty = rest)",l.referenceClip);DragScalar(doc,"Reference time",l.referenceTime,.05f,0,100000);
+            if(ImGui::Button("Add masked joint")){doc.BeginEdit();l.mask.push_back("Root");doc.CommitEdit();}for(size_t n=0;n<l.mask.size();++n){ImGui::PushID(int(n));JointPicker(doc,object,state,"Masked joint",l.mask[n]);ImGui::SameLine();if(ImGui::Button("Remove")){doc.BeginEdit();l.mask.erase(l.mask.begin()+n);doc.CommitEdit();ImGui::PopID();break;}ImGui::PopID();}
+            if(ImGui::Button("Remove layer")){doc.BeginEdit();a.layers.erase(a.layers.begin()+i);doc.CommitEdit();ImGui::TreePop();ImGui::PopID();break;}ImGui::TreePop();}ImGui::PopID();}
+        ImGui::TextWrapped("Layers resolve in order. An empty mask affects every joint.");
     }
-    ImGui::TextDisabled("Layers are resolved in list order; empty mask affects all joints.");
-    ImGui::TextDisabled("Use a self-contained GLB/glTF mesh. Pose is independent of playback.");
+    if (InspectorDisclosure("Limb IK")) {
+        if(ImGui::Button("Add limb IK")&&a.limbs.size()<16){doc.BeginEdit();LimbIKSettings k;k.id="Limb "+std::to_string(a.limbs.size()+1);a.limbs.push_back(k);doc.CommitEdit();}
+        for(size_t i=0;i<a.limbs.size();++i){auto& k=a.limbs[i];ImGui::PushID(int(100+i));if(ImGui::TreeNode(k.id.c_str())){
+            TextField(doc,"Contributor ID",k.id);JointPicker(doc,object,state,"Root",k.root);JointPicker(doc,object,state,"Middle",k.middle);JointPicker(doc,object,state,"End",k.end);
+            DragVec3(doc,"Target (world metres)",k.target,.01f);DragVec3(doc,"Pole (world point)",k.pole,.01f);DragScalar(doc,"Weight",k.weight,.01f,0,1);Checkbox(doc,"Enabled",k.enabled);int order=k.order;if(ImGui::InputInt(InspectorFieldLabel("Order 1..999"),&order)){doc.BeginEdit();k.order=std::clamp(order,1,999);doc.CommitEdit();}
+            if(ImGui::Button("Remove limb")){doc.BeginEdit();a.limbs.erase(a.limbs.begin()+i);doc.CommitEdit();ImGui::TreePop();ImGui::PopID();break;}ImGui::TreePop();}ImGui::PopID();}
+    }
+    if (InspectorDisclosure("Full-body IK and contacts")) {
+        if(!a.fullBodyIK&&ImGui::Button("Add shared full-body IK")){doc.BeginEdit();a.fullBodyIK=FullBodyIKSettings{};doc.CommitEdit();}
+        if(a.fullBodyIK&&ImGui::CollapsingHeader("Shared full-body IK")){
+            auto& k=*a.fullBodyIK;Checkbox(doc,"Shared IK enabled",k.enabled);JointPicker(doc,object,state,"Skeletal body root",k.bodyRoot);Checkbox(doc,"Root rotation participates",k.rootRotation);DragVec3(doc,"Root correction minimum (model m)",k.rootMin,.01f);DragVec3(doc,"Root correction maximum (model m)",k.rootMax,.01f);
+            auto frame=[&](const char* label,glm::quat& q){auto v=glm::degrees(glm::eulerAngles(q));if(ImGui::DragFloat3(label,&v.x,.5f))q=glm::normalize(glm::quat(glm::radians(v)));TrackEdit(doc);};
+            if(ImGui::Button("Add spine participant")){doc.BeginEdit();k.spine.push_back("");doc.CommitEdit();}for(size_t n=0;n<k.spine.size();++n){ImGui::PushID(int(1000+n));JointPicker(doc,object,state,"Spine joint",k.spine[n]);ImGui::SameLine();if(ImGui::Button("Remove")){doc.BeginEdit();k.spine.erase(k.spine.begin()+n);doc.CommitEdit();ImGui::PopID();break;}ImGui::PopID();}
+            if(ImGui::Button("Add effector chain")&&k.chains.size()<12){doc.BeginEdit();k.chains.push_back({"chain"+std::to_string(k.chains.size()+1),{}});doc.CommitEdit();}
+            for(size_t n=0;n<k.chains.size();++n){ImGui::PushID(int(2000+n));auto& chain=k.chains[n];if(ImGui::TreeNode("Chain","%s",chain.id.c_str())){TextField(doc,"Stable chain ID",chain.id);if(ImGui::Button("Add chain joint")){doc.BeginEdit();chain.joints.push_back("");doc.CommitEdit();}for(size_t j=0;j<chain.joints.size();++j){ImGui::PushID(int(j));JointPicker(doc,object,state,"Ancestor / end joint",chain.joints[j]);ImGui::SameLine();if(ImGui::Button("Remove")){doc.BeginEdit();chain.joints.erase(chain.joints.begin()+j);doc.CommitEdit();ImGui::PopID();break;}ImGui::PopID();}if(ImGui::Button("Remove chain")){doc.BeginEdit();k.chains.erase(k.chains.begin()+n);doc.CommitEdit();ImGui::TreePop();ImGui::PopID();break;}ImGui::TreePop();}ImGui::PopID();}
+            if(ImGui::Button("Add contact target")&&k.targets.size()<12){doc.BeginEdit();FullBodyIKTarget t;t.id="target"+std::to_string(k.targets.size()+1);if(!k.chains.empty())t.chain=k.chains.front().id;k.targets.push_back(t);doc.CommitEdit();}
+            for(size_t n=0;n<k.targets.size();++n){ImGui::PushID(int(3000+n));auto& target=k.targets[n];if(ImGui::TreeNode("Target","%s",target.id.c_str())){TextField(doc,"Stable target ID",target.id);TextField(doc,"Mapped chain ID",target.chain);Checkbox(doc,"Target enabled",target.enabled);const char* spaces[]={"Model","World"};Combo(doc,"Target space",target.space,spaces,2);auto v=glm::vec3(target.position);DragVec3(doc,"Contact position (m)",v,.01f);target.position=v;frame("Contact orientation",target.orientation);DragScalar(doc,"Position influence",target.positionWeight,.01f,0,1);DragScalar(doc,"Orientation influence",target.orientationWeight,.01f,0,1);DragVec3(doc,"Effector-local contact offset",target.offset,.01f);frame("Effector-local contact frame",target.frame);if(ImGui::Button("Remove target")){doc.BeginEdit();k.targets.erase(k.targets.begin()+n);doc.CommitEdit();ImGui::TreePop();ImGui::PopID();break;}ImGui::TreePop();}ImGui::PopID();}
+            if(ImGui::Button("Add local joint limit")&&k.limits.size()<64){doc.BeginEdit();k.limits.push_back({});doc.CommitEdit();}
+            for(size_t n=0;n<k.limits.size();++n){ImGui::PushID(int(4000+n));auto& limit=k.limits[n];if(ImGui::TreeNode("Limit","%s",limit.joint.c_str())){JointPicker(doc,object,state,"Limited joint",limit.joint);frame("Authored limit frame",limit.frame);DragVec3(doc,"Minimum rotation-vector (rad)",limit.min,.01f);DragVec3(doc,"Maximum rotation-vector (rad)",limit.max,.01f);DragVec3(doc,"Preferred bend (rad)",limit.preferred,.01f);DragScalar(doc,"Bend preference influence",limit.preferenceWeight,.01f,0,1);if(ImGui::Button("Remove limit")){doc.BeginEdit();k.limits.erase(k.limits.begin()+n);doc.CommitEdit();ImGui::TreePop();ImGui::PopID();break;}ImGui::TreePop();}ImGui::PopID();}
+            std::string error;if(!ValidFullBodyIKSettings(k,error))ImGui::TextColored(ImVec4(1,.4f,.2f,1),"%s",error.c_str());
+            ImGui::TextWrapped("One shared bounded solve; contact frames are explicit. Root correction changes the pose, never the entity or motor. Live residuals are available through animation.ikStatus.");
+            if(ImGui::Button("Remove shared IK")){doc.BeginEdit();a.fullBodyIK.reset();doc.CommitEdit();}
+        }
+    }
+    ImGui::TextWrapped("Use a self-contained GLB/glTF mesh. Pose is independent of playback.");
     if(!object.render||object.render->shape!=SceneShape::Mesh)ImGui::TextColored(ImVec4(1,.3f,.2f,1),"Requires a mesh Render component");
 }
 

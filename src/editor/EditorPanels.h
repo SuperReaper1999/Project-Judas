@@ -229,6 +229,10 @@ struct EditorPanelState {
     std::set<SceneObjectId> collapsedHierarchyParents;
     std::string status;
     std::string revealComponent;
+    // Navigation only. Values, transactions and undo remain with each editor.
+    std::string inspectorTask, inspectorScene;
+    SceneObjectId inspectorOwner = kInvalidSceneObjectId;
+    bool revealScriptFields = false;
     AssetId editScriptAsset;
     SceneObjectId newScriptOwner = kInvalidSceneObjectId;
     std::string newScriptName = "NewScript.js", scriptWorkflowMessage;

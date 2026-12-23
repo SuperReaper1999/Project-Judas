@@ -315,6 +315,49 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                 return window;
         return nullptr;
     };
+    if (std::string(route) == "player-settings") {
+        chord(12, ImGuiKey_P, true);
+        if (frame == 16) io.AddInputCharactersUTF8("tps");
+        auto key = [&](int at, ImGuiKey k) {
+            if (frame == at || frame == at+1) io.AddKeyEvent(k, frame == at);
+        };
+        key(18, ImGuiKey_Enter);
+        auto *properties = draftPanel("Inspector component properties");
+        const auto *player = doc.SelectedObject();
+        const auto values = player && !player->scripts.empty() ? player->scripts.front().properties : std::string{};
+        if (frame == 26) {
+            navigationCheck(properties && player && player->characterMotor, "player created via palette");
+            autotestBaseline = values;
+            if (properties) ImGui::ActivateItemByID(ImGui::FindWindowByName("Inspector")->GetID("##jumpCard"));
+        }
+        if (frame == 30) {
+            auto &stack = ImGui::GetCurrentContext()->OpenPopupStack;
+            if (!stack.empty() && stack.back().Window)
+                ImGui::ActivateItemByID(ImHashStr("Movement and script settings",0,stack.back().Window->GetID("Scripts")));
+        }
+        if (frame == 36 && properties) {
+            navigationCheck(ui.inspectorTask == "Scripts" && values == autotestBaseline, "focused movement without mutation");
+            const int slot = 0;
+            const auto seed = ImHashData(&slot,sizeof(slot),properties->ID);
+            ImGui::ActivateItemByID(ImHashStr("speed",0,seed));
+        }
+        chord(40, ImGuiKey_A);
+        if (frame == 43) io.AddInputCharactersUTF8("7");
+        if (frame == 45) io.AddInputCharactersUTF8(".5");
+        if (frame == 48) screenshot(std::string(autotest) + ".movement.png");
+        key(49, ImGuiKey_Enter);
+        if (frame == 54) navigationCheck(values.find("7.5") != std::string::npos, "speed entered");
+        chord(55, ImGuiKey_Z);
+        if (frame == 59) navigationCheck(player && player->characterMotor && values == autotestBaseline && doc.CanRedo(),
+                                         "one undo restores speed and retains player");
+        chord(60, ImGuiKey_Y);
+        chord(65, ImGuiKey_S);
+        if (frame == 71) {
+            navigationCheck(!doc.IsDirty() && values.find("7.5") != std::string::npos, "player redo and save");
+            app.m_quit = true;
+        }
+        return;
+    }
     if (std::string(route) == "world-inspector") {
         auto &viewport = app.m_sceneViewport;
         auto activate = [&](int at, const char *panel, const char *button) {
@@ -474,8 +517,12 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         }
         return;
     }
-    if (std::string(route) == "landscape-brush") {
+    if (std::string(route) == "landscape-brush" || std::string(route) == "shift-flatten") {
+        const bool flatten = std::string(route) == "shift-flatten";
+        if (flatten && (frame == 51 || frame == 59)) io.AddKeyEvent(ImGuiMod_Shift, frame == 51);
         auto &terrain = app.m_terrain;
+        if (frame == 62)
+            navigationCheck(terrain && terrain->Flattening() == flatten, "stroke retains initial variant");
         const auto view = ui.workspace.viewport;
         const auto center = view.position + view.size * .5f;
         ImGuiWindow *properties = nullptr;
@@ -682,6 +729,24 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             navigationCheck(!ui.assetBrowser->drafts.count("missing-material") && !doc.IsDirty(),
                             "discard missing material without scene mutation");
             navigationCheck(has("score") && !has("element_4"), "undo recovered draft");
+            if (auto *hierarchy = draftPanel("UI hierarchy")) {
+                const int index = 2;
+                ImGui::ActivateItemByID(ImHashStr("canvas / score", 0, ImHashData(&index,sizeof(index),hierarchy->ID)));
+            }
+            break;
+        case 102: press(draftPanel("UI properties and source"), "##label"); break;
+        case 105: case 106: chord(105, ImGuiKey_A); break;
+        case 108: io.AddInputCharactersUTF8("Points 0"); break;
+        case 110: case 111: io.AddKeyEvent(ImGuiKey_Enter, frame == 110); break;
+        case 114: press(draftPanel("UI properties and source"), "Anchor preset"); break;
+        case 117: if (!stack.empty()) press(stack.back().Window, "Bottom right"); break;
+        case 121: press(structure, "Save UI source"); break;
+        case 125:
+            navigationCheck(has("score") && ui.uiPreviewDocument.elements.size() == 3 &&
+                            ui.uiPreviewDocument.elements[2].text == "Points 0" &&
+                            ui.uiPreviewDocument.elements[2].anchorMin == glm::vec2(1,1) && !doc.IsDirty(),
+                            "HUD label and anchor saved outside scene history");
+            screenshot(std::string(autotest) + ".label.png");
             app.m_quit = true;
             break;
         }

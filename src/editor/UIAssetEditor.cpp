@@ -1,4 +1,5 @@
 #include "EditorLocalHistory.h"
+#include "InspectorFieldLabel.h"
 #include "UIAssetEditor.h"
 #include "AssetBrowserPanel.h"
 #include "ComponentEditors.h"
@@ -344,7 +345,8 @@ void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
     ImGui::TableSetupColumn("Canvas", ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableNextColumn();
     ImGui::BeginChild("UI structure", {0, 0}, true);
-    ImGui::TextUnformatted("Document");
+    ImGui::TextWrapped("%s", sourceDirty ? "Source draft · apply or discard" :
+                      pending || document.Dirty() ? "UI edits · save UI source" : "UI source saved");
     if (document.ExternalChanged())
         ImGui::TextColored({1, .6f, .2f, 1},
                            "External edit detected; saving is blocked until reviewed reload.");
@@ -473,8 +475,29 @@ void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
         if (ImGui::InputText(label, b, sizeof(b)))
             s = b;
     };
-    ImGui::TextDisabled("Stable ID: %s", e.id.c_str());
+    ImGui::TextWrapped("Element · %s", e.id.c_str());
+    const bool hasLabel = e.kind == UIKind::Text || e.kind == UIKind::Button || e.kind == UIKind::Toggle;
+    if (hasLabel) {
+        ImGui::PushItemWidth(-1);
+        ImGui::TextWrapped("Text");
+        str("##label", e.text);
+        if (!e.textKey.empty()) ImGui::TextWrapped("Localized by %s", e.textKey.c_str());
+        ImGui::PopItemWidth();
+    }
     if (selected) {
+        ImGui::TextWrapped("Placement resets the offset.");
+        ImGui::SetNextItemWidth(-1);
+        if (InspectorFieldLabel caption("Anchor preset"); ImGui::BeginCombo(caption, "Place and align...")) {
+            const char *places[] = {"Top left", "Top centre", "Top right", "Centre left", "Centre",
+                                    "Centre right", "Bottom left", "Bottom centre", "Bottom right"};
+            for (int i = 0; i < 9; ++i)
+                if (ImGui::Selectable(places[i])) {
+                    e.anchorMin = e.anchorMax = e.align = glm::vec2((i%3)*.5f, (i/3)*.5f);
+                    e.offset = {};
+                }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("Sets anchors and pivot, then clears offset. Parent flow still applies.");
         if (ImGui::BeginCombo("Parent", e.parent.c_str())) {
             for (int i = 0; i < selected; ++i) {
                 const auto &parent = source.elements[i];
@@ -504,35 +527,24 @@ void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
     ImGui::Checkbox("Enabled", &e.enabled);
     ImGui::Checkbox("Clip children", &e.clip);
     if (selected) {
-        if (ImGui::BeginCombo("Anchor preset", "Place and align...")) {
-            const char *places[] = {"Top left", "Top centre", "Top right", "Centre left", "Centre",
-                                    "Centre right", "Bottom left", "Bottom centre", "Bottom right"};
-            for (int i = 0; i < 9; ++i)
-                if (ImGui::Selectable(places[i])) {
-                    e.anchorMin = e.anchorMax = e.align = glm::vec2((i%3)*.5f, (i/3)*.5f);
-                    e.offset = {};
-                }
-            ImGui::EndCombo();
-        }
-        ImGui::SetItemTooltip("Sets anchors and pivot, then clears offset. Parent flow still applies.");
         ImGui::SliderInt("Grid (px)", &ui.grid, 1, 64);
         if (ImGui::Button("Snap offset to grid"))
             e.offset = glm::round(e.offset / float(ui.grid)) * float(ui.grid);
     } else ImGui::InputFloat2("Reference pixels", &source.reference.x);
     ImGui::BeginDisabled(!selected);
-    ImGui::InputFloat2("Anchor min", &e.anchorMin.x);
-    ImGui::InputFloat2("Anchor max", &e.anchorMax.x);
-    ImGui::InputFloat2("Offset (reference px)", &e.offset.x);
-    ImGui::InputFloat2("Fixed size", &e.size.x);
-    ImGui::InputFloat2("Relative size", &e.relativeSize.x);
-    ImGui::InputFloat2("Pivot alignment", &e.align.x);
-    ImGui::InputFloat4("Margins L T R B", &e.margin.x);
+    ImGui::InputFloat2(InspectorFieldLabel("Anchor min"), &e.anchorMin.x);
+    ImGui::InputFloat2(InspectorFieldLabel("Anchor max"), &e.anchorMax.x);
+    ImGui::InputFloat2(InspectorFieldLabel("Offset (reference px)"), &e.offset.x);
+    ImGui::InputFloat2(InspectorFieldLabel("Fixed size"), &e.size.x);
+    ImGui::InputFloat2(InspectorFieldLabel("Relative size"), &e.relativeSize.x);
+    ImGui::InputFloat2(InspectorFieldLabel("Pivot alignment"), &e.align.x);
+    ImGui::InputFloat4(InspectorFieldLabel("Margins L T R B"), &e.margin.x);
     ImGui::EndDisabled();
-    ImGui::InputFloat4("Padding L T R B", &e.padding.x);
+    ImGui::InputFloat4(InspectorFieldLabel("Padding L T R B"), &e.padding.x);
     ImGui::InputFloat("Spacing", &e.spacing);
     ImGui::ColorEdit4("Background", &e.background.x);
     ImGui::ColorEdit4("Tint", &e.color.x);
-    str("Text", e.text);
+    if (!hasLabel) str("Text", e.text);
     str("Localization key", e.textKey);
     int direction = int(e.direction);
     if (ImGui::Combo("Text direction", &direction, "Auto\0LTR\0RTL\0"))

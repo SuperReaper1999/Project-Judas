@@ -32,7 +32,8 @@ def check(build, directory, api, size):
     for proof in ('unsaved HUD blocks Play', 'missing material blocks Play', 'discard missing material without scene mutation'):
         assert proof + ': PASS' in text, text[-1600:]
     assert 'element_5' in (project / 'Assets/ui/menu.judasui').read_text()
-    assert 'score' in (project / 'Assets/ui/hud.judasui').read_text()
+    assert "HUD label and anchor saved outside scene history: PASS" in text, directory
+    assert "Points 0" in (project / 'Assets/ui/hud.judasui').read_text()
     print('PASS', api, size, 'authoring', flush=True)
 
 
@@ -94,9 +95,13 @@ SCREENSHOT 38 {images[3]}
                 print(key, toggle, slider, flush=True)
                 assert toggle == [False, True, False, False], key
                 assert slider[3][1] > slider[2][1] + 50, key
-                for x in (-600, 475):
-                    red, green, blue = sample(captures[0], x, -323)
+                # Objective stays top-left. Score was explicitly re-anchored
+                # bottom-right with zero offset. Its original site must clear.
+                for x,y in ((-600,-323), (492,322)):
+                    red, green, blue = sample(captures[0], x, y)
                     assert 8 < red < 32 and red < green < blue < 60, key
+                red, green, blue = sample(captures[0], 475, -323)
+                assert not (8 < red < 32 and red < green < blue < 60), key
     finally:
         hidden.rename(project)
 

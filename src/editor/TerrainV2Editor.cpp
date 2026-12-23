@@ -452,9 +452,9 @@ bool TerrainV2Editor::Dab(glm::vec3 point, EditorPanelState &state) {
     if (!TerrainV2::SourcePoint(source, point, samplePoint, error))
         return false;
     std::vector<TerrainV2::ChunkKey> changed;
-    if (mode >= 5) {
+    if (strokeMode >= 5) {
         TerrainV2::Edit e;
-        e.kind = mode == 5 ? TerrainV2::Edit::Kind::Remove : TerrainV2::Edit::Kind::Add;
+        e.kind = strokeMode == 5 ? TerrainV2::Edit::Kind::Remove : TerrainV2::Edit::Kind::Add;
         e.point = samplePoint;
         e.radius = brush.radius;
         auto next = source;
@@ -464,18 +464,18 @@ bool TerrainV2Editor::Dab(glm::vec3 point, EditorPanelState &state) {
         changed = TerrainV2::Affected(next, e);
         source = std::move(next);
     } else {
-        brush.kind = TerrainV2::SurfaceBrush::Kind(mode);
+        brush.kind = TerrainV2::SurfaceBrush::Kind(strokeMode);
         auto applied = brush;
         if (source.chart)
             applied.height += float(source.chart->originHeight);
         if (!TerrainV2::ApplySurfaceBrush(source, samplePoint, applied, changed, error))
             return false;
-        appearanceDirty |= mode == 4;
+        appearanceDirty |= strokeMode == 4;
     }
     dirty = true;
     productsDirty = true;
     ++revision;
-    if (mode != 4)
+    if (strokeMode != 4)
         Queue(changed, state); // Paint changes material samples, not triangles.
     lastDab = point;
     return true;
@@ -522,6 +522,9 @@ bool TerrainV2Editor::Stroke(const Scene &scene, SceneObjectId id, glm::vec3 ori
                            hit))
         return gesture;
     brushHint = TerrainV2::Edit{TerrainV2::Edit::Kind::Remove, hit, brush.radius};
+    const bool flat = gesture ? Flattening() : mode == 2 ||
+                (mode == 0 && ImGui::GetCurrentContext() && ImGui::GetIO().KeyShift &&
+                 !ImGui::GetIO().MouseDown[1] && frameState->sceneViewHovered);
     for (unsigned axis = 0; axis < 3; ++axis)
         for (unsigned i = 0; i < 48; ++i) {
             glm::vec3 p[2];
@@ -532,7 +535,7 @@ bool TerrainV2Editor::Stroke(const Scene &scene, SceneObjectId id, glm::vec3 ori
                 p[j][(axis + 2) % 3] += std::sin(a) * brush.radius;
                 p[j] = object->transform.position + object->transform.rotation * p[j];
             }
-            footprint.Line(p[0], p[1], {.2f, .95f, .8f});
+            footprint.Line(p[0], p[1], flat ? glm::vec3(1,.78f,.25f) : glm::vec3(.2f,.95f,.8f));
         }
     if (!down || Busy())
         return down;
@@ -540,6 +543,8 @@ bool TerrainV2Editor::Stroke(const Scene &scene, SceneObjectId id, glm::vec3 ori
         before = source;
         wasDirty = dirty;
         neededUpdate = productsDirty;
+        // Latch at the first accepted dab. Camera navigation never starts a stroke.
+        strokeMode = mode == 0 && ImGui::GetCurrentContext() && ImGui::GetIO().KeyShift ? 2 : mode;
         gesture = true;
         glm::vec3 chartHit;
         if (!TerrainV2::SourcePoint(source, hit, chartHit, error))
@@ -677,16 +682,15 @@ void TerrainV2Editor::Inspector(EditorDocument &doc, EditorPanelState &state, co
             6 * ImGui::GetStyle().FramePadding.x + 2 * ImGui::GetStyle().ItemSpacing.x)
         ImGui::SameLine();
     const bool materials = ImGui::Button("Materials");
-    const bool flatten = ImGui::Button("Flatten");
     ImGui::EndDisabled();
-    if (sculpt || paint || materials || flatten) {
+    if (sculpt || paint || materials) {
         if (!matches()) {
             state.terrainEditAsset = object.landscape->asset;
             ProcessSource(doc, state);
             state.terrainEditAsset.clear();
         }
         if (matches()) {
-            mode = flatten ? 2 : paint ? 4 : 0;
+            mode = paint ? 4 : 0;
             editing = !materials;
             state.showTerrain = state.showWorldBuilding = false;
             if (editing) FocusBrushScene(state);
@@ -712,12 +716,20 @@ void TerrainV2Editor::BrushControls(EditorPanelState &state) {
     if (ImGui::Checkbox("Brush in scene view", &editing) && editing) {
         FocusBrushScene(state);
     }
-    ImGui::BeginDisabled(Busy());
+    ImGui::BeginDisabled(Busy() || gesture);
     const char *modes[] = {"Raise", "Lower", "Flatten", "Smooth", "Paint", "Excavate", "Add rock"};
     if (ImGui::Combo(InspectorFieldLabel("Tool"), &mode, modes, 7)) {
         editing = true;
         FocusBrushScene(state);
     }
+    if (editing && mode == 0) {
+        const auto &io = ImGui::GetIO();
+        const bool preview = !gesture && state.sceneViewHovered && io.KeyShift &&
+                             !io.MouseDown[1] && !io.MouseDown[2] && !io.WantTextInput;
+        ImGui::TextWrapped("%s", Flattening() || preview ? "Flatten to the first contact height" :
+                            "Raise. Shift + drag to flatten, or choose Flatten from Tool.");
+    } else if (mode == 2)
+        ImGui::TextWrapped("Flatten to the height where you start each stroke.");
     const float maximumRadius = mode >= 5 ? 64.f : 128.f;
     if (source.spacing <= maximumRadius) {
         brush.radius = std::clamp(brush.radius, source.spacing, maximumRadius);

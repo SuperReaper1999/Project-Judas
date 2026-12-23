@@ -124,7 +124,8 @@ bool InspectBoundUI(const SceneObject &o, EditorPanelState &state) {
 void DrawInspectorTasks(const SceneObject &o, EditorPanelState &state, EditorRequests &requests) {
     if (state.mode != EditorMode::Edit)
         return;
-    if (o.ui) {
+    const auto &task = state.inspectorTask;
+    if (o.ui && (task.empty() || task == "Runtime UI")) {
         const auto *asset = state.assets ? state.assets->Find(o.ui->asset) : nullptr;
         const bool valid = asset && asset->type == AssetType::UI;
         ImGui::BeginDisabled(!valid);
@@ -137,7 +138,8 @@ void DrawInspectorTasks(const SceneObject &o, EditorPanelState &state, EditorReq
     const bool road = mesh && mesh->type == AssetType::Mesh &&
                       mesh->relativePath == "Assets/Roads/" + mesh->id + "/road.judasmesh";
     const bool water = o.basicWater || o.fluidVolume;
-    if (road || o.landscape || water) {
+    if ((road || o.landscape || water) &&
+        (task.empty() || task == "Render" || task == "Landscape" || task == "Basic water" || task == "Fluid volume")) {
         ImGui::BeginDisabled(!state.project);
         if ((road || o.landscape) && ImGui::Button("Open Road spline"))
             RequestEditorCreation(state, requests, "open.road");
@@ -149,7 +151,8 @@ void DrawInspectorTasks(const SceneObject &o, EditorPanelState &state, EditorReq
         if (water)
             ImGui::TextWrapped("Apply updates the water and bed together. Save the scene to keep both.");
     }
-    if (o.gravity || o.gravitySelection || o.celestial || o.characterMotor || o.body) {
+    if ((o.gravity || o.gravitySelection || o.celestial || o.characterMotor || o.body) &&
+        (task.empty() || task == "Character motor" || task == "Body" || task.find("Gravity") == 0 || task == "Celestial")) {
         if (ImGui::CollapsingHeader("How gravity works")) {
             ImGui::TextWrapped("Uniform follows local -Y. Radial pulls toward the centre at constant strength. "
                                "Inside overlapping bounds the earlier region wins. Outside all regions the spatial result is zero.");

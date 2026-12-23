@@ -70,6 +70,22 @@ offset. **Show all** and **Hide all** affect only render visibility. One Undo
 restores the selection edit. Raw common fields remain under Advanced batch
 properties. Select one object for the component cards.
 
+Use **Edit this object…** above the transform to focus on an attached
+component. **All properties** restores the other cards. Changing selection
+leaves focus. Neither action edits the scene.
+
+- For a starter player, **Movement and script settings** exposes speed and
+  jump speed for this instance. **Capsule and ground support** controls body
+  dimensions and slopes. **Edit script** changes shared behaviour.
+- In **Appearance and materials**, a whole-object override affects this instance.
+  Expand a part to inspect its source. **Edit shared material** affects all
+  users. **Make unique** copies the saved asset and assigns it here. Undo
+  restores the binding and leaves the new file available.
+- **Sound and playback** keeps volume, pitch and looping beside the clip.
+  Expand streaming and mixing or spatial distance settings as needed.
+  **Clip and playback** keeps pose layers, limb IK and full-body contacts
+  in separate sections. Other components use their existing card names.
+
 Search attached cards by name or purpose. Open **…** on Appearance, Physics
 body, Animation, Attachment, Character movement, Audio emitter, Particle
 emitter, Joint, Ragdoll or Scripts to copy or paste a supported component.
@@ -88,6 +104,8 @@ Live values and their temporary locks remain separate during Play.
   grade terrain. Use **Apply road and grade terrain** only for intentional
   terrain edits. Save the scene after applying.
 - **Edit UI document** opens the bound shared UI asset by ID in its own dock.
+  Pick a text element to edit its label and anchor above the layout details.
+  An anchor preset resets the offset. A localization key can override the label.
   Save document edits separately. Check the binding if the button is disabled.
 - **How gravity works** links to the [gravity walkthrough](GRAVITY_SELECTION.md#first-gravity-walkthrough).
 
@@ -157,7 +175,11 @@ Initial framing changes no project data, authored transforms or selection.
 ### Scene tools and contextual history
 
 Choose **Select** for picking without handles. Move, Rotate and Scale restore the gizmo.
-Use **Flatten** on a landscape to level a patch. Publish the source with
+In **Sculpt**, start a **Raise** stroke with Shift held to flatten to the
+first contact height. The gold outline indicates Flatten. Releasing Shift
+mid-drag retains that stroke's variant until mouse-up. One stroke is one Undo.
+Choose **Tool → Flatten** to work without a modifier. Lower, Smooth, Paint,
+Excavate and Add rock remain available in the same list. Publish the source with
 **Save and update** before drawing on it. Opening Road spline or Water Brush
 leaves Scene picking available. Choose
 **Draw road** or **Draw water** to start placing points. A new or explicitly
@@ -238,6 +260,7 @@ Searching cannot install or enable one.
 | --- | --- |
 | Pan | Middle-button drag inside the scene view. |
 | Zoom | Mouse wheel inside the scene view; wheel up moves closer, down moves away. F sets the focus depth. |
+| Sculpt | With Raise selected, Shift + left-drag flattens. Escape cancels the stroke. |
 | Orbit | Select an object in 3D and right-drag around its pivot. F centres the selection first. |
 | Look / fly | Right-drag with no selection or hold Shift for free look. WASD and Q/E switch to flight until release. Shift flies faster. |
 | Frame selection | F, hierarchy **Actions → Focus selection**, or right-click **Focus**. |
