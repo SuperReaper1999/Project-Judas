@@ -432,9 +432,24 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         case 82:
             navigationCheck(has("score") && has("element_4") && !doc.IsDirty(),
                             "cancel document switch keeps draft outside scene history");
-            press(structure, "Undo UI");
             break;
         case 85:
+            navigationCheck(!stack.empty() && ui.mode == EditorMode::Edit && has("element_4"),
+                            "unsaved HUD blocks Play");
+            if (!stack.empty()) press(stack.back().Window, "Review draft");
+            break;
+        case 88: press(structure, "Undo UI"); break;
+        case 92:
+            if (!ui.assetBrowser) ui.assetBrowser = std::make_shared<EditorAssetBrowserState>();
+            ui.assetBrowser->drafts["missing-material"].saved = "original";
+            break;
+        case 95:
+            navigationCheck(!stack.empty() && ui.mode == EditorMode::Edit, "missing material blocks Play");
+            if (!stack.empty()) press(stack.back().Window, "Discard draft");
+            break;
+        case 98:
+            navigationCheck(!ui.assetBrowser->drafts.count("missing-material") && !doc.IsDirty(),
+                            "discard missing material without scene mutation");
             navigationCheck(has("score") && !has("element_4"), "undo recovered draft");
             app.m_quit = true;
             break;

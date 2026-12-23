@@ -39,6 +39,7 @@ struct EditorUIAssetState {
     std::vector<char> text = std::vector<char>(4 * 1024 * 1024 + 1);
     uint64_t textGeneration = ~uint64_t(0);
     bool sourceDirty = false;
+    bool Dirty() const { return loaded && (document.Dirty() || pending || sourceDirty); }
     std::set<std::string> selection;
     UIElement clipboard;
     bool hasClipboard = false;
@@ -133,6 +134,64 @@ bool OpenUIDocument(EditorPanelState &state, const std::string &id) {
     return true;
 }
 
+// Resolve one draft at a time. Never replay a stale Play/export/quit request.
+// Discard remains possible even if the underlying asset disappeared on disk.
+bool GuardAssetDrafts(EditorPanelState &state, bool leaving) {
+    constexpr auto title = "Unsaved asset draft";
+    if (!leaving && !ImGui::IsPopupOpen(title)) return true;
+    const bool ui = state.uiAuthoring && state.uiAuthoring->Dirty();
+    std::string id;
+    if (ui) id = state.uiAuthoring->active;
+    else if (state.assetBrowser)
+        for (const auto &[key, draft] : state.assetBrowser->drafts)
+            if (draft.Dirty()) {
+                id = key;
+                break;
+            }
+    if (id.empty()) return true;
+    if (leaving) ImGui::OpenPopup(title);
+    state.status = "Save or discard the asset draft, then retry the action.";
+    if (ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 28 * ImGui::GetFontSize());
+        ImGui::TextWrapped("The %s draft has unsaved edits. Saving the scene does not save this asset.",
+                           ui ? "UI document" : "shared material");
+        ImGui::TextUnformatted(id.c_str());
+        ImGui::TextUnformatted("Resolve this draft and retry your action.");
+        ImGui::PopTextWrapPos();
+        if (ImGui::Button("Review draft")) {
+            if (ui) {
+                state.uiAuthoring->request.clear();
+                state.showUIDocument = true;
+                state.focusCommandWindow = "UI document";
+            } else {
+                state.browserSelection = id;
+                state.showAssetBrowser = state.selectAssetDetails = true;
+                state.revealModelStructure = false;
+                state.focusCommandWindow = "Asset Browser";
+            }
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SetItemDefaultFocus();
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
+            ImGui::CloseCurrentPopup();
+        ImGui::SameLine();
+        if (ImGui::Button("Discard draft")) {
+            if (ui) {
+                state.uiAuthoring.reset();
+                state.uiPreviewLayout.clear();
+                state.uiPreviewToken = 0;
+                state.uiCanvasSelected.clear();
+                state.uiCanvasPick = {-1, -1};
+            } else state.assetBrowser->drafts.erase(id);
+            state.status = "Draft discarded. Retry your action.";
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    return false;
+}
+
 bool UIWorkspacePreviewVisible(const EditorPanelState &state) {
     return state.showUIDocument && state.uiAuthoring && state.uiAuthoring->loaded &&
            state.uiAuthoring->canvasFrame == ImGui::GetFrameCount();
@@ -178,7 +237,7 @@ void DrawUIDocumentPanel(EditorDocument &doc, EditorPanelState &state) {
         }
         ImGui::EndDisabled();
     }
-    const bool dirty = ui.loaded && (ui.document.Dirty() || ui.pending || ui.sourceDirty);
+    const bool dirty = ui.Dirty();
     ImGui::SameLine();
     ImGui::BeginDisabled(dirty);
     if (ImGui::Button("New menu")) CreateLayout(state, true);

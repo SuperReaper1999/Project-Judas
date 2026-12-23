@@ -1,15 +1,20 @@
 #pragma once
+#include <type_traits>
 #include "imgui.h"
 #include "imgui_internal.h"
 
 // Use the native drag threshold. Only a stationary release becomes a text edit.
-inline bool TransformField(float &value, float speed, const char *format) {
+template<class T>
+inline bool TransformField(T &value, float speed, const char *format, T min = {}, T max = {},
+                           ImGuiSliderFlags flags = 0) {
+    static_assert(std::is_same_v<T, float> || std::is_same_v<T, int>);
     auto &io = ImGui::GetIO();
     const auto id = ImGui::GetID("");
     const bool wasTyping = ImGui::TempInputIsActive(id);
     const bool previous = io.ConfigDragClickToInputText;
     io.ConfigDragClickToInputText = true;
-    const bool changed = ImGui::DragFloat("", &value, speed, 0, 0, format);
+    const bool changed = ImGui::DragScalar("", std::is_same_v<T, float> ? ImGuiDataType_Float : ImGuiDataType_S32,
+                                           &value, speed, &min, &max, format, flags);
     io.ConfigDragClickToInputText = previous;
     auto *input = ImGui::GetInputTextState(id);
     if (!input || !ImGui::TempInputIsActive(id))

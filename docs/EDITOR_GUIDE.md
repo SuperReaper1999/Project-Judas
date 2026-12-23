@@ -55,6 +55,12 @@ Closing or hiding Game does not destroy or duplicate the played world.
 
 ### Inspect a selection
 
+In shared Inspector text and numeric fields, click once to position the
+caret or double-click to select the value. Drag a number deliberately to
+adjust it. Escape during editing or loss of application focus cancels the
+active field. Finishing a changed field gives one scene Undo. Explicit
+batch, tool and Live Inspector controls retain their own Apply or lock flow.
+
 Select multiple objects in Edit. Click an X, Y or Z button under Position,
 Rotation or Scale. **Mixed** means values differ. **Set** assigns an absolute
 local value, **Add delta** adds to each value, including scale. Choose **Apply
@@ -186,6 +192,9 @@ to create a child. Undo reverses the scene transaction. Generated project
 assets, such as a player script, can remain on disk. **Open** actions reveal
 tools without applying their edits. Unavailable rows explain prerequisites.
 Plugin panels appear only after you explicitly enable a trusted plugin.
+Native plugins execute with your account permissions. Check the path in the
+plugin menu before enabling one. Changing projects retires running plugin
+jobs and clears the old asset selection while enabled panels stay available.
 Searching cannot install or enable one.
 
 ## Move around and author objects
@@ -304,6 +313,13 @@ New/Open/project changes and closing the editor prompt before discarding a dirty
 scene. Choose **Save and continue**, **Discard** or **Cancel**. A failed save
 keeps the action pending. This protects scene edits; project settings and external
 script files use their own explicit save workflows. Export reads saved files.
+
+The **Unsaved asset draft** prompt protects UI and shared material edits
+when you try to change scenes or projects, quit, Play, run or export.
+Choose **Review draft** to open its editor, **Cancel** to stay put, or
+**Discard draft** to throw away just that draft, even for a missing asset.
+Save the asset in its own editor and retry the original action. Resolve
+multiple drafts one at a time.
 
 ## Assets and scripts
 

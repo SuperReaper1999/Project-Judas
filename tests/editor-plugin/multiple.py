@@ -12,9 +12,12 @@ def main(build, out):
     out.mkdir()
     project = root / 'projects/native_delivery/Delivery.judasproj'
     scene = project.parent / 'Scenes/Delivery.judas'
-    baseline = scene.read_bytes(), project.read_bytes()
+    second = root / 'projects/browser_player_lab/Browser_Player_Lab.judasproj'
+    documents = (scene, project, second, second.parent / 'Scenes/main.judas')
+    baseline = [path.read_bytes() for path in documents]
     env = {k: v for k, v in os.environ.items() if not k.startswith('JUDAS_')}
     env.update(SDL_AUDIODRIVER='dummy', SDL_VIDEODRIVER='x11', JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES='1',
+               JUDAS_EDITOR_AUTOTEST_SECOND_PROJECT=str(second),
                XDG_CONFIG_HOME=str(out/'config'), XDG_DATA_HOME=str(out/'data'),
                XDG_STATE_HOME=str(out/'state'), XDG_CACHE_HOME=str(out/'cache'))
     kit = build/'share/judas/editor-plugin/v1'
@@ -44,9 +47,9 @@ def main(build, out):
         assert expected in text and ': FAIL' not in text, text[-900:]
         if mode == 'multi':
             for label in ('edit and reload during job', 'undo after panel unload',
-                          'independent job retirement', 'set shutdown'):
+                          'independent job retirement', 'project switch retires job and clears selection history', 'set shutdown'):
                 assert label + ': PASS' in text
-        assert baseline == (scene.read_bytes(), project.read_bytes())
+        assert baseline == [path.read_bytes() for path in documents]
         print(api, name, 'passed', flush=True)
 
     counter = dict(id='counter', path=str(out/'counter.so'), version=2)

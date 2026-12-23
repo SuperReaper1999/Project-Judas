@@ -402,6 +402,8 @@ void EditorAutomation::AfterRender(EditorRequests &deferredRequests) {
         return;
     ++autotestFrame;
     if (const char *route = std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS")) {
+        if (std::string(route) == "ui-workspace" && (autotestFrame == 82 || autotestFrame == 92))
+            deferredRequests.play = true;
         RunCommandCheck(route);
         return;
     }
@@ -709,6 +711,21 @@ void EditorAutomation::RunMultiPluginCheck(const std::string &mode) {
             ImGui::ActivateItemByID(c->GetID("Run drop"));
     }
     auto &job = drop->simulation;
+    if (lastDropSteps == 480) {
+        if (job.State() != JUDAS_DROP_RUNNING || !job.Completed()) return;
+        std::string error;
+        const auto *target = std::getenv("JUDAS_EDITOR_AUTOTEST_SECOND_PROJECT");
+        if (!check(target && app.OpenProject(target, error) &&
+                   app.OpenScene(app.m_project.Resolve(app.m_project.Settings().startupScene), error) &&
+                   job.State() == JUDAS_DROP_IDLE && counter->host.Enabled() && drop->host.Enabled() &&
+                   !review->host.Enabled() && !doc.IsDirty() && !doc.CanRedo() &&
+                   app.m_panels.browserSelection.empty() && app.m_panels.uiCanvasSelected.empty(),
+                   "project switch retires job and clears selection history")) return;
+        set.Shutdown();
+        check(job.State() == JUDAS_DROP_IDLE && !drop->host.Enabled() && !counter->host.Enabled(), "set shutdown");
+        app.m_quit = true;
+        return;
+    }
     if (job.Completed() == lastDropSteps)
         return;
     lastDropSteps = job.Completed();
@@ -742,9 +759,9 @@ void EditorAutomation::RunMultiPluginCheck(const std::string &mode) {
         screenshot(std::string(autotest) + ".result.png");
         check(lastDropSteps == 480 && std::abs(job.Height() - .25f) < .02f && counter->host.Enabled() &&
                   !review->host.Enabled() && doc.CanRedo(), "independent simulation completed");
-        set.Shutdown();
-        check(job.State() == JUDAS_DROP_IDLE && !drop->host.Enabled() && !counter->host.Enabled(), "set shutdown");
-        app.m_quit = true;
+        app.m_panels.uiCanvasSelected = "old-hud";
+        app.m_panels.browserSelection = "old-material";
+        ImGui::ActivateItemByID(c->GetID("Run drop"));
     }
 }
 

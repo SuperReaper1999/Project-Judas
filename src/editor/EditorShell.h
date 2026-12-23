@@ -1,4 +1,5 @@
 #pragma once
+#include "EditorFieldFrame.h"
 #include "EditorPanelRegistry.h"
 #include "EditorCommandPalette.h"
 #include "EditorPluginSet.h"
@@ -30,6 +31,7 @@ class EditorShell {
     TextureHandle brandTexture;
     bool brandAttempted = false;
     friend class EditorAutomation;
+    EditorFieldOwner fieldOwner;
     EditorPluginSet plugins;
     EditorPanelRegistry panels;
     EditorCommandPalette palette;

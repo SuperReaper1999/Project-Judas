@@ -1,4 +1,6 @@
 #include "EditorWidgets.h"
+#include "EditorFieldFrame.h"
+#include "TransformField.h"
 #include "EditorDesign.h"
 
 #include <cstring>
@@ -57,9 +59,30 @@ bool InspectorDisclosure(const char *label, bool defaultOpen, ImGuiID explicitId
     return open;
 }
 
+// Match DragScalarN grouping and IDs so focus, width and history stay stable.
+static bool VectorField(float *values, int count, float speed, const char *format,
+                        float min = 0, float max = 0, ImGuiSliderFlags flags = 0) {
+    if (ImGui::GetCurrentWindow()->SkipItems) return false;
+    ImGui::BeginGroup();
+    ImGui::PushID("");
+    ImGui::PushMultiItemsWidths(count, ImGui::CalcItemWidth());
+    bool changed = false;
+    for (int axis = 0; axis < count; ++axis) {
+        ImGui::PushID(axis);
+        if (axis) ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+        changed |= TransformField(values[axis], speed, format, min, max, flags);
+        ImGui::PopID();
+        ImGui::PopItemWidth();
+    }
+    ImGui::PopID();
+    ImGui::EndGroup();
+    return changed;
+}
+
 void TrackEdit(EditorDocument &doc) {
     if (ImGui::IsItemActivated())
         doc.BeginEdit();
+    EditorFieldFrame::Observe(doc);
     if (ImGui::IsItemDeactivatedAfterEdit())
         doc.CommitEdit();
     else if (ImGui::IsItemDeactivated())
@@ -71,7 +94,7 @@ bool DragVec2(EditorDocument &doc, const char *label, glm::vec2 &value, float sp
     auto candidate = value;
     EditorDesign::FieldFrame frame;
     const bool changed =
-        ImGui::DragFloat2("", &candidate.x, speed, min, max, "%.4g", ImGuiSliderFlags_AlwaysClamp);
+        VectorField(&candidate.x, 2, speed, "%.4g", min, max, ImGuiSliderFlags_AlwaysClamp);
     if (ImGui::IsItemActivated())
         doc.BeginEdit();
     if (changed)
@@ -84,7 +107,7 @@ bool DragVec3(EditorDocument &doc, const char *label, glm::vec3 &value, float sp
     const StackedField field(label);
     auto candidate = value;
     EditorDesign::FieldFrame frame;
-    const bool changed = ImGui::DragFloat3("", &candidate.x, speed, 0.0f, 0.0f, "%.4g");
+    const bool changed = VectorField(&candidate.x, 3, speed, "%.4g");
     if (ImGui::IsItemActivated())
         doc.BeginEdit();
     if (changed)
@@ -97,7 +120,7 @@ bool DragRotation(EditorDocument &doc, const char *label, glm::quat &value) {
     const StackedField field(label);
     auto candidate = glm::degrees(glm::eulerAngles(glm::normalize(value)));
     EditorDesign::FieldFrame frame;
-    const bool changed = ImGui::DragFloat3("", &candidate.x, 0.5f, 0.0f, 0.0f, "%.3g");
+    const bool changed = VectorField(&candidate.x, 3, 0.5f, "%.3g");
     // Keep the authored quaternion, including its sign, in the undo snapshot
     // before converting the first changed Euler value back to a quaternion.
     if (ImGui::IsItemActivated())
@@ -112,7 +135,7 @@ bool DragScalar(EditorDocument &doc, const char *label, float &value, float spee
     const StackedField field(label);
     auto candidate = value;
     EditorDesign::FieldFrame frame;
-    const bool changed = ImGui::DragFloat("", &candidate, speed, min, max, "%.4g");
+    const bool changed = TransformField(candidate, speed, "%.4g", min, max);
     if (ImGui::IsItemActivated())
         doc.BeginEdit();
     if (changed)
@@ -125,7 +148,7 @@ bool DragInt(EditorDocument &doc, const char *label, int &value, int min, int ma
     const StackedField field(label);
     auto candidate = value;
     EditorDesign::FieldFrame frame;
-    const bool changed = ImGui::DragInt("", &candidate, 1.0f, min, max);
+    const bool changed = TransformField(candidate, 1.0f, "%d", min, max);
     if (ImGui::IsItemActivated())
         doc.BeginEdit();
     if (changed)
@@ -161,15 +184,21 @@ bool Checkbox(EditorDocument &doc, const char *label, bool &value) {
 
 bool TextField(EditorDocument &doc, const char *label, std::string &value) {
     const StackedField field(label);
-    char buffer[512];
-    std::strncpy(buffer, value.c_str(), sizeof(buffer) - 1);
-    buffer[sizeof(buffer) - 1] = '\0';
+    // Preserve long authored UTF-8 names, including bytes beyond the visible row.
+    std::string buffer = value;
+    buffer.resize(value.size() + 512);
     EditorDesign::FieldFrame frame;
-    const bool changed = ImGui::InputText("", buffer, sizeof(buffer));
+    const bool changed = ImGui::InputText("", buffer.data(), buffer.size());
     if (ImGui::IsItemActivated())
         doc.BeginEdit();
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0))
+        if (auto *input = ImGui::GetInputTextState(ImGui::GetItemID())) {
+            input->SelectAll();
+            input->SelectedAllMouseLock = true;
+        }
     if (changed)
-        value = buffer;
+        value = buffer.c_str();
+    EditorFieldFrame::Observe(doc);
     if (ImGui::IsItemDeactivatedAfterEdit())
         doc.CommitEdit();
     else if (ImGui::IsItemDeactivated())

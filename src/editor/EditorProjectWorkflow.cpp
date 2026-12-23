@@ -91,6 +91,17 @@ bool EditorProjectWorkflow::OpenProject(EditorContext &context, EditorProjectSer
     auto retiringContent = context.project.ModSession(); // retain leases until old jobs are joined
     if (services.resetPluginJobs)
         services.resetPluginJobs();
+    // Asset IDs and preview tokens belong to the outgoing project, even
+    // when the next library happens to use the same identifiers.
+    context.panels.assetBrowser.reset();
+    context.panels.uiAuthoring.reset();
+    context.panels.uiPreviewDocument = {};
+    context.panels.uiCanvasPreview = false;
+    context.panels.uiPreviewToken = 0;
+    context.panels.uiPreviewLayout.clear();
+    context.panels.uiCanvasSelected.clear();
+    context.panels.uiCanvasPick = {-1, -1};
+    ++context.panels.uiPreviewRevision;
     context.project = project;
     ResetEditorHierarchyView(context.panels);
     context.panels.view2D = context.project.Settings().editor2D;

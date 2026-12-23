@@ -1,3 +1,4 @@
+#include "editor/EditorFieldFrame.h"
 #include <cstdio>
 #include <string>
 
@@ -48,6 +49,7 @@ public:
 
     void Frame() {
         ImGui::NewFrame();
+        EditorFieldFrame fields(owner, doc);
         ImGui::SetNextWindowPos(ImVec2(40, 40), ImGuiCond_Always);
         ImGui::SetNextWindowSize(ImVec2(340, 260), ImGuiCond_Always);
         ImGui::Begin("Widget lifecycle", nullptr,
@@ -113,6 +115,7 @@ public:
         Frame();
     }
 
+    EditorFieldOwner owner;
     EditorDocument doc;
     ImVec2 axisPoint;
     bool typing = false, selected = false;
@@ -167,6 +170,24 @@ void AxisInput() {
     Check(ui.Object().transform.position.x == 1234 && !ui.doc.CanUndo(), "one Undo restores dragged axis");
 }
 
+void CancelGesture(bool lostFocus) {
+    WidgetFrames ui;
+    ui.Frame();
+    const auto original = ui.Object().transform.rotation;
+    ui.Move(ui.rotationPoint);
+    ui.Mouse(true);
+    ui.Move({ui.rotationPoint.x + 45, ui.rotationPoint.y});
+    Check(!Exact(ui.Object().transform.rotation, original), "cancel test actually rotated");
+    if (lostFocus) {
+        ImGui::GetIO().AddFocusEvent(false);
+        ui.Frame();
+    } else
+        ui.Key(ImGuiKey_Escape, true);
+    ui.Mouse(false);
+    Check(Exact(ui.Object().transform.rotation, original) && !ui.doc.CanUndo() &&
+          !ui.doc.EditInProgress(), "cancel restores signed quaternion without history");
+}
+
 void RotationUndo() {
     WidgetFrames ui;
     ui.Frame();
@@ -201,6 +222,24 @@ void RotationUndo() {
     ui.doc.Redo();
     Check(Exact(ui.Object().transform.rotation, changed),
           "rotation Redo restores the final drag result");
+}
+
+void LongTextCancel() {
+    WidgetFrames ui;
+    const std::string name = std::string(600, 'A') + " door";
+    ui.Object().name = name;
+    ui.Frame();
+    ui.Move(ui.textPoint);
+    ui.Mouse(true);
+    ui.Mouse(false);
+    ui.Key(ImGuiKey_End, true);
+    ui.Key(ImGuiKey_End, false);
+    ui.Type("s");
+    Check(ui.Object().name == name + "s", "long label retains the entire suffix");
+    ui.Key(ImGuiKey_Escape, true);
+    ui.Frame();
+    Check(ui.Object().name == name && !ui.doc.CanUndo() && !ui.doc.EditInProgress(),
+          "Escape cancels text without history");
 }
 
 void TextUndo() {
@@ -245,7 +284,10 @@ void TextUndo() {
 int main() {
     AxisCaret();
     AxisInput();
+    CancelGesture(false);
+    CancelGesture(true);
     RotationUndo();
+    LongTextCancel();
     TextUndo();
     std::printf("Editor widget lifecycle: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

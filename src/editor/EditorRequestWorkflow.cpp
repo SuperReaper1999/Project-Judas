@@ -1,3 +1,4 @@
+#include "UIAssetEditor.h"
 #include "AssetBrowserPanel.h"
 #include "BrowserExportWorkflow.h"
 #include "ComponentEditors.h"
@@ -79,6 +80,7 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
     const bool terrainReplaces = r.quit || r.newScene || r.open || r.newProject || r.openProject || r.play ||
                                  r.runProject || r.exportProject || r.exportBrowser ||
                                  !r.openSceneRelative.empty();
+    if (!GuardAssetDrafts(context.panels, terrainReplaces)) return;
     if (terrainReplaces && services.utilityAI && !services.utilityAI->Guard(context.panels))
         return;
     if (terrainReplaces && services.spriteSheets && services.spriteSheets->Dirty()) {

@@ -83,6 +83,8 @@ EditorPluginHost::Action EditorPluginHost::DrawMenu(const char *label, const std
     if (!Configured() || !ImGui::BeginMenu(label))
         return Action::None;
     auto action = Action::None;
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 28 * ImGui::GetFontSize());
+    ImGui::TextUnformatted("Trusted native code runs inside the editor with your account permissions.");
     ImGui::TextUnformatted(path.c_str());
     if (Enabled())
         ImGui::MenuItem("Show panel", nullptr, &visible);
@@ -97,6 +99,7 @@ EditorPluginHost::Action EditorPluginHost::DrawMenu(const char *label, const std
         action = Action::Enable;
     if (!error.empty())
         ImGui::TextUnformatted(error.c_str());
+    ImGui::PopTextWrapPos();
     ImGui::EndMenu();
     return action;
 }

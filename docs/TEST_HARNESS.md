@@ -351,7 +351,8 @@ two-process restore and uninterrupted control.
   Use a fresh sibling output location. The test temporarily renames its own
   generated project. Check the renderer logs as well as the image assertions.
 - Fixture automation covers repeated source keys, explicit part precedence,
-  texture orientation and animation. Human acceptance of issue #38 remains open.
+  texture orientation and animation. Issue #38 closed in 2.4.
+  The new Renatus material workflow still needs separate human acceptance.
 
 ### Renatus UI workspace coverage
 

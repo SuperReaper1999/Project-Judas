@@ -29,6 +29,8 @@ def check(build, directory, api, size):
                JUDAS_EDITOR_AUTOTEST_COMMANDS='ui-workspace')
     assert '[drawable] ' + size in text and ('renderer=Vulkan' in text) == (api == 'vulkan'), text[-1600:]
     assert 'undo recovered draft: PASS' in text and 'scene redo and save: PASS' in text and 'FAIL' not in text, text[-1600:]
+    for proof in ('unsaved HUD blocks Play', 'missing material blocks Play', 'discard missing material without scene mutation'):
+        assert proof + ': PASS' in text, text[-1600:]
     assert 'element_5' in (project / 'Assets/ui/menu.judasui').read_text()
     assert 'score' in (project / 'Assets/ui/hud.judasui').read_text()
     print('PASS', api, size, 'authoring', flush=True)

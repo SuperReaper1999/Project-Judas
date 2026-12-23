@@ -45,6 +45,7 @@ void EditorShell::Destroy(Renderer &renderer) {
 }
 
 void EditorShell::Draw(EditorContext &c, EditorPreferences &preferences) {
+    EditorFieldFrame fields(fieldOwner, c.document);
     auto &renderer = c.host.GetRenderer();
     if (!brandAttempted) {
         brandAttempted = true;
