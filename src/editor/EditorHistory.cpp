@@ -38,7 +38,7 @@ void EditorDocument::NewScene() {
     m_scene.Clear();
     m_scene.Settings().name = "Untitled scene";
     m_path.clear();m_loadedSource.clear();
-    m_dirty = false;
+    m_savedDepth = 0;
     m_selected = kInvalidSceneObjectId;m_selection.clear();
     m_undo.clear();
     m_redo.clear();
@@ -50,12 +50,21 @@ bool EditorDocument::Load(const std::string& path, std::string& outError) {
     if (!LoadSceneFromFile(path, loaded, outError)) return false;
     m_scene = std::move(loaded);++m_generation;
     m_path = path;m_loadedSource=Source(path);
-    m_dirty = false;
+    m_savedDepth = 0;
     m_selected = kInvalidSceneObjectId;m_selection.clear();
     m_undo.clear();
     m_redo.clear();
     m_editInProgress = false;
     return true;
+}
+
+void EditorDocument::MarkSaved() {
+    // A partially edited value is not a committed history entry. Never mark
+    // the pre-gesture snapshot clean if an intermediate value went to disk.
+    if (m_editInProgress && !ScenesEqual(m_scene, m_pendingSnapshot))
+        m_savedDepth.reset();
+    else
+        m_savedDepth = m_undo.size();
 }
 
 bool EditorDocument::Save(std::string& outError) {
@@ -65,14 +74,14 @@ bool EditorDocument::Save(std::string& outError) {
     }
     if(ExternalChanged()){outError="source changed externally; reload or save to a new path before overwriting";return false;}
     if (!SaveSceneToFile(m_scene, m_path, outError)) return false;
-    m_dirty = false;m_loadedSource=Source(m_path);
+    MarkSaved();m_loadedSource=Source(m_path);
     return true;
 }
 
 bool EditorDocument::SaveAs(const std::string& path, std::string& outError) {
     if (!SaveSceneToFile(m_scene, path, outError)) return false;
     m_path = path;m_loadedSource=Source(path);
-    m_dirty = false;
+    MarkSaved();
     return true;
 }
 
@@ -107,9 +116,17 @@ void EditorDocument::CommitEditImpl(bool capturePrefab,bool alreadyValidated) {
     }
     if (ScenesEqual(m_pendingSnapshot, m_scene)) return;
     m_undo.push_back(std::move(m_pendingSnapshot));
-    if (m_undo.size() > kMaxHistory) m_undo.erase(m_undo.begin());
+    if (m_savedDepth && *m_savedDepth >= m_undo.size())
+        m_savedDepth.reset(); // The new edit replaces the redo branch.
+    if (m_undo.size() > kMaxHistory) {
+        m_undo.erase(m_undo.begin());
+        if (m_savedDepth && *m_savedDepth > 0)
+            --*m_savedDepth;
+        else
+            m_savedDepth.reset();
+    }
     m_redo.clear();
-    m_dirty = true;++m_generation;
+    ++m_generation;
 }
 
 void EditorDocument::CancelEdit() {
@@ -126,7 +143,7 @@ void EditorDocument::Undo() {
     m_redo.push_back(m_scene);
     m_scene = std::move(m_undo.back());
     m_undo.pop_back();
-    m_dirty = true;++m_generation;
+    ++m_generation;
     PruneSelection();
 }
 
@@ -136,7 +153,7 @@ void EditorDocument::Redo() {
     m_undo.push_back(m_scene);
     m_scene = std::move(m_redo.back());
     m_redo.pop_back();
-    m_dirty = true;++m_generation;
+    ++m_generation;
     PruneSelection();
 }
 
@@ -359,7 +376,7 @@ bool EditorDocument::SaveNamed(std::string& error){
     if(ExternalChanged()){error="External edit detected; reload or save a reviewed copy";return false;}
     std::string legacy;SaveSceneToString(m_scene,legacy);
     if(!WriteAuthoredDocument(m_path,legacy,"scene",error,true))return false;
-    m_loadedSource=Source(m_path);m_dirty=false;return true;
+    m_loadedSource=Source(m_path);MarkSaved();return true;
 }
 bool EditorDocument::SetWorldTransforms(const std::map<SceneObjectId,SceneTransform>& targets,std::string& error){
     Scene flat;if(!FlattenHierarchy(m_scene,flat,error))return false;

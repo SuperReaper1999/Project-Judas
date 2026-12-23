@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,7 +29,7 @@ public:
     const Scene& GetScene() const { return m_scene; }
 
     const std::string& Path() const { return m_path; }
-    bool IsDirty() const { return m_dirty; }
+    bool IsDirty() const { return m_savedDepth != m_undo.size(); }
     uint64_t Generation()const{return m_generation;}
     const std::string& ValidationError()const{return m_validationError;}
     SceneObjectId Selected() const { return m_selected; }
@@ -93,7 +94,10 @@ private:
     Scene m_scene;
     std::string m_path,m_loadedSource,m_validationError;
     uint64_t m_generation=0;
-    bool m_dirty = false;
+    // Position of the persisted scene on this history branch. An abandoned
+    // or evicted save point cannot be reached by traversing this branch.
+    std::optional<std::size_t> m_savedDepth = 0;
+    void MarkSaved();
     std::vector<SceneObjectId> m_selection;
     std::map<std::string,std::string> m_componentClipboard;
     std::string m_clipboardPrefix;

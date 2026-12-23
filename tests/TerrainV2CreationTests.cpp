@@ -112,11 +112,11 @@ int main(int argc, char **argv) {
               "creation prepares a live viewport preview");
         const auto firstPath = tools.Sources().front();
         document.Undo();
-        Check(!document.GetScene().Find(first),
-              "scene Undo removes new owner without deleting assets");
+        Check(!document.GetScene().Find(first) && !document.IsDirty(),
+              "scene Undo restores saved empty scene without deleting assets");
         document.Redo();
         document.Select(first);
-        Check(document.GetScene().Find(first) && host.Assets().Find(sourceId),
+        Check(document.IsDirty() && document.GetScene().Find(first) && host.Assets().Find(sourceId),
               "Redo restores placement and asset identity");
         Check(!tools.Editing(), "creating a landscape leaves picking available");
         click("Brush in scene view");
@@ -198,6 +198,32 @@ int main(int argc, char **argv) {
               "palette texture survives source undo/redo and native asset publication");
         Check(tools.Guard(state), "published material changes permit Play again");
         Check(document.Save(error), "ordinary scene Save persists terrain ownership: " + error);
+        // Exercise the same history against a saved non-empty document.
+        {
+            EditorDocument copy;
+            Check(copy.Load(document.Path(), error), "reload saved terrain scene");
+            copy.Select(first);
+            Check(copy.RenameSelection("Saved landscape", error) &&
+                      copy.SaveAs((root / "history.judas").string(), error) && !copy.IsDirty(),
+                  "Save As places the clean point after a real edit");
+            copy.Undo();
+            Check(copy.IsDirty(), "undo away from saved name is dirty");
+            copy.Redo();
+            Check(!copy.IsDirty(), "redo back to saved name is clean");
+            copy.Undo();
+            Check(copy.RenameSelection("Replacement", error) && !copy.CanRedo() && copy.IsDirty(),
+                  "replacement at the same depth cannot inherit a discarded save point");
+            Check(copy.SaveNamed(error) && !copy.IsDirty(), "named save anchors replacement");
+            for (int i = 0; i < 200; ++i)
+                Check(copy.RenameSelection("Patch " + std::to_string(i), error), "rename terrain");
+            while (copy.CanUndo()) copy.Undo();
+            Check(!copy.IsDirty() && copy.SelectedObject() && copy.SelectedObject()->name == "Replacement 1",
+                  "saved revision survives trimming older entries");
+            while (copy.CanRedo()) copy.Redo();
+            Check(copy.RenameSelection("Beyond history", error), "evict the saved revision");
+            while (copy.CanUndo()) copy.Undo();
+            Check(copy.IsDirty(), "oldest remaining revision is not a discarded save point");
+        }
         RuntimeWorld world;
 
         Check(world.Build(document.GetScene(), &host.Resources(), error),

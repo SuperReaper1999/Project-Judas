@@ -175,6 +175,8 @@ Initial framing changes no project data, authored transforms or selection.
 
 ### Scene tools and contextual history
 
+Undo or Redo back to the saved scene revision clears the unsaved indicator.
+A new edit that replaces a saved redo branch stays unsaved until you save again.
 The bottom bar shows the active tool, pending road or water drafts and unsaved
 scene changes. Hover for the full message and scene path. In a focused Inspector
 task, Escape cancels field editing first. Press Escape again with the Inspector

@@ -1002,7 +1002,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                         step == 2 ? unchanged && !ui.showRoadSpline && ui.showLakeBrush :
                         step == 3 ? player && player->characterMotor && !player->scripts.empty() &&
                                         player->name == "Third-person player" && doc.IsDirty() && doc.CanUndo() :
-                                    current == autotestBaseline && doc.CanRedo() && !doc.CanUndo();
+                                    current == autotestBaseline && !doc.IsDirty() && doc.CanRedo() && !doc.CanUndo();
         navigationCheck(ok, labels[step]);
         std::fprintf(stderr, "[commands] %s %s %s\n", route, labels[step], ui.status.c_str());
         if (!ok) app.m_quit = true;
