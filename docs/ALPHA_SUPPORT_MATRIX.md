@@ -76,7 +76,7 @@ is neither withdrawn nor inherited by this changed source. See [Windows](WINDOWS
   remains opt-in and outside release qualification. Live backend switching is
   supported for standalone games within the [settings contract](judasjs/settings.md).
 - Hair and fur uses fitted patches, bone sockets and bounded guide collision.
-  Human visual acceptance remains pending. The GTX 970 crowd benchmark
+  Human visual review was completed during 2.5 testing. The GTX 970 crowd benchmark
   missed the 120 FPS p99 target. [Hair and fur limits](HAIR_AND_FUR.md)
 - Basic Water/swimming are default-enabled prescribed effects. Advanced Fluids
   uses one conservative game-water backend, default-off project opt-in in every

@@ -84,7 +84,7 @@ void EditorAutomation::navigationCheck(bool ok, const char *label) {
     std::fprintf(stderr, "[editor navigation] %s: %s\n", label, ok ? "PASS" : "FAIL");
 }
 
-void EditorAutomation::navigationButton(bool down) {
+void EditorAutomation::navigationButton(bool down, bool right) {
     if (down && !window.IsMouseCaptured())
         WarpPoint(app.m_panels.workspace.viewport.position + app.m_panels.workspace.viewport.size * .5f);
     const auto native =
@@ -92,7 +92,7 @@ void EditorAutomation::navigationButton(bool down) {
     SDL_Event event{};
     event.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
     event.button.windowID = SDL_GetWindowID(native.window);
-    event.button.button = SDL_BUTTON_MIDDLE;
+    event.button.button = right ? SDL_BUTTON_RIGHT : SDL_BUTTON_MIDDLE;
     event.button.state = down ? SDL_PRESSED : SDL_RELEASED;
     event.button.x = native.position.x;
     event.button.y = native.position.y;

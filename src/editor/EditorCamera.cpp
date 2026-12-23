@@ -94,6 +94,16 @@ void EditorCamera::UpdateLocal(float deltaSeconds, bool lookActive, int mouseDel
     }
 }
 
+void EditorCamera::Orbit(glm::vec3 pivot, int dx, int dy) {
+    if (m_2d || (!dx && !dy))
+        return;
+    // Preserve the entire view-space offset, including off-centre selections.
+    const auto basis = [this] { return glm::mat3(Right(), Up(), Forward()); };
+    const glm::vec3 local = glm::transpose(basis()) * (pivot - m_position);
+    UpdateLocal(0, true, dx, dy, false, glm::vec3(0));
+    m_position = pivot - basis() * local;
+}
+
 void EditorCamera::ShiftOrigin(glm::dvec3 delta) {
     m_position = glm::vec3(glm::dvec3(m_position) - delta);
     if (m_2d)

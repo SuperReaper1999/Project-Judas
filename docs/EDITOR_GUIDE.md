@@ -104,7 +104,8 @@ migration, recovery and named snapshots.
 | --- | --- |
 | Pan | Middle-button drag inside the scene view. |
 | Zoom | Mouse wheel inside the scene view; wheel up moves closer, down moves away. F sets the focus depth. |
-| Look / fly | Right-button drag; hold WASD and Q/E, Shift for faster flight. |
+| Orbit | Select an object in 3D and right-drag around its pivot. F centres the selection first. |
+| Look / fly | Right-drag with no selection or hold Shift for free look. WASD and Q/E switch to flight until release. Shift flies faster. |
 | Frame selection | F, hierarchy **Actions → Focus selection**, or right-click **Focus**. |
 | Select | Left-click geometry or a hierarchy row; Ctrl adds, Shift selects a hierarchy range. |
 | Transform | W / E / R: move / rotate / scale; X changes world/local axes; Ctrl temporarily snaps. |
@@ -113,8 +114,7 @@ migration, recovery and named snapshots.
 | Save | Ctrl+S or **File → Save scene**. Unsaved scenes use a path prompt. |
 
 Start camera gestures in the scene view. Release, Escape or window focus loss
-ends capture. Camera navigation never edits scene objects. The current camera
-supports wheel dolly, pan and look/fly; it does not provide a separate orbit mode.
+ends capture. Camera navigation never edits scene objects. For multiple selections, orbit uses the shared gizmo centre at the start of the drag.
 Wheel zoom keeps the focus point and lens unchanged and ignores panel scrolling
 and active editing/camera gestures. Viewport selection tests visible box/sphere
 geometry and mesh triangles in resolved hierarchy transforms, so large floor or

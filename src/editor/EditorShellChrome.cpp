@@ -193,7 +193,7 @@ void DrawEditorNavigationHelp(EditorPanelState &state, EditorRequests &requests)
     if (ImGui::Begin("Editor help", &state.showNavigationHelp)) {
         ImGui::TextUnformatted("SCENE NAVIGATION");
         ImGui::Separator();
-        ImGui::TextWrapped("Wheel: zoom in / out. Middle drag: pan. Right drag: look; hold WASD / Q "
+        ImGui::TextWrapped("Wheel: zoom in / out. Middle drag: pan. Right drag: orbit selection or look if empty. Shift: free look. Hold WASD / Q "
                            "/ E to fly. Shift flies faster. F frames selection.");
         ImGui::Spacing();
         ImGui::TextWrapped("Start a camera drag inside the scene view. Release, Escape or leaving "
@@ -367,7 +367,7 @@ void DrawEditorMainMenu(EditorDocument &doc, EditorPanelState &state, EditorRequ
         ImGui::TextDisabled("Scene navigation (press in the viewport)");
         ImGui::TextUnformatted("Mouse wheel: zoom toward / away from focus");
         ImGui::TextUnformatted("Middle drag: pan in the view plane");
-        ImGui::TextUnformatted("Right drag: look; hold WASD / Q / E to fly");
+        ImGui::TextUnformatted("Right drag: orbit selection or look if empty. Shift: free look. Hold WASD / Q / E to fly");
         ImGui::TextUnformatted("Shift: faster flight; F: focus selection");
         ImGui::TextUnformatted("Release or Escape: finish camera drag");
         ImGui::EndMenu();

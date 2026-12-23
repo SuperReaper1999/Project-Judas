@@ -8,6 +8,8 @@ Judas 2.5 adds trusted Linux editor plugins, a physics runner, direct Inspector 
 
 ## Edit a scene
 
+Right-drag to orbit a selection in the 3D Scene view. Hold Shift for free look.
+
 Click a Position, Rotation or Scale value to place the caret. Double-click
 to replace the whole number or drag to adjust it. Enter confirms typed
 changes. Use Undo to restore the previous value.
@@ -36,6 +38,11 @@ library and any worker before use. Games do not load editor plugins.
 The [physics runner](PHYSICS_RUNNER.md) accepts bounded, seeded single-axis
 experiments. It does not run arbitrary scenes. AI Studio is a separate
 experimental consumer. The engine includes no trainer or learned gameplay.
+
+## Desktop review
+
+Human testing of the Linux SDK at `fabb065f` identified Scene orbit as the
+remaining issue. The right-drag change above follows that review.
 
 ## Upgrade and limits
 

@@ -232,6 +232,31 @@ void EditorAutomation::RunWorkspaceChecks() {
                                 !window.IsMouseCaptured(),
                             "SDL focus regain cannot resume the old drag");
             navigationButton(false);
+        } else if (autotestFrame == 11 && !app.m_document.GetScene().Objects().empty()) {
+            const auto &object = app.m_document.GetScene().Objects().front();
+            app.m_document.Select(object.id);
+            dollyAnchor = object.transform.position;
+            app.m_sceneViewport.camera.LookAt(dollyAnchor, 12);
+            navigationStartPosition = app.m_sceneViewport.camera.Position();
+            navigationMotion(0, 0);
+        } else if (autotestFrame == 12) {
+            navigationButton(true, true);
+        } else if (autotestFrame == 13) {
+            navigationCheck(window.IsMouseCaptured() &&
+                            glm::distance(app.m_sceneViewport.camera.Position(), navigationStartPosition) < .001f,
+                            "right press captures without jumping");
+            navigationMotion(90, 30);
+        } else if (autotestFrame == 14) {
+            const auto &camera = app.m_sceneViewport.camera;
+            navigationCheck(glm::distance(camera.Position(), navigationStartPosition) > .1f &&
+                            glm::distance(camera.Focus(), dollyAnchor) < .001f,
+                            "right drag orbits framed selection");
+            navigationButton(false, true);
+        } else if (autotestFrame == 15) {
+            std::string scene;
+            SaveSceneToString(app.m_document.GetScene(), scene);
+            navigationCheck(!window.IsMouseCaptured() && scene == autotestBaseline &&
+                            !app.m_document.EditInProgress(), "orbit releases without edits");
         } else if (autotestFrame == 17) {
             navigationMotion(0, 0);
         } else if (autotestFrame == 18) {
@@ -240,10 +265,15 @@ void EditorAutomation::RunWorkspaceChecks() {
             navigationCheck(app.m_sceneViewport.gesture.Active() == EditorCameraGesture::Pan,
                             "pan active before ordinary Play request");
         } else if (autotestFrame == 21) {
-            navigationCheck(app.m_panels.mode == EditorMode::Play &&
+            // Native Play can still be compiling. Capture must end immediately.
+            navigationCheck((app.m_panels.mode == EditorMode::Play || app.m_playSession.Preparing()) &&
                                 app.m_sceneViewport.gesture.Active() == EditorCameraGesture::None,
                             "ordinary Play retires editor pan ownership");
             navigationButton(false);
+        } else if (autotestFrame == 140) {
+            navigationCheck(app.m_panels.mode == EditorMode::Play && app.m_playSession.world &&
+                                app.m_sceneViewport.gesture.Active() == EditorCameraGesture::None,
+                            "running Play has no editor gesture");
         } else if (autotestFrame == 150) {
             navigationCheck(app.m_panels.mode == EditorMode::Edit && !window.IsMouseCaptured() &&
                                 app.m_sceneViewport.gesture.Active() == EditorCameraGesture::None,

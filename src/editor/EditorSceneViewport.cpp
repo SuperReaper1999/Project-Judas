@@ -310,7 +310,41 @@ void EditorSceneViewport::DrawEditOverlay(EditorContext &context, Renderer &rend
 
 void EditorSceneViewport::CancelCameraNavigation(EditorContext &context) {
     gesture.Cancel();
+    orbitPivot.reset();
     context.host.GetWindow().SetMouseCaptured(false);
+}
+
+void EditorSceneViewport::Navigate3D(EditorContext &context, EditorCameraGesture previous,
+                                     int dx, int dy, float dt, bool fast, glm::vec3 movement,
+                                     const EditorPickPresentation *live) {
+    const bool look = gesture.Active() == EditorCameraGesture::Look;
+    if (!look || previous != gesture.Active() || fast || glm::length(movement) > 0)
+        orbitPivot.reset();
+    // Resolve the gizmo centre once per press. Flying releases the pivot
+    // until the next press, even after the movement keys are released.
+    auto &doc = context.document;
+    if (look && previous != gesture.Active() && !fast && glm::length(movement) == 0 &&
+        !doc.Selection().empty() && (!live || IsEditorPlaySource(doc, live->world))) {
+        Scene flat;
+        std::string error;
+        if (live || FlattenHierarchy(doc.GetScene(), flat, error)) {
+            const auto roots = doc.SelectionRoots();
+            glm::vec3 centre(0);
+            for (auto id : roots) {
+                const auto *object = live ? live->Object(id) : flat.Find(id);
+                if (!object)
+                    return;
+                centre += live ? live->world.PresentedTransform(*object, live->alpha).position
+                               : object->transform.position;
+            }
+            if (!roots.empty())
+                orbitPivot = centre / float(roots.size());
+        }
+    }
+    if (orbitPivot)
+        camera.Orbit(*orbitPivot, dx, dy);
+    else
+        camera.UpdateLocal(dt, look, dx, dy, fast, movement);
 }
 
 void EditorSceneViewport::UpdateCameraNavigation(EditorContext &context,
@@ -330,8 +364,8 @@ void EditorSceneViewport::UpdateCameraNavigation(EditorContext &context,
     if (active == EditorCameraGesture::Pan)
         camera.Pan(mouseDeltaX, mouseDeltaY,
                    std::max(1, static_cast<int>(context.panels.workspace.viewport.size.y)));
-    camera.UpdateLocal(deltaSeconds, active == EditorCameraGesture::Look, mouseDeltaX, mouseDeltaY, fast,
-                       {window.InputAxis("move_x"),window.InputAxis("move_z"),window.InputAxis("move_y")});
+    Navigate3D(context, previous, mouseDeltaX, mouseDeltaY, deltaSeconds, fast,
+               {window.InputAxis("move_x"), window.InputAxis("move_z"), window.InputAxis("move_y")});
     // Keep the existing 8 m object-placement plane; the camera's separate
     // focus depth only determines the pan scale after framing a selection.
     context.panels.cameraFocus = camera.Is2D() ? camera.Focus() : camera.Position() + camera.Forward() * 8.0f;
@@ -360,17 +394,10 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     navigation.rightDown = !camera.Is2D() && io.MouseDown[ImGuiMouseButton_Right];
     navigation.middleDown = io.MouseDown[ImGuiMouseButton_Middle];
     navigation.leftDown = io.MouseDown[ImGuiMouseButton_Left];
-    int dx = 0, dy = 0;
-    window.GetMouseDelta(dx, dy);
-    // Pan consumes viewport SDL motion directly. Game projects may rename
-    // look axes; their logical input map does not redefine editor panning.
-    if (gesture.Active() == EditorCameraGesture::Pan) {
-        dx = mouseDeltaX;
-        dy = mouseDeltaY;
-    }
+    // Camera drags use physical Scene motion even when the game remaps look axes.
     const Uint8 *keys = SDL_GetKeyboardState(nullptr);
     const bool fast = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
-    UpdateCameraNavigation(context, navigation, dx, dy, deltaSeconds, fast);
+    UpdateCameraNavigation(context, navigation, mouseDeltaX, mouseDeltaY, deltaSeconds, fast);
     if (EditorCameraCanDolly(navigation, gesture.Active(), true)) {
         camera.Dolly(io.MouseWheel);
         context.panels.cameraFocus =
@@ -623,6 +650,7 @@ void EditorSceneViewport::SynchronizeObservationOrigin(EditorContext &context, g
     const auto delta = origin - *observedOrigin;
     if (delta != glm::dvec3(0)) {
         camera.ShiftOrigin(delta);
+        if (orbitPivot) *orbitPivot = glm::vec3(glm::dvec3(*orbitPivot) - delta);
         context.panels.cameraFocus = glm::vec3(glm::dvec3(context.panels.cameraFocus) - delta);
     }
     observedOrigin = origin;
@@ -674,10 +702,10 @@ void EditorSceneViewport::RenderLive(EditorContext &context, const EditorPlaySes
     }
     // Observe editor physical keys without unclaiming or rerouting gameplay.
     // A press begun over another panel cannot turn into navigation while held.
-    camera.UpdateLocal(dt, active == EditorCameraGesture::Look, dx, dy, io.KeyShift, movement);
+    const EditorPickPresentation live{*session.world, session.lastAlpha};
+    Navigate3D(context, previous, dx, dy, dt, io.KeyShift, movement, &live);
     if (EditorCameraCanDolly(navigation, active, true))
         camera.Dolly(io.MouseWheel);
-    const EditorPickPresentation live{*session.world, session.lastAlpha};
     const bool pick = context.phase != EditorPanelPhase::DebugStopped && context.panels.sceneViewHovered &&
                       context.panels.workspace.viewport.Contains({io.MousePos.x, io.MousePos.y}) &&
                       active == EditorCameraGesture::None && !navigation.middleDown && !navigation.rightDown &&

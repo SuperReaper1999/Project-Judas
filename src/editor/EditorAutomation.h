@@ -56,7 +56,7 @@ class EditorAutomation {
     void WarpPoint(glm::vec2, const char *panelName = "Scene###Judas.Scene");
     void ViewportPointer(glm::vec2, int buttonState = -1, const char *panel = "Scene###Judas.Scene");
     void navigationCheck(bool, const char *);
-    void navigationButton(bool);
+    void navigationButton(bool, bool right = false);
     void navigationMotion(int, int);
     void navigationFocus(bool);
     void screenshot(const std::string &);

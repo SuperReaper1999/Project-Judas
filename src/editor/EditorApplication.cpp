@@ -378,12 +378,12 @@ int EditorApplication::Run(int argc, char **argv) {
     } else {
         m_document.NewScene();
         m_panels.status = m_project.IsLoaded() ? "Project has no startup scene; new scene. Create > objects; "
-                                                 "right-drag to look, middle-drag to pan."
+                                                 "right-drag to orbit selection or look, middle-drag to pan."
                                                : "No project. File > New project or Open project. Right-drag "
                                                  "to look, middle-drag to pan, WASD/QE to fly.";
     }
     if (m_panels.status.rfind("Opened", 0) == 0) {
-        m_panels.status += ". Wheel zooms; right-drag looks; middle-drag pans; WASD/QE fly; click selects; "
+        m_panels.status += ". Wheel zooms; right-drag orbits selection or looks; middle-drag pans; WASD/QE fly; click selects; "
                            "W/E/R transform; X local/world; Ctrl snaps.";
     }
 

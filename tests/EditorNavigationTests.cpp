@@ -29,6 +29,30 @@ glm::vec2 Project(const EditorCamera& camera, glm::vec3 point, int width, int he
     const glm::vec2 ndc = glm::vec2(clip) / clip.w;
     return {(ndc.x + 1.0f) * float(width) * 0.5f, (1.0f - ndc.y) * float(height) * 0.5f};
 }
+void OrbitMath() {
+    EditorCamera camera;
+    const glm::vec3 target{2, 5, 7};
+    camera.LookAt(target, 12);
+    const auto start = camera.Position();
+    camera.Orbit(target, 160, -50);
+    Check(!Near(camera.Position(), start) && Near(camera.Focus(), target),
+          "orbit moves the eye around a framed selection");
+    const auto pivot = target + glm::vec3(1, 2, 0);
+    const auto before = Project(camera, pivot, 1280, 720);
+    const auto radius = glm::distance(pivot, camera.Position());
+    camera.Orbit(pivot, -140, 70);
+    Check(glm::length(Project(camera, pivot, 1280, 720) - before) < .01f &&
+          std::abs(glm::distance(pivot, camera.Position()) - radius) < .0001f,
+          "off-centre pivot keeps screen position and distance");
+    camera.Orbit(pivot, 0, 900);
+    Check(std::abs(camera.Forward().y) < 1 && std::abs(camera.Forward().y) > .99f,
+          "orbit clamps vertical drag before pole");
+    camera.Set2D(true);
+    const auto view = camera.ViewMatrix();
+    camera.Orbit(pivot, 120, 100);
+    Check(Near(camera.ViewMatrix(), view), "orbit leaves orthographic view unchanged");
+}
+
 void PanMath() {
     EditorCamera camera;
     camera.SetPose({4, 8, -12}, 37.0f, -26.0f);
@@ -281,6 +305,7 @@ void FreshFocusGesture() {
 }
 
 int main() {
+    OrbitMath();
     PanMath();
     LocalMovement();
     DollyMath();

@@ -38,6 +38,9 @@ struct EditorSceneViewport {
     EditorScenePicker picker;
     RenderTargetHandle target;
     EditorCameraGestureState gesture;
+    std::optional<glm::vec3> orbitPivot;
+    void Navigate3D(EditorContext &, EditorCameraGesture previous, int dx, int dy, float dt,
+                    bool fast, glm::vec3 movement, const EditorPickPresentation *live = nullptr);
     bool focused = true;
     int mouseDeltaX = 0, mouseDeltaY = 0;
     GizmoDrag drag;

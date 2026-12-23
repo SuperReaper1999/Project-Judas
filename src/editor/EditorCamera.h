@@ -60,6 +60,7 @@ class EditorCamera {
     void UpdateLocal(float deltaSeconds, bool lookActive, int mouseDeltaX, int mouseDeltaY, bool fast,
                      const glm::vec3 &movementAxes);
 
+    void Orbit(glm::vec3 pivot, int dx, int dy);
     glm::mat4 ViewMatrix() const;
     glm::mat4 ProjectionMatrix(float aspectRatio) const;
     glm::vec3 Position() const {
