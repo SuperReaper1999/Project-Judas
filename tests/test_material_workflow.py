@@ -1,4 +1,4 @@
-"""Live Linux/OpenGL regression for #38. Run with a fresh output directory and DISPLAY."""
+"""Live Linux GL/Vulkan regression for #38. Run with a fresh output directory and DISPLAY."""
 import base64
 import json
 import os
@@ -58,7 +58,13 @@ def generate(root, skin):
         if os.getenv("JUDAS_RELIEF_TEST"):
             import numpy as np
             y, x = np.indices((256, 256))
-            Image.fromarray((127 + 127*np.cos(x*np.pi/32)*np.cos(y*np.pi/32)).astype("uint8")).save(root / "height.png")
+            relief = (127 + 127*np.cos(x*np.pi/32)*np.cos(y*np.pi/32)).astype("uint8")
+            # Flat calibration patches at +/- .55 on a .98 half-width board.
+            # Compare UV and AO there without conflating different relief normals.
+            for u in (56, 200):
+                for v in (56, 200):
+                    relief[v-36:v+36, u-36:u+36] = 127
+            Image.fromarray(relief).save(root / "height.png")
             model["images"].append(dict(uri="height.png"))
             model["textures"].append(dict(source=2))
             model["materials"][0]["extras"] = dict(judasHeight=dict(texture=2, mode="displacement", scale=.18))
@@ -156,6 +162,35 @@ def capture(build, root, run):
         verify(run / name)
 
 
+def relocated(build, root):
+    """Opt-in standalone gate after reimport. Hide all authored inputs during playback."""
+    run = root.parent / (root.name + "-standalone")
+    run.mkdir()
+    game = run / "relocated"
+    project, = root.glob("*.judasproj")
+    env = dict(os.environ, SDL_AUDIODRIVER="dummy", XDG_DATA_HOME=str(run / "data"),
+               XDG_CONFIG_HOME=str(run / "config"), XDG_STATE_HOME=str(run / "state"))
+    with (run / "export.log").open("w") as log:
+        subprocess.run([build / "judas_export", "--native", project, run / "output"],
+                       stdout=log, stderr=subprocess.STDOUT, env=env, timeout=240, check=True)
+    (run / "output").rename(game)
+    env.pop("JUDAS_ENGINE_ROOT", None)
+    hidden = run / "source-hidden"
+    root.rename(hidden)
+    try:
+        for api in ("opengl", "vulkan"):
+            image = run / (api + ".png")
+            script = run / (api + ".txt")
+            script.write_text(f"FRAMES 32\nFRAME_SECONDS 0.033333333\nSCREENSHOT 30 {image}\n")
+            with (run / (api + ".log")).open("w") as log:
+                subprocess.run([game / "judas"], cwd=game, stdout=log, stderr=subprocess.STDOUT,
+                               env=dict(env, JUDAS_GRAPHICS=api, JUDAS_TEST_SCRIPT=str(script)),
+                               timeout=120, check=True)
+            verify(image)
+    finally:
+        hidden.rename(root)
+
+
 def main(build, root):
     root.mkdir(parents=True)
     generate(root, False)
@@ -174,6 +209,8 @@ def main(build, root):
         result = subprocess.check_output([build / "judas_model_import_cli", "--recipe", recipe])
         assert not json.loads(result)["unchanged"]
     capture(build, root, root / "reopened")
+    if os.getenv("JUDAS_TEST_MATERIAL_EXPORT"):
+        relocated(build, root)
 
 
 if __name__ == "__main__":

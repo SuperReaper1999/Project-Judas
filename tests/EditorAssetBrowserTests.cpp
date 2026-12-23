@@ -80,6 +80,52 @@ int main() {
     Check(second.assetBrowser->directory.empty() && second.assetBrowser->grid &&
               first.assetBrowser->directory == "scripts" && !first.assetBrowser->grid,
           "browser folder/view state belongs to its editor session");
+    auto &library = *first.assetBrowser;
+    library.BindLibrary(db.AssetsDir());
+    library.favourites.insert(player.id);
+    library.Remember(npc.id);
+    library.Remember(player.id);
+    library.Remember(npc.id);
+    Check(library.recent.size() == 2 && library.recent.front() == npc.id &&
+          library.Included(player.id, 1) && !library.Included(npc.id, 1) &&
+          library.Included(npc.id, 2), "session collections are independent and deduplicate by ID");
+    for (int i = 0; i < 30; ++i) library.Remember(std::to_string(i));
+    Check(library.recent.size() == 24 && !library.Included(npc.id, 2), "recent history is bounded");
+    AssetRecord missing = npc;
+    missing.missing = true;
+    Check(!EditorCanAssignAsset(&missing, AssetType::Script) &&
+          !EditorCanAssignAsset(nullptr, AssetType::Script) &&
+          !EditorCanAssignAsset(&npc, AssetType::Texture), "reject missing, unknown and incompatible drops");
+    AssetRecord original, copy, other;
+    const auto mat = (root / "Assets/shared.judasmat").string();
+    MaterialDefinition m;
+    m.flipV = true;
+    Check(SaveMaterial(mat, m, error) && db.Track(mat, original, error) &&
+          !EditorCopySharedMaterial(db, npc.id, copy, error) &&
+          EditorCopySharedMaterial(db, original.id, copy, error) &&
+          EditorCopySharedMaterial(db, original.id, other, error) &&
+          original.id != copy.id && other.id != copy.id && other.path != copy.path,
+          "unique material uses registered fresh IDs without overwriting previous copies");
+    auto &edit = library.drafts[copy.id];
+    Check(edit.Load(copy) && edit.value.flipV && !edit.Dirty(), "unique draft inherits UV orientation");
+    edit.value.roughness = .27f;
+    library.drafts[original.id].Load(original);
+    Check(edit.Dirty() && !edit.Publish(*db.Find(original.id), db) &&
+          edit.Publish(*db.Find(copy.id), db) && !edit.Dirty() &&
+          LoadMaterial(copy.path, m, error) && m.roughness == .27f &&
+          LoadMaterial(mat, m, error) && m.roughness == .5f,
+          "switching preserves dirty draft and publishing only updates intended source");
+    edit.value.maps[0].asset = npc.id;
+    Check(!edit.Publish(*db.Find(copy.id), db) && edit.Dirty() && edit.Load(copy) &&
+          !edit.Dirty() && edit.value.maps[0].asset.empty(), "invalid map blocked and discard reloads saved values");
+    edit.value.roughness = .75f;
+    m.roughness = .16f;
+    Check(SaveMaterial(copy.path, m, error) && !edit.Publish(*db.Find(copy.id), db) &&
+          edit.Dirty() && LoadMaterial(copy.path, m, error) && m.roughness == .16f,
+          "external change cannot be overwritten by stale draft");
+    library.BindLibrary("another project");
+    Check(library.drafts.empty() && library.favourites.empty() && library.recent.empty(),
+          "no cross-project drafts or collections");
     Project project;
     Check(Project::CreateNew(root.string(), "Browser publication", project, error),
           "publication fixture is an ordinary saved project");

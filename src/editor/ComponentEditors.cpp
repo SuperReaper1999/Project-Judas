@@ -32,6 +32,55 @@
 #include "EditorWidgets.h"
 #include "EditorPanelWidgets.h"
 #include "EditorDesign.h"
+#include "AssetBrowserPanel.h"
+#include "AssetBrowserModel.h"
+
+bool DrawTypedAssetRows(EditorPanelState &state, AssetType type, const std::string &current, std::string &chosen) {
+    if (!state.assets) return false;
+    if (!state.assetBrowser) state.assetBrowser = std::make_shared<EditorAssetBrowserState>();
+    auto &browser = *state.assetBrowser;
+    browser.BindLibrary(state.assets->AssetsDir());
+    if (ImGui::IsWindowAppearing()) {
+        browser.query[0] = 0;
+        browser.pickerFilter = 0;
+        ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##query", "Name, folder, ID or source...", browser.query, sizeof(browser.query));
+    ImGui::TextDisabled("%s", AssetTypeName(type));
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-1);
+    ImGui::Combo("##collection", &browser.pickerFilter, "All\0Favourites\0Recent\0");
+    ImGuiTextFilter filter(browser.query);
+    unsigned matches = 0;
+    for (const auto &[id, record] : state.assets->Records()) {
+        if (record.type != type || !browser.Included(id, browser.pickerFilter)) continue;
+        const auto path = EditorAssetBrowserPath(record, browser.library);
+        if (!filter.PassFilter((path + " " + id + " " + record.source).c_str())) continue;
+        ++matches;
+        ImGui::PushID(id.c_str());
+        const bool marked = browser.favourites.count(id);
+        if (ImGui::Selectable(marked ? "[*]" : "[ ]", false, ImGuiSelectableFlags_NoAutoClosePopups,
+                              {ImGui::GetFontSize()*2,0})) {
+            if (marked) browser.favourites.erase(id);
+            else browser.favourites.insert(id);
+        }
+        ImGui::SetItemTooltip("Toggle favourite");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(record.missing);
+        const bool clicked = ImGui::Selectable((path + (record.missing ? " [missing]" : "")).c_str(), current == id);
+        ImGui::SetItemTooltip("%s\n%s", id.c_str(), record.path.c_str());
+        ImGui::EndDisabled();
+        ImGui::PopID();
+        if (clicked && EditorCanAssignAsset(&record, type)) {
+            chosen = id;
+            browser.Remember(id);
+            return true;
+        }
+    }
+    if (!matches) ImGui::TextDisabled("No matches");
+    return false;
+}
 
 bool DrawMaterialOverrideControls(MaterialOverride& candidate,const MaterialDefinition& base,EditorPanelState& state) {
     auto resolved=ApplyMaterialOverride(base,candidate);bool changed=false;
@@ -54,7 +103,11 @@ bool DrawMaterialOverrideControls(MaterialOverride& candidate,const MaterialDefi
         if(ImGui::BeginCombo(labels[i],label.c_str())) {
             if(ImGui::Selectable("Inherit source",!override)){override.reset();changed=true;}
             if(ImGui::Selectable("Remove texture",override&&override->empty())){override=std::string{};changed=true;}
-            if(state.assets)for(const auto& [id,record]:state.assets->Records())if(record.type==AssetType::Texture&&!record.missing&&ImGui::Selectable(record.relativePath.c_str(),override&&*override==id)){override=id;changed=true;}
+            std::string picked;
+            if (DrawTypedAssetRows(state, AssetType::Texture, override.value_or(""), picked)) {
+                override = picked;
+                changed = true;
+            }
             ImGui::EndCombo();
         }
         if(override&&!override->empty()&&state.resources) {
@@ -81,21 +134,18 @@ void CommitInspectorAsset(EditorDocument &doc, std::string &field, const std::st
 
 void AssetField(EditorDocument& doc, const char* label, std::string& assetId, AssetType type, bool allowNone,
                 EditorPanelState& state) {
-    std::vector<std::string> labels, values;
-    if (state.assets) {
-        for (const auto& [id, record] : state.assets->Records()) {
-            if (record.type != type) continue;
-            labels.push_back(record.relativePath + (record.missing ? "  [missing]" : ""));
-            values.push_back(id);
-        }
-    }
-    // A path needs the whole inspector row; keep its label above the selector.
-    // Override the hidden control's seed so it retains the original field ID.
-    // Popup state and existing automation still resolve the same asset field.
+    const auto *existing = state.assets ? state.assets->Find(assetId) : nullptr;
+    const auto preview = existing ? existing->relativePath : assetId.empty() ? "(none)" : assetId;
     ImGui::TextWrapped("%s",label);
     ImGui::SetNextItemWidth(-1);
     ImGui::PushOverrideID(ImGui::GetID(label));
-    LabelledCombo(doc, "", assetId, labels, values, allowNone);
+    if (ImGui::BeginCombo("", preview.c_str(), ImGuiComboFlags_HeightLarge)) {
+        std::string picked;
+        const bool clear = allowNone && ImGui::Selectable("(none)", assetId.empty());
+        if ((clear || DrawTypedAssetRows(state, type, assetId, picked)) && picked != assetId)
+            CommitInspectorAsset(doc, assetId, picked);
+        ImGui::EndCombo();
+    }
     ImGui::PopID();
     if(ImGui::BeginItemTooltip()){
         ImGui::PushTextWrapPos(ImGui::GetFontSize()*35);
@@ -109,10 +159,10 @@ void AssetField(EditorDocument& doc, const char* label, std::string& assetId, As
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kAssetDragPayload)) {
             const std::string droppedId(static_cast<const char*>(payload->Data), payload->DataSize);
             const AssetRecord* record = state.assets ? state.assets->Find(droppedId) : nullptr;
-            if (record && record->type == type) {
+            if (EditorCanAssignAsset(record, type)) {
                 CommitInspectorAsset(doc, assetId, droppedId);
             } else {
-                state.status = std::string("Dropped asset is not a ") + AssetTypeName(type);
+                state.status = std::string("Drop requires an available asset of type ") + AssetTypeName(type);
             }
         }
         ImGui::EndDragDropTarget();
@@ -122,6 +172,8 @@ void AssetField(EditorDocument& doc, const char* label, std::string& assetId, As
     ImGui::PushTextWrapPos(0);
     if (!record) {
         ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "  unknown asset id %s", assetId.c_str());
+    } else if (record->type != type) {
+        ImGui::TextWrapped("Wrong type: expected %s", AssetTypeName(type));
     } else if (record->missing) {
         ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "  file missing: %s", record->relativePath.c_str());
     }
@@ -572,6 +624,34 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
             inherited=ComposeMaterialOverrides(inherited,lower->overrides);
         }
         if(slot.useSource||!slot.asset.empty())asset=slot.asset;
+        if (!asset.empty() && state.assets && EditorCanAssignAsset(state.assets->Find(asset), AssetType::Material)) {
+            ImGui::TextWrapped("%s: %s", slot.asset.empty() ? "Inherited shared asset" : "Shared asset",
+                               state.assets->Find(asset)->relativePath.c_str());
+            if (ImGui::Button("Edit shared material")) {
+                state.browserSelection = asset;
+                state.moveAssetInput = EditorAssetBrowserPath(*state.assets->Find(asset), state.assets->AssetsDir());
+                state.revealModelStructure = false;
+                state.selectAssetDetails = state.showAssetBrowser = true;
+            }
+            if (ImGui::Button("Make unique")) ImGui::OpenPopup("Copy shared material");
+            if (ImGui::BeginPopup("Copy shared material")) {
+                ImGui::PushTextWrapPos(ImGui::GetFontSize() * 21);
+                ImGui::TextWrapped("Copy the saved source and bind it here. Overrides stay. Undo restores the binding and keeps the new file.");
+                ImGui::PopTextWrapPos();
+                if (ImGui::Button("Copy and assign")) {
+                    AssetRecord copy;
+                    std::string error;
+                    if (EditorCopySharedMaterial(*state.assets, asset, copy, error)) {
+                        CommitInspectorAsset(doc, slot.asset, copy.id);
+                        asset = copy.id;
+                        state.status = "Assigned " + copy.relativePath + ". Save the scene to keep the binding.";
+                    } else state.status = error;
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::EndPopup();
+            }
+        }
+        ImGui::TextDisabled("Instance overrides");
         MaterialDefinition base=wholeBase;
         if(!asset.empty()&&state.assets){
             if(auto* record=state.assets->Find(asset)){

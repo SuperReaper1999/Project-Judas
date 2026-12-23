@@ -11,3 +11,6 @@ bool EditorAssetBrowserContains(const std::string &path, const std::string &dire
 std::vector<const AssetRecord *> EditorAssetBrowserRecords(const AssetDatabase &,
                                                            const std::string &directory, bool recursive,
                                                            int type = -1, bool missingOnly = false);
+
+bool EditorCanAssignAsset(const AssetRecord *, AssetType);
+bool EditorCopySharedMaterial(AssetDatabase &, const AssetId &, AssetRecord &, std::string &error);

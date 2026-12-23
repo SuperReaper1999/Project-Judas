@@ -22,6 +22,7 @@ using namespace EditorPanelWidgets;
 namespace {
 void SelectAsset(const AssetRecord &record, EditorPanelState &state, const AssetDatabase &db) {
     state.browserSelection = record.id;
+    state.assetBrowser->Remember(record.id);
     state.revealModelStructure = false;
     state.moveAssetInput = record.path.size() > db.AssetsDir().size() + 1 &&
                                    record.path.compare(0, db.AssetsDir().size(), db.AssetsDir()) == 0
@@ -315,6 +316,7 @@ void DrawAssetList(EditorDocument &doc, EditorPanelState &state, EditorRequests 
     if (!state.assetBrowser)
         state.assetBrowser = std::make_shared<EditorAssetBrowserState>();
     auto &browser = *state.assetBrowser;
+    browser.BindLibrary(db.AssetsDir());
     const auto projectRoot = state.project ? state.project->RootDir() : db.AssetsDir();
     if (browser.projectRoot != projectRoot) {
         if (browser.thumbnails)
@@ -378,9 +380,11 @@ void DrawAssetList(EditorDocument &doc, EditorPanelState &state, EditorRequests 
         ImGui::SetNextItemWidth(190 * scale);
         if (ImGui::Combo("Type", &type, types, 19))
             state.assetTypeFilter = type - 1;
+        ImGui::Combo("Collection", &browser.collection, "All assets\0Favourites\0Recent\0");
         ImGui::Checkbox("Missing only", &state.assetMissingOnly);
         ImGui::Checkbox("Include subfolders", &browser.recursive);
         if (ImGui::Button("Reset filters")) {
+            browser.collection = 0;
             state.assetTypeFilter = -1;
             state.assetMissingOnly = false;
             browser.recursive = false;
@@ -417,6 +421,14 @@ void DrawAssetList(EditorDocument &doc, EditorPanelState &state, EditorRequests 
     if (EditorDesign::Search("##assetSearch", "Search assets, IDs or source files...", search,
                              sizeof(search)))
         state.assetSearch = search;
+    if (const auto *selected = db.Find(state.browserSelection)) {
+        const bool starred = browser.favourites.count(selected->id);
+        if (ImGui::SmallButton(starred ? "Remove favourite" : "Add favourite")) {
+            if (starred) browser.favourites.erase(selected->id);
+            else browser.favourites.insert(selected->id);
+        }
+        ImGui::SetItemTooltip("%s", selected->relativePath.c_str());
+    }
     ImGuiTextFilter searchFilter(state.assetSearch.c_str());
     if (const auto *selected = db.Find(state.browserSelection);
         selected && selected->type == AssetType::Script) {
@@ -479,7 +491,7 @@ void DrawAssetList(EditorDocument &doc, EditorPanelState &state, EditorRequests 
                                      [&](const auto *record) {
                                          const auto searchable =
                                              record->relativePath + " " + record->id + " " + record->source;
-                                         return !searchFilter.PassFilter(searchable.c_str());
+                                         return !browser.Included(record->id, browser.collection) || !searchFilter.PassFilter(searchable.c_str());
                                      }),
                       records.end());
         ImGui::SameLine();

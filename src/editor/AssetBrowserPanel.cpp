@@ -160,8 +160,9 @@ void ResetEditorAssetThumbnails(EditorPanelState &state) {
 }
 
 void PumpEditorAssetThumbnails(EditorPanelState &state) {
-    if (!state.showAssetBrowser || state.mode != EditorMode::Edit || !state.assetBrowser ||
-        state.assetBrowser->page != 0 || !state.assetBrowser->grid)
+    const auto *browser = state.assetBrowser.get();
+    const bool previews = browser && (browser->page == 1 || (browser->page == 0 && browser->grid));
+    if (!state.showAssetBrowser || state.mode != EditorMode::Edit || !previews)
         ResetEditorAssetThumbnails(state);
 }
 
@@ -195,6 +196,12 @@ void DrawAssetBrowserPanel(EditorDocument &doc, EditorPanelState &state, EditorR
     if (!state.assetBrowser)
         state.assetBrowser = std::make_shared<EditorAssetBrowserState>();
     auto &browser = *state.assetBrowser;
+    browser.BindLibrary(db.AssetsDir());
+    for (auto it = browser.drafts.begin(); it != browser.drafts.end();) {
+        if (it->first != state.browserSelection && !it->second.Dirty())
+            it = browser.drafts.erase(it);
+        else ++it;
+    }
     if (state.selectAssetDetails) {
         browser.page = 1;
         state.selectAssetDetails = false;
@@ -202,7 +209,7 @@ void DrawAssetBrowserPanel(EditorDocument &doc, EditorPanelState &state, EditorR
     if (state.selectModelImportTools)
         browser.page = 2;
     if (browser.page != 0) {
-        ResetEditorAssetThumbnails(state);
+        if (browser.page != 1) ResetEditorAssetThumbnails(state);
         if (EditorVisuals::ActionButton("Back to content", EditorVisuals::Icon::Folder)) {
             browser.page = 0;
             state.revealModelStructure = false;
@@ -213,9 +220,12 @@ void DrawAssetBrowserPanel(EditorDocument &doc, EditorPanelState &state, EditorR
     }
     if (browser.page == 0)
         DrawAssetList(doc, state, requests, db);
-    else if (browser.page == 1)
+    else if (browser.page == 1) {
+        if (!browser.thumbnails) browser.thumbnails = std::make_shared<EditorAssetThumbnailDemand>();
+        browser.thumbnails->Begin(state.resources);
         DrawAssetDetails(doc, state, requests, db);
-    else {
+        browser.thumbnails->End();
+    } else {
         const bool revealModelTools = state.selectModelImportTools;
         state.selectModelImportTools = false;
         DrawAssetImportTools(doc, state, requests, db, revealModelTools);

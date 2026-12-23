@@ -375,6 +375,31 @@ gate. Under Render, **Render component visible** and imported **Part visible**
 remain independent. Hiding geometry leaves hierarchy/inspector access available
 and preserves physics/scripts/audio/animation. Children keep their own gates.
 
+### Finding assets and making a material variation
+
+Open a reference field and search by name, folder, source or ID. The field
+restricts the type. Check the path and hover for the ID before choosing
+same-named files. Missing entries stay visible but cannot be assigned. Drag
+a compatible asset from the Browser, or use the star beside a picker row.
+**Filters → Collection** shares favourites and the last 24 choices with the
+picker for this project session. **View** switches between thumbnails and list.
+
+1. On an imported mesh, choose the source key for every matching part,
+   a numeric slot for a position, or an exact part to affect only that part.
+   Later layers take precedence. Check the inherited asset and instance overrides.
+2. **Edit shared material** opens the registered source. To isolate a variation,
+   choose **Make unique → Copy and assign** on a binding with a saved shared
+   material. Embedded defaults need a registered material first. Undo restores
+   the binding. The new project file remains available for reuse.
+3. Edit the copy in Asset Details. Check the base colour swatch and height
+   texture preview, then confirm **Save shared material** to see relief in Scene.
+   Save the scene separately to keep the assignment. Shared saves affect all
+   users of that ID and are outside scene Undo.
+4. Switching assets retains unsaved drafts in this project session. Return
+   to the same ID to continue or discard and reload. Save before closing.
+   A changed source blocks stale saves. Record your draft values before
+   reloading an externally edited file.
+
 **Whole renderable material** edits authored whole-instance factor/map overrides.
 Numeric material slots and each imported **Part material** select shared material
 assets and more specific overrides. Factor controls include **Base colour / opacity (linear)**, **Alpha mode**

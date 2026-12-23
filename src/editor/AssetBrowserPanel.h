@@ -3,6 +3,10 @@
 #include <cstdint>
 #include <memory>
 #include <set>
+#include <vector>
+#include <algorithm>
+#include <map>
+#include "Material.h"
 struct AssetRecord;
 class AssetDatabase;
 class EditorDocument;
@@ -53,7 +57,40 @@ class EditorAssetThumbnailDemand {
 
 // Browser-owned navigation state. Stable asset selection is shared with other
 // authoring tools; folder/view choices do not belong to the project or scene.
+struct EditorMaterialDraft {
+    MaterialDefinition value;
+    std::string id, saved, error;
+    bool Load(const AssetRecord &);
+    bool Publish(const AssetRecord &, const AssetDatabase &);
+    bool Dirty() const { return !saved.empty() && SerializeMaterial(value) != saved; }
+};
+
 struct EditorAssetBrowserState {
+    std::string library;
+    std::set<std::string> favourites;
+    std::vector<std::string> recent;
+    int collection = 0;
+    char query[192]{};
+    int pickerFilter = 0;
+    std::map<std::string, EditorMaterialDraft> drafts;
+    void BindLibrary(const std::string &root) {
+        if (library == root) return;
+        library = root;
+        favourites.clear();
+        recent.clear();
+        drafts.clear();
+        collection = 0;
+    }
+    void Remember(const std::string &id) {
+        if (id.empty()) return;
+        recent.erase(std::remove(recent.begin(), recent.end(), id), recent.end());
+        recent.insert(recent.begin(), id);
+        if (recent.size() > 24) recent.pop_back();
+    }
+    bool Included(const std::string &id, int filter) const {
+        return filter == 1 ? favourites.count(id) != 0 :
+               filter != 2 || std::find(recent.begin(), recent.end(), id) != recent.end();
+    }
     std::string directory;
     std::string projectRoot;
     bool grid = true;
@@ -70,3 +107,6 @@ void DrawUIAssetDocument(const AssetRecord &, EditorPanelState &);
 
 void ResetEditorAssetThumbnails(EditorPanelState &);
 void PumpEditorAssetThumbnails(EditorPanelState &);
+
+enum class AssetType;
+bool DrawTypedAssetRows(EditorPanelState &, AssetType, const std::string &current, std::string &chosen);

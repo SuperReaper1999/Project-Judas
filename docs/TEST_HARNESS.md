@@ -338,6 +338,21 @@ two-process restore and uninterrupted control.
 | World tools | Inspector tests request Road and Water Brush without editing. Run `JUDAS_TEST_ROAD_TERRAIN=1 python3 tools/workspace_storage.py run -- python3 tests/test_road_editor.py "$BUILD" build/road-inspector-check` for placement, paired Undo/Redo, save, reopen and driving in a relocated export. | Tool opening and actual grading are separate actions. |
 | Gravity | `judas_gravity_selection_tests` checks rotated bounds, zero-G precedence and spatial versus entity samples before, during and after an override. Use [the shipped planet](GRAVITY_SELECTION.md#first-gravity-walkthrough) to test moving and jumping. | Source tests include entity API calls. The ordinary planet game does not set a test override. |
 
+### Renatus asset coverage
+
+- `judas_editor_asset_browser_tests` covers session collections, ID and type
+  validation, independent copies, draft discard and stale source rejection.
+  `judas_editor_inspector_workflow_tests` checks part-only assignment and Undo/Redo.
+  `judas_editor_asset_thumbnail_tests` checks bounded demand and image retirement.
+- Run `tests/test_material_workflow.py BUILD FRESH_DIRECTORY` with Python on
+  each desktop backend. Set `JUDAS_RELIEF_TEST=1` for displacement and parallax
+  with flat UV/AO sample patches. Set `JUDAS_TEST_MATERIAL_EXPORT=1` to also
+  export after reimport and check the relocated game on both backends.
+  Use a fresh sibling output location. The test temporarily renames its own
+  generated project. Check the renderer logs as well as the image assertions.
+- Fixture automation covers repeated source keys, explicit part precedence,
+  texture orientation and animation. Human acceptance of issue #38 remains open.
+
 ### Renatus workspace coverage
 
 | Workflow | Evidence | Limits |

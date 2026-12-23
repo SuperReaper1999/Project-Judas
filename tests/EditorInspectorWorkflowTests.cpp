@@ -3,6 +3,7 @@
 #include "Project.h"
 #include "ResourceManager.h"
 #include "editor/ComponentEditors.h"
+#include "editor/AssetBrowserModel.h"
 #include "editor/InspectorTasks.h"
 #include "editor/EditorDocument.h"
 #include "editor/EditorPanels.h"
@@ -526,6 +527,30 @@ void ModelInspectionShortcut() {
     if (!Check(assets.Track(mesh.string(), record, error),
                "model inspection fixture tracks a real source mesh"))
         return;
+    {
+        InspectorFrames binding;
+        auto &render = binding.Object().render.emplace();
+        render.shape = SceneShape::Mesh;
+        render.meshAsset = record.id;
+        const auto file = fs::path(project.AssetsDir()) / "paint.judasmat";
+        AssetRecord paint, variation;
+        if (!Check(SaveMaterial(file.string(), MaterialDefinition{}, error) &&
+                   assets.Track(file.string(), paint, error) &&
+                   EditorCopySharedMaterial(assets, paint.id, variation, error), "make unique material")) return;
+        render.sourceMaterials["Body"].asset = paint.id;
+        render.partMaterials["Door"].asset = paint.id;
+        auto &second = binding.doc.GetScene().CreateObject("Same mesh");
+        second.render = binding.Object().render;
+        const auto before = binding.Bytes();
+        CommitInspectorAsset(binding.doc, binding.Object().render->partMaterials["Door"].asset, variation.id);
+        const auto after = binding.Bytes();
+        Check(before != after && binding.Object().render->sourceMaterials.at("Body").asset == paint.id &&
+              second.render->partMaterials.at("Door").asset == paint.id, "unique exact part leaves shared key and sibling alone");
+        binding.doc.Undo();
+        Check(binding.Bytes() == before && assets.Find(variation.id), "one Undo restores binding and retains project asset");
+        binding.doc.Redo();
+        Check(binding.Bytes() == after, "Redo reuses the same variation ID");
+    }
     InspectorFrames ui;
     ui.state.project = &project;
     ui.state.assets = &assets;

@@ -277,12 +277,17 @@ void DrawAssetDetails(EditorDocument &doc, EditorPanelState &state, EditorReques
                     ImGui::TextWrapped("%s", error.c_str());
             }
             if (record->type == AssetType::Material && state.mode == EditorMode::Edit) {
-                static std::string selected, error;
-                static MaterialDefinition draft;
-                if (selected != record->id) {
-                    selected = record->id;
-                    LoadMaterial(record->path, draft, error);
-                }
+                if (!state.assetBrowser) state.assetBrowser = std::make_shared<EditorAssetBrowserState>();
+                auto &browser = *state.assetBrowser;
+                browser.BindLibrary(db.AssetsDir());
+                auto [entry, fresh] = browser.drafts.try_emplace(record->id);
+                auto &edit = entry->second;
+                if (fresh) edit.Load(*record);
+                auto &draft = edit.value;
+                ImGui::PushID(record->id.c_str());
+                if (edit.Dirty())
+                    ImGui::TextWrapped("Unsaved shared draft. Kept while browsing this project. Save before closing.");
+                ImGui::BeginDisabled(edit.saved.empty() || record->readOnly || record->missing);
                 if (ImGui::CollapsingHeader("Edit SHARED material source", ImGuiTreeNodeFlags_DefaultOpen)) {
                     int model = int(draft.model), alpha = int(draft.alpha);
                     const char *models[] = {"Legacy", "PBR metallic / roughness", "Unlit"};
@@ -311,14 +316,12 @@ void DrawAssetDetails(EditorDocument &doc, EditorPanelState &state, EditorReques
                     ImGui::SliderFloat("Height scale",&draft.heightScale,0.f,1.f,"%.4f");
                     for (size_t i = 0; i < draft.maps.size(); ++i) {
                         auto &map = draft.maps[i];
-                        std::string label = map.asset.empty() ? "(none)" : map.asset;
-                        if (ImGui::BeginCombo(labels[i], label.c_str())) {
-                            if (ImGui::Selectable("(none)", map.asset.empty()))
-                                map.asset.clear();
-                            for (const auto &[id, a] : db.Records())
-                                if (a.type == AssetType::Texture &&
-                                    ImGui::Selectable(a.relativePath.c_str(), map.asset == id))
-                                    map.asset = id;
+                        const auto *linked = db.Find(map.asset);
+                        auto label = linked ? linked->relativePath : map.asset.empty() ? "(none)" : map.asset;
+                        if (ImGui::BeginCombo(labels[i], label.c_str(), ImGuiComboFlags_HeightLarge)) {
+                            if (ImGui::Selectable("(none)", map.asset.empty())) map.asset.clear();
+                            std::string picked;
+                            if (DrawTypedAssetRows(state, AssetType::Texture, map.asset, picked)) map.asset = picked;
                             ImGui::EndCombo();
                         }
                         ImGui::PushID(int(i));
@@ -336,22 +339,41 @@ void DrawAssetDetails(EditorDocument &doc, EditorPanelState &state, EditorReques
                             map.sampler.wrapT = values[wt];
                         ImGui::PopID();
                     }
-                    ImGui::TextWrapped("In-scene preview: assign this asset to a render slot. Saving "
-                                       "intentionally updates all non-overridden users.");
-                    if (ImGui::Button("Save shared material")) {
-                        if (SaveMaterial(record->path, draft, error)) {
-                            if (state.resources)
-                                state.resources->Invalidate(record->id);
-                            state.status = "Saved shared material; instances reload normally";
-                        } else
-                            state.status = error;
+                    if (const auto *height = db.Find(draft.maps[5].asset);
+                        height && browser.thumbnails && ImGui::IsRectVisible({128,128})) {
+                        const auto image = browser.thumbnails->Resolve(*height);
+                        if (image) {
+                            ImGui::TextDisabled("Height source (red channel drives relief)");
+                            const float scale = 128.f / std::max(image.width, image.height);
+                            ImGui::Image(ImTextureID(image.image), {image.width * scale, image.height * scale},
+                                         {0,1}, {1,0});
+                        } else ImGui::Dummy({128,128});
                     }
-                    ImGui::SameLine();
-                    if (ImGui::Button("Reload source"))
-                        LoadMaterial(record->path, draft, error);
-                    if (!error.empty())
-                        ImGui::TextWrapped("%s", error.c_str());
+                    ImGui::ColorButton("Base colour preview", {draft.baseColor.x, draft.baseColor.y,
+                                        draft.baseColor.z, draft.baseColor.w}, 0, {64, 32});
+                    ImGui::TextWrapped("Preview relief in Scene after saving. Use Make unique in the Inspector first to isolate changes.");
+                    ImGui::BeginDisabled(!edit.Dirty());
+                    if (ImGui::Button("Save shared material")) ImGui::OpenPopup("Shared changes");
+                    ImGui::EndDisabled();
+                    if (ImGui::BeginPopup("Shared changes")) {
+                        ImGui::TextWrapped("Update all users of %s across scenes? Scene Undo cannot reverse a source save.",
+                                           record->relativePath.c_str());
+                        if (ImGui::Button("Update shared source")) {
+                            if (edit.Publish(*record, db)) {
+                                if (state.resources) state.resources->Invalidate(record->id);
+                                state.status = "Saved shared material";
+                            }
+                            ImGui::CloseCurrentPopup();
+                        }
+                        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+                        ImGui::EndPopup();
+                    }
                 }
+                ImGui::EndDisabled();
+                if (ImGui::Button(edit.Dirty() ? "Discard draft and reload" : "Reload source"))
+                    edit.Load(*record);
+                if (!edit.error.empty()) ImGui::TextWrapped("%s", edit.error.c_str());
+                ImGui::PopID();
             }
             if (record->type == AssetType::AudioEffect && state.mode == EditorMode::Edit &&
                 ImGui::CollapsingHeader("Edit shared reverb settings", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -453,8 +475,19 @@ void DrawAssetDetails(EditorDocument &doc, EditorPanelState &state, EditorReques
                     requests.moveAssetTo = state.moveAssetInput;
                 }
                 ImGui::SameLine();
-                if (ImGui::Button("Remove asset"))
-                    requests.removeAssetId = state.browserSelection;
+                ImGui::PushID(record->id.c_str());
+                if (ImGui::Button("Remove asset")) ImGui::OpenPopup("Confirm removal");
+                if (ImGui::BeginPopup("Confirm removal")) {
+                    ImGui::TextWrapped("Removing %s can break references in scenes and scripts. This is outside Scene Undo.",
+                                       record->relativePath.c_str());
+                    if (ImGui::Button("Remove permanently")) {
+                        requests.removeAssetId = record->id;
+                        ImGui::CloseCurrentPopup();
+                    }
+                    if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+                    ImGui::EndPopup();
+                }
+                ImGui::PopID();
                 ImGui::SameLine();
                 ImGui::TextDisabled("Scene references use the id, so a move keeps them valid.");
             }
