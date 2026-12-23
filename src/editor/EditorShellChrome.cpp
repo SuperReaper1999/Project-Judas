@@ -1,4 +1,5 @@
 #include "EditorDocumentActions.h"
+#include "EditorCreationMenu.h"
 #include "EditorOverlayMenu.h"
 #include "EditorVisuals.h"
 #include "EditorAssetActions.h"
@@ -91,6 +92,19 @@ void DrawEditorWorkspaceChrome(EditorDocument &doc, EditorPanelState &state, Edi
         ToolbarHint("Shift+F1 releases the mouse and opens live tuning in the Inspector.");
     }
     ImGui::SameLine(0, 22 * scale);
+    if (editing && logicalWidth >= 850) {
+        if (EditorDesign::ActionButton("Select", EditorDesign::Tone::Quiet, {0, actionHeight}))
+            state.session.active = EditorToolSession::Select;
+        ToolbarHint("Pick objects without gizmos. Drawing stops and drafts are retained.");
+        ImGui::SameLine();
+        if (EditorDesign::ActionButton("Create", EditorDesign::Tone::Secondary, {0, actionHeight}))
+            ImGui::OpenPopup("toolbarCreate");
+        if (ImGui::BeginPopup("toolbarCreate")) {
+            DrawEditorCreationItems(state, requests);
+            ImGui::EndPopup();
+        }
+        ImGui::SameLine();
+    }
     if (!editing) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(logicalWidth >= 720 ? "Shift+F1 frees the mouse" : "Shift+F1");
@@ -98,10 +112,12 @@ void DrawEditorWorkspaceChrome(EditorDocument &doc, EditorPanelState &state, Edi
             ImGui::SameLine(0, 20 * scale);
             ImGui::TextDisabled("Select in Scene. Click inside Game to play.");
         }
-    } else if (logicalWidth >= 1200) {
+    } else if (logicalWidth >= 1250) {
         const auto tool = [&](const char *label, GizmoMode mode, EditorVisuals::Icon icon, const char *hint) {
-            if (EditorVisuals::ActionButton(label, icon, state.gizmoMode == mode, {0, actionHeight}))
+            if (EditorVisuals::ActionButton(label, icon, state.session.active == EditorToolSession::Transform && state.gizmoMode == mode, {0, actionHeight})) {
+                state.session.active = EditorToolSession::Transform;
                 state.gizmoMode = mode;
+            }
             ToolbarHint(hint);
             ImGui::SameLine();
         };
@@ -128,12 +144,20 @@ void DrawEditorWorkspaceChrome(EditorDocument &doc, EditorPanelState &state, Edi
         if (EditorDesign::ActionButton("Transform...", EditorDesign::Tone::Secondary, {0, actionHeight}))
             ImGui::OpenPopup("toolbarTransform");
         if (ImGui::BeginPopup("toolbarTransform")) {
-            if (ImGui::MenuItem("Move", "W", state.gizmoMode == GizmoMode::Translate))
+            if (ImGui::MenuItem("Select", nullptr, state.session.active == EditorToolSession::Select))
+                state.session.active = EditorToolSession::Select;
+            if (ImGui::MenuItem("Move", "W", state.gizmoMode == GizmoMode::Translate)) {
+                state.session.active = EditorToolSession::Transform;
                 state.gizmoMode = GizmoMode::Translate;
-            if (ImGui::MenuItem("Rotate", "E", state.gizmoMode == GizmoMode::Rotate))
+            }
+            if (ImGui::MenuItem("Rotate", "E", state.gizmoMode == GizmoMode::Rotate)) {
+                state.session.active = EditorToolSession::Transform;
                 state.gizmoMode = GizmoMode::Rotate;
-            if (ImGui::MenuItem("Scale", "R", state.gizmoMode == GizmoMode::Scale))
+            }
+            if (ImGui::MenuItem("Scale", "R", state.gizmoMode == GizmoMode::Scale)) {
+                state.session.active = EditorToolSession::Transform;
                 state.gizmoMode = GizmoMode::Scale;
+            }
             ImGui::Separator();
             if (ImGui::MenuItem("Local axes", "X", state.gizmoSpace == GizmoSpace::Local))
                 state.gizmoSpace =
@@ -155,19 +179,19 @@ void DrawEditorWorkspaceChrome(EditorDocument &doc, EditorPanelState &state, Edi
     }
     // File/Edit/Create menus retain all project commands and shortcuts. Keep
     // only the small, everyday document actions beside the scene tool group.
-    if (editing && logicalWidth >= 850) {
+    if (editing && logicalWidth >= 950) {
         ImGui::SameLine(0, 18 * scale);
         if (EditorVisuals::ActionButton("Save", EditorVisuals::Icon::File, false, {0, actionHeight}))
             EditorDocumentActions::Request(EditorDocumentActions::save, doc, state, requests);
         ToolbarHint("Ctrl+S: save scene. File contains project and export commands.");
         ImGui::SameLine();
-        ImGui::BeginDisabled(!doc.CanUndo());
-        if (EditorDesign::ActionButton("Undo", EditorDesign::Tone::Quiet, {0, actionHeight}))
+        ImGui::BeginDisabled(EditorDocumentActions::Blocker(EditorDocumentActions::undo, doc, state) != nullptr);
+        if (EditorDesign::ActionButton(EditorDocumentActions::Label(EditorDocumentActions::undo, doc, state).c_str(), EditorDesign::Tone::Quiet, {0, actionHeight}))
             EditorDocumentActions::Request(EditorDocumentActions::undo, doc, state, requests);
         ImGui::EndDisabled();
         ImGui::SameLine();
-        ImGui::BeginDisabled(!doc.CanRedo());
-        if (EditorDesign::ActionButton("Redo", EditorDesign::Tone::Quiet, {0, actionHeight}))
+        ImGui::BeginDisabled(EditorDocumentActions::Blocker(EditorDocumentActions::redo, doc, state) != nullptr);
+        if (EditorDesign::ActionButton(EditorDocumentActions::Label(EditorDocumentActions::redo, doc, state).c_str(), EditorDesign::Tone::Quiet, {0, actionHeight}))
             EditorDocumentActions::Request(EditorDocumentActions::redo, doc, state, requests);
         ImGui::EndDisabled();
     }
@@ -287,9 +311,9 @@ void DrawEditorMainMenu(EditorDocument &doc, EditorPanelState &state, EditorRequ
         if (ImGui::MenuItem("Find command...", "Ctrl+Shift+P"))
             state.commandPaletteRequested = true;
         ImGui::Separator();
-        if (ImGui::MenuItem("Undo", "Ctrl+Z", false, editing && doc.CanUndo()))
+        if (ImGui::MenuItem(EditorDocumentActions::Label(EditorDocumentActions::undo, doc, state).c_str(), "Ctrl+Z", false, EditorDocumentActions::Blocker(EditorDocumentActions::undo, doc, state) == nullptr))
             EditorDocumentActions::Request(EditorDocumentActions::undo, doc, state, requests);
-        if (ImGui::MenuItem("Redo", "Ctrl+Y", false, editing && doc.CanRedo()))
+        if (ImGui::MenuItem(EditorDocumentActions::Label(EditorDocumentActions::redo, doc, state).c_str(), "Ctrl+Y", false, EditorDocumentActions::Blocker(EditorDocumentActions::redo, doc, state) == nullptr))
             EditorDocumentActions::Request(EditorDocumentActions::redo, doc, state, requests);
         ImGui::Separator();
         const bool selected = doc.Selected() != kInvalidSceneObjectId;
@@ -300,12 +324,18 @@ void DrawEditorMainMenu(EditorDocument &doc, EditorPanelState &state, EditorRequ
         if (ImGui::MenuItem("Focus selection", "F", false, selected))
             EditorDocumentActions::Request(EditorDocumentActions::frame, doc, state, requests);
         ImGui::Separator();
-        if (ImGui::MenuItem("Translate gizmo", "W", state.gizmoMode == GizmoMode::Translate))
+        if (ImGui::MenuItem("Translate gizmo", "W", state.gizmoMode == GizmoMode::Translate)) {
+            state.session.active = EditorToolSession::Transform;
             state.gizmoMode = GizmoMode::Translate;
-        if (ImGui::MenuItem("Rotate gizmo", "E", state.gizmoMode == GizmoMode::Rotate))
+        }
+        if (ImGui::MenuItem("Rotate gizmo", "E", state.gizmoMode == GizmoMode::Rotate)) {
+            state.session.active = EditorToolSession::Transform;
             state.gizmoMode = GizmoMode::Rotate;
-        if (ImGui::MenuItem("Scale gizmo", "R", state.gizmoMode == GizmoMode::Scale))
+        }
+        if (ImGui::MenuItem("Scale gizmo", "R", state.gizmoMode == GizmoMode::Scale)) {
+            state.session.active = EditorToolSession::Transform;
             state.gizmoMode = GizmoMode::Scale;
+        }
         if (ImGui::MenuItem("Local space", "X", state.gizmoSpace == GizmoSpace::Local)) {
             state.gizmoSpace = state.gizmoSpace == GizmoSpace::Local ? GizmoSpace::World : GizmoSpace::Local;
         }

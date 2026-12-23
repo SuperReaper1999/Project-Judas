@@ -1,6 +1,6 @@
 # Road and rail splines
 
-In a saved project scene open **Create → Road spline**. New routes default to
+In a saved project scene open **Create → Road spline** and choose **Draw road**. New routes default to
 **Follow landscape**. Select an eligible landscape before starting, or
 the tool picks the only eligible tile. For several tiles, choose a target
 in **Landscape**. Clicks and drags use the first visible heightfield crossing

@@ -58,6 +58,7 @@ namespace {
 constexpr const char *kProjectFileHint =
     "Choose a project .judasproj file, relative to the working directory or absolute";
 }
+bool GuardNamedSources(EditorPanelState &);
 void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProjectServices &services,
                                            EditorRequests &r) {
     if (r.resetWorkspace)
@@ -80,6 +81,13 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
     const bool terrainReplaces = r.quit || r.newScene || r.open || r.newProject || r.openProject || r.play ||
                                  r.runProject || r.exportProject || r.exportBrowser ||
                                  !r.openSceneRelative.empty();
+    const auto &session = context.panels.session;
+    if ((terrainReplaces || r.save || r.saveAs) && (session.roadDirty || session.waterDirty)) {
+        context.panels.status = session.roadDirty ? "Open Road spline and apply or discard the draft first." :
+                                                    "Open Water Brush and apply or discard the draft first.";
+        return;
+    }
+    if (terrainReplaces && !GuardNamedSources(context.panels)) return;
     if (!GuardAssetDrafts(context.panels, terrainReplaces)) return;
     if (terrainReplaces && services.utilityAI && !services.utilityAI->Guard(context.panels))
         return;
@@ -288,6 +296,7 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
 
     // --- Scene ---
     if (r.newScene) {
+        ResetToolSession(context, services);
         context.document.NewScene();
         ResetEditorHierarchyView(context.panels);
         context.panels.status = "New scene";
@@ -304,18 +313,6 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
                 context.document.Save(error) ? "Saved " + context.document.Path() : "Save failed: " + error;
             RefreshProjectLists(context);
         }
-    }
-    if (r.undo) {
-        if (services.terrain && services.terrain->Loaded() && services.terrain->Editing())
-            services.terrain->Undo(context.panels);
-        else
-            context.document.Undo();
-    }
-    if (r.redo) {
-        if (services.terrain && services.terrain->Loaded() && services.terrain->Editing())
-            services.terrain->Redo(context.panels);
-        else
-            context.document.Redo();
     }
     if (!r.createKind.empty()) {
         SceneObjectId createdId = kInvalidSceneObjectId;
@@ -511,7 +508,8 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
                       if (!OpenScene(context, services, context.project.Settings().startupScene, e))
                           context.panels.status = "Project opened; startup scene failed: " + e;
                   } else {
-                      context.document.NewScene();
+                      ResetToolSession(context, services);
+        context.document.NewScene();
                   }
                   return true;
               });

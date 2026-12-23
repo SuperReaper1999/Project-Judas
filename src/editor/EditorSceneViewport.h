@@ -1,4 +1,5 @@
 #pragma once
+#include "EditorDraftHistory.h"
 #include "DebugDraw.h"
 #include "RoadSpline.h"
 #include "LakeBrush.h"
@@ -35,6 +36,8 @@ struct EditorSceneViewport {
     EditorCamera camera;
     RoadSpline::Draft road;
     LakeBrush::Draft lake;
+    EditorDraftHistory<RoadSpline::Draft> roadHistory;
+    EditorDraftHistory<LakeBrush::Draft> lakeHistory;
     EditorScenePicker picker;
     RenderTargetHandle target;
     EditorCameraGestureState gesture;

@@ -42,7 +42,7 @@ Use [Water V2 Workshop](../projects/water_v2_workshop/README.md) on Experimental
 
 Enable Basic Water and swimming in Project Settings. Use a player with
 swimming controls, such as the one in Stillwater. Select a planar landscape
-and open **Create → Water Brush**. Choose the landscape, set the world Y
+and open **Create → Water Brush**. Choose the landscape and **Draw water**, then set the world Y
 waterline, and click around the shore in Scene view. Points lie on the
 waterline plane. Drag a point to adjust it. Draw 3–16 corners in order
 around one convex outline. Leave two terrain cells clear on every side.

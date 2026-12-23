@@ -1,3 +1,4 @@
+#include "EditorLocalHistory.h"
 #include "SpriteSheetEditor.h"
 #include "EditorPanels.h"
 #include "ResourceManager.h"
@@ -17,6 +18,7 @@ namespace {
     }
 }
 void SpriteSheetEditor::Remember(){
+    if (!edits.Begin(ImGui::GetCurrentContext() ? ImGui::GetActiveID() : 0)) return;
     if(undo.size()==64)undo.erase(undo.begin());
     undo.push_back(draft);
 }
@@ -38,7 +40,7 @@ bool SpriteSheetEditor::Open(const AssetRecord& record,std::string& error){
     asset=record.id;
     draft=std::move(candidate);
     saved=EncodeSpriteSheet(draft);
-    undo.clear();
+    edits.Reset();undo.clear();
     frame=clip=0;
     previewTime=0;
     previewPlaying=false;
@@ -119,7 +121,7 @@ void SpriteSheetEditor::Panel(EditorPanelState& state){
             if(ImGui::Button("Discard draft")){
                 path.clear();
                 saved.clear();
-                undo.clear();
+                edits.Reset();undo.clear();
             }
             ImGui::End();
             return;
@@ -141,9 +143,11 @@ void SpriteSheetEditor::Panel(EditorPanelState& state){
         }
     }
     ImGui::SameLine();
-    if(ImGui::Button("Undo draft")&&!undo.empty()){
+    edits.Observe(ImGui::GetActiveID(), ImGui::GetCurrentContext()->ActiveIdIsJustActivated);
+    EditorLocalHistory localHistory(state, "sheet", path, edits.revision, editable && !undo.empty(), false);
+    if (localHistory.Button("Undo draft")&&!undo.empty()){
         draft=undo.back();
-        undo.pop_back();
+        edits.Reset();undo.pop_back();
     }
     ImGui::SameLine();
     if(ImGui::Button("Discard / reload")){

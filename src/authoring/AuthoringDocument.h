@@ -12,6 +12,8 @@ public:
  bool ExternalChanged()const;
  bool Dirty()const{return m_source!=m_loaded;}
  bool Undo();bool Redo();
+ bool CanUndo()const{return !m_undo.empty();}
+ bool CanRedo()const{return !m_redo.empty();}
  const std::string& Source()const{return m_source;}
  const std::string& Kind()const{return m_kind;}
  const std::string& Path()const{return m_path;}

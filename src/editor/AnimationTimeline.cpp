@@ -1,3 +1,4 @@
+#include "EditorLocalHistory.h"
 #include "AnimationTimeline.h"
 #include "EditorPanels.h"
 #include "ModelCook.h"
@@ -32,7 +33,7 @@ void AnimationTimeline::Panel(EditorPanelState& state,uint64_t selectedEntity){
  ImGui::TextWrapped("Edit model clip markers without running gameplay. Preview and scrubbing emit no gameplay events. Save writes the import recipe; Reimport publishes the model.");
  const auto root=std::filesystem::path(state.project->RootDir());
  if(ownerProject!=root.string()&&GuardDraftSwitch(draft,status)){ImGui::End();return;}
- if(ownerProject!=root.string()){draft={};undo.clear();selected=-1;loadedRecipe.clear();loadedClip.clear();ownerProject=root.string();}
+ if(ownerProject!=root.string()){draft={};edits.Reset();undo.clear();selected=-1;loadedRecipe.clear();loadedClip.clear();ownerProject=root.string();}
  if(ImGui::BeginCombo("Project import recipe",state.modelRecipe.c_str())){
   auto directory=root/"Imports";if(std::filesystem::is_directory(directory))for(const auto& file:std::filesystem::directory_iterator(directory))if(file.path().extension()==".judasimport")if(ImGui::Selectable(file.path().filename().string().c_str(),state.modelRecipe==file.path().string()))state.modelRecipe=file.path().string();ImGui::EndCombo();}
  bool edit=state.mode==EditorMode::Edit;
@@ -50,8 +51,8 @@ void AnimationTimeline::Panel(EditorPanelState& state,uint64_t selectedEntity){
   ImGui::Text("Duration %.4f s | extracted root keys %zu | authored markers %zu",clip.duration,clip.motion.size(),clip.events.size());
   auto motion=SampleRootMotion(clip,state.modelPreviewTime,false);ImGui::Text("Model root at cursor: %.3f, %.3f, %.3f metres",motion.translation.x,motion.translation.y,motion.translation.z);
   if((loadedRecipe!=state.importAccepted->recipe||loadedClip!=clip.name)&&GuardDraftSwitch(draft,status)){ImGui::End();return;}
-  if(loadedRecipe!=state.importAccepted->recipe||loadedClip!=clip.name){draft={};undo.clear();selected=-1;loadedRecipe=state.importAccepted->recipe;loadedClip=clip.name;draft.Load(root.string(),loadedRecipe,clip,status);}
-  if(ImGui::Button("Reload event draft from recipe")){draft.Load(root.string(),state.importAccepted->recipe,clip,status);undo.clear();selected=-1;}
+  if(loadedRecipe!=state.importAccepted->recipe||loadedClip!=clip.name){draft={};edits.Reset();undo.clear();selected=-1;loadedRecipe=state.importAccepted->recipe;loadedClip=clip.name;draft.Load(root.string(),loadedRecipe,clip,status);}
+  if(ImGui::Button("Reload event draft from recipe")){draft.Load(root.string(),state.importAccepted->recipe,clip,status);edits.Reset();undo.clear();selected=-1;}
   if(draft.Dirty())ImGui::TextColored({1,.75f,.3f,1},"Unsaved marker draft");
   if(!draft.path.empty()){
    // A click selects the nearest marker; otherwise scrubs. Dragging the scrubber
@@ -62,11 +63,13 @@ void AnimationTimeline::Panel(EditorPanelState& state,uint64_t selectedEntity){
    if(ImGui::IsItemClicked()){float x=ImGui::GetIO().MousePos.x-origin.x;selected=-1;float nearest=9;for(size_t i=0;i<draft.events.size();++i){float dx=std::abs(x-width*(clip.duration>0?draft.events[i].time/clip.duration:0));if(dx<nearest){nearest=dx;selected=int(i);}}if(selected<0)state.modelPreviewTime=std::clamp(x/width,0.f,1.f)*clip.duration;}
    ImGui::BeginDisabled(!edit);
    if(ImGui::Button("Add marker at cursor")&&draft.events.size()<1024){Remember();std::string id;do{id="event-"+std::to_string(++serial);}while(std::any_of(draft.events.begin(),draft.events.end(),[&](const auto& e){return e.id==id;}));draft.events.push_back({id,"marker","",state.modelPreviewTime});selected=int(draft.events.size())-1;}
-   ImGui::SameLine();if(ImGui::Button("Undo marker edit")&&!undo.empty()){draft.events=std::move(undo.back());undo.pop_back();selected=-1;}
+   ImGui::SameLine();edits.Observe(ImGui::GetActiveID(), ImGui::GetCurrentContext()->ActiveIdIsJustActivated);
+   EditorLocalHistory localHistory(state, "markers", loadedRecipe + "/" + loadedClip, edits.revision, !undo.empty(), false);
+    if (localHistory.Button("Undo marker edit")&&!undo.empty()){draft.events=std::move(undo.back());edits.Reset();undo.pop_back();selected=-1;}
    if(ImGui::BeginCombo("Selected marker",selected>=0&&size_t(selected)<draft.events.size()?draft.events[selected].id.c_str():"Choose marker")){for(size_t i=0;i<draft.events.size();++i)if(ImGui::Selectable(draft.events[i].id.c_str(),selected==int(i)))selected=int(i);ImGui::EndCombo();}
-   if(selected>=0&&size_t(selected)<draft.events.size()){auto before=draft.events;auto& e=draft.events[selected];bool changed=Text("Stable ID",e.id);changed|=Text("Event name",e.name);changed|=Text("Opaque string data",e.data);changed|=ImGui::InputFloat("Marker seconds",&e.time,1.f/60, .1f,"%.5f");if(changed){if(undo.size()>=64)undo.erase(undo.begin());undo.push_back(std::move(before));}if(ImGui::Button("Move marker to cursor")){Remember();e.time=state.modelPreviewTime;}ImGui::SameLine();if(ImGui::Button("Delete marker")){Remember();draft.events.erase(draft.events.begin()+selected);selected=-1;}}
+   if(selected>=0&&size_t(selected)<draft.events.size()){auto before=draft.events;auto& e=draft.events[selected];bool changed=Text("Stable ID",e.id);changed|=Text("Event name",e.name);changed|=Text("Opaque string data",e.data);changed|=ImGui::InputFloat("Marker seconds",&e.time,1.f/60, .1f,"%.5f");if(changed && edits.Begin(ImGui::GetActiveID())){if(undo.size()>=64)undo.erase(undo.begin());undo.push_back(std::move(before));}if(ImGui::Button("Move marker to cursor")){Remember();e.time=state.modelPreviewTime;}ImGui::SameLine();if(ImGui::Button("Delete marker")){Remember();draft.events.erase(draft.events.begin()+selected);selected=-1;}}
    if(ImGui::Button("Save event track to recipe")){if(draft.Save(status))status="Recipe saved. Reimport to publish events to runtime content.";}
-   ImGui::SameLine();if(ImGui::Button("Discard draft / reload recipe")){draft.Load(root.string(),loadedRecipe,clip,status);undo.clear();selected=-1;}
+   ImGui::SameLine();if(ImGui::Button("Discard draft / reload recipe")){draft.Load(root.string(),loadedRecipe,clip,status);edits.Reset();undo.clear();selected=-1;}
    ImGui::EndDisabled();
   }
  }else ImGui::TextUnformatted("Choose an animated model recipe and load it to preview its clips.");

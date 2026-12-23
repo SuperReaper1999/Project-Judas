@@ -140,11 +140,11 @@ int main(int argc, char **argv) {
         Check(!editor.Guard(state), "unsaved source prevents stale Play");
         if (inlineTools)
             Check(!state.showTerrain, "dirty draft keeps its Inspector instead of opening a floating window");
-        activate("Undo");
+        activate("Undo terrain");
         wait();
         Check(std::abs(Highest(editor.Preview()) - before) < 1e-5f,
               "one undo restores the whole source gesture");
-        activate("Redo");
+        activate("Redo terrain");
         wait();
         Check(Highest(editor.Preview()) > before + .1f, "redo restores geometry");
         activate("Save and update playable terrain");

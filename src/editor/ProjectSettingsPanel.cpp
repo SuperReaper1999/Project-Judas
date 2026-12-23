@@ -1,3 +1,4 @@
+#include "EditorLocalHistory.h"
 #include "../EnginePaths.h"
 #include "BrowserExportWorkflow.h"
 #include "EditorPanels.h"
@@ -307,8 +308,10 @@ void DrawProjectSettingsPanel(EditorDocument& doc,EditorPanelState& state,Editor
     ImGui::EndChild();ImGui::Separator();
     ImGui::BeginDisabled(!editing);
     history.Observe(project);
-    ImGui::BeginDisabled(!history.CanUndo());if(ImGui::Button("Undo settings"))history.Undo(project);ImGui::EndDisabled();
-    ImGui::SameLine();ImGui::BeginDisabled(!history.CanRedo());if(ImGui::Button("Redo settings"))history.Redo(project);ImGui::EndDisabled();
+    EditorLocalHistory localHistory(state, "settings", project.ProjectFile(), history.Revision(), history.CanUndo(), history.CanRedo());
+    if (localHistory.Button("Undo settings")) history.Undo(project);
+    ImGui::SameLine();
+    if (localHistory.Button("Redo settings", true)) history.Redo(project);
     if(ImGui::Button("Save project"))requests.saveProject=true;
     ImGui::SameLine();if(ImGui::Button("Run project"))requests.runProject=true;
     ImGui::EndDisabled();

@@ -1,4 +1,5 @@
 #pragma once
+#include "EditorEditSeries.h"
 
 #include "AssetDatabase.h"
 #include "ScriptSystem.h"
@@ -15,6 +16,7 @@ std::string EncodeUtilityAIModule(const std::string& definition);
 std::vector<ScriptAIInspection> EditorAIAgentsForEntity(const std::vector<ScriptAIInspection>&,SceneObjectId);
 
 struct UtilityAIEditor {
+    EditorEditSeries edits;
     std::string asset, path, definition, savedDefinition, savedSource, status;
     std::string newName = "Citizen.ai.js";
     std::vector<std::string> undo;

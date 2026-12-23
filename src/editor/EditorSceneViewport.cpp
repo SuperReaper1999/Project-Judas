@@ -409,6 +409,13 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     const bool viewportOwnsMouse = insideViewport && pointerAvailable &&
                                    gesture.Active() == EditorCameraGesture::None && !navigation.middleDown &&
                                    !navigation.rightDown;
+    auto &session = context.panels.session;
+    using Tool = EditorToolSession;
+    if (pointerAvailable && ImGui::IsMouseClicked(0)) session.asset = {};
+    if (session.active == Tool::Route && !context.panels.showRoadSpline) session.active = Tool::Select;
+    if (session.active == Tool::Body && !context.panels.showLakeBrush) session.active = Tool::Select;
+    if (terrain && session.active != Tool::Brush) terrain->Deactivate();
+    if (tilemapEditor && session.active != Tool::Tiles) tilemapEditor->painting = false;
     bool brushOwns = false;
     bool terrainTarget = false;
     if (terrain && terrain->Loaded()) {
@@ -420,7 +427,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
             glm::vec3 ro, rd;
             ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), ro, rd);
             const bool canSculpt = viewportOwnsMouse && context.document.Selection().size() == 1 &&
-                                   !context.panels.showRoadSpline && !context.panels.showLakeBrush;
+                                   session.active == Tool::Brush;
             const auto *selected = context.document.SelectedObject();
             terrainTarget = terrain->Editing() && context.document.Selection().size() == 1 &&
                             selected && selected->landscape && selected->render &&
@@ -435,6 +442,10 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         }
     }
 
+    if (session.active == Tool::Brush && (!terrainTarget || !terrain->Editing())) {
+        if (terrain) terrain->Deactivate();
+        session.active = Tool::Select;
+    }
     if (tilemapEditor && (tilemapEditor->painting || tilemapEditor->StrokeActive())) {
         glm::vec3 origin, direction;
         ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), origin, direction);
@@ -445,18 +456,67 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
             ImGui::IsKeyPressed(ImGuiKey_Escape), context.panels.status);
     }
     glm::vec3 roadOrigin, roadRay;
-    if (context.panels.showRoadSpline || context.panels.showLakeBrush) {
-        gizmoLines.Clear();
+    const bool escape = keyboardAvailable && ImGui::IsKeyPressed(ImGuiKey_Escape);
+    const bool held = io.MouseDown[0] || io.WantTextInput;
+    bool roadActive = false, lakeActive = false;
+    if (context.panels.showRoadSpline || context.panels.showLakeBrush)
         ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), roadOrigin, roadRay);
+
+    if (context.panels.showRoadSpline) {
+        if (session.active == Tool::Route) gizmoLines.Clear();
+        auto before = road;
+        before.dragging = false;
+        before.dragSurface.reset();
+        roadActive = RoadSpline::Tool(road, context, gizmoLines, viewportOwnsMouse && !brushOwns,
+                                      roadOrigin, roadRay, terrain);
+        if (session.resetRoad || before.scene != road.scene) {
+            roadHistory.Clear();
+            session.resetRoad = false;
+        } else {
+            const auto inputs = [](const auto &d) {
+                return std::tie(d.points, d.loop, d.layout, d.landscape, d.shoulder, d.clearance,
+                                d.kind, d.width, d.walk, d.kerb, d.spacing, d.offset, d.asphalt,
+                                d.paint, d.trim, d.model, d.prop, d.sections);
+            };
+            const bool changed = inputs(before) != inputs(road);
+            roadHistory.Observe(before, road, changed, held, escape || io.AppFocusLost);
+            if (changed && !escape) session.active = Tool::Route;
+        }
+        if (!context.panels.showRoadSpline && session.active == Tool::Route) session.active = Tool::Select;
     }
-    const bool roadActive = context.panels.showRoadSpline &&
-        RoadSpline::Tool(road, context, gizmoLines, viewportOwnsMouse && !brushOwns, roadOrigin, roadRay, terrain);
-    const bool lakeActive = context.panels.showLakeBrush &&
-        LakeBrush::Tool(lake, context, gizmoLines, viewportOwnsMouse && !brushOwns, roadOrigin, roadRay, terrain);
+    if (context.panels.showLakeBrush) {
+        if (session.active == Tool::Body) gizmoLines.Clear();
+        auto before = lake;
+        before.dragging = false;
+        lakeActive = LakeBrush::Tool(lake, context, gizmoLines, viewportOwnsMouse && !brushOwns,
+                                     roadOrigin, roadRay, terrain);
+        if (session.resetWater || before.scene != lake.scene || !before.terrain) {
+            lakeHistory.Clear();
+            session.resetWater = false;
+        } else {
+            const auto inputs = [](const auto &d) {
+                return std::tie(d.points, d.shape, d.mode, d.cell, d.edge, d.width, d.current,
+                                d.terrain, d.level, d.depth, d.bank);
+            };
+            const bool changed = inputs(before) != inputs(lake);
+            lakeHistory.Observe(before, lake, changed, held, escape || io.AppFocusLost);
+            if (changed && !escape) session.active = Tool::Body;
+        }
+        if (!context.panels.showLakeBrush && session.active == Tool::Body) session.active = Tool::Select;
+    }
+    if (session.active == Tool::Route)
+        roadHistory.Publish(session, road, EditorHistoryTarget::Road);
+    else if (session.active == Tool::Body)
+        lakeHistory.Publish(session, lake, EditorHistoryTarget::Water);
+    else if (session.active == Tool::Brush && terrain) {
+        terrain->DispatchHistory(context.panels);
+    } else session.world = {};
+    session.roadDirty = roadHistory.Dirty();
+    session.waterDirty = lakeHistory.Dirty();
     if (roadActive || lakeActive) {
         brushOwns = true;
         hoverAxis = GizmoAxis::None;
-    } else if (terrainTarget || (tilemapEditor && tilemapEditor->painting)) {
+    } else if (session.active == Tool::Select || terrainTarget || (tilemapEditor && tilemapEditor->painting)) {
         gizmoLines.Clear();
         hoverAxis = GizmoAxis::None;
     } else

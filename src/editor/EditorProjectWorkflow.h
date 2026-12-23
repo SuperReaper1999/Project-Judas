@@ -32,6 +32,7 @@ struct EditorProjectServices {
 class EditorProjectWorkflow {
   public:
     void RefreshProjectLists(EditorContext &);
+    void ResetToolSession(EditorContext &, EditorProjectServices &);
     bool OpenProject(EditorContext &, EditorProjectServices &, const std::string &, std::string &);
     bool CreateProject(EditorContext &, EditorProjectServices &, const std::string &, const std::string &,
                        std::string &, bool = true, int = 0);

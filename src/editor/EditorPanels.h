@@ -1,4 +1,5 @@
 #pragma once
+#include "EditorToolSession.h"
 
 #include <string>
 #include <cstdint>
@@ -111,6 +112,7 @@ struct PlayFieldSelection;
 struct RetargetPanelState;
 struct BrowserExportWorkflow;
 struct EditorPanelState {
+    EditorToolSession session;
     struct AxisDraft {
         std::vector<SceneObjectId> targets;
         uint64_t generation = 0;

@@ -1,3 +1,4 @@
+#include "EditorLocalHistory.h"
 #include "UtilityAIEditor.h"
 #include "EditorPanels.h"
 #include "PlatformServices.h"
@@ -108,12 +109,13 @@ bool UtilityAIEditor::Guard(EditorPanelState& state) const {
     return false;
 }
 void UtilityAIEditor::Remember() {
+    if (!edits.Begin(ImGui::GetCurrentContext() ? ImGui::GetActiveID() : 0)) return;
     if (undo.size() >= 64) undo.erase(undo.begin());
     undo.push_back(definition);
 }
 void UtilityAIEditor::Discard() {
     asset.clear(); path.clear(); definition.clear(); savedDefinition.clear(); savedSource.clear();
-    undo.clear(); action = 0;
+    edits.Reset();undo.clear(); action = 0;
 }
 bool UtilityAIEditor::Open(const AssetRecord& record, std::string& error) {
     try {
@@ -124,7 +126,7 @@ bool UtilityAIEditor::Open(const AssetRecord& record, std::string& error) {
         std::string candidate;
         if (!DecodeUtilityAIModule(source, candidate, error)) return false;
         asset = record.id; path = record.path; definition = savedDefinition = std::move(candidate);
-        savedSource = source; undo.clear(); action = 0; error.clear();
+        savedSource = source; edits.Reset();undo.clear(); action = 0; error.clear();
         return true;
     } catch (const std::exception& e) { error = e.what(); return false; }
 }
@@ -241,8 +243,10 @@ void UtilityAIEditor::Panel(EditorPanelState& state) {
                 }
                 ImGui::SameLine();
                 ImGui::BeginDisabled(undo.empty());
-                if (ImGui::Button("Undo draft edit") && !undo.empty()) {
-                    definition = std::move(undo.back()); undo.pop_back();
+                edits.Observe(ImGui::GetActiveID(), ImGui::GetCurrentContext()->ActiveIdIsJustActivated);
+                EditorLocalHistory local(state, "AI", path, edits.revision, writable && !undo.empty(), false);
+                if (local.Button("Undo draft edit")) {
+                    definition = std::move(undo.back()); edits.Reset();undo.pop_back();
                 }
                 ImGui::EndDisabled();
                 ImGui::EndDisabled();

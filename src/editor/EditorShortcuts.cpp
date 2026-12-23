@@ -10,16 +10,20 @@
 
 void RouteEditorShortcuts(EditorContext &context, const EditorCameraGestureState &gesture) {
     const auto &io = ImGui::GetIO();
+    context.panels.session.text = io.WantTextInput;
+    if (io.KeyCtrl && !io.KeyAlt && !io.WantTextInput && !ImGui::IsAnyItemActive() &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && gesture.Active() == EditorCameraGesture::None) {
+        const bool z = ImGui::IsKeyPressed(ImGuiKey_Z);
+        if (z || ImGui::IsKeyPressed(ImGuiKey_Y))
+            EditorDocumentActions::Request(z && !io.KeyShift ? EditorDocumentActions::undo : EditorDocumentActions::redo,
+                                           context.document, context.panels, context.requests);
+    }
     // Keyboard shortcuts (edit mode, no text field focused, not flying).
     if (context.panels.mode == EditorMode::Edit && !io.WantTextInput &&
         (!io.WantCaptureKeyboard || context.panels.sceneViewHovered)) {
         const bool ctrl = io.KeyCtrl;
         if (ctrl && ImGui::IsKeyPressed(ImGuiKey_S))
             EditorDocumentActions::Request(EditorDocumentActions::save, context.document, context.panels, context.requests);
-        if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z))
-            EditorDocumentActions::Request(EditorDocumentActions::undo, context.document, context.panels, context.requests);
-        if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Y))
-            EditorDocumentActions::Request(EditorDocumentActions::redo, context.document, context.panels, context.requests);
         if (ctrl && ImGui::IsKeyPressed(ImGuiKey_D))
             context.requests.duplicateId = context.document.Selected();
         if (!ctrl && ImGui::IsKeyPressed(ImGuiKey_F2) && gesture.Active() == EditorCameraGesture::None)
@@ -34,12 +38,18 @@ void RouteEditorShortcuts(EditorContext &context, const EditorCameraGestureState
         if (gesture.Active() == EditorCameraGesture::None && !ctrl) {
             if (ImGui::IsKeyPressed(ImGuiKey_F))
                 EditorDocumentActions::Request(EditorDocumentActions::frame, context.document, context.panels, context.requests);
-            if (ImGui::IsKeyPressed(ImGuiKey_W))
+            if (ImGui::IsKeyPressed(ImGuiKey_W)) {
+                context.panels.session.active = EditorToolSession::Transform;
                 context.panels.gizmoMode = GizmoMode::Translate;
-            if (ImGui::IsKeyPressed(ImGuiKey_E))
+            }
+            if (ImGui::IsKeyPressed(ImGuiKey_E)) {
+                context.panels.session.active = EditorToolSession::Transform;
                 context.panels.gizmoMode = GizmoMode::Rotate;
-            if (ImGui::IsKeyPressed(ImGuiKey_R))
+            }
+            if (ImGui::IsKeyPressed(ImGuiKey_R)) {
+                context.panels.session.active = EditorToolSession::Transform;
                 context.panels.gizmoMode = GizmoMode::Scale;
+            }
             if (ImGui::IsKeyPressed(ImGuiKey_X)) {
                 context.panels.gizmoSpace =
                     context.panels.gizmoSpace == GizmoSpace::Local ? GizmoSpace::World : GizmoSpace::Local;

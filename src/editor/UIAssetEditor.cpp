@@ -1,3 +1,4 @@
+#include "EditorLocalHistory.h"
 #include "UIAssetEditor.h"
 #include "AssetBrowserPanel.h"
 #include "ComponentEditors.h"
@@ -367,14 +368,15 @@ void DrawUIAssetDocument(const AssetRecord &record, EditorPanelState &state) {
         if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
-    if (ImGui::Button("Undo UI")) {
+    EditorLocalHistory localHistory(state, "UI", record.path, document.Generation(), !sourceDirty && (pending || document.CanUndo()), !sourceDirty && !pending && document.CanRedo());
+    if (localHistory.Button("Undo UI")) {
         if (sourceDirty)
             state.status = "Apply or explicitly discard the named source draft before visual undo";
         else if (flush() && document.Undo())
             reloadTyped();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Redo UI")) {
+    if (localHistory.Button("Redo UI", true)) {
         if (sourceDirty)
             state.status = "Apply or explicitly discard the named source draft before visual redo";
         else if (flush() && document.Redo())

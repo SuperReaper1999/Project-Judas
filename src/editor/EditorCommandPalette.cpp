@@ -15,6 +15,7 @@ bool EditorCommandPalette::Begin(EditorPanelState &state, bool captured) {
     }
     state.commandPaletteRequested = false;
     if (!ImGui::IsPopupOpen(name)) return false;
+    state.session.text = false; // Search has its own buffer. Commands target the prior document.
     const auto *view = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(view->GetCenter(), ImGuiCond_Appearing, {.5f, .5f});
     ImGui::SetNextWindowSize({std::min(660.f, view->Size.x * .9f), std::min(430.f, view->Size.y * .8f)});

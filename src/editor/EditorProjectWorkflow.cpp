@@ -76,11 +76,22 @@ void EditorProjectWorkflow::RefreshProjectLists(EditorContext &context) {
     std::sort(context.panels.sceneFiles.begin(), context.panels.sceneFiles.end());
 }
 
+void EditorProjectWorkflow::ResetToolSession(EditorContext &context, EditorProjectServices &services) {
+    context.panels.session = {};
+    context.panels.showRoadSpline = context.panels.showLakeBrush = false;
+    services.viewport.road = {};
+    services.viewport.lake = {};
+    services.viewport.roadHistory.Clear();
+    services.viewport.lakeHistory.Clear();
+    if (services.terrain) services.terrain->Deactivate();
+}
+
 bool EditorProjectWorkflow::OpenProject(EditorContext &context, EditorProjectServices &services,
                                         const std::string &projectFile, std::string &outError) {
     Project project;
     if (!project.Load(projectFile, outError))
         return false;
+    ResetToolSession(context, services);
     services.viewport.planetPreview.Clear();
     if (services.terrain) {
         services.terrain->Shutdown(context.host.GetRenderer(), context.panels.importJobs);
@@ -176,6 +187,7 @@ bool EditorProjectWorkflow::OpenScene(EditorContext &context, EditorProjectServi
         return false;
     if (!context.document.Load(resolved, outError))
         return false;
+    ResetToolSession(context, services);
     context.document.GetScene() = std::move(resolvedPrefabs);
     ResetEditorHierarchyView(context.panels);
     context.panels.pathInput = context.project.IsLoaded() ? context.project.MakeRelative(resolved) : resolved;

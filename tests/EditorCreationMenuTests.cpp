@@ -1,3 +1,4 @@
+#include "editor/EditorDraftHistory.h"
 #include "editor/EditorCreationMenu.h"
 #include "editor/EditorPanels.h"
 #include "imgui.h"
@@ -27,6 +28,34 @@ int main() {
         unsigned char* pixels;
         int width, height;
         io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+        EditorToolSession session;
+        session.active = EditorToolSession::Route;
+        check(!session.Resolve(2, true, true).undo, "unpublished tool cannot fall back to scene");
+        struct Point { std::string scene = "fixture"; int x = 0; } point;
+        EditorDraftHistory<Point> history;
+        auto previousPoint = point;
+        point.x = 1;
+        history.Observe(previousPoint, point, true, true, false);
+        previousPoint = point;
+        point.x = 2;
+        history.Observe(previousPoint, point, true, false, false);
+        check(history.past.size() == 1, "one transaction per drag");
+        history.Publish(session, point, EditorHistoryTarget::Road);
+        session.pending = session.world;
+        session.requested = true;
+        ++history.revision;
+        history.Publish(session, point, EditorHistoryTarget::Road);
+        check(point.x == 2 && session.requested, "stale revision rejected");
+        session.pending = session.world;
+        history.Publish(session, point, EditorHistoryTarget::Road);
+        check(point.x == 0 && !session.requested && session.world.redo, "matching undo consumed once");
+        previousPoint = point;
+        point.x = 8;
+        history.Observe(previousPoint, point, true, true, true);
+        check(point.x == 0 && !history.Dirty() && history.future.size() == 1, "cancel preserves redo");
+        session.active = EditorToolSession::Select;
+        session.asset = {EditorHistoryTarget::Asset, "UI", "hud", 1, false, false};
+        check(!session.Resolve(2, true, true).undo, "empty asset stack protects scene");
         EditorPanelState state;
         Project project;
         state.project = &project;

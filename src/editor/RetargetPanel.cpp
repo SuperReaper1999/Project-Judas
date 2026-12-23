@@ -1,3 +1,5 @@
+#include "EditorEditSeries.h"
+#include "EditorLocalHistory.h"
 #include "RetargetPanel.h"
 #include "RetargetDraftState.h"
 
@@ -149,6 +151,7 @@ struct RetargetPanelState {
     std::string root, source, targetRecipe, profilePath = "Imports/retarget.judasretarget", message;
     ModelImportSettings sourceSettings;
     RetargetDraftState history;
+    EditorEditSeries edits;
     RetargetDraft comparisonDraft;
     std::string comparisonIdentity;
     std::string savedProfilePath, savedRecipeInputs;
@@ -187,7 +190,7 @@ void SyncProject(EditorPanelState& panels) {
     if (root == state.root) return;
     CancelTasks(state, panels.importJobs);
     state.root = root; state.source.clear(); state.targetRecipe.clear(); state.profilePath = "Imports/retarget.judasretarget";
-    state.inputs.reset(); state.comparison.reset(); state.history.Reset();
+    state.inputs.reset(); state.comparison.reset(); state.edits.Reset(); state.history.Reset();
     state.savedProfilePath.clear(); state.savedRecipeInputs.clear();
     state.time = 0; state.playing = false; state.gpuReset = true; state.image = 0;
     state.autotestPhase = 0;
@@ -195,7 +198,9 @@ void SyncProject(EditorPanelState& panels) {
 }
 
 void RecordDraft(RetargetPanelState& state, const RetargetDraft& before) {
-    if (state.history.Record(before)) state.playing = false;
+    if (RetargetDraftIdentity(before) == RetargetDraftIdentity(state.history.current)) return;
+    if (state.edits.Begin(ImGui::GetActiveID())) state.history.Record(before);
+    state.playing = false;
 }
 
 bool InputsCurrent(const RetargetPanelState& state) {
@@ -524,7 +529,7 @@ bool BeginRetargetAutotest(EditorPanelState& panels, const std::string& profile,
         if (matches.size() != 1) throw std::runtime_error("Retarget profile must identify exactly one target import recipe");
         state.source = loaded.sourceIdentity; state.targetRecipe = matches.front().lexically_relative(state.root).generic_string();
         state.profilePath = path.lexically_relative(state.root).generic_string();
-        state.history.Reset(); state.history.current.profile = loaded; state.sourceSettings = {};
+        state.edits.Reset(); state.history.Reset(); state.history.current.profile = loaded; state.sourceSettings = {};
         const auto recipe = ReadRecipe(matches.front());
         const auto motions = recipe.value("motions", RetargetJson::array());
         auto operation = motions.end();
@@ -575,7 +580,7 @@ void RetireRetargetProject(EditorPanelState& panels) {
     if (!panels.retarget) return;
     auto& state = *panels.retarget;
     CancelTasks(state, panels.importJobs);
-    state.root.clear(); state.inputs.reset(); state.comparison.reset(); state.history.Reset();
+    state.root.clear(); state.inputs.reset(); state.comparison.reset(); state.edits.Reset(); state.history.Reset();
     state.savedProfilePath.clear(); state.savedRecipeInputs.clear();
     state.image = 0; state.playing = false; state.gpuReset = true; state.autotestPhase = 0;
 }
@@ -637,13 +642,15 @@ void DrawRetargetPanel(EditorPanelState& panels, EditorRequests& requests) {
             state.message = "Profile draft saved separately; validate complete correspondence before baking. No cooked model or scene changed";
         } else state.message = error;
     }
+    state.edits.Observe(ImGui::GetActiveID(), ImGui::GetCurrentContext()->ActiveIdIsJustActivated);
     ImGui::BeginDisabled(state.history.undo.empty());
-    if (ImGui::Button("Undo draft")) { state.history.Undo(); state.playing = false; }
+    EditorLocalHistory localHistory(panels, "retarget", state.profilePath, state.edits.revision, !state.history.undo.empty(), !state.history.redo.empty());
+    if (localHistory.Button("Undo draft")) { state.edits.Reset(); state.history.Undo(); state.playing = false; }
     ImGui::EndDisabled(); ImGui::SameLine(); ImGui::BeginDisabled(state.history.redo.empty());
-    if (ImGui::Button("Redo draft")) { state.history.Redo(); state.playing = false; }
+    if (localHistory.Button("Redo draft", true)) { state.edits.Reset(); state.history.Redo(); state.playing = false; }
     ImGui::EndDisabled(); ImGui::SameLine();
     if (ImGui::Button("Cancel draft edits")) {
-        state.history.Cancel(); state.playing = false;
+        state.edits.Reset(); state.history.Cancel(); state.playing = false;
         state.message = "Draft restored to last saved/loaded profile; filesystem writes and published assets are not undone";
     }
     ImGui::TextDisabled("%s", state.history.ProfileDirty() || state.savedProfilePath != state.profilePath ? "Profile draft/path is unsaved" : "Profile matches saved state");

@@ -151,7 +151,7 @@ void EditorShell::DrawCommands(EditorContext &c) {
     }
     for (const auto &cmd : EditorDocumentActions::all) {
         const auto *reason = EditorDocumentActions::Blocker(cmd, c.document, c.panels);
-        actions.push_back({cmd.id, cmd.label, cmd.keys, "Scene", cmd.aliases, reason ? reason : ""});
+        actions.push_back({cmd.id, EditorDocumentActions::Label(cmd, c.document, c.panels), cmd.keys, "Scene", cmd.aliases, reason ? reason : ""});
     }
     const std::string blocked = c.phase != EditorPanelPhase::Edit ? "Stop Play first." :
                                 !c.project.IsLoaded() ? "Open a project first." : "";

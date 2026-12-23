@@ -15,6 +15,9 @@ struct Profile {
 struct Section {
     float scale=1, bank=0;
     bool bridge=false;
+    bool operator==(const Section &other) const {
+        return scale == other.scale && bank == other.bank && bridge == other.bridge;
+    }
 };
 inline std::string ProfileText(const Profile& p){
     std::ostringstream out;

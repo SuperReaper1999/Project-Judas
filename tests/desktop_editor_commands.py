@@ -11,9 +11,10 @@ def check(build, out, api, size, route):
     directory.mkdir(parents=True)
     fixtures = Path(__file__).resolve().parents[1]
     project = directory / 'workshop'
-    shutil.copytree(fixtures / 'projects/browser_player_lab', project)
-    path = project / 'Browser_Player_Lab.judasproj'
-    scene = project / 'Scenes/main.judas'
+    terrain = route in ('landscape-brush', 'water-history')
+    shutil.copytree(fixtures / 'projects' / ('terrain_v2_workshop' if terrain else 'browser_player_lab'), project)
+    path = project / ('terrain_v2_workshop.judasproj' if terrain else 'Browser_Player_Lab.judasproj')
+    scene = project / 'Scenes' / ('highlands.judas' if terrain else 'main.judas')
     before = path.read_bytes(), scene.read_bytes()
     env = {k: v for k, v in os.environ.items() if not k.startswith('JUDAS_')}
     env.update(JUDAS_GRAPHICS=api, SDL_AUDIODRIVER='dummy',
@@ -45,7 +46,23 @@ def check(build, out, api, size, route):
         assert before == (path.read_bytes(), scene.read_bytes()), log
         print(directory.name, 'PASS', flush=True)
         return
-    assert text.count('[commands]') == 5 and 'Undo: PASS' in text and 'FAIL' not in text, log
+    if route == 'water-history':
+        assert 'water redo guards Play: PASS' in text and 'FAIL' not in text, log
+        assert before == (path.read_bytes(), scene.read_bytes()), log
+        print(directory.name, 'PASS', flush=True)
+        return
+    if terrain:
+        assert 'terrain redo independent from scene history: PASS' in text, log
+        assert 'Escape returns Scene picking: PASS' in text and 'FAIL' not in text, log
+        assert before == (path.read_bytes(), scene.read_bytes()), log
+        print(directory.name, 'PASS', flush=True)
+        return
+    if route == 'draft-history':
+        assert 'hidden draft guards save: PASS' in text and 'FAIL' not in text, log
+        assert before == (path.read_bytes(), scene.read_bytes()), log
+        print(directory.name, 'PASS', flush=True)
+        return
+    assert text.count('[commands]') == 5 and 'Undo scene: PASS' in text and 'FAIL' not in text, log
     assert 'requested_kind=third-person-player requested_parent=0' in text, log
     if route == 'palette':
         assert 'Edit menu opens palette and material tools without losing Redo: PASS' in text, log
@@ -59,5 +76,5 @@ if __name__ == '__main__':
     out.mkdir()
     for api in ('opengl', 'vulkan'):
         for size in ('1280x720', '1920x1080'):
-            for route in ('menu', 'palette', 'layouts', 'layouts-large'):
+            for route in ('menu', 'palette', 'draft-history', 'landscape-brush', 'water-history', 'layouts', 'layouts-large'):
                 check(build, out, api, size, route)

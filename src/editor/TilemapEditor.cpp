@@ -118,11 +118,12 @@ void TilemapEditor::Panel(EditorDocument& doc,EditorPanelState& state){
         ImGui::EndCombo();
     }
     ImGui::BeginDisabled(palette.empty()||active);
-    if(ImGui::Button("Create tilemap")){if(Create(doc,*state.assets,palette,state.cameraFocus,status))state.view2D=true;state.status=status;}
+    if(ImGui::Button("Create tilemap")){if(Create(doc,*state.assets,palette,state.cameraFocus,status)){state.view2D=true;state.session.active=EditorToolSession::Tiles;}state.status=status;}
     ImGui::EndDisabled();
     if(!recipe.root){ImGui::TextWrapped("Import an image, right-click it in Assets to create/slice a sprite sheet, then choose it here.");ImGui::End();return;}
     if(!state.view2D&&ImGui::Button("Switch to 2D scene view"))state.view2D=true;
-    ImGui::Checkbox("Paint in Scene view",&painting);
+    if(ImGui::Checkbox("Paint in Scene view",&painting))
+        state.session.active=painting?EditorToolSession::Tiles:EditorToolSession::Select;
     ImGui::TextWrapped("Left drag: draw. Right drag: erase. Release to apply; Esc cancels. Middle mouse pans; wheel zooms. Disable painting to select objects.");
     const char* modes[]={"Brush","Eraser","Rectangle fill","Rectangle erase"};ImGui::Combo("Tool",&tool,modes,4);
     ImGui::Checkbox("Flip X",&flipX);ImGui::SameLine();ImGui::Checkbox("Flip Y",&flipY);
@@ -177,7 +178,7 @@ void TilemapEditor::Autotest(int frameNumber,EditorDocument& doc,EditorPanelStat
         Scene flat;std::string error;FlattenHierarchy(doc.GetScene(),flat,error);
         const auto& root=flat.Find(recipe.root)->transform;
         const auto target=root.position+root.rotation*(root.scale*glm::vec3(recipe.cellSize*(glm::vec2(empty)+.5f),0));
-        camera.Set2D(true);camera.LookAt(target,10);painting=true;tool=0;frame=0;
+        camera.Set2D(true);camera.LookAt(target,10);state.session.active=EditorToolSession::Tiles;painting=true;tool=0;frame=0;
         testCells=recipe.cells.size();SaveSceneToString(doc.GetScene(),testSource);
     }
     if(frameNumber==12){const auto& v=state.workspace.viewport;ImGui::SetWindowFocus(nullptr);

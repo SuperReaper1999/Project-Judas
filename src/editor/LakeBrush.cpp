@@ -307,19 +307,39 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         }
     };
     if(d.scene!=c.document.Path() || !d.terrain)reset();
-    ImGui::SetNextWindowSize({350,0},ImGuiCond_FirstUseEver);
-    bool visible=ImGui::Begin("Water Brush",&open,ImGuiWindowFlags_AlwaysAutoResize);
-    if(visible){
+    const auto *view=ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos({view->WorkPos.x+view->WorkSize.x-8, view->WorkPos.y+116},
+                            ImGuiCond_FirstUseEver,{1,0});
+    ImGui::SetNextWindowSize({380,440},ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints({300,100},{680,std::max(100.f,view->WorkSize.y-130)});
+    bool visible=ImGui::Begin("Water Brush",&open);
+    auto &session=c.panels.session;
+    if(visible && !d.terrain) ImGui::TextWrapped("Create or select a flat landscape before drawing water.");
+    if(visible && d.terrain){
         ImGui::Text("Water body: %s",d.shape==Draft::Lake?"Lake":d.shape==Draft::River?"River":"Coast");
-        if(ImGui::Button("New lake"))reset();
+        if(ImGui::Button(session.active==EditorToolSession::Body?"Finish drawing":"Draw water"))
+            session.active=session.active==EditorToolSession::Body?EditorToolSession::Select:EditorToolSession::Body;
+        if(session.waterDirty){
+            ImGui::SameLine();
+            if(ImGui::Button("Discard draft")){
+                d=Draft{};
+                session.resetWater=true;
+                session.active=EditorToolSession::Select;
+            }
+            ImGui::TextWrapped("Unapplied draft. Apply or discard before saving or playing.");
+        }
+        ImGui::BeginDisabled(session.waterDirty);
+        if(ImGui::Button("New lake")){session.active=EditorToolSession::Body;session.resetWater=true;reset();}
         ImGui::SameLine();
-        if(ImGui::Button("New river")){reset();d.shape=Draft::River;}
+        if(ImGui::Button("New river")){session.active=EditorToolSession::Body;session.resetWater=true;reset();d.shape=Draft::River;}
         ImGui::SameLine();
-        if(ImGui::Button("New coast")){reset();d.shape=Draft::Coastline;}
+        if(ImGui::Button("New coast")){session.active=EditorToolSession::Body;session.resetWater=true;reset();d.shape=Draft::Coastline;}
         if(ImGui::Button("Edit selected")){
             std::string why;
             if(!Load(d,c,why))d.message=why;
+            else {session.resetWater=true;session.active=EditorToolSession::Body;}
         }
+        ImGui::EndDisabled();
         int mode=int(d.mode);
         if(ImGui::Combo("Mode",&mode,"Basic\0Advanced (grid)\0"))d.mode=Draft::Mode(mode);
         if(d.mode==Draft::Mode::Advanced){
@@ -376,6 +396,8 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
             if(terrain && !terrain->Guard(c.panels))d.message="Save or discard pending terrain edits first.";
             else if(!Apply(d,c,why))d.message=why;
             else{
+                session.resetWater=true;
+                session.active=EditorToolSession::Select;
                 d.message="Water and bed updated. Save the scene.";
                 if(auto& f=c.document.GetScene().Find(d.water)->fluidVolume)
                     d.message+=" "+std::to_string(f->countX*f->countY*f->countZ)+" cells.";
@@ -385,8 +407,9 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         if(!d.message.empty())ImGui::TextWrapped("%s",d.message.c_str());
     }
     ImGui::End();
-    if(ImGui::IsKeyPressed(ImGuiKey_Escape))open=false;
+    if(!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape)) open=false;
     if(!visible || !open){d.dragging=false;return false;}
+    if(!d.terrain || session.active!=EditorToolSession::Body || session.resetWater){d.dragging=false;return false;}
     auto point=[&](glm::vec2 p){return glm::vec3(p.x,d.level,p.y);};
     if(!ImGui::IsMouseDown(0))d.dragging=false;
     if(canPick && std::abs(ray.y)>.0001f && (d.level-eye.y)/ray.y>0){

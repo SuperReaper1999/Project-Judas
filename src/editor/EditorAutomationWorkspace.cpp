@@ -302,6 +302,89 @@ void EditorAutomation::RunCommandCheck(const char *route) {
     auto &io = ImGui::GetIO();
     auto &doc = app.m_document;
     auto &ui = app.m_panels;
+    const int frame = autotestFrame;
+    auto chord = [&](int at, ImGuiKey key, bool shift = false) {
+        if (frame != at && frame != at + 1) return;
+        io.AddKeyEvent(ImGuiMod_Ctrl, frame == at);
+        if (shift) io.AddKeyEvent(ImGuiMod_Shift, frame == at);
+        io.AddKeyEvent(key, frame == at);
+    };
+    if (std::string(route) == "water-history") {
+        chord(12, ImGuiKey_P, true);
+        if (frame == 16) io.AddInputCharactersUTF8("shoreline");
+        if (frame == 18 || frame == 19) io.AddKeyEvent(ImGuiKey_Enter, frame == 18);
+        auto *panel = ImGui::FindWindowByName("Water Brush");
+        if (frame == 24)
+            navigationCheck(panel && ui.showLakeBrush && ui.session.active != EditorToolSession::Body,
+                            "opening Water leaves selection alone");
+        if (panel && (frame == 26 || frame == 28 || frame == 30))
+            ViewportPointer({panel->DC.CursorStartPos.x+34, panel->DC.CursorStartPos.y+34},
+                            frame == 26 ? -1 : int(frame == 28), "Water Brush");
+        auto &lake = app.m_sceneViewport.lake;
+        const auto &v = ui.workspace.viewport;
+        auto center = v.position + v.size * .5f;
+        if (frame == 34 || frame == 36 || frame == 38)
+            ViewportPointer(center, frame == 34 ? -1 : int(frame == 36));
+        if (frame == 40) screenshot(std::string(autotest) + ".water.png");
+        if (frame == 41) {
+            navigationCheck(lake.points.size() == 1 && ui.session.waterDirty, "water point stays in draft");
+        }
+        chord(42, ImGuiKey_Z);
+        if (frame == 46) navigationCheck(lake.points.empty() && !doc.IsDirty(), "water undo leaves scene clean");
+        chord(47, ImGuiKey_Y);
+        if (frame == 52 || frame == 53) io.AddKeyEvent(ImGuiKey_F5, frame == 52);
+        if (frame == 58) {
+            navigationCheck(lake.points.size() == 1 && !doc.IsDirty() && ui.mode == EditorMode::Edit &&
+                ui.status.find("discard") != std::string::npos, "water redo guards Play");
+            app.m_quit = true;
+        }
+        return;
+    }
+    if (std::string(route) == "draft-history") {
+        auto palette = [&](int at, const char *text) {
+            chord(at, ImGuiKey_P, true);
+            if (frame == at+4) io.AddInputCharactersUTF8(text);
+            if (frame == at+6 || frame == at+7) io.AddKeyEvent(ImGuiKey_Enter, frame == at+6);
+        };
+        palette(12, "tps");
+        palette(26, "kerb");
+        const auto &road = app.m_sceneViewport.road;
+        auto *panel = ImGui::FindWindowByName("Road spline");
+        if (frame == 38)
+            navigationCheck(panel && ui.showRoadSpline && doc.CanUndo() && road.points.empty() &&
+                            ui.session.active != EditorToolSession::Route, "open panel leaves drawing inactive");
+        if (panel && (frame == 39 || frame == 41 || frame == 43))
+            ViewportPointer({panel->DC.CursorStartPos.x+35, panel->DC.CursorStartPos.y+10},
+                            frame == 39 ? -1 : int(frame == 41), "Road spline");
+        chord(46, ImGuiKey_Z);
+        if (frame == 50)
+            navigationCheck(ui.session.active == EditorToolSession::Route && doc.CanUndo() && !doc.CanRedo(),
+                            "empty road history protects scene");
+        const auto &v = ui.workspace.viewport;
+        const auto point = v.position + v.size * glm::vec2(.54f, .68f);
+        if (frame == 51 || frame == 53 || frame == 55)
+            ViewportPointer(point, frame == 51 ? -1 : int(frame == 53));
+        if (frame == 59) {
+            screenshot(std::string(autotest) + ".road.png");
+            navigationCheck(road.points.size() == 1 && ui.session.roadDirty, "mouse authored one road point");
+        }
+        chord(60, ImGuiKey_Z);
+        if (frame == 64) navigationCheck(road.points.empty() && !ui.session.roadDirty && doc.CanUndo(),
+                                         "undo targets draft only");
+        chord(65, ImGuiKey_Z, true);
+        if (frame == 69) navigationCheck(road.points.size() == 1, "shift redo restores point");
+        chord(70, ImGuiKey_Z);
+        chord(74, ImGuiKey_Y);
+        if (frame == 78) navigationCheck(road.points.size() == 1, "Y redo restores point");
+        if (frame == 79 || frame == 80) io.AddKeyEvent(ImGuiKey_Escape, frame == 79);
+        chord(83, ImGuiKey_S);
+        if (frame == 87) {
+            navigationCheck(!ui.showRoadSpline && ui.session.roadDirty && doc.IsDirty() &&
+                            ui.status.find("discard") != std::string::npos, "hidden draft guards save");
+            app.m_quit = true;
+        }
+        return;
+    }
     if (std::string(route) == "landscape-brush") {
         auto &terrain = app.m_terrain;
         const auto view = ui.workspace.viewport;
@@ -338,9 +421,18 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             navigationCheck(terrain && !terrain->Busy() && !terrain->Guard(ui) && !ui.showTerrain &&
                             doc.SelectedObject() && doc.SelectedObject()->landscape && !doc.IsDirty(),
                             "Scene drag edits the landscape without opening a tool window");
+        }
+        chord(91, ImGuiKey_Z);
+        if (frame == 120)
+            navigationCheck(terrain && terrain->History().redo && !terrain->History().undo &&
+                            !doc.CanUndo(), "one stroke undone without scene history");
+        chord(121, ImGuiKey_Z, true);
+        if (frame == 150) {
+            navigationCheck(terrain && terrain->History().undo && !terrain->History().redo &&
+                            !doc.CanUndo(), "terrain redo independent from scene history");
             io.AddKeyEvent(ImGuiKey_Escape, true);
         }
-        if (autotestFrame == 92) {
+        if (autotestFrame == 152) {
             io.AddKeyEvent(ImGuiKey_Escape, false);
             navigationCheck(terrain && !terrain->Editing(), "Escape returns Scene picking");
             app.m_quit = true;
@@ -483,7 +575,12 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                             "unsaved HUD blocks Play");
             if (!stack.empty()) press(stack.back().Window, "Review draft");
             break;
-        case 88: press(structure, "Undo UI"); break;
+        case 88:
+            navigationCheck(ui.session.asset.label == "UI" && ui.session.asset.undo,
+                            "recovered HUD owns keyboard history");
+            chord(88, ImGuiKey_Z);
+            break;
+        case 89: chord(88, ImGuiKey_Z); break;
         case 92:
             if (!ui.assetBrowser) ui.assetBrowser = std::make_shared<EditorAssetBrowserState>();
             ui.assetBrowser->drafts["missing-material"].saved = "original";
@@ -610,7 +707,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
     const int tick = (autotestFrame - 12) % 12;
     if (autotestFrame < 12) return;
     constexpr const char *labels[] = {"Landscape (terrain)...", "Road spline...", "Water Brush...",
-                                      "Third-person player (JS + motor)", "Undo"};
+                                      "Third-person player (JS + motor)", "Undo scene"};
     constexpr const char *terms[] = {"heightmap", "kerb", "shoreline", "tps", "undo"};
     if (step == 5 && !menu) {
         // Enter the palette through Edit, then open the existing asset tools.

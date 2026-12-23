@@ -161,6 +161,21 @@ void EditorApplication::HandleRequests(EditorRequests &requests) {
         if (!requests.quit)
             return;
     }
+    if (m_modTools && m_modTools->loaded &&
+        (requests.quit || requests.newProject || requests.openProject || requests.play ||
+         requests.runProject || requests.exportProject || requests.exportBrowser) &&
+        (m_modTools->draft.Dirty() || m_modTools->draft.Source() != m_modTools->manifestText.data())) {
+        m_panels.showMods = true;
+        m_panels.status = "Save or cancel the manifest draft in Local mods first.";
+        return;
+    }
+    if (m_animationTimeline && (requests.quit || requests.newProject || requests.openProject ||
+        requests.play || requests.runProject || requests.exportProject || requests.exportBrowser) &&
+        m_animationTimeline->draft.Dirty()) {
+        m_panels.showAnimationTimeline = true;
+        m_panels.status = "Save or discard the marker draft in Animation timeline first.";
+        return;
+    }
     auto services = ProjectServices();
     m_projectWorkflow.HandleRequests(context, services, requests);
 }
@@ -395,6 +410,9 @@ int EditorApplication::Run(int argc, char **argv) {
     const Uint64 frequency = SDL_GetPerformanceFrequency();
     Uint64 previousCounter = SDL_GetPerformanceCounter();
     startupProfile.End();
+    // Palette dispatch follows panel drawing. An asset owner gets exactly one
+    // additional draw to consume its revision-stamped request.
+    bool deferredAsset = false;
     while (!window.ShouldClose() && !m_quit) {
         ProfileFrame outerProfile(m_panels.mode == EditorMode::Play ? "editor Play" : "editor edit");
         RendererProfileScope wholeGPU(renderer, "Whole editor frame");
@@ -434,6 +452,7 @@ int EditorApplication::Run(int argc, char **argv) {
         ImGui::NewFrame();
 
         PollBrowserExportWorkflow(m_panels);
+        m_panels.session.assetSeen = false;
         EditorRequests requests;
         requests.quit = closeRequested;
         {
@@ -498,6 +517,22 @@ int EditorApplication::Run(int argc, char **argv) {
         const bool preparing = m_playSession.Preparing();
         if (!preparing)
             automation.BeforeRequests(requests);
+        auto &history = m_panels.session;
+        if (!history.assetSeen) history.asset = {};
+        const bool defer = history.requested && !deferredAsset && history.assetSeen &&
+                           !preparing && m_panels.mode == EditorMode::Edit &&
+                           history.pending.kind == EditorHistoryTarget::Asset &&
+                           history.pending.Matches(history.asset, history.forward);
+        if (history.requested && !defer && !preparing && m_panels.mode == EditorMode::Edit) {
+            const bool ready = !m_document.EditInProgress();
+            const auto target = history.Resolve(m_document.Generation(), ready && m_document.CanUndo(),
+                                                ready && m_document.CanRedo());
+            if (target.kind == EditorHistoryTarget::Scene && history.Take(target, history.forward)) {
+                if (history.forward) m_document.Redo();
+                else m_document.Undo();
+            } else m_panels.status = "History target changed. Retry in the intended document.";
+        }
+        deferredAsset = history.requested = defer;
         HandleRequests(requests);
         if (m_panels.mode == EditorMode::Edit && !m_playSession.Preparing())
             m_panels.focusLiveInspector = false;

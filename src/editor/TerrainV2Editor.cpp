@@ -1,3 +1,4 @@
+#include "EditorLocalHistory.h"
 #include "InspectorFieldLabel.h"
 #include "TerrainV2Editor.h"
 #include "../../third_party/nlohmann/json.hpp"
@@ -20,6 +21,7 @@ void FocusBrushScene(EditorPanelState &state) {
     // Only one tool may consume the scene pointer. Closing the tool windows
     // retains their drafts. The separate Terrain window stays if it owns input.
     state.showRoadSpline = state.showLakeBrush = false;
+    state.session.active = EditorToolSession::Brush;
     state.showSceneView = true;
     state.focusCommandWindow = "Scene###Judas.Scene";
 }
@@ -75,7 +77,7 @@ bool TerrainV2Editor::Open(EditorPanelState &state) {
     ++revision;
     disk = std::move(bytes);
     loaded = true;
-    editing = true;
+    editing = false;
     dirty = false;
     productsDirty = true;
     auto receipt = fs::path(state.assets->Find(meshId)->path);
@@ -384,8 +386,11 @@ bool TerrainV2Editor::DrawWindow(EditorDocument &doc, EditorPanelState &state, E
     }
     if (!loaded) {
         ImGui::TextWrapped("%s", path.c_str());
-        if (ImGui::Button("Edit landscape"))
-            Open(state);
+        if (ImGui::Button("Edit landscape") && Open(state)) {
+            editing = true;
+            FocusBrushScene(state);
+            SelectTerrainOwner(doc, meshId);
+        }
         if (!error.empty())
             ImGui::TextWrapped("%s", error.c_str());
         ImGui::End();
@@ -603,6 +608,15 @@ void TerrainV2Editor::Shutdown(Renderer &renderer, JobSystem *jobs) {
     ClearPreview();
 }
 
+void TerrainV2Editor::DispatchHistory(EditorPanelState &state) {
+    auto &session = state.session;
+    if (session.active != EditorToolSession::Brush) return;
+    session.world = History();
+    if (session.Take(session.world, false)) Undo(state);
+    else if (session.Take(session.world, true)) Redo(state);
+    session.world = History();
+}
+
 void TerrainV2Editor::Undo(EditorPanelState &state) {
     if (undo.empty() || Busy()) return;
 
@@ -732,9 +746,29 @@ void TerrainV2Editor::BrushControls(EditorPanelState &state) {
         }
     }
     ImGui::TextWrapped("Drag in Scene to brush. Esc cancels a stroke or exits brush mode.");
-    if (ImGui::Button("Undo")) Undo(state);
-    ImGui::SameLine();
-    if (ImGui::Button("Redo")) Redo(state);
+    const auto target = History();
+    if (state.session.active == EditorToolSession::Brush) {
+        auto &session = state.session;
+        auto request = [&](bool next) {
+            ImGui::BeginDisabled(session.text || !(next ? target.redo : target.undo));
+            if (ImGui::Button(next ? "Redo terrain" : "Undo terrain")) {
+                session.pending = target;
+                session.forward = next;
+                session.requested = true;
+                DispatchHistory(state);
+            }
+            ImGui::EndDisabled();
+        };
+        request(false);
+        if (ImGui::GetContentRegionAvail().x > 2 * ImGui::CalcTextSize("Redo terrain").x + 40) ImGui::SameLine();
+        request(true);
+    } else {
+        // The terrain document is still editable after leaving the brush.
+        EditorLocalHistory local(state, "terrain", path, target.revision, target.undo, target.redo);
+        if (local.Button("Undo terrain")) Undo(state);
+        if (ImGui::GetContentRegionAvail().x > 2 * ImGui::CalcTextSize("Redo terrain").x + 40) ImGui::SameLine();
+        if (local.Button("Redo terrain", true)) Redo(state);
+    }
     const char *save = "Save and update playable terrain";
     if (ImGui::CalcTextSize(save).x + 2 * ImGui::GetStyle().FramePadding.x > ImGui::GetContentRegionAvail().x)
         save = "Save and update";

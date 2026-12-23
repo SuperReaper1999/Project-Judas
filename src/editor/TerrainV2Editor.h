@@ -24,10 +24,16 @@ class TerrainV2Editor {
     void BeginCreation() {
         creation.Show();
     }
+    void DispatchHistory(EditorPanelState &);
     void Undo(EditorPanelState &);
     void Redo(EditorPanelState &);
     bool Loaded() const { return loaded; }
     bool Editing() const { return editing; }
+    void Deactivate() { if (!gesture) editing = false; }
+    EditorHistoryTarget History() const {
+        const bool ready = loaded && !Busy() && !gesture && !PaletteDirty();
+        return {EditorHistoryTarget::Terrain, "terrain", path, revision, ready && !undo.empty(), ready && !redo.empty()};
+    }
     bool Publishing() const { return bool(cook) || creation.Busy(); }
     bool Busy() const { return bool(task) || bool(cook) || creation.Busy(); }
     const std::shared_ptr<const MeshData> &Preview() const { return preview; }

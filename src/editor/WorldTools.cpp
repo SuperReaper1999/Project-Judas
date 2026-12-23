@@ -1,3 +1,4 @@
+#include "EditorLocalHistory.h"
 #include "EditorPanels.h"
 #include "EditorWidgets.h"
 #include "ComponentEditors.h"
@@ -31,6 +32,13 @@ std::map<std::string,Tools> retainedDrafts;
 void SetBuffer(std::vector<char>& buffer,const std::string& text){std::fill(buffer.begin(),buffer.end(),0);std::copy_n(text.data(),std::min(text.size(),buffer.size()-1),buffer.data());}
 bool Commit(EditorDocument& doc,const Scene& candidate,std::string& error){std::string text;SaveSceneToString(candidate,text);return doc.ApplySource(text,error);}
 void Cancel(EditorPanelState& state){if(tools.task&&state.importJobs)state.importJobs->Cancel(tools.task->job);tools.task.reset();state.recipePreview.Clear();}
+}
+bool GuardNamedSources(EditorPanelState &state) {
+    if (!tools.sourceDirty && !tools.file.Dirty() &&
+        (tools.file.Path().empty() || tools.file.Source() == tools.fileSource.data())) return true;
+    state.showWorldBuilding = true;
+    state.status = "Apply or discard the scene source, or save or reload the staged file in World building.";
+    return false;
 }
 void DrawWorldBuildingPanel(EditorDocument& doc,EditorPanelState& state){
     if(!state.showWorldBuilding||state.mode!=EditorMode::Edit)return;
@@ -165,7 +173,9 @@ void DrawWorldBuildingPanel(EditorDocument& doc,EditorPanelState& state){
         if(ImGui::Button("Use current project path")&&state.project)tools.filePath=state.project->ProjectFile();
         if(ImGui::Button("Open validated source")){if(tools.file.Dirty()||(!tools.file.Path().empty()&&std::string(tools.fileSource.data())!=tools.file.Source()))tools.error="Save or explicitly discard the current source draft first";else if(tools.file.Load(tools.fileKind,tools.filePath,tools.error))SetBuffer(tools.fileSource,tools.file.Source());}
         if(!tools.file.Path().empty()){ImGui::Text("%s%s",tools.file.Path().c_str(),tools.file.Dirty()?" *":"");ImGui::InputTextMultiline("##file-source",tools.fileSource.data(),tools.fileSource.size(),{-1,240});if(ImGui::Button("Validate / stage file edit"))error(tools.file.Replace(tools.fileSource.data(),tools.error));
-        ImGui::SameLine();if(ImGui::Button("Save staged source")){if(tools.file.Save(tools.error))state.status="Saved source; reopen project/scene explicitly before Play to use changed configuration";else state.status=tools.error;}if(ImGui::Button("Undo file edit")&&tools.file.Undo())SetBuffer(tools.fileSource,tools.file.Source());
+        ImGui::SameLine();if(ImGui::Button("Save staged source")){if(tools.file.Save(tools.error))state.status="Saved source; reopen project/scene explicitly before Play to use changed configuration";else state.status=tools.error;}EditorLocalHistory localHistory(state, "file", tools.file.Path(), tools.file.Generation(), tools.file.CanUndo() && tools.file.Source()==tools.fileSource.data(), tools.file.CanRedo() && tools.file.Source()==tools.fileSource.data());
+    if (localHistory.Button("Undo file edit")&&tools.file.Undo())SetBuffer(tools.fileSource,tools.file.Source());
+        ImGui::SameLine();if(localHistory.Button("Redo file edit",true)&&tools.file.Redo())SetBuffer(tools.fileSource,tools.file.Source());
         ImGui::SameLine();if(ImGui::Button("Discard / reload file")){if(tools.file.Load(tools.file.Kind(),tools.file.Path(),tools.error))SetBuffer(tools.fileSource,tools.file.Source());}}
     }
     if(!tools.error.empty())ImGui::TextWrapped("%s",tools.error.c_str());

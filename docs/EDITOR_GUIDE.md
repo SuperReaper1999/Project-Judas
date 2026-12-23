@@ -153,6 +153,27 @@ player start or CharacterMotor area, otherwise visible geometry or a spatial
 fallback. A metadata owner serialized first no longer determines the camera.
 Initial framing changes no project data, authored transforms or selection.
 
+### Scene tools and contextual history
+
+Choose **Select** for picking without handles. Move, Rotate and Scale restore the gizmo.
+Opening Road spline or Water Brush leaves Scene picking available. Choose
+**Draw road** or **Draw water** to start placing points. A new or explicitly
+loaded route/body also enters drawing. **Finish drawing** returns to selection.
+Escape exits drawing and retains completed draft edits. Reopen the same tool
+to resume, apply or discard. A pending road or water draft blocks scene Save,
+Play and project replacement. Applying changes the authored scene. Save it
+separately. Road grading still requires the explicit grading action.
+
+Check the target beside Undo and Redo. While a brush or drawing tool is active,
+history stays with that tool even when its stack is empty. A point drag is one
+draft edit. A terrain stroke can take time to rebuild before Undo becomes
+available. Save and update terrain independently before playing. When drawing
+ends, the focused document can own history again. For example, focus the UI
+document to undo a UI change, or click Scene to undo a scene change. While
+typing, the field handles its own edits. Save UI source separately. Saving a
+scene never publishes a shared material. Reloading or saving a file is outside
+scene history.
+
 The toolbar keeps Play/Stop, Save, Create and transform actions together. Wider
 windows show Undo/Redo and Move/Rotate/Scale. **Options…** (or **Transform…** at a
 smaller width) holds axes and snapping. Build/export remains a distinct project
@@ -212,7 +233,7 @@ Searching cannot install or enable one.
 | Frame selection | F, hierarchy **Actions → Focus selection**, or right-click **Focus**. |
 | Select | Left-click geometry or a hierarchy row; Ctrl adds, Shift selects a hierarchy range. |
 | Transform | W / E / R: move / rotate / scale; X changes world/local axes; Ctrl temporarily snaps. |
-| Undo / redo | Ctrl+Z / Ctrl+Y. Shared transform/text/field helpers group a gesture into one edit; some specialized controls still commit each change. |
+| Undo / redo | Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z. Shared transform/text/field helpers group a gesture into one edit; some specialized controls still commit each change. |
 | Duplicate / delete | Ctrl+D / Delete, or hierarchy actions. |
 | Save | Ctrl+S or **File → Save scene**. Unsaved scenes use a path prompt. |
 

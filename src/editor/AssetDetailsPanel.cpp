@@ -1,3 +1,4 @@
+#include "EditorLocalHistory.h"
 #include "UIAssetEditor.h"
 #include "Prefab.h"
 #include "ComponentEditors.h"
@@ -284,6 +285,9 @@ void DrawAssetDetails(EditorDocument &doc, EditorPanelState &state, EditorReques
                 auto [entry, fresh] = browser.drafts.try_emplace(record->id);
                 auto &edit = entry->second;
                 if (fresh) edit.Load(*record);
+                // This editor currently supports save/reload only. Never route
+                // Undo from the shared source into the underlying scene.
+                EditorLocalHistory materialHistory(state, "material", record->id, 0, false, false);
                 auto &draft = edit.value;
                 ImGui::PushID(record->id.c_str());
                 if (edit.Dirty())

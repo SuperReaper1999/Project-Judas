@@ -1,0 +1,40 @@
+#pragma once
+#include <cstdint>
+#include <string>
+
+// A request contains values only. Never retain a panel, document or UI callback.
+struct EditorHistoryTarget {
+    enum Kind { Scene, Terrain, Road, Water, Asset } kind = Scene;
+    std::string label, key;
+    uint64_t revision = 0;
+    bool undo = false, redo = false;
+
+    bool Matches(const EditorHistoryTarget &other, bool forward) const {
+        return kind == other.kind && label == other.label && key == other.key &&
+               revision == other.revision && (forward ? redo && other.redo : undo && other.undo);
+    }
+};
+
+struct EditorToolSession {
+    enum Tool { Select, Transform, Brush, Route, Body, Tiles } active = Transform;
+    EditorHistoryTarget world, asset, pending;
+    bool roadDirty = false, waterDirty = false;
+    bool resetRoad = false, resetWater = false;
+    bool assetSeen = false, requested = false, forward = false, text = false;
+
+    EditorHistoryTarget Resolve(uint64_t generation, bool undo, bool redo) const {
+        using H = EditorHistoryTarget;
+        if (active == Brush || active == Route || active == Body) {
+            auto kind = active == Brush ? H::Terrain : active == Route ? H::Road : H::Water;
+            if (world.kind == kind) return world;
+            return {kind, "draft", {}};
+        }
+        if (asset.kind == H::Asset) return asset;
+        return {H::Scene, "scene", {}, generation, undo, redo};
+    }
+    bool Take(const EditorHistoryTarget &target, bool next) {
+        if (!requested || next != forward || !pending.Matches(target, next)) return false;
+        requested = false;
+        return true;
+    }
+};

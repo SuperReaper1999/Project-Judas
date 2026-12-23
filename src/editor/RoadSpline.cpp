@@ -515,15 +515,34 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
     bool& open=c.panels.showRoadSpline;
     if(!open){d.dragging=false;return false;}
     if(d.scene!=c.document.Path()){d=Draft{};d.scene=c.document.Path();}
+    const auto *view=ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos({view->WorkPos.x+view->WorkSize.x-8, view->WorkPos.y+116},
+                            ImGuiCond_FirstUseEver,{1,0});
     ImGui::SetNextWindowSize({340,0},ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSizeConstraints({300,100},{680,std::max(100.f,ImGui::GetIO().DisplaySize.y-90)});
+    ImGui::SetNextWindowSizeConstraints({300,100},{680,std::max(100.f,ImGui::GetIO().DisplaySize.y-156)});
     bool visible=ImGui::Begin("Road spline",&open,ImGuiWindowFlags_AlwaysAutoResize);
+    auto &session=c.panels.session;
     if(visible){
         d.sections.resize(d.points.size());
-        if(ImGui::Button("New road")){d=Draft{};d.scene=c.document.Path();ChooseLandscape(d,c);}
+        if(ImGui::Button(session.active==EditorToolSession::Route?"Finish drawing":"Draw road"))
+            session.active=session.active==EditorToolSession::Route?EditorToolSession::Select:EditorToolSession::Route;
+        if(session.roadDirty){
+            ImGui::SameLine();
+            if(ImGui::Button("Discard draft")){
+                d=Draft{};
+                session.resetRoad=true;
+                session.active=EditorToolSession::Select;
+            }
+            ImGui::TextWrapped("Unapplied draft. Apply or discard before saving or playing.");
+        }
+        ImGui::BeginDisabled(session.roadDirty);
+        if(ImGui::Button("New road")){session.active=EditorToolSession::Route;session.resetRoad=true;d=Draft{};d.scene=c.document.Path();ChooseLandscape(d,c);}
         ImGui::SameLine();
-        if(ImGui::Button("Edit selected road")&&!Load(d,c))
+        if(ImGui::Button("Edit selected road")){
+            if(Load(d,c)){session.resetRoad=true;session.active=EditorToolSession::Route;} else
             d.message="Select an unscaled, unrotated road root.";
+        }
+        ImGui::EndDisabled();
         ImGui::BeginDisabled(d.points.size()>2);
         bool changedLayout=ImGui::Combo("Layout",&d.layout,layouts,7);
         ImGui::EndDisabled();
@@ -586,7 +605,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         if(!d.layout){
             ImGui::Checkbox("Follow landscape",&d.followTerrain);
             if(d.followTerrain){
-                if(ImGui::IsWindowAppearing() || ImGui::IsItemActivated())ChooseLandscape(d,c);
+                if(ImGui::IsItemActivated())ChooseLandscape(d,c);
                 const auto* tile=c.document.GetScene().Find(d.landscape);
                 if(tile)ImGui::TextWrapped("New points and drags snap to %s. Grading is separate.",tile->name.c_str());
                 else ImGui::TextWrapped("Select a tile or click to use the only eligible tile. Without terrain, points use manual Y.");
@@ -660,7 +679,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
             ImGui::SameLine();
             if(ImGui::Button("Snap all") && ready())d.message=Snap(d,c,false,why)?"Route snapped.":why;
             if(ImGui::Button("Apply road and grade terrain") && ready()){
-                Apply(d,c,why,true);
+                if(Apply(d,c,why,true)){session.resetRoad=true;session.active=EditorToolSession::Select;}
                 d.message=why;
             }
         }
@@ -671,16 +690,19 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         }
         if(ImGui::Button(d.object?"Apply changes":d.layout?"Create junction":"Create road")){
             std::string error;
-            d.message=Apply(d,c,error)?"Mesh and collider ready. Save the scene.":error;
+            session.resetRoad=Apply(d,c,error);
+            if(session.resetRoad)session.active=EditorToolSession::Select;
+            d.message=session.resetRoad?"Mesh and collider ready. Save the scene.":error;
         }
         if(!d.message.empty())ImGui::TextWrapped("%s",d.message.c_str());
     }
     ImGui::End();
-    if(!visible || !open || ImGui::IsKeyPressed(ImGuiKey_Escape)){
+    if(!visible || !open || (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape))){
         d.dragging=false;
         if(visible)open=false;
         return false;
     }
+    if(session.active!=EditorToolSession::Route || session.resetRoad){d.dragging=false;return false;}
     if(canPick && ImGui::IsMouseClicked(0)){
         int hit=-1;
         float nearest=1e9f;
