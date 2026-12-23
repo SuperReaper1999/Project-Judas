@@ -47,6 +47,7 @@ def check(build, out, api, size, route):
         print(directory.name, 'PASS', flush=True)
         return
     if route == 'player-settings':
+        assert 'Escape cancels only the field: PASS' in text and 'second Escape returns to all properties: PASS' in text, log
         assert 'player redo and save: PASS' in text and 'FAIL' not in text, log
         assert b'7.5' in scene.read_bytes() and scene.read_bytes() != before[1], log
         print(directory.name, 'PASS', flush=True)
@@ -64,6 +65,11 @@ def check(build, out, api, size, route):
         print(directory.name, 'PASS', flush=True)
         return
     if terrain:
+        if route == 'shift-flatten':
+            for check_name in ('Shift flattens uneven ground', 'next normal stroke raises actual samples',
+                               'direct Flatten without Shift', 'three strokes three transactions',
+                               'Shift right drag looks in place', 'free look releases without sculpting'):
+                assert check_name + ': PASS' in text, log
         assert "stroke retains initial variant: PASS" in text, log
         assert 'terrain redo independent from scene history: PASS' in text, log
         assert 'Escape returns Scene picking: PASS' in text and 'FAIL' not in text, log

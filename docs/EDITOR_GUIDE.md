@@ -32,7 +32,7 @@ The workflow strip offers shortcuts, with **Workflows…** on smaller windows.
 
 - Use **Show selection in Inspector** to bring back a closed Inspector for the
   selected object. Selecting an object alone leaves the arrangement alone.
-- Choose **Save layout…**, enter a name and click **Save new**. Keep up to 32
+- Choose **Save layout…**, enter a name and press Enter or click **Save new**. Keep up to 32
   snapshots within the preference file budget. **Load saved layout** applies one.
   **Update saved layout** replaces the named snapshot you choose with the current
   arrangement. Delete snapshots in **Edit → Editor preferences → Layouts**.
@@ -174,10 +174,17 @@ Initial framing changes no project data, authored transforms or selection.
 
 ### Scene tools and contextual history
 
+The bottom bar shows the active tool, pending road or water drafts and unsaved
+scene changes. Hover for the full message and scene path. In a focused Inspector
+task, Escape cancels field editing first. Press Escape again with the Inspector
+focused to return to all properties. Finish a camera drag or close an open menu
+before using scene shortcuts.
+
 Choose **Select** for picking without handles. Move, Rotate and Scale restore the gizmo.
 In **Sculpt**, start a **Raise** stroke with Shift held to flatten to the
 first contact height. The gold outline indicates Flatten. Releasing Shift
 mid-drag retains that stroke's variant until mouse-up. One stroke is one Undo.
+Shift + right-drag still looks around in place without sculpting.
 Choose **Tool → Flatten** to work without a modifier. Lower, Smooth, Paint,
 Excavate and Add rock remain available in the same list. Publish the source with
 **Save and update** before drawing on it. Opening Road spline or Water Brush

@@ -444,7 +444,8 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     const bool pointerAvailable =
         context.panels.sceneViewHovered;
     const bool keyboardAvailable =
-        !io.WantTextInput;
+        !io.WantTextInput && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+    const bool escape = keyboardAvailable && ImGui::IsKeyPressed(ImGuiKey_Escape);
 
     if (camera.Is2D() != context.panels.view2D) {
         CancelCameraNavigation(context);
@@ -459,7 +460,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     navigation.leftDown = io.MouseDown[ImGuiMouseButton_Left];
     // Camera drags use physical Scene motion even when the game remaps look axes.
     const Uint8 *keys = SDL_GetKeyboardState(nullptr);
-    const bool fast = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
+    const bool fast = io.KeyShift || keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
     UpdateCameraNavigation(context, navigation, mouseDeltaX, mouseDeltaY, deltaSeconds, fast);
     if (EditorCameraCanDolly(navigation, gesture.Active(), true)) {
         camera.Dolly(io.MouseWheel);
@@ -498,7 +499,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
             brushOwns = terrain->Stroke(flat, context.document.Selected(), ro, rd,
                                         canSculpt && ImGui::IsMouseClicked(ImGuiMouseButton_Left),
                                         canSculpt && io.MouseDown[ImGuiMouseButton_Left],
-                                        ImGui::IsKeyPressed(ImGuiKey_Escape),
+                                        escape,
                                         // Rebuilding a chunk is not focus loss. Stroke gates new dabs
                                         // while busy and keeps one undo snapshot until release.
                                         !io.AppFocusLost && (focused || canSculpt), context.panels.status);
@@ -516,10 +517,9 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
             context.document, context.host.Assets(), origin, direction, viewportOwnsMouse,
             ImGui::IsMouseClicked(ImGuiMouseButton_Left), ImGui::IsMouseClicked(ImGuiMouseButton_Right),
             io.MouseDown[ImGuiMouseButton_Left], io.MouseDown[ImGuiMouseButton_Right],
-            ImGui::IsKeyPressed(ImGuiKey_Escape), context.panels.status);
+            escape, context.panels.status);
     }
     glm::vec3 roadOrigin, roadRay;
-    const bool escape = keyboardAvailable && ImGui::IsKeyPressed(ImGuiKey_Escape);
     const bool held = io.MouseDown[0] || io.WantTextInput;
     bool roadActive = false, lakeActive = false;
     if (!context.panels.showInspector) {

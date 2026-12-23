@@ -331,7 +331,7 @@ bool EditorPreferences::SaveLayout(const std::string &name, const EditorPanelSta
             std::find_if(layouts.begin(), layouts.end(), [&](const auto &x) { return x.name == name; });
         if (found != layouts.end()) {
             if (!replace)
-                throw std::runtime_error("Name already exists. Select it and use Update selected, "
+                throw std::runtime_error("Name already exists. Update the saved layout, "
                                          "or choose another name");
             *found = std::move(l);
         } else {
@@ -437,6 +437,10 @@ void EditorPreferences::ApplyPending(EditorPanelState &state) {
     }
     if (m_layoutPending) {
         ApplyLayout(m_pendingLayout, state);
+        if (m_recover)
+            state.status = "Panels brought back. Previous workspace restores the prior arrangement.";
+        else if (m_saveAfterLayout && !m_restore)
+            state.status = "Workspace: " + m_pendingLayout.workspace + " / " + m_pendingLayout.name;
         m_workspace = m_pendingLayout.workspace;
         if (!m_restore && m_workspace == "Audio")
             state.projectSettingsPage = 4;
@@ -550,10 +554,15 @@ void EditorPreferences::Draw(EditorPanelState &state) {
                 }
                 char name[129];
                 std::snprintf(name, sizeof(name), "%s", m_newName.c_str());
-                if (ImGui::InputText("New layout name", name, sizeof(name)))
+                const bool submit = ImGui::InputText("New layout name", name, sizeof(name),
+                                                     ImGuiInputTextFlags_EnterReturnsTrue);
+                if (ImGui::IsItemEdited() || submit)
                     m_newName = name;
-                if (ImGui::Button("Save as new layout"))
-                    SaveLayout(m_newName, state, false, status);
+                if ((ImGui::Button("Save as new layout") || submit) &&
+                    SaveLayout(m_newName, state, false, status)) {
+                    state.status = "Layout saved: " + m_newName;
+                    m_newName.clear();
+                }
                 if (ImGui::Button("Reset panel layout"))
                     ResetLayout();
                 ImGui::EndTabItem();

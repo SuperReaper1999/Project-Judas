@@ -278,10 +278,14 @@ void EditorPreferences::DrawLayoutMenu(EditorPanelState &state) {
     if (ImGui::BeginMenu("Save layout...")) {
         char name[129];
         std::snprintf(name, sizeof(name), "%s", m_newName.c_str());
-        if (ImGui::InputText("Name", name, sizeof(name)))
+        const bool submit = ImGui::InputText("Name", name, sizeof(name), ImGuiInputTextFlags_EnterReturnsTrue);
+        if (ImGui::IsItemEdited() || submit)
             m_newName = name;
-        if (ImGui::Button("Save new") && SaveLayout(m_newName, state, false, status))
+        if ((ImGui::Button("Save new") || submit) && SaveLayout(m_newName, state, false, status)) {
+            state.status = "Layout saved: " + m_newName;
+            m_newName.clear();
             ImGui::CloseCurrentPopup();
+        }
         ImGui::Text("%zu / 32 layouts", layouts.size());
         if (!status.empty())
             ImGui::TextWrapped("%s", status.c_str());
@@ -292,8 +296,10 @@ void EditorPreferences::DrawLayoutMenu(EditorPanelState &state) {
         int index = 0;
         for (const auto &layout : layouts) {
             ImGui::PushID(index++);
-            if (ImGui::MenuItem(layout.name.c_str()))
-                SaveLayout(layout.name, state, true, status);
+            if (ImGui::MenuItem(layout.name.c_str())) {
+                const bool saved = SaveLayout(layout.name, state, true, status);
+                state.status = saved ? "Layout updated: " + layout.name : status;
+            }
             ImGui::PopID();
         }
         ImGui::EndMenu();

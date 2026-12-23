@@ -10,6 +10,7 @@
 
 // Owns terrain source, gestures, worker products and viewport presentation.
 class TerrainV2Editor {
+    friend class EditorAutomation; // Read back actual heights during desktop gesture checks.
   public:
     bool Panel(EditorDocument &, EditorPanelState &, EditorRequests &);
     void Inspector(EditorDocument &, EditorPanelState &, const SceneObject &);

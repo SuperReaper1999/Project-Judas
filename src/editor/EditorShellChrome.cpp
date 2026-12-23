@@ -93,7 +93,8 @@ void DrawEditorWorkspaceChrome(EditorDocument &doc, EditorPanelState &state, Edi
     }
     ImGui::SameLine(0, 22 * scale);
     if (editing && logicalWidth >= 850) {
-        if (EditorDesign::ActionButton("Select", EditorDesign::Tone::Quiet, {0, actionHeight}))
+        if (EditorDesign::ActionButton("Select", state.session.active == EditorToolSession::Select ?
+                                           EditorDesign::Tone::Primary : EditorDesign::Tone::Quiet, {0, actionHeight}))
             state.session.active = EditorToolSession::Select;
         ToolbarHint("Pick objects without gizmos. Drawing stops and drafts are retained.");
         ImGui::SameLine();
@@ -462,11 +463,21 @@ void DrawStatusBar(EditorDocument &doc, EditorPanelState &state) {
     ImGui::Begin("##status", nullptr,
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking);
-    const std::string message = std::string(doc.IsDirty() ? "Unsaved edits  |  " : "") + state.status;
+    using Tool = EditorToolSession;
+    const auto &session = state.session;
+    const char *tools[] = {"Select", "Transform", "Terrain brush", "Road", "Water", "Tiles"};
+    std::string message = state.mode == EditorMode::Edit ? tools[session.active] : "Play";
+    if (state.mode == EditorMode::Edit) {
+        if (session.active >= Tool::Brush) message += " (Esc to stop)";
+        if (session.roadDirty) message += "  |  Road draft";
+        if (session.waterDirty) message += "  |  Pending " + session.waterLabel + " draft";
+    }
+    message += doc.IsDirty() ? "  |  Unsaved scene  |  " : "  |  ";
+    message += state.status;
     ImGui::TextUnformatted(message.c_str());
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s\n%s", doc.Path().empty() ? "Unsaved scene" : doc.Path().c_str(),
-                          state.status.c_str());
+                          message.c_str());
     if (!state.runtimeInfo.empty() &&
         state.workspace.status.size.x - ImGui::CalcTextSize(message.c_str()).x > 480) {
         ImGui::SameLine();

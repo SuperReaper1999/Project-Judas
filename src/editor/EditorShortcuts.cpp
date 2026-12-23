@@ -11,15 +11,17 @@
 void RouteEditorShortcuts(EditorContext &context, const EditorCameraGestureState &gesture) {
     const auto &io = ImGui::GetIO();
     context.panels.session.text = io.WantTextInput;
-    if (io.KeyCtrl && !io.KeyAlt && !io.WantTextInput && !ImGui::IsAnyItemActive() &&
-        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && gesture.Active() == EditorCameraGesture::None) {
+    const bool available = !io.WantTextInput && !ImGui::IsAnyItemActive() &&
+                           !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) &&
+                           gesture.Active() == EditorCameraGesture::None;
+    if (available && io.KeyCtrl && !io.KeyAlt) {
         const bool z = ImGui::IsKeyPressed(ImGuiKey_Z);
         if (z || ImGui::IsKeyPressed(ImGuiKey_Y))
             EditorDocumentActions::Request(z && !io.KeyShift ? EditorDocumentActions::undo : EditorDocumentActions::redo,
                                            context.document, context.panels, context.requests);
     }
     // Keyboard shortcuts (edit mode, no text field focused, not flying).
-    if (context.panels.mode == EditorMode::Edit && !io.WantTextInput &&
+    if (context.panels.mode == EditorMode::Edit && available &&
         (!io.WantCaptureKeyboard || context.panels.sceneViewHovered)) {
         const bool ctrl = io.KeyCtrl;
         if (ctrl && ImGui::IsKeyPressed(ImGuiKey_S))

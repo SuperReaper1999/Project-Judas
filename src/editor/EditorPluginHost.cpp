@@ -114,7 +114,8 @@ bool EditorPluginHost::DrawPanel(JudasPanelUI *extension) {
     if (SimulationPanel() || ProcessPanel())
         ImGui::SetNextWindowSizeConstraints({ImGui::GetFontSize() * 19, ImGui::GetFrameHeight() * 7},
                                            {FLT_MAX, FLT_MAX});
-    if (ImGui::Begin(window.c_str(), &visible)) {
+    if (ImGui::Begin(window.c_str(), &visible, ImGuiWindowFlags_HorizontalScrollbar)) {
+        ImGui::PushTextWrapPos(0);
         try {
             if (NeedsSelection()) {
                 *extension = ui;
@@ -125,6 +126,7 @@ bool EditorPluginHost::DrawPanel(JudasPanelUI *extension) {
         } catch (...) {
             ok = false;
         }
+        ImGui::PopTextWrapPos();
     }
     ImGui::End();
     if (!ok) {

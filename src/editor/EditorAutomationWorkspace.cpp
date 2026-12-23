@@ -354,6 +354,20 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         chord(65, ImGuiKey_S);
         if (frame == 71) {
             navigationCheck(!doc.IsDirty() && values.find("7.5") != std::string::npos, "player redo and save");
+            if (properties) {
+                const int slot = 0;
+                ImGui::ActivateItemByID(ImHashStr("speed", 0, ImHashData(&slot, sizeof(slot), properties->ID)));
+            }
+        }
+        chord(75, ImGuiKey_A);
+        if (frame == 78) io.AddInputCharactersUTF8("12");
+        key(82, ImGuiKey_Escape);
+        if (frame == 86)
+            navigationCheck(ui.inspectorTask == "Scripts" && !doc.IsDirty() &&
+                            values.find("7.5") != std::string::npos, "Escape cancels only the field");
+        key(88, ImGuiKey_Escape);
+        if (frame == 92) {
+            navigationCheck(ui.inspectorTask.empty() && !doc.IsDirty(), "second Escape returns to all properties");
             app.m_quit = true;
         }
         return;
@@ -566,9 +580,58 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         if (frame == 150) {
             navigationCheck(terrain && terrain->History().undo && !terrain->History().redo &&
                             !doc.CanUndo(), "terrain redo independent from scene history");
-            io.AddKeyEvent(ImGuiKey_Escape, true);
         }
-        if (autotestFrame == 152) {
+        if (flatten && terrain) {
+            if (frame == 62 || frame == 160 || frame == 208) {
+                const auto &old = terrain->before.heights;
+                const auto &now = terrain->source.heights;
+                const bool raise = frame == 160;
+                bool valid = terrain->gesture && old.size() == now.size() && old != now &&
+                             terrain->strokeMode == (raise ? 0 : 2);
+                const float target = terrain->brush.height;
+                for (size_t i = 0; valid && i < now.size(); ++i) {
+                    if (old[i] == now[i]) continue;
+                    valid = raise ? now[i] > old[i] :
+                            std::abs(now[i] - target) <= std::abs(old[i] - target) + .00001f;
+                }
+                navigationCheck(valid, raise ? "next normal stroke raises actual samples" :
+                                frame == 62 ? "Shift flattens uneven ground" : "direct Flatten without Shift");
+            }
+            if (frame == 154 || frame == 202) ViewportPointer(center);
+            if (frame == 156 || frame == 204) ViewportPointer(center, 1);
+            if (frame == 162 || frame == 210) ViewportPointer(center, 0);
+            if (frame == 190 && properties)
+                ImGui::ActivateItemByID(ImHashStr("Tool", 0, properties->GetID("Landscape tools")));
+            if (frame == 194) {
+                auto &stack = ImGui::GetCurrentContext()->OpenPopupStack;
+                if (!stack.empty() && stack.back().Window) {
+                    const int index = 2;
+                    const auto seed = ImHashData(&index, sizeof(index), stack.back().Window->ID);
+                    ImGui::ActivateItemByID(ImHashStr("Flatten", 0, seed));
+                }
+            }
+            if (frame == 238) {
+                navigationCheck(terrain->undo.size() == 3 && !terrain->Busy(), "three strokes three transactions");
+                navigationStartPosition = app.m_sceneViewport.camera.Position();
+                dollyAnchor = app.m_sceneViewport.camera.Forward();
+                io.AddKeyEvent(ImGuiMod_Shift, true);
+            }
+            if (frame == 241) navigationButton(true, true);
+            if (frame == 244) navigationMotion(65, 20);
+            if (frame == 247) {
+                auto &camera = app.m_sceneViewport.camera;
+                navigationCheck(window.IsMouseCaptured() && glm::distance(camera.Position(), navigationStartPosition) < .001f &&
+                                glm::distance(camera.Forward(), dollyAnchor) > .001f, "Shift right drag looks in place");
+                navigationButton(false, true);
+                io.AddKeyEvent(ImGuiMod_Shift, false);
+            }
+            if (frame == 251)
+                navigationCheck(!terrain->gesture && terrain->undo.size() == 3 && !doc.IsDirty() &&
+                                !window.IsMouseCaptured(), "free look releases without sculpting");
+        }
+        const int finish = flatten ? 254 : 150;
+        if (frame == finish) io.AddKeyEvent(ImGuiKey_Escape, true);
+        if (frame == finish + 2) {
             io.AddKeyEvent(ImGuiKey_Escape, false);
             navigationCheck(terrain && !terrain->Editing(), "Escape returns Scene picking");
             app.m_quit = true;

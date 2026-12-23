@@ -545,7 +545,12 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         std::none_of(attached.begin(), attached.end(), [&](auto *item) { return state.inspectorTask == item->name; }))
         state.inspectorTask.clear();
     if (!state.inspectorTask.empty()) {
-        if (ImGui::Button("All properties")) state.inspectorTask.clear();
+        const bool back = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) &&
+                          !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
+                          !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) &&
+                          ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        if (ImGui::Button("All properties") || back) state.inspectorTask.clear();
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Esc returns to all properties after editing a field.");
     } else if (!attached.empty() && liveScripts.empty()) {
         ImGui::SetNextItemWidth(-1);
         if (ImGui::BeginCombo("##jumpCard", "Edit this object...")) {
