@@ -261,6 +261,67 @@ int main() {
     Check(loaded.Load(preferences.Serialize(state), loadedState, error) && loaded.layouts.size() == 1 &&
               loaded.appearance.secondaryAccent == preferences.appearance.secondaryAccent,
           "fresh owner restores named layout and editable secondary accent");
+    Check(EditorPreferences::WorkspaceNames().size() == 8 && !preferences.HasPrevious(state),
+          "eight task presets, no fabricated history");
+    state.showInspector = false;
+    preferences.QueueWorkspace("World Building");
+    frame();
+    frame();
+    Check(state.showWorldBuilding && state.showTerrain && state.showInspector, "world tools visible");
+    Check(preferences.QueuePrevious(state), "return to arrangement before switching");
+    frame();
+    frame();
+    Check(!state.showInspector && !state.showTerrain && preferences.WorkspaceName() == "Scene",
+          "previous includes unsaved visibility");
+    Check(preferences.QueueLayout("Docked scene"), "load saved arrangement");
+    frame();
+    frame();
+    Check(state.showInspector && scene->DockId != hierarchy->DockId, "named preset restores splits");
+    const auto normalWidth = scene->Size.x;
+    const auto normalHeight = scene->Size.y;
+    preferences.ToggleMaximize(scene->Name);
+    frame();
+    frame();
+    frame();
+    Check(preferences.Maximized() && scene->DockTabIsVisible && scene->Size.x > normalWidth &&
+              scene->Size.y > normalHeight, "maximize really enlarges the scene panel");
+    Check(!preferences.SaveLayout("Docked scene", state, true, error) &&
+              nlohmann::json::parse(preferences.Serialize(state))["current"]["windows"]
+                  .get<std::string>().find("Split=") != std::string::npos,
+          "temporary maximize cannot replace a named or startup dock tree");
+    preferences.ToggleMaximize({});
+    frame();
+    frame();
+    frame();
+    Check(!preferences.Maximized() && hierarchy->DockId != scene->DockId &&
+              std::abs(normalWidth - scene->Size.x) < 2 && std::abs(normalHeight - scene->Size.y) < 2,
+          "restoring returns original splits");
+    preferences.QueueWorkspace("Playtest");
+    frame();
+    frame();
+    frame();
+    Check(game->DockTabIsVisible && state.showProfiler && state.mode == EditorMode::Edit,
+          "Playtest shows the game without starting it");
+    preferences.QueueWorkspace("Materials");
+    frame();
+    frame();
+    frame();
+    Check(state.showAssetBrowser && state.selectModelImportTools && assets->DockTabIsVisible &&
+              assets->DockId == scene->DockId, "materials puts the existing browser in the center");
+    state.mode = EditorMode::Play;
+    Check(!EditorPreferences::CanUseWorkspace("Materials", state) &&
+              !EditorPreferences::CanUseWorkspace("World Building", state) &&
+              EditorPreferences::CanUseWorkspace("Playtest", state), "author-only tasks stay gated");
+    state.mode = EditorMode::Edit;
+    // Dormant plugin window settings may outlive the trusted plugin. They
+    // are placement data only, never a request to instantiate a panel.
+    preferences.layouts.front().windows +=
+        "\n[Window][###judas.external.plugin.missing]\nPos=50000,50000\nSize=332,241\nCollapsed=0\n\n";
+    Check(preferences.QueueLayout("Docked scene"), "old layout with absent plugin loads");
+    frame();
+    frame();
+    Check(!ImGui::FindWindowByName("###judas.external.plugin.missing") && scene->DockId &&
+              inspector->DockId != scene->DockId, "missing plugin leaves ordinary layout usable");
     Check(preferences.QueueWorkspace("Scripting"), "built-in workspace switch is available");
     frame();
     frame();

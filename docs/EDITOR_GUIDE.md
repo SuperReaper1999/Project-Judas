@@ -22,17 +22,28 @@ Reopen them through **Window** and its Scene, Content, Scripting, Animation,
 World, Project and Debug categories. The toolbar's **View…** popup retains quick
 access to scene settings, assets, preferences and navigation help.
 
-Choose **Scene**, **Scripting**, **Animation**, **Audio** or **UI** in the toolbar's
-workspace selector, or in **Edit → Editor preferences → Layouts**. These arrange
-existing tools within the same project/session. Audio opens the existing project
-audio settings; it does not introduce a new audio sequencer. UI authoring still
-uses a registered UI document selected in the Asset Browser.
+Open the **workspace name** at the right of the top bar. **Scene** returns to
+the authoring arrangement. **Playtest** brings Game and Profiler forward without
+starting Play. **World Building** docks world and terrain tools beside Scene.
+**Materials** puts Asset Browser tools in the centre. **Scripting**, **Animation**,
+**UI** and **Audio** bring forward their existing tools. Audio uses project audio
+settings and UI uses the registered UI document selected in the browser.
+The workflow strip offers shortcuts, with **Workflows…** on smaller windows.
 
-The workflow strip provides direct **Scene**, **Playtest**, **Scripting**,
-**Animation**, **Audio** and **UI** actions above the Play/Stop controls. Playtest
-opens/focuses Game; press **Play** to start it. Smaller windows shorten labels or
-offer a **Workflows…** menu. These actions arrange the existing tools; they do
-not create separate worlds, script sessions or a new audio sequencer.
+- Use **Show selection in Inspector** to bring back a closed Inspector for the
+  selected object. Selecting an object alone leaves the arrangement alone.
+- Choose **Save layout…**, enter a name and click **Save new**. Keep up to 32
+  snapshots within the preference file budget. **Load saved layout** applies one.
+  **Update saved layout** replaces the named snapshot you choose with the current
+  arrangement. Delete snapshots in **Edit → Editor preferences → Layouts**.
+- **Previous workspace** swaps with the last arrangement in this session,
+  including unsaved panel placement. Save scene edits normally before quitting.
+- Hover a docked panel and press **Shift+Space**, or choose **Maximize panel**
+  and its name. **Restore panels** or the same shortcut returns to the prior
+  splits. Temporary maximization is excluded from saved layouts.
+- **Recover panels here** rebuilds the current task layout on the main display
+  and brings floating dockable tools back. **Reset to Scene defaults** returns to
+  the starting arrangement. Both leave named layouts and project content intact.
 
 **Scene** uses the editor camera for authoring; during Play it observes the same
 runtime with authored values read-only. **Game** presents that single played

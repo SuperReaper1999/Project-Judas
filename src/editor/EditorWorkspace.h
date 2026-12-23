@@ -29,4 +29,4 @@ class EditorWorkspace {
     std::string pendingBottomTab;
 };
 
-void DrawEditorWorkspaceSelector(EditorPreferences &, EditorPanelState &);
+void DrawEditorWorkspaceSelector(EditorPreferences &, EditorPanelState &, bool selected);

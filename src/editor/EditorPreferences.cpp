@@ -10,6 +10,7 @@
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace {
 using Json = nlohmann::json;
@@ -184,6 +185,11 @@ void ApplyAppearance(const EditorAppearance &a) {
 } // namespace
 
 EditorLayoutPreset EditorPreferences::Capture(const std::string &name, const EditorPanelState &state) const {
+    if (Maximized()) {
+        auto saved = m_maximized;
+        saved.name = name;
+        return saved;
+    }
     EditorLayoutPreset l;
     l.name = name;
     l.workspace = m_workspace;
@@ -318,6 +324,8 @@ bool EditorPreferences::SaveFile(const std::string &path, const EditorPanelState
 bool EditorPreferences::SaveLayout(const std::string &name, const EditorPanelState &state, bool replace,
                                    std::string &error) {
     try {
+        if (Maximized())
+            throw std::runtime_error("Restore the panel before saving a layout.");
         auto l = ReadLayout(LayoutJson(Capture(name, state)));
         auto found =
             std::find_if(layouts.begin(), layouts.end(), [&](const auto &x) { return x.name == name; });
@@ -355,6 +363,7 @@ bool EditorPreferences::DeleteLayout(const std::string &name) {
 bool EditorPreferences::QueueLayout(const std::string &name) {
     for (const auto &l : layouts)
         if (l.name == name) {
+            m_selected = name;
             m_pendingLayout = l;
             m_layoutPending = true;
             m_saveAfterLayout = true;
@@ -362,6 +371,41 @@ bool EditorPreferences::QueueLayout(const std::string &name) {
         }
     return false;
 }
+bool EditorPreferences::CanUseWorkspace(const std::string &name, const EditorPanelState &state) {
+    return state.mode == EditorMode::Edit ||
+           (name != "Audio" && name != "UI" && name != "Materials" && name != "World Building");
+}
+
+bool EditorPreferences::HasPrevious(const EditorPanelState &state) const {
+    return !m_previous.name.empty() && CanUseWorkspace(m_previous.workspace, state);
+}
+
+bool EditorPreferences::QueuePrevious(const EditorPanelState &state) {
+    if (!HasPrevious(state))
+        return false;
+    m_pendingLayout = m_previous;
+    m_layoutPending = m_saveAfterLayout = true;
+    return true;
+}
+
+void EditorPreferences::ToggleMaximize(const std::string &window) {
+    if (Maximized()) {
+        m_pendingLayout = m_maximized;
+        m_layoutPending = m_restore = true;
+    } else if (!window.empty()) {
+        m_zoomTarget = window;
+    }
+}
+
+std::string EditorPreferences::TakeMaximizeRequest() {
+    return std::exchange(m_zoomTarget, {});
+}
+
+void EditorPreferences::RecoverPanels() {
+    QueueWorkspace(m_workspace);
+    m_recover = true;
+}
+
 void EditorPreferences::ResetLayout() {
     QueueWorkspace("Scene");
 }
@@ -370,16 +414,38 @@ void EditorPreferences::ApplyPending(EditorPanelState &state) {
         ApplyAppearance(appearance);
         m_appearancePending = false;
     }
+    if (m_layoutPending && m_saveAfterLayout && !CanUseWorkspace(m_pendingLayout.workspace, state)) {
+        status = "Stop Play to use this authoring workspace.";
+        m_layoutPending = m_saveAfterLayout = m_recover = false;
+    }
+    if (m_layoutPending || !m_zoomTarget.empty()) {
+        try {
+            if (m_layoutPending) {
+                m_zoomTarget.clear();
+                if (m_saveAfterLayout && !m_restore)
+                    m_previous = Capture("Previous", state);
+                m_maximized = {};
+            } else {
+                m_maximized = Capture("Restore", state);
+            }
+        } catch (const std::exception &e) {
+            status = e.what();
+            m_zoomTarget.clear();
+            m_layoutPending = m_saveAfterLayout = m_recover = m_restore = false;
+            return;
+        }
+    }
     if (m_layoutPending) {
         ApplyLayout(m_pendingLayout, state);
         m_workspace = m_pendingLayout.workspace;
-        if (m_workspace == "Audio")
+        if (!m_restore && m_workspace == "Audio")
             state.projectSettingsPage = 4;
-        if (m_pendingLayout.windows.empty())
-            m_dockRebuildRequested = true;
-        else if (!m_pendingLayout.windows.empty())
+        m_dockRebuildRequested = m_pendingLayout.windows.empty();
+        if (m_workspace == "Materials" && state.showAssetBrowser && !m_restore)
+            state.selectModelImportTools = true;
+        if (!m_dockRebuildRequested)
             ImGui::LoadIniSettingsFromMemory(m_pendingLayout.windows.data(), m_pendingLayout.windows.size());
-        m_layoutPending = false;
+        m_layoutPending = m_restore = false;
         if (m_saveAfterLayout)
             m_saveRequested = true;
         m_saveAfterLayout = false;
@@ -441,7 +507,8 @@ void EditorPreferences::Draw(EditorPanelState &state) {
                                    "off-screen tools without changing your project.");
                 if (ImGui::BeginCombo("Workspace", m_workspace.c_str())) {
                     for (const auto &name : WorkspaceNames())
-                        if (ImGui::Selectable(name.c_str(), name == m_workspace))
+                        if (ImGui::Selectable(name.c_str(), name == m_workspace,
+                                              CanUseWorkspace(name, state) ? 0 : ImGuiSelectableFlags_Disabled))
                             QueueWorkspace(name);
                     ImGui::EndCombo();
                 }
@@ -518,7 +585,7 @@ void EditorPreferences::Draw(EditorPanelState &state) {
 }
 
 std::vector<std::string> EditorPreferences::WorkspaceNames() {
-    return {"Scene", "Scripting", "Animation", "Audio", "UI"};
+    return {"Scene", "Playtest", "World Building", "Scripting", "Materials", "Animation", "UI", "Audio"};
 }
 
 bool EditorPreferences::QueueWorkspace(const std::string &name) {
@@ -529,6 +596,12 @@ bool EditorPreferences::QueueWorkspace(const std::string &name) {
     m_pendingLayout.name = name;
     m_pendingLayout.workspace = name;
     m_pendingLayout.panels = {"hierarchy", "inspector", "scene-view", "game-view", "assets", "console"};
+    if (name == "Playtest")
+        m_pendingLayout.panels.emplace_back("profiler");
+    if (name == "World Building") {
+        m_pendingLayout.panels.emplace_back("world");
+        m_pendingLayout.panels.emplace_back("terrain");
+    }
     if (name == "Scripting") {
         m_pendingLayout.panels.emplace_back("scripts");
         m_pendingLayout.panels.emplace_back("judas-tools");
@@ -548,6 +621,7 @@ bool EditorPreferences::ConsumeDockRebuild(std::string &name) {
     if (!m_dockRebuildRequested)
         return false;
     name = m_workspace;
+    m_recover = false;
     m_dockRebuildRequested = false;
     return true;
 }

@@ -22,6 +22,10 @@ def check(build, out, api, size, route):
                XDG_STATE_HOME=str(directory / 'state'), XDG_CACHE_HOME=str(directory / 'cache'))
     if size == '1920x1080':
         env['JUDAS_EDITOR_AUTOTEST_1080'] = '1'
+    if route.startswith('layouts'):
+        env['JUDAS_EDITOR_AUTOTEST_COMMANDS'] = 'layouts'
+        if route == 'layouts-large':
+            env['JUDAS_EDITOR_AUTOTEST_LARGE'] = '1'
     log = directory / 'editor.log'
     with log.open('w') as handle:
         subprocess.run([build / 'judas_editor', path], env=env, stdout=handle, stderr=subprocess.STDOUT,
@@ -29,6 +33,18 @@ def check(build, out, api, size, route):
     text = log.read_text()
     assert '[drawable] ' + size in text, log
     assert ('renderer=Vulkan' in text) == (api == 'vulkan'), log
+    if route.startswith('layouts'):
+        assert 'layout switch preserved undo: PASS' in text and 'FAIL' not in text, log
+        env['JUDAS_EDITOR_AUTOTEST_COMMANDS'] = 'restart'
+        log = directory / 'restart.log'
+        with log.open('w') as handle:
+            subprocess.run([build / 'judas_editor', path], env=env, stdout=handle, stderr=subprocess.STDOUT,
+                           timeout=90, check=True)
+        text = log.read_text()
+        assert 'without authoring changes: PASS' in text and 'FAIL' not in text, log
+        assert before == (path.read_bytes(), scene.read_bytes()), log
+        print(directory.name, 'PASS', flush=True)
+        return
     assert text.count('[commands]') == 5 and 'Undo: PASS' in text and 'FAIL' not in text, log
     assert 'requested_kind=third-person-player requested_parent=0' in text, log
     if route == 'palette':
@@ -43,5 +59,5 @@ if __name__ == '__main__':
     out.mkdir()
     for api in ('opengl', 'vulkan'):
         for size in ('1280x720', '1920x1080'):
-            for route in ('menu', 'palette'):
+            for route in ('menu', 'palette', 'layouts', 'layouts-large'):
                 check(build, out, api, size, route)

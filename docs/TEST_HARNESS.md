@@ -329,7 +329,17 @@ two-process restore and uninterrupted control.
 | Content | Asset tools and selected asset details | The desktop probe opens tools from Edit → Find command and checks that Redo survives. Asset-specific edits still belong to the browser. |
 | Plugins | One result per enabled panel | The multi-plugin check resolves an enabled panel and rejects missing and disabled entries. Plugin activation remains in Window. |
 
+### Renatus workspace coverage
+
+| Workflow | Evidence | Limits |
+| --- | --- | --- |
+| Task switch with an unsaved edit | `desktop_editor_commands.py` activates the toolbar popup, switches World Building → Materials → Previous → Playtest, hides and recovers Inspector, resets, compares scene, selection and camera, then undoes the rename | Injected ImGui activation, no human click timing |
+| Restart | The same probe reopens the project in a new process with the same isolated profile, named preset, scale and task | Unsaved document changes only survive in-session switches |
+| Docking and recovery | `judas_editor_v2_workspace_tests` compares actual panel sizes, tab visibility, serialized splits, visibility history and an off-screen window. `judas_editor_preferences_tests` covers older profiles and invalid layouts | Synthetic disconnection. Detached native windows require a supported desktop backend |
+| Plugins | `tests/editor-plugin/multiple.py` covers concurrent panels, unload and unavailable dependencies | Layouts do not grant trust or enable missing plugins |
+
 Run the desktop command check on a 1920×1080 desktop with both backends.
+The workspace and restart cases run at both 100% and 150% scale.
 Use a fresh output directory and the path to either the native binary directory
 or a staged SDK. The test copies Browser Player Lab from the checkout as
 external user content. It uses ImGui menu activation and injected keyboard

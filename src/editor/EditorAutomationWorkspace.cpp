@@ -301,6 +301,111 @@ void EditorAutomation::RunCommandCheck(const char *route) {
     auto &io = ImGui::GetIO();
     auto &doc = app.m_document;
     auto &ui = app.m_panels;
+    if (std::string(route) == "layouts" || std::string(route) == "restart") {
+        auto &prefs = app.m_preferences;
+        const float scale = std::getenv("JUDAS_EDITOR_AUTOTEST_LARGE") ? 1.5f : 1.f;
+        if (std::string(route) == "restart") {
+            if (autotestFrame == 15) {
+                auto *scene = ImGui::FindWindowByName("Scene###Judas.Scene");
+                navigationCheck(scene && scene->DockId && scene->Size.x < width * .8f &&
+                                    prefs.WorkspaceName() == "World Building" && ui.showWorldBuilding &&
+                                    prefs.layouts.size() == 1 && prefs.layouts[0].name == "QA" &&
+                                    prefs.appearance.scale == scale && !doc.IsDirty(),
+                                "restart restores task and named layout without authoring changes");
+                app.m_quit = true;
+            }
+            return;
+        }
+        if (autotestFrame == 3) {
+            prefs.appearance.scale = scale;
+            prefs.RefreshAppearance();
+        }
+        if (autotestFrame < 12) return;
+        if (autotestFrame == 12) {
+            if (doc.GetScene().Objects().empty()) {
+                navigationCheck(false, "missing workspace fixture");
+                app.m_quit = true;
+                return;
+            }
+            doc.Select(doc.GetScene().Objects().front().id);
+            std::string error;
+            SaveSceneToString(doc.GetScene(), workspaceOriginal);
+            navigationCheck(doc.RenameSelection("Pending", error) && doc.IsDirty() && doc.CanUndo() &&
+                                prefs.SaveLayout("QA", ui, false, error), "dirty workspace fixture");
+            SaveSceneToString(doc.GetScene(), autotestBaseline);
+            navigationStartPosition = app.m_sceneViewport.camera.Position();
+        }
+        constexpr const char *actions[] = {"World Building", "Materials", "Previous workspace",
+                                           "Playtest", "Recover panels here", "Reset to Scene defaults",
+                                           "World Building"};
+        auto *bar = ImGui::FindWindowByName("##workspaceToolbar");
+        if (autotestFrame < 26) {
+            auto *scene = ImGui::FindWindowByName("Scene###Judas.Scene");
+            if (autotestFrame == 12 && scene)
+                WarpPoint({scene->Pos.x + scene->Size.x / 2, scene->Pos.y + scene->Size.y / 2}, scene->Name);
+            if (autotestFrame == 14 || autotestFrame == 15) {
+                io.AddKeyEvent(ImGuiMod_Shift, autotestFrame == 14);
+                io.AddKeyEvent(ImGuiKey_Space, autotestFrame == 14);
+            }
+            if (autotestFrame == 20) {
+                navigationCheck(prefs.Maximized() && scene && scene->DockTabIsVisible &&
+                                    scene->Size.x > width * .9f, "Shift+Space maximizes hovered Scene");
+                if (bar) ImGui::ActivateItemByID(bar->GetID("Restore panels"));
+            }
+            if (autotestFrame == 25)
+                navigationCheck(!prefs.Maximized() && scene && scene->Size.x < width * .8f,
+                                "toolbar restores split view");
+            return;
+        }
+        const int index = (autotestFrame - 26) / 10;
+        if (index >= IM_ARRAYSIZE(actions)) {
+            if (autotestFrame == 100) {
+                navigationCheck(prefs.Maximized(), "exit with temporary zoom active");
+                app.m_quit = true;
+            }
+            return;
+        }
+        const int offset = (autotestFrame - 26) % 10;
+        if (index == 0 && offset == 3)
+            screenshot(std::string(autotest) + ".layouts.png");
+        auto &stack = ImGui::GetCurrentContext()->OpenPopupStack;
+        if (offset == 0 && bar)
+            ImGui::ActivateItemByID(bar->GetID("###workspacePreset"));
+        if (offset == 3 && !stack.empty() && stack.back().Window)
+            ImGui::ActivateItemByID(stack.back().Window->GetID(actions[index]));
+        if (offset == 9) {
+            auto *game = ImGui::FindWindowByName("Game###Judas.Game");
+            const bool visible = index == 1 ? prefs.WorkspaceName() == "Materials" &&
+                                                   ui.assetBrowser && ui.assetBrowser->page == 2 :
+                                 index == 3 || index == 4 ? prefs.WorkspaceName() == "Playtest" &&
+                                                   game && game->DockTabIsVisible && ui.showProfiler &&
+                                                   ui.showInspector :
+                                 index == 5 ? prefs.WorkspaceName() == "Scene" && !ui.showProfiler :
+                                              prefs.WorkspaceName() == "World Building" && ui.showWorldBuilding;
+            std::string current;
+            SaveSceneToString(doc.GetScene(), current);
+            navigationCheck(visible && stack.empty() && doc.IsDirty() && doc.CanUndo() &&
+                                doc.Selected() == doc.GetScene().Objects().front().id &&
+                                current == autotestBaseline && ui.mode == EditorMode::Edit &&
+                                glm::distance(app.m_sceneViewport.camera.Position(), navigationStartPosition) < .001f,
+                            actions[index]);
+            if (index == 3) ui.showInspector = false;
+            if (index == 4) {
+                auto *inspector = ImGui::FindWindowByName("Inspector");
+                navigationCheck(game && inspector && inspector->DockId && inspector->DockId != game->DockId,
+                                "recovery restores inspector rail");
+            }
+            if (index == 6) {
+                doc.Undo();
+                std::string afterUndo;
+                SaveSceneToString(doc.GetScene(), afterUndo);
+                navigationCheck(afterUndo == workspaceOriginal && afterUndo != autotestBaseline &&
+                                    !doc.CanUndo() && doc.CanRedo(), "layout switch preserved undo");
+                prefs.ToggleMaximize("Scene###Judas.Scene");
+            }
+        }
+        return;
+    }
     const int step = (autotestFrame - 12) / 12;
     const int tick = (autotestFrame - 12) % 12;
     if (autotestFrame < 12) return;

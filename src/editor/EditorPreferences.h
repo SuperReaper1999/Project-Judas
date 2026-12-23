@@ -38,6 +38,15 @@ class EditorPreferences {
     bool DeleteLayout(const std::string &name);
     bool QueueLayout(const std::string &name);
     void ResetLayout();
+    static bool CanUseWorkspace(const std::string &, const EditorPanelState &);
+    bool QueuePrevious(const EditorPanelState &);
+    bool HasPrevious(const EditorPanelState &) const;
+    void ToggleMaximize(const std::string &window);
+    bool Maximized() const { return !m_maximized.windows.empty(); }
+    std::string TakeMaximizeRequest();
+    bool Recovering() const { return m_recover; }
+    void RecoverPanels();
+    void DrawLayoutMenu(EditorPanelState &);
     static std::vector<std::string> WorkspaceNames();
     bool QueueWorkspace(const std::string &name);
     const std::string &WorkspaceName() const {
@@ -55,7 +64,10 @@ class EditorPreferences {
   private:
     std::string m_storagePath, m_iniPath;
     EditorLayoutPreset Capture(const std::string &, const EditorPanelState &) const;
-    EditorLayoutPreset m_pendingLayout;
+    // Session-only snapshots. Neither consumes a named preset slot.
+    EditorLayoutPreset m_pendingLayout, m_previous, m_maximized;
+    std::string m_zoomTarget;
+    bool m_restore = false, m_recover = false;
     bool m_layoutPending = false, m_appearancePending = true, m_saveRequested = false,
          m_saveAfterLayout = false;
     std::string m_selected, m_newName = "My layout", m_workspace = "Scene";

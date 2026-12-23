@@ -79,7 +79,7 @@ class EditorAutomation {
     int navigationFailures = 0;
     std::uint64_t profilerFrozenFrame = 0;
     std::size_t profilerFrozenSteps = 0;
-    std::string autotestBaseline;
+    std::string autotestBaseline, workspaceOriginal;
     bool animationTimelineRecook = false, animationTimelineAutotest;
     const char *importRecipe, *retargetAutotest;
     bool automatedExport = false;

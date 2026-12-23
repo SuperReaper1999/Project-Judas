@@ -1,6 +1,7 @@
 #include "EditorVisuals.h"
 #include "EditorCreationMenu.h"
 #include "EditorDocumentActions.h"
+#include "EditorDocument.h"
 #include "Project.h"
 #include "EditorShell.h"
 #include "AppIcon.h"
@@ -67,14 +68,13 @@ void EditorShell::Draw(EditorContext &c, EditorPreferences &preferences) {
     workspace.BeginFrame(c.panels, preferences);
     ImGui::BeginDisabled(stopped);
     DrawEditorWorkspaceChrome(
-        c.document, c.panels, c.requests, [&] { DrawEditorWorkspaceSelector(preferences, c.panels); },
+        c.document, c.panels, c.requests, [&] { DrawEditorWorkspaceSelector(preferences, c.panels, c.document.Selected() != 0); },
         [&] {
             using Icon = EditorVisuals::Icon;
             const float width = ImGui::GetIO().DisplaySize.x / ImGui::GetIO().FontGlobalScale;
             auto workflow = [&](const char *label, const char *preset, Icon icon) {
-                const bool selected = preferences.WorkspaceName() == preset && !views.Game().focused;
-                const bool authorOnly = std::string(preset) == "Audio" || std::string(preset) == "UI";
-                const bool unavailable = authorOnly && c.phase != EditorPanelPhase::Edit;
+                const bool selected = preferences.WorkspaceName() == preset;
+                const bool unavailable = !EditorPreferences::CanUseWorkspace(preset, c.panels);
                 ImGui::BeginDisabled(unavailable);
                 if (EditorVisuals::ActionButton(label, icon, selected, {0, 32.f * ImGui::GetIO().FontGlobalScale})) {
                     preferences.QueueWorkspace(preset);
@@ -87,13 +87,10 @@ void EditorShell::Draw(EditorContext &c, EditorPreferences &preferences) {
             };
             workflow("Scene", "Scene", Icon::Scene);
             ImGui::SameLine();
-            if (EditorVisuals::ActionButton("Playtest", Icon::Play, views.Game().focused, {0, 32.f * ImGui::GetIO().FontGlobalScale})) {
-                c.panels.showGameView = true;
-                views.RequestGameFocus();
-            }
+            workflow("Playtest", "Playtest", Icon::Play);
             ImGui::SetItemTooltip(
                 "View the actual game. Press Play to start or Stop to return to authoring.");
-            if (width >= 720) {
+            if (width >= 900) {
                 ImGui::SameLine();
                 workflow(width < 1000 ? "Scripts" : "Scripting", "Scripting", Icon::Script);
                 ImGui::SameLine();
@@ -109,7 +106,7 @@ void EditorShell::Draw(EditorContext &c, EditorPreferences &preferences) {
                 if (ImGui::BeginPopup("editorWorkflows")) {
                     for (const auto &name : EditorPreferences::WorkspaceNames()) {
                         const bool unavailable =
-                            c.phase != EditorPanelPhase::Edit && (name == "Audio" || name == "UI");
+                            !EditorPreferences::CanUseWorkspace(name, c.panels);
                         if (ImGui::MenuItem(name.c_str(), nullptr, false, !unavailable))
                             preferences.QueueWorkspace(name);
                         if (unavailable && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
