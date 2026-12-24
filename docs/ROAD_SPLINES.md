@@ -167,20 +167,50 @@ graded directly. Grade approaches separately.
 To connect, draw a matching open spline with its endpoint within 5 m of a
 junction arrow. Choose the same section and end width. Select the endpoint,
 click **Join selected end to junction**, then Apply. The command levels the
-end bank and inserts an alignment point when necessary. Leave enough straight
-run outside the junction. Connections are geometric. If a junction moves,
-rejoin the affected ends. Intersections are placed explicitly. Crossing two
-existing splines does not cut their meshes.
+end bank and inserts a dedicated alignment handle just inside the approach.
+Leave at least 1 m of straight run outside the junction. The Inspector lists
+the junction and port for each joined end. A nearby unjoined road stays
+independent, even if it touches the mouth.
+
+### Move or turn a connected junction
+
+Select the junction, **Edit selected road**, then edit its centre and heading
+handles in the spline tool. Keep them level. **Apply changes** rebuilds the
+junction and each explicitly connected approach. The endpoint and its
+adjacent alignment handle follow the same port, keeping the lead length.
+Other controls stay fixed. Use scene Undo/Redo for the entire change and
+save the scene. Check terrain clearance separately. There is no automatic
+grading. Use the spline handles for this workflow. Generic Transform edits
+bypass the spline operation and can invalidate a connection.
+
+A joined route stores the scene object ID, layout and port ordinal per end
+in its version 5 road source. Earlier recipes still load with their original
+geometry. Rejoin legacy ends explicitly to enable following. A port takes
+one approach. Tied mouths, mismatched profiles, missing sources, protected
+approaches and bends too tight to cook require correction before moving.
+Cook failures can leave unreferenced asset revisions. The scene changes
+only when all required revisions are ready.
+
+To detach, select the linked endpoint, **Disconnect selected end** and
+Apply. This keeps the geometry and alignment point. Delete a junction only
+after disconnecting its approaches. Deleting first leaves the approach meshes
+intact with unresolved links. Undo the deletion or disconnect those ends
+before reapplying or exporting a network. A normal game export consumes
+baked meshes and colliders only. Crossing existing splines does not cut them.
 
 **Export applied network** writes a JSON snapshot under Authoring/RoadNetworks.
 Export again after changing the scene. Each piece records its scene object
 and mesh IDs, ports and directed movement polylines in scene coordinates.
-A join pairs two coincident compatible ports with opposite tangents. Each
+A junction mouth needs an explicit link and coincident compatible ports
+with opposite tangents. Ordinary spline-to-spline joins remain geometric. Each
 pair can be crossed when the movement directions allow it. The graph is
 authoring data for future navigation, not a runtime traffic controller.
 
 For the junction Workshop integration check use JUDAS_TEST_ROAD_NETWORK=1
 with the test command above, without either of the profile or grading flags.
+Add `JUDAS_TEST_ROAD_RECONNECT=1` to exercise moving a T-junction with
+three explicitly connected approaches, an independent nearby spline,
+rejected edits, scene history and deletion recovery.
 The last two cameras inspect the network and switch after the timed drive.
 For an isolated topology check against the built native collision cooker run
 

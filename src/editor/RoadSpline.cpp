@@ -25,12 +25,15 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <functional>
+#include <set>
 
 namespace RoadSpline {
 namespace fs=std::filesystem;
 namespace {
 constexpr const char* kinds[]={"Two-lane road","Single-lane road","Highway (4 lanes)","Pavement","Railway"};
-std::string Recipe(const Draft& d,unsigned version=4) {
+std::string Recipe(const Draft& d,unsigned version=0) {
+    if(!version)version=d.links[0].node || d.links[1].node?5:4;
     std::ostringstream s;
     s.imbue(std::locale::classic());
     s<<std::setprecision(9);
@@ -38,6 +41,7 @@ std::string Recipe(const Draft& d,unsigned version=4) {
     else s<<"JudasRoad "<<version<<' '<<ProfileText(d)<<' '<<d.loop<<' '<<std::quoted(d.modelHash);
     if(version>=3)s<<' '<<d.shoulder<<' '<<d.clearance;
     if(version>=4)s<<' '<<d.layout;
+    if(version>=5)for(auto link:d.links)s<<' '<<link.node<<' '<<link.layout<<' '<<link.port;
     s<<' '<<d.points.size()<<'\n';
     for(size_t i=0;i<d.points.size();++i){
         auto p=d.points[i];
@@ -77,9 +81,12 @@ static bool ReadObject(Draft& d,EditorContext& c,const SceneObject* o) {
     if(!(in>>magic>>version) || magic!="JudasRoad")return false;
     if(version==1){
         if(!(in>>profile>>edit.width) || profile!="two-lane")return false;
-    }else if((version<2 || version>4) || !ReadProfile(in,edit) || !(in>>edit.loop>>std::quoted(edit.modelHash)))return false;
+    }else if((version<2 || version>5) || !ReadProfile(in,edit) || !(in>>edit.loop>>std::quoted(edit.modelHash)))return false;
     if(version>=3 && !(in>>edit.shoulder>>edit.clearance))return false;
     if(version>=4 && (!(in>>edit.layout) || edit.layout<0 || edit.layout>Turnout))return false;
+    if(version==5)for(auto& link:edit.links)
+        if(!(in>>link.node>>link.layout>>link.port) || link.layout<0 || link.layout>Turnout ||
+           link.port>3 || bool(link.node)!=bool(link.layout))return false;
     if(!(in>>count) || count<2 || count>256)return false;
     edit.points.resize(count);
     edit.sections.resize(count);
@@ -120,7 +127,7 @@ bool Describe(const Draft& d,Network& graph,std::string& error){
     if(!d.loop){
         for(size_t i:{size_t(0),d.points.size()-1}){
             auto delta=d.points[i]-d.points[i?i-1:1];
-            graph.ports.push_back({d.points[i],glm::normalize(delta),d.width*d.sections[i].scale,d.kind});
+            graph.ports.push_back({d.points[i],glm::vec3(glm::normalize(glm::dvec3(delta))),d.width*d.sections[i].scale,d.kind});
         }
     }else graph.ports.push_back({d.points.front(),{},d.width,d.kind});
     graph.moves.push_back(path);
@@ -137,7 +144,13 @@ bool Join(Draft& d,EditorContext& c,std::string& message){
         message="Select the first or last point of an open spline.";return false;
     }
     size_t i=size_t(d.selected),j=i?i-1:1;
+    if(d.sections.size()!=d.points.size() || d.links[i?1:0].node){
+        message="Disconnect this end before joining again.";return false;
+    }
+    if(d.sections[i?j:0].bridge){message="Keep the connected span outside a bridge.";return false;}
     float nearest=5;
+    EndLink link;
+    bool ambiguous=false;
     Port match{};
     for(const auto& object:c.document.GetScene().Objects()){
         if(object.id==d.object)continue;
@@ -146,11 +159,16 @@ bool Join(Draft& d,EditorContext& c,std::string& message){
         if(!ReadObject(other,c,&object) || !other.layout || !Describe(other,graph,message))continue;
         for(const auto& port:graph.ports){
             float distance=glm::distance(port.position,d.points[i]);
-            if(distance<nearest && port.kind==d.kind && std::abs(port.width-d.width*d.sections[i].scale)<.001f){
+            if(distance>=5 || port.kind!=d.kind || std::abs(port.width-d.width*d.sections[i].scale)>=.001f)continue;
+            if(std::abs(distance-nearest)<.001f && link.node){ambiguous=true;continue;}
+            if(distance<nearest){
+                ambiguous=false;
+                link={object.id,other.layout,unsigned(&port-graph.ports.data())};
                 match=port;nearest=distance;
             }
         }
     }
+    if(ambiguous){message="Two matching junction mouths are equally close. Move the endpoint closer.";return false;}
     if(nearest>=5){message="No matching junction within 5 m. Check the section and end width.";return false;}
     auto points=d.points;
     points[i]=match.position;
@@ -160,16 +178,20 @@ bool Join(Draft& d,EditorContext& c,std::string& message){
     if(length<1){message="Place the next point outside the junction.";return false;}
     auto keys=d.sections;
     keys[i].bank=0;
-    if(glm::length(delta-match.outward*length)>.0001f){
+    // Give this end a dedicated tangent handle. Never commandeer an author's
+    // existing control, even when the original approach happens to be straight.
+    {
         if(points.size()>=256){message="No room for an alignment handle.";return false;}
         size_t at=i?i:1;
         Section key=keys[i];
+        key.bridge=false;
         keys.insert(keys.begin()+at,key);
-        points.insert(points.begin()+at,match.position+match.outward*(length*.5f));
+        points.insert(points.begin()+at,match.position+match.outward*(length/3.f));
     }
     Bend check;
     if(!Generate(points,d.width,check,message,true,&d,false,keys))return false;
     d.points=std::move(points);d.sections=std::move(keys);
+    d.links[i?1:0]=link;
     d.selected=i?int(d.points.size()-1):0;
     message="Aligned to junction. Apply to save this connection.";
     return true;
@@ -181,6 +203,7 @@ bool ExportGraph(EditorContext& c,std::string& message){
     Json nodes=Json::array(),links=Json::array();
     std::vector<Port> ports;
     std::vector<size_t> owners;
+    std::vector<EndLink> mouths,bindings;
     std::vector<bool> used;
     for(const auto& object:c.document.GetScene().Objects()){
         Draft d;
@@ -198,9 +221,14 @@ bool ExportGraph(EditorContext& c,std::string& message){
         for(auto& port:graph.ports){
             size_t id=ports.size();
             ends.push_back({{"id",id},{"position",xyz(port.position)},{"out",xyz(port.outward)},{"width",port.width}});
+            const unsigned ordinal=unsigned(id-base);
+            mouths.push_back(d.layout?EndLink{d.object,d.layout,ordinal}:EndLink{});
+            bindings.push_back(d.layout?EndLink{}:d.links.at(ordinal));
             used.push_back(false);
             for(size_t k=0;k<id;++k){
                 if(owners[k]==nodes.size() || !Connectable(ports[k],port))continue;
+                if(mouths[k].node && mouths[k]!=bindings[id])continue;
+                if(mouths[id].node && mouths[id]!=bindings[k])continue;
                 if(used[k] || used[id]){message="Ambiguous junction. Remove overlapping ends.";return false;}
                 links.push_back({k,id});
                 used[k]=used[id]=true;
@@ -209,6 +237,9 @@ bool ExportGraph(EditorContext& c,std::string& message){
         }
         nodes.push_back({{"object",std::to_string(object.id)},{"mesh",d.mesh},{"section",kinds[d.kind]},
                          {"layout",layouts[d.layout]},{"ports",ends},{"movements",paths}});
+    }
+    for(size_t k=0;k<used.size();++k)if(bindings[k].node && !used[k]){
+        message="Unresolved road connection. Restore the junction or disconnect the end.";return false;
     }
     if(nodes.empty()){message="Apply a road before exporting.";return false;}
     auto root=fs::path(c.project.RootDir())/"Authoring"/"RoadNetworks";
@@ -342,6 +373,9 @@ static bool SurfaceHit(const TerrainV2::Source& s,glm::vec3 eye,glm::vec3 ray,gl
 bool PlacePoint(Draft& d,EditorContext& c,glm::vec3 origin,glm::vec3 ray,bool moving,TerrainV2Editor* terrain){
     if(moving && (d.selected<0 || size_t(d.selected)>=d.points.size()))return false;
     if(!moving && d.points.size()>=(d.layout?2u:256u))return false;
+    if(!moving && d.links[1].node){
+        d.message="Disconnect the last point before extending this road.";return false;
+    }
     ChooseLandscape(d,c);
     const size_t i=moving?size_t(d.selected):d.points.size();
     const bool bridge=(i<d.sections.size() && d.sections[i].bridge) ||
@@ -471,7 +505,8 @@ bool Lift(Draft& d,EditorContext& c,std::string& message){
     return true;
 }
 
-bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade) {
+using Installs=std::vector<std::function<void()>>;
+static bool Bake(Draft& draft,EditorContext& c,std::string& error,bool grade,Installs& installs,bool checkOnly) {
     GradePlan plan;
     auto& doc=c.document;
     auto* o=doc.GetScene().Find(draft.object);
@@ -503,6 +538,7 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade) {
     }else if(!Generate(local.points,local.width,bend,error,false,&local,local.loop,local.sections,
                  local.model.empty()?nullptr:&repeated))return false;
     if(grade && !PlanGrade(draft,c,bend,origin,plan,error))return false;
+    if(checkOnly)return true;
     const auto recipe=Recipe(local), mesh=Id(recipe), collider=Id("surface:"+recipe);
     const std::string defaults[]={Id("asphalt:"+mesh),Id("paint:"+mesh),Id("trim:"+mesh),Id("prop:"+mesh)};
     std::string slots[]={draft.asphalt,draft.paint,draft.trim,draft.prop};
@@ -566,34 +602,138 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade) {
         if(staging){std::error_code ec;fs::remove_all(stage,ec);}
         error=e.what();return false;
     }
+    std::vector<std::string> materials;
+    for(const auto& part:bend.visual.primitives)materials.push_back(slots[part.material]);
+    installs.emplace_back([&doc,&draft,origin,mesh,collider,materials=std::move(materials),
+                           grade,plan=std::move(plan)]{
+        auto* o=doc.GetScene().Find(draft.object);
+        if(grade){
+            auto* terrain=doc.GetScene().Find(draft.landscape);
+            TerrainRevision::Install(terrain,plan.primary);
+            if(draft.gradeNeighbour)TerrainRevision::Install(doc.GetScene().Find(draft.gradeNeighbour),plan.neighbour);
+        }
+        if(!draft.object) {
+            o=&doc.GetScene().CreateObject(draft.layout?layouts[draft.layout]:kinds[draft.kind]);
+            o->transform.position=origin;
+            o->render.emplace();
+            o->render->color=glm::vec3(1);
+            o->body.emplace();
+            o->body->friction=1;
+            o->body->restitution=0;
+        }
+        o->render->shape=SceneShape::Mesh;
+        o->render->meshAsset=mesh;
+        o->render->materials.resize(materials.size());
+        for(size_t i=0;i<materials.size();++i)
+            o->render->materials[i].asset=materials[i];
+        o->body->shape=SceneShape::TriangleMesh;
+        o->body->collisionAsset=collider;
+        auto id=o->id;
+        draft.followTerrain=false;
+        draft.object=id;draft.mesh=mesh;draft.scene=doc.Path();
+    });
+    return true;
+}
+
+// The authored link is a scene object ID plus layout and port ordinal.
+// Coincidence is never evidence of a persistent edit relationship.
+static bool CheckEnd(const Draft& route,unsigned end,const Draft& node,Port& port,std::string& error){
+    const auto link=route.links[end];
+    Network network;
+    if(route.loop || route.layout || route.points.size()!=route.sections.size() ||
+       route.points.size()<size_t(2+bool(route.links[0].node)+bool(route.links[1].node)) ||
+       node.layout!=link.layout || !Junction(node,network,nullptr,error) || link.port>=network.ports.size()){
+        error="Junction layout or alignment handle changed. Disconnect and rejoin.";return false;
+    }
+    port=network.ports[link.port];
+    size_t i=end?route.points.size()-1:0,j=end?i-1:1;
+    const auto delta=route.points[j]-route.points[i];
+    if(route.kind!=port.kind || std::abs(route.width*route.sections[i].scale-port.width)>=.001f ||
+       route.sections[i].bank!=0 || route.sections[end?j:0].bridge ||
+       glm::distance(route.points[i],port.position)>=.001f || glm::length(delta)<.25f ||
+       glm::dot(glm::normalize(delta),port.outward)<.99999f){
+        error="Connected end must match the junction position, direction, width and level bank. Disconnect first.";
+        return false;
+    }
+    return true;
+}
+
+bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade){
+    auto& doc=c.document;
+    auto& scene=doc.GetScene();
+    Draft next=draft,old;
+    if(next.object && !ReadObject(old,c,scene.Find(next.object))){
+        error="Road source unavailable. Reload the road.";return false;
+    }
+    const bool moving=old.layout!=0;
+    std::vector<Draft> approaches;
+    std::set<std::pair<SceneObjectId,unsigned>> occupied;
+    auto claim=[&](EndLink link){
+        if(occupied.emplace(link.node,link.port).second)return true;
+        error="Two approaches claim the same junction port. Disconnect one end.";return false;
+    };
+    if(moving || next.links[0].node || next.links[1].node){
+        for(const auto& object:scene.Objects()){
+            if(object.id==next.object || !object.render)continue;
+            auto* asset=c.assets.Find(object.render->meshAsset);
+            if(!asset || asset->source!="Road spline")continue;
+            Draft route;
+            if(!ReadObject(route,c,&object)){
+                error="Cannot check road links on "+object.name+". Restore its road source and root transform.";return false;
+            }
+            bool changed=false;
+            for(unsigned end=0;end<2;++end){
+                auto link=route.links[end];
+                if(!link.node)continue;
+                if(!moving || link.node!=next.object){
+                    if((next.links[0].node==link.node || next.links[1].node==link.node) && !claim(link))return false;
+                    continue;
+                }
+                Port from;
+                if(!claim(link) || !CheckEnd(route,end,old,from,error))return false;
+                Network network;
+                if(next.layout!=link.layout || !Junction(next,network,nullptr,error) || link.port>=network.ports.size()){
+                    error="Disconnect approaches before changing the junction layout. Check the two handles.";return false;
+                }
+                const auto& to=network.ports[link.port];
+                if(to.kind!=from.kind || std::abs(to.width-from.width)>=.001f){
+                    error="Disconnect approaches before changing the junction profile.";return false;
+                }
+                if(to.position==from.position && to.outward==from.outward)continue;
+                for(auto& key:route.sections)if(key.bridge){
+                    error="A connected approach contains a protected span. Split it or disconnect first.";return false;
+                }
+                const size_t i=end?route.points.size()-1:0,j=end?i-1:1;
+                const float lead=glm::distance(route.points[i],route.points[j]);
+                route.points[i]=to.position;
+                route.points[j]=to.position+lead*to.outward;
+                if(!CheckEnd(route,end,next,from,error))return false;
+                changed=true;
+            }
+            if(changed)approaches.push_back(std::move(route));
+        }
+    }
+    for(unsigned end=0;end<2;++end)if(auto link=next.links[end];link.node){
+        Draft node;
+        Port port;
+        if(!ReadObject(node,c,scene.Find(link.node))){
+            error="Missing junction. Undo its deletion or disconnect the end.";return false;
+        }
+        if(!claim(link) || !CheckEnd(next,end,node,port,error))return false;
+    }
+    Installs installs;
+    if(!approaches.empty()){
+        if(!Bake(next,c,error,grade,installs,true))return false;
+        for(auto& route:approaches)if(!Bake(route,c,error,false,installs,true))return false;
+    }
+    if(!Bake(next,c,error,grade,installs,false))return false;
+    for(auto& route:approaches)if(!Bake(route,c,error,false,installs,false))return false;
     doc.BeginEdit();
-    if(grade){
-        auto* terrain=doc.GetScene().Find(draft.landscape);
-        TerrainRevision::Install(terrain,plan.primary);
-        if(draft.gradeNeighbour)TerrainRevision::Install(doc.GetScene().Find(draft.gradeNeighbour),plan.neighbour);
-    }
-    if(!draft.object) {
-        o=&doc.GetScene().CreateObject(draft.layout?layouts[draft.layout]:kinds[draft.kind]);
-        o->transform.position=origin;
-        o->render.emplace();
-        o->render->color=glm::vec3(1);
-        o->body.emplace();
-        o->body->friction=1;
-        o->body->restitution=0;
-    }
-    o->render->shape=SceneShape::Mesh;
-    o->render->meshAsset=mesh;
-    o->render->materials.resize(bend.visual.primitives.size());
-    for(size_t i=0;i<bend.visual.primitives.size();++i)
-        o->render->materials[i].asset=slots[bend.visual.primitives[i].material];
-    o->body->shape=SceneShape::TriangleMesh;
-    o->body->collisionAsset=collider;
-    auto id=o->id;
+    for(auto& install:installs)install();
     doc.CommitEdit();
     if(!doc.ValidationError().empty()){error=doc.ValidationError();return false;}
-    doc.Select(id);
-    draft.followTerrain=false;
-    draft.object=id;draft.mesh=mesh;draft.scene=doc.Path();
+    draft=std::move(next);
+    doc.Select(draft.object);
     return true;
 }
 
@@ -665,7 +805,16 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
                 d.walk=0;
             }
             ImGui::Checkbox("Closed loop",&d.loop);
-            if(ImGui::Button("Join selected end to junction"))Join(d,c,d.message);
+            for(unsigned end=0;end<2;++end)if(auto link=d.links[end];link.node){
+                auto* node=c.document.GetScene().Find(link.node);
+                ImGui::TextWrapped("%s: %s / port %u",end?"End":"Start",node?node->name.c_str():"Missing junction",link.port+1);
+            }
+            if(d.selected>=0 && (d.selected==0 || size_t(d.selected+1)==d.points.size()) && d.links[d.selected?1:0].node){
+                if(ImGui::Button("Disconnect selected end")){
+                    d.links[d.selected?1:0]={};
+                    d.message="Geometry kept. Apply to disconnect.";
+                }
+            }else if(ImGui::Button("Join selected end to junction"))Join(d,c,d.message);
         }
         if(ImGui::Button("Export applied network"))ExportGraph(c,d.message);
         ImGui::DragFloat(InspectorFieldLabel("Width (m)"),&d.width,.05f,2,32);
@@ -744,6 +893,11 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
             if(!d.layout && (section.bridge || d.loop || d.selected+1<int(d.points.size())))
                 ImGui::Checkbox("Bridge to next point",&section.bridge);
             ImGui::DragFloat3(InspectorFieldLabel("##point"),&d.points[d.selected].x,.05f);
+            // Keep the identity of both endpoints and their dedicated lead controls.
+            const auto index=size_t(d.selected);
+            const bool first=d.links[0].node && index<2;
+            const bool last=d.links[1].node && index+2>=d.points.size();
+            ImGui::BeginDisabled((first && !index) || last);
             if(!d.layout && ImGui::Button("Insert after") && d.selected+1<int(d.points.size()) && d.points.size()<256){
                 auto mid=(d.points[d.selected]+d.points[d.selected+1])*.5f;
                 d.points.insert(d.points.begin()+d.selected+1,mid);
@@ -752,12 +906,16 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
                 d.sections.insert(d.sections.begin()+d.selected+1,key);
                 ++d.selected;
             }
+            ImGui::EndDisabled();
             ImGui::SameLine();
+            ImGui::BeginDisabled(first || last);
             if(ImGui::Button("Remove point")){
                 d.sections.erase(d.sections.begin()+d.selected);
                 d.points.erase(d.points.begin()+d.selected);
                 d.selected=-1;
             }
+            ImGui::EndDisabled();
+            if(first || last)ImGui::TextWrapped("Joined endpoint and tangent. Disconnect the end to remove these controls.");
         }
         if(!d.layout && ImGui::CollapsingHeader("Snap and grade terrain")){
             auto* current=c.document.GetScene().Find(d.landscape);
@@ -802,6 +960,7 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
 
         }
         if(d.layout){
+            ImGui::TextWrapped("Apply updates explicitly joined approaches. Edit the two handles here, not the object transform.");
             Network preview;
             std::string why;
             if(!Junction(d,preview,nullptr,why))ImGui::TextWrapped("%s",why.c_str());

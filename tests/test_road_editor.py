@@ -49,7 +49,11 @@ def prepare(run):
     if os.environ.get("JUDAS_TEST_ROAD_NETWORK"):
         (run / "create.0.network").touch()
         (run / "create.0.road").write_text("-14 0 21\n-14 0 4.3\n")
-        (run / "play.0.road-reopen").write_text("9")
+        if os.environ.get("JUDAS_TEST_ROAD_RECONNECT"):
+            (run / "create.0.reconnect").touch()
+            (run / "play.0.road-reopen").write_text("11 5")
+        else:
+            (run / "play.0.road-reopen").write_text("9 4")
     scripts = game / "Assets/Scripts"
     layout = scripts / "layout.js"
     cars = json.loads(layout.read_text().split("=", 1)[1].strip().rstrip(";"))
@@ -152,12 +156,20 @@ def main(build, run):
         graphs = project.parent / "Authoring/RoadNetworks"
         graph = json.loads(next(graphs.glob("*.json")).read_text())
         ports = {port["id"]: port for n in graph["nodes"] for port in n["ports"]}
+        moved = (run / "create.0.reconnect").exists()
+        if moved:
+            assert "[road] reconnect PASS" in author
         for a,b in graph["joins"]:
+            if moved:
+                assert all(abs(x-y)<1e-4 for x,y in zip(ports[a]["position"],ports[b]["position"]))
+                assert all(abs(x+y)<1e-4 for x,y in zip(ports[a]["out"],ports[b]["out"]))
+                assert ports[a]["width"] == ports[b]["width"]
+                continue
             assert ports[a]["position"] == ports[b]["position"]
             assert ports[a]["width"] == ports[b]["width"]
             assert all(x == -y for x,y in zip(ports[a]["out"],ports[b]["out"]))
-        assert len(graph["nodes"]) == 9 and len(graph["joins"]) == 4, graph["joins"]
-        assert sorted(len(n["movements"]) for n in graph["nodes"]) == [2,2,2,2,2,4,6,12,12]
+        assert len(graph["nodes"]) == (11 if moved else 9) and len(graph["joins"]) == (5 if moved else 4), graph["joins"]
+        assert sorted(len(n["movements"]) for n in graph["nodes"]) == ([2,2] if moved else []) + [2,2,2,2,2,4,6,12,12]
     play = editor("play")
     assert "[road] reopened" in play
     assert "finished 0" in play and "failed=0" in play and "diagnostics=0" in play

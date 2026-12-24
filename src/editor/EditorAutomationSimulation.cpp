@@ -489,16 +489,23 @@ void EditorAutomation::RunPlayCycle() {
     if (!playFrame && fs::exists(prefix + ".road-reopen")) {
         EditorRequests requests;
         auto ctx = app.Context(requests);
-        unsigned count = 0, expected = 0;
-        std::ifstream(prefix + ".road-reopen") >> expected;
+        unsigned count = 0, expected = 0, links = 0, expectedLinks = 0;
+        std::ifstream(prefix + ".road-reopen") >> expected >> expectedLinks;
         for (const auto& object : ctx.document.GetScene().Objects()) {
             if (!object.render || !object.body || object.body->shape != SceneShape::TriangleMesh)
                 continue;
             ctx.document.Select(object.id);
             RoadSpline::Draft restored;
-            if (RoadSpline::Load(restored, ctx)) ++count;
+            if (RoadSpline::Load(restored, ctx)) {
+                ++count;
+                for(auto link:restored.links)if(link.node && ctx.document.GetScene().Find(link.node))++links;
+            }
         }
         std::fprintf(stderr, "[road] reopened %u of %u\n", count, expected);
+        if(expectedLinks){
+            std::fprintf(stderr,"[road] reopened links %u of %u\n",links,expectedLinks);
+            if(links!=expectedLinks)count=0;
+        }
         navigationCheck(expected && count == expected, "Reopen road recipes");
         if (!expected || count != expected) {
             app.m_quit = true;
@@ -652,6 +659,7 @@ void EditorAutomation::RunPlayCycle() {
         }
         if (ok && fs::exists(prefix + ".network")) {
             using namespace RoadSpline;
+            Draft tee;
             auto piece = [&](int layout,float x,float z,float reach) {
                 Draft node;
                 node.layout=layout;
@@ -660,13 +668,15 @@ void EditorAutomation::RunPlayCycle() {
                 node.width=layout==Turnout?3.f:layout>=Merge?3.5f:7.f;
                 node.spacing=.6f;
                 Draft restored;
-                return Apply(node,ctx,error) && Load(restored,ctx) && restored.layout==layout;
+                if(!Apply(node,ctx,error) || !Load(restored,ctx) || restored.layout!=layout)return false;
+                if(layout==Tee)tee=restored;
+                return true;
             };
             ok = piece(Cross,-14,-4,8) && piece(Tee,-14,-24,8) && piece(Circle,18,-10,18)
                  && piece(Merge,-40,0,15) && piece(Split,-40,-36,15) && piece(Turnout,12,-48,18);
             auto attach = [&](Draft& approach,int end) {
                 approach.sections.resize(approach.points.size());
-                approach.selected=end;
+                approach.selected=end?int(approach.points.size()-1):0;
                 return Join(approach,ctx,error);
             };
             Draft middle,exit;
@@ -674,7 +684,65 @@ void EditorAutomation::RunPlayCycle() {
             exit.points={{-14,0,-32.1f},{-14,0,-75}};
             ok = ok && attach(road,1) && Apply(road,ctx,error) &&
                  attach(middle,0) && attach(middle,1) && Apply(middle,ctx,error) &&
-                 attach(exit,0) && Apply(exit,ctx,error) && ExportGraph(ctx,error);
+                 attach(exit,0) && Apply(exit,ctx,error);
+            if(ok && fs::exists(prefix+".reconnect")){
+                auto& doc=ctx.document;
+                Draft side,nearby;
+                side.points={{-5.9f,0,-24},{3,0,-24},{10,0,-24}};
+                side.sections.resize(3);
+                side.sections.back().bank=3;
+                nearby.points={{-6,0,-20},{5,0,-20}};
+                ok=attach(side,0) && Apply(side,ctx,error) && Apply(nearby,ctx,error);
+                auto read=[&](const Draft& src,Draft& dst){
+                    doc.Select(src.object);
+                    return Load(dst,ctx);
+                };
+                auto matches=[&](const Draft& saved){
+                    Draft loaded;
+                    return read(saved,loaded) && loaded.mesh==saved.mesh && loaded.links==saved.links;
+                };
+                auto previous=tee,wrong=tee;
+                wrong.width+=.5f;
+                std::string why;
+                auto duplicate=side;
+                duplicate.object=0;
+                ok=ok && !Apply(wrong,ctx,why) && !Apply(duplicate,ctx,why) && matches(previous) && matches(side);
+                // Translate along the route and rotate the heading around the new centre.
+                tee.points[0].z-=.5f;
+                tee.points[1].z-=.5f;
+                tee.points[1].x+=.16f;
+                auto protectedSide=side;
+                protectedSide.sections[2].bridge=true;
+                ok=ok && Apply(protectedSide,ctx,error) && !Apply(tee,ctx,why)
+                   && why.find("protected span")!=std::string::npos && matches(previous)
+                   && matches(middle) && matches(exit) && matches(protectedSide);
+                if(ok)doc.Undo();
+                ok=ok && matches(side) && Apply(tee,ctx,error);
+                Draft m,e,s;
+                ok=ok && read(middle,m) && read(exit,e) && read(side,s) &&
+                    m.mesh!=middle.mesh && e.mesh!=exit.mesh && s.mesh!=side.mesh &&
+                    m.links==middle.links && e.links==exit.links && s.links==side.links &&
+                    s.points.back()==side.points.back() && s.sections==side.sections &&
+                    matches(nearby) && matches(road);
+                if(ok){
+                    doc.Undo();
+                    ok=matches(previous) && matches(middle) && matches(exit) && matches(side);
+                    doc.Redo();
+                    ok=ok && matches(tee) && matches(m) && matches(e) && matches(s) && matches(nearby);
+                    doc.Select(tee.object);
+                    ok=ok && doc.DeleteSelection(why) && matches(s) && !Apply(s,ctx,why) && !ExportGraph(ctx,why);
+                    if(ok){
+                        doc.Undo();
+                        auto detached=s;
+                        detached.links[0]={};
+                        ok=matches(tee) && Apply(detached,ctx,error) && matches(detached);
+                        doc.Undo();
+                        ok=ok && matches(s);
+                    }
+                }
+                std::fprintf(stderr,"[road] reconnect %s %s %s\n",ok?"PASS":"FAIL",error.c_str(),ok?"":why.c_str());
+            }
+            ok=ok && ExportGraph(ctx,error);
             std::fprintf(stderr,"[road] Network %s\n",error.c_str());
         }
         if (ok) ok = SaveSceneToFile(ctx.document.GetScene(), prefix + ".saved.judas", error);

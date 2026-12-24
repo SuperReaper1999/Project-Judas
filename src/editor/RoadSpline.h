@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 #include <string>
 #include <memory>
+#include <array>
 namespace TerrainV2 { struct Source; }
 #include <vector>
 
@@ -10,7 +11,15 @@ class DebugLineList;
 class TerrainV2Editor;
 struct EditorContext;
 namespace RoadSpline {
+struct EndLink {
+    unsigned long long node=0;
+    int layout=0;
+    unsigned port=0;
+    bool operator==(const EndLink& b) const {return node==b.node && layout==b.layout && port==b.port;}
+    bool operator!=(const EndLink& b) const {return !(*this==b);}
+};
 struct Draft : Profile {
+    std::array<EndLink,2> links{};
     bool loop=false;
     int layout=0;
     unsigned long long landscape=0, gradeNeighbour=0;
