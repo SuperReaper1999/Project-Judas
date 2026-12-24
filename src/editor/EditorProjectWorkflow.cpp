@@ -133,6 +133,9 @@ bool EditorProjectWorkflow::OpenProject(EditorContext &context, EditorProjectSer
     RefreshProjectLists(context);
     context.panels.showProjectSettings = false;
     context.panels.showBuildExport = false;
+    context.panels.patchMode = false;
+    context.panels.patchBase.clear();
+    context.panels.patchOutput.clear();
     context.panels.runProjectInfo.clear();
     context.panels.browserSelection.clear();
     return true;

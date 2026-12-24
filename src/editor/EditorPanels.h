@@ -55,6 +55,10 @@ struct EditorRequests {
     bool saveProject = false;
     bool browseImport = false, browseExport = false;
     bool exportProject = false;
+    bool browsePatchBase = false, browsePatchParent = false;
+    // Snapshot the chosen paths through the ordinary unsaved-document prompt.
+    bool preparePatch = false;
+    std::string patchBase, patchOutput;
     bool exportBrowser = false, browseBrowserExport = false;
     bool runProject = false;
     bool rescanAssets = false;
@@ -268,6 +272,8 @@ struct EditorPanelState {
     bool showAssetBrowser = true;
     ProfilerData profiler;
     std::string exportDestination;
+    bool patchMode = false;
+    std::string patchBase, patchOutput;
     std::string runProjectInfo; // last Run Project outcome
     // Asset Browser text fields.
     std::string importSourceInput;

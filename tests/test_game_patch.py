@@ -1,5 +1,9 @@
 """Linux package-delta controls. See desktop_game_patch.py for real exports."""
+import contextlib
 import hashlib
+import io
+import subprocess
+from unittest import mock
 import json
 import os
 from pathlib import Path
@@ -157,6 +161,51 @@ class GamePatch(unittest.TestCase):
         link.symlink_to(self.b, target_is_directory=True)
         self.out = link/'nested'
         self.refused()
+
+    def prepare(self, output=None):
+        project = self.a.parent/'source'
+        project.mkdir(exist_ok=True)
+        descriptor = project/'sample.judasproj'
+        descriptor.touch()
+        return patch.prepare(descriptor, self.a, output or self.out, Path('/sdk/judas_export'))
+
+    def test_editor_prepare(self):
+        def export(command, **kwargs):
+            self.assertEqual(command[0], Path('/sdk/judas_export'))
+            shutil.copytree(self.b, command[2])
+            return subprocess.CompletedProcess(command, 0, b'warning [restore]\nExported temporary game')
+
+        with mock.patch.object(patch.subprocess, 'run', side_effect=export), \
+                contextlib.redirect_stdout(io.StringIO()) as log:
+            self.prepare()
+        self.assertIn(self.pin, log.getvalue())
+        self.assertIn('warning [restore]', log.getvalue())
+        self.assertIn('Removed (1): LICENSE', log.getvalue())
+        self.assertEqual(patch.inventory(self.out), patch.inventory(self.delta))
+        self.assertFalse(list(self.out.parent.glob('.judas-patch-export-*')))
+
+    def test_editor_refuses_unsafe_locations_before_export(self):
+        with mock.patch.object(patch.subprocess, 'run') as export:
+            for out in (self.a, self.a/'patch', self.a.parent/'source/patch', self.b):
+                with self.assertRaises(ValueError):
+                    self.prepare(out)
+            (self.a/'judas').write_bytes(b'corrupted')
+            with self.assertRaises(ValueError):
+                self.prepare()
+            export.assert_not_called()
+
+    def test_editor_failure_cleanup(self):
+        def fail(command, **kwargs):
+            command[2].mkdir()
+            (command[2]/'partial').touch()
+            return subprocess.CompletedProcess(command, 2, b'fixture refusal')
+
+        with mock.patch.object(patch.subprocess, 'run', side_effect=fail):
+            with self.assertRaisesRegex(ValueError, 'fixture refusal'):
+                self.prepare()
+        self.assertFalse(self.out.exists())
+        self.assertFalse(list(self.out.parent.glob('.judas-patch-export-*')))
+        self.assertTrue((self.a/'judas').is_file())
 
 
 if __name__ == "__main__":

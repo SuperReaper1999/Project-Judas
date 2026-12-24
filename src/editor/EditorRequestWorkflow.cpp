@@ -215,6 +215,13 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
         fileBrowser.Open(EditorFileBrowser::Target::Import, EditorFileBrowser::Mode::OpenFile,
                          context.panels.importSourceInput);
     }
+    if (r.browsePatchBase || r.browsePatchParent) {
+        fileBrowserParent.clear();
+        fileBrowser.Open(r.browsePatchBase ? EditorFileBrowser::Target::PatchBase
+                                          : EditorFileBrowser::Target::PatchParent,
+                         EditorFileBrowser::Mode::Directory,
+                         r.browsePatchBase ? context.panels.patchBase : context.panels.patchOutput);
+    }
     if (r.browseExport) {
         fileBrowserParent.clear();
         fileBrowser.Open(EditorFileBrowser::Target::Export, EditorFileBrowser::Mode::Directory,
@@ -235,7 +242,30 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
         fileBrowser.Open(EditorFileBrowser::Target::BrowserExport, EditorFileBrowser::Mode::Directory,
                          context.panels.browserExport->destination);
     }
-    if (r.exportProject) {
+    if (r.exportProject && r.preparePatch) {
+        // Never discover executable Python in a project or the working directory.
+        const auto bin = fs::path(EngineExecutableDir());
+        auto helper = bin / "tools/game_patch.py";
+        std::error_code ec;
+        if (!fs::is_regular_file(helper, ec) && !fs::exists(bin / "SDK_MANIFEST.json", ec)) {
+            if (const char *root = std::getenv("JUDAS_ENGINE_ROOT"); root && fs::path(root).is_absolute())
+                helper = fs::path(root) / "tools/game_patch.py";
+        }
+        std::string report;
+        if (!fs::is_regular_file(helper, ec))
+            error = "Missing SDK tool tools/game_patch.py.";
+        else if (!fs::is_regular_file("/usr/bin/python3", ec))
+            error = "Install Python 3.11+ at /usr/bin/python3.";
+        const bool ok = error.empty() &&
+            CaptureToolOutput("/usr/bin/python3", {"-I", "-B", helper.string(), "prepare",
+                "--", context.project.ProjectFile(), r.patchBase, r.patchOutput,
+                (bin / "judas_export").string()}, report, error, std::chrono::minutes(30), 65536, true);
+        lastDesktopExport = ok;
+        context.panels.runProjectInfo = ok ? report :
+            "Patch failed. Uncheck Prepare game patch for a full export.\n" +
+            (report.empty() ? error : report);
+        context.panels.status = ok ? "Game patch ready. See Build & Export." : "Patch failed. See Build & Export.";
+    } else if (r.exportProject) {
         ProjectExportOptions options;
         options.destination = context.panels.exportDestination;
         if (JudasCompiled::ModuleHost::load) {
@@ -639,6 +669,14 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
             case EditorFileBrowser::Target::Import:
                 context.panels.importSourceInput = selected->path;
                 context.panels.reviewAssetImport = true;
+                break;
+            case EditorFileBrowser::Target::PatchBase:
+                context.panels.patchBase = selected->path;
+                context.panels.runProjectInfo.clear();
+                break;
+            case EditorFileBrowser::Target::PatchParent:
+                context.panels.patchOutput = (fs::path(selected->path) / "game-patch").string();
+                context.panels.runProjectInfo.clear();
                 break;
             case EditorFileBrowser::Target::Export:
                 context.panels.exportDestination = selected->path;

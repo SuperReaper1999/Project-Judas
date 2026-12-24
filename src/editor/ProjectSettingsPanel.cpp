@@ -322,9 +322,10 @@ void DrawProjectSettingsPanel(EditorDocument& doc,EditorPanelState& state,Editor
 
 void DrawEditorBuildExportPanel(EditorPanelState& state, EditorRequests& requests) {
     if (!state.showBuildExport || !state.project || !state.project->IsLoaded()) return;
-    ImGui::SetNextWindowSize({520, 0}, ImGuiCond_Appearing);
-    const auto display = ImGui::GetIO().DisplaySize;
-    ImGui::SetNextWindowPos({display.x * .5f, display.y * .5f}, ImGuiCond_FirstUseEver, {.5f, .5f});
+    const auto *display = ImGui::GetMainViewport();
+    ImGui::SetNextWindowSize({std::min(640.f, display->WorkSize.x - 24.f),
+                              std::min(670.f, display->WorkSize.y - 36.f)}, ImGuiCond_Appearing);
+    ImGui::SetNextWindowPos(display->GetWorkCenter(), ImGuiCond_FirstUseEver, {.5f, .5f});
     if (!ImGui::Begin("Build & Export", &state.showBuildExport)) {
         ImGui::End();
         return;
@@ -343,20 +344,54 @@ void DrawEditorBuildExportPanel(EditorPanelState& state, EditorRequests& request
         ImGui::SetWindowFocus("Project Settings");
     }
     ImGui::SeparatorText("Desktop package");
-    ImGui::TextWrapped("Choose a package folder outside the project. The result includes the "
-                       "game, its selected content and the desktop runtime.");
-    char destination[4096];
-    CopyToBuffer(state.exportDestination, destination, sizeof(destination));
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::InputTextWithHint("##packageDirectory", "Package directory", destination, sizeof(destination)))
-        state.exportDestination = destination;
-    ImGui::TextDisabled("Export compiles all saved JudasJS to C++.");
-    if (ImGui::Button("Browse package folder...") && editing) requests.browseExport = true;
-    ImGui::SameLine();
-    ImGui::BeginDisabled(state.exportDestination.empty());
-    if (ImGui::Button("Export desktop game") && editing && !state.exportDestination.empty())
-        requests.exportProject = true;
-    ImGui::EndDisabled();
+#if defined(__linux__)
+    if (ImGui::Checkbox("Prepare game patch", &state.patchMode))
+        state.runProjectInfo.clear();
+    if (state.patchMode) {
+        ImGui::TextWrapped("Linux game only. Uncheck for a full export. Requires Python 3.11+.");
+        auto field = [&](const char *label, const char *id, std::string &value) {
+            char text[4096];
+            CopyToBuffer(value, text, sizeof(text));
+            ImGui::TextUnformatted(label);
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::InputText(id, text, sizeof(text))) {
+                value = text;
+                state.runProjectInfo.clear();
+            }
+        };
+        field("Base: previous full game folder", "##patchBase", state.patchBase);
+        if (ImGui::Button("Browse previous game...")) requests.browsePatchBase = true;
+        ImGui::TextWrapped("Target: %s (saved project and startup scene).",
+                           state.project->ProjectFile().c_str());
+        field("Output: new patch folder outside the game and project", "##patchOutput", state.patchOutput);
+        if (ImGui::Button("Choose output parent...")) requests.browsePatchParent = true;
+        ImGui::TextWrapped("Changes and size are calculated after a temporary full export. "
+                           "Allow space for two full copies. Saves are separate.");
+        ImGui::BeginDisabled(state.patchBase.empty() || state.patchOutput.empty());
+        if (ImGui::Button("Create game patch") && editing) {
+            requests.exportProject = requests.preparePatch = true;
+            requests.patchBase = state.patchBase;
+            requests.patchOutput = state.patchOutput;
+        }
+        ImGui::EndDisabled();
+    } else
+#endif
+    {
+        ImGui::TextWrapped("Choose a package folder outside the project. The result includes the "
+                           "game, its selected content and the desktop runtime.");
+        char destination[4096];
+        CopyToBuffer(state.exportDestination, destination, sizeof(destination));
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::InputTextWithHint("##packageDirectory", "Package directory", destination, sizeof(destination)))
+            state.exportDestination = destination;
+        ImGui::TextDisabled("Export compiles all saved JudasJS to C++.");
+        if (ImGui::Button("Browse package folder...") && editing) requests.browseExport = true;
+        ImGui::SameLine();
+        ImGui::BeginDisabled(state.exportDestination.empty());
+        if (ImGui::Button("Export desktop game") && editing && !state.exportDestination.empty())
+            requests.exportProject = true;
+        ImGui::EndDisabled();
+    }
     if (state.experimentalBrowserSupport) {
         ImGui::SeparatorText("Browser (Experimental)");
         if (ImGui::Button("Build for browser...") && editing) {
@@ -365,6 +400,10 @@ void DrawEditorBuildExportPanel(EditorPanelState& state, EditorRequests& request
         }
     }
     ImGui::EndDisabled();
-    if (!state.runProjectInfo.empty()) ImGui::TextWrapped("%s", state.runProjectInfo.c_str());
+    if (!state.runProjectInfo.empty()) {
+        ImGui::Separator();
+        if (ImGui::Button("Copy report")) ImGui::SetClipboardText(state.runProjectInfo.c_str());
+        ImGui::TextWrapped("%s", state.runProjectInfo.c_str());
+    }
     ImGui::End();
 }

@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 
@@ -200,6 +201,44 @@ def run(action, first, second, output, pin=None):
                 changed=sorted(k for k in base.keys() & target.keys() if base[k] != target[k]))
 
 
+def prepare(project, base, output, exporter):
+    """Editor entry point. Caller supplies the trusted sibling exporter."""
+    if sys.version_info < (3, 11):
+        raise ValueError('Python 3.11 or newer is required')
+    project = project.resolve(strict=True)
+    base, output = base.absolute(), output.absolute()
+    require(project.is_file() and project.suffix == '.judasproj', 'expected a project file')
+    for path in (base, output):
+        require(path.resolve() == path and not path.is_symlink(), f'linked or ambiguous path {path}')
+        require(not path.is_relative_to(project.parent) and not project.is_relative_to(path),
+                'choose paths outside the project')
+    require(not output.exists() and output.parent.is_dir(), 'choose a new folder under an existing parent')
+    require(not output.is_relative_to(base), 'patch folder must be outside the prior game')
+    require(base.is_dir(), 'previous game folder not found')
+    package(base)  # Reject damaged inputs before spending time compiling.
+    with tempfile.TemporaryDirectory(dir=output.parent, prefix='.judas-patch-export-') as work:
+        target = Path(work) / 'target'
+        result = subprocess.run([exporter, project, target], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, timeout=1500)
+        log = result.stdout.decode('utf-8', errors='replace').strip()
+        require(result.returncode == 0, 'full export failed: ' + log[-4096:])
+        receipt = run('create', base, target, output)
+        size = sum(f.stat().st_size for f in output.rglob('*') if f.is_file())
+        full_size = sum(f.stat().st_size for f in target.rglob('*') if f.is_file())
+        print(f'Patch ready: {output}\nPatch {size:,} bytes including manifest. Full game {full_size:,} bytes.')
+        print('  |  '.join(f'{len(receipt[k])} {k}' for k in ('added', 'changed', 'removed')))
+        for key in ('base', 'target', 'patch'):
+            print(f'{key.capitalize()} SHA-256: {receipt[key]}')
+        for key in ('added', 'changed', 'removed'):
+            paths = receipt[key]
+            print(f'{key.capitalize()} ({len(paths)}):', ', '.join(paths[:8]) or 'none',
+                  '...' if len(paths) > 8 else '')
+        print('Test saves separately. Keep the original game.')
+        warnings = [line for line in log.splitlines() if not line.startswith('Exported ')]
+        if warnings:
+            print('Exporter diagnostics:', '\n'.join(warnings)[:4096])
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
@@ -209,9 +248,18 @@ if __name__ == '__main__':
             sub.add_argument(arg, type=Path)
         if name == 'stage':
             sub.add_argument('--sha256', required=True)
+    editor = commands.add_parser('prepare', help='export a saved project using a trusted local exporter')
+    for arg in ('project', 'base', 'output', 'exporter'):
+        editor.add_argument(arg, type=Path)
     args = parser.parse_args()
     try:
-        print(json.dumps(run('create', args.base, args.target, args.patch) if args.action == 'create'
-                         else run('stage', args.base, args.patch, args.output, args.sha256), indent=2))
-    except (OSError, ValueError, KeyError, TypeError, RecursionError, AttributeError) as exc:
+        if args.action == 'prepare':
+            prepare(args.project, args.base, args.output, args.exporter)
+        else:
+            print(json.dumps(run('create', args.base, args.target, args.patch) if args.action == 'create'
+                             else run('stage', args.base, args.patch, args.output, args.sha256), indent=2))
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, AttributeError,
+            subprocess.TimeoutExpired) as exc:
+        if args.action == 'prepare':
+            parser.exit(2, f'{exc}\n')
         parser.error(str(exc))

@@ -1,6 +1,6 @@
 # Standalone project exports
 
-For local Linux game updates, see [Game patching](GAME_PATCHING.md).
+For Linux game updates, **Prepare game patch** is optional and off by default. See [Game patching](GAME_PATCHING.md).
 
 Linux desktop export [compiles the project's JudasJS](judasjs/compiled-projects.md)
 into the game executable. Authoring requires Node.js, the pinned parser and

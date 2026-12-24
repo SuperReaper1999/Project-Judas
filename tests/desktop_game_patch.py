@@ -45,12 +45,18 @@ def main(sdk, out):
                                else line for line in scene.read_text().splitlines())+'\n')
     run('second', export+[b])
     before = game_patch.package(a)
-    tool = [sys.executable, '-B', ROOT/'tools/game_patch.py']
+    tool = [sys.executable, '-I', '-B', sdk/'tools/game_patch.py']
     receipt = json.loads(run('create', tool+['create', a, b, delta]))
     assert 'Assets/LICENSE.txt' in receipt['removed'] and 'Assets/LICENSE.md' in receipt['added']
     assert 'Scenes/main.judas' in receipt['changed']
     assert json.loads(run('stage', tool+['stage', a, delta, staged, '--sha256', receipt['patch']])) == receipt
     assert game_patch.package(staged) == game_patch.package(b)
+    prepared = out/'editor-patch'
+    report = run('prepare', tool+['prepare', '--', project/'Browser_Player_Lab.judasproj',
+                                  a, prepared, sdk/'judas_export'])
+    assert receipt['patch'] in report and '1 added' in report and '1 removed' in report, report
+    assert game_patch.inventory(prepared) == game_patch.inventory(delta)
+    assert not list(out.glob('.judas-patch-export-*'))
     print(receipt, flush=True)
 
     def play(label, root, api, action='', rejected=False):

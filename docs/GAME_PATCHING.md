@@ -1,12 +1,21 @@
-# Local Linux game patches · P1
+# Local Linux game patches · P2
 
-This source-tree tool prepares a **game** update between two trusted Linux desktop exports. It is independent of the Judas engine update feed. Normal full exports remain unchanged. Use Python 3.11+ and Linux with libc renameat2 support.
+The desktop editor and SDK tool prepare a **game** update between two trusted Linux desktop exports. It is independent of the Judas engine update feed. Normal full exports remain unchanged. Use Python 3.11+ and Linux with libc renameat2 support.
 
-## Prepare and test
+## Build & Export on Linux
+
+1. Open **File → Build & Export**. **Prepare game patch** starts unchecked. Leave it off to export a complete game as usual.
+2. Check it and choose the exact previous **full game folder** containing `judas-package.txt`. Select a new patch directory outside the project and previous game. **Choose output parent** suggests a child named `game-patch`. Edit that name for subsequent builds.
+3. **Create game patch** uses the saved startup project. If prompted, choose **Save all and continue** to commit edits, **Use saved version** to leave edits out, or **Cancel** to stop before compilation. The export runs synchronously once accepted. Leave room for a temporary full export, a reconstructed copy and the patch.
+4. Review the byte count, build digests and additions, changes and removals. Sizes include the manifest and payload file bytes. The report lists up to eight examples per category. Use **Copy report** to retain the patch SHA-256 for staging. A recompiled player can make the patch nearly as large as the full game.
+
+The editor uses the SDK's `tools/game_patch.py` in isolated mode with `/usr/bin/python3` (3.11+ standard library) and its sibling `judas_export`. Development builds use an absolute `JUDAS_ENGINE_ROOT` when the helper is absent beside the editor. If the patch helper is missing, uncheck the option to return to full export. The existing scripted full exporter also needs Python 3.11+ on PATH for judas_compile_game. Restore Python before retrying either route if it is missing. No Python or patch helper ships inside the game.
+
+## Prepare and test from the CLI
 
 1. Keep a clean copy of the specific prior export your players received. Export the new game normally to a different directory. Use matching Linux architectures and the same game save identity. Prefer an explicit stable identity since the legacy name-based fallback can collide.
 2. Close the game. Use private, idle directories without other writers. Never use a project, player profile, modded installation, or save directory as an input. Use separate fresh output names under an existing directory with room for a full staged copy plus the patch.
-3. Run from the source checkout, substituting your own paths.
+3. Run from the SDK or source root, substituting your own paths.
 
 ```sh
 python3 tools/game_patch.py create /games/old /games/new /games/delta
@@ -28,10 +37,8 @@ Set `PATCH_SHA256` to the reported `patch` value from the trusted create run. La
 
 Personal slots live separately under the player's game data directory. Never bundle them. Preserve backups and test old slots in an isolated profile using the project's [Save Evolution policy](SAVE_EVOLUTION.md). Retaining the save ID preserves the namespace only. A changed scene or asset can invalidate a strict save. Require explicit developer-authorized compatibility and successful validation before claiming migration. Otherwise reject the load and keep the original build and slot available.
 
-## Qualification and P2
+## Qualification
 
 Run `python3 -B tests/test_game_patch.py`. On a GL/Vulkan desktop run
 `python3 tools/workspace_storage.py run -- python3 -B tests/desktop_game_patch.py SDK build/new-patch-proof`
 with an absolute SDK path. This exports Browser Player Lab twice, stages a delta, compares full inventories, exercises actual player movement, and checks an original save, cold reload, rejection after a scene edit and slot preservation.
-
-P2 will add an initially **unchecked** Prepare game patch option to desktop Export. Choose a specific prior full export, show its identity and proposed operations, confirm a separate destination, and retain the full-build alternative. Keep save compatibility reporting separate from patch verification. No editor UI is enabled by P1.
