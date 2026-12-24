@@ -540,6 +540,9 @@ JSValue HandleRendering(BindingContext &context, const std::string &op, int argc
         JS_SetPropertyStr(c, result, "emissive", Vec(c, m.emissive));
         for (auto p : {std::pair<const char *, float>{"metallic", m.metallic},
                        {"roughness", m.roughness},
+                       {"wetness", m.wetness},
+                       {"wetDarkening", m.wetDarkening},
+                       {"wetSmoothing", m.wetSmoothing},
                        {"emissiveIntensity", m.emissiveIntensity},
                        {"alphaCutoff", m.alphaCutoff},
                        {"normalStrength", m.normalStrength},

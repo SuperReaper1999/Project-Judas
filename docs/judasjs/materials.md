@@ -91,6 +91,10 @@ selections; imported embedded images do not gain new asset IDs.
 `status` is `ready`, `pending` or `failed`; `ready` is true
 only for ready state. `error` supplies the bounded resource diagnostic on failure.
 Readback is not a mutable reference to renderer state.
+`wetness`, `wetDarkening` and `wetSmoothing` report the source settings.
+The colour and roughness fields are factors before the renderer applies
+manual wetness. The [rain template](weather.md#rain-on-materials) instead
+drives the instance factors directly on a dry material.
 
 Registered replacement maps load through the normal ResourceManager. While a map
 is pending or failed, that role inherits its source map as a coherent fallback;

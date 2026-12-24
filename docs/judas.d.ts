@@ -276,6 +276,7 @@ declare module "judas" {
     textures?:Partial<MaterialTextures>;
   }
   export interface MaterialState {
+    wetness:number;wetDarkening:number;wetSmoothing:number;
     uvScale:{x:number;y:number};uvOffset:{x:number;y:number};asset:AssetId;ready:boolean;
     status:"ready"|"pending"|"failed";error:string;model:"legacy"|"pbr"|"unlit";
     alphaMode:"opaque"|"mask"|"blend";alphaCutoff:number;normalStrength:number;occlusionStrength:number;doubleSided:boolean;

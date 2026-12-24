@@ -532,6 +532,13 @@ omitted for defaults. Older readers reject this new line. Legacy and unlit
 shading ignore it. No friction, contact names, rain simulation, reflections
 pass or shader variant is added. See [runtime switching](judasjs/materials.md).
 
+**Respond to rain** is optional. On a rendered object with a dry PBR material,
+choose **Scripts → Create script & attach → Rain wetness (PBR slot 0)**.
+Name the script, create it, then reuse that script on other objects. Set
+**Exposure** to 0 under a roof or 1 outdoors. Set **Wet seconds** and
+**Dry seconds** for a full change. Save the scene and use a Weather region
+with rain in Play. See [weather response and saves](judasjs/weather.md#rain-on-materials).
+
 **Whole renderable material** edits authored whole-instance factor/map overrides.
 Numeric material slots and each imported **Part material** select shared material
 assets and more specific overrides. Factor controls include **Base colour / opacity (linear)**, **Alpha mode**

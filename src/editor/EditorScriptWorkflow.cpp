@@ -124,6 +124,23 @@ bool CreateSurfaceEffectsScript(EditorDocument& doc, SceneObjectId id, const Pro
     return CreateAndAttachEditorScript(doc, id, project, assets, name, record, error, text);
 }
 
+bool CreateRainResponseScript(EditorDocument& doc, SceneObjectId id, const Project& project,
+                              AssetDatabase& assets, const std::string& name, AssetRecord& record,
+                              std::string& error) {
+    const auto* owner = doc.GetScene().Find(id);
+    if (!owner || !owner->render || doc.SelectedObject() != owner) {
+        error = "Select a rendered object for rain wetness.";
+        return false;
+    }
+    std::ifstream input(ResolveEngineDataPath("docs/judasjs/examples/rain-wetness.js"), std::ios::binary);
+    std::string text(std::istreambuf_iterator<char>(input), {});
+    if (text.empty() || input.bad()) {
+        error = "Missing or unreadable SDK template rain-wetness.js";
+        return false;
+    }
+    return CreateAndAttachEditorScript(doc, id, project, assets, name, record, error, text);
+}
+
 void DrawEditorScriptWorkflow(EditorDocument& doc, SceneObject& object, EditorPanelState& state) {
     const bool editable=state.mode == EditorMode::Edit && state.project && state.project->IsLoaded() && state.assets && doc.Selection().size()==1;
     if(doc.Selection().size()!=1)ImGui::TextWrapped("Select one object to create or attach a script.");
@@ -142,18 +159,28 @@ void DrawEditorScriptWorkflow(EditorDocument& doc, SceneObject& object, EditorPa
         if (ImGui::InputText("File name", name, sizeof(name))) state.newScriptName = name;
         auto* storage = ImGui::GetStateStorage();
         const auto templateId = ImGui::GetID("surfaceTemplate");
-        if (ImGui::IsWindowAppearing()) storage->SetBool(templateId, false);
-        bool effects = storage->GetBool(templateId);
-        if ((object.wheel || object.characterMotor) &&
-            ImGui::Checkbox(object.wheel ? "Tyre rolling and skid effects" : "Surface footsteps and landings", &effects))
-            storage->SetBool(templateId, effects);
+        if (ImGui::IsWindowAppearing()) storage->SetInt(templateId, 0);
+        int choice = storage->GetInt(templateId);
+        const bool contact = object.wheel || object.characterMotor;
+        if (ImGui::RadioButton("Blank script", choice == 0)) choice = 0;
+        if (contact && ImGui::RadioButton(object.wheel ? "Tyre rolling and skid effects"
+                                                      : "Surface footsteps and landings", choice == 1))
+            choice = 1;
+        if (object.render && ImGui::RadioButton("Rain wetness (PBR slot 0)", choice == 2)) choice = 2;
+        storage->SetInt(templateId, choice);
+        const bool effects = choice == 1;
+        if (choice == 2)
+            ImGui::TextWrapped("Use a dry PBR material. Exposure 0 shelters the object. "
+                               "Adjust wetting and drying seconds in Script settings.");
         if (effects)
             ImGui::TextWrapped("%s", object.wheel
                 ? "Assign rolling and skid emitters in Script settings. Empty slots stay silent."
                 : "Assign step and landing emitters in Script settings. Empty slots stay silent.");
         if (ImGui::Button("Create & edit") && editable) {
             AssetRecord record;
-            if (effects ? CreateSurfaceEffectsScript(doc, state.newScriptOwner, *state.project, *state.assets,
+            if (choice == 2 ? CreateRainResponseScript(doc, state.newScriptOwner, *state.project, *state.assets,
+                                                      state.newScriptName, record, state.scriptWorkflowMessage)
+                        : effects ? CreateSurfaceEffectsScript(doc, state.newScriptOwner, *state.project, *state.assets,
                                                     state.newScriptName, record, state.scriptWorkflowMessage)
                         : CreateAndAttachEditorScript(doc, state.newScriptOwner, *state.project, *state.assets,
                                                      state.newScriptName, record, state.scriptWorkflowMessage)) {

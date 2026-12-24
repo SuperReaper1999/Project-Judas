@@ -192,3 +192,30 @@ unchanged. The active weather sky remains procedural rather than compositing a
 custom environment background image; environment lighting of objects is separate.
 Do not disable the weather region merely to darken the sky: disabling it also
 removes its gameplay wind/query contribution.
+
+## Rain on materials
+
+The [editable rain template](examples/rain-wetness.js) is available from
+**Create script & attach** on rendered objects. Use a registered PBR slot 0
+with **Wetness** zero. Set its darkening and smoothing in Asset Details.
+An already wet manual material, unlit or legacy shading, failed resource or
+existing runtime slot patch disables the template at initialization. It waits
+for pending material data. Objects without the script keep normal behaviour.
+
+One fixed update samples the region at the object origin. The target is rain
+intensity times authored exposure (0–1). Zero exposure is fully sheltered.
+Missing weather targets dry. The amount moves towards the target by at most
+`dt / wetSeconds` rising or `dt / drySeconds` falling. Defaults are 2 and 4
+seconds for a full change, each clamped to 0.1–3600 seconds. Colour and
+roughness always use the captured dry factors. Opacity and physics are unchanged.
+There is no roof detection, drainage or surface flow.
+
+Give the script exclusive runtime ownership of slot 0. It clears that slot's
+runtime overrides on drying. Do not switch its asset or add competing overrides
+while active. This is an object-level response, unsuitable for separate sheltered
+parts of the same mesh. Split those parts or author a custom script.
+
+Scene save keeps attachment and parameters. A fresh Play starts dry. Full-world
+saves retain the dry reference and accumulated amount in script state together
+with the runtime overrides. Restore resumes from that amount and samples the
+restored weather. Progress-only saves do not restore this transient state.

@@ -12,6 +12,8 @@ bool CreateAndAttachEditorScript(EditorDocument&, SceneObjectId, const Project&,
                                 const std::string& sourceTemplate = {}, const std::string& properties = "{}");
 bool CreateSurfaceEffectsScript(EditorDocument&, SceneObjectId, const Project&, AssetDatabase&,
                                 const std::string&, AssetRecord&, std::string& error);
+bool CreateRainResponseScript(EditorDocument&, SceneObjectId, const Project&, AssetDatabase&,
+                              const std::string&, AssetRecord&, std::string& error);
 void DrawEditorScriptWorkflow(EditorDocument&, SceneObject&, EditorPanelState&);
 SceneObjectId CreateEditorFirstPersonPlayer(EditorDocument&, Project&, AssetDatabase&,
                                           glm::vec3 position, SceneObjectId parent, std::string& error,

@@ -487,6 +487,30 @@ void EditorAutomation::RunPlayCycle() {
             return;
         }
     }
+    if (!playFrame && fs::exists(prefix + ".rain")) {
+        EditorRequests requests;
+        auto ctx = app.Context(requests);
+        auto &doc = ctx.document;
+        AssetRecord script;
+        std::string error, before, undone;
+        doc.Select(17);
+        bool ok = SaveSceneToString(doc.GetScene(), before) &&
+                  CreateRainResponseScript(doc, 17, ctx.project, ctx.assets, "Rain.js", script, error);
+        if (ok) {
+            doc.Undo();
+            ok = SaveSceneToString(doc.GetScene(), undone) && before == undone;
+            doc.Redo();
+            ok = ok && !doc.GetScene().Find(17)->scripts.empty() && doc.GetScene().Find(17)->scripts.back().asset == script.id;
+        }
+        for (SceneObjectId id : {14, 15, 16, 18, 19})
+            ok = ok && AttachEditorScript(doc, id, ctx.assets, script.id, error,
+                                          id < 17 ? R"({"exposure":0})" : "{}");
+        ok = ok && SaveSceneToFile(doc.GetScene(), prefix + ".saved.judas", error);
+        if (!ok) std::fprintf(stderr, "Rain fixture: %s\n", error.c_str());
+        navigationCheck(ok, "rain response attachment and history");
+        app.m_quit = true;
+        return;
+    }
     if (!playFrame && fs::exists(prefix + ".surfaces")) {
         EditorRequests requests;
         auto ctx=app.Context(requests);
