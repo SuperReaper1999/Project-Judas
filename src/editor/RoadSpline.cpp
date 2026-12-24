@@ -1,6 +1,7 @@
 #include "InspectorFieldLabel.h"
 #include "RoadSpline.h"
 #include "RoadGradePair.h"
+#include "RoadClearance.h"
 #include "RoadJunction.h"
 #include "../../third_party/nlohmann/json.hpp"
 #include "TerrainV2Editor.h"
@@ -263,6 +264,22 @@ struct GradePlan {
     Products primary,neighbour;
     Earthworks stats;
 };
+bool Neighbour(const Draft& d,EditorContext& c,TerrainV2::Source& second,glm::vec3& offset,std::string& error){
+    auto& transform=c.document.GetScene().Find(d.landscape)->transform;
+    Draft other=d;
+    other.landscape=d.gradeNeighbour;
+    if(!Landscape(other,c,second,error))return false;
+    auto& next=c.document.GetScene().Find(other.landscape)->transform;
+    if(transform.rotation!=glm::quat(1,0,0,0) || next.rotation!=transform.rotation){
+        error="Two-tile editing requires unrotated landscapes.";return false;
+    }
+    for(const auto& obj:c.document.GetScene().Objects())
+        if(obj.landscape && obj.id!=d.landscape && obj.id!=other.landscape){
+            error="Two-tile editing currently requires exactly two landscapes in the scene.";return false;
+        }
+    offset=next.position-transform.position;
+    return true;
+}
 bool PlanGrade(const Draft& d,EditorContext& c,const Bend& bend,glm::vec3 origin,
                GradePlan& plan,std::string& error){
     auto& source=plan.first;
@@ -277,18 +294,9 @@ bool PlanGrade(const Draft& d,EditorContext& c,const Bend& bend,glm::vec3 origin
     }
     if(!d.gradeNeighbour)
         return Grade(source,local,d,d.shoulder,d.clearance,plan.stats,error) && TerrainV2::Validate(source,error);
-    Draft other=d;
-    other.landscape=d.gradeNeighbour;
-    if(!Landscape(other,c,plan.second,error))return false;
-    auto& next=c.document.GetScene().Find(other.landscape)->transform;
-    if(transform.rotation!=glm::quat(1,0,0,0) || next.rotation!=transform.rotation){
-        error="Two-tile grading requires unrotated landscapes.";return false;
-    }
-    for(const auto& obj:c.document.GetScene().Objects())
-        if(obj.landscape && obj.id!=d.landscape && obj.id!=other.landscape){
-            error="Two-tile grading currently requires exactly two landscapes in the scene.";return false;
-        }
-    return GradePair(source,plan.second,next.position-transform.position,local,d,d.shoulder,d.clearance,plan.stats,error)
+    glm::vec3 offset;
+    if(!Neighbour(d,c,plan.second,offset,error))return false;
+    return GradePair(source,plan.second,offset,local,d,d.shoulder,d.clearance,plan.stats,error)
         && TerrainV2::Validate(source,error) && TerrainV2::Validate(plan.second,error);
 }
 }
@@ -403,6 +411,63 @@ bool Snap(Draft& d,EditorContext& c,bool selectedOnly,std::string& error){
     }
     if(!snapped){error="Select a point outside protected spans.";return false;}
     d.points=std::move(points);
+    return true;
+}
+
+bool Lift(Draft& d,EditorContext& c,std::string& message){
+    if(d.layout || d.points.size()<2 || !(d.clearance>=.02f && d.clearance<=1)){
+        message="Use a route with at least two points and valid clearance.";return false;
+    }
+    for(const auto& section:d.sections)if(section.bridge){
+        message="Lifting would move a protected span. Split off the approaches first.";return false;
+    }
+    TerrainV2::Source source;
+    if(!Landscape(d,c,source,message))return false;
+    const auto& tile=c.document.GetScene().Find(d.landscape)->transform;
+    auto center=tile.position;
+    if(d.gradeNeighbour){
+        TerrainV2::Source other,grid;
+        glm::vec3 offset;
+        if(!Neighbour(d,c,other,offset,message) || !PairGrid(source,other,offset,grid,message))return false;
+        center+=offset*.5f;
+        source=std::move(grid);
+    }else{
+        for(const auto& obj:c.document.GetScene().Objects())if(obj.landscape && obj.id!=d.landscape){
+            message="Select both tiles for clearance in a two-landscape scene.";return false;
+        }
+    }
+    auto* owner=c.document.GetScene().Find(d.object);
+    if(d.object && (!Original(owner,d.mesh) || d.scene!=c.document.Path())){
+        message="Reload the selected road before lifting.";return false;
+    }
+    auto points=d.points;
+    auto sections=d.sections;
+    sections.resize(points.size());
+    auto measure=[&](double& gap){
+        auto local=points;
+        const auto origin=owner?owner->transform.position:points.front();
+        for(auto& point:local)point-=origin;
+        Bend bend;
+        return Generate(local,d.width,bend,message,false,&d,d.loop,sections)
+            && MinimumGap(source,bend.surface,origin-center,glm::inverse(tile.rotation),gap,message);
+    };
+    double gap;
+    if(!measure(gap))return false;
+    std::ostringstream result;
+    result<<std::fixed<<std::setprecision(3);
+    if(gap>=d.clearance){
+        result<<"Already clear. Minimum gap "<<gap<<" m.";
+    }else{
+        // Rebuild after float rounding. Never accept a lift that still intersects.
+        const float lift=float(d.clearance-gap+.0001);
+        for(auto& p:points)p.y+=lift;
+        double after;
+        if(!measure(after))return false;
+        if(after<d.clearance){message="Cannot represent this clearance accurately. Move closer to the origin.";return false;}
+        d.points=std::move(points);
+        result<<"Draft raised "<<lift<<" m. Minimum gap "<<gap<<" to "<<after<<" m. Terrain unchanged. Apply or Undo.";
+    }
+    message=result.str();
     return true;
 }
 
@@ -706,7 +771,7 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
             }
             if(current && current->landscape){
                 auto* second=c.document.GetScene().Find(d.gradeNeighbour);
-                if(InspectorFieldLabel label("Also grade"); ImGui::BeginCombo(label,
+                if(InspectorFieldLabel label("Second tile"); ImGui::BeginCombo(label,
                     second?second->name.c_str():d.gradeNeighbour?"Missing neighbour":"None")){
                     if(ImGui::Selectable("None",!d.gradeNeighbour))d.gradeNeighbour=0;
                     for(const auto& o:c.document.GetScene().Objects())if(o.id!=d.landscape && Eligible(o)){
@@ -726,6 +791,11 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
                 d.message="Save or discard terrain edits and wait for the terrain cook first.";
                 return false;
             };
+            ImGui::TextWrapped("Lift checks the full width on the selected tile(s). Raises the whole draft without changing terrain.");
+            if(ImGui::Button("Lift route to clear terrain") && ready()){
+                Lift(d,c,why);
+                d.message=why;
+            }
             if(ImGui::Button("Snap selected") && ready())d.message=Snap(d,c,true,why)?"Point snapped.":why;
             ImGui::SameLine();
             if(ImGui::Button("Snap all") && ready())d.message=Snap(d,c,false,why)?"Route snapped.":why;

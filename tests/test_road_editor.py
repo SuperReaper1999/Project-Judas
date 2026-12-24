@@ -17,14 +17,19 @@ def prepare(run):
     # No ground, original lane or alternate vehicles. Only the generated road
     # can support the workshop's original powered chassis and four wheels.
     keep = {1, 1000, *range(100, 200)}
-    if os.environ.get("JUDAS_TEST_ROAD_PAIR"):
+    lift = os.environ.get("JUDAS_TEST_ROAD_LIFT")
+    if lift or os.environ.get("JUDAS_TEST_ROAD_PAIR"):
         keep.update((50, 51))
         text = scene.read_text()
         tile = re.search(r"^object 50 .*?^end\n", text, re.M | re.S)[0]
         neighbour = tile.replace("object 50 ", "object 51 ").replace("off-road test", "second tile")
         scene.write_text(text.replace(tile, tile.replace("position 62 0 -25", "position -10 -0.55 14") +
                                       neighbour.replace("position 62 0 -25", "position -10 -0.55 -50")))
-        (run / "create.0.grade").write_text("50 51")
+        if lift:
+            scene.write_text(scene.read_text().replace("position -10 -0.55 ", "position -10 -1.4 "))
+            (run / "create.0.lift").touch()
+        else:
+            (run / "create.0.grade").write_text("50 51")
     elif os.environ.get("JUDAS_TEST_ROAD_TERRAIN"):
         keep.add(50)
         scene.write_text(scene.read_text().replace("position 62 0 -25", "position -10 -0.55 -14"))
@@ -34,6 +39,9 @@ def prepare(run):
                             scene.read_text(), flags=re.M | re.S))
     (run / "create.0.road").write_text(
         "-14 0 21\n-14 0 5\n-15 0 -8\n-12 0 -23\n-7 0 -40\n1 0 -60\n12 0 -85\n")
+    if lift:
+        (run / "create.0.road").write_text(
+            "-14 -0.25 21\n-14 -0.25 5\n-14 -0.25 -8\n-12 -0.25 -23\n-7 -0.25 -40\n1 -0.25 -60\n")
     profiles = os.environ.get("JUDAS_TEST_ROAD_PROFILES")
     (run / "play.0.road-reopen").write_text("3" if profiles else "1")
     if profiles:
@@ -109,6 +117,10 @@ def main(build, run):
     author = editor("create")
     assert "[road] author PASS" in author
     shutil.copyfile(run / "create.0.saved.judas", scene)
+    if (run / "create.0.lift").exists():
+        assert "[road] lift Draft raised" in author, author
+        assert not list((project.parent / "Authoring").glob("grade-*"))
+        assert scene.read_text().count('terrain.asset "9ee34b6e47363c25384e6c54c60fdb58"') == 2
     if (run / "create.0.grade").exists():
         assert "[road] cursor placement PASS" in author, author
         assert "cut," in author and "filled" in author, author

@@ -4,9 +4,8 @@
 namespace RoadSpline {
 // A single temporary lattice gives both owners exactly the same sample at
 // the seam, including shoulder weights and protection from either tile.
-inline bool GradePair(TerrainV2::Source& a,TerrainV2::Source& b,glm::vec3 offset,
-                      const Bend& firstLocal,const Profile& profile,float shoulder,
-                      float clearance,Earthworks& stats,std::string& error){
+inline bool PairGrid(const TerrainV2::Source& a,const TerrainV2::Source& b,glm::vec3 offset,
+                     TerrainV2::Source& grid,std::string& error){
     const unsigned x=a.samplesX,z=a.samplesZ;
     if(x<2 || z<2 || x>513 || z>513 || x!=b.samplesX || z!=b.samplesZ ||
        a.spacing!=b.spacing || !(a.spacing>0) || a.chart || b.chart || a.storage || b.storage ||
@@ -20,7 +19,7 @@ inline bool GradePair(TerrainV2::Source& a,TerrainV2::Source& b,glm::vec3 offset
         error="Tiles must share a full edge at the same base elevation.";
         return false;
     }
-    TerrainV2::Source grid;
+    grid=TerrainV2::Source{};
     grid.spacing=a.spacing;
     grid.samplesX=alongX?2*x-1:x;
     grid.samplesZ=alongZ?2*z-1:z;
@@ -42,6 +41,19 @@ inline bool GradePair(TerrainV2::Source& a,TerrainV2::Source& b,glm::vec3 offset
     auto half=offset*.5f;
     for(auto edit:a.edits){edit.point-=half;grid.edits.push_back(edit);}
     for(auto edit:b.edits){edit.point+=half;grid.edits.push_back(edit);}
+    return true;
+}
+
+inline bool GradePair(TerrainV2::Source& a,TerrainV2::Source& b,glm::vec3 offset,
+                      const Bend& firstLocal,const Profile& profile,float shoulder,
+                      float clearance,Earthworks& stats,std::string& error){
+    TerrainV2::Source grid;
+    if(!PairGrid(a,b,offset,grid,error))return false;
+    const auto x=a.samplesX,z=a.samplesZ;
+    const size_t stride=offset.x!=0?x-1:(z-1)*grid.samplesX;
+    const size_t first=offset.x<0 || offset.z<0?stride:0, second=stride-first;
+    auto index=[&](size_t i){return i%x+(i/x)*grid.samplesX;};
+    const auto half=offset*.5f;
     Bend local;
     local.rows=firstLocal.rows;
     for(auto& row:local.rows)row.center-=half;

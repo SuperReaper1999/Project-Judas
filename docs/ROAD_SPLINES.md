@@ -61,8 +61,8 @@ the integration command above. Geometry checks also run separately with
 ## Fit a route to a landscape
 
 Following only sets point heights. Terrain can still cross a wide road
-or a long span between points. Add points or explicitly grade for a clear
-bed. Creating a road alone never cuts or fills a landscape.
+or a long span between points. Lift the draft for clearance or explicitly
+grade the bed. Creating a road alone never cuts or fills a landscape.
 
 1. Publish any sculpting changes first. In **Create → Road spline**, draw
    a route or **Edit selected road**. Expand **Snap and grade terrain** and choose the
@@ -92,12 +92,36 @@ are supported. Grading clips at the outer edges and runs synchronously on
 Apply. Each tile can have up to 513 × 513 samples. The operation shares one
 budget of 16 million candidate visits.
 
+### Lift a road over a hill
+
+Under **Snap and grade terrain**, set **Clearance (m)** and choose
+**Lift route to clear terrain**. Inspect the raised outline and the reported
+minimum vertical gap before and after. A negative gap means penetration.
+Undo to reject the draft change, or use ordinary **Create road** or
+**Apply changes** and save. Recheck after changing the route or terrain.
+
+Lift raises every control by the same amount so the shape, banking and
+relative elevations stay intact. It never lowers points or edits terrain.
+A single high spot can leave the rest elevated. Use grading instead if you
+want the ground to meet the road. The check covers all contact triangles,
+including the rail bed, pavement and kerbs. Decorative props, sleepers,
+overhead obstacles and visual terrain LOD differences are outside this check.
+
+Select one landscape in a single-landscape scene or both compatible tiles
+below. The whole footprint must fit. Volume-edited landscapes, junctions
+and routes containing protected spans are refused. Split off an approach
+to keep a bridge fixed. Each pass checks up to one million triangle-cell
+pairs. A second pass verifies the rounded draft before accepting a lift.
+
+Use `JUDAS_TEST_ROAD_LIFT=1` for the banked two-tile Workshop drive.
+Run `tests/RoadClearanceTests.cpp` like the isolated grading test below.
+
 ### Cross a shared edge
 
 In a scene with exactly two landscapes, choose the primary **Target** and
-set **Also grade** to its neighbour under **Snap and grade terrain**.
+set **Second tile** to its neighbour under **Snap and grade terrain**.
 Leave it at **None** for single-tile edits. Changing the target clears the
-second choice. This choice is temporary and only affects explicit grading.
+second choice. This choice is temporary and affects only explicit grading and lifting.
 Follow and Snap still use the primary tile. Turn off Follow to place
 points beyond it and set their heights manually.
 
