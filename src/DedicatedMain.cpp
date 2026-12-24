@@ -1,4 +1,5 @@
 #include "BuildIdentity.h"
+#include "../third_party/nlohmann/json.hpp"
 #include "SaveService.h"
 #include "ScriptSystem.h"
 #include "AssetDatabase.h"
@@ -33,6 +34,11 @@
 namespace {
 volatile std::sig_atomic_t stopRequested = 0;
 
+#ifdef SIGUSR2
+volatile std::sig_atomic_t statusRequested = 0;
+void RequestStatus(int) { statusRequested = 1; }
+#endif
+
 volatile std::sig_atomic_t checkpointRequested = 0;
 #ifdef SIGUSR1
 void RequestCheckpoint(int) { checkpointRequested = 1; }
@@ -63,6 +69,7 @@ struct Slots {
     std::string checkpoint, restore;
     unsigned interval = 300;
     bool saveOnStop = false;
+    unsigned statusSeconds = 0;
 };
 
 int RunDedicated(const std::string& projectPath, unsigned port, double duration, const Slots& slots) {
@@ -161,6 +168,10 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
     bool stopping = false;
     size_t finalBytes = 0;
     std::string finalError;
+    uint64_t commits = 0, failures = 0;
+    size_t lastBytes = 0;
+    Clock::time_point lastCommit;
+    const char* lastResult = "none";
     auto checkpoint = [&] {
         try {
             if (!stopping && checkpointRequested) {
@@ -175,7 +186,11 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
                 pending = request("save", slots.checkpoint);
             }
             if (pending && advance(pending, (writing & Final) != 0)) {
-                if (writing & Final) finalBytes = service->Status(pending)->bytes;
+                ++commits;
+                lastCommit = Clock::now();
+                lastResult = "committed";
+                lastBytes = service->Status(pending)->bytes;
+                if (writing & Final) finalBytes = lastBytes;
                 std::printf("Dedicated checkpoint committed slot=%s bytes=%zu timer=%d disconnect=%d manual=%d\n",
                             slots.checkpoint.c_str(), service->Status(pending)->bytes,
                             int(bool(writing & Timer)), int(bool(writing & Disconnect)), int(bool(writing & Manual)));
@@ -183,6 +198,8 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
                 pending = 0;
             }
         } catch (const std::runtime_error& failure) {
+            ++failures;
+            lastResult = "refused";
             if (writing & Final) finalError = failure.what();
             // A failed operator write must not take connected players offline.
             std::fprintf(stderr, "Dedicated checkpoint refused slot=%s: %s\n",
@@ -190,6 +207,10 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
             pending = 0;
         }
     };
+#ifdef SIGUSR2
+    // A mistaken status request must not terminate an initialized quiet host.
+    std::signal(SIGUSR2, slots.statusSeconds ? RequestStatus : SIG_IGN);
+#endif
     std::signal(SIGINT, RequestStop);
     std::signal(SIGTERM, RequestStop);
     std::printf("Judas dedicated initialized: project=%s port=%u fixedHz=60 duration=%.3f\n",
@@ -202,6 +223,54 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
     double accumulator = 0;
     std::uint64_t steps = 0;
     double discardedSeconds = 0;
+    auto lastReport = started;
+    uint64_t reportedSteps = 0;
+    double nextReport = slots.statusSeconds;
+#ifdef SIGUSR2
+    double nextRequest = 0;
+#endif
+    auto reportStatus = [&](Clock::time_point sample, bool requested) {
+        using Json = nlohmann::json;
+        const auto* net = world.NetworkIfLoaded();
+        const auto stats = net ? net->Stats() : NetworkSession::Statistics{};
+        const auto& transport = stats.transport;
+        size_t connected = 0;
+        if (net && net->Mode() == "host") {
+            for (const auto& peer : net->Peers())
+                if (peer.connected && peer.id != "host") ++connected;
+        }
+        const double window = std::chrono::duration<double>(sample - lastReport).count();
+        const auto* active = pending ? service->Status(pending) : nullptr;
+        const Json status = {
+            {"schema", 1}, {"requested", requested},
+            {"uptimeSeconds", std::chrono::duration<double>(sample - started).count()},
+            {"fixedSteps", steps}, {"windowSeconds", window},
+            {"fixedHz", window > 0 ? (steps - reportedSteps) / window : 0.0},
+            {"discardedCatchupSeconds", discardedSeconds},
+            {"network", {
+                {"status", net ? net->Status() : "offline"}, {"port", net ? net->Port() : 0},
+                {"connectedClients", connected}, {"disconnects", net ? net->HostDisconnectCount() : 0},
+                {"replicatedEntities", stats.entities}, {"snapshotCycles", stats.snapshots},
+                {"rejected", stats.rejected}, {"bytesSent", transport.bytesSent},
+                {"bytesReceived", transport.bytesReceived}, {"transportRejected", transport.rejected},
+                {"dropped", transport.dropped}, {"backpressure", transport.backpressure}
+            }},
+            {"checkpoint", {
+                {"slot", slots.checkpoint.empty() ? Json(nullptr) : Json(slots.checkpoint)},
+                {"state", active ? active->state : slots.checkpoint.empty() ? "disabled" : "idle"},
+                {"waitingFor", active ? active->waitingFor : ""}, {"queued", queued != 0},
+                {"saveOnStop", slots.saveOnStop}, {"timerSeconds", slots.checkpoint.empty() ? 0u : slots.interval},
+                {"lastResult", lastResult}, {"commits", commits}, {"failures", failures},
+                {"lastCommitBytes", lastBytes},
+                {"lastCommitAgeSeconds", commits ? Json(std::chrono::duration<double>(sample-lastCommit).count()) : Json(nullptr)},
+                {"restore", slots.restore.empty() ? "none" : recovered ? "previous" : "primary"}
+            }}
+        };
+        std::printf("Dedicated status %s\n", status.dump().c_str());
+        std::fflush(stdout);
+        lastReport = sample;
+        reportedSteps = steps;
+    };
     while (!stopRequested) {
         const auto now = Clock::now();
         const double elapsed = std::chrono::duration<double>(now - started).count();
@@ -245,6 +314,20 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
         if (capped) {
             discardedSeconds += accumulator;
             accumulator = 0;
+        }
+        if (slots.statusSeconds) {
+            bool requested = false;
+#ifdef SIGUSR2
+            if (statusRequested && elapsed >= nextRequest) {
+                statusRequested = 0;
+                nextRequest = elapsed + 0.25;
+                requested = true;
+            }
+#endif
+            if (requested || elapsed >= nextReport) {
+                reportStatus(Clock::now(), requested);
+                if (elapsed >= nextReport) nextReport = elapsed + slots.statusSeconds;
+            }
         }
         // Wall-time pacing matches the ordinary 60 Hz simulation. Never run a
         // busy synthetic-time server or accumulate an unbounded catch-up queue.
@@ -311,7 +394,7 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
 int main(int argc, char** argv) {
     if (HandleBuildIdentityArguments(argc, argv, "server")) return 0;
     if (argc < 2) {
-        std::fprintf(stderr, "Usage: judas_server project.judasproj [port=27999] [seconds=0] [--checkpoint SLOT [--save-on-stop]] [--autosave-seconds N] [--restore SLOT]\n");
+        std::fprintf(stderr, "Usage: judas_server project.judasproj [port=27999] [seconds=0] [--checkpoint SLOT [--save-on-stop]] [--autosave-seconds N] [--restore SLOT] [--status-seconds N]\n");
         return 1;
     }
     try {
@@ -320,9 +403,20 @@ int main(int argc, char** argv) {
         unsigned port = positional() ? ParsePort(argv[i++]) : 27999;
         double duration = positional() ? ParseDuration(argv[i++]) : 0;
         Slots slots;
-        bool configured = false;
+        bool configured = false, statusConfigured = false;
         while (i < argc) {
             std::string option = argv[i++];
+            if (option == "--status-seconds") {
+                if (statusConfigured || i == argc)
+                    throw std::invalid_argument("provide --status-seconds N once");
+                statusConfigured = true;
+                const std::string value(argv[i++]);
+                const auto end = value.data() + value.size();
+                const auto parsed = std::from_chars(value.data(), end, slots.statusSeconds);
+                if (parsed.ec != std::errc{} || parsed.ptr != end)
+                    throw std::invalid_argument("status interval must be whole nonnegative seconds");
+                continue;
+            }
             if (option == "--save-on-stop") {
                 if (slots.saveOnStop) throw std::invalid_argument("repeated --save-on-stop");
                 slots.saveOnStop = true;

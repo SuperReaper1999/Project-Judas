@@ -144,6 +144,52 @@ server run. The host still needs the project and collision/script assets. This i
 not a browser host or a promise to convert every graphical project into a server
 without checking its script dependencies.
 
+## Local dedicated status on Linux
+
+Start the server with a positive whole-second interval to write one line of
+JSON to standard output per interval. Each line starts with `Dedicated status `.
+Omit the flag or set it to zero for the usual quiet behaviour. Status works
+without a checkpoint slot. It opens no new network service.
+
+```sh
+build/judas_server path/to/game.judasproj 27999 0 --status-seconds 10 --checkpoint yard --save-on-stop &
+server_pid=$!
+# Only after "Judas dedicated initialized" appears, request an extra sample.
+kill -USR2 "$server_pid"
+```
+
+SIGUSR2 requests coalesce (at most four extra reports per second) and leave
+the periodic schedule intact. An initialized quiet host ignores SIGUSR2.
+Before initialization Linux may terminate the process on this signal.
+SIGUSR1 remains a separate manual save request for configured hosts.
+Use a continuously drained log or terminal. A blocked stdout can stall the
+host, as with other server logs. Rotate logs outside the game.
+
+Read schema 1 as follows.
+
+- `uptimeSeconds` and `fixedSteps` count this run. `fixedHz` is completed
+  steps divided by `windowSeconds` since the last report, including on-demand
+  samples. Short windows are noisy. `discardedCatchupSeconds` is accumulated
+  simulation backlog discarded at the catch-up cap.
+- `network` reports session status, bound port, connected remote clients
+  excluding the host and disconnected records, disconnects, replicated entries,
+  traffic bytes, session and transport rejections, drops and backpressure.
+  `snapshotCycles` counts host snapshot passes, even without recipients.
+  Use client observations to measure successful delivery. Session counters
+  can restart when a game recreates its network session.
+- `checkpoint` reports the destination, timer interval, save-on-stop policy,
+  active state, wait reason and whether another capture is queued.
+  `lastResult` is none, committed or refused. A refusal increments
+  `failures` and preserves the last successful byte count and age. Look for
+  the refusal reason on stderr. Age is null before the first commit this run.
+  `restore` distinguishes none, primary and previous. Loading an old slot
+  does not count as a new commit. Use the final shutdown receipt for exit status.
+
+The status record omits player identities, addresses, gameplay payloads and
+filesystem paths. Other log lines can include project or script details.
+Run `python3 tests/test_dedicated_status.py --server BUILD/judas_server --observer BUILD/judas_network_session_tests`
+on a local Linux filesystem supporting file leases for the loopback regression.
+
 ## Dedicated checkpoints on Linux
 
 Choose full-world saves and give the project a stable save identity. Start a
