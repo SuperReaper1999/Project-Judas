@@ -350,6 +350,38 @@ actual body and `physicalState.drives` for target error/saturation. A drive does
 imply that the body reached the requested pose. IK/physical-animation region drives alone provide no balance/get-up controller. The separately authored
 [balance physical-balance task](#ragdollconfigurebalance-requestbalance-cancelbalance-balancestate-m77-candidate) supplies bounded native control.
 
+**Checking a proposed stand.** During a full physical fall or recovery,
+`ragdoll.recoveryStatus(placement)` checks a proposed world-space motor root.
+It never queues a return, chooses a pose or moves the actor. Use this after
+your own posture, velocity and measured limb contact checks. For example,
+inside a fixed callback with an already stable, upright actor:
+
+```js
+const r = this.entity.ragdoll;
+const placement = {position: [x, y, z], rotation: [qx, qy, qz, qw]};
+const status = r.recoveryStatus(placement);
+if (status === "ready") {
+    r.setMode("animation", {resumeMotor: true, placement, fade: 0.25});
+}
+```
+
+| Result | Meaning |
+| --- | --- |
+| `inactive` / `pending` | Missing full articulation or motor, or an authority change is queued. |
+| `blocked` | The normal return capsule or its path is obstructed. |
+| `no-gravity` / `misaligned` | No usable gravity at the candidate or its local +Y is not aligned with gravity-up. Use the actor's selected field or override. |
+| `unsupported` / `steep` | No eligible surface within the motor support distance or the surface fails its slope test. |
+| `ready` | Clearance and prospective support pass at query time. |
+
+A malformed placement throws. The support sweep ignores sensors and the
+actor's mapped bodies and respects motor layers, masks and tags. It does
+not measure load, guarantee future support on moving geometry, check the
+whole climb, or impose a maximum requested travel distance. Keep placement
+close to the actual recovered pose. The normal return rechecks clearance at
+publication. Support is a snapshot, never a reservation. On failure, leave a
+passive rig alone or explicitly release active drives using the existing
+passive handoff. Prior callers keep their original placement rules.
+
 `ragdoll.setMode(mode,options={}) → boolean` queues an explicit authority request;
 validate before publication, apply at the safe fixed boundary. Modes:
 

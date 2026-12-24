@@ -122,7 +122,7 @@ recipe['clips'].append(dict(sourceClip='Rise',name='Rise',loop=False,events=[]))
 if fall:recipe['clips'].append(dict(sourceClip='BackRise',name='BackRise',loop=False,events=[]))
 save(out/'Imports/performer.judasimport',recipe)
 project=read(stock/'animation_studio.judasproj')
-project['data'].update(name='Recovery Lab',runtimeAssets=[],saveIdentity='aa67b95f6c874156b8663e27b2fec60138fd540b3d7ed175b9c6dec8f78c9781')
+project['data'].update(name='Recovery Lab',exportScenes=['Scenes/studio.judas'],runtimeAssets=[],saveIdentity='aa67b95f6c874156b8663e27b2fec60138fd540b3d7ed175b9c6dec8f78c9781')
 save(out/'lab.judasproj',project)
 for f in ['Assets/models/performer.judasmodel.judasmeta','Assets/scripts/lab.js.judasmeta','Sources/LICENSE.txt']:
  shutil.copyfile(stock/f,out/f)

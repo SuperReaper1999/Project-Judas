@@ -190,7 +190,7 @@ JSValue HandleAnimation(BindingContext &context, const std::string &op, int argc
                        ? JS_TRUE
                        : JS_ThrowTypeError(c, "%s", error.c_str());
         }
-        if (op == "ragdollMode") {
+        if (op == "ragdollMode" || op == "ragdollRecovery") {
             PhysicalAnimationRequest request;
             std::string error, json;
             if (!JS_IsString(arg(2)) ||
@@ -224,6 +224,11 @@ JSValue HandleAnimation(BindingContext &context, const std::string &op, int argc
                 }
             } catch (const std::exception &e) {
                 return JS_ThrowTypeError(c, "%s", e.what());
+            }
+            if (op == "ragdollRecovery") {
+                if (!request.placement || !ValidPhysicalAnimationRequest(request,error))
+                    return JS_ThrowTypeError(c, "recoveryStatus requires a valid placement");
+                return JS_NewString(c, world.RecoveryStatus(id, *request.placement));
             }
             return world.RequestPhysicalAnimation(id, request, error)
                        ? JS_TRUE
@@ -764,6 +769,7 @@ void RegisterAnimationBindings(BindingRegistry &registry) {
                   "ragdollBalanceState",
                   "ragdollPhysicalConfigure",
                   "ragdollMode",
+                  "ragdollRecovery",
                   "ragdollPhysicalState",
                   "ragdollActive",
                   "ragdollContactImpulse",

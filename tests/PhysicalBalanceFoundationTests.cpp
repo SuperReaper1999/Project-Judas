@@ -95,9 +95,13 @@ void SaveBounds(){
  Check(DecodeGameSnapshot(EncodeGameSnapshot(bounded),decoded,decodeError)&&decoded.participants.size()==17,"historical 17-participant save retains every native record");
  for(int n=17;n<22;++n)bounded.participants["participant-"+std::to_string(n)]={1,"later optional state"};
  Check(DecodeGameSnapshot(EncodeGameSnapshot(bounded),decoded,decodeError)&&decoded.participants.size()==22,
-       "current 22-participant envelope retains historical and later state together");
+       "historical 22-participant envelope retains historical and later state together");
+ for(std::size_t n=22;n<kMaxSaveParticipants;++n)
+     bounded.participants["participant-"+std::to_string(n)]={1,"current optional state"};
+ Check(DecodeGameSnapshot(EncodeGameSnapshot(bounded),decoded,decodeError)&&
+       decoded.participants.size()==kMaxSaveParticipants,"current save envelope retains all participants");
  bounded.participants["overflow"]={1,"x"};bool rejected=false;try{EncodeGameSnapshot(bounded);}catch(const std::exception&){rejected=true;}
- Check(rejected,"twenty-third save participant rejects instead of dropping state");
+ Check(rejected,"one beyond the current save limit rejects instead of dropping state");
 }
 
 }

@@ -292,6 +292,7 @@ Native dispatcher operations are implementation details, not additional JS APIs.
 | `Ragdoll.leave` | `ragdollLeave` | [declaration](../judas.d.ts) | [reference](animation-ragdolls.md) |
 | `Ragdoll.physicalState` | `ragdollPhysicalState` | [declaration](../judas.d.ts) | [reference](animation-ragdolls.md) |
 | `Ragdoll.receiveContactEvents` | `ragdollContactEvents` | [declaration](../judas.d.ts) | [reference](animation-ragdolls.md) |
+| `Ragdoll.recoveryStatus` | `ragdollRecovery` | [declaration](../judas.d.ts) | [reference](animation-ragdolls.md) |
 | `Ragdoll.requestBalance` | `ragdollBalanceRequest` | [declaration](../judas.d.ts) | [reference](animation-ragdolls.md) |
 | `Ragdoll.setMode` | `ragdollMode` | [declaration](../judas.d.ts) | [reference](animation-ragdolls.md) |
 | `Terrain` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](terrain.md) |

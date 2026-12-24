@@ -1430,6 +1430,11 @@
       "maximum": 1
     },
     {
+      "symbol": "Ragdoll.recoveryStatus",
+      "minimum": 1,
+      "maximum": 1
+    },
+    {
       "symbol": "Ragdoll.requestBalance",
       "minimum": 0,
       "maximum": 2
@@ -5261,6 +5266,17 @@
       "reference": "docs/judasjs/animation-ragdolls.md"
     },
     {
+      "symbol": "Ragdoll.recoveryStatus",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "ragdollRecovery"
+      ],
+      "type": "docs/judas.d.ts:Ragdoll.recoveryStatus",
+      "reference": "docs/judasjs/animation-ragdolls.md"
+    },
+    {
       "symbol": "Ragdoll.requestBalance",
       "kinds": [
         "call"
@@ -8429,6 +8445,7 @@
     "ragdollMode",
     "ragdollPhysicalConfigure",
     "ragdollPhysicalState",
+    "ragdollRecovery",
     "readCharacterMotion",
     "regionActivate",
     "regionAdopt",

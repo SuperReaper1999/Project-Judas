@@ -109,6 +109,58 @@ bool RuntimeWorld::ConfigurePhysicalAnimation(EntityId id,const std::optional<Ph
     if(!settings||!settings->enabled){PhysicalAnimationRequest request;state.pending=request;}
     return true;
 }
+const char* RuntimeWorld::RecoveryStatus(EntityId id, const PhysicalAnimationPlacement& placement) {
+    const auto rig = m_ragdolls.find(id);
+    const auto state = m_physicalAnimations.find(id);
+    if (state != m_physicalAnimations.end() && state->second.pending) return "pending";
+    const auto* owner = RuntimeDefinition(id);
+    if (!owner || !owner->characterMotor || rig == m_ragdolls.end() || rig->second.partial)
+        return "inactive";
+    PhysicalAnimationRequest request;
+    request.placement = placement;
+    std::string error;
+    if (!ValidPhysicalAnimationRequest(request,error)) return "blocked";
+    // Read cached filters without creating a motor observer or queuing authority.
+    const auto motor = m_characters.find(id);
+    auto filter = motor == m_characters.end() ? PhysicsQueryFilter{} : motor->second.motor.filter;
+    return CheckMotorReturn(id,placement,PresentedTransform(id,owner->transform,1).position,
+                            *owner->characterMotor,std::move(filter),error,true);
+}
+
+const char* RuntimeWorld::CheckMotorReturn(EntityId id, const PhysicalAnimationPlacement& placement,
+                                          glm::vec3 origin, const CharacterMotorSettings& settings,
+                                          PhysicsQueryFilter filter, std::string& error, bool checkSupport) {
+    filter.includeSensors=false;if(auto r=m_ragdolls.find(id);r!=m_ragdolls.end())for(const auto& b:r->second.bodies)filter.ignoredBodies.push_back(b.body);
+    auto p=placement;p.rotation=glm::normalize(p.rotation);
+    const auto hit=m_physics.SweepCapsuleMotion(settings.radius,settings.halfHeight,p.position+p.rotation*settings.offset,p.rotation,glm::vec3(0),true,0,0,&filter,settings.collisionLayer,settings.collisionMask);
+    if(hit.hit&&hit.penetration>1e-5f){error="physical return refused: requested motor placement penetrates collision geometry";return "blocked";}
+    // Validate the same bounded recovery + capsule sweep used by the motor.
+    // These are read-only hypothetical queries; no root or body is moved.
+    auto start=origin+p.rotation*settings.offset;
+    for(int recovery=0;recovery<8;++recovery){auto overlap=m_physics.SweepCapsuleMotion(settings.radius,settings.halfHeight,start,p.rotation,glm::vec3(0),true,0,0,&filter,settings.collisionLayer,settings.collisionMask);
+        if(!overlap.hit||overlap.penetration<=1e-5f)break;
+        start+=overlap.normal*(overlap.penetration+settings.skin);}
+    const auto displacement=p.position+p.rotation*settings.offset-start;
+    auto path=m_physics.SweepCapsuleMotion(settings.radius,settings.halfHeight,start,p.rotation,displacement,false,0,1,&filter,settings.collisionLayer,settings.collisionMask);
+    if(path.hit&&path.distance+settings.skin<glm::length(displacement)){error="physical return refused: requested motor placement path is blocked";return "blocked";}
+    if (checkSupport) {
+        const auto gravity = SampleEntityGravity(id,p.position);
+        if (!(glm::length(gravity)>1e-6f)) return "no-gravity";
+        const auto up = -glm::normalize(gravity);
+        if (glm::dot(p.rotation*glm::vec3(0,1,0),up)<1.f-1e-5f) return "misaligned";
+        filter.requiredTags = settings.requiredTags;
+        filter.excludedTags = settings.excludedTags;
+        const auto ground = m_physics.SweepCapsuleMotion(settings.radius,settings.halfHeight,
+            p.position+p.rotation*settings.offset,p.rotation,-up*settings.supportDistance,
+            false,0,1,&filter,settings.collisionLayer,settings.collisionMask);
+        if (!ground.hit) return "unsupported";
+        if (!(glm::dot(ground.normal,up)>std::cos(glm::radians(settings.maxSlopeDegrees)))) {
+            return "steep";
+        }
+    }
+    return "ready";
+}
+
 bool RuntimeWorld::RequestPhysicalAnimation(EntityId id,const PhysicalAnimationRequest& request,std::string& error,bool preserveBalanceRequest){
     if(!ValidPhysicalAnimationRequest(request,error))return false;
     const auto* definition=RuntimeDefinition(id);auto* animation=RuntimeAnimation(id);
@@ -128,20 +180,10 @@ bool RuntimeWorld::RequestPhysicalAnimation(EntityId id,const PhysicalAnimationR
     const bool fullyPhysical=request.mode==PhysicalAnimationMode::Active||request.mode==PhysicalAnimationMode::Passive;
     if(definition->characterMotor&&definition->characterMotor->enabled&&fullyPhysical&&!request.motorHandoff){error="full physical authority requires explicit motorHandoff";return false;}
     if(request.resumeMotor&&(!definition->characterMotor||!request.placement)){error="motor resume requires an explicit collision-valid placement";return false;}
-    if(request.placement&&definition->characterMotor){auto* motor=RuntimeCharacter(id);
-        auto filter=motor->filter;filter.includeSensors=false;if(auto r=m_ragdolls.find(id);r!=m_ragdolls.end())for(const auto& b:r->second.bodies)filter.ignoredBodies.push_back(b.body);
-        auto p=*request.placement;p.rotation=glm::normalize(p.rotation);
-        const auto hit=m_physics.SweepCapsuleMotion(motor->settings.radius,motor->settings.halfHeight,p.position+p.rotation*motor->settings.offset,p.rotation,glm::vec3(0),true,0,0,&filter,motor->settings.collisionLayer,motor->settings.collisionMask);
-        if(hit.hit&&hit.penetration>1e-5f){error="physical return refused: requested motor placement penetrates collision geometry";return false;}
-        // Validate the same bounded recovery + capsule sweep used by the motor.
-        // These are read-only hypothetical queries; no root or body is moved.
-        auto start=transform.position+p.rotation*motor->settings.offset;
-        for(int recovery=0;recovery<8;++recovery){auto overlap=m_physics.SweepCapsuleMotion(motor->settings.radius,motor->settings.halfHeight,start,p.rotation,glm::vec3(0),true,0,0,&filter,motor->settings.collisionLayer,motor->settings.collisionMask);
-            if(!overlap.hit||overlap.penetration<=1e-5f)break;
-            start+=overlap.normal*(overlap.penetration+motor->settings.skin);}
-        const auto displacement=p.position+p.rotation*motor->settings.offset-start;
-        auto path=m_physics.SweepCapsuleMotion(motor->settings.radius,motor->settings.halfHeight,start,p.rotation,displacement,false,0,1,&filter,motor->settings.collisionLayer,motor->settings.collisionMask);
-        if(path.hit&&path.distance+motor->settings.skin<glm::length(displacement)){error="physical return refused: requested motor placement path is blocked";return false;}
+    if(request.placement&&definition->characterMotor){
+        auto* motor=RuntimeCharacter(id);
+        if (std::string_view(CheckMotorReturn(id,*request.placement,transform.position,
+                             motor->settings,motor->filter,error,false)) != "ready") return false;
     }
     if(!preserveBalanceRequest)CancelPhysicalBalance(id);
     m_physicalAnimations[id].pending=request;return true;

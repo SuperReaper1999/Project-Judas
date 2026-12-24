@@ -904,6 +904,8 @@ declare module "judas" {
     body(joint: string): Entity | null;
     contactImpulse(joint: string, support: Entity): number | null;
     configurePhysical(settings: PhysicalAnimationSettings | null): boolean;
+    recoveryStatus(placement: {position: PoseVector; rotation: PoseQuaternion}):
+      "ready" | "inactive" | "pending" | "blocked" | "no-gravity" | "misaligned" | "unsupported" | "steep";
     setMode(mode: PhysicalAnimationMode, options?: PhysicalAnimationModeOptions): boolean;
     readonly physicalState: PhysicalAnimationState;
     configureBalance(settings: BalanceConfiguration | null): boolean;

@@ -84,3 +84,23 @@ leaves a hand unsupported, so it must release after sustained imbalance. The
 side and torso cases must remain passive. These checks describe the measured
 landings of this stock rig, not a promise about arbitrary impacts. The pose
 test assumes the performer's local forward axis and world-Y gravity.
+
+### Motor return preflight
+
+Run the opt-in [recovery query](../../docs/judasjs/animation-ragdolls.md) in
+three generated variants with a matching desktop Release build. Use a new
+guarded output directory. The harness keeps the stock poses and effort
+policy, substitutes the motor check for the lab-specific ceiling cast and
+checks again at the proposed return. It exercises Editor Play and relocated
+exports on OpenGL and Vulkan at 720p and 1080p.
+
+```sh
+SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/recovery_lab/admission.py build/carnage23/native build/return-check
+```
+
+Open the generated normal, supine or blocked lab/lab.judasproj and press
+Play. Both unobstructed actors should settle onto their feet and walk. Under
+the low ceiling the actor should release effort and remain physical.
+The independent three-link native fixture checks a rotated field and
+different capsule dimensions. It tests placement and support, not a second
+humanoid controller. These are geometric checks, not learned motion.

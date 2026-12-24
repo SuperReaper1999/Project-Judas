@@ -115,6 +115,39 @@ int main(int argc,char** argv){
   for(int i=0;i<30;++i)StepPlayedWorld(world,host.GetWindow(),1.f/60);auto change=world.Physics().GetTransform(body).position-before;endpoints.push_back(trial?glm::inverse(rotation)*change:change);world.Destroy();
  }
  Check(Near(endpoints[0],endpoints[1],.002f),"rotated gravity/world articulation produces equivalent physical displacement");
+ // The preflight is derived from live bodies and must survive a rebuilt
+ // handle table without serializing a cached support or tentative placement.
+ {
+  auto recovery=scene;
+  auto& settings=recovery.Find(10)->characterMotor.emplace();
+  settings.enabled=false;
+  recovery.Find(10)->ragdoll->physicalAnimation=PhysicalAnimationSettings{};
+  RuntimeWorld before,after;
+  PhysicalAnimationPlacement candidate;
+  candidate.position={-2,.95f,0};
+  const auto probe=[&](RuntimeWorld& w){return std::string(w.RecoveryStatus(10,candidate));};
+  std::map<std::string,SaveChunk> chunks;
+  Scene snapshot;
+  bool ok=before.Build(recovery,&resources,error);
+  if(ok)before.UpdateAnimations(0);
+  PhysicalAnimationRequest passive;
+  passive.mode=PhysicalAnimationMode::Passive;
+  passive.motorHandoff=true;
+  ok=ok&&before.RequestPhysicalAnimation(10,passive,error);
+  if(ok)StepPlayedWorld(before,host.GetWindow(),1.f/60);
+  ok=ok&&probe(before)=="ready"&&
+     WorldPersistence::Capture(before,chunks,error)&&WorldPersistence::SceneFrom(chunks,snapshot,error);
+  Check(ok,"supported passive rig captures without queuing a return");
+  before.Destroy();
+  ok=ok&&after.Build(snapshot,&resources,error,nullptr,nullptr,true)&&WorldPersistence::Prepare(after,error)&&
+     WorldPersistence::Restore(after,chunks,error)&&probe(after)=="ready"&&after.RagdollActive(10);
+  Check(ok,"restored rig samples real support with rebuilt handles");
+  if(ok){
+   after.Physics().CreateStaticBox(candidate.position,{.5f,.2f,.5f},.5f,0);
+   Check(probe(after)=="blocked"&&after.RagdollActive(10),"post-restore obstruction invalidates previous clearance");
+  }else std::puts(error.c_str());
+  after.Destroy();
+ }
  host.Shutdown();
  std::printf("PERFORMANCE one_articulation_whole_fixed_step_ms=%.6f five_articulations_whole_fixed_step_ms=%.6f samples=120 mapped_bodies_each=3\n",one,five);std::printf("OBSERVATIONS mapped_center_residual=%.9g max_hinge_angle=%.9g\n",maxAnchorError,maxAngle);
  std::printf("SUMMARY %d checks %d failures\n",checks,failures);return failures?1:0;

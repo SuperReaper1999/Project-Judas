@@ -33,6 +33,9 @@ export class Ragdoll {
     configurePhysical(settings) {
         return call("ragdollPhysicalConfigure", this.id, settings);
     }
+    recoveryStatus(placement) {
+        return call("ragdollRecovery", this.id, "animation", {resumeMotor:true, placement});
+    }
     setMode(mode, options = {}) {
         return call("ragdollMode", this.id, mode, options);
     }

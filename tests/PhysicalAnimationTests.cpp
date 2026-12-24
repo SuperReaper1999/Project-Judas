@@ -29,6 +29,76 @@ bool Build(RuntimeWorld& world,const Scene& scene,std::shared_ptr<const Skeletal
 void Advance(RuntimeWorld& world,int steps=1,int frames=0){
     constexpr float dt=1.f/60;for(int step=0;step<steps;++step){world.UpdateCharacters(dt,true,false);world.PrepareAnimationReferences(dt);world.PreparePhysicalAnimations(dt);world.Physics().Step(dt);world.UpdateCharacters(dt,false,true);world.UpdateAnimations(dt);world.UpdateRagdolls(dt);for(int i=0;i<frames;++i)if(auto* a=world.RuntimeAnimation(10))world.ResolveAnimationPose(*a,0);}
 }
+// An independent three-link mapping, not the Recovery Lab's fourteen bones.
+// Probe from two opposed falls under different local gravity directions.
+void RecoveryChecks(const std::shared_ptr<const SkeletalAsset>& asset, float pitch, glm::quat frame) {
+    std::string error;
+    auto scene = Fixture();
+    auto& actor = *scene.Find(10);
+    actor.transform.position = frame * glm::vec3(0,.14f,0);
+    actor.transform.rotation = frame * glm::angleAxis(.42f,glm::vec3(0,1,0)) *
+                               glm::angleAxis(pitch,glm::vec3(1,0,0));
+    actor.characterMotor->enabled = false;
+    actor.characterMotor->gravityScale = 1;
+    actor.characterMotor->radius = .23f;
+    actor.characterMotor->halfHeight = .45f;
+    RuntimeWorld world;
+    if (!Build(world,scene,asset,error)) {Check(false,"recovery world builds");return;}
+    PhysicalAnimationPlacement p;
+    p.position = frame * glm::vec3(0,.71f,0);
+    p.rotation = frame;
+    auto status = [&] {return std::string(world.RecoveryStatus(10,p));};
+    Check(status()=="inactive","no recovery before articulation");
+    PhysicalAnimationRequest passive;
+    passive.mode=PhysicalAnimationMode::Passive;
+    passive.motorHandoff=true;
+    passive.fade=0;
+    Check(world.RequestPhysicalAnimation(10,passive,error)&&status()=="pending","pending handoff remains queued");
+    Advance(world);
+    const auto body = world.RuntimeBody(world.RagdollBody(10,"Pivot"));
+    const auto root = world.Physics().GetTransform(body);
+    const auto count = world.Physics().AliveBodyCount();
+    Check(status()=="no-gravity","zero gravity has no implicit world floor");
+    GravitySelection selection;
+    selection.acceleration = frame * glm::vec3(0,-9.81f,0);
+    Check(world.SetGravitySelection(10,selection,error),"owner gravity override");
+    Check(status()=="unsupported","own articulation cannot supply support");
+    p.rotation=frame*glm::angleAxis(.6f,glm::vec3(1,0,0));
+    Check(status()=="misaligned","tilted candidate is not a gravity-aligned stand");
+    p.rotation=frame;
+    auto box = [&](float y) {
+        return world.Physics().CreateStaticBox(frame*glm::vec3(0,y,0),frame,{3,.1f,3},.6f,0);
+    };
+    const auto incline = frame * glm::angleAxis(glm::radians(60.f),glm::vec3(0,0,1));
+    const auto ramp = world.Physics().CreateStaticBox(incline*glm::vec3(0,-.25f,0),
+                                                      incline,{3,.1f,3},.6f,0);
+    Check(status()=="steep","contact beyond the motor slope limit is not walkable");
+    world.Physics().DestroyBody(ramp);
+    auto ground=box(-.1f);
+    auto ceiling=box(1.25f);
+    Check(status()=="blocked","low clearance refuses return");
+    world.Physics().DestroyBody(ceiling);
+    Check(status()=="ready" && status()=="ready","supported placement ignores own ragdoll");
+    auto state=world.PhysicalAnimationSnapshot(10);
+    Check(!state.pending && state.mode==PhysicalAnimationMode::Passive &&
+          world.Physics().AliveBodyCount()==count+1 && !world.RuntimeCharacter(10)->settings.enabled &&
+          world.Physics().GetTransform(body).position==root.position,"queries leave passive authority and pose untouched");
+    PhysicalAnimationRequest resume;
+    resume.placement=p;
+    resume.resumeMotor=true;
+    Check(world.RequestPhysicalAnimation(10,resume,error),"explicit recovery accepted");
+    Advance(world,2);
+    auto* motor=world.RuntimeCharacter(10);
+    Check(!world.RagdollActive(10)&&motor->result.supported&&motor->result.support.id==ground.id,
+          "resumed capsule actually contacts the queried floor");
+    const auto start=motor->position;
+    const auto forward=frame*glm::vec3(1,0,0);
+    motor->velocity=forward;
+    Advance(world,6);
+    Check(motor->result.supported&&glm::dot(motor->position-start,forward)>.08f,
+          "supported motor moves after recovery");
+}
+
 bool OneTouch(const PhysicsWorld& physics,BodyHandle observer,BodyHandle other,PhysicsWorld::TouchPhase phase){
     int matches=0;bool valid=true;
     for(const auto& event:physics.LastStepTouchEvents())if((event.a.id==observer.id&&event.b.id==other.id)||(event.a.id==other.id&&event.b.id==observer.id)){
@@ -149,7 +219,10 @@ int main(){
     auto scene=Fixture();auto settings=*scene.Find(10)->ragdoll->physicalAnimation;auto text=SerializePhysicalAnimationSettings(settings);PhysicalAnimationSettings round;
     Check(ParsePhysicalAnimationSettings(text,round,error)&&PhysicalAnimationSettingsEqual(settings,round),"declarative region configuration round trip");
     auto invalid=settings;invalid.regions[0].damping=std::numeric_limits<float>::infinity();Check(!ValidPhysicalAnimationSettings(invalid,error),"nonfinite drive configuration rejected before publication");
-    auto asset=Asset();MotorContactChecks(asset,error);const float awakeConvergence=RotationDiagnostics(asset,error);RuntimeWorld world;Check(Build(world,scene,asset,error),"headless ordinary entity and immutable skeleton ready");if(failures){std::puts(error.c_str());return 1;}
+    auto asset=Asset();
+    RecoveryChecks(asset,1.5707963f,glm::quat(1,0,0,0));
+    RecoveryChecks(asset,-1.5707963f,glm::angleAxis(1.5707963f,glm::vec3(0,0,1)));
+    MotorContactChecks(asset,error);const float awakeConvergence=RotationDiagnostics(asset,error);RuntimeWorld world;Check(Build(world,scene,asset,error),"headless ordinary entity and immutable skeleton ready");if(failures){std::puts(error.c_str());return 1;}
     world.RuntimeCharacter(10);auto baseline=world.Physics().AliveBodyCount();PhysicalAnimationRequest partial;partial.mode=PhysicalAnimationMode::Partial;
     Check(!world.EnterRagdoll(10,error)&&!world.RagdollActive(10),"legacy activation cannot bypass explicit motor authority handoff");
     Check(world.RequestPhysicalAnimation(10,partial,error)&&!world.RagdollActive(10),"authority request queues without immediate physics mutation");Advance(world);

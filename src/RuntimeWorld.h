@@ -536,6 +536,7 @@ public:
     EntityId RagdollBody(EntityId,const std::string& key)const;
     void UpdateRagdolls(float dt);
     bool ConfigurePhysicalAnimation(EntityId,const std::optional<PhysicalAnimationSettings>&,std::string&);
+    const char* RecoveryStatus(EntityId, const PhysicalAnimationPlacement&);
     bool RequestPhysicalAnimation(EntityId,const PhysicalAnimationRequest&,std::string&,bool preserveBalanceRequest=false);
     void PreparePhysicalAnimations(float dt);
     PhysicalAnimationState PhysicalAnimationSnapshot(EntityId) const;
@@ -741,6 +742,8 @@ private:
     std::map<EntityId,AnimationInstance> m_animationInstances;
     std::map<EntityId,RagdollInstance> m_ragdolls;
     std::map<EntityId,BalanceRuntime> m_balances;
+    const char* CheckMotorReturn(EntityId, const PhysicalAnimationPlacement&, glm::vec3 start,
+                                 const CharacterMotorSettings&, PhysicsQueryFilter, std::string& error, bool checkSupport);
     std::map<EntityId,PhysicalAnimationState> m_physicalAnimations;
     struct RagdollReturn {float elapsed=0,duration=0;};
     std::map<EntityId,RagdollReturn> m_ragdollReturns;
