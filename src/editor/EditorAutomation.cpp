@@ -299,8 +299,20 @@ void EditorAutomation::BeforeRequests(EditorRequests &requests) {
     }
     if (importRecipe && autotestFrame == 1)
         requests.dropMeshAssetId = app.m_panels.importAccepted->assetId;
-    if (polishAutotest && autotestFrame == 11)
+    if (polishAutotest && autotestFrame == 11) {
+        if (!projectUnsavedAutotest) {
+            // The earlier Duplicate + Undo round trip is clean. Exercise the
+            // confirmation with a real edit, not a stale dirty flag.
+            auto &doc = app.m_document;
+            navigationCheck(!doc.IsDirty(), "duplicate undo returns to a clean scene");
+            doc.BeginEdit();
+            doc.GetScene().Settings().name += " [pending scene]";
+            doc.CommitEdit();
+            navigationCheck(doc.IsDirty(), "pending scene edit requires confirmation");
+            SaveSceneToString(doc.GetScene(), autotestBaseline);
+        }
         requests.newScene = true;
+    }
     if (projectUnsavedAutotest && autotestFrame == 11) {
         std::string error;
         app.m_document.Save(error);
@@ -371,6 +383,18 @@ void EditorAutomation::AfterRequests() {
                                 !app.m_projectWorkflow.documentActionApproved &&
                                 !app.m_projectWorkflow.documentActionSaveAs,
                             "Escape cancels unsaved-document action");
+            if (!projectUnsavedAutotest) {
+                auto &doc = app.m_document;
+                std::string actual;
+                SaveSceneToString(doc.GetScene(), actual);
+                navigationCheck(doc.IsDirty() && actual == autotestBaseline,
+                                "cancel keeps the pending scene edit");
+                if (exportDestination) {
+                    doc.Undo();
+                    navigationCheck(!doc.IsDirty(), "undo temporary edit before export");
+                    SaveSceneToString(doc.GetScene(), autotestBaseline);
+                }
+            }
         } else if (autotestFrame == 15) {
             const auto &viewport = app.m_panels.workspace.viewport;
             const auto size = renderer.RenderTargetSize(app.m_sceneViewport.target);
