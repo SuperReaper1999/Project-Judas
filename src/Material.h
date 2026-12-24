@@ -25,7 +25,19 @@ struct MaterialDefinition {
  enum class Relief { Off, Parallax, Displacement };
  Relief relief=Relief::Off;
  float heightScale=0;
+ // Fractions of dry linear RGB and roughness removed at full wetness.
+ float wetness=0, wetDarkening=.35f, wetSmoothing=.5f;
 };
+// Resolve once on a private upload copy. Explicit instance overrides still win.
+inline void ResolveMaterialWetness(MaterialDefinition& m) {
+ if (m.model != MaterialModel::PBR || m.wetness == 0) return;
+ const float factor = 1.f - m.wetness * m.wetDarkening;
+ m.baseColor.r *= factor;
+ m.baseColor.g *= factor;
+ m.baseColor.b *= factor;
+ m.roughness *= 1.f - m.wetness * m.wetSmoothing;
+ m.wetness = 0;
+}
 struct MaterialOverride {
  std::optional<glm::vec4> baseColor;
  std::optional<float> metallic,roughness,emissiveIntensity;

@@ -8,6 +8,7 @@
 #include "editor/AssetCookPanelTask.h"
 #include "editor/AssetPublicationWorkflow.h"
 #include "editor/EditorPanels.h"
+#include "imgui_internal.h"
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -106,18 +107,81 @@ int main() {
           EditorCopySharedMaterial(db, original.id, other, error) &&
           original.id != copy.id && other.id != copy.id && other.path != copy.path,
           "unique material uses registered fresh IDs without overwriting previous copies");
+    {
+        auto *context = ImGui::CreateContext();
+        auto &io = ImGui::GetIO();
+        io.IniFilename = io.LogFilename = nullptr;
+        io.DisplaySize = {900, 1600};
+        io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+        unsigned char *pixels;
+        int w, h;
+        io.Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
+        EditorDocument doc;
+        EditorPanelState state;
+        EditorRequests requests;
+        state.browserSelection = original.id;
+        auto frame = [&] {
+            ImGui::NewFrame();
+            ImGui::SetNextWindowSize({800, 1500});
+            ImGui::Begin("Material test");
+            DrawAssetDetails(doc, state, requests, db);
+            ImGui::End();
+            ImGui::Render();
+        };
+        frame();
+        frame();
+        auto *rootWindow = ImGui::FindWindowByName("Material test");
+        auto *child = rootWindow->DC.ChildWindows.front();
+        auto activate = [&](const char *label, bool nested = false) {
+            child->IDStack.push_back(child->GetID(original.id.c_str()));
+            if (nested) child->IDStack.push_back(child->GetID("Wet surface"));
+            const auto id = child->GetID(label);
+            if (nested) child->IDStack.pop_back();
+            child->IDStack.pop_back();
+            ImGui::ActivateItemByID(id);
+            frame();
+        };
+        auto &draft = state.assetBrowser->drafts.at(original.id);
+        activate("Wet surface");
+        frame();
+        activate("Wetness (0 dry, 1 soaked)", true);
+        io.AddKeyEvent(ImGuiKey_RightArrow, true);
+        frame();
+        io.AddKeyEvent(ImGuiKey_RightArrow, false);
+        frame();
+        ImGui::ClearActiveID();
+        frame();
+        const float wet = draft.value.wetness;
+        Check(wet > 0 && draft.Dirty(), "Asset Details keyboard slider edits a wet draft");
+        activate("Undo draft");
+        Check(!draft.Dirty() && !doc.IsDirty(), "local undo restores dry without scene changes");
+        activate("Redo draft");
+        Check(draft.value.wetness == wet && draft.Dirty(), "local redo restores wet slider");
+        ImGui::DestroyContext(context);
+    }
     auto &edit = library.drafts[copy.id];
     Check(edit.Load(copy) && edit.value.flipV && !edit.Dirty(), "unique draft inherits UV orientation");
+    const auto dry = edit.saved;
+    edit.value.wetness = .3f;
+    edit.Record(dry, 42);
+    const auto halfway = SerializeMaterial(edit.value);
+    edit.value.wetness = .7f;
+    edit.Record(halfway, 42);
+    edit.Record(SerializeMaterial(edit.value), 0);
+    edit.Navigate(false);
+    Check(!edit.Dirty() && edit.undo.empty(), "one Undo restores dry after a multi-frame drag");
+    edit.Navigate(true);
+    Check(edit.Dirty() && edit.value.wetness == .7f, "redo restores wet draft");
     edit.value.roughness = .27f;
     library.drafts[original.id].Load(original);
     Check(edit.Dirty() && !edit.Publish(*db.Find(original.id), db) &&
           edit.Publish(*db.Find(copy.id), db) && !edit.Dirty() &&
-          LoadMaterial(copy.path, m, error) && m.roughness == .27f &&
-          LoadMaterial(mat, m, error) && m.roughness == .5f,
+          LoadMaterial(copy.path, m, error) && m.roughness == .27f && m.wetness == .7f &&
+          LoadMaterial(mat, m, error) && m.roughness == .5f && m.wetness == 0,
           "switching preserves dirty draft and publishing only updates intended source");
     edit.value.maps[0].asset = npc.id;
     Check(!edit.Publish(*db.Find(copy.id), db) && edit.Dirty() && edit.Load(copy) &&
-          !edit.Dirty() && edit.value.maps[0].asset.empty(), "invalid map blocked and discard reloads saved values");
+          !edit.Dirty() && edit.value.wetness == .7f && edit.undo.empty() && edit.value.maps[0].asset.empty(), "invalid map blocked and discard reloads saved values");
     edit.value.roughness = .75f;
     m.roughness = .16f;
     Check(SaveMaterial(copy.path, m, error) && !edit.Publish(*db.Find(copy.id), db) &&

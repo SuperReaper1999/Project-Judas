@@ -105,6 +105,31 @@ bool EditorCopySharedMaterial(AssetDatabase &db, const AssetId &id, AssetRecord 
 }
 
 
+void EditorMaterialDraft::Record(const std::string &before, unsigned active) {
+    if (before != SerializeMaterial(value)) {
+        if (!active || active != gesture) {
+            if (undo.size() == 32) undo.erase(undo.begin());
+            undo.push_back(before);
+        }
+        redo.clear();
+        ++revision;
+        gesture = active;
+    }
+    if (active != gesture) gesture = 0;
+}
+
+void EditorMaterialDraft::Navigate(bool forward) {
+    auto &from = forward ? redo : undo;
+    auto &to = forward ? undo : redo;
+    MaterialDefinition next;
+    if (from.empty() || !ParseMaterial(from.back(), next, error)) return;
+    to.push_back(SerializeMaterial(value));
+    from.pop_back();
+    value = std::move(next);
+    gesture = 0;
+    ++revision;
+}
+
 bool EditorMaterialDraft::Load(const AssetRecord &record) {
     error.clear();
     MaterialDefinition loaded;
@@ -113,6 +138,10 @@ bool EditorMaterialDraft::Load(const AssetRecord &record) {
         return false;
     }
     if (!LoadMaterial(record.path, loaded, error)) return false;
+    undo.clear();
+    redo.clear();
+    gesture = 0;
+    ++revision;
     id = record.id;
     value = std::move(loaded);
     saved = SerializeMaterial(value);

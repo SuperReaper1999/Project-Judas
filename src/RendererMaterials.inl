@@ -51,6 +51,7 @@ MaterialHandle Renderer::CreateMaterial(const MaterialDefinition& definition){
 #endif
  std::string error;if(!ValidateMaterial(definition,error))return {};
  GpuMaterial m;m.alive=true;m.definition=MaterialSettings(definition);
+ ResolveMaterialWetness(m.definition);
  for(size_t i=0;i<6;++i){const auto& image=definition.maps[i];if(image.embedded.HasImage()){auto acquired=AcquireMaterialImage(image.embedded,(i==0||i==4)&&definition.model!=MaterialModel::Legacy);m.textures[i]=acquired.first;m.imageKeys[i]=std::move(acquired.second);glGenSamplers(1,&m.samplers[i]);auto& s=image.sampler;glSamplerParameteri(m.samplers[i],GL_TEXTURE_WRAP_S,s.wrapS);glSamplerParameteri(m.samplers[i],GL_TEXTURE_WRAP_T,s.wrapT);glSamplerParameteri(m.samplers[i],GL_TEXTURE_MIN_FILTER,s.minFilter);glSamplerParameteri(m.samplers[i],GL_TEXTURE_MAG_FILTER,s.magFilter);}m.definition.maps[i].embedded=TextureData{};}
  // Encoded source images belong to the immutable CPU resource/cooked archive.
  // Retaining them here would copy megabytes in ApplyMaterialOverride on every

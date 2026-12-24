@@ -1,4 +1,5 @@
 #include "EditorLocalHistory.h"
+#include "InspectorFieldLabel.h"
 #include "UIAssetEditor.h"
 #include "Prefab.h"
 #include "ComponentEditors.h"
@@ -285,14 +286,17 @@ void DrawAssetDetails(EditorDocument &doc, EditorPanelState &state, EditorReques
                 auto [entry, fresh] = browser.drafts.try_emplace(record->id);
                 auto &edit = entry->second;
                 if (fresh) edit.Load(*record);
-                // This editor currently supports save/reload only. Never route
-                // Undo from the shared source into the underlying scene.
-                EditorLocalHistory materialHistory(state, "material", record->id, 0, false, false);
+                EditorLocalHistory materialHistory(state, "material", record->id, edit.revision,
+                                                   !edit.undo.empty(), !edit.redo.empty());
                 auto &draft = edit.value;
                 ImGui::PushID(record->id.c_str());
                 if (edit.Dirty())
                     ImGui::TextWrapped("Unsaved shared draft. Kept while browsing this project. Save before closing.");
                 ImGui::BeginDisabled(edit.saved.empty() || record->readOnly || record->missing);
+                if (materialHistory.Button("Undo draft")) edit.Navigate(false);
+                if (ImGui::GetContentRegionAvail().x > 200) ImGui::SameLine();
+                if (materialHistory.Button("Redo draft", true)) edit.Navigate(true);
+                const auto before = SerializeMaterial(draft);
                 if (ImGui::CollapsingHeader("Edit SHARED material source", ImGuiTreeNodeFlags_DefaultOpen)) {
                     int model = int(draft.model), alpha = int(draft.alpha);
                     const char *models[] = {"Legacy", "PBR metallic / roughness", "Unlit"};
@@ -304,6 +308,24 @@ void DrawAssetDetails(EditorDocument &doc, EditorPanelState &state, EditorReques
                     ImGui::ColorEdit4("Base colour factor (linear)", &draft.baseColor.x);
                     ImGui::SliderFloat("Metallic", &draft.metallic, 0, 1);
                     ImGui::SliderFloat("Roughness", &draft.roughness, 0, 1);
+                    if (draft.model == MaterialModel::PBR && ImGui::TreeNode("Wet surface")) {
+                        auto response = [](const char *name, float &factor) {
+                            ImGui::SliderFloat(InspectorFieldLabel(name), &factor, 0, 1, "%.2f",
+                                               ImGuiSliderFlags_AlwaysClamp);
+                        };
+                        response("Wetness (0 dry, 1 soaked)", draft.wetness);
+                        response("Darken colour", draft.wetDarkening);
+                        response("Reduce roughness", draft.wetSmoothing);
+                        ImGui::TextWrapped("At full wetness, 0.50 halves the dry value. Darken porous "
+                                           "surfaces or smooth sealed ones. Grip stays unchanged.");
+                        auto preview = MaterialSettings(draft);
+                        ResolveMaterialWetness(preview);
+                        ImGui::ColorButton("Wet colour factor", {preview.baseColor.x, preview.baseColor.y,
+                                           preview.baseColor.z, preview.baseColor.w});
+                        ImGui::SameLine();
+                        ImGui::Text("Roughness %.3f", preview.roughness);
+                        ImGui::TreePop();
+                    }
                     ImGui::ColorEdit3("Emission (linear)", &draft.emissive.x);
                     ImGui::DragFloat("Emission intensity", &draft.emissiveIntensity, .05f, 0, 100000);
                     ImGui::SliderFloat("Normal strength", &draft.normalStrength, 0, 8);
@@ -375,6 +397,7 @@ void DrawAssetDetails(EditorDocument &doc, EditorPanelState &state, EditorReques
                     }
                 }
                 ImGui::EndDisabled();
+                edit.Record(before, ImGui::GetActiveID());
                 if (ImGui::Button(edit.Dirty() ? "Discard draft and reload" : "Reload source"))
                     edit.Load(*record);
                 if (!edit.error.empty()) ImGui::TextWrapped("%s", edit.error.c_str());

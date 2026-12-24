@@ -60,6 +60,11 @@ class EditorAssetThumbnailDemand {
 struct EditorMaterialDraft {
     MaterialDefinition value;
     std::string id, saved, error;
+    std::vector<std::string> undo, redo;
+    uint64_t revision = 0;
+    unsigned gesture = 0;
+    void Record(const std::string &before, unsigned active);
+    void Navigate(bool forward);
     bool Load(const AssetRecord &);
     bool Publish(const AssetRecord &, const AssetDatabase &);
     bool Dirty() const { return !saved.empty() && SerializeMaterial(value) != saved; }

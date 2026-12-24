@@ -512,6 +512,26 @@ picker for this project session. **View** switches between thumbnails and list.
    A changed source blocks stale saves. Record your draft values before
    reloading an externally edited file.
 
+### Wet surfaces
+
+Select a shared PBR material in Asset Details and expand **Wet surface**.
+**Wetness** ranges from 0 (dry) to 1 (soaked). **Darken colour** and
+**Reduce roughness** are fractions removed at full strength. Try 0.65 and
+0.20 on porous clay, 0.35 and 0.60 on stone or 0.05 and 0.80 on sealed glaze.
+The swatch shows the resulting linear colour factor before texture and lighting.
+A smooth surface needs a light or environment to show highlights.
+
+**Undo draft** and **Redo draft** affect this material only (32 changes per
+draft, one per continuous drag). Reload clears its history. After saving,
+Undo edits the draft again. Confirm another shared save to change the file.
+Use **Make unique** first for one object. Check for explicit colour or roughness
+overrides, which take precedence over the shared factors.
+
+The optional `wetness amount darkening smoothing` line in a `.judasmat` is
+omitted for defaults. Older readers reject this new line. Legacy and unlit
+shading ignore it. No friction, contact names, rain simulation, reflections
+pass or shader variant is added. See [runtime switching](judasjs/materials.md).
+
 **Whole renderable material** edits authored whole-instance factor/map overrides.
 Numeric material slots and each imported **Part material** select shared material
 assets and more specific overrides. Factor controls include **Base colour / opacity (linear)**, **Alpha mode**

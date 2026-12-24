@@ -275,6 +275,12 @@ bool EditorAutomation::Initialize() {
 
 void EditorAutomation::BeforeRequests(EditorRequests &requests) {
     if (autotest && std::getenv("JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES")) {
+        if (autotestFrame == 1 && std::getenv("JUDAS_EDITOR_AUTOTEST_PLAY_SIZE")) {
+            const bool full = std::getenv("JUDAS_EDITOR_AUTOTEST_1080") != nullptr;
+            SDL_SetWindowBordered(window.NativeWindow(), SDL_FALSE);
+            SDL_SetWindowSize(window.NativeWindow(), full ? 1920 : 1280, full ? 1080 : 720);
+            if (full) SDL_SetWindowFullscreen(window.NativeWindow(), SDL_WINDOW_FULLSCREEN_DESKTOP);
+        }
         if (playFrame == 1) {
             navigationCheck(requests.play, "toolbar Play activated");
             playFrame = 2;

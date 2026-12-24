@@ -1798,7 +1798,7 @@ judas_add_engine_test(judas_editor_window_routing_tests tests/EditorWindowRoutin
 judas_add_engine_test(judas_editor_v2_workspace_tests tests/EditorV2WorkspaceTests.cpp
     SOURCES src/editor/EditorPanelRegistry.cpp src/editor/EditorWorkspace.cpp src/editor/EditorPlatformPlacement.cpp src/editor/EditorPreferences.cpp src/editor/EditorHistory.cpp LIBRARIES judas_editor_design judas_imgui)
 judas_add_engine_test(judas_editor_asset_browser_tests tests/EditorAssetBrowserTests.cpp
-    SOURCES src/editor/AssetBrowserModel.cpp src/editor/AssetPublicationWorkflow.cpp LIBRARIES judas_model_import)
+    LIBRARIES judas_editor_core)
 
 judas_add_engine_test(judas_editor_v2_viewport_tests tests/EditorViewportPresenterTests.cpp LIBRARIES judas_editor_core)
 judas_add_engine_test(judas_editor_application_lifecycle_tests tests/EditorApplicationLifecycleTests.cpp LIBRARIES judas_editor_core)

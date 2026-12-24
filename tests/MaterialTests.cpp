@@ -14,6 +14,25 @@
 #include "ReliefStreet.inl"
 int main(int argc,char** argv){std::string error;unsigned checks=0,failures=0;auto check=[&](bool ok,const char* message){++checks;failures+=!ok;std::printf("%s %s\n",ok?"PASS":"FAIL",message);};std::filesystem::path out=argc>1?argv[1]:"build/m57-tests";std::filesystem::create_directories(out);
  {
+    MaterialDefinition wet,parsed;
+    const auto dry=SerializeMaterial(wet);
+    check(dry.find("wetness")==std::string::npos,"default preserves dry encoding");
+    wet.baseColor={.8f,.4f,.2f,.75f};
+    wet.wetDarkening=.5f;wet.wetSmoothing=.8f;
+    auto copy=MaterialSettings(wet);
+    ResolveMaterialWetness(copy);
+    check(copy.baseColor==wet.baseColor && copy.roughness==wet.roughness,"zero wetness preserves dry factors");
+    wet.wetness=.5f;
+    check(ParseMaterial(SerializeMaterial(wet),parsed,error) &&
+          SerializeMaterial(parsed)==SerializeMaterial(wet),"wet response round trip");
+    copy=MaterialSettings(parsed);
+    ResolveMaterialWetness(copy);
+    ResolveMaterialWetness(copy);
+    check(copy.baseColor==glm::vec4(.6f,.3f,.15f,.75f) && std::abs(copy.roughness-.3f)<1e-5f &&
+          parsed.wetness==.5f && parsed.roughness==.5f,"resolve once without changing author data or opacity");
+    for(auto invalid:{"1.1 0 0","0 -1 0","0 0 2","0.3 0.5","nan 0 0"})
+        check(!ParseMaterial(std::string("JudasMaterial 1 wetness ")+invalid,parsed,error),
+              "reject malformed wetness");
     MaterialDefinition height,loaded;
     check(SerializeMaterial(height).find("map 5 ")==std::string::npos,"legacy five-map format");
     height.maps[5].asset="57575757575757575757575757575701";

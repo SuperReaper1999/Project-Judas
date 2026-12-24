@@ -34,6 +34,18 @@ it cannot describe every different source material in a multipart model.
 At most 64 runtime target bindings can be held by one Render component; clearing
 a target retires that binding and its resource demand.
 
+### Switching wetness in a game
+
+Author [dry and wet PBR variants](../EDITOR_GUIDE.md#wet-surfaces) and keep
+both referenced in the exported content. Switch one instance with
+`this.entity.material(0).assign(soaked ? wetId : dryId)` using registered asset
+IDs. This does not edit either shared file. Existing explicit colour and
+roughness overrides still win. There is no script `wetness` setter.
+For a continuous response, use `set` with dry linear RGB multiplied by
+`1 - amount * darkening` and dry roughness by `1 - amount * smoothing`.
+Preserve opacity and always start from the known dry factors to avoid
+compounding. The renderer resolves these factors on its own upload copy.
+
 ### Writes and reset
 
 `assign(assetID)` selects a registered material for this runtime target; `""`
