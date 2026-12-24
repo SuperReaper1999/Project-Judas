@@ -10,6 +10,8 @@ A tiny enemy can offer `patrol` and `hide`. A simulated person can offer meals,
 beds, work and conversations. Both use the same decisions, action lifecycle,
 cooldowns and inspection; the smaller project need not adopt the larger policy.
 
+See also the optional [Community Workshop](../tests/living_world/README.md) for persistent, NPC-specific experiences and relationship facts.
+
 Start with the editable [Little Haven project](../projects/ai_workshop/README.md)
 and the [JudasJS API](judasjs/ai.md). Navigation and movement remain existing
 subsystems, not a second AI-owned physics engine.
