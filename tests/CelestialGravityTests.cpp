@@ -75,7 +75,7 @@ RunResult SimulateOrbit(const glm::quat& frame, float massA, float massB,
     glm::vec3 previousRelative = positionB - positionA;
     const int maxSteps = static_cast<int>(std::ceil(expectedPeriod * revolutions / dt)) + 4;
     for (int step = 0; step < maxSteps; ++step) {
-        gravity.ApplyForces(world);
+        gravity.ApplyForces(world, dt);
         world.Step(dt);
         const glm::vec3 currentA = world.GetTransform(a).position;
         const glm::vec3 currentB = world.GetTransform(b).position;
@@ -116,14 +116,35 @@ RunResult SimulateOrbit(const glm::quat& frame, float massA, float massB,
         result.b = currentB;
         result.va = currentVa;
         result.vb = currentVb;
-        if (accumulatedAngle >= 2.0 * glm::pi<double>() * revolutions) break;
     }
+    // Compare rotated trajectories at the same physical time. Independently
+    // stopping on a threshold crossing can compare ticks one step apart.
+    Check(accumulatedAngle >= 2.0 * glm::pi<double>() * revolutions,
+          "all requested revolutions complete within the integration window");
     world.Shutdown();
     return result;
 }
 } // namespace
 
 int main() {
+    // A mid-step impact ends the free-flight anchor. Neither the final
+    // transform nor its published motion may continue through the floor.
+    for (bool orbital : {false, true}) {
+        PhysicsWorld world;
+        Check(world.Init(), "contact world initialized");
+        world.CreateStaticBox({0,-.5f,0}, {4,.5f,4}, 0, 0);
+        const auto ball = world.CreateDynamicSphere({0,.55f,0}, .5f, 1, 0, 0);
+        if (orbital) world.ApplyOrbitalImpulse(ball, {0,-6,0});
+        else world.ApplyLinearImpulse(ball, {0,-6,0});
+        world.Step(1.f / 60);
+        const auto segments = world.GetBodyMotionSegments(ball);
+        const auto position = world.GetTransform(ball).position;
+        Check(world.LastStepContactCount() && std::abs(position.y - .5f) < 1e-5f &&
+              Length(world.GetLinearVelocity(ball)) < 1e-5, "impact interrupts drift");
+        Check(!segments.empty() && segments.back().endPose.position == position,
+              "motion ledger follows the impact");
+        world.Shutdown();
+    }
     // Independent inverse-square magnitude/direction check and singular input.
     const glm::vec3 force = CelestialGravity::ForceOnB(
         glm::vec3(0.0f), 2.0e4f, glm::vec3(3.0f, 4.0f, 0.0f), 5.0e4f);
@@ -170,6 +191,7 @@ int main() {
                                Length(unequalOrbit.b - unequalOrbit.center);
     Check(std::abs(actualRatio - 2.0) < 0.015,
           "unequal masses move in inverse mass proportion around their barycentre");
+    std::printf("Unequal-mass barycentre drift %.9g m\n", unequalOrbit.maxBarycentreDrift);
     Check(unequalOrbit.maxBarycentreDrift < 1.0e-3,
           "unequal-mass barycentre remains stable within 1 mm");
     Check(Length(unequalOrbit.a - unequalOrbit.center) > 1.0 &&
@@ -203,7 +225,7 @@ int main() {
     perturbedWorld.SetLinearVelocity(b, glm::vec3(0.0f, speed, 0.0f));
     CelestialGravity perturbGravity({a, b});
     perturbedWorld.ApplyLinearImpulse(a, glm::vec3(0.0f, 0.0f, mass * 5.0f));
-    perturbGravity.ApplyForces(perturbedWorld);
+    perturbGravity.ApplyForces(perturbedWorld, 1.0f / 60.0f);
     perturbedWorld.Step(1.0f / 60.0f);
     const glm::vec3 perturbedPosition = perturbedWorld.GetTransform(a).position;
     const glm::vec3 perturbedVelocity = perturbedWorld.GetLinearVelocity(a);
@@ -225,7 +247,7 @@ int main() {
     CelestialGravity escapeGravity({escapeA, escapeB});
     escapeWorld.ApplyLinearImpulse(escapeA, glm::vec3(0.0f, -mass * 20.0f, 0.0f));
     for (int i = 0; i < 600; ++i) {
-        escapeGravity.ApplyForces(escapeWorld);
+        escapeGravity.ApplyForces(escapeWorld, 1.0f / 60.0f);
         escapeWorld.Step(1.0f / 60.0f);
     }
     const double escapedSeparation = Length(escapeWorld.GetTransform(escapeB).position -

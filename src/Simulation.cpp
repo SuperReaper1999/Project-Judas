@@ -122,7 +122,7 @@ void StepWorld(RuntimeWorld& world, const InputSystem& input,
                                 BodyHandle{},[&world](size_t slot,glm::vec3 position){
                                     return world.SampleEntityGravity(world.DynamicVisuals()[slot].id,position);
                                 });
-    world.Celestial().ApplyForces(physics);
+    world.Celestial().ApplyForces(physics, fixedDeltaTime);
     // Cross-fidelity forces use the same pre-step geometry and one shared
     // force per pair; the coarse velocity kick precedes both pose advances.
     ApplyCoarseCelestialForces(world, fixedDeltaTime);

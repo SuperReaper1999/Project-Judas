@@ -665,6 +665,14 @@ glm::vec3 PhysicsWorld::GetCenterOfMass(BodyHandle handle) const {
     return body ? body->rigidBody.position : glm::vec3(0);
 }
 
+void PhysicsWorld::ApplyOrbitalImpulse(BodyHandle handle, const glm::vec3 &impulse) {
+    auto* body = m_impl->Get(handle);
+    if (!body || !body->isDynamic || body->simulationSuspended || !FiniteVector(impulse))
+        return;
+    ApplyLinearImpulse(handle, impulse);
+    body->orbitalKick = true;
+}
+
 void PhysicsWorld::ApplyLinearImpulse(BodyHandle handle, const glm::vec3 &impulse, bool wake) {
     Impl::Body *body = m_impl->Get(handle);
     if (!body || body->simulationSuspended || !body->isDynamic)

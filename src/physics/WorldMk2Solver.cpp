@@ -800,6 +800,7 @@ void PhysicsWorld::Impl::Mk2Solve(float dt, const PhysicsWorld::VelocityCoupling
             s.rb->linearVelocity += s.gravityStep * float(substeps);
             s.gravityStep = glm::vec3(0);
         }
+        if (s.constrained) bodies[s.slot].anchoredFlight = false;
         s.constrained |= s.dynamic;
     }
 
@@ -1501,6 +1502,16 @@ void PhysicsWorld::Impl::Mk2Solve(float dt, const PhysicsWorld::VelocityCoupling
                 drift.angularVelocity += pseudoAngular[i] + contactProjectionAngular[i];
                 AppendDynamicRigidMotion(interval[i], MakeHandle(s.slot).id, drift, 0, h);
                 auto& anchor = linearAnchors[i];
+                // Round uninterrupted gravity drift from the fixed-step origin
+                // once, just as Coarse does. Never re-anchor through contact.
+                if (!anchor.valid && contactPhaseContext && body.anchoredFlight) {
+                    const double elapsed = double(contactPhaseContext->index) * dt;
+                    if (body.flightVelocity != drift.linearVelocity ||
+                        body.flightOrigin + body.flightVelocity * float(elapsed) != drift.position)
+                        body.anchoredFlight = false;
+                    else
+                        anchor = {body.flightOrigin, body.flightVelocity, -elapsed, true};
+                }
                 if (!anchor.valid || anchor.velocity != drift.linearVelocity ||
                     anchor.origin + anchor.velocity * float(begin-anchor.time) != drift.position) {
                     anchor = {drift.position, drift.linearVelocity, begin, true};

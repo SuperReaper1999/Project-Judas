@@ -6,8 +6,11 @@ glm::vec3 CelestialGravity::ForceOnB(const glm::vec3& positionA, float massA,
                                       const glm::vec3& positionB, float massB) {
     if (!(massA > 0.0f) || !(massB > 0.0f) ||
         !std::isfinite(massA) || !std::isfinite(massB)) return glm::vec3(0.0f);
-    return massB * AccelerationFromPointMass(
-        positionA, kGravitationalConstant * massA, positionB);
+    // Preserve the relative position and mass product until the shared force is rounded.
+    const auto offset = glm::dvec3(positionA) - glm::dvec3(positionB);
+    const double r2 = glm::dot(offset, offset);
+    if (!(r2 > 0) || !std::isfinite(r2)) return glm::vec3(0);
+    return glm::vec3(offset * (double(kGravitationalConstant) * massA * massB / (r2 * std::sqrt(r2))));
 }
 
 glm::vec3 CelestialGravity::AccelerationFromPointMass(
@@ -24,7 +27,7 @@ glm::vec3 CelestialGravity::AccelerationFromPointMass(
     return displacement * (magnitude / std::sqrt(distanceSquared));
 }
 
-void CelestialGravity::ApplyForces(PhysicsWorld& physics) const {
+void CelestialGravity::ApplyForces(PhysicsWorld& physics, float dt) const {
     for (std::size_t i = 0; i < m_bodies.size(); ++i) {
         const BodyHandle a = m_bodies[i];
         if (!physics.IsDynamicBody(a)) continue;
@@ -36,8 +39,9 @@ void CelestialGravity::ApplyForces(PhysicsWorld& physics) const {
             const BodyTransform transformB = physics.GetTransform(b);
             const glm::vec3 forceOnB = ForceOnB(transformA.position, massA,
                                                  transformB.position, physics.GetMass(b));
-            physics.ApplyForce(a, -forceOnB);
-            physics.ApplyForce(b, forceOnB);
+            const glm::vec3 impulse = forceOnB * dt;
+            physics.ApplyOrbitalImpulse(a, -impulse);
+            physics.ApplyOrbitalImpulse(b, impulse);
         }
     }
 }

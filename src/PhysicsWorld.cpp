@@ -88,6 +88,13 @@ void PhysicsWorld::Step(float fixedDeltaTime, const VelocityCoupling *coupling) 
         std::vector<AccelerationSource> accelerationSources;
         for (auto slot : w.aliveSlots) {
             auto& body=w.bodies[slot];
+            body.anchoredFlight = !coupling && !body.sleeping &&
+                (body.orbitalKick || body.stepVelocityDelta != glm::vec3(0));
+            body.orbitalKick = false;
+            if (body.anchoredFlight) {
+                body.flightOrigin = body.rigidBody.position;
+                body.flightVelocity = body.rigidBody.linearVelocity;
+            }
             if (!body.isDynamic || body.rigidBody.IsStatic() || body.simulationSuspended)
                 continue;
             const auto delta=body.stepVelocityDelta;

@@ -471,6 +471,9 @@ public:
         const std::function<bool(BodyHandle)>& include = {});
     bool HasRestoredCompletedContactObservations(float fixedDeltaTime) const;
 
+    // Immediate centre impulse. Preserve a single translation origin across
+    // the next Step's intervals only while free flight remains uninterrupted.
+    void ApplyOrbitalImpulse(BodyHandle handle, const glm::vec3& impulse);
     void ApplyLinearImpulse(BodyHandle handle, const glm::vec3& impulse,bool wake=true);
     void ApplyAngularImpulse(BodyHandle handle, const glm::vec3& impulse,bool wake=true);
     void ApplyImpulseAtPoint(BodyHandle handle, const glm::vec3& impulse,

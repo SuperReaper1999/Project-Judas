@@ -37,8 +37,7 @@ void ApplyCoarseCelestialForces(RuntimeWorld& world, float dt) {
     };
     std::vector<Participant> participants;
     participants.reserve(world.CelestialParticipants().size() + coarseCount);
-    // This is the runtime's actual Full participant set, including a Local
-    // vehicle even when that vehicle has no explicit celestial component.
+    // Use the same explicit Full participant set as the live pair solver.
     for (BodyHandle handle : world.CelestialParticipants()) {
         if (physics.IsDynamicBody(handle))
             participants.push_back({physics.GetTransform(handle).position, physics.GetMass(handle), handle, nullptr});
@@ -66,7 +65,7 @@ void ApplyCoarseCelestialForces(RuntimeWorld& world, float dt) {
             // assumption. Ordinary supported Coarse props remain untouched.
             if (p.force != glm::vec3(0.0f)) p.coarse->coarseMotion = CoarseMotion::Inertial;
         } else {
-            physics.ApplyForce(p.body, p.force);
+            physics.ApplyOrbitalImpulse(p.body, p.force * dt);
         }
     }
 }

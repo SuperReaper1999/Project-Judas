@@ -189,6 +189,9 @@ struct PhysicsWorld::Impl {
         // Velocity added by ApplyLinearAcceleration (or deferred gravity)
         // since the last Step. MK2 re-applies it per substep; MK1 ignores it.
         glm::vec3 stepVelocityDelta{0};
+        // Transient integration data, never persisted between fixed steps.
+        bool orbitalKick = false, anchoredFlight = false;
+        glm::vec3 flightOrigin{0}, flightVelocity{0};
         bool alive = false;
         // Milestone 29: a slot is reused after DestroyBody; the generation
         // in the handle's upper bits makes a handle from a previous

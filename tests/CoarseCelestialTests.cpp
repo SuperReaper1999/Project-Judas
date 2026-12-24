@@ -23,7 +23,7 @@ glm::dvec3 Force(glm::dvec3 a, double ma, glm::dvec3 b, double mb) {
     const double distance = std::sqrt(r.x*r.x + r.y*r.y + r.z*r.z);
     return r * (g * ma * mb / (distance*distance*distance));
 }
-void Case(const char* name, bool localVehicle, bool bothCoarse, bool initiallyResting,
+void Case(const char* name, bool boxB, bool bothCoarse, bool initiallyResting,
           bool reversedOrder, const glm::quat& rotation, const glm::vec3& translation,
           const glm::vec3& boost) {
     Scene scene; scene.Settings().name = name;
@@ -34,13 +34,12 @@ void Case(const char* name, bool localVehicle, bool bothCoarse, bool initiallyRe
         auto& body = scene.CreateObject(i == 0 ? "A" : "B"); ids[i] = body.id;
         body.transform.position = translation + rotation * glm::vec3(i == 0 ? -5.0f : 5.0f, 0, 0);
         body.body = SceneBodyComponent{}; body.body->motion = SceneBodyMotion::Dynamic;
-        body.body->shape = localVehicle && i == 1 ? SceneShape::Box : SceneShape::Sphere;
+        body.body->shape = boxB && i == 1 ? SceneShape::Box : SceneShape::Sphere;
         body.body->radius = 0.1f; body.body->halfExtents = glm::vec3(0.1f);
         body.body->mass = authoredMass[i]; body.body->friction = 0; body.body->restitution = 0;
         body.body->initialLinearVelocity = boost + rotation * (initiallyResting ? glm::vec3(0) :
             (i == 0 ? glm::vec3(.3f,-.2f,.1f) : glm::vec3(-8.0f,.4f,-.2f)));
-        if (localVehicle && i == 1) body.celestial = SceneCelestialComponent{};
-        else body.celestial = SceneCelestialComponent{};
+        body.celestial = SceneCelestialComponent{};
     }
     std::string text, error; SaveSceneToString(scene, text); Scene loaded;
     Check(LoadSceneFromString(text, loaded, error), std::string(name)+" serialized_scene");
@@ -75,6 +74,47 @@ void Case(const char* name, bool localVehicle, bool bothCoarse, bool initiallyRe
     }
     Check(worst<2e-6,std::string(name)+" closed_system_momentum_budget");
 }
+// Two Full participants plus a Coarse third require both pair owners in
+// one tick. Non-collinear separations make missing/doubled terms observable.
+void MixedTriangle() {
+    Scene scene;
+    EntityId ids[3]{};
+    const glm::vec3 start[] = {{0,0,0}, {10,0,0}, {0,10,0}};
+    const float mass[] = {1e12f, 2e12f, 3e12f};
+    for (int i=0; i<3; ++i) {
+        auto& body = scene.CreateObject("Orbiter");
+        ids[i] = body.id;
+        body.transform.position = start[i];
+        body.body = SceneBodyComponent{};
+        body.body->motion = SceneBodyMotion::Dynamic;
+        body.body->shape = SceneShape::Sphere;
+        body.body->radius = .1f;
+        body.body->mass = mass[i];
+        body.celestial = SceneCelestialComponent{};
+    }
+    RuntimeWorld world;
+    Window window;
+    window.SetTestInputMode(true);
+    std::string error;
+    if (!world.Build(scene, nullptr, error) ||
+        !world.SetEntityFidelity(ids[2], SimulationFidelity::Coarse, &error)) {
+        Check(false, "mixed triangle setup " + error);
+        return;
+    }
+    StepPlayedWorld(world, window, dt);
+    ++steps;
+    for (int i=0; i<3; ++i) {
+        glm::dvec3 dv(0);
+        for (int j=0; j<3; ++j)
+            if (i != j) dv += Force(start[i],mass[i],start[j],mass[j]) * (double(dt)/mass[i]);
+        EntityPhysicalState state{};
+        world.GetEntityState(ids[i],state);
+        Check(glm::length(glm::dvec3(state.linearVelocity)-dv)<5e-6,
+              "mixed triangle single reciprocal kick " + std::to_string(i));
+        Check(glm::length(glm::dvec3(state.position)-glm::dvec3(start[i])-dv*double(dt))<2e-6,
+              "mixed triangle kick before drift " + std::to_string(i));
+    }
+}
 void AuthoredGravityAcrossFidelity() {
     Scene scene; scene.Settings().name = "FTFT7 authored gravity fidelity";
     auto& source = scene.CreateObject("Static source"); source.body = SceneBodyComponent{};
@@ -108,12 +148,13 @@ void AuthoredGravityAcrossFidelity() {
 int main() {
     const glm::quat identity(1,0,0,0), rotated=glm::angleAxis(.73f,glm::normalize(glm::vec3(2,-1,3)));
     Case("full_coarse",false,false,false,false,identity,glm::vec3(0),glm::vec3(0));
-    Case("coarse_local_vehicle",true,false,false,false,identity,glm::vec3(0),glm::vec3(0));
+    Case("coarse_with_full_box",true,false,false,false,identity,glm::vec3(0),glm::vec3(0));
     Case("coarse_coarse",false,true,false,false,identity,glm::vec3(0),glm::vec3(0));
     Case("coarse_at_rest",false,false,true,false,identity,glm::vec3(0),glm::vec3(0));
     Case("both_coarse_at_rest",false,true,true,false,identity,glm::vec3(0),glm::vec3(0));
     Case("rotated_translated",true,false,false,false,rotated,glm::vec3(32,-16,24),glm::vec3(0));
     Case("reversed_creation_boost",true,false,false,true,rotated,glm::vec3(32,-16,24),glm::vec3(3,-2,1));
+    MixedTriangle();
     AuthoredGravityAcrossFidelity();
     std::printf("FTFT7 coarse celestial: %d checks, %d failures, %d steps\n",checks,failures,steps);
     return failures?1:0;

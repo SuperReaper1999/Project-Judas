@@ -39,7 +39,7 @@ struct Configuration {
     float radius = 0.1f, thrustA = 0;
     double angle = 0;
     glm::dvec3 translation{0}, origin{0}, boost{0};
-    bool vehicleB = false, celestialB = true, reverseOrder = false;
+    bool boxB = false, celestialB = true, reverseOrder = false;
     float dt = 1.0f / 60.0f;
     int steps = 720;
 };
@@ -73,7 +73,7 @@ struct Played {
             object.transform.position = glm::vec3(c.translation + Rotate({factor * c.separation, 0, 0}, c.angle));
             object.body = SceneBodyComponent{};
             object.body->motion = SceneBodyMotion::Dynamic;
-            object.body->shape = second && c.vehicleB ? SceneShape::Box : SceneShape::Sphere;
+            object.body->shape = second && c.boxB ? SceneShape::Box : SceneShape::Sphere;
             object.body->radius = c.radius;
             object.body->halfExtents = glm::vec3(c.radius);
             object.body->mass = second ? c.massB : c.massA;
@@ -137,6 +137,16 @@ void FirstStep(Configuration c) {
     const auto dvA = result.va - initial.va, dvB = result.vb - initial.vb;
     std::set<unsigned int> unique;
     for (auto handle : played.world.CelestialParticipants()) unique.insert(handle.id);
+    // The retired vehicle component is no longer present on this box.
+    // A shape alone must never opt an ordinary body into mutual attraction.
+    if (!c.celestialB) {
+        Check(played.world.CelestialParticipants().size() == 1 && unique.count(played.a.id),
+              c.name + " only the explicitly opted-in body participates");
+        Check(dvA == glm::dvec3(0) && dvB == glm::dvec3(0), c.name + " no unsolicited impulse");
+        Check(result.a == initial.a && result.b == initial.b, c.name + " bodies remain at rest");
+        Check(played.world.Physics().LastStepContactCount() == 0, c.name + " collision-free");
+        return;
+    }
     Check(played.world.CelestialParticipants().size() == 2 && unique.size() == 2,
           c.name + " exactly one registration per physical body");
     Check(glm::length(dvA - expectedA) <= 2e-6 * glm::length(expectedA) + 1e-10 &&
@@ -242,10 +252,10 @@ void Equivalent(const Result& reference, const Result& other, const Configuratio
 }
 void Run(bool witnessOnly) {
     Configuration c;
-    c.name = "box_with_explicit_celestial"; c.vehicleB = true;
+    c.name = "box_with_explicit_celestial"; c.boxB = true;
     FirstStep(c);
     if (witnessOnly) return;
-    c.name = "local_vehicle_automatic_participant"; c.celestialB = false; FirstStep(c);
+    c.name = "box_without_celestial"; c.celestialB = false; FirstStep(c);
     c = Configuration{}; c.name = "unequal_pair_first_force"; FirstStep(c);
     c.angle = 1.17; c.name = "rotated_pair_first_force"; FirstStep(c);
     c = Configuration{}; c.name = "circular_60";

@@ -30,9 +30,9 @@ public:
                                                 float gravitationalParameter,
                                                 const glm::vec3& bodyPosition);
 
-    // Accumulates equal-and-opposite forces for each valid dynamic pair.
+    // Kick each dynamic pair once at its sampled separation, before drift.
     // Call once per authoritative fixed step before PhysicsWorld::Step.
-    void ApplyForces(PhysicsWorld& physics) const;
+    void ApplyForces(PhysicsWorld& physics, float dt) const;
 
 private:
     std::vector<BodyHandle> m_bodies;

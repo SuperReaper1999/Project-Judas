@@ -35,7 +35,7 @@ class RuntimeWorld;
 // them.
 // Call before PhysicsWorld::Step, once per fixed step. Each pair involving a
 // Coarse celestial is evaluated from start-of-step poses exactly once; Full
-// bodies receive accumulated force and Coarse records its reciprocal velocity
+// bodies receive the accumulated impulse and Coarse records its reciprocal velocity
 // kick. Full/Full pair forces remain owned by CelestialGravity::ApplyForces.
 void ApplyCoarseCelestialForces(RuntimeWorld& world, float fixedDeltaTime);
 

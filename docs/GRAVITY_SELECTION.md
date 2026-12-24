@@ -44,7 +44,11 @@ spheres apart and add **Celestial** to both. Each uses **Body** mass in kg.
 Double the separation and the initial attraction drops to one quarter.
 Ordinary prop masses produce tiny accelerations. The engine test uses
 two 10¹⁴ kg bodies 30 m apart with opposite tangential velocities. This is
-a physics fixture, not a guaranteed stable orbit preset. A static body's
+a physics fixture. The simulation samples each pair once at the start of
+the fixed tick, applies equal and opposite impulses, then advances motion.
+A pair involving a Coarse participant is handled separately, once. Smaller
+fixed steps improve orbit accuracy. Close approaches, long integrations and
+large world coordinates still need validation for your scene. A static body's
 positive gravitational parameter (G × mass, m³/s²) supplies source data for
 systems such as atmospheres. It does not add a dynamic pair or a region.
 

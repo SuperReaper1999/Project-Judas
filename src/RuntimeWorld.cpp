@@ -781,8 +781,7 @@ bool RuntimeWorld::AppendSceneObjects(const Scene& scene, bool authored,
 }
 
 void RuntimeWorld::RebuildCelestialParticipants() {
-    // Pairwise Newtonian set: every LIVE dynamic celestial body, plus a
-    // vehicle that samples local gravity (the classic scene's spacecraft).
+    // Only live, explicitly opted-in Full bodies belong to the pair solver.
     // Coarse celestial entities contribute through CoarseSimulation and
     // Simulation's coarse-to-live pass instead.
     m_celestialParticipants.clear();
