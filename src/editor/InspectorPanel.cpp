@@ -145,11 +145,11 @@ const char *ComponentPurpose(const char *name) {
     if (type == "Wheel")
         return "Vehicle wheel, suspension and tyre settings. Check the chassis binding before driving.";
     if (type == "Gravity region")
-        return "Bounded acceleration. Rotate a uniform region or position the centre of a radial one.";
+        return "Uniform (Faithful) for floors and tilted rooms. Radial (Radical) for a planet.";
     if (type == "Gravity selection")
-        return "Override gravity on this entity only. Remove the component to use spatial regions.";
+        return "Override this entity only. Remove the component to follow spatial regions again.";
     if (type == "Celestial")
-        return "Opt-in Newtonian gravity for physics bodies, independent of walking regions.";
+        return "Newtonian gravity for participating bodies. Use a Gravity region for walking.";
     if (type == "Basic water")
         return "An inexpensive water surface and swimming area; no advanced fluid simulation.";
     if (type == "Landscape")

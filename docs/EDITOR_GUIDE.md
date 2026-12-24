@@ -108,7 +108,8 @@ Live values and their temporary locks remain separate during Play.
   Pick a text element to edit its label and anchor above the layout details.
   An anchor preset resets the offset. A localization key can override the label.
   Save document edits separately. Check the binding if the button is disabled.
-- **How gravity works** links to the [gravity walkthrough](GRAVITY_SELECTION.md#first-gravity-walkthrough).
+- Search **Faithful** or **Radical** in the command palette for a gravity region.
+  In the Inspector, **How gravity works** links to the [gravity walkthrough](GRAVITY_SELECTION.md#first-gravity-walkthrough).
 
 ### Author a menu and HUD
 

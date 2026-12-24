@@ -315,6 +315,38 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                 return window;
         return nullptr;
     };
+    if (std::string(route) == "gravity") {
+        chord(12, ImGuiKey_P, true);
+        if(frame==16)io.AddInputCharactersUTF8("faithful");
+        if(frame==18||frame==19)io.AddKeyEvent(ImGuiKey_Enter,frame==18);
+        if(frame==25){
+            const auto* region=doc.SelectedObject();
+            navigationCheck(region&&region->gravity&&region->gravity->kind==SceneGravityKind::Uniform&&
+                            region->gravity->regionShape==SceneRegionShape::Box,"gravity palette creates uniform box");
+            doc.Select(13);
+        }
+        if(frame==28)ui.revealComponent="Gravity selection";
+        if(frame==30)ui.inspectorTask="Gravity selection";
+        if(frame==35||frame==42){
+            auto* panel=draftPanel("Inspector component properties");
+            if(panel)ImGui::ActivateItemByID(panel->GetID(frame==35?"Earth down":"Zero gravity"));
+        }
+        auto isY=[&](float y){
+            const auto* player=doc.GetScene().Find(13);
+            return player&&player->gravitySelection&&player->gravitySelection->acceleration==glm::vec3(0,y,0);
+        };
+        if(frame==40)navigationCheck(isY(-9.81f),"world down preset");
+        if(frame==47)navigationCheck(isY(0),"zero preset");
+        chord(49,ImGuiKey_Z);
+        if(frame==54)navigationCheck(isY(-9.81f),"undo one gravity override");
+        chord(56,ImGuiKey_Y);
+        chord(62,ImGuiKey_S);
+        if(frame==70){
+            navigationCheck(isY(0)&&!doc.IsDirty(),"gravity redo and save");
+            app.m_quit=true;
+        }
+        return;
+    }
     if (std::string(route) == "player-settings") {
         chord(12, ImGuiKey_P, true);
         if (frame == 16) io.AddInputCharactersUTF8("tps");

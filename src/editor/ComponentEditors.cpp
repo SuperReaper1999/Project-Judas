@@ -186,7 +186,7 @@ namespace {
 const char* const kShapeNames[] = {"box", "sphere", "compound", "mesh", "terrain", "convex hull", "static triangle mesh"};
 const char* const kBodyShapeNames[] = {"box", "sphere", "compound", "(mesh: not a body shape)", "terrain", "convex hull", "static triangle mesh"};
 const char* const kMotionNames[] = {"static", "dynamic", "kinematic"};
-const char* const kGravityKindNames[] = {"radial", "uniform"};
+const char* const kGravityKindNames[] = {"Radial (Radical)", "Uniform"};
 const char* const kRegionNames[] = {"sphere", "box"};
 const char* const kLightKindNames[] = {"point", "spot"};
 const char* const kVehicleGravityNames[] = {"local", "celestial"};
@@ -935,31 +935,52 @@ void DrawRagdoll(EditorDocument& doc,SceneObject& object,EditorPanelState& state
 }
 
 void DrawGravitySelection(EditorDocument& doc,SceneObject& object,EditorPanelState&){
-    auto candidate=*object.gravitySelection;
-    const char* modes[]={"Uniform acceleration","Selected field"};
-    int mode=int(candidate.mode);bool changed=false;
-    if(ImGui::Combo(InspectorFieldLabel("Gravity selection mode"),&mode,modes,2)){
-        GravitySelection next;next.mode=GravitySelection::Mode(mode);
-        if(next.mode==GravitySelection::Mode::Field){
-            for(const auto& source:doc.GetScene().Objects())if(source.gravity){next.source=source.id;break;}
+    auto& selection=*object.gravitySelection;
+    const bool uniform=selection.mode==GravitySelection::Mode::Uniform;
+    auto label=[](const SceneObject& field){
+        return (field.name.empty()?std::string("Unnamed"):field.name)+" (#"+std::to_string(field.id)+")";
+    };
+    const auto* current=uniform?nullptr:doc.GetScene().Find(selection.source);
+    const std::string preview=uniform?"World acceleration":
+        current&&current->gravity?label(*current):"Missing field";
+    GravitySelection next;
+    bool change=false;
+    if(InspectorFieldLabel field("Gravity selection mode","Use gravity from");ImGui::BeginCombo(field,preview.c_str())){
+        if(ImGui::Selectable("World acceleration",uniform)&&!uniform)change=true;
+        ImGui::Separator();
+        bool found=false;
+        for(const auto& source:doc.GetScene().Objects())if(source.gravity){
+            found=true;
+            if(ImGui::Selectable(label(source).c_str(),source.id==selection.source)){
+                next.mode=GravitySelection::Mode::Field;
+                next.source=source.id;
+                change=next.source!=selection.source;
+            }
         }
-        std::string error;
-        if(ValidGravitySelection(next,error)){candidate=next;changed=true;}
+        if(!found)ImGui::TextWrapped("Create a Gravity region to choose a field.");
+        ImGui::EndCombo();
     }
-    if(candidate.mode==GravitySelection::Mode::Uniform)
-        changed|=ImGui::DragFloat3(InspectorFieldLabel("Acceleration (world m/s^2)"),&candidate.acceleration.x,.05f);
-    else{
-        auto* source=doc.GetScene().Find(candidate.source);
-        if (InspectorFieldLabel field("Selected gravity field"); ImGui::BeginCombo(field,source?source->name.c_str():"Missing field")){
-            for(const auto& field:doc.GetScene().Objects())if(field.gravity&&ImGui::Selectable((field.name+" ##"+std::to_string(field.id)).c_str(),field.id==candidate.source)){
-                candidate.source=field.id;changed=true;}
-            ImGui::EndCombo();}
+    if(change){
+        doc.BeginEdit();
+        selection=next;
+        doc.CommitEdit();
+        return;
     }
-    ImGui::TextWrapped("Optional entity-local gravity. Remove this component to restore spatial routing. Does not change children, camera or support ownership. Create a Gravity region before choosing Selected field.");
-    std::string error;
-    if(!ValidGravitySelection(candidate,error)){ImGui::TextColored(ImVec4(1,.3f,.2f,1),"%s",error.c_str());return;}
-    // One valid history action, including mode/source/vector together.
-    if(changed){doc.BeginEdit();object.gravitySelection=candidate;doc.CommitEdit();}
+    if(!uniform){
+        ImGui::TextWrapped("Uses the chosen field even outside its bounds. A missing source falls back to spatial gravity.");
+        return;
+    }
+    ImGui::TextWrapped("World axes, independent of this object's rotation. A new override starts at zero.");
+    const bool zero=ImGui::Button("Zero gravity");
+    if(ImGui::GetContentRegionAvail().x>210)ImGui::SameLine();
+    const bool earth=ImGui::Button("Earth down");
+    if(zero||earth){
+        doc.BeginEdit();
+        selection.acceleration=glm::vec3(0,earth?-9.81f:0,0);
+        doc.CommitEdit();
+        return;
+    }
+    DragVec3(doc,"Acceleration (m/s^2)",selection.acceleration,.05f);
 }
 void DrawJoint(EditorDocument& doc, SceneObject& object, EditorPanelState&) {
     auto& joint=*object.joint;auto& settings=joint.settings;
@@ -1210,14 +1231,29 @@ void DrawBody(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
 
 void DrawGravity(EditorDocument& doc, SceneObject& o, EditorPanelState&) {
     SceneGravityComponent& g = *o.gravity;
-    Combo(doc, "Kind", g.kind, kGravityKindNames, 2);
-    DragScalar(doc, "Magnitude (m/s^2)", g.magnitude, 0.01f, 0.0f, 1000.0f);
-    Combo(doc, "Region", g.regionShape, kRegionNames, 2);
-    if (g.regionShape == SceneRegionShape::Sphere) DragScalar(doc, "Region radius", g.regionRadius, 0.1f, 0.0f, 1.0e6f);
-    else DragVec3(doc, "Region half extents", g.regionHalfExtents, 0.1f);
-    ImGui::TextDisabled(g.kind == SceneGravityKind::Radial ? "Pulls toward this object's position."
-                                                            : "Pulls along this object's local -Y.");
-    ImGui::TextDisabled("Earlier regions win overlaps. Outside all regions spatial gravity is zero.");
+    Combo(doc, "Pull", g.kind, kGravityKindNames, 2);
+    if(g.kind==SceneGravityKind::Uniform){
+        ImGui::TextWrapped("Rotate the region to aim its local -Y. Zero strength makes a weightless volume.");
+        if(!o.parent){
+            const auto a=glm::normalize(o.transform.rotation)*glm::vec3(0,-g.magnitude,0);
+            ImGui::TextWrapped("World acceleration (m/s^2)  %.3g, %.3g, %.3g",a.x,a.y,a.z);
+        }
+    }else ImGui::TextWrapped("Pulls toward this centre at constant strength. At the centre the pull is zero.");
+    DragScalar(doc, "Strength (m/s^2)", g.magnitude, 0.01f, 0.0f, 1000.0f);
+    Combo(doc, "Boundary", g.regionShape, kRegionNames, 2);
+    if (g.regionShape == SceneRegionShape::Sphere)
+        DragScalar(doc, "Radius (m)", g.regionRadius, 0.1f, 0.0f, 1.0e6f);
+    else {
+        DragVec3(doc, "Half extents (m)", g.regionHalfExtents, 0.1f);
+        const auto size=2.f*g.regionHalfExtents;
+        ImGui::TextWrapped("Full box  %.3g x %.3g x %.3g m. Rotates with the region.",size.x,size.y,size.z);
+    }
+    int order=0;
+    for(const auto& item:doc.GetScene().Objects()){
+        if(item.gravity)++order;
+        if(item.id==o.id)break;
+    }
+    ImGui::TextWrapped("Scene field %d. First match wins, even at zero strength. Outside all fields the pull is zero.",order);
 }
 
 void DrawLight(EditorDocument& doc, SceneObject& o, EditorPanelState&) {
@@ -1245,7 +1281,12 @@ void DrawLight(EditorDocument& doc, SceneObject& o, EditorPanelState&) {
 
 void DrawCelestial(EditorDocument& doc, SceneObject& o, EditorPanelState&) {
     DragScalar(doc, "Gravitational parameter (static, m^3/s^2)", o.celestial->gravitationalParameter, 10.0f, 0.0f, 1.0e30f);
-    ImGui::TextDisabled("Dynamic: joins pairwise Newtonian gravity by its mass.");
+    if(!o.body)ImGui::TextWrapped("Add a Body before Play. Choose Dynamic for mutual attraction.");
+    else if(o.body->motion==SceneBodyMotion::Dynamic)
+        ImGui::TextWrapped("Uses Body mass (kg). Add Celestial to a second dynamic body for mutual attraction. The static value is unused.");
+    else if(o.body->motion==SceneBodyMotion::Static)
+        ImGui::TextWrapped("Static sources require a positive parameter (G times mass). This supplies source data for systems such as atmospheres. Static bodies do not join the dynamic pair solver.");
+    else ImGui::TextWrapped("Kinematic motion is prescribed. Use Dynamic for mutual attraction.");
 }
 
 void DrawAtmosphere(EditorDocument& doc, SceneObject& o, EditorPanelState&) {

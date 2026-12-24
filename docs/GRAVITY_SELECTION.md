@@ -1,11 +1,14 @@
-# Per-entity gravity selection
-
-Follow-up to checkpoint `0f3694bb7142dc38a59abbd7365a113b673bae5e`.
-On 2026-10-09 the operator marked human validated and authorized this gravity
-API follow-up for commit/push. Existing automated evidence remains unchanged;
-this authorization does not claim additional gravity-demo or Windows human tests.
+# Choose gravity for a world, room or actor
 
 ## First gravity walkthrough
+
+For ordinary ground, press **Ctrl+Shift+P**, search **Faithful** and create
+**Gravity region**. This starts with a 40 × 40 × 40 m box. Centre it on
+the playable area and check **Boundary** and **Half extents**. A box with
+half extents (20, 20, 20) reaches 20 m either side on each local axis.
+**Uniform** with world acceleration (0, −9.81, 0) uses Faithful gravity.
+Rotating the object aims its local down axis. Adding the component to an
+existing object instead starts with a radial sphere, so check **Pull**.
 
 Open the shipped [Planetary Workshop](../projects/terrain_v2_planet_workshop/README.md)
 in a writable project. In its Highlands scene, select **Radial gravity**. Its
@@ -17,8 +20,8 @@ editing the scene. The script owns the camera and jump behaviour.
 | Goal | Authoring choice | What changes |
 | --- | --- | --- |
 | Flat floor or tilted room | Create → Gravity region → Uniform | Local −Y transformed by the region rotation, inside a box or sphere |
-| Planet with consistent walking weight | Radial | Pull toward the object's centre with constant magnitude away from the centre |
-| Newtonian attraction | Celestial on participating physics bodies | Separate opt-in forces using mass or a static source's gravitational parameter. This does not create a walking region |
+| Planet with consistent walking weight | Radial (Radical) | Pull toward the object's centre with constant magnitude away from the centre |
+| Newtonian attraction | Celestial on participating physics bodies | Dynamic pairs attract according to mass and inverse squared distance. This does not create a walking region |
 
 Try a small room in a scratch scene. Give a Uniform region box half extents
 of (3, 2, 3) metres and magnitude 9.81. A +90° rotation around Z makes local
@@ -26,11 +29,29 @@ of (3, 2, 3) metres and magnitude 9.81. A +90° rotation around Z makes local
 for a zero-G room. The first matching region in scene order wins, including
 a zero-strength region. Put the room before a broader background region.
 Unclaimed space has zero spatial gravity. A zero acceleration does not remove
-existing velocity.
+existing velocity. Boundaries include their edges. The field number in the
+Inspector reflects authored order. Runtime precedence follows resolved scene
+order after expansion. A smaller nested field has no automatic priority.
+
+For a wall room, give the actor a supporting collider on the +X side and a
+motor that follows local gravity. Test camera alignment and transitions
+separately. Rotating gravity alone cannot provide adhesion or rotate a camera.
+For a planet, centre the sphere on the planet and extend its radius beyond
+the highest jump. Exactly at the centre the radial pull is zero.
+
+For mutual attraction, start away from other fields. Place two dynamic
+spheres apart and add **Celestial** to both. Each uses **Body** mass in kg.
+Double the separation and the initial attraction drops to one quarter.
+Ordinary prop masses produce tiny accelerations. The engine test uses
+two 10¹⁴ kg bodies 30 m apart with opposite tangential velocities. This is
+a physics fixture, not a guaranteed stable orbit preset. A static body's
+positive gravitational parameter (G × mass, m³/s²) supplies source data for
+systems such as atmospheres. It does not add a dynamic pair or a region.
 
 To change only one actor, select it and choose **Add component → Gravity
-selection**. **Uniform acceleration** takes a world-space vector such as
-(0, 0, 0). **Selected field** needs an existing Gravity region and samples
+selection**. Under **Use gravity from**, choose **World acceleration** and
+enter a vector in m/s², or use **Earth down** or **Zero gravity**. Switching
+back from a field starts at zero. Choosing a named field by object ID samples
 that source even outside its bounds. Remove **Gravity selection** via the
 card's **…** menu to resume spatial routing. The field itself is unchanged.
 

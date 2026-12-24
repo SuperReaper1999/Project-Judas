@@ -100,6 +100,8 @@ int main() {
             paletteFrame();
             return result;
         };
+        for(auto alias:{"radical","faithful","zero g"})
+            check(search(alias,ImGuiKey_Enter)=="create.gravity-region","gravity search alias");
         EditorRequests player;
         check(search("tps", ImGuiKey_Escape).empty() && !state.showTerrain &&
               !state.showRoadSpline, "Escape dismisses search without action");

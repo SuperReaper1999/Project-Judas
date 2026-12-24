@@ -154,11 +154,11 @@ void DrawInspectorTasks(const SceneObject &o, EditorPanelState &state, EditorReq
     if ((o.gravity || o.gravitySelection || o.celestial || o.characterMotor || o.body) &&
         (task.empty() || task == "Character motor" || task == "Body" || task.find("Gravity") == 0 || task == "Celestial")) {
         if (ImGui::CollapsingHeader("How gravity works")) {
-            ImGui::TextWrapped("Uniform follows local -Y. Radial pulls toward the centre at constant strength. "
+            ImGui::TextWrapped("Create a Gravity region for floors (Uniform, local -Y) or small planets (Radial, constant pull). "
                                "Inside overlapping bounds the earlier region wins. Outside all regions the spatial result is zero.");
-            ImGui::TextWrapped("Gravity selection overrides one owner with world acceleration or a chosen field. "
+            ImGui::TextWrapped("Add component > Gravity selection overrides one owner with world acceleration or a chosen field. "
                                "Remove it to resume spatial gravity. Camera and support are independent. "
-                               "Celestial uses separate, opt-in Newtonian forces.");
+                               "For mutual attraction add Celestial to both dynamic bodies.");
             if (ImGui::SmallButton("Open gravity guide"))
                 requests.openExternalPath = ResolveEngineDataPath("docs/GRAVITY_SELECTION.md");
         }

@@ -39,7 +39,7 @@ const std::vector<EditorAction> &EditorCreationActions() {
         {"Mesh", "mesh", "An empty mesh renderer. Choose an imported mesh in the Render component."},
         {"Point light", "point-light", "Light emitted in all directions around a point."},
         {"Spot light", "spot-light", "A directional cone of light."},
-        {"Gravity region", "gravity-region", "A bounded uniform gravity field; configure direction and strength in the inspector."},
+        {"Gravity region", "gravity-region", "Start with a 40 m box pulling down. Choose Uniform or Radial in the Inspector."},
         {"Basic water", "basic-water", "Inexpensive visible water and swimming; does not require advanced fluid simulation."},
         {"Render camera", "render-camera", "An additional rendered view; script-owned main cameras use world.setCamera."},
         {"Audio emitter", "audio-emitter", "A sound source. Choose an audio asset in the inspector."},
@@ -57,7 +57,8 @@ const std::vector<EditorAction> &EditorCreationActions() {
         for (const auto &item : items) {
             const std::string kind = item.kind;
             result.push_back({"create." + kind, item.label, item.description, "Create",
-                              kind == "third-person-player" ? "third person character tps 3rd person" : "", {}});
+                              kind == "third-person-player" ? "third person character tps 3rd person" :
+                              kind == "gravity-region" ? "faithful radical planet gravity field zero g weightless" : "", {}});
         }
         return result;
     }();

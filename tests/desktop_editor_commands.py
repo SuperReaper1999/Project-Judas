@@ -15,6 +15,10 @@ def check(build, out, api, size, route):
     shutil.copytree(fixtures / 'projects' / ('terrain_v2_workshop' if terrain else 'browser_player_lab'), project)
     path = project / ('terrain_v2_workshop.judasproj' if terrain else 'Browser_Player_Lab.judasproj')
     scene = project / 'Scenes' / ('highlands.judas' if terrain else 'main.judas')
+    if route == 'gravity':
+        scene.write_text(scene.read_text().replace('  motor.enabled true',
+            '  gravity-selection.mode "uniform"\n  gravity-selection.source 0\n'
+            '  gravity-selection.acceleration 1 2 3\n  motor.enabled true'))
     before = path.read_bytes(), scene.read_bytes()
     env = {k: v for k, v in os.environ.items() if not k.startswith('JUDAS_')}
     env.update(JUDAS_GRAPHICS=api, SDL_AUDIODRIVER='dummy',
@@ -45,6 +49,13 @@ def check(build, out, api, size, route):
         assert 'without authoring changes: PASS' in text and 'FAIL' not in text, log
         assert before == (path.read_bytes(), scene.read_bytes()), log
         print(directory.name, 'PASS', flush=True)
+        return
+    if route == 'gravity':
+        for result in ('gravity palette creates uniform box','world down preset','zero preset',
+                       'undo one gravity override','gravity redo and save'):
+            assert result+': PASS' in text and 'FAIL' not in text, log
+        assert b'gravity-selection.acceleration 0 0 0' in scene.read_bytes()
+        print(directory.name,'PASS',flush=True)
         return
     if route == 'player-settings':
         assert 'Escape cancels only the field: PASS' in text and 'second Escape returns to all properties: PASS' in text, log
@@ -95,5 +106,5 @@ if __name__ == '__main__':
     out.mkdir()
     for api in ('opengl', 'vulkan'):
         for size in ('1280x720', '1920x1080'):
-            for route in ('menu', 'palette', 'player-settings', 'draft-history', 'landscape-brush', 'shift-flatten', 'water-history', 'world-inspector', 'layouts', 'layouts-large'):
+            for route in ('menu', 'palette', 'gravity', 'player-settings', 'draft-history', 'landscape-brush', 'shift-flatten', 'water-history', 'world-inspector', 'layouts', 'layouts-large'):
                 check(build, out, api, size, route)
