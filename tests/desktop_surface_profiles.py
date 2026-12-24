@@ -42,9 +42,10 @@ def prepare(out):
     return project/'Browser_Player_Lab.judasproj', scene
 
 
-def main(build, out):
+def main(build, out, effects=None):
     out.mkdir()
     project, scene = prepare(out)
+    if effects: effects.prepare(out, project, scene)
     env = {k: v for k, v in os.environ.items() if not k.startswith('JUDAS_')}
     env.update(JUDAS_ENGINE_ROOT=str(ROOT), SDL_AUDIODRIVER='dummy', XDG_DATA_HOME=str(out/'data'),
                XDG_CONFIG_HOME=str(out/'config'), XDG_CACHE_HOME=str(out/'cache'))
@@ -63,6 +64,7 @@ def main(build, out):
     (out/'author.0.surfaces').touch()
     assert '[surface] assign and history PASS' in editor('author')
     shutil.copyfile(out/'author.0.saved.judas', scene)
+    if effects: effects.configure(scene)
     ids = re.findall(r'body.physical-material "([^"]+)"', scene.read_text())
     assert len(set(ids)) == len(ids) == 2
 
@@ -76,6 +78,7 @@ def main(build, out):
             assert fallback == (surface is None), row
             assert abs(factors['friction']-.83) < 1e-5 and abs(factors['restitution']-.04) < 1e-5, row
         print([(row[0], row[2]) for row in rows], flush=True)
+        if effects: effects.check(log)
 
     for suffix in ['0.play', '0.drive', '0.resident', '1.quit']:
         (out/('play.'+suffix)).touch()
@@ -92,7 +95,7 @@ def main(build, out):
             name = f'{api}-{size}'
             width = size*16//9
             route = out/(name+'.route')
-            route.write_text(f'FRAMES 120\nFRAME_SECONDS 0.016666667\nEXPECT_VIEWPORT {width} {size} 30\n'
+            route.write_text(f'FRAMES {210 if effects else 120}\nFRAME_SECONDS 0.016666667\nEXPECT_VIEWPORT {width} {size} 30\n'
                              f'SCREENSHOT 45 {out}/{name}.png\n')
             log = run(name, [moved/'judas'], JUDAS_TEST_SCRIPT=str(route), JUDAS_GRAPHICS=api,
                       JUDAS_WINDOW_SIZE=f'{width}x{size}')

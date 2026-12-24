@@ -10,6 +10,8 @@ bool AttachEditorScript(EditorDocument&, SceneObjectId, const AssetDatabase&, co
 bool CreateAndAttachEditorScript(EditorDocument&, SceneObjectId, const Project&, AssetDatabase&,
                                 const std::string& fileName, AssetRecord&, std::string& error,
                                 const std::string& sourceTemplate = {}, const std::string& properties = "{}");
+bool CreateSurfaceEffectsScript(EditorDocument&, SceneObjectId, const Project&, AssetDatabase&,
+                                const std::string&, AssetRecord&, std::string& error);
 void DrawEditorScriptWorkflow(EditorDocument&, SceneObject&, EditorPanelState&);
 SceneObjectId CreateEditorFirstPersonPlayer(EditorDocument&, Project&, AssetDatabase&,
                                           glm::vec3 position, SceneObjectId parent, std::string& error,

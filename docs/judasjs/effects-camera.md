@@ -8,6 +8,39 @@ Author AudioEmitter/Listener components and registered WAV/MP3/FLAC assets.
 [Audio playback and acoustics](audio.md) is the current reference for emitter
 controls, bounded streams, motion, obstruction, reverb, sound groups and lifetime.
 
+## Motor footsteps and landing dust
+
+Select a character motor, choose **Create script & attach**, tick **Surface
+footsteps and landings** and give the script a file name. This copies the
+[editable template](examples/surface-effects.js) into your project. Undo
+removes the attachment and leaves the source available for reuse. Save the scene
+after configuring Script settings. No existing player gains effects automatically.
+
+1. Give the floor bodies [surface profiles](physics.md#gravity-physical-materials-and-runtime-joint-configuration).
+   Match First surface and Second surface to the exact names, initially
+   `wood` and `gravel`.
+2. Create dedicated unparented objects with no collider or gameplay components.
+   For sound, use an enabled buffered Audio emitter with a short clip, spatial
+   playback on, loop and Play on start off. Choose a group defined by the project (or `master`).
+   Enable one Audio listener in the scene. For dust, use an enabled world-space
+   Particle emitter with loop off, startup burst zero, capacity at least 16 and
+   a short lifetime. Either component can be omitted.
+3. Assign the objects to Step and Landing slots. The script moves each assigned
+   object to the hit, so keep them separate from the player and level geometry.
+   Default slots cover unnamed and unmatched ground. A blank slot stays silent.
+   Enable Trace effects to see accepted one-shots and burst requests in Console.
+
+Stride is metres travelled per step, relative to the supporting body. Reach is
+the downward probe length in metres from the character origin. A step requires
+solved movement and a ray hitting the motor's actual support. A landing requires
+previous grounding, at least 0.1 s airborne and downward speed of at least
+1.5 m/s. Initial contact and the first contact after restore are silent.
+An edge where the centre ray misses the support is silent too. The template
+uses motor contacts, not animated foot bones, and ignores animation markers.
+It requests 8 particles per step or 16 per landing, subject to emitter capacity.
+Audio that isn't ready is skipped. These cosmetic cues are local to the script,
+with no network replay deduplication or painted-layer selection.
+
 ## Particles
 
 An authored **Particle Emitter** is optional visual simulation, separate from

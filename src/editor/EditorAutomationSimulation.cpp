@@ -6,6 +6,7 @@
 #include "EditorApplication.h"
 #include "EditorAutomation.h"
 #include "EditorContext.h"
+#include "EditorScriptWorkflow.h"
 #include "RoadJunction.h"
 #include "LakeBrush.h"
 #include "EngineHost.h"
@@ -507,8 +508,22 @@ void EditorAutomation::RunPlayCycle() {
             doc.Redo();
             return SaveSceneToString(doc.GetScene(),redo) && redo==after;
         };
-        bool ok=assign(2,"wood") && assign(14,"gravel") &&
-                SaveSceneToFile(doc.GetScene(),prefix+".saved.judas",error);
+        bool ok=assign(2,"wood") && assign(14,"gravel");
+        if(ok && fs::exists(prefix+".effects")){
+            doc.Select(13);
+            AssetRecord record;
+            std::string before,after,undo,redo;
+            ok=SaveSceneToString(doc.GetScene(),before) &&
+               CreateSurfaceEffectsScript(doc,13,ctx.project,ctx.assets,"SurfaceEffects.js",record,error) &&
+               SaveSceneToString(doc.GetScene(),after) && before!=after;
+            if(ok){
+                doc.Undo();
+                ok=SaveSceneToString(doc.GetScene(),undo) && undo==before;
+                doc.Redo();
+                ok=ok && SaveSceneToString(doc.GetScene(),redo) && redo==after;
+            }
+        }
+        ok=ok && SaveSceneToFile(doc.GetScene(),prefix+".saved.judas",error);
         std::fprintf(stderr,"[surface] assign and history %s %s\n",ok?"PASS":"FAIL",error.c_str());
         navigationCheck(ok,"Surface assignment");
         app.m_quit=true;

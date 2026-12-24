@@ -105,6 +105,23 @@ bool CreateAndAttachEditorScript(EditorDocument& doc, SceneObjectId owner, const
     }
 }
 
+bool CreateSurfaceEffectsScript(EditorDocument& doc, SceneObjectId id, const Project& project,
+                                AssetDatabase& assets, const std::string& name, AssetRecord& record,
+                                std::string& error) {
+    auto* owner = doc.GetScene().Find(id);
+    if (!owner || !owner->characterMotor || doc.SelectedObject() != owner) {
+        error = "Select a character motor for surface effects.";
+        return false;
+    }
+    std::ifstream input(ResolveEngineDataPath("docs/judasjs/examples/surface-effects.js"), std::ios::binary);
+    std::string text(std::istreambuf_iterator<char>(input), {});
+    if (text.empty() || input.bad()) {
+        error = "Missing or unreadable SDK template docs/judasjs/examples/surface-effects.js";
+        return false;
+    }
+    return CreateAndAttachEditorScript(doc, id, project, assets, name, record, error, text);
+}
+
 void DrawEditorScriptWorkflow(EditorDocument& doc, SceneObject& object, EditorPanelState& state) {
     const bool editable=state.mode == EditorMode::Edit && state.project && state.project->IsLoaded() && state.assets && doc.Selection().size()==1;
     if(doc.Selection().size()!=1)ImGui::TextWrapped("Select one object to create or attach a script.");
@@ -121,10 +138,20 @@ void DrawEditorScriptWorkflow(EditorDocument& doc, SceneObject& object, EditorPa
         char name[256]; std::snprintf(name, sizeof(name), "%s", state.newScriptName.c_str());
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         if (ImGui::InputText("File name", name, sizeof(name))) state.newScriptName = name;
+        auto* storage = ImGui::GetStateStorage();
+        const auto templateId = ImGui::GetID("surfaceTemplate");
+        if (ImGui::IsWindowAppearing()) storage->SetBool(templateId, false);
+        bool effects = storage->GetBool(templateId);
+        if (object.characterMotor && ImGui::Checkbox("Surface footsteps and landings", &effects))
+            storage->SetBool(templateId, effects);
+        if (effects)
+            ImGui::TextWrapped("Assign step and landing emitters in Script settings. Empty slots stay silent.");
         if (ImGui::Button("Create & edit") && editable) {
             AssetRecord record;
-            if (CreateAndAttachEditorScript(doc, state.newScriptOwner, *state.project, *state.assets,
-                                           state.newScriptName, record, state.scriptWorkflowMessage)) {
+            if (effects ? CreateSurfaceEffectsScript(doc, state.newScriptOwner, *state.project, *state.assets,
+                                                    state.newScriptName, record, state.scriptWorkflowMessage)
+                        : CreateAndAttachEditorScript(doc, state.newScriptOwner, *state.project, *state.assets,
+                                                     state.newScriptName, record, state.scriptWorkflowMessage)) {
                 state.editScriptAsset = record.id; state.revealComponent = "Scripts";
                 state.status = "Script attached. Save scene to keep the attachment; edit and save source, then Play.";
                 ImGui::CloseCurrentPopup();
