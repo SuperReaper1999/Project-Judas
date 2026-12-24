@@ -262,6 +262,7 @@ struct SceneRenderCameraComponent {
 
 struct SceneAudioEmitterComponent : AudioSettings {
     std::string asset;
+    std::optional<glm::vec3> doorway; // scene-local centre of a fixed opening
     bool enabled=true, playOnStart=true;
 };
 struct SceneAudioListenerComponent {

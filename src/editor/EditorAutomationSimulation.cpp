@@ -487,6 +487,27 @@ void EditorAutomation::RunPlayCycle() {
             return;
         }
     }
+    if (!playFrame && fs::exists(prefix + ".doorway")) {
+        EditorRequests requests;
+        auto ctx = app.Context(requests);
+        auto &doc = ctx.document;
+        std::string before, undone, error;
+        doc.Select(22);
+        bool ok = SaveSceneToString(doc.GetScene(), before);
+        auto *source = doc.GetScene().Find(22);
+        if (ok && source && source->audioEmitter && !source->audioEmitter->doorway) {
+            doc.BeginEdit();
+            source->audioEmitter->doorway = glm::vec3(-8, 1.5f, 0);
+            doc.CommitEdit();
+            doc.Undo();
+            ok = SaveSceneToString(doc.GetScene(), undone) && before == undone;
+            doc.Redo();
+            ok = ok && SaveSceneToFile(doc.GetScene(), prefix + ".saved.judas", error);
+        } else ok = false;
+        navigationCheck(ok, "doorway link and history");
+        app.m_quit = true;
+        return;
+    }
     if (!playFrame && fs::exists(prefix + ".room")) {
         EditorRequests requests;
         auto ctx = app.Context(requests);

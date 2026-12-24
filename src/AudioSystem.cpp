@@ -123,7 +123,7 @@ struct AudioSystem::Impl {
   std::shared_ptr<const AudioData> data;std::shared_ptr<PreparedAudioStream> stream;
   Buffered buffer;ma_sound sound{};Effect effect;
   bool paused=false,stopped=true,requested=false,autoRelease=false,bufferReady=false,soundReady=false,effectReady=false,groupPaused=false;
-  AudioSettings settings;glm::vec3 velocity{0};float dopplerRatio=1,obstruction=0;
+  AudioSettings settings;glm::vec3 velocity{0},source{0};float dopplerRatio=1,obstruction=0;
   ~Voice(){if(soundReady)ma_sound_uninit(&sound);if(effectReady)ma_node_uninit(&effect.base,nullptr);if(bufferReady)ma_data_source_uninit(&buffer.base);}
  };
  std::map<std::uint64_t,std::unique_ptr<Voice>> voices;
@@ -175,9 +175,9 @@ AudioVoiceHandle AudioSystem::CreateStreamVoice(const std::string& path,const Au
  if(!m->Sound(*v,v->stream.get(),error))return {};
  const auto id=m->nextVoice++;m->voices[id]=std::move(v);SetSettings({id},s);Update();m->streamHighWater=std::max(m->streamHighWater,Diagnostics().streamBytes);error.clear();return {id};
 }
-AudioVoiceHandle AudioSystem::PlayOneShot(AudioClipHandle c,const AudioSettings& s,const glm::vec3& p,std::string& error){AudioGroupSettings group,master;
+AudioVoiceHandle AudioSystem::PlayOneShot(AudioClipHandle c,const AudioSettings& s,const glm::vec3& p,std::string& error,glm::vec3 doorway,float mix,float obstruction){AudioGroupSettings group,master;
  if(GetGroup(s.group,group)&&GetGroup("master",master)&&(group.paused||master.paused)){error.clear();return {};} // Ephemeral requests are dropped, never queued for resume.
- auto once=s;once.loop=false;auto h=CreateVoice(c,once,error);if(h.IsValid()){m->voices[h.id]->autoRelease=true;SetPosition(h,p);Play(h);}return h;}
+ auto once=s;once.loop=false;auto h=CreateVoice(c,once,error);if(h.IsValid()){m->voices[h.id]->autoRelease=true;SetPosition(h,p,doorway,mix);SetOcclusion(h,obstruction);Play(h);}return h;}
 void AudioSystem::DestroyVoice(AudioVoiceHandle h){
  auto it=m->voices.find(h.id);if(it==m->voices.end())return;const auto start=std::chrono::steady_clock::now();
  auto stream=it->second->stream;if(stream)stream->retired.store(true);m->voices.erase(it); // graph detach waits for current bounded mixer read, never for decoder jobs
@@ -204,9 +204,29 @@ bool AudioSystem::SetSettings(AudioVoiceHandle h,const AudioSettings& s){auto it
  ma_sound_set_spatialization_enabled(sound,s.spatial);ma_sound_set_volume(sound,s.volume);ma_sound_set_pitch(sound,glm::clamp(s.pitch*v.dopplerRatio,.125f,8.f));
  ma_sound_set_attenuation_model(sound,Model(s.attenuation));ma_sound_set_min_distance(sound,s.referenceDistance);ma_sound_set_max_distance(sound,s.maximumDistance);ma_sound_set_rolloff(sound,s.attenuation==AudioAttenuation::None?0:s.rolloff);
  v.effect.group.store(m->GroupIndex(s.group));v.effect.send.store(s.bypass?0:s.send);return SetOcclusion(h,v.obstruction);}
-bool AudioSystem::SetPosition(AudioVoiceHandle h,const glm::vec3& p){auto it=m->voices.find(h.id);if(it==m->voices.end()||!Finite(p))return false;if(it->second->settings.spatial)ma_sound_set_position(&it->second->sound,p.x,p.y,p.z);return true;}
+bool AudioSystem::SetPosition(AudioVoiceHandle h,const glm::vec3& p,glm::vec3 doorway,float mix){
+ auto it=m->voices.find(h.id);
+ if(it==m->voices.end()||!Finite(p)||!Finite(doorway)||!std::isfinite(mix))return false;
+ auto& v=*it->second;
+ if(!v.settings.spatial)return true;
+ v.source=p;
+ auto arrival=p;
+ if(mix>0&&v.settings.occlusion&&!v.settings.bypass){
+  const auto listener=m->listener.position;
+  float direct=glm::distance(p,listener),leg=glm::distance(doorway,listener);
+  if(leg>1e-4f&&direct>1e-4f){
+   mix=std::min(mix,1.f);
+   auto direction=glm::mix((p-listener)/direct,(doorway-listener)/leg,mix);
+   float length=glm::length(direction);
+   if(length>1e-4f)
+    arrival=listener+direction*(glm::mix(direct,leg+glm::distance(p,doorway),mix)/length);
+  }
+ }
+ ma_sound_set_position(&v.sound,arrival.x,arrival.y,arrival.z);
+ return true;
+}
 bool AudioSystem::SetMotion(AudioVoiceHandle h,const glm::vec3& velocity){auto it=m->voices.find(h.id);if(it==m->voices.end()||!Finite(velocity))return false;auto& v=*it->second;v.velocity=velocity;
- v.dopplerRatio=v.settings.spatial?DopplerRatio(Vector(ma_sound_get_position(&v.sound)),m->listener.position,velocity,m->listenerVelocity,v.settings.doppler):1;
+ v.dopplerRatio=v.settings.spatial?DopplerRatio(v.source,m->listener.position,velocity,m->listenerVelocity,v.settings.doppler):1;
  ma_sound_set_pitch(&v.sound,glm::clamp(v.settings.pitch*v.dopplerRatio,.125f,8.f));return true;}
 bool AudioSystem::SetOcclusion(AudioVoiceHandle h,float obstruction){auto it=m->voices.find(h.id);if(it==m->voices.end()||!std::isfinite(obstruction))return false;auto& v=*it->second;v.obstruction=glm::clamp(obstruction,0.f,1.f);
  const float mix=v.settings.occlusion&&v.settings.spatial&&!v.settings.bypass?v.obstruction:0;
@@ -221,8 +241,8 @@ bool AudioSystem::Snapshot(AudioVoiceHandle h,AudioVoiceSnapshot& out)const{auto
  out.groupGain=v.effect.publishedBus.load();out.groupFadeFrames=v.effect.publishedFade.load();out.streamed=bool(v.stream);out.ready=!v.stream||(v.stream->ready.load()&&v.stream->readyGeneration.load()==v.stream->generation.load());out.seeking=v.stream&&v.stream->readyGeneration.load()>0&&v.stream->generation.load()!=v.stream->readyGeneration.load();
  if(v.stream){out.cursorAvailable=true;out.cursorFrames=v.stream->cursor.load();out.bufferBytes=v.stream->BufferBytes();out.underruns=v.stream->underruns.load();out.durationKnown=v.stream->metadata->length.load()>0;out.durationSeconds=v.stream->metadata->length.load()/48000.;out.starved=v.stream->starved.load();if(v.stream->failed.load(std::memory_order_acquire))out.error=v.stream->error;}
  else{out.cursorAvailable=true;out.cursorFrames=v.buffer.cursor.load();out.durationKnown=true;out.durationSeconds=v.data->Frames()/48000.;}
- out.positionSeconds=out.cursorFrames/48000.;out.position=Vector(ma_sound_get_position(s));out.spatial=v.settings.spatial;out.loop=v.settings.loop;out.volume=v.settings.volume;out.pitch=v.settings.pitch;out.referenceDistance=v.settings.referenceDistance;out.maximumDistance=v.settings.maximumDistance;out.rolloff=v.settings.attenuation==AudioAttenuation::None?0:v.settings.rolloff;out.attenuation=v.settings.attenuation;out.spatialPanningEnabled=out.spatial;
- out.dopplerRatio=v.dopplerRatio;out.occlusionGain=v.effect.occlusion.load();out.cutoff=v.effect.cutoff.load();out.distanceGain=DistanceGainForDiagnostics(v.settings,glm::distance(out.position,m->listener.position));return true;
+ out.positionSeconds=out.cursorFrames/48000.;out.position=v.source;out.arrival=Vector(ma_sound_get_position(s));out.spatial=v.settings.spatial;out.loop=v.settings.loop;out.volume=v.settings.volume;out.pitch=v.settings.pitch;out.referenceDistance=v.settings.referenceDistance;out.maximumDistance=v.settings.maximumDistance;out.rolloff=v.settings.attenuation==AudioAttenuation::None?0:v.settings.rolloff;out.attenuation=v.settings.attenuation;out.spatialPanningEnabled=out.spatial;
+ out.dopplerRatio=v.dopplerRatio;out.occlusionGain=v.effect.occlusion.load();out.cutoff=v.effect.cutoff.load();out.distanceGain=DistanceGainForDiagnostics(v.settings,glm::distance(out.arrival,m->listener.position));return true;
 }
 bool AudioSystem::SetGroup(const std::string& name,const AudioGroupSettings& s,float seconds){unsigned i=m->GroupIndex(name);if(i>16||!std::isfinite(s.gain)||s.gain<0||s.gain>1||!std::isfinite(seconds)||seconds<0||seconds>60)return false;
  m->groups[i].settings=s;m->groups[i].fade.store(std::uint64_t(seconds*48000));m->groups[i].gain.store(s.mute||(i==0&&s.paused)?0:s.gain);Update();return true;}

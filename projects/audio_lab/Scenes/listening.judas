@@ -152,10 +152,11 @@ object 22 "Noise behind real door"
   audio.group "effects"
   audio.send 0.65
   audio.occlusion true
+  audio.doorway -8 1.5 0
 end
 
 object 23 "Reverb impulse"
-  position 0 0 0
+  position -8 1.5 -5
   rotation 1 0 0 0
   scale 1 1 1
   audio-emitter
@@ -163,13 +164,15 @@ object 23 "Reverb impulse"
   audio.enabled true
   audio.play-on-start false
   audio.loop false
-  audio.spatial false
+  audio.spatial true
+  audio.occlusion true
+  audio.doorway -8 1.5 0
   audio.volume 0.25
   audio.pitch 1
-  audio.reference-distance 1
+  audio.reference-distance 4
   audio.maximum-distance 30
   audio.rolloff 1
-  audio.attenuation none
+  audio.attenuation inverse
   audio.group "effects"
   audio.send 1
 end

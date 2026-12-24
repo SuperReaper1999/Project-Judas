@@ -60,7 +60,7 @@ bool RuntimeWorld::PlayAudioOneShot(SceneObjectId id,std::string& error,const st
    return false;
   }
   glm::vec3 p;glm::quat q;if(!Pose(*this,id,e.transform,1,p,q))return false;
-  auto h=m_audioSystem->PlayOneShot(clip,e.settings,p,error);if(!h.IsValid())return false;m_audioOneShots.push_back({id,h});return true;}
+  auto h=m_audioSystem->PlayOneShot(clip,e.settings,p,error,e.settings.doorway.value_or(glm::vec3(0)),e.routeMix,e.obstruction);if(!h.IsValid())return false;m_audioOneShots.push_back({id,h});return true;}
  error="entity has no audio emitter";return false;
 }
 void RuntimeWorld::EndAudio(){EndWeatherAudio();for(auto& shot:m_audioOneShots)if(m_audioSystem)m_audioSystem->DestroyVoice(shot.second);m_audioOneShots.clear();for(auto& e:m_audioEmitters){if(m_audioSystem)m_audioSystem->DestroyVoice(e.voice);e.voice={};}if(m_audioSystem&&m_audioRunning)m_audioSystem->ResetEnvironment();m_audioRunning=false;ResetAudioMotion();}
@@ -91,7 +91,21 @@ void RuntimeWorld::UpdateAudio(const glm::mat4& activeView,float alpha,float dt)
    auto restored=m_audioResume.find(e.id);if(restored!=m_audioResume.end()){
     auto saved=restored->second;if(!m_audioSystem->RestorePlayback(e.voice,saved.time,saved.state,saved.groupGain,saved.fadeFrames)){e.error="saved audio state incompatible";continue;}m_audioResume.erase(restored);
    }
-   m_audioSystem->SetSettings(e.voice,e.settings);m_audioSystem->SetPosition(e.voice,p);
+   m_audioSystem->SetSettings(e.voice,e.settings);
+   if(e.settings.doorway){
+    if(!e.settings.spatial||!e.settings.occlusion||e.settings.bypass){
+     e.blocked=e.routed=false;e.routeMix=e.obstruction=0;
+    }
+    // A short presentation ramp between direct, obstructed and indirect sound.
+    const float step=glm::clamp(dt*8.f,0.f,1.f);
+    auto approach=[step](float value,bool target){
+     return value+glm::clamp(float(target)-value,-step,step);
+    };
+    e.routeMix=approach(e.routeMix,e.routed);
+    e.obstruction=approach(e.obstruction,e.blocked&&!e.routed);
+    m_audioSystem->SetOcclusion(e.voice,e.obstruction);
+   }
+   m_audioSystem->SetPosition(e.voice,p,e.settings.doorway.value_or(glm::vec3(0)),e.routeMix);
    auto velocity=e.explicitVelocity?*e.explicitVelocity:Motion(*this,e.id,p,e.lastPosition,dt,e.motionValid);
    m_audioSystem->SetMotion(e.voice,velocity);e.lastVelocity=velocity;e.lastPosition=p;e.motionValid=true;
    m_audioSystem->Snapshot(e.voice,existing);if(!existing.error.empty()&&existing.error!=e.error)std::fprintf(stderr,"audio emitter: %s\n",existing.error.c_str());e.error=existing.error;
@@ -101,13 +115,15 @@ void RuntimeWorld::UpdateAudio(const glm::mat4& activeView,float alpha,float dt)
    const bool audible=e.settings.volume>1e-4f && existing.distanceGain>1e-4f &&
        m_audioSystem->GetGroup(e.settings.group,group) && !group.mute && !group.paused && group.gain>1e-4f &&
        m_audioSystem->GetGroup("master",master) && !master.mute && !master.paused && master.gain>1e-4f;
-   if(e.settings.occlusion&&e.settings.spatial&&!e.settings.bypass&&playing&&audible)eligible.push_back(&e);
+   if(e.settings.occlusion&&e.settings.spatial&&!e.settings.bypass&&audible&&
+      (playing||(e.settings.doorway&&e.settings.loading==AudioLoading::Buffered&&!e.settings.playOnStart)))
+    eligible.push_back(&e); // Preflight linked short impulses before their first sample.
   }
  }
  if(listener){m_audioSystem->SetListener(lp,lq);m_audioSystem->SetListenerMotion(lv);}
  for(auto it=m_audioOneShots.begin();it!=m_audioOneShots.end();){AudioVoiceSnapshot state;
   if(!m_audioSystem->Snapshot(it->second,state)){it=m_audioOneShots.erase(it);continue;}
-  for(auto& e:m_audioEmitters)if(e.id==it->first){glm::vec3 p;glm::quat q;if(!e.settings.enabled||!Pose(*this,e.id,e.transform,alpha,p,q)){m_audioSystem->DestroyVoice(it->second);break;}auto once=static_cast<AudioSettings>(e.settings);once.loop=false;m_audioSystem->SetSettings(it->second,once);m_audioSystem->SetPosition(it->second,p);m_audioSystem->SetMotion(it->second,e.lastVelocity);m_audioSystem->SetOcclusion(it->second,e.obstruction);break;}
+  for(auto& e:m_audioEmitters)if(e.id==it->first){glm::vec3 p;glm::quat q;if(!e.settings.enabled||!Pose(*this,e.id,e.transform,alpha,p,q)){m_audioSystem->DestroyVoice(it->second);break;}auto once=static_cast<AudioSettings>(e.settings);once.loop=false;m_audioSystem->SetSettings(it->second,once);m_audioSystem->SetPosition(it->second,p,e.settings.doorway.value_or(glm::vec3(0)),e.routeMix);m_audioSystem->SetMotion(it->second,e.lastVelocity);m_audioSystem->SetOcclusion(it->second,e.obstruction);break;}
   ++it;
  }
  // Resident authoritative geometry; at most 8 queries every 50 ms, fair stable rotation.
@@ -115,10 +131,35 @@ void RuntimeWorld::UpdateAudio(const glm::mat4& activeView,float alpha,float dt)
  if(listener&&!eligible.empty()&&m_audioQueryClock>=.05f){
   JUDAS_PROFILE_SCOPE("Audio obstruction queries");m_audioQueryClock=0;
   std::sort(eligible.begin(),eligible.end(),[&](auto* a,auto* b){return StableKey(*this,a->id)<StableKey(*this,b->id);});
-  unsigned n=std::min<std::size_t>(8,eligible.size());for(unsigned i=0;i<n;++i){auto& e=*eligible[(m_audioQueryCursor++)%eligible.size()];AudioVoiceSnapshot v;m_audioSystem->Snapshot(e.voice,v);
-   PhysicsQueryFilter filter;filter.includeLayers=e.settings.occlusionMask;auto source=MotionBody(*this,e.id),target=m_audioListener?MotionBody(*this,m_audioListener->id):BodyHandle{};if(source.IsValid())filter.ignoredBodies.push_back(source);if(target.IsValid())filter.ignoredBodies.push_back(target);
-   const auto d=lp-v.position;const float distance=glm::length(d);bool hit=false;if(distance>1e-4f)hit=m_physics.Raycast(v.position,d,distance,filter).hit;
-   e.obstruction=hit?1:0;m_audioSystem->SetOcclusion(e.voice,e.obstruction);++m_audioQueries;
+  unsigned remaining=8;
+  for(std::size_t i=0;i<eligible.size()&&remaining;++i){
+   auto& e=*eligible[m_audioQueryCursor%eligible.size()];
+   // Reserve both detour legs before starting. Resume here next time if short.
+   if(e.settings.doorway&&remaining<3)break;
+   ++m_audioQueryCursor;
+   PhysicsQueryFilter filter;
+   filter.includeLayers=e.settings.occlusionMask;
+   auto source=MotionBody(*this,e.id);
+   auto target=m_audioListener?MotionBody(*this,m_audioListener->id):BodyHandle{};
+   if(source.IsValid())filter.ignoredBodies.push_back(source);
+   if(target.IsValid())filter.ignoredBodies.push_back(target);
+   auto blocked=[&](glm::vec3 from,glm::vec3 to){
+    const auto d=to-from;
+    const float distance=glm::length(d);
+    if(distance<=1e-4f)return false;
+    --remaining;++m_audioQueries;
+    return m_physics.Raycast(from,d,distance,filter).hit;
+   };
+   // Always trace from the real source. An open detour must never masquerade as LOS.
+   e.blocked=blocked(e.lastPosition,lp);
+   if(e.settings.doorway){
+    const auto door=*e.settings.doorway;
+    e.routed=e.blocked&&glm::distance(lp,door)>.001f&&glm::distance(e.lastPosition,door)>.001f&&
+             !blocked(e.lastPosition,door)&&!blocked(lp,door);
+   }else{
+    e.obstruction=e.blocked?1:0;
+    m_audioSystem->SetOcclusion(e.voice,e.obstruction);
+   }
   }
  }
  // Listener weighted, oriented zones. Highest authored priority; stable owner/source order ties.

@@ -41,7 +41,7 @@ struct AudioVoiceSnapshot {
 
     AudioPlaybackState state=AudioPlaybackState::Stopped;
     bool spatial=false, loop=false, spatialPanningEnabled=false;
-    glm::vec3 position{0};
+    glm::vec3 position{0},arrival{0}; // emitter and effective spatializer positions
     float volume=0, pitch=1, referenceDistance=1, maximumDistance=30, rolloff=1;
     AudioAttenuation attenuation=AudioAttenuation::None;
     // Atomically published media-frame cursor, including real device playback.

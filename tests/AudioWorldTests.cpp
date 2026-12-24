@@ -15,7 +15,84 @@
 #include <glm/gtc/matrix_transform.hpp>
 int checks=0,failures=0;
 void Check(bool value,const char* text){++checks;failures+=!value;std::printf("%s %s\n",value?"PASS":"FAIL",text);}
-int main(){std::string error;JobSystem jobs(2);AudioSystem audio;audio.SetJobSystem(&jobs);Check(audio.Init(error,true),"production audio without device");Project p;Check(p.Load("projects/audio_lab/audio_lab.judasproj",error),"normal current lab project");if(p.RootDir().empty()){std::puts(error.c_str());return 1;}AssetDatabase db;db.Scan(p.RootDir(),p.AssetsDir());ResourceManager resources(nullptr,&db,&jobs,&audio);
+static void DoorwayChecks(ResourceManager& resources,AudioSystem& audio){
+ Scene s;
+ auto& listener=s.CreateObject("Listener");listener.audioListener=SceneAudioListenerComponent{};
+ listener.transform.position={0,0,5};
+ auto& emitter=s.CreateObject("One-shot");
+ emitter.transform.position={0,0,-5};
+ auto& settings=emitter.audioEmitter.emplace();
+ settings.asset="60606060606060606060606060606004";
+ settings.playOnStart=false;settings.occlusion=true;settings.doppler=1;
+ settings.doorway=glm::vec3(4,0,0);
+ auto& wall=s.CreateObject("Wall");wall.body.emplace().halfExtents={2,2,.25f};
+ RuntimeWorld w;std::string error;
+ Check(w.Build(s,&resources,error),"doorway test world");if(failures)return;
+ resources.WaitForAll();w.BeginAudio();
+ auto step=[&]{
+  auto count=w.AudioQueryCount();
+  w.UpdateAudio(glm::mat4(1),1,.05f);
+  return w.AudioQueryCount()-count;
+ };
+ for(int i=0;i<8;++i)Check(step()==3,"direct plus two open legs");
+ AudioVoiceSnapshot v;
+ auto h=w.AudioEmitters()[0].voice;
+ audio.Snapshot(h,v);
+ Check(v.position==glm::vec3(0,0,-5)&&glm::distance(v.arrival,glm::vec3(8,0,-5))<.001f,
+       "apparent direction through opening, distance equals both legs, real source fixed");
+ audio.SetMotion(h,{10,0,0});audio.Snapshot(h,v);
+ Check(std::abs(v.dopplerRatio-1)<.00001f,"transverse velocity uses real source for Doppler");
+ Check(w.PlayAudioOneShot(2,error)&&audio.VoiceCount()==2,"single routed impulse starts");
+ std::vector<float> pcm(8192);
+ audio.ReadWithoutDevice(pcm.data(),4096);
+ double left=0,right=0;
+ for(size_t i=0;i<pcm.size();i+=2){left+=pcm[i]*pcm[i];right+=pcm[i+1]*pcm[i+1];}
+ std::printf("Impulse energy L=%g R=%g\n",left,right);
+ Check(right>left*1.1&&right>0,"single impulse pans to the right from first buffer");
+ auto door=w.Physics().CreateStaticBox({4,0,0},{.5,2,.1},.5,0);
+ step();step();audio.Snapshot(h,v);
+ Check(v.arrival.x>0&&v.arrival.x<8&&v.occlusionGain<1,"closing ramp");
+ step();step();audio.Snapshot(h,v);
+ Check(v.arrival==v.position&&v.occlusionGain<.3,"closed door returns to direct obstruction");
+ w.Physics().SetBodyEnabled(door,false);
+ for(int i=0;i<6;++i)step();
+ auto a=w.AudioEmitters()[0].settings;
+ a.bypass=true;w.SetAudioSettings(2,a);
+ Check(step()==0&&audio.Snapshot(h,v)&&v.position==v.arrival&&v.occlusionGain==1,"bypass clears path");
+ a.bypass=false;a.spatial=false;w.SetAudioSettings(2,a);
+ Check(step()==0&&audio.Snapshot(h,v)&&!v.spatial,"2D consumes no rays");
+ w.Destroy();
+ Check(audio.VoiceCount()==0,"doorway teardown");
+ // Mixed linked and ordinary sources share one physical ray budget.
+ s.Find(2)->audioEmitter->doorway.reset();
+ s.Find(2)->audioEmitter->playOnStart=true;
+ s.Find(2)->audioEmitter->loop=true;
+ for(int i=0;i<9;++i){
+  auto& o=s.CreateObject("Linked");
+  o.transform.position={0,0,-5};
+  o.audioEmitter=*s.Find(2)->audioEmitter;
+  o.audioEmitter->playOnStart=false;
+  o.audioEmitter->doorway=glm::vec3(4,0,0);
+ }
+ Check(w.Build(s,&resources,error),"mixed link fixture");
+ if(failures)return;
+ resources.WaitForAll();w.BeginAudio();
+ bool bounded=true;
+ for(int i=0;i<18;++i)bounded&=step()<=8;
+ Check(bounded,"eight actual rays per observation across sources");
+ bool reached=true;
+ for(auto& e:w.AudioEmitters()){
+  if(e.id==2)Check(!e.routed&&e.obstruction==1,"unconfigured source keeps direct obstruction");
+  else reached&=e.routed&&e.routeMix==1;
+ }
+ Check(reached,"rotation visits all linked sources");
+ w.Destroy();
+}
+int main(int argc,char** argv){std::string error;JobSystem jobs(2);AudioSystem audio;audio.SetJobSystem(&jobs);Check(audio.Init(error,true),"production audio without device");Project p;Check(p.Load("projects/audio_lab/audio_lab.judasproj",error),"normal current lab project");if(p.RootDir().empty()){std::puts(error.c_str());return 1;}AssetDatabase db;db.Scan(p.RootDir(),p.AssetsDir());ResourceManager resources(nullptr,&db,&jobs,&audio);
+ if(argc==2&&std::string(argv[1])=="--doorway"){
+  DoorwayChecks(resources,audio);resources.Shutdown();
+  return failures?1:0;
+ }
  Scene s;auto& listener=s.CreateObject("Listener");listener.audioListener=SceneAudioListenerComponent{};listener.transform.position={0,0,5};auto& source=s.CreateObject("Source");source.transform.position={0,0,-5};source.audioEmitter=SceneAudioEmitterComponent{};source.audioEmitter->asset="60606060606060606060606060606002";source.audioEmitter->playOnStart=true;source.audioEmitter->loop=true;source.audioEmitter->occlusion=true;source.audioEmitter->doppler=1;source.audioEmitter->send=1;
  auto& wall=s.CreateObject("Physics-only wall");wall.body=SceneBodyComponent{};wall.body->halfExtents={2,2,.2};
  RuntimeWorld world;Check(world.Build(s,&resources,error),"normal audio fixture builds using authoritative colliders");resources.WaitForAll();world.BeginAudio();world.UpdateAudio(glm::mat4(1),1,.06f);auto h=world.AudioEmitters()[0].voice;AudioVoiceSnapshot snap;audio.Snapshot(h,snap);Check(snap.occlusionGain<.3&&snap.cutoff<1500,"real resident collider sets obstruction gain/filter");Check(world.AudioQueryCount()==1,"bounded query diagnostics from actual PhysicsWorld");

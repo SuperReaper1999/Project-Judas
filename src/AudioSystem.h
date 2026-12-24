@@ -34,13 +34,14 @@ public:
     AudioClipHandle CreateClip(AudioData data);
     void DestroyClip(AudioClipHandle clip); // existing voices retain immutable PCM
     AudioVoiceHandle CreateVoice(AudioClipHandle clip,const AudioSettings& settings,std::string& error);
-    AudioVoiceHandle PlayOneShot(AudioClipHandle clip,const AudioSettings& settings,const glm::vec3& position,std::string& error);
+    AudioVoiceHandle PlayOneShot(AudioClipHandle clip,const AudioSettings& settings,const glm::vec3& position,std::string& error,
+                                 glm::vec3 doorway={},float mix=0,float obstruction=0);
     void DestroyVoice(AudioVoiceHandle voice);
     bool Play(AudioVoiceHandle voice);bool Stop(AudioVoiceHandle voice);
     void SetApplicationSuspended(bool suspended);
     bool Pause(AudioVoiceHandle voice);bool Resume(AudioVoiceHandle voice);
     bool SetSettings(AudioVoiceHandle voice,const AudioSettings& settings);
-    bool SetPosition(AudioVoiceHandle voice,const glm::vec3& position);
+    bool SetPosition(AudioVoiceHandle voice,const glm::vec3& position,glm::vec3 doorway={},float mix=0);
     bool SetListener(const glm::vec3& position,const glm::quat& orientation);
     bool Snapshot(AudioVoiceHandle voice,AudioVoiceSnapshot& out) const;
     AudioListenerSnapshot Listener() const;

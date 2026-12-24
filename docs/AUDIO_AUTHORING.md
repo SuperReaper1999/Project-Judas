@@ -1,6 +1,6 @@
 # Audio assets and emitters
 
-**Human listening validation accepted by the operator on 2026-09-30.** Automated
+**The original listening pass was accepted on 2026-09-30. Doorway routing still needs listening validation.** Automated
 checks do not establish perceptual quality, clicks, natural volume or stereo realism.
 
 ## Ownership and backend
@@ -36,9 +36,9 @@ its normal main-thread Pump. Existing cancellation/generation/demand semantics
 apply. The decoder call is indivisible. Missing/corrupt assets expose errors;
 correct the file and invalidate/retry through the existing resource path.
 
-Whole clips decode to float PCM at 48 kHz; mono/stereo supported. There is no music
-streaming or OGG decoder in this milestone. A decoded clip has a 512 MiB safety
-limit; long music should await streaming support. Residency counts decoded clips;
+Buffered clips decode to float PCM at 48 kHz (mono/stereo). Choose streamed
+loading for long clips. See [streaming and audio settings](judasjs/audio.md).
+Residency counts decoded clips and
 a voice can retain old PCM after explicit resource invalidation until that voice
 ends. Resource entries pinned by a world cannot be evicted during Play.
 
@@ -76,13 +76,35 @@ audio. Old scripted blocking screenshot harnesses are not audio playback evidenc
 Edit mode plays no runtime sounds. Play constructs runtime state; Stop releases it
 without modifying authored data. There is no editor clip-preview tool in audio.
 
+## Sound through a doorway
+
+Select a spatial emitter. Enable **Geometry obstruction**, then **Route around
+walls through a doorway**. Set **Opening centre** to a point in empty air in
+the doorway in scene coordinates. Give the wall and the door leaf solid
+colliders on the chosen sound layers. Open the physical door to clear both
+segments. Reuse the same point on several emitters if appropriate. Save the
+scene. Clear the checkbox to remove the link.
+
+An unobstructed source always wins. If a wall blocks it, two clear segments
+through the point pan the original voice toward the opening. Distance falloff
+uses their summed length with the existing attenuation settings. Blocking
+either leg restores normal muffling. A short ramp smooths the transition.
+The listener's existing reverb zone and source send still control the room
+effect. Gameplay hearing, source velocity and Doppler stay independent.
+
+One fixed point per emitter. It does not follow a moving frame or chain across
+rooms. Reposition it when moving or reusing the scene layout. Geometry outside
+resident physics, very thin doors, gaps and corner diffraction are limitations.
+The route is recomputed during play. Allow a query cycle and ~125 ms to settle
+before judging a change. See [query budget](judasjs/audio.md#geometry-obstruction).
+
 ## Spatial and non-spatial scope
 
-Miniaudio performs stereo spatialization and attenuation; Doppler is disabled.
+Miniaudio performs stereo spatialization and attenuation; Judas applies optional Doppler from real source and listener motion.
 Non-spatial voices bypass spatialization and ignore transform changes. Inverse and
 linear attenuation clamp distance at the reference/maximum limits; maximum is not
 a hard source-culling radius. A linear curve with rolloff 1 reaches zero at maximum.
-No occlusion, reverb, HRTF claims, acoustics, microphones or streaming are supplied.
+Geometry obstruction and shared environmental reverb are opt-in. No HRTF or microphone input.
 `None` disables distance falloff while retaining panning, using the backend inverse
 model with zero rolloff; its native `none` model also bypasses spatial panning.
 The caller must mix reasonable voice volumes; no universal real-time guarantee is

@@ -202,6 +202,7 @@ bool RuntimeWorld::CommitOrigin() {
     ShiftHair(delta);
     for (auto &emitter : m_audioEmitters) {
         shift(emitter.transform.position);
+        if(emitter.settings.doorway)shift(*emitter.settings.doorway);
         shift(emitter.lastPosition);
     }
     for (auto &zone : m_audioZones)

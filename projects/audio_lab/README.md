@@ -2,6 +2,16 @@
 
 Ordinary project for M60 streaming, Doppler, resident geometry obstruction, environmental reverb and routing. Open `audio_lab.judasproj` in the editor and Play; export through the normal project action. Safe initial gains are deliberately modest. Original sounds are CC0, synthesized by `tools/CreateAudioAssets.py`; music is an actual 180-second FLAC file.
 
+## Doorway listening check
+
+From spawn, keep still and press E. The direct ray to the green noise source
+crosses the solid wall even while the door is open. Wait for the hinge to
+settle. Listen for steady sound arriving from the opening to the left.
+Press Space once to compare the impulse through that opening. Close with E
+and listen for muffling. With the door still closed, walk right to X = 9 m
+to hear the clear direct path around the end of the wall. Both emitters
+share the authored opening at (-8, 1.5, 0).
+
 ## Controls
 
 - WASD / left stick moves; mouse looks.

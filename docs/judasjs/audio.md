@@ -58,7 +58,15 @@ Attached emitters/listeners use rigid-body point velocity including `angularVelo
 
 Resident PhysicsWorld geometry supplies at most eight rays every 50 ms, round-robin among audible playing spatial emitters opting in. Muted/paused/zero-gain routing and zero-volume emitters do not spend rays. The collision mask is independent of render layers. Source/listener bodies are ignored, sensors excluded, and a legitimate physics-only hit still obstructs. Skipped updates retain the previous observation. A moved wall/door changes the result through its collider.
 
-A blocked ray targets authored gain and cutoff; a clear ray targets gain 1/full bandwidth. Gain and a real one-pole low-pass smooth over approximately 100 ms. Many sources increase observation latency. This approximates obstruction; it does not model diffraction, material transmission, thin/grazing geometry robustly or load missing world regions to trace a sound.
+For an [authored doorway](../AUDIO_AUTHORING.md#sound-through-a-doorway),
+a blocked direct ray can spend up to two more rays from the real source and
+listener to the opening within the same eight-ray budget. Linked buffered
+emitters with Play on start off also sample while idle so a one-shot can use
+the cached route from its first sample. A shot before the first sample of
+geometry has no route yet. Bypass and 2D skip routing. The existing distance
+gain diagnostic reflects the effective path, while the entity stays put.
+
+A blocked path targets authored gain and cutoff; a clear ray targets gain 1/full bandwidth. Gain and a real one-pole low-pass smooth over approximately 100 ms. Many sources increase observation latency. This approximates obstruction; it does not model diffraction, material transmission, thin/grazing geometry robustly or load missing world regions to trace a sound.
 
 ## Environmental reverb
 

@@ -316,6 +316,7 @@ void WriteObject(Writer& w, const SceneObject& o) {
         if(!a.group.empty())w.Line("audio.group",Quote(a.group));
         if(a.doppler!=0)w.Line("audio.doppler",F(a.doppler));
         if(a.send!=0)w.Line("audio.send",F(a.send));
+        if(a.doorway)w.Line("audio.doorway",V(*a.doorway));
         if(a.occlusion)w.Line("audio.occlusion",B(a.occlusion));
         if(a.bypass)w.Line("audio.bypass",B(a.bypass));
         if(a.occlusionMask!=kAllCategories)w.Line("audio.occlusion-mask",std::to_string(a.occlusionMask));
@@ -1017,6 +1018,12 @@ bool ParseObject(Reader& reader, const std::vector<Token>& header, const Block& 
         if((p.Has("audio.page-frames")&&!p.Int("audio.page-frames",pages))||(p.Has("audio.group")&&!p.String("audio.group",a.group))||(p.Has("audio.doppler")&&!p.Float("audio.doppler",a.doppler))||(p.Has("audio.send")&&!p.Float("audio.send",a.send))||(p.Has("audio.occlusion")&&!p.Bool("audio.occlusion",a.occlusion))||(p.Has("audio.bypass")&&!p.Bool("audio.bypass",a.bypass))||(p.Has("audio.occlusion-mask")&&!p.Mask("audio.occlusion-mask",a.occlusionMask))||(p.Has("audio.occluded-gain")&&!p.Float("audio.occluded-gain",a.occludedGain))||(p.Has("audio.occluded-cutoff")&&!p.Float("audio.occluded-cutoff",a.occludedCutoff)))return false;
         a.streamPageFrames=unsigned(pages);
         if(!ValidAudioSettings(a)||(!a.asset.empty()&&!IsValidAssetId(a.asset)))return reader.Fail("invalid audio settings or asset id");
+        if(p.Has("audio.doorway")){
+            glm::vec3 point;
+            if(!p.Vec3("audio.doorway",point)||glm::any(glm::greaterThan(glm::abs(point),glm::vec3(1000000))))
+                return reader.Fail("invalid acoustic doorway centre");
+            a.doorway=point;
+        }
         o.audioEmitter=a;
     }
     if(p.Has("audio-zone")){

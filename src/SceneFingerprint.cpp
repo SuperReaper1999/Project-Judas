@@ -130,6 +130,7 @@ void WriteObject(CanonicalWriter& w, const SceneObject& o) {
     w.Boolean(o.audioEmitter.has_value());
     if(o.audioEmitter){const auto& a=*o.audioEmitter;w.Context(object+" audio emitter");w.Text(a.asset);w.Boolean(a.enabled);w.Boolean(a.playOnStart);w.Boolean(a.loop);w.Boolean(a.spatial);
         w.Number(a.volume);w.Number(a.pitch);w.Number(a.referenceDistance);w.Number(a.maximumDistance);w.Number(a.rolloff);w.Enum(a.attenuation,2,"audio attenuation");
+        if(a.doorway){w.Text("AudioDoorway.1");w.Vector(*a.doorway);}
         if(a.loading!=AudioLoading::Buffered||a.streamPageFrames!=4096||!a.group.empty()||a.doppler!=0||a.send!=0||a.occlusion||a.bypass||a.occlusionMask!=kAllCategories||a.occludedGain!=.25f||a.occludedCutoff!=1200){w.Text("AudioAcoustics.1");w.Enum(a.loading,1,"audio loading");w.U64(a.streamPageFrames);w.Text(a.group);w.Number(a.doppler);w.Number(a.send);w.Boolean(a.occlusion);w.Boolean(a.bypass);w.U64(a.occlusionMask);w.Number(a.occludedGain);w.Number(a.occludedCutoff);}
         if(!ValidAudioSettings(a)||(!a.asset.empty()&&!IsValidAssetId(a.asset)))w.Fail("invalid audio settings or asset reference");
     }

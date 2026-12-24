@@ -514,6 +514,19 @@ void DrawAudioEmitter(EditorDocument& doc,SceneObject& o,EditorPanelState& state
         DragScalar(doc,"Rolloff",a.rolloff,.01f,0,100);
         DragScalar(doc,"Doppler scale (0 = off)",a.doppler,.01f,0,4);
         Checkbox(doc,"Geometry obstruction",a.occlusion);
+        if(a.occlusion){
+            bool linked=a.doorway.has_value();
+            if(ImGui::Checkbox("Route around walls through a doorway",&linked)){
+                doc.BeginEdit();
+                if(linked)a.doorway=glm::vec3(0);
+                else a.doorway.reset();
+                doc.CommitEdit();
+            }
+            if(a.doorway){
+                DragVec3(doc,"Opening centre (scene metres)",*a.doorway);
+                ImGui::TextWrapped("Place this point in the empty opening. A solid door blocks sound when closed. Direct sound wins when clear.");
+            }
+        }
         if(a.occlusion){if(state.project)DrawCategoryMask(doc,"Sound obstruction layers",a.occlusionMask,state.project->Settings().classification.collision);DragScalar(doc,"Obstructed gain",a.occludedGain,.01f,0,1);DragScalar(doc,"Obstructed cutoff Hz",a.occludedCutoff,10,40,24000);}
 
     }

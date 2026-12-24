@@ -120,6 +120,8 @@ public:
         bool motionValid=false;glm::vec3 lastPosition{0},lastVelocity{0};
         std::optional<glm::vec3> explicitVelocity;
         float obstruction=0;
+        bool routed=false,blocked=false;
+        float routeMix=0;
 
     };
     struct AudioListener {
