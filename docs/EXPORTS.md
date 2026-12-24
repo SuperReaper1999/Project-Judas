@@ -1,5 +1,7 @@
 # Standalone project exports
 
+For local Linux game updates, see [Game patching](GAME_PATCHING.md).
+
 Linux desktop export [compiles the project's JudasJS](judasjs/compiled-projects.md)
 into the game executable. Authoring requires Node.js, the pinned parser and
 a C++ compiler. The exported player runs without those tools.
