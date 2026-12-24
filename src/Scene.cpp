@@ -161,6 +161,8 @@ bool SceneObjectsEqual(const SceneObject& a, const SceneObject& b) {
             return planarEqual && x.motion == y.motion && x.shape == y.shape && Eq(x.halfExtents, y.halfExtents) &&
                    x.radius == y.radius &&
                    x.mass == y.mass && x.friction == y.friction &&
+                   x.physicalMaterial == y.physicalMaterial &&
+                   x.physicalMaterialOverride == y.physicalMaterialOverride &&
                    x.restitution == y.restitution &&
                    Eq(x.initialLinearVelocity, y.initialLinearVelocity) &&
                    Eq(x.initialAngularVelocity, y.initialAngularVelocity) &&

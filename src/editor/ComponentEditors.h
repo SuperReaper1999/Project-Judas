@@ -6,6 +6,10 @@
 
 struct EditorPanelState;
 enum class AssetType;
+class AssetDatabase;
+class Project;
+bool AssignInspectorSurface(EditorDocument&, AssetDatabase&, const std::string& id, std::string& error);
+bool CreateInspectorSurface(Project&, AssetDatabase&, const std::string& name, std::string& id, std::string& error);
 
 // Shared typed asset picker, including Asset Browser drag/drop and undo.
 // Same undo transaction for an Inspector drop or a validated panel assignment.

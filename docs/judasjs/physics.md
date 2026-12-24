@@ -216,6 +216,30 @@ coefficients throws TypeError. Resource coefficient changes do not rewrite share
 assets. Both identity and overrides persist. Runtime changes wake/invalidate body
 contact state. Render materials are independent.
 
+**Surface profiles.** Select a body in the Inspector. Under Collision and motion,
+choose Surface profile or expand New surface profile, enter a name such as
+`wood` or `gravel`, then Create and assign. Save the scene. Other bodies can
+reuse the asset in `Assets/Surfaces`. Undo reverses the assignment and retains
+the asset. Unassigned clears the binding. Changing this selection copies the
+current effective friction and restitution into body values, so later changes
+to shared coefficients no longer drive those values.
+
+```js
+// In an upright character's fixedUpdate, with physics imported from 'judas'
+const hit = physics.raycast(this.entity.transform.position, {x:0,y:-1,z:0}, 3,
+                            {ignored:[this.entity]});
+if (hit) this.state.ground = hit.surface ?? "default";
+else this.state.ground = null;
+```
+
+A cast miss is null. On a hit, `physicalMaterial` is the asset ID and
+`surface` is its optional case-sensitive gameplay name. Inline bodies and
+version 1 materials return null for the name. Named `.judasphysmat` files
+use version 2 with a required `surface` token of 1–48 ASCII letters, digits,
+underscores or hyphens. Older readers require version 1. A downward ray
+identifies the body it hits, independently of motor support. It does not
+sample painted terrain layers or dispatch footstep or wheel effects.
+
 `JointSettings`: type fixed/hinge/ball/slider; bodyA required safe Entity, bodyB
 optional Entity/null (world anchor); anchorA/B Vec3, frameA/B quaternion; enabled,
 limits, lower, upper, motor, speed, maxForce, spring, rest, stiffness, damping.

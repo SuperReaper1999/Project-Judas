@@ -29,9 +29,46 @@ std::string EncodeMaterialSlots(const std::vector<MaterialSlot>& slots){std::ost
 bool DecodeMaterialSlots(const std::string& text,std::vector<MaterialSlot>& out,std::string& e){std::istringstream s(text);size_t count;if(!(s>>count)||count>64){e="material slot limit is 64";return false;}std::vector<MaterialSlot> slots(count);for(auto& slot:slots){unsigned flags;if(!(s>>std::quoted(slot.asset)>>flags)||flags>127||(!slot.asset.empty()&&!IsValidAssetId(slot.asset))){e="invalid material slot";return false;}auto& o=slot.overrides;if(flags&1){glm::vec4 v(0);s>>v.x>>v.y>>v.z>>v.w;o.baseColor=v;}if(flags&2){float v=0;s>>v;o.metallic=v;}if(flags&4){float v=0;s>>v;o.roughness=v;}if(flags&8){glm::vec3 v(0);s>>v.x>>v.y>>v.z;o.emissive=v;}if(flags&16){float v=0;s>>v;o.emissiveIntensity=v;}if(flags&32){glm::vec2 v(0);s>>v.x>>v.y;o.uvScale=v;}if(flags&64){glm::vec2 v(0);s>>v.x>>v.y;o.uvOffset=v;}if(!s||!ValidateMaterial(ApplyMaterialOverride(MaterialDefinition{},o),e))return false;}s>>std::ws;if(!s.eof()){e="trailing material slot data";return false;}out=std::move(slots);return true;}
 
 #include "PhysicalMaterial.h"
-bool ValidPhysicalMaterial(const PhysicalMaterial& m,std::string& error){if(!std::isfinite(m.friction)||m.friction<0||!std::isfinite(m.restitution)||m.restitution<0||m.restitution>1){error="physical material requires friction >= 0 and restitution 0..1";return false;}return true;}
-std::string SerializePhysicalMaterial(const PhysicalMaterial& m){std::ostringstream s;s<<std::setprecision(9)<<"JudasPhysicalMaterial 1\nfriction "<<m.friction<<"\nrestitution "<<m.restitution<<'\n';return s.str();}
-bool ParsePhysicalMaterial(const std::string& text,PhysicalMaterial& out,std::string& error){std::istringstream s(text);std::string k;int v;PhysicalMaterial m;bool f=false,r=false;if(!(s>>k>>v)||k!="JudasPhysicalMaterial"||v!=1){error="expected JudasPhysicalMaterial 1";return false;}while(s>>k){if(k=="friction"&&!f){s>>m.friction;f=true;}else if(k=="restitution"&&!r){s>>m.restitution;r=true;}else{error="unknown/duplicate physical material field "+k;return false;}if(!s){error="invalid physical material "+k;return false;}}if(!f||!r){error="physical material requires friction and restitution";return false;}if(!ValidPhysicalMaterial(m,error))return false;out=m;return true;}
+bool ValidPhysicalMaterial(const PhysicalMaterial& m,std::string& error){
+    if(!std::isfinite(m.friction)||m.friction<0||!std::isfinite(m.restitution)||m.restitution<0||m.restitution>1){
+        error="physical material requires friction >= 0 and restitution 0..1";return false;
+    }
+    if(!m.surface.empty() && (m.surface.size()>48 || m.surface.find_first_not_of(
+           "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos)){
+        error="Surface names use up to 48 letters (A-Z, a-z), digits, underscores or hyphens.";return false;
+    }
+    return true;
+}
+std::string SerializePhysicalMaterial(const PhysicalMaterial& m){
+    std::ostringstream s;
+    s<<std::setprecision(9)<<"JudasPhysicalMaterial "<<(m.surface.empty()?1:2)
+     <<"\nfriction "<<m.friction<<"\nrestitution "<<m.restitution<<'\n';
+    if(!m.surface.empty())s<<"surface "<<m.surface<<'\n';
+    return s.str();
+}
+bool ParsePhysicalMaterial(const std::string& text,PhysicalMaterial& out,std::string& error){
+    std::istringstream s(text);
+    std::string k;
+    int v;
+    PhysicalMaterial m;
+    bool f=false,r=false;
+    if(!(s>>k>>v)||k!="JudasPhysicalMaterial"||(v!=1 && v!=2)){
+        error="expected JudasPhysicalMaterial 1 or 2";return false;
+    }
+    while(s>>k){
+        if(k=="friction"&&!f){s>>m.friction;f=true;}
+        else if(k=="restitution"&&!r){s>>m.restitution;r=true;}
+        else if(k=="surface" && v==2 && m.surface.empty())s>>m.surface;
+        else{error="unknown/duplicate physical material field "+k;return false;}
+        if(!s){error="invalid physical material "+k;return false;}
+    }
+    if(!f||!r||(v==2 && m.surface.empty())){
+        error="physical material requires friction, restitution and (for version 2) a surface name";return false;
+    }
+    if(!ValidPhysicalMaterial(m,error))return false;
+    out=std::move(m);
+    return true;
+}
 bool LoadPhysicalMaterial(const std::string& path,PhysicalMaterial& m,std::string& error){std::ifstream f(path);if(!f){error="cannot read physical material "+path;return false;}std::ostringstream text;text<<f.rdbuf();return ParsePhysicalMaterial(text.str(),m,error);}
 
 MaterialDefinition MaterialSettings(const MaterialDefinition& d){

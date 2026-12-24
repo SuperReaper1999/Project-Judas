@@ -486,6 +486,34 @@ void EditorAutomation::RunPlayCycle() {
             return;
         }
     }
+    if (!playFrame && fs::exists(prefix + ".surfaces")) {
+        EditorRequests requests;
+        auto ctx=app.Context(requests);
+        auto& doc=ctx.document;
+        std::string error;
+        auto assign=[&](SceneObjectId id,const char* name){
+            doc.Select(id);
+            if(!doc.SelectedObject() || !doc.SelectedObject()->body)return false;
+            std::string key,before,after,undo,redo;
+            if(!SaveSceneToString(doc.GetScene(),before) ||
+               !CreateInspectorSurface(ctx.project,ctx.assets,name,key,error) ||
+               !AssignInspectorSurface(doc,ctx.assets,key,error))return false;
+            const auto& body=*doc.SelectedObject()->body;
+            if(body.physicalMaterial!=key || !body.physicalMaterialOverride ||
+               body.friction!=.83f || body.restitution!=.04f ||
+               !SaveSceneToString(doc.GetScene(),after))return false;
+            doc.Undo();
+            if(!SaveSceneToString(doc.GetScene(),undo) || undo!=before)return false;
+            doc.Redo();
+            return SaveSceneToString(doc.GetScene(),redo) && redo==after;
+        };
+        bool ok=assign(2,"wood") && assign(14,"gravel") &&
+                SaveSceneToFile(doc.GetScene(),prefix+".saved.judas",error);
+        std::fprintf(stderr,"[surface] assign and history %s %s\n",ok?"PASS":"FAIL",error.c_str());
+        navigationCheck(ok,"Surface assignment");
+        app.m_quit=true;
+        return;
+    }
     if (!playFrame && fs::exists(prefix + ".road-reopen")) {
         EditorRequests requests;
         auto ctx = app.Context(requests);

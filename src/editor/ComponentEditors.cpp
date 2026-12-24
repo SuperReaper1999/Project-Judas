@@ -1,3 +1,4 @@
+#include "authoring/AuthoringDocument.h"
 #include "InspectorFieldLabel.h"
 #include "../PowertrainAuthoring.h"
 #include "SkeletonAuthoring.h"
@@ -1036,9 +1037,108 @@ void DrawPlanarCollider(EditorDocument& doc,SceneObject& o,EditorPanelState& sta
     }
 }
 
+} // namespace
+
+bool AssignInspectorSurface(EditorDocument& doc, AssetDatabase& assets, const std::string& id,
+                            std::string& error) {
+    auto* object=doc.SelectedObject();
+    if(!object || !object->body || doc.EditInProgress()){
+        error="Finish editing and select a physics body.";return false;
+    }
+    auto read=[&](const std::string& key,PhysicalMaterial& material){
+        auto* asset=assets.Find(key);
+        if(!EditorCanAssignAsset(asset,AssetType::PhysicalMaterial)){
+            error="Select an available physical material.";return false;
+        }
+        return LoadPhysicalMaterial(asset->path,material,error);
+    };
+    auto& body=*object->body;
+    PhysicalMaterial effective{body.friction,body.restitution}, selected;
+    if(!id.empty() && !read(id,selected))return false;
+    if(body.physicalMaterial==id)return true;
+    // A surface selection must not change the collision response. Preserve
+    // shared factors too, even if the body has different unused inline values.
+    if(!body.physicalMaterial.empty() && !body.physicalMaterialOverride &&
+       !read(body.physicalMaterial,effective))return false;
+    doc.BeginEdit();
+    body.friction=effective.friction;
+    body.restitution=effective.restitution;
+    body.physicalMaterial=id;
+    body.physicalMaterialOverride=!id.empty();
+    doc.CommitEdit();
+    error=doc.ValidationError();
+    return error.empty();
+}
+
+bool CreateInspectorSurface(Project& project,AssetDatabase& assets,const std::string& name,
+                            std::string& id,std::string& error){
+    namespace fs=std::filesystem;
+    PhysicalMaterial material;
+    material.surface=name;
+    if(name.empty()){error="Enter a surface name.";return false;}
+    if(!ValidPhysicalMaterial(material,error))return false;
+    try{
+        const auto root=fs::path(assets.AssetsDir());
+        if(!project.IsLoaded() || !fs::equivalent(root,project.AssetsDir())){
+            error="Open the project containing this asset library.";return false;
+        }
+        const auto dir=root/"Surfaces";
+        if(fs::is_symlink(dir)){error="Use a local Surfaces folder.";return false;}
+        fs::create_directories(dir);
+        const auto path=dir/(name+".judasphysmat");
+        const auto meta=path.string()+kAssetMetaExtension;
+        if(fs::exists(path) || fs::is_symlink(path) || fs::exists(meta) || fs::is_symlink(meta)){
+            error="This surface file already exists. Pick it from the list.";return false;
+        }
+        if(!PublishAuthoringOutputs(dir.string(),{{path.string(),SerializePhysicalMaterial(material),{},false}},error))
+            return false;
+        AssetRecord record;
+        if(!assets.Track(path.string(),record,error))return false;
+        id=record.id;
+        return true;
+    }catch(const std::exception& e){error=e.what();return false;}
+}
+
+namespace {
+static void DrawSurface(EditorDocument& doc,SceneObject& o,EditorPanelState& state){
+    if(!state.assets || !state.project || !state.project->IsLoaded() || doc.SelectedObject()!=&o)return;
+    auto& assets=*state.assets;
+    const auto current=o.body->physicalMaterial;
+    auto* record=assets.Find(current);
+    const char* label=current.empty()?"Unassigned":record?record->relativePath.c_str():"Missing physical material";
+    ImGui::TextUnformatted("Surface profile");
+    ImGui::SetNextItemWidth(-1);
+    if(ImGui::BeginCombo("##bodySurface",label,ImGuiComboFlags_HeightLarge)){
+        std::string picked;
+        if(ImGui::Selectable("Unassigned",current.empty()) ||
+           DrawTypedAssetRows(state,AssetType::PhysicalMaterial,current,picked)){
+            std::string error;
+            state.status=AssignInspectorSurface(doc,assets,picked,error)?"Surface assigned. Save the scene.":error;
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::SetItemTooltip("Cast hits use this material's surface name. Assignment keeps current friction and restitution as body values.");
+    if(ImGui::TreeNode("New surface profile")){
+        static char name[49]={};
+        ImGui::SetNextItemWidth(-1);
+        ImGui::InputTextWithHint("##surfaceName","e.g. gravel",name,sizeof(name));
+        ImGui::TextWrapped("Creates a reusable physical material. Undo removes the assignment and keeps the asset.");
+        if(ImGui::Button("Create and assign")){
+            std::string id,error;
+            if(CreateInspectorSurface(*state.project,assets,name,id,error) &&
+               AssignInspectorSurface(doc,assets,id,error)){
+                state.status="Surface created. Save the scene.";
+                name[0]=0;
+            }else state.status=error;
+        }
+        ImGui::TreePop();
+    }
+}
+
 void DrawBody(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
     SceneBodyComponent& b = *o.body;
     ImGui::SeparatorText("Collision and motion");
+    DrawSurface(doc,o,state);
     Checkbox(doc,"Sensor (events, no response)",b.sensor);
     Checkbox(doc,"Collider enabled",b.enabled);
     if (state.project && InspectorDisclosure("Collision filtering")) {

@@ -23,7 +23,7 @@ owner.setCameraProjection({far: 2000});
 // @ts-expect-error Unknown range keys must not silently become public API.
 world.setView({position: origin}, 70, {distance: 2000});
 
-physics.raycast(origin, direction, 20, {ignored: [owner]});
+const surfaceName: string | null = physics.raycast(origin, direction, 20, {ignored: [owner]})?.surface ?? null;
 // @ts-expect-error Nearest cast requires its maximum travel distance.
 physics.raycast(origin, direction);
 // @ts-expect-error Query filters use safe Entity wrappers, not raw IDs.

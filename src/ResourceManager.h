@@ -124,6 +124,7 @@ public:
     ResourceState RequestCatalog(const AssetId&,JobPriority priority=JobPriority::Normal);
     std::shared_ptr<const Catalog> TryGetCatalog(const AssetId&);
     std::shared_ptr<const SpriteSheet> GetSpriteSheet(const AssetId&,std::string& error);
+    const PhysicalMaterial* TryGetPhysicalMaterial(const AssetId&) const;
     ResourceState RequestPhysicalMaterial(const AssetId&,JobPriority priority=JobPriority::Normal);
     std::shared_ptr<const PhysicalMaterial> RequirePhysicalMaterial(const AssetId&,std::string& error);
     ResourceState RequestCollision(const AssetId&,JobPriority priority=JobPriority::Normal);

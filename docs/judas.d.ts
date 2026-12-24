@@ -249,6 +249,7 @@ declare module "judas" {
   }
   export interface CastHit {
     physicalMaterial:AssetId|null;
+    surface:string|null;
     entity: Entity | null; entityId: EntityId; bodyId: number;
     point: Vec3; normal: Vec3; distance: number; fraction: number;
     primitiveIndex: number; initialOverlap: boolean; shape: "capsule" | "sphere" | "box" | "terrain" | "hull" | "triangle-mesh" | "planar";

@@ -586,6 +586,41 @@ void ModelInspectionShortcut() {
                "model inspection fixture tracks a real source mesh"))
         return;
     {
+        InspectorFrames ui;
+        PhysicalMaterial parsed;
+        const auto legacy = SerializePhysicalMaterial({});
+        Check(legacy.find("JudasPhysicalMaterial 1") == 0 &&
+              ParsePhysicalMaterial(legacy, parsed, error) && parsed.surface.empty(),
+              "unnamed physical materials retain version 1");
+        std::string wood, gravel, ignored;
+        if (!Check(CreateInspectorSurface(project, assets, "wood", wood, error) &&
+                   CreateInspectorSurface(project, assets, "gravel", gravel, error),
+                   "create two reusable surface profiles")) return;
+        Check(!CreateInspectorSurface(project, assets, "../unsafe", ignored, error) &&
+              !CreateInspectorSurface(project, assets, std::string(49, 'x'), ignored, error) &&
+              !CreateInspectorSurface(project, assets, "wood", ignored, error) &&
+              LoadPhysicalMaterial(assets.Find(wood)->path, parsed, error) && parsed.surface == "wood" &&
+              !ParsePhysicalMaterial(SerializePhysicalMaterial(parsed)+"surface gravel\n", parsed, error),
+              "unsafe names, overwrite and duplicate surface rejected");
+        auto &body = ui.Object().body.emplace();
+        body.physicalMaterial = wood;
+        body.friction = .82f;
+        const auto before = ui.Bytes();
+        Check(!AssignInspectorSurface(ui.doc, assets, record.id, error) && ui.Bytes() == before &&
+              !ui.doc.CanUndo(), "mesh cannot be assigned as surface");
+        Check(AssignInspectorSurface(ui.doc, assets, gravel, error) && body.physicalMaterialOverride &&
+              body.friction == .6f, "preserve effective shared factors instead of stale inline values");
+        const auto after = ui.Bytes();
+        ui.doc.Undo();
+        Check(ui.Bytes() == before, "surface undo restores shared binding");
+        ui.doc.Redo();
+        Check(ui.Bytes() == after && AssignInspectorSurface(ui.doc, assets, "", error) &&
+              !ui.Object().body->physicalMaterialOverride && ui.Object().body->physicalMaterial.empty() &&
+              ui.Object().body->friction == .6f, "redo then clear keeps effective factors");
+        ui.doc.Undo();
+        Check(ui.Bytes() == after, "undo a binding-only change");
+    }
+    {
         InspectorFrames binding;
         auto &render = binding.Object().render.emplace();
         render.shape = SceneShape::Mesh;

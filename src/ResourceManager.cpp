@@ -278,7 +278,7 @@ void ResourceManager::CompleteTask(Entry& entry, const std::shared_ptr<LoadTask>
         entry.bytes=sizeof(MaterialDefinition);for(auto& map:task->material->maps){entry.bytes+=EstimateTextureBytes(map.embedded)+map.encodedImage.size();map.embedded=TextureData{};std::vector<uint8_t>().swap(map.encodedImage);}entry.materialDefinition=task->material;
     } else if(task->type==AssetType::Environment){if(m_renderer)entry.environment=m_renderer->CreateEnvironment(task->environment);entry.bytes=0;for(auto& level:task->environment.specular)entry.bytes+=level.pixels.size()*6;entry.bytes+=task->environment.diffuse.pixels.size()*6+task->environment.brdf.size()*4;
     } else if(task->type==AssetType::SpriteSheet){entry.spriteSheet=task->spriteSheet;entry.bytes=EncodeSpriteSheet(*entry.spriteSheet).size();
-    } else if(task->type==AssetType::PhysicalMaterial){entry.physicalMaterial=task->physicalMaterial;entry.bytes=sizeof(PhysicalMaterial);
+    } else if(task->type==AssetType::PhysicalMaterial){entry.physicalMaterial=task->physicalMaterial;entry.bytes=sizeof(PhysicalMaterial)+entry.physicalMaterial->surface.size();
     } else if(task->type==AssetType::Collision){entry.collision=task->collision;const auto& a=*entry.collision;entry.bytes=a.vertices.size()*sizeof(glm::dvec3)+a.faces.size()*sizeof(CollisionFace)+a.nodes.size()*sizeof(CollisionNode)+a.order.size()*sizeof(uint32_t);
     } else if(task->type==AssetType::Deformable){
         entry.deformable=task->deformable;const auto& a=*entry.deformable;
@@ -869,6 +869,10 @@ std::shared_ptr<const CollisionAsset> ResourceManager::RequireCollision(const As
  error=e.state==ResourceState::Ready?"":e.error;return e.state==ResourceState::Ready?e.collision:nullptr;
 }
 
+const PhysicalMaterial* ResourceManager::TryGetPhysicalMaterial(const AssetId& id) const {
+    auto it=m_entries.find(id);
+    return it!=m_entries.end() && it->second.state==ResourceState::Ready ? it->second.physicalMaterial.get() : nullptr;
+}
 ResourceState ResourceManager::RequestPhysicalMaterial(const AssetId& id,JobPriority priority){auto& e=Begin(id,AssetType::PhysicalMaterial,priority);return TypeMismatch(e.state,e.type,AssetType::PhysicalMaterial)?ResourceState::Failed:e.state;}
 std::shared_ptr<const PhysicalMaterial> ResourceManager::RequirePhysicalMaterial(const AssetId& id,std::string& error){
  auto& e=Begin(id,AssetType::PhysicalMaterial,JobPriority::High);if(e.type!=AssetType::PhysicalMaterial){error="asset is not physical material";return nullptr;}
