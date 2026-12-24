@@ -2,6 +2,7 @@
 #include "EditorPanels.h"
 #include "FileBrowser.h"
 #include <functional>
+#include <optional>
 struct EditorContext;
 class EditorPreferences;
 class EditorMilestoneNotice;
@@ -40,6 +41,8 @@ class EditorProjectWorkflow {
     bool OpenScene(EditorContext &, EditorProjectServices &, const std::string &, std::string &);
     bool RunProject(EditorContext &, std::string &);
     void HandleRequests(EditorContext &, EditorProjectServices &, EditorRequests &);
+    // The exporter report may start with warnings. Keep its actual exit status.
+    std::optional<bool> lastDesktopExport;
     EditorRequests pendingDocumentAction;
     bool documentActionPending = false, documentActionApproved = false, documentActionSaveAs = false;
     bool actionNeedsScene = false, actionNeedsProject = false;

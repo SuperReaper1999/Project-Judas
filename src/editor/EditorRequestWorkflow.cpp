@@ -247,12 +247,14 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
                 report, error, std::chrono::minutes(25), 65536, true);
             while (!report.empty() && (report.back() == '\n' || report.back() == '\r'))
                 report.pop_back();
+            lastDesktopExport = ok;
             context.panels.runProjectInfo = ok ? report : "Export failed: " + (report.empty() ? error : report);
         } else {
             ProjectExportResult result;
             Project saved;
             const bool exported =
                 saved.Load(context.project.ProjectFile(), error) && ExportProject(saved, options, result, error);
+            lastDesktopExport = exported;
             context.panels.runProjectInfo = exported ? "Exported " + result.packageDirectory + " (" +
                                                            std::to_string(result.assetCount) + " assets)"
                                                      : error;

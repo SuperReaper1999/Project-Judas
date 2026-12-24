@@ -287,9 +287,11 @@ void EditorAutomation::BeforeRequests(EditorRequests &requests) {
     exportDestination = std::getenv("JUDAS_EDITOR_AUTOTEST_EXPORT");
     // Polish intentionally queues Escape at frame 14. Test export only
     // after that cancellation/release has completed, not in the same frame.
-    exportRequestFrame = polishAutotest ? 17 : 14;
-    automatedExport = autotest && autotestFrame == exportRequestFrame && exportDestination;
-    if (automatedExport) {
+    const int exportRequestFrame = polishAutotest ? 17 : 14;
+    if (autotest && exportDestination && !awaitingExport && autotestFrame == exportRequestFrame) {
+        awaitingExport = true;
+        exportStarted = SDL_GetTicks();
+        app.m_projectWorkflow.lastDesktopExport.reset();
         app.m_document.BeginEdit();
         app.m_document.GetScene().Settings().name += " [unsaved export]";
         app.m_document.CommitEdit();
@@ -320,11 +322,21 @@ void EditorAutomation::BeforeRequests(EditorRequests &requests) {
         requests.newScene = false;
         requests.quit = true;
     }
-    if (autotest && exportDestination && app.m_projectWorkflow.documentActionPending) {
-        if (auto *dialog = ImGui::FindWindowByName("Save before run or export"))
+    // A later close prompt also sets documentActionPending. A cached window
+    // from the export popup can have an empty ID stack by then.
+    const auto &flow = app.m_projectWorkflow;
+    if (awaitingExport && !exportChoiceQueued && flow.documentActionPending &&
+        flow.pendingDocumentAction.exportProject && !flow.documentActionApproved &&
+        flow.confirmationTitle == "Save before run or export") {
+        auto *dialog = ImGui::FindWindowByName(flow.confirmationTitle.c_str());
+        if (dialog && dialog->WasActive && !dialog->IDStack.empty() &&
+            !std::getenv("JUDAS_EDITOR_AUTOTEST_EXPORT_NO_CHOICE") &&
+            ImGui::IsPopupOpen(flow.confirmationTitle.c_str())) {
             ImGui::ActivateItemByID(dialog->GetID(std::getenv("JUDAS_EDITOR_AUTOTEST_EXPORT_SAVED")
                                                       ? "Use saved version"
                                                       : "Save all and continue"));
+            exportChoiceQueued = true;
+        }
     }
 }
 
@@ -342,8 +354,21 @@ void EditorAutomation::AfterRequests() {
         navigationCheck(app.m_project.IsDirty() && !app.m_document.IsDirty() &&
                             app.m_projectWorkflow.confirmationTitle == "Unsaved project" && !app.m_quit,
                         "project-only edits receive their own close guard");
-    if (autotest && exportDestination && autotestFrame == exportRequestFrame + 5) {
-        const bool success = app.m_panels.runProjectInfo.rfind("Exported ", 0) == 0;
+    if (awaitingExport) {
+        const auto &flow = app.m_projectWorkflow;
+        // HandleRequests runs the bounded exporter synchronously after approval.
+        // This separate deadline only covers waiting for the confirmation UI.
+        if (!flow.lastDesktopExport) {
+            const bool pending = flow.documentActionPending && flow.pendingDocumentAction.exportProject;
+            if (pending && SDL_GetTicks() - exportStarted < 10000u)
+                return;
+            navigationCheck(false, pending ? "export confirmation timed out" : "export request interrupted");
+            awaitingExport = false;
+            app.m_quit = true;
+            return;
+        }
+        awaitingExport = false;
+        const bool success = exportChoiceQueued && *flow.lastDesktopExport;
         navigationCheck(success, "explicit export choice produces the requested package");
         if (success) {
             Project packaged;
@@ -366,6 +391,8 @@ void EditorAutomation::AfterRequests() {
         // preserve that current document, whichever disk version shipped.
         SaveSceneToString(app.m_document.GetScene(), autotestBaseline);
         std::fprintf(stderr, "[editor export choice] %s\n", app.m_panels.runProjectInfo.c_str());
+        if (navigationFailures)
+            app.m_quit = true;
     }
     if (polishAutotest) {
         if (autotestFrame == 11) {
@@ -417,12 +444,13 @@ void EditorAutomation::AfterRequests() {
                             "cancelled desktop close preserves authored state and editor session");
         }
     }
-    if (automatedExport)
-        std::fprintf(stderr, "[editor autotest] export project: %s\n", app.m_panels.runProjectInfo.c_str());
 }
 
 void EditorAutomation::AfterRender(EditorRequests &deferredRequests) {
     if (!autotest)
+        return;
+    // Do not enqueue Play or close while the export still owns the modal.
+    if (awaitingExport)
         return;
     ++autotestFrame;
     if (const char *route = std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS")) {

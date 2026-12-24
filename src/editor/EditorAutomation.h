@@ -82,8 +82,8 @@ class EditorAutomation {
     std::string autotestBaseline, workspaceOriginal;
     bool animationTimelineRecook = false, animationTimelineAutotest;
     const char *importRecipe, *retargetAutotest;
-    bool automatedExport = false;
+    bool awaitingExport = false, exportChoiceQueued = false;
+    std::uint32_t exportStarted = 0;
     const char *exportDestination = nullptr;
-    int exportRequestFrame = 14;
     unsigned retargetWaitFrames = 0, importWaitFrames = 0;
 };
