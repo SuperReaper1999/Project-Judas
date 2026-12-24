@@ -168,6 +168,37 @@ of seconds. Zero disables only the timer. Without a destination there are no
 automatic writes and an explicit interval is rejected. SIGUSR1 remains available.
 For example, `--checkpoint yard --autosave-seconds 60` saves every minute.
 
+**Optional final checkpoint.** Add `--save-on-stop` with `--checkpoint SLOT`
+on each launch that should save at graceful shutdown. For example, run
+`build/judas_server path/to/game.judasproj 27999 0 --checkpoint yard --save-on-stop`.
+After initialization use SIGINT (Ctrl+C), SIGTERM or the normal duration limit.
+Without this flag the host only drains existing requests. SIGKILL, power loss
+and crashes cannot request a final save.
+
+At stop, the owner stops accepting network work and advancing gameplay. The
+checkpoint covers the last completed host work, excluding inputs still in
+transit. A request waiting for capture can share that snapshot. If a worker
+already has older data it finishes first, then a single final capture includes
+queued triggers. The worker reads the published primary back and compares the
+entire decoded snapshot against the captured data. A previous-generation
+recovery cannot count as a successful final write.
+
+Wait for exit code 0 and a local stdout line like
+`Dedicated final checkpoint verified reason=SIGTERM slot=yard fixedSteps=720 bytes=30436`.
+The step count is for this process. A normal periodic acknowledgement alone
+does not confirm the final cut. A failed final checkpoint reports the reason,
+slot and error on stderr and exits 2, including when no step completed. The
+drain has a 65-second deadline. Allow a longer service-manager stop timeout.
+If a worker stalls, the server exits 2 without waiting indefinitely for it.
+After a timeout or a failure following rename, the commit is uncertain.
+Preserve both generations and check restore before resuming play.
+
+Run `python3 tests/test_dedicated_stop.py --server BUILD/judas_server --observer BUILD/judas_network_session_tests`
+on a local Linux filesystem supporting file leases. It blocks an older write,
+retires a replicated rig via client input and verifies the cold restart.
+Add `--stall` to test the real 65-second timeout on Linux with a lease break
+time of at least 40 seconds. The test never changes that system setting.
+
 Keep durable player data keyed by game identity in the same snapshot as the
 shared world. Retain it when peers leave, including through the next fixed
 update. The disconnect trigger saves the whole host state, not a player file.
@@ -179,7 +210,7 @@ The destination flag alone does not load a slot. The server captures after a
 completed fixed step. Repeated pending signals can coalesce. A worker writes
 immutable data through the regular save storage, synchronizes the file,
 renames it and synchronizes its directory before acknowledgement. Check the
-operator log for refusals. A refused write leaves the game running. Wait for
+operator log for refusals. A refused manual or automatic write during play leaves the game running. Wait for
 the acknowledgement before relying on a new generation.
 
 Server slots live in the game's separate `Saves/DedicatedSlots` directory.

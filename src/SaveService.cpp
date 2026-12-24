@@ -125,11 +125,11 @@ void SaveService::Finish(const std::string& error){auto& s=m_requests.at(m_activ
 void SaveService::Advance(std::unique_ptr<RuntimeWorld>& world,InteractivePlay& play,std::string& error){
  AdvanceImpl(world,&play,error);
 }
-void SaveService::AdvanceDedicated(std::unique_ptr<RuntimeWorld>& world,std::string& error){
+void SaveService::AdvanceDedicated(std::unique_ptr<RuntimeWorld>& world,std::string& error,bool verifyWrite){
  if(!m_dedicated){error="dedicated save service required";if(Busy())Finish(error);return;}
- AdvanceImpl(world,nullptr,error);
+ AdvanceImpl(world,nullptr,error,verifyWrite);
 }
-void SaveService::AdvanceImpl(std::unique_ptr<RuntimeWorld>& world,InteractivePlay* play,std::string& error){
+void SaveService::AdvanceImpl(std::unique_ptr<RuntimeWorld>& world,InteractivePlay* play,std::string& error,bool verifyWrite){
  auto* jobs=m_resources.Jobs();if(m_identityJob.IsValid()&&jobs->IsFinished(m_identityJob)){m_content=m_identityProduct->digest;if(m_active)m_requests.at(m_active).identityMs=m_identityProduct->elapsed;m_identityError=m_identityProduct->error;if(m_content.empty()&&m_identityError.empty())m_identityError="save content identity failed";jobs->Forget(m_identityJob);m_identityJob={};m_identityProduct.reset();}
  if(!m_active)return;
  auto& s=m_requests.at(m_active);s.elapsedMs=ms(s.requestedAt);
@@ -164,8 +164,21 @@ void SaveService::AdvanceImpl(std::unique_ptr<RuntimeWorld>& world,InteractivePl
   auto product=m_product=std::make_shared<Product>();product->snapshot=std::move(snapshot);auto root=m_root,id=s.slot,operation=s.operation,identity=m_identity,content=m_content;auto policy=m_session.m_project.Settings().saveEvolution,mods=ModSaveContext(m_session.m_project);const bool allowMigration=m_allowMigration;
   if(operation=="save")product->snapshot.modContext=mods;
   s.state=operation=="load"?"reading":operation=="save"?"writing":"working";s.waitingFor="worker";const auto submitted=Clock::now();
-  m_job=jobs->Submit([product,root,id,operation,identity,content,policy,mods,allowMigration,submitted,progress,version,dedicated=m_dedicated](JobContext&){auto start=Clock::now();product->queueMs=ms(submitted);SaveStorage storage(root);bool ok=true;
-   if(operation=="save"){ok=storage.Write(id,product->snapshot,product->error,false,&product->bytes,progress||dedicated);}
+  m_job=jobs->Submit([product,root,id,operation,identity,content,policy,mods,allowMigration,submitted,progress,version,verifyWrite,dedicated=m_dedicated](JobContext&){auto start=Clock::now();product->queueMs=ms(submitted);SaveStorage storage(root);bool ok=true;
+   if(operation=="save"){
+    ok=storage.Write(id,product->snapshot,product->error,false,&product->bytes,progress||dedicated);
+    if(ok && dedicated && verifyWrite){
+     // A recovered backup is useful on load, but cannot acknowledge this write.
+     // Verify the complete envelope on the worker, including every participant.
+     GameSnapshot committed;
+     bool recovered=false;
+     ok=storage.Read(id,committed,recovered,product->error);
+     if(ok && (recovered || EncodeGameSnapshot(committed)!=EncodeGameSnapshot(product->snapshot))){
+      ok=false;
+      product->error="dedicated checkpoint readback differs from captured state";
+     }
+    }
+   }
    else if(operation=="load"){
     ok=storage.Read(id,product->snapshot,product->recovered,product->error);
     if(ok){product->bytes=EncodeGameSnapshot(product->snapshot).size();

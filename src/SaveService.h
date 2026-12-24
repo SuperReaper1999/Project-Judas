@@ -37,12 +37,13 @@ public:
  const std::vector<SaveSlotInfo>& List()const{return m_slots;}
  bool Busy()const{return m_active!=0;}
  void Advance(std::unique_ptr<RuntimeWorld>&,InteractivePlay&,std::string&);
- void AdvanceDedicated(std::unique_ptr<RuntimeWorld>&,std::string&);
+ // Verification is selected when a queued snapshot is submitted to the worker.
+ void AdvanceDedicated(std::unique_ptr<RuntimeWorld>&,std::string&,bool verifyWrite=false);
  const std::string& Root()const{return m_root;}
  const std::string& Identity()const{return m_identity;}
  const std::string& Content()const{return m_content;}
 private:
- void AdvanceImpl(std::unique_ptr<RuntimeWorld>&,InteractivePlay*,std::string&);
+ void AdvanceImpl(std::unique_ptr<RuntimeWorld>&,InteractivePlay*,std::string&,bool verifyWrite=false);
  const bool m_dedicated;
  struct Product;SceneSession& m_session;ResourceManager& m_resources;
  std::string m_mode,m_progress;

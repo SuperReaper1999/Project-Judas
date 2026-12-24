@@ -38,8 +38,8 @@ volatile std::sig_atomic_t checkpointRequested = 0;
 void RequestCheckpoint(int) { checkpointRequested = 1; }
 #endif
 
-void RequestStop(int) {
-    stopRequested = 1;
+void RequestStop(int reason) {
+    if (!stopRequested) stopRequested = reason;
 }
 
 unsigned ParsePort(const char* text) {
@@ -62,6 +62,7 @@ double ParseDuration(const char* text) {
 struct Slots {
     std::string checkpoint, restore;
     unsigned interval = 300;
+    bool saveOnStop = false;
 };
 
 int RunDedicated(const std::string& projectPath, unsigned port, double duration, const Slots& slots) {
@@ -117,8 +118,8 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
         if (!id) throw std::runtime_error(std::string(operation) + " " + slot + ": " + error);
         return id;
     };
-    auto advance = [&](uint64_t id) {
-        service->AdvanceDedicated(owner, error);
+    auto advance = [&](uint64_t id, bool verifyWrite = false) {
+        service->AdvanceDedicated(owner, error, verifyWrite);
         const auto* status = service->Status(id);
         if (!status || status->state == "failed" || status->state == "cancelled")
             throw std::runtime_error("dedicated checkpoint failed: " + (status ? status->error : error));
@@ -153,13 +154,16 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
     if (!slots.checkpoint.empty()) std::signal(SIGUSR1, RequestCheckpoint);
 #endif
     uint64_t pending = 0;
-    enum Trigger : unsigned { Manual = 1, Timer = 2, Disconnect = 4 };
+    enum Trigger : unsigned { Manual = 1, Timer = 2, Disconnect = 4, Final = 8 };
     unsigned queued = 0, writing = 0;
     uint64_t disconnects = 0;
     double nextSave = slots.interval;
+    bool stopping = false;
+    size_t finalBytes = 0;
+    std::string finalError;
     auto checkpoint = [&] {
         try {
-            if (checkpointRequested) {
+            if (!stopping && checkpointRequested) {
                 checkpointRequested = 0;
                 queued |= Manual;
             }
@@ -170,7 +174,8 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
                 queued = 0;
                 pending = request("save", slots.checkpoint);
             }
-            if (pending && advance(pending)) {
+            if (pending && advance(pending, (writing & Final) != 0)) {
+                if (writing & Final) finalBytes = service->Status(pending)->bytes;
                 std::printf("Dedicated checkpoint committed slot=%s bytes=%zu timer=%d disconnect=%d manual=%d\n",
                             slots.checkpoint.c_str(), service->Status(pending)->bytes,
                             int(bool(writing & Timer)), int(bool(writing & Disconnect)), int(bool(writing & Manual)));
@@ -178,6 +183,7 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
                 pending = 0;
             }
         } catch (const std::runtime_error& failure) {
+            if (writing & Final) finalError = failure.what();
             // A failed operator write must not take connected players offline.
             std::fprintf(stderr, "Dedicated checkpoint refused slot=%s: %s\n",
                          slots.checkpoint.c_str(), failure.what());
@@ -244,10 +250,53 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
         // busy synthetic-time server or accumulate an unbounded catch-up queue.
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    while (pending || queued || checkpointRequested) {
+    // No more network pumps, script updates or simulation steps. Keep the
+    // listening session alive until CaptureDedicated has taken its snapshot.
+    stopping = true;
+    const auto reason = stopRequested;
+    const char* cause = reason == SIGTERM ? "SIGTERM" : reason == SIGINT ? "SIGINT" : "duration";
+    if (checkpointRequested) queued |= Manual;
+    if (slots.saveOnStop) {
+        if (!steps) {
+            finalError = "no completed authoritative step";
+            queued = 0;
+        } else if (pending && service->Status(pending)->state == "queued") {
+            // Identity/resources are still preparing. This request has no
+            // immutable image yet, so its capture will see the frozen world.
+            writing |= queued | Final;
+            queued = 0;
+        } else {
+            queued |= Final;
+        }
+        std::printf("Dedicated stopping reason=%s slot=%s fixedSteps=%llu pending=%s\n",
+                    cause, slots.checkpoint.c_str(), static_cast<unsigned long long>(steps),
+                    pending ? service->Status(pending)->state.c_str() : "none");
+        std::fflush(stdout);
+    }
+    const auto deadline = Clock::now() + std::chrono::seconds(65);
+    while (pending || queued) {
+        if (slots.saveOnStop && Clock::now() >= deadline) {
+            // A stuck storage worker cannot safely be detached or joined.
+            // Never acknowledge an indeterminate commit. Atomic storage keeps
+            // the previous generation recoverable even on an abrupt exit.
+            std::fprintf(stderr, "Dedicated final checkpoint failed reason=%s slot=%s fixedSteps=%llu "
+                         "error=shutdown timeout, commit unknown\n", cause, slots.checkpoint.c_str(),
+                         static_cast<unsigned long long>(steps));
+            std::fflush(stderr);
+            std::_Exit(2);
+        }
         resources.Pump();
         checkpoint();
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (pending) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    if (slots.saveOnStop) {
+        if (!finalBytes && finalError.empty()) finalError = "missing verified checkpoint";
+        const bool ok = finalError.empty();
+        auto* stream = ok ? stdout : stderr;
+        std::fprintf(stream, "Dedicated final checkpoint %s reason=%s slot=%s fixedSteps=%llu bytes=%zu%s%s\n",
+                     ok ? "verified" : "failed", cause, slots.checkpoint.c_str(),
+                     static_cast<unsigned long long>(steps), finalBytes, ok ? "" : " error=", finalError.c_str());
+        std::fflush(stream);
     }
     world.EndScripts();
     world.Destroy();
@@ -255,14 +304,14 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
     jobs.Shutdown();
     std::printf("Judas dedicated stopped: fixedSteps=%llu discardedCatchupSeconds=%.6f\n",
                 static_cast<unsigned long long>(steps), discardedSeconds);
-    return 0;
+    return finalError.empty() ? 0 : 2;
 }
 } // namespace
 
 int main(int argc, char** argv) {
     if (HandleBuildIdentityArguments(argc, argv, "server")) return 0;
     if (argc < 2) {
-        std::fprintf(stderr, "Usage: judas_server project.judasproj [port=27999] [seconds=0] [--checkpoint SLOT] [--autosave-seconds N] [--restore SLOT]\n");
+        std::fprintf(stderr, "Usage: judas_server project.judasproj [port=27999] [seconds=0] [--checkpoint SLOT [--save-on-stop]] [--autosave-seconds N] [--restore SLOT]\n");
         return 1;
     }
     try {
@@ -274,6 +323,11 @@ int main(int argc, char** argv) {
         bool configured = false;
         while (i < argc) {
             std::string option = argv[i++];
+            if (option == "--save-on-stop") {
+                if (slots.saveOnStop) throw std::invalid_argument("repeated --save-on-stop");
+                slots.saveOnStop = true;
+                continue;
+            }
             if (option == "--autosave-seconds" && !configured && i < argc) {
                 configured = true;
                 const std::string value(argv[i++]);
@@ -291,6 +345,8 @@ int main(int argc, char** argv) {
 #endif
             else throw std::invalid_argument("unknown or repeated dedicated option: " + option);
         }
+        if (slots.saveOnStop && slots.checkpoint.empty())
+            throw std::invalid_argument("--save-on-stop requires --checkpoint SLOT");
         if (configured && slots.checkpoint.empty())
             throw std::invalid_argument("--autosave-seconds requires --checkpoint SLOT");
         return RunDedicated(argv[1], port, duration, slots);
