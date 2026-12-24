@@ -109,14 +109,16 @@ bool CreateSurfaceEffectsScript(EditorDocument& doc, SceneObjectId id, const Pro
                                 AssetDatabase& assets, const std::string& name, AssetRecord& record,
                                 std::string& error) {
     auto* owner = doc.GetScene().Find(id);
-    if (!owner || !owner->characterMotor || doc.SelectedObject() != owner) {
-        error = "Select a character motor for surface effects.";
+    if (!owner || (!owner->characterMotor && !owner->wheel) || doc.SelectedObject() != owner) {
+        error = "Select a character motor or wheel for surface effects.";
         return false;
     }
-    std::ifstream input(ResolveEngineDataPath("docs/judasjs/examples/surface-effects.js"), std::ios::binary);
+    const std::string path = owner->wheel ? "docs/judasjs/examples/tyre-effects.js"
+                                          : "docs/judasjs/examples/surface-effects.js";
+    std::ifstream input(ResolveEngineDataPath(path), std::ios::binary);
     std::string text(std::istreambuf_iterator<char>(input), {});
     if (text.empty() || input.bad()) {
-        error = "Missing or unreadable SDK template docs/judasjs/examples/surface-effects.js";
+        error = "Missing or unreadable SDK template " + path;
         return false;
     }
     return CreateAndAttachEditorScript(doc, id, project, assets, name, record, error, text);
@@ -142,10 +144,13 @@ void DrawEditorScriptWorkflow(EditorDocument& doc, SceneObject& object, EditorPa
         const auto templateId = ImGui::GetID("surfaceTemplate");
         if (ImGui::IsWindowAppearing()) storage->SetBool(templateId, false);
         bool effects = storage->GetBool(templateId);
-        if (object.characterMotor && ImGui::Checkbox("Surface footsteps and landings", &effects))
+        if ((object.wheel || object.characterMotor) &&
+            ImGui::Checkbox(object.wheel ? "Tyre rolling and skid effects" : "Surface footsteps and landings", &effects))
             storage->SetBool(templateId, effects);
         if (effects)
-            ImGui::TextWrapped("Assign step and landing emitters in Script settings. Empty slots stay silent.");
+            ImGui::TextWrapped("%s", object.wheel
+                ? "Assign rolling and skid emitters in Script settings. Empty slots stay silent."
+                : "Assign step and landing emitters in Script settings. Empty slots stay silent.");
         if (ImGui::Button("Create & edit") && editable) {
             AssetRecord record;
             if (effects ? CreateSurfaceEffectsScript(doc, state.newScriptOwner, *state.project, *state.assets,

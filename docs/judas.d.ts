@@ -601,6 +601,8 @@ declare module "judas" {
     available:boolean;contact:boolean;initialOverlap:boolean;
     sleeping:boolean;diagnostic:string;slipRatio:number;slipAngle:number;gripUtilization:number;
     contactEntityId:EntityId;contactEntity:Entity|null;
+    /** Physical material and optional surface name of the contacted body. Both null on miss. */
+    physicalMaterial:AssetId|null;surface:string|null;
     /** World-space contact witness, surface normal and ground point velocity. */
     point:Vec3;normal:Vec3;groundVelocity:Vec3;
     /** Authoritative world-space wheel pose, distinct from presentedTransform. */

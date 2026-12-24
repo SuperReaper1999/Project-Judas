@@ -6,6 +6,7 @@
 #include "../BindingContext.h"
 #include "../BindingRegistry.h"
 #include "../BindingValues.h"
+#include "../ContactSurface.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -205,15 +206,7 @@ JSValue HandlePhysicsQueries(BindingContext &context, const std::string &op, int
         JS_SetPropertyStr(c, o, "normal", Vec(c, hit.normal));
         JS_SetPropertyStr(c, o, "distance", JS_NewFloat64(c, hit.distance));
         JS_SetPropertyStr(c, o, "fraction", JS_NewFloat64(c, hit.fraction));
-        std::string physical;
-        float friction = 0, restitution = 0;
-        world.Physics().GetPhysicalMaterial(hit.body, physical, friction, restitution);
-        JS_SetPropertyStr(c, o, "physicalMaterial",
-                          physical.empty() ? JS_NULL : JS_NewString(c, physical.c_str()));
-        const auto* material = !physical.empty() && world.Resources()
-            ? world.Resources()->TryGetPhysicalMaterial(physical) : nullptr;
-        JS_SetPropertyStr(c, o, "surface", material && !material->surface.empty()
-                          ? JS_NewString(c, material->surface.c_str()) : JS_NULL);
+        SetContactSurface(c, o, world, &hit.body);
         JS_SetPropertyStr(c, o, "primitiveIndex", JS_NewInt32(c, hit.primitiveIndex));
         JS_SetPropertyStr(c, o, "childKey", JS_NewUint32(c, hit.childKey));
         JS_SetPropertyStr(c, o, "feature",

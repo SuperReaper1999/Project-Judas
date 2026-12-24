@@ -52,10 +52,10 @@ def main(build, out, effects=None):
 
     def run(name, cmd, **options):
         log = out/(name+'.log')
-        with log.open('w') as stream:
-            subprocess.run(cmd, stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=240,
+        with log.open('w') as stream, log.with_suffix('.stderr').open('w') as diagnostics:
+            subprocess.run(cmd, stdout=stream, stderr=diagnostics, check=True, timeout=240,
                            env=dict(env, **options))
-        return log.read_text()
+        return log.read_text()+'\n'+log.with_suffix('.stderr').read_text()
 
     def editor(name):
         return run(name, [build/'judas_editor', project], JUDAS_EDITOR_AUTOTEST=str(out/name),
@@ -85,6 +85,8 @@ def main(build, out, effects=None):
     play = editor('play')
     assert 'finished 0' in play and 'diagnostics=0' in play
     check(play)
+    if effects and hasattr(effects, 'compare_disabled'):
+        effects.compare_disabled(scene, out, editor, play)
     run('export', [build/'judas_export', '--native', project, out/'game'])
     moved = out/'relocated'
     (out/'game').rename(moved)

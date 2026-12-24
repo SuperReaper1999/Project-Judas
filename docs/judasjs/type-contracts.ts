@@ -24,6 +24,7 @@ owner.setCameraProjection({far: 2000});
 world.setView({position: origin}, 70, {distance: 2000});
 
 const surfaceName: string | null = physics.raycast(origin, direction, 20, {ignored: [owner]})?.surface ?? null;
+const tyreSurface: string | null = owner.wheel?.state.surface ?? null;
 // @ts-expect-error Nearest cast requires its maximum travel distance.
 physics.raycast(origin, direction);
 // @ts-expect-error Query filters use safe Entity wrappers, not raw IDs.

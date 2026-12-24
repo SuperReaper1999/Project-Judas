@@ -70,7 +70,7 @@ a reference after destruction. Geometry/reference/filter changes are authored;
 `configure` accepts friction, spring stiffness, damping, rebound ratio, longitudinal/lateral stiffness and rolling resistance.
 
 `state` contains `available`, `contact`, `initialOverlap`, `contactEntityId`/
-`contactEntity`, `point`, `normal`, `groundVelocity`, `center`, `rotation`,
+`contactEntity`, `physicalMaterial`, `surface`, `point`, `normal`, `groundVelocity`, `center`, `rotation`,
 `length`, `normalForce`, `angularVelocity`, `angle`, `longitudinalSlip`,
 `lateralSlip`, `longitudinalImpulse`, `lateralImpulse`, `sleeping`, `slipRatio`,
 `slipAngle`, `gripUtilization` and `diagnostic`. Contact witness data
@@ -82,6 +82,36 @@ absolute axle spin; `angle` is spin relative to chassis, wrapped into a finite
 
 `configure` returns true after validation/publication; unavailable or invalid
 chassis/configuration throws `TypeError`. Omitted fields stay unchanged.
+
+## Surface feedback
+
+Each wheel reads the physical material ID and optional surface name directly
+from the body at its last contact. Both are null on a miss or inline ground.
+An unnamed material still has an ID. Check `contact` and positive `normalForce`
+before using the point. A wheel can touch without carrying load. The chassis,
+visual tyre and terrain paint do not select the surface.
+
+1. Give the ground [surface profiles](physics.md#gravity-physical-materials-and-runtime-joint-configuration).
+2. Select a Wheel, choose **Create script & attach**, tick **Tyre rolling and
+   skid effects**, and name the file. Use **Attach existing script** on other
+   wheels to reuse [the same editable script](examples/tyre-effects.js).
+3. In Script settings, match First surface and Second surface to the exact
+   names. Assign Roll and Skid objects using the [emitter setup](effects-camera.md#motor-footsteps-and-landing-dust).
+   Give each wheel dedicated, unparented effects objects. The script moves
+   these to the contact point. Never use a gameplay object as an emitter.
+   Unmatched or unnamed ground uses the Default slots. Empty slots stay silent.
+4. Drive across a boundary and brake or spin a loaded wheel. Trace effects logs
+   the selected cue, ground, witness point and playback requests.
+
+Spacing is metres of travel relative to the ground or metres of slip during
+skids. Skid speed is combined longitudinal and lateral slip in m/s (default 2).
+A loaded spinning tyre can skid in place. A stationary tyre with no slip stays
+quiet. The template skips initial overlap, sleeping and unloaded wheels and
+starts measuring again on first contact or restore. It limits each wheel to
+one short one-shot and burst per 120 ms (4 particles rolling, 12 skidding).
+Already emitted effects can finish after contact ends. Short contacts can
+fall below the spacing threshold. These local cues do not tune grip or apply
+wheel commands. Games own replication and any continuous sound mixing.
 
 ## Geometry, coordinates and units
 

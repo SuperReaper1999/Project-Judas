@@ -510,11 +510,13 @@ void EditorAutomation::RunPlayCycle() {
         };
         bool ok=assign(2,"wood") && assign(14,"gravel");
         if(ok && fs::exists(prefix+".effects")){
-            doc.Select(13);
+            const bool tyre=fs::exists(prefix+".tyre");
+            const SceneObjectId target=tyre?101:13;
+            doc.Select(target);
             AssetRecord record;
             std::string before,after,undo,redo;
             ok=SaveSceneToString(doc.GetScene(),before) &&
-               CreateSurfaceEffectsScript(doc,13,ctx.project,ctx.assets,"SurfaceEffects.js",record,error) &&
+               CreateSurfaceEffectsScript(doc,target,ctx.project,ctx.assets,"SurfaceEffects.js",record,error) &&
                SaveSceneToString(doc.GetScene(),after) && before!=after;
             if(ok){
                 doc.Undo();

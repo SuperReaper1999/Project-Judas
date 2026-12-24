@@ -5,6 +5,7 @@
 #include "../BindingContext.h"
 #include "../BindingRegistry.h"
 #include "../BindingValues.h"
+#include "../ContactSurface.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -743,6 +744,7 @@ JSValue HandleMechanics(BindingContext &context, const std::string &op, int argc
             JS_SetPropertyStr(
                 c, result, "contactEntityId",
                 JS_NewString(c, std::to_string(world.EntityIdOfBody(state.body)).c_str()));
+            SetContactSurface(c, result, world, state.contact ? &state.body : nullptr);
             vector("point", state.point);
             vector("normal", state.normal);
             vector("groundVelocity", state.groundVelocity);

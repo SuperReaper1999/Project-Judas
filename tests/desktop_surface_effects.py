@@ -8,7 +8,7 @@ import sys
 import desktop_surface_profiles as profiles
 
 
-def prepare(out, project, scene):
+def prepare_emitters(out, project, scene):
     (out/'author.0.effects').touch()
     assets = project.parent/'Assets'
     text = scene.read_text().replace('next-id 16', 'next-id 19')
@@ -62,6 +62,11 @@ object {i} "Cue {i}"
 end
 '''
     scene.write_text(text)
+
+
+def prepare(out, project, scene):
+    prepare_emitters(out, project, scene)
+    assets = project.parent/'Assets'
     motor = assets/'motor.js'
     motor.write_text(motor.read_text().replace('(pose.position.z>1?1:0)',
         '(this.state.time>0.25 && pose.position.z>(this.state.time<2?4:1)?1:0)').replace(
