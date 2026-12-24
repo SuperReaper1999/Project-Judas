@@ -18,6 +18,23 @@ its identity, scripts and children while restoring the prior appearance/collisio
 An old enabled floor underneath a landscape still blocks an excavated tunnel.
 Gravity keeps its authored bounds; enlarge them for a larger landscape.
 
+**Painted contact surfaces (optional).** Select the landscape, open **Materials**
+and expand a layer under **Surface materials**. Enter a **Contact surface** name
+matching the gameplay profile, such as `gravel` (1–48 ASCII letters, digits,
+underscores or hyphens). This copies no asset settings and creates no asset link.
+**Apply surface materials** records the layer changes together in terrain Undo.
+**Save and update playable terrain** publishes the source and playable data.
+Paint that layer normally. Clearing the field restores the collider default.
+
+[Cast hits](judasjs/physics.md) and [wheels](judasjs/wheels.md) use the actual
+collider and hit point. On a planar landscape the largest bilinearly sampled
+published weight wins, with the first layer winning ties. A blank winner,
+unavailable data, planet chart or landscape with any volume edits uses the
+body profile or null. A road above the ground keeps its own identity.
+Only `surface` varies by paint. Physical material IDs, friction, restitution
+and visual textures stay independent. Older tools may drop this optional
+`layerSurfaces` metadata when rewriting a source.
+
 Select a landscape in the Hierarchy. Choose **Sculpt** or **Paint** in the
 Inspector and drag in Scene. Pick the tool, radius and strength in the same
 card. Escape during a stroke cancels it. Escape between strokes in Scene

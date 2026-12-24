@@ -744,7 +744,7 @@ JSValue HandleMechanics(BindingContext &context, const std::string &op, int argc
             JS_SetPropertyStr(
                 c, result, "contactEntityId",
                 JS_NewString(c, std::to_string(world.EntityIdOfBody(state.body)).c_str()));
-            SetContactSurface(c, result, world, state.contact ? &state.body : nullptr);
+            SetContactSurface(c, result, world, state.contact ? &state.body : nullptr, glm::vec3(state.point));
             vector("point", state.point);
             vector("normal", state.normal);
             vector("groundVelocity", state.groundVelocity);

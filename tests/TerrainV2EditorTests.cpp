@@ -147,6 +147,32 @@ int main(int argc, char **argv) {
         activate("Redo terrain");
         wait();
         Check(Highest(editor.Preview()) > before + .1f, "redo restores geometry");
+        if (inlineTools) {
+            activate("Materials");
+            wait();
+            auto *window = ImGui::FindWindowByName("Inspector");
+            window->IDStack.push_back(window->GetID("Landscape tools"));
+            window->IDStack.push_back(window->GetID(0));
+            const auto field = window->GetID("Contact surface");
+            window->IDStack.pop_back();
+            window->IDStack.pop_back();
+            ImGui::ActivateItemByID(field);
+            frame();
+            Check(ImGui::GetActiveID() == field, "focus first paint layer contact field");
+            io.AddInputCharactersUTF8("wood");
+            frame();
+            ImGui::ClearActiveID();
+            frame();
+            Check(!editor.History().undo, "material draft protects source history");
+            activate("Apply surface materials");
+            Check(editor.History().undo, "apply records a terrain change");
+            activate("Undo terrain");
+            wait();
+            Check(editor.History().redo && Highest(editor.Preview()) > before + .1f,
+                  "undo surface only retains prior sculpt");
+            activate("Redo terrain");
+            wait();
+        }
         activate("Save and update playable terrain");
         wait();
         Check(editor.Guard(state), "single save/update completes source and playable products");
@@ -157,6 +183,8 @@ int main(int argc, char **argv) {
         Check(TerrainV2::Parse(text, saved, error), "saved source is readable: " + error);
         Check(TerrainV2::Height(saved, 0, 0) > before + .1f,
               "sculpt survives actual disk persistence");
+        if (inlineTools)
+            Check(saved.layerSurfaces[0] == "wood", "layer contact survives redo and save");
         editor.Shutdown(host.GetRenderer(), &host.Jobs());
         ImGui::DestroyContext(context);
         std::cout << "SUMMARY " << checks << " checks 0 failures\n";

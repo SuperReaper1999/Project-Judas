@@ -1,4 +1,5 @@
 #include "TerrainSource.h"
+#include "../SurfaceName.h"
 #include "../../third_party/nlohmann/json.hpp"
 #include "TerrainMetadata.h"
 #include "TerrainSamples.h"
@@ -75,6 +76,8 @@ bool ValidateMetadata(const Source &s, std::string &error) {
                         "radial bounds");
     }
     for (unsigned i = 0; i < 4; ++i) {
+        if (!ValidSurfaceName(s.layerSurfaces[i]))
+            return fail("invalid terrain contact surface name");
         if (s.layerTextures[i].size() > 128 || !Finite(s.layerColours[i]) ||
             glm::any(glm::lessThan(s.layerColours[i], glm::vec3(0))) ||
             glm::any(glm::greaterThan(s.layerColours[i], glm::vec3(1))))
@@ -273,6 +276,8 @@ Json MetadataJson(const Source &s) {
                             {"surfaceFingerprint", c.surfaceFingerprint},
                             {"rim", c.rim}};
     }
+    if (s.layerSurfaces != std::array<std::string, 4>{})
+        j["layerSurfaces"] = s.layerSurfaces;
     j["layerTextures"] = s.layerTextures;
     j["layerColours"] = Json::array();
     for (auto c : s.layerColours)
@@ -350,6 +355,13 @@ Source ReadMetadata(const Json &j) {
         edit.point = {p.at(0), p.at(1), p.at(2)};
         edit.radius = e.at("radius");
         s.edits.push_back(edit);
+    }
+    s.layerSurfaces = {};
+    if (j.contains("layerSurfaces")) {
+        const auto &names = j.at("layerSurfaces");
+        if (!names.is_array() || names.size() != 4)
+            throw std::invalid_argument("expected four terrain surface names");
+        s.layerSurfaces = names.get<std::array<std::string, 4>>();
     }
     if (j.contains("layerTextures")) {
         if (j["layerTextures"].size() != 4)

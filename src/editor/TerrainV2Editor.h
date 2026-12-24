@@ -61,7 +61,7 @@ class TerrainV2Editor {
     std::vector<std::string> sources;
     TerrainV2Creation creation;
     TerrainV2::Source source, before;
-    std::array<std::string, 4> paletteTextures;
+    std::array<std::string, 4> paletteTextures, paletteSurfaces;
     std::array<glm::vec3, 4> paletteColours;
     TerrainV2::MaterialDetail paletteDetail;
     std::vector<TerrainV2::Source> undo, redo;

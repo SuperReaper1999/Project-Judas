@@ -1,3 +1,4 @@
+#include "SurfaceName.h"
 #include "Material.h"
 #include "AssetDatabase.h"
 #include <fstream>
@@ -33,8 +34,7 @@ bool ValidPhysicalMaterial(const PhysicalMaterial& m,std::string& error){
     if(!std::isfinite(m.friction)||m.friction<0||!std::isfinite(m.restitution)||m.restitution<0||m.restitution>1){
         error="physical material requires friction >= 0 and restitution 0..1";return false;
     }
-    if(!m.surface.empty() && (m.surface.size()>48 || m.surface.find_first_not_of(
-           "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos)){
+    if(!ValidSurfaceName(m.surface)){
         error="Surface names use up to 48 letters (A-Z, a-z), digits, underscores or hyphens.";return false;
     }
     return true;

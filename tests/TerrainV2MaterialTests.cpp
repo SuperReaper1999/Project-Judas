@@ -45,6 +45,10 @@ int main(int argc, char **argv) {
         const auto defaults = TerrainV2::Serialize(source);
         Check(defaults.find("materialDetail") == std::string::npos,
               "default metadata remains byte compatible");
+        Check(defaults.find("layerSurfaces") == std::string::npos, "legacy layer encoding");
+        source.layerSurfaces[0] = "bad name";
+        Check(!TerrainV2::Validate(source, error), "reject invalid surface token");
+        source.layerSurfaces = {"wood", "gravel", "", "stone-4"};
         source.materialDetail.tileMetres = {1, 2, 8, 16};
         source.materialDetail.roughness = {.2f, .4f, .6f, .8f};
         source.materialDetail.normalTexture = "test-normal";
@@ -53,10 +57,11 @@ int main(int argc, char **argv) {
         const auto authored = TerrainV2::Serialize(source);
         TerrainV2::Source parsed;
         Check(TerrainV2::Parse(authored, parsed, error) &&
-                  parsed.materialDetail == source.materialDetail,
+                  parsed.layerSurfaces == source.layerSurfaces && parsed.materialDetail == source.materialDetail,
               "source roundtrip keeps all material controls");
         const auto metadata = TerrainV2::SerializeMetadata(source);
         Check(TerrainV2::ParseMetadata(metadata, parsed, error) &&
+                  parsed.layerSurfaces == source.layerSurfaces &&
                   parsed.materialDetail == source.materialDetail,
               "native header and reference-save metadata retain detail");
         for (float value : {-1.f, 0.f, .124f, 1025.f, INFINITY, NAN}) {
@@ -79,6 +84,10 @@ int main(int argc, char **argv) {
         }
         Check(TerrainV2::Parse(defaults, parsed, error),
               "restore valid destination for negative controls");
+        auto truncated = defaults;
+        truncated.insert(1, "\"layerSurfaces\":[\"wood\"],");
+        Check(!TerrainV2::Parse(truncated, parsed, error) && TerrainV2::Serialize(parsed) == defaults,
+              "partial layer mapping rejected without changing destination");
         for (const auto &badDetail :
              {std::string("null"), std::string("{\"tileMetres\":[1,2,3]}"),
               std::string("{\"roughness\":[1,1,1,1,1]}"), std::string("{\"normalMetres\":0}"),

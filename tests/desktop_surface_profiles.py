@@ -61,6 +61,8 @@ def main(build, out, effects=None):
         return run(name, [build/'judas_editor', project], JUDAS_EDITOR_AUTOTEST=str(out/name),
                    JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES='1')
 
+    if effects and hasattr(effects, 'author_landscape'):
+        effects.author_landscape(build, out, project, scene, run)
     (out/'author.0.surfaces').touch()
     assert '[surface] assign and history PASS' in editor('author')
     shutil.copyfile(out/'author.0.saved.judas', scene)
@@ -69,6 +71,9 @@ def main(build, out, effects=None):
     assert len(set(ids)) == len(ids) == 2
 
     def check(log):
+        if effects and hasattr(effects, 'check_landscape'):
+            effects.check_landscape(log)
+            return
         rows = [json.loads(line) for line in re.findall(r'SURFACE_PROBE (\[.*?\])', log)]
         assert [r[0] for r in rows] == ['2', '14', '15'], rows
         assert rows[0][1] > 5 and 3 <= rows[1][1] <= 5 and rows[2][1] <= 3, rows

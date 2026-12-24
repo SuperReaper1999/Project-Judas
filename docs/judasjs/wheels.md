@@ -86,10 +86,11 @@ chassis/configuration throws `TypeError`. Omitted fields stay unchanged.
 ## Surface feedback
 
 Each wheel reads the physical material ID and optional surface name directly
-from the body at its last contact. Both are null on a miss or inline ground.
+from the body at its last contact. Both are null on a miss.
 An unnamed material still has an ID. Check `contact` and positive `normalForce`
 before using the point. A wheel can touch without carrying load. The chassis,
-visual tyre and terrain paint do not select the surface.
+visual tyre and colour do not select the surface. [Terrain V2 paint](../TERRAIN_V2.md)
+can supply a separate name at each wheel point, including on inline ground.
 
 1. Give the ground [surface profiles](physics.md#gravity-physical-materials-and-runtime-joint-configuration).
 2. Select a Wheel, choose **Create script & attach**, tick **Tyre rolling and

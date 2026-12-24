@@ -206,7 +206,7 @@ JSValue HandlePhysicsQueries(BindingContext &context, const std::string &op, int
         JS_SetPropertyStr(c, o, "normal", Vec(c, hit.normal));
         JS_SetPropertyStr(c, o, "distance", JS_NewFloat64(c, hit.distance));
         JS_SetPropertyStr(c, o, "fraction", JS_NewFloat64(c, hit.fraction));
-        SetContactSurface(c, o, world, &hit.body);
+        SetContactSurface(c, o, world, &hit.body, glm::vec3(hit.point));
         JS_SetPropertyStr(c, o, "primitiveIndex", JS_NewInt32(c, hit.primitiveIndex));
         JS_SetPropertyStr(c, o, "childKey", JS_NewUint32(c, hit.childKey));
         JS_SetPropertyStr(c, o, "feature",

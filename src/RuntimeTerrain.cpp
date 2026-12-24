@@ -27,6 +27,12 @@ uint64_t RuntimeTerrain::OwnerOf(BodyHandle h)const {
  for(const auto& [id,r]:records)if(r.landscape&&r.landscape->Owns(h))return id;
  return 0;
 }
+std::string RuntimeTerrain::ContactSurface(BodyHandle body, glm::vec3 point) const {
+    for (const auto &[id, record] : records)
+        if (record.landscape && record.landscape->Owns(body))
+            return record.landscape->ContactSurface(point);
+    return {};
+}
 bool RuntimeTerrain::OwnsGenerated(BodyHandle h)const {return OwnerOf(h)!=0;}
 bool RuntimeTerrain::IsLandscape(uint64_t id)const {auto it=records.find(id);return it!=records.end()&&bool(it->second.landscape);}
 std::vector<BodyHandle> RuntimeTerrain::Bodies(uint64_t id)const {auto it=records.find(id);return it!=records.end()&&it->second.landscape?it->second.landscape->Bodies():std::vector<BodyHandle>{};}

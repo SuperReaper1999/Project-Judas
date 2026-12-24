@@ -18,6 +18,7 @@ public:
  bool CreateAsset(uint64_t,const std::string&,std::string&);
  bool InstallPrepared(uint64_t,TerrainV2::PreparedAsset&,std::string&);
  uint64_t OwnerOf(BodyHandle)const;
+ std::string ContactSurface(BodyHandle,glm::vec3)const;
  bool OwnsGenerated(BodyHandle)const;
  bool IsLandscape(uint64_t id)const;
  void Synchronize();

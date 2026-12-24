@@ -237,8 +237,9 @@ A cast miss is null. On a hit, `physicalMaterial` is the asset ID and
 version 1 materials return null for the name. Named `.judasphysmat` files
 use version 2 with a required `surface` token of 1–48 ASCII letters, digits,
 underscores or hyphens. Older readers require version 1. A downward ray
-identifies the body it hits, independently of motor support. It does not
-sample painted terrain layers or dispatch footstep or wheel effects.
+identifies the body it hits, independently of motor support. [Terrain V2 paint](../TERRAIN_V2.md)
+can override the hit name, including on inline ground. The asset ID stays
+with the body. A query never dispatches footstep or wheel effects.
 
 `JointSettings`: type fixed/hinge/ball/slider; bodyA required safe Entity, bodyB
 optional Entity/null (world anchor); anchorA/B Vec3, frameA/B quaternion; enabled,

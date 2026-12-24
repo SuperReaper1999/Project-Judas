@@ -1,3 +1,4 @@
+#include "../SurfaceName.h"
 #include "EditorLocalHistory.h"
 #include "InspectorFieldLabel.h"
 #include "TerrainV2Editor.h"
@@ -155,13 +156,15 @@ void TerrainV2Editor::TrimHistory() {
     }
 }
 void TerrainV2Editor::ReadPalette() {
+    paletteSurfaces = source.layerSurfaces;
     paletteTextures = source.layerTextures;
     paletteColours = source.layerColours;
     paletteDetail = source.materialDetail;
 }
 bool TerrainV2Editor::PaletteDirty() const {
     return loaded &&
-           (paletteTextures != source.layerTextures || paletteColours != source.layerColours ||
+           (paletteSurfaces != source.layerSurfaces ||
+            paletteTextures != source.layerTextures || paletteColours != source.layerColours ||
             paletteDetail != source.materialDetail);
 }
 void TerrainV2Editor::ApplyPalette() {
@@ -169,6 +172,7 @@ void TerrainV2Editor::ApplyPalette() {
         return;
     undo.push_back(source);
     redo.clear();
+    source.layerSurfaces = paletteSurfaces;
     source.layerTextures = paletteTextures;
     source.layerColours = paletteColours;
     source.materialDetail = paletteDetail;
@@ -207,6 +211,18 @@ void TerrainV2Editor::PalettePanel(const EditorPanelState &state) {
             }
             ImGui::EndDragDropTarget();
         }
+        char surface[49]{};
+        paletteSurfaces[i].copy(surface, sizeof(surface) - 1);
+        if (ImGui::InputTextWithHint(InspectorFieldLabel("Contact surface"), "Default", surface,
+                sizeof(surface), ImGuiInputTextFlags_CallbackCharFilter,
+                [](ImGuiInputTextCallbackData *data) -> int {
+                    const char c = char(data->EventChar);
+                    return data->EventChar > 127 || !ValidSurfaceName(std::string_view(&c, 1));
+                }))
+            paletteSurfaces[i] = surface;
+        ImGui::TextWrapped(source.chart || !source.edits.empty()
+            ? "Planet or volume terrain uses the collider default."
+            : "Dominant paint names the hit for scripts, e.g. gravel. Blank uses the collider default.");
         ImGui::ColorEdit3(InspectorFieldLabel("Tint"), &paletteColours[i].x);
         ImGui::SliderFloat(InspectorFieldLabel("Tile size (metres)"), &paletteDetail.tileMetres[i], .125f, 1024.f,
                            "%.3f", ImGuiSliderFlags_Logarithmic);

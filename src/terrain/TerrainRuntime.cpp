@@ -77,6 +77,29 @@ std::vector<BodyHandle> Runtime::Bodies() const {
 bool Runtime::Owns(BodyHandle body) const {
     return body.IsValid() && body.world == Seed().world && bodyIds.count(body.id);
 }
+std::string Runtime::ContactSurface(glm::vec3 point) const {
+    // Only published planar heightfields have unambiguous paint beneath a contact.
+    if (!source || source->chart || !source->edits.empty() ||
+        std::all_of(source->layerSurfaces.begin(), source->layerSurfaces.end(),
+                    [](const auto &name) { return name.empty(); }))
+        return {};
+    const auto *d = Definition();
+    if (!d) return {};
+    const auto local = glm::inverse(d->transform.rotation) * (point - d->transform.position);
+    if (!(std::abs(local.x) <= (source->samplesX - 1) * source->spacing * .5f + .001f &&
+          std::abs(local.z) <= (source->samplesZ - 1) * source->spacing * .5f + .001f))
+        return {};
+    try {
+        const auto weights = Weights(*source, local.x, local.z);
+        int best = 0;
+        for (int i = 1; i < 4; ++i)
+            if (weights[i] > weights[best]) best = i;
+        return source->layerSurfaces[best];
+    } catch (const std::runtime_error &) {
+        // A missing backing page must not invalidate the physical hit.
+        return {};
+    }
+}
 SolidSnapshot Runtime::Solid() const {
     const auto *d = Definition();
     if (!source || !d || !d->body || !d->body->enabled || d->body->sensor ||

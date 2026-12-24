@@ -43,6 +43,7 @@ class Runtime {
     const RuntimeTerrainStatus &State() const;
     size_t PayloadBytes() const;
     bool Owns(BodyHandle) const;
+    std::string ContactSurface(glm::vec3 point) const;
     std::vector<BodyHandle> Bodies() const;
     SolidSnapshot Solid() const;
     void Synchronize();
