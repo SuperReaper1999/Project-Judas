@@ -1,13 +1,22 @@
 """Run from the repo root via workspace_storage.py run with a fresh output path."""
+import argparse
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 
-build, out = (Path(arg).resolve() for arg in sys.argv[1:])
+parser = argparse.ArgumentParser()
+parser.add_argument('build',type=Path)
+parser.add_argument('out',type=Path)
+parser.add_argument('--witness',action='store_true')
+args = parser.parse_args()
+build, out = args.build.resolve(),args.out.resolve()
 out.mkdir(parents=True)
 here = Path(__file__).resolve().parent
+if args.witness:
+    from witness.verify import verify
+    here = here/'witness'
 subprocess.run([sys.executable,'-B',here/'prepare.py',out/'workshop'],check=True)
 project = out/'workshop/Community.judasproj'
 game = out/'relocated game'
@@ -42,9 +51,8 @@ for api in ('opengl','vulkan'):
                     JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES='1',JUDAS_EDITOR_AUTOTEST_PLAY_SIZE='1')
         if size=='1920x1080':
             edit['JUDAS_EDITOR_AUTOTEST_1080']='1'
-        rows,_,err = run(folder,'editor',[build/'judas_editor',project],**edit)
+        rows,editor,err = run(folder,'editor',[build/'judas_editor',project],**edit)
         assert 'diagnostics=0' in err and 'toolbar Stop activated: PASS' in err and 'finished 0' in err
-        assert len(rows)>=12 and rows[0]['decisions']==['assist','wait'] and rows[-1]['positions'][0]<-8
 
         def play(name, commands):
             route = folder/(name+'.txt')
@@ -53,9 +61,15 @@ for api in ('opengl','vulkan'):
             result = run(folder,name,[game/'judas',game/'game.judasproj'],
                          JUDAS_ENGINE_ROOT=str(game/'engine'), JUDAS_GRAPHICS=api,
                          JUDAS_WINDOW_SIZE=size,JUDAS_TEST_SCRIPT=str(route))
+            if args.witness:
+                return result[1]
             assert len(result[0])>=4 and result[0][0]['decisions']==['assist','wait'], route
             return result
 
+        if args.witness:
+            verify(folder,editor,play)
+            continue
+        assert len(rows)>=12 and rows[0]['decisions']==['assist','wait'] and rows[-1]['positions'][0]<-8
         saved,_,_ = play('save','TAP H 10\nTAP K 65\nWAIT_SERVICES save 12000 68')
         record = saved[1]['books'][0]['records']
         assert record[0]['kind']=='supplies' and .89<record[0]['trust']<.91

@@ -77,3 +77,65 @@ SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/
 Use a fresh output directory. The second command needs desktop graphics and a
 matching tools build. It runs Editor Play and a relocated Linux game with
 isolated profiles, including two fresh launches from the same unchanged save.
+
+## Witnesses and addressed reports
+
+Build the optional **Community Witness** variant with a separate save identity.
+
+```sh
+python3 -B tests/living_world/witness/prepare.py build/witness
+```
+
+Open **build/witness/Community.judasproj** and press Play. The west canteen
+holds one scripted food drive at tick 30. Mara is 3 m away. Jo is 4 m away
+behind the stone wall. Eli is beyond the 6 m sight radius. Each NPC owns its
+sensor, ledger and agent. In **Live decisions**, compare all three agents.
+
+- **H** after the drive tells only Eli. Mara assists at the stand, Eli
+  investigates at the north meeting point, Jo waits. Repeating H and sending
+  the story back to Mara cannot earn another favour.
+- **K** saves, **L** loads. **C** replaces Eli's two memory slots with other
+  encounters. H cannot revive the evicted story. **D** removes the canteen.
+- **T** removes the wall. To see Jo witness the event, use it before tick 30
+  (the automated clear control does this at frame 4). Removing it afterwards
+  cannot retroactively grant knowledge.
+
+The visible canteen has a matching planar collider in this variant. The game
+chooses when the event occurs and which actor to tell. In a fixed callback
+call `witnessEvent(book,event,sample,range,delta)` with an immediate, same-owner
+[visibility sample](../../../docs/judasjs/ai.md) for the event tick. Use
+`interval:0`, `visibility:true` and the correct physics dimension. Cached,
+stale, unknown, blocked and out-of-range observations cannot qualify. A saved
+sample is never evidence of a new sighting. In this example the event time is
+scripted and the observation proves sight of the stand, not the meaning of an
+arbitrary animation.
+
+Use `reportFor(book,target)` to get a detached message, or null. Only send it
+to a chosen live recipient with [signals.send](../../../docs/judasjs/signals.md).
+Subscribe on start and restore. Before `hearReport(book,senderId,payload,reliability,delta)`,
+check the sender, recipient, subject and event type. The receiver supplies
+its own signed policy delta. Confidence starts at 1 and each hop multiplies
+it by a reliability in (0,1]. Source is the immediate sender, witness is
+the original observer. A signal is transient. Save accepted records, never
+a queued signal or its session-local number.
+
+Use one common ordered sequence of original event IDs and a shared fixed
+tick epoch across participating NPCs. Forward the same sequence unchanged.
+Trust starts aging at occurrence. Later delivery never extends its lifetime.
+The first accepted account wins, even if a better report arrives later.
+The high water mark also suppresses older unseen events. This deliberately
+bounded policy suits ordered streams, not arbitrary out-of-order replication.
+The example assumes trusted game code, not authenticated reports.
+
+The companion evidence.js imports the unchanged memory.js. Use
+`restoreWitnessMemory` on load for either v1 or v2. The original workshop
+does not import the companion, preserving its original script fingerprint. Witnessing or accepting a report upgrades that ledger to v2 with
+provenance. Older helpers reject v2. Unwitnessed rows cannot be forwarded.
+The example's own slot is separate from the P1 game. Adding
+the companion to an existing game changes its content fingerprint. Keep the
+old build and slot, and use an explicit [Save Evolution](../../../docs/judasjs/saves.md)
+migration if the game must carry full saves across that change. Ledger
+compatibility alone cannot approve a changed world.
+
+Run the same qualification command above with a fresh directory and append
+`--witness` to exercise the wall, sharing, cycle, cold-load and eviction controls.
