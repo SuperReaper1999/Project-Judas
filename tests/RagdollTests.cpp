@@ -138,6 +138,14 @@ int main(int argc,char** argv){
   ok=ok&&probe(before)=="ready"&&
      WorldPersistence::Capture(before,chunks,error)&&WorldPersistence::SceneFrom(chunks,snapshot,error);
   Check(ok,"supported passive rig captures without queuing a return");
+  PhysicalAnimationRequest guarded;
+  guarded.resumeMotor=true;
+  guarded.placement=candidate;
+  guarded.maxRecoveryDistance=3.f;
+  auto queued=chunks;
+  bool captured=ok&&before.RequestPhysicalAnimation(10,guarded,error)&&
+      WorldPersistence::Capture(before,queued,error)&&queued.at("physical-animation").version==3;
+  Check(captured&&chunks.at("physical-animation").version==1,"only pending guarded return requires version three");
   before.Destroy();
   ok=ok&&after.Build(snapshot,&resources,error,nullptr,nullptr,true)&&WorldPersistence::Prepare(after,error)&&
      WorldPersistence::Restore(after,chunks,error)&&probe(after)=="ready"&&after.RagdollActive(10);
@@ -147,6 +155,22 @@ int main(int argc,char** argv){
    Check(probe(after)=="blocked"&&after.RagdollActive(10),"post-restore obstruction invalidates previous clearance");
   }else std::puts(error.c_str());
   after.Destroy();
+  RuntimeWorld restored;
+  captured=captured&&WorldPersistence::SceneFrom(queued,snapshot,error)&&
+      restored.Build(snapshot,&resources,error,nullptr,nullptr,true)&&WorldPersistence::Prepare(restored,error)&&
+      WorldPersistence::Restore(restored,queued,error);
+  auto pending=restored.PhysicalAnimationSnapshot(10).pending;
+  Check(captured&&pending&&pending->maxRecoveryDistance==3.f,"guard survives handle reconstruction");
+  if(captured){
+   GravitySelection zero;
+   zero.acceleration=glm::vec3(0);
+   restored.SetGravitySelection(10,zero,error);
+   StepPlayedWorld(restored,host.GetWindow(),1.f/60);
+   auto result=restored.PhysicalAnimationSnapshot(10);
+   Check(restored.RagdollActive(10)&&!result.pending&&result.mode==PhysicalAnimationMode::Passive&&
+         result.diagnostic.find("no-gravity")!=std::string::npos,"restored pending return refuses lost gravity");
+  }else std::puts(error.c_str());
+  restored.Destroy();
  }
  host.Shutdown();
  std::printf("PERFORMANCE one_articulation_whole_fixed_step_ms=%.6f five_articulations_whole_fixed_step_ms=%.6f samples=120 mapped_bodies_each=3\n",one,five);std::printf("OBSERVATIONS mapped_center_residual=%.9g max_hinge_angle=%.9g\n",maxAnchorError,maxAngle);

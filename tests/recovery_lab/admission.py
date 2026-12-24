@@ -43,7 +43,7 @@ def prepare(case):
     this.aborted=k;
     return;
    }
-   r.setMode('animation',{resumeMotor:true,fade:.32,placement});
+   r.setMode('animation',{resumeMotor:true,maxRecoveryDistance:1.1,fade:.32,placement});
 """+code[end:])
     run(project.parent/'import.log', [build/'judas_model_import_cli','--recipe',
                                       project/'Imports/performer.judasimport'])

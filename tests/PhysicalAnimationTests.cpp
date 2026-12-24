@@ -86,7 +86,64 @@ void RecoveryChecks(const std::shared_ptr<const SkeletalAsset>& asset, float pit
     PhysicalAnimationRequest resume;
     resume.placement=p;
     resume.resumeMotor=true;
-    Check(world.RequestPhysicalAnimation(10,resume,error),"explicit recovery accepted");
+    resume.maxRecoveryDistance=-1.f;
+    Check(!world.RequestPhysicalAnimation(10,resume,error),"negative travel limit rejected");
+    resume.maxRecoveryDistance=.05f;
+    Check(!world.RequestPhysicalAnimation(10,resume,error)&&status()=="ready","excess travel refused without queuing");
+    resume.maxRecoveryDistance=.8f;
+    auto queue=[&] {
+        Check(world.RequestPhysicalAnimation(10,resume,error)&&status()=="pending","guard queues on current support");
+    };
+    auto reject=[&](const char* reason) {
+        const auto prior=world.Physics().GetTransform(body);
+        const auto velocity=world.Physics().GetLinearVelocity(body);
+        world.PreparePhysicalAnimations(1.f/60);
+        const auto result=world.PhysicalAnimationSnapshot(10);
+        Check(!result.pending && result.mode==PhysicalAnimationMode::Passive &&
+              result.diagnostic.find(reason)!=std::string::npos &&
+              world.RuntimeBody(world.RagdollBody(10,"Pivot")).id==body.id &&
+              !world.RuntimeCharacter(10)->settings.enabled &&
+              world.Physics().GetTransform(body).position==prior.position &&
+              world.Physics().GetTransform(body).rotation==prior.rotation &&
+              world.Physics().GetLinearVelocity(body)==velocity,reason);
+    };
+    queue();
+    world.Physics().ResetBody(ground,frame*glm::vec3(0,-2,0),frame);
+    reject("unsupported");
+    world.Physics().ResetBody(ground,frame*glm::vec3(0,-.1f,0),frame);
+    queue();
+    world.Physics().DestroyBody(ground);
+    reject("unsupported");
+    ground=box(-.1f);
+    queue();
+    world.Physics().ResetBody(ground,incline*glm::vec3(0,-.25f,0),incline);
+    reject("steep");
+    world.Physics().ResetBody(ground,frame*glm::vec3(0,-.1f,0),frame);
+    // Both endpoints clear, but a barrier enters the swept path after queueing.
+    resume.maxRecoveryDistance=2.f;
+    resume.placement->position+=frame*glm::vec3(1.5f,0,0);
+    queue();
+    const auto barrier=world.Physics().CreateStaticBox(frame*glm::vec3(.75f,.8f,0),
+                                                       frame,{.05f,.8f,2},.6f,0);
+    reject("path is blocked");
+    world.Physics().DestroyBody(barrier);
+    resume.placement=p;
+    resume.maxRecoveryDistance=.8f;
+    queue();
+    ceiling=box(1.25f);
+    reject("penetrates");
+    world.Physics().DestroyBody(ceiling);
+    queue();
+    selection.acceleration=-selection.acceleration;
+    world.SetGravitySelection(10,selection,error);
+    reject("misaligned");
+    selection.acceleration=-selection.acceleration;
+    world.SetGravitySelection(10,selection,error);
+    queue();
+    world.Physics().ResetBody(body,root.position+frame*glm::vec3(1,0,0),root.rotation);
+    reject("maxRecoveryDistance");
+    world.Physics().ResetBody(body,root.position,root.rotation);
+    queue();
     Advance(world,2);
     auto* motor=world.RuntimeCharacter(10);
     Check(!world.RagdollActive(10)&&motor->result.supported&&motor->result.support.id==ground.id,

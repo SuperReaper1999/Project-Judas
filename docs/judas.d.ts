@@ -849,7 +849,7 @@ declare module "judas" {
   }
   export interface PhysicalAnimationSettings { enabled?: boolean; regions: PhysicalAnimationRegion[] }
   export interface PhysicalAnimationModeOptions {
-    fade?: number; motorHandoff?: boolean; resumeMotor?: boolean;
+    fade?: number; motorHandoff?: boolean; resumeMotor?: boolean; maxRecoveryDistance?: number;
     /** Explicit world placement uses M70 array tuples, not object TransformPatch fields. */
     placement?: {position: PoseVector; rotation: PoseQuaternion};
   }

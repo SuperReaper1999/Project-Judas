@@ -39,6 +39,11 @@ bool ValidPhysicalAnimationRequest(const PhysicalAnimationRequest& r,std::string
     if(int(r.mode)<0||int(r.mode)>3||!std::isfinite(r.fade)||r.fade<0||r.fade>3600){error="invalid physical authority mode/fade";return false;}
     if(r.placement){auto p=r.placement->position;auto q=r.placement->rotation;
         if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z)||!std::isfinite(glm::dot(q,q))||glm::dot(q,q)<1e-12f){error="invalid physical return placement";return false;}}
+    if (r.maxRecoveryDistance && (!r.resumeMotor || !r.placement ||
+        !std::isfinite(*r.maxRecoveryDistance) || *r.maxRecoveryDistance < 0)) {
+        error="maxRecoveryDistance requires resumeMotor, placement and a finite nonnegative distance in metres";
+        return false;
+    }
     if((r.resumeMotor||r.placement)&&r.mode!=PhysicalAnimationMode::Animation){error="placement and motor resume apply only to animation return";return false;}
     return true;
 }

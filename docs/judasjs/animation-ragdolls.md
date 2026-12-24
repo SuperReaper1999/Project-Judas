@@ -361,7 +361,7 @@ const r = this.entity.ragdoll;
 const placement = {position: [x, y, z], rotation: [qx, qy, qz, qw]};
 const status = r.recoveryStatus(placement);
 if (status === "ready") {
-    r.setMode("animation", {resumeMotor: true, placement, fade: 0.25});
+    r.setMode("animation", {resumeMotor: true, placement, maxRecoveryDistance: 0.2, fade: 0.25});
 }
 ```
 
@@ -376,11 +376,26 @@ if (status === "ready") {
 A malformed placement throws. The support sweep ignores sensors and the
 actor's mapped bodies and respects motor layers, masks and tags. It does
 not measure load, guarantee future support on moving geometry, check the
-whole climb, or impose a maximum requested travel distance. Keep placement
-close to the actual recovered pose. The normal return rechecks clearance at
-publication. Support is a snapshot, never a reservation. On failure, leave a
-passive rig alone or explicitly release active drives using the existing
-passive handoff. Prior callers keep their original placement rules.
+whole climb, or impose a travel limit by itself.
+
+**Guarded return.** Set `maxRecoveryDistance` to the maximum allowed straight-line
+distance in metres from the current physical entity origin to the requested motor
+root. Choose it for your rig's origin and motor offset. Zero allows no translation.
+The finite nonnegative limit requires a full rig, `placement` and `resumeMotor:true`.
+Judas checks distance, clearance, the swept path, gravity alignment and walkable
+support both on request and at the fixed step that transfers authority. Any
+eligible support can qualify. A different platform may have moved into place.
+
+An invalid or unsafe request throws immediately. A successful call only queues
+the change. In a subsequent fixed callback inspect `r.physicalState`. Wait while
+`pending` is set. If the mode remains physical, read `diagnostic`, reassess
+the pose and leave passive bodies alone or explicitly release active drives.
+A refused transfer preserves the physical rig, which continues to simulate.
+Support may change again after transfer.
+
+Omit the limit for the existing clearance-only return. Only a save containing
+a pending guarded request writes physical-animation participant v3. Older
+players reject that record. Current readers retain v1 and v2 support.
 
 `ragdoll.setMode(mode,options={}) → boolean` queues an explicit authority request;
 validate before publication, apply at the safe fixed boundary. Modes:
@@ -393,7 +408,7 @@ validate before publication, apply at the safe fixed boundary. Modes:
 | `passive` | Same dynamic articulation/velocities with active effort removed. |
 
 Options: `fade` seconds (default .2, 0..3600), `motorHandoff` (default false),
-`resumeMotor` (false), and optional `placement:{position:[x,y,z],rotation:[x,y,z,w]}`.
+`resumeMotor` (false), optional `maxRecoveryDistance` (metres), and optional `placement:{position:[x,y,z],rotation:[x,y,z,w]}`.
 Placement uses the [configuration tuples](#configuration-tuples-versus-live-vector-objects),
 not a `TransformPatch` object with `Vec3`/`Quat` fields.
 The `fade` option controls only the captured return toward animation, not active

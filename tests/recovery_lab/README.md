@@ -91,7 +91,7 @@ Run the opt-in [recovery query](../../docs/judasjs/animation-ragdolls.md) in
 three generated variants with a matching desktop Release build. Use a new
 guarded output directory. The harness keeps the stock poses and effort
 policy, substitutes the motor check for the lab-specific ceiling cast and
-checks again at the proposed return. It exercises Editor Play and relocated
+requests a guarded return with a 1.1 m limit for this rig. It exercises Editor Play and relocated
 exports on OpenGL and Vulkan at 720p and 1080p.
 
 ```sh

@@ -39,7 +39,7 @@ private:
  static void Articulation(RuntimeWorld&,SaveArchive&);
  static void ArticulationExtended(RuntimeWorld&,SaveArchive&,unsigned,std::string* deferred=nullptr);
  static void JointContinuation(RuntimeWorld&,SaveArchive&);
- static void PhysicalAnimation(RuntimeWorld&,SaveArchive&);
+ static void PhysicalAnimation(RuntimeWorld&,SaveArchive&,unsigned version);
  static void PhysicalBalance(RuntimeWorld&,SaveArchive&);
  static void Navigation(RuntimeWorld&,SaveArchive&);
  static void Deformables(RuntimeWorld&,SaveArchive&);

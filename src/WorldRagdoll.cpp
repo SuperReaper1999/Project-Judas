@@ -16,6 +16,14 @@ bool UniformJointScale(glm::vec3 scale) {
     const float largest = std::max({scale.x, scale.y, scale.z});
     return smallest > 0.f && largest - smallest <= largest * 1e-5f;
 }
+// A transport or restore can move the physical root before presentation refreshes.
+glm::vec3 PhysicalOrigin(const RuntimeWorld::RagdollInstance& rig,const PhysicsWorld& physics) {
+    const auto& root=rig.bodies.front();
+    const auto pose=physics.GetTransform(root.body);
+    const auto rotation=glm::normalize(pose.rotation*glm::inverse(root.orientation));
+    return pose.position-rotation*root.offset-
+           rig.reference.rotation*(rig.reference.scale*rig.rootLocalPosition);
+}
 glm::vec3 AngularVelocity(glm::quat previous,glm::quat current,float dt){
     auto delta=glm::normalize(current*glm::inverse(previous));if(delta.w<0)delta=-delta;
     float length=glm::length(glm::vec3(delta.x,delta.y,delta.z));
@@ -123,7 +131,7 @@ const char* RuntimeWorld::RecoveryStatus(EntityId id, const PhysicalAnimationPla
     // Read cached filters without creating a motor observer or queuing authority.
     const auto motor = m_characters.find(id);
     auto filter = motor == m_characters.end() ? PhysicsQueryFilter{} : motor->second.motor.filter;
-    return CheckMotorReturn(id,placement,PresentedTransform(id,owner->transform,1).position,
+    return CheckMotorReturn(id,placement,PhysicalOrigin(rig->second,m_physics),
                             *owner->characterMotor,std::move(filter),error,true);
 }
 
@@ -182,10 +190,28 @@ bool RuntimeWorld::RequestPhysicalAnimation(EntityId id,const PhysicalAnimationR
     if(request.resumeMotor&&(!definition->characterMotor||!request.placement)){error="motor resume requires an explicit collision-valid placement";return false;}
     if(request.placement&&definition->characterMotor){
         auto* motor=RuntimeCharacter(id);
-        if (std::string_view(CheckMotorReturn(id,*request.placement,transform.position,
-                             motor->settings,motor->filter,error,false)) != "ready") return false;
+        const bool guarded=request.maxRecoveryDistance.has_value();
+        if (guarded) {
+            const auto rig=m_ragdolls.find(id);
+            if (rig==m_ragdolls.end() || rig->second.partial) {
+                error="guarded recovery requires a fully physical rig";
+                return false;
+            }
+            transform.position=PhysicalOrigin(rig->second,m_physics);
+            if (!(glm::distance(transform.position,request.placement->position)<=*request.maxRecoveryDistance)) {
+                error="guarded recovery exceeds maxRecoveryDistance";
+                return false;
+            }
+        }
+        const std::string_view status=CheckMotorReturn(id,*request.placement,transform.position,
+                                                      motor->settings,motor->filter,error,guarded);
+        if (status!="ready") {
+            if (status!="blocked") error="guarded recovery refused: "+std::string(status);
+            return false;
+        }
     }
-    if(!preserveBalanceRequest)CancelPhysicalBalance(id);
+    // LeaveRagdoll cancels balance only after a guarded return passes publication.
+    if(!preserveBalanceRequest && !request.maxRecoveryDistance)CancelPhysicalBalance(id);
     m_physicalAnimations[id].pending=request;return true;
 }
 PhysicalAnimationState RuntimeWorld::PhysicalAnimationSnapshot(EntityId id)const{
@@ -496,12 +522,9 @@ void RuntimeWorld::UpdateRagdolls(float dt){
         if(!valid){invalid.push_back(id);continue;}
         const auto& skeleton=instance.asset->skeleton;auto reference=instance.reference;
         if(instance.partial)reference=PresentedTransform(id,definition->transform,1);
-        const auto& root=instance.bodies.front();auto rootPose=m_physics.GetTransform(root.body);
-        auto rootRotation=glm::normalize(rootPose.rotation*glm::inverse(root.orientation));
-        auto rootPosition=rootPose.position-rootRotation*root.offset;
         // Translation follows the physical root; the entity reference basis stays
         // fixed. Body rotations become skeletal rotations, never body teleports.
-        if(!instance.partial){reference.position=rootPosition-reference.rotation*(reference.scale*instance.rootLocalPosition);
+        if(!instance.partial){reference.position=PhysicalOrigin(instance,m_physics);
             if(instance.physicalControlled){
                 if(dt>0)instance.previousPresentation=instance.presentationReady?instance.currentPresentation:PresentedTransform(id,definition->transform,1);
                 instance.currentPresentation=reference;

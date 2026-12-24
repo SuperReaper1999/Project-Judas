@@ -33,6 +33,8 @@ struct PhysicalAnimationRequest {
     float fade=.2f;
     bool motorHandoff=false,resumeMotor=false;
     std::optional<PhysicalAnimationPlacement> placement;
+    // Presence opts into supported, gravity-aligned return at publication.
+    std::optional<float> maxRecoveryDistance;
 };
 struct PhysicalDriveObservation {
     std::string joint,region;

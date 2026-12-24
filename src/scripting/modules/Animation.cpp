@@ -204,11 +204,17 @@ JSValue HandleAnimation(BindingContext &context, const std::string &op, int argc
                     throw std::runtime_error("mode options must be an object");
                 for (auto it = options.begin(); it != options.end(); ++it)
                     if (it.key() != "fade" && it.key() != "motorHandoff" &&
-                        it.key() != "resumeMotor" && it.key() != "placement")
+                        it.key() != "resumeMotor" && it.key() != "maxRecoveryDistance" && it.key() != "placement")
                         throw std::runtime_error("unknown mode option: " + it.key());
                 request.fade = options.value("fade", request.fade);
                 request.motorHandoff = options.value("motorHandoff", false);
                 request.resumeMotor = options.value("resumeMotor", false);
+                if (options.contains("maxRecoveryDistance")) {
+                    const auto& limit = options.at("maxRecoveryDistance");
+                    if (!limit.is_number() || limit.get<double>() < 0)
+                        throw std::runtime_error("maxRecoveryDistance needs nonnegative metres");
+                    request.maxRecoveryDistance = limit.get<float>();
+                }
                 if (options.contains("placement")) {
                     auto place = options.at("placement");
                     if (!place.is_object() || place.size() != 2)

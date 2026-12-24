@@ -291,13 +291,19 @@ void WorldPersistence::JointContinuation(RuntimeWorld& w,SaveArchive& a){
   w.Physics().PersistJointContinuation(a,joint);
  }
 }
-void WorldPersistence::PhysicalAnimation(RuntimeWorld& w,SaveArchive& a){
+void WorldPersistence::PhysicalAnimation(RuntimeWorld& w,SaveArchive& a,unsigned version){
  auto records=count(a,w.m_physicalAnimations.size());std::set<EntityId> seen;
  for(unsigned i=0;i<records;++i){EntityId id=0;PhysicalAnimationState state;
   if(!a.reading){auto it=w.m_physicalAnimations.begin();std::advance(it,i);id=it->first;state=it->second;}
   a(id,state.mode,state.motorWasEnabled,state.rebuild);bool pending=state.pending.has_value();a(pending);
   a.Require(int(state.mode)>=0&&int(state.mode)<=3&&seen.insert(id).second,"invalid/duplicate physical animation state");
-  if(pending){PhysicalAnimationRequest request;if(!a.reading)request=*state.pending;a(request.mode,request.fade,request.motorHandoff,request.resumeMotor);bool placement=request.placement.has_value();a(placement);if(placement){PhysicalAnimationPlacement p;if(!a.reading)p=*request.placement;a(p.position,p.rotation);request.placement=p;}std::string error;a.Require(ValidPhysicalAnimationRequest(request,error),"invalid physical transition: "+error);state.pending=request;}
+  if(pending){PhysicalAnimationRequest request;if(!a.reading)request=*state.pending;a(request.mode,request.fade,request.motorHandoff,request.resumeMotor);bool placement=request.placement.has_value();a(placement);if(placement){PhysicalAnimationPlacement p;if(!a.reading)p=*request.placement;a(p.position,p.rotation);request.placement=p;}
+   if(version>=3){
+    bool guarded=request.maxRecoveryDistance.has_value();
+    a(guarded);
+    if(guarded){float limit=request.maxRecoveryDistance.value_or(0);a(limit);request.maxRecoveryDistance=limit;}
+   }
+   std::string error;a.Require(ValidPhysicalAnimationRequest(request,error),"invalid physical transition: "+error);state.pending=request;}
   if(a.reading){auto* d=w.RuntimeDefinition(id);auto* animation=w.RuntimeAnimation(id);a.Require(d&&d->ragdoll&&animation&&animation->asset,"missing physical animation owner");if(state.mode!=PhysicalAnimationMode::Animation){auto rig=w.m_ragdolls.find(id);a.Require(rig!=w.m_ragdolls.end()&&rig->second.physicalControlled,"missing physical articulation");a.Require(rig->second.partial==(state.mode==PhysicalAnimationMode::Partial),"physical authority mismatch");}state.observedAsset=animation->asset;state.previousReferenceWorld.clear();state.recentReferenceWorld.clear();state.motionDt=0;w.m_physicalAnimations[id]=std::move(state);}
  }
 }
@@ -381,7 +387,13 @@ bool WorldPersistence::CapturePrepared(RuntimeWorld& w,std::map<std::string,Save
  if(!w.m_wheelOwners.empty()){SaveArchive wheels;Wheels(w,wheels);chunks["wheels"]={1,std::move(wheels.bytes)};}
  if(!w.m_powertrainOwners.empty()){SaveArchive trains;Powertrains(w,trains);chunks["powertrains"]={1,std::move(trains.bytes)};}
  if(!w.m_balances.empty()){SaveArchive balanceState;PhysicalBalance(w,balanceState);chunks["physical-balance"]={1,std::move(balanceState.bytes)};}
- if(!w.m_physicalAnimations.empty()){SaveArchive physicalState;PhysicalAnimation(w,physicalState);unsigned version=1;if(!w.m_balances.empty()){version=2;std::vector<EntityId> balanceOwners;for(const auto& [id,_]:w.m_balances)balanceOwners.push_back(id);physicalState(balanceOwners);}chunks["physical-animation"]={version,std::move(physicalState.bytes)};}if(!w.m_deformableOwners.empty()){SaveArchive deforms;Deformables(w,deforms);chunks["deformables"]={7u,std::move(deforms.bytes)};}
+ if(!w.m_physicalAnimations.empty()){
+  const bool guarded=std::any_of(w.m_physicalAnimations.begin(),w.m_physicalAnimations.end(),
+      [](const auto& entry){const auto& p=entry.second.pending;return p && p->maxRecoveryDistance;});
+  const unsigned version=guarded?3u:(w.m_balances.empty()?1u:2u);
+  SaveArchive physicalState;
+  PhysicalAnimation(w,physicalState,version);
+  if(version>=2){std::vector<EntityId> balanceOwners;for(const auto& [id,_]:w.m_balances)balanceOwners.push_back(id);physicalState(balanceOwners);}chunks["physical-animation"]={version,std::move(physicalState.bytes)};}if(!w.m_deformableOwners.empty()){SaveArchive deforms;Deformables(w,deforms);chunks["deformables"]={7u,std::move(deforms.bytes)};}
  // Contacts and sleep must retain the same physical owners as the entity
  // participant. Mapped articulation bodies are engine-transient but remain
  // required by their durable owner; ordinary explicitly excluded actors do not.
@@ -491,7 +503,7 @@ if(auto it=chunks.find("runtime-terrain");it!=chunks.end()){if(it->second.versio
  for(const auto& o:w.ScriptObjects())if(w.Physics().IsKinematicBody(w.RuntimeBody(o.id))&&!w.IsTransientEntity(o.id)&&!restoredKinematics.count(o.id))throw std::runtime_error("required kinematic command record missing");
  std::vector<EntityId> requiredBalances;
  if(auto it=chunks.find("animation-observations");it!=chunks.end()){if(it->second.version!=1)throw std::runtime_error("newer animation observations");SaveArchive observations(it->second.data);auto n=count(observations,0);observations.Require(n==w.m_animationInstances.size(),"animation observation owner mismatch");std::set<EntityId> seen;for(unsigned i=0;i<n;++i){EntityId id=0;observations(id);observations.Require(seen.insert(id).second,"duplicate animation observation owner");AnimationObservation(w,id,observations);}observations.Finish();}
- if(auto it=chunks.find("physical-animation");it!=chunks.end()){if(it->second.version!=1&&it->second.version!=2)throw std::runtime_error("newer physical animation participant");SaveArchive physicalState(it->second.data);PhysicalAnimation(w,physicalState);if(it->second.version==2){auto requiredCount=count(physicalState,0,128);requiredBalances.resize(requiredCount);for(auto& owner:requiredBalances)physicalState(owner);}physicalState.Finish();}
+ if(auto it=chunks.find("physical-animation");it!=chunks.end()){if(it->second.version<1||it->second.version>3)throw std::runtime_error("newer physical animation participant");SaveArchive physicalState(it->second.data);PhysicalAnimation(w,physicalState,it->second.version);if(it->second.version>=2){auto requiredCount=count(physicalState,0,128);requiredBalances.resize(requiredCount);for(auto& owner:requiredBalances)physicalState(owner);}physicalState.Finish();}
  if(auto it=chunks.find("physical-balance");it!=chunks.end()){if(it->second.version!=1)throw std::runtime_error("newer physical balance participant");SaveArchive balanceState(it->second.data);PhysicalBalance(w,balanceState);balanceState.Finish();}
  if(requiredBalances.size()!=w.m_balances.size())throw std::runtime_error("required physical balance participant missing/incomplete");
  std::set<EntityId> requiredBalanceOwners;
