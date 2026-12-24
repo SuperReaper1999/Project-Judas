@@ -73,6 +73,7 @@ void References(const Scene& scene, const AssetDatabase& assets, const ProjectCl
         for(const auto& slot:render.materials){check(slot.asset,AssetType::Material);overrides(slot.overrides);}
         for(const auto* bindings:{&render.sourceMaterials, &render.partMaterials,&render.runtimeMaterials})for(const auto& [_,slot]:*bindings){check(slot.asset,AssetType::Material);overrides(slot.overrides);}
     };
+    check(scene.Settings().roomProbeAsset,AssetType::Environment);
     check(scene.Settings().environmentAsset,AssetType::Environment);
     if(!scene.Settings().appearanceResetState.empty()){auto baseline=scene.Settings();std::string error;Require(DecodeAppearanceState(baseline.appearanceResetState,baseline,error),"Appearance baseline: "+error);check(baseline.environmentAsset,AssetType::Environment);}
     for (const auto& object : scene.Objects()) {

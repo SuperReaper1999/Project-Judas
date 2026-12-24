@@ -62,6 +62,24 @@ void DrawSceneSettingsPanel(EditorDocument &doc, EditorPanelState &state) {
     LabelledCombo(doc, "Environment lighting", s.environmentAsset, names, ids, true);
     DragScalar(doc, "Environment intensity", s.environmentIntensity, .01f, 0, 10000);
     Checkbox(doc, "Environment background", s.environmentBackground);
+    if (ImGui::CollapsingHeader("Local reflections (PBR)")) {
+        ImGui::TextWrapped("Choose one baked room environment. Leave empty for ordinary scene lighting.");
+        LabelledCombo(doc, "Room probe", s.roomProbeAsset, names, ids, true);
+        if (names.empty())
+            ImGui::TextWrapped("Bake a room panorama into a .judasenv asset first.");
+        if (!s.roomProbeAsset.empty()) {
+            ImGui::TextWrapped("World axes. Place the centre at the panorama capture point.");
+            DragVec3(doc, "Room centre (m)", s.roomCentre, .05f);
+            DragScalar(doc, "Half width X (m)", s.roomHalfSize.x, .05f, .01f, 10000);
+            DragScalar(doc, "Half height Y (m)", s.roomHalfSize.y, .05f, .01f, 10000);
+            DragScalar(doc, "Half depth Z (m)", s.roomHalfSize.z, .05f, .01f, 10000);
+            DragScalar(doc, "Edge blend (m)", s.roomBlend, .01f, 0, 10000);
+            DragScalar(doc, "Reflection intensity", s.roomIntensity, .01f, 0, 10000);
+            ImGui::TextWrapped("Place a box face across the doorway. Blend fades inside every face. Zero gives a hard edge.");
+            if (s.roomBlend >= std::min({s.roomHalfSize.x,s.roomHalfSize.y,s.roomHalfSize.z}))
+                ImGui::TextWrapped("Blend reaches the centre. Reduce it for a full-strength interior.");
+        }
+    }
     ColorEdit(doc, "Background colour (linear in HDR)", s.backgroundColor);
     auto angles = glm::degrees(glm::eulerAngles(s.environmentRotation));
     if (ImGui::DragFloat3("Environment rotation degrees", &angles.x, .5f)) {

@@ -363,6 +363,9 @@ struct SceneSettings {
     float exposure=1,environmentIntensity=1;
     glm::quat environmentRotation{1,0,0,0};
     std::string environmentAsset;
+    std::string roomProbeAsset;
+    glm::vec3 roomCentre{0,1.5f,0}, roomHalfSize{3,1.5f,3};
+    float roomBlend=.5f, roomIntensity=1;
     CategoryMask mainCameraRenderMask = kAllCategories;
     std::string name;
     // M23 absolute world origin of this local scene, metres.

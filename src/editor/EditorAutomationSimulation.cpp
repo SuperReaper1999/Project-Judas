@@ -487,6 +487,28 @@ void EditorAutomation::RunPlayCycle() {
             return;
         }
     }
+    if (!playFrame && fs::exists(prefix + ".room")) {
+        EditorRequests requests;
+        auto ctx = app.Context(requests);
+        auto &doc = ctx.document;
+        std::string before, undone, error;
+        bool ok = SaveSceneToString(doc.GetScene(), before);
+        doc.BeginEdit();
+        auto &s = doc.GetScene().Settings();
+        s.roomProbeAsset = "00000000000000000000000000062000";
+        s.roomCentre = {-3,2,0};
+        s.roomHalfSize = {3,2,4};
+        s.roomBlend = .8f;
+        doc.CommitEdit();
+        doc.Undo();
+        ok = ok && SaveSceneToString(doc.GetScene(), undone) && before == undone;
+        doc.Redo();
+        ok = ok && doc.GetScene().Settings().roomCentre.x == -3 &&
+             SaveSceneToFile(doc.GetScene(), prefix + ".saved.judas", error);
+        navigationCheck(ok, "room probe settings and history");
+        app.m_quit = true;
+        return;
+    }
     if (!playFrame && fs::exists(prefix + ".rain")) {
         EditorRequests requests;
         auto ctx = app.Context(requests);

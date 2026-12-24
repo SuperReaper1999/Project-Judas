@@ -454,6 +454,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         if (ImGui::Button("Scene settings"))
             state.showSceneSettings = true;
         ImGui::EndDisabled();
+        ImGui::TextWrapped("Lighting, environment and local reflections");
         ImGui::End();
         return;
     }

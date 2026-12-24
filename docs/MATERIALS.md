@@ -45,6 +45,36 @@ rotation is independent of gravity. Without an environment, ambient is the pract
 fallback. No dynamic GI, automatic reflection probes or arbitrary source-material
 transmission model is supplied.
 
+### Local reflections on a PBR worktop
+
+1. Bake a world-aligned, equirectangular HDR panorama from the centre of the
+   room with `judas_environment_bake room.hdr Assets/room.judasenv`. Register
+   the result as an environment. Use a panorama with a recognisable window.
+2. Clear selection. In **Inspector → Scene settings → Local reflections (PBR)**
+   choose the room probe, enter the capture point in scene metres, and set X/Y/Z
+   half sizes to the distances from the centre to the walls, ceiling and ends.
+   The box is axis aligned. Place one face at the threshold.
+3. Put a low-roughness metallic counter across that face. Start with 0.5 m
+   edge blend. Move the camera sideways in Play. The reflected window should
+   shift along the counter and fade to the ordinary scene reflection outside.
+   Compare zero blend for a hard boundary, then clear the probe to check the
+   outdoor end and background stay the same. Undo, save and reopen.
+
+One optional room per scene. Each interior mesh fragment projects its reflection
+ray to the box wall and samples the baked specular mip from the centre. Intensity
+scales local radiance. Blend metres apply inward from **all six faces**, including
+floor and ceiling. A wide fade can leave no full-strength area. Global environment
+rotation only affects the global map. Global diffuse, sky and direct light stay
+independent. Without global IBL the edge fades to ordinary ambient lighting.
+
+Desktop OpenGL and default Vulkan mesh paths with at least 19 fragment texture
+units support this. Unassigned, pending or unsupported probes use ordinary
+lighting. Invalid references must be repaired before export. No probe support
+in the experimental native mesh override, mobile/web, terrain or water shaders.
+No geometry visibility tests, moving-door occlusion, automatic capture or
+recapture. Thin walls and irregular rooms can leak. Re-bake after changing
+the room. Keep a backup for older editors that reject new scene keys.
+
 Directional cascades and point/spot lighting/shadows are described by
 [the lighting system](LUCIFER_V2.md); the former fixed shadow-slot limits do not
 describe current V2. Exposure changes final presentation, not physical light output.

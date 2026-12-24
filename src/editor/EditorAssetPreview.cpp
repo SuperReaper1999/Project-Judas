@@ -154,6 +154,8 @@ void EditorAssetPreview::DrawModelImportPreview(EditorContext &context, float de
 
 void EditorAssetPreview::RefreshAssetDemand(EditorContext &context) {
     std::vector<std::string> wanted;
+    if (!context.document.GetScene().Settings().roomProbeAsset.empty())
+        wanted.push_back(context.document.GetScene().Settings().roomProbeAsset);
     if (!context.document.GetScene().Settings().environmentAsset.empty())
         wanted.push_back(context.document.GetScene().Settings().environmentAsset);
     if (!context.document.GetScene().Settings().appearanceResetState.empty()) {

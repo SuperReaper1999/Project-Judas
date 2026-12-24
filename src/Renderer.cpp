@@ -211,6 +211,8 @@ bool Renderer::CompileShader(GLenum type, const char* source, GLuint& result, bo
         auto transformed=JudasRender::MakeViewBlockSource(source,error,legacySwiftShader);
         if(transformed.empty()){std::fprintf(stderr,"View shader: %s\n",error.c_str());return false;}
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+        if(source==kFragmentShaderSource&&m_capabilities.limits.fragmentTextureUnits>=19)
+            transformed.insert(transformed.find('\n')+1,"#define JUDAS_ROOM_PROBE 1\n");
         if(source==kFragmentShaderSource&&m_capabilities.modernTier&&m_capabilities.textureViews&&m_capabilities.limits.fragmentTextureUnits>16)
             transformed.insert(transformed.find('\n')+1,"#define JUDAS_CUBE_ARRAY 1\n");
 #endif

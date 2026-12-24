@@ -650,6 +650,14 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                                 context.host.Resources().TryGetEnvironment(appearance.environmentAsset),
                                 appearance.environmentIntensity, appearance.environmentRotation,
                                 appearance.environmentBackground, appearance.backgroundColor);
+    if(!appearance.roomProbeAsset.empty()){
+        auto* resources=&context.host.Resources();
+        if(resources){
+            resources->RequestEnvironment(appearance.roomProbeAsset);
+            renderer.SetRoomProbe(resources->TryGetEnvironment(appearance.roomProbeAsset),appearance.roomCentre,
+                appearance.roomHalfSize,appearance.roomBlend,appearance.roomIntensity);
+        }
+    }
     RendererProfileScope editorCameraGPU(renderer, "Editor camera");
     // The authoring scene has its own render target and aspect ratio. Panels
     // never obscure or steal pixels from the scene's picking projection.

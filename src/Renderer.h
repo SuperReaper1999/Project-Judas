@@ -119,6 +119,10 @@ public:
     // Called at the existing scene loading barrier for resident mesh/material pairs.
     void PrepareMeshRelief(MeshHandle,const std::vector<MaterialBinding>&);
     void SetMaterialBindings(const std::vector<MaterialBinding>& slots){m_materialBindings=slots;}
+    void SetRoomProbe(EnvironmentHandle map,glm::vec3 centre,glm::vec3 halfSize,float blend,float intensity){
+        m_roomMap=map; m_roomCentre=centre; m_roomHalfSize=halfSize;
+        m_roomBlend=blend; m_roomIntensity=intensity;
+    }
     void SetSceneAppearance(bool linear,float exposure,EnvironmentHandle environment,float intensity,const glm::quat& rotation,bool background,const glm::vec3& colour={.08f,.09f,.11f});
     void FlushMaterialBlends();
     unsigned TextureUnitLimit()const{return m_textureUnitLimit;}
@@ -648,6 +652,9 @@ private:
     void ResolveLinearPass(bool sceneLinear=false);
     void ShutdownAppearance();
     bool m_linearRendering=false,m_linearPass=false,m_environmentBackground=false;
+    EnvironmentHandle m_roomMap;
+    glm::vec3 m_roomCentre{},m_roomHalfSize{1};
+    float m_roomBlend=0,m_roomIntensity=1;
     float m_exposure=1,m_environmentIntensity=1;glm::quat m_environmentRotation{1,0,0,0};EnvironmentHandle m_environment;
     struct LinearTarget {GLuint fbo=0,color=0,depth=0;int width=0,height=0;};
     std::vector<LinearTarget> m_linearTargets;

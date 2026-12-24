@@ -432,6 +432,11 @@ vec2 reliefRay(inout vec3 n){
 }
 #endif
 
+#ifdef JUDAS_ROOM_PROBE
+uniform sampler2D uRoomMap;
+uniform vec4 uRoomCentre,uRoomHalfSize;
+uniform float uRoomLevels;
+#endif
 uniform float uEnvironmentIntensity,uEnvLevels;
 uniform mat3 uEnvironmentInverse;
 const float PI=3.14159265358979323846;
@@ -470,8 +475,38 @@ vec3 pbrLight(vec3 base,float metal,float rough,vec3 n,vec3 v,float sunDiffuse,f
  float ao=(uHasOcclusion&&!uTerrain)?mix(1.0,texture(uOcclusion,mapUV(3)).r,uOcclusionStrength):1.0;
  ao*=reliefAmbient;
  vec3 f0=mix(vec3(0.04),base,metal);
- if(uEnvironmentEnabled){float nv=max(dot(n,v),0.0);vec3 f=f0+(max(vec3(1.0-rough),f0)-f0)*pow(1.0-nv,5.0);vec3 diffuse=texture(uEnvDiffuse,envUV(uEnvironmentInverse*n)).rgb*base*(vec3(1.0)-f)*(1.0-metal);vec3 reflection=reflect(-v,n);vec3 spec=textureLod(uEnvSpecular,envUV(uEnvironmentInverse*reflection),rough*(uEnvLevels-1.0)).rgb;vec2 brdf=texture(uBRDF,vec2(nv,rough)).rg;result+=(diffuse+spec*(f0*brdf.x+brdf.y))*uEnvironmentIntensity*ao;
- }else result+=uAmbientColor*base*(1.0-metal)*ao;
+ vec3 ambient=uAmbientColor*base*(1.0-metal);
+ vec3 spec=vec3(0.0);
+ float nv=max(dot(n,v),0.0);
+ vec3 reflection=reflect(-v,n);
+ bool useSpec=uEnvironmentEnabled;
+ if(uEnvironmentEnabled){
+    vec3 f=f0+(max(vec3(1.0-rough),f0)-f0)*pow(1.0-nv,5.0);
+    ambient=texture(uEnvDiffuse,envUV(uEnvironmentInverse*n)).rgb*base*(vec3(1.0)-f)*(1.0-metal)*uEnvironmentIntensity;
+    spec=textureLod(uEnvSpecular,envUV(uEnvironmentInverse*reflection),rough*(uEnvLevels-1.0)).rgb*uEnvironmentIntensity;
+ }
+#ifdef JUDAS_ROOM_PROBE
+ if(uRoomLevels>0.0 && !uTerrain){
+    vec3 p=vWorldPos-uRoomCentre.xyz;
+    vec3 margin=uRoomHalfSize.xyz-abs(p);
+    float edge=min(margin.x,min(margin.y,margin.z));
+    if(edge>0.0){
+       // Exit distance to the first wall along the reflected ray.
+       vec3 face=mix(-uRoomHalfSize.xyz,uRoomHalfSize.xyz,greaterThanEqual(reflection,vec3(0.0)));
+       vec3 t=abs(face-p)/max(abs(reflection),vec3(1e-8));
+       vec3 hit=p+reflection*min(t.x,min(t.y,t.z));
+       float weight=uRoomCentre.w>0.0?smoothstep(0.0,uRoomCentre.w,edge):1.0;
+       vec3 localSpec=textureLod(uRoomMap,envUV(normalize(hit)),rough*(uRoomLevels-1.0)).rgb;
+       spec=mix(spec,localSpec*uRoomHalfSize.w,weight);
+       useSpec=true;
+    }
+ }
+#endif
+ if(useSpec){
+    vec2 brdf=textureLod(uBRDF,vec2(nv,rough),0.0).rg;
+    ambient+=spec*(f0*brdf.x+brdf.y);
+ }
+ result+=ambient*ao;
  return result;
 }
 

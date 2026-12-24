@@ -716,6 +716,16 @@ bool ParseSettings(Reader& reader, const Block& block, Scene& scene) {
         return reader.Fail("sun requires a finite nonzero world direction and intensity 0..10000");
     for(int k=0;k<3;++k)if(s.sunColor[k]<0||s.sunColor[k]>10000||s.ambientColor[k]<0||s.ambientColor[k]>10000)
         return reader.Fail("sun and ambient colours must be finite scene-linear values 0..10000");
+    if((p.Has("room-probe")&&!p.String("room-probe",s.roomProbeAsset))||
+       (p.Has("room-centre")&&!p.Vec3("room-centre",s.roomCentre))||
+       (p.Has("room-half-size")&&!p.Vec3("room-half-size",s.roomHalfSize))||
+       (p.Has("room-blend")&&!p.Float("room-blend",s.roomBlend))||
+       (p.Has("room-intensity")&&!p.Float("room-intensity",s.roomIntensity)))return false;
+    if((!s.roomProbeAsset.empty()&&!IsValidAssetId(s.roomProbeAsset))||
+       glm::any(glm::lessThan(s.roomHalfSize,glm::vec3(.01f)))||
+       glm::any(glm::greaterThan(s.roomHalfSize,glm::vec3(10000)))||
+       s.roomBlend<0||s.roomBlend>10000||s.roomIntensity<0||s.roomIntensity>10000)
+        return reader.Fail("invalid room probe asset, half size, blend or intensity");
     if(p.Has("background-color")&&(!p.Vec3("background-color",s.backgroundColor)||glm::any(glm::lessThan(s.backgroundColor,glm::vec3(0)))||glm::any(glm::greaterThan(s.backgroundColor,glm::vec3(10000)))))return reader.Fail("background colour must be finite 0..10000");
     if((p.Has("linear-rendering")&&!p.Bool("linear-rendering",s.linearRendering))||(p.Has("exposure")&&!p.Float("exposure",s.exposure))||(p.Has("environment")&&!p.String("environment",s.environmentAsset))||(p.Has("environment-intensity")&&!p.Float("environment-intensity",s.environmentIntensity))||(p.Has("environment-rotation")&&!p.Quat("environment-rotation",s.environmentRotation))||(p.Has("environment-background")&&!p.Bool("environment-background",s.environmentBackground)))return false;
     if(!(s.exposure>0)||s.exposure>10000||s.environmentIntensity<0||s.environmentIntensity>10000||(!s.environmentAsset.empty()&&!IsValidAssetId(s.environmentAsset)))return reader.Fail("invalid display/environment settings");
@@ -1309,6 +1319,14 @@ bool SaveSceneToString(const Scene& scene, std::string& outText) {
     if(!s.sunEnabled)w.Line("sun-enabled","false");
     if(s.sunIntensity!=1)w.Line("sun-intensity",F(s.sunIntensity));
     if(!s.appearanceResetState.empty())w.Line("appearance-reset-v1",Quote(s.appearanceResetState));
+    if(!s.roomProbeAsset.empty()||s.roomCentre!=glm::vec3(0,1.5f,0)||s.roomHalfSize!=glm::vec3(3,1.5f,3)||
+       s.roomBlend!=.5f||s.roomIntensity!=1){
+        w.Line("room-probe",Quote(s.roomProbeAsset));
+        w.Line("room-centre",V(s.roomCentre));
+        w.Line("room-half-size",V(s.roomHalfSize));
+        w.Line("room-blend",F(s.roomBlend));
+        w.Line("room-intensity",F(s.roomIntensity));
+    }
     if(s.backgroundColor!=glm::vec3(.08f,.09f,.11f))w.Line("background-color",V(s.backgroundColor));
     if(s.linearRendering||!s.environmentAsset.empty()||s.exposure!=1||s.environmentIntensity!=1||s.environmentRotation!=glm::quat(1,0,0,0)||s.environmentBackground){w.Line("linear-rendering",B(s.linearRendering));w.Line("exposure",F(s.exposure));w.Line("environment",Quote(s.environmentAsset));w.Line("environment-intensity",F(s.environmentIntensity));w.Line("environment-rotation",Q(s.environmentRotation));w.Line("environment-background",B(s.environmentBackground));}
     w.Line("fidelity-policy", s.fidelityPolicy == SceneFidelityPolicy::None

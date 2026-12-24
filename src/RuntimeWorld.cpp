@@ -381,7 +381,7 @@ bool RuntimeWorld::Build(const Scene& authored, ResourceManager* resources, std:
         std::set<std::string> collisionIds;for(const auto& o:scene.Objects())if(o.body){if(!o.body->collisionAsset.empty())collisionIds.insert(o.body->collisionAsset);for(auto& c:o.body->compoundBoxes)if(!c.assetId.empty())collisionIds.insert(c.assetId);}
         if(!collisionIds.empty()){std::string content="Judas.CollisionSources.1:"+fingerprint;for(auto& id:collisionIds){auto* a=resources->Assets()->Find(id);std::string hash;if(!a||a->missing||a->type!=AssetType::Collision||!SceneFingerprintSha256File(a->path,hash,outError)){outError="missing collision asset "+id+": "+outError;return false;}content+=id+hash;}fingerprint=SceneFingerprintSha256(content);}
     }
-    bool appearanceDependencies=scene.Settings().linearRendering||!scene.Settings().environmentAsset.empty();
+    bool appearanceDependencies=!scene.Settings().roomProbeAsset.empty()||scene.Settings().linearRendering||!scene.Settings().environmentAsset.empty();
     for(const auto& o:scene.Objects())appearanceDependencies|=o.render&&!o.render->materials.empty();
     if(resources&&resources->Assets()){
         // Registered M57 resources may be assigned later by project scripts.
@@ -423,6 +423,7 @@ bool RuntimeWorld::Build(const Scene& authored, ResourceManager* resources, std:
             m_assets->AddRef(baseline.environmentAsset);m_referencedAssets.push_back(baseline.environmentAsset);m_assets->RequestEnvironment(baseline.environmentAsset,JobPriority::High);
         }
     }
+    if(m_assets&&!m_settings.roomProbeAsset.empty()){m_assets->AddRef(m_settings.roomProbeAsset);m_referencedAssets.push_back(m_settings.roomProbeAsset);m_assets->RequestEnvironment(m_settings.roomProbeAsset,JobPriority::High);}
     if(m_assets&&!m_settings.environmentAsset.empty()){m_assets->AddRef(m_settings.environmentAsset);m_referencedAssets.push_back(m_settings.environmentAsset);m_assets->RequestEnvironment(m_settings.environmentAsset,JobPriority::High);}
     if(std::any_of(resolved.Objects().begin(),resolved.Objects().end(),[](const auto& o){return o.parent!=0;})){
         m_hierarchy=resolved;
