@@ -524,6 +524,12 @@ void EditorAutomation::RunPlayCycle() {
         }
         std::ifstream gradeFile(prefix + ".grade");
         const bool grade = bool(gradeFile >> road.landscape);
+        if(grade)gradeFile >> road.gradeNeighbour;
+        auto secondAsset = [&]() -> std::string {
+            const auto* tile=ctx.document.GetScene().Find(road.gradeNeighbour);
+            return tile && tile->landscape ? tile->landscape->asset : std::string{};
+        };
+        const auto previousSecond=secondAsset();
         std::string previousTerrain;
         bool ok = true;
         auto terrainAsset = [&]() -> std::string {
@@ -549,8 +555,14 @@ void EditorAutomation::RunPlayCycle() {
             ok = ok && !RoadSpline::PlacePoint(fresh, ctx, {200,30,200}, down, false)
                  && fresh.points.size() == 1;
             fresh.landscape = 0;
+            if (road.gradeNeighbour) {
+                ctx.document.Select(0);
+                ok = ok && !RoadSpline::PlacePoint(fresh, ctx, eye, down, true) && !fresh.landscape;
+                ctx.document.Select(road.landscape);
+            }
             ok = ok && RoadSpline::PlacePoint(fresh, ctx, eye, down, true)
                  && fresh.landscape == road.landscape && terrainAsset() == previousTerrain;
+            ctx.document.Select(originalSelection);
             auto dragged = fresh;
             ok = ok && RoadSpline::Snap(dragged, ctx, true, error)
                  && glm::distance(dragged.points[0], fresh.points[0]) < .0001f;
@@ -582,14 +594,16 @@ void EditorAutomation::RunPlayCycle() {
             ok = RoadSpline::Apply(road, ctx, error, grade) && original != road.mesh;
             if (grade && ok) std::fprintf(stderr, "[road] %s\n", error.c_str());
             const auto revised = terrainAsset();
+            const auto nextSecond=secondAsset();
+            if(road.gradeNeighbour)ok=ok && !previousSecond.empty() && nextSecond!=previousSecond && nextSecond!=revised;
             if (grade) ok = ok && revised != previousTerrain;
             if (ok) {
                 ctx.document.Undo();
                 RoadSpline::Draft restored;
-                ok = RoadSpline::Load(restored, ctx) && restored.mesh == original && terrainAsset() == previousTerrain;
+                ok = RoadSpline::Load(restored, ctx) && restored.mesh == original && terrainAsset() == previousTerrain && secondAsset()==previousSecond;
                 ctx.document.Redo();
                 ok = ok && RoadSpline::Load(restored, ctx) && restored.points == road.points
-                     && terrainAsset() == revised;
+                     && terrainAsset() == revised && secondAsset()==nextSecond;
                 if (grade) ok = ok && !restored.followTerrain && restored.sections[road.points.size()-2].bridge;
             }
         }

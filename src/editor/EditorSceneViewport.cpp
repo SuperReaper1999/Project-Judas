@@ -543,7 +543,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
             session.resetRoad = false;
         } else {
             const auto inputs = [](const auto &d) {
-                return std::tie(d.points, d.loop, d.layout, d.landscape, d.shoulder, d.clearance,
+                return std::tie(d.points, d.loop, d.layout, d.landscape, d.gradeNeighbour, d.shoulder, d.clearance,
                                 d.kind, d.width, d.walk, d.kerb, d.spacing, d.offset, d.asphalt,
                                 d.paint, d.trim, d.model, d.prop, d.sections);
             };

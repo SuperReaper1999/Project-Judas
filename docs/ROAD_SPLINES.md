@@ -87,10 +87,36 @@ editor can edit the copy. Surface weights and excavation operations are
 retained. Samples near volume edits and protected spans stay untouched.
 Check those boundaries manually, especially on coarse grids or tight banks.
 
-One upright, unscaled planar root tile per operation, up to 513 × 513 samples and 16 million
-candidate visits. Translation and yaw are supported. Snap refuses off-tile
-points. Grading clips at tile edges and runs synchronously on Apply.
-Planet charts and automatic multi-tile stitching are outside this tool.
+By default, grade one upright, unscaled planar root tile. Translation and yaw
+are supported. Grading clips at the outer edges and runs synchronously on
+Apply. Each tile can have up to 513 × 513 samples. The operation shares one
+budget of 16 million candidate visits.
+
+### Cross a shared edge
+
+In a scene with exactly two landscapes, choose the primary **Target** and
+set **Also grade** to its neighbour under **Snap and grade terrain**.
+Leave it at **None** for single-tile edits. Changing the target clears the
+second choice. This choice is temporary and only affects explicit grading.
+Follow and Snap still use the primary tile. Turn off Follow to place
+points beyond it and set their heights manually.
+
+Both tiles must be unrotated, unscaled, non-prefab planar roots with the
+same dimensions, spacing and base Y. Align a whole edge exactly, with
+matching heights. For example, two 65 × 65 grids spaced 1 m apart per
+sample have centres 64 m apart on X or Z. The pair uses the intersection
+of their height limits. A gap, overlap, mismatched seam, planet chart or
+grade that changes only one tile stops the operation. No automatic repair.
+
+**Apply road and grade terrain** keeps the road elevation and computes
+the shared edge once. Protection from excavations extends across the seam.
+The report counts shared samples once. Both new terrain revisions and the
+road switch in one scene Undo/Redo. A cook failure can leave unreferenced
+revision files, without switching the scene to a partial result.
+Independent subsequent sculpting does not keep the edges linked.
+
+Use `JUDAS_TEST_ROAD_PAIR=1` with the Workshop test above for the two-tile
+drive, saved seam, road edit and paired history checks.
 
 Use JUDAS_TEST_ROAD_TERRAIN=1 with the Workshop test above for the graded
 drive. Run the isolated checks with

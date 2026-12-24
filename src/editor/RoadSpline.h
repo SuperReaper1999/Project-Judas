@@ -13,7 +13,7 @@ namespace RoadSpline {
 struct Draft : Profile {
     bool loop=false;
     int layout=0;
-    unsigned long long landscape=0;
+    unsigned long long landscape=0, gradeNeighbour=0;
     float shoulder=3, clearance=.08f;
     std::vector<Section> sections;
     std::string modelHash;

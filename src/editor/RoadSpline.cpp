@@ -1,6 +1,6 @@
 #include "InspectorFieldLabel.h"
 #include "RoadSpline.h"
-#include "RoadGrading.h"
+#include "RoadGradePair.h"
 #include "RoadJunction.h"
 #include "../../third_party/nlohmann/json.hpp"
 #include "TerrainV2Editor.h"
@@ -258,9 +258,14 @@ bool Landscape(const Draft& d,EditorContext& c,TerrainV2::Source& source,std::st
     return pages.ReadAll(source,error);
 }
 using TerrainRevision::Products;
-bool CookGrade(const Draft& d,EditorContext& c,const Bend& bend,glm::vec3 origin,
-               Products& products,std::string& error){
-    TerrainV2::Source source;
+struct GradePlan {
+    TerrainV2::Source first,second;
+    Products primary,neighbour;
+    Earthworks stats;
+};
+bool PlanGrade(const Draft& d,EditorContext& c,const Bend& bend,glm::vec3 origin,
+               GradePlan& plan,std::string& error){
+    auto& source=plan.first;
     if(!Landscape(d,c,source,error))return false;
     auto& transform=c.document.GetScene().Find(d.landscape)->transform;
     auto inverse=glm::inverse(transform.rotation);
@@ -270,12 +275,21 @@ bool CookGrade(const Draft& d,EditorContext& c,const Bend& bend,glm::vec3 origin
         row.center=inverse*(row.center+origin-transform.position);
         row.right=inverse*row.right;
     }
-    Earthworks stats;
-    if(!Grade(source,local,d,d.shoulder,d.clearance,stats,error) ||
-       !TerrainV2::Validate(source,error))return false;
-    if(!TerrainRevision::Cook(source,c,products,"grade-",error))return false;
-    error="Graded samples: "+std::to_string(stats.cut)+" cut, "+std::to_string(stats.fill)+" filled. Save the scene.";
-    return true;
+    if(!d.gradeNeighbour)
+        return Grade(source,local,d,d.shoulder,d.clearance,plan.stats,error) && TerrainV2::Validate(source,error);
+    Draft other=d;
+    other.landscape=d.gradeNeighbour;
+    if(!Landscape(other,c,plan.second,error))return false;
+    auto& next=c.document.GetScene().Find(other.landscape)->transform;
+    if(transform.rotation!=glm::quat(1,0,0,0) || next.rotation!=transform.rotation){
+        error="Two-tile grading requires unrotated landscapes.";return false;
+    }
+    for(const auto& obj:c.document.GetScene().Objects())
+        if(obj.landscape && obj.id!=d.landscape && obj.id!=other.landscape){
+            error="Two-tile grading currently requires exactly two landscapes in the scene.";return false;
+        }
+    return GradePair(source,plan.second,next.position-transform.position,local,d,d.shoulder,d.clearance,plan.stats,error)
+        && TerrainV2::Validate(source,error) && TerrainV2::Validate(plan.second,error);
 }
 }
 
@@ -393,7 +407,7 @@ bool Snap(Draft& d,EditorContext& c,bool selectedOnly,std::string& error){
 }
 
 bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade) {
-    Products products;
+    GradePlan plan;
     auto& doc=c.document;
     auto* o=doc.GetScene().Find(draft.object);
     if(!c.project.IsLoaded() || doc.EditInProgress() ||
@@ -423,6 +437,7 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade) {
         if(!Junction(local,graph,&bend,error))return false;
     }else if(!Generate(local.points,local.width,bend,error,false,&local,local.loop,local.sections,
                  local.model.empty()?nullptr:&repeated))return false;
+    if(grade && !PlanGrade(draft,c,bend,origin,plan,error))return false;
     const auto recipe=Recipe(local), mesh=Id(recipe), collider=Id("surface:"+recipe);
     const std::string defaults[]={Id("asphalt:"+mesh),Id("paint:"+mesh),Id("trim:"+mesh),Id("prop:"+mesh)};
     std::string slots[]={draft.asphalt,draft.paint,draft.trim,draft.prop};
@@ -477,7 +492,11 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade) {
                 throw std::runtime_error("Road material unavailable");
         }
         if(!c.assets.Find(mesh)||!c.assets.Find(collider))throw std::runtime_error("Unable to register road assets");
-        if(grade && !CookGrade(draft,c,bend,origin,products,error))return false;
+        if(grade){
+            if(!TerrainRevision::Cook(plan.first,c,plan.primary,"grade-",error))return false;
+            if(draft.gradeNeighbour && !TerrainRevision::Cook(plan.second,c,plan.neighbour,"grade-",error))return false;
+            error="Graded samples: "+std::to_string(plan.stats.cut)+" cut, "+std::to_string(plan.stats.fill)+" filled. Save the scene.";
+        }
     }catch(const std::exception& e){
         if(staging){std::error_code ec;fs::remove_all(stage,ec);}
         error=e.what();return false;
@@ -485,7 +504,8 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade) {
     doc.BeginEdit();
     if(grade){
         auto* terrain=doc.GetScene().Find(draft.landscape);
-        TerrainRevision::Install(terrain,products);
+        TerrainRevision::Install(terrain,plan.primary);
+        if(draft.gradeNeighbour)TerrainRevision::Install(doc.GetScene().Find(draft.gradeNeighbour),plan.neighbour);
     }
     if(!draft.object) {
         o=&doc.GetScene().CreateObject(draft.layout?layouts[draft.layout]:kinds[draft.kind]);
@@ -538,6 +558,7 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
             ImGui::BeginDisabled(!d.landscape);
             ImGui::TextWrapped("%s",d.landscape ? "Snapping moves points only. Grade to fit the ground under the road." :
                                "Choose a landscape in Snap and grade terrain to grade this route.");
+            if(d.gradeNeighbour)ImGui::TextWrapped("Grading both tiles. Snapping still uses the primary target.");
             if(ImGui::Button("Apply road and grade terrain")){
                 std::string why;
                 if(terrain && !terrain->Guard(c.panels))why="Update the landscape first.";
@@ -678,10 +699,23 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
             if(InspectorFieldLabel caption("Target"); ImGui::BeginCombo(caption,current && current->landscape?current->name.c_str():"Choose landscape")){
                 for(const auto& o:c.document.GetScene().Objects())if(o.landscape && !o.landscape->planet){
                     ImGui::PushID(std::to_string(o.id).c_str());
-                    if(ImGui::Selectable(o.name.c_str(),o.id==d.landscape))d.landscape=o.id;
+                    if(ImGui::Selectable(o.name.c_str(),o.id==d.landscape)){d.landscape=o.id;d.gradeNeighbour=0;}
                     ImGui::PopID();
                 }
                 ImGui::EndCombo();
+            }
+            if(current && current->landscape){
+                auto* second=c.document.GetScene().Find(d.gradeNeighbour);
+                if(InspectorFieldLabel label("Also grade"); ImGui::BeginCombo(label,
+                    second?second->name.c_str():d.gradeNeighbour?"Missing neighbour":"None")){
+                    if(ImGui::Selectable("None",!d.gradeNeighbour))d.gradeNeighbour=0;
+                    for(const auto& o:c.document.GetScene().Objects())if(o.id!=d.landscape && Eligible(o)){
+                        ImGui::PushID(std::to_string(o.id).c_str());
+                        if(ImGui::Selectable(o.name.c_str(),o.id==d.gradeNeighbour))d.gradeNeighbour=o.id;
+                        ImGui::PopID();
+                    }
+                    ImGui::EndCombo();
+                }
             }
             ImGui::DragFloat(InspectorFieldLabel("Blend (m)"),&d.shoulder,.1f,0,20,"%.2f",ImGuiSliderFlags_AlwaysClamp);
             ImGui::DragFloat(InspectorFieldLabel("Clearance (m)"),&d.clearance,.005f,.02f,1,"%.3f",ImGuiSliderFlags_AlwaysClamp);

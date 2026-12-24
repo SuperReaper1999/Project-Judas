@@ -1,4 +1,4 @@
-#include "editor/RoadGrading.h"
+#include "editor/RoadGradePair.h"
 #include <cassert>
 #include <iostream>
 
@@ -36,5 +36,58 @@ int main(){
     assert(Generate({{0,0,24},{0,0,8},{0,0,-8},{0,0,-24}},6,bend,error,true,&p,false,keys));
     assert(Grade(source,bend,p,0,.1f,stats,error));
     assert(std::abs(source.heights[at(2,0)]-(2*std::tan(glm::radians(10.f))-.1f))<1e-5f);
-    std::cout<<"Cut, fill, shoulder, bridge, culvert and bank checks passed\n";
+    // Cross a shared edge in each axis and in both ownership orders.
+    for(bool alongX:{false,true})for(float sign:{-1.f,1.f}){
+        auto a=source,b=source;
+        a.edits.clear();
+        b.edits.clear();
+        a.heights.assign(65*65,0);
+        b.heights=a.heights;
+        glm::vec3 offset=alongX?glm::vec3(sign*64,0,0):glm::vec3(0,0,sign*64);
+        Bend route;
+        assert(Generate({{0,1,0},offset+glm::vec3(0,1,0)},6,route,error,true,&p));
+        auto original=a.heights;
+        assert(!GradePair(a,b,offset*.99f,route,p,4,.1f,stats,error));
+        b.spacing=2;
+        assert(!GradePair(a,b,offset,route,p,4,.1f,stats,error));
+        b.spacing=1;
+        unsigned edgeA=sign>0?64:0,edgeB=64-edgeA;
+        auto index=[&](unsigned edge,unsigned j){return alongX?j*65+edge:edge*65+j;};
+        b.heights[index(edgeB,32)]=1;
+        assert(!GradePair(a,b,offset,route,p,4,.1f,stats,error));
+        b.heights=original;
+        b.top=.5f;
+        assert(!GradePair(a,b,offset,route,p,4,.1f,stats,error));
+        assert(a.heights==original && b.heights==original);
+        b.top=10;
+        Bend shortRoute;
+        assert(Generate({{0,1,0},offset*.2f+glm::vec3(0,1,0)},6,shortRoute,error,true,&p));
+        assert(!GradePair(a,b,offset,shortRoute,p,4,.1f,stats,error));
+        assert(a.heights==original && b.heights==original);
+        std::vector<Section> spans(4);
+        spans[1].bridge=true;
+        Bend bridge;
+        const glm::vec3 up(0,1,0);
+        assert(Generate({up,up+offset*.3f,up+offset*.7f,up+offset},6,bridge,error,true,&p,false,spans));
+        auto bridgeA=a,bridgeB=b;
+        assert(GradePair(bridgeA,bridgeB,offset,bridge,p,4,.1f,stats,error));
+        assert(bridgeA.heights[index(edgeA,32)]==0 && bridgeB.heights[index(edgeB,32)]==0);
+        auto protectedA=a,protectedB=b;
+        culvert.point=-offset*.5f;
+        protectedB.edits.push_back(culvert);
+        assert(GradePair(protectedA,protectedB,offset,route,p,4,.1f,stats,error));
+        assert(protectedA.heights[index(edgeA,32)]==0 && protectedB.heights[index(edgeB,32)]==0);
+        assert(GradePair(a,b,offset,route,p,4,.1f,stats,error));
+        for(unsigned j=0;j<65;++j)
+            assert(a.heights[index(edgeA,j)]==b.heights[index(edgeB,j)]);
+        assert(a.heights[index(edgeA,32)]==.9f && b.heights[index(edgeB,0)]==0);
+    }
+    auto large=source,other=source;
+    large.edits.assign(2000,culvert);
+    for(auto& edit:large.edits)edit.radius=180;
+    const auto untouched=large.heights;
+    assert(!GradePair(large,other,{0,0,64},bend,p,4,.1f,stats,error));
+    assert(error.find("too many samples")!=std::string::npos);
+    assert(large.heights==untouched && other.heights==untouched);
+    std::cout<<"Cut, fill, shoulder, bridge, culvert, bank, shared seam and budget checks passed\n";
 }

@@ -17,7 +17,15 @@ def prepare(run):
     # No ground, original lane or alternate vehicles. Only the generated road
     # can support the workshop's original powered chassis and four wheels.
     keep = {1, 1000, *range(100, 200)}
-    if os.environ.get("JUDAS_TEST_ROAD_TERRAIN"):
+    if os.environ.get("JUDAS_TEST_ROAD_PAIR"):
+        keep.update((50, 51))
+        text = scene.read_text()
+        tile = re.search(r"^object 50 .*?^end\n", text, re.M | re.S)[0]
+        neighbour = tile.replace("object 50 ", "object 51 ").replace("off-road test", "second tile")
+        scene.write_text(text.replace(tile, tile.replace("position 62 0 -25", "position -10 -0.55 14") +
+                                      neighbour.replace("position 62 0 -25", "position -10 -0.55 -50")))
+        (run / "create.0.grade").write_text("50 51")
+    elif os.environ.get("JUDAS_TEST_ROAD_TERRAIN"):
         keep.add(50)
         scene.write_text(scene.read_text().replace("position 62 0 -25", "position -10 -0.55 -14"))
         (run / "create.0.grade").write_text("50")
@@ -106,11 +114,27 @@ def main(build, run):
         assert "cut," in author and "filled" in author, author
         sources = project.parent / "Authoring"
         old = json.loads((sources / "offroad.judasterrain2").read_text())
-        new = json.loads(next(sources.glob("grade-*.judasterrain2")).read_text())
+        revisions = list(sources.glob("grade-*.judasterrain2"))
+        if os.environ.get("JUDAS_TEST_ROAD_PAIR"):
+            assert len(revisions) == 2
+            by_id = {f.stem.removeprefix("grade-"): json.loads(f.read_text()) for f in revisions}
+            def heights(tile):
+                block = re.search(rf"^object {tile} .*?^end$", scene.read_text(), re.M | re.S)[0]
+                return by_id[re.search(r'terrain.asset "([^"]+)"', block)[1]]["heights"]
+            north, south = heights(50), heights(51)
+            assert north[:65] == south[-65:] and abs(north[29] - .47) < 1e-4
+            assert north[:65] != old["heights"][:65]
+            for h, x in ((north, 28), (south, 39)):
+                assert abs(h[32*65+x] - .47) < 1e-4
+                assert max(abs(h[i*65]-old["heights"][i*65]) for i in range(65)) < 1e-5
+        else:
+            assert len(revisions) == 1
+        new = json.loads(revisions[0].read_text())
         diff = [b-a for a,b in zip(old["heights"], new["heights"])]
         assert min(diff) < -.05 and max(diff) > .05
         assert max(abs(diff[i*65]) for i in range(65)) < 1e-5
-        assert abs(new["heights"][26*65+28] - .47) < 1e-4
+        if not os.environ.get("JUDAS_TEST_ROAD_PAIR"):
+            assert abs(new["heights"][26*65+28] - .47) < 1e-4
         print("Grade", min(diff), max(diff))
     if (run / "create.0.network").exists():
         graphs = project.parent / "Authoring/RoadNetworks"
