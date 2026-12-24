@@ -62,7 +62,7 @@ def check(log, end):
     return rows
 
 
-def run(build, out):
+def run(build, out, cover=None):
     out.mkdir()
     project, scene = fixture(out)
     env = {k:v for k,v in os.environ.items() if not k.startswith('JUDAS_')}
@@ -84,6 +84,9 @@ def run(build, out):
 
     assert 'rain response attachment and history: PASS' in editor('attach',['0.rain'])
     shutil.copyfile(out/'attach.0.saved.judas',scene)
+    if cover:
+        cover.configure(scene)
+    verify = cover.check if cover else check
     for api in ('opengl','vulkan'):
         for h in (720,1080):
             name=f'editor-{api}-{h}'
@@ -93,7 +96,7 @@ def run(build, out):
             assert 'finished 0' in log and 'diagnostics=0' in log and 'failed=0' in log
             assert ('Vulkan backend:' if api=='vulkan' else 'API=OpenGL') in log
             assert Image.open(out/f'{name}.0.png').size==(h*16//9,h)
-            check(log,450)
+            verify(log,450)
             print(name,flush=True)
             if os.getenv('RAIN_EDITOR_ONLY'): return
     launch('export',[build/'judas_export','--native',project,out/'game'],JUDAS_ENGINE_ROOT=str(ROOT))
@@ -110,15 +113,18 @@ def run(build, out):
                 log=launch(f'{name}-{tag}',[out/'relocated/judas'],JUDAS_GRAPHICS=api,
                            JUDAS_WINDOW_SIZE=f'{w}x{h}',JUDAS_TEST_SCRIPT=str(route))
                 assert ('Vulkan backend:' if api=='vulkan' else 'API=OpenGL') in log
-                return check(log,500)
+                return verify(log,500)
 
             save = name=='opengl-720'
-            control=game('control',('SAVE_SLOT test-rain 48\nWAIT_SERVICES save 30000 48\n' if save else '')+
+            checkpoint = 160 if cover else 48
+            control=game('control',(f'SAVE_SLOT test-rain {checkpoint}\nWAIT_SERVICES save 30000 {checkpoint}\n' if save else '')+
+                         (f'SCREENSHOT 185 {out}/{name}-covered.png\n' if cover else '')+
                          f'SCREENSHOT 132 {out}/{name}-wet.png\nSCREENSHOT 505 {out}/{name}-dry.png\n')
             if save:
                 restored=game('reload','LOAD_SLOT test-rain 2\nWAIT_SERVICES save 30000 2\n')
-                assert min(restored)>=40 and all(control[n]==restored[n] for n in range(60,501,10))
-                print('fresh process restored 45 matching samples',flush=True)
+                samples = range(170 if cover else 60,501,10)
+                assert min(restored)>=checkpoint-8 and all(control[n]==restored[n] for n in samples)
+                print('fresh process restored',len(samples),'matching samples',flush=True)
             print(name,flush=True)
 
 

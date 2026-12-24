@@ -536,7 +536,12 @@ pass or shader variant is added. See [runtime switching](judasjs/materials.md).
 choose **Scripts → Create script & attach → Rain wetness (PBR slot 0)**.
 Name the script, create it, then reuse that script on other objects. Set
 **Exposure** to 0 under a roof or 1 outdoors. Set **Wet seconds** and
-**Dry seconds** for a full change. Save the scene and use a Weather region
+**Dry seconds** for a full change. For moving roofs, enable **Automatic cover**
+on the new template. Set **Drain seconds** above zero for faster initial drying.
+Try two exposed copies side by side in steady rain. Slide a solid roof over one
+origin and watch that copy dry, then move it away to see the sheen return.
+Stop the rain to compare drying with Drain seconds set to 1 versus 0.
+Save the scene and use a Weather region
 with rain in Play. See [weather response and saves](judasjs/weather.md#rain-on-materials).
 
 **Whole renderable material** edits authored whole-instance factor/map overrides.

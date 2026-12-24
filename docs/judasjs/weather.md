@@ -204,11 +204,25 @@ for pending material data. Objects without the script keep normal behaviour.
 
 One fixed update samples the region at the object origin. The target is rain
 intensity times authored exposure (0–1). Zero exposure is fully sheltered.
-Missing weather targets dry. The amount moves towards the target by at most
+Missing weather targets dry. With both options off, the amount moves towards the target by at most
 `dt / wetSeconds` rising or `dt / drySeconds` falling. Defaults are 2 and 4
 seconds for a full change, each clamped to 0.1–3600 seconds. Colour and
 roughness always use the captured dry factors. Opacity and physics are unchanged.
-There is no roof detection, drainage or surface flow.
+
+**Automatic cover** defaults off. While the exposed rain target is positive,
+each enabled instance checks immediately and then every 0.2 simulation seconds
+(rounded up to a fixed step). One 80 m ray from the origin along local weather
+up ignores self and sensors. Any blocking collider sets the target to zero,
+including a moving door or an overhead actor. Visual-only roofs cannot block it.
+This measures one point independently of camera position. Query cost scales
+with enabled, rain-exposed instances.
+
+**Drain seconds** defaults to zero (off). Positive values clamp to 0.1–3600 s.
+While drying above half saturation, subtract up to another
+`0.5 * dt / drainSeconds` from the excess above half, alongside ordinary drying.
+The amount never drops below the current rain target while drying. No water
+flows to other surfaces. Previously created project scripts remain unchanged.
+Create a new template to try these options in an existing project.
 
 Give the script exclusive runtime ownership of slot 0. It clears that slot's
 runtime overrides on drying. Do not switch its asset or add competing overrides

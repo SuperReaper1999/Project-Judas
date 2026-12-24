@@ -170,8 +170,8 @@ void DrawEditorScriptWorkflow(EditorDocument& doc, SceneObject& object, EditorPa
         storage->SetInt(templateId, choice);
         const bool effects = choice == 1;
         if (choice == 2)
-            ImGui::TextWrapped("Use a dry PBR material. Exposure 0 shelters the object. "
-                               "Adjust wetting and drying seconds in Script settings.");
+            ImGui::TextWrapped("Use dry PBR. Exposure 0 shelters the object. Automatic cover checks overhead colliders. "
+                               "Drain seconds speeds drying above half wet (0 off). Adjust in Script settings.");
         if (effects)
             ImGui::TextWrapped("%s", object.wheel
                 ? "Assign rolling and skid emitters in Script settings. Empty slots stay silent."
