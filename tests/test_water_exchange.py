@@ -10,6 +10,11 @@ import sys
 ROOT=Path(__file__).resolve().parents[1]
 
 
+NETWORK=os.environ.get("JUDAS_TANK_NETWORK","")
+assert NETWORK in ("","chain","branch")
+BRANCH=NETWORK=="branch"
+
+
 def prepare(out):
     game=out/'game'
     shutil.copytree(ROOT/'projects/water_v2_workshop',game)
@@ -18,40 +23,67 @@ def prepare(out):
     source=re.sub(r'^object (\d+) .*?^end\n',lambda m:m[0] if int(m[1])<=11 or int(m[1])==64 else '',
                   source,flags=re.M|re.S)
     pool=re.search(r'^object 2 .*?^end\n',source,re.M|re.S)[0]
-    def tank(i,x,level):
-        return (pool.replace('object 2 ',f'object {i} ').replace('position 0 0 0',f'position {x} 0 0')
-                .replace('30 10 20','15 10 20').replace('fill-height 2',f'fill-height {level}\n fluid-volume.finite-link true'))
-    scene.write_text(source.replace(pool,tank(2,-3,2.4)+tank(25,3,2.0))
-                     .replace('position 0 3.35 6','position -2 1.6 0'))
+    def tank(i,x,z,level,faces=0):
+        link=f'faces {faces}' if faces else 'finite-link true'
+        count='10 10 10' if faces else '15 10 20'
+        return (pool.replace('object 2 ',f'object {i} ').replace('position 0 0 0',f'position {x} 0 {z}')
+                .replace('30 10 20',count).replace('fill-height 2',f'fill-height {level}\n fluid-volume.{link}'))
+    if NETWORK:
+        tanks=tank(2,-4,-2,2 if BRANCH else 2.8,1)+tank(25,0,-2,2.4,7 if BRANCH else 3)+tank(26,4,-2,2,2)
+        if BRANCH:
+            tanks+=tank(27,0,2,2,8)
+        start='0 1.6 -2' if BRANCH else '-4 1.6 -2'
+    else:
+        tanks=tank(2,-3,0,2.4)+tank(25,3,0,2)
+        start='-2 1.6 0'
+    scene.write_text(source.replace(pool,tanks).replace('position 0 3.35 6','position '+start))
     player=game/'Assets/scripts/player.js'
     s=player.read_text().replace('import {input,','import {console,input,')
-    s=s.replace('fixedUpdate(dt){','''fixedUpdate(dt){
+    if BRANCH:
+        wave='for(const x of [-1,1])console.log("WAVE "+world.gridWaterRegions[3].gridWater.impulse({x:x,y:1.8,z:1},{x:0,y:0,z:-52000},1.4));'
+        s=s.replace("input.axis('move_y')","(tick>=90 && tick<200?-1:0)")
+    else:
+        s=s.replace("input.axis('move_x')","(tick>=90 && tick<275?1:0)")
+        wave=('for(const z of [-3,-1])console.log("WAVE "+world.gridWaterRegions[2].gridWater.impulse({x:3,y:1.8,z:z},{x:-52000,y:0,z:0},1.4));'
+              if NETWORK else 'for(const z of [-3,-1,1,3])console.log("WAVE "+world.gridWaterRegions[1].gridWater.impulse({x:1,y:1.8,z:z},{x:-52000,y:0,z:0},1.4));')
+    probe='''fixedUpdate(dt){
   const tick=this.state.tick=(this.state.tick??0)+1;
-  if(tick===300)for(const z of [-3,-1,1,3])console.log("WAVE "+world.gridWaterRegions[1].gridWater.impulse({x:1,y:1.8,z:z},{x:-52000,y:0,z:0},1.4));
+  if(tick===300)WAVE_COMMAND
   if(tick===1 || tick%5===0){
-   const pair=world.gridWaterRegions;
-   const a=pair[0].gridWater.state,b=pair[1].gridWater.state;
-   console.log('PAIR '+JSON.stringify([tick,pair.length,a.quantity,b.quantity,a.initialQuantity,b.initialQuantity,
-    a.addedQuantity,a.removedQuantity,b.addedQuantity,b.removedQuantity,a.paused,b.paused,
-    this.entity.transform.position.x,this.immersion]));
+   const values=[tick,this.entity.transform.position.AXIS,this.immersion];
+   for(const owner of world.gridWaterRegions){
+    const w=owner.gridWater.state;
+    values.push(w.quantity,w.initialQuantity,w.addedQuantity,w.removedQuantity,w.paused);
+   }
+   console.log('PAIR '+JSON.stringify(values));
   }
-  ''').replace("input.axis('move_x')","(tick>=90 && tick<275?1:0)")
-    player.write_text(s)
+  '''.replace('WAVE_COMMAND',wave).replace('AXIS','z' if BRANCH else 'x')
+    player.write_text(s.replace('fixedUpdate(dt){',probe))
     return game/'water_v2_workshop.judasproj'
 
 
 def verify(log,cold=False):
     rows={v[0]:v for v in map(json.loads,re.findall(r'PAIR (\[[^\n]+?\])',log))}
     assert rows and 'Grid water paused' not in log
-    for t,n,a,b,x,y,*rest in rows.values():
-        assert n==2 and x>y and abs(a+b-x-y)<1e-6 and not any(rest[:6])
-    start=120 if cold else 5
-    seq=[rows[i][2] for i in range(start,361,5)]
-    print('left',seq[0],min(seq),max(seq),'total',sum(rows[360][2:4]),'swim',rows[270][-2:],flush=True)
+    count=4 if BRANCH else 3 if NETWORK else 2
+    for row in rows.values():
+        assert len(row)==3+5*count
+        assert abs(sum(row[3::5])-sum(row[4::5]))<1e-6
+        assert not any(row[5::5]+row[6::5]+row[7::5])
+    pre,post=rows[300][3::5],rows[360][3::5]
+    print(NETWORK or 'pair','initial',rows[300][4::5],'before wave',pre,'after',post,'position',rows[200][1:3],flush=True)
+    assert log.count('WAVE true')==(2 if NETWORK else 4)
+    assert post[-1]<pre[-1]-(.01 if NETWORK else 1)
     if not cold:
-        assert rows[1][2]>min(seq)+1 and rows[1][-2]<0
-        assert log.count("WAVE true")==4 and rows[360][2]>rows[300][2]+1
-    assert rows[270][-2]>0 and all(rows[i][-1]>0 for i in range(100,271,5))
+        initial=rows[1][3::5]
+        assert rows[1][1]<0
+        if BRANCH:
+            assert all(rows[10][3+5*i]>initial[i] for i in (0,2,3))
+        else:
+            assert initial[0]>initial[-1] and pre[0]<initial[0]-1 and pre[-1]>initial[-1]
+    end=200 if NETWORK else 270
+    assert rows[end][1]>(2 if NETWORK=='chain' else 0)
+    assert all(rows[t][2]>0 for t in range(100,end+1,5))
     return rows
 
 

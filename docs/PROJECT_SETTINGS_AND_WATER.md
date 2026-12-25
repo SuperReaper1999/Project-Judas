@@ -245,21 +245,39 @@ matched standalone profiles. Existing scenes with no grid footprint retain
 height-only fill and closed boundaries. Older engines cannot read new
 fluid-volume.shore records.
 
-### Connect two finite tanks (Experimental)
+### Connect finite tanks (Experimental)
 
 Enable Advanced Fluid Dynamics and use two stationary rectangular grid volumes.
 Try two 15 × 10 × 20 grids at 0.4 m spacing with bottom centres (-3,0,0)
 and (3,0,0), uniform downward gravity, unit scale and identical density.
 Set initial fill heights to 2.4 and 2.0 m. In each grid's Inspector enable
-**Connect adjacent tanks**. Save the scene and press Play. The high side
+**Connect tank faces** and tick **+X** on the left and **-X** on the
+right. Save the scene and press Play. The high side
 should drain into the low side and a wave pushed back from the low side can reverse the flow.
 Disable on both to isolate them again. No transfer is inferred from proximity.
 
-Only one pair per scene is supported. Match the entire local +X and -X
-faces, cell size, orientation, density and reference gravity. No rotated
+A network uses the existing scene budget of eight grids and 262144 cells
+in total. Each selected local X or Z face must touch exactly one opposite
+selected face. Match the full face dimensions, cell size, orientation,
+density and reference gravity. Tanks can differ in length along a link.
+An unselected face stays closed, even when another tank touches it.
+
+For a T, use four 10 × 10 × 10 tanks with 0.4 m cells. Start with just
+the first three for a chain. Omit +Z on the centre until you add the spur.
+
+| Bottom centre (m) | Open faces | Initial fill (m) |
+|---|---|---|
+| (-4,0,-2) | +X | 2 |
+| (0,0,-2) | -X, +X, +Z | 2.4 |
+| (4,0,-2) | -X | 2 |
+| (0,0,2) | -Z | 2 |
+
+The original **Connect adjacent tanks** X pair remains available on scenes
+saved with it. To convert, disable that option on both and choose reciprocal
+faces. Series and branches use the same model. There are no Y links. Avoid rotated
 relative frames, missing partner, shoreline outline or coastal reservoir.
-Keep both grids in uniform gravity. A spatial gravity field, paused owner
-or unavailable partner stops exchange. Linked tanks stay active even if
+Keep all grids in uniform gravity. A spatial gravity field, paused owner
+or unavailable partner stops only the affected links. Linked tanks stay active even if
 idle suspension was requested. Leave the seam clear. A solid occupying
 a sampled boundary cell closes that entire vertical strip. Sub-cell barriers
 can be missed, so use resolved geometry. Independent surface meshes may show
@@ -268,7 +286,10 @@ a visual step during transfer.
 Each grid solves its own interior pressure and motion. After both advance,
 a vented spill model uses the difference in local column depths, donor
 velocity and available atmospheric space in each matching layer. A single
-bounded amount leaves one cell and enters its neighbour. The receiver mixes
+bounded amount leaves one cell and enters its neighbour. All proposals
+use the same pre-transfer state. A corner has at most two neighbours and
+reserves at most half of its water or free space for each. Newly received
+water cannot be forwarded during this exchange. The receiver mixes
 in the incoming velocity before its next pressure solve. This dissipative
 model does not solve a common pressure field, guarantee exact momentum
 conservation or simulate a submerged pipe between pressurised tanks.
@@ -277,6 +298,10 @@ Read both owners' `gridWater.state.quantity` in m³. Internal transfers cancel
 across the pair and do not count as added or removed water. Full-world saves
 include the signed balances and existing flow state. Older saves with
 unlinked tanks remain readable. Older players cannot use the new
-`fluid-volume.finite-link` scene field or version 3 water balances.
+`fluid-volume.finite-link` scene field or version 3 water balances. The new optional `fluid-volume.faces` mask
+uses +X = 1, -X = 2, +Z = 4 and -Z = 8. Use a current editor and player.
 Run `python3 tools/workspace_storage.py run -- python3 -B tests/test_water_exchange.py BUILD_DIR NEW_SCRATCH_DIR`
 on a desktop graphics session for the pool crossing and cold restart.
+Set `JUDAS_TANK_NETWORK=chain` or `JUDAS_TANK_NETWORK=branch` with a new
+output directory for the three- or four-tank checks. The chain starts
+with a descending fill gradient and the T has one higher central donor.

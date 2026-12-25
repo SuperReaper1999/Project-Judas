@@ -430,6 +430,7 @@ void WriteObject(Writer& w, const SceneObject& o) {
             w.Line("fluid-volume.density", F(f.density));
             w.Line("fluid-volume.color", V(f.color));
             w.Line("fluid-volume.opacity", F(f.opacity));
+            if(f.finiteFaces)w.Line("fluid-volume.faces",std::to_string(f.finiteFaces));
             if(f.finiteLink)w.Line("fluid-volume.finite-link","true");
             if(!f.fillOutline.empty() || f.seaEdge!=-1){
                 auto seed=std::to_string(f.seaEdge);
@@ -1245,6 +1246,9 @@ bool ParseObject(Reader& reader, const std::vector<Token>& header, const Block& 
              glm::any(glm::greaterThan(f.color, glm::vec3(1)))))
             return reader.Fail("grid water: invalid dimensions, fill, density, colour or opacity; use runtime volume sources instead of particle emitters");
         if(p.Has("fluid-volume.finite-link") && !p.Bool("fluid-volume.finite-link",f.finiteLink))return false;
+        if(p.Has("fluid-volume.faces") && (!p.Int("fluid-volume.faces",f.finiteFaces) ||
+           f.finiteFaces<0 || f.finiteFaces>15 || (f.finiteLink && f.finiteFaces)))
+            return reader.Fail("Choose reciprocal tank faces (0–15) or a legacy pair, never both.");
         if(p.Has("fluid-volume.shore")){
             auto seed=p.Header("fluid-volume.shore",7,129);
             long long edge;

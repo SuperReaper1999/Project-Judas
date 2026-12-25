@@ -42,14 +42,27 @@ void WorldSystem::Persist(SaveArchive &archive) {
     }
     if (archive.reading) {
         archive.Finish();
-        double balance=0;
-        for(const auto& saved:pending){
-            const double net=saved.grid.NetTransfer();
-            archive.Require(regions_.at(saved.owner)->authored.finiteLink || net==0,
-                            "Unlinked water region contains a transfer.");
-            balance+=net;
+        // Separate networks cannot cancel each other's invalid balances.
+        std::map<const Grid*,double> balances;
+        for(const auto& saved:pending)
+            balances[&regions_.at(saved.owner)->grid]=saved.grid.NetTransfer();
+        while(!balances.empty()){
+            std::set<const Grid*> group{balances.begin()->first};
+            for(size_t n=0;n<links_.size();++n)
+                for(const auto& link:links_)if(group.count(link.low) || group.count(link.high)){
+                    group.insert(link.low);
+                    group.insert(link.high);
+                }
+            double sum=0,scale=1;
+            for(auto* grid:group){
+                const double net=balances.at(grid);
+                sum+=net;
+                scale+=std::abs(net);
+                balances.erase(grid);
+            }
+            archive.Require(group.size()==1 ? sum==0 : std::abs(sum)<=1e-9*scale,
+                            "Finite water transfer balances disagree.");
         }
-        archive.Require(balance==0,"Finite water transfer balances disagree.");
         for (auto &saved : pending) {
             auto &region = *regions_.at(saved.owner);
             region.grid = std::move(saved.grid);

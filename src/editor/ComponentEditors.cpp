@@ -1320,8 +1320,23 @@ void DrawFluidVolume(EditorDocument& doc, SceneObject& o, EditorPanelState&) {
         const auto cells=std::int64_t(f.countX)*f.countY*f.countZ;
         ImGui::Text("Domain: %.2f x %.2f x %.2f m | %lld cells",f.countX*f.spacing,f.countY*f.spacing,f.countZ*f.spacing,(long long)cells);
         if(cells>262144)ImGui::TextWrapped("Too many cells. Reduce the domain dimensions or increase cell size before Play.");
-        if(f.fillOutline.empty() || f.finiteLink)Checkbox(doc,"Connect adjacent tanks",f.finiteLink);
-        if(f.finiteLink)ImGui::TextWrapped("Enable on two stationary tanks touching along local X. Match cell size, height, depth, orientation and density. Open water only, no sea edge.");
+        if(f.finiteLink){
+            Checkbox(doc,"Connect adjacent tanks",f.finiteLink);
+            ImGui::TextWrapped("Legacy X pair. Disable on both tanks before choosing individual faces.");
+        }else if(f.fillOutline.empty() && ImGui::TreeNode("Connect tank faces")){
+            ImGui::TextWrapped("Select the opposite face on each neighbour too. Match cell size, orientation, density and the entire touching face.");
+            const char* labels[]={"+X","-X","+Z","-Z"};
+            for(int i=0;i<4;++i){
+                if(i%2)ImGui::SameLine();
+                bool active=(f.finiteFaces & (1<<i))!=0;
+                if(ImGui::Checkbox(labels[i],&active)){
+                    doc.BeginEdit();
+                    f.finiteFaces^=1<<i;
+                    doc.CommitEdit();
+                }
+            }
+            ImGui::TreePop();
+        }
         DragScalar(doc,"Initial fill height (m)",f.fillHeight,.05f,0,f.countY*f.spacing);
         DragScalar(doc,"Density (kg/m3)",f.density,1,1,10000);
         ImGui::ColorEdit3(InspectorFieldLabel("Water colour"),&f.color.x);TrackEdit(doc);

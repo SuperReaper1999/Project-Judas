@@ -104,7 +104,10 @@ class Grid {
     void AddImpulse(glm::vec3 world, glm::vec3 impulse, float radius = 0);
     // Returns accepted signed m3. Sources admit only open/atmospheric capacity;
     // a sealed or full receiver applies backpressure instead of losing volume.
-    bool MatchesPositiveX(const Grid& right) const;
+    struct Link { Grid *low,*high; int axis; };
+    bool MatchesFace(const Grid& high,int axis) const;
+    bool MatchesPositiveX(const Grid& right) const {return MatchesFace(right,0);}
+    static void ExchangeNetwork(std::vector<Link> links,float dt);
     double ExchangePositiveX(Grid& right,float dt);
     double NetTransfer() const { return netTransfer_; }
     void ExchangeSea(int edge, float level, float dt);

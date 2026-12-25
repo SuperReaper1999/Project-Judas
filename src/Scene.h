@@ -237,6 +237,8 @@ struct SceneFluidVolumeComponent {
     // Optional brush seed in metres from the grid origin (local XZ).
     std::vector<glm::vec2> fillOutline;
     bool finiteLink=false; // exactly two adjacent X faces, no reservoir
+    int finiteFaces=0; // reciprocal +X, -X, +Z, -Z
+    bool ConnectedTank() const { return finiteLink || finiteFaces!=0; }
     int seaEdge=-1; // closed, or reservoir at -Z, +Z, -X, +X
     glm::vec3 HalfExtents() const {return .5f*spacing*glm::vec3(countX,countY,countZ);}
     glm::vec3 LocalCenter() const {return {0,HalfExtents().y,0};}

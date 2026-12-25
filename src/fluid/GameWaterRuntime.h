@@ -46,6 +46,7 @@ class WorldSystem {
     struct Region;
     RuntimeWorld &world_;
     std::map<std::uint64_t, std::unique_ptr<Region>> regions_;
+    std::vector<Grid::Link> links_;
     std::string error_;
 };
 } // namespace JudasWater

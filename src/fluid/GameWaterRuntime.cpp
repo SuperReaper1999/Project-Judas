@@ -129,36 +129,64 @@ bool WorldSystem::Build(const Scene &scene, std::string &error) {
         });
         staged.emplace(object.id, std::move(region));
     }
-    std::vector<const Grid*> linked;
-    for(const auto& [_,region]:staged)if(region->authored.finiteLink){
-        if(region->authored.seaEdge!=-1 || !region->authored.fillOutline.empty()){
-            error="Finite tank links require rectangular domains without a shoreline or sea edge.";
+    std::vector<Grid*> legacy;
+    std::vector<Grid::Link> links;
+    for(const auto& [_,region]:staged){
+        const auto& tank=region->authored;
+        if(!tank.ConnectedTank())continue;
+        if(tank.seaEdge!=-1 || !tank.fillOutline.empty() || tank.finiteFaces<0 ||
+           tank.finiteFaces>15 || (tank.finiteLink && tank.finiteFaces)){
+            error="Choose a rectangular tank with either individual faces or a legacy pair.";
             return false;
         }
-        linked.push_back(&region->grid);
+        if(tank.finiteLink)legacy.push_back(&region->grid);
+        for(int bit=0;bit<4;++bit){
+            if(!(tank.finiteFaces & (1<<bit)))continue;
+            const int axis=bit<2?0:2;
+            Grid* peer=nullptr;
+            for(const auto& [id,other]:staged){
+                if(region==other || !(other->authored.finiteFaces & (1<<(bit^1))))continue;
+                if(!(bit%2?other->grid.MatchesFace(region->grid,axis):
+                           region->grid.MatchesFace(other->grid,axis)))continue;
+                if(peer){error="More than one neighbour on a water face.";return false;}
+                peer=&other->grid;
+            }
+            if(!peer){
+                const char* side[]={"+X","-X","+Z","-Z"};
+                error="Tank "+std::to_string(region->owner)+" "+side[bit]+
+                    " needs a matching opposite face. Check alignment, spacing, density and gravity.";
+                return false;
+            }
+            if(bit%2==0)links.push_back({&region->grid,peer,axis});
+        }
     }
-    if(!linked.empty() && (linked.size()!=2 ||
-       (!linked[0]->MatchesPositiveX(*linked[1]) && !linked[1]->MatchesPositiveX(*linked[0])))){
-        error="Connect exactly two tanks at matching local X faces with the same cell size, density and downward gravity.";
-        return false;
+    if(!legacy.empty()){
+        if(legacy.size()!=2 || (!legacy[0]->MatchesPositiveX(*legacy[1]) &&
+                               !legacy[1]->MatchesPositiveX(*legacy[0]))){
+            error="Connect exactly two legacy tanks at matching local X faces.";
+            return false;
+        }
+        if(!legacy[0]->MatchesPositiveX(*legacy[1]))std::swap(legacy[0],legacy[1]);
+        links.push_back({legacy[0],legacy[1],0});
     }
     if (auto *resources = world_.Resources())
         if (auto *renderer = resources->GetRenderer())
             for (auto &[_, region] : regions_)
                 for(auto mesh:region->meshes)if(mesh.IsValid())renderer->DestroyMesh(mesh);
     regions_ = std::move(staged);
+    links_=std::move(links);
     error_.clear();
     error.clear();
     return true;
 }
 bool WorldSystem::Step(float seconds, std::string &error) {
-    Grid *first=nullptr,*second=nullptr;
+    std::vector<Grid*> ready;
     for (auto &[id, owner] : regions_) {
         auto &region = *owner;
         if (region.paused || !world_.IsPublished(id) || !world_.RuntimeDefinition(id))
             continue;
         region.suspended = false;
-        if (region.suspendRequested && !region.wakeForMutation && !region.authored.finiteLink) {
+        if (region.suspendRequested && !region.wakeForMutation && !region.authored.ConnectedTank()) {
             const auto [lo, hi] = region.WorldBounds(region.grid);
             const auto &physics = world_.Physics();
             physics.QueryBodiesInAabbInto(lo, hi, region.activityBodies);
@@ -211,15 +239,13 @@ bool WorldSystem::Step(float seconds, std::string &error) {
             ApplyBodyLoad(region.grid, world_.Physics(), body, seconds);
         region.couplingMs = elapsed(coupling);
         region.runtimeMs = elapsed(begin);
-        if(region.authored.finiteLink){
-            if(!first)first=&region.grid;
-            else second=&region.grid;
-        }
+        if(region.authored.ConnectedTank())ready.push_back(&region.grid);
     }
-    // Both interiors must publish before either side can give up water.
-    if(first && second){
-        if(!first->MatchesPositiveX(*second))std::swap(first,second);
-        first->ExchangePositiveX(*second,seconds);
+    if(!links_.empty()){
+        auto active=[&](Grid* grid){return std::find(ready.begin(),ready.end(),grid)!=ready.end();};
+        std::vector<Grid::Link> batch;
+        for(auto link:links_)if(active(link.low) && active(link.high))batch.push_back(link);
+        Grid::ExchangeNetwork(std::move(batch),seconds);
     }
     error.clear();
     return true;

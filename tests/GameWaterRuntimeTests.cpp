@@ -159,6 +159,32 @@ int main(int argc, char **argv) {
         RuntimeWorld independent;
         independent.ConfigureProject(enabled);
         Check(independent.Build(tanks,nullptr,error),"unlinked domains remain independent");
+        tanks.Find(right)->transform.position.x=2;
+        other.finiteFaces=2;
+        tanks.Find(left)->fluidVolume->finiteFaces=1|4;
+        reject(); // no +Z peer
+        auto branch=tank(-2,1);
+        tanks.Find(branch)->transform.position.z=4;
+        auto& spur=*tanks.Find(branch)->fluidVolume;
+        spur.finiteLink=false;
+        spur.finiteFaces=4;
+        reject(); // facing the wrong way
+        spur.finiteFaces=8;
+        Check(SaveSceneToString(tanks,data) && LoadSceneFromString(data,roundtrip,error) &&
+              ScenesEqual(tanks,roundtrip),"reciprocal X/Z faces survive scene roundtrip");
+        RuntimeWorld network;
+        network.ConfigureProject(enabled);
+        if(!network.Build(roundtrip,nullptr,error)){
+            Check(false,"build network: "+error);return 1;
+        }
+        auto& service=*network.GridWater();
+        service.SetPaused(branch,true);
+        network.UpdateGridWater(1.f/60);
+        Check(service.Find(branch)->NetTransfer()==0 && service.Find(right)->NetTransfer()>0,
+              "paused neighbour isolates only its connection");
+        service.SetPaused(branch,false);
+        network.UpdateGridWater(1.f/60);
+        Check(service.Find(branch)->NetTransfer()>0,"resumed Z neighbour receives water");
     }
     {
         auto inactive = Pool();

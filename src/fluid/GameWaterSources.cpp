@@ -1,6 +1,7 @@
 #include "GameWater.h"
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <stdexcept>
 
 namespace JudasWater {
@@ -10,82 +11,109 @@ double Grid::Quantity() const {
         quantity += cell.water + cell.displaced;
     return quantity;
 }
-bool Grid::MatchesPositiveX(const Grid& right) const {
+bool Grid::MatchesFace(const Grid& right,int axis) const {
+    if(axis!=0 && axis!=2)return false;
     const auto& a=settings_;
     const auto& b=right.settings_;
+    glm::vec3 offset(0);
+    offset[axis]=a.cellSize*a.cells[axis];
     return !cells_.empty() && !right.cells_.empty() && a.cells.y==b.cells.y &&
-        a.cells.z==b.cells.z && a.cellSize==b.cellSize && a.density==b.density &&
+        a.cells[2-axis]==b.cells[2-axis] && a.cellSize==b.cellSize && a.density==b.density &&
         a.gravity==b.gravity && glm::length(a.gravity)>0 &&
         glm::length(glm::mat3_cast(a.rotation)[0]-glm::mat3_cast(b.rotation)[0])<1e-5f &&
         glm::length(glm::mat3_cast(a.rotation)[1]-glm::mat3_cast(b.rotation)[1])<1e-5f &&
-        glm::distance(ToWorld({a.cellSize*a.cells.x,0,0}),b.origin)<=1e-4f*a.cellSize;
+        glm::distance(ToWorld(offset),b.origin)<=1e-4f*a.cellSize;
 }
 
-// A vented, dissipative spill connection. Each pair of boundary voxels
-// participates once. Interior pressure projection stays local to each tank.
 double Grid::ExchangePositiveX(Grid& right,float dt){
-    if(!(dt>0 && dt<=.1f) || !MatchesPositiveX(right) ||
-       !gravity_.empty() || !right.gravity_.empty())return 0;
-    const auto n=settings_.cells;
-    const double h=settings_.cellSize, volume=h*h*h;
-    const double g=glm::length(settings_.gravity);
-    double net=0;
-    bool changed=false;
-    for(int z=0;z<n.z;++z){
-        // No sub-cell apertures or pressurised conduits. Fail closed on
-        // obstructed columns, including solids above the current waterline.
-        bool blocked=false;
-        double head=0;
-        for(int y=0;y<n.y;++y){
-            auto& a=cells_[Index(n.x-1,y,z)];
-            auto& b=right.cells_[right.Index(0,y,z)];
-            blocked|=a.capacity<volume*.999999 || b.capacity<volume*.999999 ||
-                     a.displaced>volume*1e-9 || b.displaced>volume*1e-9;
-            head+=(a.water-b.water)/(h*h);
-        }
-        if(blocked || std::abs(head)<h*1e-7)continue;
-        const bool forward=head>0;
-        auto& donor=forward?*this:right;
-        auto& receiver=forward?right:*this;
-        const double sign=forward?1.:-1.;
-        const double speed=std::sqrt(2*g*std::abs(head));
-        for(int y=0;y<n.y;++y){
-            const int i=donor.Index(forward?n.x-1:0,y,z);
-            const int j=receiver.Index(forward?0:n.x-1,y,z);
-            auto& a=donor.cells_[i];
-            auto& b=receiver.cells_[j];
-            if(a.water<=b.water || b.air<0 || !receiver.air_[b.air].atmosphere)continue;
-            auto incoming=donor.velocity_[i];
-            const double jet=std::clamp(speed+sign*incoming.x,0.,.45*h/dt);
-            const double q=std::min({.5*(a.water-b.water),b.capacity-b.water,
-                                     jet*dt/h*(a.water-b.water)});
-            if(q<=0)continue;
-            a.water-=q;
-            b.water+=q;
-            net+=sign*q;
-            changed=true;
-            // Entrain velocity on open faces only. Mixed face velocities
-            // are saved by the existing staggered solver and projected next tick.
-            incoming.x=float(sign*jet);
-            for(int k:receiver.incident_[j]){
-                auto& face=receiver.faces_[k];
-                if(face.open<=0)continue;
-                auto& neighbour=receiver.cells_[face.a==j?face.b:face.a];
-                face.velocity=glm::mix(face.velocity,incoming[face.axis],float(q/(b.water+neighbour.water)));
+    const double before=netTransfer_;
+    ExchangeNetwork({{this,&right,0}},dt);
+    return before-netTransfer_;
+}
+
+void Grid::ExchangeNetwork(std::vector<Link> links,float dt){
+    if(!(dt>0 && dt<=.1f) || links.empty() || links.size()>16)return;
+    for(size_t i=0;i<links.size();++i){
+        const auto [a,b,axis]=links[i];
+        if(!a || !b || a==b || !a->MatchesFace(*b,axis))return;
+        for(size_t j=0;j<i;++j)
+            if(links[j].axis==axis && (links[j].low==a || links[j].high==b))return;
+    }
+    // Spatial order fixes floating-point accumulation and face entrainment
+    // order independently of scene IDs and authored connection order.
+    std::sort(links.begin(),links.end(),[](const Link& a,const Link& b){
+        const auto& p=a.low->settings_.origin;
+        const auto& q=b.low->settings_.origin;
+        return std::tie(a.axis,p.x,p.y,p.z)<std::tie(b.axis,q.x,q.y,q.z);
+    });
+    struct Spill {Grid *from,*to; int i,j; double amount; glm::vec3 velocity;};
+    std::vector<Spill> pending;
+    for(auto [low,high,axis]:links){
+        if(!low->gravity_.empty() || !high->gravity_.empty())continue;
+        const auto& s=low->settings_;
+        const double h=s.cellSize, volume=h*h*h;
+        for(int k=0;k<s.cells[2-axis];++k){
+            auto boundary=[&](Grid* grid,int y){
+                int end=grid==low?s.cells[axis]-1:0;
+                return axis==0?grid->Index(end,y,k):grid->Index(k,y,end);
+            };
+            // A resolved solid closes this entire vertical strip.
+            bool blocked=false;
+            double head=0;
+            for(int y=0;y<s.cells.y;++y){
+                const auto& a=low->cells_[boundary(low,y)];
+                const auto& b=high->cells_[boundary(high,y)];
+                blocked|=a.capacity<volume*.999999 || b.capacity<volume*.999999 ||
+                         a.displaced>volume*1e-9 || b.displaced>volume*1e-9;
+                head+=(a.water-b.water)/(h*h);
+            }
+            if(blocked || std::abs(head)<h*1e-7)continue;
+            auto* donor=head>0?low:high;
+            auto* receiver=head>0?high:low;
+            const double sign=head>0?1.:-1.;
+            const double speed=std::sqrt(2*glm::length(s.gravity)*std::abs(head));
+            for(int y=0;y<s.cells.y;++y){
+                const int i=boundary(donor,y),j=boundary(receiver,y);
+                const auto& a=donor->cells_[i];
+                const auto& b=receiver->cells_[j];
+                if(a.water<=b.water || b.air<0 || !receiver->air_[b.air].atmosphere)continue;
+                auto incoming=donor->velocity_[i];
+                const double jet=std::clamp(speed+sign*incoming[axis],0.,.45*h/dt);
+                // At most two incident horizontal faces per voxel (dimensions
+                // >=2, one peer per face). Reserve at most half the original
+                // donor inventory and receiver space per face. No relaying.
+                const double q=std::min({.5*(a.water-b.water),.5*(b.capacity-b.water),
+                                         jet*dt/h*(a.water-b.water)});
+                if(q<=0)continue;
+                incoming[axis]=float(sign*jet);
+                pending.push_back({donor,receiver,i,j,q,incoming});
             }
         }
     }
-    if(changed){
-        netTransfer_-=net;
-        right.netTransfer_+=net;
-        for(Grid* grid:{this,&right}){
-            grid->UpdateHeights();
-            grid->ClassifyAir();
-            grid->UpdateVelocity();
-            grid->stats_.water=grid->Quantity();
+    if(pending.empty())return;
+    std::vector<Grid*> changed;
+    for(const auto& p:pending){
+        auto& receiver=*p.to;
+        auto& b=receiver.cells_[p.j];
+        p.from->cells_[p.i].water-=p.amount;
+        b.water+=p.amount;
+        p.from->netTransfer_-=p.amount;
+        receiver.netTransfer_+=p.amount;
+        for(int k:receiver.incident_[p.j]){
+            auto& face=receiver.faces_[k];
+            if(face.open<=0)continue;
+            auto& other=receiver.cells_[face.a==p.j?face.b:face.a];
+            face.velocity=glm::mix(face.velocity,p.velocity[face.axis],float(p.amount/(b.water+other.water)));
         }
+        for(auto* grid:{p.from,p.to})
+            if(std::find(changed.begin(),changed.end(),grid)==changed.end())changed.push_back(grid);
     }
-    return net;
+    for(auto* grid:changed){
+        grid->UpdateHeights();
+        grid->ClassifyAir();
+        grid->UpdateVelocity();
+        grid->stats_.water=grid->Quantity();
+    }
 }
 
 // A finite coastal reservoir. Only the selected outside column exchanges

@@ -68,6 +68,41 @@ int main() {
         Check(reversed,"return wave drives reverse flow in the same pair");
         Check(left.Quantity()<59 && right.Quantity()>21,"head redistributes water beyond the seam cells");
     }
+    {
+        auto tank=[&](int x,int z,float fill,bool plug=false){
+            Settings chart;
+            chart.cells={4,4,4};chart.cellSize=1;chart.origin={x*4.f,0,z*4.f};
+            Grid g;
+            Check(g.Initialize(chart,error),"network tank initializes");
+            g.BakeStatic([=](glm::vec3 p){return plug && p.z<4.75f;});
+            g.Fill([=](glm::vec3 p){return p.y<fill;});
+            Check(g.Step(1.f/60,error),"network pressure and atmosphere initialize");
+            return g;
+        };
+        auto centre=tank(0,0,3),west=tank(-1,0,0),east=tank(1,0,0),north=tank(0,1,0);
+        auto c=centre,w=west,e=east,n=north;
+        Grid::ExchangeNetwork({{&west,&centre,0},{&centre,&north,2},{&centre,&east,0}},.1f);
+        Grid::ExchangeNetwork({{&c,&e,0},{&w,&c,0},{&c,&n,2}},.1f);
+        Check(State(c)==State(centre) && State(w)==State(west) && State(e)==State(east) && State(n)==State(north),
+              "reordering links cannot change a shared donor or its momentum");
+        Check(std::abs(centre.Cells()[centre.Index(3,0,3)].water-.1)<1e-6 &&
+              std::abs(centre.Quantity()+west.Quantity()+east.Quantity()+north.Quantity()-48)<1e-7 &&
+              std::abs(east.Quantity()-5.4)<1e-6 && east.Quantity()==west.Quantity() &&
+              std::abs(north.Quantity()-5.4)<1e-6,"three receivers share original donor inventory at the flux cap");
+        auto dry=tank(0,0,0),high=tank(1,0,4),up=tank(0,1,4);
+        Grid::ExchangeNetwork({{&dry,&up,2},{&dry,&high,0}},.1f);
+        Check(std::abs(dry.Cells()[dry.Index(3,0,3)].water-.9)<1e-6 &&
+              std::abs(dry.Quantity()+up.Quantity()+high.Quantity()-128)<1e-7,
+              "two reverse inflows cannot overfill their shared corner");
+        auto blocked=tank(0,1,0,true),donor=tank(0,0,4),full=tank(1,0,4),open=tank(-1,0,0);
+        Grid::ExchangeNetwork({{&donor,&blocked,2},{&donor,&full,0},{&open,&donor,0}},.1f);
+        Check(blocked.Quantity()==0 && full.Quantity()==64 && open.Quantity()>0 &&
+              std::abs(open.Quantity()+donor.Quantity()-64)<1e-7,
+              "blocked Z and full X receivers do not consume the open branch budget");
+        auto middle=tank(0,0,0),end=tank(1,0,0),source=tank(-1,0,3);
+        Grid::ExchangeNetwork({{&source,&middle,0},{&middle,&end,0}},.1f);
+        Check(middle.Quantity()>0 && end.Quantity()==0,"water cannot skip through a chain");
+    }
     for(int edge=0;edge<4;++edge){
         Grid sea;
         Settings chart;
