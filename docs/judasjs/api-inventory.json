@@ -941,6 +941,11 @@
       "maximum": 1
     },
     {
+      "symbol": "Entity.createBasicWater",
+      "minimum": 1,
+      "maximum": 1
+    },
+    {
       "symbol": "Entity.destroy",
       "minimum": 0,
       "maximum": 0
@@ -989,6 +994,11 @@
       "symbol": "Entity.preparePlanetCollision",
       "minimum": 1,
       "maximum": 1
+    },
+    {
+      "symbol": "Entity.removeBasicWater",
+      "minimum": 0,
+      "maximum": 0
     },
     {
       "symbol": "Entity.removeTag",
@@ -3236,6 +3246,17 @@
       "reference": "docs/judasjs/effects-camera.md"
     },
     {
+      "symbol": "Entity.createBasicWater",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "basicWaterCreate"
+      ],
+      "type": "docs/judas.d.ts:Entity.createBasicWater",
+      "reference": "docs/judasjs/effects-camera.md"
+    },
+    {
       "symbol": "Entity.deformable",
       "kinds": [
         "get"
@@ -3580,6 +3601,17 @@
       ],
       "type": "docs/judas.d.ts:Entity.ragdoll",
       "reference": "docs/judasjs/animation-ragdolls.md"
+    },
+    {
+      "symbol": "Entity.removeBasicWater",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "basicWaterRemove"
+      ],
+      "type": "docs/judas.d.ts:Entity.removeBasicWater",
+      "reference": "docs/judasjs/effects-camera.md"
     },
     {
       "symbol": "Entity.removeTag",
@@ -8255,6 +8287,8 @@
     "audioVelocity",
     "axis",
     "basicWater",
+    "basicWaterCreate",
+    "basicWaterRemove",
     "basicWaterSet",
     "body2DInfo",
     "burst",

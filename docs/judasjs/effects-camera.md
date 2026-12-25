@@ -288,3 +288,34 @@ Wave amplitude and wavelength are in metres and affect the visual surface.
 Region extent, enable and current changes also affect the swimming query.
 Project Basic Water and swimming toggles still apply. These calls do not
 unlock or run Advanced Fluid Dynamics.
+
+### Creating a finite lake at runtime
+
+In single-player gameplay use an existing root or spawn an ordinary empty
+prefab. Place its origin at the centre of the waterline. Keep unit scale, no
+parent and no Advanced fluid volume. Enable Basic Water in the project and
+enable swimming for occupancy queries.
+
+```js
+const lake = this.entity;
+if (lake.createBasicWater({halfExtents: {x: 7, y: 3.2, z: 6}})) {
+  lake.setBasicWater({halfExtents: {x: 5, y: 3.2, z: 4}});
+}
+```
+
+`entity.createBasicWater(settings)` requires halfExtents. X and Z are half
+widths, Y is full depth below the local surface. Defaults include 0.1 m wave
+amplitude, so choose smaller waves for shallower water. The first size above
+covers 14 × 12 m. `entity.removeBasicWater()` removes only the component,
+including from an authored body for this run. No owner is destroyed. An
+existing component rejects creation. Missing components reject update and
+removal. These cases return false, as do unsupported owners on creation.
+Malformed dimensions on a new lake or edit throw before any change.
+Creation and removal are unavailable during network sessions. Presentation
+callbacks cannot mutate water.
+
+Full-world saves preserve the component on persistent owners. Keep its ID
+in script state and look it up again on restore. Do not repeat fresh creation.
+This rectangular region uses the existing visual surface and swimming sample.
+Your game still controls swimming forces. No banks, terrain cuts, flow
+simulation, project files or editor assets are generated.

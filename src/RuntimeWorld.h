@@ -254,6 +254,8 @@ public:
     bool Build(const Scene& scene, ResourceManager* resources, std::string& outError, const ProjectClassification* categories=nullptr,const ProjectNavigation* navigation=nullptr,bool runtimeSnapshot=false);
     void ConfigureProject(const struct ProjectSettings&);
     bool AdvancedFluidsEnabled() const { return m_advancedFluids; }
+    bool CreateBasicWater(EntityId,const BasicWaterSettings&);
+    bool RemoveBasicWater(EntityId);
     bool SetBasicWater(EntityId,const BasicWaterSettings&);
     bool BasicWaterEnabled() const { return m_basicWaterEnabled; }
     bool WaterSwimmingEnabled() const { return m_waterSwimming; }

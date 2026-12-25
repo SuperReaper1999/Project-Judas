@@ -257,10 +257,18 @@ JSValue HandleEnvironment(BindingContext &context, const std::string &op, int ar
 
 
 
-    if (op == "basicWater" || op == "basicWaterSet") {
-        if (!definition->basicWater)
+    if (op == "basicWaterRemove") {
+        if (s->inPresentation || world.NetworkClient())
+            return JS_ThrowTypeError(c, "basic water removal requires authoritative gameplay");
+        return JS_NewBool(c, world.RemoveBasicWater(id));
+    }
+    const bool create = op == "basicWaterCreate";
+    if (op == "basicWater" || op == "basicWaterSet" || create) {
+        if (!create && !definition->basicWater)
             return op == "basicWater" ? JS_NULL : JS_FALSE;
-        auto settings = *definition->basicWater;
+        if (create && definition->basicWater)
+            return JS_FALSE;
+        auto settings = definition->basicWater.value_or(BasicWaterSettings{});
         const std::pair<const char *, glm::vec3 *> vectors[] = {
             {"halfExtents", &settings.halfExtents},
             {"color", &settings.color},
@@ -296,7 +304,8 @@ JSValue HandleEnvironment(BindingContext &context, const std::string &op, int ar
             return JS_ThrowTypeError(c, "basic water enabled must be boolean");
         for (auto [key, value] : vectors) {
             auto property = JS_GetPropertyStr(c, options, key);
-            const bool validVector = JS_IsUndefined(property) || ReadVec(c, property, *value);
+            const bool required = create && value == &settings.halfExtents;
+            const bool validVector = JS_IsUndefined(property) ? !required : ReadVec(c, property, *value);
             JS_FreeValue(c, property);
             if (!validVector)
                 return JS_ThrowTypeError(c, "finite basic water vector required");
@@ -311,7 +320,8 @@ JSValue HandleEnvironment(BindingContext &context, const std::string &op, int ar
         std::string error;
         if (!ValidateBasicWater(settings, error))
             return JS_ThrowTypeError(c, "%s", error.c_str());
-        return JS_NewBool(c, world.SetBasicWater(id, settings));
+        return JS_NewBool(c, create ? world.CreateBasicWater(id, settings)
+                                    : world.SetBasicWater(id, settings));
     }
     return JS_ThrowTypeError(c, "unhandled Environment operation");
 }
@@ -320,7 +330,8 @@ void RegisterEnvironmentBindings(BindingRegistry &registry) {
     registry.Add(
         "Environment",
         {"weatherQuality",       "weatherSample",     "weatherExists",   "weatherState",
-         "weatherEnabled",       "weatherTransition", "weatherStrike", "fluidSample",          "basicWater",        "basicWaterSet"},
+         "weatherEnabled",       "weatherTransition", "weatherStrike", "fluidSample",          "basicWater",        "basicWaterSet",
+         "basicWaterCreate", "basicWaterRemove"},
         HandleEnvironment);
 }
 } // namespace ScriptBindings

@@ -100,6 +100,7 @@ Native dispatcher operations are implementation details, not additional JS APIs.
 | `Entity.collider` | `colliderInfo` | [declaration](../judas.d.ts) | [reference](entities.md) |
 | `Entity.constructor` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](entities.md) |
 | `Entity.controlParticles` | `particleControl` | [declaration](../judas.d.ts) | [reference](effects-camera.md) |
+| `Entity.createBasicWater` | `basicWaterCreate` | [declaration](../judas.d.ts) | [reference](effects-camera.md) |
 | `Entity.deformable` | `deformableExists` | [declaration](../judas.d.ts) | [reference](deformables.md) |
 | `Entity.destroy` | `destroy` | [declaration](../judas.d.ts) | [reference](entities.md) |
 | `Entity.fracture` | `fractureExists` | [declaration](../judas.d.ts) | [reference](fracture.md) |
@@ -132,6 +133,7 @@ Native dispatcher operations are implementation details, not additional JS APIs.
 | `Entity.preparePlanetCollision` | `planetCollision` | [declaration](../judas.d.ts) | [reference](planetary-terrain.md) |
 | `Entity.presentedTransform` | `presentedTransform` | [declaration](../judas.d.ts) | [reference](entities.md) |
 | `Entity.ragdoll` | `ragdollExists` | [declaration](../judas.d.ts) | [reference](animation-ragdolls.md) |
+| `Entity.removeBasicWater` | `basicWaterRemove` | [declaration](../judas.d.ts) | [reference](effects-camera.md) |
 | `Entity.removeTag` | `removeTag` | [declaration](../judas.d.ts) | [reference](entities.md) |
 | `Entity.renderVisible` | `renderVisible` | [declaration](../judas.d.ts) | [reference](entities.md) |
 | `Entity.rendererVisible` | `rendererVisible` | [declaration](../judas.d.ts) | [reference](entities.md) |

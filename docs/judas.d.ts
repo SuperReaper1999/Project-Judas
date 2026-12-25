@@ -392,6 +392,8 @@ declare module "judas" {
   export class Entity {
     readonly gridWater:GridWater|null;
     readonly basicWater:BasicWaterSettings|null;
+    createBasicWater(settings:Partial<BasicWaterSettings> & {halfExtents:Vec3}):boolean;
+    removeBasicWater():boolean;
     setBasicWater(settings:Partial<BasicWaterSettings>):boolean;
     readonly body2D:Body2DInfo|null;
     readonly light: LightSettings|null;

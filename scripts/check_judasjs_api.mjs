@@ -113,6 +113,7 @@ const referenceOverrides = {
  'Entity.navigation': 'navigation.md', 'Entity.navigationLink': 'navigation.md',
  'Entity.navigationObstacle': 'navigation.md', 'Entity.setNavigationEnabled': 'navigation.md',
  'Entity.powertrain': 'powertrains.md', 'Entity.terrain': 'terrain.md', 'Entity.basicWater': 'effects-camera.md', 'Entity.setBasicWater': 'effects-camera.md',
+ 'Entity.createBasicWater': 'effects-camera.md', 'Entity.removeBasicWater': 'effects-camera.md',
  'Entity.weather': 'weather.md', 'Entity.wheel': 'wheels.md',
  'Entity.spriteAnimation':'sprite-animation.md', 'Entity.setSpriteAnimation':'sprite-animation.md', 'Entity.body2D':'physics-2d.md', 'physics.cast2D':'physics-2d.md', 'Entity.sprite':'sprites-2d.md', 'Entity.setSprite':'sprites-2d.md', 'world.unproject':'sprites-2d.md',
  'Entity.camera': 'effects-camera.md', 'Entity.setCameraTargetSize': 'effects-camera.md', 'Entity.setCameraPresentation': 'effects-camera.md', 'Entity.setCameraProjection': 'effects-camera.md',

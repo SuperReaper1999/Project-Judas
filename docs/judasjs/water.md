@@ -4,7 +4,9 @@
 
 Basic Water is inexpensive prescribed water, enabled by default. It renders and
 supports swimming without a fluid solver. `entity.basicWater` and
-`entity.setBasicWater(patch)` configure that existing system.
+`entity.setBasicWater(patch)` configure that existing system. See
+[creating and removing a finite lake](effects-camera.md#creating-a-finite-lake-at-runtime)
+for gameplay ownership and full-world saves.
 
 Grid Water V2's [continuous presentation](../WATER_V2_PRESENTATION.md) follows
 its physical levels at a finer render resolution. It includes depth/refraction

@@ -42,6 +42,12 @@ extendEntity({
     get basicWater() {
         return call("basicWater", this.id);
     },
+    createBasicWater(settings) {
+        return call("basicWaterCreate", this.id, settings);
+    },
+    removeBasicWater() {
+        return call("basicWaterRemove", this.id);
+    },
     setBasicWater(settings) {
         return call("basicWaterSet", this.id, settings);
     }

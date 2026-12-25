@@ -1,5 +1,6 @@
 #include "RuntimeWorld.h"
 #include "Project.h"
+#include "NetworkSession.h"
 #include "fluid/GameWaterRuntime.h"
 #include <stdexcept>
 
@@ -10,6 +11,31 @@ void RuntimeWorld::ConfigureProject(const ProjectSettings& project) {
     m_waterSwimming=project.waterSwimming;
     audioGroups=project.audio;
 }
+// ScriptObjects supplies the save snapshot. The entity record also needs the
+// same definition for component lifetime and gameplay queries.
+bool RuntimeWorld::CreateBasicWater(EntityId id,const BasicWaterSettings& settings){
+    const auto* d=RuntimeDefinition(id);
+    std::string error;
+    if(!m_basicWaterEnabled || (m_network && m_network->Active()) || !d || !IsPublished(id) ||
+       d->basicWater || d->fluidVolume || d->parent || d->transform.scale!=glm::vec3(1) ||
+       !settings.footprint.empty() || !ValidateBasicWater(settings,error))return false;
+    auto& definition=m_scriptDefinitions.at(id);
+    auto* record=FindEntity(id);
+    if(!m_basicWaterOwners.insert(id).second)return false;
+    definition.basicWater=settings;
+    if(record)record->definition.basicWater=settings;
+    return true;
+}
+
+bool RuntimeWorld::RemoveBasicWater(EntityId id){
+    const auto* d=RuntimeDefinition(id);
+    if(!d || !d->basicWater || !IsPublished(id) || (m_network && m_network->Active()))return false;
+    m_scriptDefinitions.at(id).basicWater.reset();
+    if(auto* record=FindEntity(id))record->definition.basicWater.reset();
+    m_basicWaterOwners.erase(id);
+    return true;
+}
+
 bool RuntimeWorld::SetBasicWater(EntityId id,const BasicWaterSettings& settings){
     const auto* definition=RuntimeDefinition(id);
     std::string error;
