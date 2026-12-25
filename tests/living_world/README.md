@@ -249,3 +249,34 @@ general inventory or automatic social rules.
 
 Run `node tests/living_world/commitments/check.mjs` and use `--commitments` with qualify.py
 for the Editor Play and relocated game checks, including fresh processes before and after outcomes.
+
+## Village Shifts (P6)
+
+Generate a separate game with `python3 -B tests/living_world/routines/prepare.py build/my-village`.
+Open its Community.judasproj and press Play. Watch for about 25 seconds. At 60 fixed
+ticks per second, each compressed day has a 12-second work shift and 8 seconds off.
+Mara (west) collects lunch, hands it to Eli at the stall, then tends the garden.
+Eli favours the stall while he trusts Mara. A missed delivery can make him
+prefer the tree. The HUD shows the chosen destination during travel. Work time
+only advances on site. Hunger and fatigue rise in transit and fall during service.
+
+- **H** makes Mara hungry. **T** exhausts her. Try T as she leaves the canteen
+  with the meal. The five-second deadline keeps running while she sleeps.
+- **D** closes or reopens the garden. The shift continues and no work accrues
+  while closed. **K** saves, **L** loads and **R** starts over.
+- [routine.js](routines/routine.js) owns bounded integer needs, shift eligibility
+  and on-site updates. Pass stable participant IDs, suitable stations and a local
+  availability predicate. Advance once per fixed tick, rank with UtilityAgent,
+  recheck eligibility and arrival before crediting service. Store the routine,
+  agent snapshot and shared clock together. Changing these authored schedules
+  or IDs needs a save migration.
+
+The game defines the stations, priorities and one opening promise. Utility AI
+chooses the actions. Work time accumulates across shifts. Needs persist across
+interruptions, even at dawn. The delivery receipt changes Eli's own memory once.
+This is a two-person local example using direct cast-checked walks on clear routes.
+It assumes both people exist. It has no stock economy, route planner, offscreen
+simulation or daily reissue of the promise. Earlier workshops keep separate saves.
+
+Run `node tests/living_world/routines/check.mjs` and append `--routines` to the
+desktop qualification command above with a fresh output directory.
