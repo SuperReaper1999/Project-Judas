@@ -423,3 +423,39 @@ no offline progression, shared multiplayer state or migration of old demos.
 
 Run `node tests/living_world/settlement/check.mjs` and the workshop qualification
 command with `--settlement` for continuous and interrupted runs.
+
+## Valley Survey (P12)
+
+Run `python3 -B tests/living_world/population/prepare.py build/my-valley` in
+a checkout with a fresh destination. Open Community.judasproj and press Play.
+**A** takes the camera east, holds for four seconds and returns. Press it again
+mid-journey to reverse. **C** toggles all-detailed comparison mode. **K** saves,
+**L** loads and **R** restarts. Each HUD line tracks one Vale/Ridge pair.
+
+Three copies of Harvest Pact have independent ledgers keyed by stable district
+ID. Local actor IDs are scoped to that district. Utility agents choose every
+six simulation ticks with staggered starts. In both modes the same needs,
+plans, meal and trade rules run on one local clock. Detailed actions drive the
+actual kinematic bodies and cast for obstruction. The survey explicitly assumes
+clear static routes, immutable stations and no remote interactions. Distant
+bodies are parked with collision and rendering disabled. Logical positions
+advance at 6 m/s. The host restores bodies at those positions outside the view
+before they become visible. The camera travels at most 0.5 m per fixed step.
+Enter detail at 30 m and leave beyond 34 m on the district's slot, designed
+for this 16:9 view. This is a camera tour, not a player motor.
+
+One distant district is serviced per tick, up to three local ticks including
+the current tick. A returning district finishes any outstanding abstract
+steps before the first detailed step. No clock advances during a simulation
+pause or while the application is closed. Saving preserves the per-district
+tick and any pending work. Hidden actors still occupy scene slots. This
+does not unload scene chunks, handle moving obstacles or provide an unlimited
+population system. The work bound depends on the fixed roster. Do not enlarge
+the roster without reconsidering the batch limit and visibility margin.
+
+Run `node tests/living_world/population/check.mjs` and use `--population` with
+the workshop qualification command. Run `python3 -B tests/living_world/population/measure.py
+"OUTPUT/relocated game" FRESH_METRICS_DIR` through the storage wrapper.
+It compares all-detailed against scheduled in the same export with reversed
+order repeats and separate GL profile runs. The all-detailed control shares
+the decision cadence and HUD. Neither run measures Z-Night or skeletal rigs.

@@ -20,12 +20,16 @@ variant.add_argument('--commons',action='store_true')
 variant.add_argument('--harvest',action='store_true')
 variant.add_argument('--barter',action='store_true')
 variant.add_argument('--settlement',action='store_true')
+variant.add_argument('--population',action='store_true')
 args = parser.parse_args()
 build, out = args.build.resolve(),args.out.resolve()
 out.mkdir(parents=True)
 here = Path(__file__).resolve().parent
 verify = None
-if args.settlement:
+if args.population:
+    from population.verify import verify
+    here = here/'population'
+elif args.settlement:
     from settlement.verify import verify
     here = here/'settlement'
 elif args.barter:
