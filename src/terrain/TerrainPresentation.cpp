@@ -31,8 +31,11 @@ void AppendShadowValue(std::string &key, const glm::vec4 &value) {
 } // namespace
 void Runtime::ReleaseGraphics() {
     auto *renderer = world.Resources() ? world.Resources()->GetRenderer() : nullptr;
-    if (renderer)
+    if (renderer) {
+        if(roadMesh.IsValid())renderer->DestroyMesh(roadMesh);
         renderPages.Clear(*renderer);
+    }
+    roadMesh={};
 }
 void Runtime::CommitPresentation() {
     auto *renderer = world.Resources() ? world.Resources()->GetRenderer() : nullptr;
@@ -218,6 +221,23 @@ uint64_t Runtime::ShadowPageRevision(const GridDraw &grid) const {
 }
 
 void Runtime::AppendShadowCasters(std::vector<JudasLighting::ShadowCaster> &casters) const {
+    if(!roadRecipe.empty()){
+        const auto* d=Definition();
+        if(!d || !d->render || !world.IsPublished(owner) || !world.RenderVisible(owner))return;
+        auto& caster=casters.emplace_back();
+        const auto& collision=*chunks.begin()->second.geometry.collision;
+        VisualBounds bounds;
+        bounds.Include(glm::vec3(collision.minimum));
+        bounds.Include(glm::vec3(collision.maximum));
+        caster.bounds=TransformBounds(bounds,glm::translate(glm::mat4(1),d->transform.position) *
+                                            glm::mat4_cast(d->transform.rotation));
+        caster.content=roadRecipe;
+        AppendShadowValue(caster.content,owner);
+        AppendShadowValue(caster.content,d->transform.position);
+        const auto& q=d->transform.rotation;
+        AppendShadowValue(caster.content,glm::vec4(q.x,q.y,q.z,q.w));
+        return;
+    }
     const auto *definition = DrawDefinition();
     if (!definition)
         return;
@@ -272,6 +292,27 @@ void Runtime::AppendShadowCasters(std::vector<JudasLighting::ShadowCaster> &cast
 }
 
 void Runtime::Draw(Renderer &renderer) const {
+    if(!roadRecipe.empty()){
+        const auto* d=Definition();
+        if(!d || !d->render || !world.IsPublished(owner) || !world.RenderVisible(owner))return;
+        renderer.SetRenderLayer(world.RenderLayerOf(owner));
+        if(!renderer.AcceptsCurrentLayer())return;
+        const auto& mesh=chunks.begin()->second.geometry.chunk.mesh;
+        if(!roadMesh.IsValid())roadMesh=renderer.CreateMesh(mesh);
+        if(!roadMesh.IsValid())return;
+        // Legacy scenes ignore embedded PBR slots. Draw their strips by colour
+        // using the generator's actual material table, without inherited bindings.
+        const bool legacy=!world.Settings().linearRendering && !renderer.IsShadowPass();
+        for(int slot=0;slot<(legacy?2:1);++slot){
+            std::vector<std::string> hidden;
+            if(legacy)for(const auto& part:mesh.primitives)
+                if(part.material!=slot)hidden.push_back(part.part);
+            const glm::vec3 tint=legacy?glm::vec3(mesh.materials[slot].baseColor):glm::vec3(1);
+            renderer.DrawMeshBound(roadMesh,d->transform.position,d->transform.rotation,
+                                   glm::vec3(1),{},tint,1,nullptr,legacy?&hidden:nullptr,{});
+        }
+        return;
+    }
     const auto *d = DrawDefinition();
     if (!d)
         return;

@@ -107,3 +107,13 @@ bool RuntimeTerrain::Restore(uint64_t id,const std::string& bytes,std::string& e
  if(!runtime->Restore(bytes,error,asynchronous))return false;
  records[id].landscape=std::move(runtime);return true;
 }
+
+bool RuntimeTerrain::SetRoad(uint64_t id,const std::vector<glm::vec3>& points,float width,std::string& error){
+    if(auto it=records.find(id);it!=records.end())
+        return it->second.landscape->SetRoad(points,width,error);
+    if(records.size()>=MaxVolumes){error="terrain owner budget exceeded";return false;}
+    auto runtime=std::make_unique<TerrainV2::Runtime>(world,id);
+    if(!runtime->SetRoad(points,width,error))return false;
+    records[id].landscape=std::move(runtime);
+    return true;
+}

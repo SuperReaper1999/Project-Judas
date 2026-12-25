@@ -222,3 +222,15 @@ c++ -std=c++20 -Isrc tests/RoadJunctionTests.cpp -o /tmp/road-junctions \
   -ljudas_model_import -ljudas_meshoptimizer -ljudas_materials -ljudas_jobs -lz -lpthread
 /tmp/road-junctions
 ```
+
+## Runtime bend check
+
+For gameplay creation see [Terrain.setRoad](judasjs/terrain.md#gameplay-roads).
+It shares the two-lane sweep and triangle cook with editor roads. The script
+owns its list of controls. Editing this list does not edit an authored spline.
+With matching desktop tools, run
+`python3 tools/workspace_storage.py run -- python3 -B tests/test_runtime_road.py build/native build/road-check`
+using a new output path. The Vehicles Workshop driver first gets a short
+straight, then a bend before throttle. Three invalid replacements must leave
+the new support intact. The test compares cold continuation to uninterrupted
+driving and checks that the project Assets tree is unchanged.

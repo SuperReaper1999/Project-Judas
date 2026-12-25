@@ -1460,6 +1460,11 @@
       "maximum": 1
     },
     {
+      "symbol": "Terrain.setRoad",
+      "minimum": 2,
+      "maximum": 2
+    },
+    {
       "symbol": "Terrain.surfaceBrush",
       "minimum": 2,
       "maximum": 2
@@ -5348,6 +5353,17 @@
       "reference": "docs/judasjs/terrain.md"
     },
     {
+      "symbol": "Terrain.setRoad",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "terrainRoad"
+      ],
+      "type": "docs/judas.d.ts:Terrain.setRoad",
+      "reference": "docs/judasjs/terrain.md"
+    },
+    {
       "symbol": "Terrain.state",
       "kinds": [
         "get"
@@ -8530,6 +8546,7 @@
     "stopAudio",
     "terrainBrush",
     "terrainLandscape",
+    "terrainRoad",
     "terrainState",
     "terrainSurface",
     "tileSet",

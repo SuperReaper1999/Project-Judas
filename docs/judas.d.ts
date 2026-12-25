@@ -800,6 +800,8 @@ declare module "judas" {
     radius:number; strength?:number; height?:number; layer?:0|1|2|3;
   }
   export class Terrain {
+    /** Create or replace one open, level two-lane road on this static owner. */
+    setRoad(points:Vec3[],width:number):boolean;
     constructor(id:string);
     id:string;
     readonly state:TerrainStatus|null;

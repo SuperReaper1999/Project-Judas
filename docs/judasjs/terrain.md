@@ -114,3 +114,28 @@ Resource pressure or damaged pages report errors rather than becoming empty
 terrain. The existing native save identities, sparse override limits and project
 save workflow are unchanged. See [terrain residency](../TERRAIN_V2_RESIDENCY.md)
 for cache budgets, working allowances and ownership.
+
+## Gameplay roads
+
+Use `terrain.setRoad(points, width)` on a dedicated root entity with a static
+box body, unit scale and a visible renderer. Set the box small and place it
+away from the driving line. On success the road replaces its display and
+collision. Use a separate owner for a landscape. No parent, sensor, planet,
+deformable or navigation surface is supported on the road owner.
+
+```js
+const route = this.entity.terrain;
+route.setRoad([{x:0,y:0,z:0},{x:0,y:0,z:-16},{x:5,y:0,z:-32}], 7);
+```
+
+Supply 2–32 owner-local metre points at a common Y, at most 256 m total
+control polygon length and 4–16 m width. Use a simple open bend without
+crossings. Replace the entire list to edit. Call during setup or an occasional
+fixed update, before driving onto the changed section. Generation and collision
+cooking are synchronous. Invalid input throws and leaves the previous road
+intact. Success returns true and increments the live terrain revision. The
+renderer uploads the replacement on draw. No project assets are created.
+Full-world saves include the recipe and rebuild it before script restore.
+Create in fresh start only. Save the controls in script state as well if you
+need to edit the list after loading. There is no automatic terrain grading,
+traffic, junction creation, navigation rebake or vehicle relocation.

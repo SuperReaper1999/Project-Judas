@@ -63,6 +63,7 @@ void Runtime::BindAsset(std::string id, std::string fingerprint) {
     }
 }
 bool Runtime::Capture(std::string &bytes, std::string &error) const {
+    if(!roadRecipe.empty()){bytes=roadRecipe;return true;}
     if (pending) {
         error = "terrain edit pending";
         return false;
@@ -108,6 +109,19 @@ bool Runtime::Restore(const std::string &bytes, std::string &error, bool asynchr
         error = "terrain snapshot exceeds the 8 MiB continuation budget";
         return false;
     }
+    if(bytes.compare(0,6,"JROAD1")==0){
+        auto payload=bytes.substr(6);
+        SaveArchive archive(payload);
+        uint32_t count=0;
+        float width=0;
+        archive(count,width);
+        archive.Require(count>=2 && count<=32,"invalid road control count");
+        std::vector<glm::vec3> points(count);
+        for(auto& p:points)archive(p);
+        archive.Finish();
+        return SetRoad(points,width,error);
+    }
+    if(!roadRecipe.empty()){error="Cannot replace road with landscape";return false;}
     if (pending) {
         error = "terrain restore while edit pending";
         return false;

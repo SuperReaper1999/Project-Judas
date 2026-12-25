@@ -45,7 +45,7 @@ JSValue HandleTerrain(BindingContext &context, const std::string &op, int argc,
         return o;
     };
 
-    if (op == "terrainState" || op == "terrainBrush" || op == "terrainLandscape" || op == "terrainSurface") {
+    if (op == "terrainRoad" || op == "terrainState" || op == "terrainBrush" || op == "terrainLandscape" || op == "terrainSurface") {
         EntityId owner = 0;
         try {
             auto identity = String(c, arg(1));
@@ -95,6 +95,30 @@ JSValue HandleTerrain(BindingContext &context, const std::string &op, int argc,
             return result;
         }
         std::string error;
+        if(op=="terrainRoad"){
+            const auto list=arg(2);
+            double width=0;
+            if(!JS_IsArray(list) || !JS_IsNumber(arg(3)) || JS_ToFloat64(c,&width,arg(3)) ||
+               !(width>=4 && width<=16))
+                return JS_ThrowTypeError(c,"setRoad expects a point array and width in metres (4-16)");
+            auto length=JS_GetPropertyStr(c,list,"length");
+            uint32_t count=0;
+            bool valid=JS_ToUint32(c,&count,length)==0 && count>=2 && count<=32;
+            JS_FreeValue(c,length);
+            if(!valid)return JS_ThrowTypeError(c,"setRoad requires 2-32 local points");
+            std::vector<glm::vec3> points;
+            for(uint32_t index=0;index<count;++index){
+                auto item=JS_GetPropertyUint32(c,list,index);
+                glm::dvec3 p;
+                valid=JS_IsObject(item) && doubleVector(item,p) && glm::length(p)<100000;
+                JS_FreeValue(c,item);
+                if(!valid)return JS_ThrowTypeError(c,"Invalid local road point");
+                points.emplace_back(p);
+            }
+            if(!world.LiveTerrain().SetRoad(owner,points,float(width),error))
+                return JS_ThrowTypeError(c,"%s",error.c_str());
+            return JS_TRUE;
+        }
         if (op == "terrainSurface") {
             TerrainV2::SurfaceBrush brush;
             glm::vec3 point;
@@ -240,7 +264,7 @@ JSValue HandleTerrain(BindingContext &context, const std::string &op, int argc,
 } // namespace
 void RegisterTerrainBindings(BindingRegistry &registry) {
     registry.Add("Terrain",
-                 {"terrainState", "terrainLandscape", "terrainBrush", "terrainSurface", "planetInfo", "planetSample",
+                 {"terrainRoad", "terrainState", "terrainLandscape", "terrainBrush", "terrainSurface", "planetInfo", "planetSample",
                   "planetCollision", "planetClear"},
                  HandleTerrain);
 }

@@ -30,6 +30,7 @@ class Runtime {
     void ReleaseGraphics();
     Runtime(RuntimeWorld &, uint64_t owner);
     ~Runtime();
+    bool SetRoad(const std::vector<glm::vec3>&, float, std::string&);
     bool Create(Source, std::string &);
     bool Install(PreparedAsset &, std::string &);
     bool Brush(glm::vec3 worldPoint, const Edit &, std::string &);
@@ -66,6 +67,8 @@ class Runtime {
     };
     RuntimeWorld &world;
     uint64_t owner;
+    std::string roadRecipe;
+    mutable MeshHandle roadMesh;
     std::shared_ptr<const Source> source;
     std::shared_ptr<GeometryCache> geometryCache;
     std::shared_ptr<Work> pending;

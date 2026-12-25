@@ -1,3 +1,5 @@
+#include "../road/RoadGeometry.h"
+#include "SaveArchive.h"
 #include "TerrainRuntime.h"
 #include "CollisionAsset.h"
 #include "PerformanceProfiler.h"
@@ -121,12 +123,12 @@ BodyHandle Runtime::Seed() const {
     return it == world.m_entityCategories.end() ? BodyHandle{} : it->second.body;
 }
 void Runtime::Synchronize() {
-    if (!source)
+    if (!source && roadRecipe.empty())
         return;
     const auto *d = Definition();
     if (!d || !d->body)
         return;
-    if (source->chart && (!boundPlanet || bindingPublished != world.IsPublished(owner))) {
+    if (source && source->chart && (!boundPlanet || bindingPublished != world.IsPublished(owner))) {
         std::string error;
         if (!world.BindPlanetTerrain(owner, *source, error)) {
             status.error = error;
@@ -621,3 +623,73 @@ void Runtime::Wait() {
     }
 }
 } // namespace TerrainV2
+
+
+// Short, synchronous gameplay edits. Keep the previous resident until both
+// strips, the immutable triangle cook and a replacement body are ready.
+bool TerrainV2::Runtime::SetRoad(const std::vector<glm::vec3>& points,float width,std::string& error) {
+    const auto* d=Definition();
+    if(source || pending || !d || !d->body || d->body->motion!=SceneBodyMotion::Static ||
+       d->body->sensor || d->parent || d->planet || d->landscape || d->deformable ||
+       d->navigationSurface || d->transform.scale!=glm::vec3(1) || !Seed().IsValid()){
+        error="Road requires a dedicated static root with unit scale and no landscape, sensor or navigation bake";
+        return false;
+    }
+    if(points.size()<2 || points.size()>32 || !(width>=4 && width<=16)){
+        error="Road requires 2-32 local points and a width of 4-16 metres";
+        return false;
+    }
+    float length=0;
+    for(size_t i=1;i<points.size();++i){
+        length+=glm::distance(points[i-1],points[i]);
+        if(!(length<=256) || points[i].y!=points.front().y || points[i]==points.front()){
+            error="Use an open level road of at most 256 metres";
+            return false;
+        }
+    }
+    RoadSpline::Bend bend;
+    RoadSpline::Profile profile;
+    profile.width=width;
+    if(!RoadSpline::Generate(points,width,bend,error,false,&profile))return false;
+    auto cook=std::make_shared<CollisionAsset>();
+    if(!CookCollision(bend.surface,{},*cook,error))return false;
+    SaveArchive archive;
+    uint32_t count=uint32_t(points.size());
+    archive(count,width);
+    for(auto p:points)archive(p);
+    auto recipe="JROAD1"+archive.bytes;
+    decltype(chunks) next;
+    auto& resident=next[ChunkKey{}];
+    resident.geometry.chunk.mesh=std::move(bend.visual);
+    resident.geometry.collision=cook;
+    resident.triangles=bend.surface.indices.size()/3;
+    decltype(bodyIds) ids;
+    auto& physics=world.Physics();
+    try {
+        resident.body=physics.CreateShape(Shape::Cooked(cook,""),
+            {d->transform.position,d->transform.rotation},false,0,d->body->friction,d->body->restitution);
+        if(!resident.body.IsValid()){error="Road collision allocation failed";return false;}
+        ids.insert(resident.body.id);
+    }catch(const std::exception& e){
+        if(resident.body.IsValid())physics.DestroyBody(resident.body);
+        error=e.what();
+        return false;
+    }
+    ReleaseGraphics();
+    chunks.swap(next);
+    bodyIds.swap(ids);
+    roadRecipe.swap(recipe);
+    Synchronize();
+    for(auto& [_,old]:next)physics.DestroyBody(old.body);
+    status.ready=true;
+    ++status.revision;
+    status.chunks=1;
+    status.triangles=resident.triangles;
+    const auto& mesh=resident.geometry.chunk.mesh;
+    status.bytes=residentPayloadBytes=resident.geometry.PayloadBytes()+roadRecipe.size()+
+        mesh.vertices.size()*sizeof(MeshVertex)+mesh.indices.size()*sizeof(uint32_t)+
+        cook->vertices.size()*sizeof(glm::dvec3)+cook->faces.size()*sizeof(CollisionFace)+
+        cook->nodes.size()*sizeof(CollisionNode)+cook->order.size()*sizeof(uint32_t);
+    status.error.clear();
+    return true;
+}

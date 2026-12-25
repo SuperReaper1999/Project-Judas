@@ -14,6 +14,7 @@ namespace JudasLighting { struct ShadowCaster; }
 class RuntimeTerrain {
 public:
  explicit RuntimeTerrain(RuntimeWorld&);~RuntimeTerrain();
+ bool SetRoad(uint64_t,const std::vector<glm::vec3>&,float,std::string&);
  bool CreateLandscape(uint64_t,TerrainV2::Source,std::string&);
  bool CreateAsset(uint64_t,const std::string&,std::string&);
  bool InstallPrepared(uint64_t,TerrainV2::PreparedAsset&,std::string&);
