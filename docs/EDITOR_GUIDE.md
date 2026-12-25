@@ -386,8 +386,18 @@ scene. Choose **Save and continue**, **Discard** or **Cancel**. A failed save
 keeps the action pending. This protects scene edits; project settings and external
 script files use their own explicit save workflows. Export reads saved files.
 
+**Before closing** lists pending edits, even if you closed their panels.
+Choose **Review** beside a draft to reopen its controls. For a road or water
+body, apply it and then save the scene. If you removed the original road,
+**Keep points as new draft** lets you reuse its shape without recreating it
+until you choose Create. **Cancel** or Escape keeps your work. **Discard drafts
+and close** abandons the listed drafts. If your scene or project also has
+changes, **Discard drafts and continue** opens the normal save prompt.
+Cancelling that prompt keeps the drafts too. A terrain update already writing
+to disk must finish before you can quit.
+
 The **Unsaved asset draft** prompt protects UI and shared material edits
-when you try to change scenes or projects, quit, Play, run or export.
+when you try to change scenes or projects, Play, run or export.
 Choose **Review draft** to open its editor, **Cancel** to stay put, or
 **Discard draft** to throw away just that draft, even for a missing asset.
 Save the asset in its own editor and retry the original action. Resolve

@@ -33,12 +33,9 @@ void SetBuffer(std::vector<char>& buffer,const std::string& text){std::fill(buff
 bool Commit(EditorDocument& doc,const Scene& candidate,std::string& error){std::string text;SaveSceneToString(candidate,text);return doc.ApplySource(text,error);}
 void Cancel(EditorPanelState& state){if(tools.task&&state.importJobs)state.importJobs->Cancel(tools.task->job);tools.task.reset();state.recipePreview.Clear();}
 }
-bool GuardNamedSources(EditorPanelState &state) {
-    if (!tools.sourceDirty && !tools.file.Dirty() &&
-        (tools.file.Path().empty() || tools.file.Source() == tools.fileSource.data())) return true;
-    state.showWorldBuilding = true;
-    state.status = "Apply or discard the scene source, or save or reload the staged file in World building.";
-    return false;
+bool HasNamedSourceEdits() {
+    return tools.sourceDirty || tools.file.Dirty() ||
+           (!tools.file.Path().empty() && tools.file.Source() != tools.fileSource.data());
 }
 void DrawWorldBuildingPanel(EditorDocument& doc,EditorPanelState& state){
     if(!state.showWorldBuilding||state.mode!=EditorMode::Edit)return;

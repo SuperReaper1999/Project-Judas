@@ -50,6 +50,9 @@ EditorProjectServices EditorApplication::ProjectServices() {
             m_terrain,
             m_utilityAIEditor,
             m_spriteSheetEditor,
+            m_modTools.get(),
+            m_animationTimeline.get(),
+            m_scriptTools.get(),
             m_quit,
             [this](std::string &error) { return StartPlay(error); },
             [this]() { StopPlay(); },
@@ -160,21 +163,6 @@ void EditorApplication::HandleRequests(EditorRequests &requests) {
             ImGui::EndPopup();
         if (!requests.quit)
             return;
-    }
-    if (m_modTools && m_modTools->loaded &&
-        (requests.quit || requests.newProject || requests.openProject || requests.play ||
-         requests.runProject || requests.exportProject || requests.exportBrowser) &&
-        (m_modTools->draft.Dirty() || m_modTools->draft.Source() != m_modTools->manifestText.data())) {
-        m_panels.showMods = true;
-        m_panels.status = "Save or cancel the manifest draft in Local mods first.";
-        return;
-    }
-    if (m_animationTimeline && (requests.quit || requests.newProject || requests.openProject ||
-        requests.play || requests.runProject || requests.exportProject || requests.exportBrowser) &&
-        m_animationTimeline->draft.Dirty()) {
-        m_panels.showAnimationTimeline = true;
-        m_panels.status = "Save or discard the marker draft in Animation timeline first.";
-        return;
     }
     auto services = ProjectServices();
     m_projectWorkflow.HandleRequests(context, services, requests);

@@ -136,12 +136,29 @@ bool OpenUIDocument(EditorPanelState &state, const std::string &id) {
     return true;
 }
 
+bool HasUIDocumentEdits(const EditorPanelState &state) {
+    return state.uiAuthoring && state.uiAuthoring->Dirty();
+}
+
+void ReviewAssetDraft(EditorPanelState &state, const std::string &materialId) {
+    if (materialId.empty()) {
+        state.uiAuthoring->request.clear();
+        state.showUIDocument = true;
+        state.focusCommandWindow = "UI document";
+    } else {
+        state.browserSelection = materialId;
+        state.showAssetBrowser = state.selectAssetDetails = true;
+        state.revealModelStructure = false;
+        state.focusCommandWindow = "Asset Browser";
+    }
+}
+
 // Resolve one draft at a time. Never replay a stale Play/export/quit request.
 // Discard remains possible even if the underlying asset disappeared on disk.
 bool GuardAssetDrafts(EditorPanelState &state, bool leaving) {
     constexpr auto title = "Unsaved asset draft";
     if (!leaving && !ImGui::IsPopupOpen(title)) return true;
-    const bool ui = state.uiAuthoring && state.uiAuthoring->Dirty();
+    const bool ui = HasUIDocumentEdits(state);
     std::string id;
     if (ui) id = state.uiAuthoring->active;
     else if (state.assetBrowser)
@@ -161,16 +178,7 @@ bool GuardAssetDrafts(EditorPanelState &state, bool leaving) {
         ImGui::TextUnformatted("Resolve this draft and retry your action.");
         ImGui::PopTextWrapPos();
         if (ImGui::Button("Review draft")) {
-            if (ui) {
-                state.uiAuthoring->request.clear();
-                state.showUIDocument = true;
-                state.focusCommandWindow = "UI document";
-            } else {
-                state.browserSelection = id;
-                state.showAssetBrowser = state.selectAssetDetails = true;
-                state.revealModelStructure = false;
-                state.focusCommandWindow = "Asset Browser";
-            }
+            ReviewAssetDraft(state, ui ? std::string{} : id);
             ImGui::CloseCurrentPopup();
         }
         ImGui::SetItemDefaultFocus();

@@ -64,12 +64,13 @@ def check(build, out, api, size, route):
         print(directory.name, 'PASS', flush=True)
         return
     if route == 'world-inspector':
+        assert 'removed road keeps edited points: PASS' in text and 'road recovery changes only the draft: PASS' in text, log
         assert 'redo and save both: PASS' in text and 'FAIL' not in text, log
         assert scene.read_bytes() != before[1], log
         print(directory.name, 'PASS', flush=True)
         return
     if route == 'water-history':
-        for check_name in ('discard waits for explicit Play', 'cancel retains pond', 'review keeps selection mode', 'Play offers draft review'):
+        for check_name in ('close cancellation keeps the pond', 'discard waits for explicit Play', 'cancel retains pond', 'review keeps selection mode', 'Play offers draft review'):
             assert check_name + ': PASS' in text, log
         assert 'water redo guards Play: PASS' in text and 'FAIL' not in text, log
         assert before == (path.read_bytes(), scene.read_bytes()), log
@@ -81,6 +82,7 @@ def check(build, out, api, size, route):
                                'direct Flatten without Shift', 'three strokes three transactions',
                                'Shift right drag looks in place', 'free look releases without sculpting'):
                 assert check_name + ': PASS' in text, log
+        assert 'Before closing: PASS' in text and 'landscape discard must exit' not in text, log
         assert "stroke retains initial variant: PASS" in text, log
         assert 'terrain redo independent from scene history: PASS' in text, log
         assert 'Escape returns Scene picking: PASS' in text and 'FAIL' not in text, log
@@ -88,6 +90,8 @@ def check(build, out, api, size, route):
         print(directory.name, 'PASS', flush=True)
         return
     if route == 'draft-history':
+        assert 'close review restores the hidden Inspector without drawing: PASS' in text, log
+        assert 'second cancel keeps scene and road: PASS' in text and text.count('Unsaved scene: PASS') == 2, log
         assert 'hidden draft guards save: PASS' in text and 'FAIL' not in text, log
         assert before == (path.read_bytes(), scene.read_bytes()), log
         print(directory.name, 'PASS', flush=True)

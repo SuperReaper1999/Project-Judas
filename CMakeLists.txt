@@ -638,6 +638,7 @@ add_library(judas_editor_core STATIC
     src/editor/EditorAutomationSimulation.cpp
     src/editor/EditorProjectWorkflow.cpp
     src/editor/EditorRequestWorkflow.cpp
+    src/editor/EditorDraftPrompt.cpp
     src/editor/EditorExportWorkflow.cpp
     src/editor/EditorPlaySession.cpp
     src/editor/EditorSceneViewport.cpp

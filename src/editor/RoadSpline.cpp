@@ -663,7 +663,7 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade){
     auto& scene=doc.GetScene();
     Draft next=draft,old;
     if(next.object && !ReadObject(old,c,scene.Find(next.object))){
-        error="Road source unavailable. Reload the road.";return false;
+        error="The original road is missing or has changed. Restore the road or discard these edits.";return false;
     }
     const bool moving=old.layout!=0;
     std::vector<Draft> approaches;
@@ -752,6 +752,17 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
                 return;
             }
             ImGui::TextWrapped("Draft only. Apply or discard before Save or Play.");
+        }
+        // A scene undo can remove the applied road while the Inspector still
+        // owns edits. Never retarget them to the selection or recreate it silently.
+        if(d.object && !c.document.GetScene().Find(d.object)){
+            ImGui::TextWrapped("This road is no longer in the scene. Restore it with scene history or keep the points as a new draft.");
+            if(ImGui::Button("Keep points as new draft")){
+                d.object=0;
+                d.mesh.clear();
+                d.message="New draft. Check the connections before creating it.";
+            }
+            return;
         }
         if(ImGui::Button(d.object?"Apply changes":d.layout?"Create junction":"Create road")){
             std::string error;

@@ -20,6 +20,8 @@ class TerrainV2Editor {
                 std::string &);
     void Draw(Renderer &, const Scene &, ResourceManager &);
     bool Guard(EditorPanelState &);
+    // A preview job or a stale cooked product alone is not an unsaved edit.
+    bool Unsaved() const { return Active() && (dirty || PaletteDirty() || gesture); }
     bool Pending() const {
         return Active() && (dirty || PaletteDirty() || productsDirty || Busy() || gesture);
     }

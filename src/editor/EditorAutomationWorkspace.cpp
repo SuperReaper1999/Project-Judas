@@ -315,6 +315,19 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                 return window;
         return nullptr;
     };
+    auto desktopClose = [&] {
+        SDL_Event event{};
+        event.type = SDL_WINDOWEVENT;
+        event.window.windowID = SDL_GetWindowID(window.NativeWindow());
+        event.window.event = SDL_WINDOWEVENT_CLOSE;
+        SDL_PushEvent(&event);
+    };
+    auto choose = [&](const char *name, const char *button) {
+        auto *dialog = ImGui::FindWindowByName(name);
+        const bool active = dialog && dialog->Active && !dialog->IDStack.empty() && !app.m_quit;
+        navigationCheck(active, name);
+        if (active) ImGui::ActivateItemByID(dialog->GetID(button));
+    };
     if (std::string(route) == "gravity") {
         chord(12, ImGuiKey_P, true);
         if(frame==16)io.AddInputCharactersUTF8("faithful");
@@ -460,6 +473,28 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         if (frame == 130) {
             navigationCheck(doc.GetScene().Find(viewport.lake.water) && doc.GetScene().Find(viewport.road.object) &&
                             !doc.IsDirty(), "redo and save both");
+            doc.Select(viewport.road.object);
+            ImGui::ActivateItemByID(ImGui::FindWindowByName("Inspector")->GetID("Back to selection"));
+        }
+        // A user can return to Select after changing an applied road, then
+        // undo the scene actions that created its owner before closing.
+        activate(136, "Inspector component properties", "Open Road spline");
+        activate(142, "Road draft", "Draw road");
+        place(147, -8, -15);
+        activate(154, "Road draft", "Finish drawing");
+        chord(158, ImGuiKey_Z);
+        chord(162, ImGuiKey_Z);
+        if (frame == 166) {
+            navigationCheck(viewport.road.object && !doc.GetScene().Find(viewport.road.object) &&
+                            viewport.road.points.size() == 3 && ui.session.roadDirty, "removed road keeps edited points");
+            ui.showInspector = false;
+            desktopClose();
+        }
+        if (frame == 170) choose("Before closing", "Review road draft");
+        activate(176, "Road draft", "Keep points as new draft");
+        if (frame == 181) {
+            navigationCheck(!viewport.road.object && viewport.road.points.size() == 3 &&
+                            ui.session.roadDirty && doc.CanRedo(), "road recovery changes only the draft");
             app.m_quit = true;
         }
         return;
@@ -505,9 +540,15 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                 glm::distance(navigationStartPosition,app.m_sceneViewport.camera.Position()) < .0001f &&
                 !app.m_sceneViewport.gizmoLines.Lines().empty(), "review keeps selection mode");
             screenshot(std::string(autotest) + ".review.png");
+            desktopClose();
+        }
+        if (frame == 78) choose("Before closing", "Cancel");
+        if (frame == 82) {
+            navigationCheck(lake.points.size() == 1 && ui.session.waterDirty && !app.m_quit,
+                            "close cancellation keeps the pond");
             if (panel) ImGui::ActivateItemByID(panel->GetID("Discard draft"));
         }
-        if (frame == 80) {
+        if (frame == 87) {
             navigationCheck(lake.points.empty() && !ui.session.waterDirty && !doc.IsDirty() &&
                 ui.mode == EditorMode::Edit, "discard waits for explicit Play");
             app.m_quit = true;
@@ -559,6 +600,33 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         if (frame == 87) {
             navigationCheck(!ui.showRoadSpline && ui.session.roadDirty && doc.IsDirty() &&
                             ui.status.find("discard") != std::string::npos, "hidden draft guards save");
+            choose("Before saving the scene", "Cancel");
+        }
+        if (frame == 91) {
+            ui.showInspector = false;
+            desktopClose();
+        }
+        if (frame == 95) {
+            screenshot(std::string(autotest) + ".quit.png");
+            choose("Before closing", "Review road draft");
+        }
+        if (frame == 100) {
+            navigationCheck(ui.showInspector && ui.showRoadSpline && panel && ui.session.roadDirty &&
+                            ui.session.active == EditorToolSession::Select && road.points.size() == 1,
+                            "close review restores the hidden Inspector without drawing");
+            desktopClose();
+        }
+        if (frame == 104 || frame == 118) choose("Before closing", "Discard drafts and continue");
+        if (frame == 108) choose("Unsaved scene", "Cancel");
+        if (frame == 113) {
+            navigationCheck(doc.IsDirty() && road.points.size() == 1 && ui.session.roadDirty &&
+                            !app.m_projectWorkflow.documentActionPending && !app.m_quit,
+                            "second cancel keeps scene and road");
+            desktopClose();
+        }
+        if (frame == 122) choose("Unsaved scene", "Discard");
+        if (frame == 126) {
+            navigationCheck(false, "confirmed close must exit");
             app.m_quit = true;
         }
         return;
@@ -666,6 +734,14 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         if (frame == finish + 2) {
             io.AddKeyEvent(ImGuiKey_Escape, false);
             navigationCheck(terrain && !terrain->Editing(), "Escape returns Scene picking");
+            desktopClose();
+        }
+        if (frame == finish + 6) {
+            screenshot(std::string(autotest) + ".landscape-close.png");
+            choose("Before closing", "Discard drafts and close");
+        }
+        if (frame == finish + 10) {
+            navigationCheck(false, "landscape discard must exit");
             app.m_quit = true;
         }
         return;

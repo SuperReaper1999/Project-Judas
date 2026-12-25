@@ -58,7 +58,6 @@ namespace {
 constexpr const char *kProjectFileHint =
     "Choose a project .judasproj file, relative to the working directory or absolute";
 }
-bool GuardNamedSources(EditorPanelState &);
 void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProjectServices &services,
                                            EditorRequests &r) {
     if (r.resetWorkspace)
@@ -78,50 +77,7 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
     if (r.quit && (context.document.IsDirty() || context.project.IsDirty()) &&
         context.panels.mode == EditorMode::Play)
         services.stopPlay();
-    const bool terrainReplaces = r.quit || r.newScene || r.open || r.newProject || r.openProject || r.play ||
-                                 r.runProject || r.exportProject || r.exportBrowser ||
-                                 !r.openSceneRelative.empty();
-    auto &session = context.panels.session;
-    constexpr auto review = "Before Play";
-    if (r.play && (session.roadDirty || session.waterDirty)) {
-        session.active = EditorToolSession::Select;
-        ImGui::OpenPopup(review);
-    }
-    if (ImGui::BeginPopupModal(review, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        const bool road = session.roadDirty;
-        const std::string label = road ? "road" : session.waterLabel;
-        ImGui::TextWrapped("Your %s is still a draft. Apply or discard it before playing.", label.c_str());
-        if (ImGui::Button(("Review " + label + " draft").c_str())) {
-            auto &ui = context.panels;
-            ui.showInspector = true;
-            ui.showRoadSpline = road;
-            ui.showLakeBrush = !road;
-            ui.focusCommandWindow = "Inspector";
-            session.reviewPlay = true;
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
-            ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
-        context.panels.status = "Apply or discard the draft before Play.";
-        return;
-    }
-    if ((terrainReplaces || r.save || r.saveAs) && (session.roadDirty || session.waterDirty)) {
-        context.panels.status = session.roadDirty ? "Open Road spline and apply or discard the draft first." :
-                                                    "Open Water Brush and apply or discard the draft first.";
-        return;
-    }
-    if (terrainReplaces && !GuardNamedSources(context.panels)) return;
-    if (!GuardAssetDrafts(context.panels, terrainReplaces)) return;
-    if (terrainReplaces && services.utilityAI && !services.utilityAI->Guard(context.panels))
-        return;
-    if (terrainReplaces && services.spriteSheets && services.spriteSheets->Dirty()) {
-        context.panels.showSpriteSheetEditor = true;
-        context.panels.status = "Save or discard the sprite-sheet draft before leaving, playing or exporting";
-        return;
-    }
-    if (terrainReplaces && services.terrain && !services.terrain->Guard(context.panels))
+    if (!ConfirmDrafts(context, services, r, approvedDocumentAction && r.quit))
         return;
 
     const bool replacesDocument =
