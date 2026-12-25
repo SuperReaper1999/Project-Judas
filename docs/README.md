@@ -14,21 +14,26 @@ Choose a task below. Each feature has one practical/native contract and, where
 scriptable, an exact JudasJS reference. The [qualification matrix](DEVELOPMENT_READINESS.md)
 owns tested configurations; guide contents alone do not certify every platform.
 
-For a release-wide overview, start with the [feature index](FEATURES.md).
+Start with the [feature catalogue](FEATURES.md) to compare release availability
+with Experimental. For an installed SDK, follow the notes for its exact version.
+The [Renatus workspace](EDITOR_RENATUS.md), [offline game patches](GAME_PATCHING.md)
+and [Community Workshop](../tests/living_world/README.md) are development workflows.
 
 ## Create, author and deliver
 
 - [First project](FIRST_PROJECT.md), [editor](EDITOR_GUIDE.md), [2D quick start](2D_QUICKSTART.md), [traversal](2D_TRAVERSAL.md).
-- [Trusted editor plugins](EDITOR_PLUGINS.md) (Experimental Linux source builds).
+- [Trusted Linux editor plugins](EDITOR_PLUGINS.md) and [headless physics runner](PHYSICS_RUNNER.md) (optional since 2.5).
 - [SDK consumer workflow](V2_CONSUMER_GUIDE.md), [terrain → navigation → NPC](SDK_AUTHORING.md), [distribution](DISTRIBUTION.md), [exports](EXPORTS.md), [baked world maps](WORLD_MAPS.md).
+- [Terrain and water brushes](TERRAIN_V2.md), [roads and rail](ROAD_SPLINES.md), [mesh relief](MESH_RELIEF.md).
 - [Named content/CLI](NAMED_AUTHORING.md), [assets and cooking](ASSET_PIPELINE.md), [model import](MODEL_IMPORT.md), [prefabs](PREFABS.md).
 - [Ownership/readiness walkthrough](DEVELOPER_WORKFLOWS.md), [startup presentation](STARTUP_LOADING.md), [project and water settings](PROJECT_SETTINGS_AND_WATER.md).
 
 ## Scripting and gameplay
 
+- [Compile and diagnose a project](judasjs/compiled-projects.md), [search public API members](judasjs/API_INVENTORY.md).
 - [JudasJS index](JUDASJS.md), [typed declarations](judas.d.ts), [getting started](judasjs/getting-started.md), [cookbook](judasjs/cookbook.md), [binding architecture](judasjs/scripting-v2.md), [debugging/reload](SCRIPT_DEBUGGING.md).
 - [Input](INPUT.md), [local players](LOCAL_MULTIPLAYER.md), [classification](CLASSIFICATION.md), [signals](SIGNALS.md), [AI](GAME_AI.md), [navigation](NAVIGATION.md).
-- [Runtime UI](RUNTIME_UI.md), [drag/drop and model previews](UI_TRANSFERS_AND_PREVIEWS.md), [localization](LOCALIZATION.md).
+- [Runtime UI](RUNTIME_UI.md), [game settings](judasjs/settings.md), [drag/drop and model previews](UI_TRANSFERS_AND_PREVIEWS.md), [localization](LOCALIZATION.md).
 - [Audio assets](AUDIO_AUTHORING.md), [streaming/acoustics](AUDIO_STREAMING.md), [weather](WEATHER.md), [networking](NETWORKING.md).
 
 ## Worlds, state and physical systems
@@ -55,7 +60,7 @@ For a release-wide overview, start with the [feature index](FEATURES.md).
 - [Build identity](BUILD_RELEASES.md), [CI](CI.md), [test harness](TEST_HARNESS.md), [profiler/GPU diagnostics](PROFILER.md), [physical event debugger](PHYSICS_EVENT_DEBUGGER.md), [whole-application performance](WHOLE_ENGINE_PERFORMANCE.md).
 - [Linux reference userland](LINUX_BASELINE_BUILD.md), [Unsupported Windows build notes](WINDOWS.md), [MinGW cross-build notes](WINDOWS_CROSS_BUILD.md), [Android](ANDROID.md), [browser](BROWSER_SUPPORT.md).
 - [Supported scope](ALPHA_SUPPORT_MATRIX.md), [qualified baseline](DEVELOPMENT_READINESS.md), [known limitations](CURRENT_FINDINGS.md), [intentional compatibility breaks](V2_BREAKING_CHANGES.md).
-- [Versioning](VERSIONING.md), [release procedure](RELEASING.md), [v2.1.0 source notes](ALPHA_V2_1_0_NOTES.md), [v2.0.0 notes (historical)](ALPHA_V2_0_0_NOTES.md), [storage](WORKSPACE_STORAGE.md), [documentation maintenance](DOCUMENTATION_MAINTENANCE.md).
+- [Versioning](VERSIONING.md), [release procedure](RELEASING.md), [release history](FEATURES.md), [storage](WORKSPACE_STORAGE.md), [documentation maintenance](DOCUMENTATION_MAINTENANCE.md).
 
 Source links/native fixtures require the matching source checkout; not every
 source example is bundled in an SDK. Keep legal notices and asset provenance with

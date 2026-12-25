@@ -1,4 +1,5 @@
 # Animation, pose layers and articulated ragdolls
+<!-- judas-feature: Experimental | Opt-in | Check support and request a guarded motor return | #guarded-recovery -->
 
 [Index](../JUDASJS.md) · [Physics/joints](physics.md) · [Character](character.md)
 
@@ -350,7 +351,9 @@ actual body and `physicalState.drives` for target error/saturation. A drive does
 imply that the body reached the requested pose. IK/physical-animation region drives alone provide no balance/get-up controller. The separately authored
 [balance physical-balance task](#ragdollconfigurebalance-requestbalance-cancelbalance-balancestate-m77-candidate) supplies bounded native control.
 
-**Checking a proposed stand.** During a full physical fall or recovery,
+### Guarded recovery
+
+During a full physical fall or recovery,
 `ragdoll.recoveryStatus(placement)` checks a proposed world-space motor root.
 It never queues a return, chooses a pose or moves the actor. Use this after
 your own posture, velocity and measured limb contact checks. For example,

@@ -1,6 +1,8 @@
 # Networking, sessions and replication
+<!-- judas-feature: Experimental | Opt-in | Check local host status and checkpoint on clean shutdown | #local-dedicated-status-on-linux -->
+<!-- judas-feature: 2.4.0-alpha.1 | Opt-in | Replicate runtime actors and restore a dedicated checkpoint -->
 
-is an optional, server-authoritative multiplayer foundation. Project JavaScript
+Networking is optional and server-authoritative. Project JudasJS
 supplies game rules; a session supplies bounded transport, peer identities, input
 delivery and selected entity replication. It shares the existing authoritative
 world rather than creating a second network physics engine.

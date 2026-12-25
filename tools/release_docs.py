@@ -20,6 +20,7 @@ END = '<!-- judas-release-status:end -->'
 PAGES = (
     'README.md',
     'docs/README.md',
+    'docs/FEATURES.md',
     'docs/VERSIONING.md',
     'docs/ALPHA_SUPPORT_MATRIX.md',
     'docs/RELEASING.md',
@@ -61,6 +62,52 @@ def read_records(root):
     return source, published
 
 
+def feature_index(root, published):
+    """Read curated entries from the same guides checked for links in CI."""
+    inventory = json.loads((root / 'tools/verification/current-docs.json').read_text(encoding='utf-8'))
+    entries = {}
+    if inventory.get('schema') != 1:
+        raise ValueError('unsupported guide inventory')
+    for document in inventory['documents']:
+        path = Path(document)
+        if path.is_absolute() or '..' in path.parts or path.suffix != '.md':
+            raise ValueError('invalid guide path: ' + document)
+        # Only task guides own entries. Historical notes are evidence for cited rows.
+        if not document.startswith('docs/') or path.name.startswith('ALPHA_V') or document == 'docs/FEATURES.md':
+            continue
+        text = (root / path).read_text(encoding='utf-8')
+        for line in text.splitlines():
+            if not line.lstrip().startswith('<!-- judas-feature'):
+                continue
+            match = re.fullmatch(
+                r'<!-- judas-feature: (\S+) \| (Included|Opt-in|Example) \| '
+                r'([^|\[\]<>]+?)(?: \| (#[a-z0-9-]+))? -->', line)
+            if not match:
+                raise ValueError('invalid feature entry in ' + document)
+            version, mode, title, anchor = match.groups()
+            if not title.strip() or title.casefold() in entries:
+                raise ValueError('empty or duplicate feature: ' + title)
+            if version != 'Experimental':
+                if compare(version, published['version']) > 0:
+                    raise ValueError('feature newer than publication: ' + title)
+                notes = 'docs/ALPHA_V' + version.split('-')[0].replace('.', '_') + '_NOTES.md'
+                if (notes not in inventory['documents'] or not (root / notes).is_file() or
+                        f'`{version}`' not in (root / notes).read_text(encoding='utf-8')):
+                    raise ValueError('missing feature notes: ' + notes)
+            guide = document.removeprefix('docs/') + (anchor or '')
+            entries[title.casefold()] = (version, mode, f'[{title}]({guide})')
+    if not entries:
+        raise ValueError('missing feature entries')
+    lines = ['| Availability | Use | Task and owning guide |', '|---|---|---|']
+    for version, mode, link in sorted(entries.values(), key=lambda row: (
+            row[0] == 'Experimental', () if row[0] == 'Experimental' else
+            semver(row[0])[0], row[2])):
+        label = 'Experimental' if version == 'Experimental' else (
+            f"[{version}](ALPHA_V{version.split('-')[0].replace('.', '_')}_NOTES.md)")
+        lines.append(f'| {label} | {mode} | {link} |')
+    return lines
+
+
 def summary(root, document):
     source, published = read_records(root)
     prefix = 'docs/' if document == 'README.md' else ''
@@ -71,6 +118,16 @@ def summary(root, document):
         f"[Source notes]({notes}) · [Published packages]({BASE}/releases) ·",
         f"[Support boundaries]({prefix}ALPHA_SUPPORT_MATRIX.md).",
     ]
+    if document == 'docs/FEATURES.md':
+        lines += [
+            '',
+            f"Recorded release [{published['tag']}]({BASE}/releases/tag/{published['tag']}) "
+            f"from [`{published['source_revision'][:8]}`]({BASE}/commit/{published['source_revision']}).",
+            'Rows link to release notes and the current guide. Experimental rows require',
+            'a development checkout even when the source version still matches the release.',
+            '',
+            *feature_index(root, published),
+        ]
     if document == 'docs/RELEASING.md':
         tag = published['tag']
         lines += [
@@ -144,7 +201,7 @@ def refresh(root, write=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=ROOT)
-    parser.add_argument('--write', action='store_true', help='refresh managed summaries')
+    parser.add_argument('--write', action='store_true', help='refresh release summaries, feature catalogue and findings')
     args = parser.parse_args()
     try:
         changed = refresh(args.root, args.write)

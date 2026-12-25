@@ -103,7 +103,7 @@ sensor, ledger and agent. In **Live decisions**, compare all three agents.
 The visible canteen has a matching planar collider in this variant. The game
 chooses when the event occurs and which actor to tell. In a fixed callback
 call `witnessEvent(book,event,sample,range,delta)` with an immediate, same-owner
-[visibility sample](../../../docs/judasjs/ai.md) for the event tick. Use
+[visibility sample](../../docs/judasjs/ai.md) for the event tick. Use
 `interval:0`, `visibility:true` and the correct physics dimension. Cached,
 stale, unknown, blocked and out-of-range observations cannot qualify. A saved
 sample is never evidence of a new sighting. In this example the event time is
@@ -111,7 +111,7 @@ scripted and the observation proves sight of the stand, not the meaning of an
 arbitrary animation.
 
 Use `reportFor(book,target)` to get a detached message, or null. Only send it
-to a chosen live recipient with [signals.send](../../../docs/judasjs/signals.md).
+to a chosen live recipient with [signals.send](../../docs/judasjs/signals.md).
 Subscribe on start and restore. Before `hearReport(book,senderId,payload,reliability,delta)`,
 check the sender, recipient, subject and event type. The receiver supplies
 its own signed policy delta. Confidence starts at 1 and each hop multiplies
@@ -133,7 +133,7 @@ does not import the companion, preserving its original script fingerprint. Witne
 provenance. Older helpers reject v2. Unwitnessed rows cannot be forwarded.
 The example's own slot is separate from the P1 game. Adding
 the companion to an existing game changes its content fingerprint. Keep the
-old build and slot, and use an explicit [Save Evolution](../../../docs/judasjs/saves.md)
+old build and slot, and use an explicit [Save Evolution](../../docs/judasjs/saves.md)
 migration if the game must carry full saves across that change. Ledger
 compatibility alone cannot approve a changed world.
 

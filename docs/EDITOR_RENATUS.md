@@ -1,4 +1,5 @@
 # Editor Renatus · Experimental changelog
+<!-- judas-feature: Experimental | Included | Find commands, edit in context and review pending drafts -->
 
 <!-- judas-update-summary:start -->
 Renatus adds command search, saved workspaces and selection-driven editing for terrain, roads, water, materials and HUDs. Back up your project and saves first.

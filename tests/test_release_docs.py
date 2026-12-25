@@ -34,6 +34,11 @@ class ReleaseDocumentationTests(unittest.TestCase):
             '# Findings\n<!-- judas-findings:start -->\n<!-- judas-findings:end -->\n',
             encoding='utf-8')
         (self.root / 'docs/ALPHA_V1_2_5_NOTES.md').write_text('# Notes\n', encoding='utf-8')
+        self.guide = self.root / 'docs/Example.md'
+        self.guide.write_text('<!-- judas-feature: Experimental | Opt-in | Try a task -->\n')
+        inventory = self.root / 'tools/verification/current-docs.json'
+        inventory.parent.mkdir(parents=True)
+        inventory.write_text(json.dumps({'schema':1,'documents':['docs/Example.md','docs/ALPHA_V1_2_5_NOTES.md']}))
         self.findings = {'findings': [{'id': 'DX-01', 'status': 'improved',
                                       'disposition': 'Current workflow is exercised.'}]}
         self.write_records()
@@ -69,6 +74,32 @@ class ReleaseDocumentationTests(unittest.TestCase):
         (self.root / 'docs/ALPHA_V2_0_0_NOTES.md').unlink()
         with self.assertRaisesRegex(ValueError, 'missing versioned release notes'):
             docs.refresh(self.root)
+
+    def test_feature_entries_follow_the_guide_and_detect_missing_rows(self):
+        index = self.root / 'docs/FEATURES.md'
+        self.assertIn('[Try a task](Example.md)', index.read_text())
+        self.guide.write_text('# Try this\n<!-- judas-feature: Experimental | Example | New task | #try-this -->')
+        self.assertEqual(docs.refresh(self.root), ['docs/FEATURES.md'])
+        docs.refresh(self.root, write=True)
+        self.assertNotIn('Try a task', index.read_text())
+        index.write_text(index.read_text().replace('[New task](Example.md#try-this)', ''))
+        self.assertEqual(docs.refresh(self.root), ['docs/FEATURES.md'])
+
+    def test_invalid_duplicate_and_premature_feature_entries_fail_closed(self):
+        row = self.guide.read_text()
+        index = self.root / 'docs/FEATURES.md'
+        original = index.read_bytes()
+        for bad in ['', row+row, row.replace('Opt-in','Certified'),
+                    row.replace('Experimental','1.2.6-alpha.1'),
+                    row.replace('Experimental','1.2.5-alpha.1')]:
+            with self.subTest(bad=bad):
+                self.guide.write_text(bad)
+                with self.assertRaises(ValueError):
+                    docs.refresh(self.root, write=True)
+                self.assertEqual(index.read_bytes(), original)
+        (self.root / 'docs/ALPHA_V1_2_5_NOTES.md').write_text('`1.2.5-alpha.1`')
+        docs.refresh(self.root, write=True)
+        self.assertIn('[1.2.5-alpha.1](ALPHA_V1_2_5_NOTES.md)', index.read_text())
 
     def test_historical_prose_is_preserved(self):
         before = (self.root / 'README.md').read_text(encoding='utf-8')

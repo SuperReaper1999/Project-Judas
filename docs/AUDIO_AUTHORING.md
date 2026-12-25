@@ -1,4 +1,5 @@
 # Audio assets and emitters
+<!-- judas-feature: Experimental | Opt-in | Route obstructed sound through an opening | #sound-through-a-doorway -->
 
 **The original listening pass was accepted on 2026-09-30. Doorway routing still needs listening validation.** Automated
 checks do not establish perceptual quality, clicks, natural volume or stereo realism.

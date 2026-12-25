@@ -1,4 +1,5 @@
 # Game AI: decisions and project-owned actions
+<!-- judas-feature: Experimental | Example | Try persistent memories, conversations, promises and daily routines -->
 
 Judas provides an optional Utility AI decision mechanism. It does not contain
 predefined combat, hunger, personality, cover selection or social simulation.
@@ -10,7 +11,10 @@ A tiny enemy can offer `patrol` and `hide`. A simulated person can offer meals,
 beds, work and conversations. Both use the same decisions, action lifecycle,
 cooldowns and inspection; the smaller project need not adopt the larger policy.
 
-See also the optional [Community Workshop](../tests/living_world/README.md) for persistent, NPC-specific experiences and relationship facts.
+See also the optional [Community Workshop](../tests/living_world/README.md) for project-owned memories and relationships. Its Experimental examples cover
+firsthand witnessing, addressed reports, competing accounts, trust after
+verification, personal commitments and [daily routines](../tests/living_world/README.md#village-shifts-p6).
+They are source fixtures. Games choose what to observe, save and reward.
 
 Start with the editable [Little Haven project](../projects/ai_workshop/README.md)
 and the [JudasJS API](judasjs/ai.md). Navigation and movement remain existing

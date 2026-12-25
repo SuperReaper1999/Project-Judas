@@ -1,4 +1,5 @@
 # Audio, particles, camera and liquid field
+<!-- judas-feature: Experimental | Opt-in | Trigger supported footsteps and landing dust | #motor-footsteps-and-landing-dust -->
 
 [Index](../JUDASJS.md) · [Entities](entities.md) · [Character](character.md)
 

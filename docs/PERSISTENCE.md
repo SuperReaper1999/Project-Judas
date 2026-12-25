@@ -1,4 +1,5 @@
 # Save slots and cold restoration
+<!-- judas-feature: 2.3.0-alpha.1 | Included | Choose full world, progress only or no saves -->
 
 Choose **Project Settings → World and persistence → Game saves**. The
 [saves API](judasjs/saves.md) shows how to request operations and handle results.

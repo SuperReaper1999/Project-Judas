@@ -1,4 +1,5 @@
 # Compile a whole JudasJS project for Editor Play and desktop Export
+<!-- judas-feature: 2.2.0-alpha.1 | Included | Compile JudasJS to C++ for Play and Export -->
 
 The Linux desktop compiles registered scripts to C++ for
 Editor Play, Run Project, dedicated servers and standalone games. Keep

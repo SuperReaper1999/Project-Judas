@@ -1,4 +1,5 @@
 # Isolated rigid body experiments
+<!-- judas-feature: 2.5.0-alpha.1 | Opt-in | Run bounded seeded physics experiments -->
 
 The Linux SDK tool `judas_physics_runner --axis-v1` exposes a synchronous local
 stdin/stdout contract. No renderer, project code, trainer or network service

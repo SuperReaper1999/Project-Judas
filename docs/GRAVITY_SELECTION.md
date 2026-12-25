@@ -1,4 +1,5 @@
 # Choose gravity for a world, room or actor
+<!-- judas-feature: Experimental | Included | Choose gravity and inspect entity overrides -->
 
 ## First gravity walkthrough
 

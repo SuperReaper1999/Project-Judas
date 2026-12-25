@@ -1,4 +1,5 @@
 # Project Settings and water
+<!-- judas-feature: 2.4.0-alpha.1 | Opt-in | Shape lakes, rivers and coasts with Water Brush | #terrain-v2-lake-basic-water -->
 
 Open **File → Project Settings**. Save project settings separately from the scene. Stop and restart Play after policy changes; controls are locked during Play. Unsaved project changes participate in the normal Save/Discard/Cancel workflow.
 

@@ -1,4 +1,7 @@
 # Using the V2 editor
+<!-- judas-feature: Experimental | Opt-in | Tune wet materials, automatic cover and drying | #wet-surfaces -->
+<!-- judas-feature: 2.5.0-alpha.1 | Included | Orbit a selection and edit landscape brushes | #move-around-and-author-objects -->
+<!-- judas-feature: 2.2.0-alpha.1 | Opt-in | Tune a running script with Live Inspector | #tune-a-running-script -->
 
 The native Linux editor, engine and matching SDK share the qualified development
 workflow in [the readiness matrix](DEVELOPMENT_READINESS.md). Use documentation

@@ -1,4 +1,5 @@
 # Native Android games
+<!-- judas-feature: 2.3.0-alpha.1 | Opt-in | Ask for permissions and use foreground location | #per-game-permissions -->
 
 <!-- judas-release-status:start -->
 Source identity is **Judas Engine Alpha v2.5.0** (`2.5.0-alpha.1`).

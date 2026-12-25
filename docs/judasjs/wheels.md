@@ -1,4 +1,5 @@
 # Wheel — suspension, rolling and tyre contact
+<!-- judas-feature: Experimental | Opt-in | Drive roll and skid feedback from loaded wheels | #surface-feedback -->
 
 [Index](../JUDASJS.md) · [Physics](physics.md) · [Entities/prefabs](entities.md) · [Vehicles V2 authoring and limitations](../VEHICLES_V2.md)
 

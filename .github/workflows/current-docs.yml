@@ -16,6 +16,8 @@ on:
       - 'tools/verification/current-docs.json'
       - 'scripts/check_current_docs.py'
       - 'tests/test_current_docs.py'
+      - 'tests/living_world/README.md'
+      - 'tests/recovery_lab/README.md'
       - '.github/workflows/current-docs.yml'
   pull_request:
     branches: [Experimental, main]
@@ -32,6 +34,8 @@ on:
       - 'tools/verification/current-docs.json'
       - 'scripts/check_current_docs.py'
       - 'tests/test_current_docs.py'
+      - 'tests/living_world/README.md'
+      - 'tests/recovery_lab/README.md'
       - '.github/workflows/current-docs.yml'
   workflow_dispatch:
 

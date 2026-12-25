@@ -1,19 +1,85 @@
 # Judas Engine feature index
 
-Release snapshot: [Judas Engine Alpha v2.1.0](ALPHA_V2_1_0_NOTES.md).
+Choose a task below or browse the core systems by topic. **Included** means
+available in the indicated build within the guide's limits. **Opt-in** needs
+configuration or authoring. **Example** means project code you can adapt.
+Human acceptance covers specific workflows. Guides can include newer changes.
+
+<!-- judas-release-status:start -->
+Source identity is **Judas Engine Alpha v2.5.0** (`2.5.0-alpha.1`).
+[Source notes](ALPHA_V2_5_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
+[Support boundaries](ALPHA_SUPPORT_MATRIX.md).
+
+Recorded release [v2.5.0-alpha.1](https://github.com/SuperReaper1999/Project-Judas/releases/tag/v2.5.0-alpha.1) from [`17ddfaef`](https://github.com/SuperReaper1999/Project-Judas/commit/17ddfaefa82d6498a507dc343d3dea6d8fc8824d).
+Rows link to release notes and the current guide. Experimental rows require
+a development checkout even when the source version still matches the release.
+
+| Availability | Use | Task and owning guide |
+|---|---|---|
+| [2.2.0-alpha.1](ALPHA_V2_2_0_NOTES.md) | Included | [Compile JudasJS to C++ for Play and Export](judasjs/compiled-projects.md) |
+| [2.2.0-alpha.1](ALPHA_V2_2_0_NOTES.md) | Opt-in | [Tune a running script with Live Inspector](EDITOR_GUIDE.md#tune-a-running-script) |
+| [2.3.0-alpha.1](ALPHA_V2_3_0_NOTES.md) | Opt-in | [Ask for permissions and use foreground location](ANDROID.md#per-game-permissions) |
+| [2.3.0-alpha.1](ALPHA_V2_3_0_NOTES.md) | Included | [Choose full world, progress only or no saves](PERSISTENCE.md) |
+| [2.4.0-alpha.1](ALPHA_V2_4_0_NOTES.md) | Opt-in | [Author parallax and geometric displacement](MESH_RELIEF.md) |
+| [2.4.0-alpha.1](ALPHA_V2_4_0_NOTES.md) | Opt-in | [Draw roads, junctions and railways](ROAD_SPLINES.md) |
+| [2.4.0-alpha.1](ALPHA_V2_4_0_NOTES.md) | Opt-in | [Replicate runtime actors and restore a dedicated checkpoint](NETWORKING.md) |
+| [2.4.0-alpha.1](ALPHA_V2_4_0_NOTES.md) | Opt-in | [Shape lakes, rivers and coasts with Water Brush](PROJECT_SETTINGS_AND_WATER.md#terrain-v2-lake-basic-water) |
+| [2.5.0-alpha.1](ALPHA_V2_5_0_NOTES.md) | Opt-in | [Install trusted Linux editor panels and workers](EDITOR_PLUGINS.md) |
+| [2.5.0-alpha.1](ALPHA_V2_5_0_NOTES.md) | Included | [Orbit a selection and edit landscape brushes](EDITOR_GUIDE.md#move-around-and-author-objects) |
+| [2.5.0-alpha.1](ALPHA_V2_5_0_NOTES.md) | Opt-in | [Run bounded seeded physics experiments](PHYSICS_RUNNER.md) |
+| Experimental | Opt-in | [Blend a baked local reflection near a doorway](MATERIALS.md#local-reflections-on-a-pbr-worktop) |
+| Experimental | Opt-in | [Check local host status and checkpoint on clean shutdown](NETWORKING.md#local-dedicated-status-on-linux) |
+| Experimental | Opt-in | [Check support and request a guarded motor return](judasjs/animation-ragdolls.md#guarded-recovery) |
+| Experimental | Included | [Choose gravity and inspect entity overrides](GRAVITY_SELECTION.md) |
+| Experimental | Opt-in | [Drive roll and skid feedback from loaded wheels](judasjs/wheels.md#surface-feedback) |
+| Experimental | Included | [Find commands, edit in context and review pending drafts](EDITOR_RENATUS.md) |
+| Experimental | Opt-in | [Grade adjacent tiles, lift a road or move a linked junction](ROAD_SPLINES.md#fit-a-route-to-a-landscape) |
+| Experimental | Opt-in | [Prepare and verify an offline Linux game patch](GAME_PATCHING.md) |
+| Experimental | Opt-in | [Read named contact surfaces including terrain paint](judasjs/physics.md#gravity-physical-materials-and-runtime-joint-configuration) |
+| Experimental | Opt-in | [Route obstructed sound through an opening](AUDIO_AUTHORING.md#sound-through-a-doorway) |
+| Experimental | Opt-in | [Trigger supported footsteps and landing dust](judasjs/effects-camera.md#motor-footsteps-and-landing-dust) |
+| Experimental | Example | [Try persistent memories, conversations, promises and daily routines](GAME_AI.md) |
+| Experimental | Opt-in | [Tune wet materials, automatic cover and drying](EDITOR_GUIDE.md#wet-surfaces) |
+
+Source identity and publication are separate. The
+[publication record](RELEASE_STATUS.json) is a dated receipt.
+Check the release page for subsequently published packages.
+<!-- judas-release-status:end -->
+
+## What to expect in a project
+
+- **Editing and scripts.** Install the Linux SDK matching your project. Check the
+  [authoring prerequisites](judasjs/compiled-projects.md#launching-an-installed-linux-sdk)
+  before Play. Running field changes are temporary unless copied back.
+  Native editor plugins run with your privileges. Exported games do not load them.
+- **World building.** New roads can follow a landscape in 2.5. A snapped point
+  cannot clear an entire banked bend. On Experimental use the
+  [clearance tool](ROAD_SPLINES.md#lift-a-road-over-a-hill) and grade explicitly.
+  Basic and Advanced water share a footprint. Advanced requires a simulation budget.
+- **Persistence.** [Progress only](PERSISTENCE.md) retains selected game data
+  across scene edits. A full-world save has stricter compatibility checks.
+  A [game patch](GAME_PATCHING.md) stages game files separately from saves.
+  It cannot migrate saves, authenticate a publisher or update the Judas SDK.
+- **Simulation.** The [Recovery Lab](../tests/recovery_lab/README.md) exercises
+  opt-in muscle drives and supported handover. A safe refusal can leave a body
+  physical. Experimental also corrects Celestial force updates across substeps.
+  Test existing orbits before relying on old trajectories.
+
+## Evidence and limits
+
+The [2.5 review](ALPHA_V2_5_0_NOTES.md#desktop-review) and the later Renatus
+human check at `2c91a197` cover different builds. That check covered the combined
+R4/R5 editing tasks. It does not qualify later changes. Village Shifts was
+checked with scripted input, including two cold loads. Treat visual quality,
+audible results and new combinations as separate human checks.
+
 This index describes engine and SDK capabilities, not every JudasJS method or
 every combination of features. The [support matrix](ALPHA_SUPPORT_MATRIX.md)
 sets platform policy; [development readiness](DEVELOPMENT_READINESS.md) records
 what was actually tested. See the [developer index](README.md) for workflows.
 
-- **Included:** available in the release's native Linux engine or tools, within
-  the linked contract. It does not imply human acceptance of every workload.
-- **Opt-in:** requires project configuration, deliberate authoring, or a
-  separately enabled build path. The associated guide owns its limits.
-- **Experimental, source-only or historical:** not a supported release claim.
-  Examples shipped in the SDK are identified by the
-  [SDK inventory](../packaging/sdk-inventory.json) in the source checkout.
-  Some linked source tests and examples are not installed by the SDK.
+The [SDK inventory](../packaging/sdk-inventory.json) describes package contents.
+Source examples and test fixtures may require a checkout.
 
 ## Platforms, tooling and delivery
 
@@ -28,8 +94,9 @@ what was actually tested. See the [developer index](README.md) for workflows.
   updates without installing them, and startup presentation has a bounded
   cooked frame stream and fallback.
   [Exports](EXPORTS.md) · [Distribution](DISTRIBUTION.md) · [Editor](EDITOR_GUIDE.md) · [Startup](STARTUP_LOADING.md)
-- **Not officially supported:** Android APK and Experimental browser exports
-  are opt-in game delivery paths, not qualified releases or editor platforms.
+- **Opt-in:** Android APK and browser exports target games. The Linux editor
+  and SDK remain the official desktop workflow. Check each guide for build
+  prerequisites, device coverage and platform limits.
   Windows maintenance, qualification and official packaging have ended;
   historical packages and independent build notes remain. No official macOS,
   iOS or console pipeline.
@@ -41,7 +108,8 @@ what was actually tested. See the [developer index](README.md) for workflows.
   prefab overrides and Scene/Game views. Play/Stop shares the native runtime;
   scene authoring and live simulation are distinct. Model import covers
   FBX, glTF/GLB and OBJ, reimport recipes, animation takes, material overrides,
-  LOD and cooked render/collision assets.
+  LOD and cooked render/collision assets. Check older manual UV flips when
+  reimporting with [2.4 or later](ALPHA_V2_4_0_NOTES.md#build-the-world).
   [Editor](EDITOR_GUIDE.md) · [Models](MODEL_IMPORT.md) · [Assets](ASSET_PIPELINE.md)
 - **Included:** sprites, orthographic/pixel-perfect cameras, sorting, sprite
   sheets and events, layered tilemaps with collision, separate planar bodies
@@ -51,8 +119,11 @@ what was actually tested. See the [developer index](README.md) for workflows.
 - **Included:** Compiled JudasJS modules with typed declarations, ordered frame/fixed/UI/
   presentation callbacks, authored properties, signals and script debugging.
   Deliberate reload can retain selected JSON state or reject an invalid edit.
-  No Node/DOM runtime, shipped JS-to-native compiler or general parallel script
-  execution. The API inventory maps public members, not independent features.
+  [Play and Export](judasjs/compiled-projects.md) compile registered JudasJS
+  to C++. Linux authoring uses Node.js. Standalone games need neither Node.js
+  nor QuickJS to execute scripts. Unsupported code produces a build diagnostic.
+  Only [eligible independent work](judasjs/compiled-projects.md#experimental-multicore-scripting) can run in parallel. The API inventory
+  checks public members separately from gameplay behaviour.
   [JudasJS](JUDASJS.md) · [API inventory](judasjs/API_INVENTORY.md) · [Debugging](SCRIPT_DEBUGGING.md)
 - **Included:** runtime test harness with scripted inputs, physics event inspection, CPU/GPU
   profiling and discarded-simulation accounting. Synthetic tests are not
@@ -65,7 +136,8 @@ what was actually tested. See the [developer index](README.md) for workflows.
   targets; Lucifer cascaded sunlight, bounded point/spot shadows and gameplay
   light exposure. Off-axis projection and oblique clipping make portal views
   possible, not general teleportation or recursive portal rendering. Native
-  Vulkan mesh experiments are not blanket release qualification.
+  Since [2.3](ALPHA_V2_3_0_NOTES.md#editor-and-rendering), camera and shadow
+  visibility are evaluated separately. An off-camera building can cast a shadow.
   [Renderer](RENDERER_V2.md) · [Lucifer](LUCIFER_V2.md) · [Camera targets](CAMERA_TARGETS.md)
 - **Included:** CPU/GPU particle paths, CPU fallback and budgeted collision or
   impact delivery. Graffiti Workshop paints on actual droplet contacts and
@@ -107,6 +179,12 @@ what was actually tested. See the [developer index](README.md) for workflows.
 
 ## Worlds, simulation and state
 
+- **Opt-in:** [Utility AI](GAME_AI.md) scores game-provided candidates.
+  The game owns action callbacks and relationship policy. The Experimental
+  [Community Workshop](../tests/living_world/README.md) uses separate projects
+  and save identities for its six examples. Village Shifts combines a promise,
+  hunger, work and sleep for two villagers. It does not simulate distant populations.
+
 - **Included:** Terrain V2 heightfields, sculpt/paint, local excavation and
   runtime edits, collision, LOD and residency. Planetary charts and supported
   origin shifts, navigation bakes with bounded updates, and baked maps/minimaps
@@ -129,7 +207,8 @@ what was actually tested. See the [developer index](README.md) for workflows.
   bounded script state, explicit forward migration and previous-good recovery.
   [Input](INPUT.md) · [Local players](LOCAL_MULTIPLAYER.md) · [Streaming](WORLD_STREAMING.md) · [Save evolution](SAVE_EVOLUTION.md)
 - **Opt-in:** trusted-session listen/dedicated networking with authored-root
-  replication and client interpolation, not prediction/rollback or a
-  hostile-internet security guarantee. Local mods and curated game kits are
+  replication, supported runtime prefab replication, dedicated checkpoints
+  and client interpolation. Do not assume prediction, rollback
+  or safety on the public internet. Local mods and curated game kits are
   subject to the game's declared contract; executable mods are trusted code.
   [Networking](NETWORKING.md) · [Modding](MODDING.md)

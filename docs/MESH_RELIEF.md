@@ -1,4 +1,5 @@
 # Mesh height maps
+<!-- judas-feature: 2.4.0-alpha.1 | Opt-in | Author parallax and geometric displacement -->
 
 In the material asset Inspector choose **PBR**, opaque alpha and **Height R linear**.
 Use a texture whose red channel goes from black (low) to white (high).

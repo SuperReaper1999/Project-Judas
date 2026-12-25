@@ -1,7 +1,8 @@
-# Trusted editor panels (Experimental, Linux)
+# Trusted editor panels (Linux)
+<!-- judas-feature: 2.5.0-alpha.1 | Opt-in | Install trusted Linux editor panels and workers -->
 
-This development API adds optional dockable panels to the Linux
-editor. Use a build containing the plugin host. The frozen 2.4 SDK predates it.
+The [2.5 Linux SDK](ALPHA_V2_5_0_NOTES.md) includes the optional plugin kit.
+The 2.4 SDK predates the host. Check the ABI before enabling a bundle.
 
 **Enable only native code you trust.** The library runs in the editor process
 with your permissions. Even library constructors run before ABI validation.
@@ -267,7 +268,7 @@ exit during a run.
 python3 tools/workspace_storage.py run -- python3 tests/editor-plugin/drop.py "$build" "$drop_output"
 ```
 
-## ABI 5 — supervised local process (Linux Experimental)
+## ABI 5 — supervised local process (Linux)
 
 Use a kit whose public header declares `JUDAS_EDITOR_PROCESS_ABI`. Older
 editors reject this descriptor. The first four descriptors retain their own

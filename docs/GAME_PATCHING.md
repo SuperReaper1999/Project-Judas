@@ -1,4 +1,5 @@
 # Local Linux game patches · P3
+<!-- judas-feature: Experimental | Opt-in | Prepare and verify an offline Linux game patch -->
 
 The desktop editor and SDK tool prepare a **game** update between two trusted Linux desktop exports. It is independent of the Judas engine update feed. Normal full exports remain unchanged. Use Python 3.11+ and Linux with libc renameat2 support.
 

@@ -50,6 +50,27 @@ can exclude native source or source-only example projects; identify those paths
 rather than implying every referenced file is installed. Verify staged SDK docs
 and complete inventory/checksums after changing packaged documentation.
 
+## Feature catalogue
+
+Keep the practical instructions and limits in the registered guide under `docs/`.
+Add one single-line comment per distinct task below its title, for example
+`<!-- judas-feature: Experimental | Opt-in | Preview a room -->`.
+Use **Included**, **Opt-in** or **Example**. Use a unique plain-text label.
+The generator links to that guide automatically. Optionally append
+` | #heading-slug` before the closing space and comment delimiter for a
+specific section. The tracked-link check validates these destinations. Keep entries Experimental
+through preparation and human review. After publication, replace Experimental
+with the exact published version, such as `2.5.0-alpha.1`, only for confirmed
+shipped work. Keep the corresponding notes registered while cited.
+
+Run the checks above and review the generated [feature table](FEATURES.md)
+in the diff. A changed or removed entry makes the previous table stale.
+The checker rejects duplicate titles, invalid modes, versions ahead of the
+publication receipt and missing cited notes. It cannot discover a feature
+that nobody documented or verify that an author chose the right release.
+Review feature scope against source, release notes and real workflow evidence.
+Keep individual methods in the separate [API inventory](judasjs/API_INVENTORY.md).
+
 ## Source, publication and contributor authority
 
 `engine-version.json` owns source identity. `RELEASE_STATUS.json` is a dated
