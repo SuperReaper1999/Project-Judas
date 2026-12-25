@@ -423,6 +423,39 @@ void ScriptPropertyLayoutAndUndo() {
     ui.doc.Undo();
     Check(ui.Bytes() == before, "one Undo restores exact scene bytes before the script-property edit");
 }
+void FindByIntent() {
+    InspectorFrames ui;
+    ui.Object().light.emplace();
+    ui.Frame();
+    const auto before = ui.Bytes();
+    auto &stack = ImGui::GetCurrentContext()->OpenPopupStack;
+    auto search = [&](const char *words) {
+        ui.Activate(ui.Window()->GetID("##jumpCard"), false);
+        ui.Frame();
+        ui.Frame();
+        ui.ReplaceText(words);
+        ui.Confirm();
+        ui.Frame();
+    };
+    search("make it collide");
+    if (!Check(!stack.empty() && stack.back().Window && !ui.Object().body && ui.Bytes() == before && !ui.doc.CanUndo(),
+               "typing and pressing Enter cannot attach a missing collider"))
+        return;
+    ui.Activate(stack.back().Window->GetID("Add Physics body###Body"), false);
+    ui.Frame();
+    Check(ui.Object().body && ui.Object().light && ui.doc.CanUndo(), "explicitly choose a matching Add action");
+    const auto attached = ui.Bytes();
+    search("collision shape");
+    Check(ui.state.inspectorTask == "Body" && stack.empty() && ui.Bytes() == attached,
+          "a collision query now opens the existing body without adding another");
+    ui.doc.Undo();
+    ui.Frame();
+    Check(ui.state.inspectorTask.empty() && ui.Bytes() == before && !ui.doc.CanUndo(),
+          "undo of a suggested attachment restores the exact object and closes stale settings");
+    search("change brightness");
+    Check(ui.state.inspectorTask == "Light" && ui.Bytes() == before, "ordinary lighting terms reach the light");
+}
+
 void FocusedSpecialists() {
     for (bool audio : {true, false}) {
         InspectorFrames ui;
@@ -892,6 +925,7 @@ void NativeDeformableAuthoring(){
 int main() {
     try {
         FocusedSpecialists();
+        FindByIntent();
         MaterialGesture();
         SelectionTasks();
         IdleFrames();

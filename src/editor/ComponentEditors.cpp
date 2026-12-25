@@ -368,19 +368,28 @@ void DrawScripts(EditorDocument &doc, SceneObject &o, EditorPanelState &state) {
         } else {
             ImGui::TextWrapped("Script attached. Open its project to inspect the source.");
         }
-        if (record && !record->missing) EditorPanelWidgets::NextActionOnRow("Edit script");
-        ImGui::BeginDisabled(slot.asset.empty());
-        if (EditorDesign::ActionButton("Edit script", EditorDesign::Tone::Secondary))
-            state.editScriptAsset = slot.asset;
-        ImGui::EndDisabled();
-        Checkbox(doc, "Enabled", slot.enabled);
+        const bool focused = state.inspectorTask == "Scripts" && state.mode == EditorMode::Edit &&
+                             record && !record->missing;
+        auto editSource = [&] {
+            ImGui::BeginDisabled(slot.asset.empty());
+            if (EditorDesign::ActionButton(focused ? "Edit shared script" : "Edit script", EditorDesign::Tone::Secondary))
+                state.editScriptAsset = slot.asset;
+            ImGui::SetItemTooltip("Edit the source used by every object with this script.");
+            ImGui::EndDisabled();
+        };
+        if (focused) {
+            ImGui::TextDisabled("Settings on this object");
+            if (!slot.enabled) ImGui::TextWrapped("Script is disabled. These settings take effect when enabled.");
+        } else {
+            if (record && !record->missing) EditorPanelWidgets::NextActionOnRow("Edit script");
+            editSource();
+            Checkbox(doc, "Enabled", slot.enabled);
+        }
         // Native inspection may need a first compile. A folded section
         // must never pay that cost just because the entity was selected.
         const bool native = JudasCompiled::ModuleHost::load != nullptr;
-        if (state.revealScriptFields && native && record && !record->missing)
-            ImGui::SetNextItemOpen(true);
         if (state.mode == EditorMode::Edit && record && !record->missing &&
-            (!native || InspectorDisclosure("Script settings", false, ImGui::GetID("Script settings")))) {
+            (focused || !native || InspectorDisclosure("Script settings", false, ImGui::GetID("Script settings")))) {
             struct Metadata {
                 std::filesystem::file_time_type time;
                 std::string schema, error;
@@ -404,7 +413,7 @@ void DrawScripts(EditorDocument &doc, SceneObject &o, EditorPanelState &state) {
                 if (native && fields.empty())
                     ImGui::TextDisabled("No script settings");
                 if (!fields.empty() &&
-                    (native || InspectorDisclosure(settingsLabel.c_str(), false, ImGui::GetID("Script settings")))) {
+                    (focused || native || InspectorDisclosure(settingsLabel.c_str(), false, ImGui::GetID("Script settings")))) {
                     for (auto &f : fields) {
                         const auto fieldId = ImGui::GetID(f.name.c_str());
                         const auto label = ScriptPropertyLabel(f.name);
@@ -465,6 +474,10 @@ void DrawScripts(EditorDocument &doc, SceneObject &o, EditorPanelState &state) {
             }
             if (!error.empty())
                 ImGui::TextWrapped("Script metadata: %s", error.c_str());
+        }
+        if (focused) {
+            Checkbox(doc, "Enabled", slot.enabled);
+            editSource();
         }
         if (InspectorDisclosure("Replace or remove script", false, ImGui::GetID("Script options"))) {
             if (!slot.asset.empty())

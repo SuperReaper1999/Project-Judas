@@ -220,7 +220,7 @@ void DrawInspectorTasks(const SceneObject &o, EditorPanelState &state, EditorReq
     const auto &task = state.inspectorTask;
     if (o.ui && (task.empty() || task == "Runtime UI")) {
         const auto *asset = state.assets ? state.assets->Find(o.ui->asset) : nullptr;
-        const bool valid = asset && asset->type == AssetType::UI;
+        const bool valid = asset && !asset->missing && asset->type == AssetType::UI;
         ImGui::BeginDisabled(!valid);
         if (ImGui::Button("Edit UI document") && !InspectBoundUI(o, state))
             state.status = "Open the project and check the UI document binding.";

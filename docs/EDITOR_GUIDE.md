@@ -85,13 +85,19 @@ when the selection or document revision changes.
 
 Under the object name, read the X, Y and Z columns across position, rotation
 and scale. A child uses its parent's local frame. Click a value to type, or
-drag to adjust. Choose **Find component...** to search this object's
-components by name or purpose. Pick one to focus it. **All properties** or
-changing selection returns to the full list. Searching never edits the scene.
+drag to adjust. In **Find settings...**, try `brightness` on a light or
+`jump speed` on a starter player. Press Enter to focus the first matching
+section. If the object lacks that capability, the picker can suggest a
+component. For example, search for `make it collide` on a light. Only
+choosing **Add Physics body** attaches one. Undo removes it. **Add component...**
+shows all available choices. These are keyword searches, so custom script
+fields live under **Scripts**. Choose **All properties** or press Escape
+outside a field to return.
 
-- For a starter player, **Movement** exposes speed and
-  jump speed for this instance. **Capsule and ground support** controls body
-  dimensions and slopes. **Edit script** changes shared behaviour.
+- For a starter player, **Movement** exposes speed, jump speed and camera
+  choice on this object. **Capsule and ground support** controls body
+  dimensions and slopes. **Edit shared script** opens the code used by
+  every object with that script.
 - In **Appearance and materials**, a whole-object override affects this instance.
   Expand a part to inspect its source. **Edit shared material** affects all
   users. **Make unique** copies the saved asset and assigns it here. Undo
@@ -101,7 +107,7 @@ changing selection returns to the full list. Searching never edits the scene.
   **Clip and playback** keeps pose layers, limb IK and full-body contacts
   in separate sections. Other components use their existing card names.
 
-Search attached cards by name or purpose. Open **…** on Appearance, Physics
+Open **…** on Appearance, Physics
 body, Animation, Attachment, Capsule & support, Audio emitter, Particle
 emitter, Joint, Ragdoll or Scripts to copy or paste a supported component.
 Pasting replaces that component. Use **Paste to selection** to apply a copied

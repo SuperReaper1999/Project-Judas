@@ -1,5 +1,6 @@
 #include "EditorCreationMenu.h"
 #include "InspectorFieldLabel.h"
+#include "InspectorComponentPicker.h"
 #include "InspectorRows.h"
 #include "InspectorTransform.h"
 #include "TransformField.h"
@@ -32,6 +33,7 @@
 #include <sstream>
 
 using namespace EditorPanelWidgets;
+using namespace InspectorComponents;
 #include "EditorAIWorkflow.h"
 #include "EditorScriptWorkflow.h"
 #include "ModelCollision.h"
@@ -122,87 +124,6 @@ const char *ObjectType(const SceneObject &object) {
     if (!object.scripts.empty())
         return "Scripted object";
     return "Scene object";
-}
-
-EditorVisuals::Icon ComponentIcon(const char *name) {
-    using Icon = EditorVisuals::Icon;
-    const std::string title(name);
-    if (title == "Scripts")
-        return Icon::Script;
-    if (title == "Character motor" || title == "Player start")
-        return Icon::Person;
-    if (title.find("Audio") == 0)
-        return Icon::Audio;
-    if (title.find("Animation") == 0 || title == "Ragdoll")
-        return Icon::Animation;
-    if (title == "Render camera")
-        return Icon::Camera;
-    if (title == "Light")
-        return Icon::Light;
-    if (title == "Runtime UI")
-        return Icon::UI;
-    if (title == "Planet terrain" || title == "Landscape" || title.find("Gravity") == 0)
-        return Icon::Globe;
-    return Icon::Cube;
-}
-
-const char *ComponentTitle(const ComponentEditor &editor, const SceneObject &object) {
-    const std::string name(editor.name);
-    if (name == "Render")
-        return object.render && object.render->shape == SceneShape::Sprite ? "Sprite" : "Appearance";
-    if (name == "Body")
-        return "Physics body";
-    if (name == "Character motor")
-        return "Capsule & support";
-    if (name == "Render camera") return "Lens and output";
-    if (name == "Light") return "Lighting";
-    if (name == "Audio emitter") return "Sound and playback";
-    if (name == "Runtime UI")
-        return "User interface";
-    if (name == "Visual socket")
-        return "Attachment";
-    if (name == "Landscape" && !object.landscape)
-        return "New landscape (Terrain tools)";
-    return editor.name;
-}
-
-const char *ComponentPurpose(const char *name) {
-    const std::string type(name);
-    if (type == "Scripts")
-        return "Game behaviour written in JudasJS. Script source is shared. Exposed values belong to this instance.";
-    if (type == "Render")
-        return "Shared materials affect their users. Instance and part overrides apply here. Collision is separate.";
-    if (type == "Body")
-        return "The shape that collides, and how physics moves it.";
-    if (type == "Character motor")
-        return "Collision and ground support for a character. Its script controls walking and jumping.";
-    if (type == "Animation")
-        return "Play and blend animation on this object's model.";
-    if (type == "Render camera")
-        return "A view of your game, including secondary-camera output.";
-    if (type == "Light")
-        return "Colour, brightness and reach of this light.";
-    if (type == "Audio emitter")
-        return "The sound this object plays.";
-    if (type == "Runtime UI")
-        return "This instance displays a shared interface document.";
-    if (type == "Powertrain")
-        return "Vehicle drive settings and connections to wheels on this chassis.";
-    if (type == "Wheel")
-        return "Vehicle wheel, suspension and tyre settings. Check the chassis binding before driving.";
-    if (type == "Gravity region")
-        return "Uniform (Faithful) for floors and tilted rooms. Radial (Radical) for a planet.";
-    if (type == "Gravity selection")
-        return "Override this entity only. Remove the component to follow spatial regions again.";
-    if (type == "Celestial")
-        return "Newtonian gravity for participating bodies. Use a Gravity region for walking.";
-    if (type == "Basic water")
-        return "An inexpensive water surface and swimming area; no advanced fluid simulation.";
-    if (type == "Landscape")
-        return "An editable landscape with source-owned collision. Opens its terrain authoring workflow.";
-    if (type == "Navigation agent")
-        return "Route following for this character or moving object.";
-    return "";
 }
 
 template <class Publish>
@@ -357,58 +278,6 @@ bool ComponentHeader(EditorDocument &doc, const ComponentEditor &editor, SceneOb
     return open && editor.has(o);
 }
 
-void DrawAddComponentMenu(EditorDocument &doc, SceneObject &o, EditorPanelState &state) {
-    const auto accent = EditorVisuals::AccentColor();
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, {accent.x, accent.y, accent.z, .22f});
-    ImGui::PushStyleColor(ImGuiCol_Border, accent);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {10, 8});
-    ImGui::SetNextItemWidth(-1);
-    ImGui::SetNextWindowSizeConstraints({260, 0}, {600, 420});
-    bool open;
-    {
-        EditorDesign::FieldFrame field;
-        open = ImGui::BeginCombo("##add", "+  Add component...");
-    }
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor(2);
-    if (!open)
-        return;
-    static ImGuiTextFilter filter;
-    if (ImGui::IsWindowAppearing()) {
-        filter.Clear();
-        ImGui::SetKeyboardFocusHere();
-    }
-    if (EditorDesign::Search("Find component", "Find a component...", filter.InputBuf,
-                             sizeof(filter.InputBuf)))
-        filter.Build();
-    std::vector<const ComponentEditor *> editors;
-    for (const auto &editor : ComponentEditorRegistry())
-        editors.push_back(&editor);
-    std::sort(editors.begin(), editors.end(),
-              [](const auto *a, const auto *b) { return std::strcmp(a->name, b->name) < 0; });
-    for (const auto *entry : editors) {
-        const auto &editor = *entry;
-        if (editor.has(o) || (!editor.add && !editor.requestAdd))
-            continue;
-        std::string search = std::string(editor.name) + " " + ComponentTitle(editor, o);
-        if (std::strcmp(editor.name, "Landscape") == 0)
-            search += " ground hills sculpt paint heightmap caves";
-        if (!filter.PassFilter(search.c_str()))
-            continue;
-        const std::string label = std::string(ComponentTitle(editor, o)) + "###" + editor.name;
-        if (EditorDesign::Row(label.c_str(), false)) {
-            if (editor.requestAdd) editor.requestAdd(state);
-            else {
-                doc.BeginEdit();
-                editor.add(o);
-                doc.CommitEdit();
-                state.revealComponent = editor.name;
-            }
-        }
-        if (*ComponentPurpose(editor.name)) ImGui::SetItemTooltip("%s", ComponentPurpose(editor.name));
-    }
-    ImGui::EndCombo();
-}
 } // namespace
 
 void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequests *requests) {
@@ -649,19 +518,10 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     std::stable_sort(attached.begin(), attached.end(),
                      [&](const auto *a, const auto *b) { return priority(a) < priority(b); });
     // Focus the existing card. The component registry is also the task inventory.
-    auto taskTitle = [&](const ComponentEditor &item) -> const char * {
-        const std::string name = item.name;
-        if (name == "Scripts") return o->characterMotor ? "Movement and script settings" : "Behaviour settings";
-        if (name == "Character motor") return "Capsule and ground support";
-        if (name == "Render" && o->render->shape != SceneShape::Sprite) return "Appearance and materials";
-        if (name == "Audio emitter") return "Sound and playback";
-        if (name == "Animation") return "Clip and playback";
-        if (name == "Runtime UI") return "HUD binding";
-        return ComponentTitle(item, *o);
-    };
     if (!state.revealComponent.empty() ||
         std::none_of(attached.begin(), attached.end(), [&](auto *item) { return state.inspectorTask == item->name; }))
         state.inspectorTask.clear();
+    const ComponentEditor *suggestedAddition = nullptr;
     const bool landTools = o->landscape && o->render && state.mode == EditorMode::Edit && state.landscapeControls &&
                            state.inspectorTask.empty() && state.assets && state.assets->Find(o->landscape->asset);
     // Keep authored coordinates immediately below the identity. A focused
@@ -685,39 +545,13 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
             }
         };
         if (movement) {
-            if (ImGui::Button("Movement")) focus("Scripts");
-            EditorPanelWidgets::NextActionOnRow("Find component...     ");
+            if (EditorDesign::ActionButton("Movement")) focus("Scripts");
+            ImGui::SetItemTooltip("Open this character's script settings. The starter script controls movement and camera.");
+            EditorPanelWidgets::NextActionOnRow("Find settings...     ");
         }
-        ImGui::SetNextItemWidth(-1);
-        const float popupWidth = std::min(ImGui::GetWindowViewport()->WorkSize.x, 320.f * ImGui::GetIO().FontGlobalScale);
-        ImGui::SetNextWindowSizeConstraints({popupWidth, 0}, {FLT_MAX, ImGui::GetTextLineHeightWithSpacing() * 14});
-        if (ImGui::BeginCombo("##jumpCard", "Find component...", ImGuiComboFlags_HeightLarge)) {
-            if (ImGui::IsWindowAppearing()) {
-                state.componentFilter[0] = 0;
-                ImGui::SetKeyboardFocusHere();
-            }
-            ImGui::SetNextItemWidth(-1);
-            const bool enter = ImGui::InputTextWithHint("##filterCards", "Filter by name or purpose", state.componentFilter,
-                sizeof(state.componentFilter), ImGuiInputTextFlags_EscapeClearsAll | ImGuiInputTextFlags_EnterReturnsTrue);
-            const ComponentEditor *first = nullptr;
-            for (const auto *item : attached) {
-                if (state.componentFilter[0] &&
-                    !ImStristr(item->name, nullptr, state.componentFilter, nullptr) &&
-                    !ImStristr(taskTitle(*item), nullptr, state.componentFilter, nullptr) &&
-                    !ImStristr(ComponentTitle(*item, *o), nullptr, state.componentFilter, nullptr) &&
-                    !ImStristr(ComponentPurpose(item->name), nullptr, state.componentFilter, nullptr))
-                    continue;
-                if (!first) first = item;
-                ImGui::PushID(item->name);
-                if (ImGui::Selectable(taskTitle(*item))) focus(item->name);
-                ImGui::PopID();
-            }
-            if (!first) ImGui::TextWrapped("No matching component on this object.");
-            else if (enter) {
-                focus(first->name);
-                ImGui::CloseCurrentPopup();
-            }
-            ImGui::EndCombo();
+        if (const auto *picked = FindSettings(*o, state, attached)) {
+            if (picked->has(*o)) focus(picked->name);
+            else suggestedAddition = picked;
         }
     }
     const bool task = !state.inspectorTask.empty();
@@ -795,9 +629,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     for (const auto *entry : attached) {
         const auto &editor = *entry;
         if (task && state.inspectorTask != editor.name) continue;
-        if (inlineFilter && state.componentFilter[0] && !ImStristr(editor.name, nullptr, state.componentFilter, nullptr) &&
-            !ImStristr(ComponentTitle(editor, *o), nullptr, state.componentFilter, nullptr) &&
-            !ImStristr(ComponentPurpose(editor.name), nullptr, state.componentFilter, nullptr)) continue;
+        if (inlineFilter && !ComponentMatches(editor, *o, state.componentFilter)) continue;
         anyVisible = true;
         ImGui::Separator();
         EditorDesign::Surface card(EditorDesign::Tone::Flat, {3, 2});
@@ -1044,6 +876,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         if (auto *selected = doc.SelectedObject())
             DrawAddComponentMenu(doc, *selected, state);
     }
+    if (suggestedAddition) AddComponent(doc, state, *suggestedAddition);
     // Pasting replaces the scene snapshot. Finish drawing all borrowed objects first.
     if (paste && state.mode == EditorMode::Edit) {
         std::string error;

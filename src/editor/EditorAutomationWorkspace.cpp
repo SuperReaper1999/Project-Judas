@@ -571,6 +571,45 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         }
         return;
     }
+    if (std::string(route) == "find-settings") {
+        const auto key = [&](int at, ImGuiKey k) {
+            if (frame == at || frame == at + 1) io.AddKeyEvent(k, frame == at);
+        };
+        chord(12, ImGuiKey_P, true);
+        if (frame == 16) io.AddInputCharactersUTF8("point light");
+        key(18, ImGuiKey_Enter);
+        if (frame == 25) choose("Inspector", "##jumpCard");
+        if (frame == 30) io.AddInputCharactersUTF8("make it collide");
+        key(33, ImGuiKey_Enter);
+        const auto *object = doc.SelectedObject();
+        if (frame == 38) {
+            auto &popups = ImGui::GetCurrentContext()->OpenPopupStack;
+            auto *popup = popups.empty() ? nullptr : popups.back().Window;
+            navigationCheck(object && object->light && !object->body && popup, "search cannot attach a collider");
+            screenshot(std::string(autotest) + ".suggest.png");
+            if (popup) ImGui::ActivateItemByID(popup->GetID("Add Physics body###Body"));
+        }
+        if (frame == 44) {
+            navigationCheck(object && object->body && object->light, "explicit add attaches one body");
+            choose("Inspector", "##jumpCard");
+        }
+        if (frame == 49) io.AddInputCharactersUTF8("collision shape");
+        if (frame == 53) screenshot(std::string(autotest) + ".existing.png");
+        key(55, ImGuiKey_Enter);
+        if (frame == 60) {
+            navigationCheck(ui.inspectorTask == "Body", "search opens the existing body");
+            screenshot(std::string(autotest) + ".physics.png");
+        }
+        chord(62, ImGuiKey_Z);
+        if (frame == 66)
+            navigationCheck(object && !object->body && object->light && ui.inspectorTask.empty(), "undo returns to light");
+        chord(68, ImGuiKey_Z);
+        if (frame == 73) {
+            navigationCheck(!doc.IsDirty() && !doc.CanUndo(), "search and focus added no history");
+            app.m_quit = true;
+        }
+        return;
+    }
     if (std::string(route) == "player-settings") {
         chord(12, ImGuiKey_P, true);
         if (frame == 16) io.AddInputCharactersUTF8("tps");
@@ -619,6 +658,14 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         key(88, ImGuiKey_Escape);
         if (frame == 92) {
             navigationCheck(ui.inspectorTask.empty() && !doc.IsDirty(), "second Escape returns to all properties");
+            choose("Inspector", "##jumpCard");
+        }
+        if (frame == 97) io.AddInputCharactersUTF8("change jump speed");
+        if (frame == 101) screenshot(std::string(autotest) + ".jump.png");
+        key(103, ImGuiKey_Enter);
+        if (frame == 108) {
+            navigationCheck(ui.inspectorTask == "Scripts" && !doc.IsDirty() && values.find("7.5") != std::string::npos,
+                            "finding jump speed preserves the player's values");
             app.m_quit = true;
         }
         return;

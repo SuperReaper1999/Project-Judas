@@ -57,7 +57,15 @@ def check(build, out, api, size, route):
         assert b'gravity-selection.acceleration 0 0 0' in scene.read_bytes()
         print(directory.name,'PASS',flush=True)
         return
+    if route == 'find-settings':
+        for check in ('search cannot attach a collider', 'explicit add attaches one body',
+                      'search opens the existing body', 'undo returns to light', 'search and focus added no history'):
+            assert check + ': PASS' in text and 'FAIL' not in text, log
+        assert before == (path.read_bytes(), scene.read_bytes())
+        print(directory.name, 'PASS', flush=True)
+        return
     if route == 'player-settings':
+        assert "finding jump speed preserves the player's values: PASS" in text, log
         assert 'Escape cancels only the field: PASS' in text and 'second Escape returns to all properties: PASS' in text, log
         assert 'player redo and save: PASS' in text and 'FAIL' not in text, log
         assert b'7.5' in scene.read_bytes() and scene.read_bytes() != before[1], log
@@ -164,5 +172,5 @@ if __name__ == '__main__':
     out.mkdir()
     for api in ('opengl', 'vulkan'):
         for size in ('1280x720', '1920x1080'):
-            for route in ('menu', 'palette', 'gravity', 'properties', 'selection', 'hierarchy', 'player-settings', 'draft-history', 'landscape-brush', 'shift-flatten', 'water-history', 'neighbour', 'world-inspector', 'layouts', 'layouts-large'):
+            for route in ('menu', 'palette', 'gravity', 'properties', 'selection', 'hierarchy', 'find-settings', 'player-settings', 'draft-history', 'landscape-brush', 'shift-flatten', 'water-history', 'neighbour', 'world-inspector', 'layouts', 'layouts-large'):
                 check(build, out, api, size, route)
