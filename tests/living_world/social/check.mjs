@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const code=readFileSync(new URL('accounts.js',import.meta.url));
+const {emptyAccounts,accept,restoreAccounts,opinion}=await import('data:text/javascript;base64,'+code.toString('base64'));
+const report={target:'101',kind:'market',tick:10,sequence:1,confidence:1};
+function send(state,sender,claim,patch={}) {
+    return accept(state,'listener',sender,{...report,witness:sender,claim,...patch},15,10);
+}
+const state=emptyAccounts();
+for (const patch of [{sequence:0},{tick:16},{witness:'other'},{confidence:.2},{target:''},{tick:5}])
+    assert.equal(send(state,'first',1,patch),false);
+assert.equal(send(state,'listener',1),false);
+assert.equal(send(state,'first',0),false);
+assert.deepEqual(state,emptyAccounts());
+assert.ok(send(state,'first',1));
+assert.equal(send(state,'first',-1),false);
+assert.equal(send(state,'second',-1,{target:'102'}),false);
+assert.ok(send(state,'second',-1));
+const rank=id=>id==='first'?.9:.3;
+const score=s=>opinion(s,15,10,rank);
+const reversed=emptyAccounts();
+send(reversed,'second',-1);
+send(reversed,'first',1);
+assert.equal(score(state),score(reversed));
+assert.ok(Math.abs(score(state)-.3)<1e-8);
+assert.equal(opinion(state,15,10,()=>.5),0);
+assert.equal(opinion(state,15,10,()=>NaN),0);
+assert.equal(opinion(state,20,10,rank),0);
+assert.ok(send(state,'third',1) && send(state,'fourth',1));
+assert.equal(score(state),score(reversed));
+assert.equal(send(state,'fifth',1),false);
+const restored=restoreAccounts(JSON.parse(JSON.stringify(state)),'listener',15);
+assert.equal(send(restored,'second',1),false);
+assert.throws(()=>restoreAccounts({...state,reports:[state.reports[0],state.reports[0]]},'listener',15));
+assert.throws(()=>restoreAccounts(state,'listener',9));
+assert.ok(send(restored,'second',-1,{sequence:2,tick:14}));
+assert.equal(restored.reports.length,1);
+assert.equal(send(restored,'first',1),false);
+assert.equal(state.reports.length,4);
+console.log('Source limits, conflict order, duplicate rejection, expiry, bounded replacement and recovery passed');

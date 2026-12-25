@@ -139,3 +139,49 @@ compatibility alone cannot approve a changed world.
 
 Run the same qualification command above with a fresh directory and append
 `--witness` to exercise the wall, sharing, cycle, cold-load and eviction controls.
+
+## Autonomous conversations and conflicting accounts
+
+Generate the separate four-person **Community Conversation** project.
+
+```sh
+python3 -B tests/living_world/social/prepare.py build/conversation
+```
+
+Open **build/conversation/Community.judasproj**, press Play and watch **Live
+decisions**. Mara and Jo witness the same market event and disagree about
+whether the stall is open. Their interpretations are scripted. The witnesses
+independently choose a visible listener using affinity and distance. Mara
+speaks first. By default Eli approaches while Ada hears nothing.
+
+- **H** cycles the listeners' reliability presets between favouring Mara,
+  favouring Jo and equal trust. Existing reports are re-evaluated. Favouring
+  Jo makes Eli head away. With equal evidence he waits.
+- **T** starts a new market event and swaps which friend the witnesses
+  prefer. A listener must still be visible and close enough. **D** removes
+  the stall. **K** saves and **L** loads in the separate conversation slot.
+- The first exchange is deliberately quick. The automated test saves at
+  tick 60 between the two reports and checks continuation in a new process.
+
+For your own script use [accounts.js](social/accounts.js) alongside the P1
+ledger and P2 witness helper. Save one `emptyAccounts()` object per listener
+and call `restoreAccounts(snapshot, ownerId, tick)` on load. In a targeted
+signal handler check the game channel, participants, live subject and expected
+event before calling `accept(state,ownerId,senderId,message,tick,lifetime)`.
+Use a direct witness report with the game's signed `claim` (+1 or -1).
+Only the original witness can submit it. Keep a sender's delivery marker in
+saved state, including when resuming an active Utility action.
+
+`opinion(state,tick,lifetime,reliabilityForSender)` compares the strongest
+trusted source on each side, scaled by remaining event life. Positive and
+negative values feed separate Utility candidates. Zero means no preference.
+In this project evidence expires after 1800 fixed ticks. Keep one shared
+simulation clock and increasing event IDs. Each listener keeps only the most
+recent accepted event and the first four distinct witnesses in delivery order.
+Expired evidence scores zero. The record remains until replaced to prevent
+replay. Reports never write relationship rewards. This example assumes trusted
+game scripts, fixed participants and one active dispute, with no forwarding
+or durable message queue. P1 and P2 assets and save identities stay separate.
+
+Run `node tests/living_world/social/check.mjs` and append `--social` to the
+desktop qualification command with a new output directory.
