@@ -627,7 +627,8 @@ void Runtime::Wait() {
 
 // Short, synchronous gameplay edits. Keep the previous resident until both
 // strips, the immutable triangle cook and a replacement body are ready.
-bool TerrainV2::Runtime::SetRoad(const std::vector<glm::vec3>& points,float width,std::string& error) {
+bool TerrainV2::Runtime::SetRoad(const std::vector<glm::vec3>& points,float width,std::string& error,
+                                 Runtime* bed,Runtime* neighbour,float shoulder,float clearance) {
     const auto* d=Definition();
     if(source || pending || !d || !d->body || d->body->motion!=SceneBodyMotion::Static ||
        d->body->sensor || d->parent || d->planet || d->landscape || d->deformable ||
@@ -670,6 +671,21 @@ bool TerrainV2::Runtime::SetRoad(const std::vector<glm::vec3>& points,float widt
             {d->transform.position,d->transform.rotation},false,0,d->body->friction,d->body->restitution);
         if(!resident.body.IsValid()){error="Road collision allocation failed";return false;}
         ids.insert(resident.body.id);
+        if(bed){
+            // This actor stays invisible to queries during the synchronous
+            // terrain prepare/commit. No script or step runs before the swap.
+            physics.SetBodyEnabled(resident.body,false);
+            if(d->transform.rotation!=glm::quat(1,0,0,0) || !d->body->enabled ||
+               !world.IsPublished(owner)){
+                error="Grade requires an active axis-aligned road owner";
+                physics.DestroyBody(resident.body);
+                return false;
+            }
+            if(!bed->GradeBed(bend,profile,d->transform.position,neighbour,shoulder,clearance,error)){
+                physics.DestroyBody(resident.body);
+                return false;
+            }
+        }
     }catch(const std::exception& e){
         if(resident.body.IsValid())physics.DestroyBody(resident.body);
         error=e.what();

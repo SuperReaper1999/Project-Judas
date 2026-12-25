@@ -2,6 +2,10 @@
 #include "TerrainSource.h"
 
 namespace TerrainV2 {
+struct RoadGrade {
+    uint64_t landscape=0, neighbour=0;
+    float shoulder=2, clearance=.15f;
+};
 struct SurfaceBrush {
     enum class Kind { Raise, Lower, Flatten, Smooth, Paint };
     Kind kind = Kind::Raise;

@@ -1472,7 +1472,7 @@
     {
       "symbol": "Terrain.setRoad",
       "minimum": 2,
-      "maximum": 2
+      "maximum": 3
     },
     {
       "symbol": "Terrain.surfaceBrush",

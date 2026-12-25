@@ -108,12 +108,27 @@ bool RuntimeTerrain::Restore(uint64_t id,const std::string& bytes,std::string& e
  records[id].landscape=std::move(runtime);return true;
 }
 
-bool RuntimeTerrain::SetRoad(uint64_t id,const std::vector<glm::vec3>& points,float width,std::string& error){
+bool RuntimeTerrain::SetRoad(uint64_t id,const std::vector<glm::vec3>& points,float width,std::string& error,
+                             const TerrainV2::RoadGrade* grade){
+    auto lookup=[&](uint64_t tile)->TerrainV2::Runtime*{
+        auto it=records.find(tile);
+        return it==records.end()?nullptr:it->second.landscape.get();
+    };
+    auto apply=[&](TerrainV2::Runtime& road){
+        if(!grade)return road.SetRoad(points,width,error);
+        auto* bed=lookup(grade->landscape);
+        auto* peer=lookup(grade->neighbour);
+        if(!bed || (grade->neighbour && !peer) || bed==peer || bed==&road || peer==&road){
+            error="Choose distinct live landscape owners for grading";
+            return false;
+        }
+        return road.SetRoad(points,width,error,bed,peer,grade->shoulder,grade->clearance);
+    };
     if(auto it=records.find(id);it!=records.end())
-        return it->second.landscape->SetRoad(points,width,error);
+        return apply(*it->second.landscape);
     if(records.size()>=MaxVolumes){error="terrain owner budget exceeded";return false;}
     auto runtime=std::make_unique<TerrainV2::Runtime>(world,id);
-    if(!runtime->SetRoad(points,width,error))return false;
+    if(!apply(*runtime))return false;
     records[id].landscape=std::move(runtime);
     return true;
 }

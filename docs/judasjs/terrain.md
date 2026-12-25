@@ -139,3 +139,31 @@ Full-world saves include the recipe and rebuild it before script restore.
 Create in fresh start only. Save the controls in script state as well if you
 need to edit the list after loading. There is no automatic terrain grading,
 traffic, junction creation, navigation rebake or vehicle relocation.
+
+### Explicit road grading
+
+Pass a third argument to request cut and fill on one gameplay landscape or
+two matching full-edge neighbours. Omitting the argument leaves terrain alone.
+
+```js
+const built = route.setRoad(points, 7, {
+  landscape: ground.id, neighbour: nextTile.id, shoulder: 3, clearance: 0.15
+});
+```
+
+Use live, enabled, axis-aligned owners. Only planar heightfields without
+excavations, up to 129 × 129 samples and 64 chunks per tile, are supported.
+Keep the route plus its half width, one sample spacing and shoulder inside
+the selected bounds. Clearance drops the bed below the road by 0.02–1 m
+(default 0.15 m). Shoulder blends back to the original surface over 0–20 m
+(default 2 m). Paint stays intact. Both selected tiles must actually change.
+
+A busy landscape returns false. Retry later. Invalid grades, including a
+no-op, throw without replacing the prior road. This bounded operation waits
+for terrain preparation before publishing both the grade and road in the
+same gameplay call. Use it for occasional construction away from actors,
+never continuously while dragging. It may stall the frame. Full-world saves
+restore terrain deltas and road geometry separately without grading again.
+Moving a road later does not undo previous earthworks. Rendering still uses
+normal terrain LOD and page residency. Do not assume visual alignment at
+every distance or with arbitrarily steep terrain.

@@ -17,6 +17,7 @@
 #include <unordered_set>
 
 class RuntimeWorld;
+namespace RoadSpline { struct Bend; struct Profile; }
 struct CollisionAsset;
 struct SceneObject;
 struct PlanetView;
@@ -30,7 +31,8 @@ class Runtime {
     void ReleaseGraphics();
     Runtime(RuntimeWorld &, uint64_t owner);
     ~Runtime();
-    bool SetRoad(const std::vector<glm::vec3>&, float, std::string&);
+    bool SetRoad(const std::vector<glm::vec3>&, float, std::string&, Runtime* bed=nullptr,
+                 Runtime* neighbour=nullptr, float shoulder=2, float clearance=.15f);
     bool Create(Source, std::string &);
     bool Install(PreparedAsset &, std::string &);
     bool Brush(glm::vec3 worldPoint, const Edit &, std::string &);
@@ -116,6 +118,8 @@ class Runtime {
     void Rollback(const std::vector<BodyHandle>&);
     void Commit(const std::vector<BodyHandle>&);
     bool Publish(std::string &);
+    bool GradeBed(const RoadSpline::Bend&, const RoadSpline::Profile&, glm::vec3 origin, Runtime*, float, float, std::string&);
+    bool SubmitPair(Runtime&, std::shared_ptr<Source>, std::vector<ChunkKey>, std::shared_ptr<Source>, std::vector<ChunkKey>, std::string&);
     bool SubmitSurface(std::shared_ptr<Source>,std::vector<ChunkKey>,std::string&);
     void CommitPresentation();
     void SyncMaterialDemand(bool sourceChanged = false);

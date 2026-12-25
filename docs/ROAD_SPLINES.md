@@ -234,3 +234,9 @@ using a new output path. The Vehicles Workshop driver first gets a short
 straight, then a bend before throttle. Three invalid replacements must leave
 the new support intact. The test compares cold continuation to uninterrupted
 driving and checks that the project Assets tree is unchanged.
+
+For explicit gameplay cut/fill, see [road grading](judasjs/terrain.md#explicit-road-grading).
+Run the same desktop test command with `tests/test_runtime_grade.py` and
+a new output directory. The car starts on a single graded tile and drives
+across a second after a script extends the road. The test samples the bed
+separately from road collision and compares the drive after a cold reload.

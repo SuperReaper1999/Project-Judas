@@ -6,7 +6,7 @@
 class RuntimeWorld;
 struct CollisionAsset;
 #include "terrain/TerrainStatus.h"
-namespace TerrainV2 { struct Source; struct SurfaceBrush; struct SolidSnapshot; struct PreparedAsset; class Runtime; }
+namespace TerrainV2 { struct Source; struct SurfaceBrush; struct RoadGrade; struct SolidSnapshot; struct PreparedAsset; class Runtime; }
 struct PlanetView;
 namespace JudasLighting { struct ShadowCaster; }
 // Optional world-owned mutable instances. Workers own immutable copies only.
@@ -14,7 +14,7 @@ namespace JudasLighting { struct ShadowCaster; }
 class RuntimeTerrain {
 public:
  explicit RuntimeTerrain(RuntimeWorld&);~RuntimeTerrain();
- bool SetRoad(uint64_t,const std::vector<glm::vec3>&,float,std::string&);
+ bool SetRoad(uint64_t,const std::vector<glm::vec3>&,float,std::string&,const TerrainV2::RoadGrade* grade=nullptr);
  bool CreateLandscape(uint64_t,TerrainV2::Source,std::string&);
  bool CreateAsset(uint64_t,const std::string&,std::string&);
  bool InstallPrepared(uint64_t,TerrainV2::PreparedAsset&,std::string&);

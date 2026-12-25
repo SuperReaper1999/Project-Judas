@@ -9,8 +9,8 @@ export class Terrain {
     get state() {
         return call("terrainState", this.id);
     }
-    setRoad(points, width) {
-        return call("terrainRoad", this.id, points, width);
+    setRoad(points, width, grade = undefined) {
+        return call("terrainRoad", this.id, points, width, grade);
     }
     createLandscape(source) {
         return call("terrainLandscape", this.id, source);

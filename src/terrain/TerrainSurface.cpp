@@ -1,3 +1,4 @@
+#include "../road/RoadGradePair.h"
 #include "TerrainSamples.h"
 #include "TerrainPairGrid.h"
 #include "RuntimeWorld.h"
@@ -7,6 +8,20 @@
 
 namespace TerrainV2 {
 namespace {
+Source DenseGrid(const Source& s){
+    Source result=s;
+    if(s.storage){
+        result.storage.reset();
+        result.heights.resize(SampleCount(s));
+        result.weights.resize(SampleCount(s));
+        for(size_t i=0;i<SampleCount(s);++i){
+            const auto value=s.storage->Read(i);
+            result.heights[i]=value.height;
+            result.weights[i]=value.weights;
+        }
+    }
+    return result;
+}
 // Materialise only the bounded pair. Keep both immutable asset backings
 // intact and scatter only changed samples into each private overlay.
 bool PairDab(const Source& a,const Source& b,glm::vec3 offset,glm::vec3 local,
@@ -18,21 +33,7 @@ bool PairDab(const Source& a,const Source& b,glm::vec3 offset,glm::vec3 local,
         error="Use matching planar heightfields up to 513 x 513 with the same layers and no excavation";
         return false;
     }
-    auto dense=[](const Source& s){
-        Source result=s;
-        if(s.storage){
-            result.storage.reset();
-            result.heights.resize(SampleCount(s));
-            result.weights.resize(SampleCount(s));
-            for(size_t i=0;i<SampleCount(s);++i){
-                const auto value=s.storage->Read(i);
-                result.heights[i]=value.height;
-                result.weights[i]=value.weights;
-            }
-        }
-        return result;
-    };
-    const auto first=dense(a),second=dense(b);
+    const auto first=DenseGrid(a),second=DenseGrid(b);
     Source grid;
     if(!TerrainPair::PairGrid(first,second,offset,grid,error))return false;
     grid.chunkCells=a.chunkCells;
@@ -110,19 +111,7 @@ bool Runtime::Surface(glm::vec3 point, const SurfaceBrush &brush, std::string &e
         };
         auto [first,keysA]=prepare(*this,a,point-pose.position);
         auto [second,keysB]=prepare(*other,b,point-peer.position);
-        if(!SubmitSurface(std::move(first),std::move(keysA),error))return false;
-        try {
-            if(!other->SubmitSurface(std::move(second),std::move(keysB),error)){
-                FinishEdit(error);
-                return false;
-            }
-        } catch (...) {
-            FinishEdit("Paired landscape submission failed");
-            throw;
-        }
-        partner=other;
-        other->partner=this;
-        return true;
+        return SubmitPair(*other,std::move(first),std::move(keysA),std::move(second),std::move(keysB),error);
     }
     glm::vec3 local;
     if (!SourcePoint(*source, glm::conjugate(pose.rotation) * (point - pose.position), local,
@@ -137,6 +126,86 @@ bool Runtime::Surface(glm::vec3 point, const SurfaceBrush &brush, std::string &e
         return false;
     return SubmitSurface(std::move(next),std::move(dirty),error);
 }
+bool Runtime::SubmitPair(Runtime& other,std::shared_ptr<Source> first,std::vector<ChunkKey> keysA,
+                         std::shared_ptr<Source> second,std::vector<ChunkKey> keysB,std::string& error){
+    if(!SubmitSurface(std::move(first),std::move(keysA),error))return false;
+    try {
+        if(!other.SubmitSurface(std::move(second),std::move(keysB),error)){
+            FinishEdit(error);
+            return false;
+        }
+    } catch (...) {
+        FinishEdit("Paired landscape submission failed");
+        throw;
+    }
+    partner=&other;
+    other.partner=this;
+    return true;
+}
+
+// Resolve the grade in a private dense copy. Only sparse deltas go back
+// into asset-backed sources. The normal surface jobs own LOD, nav and cooks.
+bool Runtime::GradeBed(const RoadSpline::Bend& bend,const RoadSpline::Profile& profile,
+                       glm::vec3 origin,Runtime* peer,float shoulder,float clearance,std::string& error){
+    auto eligible=[](const Runtime& tile){
+        const auto* d=tile.Definition();
+        const auto& s=tile.source;
+        return s && d && !tile.pending && tile.world.IsPublished(tile.owner) && d->body &&
+            d->body->enabled && !d->body->sensor && d->transform.rotation==glm::quat(1,0,0,0) &&
+            !s->chart && s->edits.empty() && s->samplesX<=129 && s->samplesZ<=129 &&
+            size_t(s->ChunksX())*s->ChunksZ()<=64;
+    };
+    if(!eligible(*this) || (peer && !eligible(*peer))){
+        error="Grade requires idle, upright planar tiles up to 129 x 129 and 64 chunks each without excavation";
+        return false;
+    }
+    const auto base=Definition()->transform.position;
+    const auto offset=peer?peer->Definition()->transform.position-base:glm::vec3(0);
+    auto a=DenseGrid(*source);
+    auto b=peer?DenseGrid(*peer->source):Source{};
+    RoadSpline::Bend local;
+    local.rows=bend.rows;
+    const glm::vec2 half=glm::vec2(a.samplesX-1,a.samplesZ-1)*(.5f*a.spacing);
+    const glm::vec2 delta(offset.x,offset.z);
+    const auto margin=profile.width*.5f+a.spacing+shoulder;
+    for(auto& row:local.rows){
+        row.center+=origin-base;
+        const glm::vec2 point(row.center.x,row.center.z);
+        if(glm::any(glm::greaterThan(glm::abs(point-delta*.5f)+margin,half+glm::abs(delta)*.5f))){
+            error="Keep the entire road and shoulder inside the selected landscape bounds";
+            return false;
+        }
+    }
+    RoadSpline::Earthworks stats;
+    if(peer){
+        if(!RoadSpline::GradePair(a,b,offset,local,profile,shoulder,clearance,stats,error))return false;
+    }else if(!RoadSpline::Grade(a,local,profile,shoulder,clearance,stats,error))return false;
+
+    auto prepare=[](const Source& original,const Source& graded){
+        RasterChanges changes;
+        std::set<ChunkKey> dirty;
+        for(size_t i=0;i<graded.heights.size();++i){
+            if(graded.heights[i]==HeightSample(original,i))continue;
+            changes[uint32_t(i)]={graded.heights[i],WeightSample(original,i)};
+            const glm::vec3 point{float(i%original.samplesX)-(original.samplesX-1)*.5f,0,
+                                  float(i/original.samplesX)-(original.samplesZ-1)*.5f};
+            for(auto key:Affected(original,{Edit::Kind::Remove,point*original.spacing,0}))
+                dirty.insert(key);
+        }
+        auto next=std::make_shared<Source>(original);
+        SetSamples(*next,changes);
+        return std::make_pair(std::move(next),std::vector<ChunkKey>(dirty.begin(),dirty.end()));
+    };
+    auto [first,keysA]=prepare(*source,a);
+    if(peer){
+        auto [second,keysB]=prepare(*peer->source,b);
+        if(!SubmitPair(*peer,std::move(first),std::move(keysA),std::move(second),std::move(keysB),error))return false;
+    }else if(!SubmitSurface(std::move(first),std::move(keysA),error))return false;
+    Wait();
+    error=status.error;
+    return error.empty();
+}
+
 bool Runtime::SubmitSurface(std::shared_ptr<Source> next,std::vector<ChunkKey> dirty,std::string& error){
     // Only asset-backed saves need sparse overrides. Procedural sources already
     // save all their native samples. Never accept an edit that cannot be saved.

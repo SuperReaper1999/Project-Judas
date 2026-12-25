@@ -115,7 +115,40 @@ JSValue HandleTerrain(BindingContext &context, const std::string &op, int argc,
                 if(!valid)return JS_ThrowTypeError(c,"Invalid local road point");
                 points.emplace_back(p);
             }
-            if(!world.LiveTerrain().SetRoad(owner,points,float(width),error))
+            TerrainV2::RoadGrade grade;
+            const auto options=arg(4);
+            if(!JS_IsUndefined(options)){
+                if(s->inPresentation || world.NetworkClient())
+                    return JS_ThrowTypeError(c,"Road grading requires authoritative gameplay");
+                if(!KnownOptions(c,options,{"landscape","neighbour","shoulder","clearance"}))
+                    return JS_ThrowTypeError(c,"Expected road grade settings");
+                auto identity=[&](const char* key,uint64_t& id,bool optional){
+                    auto field=JS_GetPropertyStr(c,options,key);
+                    bool absent=JS_IsUndefined(field);
+                    auto text=JS_IsString(field)?String(c,field):std::string{};
+                    JS_FreeValue(c,field);
+                    if(absent)return optional;
+                    if(text.empty() || text.find_first_not_of("0123456789")!=std::string::npos)return false;
+                    try{id=std::stoull(text);}catch(...){return false;}
+                    return id && id!=owner && world.RuntimeDefinition(id);
+                };
+                auto dimension=[&](const char* key,float& out){
+                    auto field=JS_GetPropertyStr(c,options,key);
+                    double value=out;
+                    bool valid=JS_IsUndefined(field) || (JS_IsNumber(field) &&
+                        JS_ToFloat64(c,&value,field)==0 && std::isfinite(value) && std::abs(value)<=20);
+                    JS_FreeValue(c,field);
+                    if(valid)out=float(value);
+                    return valid;
+                };
+                if(!identity("landscape",grade.landscape,false) || !identity("neighbour",grade.neighbour,true) ||
+                   grade.landscape==grade.neighbour || !dimension("shoulder",grade.shoulder) ||
+                   !dimension("clearance",grade.clearance))
+                    return JS_ThrowTypeError(c,"Invalid grading owner or dimensions");
+                if(world.RuntimeTerrainBusy(grade.landscape) ||
+                   (grade.neighbour && world.RuntimeTerrainBusy(grade.neighbour)))return JS_FALSE;
+            }
+            if(!world.LiveTerrain().SetRoad(owner,points,float(width),error,grade.landscape?&grade:nullptr))
                 return JS_ThrowTypeError(c,"%s",error.c_str());
             return JS_TRUE;
         }
