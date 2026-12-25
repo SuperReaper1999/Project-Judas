@@ -242,7 +242,8 @@ struct EditorPanelState {
     std::string hierarchySearch;
     SceneObjectId hierarchyObservedSelection = kInvalidSceneObjectId;
     SceneObjectId revealHierarchyObject = kInvalidSceneObjectId;
-    std::set<SceneObjectId> collapsedHierarchyParents;
+    std::set<SceneObjectId> collapsedHierarchyParents, collapsedSearchParents;
+    SceneObjectId hierarchyKeyboardTarget = kInvalidSceneObjectId;
     std::string status;
     std::string revealComponent;
     // Navigation only. Values, transactions and undo remain with each editor.

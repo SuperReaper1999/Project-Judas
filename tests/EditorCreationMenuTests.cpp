@@ -262,6 +262,11 @@ int main() {
               "changed project tag definitions invalidate the same query");
         check(tree.HierarchyRows("Leaf").size() == 3 && tree.HierarchyRows("").size() == 4,
               "name search includes ancestors and clearing the query restores every row");
+        const auto& branchRows = tree.HierarchyRows("bRancH");
+        check(branchRows.size() == 3 && branchRows.front().id == trunk && branchRows.front().visibleChildren == 1 &&
+              branchRows[1].id == branch && branchRows[1].visibleChildren == 1 &&
+              branchRows.back().id == leaf && branchRows.back().visibleChildren == 0,
+              "finding a parent by name keeps its actual subtree including an earlier-serialized child");
         tree.BeginEdit();
         scene.Find(leaf)->name = "Renamed leaf";
         tree.CommitEdit();

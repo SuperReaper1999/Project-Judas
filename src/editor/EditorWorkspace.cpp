@@ -118,7 +118,7 @@ void EditorWorkspace::BuildDefault(const std::string &workspace, ImVec2 size) {
     // Fresh layouts must grow their property rails with readable UI text.
     // Loaded/user dock trees are retained verbatim and never resized here.
     const float scale = ImGui::GetIO().FontGlobalScale;
-    const float leftWidth = std::min(size.x * .205f, std::clamp(size.x * .155f, 198.f, 250.f) * scale);
+    const float leftWidth = std::min(size.x * .205f, std::clamp(size.x * .155f, 222.f, 250.f) * scale);
     const float rightWidth = std::min(size.x * .35f, std::clamp(size.x * .235f, 300.f, 365.f) * scale);
     ImGuiID center = dockspace;
     if (workspace == "UI") {

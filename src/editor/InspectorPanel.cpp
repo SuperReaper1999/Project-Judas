@@ -590,6 +590,23 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         ImGui::Dummy({iconSize, iconSize});
         ImGui::SameLine();
         ImGui::TextDisabled("%s", ObjectType(*o));
+        if (const auto *parent = doc.GetScene().Find(o->parent)) {
+            ImGui::SameLine();
+            const auto &name = parent->name;
+            const std::string label = "In " + (name.empty() ? std::string("unnamed object") : name) + "###selectParent";
+            ImGui::PushStyleColor(ImGuiCol_Text, EditorVisuals::AccentColor());
+            const bool goUp = EditorDesign::Row(label.c_str(), false, {-1, ImGui::GetTextLineHeight()});
+            ImGui::PopStyleColor();
+            if (goUp) {
+                doc.Select(parent->id);
+                state.revealHierarchyObject = parent->id;
+                state.showHierarchy = true;
+                authoredLock.reset();
+                ImGui::End();
+                return;
+            }
+            ImGui::SetItemTooltip("Select parent: %s", name.c_str());
+        }
         if (state.inspectorTask.empty() && o->render && !o->landscape &&
             o->render->shape == SceneShape::Mesh && !o->render->meshAsset.empty()) {
             // The asset authoring panel is available after Stop, not during Play.

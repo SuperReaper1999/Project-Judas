@@ -328,6 +328,98 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         navigationCheck(active, name);
         if (active) ImGui::ActivateItemByID(dialog->GetID(button));
     };
+    if (std::string(route) == "hierarchy") {
+        const auto key = [&](int at, ImGuiKey k) {
+            if (frame == at || frame == at + 1) io.AddKeyEvent(k, frame == at);
+        };
+        const auto find = [&](const char *name) -> const SceneObject * {
+            for (const auto &object : doc.GetScene().Objects())
+                if (object.name == name) return &object;
+            return nullptr;
+        };
+        const auto *player = find("Third-person player");
+        const auto *lamp = find("Spot light");
+        const auto *camera = find("Render camera");
+        const auto child = [&](int at, const char *query, const char *label) {
+            if (frame == at) {
+                auto *panel = ImGui::FindWindowByName("Hierarchy");
+                const bool ready = panel && player && doc.Selected() == player->id;
+                navigationCheck(ready, "child command targets the selected player");
+                if (ready) {
+                    const int id = static_cast<int>(player->id);
+                    ImGui::ActivateItemByID(ImHashStr("Add child", 0, ImHashData(&id, sizeof(id), panel->ID)));
+                }
+            }
+            if (frame == at + 5) io.AddInputCharactersUTF8(query);
+            if (frame == at + 9) {
+                auto &popups = ImGui::GetCurrentContext()->OpenPopupStack;
+                auto *popup = popups.empty() ? nullptr : popups.back().Window;
+                navigationCheck(popup && popup->Active, "child menu open");
+                if (popup) ImGui::ActivateItemByID(popup->GetID(label));
+            }
+        };
+        chord(12, ImGuiKey_P, true);
+        if (frame == 16) io.AddInputCharactersUTF8("tps");
+        key(18, ImGuiKey_Enter);
+        key(23, ImGuiKey_F);
+        if (frame == 26)
+            navigationCheck(player && player->characterMotor && player->render && !player->scripts.empty() &&
+                                doc.GetScene().Objects().size() == 14, "starter retains the existing single root");
+        child(28, "spot light", "Spot light");
+        if (frame == 44) {
+            navigationCheck(lamp && player && lamp->parent == player->id && doc.Selected() == lamp->id,
+                            "first real child selected");
+            choose("Inspector", "###selectParent");
+        }
+        child(50, "render camera", "Render camera");
+        if (frame == 67) {
+            navigationCheck(camera && player && camera->renderCamera && camera->parent == player->id &&
+                            doc.Selected() == camera->id && doc.GetScene().Objects().size() == 16,
+                            "two children under the same character");
+            screenshot(std::string(autotest) + ".camera.png");
+        }
+        // Search the actual rail. Children need not contain any of the search text.
+        if (frame == 70) choose("Hierarchy", "##hierarchySearch");
+        if (frame == 74) io.AddInputCharactersUTF8("THIRD-PERSON");
+        const auto click = [&](int at, int index, float x) {
+            if (frame < at || frame > at + 2) return;
+            auto *list = draftPanel("Hierarchy/list");
+            if (!list) { navigationCheck(false, "tree list visible"); return; }
+            const float pitch = std::floor(std::max(ImGui::GetTextLineHeightWithSpacing(),
+                                                    23.f * io.FontGlobalScale) + ImGui::GetStyle().ItemSpacing.y);
+            ViewportPointer({list->DC.CursorStartPos.x + x, list->DC.CursorStartPos.y + pitch * (index + .4f)},
+                            frame == at ? -1 : frame == at + 1, "Hierarchy");
+        };
+        click(80, 0, 8);
+        if (frame == 85)
+            navigationCheck(ui.hierarchySearch == "THIRD-PERSON" && player && camera &&
+                            ui.collapsedSearchParents.count(player->id) && doc.Selected() == camera->id,
+                            "folding a filtered branch keeps selection");
+        click(90, 0, 8);
+        click(97, 1, 85);
+        if (frame == 103) {
+            navigationCheck(lamp && lamp->light && doc.Selected() == lamp->id && ui.inspectorOwner == lamp->id,
+                            "pointer picked authored light in matching branch");
+            screenshot(std::string(autotest) + ".child.png");
+            if (auto *properties = draftPanel("Inspector component properties"))
+                ImGui::ActivateItemByID(properties->GetID("Enabled##light"));
+        }
+        if (frame == 108)
+            navigationCheck(lamp && !lamp->light->enabled && player && player->characterMotor &&
+                                camera && camera->renderCamera, "only the child's light switched off");
+        chord(110, ImGuiKey_Z);
+        if (frame == 114)
+            navigationCheck(lamp && lamp->light->enabled && camera && doc.CanRedo(), "child edit undoes independently");
+        chord(116, ImGuiKey_Y);
+        chord(121, ImGuiKey_S);
+        if (frame == 128) {
+            navigationCheck(lamp && !lamp->light->enabled && !doc.IsDirty() && player && camera &&
+                                lamp->parent == player->id && camera->parent == player->id,
+                            "both children and edited light saved");
+            app.m_quit = true;
+        }
+        return;
+    }
     if (std::string(route) == "selection") {
         // Pick the first and last of three steps in the visible hierarchy.
         // The ordinary Shift selection route must decide which objects to edit.

@@ -316,22 +316,31 @@ on the first click and refreshed when its source file changes.
 Use **Create** on the toolbar for ordinary geometry,
 lights and other starter components.
 You can also right-click empty space in the hierarchy and choose the object type
-directly, creating a root object at the scene-view focus. Right-click an existing
-row for its **Create child** submenu; children start at their parent's local origin
-with identity rotation and unit scale. Both select the new object immediately,
-use the ordinary component defaults and support Undo/Redo as one creation step.
-Scene creation is disabled in Play.
-Use the inspector's **Add component…** for scripts, motors, animation, bodies,
-UI and the other engine primitives. Component fields generally place labels above
-their controls; Transform uses compact labelled rows and some specialized
-controls retain side labels. Asset selections
-show full paths/IDs in tooltips and missing/unknown status below the selector.
-The hierarchy supports search, renaming, multiple selection, grouping and
-copy/paste through the existing authoring tools. Type icons, branch indentation
-and the accent-coloured selection clarify the tree; **Actions** stays below it.
-Right-click **Set parent** to search for a parent or choose Scene root. Reparenting preserves world
-placement, supports Undo/Redo and rejects
-cycles. The existing right-click child creation stays relative to its parent.
+directly, creating a root object at the scene-view focus. Creation selects the
+new object and supports Undo/Redo. Stop Play before creating objects.
+
+The **Hierarchy** lists scene objects. Select one and choose **Add child**
+below the list, or right-click its row for **Create child**. A child such as
+a spotlight starts in the parent's local frame. Use the arrow beside the
+parent to show or hide its children. Right opens a focused branch and then
+selects its first child. Left closes it or goes to its parent. Searching
+by object name keeps the matching object's children available. Folding a
+search result leaves the regular tree alone.
+
+Select a child to edit its own components. Click the parent name under the
+child's name in the Inspector to return to it. The starter player's visible
+capsule and movement script live on that player. Its script positions the
+game view. A **Render camera** child is an additional view. Model bones,
+script fields and components don't become extra scene objects.
+
+Drag an object or selection onto another object to change parent. Drop on
+the scene title above the tree to return to the root. Both use the same
+world-preserving operation as **Set parent**. Undo reverses the change.
+
+Use **Set parent** from a row's context menu to search for a target.
+Judas rejects cycles. **Actions** below the tree includes duplication,
+grouping and deletion. **Add component** in the Inspector adds behaviour to
+the selected object. Hover over a chosen asset for its full path and ID.
 
 ### Add gameplay to an object
 

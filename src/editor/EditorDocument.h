@@ -11,6 +11,7 @@ struct EditorHierarchyRow {
     SceneObjectId id;
     std::size_t sceneIndex;
     unsigned depth;
+    std::size_t visibleChildren = 0;
 };
 
 // Milestone 28: the editor's view of one authored Scene — the file it

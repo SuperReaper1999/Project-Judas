@@ -143,6 +143,90 @@ class HierarchyFrames {
     unsigned emitted = 0;
 };
 
+void DirectTreeEditing() {
+    HierarchyFrames ui;
+    auto &io = ImGui::GetIO();
+    auto *list = ui.List();
+    if (!Check(list, "Hierarchy list present for pointer drag")) return;
+    // Use a translated parent so keeping local position by accident would be visible.
+    auto *root = ui.doc.GetScene().Find(ui.parent);
+    root->transform.rotation = {1, 0, 0, 0};
+    root->transform.scale = {1, 1, 1};
+    std::string before;
+    SaveSceneToString(ui.doc.GetScene(), before);
+    const auto row = [&](unsigned index) {
+        const float gap = ImGui::GetStyle().ItemSpacing.y;
+        const float pitch = std::floor(std::max(ImGui::GetTextLineHeightWithSpacing(),
+                                                23.f * io.FontGlobalScale) + gap);
+        return ImVec2{list->DC.CursorStartPos.x + 70, list->DC.CursorStartPos.y + pitch * (index + .45f)};
+    };
+    const auto drag = [&](ImVec2 from, ImVec2 to, bool interrupt = false) {
+        // Separate drags must not be a double click (Rename).
+        for (int n = 0; n < 20; ++n) ui.Frame();
+        ui.Move(from);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        ui.Frame();
+        ui.Move({from.x + 26, from.y});
+        ui.Move(to);
+        Check(ImGui::GetDragDropPayload() != nullptr, "real pointer owns a Hierarchy drag");
+        if (interrupt) ui.doc.Select(0);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        ui.Frame();
+        ui.Frame();
+    };
+    drag(row(1), row(0), true);
+    Check(!ui.doc.GetScene().Find(ui.unrelated)->parent && !ui.doc.CanUndo() &&
+              ui.panels.status.find("selection changed") != std::string::npos,
+          "changing the selection in mid-drag cannot move a different object");
+    drag(row(1), row(0));
+    auto *child = ui.doc.GetScene().Find(ui.unrelated);
+    if (!Check(child && child->parent == ui.parent &&
+               glm::length(child->transform.position - glm::vec3(-10, -20, -30)) < .0001f,
+               "dropping on a parent retains the child's world position"))
+        return;
+    std::string after, actual;
+    SaveSceneToString(ui.doc.GetScene(), after);
+    drag(row(0), row(1));
+    SaveSceneToString(ui.doc.GetScene(), actual);
+    Check(after == actual && ui.panels.status.find("rejected") != std::string::npos,
+          "dragging a parent onto its descendant is rejected atomically");
+    ui.doc.Undo();
+    SaveSceneToString(ui.doc.GetScene(), actual);
+    Check(before == actual && !ui.doc.CanUndo(), "one undo restores the complete pre-drag hierarchy");
+    ui.doc.Redo();
+    ui.Frame();
+    SaveSceneToString(ui.doc.GetScene(), actual);
+    Check(after == actual, "redo restores child, parent and local transforms");
+    const auto key = [&](ImGuiKey arrow) {
+        io.AddKeyEvent(arrow, true);
+        ui.Frame();
+        io.AddKeyEvent(arrow, false);
+        ui.Frame();
+        ui.Frame();
+    };
+    for (int n = 0; n < 20; ++n) ui.Frame(); // Finish the preceding drag's double-click interval.
+    ui.Move(row(0));
+    ui.Click(ImGuiMouseButton_Left);
+    Check(ui.doc.Selected() == ui.parent && !ui.panels.renamingId && ImGui::GetCurrentContext()->NavWindow == list,
+          "clicking the parent label selects it and gives the tree keyboard focus");
+    key(ImGuiKey_LeftArrow);
+    Check(ui.doc.Selected() == ui.parent && ui.panels.collapsedHierarchyParents.count(ui.parent),
+          "Left folds the focused branch without changing selection");
+    key(ImGuiKey_RightArrow);
+    Check(ui.doc.Selected() == ui.parent && !ui.panels.collapsedHierarchyParents.count(ui.parent),
+          "Right unfolds the branch");
+    key(ImGuiKey_RightArrow);
+    Check(ui.doc.Selected() == ui.unrelated, "Right enters the first child");
+    key(ImGuiKey_LeftArrow);
+    Check(ui.doc.Selected() == ui.parent, "Left on a child selects its parent");
+    SaveSceneToString(ui.doc.GetScene(), actual);
+    Check(after == actual, "tree keyboard navigation is not an edit");
+    drag(row(1), {row(0).x, list->Pos.y - ImGui::GetTextLineHeight() - ImGui::GetStyle().ItemSpacing.y});
+    child = ui.doc.GetScene().Find(ui.unrelated);
+    Check(child && !child->parent && glm::length(child->transform.position) < .0001f,
+          "dropping onto the scene title returns the child to the root");
+}
+
 void ActualChildShape(const char *label, const char *kind) {
     HierarchyFrames ui;
     if (!ui.OpenChildMenu())
@@ -250,6 +334,7 @@ int main() {
     try {
         ActualChildShape("Static box", "box");
         ActualChildShape("Dynamic sphere", "dynamic-sphere");
+        DirectTreeEditing();
         NativeRootAndNegativeControls();
         SearchWorldTool("heightmap", "Landscape (terrain)...", &EditorPanelState::terrainCreateRequested);
         SearchWorldTool("railway", "Road spline...", &EditorPanelState::showRoadSpline);

@@ -6,6 +6,7 @@
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtx/quaternion.hpp>
 #include <algorithm>
+#include <cctype>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -292,12 +293,21 @@ const std::vector<EditorHierarchyRow>& EditorDocument::HierarchyRows(const std::
     }
 
     std::vector<bool> visible(objects.size(), query.empty());
+    // Finding a character by name should leave its actual children available.
+    // A property/tag hit still contributes just that item and its ancestors.
+    std::vector<bool> branch;
     if (!query.empty()) {
+        branch.resize(objects.size());
+        const auto contains = [&](const std::string& text) {
+            return std::search(text.begin(), text.end(), query.begin(), query.end(),
+                               [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); })
+                   != text.end();
+        };
         for (std::size_t i = 0; i < objects.size(); ++i) {
-            if (visible[i]) continue;
             const auto& object = objects[i];
-            const bool direct = (object.tags & matchingTags) || object.name.find(query) != std::string::npos ||
-                                object.authoringFolder.find(query) != std::string::npos;
+            branch[i] = contains(object.name);
+            if (visible[i]) continue;
+            const bool direct = (object.tags & matchingTags) || branch[i] || contains(object.authoringFolder);
             if (!direct) {
                 const auto properties = ObjectProperties(object);
                 const bool property = std::any_of(properties.begin(), properties.end(), [&](const auto& entry) {
@@ -323,6 +333,7 @@ const std::vector<EditorHierarchyRow>& EditorDocument::HierarchyRows(const std::
     m_hierarchyRows.reserve(objects.size());
     std::vector<bool> visited(objects.size(), false);
     std::vector<std::pair<std::size_t, unsigned>> pending;
+    std::vector<std::size_t> ancestors;
     const auto appendTree = [&](std::size_t root) {
         pending.emplace_back(root, 0);
         while (!pending.empty()) {
@@ -330,7 +341,14 @@ const std::vector<EditorHierarchyRow>& EditorDocument::HierarchyRows(const std::
             pending.pop_back();
             if (visited[index]) continue;
             visited[index] = true;
-            if (visible[index]) m_hierarchyRows.push_back({objects[index].id, index, depth});
+            if (!branch.empty() && depth && branch[parents[index]])
+                branch[index] = true;
+            if (visible[index] || (!branch.empty() && branch[index])) {
+                ancestors.resize(depth);
+                if (depth) ++m_hierarchyRows[ancestors.back()].visibleChildren;
+                ancestors.push_back(m_hierarchyRows.size());
+                m_hierarchyRows.push_back({objects[index].id, index, depth});
+            }
             for (auto child = children[index].rbegin(); child != children[index].rend(); ++child)
                 pending.emplace_back(*child, depth + 1);
         }

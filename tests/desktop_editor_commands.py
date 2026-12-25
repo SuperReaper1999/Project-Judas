@@ -63,6 +63,21 @@ def check(build, out, api, size, route):
         assert b'7.5' in scene.read_bytes() and scene.read_bytes() != before[1], log
         print(directory.name, 'PASS', flush=True)
         return
+    if route == 'hierarchy':
+        for check in ('starter retains the existing single root', 'first real child selected',
+                      'two children under the same character', 'folding a filtered branch keeps selection',
+                      'pointer picked authored light in matching branch', "only the child's light switched off",
+                      'child edit undoes independently', 'both children and edited light saved'):
+            assert check + ': PASS' in text and 'FAIL' not in text, log
+        import re
+        objects = {name: (key, block) for key, name, block in
+                   re.findall(r'^object (\d+) "([^"]+)"(.*?)^end$', scene.read_text(), re.S | re.M)}
+        root = objects['Third-person player'][0]
+        for part in ('Spot light', 'Render camera'):
+            assert f'  parent {root}\n' in objects[part][1]
+        assert '  light.enabled false' in objects['Spot light'][1]
+        print(directory.name, 'PASS', flush=True)
+        return
     if route == 'selection':
         for check in ('picked first step', 'three steps selected without edits', 'cancel offset without mutation',
                       'offset retained step spacing', 'single undo for selection', 'save offset selection'):
@@ -149,5 +164,5 @@ if __name__ == '__main__':
     out.mkdir()
     for api in ('opengl', 'vulkan'):
         for size in ('1280x720', '1920x1080'):
-            for route in ('menu', 'palette', 'gravity', 'properties', 'selection', 'player-settings', 'draft-history', 'landscape-brush', 'shift-flatten', 'water-history', 'neighbour', 'world-inspector', 'layouts', 'layouts-large'):
+            for route in ('menu', 'palette', 'gravity', 'properties', 'selection', 'hierarchy', 'player-settings', 'draft-history', 'landscape-brush', 'shift-flatten', 'water-history', 'neighbour', 'world-inspector', 'layouts', 'layouts-large'):
                 check(build, out, api, size, route)

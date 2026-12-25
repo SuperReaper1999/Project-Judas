@@ -395,7 +395,7 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
                                                     nullptr, r.createParent);
             createdId = created;
             context.panels.status =
-                created ? "Created " + r.createKind : "Creation failed: parent no longer exists";
+                created ? "" : "Creation failed: parent no longer exists";
         }
         // Report the published object, not the previous selection or merely the
         // requested kind. Failure diagnostics above remain untouched.
