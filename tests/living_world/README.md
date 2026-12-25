@@ -314,3 +314,31 @@ does not supply general inventory, offscreen scheduling or network arbitration.
 
 Run `node tests/living_world/cooperation/check.mjs` and add `--cooperation`
 to the desktop qualification command with a fresh output directory.
+
+## Village Store (P8)
+
+Run `python3 -B tests/living_world/commons/prepare.py build/my-village` with a fresh
+destination and open its Community.judasproj. In Play, Ridge visitor Ren asks
+Vale for its last ration. Each member scores sharing against their own need.
+Vale's public history with Ridge is an explicit game input to the council,
+separate from personal knowledge. Mara favours sharing, Eli needs the reserve
+and Jo can swing the decision. Watch Ren walk north to the canteen on approval.
+
+Restart with **R** for each variation. Before voting begins (three seconds),
+**C** toggles Jo's membership, **H** makes Jo hungry and **T** records one
+prior letdown by Ridge. **D** closes or reopens the store. Close during pickup
+and wait until the grant expires at nine seconds. **K** saves and **L** loads.
+
+Use commons/commons.js from one authoritative coordinator per allocation.
+Give each request a stable ID, freeze 1–16 eligible members and reserve an
+exclusive stock pool. Advance the clock before ballots and collection. A strict
+majority of the entire roster must agree. Ties and missing majorities keep the
+stock. Check physical arrival in the game before calling collect. Persist the
+whole allocation and restore against trusted terms, including original stock.
+Keep the terminal receipt for replay protection. Do not open a second allocation
+against the same goods. This example covers one request and one group
+relationship. Needs are authored inputs. There is no general economy, network
+arbitration or automatic sharing of private memories.
+
+Run `node tests/living_world/commons/check.mjs` and the workshop qualification
+command with `--commons` for the ballot, movement and cold-load checks.

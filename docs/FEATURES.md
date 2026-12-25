@@ -182,8 +182,9 @@ Source examples and test fixtures may require a checkout.
 - **Opt-in:** [Utility AI](GAME_AI.md) scores game-provided candidates.
   The game owns action callbacks and relationship policy. The Experimental
   [Community Workshop](../tests/living_world/README.md) uses separate projects
-  and save identities for its seven examples. Village Shifts combines a promise,
-  hunger, work and sleep for two villagers. It does not simulate distant populations.
+  and save identities for its eight examples. Village Shifts combines a promise,
+  hunger, work and sleep for two villagers. Village Store adds a council vote
+  and a shared ration. Neither simulates distant populations.
 
 - **Included:** Terrain V2 heightfields, sculpt/paint, local excavation and
   runtime edits, collision, LOD and residency. Planetary charts and supported
