@@ -182,10 +182,10 @@ Source examples and test fixtures may require a checkout.
 - **Opt-in:** [Utility AI](GAME_AI.md) scores game-provided candidates.
   The game owns action callbacks and relationship policy. The Experimental
   [Community Workshop](../tests/living_world/README.md) uses separate projects
-  and save identities for its nine examples. Village Shifts combines a promise,
+  and save identities for its ten examples. Village Shifts combines a promise,
   hunger, work and sleep for two villagers. Village Store adds a council vote
   and a shared ration. Village Harvest adds production and hunger-based rationing.
-  These examples do not simulate distant populations.
+  Market Day adds bilateral barter. These examples do not simulate distant populations.
 
 - **Included:** Terrain V2 heightfields, sculpt/paint, local excavation and
   runtime edits, collision, LOD and residency. Planetary charts and supported

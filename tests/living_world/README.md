@@ -371,3 +371,29 @@ leaves the council vote in P8 unchanged.
 
 Run `node tests/living_world/harvest/check.mjs` and use `--harvest` with the
 workshop qualification command for actual movement and cold loads.
+
+## Market Day (P10)
+
+Generate a fresh project with `python3 -B tests/living_world/barter/prepare.py build/my-market`.
+Open Community.judasproj and press Play. Vale has two grain and needs timber.
+Ridge has two timber and needs grain. Both protect their last unit. The agents
+score trade against waiting using their own community's history with the other.
+After both agree, watch the traders walk to adjacent stalls. Nothing changes
+hands until both arrive. Each then owns one of each good and records one
+positive interaction.
+
+Press **R** between trials. Before exchange, **H** consumes Vale's surplus,
+**F** gives Ridge outside grain, **T** damages Ridge's trust in Vale and
+**D** closes or reopens the route. Try closing mid-walk and reopening before
+the nine-second deadline. **K** saves and **L** loads.
+
+Use one authoritative coordinator for this exclusive lot. Supply both current
+decisions and arrival checks together to settle each fixed tick. The balances
+derive from initial stores, one-shot outside changes and one dated receipt.
+Keep that receipt with the two histories across saves. Never allocate the same
+goods to a second lot. This separate scenario uses public demand and scripted
+prior experiences. It does not connect separate project saves, simulate hauling,
+negotiate prices or implement multiplayer.
+
+Run `node tests/living_world/barter/check.mjs` and use `--barter` with the
+workshop qualification command for real movement, interruption and cold loads.
