@@ -228,3 +228,24 @@ Run `node tests/living_world/reputation/check.mjs` and use `--reputation`
 with the desktop qualification command and a fresh output directory. The
 test saves before and after verification, starts a new player for each load
 and compares the original and resumed trust, decisions and physical positions.
+
+## Personal goals and promises (P5)
+
+Run `python3 -B tests/living_world/commitments/prepare.py build/my-promises` from the checkout with
+a fresh destination. Open its Community.judasproj and press Play. Mara collects a meal and carries
+it to Eli. Watch the HUD. Press **T** just after pickup to prioritise a rest, **K** to save and
+**L** to load. **R** restarts. On separate runs **H** toggles a hold (wait six seconds to miss
+the deadline) and **D** removes the counter (impossible, no blame). Try loading a finished run.
+
+[goals.js](commitments/goals.js) accepts up to 16 stable goal IDs per owner. A null recipient
+means a private goal. Keep IDs, recipients, priorities, step counts and exclusive deadlines
+stable for a save or provide your own migration. Advance simulation ticks before ranking.
+UtilityAgent chooses among authored scores, including rest and waiting. The game defines the
+promise and verifies pickup, proximity and single parcel ownership before committing each
+expected step. Terminal rows stay in the plan. A single coordinator records Eli's receipt
+once on transition. Eli knows his own deadline and whether he received the meal. His memory
+fades over 36,000 ticks. This example covers one local delivery, without external transactions,
+general inventory or automatic social rules.
+
+Run `node tests/living_world/commitments/check.mjs` and use `--commitments` with qualify.py
+for the Editor Play and relocated game checks, including fresh processes before and after outcomes.
