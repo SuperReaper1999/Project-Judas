@@ -10,6 +10,9 @@ import sys
 from test_river_pair import ROOT, fixture, beds
 
 
+BEND=os.environ.get("JUDAS_GRID_BEND")=="1"
+
+
 def prepare(out):
     project,scene=fixture(out,0)
     project.write_text(project.read_text().replace('advanced-fluid-dynamics "false"',
@@ -17,14 +20,14 @@ def prepare(out):
     scene.write_text(scene.read_text().replace('position 2 -0.9 10','position 0 -0.9 4'))
     player=project.parent/'Assets/scripts/player.js'
     text=player.read_text().replace('this.tick','this.state.tick')
-    text=text.replace('STILLWATER / BASIC WATER','STILLWATER / SEAM SWIM')
+    text=text.replace('STILLWATER / BASIC WATER','STILLWATER / BEND SWIM' if BEND else 'STILLWATER / SEAM SWIM')
     text=text.replace('this.state.tick>465','this.state.tick>465 && this.state.tick<540')
     text=text.replace('Basic Water / 3.2 m/s river','Water Brush / seam swim')
     text=text.replace('Drift across the tile boundary.', 'Automatic swim across the tile boundary.')
     text=text.replace("mul(look,input.axis('move_y'))","mul(look,this.state.tick>=100 && this.state.tick<355?1:0)")
     start=text.index('  if(this.state.tick%15')
     end=text.index('  if(water.immersion>0)',start)
-    player.write_text(text[:start]+'''  const n=this.state.tick;
+    probe='''  const n=this.state.tick;
   const grids=world.gridWaterRegions;
   if(n===45 && grids.length){
    console.log("PULSE "+grids[0].gridWater.impulse({x:.5,y:-.5,z:1.5},{x:0,y:0,z:-3000},.8));
@@ -41,18 +44,38 @@ def prepare(out):
    console.log("GRID "+JSON.stringify([n,grids.length,pose.position.z,this.immersion,water.velocity.z,
     s?s.quantity:0,s?s.initialQuantity:0,s?s.addedQuantity:0,s?s.removedQuantity:0,s?s.paused:false,samples]));
   }
-'''+text[end:])
+'''
+    if BEND:
+        scene.write_text(scene.read_text().replace('position 0 -0.9 4','position 2 -0.9 4'))
+        probe=probe.replace('x:.5,y:-.5,z:1.5','x:-2.5,y:-.5,z:9.5').replace('x:0,y:0,z:-3000','x:1800,y:0,z:-3000')
+        probe=probe.replace('x:.5,','x:2.5,').replace('if(n%15','if(n===1 || n%15')
+        probes="""   for(const p of [{x:-2.5,y:-.5,z:9.5},{x:-2.5,y:-.5,z:-9.5},{x:-6,y:-.5,z:0},{x:-2.5,y:-.5,z:0}]){
+    const probe=world.fluidSample(p,up,.1,.1,right);
+    const surface=world.fluidSample({x:p.x,y:0,z:p.z},up,.4,.1,right);
+    samples.push([probe.immersion,probe.velocity.x,probe.velocity.z,surface.immersion]);
+   }
+"""
+        probe=probe.replace('   console.log("GRID ',probes+'   console.log("GRID ')
+    player.write_text(text[:start]+probe+text[end:])
     return project,scene
 
 
-def verify(log,advanced=True,reload=False,quiet=False):
+def verify(log,advanced=True,reload=False,quiet=False,on_land=False):
     rows={r[0]:r for r in map(json.loads,re.findall(r'GRID (\[[^\n]+?\]\]\])',log))}
     print('observed',min(rows),max(rows),rows[max(rows)][:10],flush=True)
     assert 'Grid water paused' not in log
     for n,count,z,wet,vz,q,initial,added,removed,paused,samples in rows.values():
         assert count==int(advanced) and not paused and added==removed==0 and abs(q-initial)<.0001
-        for i,(tile,y,w,v,top) in enumerate(samples):
+        for i,(tile,y,w,v,top) in enumerate(samples[:5]):
             assert tile in (50,51) and (i==2 or tile==(51 if i<2 else 50)) and abs(y+3)<.01
+        if BEND:
+            upstream,downstream,chord,shortcut=samples[5:]
+            assert chord==shortcut==[0,0,0,0]
+            if advanced:
+                assert abs(q-590.43359375)<.0001
+            else:
+                assert upstream[1]>1 and downstream[1]<-1
+            continue
         if advanced:
             assert abs(q-660.375)<.0001  # terrain solids exclude part of the 1008 m³ footprint
         else:
@@ -61,12 +84,17 @@ def verify(log,advanced=True,reload=False,quiet=False):
         return rows
     if not reload:
         assert log.count('PULSE true')==int(not quiet) and rows[15][2]>3
-        assert all(s[2]>.5 for s in rows[44][-1])
-        if not quiet:
+        assert all(s[2]>.5 for s in rows[44][-1][:5])
+        if BEND:
+            assert all(p[0]>.5 for p in rows[1][-1][5:7])
+        elif not quiet:
             assert rows[46][-1][1][3]<rows[44][-1][1][3]-.03
             assert abs(rows[90][-1][1][4]-rows[44][-1][1][4])>.0001
     else:
         assert 'PULSE true' not in log
+    if on_land:
+        assert all(row[3]==0 for row in rows.values())
+        return rows
     assert rows[360][2]<-3 and all(rows[n][3]>0 for n in range(150,361,15))
     return rows
 
@@ -85,8 +113,9 @@ def main(build,out):
 
     def editor(action,api='opengl',size='1280x720',variant=''):
         name=variant+action+api+size
+        request='bend-'+action if BEND else action
         if variant!='back-':
-            (out/(name+'.0.river-grid')).write_text(action)
+            (out/(name+'.0.river-grid')).write_text(request)
         if action=='check':
             for suffix in ['0.play','0.drive','0.resident','0.capture','1.quit']:
                 (out/(name+'.'+suffix)).touch()
@@ -95,14 +124,18 @@ def main(build,out):
                    JUDAS_EDITOR_AUTOTEST_PLAY_SIZE='1',JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES='1',
                    JUDAS_GRAPHICS=api,**extra)
         if variant!='back-':
-            assert f'[river-grid] {action} PASS' in log,log[-500:]
+            assert f'[river-grid] {request} PASS' in log,log[-500:]
         if action=='check':
             assert 'finished 0' in log and 'diagnostics=0' in log
-            return verify(log,advanced=variant!="back-",quiet=variant=="quiet-")
+            return verify(log,advanced=variant!="back-",quiet=variant=="quiet-",on_land=variant in ("quiet-","pulse-") and BEND)
         return beds(project,scene)
 
     original=editor('new')
     assert editor('grid','vulkan')==original
+    if BEND:
+        edited=editor('edit','opengl')
+        assert all(a!=b for a,b in zip(original,edited))
+        original=edited
     shutil.copyfile(scene,out/'grid.judas')
     assert editor('back')==original
     shutil.copyfile(scene,out/'back.judas')
@@ -110,13 +143,29 @@ def main(build,out):
     shutil.copyfile(out/'grid.judas',scene)
     player=project.parent/'Assets/scripts/player.js'
     text=player.read_text()
+    if BEND:
+        saved=scene.read_text()
+        scene.write_text(saved.replace('position 2 -0.9 4','position 20 2 4'))
+        pulse=editor('check',variant='pulse-')
     player.write_text(text.replace('n===45 &&','n===0 &&'))
     quiet=editor('check',variant='quiet-')
     player.write_text(text)
+    if BEND:
+        scene.write_text(saved)
+        assert pulse[44]==quiet[44]
+        def delta(n,point,field):
+            return pulse[n][-1][point][field]-quiet[n][-1][point][field]
+        for n in (46,90,210,330,450):
+            print('Pulse',n,delta(n,5,2),delta(n,2,3),delta(n,6,2),delta(n,6,3),flush=True)
+        assert delta(46,5,2)<-.03 and abs(delta(46,6,2))<.0001
+        assert abs(delta(90,2,3))>.0001
+        assert abs(delta(450,6,2))>.0001 and abs(delta(450,6,3))>.0001
     cases=[(api,size) for api in ('opengl','vulkan') for size in ('1280x720','1920x1080')]
     for api,size in cases:
         print('Play',api,size,flush=True)
         active=editor('check',api,size)
+        if BEND:
+            continue
         assert active[44]==quiet[44]
         assert abs(active[360][2]-quiet[360][2])>.1
         assert active[46][-1][1][3]<quiet[46][-1][1][3]-.03

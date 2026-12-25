@@ -91,18 +91,25 @@ Apply carves one channel and updates both beds and the water in one Undo.
 Save the scene and retain both authoring sources and recipes. Reopen from
 either tile or a generated section. Tile membership stays fixed on edit.
 Basic supports single splines, one Y and two linked joins across paired tiles.
-Advanced supports a straight **two-point** river across a pair. Choose
+Advanced supports one **2–9 point spline**, straight or curved, across a pair.
+Keep the existing control count after Apply. Drag handles to edit the course.
+The initial water follows the ordered banks, leaving the shortcut across
+the inside of a bend dry. Leave room around both banks and use a cell size
+fine enough to resolve the narrowest section. The entire enclosing box counts
+toward the grid budget, even where there is no initial water. Choose
 **Edit selected → Mode → Advanced (grid)**, set cell size and apply. One
 closed grid covers the channel. Both tiles supply terrain solids. There
 is no water source or reservoir at the seam, and no transfer between
 separate grids. The Basic current is remembered for switching back and
 does not propel the simulation. Undo restores both terrain revisions
 and the previous water mode together. Save the scene after applying.
-Bends and branches on paired tiles stay Basic. The grid budget below
-applies to the whole domain, including empty space around the channel.
+Y junctions and linked joins remain Basic only.
 
 Run `python3 tools/workspace_storage.py run -- python3 tests/test_river_grid.py BUILD_DIR NEW_SCRATCH_DIR`
 for a closed two-tile impulse, swim, mode reversal and cold restore test.
+Set `JUDAS_GRID_BEND=1` with a fresh output directory for the curved case.
+The latter checks a pulse against still conditions with the swimmer on land,
+then swims across the seam separately.
 
 Run `python3 tools/workspace_storage.py run -- python3 tests/test_river_pair.py BUILD_DIR NEW_SCRATCH_DIR`
 for the desktop crossing check.

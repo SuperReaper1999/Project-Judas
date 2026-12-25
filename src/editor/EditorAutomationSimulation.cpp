@@ -415,16 +415,26 @@ void EditorAutomation::RunPlayCycle() {
             return o && o->landscape?o->landscape->asset:std::string{};
         };
         auto first=tile(50),second=tile(51);
-        const bool create=action=="new",check=action=="check",grid=check || action=="grid";
+        const bool bend=action.rfind("bend-",0)==0;
+        const auto step=bend?action.substr(5):action;
+        const bool create=step=="new",check=step=="check",edit=step=="edit";
+        const bool grid=check || edit || step=="grid";
+        const bool wasGrid=check || edit || step=="back";
+        const size_t sections=bend?6:3;
         bool ok=!first.empty() && !second.empty();
         if(create){
             d.terrain=50;d.second=51;d.shape=Brush::River;d.width=12;d.bank=3;
             d.points={{0,14},{0,-14}};d.depth=3;d.current=3.2f;
+            if(bend){d.width=8;d.bank=2;d.points={{-6,15},{2,0},{-6,-15}};}
         }else{
             doc.Select(51);
             ok=ok && LakeBrush::Load(d,ctx,error) && d.second==51 && d.terrain==50 &&
-               d.current==3.2f && d.reaches.size()==3 && d.points.size()==2 &&
-               (d.mode==Brush::Mode::Advanced)==(check || action=="back");
+               d.current==3.2f && d.reaches.size()==sections && d.points.size()==(bend?3:2) &&
+               (d.mode==Brush::Mode::Advanced)==wasGrid;
+            if(ok && bend){
+                ok=d.points[1]==glm::vec2((check || step=="back")?3:2,0);
+                if(edit)d.points[1]={3,0};
+            }
         }
         auto state=[&](bool advanced){
             int grids=0,patches=0;
@@ -433,24 +443,24 @@ void EditorAutomation::RunPlayCycle() {
                 if(!o)return false;
                 if(o->basicWater){
                     ++patches;
-                    if(std::abs(o->basicWater->flow.z+3.2f)>.001f)return false;
+                    if(std::abs(glm::length(o->basicWater->flow)-3.2f)>.001f || o->basicWater->flow.z>=0)return false;
                 }
                 if(o->fluidVolume){
                     ++grids;
                     const auto& g=*o->fluidVolume;
-                    if(id!=d.water || g.seaEdge!=-1 || g.fillOutline.size()!=8 ||
-                       g.countX!=12 || g.countZ!=28 || g.countY!=4)return false;
+                    if(id!=d.water || g.seaEdge!=-1 || g.fillOutline.size()!=2*(sections+1) ||
+                       (!bend && (g.countX!=12 || g.countZ!=28)) || g.countY!=4)return false;
                 }
             }
-            return advanced?(grids==1 && !patches):(!grids && patches==3);
+            return advanced?(grids==1 && !patches):(!grids && size_t(patches)==sections);
         };
         const auto ids=d.reaches;
         if(ok && !check){
             d.mode=grid?Brush::Mode::Advanced:Brush::Mode::Basic;
-            if(grid){
+            if(grid && !edit){
                 auto invalid=d;invalid.cell=.05f;
                 ok=!LakeBrush::Apply(invalid,ctx,error) && error.find("262144")!=std::string::npos;
-                invalid=d;invalid.points.insert(invalid.points.begin()+1,{1,0});
+                invalid=d;invalid.points.back()=invalid.points.front();
                 ok=ok && !LakeBrush::Apply(invalid,ctx,error) && !doc.IsDirty() && !doc.CanUndo() &&
                     first==tile(50) && second==tile(51) && state(false);
                 error.clear();
@@ -459,7 +469,7 @@ void EditorAutomation::RunPlayCycle() {
                 doc.CanUndo() && state(grid) && tile(50)!=first && tile(51)!=second;
             if(ok){
                 doc.Undo();
-                ok=tile(50)==first && tile(51)==second && (create?!scene.Find(d.water):state(!grid));
+                ok=tile(50)==first && tile(51)==second && (create?!scene.Find(d.water):state(wasGrid));
                 doc.Redo();
                 ok=ok && tile(50)==d.revision && tile(51)==d.secondRevision && state(grid);
             }
