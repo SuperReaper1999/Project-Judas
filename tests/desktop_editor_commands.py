@@ -11,7 +11,7 @@ def check(build, out, api, size, route):
     directory.mkdir(parents=True)
     fixtures = Path(__file__).resolve().parents[1]
     project = directory / 'workshop'
-    terrain = route in ('landscape-brush', 'shift-flatten', 'water-history', 'world-inspector')
+    terrain = route in ('landscape-brush', 'shift-flatten', 'water-history', 'neighbour', 'world-inspector')
     shutil.copytree(fixtures / 'projects' / ('terrain_v2_workshop' if terrain else 'browser_player_lab'), project)
     path = project / ('terrain_v2_workshop.judasproj' if terrain else 'Browser_Player_Lab.judasproj')
     scene = project / 'Scenes' / ('highlands.judas' if terrain else 'main.judas')
@@ -63,6 +63,23 @@ def check(build, out, api, size, route):
         assert b'7.5' in scene.read_bytes() and scene.read_bytes() != before[1], log
         print(directory.name, 'PASS', flush=True)
         return
+    if route == 'neighbour':
+        for outcome in ('neighbour selected at the shared edge without taking input',
+                        'one undo removes the new tile', 'redo restores the second tile',
+                        'occupied side refused without a new edit'):
+            assert outcome + ': PASS' in text and 'FAIL' not in text, log
+        assert scene.read_text().count('terrain.asset ') == 2 and before[0] == path.read_bytes()
+        assert len(list((project / 'Authoring').glob('*.judasterrain2'))) == 2
+        env['JUDAS_EDITOR_AUTOTEST_COMMANDS'] = 'neighbour-reopen'
+        log = directory / 'reopen.log'
+        with log.open('w') as handle:
+            subprocess.run([build / 'judas_editor', path], env=env, stdout=handle, stderr=subprocess.STDOUT,
+                           timeout=90, check=True)
+        text = log.read_text()
+        for outcome in ('reopened both saved tiles', 'Play after reopening tiles', 'Stop retains both tiles'):
+            assert outcome + ': PASS' in text and 'FAIL' not in text, log
+        print(directory.name, 'PASS', flush=True)
+        return
     if route == 'world-inspector':
         assert 'removed road keeps edited points: PASS' in text and 'road recovery changes only the draft: PASS' in text, log
         assert 'redo and save both: PASS' in text and 'FAIL' not in text, log
@@ -110,5 +127,5 @@ if __name__ == '__main__':
     out.mkdir()
     for api in ('opengl', 'vulkan'):
         for size in ('1280x720', '1920x1080'):
-            for route in ('menu', 'palette', 'gravity', 'player-settings', 'draft-history', 'landscape-brush', 'shift-flatten', 'water-history', 'world-inspector', 'layouts', 'layouts-large'):
+            for route in ('menu', 'palette', 'gravity', 'player-settings', 'draft-history', 'landscape-brush', 'shift-flatten', 'water-history', 'neighbour', 'world-inspector', 'layouts', 'layouts-large'):
                 check(build, out, api, size, route)

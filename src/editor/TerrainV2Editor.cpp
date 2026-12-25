@@ -274,10 +274,10 @@ static void SelectTerrainOwner(EditorDocument &doc, const std::string &meshId) {
 }
 bool TerrainV2Editor::Panel(EditorDocument &doc, EditorPanelState &state,
                             EditorRequests &requests) {
-    PollCook(state, requests);
+    PollCook(doc, state, requests);
     if (!ProcessSource(doc, state))
         return false;
-    return DrawWindow(doc, state, requests);
+    return DrawWindow(doc, state);
 }
 bool TerrainV2Editor::ProcessSource(EditorDocument &doc, EditorPanelState &state) {
     if (!state.project || !state.assets)
@@ -352,7 +352,7 @@ bool TerrainV2Editor::ProcessSource(EditorDocument &doc, EditorPanelState &state
     frameState = &state;
     return true;
 }
-bool TerrainV2Editor::DrawWindow(EditorDocument &doc, EditorPanelState &state, EditorRequests &requests) {
+bool TerrainV2Editor::DrawWindow(EditorDocument &doc, EditorPanelState &state) {
     if (!state.showTerrain)
         return true;
     ImGui::SetNextWindowSize({480, 650}, ImGuiCond_FirstUseEver);
@@ -386,7 +386,7 @@ bool TerrainV2Editor::DrawWindow(EditorDocument &doc, EditorPanelState &state, E
     }
 
     ImGui::EndDisabled();
-    creation.Panel(doc, state, requests);
+    creation.Panel(doc, state);
     if (auto created = creation.TakeCreatedPath(); !created.empty()) {
         path = std::move(created);
         activeProject = true;
@@ -668,7 +668,9 @@ void TerrainV2Editor::Redo(EditorPanelState &state) {
         TrimHistory();
     }
 
-void TerrainV2Editor::PollCook(EditorPanelState &state, EditorRequests &requests) {
+void TerrainV2Editor::PollCook(EditorDocument &doc, EditorPanelState &state, EditorRequests &requests) {
+    neighbourPreview.Clear();
+    creation.Poll(doc, state, requests);
     if (cook && state.importJobs->IsFinished(cook->job)) {
         if (state.importJobs->StateOf(cook->job) != JobState::Completed)
             error = state.importJobs->ErrorOf(cook->job);
@@ -728,6 +730,12 @@ void TerrainV2Editor::Inspector(EditorDocument &doc, EditorPanelState &state, co
     if (matches()) {
         inspectorFrame = ImGui::GetFrameCount();
         BrushControls(state, true, storage->GetBool(materialsId) && !editing);
+    }
+    if (creation.NeighbourControls(doc, state, object, Pending() || state.session.roadDirty ||
+                                    state.session.waterDirty || doc.EditInProgress(), neighbourPreview)) {
+        editing = false;
+        storage->SetBool(materialsId, false);
+        state.session.active = EditorToolSession::Select;
     }
     ImGui::PopID();
 }

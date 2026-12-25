@@ -103,7 +103,9 @@ Live values and their temporary locks remain separate during Play.
 - Select a landscape, choose **Sculpt** or **Paint** in the Inspector and drag
   directly in Scene. **Materials** turns the brush off. Escape during a stroke
   cancels it. Escape in Scene between strokes returns to object selection.
-  Expand **Landscape transform** for placement. Use **Save and update** for
+  Choose [**Add neighbouring tile...**](TERRAIN_V2.md#create-and-edit-a-landscape)
+  and a side to extend the landscape. Manual placement is under **Advanced
+  landscape properties → Landscape transform**. Use **Save & update** for
   terrain edits and save the scene separately. Open
   Road spline or Water Brush from the landscape Inspector. The controls stay
   in the Inspector. A retained draft takes priority over loading another

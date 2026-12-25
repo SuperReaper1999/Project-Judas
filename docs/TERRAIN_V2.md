@@ -18,6 +18,19 @@ its identity, scripts and children while restoring the prior appearance/collisio
 An old enabled floor underneath a landscape still blocks an excavated tunnel.
 Gravity keeps its authored bounds; enlarge them for a larger landscape.
 
+**Extend a map.** Select the landscape, choose **Add neighbouring tile...** in
+the Inspector and point at a side to preview its outline in Scene. Choose the
+side to create and select the new tile. Save the scene to keep it. Undo
+removes the new placement in one step. The original tile stays untouched.
+
+The new tile has its own source and collision. It matches the height and paint
+samples along touching edges and eases into a level interior. Subsequent
+single-tile sculpting edits just that tile. Roads, water and gravity regions
+are separate. Finish any draft before adding a neighbour. Use visible,
+unrotated planar roots with collision and matching grids, base heights and
+paint layers, up to 513 samples per side. Choose a free edge without a cave
+or rock edit crossing it. Planet charts use their existing planet workflow.
+
 **Painted contact surfaces (optional).** Select the landscape, open **Materials**
 and expand a layer under **Surface materials**. Enter a **Contact surface** name
 matching the gameplay profile, such as `gravel` (1–48 ASCII letters, digits,

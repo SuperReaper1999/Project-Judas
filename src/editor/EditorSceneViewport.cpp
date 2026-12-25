@@ -785,8 +785,10 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         }
     }
 
-    if (terrain)
+    if (terrain) {
         renderer.DrawDebugLines(terrain->Footprint().Lines(), true);
+        renderer.DrawDebugLines(terrain->NeighbourPreview().Lines(), false);
+    }
     if (tilemapEditor && tilemapEditor->painting)
         renderer.DrawDebugLines(tilemapEditor->overlay.Lines(), false);
     renderer.EndFrame();

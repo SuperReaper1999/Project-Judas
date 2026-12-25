@@ -1,4 +1,6 @@
 #include "TerrainV2Creation.h"
+#include "TerrainNeighbour.h"
+#include "DebugDraw.h"
 #include "../../third_party/nlohmann/json.hpp"
 #include "EditorDesign.h"
 #include "Project.h"
@@ -40,8 +42,10 @@ bool CanReplaceGround(const SceneObject *object) {
     return TerrainV2::ValidateOwnerPlacement(candidate, error);
 }
 } // namespace
-void TerrainV2Creation::Start(const EditorDocument &document, const EditorPanelState &state) {
-    if (!state.importJobs || !state.project || !state.assets || !name[0]) {
+void TerrainV2Creation::Start(const EditorDocument &document, const EditorPanelState &state,
+                              glm::ivec2 side) {
+    const bool extend = side != glm::ivec2(0);
+    if (!state.importJobs || !state.project || !state.assets || (!extend && !name[0])) {
         error = "Open a project and give the landscape a name.";
         return;
     }
@@ -61,7 +65,16 @@ void TerrainV2Creation::Start(const EditorDocument &document, const EditorPanelS
     glm::dvec3 direction(0);
     const unsigned planetCells[] = {32, 64, 128, 256, 512};
     const auto cells = planetCells[planetResolution];
-    if (landscapeType == 1) {
+    if (extend) {
+        pending->neighbour = std::make_shared<TerrainNeighbour::Plan>();
+        if (!TerrainNeighbour::PlanAt(document.GetScene(), *state.assets, document.Selected(),
+                                     side, *pending->neighbour, error)) return;
+        pending->name = std::string("Landscape ") +
+                        (side.x < 0 ? "west" : side.x > 0 ? "east" : side.y < 0 ? "north" : "south");
+        pending->generation = document.Generation();
+        pending->projectFile = state.project->ProjectFile();
+        pending->sceneFile = document.Path();
+    } else if (landscapeType == 1) {
         const auto *planet = document.GetScene().Find(planetId);
         if (!planet || !planet->planet) {
             error = "Add a planet to this scene, then select its surface here.";
@@ -88,7 +101,7 @@ void TerrainV2Creation::Start(const EditorDocument &document, const EditorPanelS
     const auto directory = fs::path(state.project->AssetsDir()) / "Terrain" / pending->terrainId;
     const auto output = directory / (stem + ".judasmodel");
     pending->path = source.string();
-    const bool imported = landscapeType == 0 && preset == 3;
+    const bool imported = !extend && landscapeType == 0 && preset == 3;
     const auto inputPath = fs::path(heightmap);
     const std::string input =
         (inputPath.is_absolute() ? inputPath : projectRoot / inputPath).string();
@@ -98,7 +111,9 @@ void TerrainV2Creation::Start(const EditorDocument &document, const EditorPanelS
             try {
                 TerrainV2::Source generated;
                 std::string why, original;
-                if (pending->planetSource) {
+                if (pending->neighbour) {
+                    Require(TerrainNeighbour::Generate(*pending->neighbour, generated, why), why);
+                } else if (pending->planetSource) {
                     Require(TerrainV2::CreatePlanetPatch(*pending->planetSource->planet, direction,
                                                          cells, generated, why),
                             why);
@@ -129,7 +144,14 @@ void TerrainV2Creation::Start(const EditorDocument &document, const EditorPanelS
                                              {"height", recipe.height},
                                              {"seed", recipe.seed},
                                              {"heightmap", imported}};
-                if (pending->planetSource) {
+                if (pending->neighbour) {
+                    const auto &plan = *pending->neighbour;
+                    provenance = {{"format", "JudasLandscapeRecipe"}, {"version", 1}, {"preset", "neighbour"},
+                                  {"anchor", plan.anchor}, {"direction", {plan.direction.x, plan.direction.y}},
+                                  {"samples", {generated.samplesX, generated.samplesZ}}, {"spacing", generated.spacing}};
+                    for (const auto &edge : plan.touching)
+                        provenance["borders"].push_back({edge.x, edge.z, edge.fingerprint});
+                } else if (pending->planetSource) {
                     provenance["preset"] = "planetary";
                     provenance["planet"] =
                         nlohmann::json::parse(EncodePlanetSettings(*pending->planetSource->planet));
@@ -179,10 +201,22 @@ void TerrainV2Creation::Start(const EditorDocument &document, const EditorPanelS
     } else
         error = "The editor preparation queue is unavailable; try again.";
 }
-void TerrainV2Creation::Panel(EditorDocument &doc, EditorPanelState &state,
-                              EditorRequests &requests) {
+void TerrainV2Creation::Poll(EditorDocument &doc, EditorPanelState &state, EditorRequests &requests) {
     if (work && state.importJobs->IsFinished(work->job)) {
         if (state.importJobs->StateOf(work->job) == JobState::Completed) {
+            if (work->neighbour) {
+                const auto &plan = *work->neighbour;
+                TerrainNeighbour::Plan now;
+                if (!state.project || !state.assets || work->projectFile != state.project->ProjectFile() ||
+                    work->sceneFile != doc.Path() || work->generation != doc.Generation() || doc.EditInProgress() ||
+                    !TerrainNeighbour::PlanAt(doc.GetScene(), *state.assets, plan.anchor, plan.direction, now, error) ||
+                    now.position != plan.position || now.touching != plan.touching) {
+                    state.status = error = "Landscape changed during preparation. No tile added. Try again.";
+                    state.importJobs->Forget(work->job);
+                    work.reset();
+                    return;
+                }
+            }
             if (work->planetSource) {
                 const auto *planet = doc.GetScene().Find(work->planetSource->id);
                 if (!planet || !SceneObjectsEqual(*planet, *work->planetSource)) {
@@ -232,7 +266,14 @@ void TerrainV2Creation::Panel(EditorDocument &doc, EditorPanelState &state,
             object.render->meshAsset = work->meshId;
             object.render->textureAsset = work->previewId;
             object.render->halfExtents = object.body->halfExtents;
-            if (work->planetSource) {
+            if (work->neighbour) {
+                const auto &parent = *doc.GetScene().Find(work->neighbour->anchor);
+                object.transform.position = work->neighbour->position;
+                object.renderLayer = parent.renderLayer;
+                auto settings = *parent.body;
+                settings.halfExtents = object.body->halfExtents;
+                object.body = settings;
+            } else if (work->planetSource) {
                 object.landscape->planet = work->planetSource->id;
                 object.transform =
                     TerrainV2::PlanetTerrainPlacement(*work->planetSource->planet, *work->chart,
@@ -257,16 +298,75 @@ void TerrainV2Creation::Panel(EditorDocument &doc, EditorPanelState &state,
             const auto id = object.id;
             doc.CommitEdit();
             doc.Select(id);
-            createdPath = work->path;
+            if (!work->neighbour) createdPath = work->path;
             requests.rescanAssets = true;
-            state.status = "Landscape created and selected. Sculpt in scene view; save the scene "
-                           "to keep its placement.";
+            state.status = work->neighbour ? "Matching tile added. Save the scene to keep it." :
+                                             "Landscape created. Sculpt in Scene and save to keep its placement.";
             open = false;
         } else
             error = work->error.empty() ? state.importJobs->ErrorOf(work->job) : work->error;
+        if (work->neighbour && !error.empty()) state.status = error;
         state.importJobs->Forget(work->job);
         work.reset();
     }
+}
+bool TerrainV2Creation::NeighbourControls(const EditorDocument &doc, EditorPanelState &state,
+                                         const SceneObject &object, bool blocked, DebugLineList &preview) {
+    if (object.landscape->planet) return false;
+    if (work && work->neighbour) {
+        ImGui::TextWrapped("Building the adjoining terrain and collision...");
+        return false;
+    }
+    bool started = false;
+    if (blocked || Active() || choosingSide != object.id)
+        choosingSide = 0;
+    if (choosingSide && ImGui::IsKeyPressed(ImGuiKey_Escape))
+        choosingSide = messageOwner = 0;
+    ImGui::BeginDisabled(blocked || Active());
+    if (ImGui::Button(choosingSide ? "Cancel extension" : "Add neighbouring tile...", {-1, 0})) {
+        choosingSide = choosingSide ? 0 : object.id;
+        messageOwner = 0;
+        error.clear();
+    }
+    if (blocked && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Finish the current draft before adding a tile.");
+    if (choosingSide) {
+        ImGui::TextWrapped("Choose a side. The new tile will match height and paint at the seam.");
+        const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * .5f;
+        const bool pair = half >= ImGui::CalcTextSize("North (-Z)").x + 2 * ImGui::GetStyle().FramePadding.x;
+        auto side = [&](const char *label, int x, int z) {
+            if (ImGui::Button(label, {pair ? half : -1.f, 0})) {
+                messageOwner = object.id;
+                Start(doc, state, {x, z});
+                if (work) {
+                    choosingSide = 0;
+                    started = true;
+                }
+            }
+            if (object.render && (ImGui::IsItemHovered() || ImGui::IsItemFocused())) {
+                const auto extent = object.render->halfExtents;
+                const auto pos = object.transform.position +
+                    glm::vec3(x * extent.x * 2, 0, z * extent.z * 2);
+                const glm::vec3 dx(extent.x, 0, 0), dz(0, 0, extent.z);
+                const glm::vec3 corners[] = {pos-dx-dz, pos+dx-dz, pos+dx+dz, pos-dx+dz};
+                for (int i=0; i<4; ++i)
+                    preview.Line(corners[i], corners[(i+1)%4], {.25f,1.f,.74f});
+            }
+        };
+        side("West (-X)", -1, 0);
+        if (pair) ImGui::SameLine();
+        side("East (+X)", 1, 0);
+        side("North (-Z)", 0, -1);
+        if (pair) ImGui::SameLine();
+        side("South (+Z)", 0, 1);
+    }
+    ImGui::EndDisabled();
+    if (messageOwner == object.id && !error.empty())
+        ImGui::TextWrapped("%s", error.c_str());
+    return started;
+}
+
+void TerrainV2Creation::Panel(EditorDocument &doc, EditorPanelState &state) {
     if (!open)
         return;
     ImGui::SeparatorText("New landscape");

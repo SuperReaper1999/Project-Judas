@@ -66,6 +66,9 @@ the integration command above. Geometry checks also run separately with
 Following only sets point heights. Terrain can still cross a wide road
 or a long span between points. Lift the draft for clearance or explicitly
 grade the bed. Creating a road alone never cuts or fills a landscape.
+For a second tile, select the first landscape and choose
+[**Add neighbouring tile...**](TERRAIN_V2.md#create-and-edit-a-landscape)
+before drawing the road.
 
 1. Publish any sculpting changes first. In **Create → Road spline**, draw
    a route or edit an existing one. Expand **Advanced road settings → Snap and grade terrain** and choose the

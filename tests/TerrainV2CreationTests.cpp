@@ -2,7 +2,7 @@
 #include "Project.h"
 #include "RuntimeWorld.h"
 #include "editor/ComponentEditors.h"
-#include "editor/TerrainV2Editor.h"
+#include "editor/TerrainNeighbour.h"
 #include "editor/TerrainV2Editor.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -197,6 +197,33 @@ int main(int argc, char **argv) {
                   source.materialDetail.roughness.x == .4f,
               "palette texture survives source undo/redo and native asset publication");
         Check(tools.Guard(state), "published material changes permit Play again");
+        for (auto dir : {glm::ivec2{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            TerrainNeighbour::Plan plan;
+            TerrainV2::Source tile;
+            Check(TerrainNeighbour::PlanAt(document.GetScene(), host.Assets(), first, dir, plan, error) &&
+                      TerrainNeighbour::Generate(plan, tile, error),
+                  "extend published landscape on each edge: " + error);
+            Check(tile.layerTextures == source.layerTextures && tile.layerSurfaces == source.layerSurfaces &&
+                      tile.materialDetail == source.materialDetail && tile.samplesX == source.samplesX &&
+                      tile.samplesZ == source.samplesZ && tile.spacing == source.spacing && tile.edits.empty(),
+                  "new source inherits the grid and layers without copying excavations");
+            const unsigned width = source.samplesX, depth = source.samplesZ;
+            for (unsigned i = 0; i < (dir.x ? depth : width); ++i) {
+                const auto edge = [&](glm::ivec2 d) {
+                    return d.x ? i * width + (d.x > 0 ? width - 1 : 0) :
+                                 i + (d.y > 0 ? depth - 1 : 0) * width;
+                };
+                Check(tile.heights[edge(-dir)] == source.heights[edge(dir)] &&
+                          tile.weights[edge(-dir)] == source.weights[edge(dir)], "exact shared height and paint");
+            }
+            Scene changed = document.GetScene();
+            changed.Find(first)->transform.scale.x = 2;
+            TerrainNeighbour::Plan invalid;
+            Check(!TerrainNeighbour::PlanAt(changed, host.Assets(), first, dir, invalid, error),
+                  "scaled landscape rejected");
+            plan.touching.front().fingerprint = "stale";
+            Check(!TerrainNeighbour::Generate(plan, tile, error), "changed native pages rejected");
+        }
         Check(document.Save(error), "ordinary scene Save persists terrain ownership: " + error);
         // Exercise the same history against a saved non-empty document.
         {

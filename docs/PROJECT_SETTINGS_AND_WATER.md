@@ -83,7 +83,9 @@ generated section and use **Edit selected** to change the river.
 Keep the same control count after applying. Edit through the brush
 rather than moving generated sections. Undo restores the whole revision.
 
-**Two tiles (Experimental).** When creating a river choose
+**Two tiles (Experimental).** To make a compatible pair, select a landscape and use
+[**Add neighbouring tile...**](TERRAIN_V2.md#create-and-edit-a-landscape).
+When creating a river choose
 **Landscape** and **Second tile**. Use exactly two upright planar tiles in the scene, sharing a full
 edge at equal elevation with matching heights on that edge, identical spacing
 and grid dimensions up to 513 × 513 each. If drawing is inactive, choose **Draw water**. Place points

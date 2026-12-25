@@ -14,7 +14,8 @@ class TerrainV2Editor {
   public:
     bool Panel(EditorDocument &, EditorPanelState &, EditorRequests &);
     void Inspector(EditorDocument &, EditorPanelState &, const SceneObject &);
-    void PollCook(EditorPanelState &, EditorRequests &);
+    void PollCook(EditorDocument &, EditorPanelState &, EditorRequests &);
+    const DebugLineList &NeighbourPreview() const { return neighbourPreview; }
     void Prepare(Renderer &, const EditorPanelState &);
     bool Stroke(const Scene &, SceneObjectId, glm::vec3, glm::vec3, bool, bool, bool, bool,
                 std::string &);
@@ -75,7 +76,7 @@ class TerrainV2Editor {
     std::shared_ptr<const MeshData> preview;
     std::shared_ptr<const TerrainV2::EditorPreview> previewData;
     TextureHandle weights;
-    DebugLineList footprint;
+    DebugLineList footprint, neighbourPreview;
     glm::vec3 lastDab{0};
     bool activeProject = false, loaded = false, editing = false, dirty = false, gesture = false,
          appearanceDirty = true;
@@ -84,7 +85,7 @@ class TerrainV2Editor {
     bool wasDirty = false, neededUpdate = false;
     uint64_t revision = 0;
     bool productsDirty = false, resetPending = false;
-    bool DrawWindow(EditorDocument &, EditorPanelState &, EditorRequests &);
+    bool DrawWindow(EditorDocument &, EditorPanelState &);
     bool ProcessSource(EditorDocument &, EditorPanelState &);
     void BrushControls(EditorPanelState &, bool inInspector = false, bool materials = false);
     bool Open(EditorPanelState &);

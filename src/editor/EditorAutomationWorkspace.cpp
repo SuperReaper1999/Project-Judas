@@ -412,6 +412,74 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         }
         return;
     }
+    if (std::string(route) == "neighbour" || std::string(route) == "neighbour-reopen") {
+        const bool alongX = std::string(std::getenv("JUDAS_GRAPHICS") ? std::getenv("JUDAS_GRAPHICS") : "") != "vulkan";
+        const bool positive = width == 1280;
+        const auto offset = (positive ? 48.f : -48.f) * (alongX ? glm::vec3(1,0,0) : glm::vec3(0,0,1));
+        const char *side = alongX ? (positive ? "East (+X)" : "West (-X)") :
+                                    (positive ? "South (+Z)" : "North (-Z)");
+        auto tiles = [&] {
+            unsigned n = 0;
+            for (const auto &o : doc.GetScene().Objects()) if (o.landscape) ++n;
+            return n;
+        };
+        auto &terrain = app.m_terrain;
+        if (frame == 12) {
+            doc.Select(1);
+            app.m_sceneViewport.camera.LookAt(offset * .5f, 78);
+        }
+        if (std::string(route) == "neighbour-reopen") {
+            if (frame == 21) {
+                navigationCheck(tiles() == 2 && !doc.IsDirty(), "reopened both saved tiles");
+                screenshot(std::string(autotest) + ".reopen.png");
+            }
+            if (frame == 25 || frame == 26) io.AddKeyEvent(ImGuiKey_F5, frame == 25);
+            if (frame == 170) {
+                navigationCheck(ui.mode == EditorMode::Play && app.m_playSession.world, "Play after reopening tiles");
+                screenshot(std::string(autotest) + ".play.png");
+            }
+            if (frame == 173 || frame == 174) io.AddKeyEvent(ImGuiKey_F5, frame == 173);
+            if (frame == 182) {
+                navigationCheck(ui.mode == EditorMode::Edit && tiles() == 2, "Stop retains both tiles");
+                app.m_quit = true;
+            }
+            return;
+        }
+        auto *properties = draftPanel("Inspector component properties");
+        if ((frame == 17 || frame == 53) && properties)
+            ImGui::ActivateItemByID(ImHashStr("Add neighbouring tile...", 0, properties->GetID("Landscape tools")));
+        if ((frame == 21 || frame == 57) && properties)
+            ImGui::ActivateItemByID(ImHashStr(side, 0, properties->GetID("Landscape tools")));
+        if (frame == 20) screenshot(std::string(autotest) + ".extend.png");
+        if (frame == 25 && terrain && terrain->Busy()) {
+            --autotestFrame; // Wait for actual asset publication, bounded by the desktop test timeout.
+            return;
+        }
+        if (frame == 28) {
+            const auto *next = doc.SelectedObject();
+            navigationCheck(tiles() == 2 && next && next->landscape && next->transform.position == offset &&
+                            !ui.showTerrain && !ui.showWorldBuilding && ui.session.active == EditorToolSession::Select,
+                            "neighbour selected at the shared edge without taking input");
+        }
+        if (frame == 48) screenshot(std::string(autotest) + ".tiles.png");
+        chord(32, ImGuiKey_Z);
+        if (frame == 37)
+            navigationCheck(tiles() == 1 && !doc.IsDirty() && doc.CanRedo(), "one undo removes the new tile");
+        chord(39, ImGuiKey_Z, true);
+        if (frame == 45)
+            navigationCheck(tiles() == 2 && doc.IsDirty(), "redo restores the second tile");
+        chord(46, ImGuiKey_S);
+        if (frame == 50) doc.Select(1);
+        if (frame == 60) {
+            navigationCheck(terrain && !terrain->Busy() && properties && tiles() == 2 && !doc.IsDirty(),
+                            "occupied side refused without a new edit");
+            screenshot(std::string(autotest) + ".occupied.png");
+            if (properties) ImGui::ActivateItemByID(ImHashStr("Cancel extension", 0, properties->GetID("Landscape tools")));
+        }
+        if (frame == 65) app.m_quit = true;
+        return;
+    }
+
     if (std::string(route) == "world-inspector") {
         auto &viewport = app.m_sceneViewport;
         auto activate = [&](int at, const char *panel, const char *button) {

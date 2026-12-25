@@ -70,7 +70,7 @@ int main(int argc, char **argv) {
             ImGui::SetNextWindowPos({0, 0}, ImGuiCond_Always);
             ImGui::SetNextWindowSize({inlineTools ? 310.f : 650.f, 760}, ImGuiCond_Always);
             if (inlineTools) {
-                editor.PollCook(state, requests);
+                editor.PollCook(document, state, requests);
                 ImGui::Begin("Inspector");
                 editor.Inspector(document, state, *document.GetScene().Find(1));
                 ImGui::End();
@@ -138,8 +138,15 @@ int main(int argc, char **argv) {
         Check(Highest(editor.Preview()) > before + .1f,
               "viewport stroke changes actual terrain geometry");
         Check(!editor.Guard(state), "unsaved source prevents stale Play");
-        if (inlineTools)
+        if (inlineTools) {
             Check(!state.showTerrain, "dirty draft keeps its Inspector instead of opening a floating window");
+            // Active strokes use the global command strip (desktop landscape-brush).
+            // The Inspector's local terrain history lives with the material controls.
+            activate("Materials");
+            wait();
+            Check(!editor.Editing() && editor.History().undo && !document.CanUndo(),
+                  "switching to Materials retains the sculpt on the terrain history");
+        }
         activate("Undo terrain");
         wait();
         Check(std::abs(Highest(editor.Preview()) - before) < 1e-5f,
@@ -148,8 +155,6 @@ int main(int argc, char **argv) {
         wait();
         Check(Highest(editor.Preview()) > before + .1f, "redo restores geometry");
         if (inlineTools) {
-            activate("Materials");
-            wait();
             auto *window = ImGui::FindWindowByName("Inspector");
             window->IDStack.push_back(window->GetID("Landscape tools"));
             window->IDStack.push_back(window->GetID(0));
@@ -173,7 +178,7 @@ int main(int argc, char **argv) {
             activate("Redo terrain");
             wait();
         }
-        activate("Save and update playable terrain");
+        activate(inlineTools ? "Save & update" : "Save and update playable terrain");
         wait();
         Check(editor.Guard(state), "single save/update completes source and playable products");
         Check(requests.rescanAssets, "published products request normal asset refresh");
