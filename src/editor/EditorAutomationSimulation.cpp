@@ -401,6 +401,80 @@ void EditorAutomation::RunPlayCycle() {
         navigationCheck(ok,"Coast and beach revision");
         if(!ok || !checking){app.m_quit=true;return;}
     }
+    if(!playFrame && fs::exists(prefix+".river-grid")){
+        EditorRequests requests;
+        auto ctx=app.Context(requests);
+        auto& doc=ctx.document;
+        auto& scene=doc.GetScene();
+        std::string action,error;
+        std::ifstream(prefix+".river-grid")>>action;
+        using Brush=LakeBrush::Draft;
+        Brush d;
+        auto tile=[&](EntityId id){
+            auto* o=scene.Find(id);
+            return o && o->landscape?o->landscape->asset:std::string{};
+        };
+        auto first=tile(50),second=tile(51);
+        const bool create=action=="new",check=action=="check",grid=check || action=="grid";
+        bool ok=!first.empty() && !second.empty();
+        if(create){
+            d.terrain=50;d.second=51;d.shape=Brush::River;d.width=12;d.bank=3;
+            d.points={{0,14},{0,-14}};d.depth=3;d.current=3.2f;
+        }else{
+            doc.Select(51);
+            ok=ok && LakeBrush::Load(d,ctx,error) && d.second==51 && d.terrain==50 &&
+               d.current==3.2f && d.reaches.size()==3 && d.points.size()==2 &&
+               (d.mode==Brush::Mode::Advanced)==(check || action=="back");
+        }
+        auto state=[&](bool advanced){
+            int grids=0,patches=0;
+            for(auto id:d.reaches){
+                auto* o=scene.Find(id);
+                if(!o)return false;
+                if(o->basicWater){
+                    ++patches;
+                    if(std::abs(o->basicWater->flow.z+3.2f)>.001f)return false;
+                }
+                if(o->fluidVolume){
+                    ++grids;
+                    const auto& g=*o->fluidVolume;
+                    if(id!=d.water || g.seaEdge!=-1 || g.fillOutline.size()!=8 ||
+                       g.countX!=12 || g.countZ!=28 || g.countY!=4)return false;
+                }
+            }
+            return advanced?(grids==1 && !patches):(!grids && patches==3);
+        };
+        const auto ids=d.reaches;
+        if(ok && !check){
+            d.mode=grid?Brush::Mode::Advanced:Brush::Mode::Basic;
+            if(grid){
+                auto invalid=d;invalid.cell=.05f;
+                ok=!LakeBrush::Apply(invalid,ctx,error) && error.find("262144")!=std::string::npos;
+                invalid=d;invalid.points.insert(invalid.points.begin()+1,{1,0});
+                ok=ok && !LakeBrush::Apply(invalid,ctx,error) && !doc.IsDirty() && !doc.CanUndo() &&
+                    first==tile(50) && second==tile(51) && state(false);
+                error.clear();
+            }
+            ok=ok && LakeBrush::Apply(d,ctx,error) && (create || ids==d.reaches) &&
+                doc.CanUndo() && state(grid) && tile(50)!=first && tile(51)!=second;
+            if(ok){
+                doc.Undo();
+                ok=tile(50)==first && tile(51)==second && (create?!scene.Find(d.water):state(!grid));
+                doc.Redo();
+                ok=ok && tile(50)==d.revision && tile(51)==d.secondRevision && state(grid);
+            }
+            if(ok)ok=doc.Save(error);
+        }
+        if(ok){
+            doc.Select(d.water);
+            Brush read;
+            ok=state(grid) && LakeBrush::Load(read,ctx,error) && read.mode==d.mode &&
+               read.reaches==d.reaches && read.points==d.points && read.second==51;
+        }
+        std::fprintf(stderr,"[river-grid] %s %s %s\n",action.c_str(),ok?"PASS":"FAIL",error.c_str());
+        navigationCheck(ok,"Closed grid across two terrain beds");
+        if(!ok || !check){app.m_quit=true;return;}
+    }
     if (!playFrame && fs::exists(prefix+".river-pair")) {
         EditorRequests requests;
         auto ctx=app.Context(requests);

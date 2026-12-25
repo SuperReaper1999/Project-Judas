@@ -82,7 +82,7 @@ generated section and use **Edit selected** to change the river.
 Keep the same control count after applying. Edit through the brush
 rather than moving generated sections. Undo restores the whole revision.
 
-**Two tiles (Experimental, Basic only).** When creating a river choose
+**Two tiles (Experimental).** When creating a river choose
 **Landscape** and **Second tile**. Use exactly two upright planar tiles in the scene, sharing a full
 edge at equal elevation with matching heights on that edge, identical spacing
 and grid dimensions up to 513 × 513 each. If drawing is inactive, choose **Draw water**. Place points
@@ -90,7 +90,19 @@ across the edge. Opening the tool alone leaves selection available.
 Apply carves one channel and updates both beds and the water in one Undo.
 Save the scene and retain both authoring sources and recipes. Reopen from
 either tile or a generated section. Tile membership stays fixed on edit.
-Single splines, one Y and two linked joins support paired tiles. Advanced simulation stays on one tile.
+Basic supports single splines, one Y and two linked joins across paired tiles.
+Advanced supports a straight **two-point** river across a pair. Choose
+**Edit selected → Mode → Advanced (grid)**, set cell size and apply. One
+closed grid covers the channel. Both tiles supply terrain solids. There
+is no water source or reservoir at the seam, and no transfer between
+separate grids. The Basic current is remembered for switching back and
+does not propel the simulation. Undo restores both terrain revisions
+and the previous water mode together. Save the scene after applying.
+Bends and branches on paired tiles stay Basic. The grid budget below
+applies to the whole domain, including empty space around the channel.
+
+Run `python3 tools/workspace_storage.py run -- python3 tests/test_river_grid.py BUILD_DIR NEW_SCRATCH_DIR`
+for a closed two-tile impulse, swim, mode reversal and cold restore test.
 
 Run `python3 tools/workspace_storage.py run -- python3 tests/test_river_pair.py BUILD_DIR NEW_SCRATCH_DIR`
 for the desktop crossing check.

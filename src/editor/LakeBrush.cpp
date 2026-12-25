@@ -218,7 +218,7 @@ bool Load(Draft& d,EditorContext& c,std::string& error){
            c.document.Selected()!=next.water && c.document.Selected()!=next.terrain)continue;
         next.scene=c.document.Path();
         if(type=="river2" || type=="join2" || type=="net2"){
-            if(next.shape!=Draft::River || next.mode!=Draft::Mode::Basic ||
+            if(next.shape!=Draft::River || (next.mode==Draft::Mode::Advanced && next.points.size()!=2) ||
                !PairOwners(next,c,in,error))return false;
         }else if(type!="body2" && !next.confluence){
             next.level=w->transform.position.y;
@@ -244,8 +244,10 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         if(d.linked && !d.confluence)return Fail(error,"Linked joins require a Basic river network.");
         if(d.confluence && (advanced || d.shape!=Draft::River))
             return Fail(error,"Y junctions require a Basic river.");
-        if(d.second && (advanced || d.shape!=Draft::River || d.second==d.terrain))
-            return Fail(error,"Two landscapes require a Basic river and two different tiles.");
+        if(d.second && (d.shape!=Draft::River || d.second==d.terrain))
+            return Fail(error,"Choose a river and two different landscapes.");
+        if(d.second && advanced && d.points.size()!=2)
+            return Fail(error,"Advanced across two landscapes requires a straight two-point river. Use Basic for bends.");
         TerrainV2::Source source,other;
         if(!ReadBase(d,c,source,error))return false;
         const auto bytes=TerrainV2::Serialize(source);
@@ -397,6 +399,12 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
     }
 }
 
+static unsigned PointLimit(const Draft& d){
+    if(d.shape!=Draft::River)return 16;
+    if(d.second && d.mode==Draft::Mode::Advanced)return 2;
+    return d.linked?6:d.confluence?4:9;
+}
+
 void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
 
     auto reset=[&]{
@@ -461,7 +469,9 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
         }
         ImGui::EndDisabled();
         int mode=int(d.mode);
-        ImGui::BeginDisabled(d.second!=0 || d.confluence);
+        const bool needsBasic=d.second && d.water && d.points.size()!=2;
+        if(needsBasic && !d.confluence)ImGui::TextWrapped("Advanced across tiles needs a new straight two-point river.");
+        ImGui::BeginDisabled(d.confluence || needsBasic);
         if(ImGui::Combo(InspectorFieldLabel("Mode"),&mode,"Basic\0Advanced (grid)\0"))d.mode=Draft::Mode(mode);
         ImGui::EndDisabled();
         if(d.mode==Draft::Mode::Advanced){
@@ -480,7 +490,7 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
             }
             ImGui::EndCombo();
         }
-        if(d.shape==Draft::River && basic){
+        if(d.shape==Draft::River){
             auto* second=c.document.GetScene().Find(d.second);
             if(InspectorFieldLabel caption("Second tile"); ImGui::BeginCombo(caption,second?second->name.c_str():"None")){
                 if(ImGui::Selectable("None",!d.second))d.second=0;
@@ -493,7 +503,8 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
             }
         }
         ImGui::EndDisabled();
-        if(d.second)ImGui::TextWrapped("Basic river across two matching tiles. Apply updates both beds together.");
+        if(d.second)ImGui::TextWrapped(basic?"Basic river across two matching tiles. Apply updates both beds together.":
+            "One closed grid over both beds. Use two points only. Switch back to Basic for bends.");
         if(d.shape==Draft::Coastline){
             ImGui::Combo(InspectorFieldLabel("Sea edge"),&d.edge,"-Z\0+Z\0-X\0+X\0");
             ImGui::Text("Open shore   %u / 16",unsigned(d.points.size()));
@@ -517,9 +528,9 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
                 const int count=d.linked?6:4;
                 if(int(d.points.size())<count)ImGui::Text("Next: %s",names[d.points.size()]);
                 else if(d.selected>=0 && d.selected<count)ImGui::Text("Editing: %s",names[d.selected]);
-            }else ImGui::Text("Click upstream to downstream   %u / 9",unsigned(d.points.size()));
+            }else ImGui::Text("Click upstream to downstream   %u / %u",unsigned(d.points.size()),PointLimit(d));
             ImGui::DragFloat(InspectorFieldLabel("Width (m)"),&d.width,.1f,1,200,"%.2f",ImGuiSliderFlags_AlwaysClamp);
-            ImGui::DragFloat(InspectorFieldLabel("Current (m/s)"),&d.current,.05f,0,20,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+            ImGui::DragFloat(InspectorFieldLabel(basic?"Current (m/s)":"Basic current (m/s)"),&d.current,.05f,0,20,"%.2f",ImGuiSliderFlags_AlwaysClamp);
         }else{
             ImGui::TextWrapped("Click around the shore in order. Drag to reshape.");
             ImGui::Text("Convex outline   %u / 16",unsigned(d.points.size()));
@@ -569,7 +580,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
                 if(glm::distance(point(d.points[i]),p)<std::max(.18f,glm::distance(eye,p)*.016f)){
                     d.selected=int(i);break;
                 }
-            if(d.selected<0 && d.points.size()<(d.linked?6:d.confluence?4:d.shape==Draft::River?9:16) && !(d.shape!=Draft::Lake && d.water)){
+            if(d.selected<0 && d.points.size()<PointLimit(d) && !(d.shape!=Draft::Lake && d.water)){
                 d.selected=int(d.points.size());d.points.emplace_back(p.x,p.z);
             }
             d.dragging=true;

@@ -1,0 +1,155 @@
+"""Closed Advanced river across one seam. Run with workspace_storage.py run."""
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+from test_river_pair import ROOT, fixture, beds
+
+
+def prepare(out):
+    project,scene=fixture(out,0)
+    project.write_text(project.read_text().replace('advanced-fluid-dynamics "false"',
+                                                  'advanced-fluid-dynamics "true"'))
+    scene.write_text(scene.read_text().replace('position 2 -0.9 10','position 0 -0.9 4'))
+    player=project.parent/'Assets/scripts/player.js'
+    text=player.read_text().replace('this.tick','this.state.tick')
+    text=text.replace('STILLWATER / BASIC WATER','STILLWATER / SEAM SWIM')
+    text=text.replace('this.state.tick>465','this.state.tick>465 && this.state.tick<540')
+    text=text.replace('Basic Water / 3.2 m/s river','Water Brush / seam swim')
+    text=text.replace('Drift across the tile boundary.', 'Automatic swim across the tile boundary.')
+    text=text.replace("mul(look,input.axis('move_y'))","mul(look,this.state.tick>=100 && this.state.tick<355?1:0)")
+    start=text.index('  if(this.state.tick%15')
+    end=text.index('  if(water.immersion>0)',start)
+    player.write_text(text[:start]+'''  const n=this.state.tick;
+  const grids=world.gridWaterRegions;
+  if(n===45 && grids.length){
+   console.log("PULSE "+grids[0].gridWater.impulse({x:.5,y:-.5,z:1.5},{x:0,y:0,z:-3000},.8));
+  }
+  if(n%15===0 || (n>=44 && n<=65)){
+   const s=grids.length?grids[0].gridWater.state:null;
+   const samples=[];
+   for(const z of [-1.5,-.5,0,.5,1.5]){
+    const hit=physics.raycast({x:.5,y:2,z},{x:0,y:-1,z:0},20,{ignored:[this.entity]});
+    const w=world.fluidSample({x:.5,y:-.5,z},up,.1,.1,right);
+    const top=world.fluidSample({x:.5,y:0,z},up,.4,.1,right);
+    samples.push([Number(hit.entity.id),hit.point.y,w.immersion,w.velocity.z,top.immersion]);
+   }
+   console.log("GRID "+JSON.stringify([n,grids.length,pose.position.z,this.immersion,water.velocity.z,
+    s?s.quantity:0,s?s.initialQuantity:0,s?s.addedQuantity:0,s?s.removedQuantity:0,s?s.paused:false,samples]));
+  }
+'''+text[end:])
+    return project,scene
+
+
+def verify(log,advanced=True,reload=False,quiet=False):
+    rows={r[0]:r for r in map(json.loads,re.findall(r'GRID (\[[^\n]+?\]\]\])',log))}
+    print('observed',min(rows),max(rows),rows[max(rows)][:10],flush=True)
+    assert 'Grid water paused' not in log
+    for n,count,z,wet,vz,q,initial,added,removed,paused,samples in rows.values():
+        assert count==int(advanced) and not paused and added==removed==0 and abs(q-initial)<.0001
+        for i,(tile,y,w,v,top) in enumerate(samples):
+            assert tile in (50,51) and (i==2 or tile==(51 if i<2 else 50)) and abs(y+3)<.01
+        if advanced:
+            assert abs(q-660.375)<.0001  # terrain solids exclude part of the 1008 m³ footprint
+        else:
+            assert all(abs(p[3]+3.2)<.001 for p in samples)
+    if not advanced:
+        return rows
+    if not reload:
+        assert log.count('PULSE true')==int(not quiet) and rows[15][2]>3
+        assert all(s[2]>.5 for s in rows[44][-1])
+        if not quiet:
+            assert rows[46][-1][1][3]<rows[44][-1][1][3]-.03
+            assert abs(rows[90][-1][1][4]-rows[44][-1][1][4])>.0001
+    else:
+        assert 'PULSE true' not in log
+    assert rows[360][2]<-3 and all(rows[n][3]>0 for n in range(150,361,15))
+    return rows
+
+
+def main(build,out):
+    out.mkdir()
+    project,scene=prepare(out)
+    env=dict(os.environ,SDL_AUDIODRIVER='dummy',XDG_DATA_HOME=str(out/'data'),
+             XDG_CONFIG_HOME=str(out/'config'),XDG_CACHE_HOME=str(out/'cache'),XDG_STATE_HOME=str(out/'state'))
+    def launch(name,args,**extra):
+        log,err=out/(name+'.log'),out/(name+'.stderr')
+        with log.open('w') as stdout,err.open('w') as stderr:
+            subprocess.run(args,cwd=ROOT,env=dict(env,**extra),timeout=180,check=True,
+                           stdout=stdout,stderr=stderr)
+        return log.read_text()+'\n'+err.read_text()
+
+    def editor(action,api='opengl',size='1280x720',variant=''):
+        name=variant+action+api+size
+        if variant!='back-':
+            (out/(name+'.0.river-grid')).write_text(action)
+        if action=='check':
+            for suffix in ['0.play','0.drive','0.resident','0.capture','1.quit']:
+                (out/(name+'.'+suffix)).touch()
+        extra={'JUDAS_EDITOR_AUTOTEST_1080':'1'} if size=='1920x1080' else {}
+        log=launch(name,[build/'judas_editor',project],JUDAS_EDITOR_AUTOTEST=str(out/name),
+                   JUDAS_EDITOR_AUTOTEST_PLAY_SIZE='1',JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES='1',
+                   JUDAS_GRAPHICS=api,**extra)
+        if variant!='back-':
+            assert f'[river-grid] {action} PASS' in log,log[-500:]
+        if action=='check':
+            assert 'finished 0' in log and 'diagnostics=0' in log
+            return verify(log,advanced=variant!="back-",quiet=variant=="quiet-")
+        return beds(project,scene)
+
+    original=editor('new')
+    assert editor('grid','vulkan')==original
+    shutil.copyfile(scene,out/'grid.judas')
+    assert editor('back')==original
+    shutil.copyfile(scene,out/'back.judas')
+    editor('check',variant='back-')
+    shutil.copyfile(out/'grid.judas',scene)
+    player=project.parent/'Assets/scripts/player.js'
+    text=player.read_text()
+    player.write_text(text.replace('n===45 &&','n===0 &&'))
+    quiet=editor('check',variant='quiet-')
+    player.write_text(text)
+    cases=[(api,size) for api in ('opengl','vulkan') for size in ('1280x720','1920x1080')]
+    for api,size in cases:
+        print('Play',api,size,flush=True)
+        active=editor('check',api,size)
+        assert active[44]==quiet[44]
+        assert abs(active[360][2]-quiet[360][2])>.1
+        assert active[46][-1][1][3]<quiet[46][-1][1][3]-.03
+        print('pulse vs quiet',active[90][-1][1],quiet[90][-1][1],flush=True)
+        assert abs(active[90][-1][1][4]-quiet[90][-1][1][4])>.0001
+    launch('export',[build/'judas_export','--native',project,out/'package'])
+    game=out/'relocated'
+    (out/'package').rename(game)
+    project.parent.rename(out/'source-away')
+    def play(api,size,reload=False):
+        name=('reload-' if reload else '')+api+size
+        print(name,flush=True)
+        route=out/(name+'.txt')
+        commands=''
+        if reload:
+            commands='LOAD_SLOT test-river 2\nWAIT_SERVICES save 30000 2\n'
+        elif size=='1280x720':
+            commands='SAVE_SLOT test-river 55\nWAIT_SERVICES save 30000 55\n'
+        commands=commands.replace('test-river','test-river-'+api)
+        route.write_text('FRAMES 282\nENTITY 64\nFRAME_SECONDS 0.033333333\nPRESENT_ALL\n'+commands+
+                         'EXPECT_VIEWPORT '+size.replace('x',' ')+' 30\n'+
+                         ''.join(f'SCREENSHOT {i} {out}/{name}-{i}.png\n' for i in [60,120,240,280]))
+        log=launch(name,[game/'judas'],JUDAS_ENGINE_ROOT=str(game/'engine'),JUDAS_TEST_SCRIPT=str(route),
+                   JUDAS_WINDOW_SIZE=size,JUDAS_GRAPHICS=api)
+        return verify(log,reload=reload)
+    for api,size in cases:
+        rows=play(api,size)
+        assert all(rows[n]==active[n] for n in range(15,451,15))
+        if size=='1280x720':
+            resumed=play(api,size,True)
+            assert all(rows[n]==resumed[n] for n in range(135,451,15))
+            print('Cold restore matched',flush=True)
+
+
+if __name__=='__main__':
+    main(*(Path(p).resolve() for p in sys.argv[1:]))
