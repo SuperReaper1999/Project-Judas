@@ -280,3 +280,37 @@ simulation or daily reissue of the promise. Earlier workshops keep separate save
 
 Run `node tests/living_world/routines/check.mjs` and append `--routines` to the
 desktop qualification command above with a fresh output directory.
+
+## Garden Partners (P7)
+
+Create a fresh project with `python3 -B tests/living_world/cooperation/prepare.py build/my-garden`.
+Open Community.judasproj and press Play. Mara prepares the east bed and asks Eli to
+bring his seed. Watch the progress counter while Eli walks over. Both must be
+working at their own end for 90 fixed ticks in total. The bed turns green on
+completion, one seed is planted and Mara records one experience of Eli helping.
+
+- **R** restarts. Immediately press **C** to give Eli an alternative starting
+  memory of a broken promise, or **T** to exhaust him. Compare his choice with
+  the ordinary run. These controls change facts supplied to Utility AI.
+- Press **T** during planting to interrupt work for sleep. **D** closes or
+  reopens the garden. Closure cancels the current request permanently.
+- **K** saves and **L** loads. Try both mid-job and after completion.
+
+The [request helper](cooperation/cooperation.js) keeps one addressed job with
+stable IDs, an exclusive deadline and a terminal receipt. The two actors share
+one authoritative game script, so it delivers the offer directly to Eli's
+candidate list. No broadcast or separate signal queue is needed. The game
+authors the request, priorities and one seed. Utility AI chooses help, decline,
+work or self-care. A trusted helper can still decline if already exhausted.
+Once accepted, rest pauses the work. A timed-out or cancelled job keeps the
+unused seed with Eli and gives no credit.
+
+The [coordinator](cooperation/game.js) checks both current callbacks and physical
+distances before acquiring a short session-local garden lease. It reacquires
+on resumed work. Only the transition to done transfers ownership and records
+thanks. Keep the job, resource, participant state and social receipt together
+in the save. This fixture assumes a fixed pair, clear paths and one plot. It
+does not supply general inventory, offscreen scheduling or network arbitration.
+
+Run `node tests/living_world/cooperation/check.mjs` and add `--cooperation`
+to the desktop qualification command with a fresh output directory.

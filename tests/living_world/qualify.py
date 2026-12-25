@@ -15,11 +15,16 @@ variant.add_argument('--social',action='store_true')
 variant.add_argument('--reputation',action='store_true')
 variant.add_argument('--commitments',action='store_true')
 variant.add_argument('--routines',action='store_true')
+variant.add_argument('--cooperation',action='store_true')
 args = parser.parse_args()
 build, out = args.build.resolve(),args.out.resolve()
 out.mkdir(parents=True)
 here = Path(__file__).resolve().parent
-if args.routines:
+verify = None
+if args.cooperation:
+    from cooperation.verify import verify
+    here = here/'cooperation'
+elif args.routines:
     from routines.verify import verify
     here = here/'routines'
 elif args.commitments:
@@ -78,12 +83,12 @@ for api in ('opengl','vulkan'):
             result = run(folder,name,[game/'judas',game/'game.judasproj'],
                          JUDAS_ENGINE_ROOT=str(game/'engine'), JUDAS_GRAPHICS=api,
                          JUDAS_WINDOW_SIZE=size,JUDAS_TEST_SCRIPT=str(route))
-            if args.witness or args.social or args.reputation or args.commitments or args.routines:
+            if verify is not None:
                 return result[1]
             assert len(result[0])>=4 and result[0][0]['decisions']==['assist','wait'], route
             return result
 
-        if args.witness or args.social or args.reputation or args.commitments or args.routines:
+        if verify is not None:
             verify(folder,editor,play)
             continue
         assert len(rows)>=12 and rows[0]['decisions']==['assist','wait'] and rows[-1]['positions'][0]<-8
