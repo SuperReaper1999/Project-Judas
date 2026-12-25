@@ -1,16 +1,11 @@
 #pragma once
-#include "LakeBrush.h"
+#include "RiverConfluence.h"
 #include "BasicWater.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
 
 namespace LakeBrush {
-struct Reach {
-    glm::vec3 center;
-    BasicWaterSettings water;
-};
-
 inline std::vector<glm::vec2> Curve(const Draft& d){
     std::vector<glm::vec2> curve;
     const auto& p=d.points;
@@ -35,6 +30,7 @@ inline bool Ribbon(const Draft& d,const BasicWaterSettings& style,std::vector<Re
        d.depth<=50 && std::isfinite(d.level))){
         error="Draw 2–9 points. Bank width must fit within half the river width.";return false;
     }
+    if(d.confluence)return Confluence(d,style,out,error);
     auto path=Curve(d);
     std::vector<glm::vec2> left,right;
     for(size_t i=0;i<path.size();++i){
@@ -95,6 +91,10 @@ bool Channel(const Draft& d,glm::vec3 terrain,Source& source,const std::vector<R
         auto delta=r.center-terrain;
         glm::vec2 origin(delta.x,delta.z);
         auto h=r.water.halfExtents;
+        if(d.confluence){
+            if(i)break;
+            for(const auto& arm:reaches)h=glm::max(h,arm.water.halfExtents);
+        }
         auto bounds=glm::vec2(h.x,h.z)+2.f*cell;
         if(glm::any(glm::greaterThan(glm::abs(origin)+bounds,span))){
             error="Leave two cells around the river.";return false;
@@ -102,6 +102,11 @@ bool Channel(const Draft& d,glm::vec3 terrain,Source& source,const std::vector<R
         auto lo=glm::max(glm::ivec2(0),glm::ivec2(glm::floor((span+origin-bounds)/cell)));
         auto hi=glm::min(glm::ivec2(source.samplesX-1,source.samplesZ-1),
                          glm::ivec2(glm::ceil((span+origin+bounds)/cell)));
+        if(d.confluence){
+            for(int z=lo.y;z<=hi.y;++z)for(int x=lo.x;x<=hi.x;++x)
+                distance[z*source.samplesX+x]=ConfluenceDistance(reaches,glm::vec2(x,z)*cell-span-origin);
+            break;
+        }
         auto a=r.water.EdgePlane(0),b=r.water.EdgePlane(1);
         auto c=r.water.EdgePlane(2),e=r.water.EdgePlane(3);
         for(int z=lo.y;z<=hi.y;++z)for(int x=lo.x;x<=hi.x;++x){

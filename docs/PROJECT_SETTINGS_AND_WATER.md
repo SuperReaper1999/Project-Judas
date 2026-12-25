@@ -95,6 +95,26 @@ Branching and Advanced simulation across tiles are unsupported.
 Run `python3 tools/workspace_storage.py run -- python3 tests/test_river_pair.py BUILD_DIR NEW_SCRATCH_DIR`
 for the desktop crossing check.
 
+**Y junction (Experimental, Basic only).** In New river enable **Y junction
+(two inlets)**. Place two upstream ends, the shared join and the downstream
+end. Try X/Z coordinates (-20,20), (20,20), (0,0), (0,-24) with a 12 m width
+and 3 m bank on a centred 64 m square. Drag the third handle to move the
+join. Apply updates the entire bed and all four connected patches. Save the
+scene. Edit selected on any section or owning tile recovers the four handles.
+
+Use one or two matching tiles. Each straight arm must exceed one width.
+Spread inlets by at least 60 degrees, with each incoming direction within
+about 66 degrees of downstream. Avoid collinear arms. The flow turns smoothly
+over half a width measured perpendicular to each inlet mouth, then uses the
+outlet current through the centre. Speed may dip during the turn. This is
+prescribed level water. There is no downhill simulation, discharge summation,
+split flow, further branching or Advanced exchange. The topology is fixed
+after Apply. Blended inlets use Basic Water encoding v3 and require a current
+player. Other water retains its existing encoding.
+
+Run the crossing test above twice with separate scratch directories and
+`JUDAS_RIVER_INLET=-1` and `JUDAS_RIVER_INLET=1` to test both approaches.
+
 The river replaces the one-lake allocation on that landscape. It uses
 three straight reaches per Catmull–Rom span. Each supplies a constant
 tangent velocity through `world.fluidSample`; the character controller

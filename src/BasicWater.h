@@ -18,6 +18,9 @@ struct BasicWaterSettings {
     float opacity = .82f, density = 1000;
     // Empty for legacy boxes. Otherwise a convex CCW boundary in local XZ.
     std::vector<glm::vec2> footprint;
+    // Optional transition to the downstream current at edge 3 of an inlet quad.
+    float blendDistance=0;
+    glm::vec3 mouthFlow{0};
     glm::vec3 EdgePlane(std::size_t i) const {
         const auto a=footprint[i], d=footprint[(i+1)%footprint.size()]-a;
         const auto n=glm::normalize(glm::vec2(-d.y,d.x));

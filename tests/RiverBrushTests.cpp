@@ -24,6 +24,49 @@ int main(){
         if(!s.immersion)std::cerr<<"gap at "<<p.x<<","<<p.y<<"\n";
         assert(s.immersion==1 && std::abs(glm::length(s.velocity)-3.2f)<.001f);
     }
+    d.confluence=true;
+    d.points={{-20,20},{20,20},{0,0},{0,-24}};
+    assert(Ribbon(d,{},r,error) && r.size()==4);
+    Tile fork;
+    assert(Channel(d,{},fork,r,error));
+    assert(fork.heights[32*65+32]==-3);
+    assert(fork.heights[48*65+32]==1);
+    waters.clear();
+    for(auto& reach:r){
+        BasicWaterSettings decoded;
+        auto text=EncodeBasicWater(reach.water);
+        assert(DecodeBasicWater(text,decoded,error) && EncodeBasicWater(decoded)==text);
+        waters.push_back({decoded,reach.center});
+    }
+    // Probe every internal edge in both orders, including just inside each side.
+    for(int k=0;k<3;++k){
+        const auto& arm=r[k].water;
+        auto n=glm::vec2(arm.EdgePlane(3));
+        for(int j=1;j<10;++j){
+            auto mid=glm::mix(arm.footprint[0],arm.footprint[3],j*.1f);
+            for(float offset:{-.001f,0.f,.001f}){
+                auto p=mid+n*offset;
+                auto sample=[&]{return SampleBasicWater(waters,{p.x,-1,p.y},{0,1,0},.1f,.01f);};
+                auto a=sample();
+                std::reverse(waters.begin(),waters.end());
+                auto b=sample();
+                assert(a.immersion==1 && b.immersion==1 && glm::distance(a.velocity,b.velocity)<.001f);
+                assert(glm::distance(a.velocity,glm::vec3(0,0,-3.2f))<.001f);
+            }
+        }
+    }
+    for(float sign:{-1.f,1.f}){
+        glm::vec3 last{};
+        for(int j=1200;j>=0;--j){
+            float t=j*.01f;
+            auto a=SampleBasicWater(waters,{sign*t,-1,t},{0,1,0},.1f,.01f);
+            assert(a.immersion==1 && a.velocity.z<0 && glm::length(a.velocity)<=3.201f);
+            if(j<1200)assert(glm::distance(last,a.velocity)<.02f);
+            last=a.velocity;
+        }
+    }
+    d.points[1]=d.points[0];assert(!Ribbon(d,{},r,error));
+    d.confluence=false;
     d.points={{0,1},{0,1}};
     r.clear();assert(!Ribbon(d,{},r,error));
     d.points={{0,0},{0,10},{0,0}};

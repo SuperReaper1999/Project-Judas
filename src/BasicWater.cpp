@@ -37,6 +37,10 @@ bool ValidateBasicWater(const BasicWaterSettings& s, std::string& error) {
         return false;
     }
     const auto& points=s.footprint;
+    if(!(s.blendDistance>=0 && s.blendDistance<=200) ||
+       (s.blendDistance>0 && (points.size()!=4 || !Finite(s.mouthFlow) || glm::length(s.mouthFlow)>100))){
+        error="Invalid inlet current transition";return false;
+    }
     if(!points.empty() && (points.size()<3 || points.size()>16)){
         error="basic water requires 3 to 16 shoreline points";return false;
     }
@@ -64,6 +68,11 @@ std::string EncodeBasicWater(const BasicWaterSettings& s) {
         result["version"]=2;
         for(auto p:s.footprint)result["footprint"].push_back({p.x,p.y});
     }
+    if(s.blendDistance>0){
+        result["version"]=3;
+        result["mouthFlow"]={s.mouthFlow.x,s.mouthFlow.y,s.mouthFlow.z};
+        result["blendDistance"]=s.blendDistance;
+    }
     return result.dump();
 }
 bool DecodeBasicWater(const std::string& text, BasicWaterSettings& out, std::string& error) {
@@ -72,11 +81,17 @@ bool DecodeBasicWater(const std::string& text, BasicWaterSettings& out, std::str
         auto j=AuthoringJSON::J::parse(text); BasicWaterSettings s;
         const auto schema=AuthoringJSON::J::parse(EncodeBasicWater(s));
         if (!j.is_object()) throw std::runtime_error("basic water requires an object");
+        const bool inlet=j.at("version")==3;
+        if(inlet){
+            if(!j.contains("mouthFlow") || !j.at("blendDistance").is_number() ||
+               !((s.blendDistance=j.at("blendDistance").get<float>())>0))
+                throw std::runtime_error("invalid inlet current");
+        }
         for (auto it=j.begin();it!=j.end();++it)
-            if (it.key()!="footprint" && !schema.contains(it.key())) throw std::runtime_error("unknown basic water key: "+it.key());
+            if (!(inlet && (it.key()=="mouthFlow" || it.key()=="blendDistance")) && it.key()!="footprint" && !schema.contains(it.key())) throw std::runtime_error("unknown basic water key: "+it.key());
         if(j.contains("footprint")){
             auto& points=j["footprint"];
-            if(j.at("version")!=2 || !points.is_array() || points.size()<3 || points.size()>16)
+            if(j.at("version")!=(inlet?3:2) || !points.is_array() || points.size()<3 || points.size()>16)
                 throw std::runtime_error("invalid lake footprint");
             for(auto& point:points){
                 if(!point.is_array() || point.size()!=2 || !point[0].is_number() || !point[1].is_number())
@@ -93,6 +108,7 @@ bool DecodeBasicWater(const std::string& text, BasicWaterSettings& out, std::str
             const auto& a=j[key]; if (!a.is_array() || a.size()!=3) throw std::runtime_error("basic water requires three-vector");
             for (unsigned i=0;i<3;++i) { if (!a[i].is_number()) throw std::runtime_error("basic water vector requires numbers"); value[i]=a[i].get<float>(); }
         };
+        if(inlet)vector("mouthFlow",s.mouthFlow);
         vector("halfExtents",s.halfExtents);vector("color",s.color);vector("flow",s.flow);
         for (auto item : {std::pair<const char*,float*>{"waveAmplitude",&s.waveAmplitude},
             {"wavelength",&s.wavelength},{"waveSpeed",&s.waveSpeed},{"opacity",&s.opacity},{"density",&s.density}})
@@ -117,7 +133,16 @@ BasicWaterSample SampleBasicWater(const std::vector<BasicWaterInstance>& waters,
             wet+=Inside(w,center+up*(extent*(2*(float(i)+.5f)/samples-1)));
         const float fraction=float(wet)/samples;
         // Overlapping prescribed water does not double buoyancy or currents.
-        if (fraction>result.immersion) result={fraction,w.settings.density,w.rotation*w.settings.flow};
+        if (fraction>result.immersion) {
+            const auto& s=w.settings;
+            auto velocity=s.flow;
+            if(s.blendDistance>0 && s.footprint.size()==4){
+                auto p=glm::inverse(w.rotation)*(center-w.position);
+                float distance=glm::dot(s.EdgePlane(3),glm::vec3(p.x,p.z,1));
+                velocity=glm::mix(s.mouthFlow,s.flow,glm::smoothstep(0.f,s.blendDistance,distance));
+            }
+            result={fraction,s.density,w.rotation*velocity};
+        }
     }
     return result;
 }

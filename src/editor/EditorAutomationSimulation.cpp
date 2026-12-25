@@ -414,28 +414,42 @@ void EditorAutomation::RunPlayCycle() {
         auto tile=[&](EntityId id){return doc.GetScene().Find(id)->landscape->asset;};
         LakeBrush::Draft river;
         const auto first=tile(50),second=tile(51);
-        const bool create=action=="new",check=action=="check";
+        const bool fork=action.rfind("join-",0)==0;
+        const bool create=action=="new" || action=="join-new",check=action=="check" || action=="join-check";
         bool ok=true;
         if(create){
             river.terrain=50;river.second=51;river.shape=LakeBrush::Draft::River;
             river.points={{-4,24},{2,12},{2,-12},{8,-24}};
             river.width=14;river.bank=3;river.depth=4;river.current=1;
+            if(fork){
+                river.confluence=true;
+                river.points={{-20,20},{20,20},{0,1},{0,-24}};
+            }
             auto invalid=river;
             invalid.mode=LakeBrush::Draft::Mode::Advanced;
             ok=!LakeBrush::Apply(invalid,ctx,error);
             invalid=river;
             invalid.points={{-4,24},{2,12}};
             ok=ok && !LakeBrush::Apply(invalid,ctx,error) && !doc.IsDirty() && !doc.CanUndo();
+            if(fork){
+                invalid=river;invalid.points[1]=invalid.points[0];
+                ok=ok && !LakeBrush::Apply(invalid,ctx,error) && !doc.IsDirty() && !doc.CanUndo();
+            }
             error.clear();
         }else{
             doc.Select(51);
             ok=LakeBrush::Load(river,ctx,error) && river.terrain==50 && river.second==51 &&
                river.current==(check?3.2f:1.f) && river.depth==(check?3.f:4.f);
+            ok=ok && river.confluence==fork;
+            if(ok && fork){
+                ok=river.points[2]==glm::vec2(0,check?0:1);
+                river.points[2]={0,0};
+            }
             river.width=12;river.depth=3;river.current=3.2f;
         }
         if(ok && !check){
             ok=LakeBrush::Apply(river,ctx,error) && doc.IsDirty() && doc.CanUndo() &&
-               tile(50)!=first && tile(51)!=second && river.reaches.size()==9;
+               tile(50)!=first && tile(51)!=second && river.reaches.size()==(fork?4:9);
             if(ok){
                 doc.Undo();
                 ok=tile(50)==first && tile(51)==second && doc.CanRedo() &&

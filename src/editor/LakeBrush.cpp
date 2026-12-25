@@ -181,7 +181,8 @@ bool Load(Draft& d,EditorContext& c,std::string& error){
         if(!w)continue;
         std::string type;
         in>>type;
-        if(type=="body2" || type=="river2"){
+        next.confluence=type=="join1" || type=="join2";
+        if(type=="body2" || type=="river2" || next.confluence){
             int shape,advanced;
             unsigned count,slots;
             if(!(in>>shape>>advanced>>next.cell>>next.edge>>next.width>>next.current>>next.level>>next.depth>>count)
@@ -192,6 +193,7 @@ bool Load(Draft& d,EditorContext& c,std::string& error){
             next.points.resize(count);
             for(auto& p:next.points)in>>p.x>>p.y;
             if(!(in>>slots) || !slots || slots>24)continue;
+            if(next.confluence && (shape!=Draft::River || advanced || count!=4 || slots!=4))continue;
             next.reaches.resize(slots);
             for(auto& id:next.reaches)in>>id;
             if(!in || next.reaches.front()!=next.water)continue;
@@ -214,10 +216,10 @@ bool Load(Draft& d,EditorContext& c,std::string& error){
         if(std::find(next.reaches.begin(),next.reaches.end(),c.document.Selected())==next.reaches.end() &&
            c.document.Selected()!=next.water && c.document.Selected()!=next.terrain)continue;
         next.scene=c.document.Path();
-        if(type=="river2"){
+        if(type=="river2" || type=="join2"){
             if(next.shape!=Draft::River || next.mode!=Draft::Mode::Basic ||
                !PairOwners(next,c,in,error))return false;
-        }else if(type!="body2"){
+        }else if(type!="body2" && !next.confluence){
             next.level=w->transform.position.y;
             next.depth=w->basicWater->halfExtents.y;
             if(next.shape==Draft::Lake)for(auto p:w->basicWater->footprint)
@@ -238,6 +240,8 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         return Fail(error,"Enable Advanced Fluid Dynamics in Project Settings first.");
     if(!advanced && !c.project.Settings().basicWater)return Fail(error,"Enable Basic Water in Project Settings first.");
     try{
+        if(d.confluence && (advanced || d.shape!=Draft::River))
+            return Fail(error,"Y junctions require a Basic river.");
         if(d.second && (advanced || d.shape!=Draft::River || d.second==d.terrain))
             return Fail(error,"Two landscapes require a Basic river and two different tiles.");
         TerrainV2::Source source,other;
@@ -290,7 +294,9 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
             std::getline(saved,line);
             std::string expected;
             std::getline(saved,expected);
-            const bool paired=line.find(" river2 ")!=std::string::npos;
+            const bool paired=line.find(" river2 ")!=std::string::npos || line.find(" join2 ")!=std::string::npos;
+            if(d.confluence!=(line.find(" join1 ")!=std::string::npos || line.find(" join2 ")!=std::string::npos))
+                return Fail(error,"Reload the original river topology.");
             if(paired!=bool(d.second))return Fail(error,"Reload the original river tile selection.");
             if(paired){
                 Draft owners=d;
@@ -348,7 +354,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         auto id=ids.front();
         std::ostringstream recipe;
         recipe<<' '<<std::setprecision(9)<<d.bank;
-        recipe<<(d.second?" river2 ":" body2 ")<<int(d.shape)<<' '<<advanced<<' '<<d.cell<<' '<<d.edge<<' '
+        recipe<<(d.confluence?(d.second?" join2 ":" join1 "):(d.second?" river2 ":" body2 "))<<int(d.shape)<<' '<<advanced<<' '<<d.cell<<' '<<d.edge<<' '
               <<d.width<<' '<<d.current<<' '<<d.level<<' '<<d.depth<<' '<<d.points.size();
         for(auto p:d.points)recipe<<' '<<p.x<<' '<<p.y;
         recipe<<' '<<ids.size();
@@ -449,7 +455,7 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
         }
         ImGui::EndDisabled();
         int mode=int(d.mode);
-        ImGui::BeginDisabled(d.second!=0);
+        ImGui::BeginDisabled(d.second!=0 || d.confluence);
         if(ImGui::Combo(InspectorFieldLabel("Mode"),&mode,"Basic\0Advanced (grid)\0"))d.mode=Draft::Mode(mode);
         ImGui::EndDisabled();
         if(d.mode==Draft::Mode::Advanced){
@@ -487,7 +493,17 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
             ImGui::Text("Open shore   %u / 16",unsigned(d.points.size()));
             ImGui::TextWrapped(d.edge<2?"Draw across X. Ends snap to sides.":"Draw across Z. Ends snap to sides.");
         }else if(d.shape==Draft::River){
-            ImGui::Text("Click upstream to downstream   %u / 9",unsigned(d.points.size()));
+            if(basic){
+                ImGui::BeginDisabled(d.water || d.points.size()>4);
+                ImGui::Checkbox("Y junction (two inlets)",&d.confluence);
+                ImGui::EndDisabled();
+            }
+            if(d.confluence){
+                ImGui::TextWrapped("Place two upstream ends, the shared join, then the downstream end. Drag the join to reconnect all arms.");
+                const char* names[]={"First inlet","Second inlet","Shared join","Outlet"};
+                if(d.points.size()<4)ImGui::Text("Next: %s",names[d.points.size()]);
+                else if(d.selected>=0 && d.selected<4)ImGui::Text("Editing: %s",names[d.selected]);
+            }else ImGui::Text("Click upstream to downstream   %u / 9",unsigned(d.points.size()));
             ImGui::DragFloat(InspectorFieldLabel("Width (m)"),&d.width,.1f,1,200,"%.2f",ImGuiSliderFlags_AlwaysClamp);
             ImGui::DragFloat(InspectorFieldLabel("Current (m/s)"),&d.current,.05f,0,20,"%.2f",ImGuiSliderFlags_AlwaysClamp);
         }else{
@@ -539,7 +555,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
                 if(glm::distance(point(d.points[i]),p)<std::max(.18f,glm::distance(eye,p)*.016f)){
                     d.selected=int(i);break;
                 }
-            if(d.selected<0 && d.points.size()<(d.shape==Draft::River?9:16) && !(d.shape!=Draft::Lake && d.water)){
+            if(d.selected<0 && d.points.size()<(d.confluence?4:d.shape==Draft::River?9:16) && !(d.shape!=Draft::Lake && d.water)){
                 d.selected=int(d.points.size());d.points.emplace_back(p.x,p.z);
             }
             d.dragging=true;
@@ -573,13 +589,19 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         }
     }
     if(d.shape==Draft::River){
-        auto path=Curve(d);
-        for(size_t i=1;i<path.size();++i)lines.Line(point(path[i-1]),point(path[i]),{.15f,.8f,1});
+        if(d.confluence){
+            if(d.points.size()>=3)for(size_t i=0;i<d.points.size();++i)
+                if(i!=2)lines.Line(point(d.points[i]),point(d.points[2]),{.15f,.8f,1});
+        }else{
+            auto path=Curve(d);
+            for(size_t i=1;i<path.size();++i)lines.Line(point(path[i-1]),point(path[i]),{.15f,.8f,1});
+        }
         std::vector<Reach> preview;
         std::string why;
         if(Ribbon(d,{},preview,why))for(auto& reach:preview){
             auto& p=reach.water.footprint;
             auto at=[&](unsigned j){return reach.center+glm::vec3(p[j].x,0,p[j].y);};
+            if(p.size()!=4)continue;
             for(unsigned j:{0u,2u})lines.Line(at(j),at(j+1),{.5f,.9f,1});
         }
     }

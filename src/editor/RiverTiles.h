@@ -12,7 +12,7 @@ inline bool PairChannel(const Draft& d,glm::vec3 first,glm::vec3 second,
     const auto center=first+.5f*offset;
     const bool alongX=offset.x!=0;
     bool negative=false,positive=false;
-    for(auto p:Curve(d)){
+    for(auto p:(d.confluence?d.points:Curve(d))){
         const float side=alongX?p.x-center.x:p.y-center.z;
         negative|=side<0;
         positive|=side>0;

@@ -9,12 +9,14 @@ import sys
 from test_lake_editor import ROOT, prepare
 
 
-def fixture(out):
+def fixture(out,side):
     project,scene=prepare(out,river=True)
     text=scene.read_text()
     tile=re.search(r'^object 50 .*?^end\n',text,re.M|re.S)[0]
     scene.write_text(text.replace(tile,tile.replace('position 0 0.3 0','position 0 0.3 32')+
         tile.replace('object 50 ','object 51 ').replace('position 0 0.3 0','position 0 0.3 -32')))
+    if side:
+        scene.write_text(scene.read_text().replace("position 2 -0.9 10",f"position {side*10} -0.9 10"))
     player=project.parent/'Assets/scripts/player.js'
     text=player.read_text().replace('Drift under the protected span.', 'Drift across the tile boundary.')
     start=text.index('   const deck=')
@@ -39,7 +41,7 @@ def beds(project,scene):
     return a,b
 
 
-def drift(log):
+def drift(log,side):
     cross=json.loads(re.search(r'SEAM (\[\[.*?\]\])',log)[1])
     assert len(cross)==5 and {p[1] for p in cross}=={50,51},cross
     for z,tile,y,wet,vx,vz in cross:
@@ -49,6 +51,12 @@ def drift(log):
     rows=[r for r in rows if r[0]<=450]
     assert [r[0] for r in rows]==list(range(15,451,15))
     assert rows[0][3]>9 and rows[-1][3]<-4,rows[-1]
+    if side:
+        assert rows[0][1]*side>9 and rows[0][5]*side<-2
+        assert all(r[4]>0 and r[6]<-2 and abs(r[5])<2.3 for r in rows)
+        assert abs(rows[-1][1])<5 and rows[-1][6]<-3.19 and abs(rows[-1][5])<.001
+        assert all(a[3]>b[3] for a,b in zip(rows,rows[1:]))
+        return rows
     assert all(r[4]>0 and r[6]<-3 for r in rows if abs(r[3])<4)
     assert all(a[3]>b[3] for a,b in zip(rows,rows[1:]) if abs(a[3])<4)
     return rows
@@ -56,7 +64,9 @@ def drift(log):
 
 def main(build,out):
     out.mkdir()
-    project,scene=fixture(out)
+    side=int(os.environ.get('JUDAS_RIVER_INLET','0'))
+    assert side in (-1,0,1)
+    project,scene=fixture(out,side)
     env=dict(os.environ,SDL_AUDIODRIVER='dummy',XDG_DATA_HOME=str(out/'data'),
              XDG_CONFIG_HOME=str(out/'config'),XDG_CACHE_HOME=str(out/'cache'),XDG_STATE_HOME=str(out/'state'))
 
@@ -69,17 +79,18 @@ def main(build,out):
         return log.read_text()+'\n'+err.read_text()
 
     def editor(name,action,api,size):
-        (out/(name+'.0.river-pair')).write_text(action)
+        request='join-'+action if side else action
+        (out/(name+'.0.river-pair')).write_text(request)
         if action=='check':
             for suffix in ['0.play','0.drive','0.resident','0.capture','1.quit']:
                 (out/(name+'.'+suffix)).touch()
         extra={'JUDAS_EDITOR_AUTOTEST_1080':'1'} if size=='1920x1080' else {}
         log=launch(name,[build/'judas_editor',project],JUDAS_EDITOR_AUTOTEST=str(out/name),
                    JUDAS_EDITOR_AUTOTEST_PLAY_SIZE='1',JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES='1',JUDAS_GRAPHICS=api,**extra)
-        assert f'[river-pair] {action} PASS' in log,log[-500:]
+        assert f'[river-pair] {request} PASS' in log,log[-500:]
         if action=='check':
             assert 'finished 0' in log and 'diagnostics=0' in log
-            return drift(log)
+            return drift(log,side)
         return beds(project,scene)
 
     a,b=editor('new','new','opengl','1280x720')
@@ -110,7 +121,7 @@ def main(build,out):
                          ''.join(f'SCREENSHOT {i} {out}/{name}-{i}.png\n' for i in [88,120,156,240]))
         log=launch(name,[game/'judas'],JUDAS_ENGINE_ROOT=str(game/'engine'),JUDAS_TEST_SCRIPT=str(route),
                    JUDAS_WINDOW_SIZE=size,JUDAS_GRAPHICS=api)
-        rows=drift(log)
+        rows=drift(log,side)
         assert rows==expected
         print('Export',api,size,rows[-1],flush=True)
 
