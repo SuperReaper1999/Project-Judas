@@ -2,10 +2,11 @@
 <!-- judas-feature: Experimental | Opt-in | Grade adjacent tiles, lift a road or move a linked junction | #fit-a-route-to-a-landscape -->
 <!-- judas-feature: 2.4.0-alpha.1 | Opt-in | Draw roads, junctions and railways -->
 
-In a saved project scene open **Create → Road spline** and choose **Draw road**. New routes default to
+In a saved scene select a landscape and press **Road** in the Inspector,
+or open **Create → Road spline**. Choose **Draw road** to place points. New routes default to
 **Follow landscape**. Select an eligible landscape before starting, or
 the tool picks the only eligible tile. For several tiles, choose a target
-in **Landscape**. Clicks and drags use the first visible heightfield crossing
+in **Advanced road settings → Snap and grade terrain**. Clicks and drags use the first visible heightfield crossing
 along the cursor ray plus clearance. Off-tile clicks and volume edits are
 rejected. Publish pending sculpting first. With no eligible landscape,
 or with Follow landscape off, placement uses **New point Y**.
@@ -15,9 +16,9 @@ keep their own height rules. Select the earlier point of a segment to insert a m
 Use Remove point to delete it. The outline previews the bend. Choose asphalt
 and paint materials or use the supplied defaults.
 
-**Create road** builds a static mesh and continuous triangle collider.
-Save the scene before closing. Escape closes the tool. Select the road root
-and use **Edit selected road → Apply changes** to revise it. Undo and redo
+**Apply road** builds a static mesh and continuous triangle collider.
+Save the scene before closing. Escape pauses drawing and retains your draft. Select the road root
+and use **Edit road**, change the draft and press **Apply road** to revise it. Undo and redo
 switch revisions. Only applied edits survive a scene save. Keep the complete
 Assets/Roads folders including metadata and .roadsource files with the project.
 Earlier revisions can still be referenced by other scenes.
@@ -67,7 +68,7 @@ or a long span between points. Lift the draft for clearance or explicitly
 grade the bed. Creating a road alone never cuts or fills a landscape.
 
 1. Publish any sculpting changes first. In **Create → Road spline**, draw
-   a route or **Edit selected road**. Expand **Snap and grade terrain** and choose the
+   a route or edit an existing one. Expand **Advanced road settings → Snap and grade terrain** and choose the
    target tile. The tool uses the last published native surface.
 2. Choose **Snap selected** or **Snap all** to move control points to the
    surface plus clearance. This changes the draft only. For bridges and
@@ -78,7 +79,7 @@ grade the bed. Creating a road alone never cuts or fills a landscape.
    the road (default 8 cm). **Blend** fades to the existing height over
    0–20 m (default 3 m) beyond a one-sample edge margin. Green lines are
    nominal shoulder guides. **Apply road and grade terrain** cuts and fills
-   the tile and reports changed samples. Plain **Apply changes** leaves
+   the tile and reports changed samples. Plain **Apply road** leaves
    terrain alone. Save the scene to keep the result.
 
 Scene Undo/Redo switches the road and landscape together. Grading forks
@@ -99,8 +100,7 @@ budget of 16 million candidate visits.
 Under **Snap and grade terrain**, set **Clearance (m)** and choose
 **Lift route to clear terrain**. Inspect the raised outline and the reported
 minimum vertical gap before and after. A negative gap means penetration.
-Undo to reject the draft change, or use ordinary **Create road** or
-**Apply changes** and save. Recheck after changing the route or terrain.
+Undo to reject the draft change, or use **Apply road** and save. Recheck after changing the route or terrain.
 
 Lift raises every control by the same amount so the shape, banking and
 relative elevations stay intact. It never lowers points or edits terrain.
@@ -176,8 +176,8 @@ independent, even if it touches the mouth.
 
 ### Move or turn a connected junction
 
-Select the junction, **Edit selected road**, then edit its centre and heading
-handles in the spline tool. Keep them level. **Apply changes** rebuilds the
+Select the junction, choose **Edit road**, then edit its centre and heading
+handles in the spline tool. Keep them level. **Apply junction** rebuilds the
 junction and each explicitly connected approach. The endpoint and its
 adjacent alignment handle follow the same port, keeping the lead length.
 Other controls stay fixed. Use scene Undo/Redo for the entire change and

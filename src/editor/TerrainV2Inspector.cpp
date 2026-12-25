@@ -14,7 +14,9 @@ namespace {
 void Draw(EditorDocument &document, SceneObject &object, EditorPanelState &state) {
     const auto &id = object.landscape->asset;
     const auto *asset = state.assets ? state.assets->Find(id) : nullptr;
-    if (state.mode == EditorMode::Edit && state.landscapeControls && asset)
+    // The selection-first Inspector displays these controls ahead of the
+    // component stack. A focused component task still gets its own controls.
+    if (state.mode == EditorMode::Edit && !state.inspectorTask.empty() && state.landscapeControls && asset)
         state.landscapeControls(object);
     ImGui::TextWrapped("%s", asset ? asset->relativePath.c_str() : "Missing terrain source");
 

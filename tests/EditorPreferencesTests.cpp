@@ -116,8 +116,18 @@ int main(int argc, char** argv) {
         check(!prefs.SaveFile((root / "workspace.json" / "prefs.json").string(), state, error), "invalid file-as-directory destination reports failure");
         check(prefs.DeleteLayout("Scripting") && !prefs.DeleteLayout("Scripting"), "explicit deletion removes only the requested layout");
         prefs.ResetLayout(); prefs.ApplyPending(state);
-        check(state.showAssetBrowser && !state.showScriptTools,
-              "reset restores the default dock workspace and panels");
+        check(!state.showAssetBrowser && !state.showConsole && !state.showScriptTools &&
+              state.showInspector && state.showSceneView && state.showHierarchy,
+              "reset restores full-height Scene without the lower tool tray");
+        auto legacyLayout = current;
+        legacyLayout["current"]["dockVersion"] = 1;
+        EditorPreferences upgrade;
+        EditorPanelState oldState;
+        check(upgrade.Load(legacyLayout.dump(), oldState, error), "pre-compact profile accepted");
+        upgrade.ApplyPending(oldState);
+        check(!oldState.showAssetBrowser && !oldState.showConsole && oldState.showSceneView &&
+              oldState.showInspector && upgrade.WorkspaceName() == "Scene",
+              "opening an older profile starts with the new Scene layout");
         state.showEditorPreferences = true;
         ImGui::NewFrame(); prefs.Draw(state); ImGui::Render();
         check(state.showEditorPreferences, "actual preference UI draws without changing scene/editor mode");

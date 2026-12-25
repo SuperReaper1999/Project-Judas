@@ -649,10 +649,10 @@ void ModelInspectionShortcut() {
     ui.state.assets = &assets;
     ui.Object().landscape.emplace();
     ui.Frame();
-    ui.Activate(ui.Properties()->GetID("Open Road spline"), false);
+    ui.Activate(ui.Properties()->GetID("Road"), false);
     Check(ui.state.showRoadSpline && !ui.state.showLakeBrush && !ui.doc.IsDirty(),
           "landscape opens existing road tool without grading");
-    ui.Activate(ui.Properties()->GetID("Open Water Brush"), false);
+    ui.Activate(ui.Properties()->GetID("Water"), false);
     Check(!ui.state.showRoadSpline && ui.state.showLakeBrush && !ui.doc.CanUndo(),
           "landscape opens existing brush without an authored change");
     ui.Object().landscape.reset();

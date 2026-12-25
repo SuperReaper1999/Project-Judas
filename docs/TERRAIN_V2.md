@@ -23,7 +23,7 @@ and expand a layer under **Surface materials**. Enter a **Contact surface** name
 matching the gameplay profile, such as `gravel` (1–48 ASCII letters, digits,
 underscores or hyphens). This copies no asset settings and creates no asset link.
 **Apply surface materials** records the layer changes together in terrain Undo.
-**Save and update playable terrain** publishes the source and playable data.
+**Save & update** publishes the source and playable data.
 Paint that layer normally. Clearing the field restores the collider default.
 
 [Cast hits](judasjs/physics.md) and [wheels](judasjs/wheels.md) use the actual
@@ -41,7 +41,7 @@ card. Escape during a stroke cancels it. Escape between strokes in Scene
 turns off the brush. **Materials** lets you change layers without sculpting.
 The separate Terrain tools window also supports **Edit landscape → Select
 landscape**. One gesture is one Undo item. **Save and update playable terrain**
-(**Save and update** in narrow panels) publishes source and cooked products.
+(**Save & update** in the Inspector) publishes source and cooked products.
 Save the scene separately. Pending
 or unsaved terrain work remains visible and must be completed/discarded before
 conflicting publication. The editor never applies a worker result to a different

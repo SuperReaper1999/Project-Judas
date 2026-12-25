@@ -101,25 +101,25 @@ void DrawHierarchyPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     const bool editing = state.mode == EditorMode::Edit;
     Scene &scene = doc.GetScene();
     HandleHierarchyRenameShortcut(doc, state);
+    const auto inspectSelection = [&] {
+        state.hierarchyObservedSelection = doc.Selected();
+        // Returning to selection never discards an open tool's draft.
+        if (state.showRoadSpline || state.showLakeBrush) {
+            state.showRoadSpline = state.showLakeBrush = state.session.reviewPlay = false;
+            state.session.active = EditorToolSession::Select;
+        }
+    };
     const float scale = ImGui::GetIO().FontGlobalScale;
-    ImGui::BeginDisabled(!editing);
-    if (EditorVisuals::ActionButton("Add object", EditorVisuals::Icon::Plus, true, {0, 30.f * scale}))
-        ImGui::OpenPopup("hierarchyCreate");
-    ToolbarHint("Create a root object. Right-click an existing row to create a child.");
-    if (ImGui::BeginPopup("hierarchyCreate")) {
-        DrawEditorCreationItems(state, requests);
-        ImGui::EndPopup();
-    }
-    ImGui::EndDisabled();
-    ImGui::Spacing();
     char search[256];
     CopyToBuffer(state.hierarchySearch, search, sizeof(search));
-    if (EditorDesign::Search("##hierarchySearch", "Search scene objects", search, sizeof(search)))
+    if (EditorDesign::Search("##hierarchySearch", "Find object", search, sizeof(search)))
         state.hierarchySearch = search;
     ImGui::Spacing();
     ImGui::PushFont(EditorVisuals::HeadingFont());
-    EditorVisuals::IconText(EditorVisuals::Icon::Scene,
-                            scene.Settings().name.empty() ? "Scene" : scene.Settings().name.c_str(), 14);
+    const auto &name = scene.Settings().name;
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextUnformatted(name.empty() ? "Scene" : name.c_str());
+    ImGui::PopTextWrapPos();
     ImGui::PopFont();
     ImGui::Separator();
     SceneObjectId toDelete = kInvalidSceneObjectId;
@@ -217,7 +217,7 @@ void DrawHierarchyPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         const bool overDisclosure = hasChildren && pointer.x >= start.x && pointer.x < start.x + 14.f * scale &&
                                     pointer.y >= start.y && pointer.y < start.y + rowHeight;
         const bool activated = EditorDesign::Row(label.c_str(), selected, {0, rowHeight}, true,
-                                                  14.f * scale + 14.f * scale + 12.f * scale);
+                                                  (hasChildren ? 32.f : 18.f) * scale);
         const auto rowId = ImGui::GetItemID();
         const auto &navigation = *ImGui::GetCurrentContext();
         const bool navigationActivated = navigation.NavActivateId == rowId ||
@@ -229,7 +229,7 @@ void DrawHierarchyPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                 doc.SelectRange(o.id, rows, ImGui::GetIO().KeyCtrl);
             else
                 doc.Select(o.id, ImGui::GetIO().KeyCtrl);
-            state.hierarchyObservedSelection = doc.Selected();
+            inspectSelection();
             if (editing && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
                 state.renamingId = o.id;
                 state.renameBuffer = o.name;
@@ -260,7 +260,7 @@ void DrawHierarchyPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                     state.collapsedHierarchyParents.insert(o.id);
             }
         }
-        EditorVisuals::DrawIcon(draw, HierarchyIcon(o), {rowMinimum.x + arrowSize + 5.f * scale, rowTop},
+        EditorVisuals::DrawIcon(draw, HierarchyIcon(o), {rowMinimum.x + (hasChildren ? arrowSize : 0.f) + 5.f * scale, rowTop},
                                 glyph,
                                 selected ? ImGui::GetColorU32(EditorVisuals::AccentColor()) : textColor);
         if (o.id == reveal) {
@@ -295,7 +295,7 @@ void DrawHierarchyPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                 // This is an internal hierarchy selection, just like a left
                 // click. Keep the row beside its open context menu rather
                 // than treating it as an external Scene reveal next frame.
-                state.hierarchyObservedSelection = doc.Selected();
+                inspectSelection();
             }
             if (ImGui::BeginMenu("Create child")) {
                 DrawEditorCreationItems(state, requests, o.id);

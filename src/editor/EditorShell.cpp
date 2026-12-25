@@ -68,55 +68,9 @@ void EditorShell::Draw(EditorContext &c, EditorPreferences &preferences) {
     ImGui::EndDisabled();
     workspace.BeginFrame(c.panels, preferences);
     ImGui::BeginDisabled(stopped);
-    DrawEditorWorkspaceChrome(
-        c.document, c.panels, c.requests, [&] { DrawEditorWorkspaceSelector(preferences, c.panels, c.document.Selected() != 0); },
-        [&] {
-            using Icon = EditorVisuals::Icon;
-            const float width = ImGui::GetIO().DisplaySize.x / ImGui::GetIO().FontGlobalScale;
-            auto workflow = [&](const char *label, const char *preset, Icon icon) {
-                const bool selected = preferences.WorkspaceName() == preset;
-                const bool unavailable = !EditorPreferences::CanUseWorkspace(preset, c.panels);
-                ImGui::BeginDisabled(unavailable);
-                if (EditorVisuals::ActionButton(label, icon, selected, {0, 32.f * ImGui::GetIO().FontGlobalScale})) {
-                    preferences.QueueWorkspace(preset);
-                    if (std::string(preset) == "Scene")
-                        views.RequestSceneFocus();
-                }
-                ImGui::EndDisabled();
-                if (unavailable && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                    ImGui::SetTooltip("Stop Play to use this authoring workspace.");
-            };
-            workflow("Scene", "Scene", Icon::Scene);
-            ImGui::SameLine();
-            workflow("Playtest", "Playtest", Icon::Play);
-            ImGui::SetItemTooltip(
-                "View the actual game. Press Play to start or Stop to return to authoring.");
-            if (width >= 900) {
-                ImGui::SameLine();
-                workflow(width < 1000 ? "Scripts" : "Scripting", "Scripting", Icon::Script);
-                ImGui::SameLine();
-                workflow(width < 1000 ? "Animate" : "Animation", "Animation", Icon::Animation);
-                ImGui::SameLine();
-                workflow("Audio", "Audio", Icon::Audio);
-                ImGui::SameLine();
-                workflow("UI", "UI", Icon::UI);
-            } else {
-                ImGui::SameLine();
-                if (EditorVisuals::ActionButton("Workflows...", Icon::Settings))
-                    ImGui::OpenPopup("editorWorkflows");
-                if (ImGui::BeginPopup("editorWorkflows")) {
-                    for (const auto &name : EditorPreferences::WorkspaceNames()) {
-                        const bool unavailable =
-                            !EditorPreferences::CanUseWorkspace(name, c.panels);
-                        if (ImGui::MenuItem(name.c_str(), nullptr, false, !unavailable))
-                            preferences.QueueWorkspace(name);
-                        if (unavailable && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                            ImGui::SetTooltip("Stop Play to use this authoring workspace.");
-                    }
-                    ImGui::EndPopup();
-                }
-            }
-        });
+    DrawEditorWorkspaceChrome(c.document, c.panels, c.requests, [&] {
+        DrawEditorWorkspaceSelector(preferences, c.panels, c.document.Selected() != 0);
+    });
     ImGui::EndDisabled();
     const bool tune = !stopped && c.panels.mode == EditorMode::Play && c.panels.focusLiveInspector;
     const bool openingGame = views.GameFocusPending();

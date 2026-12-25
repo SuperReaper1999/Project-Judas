@@ -269,7 +269,7 @@ struct EditorPanelState {
     int projectSettingsPage = 0;
     std::string focusCommandWindow;
     bool commandPaletteRequested = false;
-    bool showAssetBrowser = true;
+    bool showAssetBrowser = false;
     ProfilerData profiler;
     std::string exportDestination;
     bool patchMode = false;
@@ -290,8 +290,7 @@ void DrawEditorNavigationHelp(EditorPanelState &state, EditorRequests &requests)
 void DrawEditorMainMenu(EditorDocument &doc, EditorPanelState &state, EditorRequests &requests,
                         const std::function<void()> &windowMenu = {});
 void DrawEditorWorkspaceChrome(EditorDocument &doc, EditorPanelState &state, EditorRequests &requests,
-                               const std::function<void()> &workspaceSelector = {},
-                               const std::function<void()> &workflowSelector = {});
+                               const std::function<void()> &workspaceSelector = {});
 void ResetEditorHierarchyView(EditorPanelState&);
 void DrawHierarchyPanel(EditorDocument &doc, EditorPanelState &state, EditorRequests &requests);
 void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequests *requests = nullptr);

@@ -279,12 +279,15 @@ int EditorApplication::Run(int argc, char **argv) {
     m_guiContextOwned = true;
     ImGuiIO &io = ImGui::GetIO();
     io.IniFilename = nullptr;
+    // Project and scene names contain typographic punctuation, including em
+    // dashes. The default Latin-1 atlas displays those characters as '?'.
+    static constexpr ImWchar textRanges[] = {0x20, 0xff, 0x2000, 0x206f, 0x2190, 0x2199, 0};
     const auto editorFont = ResolveEngineDataPath("assets/fonts/DejaVuSans.ttf");
     if (fs::is_regular_file(editorFont))
-        io.Fonts->AddFontFromFileTTF(editorFont.c_str(), 15.0f);
+        io.Fonts->AddFontFromFileTTF(editorFont.c_str(), 15.0f, nullptr, textRanges);
     const auto editorHeading = ResolveEngineDataPath("assets/editor/DejaVuSans-Bold.ttf");
     if (fs::is_regular_file(editorHeading))
-        io.Fonts->AddFontFromFileTTF(editorHeading.c_str(), 16.0f);
+        io.Fonts->AddFontFromFileTTF(editorHeading.c_str(), 16.0f, nullptr, textRanges);
     LoadEditorPreferences();
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     const char *driver = SDL_GetCurrentVideoDriver();
@@ -384,10 +387,6 @@ int EditorApplication::Run(int argc, char **argv) {
                                                  "right-drag to orbit selection or look, middle-drag to pan."
                                                : "No project. File > New project or Open project. Right-drag "
                                                  "to look, middle-drag to pan, WASD/QE to fly.";
-    }
-    if (m_panels.status.rfind("Opened", 0) == 0) {
-        m_panels.status += ". Wheel zooms; right-drag orbits selection or looks; middle-drag pans; WASD/QE fly; click selects; "
-                           "W/E/R transform; X local/world; Ctrl snaps.";
     }
 
     m_panels.showBrowserExport = m_panels.experimentalBrowserSupport;

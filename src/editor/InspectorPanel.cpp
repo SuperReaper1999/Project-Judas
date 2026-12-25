@@ -1,3 +1,4 @@
+#include "EditorCreationMenu.h"
 #include "InspectorFieldLabel.h"
 #include "TransformField.h"
 #include "InspectorTasks.h"
@@ -342,8 +343,8 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         return;
     }
     doc.PruneSelection();
-    if (state.inspectorOwner != doc.Selected() || state.inspectorScene != doc.Path() ||
-        doc.Selection().size() != 1 || state.mode != EditorMode::Edit) {
+    const bool selectionChanged = state.inspectorOwner != doc.Selected() || state.inspectorScene != doc.Path();
+    if (selectionChanged || doc.Selection().size() != 1 || state.mode != EditorMode::Edit) {
         state.inspectorTask.clear();
         state.inspectorOwner = doc.Selected();
         state.inspectorScene = doc.Path();
@@ -354,6 +355,15 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         state.worldControls();
         ImGui::End();
         return;
+    }
+    if (state.mode == EditorMode::Edit && requests) {
+        auto resume = [&](bool road) {
+            const auto label = road ? std::string("Review road draft") : "Review " + state.session.waterLabel + " draft";
+            if (ImGui::Button(label.c_str(), {-1, 0}))
+                RequestEditorCreation(state, *requests, road ? "open.road" : "open.water");
+        };
+        if (state.session.roadDirty) resume(true);
+        if (state.session.waterDirty) resume(false);
     }
     DrawLiveScriptTargets(doc, state);
     auto liveScripts = SelectedLiveScripts(doc, state);
@@ -444,11 +454,8 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
             ImGui::End();
             return;
         }
-        ImGui::TextUnformatted("Select an object");
-        ImGui::TextWrapped("Right-click the hierarchy to create an object, then select it here. Use Add "
-                           "component for capabilities or Create script & attach for gameplay.");
-        ImGui::Spacing();
-        ImGui::TextWrapped("Use Play & tune to try script values while the game runs.");
+        ImGui::TextUnformatted("Nothing selected");
+        ImGui::TextWrapped("Pick an object in the scene or hierarchy to edit it. Use Create to add one.");
         ImGui::Spacing();
         ImGui::BeginDisabled(state.mode != EditorMode::Edit);
         if (ImGui::Button("Scene settings"))
@@ -465,7 +472,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         authoredLock.emplace(true);
     }
     if (liveScripts.empty()) {
-        EditorDesign::Surface identity(EditorDesign::Tone::Quiet);
+        EditorDesign::Surface identity(EditorDesign::Tone::Quiet, {6, 4});
         const float scale = ImGui::GetIO().FontGlobalScale;
         const auto origin = ImGui::GetCursorScreenPos();
         EditorVisuals::DrawIcon(ImGui::GetWindowDrawList(), ObjectIcon(*o),
@@ -494,13 +501,15 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         ImGui::PopFont();
         ImGui::PopID();
         ImGui::TextDisabled("%s", ObjectType(*o));
-        if (o->render && o->render->shape == SceneShape::Mesh && !o->render->meshAsset.empty()) {
+        if (state.inspectorTask.empty() && o->render && !o->landscape &&
+            o->render->shape == SceneShape::Mesh && !o->render->meshAsset.empty()) {
             // The asset authoring panel is available after Stop, not during Play.
             const auto skeleton =
                 state.resources ? state.resources->TryGetSkeletal(o->render->meshAsset) : nullptr;
             if (skeleton && !skeleton->skeleton.skinNodes.empty())
                 ImGui::TextDisabled("Skinned model / %zu nodes", skeleton->skeleton.names.size());
-            if (EditorDesign::ActionButton("Inspect model", EditorDesign::Tone::Secondary)) {
+            EditorPanelWidgets::NextActionOnRow("Inspect model");
+            if (ImGui::SmallButton("Inspect model")) {
                 state.browserSelection = o->render->meshAsset;
                 state.selectAssetDetails = true;
                 state.showAssetBrowser = true;
@@ -545,6 +554,8 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     if (!state.revealComponent.empty() ||
         std::none_of(attached.begin(), attached.end(), [&](auto *item) { return state.inspectorTask == item->name; }))
         state.inspectorTask.clear();
+    const bool landTools = o->landscape && o->render && state.mode == EditorMode::Edit && state.landscapeControls &&
+                           state.inspectorTask.empty() && state.assets && state.assets->Find(o->landscape->asset);
     if (!state.inspectorTask.empty()) {
         const bool back = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) &&
                           !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
@@ -552,18 +563,25 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                           ImGui::IsKeyPressed(ImGuiKey_Escape, false);
         if (ImGui::Button("All properties") || back) state.inspectorTask.clear();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Esc returns to all properties after editing a field.");
-    } else if (!attached.empty() && liveScripts.empty()) {
+    } else if (!landTools && !attached.empty() && liveScripts.empty()) {
+        const bool movement = state.mode == EditorMode::Edit && o->characterMotor && !o->scripts.empty();
+        auto focus = [&](const char *name) {
+            state.revealComponent = name;
+            if (state.mode == EditorMode::Edit) {
+                state.inspectorTask = name;
+                state.revealScriptFields = state.inspectorTask == "Scripts";
+            }
+        };
+        if (movement) {
+            if (ImGui::Button("Movement")) focus("Scripts");
+            EditorPanelWidgets::NextActionOnRow("More settings     ");
+        }
         ImGui::SetNextItemWidth(-1);
-        if (ImGui::BeginCombo("##jumpCard", "Edit this object...")) {
+        if (ImGui::BeginCombo("##jumpCard", movement ? "More settings" : "Edit this object...")) {
             for (const auto *item : attached) {
+                if (movement && !std::strcmp(item->name, "Scripts")) continue;
                 ImGui::PushID(item->name);
-                if (ImGui::Selectable(taskTitle(*item))) {
-                    state.revealComponent = item->name;
-                    if (state.mode == EditorMode::Edit) {
-                        state.inspectorTask = item->name;
-                        state.revealScriptFields = state.inspectorTask == "Scripts";
-                    }
-                }
+                if (ImGui::Selectable(taskTitle(*item))) focus(item->name);
                 ImGui::PopID();
             }
             ImGui::EndCombo();
@@ -572,10 +590,10 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     const bool task = !state.inspectorTask.empty();
     // During live tuning, put disabled authoring controls below the active
     // values so the Game camera and several fields fit on smaller displays.
-    if (!task && liveScripts.empty() && (!o->landscape || InspectorDisclosure("Landscape transform", false)))
+    if (!landTools && !task && liveScripts.empty() && (!o->landscape || InspectorDisclosure("Landscape transform", false)))
         PinnedTransform(doc, *o);
     const float addHeight = liveScripts.empty() ? ImGui::GetFontSize() + 16.f + ImGui::GetStyle().ItemSpacing.y : 0;
-    if ((!liveScripts.empty() && !state.playFieldSelection) || state.revealScriptFields)
+    if (selectionChanged || (!liveScripts.empty() && !state.playFieldSelection) || state.revealScriptFields)
         ImGui::SetNextWindowScroll({-1, 0});
     ImGui::BeginChild("Inspector component properties", {0, -addHeight});
     if (state.mode == EditorMode::Play && state.runtime) {
@@ -604,8 +622,25 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     bool paste = false;
     if (state.mode == EditorMode::Edit) {
         if (!task) DrawSelectedAIShortcuts(*o, state);
-        if (requests)
-            DrawInspectorTasks(*o, state, *requests);
+        if (requests) DrawInspectorTasks(*o, state, *requests);
+        if (landTools) {
+            // Keep source editing in the terrain owner. Object-level properties
+            // remain available without placing the brush under the card stack.
+            state.landscapeControls(*o);
+            if (state.revealComponent == "Landscape") state.revealComponent.clear();
+            if (!state.revealComponent.empty()) ImGui::SetNextItemOpen(true);
+            if (!ImGui::CollapsingHeader("Advanced landscape properties")) {
+                ImGui::EndChild();
+                DrawAddComponentMenu(doc, *o, state);
+                ImGui::End();
+                return;
+            }
+            if (InspectorDisclosure("Landscape transform", false)) PinnedTransform(doc, *o);
+            if (ImGui::Button("Inspect terrain mesh")) {
+                state.browserSelection = o->render->meshAsset;
+                state.selectAssetDetails = state.showAssetBrowser = state.revealModelStructure = true;
+            }
+        }
     }
     const auto drawScriptStarter = [&] {
         EditorDesign::Surface scriptCard(EditorDesign::Tone::Secondary);
@@ -630,7 +665,8 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     const bool filtering = state.componentFilter[0] != 0;
     const bool starterFirst = !landscape && !o->light && !o->audioEmitter && !o->gravity &&
                               !o->ui && !o->wheel && !o->powertrain && !o->basicWater && !o->fluidVolume;
-    if (!task && o->scripts.empty() && starterFirst && !filtering)
+    if (!task && o->scripts.empty() && starterFirst && !filtering &&
+        InspectorDisclosure("Add behaviour", false))
         drawScriptStarter();
     bool matched = false;
     for (const auto *entry : attached) {
@@ -660,7 +696,8 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     }
     if (!matched && filtering)
         ImGui::TextWrapped("No matching components. Clear the search to see all cards.");
-    if (!task && o->scripts.empty() && !starterFirst && !filtering)
+    if (!task && o->scripts.empty() && !starterFirst && !filtering &&
+        InspectorDisclosure("Add behaviour", false))
         drawScriptStarter();
     authoredLock.reset();
     ImGui::Spacing();

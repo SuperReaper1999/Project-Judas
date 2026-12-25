@@ -12,6 +12,7 @@
 #include "Project.h"
 #include "RuntimeWorld.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -24,191 +25,140 @@
 #include <sstream>
 
 using namespace EditorPanelWidgets;
-#include "EditorCreationMenu.h"
 #include "SceneSession.h"
 #include "WorldStreaming.h"
 
-namespace {
-} // namespace
-
 void DrawEditorWorkspaceChrome(EditorDocument &doc, EditorPanelState &state, EditorRequests &requests,
-                               const std::function<void()> &workspaceSelector,
-                               const std::function<void()> &workflowSelector) {
+                               const std::function<void()> &workspaceSelector) {
+    using Tool = EditorToolSession;
     const bool editing = state.mode == EditorMode::Edit;
-    const auto display = ImGui::GetIO().DisplaySize;
-    const float scale = ImGui::GetIO().FontGlobalScale;
-    const float logicalWidth = display.x / std::max(.85f, scale);
+    const float scale = std::max(.85f, ImGui::GetIO().FontGlobalScale);
+    const float width = state.workspace.toolbar.size.x / scale;
     PlaceWorkspacePanel(state.workspace.toolbar);
     ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {14 * scale, 8 * scale});
-    ImGui::Begin("##workspaceToolbar", nullptr,
-                 kWorkspacePanelFlags | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar |
-                     ImGuiWindowFlags_NoScrollWithMouse);
-    auto *draw = ImGui::GetWindowDrawList();
-    const auto position = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
-    const auto upper = ImGui::GetColorU32(EditorVisuals::SurfaceColor(.035f));
-    const auto lower = ImGui::GetColorU32(EditorVisuals::SurfaceColor(-.015f));
-    draw->AddRectFilledMultiColor(position, {position.x + size.x, position.y + size.y}, upper, upper, lower,
-                                  lower);
-    if (workflowSelector) {
-        workflowSelector();
-        if (workspaceSelector) {
-            const float right = ImGui::GetWindowContentRegionMax().x - 180 * scale;
-            if (right > ImGui::GetCursorPosX() + 12 * scale) {
-                ImGui::SameLine(right);
-                workspaceSelector();
-            } else {
-                ImGui::SameLine();
-                if (EditorDesign::ActionButton("Workspace...", EditorDesign::Tone::Quiet))
-                    ImGui::OpenPopup("workflowLayouts");
-                if (ImGui::BeginPopup("workflowLayouts")) {
-                    workspaceSelector();
-                    ImGui::EndPopup();
-                }
-            }
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {10 * scale, 7 * scale});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {5 * scale, 5 * scale});
+    ImGui::Begin("##workspaceToolbar", nullptr, kWorkspacePanelFlags | ImGuiWindowFlags_NoDocking |
+                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    const ImVec2 button{0, 32 * scale};
+    auto &session = state.session;
+    const auto transform = [&](const char *label, GizmoMode mode, const char *hint, bool menu) {
+        const bool active = session.active == Tool::Transform && state.gizmoMode == mode;
+        if (menu ? ImGui::MenuItem(label, nullptr, active) :
+            active ? EditorDesign::HighlightButton(label, button) : ImGui::Button(label, button)) {
+            session.active = Tool::Transform;
+            state.gizmoMode = mode;
         }
-        ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Spacing();
-    }
-    const float actionHeight = 30 * scale;
+        ToolbarHint(hint);
+        if (!menu) ImGui::SameLine();
+    };
     if (editing) {
-        if (EditorVisuals::ActionButton("Play", EditorVisuals::Icon::Play, true, {96 * scale, actionHeight}))
-            requests.play = true;
-        ToolbarHint("F5 starts the game with gameplay controls.");
+        if (session.active == Tool::Select ? EditorDesign::HighlightButton("Select", button)
+                                           : ImGui::Button("Select", button))
+            session.active = Tool::Select;
+        ToolbarHint("Pick objects without moving them. Keeps unfinished drafts.");
         ImGui::SameLine();
-        if (EditorVisuals::ActionButton("Play & tune", EditorVisuals::Icon::Settings, false, {0, actionHeight})) {
-            state.focusLiveInspector = true;
-            requests.play = true;
-        }
-        ToolbarHint("Start the game with the mouse free. Choose an object in the Inspector to try live changes.");
-    } else {
-        if (EditorVisuals::ActionButton("Stop", EditorVisuals::Icon::Stop, false, {96 * scale, actionHeight}))
-            requests.stop = true;
-        ToolbarHint("F5 stops Play and discards temporary changes and locks.");
-        ImGui::SameLine();
-        if (EditorVisuals::ActionButton("Tune values", EditorVisuals::Icon::Settings, true, {0, actionHeight}))
-            state.focusLiveInspector = true;
-        ToolbarHint("Shift+F1 releases the mouse and opens live tuning in the Inspector.");
-    }
-    ImGui::SameLine(0, 22 * scale);
-    if (editing && logicalWidth >= 850) {
-        if (EditorDesign::ActionButton("Select", state.session.active == EditorToolSession::Select ?
-                                           EditorDesign::Tone::Primary : EditorDesign::Tone::Quiet, {0, actionHeight}))
-            state.session.active = EditorToolSession::Select;
-        ToolbarHint("Pick objects without gizmos. Drawing stops and drafts are retained.");
-        ImGui::SameLine();
-        if (EditorDesign::ActionButton("Create", EditorDesign::Tone::Secondary, {0, actionHeight}))
+        const bool compact = width < 750;
+        const auto modes = [&] {
+            transform("Move", GizmoMode::Translate, "W: move selected objects", compact);
+            transform("Rotate", GizmoMode::Rotate, "E: rotate selected objects", compact);
+            transform("Scale", GizmoMode::Scale, "R: resize selected objects", compact);
+        };
+        if (!compact) modes();
+        if (EditorVisuals::ActionButton("Create", EditorVisuals::Icon::Plus, false, button))
             ImGui::OpenPopup("toolbarCreate");
         if (ImGui::BeginPopup("toolbarCreate")) {
             DrawEditorCreationItems(state, requests);
             ImGui::EndPopup();
         }
         ImGui::SameLine();
-    }
-    if (!editing) {
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(logicalWidth >= 720 ? "Shift+F1 frees the mouse" : "Shift+F1");
-        if (logicalWidth >= 950) {
-            ImGui::SameLine(0, 20 * scale);
-            ImGui::TextDisabled("Select in Scene. Click inside Game to play.");
-        }
-    } else if (logicalWidth >= 1250) {
-        const auto tool = [&](const char *label, GizmoMode mode, EditorVisuals::Icon icon, const char *hint) {
-            if (EditorVisuals::ActionButton(label, icon, state.session.active == EditorToolSession::Transform && state.gizmoMode == mode, {0, actionHeight})) {
-                state.session.active = EditorToolSession::Transform;
-                state.gizmoMode = mode;
+        if (ImGui::Button(compact ? "Tools" : state.gizmoSnap ? "Axes + snap" :
+                          state.gizmoSpace == GizmoSpace::Local ? "Local" : "World", button))
+            ImGui::OpenPopup("transformOptions");
+        ToolbarHint("Transform axes and snapping");
+        if (ImGui::BeginPopup("transformOptions")) {
+            if (compact) {
+                modes();
+                ImGui::Separator();
             }
-            ToolbarHint(hint);
-            ImGui::SameLine();
-        };
-        tool("Move", GizmoMode::Translate, EditorVisuals::Icon::Move, "W: move selected objects");
-        tool("Rotate", GizmoMode::Rotate, EditorVisuals::Icon::Rotate, "E: rotate selected objects");
-        tool("Scale", GizmoMode::Scale, EditorVisuals::Icon::Scale, "R: resize selected objects");
-        {
-        EditorDesign::Field transformSpaceField;
-        ImGui::SetNextItemWidth(86 * scale);
-        if (ImGui::BeginCombo("##transformSpace",
-                              state.gizmoSpace == GizmoSpace::World ? "World" : "Local")) {
-            if (ImGui::Selectable("World", state.gizmoSpace == GizmoSpace::World))
-                state.gizmoSpace = GizmoSpace::World;
-            if (ImGui::Selectable("Local", state.gizmoSpace == GizmoSpace::Local))
-                state.gizmoSpace = GizmoSpace::Local;
-            ImGui::EndCombo();
-        }
-        }
-        ToolbarHint("X: switch world/local transform axes");
-        ImGui::SameLine();
-        EditorDesign::Toggle("Snap", &state.gizmoSnap);
-        ToolbarHint("Hold Ctrl temporarily or enable snapping here");
-    } else {
-        if (EditorDesign::ActionButton("Transform...", EditorDesign::Tone::Secondary, {0, actionHeight}))
-            ImGui::OpenPopup("toolbarTransform");
-        if (ImGui::BeginPopup("toolbarTransform")) {
-            if (ImGui::MenuItem("Select", nullptr, state.session.active == EditorToolSession::Select))
-                state.session.active = EditorToolSession::Select;
-            if (ImGui::MenuItem("Move", "W", state.gizmoMode == GizmoMode::Translate)) {
-                state.session.active = EditorToolSession::Transform;
-                state.gizmoMode = GizmoMode::Translate;
-            }
-            if (ImGui::MenuItem("Rotate", "E", state.gizmoMode == GizmoMode::Rotate)) {
-                state.session.active = EditorToolSession::Transform;
-                state.gizmoMode = GizmoMode::Rotate;
-            }
-            if (ImGui::MenuItem("Scale", "R", state.gizmoMode == GizmoMode::Scale)) {
-                state.session.active = EditorToolSession::Transform;
-                state.gizmoMode = GizmoMode::Scale;
-            }
-            ImGui::Separator();
             if (ImGui::MenuItem("Local axes", "X", state.gizmoSpace == GizmoSpace::Local))
-                state.gizmoSpace =
-                    state.gizmoSpace == GizmoSpace::Local ? GizmoSpace::World : GizmoSpace::Local;
+                state.gizmoSpace = state.gizmoSpace == GizmoSpace::Local ? GizmoSpace::World : GizmoSpace::Local;
             ImGui::MenuItem("Snap", "hold Ctrl", &state.gizmoSnap);
             ImGui::EndPopup();
         }
-    }
-    ImGui::SameLine(0, 22 * scale);
-    if (EditorDesign::ActionButton("View...", EditorDesign::Tone::Quiet, {0, actionHeight}))
-        ImGui::OpenPopup("toolbarView");
-    if (ImGui::BeginPopup("toolbarView")) {
-        ImGui::MenuItem("2D scene view", nullptr, &state.view2D, editing);
-        ImGui::MenuItem("Scene settings", nullptr, &state.showSceneSettings, editing);
-        ImGui::MenuItem("Asset Browser", nullptr, &state.showAssetBrowser);
-        ImGui::MenuItem("Editor preferences / layouts", nullptr, &state.showEditorPreferences);
-        ImGui::MenuItem("Navigation and shortcuts", nullptr, &state.showNavigationHelp);
-        ImGui::EndPopup();
-    }
-    // File/Edit/Create menus retain all project commands and shortcuts. Keep
-    // only the small, everyday document actions beside the scene tool group.
-    if (editing && logicalWidth >= 950) {
-        ImGui::SameLine(0, 18 * scale);
-        if (EditorVisuals::ActionButton("Save", EditorVisuals::Icon::File, false, {0, actionHeight}))
-            EditorDocumentActions::Request(EditorDocumentActions::save, doc, state, requests);
-        ToolbarHint("Ctrl+S: save scene. File contains project and export commands.");
-        ImGui::SameLine();
-        ImGui::BeginDisabled(EditorDocumentActions::Blocker(EditorDocumentActions::undo, doc, state) != nullptr);
-        if (EditorDesign::ActionButton(EditorDocumentActions::Label(EditorDocumentActions::undo, doc, state).c_str(), EditorDesign::Tone::Quiet, {0, actionHeight}))
-            EditorDocumentActions::Request(EditorDocumentActions::undo, doc, state, requests);
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        ImGui::BeginDisabled(EditorDocumentActions::Blocker(EditorDocumentActions::redo, doc, state) != nullptr);
-        if (EditorDesign::ActionButton(EditorDocumentActions::Label(EditorDocumentActions::redo, doc, state).c_str(), EditorDesign::Tone::Quiet, {0, actionHeight}))
-            EditorDocumentActions::Request(EditorDocumentActions::redo, doc, state, requests);
-        ImGui::EndDisabled();
-    }
-    if (!workflowSelector && workspaceSelector) {
-        ImGui::SameLine();
-        if (EditorDesign::ActionButton("Workspace...", EditorDesign::Tone::Quiet))
-            ImGui::OpenPopup("compactWorkspaceSelector");
-        if (ImGui::BeginPopup("compactWorkspaceSelector")) {
-            workspaceSelector();
-            ImGui::EndPopup();
+        if (width >= 815) {
+            ImGui::SameLine(0, 14 * scale);
+            if (EditorDesign::ActionButton("Assets", state.showAssetBrowser ? EditorDesign::Tone::Primary
+                                                                            : EditorDesign::Tone::Secondary, button)) {
+                state.showAssetBrowser = !state.showAssetBrowser;
+                if (state.showAssetBrowser) state.focusCommandWindow = "Asset Browser";
+            }
+            ToolbarHint("Show or hide the Asset Browser");
+        }
+    } else {
+        if (ImGui::Button("Tune values", button)) state.focusLiveInspector = true;
+        ToolbarHint("Shift+F1 releases the mouse and opens live tuning in the Inspector.");
+        if (width > 780) {
+            ImGui::SameLine(0, 12 * scale);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Shift+F1 frees the mouse. Click Game to resume.");
         }
     }
+
+    // One line, including at raised UI scale. Menus retain secondary commands.
+    const bool tune = editing && width >= 1160;
+    const bool history = editing && width >= 910;
+    const bool save = editing && width >= 580;
+    const auto right = ImGui::GetWindowContentRegionMax().x;
+    const float end = right - (workspaceSelector ? 166 : 0) * scale;
+    const float actions = (82 + (save ? 70 : 0) + (tune ? 114 : 0)) * scale;
+    if (history) {
+        const float room = end - actions - (ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x) - 30 * scale;
+        const auto historyButton = [&](const EditorDocumentActions::Command &cmd) {
+            const auto title = EditorDocumentActions::Label(cmd, doc, state);
+            const bool full = ImGui::CalcTextSize(title.c_str()).x + 2 * ImGui::GetStyle().FramePadding.x < room * .5f;
+            const char *reason = EditorDocumentActions::Blocker(cmd, doc, state);
+            ImGui::BeginDisabled(reason != nullptr);
+            if (ImGui::Button(full ? title.c_str() : cmd.label, button))
+                EditorDocumentActions::Request(cmd, doc, state, requests);
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s (%s)%s%s", title.c_str(), cmd.keys, reason ? "\n" : "", reason ? reason : "");
+        };
+        ImGui::SameLine(0, 16 * scale);
+        historyButton(EditorDocumentActions::undo);
+        ImGui::SameLine();
+        historyButton(EditorDocumentActions::redo);
+    }
+    ImGui::SameLine(std::max(end - actions, ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + 8 * scale));
+    if (save) {
+        if (ImGui::Button("Save", {65 * scale, button.y}))
+            EditorDocumentActions::Request(EditorDocumentActions::save, doc, state, requests);
+        ToolbarHint("Ctrl+S saves the scene. Apply unfinished drafts first.");
+        ImGui::SameLine();
+    }
+    if (tune) {
+        if (ImGui::Button("Play & tune", {109 * scale, button.y})) {
+            state.focusLiveInspector = true;
+            requests.play = true;
+        }
+        ToolbarHint("Start with the mouse free for live Inspector changes.");
+        ImGui::SameLine();
+    }
+    if (editing) {
+        if (EditorDesign::HighlightButton("Play", {82 * scale, button.y})) requests.play = true;
+        ToolbarHint("F5 starts gameplay. Use Play & tune in the Play menu for live changes.");
+    } else {
+        if (EditorDesign::ActionButton("Stop", EditorDesign::Tone::Danger, {82 * scale, button.y}))
+            requests.stop = true;
+        ToolbarHint("F5 stops Play and discards temporary changes and locks.");
+    }
+    if (workspaceSelector) {
+        ImGui::SameLine(0, 12 * scale);
+        workspaceSelector();
+    }
     ImGui::End();
-    ImGui::PopStyleVar();
-
-
+    ImGui::PopStyleVar(2);
 }
 
 void DrawEditorNavigationHelp(EditorPanelState &state, EditorRequests &requests) {
@@ -271,7 +221,7 @@ void DrawEditorMainMenu(EditorDocument &doc, EditorPanelState &state, EditorRequ
     ImGui::Dummy({brandSize + 5, brandSize});
     ImGui::SameLine();
     ImGui::PushFont(EditorVisuals::HeadingFont());
-    ImGui::TextUnformatted("Judas Editor V2");
+    ImGui::TextUnformatted("Judas");
     ImGui::PopFont();
     ImGui::SameLine(0, 20 * ImGui::GetIO().FontGlobalScale);
     const bool editing = state.mode == EditorMode::Edit;
@@ -343,10 +293,6 @@ void DrawEditorMainMenu(EditorDocument &doc, EditorPanelState &state, EditorRequ
         ImGui::MenuItem("Snap (hold Ctrl)", nullptr, &state.gizmoSnap);
         ImGui::Separator();
         ImGui::MenuItem("Editor preferences", nullptr, &state.showEditorPreferences);
-        ImGui::EndMenu();
-    }
-    if (ImGui::BeginMenu("Create", editing)) {
-        DrawEditorCreationItems(state, requests);
         ImGui::EndMenu();
     }
     if (windowMenu && ImGui::BeginMenu("Window")) {
@@ -448,8 +394,8 @@ void DrawEditorMainMenu(EditorDocument &doc, EditorPanelState &state, EditorRequ
                                  : state.playPaused ? "PLAY PAUSED"
                                                     : "PLAY");
     const float contextWidth = ImGui::CalcTextSize(context.c_str()).x;
-    if (ImGui::GetContentRegionAvail().x > contextWidth + 20) {
-        ImGui::SameLine(ImGui::GetWindowWidth() - contextWidth - 14.0f);
+    if (ImGui::GetWindowContentRegionMax().x > ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + contextWidth + 42) {
+        ImGui::SameLine(ImGui::GetWindowWidth() - contextWidth - 30.0f);
         ImGui::TextDisabled("%s", context.c_str());
     }
     ImGui::EndMainMenuBar();
@@ -466,7 +412,10 @@ void DrawStatusBar(EditorDocument &doc, EditorPanelState &state) {
     using Tool = EditorToolSession;
     const auto &session = state.session;
     const char *tools[] = {"Select", "Transform", "Terrain brush", "Road", "Water", "Tiles"};
-    std::string message = state.mode == EditorMode::Edit ? tools[session.active] : "Play";
+    const char *transform = state.gizmoMode == GizmoMode::Translate ? "Move" :
+                            state.gizmoMode == GizmoMode::Rotate ? "Rotate" : "Scale";
+    std::string message = state.mode == EditorMode::Play ? "Play" :
+                          session.active == Tool::Transform ? transform : tools[session.active];
     if (state.mode == EditorMode::Edit) {
         if (session.active >= Tool::Brush) message += " (Esc to stop)";
         if (session.roadDirty) message += "  |  Road draft";
@@ -474,7 +423,11 @@ void DrawStatusBar(EditorDocument &doc, EditorPanelState &state) {
     }
     message += doc.IsDirty() ? "  |  Unsaved scene  |  " : "  |  ";
     message += state.status;
-    ImGui::TextUnformatted(message.c_str());
+    const auto lo = ImGui::GetCursorScreenPos();
+    const float end = lo.x + ImGui::GetContentRegionAvail().x;
+    ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), lo, {end, lo.y + ImGui::GetFontSize()},
+                              end, end, message.c_str(), nullptr, nullptr);
+    ImGui::Dummy({std::min(end - lo.x, ImGui::CalcTextSize(message.c_str()).x), ImGui::GetFontSize()});
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s\n%s", doc.Path().empty() ? "Unsaved scene" : doc.Path().c_str(),
                           message.c_str());

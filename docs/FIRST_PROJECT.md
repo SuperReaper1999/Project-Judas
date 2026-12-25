@@ -40,7 +40,7 @@ or C++ compilation is involved. Existing scripts are never overwritten.
 Choose **Empty scene** if you want to assemble everything below yourself. That
 scene has ordinary authored objects; add a player preset or your own CharacterMotor/script when you need movement.
 
-Use **Add object** at the top of Hierarchy and choose **Static box** (or right-click empty
+Use **Create** on the toolbar and choose **Static box** (or right-click empty
 hierarchy space for the same root-creation menu). The new object is selected.
 Edit the bold name field at the top of Inspector to **My rotating box**, then set
 its compact Transform Position X/Y/Z values to `(0, 2, 0)`.
@@ -54,7 +54,7 @@ Keep the floor and light.
 
 Selecting in Scene reveals the same object in Hierarchy. Right-click an existing
 Hierarchy row and choose **Create child** to parent a new object; empty space and
-**Add object** create roots. A skinned character can be a single scene object:
+**Create** create roots. A skinned character can be a single scene object:
 use **Inspect model** in its Inspector to see the imported skeleton in Assets.
 Those model joints are not separate scene children.
 
@@ -72,7 +72,7 @@ The Asset Browser starts in an icon grid; its Grid/List buttons and folder
 breadcrumbs change browsing without changing asset IDs. Double-click a script
 to edit it. **Window → Tools → Judas Tools** also opens a small floating launcher
 for scripts, source checks and build actions. It uses the same source editor and
-runtime. The top workflow strip's **Playtest** reveals Game; **Play** starts the
+runtime. The workspace selector's **Playtest** reveals Game; **Play** starts the
 scene, and **Stop** restores authored state.
 
 **Visible script starter users:** this step is already done for `Assets/game.js`;

@@ -43,18 +43,19 @@ Use [Water V2 Workshop](../projects/water_v2_workshop/README.md) on Experimental
 
 Enable Basic Water and swimming in Project Settings. Use a player with
 swimming controls, such as the one in Stillwater. Select a planar landscape
-and open **Create → Water Brush**. Choose the landscape and **Draw water**, then set the world Y
+and press **Water** in the Inspector. Choose **Shape → Pond / lake** before
+placing points. **Advanced water settings** holds target and bank choices.
+Choose **Draw water**, set the world Y
 waterline, and click around the shore in Scene view. Points lie on the
 waterline plane. Drag a point to adjust it. Draw 3–16 corners in order
 around one convex outline. Leave two terrain cells clear on every side.
 
 Depth is measured down from the waterline (0.25–50 m). Bank width is the
 horizontal distance to full depth, at least one grid cell. Leave room for
-a full-depth centre. **Apply lake and bed** cooks the bed and collider,
+a full-depth centre. **Apply** cooks the bed and collider,
 creates the flat water surface and swimming volume, and commits one undo
-step. Save the scene. Reopen, select the lake or landscape, use **Edit
-selected**, then move, resize or change the depth and apply again.
-After undo or redo reload the draft with **Edit selected**. Use the brush
+step. Save the scene. Reopen, select the lake, use **Edit water**, then move, resize or change the depth and apply again.
+After undo or redo reload the draft with **Advanced water settings → Edit selected**. Use the brush
 for shape changes. Moving the water entity alone does not move the bed.
 
 Keep Authoring/Lakes (original heights and revision recipes), generated
@@ -72,12 +73,12 @@ water uses version 2 and needs an updated reader.
 
 ### Basic Water river
 
-Select **Create → Water Brush → New river** on a clean planar tile.
+Select **Water → Shape → River** in the Inspector on a clean planar tile.
 Click 2–9 centre points from upstream to downstream. Drag to adjust
 the bend. The preview shows the centreline and both banks. Set a level
 waterline, width, depth, bank width (at most half the width), and
 current in metres per second (0–20, zero for still water). Use
-**Apply river and bed** and save the scene. Select the terrain or any
+**Apply** and save the scene. Select the terrain or any
 generated section and use **Edit selected** to change the river.
 Keep the same control count after applying. Edit through the brush
 rather than moving generated sections. Undo restores the whole revision.
@@ -123,7 +124,7 @@ a quiet control, check the outlet and dry banks, then swim across the seam.
 Run `python3 tools/workspace_storage.py run -- python3 tests/test_river_pair.py BUILD_DIR NEW_SCRATCH_DIR`
 for the desktop crossing check.
 
-**Y junction (Experimental).** In New river choose **River layout → Y junction
+**Y junction (Experimental).** Before placing river points choose **River layout → Y junction
 (two inlets)**. Place two upstream ends, the shared join and the downstream
 end. Try X/Z coordinates (-20,20), (20,20), (0,0), (0,-24) with a 12 m width
 and 3 m bank on a centred 64 m square. Drag the third handle to move the
@@ -187,7 +188,7 @@ through the workspace storage wrapper. Omit the variable for the lake.
 
 ### Basic coastline
 
-In **Create → Water Brush**, choose **New coast** and the sea-facing
+In **Create → Water Brush**, choose **Shape → Coast** and the sea-facing
 tile edge. For −Z or +Z draw across X. For −X or +X draw across Z.
 Place 2–16 points in either order, at least one cell apart along that
 axis. The end points extend to the two side boundaries. The short
@@ -197,7 +198,7 @@ The outline can bend into bays but cannot double back.
 Set **Waterline Y** and **Depth** in metres. Bank width is the distance
 along the sea axis to full depth. Leave that much room offshore and
 two cells inland for the dry transition back to the original terrain.
-Choose **Apply coast and bed**, then save. Select any coastal section
+Choose **Apply**, then save. Select any coastal section
 or its landscape and use **Edit selected** after reopening. Move the
 line or change the waterline, depth, width or sea side with the same
 point count. Undo/redo includes both the beach and the water sections.

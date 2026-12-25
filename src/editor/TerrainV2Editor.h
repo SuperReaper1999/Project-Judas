@@ -86,7 +86,7 @@ class TerrainV2Editor {
     bool productsDirty = false, resetPending = false;
     bool DrawWindow(EditorDocument &, EditorPanelState &, EditorRequests &);
     bool ProcessSource(EditorDocument &, EditorPanelState &);
-    void BrushControls(EditorPanelState &);
+    void BrushControls(EditorPanelState &, bool inInspector = false, bool materials = false);
     bool Open(EditorPanelState &);
     void ClearPreview() {
         preview.reset();
@@ -97,7 +97,7 @@ class TerrainV2Editor {
     bool PaletteDirty() const;
     void ReadPalette();
     void ApplyPalette();
-    void PalettePanel(const EditorPanelState &);
+    void PalettePanel(const EditorPanelState &, bool expanded = false);
     void Queue(const std::vector<TerrainV2::ChunkKey> &, EditorPanelState &);
     bool Dab(glm::vec3, EditorPanelState &);
     EditorPanelState *frameState = nullptr;

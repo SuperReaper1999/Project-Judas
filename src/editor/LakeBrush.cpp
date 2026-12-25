@@ -1,3 +1,4 @@
+#include "WorldDraftControls.h"
 #include "InspectorFieldLabel.h"
 #include "CoastBrush.h"
 #include "RiverTiles.h"
@@ -418,19 +419,72 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
     if(!d.terrain) ImGui::TextWrapped("Create or select a flat landscape before drawing water.");
     if(d.terrain){
         session.waterLabel=d.shape==Draft::Lake?"pond":d.shape==Draft::River?"river":"coast";
-        ImGui::Text("Water body: %s",d.shape==Draft::Lake?"Pond / lake":d.shape==Draft::River?"River":"Coast");
-        if(ImGui::Button(session.active==EditorToolSession::Body?"Finish drawing":"Draw water"))
-            session.active=session.active==EditorToolSession::Body?EditorToolSession::Select:EditorToolSession::Body;
-        if(session.waterDirty){
-            if(ImGui::Button("Discard draft")){
-                d=Draft{};
-                session.resetWater=true;
-                session.active=EditorToolSession::Select;
-                return;
+        const bool drawing=session.active==EditorToolSession::Body;
+        if(WorldDraft::Draw("Draw water",drawing))
+            session.active=drawing?EditorToolSession::Select:EditorToolSession::Body;
+        const auto* target=c.document.GetScene().Find(d.water?d.water:d.terrain);
+        WorldDraft::Target(target?target->name.c_str():"Missing target",unsigned(d.points.size()),session.waterDirty);
+        const auto &settings=c.project.Settings();
+        if(!d.water && d.points.empty()){
+            int shape=int(d.shape);
+            if(ImGui::Combo(InspectorFieldLabel("Shape"),&shape,"Pond / lake\0River\0Coast\0")){
+                d.shape=Draft::Shape(shape);
+                d.confluence=d.linked=false;
+                d.second=0;
             }
-            ImGui::TextWrapped("Draft only. Apply or discard before Save or Play.");
         }
-        if(ImGui::Button(d.shape==Draft::Lake?"Apply lake and bed":d.shape==Draft::River?"Apply river and bed":"Apply coast and bed")){
+        int mode=int(d.mode);
+        if(ImGui::Combo(InspectorFieldLabel("Mode"),&mode,"Basic\0Advanced (grid)\0"))d.mode=Draft::Mode(mode);
+        if(d.mode==Draft::Mode::Advanced){
+            ImGui::DragFloat(InspectorFieldLabel("Cell size (m)"),&d.cell,.025f,.05f,10,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+            ImGui::TextWrapped("Experimental / 262144 cells per scene");
+            if(!c.project.Settings().advancedFluidDynamics)ImGui::TextWrapped("Enable Advanced Fluid Dynamics in Project Settings.");
+            if(d.shape==Draft::River)ImGui::TextWrapped("Advanced uses simulated flow. Authored current is retained for Basic.");
+        }
+        const bool basic=d.mode==Draft::Mode::Basic;
+        ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x*.5f);
+        if(d.shape==Draft::Coastline){
+            ImGui::Combo(InspectorFieldLabel("Sea edge"),&d.edge,"-Z\0+Z\0-X\0+X\0");
+
+            ImGui::TextWrapped(d.edge<2?"Draw across X. Ends snap to sides.":"Draw across Z. Ends snap to sides.");
+        }else if(d.shape==Draft::River){
+            {
+                int topology=d.linked?2:d.confluence?1:0;
+                ImGui::BeginDisabled(d.water || !d.points.empty());
+                if(ImGui::Combo(InspectorFieldLabel("River layout"),&topology,
+                                "Single spline\0Y junction (two inlets)\0Linked joins (three inlets)\0")){
+                    d.confluence=topology!=0;
+                    d.linked=topology==2;
+                }
+                ImGui::EndDisabled();
+            }
+            if(d.confluence){
+                ImGui::TextWrapped(d.linked?"Place two inlets, both joins, the third inlet, then the outlet. Drag either join to reconnect.":
+                                            "Place two upstream ends, the shared join, then the downstream end. Drag the join to reconnect all arms.");
+                const char* names[]={"First inlet","Second inlet",d.linked?"First join":"Shared join",
+                                     d.linked?"Second join":"Outlet","Third inlet","Outlet"};
+                const int count=d.linked?6:4;
+                if(int(d.points.size())<count)ImGui::Text("Next: %s",names[d.points.size()]);
+                else if(d.selected>=0 && d.selected<count)ImGui::Text("Editing: %s",names[d.selected]);
+            }else ImGui::TextWrapped("Place points from upstream to downstream.");
+            ImGui::DragFloat(InspectorFieldLabel("Width (m)"),&d.width,.1f,1,200,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+            ImGui::DragFloat(InspectorFieldLabel(basic?"Current (m/s)":"Basic current (m/s)"),&d.current,.05f,0,20,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+        }else{
+            if(drawing)ImGui::TextWrapped("Place 3 to 16 points around a convex shore. Drag to reshape.");
+        }
+        ImGui::DragFloat(InspectorFieldLabel("Waterline Y (m)"),&d.level,.025f);
+        ImGui::DragFloat(InspectorFieldLabel("Depth (m)"),&d.depth,.025f,.25f,50,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+        ImGui::PopItemWidth();
+        const unsigned minimum=d.shape==Draft::Lake?3:d.shape==Draft::River && d.confluence?(d.linked?6:4):2;
+        const auto choice=WorldDraft::Actions("Apply",d.points.size()>=minimum,session.waterDirty);
+        if(choice==WorldDraft::Choice::Discard){
+            d=Draft{};
+            session.resetWater=true;
+            session.active=EditorToolSession::Select;
+            return;
+        }
+        ImGui::TextWrapped("Apply reshapes the bed and water together.");
+        if(choice==WorldDraft::Choice::Apply){
             std::string why;
             if(terrain && !terrain->Guard(c.panels))d.message="Save or discard pending terrain edits first.";
             else if(!Apply(d,c,why))d.message=why;
@@ -442,8 +496,6 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
                     d.message+=" "+std::to_string(f->countX*f->countY*f->countZ)+" cells.";
             }
         }
-        const auto &settings=c.project.Settings();
-        const bool basic=d.mode==Draft::Mode::Basic;
         if(basic && !settings.basicWater)ImGui::TextWrapped("Enable Basic water before applying.");
         if(!settings.waterSwimming)ImGui::TextWrapped("Swimming queries are off.");
         if(!settings.waterSwimming || !(basic?settings.basicWater:settings.advancedFluidDynamics)){
@@ -454,26 +506,16 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
             }
         }
         if(!d.message.empty())ImGui::TextWrapped("%s",d.message.c_str());
-        ImGui::Separator();
+        if(!ImGui::CollapsingHeader("Advanced water settings"))return;
+        ImGui::TextWrapped("Target, bank and outline");
         ImGui::BeginDisabled(session.waterDirty);
-        if(ImGui::Button("New lake")){session.active=EditorToolSession::Body;session.resetWater=true;reset();}
-        ImGui::SameLine();
-        if(ImGui::Button("New river")){session.active=EditorToolSession::Body;session.resetWater=true;reset();d.shape=Draft::River;}
-        if(ImGui::Button("New coast")){session.active=EditorToolSession::Body;session.resetWater=true;reset();d.shape=Draft::Coastline;}
+        if(ImGui::Button("New water body")){session.active=EditorToolSession::Body;session.resetWater=true;reset();}
         if(ImGui::Button("Edit selected")){
             std::string why;
             if(!Load(d,c,why))d.message=why;
             else {session.resetWater=true;session.active=EditorToolSession::Body;}
         }
         ImGui::EndDisabled();
-        int mode=int(d.mode);
-        if(ImGui::Combo(InspectorFieldLabel("Mode"),&mode,"Basic\0Advanced (grid)\0"))d.mode=Draft::Mode(mode);
-        if(d.mode==Draft::Mode::Advanced){
-            ImGui::DragFloat(InspectorFieldLabel("Cell size (m)"),&d.cell,.025f,.05f,10,"%.2f",ImGuiSliderFlags_AlwaysClamp);
-            ImGui::TextWrapped("Experimental / 262144 cells per scene");
-            if(!c.project.Settings().advancedFluidDynamics)ImGui::TextWrapped("Enable Advanced Fluid Dynamics in Project Settings.");
-            if(d.shape==Draft::River)ImGui::TextWrapped("Advanced uses simulated flow. Authored current is retained for Basic.");
-        }
         auto* current=c.document.GetScene().Find(d.terrain);
         ImGui::BeginDisabled(d.water!=0);
         if(InspectorFieldLabel caption("Landscape"); ImGui::BeginCombo(caption,current?current->name.c_str():"Choose landscape")){
@@ -499,38 +541,6 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
         ImGui::EndDisabled();
         if(d.second)ImGui::TextWrapped(basic?"Basic river across two matching tiles. Apply updates both beds together.":
             "One closed grid over both beds. Water starts inside the banks.");
-        if(d.shape==Draft::Coastline){
-            ImGui::Combo(InspectorFieldLabel("Sea edge"),&d.edge,"-Z\0+Z\0-X\0+X\0");
-            ImGui::Text("Open shore   %u / 16",unsigned(d.points.size()));
-            ImGui::TextWrapped(d.edge<2?"Draw across X. Ends snap to sides.":"Draw across Z. Ends snap to sides.");
-        }else if(d.shape==Draft::River){
-            {
-                int topology=d.linked?2:d.confluence?1:0;
-                ImGui::BeginDisabled(d.water || !d.points.empty());
-                if(ImGui::Combo(InspectorFieldLabel("River layout"),&topology,
-                                "Single spline\0Y junction (two inlets)\0Linked joins (three inlets)\0")){
-                    d.confluence=topology!=0;
-                    d.linked=topology==2;
-                }
-                ImGui::EndDisabled();
-            }
-            if(d.confluence){
-                ImGui::TextWrapped(d.linked?"Place two inlets, both joins, the third inlet, then the outlet. Drag either join to reconnect.":
-                                            "Place two upstream ends, the shared join, then the downstream end. Drag the join to reconnect all arms.");
-                const char* names[]={"First inlet","Second inlet",d.linked?"First join":"Shared join",
-                                     d.linked?"Second join":"Outlet","Third inlet","Outlet"};
-                const int count=d.linked?6:4;
-                if(int(d.points.size())<count)ImGui::Text("Next: %s",names[d.points.size()]);
-                else if(d.selected>=0 && d.selected<count)ImGui::Text("Editing: %s",names[d.selected]);
-            }else ImGui::Text("Click upstream to downstream   %u / %u",unsigned(d.points.size()),PointLimit(d));
-            ImGui::DragFloat(InspectorFieldLabel("Width (m)"),&d.width,.1f,1,200,"%.2f",ImGuiSliderFlags_AlwaysClamp);
-            ImGui::DragFloat(InspectorFieldLabel(basic?"Current (m/s)":"Basic current (m/s)"),&d.current,.05f,0,20,"%.2f",ImGuiSliderFlags_AlwaysClamp);
-        }else{
-            ImGui::TextWrapped("Click around the shore in order. Drag to reshape.");
-            ImGui::Text("Convex outline   %u / 16",unsigned(d.points.size()));
-        }
-        ImGui::DragFloat(InspectorFieldLabel("Waterline Y (m)"),&d.level,.025f);
-        ImGui::DragFloat(InspectorFieldLabel("Depth (m)"),&d.depth,.025f,.25f,50,"%.2f",ImGuiSliderFlags_AlwaysClamp);
         ImGui::DragFloat(InspectorFieldLabel("Bank width (m)"),&d.bank,.05f,.125f,100,"%.2f",ImGuiSliderFlags_AlwaysClamp);
         if(!d.points.empty() && ImGui::CollapsingHeader("Move or resize outline")){
             glm::vec2 center(0);

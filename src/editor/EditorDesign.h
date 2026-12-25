@@ -13,6 +13,8 @@ enum class Tone { Primary, Secondary, Quiet, Danger };
 
 bool ActionButton(const char *label, Tone tone = Tone::Secondary, ImVec2 size = {},
                   float leadingIconSpace = 0);
+// High-contrast primary action or current tool. Keeps the ordinary button ID and keyboard behaviour.
+bool HighlightButton(const char *label, ImVec2 size = {});
 bool Toggle(const char *label, bool *value);
 bool Row(const char *label, bool selected, ImVec2 size = {}, bool allowDoubleClick = false,
          float leadingIconSpace = 0, bool spanColumns = false);

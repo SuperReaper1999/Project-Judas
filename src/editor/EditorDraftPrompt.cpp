@@ -163,7 +163,7 @@ bool EditorProjectWorkflow::ConfirmDrafts(EditorContext &c, EditorProjectService
     else if (drafts.empty())
         ImGui::TextWrapped("The update has finished.");
     else if (quitting)
-        ImGui::TextWrapped("You have unsaved edits. Choose what to review or discard them to close the editor.");
+        ImGui::TextWrapped("Closing will discard these edits. Review them to keep your work.");
     else
         ImGui::TextWrapped("Resolve these changes first, then try again.");
     ImGui::PopTextWrapPos();

@@ -180,8 +180,8 @@ void TerrainV2Editor::ApplyPalette() {
     dirty = productsDirty = appearanceDirty = true;
     ++revision;
 }
-void TerrainV2Editor::PalettePanel(const EditorPanelState &state) {
-    if (!ImGui::CollapsingHeader("Surface materials"))
+void TerrainV2Editor::PalettePanel(const EditorPanelState &state, bool expanded) {
+    if (!expanded && !ImGui::CollapsingHeader("Surface materials"))
         return;
     ImGui::TextWrapped("Select textures or drag them from Assets. Apply updates the preview; Save "
                        "and update also applies pending material choices.");
@@ -691,13 +691,22 @@ void TerrainV2Editor::Inspector(EditorDocument &doc, EditorPanelState &state, co
         return;
     ImGui::PushID("Landscape tools");
     ImGui::BeginDisabled(Busy() || gesture || creation.Active());
-    const bool sculpt = ImGui::Button("Sculpt");
+    auto *storage = ImGui::GetStateStorage();
+    const auto materialsId = ImGui::GetID("Edit materials");
+    const bool palette = matches() && !editing && storage->GetBool(materialsId);
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const float available = ImGui::GetContentRegionAvail().x;
+    const float wide = ImGui::CalcTextSize("Materials").x + 2 * ImGui::GetStyle().FramePadding.x;
+    const bool row = available >= wide + 2 * (gap + ImGui::CalcTextSize("Sculpt").x + 2 * ImGui::GetStyle().FramePadding.x);
+    const float shortWidth = row ? (available - wide - gap * 2) * .5f : (available - gap) * .5f;
+    const auto tab = [](const char *label, bool active, float width) {
+        return active ? EditorDesign::HighlightButton(label, {width, 0}) : ImGui::Button(label, {width, 0});
+    };
+    const bool sculpt = tab("Sculpt", matches() && editing && mode != 4, shortWidth);
     ImGui::SameLine();
-    const bool paint = ImGui::Button("Paint");
-    if (ImGui::GetContentRegionAvail().x > ImGui::CalcTextSize("SculptPaintMaterials").x +
-            6 * ImGui::GetStyle().FramePadding.x + 2 * ImGui::GetStyle().ItemSpacing.x)
-        ImGui::SameLine();
-    const bool materials = ImGui::Button("Materials");
+    const bool paint = tab("Paint", matches() && editing && mode == 4, shortWidth);
+    if (row) ImGui::SameLine();
+    const bool materials = tab("Materials", palette, -1);
     ImGui::EndDisabled();
     if (sculpt || paint || materials) {
         if (!matches()) {
@@ -710,99 +719,107 @@ void TerrainV2Editor::Inspector(EditorDocument &doc, EditorPanelState &state, co
             editing = !materials;
             state.showTerrain = state.showWorldBuilding = false;
             if (editing) FocusBrushScene(state);
-            ImGui::GetStateStorage()->SetBool(ImGui::GetID("Surface materials"), materials);
+            storage->SetBool(materialsId, materials);
+            if (materials) state.session.active = EditorToolSession::Select;
         }
     }
     if (!matches() && !error.empty())
         ImGui::TextWrapped("%s", error.c_str());
     if (matches()) {
         inspectorFrame = ImGui::GetFrameCount();
-        BrushControls(state);
-        if (doc.IsDirty())
-            ImGui::TextWrapped("Scene changes still need Save Scene.");
+        BrushControls(state, true, storage->GetBool(materialsId) && !editing);
     }
     ImGui::PopID();
 }
 
-void TerrainV2Editor::BrushControls(EditorPanelState &state) {
-    ImGui::TextWrapped("%s", cook ? "Updating playable terrain..." :
-        PaletteDirty() ? "Materials pending. Apply to preview or save to publish." :
-        dirty ? "Preview changed. Save and update to use in Play." :
-        productsDirty ? "Saved source needs a playable update." : "Terrain saved and up to date.");
-    if (ImGui::Checkbox("Brush in scene view", &editing) && editing) {
+void TerrainV2Editor::BrushControls(EditorPanelState &state, bool inInspector, bool materials) {
+    ImGui::Separator();
+    if (!inInspector && ImGui::Checkbox("Brush in scene view", &editing) && editing)
         FocusBrushScene(state);
-    }
     ImGui::BeginDisabled(Busy() || gesture);
-    const char *modes[] = {"Raise", "Lower", "Flatten", "Smooth", "Paint", "Excavate", "Add rock"};
-    if (ImGui::Combo(InspectorFieldLabel("Tool"), &mode, modes, 7)) {
-        editing = true;
-        FocusBrushScene(state);
-    }
-    if (editing && mode == 0) {
-        const auto &io = ImGui::GetIO();
-        const bool preview = !gesture && state.sceneViewHovered && io.KeyShift &&
-                             !io.MouseDown[1] && !io.MouseDown[2] && !io.WantTextInput;
-        ImGui::TextWrapped("%s", Flattening() || preview ? "Flatten to the first contact height" :
-                            "Raise. Shift + drag to flatten, or choose Flatten from Tool.");
-    } else if (mode == 2)
-        ImGui::TextWrapped("Flatten to the height where you start each stroke.");
-    const float maximumRadius = mode >= 5 ? 64.f : 128.f;
-    if (source.spacing <= maximumRadius) {
-        brush.radius = std::clamp(brush.radius, source.spacing, maximumRadius);
-        ImGui::SliderFloat(InspectorFieldLabel("Radius (metres)"), &brush.radius, source.spacing, maximumRadius);
-    } else
-        ImGui::TextWrapped("This source is too coarse for excavation; use a local detailed "
-                           "landscape patch with spacing of 64 metres or less.");
-    ImGui::SliderFloat(InspectorFieldLabel("Strength"), &brush.strength, .01f, 1);
-    PalettePanel(state);
-    if (mode == 4) {
-        std::array<std::string, 4> names;
-        for (unsigned i = 0; i < 4; ++i) {
-            auto *a = state.assets->Find(source.layerTextures[i]);
-            names[i] = a ? fs::path(a->path).stem().string() : "Material " + std::to_string(i + 1);
+    if (!inInspector || editing) {
+        ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * .56f);
+        const char *modes[] = {"Raise", "Lower", "Flatten", "Smooth", "Paint", "Excavate", "Add rock"};
+        if (ImGui::Combo(InspectorFieldLabel("Tool"), &mode, modes, 7)) {
+            editing = true;
+            FocusBrushScene(state);
         }
-        if (InspectorFieldLabel field("Paint material"); ImGui::BeginCombo(field, names[brush.layer].c_str())) {
+        if (editing && mode == 0) {
+            const auto &io = ImGui::GetIO();
+            const bool preview = !gesture && state.sceneViewHovered && io.KeyShift &&
+                                 !io.MouseDown[1] && !io.MouseDown[2] && !io.WantTextInput;
+            ImGui::TextWrapped("%s", Flattening() || preview ? "Flatten to the first contact height" :
+                                "Drag to raise. Shift + drag flattens.");
+        } else if (mode == 2)
+            ImGui::TextWrapped("Flatten to the height where you start each stroke.");
+        const float maximumRadius = mode >= 5 ? 64.f : 128.f;
+        if (source.spacing <= maximumRadius) {
+            brush.radius = std::clamp(brush.radius, source.spacing, maximumRadius);
+            ImGui::SliderFloat(InspectorFieldLabel("Radius (m)"), &brush.radius, source.spacing, maximumRadius, "%.2f");
+        } else
+            ImGui::TextWrapped("This source is too coarse for excavation; use a local detailed "
+                               "landscape patch with spacing of 64 metres or less.");
+        ImGui::SliderFloat(InspectorFieldLabel("Strength"), &brush.strength, .01f, 1);
+        if (!inInspector) PalettePanel(state);
+        if (mode == 4) {
+            std::array<std::string, 4> names;
             for (unsigned i = 0; i < 4; ++i) {
-                ImGui::PushID(int(i));
-                const auto c = source.layerColours[i];
-                ImGui::ColorButton("Colour", {c.r, c.g, c.b, 1});
-                ImGui::SameLine();
-                if (ImGui::Selectable(names[i].c_str(), brush.layer == i))
-                    brush.layer = i;
-                ImGui::PopID();
+                auto *a = state.assets->Find(source.layerTextures[i]);
+                names[i] = a ? fs::path(a->path).stem().string() : "Material " + std::to_string(i + 1);
             }
-            ImGui::EndCombo();
+            if (InspectorFieldLabel field("Paint material"); ImGui::BeginCombo(field, names[brush.layer].c_str())) {
+                for (unsigned i = 0; i < 4; ++i) {
+                    ImGui::PushID(int(i));
+                    const auto c = source.layerColours[i];
+                    ImGui::ColorButton("Colour", {c.r, c.g, c.b, 1});
+                    ImGui::SameLine();
+                    if (ImGui::Selectable(names[i].c_str(), brush.layer == i))
+                        brush.layer = i;
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+        }
+        ImGui::PopItemWidth();
+        ImGui::TextDisabled("Esc stops the brush");
+    }
+    ImGui::TextWrapped("%s", cook ? "Updating playable terrain..." :
+        PaletteDirty() ? "Material changes waiting to be applied." :
+        dirty ? "Terrain draft. Save and update before Play." :
+        productsDirty ? "Saved. Update before Play." : "Terrain up to date.");
+    // The command strip owns active brush undo. An inactive terrain document
+    // keeps its own history when the user returns after a different task.
+    if (!inInspector || state.session.active != EditorToolSession::Brush) {
+        const auto target = History();
+        if (state.session.active == EditorToolSession::Brush) {
+            auto &session = state.session;
+            auto request = [&](bool next) {
+                ImGui::BeginDisabled(session.text || !(next ? target.redo : target.undo));
+                if (ImGui::Button(next ? "Redo terrain" : "Undo terrain")) {
+                    session.pending = target;
+                    session.forward = next;
+                    session.requested = true;
+                    DispatchHistory(state);
+                }
+                ImGui::EndDisabled();
+            };
+            request(false);
+            if (ImGui::GetContentRegionAvail().x > 2 * ImGui::CalcTextSize("Redo terrain").x + 40) ImGui::SameLine();
+            request(true);
+        } else {
+            // The terrain document is still editable after leaving the brush.
+            EditorLocalHistory local(state, "terrain", path, target.revision, target.undo, target.redo);
+            if (local.Button("Undo terrain")) Undo(state);
+            if (ImGui::GetContentRegionAvail().x > 2 * ImGui::CalcTextSize("Redo terrain").x + 40) ImGui::SameLine();
+            if (local.Button("Redo terrain", true)) Redo(state);
         }
     }
-    ImGui::TextWrapped("Drag in Scene to brush. Esc cancels a stroke or exits brush mode.");
-    const auto target = History();
-    if (state.session.active == EditorToolSession::Brush) {
-        auto &session = state.session;
-        auto request = [&](bool next) {
-            ImGui::BeginDisabled(session.text || !(next ? target.redo : target.undo));
-            if (ImGui::Button(next ? "Redo terrain" : "Undo terrain")) {
-                session.pending = target;
-                session.forward = next;
-                session.requested = true;
-                DispatchHistory(state);
-            }
-            ImGui::EndDisabled();
-        };
-        request(false);
-        if (ImGui::GetContentRegionAvail().x > 2 * ImGui::CalcTextSize("Redo terrain").x + 40) ImGui::SameLine();
-        request(true);
-    } else {
-        // The terrain document is still editable after leaving the brush.
-        EditorLocalHistory local(state, "terrain", path, target.revision, target.undo, target.redo);
-        if (local.Button("Undo terrain")) Undo(state);
-        if (ImGui::GetContentRegionAvail().x > 2 * ImGui::CalcTextSize("Redo terrain").x + 40) ImGui::SameLine();
-        if (local.Button("Redo terrain", true)) Redo(state);
-    }
-    const char *save = "Save and update playable terrain";
-    if (ImGui::CalcTextSize(save).x + 2 * ImGui::GetStyle().FramePadding.x > ImGui::GetContentRegionAvail().x)
-        save = "Save and update";
-    if (EditorDesign::ActionButton(save,
-                                   EditorDesign::Tone::Primary)) {
+    const auto width = ImGui::GetContentRegionAvail().x;
+    const char *save = inInspector ? "Save & update" : "Save and update playable terrain";
+    const bool pair = ImGui::CalcTextSize(save).x + ImGui::CalcTextSize("Discard").x +
+                      ImGui::GetStyle().FramePadding.x * 4 + ImGui::GetStyle().ItemSpacing.x <= width;
+    const float reserve = ImGui::CalcTextSize("Discard").x + ImGui::GetStyle().FramePadding.x * 2;
+    if (EditorDesign::HighlightButton(save, {pair ? width - reserve - ImGui::GetStyle().ItemSpacing.x : -1, 0})) {
         ApplyPalette();
         const auto bytes = TerrainV2::Serialize(source);
         const auto journal = fs::path(path).parent_path().string();
@@ -831,8 +848,11 @@ void TerrainV2Editor::BrushControls(EditorPanelState &state) {
             }
         }
     }
-    if (ImGui::Button("Discard edits"))
-        Open(state);
+    ImGui::SetItemTooltip("Save the landscape source and rebuild the playable mesh and collision.");
+    if (pair) ImGui::SameLine();
+    if (ImGui::Button("Discard", {pair ? reserve : -1, 0})) Open(state);
+    ImGui::SetItemTooltip("Reload this landscape from disk. Scene edits are separate.");
+    if (materials) PalettePanel(state, true);
     ImGui::EndDisabled();
     if (Busy())
         ImGui::TextWrapped("Preparing changed chunks in the background…");

@@ -95,7 +95,7 @@ EditorLayoutPreset ReadLayout(const Json &j) {
     if (std::find(workspaces.begin(), workspaces.end(), l.workspace) == workspaces.end())
         throw std::runtime_error("Unknown editor workspace: " + l.workspace);
     l.dockVersion = j.value("dockVersion", 1u);
-    if (l.dockVersion != 1)
+    if (l.dockVersion != 1 && l.dockVersion != 2)
         throw std::runtime_error("Unknown docking layout version");
     l.windows = j.value("windows", std::string{});
     if (l.windows.size() > maxWindows || l.windows.find('\0') != std::string::npos)
@@ -193,7 +193,6 @@ EditorLayoutPreset EditorPreferences::Capture(const std::string &name, const Edi
     EditorLayoutPreset l;
     l.name = name;
     l.workspace = m_workspace;
-    l.dockVersion = 1u;
     for (auto p : panels)
         if (state.*(p.flag))
             l.panels.emplace_back(p.name);
@@ -258,6 +257,13 @@ bool EditorPreferences::Load(const std::string &text, EditorPanelState &state, s
         *this = std::move(next);
         if (ImGui::GetCurrentContext() && !m_iniPath.empty())
             ImGui::GetIO().IniFilename = m_iniPath.c_str();
+        // First launch with the compact shell. Start with Scene visible instead
+        // of restoring the old permanent lower rail. Later launches restore normally.
+        if (current.dockVersion == 1) {
+            QueueWorkspace("Scene");
+            m_saveAfterLayout = false;
+            return true;
+        }
         m_workspace = current.workspace;
         m_pendingLayout = std::move(current);
         m_layoutPending = true;
@@ -604,7 +610,11 @@ bool EditorPreferences::QueueWorkspace(const std::string &name) {
     m_pendingLayout = EditorLayoutPreset{};
     m_pendingLayout.name = name;
     m_pendingLayout.workspace = name;
-    m_pendingLayout.panels = {"hierarchy", "inspector", "scene-view", "game-view", "assets", "console"};
+    m_pendingLayout.panels = {"hierarchy", "inspector", "scene-view", "game-view"};
+    if (name != "Scene" && name != "World Building") {
+        m_pendingLayout.panels.emplace_back("assets");
+        m_pendingLayout.panels.emplace_back("console");
+    }
     if (name == "Playtest")
         m_pendingLayout.panels.emplace_back("profiler");
     if (name == "World Building") {

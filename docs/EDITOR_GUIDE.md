@@ -20,11 +20,11 @@ one that matches your game; they do not require a hidden engine controller.
 
 Open `judas_editor` with a `.judasproj` or a scene inside a project. The default
 **Scene** workspace places Hierarchy left, Inspector right, Scene/Game in the
-centre and Asset Browser/Console below. Drag a panel tab onto docking guides to
+centre. **Assets** toggles the browser below Scene. Open Console from **Window**
+when you need it. Drag a panel tab onto docking guides to
 move, split or tab it; drag it away to float it. Panels close independently.
 Reopen them through **Window** and its Scene, Content, Scripting, Animation,
-World, Project and Debug categories. The toolbar's **View…** popup retains quick
-access to scene settings, assets, preferences and navigation help.
+World, Project and Debug categories. **Ctrl+Shift+P** searches for a tool by name.
 
 Open the **workspace name** at the right of the top bar. **Scene** returns to
 the authoring arrangement. **Playtest** brings Game and Profiler forward without
@@ -32,7 +32,10 @@ starting Play. **World Building** docks world and terrain tools beside Scene.
 **Materials** puts Asset Browser tools in the centre. **Scripting**, **Animation**,
 **UI** and **Audio** bring forward their existing tools. Audio uses project audio
 settings. UI gives the document its own full-width dock with the other tools available as tabs.
-The workflow strip offers shortcuts, with **Workflows…** on smaller windows.
+The Scene preset leaves room to work. Select a landscape to sculpt, paint,
+change materials or start a road or water body right in the Inspector.
+Open the advanced settings for the selected tool to change profiles, junctions,
+banks and other less frequent options.
 
 - Use **Show selection in Inspector** to bring back a closed Inspector for the
   selected object. Selecting an object alone leaves the arrangement alone.
@@ -74,11 +77,11 @@ offset. **Show all** and **Hide all** affect only render visibility. One Undo
 restores the selection edit. Raw common fields remain under Advanced batch
 properties. Select one object for the component cards.
 
-Use **Edit this object…** above the transform to focus on an attached
+Use **Edit this object…** or **More settings** above the transform to focus on an attached
 component. **All properties** restores the other cards. Changing selection
 leaves focus. Neither action edits the scene.
 
-- For a starter player, **Movement and script settings** exposes speed and
+- For a starter player, **Movement** exposes speed and
   jump speed for this instance. **Capsule and ground support** controls body
   dimensions and slopes. **Edit script** changes shared behaviour.
 - In **Appearance and materials**, a whole-object override affects this instance.
@@ -193,15 +196,20 @@ first contact height. The gold outline indicates Flatten. Releasing Shift
 mid-drag retains that stroke's variant until mouse-up. One stroke is one Undo.
 Shift + right-drag still looks around in place without sculpting.
 Choose **Tool → Flatten** to work without a modifier. Lower, Smooth, Paint,
-Excavate and Add rock remain available in the same list. Publish the source with
-**Save and update** before drawing on it. Opening Road spline or Water Brush
+Excavate and Add rock remain available. Publish the source with
+**Save & update** before drawing on it. Opening Road spline or Water Brush
 leaves Scene picking available. Choose
 **Draw road** or **Draw water** to start placing points. A new or explicitly
-loaded route/body also enters drawing. **Finish drawing** returns to selection.
+loaded route/body also enters drawing. **Pause drawing** returns to selection.
 Escape exits drawing and retains completed draft edits. Reopen the same tool
 to resume, apply or discard. A pending road or water draft blocks scene Save,
 Play and project replacement. Applying changes the authored scene. Save it
 separately. Road grading still requires the explicit grading action.
+
+When you close the editor with unfinished work, choose **Review** beside the
+draft to return to its controls, or **Cancel** to keep editing. Discard only
+if you want to lose those changes. If a scene or project also needs saving,
+you get a separate choice before the editor closes.
 
 If Play finds an unfinished pond, **Cancel** keeps it. **Review pond draft**
 shows its outline and controls without drawing. Apply the water and bed or
@@ -221,8 +229,8 @@ scene never publishes a shared material. Reloading or saving a file is outside
 scene history.
 
 The toolbar keeps Play/Stop, Save, Create and transform actions together. Wider
-windows show Undo/Redo and Move/Rotate/Scale. **Options…** (or **Transform…** at a
-smaller width) holds axes and snapping. Build/export remains a distinct project
+windows show Undo/Redo and Move/Rotate/Scale. The axis button (**World**, **Local**,
+**Axes + snap** or **Tools** on narrow windows) holds axes and snapping. Build/export remains a distinct project
 operation. Status reports unsaved edits and operation results. Hover truncated
 names or controls for details.
 
@@ -295,7 +303,7 @@ select obscured objects. Edit-mode meshes are picked in the same rest pose as th
 authoring view; transparent texture holes are not tested. Mesh geometry is cached
 on the first click and refreshed when its source file changes.
 
-Use the hierarchy's top **Add object** action or **Create** for ordinary geometry,
+Use **Create** on the toolbar for ordinary geometry,
 lights and other starter components.
 You can also right-click empty space in the hierarchy and choose the object type
 directly, creating a root object at the scene-view focus. Right-click an existing
@@ -311,8 +319,7 @@ show full paths/IDs in tooltips and missing/unknown status below the selector.
 The hierarchy supports search, renaming, multiple selection, grouping and
 copy/paste through the existing authoring tools. Type icons, branch indentation
 and the accent-coloured selection clarify the tree; **Actions** stays below it.
-The top **Add object** action offers root creation; right-click **Set parent** lets
-you search for a parent or choose Scene root. Reparenting preserves world
+Right-click **Set parent** to search for a parent or choose Scene root. Reparenting preserves world
 placement, supports Undo/Redo and rejects
 cycles. The existing right-click child creation stays relative to its parent.
 
@@ -616,7 +623,7 @@ packaged release tool before extraction. See [versioning and integrity](VERSIONI
 
 ### Personal appearance and saved layouts
 
-Open **Edit → Editor preferences** (also available in **Window** or toolbar **View…**).
+Open **Edit → Editor preferences** (also available in **Window**).
 
 - **Appearance:** choose Dark or Light, primary and secondary accent, background,
   text colour and UI scale. The default dark palette uses teal for primary

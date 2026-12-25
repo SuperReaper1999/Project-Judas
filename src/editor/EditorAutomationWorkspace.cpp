@@ -373,12 +373,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         if (frame == 26) {
             navigationCheck(properties && player && player->characterMotor, "player created via palette");
             autotestBaseline = values;
-            if (properties) ImGui::ActivateItemByID(ImGui::FindWindowByName("Inspector")->GetID("##jumpCard"));
-        }
-        if (frame == 30) {
-            auto &stack = ImGui::GetCurrentContext()->OpenPopupStack;
-            if (!stack.empty() && stack.back().Window)
-                ImGui::ActivateItemByID(ImHashStr("Movement and script settings",0,stack.back().Window->GetID("Scripts")));
+            if (properties) ImGui::ActivateItemByID(ImGui::FindWindowByName("Inspector")->GetID("Movement"));
         }
         if (frame == 36 && properties) {
             navigationCheck(ui.inspectorTask == "Scripts" && values == autotestBaseline, "focused movement without mutation");
@@ -437,10 +432,12 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             doc.Select(1);
             viewport.camera.LookAt(glm::vec3(0), 48);
         }
-        activate(18, "Inspector component properties", "Open Road spline");
+        if (frame == 16) screenshot(std::string(autotest) + ".terrain.png");
+        activate(18, "Inspector component properties", "Road");
         activate(24, "Road draft", "Draw road");
         place(30,-10,9);
         place(38,-10,-9);
+        if (frame == 44) screenshot(std::string(autotest) + ".route.png");
         activate(46,"Road draft","Apply road and grade terrain");
         if (frame == 52) {
             const auto *road = doc.SelectedObject();
@@ -450,13 +447,14 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             doc.Select(1);
         }
         if (frame == 54) ImGui::ActivateItemByID(ImGui::FindWindowByName("Inspector")->GetID("Back to selection"));
-        activate(60,"Inspector component properties","Open Water Brush");
+        activate(60,"Inspector component properties","Water");
         activate(66,"Water draft","Draw water");
         place(72,-1,-8);
         place(80,15,-8);
         place(88,15,8);
         place(96,-1,8);
-        activate(104,"Water draft","Apply lake and bed");
+        if (frame == 102) screenshot(std::string(autotest) + ".pond.png");
+        activate(104,"Water draft","Apply");
         if (frame == 110) {
             const auto *water = doc.SelectedObject();
             navigationCheck(water && water->basicWater && water->basicWater->footprint.size()==4 &&
@@ -478,10 +476,10 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         }
         // A user can return to Select after changing an applied road, then
         // undo the scene actions that created its owner before closing.
-        activate(136, "Inspector component properties", "Open Road spline");
+        activate(136, "Inspector component properties", "Edit road");
         activate(142, "Road draft", "Draw road");
         place(147, -8, -15);
-        activate(154, "Road draft", "Finish drawing");
+        activate(154, "Road draft", "Pause drawing");
         chord(158, ImGuiKey_Z);
         chord(162, ImGuiKey_Z);
         if (frame == 166) {
@@ -508,7 +506,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             navigationCheck(panel && ui.showLakeBrush && ui.session.active != EditorToolSession::Body,
                             "opening Water leaves selection alone");
         if (panel && (frame == 26 || frame == 28 || frame == 30))
-            ViewportPointer({panel->DC.CursorStartPos.x+34, panel->DC.CursorStartPos.y+34},
+            ViewportPointer({panel->DC.CursorStartPos.x+34, panel->DC.CursorStartPos.y+10},
                             frame == 26 ? -1 : int(frame == 28), "Inspector");
         auto &lake = app.m_sceneViewport.lake;
         const auto &v = ui.workspace.viewport;
@@ -569,6 +567,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         palette(26, "kerb");
         const auto &road = app.m_sceneViewport.road;
         auto *panel = draftPanel("Road draft");
+        if (frame == 24) screenshot(std::string(autotest) + ".player.png");
         if (frame == 38)
             navigationCheck(panel && ui.showRoadSpline && doc.CanUndo() && road.points.empty() &&
                             ui.session.active != EditorToolSession::Route, "open panel leaves drawing inactive");
@@ -654,8 +653,6 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         }
         if (autotestFrame == 18 && properties)
             ImGui::ActivateItemByID(ImHashStr("Sculpt", 0, properties->GetID("Landscape tools")));
-        if (autotestFrame == 25 && properties)
-            ImGui::SetScrollY(properties, properties->Scroll.y + 55);
         if (autotestFrame == 50) {
             navigationCheck(terrain && terrain->Editing() && terrain->Preview() &&
                             !ui.showTerrain && !ui.showWorldBuilding, "inline sculpt with unobstructed Scene");
@@ -942,8 +939,23 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             prefs.appearance.scale = scale;
             prefs.RefreshAppearance();
         }
+        auto *bar = ImGui::FindWindowByName("##workspaceToolbar");
+        if (autotestFrame == 5 || autotestFrame == 9) {
+            if (autotestFrame == 5)
+                navigationCheck(!ui.showAssetBrowser && !ui.showConsole, "Scene starts without a bottom drawer");
+            else {
+                auto *assets = ImGui::FindWindowByName("Asset Browser");
+                navigationCheck(ui.showAssetBrowser && assets && assets->DockTabIsVisible && assets->DockId,
+                                "toolbar reveals the docked Asset Browser");
+            }
+            if (bar) ImGui::ActivateItemByID(bar->GetID("Assets"));
+        }
         if (autotestFrame < 12) return;
         if (autotestFrame == 12) {
+            auto *scene = ImGui::FindWindowByName("Scene###Judas.Scene");
+            navigationCheck(scene && scene->Size.y > io.DisplaySize.y * .72f &&
+                            !ui.showAssetBrowser && !ui.showConsole,
+                            "closing Assets returns the height to Scene");
             if (doc.GetScene().Objects().empty()) {
                 navigationCheck(false, "missing workspace fixture");
                 app.m_quit = true;
@@ -960,7 +972,6 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         constexpr const char *actions[] = {"World Building", "Materials", "Previous workspace",
                                            "Playtest", "Recover panels here", "Reset to Scene defaults",
                                            "World Building"};
-        auto *bar = ImGui::FindWindowByName("##workspaceToolbar");
         if (autotestFrame < 26) {
             auto *scene = ImGui::FindWindowByName("Scene###Judas.Scene");
             if (autotestFrame == 12 && scene)
@@ -1065,7 +1076,10 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                 app.m_quit = true;
                 return;
             }
-            ImGui::ActivateItemByID(ImHashStr(step == 4 ? "Edit" : "Create", 0, ImHashStr("##MenuBar", 0, bar->ID)));
+            if (step == 4)
+                ImGui::ActivateItemByID(ImHashStr("Edit", 0, ImHashStr("##MenuBar", 0, bar->ID)));
+            else if (auto *tools = ImGui::FindWindowByName("##workspaceToolbar"))
+                ImGui::ActivateItemByID(tools->GetID("Create"));
         } else {
             io.AddKeyEvent(ImGuiMod_Ctrl, true);
             io.AddKeyEvent(ImGuiMod_Shift, true);

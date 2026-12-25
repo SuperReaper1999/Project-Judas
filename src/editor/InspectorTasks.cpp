@@ -141,16 +141,21 @@ void DrawInspectorTasks(const SceneObject &o, EditorPanelState &state, EditorReq
     if ((road || o.landscape || water) &&
         (task.empty() || task == "Render" || task == "Landscape" || task == "Basic water" || task == "Fluid volume")) {
         ImGui::BeginDisabled(!state.project);
-        if ((road || o.landscape) && ImGui::Button("Open Road spline"))
-            RequestEditorCreation(state, requests, "open.road");
-        if ((water || o.landscape) && ImGui::Button("Open Water Brush"))
-            RequestEditorCreation(state, requests, "open.water");
+        const float width = o.landscape ? (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * .5f : -1;
+        if (road || o.landscape) {
+            if (ImGui::Button(road ? "Edit road" : "Road", {width, 0}))
+                RequestEditorCreation(state, requests, "open.road");
+            ImGui::SetItemTooltip("Draw or edit a road. Grading the landscape is optional.");
+        }
+        if (o.landscape) ImGui::SameLine();
+        if (water || o.landscape) {
+            if (ImGui::Button(water ? "Edit water" : "Water", {width, 0}))
+                RequestEditorCreation(state, requests, "open.water");
+            ImGui::SetItemTooltip("Draw a pond, river or coast. Applying updates the bed and water together.");
+        }
         ImGui::EndDisabled();
-        if (road)
-            ImGui::TextWrapped("Roads follow the landscape. Grading changes terrain only on explicit request.");
-        if (water)
-            ImGui::TextWrapped("Apply updates the water and bed together. Save the scene to keep both.");
     }
+    if (o.landscape && task.empty()) return;
     if ((o.gravity || o.gravitySelection || o.celestial || o.characterMotor || o.body) &&
         (task.empty() || task == "Character motor" || task == "Body" || task.find("Gravity") == 0 || task == "Celestial")) {
         if (ImGui::CollapsingHeader("How gravity works")) {

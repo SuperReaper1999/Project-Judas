@@ -7,17 +7,17 @@ struct EditorPanelState;
 
 struct EditorAppearance {
     bool light = false;
-    std::array<float, 3> accent{.04f, .81f, .82f};
-    std::array<float, 3> secondaryAccent{.86f, .29f, .68f};
-    std::array<float, 3> background{.075f, .069f, .105f};
-    std::array<float, 3> text{.91f, .90f, .95f};
+    std::array<float, 3> accent{.52f, .89f, .76f};
+    std::array<float, 3> secondaryAccent{.47f, .72f, .94f};
+    std::array<float, 3> background{.054f, .080f, .105f};
+    std::array<float, 3> text{.90f, .93f, .96f};
     float scale = 1;
 };
 
 struct EditorLayoutPreset {
     std::string name, windows;
     std::string workspace = "Scene";
-    unsigned dockVersion = 1;
+    unsigned dockVersion = 2;
     // Stable preference names, independent of scene/component serialization.
     std::vector<std::string> panels;
 };

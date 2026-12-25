@@ -136,6 +136,20 @@ bool ActionButton(const char *label, Tone tone, ImVec2 size, float leadingIconSp
     return pressed;
 }
 
+bool HighlightButton(const char *label, ImVec2 size) {
+    const auto color = Accent(Tone::Primary);
+    const auto ink = color.x * .21f + color.y * .72f + color.z * .07f > .54f
+                         ? ImVec4{.04f, .10f, .12f, 1} : ImVec4{1, 1, 1, 1};
+    const auto contrast = ink.x < .5f ? ImVec4{1, 1, 1, 1} : ImVec4{0, 0, 0, 1};
+    ImGui::PushStyleColor(ImGuiCol_Button, color);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Blend(color, contrast, .15f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, Blend(color, contrast, .27f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ink);
+    const bool pressed = ImGui::Button(label, size);
+    ImGui::PopStyleColor(4);
+    return pressed;
+}
+
 bool Toggle(const char *label, bool *value) {
     if (ImGui::GetCurrentWindow()->SkipItems)
         return false;
@@ -196,7 +210,11 @@ bool Row(const char *label, bool selected, ImVec2 size, bool allowDoubleClick, f
             draw->AddRectFilled({lo.x, lo.y + 4}, {lo.x + 3, hi.y - 4}, accent, 2);
         }
     }
-    Label(draw, label, lo, {std::min(hi.x, columns.captionRight), hi.y}, leadingIconSpace);
+    const float padding = ImGui::GetStyle().FramePadding.x;
+    const float end = std::min(hi.x, columns.captionRight) - padding;
+    const ImVec2 textAt{lo.x + padding + leadingIconSpace, lo.y + (size.y - ImGui::GetFontSize()) * .5f};
+    if (textAt.x < end)
+        ImGui::RenderTextEllipsis(draw, textAt, {end, hi.y}, end, end, label, ImGui::FindRenderedTextEnd(label), nullptr);
     FocusRing(draw, lo, hi, rounding);
     return pressed;
 }

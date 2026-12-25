@@ -377,6 +377,13 @@ void EditorSceneViewport::DrawWorldControls(EditorContext &context, TerrainV2Edi
     auto &ui = context.panels;
     auto &session = ui.session;
     const bool route = ui.showRoadSpline;
+    const char *title = route ? "Road" : lake.shape == LakeBrush::Draft::River ? "River" :
+                        lake.shape == LakeBrush::Draft::Coastline ? "Coast" : "Pond";
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(title);
+    const auto space = ImGui::CalcTextSize("Back to selection").x + 2 * ImGui::GetStyle().FramePadding.x;
+    if (ImGui::GetContentRegionAvail().x > space + ImGui::CalcTextSize(title).x + ImGui::GetStyle().ItemSpacing.x)
+        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - space);
     if (ImGui::Button("Back to selection")) {
         ui.showRoadSpline = ui.showLakeBrush = false;
         session.active = EditorToolSession::Select;
@@ -404,7 +411,7 @@ void EditorSceneViewport::DrawWorldControls(EditorContext &context, TerrainV2Edi
             context.requests.play = true;
         }
     }
-    ImGui::SeparatorText(route ? "Road spline" : "Water Brush");
+    ImGui::Separator();
     if (ImGui::BeginChild(route ? "Road draft" : "Water draft")) {
         ImGui::PushItemWidth(-1);
         if (route) {

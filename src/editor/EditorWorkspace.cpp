@@ -36,7 +36,7 @@ void EditorWorkspace::BeginFrame(EditorPanelState &state, EditorPreferences &pre
     }
     const auto *viewport = ImGui::GetMainViewport();
     const float scale = std::max(.85f, ImGui::GetIO().FontGlobalScale);
-    const float toolbarHeight = std::min(100.f * scale, viewport->WorkSize.y);
+    const float toolbarHeight = std::min(46.f * scale, viewport->WorkSize.y);
     const float statusHeight = std::min(25.f * scale, std::max(0.f, viewport->WorkSize.y - toolbarHeight));
     const ImVec2 position{viewport->WorkPos.x, viewport->WorkPos.y + toolbarHeight};
     const ImVec2 size{viewport->WorkSize.x,
@@ -118,8 +118,8 @@ void EditorWorkspace::BuildDefault(const std::string &workspace, ImVec2 size) {
     // Fresh layouts must grow their property rails with readable UI text.
     // Loaded/user dock trees are retained verbatim and never resized here.
     const float scale = ImGui::GetIO().FontGlobalScale;
-    const float leftWidth = std::min(size.x * .27f, 250.f * scale);
-    const float rightWidth = std::min(size.x * .38f, 340.f * scale);
+    const float leftWidth = std::min(size.x * .205f, std::clamp(size.x * .155f, 198.f, 250.f) * scale);
+    const float rightWidth = std::min(size.x * .35f, std::clamp(size.x * .235f, 300.f, 365.f) * scale);
     ImGuiID center = dockspace;
     if (workspace == "UI") {
         // The UI document owns its hierarchy and properties. Give its canvas
@@ -226,7 +226,7 @@ void DrawEditorWorkspaceSelector(EditorPreferences &preferences, EditorPanelStat
     }
     const auto label = preferences.WorkspaceName() + "###workspacePreset";
     ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, {.12f, .5f});
-    if (ImGui::Button(label.c_str(), {170 * ctx->IO.FontGlobalScale, 0}))
+    if (ImGui::Button(label.c_str(), {154 * ctx->IO.FontGlobalScale, 0}))
         ImGui::OpenPopup("Workspace layouts");
     ImGui::PopStyleVar();
     const float arrow = ImGui::GetFontSize();

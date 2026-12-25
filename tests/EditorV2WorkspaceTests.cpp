@@ -211,12 +211,16 @@ int main() {
         if (BeginEditorPanel("Game###Judas.Game", &state.showGameView, state))
             ImGui::TextUnformatted("Play preview");
         ImGui::End();
-        if (BeginEditorPanel("Asset Browser", &state.showAssetBrowser, state))
-            ImGui::TextUnformatted("Project content");
-        ImGui::End();
-        if (BeginEditorPanel("Console", &state.showConsole, state))
-            ImGui::TextUnformatted("Script output");
-        ImGui::End();
+        if (state.showAssetBrowser) {
+            if (BeginEditorPanel("Asset Browser", &state.showAssetBrowser, state))
+                ImGui::TextUnformatted("Project content");
+            ImGui::End();
+        }
+        if (state.showConsole) {
+            if (BeginEditorPanel("Console", &state.showConsole, state))
+                ImGui::TextUnformatted("Script output");
+            ImGui::End();
+        }
         if (showWorld) {
             if (placeWorld) {
                 ImGui::SetNextWindowPos({420, 220});
@@ -242,15 +246,25 @@ int main() {
     const auto *game = ImGui::FindWindowByName("Game###Judas.Game");
     Check(game && scene && game->DockId == scene->DockId && scene->DockTabIsVisible,
           "Scene and Game share the central tabs with Scene visible initially");
-    const auto *assets = ImGui::FindWindowByName("Asset Browser");
+    Check(!state.showAssetBrowser && !state.showConsole && scene &&
+              scene->Size.y > ImGui::GetIO().DisplaySize.y * .72f, "Scene uses the central height by default");
+    // A named workspace can still keep a full bottom dock. Exercise maximizing
+    // with both axes constrained, then require the exact splits back.
+    const float fullHeight = scene->Size.y;
+    state.showAssetBrowser = state.showConsole = true;
+    frame();
+    frame();
+    frame();
+    const auto *browser = ImGui::FindWindowByName("Asset Browser");
     const auto *console = ImGui::FindWindowByName("Console");
-    Check(assets && console && assets->DockId == console->DockId && assets->DockTabIsVisible,
-          "fresh Scene workspace opens content instead of the last-created Console tab");
+    Check(browser && console && browser->DockId && browser->DockId == console->DockId &&
+              browser->DockId != scene->DockId && scene->Size.y < fullHeight,
+          "requested panels share a lower dock and give Scene a real vertical split");
     Check(preferences.SaveLayout("Docked scene", state, false, error),
           "named layout captures actual dock tree");
     const auto serialized = preferences.Serialize(state);
     const auto data = nlohmann::json::parse(serialized);
-    Check(data.at("version") == 3 && data.at("current").at("dockVersion") == 1 &&
+    Check(data.at("version") == 3 && data.at("current").at("dockVersion") == 2 &&
               data.at("current").at("windows").get<std::string>().find("[Docking][Data]") !=
                   std::string::npos,
           "versioned workspace contains real ImGui docking state");
@@ -306,7 +320,8 @@ int main() {
     frame();
     frame();
     frame();
-    Check(state.showAssetBrowser && state.selectModelImportTools && assets->DockTabIsVisible &&
+    const auto *assets = ImGui::FindWindowByName("Asset Browser");
+    Check(state.showAssetBrowser && state.selectModelImportTools && assets && assets->DockTabIsVisible &&
               assets->DockId == scene->DockId, "materials puts the existing browser in the center");
     state.mode = EditorMode::Play;
     Check(!EditorPreferences::CanUseWorkspace("Materials", state) &&
