@@ -142,8 +142,8 @@ Source examples and test fixtures may require a checkout.
 - **Included:** CPU/GPU particle paths, CPU fallback and budgeted collision or
   impact delivery. Graffiti Workshop paints on actual droplet contacts and
   uses project code for persistence; this is not a built-in decal painter.
-  Hair/fur patches and bounded guide contacts are implemented; visual human
-  acceptance remains open.
+  Hair and fur supports fitted patches and bounded guide contacts. Human visual
+  review was completed during 2.5 testing. See the [performance limits](ALPHA_SUPPORT_MATRIX.md).
   [Particles](PARTICLES_V2.md) · [Graffiti](../projects/graffiti_workshop/README.md) · [Hair and fur](HAIR_AND_FUR.md)
 - **Included:** runtime UI with player focus, input, virtual lists, drag/drop,
   item transfers and live model previews; Unicode localisation and RTL.
