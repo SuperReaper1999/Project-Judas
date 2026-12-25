@@ -13,7 +13,7 @@ cooldowns and inspection; the smaller project need not adopt the larger policy.
 
 See also the optional [Community Workshop](../tests/living_world/README.md) for project-owned memories and relationships. Its Experimental examples cover
 firsthand witnessing, addressed reports, competing accounts, trust after
-verification, personal commitments, [daily routines](../tests/living_world/README.md#village-shifts-p6), [paired work](../tests/living_world/README.md#garden-partners-p7), [community decisions](../tests/living_world/README.md#village-store-p8), [resource shortages](../tests/living_world/README.md#village-harvest-p9) and [barter](../tests/living_world/README.md#market-day-p10).
+verification, personal commitments, [daily routines](../tests/living_world/README.md#village-shifts-p6), [paired work](../tests/living_world/README.md#garden-partners-p7), [community decisions](../tests/living_world/README.md#village-store-p8), [resource shortages](../tests/living_world/README.md#village-harvest-p9), [barter](../tests/living_world/README.md#market-day-p10) and [Harvest Pact](../tests/living_world/README.md#harvest-pact-p11).
 They are source fixtures. Games choose what to observe, save and reward.
 
 Start with the editable [Little Haven project](../projects/ai_workshop/README.md)

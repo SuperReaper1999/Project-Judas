@@ -397,3 +397,29 @@ negotiate prices or implement multiplayer.
 
 Run `node tests/living_world/barter/check.mjs` and use `--barter` with the
 workshop qualification command for real movement, interruption and cold loads.
+
+## Harvest Pact (P11)
+
+Run `python3 -B tests/living_world/settlement/prepare.py build/my-pact` with a fresh
+destination and open Community.judasproj. Watch Vale eat its only ration and
+grow food on the southern plot. Only a surplus can fund the promise to Ridge.
+When both traders reach the market the same pantry loses one grain. Ridge
+takes that grain home to eat. A kept promise raises trust and enables repeat
+business when Ridge is hungry again. Vale also needs to feed itself.
+
+**D** toggles the route. Close it until the promise expires, then reopen.
+Watch Ridge refuse even with grain available. **T** freezes or releases the
+field without losing progress. **H** makes Vale hungry. **K** saves, **L**
+loads and **R** restarts.
+
+One host owns the pantry, market receipts, meals, promise and Ridge's memory.
+Vale starts with one grain, Ridge with three timber. Each exchange transfers
+one of each and protects one reserve. Use the settlement ledger for stock,
+not the standalone P10 fixture's initial balances. Each step settles local
+needs before trade. The first deadline is tick 450, the second 1500. The
+second demand opens 400 ticks after Ridge eats. Production continues after
+the two market windows. The sample has two agents, fixed terms and stations,
+no offline progression, shared multiplayer state or migration of old demos.
+
+Run `node tests/living_world/settlement/check.mjs` and the workshop qualification
+command with `--settlement` for continuous and interrupted runs.
