@@ -73,13 +73,16 @@ int main() {
     // HairGroomTests exercises the shared tangent lobe through real colour and shadow passes.
     // Mesh fragment advances from d60ef46da6ecd88b for desktop depth gathers.
     // ShadowSamplingRenderTests exercises both paths against the same analytic controls.
+    // Only mesh.frag advances from 5d556fdc6269586f for box-projected room
+    // reflections (2cab4008). desktop_room_probe.py compares inside, doorway
+    // and exterior pixels with the probe disabled and checks the relocated player.
     const std::array<Builtin, 8> builtins = {
         Builtin::MeshVertex, Builtin::MeshFragment, Builtin::ShadowVertex, Builtin::ShadowFragment,
         Builtin::UIVertex,   Builtin::UIFragment,   Builtin::DebugVertex,  Builtin::DebugFragment};
     const std::array<std::uint64_t, 8> approved = {
         // Mesh stages include height relief and per-instance PBR factors.
         // Keep the independently reviewed shadow, UI and debug hashes unchanged.
-        0x7733ce09f7a2c86aull, 0x5d556fdc6269586full, 0x35ac22cb93f43d64ull, 0x9bf89d21ce59df9eull,
+        0x7733ce09f7a2c86aull, 0xd34bc771e13098afull, 0x35ac22cb93f43d64ull, 0x9bf89d21ce59df9eull,
         0xee3dfe2e18412c0dull, 0x6f641e8eaa5da171ull, 0x0183210d9e1a752cull, 0xcabdf66de2492589ull};
     for (std::size_t i = 0; i < builtins.size(); ++i) {
         const auto *source = Source(builtins[i]);

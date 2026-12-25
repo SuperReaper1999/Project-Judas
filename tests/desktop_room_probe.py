@@ -54,6 +54,21 @@ def fixture(build, out):
     return project, scene
 
 
+def game_rect(image):
+    # The fixture's HUD marks the rendered game, including letterboxing. Locate
+    # it independently of the effect under test or the size of any editor dock.
+    corners = []
+    for colour in ('red', 'lime', 'blue', 'yellow'):
+        distance = ImageChops.difference(image, Image.new('RGB', image.size, colour))
+        box = distance.convert('L').point(lambda d: 255 if d < 3 else 0).getbbox()
+        assert box and 5 <= box[2] - box[0] <= 50 and 5 <= box[3] - box[1] <= 50, (colour, box)
+        corners.append(box)
+    tl, tr, bl, br = corners
+    assert tl[0] == bl[0] and tr[2] == br[2] and tl[1] == tr[1] and bl[3] == br[3], corners
+    assert abs((br[2] - tl[0]) / (br[3] - tl[1]) - 16/9) < .01, corners
+    return tl[0], tl[1], br[2], br[3]
+
+
 def verify(out, api, h):
     def sample(image, x, y):
         cx,cy = round(image.width*x),round(image.height*y)
@@ -64,12 +79,15 @@ def verify(out, api, h):
         return image
 
     tag = f'{api}-{h}'
-    diff = ImageChops.difference(read(f'room-{tag}.0'),read(f'off-{tag}.0'))
-    # The viewport is docked at different offsets in the two editor layouts.
-    y,mid = (.65,.45) if h==720 else (.63,.46)
-    editor = [sample(diff,x,y) for x in (.36,mid,.57)]
+    room, off = read(f'room-{tag}.0'), read(f'off-{tag}.0')
+    area = game_rect(room)
+    assert game_rect(off) == area
+    diff = ImageChops.difference(room, off).crop(area)
+    # Identical points on the counter in both the editor and the relocated player.
+    samples = (.36, .48, .57)
+    editor = [sample(diff, x, .59) for x in samples]
     game = read(f'game-{tag}')
-    player = [sample(game,x,.59) for x in (.36,.48,.57)]
+    player = [sample(game, x, .59) for x in samples]
     print(tag, 'editor difference',editor,'player red',player,flush=True)
     assert editor[0]>70 and 15<editor[1]<editor[0]-15 and editor[2]<=1
     assert player[0]>90 and player[2]+15<player[1]<player[0]-15 and player[2]<35
