@@ -53,6 +53,25 @@ if (landscape.terrain.state?.ready && !landscape.terrain.state.busy) {
 }
 ```
 
+For a stroke crossing a shared edge, pass the second live entity's stable ID explicitly.
+
+```js
+landscape.terrain.surfaceBrush(hit.point, {
+  kind: 'smooth', radius: 4, strength: 0.6, neighbour: adjacent.id
+});
+```
+
+Both landscapes must be axis-aligned, unit-scale planar grids at the same elevation,
+sharing a complete X or Z edge. Match dimensions (up to 513 × 513), spacing,
+layers, shared heights and paint weights. Excavated surfaces and planet charts
+are excluded. The dab must change both owners and at most 65,536 samples total
+(counting both copies of the seam). Each owner's persistent limit still applies.
+Smoothing reads across the edge. Both owners stay busy until their replacements
+are ready together. Check both states for errors before saving. Existing live
+navigation surfaces refresh independently in the same publication step. This
+does not create navigation links. Omitting `neighbour` retains single-owner
+editing, which can leave an unmatched edge if you brush across a boundary.
+
 Points use the current simulation frame. Source rotation/translation is applied
 by the engine. One busy owner returns false; invalid/no-effect/out-of-bounds dabs
 throw. Painting queues no collision extraction and preserves collider identities.

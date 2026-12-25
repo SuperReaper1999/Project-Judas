@@ -130,6 +130,22 @@ JSValue HandleTerrain(BindingContext &context, const std::string &op, int argc,
             const auto *state = world.LiveTerrain().Status(owner);
             if (state && state->busy)
                 return JS_FALSE;
+            auto neighbour = JS_GetPropertyStr(c, options, "neighbour");
+            if (!JS_IsUndefined(neighbour)) {
+                const auto id = String(c, neighbour);
+                JS_FreeValue(c, neighbour);
+                try {
+                    if (id.empty() || id.find_first_not_of("0123456789") != std::string::npos)
+                        throw std::invalid_argument("identity");
+                    brush.neighbour = std::stoull(id);
+                } catch (...) {
+                    return JS_ThrowTypeError(c,"neighbour must be a landscape entity ID");
+                }
+                if (!brush.neighbour || brush.neighbour==owner || !world.RuntimeDefinition(brush.neighbour))
+                    return JS_ThrowReferenceError(c,"choose a different live terrain neighbour");
+                const auto* peer=world.LiveTerrain().Status(brush.neighbour);
+                if (peer && peer->busy)return JS_FALSE;
+            } else JS_FreeValue(c, neighbour);
             if (!world.LiveTerrain().Surface(owner, point, brush, error))
                 return JS_ThrowTypeError(c, "%s", error.c_str());
             return JS_TRUE;

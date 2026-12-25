@@ -213,6 +213,76 @@ export default class {
             auto actual = live.Physics().Raycast({0, 8, 0}, {0, -1, 0}, 16);
             Check(actual.hit && std::abs(actual.point.y - 4) < .001f,
                   "script changed actual support");
+            for(bool alongX:{true,false}){
+                Scene pair;
+                for(int side:{-1,1}){
+                    auto& tile=pair.CreateObject("Surface tile");
+                    tile.transform.position=alongX?glm::vec3(8*side,0,0):glm::vec3(0,0,8*side);
+                    tile.body=SceneBodyComponent{};
+                    tile.landscape=SceneLandscapeSettings{asset.id};
+                    tile.navigationSurface=NavigationSurfaceSettings{};
+                    tile.navigationSurface->halfExtents={9,8,9};
+                    tile.navigationSurface->minRegion=0;
+                    tile.navigationSurface->tileSize=16;tile.navigationSurface->cellSize=.1f;
+                }
+                RuntimeWorld joined;
+                Check(joined.Build(pair,&resources,error),"paired terrain initializes");
+                auto& liveTiles=joined.LiveTerrain();
+                auto ray=[&](float x){
+                    auto hit=joined.Physics().Raycast(alongX?glm::vec3(x,9,0):glm::vec3(0,9,x),{0,-1,0},20);
+                    Check(hit.hit,"terrain support never disappears");
+                    return hit.point.y;
+                };
+                auto snapshot=[&](unsigned id){
+                    std::string bytes;
+                    Check(joined.CaptureRuntimeTerrain(id,bytes,error),"paired snapshot");
+                    return Snapshot(bytes);
+                };
+                TerrainV2::SurfaceBrush dab;
+                using Kind=TerrainV2::SurfaceBrush::Kind;
+                dab.neighbour=2;dab.radius=5;dab.strength=1;
+                const auto revision=joined.Navigation().Revision();
+                Check(liveTiles.Surface(1,{0,3,0},dab,error),"paired raise: "+error);
+                Check(!liveTiles.ReadyToSave() && liveTiles.Status(1)->busy && liveTiles.Status(2)->busy &&
+                      !liveTiles.Surface(1,{0,3,0},dab,error) && std::abs(ray(0)-3)<.001 &&
+                      joined.Navigation().Revision()==revision,"old support and navigation while both jobs pending");
+                Check(liveTiles.Wait(2,error) && liveTiles.ReadyToSave() && std::abs(ray(0)-4)<.001 &&
+                      std::abs(ray(-.5f)-ray(.5f))<.001,"waiting on second publishes both");
+                Check(joined.Navigation().Revision()==revision+2 && joined.Navigation().Statistics().surfaces==2,
+                      "two live navigation surfaces republished together");
+                for(float dist:{-2.5f,2.5f}){
+                    auto p=alongX?glm::vec3(dist,ray(dist),0):glm::vec3(0,ray(dist),dist);
+                    const auto loc=joined.Navigation().Sample(p,.45f);
+                    Check(loc && loc->surface==(dist<0?1:2) && std::abs(loc->position.y-p.y)<.1f,"navigation follows changed support on each side");
+                }
+                const auto seamA=alongX?16*33+32:32*33+16,seamB=alongX?16*33:16;
+                for(Kind kind:{Kind::Lower,Kind::Flatten,Kind::Smooth,Kind::Paint}){
+                    dab.neighbour=1;dab.kind=kind;dab.strength=kind==Kind::Lower?.25f:1;
+                    dab.height=3.25f;dab.layer=2;
+                    const auto old=ray(0);
+                    const auto rev=joined.Navigation().Revision();
+                    Check(liveTiles.Surface(2,{0,3,0},dab,error),"reverse pair order accepted");
+                    Check(liveTiles.Wait(1,error) && liveTiles.ReadyToSave(),"paired job complete: "+error);
+                    const auto a=snapshot(1),b=snapshot(2);
+                    const auto &sa=a.raster.at(seamA),&sb=b.raster.at(seamB);
+                    Check(sa.height==sb.height && sa.weights==sb.weights &&
+                          std::abs(ray(0)-sa.height)<.001,"identical seam height and weights");
+                    if(kind==Kind::Paint)
+                        Check(sa.weights==glm::vec4(0,0,1,0) && old==ray(0) &&
+                              rev==joined.Navigation().Revision(),"paint leaves support and navigation untouched");
+                    else Check(old!=ray(0),"shape changes seam collision");
+                }
+                dab.neighbour=2;
+                Check(!liveTiles.Surface(1,pair.Objects()[0].transform.position,dab,error) &&
+                      liveTiles.ReadyToSave(),"one-sided dab rejected without mutation");
+                dab.neighbour=0;dab.kind=Kind::Raise;
+                Check(liveTiles.Surface(2,{0,3,0},dab,error),"ordinary single owner remains independent");
+                dab.neighbour=2;
+                Check(!liveTiles.Surface(1,{0,3,0},dab,error) && !liveTiles.Status(1)->busy &&
+                      liveTiles.Wait(2,error),"busy second cannot queue first");
+                Check(!liveTiles.Surface(1,{0,3,0},dab,error) && liveTiles.ReadyToSave(),
+                      "mismatched seam rejected");
+            }
             auto large = TerrainV2::Create(257, 257, .5f);
             std::vector<uint8_t> encoded;
             Check(TerrainV2::EncodeAsset(large, encoded, error), "encode save-budget fixture");
@@ -224,6 +294,20 @@ export default class {
             auto &limitedOwner = limited.CreateObject("Persistent edit budget");
             limitedOwner.body = SceneBodyComponent{};
             limitedOwner.landscape = SceneLandscapeSettings{largeAsset.id};
+            {
+                Scene pair=limited;
+                auto& neighbour=pair.CreateObject("Second persistent edit budget");
+                neighbour.transform.position.x=128;
+                neighbour.body=SceneBodyComponent{};
+                neighbour.landscape=SceneLandscapeSettings{largeAsset.id};
+                RuntimeWorld combined;
+                Check(combined.Build(pair,&resources,error),"two budget tiles build");
+                TerrainV2::SurfaceBrush broad;
+                broad.radius=128;broad.neighbour=2;
+                Check(!combined.LiveTerrain().Surface(1,{64,0,0},broad,error) &&
+                      error.find("65536")!=std::string::npos && combined.LiveTerrain().ReadyToSave(),
+                      "combined edit budget rejects both tiles");
+            }
             RuntimeWorld budgetWorld;
 
             Check(budgetWorld.Build(limited, &resources, error), "build actual large source");

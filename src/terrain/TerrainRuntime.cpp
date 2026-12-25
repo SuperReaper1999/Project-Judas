@@ -50,6 +50,10 @@ const RuntimeTerrainStatus &Runtime::State() const {
 }
 Runtime::Runtime(RuntimeWorld &w, uint64_t id) : world(w), owner(id) {}
 Runtime::~Runtime() {
+    if(partner){
+        partner->FinishEdit("Paired landscape removed before publication");
+        FinishEdit("Paired landscape removed before publication");
+    }
     if (auto *resources = world.Resources())
         for (const auto &id : materialDemand)
             resources->ReleaseRef(id);
@@ -403,6 +407,17 @@ bool Runtime::Brush(glm::vec3 point, const Edit &brush, std::string &error) {
     return Submit(std::move(next), std::move(affected), error);
 }
 bool Runtime::Publish(std::string &error) {
+    std::vector<BodyHandle> staged;
+    if(!Stage(staged,error))return false;
+    Commit(staged);
+    return true;
+}
+void Runtime::Rollback(const std::vector<BodyHandle>& staged){
+    if(pending->navigation!=navigation && pending->navigation)
+        world.Navigation().DiscardStagedSurface(owner);
+    for(auto body:staged)if(body.IsValid())world.Physics().DestroyBody(body);
+}
+bool Runtime::Stage(std::vector<BodyHandle>& staged,std::string& error){
     JUDAS_PROFILE_SCOPE("Terrain V2 publish");
     const auto start = Clock::now();
     const auto *d = Definition();
@@ -428,8 +443,8 @@ bool Runtime::Publish(std::string &error) {
                                             pending->navigationCache.get()))
             return false;
     }
-    std::vector<BodyHandle> staged;
     try {
+        staged.reserve(pending->chunks.size());
         // Allocate every replacement before retiring any old support. No step
         // can observe a half-excavated boundary or an absent collision patch.
         for (const auto &p : pending->chunks) {
@@ -457,14 +472,20 @@ bool Runtime::Publish(std::string &error) {
             bindingPublished = world.IsPublished(owner);
         }
     } catch (const std::exception &e) {
-        if (navigationChanged)
-            world.Navigation().DiscardStagedSurface(owner);
-        for (auto h : staged)
-            if (h.IsValid())
-                physics.DestroyBody(h);
+        Rollback(staged);
         error = e.what();
         return false;
     }
+    status.publishMs=Milliseconds(start);
+    return true;
+}
+// No worker, script, physics step or navigation query runs between the
+// two commits. Both collision sets and navigation caches already exist.
+void Runtime::Commit(const std::vector<BodyHandle>& staged){
+    const auto start=Clock::now();
+    auto& physics=world.Physics();
+    const auto seed=Seed();
+    const bool navigationChanged=pending->navigation!=navigation;
     for (size_t i = 0; i < pending->chunks.size(); ++i) {
         auto &p = pending->chunks[i];
         auto &r = chunks[p.chunk.key];
@@ -543,30 +564,59 @@ bool Runtime::Publish(std::string &error) {
         residentPayloadBytes += r.geometry.PayloadBytes();
     }
     Synchronize();
-    status.publishMs = Milliseconds(start);
-    return true;
+    status.publishMs += Milliseconds(start);
+}
+void Runtime::FinishEdit(std::string error) {
+    auto* jobs=world.Resources()->Jobs();
+    if(!jobs->IsFinished(job)){
+        jobs->Cancel(job);
+        jobs->Wait(job);
+    }
+    jobs->Forget(job);
+    job = {};
+    pending.reset();
+    partner = nullptr;
+    status.busy = false;
+    status.pendingChunks = 0;
+    status.error = std::move(error);
 }
 void Runtime::Advance() {
     if (!pending)
         return;
     auto *jobs = world.Resources()->Jobs();
-    if (!jobs->IsFinished(job))
+    if (!jobs->IsFinished(job) || (partner && !jobs->IsFinished(partner->job)))
         return;
     std::string error;
-    if (jobs->StateOf(job) == JobState::Completed)
-        Publish(error);
-    else
-        error = jobs->ErrorOf(job);
-    jobs->Forget(job);
-    job = {};
-    pending.reset();
-    status.busy = false;
-    status.pendingChunks = 0;
-    status.error = std::move(error);
+    auto prepared=[&](JobHandle handle){
+        if(jobs->StateOf(handle)==JobState::Completed)return true;
+        error=jobs->ErrorOf(handle);
+        if(error.empty())error="Terrain preparation cancelled";
+        return false;
+    };
+    if(!partner){
+        if(prepared(job))Publish(error);
+    } else {
+        auto* other=partner;
+        if(prepared(job) && prepared(other->job)){
+            std::vector<BodyHandle> first,second;
+            if(!world.IsPublished(owner) || !world.IsPublished(other->owner))
+                error="Both terrain owners must remain active until publication";
+            else if(Stage(first,error)){
+                if(other->Stage(second,error)){
+                    Commit(first);
+                    other->Commit(second);
+                } else Rollback(first);
+            }
+        }
+        other->FinishEdit(error);
+    }
+    FinishEdit(std::move(error));
 }
 void Runtime::Wait() {
     if (pending) {
-        world.Resources()->Jobs()->Wait(job);
+        auto* jobs=world.Resources()->Jobs();
+        jobs->Wait(job);
+        if(partner)jobs->Wait(partner->job);
         Advance();
     }
 }

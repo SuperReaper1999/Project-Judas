@@ -33,7 +33,7 @@ class Runtime {
     bool Create(Source, std::string &);
     bool Install(PreparedAsset &, std::string &);
     bool Brush(glm::vec3 worldPoint, const Edit &, std::string &);
-    bool Surface(glm::vec3 worldPoint, const SurfaceBrush &, std::string &);
+    bool Surface(glm::vec3 worldPoint, const SurfaceBrush &, std::string &, Runtime *other=nullptr);
     void Advance();
     void Wait();
     void Draw(Renderer &) const;
@@ -107,7 +107,13 @@ class Runtime {
     bool Submit(std::shared_ptr<const Source>, std::vector<ChunkKey>, std::string &,
                 bool replaceAll = false);
     bool ValidateSubmission(const Source &, std::string &) const;
+    Runtime* partner = nullptr; // non-owning, detached on completion or either destructor
+    void FinishEdit(std::string error);
+    bool Stage(std::vector<BodyHandle>&,std::string&);
+    void Rollback(const std::vector<BodyHandle>&);
+    void Commit(const std::vector<BodyHandle>&);
     bool Publish(std::string &);
+    bool SubmitSurface(std::shared_ptr<Source>,std::vector<ChunkKey>,std::string&);
     void CommitPresentation();
     void SyncMaterialDemand(bool sourceChanged = false);
 };

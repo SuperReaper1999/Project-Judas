@@ -81,7 +81,13 @@ bool RuntimeTerrain::Brush(uint64_t id,glm::vec3 point,const TerrainV2::Edit& br
 bool RuntimeTerrain::Surface(uint64_t id,glm::vec3 point,const TerrainV2::SurfaceBrush& brush,std::string& error){
  const auto i=records.find(id);
  if(i==records.end()||!i->second.landscape){error="surface brushes require an initialized V2 landscape";return false;}
- return i->second.landscape->Surface(point,brush,error);
+ TerrainV2::Runtime* other=nullptr;
+ if(brush.neighbour){
+  const auto j=records.find(brush.neighbour);
+  if(j==records.end() || !j->second.landscape || i==j){error="choose a different initialized landscape neighbour";return false;}
+  other=j->second.landscape.get();
+ }
+ return i->second.landscape->Surface(point,brush,error,other);
 }
 void RuntimeTerrain::Advance(){for(auto& [_,r]:records)r.landscape->Advance();}
 void RuntimeTerrain::Remove(uint64_t id){records.erase(id);}

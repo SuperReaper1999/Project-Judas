@@ -795,6 +795,7 @@ declare module "judas" {
   }
   export interface TerrainBrushOptions {kind:"remove"|"add";radius:number;}
   export interface TerrainSurfaceBrushOptions {
+    neighbour?:string;
     kind:"raise"|"lower"|"flatten"|"smooth"|"paint";
     radius:number; strength?:number; height?:number; layer?:0|1|2|3;
   }
