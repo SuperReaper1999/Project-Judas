@@ -541,11 +541,32 @@ void SelectionTasks() {
     ui.Frame();
     if (popup()) ui.Activate(popup()->GetID("Cancel"), false);
     Check(ui.Bytes() == after && !popup(), "cancel leaves selection untouched");
+    // A blank entry must not silently flatten the whole selection to zero.
+    ui.Activate(axis, false);
+    ui.Frame();
+    ui.ReplaceText(" ");
+    ui.Confirm();
+    Check(popup() && !ui.state.axisDraft.error.empty() && ui.Bytes()==after,
+          "blank axis is rejected and the editor stays open");
+    if (popup()) ui.Activate(popup()->GetID("Cancel"), false);
+    const auto scaleX = ui.Window()->GetID("###axis20");
+    ui.Activate(scaleX, false);
+    ui.Frame();
+    ui.ReplaceText("-1");
+    ui.Confirm();
+    Check(popup() && ui.state.axisDraft.error.find("positive") != std::string::npos && ui.Bytes()==after,
+          "invalid group scale shows the reason and changes nothing");
+    if (popup()) ui.Activate(popup()->GetID("Cancel"), false);
+    ui.state.selectionEdit.property = "position";
+    ui.state.selectionEdit.translation.y = 50;
     ui.Activate(axis, false);
     doc.Select(root, true);
     ui.Frame();
     ui.Frame();
     Check(!popup() && ui.Bytes() == after, "selection changes invalidate an open draft");
+    Check(ui.state.selectionEdit.property.empty() && ui.state.selectionEdit.translation.y == 0 &&
+              ui.state.selectionEdit.targets == doc.Selection(),
+          "selection change clears staged hierarchy deltas and raw batch inputs");
     std::string error;
     using Field = EditorDocument::LocalField;
     Check(!doc.SetSelectionAxis(Field::Scale, 0, -2, true, error) &&

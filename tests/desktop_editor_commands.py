@@ -63,6 +63,17 @@ def check(build, out, api, size, route):
         assert b'7.5' in scene.read_bytes() and scene.read_bytes() != before[1], log
         print(directory.name, 'PASS', flush=True)
         return
+    if route == 'selection':
+        for check in ('picked first step', 'three steps selected without edits', 'cancel offset without mutation',
+                      'offset retained step spacing', 'single undo for selection', 'save offset selection'):
+            assert check + ': PASS' in text and 'FAIL' not in text, log
+        content = scene.read_text()
+        for i, y in enumerate((.36, .58, .80)):
+            block = content.split(f'object {5+i} "Jump steps"', 1)[1].split('\nend', 1)[0]
+            x, height, z = map(float, block.split('  position ', 1)[1].splitlines()[0].split())
+            assert (x, z) == (3 + i, -3) and abs(height-y) < 1e-5, (x, height, z)
+        print(directory.name, 'PASS', flush=True)
+        return
     if route == 'properties':
         for field in ('Enabled##light', 'Enabled', 'Loop', 'Render component visible'):
             assert field + ': PASS' in text, log
@@ -138,5 +149,5 @@ if __name__ == '__main__':
     out.mkdir()
     for api in ('opengl', 'vulkan'):
         for size in ('1280x720', '1920x1080'):
-            for route in ('menu', 'palette', 'gravity', 'properties', 'player-settings', 'draft-history', 'landscape-brush', 'shift-flatten', 'water-history', 'neighbour', 'world-inspector', 'layouts', 'layouts-large'):
+            for route in ('menu', 'palette', 'gravity', 'properties', 'selection', 'player-settings', 'draft-history', 'landscape-brush', 'shift-flatten', 'water-history', 'neighbour', 'world-inspector', 'layouts', 'layouts-large'):
                 check(build, out, api, size, route)

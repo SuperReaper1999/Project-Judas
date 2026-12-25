@@ -328,6 +328,81 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         navigationCheck(active, name);
         if (active) ImGui::ActivateItemByID(dialog->GetID(button));
     };
+    if (std::string(route) == "selection") {
+        // Pick the first and last of three steps in the visible hierarchy.
+        // The ordinary Shift selection route must decide which objects to edit.
+        const auto row = [&](int at, int index) {
+            if (frame < at || frame > at + 2) return;
+            auto *list = draftPanel("Hierarchy/list");
+            if (!list) {
+                navigationCheck(false, "visible hierarchy rows");
+                return;
+            }
+            const float gap = ImGui::GetStyle().ItemSpacing.y;
+            const float pitch = std::floor(std::max(ImGui::GetTextLineHeightWithSpacing(),
+                                                    23.f * ImGui::GetIO().FontGlobalScale) + gap);
+            ViewportPointer({list->DC.CursorStartPos.x + 50, list->DC.CursorStartPos.y + pitch * (index + .4f)},
+                            frame == at ? -1 : frame == at + 1, "Hierarchy");
+        };
+        row(13, 4);
+        if (frame == 17) {
+            navigationCheck(doc.Selected() == 5, "picked first step");
+            io.AddKeyEvent(ImGuiMod_Shift, true);
+        }
+        row(19, 6);
+        if (frame == 22) {
+            io.AddKeyEvent(ImGuiMod_Shift, false);
+            const auto &view = app.m_shell.views.Scene().bounds;
+            ViewportPointer(view.position + view.size * .5f);
+        }
+        if (frame == 23 || frame == 24) io.AddKeyEvent(ImGuiKey_F, frame == 23);
+        auto yPositions = [&](float offset) {
+            const float heights[] = {.11f,.33f,.55f};
+            for (int i = 0; i < 3; ++i) {
+                auto *step = doc.GetScene().Find(5 + i);
+                if (!step || glm::distance(step->transform.position,
+                    glm::vec3(float(i + 3), heights[i] + offset, -3.f)) > .00001f) return false;
+            }
+            return true;
+        };
+        if (frame == 25) {
+            navigationCheck(doc.Selection().size() == 3 && doc.IsSelected(5) && doc.IsSelected(6) &&
+                            doc.IsSelected(7) && yPositions(0) && !doc.IsDirty(), "three steps selected without edits");
+            screenshot(std::string(autotest) + ".selection.png");
+        }
+        if (frame == 27) choose("Inspector", "###axis01");
+        if (frame >= 48 && frame <= 50) {
+            auto *inspector = ImGui::FindWindowByName("Inspector");
+            if (inspector) {
+                const auto origin = inspector->DC.CursorStartPos;
+                const auto width = inspector->WorkRect.GetWidth();
+                ViewportPointer({origin.x + width * .61f, origin.y + 53.f}, frame == 48 ? -1 : frame == 49, "Inspector");
+            }
+        }
+        if (frame == 31 || frame == 54) {
+            auto &popups = ImGui::GetCurrentContext()->OpenPopupStack;
+            const bool active = !popups.empty() && popups.back().Window && ui.axisDraft.mixed;
+            navigationCheck(active && ui.axisDraft.axis == 1 &&
+                            ui.axisDraft.field == EditorDocument::LocalField::Position, "mixed Y editor");
+            if (active) ImGui::ActivateItemByID(popups.back().Window->GetID("Offset each"));
+        }
+        if (frame == 36 || frame == 59) io.AddInputCharactersUTF8("0.25");
+        if (frame == 39) screenshot(std::string(autotest) + ".offset.png");
+        if (frame == 41 || frame == 42) io.AddKeyEvent(ImGuiKey_Escape, frame == 41);
+        if (frame == 47) navigationCheck(yPositions(0) && !doc.CanUndo() &&
+            ImGui::GetCurrentContext()->OpenPopupStack.empty(), "cancel offset without mutation");
+        if (frame == 62 || frame == 63) io.AddKeyEvent(ImGuiKey_Enter, frame == 62);
+        if (frame == 67) navigationCheck(yPositions(.25f) && doc.CanUndo(), "offset retained step spacing");
+        chord(69, ImGuiKey_Z);
+        if (frame == 73) navigationCheck(yPositions(0) && !doc.CanUndo() && doc.CanRedo(), "single undo for selection");
+        chord(75, ImGuiKey_Z, true);
+        chord(80, ImGuiKey_S);
+        if (frame == 88) {
+            navigationCheck(yPositions(.25f) && !doc.IsDirty(), "save offset selection");
+            app.m_quit = true;
+        }
+        return;
+    }
     if (std::string(route) == "properties") {
         // Enter through the normal creation palette. Do not open the desired
         // component in the harness: its common field must already be reachable.

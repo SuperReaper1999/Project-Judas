@@ -123,8 +123,20 @@ struct EditorPanelState {
         EditorDocument::LocalField field{};
         unsigned axis = 0;
         float value = 0;
-        bool delta = false;
+        bool delta = false, mixed = false;
+        char input[48]{};
+        std::string error;
     } axisDraft;
+    // Never carry a staged group transform or a raw field over to a new selection.
+    struct SelectionEdit {
+        std::vector<SceneObjectId> targets;
+        uint64_t generation = 0;
+        glm::vec3 translation{0}, angles{0}, scale{1};
+        bool world = true, individual = true;
+        std::string property;
+        char value[2048]{};
+        std::string error;
+    } selectionEdit;
     char componentFilter[96]{};
 
     std::uintptr_t brandImage = 0; // Frame-scoped borrowed token; EditorShell owns the texture.

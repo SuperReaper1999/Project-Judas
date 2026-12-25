@@ -1,6 +1,7 @@
 #include "EditorCreationMenu.h"
 #include "InspectorFieldLabel.h"
 #include "InspectorRows.h"
+#include "InspectorTransform.h"
 #include "TransformField.h"
 #include "InspectorTasks.h"
 #include "SceneSerialization.h"
@@ -204,22 +205,6 @@ const char *ComponentPurpose(const char *name) {
     return "";
 }
 
-// The label column belongs to the whole group. Carry the X/Y/Z keyline
-// down all three rows rather than repeating an axis tag inside every input.
-struct TransformGrid {
-    float left, label, gap, field;
-    bool compact;
-    explicit TransformGrid(float scale) {
-        left = ImGui::GetCursorPosX();
-        gap = 8 * scale;
-        const float width = ImGui::GetContentRegionAvail().x;
-        compact = width < 218 * scale;
-        label = ImGui::CalcTextSize(compact ? "Scale" : "Rotation").x + gap;
-        field = std::max(1.f, (width - label - 2 * gap) / 3);
-    }
-    float Column(int i) const { return left + label + (field + gap) * i; }
-};
-
 template <class Publish>
 void CompactAxes(const TransformGrid &grid, EditorDocument &doc, const char *id, const char *label,
                  glm::vec3 values, float speed, const char *format, Publish publish) {
@@ -235,12 +220,7 @@ void CompactAxes(const TransformGrid &grid, EditorDocument &doc, const char *id,
         ImGui::SetNextItemWidth(grid.field);
         if (values[axis] == 0.f) values[axis] = 0.f; // Avoid displaying negative zero from Euler conversion.
         const bool changed = TransformField(values[axis], speed, format);
-        const bool active = ImGui::IsItemActive() || ImGui::IsItemFocused();
-        const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
-        auto line = active ? EditorVisuals::AccentColor() : ImGui::GetStyleColorVec4(ImGuiCol_Text);
-        if (!active) line.w *= ImGui::IsItemHovered() ? .70f : .24f;
-        ImGui::GetWindowDrawList()->AddLine({lo.x, hi.y - 1}, {hi.x, hi.y - 1}, ImGui::GetColorU32(line),
-                                            active ? 2.f : 1.f);
+        grid.Underline();
         if (changed || ImGui::IsItemActivated())
             doc.BeginEdit();
         if (changed)
@@ -255,23 +235,10 @@ void CompactAxes(const TransformGrid &grid, EditorDocument &doc, const char *id,
 }
 
 void PinnedTransform(EditorDocument &doc, SceneObject &object) {
-    const float scale = ImGui::GetIO().FontGlobalScale;
-    const TransformGrid grid(scale);
+    const TransformGrid grid;
     const bool anchored = object.landscape && object.landscape->planet;
     if (anchored) ImGui::TextWrapped("Fixed planet patch. Use the terrain brushes below.");
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {2 * scale, 4 * scale});
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {grid.gap, 3 * scale});
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
-    ImGui::TextDisabled("%s", object.parent ? "Local" : "World");
-    ImGui::SetItemTooltip("Position in metres, rotation in degrees, scale as a multiplier.\n"
-                          "Collider dimensions are separate in Physics body.");
-    const ImVec4 colors[] = {{1.f, .49f, .51f, 1}, {.39f, .84f, .62f, 1}, {.46f, .70f, 1.f, 1}};
-    for (int i = 0; i != 3; ++i) {
-        const char axis[] = {char('X' + i), 0};
-        ImGui::SameLine(grid.Column(i) + (grid.field - ImGui::CalcTextSize(axis).x) * .5f, 0);
-        ImGui::TextColored(colors[i], "%s", axis);
-    }
+    grid.Begin(object.parent ? "Local" : "World");
     ImGui::BeginDisabled(anchored);
     CompactAxes(grid, doc, "Position", grid.compact ? "Pos" : "Position", object.transform.position, .05f, "%.4g",
                 [&](glm::vec3 value) { object.transform.position = value; });
@@ -281,9 +248,7 @@ void PinnedTransform(EditorDocument &doc, SceneObject &object) {
     CompactAxes(grid, doc, "Scale", "Scale", object.transform.scale, .01f, "%.4g",
                 [&](glm::vec3 value) { object.transform.scale = value; });
     ImGui::EndDisabled();
-    ImGui::PopStyleColor();
-    ImGui::PopStyleVar(3);
-    ImGui::Spacing();
+    grid.End();
 }
 
 // Collapsed sections should still tell you which sort of object you selected.
@@ -454,6 +419,10 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         return;
     }
     doc.PruneSelection();
+    if (doc.Selection().size() < 2 || state.mode != EditorMode::Edit) {
+        if (!state.selectionEdit.targets.empty()) state.selectionEdit = {};
+        if (!state.axisDraft.targets.empty()) state.axisDraft = {};
+    }
     const bool selectionChanged = state.inspectorOwner != doc.Selected() || state.inspectorScene != doc.Path();
     if (selectionChanged)
         state.componentFilter[0] = 0;
@@ -481,43 +450,60 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     DrawLiveScriptTargets(doc, state);
     auto liveScripts = SelectedLiveScripts(doc, state);
     if (state.mode == EditorMode::Edit && doc.Selection().size() > 1) {
-        ImGui::Text("%zu selected", doc.Selection().size());
+        const InspectorRows rows;
+        auto &batch = state.selectionEdit;
+        if (batch.targets != doc.Selection() || batch.generation != doc.Generation()) {
+            batch = {};
+            batch.targets = doc.Selection();
+            batch.generation = doc.Generation();
+        }
         DrawSelectionFields(doc, state);
-        if (ImGui::CollapsingHeader("Move hierarchy roots")) {
-            static glm::vec3 delta(0), angles(0), factor(1);
-            static bool worldAxes = true, individual = true;
-            ImGui::Checkbox("World axes", &worldAxes);
-            ImGui::Checkbox("Individual origins", &individual);
-            ImGui::DragFloat3(InspectorFieldLabel("Translation delta"), &delta.x, .05f);
-            ImGui::DragFloat3(InspectorFieldLabel("Rotation delta degrees"), &angles.x, 1);
-            ImGui::DragFloat3(InspectorFieldLabel("Scale multiplier"), &factor.x, .01f);
-            if (ImGui::Button("Apply transform delta")) {
-                std::string error;
-                if (!doc.BatchTransform(delta, glm::quat(glm::radians(angles)), factor, error, individual,
-                                        worldAxes))
-                    state.status = error;
-                else {
-                    delta = angles = glm::vec3(0);
-                    factor = glm::vec3(1);
+        ImGui::Separator();
+        if (InspectorDisclosure("Move as a group", false, ImGui::GetID("Move hierarchy roots"))) {
+            ImGui::TextWrapped("Selected children follow their parent. Only the top level of each selection moves.");
+            EditorDesign::Toggle("World axes", &batch.world);
+            EditorDesign::Toggle("Individual origins", &batch.individual);
+            auto vector = [](const char *title, glm::vec3 &vector, float speed) {
+                const InspectorFieldLabel label(title);
+                EditorDesign::FieldFrame field;
+                ImGui::DragFloat3(label, &vector.x, speed);
+            };
+            vector("Move by (m)", batch.translation, .05f);
+            vector("Rotate by (degrees)", batch.angles, 1.f);
+            vector("Scale multiplier", batch.scale, .01f);
+            const bool unsupported = !batch.individual && !batch.world;
+            if (unsupported) ImGui::TextWrapped("Choose World axes to rotate around one shared centre.");
+            ImGui::BeginDisabled(unsupported);
+            if (ImGui::Button("Apply transform delta", {-1, 0})) {
+                batch.error.clear();
+                if (!doc.BatchTransform(batch.translation, glm::quat(glm::radians(batch.angles)), batch.scale,
+                                        batch.error, batch.individual, batch.world))
+                    state.status = batch.error;
+            }
+            ImGui::EndDisabled();
+        }
+        if (InspectorDisclosure("Change parent")) {
+            ImGui::TextWrapped("Move the selection in the hierarchy and keep its world pose.");
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::BeginCombo("##selectionParent", "Choose parent")) {
+                SceneObjectId destination{};
+                bool change = ImGui::Selectable("None");
+                for (const auto &parent : doc.GetScene().Objects()) {
+                    if (doc.IsSelected(parent.id)) continue;
+                    const auto id = std::to_string(parent.id);
+                    if (ImGui::Selectable((parent.name + "  #" + id + "###parent" + id).c_str())) {
+                        destination = parent.id;
+                        change = true;
+                    }
+                }
+                ImGui::EndCombo();
+                if (change) {
+                    batch.error.clear();
+                    if (!doc.ReparentSelection(destination, batch.error)) state.status = batch.error;
                 }
             }
         }
-        if (InspectorFieldLabel fieldLabel("Parent all (keep world pose)"); ImGui::BeginCombo(fieldLabel, "Choose parent")) {
-            if (ImGui::Selectable("None")) {
-                std::string error;
-                if (!doc.ReparentSelection(0, error))
-                    state.status = error;
-            }
-            for (auto &p : doc.GetScene().Objects())
-                if (!doc.IsSelected(p.id) &&
-                    ImGui::Selectable((p.name + " ##" + std::to_string(p.id)).c_str())) {
-                    std::string error;
-                    if (!doc.ReparentSelection(p.id, error))
-                        state.status = error;
-                }
-            ImGui::EndCombo();
-        }
-        if (ImGui::CollapsingHeader("Advanced batch properties")) {
+        if (InspectorDisclosure("Advanced batch properties")) {
             auto common = ObjectProperties(*doc.SelectedObject());
             std::set<std::string> mixed;
             for (auto id : doc.Selection()) {
@@ -535,25 +521,29 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
             }
             ImGui::TextWrapped("Common authored fields: mixed values change only after Apply. Values "
                                "use normal record notation.");
-            static std::string field;
-            static char value[2048]{};
-            if (InspectorFieldLabel fieldLabel("Common property"); ImGui::BeginCombo(fieldLabel, field.c_str())) {
-                for (auto &[key, v] : common)
-                    if (key != "_name" &&
-                        ImGui::Selectable((key + (mixed.count(key) ? " (mixed)" : "")).c_str(),
-                                          field == key)) {
-                        field = key;
-                        CopyToBuffer(mixed.count(key) ? "" : v, value, sizeof(value));
+            if (InspectorFieldLabel label("Common property");
+                ImGui::BeginCombo(label, batch.property.empty() ? "Choose field" : batch.property.c_str())) {
+                for (const auto &[key, v] : common) {
+                    if (key == "_name" || key == "parent" || key.rfind("prefab", 0) == 0) continue;
+                    if (ImGui::Selectable((key + (mixed.count(key) ? " (mixed)" : "")).c_str(),
+                                          batch.property == key)) {
+                        batch.property = key;
+                        CopyToBuffer(mixed.count(key) ? "" : v, batch.value, sizeof batch.value);
+                        batch.error.clear();
                     }
+                }
                 ImGui::EndCombo();
             }
-            ImGui::InputText(InspectorFieldLabel("New value"), value, sizeof(value));
-            if (ImGui::Button("Apply field") && !field.empty() && common.count(field)) {
-                std::string error;
-                if (!doc.BatchProperties({{field, value}}, error))
-                    state.status = error;
+            if (common.count(batch.property)) {
+                ImGui::InputText(InspectorFieldLabel("New value"), batch.value, sizeof batch.value);
+                if (ImGui::Button("Apply field")) {
+                    batch.error.clear();
+                    if (!doc.BatchProperties({{batch.property, batch.value}}, batch.error))
+                        state.status = batch.error;
+                }
             }
         }
+        if (!batch.error.empty()) ImGui::TextWrapped("%s", batch.error.c_str());
         ImGui::End();
         return;
     }

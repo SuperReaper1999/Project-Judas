@@ -68,14 +68,20 @@ adjust it. Escape during editing or loss of application focus cancels the
 active field. Finishing a changed field gives one scene Undo. Explicit
 batch, tool and Live Inspector controls retain their own Apply or lock flow.
 
-Select multiple objects in Edit. Click an X, Y or Z button under Position,
-Rotation or Scale. **Mixed** means values differ. **Set** assigns an absolute
-local value, **Add delta** adds to each value, including scale. Choose **Apply
-axis** once or cancel. Selecting both a parent and its child edits both local
-values. Use **Move hierarchy roots** for world motion without a second child
-offset. **Show all** and **Hide all** affect only render visibility. One Undo
-restores the selection edit. Raw common fields remain under Advanced batch
-properties. Select one object for the component cards.
+In Edit, Ctrl-click objects or Shift-click a range in the Hierarchy. The
+Inspector shows the same X, Y and Z columns as a single selection. **Mixed**
+means the values differ. To raise three steps without flattening them, select
+Position Y, choose **Offset each**, type `0.25` and press Enter. To put them
+all at one height, choose **Set all** instead. **Apply axis** also confirms
+the change. Escape cancels. A blank or invalid entry leaves the selection
+unchanged. One Undo restores all affected objects.
+
+Each selected object's local value changes, including any selected children.
+Use **Move as a group** when children should follow a selected parent without a
+second offset. **Change parent** keeps the world pose. **Show all** and
+**Hide all** affect object visibility. **Advanced batch properties** exposes
+the raw fields shared by the selection. Pending group and field inputs reset
+when the selection or document revision changes.
 
 Under the object name, read the X, Y and Z columns across position, rotation
 and scale. A child uses its parent's local frame. Click a value to type, or
