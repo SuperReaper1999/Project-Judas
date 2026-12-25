@@ -107,12 +107,21 @@ JSValue HandleTerrain(BindingContext &context, const std::string &op, int argc,
             JS_FreeValue(c,length);
             if(!valid)return JS_ThrowTypeError(c,"setRoad requires 2-32 local points");
             std::vector<glm::vec3> points;
+            std::vector<float> banks;
             for(uint32_t index=0;index<count;++index){
                 auto item=JS_GetPropertyUint32(c,list,index);
                 glm::dvec3 p;
                 valid=JS_IsObject(item) && doubleVector(item,p) && glm::length(p)<100000;
+                double bank=0;
+                if(valid){
+                    auto field=JS_GetPropertyStr(c,item,"bank");
+                    valid=JS_IsUndefined(field) || (JS_IsNumber(field) && JS_ToFloat64(c,&bank,field)==0 &&
+                                                   std::abs(bank)<=35);
+                    JS_FreeValue(c,field);
+                }
                 JS_FreeValue(c,item);
-                if(!valid)return JS_ThrowTypeError(c,"Invalid local road point");
+                if(!valid)return JS_ThrowTypeError(c,"Expected a finite local road point with bank in degrees (-35 to 35)");
+                banks.push_back(float(bank));
                 points.emplace_back(p);
             }
             TerrainV2::RoadGrade grade;
@@ -148,7 +157,7 @@ JSValue HandleTerrain(BindingContext &context, const std::string &op, int argc,
                 if(world.RuntimeTerrainBusy(grade.landscape) ||
                    (grade.neighbour && world.RuntimeTerrainBusy(grade.neighbour)))return JS_FALSE;
             }
-            if(!world.LiveTerrain().SetRoad(owner,points,float(width),error,grade.landscape?&grade:nullptr))
+            if(!world.LiveTerrain().SetRoad(owner,points,float(width),error,grade.landscape?&grade:nullptr,banks))
                 return JS_ThrowTypeError(c,"%s",error.c_str());
             return JS_TRUE;
         }

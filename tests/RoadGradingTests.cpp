@@ -1,3 +1,4 @@
+#include "road/RoadDeckClearance.h"
 #include "editor/RoadGradePair.h"
 #include <cassert>
 #include <iostream>
@@ -36,6 +37,45 @@ int main(){
     assert(Generate({{0,0,24},{0,0,8},{0,0,-8},{0,0,-24}},6,bend,error,true,&p,false,keys));
     assert(Grade(source,bend,p,0,.1f,stats,error));
     assert(std::abs(source.heights[at(2,0)]-(2*std::tan(glm::radians(10.f))-.1f))<1e-5f);
+    // A changing bank twists the strips. Verify the actual render AND cook
+    // triangles against the heightfield's a-c-b / b-c-d split.
+    {
+        auto ground=source;
+        ground.edits.clear();
+        ground.heights.assign(65*65,0);
+        keys[0].bank=-6;keys[1].bank=8;keys[2].bank=-4;keys[3].bank=2;
+        Bend twist;
+        assert(Generate({{0,0,24},{1,2,8},{4,1,-8},{2,-1,-24}},6,twist,error,false,&p,false,keys));
+        assert(Grade(ground,twist,p,2,.15f,stats,error));
+        auto surface=[&](glm::vec3 v){
+            int x=int(std::floor(v.x)),z=int(std::floor(v.z));
+            const auto& h=ground.heights;
+            const float a=h[at(x,z)],b=h[at(x+1,z)],c=h[at(x,z+1)],d=h[at(x+1,z+1)];
+            float u=v.x-x,w=v.z-z;
+            return u+w<=1?a+(b-a)*u+(c-a)*w:d+(c-d)*(1-u)+(b-d)*(1-w);
+        };
+        auto minGap=[&](const MeshData& mesh){
+            float gap=1000;
+            for(size_t i=0;i<mesh.indices.size();i+=3){
+                const auto a=mesh.vertices[mesh.indices[i]].position;
+                const auto b=mesh.vertices[mesh.indices[i+1]].position;
+                const auto c=mesh.vertices[mesh.indices[i+2]].position;
+                for(int j=0;j<=8;++j)for(int k=0;k<=8-j;++k){
+                    auto point=a+(b-a)*(j/8.f)+(c-a)*(k/8.f);
+                    gap=std::min(gap,point.y-surface(point));
+                }
+            }
+            return gap;
+        };
+        const auto before=minGap(twist.surface);
+        assert(before<.149f);
+        assert(ClearDeck(ground,twist,{},.15f,error));
+        std::cout<<"Minimum sampled clearance before "<<before<<" after "<<minGap(twist.surface)
+                 <<" visual "<<minGap(twist.visual)<<" m\n";
+        assert(minGap(twist.surface)>=.14999f && minGap(twist.visual)>=.14999f);
+        ground.bottom=1;
+        assert(!ClearDeck(ground,twist,{},.15f,error));
+    }
     // Cross a shared edge in each axis and in both ownership orders.
     for(bool alongX:{false,true})for(float sign:{-1.f,1.f}){
         auto a=source,b=source;

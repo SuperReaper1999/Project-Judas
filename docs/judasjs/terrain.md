@@ -125,10 +125,14 @@ deformable or navigation surface is supported on the road owner.
 
 ```js
 const route = this.entity.terrain;
-route.setRoad([{x:0,y:0,z:0},{x:0,y:0,z:-16},{x:5,y:0,z:-32}], 7);
+route.setRoad([{x:0,y:0,z:0},{x:0,y:1,z:-16,bank:-4},{x:5,y:0,z:-32}], 7);
 ```
 
-Supply 2–32 owner-local metre points at a common Y, at most 256 m total
+Supply 2–32 owner-local metre points. Heights can vary. An optional numeric
+`bank` per point interpolates in degrees from −35 to 35 (default zero).
+Positive bank raises the right edge along travel. Keep sampled slopes within
+30 degrees and avoid folds. Banked recipes require a JROAD2 reader. Existing
+JROAD1 recipes still load with zero bank. Use at most 256 m total
 control polygon length and 4–16 m width. Use a simple open bend without
 crossings. Replace the entire list to edit. Call during setup or an occasional
 fixed update, before driving onto the changed section. Generation and collision
@@ -157,6 +161,8 @@ Keep the route plus its half width, one sample spacing and shoulder inside
 the selected bounds. Clearance drops the bed below the road by 0.02–1 m
 (default 0.15 m). Shoulder blends back to the original surface over 0–20 m
 (default 2 m). Paint stays intact. Both selected tiles must actually change.
+Slopes and banks can require additional cuts under the generated triangles.
+Grading rejects folds, cuts below the grid floor and checks exceeding two million sample visits.
 
 A busy landscape returns false. Retry later. Invalid grades, including a
 no-op, throw without replacing the prior road. This bounded operation waits

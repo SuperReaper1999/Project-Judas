@@ -38,7 +38,7 @@ def prepare(out):
             let rejected=0;
             for(const points of [[{x:1,y:0,z:0},{x:1,y:0,z:0}],
                                  [{x:0,y:0,z:0},{x:0,y:0,z:300}],
-                                 [{x:0,y:0,z:0},{x:0,y:1,z:8}]]){
+                                 [{x:0,y:0,z:0},{x:0,y:8,z:1}]]){
                 try{road.setRoad(points,7);}catch(e){rejected++;}
             }
             console.log("REPLACED "+JSON.stringify([road.state.revision,rejected,ray().entity.id]));

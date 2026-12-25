@@ -1,4 +1,5 @@
-#include "../road/RoadGradePair.h"
+#include "../road/RoadGrading.h"
+#include "../road/RoadDeckClearance.h"
 #include "TerrainSamples.h"
 #include "TerrainPairGrid.h"
 #include "RuntimeWorld.h"
@@ -177,9 +178,17 @@ bool Runtime::GradeBed(const RoadSpline::Bend& bend,const RoadSpline::Profile& p
         }
     }
     RoadSpline::Earthworks stats;
-    if(peer){
-        if(!RoadSpline::GradePair(a,b,offset,local,profile,shoulder,clearance,stats,error))return false;
-    }else if(!RoadSpline::Grade(a,local,profile,shoulder,clearance,stats,error))return false;
+    Source merged;
+    if(peer && !TerrainPair::PairGrid(a,b,offset,merged,error))return false;
+    auto& grid=peer?merged:a;
+    const auto halfOffset=offset*.5f;
+    for(auto& row:local.rows)row.center-=halfOffset;
+    if(!RoadSpline::Grade(grid,local,profile,shoulder,clearance,stats,error))return false;
+    const bool shaped=std::any_of(local.rows.begin(),local.rows.end(),[&](const auto& row){
+        return row.right.y!=0 || row.center.y!=local.rows.front().center.y;
+    });
+    if(shaped && !RoadSpline::ClearDeck(grid,bend,origin-base-halfOffset,clearance,error))return false;
+    if(peer && !TerrainPair::Split(a,b,offset,merged,error))return false;
 
     auto prepare=[](const Source& original,const Source& graded){
         RasterChanges changes;

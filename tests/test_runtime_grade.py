@@ -9,7 +9,7 @@ import sys
 from test_runtime_road import ROOT, assets, prepare as road_fixture, samples
 
 
-def prepare(out):
+def prepare(out,banked=False):
     project=road_fixture(out)
     scene=project.parent/'Scenes/workshop.judas'
     original=(ROOT/'projects/vehicle_v2_workshop/Scenes/workshop.judas').read_text()
@@ -19,6 +19,9 @@ def prepare(out):
     player=project.parent/'Assets/Scripts/workshop.js'
     text=player.read_text()
     route=json.loads(re.search(r'road.setRoad\((\[\{"x".*?\]),7\);',text)[1])[:-1]
+    if banked:
+        for point,y,bank in zip(route,[0,0,.55,1.15,0,-.35],[0,0,-2,-4,0,0],strict=True):
+            point.update(y=y,bank=bank)
     text=text[:text.index('    start(){')]+'''    bed(x,z){
         return physics.raycast({x,y:4,z},{x:0,y:-1,z:0},10,{ignored:[world.entity('2')]}).point.y;
     }
@@ -65,11 +68,45 @@ def prepare(out):
             console.log("CLEAR "+JSON.stringify([t,...bed,top.entity.id,top.point.y]));
         }
 '''+text[text.index('        const car=world.entity'):]
+    if banked:
+        text=text.replace('            const bed=[',"""            let rejected=0;
+            const rev=road.state.revision;
+            for(const point of [{x:-14,y:3,z:5,bank:36},{x:-14,y:3,z:5,bank:'bad'},{x:-14,y:60,z:5}]){
+                try{road.setRoad([route[0],point,route[2]],7);}catch(e){rejected++;}
+            }
+            if(rejected!==3 || rev!==road.state.revision)throw Error("invalid edit replaced road");
+            const probes=[];
+            for(const [cx,z] of [[-15,-8],[-13.5,-17.9],[-13.5,-18],[-13.5,-18.1],[-12,-23],[-7,-40]]){
+                for(const dx of [-3,0,3]){
+                    const x=cx+dx;
+                    const hit=physics.raycast({x,y:4,z},{x:0,y:-1,z:0},10);
+                    if(hit.entity.id!=='2')throw Error("deck missing");
+                    probes.push([hit.point.y,hit.point.y-this.bed(x,z)]);
+                }
+            }
+            console.log("BANK "+JSON.stringify(probes));
+            const bed=[""")
     player.write_text(text)
     return project
 
 
-def verify(log,cold=False):
+def verify_world(path):
+    # A readable HUD, valid wheel telemetry and submitted triangles can all
+    # survive a completely black colour pass. Sample below the HUD.
+    from PIL import Image
+    with Image.open(path) as image:
+        world=image.convert('RGB').resize((160,90)).crop((0,25,160,90))
+    grass=car=asphalt=0
+    for y in range(world.height):
+        for x in range(world.width):
+            r,g,b=world.getpixel((x,y))
+            grass += g>max(30,r*1.1,b*1.1)
+            car += g>max(50,2*r) and 2*r<b<1.3*g
+            asphalt += 10<r<35 and r<=g<=b<40
+    assert grass>500 and car>30 and asphalt>500,(path,grass,car,asphalt)
+
+
+def verify(log,cold=False,banked=False):
     def read(label):
         return [json.loads(row) for row in re.findall(label+r' (\[[^\n]+?\])',log)]
     before,edge,outside,cut,blend,far=read('SINGLE')[0]
@@ -82,6 +119,19 @@ def verify(log,cold=False):
         assert not read('PAIR') and 'LOADED ' in log
     clear=read('CLEAR')
     assert [r[0] for r in clear]==([150] if cold else [20,150]),clear
+    if banked:
+        probes=[json.loads(row) for row in re.findall(r'BANK (\[\[.*?\]\])',log)]
+        assert len(probes)==len(clear) and probes[0]==probes[-1],probes
+        section=probes[-1]
+        assert len(section)==18 and all(.1499<=gap<.35 for _,gap in section),section
+        assert section[6][0]-section[8][0]>.25 and section[13][0]>1 and abs(section[16][0])<.01,section
+        tick=int(re.search(r'LOADED (\d+)',log)[1]) if cold else 0
+        rows=[r for r in read('ROAD') if tick<r[0]<=450]
+        assert [r[0] for r in rows]==list(range((tick//15+1)*15,451,15)),rows
+        assert all(r[4]==4 for r in rows),rows
+        crest=max(rows,key=lambda r:r[2])
+        assert crest[2]>1.8 and rows[0][2]<1 and rows[-1][2]<crest[2]-.5 and rows[-1][3]<-32,rows
+        return rows
     for t,*heights,owner,top in clear:
         assert max(abs(h+.15) for h in heights)<.001 and owner=='2' and abs(top)<.001,clear
     if not cold:return samples(log)
@@ -92,9 +142,9 @@ def verify(log,cold=False):
     return rows
 
 
-def main(build,out):
+def main(build,out,banked=False):
     out.mkdir()
-    project=prepare(out)
+    project=prepare(out,banked)
     before=assets(project)
     env=dict(os.environ,SDL_AUDIODRIVER='dummy',XDG_DATA_HOME=str(out/'data'),
              XDG_CONFIG_HOME=str(out/'config'),XDG_CACHE_HOME=str(out/'cache'),XDG_STATE_HOME=str(out/'state'))
@@ -106,6 +156,7 @@ def main(build,out):
         return path.read_text()+'\n'+path.with_suffix('.stderr').read_text()
     cases=[(api,size) for api in ('opengl','vulkan') for size in ('1280x720','1920x1080')]
     baseline=None
+    bank_sample=None
     for api,size in cases:
         name='editor-'+api+size
         for suffix in ['0.play','0.drive','0.resident','0.capture','1.quit']:
@@ -115,7 +166,11 @@ def main(build,out):
                    JUDAS_EDITOR_AUTOTEST_PLAY_SIZE='1',JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES='1',
                    JUDAS_GRAPHICS=api,**extra)
         assert 'finished 0' in log and 'diagnostics=0' in log
-        rows=verify(log)
+        rows=verify(log,False,banked)
+        if banked:
+            probe=re.findall(r'BANK (\[\[.*?\]\])',log)[-1]
+            if bank_sample is None:bank_sample=probe
+            assert probe==bank_sample
         if baseline is None:baseline=rows
         assert rows==baseline[-len(rows):],(rows[-1],baseline[-1])
     launch('export',[build/'judas_export','--native',project,out/'package'])
@@ -134,10 +189,13 @@ def main(build,out):
                              ''.join(f'SCREENSHOT {i} {out}/{name}-{i}.png\n' for i in [5,90,175]))
             log=launch(name,[game/'judas'],JUDAS_ENGINE_ROOT=str(game/'engine'),JUDAS_TEST_SCRIPT=str(route),
                        JUDAS_WINDOW_SIZE=size,JUDAS_GRAPHICS=api)
-            rows=verify(log,cold)
+            for frame in (5,90,175):
+                verify_world(out/f"{name}-{frame}.png")
+            rows=verify(log,cold,banked)
+            if banked:assert re.findall(r'BANK (\[\[.*?\]\])',log)[-1]==bank_sample
             assert rows==baseline[-len(rows):],(rows[-1],baseline[-1])
             print(name,'matched',flush=True)
 
 
 if __name__=='__main__':
-    main(*(Path(p).resolve() for p in sys.argv[1:]))
+    main(Path(sys.argv[1]).resolve(),Path(sys.argv[2]).resolve(),'--banked' in sys.argv[3:])

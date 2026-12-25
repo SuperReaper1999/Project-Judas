@@ -240,3 +240,5 @@ Run the same desktop test command with `tests/test_runtime_grade.py` and
 a new output directory. The car starts on a single graded tile and drives
 across a second after a script extends the road. The test samples the bed
 separately from road collision and compares the drive after a cold reload.
+
+For gameplay slopes and banking see [runtime grading](judasjs/terrain.md#explicit-road-grading). Run `python3 tests/test_runtime_grade.py build/native build/new-proof --banked` with a fresh output path to exercise the two-tile drive and cold restore.

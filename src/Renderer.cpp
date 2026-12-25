@@ -361,11 +361,32 @@ bool Renderer::Init() {
     // TextureHandle (see ResolveTexture) — a single opaque white pixel, so
     // `texColor * tintColor` reduces to exactly `tintColor`, reproducing
     // every pre-Milestone-9 solid-color DrawBox/DrawSphere call exactly.
-    TextureData white;
-    white.width = 1;
-    white.height = 1;
-    white.pixels = {255, 255, 255, 255};
-    m_whiteTexture = CreateTexture(white);
+    // Colour-only meshes, untextured terrain layers and solid UI quads
+    // share this pixel. On modern GL give it immutable, single-level storage
+    // and initialise it directly, without the asset upload or mip generation.
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    if (!JudasVulkan::Active() && m_capabilities.modernTier && glTexStorage2D && glClearTexImage) {
+        GpuTexture pixel;
+        pixel.width = pixel.height = 1;
+        pixel.uploadedBytes = 4;
+        pixel.alive = true;
+        glGenTextures(1, &pixel.textureId);
+        glBindTexture(GL_TEXTURE_2D, pixel.textureId);
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 1, 1);
+        constexpr unsigned char white[] = {255, 255, 255, 255};
+        glClearTexImage(pixel.textureId, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        m_whiteTexture = InstallTexture(std::move(pixel));
+        TraceResourceOperation(ResourceTracePoint::TextureCreated, m_whiteTexture.id, sizeof(white));
+    } else
+#endif
+    {
+        TextureData white;
+        white.width = white.height = 1;
+        white.pixels = {255, 255, 255, 255};
+        m_whiteTexture = CreateTexture(white);
+    }
 
     // A small default so a mesh drawn before the caller's first SetLighting
     // call (shouldn't happen in practice, but costs nothing to guard) is at

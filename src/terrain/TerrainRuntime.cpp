@@ -628,7 +628,8 @@ void Runtime::Wait() {
 // Short, synchronous gameplay edits. Keep the previous resident until both
 // strips, the immutable triangle cook and a replacement body are ready.
 bool TerrainV2::Runtime::SetRoad(const std::vector<glm::vec3>& points,float width,std::string& error,
-                                 Runtime* bed,Runtime* neighbour,float shoulder,float clearance) {
+                                 const std::vector<float>& banks,Runtime* bed,Runtime* neighbour,
+                                 float shoulder,float clearance) {
     const auto* d=Definition();
     if(source || pending || !d || !d->body || d->body->motion!=SceneBodyMotion::Static ||
        d->body->sensor || d->parent || d->planet || d->landscape || d->deformable ||
@@ -643,25 +644,32 @@ bool TerrainV2::Runtime::SetRoad(const std::vector<glm::vec3>& points,float widt
     float length=0;
     for(size_t i=1;i<points.size();++i){
         length+=glm::distance(points[i-1],points[i]);
-        if(!(length<=256) || points[i].y!=points.front().y || points[i]==points.front()){
-            error="Use an open level road of at most 256 metres";
+        if(!(length<=256) || points[i]==points.front()){
+            error="Use an open road of at most 256 metres";
             return false;
         }
     }
     RoadSpline::Bend bend;
     RoadSpline::Profile profile;
     profile.width=width;
-    if(!RoadSpline::Generate(points,width,bend,error,false,&profile))return false;
+    std::vector<RoadSpline::Section> sections;
+    if(!banks.empty()){
+        if(banks.size()!=points.size()){error="Expected one bank per control point";return false;}
+        sections.resize(points.size());
+        for(size_t i=0;i<banks.size();++i)sections[i].bank=banks[i];
+    }
+    if(!RoadSpline::Generate(points,width,bend,error,false,&profile,false,sections))return false;
     auto cook=std::make_shared<CollisionAsset>();
     if(!CookCollision(bend.surface,{},*cook,error))return false;
     SaveArchive archive;
     uint32_t count=uint32_t(points.size());
     archive(count,width);
     for(auto p:points)archive(p);
-    auto recipe="JROAD1"+archive.bytes;
+    const bool banked=std::any_of(banks.begin(),banks.end(),[](float v){return v!=0;});
+    if(banked)for(float bank:banks)archive(bank);
+    auto recipe=(banked?"JROAD2":"JROAD1")+archive.bytes;
     decltype(chunks) next;
     auto& resident=next[ChunkKey{}];
-    resident.geometry.chunk.mesh=std::move(bend.visual);
     resident.geometry.collision=cook;
     resident.triangles=bend.surface.indices.size()/3;
     decltype(bodyIds) ids;
@@ -692,6 +700,7 @@ bool TerrainV2::Runtime::SetRoad(const std::vector<glm::vec3>& points,float widt
         return false;
     }
     ReleaseGraphics();
+    resident.geometry.chunk.mesh=std::move(bend.visual);
     chunks.swap(next);
     bodyIds.swap(ids);
     roadRecipe.swap(recipe);

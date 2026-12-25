@@ -109,7 +109,8 @@ bool Runtime::Restore(const std::string &bytes, std::string &error, bool asynchr
         error = "terrain snapshot exceeds the 8 MiB continuation budget";
         return false;
     }
-    if(bytes.compare(0,6,"JROAD1")==0){
+    const bool banked=bytes.compare(0,6,"JROAD2")==0;
+    if(banked || bytes.compare(0,6,"JROAD1")==0){
         auto payload=bytes.substr(6);
         SaveArchive archive(payload);
         uint32_t count=0;
@@ -118,8 +119,10 @@ bool Runtime::Restore(const std::string &bytes, std::string &error, bool asynchr
         archive.Require(count>=2 && count<=32,"invalid road control count");
         std::vector<glm::vec3> points(count);
         for(auto& p:points)archive(p);
+        std::vector<float> banks(banked?count:0);
+        for(auto& bank:banks)archive(bank);
         archive.Finish();
-        return SetRoad(points,width,error);
+        return SetRoad(points,width,error,banks);
     }
     if(!roadRecipe.empty()){error="Cannot replace road with landscape";return false;}
     if (pending) {
