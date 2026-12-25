@@ -430,6 +430,7 @@ void WriteObject(Writer& w, const SceneObject& o) {
             w.Line("fluid-volume.density", F(f.density));
             w.Line("fluid-volume.color", V(f.color));
             w.Line("fluid-volume.opacity", F(f.opacity));
+            if(f.finiteLink)w.Line("fluid-volume.finite-link","true");
             if(!f.fillOutline.empty() || f.seaEdge!=-1){
                 auto seed=std::to_string(f.seaEdge);
                 for(auto point:f.fillOutline)seed+=" "+F(point.x)+" "+F(point.y);
@@ -1243,6 +1244,7 @@ bool ParseObject(Reader& reader, const std::vector<Token>& header, const Block& 
              glm::any(glm::lessThan(f.color, glm::vec3(0))) ||
              glm::any(glm::greaterThan(f.color, glm::vec3(1)))))
             return reader.Fail("grid water: invalid dimensions, fill, density, colour or opacity; use runtime volume sources instead of particle emitters");
+        if(p.Has("fluid-volume.finite-link") && !p.Bool("fluid-volume.finite-link",f.finiteLink))return false;
         if(p.Has("fluid-volume.shore")){
             auto seed=p.Header("fluid-volume.shore",7,129);
             long long edge;

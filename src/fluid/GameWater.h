@@ -104,6 +104,9 @@ class Grid {
     void AddImpulse(glm::vec3 world, glm::vec3 impulse, float radius = 0);
     // Returns accepted signed m3. Sources admit only open/atmospheric capacity;
     // a sealed or full receiver applies backpressure instead of losing volume.
+    bool MatchesPositiveX(const Grid& right) const;
+    double ExchangePositiveX(Grid& right,float dt);
+    double NetTransfer() const { return netTransfer_; }
     void ExchangeSea(int edge, float level, float dt);
     double ChangeWater(glm::vec3 world, float radius, double cubicMetres);
     double Quantity() const;
@@ -136,6 +139,7 @@ class Grid {
     std::vector<double> gasReserve_;
     Measurements stats_;
     double exteriorAirMass_ = 0;
+    double netTransfer_ = 0;
     double initialQuantity_ = 0, addedQuantity_ = 0, removedQuantity_ = 0;
     bool airInitialized_ = false;
     std::size_t sealedAmbiguousCells_ = 0;

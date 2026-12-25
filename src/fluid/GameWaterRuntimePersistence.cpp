@@ -42,6 +42,14 @@ void WorldSystem::Persist(SaveArchive &archive) {
     }
     if (archive.reading) {
         archive.Finish();
+        double balance=0;
+        for(const auto& saved:pending){
+            const double net=saved.grid.NetTransfer();
+            archive.Require(regions_.at(saved.owner)->authored.finiteLink || net==0,
+                            "Unlinked water region contains a transfer.");
+            balance+=net;
+        }
+        archive.Require(balance==0,"Finite water transfer balances disagree.");
         for (auto &saved : pending) {
             auto &region = *regions_.at(saved.owner);
             region.grid = std::move(saved.grid);

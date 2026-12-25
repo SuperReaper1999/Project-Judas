@@ -50,7 +50,7 @@ bool Grid::Initialize(const Settings &settings, std::string &error) {
     air_.clear();
     solids_.clear();
     exteriorAirMass_ = 0;
-    initialQuantity_ = addedQuantity_ = removedQuantity_ = 0;
+    netTransfer_ = initialQuantity_ = addedQuantity_ = removedQuantity_ = 0;
     airInitialized_ = false;
     const float volume = std::pow(settings.cellSize, 3.f);
     for (auto &c : cells_) {
@@ -237,7 +237,7 @@ bool Grid::Step(float dt, std::string &error) {
     for (const auto &links : incident_)
         stats_.bytes += links.capacity() * sizeof(int);
     stats_.sealedAmbiguousCells = sealedAmbiguousCells_;
-    const double expected = initialQuantity_ + addedQuantity_ - removedQuantity_;
+    const double expected = initialQuantity_ + addedQuantity_ - removedQuantity_ + netTransfer_;
     if (std::abs(stats_.water - expected) > 1e-6 * std::max(1., std::abs(expected))) {
         error = "Game-water quantity differs from its authored/source ledger.";
         return false;

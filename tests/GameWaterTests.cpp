@@ -25,6 +25,49 @@ int main() {
     Grid grid;
     Settings settings;
     std::string error;
+    {
+        Settings tank;
+        tank.cells={5,5,4};tank.cellSize=1;
+        auto make=[&](float x,float level,bool wall=false){
+            Grid g;
+            tank.origin={x,0,0};
+            Check(g.Initialize(tank,error),"initialize independent tank");
+            g.BakeStatic([=](glm::vec3 p){return wall && p.x<5.5f;});
+            g.Fill([=](glm::vec3 p){return p.y<level;});
+            Check(g.Step(1.f/60,error),"initialize pressure and air");
+            return g;
+        };
+        auto left=make(0,3),right=make(5,1);
+        auto full=make(5,5),wall=make(5,1,true),offset=make(5.05f,1);
+        const auto before=State(left);
+        Check(!left.MatchesPositiveX(offset) && left.ExchangePositiveX(offset,.01f)==0,"reject face gap");
+        Check(left.ExchangePositiveX(wall,.01f)==0 && State(left)==before,"blocked receiver never debits donor");
+        auto filled=make(0,5);
+        Check(filled.ExchangePositiveX(full,.01f)==0,"full pair accepts no water");
+        Check(left.ExchangePositiveX(right,0)==0 && left.ExchangePositiveX(right,.2f)==0,"invalid step is inert");
+        const double q=left.ExchangePositiveX(right,1.f/60);
+        Check(q>0 && q<=8*.45 && std::abs(left.Quantity()+q-60)<1e-7 &&
+              std::abs(right.Quantity()-q-20)<1e-7,"one signed transfer bounded by available layer");
+        Check(left.NetTransfer()==-right.NetTransfer() && right.NetTransfer()==q &&
+              !left.RemovedQuantity() && !right.AddedQuantity(),"no external source ledger changes");
+        bool jet=false;
+        for(const auto& f:right.Faces())jet|=f.axis==0 && f.velocity>.01f;
+        Check(jet,"receiver inherits directed inflow");
+        bool reversed=false;
+        for(int i=0;i<840;++i){
+            if(i==700)right.AddImpulse({6.5f,1.5f,2},{-95000,0,0},1.9f);
+            if(!left.Step(1.f/60,error) || !right.Step(1.f/60,error)){
+                Check(false,error.c_str());break;
+            }
+            const double flow=left.ExchangePositiveX(right,1.f/60);
+            reversed|=flow<-.00001;
+            if(std::abs(left.Quantity()+right.Quantity()-80)>1e-7){
+                Check(false,"closed inventory drift");break;
+            }
+        }
+        Check(reversed,"return wave drives reverse flow in the same pair");
+        Check(left.Quantity()<59 && right.Quantity()>21,"head redistributes water beyond the seam cells");
+    }
     for(int edge=0;edge<4;++edge){
         Grid sea;
         Settings chart;

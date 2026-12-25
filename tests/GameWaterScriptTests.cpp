@@ -74,7 +74,8 @@ export default class {
     settings.advancedFluidDynamics = true;
     RuntimeWorld world;
     world.ConfigureProject(settings);
-    check(world.Build(scene, &resources, error), "build shared VM host: " + error);
+    const bool built=world.Build(scene, &resources, error);
+    check(built, "build water script host: " + error);
     InputSystem input;
     world.UpdateScripts(&input, .016f);
     world.FixedScripts(&input, .016f);

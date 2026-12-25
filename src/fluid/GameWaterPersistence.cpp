@@ -7,9 +7,9 @@
 
 namespace JudasWater {
 void Grid::Persist(SaveArchive &a) {
-    std::uint32_t version = 2;
+    std::uint32_t version = netTransfer_ == 0 ? 2 : 3;
     a(version);
-    a.Require(version == 1 || version == 2, "Unsupported game-water state version.");
+    a.Require(version >= 1 && version <= 3, "Unsupported game-water state version.");
     Settings settings = settings_;
     a(settings.cells, settings.cellSize, settings.origin, settings.rotation, settings.gravity,
       settings.density, settings.pressureIterations, settings.pressureTolerance,
@@ -69,10 +69,11 @@ void Grid::Persist(SaveArchive &a) {
         initialQuantity_ = Quantity();
         addedQuantity_ = removedQuantity_ = 0;
     }
+    if(version>=3)a(netTransfer_);
     a.Require(initialQuantity_ >= 0 && addedQuantity_ >= 0 && removedQuantity_ >= 0,
               "Invalid saved water source ledger.");
     if (a.reading) {
-        a.Require(std::abs(Quantity() - (initialQuantity_ + addedQuantity_ - removedQuantity_)) <=
+        a.Require(std::abs(Quantity() - (initialQuantity_ + addedQuantity_ - removedQuantity_ + netTransfer_)) <=
                       1e-6 * std::max(1., Quantity()),
                   "Saved water quantity disagrees with its source ledger.");
         UpdateVelocity();

@@ -117,6 +117,50 @@ int main(int argc, char **argv) {
     ProjectSettings enabled = disabled;
     enabled.advancedFluidDynamics = true;
     {
+        Scene tanks;
+        auto &gravity=tanks.CreateObject("Gravity");
+        gravity.gravity=SceneGravityComponent{};
+        gravity.gravity->kind=SceneGravityKind::Uniform;
+        gravity.gravity->regionRadius=10000;
+        auto tank=[&](float x,float fill){
+            auto& object=tanks.CreateObject(x>0?"Right":"Left");
+            object.transform.position={x,0,0};
+            auto& g=object.fluidVolume.emplace();
+            g.countX=g.countY=g.countZ=4;
+            g.spacing=1;g.fillHeight=fill;g.finiteLink=true;
+            return object.id;
+        };
+        auto right=tank(2,1),left=tank(-2,3);
+        Scene roundtrip;
+        std::string data;
+        Check(SaveSceneToString(tanks,data) && LoadSceneFromString(data,roundtrip,error) &&
+              ScenesEqual(tanks,roundtrip),"finite link survives scene roundtrip");
+        RuntimeWorld pair;
+        pair.ConfigureProject(enabled);
+        if(!pair.Build(roundtrip,nullptr,error)){
+            Check(false,"build linked domains: "+error);return 1;
+        }
+        auto& water=*pair.GridWater();
+        water.SetSimulationSuspended(left,true);
+        pair.UpdateGridWater(1.f/60);
+        Check(water.Find(left)->NetTransfer()<0 &&
+              water.Find(left)->NetTransfer()==-water.Find(right)->NetTransfer(),
+              "both owners advance irrespective of ID order and idle request");
+        auto reject=[&](){
+            RuntimeWorld invalidPair;
+            invalidPair.ConfigureProject(enabled);
+            Check(!invalidPair.Build(tanks,nullptr,error),"reject incomplete or incompatible link");
+        };
+        auto& other=*tanks.Find(right)->fluidVolume;
+        other.finiteLink=false;reject();
+        other.finiteLink=true;other.density+=1;reject();
+        other.density-=1;tanks.Find(right)->transform.position.x+=1;reject();
+        other.finiteLink=false;tanks.Find(left)->fluidVolume->finiteLink=false;
+        RuntimeWorld independent;
+        independent.ConfigureProject(enabled);
+        Check(independent.Build(tanks,nullptr,error),"unlinked domains remain independent");
+    }
+    {
         auto inactive = Pool();
         for (const char *name : {"Float", "Sink", "Swimmer"})
             inactive.Find(Named(inactive, name))->transform.position.x = 30;

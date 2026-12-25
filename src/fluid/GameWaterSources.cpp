@@ -10,6 +10,84 @@ double Grid::Quantity() const {
         quantity += cell.water + cell.displaced;
     return quantity;
 }
+bool Grid::MatchesPositiveX(const Grid& right) const {
+    const auto& a=settings_;
+    const auto& b=right.settings_;
+    return !cells_.empty() && !right.cells_.empty() && a.cells.y==b.cells.y &&
+        a.cells.z==b.cells.z && a.cellSize==b.cellSize && a.density==b.density &&
+        a.gravity==b.gravity && glm::length(a.gravity)>0 &&
+        glm::length(glm::mat3_cast(a.rotation)[0]-glm::mat3_cast(b.rotation)[0])<1e-5f &&
+        glm::length(glm::mat3_cast(a.rotation)[1]-glm::mat3_cast(b.rotation)[1])<1e-5f &&
+        glm::distance(ToWorld({a.cellSize*a.cells.x,0,0}),b.origin)<=1e-4f*a.cellSize;
+}
+
+// A vented, dissipative spill connection. Each pair of boundary voxels
+// participates once. Interior pressure projection stays local to each tank.
+double Grid::ExchangePositiveX(Grid& right,float dt){
+    if(!(dt>0 && dt<=.1f) || !MatchesPositiveX(right) ||
+       !gravity_.empty() || !right.gravity_.empty())return 0;
+    const auto n=settings_.cells;
+    const double h=settings_.cellSize, volume=h*h*h;
+    const double g=glm::length(settings_.gravity);
+    double net=0;
+    bool changed=false;
+    for(int z=0;z<n.z;++z){
+        // No sub-cell apertures or pressurised conduits. Fail closed on
+        // obstructed columns, including solids above the current waterline.
+        bool blocked=false;
+        double head=0;
+        for(int y=0;y<n.y;++y){
+            auto& a=cells_[Index(n.x-1,y,z)];
+            auto& b=right.cells_[right.Index(0,y,z)];
+            blocked|=a.capacity<volume*.999999 || b.capacity<volume*.999999 ||
+                     a.displaced>volume*1e-9 || b.displaced>volume*1e-9;
+            head+=(a.water-b.water)/(h*h);
+        }
+        if(blocked || std::abs(head)<h*1e-7)continue;
+        const bool forward=head>0;
+        auto& donor=forward?*this:right;
+        auto& receiver=forward?right:*this;
+        const double sign=forward?1.:-1.;
+        const double speed=std::sqrt(2*g*std::abs(head));
+        for(int y=0;y<n.y;++y){
+            const int i=donor.Index(forward?n.x-1:0,y,z);
+            const int j=receiver.Index(forward?0:n.x-1,y,z);
+            auto& a=donor.cells_[i];
+            auto& b=receiver.cells_[j];
+            if(a.water<=b.water || b.air<0 || !receiver.air_[b.air].atmosphere)continue;
+            auto incoming=donor.velocity_[i];
+            const double jet=std::clamp(speed+sign*incoming.x,0.,.45*h/dt);
+            const double q=std::min({.5*(a.water-b.water),b.capacity-b.water,
+                                     jet*dt/h*(a.water-b.water)});
+            if(q<=0)continue;
+            a.water-=q;
+            b.water+=q;
+            net+=sign*q;
+            changed=true;
+            // Entrain velocity on open faces only. Mixed face velocities
+            // are saved by the existing staggered solver and projected next tick.
+            incoming.x=float(sign*jet);
+            for(int k:receiver.incident_[j]){
+                auto& face=receiver.faces_[k];
+                if(face.open<=0)continue;
+                auto& neighbour=receiver.cells_[face.a==j?face.b:face.a];
+                face.velocity=glm::mix(face.velocity,incoming[face.axis],float(q/(b.water+neighbour.water)));
+            }
+        }
+    }
+    if(changed){
+        netTransfer_-=net;
+        right.netTransfer_+=net;
+        for(Grid* grid:{this,&right}){
+            grid->UpdateHeights();
+            grid->ClassifyAir();
+            grid->UpdateVelocity();
+            grid->stats_.water=grid->Quantity();
+        }
+    }
+    return net;
+}
+
 // A finite coastal reservoir. Only the selected outside column exchanges
 // mass, with the same water and atmospheric ledgers as explicit sources.
 void Grid::ExchangeSea(int edge,float level,float dt){

@@ -129,6 +129,19 @@ bool WorldSystem::Build(const Scene &scene, std::string &error) {
         });
         staged.emplace(object.id, std::move(region));
     }
+    std::vector<const Grid*> linked;
+    for(const auto& [_,region]:staged)if(region->authored.finiteLink){
+        if(region->authored.seaEdge!=-1 || !region->authored.fillOutline.empty()){
+            error="Finite tank links require rectangular domains without a shoreline or sea edge.";
+            return false;
+        }
+        linked.push_back(&region->grid);
+    }
+    if(!linked.empty() && (linked.size()!=2 ||
+       (!linked[0]->MatchesPositiveX(*linked[1]) && !linked[1]->MatchesPositiveX(*linked[0])))){
+        error="Connect exactly two tanks at matching local X faces with the same cell size, density and downward gravity.";
+        return false;
+    }
     if (auto *resources = world_.Resources())
         if (auto *renderer = resources->GetRenderer())
             for (auto &[_, region] : regions_)
@@ -139,12 +152,13 @@ bool WorldSystem::Build(const Scene &scene, std::string &error) {
     return true;
 }
 bool WorldSystem::Step(float seconds, std::string &error) {
+    Grid *first=nullptr,*second=nullptr;
     for (auto &[id, owner] : regions_) {
         auto &region = *owner;
         if (region.paused || !world_.IsPublished(id) || !world_.RuntimeDefinition(id))
             continue;
         region.suspended = false;
-        if (region.suspendRequested && !region.wakeForMutation) {
+        if (region.suspendRequested && !region.wakeForMutation && !region.authored.finiteLink) {
             const auto [lo, hi] = region.WorldBounds(region.grid);
             const auto &physics = world_.Physics();
             physics.QueryBodiesInAabbInto(lo, hi, region.activityBodies);
@@ -197,6 +211,15 @@ bool WorldSystem::Step(float seconds, std::string &error) {
             ApplyBodyLoad(region.grid, world_.Physics(), body, seconds);
         region.couplingMs = elapsed(coupling);
         region.runtimeMs = elapsed(begin);
+        if(region.authored.finiteLink){
+            if(!first)first=&region.grid;
+            else second=&region.grid;
+        }
+    }
+    // Both interiors must publish before either side can give up water.
+    if(first && second){
+        if(!first->MatchesPositiveX(*second))std::swap(first,second);
+        first->ExchangePositiveX(*second,seconds);
     }
     error.clear();
     return true;

@@ -1312,7 +1312,7 @@ void DrawCombustible(EditorDocument& doc, SceneObject& o, EditorPanelState&) {
 
 void DrawFluidVolume(EditorDocument& doc, SceneObject& o, EditorPanelState&) {
     SceneFluidVolumeComponent& f = *o.fluidVolume;
-        ImGui::TextWrapped("Experimental: conserved game-resolution water. Requires Project Settings > Experimental > Advanced Fluid Dynamics; Alpha remains locked.");
+        ImGui::TextWrapped("Experimental: conserved game-resolution water. Requires Project Settings > Experimental > Advanced Fluid Dynamics;");
         DragScalar(doc,"Cell size (m)",f.spacing,.01f,.02f,10);
         int dimensions[3]={f.countX,f.countY,f.countZ};
         if(ImGui::DragInt3(InspectorFieldLabel("Domain cells"),dimensions,1,2,256)){f.countX=dimensions[0];f.countY=dimensions[1];f.countZ=dimensions[2];}
@@ -1320,6 +1320,8 @@ void DrawFluidVolume(EditorDocument& doc, SceneObject& o, EditorPanelState&) {
         const auto cells=std::int64_t(f.countX)*f.countY*f.countZ;
         ImGui::Text("Domain: %.2f x %.2f x %.2f m | %lld cells",f.countX*f.spacing,f.countY*f.spacing,f.countZ*f.spacing,(long long)cells);
         if(cells>262144)ImGui::TextWrapped("Too many cells. Reduce the domain dimensions or increase cell size before Play.");
+        if(f.fillOutline.empty() || f.finiteLink)Checkbox(doc,"Connect adjacent tanks",f.finiteLink);
+        if(f.finiteLink)ImGui::TextWrapped("Enable on two stationary tanks touching along local X. Match cell size, height, depth, orientation and density. Open water only, no sea edge.");
         DragScalar(doc,"Initial fill height (m)",f.fillHeight,.05f,0,f.countY*f.spacing);
         DragScalar(doc,"Density (kg/m3)",f.density,1,1,10000);
         ImGui::ColorEdit3(InspectorFieldLabel("Water colour"),&f.color.x);TrackEdit(doc);
