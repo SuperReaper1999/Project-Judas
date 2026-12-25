@@ -2,6 +2,7 @@
 #include "EditorFieldFrame.h"
 #include "TransformField.h"
 #include "EditorDesign.h"
+#include "InspectorRows.h"
 
 #include <cstring>
 
@@ -9,24 +10,15 @@
 #include "imgui_internal.h"
 
 namespace {
-// Give the value the inspector's whole row. The hidden widget keeps the
-// original label's ID, including component IDs inside vector/color widgets.
-class StackedField {
+// Preserve the original ID even when the label wraps above the value.
+class ValueField {
   public:
-    explicit StackedField(const char *label) {
+    explicit ValueField(const char *label, float minimumEm = 7.f) {
         const auto id = ImGui::GetID(label);
-        const char *end = ImGui::FindRenderedTextEnd(label);
-        if (end != label) {
-            ImGui::PushTextWrapPos(0);
-            ImGui::TextUnformatted(label, end);
-            ImGui::PopTextWrapPos();
-        }
-        ImGui::SetNextItemWidth(-1);
+        InspectorRows::Caption(label, minimumEm);
         ImGui::PushOverrideID(id);
     }
-    ~StackedField() {
-        ImGui::PopID();
-    }
+    ~ValueField() { ImGui::PopID(); }
 };
 thread_local InspectorReadOnlyScope *inspectorReadOnly = nullptr;
 } // namespace
@@ -48,12 +40,12 @@ InspectorReadOnlyScope::~InspectorReadOnlyScope() {
 bool InspectorDisclosure(const char *label, bool defaultOpen, ImGuiID explicitId, float leadingIconSpace) {
     auto *owner = inspectorReadOnly;
     if (!owner)
-        return EditorDesign::Disclosure(label, defaultOpen, explicitId, leadingIconSpace);
+        return EditorDesign::Disclosure(label, defaultOpen, explicitId, leadingIconSpace, true);
     // Lift this Inspector-owned value lock only while submitting the navigation
     // item. Any separately owned outer disabled scope remains effective.
     ImGui::EndDisabled();
     inspectorReadOnly = owner->previous;
-    const bool open = EditorDesign::Disclosure(label, defaultOpen, explicitId, leadingIconSpace);
+    const bool open = EditorDesign::Disclosure(label, defaultOpen, explicitId, leadingIconSpace, true);
     ImGui::BeginDisabled();
     inspectorReadOnly = owner;
     return open;
@@ -70,6 +62,13 @@ static bool VectorField(float *values, int count, float speed, const char *forma
     for (int axis = 0; axis < count; ++axis) {
         ImGui::PushID(axis);
         if (axis) ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+        if (InspectorRows::Active() && ImGui::CalcItemWidth() > 4.6f * ImGui::GetFontSize()) {
+            const float size = ImGui::GetFontSize();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled("%c", "XYZ"[axis]);
+            ImGui::SameLine(0, size * .25f);
+            ImGui::SetNextItemWidth(ImGui::CalcItemWidth() - size);
+        }
         changed |= TransformField(values[axis], speed, format, min, max, flags);
         ImGui::PopID();
         ImGui::PopItemWidth();
@@ -90,7 +89,7 @@ void TrackEdit(EditorDocument &doc) {
 }
 
 bool DragVec2(EditorDocument &doc, const char *label, glm::vec2 &value, float speed, float min, float max) {
-    const StackedField field(label);
+    const ValueField field(label, 11.f);
     auto candidate = value;
     EditorDesign::FieldFrame frame;
     const bool changed =
@@ -104,7 +103,7 @@ bool DragVec2(EditorDocument &doc, const char *label, glm::vec2 &value, float sp
 }
 
 bool DragVec3(EditorDocument &doc, const char *label, glm::vec3 &value, float speed) {
-    const StackedField field(label);
+    const ValueField field(label, 16.f);
     auto candidate = value;
     EditorDesign::FieldFrame frame;
     const bool changed = VectorField(&candidate.x, 3, speed, "%.4g");
@@ -117,7 +116,7 @@ bool DragVec3(EditorDocument &doc, const char *label, glm::vec3 &value, float sp
 }
 
 bool DragRotation(EditorDocument &doc, const char *label, glm::quat &value) {
-    const StackedField field(label);
+    const ValueField field(label, 16.f);
     auto candidate = glm::degrees(glm::eulerAngles(glm::normalize(value)));
     EditorDesign::FieldFrame frame;
     const bool changed = VectorField(&candidate.x, 3, 0.5f, "%.3g");
@@ -132,7 +131,7 @@ bool DragRotation(EditorDocument &doc, const char *label, glm::quat &value) {
 }
 
 bool DragScalar(EditorDocument &doc, const char *label, float &value, float speed, float min, float max) {
-    const StackedField field(label);
+    const ValueField field(label);
     auto candidate = value;
     EditorDesign::FieldFrame frame;
     const bool changed = TransformField(candidate, speed, "%.4g", min, max);
@@ -145,7 +144,7 @@ bool DragScalar(EditorDocument &doc, const char *label, float &value, float spee
 }
 
 bool DragInt(EditorDocument &doc, const char *label, int &value, int min, int max) {
-    const StackedField field(label);
+    const ValueField field(label);
     auto candidate = value;
     EditorDesign::FieldFrame frame;
     const bool changed = TransformField(candidate, 1.0f, "%d", min, max);
@@ -158,7 +157,7 @@ bool DragInt(EditorDocument &doc, const char *label, int &value, int min, int ma
 }
 
 bool ColorEdit(EditorDocument &doc, const char *label, glm::vec3 &value) {
-    const StackedField field(label);
+    const ValueField field(label, 20.f);
     auto candidate = value;
     EditorDesign::FieldFrame frame;
     const bool changed =
@@ -183,7 +182,7 @@ bool Checkbox(EditorDocument &doc, const char *label, bool &value) {
 }
 
 bool TextField(EditorDocument &doc, const char *label, std::string &value) {
-    const StackedField field(label);
+    const ValueField field(label, 14.f);
     // Preserve long authored UTF-8 names, including bytes beyond the visible row.
     std::string buffer = value;
     buffer.resize(value.size() + 512);
@@ -214,7 +213,7 @@ bool StringCombo(EditorDocument &doc, const char *label, std::string &value,
 bool LabelledCombo(EditorDocument &doc, const char *label, std::string &value,
                    const std::vector<std::string> &labels, const std::vector<std::string> &values,
                    bool allowNone, const char *noneLabel) {
-    const StackedField field(label);
+    const ValueField field(label, 14.f);
     bool changed = false;
     std::string preview = value.empty() ? noneLabel : value;
     for (std::size_t i = 0; i < values.size() && i < labels.size(); ++i) {
@@ -261,8 +260,10 @@ bool LabelledCombo(EditorDocument &doc, const char *label, std::string &value,
 }
 
 bool EnumCombo(const char *label, int &value, const char *const *names, int count) {
-    const StackedField field(label);
     const char *preview = value >= 0 && value < count ? names[value] : nullptr;
+    const float minimum = preview ? ImGui::CalcTextSize(preview).x + ImGui::GetFrameHeight() +
+                                        2 * ImGui::GetStyle().FramePadding.x : 0;
+    const ValueField field(label, std::max(7.f, minimum / ImGui::GetFontSize()));
     bool open;
     {
         EditorDesign::FieldFrame frame;

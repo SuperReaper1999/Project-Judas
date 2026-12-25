@@ -1,13 +1,18 @@
 #pragma once
-#include "imgui_internal.h"
+#include "InspectorRows.h"
 
-// Cards already allocate their entire inner width to the input. Put the
-// caption above it, keeping the original widget ID for navigation and undo.
+// Inspector values use the shared keyline. Other panels retain their layout.
+// The original widget ID is used for navigation and undo.
 // For BeginCombo retain the label scope through EndCombo (the window changes).
 class InspectorFieldLabel {
     const char *inlineLabel = nullptr;
   public:
-    explicit InspectorFieldLabel(const char *name, const char *caption = nullptr) {
+    explicit InspectorFieldLabel(const char *name, const char *caption = nullptr, float valueEm = 9.f) {
+        if (InspectorRows::Active()) {
+            InspectorRows::Caption(caption ? caption : name, valueEm);
+            ImGui::PushOverrideID(ImGui::GetID(name));
+            return;
+        }
         const float spare = ImGui::GetContentRegionAvail().x - ImGui::CalcItemWidth();
         if (!caption && spare >= ImGui::CalcTextSize(name, nullptr, true).x + ImGui::GetStyle().ItemInnerSpacing.x) {
             inlineLabel = name;

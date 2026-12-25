@@ -16,8 +16,8 @@
 // something; instant widgets (checkbox, combo, selectable) commit at once.
 // Judas Design owns presentation; these wrappers retain the native input item
 // and own its document transaction. Paint must not replace LastItemData.
-// Value fields place wrapped labels above full-width controls, retaining
-// the IDs of their original labelled ImGui widgets.
+// The Inspector aligns short labels beside values. Long captions and other
+// panels use full-width rows, retaining the original labelled widget IDs.
 // Owns only the Inspector's authored-value lock. Navigation disclosures may
 // temporarily suspend this lock; an enclosing disabled host remains disabled.
 // Callers outside this owned scope get ordinary disclosure behavior.

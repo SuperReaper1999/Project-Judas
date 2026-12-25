@@ -77,9 +77,11 @@ offset. **Show all** and **Hide all** affect only render visibility. One Undo
 restores the selection edit. Raw common fields remain under Advanced batch
 properties. Select one object for the component cards.
 
-Use **Edit this object…** or **More settings** above the transform to focus on an attached
-component. **All properties** restores the other cards. Changing selection
-leaves focus. Neither action edits the scene.
+Under the object name, read the X, Y and Z columns across position, rotation
+and scale. A child uses its parent's local frame. Click a value to type, or
+drag to adjust. Choose **Find component...** to search this object's
+components by name or purpose. Pick one to focus it. **All properties** or
+changing selection returns to the full list. Searching never edits the scene.
 
 - For a starter player, **Movement** exposes speed and
   jump speed for this instance. **Capsule and ground support** controls body
@@ -94,7 +96,7 @@ leaves focus. Neither action edits the scene.
   in separate sections. Other components use their existing card names.
 
 Search attached cards by name or purpose. Open **…** on Appearance, Physics
-body, Animation, Attachment, Character movement, Audio emitter, Particle
+body, Animation, Attachment, Capsule & support, Audio emitter, Particle
 emitter, Joint, Ragdoll or Scripts to copy or paste a supported component.
 Pasting replaces that component. Use **Paste to selection** to apply a copied
 component across multiple objects. Authored changes require a scene save.
@@ -354,7 +356,7 @@ The Add component selector supports a name search and alphabetical results.
    Each attached script has **Edit script** and its exposed inspector properties.
 
 Undoing an attachment leaves its source asset on disk. Undo is not file deletion.
-The empty behaviour-slot workflow remains under **Advanced script slots** for
+The empty behaviour-slot workflow remains under **Scripts → Add another script → Add empty slot** for
 specialized authoring, but is not needed for ordinary scripting.
 
 ### Make a controllable player
@@ -567,14 +569,14 @@ Stop the rain to compare drying with Drain seconds set to 1 versus 0.
 Save the scene and use a Weather region
 with rain in Play. See [weather response and saves](judasjs/weather.md#rain-on-materials).
 
-**Whole renderable material** edits authored whole-instance factor/map overrides.
-Numeric material slots and each imported **Part material** select shared material
+**Appearance → Material on this object** overrides material parameters and maps
+for this instance. **Positional material slots** and each imported **Part material** select shared material
 assets and more specific overrides. Factor controls include **Base colour / opacity (linear)**, **Alpha mode**
 (Opaque/Cutout/Alpha blend), **Cutout threshold**, PBR/emission/normal/occlusion/UV
 settings and the five texture roles. Texture selectors offer inheritance, explicit
 removal or a registered asset. **Clear parameter and texture overrides** restores
 the inherited factors/maps. Shared material-source saves remain deliberate disk
-operations; instance authoring uses normal scene Undo/Redo.
+operations. Instance changes use normal scene Undo/Redo.
 
 Scene settings expose authored sun enable/intensity/direction/colour, ambient and
 the existing environment/background/exposure controls. Direction points toward

@@ -21,6 +21,7 @@ struct EditorToolSession {
     bool roadDirty = false, waterDirty = false;
     bool reviewPlay = false;
     std::string waterLabel = "pond";
+    const char *brushLabel = "Brush"; // Static tool label supplied by the terrain controls.
     bool resetRoad = false, resetWater = false;
     bool assetSeen = false, requested = false, forward = false, text = false;
 

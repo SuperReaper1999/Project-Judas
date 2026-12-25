@@ -328,6 +328,50 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         navigationCheck(active, name);
         if (active) ImGui::ActivateItemByID(dialog->GetID(button));
     };
+    if (std::string(route) == "properties") {
+        // Enter through the normal creation palette. Do not open the desired
+        // component in the harness: its common field must already be reachable.
+        const char *queries[] = {"point light", "render camera", "audio emitter", "static box"};
+        const char *shots[] = {"light", "camera", "audio", "box"};
+        const char *fields[] = {"Enabled##light", "Enabled", "Loop", "Render component visible"};
+        for (int n = 0; n < 4; ++n) {
+            const int at = 12 + n * 40;
+            chord(at, ImGuiKey_P, true);
+            if (frame == at+4) io.AddInputCharactersUTF8(queries[n]);
+            if (frame == at+6 || frame == at+7) io.AddKeyEvent(ImGuiKey_Enter, frame == at+6);
+            if (frame < at+11 || frame > at+37) continue;
+            const auto *object = doc.SelectedObject();
+            const auto value = [&] {
+                if (!object) return -1;
+                if (n == 0 && object->light) return int(object->light->enabled);
+                if (n == 1 && object->renderCamera) return int(object->renderCamera->enabled);
+                if (n == 2 && object->audioEmitter) return int(object->audioEmitter->loop);
+                if (n == 3 && object->render && object->render->shape == SceneShape::Box) return int(object->render->visible);
+                return -1;
+            };
+            static int initial = -1;
+            if (frame == at+13) {
+                initial = value();
+                navigationCheck(initial >= 0, queries[n]);
+                screenshot(std::string(autotest) + "." + shots[n] + ".png");
+            }
+            if (frame == at+15)
+                if (auto *panel = draftPanel("Inspector component properties"))
+                    ImGui::ActivateItemByID(panel->GetID(fields[n]));
+            if (frame == at+19) navigationCheck(value() == 1 - initial, fields[n]);
+            chord(at+20, ImGuiKey_Z);
+            if (frame == at+24) navigationCheck(value() == initial, "undo only selected property");
+            chord(at+25, ImGuiKey_Z, true);
+            if (frame == at+29) navigationCheck(value() == 1 - initial, "redo selected property");
+            chord(at+30, ImGuiKey_Z);
+            chord(at+33, ImGuiKey_Z);
+            if (frame == at+37) {
+                navigationCheck(!doc.IsDirty() && !doc.CanUndo(), "undo creation returns to clean scene");
+                if (n == 3) app.m_quit = true;
+            }
+        }
+        return;
+    }
     if (std::string(route) == "gravity") {
         chord(12, ImGuiKey_P, true);
         if(frame==16)io.AddInputCharactersUTF8("faithful");
@@ -476,7 +520,58 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             screenshot(std::string(autotest) + ".occupied.png");
             if (properties) ImGui::ActivateItemByID(ImHashStr("Cancel extension", 0, properties->GetID("Landscape tools")));
         }
-        if (frame == 65) app.m_quit = true;
+        if (frame == 65 || frame == 67 || frame == 69) {
+            if (auto *inspector = ImGui::FindWindowByName("Inspector"))
+                ViewportPointer({inspector->DC.CursorStartPos.x + 38, inspector->DC.CursorStartPos.y + 13},
+                                frame == 65 ? -1 : int(frame == 67), "Inspector");
+        }
+        chord(74, ImGuiKey_A);
+        if (frame == 77) io.AddInputCharactersUTF8("Ridge");
+        if (frame == 80 || frame == 81) io.AddKeyEvent(ImGuiKey_Enter, frame == 80);
+        if (frame == 84)
+            navigationCheck(doc.SelectedObject() && doc.SelectedObject()->name == "Ridge" && doc.IsDirty(),
+                            "rename the selected landscape from its title");
+        chord(86, ImGuiKey_Z);
+        if (frame == 91) {
+            navigationCheck(doc.SelectedObject() && doc.SelectedObject()->name != "Ridge" &&
+                            !doc.IsDirty() && tiles() == 2, "one undo restores the full title only");
+        }
+        auto &viewport = app.m_sceneViewport;
+        auto activate = [&](const char *panel, const char *button) {
+            auto *w = draftPanel(panel);
+            navigationCheck(w != nullptr, panel);
+            if (w) ImGui::ActivateItemByID(w->GetID(button));
+        };
+        auto &popups = ImGui::GetCurrentContext()->OpenPopupStack;
+        auto *popup = popups.empty() ? nullptr : popups.back().Window;
+        if (frame == 94) activate("Inspector component properties", "Road");
+        if (frame == 99) activate("Road draft", "Second tile");
+        if (frame == 103 || frame == 132) {
+            navigationCheck(popup != nullptr, "opened second tile picker");
+            if (popup)
+                for (const auto &o : doc.GetScene().Objects())
+                    if (o.landscape && o.id != 1)
+                        ImGui::ActivateItemByID(ImHashStr(o.name.c_str(), 0, popup->GetID(std::to_string(o.id).c_str())));
+        }
+        if (frame == 108) {
+            navigationCheck(viewport.road.landscape == 1 && viewport.road.gradeNeighbour != 0 &&
+                            viewport.road.points.empty() && !doc.IsDirty(), "paired road target without grading");
+            screenshot(std::string(autotest) + ".paired-road.png");
+        }
+        if (frame == 110)
+            ImGui::ActivateItemByID(ImGui::FindWindowByName("Inspector")->GetID("Back to selection"));
+        if (frame == 115) activate("Inspector component properties", "Water");
+        if (frame == 119) activate("Water draft", "Shape");
+        if (frame == 123 && popup)
+            ImGui::ActivateItemByID(ImHashStr("River", 0, popup->GetID(1)));
+        if (frame == 128) activate("Water draft", "Second tile");
+        if (frame == 137) {
+            navigationCheck(viewport.lake.terrain == 1 && viewport.lake.second == viewport.road.gradeNeighbour &&
+                            viewport.lake.second != 0 && viewport.lake.points.empty() && !doc.IsDirty(),
+                            "paired river target without cutting");
+            screenshot(std::string(autotest) + ".paired-river.png");
+            app.m_quit = true;
+        }
         return;
     }
 
@@ -1112,7 +1207,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
     if (autotestFrame < 12) return;
     constexpr const char *labels[] = {"Landscape (terrain)...", "Road spline...", "Water Brush...",
                                       "Third-person player (JS + motor)", "Undo scene"};
-    constexpr const char *terms[] = {"heightmap", "kerb", "shoreline", "tps", "undo"};
+    constexpr const char *terms[] = {"heightmap", "kerb", "pond", "tps", "undo"};
     if (step == 5 && !menu) {
         // Enter the palette through Edit, then open the existing asset tools.
         if (tick == 0) {
@@ -1148,6 +1243,9 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                 ImGui::ActivateItemByID(ImHashStr("Edit", 0, ImHashStr("##MenuBar", 0, bar->ID)));
             else if (auto *tools = ImGui::FindWindowByName("##workspaceToolbar"))
                 ImGui::ActivateItemByID(tools->GetID("Create"));
+        } else if (step == 2) {
+            if (const auto *bar = ImGui::FindWindowByName("##MainMenuBar"))
+                ImGui::ActivateItemByID(ImHashStr("Find tools...", 0, ImHashStr("##MenuBar", 0, bar->ID)));
         } else {
             io.AddKeyEvent(ImGuiMod_Ctrl, true);
             io.AddKeyEvent(ImGuiMod_Shift, true);

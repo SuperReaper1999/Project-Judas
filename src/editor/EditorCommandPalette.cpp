@@ -1,6 +1,7 @@
 #include "EditorCommandPalette.h"
 #include "EditorPanels.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 
 bool EditorCommandPalette::Begin(EditorPanelState &state, bool captured) {
     const auto &io = ImGui::GetIO();
@@ -36,6 +37,13 @@ std::string EditorCommandPalette::Choose(const std::vector<EditorAction> &action
     for (const auto &action : actions)
         if (action.Matches(query))
             matches.push_back(&action);
+    // Pressing Enter on the exact name must not choose a looser match
+    // such as "2D box (static)" for "Static box". Keep other results stable.
+    if (*query) {
+        const auto exact = std::find_if(matches.begin(), matches.end(),
+                                        [&](auto *a) { return ImStricmp(a->label.c_str(), query) == 0; });
+        if (exact != matches.end()) std::rotate(matches.begin(), exact, exact + 1);
+    }
     const int move = int(ImGui::IsKeyPressed(ImGuiKey_DownArrow)) - int(ImGui::IsKeyPressed(ImGuiKey_UpArrow));
     selected = std::clamp(selected + move, 0, std::max(0, int(matches.size()) - 1));
     const bool enter = !ImGui::IsWindowAppearing() && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||

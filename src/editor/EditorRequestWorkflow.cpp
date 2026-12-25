@@ -353,11 +353,10 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
                 error, r.createKind == "third-person-player");
             createdId = id;
             context.panels.status =
-                id ? "Player created. Save scene, then Play: WASD / mouse / Space; V switches camera. Escape "
-                     "releases mouse. Unedited starter camera disabled."
+                id ? "Save, then Play. WASD to move, Space to jump, V to change camera. Esc releases the mouse."
                    : error;
             if (id)
-                context.panels.revealComponent = "Character motor";
+                context.panels.revealComponent = "Scripts";
         } else if (r.createKind == "pause-menu-example") {
             std::string error;
             const auto id = CreateEditorPauseExample(context.document, context.project, context.host.Assets(),

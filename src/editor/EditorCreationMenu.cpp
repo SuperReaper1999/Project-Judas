@@ -52,7 +52,7 @@ const std::vector<EditorAction> &EditorCreationActions() {
             {"open.road", "Road spline...", "Open the spline tool.", "World",
              "railway rails street pavement highway kerb", {}},
             {"open.water", "Water Brush...", "Open the water body tool.", "World",
-             "lake river coast sea shoreline", {}}
+             "pond lake river coast sea shoreline", {}}
         };
         for (const auto &item : items) {
             const std::string kind = item.kind;

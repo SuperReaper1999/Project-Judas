@@ -2,6 +2,7 @@
 #include "EditorPlaySession.h"
 #include "InteractivePlay.h"
 #include "EditorSceneViewport.h"
+#include "WorldDraftControls.h"
 #include "EditorAssetPreview.h"
 #include "EditorContext.h"
 #include "EditorCreationMenu.h"
@@ -412,7 +413,13 @@ void EditorSceneViewport::DrawWorldControls(EditorContext &context, TerrainV2Edi
         }
     }
     ImGui::Separator();
-    if (ImGui::BeginChild(route ? "Road draft" : "Water draft")) {
+    const float footer = route ? WorldDraft::FooterHeight(road.layout ? "Apply junction" : "Apply road",
+                                       session.roadDirty, !road.layout && road.points.size() >= 2) :
+                                 WorldDraft::FooterHeight("Apply", session.waterDirty, false);
+    const bool visible = ImGui::BeginChild(route ? "Road draft" : "Water draft", {0, -footer});
+    const auto owner = ImGui::GetID("");
+    if (visible) {
+        const InspectorRows rows;
         ImGui::PushItemWidth(-1);
         if (route) {
             if (ImGui::IsWindowAppearing() && !session.roadDirty && !session.reviewPlay) {
@@ -434,11 +441,18 @@ void EditorSceneViewport::DrawWorldControls(EditorContext &context, TerrainV2Edi
                 session.resetWater = true;
             }
             beforeWater = lake;
-            LakeBrush::Controls(lake, context, terrain);
+            LakeBrush::Controls(lake, context);
         }
         ImGui::PopItemWidth();
     }
     ImGui::EndChild();
+    if (visible) {
+        // Preserve control identity and draft ownership across the scroll boundary.
+        ImGui::PushOverrideID(owner);
+        if (route) RoadSpline::Footer(road, context, terrain);
+        else LakeBrush::Footer(lake, context, terrain);
+        ImGui::PopID();
+    }
 }
 
 void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSeconds, TerrainV2Editor *terrain,

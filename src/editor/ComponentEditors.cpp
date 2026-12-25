@@ -1,5 +1,6 @@
 #include "authoring/AuthoringDocument.h"
 #include "InspectorFieldLabel.h"
+#include "InspectorRows.h"
 #include "../PowertrainAuthoring.h"
 #include "SkeletonAuthoring.h"
 #include <set>
@@ -137,9 +138,12 @@ void CommitInspectorAsset(EditorDocument &doc, std::string &field, const std::st
 void AssetField(EditorDocument& doc, const char* label, std::string& assetId, AssetType type, bool allowNone,
                 EditorPanelState& state) {
     const auto *existing = state.assets ? state.assets->Find(assetId) : nullptr;
-    const auto preview = existing ? existing->relativePath : assetId.empty() ? "(none)" : assetId;
-    ImGui::TextWrapped("%s",label);
-    ImGui::SetNextItemWidth(-1);
+    const auto preview = existing ? std::filesystem::u8path(existing->relativePath).filename().u8string() :
+                         assetId.empty() ? "Choose asset..." : "Missing asset";
+    // Keep the useful end of long paths visible. The picker and tooltip still
+    // distinguish files with the same name by path and stable ID.
+    InspectorRows::Caption(label, std::max(9.f, (ImGui::CalcTextSize(preview.c_str()).x +
+                           ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().FramePadding.x) / ImGui::GetFontSize()));
     ImGui::PushOverrideID(ImGui::GetID(label));
     if (ImGui::BeginCombo("", preview.c_str(), ImGuiComboFlags_HeightLarge)) {
         std::string picked;
@@ -352,6 +356,7 @@ void DrawScripts(EditorDocument &doc, SceneObject &o, EditorPanelState &state) {
         ImGui::PushID(static_cast<int>(i));
         const auto *record = state.assets ? state.assets->Find(slot.asset) : nullptr;
         if (record && !record->missing) {
+            ImGui::AlignTextToFramePadding();
             const auto name = std::filesystem::u8path(record->relativePath).filename().u8string();
             ImGui::TextWrapped("%s", name.c_str());
             ImGui::SetItemTooltip("%s", record->relativePath.c_str());
@@ -359,16 +364,16 @@ void DrawScripts(EditorDocument &doc, SceneObject &o, EditorPanelState &state) {
             ImGui::TextDisabled("Choose a script for this slot");
             AssetField(doc, "Script asset", slot.asset, AssetType::Script, false, state);
         } else if (state.assets) {
-            ImGui::TextWrapped("Script is missing. Open Script options to choose a replacement.");
+            ImGui::TextWrapped("Script is missing. Choose Replace or remove script below.");
         } else {
             ImGui::TextWrapped("Script attached. Open its project to inspect the source.");
         }
-        Checkbox(doc, "Enabled", slot.enabled);
-        EditorPanelWidgets::NextActionOnRow("Edit script");
+        if (record && !record->missing) EditorPanelWidgets::NextActionOnRow("Edit script");
         ImGui::BeginDisabled(slot.asset.empty());
         if (EditorDesign::ActionButton("Edit script", EditorDesign::Tone::Secondary))
             state.editScriptAsset = slot.asset;
         ImGui::EndDisabled();
+        Checkbox(doc, "Enabled", slot.enabled);
         // Native inspection may need a first compile. A folded section
         // must never pay that cost just because the entity was selected.
         const bool native = JudasCompiled::ModuleHost::load != nullptr;
@@ -403,20 +408,15 @@ void DrawScripts(EditorDocument &doc, SceneObject &o, EditorPanelState &state) {
                     for (auto &f : fields) {
                         const auto fieldId = ImGui::GetID(f.name.c_str());
                         const auto label = ScriptPropertyLabel(f.name);
-                        ImGui::PushTextWrapPos(0);
-                        ImGui::TextUnformatted(label.c_str());
-                        ImGui::PopTextWrapPos();
-                        ImGui::SetItemTooltip("Script property: %s", f.name.c_str());
-                        ImGui::SetNextItemWidth(-1);
+                        if (f.type != "boolean")
+                            InspectorRows::Caption(label.c_str(), f.type == "number" ? 7.f : 14.f);
                         ImGui::PushOverrideID(fieldId);
                         bool changed = false;
                         if (f.type == "boolean") {
-                            changed = EditorDesign::Toggle("", &f.boolean);
-                            ImGui::SameLine();
-                            ImGui::TextUnformatted(f.boolean ? "On" : "Off");
+                            changed = EditorDesign::Toggle("", &f.boolean, label.c_str());
                         } else if (f.type == "number") {
                             EditorDesign::FieldFrame field;
-                            changed = ImGui::InputDouble("", &f.number);
+                            changed = ImGui::InputDouble("", &f.number, 0, 0, "%.9g");
                         } else if (f.type == "entity") {
                             SceneObjectId id = 0;
                             try {
@@ -452,6 +452,7 @@ void DrawScripts(EditorDocument &doc, SceneObject &o, EditorPanelState &state) {
                             if (changed)
                                 f.text = value;
                         }
+                        ImGui::SetItemTooltip("Script property: %s", f.name.c_str());
                         ImGui::PopID();
                         if (changed) {
                             doc.BeginEdit();
@@ -465,7 +466,7 @@ void DrawScripts(EditorDocument &doc, SceneObject &o, EditorPanelState &state) {
             if (!error.empty())
                 ImGui::TextWrapped("Script metadata: %s", error.c_str());
         }
-        if (InspectorDisclosure("Script options")) {
+        if (InspectorDisclosure("Replace or remove script", false, ImGui::GetID("Script options"))) {
             if (!slot.asset.empty())
                 AssetField(doc, "Script asset", slot.asset, AssetType::Script, false, state);
             if (EditorDesign::ActionButton("Remove behaviour", EditorDesign::Tone::Danger))
@@ -480,23 +481,13 @@ void DrawScripts(EditorDocument &doc, SceneObject &o, EditorPanelState &state) {
         o.scripts.erase(o.scripts.begin() + remove);
         doc.CommitEdit();
     }
-    if (InspectorDisclosure("Advanced script slots")) {
-        if (ImGui::Button("Add empty slot")) {
-            doc.BeginEdit();
-            uint64_t id = 1;
-            for (const auto &slot : o.scripts)
-                id = std::max(id, slot.id + 1);
-            o.scripts.push_back({id, "", true, "{}"});
-            doc.CommitEdit();
-        }
-    }
+
 }
 
 
 void DrawAudioEmitter(EditorDocument& doc,SceneObject& o,EditorPanelState& state){
     auto& a=*o.audioEmitter;
     AssetField(doc,"Audio clip",a.asset,AssetType::Audio,true,state);
-    if (a.asset.empty()) ImGui::TextWrapped("Choose a clip for this emitter. Playback settings belong to this object.");
     Checkbox(doc,"Enabled",a.enabled);Checkbox(doc,"Play on start",a.playOnStart);
     Checkbox(doc,"Loop",a.loop);Checkbox(doc,"Spatial (3D)",a.spatial);
     DragScalar(doc,"Volume",a.volume,.01f,0,1);DragScalar(doc,"Pitch",a.pitch,.01f,.125f,8);
@@ -516,7 +507,7 @@ void DrawAudioEmitter(EditorDocument& doc,SceneObject& o,EditorPanelState& state
         Checkbox(doc,"Geometry obstruction",a.occlusion);
         if(a.occlusion){
             bool linked=a.doorway.has_value();
-            if(ImGui::Checkbox("Route around walls through a doorway",&linked)){
+            if(EditorDesign::Toggle("Route around walls through a doorway",&linked)){
                 doc.BeginEdit();
                 if(linked)a.doorway=glm::vec3(0);
                 else a.doorway.reset();
@@ -546,12 +537,7 @@ void DrawAudioListener(EditorDocument& doc,SceneObject& o,EditorPanelState&){
 
 void DrawRenderCamera(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
     auto& c = *o.renderCamera;
-    if(state.project)DrawCategoryMask(doc,"Render mask",c.renderMask,state.project->Settings().classification.render);
     Checkbox(doc, "Enabled", c.enabled);
-    Checkbox(doc, "Shadows", c.shadows);
-    DragInt(doc, "Target width", c.width, 1, 4096);
-    DragInt(doc, "Target height", c.height, 1, 4096);
-    DragInt(doc, "Every N rendered frames", c.updateEveryFrames, 1, 100000);
     int projection=int(c.lens.projection);
     if(ImGui::Combo(InspectorFieldLabel("Projection"),&projection,"Perspective\0Orthographic (2D)\0")){doc.BeginEdit();c.lens.projection=CameraProjectionKind(projection);if(projection==0)c.lens.pixelPerfect=false;doc.CommitEdit();}
     if(projection==0)DragScalar(doc, "Vertical FOV (deg)", c.verticalFovDegrees, 0.1f, 1.0f, 178.0f);
@@ -560,9 +546,17 @@ void DrawRenderCamera(EditorDocument& doc, SceneObject& o, EditorPanelState& sta
         Checkbox(doc,"Pixel-perfect canvas",c.lens.pixelPerfect);
         if(c.lens.pixelPerfect){DragInt(doc,"Canvas width",c.lens.referenceWidth,1,4096);DragInt(doc,"Canvas height",c.lens.referenceHeight,1,4096);DragScalar(doc,"Pixels per world unit",c.lens.pixelsPerUnit,.1f,.01f,65536);ImGui::TextWrapped("Canvas / pixels per unit sets the visible size. Integer scaling adds letterboxing; smaller windows downscale.");}
     }
-    DragScalar(doc, "Near plane", c.nearPlane, 0.01f, 0.001f, 100000.0f);
-    DragScalar(doc, "Far plane", c.farPlane, 1.0f, 0.002f, 1000000.0f);
-    ImGui::TextDisabled("Local -Z forward / +Y up. Live output in Play.");
+    if (InspectorDisclosure("Output and clipping")) {
+        Checkbox(doc, "Shadows", c.shadows);
+        DragInt(doc, "Target width", c.width, 1, 4096);
+        DragInt(doc, "Target height", c.height, 1, 4096);
+        DragInt(doc, "Every N rendered frames", c.updateEveryFrames, 1, 100000);
+        if (state.project)
+            DrawCategoryMask(doc, "Render mask", c.renderMask, state.project->Settings().classification.render);
+        DragScalar(doc, "Near plane", c.nearPlane, 0.01f, 0.001f, 100000.0f);
+        DragScalar(doc, "Far plane", c.farPlane, 1.0f, 0.002f, 1000000.0f);
+    }
+    ImGui::TextWrapped("Forward is local -Z. Check the image in Play.");
 }
 
 void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
@@ -624,6 +618,11 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
         ImGui::TextWrapped("Drag an image here or into the scene. Sorting changes drawing only; sprite visuals add no collision. Add a Body component and choose Native 2D for real collision.");
         return;
     }
+    if (r.shape == SceneShape::Mesh) AssetField(doc, "Mesh", r.meshAsset, AssetType::Mesh, false, state);
+    if (r.shape == SceneShape::Box) DragVec3(doc, "Half extents", r.halfExtents, 0.01f);
+    if (r.shape == SceneShape::Sphere) DragScalar(doc, "Radius", r.radius, 0.01f, 0.001f, 100000.0f);
+    ColorEdit(doc, "Color", r.color);
+    DragScalar(doc, "Alpha", r.alpha, 0.01f, 0.0f, 1.0f);
     auto publish=[&](MaterialOverride& destination,const MaterialDefinition& source){
         auto candidate=destination;
         // The group forwards the active child and its deactivation. Keep one
@@ -641,9 +640,10 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
         TrackEdit(doc);
     };
     MaterialDefinition wholeBase;wholeBase.model=MaterialModel::Legacy;wholeBase.baseColor=glm::vec4(r.color,r.alpha);
-    ImGui::SeparatorText("Materials");
-    ImGui::TextWrapped("Override this object here. Open a part to change its shared material or make a separate copy.");
-    if(ImGui::CollapsingHeader("Whole renderable material"))publish(r.instanceOverrides,wholeBase);
+    if (InspectorDisclosure("Material on this object", false, ImGui::GetID("Whole renderable material"))) {
+        ImGui::TextWrapped("Overrides apply to this object only.");
+        publish(r.instanceOverrides,wholeBase);
+    }
     if(!r.runtimeMaterials.empty()&&ImGui::Button("Clear saved runtime material bindings")){doc.BeginEdit();r.runtimeMaterials.clear();doc.CommitEdit();}
     // Show the inherited values at this layer, excluding later part/runtime edits.
     auto editSlot=[&](MaterialSlot& slot, unsigned index, const MaterialSlot* shared,
@@ -701,16 +701,27 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
         return it==r.sourceMaterials.end()?nullptr:&it->second;
     };
     const auto* meshParts=state.resources?state.resources->TryGetModelParts(r.meshAsset):nullptr;
-    if(ImGui::Button("Add positional material slot")){doc.BeginEdit();if(r.materials.size()<64)r.materials.push_back({});doc.CommitEdit();}
-    for(size_t i=0;i<r.materials.size();++i){
-        ImGui::PushID(int(i));auto& slot=r.materials[i];
-        if(ImGui::TreeNode("Material slot","Part position %zu (numeric binding)",i)){
-            const auto* part=meshParts&&i<meshParts->size()?&meshParts->at(i):nullptr;
-            if(part)ImGui::TextWrapped("%s -> source %s",part->part.c_str(),part->sourceMaterialKey.c_str());
-            editSlot(slot,unsigned(i),part?sharedSlot(part->sourceMaterialKey):nullptr,nullptr);
-            ImGui::TreePop();
+    if (r.shape == SceneShape::Mesh && meshParts && !meshParts->empty())
+        ImGui::TextWrapped("Open a part to edit a shared material or make a separate copy.");
+    if (InspectorDisclosure("Positional material slots", !r.materials.empty())) {
+        ImGui::TextWrapped("Use draw order only when a stable part or source binding is unavailable.");
+        ImGui::BeginDisabled(r.materials.size() >= 64);
+        if (ImGui::Button("Add positional material slot")) {
+            doc.BeginEdit();
+            r.materials.push_back({});
+            doc.CommitEdit();
         }
-        ImGui::PopID();
+        ImGui::EndDisabled();
+        for(size_t i=0;i<r.materials.size();++i){
+            ImGui::PushID(int(i));auto& slot=r.materials[i];
+            if(ImGui::TreeNode("Material slot","Part position %zu (numeric binding)",i)){
+                const auto* part=meshParts&&i<meshParts->size()?&meshParts->at(i):nullptr;
+                if(part)ImGui::TextWrapped("%s -> source %s",part->part.c_str(),part->sourceMaterialKey.c_str());
+                editSlot(slot,unsigned(i),part?sharedSlot(part->sourceMaterialKey):nullptr,nullptr);
+                ImGui::TreePop();
+            }
+            ImGui::PopID();
+        }
     }
     if((r.shape==SceneShape::Mesh||o.deformable)&&state.resources) {
         std::shared_ptr<const DeformableAsset> material;
@@ -785,40 +796,39 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
         } else ImGui::TextDisabled("Imported parts become available when the mesh is ready.");
     }
 
-    if (r.shape == SceneShape::Box) DragVec3(doc, "Half extents", r.halfExtents, 0.01f);
-    if (r.shape == SceneShape::Sphere) DragScalar(doc, "Radius", r.radius, 0.01f, 0.001f, 100000.0f);
-    ColorEdit(doc, "Color", r.color);
-    DragScalar(doc, "Alpha", r.alpha, 0.01f, 0.0f, 1.0f);
-    if(r.shape==SceneShape::Mesh||r.shape==SceneShape::Box||r.shape==SceneShape::Sphere||r.shape==SceneShape::Sprite){
-        Checkbox(doc,"Optional decoration",r.decorative);
-        if(r.decorative)
-            DragScalar(doc,"Decorative distance (m, 0 unlimited)",r.decorativeDistance,1,0,1000000);
-    }
-    if(r.shape==SceneShape::Mesh){DragScalar(doc,"LOD tolerance multiplier",r.lodMultiplier,.1f,0,32);ImGui::TextDisabled("Cooked meshes: 0 forces full detail; 1 uses the cooked pixel error.");}
-    if (r.shape == SceneShape::Box || r.shape == SceneShape::Sphere || r.shape == SceneShape::Mesh) {
-        const auto* selected = doc.GetScene().Find(r.textureCamera);
-        const std::string label = selected ? selected->name : (r.textureCamera ? "(missing camera)" : "(disk/untextured)");
-        if (InspectorFieldLabel field("Camera texture"); ImGui::BeginCombo(field, label.c_str())) {
-            if (ImGui::Selectable("(disk/untextured)", r.textureCamera == 0)) {
-                doc.BeginEdit(); r.textureCamera = 0; doc.CommitEdit();
-            }
-            for (const auto& camera : doc.GetScene().Objects()) {
-                if (!camera.renderCamera) continue;
-                ImGui::PushID(static_cast<int>(camera.id));
-                if (ImGui::Selectable(camera.name.c_str(), r.textureCamera == camera.id)) {
-                    doc.BeginEdit(); r.textureCamera = camera.id; r.textureAsset.clear(); doc.CommitEdit();
-                }
-                ImGui::PopID();
-            }
-            ImGui::EndCombo();
+    if ((r.shape == SceneShape::Box || r.shape == SceneShape::Sphere || r.shape == SceneShape::Mesh) &&
+        InspectorDisclosure("Textures, shadows and distance")) {
+        Checkbox(doc, "Optional decoration", r.decorative);
+        if (r.decorative)
+            DragScalar(doc, "Decorative distance (m, 0 unlimited)", r.decorativeDistance, 1, 0, 1000000);
+        if (r.shape == SceneShape::Mesh) {
+            DragScalar(doc, "LOD tolerance multiplier", r.lodMultiplier, .1f, 0, 32);
+            ImGui::TextWrapped("Use 0 for full detail or 1 for the cooked pixel error.");
         }
-    }
-    if (r.shape == SceneShape::Mesh) {
-        AssetField(doc, "Mesh", r.meshAsset, AssetType::Mesh, false, state);
-        Checkbox(doc, "Cast shadows", r.castShadows);
-        AssetField(doc, "Shadow mesh", r.shadowMeshAsset, AssetType::Mesh, true, state);
-        if (!r.textureCamera) AssetField(doc, "Texture", r.textureAsset, AssetType::Texture, true, state);
-        ImGui::TextDisabled("Drag an asset from the Asset Browser onto a field.");
+        {
+            const auto* selected = doc.GetScene().Find(r.textureCamera);
+            const std::string label = selected ? selected->name : (r.textureCamera ? "(missing camera)" : "(disk/untextured)");
+            if (InspectorFieldLabel field("Camera texture"); ImGui::BeginCombo(field, label.c_str())) {
+                if (ImGui::Selectable("(disk/untextured)", r.textureCamera == 0)) {
+                    doc.BeginEdit(); r.textureCamera = 0; doc.CommitEdit();
+                }
+                for (const auto& camera : doc.GetScene().Objects()) {
+                    if (!camera.renderCamera) continue;
+                    ImGui::PushID(static_cast<int>(camera.id));
+                    if (ImGui::Selectable(camera.name.c_str(), r.textureCamera == camera.id)) {
+                        doc.BeginEdit(); r.textureCamera = camera.id; r.textureAsset.clear(); doc.CommitEdit();
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+        }
+        if (r.shape == SceneShape::Mesh) {
+            Checkbox(doc, "Cast shadows", r.castShadows);
+            AssetField(doc, "Shadow mesh", r.shadowMeshAsset, AssetType::Mesh, true, state);
+            if (!r.textureCamera) AssetField(doc, "Texture", r.textureAsset, AssetType::Texture, true, state);
+            ImGui::TextDisabled("Drag an asset from the Asset Browser onto a field.");
+        }
     }
     if (r.shape == SceneShape::Compound) {
         ColorEdit(doc, "Wall color", r.secondaryColor);
@@ -1171,17 +1181,9 @@ static void DrawSurface(EditorDocument& doc,SceneObject& o,EditorPanelState& sta
 
 void DrawBody(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
     SceneBodyComponent& b = *o.body;
-    ImGui::SeparatorText("Collision and motion");
-    DrawSurface(doc,o,state);
-    Checkbox(doc,"Sensor (events, no response)",b.sensor);
     Checkbox(doc,"Collider enabled",b.enabled);
-    if (state.project && InspectorDisclosure("Collision filtering")) {
-        DrawCategoryLayer(doc,"Collision layer",b.collisionLayer,state.project->Settings().classification.collision);
-        DrawCategoryMask(doc,"Collision mask",b.collisionMask,state.project->Settings().classification.collision);
-    }
     Combo(doc, "Motion", b.motion, kMotionNames, 3);
     ImGui::SetItemTooltip("Static holds its pose. Dynamic responds to forces and contacts. Kinematic follows explicit script targets or velocities.");
-    ImGui::SeparatorText("Collider shape");
     const char* shapes[]={kBodyShapeNames[0],kBodyShapeNames[1],kBodyShapeNames[2],kBodyShapeNames[3],kBodyShapeNames[4],kBodyShapeNames[5],kBodyShapeNames[6],"Native 2D"};
     int shape=b.shape==SceneShape::Planar?7:int(b.shape);
     if(ImGui::Combo(InspectorFieldLabel("Collider"),&shape,shapes,8)) {
@@ -1201,6 +1203,12 @@ void DrawBody(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
     }
     if (b.shape == SceneShape::Box) DragVec3(doc, "Half extents##body", b.halfExtents, 0.01f);
     if (b.shape == SceneShape::Sphere) DragScalar(doc, "Radius##body", b.radius, 0.01f, 0.001f, 100000.0f);
+    Checkbox(doc,"Sensor (events, no response)",b.sensor);
+    DrawSurface(doc,o,state);
+    if (state.project && InspectorDisclosure("Collision filtering")) {
+        DrawCategoryLayer(doc,"Collision layer",b.collisionLayer,state.project->Settings().classification.collision);
+        DrawCategoryMask(doc,"Collision mask",b.collisionMask,state.project->Settings().classification.collision);
+    }
     if (b.shape == SceneShape::Compound) {
         ImGui::Text("%zu children (one body; summed mass volumes)", b.compoundBoxes.size());
         for (std::size_t i = 0; i < b.compoundBoxes.size(); ++i) {
@@ -1261,15 +1269,17 @@ void DrawLight(EditorDocument& doc, SceneObject& o, EditorPanelState&) {
     Checkbox(doc,"Enabled##light",l.enabled);
     Combo(doc, "Kind##light", l.kind, kLightKindNames, 2);
     DragScalar(doc,"Intensity##light",l.intensity,.1f,0,10000);
-    Checkbox(doc,"Request shadow##light",l.castsShadow);
-    DragScalar(doc,"Shadow priority##light",l.shadowPriority,.1f,-10000,10000);
-    ImGui::TextDisabled("Point and spot shadows share a bounded per-view source budget. Dirty selected shadows update immediately.");
     ColorEdit(doc, "Color##light", l.color);
     DragScalar(doc, "Range", l.range, 0.1f, 0.0f, 10000.0f);
     if (l.kind == SceneLightKind::Spot) {
         DragScalar(doc, "Inner cone (deg)", l.innerConeDegrees, 0.5f, 0.0f, 89.0f);
         DragScalar(doc, "Outer cone (deg)", l.outerConeDegrees, 0.5f, 0.0f, 89.0f);
         ImGui::TextDisabled("A spot light faces this object's local -Z.");
+    }
+    Checkbox(doc, "Request shadow##light", l.castsShadow);
+    if (InspectorDisclosure("Shadow settings")) {
+        DragScalar(doc, "Shadow priority##light", l.shadowPriority, .1f, -10000, 10000);
+        ImGui::TextWrapped("Lights share a shadow budget. Higher priority favours this light.");
     }
 }
 

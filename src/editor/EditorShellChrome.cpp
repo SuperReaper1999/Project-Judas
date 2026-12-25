@@ -388,6 +388,13 @@ void DrawEditorMainMenu(EditorDocument &doc, EditorPanelState &state, EditorRequ
             requests.runProject = true;
         ImGui::EndMenu();
     }
+    // Always use the same searchable action list as the keyboard shortcut.
+    if (ImGui::GetContentRegionAvail().x > ImGui::CalcTextSize("Find tools...").x +
+                                             2 * ImGui::GetStyle().FramePadding.x) {
+        if (ImGui::SmallButton("Find tools..."))
+            state.commandPaletteRequested = true;
+        ImGui::SetItemTooltip("Search tools, panels and commands (Ctrl+Shift+P)");
+    }
     const char *projectName = hasProject ? state.project->Settings().name.c_str() : "No project";
     const std::string context = std::string(projectName) + "  /  " +
                                 (editing            ? "EDIT"
@@ -422,7 +429,13 @@ void DrawStatusBar(EditorDocument &doc, EditorPanelState &state) {
         if (session.waterDirty) message += "  |  Pending " + session.waterLabel + " draft";
     }
     message += doc.IsDirty() ? "  |  Unsaved scene  |  " : "  |  ";
-    message += state.status;
+    if (state.mode == EditorMode::Edit && state.status.rfind("Opened project ", 0) == 0)
+        message += state.view2D ? "Middle drag to pan. Wheel to zoom. F to frame." :
+                                 "Middle drag to pan. Right drag to orbit a selection. F to frame.";
+    else if (!doc.Path().empty() && state.status == "Saved " + doc.Path())
+        message += "Saved " + std::filesystem::path(doc.Path()).filename().string();
+    else
+        message += state.status;
     const auto lo = ImGui::GetCursorScreenPos();
     const float end = lo.x + ImGui::GetContentRegionAvail().x;
     ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), lo, {end, lo.y + ImGui::GetFontSize()},

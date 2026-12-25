@@ -391,11 +391,13 @@ void ScriptPropertyLayoutAndUndo() {
                "stacked script property preserves its original named native widget ID"))
         return;
     const auto field = ImGui::WindowRectRelToAbs(properties, properties->NavRectRel[ImGuiNavLayer_Main]);
-    // The shared Surface owns an explicit 12px right inset. Its temporary
-    // WorkRect is restored after drawing, so use that documented content edge.
-    const float cardContentRight = properties->WorkRect.Max.x - 12.f * ImGui::GetIO().FontGlobalScale;
-    const float available = cardContentRight - field.Min.x;
-    Check(field.GetWidth() >= available - 2 && field.Max.x <= cardContentRight + 1 &&
+    // A long caption needs the entire row underneath, including space
+    // recovered by removing the old card margins. Test both edges.
+    const float inset = 3.f * ImGui::GetIO().FontGlobalScale;
+    const float cardContentRight = properties->WorkRect.Max.x - inset;
+    const float available = properties->WorkRect.GetWidth() - 2 * inset;
+    Check(field.GetWidth() >= available - 2 && field.Min.x >= properties->ClipRect.Min.x - 1 &&
+              field.Max.x <= cardContentRight + 1 &&
               field.Max.x <= properties->ClipRect.Max.x + 1,
           "script value uses the readable available width inside a 293-pixel Inspector");
     const auto textColor = ImGui::GetColorU32(ImGuiCol_Text);
@@ -453,6 +455,23 @@ void FocusedSpecialists() {
         Check(ui.Bytes() == after, "specialist redo");
         ui.Activate(ui.Window()->GetID("All properties"), false);
         Check(ui.state.inspectorTask.empty(), "return to all component cards");
+        ui.Frame();
+        ui.Activate(ui.Window()->GetID("##jumpCard"), false);
+        ui.Frame();
+        ui.Frame();
+        ui.ReplaceText("not-a-component");
+        ui.Confirm();
+        Check(ui.state.inspectorTask.empty() && !stack.empty() && ui.Bytes() == after,
+              "no matching property leaves the picker and selection intact");
+        if (stack.empty() || !stack.back().Window) return;
+        ui.Activate(stack.back().Window->GetID("##filterCards"));
+        ui.ReplaceText(audio ? "sound" : "clip");
+        ui.Confirm();
+        ui.Frame();
+        Check(ui.state.inspectorTask == kind && ui.Bytes() == after, "Enter opens matching component by purpose");
+        ui.Key(ImGuiKey_Escape, true);
+        ui.Key(ImGuiKey_Escape, false);
+        Check(ui.state.inspectorTask.empty() && ui.Bytes() == after, "Escape leaves focused properties untouched");
     }
 }
 

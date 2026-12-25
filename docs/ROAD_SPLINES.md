@@ -5,8 +5,7 @@
 In a saved scene select a landscape and press **Road** in the Inspector,
 or open **Create → Road spline**. Choose **Draw road** to place points. New routes default to
 **Follow landscape**. Select an eligible landscape before starting, or
-the tool picks the only eligible tile. For several tiles, choose a target
-in **Advanced road settings → Snap and grade terrain**. Clicks and drags use the first visible heightfield crossing
+the tool picks the only eligible tile. For several tiles, choose **Landscape** beside the drawing controls. Clicks and drags use the first visible heightfield crossing
 along the cursor ray plus clearance. Off-tile clicks and volume edits are
 rejected. Publish pending sculpting first. With no eligible landscape,
 or with Follow landscape off, placement uses **New point Y**.
@@ -71,8 +70,8 @@ For a second tile, select the first landscape and choose
 before drawing the road.
 
 1. Publish any sculpting changes first. In **Create → Road spline**, draw
-   a route or edit an existing one. Expand **Advanced road settings → Snap and grade terrain** and choose the
-   target tile. The tool uses the last published native surface.
+   a route or edit an existing one. Check the named landscape, then expand
+   **Advanced road settings → Snap and grade terrain**. The tool uses the last published native surface.
 2. Choose **Snap selected** or **Snap all** to move control points to the
    surface plus clearance. This changes the draft only. For bridges and
    elevated crossings tick **Bridge to next point** under **Point, bank and bridge** on the starting
@@ -124,8 +123,8 @@ Run `tests/RoadClearanceTests.cpp` like the isolated grading test below.
 ### Cross a shared edge
 
 In a scene with exactly two landscapes, choose the primary **Target** and
-set **Second tile** to its neighbour under **Snap and grade terrain**.
-Leave it at **None** for single-tile edits. Changing the target clears the
+set **Second tile** to its neighbour under **Follow landscape**.
+Leave it at **This tile only** for single-tile edits. Changing the target clears the
 second choice. This choice is temporary and affects only explicit grading and lifting.
 Follow and Snap still use the primary tile. Turn off Follow to place
 points beyond it and set their heights manually.

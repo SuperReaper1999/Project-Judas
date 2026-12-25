@@ -155,10 +155,13 @@ void DrawInspectorTasks(const SceneObject &o, EditorPanelState &state, EditorReq
         }
         ImGui::EndDisabled();
     }
-    if (o.landscape && task.empty()) return;
+}
+
+void DrawGravityHelp(const SceneObject &o, const EditorPanelState &state, EditorRequests &requests) {
+    const auto &task = state.inspectorTask;
     if ((o.gravity || o.gravitySelection || o.celestial || o.characterMotor || o.body) &&
         (task.empty() || task == "Character motor" || task == "Body" || task.find("Gravity") == 0 || task == "Celestial")) {
-        if (ImGui::CollapsingHeader("How gravity works")) {
+        if (ImGui::TreeNode("How gravity works")) {
             ImGui::TextWrapped("Create a Gravity region for floors (Uniform, local -Y) or small planets (Radial, constant pull). "
                                "Inside overlapping bounds the earlier region wins. Outside all regions the spatial result is zero.");
             ImGui::TextWrapped("Add component > Gravity selection overrides one owner with world acceleration or a chosen field. "
@@ -166,6 +169,7 @@ void DrawInspectorTasks(const SceneObject &o, EditorPanelState &state, EditorReq
                                "For mutual attraction add Celestial to both dynamic bodies.");
             if (ImGui::SmallButton("Open gravity guide"))
                 requests.openExternalPath = ResolveEngineDataPath("docs/GRAVITY_SELECTION.md");
+            ImGui::TreePop();
         }
     }
 }

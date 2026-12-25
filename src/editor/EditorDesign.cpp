@@ -1,5 +1,6 @@
 #include "EditorDesign.h"
 #include "EditorVisuals.h"
+#include "InspectorRows.h"
 #include "imgui_internal.h"
 #include <algorithm>
 #include <cmath>
@@ -150,12 +151,23 @@ bool HighlightButton(const char *label, ImVec2 size) {
     return pressed;
 }
 
-bool Toggle(const char *label, bool *value) {
+bool Toggle(const char *label, bool *value, const char *caption) {
     if (ImGui::GetCurrentWindow()->SkipItems)
         return false;
     const float scale = ImGui::GetIO().FontGlobalScale;
     const float trackWidth = 34 * scale, trackHeight = 18 * scale;
-    const auto size = ButtonSize(label, {}, trackWidth + 12 * scale, 30);
+    const char *text = caption ? caption : label;
+    const auto *end = ImGui::FindRenderedTextEnd(text);
+    const bool row = InspectorRows::Active() && text != end;
+    auto size = ButtonSize(text, {}, trackWidth + 12 * scale, 30);
+    const float inset = 3 * scale, glyph = ImGui::GetFontSize();
+    const float wrap = std::max(glyph, ImGui::GetContentRegionAvail().x - trackWidth - 12 * scale - 2 * inset);
+    float height = glyph;
+    if (row) {
+        size.x = std::max(1.f, ImGui::GetContentRegionAvail().x);
+        height = ImGui::CalcTextSize(text, end, false, wrap).y;
+        size.y = std::max(ImGui::GetFrameHeight(), height + 7 * scale);
+    }
     const bool pressed = ImGui::InvisibleButton(label, size, ImGuiButtonFlags_EnableNav);
     if (pressed) {
         *value = !*value;
@@ -165,7 +177,9 @@ bool Toggle(const char *label, bool *value) {
         return pressed;
     const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
     auto *draw = ImGui::GetWindowDrawList();
-    const float x = hi.x - ImGui::GetStyle().FramePadding.x - trackWidth;
+    const float x = hi.x - (row ? inset : ImGui::GetStyle().FramePadding.x) - trackWidth;
+    if (row && ImGui::IsItemHovered())
+        draw->AddRectFilled(lo, hi, ImGui::GetColorU32(ImGuiCol_HeaderHovered), 4 * scale);
     const float y = lo.y + (hi.y - lo.y - trackHeight) * .5f;
     auto track = *value ? Accent(Tone::Primary) : EditorVisuals::SurfaceColor(.16f);
     track.w = *value ? .85f : 1.f;
@@ -176,7 +190,12 @@ bool Toggle(const char *label, bool *value) {
         trackHeight * .5f - 3 * scale, ImGui::GetColorU32(ImGuiCol_Text), 16);
     // Label applies its own right padding. Reserve the same gap used by the
     // size calculation rather than subtracting that padding a second time.
-    Label(draw, label, lo, {x - 12 * scale + ImGui::GetStyle().FramePadding.x, hi.y});
+    if (row) {
+        const ImVec4 clip{lo.x, lo.y, x - inset, hi.y};
+        draw->AddText(ImGui::GetFont(), glyph, {lo.x + inset, lo.y + (size.y - height) * .5f},
+                      ImGui::GetColorU32(ImGuiCol_Text), text, end, wrap, &clip);
+    } else
+        Label(draw, text, lo, {x - 12 * scale + ImGui::GetStyle().FramePadding.x, hi.y});
     FocusRing(draw, lo, hi, 5 * scale);
     return pressed;
 }
@@ -219,7 +238,7 @@ bool Row(const char *label, bool selected, ImVec2 size, bool allowDoubleClick, f
     return pressed;
 }
 
-bool Disclosure(const char *label, bool defaultOpen, ImGuiID explicitId, float leadingIconSpace) {
+bool Disclosure(const char *label, bool defaultOpen, ImGuiID explicitId, float leadingIconSpace, bool flat) {
     if (ImGui::GetCurrentWindow()->SkipItems)
         return false;
     const auto id = explicitId ? explicitId : ImGui::GetID(label);
@@ -231,16 +250,32 @@ bool Disclosure(const char *label, bool defaultOpen, ImGuiID explicitId, float l
     const auto flags = ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_NoTreePushOnOpen |
                        ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowOverlap |
                        (defaultOpen ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+    // Inspector headers have an independent action at the trailing edge.
+    // Reserve its hit area and let longer captions grow vertically.
+    const float glyph = ImGui::GetFontSize(), scale = ImGui::GetIO().FontGlobalScale;
+    const float inset = ImGui::GetStyle().FramePadding.x + glyph + leadingIconSpace;
+    const float trailing = leadingIconSpace > 0 ? 36 * scale : 6 * scale;
+    const float wrap = std::max(glyph * 2, ImGui::GetContentRegionAvail().x - inset - trailing);
+    auto *font = EditorVisuals::HeadingFont();
+    const auto *end = ImGui::FindRenderedTextEnd(label);
+    const float height = flat ? font->CalcTextSizeA(glyph, FLT_MAX, wrap, label, end).y : glyph;
+    const auto padding = ImGui::GetStyle().FramePadding;
+    if (height > glyph)
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {padding.x, padding.y + (height - glyph) / 2});
     const bool open = ImGui::TreeNodeEx("", flags);
+    if (height > glyph) ImGui::PopStyleVar();
     ImGui::PopStyleColor(4);
     ImGui::PopID();
     if (!ImGui::IsItemVisible())
         return open;
     const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
     auto *draw = ImGui::GetWindowDrawList();
-    const float scale = ImGui::GetIO().FontGlobalScale, glyph = ImGui::GetFontSize();
     auto top = EditorVisuals::SurfaceColor(ImGui::IsItemHovered() ? .15f : .105f);
-    Gradient(draw, lo, hi, top, EditorVisuals::SurfaceColor(.065f), 5 * scale);
+    if (flat) {
+        if (ImGui::IsItemHovered())
+            draw->AddRectFilled(lo, hi, ImGui::GetColorU32(ImGuiCol_HeaderHovered), 3 * scale);
+    } else
+        Gradient(draw, lo, hi, top, EditorVisuals::SurfaceColor(.065f), 5 * scale);
     const ImVec2 center{lo.x + 12 * scale, (lo.y + hi.y) * .5f};
     const float radius = 3.5f * scale;
     if (open)
@@ -251,7 +286,12 @@ bool Disclosure(const char *label, bool defaultOpen, ImGuiID explicitId, float l
         draw->AddTriangleFilled(
             {center.x - radius * .5f, center.y - radius}, {center.x - radius * .5f, center.y + radius},
             {center.x + radius, center.y}, ImGui::GetColorU32(ImGuiCol_TextDisabled));
-    Label(draw, label, lo, hi, glyph + leadingIconSpace, true);
+    if (flat) {
+        const ImVec4 clip{lo.x, lo.y, hi.x - trailing, hi.y};
+        draw->AddText(font, glyph, {lo.x + inset, center.y - height * .5f},
+                      ImGui::GetColorU32(ImGuiCol_Text), label, end, wrap, &clip);
+    } else
+        Label(draw, label, lo, hi, glyph + leadingIconSpace, true);
     FocusRing(draw, lo, hi, 5 * scale);
     return open;
 }
@@ -324,14 +364,24 @@ Field::~Field() {
     ImGui::PopStyleColor(3);
     splitter.SetCurrentChannel(draw, 0);
     if (item.NavRect.Overlaps(window->ClipRect)) {
-        const bool active = ImGui::GetActiveID() == item.ID;
+        const bool active = item.ID != 0 && ImGui::GetActiveID() == item.ID;
         const bool hovered = (item.StatusFlags & ImGuiItemStatusFlags_HoveredRect) != 0;
         const float rounding = 5 * ImGui::GetIO().FontGlobalScale;
-        Gradient(draw, item.NavRect.Min, item.NavRect.Max, EditorVisuals::SurfaceColor(-.014f),
-                 EditorVisuals::SurfaceColor(.012f), rounding);
-        auto edge = active ? Accent(Tone::Primary) : ImGui::GetStyleColorVec4(ImGuiCol_Border);
-        edge.w *= active ? .9f : hovered ? .8f : .55f;
-        draw->AddRect(item.NavRect.Min, item.NavRect.Max, ImGui::GetColorU32(edge), rounding);
+        if (InspectorRows::Active()) {
+            const auto &bounds = item.NavRect;
+            if (active || hovered)
+                draw->AddRectFilled(bounds.Min, bounds.Max, ImGui::GetColorU32(ImGuiCol_HeaderHovered), rounding);
+            auto ink = active ? Accent(Tone::Primary) : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+            if (!active && !hovered) ink.w *= .5f;
+            draw->AddLine({bounds.Min.x, bounds.Max.y - 1}, {bounds.Max.x, bounds.Max.y - 1},
+                          ImGui::GetColorU32(ink), active ? 2 : 1);
+        } else {
+            Gradient(draw, item.NavRect.Min, item.NavRect.Max, EditorVisuals::SurfaceColor(-.014f),
+                     EditorVisuals::SurfaceColor(.012f), rounding);
+            auto edge = active ? Accent(Tone::Primary) : ImGui::GetStyleColorVec4(ImGuiCol_Border);
+            edge.w *= active ? .9f : hovered ? .8f : .55f;
+            draw->AddRect(item.NavRect.Min, item.NavRect.Max, ImGui::GetColorU32(edge), rounding);
+        }
     }
     splitter.Merge(draw);
 }
@@ -425,7 +475,7 @@ Surface::~Surface() {
     ImGui::EndGroup();
     const auto hi = ImGui::GetItemRectMax();
     splitter.SetCurrentChannel(draw, 0);
-    if (ImRect(origin, {origin.x + width, hi.y}).Overlaps(owner->ClipRect)) {
+    if (tone != Tone::Flat && ImRect(origin, {origin.x + width, hi.y}).Overlaps(owner->ClipRect)) {
         const float rounding = 8 * ImGui::GetIO().FontGlobalScale;
         draw->AddRectFilled({origin.x, origin.y + 3}, {origin.x + width, hi.y + 3},
                             ImGui::GetColorU32({0, 0, 0, .14f}), rounding);
@@ -439,6 +489,6 @@ Surface::~Surface() {
         draw->AddRect(origin, {origin.x + width, hi.y}, ImGui::GetColorU32(edge), rounding);
     }
     splitter.Merge(draw);
-    ImGui::Dummy({0, 6 * ImGui::GetIO().FontGlobalScale});
+    if (tone != Tone::Flat) ImGui::Dummy({0, 6 * ImGui::GetIO().FontGlobalScale});
 }
 } // namespace EditorDesign

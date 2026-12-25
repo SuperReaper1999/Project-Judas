@@ -9,19 +9,19 @@ struct ImGuiWindow;
 // Controls retain native label IDs and disabled/navigation semantics. None of
 // these helpers own project data, transactions, rendering resources or a VM.
 namespace EditorDesign {
-enum class Tone { Primary, Secondary, Quiet, Danger };
+enum class Tone { Primary, Secondary, Quiet, Danger, Flat };
 
 bool ActionButton(const char *label, Tone tone = Tone::Secondary, ImVec2 size = {},
                   float leadingIconSpace = 0);
 // High-contrast primary action or current tool. Keeps the ordinary button ID and keyboard behaviour.
 bool HighlightButton(const char *label, ImVec2 size = {});
-bool Toggle(const char *label, bool *value);
+bool Toggle(const char *label, bool *value, const char *caption = nullptr);
 bool Row(const char *label, bool selected, ImVec2 size = {}, bool allowDoubleClick = false,
          float leadingIconSpace = 0, bool spanColumns = false);
 // A collapsing header, deliberately not a pushed tree/ID scope. explicitId lets
 // a friendly display title retain its original component's canonical identity.
 bool Disclosure(const char *label, bool defaultOpen = false, ImGuiID explicitId = 0,
-                float leadingIconSpace = 0);
+                float leadingIconSpace = 0, bool flat = false);
 bool TreeRow(const char *label, bool selected, bool hasChildren, bool defaultOpen = false,
              float leadingIconSpace = 0);
 bool Search(const char *label, const char *hint, char *buffer, std::size_t capacity, float width = -1);

@@ -268,7 +268,7 @@ void ChooseLandscape(Draft& d,EditorContext& c){
     if(selected && Eligible(*selected)){d.landscape=selected->id;return;}
     SceneObjectId candidate=0;
     for(const auto& o:scene.Objects())if(Eligible(o)){
-        if(candidate){d.message="Multiple landscapes. Choose a target in Advanced road settings > Snap and grade terrain.";return;}
+        if(candidate){d.message="Choose which landscape the road starts on.";return;}
         candidate=o.id;
     }
     d.landscape=candidate;
@@ -738,6 +738,37 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade){
     return true;
 }
 
+void Footer(Draft &d, EditorContext &c, TerrainV2Editor *terrain) {
+    auto &session = c.panels.session;
+    if (d.object && !c.document.GetScene().Find(d.object)) return;
+    const auto choice = WorldDraft::Actions(d.layout ? "Apply junction" : "Apply road",
+                                            unsigned(d.points.size()), 2, session.roadDirty);
+    if (choice == WorldDraft::Choice::Discard) {
+        d = Draft{};
+        session.resetRoad = true;
+        session.active = EditorToolSession::Select;
+        return;
+    }
+    bool grade = false;
+    if (!d.layout && d.points.size() >= 2) {
+        if (d.landscape) {
+            grade = ImGui::Button("Apply road and grade terrain", {-1, 0});
+            ImGui::SetItemTooltip("%s", d.gradeNeighbour ? "Cut and fill both tiles. One Undo restores both." :
+                                                             "Cut and fill this landscape. One Undo restores both.");
+        } else ImGui::TextWrapped("Choose a landscape to grade.");
+    }
+    if (choice != WorldDraft::Choice::Apply && !grade) return;
+    std::string error;
+    if (grade && terrain && !terrain->Guard(c.panels))
+        d.message = "Update the landscape first.";
+    else if (Apply(d, c, error, grade)) {
+        session.resetRoad = true;
+        session.active = EditorToolSession::Select;
+        d.message = grade ? "Road and terrain updated. Save the scene." : "Mesh and collider ready. Save the scene.";
+    } else d.message = error;
+    c.panels.status = d.message;
+}
+
 void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
     if(d.scene!=c.document.Path()){
         d=Draft{};
@@ -778,44 +809,19 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
                 d.walk=0;
             }
         } else ImGui::TextWrapped("%s",layouts[d.layout]);
-        ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x*.53f);
-        ImGui::DragFloat(InspectorFieldLabel("Width (m)"),&d.width,.05f,2,32);
-        ImGui::PopItemWidth();
-        if(!d.layout && ImGui::Checkbox("Follow landscape",&d.followTerrain) && d.followTerrain)
+        WorldDraft::Distance("Width (m)", d.width, .05f, 2, 32);
+        if(!d.layout && EditorDesign::Toggle("Follow landscape",&d.followTerrain) && d.followTerrain)
             ChooseLandscape(d,c);
         if(!d.layout) ImGui::SetItemTooltip("Snap new points and drags. Existing heights and ground stay unchanged.");
-        const auto choice=WorldDraft::Actions(d.layout?"Apply junction":"Apply road",d.points.size()>=2,session.roadDirty);
-        if(choice==WorldDraft::Choice::Discard){
-            d=Draft{};
-            session.resetRoad=true;
-            session.active=EditorToolSession::Select;
-            return;
-        }
-        if(choice==WorldDraft::Choice::Apply){
-            std::string error;
-            session.resetRoad=Apply(d,c,error);
-            if(session.resetRoad)session.active=EditorToolSession::Select;
-            d.message=session.resetRoad?"Mesh and collider ready. Save the scene.":error;
-        }
-        if(!d.layout && d.points.size()>=2){
-            if(d.landscape){
-                if(ImGui::Button("Apply road and grade terrain",{-1,0})){
-                    std::string why;
-                    if(terrain && !terrain->Guard(c.panels))why="Update the landscape first.";
-                    else if(Apply(d,c,why,true)){
-                        session.resetRoad=true;
-                        session.active=EditorToolSession::Select;
-                        why="Road and terrain updated. Save the scene.";
-                    }
-                    d.message=why;
-                }
-                ImGui::SetItemTooltip("%s",d.gradeNeighbour?"Cut and fill both tiles. One Undo restores both.":
-                                                            "Cut and fill this landscape. One Undo restores both.");
-            }else ImGui::TextWrapped("To grade, choose a landscape in Advanced.");
+        if(!d.layout) {
+            if(WorldDraft::LandscapeTargets(c.document.GetScene(),d.landscape,&d.gradeNeighbour,Eligible))
+                d.message.clear();
+            if(d.gradeNeighbour)
+                ImGui::TextWrapped("Grade and Lift use both tiles. Turn off Follow landscape to draw across the edge.");
         }
         if(!d.message.empty())ImGui::TextWrapped("%s",d.message.c_str());
         ImGui::Separator();
-        if(!ImGui::CollapsingHeader("Advanced road settings"))return;
+        if(!EditorDesign::Disclosure("Advanced road settings",false,0,0,true))return;
         ImGui::TextWrapped("Junctions, profiles, materials and terrain");
         ImGui::BeginDisabled(session.roadDirty);
         if(ImGui::Button("New road")){session.active=EditorToolSession::Route;session.resetRoad=true;d=Draft{};d.scene=c.document.Path();ChooseLandscape(d,c);}
@@ -941,28 +947,6 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
             if(first || last)ImGui::TextWrapped("Joined endpoint and tangent. Disconnect the end to remove these controls.");
         }
         if(!d.layout && ImGui::CollapsingHeader("Snap and grade terrain")){
-            auto* current=c.document.GetScene().Find(d.landscape);
-            if(InspectorFieldLabel caption("Target"); ImGui::BeginCombo(caption,current && current->landscape?current->name.c_str():"Choose landscape")){
-                for(const auto& o:c.document.GetScene().Objects())if(o.landscape && !o.landscape->planet){
-                    ImGui::PushID(std::to_string(o.id).c_str());
-                    if(ImGui::Selectable(o.name.c_str(),o.id==d.landscape)){d.landscape=o.id;d.gradeNeighbour=0;}
-                    ImGui::PopID();
-                }
-                ImGui::EndCombo();
-            }
-            if(current && current->landscape){
-                auto* second=c.document.GetScene().Find(d.gradeNeighbour);
-                if(InspectorFieldLabel label("Second tile"); ImGui::BeginCombo(label,
-                    second?second->name.c_str():d.gradeNeighbour?"Missing neighbour":"None")){
-                    if(ImGui::Selectable("None",!d.gradeNeighbour))d.gradeNeighbour=0;
-                    for(const auto& o:c.document.GetScene().Objects())if(o.id!=d.landscape && Eligible(o)){
-                        ImGui::PushID(std::to_string(o.id).c_str());
-                        if(ImGui::Selectable(o.name.c_str(),o.id==d.gradeNeighbour))d.gradeNeighbour=o.id;
-                        ImGui::PopID();
-                    }
-                    ImGui::EndCombo();
-                }
-            }
             ImGui::DragFloat(InspectorFieldLabel("Blend (m)"),&d.shoulder,.1f,0,20,"%.2f",ImGuiSliderFlags_AlwaysClamp);
             ImGui::DragFloat(InspectorFieldLabel("Clearance (m)"),&d.clearance,.005f,.02f,1,"%.3f",ImGuiSliderFlags_AlwaysClamp);
             ImGui::TextWrapped("Uses saved terrain. Grade makes an editable copy. Undo restores both.");

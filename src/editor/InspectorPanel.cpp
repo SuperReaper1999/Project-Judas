@@ -1,5 +1,6 @@
 #include "EditorCreationMenu.h"
 #include "InspectorFieldLabel.h"
+#include "InspectorRows.h"
 #include "TransformField.h"
 #include "InspectorTasks.h"
 #include "SceneSerialization.h"
@@ -20,6 +21,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -39,6 +41,43 @@ using namespace EditorPanelWidgets;
 #include "RuntimeInspector.h"
 
 namespace {
+// One real input owns the entire heading, including the second line of a
+// long name. Only the resting text wraps; activation never swaps widgets.
+void ObjectName(EditorDocument &doc, SceneObject &object) {
+    ImGui::PushFont(EditorVisuals::HeadingFont());
+    ImGui::PushOverrideID(ImGui::GetID("Name"));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.f);
+    const float width = std::max(1.f, ImGui::GetContentRegionAvail().x - 12.f);
+    const auto &name = object.name;
+    const float line = ImGui::GetTextLineHeight();
+    const bool wrap = ImGui::GetActiveID() != ImGui::GetID("") && ImGui::CalcTextSize(name.c_str()).x > width;
+    const float height = wrap ? std::min(ImGui::CalcTextSize(name.c_str(), nullptr, false, width).y, 3 * line) : line;
+    const auto ink = ImGui::GetColorU32(ImGuiCol_Text);
+    if (wrap) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {6, 3 + (height - line) * .5f});
+    std::string buffer = name;
+    buffer.resize(buffer.size() + 512);
+    ImGui::SetNextItemWidth(-1);
+    const bool renamed = ImGui::InputText("", buffer.data(), buffer.size());
+    if (ImGui::IsItemActivated()) doc.BeginEdit();
+    if (renamed) object.name = buffer.c_str();
+    if (wrap) {
+        ImGui::PopStyleColor();
+        auto *draw = ImGui::GetWindowDrawList();
+        const auto at = ImGui::GetItemRectMin();
+        draw->PushClipRect(at, {at.x + width + 6, at.y + height + 3}, true);
+        draw->AddText(nullptr, 0, {at.x + 6, at.y + 3}, ink, name.c_str(), nullptr, width);
+        draw->PopClipRect();
+    }
+    ImGui::SetItemTooltip("%s\nClick to rename", name.c_str());
+    TrackEdit(doc);
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+    ImGui::PopID();
+    ImGui::PopFont();
+}
+
 // Shared surfaces do not introduce child windows or ID scopes. The inspector
 // owns edit transactions; the design primitives own only interaction/paint.
 EditorVisuals::Icon ObjectIcon(const SceneObject &object) {
@@ -71,8 +110,12 @@ const char *ObjectType(const SceneObject &object) {
         return "Planet terrain";
     if (object.landscape)
         return "Landscape";
-    if (object.body)
-        return "Physical object";
+    if (object.ui) return "User interface";
+    if (object.gravity) return "Gravity region";
+    if (object.basicWater) return "Basic water";
+    if (object.fluidVolume) return "Advanced water";
+    if (object.audioEmitter) return "Audio source";
+    if (object.body) return "Physical object";
     if (object.render && object.render->shape == SceneShape::Sprite)
         return "Sprite";
     if (!object.scripts.empty())
@@ -109,9 +152,10 @@ const char *ComponentTitle(const ComponentEditor &editor, const SceneObject &obj
     if (name == "Body")
         return "Physics body";
     if (name == "Character motor")
-        return "Character movement";
-    if (name == "Render camera")
-        return "Camera";
+        return "Capsule & support";
+    if (name == "Render camera") return "Lens and output";
+    if (name == "Light") return "Lighting";
+    if (name == "Audio emitter") return "Sound and playback";
     if (name == "Runtime UI")
         return "User interface";
     if (name == "Visual socket")
@@ -157,74 +201,127 @@ const char *ComponentPurpose(const char *name) {
         return "An editable landscape with source-owned collision. Opens its terrain authoring workflow.";
     if (type == "Navigation agent")
         return "Route following for this character or moving object.";
-    return "Expand to edit this component. Its advanced options stay with it.";
+    return "";
 }
 
+// The label column belongs to the whole group. Carry the X/Y/Z keyline
+// down all three rows rather than repeating an axis tag inside every input.
+struct TransformGrid {
+    float left, label, gap, field;
+    bool compact;
+    explicit TransformGrid(float scale) {
+        left = ImGui::GetCursorPosX();
+        gap = 8 * scale;
+        const float width = ImGui::GetContentRegionAvail().x;
+        compact = width < 218 * scale;
+        label = ImGui::CalcTextSize(compact ? "Scale" : "Rotation").x + gap;
+        field = std::max(1.f, (width - label - 2 * gap) / 3);
+    }
+    float Column(int i) const { return left + label + (field + gap) * i; }
+};
+
 template <class Publish>
-void CompactAxes(EditorDocument &doc, const char *id, const char *label, glm::vec3 values, float speed,
-                 const char *format, Publish publish) {
+void CompactAxes(const TransformGrid &grid, EditorDocument &doc, const char *id, const char *label,
+                 glm::vec3 values, float speed, const char *format, Publish publish) {
     const auto originalId = ImGui::GetID(id);
-    const float scale = ImGui::GetIO().FontGlobalScale;
-    const bool narrow = ImGui::GetContentRegionAvail().x < 235.f * scale;
-    ImGui::BeginGroup();
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%s", label);
-    if (!narrow)
-        ImGui::SameLine(65.f * scale);
-    const float gap = 5.f * scale;
-    const float axisWidth = 12.f * scale;
-    const float fieldWidth = std::max(1.f, (ImGui::GetContentRegionAvail().x - 2 * gap) / 3);
-    const ImVec4 colors[] = {{.89f, .31f, .37f, 1}, {.22f, .69f, .45f, 1}, {.31f, .56f, .96f, 1}};
-    const char *axes[] = {"X", "Y", "Z"};
-    // Match the ID stack of the original StackedField + DragFloat3 controls.
+    ImGui::TextUnformatted(label);
+    // Match the original native widget IDs, keyboard focus and transaction boundaries.
     ImGui::PushOverrideID(originalId);
     ImGui::PushID("");
     for (int axis = 0; axis < 3; ++axis) {
-        if (axis)
-            ImGui::SameLine(0, gap);
+        ImGui::SameLine(grid.Column(axis), 0);
         ImGui::PushID(axis);
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(colors[axis], "%s", axes[axis]);
-        ImGui::SameLine(0, 2.f * scale);
-        ImGui::SetNextItemWidth(std::max(1.f, fieldWidth - axisWidth - 2.f * scale));
-        EditorDesign::FieldFrame field;
+        ImGui::SetNextItemWidth(grid.field);
+        if (values[axis] == 0.f) values[axis] = 0.f; // Avoid displaying negative zero from Euler conversion.
         const bool changed = TransformField(values[axis], speed, format);
+        const bool active = ImGui::IsItemActive() || ImGui::IsItemFocused();
+        const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+        auto line = active ? EditorVisuals::AccentColor() : ImGui::GetStyleColorVec4(ImGuiCol_Text);
+        if (!active) line.w *= ImGui::IsItemHovered() ? .70f : .24f;
+        ImGui::GetWindowDrawList()->AddLine({lo.x, hi.y - 1}, {hi.x, hi.y - 1}, ImGui::GetColorU32(line),
+                                            active ? 2.f : 1.f);
         if (changed || ImGui::IsItemActivated())
-            doc.BeginEdit(); // Snapshot the authored quaternion before Euler conversion.
+            doc.BeginEdit();
         if (changed)
             publish(values);
         TrackEdit(doc);
+        ImGui::SetItemTooltip("%s %c   %.7g\nClick to type or drag to adjust. Esc cancels.", id, 'X' + axis,
+                              double(values[axis]));
         ImGui::PopID();
     }
     ImGui::PopID();
     ImGui::PopID();
-    ImGui::EndGroup();
 }
 
 void PinnedTransform(EditorDocument &doc, SceneObject &object) {
-    EditorDesign::Surface card(EditorDesign::Tone::Secondary);
-    ImGui::PushFont(EditorVisuals::HeadingFont());
-    EditorVisuals::IconText(EditorVisuals::Icon::Move, "Transform");
-    ImGui::PopFont();
-    ImGui::Spacing();
+    const float scale = ImGui::GetIO().FontGlobalScale;
+    const TransformGrid grid(scale);
     const bool anchored = object.landscape && object.landscape->planet;
     if (anchored) ImGui::TextWrapped("Fixed planet patch. Use the terrain brushes below.");
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {2 * scale, 4 * scale});
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {grid.gap, 3 * scale});
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
+    ImGui::TextDisabled("%s", object.parent ? "Local" : "World");
+    ImGui::SetItemTooltip("Position in metres, rotation in degrees, scale as a multiplier.\n"
+                          "Collider dimensions are separate in Physics body.");
+    const ImVec4 colors[] = {{1.f, .49f, .51f, 1}, {.39f, .84f, .62f, 1}, {.46f, .70f, 1.f, 1}};
+    for (int i = 0; i != 3; ++i) {
+        const char axis[] = {char('X' + i), 0};
+        ImGui::SameLine(grid.Column(i) + (grid.field - ImGui::CalcTextSize(axis).x) * .5f, 0);
+        ImGui::TextColored(colors[i], "%s", axis);
+    }
     ImGui::BeginDisabled(anchored);
-    CompactAxes(doc, "Position", "Position", object.transform.position, .05f, "%.4g",
+    CompactAxes(grid, doc, "Position", grid.compact ? "Pos" : "Position", object.transform.position, .05f, "%.4g",
                 [&](glm::vec3 value) { object.transform.position = value; });
-    CompactAxes(
-        doc, "Rotation (deg)", "Rotation",
-        glm::degrees(glm::eulerAngles(glm::normalize(object.transform.rotation))), .5f, "%.3g",
-        [&](glm::vec3 value) { object.transform.rotation = glm::normalize(glm::quat(glm::radians(value))); });
-    CompactAxes(doc, "Scale", "Scale", object.transform.scale, .01f, "%.4g",
+    CompactAxes(grid, doc, "Rotation (deg)", grid.compact ? "Rot" : "Rotation",
+                glm::degrees(glm::eulerAngles(glm::normalize(object.transform.rotation))), .5f, "%.3g",
+                [&](glm::vec3 value) { object.transform.rotation = glm::normalize(glm::quat(glm::radians(value))); });
+    CompactAxes(grid, doc, "Scale", "Scale", object.transform.scale, .01f, "%.4g",
                 [&](glm::vec3 value) { object.transform.scale = value; });
     ImGui::EndDisabled();
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Scale changes appearance. Collider dimensions are in Physics body.");
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(3);
+    ImGui::Spacing();
+}
+
+// Collapsed sections should still tell you which sort of object you selected.
+// Use only authored data. Never load a material, inspect code or query Play here.
+const char *ComponentSummary(const char *name, const SceneObject &o) {
+    const std::string_view kind(name);
+    if (kind == "Render") {
+        if (!o.render->visible || !o.renderVisible) return "Hidden";
+        switch (o.render->shape) {
+        case SceneShape::Box: return "Box";
+        case SceneShape::Sphere: return "Sphere";
+        case SceneShape::Mesh: return "Mesh";
+        case SceneShape::Compound: return "Compound";
+        default: return "";
+        }
+    }
+    if (kind == "Body") {
+        if (!o.body->enabled) return "Off";
+        if (o.body->sensor) return "Sensor";
+        if (o.body->motion == SceneBodyMotion::Static) return "Static";
+        return o.body->motion == SceneBodyMotion::Dynamic ? "Dynamic" : "Kinematic";
+    }
+    if (kind == "Light")
+        return !o.light->enabled ? "Off" : o.light->kind == SceneLightKind::Spot ? "Spot" : "Point";
+    if (kind == "Audio emitter")
+        return !o.audioEmitter->enabled ? "Off" : o.audioEmitter->asset.empty() ? "No clip" :
+               o.audioEmitter->spatial ? "3D" : "2D";
+    if (kind == "Render camera")
+        return !o.renderCamera->enabled ? "Off" :
+               o.renderCamera->lens.projection == CameraProjectionKind::Perspective ? "Perspective" : "Ortho";
+    if (kind == "Gravity region") return o.gravity->kind == SceneGravityKind::Uniform ? "Uniform" : "Radial";
+    if (kind == "Character motor") return o.characterMotor->enabled ? "On" : "Off";
+    if (kind == "Runtime UI") return !o.ui->enabled ? "Off" : o.ui->asset.empty() ? "Unbound" : "Bound";
+    return "";
 }
 
 bool ComponentHeader(EditorDocument &doc, const ComponentEditor &editor, SceneObject &o,
-                     EditorPanelState &state, bool &paste) {
+                     EditorPanelState &state, bool &paste, bool primary) {
     ImGui::PushID(editor.name);
     const bool reveal = state.revealComponent == editor.name;
     if (reveal) {
@@ -239,7 +336,7 @@ bool ComponentHeader(EditorDocument &doc, const ComponentEditor &editor, SceneOb
             ? "Sprite"
             : editor.name;
     const auto headerId = ImGui::GetID(originalTitle);
-    bool open = InspectorDisclosure(title, common, headerId, ImGui::GetFontSize() + 9);
+    bool open = InspectorDisclosure(title, primary || common, headerId, ImGui::GetFontSize() + 9);
     if (reveal)
         ImGui::SetScrollHereY(0.08f);
     const auto minimum = ImGui::GetItemRectMin(), maximum = ImGui::GetItemRectMax();
@@ -248,13 +345,27 @@ bool ComponentHeader(EditorDocument &doc, const ComponentEditor &editor, SceneOb
     const auto color = common ? EditorSecondaryAccent() : EditorVisuals::AccentColor();
     EditorVisuals::DrawIcon(ImGui::GetWindowDrawList(), ComponentIcon(editor.name),
                             {minimum.x + size + 8, top}, size, ImGui::GetColorU32(color));
-    ImGui::SetItemTooltip("%s\nComponent: %s\nRight-click or use ... for component actions.",
-                          ComponentPurpose(editor.name), editor.name);
+    const char *summary = ComponentSummary(editor.name, o);
+    if (!open && *summary && ImGui::IsItemVisible()) {
+        const float right = maximum.x - 38 * ImGui::GetIO().FontGlobalScale;
+        const float left = right - ImGui::CalcTextSize(summary).x;
+        const float textWidth = EditorVisuals::HeadingFont()->CalcTextSizeA(size, FLT_MAX, 0, title).x;
+        if (left > minimum.x + 2 * size + textWidth + 26)
+            ImGui::GetWindowDrawList()->AddText({left, top}, ImGui::GetColorU32(ImGuiCol_TextDisabled), summary);
+    }
+    const auto *purpose = ComponentPurpose(editor.name);
+    ImGui::SetItemTooltip("%s%s%s  /  Right-click for actions", purpose, *purpose ? "\n" : "", editor.name);
     ImGui::OpenPopupOnItemClick("Component actions");
     const auto afterHeader = ImGui::GetCursorScreenPos();
-    ImGui::SetCursorScreenPos({maximum.x - 28, minimum.y + 3});
-    if (EditorDesign::ActionButton("...##componentActions", EditorDesign::Tone::Quiet, {25, 22}))
+    const float scale = ImGui::GetIO().FontGlobalScale;
+    ImGui::SetCursorScreenPos({maximum.x - 32 * scale, (maximum.y + minimum.y) * .5f - 12 * scale});
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {2, 2});
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0,0,0,0));
+    if (ImGui::Button("...##componentActions", {28 * scale, 24 * scale}))
         ImGui::OpenPopup("Component actions");
+    ImGui::SetItemTooltip("Actions for %s", title);
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
     ImGui::SetCursorScreenPos(afterHeader);
     if (ImGui::BeginPopup("Component actions")) {
         if (const auto *key = InspectorClipboardKey(editor.name)) {
@@ -329,7 +440,7 @@ void DrawAddComponentMenu(EditorDocument &doc, SceneObject &o, EditorPanelState 
                 state.revealComponent = editor.name;
             }
         }
-        ImGui::SetItemTooltip("%s", ComponentPurpose(editor.name));
+        if (*ComponentPurpose(editor.name)) ImGui::SetItemTooltip("%s", ComponentPurpose(editor.name));
     }
     ImGui::EndCombo();
 }
@@ -344,6 +455,8 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     }
     doc.PruneSelection();
     const bool selectionChanged = state.inspectorOwner != doc.Selected() || state.inspectorScene != doc.Path();
+    if (selectionChanged)
+        state.componentFilter[0] = 0;
     if (selectionChanged || doc.Selection().size() != 1 || state.mode != EditorMode::Edit) {
         state.inspectorTask.clear();
         state.inspectorOwner = doc.Selected();
@@ -472,34 +585,20 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         authoredLock.emplace(true);
     }
     if (liveScripts.empty()) {
-        EditorDesign::Surface identity(EditorDesign::Tone::Quiet, {6, 4});
-        const float scale = ImGui::GetIO().FontGlobalScale;
-        const auto origin = ImGui::GetCursorScreenPos();
-        EditorVisuals::DrawIcon(ImGui::GetWindowDrawList(), ObjectIcon(*o),
-                                {origin.x + 1, origin.y + 5.f * scale}, 29.f * scale,
-                                ImGui::GetColorU32(EditorSecondaryAccent()));
-        ImGui::Indent(40.f * scale);
-        // Keep TextField("Name")'s original ID and transaction
-        // boundary while making the editable actual name the primary line.
-        std::string name = o->name;
-        name.resize(name.size() + 512);
-        ImGui::PushOverrideID(ImGui::GetID("Name"));
-        ImGui::PushFont(EditorVisuals::HeadingFont());
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {6, 3});
-        ImGui::SetNextItemWidth(-1);
-        {
-            EditorDesign::FieldFrame nameField;
-            const bool renamed = ImGui::InputText("", name.data(), name.size());
-            if (ImGui::IsItemActivated())
-                doc.BeginEdit();
-            if (renamed)
-                o->name = name.c_str();
-            ImGui::SetItemTooltip("%s", o->name.c_str());
-            TrackEdit(doc);
+        const auto selected = o->id;
+        ObjectName(doc, *o);
+        // A rejected name can restore the scene snapshot.
+        o = doc.GetScene().Find(selected);
+        if (!o) {
+            authoredLock.reset();
+            ImGui::End();
+            return;
         }
-        ImGui::PopStyleVar();
-        ImGui::PopFont();
-        ImGui::PopID();
+        const float iconSize = ImGui::GetTextLineHeight();
+        EditorVisuals::DrawIcon(ImGui::GetWindowDrawList(), ObjectIcon(*o), ImGui::GetCursorScreenPos(),
+                                iconSize, ImGui::GetColorU32(EditorSecondaryAccent()));
+        ImGui::Dummy({iconSize, iconSize});
+        ImGui::SameLine();
         ImGui::TextDisabled("%s", ObjectType(*o));
         if (state.inspectorTask.empty() && o->render && !o->landscape &&
             o->render->shape == SceneShape::Mesh && !o->render->meshAsset.empty()) {
@@ -520,7 +619,6 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                     ? "Stop Play to inspect the authored model in Assets."
                     : "View the actual imported model and its skeleton in Assets. Model nodes are not scene children.");
         }
-        ImGui::Unindent(40.f * scale);
     }
     // Keep ordinary authoring ahead of specialist systems regardless of the
     // engine component registry's historical registration order.
@@ -528,9 +626,12 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     for (const auto &editor : ComponentEditorRegistry())
         if (editor.has(*o))
             attached.push_back(&editor);
+    // A lamp/camera/speaker with a visible housing is first a lamp/camera/speaker.
     const auto priority = [](const ComponentEditor *editor) {
         const std::string name(editor->name);
-        return name == "Landscape" ? -1
+        return name == "Landscape" ? -3
+               : name == "Light" || name == "Audio emitter" || name == "Render camera" ||
+                 name == "Runtime UI" || name == "Gravity region" ? -2
                : name == "Scripts" ? 0
                : name == "Render"          ? 1
                : name == "Body"            ? 2
@@ -556,6 +657,10 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         state.inspectorTask.clear();
     const bool landTools = o->landscape && o->render && state.mode == EditorMode::Edit && state.landscapeControls &&
                            state.inspectorTask.empty() && state.assets && state.assets->Find(o->landscape->asset);
+    // Keep authored coordinates immediately below the identity. A focused
+    // specialist, a planet patch and Live Play have their own primary controls.
+    if (state.inspectorTask.empty() && liveScripts.empty() && !(landTools && o->landscape->planet))
+        PinnedTransform(doc, *o);
     if (!state.inspectorTask.empty()) {
         const bool back = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) &&
                           !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
@@ -574,28 +679,46 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         };
         if (movement) {
             if (ImGui::Button("Movement")) focus("Scripts");
-            EditorPanelWidgets::NextActionOnRow("More settings     ");
+            EditorPanelWidgets::NextActionOnRow("Find component...     ");
         }
         ImGui::SetNextItemWidth(-1);
-        if (ImGui::BeginCombo("##jumpCard", movement ? "More settings" : "Edit this object...")) {
+        const float popupWidth = std::min(ImGui::GetWindowViewport()->WorkSize.x, 320.f * ImGui::GetIO().FontGlobalScale);
+        ImGui::SetNextWindowSizeConstraints({popupWidth, 0}, {FLT_MAX, ImGui::GetTextLineHeightWithSpacing() * 14});
+        if (ImGui::BeginCombo("##jumpCard", "Find component...", ImGuiComboFlags_HeightLarge)) {
+            if (ImGui::IsWindowAppearing()) {
+                state.componentFilter[0] = 0;
+                ImGui::SetKeyboardFocusHere();
+            }
+            ImGui::SetNextItemWidth(-1);
+            const bool enter = ImGui::InputTextWithHint("##filterCards", "Filter by name or purpose", state.componentFilter,
+                sizeof(state.componentFilter), ImGuiInputTextFlags_EscapeClearsAll | ImGuiInputTextFlags_EnterReturnsTrue);
+            const ComponentEditor *first = nullptr;
             for (const auto *item : attached) {
-                if (movement && !std::strcmp(item->name, "Scripts")) continue;
+                if (state.componentFilter[0] &&
+                    !ImStristr(item->name, nullptr, state.componentFilter, nullptr) &&
+                    !ImStristr(taskTitle(*item), nullptr, state.componentFilter, nullptr) &&
+                    !ImStristr(ComponentTitle(*item, *o), nullptr, state.componentFilter, nullptr) &&
+                    !ImStristr(ComponentPurpose(item->name), nullptr, state.componentFilter, nullptr))
+                    continue;
+                if (!first) first = item;
                 ImGui::PushID(item->name);
                 if (ImGui::Selectable(taskTitle(*item))) focus(item->name);
                 ImGui::PopID();
+            }
+            if (!first) ImGui::TextWrapped("No matching component on this object.");
+            else if (enter) {
+                focus(first->name);
+                ImGui::CloseCurrentPopup();
             }
             ImGui::EndCombo();
         }
     }
     const bool task = !state.inspectorTask.empty();
-    // During live tuning, put disabled authoring controls below the active
-    // values so the Game camera and several fields fit on smaller displays.
-    if (!landTools && !task && liveScripts.empty() && (!o->landscape || InspectorDisclosure("Landscape transform", false)))
-        PinnedTransform(doc, *o);
     const float addHeight = liveScripts.empty() ? ImGui::GetFontSize() + 16.f + ImGui::GetStyle().ItemSpacing.y : 0;
     if (selectionChanged || (!liveScripts.empty() && !state.playFieldSelection) || state.revealScriptFields)
         ImGui::SetNextWindowScroll({-1, 0});
     ImGui::BeginChild("Inspector component properties", {0, -addHeight});
+    const InspectorRows rows;
     if (state.mode == EditorMode::Play && state.runtime) {
         authoredLock.reset();
         DrawLiveScriptFields(doc, state, liveScripts);
@@ -629,13 +752,13 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
             state.landscapeControls(*o);
             if (state.revealComponent == "Landscape") state.revealComponent.clear();
             if (!state.revealComponent.empty()) ImGui::SetNextItemOpen(true);
-            if (!ImGui::CollapsingHeader("Advanced landscape properties")) {
+            if (!InspectorDisclosure("Advanced landscape properties")) {
                 ImGui::EndChild();
                 DrawAddComponentMenu(doc, *o, state);
                 ImGui::End();
                 return;
             }
-            if (InspectorDisclosure("Landscape transform", false)) PinnedTransform(doc, *o);
+            if (o->landscape->planet && InspectorDisclosure("Landscape transform", false)) PinnedTransform(doc, *o);
             if (ImGui::Button("Inspect terrain mesh")) {
                 state.browserSelection = o->render->meshAsset;
                 state.selectAssetDetails = state.showAssetBrowser = state.revealModelStructure = true;
@@ -643,7 +766,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         }
     }
     const auto drawScriptStarter = [&] {
-        EditorDesign::Surface scriptCard(EditorDesign::Tone::Secondary);
+        EditorDesign::Surface scriptCard(EditorDesign::Tone::Flat, {3, 2});
         ImGui::PushFont(EditorVisuals::HeadingFont());
         EditorVisuals::IconText(EditorVisuals::Icon::Script, "Scripts");
         ImGui::PopFont();
@@ -655,53 +778,57 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     // A landscape's primary workflow is editing its source, not attaching a
     // script. Keep the optional script starter available below its components.
     const bool landscape = bool(o->landscape);
-    if (!task && (!attached.empty() || state.componentFilter[0])) {
+    const bool inlineFilter = (landTools || !liveScripts.empty()) && !attached.empty();
+    if (inlineFilter) {
         ImGui::SetNextItemWidth(-1);
-        ImGui::InputTextWithHint("##filterCards", "Search components...", state.componentFilter,
+        ImGui::InputTextWithHint("##filterCards", "Find a component...", state.componentFilter,
                                  sizeof(state.componentFilter), ImGuiInputTextFlags_EscapeClearsAll);
     }
-    if (!state.revealComponent.empty())
-        state.componentFilter[0] = 0;
-    const bool filtering = state.componentFilter[0] != 0;
-    const bool starterFirst = !landscape && !o->light && !o->audioEmitter && !o->gravity &&
-                              !o->ui && !o->wheel && !o->powertrain && !o->basicWater && !o->fluidVolume;
-    if (!task && o->scripts.empty() && starterFirst && !filtering &&
-        InspectorDisclosure("Add behaviour", false))
-        drawScriptStarter();
-    bool matched = false;
+    bool anyVisible = false;
     for (const auto *entry : attached) {
         const auto &editor = *entry;
         if (task && state.inspectorTask != editor.name) continue;
-        if (filtering && !ImStristr(editor.name, nullptr, state.componentFilter, nullptr) &&
+        if (inlineFilter && state.componentFilter[0] && !ImStristr(editor.name, nullptr, state.componentFilter, nullptr) &&
             !ImStristr(ComponentTitle(editor, *o), nullptr, state.componentFilter, nullptr) &&
-            !ImStristr(ComponentPurpose(editor.name), nullptr, state.componentFilter, nullptr))
-            continue;
-        matched = true;
-        EditorDesign::Surface card(EditorDesign::Tone::Secondary);
+            !ImStristr(ComponentPurpose(editor.name), nullptr, state.componentFilter, nullptr)) continue;
+        anyVisible = true;
+        ImGui::Separator();
+        EditorDesign::Surface card(EditorDesign::Tone::Flat, {3, 2});
         const auto ownerId = o->id;
-        const bool expanded = ComponentHeader(doc, editor, *o, state, paste);
+        const bool primary = entry == attached.front() && !landscape && state.mode == EditorMode::Edit &&
+            (priority(entry) < 0 || (std::strcmp(editor.name, "Render") == 0 && !o->characterMotor &&
+                                     o->render->shape != SceneShape::Sprite) ||
+             (std::strcmp(editor.name, "Body") == 0 && !o->characterMotor));
+        const bool expanded = ComponentHeader(doc, editor, *o, state, paste, primary);
         // Rejected removals can restore the scene from an undo snapshot.
         o = doc.GetScene().Find(ownerId);
         if (expanded) {
-            if (std::string(editor.name) != "Scripts" && std::string(editor.name) != "Landscape")
-                ImGui::TextWrapped("%s", ComponentPurpose(editor.name));
             editor.draw(doc, *o, state);
             if (std::string(editor.name) == "Scripts" && editor.has(*o) &&
                 InspectorDisclosure("Add another script")) {
                 const auto owner = o->id;
+                if (ImGui::Button("Add empty slot", {-1, 0})) {
+                    uint64_t id = 1;
+                    for (const auto &slot : o->scripts)
+                        id = std::max(id, slot.id + 1);
+                    doc.BeginEdit();
+                    o->scripts.push_back({id, "", true, "{}"});
+                    doc.CommitEdit();
+                    o = doc.GetScene().Find(owner);
+                }
                 DrawEditorScriptWorkflow(doc, *o, state);
                 o = doc.GetScene().Find(owner);
             }
         }
     }
-    if (!matched && filtering)
-        ImGui::TextWrapped("No matching components. Clear the search to see all cards.");
-    if (!task && o->scripts.empty() && !starterFirst && !filtering &&
-        InspectorDisclosure("Add behaviour", false))
+    if (inlineFilter && !anyVisible) ImGui::TextWrapped("No matching component on this object.");
+    if (!task && o->scripts.empty() && InspectorDisclosure("Add behaviour", false))
         drawScriptStarter();
+    if (requests && state.mode == EditorMode::Edit && !landscape)
+        DrawGravityHelp(*o, state, *requests);
     authoredLock.reset();
     ImGui::Spacing();
-    if (EditorDesign::Disclosure("Advanced object tools")) {
+    if (InspectorDisclosure("Advanced object tools")) {
         {
             InspectorReadOnlyScope advancedLock(state.mode != EditorMode::Edit);
             if (ImGui::CollapsingHeader("Object settings")) {

@@ -109,25 +109,48 @@ void EditorViewportPresenter::DrawScene(EditorContext &context, EditorSceneViewp
             ImGui::EndDisabled();
         }
         ImGui::PopStyleVar();
-        if (const auto *selected = context.document.SelectedObject()) {
+        // Keep the active operation and its real owner in view, including
+        // when the hierarchy selection is unrelated to a drawing draft.
+        const auto &ui = context.panels;
+        const auto &tool = ui.session;
+        const auto *target = context.document.SelectedObject();
+        std::string activity;
+        if (context.phase != EditorPanelPhase::Edit) {
+            if (target) activity = "Selected in Play";
+        } else if (tool.active == EditorToolSession::Route || tool.active == EditorToolSession::Body) {
+            const bool road = tool.active == EditorToolSession::Route;
+            const auto &r = viewport.road;
+            const auto &w = viewport.lake;
+            target = context.document.GetScene().Find(road ? (r.object ? r.object : r.landscape)
+                                                          : (w.water ? w.water : w.terrain));
+            const auto count = road ? r.points.size() : w.points.size();
+            activity = road ? (r.layout ? "Place junction" : "Draw road") : "Draw " + tool.waterLabel;
+            activity += "   " + std::to_string(count) + (count == 1 ? " point" : " points");
+        } else if (tool.active == EditorToolSession::Brush) {
+            activity = tool.brushLabel;
+        } else if (context.document.Selection().size() > 1) {
+            activity = std::to_string(context.document.Selection().size()) + " selected";
+            target = nullptr;
+        } else if (target && tool.active == EditorToolSession::Transform)
+            activity = ui.gizmoMode == GizmoMode::Translate ? "Move" :
+                       ui.gizmoMode == GizmoMode::Rotate ? "Rotate" : "Scale";
+        if ((target || !activity.empty()) && scene.bounds.size.x > 60 * scale) {
             const auto position = ImVec2(scene.bounds.position.x + 12 * scale,
-                                         scene.bounds.position.y + scene.bounds.size.y - 31 * scale);
-            char status[512];
-            const char *mode = context.phase == EditorPanelPhase::Edit
-                                   ? (context.panels.gizmoSpace == GizmoSpace::Local ? "Local axes" : "World axes")
-                                   : "Selected in Play";
-            std::snprintf(status, sizeof(status), "%s    |    %s", selected->name.c_str(), mode);
+                                         scene.bounds.position.y + scene.bounds.size.y - 34 * scale);
+            if (target) {
+                if (!activity.empty()) activity += "   |   ";
+                activity += target->name;
+            }
             auto background = EditorVisuals::SurfaceColor();
             background.w = .92f;
-            const auto textSize = ImGui::CalcTextSize(status);
-            const float width = std::min(textSize.x + 20 * scale, scene.bounds.size.x - 24 * scale);
+            const float width = std::min(ImGui::CalcTextSize(activity.c_str()).x + 20 * scale,
+                                         scene.bounds.size.x - 24 * scale);
             auto *draw = ImGui::GetWindowDrawList();
-            draw->AddRectFilled(position, {position.x + width, position.y + 25 * scale},
+            draw->AddRectFilled(position, {position.x + width, position.y + 26 * scale},
                                 ImGui::GetColorU32(background), 5 * scale);
-            draw->PushClipRect(position, {position.x + width, position.y + 25 * scale}, true);
-            draw->AddText({position.x + 9 * scale, position.y + 5 * scale}, ImGui::GetColorU32(ImGuiCol_Text),
-                          status);
-            draw->PopClipRect();
+            const float end = position.x + width - 9 * scale;
+            ImGui::RenderTextEllipsis(draw, {position.x + 9 * scale, position.y + 5 * scale},
+                                      {end, position.y + 26 * scale}, end, end, activity.c_str(), nullptr, nullptr);
         }
         // Overlay widgets own their physical rectangles even while disabled.
         // Submit the image's drop target only after those owners are known;

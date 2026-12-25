@@ -63,10 +63,21 @@ def check(build, out, api, size, route):
         assert b'7.5' in scene.read_bytes() and scene.read_bytes() != before[1], log
         print(directory.name, 'PASS', flush=True)
         return
+    if route == 'properties':
+        for field in ('Enabled##light', 'Enabled', 'Loop', 'Render component visible'):
+            assert field + ': PASS' in text, log
+        for outcome in ('undo only selected property', 'redo selected property', 'undo creation returns to clean scene'):
+            assert text.count(outcome + ': PASS') == 4, log
+        assert 'FAIL' not in text and before == (path.read_bytes(), scene.read_bytes()), log
+        print(directory.name, 'PASS', flush=True)
+        return
     if route == 'neighbour':
         for outcome in ('neighbour selected at the shared edge without taking input',
                         'one undo removes the new tile', 'redo restores the second tile',
-                        'occupied side refused without a new edit'):
+                        'occupied side refused without a new edit',
+                        'rename the selected landscape from its title',
+                        'one undo restores the full title only',
+                        'paired road target without grading', 'paired river target without cutting'):
             assert outcome + ': PASS' in text and 'FAIL' not in text, log
         assert scene.read_text().count('terrain.asset ') == 2 and before[0] == path.read_bytes()
         assert len(list((project / 'Authoring').glob('*.judasterrain2'))) == 2
@@ -127,5 +138,5 @@ if __name__ == '__main__':
     out.mkdir()
     for api in ('opengl', 'vulkan'):
         for size in ('1280x720', '1920x1080'):
-            for route in ('menu', 'palette', 'gravity', 'player-settings', 'draft-history', 'landscape-brush', 'shift-flatten', 'water-history', 'neighbour', 'world-inspector', 'layouts', 'layouts-large'):
+            for route in ('menu', 'palette', 'gravity', 'properties', 'player-settings', 'draft-history', 'landscape-brush', 'shift-flatten', 'water-history', 'neighbour', 'world-inspector', 'layouts', 'layouts-large'):
                 check(build, out, api, size, route)

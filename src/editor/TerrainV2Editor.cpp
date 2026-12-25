@@ -748,14 +748,16 @@ void TerrainV2Editor::BrushControls(EditorPanelState &state, bool inInspector, b
     if (!inInspector || editing) {
         ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * .56f);
         const char *modes[] = {"Raise", "Lower", "Flatten", "Smooth", "Paint", "Excavate", "Add rock"};
-        if (ImGui::Combo(InspectorFieldLabel("Tool"), &mode, modes, 7)) {
+        if (ImGui::Combo(InspectorFieldLabel("Tool", nullptr, 7.f), &mode, modes, 7)) {
             editing = true;
             FocusBrushScene(state);
         }
+        if (editing) state.session.brushLabel = modes[mode];
         if (editing && mode == 0) {
             const auto &io = ImGui::GetIO();
             const bool preview = !gesture && state.sceneViewHovered && io.KeyShift &&
                                  !io.MouseDown[1] && !io.MouseDown[2] && !io.WantTextInput;
+            if (Flattening() || preview) state.session.brushLabel = "Flatten";
             ImGui::TextWrapped("%s", Flattening() || preview ? "Flatten to the first contact height" :
                                 "Drag to raise. Shift + drag flattens.");
         } else if (mode == 2)
@@ -763,11 +765,11 @@ void TerrainV2Editor::BrushControls(EditorPanelState &state, bool inInspector, b
         const float maximumRadius = mode >= 5 ? 64.f : 128.f;
         if (source.spacing <= maximumRadius) {
             brush.radius = std::clamp(brush.radius, source.spacing, maximumRadius);
-            ImGui::SliderFloat(InspectorFieldLabel("Radius (m)"), &brush.radius, source.spacing, maximumRadius, "%.2f");
+            ImGui::SliderFloat(InspectorFieldLabel("Radius (m)", nullptr, 7.f), &brush.radius, source.spacing, maximumRadius, "%.2f");
         } else
             ImGui::TextWrapped("This source is too coarse for excavation; use a local detailed "
                                "landscape patch with spacing of 64 metres or less.");
-        ImGui::SliderFloat(InspectorFieldLabel("Strength"), &brush.strength, .01f, 1);
+        ImGui::SliderFloat(InspectorFieldLabel("Strength", nullptr, 7.f), &brush.strength, .01f, 1);
         if (!inInspector) PalettePanel(state);
         if (mode == 4) {
             std::array<std::string, 4> names;
