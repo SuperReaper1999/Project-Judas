@@ -115,6 +115,25 @@ At a special link, guidance stops and `onLink` becomes true. JS decides whether
 and how to cross. Call `completeLink()` only after performing traversal. There is
 no automatic jump, ladder behaviour or teleport.
 
+### Walk a live terrain seam
+
+Give each adjacent planar landscape its own live surface. Place an explicit
+bidirectional link with one endpoint on each walkable interior. In the
+[test walk](../../tests/test_terrain_navigation_pair.py), the two ends are
+1.5 m either side of the seam. The motor and agent share the same character.
+Use agent steering on a complete route. During the link, supply horizontal
+motor velocity toward the exit, limiting the last step to the remaining
+distance. Preserve vertical velocity. Check actual proximity and support on
+the destination tile before acknowledging the link once. A failed path or
+lost support is a reason to stop or replan in your game.
+
+A [paired terrain edit](terrain.md) updates both live navigation surfaces.
+It does not move the authored endpoints. Recheck them after edits that could
+bury the path or create an unsafe slope. Run
+`python3 tests/test_terrain_navigation_pair.py build/native build/new-walk`
+with a fresh output path to exercise a disabled link, the crossing, a shared
+raise and the return walk after a full-world load.
+
 ## Obstacle and link control
 
 - `entity.navigationObstacle`: null or `{enabled,cylinder,halfExtents,radius,height}`.

@@ -488,6 +488,18 @@ void Runtime::Commit(const std::vector<BodyHandle>& staged){
     auto& physics=world.Physics();
     const auto seed=Seed();
     const bool navigationChanged=pending->navigation!=navigation;
+    // Keep the last motor contact attributable until the next sweep. Only
+    // remap an existing support to its replacement in the very same chunk.
+    for (auto& [id, character] : world.m_characters) {
+        auto& last = character.motor.result;
+        if (!last.supported || !Owns(last.support)) continue;
+        for (size_t i = 0; i < pending->chunks.size(); ++i) {
+            const auto old = chunks.find(pending->chunks[i].chunk.key);
+            if (old == chunks.end() || old->second.body.id != last.support.id) continue;
+            if (staged[i].IsValid()) last.support = staged[i];
+            break;
+        }
+    }
     for (size_t i = 0; i < pending->chunks.size(); ++i) {
         auto &p = pending->chunks[i];
         auto &r = chunks[p.chunk.key];
