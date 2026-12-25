@@ -1,5 +1,6 @@
 #include "InspectorFieldLabel.h"
 #include "CoastBrush.h"
+#include "RiverTiles.h"
 #include "BrushGrid.h"
 #include "TerrainRevision.h"
 #include "TerrainV2Editor.h"
@@ -56,6 +57,48 @@ bool ReadBase(const Draft& d,EditorContext& c,TerrainV2::Source& source,std::str
         return Fail(error,"The original terrain snapshot is missing or damaged.");
     std::ifstream input(file,std::ios::binary);
     return TerrainV2::Parse(std::string(std::istreambuf_iterator<char>(input),{}),source,error);
+}
+
+// Both revision keys carry the same spline, section digest and ordered owners.
+// Only the base and cooked fingerprints in the first line are tile-specific.
+bool PairOwners(Draft& d,EditorContext& c,std::istream& in,std::string& error){
+    const auto selected=d.terrain;
+    std::string digest;
+    if(!(in>>digest))return Fail(error,"Missing river section digest.");
+    std::string common;
+    for(int i=0;i<2;++i){
+        auto& id=i?d.second:d.terrain;
+        auto& base=i?d.secondOriginal:d.original;
+        auto& revision=i?d.secondRevision:d.revision;
+        glm::vec3 pos;
+        if(!(in>>id>>base>>revision>>pos.x>>pos.y>>pos.z))
+            return Fail(error,"Missing river landscape binding.");
+        auto* o=c.document.GetScene().Find(id);
+        if(!o || !o->landscape || o->landscape->asset!=revision || o->transform.position!=pos ||
+           revision.size()!=32 || revision.find_first_not_of("0123456789abcdef")!=std::string::npos)
+            return Fail(error,"Both river landscapes must retain their position and revision.");
+        std::ifstream file(Folder(c)/(revision+".lake"));
+        unsigned long long water=0;
+        std::string original,product;
+        if(!(file>>water>>original>>product) || water!=d.water || original!=base)
+            return Fail(error,"Missing or stale paired river recipe.");
+        std::string suffix(std::istreambuf_iterator<char>(file),{});
+        if(!i)common=std::move(suffix);
+        else if(common!=suffix)return Fail(error,"The two river recipes disagree.");
+    }
+    if(d.terrain==d.second || (selected!=d.terrain && selected!=d.second))
+        return Fail(error,"Invalid paired river ownership.");
+    return true;
+}
+
+bool SaveBase(const fs::path& folder,const std::string& hash,const std::string& bytes,std::string& error){
+    auto original=folder/(hash+".base");
+    if(!ValidateTerrainWritePath(original.string(),error))return false;
+    if(!fs::exists(original))
+        return PublishAuthoringOutputs(folder.string(),{{original.string(),bytes,{},false}},error);
+    std::string digest;
+    return (SceneFingerprintSha256File(original.string(),digest,error) && digest==hash) ||
+           Fail(error,"Invalid base snapshot.");
 }
 
 std::string SectionState(const SceneObject& o){
@@ -138,7 +181,7 @@ bool Load(Draft& d,EditorContext& c,std::string& error){
         if(!w)continue;
         std::string type;
         in>>type;
-        if(type=="body2"){
+        if(type=="body2" || type=="river2"){
             int shape,advanced;
             unsigned count,slots;
             if(!(in>>shape>>advanced>>next.cell>>next.edge>>next.width>>next.current>>next.level>>next.depth>>count)
@@ -171,7 +214,10 @@ bool Load(Draft& d,EditorContext& c,std::string& error){
         if(std::find(next.reaches.begin(),next.reaches.end(),c.document.Selected())==next.reaches.end() &&
            c.document.Selected()!=next.water && c.document.Selected()!=next.terrain)continue;
         next.scene=c.document.Path();
-        if(type!="body2"){
+        if(type=="river2"){
+            if(next.shape!=Draft::River || next.mode!=Draft::Mode::Basic ||
+               !PairOwners(next,c,in,error))return false;
+        }else if(type!="body2"){
             next.level=w->transform.position.y;
             next.depth=w->basicWater->halfExtents.y;
             if(next.shape==Draft::Lake)for(auto p:w->basicWater->footprint)
@@ -192,12 +238,24 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         return Fail(error,"Enable Advanced Fluid Dynamics in Project Settings first.");
     if(!advanced && !c.project.Settings().basicWater)return Fail(error,"Enable Basic Water in Project Settings first.");
     try{
-        TerrainV2::Source source;
+        if(d.second && (advanced || d.shape!=Draft::River || d.second==d.terrain))
+            return Fail(error,"Two landscapes require a Basic river and two different tiles.");
+        TerrainV2::Source source,other;
         if(!ReadBase(d,c,source,error))return false;
         const auto bytes=TerrainV2::Serialize(source);
         const auto hash=SceneFingerprintSha256(bytes);
         const auto folder=Folder(c);
         auto& scene=doc.GetScene();
+        std::string otherBytes,otherHash;
+        if(d.second){
+            for(const auto& o:scene.Objects())if(o.landscape && o.id!=d.terrain && o.id!=d.second)
+                return Fail(error,"Paired rivers currently require exactly two landscapes.");
+            Draft peer=d;
+            peer.terrain=d.second;peer.revision=d.secondRevision;peer.original=d.secondOriginal;
+            if(!ReadBase(peer,c,other,error))return false;
+            otherBytes=TerrainV2::Serialize(other);
+            otherHash=SceneFingerprintSha256(otherBytes);
+        }
         BasicWaterSettings lake;
         if(d.water){
             const auto* owner=scene.Find(d.water);
@@ -213,7 +271,13 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         if(d.shape!=Draft::Lake){
             if(d.shape==Draft::Coastline){
                 if(!Coast(d,position,source,lake,reaches,error))return false;
-            }else if(!Ribbon(d,lake,reaches,error) || !Channel(d,position,source,reaches,error))return false;
+            }else{
+                if(!Ribbon(d,lake,reaches,error))return false;
+                if(d.second){
+                    if(!PairChannel(d,position,scene.Find(d.second)->transform.position,
+                                    source,other,reaches,error))return false;
+                }else if(!Channel(d,position,source,reaches,error))return false;
+            }
             if(!TerrainV2::Validate(source,error))return false;
         }else{
             if(!Shape(d,position,center,lake,source,error))return false;
@@ -226,6 +290,15 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
             std::getline(saved,line);
             std::string expected;
             std::getline(saved,expected);
+            const bool paired=line.find(" river2 ")!=std::string::npos;
+            if(paired!=bool(d.second))return Fail(error,"Reload the original river tile selection.");
+            if(paired){
+                Draft owners=d;
+                std::istringstream tail(expected+" "+std::string(std::istreambuf_iterator<char>(saved),{}));
+                if(!PairOwners(owners,c,tail,error))return false;
+                if(owners.terrain!=d.terrain || owners.second!=d.second)
+                    return Fail(error,"River landscape selection changed.");
+            }
             std::ostringstream state;
             for(auto id:d.reaches){
                 auto* o=scene.Find(id);
@@ -239,21 +312,22 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         SceneFluidVolumeComponent grid;
         glm::vec3 gridPosition;
         if(advanced && !BuildGrid(d,reaches,scene,grid,gridPosition,error))return false;
-        auto original=folder/(hash+".base");
-        if(!ValidateTerrainWritePath(original.string(),error))return false;
-        if(!fs::exists(original)){
-            if(!PublishAuthoringOutputs(folder.string(),{{original.string(),bytes,{},false}},error))return false;
-        }else{
-            std::string digest;
-            if(!SceneFingerprintSha256File(original.string(),digest,error) || digest!=hash)
-                return Fail(error,"Invalid base snapshot.");
-        }
-        TerrainRevision::Products products;
-        if(!TerrainRevision::Cook(source,c,products,"lake-",error))return false;
-        TerrainV2::AssetPages pages;
-        if(!pages.Open(c.assets.Find(products.terrain)->path,error))return false;
+        if(!SaveBase(folder,hash,bytes,error) ||
+           (d.second && !SaveBase(folder,otherHash,otherBytes,error)))return false;
+        TerrainRevision::Products products,peerProducts;
+        auto cook=[&](const TerrainV2::Source& input,TerrainRevision::Products& out,std::string& fingerprint){
+            if(!TerrainRevision::Cook(input,c,out,"lake-",error))return false;
+            TerrainV2::AssetPages pages;
+            if(!pages.Open(c.assets.Find(out.terrain)->path,error))return false;
+            fingerprint=pages.Index().fingerprint;
+            return true;
+        };
+        std::string fingerprint,peerFingerprint;
+        if(!cook(source,products,fingerprint) ||
+           (d.second && !cook(other,peerProducts,peerFingerprint)))return false;
         doc.BeginEdit();
         TerrainRevision::Install(scene.Find(d.terrain),products);
+        if(d.second)TerrainRevision::Install(scene.Find(d.second),peerProducts);
         std::vector<unsigned long long> ids;
         std::ostringstream state;
         for(size_t i=0;i<reaches.size();++i){
@@ -273,21 +347,36 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         }
         auto id=ids.front();
         std::ostringstream recipe;
-        recipe<<id<<' '<<hash<<' '<<pages.Index().fingerprint<<' '<<std::setprecision(9)<<d.bank;
-        recipe<<" body2 "<<int(d.shape)<<' '<<advanced<<' '<<d.cell<<' '<<d.edge<<' '
+        recipe<<' '<<std::setprecision(9)<<d.bank;
+        recipe<<(d.second?" river2 ":" body2 ")<<int(d.shape)<<' '<<advanced<<' '<<d.cell<<' '<<d.edge<<' '
               <<d.width<<' '<<d.current<<' '<<d.level<<' '<<d.depth<<' '<<d.points.size();
         for(auto p:d.points)recipe<<' '<<p.x<<' '<<p.y;
         recipe<<' '<<ids.size();
         for(auto section:ids)recipe<<' '<<section;
         recipe<<'\n'<<SceneFingerprintSha256(state.str())<<'\n';
-        auto target=folder/(products.terrain+".lake");
-        if(!PublishAuthoringOutputs(folder.string(),{{target.string(),recipe.str(),{},false}},error)){
+        if(d.second){
+            auto binding=[&](auto tile,const auto& base,const auto& revision){
+                auto p=scene.Find(tile)->transform.position;
+                recipe<<tile<<' '<<base<<' '<<revision<<' '<<p.x<<' '<<p.y<<' '<<p.z<<'\n';
+            };
+            binding(d.terrain,hash,products.terrain);
+            binding(d.second,otherHash,peerProducts.terrain);
+        }
+        std::vector<AuthoringOutput> outputs;
+        auto publish=[&](const auto& revision,const auto& base,const auto& product){
+            auto target=folder/(revision+".lake");
+            outputs.push_back({target.string(),std::to_string(id)+" "+base+" "+product+recipe.str(),{},false});
+        };
+        publish(products.terrain,hash,fingerprint);
+        if(d.second)publish(peerProducts.terrain,otherHash,peerFingerprint);
+        if(!PublishAuthoringOutputs(folder.string(),outputs,error)){
             doc.CancelEdit();return false;
         }
         doc.CommitEdit();
         if(!doc.ValidationError().empty()){error=doc.ValidationError();return false;}
         d.reaches=std::move(ids);
         d.water=id;d.original=hash;d.revision=products.terrain;d.scene=doc.Path();
+        if(d.second){d.secondOriginal=otherHash;d.secondRevision=peerProducts.terrain;}
         doc.Select(id);
         return true;
     }catch(const std::exception& e){
@@ -360,7 +449,9 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
         }
         ImGui::EndDisabled();
         int mode=int(d.mode);
+        ImGui::BeginDisabled(d.second!=0);
         if(ImGui::Combo(InspectorFieldLabel("Mode"),&mode,"Basic\0Advanced (grid)\0"))d.mode=Draft::Mode(mode);
+        ImGui::EndDisabled();
         if(d.mode==Draft::Mode::Advanced){
             ImGui::DragFloat(InspectorFieldLabel("Cell size (m)"),&d.cell,.025f,.05f,10,"%.2f",ImGuiSliderFlags_AlwaysClamp);
             ImGui::TextWrapped("Experimental / 262144 cells per scene");
@@ -372,12 +463,25 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
         if(InspectorFieldLabel caption("Landscape"); ImGui::BeginCombo(caption,current?current->name.c_str():"Choose landscape")){
             for(const auto& o:c.document.GetScene().Objects())if(o.landscape && !o.landscape->planet){
                 ImGui::PushID(std::to_string(o.id).c_str());
-                if(ImGui::Selectable(o.name.c_str(),d.terrain==o.id))d.terrain=o.id;
+                if(ImGui::Selectable(o.name.c_str(),d.terrain==o.id)){d.terrain=o.id;if(d.second==o.id)d.second=0;}
                 ImGui::PopID();
             }
             ImGui::EndCombo();
         }
+        if(d.shape==Draft::River && basic){
+            auto* second=c.document.GetScene().Find(d.second);
+            if(InspectorFieldLabel caption("Second tile"); ImGui::BeginCombo(caption,second?second->name.c_str():"None")){
+                if(ImGui::Selectable("None",!d.second))d.second=0;
+                for(const auto& o:c.document.GetScene().Objects())if(o.landscape && !o.landscape->planet && o.id!=d.terrain){
+                    ImGui::PushID(std::to_string(o.id).c_str());
+                    if(ImGui::Selectable(o.name.c_str(),o.id==d.second))d.second=o.id;
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+        }
         ImGui::EndDisabled();
+        if(d.second)ImGui::TextWrapped("Basic river across two matching tiles. Apply updates both beds together.");
         if(d.shape==Draft::Coastline){
             ImGui::Combo(InspectorFieldLabel("Sea edge"),&d.edge,"-Z\0+Z\0-X\0+X\0");
             ImGui::Text("Open shore   %u / 16",unsigned(d.points.size()));

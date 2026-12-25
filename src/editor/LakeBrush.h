@@ -14,9 +14,10 @@ struct Draft {
     float width=12,current=2;
     std::vector<unsigned long long> reaches;
     std::vector<glm::vec2> points;
-    unsigned long long terrain=0,water=0;
+    unsigned long long terrain=0,water=0,second=0;
     float level=0,depth=3,bank=4;
     std::string scene,original,revision,message;
+    std::string secondOriginal,secondRevision;
     bool dragging=false;
     int selected=-1;
 };

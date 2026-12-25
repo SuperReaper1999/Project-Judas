@@ -401,6 +401,61 @@ void EditorAutomation::RunPlayCycle() {
         navigationCheck(ok,"Coast and beach revision");
         if(!ok || !checking){app.m_quit=true;return;}
     }
+    if (!playFrame && fs::exists(prefix+".river-pair")) {
+        EditorRequests requests;
+        auto ctx=app.Context(requests);
+        auto& doc=ctx.document;
+        std::string action,error;
+        std::ifstream(prefix+".river-pair")>>action;
+        for(EntityId id:{50,51}){
+            auto* object=doc.GetScene().Find(id);
+            if(!object || !object->landscape){navigationCheck(false,"Missing river test tile");app.m_quit=true;return;}
+        }
+        auto tile=[&](EntityId id){return doc.GetScene().Find(id)->landscape->asset;};
+        LakeBrush::Draft river;
+        const auto first=tile(50),second=tile(51);
+        const bool create=action=="new",check=action=="check";
+        bool ok=true;
+        if(create){
+            river.terrain=50;river.second=51;river.shape=LakeBrush::Draft::River;
+            river.points={{-4,24},{2,12},{2,-12},{8,-24}};
+            river.width=14;river.bank=3;river.depth=4;river.current=1;
+            auto invalid=river;
+            invalid.mode=LakeBrush::Draft::Mode::Advanced;
+            ok=!LakeBrush::Apply(invalid,ctx,error);
+            invalid=river;
+            invalid.points={{-4,24},{2,12}};
+            ok=ok && !LakeBrush::Apply(invalid,ctx,error) && !doc.IsDirty() && !doc.CanUndo();
+            error.clear();
+        }else{
+            doc.Select(51);
+            ok=LakeBrush::Load(river,ctx,error) && river.terrain==50 && river.second==51 &&
+               river.current==(check?3.2f:1.f) && river.depth==(check?3.f:4.f);
+            river.width=12;river.depth=3;river.current=3.2f;
+        }
+        if(ok && !check){
+            ok=LakeBrush::Apply(river,ctx,error) && doc.IsDirty() && doc.CanUndo() &&
+               tile(50)!=first && tile(51)!=second && river.reaches.size()==9;
+            if(ok){
+                doc.Undo();
+                ok=tile(50)==first && tile(51)==second && doc.CanRedo() &&
+                    (create ? !doc.GetScene().Find(river.water) :
+                     doc.GetScene().Find(river.water)->basicWater->halfExtents.y==4);
+                doc.Redo();
+                ok=ok && tile(50)==river.revision && tile(51)==river.secondRevision;
+            }
+        }
+        if(ok){
+            doc.Select(river.reaches.back());
+            LakeBrush::Draft reopened;
+            ok=LakeBrush::Load(reopened,ctx,error) && reopened.points==river.points &&
+               reopened.reaches==river.reaches && reopened.second==51 && reopened.depth==river.depth;
+        }
+        if(ok && !check)ok=doc.Save(error);
+        std::fprintf(stderr,"[river-pair] %s %s %s\n",action.c_str(),ok?"PASS":"FAIL",error.c_str());
+        navigationCheck(ok,"Two landscape river");
+        if(!ok || !check){app.m_quit=true;return;}
+    }
     if (!playFrame && (fs::exists(prefix+".river-new") || fs::exists(prefix+".river-edit") ||
                        fs::exists(prefix+".river-check"))) {
         EditorRequests requests;

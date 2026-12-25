@@ -82,6 +82,19 @@ generated section and use **Edit selected** to change the river.
 Keep the same control count after applying. Edit through the brush
 rather than moving generated sections. Undo restores the whole revision.
 
+**Two tiles (Experimental, Basic only).** When creating a river choose
+**Landscape** and **Second tile**. Use exactly two upright planar tiles in the scene, sharing a full
+edge at equal elevation with matching heights on that edge, identical spacing
+and grid dimensions up to 513 × 513 each. If drawing is inactive, choose **Draw water**. Place points
+across the edge. Opening the tool alone leaves selection available.
+Apply carves one channel and updates both beds and the water in one Undo.
+Save the scene and retain both authoring sources and recipes. Reopen from
+either tile or a generated section. Tile membership stays fixed on edit.
+Branching and Advanced simulation across tiles are unsupported.
+
+Run `python3 tools/workspace_storage.py run -- python3 tests/test_river_pair.py BUILD_DIR NEW_SCRATCH_DIR`
+for the desktop crossing check.
+
 The river replaces the one-lake allocation on that landscape. It uses
 three straight reaches per Catmull–Rom span. Each supplies a constant
 tangent velocity through `world.fluidSample`; the character controller
