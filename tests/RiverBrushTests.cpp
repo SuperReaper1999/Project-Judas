@@ -66,6 +66,37 @@ int main(){
         }
     }
     d.points[1]=d.points[0];assert(!Ribbon(d,{},r,error));
+    // The connector is bounded by two open mouths, never an end cap.
+    d.linked=true;
+    d.points={{-24,22},{-2,32},{-8,14},{0,0},{20,10},{0,-38}};
+    d.width=10;d.bank=2;d.current=5;
+    assert(Ribbon(d,{},r,error) && r.size()==7 && r[3].internalEnd);
+    waters.clear();
+    for(const auto& item:r)waters.push_back({item.water,item.center});
+    for(int k:{0,1,3,4,5}){
+        const auto& arm=r[k];
+        for(int edge:{1,3}){
+            if(edge==1 && !arm.internalEnd)continue;
+            const auto& poly=arm.water.footprint;
+            for(int j=1;j<10;++j){
+                auto p=glm::mix(poly[edge],poly[(edge+1)%4],j*.1f);
+                auto at=arm.center+glm::vec3(p.x,-1,p.y);
+                auto sample=[&]{return SampleBasicWater(waters,at,{0,1,0},.1f,.01f);};
+                const auto a=sample();
+                std::reverse(waters.begin(),waters.end());
+                const auto b=sample();
+                assert(a.immersion==1 && b.immersion==1 && glm::distance(a.velocity,b.velocity)<.001f);
+                if(j==5)assert(ConfluenceDistance(r,glm::vec2(at.x,at.z)-d.points[2])>d.bank);
+            }
+        }
+    }
+    // A change of orientation must preserve semantic slots.
+    for(auto& p:d.points)p=-p;
+    assert(Ribbon(d,{},r,error));
+    assert(r[3].internalEnd && r[0].water.flow.x<0 && r[5].water.flow.z>0);
+    d.points[3]=d.points[2];
+    assert(!Ribbon(d,{},r,error));
+    d.linked=false;
     d.confluence=false;
     d.points={{0,1},{0,1}};
     r.clear();assert(!Ribbon(d,{},r,error));

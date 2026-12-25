@@ -18,7 +18,7 @@ struct Draft {
     float level=0,depth=3,bank=4;
     std::string scene,original,revision,message;
     std::string secondOriginal,secondRevision;
-    bool confluence=false;
+    bool confluence=false, linked=false;
     bool dragging=false;
     int selected=-1;
 };

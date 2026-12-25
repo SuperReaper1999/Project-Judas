@@ -93,7 +93,15 @@ bool Channel(const Draft& d,glm::vec3 terrain,Source& source,const std::vector<R
         auto h=r.water.halfExtents;
         if(d.confluence){
             if(i)break;
-            for(const auto& arm:reaches)h=glm::max(h,arm.water.halfExtents);
+            glm::vec2 low=origin,high=origin;
+            for(const auto& arm:reaches)for(auto p:arm.water.footprint){
+                auto offset=arm.center-terrain;
+                auto v=glm::vec2(offset.x,offset.z)+p;
+                low=glm::min(low,v);high=glm::max(high,v);
+            }
+            origin=(low+high)*.5f;
+            auto extent=(high-low)*.5f;
+            h={extent.x,h.y,extent.y};
         }
         auto bounds=glm::vec2(h.x,h.z)+2.f*cell;
         if(glm::any(glm::greaterThan(glm::abs(origin)+bounds,span))){
@@ -104,7 +112,7 @@ bool Channel(const Draft& d,glm::vec3 terrain,Source& source,const std::vector<R
                          glm::ivec2(glm::ceil((span+origin+bounds)/cell)));
         if(d.confluence){
             for(int z=lo.y;z<=hi.y;++z)for(int x=lo.x;x<=hi.x;++x)
-                distance[z*source.samplesX+x]=ConfluenceDistance(reaches,glm::vec2(x,z)*cell-span-origin);
+                distance[z*source.samplesX+x]=ConfluenceDistance(reaches,glm::vec2(x,z)*cell-span-glm::vec2(delta.x,delta.z));
             break;
         }
         auto a=r.water.EdgePlane(0),b=r.water.EdgePlane(1);

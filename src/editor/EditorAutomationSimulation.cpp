@@ -414,8 +414,10 @@ void EditorAutomation::RunPlayCycle() {
         auto tile=[&](EntityId id){return doc.GetScene().Find(id)->landscape->asset;};
         LakeBrush::Draft river;
         const auto first=tile(50),second=tile(51);
-        const bool fork=action.rfind("join-",0)==0;
-        const bool create=action=="new" || action=="join-new",check=action=="check" || action=="join-check";
+        const bool network=action.rfind("net-",0)==0;
+        const bool fork=network || action.rfind("join-",0)==0;
+        const bool create=action=="new" || action=="join-new" || action=="net-new";
+        const bool check=action=="check" || action=="join-check" || action=="net-check";
         bool ok=true;
         if(create){
             river.terrain=50;river.second=51;river.shape=LakeBrush::Draft::River;
@@ -424,6 +426,11 @@ void EditorAutomation::RunPlayCycle() {
             if(fork){
                 river.confluence=true;
                 river.points={{-20,20},{20,20},{0,1},{0,-24}};
+            }
+            if(network){
+                river.linked=true;
+                river.points={{-24,22},{-2,32},{-8,15},{0,1},{20,10},{0,-38}};
+                river.width=12;
             }
             auto invalid=river;
             invalid.mode=LakeBrush::Draft::Mode::Advanced;
@@ -435,21 +442,30 @@ void EditorAutomation::RunPlayCycle() {
                 invalid=river;invalid.points[1]=invalid.points[0];
                 ok=ok && !LakeBrush::Apply(invalid,ctx,error) && !doc.IsDirty() && !doc.CanUndo();
             }
+            if(network){
+                invalid=river;invalid.points[3]=invalid.points[2];
+                ok=ok && !LakeBrush::Apply(invalid,ctx,error) && !doc.IsDirty() && !doc.CanUndo();
+            }
             error.clear();
         }else{
             doc.Select(51);
             ok=LakeBrush::Load(river,ctx,error) && river.terrain==50 && river.second==51 &&
-               river.current==(check?3.2f:1.f) && river.depth==(check?3.f:4.f);
-            ok=ok && river.confluence==fork;
-            if(ok && fork){
+               river.current==(check?(network?5.f:3.2f):1.f) && river.depth==(check?3.f:4.f);
+            ok=ok && river.confluence==fork && river.linked==network;
+            if(ok && network){
+                ok=river.points[2]==glm::vec2(-8,check?14:15) && river.points[3]==glm::vec2(0,check?0:1);
+                river.points[2]={-8,14};river.points[3]={0,0};
+            }else if(ok && fork){
                 ok=river.points[2]==glm::vec2(0,check?0:1);
                 river.points[2]={0,0};
             }
             river.width=12;river.depth=3;river.current=3.2f;
+            if(network){river.width=10;river.bank=2;river.current=5;}
         }
         if(ok && !check){
-            ok=LakeBrush::Apply(river,ctx,error) && doc.IsDirty() && doc.CanUndo() &&
-               tile(50)!=first && tile(51)!=second && river.reaches.size()==(fork?4:9);
+            const auto oldIds=river.reaches;
+            ok=LakeBrush::Apply(river,ctx,error) && (create || river.reaches==oldIds) && doc.IsDirty() && doc.CanUndo() &&
+               tile(50)!=first && tile(51)!=second && river.reaches.size()==(network?7:fork?4:9);
             if(ok){
                 doc.Undo();
                 ok=tile(50)==first && tile(51)==second && doc.CanRedo() &&

@@ -90,12 +90,12 @@ across the edge. Opening the tool alone leaves selection available.
 Apply carves one channel and updates both beds and the water in one Undo.
 Save the scene and retain both authoring sources and recipes. Reopen from
 either tile or a generated section. Tile membership stays fixed on edit.
-Branching and Advanced simulation across tiles are unsupported.
+Single splines, one Y and two linked joins support paired tiles. Advanced simulation stays on one tile.
 
 Run `python3 tools/workspace_storage.py run -- python3 tests/test_river_pair.py BUILD_DIR NEW_SCRATCH_DIR`
 for the desktop crossing check.
 
-**Y junction (Experimental, Basic only).** In New river enable **Y junction
+**Y junction (Experimental, Basic only).** In New river choose **River layout → Y junction
 (two inlets)**. Place two upstream ends, the shared join and the downstream
 end. Try X/Z coordinates (-20,20), (20,20), (0,0), (0,-24) with a 12 m width
 and 3 m bank on a centred 64 m square. Drag the third handle to move the
@@ -108,18 +108,42 @@ about 66 degrees of downstream. Avoid collinear arms. The flow turns smoothly
 over half a width measured perpendicular to each inlet mouth, then uses the
 outlet current through the centre. Speed may dip during the turn. This is
 prescribed level water. There is no downhill simulation, discharge summation,
-split flow, further branching or Advanced exchange. The topology is fixed
+split flow or Advanced exchange. The topology is fixed
 after Apply. Blended inlets use Basic Water encoding v3 and require a current
 player. Other water retains its existing encoding.
 
 Run the crossing test above twice with separate scratch directories and
 `JUDAS_RIVER_INLET=-1` and `JUDAS_RIVER_INLET=1` to test both approaches.
 
-The river replaces the one-lake allocation on that landscape. It uses
+**Linked joins (Experimental, Basic only).** Before placing points choose
+**River layout → Linked joins (three inlets)**. Click in this order on the
+water plane. These example X/Z positions fit two 64 m tiles centred at
+(0,32) and (0,-32), with width 10 m, bank 2 m, depth 3 m and current 5 m/s.
+
+| Handle | X/Z | Connection |
+|---|---|---|
+| First inlet | -24, 22 | First join |
+| Second inlet | -2, 32 | First join |
+| First join | -8, 14 | Second join |
+| Second join | 0, 0 | Outlet |
+| Third inlet | 20, 10 | Second join |
+| Outlet | 0, -38 | Downstream end |
+
+Each join has one shared handle. Dragging it reconnects every attached
+arm. The third inlet only crosses the second join. Apply and Undo cover
+both beds and all seven sections together. Save the scene and reopen via
+**Edit selected**. Keep both authoring recipes. The same width, bank,
+level and speed apply throughout. The Y angle and length limits apply at
+both joins. Leave room for the connecting arm to finish turning before the
+next join. Crossings, loops, additional joins and branching outflows are
+unsupported. Run the crossing test with `JUDAS_RIVER_INLET=2`, `3` and
+`4` respectively for the three starts, using a fresh directory each time.
+
+The river replaces the one-lake allocation on that landscape. A single spline uses
 three straight reaches per Catmull–Rom span. Each supplies a constant
 tangent velocity through `world.fluidSample`; the character controller
 must respond to that velocity. Stillwater does. This is a flat prescribed
-current without downhill flow simulation, branching or rigid-body forces.
+current without downhill flow simulation or rigid-body forces.
 Tight folds and self-crossings are rejected. Allow space for the banks.
 
 For a crossing, author and grade the road first. Mark **Protect span to

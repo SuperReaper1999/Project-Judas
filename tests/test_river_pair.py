@@ -15,10 +15,15 @@ def fixture(out,side):
     tile=re.search(r'^object 50 .*?^end\n',text,re.M|re.S)[0]
     scene.write_text(text.replace(tile,tile.replace('position 0 0.3 0','position 0 0.3 32')+
         tile.replace('object 50 ','object 51 ').replace('position 0 0.3 0','position 0 0.3 -32')))
-    if side:
+    if side>=2:
+        x,z={2:(-16,18),3:(-5,23),4:(10,5)}[side]
+        scene.write_text(scene.read_text().replace("position 2 -0.9 10",f"position {x} -0.9 {z}"))
+    elif side:
         scene.write_text(scene.read_text().replace("position 2 -0.9 10",f"position {side*10} -0.9 10"))
     player=project.parent/'Assets/scripts/player.js'
     text=player.read_text().replace('Drift under the protected span.', 'Drift across the tile boundary.')
+    if side>=2:
+        text=text.replace("3.2 m/s river","5 m/s linked river").replace("x:2,y:48,z:0","x:0,y:74,z:0")
     start=text.index('   const deck=')
     end=text.index('\n  }',start)
     player.write_text(text[:start]+'''   const samples=[];
@@ -50,6 +55,17 @@ def drift(log,side):
     rows=[json.loads(x) for x in re.findall(r'DRIFT (\[.*?\])',log)]
     rows=[r for r in rows if r[0]<=450]
     assert [r[0] for r in rows]==list(range(15,451,15))
+    if side>=2:
+        assert rows[-1][3]<-7 and abs(rows[-1][1])<4.5,rows[-1]
+        assert all(r[4]>0 and r[6]<0 and r[5]**2+r[6]**2<=25.001 for r in rows)
+        assert all(a[3]>b[3] for a,b in zip(rows,rows[1:]))
+        assert abs(rows[-1][5])<.001 and abs(rows[-1][6]+5)<.001
+        if side==4:
+            assert rows[0][1]>9 and rows[0][5]<-4
+        else:
+            assert rows[0][3]>17 and (rows[0][5]>4 if side==2 else rows[0][5]<-1)
+            assert any(6<r[3]<10 and r[5]>2 and r[6]<-4 for r in rows)
+        return rows
     assert rows[0][3]>9 and rows[-1][3]<-4,rows[-1]
     if side:
         assert rows[0][1]*side>9 and rows[0][5]*side<-2
@@ -65,7 +81,7 @@ def drift(log,side):
 def main(build,out):
     out.mkdir()
     side=int(os.environ.get('JUDAS_RIVER_INLET','0'))
-    assert side in (-1,0,1)
+    assert side in (-1,0,1,2,3,4)
     project,scene=fixture(out,side)
     env=dict(os.environ,SDL_AUDIODRIVER='dummy',XDG_DATA_HOME=str(out/'data'),
              XDG_CONFIG_HOME=str(out/'config'),XDG_CACHE_HOME=str(out/'cache'),XDG_STATE_HOME=str(out/'state'))
@@ -79,7 +95,7 @@ def main(build,out):
         return log.read_text()+'\n'+err.read_text()
 
     def editor(name,action,api,size):
-        request='join-'+action if side else action
+        request=('net-' if side>=2 else 'join-' if side else '')+action
         (out/(name+'.0.river-pair')).write_text(request)
         if action=='check':
             for suffix in ['0.play','0.drive','0.resident','0.capture','1.quit']:
