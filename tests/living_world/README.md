@@ -185,3 +185,46 @@ or durable message queue. P1 and P2 assets and save identities stay separate.
 
 Run `node tests/living_world/social/check.mjs` and append `--social` to the
 desktop qualification command with a new output directory.
+
+## Learning who to believe
+
+Generate the optional **Community Reputation** variant in a fresh directory.
+
+```sh
+python3 -B tests/living_world/reputation/prepare.py build/reputation
+```
+
+Open **build/reputation/Community.judasproj** and press Play. Watch Eli approach
+the market, see the red shutter and return. Mara said open, Jo said closed.
+The second market starts automatically after about six simulation seconds.
+With the same two reports Eli now favours Jo and stays away. Ada never heard
+the reports. Compare their trust values on the HUD and inspect Live decisions.
+
+**T** announces another event. **F** opens the shutter and announces another
+event. Try F on a fresh run to see the opposite outcome. A listener who
+stays away may never learn that the stall reopened. **D** removes the stall.
+**K** saves and **L** loads. This variant has its own save identity.
+
+The [derived behaviour](reputation/resident.js) uses the P3 agents and
+addressed reports. Only the game decides what counts as proof. Every six
+fixed ticks an informed listener within the evidence lifetime can check
+fresh planar sight within 1.35 m. A visible shutter means closed. Opening
+also requires an explicit market change and a visible stall. Missing geometry,
+blocked or unknown sight, and another person's account cannot prove either
+outcome. The authored claims are scripted. They concern a fixed market state
+for one event. Changing the state starts a new event.
+
+[reputation.js](reputation/reputation.js) scores only reports held at the
+first verification. Store the returned changes in the listener's script
+state together with its receipt. The receipt uses the original event sequence,
+separate from the P1 relationship delivery counter. The helper stages a
+bounded batch, adding or subtracting the authored weight once per distinct
+source. Check the receipt with `checkReceipt` after restoring the ledger and
+accounts. Late reports cannot reopen a verdict. This example uses a deliberately
+large 0.8 change so one event visibly changes the next choice. Scores age
+toward zero. There is no shared reputation service or automatic truth model.
+
+Run `node tests/living_world/reputation/check.mjs` and use `--reputation`
+with the desktop qualification command and a fresh output directory. The
+test saves before and after verification, starts a new player for each load
+and compares the original and resumed trust, decisions and physical positions.

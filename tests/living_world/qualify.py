@@ -12,11 +12,15 @@ parser.add_argument('out',type=Path)
 variant = parser.add_mutually_exclusive_group()
 variant.add_argument('--witness',action='store_true')
 variant.add_argument('--social',action='store_true')
+variant.add_argument('--reputation',action='store_true')
 args = parser.parse_args()
 build, out = args.build.resolve(),args.out.resolve()
 out.mkdir(parents=True)
 here = Path(__file__).resolve().parent
-if args.social:
+if args.reputation:
+    from reputation.verify import verify
+    here = here/'reputation'
+elif args.social:
     from social.verify import verify
     here = here/'social'
 elif args.witness:
@@ -59,19 +63,19 @@ for api in ('opengl','vulkan'):
         rows,editor,err = run(folder,'editor',[build/'judas_editor',project],**edit)
         assert 'diagnostics=0' in err and 'toolbar Stop activated: PASS' in err and 'finished 0' in err
 
-        def play(name, commands):
+        def play(name, commands, frames=150, capture=120):
             route = folder/(name+'.txt')
-            route.write_text('FRAMES 150\nFRAME_SECONDS 0.016666667\n'+commands+
-                             f'\nSCREENSHOT 120 {folder}/{name}.png\n')
+            route.write_text(f'FRAMES {frames}\nFRAME_SECONDS 0.016666667\n'+commands+
+                             f'\nSCREENSHOT {capture} {folder}/{name}.png\n')
             result = run(folder,name,[game/'judas',game/'game.judasproj'],
                          JUDAS_ENGINE_ROOT=str(game/'engine'), JUDAS_GRAPHICS=api,
                          JUDAS_WINDOW_SIZE=size,JUDAS_TEST_SCRIPT=str(route))
-            if args.witness or args.social:
+            if args.witness or args.social or args.reputation:
                 return result[1]
             assert len(result[0])>=4 and result[0][0]['decisions']==['assist','wait'], route
             return result
 
-        if args.witness or args.social:
+        if args.witness or args.social or args.reputation:
             verify(folder,editor,play)
             continue
         assert len(rows)>=12 and rows[0]['decisions']==['assist','wait'] and rows[-1]['positions'][0]<-8
