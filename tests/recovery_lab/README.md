@@ -4,7 +4,7 @@ From the repo root with NumPy, a desktop session and a Release build containing
 judas and judas_model_import_cli, supply the binary directory and a new output directory.
 
 ```sh
-python3 -Bu tools/workspace_storage.py run -- bash tests/recovery_lab/run.sh build/carnage23/native /tmp/judas-rise-review
+python3 -Bu tools/workspace_storage.py run -- bash tests/recovery_lab/run.sh build/native /tmp/judas-rise-review
 ```
 
 The harness generates a disposable Animation Studio performer project, imports it
@@ -95,7 +95,7 @@ requests a guarded return with a 1.1 m limit for this rig. It exercises Editor P
 exports on OpenGL and Vulkan at 720p and 1080p.
 
 ```sh
-SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/recovery_lab/admission.py build/carnage23/native build/return-check
+SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/recovery_lab/admission.py build/native build/return-check
 ```
 
 Open the generated normal, supine or blocked lab/lab.judasproj and press

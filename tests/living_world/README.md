@@ -71,7 +71,7 @@ or settings with an explicit game migration. Treat records as read-only.
 
 ```sh
 node tests/living_world/check.mjs
-SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/living_world/qualify.py build/carnage23/native build/community-check
+SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/living_world/qualify.py build/native build/community-check
 ```
 
 Use a fresh output directory. The second command needs desktop graphics and a

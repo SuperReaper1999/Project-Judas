@@ -11,14 +11,17 @@ and the combined limit apply at the same time.
 
 The working budget allows a native development build, a verified SDK
 and bounded integration checks to coexist. Reuse the
-active build and review obsolete outputs before starting another campaign.
+active desktop build in `build/native` and review obsolete outputs before
+starting another campaign. The example below configures a fresh OpenGL build.
+For an existing Vulkan build, reuse its configuration with
+`python3 tools/workspace_storage.py run -- cmake -S . -B build/native`.
 
 ```sh
 python3 tools/workspace_storage.py check
 npm ci --ignore-scripts --prefix tools/verification
-python3 tools/workspace_storage.py run -- cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DJUDAS_VULKAN=OFF -DJUDAS_BUILD_CHANNEL=Experimental -DJUDAS_ENABLE_VALIDATION=ON
-python3 tools/workspace_storage.py run -- cmake --build build --target judas_linux_sdk -j2
-python3 tools/workspace_storage.py run -- python3 -Bu projects/native_delivery/Tests/qualify_native_suite.py build .cache/registered --jobs 2 --batch-size 4 --temporary-binaries
+python3 tools/workspace_storage.py run -- cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release -DJUDAS_VULKAN=OFF -DJUDAS_BUILD_CHANNEL=Experimental -DJUDAS_ENABLE_VALIDATION=ON
+python3 tools/workspace_storage.py run -- cmake --build build/native --target judas_linux_sdk -j2
+python3 tools/workspace_storage.py run -- python3 -Bu projects/native_delivery/Tests/qualify_native_suite.py build/native .cache/registered --jobs 2 --batch-size 4 --temporary-binaries
 ```
 
 The guard checks before launch, every five seconds, and after completion. On

@@ -26,7 +26,7 @@ Junctions and grading are separate authoring operations. The player loads baked
 assets and does no spline sampling.
 
 Run the desktop integration check with a built editor and exporter using
-`python3 -Bu tools/workspace_storage.py run -- python3 -B tests/test_road_editor.py build/carnage23/native /tmp/new-road-run`.
+`python3 -Bu tools/workspace_storage.py run -- python3 -B tests/test_road_editor.py build/native /tmp/new-road-run`.
 Supply a fresh scratch path. The test automates document edits and drives
 a copy of Vehicle V2 Workshop with steering and throttle inputs.
 
@@ -216,7 +216,7 @@ For an isolated topology check against the built native collision cooker run
 
 ```sh
 c++ -std=c++20 -Isrc tests/RoadJunctionTests.cpp -o /tmp/road-junctions \
-  -Lbuild/carnage23/native -Wl,--gc-sections -ljudas_native_engine \
+  -Lbuild/native -Wl,--gc-sections -ljudas_native_engine \
   -ljudas_model_import -ljudas_meshoptimizer -ljudas_materials -ljudas_jobs -lz -lpthread
 /tmp/road-junctions
 ```
