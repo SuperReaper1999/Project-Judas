@@ -571,6 +571,44 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         }
         return;
     }
+    if (std::string(route) == "material") {
+        const auto key = [&](int at, ImGuiKey k) {
+            if (frame == at || frame == at + 1) io.AddKeyEvent(k, frame == at);
+        };
+        const char *id = "645922cf48b76adb741eeb1d889d5885"; // Renderer V2 finish_03
+        chord(12, ImGuiKey_P, true);
+        if (frame == 16) io.AddInputCharactersUTF8("static box");
+        key(18, ImGuiKey_Enter);
+        const auto *selected = doc.SelectedObject();
+        const auto *render = selected && selected->render ? &*selected->render : nullptr;
+        auto *panel = draftPanel("Inspector component properties");
+        if (frame == 26 || frame == 38) {
+            navigationCheck(panel && render && render->shape == SceneShape::Box && render->materials.empty(),
+                            "box has no phantom material slot");
+            if (panel) ImGui::ActivateItemByID(panel->GetID("Shared material"));
+        }
+        key(32, ImGuiKey_Escape);
+        if (frame == 44) {
+            auto &stack = ImGui::GetCurrentContext()->OpenPopupStack;
+            auto *popup = stack.empty() ? nullptr : stack.back().Window;
+            navigationCheck(popup && render && render->materials.empty(), "choosing a material starts read only");
+            screenshot(std::string(autotest) + ".picker.png");
+            if (popup) ImGui::ActivateItemByID(ImHashStr("finish_03.judasmat", 0, popup->GetID(id)));
+        }
+        auto bound = [&] { return render && render->materials.size() == 1 && render->materials[0].asset == id; };
+        if (frame == 51) navigationCheck(bound(), "assign directly on box");
+        chord(52, ImGuiKey_Z);
+        if (frame == 56)
+            navigationCheck(render && render->materials.empty() && doc.CanRedo(), "one undo restores empty bindings");
+        chord(58, ImGuiKey_Y);
+        chord(64, ImGuiKey_S);
+        if (frame == 76) {
+            navigationCheck(bound() && !doc.IsDirty(), "material redo and save");
+            screenshot(std::string(autotest) + ".bound.png");
+        }
+        if (frame == 79) app.m_quit = true;
+        return;
+    }
     if (std::string(route) == "find-settings") {
         const auto key = [&](int at, ImGuiKey k) {
             if (frame == at || frame == at + 1) io.AddKeyEvent(k, frame == at);

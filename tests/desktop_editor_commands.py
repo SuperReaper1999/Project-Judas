@@ -15,6 +15,10 @@ def check(build, out, api, size, route):
     shutil.copytree(fixtures / 'projects' / ('terrain_v2_workshop' if terrain else 'browser_player_lab'), project)
     path = project / ('terrain_v2_workshop.judasproj' if terrain else 'Browser_Player_Lab.judasproj')
     scene = project / 'Scenes' / ('highlands.judas' if terrain else 'main.judas')
+    if route == 'material':
+        material = fixtures / 'projects/renderer_v2_lab/Assets/materials/finish_03.judasmat'
+        for source in (material, Path(str(material) + '.judasmeta')):
+            shutil.copy2(source, project / 'Assets' / source.name)
     if route == 'gravity':
         scene.write_text(scene.read_text().replace('  motor.enabled true',
             '  gravity-selection.mode "uniform"\n  gravity-selection.source 0\n'
@@ -56,6 +60,15 @@ def check(build, out, api, size, route):
             assert result+': PASS' in text and 'FAIL' not in text, log
         assert b'gravity-selection.acceleration 0 0 0' in scene.read_bytes()
         print(directory.name,'PASS',flush=True)
+        return
+    if route == 'material':
+        for check in ('choosing a material starts read only', 'assign directly on box',
+                      'one undo restores empty bindings', 'material redo and save'):
+            assert check + ': PASS' in text and 'FAIL' not in text, log
+        assert text.count('box has no phantom material slot: PASS') == 2, log
+        assert b'645922cf48b76adb741eeb1d889d5885' in scene.read_bytes()
+        assert (project / 'Assets' / material.name).read_bytes() == material.read_bytes()
+        print(directory.name, 'PASS', flush=True)
         return
     if route == 'find-settings':
         for check in ('search cannot attach a collider', 'explicit add attaches one body',
@@ -172,5 +185,5 @@ if __name__ == '__main__':
     out.mkdir()
     for api in ('opengl', 'vulkan'):
         for size in ('1280x720', '1920x1080'):
-            for route in ('menu', 'palette', 'gravity', 'properties', 'selection', 'hierarchy', 'find-settings', 'player-settings', 'draft-history', 'landscape-brush', 'shift-flatten', 'water-history', 'neighbour', 'world-inspector', 'layouts', 'layouts-large'):
+            for route in ('menu', 'palette', 'gravity', 'properties', 'selection', 'hierarchy', 'find-settings', 'material', 'player-settings', 'draft-history', 'landscape-brush', 'shift-flatten', 'water-history', 'neighbour', 'world-inspector', 'layouts', 'layouts-large'):
                 check(build, out, api, size, route)

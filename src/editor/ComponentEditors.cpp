@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <optional>
 #include <fstream>
 #include "ModelLoader.h"
 #include "SceneFingerprint.h"
@@ -81,7 +82,12 @@ bool DrawTypedAssetRows(EditorPanelState &state, AssetType type, const std::stri
             return true;
         }
     }
-    if (!matches) ImGui::TextDisabled("No matches");
+    if (!matches) {
+        if (type == AssetType::Material && !browser.query[0] && !browser.pickerFilter)
+            ImGui::TextWrapped("No materials yet. Open Asset tools and choose Create material.");
+        else
+            ImGui::TextDisabled("No matches");
+    }
     return false;
 }
 
@@ -119,8 +125,13 @@ bool DrawMaterialOverrideControls(MaterialOverride& candidate,const MaterialDefi
         }
         ImGui::PopID();
     }
-    if(!MaterialOverrideEmpty(candidate))ImGui::TextColored(ImVec4(1,.8f,.3f,1),"INSTANCE OVERRIDE (source asset unchanged)");
-    if(ImGui::Button("Clear parameter and texture overrides")){candidate={};changed=true;}
+    if (!MaterialOverrideEmpty(candidate)) {
+        ImGui::TextWrapped("Local changes. The source material is unchanged.");
+        if (ImGui::Button("Reset local changes")) {
+            candidate = {};
+            changed = true;
+        }
+    }
     ImGui::TextWrapped("Opaque ignores opacity; cutout tests colour × texture alpha; alpha blend uses opacity. The camera screen uses cheaper rendering.");
     return changed;
 }
@@ -135,8 +146,11 @@ void CommitInspectorAsset(EditorDocument &doc, std::string &field, const std::st
     doc.CommitEdit();
 }
 
-void AssetField(EditorDocument& doc, const char* label, std::string& assetId, AssetType type, bool allowNone,
-                EditorPanelState& state) {
+// Return a choice without opening a document transaction. A primitive can
+// then create its first slot and assign the picked ID in a single edit.
+static std::optional<std::string> PickAsset(const char *label, const std::string &assetId, AssetType type,
+                                            bool allowNone, EditorPanelState &state) {
+    std::optional<std::string> choice;
     const auto *existing = state.assets ? state.assets->Find(assetId) : nullptr;
     const auto preview = existing ? std::filesystem::u8path(existing->relativePath).filename().u8string() :
                          assetId.empty() ? "Choose asset..." : "Missing asset";
@@ -145,11 +159,11 @@ void AssetField(EditorDocument& doc, const char* label, std::string& assetId, As
     InspectorRows::Caption(label, std::max(9.f, (ImGui::CalcTextSize(preview.c_str()).x +
                            ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().FramePadding.x) / ImGui::GetFontSize()));
     ImGui::PushOverrideID(ImGui::GetID(label));
-    if (ImGui::BeginCombo("", preview.c_str(), ImGuiComboFlags_HeightLarge)) {
+    if (ImGui::BeginCombo("", preview.c_str(), ImGuiComboFlags_HeightLarge | ImGuiComboFlags_PopupAlignLeft)) {
         std::string picked;
         const bool clear = allowNone && ImGui::Selectable("(none)", assetId.empty());
         if ((clear || DrawTypedAssetRows(state, type, assetId, picked)) && picked != assetId)
-            CommitInspectorAsset(doc, assetId, picked);
+            choice = picked;
         ImGui::EndCombo();
     }
     ImGui::PopID();
@@ -166,14 +180,14 @@ void AssetField(EditorDocument& doc, const char* label, std::string& assetId, As
             const std::string droppedId(static_cast<const char*>(payload->Data), payload->DataSize);
             const AssetRecord* record = state.assets ? state.assets->Find(droppedId) : nullptr;
             if (EditorCanAssignAsset(record, type)) {
-                CommitInspectorAsset(doc, assetId, droppedId);
+                if (assetId != droppedId) choice = droppedId;
             } else {
                 state.status = std::string("Drop requires an available asset of type ") + AssetTypeName(type);
             }
         }
         ImGui::EndDragDropTarget();
     }
-    if (assetId.empty()) return;
+    if (assetId.empty() || choice) return choice;
     const AssetRecord* record = state.assets ? state.assets->Find(assetId) : nullptr;
     ImGui::PushTextWrapPos(0);
     if (!record) {
@@ -184,6 +198,13 @@ void AssetField(EditorDocument& doc, const char* label, std::string& assetId, As
         ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "  file missing: %s", record->relativePath.c_str());
     }
     ImGui::PopTextWrapPos();
+    return choice;
+}
+
+void AssetField(EditorDocument &doc, const char *label, std::string &assetId, AssetType type, bool allowNone,
+                EditorPanelState &state) {
+    if (auto picked = PickAsset(label, assetId, type, allowNone, state))
+        CommitInspectorAsset(doc, assetId, *picked);
 }
 
 namespace {
@@ -634,8 +655,21 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
     if (r.shape == SceneShape::Mesh) AssetField(doc, "Mesh", r.meshAsset, AssetType::Mesh, false, state);
     if (r.shape == SceneShape::Box) DragVec3(doc, "Half extents", r.halfExtents, 0.01f);
     if (r.shape == SceneShape::Sphere) DragScalar(doc, "Radius", r.radius, 0.01f, 0.001f, 100000.0f);
-    ColorEdit(doc, "Color", r.color);
-    DragScalar(doc, "Alpha", r.alpha, 0.01f, 0.0f, 1.0f);
+    const bool primitive = !o.deformable && (r.shape == SceneShape::Box || r.shape == SceneShape::Sphere);
+    if (primitive) {
+        // Plain boxes and spheres use binding zero. Never allocate a slot
+        // just to show the field, or disturb existing per-slot overrides.
+        const std::string current = r.materials.empty() ? "" : r.materials.front().asset;
+        if (auto picked = PickAsset("Shared material", current, AssetType::Material, true, state)) {
+            doc.BeginEdit();
+            if (r.materials.empty()) r.materials.emplace_back();
+            auto &slot = r.materials.front();
+            slot.asset = *picked;
+            if (picked->empty() && r.materials.size() == 1 && !slot.useSource && MaterialOverrideEmpty(slot.overrides))
+                r.materials.clear();
+            doc.CommitEdit();
+        }
+    }
     auto publish=[&](MaterialOverride& destination,const MaterialDefinition& source){
         auto candidate=destination;
         // The group forwards the active child and its deactivation. Keep one
@@ -652,34 +686,26 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
         }
         TrackEdit(doc);
     };
-    MaterialDefinition wholeBase;wholeBase.model=MaterialModel::Legacy;wholeBase.baseColor=glm::vec4(r.color,r.alpha);
-    if (InspectorDisclosure("Material on this object", false, ImGui::GetID("Whole renderable material"))) {
-        ImGui::TextWrapped("Overrides apply to this object only.");
-        publish(r.instanceOverrides,wholeBase);
-    }
-    if(!r.runtimeMaterials.empty()&&ImGui::Button("Clear saved runtime material bindings")){doc.BeginEdit();r.runtimeMaterials.clear();doc.CommitEdit();}
-    // Show the inherited values at this layer, excluding later part/runtime edits.
-    auto editSlot=[&](MaterialSlot& slot, unsigned index, const MaterialSlot* shared,
-                      const MaterialSlot* positional, const MaterialDefinition* fallback=nullptr){
-        AssetField(doc,"Shared material",slot.asset,AssetType::Material,true,state);
-        auto inherited=r.instanceOverrides;
-        std::string asset;
-        for(const auto* lower:{shared,positional})if(lower){
-            if(lower->useSource||!lower->asset.empty())asset=lower->asset;
-            inherited=ComposeMaterialOverrides(inherited,lower->overrides);
-        }
-        if(slot.useSource||!slot.asset.empty())asset=slot.asset;
+    MaterialDefinition wholeBase;
+    wholeBase.model = MaterialModel::Legacy;
+    // The shader multiplies the material by the object's tint. Do not
+    // present the tint itself as a second, inherited colour factor.
+    if (!primitive) wholeBase.baseColor = glm::vec4(r.color, r.alpha);
+    auto sharedActions = [&](MaterialSlot &slot, std::string &asset, bool primary) {
         if (!asset.empty() && state.assets && EditorCanAssignAsset(state.assets->Find(asset), AssetType::Material)) {
-            ImGui::TextWrapped("%s: %s", slot.asset.empty() ? "Inherited shared asset" : "Shared asset",
-                               state.assets->Find(asset)->relativePath.c_str());
-            ImGui::TextWrapped("Edit shared changes every user. Make unique assigns a saved copy to this slot.");
+            if (!primary)
+                ImGui::TextWrapped("%s: %s", slot.asset.empty() ? "Inherited shared asset" : "Shared asset",
+                                   state.assets->Find(asset)->relativePath.c_str());
+            ImGui::TextWrapped("Shared edits affect every user.");
             if (ImGui::Button("Edit shared material")) {
                 state.browserSelection = asset;
                 state.moveAssetInput = EditorAssetBrowserPath(*state.assets->Find(asset), state.assets->AssetsDir());
                 state.revealModelStructure = false;
                 state.selectAssetDetails = state.showAssetBrowser = true;
             }
+            EditorPanelWidgets::NextActionOnRow("Make unique");
             if (ImGui::Button("Make unique")) ImGui::OpenPopup("Copy shared material");
+            ImGui::SetItemTooltip("Copy the saved material and assign the copy here.");
             if (ImGui::BeginPopup("Copy shared material")) {
                 ImGui::PushTextWrapPos(ImGui::GetFontSize() * 21);
                 ImGui::TextWrapped("Copy the saved source and bind it here. Overrides stay. Undo restores the binding and keeps the new file.");
@@ -697,6 +723,20 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
                 ImGui::EndPopup();
             }
         }
+    };
+    // Show the inherited values at this layer, excluding later part/runtime edits.
+    auto editSlot=[&](MaterialSlot& slot, unsigned index, const MaterialSlot* shared,
+                      const MaterialSlot* positional, const MaterialDefinition* fallback=nullptr){
+        const bool primary = primitive && !r.materials.empty() && &slot == &r.materials.front();
+        if (!primary) AssetField(doc, "Shared material", slot.asset, AssetType::Material, true, state);
+        auto inherited=r.instanceOverrides;
+        std::string asset;
+        for(const auto* lower:{shared,positional})if(lower){
+            if(lower->useSource||!lower->asset.empty())asset=lower->asset;
+            inherited=ComposeMaterialOverrides(inherited,lower->overrides);
+        }
+        if(slot.useSource||!slot.asset.empty())asset=slot.asset;
+        if (!primary) sharedActions(slot, asset, false);
         ImGui::TextDisabled("Instance overrides");
         MaterialDefinition base=wholeBase;
         if(!asset.empty()&&state.assets){
@@ -709,6 +749,28 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
         }
         publish(slot.overrides,ApplyMaterialOverride(base,inherited));
     };
+    if (primitive && !r.materials.empty()) {
+        ImGui::PushID(0);
+        auto asset = r.materials.front().asset;
+        sharedActions(r.materials.front(), asset, true);
+        ImGui::PopID();
+    }
+    ColorEdit(doc, "Color", r.color);
+    ImGui::SetItemTooltip("Object tint multiplies the material colour. White leaves it unchanged.");
+    DragScalar(doc, "Alpha", r.alpha, 0.01f, 0.0f, 1.0f);
+    if (InspectorDisclosure("Material on this object", false, ImGui::GetID("Whole renderable material"))) {
+        auto local = wholeBase;
+        ImGui::TextWrapped("Overrides apply to this object only.");
+        if (primitive && !r.materials.empty() && !r.materials.front().asset.empty() && state.resources)
+            if (auto material = state.resources->TryGetMaterialDefinition(r.materials.front().asset))
+                local = *material;
+        if (primitive && local.model != MaterialModel::PBR)
+            ImGui::TextWrapped("Choose a PBR material for roughness and metallic effects.");
+        if (primitive && !r.materials.empty() && !MaterialOverrideEmpty(r.materials.front().overrides))
+            ImGui::TextWrapped("Advanced slot overrides take priority over these values.");
+        publish(r.instanceOverrides, local);
+    }
+    if(!r.runtimeMaterials.empty()&&ImGui::Button("Clear saved runtime material bindings")){doc.BeginEdit();r.runtimeMaterials.clear();doc.CommitEdit();}
     auto sharedSlot=[&](const std::string& key)->const MaterialSlot*{
         auto it=r.sourceMaterials.find(key);
         return it==r.sourceMaterials.end()?nullptr:&it->second;
@@ -716,7 +778,8 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
     const auto* meshParts=state.resources?state.resources->TryGetModelParts(r.meshAsset):nullptr;
     if (r.shape == SceneShape::Mesh && meshParts && !meshParts->empty())
         ImGui::TextWrapped("Open a part to edit a shared material or make a separate copy.");
-    if (InspectorDisclosure("Positional material slots", !r.materials.empty())) {
+    if (InspectorDisclosure(primitive ? "Advanced material slots" : "Positional material slots",
+                            !primitive && !r.materials.empty(), ImGui::GetID("Positional material slots"))) {
         ImGui::TextWrapped("Use draw order only when a stable part or source binding is unavailable.");
         ImGui::BeginDisabled(r.materials.size() >= 64);
         if (ImGui::Button("Add positional material slot")) {

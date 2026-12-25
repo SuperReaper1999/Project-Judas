@@ -98,7 +98,10 @@ outside a field to return.
   choice on this object. **Capsule and ground support** controls body
   dimensions and slopes. **Edit shared script** opens the code used by
   every object with that script.
-- In **Appearance and materials**, a whole-object override affects this instance.
+- For a box or sphere, pick **Shared material** in **Appearance**, or drop a
+  material there from Assets. Choose **(none)** to clear it. The object's
+  colour tints the finish. White keeps the material colour unchanged.
+  **Material on this object** overrides values for this instance only.
   Expand a part to inspect its source. **Edit shared material** affects all
   users. **Make unique** copies the saved asset and assigns it here. Undo
   restores the binding and leaves the new file available.
