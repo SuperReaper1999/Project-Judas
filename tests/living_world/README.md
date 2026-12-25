@@ -342,3 +342,32 @@ arbitration or automatic sharing of private memories.
 
 Run `node tests/living_world/commons/check.mjs` and the workshop qualification
 command with `--commons` for the ballot, movement and cold-load checks.
+
+## Village Harvest (P9)
+
+Run `python3 -B tests/living_world/harvest/prepare.py build/my-harvest` with a
+fresh destination. Open Community.judasproj and press Play. Eli eats the
+last ration. Watch both villagers work the southern plots, restock their
+shared pantry and return to their northern counters for meals.
+
+**D** closes or reopens both plots. Work pauses and unfinished crops survive.
+**H** makes both hungry. Try this with just one ration left. **K** saves,
+**L** loads and **R** restarts. This project has its own save identity.
+
+The host calls harvest/harvest.js once per fixed tick with confirmed arrivals
+in stable roster order. Each plot yields one public ration per 90 work ticks.
+The pantry holds three. Hunger grows two units per tick up to 1,000. At 800
+a resident wants a meal. The hungriest residents have first claim, with
+lexical ID breaking ties. Claims are reconsidered during travel. Only physical
+arrival spends a ration and relieves 800 hunger. The tick starts with one stock
+view, so fresh crops and freed space become available next tick. Simultaneous
+production uses roster order for the last space. Restore checks initial stock
+plus completed crops minus meals against the saved balance.
+
+This is a two-person, one-resource example with dedicated stations. Crops
+enter shared storage directly. A missing counter can block its owner's share.
+There is no hauling, trading or offline simulation. This independent example
+leaves the council vote in P8 unchanged.
+
+Run `node tests/living_world/harvest/check.mjs` and use `--harvest` with the
+workshop qualification command for actual movement and cold loads.
