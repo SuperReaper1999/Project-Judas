@@ -242,3 +242,18 @@ across a second after a script extends the road. The test samples the bed
 separately from road collision and compares the drive after a cold reload.
 
 For gameplay slopes and banking see [runtime grading](judasjs/terrain.md#explicit-road-grading). Run `python3 tests/test_runtime_grade.py build/native build/new-proof --banked` with a fresh output path to exercise the two-tile drive and cold restore.
+
+### Gameplay T junction
+
+See [runtime T junction](judasjs/terrain.md#runtime-t-junction) for the
+five-point recipe. The game owns all three arms as one assembly, distinct
+from editor links between independent road objects. To exercise both axes
+with the Vehicles Workshop, use fresh output directories:
+
+```sh
+python3 tests/test_runtime_tee.py build/native build/tee-through
+python3 tests/test_runtime_tee.py build/native build/tee-branch --stem
+```
+
+The second fixture rotates the T and brakes after entering from the side.
+Neither run tests steering around a corner or traffic decisions.

@@ -142,7 +142,7 @@ def verify(log,cold=False,banked=False):
     return rows
 
 
-def main(build,out,banked=False):
+def main(build,out,banked=False,prepare=prepare,verify=verify,check_image=verify_world):
     out.mkdir()
     project=prepare(out,banked)
     before=assets(project)
@@ -190,7 +190,7 @@ def main(build,out,banked=False):
             log=launch(name,[game/'judas'],JUDAS_ENGINE_ROOT=str(game/'engine'),JUDAS_TEST_SCRIPT=str(route),
                        JUDAS_WINDOW_SIZE=size,JUDAS_GRAPHICS=api)
             for frame in (5,90,175):
-                verify_world(out/f"{name}-{frame}.png")
+                check_image(out/f"{name}-{frame}.png")
             rows=verify(log,cold,banked)
             if banked:assert re.findall(r'BANK (\[\[.*?\]\])',log)[-1]==bank_sample
             assert rows==baseline[-len(rows):],(rows[-1],baseline[-1])

@@ -803,7 +803,7 @@ declare module "judas" {
   }
   export class Terrain {
     /** Create or replace one open two-lane road with optional bank in degrees on this static owner. */
-    setRoad(points:(Vec3 & {bank?:number})[],width:number,grade?:{landscape:string,neighbour?:string,shoulder?:number,clearance?:number}):boolean;
+    setRoad(points:(Vec3 & {bank?:number})[],width:number,options?:{landscape:string,neighbour?:string,shoulder?:number,clearance?:number}|{junction:"T"}):boolean;
     constructor(id:string);
     id:string;
     readonly state:TerrainStatus|null;

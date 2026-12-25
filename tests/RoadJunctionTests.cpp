@@ -22,6 +22,33 @@ static bool supported(const MeshData& m,glm::vec3 p){
 }
 
 int main(){
+    // Exercise a rotated assembly with a fixed outer anchor on each arm.
+    for(float move:{0.f,2.f}){
+        glm::vec3 f(.6f,0,-.8f),r(.8f,0,.6f),origin(7,2,-9);
+        auto c=origin+move*f;
+        Profile profile;
+        Bend assembly;
+        std::string why;
+        std::vector<glm::vec3> points{c,c+9.f*f,origin-40.f*f,origin+40.f*r,origin+40.f*f};
+        assert(GenerateTee(points,profile,assembly,why));
+        CollisionAsset shape;
+        assert(CookCollision(assembly.surface,{},shape,why));
+        for(auto axis:{-f,r,f}){
+            auto right=glm::cross(axis,glm::vec3(0,1,0));
+            for(float lateral:{-3.4f,-1.f,0.f,1.f,3.4f})
+                for(int k=-50;k<=50;++k){
+                    auto sample=c+axis*(9.f+.01f*k)+right*lateral;
+                    assert(supported(assembly.visual,sample));
+                    assert(supported(assembly.surface,sample));
+                }
+        }
+        for(auto& prim:assembly.visual.primitives)
+            assert(prim.first+prim.count<=assembly.visual.indices.size() &&
+                   unsigned(prim.material)<assembly.visual.materials.size());
+        auto count=assembly.surface.indices.size();
+        points[3]=points[2];
+        assert(!GenerateTee(points,profile,assembly,why) && count==assembly.surface.indices.size());
+    }
     for(int layout=Tee;layout<=Turnout;++layout){
         Draft d;
         d.layout=layout;

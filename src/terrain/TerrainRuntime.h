@@ -31,7 +31,7 @@ class Runtime {
     void ReleaseGraphics();
     Runtime(RuntimeWorld &, uint64_t owner);
     ~Runtime();
-    bool SetRoad(const std::vector<glm::vec3>&, float, std::string&, const std::vector<float>& banks={},
+    bool SetRoad(const std::vector<glm::vec3>&, float, std::string&, const std::vector<float>& banks={}, bool tee=false,
                  Runtime* bed=nullptr,
                  Runtime* neighbour=nullptr, float shoulder=2, float clearance=.15f);
     bool Create(Source, std::string &);

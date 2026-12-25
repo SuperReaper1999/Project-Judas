@@ -142,7 +142,35 @@ renderer uploads the replacement on draw. No project assets are created.
 Full-world saves include the recipe and rebuild it before script restore.
 Create in fresh start only. Save the controls in script state as well if you
 need to edit the list after loading. There is no automatic terrain grading,
-traffic, junction creation, navigation rebake or vehicle relocation.
+traffic, implicit connections, navigation rebake or vehicle relocation.
+
+### Runtime T junction
+
+Use one dedicated road owner for the entire level T. Supply five local
+points in order: centre, heading handle (at the forward mouth), then the
+fixed outer ends behind, right and ahead relative to that heading.
+For example, looking down −Z makes the branch run along +X.
+
+```js
+const back = {x:0,y:0,z:32}, right = {x:36,y:0,z:0}, ahead = {x:0,y:0,z:-40};
+function placeT(z) {
+    return route.setRoad([{x:0,y:0,z},{x:0,y:0,z:z-9},back,right,ahead],7,{junction:"T"});
+}
+placeT(0);
+// On a later edit, keep all three outer ends and reconnect the mouths:
+placeT(-2);
+```
+
+Choose a width of 5–12 m. All three mouths are the same distance from
+the centre, at least 1.1 widths. Extend each outer end at least two widths
+past its mouth with sideways offset at most half a width. The combined
+three arms including the centre-to-mouth distances have a 256 m control
+polygon budget. Replacing this assembly never moves independent roads.
+An invalid edit throws before swapping the visual mesh, collision and
+recipe. Full-world restore rebuilds the joined deck from the JROADT recipe
+on supporting builds. Ordinary JROAD1 and JROAD2 roads are unchanged.
+This option takes no grading, slope or bank. It provides geometry and
+driving collision only. No junction routing, traffic or roundabouts.
 
 ### Explicit road grading
 

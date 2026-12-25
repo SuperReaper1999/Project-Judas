@@ -15,7 +15,7 @@ class RuntimeTerrain {
 public:
  explicit RuntimeTerrain(RuntimeWorld&);~RuntimeTerrain();
  bool SetRoad(uint64_t,const std::vector<glm::vec3>&,float,std::string&,const TerrainV2::RoadGrade* grade=nullptr,
-              const std::vector<float>& banks={});
+              const std::vector<float>& banks={}, bool tee=false);
  bool CreateLandscape(uint64_t,TerrainV2::Source,std::string&);
  bool CreateAsset(uint64_t,const std::string&,std::string&);
  bool InstallPrepared(uint64_t,TerrainV2::PreparedAsset&,std::string&);
