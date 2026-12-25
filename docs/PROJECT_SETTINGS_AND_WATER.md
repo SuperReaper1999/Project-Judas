@@ -90,8 +90,8 @@ across the edge. Opening the tool alone leaves selection available.
 Apply carves one channel and updates both beds and the water in one Undo.
 Save the scene and retain both authoring sources and recipes. Reopen from
 either tile or a generated section. Tile membership stays fixed on edit.
-Basic supports single splines, one Y and two linked joins across paired tiles.
-Advanced supports one **2–9 point spline**, straight or curved, across a pair.
+Both modes support a **2–9 point spline** (straight or curved), a Y or
+two linked joins on one tile or across a matching pair.
 Keep the existing control count after Apply. Drag handles to edit the course.
 The initial water follows the ordered banks, leaving the shortcut across
 the inside of a bend dry. Leave room around both banks and use a cell size
@@ -103,18 +103,27 @@ is no water source or reservoir at the seam, and no transfer between
 separate grids. The Basic current is remembered for switching back and
 does not propel the simulation. Undo restores both terrain revisions
 and the previous water mode together. Save the scene after applying.
-Y junctions and linked joins remain Basic only.
+
+For a fork, Advanced traces the outer banks and end caps around every
+connected arm. The mouths inside a join are open. One outline seeds one
+closed grid, so the wedges between tributaries start dry and each cell
+is filled at most once. The bed can reduce the initial quantity. A level
+river needs a disturbance to move water. There is no continuous inlet
+supply or guaranteed downstream direction. Keep the arms wide enough
+for the chosen cell size. A very coarse grid can pinch off a narrow join.
 
 Run `python3 tools/workspace_storage.py run -- python3 tests/test_river_grid.py BUILD_DIR NEW_SCRATCH_DIR`
 for a closed two-tile impulse, swim, mode reversal and cold restore test.
 Set `JUDAS_GRID_BEND=1` with a fresh output directory for the curved case.
 The latter checks a pulse against still conditions with the swimmer on land,
-then swims across the seam separately.
+then swims across the seam separately. Run with `JUDAS_GRID_FORK=y` or
+`JUDAS_GRID_FORK=net` instead to pulse each inlet independently against
+a quiet control, check the outlet and dry banks, then swim across the seam.
 
 Run `python3 tools/workspace_storage.py run -- python3 tests/test_river_pair.py BUILD_DIR NEW_SCRATCH_DIR`
 for the desktop crossing check.
 
-**Y junction (Experimental, Basic only).** In New river choose **River layout → Y junction
+**Y junction (Experimental).** In New river choose **River layout → Y junction
 (two inlets)**. Place two upstream ends, the shared join and the downstream
 end. Try X/Z coordinates (-20,20), (20,20), (0,0), (0,-24) with a 12 m width
 and 3 m bank on a centred 64 m square. Drag the third handle to move the
@@ -123,7 +132,7 @@ scene. Edit selected on any section or owning tile recovers the four handles.
 
 Use one or two matching tiles. Each straight arm must exceed one width.
 Spread inlets by at least 60 degrees, with each incoming direction within
-about 66 degrees of downstream. Avoid collinear arms. The flow turns smoothly
+about 66 degrees of downstream. Avoid collinear arms. In Basic, the flow turns smoothly
 over half a width measured perpendicular to each inlet mouth, then uses the
 outlet current through the centre. Speed may dip during the turn. This is
 prescribed level water. There is no downhill simulation, discharge summation,
@@ -134,7 +143,7 @@ player. Other water retains its existing encoding.
 Run the crossing test above twice with separate scratch directories and
 `JUDAS_RIVER_INLET=-1` and `JUDAS_RIVER_INLET=1` to test both approaches.
 
-**Linked joins (Experimental, Basic only).** Before placing points choose
+**Linked joins (Experimental).** Before placing points choose
 **River layout → Linked joins (three inlets)**. Click in this order on the
 water plane. These example X/Z positions fit two 64 m tiles centred at
 (0,32) and (0,-32), with width 10 m, bank 2 m, depth 3 m and current 5 m/s.
@@ -152,14 +161,14 @@ Each join has one shared handle. Dragging it reconnects every attached
 arm. The third inlet only crosses the second join. Apply and Undo cover
 both beds and all seven sections together. Save the scene and reopen via
 **Edit selected**. Keep both authoring recipes. The same width, bank,
-level and speed apply throughout. The Y angle and length limits apply at
+level and Basic speed apply throughout. The Y angle and length limits apply at
 both joins. Leave room for the connecting arm to finish turning before the
 next join. Crossings, loops, additional joins and branching outflows are
 unsupported. Run the crossing test with `JUDAS_RIVER_INLET=2`, `3` and
 `4` respectively for the three starts, using a fresh directory each time.
 
 The river replaces the one-lake allocation on that landscape. A single spline uses
-three straight reaches per Catmull–Rom span. Each supplies a constant
+three straight reaches per Catmull–Rom span. In Basic each supplies a constant
 tangent velocity through `world.fluidSample`; the character controller
 must respond to that velocity. Stillwater does. This is a flat prescribed
 current without downhill flow simulation or rigid-body forces.

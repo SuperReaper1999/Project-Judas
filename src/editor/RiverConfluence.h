@@ -16,8 +16,8 @@ struct Reach {
 // lines once. Each arm shares its entire mouth edge with the central triangle.
 inline bool MakeJoin(const Draft& d,const BasicWaterSettings& style,
                        std::vector<Reach>& out,std::string& error){
-    if(d.points.size()!=4 || d.mode!=Draft::Mode::Basic){
-        error="Basic Y needs two inlets, one join and one outlet, in that order.";return false;
+    if(d.points.size()!=4){
+        error="A Y needs two inlets, one join and one outlet, in that order.";return false;
     }
     const auto join=d.points[2];
     const float half=d.width*.5f;
@@ -126,6 +126,40 @@ inline bool Confluence(const Draft& d,const BasicWaterSettings& style,
     return true;
 }
 
+inline bool ExteriorBank(const Reach& r,size_t edge){
+    return r.water.footprint.size()==4 && edge!=3 && !(r.internalEnd && edge==1);
+}
+
+// The same directed banks used by the bed form one exterior cycle. Omit
+// junction triangles, shared mouths and both ends of the internal link.
+inline bool JoinedOutline(const std::vector<Reach>& reaches,std::vector<glm::vec2>& loop){
+    struct Bank { glm::vec2 a,b; };
+    std::vector<Bank> edges;
+    for(const auto& r:reaches){
+        auto base=glm::vec2(r.center.x,r.center.z);
+        const auto& p=r.water.footprint;
+        for(size_t i=0;i<p.size();++i)
+            if(ExteriorBank(r,i))edges.push_back({base+p[i],base+p[i+1]});
+    }
+    if(edges.size()!=9 && edges.size()!=14)return false;
+    loop.clear();
+    auto next=edges.front().a;
+    while(!edges.empty()){
+        auto found=edges.end();
+        for(auto it=edges.begin();it!=edges.end();++it){
+            if(glm::distance(it->a,next)>.001f)continue;
+            if(found!=edges.end())return false;
+            found=it;
+        }
+        if(found==edges.end())return false;
+        loop.push_back(found->a);
+        next=found->b;
+        edges.erase(found);
+        if(edges.empty()!=(glm::distance(next,loop.front())<=.001f))return false;
+    }
+    return true;
+}
+
 // Signed distance to exterior banks and caps only, relative to the first join.
 inline float ConfluenceDistance(const std::vector<Reach>& reaches,glm::vec2 p){
     float squared=std::numeric_limits<float>::max();
@@ -137,7 +171,7 @@ inline float ConfluenceDistance(const std::vector<Reach>& reaches,glm::vec2 p){
         bool hit=true;
         for(size_t i=0;i<poly.size();++i){
             hit &= glm::dot(r.water.EdgePlane(i),glm::vec3(local,1))>=-.0001f;
-            if(poly.size()!=4 || i==3 || (r.internalEnd && i==1))continue;
+            if(!ExteriorBank(r,i))continue;
             auto v=poly[i+1]-poly[i],w=local-poly[i];
             auto delta=w-v*glm::clamp(glm::dot(w,v)/glm::dot(v,v),0.f,1.f);
             squared=std::min(squared,glm::dot(delta,delta));

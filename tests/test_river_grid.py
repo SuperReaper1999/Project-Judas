@@ -13,6 +13,15 @@ from test_river_pair import ROOT, fixture, beds
 BEND=os.environ.get("JUDAS_GRID_BEND")=="1"
 
 
+FORK=os.environ.get("JUDAS_GRID_FORK","")
+assert FORK in ("","y","net") and not (FORK and BEND)
+ARMS=[(-10,12.5),(-4.5,15.5),(7,3.5)] if FORK=="net" else [(-6,6),(6,6)]
+
+
+def point(x,z):
+    return f"{{x:{x},y:-.5,z:{z}}}"
+
+
 def prepare(out):
     project,scene=fixture(out,0)
     project.write_text(project.read_text().replace('advanced-fluid-dynamics "false"',
@@ -45,16 +54,25 @@ def prepare(out):
     s?s.quantity:0,s?s.initialQuantity:0,s?s.addedQuantity:0,s?s.removedQuantity:0,s?s.paused:false,samples]));
   }
 '''
+    if FORK:
+        scene.write_text(scene.read_text().replace('position 0 -0.9 4','position 0 -0.9 2.5'))
+        probe=probe.replace('{x:.5,y:-.5,z:1.5}',point(*ARMS[0])).replace('},.8)', '},1.3)')
+        probe=probe.replace('if(n%15','if(n===1 || n%15')
     if BEND:
         scene.write_text(scene.read_text().replace('position 0 -0.9 4','position 2 -0.9 4'))
         probe=probe.replace('x:.5,y:-.5,z:1.5','x:-2.5,y:-.5,z:9.5').replace('x:0,y:0,z:-3000','x:1800,y:0,z:-3000')
         probe=probe.replace('x:.5,','x:2.5,').replace('if(n%15','if(n===1 || n%15')
-        probes="""   for(const p of [{x:-2.5,y:-.5,z:9.5},{x:-2.5,y:-.5,z:-9.5},{x:-6,y:-.5,z:0},{x:-2.5,y:-.5,z:0}]){
+    if BEND or FORK:
+        points=[(-2.5,9.5),(-2.5,-9.5),(-6,0),(-2.5,0)]
+        if FORK:
+            gap=[(-10,19),(5,12)] if FORK=="net" else [(0,10)]
+            points=ARMS+[(.5,-4.5)]+gap+[(-8,-4),(8,-4)]
+        probes="""   for(const p of [%s]){
     const probe=world.fluidSample(p,up,.1,.1,right);
     const surface=world.fluidSample({x:p.x,y:0,z:p.z},up,.4,.1,right);
     samples.push([probe.immersion,probe.velocity.x,probe.velocity.z,surface.immersion]);
    }
-"""
+""" % ",".join(point(*p) for p in points)
         probe=probe.replace('   console.log("GRID ',probes+'   console.log("GRID ')
     player.write_text(text[:start]+probe+text[end:])
     return project,scene
@@ -68,6 +86,13 @@ def verify(log,advanced=True,reload=False,quiet=False,on_land=False):
         assert count==int(advanced) and not paused and added==removed==0 and abs(q-initial)<.0001
         for i,(tile,y,w,v,top) in enumerate(samples[:5]):
             assert tile in (50,51) and (i==2 or tile==(51 if i<2 else 50)) and abs(y+3)<.01
+        if FORK:
+            assert all(p==[0,0,0,0] for p in samples[6+len(ARMS):])
+            if advanced:
+                assert q>0
+            else:
+                assert all(p[2]<0 for p in samples[5:6+len(ARMS)])
+            continue
         if BEND:
             upstream,downstream,chord,shortcut=samples[5:]
             assert chord==shortcut==[0,0,0,0]
@@ -83,9 +108,11 @@ def verify(log,advanced=True,reload=False,quiet=False,on_land=False):
     if not advanced:
         return rows
     if not reload:
-        assert log.count('PULSE true')==int(not quiet) and rows[15][2]>3
+        assert log.count('PULSE true')==int(not quiet) and rows[15][2]>(2 if FORK else 3)
         assert all(s[2]>.5 for s in rows[44][-1][:5])
-        if BEND:
+        if FORK:
+            assert all(p[0]>.5 for p in rows[1][-1][5:6+len(ARMS)])
+        elif BEND:
             assert all(p[0]>.5 for p in rows[1][-1][5:7])
         elif not quiet:
             assert rows[46][-1][1][3]<rows[44][-1][1][3]-.03
@@ -113,7 +140,7 @@ def main(build,out):
 
     def editor(action,api='opengl',size='1280x720',variant=''):
         name=variant+action+api+size
-        request='bend-'+action if BEND else action
+        request=('bend-' if BEND else FORK+'-' if FORK else '')+action
         if variant!='back-':
             (out/(name+'.0.river-grid')).write_text(request)
         if action=='check':
@@ -127,12 +154,12 @@ def main(build,out):
             assert f'[river-grid] {request} PASS' in log,log[-500:]
         if action=='check':
             assert 'finished 0' in log and 'diagnostics=0' in log
-            return verify(log,advanced=variant!="back-",quiet=variant=="quiet-",on_land=variant in ("quiet-","pulse-") and BEND)
+            return verify(log,advanced=variant!="back-",quiet=variant=="quiet-",on_land=(variant.startswith("arm-") or (variant in ("quiet-","pulse-") and (BEND or FORK))))
         return beds(project,scene)
 
     original=editor('new')
     assert editor('grid','vulkan')==original
-    if BEND:
+    if BEND or FORK:
         edited=editor('edit','opengl')
         assert all(a!=b for a,b in zip(original,edited))
         original=edited
@@ -143,12 +170,27 @@ def main(build,out):
     shutil.copyfile(out/'grid.judas',scene)
     player=project.parent/'Assets/scripts/player.js'
     text=player.read_text()
+    if FORK:
+        saved=scene.read_text()
+        scene.write_text(saved.replace('position 0 -0.9 2.5','position 20 2 4'))
     if BEND:
         saved=scene.read_text()
         scene.write_text(saved.replace('position 2 -0.9 4','position 20 2 4'))
         pulse=editor('check',variant='pulse-')
     player.write_text(text.replace('n===45 &&','n===0 &&'))
     quiet=editor('check',variant='quiet-')
+    if FORK:
+        for i,arm in enumerate(ARMS):
+            player.write_text(text.replace('impulse('+point(*ARMS[0]),'impulse('+point(*arm)))
+            pulse=editor('check',variant=f'arm-{i}-')
+            assert pulse[44]==quiet[44]
+            outlet=5+len(ARMS)
+            def change(n,k):
+                return abs(pulse[n][-1][k][2]-quiet[n][-1][k][2])
+            response=max(change(n,outlet) for n in range(90,451,15))
+            print('Arm',i,change(46,5+i),change(46,outlet),response,flush=True)
+            assert change(46,5+i)>.01 and change(46,outlet)<.0001 and response>.0001
+        scene.write_text(saved)
     player.write_text(text)
     if BEND:
         scene.write_text(saved)
@@ -164,7 +206,7 @@ def main(build,out):
     for api,size in cases:
         print('Play',api,size,flush=True)
         active=editor('check',api,size)
-        if BEND:
+        if BEND or FORK:
             continue
         assert active[44]==quiet[44]
         assert abs(active[360][2]-quiet[360][2])>.1

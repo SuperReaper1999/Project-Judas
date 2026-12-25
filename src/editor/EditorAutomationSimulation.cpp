@@ -416,21 +416,37 @@ void EditorAutomation::RunPlayCycle() {
         };
         auto first=tile(50),second=tile(51);
         const bool bend=action.rfind("bend-",0)==0;
-        const auto step=bend?action.substr(5):action;
+        const bool linked=action.rfind("net-",0)==0;
+        const bool fork=linked || action.rfind("y-",0)==0;
+        const auto step=bend?action.substr(5):fork?action.substr(linked?4:2):action;
         const bool create=step=="new",check=step=="check",edit=step=="edit";
         const bool grid=check || edit || step=="grid";
         const bool wasGrid=check || edit || step=="back";
-        const size_t sections=bend?6:3;
+        const size_t sections=fork?(linked?7:4):bend?6:3;
         bool ok=!first.empty() && !second.empty();
         if(create){
             d.terrain=50;d.second=51;d.shape=Brush::River;d.width=12;d.bank=3;
             d.points={{0,14},{0,-14}};d.depth=3;d.current=3.2f;
             if(bend){d.width=8;d.bank=2;d.points={{-6,15},{2,0},{-6,-15}};}
+            if(fork){
+                d.confluence=true;d.linked=linked;d.width=8;d.bank=2;
+                d.points={{-12,12},{12,12},{0,1},{0,-18}};
+                if(linked)d.points={{-18,16.5f},{-1.5f,24},{-6,11.25f},{0,.75f},{15,7.5f},{0,-22}};
+            }
         }else{
             doc.Select(51);
             ok=ok && LakeBrush::Load(d,ctx,error) && d.second==51 && d.terrain==50 &&
-               d.current==3.2f && d.reaches.size()==sections && d.points.size()==(bend?3:2) &&
+               d.current==3.2f && d.reaches.size()==sections && d.points.size()==(fork?(linked?6:4):bend?3:2) &&
                (d.mode==Brush::Mode::Advanced)==wasGrid;
+            if(ok && fork){
+                const float offset=(check || step=="back")?0:(linked?.75f:1);
+                ok=d.confluence && d.linked==linked && d.points[linked?3:2]==glm::vec2(0,offset) &&
+                    (!linked || d.points[2]==glm::vec2(-6,10.5f+offset));
+                if(edit){
+                    d.points[linked?3:2]={0,0};
+                    if(linked)d.points[2]={-6,10.5f};
+                }
+            }
             if(ok && bend){
                 ok=d.points[1]==glm::vec2((check || step=="back")?3:2,0);
                 if(edit)d.points[1]={3,0};
@@ -448,8 +464,8 @@ void EditorAutomation::RunPlayCycle() {
                 if(o->fluidVolume){
                     ++grids;
                     const auto& g=*o->fluidVolume;
-                    if(id!=d.water || g.seaEdge!=-1 || g.fillOutline.size()!=2*(sections+1) ||
-                       (!bend && (g.countX!=12 || g.countZ!=28)) || g.countY!=4)return false;
+                    if(id!=d.water || g.seaEdge!=-1 || g.fillOutline.size()!=(fork?(linked?14u:9u):2*(sections+1)) ||
+                       (!bend && !fork && (g.countX!=12 || g.countZ!=28)) || g.countY!=4)return false;
                 }
             }
             return advanced?(grids==1 && !patches):(!grids && size_t(patches)==sections);
@@ -517,7 +533,7 @@ void EditorAutomation::RunPlayCycle() {
                 river.width=12;
             }
             auto invalid=river;
-            invalid.mode=LakeBrush::Draft::Mode::Advanced;
+            invalid.mode=LakeBrush::Draft::Mode::Advanced;invalid.cell=.05f;
             ok=!LakeBrush::Apply(invalid,ctx,error);
             invalid=river;
             invalid.points={{-4,24},{2,12}};

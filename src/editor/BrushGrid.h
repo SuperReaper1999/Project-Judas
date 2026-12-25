@@ -1,6 +1,7 @@
 #pragma once
 #include "RiverBrush.h"
 #include "Scene.h"
+#include "fluid/WaterOutline.h"
 
 namespace LakeBrush {
 // Derive one domain from the same ordered banks used to carve the landscape.
@@ -15,7 +16,10 @@ inline bool BuildGrid(const Draft& d,const std::vector<Reach>& reaches,const Sce
     };
     auto& outline=grid.fillOutline;
     outline.clear();
-    if(d.shape==Draft::Lake){
+    if(d.confluence){
+        if(!JoinedOutline(reaches,outline) || JudasWater::PreviewPatches(outline).empty())
+            return fail("The branch banks must form one closed, connected outline.");
+    }else if(d.shape==Draft::Lake){
         for(size_t i=0;i<reaches.front().water.footprint.size();++i)outline.push_back(point(reaches.front(),i));
     }else{
         for(auto& r:reaches)outline.push_back(point(r,0));

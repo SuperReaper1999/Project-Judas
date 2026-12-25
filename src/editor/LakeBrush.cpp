@@ -194,7 +194,7 @@ bool Load(Draft& d,EditorContext& c,std::string& error){
             next.points.resize(count);
             for(auto& p:next.points)in>>p.x>>p.y;
             if(!(in>>slots) || !slots || slots>24)continue;
-            if(next.confluence && (shape!=Draft::River || advanced || count!=(next.linked?6:4) || slots!=(next.linked?7:4)))continue;
+            if(next.confluence && (shape!=Draft::River || count!=(next.linked?6:4) || slots!=(next.linked?7:4)))continue;
             next.reaches.resize(slots);
             for(auto& id:next.reaches)in>>id;
             if(!in || next.reaches.front()!=next.water)continue;
@@ -242,9 +242,9 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         return Fail(error,"Enable Advanced Fluid Dynamics in Project Settings first.");
     if(!advanced && !c.project.Settings().basicWater)return Fail(error,"Enable Basic Water in Project Settings first.");
     try{
-        if(d.linked && !d.confluence)return Fail(error,"Linked joins require a Basic river network.");
-        if(d.confluence && (advanced || d.shape!=Draft::River))
-            return Fail(error,"Y junctions require a Basic river.");
+        if(d.linked && !d.confluence)return Fail(error,"Linked joins require a river network.");
+        if(d.confluence && d.shape!=Draft::River)
+            return Fail(error,"Y junctions require a river.");
         if(d.second && (d.shape!=Draft::River || d.second==d.terrain))
             return Fail(error,"Choose a river and two different landscapes.");
         TerrainV2::Source source,other;
@@ -467,9 +467,7 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
         }
         ImGui::EndDisabled();
         int mode=int(d.mode);
-        ImGui::BeginDisabled(d.confluence);
         if(ImGui::Combo(InspectorFieldLabel("Mode"),&mode,"Basic\0Advanced (grid)\0"))d.mode=Draft::Mode(mode);
-        ImGui::EndDisabled();
         if(d.mode==Draft::Mode::Advanced){
             ImGui::DragFloat(InspectorFieldLabel("Cell size (m)"),&d.cell,.025f,.05f,10,"%.2f",ImGuiSliderFlags_AlwaysClamp);
             ImGui::TextWrapped("Experimental / 262144 cells per scene");
@@ -500,13 +498,13 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
         }
         ImGui::EndDisabled();
         if(d.second)ImGui::TextWrapped(basic?"Basic river across two matching tiles. Apply updates both beds together.":
-            "One closed grid over both beds. Water starts inside the curved banks. Branches require Basic.");
+            "One closed grid over both beds. Water starts inside the banks.");
         if(d.shape==Draft::Coastline){
             ImGui::Combo(InspectorFieldLabel("Sea edge"),&d.edge,"-Z\0+Z\0-X\0+X\0");
             ImGui::Text("Open shore   %u / 16",unsigned(d.points.size()));
             ImGui::TextWrapped(d.edge<2?"Draw across X. Ends snap to sides.":"Draw across Z. Ends snap to sides.");
         }else if(d.shape==Draft::River){
-            if(basic){
+            {
                 int topology=d.linked?2:d.confluence?1:0;
                 ImGui::BeginDisabled(d.water || !d.points.empty());
                 if(ImGui::Combo(InspectorFieldLabel("River layout"),&topology,
