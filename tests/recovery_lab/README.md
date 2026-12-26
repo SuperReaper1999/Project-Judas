@@ -125,4 +125,27 @@ This is a deliberately narrow refusal policy for the stock rig and clip. It does
 SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/recovery_lab/alternate_brace.py build/native .cache/recovery-alternate --size 1280x720 --graphics opengl
 ```
 
-Both the adjusted and unadjusted 65% cases recover in this fixture. This demonstrates a different bounded-effort physical path, not a proven benefit of the adjustment, a discovered optimum, or a general alternate-hand planner. It covers one rig, one fall, one contact pattern and one tested weakness. The 8% case remains passive; unsupported poses and other impacts require their own policy and evidence.
+Both 65% cases recover in this fixture. The 8% case remains passive.
+The adjustment changes the palm path. Keep it confined to this experiment.
+
+### Effort sweep (P7)
+
+The follow-up found **no net benefit**. On one fixed backward fall at 60 Hz,
+the original brace recovered at **3 of 7** preselected intermediate effort
+settings. The alternate brace recovered at **2 of 7**. Fresh and separate-process
+restore outcomes agreed throughout the cloud OpenGL run (llvmpipe, 1280×720).
+
+| Arm A effort | Original brace | Alternate brace |
+| --- | --- | --- |
+| 40%, 45% | Passive | Passive |
+| 50%, 55% | Released at rise ticks 141 and 137 respectively | Released later at tick 351 for both |
+| 60% | Walked 1.02 m | Released at tick 351 |
+| 65%, 70% | Walked 1.02 m | Walked 1.02 m |
+
+Both also passed the separate controls for refusal at 8% and walking at 100%.
+At the two settings where both recovered, mean foot-load imbalance over the
+last 24 rise samples fell from 0.252 to 0.191, short of the predeclared 0.10
+absolute improvement. Mean maximum sole-centre travel increased from 7.0 to
+10.3 mm, including rocking. Losing the 60% recovery also failed the no-loss
+criterion. These results describe one rig and landing. The game and engine
+defaults remain unchanged.
