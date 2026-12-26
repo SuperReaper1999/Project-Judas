@@ -41,6 +41,20 @@ void Recovery(float fallen,glm::quat frame,int variant=0){Fixture f(fallen,frame
  {const auto& o=f.controller.Observation();std::printf("Get-up pitch %.3f rig %d: gain %.4f m, largest step %.4f m, loaded rise %d, contacts %u/%u, progress %d\n",fallen,variant,glm::dot(previous-start,frame*glm::vec3(0,1,0)),largestStep,int(loadedRise),o.supports[0].contacts,o.supports[1].contacts,int(f.controller.History().progress));}
  Check(f.Standing(),"actual dynamic root and mass reach physical standing");Check(f.controller.History().progress==BalanceProgress::Succeeded,"success requires sustained measured physical standing");Check(f.world.IsDynamicBody(root),"physical root remains dynamic");auto& observation=f.controller.Observation();Check(observation.supports[0].contacts&&observation.supports[1].contacts,"both declared effectors have actual solver support");
  Check(glm::dot(previous-start,frame*glm::vec3(0,1,0))>.3f&&largestStep<.5f&&loadedRise,"physical get-up gains height through bounded per-step motion and measured support");}
+void SlopeRecovery(float fallen,int variant){
+ Fixture f(fallen,glm::quat(1,0,0,0),true,false,variant);
+ f.world.ResetBody(f.ground,{0,-.2f,0},glm::angleAxis(.05235988f,glm::vec3(1,0,0)));
+ f.Advance(120,false);const auto root=f.mapping[0].body;
+ auto first=f.world.GetTransform(root).position,previous=first;float largestStep=0,peakDriveImpulse=0;unsigned loadedRiseSteps=0;
+ const bool requested=f.controller.Request(f.world,BalanceTask::Recover,false,true,f.error);
+ for(int k=0;k<1080;k++){f.Advance(1);auto current=f.world.GetTransform(root).position;largestStep=std::max(largestStep,glm::length(current-previous));previous=current;const auto& o=f.controller.Observation();
+  if(current.y-first.y>.2f&&current.y-first.y<.8f&&o.supports[0].contacts&&o.supports[1].contacts)++loadedRiseSteps;
+  for(size_t i=1;i<f.mapping.size();++i){JointState joint;if(f.world.GetJoint(f.mapping[i].joint,joint))peakDriveImpulse=std::max(peakDriveImpulse,glm::length(joint.angularDrive.impulses));}}
+ const auto& o=f.controller.Observation();std::printf("SLOPE_RECOVERY pitch %.3f rig %d standing %d progress %d gain %.4f step %.4f loadedRise %u peakDriveImpulse %.4f contacts %u/%u normalY %.4f\n",fallen,variant,int(f.Standing()),int(f.controller.History().progress),previous.y-first.y,largestStep,loadedRiseSteps,peakDriveImpulse,o.supports[0].contacts,o.supports[1].contacts,o.supports[0].normal.y);
+ Check(requested&&f.world.IsDynamicBody(root)&&f.Standing()&&f.controller.History().progress==BalanceProgress::Succeeded,"fallen free dynamic rig stands on a modest sloped physical support");
+ Check(previous.y-first.y>.8f&&largestStep<.05f&&loadedRiseSteps>0&&peakDriveImpulse>.01f,"sloped get-up gains height continuously through real loaded contacts and solved joint effort");
+ Check(o.supports[0].body.id==f.ground.id&&o.supports[1].body.id==f.ground.id&&o.supports[0].contacts&&o.supports[1].contacts&&o.supports[0].normal.y>.995f&&o.supports[0].normal.y<1.f,"final support comes from the actual tilted floor and both declared effectors");
+}
 void CorrectiveStep(){
  Fixture denied(0,glm::quat(1,0,0,0),true,false,true),allowed(0,glm::quat(1,0,0,0),true,false,true);
  glm::vec3 initialFeet[2]{};
@@ -247,4 +261,4 @@ void RigidOriginShiftStanding(){
         "millimetre rigid origin shift retains measured physical standing on the same sloped support");
  }
 }
-int main(){Recovery(1.5707963f,glm::quat(1,0,0,0));Recovery(-1.5707963f,glm::quat(1,0,0,0));Recovery(1.4f,glm::quat(1,0,0,0));Recovery(-1.4f,glm::quat(1,0,0,0));Recovery(1.5707963f,glm::angleAxis(.9f,glm::normalize(glm::vec3(1,2,3))));Recovery(1.5707963f,glm::quat(1,0,0,0),2);Recovery(-1.5707963f,glm::quat(1,0,0,0),2);CorrectiveStep();Negatives();LostSupportDuringRise();Supports();StaticSupportFrames();RigidOriginShiftStanding();History();DisturbancesAndLosses();InternalEffort();GetUpAuthoring();std::printf("Physical balance controller development: %d checks, %d failures\n",checks,failures);return failures?1:0;}
+int main(){Recovery(1.5707963f,glm::quat(1,0,0,0));Recovery(-1.5707963f,glm::quat(1,0,0,0));Recovery(1.4f,glm::quat(1,0,0,0));Recovery(-1.4f,glm::quat(1,0,0,0));Recovery(1.5707963f,glm::angleAxis(.9f,glm::normalize(glm::vec3(1,2,3))));Recovery(1.5707963f,glm::quat(1,0,0,0),2);Recovery(-1.5707963f,glm::quat(1,0,0,0),2);SlopeRecovery(1.5707963f,0);SlopeRecovery(-1.5707963f,0);SlopeRecovery(1.5707963f,2);SlopeRecovery(-1.5707963f,2);CorrectiveStep();Negatives();LostSupportDuringRise();Supports();StaticSupportFrames();RigidOriginShiftStanding();History();DisturbancesAndLosses();InternalEffort();GetUpAuthoring();std::printf("Physical balance controller development: %d checks, %d failures\n",checks,failures);return failures?1:0;}
