@@ -1,6 +1,7 @@
 #include "scripting/compiled/ModuleHost.h"
 #include <iostream>
 #include "AssetDatabase.h"
+#include "BuildIdentity.h"
 #include "InputSystem.h"
 #include "JobSystem.h"
 #include "LocalMultiplayer.h"
@@ -45,7 +46,7 @@ struct Content {
     AssetDatabase assets;
     JobSystem jobs{2};
     ResourceManager resources{nullptr, &assets, &jobs};
-    explicit Content(const fs::path& root, bool changed = false, bool reuse = false) {
+    explicit Content(const fs::path& root, bool changed = false, bool reuse = false, unsigned moving = 0) {
         if (reuse) {
             std::string error;
             Check(project.Load((root / "session.judasproj").string(), error), "child loads unchanged authored project: " + error);
@@ -80,6 +81,13 @@ struct Content {
         box.render = SceneRenderComponent{};
         box.render->color = changed ? glm::vec3(.9f, .1f, .1f) : glm::vec3(.2f, .6f, .9f);
         scene.Objects().push_back(box);
+        for (unsigned i = 0; i < moving; ++i) {
+            SceneObject actor = box;
+            actor.id = 10 + i;
+            actor.name = "Moving replicated root " + std::to_string(i);
+            actor.transform.position = {float(i % 8) * 3.f, 2.f, float(i / 8) * 3.f};
+            scene.Objects().push_back(std::move(actor));
+        }
         SceneObject motor;
         motor.id = 3;
         motor.name = "Ordinary CharacterMotor";
@@ -101,7 +109,7 @@ struct Content {
         gravity.gravity->regionShape = SceneRegionShape::Box;
         gravity.gravity->regionHalfExtents = {200, 200, 200};
         scene.Objects().push_back(gravity);
-        scene.SetNextId(10);
+        scene.SetNextId(10 + moving);
         std::string error;
         Check(SaveSceneToFile(scene, (root / "Scenes/session.judas").string(), error),
               "fixture scene writes: " + error);
@@ -820,6 +828,160 @@ void AnimatedCrowd(const fs::path& root) {
     Check(driver.Until([&]{return visible(first)&&visible(second)&&visible(late);}),"crowd despawn leaves control");
 }
 
+Json Latencies(std::vector<double> values) {
+    std::sort(values.begin(), values.end());
+    auto at = [&](double fraction) { return values.empty() ? 0. : values[size_t((values.size() - 1) * fraction)]; };
+    return {{"count", values.size()}, {"p50Us", at(.50)}, {"p95Us", at(.95)},
+            {"p99Us", at(.99)}, {"maxUs", at(1)}};
+}
+
+void ScaleProfile(const fs::path& root, unsigned count) {
+    Check(count == 4 || count == 8 || count == 16, "profile uses a declared client count");
+    Content content(root / "project", false, false, 24);
+    Instance host(content);
+    Driver driver{content, host, {}};
+    NetworkSession::Options options;
+    options.address = "127.0.0.1";
+    options.port = 0;
+    options.maxPeers = count;
+    options.snapshotHz = 20;
+    options.controls = {"move_x"};
+    std::string error;
+    Check(host.Net().Host(options, error) &&
+          driver.Until([&] { return host.Net().Status() == "listening"; }),
+          "profile host listens with content identity");
+    std::vector<std::string> ids;
+    for (unsigned i = 0; i < 24; ++i) {
+        std::string id;
+        Check(host.Net().Replicate(10 + i, "host", "{\"kind\":\"moving\"}", id, error),
+              "profile registers authored moving root");
+        ids.push_back(id);
+    }
+    options.port = host.Net().Port();
+    std::vector<std::unique_ptr<Instance>> clients;
+    for (unsigned i = 0; i < count; ++i) {
+        clients.push_back(std::make_unique<Instance>(content));
+        driver.clients.push_back(clients.back().get());
+        options.name = "profile client " + std::to_string(i);
+        Check(clients.back()->Net().Join(options, error), "profile client begins content-checked join");
+    }
+    auto allVisible = [&] {
+        return std::all_of(clients.begin(), clients.end(), [&](const auto& client) {
+            return client->Net().Status() == "connected" && client->Net().Entries().size() == ids.size();
+        });
+    };
+    Check(driver.Until(allVisible, 1200), "profile clients join and receive all moving roots");
+
+    using Clock = std::chrono::steady_clock;
+    auto next = Clock::now();
+    unsigned tick = 0;
+    auto step = [&](int paused, std::vector<double>* update, std::vector<double>* snapshots) {
+        driver.now += 1. / 60;
+        content.resources.Pump();
+        for (unsigned i = 0; i < count; ++i)
+            if (int(i) != paused) clients[i]->world.PumpNetwork(driver.now);
+        auto begun = Clock::now();
+        host.world.PumpNetwork(driver.now);
+        if (update) update->push_back(std::chrono::duration<double, std::micro>(Clock::now() - begun).count());
+        ++tick;
+        for (unsigned i = 0; i < 24; ++i) {
+            EntityPhysicalState pose;
+            if (!host.world.GetEntityState(10 + i, pose)) throw std::runtime_error("missing profile body");
+            pose.position.x += .002f;
+            if (!host.world.SetEntityState(10 + i, pose)) throw std::runtime_error("profile pose update failed");
+        }
+        if (!host.Net().SetState(ids.front(), std::to_string(tick), error)) throw std::runtime_error(error);
+        const auto before = host.Net().Stats().snapshots;
+        begun = Clock::now();
+        host.Net().AfterFixed(1.f / 60);
+        if (snapshots && host.Net().Stats().snapshots != before)
+            snapshots->push_back(std::chrono::duration<double, std::micro>(Clock::now() - begun).count());
+        next += std::chrono::microseconds(16667);
+        std::this_thread::sleep_until(next);
+    };
+    Json phases = Json::object();
+    auto current = [&](Instance& client) {
+        const auto entries = client.Net().Entries();
+        const auto* entry = FindEntry(entries, ids.front());
+        EntityPhysicalState authoritative;
+        SceneTransform presented;
+        return entries.size() == 24 && entry && std::stoi(entry->state) >= int(tick) - 8 &&
+               host.world.GetEntityState(10, authoritative) &&
+               client.Net().Presentation(10, presented) &&
+               glm::distance(authoritative.position, presented.position) < .1f;
+    };
+    auto phase = [&](const std::string& label, unsigned ticks, int paused = -1) {
+        std::vector<double> update, snapshots;
+        std::vector<NetworkSession::Statistics> before;
+        for (const auto& client : clients) before.push_back(client->Net().Stats());
+        const auto hostBefore = host.Net().Stats();
+        const auto started = Clock::now();
+        for (unsigned i = 0; i < ticks; ++i) step(paused, &update, &snapshots);
+        const auto seconds = std::chrono::duration<double>(Clock::now() - started).count();
+        const auto hostAfter = host.Net().Stats();
+        Json rows = Json::array();
+        for (unsigned i = 0; i < count; ++i) {
+            const auto after = clients[i]->Net().Stats();
+            rows.push_back({{"index", i}, {"status", clients[i]->Net().Status()},
+                            {"snapshots", after.snapshots - before[i].snapshots},
+                            {"bytesReceived", after.transport.bytesReceived - before[i].transport.bytesReceived},
+                            {"entries", clients[i]->Net().Entries().size()}});
+        }
+        Json result = {{"simulatedSeconds", double(ticks) / 60}, {"wallSeconds", seconds},
+                       {"hostNetworkPump", Latencies(update)},
+                       {"hostSnapshot", Latencies(snapshots)},
+                       {"hostSnapshots", hostAfter.snapshots - hostBefore.snapshots},
+                       {"hostBytesSent", hostAfter.transport.bytesSent - hostBefore.transport.bytesSent},
+                       {"hostBackpressure", hostAfter.transport.backpressure - hostBefore.transport.backpressure},
+                       {"hostDropped", hostAfter.transport.dropped - hostBefore.transport.dropped},
+                       {"hostRejected", hostAfter.rejected - hostBefore.rejected}, {"clients", rows}};
+        phases[label] = result;
+        // Retain sample order for hitch analysis without flooding the console.
+        phases[label]["hostNetworkPump"]["samplesUs"] = std::move(update);
+        phases[label]["hostSnapshot"]["samplesUs"] = std::move(snapshots);
+        std::printf("PROFILE clients=%u phase=%s %s\n", count, label.c_str(), result.dump().c_str());
+        return result;
+    };
+    phase("warmup", 60);
+    const auto steady = phase("steady", 180);
+    Check(std::all_of(clients.begin(), clients.end(), [&](const auto& client) { return current(*client); }),
+          "all clients present fresh moving pose and game state at steady cadence");
+    Check(clients.front()->Net().SetInterest({10000, 0, 0}, 1, error), "profile peer exits interest");
+    phase("interestOut", 30);
+    Check(clients.front()->Net().Entries().empty(), "interest exit removes all moving roots");
+    Check(clients.front()->Net().SetInterest({0, 0, 0}, 1000, error), "profile peer restores interest");
+    phase("interestReturn", 30);
+    Check(current(*clients.front()), "interest re-entry restores fresh moving baseline");
+    const auto slow = phase("slowPeer", 300, int(count - 1));
+    Check(host.Net().Peers().size() == count + 1 && clients.back()->Net().Status() == "connected",
+          "slow peer remains reserved during five-second receive pause");
+    for (unsigned i = 0; i + 1 < count; ++i) {
+        const double fastRate = double(slow["clients"][i]["snapshots"].get<uint64_t>()) / 5.;
+        const double steadyRate = double(steady["clients"][i]["snapshots"].get<uint64_t>()) / 3.;
+        Check(fastRate >= .9 * steadyRate && current(*clients[i]),
+              "slow peer does not starve another client's snapshots or moving state");
+    }
+    phase("slowRecovery", 360);
+    Check(current(*clients.back()), "slow peer catches up to fresh moving pose and state");
+    const auto oldId = clients.back()->Net().PeerId();
+    phase("idleTimeout", 660, int(count - 1));
+    step(-1, nullptr, nullptr);
+    bool absent = false;
+    for (const auto& peer : host.Net().Peers()) if (peer.id == oldId) absent = !peer.connected;
+    Check(absent && clients.back()->Net().Status() == "disconnected",
+          "receive-idle timeout disconnects only stalled peer");
+    Check(clients.back()->Net().Join(options, error), "stalled peer begins token reconnect");
+    for (unsigned i = 0; i < 600 && (clients.back()->Net().Status() != "connected" ||
+                                      clients.back()->Net().Entries().size() != 24); ++i)
+        step(-1, nullptr, nullptr);
+    Check(clients.back()->Net().Status() == "connected" &&
+          clients.back()->Net().PeerId() == oldId && current(*clients.back()),
+          "stalled peer reconnects at reserved capacity with fresh baseline");
+    WriteJson(root / "profile.json", {{"clients", count}, {"actors", 24},
+                                     {"build", Json::parse(BuildIdentityJson())},
+                                     {"phases", phases}});
+}
+
 void SixteenPeerSession(const fs::path& root) {
     Content content(root / "project");
     Instance host(content);
@@ -920,6 +1082,14 @@ void SixteenPeerSession(const fs::path& root) {
 int main(int argc, char** argv) {
     if(argc==6&&std::string(argv[1])=="--rig-observer")return RigObserver(argv[2],std::stoul(argv[3]),argv[4],std::string(argv[5])=="empty");
     try {
+        if (argc == 4 && std::string(argv[1]) == "--profile-scale") {
+            const fs::path root = fs::absolute(argv[3]);
+            Check(!fs::exists(root), "fresh scale profile directory");
+            const std::string peers = argv[2];
+            ScaleProfile(root, peers == "4" ? 4 : peers == "8" ? 8 : peers == "16" ? 16 : 0);
+            std::printf("CHECKS %u failures 0\n", checks);
+            return 0;
+        }
         if (argc == 3 && std::string(argv[1]) == "--scale16") {
             const fs::path root = fs::absolute(argv[2]);
             Check(!fs::exists(root), "fresh sixteen-peer evidence directory");
