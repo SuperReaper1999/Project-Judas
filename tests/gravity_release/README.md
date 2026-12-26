@@ -28,6 +28,23 @@ cold-versus-uninterrupted differences. A strict trajectory comparison failed.
 The ledger and downstream arrival checks still apply. The later marker path
 has a separate coarse bound and is **not exact rigid-body replay**.
 
+### Why the marker can drift
+
+On the measured slope the first compared sample differed by 0.022 mm and
+the largest sampled difference reached 10.43 cm. Separate control runs
+matched the saved body and grid at the checkpoint. A dry generated slope
+reproduced the initial difference. Wet and dry ordinary box floors matched
+through 500 continuation steps. This points to generated terrain contacts.
+[WorldPersistence](../../src/WorldPersistence.cpp) excludes generated
+terrain bodies when saving touches and warm contact history. The controls
+did not isolate the contribution of each.
+
+Restoring these contacts safely would require a versioned save record,
+durable landscape owner and chunk identities, and a match against the
+rebuilt geometry before applying cached contact data. Runtime body handles
+and container indices cannot identify that geometry across loads. This
+test leaves the persistence format and solver unchanged.
+
 The copied Water Brush recipe describes the original flat river bed.
 Reapplying **Edit selected** can replace the derived slope. This is a
 transient release in a test project. It adds no sloped brush authoring,
