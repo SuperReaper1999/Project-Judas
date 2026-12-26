@@ -116,3 +116,13 @@ SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/
 The generated test project uses the same backward impulse and waits for the same settled landing in both trials. In the weak trial the left shoulder and elbow are limited to 8% effort from startup; the clear control uses full effort. During this particular supine clip's expected brace window, a fixture-specific check reads actual floor-contact impulses and releases to passive physics after eight consecutively loaded samples with either palm below its small threshold. The clear actor must pass `recoveryStatus`, perform the distance-guarded motor return and walk; the weak actor must release all drives and never return the motor. A separate process loads each run during the rise and repeats the outcome. Results and logs remain in the supplied output directory.
 
 This is a deliberately narrow refusal policy for the stock rig and clip. It does not choose an alternate hand placement, establish a general injury response, or prove recovery after arbitrary falls. `--graphics vulkan` and `--size 1920x1080` select other available configurations; successful offscreen runs alone are not desktop hardware or human acceptance.
+
+## Alternate asymmetric brace
+
+`alternate_brace.py` builds on the preceding fixture without changing it. From the same settled backward fall, the opt-in trial limits A shoulder and elbow effort to 65%. When four consecutive solver samples show an unloaded A palm and a loaded B palm, it changes the existing B shoulder and elbow effort weights from 1.0 to 0.7. It does not move a body or place a hand. The test compares that physically changed brace with the same 65% case without adjustment, verifies a measurable difference in actual B-palm trajectory and contact, checks sustained bilateral foot support and the guarded motor return, and requires subsequent walking. It also keeps the clear control and the 8% passive-refusal case. A cold save is taken during the four-sample decision.
+
+```sh
+SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/recovery_lab/alternate_brace.py build/native .cache/recovery-alternate --size 1280x720 --graphics opengl
+```
+
+Both the adjusted and unadjusted 65% cases recover in this fixture. This demonstrates a different bounded-effort physical path, not a proven benefit of the adjustment, a discovered optimum, or a general alternate-hand planner. It covers one rig, one fall, one contact pattern and one tested weakness. The 8% case remains passive; unsupported poses and other impacts require their own policy and evidence.
