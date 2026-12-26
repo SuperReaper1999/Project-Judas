@@ -164,31 +164,36 @@ bool Runtime::GradeBed(const RoadSpline::Bend& bend,const RoadSpline::Profile& p
     const auto offset=peer?peer->Definition()->transform.position-base:glm::vec3(0);
     auto a=DenseGrid(*source);
     auto b=peer?DenseGrid(*peer->source):Source{};
-    RoadSpline::Bend local;
-    local.rows=bend.rows;
-    const glm::vec2 half=glm::vec2(a.samplesX-1,a.samplesZ-1)*(.5f*a.spacing);
-    const glm::vec2 delta(offset.x,offset.z);
-    const auto margin=profile.width*.5f+a.spacing+shoulder;
-    for(auto& row:local.rows){
-        row.center+=origin-base;
-        const glm::vec2 point(row.center.x,row.center.z);
-        if(glm::any(glm::greaterThan(glm::abs(point-delta*.5f)+margin,half+glm::abs(delta)*.5f))){
-            error="Keep the entire road and shoulder inside the selected landscape bounds";
-            return false;
+    if(bend.rows.empty()){
+        // Runtime junctions already contain the full contact footprint.
+        if(!RoadSpline::GradeLevelDeck(a,bend.surface,origin-base,shoulder,clearance,error))return false;
+    }else{
+        RoadSpline::Bend local;
+        local.rows=bend.rows;
+        const glm::vec2 half=glm::vec2(a.samplesX-1,a.samplesZ-1)*(.5f*a.spacing);
+        const glm::vec2 delta(offset.x,offset.z);
+        const auto margin=profile.width*.5f+a.spacing+shoulder;
+        for(auto& row:local.rows){
+            row.center+=origin-base;
+            const glm::vec2 point(row.center.x,row.center.z);
+            if(glm::any(glm::greaterThan(glm::abs(point-delta*.5f)+margin,half+glm::abs(delta)*.5f))){
+                error="Keep the entire road and shoulder inside the selected landscape bounds";
+                return false;
+            }
         }
+        RoadSpline::Earthworks stats;
+        Source merged;
+        if(peer && !TerrainPair::PairGrid(a,b,offset,merged,error))return false;
+        auto& grid=peer?merged:a;
+        const auto halfOffset=offset*.5f;
+        for(auto& row:local.rows)row.center-=halfOffset;
+        if(!RoadSpline::Grade(grid,local,profile,shoulder,clearance,stats,error))return false;
+        const bool shaped=std::any_of(local.rows.begin(),local.rows.end(),[&](const auto& row){
+            return row.right.y!=0 || row.center.y!=local.rows.front().center.y;
+        });
+        if(shaped && !RoadSpline::ClearDeck(grid,bend,origin-base-halfOffset,clearance,error))return false;
+        if(peer && !TerrainPair::Split(a,b,offset,merged,error))return false;
     }
-    RoadSpline::Earthworks stats;
-    Source merged;
-    if(peer && !TerrainPair::PairGrid(a,b,offset,merged,error))return false;
-    auto& grid=peer?merged:a;
-    const auto halfOffset=offset*.5f;
-    for(auto& row:local.rows)row.center-=halfOffset;
-    if(!RoadSpline::Grade(grid,local,profile,shoulder,clearance,stats,error))return false;
-    const bool shaped=std::any_of(local.rows.begin(),local.rows.end(),[&](const auto& row){
-        return row.right.y!=0 || row.center.y!=local.rows.front().center.y;
-    });
-    if(shaped && !RoadSpline::ClearDeck(grid,bend,origin-base-halfOffset,clearance,error))return false;
-    if(peer && !TerrainPair::Split(a,b,offset,merged,error))return false;
 
     auto prepare=[](const Source& original,const Source& graded){
         RasterChanges changes;

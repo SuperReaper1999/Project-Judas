@@ -125,6 +125,7 @@ JSValue HandleTerrain(BindingContext &context, const std::string &op, int argc,
                 points.emplace_back(p);
             }
             TerrainV2::RoadGrade grade;
+            bool tee=false;
             const auto options=arg(4);
             if(!JS_IsUndefined(options)){
                 if(s->inPresentation || world.NetworkClient())
@@ -132,16 +133,11 @@ JSValue HandleTerrain(BindingContext &context, const std::string &op, int argc,
                 if(!JS_IsObject(options))return JS_ThrowTypeError(c,"Expected road options");
                 auto layout=JS_GetPropertyStr(c,options,"junction");
                 const bool junction=!JS_IsUndefined(layout);
-                const bool tee=JS_IsString(layout) && String(c,layout)=="T";
+                tee=JS_IsString(layout) && String(c,layout)=="T";
                 JS_FreeValue(c,layout);
-                if(junction){
-                    if(!tee || !KnownOptions(c,options,{"junction"}))
-                        return JS_ThrowTypeError(c,"Use junction T without grading options");
-                    if(!world.LiveTerrain().SetRoad(owner,points,float(width),error,nullptr,banks,true))
-                        return JS_ThrowTypeError(c,"%s",error.c_str());
-                    return JS_TRUE;
-                }
-                if(!KnownOptions(c,options,{"landscape","neighbour","shoulder","clearance"}))
+                if(junction && !tee)return JS_ThrowTypeError(c,"Use junction T");
+                if(!(tee ? KnownOptions(c,options,{"junction","landscape","shoulder","clearance"}) :
+                           KnownOptions(c,options,{"landscape","neighbour","shoulder","clearance"})))
                     return JS_ThrowTypeError(c,"Expected road grade settings");
                 auto identity=[&](const char* key,uint64_t& id,bool optional){
                     auto field=JS_GetPropertyStr(c,options,key);
@@ -162,14 +158,17 @@ JSValue HandleTerrain(BindingContext &context, const std::string &op, int argc,
                     if(valid)out=float(value);
                     return valid;
                 };
-                if(!identity("landscape",grade.landscape,false) || !identity("neighbour",grade.neighbour,true) ||
-                   grade.landscape==grade.neighbour || !dimension("shoulder",grade.shoulder) ||
+                if(!identity("landscape",grade.landscape,tee) ||
+                   (!grade.landscape && !KnownOptions(c,options,{"junction"})) ||
+                   !identity("neighbour",grade.neighbour,true) ||
+                   (grade.neighbour && (tee || grade.landscape==grade.neighbour)) ||
+                   !dimension("shoulder",grade.shoulder) ||
                    !dimension("clearance",grade.clearance))
                     return JS_ThrowTypeError(c,"Invalid grading owner or dimensions");
-                if(world.RuntimeTerrainBusy(grade.landscape) ||
+                if((grade.landscape && world.RuntimeTerrainBusy(grade.landscape)) ||
                    (grade.neighbour && world.RuntimeTerrainBusy(grade.neighbour)))return JS_FALSE;
             }
-            if(!world.LiveTerrain().SetRoad(owner,points,float(width),error,grade.landscape?&grade:nullptr,banks))
+            if(!world.LiveTerrain().SetRoad(owner,points,float(width),error,grade.landscape?&grade:nullptr,banks,tee))
                 return JS_ThrowTypeError(c,"%s",error.c_str());
             return JS_TRUE;
         }

@@ -1,7 +1,33 @@
 #include "road/RoadDeckClearance.h"
+#include "road/RoadJunction.h"
 #include "editor/RoadGradePair.h"
 #include <cassert>
 #include <iostream>
+
+// Sample against the heightfield's a-c-b / b-c-d split.
+static float MinimumGap(const TerrainV2::Source& grid,const MeshData& mesh){
+    auto surface=[&](glm::vec3 v){
+        const float fx=v.x/grid.spacing+(grid.samplesX-1)*.5f;
+        const float fz=v.z/grid.spacing+(grid.samplesZ-1)*.5f;
+        const int x=int(std::floor(fx)),z=int(std::floor(fz));
+        const size_t i=size_t(z)*grid.samplesX+x;
+        const auto& h=grid.heights;
+        const float a=h[i],b=h[i+1],c=h[i+grid.samplesX],d=h[i+grid.samplesX+1];
+        const float u=fx-x,w=fz-z;
+        return u+w<=1?a+(b-a)*u+(c-a)*w:d+(c-d)*(1-u)+(b-d)*(1-w);
+    };
+    float gap=1000;
+    for(size_t i=0;i<mesh.indices.size();i+=3){
+        const auto a=mesh.vertices[mesh.indices[i]].position;
+        const auto b=mesh.vertices[mesh.indices[i+1]].position;
+        const auto c=mesh.vertices[mesh.indices[i+2]].position;
+        for(int j=0;j<=8;++j)for(int k=0;k<=8-j;++k){
+            auto point=a+(b-a)*(j/8.f)+(c-a)*(k/8.f);
+            gap=std::min(gap,point.y-surface(point));
+        }
+    }
+    return gap;
+}
 
 int main(){
     using namespace RoadSpline;
@@ -37,8 +63,7 @@ int main(){
     assert(Generate({{0,0,24},{0,0,8},{0,0,-8},{0,0,-24}},6,bend,error,true,&p,false,keys));
     assert(Grade(source,bend,p,0,.1f,stats,error));
     assert(std::abs(source.heights[at(2,0)]-(2*std::tan(glm::radians(10.f))-.1f))<1e-5f);
-    // A changing bank twists the strips. Verify the actual render AND cook
-    // triangles against the heightfield's a-c-b / b-c-d split.
+    // A changing bank twists the strips. Verify the actual render and cook triangles.
     {
         auto ground=source;
         ground.edits.clear();
@@ -47,34 +72,46 @@ int main(){
         Bend twist;
         assert(Generate({{0,0,24},{1,2,8},{4,1,-8},{2,-1,-24}},6,twist,error,false,&p,false,keys));
         assert(Grade(ground,twist,p,2,.15f,stats,error));
-        auto surface=[&](glm::vec3 v){
-            int x=int(std::floor(v.x)),z=int(std::floor(v.z));
-            const auto& h=ground.heights;
-            const float a=h[at(x,z)],b=h[at(x+1,z)],c=h[at(x,z+1)],d=h[at(x+1,z+1)];
-            float u=v.x-x,w=v.z-z;
-            return u+w<=1?a+(b-a)*u+(c-a)*w:d+(c-d)*(1-u)+(b-d)*(1-w);
-        };
-        auto minGap=[&](const MeshData& mesh){
-            float gap=1000;
-            for(size_t i=0;i<mesh.indices.size();i+=3){
-                const auto a=mesh.vertices[mesh.indices[i]].position;
-                const auto b=mesh.vertices[mesh.indices[i+1]].position;
-                const auto c=mesh.vertices[mesh.indices[i+2]].position;
-                for(int j=0;j<=8;++j)for(int k=0;k<=8-j;++k){
-                    auto point=a+(b-a)*(j/8.f)+(c-a)*(k/8.f);
-                    gap=std::min(gap,point.y-surface(point));
-                }
-            }
-            return gap;
-        };
-        const auto before=minGap(twist.surface);
+        const auto before=MinimumGap(ground,twist.surface);
         assert(before<.149f);
         assert(ClearDeck(ground,twist,{},.15f,error));
-        std::cout<<"Minimum sampled clearance before "<<before<<" after "<<minGap(twist.surface)
-                 <<" visual "<<minGap(twist.visual)<<" m\n";
-        assert(minGap(twist.surface)>=.14999f && minGap(twist.visual)>=.14999f);
+        const auto contact=MinimumGap(ground,twist.surface),visual=MinimumGap(ground,twist.visual);
+        std::cout<<"Minimum sampled clearance before "<<before<<" after "<<contact
+                 <<" visual "<<visual<<" m\n";
+        assert(contact>=.14999f && visual>=.14999f);
         ground.bottom=1;
         assert(!ClearDeck(ground,twist,{},.15f,error));
+    }
+    {
+        auto ground=source;
+        ground.edits.clear();
+        ground.bottom=-1;
+        ground.weights.resize(65*65);
+        for(int z=-32;z<=32;++z)for(int x=-32;x<=32;++x){
+            ground.heights[at(x,z)]=z<-5?-.5f:.65f;
+            ground.weights[at(x,z)]=x<0?glm::vec4(.7f,.3f,0,0):glm::vec4(.1f,.2f,.6f,.1f);
+        }
+        const auto heights=ground.heights;
+        const auto paint=ground.weights;
+        Profile teeProfile;
+        Bend tee;
+        assert(GenerateTee({{0,.5f,0},{0,.5f,-9},{0,.5f,25},{24,.5f,1.5f},{0,.5f,-25}},
+                           teeProfile,tee,error));
+        assert(!GradeLevelDeck(ground,tee.surface,{6,0,0},3,.15f,error));
+        assert(error.find("entire road and shoulder")!=std::string::npos);
+        assert(!GradeLevelDeck(ground,tee.surface,{0,-2,0},3,.15f,error));
+        assert(ground.heights==heights && ground.weights==paint);
+        assert(GradeLevelDeck(ground,tee.surface,{},3,.15f,error));
+        assert(std::abs(ground.heights[at(0,-16)]-.35f)<1e-5f); // fill
+        assert(std::abs(ground.heights[at(15,0)]-.35f)<1e-5f); // cut
+        assert(std::abs(ground.heights[at(-6,12)]-.5f)<1e-5f); // shoulder
+        assert(ground.heights[at(15,16)]==heights[at(15,16)]); // inside the AABB, outside the T
+        assert(ground.weights==paint);
+        assert(MinimumGap(ground,tee.surface)>=.14999f && MinimumGap(ground,tee.visual)>=.14999f);
+        const auto graded=ground.heights;
+        assert(!GradeLevelDeck(ground,tee.surface,{},0,.15f,error));
+        assert(error.find("No terrain changes")!=std::string::npos && ground.heights==graded);
+        std::cout<<"Level T footprint, clearance, cut, fill, paint and rejection checks passed\n";
     }
     // Cross a shared edge in each axis and in both ownership orders.
     for(bool alongX:{false,true})for(float sign:{-1.f,1.f}){

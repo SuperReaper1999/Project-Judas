@@ -671,7 +671,7 @@ bool TerrainV2::Runtime::SetRoad(const std::vector<glm::vec3>& points,float widt
     }
     const bool banked=std::any_of(banks.begin(),banks.end(),[](float v){return v!=0;});
     if(tee){
-        if(banked || bed){error="T junctions require zero bank and no grading";return false;}
+        if(banked || neighbour){error="T junctions require zero bank and at most one grading tile";return false;}
         if(!RoadSpline::GenerateTee(points,profile,bend,error))return false;
     }else if(!RoadSpline::Generate(points,width,bend,error,false,&profile,false,sections))return false;
     auto cook=std::make_shared<CollisionAsset>();

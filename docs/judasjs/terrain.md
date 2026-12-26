@@ -168,14 +168,22 @@ three arms including the centre-to-mouth distances have a 256 m control
 polygon budget. Replacing this assembly never moves independent roads.
 An invalid edit throws before swapping the visual mesh, collision and
 recipe. Full-world restore rebuilds the joined deck from the JROADT recipe
-on supporting builds. Ordinary JROAD1 and JROAD2 roads are unchanged.
-This option takes no grading, slope or bank. It provides geometry and
-driving collision only. No junction routing, traffic or roundabouts.
+on supporting builds. The T provides level, unbanked geometry and driving
+collision.
+
+To grade one eligible landscape, opt in with
+`{junction:"T", landscape:ground.id, shoulder:2, clearance:0.15}`.
+The tile must contain all three arms, the junction deck, a square margin of
+one sample spacing and the shoulder. The grade blends from the contact
+triangles across the terrain grid and preserves paint. The road and terrain
+publish in the same call. Full-world restore loads the saved terrain edits
+and rebuilds the road separately. Use a single landscape for a graded T.
 
 ### Explicit road grading
 
 Pass a third argument to request cut and fill on one gameplay landscape or
-two matching full-edge neighbours. Omitting the argument leaves terrain alone.
+two matching full-edge neighbours for an ordinary road. Omitting the landscape
+option leaves terrain alone.
 
 ```js
 const built = route.setRoad(points, 7, {

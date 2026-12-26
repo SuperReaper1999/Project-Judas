@@ -110,7 +110,6 @@ bool RuntimeTerrain::Restore(uint64_t id,const std::string& bytes,std::string& e
 
 bool RuntimeTerrain::SetRoad(uint64_t id,const std::vector<glm::vec3>& points,float width,std::string& error,
                              const TerrainV2::RoadGrade* grade,const std::vector<float>& banks,bool tee){
-    if(tee && grade){error="Junction grading is unsupported";return false;}
     auto lookup=[&](uint64_t tile)->TerrainV2::Runtime*{
         auto it=records.find(tile);
         return it==records.end()?nullptr:it->second.landscape.get();
@@ -123,13 +122,15 @@ bool RuntimeTerrain::SetRoad(uint64_t id,const std::vector<glm::vec3>& points,fl
             error="Choose distinct live landscape owners for grading";
             return false;
         }
-        return road.SetRoad(points,width,error,banks,false,bed,peer,grade->shoulder,grade->clearance);
+        return road.SetRoad(points,width,error,banks,tee,bed,peer,grade->shoulder,grade->clearance);
     };
     if(auto it=records.find(id);it!=records.end())
         return apply(*it->second.landscape);
     if(records.size()>=MaxVolumes){error="terrain owner budget exceeded";return false;}
-    auto runtime=std::make_unique<TerrainV2::Runtime>(world,id);
-    if(!apply(*runtime))return false;
-    records[id].landscape=std::move(runtime);
+    // Allocate the record before a fresh road can commit a landscape grade.
+    decltype(records) pending;
+    pending.emplace(id,Record{std::make_unique<TerrainV2::Runtime>(world,id)});
+    if(!apply(*pending.begin()->second.landscape))return false;
+    records.insert(pending.extract(pending.begin()));
     return true;
 }

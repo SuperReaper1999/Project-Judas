@@ -3,50 +3,107 @@
 #include "terrain/TerrainSource.h"
 
 namespace RoadSpline {
-// Station grading gives the broad shoulder. For a twisting strip, the
-// triangles between stations are not coplanar. Bound each incident terrain
-// vertex by the deck plane: linear interpolation then preserves clearance
-// everywhere in the overlap, regardless of either mesh's diagonal.
-inline bool ClearDeck(TerrainV2::Source& grid,const Bend& bend,glm::vec3 translation,
-                      float clearance,std::string& error){
+namespace Detail {
+// Each height sample affects the cells in a square of half-size spacing.
+// The box axes and triangle edge normals give the smallest square centred on
+// the sample that intersects the deck. Extra reach supplies the shoulder.
+template<class Visit>
+bool VisitDeck(const TerrainV2::Source& grid,const MeshData& mesh,glm::vec3 translation,
+               double shoulder,size_t& budget,Visit visit,std::string& error){
     const glm::dvec2 half=glm::dvec2(grid.samplesX-1,grid.samplesZ-1)*(.5*grid.spacing);
     const double spacing=grid.spacing;
-    size_t budget=2000000;
     auto project=[](glm::dvec3 v){return glm::dvec2(v.x,v.z);};
-    for(const auto* mesh:{&bend.surface,&bend.visual}){
-        for(size_t i=0;i<mesh->indices.size();i+=3){
-            auto vertex=[&](size_t k){
-                return glm::dvec3(mesh->vertices[mesh->indices[i+k]].position)+glm::dvec3(translation);
-            };
-            const auto a=vertex(0),b=vertex(1),c=vertex(2);
-            const auto n=glm::cross(b-a,c-a);
-            if(!(n.y>1e-8)){
-                error="Cannot grade a folded or vertical deck";
-                return false;
-            }
-            const auto p=project(a),q=project(b),r=project(c);
-            const auto lo=glm::max(glm::ivec2(0),glm::ivec2(glm::floor((glm::min(p,glm::min(q,r))+half)/spacing))-1);
-            const auto hi=glm::min(glm::ivec2(grid.samplesX-1,grid.samplesZ-1),
-                                  glm::ivec2(glm::ceil((glm::max(p,glm::max(q,r))+half)/spacing))+1);
-            for(int z=lo.y;z<=hi.y;++z)for(int x=lo.x;x<=hi.x;++x){
-                if(!budget--){error="Deck clearance budget exceeded";return false;}
-                const auto v=glm::dvec2(x,z)*spacing-half;
-                // The union of incident grid cells is a square of half-size
-                // spacing. Test the two box axes and three triangle normals.
-                if(glm::any(glm::lessThan(v+spacing,glm::min(p,glm::min(q,r)))) ||
-                   glm::any(glm::greaterThan(v-spacing,glm::max(p,glm::max(q,r)))))continue;
-                auto outside=[&](glm::dvec2 start,glm::dvec2 end){
-                    const auto e=end-start;
-                    return e.x*(v.y-start.y)-e.y*(v.x-start.x)>spacing*(std::abs(e.x)+std::abs(e.y));
-                };
-                if(outside(p,q)||outside(q,r)||outside(r,p))continue;
-                const double limit=a.y-glm::dot(project(n),v-p)/n.y-clearance;
-                if(!(limit>grid.bottom)){error="Deck clearance exceeds terrain depth";return false;}
-                auto& h=grid.heights[size_t(z)*grid.samplesX+x];
-                h=std::min(h,float(limit));
-            }
+    auto outward=[](glm::dvec2 edge){
+        return glm::dvec2(-edge.y,edge.x)/(std::abs(edge.x)+std::abs(edge.y));
+    };
+    for(size_t i=0;i<mesh.indices.size();i+=3){
+        auto vertex=[&](size_t k){
+            return glm::dvec3(mesh.vertices[mesh.indices[i+k]].position)+glm::dvec3(translation);
+        };
+        const auto a=vertex(0),b=vertex(1),c=vertex(2);
+        const auto n=glm::cross(b-a,c-a);
+        if(!(n.y>1e-8)){
+            error="Cannot grade a folded or vertical deck";
+            return false;
+        }
+        const auto p=project(a),q=project(b),r=project(c);
+        const auto lower=glm::min(p,glm::min(q,r)),upper=glm::max(p,glm::max(q,r));
+        const auto lo=glm::max(glm::ivec2(0),glm::ivec2(glm::floor((lower+half-shoulder)/spacing))-1);
+        const auto hi=glm::min(glm::ivec2(grid.samplesX-1,grid.samplesZ-1),
+                              glm::ivec2(glm::ceil((upper+half+shoulder)/spacing))+1);
+        const auto pq=outward(q-p),qr=outward(r-q),rp=outward(p-r);
+        for(int z=lo.y;z<=hi.y;++z)for(int x=lo.x;x<=hi.x;++x){
+            if(!budget--){error="Deck clearance budget exceeded";return false;}
+            const auto v=glm::dvec2(x,z)*spacing-half;
+            const auto gap=glm::max(lower-v,v-upper);
+            const double reach=std::max({gap.x,gap.y,glm::dot(pq,v-p),glm::dot(qr,v-q),glm::dot(rp,v-r)});
+            if(reach>spacing+shoulder)continue;
+            const double height=a.y-glm::dot(project(n),v-p)/n.y;
+            if(!visit(size_t(z)*grid.samplesX+x,height,std::max(0.0,reach-spacing)))return false;
         }
     }
+    return true;
+}
+} // namespace Detail
+
+// Station grading gives the broad shoulder. For a twisting strip, the
+// triangles between stations are not coplanar. Bound each incident terrain
+// vertex by the deck plane to preserve clearance everywhere in the overlap.
+inline bool ClearDeck(TerrainV2::Source& grid,const Bend& bend,glm::vec3 translation,
+                      float clearance,std::string& error){
+    size_t budget=2000000;
+    auto cut=[&](size_t index,double height,double){
+        const double limit=height-clearance;
+        if(!(limit>grid.bottom)){error="Deck clearance exceeds terrain depth";return false;}
+        auto& h=grid.heights[index];
+        h=std::min(h,float(limit));
+        return true;
+    };
+    return Detail::VisitDeck(grid,bend.surface,translation,0,budget,cut,error) &&
+           Detail::VisitDeck(grid,bend.visual,translation,0,budget,cut,error);
+}
+
+// A level T has one target height and no single sequence of stations.
+// The caller supplies a private dense, unexcavated grid.
+// Accumulate the union of its contact triangles, then blend each sample once.
+inline bool GradeLevelDeck(TerrainV2::Source& grid,const MeshData& deck,glm::vec3 translation,
+                           float shoulder,float clearance,std::string& error){
+    if(deck.indices.empty() || !(shoulder>=0 && shoulder<=20 && clearance>=.02f && clearance<=1)){
+        error="Use a level deck and valid grading dimensions";
+        return false;
+    }
+    const glm::dvec2 half=glm::dvec2(grid.samplesX-1,grid.samplesZ-1)*(.5*grid.spacing);
+    const double margin=double(grid.spacing)+shoulder;
+    const float level=deck.vertices.front().position.y;
+    for(const auto& vertex:deck.vertices){
+        if(vertex.position.y!=level){error="Grading requires a level T deck";return false;}
+        const auto p=glm::dvec3(vertex.position)+glm::dvec3(translation);
+        if(glm::any(glm::greaterThan(glm::abs(glm::dvec2(p.x,p.z))+margin,half))){
+            error="Keep the entire road and shoulder inside the selected landscape bounds";
+            return false;
+        }
+    }
+    const float target=float(double(level)+translation.y-clearance);
+    if(!(target>grid.bottom && target<grid.top)){
+        error="Road grade exceeds landscape height limits";
+        return false;
+    }
+    std::vector<float> blend(grid.heights.size(),0.f);
+    auto collect=[&](size_t index,double,double outside){
+        const float weight=outside==0 ? 1.f : 1.f-glm::smoothstep(0.f,shoulder,float(outside));
+        blend[index]=std::max(blend[index],weight);
+        return true;
+    };
+    size_t budget=2000000;
+    if(!Detail::VisitDeck(grid,deck,translation,shoulder,budget,collect,error))return false;
+    bool changed=false;
+    for(size_t i=0;i<blend.size();++i){
+        if(blend[i]==0 || grid.heights[i]==target)continue;
+        const float value=glm::mix(grid.heights[i],target,blend[i]);
+        changed|=value!=grid.heights[i];
+        grid.heights[i]=value;
+    }
+    if(!changed){error="No terrain changes. Check the deck height and clearance.";return false;}
     return true;
 }
 }

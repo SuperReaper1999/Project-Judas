@@ -280,3 +280,16 @@ Coverage is limited to the scripted Vehicles Workshop car on this level,
 7 m-wide T. Traffic, other vehicle types and human steering remain outside
 the fixture. Software graphics runs cover the automated paths. Hardware
 desktop and human acceptance are separate checks.
+
+To exercise a level T graded onto one painted terrain tile, build matching
+`judas_editor`, `judas_export` and `judas_terrain_author` tools with Vulkan
+enabled. Use a fresh output directory.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -B tests/test_runtime_tee_grade.py build/native build/tee-grade
+```
+
+The fixture checks opt-in grading, cut and fill, preserved paint, and
+rejection of busy, out-of-bounds and out-of-height-range edits. It drives
+the Workshop car on the contact deck and checks all three mouths before
+saving and after a cold native export load.
