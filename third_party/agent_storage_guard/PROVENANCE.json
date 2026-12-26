@@ -1,0 +1,10 @@
+{
+  "upstream": "https://github.com/SuperReaper1999/AgentStorageGuard",
+  "commit": "abf4f7278bf595fd32f6027faaee8cff46d0f4c8",
+  "selected_license": "MIT",
+  "sha256": {
+    "agent_storage_guard.py": "bd1959c71044c3c7c19ae2a463d284545a0cb511427d810db7d84a3ca2130fed",
+    "LICENSE": "6a8e813c0bdcb66642e365ee45e94ac2aa174d1e375e75a0977f95a167bafa06"
+  },
+  "use": "Source build and CI storage checks only. No runtime, SDK or hook installation."
+}

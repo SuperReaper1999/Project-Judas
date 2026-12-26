@@ -1,6 +1,9 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 
+# The workspace adapter verifies these exact upstream bytes before use.
+third_party/agent_storage_guard/** -text
+
 # M78 numerical evidence includes native Windows receipts and exact save inputs.
 # Preserve recorded bytes instead of normalizing line endings during checkpointing.
 docs/evidence/m78*/** -text

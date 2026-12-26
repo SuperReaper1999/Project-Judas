@@ -174,6 +174,16 @@ class QualificationScope(unittest.TestCase):
             script = "projects/native_delivery/Tests/" + name
             self.assertTrue((ROOT / script).is_file() and package_source.selected(script, "engine"), script)
 
+    def test_storage_guard_is_source_only(self):
+        spec = json.loads((ROOT / 'packaging/sdk-inventory.json').read_text())
+        for name in ('tools/workspace_storage.py', 'tools/storage-policy.json',
+                     'third_party/agent_storage_guard/agent_storage_guard.py',
+                     'third_party/agent_storage_guard/LICENSE',
+                     'third_party/agent_storage_guard/PROVENANCE.json'):
+            self.assertTrue((ROOT / name).is_file() and package_source.selected(name, 'engine'), name)
+            self.assertNotIn(name, spec['files'])
+            self.assertFalse(any(Path(name).is_relative_to(folder) for folder in spec['directories']), name)
+
     def test_source_archive_uses_its_own_committed_inventory(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);source=root/'source';source.mkdir()

@@ -4,6 +4,36 @@ This is a source-checkout developer workflow. Packaged SDK consumers keep the
 checksum-verified SDK read-only and place their projects/exports outside it;
 the source build/test commands below are not SDK consumer commands.
 
+## Shared guard setup (Linux)
+
+Run `python3 tools/workspace_storage.py check` with Python 3.10 or later.
+Clean checkouts, CI and source archives include the reviewed
+[AgentStorageGuard](https://github.com/SuperReaper1999/AgentStorageGuard)
+module and MIT license in `third_party/agent_storage_guard/`. The check
+works offline and installs no hooks. SDK users need no guard setup.
+
+The wrapper uses an absolute `AGENT_STORAGE_GUARD_PATH` if set, otherwise
+the shared module at `~/.local/share/agent-storage-guard/agent_storage_guard.py`
+if present, otherwise the bundled file. It verifies the selected bytes against
+`CORE_SHA256` before use. A broken link, missing override or different hash
+stops the command. To use a checkout with a different pin, explicitly set
+`AGENT_STORAGE_GUARD_PATH="$PWD/third_party/agent_storage_guard/agent_storage_guard.py"`
+from that checkout's root for the command.
+
+For an update, import the upstream module and license unchanged from a reviewed
+commit. Update `PROVENANCE.json` and the adapter hash together. Run the storage
+tests with a clean home and with the same shared revision before merging.
+
+Keep using the Judas entry point below. It runs commands from the checkout
+root even when invoked from a subdirectory. Checks return `allocated_bytes`
+and `limit_bytes` per directory. A hard-linked file counts once per directory
+budget, so a link across the two roots counts toward both in the combined sum.
+Guard errors exit 2. A completed command returns its own status. Unreadable
+output directories stop the check. Inspect their ownership and purpose
+before changing anything.
+
+## Budgets and commands
+
 The allocated-byte limits in `tools/storage-policy.json` are 14 GiB for
 `.cache`, 23 GiB for `build`, 31 GiB combined and 256 MiB per whole-engine
 capture. These limits apply to the workspace only. Both directory limits
@@ -28,9 +58,9 @@ The guard checks before launch, every five seconds, and after completion. On
 budget exhaustion it terminates its own process group on Linux, returns failure
 and leaves outputs for review. It never deletes, rotates, follows root symlinks or
 touches other repositories. Sampling permits overshoot between checks; this is
-not a filesystem quota. Windows termination is limited to the launched process;
-native Windows process-tree enforcement remains unqualified. Manually bypassing
-the wrapper bypasses its ongoing monitor.
+not a filesystem quota. The shared supervisor requires POSIX process groups.
+It refuses native Windows runs. Manually bypassing the wrapper bypasses its
+ongoing monitor.
 
 The focused validation runner also checks the repository budget before creating
 output and between test cases. The whole-engine capture driver rejects reused
