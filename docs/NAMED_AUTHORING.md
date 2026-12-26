@@ -113,6 +113,34 @@ build/judas_scene_author --build-project project.judasproj /tmp/package build/ju
 build/judas_scene_author --build-project project.judasproj /tmp/native-package --native .
 ```
 
+### Add an ordinary scene object by stable ID
+
+Use `--add-object` on an existing named scene. Supply the decimal ID and a
+nonblank, single-line name. With no optional fields, the new object is a root
+with zero translation, identity rotation and unit scale.
+
+```sh
+judas_scene_author --add-object scene Scenes/main.judas Scenes/review.judas 77 "Trail marker"
+judas_scene_author --add-object scene Scenes/review.judas Scenes/review.judas 78 "West sign" \
+  --parent 77 --position '[-2,3.5,4]' --rotation '[0,0,1,0]' --scale '[1,2,3]' --overwrite
+```
+
+Transforms are local to the parent. Each vector is one JSON array of finite
+native-range numbers. Rotation uses WXYZ and must have finite, nonzero squared
+length at native float precision. The parent must exist in the same scene.
+Use `--dry-run` to validate without writing. Convert a positional scene to a
+named copy before editing it.
+
+The command appends a normal record to `/data/objects/-` and raises
+`/data/settings/next-id` to the new ID plus one when necessary. A lower unused
+ID keeps the watermark. Live and prefab-reserved IDs are rejected. The largest
+creatable ID is 9223372036854775806 so its successor can reopen through the
+native signed 64-bit scene reader. The same patch validator and recoverable
+publisher used by `--patch` handle the edit.
+
+Run `python3 tests/scene_add_sdk.py "$SDK" "$output"` with a fresh output directory
+to compare the packaged command with the equivalent general patch.
+
 ### Remove a scene object by stable ID
 
 For a named scene, use the SDK's `judas_scene_author` with the nonzero unsigned

@@ -11,9 +11,11 @@
 #include "../third_party/nlohmann/json.hpp"
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <regex>
 #include <set>
@@ -41,15 +43,18 @@ return SerializeWorldRecipe(r);
     return result;
 
 }
-// Resolve against the same normalized snapshot that will be validated and
-// published. Erasing one record preserves the reference rules of --patch.
-void removeObject(J& scene, std::string_view token) {
+SceneObjectId objectId(std::string_view token) {
     SceneObjectId id = kInvalidSceneObjectId;
     const auto end = token.data() + token.size();
     const auto parsed = std::from_chars(token.data(), end, id);
     if (parsed.ec != std::errc{} || parsed.ptr != end || id == kInvalidSceneObjectId)
         throw std::runtime_error("expected a nonzero unsigned decimal scene object ID");
+    return id;
+}
 
+// Resolve against the same normalized snapshot that will be validated and
+// published. Erasing one record preserves the reference rules of --patch.
+void removeObject(J& scene, SceneObjectId id) {
     auto& objects = scene.at("data").at("objects");
     const auto target = std::find_if(objects.begin(), objects.end(), [id](const J& object) {
         return object.at("id") == id;
@@ -57,6 +62,51 @@ void removeObject(J& scene, std::string_view token) {
     if (target == objects.end())
         throw std::runtime_error("scene object ID not found: " + std::to_string(id));
     objects.erase(target);
+}
+J transformVector(const std::string& field, const char* argument) {
+    auto vector = J::parse(argument, nullptr, false);
+    if (!vector.is_array() || vector.size() != (field == "rotation" ? 4u : 3u) ||
+        !std::all_of(vector.begin(), vector.end(), [](const J& n) { return n.is_number(); }))
+        throw std::runtime_error("invalid numeric vector for --" + field);
+    if (field == "rotation") {
+        // The runtime normalizes rotations in native float arithmetic.
+        float normSquared = 0;
+        for (const auto& component : vector) {
+            const float value = component.get<float>();
+            normSquared += value * value;
+        }
+        if (!(normSquared > 0) || !std::isfinite(normSquared))
+            throw std::runtime_error("rotation must have a finite, nonzero squared length");
+    }
+    return vector;
+}
+void addObject(J& scene, const std::string& input, SceneObjectId id, const std::string& name,
+               const J& options) {
+    if (name.find_first_not_of(" \t\r\n") == std::string::npos)
+        throw std::runtime_error("object name must not be blank");
+    // Both the ID and its successor must reopen through the native scene reader.
+    if (id >= std::numeric_limits<int64_t>::max())
+        throw std::runtime_error("scene object ID leaves no representable next-id");
+
+    const auto next = scene.at("data").at("settings").at("next-id").get<SceneObjectId>();
+    if (id < next) {
+        // A gap in the live object list can still belong to a prefab child.
+        Scene original;
+        std::string error;
+        if (!LoadSceneFromString(input, original, error)) throw std::runtime_error(error);
+        if (original.Find(id)) throw std::runtime_error("duplicate object id " + std::to_string(id));
+        for (const auto& object : original.Objects())
+            for (const auto& mapping : object.prefabIds)
+                if (mapping.second == id) throw std::runtime_error("scene object ID is reserved by a prefab");
+    }
+
+    J fields = {{"position",{0,0,0}}, {"rotation",{1,0,0,0}}, {"scale",{1,1,1}}};
+    fields.update(options);
+    const J object = {{"id",id}, {"name",name}, {"fields",fields}};
+    J patch = J::array({{{"op","add"}, {"path","/data/objects/-"}, {"value",object}}});
+    if (id >= next)
+        patch.push_back({{"op","replace"}, {"path","/data/settings/next-id"}, {"value",id + 1}});
+    scene = scene.patch(patch);
 }
 bool valid(const std::string& text,const std::string& kind,std::string& error){if(kind=="recipe"){WorldRecipe r;
 return ParseWorldRecipe(text,r,error);
@@ -68,9 +118,12 @@ int RunAuthoringCLI(int argc,char** argv){
 
     std::string command=argv[1];
 
-    if(command!="--validate"&&command!="--inspect"&&command!="--convert"&&command!="--edit"&&command!="--patch"&&command!="--remove-object"&&command!="--diff"&&command!="--create"&&command!="--references"&&command!="--dependencies")return -1;
+    if(command!="--validate"&&command!="--inspect"&&command!="--convert"&&command!="--edit"&&command!="--patch"&&command!="--remove-object"&&command!="--add-object"&&command!="--diff"&&command!="--create"&&command!="--references"&&command!="--dependencies")return -1;
 
     try{
+        const bool adding = command == "--add-object";
+        if (adding && (argc < 7 || std::string_view(argv[2]) != "scene"))
+            throw std::runtime_error("--add-object scene input output object-id name [--position JSON] [--rotation JSON] [--scale JSON] [--parent ID] [--overwrite] [--dry-run]");
         const bool removing = command == "--remove-object";
         if (removing && (argc < 6 || std::string_view(argv[2]) != "scene"))
             throw std::runtime_error("--remove-object scene input output object-id [--overwrite] [--dry-run]");
@@ -79,11 +132,18 @@ int RunAuthoringCLI(int argc,char** argv){
         std::string kind=argv[2],error;
 bool overwrite=false,dry=false;
 
-        for (int i = removing ? 6 : 4; i < argc; ++i) {
+        J objectOptions = J::object();
+        for (int i = adding ? 7 : removing ? 6 : 4; i < argc; ++i) {
             const std::string_view flag = argv[i];
             if (flag == "--overwrite") overwrite = true;
             else if (flag == "--dry-run") dry = true;
-            else if (removing) throw std::runtime_error("unknown remove-object option: " + std::string(flag));
+            else if (adding && (flag == "--position" || flag == "--rotation" || flag == "--scale" || flag == "--parent")) {
+                const std::string key(flag.substr(2));
+                if (++i == argc || objectOptions.contains(key))
+                    throw std::runtime_error("missing or repeated " + std::string(flag));
+                objectOptions[key] = key == "parent" ? J(objectId(argv[i])) : transformVector(key, argv[i]);
+            } else if (adding || removing)
+                throw std::runtime_error("unknown " + command.substr(2) + " option: " + std::string(flag));
         }
         if(command=="--validate"){if(!valid(read(argv[3]),kind,error))throw std::runtime_error(std::string(argv[3])+": "+error);
 std::cout<<"valid "<<kind<<" "<<argv[3]<<'\n';
@@ -181,11 +241,12 @@ if(IsNamedDocument(text)&&!NamedToLegacy(inputBytes,kind,text,error))throw std::
                 if(argc<(command=="--edit"?7:6))throw std::runtime_error("--edit kind input output /pointer JSONvalue; --patch kind input output patch.json");
 
                 destination=argv[4];
-                if(removing && !IsNamedDocument(inputBytes))
-                    throw std::runtime_error("remove-object requires a named scene; use --convert scene INPUT COPY named");
+                if((adding || removing) && !IsNamedDocument(inputBytes))
+                    throw std::runtime_error(command.substr(2) + " requires a named scene; use --convert scene INPUT COPY named");
                 auto j=J::parse(named(inputBytes,kind));
 
-                if(removing) removeObject(j,argv[5]);
+                if(adding) addObject(j,inputBytes,objectId(argv[5]),argv[6],objectOptions);
+                else if(removing) removeObject(j,objectId(argv[5]));
                 else if(command=="--patch"){auto patch=J::parse(read(argv[5]));
 if(!patch.is_array()||patch.size()>256)throw std::runtime_error("patch requires at most 256 operations");
 for(auto& op:patch){std::string action=op.at("op");
