@@ -374,6 +374,17 @@
       ]
     },
     {
+      "name": "terrain-coast-example",
+      "target": "judas_terrain_coast_example_tests",
+      "groups": [
+        "water",
+        "game-water",
+        "scripting",
+        "lifecycle",
+        "terrain"
+      ]
+    },
+    {
       "name": "water-workshop-controls",
       "target": "judas_water_workshop_tests",
       "groups": [

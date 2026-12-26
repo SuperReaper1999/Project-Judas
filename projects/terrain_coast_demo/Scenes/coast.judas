@@ -1,0 +1,84 @@
+JudasScene 3
+settings
+ name "Terrain coast — watch only"
+ world-origin 0 0 0
+ sun-direction -0.4 0.8 0.35
+ sun-color 1 0.94 0.82
+ ambient 0.34 0.39 0.45
+ background-color 0.48 0.67 0.81
+ fidelity-policy none
+ next-id 10
+end
+object 1 "Native Terrain V2 beach"
+ terrain.asset "bc160000000000000000000000000001"
+ position 0 0 0
+ rotation 1 0 0 0
+ scale 1 1 1
+ render mesh
+ render.half-extents 4 4 4
+ render.radius 1
+ render.alpha 1
+ render.secondary-color 0.8 0.8 0.8
+ render.secondary-alpha 1
+ render.texture-asset "bc160000000000000000000000000003"
+ render.mesh-asset "bc160000000000000000000000000002"
+ render.color 1 1 1
+ body static box
+ body.half-extents 4 4 4
+ body.radius 1
+ body.mass 1
+ body.initial-velocity 0 0 0
+ body.managed false
+ body.compound-count 0
+ body.collision-asset ""
+ body.friction 0.75
+ body.restitution 0
+end
+object 2 "Gravity"
+ position 0 0 0
+ rotation 1 0 0 0
+ scale 1 1 1
+ gravity uniform 9.81
+ gravity.region sphere 10000
+end
+object 3 "Advanced coastline"
+ position -1 0 0
+ rotation 1 0 0 0
+ scale 1 1 1
+ fluid-volume
+ fluid-volume.spacing 0.4
+ fluid-volume.count 15 3 20
+ fluid-volume.fill-height 0.8
+ fluid-volume.density 1000
+ fluid-volume.color 0.025 0.26 0.32
+ fluid-volume.opacity 0.84
+ fluid-volume.shore 2 6 0 6 8 0 8 0 0
+ scripts 1
+ script.0.id 1
+ script.0.asset "bc160000000000000000000000000004"
+ script.0.enabled true
+ script.0.properties "{}"
+end
+object 4 "Floating marker"
+ position -0.5 0.9 0
+ rotation 1 0 0 0
+ scale 1 1 1
+ render box
+ render.half-extents 0.2 0.2 0.2
+ render.radius 0.2
+ render.alpha 1
+ render.color 0.85 0.15 0.08
+ render.secondary-color 0.8 0.8 0.8
+ render.secondary-alpha 1
+ render.mesh-asset ""
+ render.texture-asset ""
+ body dynamic box
+ body.half-extents 0.2 0.2 0.2
+ body.radius 0.2
+ body.mass 32
+ body.friction 0.7
+ body.restitution 0
+ body.initial-velocity 0 0 0
+ body.managed false
+ body.compound-count 0
+end
