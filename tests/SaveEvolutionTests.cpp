@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <chrono>
 #include <thread>
 #include <cstdlib>
@@ -178,10 +179,40 @@ int main(int argc,char** argv){if(argc!=2)return 2;std::string error,report;Game
  J p={{"format",1},{"compatibility","lab"},{"version",2},{"sources",J::array({{{"content",h('a')},{"compatibility",""},{"version",0}}})},{"steps",J::array({{{"from",0},{"to",1},{"operations",J::array({{{"kind","script"},{"entity",10},{"slot",1},{"patch",J::array({{{"op","test"},{"path","/coins"},{"value",7}},{{"op","move"},{"from","/coins"},{"path","/credits"}}})}}})}},{{"from",1},{"to",2},{"operations",J::array({{{"kind","session"},{"key","quest"},{"patch",J::array({{{"op","add"},{"path","/chapter"},{"value","arrival"}}})}},{{"kind","scenePath"},{"from","Scenes/old.judas"},{"to","Scenes/new.judas"}},{{"kind","scene"},{"patch",J::array({{{"op","replace"},{"path","/data/objects/0/name"},{"value","New display"}}})}}})}}})}};
  GameSnapshot output;output.project="sentinel";auto original=EncodeGameSnapshot(old);check(!EvolveSave(p.dump(),h('b'),"",old,false,output,report,error),"migration requires explicit opt-in");check(output.project=="sentinel"&&EncodeGameSnapshot(old)==original,"failure preserves input and output");auto start=std::chrono::steady_clock::now();check(EvolveSave(p.dump(),h('b'),"",old,true,output,report,error),"ordered guarded two-step upgrade");auto elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();check(output.compatibility=="lab"&&output.contentVersion==2&&output.content==h('b')&&output.scene=="Scenes/new.judas","ordered identity and scene path upgrade");
  {SaveArchive a(output.participants.at("scripts").data);a(n,entity,slot,state);a.Finish();auto j=J::parse(state);check(j.at("credits")==7&&!j.contains("coins")&&j.at("unknown").at("keep")==true,"script patch preserves unknown state");}
- auto slotPolicy=p;slotPolicy["steps"][0]["operations"][0]={{"kind","scriptSlot"},{"entity",10},{"from",1},{"to",2}};GameSnapshot slotOutput;check(EvolveSave(slotPolicy.dump(),h('b'),"",old,true,slotOutput,report,error),"explicit script slot migration remaps scene binding and persisted state together");{SaveArchive a(slotOutput.participants.at("scripts").data);uint32_t count=0;uint64_t id=0,slot=0;std::string json;a(count);a(id,slot,json);a.Finish();Scene migratedScene;SaveArchive entities(slotOutput.participants.at("entities").data);std::string encodedScene;entities(encodedScene);check(count==1&&id==10&&slot==2&&J::parse(json).at("coins")==7,"script slot migration preserves per-instance state under the new key");check(LoadSceneFromString(encodedScene,migratedScene,error)&&migratedScene.Find(10)->scripts.front().id==2,"script slot migration updates the saved scene binding");}
+ auto slotPolicy = p;
+ auto &operation = slotPolicy["steps"][0]["operations"][0];
+ operation = {{"kind", "scriptSlot"}, {"entity", 10}, {"from", 1}, {"to", 2}};
+ constexpr uint64_t maxSceneId = std::numeric_limits<int64_t>::max();
+ for (uint64_t destination : {uint64_t{2}, maxSceneId}) {
+     auto policy = slotPolicy;
+     policy["steps"][0]["operations"][0]["to"] = destination;
+     GameSnapshot moved, roundtrip;
+     const bool migrated = EvolveSave(policy.dump(), h('b'), "", old, true, moved, report, error) &&
+                           DecodeGameSnapshot(EncodeGameSnapshot(moved), roundtrip, error);
+     const auto label = std::string("scriptSlot to ") + std::to_string(destination);
+     check(migrated, (label + " migrates and round-trips the snapshot").c_str());
+     if (!migrated) continue;
+     SaveArchive state(roundtrip.participants.at("scripts").data);
+     uint32_t count = 0;
+     uint64_t id = 0, slot = 0;
+     std::string json;
+     state(count);
+     state(id, slot, json);
+     state.Finish();
+     check(count == 1 && id == 10 && slot == destination && J::parse(json).at("coins") == 7,
+           (label + " preserves per-instance state under the new key").c_str());
+     Scene scene;
+     SaveArchive entities(roundtrip.participants.at("entities").data);
+     std::string text;
+     entities(text);
+     const auto *object = LoadSceneFromString(text, scene, error) ? scene.Find(10) : nullptr;
+     check(object && object->scripts.size() == 1 && object->scripts.front().id == destination,
+           (label + " loads the same binding through the scene reader").c_str());
+ }
  auto badSlot=slotPolicy;badSlot["steps"][0]["operations"][0]["to"]=1;GameSnapshot untouched;untouched.project="sentinel";check(!EvolveSave(badSlot.dump(),h('b'),"",old,true,untouched,report,error)&&untouched.project=="sentinel","invalid script slot remap fails atomically");
  for (const auto &field : {"entity", "from", "to"}) {
-     for (const auto &invalid : {J(true), J(-2), J(std::string(field) == "entity" ? 10.5 : std::string(field) == "from" ? 1.5 : 2.5), J(0)}) {
+     for (const auto &invalid : {J(true), J(-2), J(std::string(field) == "entity" ? 10.5 : std::string(field) == "from" ? 1.5 : 2.5),
+                                J(0), J(maxSceneId + 1), J(std::numeric_limits<uint64_t>::max())}) {
          auto unsafe = slotPolicy;
          unsafe["steps"][0]["operations"][0][field] = invalid;
          GameSnapshot rejected;

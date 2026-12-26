@@ -5,6 +5,7 @@
 #include "ScriptSystem.h"
 #include "../third_party/nlohmann/json.hpp"
 #include <algorithm>
+#include <limits>
 using J=nlohmann::json;
 namespace {
 void need(bool b,const std::string& e){if(!b)throw std::runtime_error(e);}
@@ -29,7 +30,12 @@ uint64_t slotIdentity(const J &op, const char *field) {
     const auto &value = op.at(field);
     need(value.is_number_unsigned() && value.get<uint64_t>() != 0,
          std::string("scriptSlot needs a positive integer for ") + field);
-    return value.get<uint64_t>();
+    // SceneSerialization reads IDs through a signed 64-bit integer. A wider
+    // destination would pass save validation but fail when loading the scene.
+    const auto id = value.get<uint64_t>();
+    need(id <= static_cast<uint64_t>(std::numeric_limits<int64_t>::max()),
+         std::string("scriptSlot ") + field + " exceeds the scene ID range");
+    return id;
 }
 
 void remapSlot(GameSnapshot &snapshot, const J &op) {

@@ -68,7 +68,7 @@ All steps run on a detached copy; partial output is never published.
 | Kind | Required fields | Effect / boundaries |
 |---|---|---|
 | `script` | exactly one of `entity` / `asset`, plus `slot`, `patch` | Patch one stable script identity, or every active instance of a script asset at that slot. Each instance keeps its own values. Missing identities/state fail. |
-| `scriptSlot` | `entity`, `from`, `to` | Remap one enabled script slot and its saved per-entity state key together. Use positive integer IDs. The source must exist and the target must be unused on that entity. |
+| `scriptSlot` | `entity`, `from`, `to` | Remap one enabled script slot and its saved per-entity state key together. Use integer IDs from 1 through 9223372036854775807, the scene reader’s maximum. The source must exist and the target must be unused on that entity. |
 | `session` | `key`, `patch` | Patch an existing project session value; preserves all other keys and locale. |
 | `scenePath` | `from`, `to` | Guarded scene registration rename. Target must be registered for the in-game load. |
 | `scene` | `patch` | Patch the named scene document in the entity participant. |
