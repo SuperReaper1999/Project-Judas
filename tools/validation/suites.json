@@ -385,6 +385,18 @@
       ]
     },
     {
+      "name": "coast-brush-workflow",
+      "target": "judas_coast_brush_workflow_tests",
+      "groups": [
+        "water",
+        "game-water",
+        "scripting",
+        "lifecycle",
+        "terrain",
+        "editor"
+      ]
+    },
+    {
       "name": "water-workshop-controls",
       "target": "judas_water_workshop_tests",
       "groups": [

@@ -50,14 +50,17 @@ object 3 "Advanced coastline"
  fluid-volume.count 15 3 20
  fluid-volume.fill-height 0.8
  fluid-volume.density 1000
- fluid-volume.color 0.025 0.26 0.32
- fluid-volume.opacity 0.84
+ fluid-volume.color 0.01 0.12 0.36
+ fluid-volume.opacity 1
  fluid-volume.shore 2 6 0 6 8 0 8 0 0
  scripts 1
  script.0.id 1
  script.0.asset "bc160000000000000000000000000004"
  script.0.enabled true
  script.0.properties "{}"
+ ui.asset "bc160000000000000000000000000005"
+ ui.name "coast_hud"
+ ui.enabled true
 end
 object 4 "Floating marker"
  position -0.5 0.9 0
