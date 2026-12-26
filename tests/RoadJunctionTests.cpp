@@ -1,6 +1,7 @@
 #include "CollisionAsset.h"
 #include "editor/RoadJunction.h"
 #include "road/RoadMarkings.h"
+#include "road/AuthoredMarkings.h"
 #include <cassert>
 #include <iostream>
 #include <set>
@@ -101,6 +102,36 @@ int main(){
         Bend b;
         std::string why;
         assert(Junction(d,g,&b,why));
+        MeshData filtered;
+        assert(Markings::FilteredJunction(b.visual,filtered)==(layout<=Circle));
+        if(layout<=Circle){
+            assert(filtered.indices.size()==b.visual.indices.size());
+            assert(filtered.primitives.size()==(layout==Circle?2:1));
+            for(size_t i=0;i<filtered.indices.size();++i){
+                const auto& v=filtered.vertices[filtered.indices[i]];
+                const auto& source=b.visual.vertices[b.visual.indices[i]];
+                assert(v.position==source.position && v.normal==source.normal);
+                if(i>=filtered.primitives[0].count)assert(v.uv==source.uv);
+                else assert(v.uv.x>0 && v.uv.x<1 && v.uv.y==.5f);
+            }
+            const auto& profile=filtered.materials[0].maps[0].embedded;
+            assert(profile.levels.size()==13 && profile.levels.back().width==1);
+            for(float width:{5.f,7.5f,12.f}){
+                Draft variant=d;
+                variant.points={{0,0,0},{0,0,-32}};
+                variant.width=width;
+                Network graph;
+                Bend other;
+                assert(Junction(variant,graph,&other,why));
+                assert(Markings::FilteredJunction(other.visual,filtered));
+            }
+            auto altered=b.visual;
+            altered.materials[1].roughness=.3f;
+            assert(!Markings::FilteredJunction(altered,filtered));
+            altered=b.visual;
+            altered.primitives.front().part="unrelated";
+            assert(!Markings::FilteredJunction(altered,filtered));
+        }
         CollisionAsset shape;
         if(!CookCollision(b.surface,{},shape,why)){std::cerr<<why<<"\n";return 1;}
         assert(g.ports.size()==(layout==Cross || layout==Circle?4:3));

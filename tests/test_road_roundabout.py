@@ -145,6 +145,30 @@ def check_capture(path, size):
     assert sum(n for n, (r, g, b) in colours if r > 100 and 0 <= r - b < 25 and abs(r - g) < 12) > 30, path
 
 
+def check_crossbar(paths):
+    """Track the white centre line through a moving, nearly horizontal arm."""
+    from PIL import Image
+
+    energy = []
+    for path in paths:
+        with Image.open(path) as image:
+            scale = image.height / 720
+            # On this approach the sky is dark blue, the deck neutral grey.
+            # Locate its edges independently of the paint in each column.
+            patch = image.crop(tuple(round(v * scale) for v in (244, 212, 280, 330))).convert("RGB")
+        values = []
+        for x in range(patch.width):
+            column = [patch.getpixel((x, y))[0] for y in range(patch.height)]
+            road = [i for i, r in enumerate(column) if r > 40]
+            assert road and road[-1] - road[0] > 20, path
+            middle = [max(0, column[i] - 59) for i in road
+                      if .25 < (i - road[0]) / (road[-1] - road[0]) < .65]
+            values.append(sum(middle) / scale)
+        energy.append(sum(values) / len(values))
+    assert min(energy) > 10, (paths[0], energy)
+    assert max(abs(a - b) for a, b in zip(energy, energy[1:])) < 45, (paths[0], energy)
+
+
 def main(build, run):
     run.mkdir()
     env = dict(os.environ, SDL_AUDIODRIVER="dummy", JUDAS_ENGINE_ROOT=str(ROOT),
@@ -186,14 +210,19 @@ def main(build, run):
                     frame, count = (2, FRAMES - SAVE_FRAME + 4) if cold else (SAVE_FRAME, FRAMES)
                     if cold:
                         save = f"LOAD_SLOT {slot} 2\n"
+                    samples = {i: run / f"{name}-approach-{i}.png" for i in range(33, 54)} if (
+                        not cold and route == "north") else {}
+                    approach = "".join(f"SCREENSHOT {i} {path}\n" for i, path in samples.items())
                     commands.write_text(f"FRAMES {count}\nFRAME_SECONDS 0.033333333\nENTITY 100\nLOG_EVERY 0\n"
                                         f"{save}WAIT_SERVICES save 30000 {frame}\n"
-                                        f"EXPECT_VIEWPORT {width} {height} 30\n"
+                                        f"EXPECT_VIEWPORT {width} {height} 30\n{approach}"
                                         f"SCREENSHOT {frame + 5} {capture}\n"
                                         f"SCREENSHOT {count - 2} {run / (name + '-exit.png')}\n")
                     log = launch(name, [game / "judas"], JUDAS_ENGINE_ROOT=str(game / "engine"),
                                  JUDAS_TEST_SCRIPT=str(commands), JUDAS_WINDOW_SIZE=f"{width}x{height}",
                                  JUDAS_GRAPHICS=api)
+                    if samples:
+                        check_crossbar(list(samples.values()))
                     check_capture(capture, (width, height))
                     print(name, flush=True)
                     rows = verify(log, route, geometry, fresh)

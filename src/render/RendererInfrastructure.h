@@ -50,6 +50,9 @@ struct SubmissionTimings {
     }
 };
 struct RendererInfrastructure {
+    // Owned by the uploaded source mesh, also used by immutable scene batches.
+    struct FilteredDeck { MeshHandle mesh; std::vector<MaterialBinding> bindings; };
+    std::unordered_map<unsigned,FilteredDeck> filteredDecks;
     struct SkinDetail { unsigned baseCount; MeshLod shadow, camera; };
     std::unordered_map<unsigned,SkinDetail> skinDetails;
     struct WaterPatch { MeshHandle mesh; std::vector<glm::vec2> shape; };

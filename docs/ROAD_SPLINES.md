@@ -303,6 +303,13 @@ This affects only how the generated
 deck looks. The collision surface, grading, save recipe and material choices
 on authored road meshes are unchanged.
 
+Editor-built T junctions, crossroads and roundabouts also filter the original
+paint on the approach arms, including the curved inner line around the island.
+This uses the stock two-lane asphalt and marking finishes. It works on existing
+generated junction meshes without a rebake. Changing those finishes, hiding a
+part or overriding a texture keeps the authored mesh and its own materials.
+Thin custom markings can still alias at distance.
+
 Coverage is limited to the scripted Vehicles Workshop car on this level,
 7 m-wide T. Traffic, other vehicle types and human steering remain outside
 the fixture. Software graphics runs cover the automated paths. Hardware

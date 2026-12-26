@@ -1,6 +1,7 @@
 #include "vulkan/MeshWarmup.h"
 #include <chrono>
 #include "render/RendererInfrastructure.h"
+#include "road/AuthoredMarkings.h"
 #include "PerformanceProfiler.h"
 #include "CookedTexture.h"
 #include "Tangents.h"
@@ -986,6 +987,17 @@ MeshHandle Renderer::BeginMeshUpload(const MeshData& data) {
     else{handle.id=m_freeMeshes.back();m_freeMeshes.pop_back();mesh.generation=m_meshes[handle.id].generation;handle.generation=mesh.generation;m_meshes[handle.id]=std::move(mesh);}
     TraceResourceOperation(ResourceTracePoint::MeshCreated, handle.id,
                            data.vertices.size() * sizeof(MeshVertex) + (data.indices.size()+data.lodIndices.size()) * sizeof(std::uint32_t) + data.skinVertices.size()*sizeof(MeshSkinVertex));
+    if(!data.primitives.empty() && data.primitives.front().part=="junction-0") {
+        MeshData deck;
+        if(RoadSpline::Markings::FilteredJunction(data,deck)){
+            auto filtered=CreateMesh(deck);
+            if(auto* uploaded=GetMesh(filtered)){
+                auto& entry=m_render->filteredDecks[handle.id];
+                entry.mesh=filtered;
+                for(auto material:uploaded->materials)entry.bindings.emplace_back().handle=material;
+            }
+        }
+    }
     return handle;
 }
 
@@ -1138,6 +1150,11 @@ VisualBounds Renderer::ShadowSkinnedMeshBounds(MeshHandle handle, const std::vec
 void Renderer::DestroyMesh(MeshHandle handle) {
     GpuMesh* mesh = GetMesh(handle);
     if (!mesh) return;
+    if(auto it=m_render->filteredDecks.find(handle.id);it!=m_render->filteredDecks.end()){
+        const auto alternate=it->second.mesh;
+        m_render->filteredDecks.erase(it);
+        DestroyMesh(alternate);
+    }
     m_render->waterPass.Forget((std::uint64_t(handle.generation)<<32)|handle.id);
     for(auto& item:mesh->relief)ReleaseRelief(item);
     mesh->relief.clear();
@@ -1344,9 +1361,38 @@ void Renderer::DrawMesh(MeshHandle mesh, const glm::vec3& position, const glm::q
 void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const glm::quat& rotation,
                              const glm::vec3& scale, TextureHandle texture, const glm::vec3& tintColor,
                              float alpha, const std::vector<glm::mat4>* skin, const std::vector<std::string>* hiddenParts,
-                             const std::vector<MaterialBinding>& bindings, bool bindingsStable) {
+                             const std::vector<MaterialBinding>& supplied, bool bindingsStable) {
     GpuMesh* gpuMesh = GetMesh(mesh);
     if (!gpuMesh) return;
+    // The ordinary mesh remains authoritative for overrides, material edits,
+    // hidden parts, picking, shadows and collision. Both GPU backends use
+    // the identical filtered copy for the two stock, fully visible finishes.
+    const auto* selectedBindings=&supplied;
+    if(!m_shadowPassActive && !m_submittingBatch && !m_render->filteredDecks.empty() &&
+       supplied.size()>=2 && supplied.size()==gpuMesh->primitives.size() &&
+       (!hiddenParts || hiddenParts->empty()) && !texture.IsValid() && !gpuMesh->mutableVertices){
+        auto it=m_render->filteredDecks.find(mesh.id);
+        if(it!=m_render->filteredDecks.end()){
+            bool stock=true;
+            for(unsigned i=0;i<supplied.size();++i){
+                const auto& b=supplied[i];
+                if(!ValidMaterial(b.handle) || !MaterialOverrideEmpty(b.overrides) || b.hairShading ||
+                   b.failed || std::any_of(b.textureOverrides.begin(),b.textureOverrides.end(),[](bool set){return set;}) ||
+                   !RoadSpline::Markings::StockFinish(m_materials[b.handle.id].definition,i) ||
+                   std::any_of(m_materials[b.handle.id].textures.begin(),m_materials[b.handle.id].textures.end(),
+                               [](TextureHandle t){return t.IsValid();})){
+                    stock=false;break;
+                }
+            }
+            if(stock && GetMesh(it->second.mesh)){
+                mesh=it->second.mesh;
+                gpuMesh=GetMesh(mesh);
+                selectedBindings=&it->second.bindings;
+                bindingsStable=true;
+            }
+        }
+    }
+    const auto& bindings=*selectedBindings;
     if(!gpuMesh->structuralSections.empty()&&std::none_of(gpuMesh->structuralSections.begin(),gpuMesh->structuralSections.begin()+gpuMesh->restSkin.size(),[](int section){return section>=0;}))return;
     if(!m_submittingBatch&&!m_shadowPassActive&&!AllowsLayer(m_renderLayer)){++m_stats.layerRejectedDraws;return;}
 
