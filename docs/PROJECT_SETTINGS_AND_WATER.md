@@ -230,6 +230,13 @@ solids, seeds only inside the drawn footprint and then simulates freely.
 The river current setting does not drive a grid. Scene view previews the
 initial footprint. Play shows the simulated surface at grid resolution.
 
+For a small bounded source/drain example, see
+[Finite River](../projects/terrain_river_demo/README.md). Its script uses
+`GridWater.changeVolume` receipts to move actual accepted water through a
+capacity-limited holding tank. It does not prescribe a current or add an
+infinite source. The separate `terrain-river-flow` native gate checks the
+project's real brush recipe, its finite ledger, float and cold continuation.
+
 Choose cells from 0.05 to 10 metres, at most the depth and bank width.
 The enclosing X/Z spans round up to whole cells. Vertical coverage includes
 one extra air layer. Apply checks the 262144-cell scene budget, eight-grid
