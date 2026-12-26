@@ -8,6 +8,7 @@ export class GridWater {
     setSimulationSuspended(suspended) {
         return call("gridWaterSetSimulationSuspended", this.id, suspended);
     }
+    setSeaLevel(level) { return call("gridWaterSetSeaLevel", this.id, level); }
     impulse(point, momentum, radius = 0) {
         return call("gridWaterImpulse", this.id, point, momentum, radius);
     }

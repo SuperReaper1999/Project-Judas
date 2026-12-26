@@ -25,7 +25,10 @@
         "pressureIterations",
         "bytes",
         "paused",
-        "error"
+        "error",
+        "seaLevel",
+        "seaLevelMaximum",
+        "seaLevelControlled"
       ],
       "nativeFile": "src/scripting/modules/Water.cpp",
       "needles": [
@@ -48,7 +51,10 @@
         "\"pressureIterations\"",
         "\"bytes\"",
         "\"paused\"",
-        "\"error\""
+        "\"error\"",
+        "\"seaLevel\"",
+        "\"seaLevelMaximum\"",
+        "\"seaLevelControlled\""
       ],
       "reference": "docs/judasjs/water.md"
     },
@@ -1218,6 +1224,11 @@
       "symbol": "GridWater.impulse",
       "minimum": 2,
       "maximum": 3
+    },
+    {
+      "symbol": "GridWater.setSeaLevel",
+      "minimum": 1,
+      "maximum": 1
     },
     {
       "symbol": "GridWater.setSimulationSuspended",
@@ -4312,6 +4323,17 @@
         "gridWaterImpulse"
       ],
       "type": "docs/judas.d.ts:GridWater.impulse",
+      "reference": "docs/judasjs/water.md"
+    },
+    {
+      "symbol": "GridWater.setSeaLevel",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "gridWaterSetSeaLevel"
+      ],
+      "type": "docs/judas.d.ts:GridWater.setSeaLevel",
       "reference": "docs/judasjs/water.md"
     },
     {
@@ -8371,6 +8393,7 @@
     "gridWaterExists",
     "gridWaterImpulse",
     "gridWaterOwners",
+    "gridWaterSetSeaLevel",
     "gridWaterSetSimulationSuspended",
     "gridWaterState",
     "hasTag",

@@ -3,7 +3,15 @@
 #include <set>
 
 namespace JudasWater {
-void WorldSystem::Persist(SaveArchive &archive) {
+unsigned WorldSystem::PersistenceVersion() const {
+    for (const auto &[_, region] : regions_)
+        if (region->seaLevel) return 2;
+    return 1;
+}
+void WorldSystem::Persist(SaveArchive &archive, unsigned version) {
+    archive.Require(version == 1 || version == 2, "unsupported grid-water participant version");
+    if (!archive.reading && version == 1)
+        archive.Require(PersistenceVersion() == 1, "controlled sea level requires version 2");
     std::uint32_t count = std::uint32_t(regions_.size());
     archive(count);
     archive.Require(count == regions_.size(), "grid-water owner count differs from the scene");
@@ -12,6 +20,7 @@ void WorldSystem::Persist(SaveArchive &archive) {
         std::uint64_t owner;
         Grid grid;
         bool paused;
+        std::optional<float> seaLevel;
     };
     std::vector<Pending> pending;
     for (unsigned i = 0; i < count; ++i) {
@@ -24,6 +33,15 @@ void WorldSystem::Persist(SaveArchive &archive) {
         auto &region = *regions_.at(id);
         bool paused = region.paused;
         archive(paused);
+        bool controlled = region.seaLevel.has_value();
+        float level = region.seaLevel.value_or(0.f);
+        if (version >= 2) {
+            archive(controlled, level);
+            archive.Require(controlled ? region.authored.seaEdge >= 0 && region.authored.seaEdge <= 3 &&
+                                        level >= 0 && level <= region.authored.spacing * region.authored.countY
+                                      : level == 0,
+                            "invalid saved coastal reservoir level");
+        }
         if (archive.reading) {
             Grid candidate;
             candidate.Persist(archive);
@@ -36,7 +54,8 @@ void WorldSystem::Persist(SaveArchive &archive) {
                                 std::abs(glm::dot(before.rotation, after.rotation)) > 1.f - 1e-5f,
                             "saved grid-water dimensions/material differ from their "
                             "scene component");
-            pending.push_back({id, std::move(candidate), paused});
+            pending.push_back({id, std::move(candidate), paused,
+                               version >= 2 && controlled ? std::optional<float>(level) : std::nullopt});
         } else
             region.grid.Persist(archive);
     }
@@ -74,6 +93,7 @@ void WorldSystem::Persist(SaveArchive &archive) {
             region.terrains.clear();
             region.pendingTerrains.clear();
             region.paused = saved.paused;
+            region.seaLevel = saved.seaLevel;
             region.suspendRequested = region.suspended = region.wakeForMutation = false;
             region.runtimeMs = region.preparationMs = region.couplingMs = 0;
             ++region.revision;

@@ -377,6 +377,7 @@ declare module "judas" {
     simulationMs:number; solverMs:number; preparationMs:number; couplingMs:number; geometryBakes:number;
     pressureMs:number; pressureResidual:number; pressureIterations:number;
     bytes:number; paused:boolean; simulationSuspended:boolean; error:string;
+    seaLevel:number|null; seaLevelMaximum:number|null; seaLevelControlled:boolean;
   }
   export class GridWater {
     constructor(id:EntityId); id:EntityId;
@@ -384,6 +385,8 @@ declare module "judas" {
     readonly state:GridWaterState|null;
     /** fixedUpdate only. Request idle suspension. Bodies and water mutations still wake it. */
     setSimulationSuspended(suspended:boolean):boolean;
+    /** fixedUpdate only. Coastal local level in metres, or null to restore the authored level; false for inland grids. */
+    setSeaLevel(level:number|null):boolean;
     /** fixedUpdate only. Radius 0 uses the local default; momentum is kg m/s. */
     impulse(point:Vec3,momentum:Vec3,radius?:number):boolean;
     /** fixedUpdate only. Integrate a sinusoidal force (newtons) over dt. Phase is cycles at step start; dt <= period/2. */

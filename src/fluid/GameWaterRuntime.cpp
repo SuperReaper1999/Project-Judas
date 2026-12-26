@@ -186,7 +186,8 @@ bool WorldSystem::Step(float seconds, std::string &error) {
         if (region.paused || !world_.IsPublished(id) || !world_.RuntimeDefinition(id))
             continue;
         region.suspended = false;
-        if (region.suspendRequested && !region.wakeForMutation && !region.authored.ConnectedTank()) {
+        if (region.suspendRequested && !region.wakeForMutation &&
+            !region.authored.ConnectedTank() && !region.seaLevel) {
             const auto [lo, hi] = region.WorldBounds(region.grid);
             const auto &physics = world_.Physics();
             physics.QueryBodiesInAabbInto(lo, hi, region.activityBodies);
@@ -223,7 +224,8 @@ bool WorldSystem::Step(float seconds, std::string &error) {
         region.preparationMs = elapsed(begin);
         if(region.authored.seaEdge>=0)
             region.staging.ExchangeSea(region.authored.seaEdge,
-                region.authored.fillHeight*region.staging.Configuration().cellSize/region.authored.spacing,seconds);
+                region.seaLevel.value_or(region.authored.fillHeight) *
+                    region.staging.Configuration().cellSize / region.authored.spacing, seconds);
         if (!region.staging.Step(seconds, error)) {
             region.error = error;
             region.paused = true;
@@ -303,6 +305,32 @@ bool WorldSystem::SetSimulationSuspended(std::uint64_t id, bool suspended) {
 bool WorldSystem::SimulationSuspended(std::uint64_t id) const {
     auto it = regions_.find(id);
     return it != regions_.end() && it->second->suspended;
+}
+bool WorldSystem::SeaLevel(std::uint64_t id, float &level, bool &controlled, float &maximum) const {
+    auto it = regions_.find(id);
+    if (it == regions_.end() || it->second->authored.seaEdge < 0 ||
+        it->second->authored.seaEdge > 3)
+        return false;
+    const auto &region = *it->second;
+    level = region.seaLevel.value_or(region.authored.fillHeight);
+    controlled = region.seaLevel.has_value();
+    maximum = region.authored.spacing * region.authored.countY;
+    return true;
+}
+bool WorldSystem::SetSeaLevel(std::uint64_t id, std::optional<float> level) {
+    auto it = regions_.find(id);
+    if (it == regions_.end() || it->second->authored.seaEdge < 0 ||
+        it->second->authored.seaEdge > 3)
+        return false;
+    auto &region = *it->second;
+    const float maximum = region.authored.spacing * region.authored.countY;
+    if (level && (!std::isfinite(*level) || *level < 0 || *level > maximum))
+        return false;
+    if (region.seaLevel != level) {
+        region.seaLevel = level;
+        region.wakeForMutation = true;
+    }
+    return true;
 }
 bool WorldSystem::AddImpulse(std::uint64_t id, glm::vec3 point, glm::vec3 impulse, float radius) {
     auto it = regions_.find(id);

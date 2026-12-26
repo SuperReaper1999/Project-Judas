@@ -187,6 +187,74 @@ int main(int argc, char **argv) {
         Check(service.Find(branch)->NetTransfer()>0,"resumed Z neighbour receives water");
     }
     {
+        auto shoreline = Pool();
+        for (const char *name : {"Float", "Sink", "Swimmer"})
+            shoreline.Find(Named(shoreline, name))->transform.position.x = 30;
+        auto &f = *shoreline.Find(waterId)->fluidVolume;
+        f.seaEdge = 2;
+        f.fillOutline = {{0,0},{8,0},{8,5.6f},{0,5.6f}};
+        RuntimeWorld coastal; coastal.ConfigureProject(enabled);
+        if (!coastal.Build(shoreline, nullptr, error)) {
+            Check(false, "build idle coastline: " + error); return 1;
+        }
+        auto &service = *coastal.GridWater();
+        float current=0, maximum=0; bool controlled=false;
+        Check(service.SeaLevel(waterId,current,controlled,maximum) && !controlled && current==2 && maximum==4,
+              "authored coast begins at its original fixed level");
+        Check(service.SetSimulationSuspended(waterId,true), "coast accepts idle request");
+        coastal.UpdateGridWater(1.f/60);
+        Check(service.SimulationSuspended(waterId), "uncontrolled idle coast keeps old suspension behavior");
+        Check(!service.SetSeaLevel(waterId,-1.f) && !service.SetSeaLevel(waterId,5.f) &&
+              !service.SetSeaLevel(waterId,std::numeric_limits<float>::quiet_NaN()),
+              "invalid reservoir targets reject without changing state");
+        Check(service.SetSeaLevel(waterId,0.f) && service.SeaLevel(waterId,current,controlled,maximum) &&
+              controlled && current==0 && service.PersistenceVersion()==2,
+              "zero is an active controlled target, not a reset");
+        Check(service.SetSeaLevel(waterId,3.f), "override authored coast level");
+        for(int i=0;i<6;++i)coastal.UpdateGridWater(1.f/60);
+        Check(!service.SimulationSuspended(waterId) && service.Find(waterId)->AddedQuantity()>0,
+              "controlled idle coast keeps exchanging over multiple steps");
+        bool refusedOldVersion=false;
+        try { SaveArchive old; service.Persist(old,1); } catch (const std::exception &) { refusedOldVersion=true; }
+        Check(refusedOldVersion, "active override cannot be silently written in a version-one participant");
+        SaveArchive saved; service.Persist(saved,2);
+        auto corrupt=saved.bytes;
+        // count, owner, paused, controlled, then little-endian float level.
+        if (corrupt.size() >= 18) { corrupt[14]=0; corrupt[15]=0; corrupt[16]=char(0xa0); corrupt[17]=char(0x40); }
+        const auto quantity=service.Find(waterId)->Quantity();
+        bool rejected=false;
+        try { SaveArchive in(corrupt); service.Persist(in,2); } catch (const std::exception &) { rejected=true; }
+        Check(rejected && service.SeaLevel(waterId,current,controlled,maximum) && controlled && current==3 &&
+                  service.Find(waterId)->Quantity()==quantity,
+              "invalid saved target rejects transactionally without changing the live grid");
+        Check(service.SetSeaLevel(waterId,std::nullopt), "clear reservoir override");
+        coastal.UpdateGridWater(1.f/60); coastal.UpdateGridWater(1.f/60);
+        Check(service.SimulationSuspended(waterId) && service.SeaLevel(waterId,current,controlled,maximum) &&
+              !controlled && current==2, "clearing restores authored target and idle policy");
+    }
+    {
+        Scene scaled;
+        auto &gravity = scaled.CreateObject("Gravity"); gravity.gravity = SceneGravityComponent{};
+        gravity.gravity->kind = SceneGravityKind::Uniform; gravity.gravity->regionRadius = 10000;
+        auto &owner = scaled.CreateObject("Scaled coast");
+        const auto id = owner.id;
+        owner.transform.scale = {2,2,2}; owner.fluidVolume = SceneFluidVolumeComponent{};
+        auto &f = *owner.fluidVolume;
+        f.spacing=.5f; f.countX=f.countY=f.countZ=4; f.fillHeight=.5f; f.seaEdge=2;
+        f.fillOutline={{0,0},{2,0},{2,2},{0,2}};
+        RuntimeWorld world; world.ConfigureProject(enabled);
+        if (!world.Build(scaled,nullptr,error)) { Check(false,"build scaled coast: "+error); return 1; }
+        auto &service=*world.GridWater(); float target=0, maximum=0, before=0, after=0; bool controlled=false;
+        Check(service.SeaLevel(id,target,controlled,maximum) && target==.5f && maximum==2 && !controlled,
+              "coast target and limit use authored local metres under owner scale");
+        service.Find(id)->Surface(0,1,before);
+        Check(service.SetSeaLevel(id,1.f), "set scaled coastal target");
+        for(int i=0;i<60;++i)world.UpdateGridWater(1.f/60);
+        service.Find(id)->Surface(0,1,after);
+        Check(service.Error().empty() && service.Find(id)->AddedQuantity()>0 && after>before+.05f,
+              "scaled local target causes physical boundary inflow and higher world-scale surface");
+    }
+    {
         auto inactive = Pool();
         for (const char *name : {"Float", "Sink", "Swimmer"})
             inactive.Find(Named(inactive, name))->transform.position.x = 30;

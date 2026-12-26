@@ -88,6 +88,12 @@ JSValue HandleWater(BindingContext &context, const std::string &op, int argc, JS
                                   {"pressureIterations", double(stats.iterations)},
                                   {"bytes", double(runtime.bytes)}})
             set(value.first, JS_NewFloat64(js, value.second));
+        float seaLevel = 0, seaMaximum = 0;
+        bool seaControlled = false;
+        const bool coastal = system->SeaLevel(id, seaLevel, seaControlled, seaMaximum);
+        set("seaLevel", coastal ? JS_NewFloat64(js, seaLevel) : JS_NULL);
+        set("seaLevelControlled", JS_NewBool(js, seaControlled));
+        set("seaLevelMaximum", coastal ? JS_NewFloat64(js, seaMaximum) : JS_NULL);
         set("cells", Vec(js, glm::vec3(settings.cells)));
         set("paused", JS_NewBool(js, system->Paused(id)));
         set("simulationSuspended", JS_NewBool(js, suspended));
@@ -108,6 +114,21 @@ JSValue HandleWater(BindingContext &context, const std::string &op, int argc, JS
         if (!JS_IsBool(arg(2)))
             return JS_ThrowTypeError(js, "grid-water suspension requires a boolean");
         return JS_NewBool(js, system->SetSimulationSuspended(id, JS_ToBool(js, arg(2)) != 0));
+    }
+    if (op == "gridWaterSetSeaLevel") {
+        if (JS_IsNull(arg(2)))
+            return JS_NewBool(js, system->SetSeaLevel(id, std::nullopt));
+        double level = 0;
+        if (!JS_IsNumber(arg(2)) || JS_ToFloat64(js, &level, arg(2)) || !std::isfinite(level) ||
+            level < 0 || level > std::numeric_limits<float>::max())
+            return JS_ThrowTypeError(js, "sea level requires null or a finite nonnegative number");
+        float old = 0, maximum = 0;
+        bool controlled = false;
+        if (!system->SeaLevel(id, old, controlled, maximum))
+            return JS_FALSE;
+        if (level > maximum)
+            return JS_ThrowTypeError(js, "sea level exceeds the grid height");
+        return JS_NewBool(js, system->SetSeaLevel(id, float(level)));
     }
     glm::vec3 point;
     double radius = 0;
@@ -137,7 +158,7 @@ JSValue HandleWater(BindingContext &context, const std::string &op, int argc, JS
 void RegisterWaterBindings(BindingRegistry &registry) {
     registry.Add("Water",
                  {"gridWaterOwners", "gridWaterExists", "gridWaterState", "gridWaterImpulse",
-                  "gridWaterChange", "gridWaterSetSimulationSuspended"},
+                  "gridWaterChange", "gridWaterSetSimulationSuspended", "gridWaterSetSeaLevel"},
                  HandleWater);
 }
 } // namespace ScriptBindings

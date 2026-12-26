@@ -11,6 +11,7 @@ struct WorldSystem::Region {
     SceneFluidVolumeComponent authored;
     Grid grid, staging;
     bool paused = false;
+    std::optional<float> seaLevel; // local authored units; null retains original fixed level
     bool suspendRequested = false, suspended = false, wakeForMutation = false;
     std::string error;
     double runtimeMs = 0, preparationMs = 0, couplingMs = 0;

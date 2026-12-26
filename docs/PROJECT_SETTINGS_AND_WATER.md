@@ -240,8 +240,14 @@ grids. These limits do not guarantee a particular frame rate.
 Only coastlines select a sea edge. The outside row on that face exchanges
 water with a fixed-level reservoir, relaxing toward the authoring level at
 4 per second. Atmospheric capacity limits intake. Accepted volume appears
-in addedQuantity and removedQuantity. There is no inter-tile flow, tidal
-forcing or absorbing wave boundary. Other faces and inland grids stay closed.
+in addedQuantity and removedQuantity. An authoritative script can opt in to a
+[game-controlled sea level](judasjs/water.md#queries-and-sources) on that same
+boundary. This edge never connects two tanks. It has no automatic tides or
+absorbing wave boundary. For closed transfers use the separate finite tank links.
+
+Run `python3 -B tools/workspace_storage.py run -- python3 -B tests/test_water_coast.py BUILD_DIR NEW_SCRATCH_DIR`
+to compare a rising and falling coast with driven and quiet inland tanks.
+This checks signed volume receipts, wetting, float response and cold reload.
 
 Run `python3 -B tools/workspace_storage.py run -- python3 -B tests/test_water_modes.py BUILD_DIR NEW_SCRATCH_DIR`
 for the native desktop crossing between modes, separate mixed scene and

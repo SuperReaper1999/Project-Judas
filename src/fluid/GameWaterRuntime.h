@@ -5,6 +5,7 @@
 #include "PhysicsWorld.h"
 #include "Scene.h"
 #include <map>
+#include <optional>
 class RuntimeWorld;
 class Renderer;
 class SaveArchive;
@@ -24,13 +25,18 @@ class WorldSystem {
                                         unsigned) const;
     void Draw(Renderer &) const;
     void ReleaseGraphics(Renderer &);
-    void Persist(SaveArchive &);
+    unsigned PersistenceVersion() const;
+    void Persist(SaveArchive &, unsigned version);
     const Grid *Find(std::uint64_t) const;
     std::vector<std::uint64_t> Owners() const;
     bool Paused(std::uint64_t) const;
     bool SetPaused(std::uint64_t, bool);
     bool SetSimulationSuspended(std::uint64_t, bool);
     bool SimulationSuspended(std::uint64_t) const;
+    // Level is measured in authored local metres from the chart bottom.
+    // nullopt restores the authored reservoir level; inland grids reject it.
+    bool SetSeaLevel(std::uint64_t, std::optional<float> level);
+    bool SeaLevel(std::uint64_t, float &level, bool &controlled, float &maximum) const;
     bool AddImpulse(std::uint64_t, glm::vec3, glm::vec3, float radius);
     double ChangeWater(std::uint64_t, glm::vec3, float radius, double cubicMetres);
     struct RuntimeStats {

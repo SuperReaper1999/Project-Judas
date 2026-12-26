@@ -91,6 +91,26 @@ nearby water. Both mutations run in `fixedUpdate` in an authoritative world.
 Invalid/nonfinite inputs throw; this API does not hide an excessive request behind
 an arbitrary speed clamp. A pressure/CFL failure is reported explicitly.
 
+A brush coastline with a sea edge can opt in to a game-controlled reservoir
+level with `setSeaLevel(level)` from authoritative `fixedUpdate`. The level is
+in the water owner's local metres above the grid bottom, from zero through
+`state.seaLevelMaximum` inclusive. It is scaled with the water owner in the same
+way as the authored fill height. `state.seaLevel` is the current target and
+`state.seaLevelControlled` reports an override. Inland grids report null for
+both level and maximum; the setter returns false for them. Pass null to restore
+the authored fixed target. Invalid, nonfinite or out-of-domain values throw.
+
+The existing boundary exchanges actual water with the grid at its finite
+relaxation rate. Its accepted inflow and outflow are recorded separately in
+`addedQuantity` and `removedQuantity`; their difference is the signed net
+receipt. Intake requires atmospheric capacity. The target is not an instantaneous
+surface height, a portable inventory, or a finite external ocean stock. Games
+that require inventory rules must account for those receipts themselves.
+A controlled coast continues stepping while an idle-suspension request is set;
+clearing the override restores ordinary suspension behavior. A save retains an
+active target; older grid-water saves and uncontrolled coasts use their authored
+fixed level. This is a prescribed boundary level, not automatic tides or weather.
+
 ## A physical wave-maker
 
 `driveWave(point, peakForce, period, phase, dt, radius = 0)` is an opt-in

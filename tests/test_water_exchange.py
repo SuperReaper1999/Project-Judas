@@ -87,7 +87,7 @@ def verify(log,cold=False):
     return rows
 
 
-def main(build,out):
+def main(build,out,prepare=prepare,verify=verify,*,cold_1080=False):
     out.mkdir()
     project=prepare(out)
     env=dict(os.environ,SDL_AUDIODRIVER='dummy',XDG_DATA_HOME=str(out/'data'),
@@ -117,11 +117,13 @@ def main(build,out):
     (out/'package').rename(game)
     project.parent.rename(out/'source-away')
     for api,size in cases:
-        for cold in ([False,True] if size=='1280x720' else [False]):
+        save = size=='1280x720' or cold_1080
+        slot = 'test-tanks-'+api+('-1080' if size=='1920x1080' else '')
+        for cold in ([False,True] if save else [False]):
             name=('cold-' if cold else '')+api+size
             route=out/(name+'.txt')
-            commands=(f'LOAD_SLOT test-tanks-{api} 2\nWAIT_SERVICES save 30000 2\n' if cold else
-                      f'SAVE_SLOT test-tanks-{api} 26\nWAIT_SERVICES save 30000 26\n' if size=='1280x720' else '')
+            commands=(f'LOAD_SLOT {slot} 2\nWAIT_SERVICES save 30000 2\n' if cold else
+                      f'SAVE_SLOT {slot} 26\nWAIT_SERVICES save 30000 26\n' if save else '')
             route.write_text('FRAMES 200\nENTITY 64\nFRAME_SECONDS 0.033333333\nPRESENT_ALL\n'+commands+
                              'EXPECT_VIEWPORT '+size.replace('x',' ')+' 30\n'+
                              ''.join(f'SCREENSHOT {i} {out}/{name}-{i}.png\n' for i in [5,90,175]))
