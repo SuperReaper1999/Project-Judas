@@ -146,7 +146,9 @@ bool WaterPass::Draw(std::uint64_t key,std::uint64_t revision,GLuint mesh,GLsize
         columns_.resize(columnCount);
         field.columnRow=columnRow;
         for(int z=0;z<data.cells.z && field.columnRow>=0;++z)for(int x=0;x<data.cells.x;++x){
-            glm::vec4 run(0,0,1,-1);
+            // A padded branch column has no owner. Preserve that distinction
+            // in the compact atlas so the shader needs no separate 3D read.
+            glm::vec4 run(0,0,1,data.ContainsColumn(x,z)?-1.f:-2.f);
             int previous=-2;
             for(int y=0;y<data.cells.y;++y){
                 auto v=data.intervals[data.Index(x,y,z)];

@@ -208,35 +208,50 @@ uniform vec2 captureScale;
 vec3 local(vec3 p){return inverseBasis*(p-origin);}
 vec3 unproject(float depth){vec4 p=inverseVP*vec4(uv*2.-1.,depth*2.-1.,1);return p.xyz/p.w;}
 vec4 intervalAt(ivec3 p){int i=(p.z*cells.y+p.y)*cells.x+p.x;return texelFetch(field,ivec2(i%1024,i/1024),0);}
+vec4 columnAt(int i){return texelFetch(field,ivec2(i%1024,columnRow+i/1024),0);}
 float mediumDepth(vec3 p,out vec4 material){
     material=vec4(0);
     if(any(lessThan(p,vec3(0)))||p.x>=extent.x||p.z>=extent.z||p.y>=extent.y+.02)return -1.;
-    if(hasPadding&&intervalAt(ivec3(int(p.x/spacing),0,int(p.z/spacing))).z<0.)return -1.;
     vec2 coordinate=p.xz/spacing-.5;
     ivec2 first=ivec2(floor(coordinate));vec2 f=fract(coordinate);
     int y=int(floor(p.y/spacing));float lower=0.,upper=0.,weight=0.;
-    for(int z=0;z<2;++z)for(int x=0;x<2;++x){
-        ivec2 q=clamp(first+ivec2(x,z),ivec2(0),cells.xz-1);
-        vec4 interval=vec4(0);
-        if(columnRow>=0){
-            int i=q.y*cells.x+q.x;
-            interval=texelFetch(field,ivec2(i%1024,columnRow+i/1024),0);
-            if(float(y)<interval.z||float(y)>interval.w||p.y<interval.x-.01||p.y>interval.y+.08)continue;
-        }else{
-            for(int dy=-1;dy<=1;++dy){int yy=y+dy;if(yy<0||yy>=cells.y)continue;
-                vec4 candidate=intervalAt(ivec3(q.x,yy,q.y));
-                if(candidate.z>0.&&p.y>=candidate.x-.01&&p.y<=candidate.y+.08){interval=candidate;break;}}
-            if(interval.z<=0.)continue;
+    // A single wet run per column with one tint is the ordinary tank case.
+    // Fetch the four taps together and test the same Y limits in parallel.
+    if(columnRow>=0 && styleRow==0){
+        ivec2 lo=max(first,ivec2(0)),hi=min(first+1,cells.xz-1);
+        vec4 a=columnAt(lo.y*cells.x+lo.x),b=columnAt(lo.y*cells.x+hi.x);
+        vec4 c=columnAt(hi.y*cells.x+lo.x),d=columnAt(hi.y*cells.x+hi.x);
+        if(hasPadding && (f.y<.5?(f.x<.5?a.w:b.w):(f.x<.5?c.w:d.w)) < -1.)return -1.;
+        vec4 bottom=vec4(a.x,b.x,c.x,d.x),top=vec4(a.y,b.y,c.y,d.y);
+        vec4 w=vec4(1.-f.x,f.x,1.-f.x,f.x)*vec4(1.-f.y,1.-f.y,f.y,f.y);
+        w*=step(vec4(a.z,b.z,c.z,d.z),vec4(y))*step(vec4(y),vec4(a.w,b.w,c.w,d.w));
+        w*=step(bottom-.01,vec4(p.y))*step(vec4(p.y),top+.08);
+        lower=dot(w,bottom);upper=dot(w,top);weight=dot(w,vec4(1));
+    }else{
+        if(hasPadding&&intervalAt(ivec3(int(p.x/spacing),0,int(p.z/spacing))).z<0.)return -1.;
+        for(int z=0;z<2;++z)for(int x=0;x<2;++x){
+            ivec2 q=clamp(first+ivec2(x,z),ivec2(0),cells.xz-1);
+            vec4 interval=vec4(0);
+            if(columnRow>=0){
+                int i=q.y*cells.x+q.x;
+                interval=columnAt(i);
+                if(float(y)<interval.z||float(y)>interval.w||p.y<interval.x-.01||p.y>interval.y+.08)continue;
+            }else{
+                for(int dy=-1;dy<=1;++dy){int yy=y+dy;if(yy<0||yy>=cells.y)continue;
+                    vec4 candidate=intervalAt(ivec3(q.x,yy,q.y));
+                    if(candidate.z>0.&&p.y>=candidate.x-.01&&p.y<=candidate.y+.08){interval=candidate;break;}}
+                if(interval.z<=0.)continue;
+            }
+            float w=(x==0?1.-f.x:f.x)*(z==0?1.-f.y:f.y);
+            lower+=w*interval.x;upper+=w*interval.y;weight+=w;
+            if(styleRow>0){
+                int i=q.y*cells.x+q.x;
+                vec4 s=texelFetch(field,ivec2(i%1024,styleRow+i/1024),0);
+                material+=vec4(s.rgb,1.)*(w*s.a);
+            }
         }
-        float w=(x==0?1.-f.x:f.x)*(z==0?1.-f.y:f.y);
-        lower+=w*interval.x;upper+=w*interval.y;weight+=w;
-        if(styleRow>0){
-            int i=q.y*cells.x+q.x;
-            vec4 s=texelFetch(field,ivec2(i%1024,styleRow+i/1024),0);
-            material+=vec4(s.rgb,1.)*(w*s.a);
-        }
+        if(styleRow>0)material/=max(weight,.000001);
     }
-    if(styleRow>0)material/=max(weight,.000001);
     float wave=.008*sin(dot(p.xz,vec2(1.7,1.1))-seconds*1.5)+.005*sin(dot(p.xz,vec2(-2.3,2.8))+seconds*1.8);
     wave*=smoothstep(0.,.2,(upper-lower)/max(weight,.000001));
     return weight>.3?min(p.y-lower/weight,upper/weight+wave-p.y):-1.;

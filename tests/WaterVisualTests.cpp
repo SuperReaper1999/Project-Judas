@@ -147,6 +147,27 @@ int main(int argc,char** argv){
     Check(fine.vertices.size()>coarse.vertices.size()*8,"visual refinement is independent of simulation resolution");
     Check(std::all_of(fine.vertices.begin(),fine.vertices.end(),[](const auto& v){return std::isfinite(v.position.y)&&std::isfinite(v.normal.x)&&std::isfinite(v.normal.y)&&(v.tangent.z>.5f||v.normal.y>.999f);}),"quiet pool has smooth shared upward normals and finite outline faces");
     Check(grid.Quantity()==quantity,"reconstruction leaves physical water quantity unchanged");
+    // Compare patch-local layer reuse with independent point queries. Exercise
+    // fractional coordinates, clamped edges and sloping reference heights.
+    auto slope=field;
+    for(int z=0;z<slope.cells.z;++z)for(int x=0;x<slope.cells.x;++x)
+        for(int y=0;y<slope.cells.y;++y) {
+            const int i=slope.Index(x,y,z);
+            if(slope.intervals[i].z>0) slope.intervals[i].y-=.02f*(x+z);
+            slope.flow[i]={.1f*x,.2f*z};
+        }
+    for(unsigned level=1;level<=6;++level) {
+        const auto surface=JudasWater::BuildPoolSurface(slope,level);
+        std::size_t top=0;
+        bool match=true;
+        for(const auto& v:surface.vertices)if(v.tangent.z<.5f) {
+            const auto s=slope.At(v.uv.x,v.uv.y,v.tangent.w,v.tangent.y);
+            ++top;
+            match=match&&std::abs(v.position.y-s.height)<1e-5f&&glm::length(v.uv1-s.velocity)<1e-5f
+                &&glm::length(v.normal-glm::normalize(glm::vec3(-s.gradient.x,1,-s.gradient.y)))<1e-5f;
+        }
+        Check(match&&top==64*level*level*6,"patch samples match direct height, normal and flow at subdivision "+std::to_string(level));
+    }
     JudasWater::SolidBox body;body.center={0,1,0};body.kind=JudasWater::SolidBox::Kind::Capsule;body.radius=.3f;body.halfHeight=.6f;body.half={.3f,.9f,.3f};
     grid.SetSolids({body});grid.Step(1.f/60,error);
     const auto afterMotion=grid.Quantity();

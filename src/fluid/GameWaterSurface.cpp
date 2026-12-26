@@ -16,30 +16,39 @@ std::array<float,4> Weights(float t) {
 std::array<float,4> Derivatives(float t) {
     return {-.5f*(1-t)*(1-t),1.5f*t*t-2*t,-1.5f*t*t+t+.5f,.5f*t*t};
 }
+// The reference layer belongs to a whole patch. Only the cubic weights
+// change as we move between its corners.
+int SelectLayer(const SurfaceField& field,int x,int z,float height,float lower) {
+    x=std::clamp(x,0,field.cells.x-1);
+    z=std::clamp(z,0,field.cells.z-1);
+    int selected=-1;
+    float distance=lower<0?field.spacing*1.6f:std::numeric_limits<float>::max();
+    for(int y=0;y<field.cells.y;) {
+        const int j=field.Index(x,y,z);
+        const auto v=field.intervals[j];
+        if(v.z<=0){y=std::max(y+1,int(v.w));continue;}
+        if(v.x>height)break;
+        if(v.y>lower&&std::abs(v.y-height)<distance){selected=j;distance=std::abs(v.y-height);}
+        y=std::max(y+1,int(std::ceil(v.y/field.spacing-.0001f)));
+    }
+    return selected;
 }
-SurfaceField::Sample SurfaceField::At(float x,float z,float height,float lower) const {
-    Sample out; out.height=height;
+template<class Layer>
+SurfaceField::Sample Interpolate(const SurfaceField& field,float x,float z,float height,Layer layer) {
+    const float spacing=field.spacing;
+    SurfaceField::Sample out; out.height=height;
     const float px=x/spacing-.5f,pz=z/spacing-.5f;
     const int ix=int(std::floor(px)),iz=int(std::floor(pz));
     const auto wx=Weights(px-ix),wz=Weights(pz-iz),dx=Derivatives(px-ix),dz=Derivatives(pz-iz);
     float sum=0,bottom=0,total=0;glm::vec2 derivative(0),weightDerivative(0),velocity(0);
     for(int b=0;b<4;++b) for(int a=0;a<4;++a) {
-        // Extend to the finite region edge, without joining vertically separate pools.
-        const int xx=std::clamp(ix+a-1,0,cells.x-1),zz=std::clamp(iz+b-1,0,cells.z-1);
-        int selected=-1;float distance=lower<0?spacing*1.6f:std::numeric_limits<float>::max();
-        for(int yy=0;yy<cells.y;) {
-            const int j=Index(xx,yy,zz);const auto v=intervals[j];
-            if(v.z<=0){yy=std::max(yy+1,int(v.w));continue;}
-            if(v.x>height)break;
-            if(v.y>lower&&std::abs(v.y-height)<distance){selected=j;distance=std::abs(v.y-height);}
-            yy=std::max(yy+1,int(std::ceil(v.y/spacing-.0001f)));
-        }
+        const int selected=layer(ix+a-1,iz+b-1);
         if(selected<0)continue;
-        const float w=wx[a]*wz[b],h=intervals[selected].y;
+        const float w=wx[a]*wz[b],h=field.intervals[selected].y;
         const glm::vec2 d(dx[a]*wz[b],wx[a]*dz[b]);
         sum+=w*h;total+=w;derivative+=d*h;weightDerivative+=d;
-        bottom+=w*intervals[selected].x;
-        velocity+=flow[selected]*w;
+        bottom+=w*field.intervals[selected].x;
+        velocity+=field.flow[selected]*w;
     }
     out.coverage=total;
     if(total>1e-6f) {
@@ -49,6 +58,10 @@ SurfaceField::Sample SurfaceField::At(float x,float z,float height,float lower) 
         out.velocity=velocity/total;
     }
     return out;
+}
+}
+SurfaceField::Sample SurfaceField::At(float x,float z,float height,float lower) const {
+    return Interpolate(*this,x,z,height,[&](int xx,int zz){return SelectLayer(*this,xx,zz,height,lower);});
 }
 bool SurfaceField::SameTopology(const SurfaceField& other) const {
     if(cells!=other.cells||spacing!=other.spacing||origin!=other.origin||rotation!=other.rotation||
@@ -164,8 +177,8 @@ MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions) {
         if(!overlap)column.push_back({x,z,patch.bottom,patch.top});
     }
     struct Point {MeshVertex vertex;float coverage;};
-    auto point=[&](float x,float z,float height,float lower) {
-        const auto s=field.At(x,z,height,lower);MeshVertex v;
+    auto point=[&](float x,float z,float height,float lower,const auto& layer) {
+        const auto s=Interpolate(field,x,z,height,layer);MeshVertex v;
         v.position=field.origin+field.rotation*glm::vec3(x,s.height,z);
         v.normal=field.rotation*glm::normalize(glm::vec3(-s.gradient.x,1,-s.gradient.y));
         v.uv={x,z};v.uv1=s.velocity;
@@ -174,18 +187,40 @@ MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions) {
         v.tangent.w=height;v.tangent.y=lower;
         return Point{v,s.coverage};
     };
-    mesh.vertices.reserve(sources.size()*subdivisions*subdivisions*6);
+    // A complete pool also emits its perimeter. Reserving just the top
+    // reallocated and copied the joined mesh on every wave rebuild.
+    std::size_t sides=0;
+    for(const auto& p:sources)
+        sides+=!field.ContainsColumn(p.x-1,p.z)+!field.ContainsColumn(p.x+1,p.z)
+              +!field.ContainsColumn(p.x,p.z-1)+!field.ContainsColumn(p.x,p.z+1);
+    mesh.vertices.reserve((sources.size()*subdivisions+sides)*subdivisions*6);
     for(const auto& column:columns)for(const auto &patch:column) {
         const int x=patch.x,z=patch.z;
         const float reference=patch.top,lower=patch.bottom;
+        // The union of all 4x4 stencils over [x,x+1] spans five columns
+        // in either direction. Reuse the same layer picks for every sample.
+        std::array<int,25> layers;
+        for(int dz=-2;dz<=2;++dz)for(int dx=-2;dx<=2;++dx)
+            layers[(dz+2)*5+dx+2]=SelectLayer(field,x+dx,z+dz,reference,lower);
+        const auto layer=[&](int xx,int zz) {return layers[(zz-z+2)*5+(xx-x+2)];};
+        // Complete interior stencils have unit coverage at every point.
+        // They need neither clipping nor any closing faces.
+        const bool interior=x>0 && x+1<n.x && z>0 && z+1<n.z &&
+            std::all_of(layers.begin(),layers.end(),[](int i){return i>=0;});
         // Adjacent quads share their corner samples. Retain one bounded patch
         // grid rather than evaluating the same cubic stencil four times and
         // allocating two clipping vectors for every little quad.
         std::array<Point,49> samples;
         const unsigned stride=subdivisions+1;
         for(unsigned b=0;b<=subdivisions;++b)for(unsigned a=0;a<=subdivisions;++a)
-            samples[b*stride+a]=point((x+float(a)/subdivisions)*h,(z+float(b)/subdivisions)*h,reference,lower);
+            samples[b*stride+a]=point((x+float(a)/subdivisions)*h,(z+float(b)/subdivisions)*h,reference,lower,layer);
         for(unsigned b=0;b<subdivisions;++b)for(unsigned a=0;a<subdivisions;++a) {
+            if(interior) {
+                const auto i=b*stride+a;
+                for(auto j:{i,i+stride,i+stride+1,i,i+stride+1,i+1})
+                    mesh.vertices.push_back(samples[j].vertex);
+                continue;
+            }
             const std::array<Point,4> polygon={samples[b*stride+a],samples[(b+1)*stride+a],samples[(b+1)*stride+a+1],samples[b*stride+a+1]};
             std::array<Point,8> clipped;unsigned count=0;
             for(unsigned i=0;i<polygon.size();++i) {
@@ -215,8 +250,8 @@ MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions) {
                      (!field.ContainsColumn(x,z+1)&&edge(1,(z+1)*h))))continue;
                 auto pTop=p.vertex,qTop=q.vertex,pBottom=p.vertex,qBottom=q.vertex;
                 const auto outward=glm::normalize(glm::cross(qTop.position-pTop.position,field.rotation*glm::vec3(0,1,0)));
-                pBottom.position=field.origin+field.rotation*glm::vec3(pTop.uv.x,field.At(pTop.uv.x,pTop.uv.y,reference,lower).bottom,pTop.uv.y);
-                qBottom.position=field.origin+field.rotation*glm::vec3(qTop.uv.x,field.At(qTop.uv.x,qTop.uv.y,reference,lower).bottom,qTop.uv.y);
+                pBottom.position=field.origin+field.rotation*glm::vec3(pTop.uv.x,Interpolate(field,pTop.uv.x,pTop.uv.y,reference,layer).bottom,pTop.uv.y);
+                qBottom.position=field.origin+field.rotation*glm::vec3(qTop.uv.x,Interpolate(field,qTop.uv.x,qTop.uv.y,reference,layer).bottom,qTop.uv.y);
                 for(auto* v:{&pTop,&qTop,&pBottom,&qBottom}){v->normal=outward;v->tangent.z=1;}
                 pBottom.tangent.x=qBottom.tangent.x=0;
                 for(const auto* v:{&pBottom,&qBottom,&qTop,&pBottom,&qTop,&pTop})mesh.vertices.push_back(*v);

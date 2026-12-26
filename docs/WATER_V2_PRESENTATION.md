@@ -30,6 +30,8 @@ lookups skip empty vertical spans instead of scanning every cell. Close,
 medium and distant views use four, two and one subdivisions per physical cell.
 Changing heights/normals are reconstructed in the vertex shader; the fine mesh
 is retained until its footprint/layers change or its reference needs reanchoring.
+During a rebuild, all vertices on a patch reuse the same 5 × 5 neighbourhood
+of eligible layers. Each vertex still evaluates its own cubic weights.
 Each surface owner retains up to three LOD meshes. Camera visibility and layer
 masks exclude hidden owners. Frustum culling skips an entire surface when none
 of its regions is in view. Hidden **physical** water can still flow and exert
@@ -49,6 +51,10 @@ while the first tank is paused. When colours or opacity differ, the surface
 interpolates local styles and the underwater pass weights them by opacity and
 distance along the submerged ray. These are optical approximations. Each tank
 keeps its own simulation, quantity, save state and authored appearance.
+For a common tint and at most one wet run per column, the shader reads the
+four neighbouring intervals together. The compact table distinguishes a dry
+column from the empty space outside a branch. Multiple layers retain the 3D
+interval search.
 
 The enclosing chart, including dry space between branches, is limited to
 262,144 cells per connected surface. If it would exceed that limit, or two
