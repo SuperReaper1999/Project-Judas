@@ -1,6 +1,6 @@
 JudasScene 3
 settings
-  name "Finite river — watch only"
+  name "Finite River Lab"
   world-origin 0 0 0
   sun-direction -0.4 0.8 0.35
   sun-color 1 0.94 0.82

@@ -419,6 +419,17 @@
       ]
     },
     {
+      "name": "terrain-river-edit",
+      "target": "judas_terrain_river_edit_tests",
+      "groups": [
+        "water",
+        "game-water",
+        "scripting",
+        "lifecycle",
+        "terrain"
+      ]
+    },
+    {
       "name": "water-workshop-controls",
       "target": "judas_water_workshop_tests",
       "groups": [
