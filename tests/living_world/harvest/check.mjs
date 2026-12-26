@@ -34,4 +34,10 @@ for (let i=0;i<20000;i++) {
     assert.deepEqual(restore(v,ids),v);
 }
 assert(v.people.every(r=>r.meals>10));
+const received={...village(['buyer']),stock:2};
+assert.deepEqual(restore(received,['buyer'],0,1),received);
+assert.throws(()=>restore(received,['buyer']));
+assert.throws(()=>restore(received,['buyer'],1,0));
+for (const count of [-1,1.5,NaN]) assert.throws(()=>restore(received,['buyer'],0,count));
+assert.throws(()=>restore({...received,stock:4},['buyer'],0,3));
 console.log('Scarcity, ties, replay, capacity, invalid saves and 20,000 settlement ticks passed');

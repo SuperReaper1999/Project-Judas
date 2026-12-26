@@ -6,14 +6,14 @@ export function village(ids) {
           ids.every(id=>typeof id==='string' && /^[a-zA-Z0-9_.:-]{1,64}$/.test(id)));
     return {tick:0,stock:1,people:ids.map(id=>({id,hunger:0,work:0,meals:0}))};
 }
-export function restore(data,ids,exported=0) {
-    // The caller derives outgoing grain from verified market receipts.
-    valid(Number.isSafeInteger(exported) && exported>=0);
+export function restore(data,ids,exported=0,imported=0) {
+    // The owner derives both transfer counts from validated receipts.
+    valid([exported,imported].every(n=>Number.isSafeInteger(n) && n>=0));
     const v=village(ids);
     valid(data && Number.isSafeInteger(data.tick) && data.tick>=0 && data.tick<=1e12 &&
         Array.isArray(data.people) && data.people.length===ids.length);
     v.tick=data.tick;
-    v.stock-=exported;
+    v.stock+=imported-exported;
     for (let i=0;i<ids.length;i++) {
         const r=data.people[i];
         valid(r && r.id===ids[i] && [r.work,r.meals,r.hunger].every(Number.isSafeInteger) &&

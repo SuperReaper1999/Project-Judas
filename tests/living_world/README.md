@@ -560,3 +560,55 @@ control earns the delivery receipts. Use `--graphics vulkan` or
 ```sh
 SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/living_world/mill_gate/verify.py build/native/judas .cache/my-gate/Community.judasproj .cache/gate-check
 ```
+
+## Mill Exchange (P15)
+
+Generate the project in a new folder from the repository root.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -B tests/living_world/mill_exchange/prepare.py .cache/my-exchange
+```
+
+Open Community.judasproj and press Play. Watch West's north grower leave the
+field with one grain available for sale. Central's north grower brings one
+timber earned in its first local sale. The camera follows West to the new
+counter on the edge of Central. **Space** toggles following, **A** takes over
+with the survey tour, and **H** records a missed promise before agreement.
+Try **H** on the way out to see Central visit the counter and refuse West's
+terms. **C**, **T**, **D**, **F**, **K/L** and **R** keep their Mill Survey
+and Eastern Field Gate functions. This example has a separate save identity.
+
+Watch the grain/timber balances in the HUD. Each grower has a separate native
+UtilityAgent. Travel and consent target the exchange berths and the addressed
+lot. The agreement requires both growers choosing its terms at their own
+supported berths. A later fixed tick can publish the receipt once, move one
+grain between the existing P11 pantries and transfer ownership of one earned
+timber. The seller retains one grain. Both are unavailable for home work during
+the visit. Their clocks and local settlement rules continue. After a sale or
+the deadline they resume local actions and West walks home.
+
+The two involved pairs stay in full native detail in this project. The grower
+uses the capsule's resolved position throughout the 64 m walk. A blocked
+path prevents agreement and expiry eventually ends the meeting. There is one
+authored route and one lot. The other four pairs keep their separate markets
+and P14 scheduling. This sample adds neither pathfinding nor general pricing.
+
+The P10 2D Market Day fixture already checks two arriving bodies, mutual consent
+and a one-shot lot. P11 connects that local receipt to crop production, meals
+and memory. P13 and P14 instantiate those ledgers independently per pair.
+Here, the shared receipt is the evidence for one outgoing and one incoming
+grain on restore. The growers' timber balances derive from local receipts
+and the same cross-mill receipt. Loading a slot restores the native actors
+and reconstructs the promise and trust history without paying the lot again.
+
+Run the native test with a display and a fresh results directory. Choose
+`--graphics opengl` or `--graphics vulkan` and `--size 1280x720` or `--size 1920x1080`.
+
+```sh
+SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/living_world/mill_exchange/verify.py build/native/judas .cache/my-exchange/Community.judasproj .cache/exchange-check --graphics opengl --size 1280x720
+```
+
+The test checks conservation, both native decisions, the route and agreement
+positions, a refused trade and the four uninvolved ledgers against the original
+P14 project. Separate processes load saves mid-route, between agreement and payment,
+and after payment.

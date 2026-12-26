@@ -1,6 +1,6 @@
 import {entity,input,world,ui,saves,scenes} from 'judas';
 import Survey from './survey.js';
-import {create,restore as restoreTown,advance,goods,trust} from './settlement.js';
+import {create,restore as restoreTown,advance,goods,trust,current} from './settlement.js';
 import {schedule,count,spacing,speed,travel} from './schedule.js';
 
 const pairs=6;
@@ -14,6 +14,7 @@ export default class MillSurvey extends Survey {
             poses:[],agents:[],choices:[null,null],detailedMoves:[0,0],distantMoves:[0,0],returns:0});
         this.bind(false);
     }
+    restoreTown(i,data) {return restoreTown(data);}
     restore() {
         const s=this.state;
         if (!Number.isSafeInteger(s.tick)||s.tick<0||s.rows.length!==pairs||
@@ -21,7 +22,7 @@ export default class MillSurvey extends Survey {
             !Number.isInteger(s.dwell)||s.dwell<0||s.dwell>60||
             typeof s.east!=='boolean'||typeof s.full!=='boolean') throw Error('Invalid mill survey');
         s.rows.forEach((r,i)=>{
-            r.town=restoreTown(r.town);
+            r.town=this.restoreTown(i,r.town);
             if(r.id!==key(i,301)||typeof r.near!=='boolean'||r.choices.length!==2||
                 r.poses.length!==(r.near?0:2)||
                 r.poses.some(p=>![p.x,p.y,p.z].every(Number.isFinite)||
@@ -67,7 +68,7 @@ export default class MillSurvey extends Survey {
             }
             const c=r.choices[j];
             if (!c||c.action==='wait'||!candidates.some(o=>o.action===c.action&&o.target===c.target)) continue;
-            if(c.action==='trade'){consent[j]=true;continue;}
+            if(c.action==='trade'){consent[j]=c.target===current(s).id;continue;}
             const {body,motor}=this.people[i][j];
             const p=physical?body.transform.position:r.poses[j], next=planar(p);
             const at=travel(next,planar(this.targets[i][c.target]));
@@ -80,16 +81,20 @@ export default class MillSurvey extends Survey {
                 }
             }
             const arrived=at&&(!physical||motor.supported);
-            if(c.action==='travel'){consent[j]=true;arrivals[j]=arrived;}
+            if(c.action==='travel'){consent[j]=c.target===key(i,203+j);arrivals[j]=consent[j]&&arrived;}
             else if(arrived) actions[j]=c.action;
         }
         advance(s,actions,consent,arrivals);
         if(physical)this.state.body++;else this.state.abstract++;
     }
-    fixedUpdate() {
-        const s=this.state,t=++s.tick;
+    updateCamera() {
+        const s=this.state;
         s.x=s.east?Math.min(spacing*(count-1),s.x+speed):Math.max(0,s.x-speed);
         if(s.east && s.x===spacing*(count-1) && ++s.dwell===60)s.east=false;
+    }
+    fixedUpdate() {
+        const s=this.state,t=++s.tick;
+        this.updateCamera();
         let work=0;
         s.rows.forEach((r,i)=>{
             const q=schedule(district(i),t,s.x,r.near,s.full||r.requiresDetail,r.town.vale.tick);

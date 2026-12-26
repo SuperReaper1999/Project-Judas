@@ -46,7 +46,8 @@ export function advance(s,actions,consent,arrival) {
         }
     }
 }
-export function restore(data) {
+export function restore(data,exported=0,imported=0) {
+    valid(Number.isSafeInteger(exported) && exported>=0);
     const s=create();
     valid(data && typeof data.closed==='boolean' && typeof data.frost==='boolean' &&
         Array.isArray(data.lots) && data.lots.length===2 && Array.isArray(data.meals) && data.meals.length<=2);
@@ -55,7 +56,7 @@ export function restore(data) {
     s.lots=s.lots.map((p,i)=>contract(data.lots[i],p.id,p.left,p.right,p.deadline));
     const [a,b]=s.lots,t=a.tick;
     valid(b.tick===t && s.lots.every(p=>!p.spent && !p.relief));
-    s.vale=pantry(data.vale,ids,goods(s).sent);
+    s.vale=pantry(data.vale,ids,goods(s).sent+exported,imported);
     s.plan=restorePlan(data.plan,'Vale',promise);
     const g=s.plan.goals[0];
     valid(s.vale.tick===t && s.plan.tick===t && g.status!=='impossible' &&
