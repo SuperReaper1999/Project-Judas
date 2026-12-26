@@ -1210,6 +1210,11 @@
       "maximum": 1
     },
     {
+      "symbol": "GridWater.driveWave",
+      "minimum": 5,
+      "maximum": 6
+    },
+    {
       "symbol": "GridWater.impulse",
       "minimum": 2,
       "maximum": 3
@@ -4278,6 +4283,15 @@
       ],
       "native": [],
       "type": "docs/judas.d.ts:GridWater.constructor",
+      "reference": "docs/judasjs/water.md"
+    },
+    {
+      "symbol": "GridWater.driveWave",
+      "kinds": [
+        "call"
+      ],
+      "native": [],
+      "type": "docs/judas.d.ts:GridWater.driveWave",
       "reference": "docs/judasjs/water.md"
     },
     {

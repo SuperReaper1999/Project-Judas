@@ -91,6 +91,43 @@ nearby water. Both mutations run in `fixedUpdate` in an authoritative world.
 Invalid/nonfinite inputs throw; this API does not hide an excessive request behind
 an arbitrary speed clamp. A pressure/CFL failure is reported explicitly.
 
+## A physical wave-maker
+
+`driveWave(point, peakForce, period, phase, dt, radius = 0)` is an opt-in
+fixed-step wave-maker built on the same physical momentum input as `impulse`.
+The vector must contain finite numeric components and is peak force in newtons; the
+period is seconds, and phase is cycles
+at the **start** of the step. It integrates the sinusoidal force over `dt`;
+`0 < dt <= period/2` is required. The point, direction and radius are in
+local-world coordinates. Place the point in wet water near an unobstructed end
+of the domain and tune force to the water mass. A dry point transfers no
+momentum. Radius zero uses the impulse default.
+
+```js
+import { world } from 'judas';
+export default class {
+    constructor() { this.state = { phase: 0, waves: true }; }
+    fixedUpdate(dt) {
+        const water = world.gridWaterRegions[0]?.gridWater;
+        if (!water || !this.state.waves) return;
+        const period = 1;
+        water.driveWave({x:-3.25,y:1,z:0}, {x:15000,y:0,z:0},
+                        period, this.state.phase, dt, 0.8);
+        this.state.phase = (this.state.phase + dt / period) % 1;
+    }
+}
+```
+
+This example is a starting point for an 8 m long, 1.5 m deep region, not a
+universal force setting. Save the phase in script state as above so a normal
+save/restore resumes the drive. Disabling it stops new forcing; existing motion
+continues. The solver redistributes its existing water and its height and
+velocity feed the existing swimming and buoyancy paths. It is low-resolution and
+numerically dissipative, reflects at boundaries, and may fail explicitly under
+excessive forcing. It is not a spectral ocean, breaking surf, tides, or an
+automatic weather coupling. Existing wind and the finite sea reservoir remain
+independent; the latter accounts its own admitted and removed water.
+
 The existing `world.fluidSample(point, up, halfHeight, radius, tangent)` queries
 actual occupancy for swimming, including Grid Water. Existing Basic Water
 swimming code can keep that query. Water quantity comes from the grid, not the

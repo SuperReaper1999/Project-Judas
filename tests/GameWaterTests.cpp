@@ -26,6 +26,59 @@ int main() {
     Settings settings;
     std::string error;
     {
+        // A finite wave-maker uses the same integrated force as driveWave.
+        // This tests solver transport and its buoyancy witness, not render waves.
+        Settings chart;
+        chart.cells = {16, 6, 4}; chart.cellSize = .5f;
+        Grid wave;
+        Check(wave.Initialize(chart, error), "wave tank initializes");
+        wave.Fill([](glm::vec3 p) { return p.y < 1.5f; });
+        const double quantity = wave.Quantity();
+        float maxima[3] = {-1, -1, -1};
+        int peak[3] = {-1, -1, -1};
+        float minImmersion = 1, maxImmersion = 0;
+        bool bounded = true, same = true;
+        Grid restoredWave;
+        SolidBox witness;
+        witness.center = {5.75f, 1.5f, 1.25f}; witness.half = {.2f, .2f, .2f};
+        constexpr double pi = 3.14159265358979323846;
+        for (int i = 0; i < 120; ++i) {
+            if (i < 60) {
+                const double half = pi / 60;
+                const float momentum = float(15000. / 60 * std::sin(2 * pi * i / 60 + half) *
+                                             std::sin(half) / half);
+                wave.AddImpulse({.75f, 1, 1}, {momentum, 0, 0}, .8f);
+                if (i > 29) restoredWave.AddImpulse({.75f, 1, 1}, {momentum, 0, 0}, .8f);
+            }
+            if (!wave.Step(1.f / 60, error)) { Check(false, error.c_str()); break; }
+            if (i == 29) {
+                SaveArchive archive(State(wave));
+                restoredWave.Persist(archive);
+                archive.Finish();
+            } else if (i > 29) {
+                same &= restoredWave.Step(1.f / 60, error);
+                same &= State(wave) == State(restoredWave);
+            }
+            for (int j = 0; j < 3; ++j) {
+                float h = 0;
+                if (wave.Surface(3 + 4*j, 2, h) && h > maxima[j]) { maxima[j] = h; peak[j] = i; }
+            }
+            glm::vec3 center;
+            const float immersion = wave.ImmersedBox(witness, center);
+            minImmersion = std::min(minImmersion, immersion);
+            maxImmersion = std::max(maxImmersion, immersion);
+            for (const auto &cell : wave.Cells())
+                bounded &= cell.water >= -1e-10 && cell.water <= cell.capacity + 1e-10;
+        }
+        Check(maxima[0] > 1.53f && maxima[2] > 1.51f && peak[0] < peak[1] && peak[1] < peak[2],
+              "crest travels from driven to distant columns");
+        Check(same, "restored moving grid continues deterministically with the same drive phase");
+        Check(maxImmersion - minImmersion > .0002f, "travelling water changes a body's immersed-volume witness");
+        Check(bounded && std::abs(wave.Quantity() - quantity) < 1e-7 &&
+                  wave.AddedQuantity() == 0 && wave.RemovedQuantity() == 0,
+              "wave transport preserves bounded closed inventory without source receipts");
+    }
+    {
         Settings tank;
         tank.cells={5,5,4};tank.cellSize=1;
         auto make=[&](float x,float level,bool wall=false){

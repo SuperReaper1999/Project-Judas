@@ -386,6 +386,8 @@ declare module "judas" {
     setSimulationSuspended(suspended:boolean):boolean;
     /** fixedUpdate only. Radius 0 uses the local default; momentum is kg m/s. */
     impulse(point:Vec3,momentum:Vec3,radius?:number):boolean;
+    /** fixedUpdate only. Integrate a sinusoidal force (newtons) over dt. Phase is cycles at step start; dt <= period/2. */
+    driveWave(point:Vec3,peakForce:Vec3,period:number,phase:number,dt:number,radius?:number):boolean;
     /** fixedUpdate only. Signed m3; returns the actually accepted signed quantity. */
     changeVolume(point:Vec3,cubicMetres:number,radius?:number):number;
   }

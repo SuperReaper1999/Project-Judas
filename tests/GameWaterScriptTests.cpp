@@ -3,13 +3,142 @@
 #include "ResourceManager.h"
 #include "RuntimeWorld.h"
 #include "ScriptSystem.h"
+#include "Simulation.h"
+#include "WorldPersistence.h"
+#include "SaveStorage.h"
+#include "../third_party/nlohmann/json.hpp"
 #include "fluid/GameWaterRuntime.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 
-int main() {
+namespace {
+using Json = nlohmann::json;
+int WaveProof(const std::string &mode, const std::filesystem::path &root) {
+    namespace fs = std::filesystem;
+    int failures = 0;
+    auto check = [&](bool ok, const std::string &message) {
+        if (!ok) { ++failures; std::cerr << "FAIL wave: " << message << '\n'; }
+    };
+    const bool read = mode == "--wave-read";
+    fs::create_directories(root / "Assets");
+    const auto path = root / "Assets/wave.js";
+    if (!read) {
+        std::ofstream file(path);
+        file << R"JS(import {world} from 'judas';
+export const properties={enabled:{type:'boolean',default:true}};
+export default class {
+ constructor({entity,properties}){this.entity=entity;this.enabled=properties.enabled;this.state={phase:0,steps:0};}
+ fixedUpdate(dt){
+  this.state.lastPhase=this.state.phase;
+  if(this.enabled){this.entity.gridWater.driveWave({x:-3.25,y:1,z:0},{x:15000,y:0,z:0},1,this.state.phase,dt,.8);}
+  this.state.phase=(this.state.phase+dt)%1;this.state.steps++;
+ }
+})JS";
+    }
+    AssetDatabase assets; assets.Scan(root.string(), (root / "Assets").string());
+    std::string error; AssetRecord record;
+    if (read) {
+        const auto *found = assets.FindByRelativePath("Assets/wave.js");
+        check(found != nullptr, "rediscover script after process restart");
+        if (!found) return 1;
+        record = *found;
+    } else if (!assets.Track(path.string(), record, error)) {
+        check(false, "track script: " + error); return 1;
+    }
+    ResourceManager resources(nullptr, &assets);
+    auto sceneFor = [&](bool enabled) {
+        Scene scene;
+        auto &gravity = scene.CreateObject("Gravity"); gravity.gravity = SceneGravityComponent{};
+        gravity.gravity->kind = SceneGravityKind::Uniform; gravity.gravity->regionRadius = 10000;
+        auto &floatBody = scene.CreateObject("Float"); floatBody.transform.position = {1.75f, 1.5f, 0};
+        floatBody.body = SceneBodyComponent{}; floatBody.body->motion = SceneBodyMotion::Dynamic;
+        floatBody.body->halfExtents = glm::vec3(.2f); floatBody.body->mass = 32;
+        auto &water = scene.CreateObject("Water"); water.fluidVolume = SceneFluidVolumeComponent{};
+        auto &f = *water.fluidVolume; f.spacing = .5f; f.countX = 16; f.countY = 6;
+        f.countZ = 4; f.fillHeight = 1.5f;
+        water.scripts.push_back({1, record.id, true, enabled ? "{\"enabled\":true}" : "{\"enabled\":false}"});
+        return scene;
+    };
+    auto scene = sceneFor(true);
+    EntityId waterId = 0, bodyId = 0;
+    for (const auto &o : scene.Objects()) { if (o.name == "Water") waterId = o.id; if (o.name == "Float") bodyId = o.id; }
+    ProjectSettings project; project.advancedFluidDynamics = true;
+    RuntimeWorld wave; wave.ConfigureProject(project);
+    GameSnapshot snapshot;
+    bool built = false;
+    if (read) {
+        std::ifstream file(root / "wave.snapshot", std::ios::binary);
+        std::string bytes{std::istreambuf_iterator<char>(file), {}};
+        Scene saved;
+        built = DecodeGameSnapshot(bytes, snapshot, error) && WorldPersistence::SceneFrom(snapshot.participants, saved, error) &&
+                wave.Build(saved, &resources, error, nullptr, nullptr, true) &&
+                WorldPersistence::Prepare(wave, error) && WorldPersistence::Restore(wave, snapshot.participants, error);
+    } else built = wave.Build(scene, &resources, error);
+    check(built, "build or restore authoritative world: " + error);
+    if (!built) return 1;
+    InputSystem input;
+    auto tick = [&](RuntimeWorld &w, int count) {
+        for (int i=0; i<count; ++i) { input.BeginFixedStep(); StepAuthoritativeWorld(w, input, 1.f/60); }
+    };
+    auto verify = [&](RuntimeWorld &w) {
+        auto *service = w.GridWater();
+        check(service && service->Error().empty(), "solver advances: " + (service ? service->Error() : "missing water"));
+        check(w.Scripts() && w.Scripts()->Diagnostics().empty(), "JudasJS callbacks are fault-free");
+    };
+    auto state = [&](RuntimeWorld &w) { auto values=w.Scripts()->Capture(); return values.empty() ? Json::object() : Json::parse(values[0].json); };
+    auto height = [&](RuntimeWorld &w) { float h=0; w.GridWater()->Find(waterId)->Surface(11,2,h); return h; };
+    auto position = [&](RuntimeWorld &w) { return w.Physics().GetTransform(w.RuntimeBody(bodyId)).position; };
+    if (read) {
+        tick(wave,1);
+        auto first=state(wave);
+        check(first.value("steps",0)==37 && std::abs(first.value("lastPhase",0.)-.6)<1e-5,
+              "first resumed callback receives the saved nonzero phase");
+        tick(wave,29); verify(wave);
+        const auto expected=Json::parse(snapshot.metadata), actual=state(wave);
+        const auto p=position(wave);
+        check(actual.value("steps",0)==66 && std::abs(actual.value("phase",0.)-expected.at("phase").get<double>())<1e-7,
+              "phase advances from saved value across process restart");
+        check(std::abs(height(wave)-expected.at("height").get<double>())<1e-4 &&
+              glm::length(p-glm::vec3(expected["x"].get<float>(),expected["y"].get<float>(),expected["z"].get<float>()))<1e-3f &&
+              std::abs(wave.GridWater()->Find(waterId)->Quantity()-expected.at("quantity").get<double>())<1e-7,
+              "cold continuation matches uninterrupted physical water and body");
+    } else {
+        auto quietScene=sceneFor(false); RuntimeWorld quiet; quiet.ConfigureProject(project);
+        if (!quiet.Build(quietScene,&resources,error)) { check(false,"control world builds: "+error); return 1; }
+        const double initial=wave.GridWater()->Find(waterId)->Quantity();
+        float maxBodyDifference=0, maxHeightDifference=0;
+        for (int i=0;i<120;++i) {
+            tick(wave,1); tick(quiet,1);
+            maxBodyDifference=std::max(maxBodyDifference,glm::length(position(wave)-position(quiet)));
+            maxHeightDifference=std::max(maxHeightDifference,std::abs(height(wave)-height(quiet)));
+            if (i==35 && mode=="--wave-write") {
+                snapshot.project="wave-proof"; snapshot.scene="pool"; snapshot.content=std::string(64,'a');
+                check(WorldPersistence::Capture(wave,snapshot.participants,error),"capture wave and script: "+error);
+            }
+            if (i==65 && mode=="--wave-write") {
+                const auto p=position(wave); const auto s=state(wave);
+                snapshot.metadata=Json{{"phase",s.at("phase")},{"height",height(wave)},
+                    {"x",p.x},{"y",p.y},{"z",p.z},{"quantity",wave.GridWater()->Find(waterId)->Quantity()}}.dump();
+                std::ofstream out(root / "wave.snapshot",std::ios::binary); out << EncodeGameSnapshot(snapshot);
+                check(bool(out),"write process-cold fixture");
+            }
+        }
+        verify(wave); verify(quiet);
+        std::cout << "wave max height difference=" << maxHeightDifference << " body displacement difference=" << maxBodyDifference << '\n';
+        check(maxHeightDifference > .001f && maxBodyDifference > .001f, "driven water changes distant height and a real dynamic floating body");
+        check(std::abs(wave.GridWater()->Find(waterId)->Quantity()-initial)<1e-6, "driven closed water conserves inventory");
+        quiet.Destroy();
+    }
+    wave.Destroy(); resources.Shutdown();
+    std::cout << "wave integration failures=" << failures << '\n'; return failures ? 1 : 0;
+}
+}
+
+int main(int argc, char **argv) {
+    if (argc == 3 && (std::string(argv[1]) == "--wave-write" || std::string(argv[1]) == "--wave-read"))
+        return WaveProof(argv[1], std::filesystem::absolute(argv[2]));
     namespace fs = std::filesystem;
     int checks = 0, failures = 0;
     auto check = [&](bool value, const std::string &message) {
@@ -36,6 +165,8 @@ export default class {
   if(!w?.valid||world.gridWaterRegions.length!==1||w.state.quantity!==16)throw new Error('initial state');
   let rejected=false;try{w.changeVolume({x:0,y:1,z:0},1,1);}catch(_){rejected=true;}
   if(!rejected)throw new Error('mutation outside fixedUpdate');
+  rejected=false;try{w.driveWave({x:0,y:.5,z:0},{x:1,y:0,z:0},1,0,1/60,.5);}catch(_){rejected=true;}
+  if(!rejected)throw new Error('wave drive outside fixedUpdate');
   const detached=w.state;detached.quantity=0;
   if(w.state.quantity!==16)throw new Error('state aliases native');
   this.state.start=true;
@@ -50,6 +181,15 @@ export default class {
    if(!rejected)throw new Error('invalid source accepted');
   }
   if(!w.impulse({x:0,y:.5,z:0},{x:1,y:0,z:0},.5))throw new Error('impulse');
+  if(!w.driveWave({x:0,y:.5,z:0},{x:100,y:0,z:0},1,.25,1/60,.5))throw new Error('wave drive');
+  for(const args of [[0,0,1/60],[1,NaN,1/60],[1,0,0],[1,0,.6]]){
+   let rejected=false;try{w.driveWave({x:0,y:.5,z:0},{x:1,y:0,z:0},...args,.5);}catch(_){rejected=true;}
+   if(!rejected)throw new Error('invalid wave drive accepted');
+  }
+  for(const force of [null, {}, {x:NaN,y:0,z:0}, {x:Infinity,y:0,z:0}, {x:"10",y:0,z:0}]){
+   let rejected=false;try{w.driveWave({x:0,y:.5,z:0},force,1,0,1/60,.5);}catch(_){rejected=true;}
+   if(!rejected)throw new Error('invalid peak force accepted');
+  }
   this.state.fixed=true;
  }
 })JS";
@@ -94,6 +234,7 @@ export default class {
           "native arrays agree with script ledger");
     world.Destroy();
     resources.Shutdown();
+    failures += WaveProof("local", root / "physical-wave");
     fs::remove_all(root);
     std::cout << checks << " checks, " << failures << " failures\n";
     return failures ? 1 : 0;
