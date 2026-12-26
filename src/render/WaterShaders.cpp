@@ -11,6 +11,8 @@ uniform vec3 origin;
 uniform ivec3 cells;
 uniform float spacing,seconds;
 uniform sampler2D field;
+uniform int styleRow;
+out vec4 localStyle;
 out vec3 world,baseNormal;
 out vec2 uv;
 out float activity;
@@ -24,6 +26,7 @@ void main(){
     vec2 p=uv/spacing-.5;ivec2 first=ivec2(floor(p));vec2 phase=fract(p);
     vec4 wx=weights(phase.x),wz=weights(phase.y),dx=derivatives(phase.x),dz=derivatives(phase.y);
     float referenceBottom=referenceData.y;
+    localStyle=vec4(0);
     float sum=0.,bottom=0.,total=0.;vec2 gradient=vec2(0),weightGradient=vec2(0);float speed=0.;
     for(int b=0;b<4;++b)for(int a=0;a<4;++a){
         ivec2 q=clamp(first+ivec2(a-1,b-1),ivec2(0),cells.xz-1);
@@ -39,11 +42,16 @@ void main(){
         float w=wx[a]*wz[b];vec2 d=vec2(dx[a]*wz[b],wx[a]*dz[b]);
         sum+=w*interval.y;total+=w;gradient+=d*interval.y;weightGradient+=d;speed+=w*interval.w;
         bottom+=w*interval.x;
+        if(styleRow>0){
+            int i=q.y*cells.x+q.x;
+            localStyle+=w*texelFetch(field,ivec2(i%1024,styleRow+i/1024),0);
+        }
     }
     float height=referenceHeight;
     baseNormal=normal;
     if(total>.000001){height=mix(bottom/total,sum/total,referenceData.x);gradient=(gradient*total-sum*weightGradient)/(total*total*spacing);if(referenceData.z<.5)baseNormal=normalize(basis*vec3(-gradient.x,1,-gradient.y));}
     activity=clamp(speed/max(total,.000001),0.,2.);
+    localStyle=styleRow>0 && total>.000001 ? localStyle/total : vec4(-1);
     float t=seconds;
     float wave=.008*sin(dot(uv,vec2(1.7,1.1))-t*1.5)+.005*sin(dot(uv,vec2(-2.3,2.8))+t*1.8);
     wave*=smoothstep(0.,.2,height-bottom/max(total,.000001));
@@ -53,6 +61,7 @@ void main(){
 )GLSL";
 const char* const SurfaceFragment=R"GLSL(#version 330 core
 in vec3 world,baseNormal;
+in vec4 localStyle;
 in vec2 uv;
 in float activity;
 flat in int closingFace;
@@ -82,8 +91,10 @@ vec3 sky(vec3 direction){
 }
 void main(){
     vec2 screen=(gl_FragCoord.xy-viewportOrigin)/resolution;
+    float lastDistance=0.,lastGap=0.;
     if(closingFace!=0){
         float opaqueDepth=texture(sceneDepth,screen*captureScale).r;
+        lastGap=max(0.,2.*(opaqueDepth-gl_FragCoord.z)/gl_FragCoord.w);
         if(opaqueDepth<.99999){
             vec3 opaque=unproject(screen,opaqueDepth);
             // A pool wall may coincide with the finite-domain closing face.
@@ -120,10 +131,11 @@ void main(){
     float depth=texture(sceneDepth,refracted*captureScale).r;
     vec3 behind=unproject(refracted,depth);
     float thickness=clamp(length(behind-world),0.,25.);
-    vec3 absorption=vec3(.36,.115,.065)*(opacity*1.2);
+    vec4 material=localStyle.a<0.?vec4(waterColour,opacity):localStyle;
+    vec3 absorption=vec3(.36,.115,.065)*(material.a*1.2);
     vec3 transmission=exp(-absorption*thickness);
     float lightLevel=clamp(dot(ambientColour,vec3(.2126,.7152,.0722))*1.7+dot(sunColour,vec3(.2126,.7152,.0722))*.25,.02,2.);
-    vec3 scatter=mix(vec3(.012,.12,.145),decode(waterColour),.35)*lightLevel;
+    vec3 scatter=mix(vec3(.012,.12,.145),decode(material.rgb),.35)*lightLevel;
     vec3 transmitted=image(refracted);
     if(!below)transmitted=transmitted*transmission+scatter*(1.-transmission);
     vec3 reflectionDirection=reflect(-v,n),reflection=sky(reflectionDirection);
@@ -137,6 +149,22 @@ void main(){
         vec2 q=clip.xy/clip.w*.5+.5;
         if(any(lessThan(q,vec2(.005)))||any(greaterThan(q,vec2(.995))))break;
         float d=texture(sceneDepth,q*captureScale).r;
+        if(closingFace!=0){
+            // On a steep bank the growing steps can skip over a flat reflected
+            // floor. Interpolate the signed, homogeneous depth gap across the
+            // first crossing. Spend one of the remaining probes validating it
+            // against the actual scene (a silhouette needn't be a hit).
+            float gap=(2.*d-1.)*clip.w-clip.z;
+            if(gap>0.){lastDistance=distance;lastGap=gap;continue;}
+            if(i+1<reflectionSteps){
+                distance=mix(lastDistance,distance,lastGap/max(lastGap-gap,.0000001));
+                samplePosition=world+reflectionDirection*distance;
+                clip=vp*vec4(samplePosition,1);
+                q=clip.xy/clip.w*.5+.5;
+                d=texture(sceneDepth,q*captureScale).r;
+                ++i;
+            }
+        }
         if(d>.99999)continue;
         vec3 hit=unproject(q,d);
         float along=dot(hit-world,reflectionDirection);
@@ -145,6 +173,7 @@ void main(){
             float edge=smoothstep(0.,.08,min(min(q.x,q.y),min(1.-q.x,1.-q.y)));
             reflection=mix(reflection,image(q),edge);break;
         }
+        if(closingFace!=0)break;
     }
     if(below)reflection=mix(reflection,scatter,.65);
     vec3 halfVector=normalize(v+sun);
@@ -173,13 +202,16 @@ uniform vec3 ambientColour,sunColour,waterColour;
 uniform float opacity;
 uniform ivec3 cells;
 uniform float spacing,seconds;
-uniform int columnRow;
+uniform int columnRow,styleRow;
+uniform bool hasPadding;
 uniform vec2 captureScale;
 vec3 local(vec3 p){return inverseBasis*(p-origin);}
 vec3 unproject(float depth){vec4 p=inverseVP*vec4(uv*2.-1.,depth*2.-1.,1);return p.xyz/p.w;}
 vec4 intervalAt(ivec3 p){int i=(p.z*cells.y+p.y)*cells.x+p.x;return texelFetch(field,ivec2(i%1024,i/1024),0);}
-float mediumDepth(vec3 p){
+float mediumDepth(vec3 p,out vec4 material){
+    material=vec4(0);
     if(any(lessThan(p,vec3(0)))||p.x>=extent.x||p.z>=extent.z||p.y>=extent.y+.02)return -1.;
+    if(hasPadding&&intervalAt(ivec3(int(p.x/spacing),0,int(p.z/spacing))).z<0.)return -1.;
     vec2 coordinate=p.xz/spacing-.5;
     ivec2 first=ivec2(floor(coordinate));vec2 f=fract(coordinate);
     int y=int(floor(p.y/spacing));float lower=0.,upper=0.,weight=0.;
@@ -198,12 +230,18 @@ float mediumDepth(vec3 p){
         }
         float w=(x==0?1.-f.x:f.x)*(z==0?1.-f.y:f.y);
         lower+=w*interval.x;upper+=w*interval.y;weight+=w;
+        if(styleRow>0){
+            int i=q.y*cells.x+q.x;
+            vec4 s=texelFetch(field,ivec2(i%1024,styleRow+i/1024),0);
+            material+=vec4(s.rgb,1.)*(w*s.a);
+        }
     }
+    if(styleRow>0)material/=max(weight,.000001);
     float wave=.008*sin(dot(p.xz,vec2(1.7,1.1))-seconds*1.5)+.005*sin(dot(p.xz,vec2(-2.3,2.8))+seconds*1.8);
     wave*=smoothstep(0.,.2,(upper-lower)/max(weight,.000001));
     return weight>.3?min(p.y-lower/weight,upper/weight+wave-p.y):-1.;
 }
-bool wet(vec3 p){return mediumDepth(p)>=0.;}
+bool wet(vec3 p){vec4 unused;return mediumDepth(p,unused)>=0.;}
 vec3 decode(vec3 c){return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(vec3(.04045),c));}
 vec3 encode(vec3 c){return mix(c*12.92,1.055*pow(max(c,vec3(0)),vec3(1./2.4))-.055,step(vec3(.0031308),c));}
 void main(){
@@ -214,7 +252,8 @@ void main(){
     float limit=min(lengthRay,35.);vec3 direction=ray/lengthRay;
     // Only the medium adjacent to the near plane needs this post-process.
     // Distant submerged geometry is coloured by the refracting surface pass.
-    float immersion=smoothstep(-.012,.012,mediumDepth(start));
+    vec4 previous;
+    float immersion=smoothstep(-.012,.012,mediumDepth(start,previous));
     if(immersion<=0.)return;
     // Clip to the region before marching: an upward sky ray should integrate
     // centimetres to the surface, not span the camera's entire far plane.
@@ -223,12 +262,19 @@ void main(){
         limit=min(limit,max(exit,0.));
     }
     float travel=limit;
+    // Only differently authored neighbours have a style atlas. Integrate
+    // opacity and opacity-weighted colour over the same bounded wet segments.
+    vec4 optical=vec4(0);
     for(int i=1;i<=12;++i){float t=limit*float(i)/12.;
-        if(!wet(start+direction*t)){
+        vec4 current;
+        if(mediumDepth(start+direction*t,current)<0.){
             float lo=limit*float(i-1)/12.,hi=t;
             for(int j=0;j<8;++j){float mid=(lo+hi)*.5;if(wet(start+direction*mid))lo=mid;else hi=mid;}
-            travel=(lo+hi)*.5;break;
+            travel=(lo+hi)*.5;
+            if(styleRow>0)optical+=previous*(travel-limit*float(i-1)/12.);
+            break;
         }
+        if(styleRow>0){optical+=(previous+current)*(limit/24.);previous=current;}
     }
     // A subtle moving depth-space caustic cue belongs only to visible submerged
     // geometry. It is visual light redistribution, never a physical force.
@@ -239,10 +285,12 @@ void main(){
         float b=cos(p.y+sin(p.x*1.1-seconds*.5));
         caustic=pow(max(0.,1.-abs(a+b)*.5),9.)*exp(-travel*.25);
     }
-    vec3 transmission=exp(-vec3(.38,.15,.085)*travel*(opacity*1.2));
+    float depth=styleRow>0?optical.a:travel*opacity;
+    vec3 tint=styleRow>0&&depth>.000001?optical.rgb/depth:waterColour;
+    vec3 transmission=exp(-vec3(.38,.15,.085)*depth*1.2);
     vec3 source=linearOutput?background:decode(background);
     float lightLevel=clamp(dot(ambientColour,vec3(.2126,.7152,.0722))*1.7+dot(sunColour,vec3(.2126,.7152,.0722))*.25,.02,2.);
-    vec3 scatter=mix(vec3(.012,.12,.145),decode(waterColour),.35)*lightLevel;
+    vec3 scatter=mix(vec3(.012,.12,.145),decode(tint),.35)*lightLevel;
     vec3 filtered=source*transmission+scatter*(1.-transmission);
     filtered+=vec3(.014,.025,.022)*caustic;
     vec3 colour=mix(source,filtered,immersion);

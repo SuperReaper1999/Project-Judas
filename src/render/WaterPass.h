@@ -32,7 +32,13 @@ public:
     std::uint64_t UnderwaterDraws() const {return underwaterDraws_;}
 private:
     std::vector<glm::vec4> columns_;
-    struct Field {int columnRow=-1;GLuint texture=0;std::uint64_t revision=0;glm::ivec3 cells{0};};
+    struct Field {
+        int columnRow=-1, styleRow=0;
+        bool sparse=false;
+        GLuint texture=0;
+        std::uint64_t revision=0;
+        glm::ivec3 cells{0};
+    };
     std::map<std::uint64_t,Field> fields_;
     struct Pending {
         std::uint64_t key=0;

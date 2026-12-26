@@ -34,6 +34,8 @@ struct WorldSystem::Region {
     mutable std::array<std::uint64_t,3> meshRevisions{};
     mutable SurfaceField surface;
     mutable SurfaceField surfaceReference;
+    // Membership can change with the camera mask without a simulation step.
+    mutable std::vector<std::pair<std::uint64_t,std::uint64_t>> surfaceInputs;
     mutable std::uint64_t surfaceRevision=0;
     mutable std::uint64_t surfaceTopology=0;
 };

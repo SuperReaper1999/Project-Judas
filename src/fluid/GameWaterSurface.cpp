@@ -52,7 +52,7 @@ SurfaceField::Sample SurfaceField::At(float x,float z,float height,float lower) 
 }
 bool SurfaceField::SameTopology(const SurfaceField& other) const {
     if(cells!=other.cells||spacing!=other.spacing||origin!=other.origin||rotation!=other.rotation||
-       intervals.size()!=other.intervals.size())return false;
+       intervals.size()!=other.intervals.size()||sparse!=other.sparse)return false;
     std::vector<glm::vec2> a,b;
     auto runs=[](const SurfaceField& f,int x,int z,std::vector<glm::vec2>& result){
         result.clear();
@@ -60,6 +60,7 @@ bool SurfaceField::SameTopology(const SurfaceField& other) const {
             if(v.z>0&&(result.empty()||result.back()!=glm::vec2(v)))result.emplace_back(v.x,v.y);}
     };
     for(int z=0;z<cells.z;++z)for(int x=0;x<cells.x;++x){
+        if(sparse && ContainsColumn(x,z)!=other.ContainsColumn(x,z))return false;
         runs(*this,x,z,a);runs(other,x,z,b);if(a.size()!=b.size())return false;
         for(unsigned i=0;i<a.size();++i)
             if(std::abs(a[i].x-b[i].x)>spacing*.1f||std::abs(a[i].y-b[i].y)>spacing*.7f)return false;
@@ -157,7 +158,7 @@ MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions) {
         y=std::max(y+1,int(std::ceil(v.y/h-.0001f)));
     }
     for(const auto& patch:sources)for(int dz=-1;dz<=1;++dz)for(int dx=-1;dx<=1;++dx){
-        const int x=patch.x+dx,z=patch.z+dz;if(x<0||z<0||x>=n.x||z>=n.z)continue;
+        const int x=patch.x+dx,z=patch.z+dz;if(!field.ContainsColumn(x,z))continue;
         auto& column=columns[z*n.x+x];
         const bool overlap=std::any_of(column.begin(),column.end(),[&](const auto& v){return v.bottom<patch.top&&v.top>patch.bottom;});
         if(!overlap)column.push_back({x,z,patch.bottom,patch.top});
@@ -207,7 +208,11 @@ MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions) {
                 const auto &p=clipped[i],&q=clipped[(i+1)%count];
                 if(glm::length(q.vertex.uv-p.vertex.uv)<1e-5f)continue;
                 auto edge=[&](int axis,float value){return std::abs(p.vertex.uv[axis]-value)<1e-5f&&std::abs(q.vertex.uv[axis]-value)<1e-5f;};
-                if(!((p.coverage<.351f&&q.coverage<.351f)||edge(0,0)||edge(1,0)||edge(0,n.x*h)||edge(1,n.z*h)))continue;
+                if(!((p.coverage<.351f&&q.coverage<.351f)||
+                     (!field.ContainsColumn(x-1,z)&&edge(0,x*h))||
+                     (!field.ContainsColumn(x+1,z)&&edge(0,(x+1)*h))||
+                     (!field.ContainsColumn(x,z-1)&&edge(1,z*h))||
+                     (!field.ContainsColumn(x,z+1)&&edge(1,(z+1)*h))))continue;
                 auto pTop=p.vertex,qTop=q.vertex,pBottom=p.vertex,qBottom=q.vertex;
                 const auto outward=glm::normalize(glm::cross(qTop.position-pTop.position,field.rotation*glm::vec3(0,1,0)));
                 pBottom.position=field.origin+field.rotation*glm::vec3(pTop.uv.x,field.At(pTop.uv.x,pTop.uv.y,reference,lower).bottom,pTop.uv.y);

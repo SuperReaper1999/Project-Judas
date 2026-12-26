@@ -30,10 +30,30 @@ lookups skip empty vertical spans instead of scanning every cell. Close,
 medium and distant views use four, two and one subdivisions per physical cell.
 Changing heights/normals are reconstructed in the vertex shader; the fine mesh
 is retained until its footprint/layers change or its reference needs reanchoring.
-Each region retains a bounded set of three LOD meshes. Views share the same
-field revision. Nothing is reconstructed or uploaded for a region rejected by
-the camera's layer mask or frustum. Hidden **physical** water still advances when
-needed for flow, buoyancy and gameplay; visibility does not change its forces.
+Each surface owner retains up to three LOD meshes. Camera visibility and layer
+masks exclude hidden owners. Frustum culling skips an entire surface when none
+of its regions is in view. Hidden **physical** water can still flow and exert
+forces on bodies.
+
+## Connected tanks
+
+An explicit reciprocal X or Z connection, including a legacy pair, lets adjacent
+tanks share one visible surface, wave origin and underwater path. Simply placing
+two tanks side by side leaves their boundaries intact. Looking down a connected
+channel should show the far wall without a line at every join. A T still has
+two dry recesses and visible outer banks. A solid divider still blocks the view.
+
+The renderer assembles the existing intervals in a common grid chart. It tracks
+every visible member's identity and revision, including changes to a neighbour
+while the first tank is paused. When colours or opacity differ, the surface
+interpolates local styles and the underwater pass weights them by opacity and
+distance along the submerged ray. These are optical approximations. Each tank
+keeps its own simulation, quantity, save state and authored appearance.
+
+The enclosing chart, including dry space between branches, is limited to
+262,144 cells per connected surface. If it would exceed that limit, or two
+tanks in the same network also touch across an unlinked face, the renderer
+keeps separate surfaces. Visible seams can remain in these cases.
 
 ## Renderer ownership
 
@@ -47,6 +67,8 @@ Mesh destruction retires its field texture; renderer shutdown clears all owners.
 Finite water closing faces defer to existing opaque scene depth when a pool wall
 occupies the same interface. A small depth-precision tolerance is visual only;
 neither collider nor surface is moved. Exposed water boundaries remain visible.
+Reflections on steep closing faces locate the depth crossing between successive
+samples within the configured probe budget, reducing bands over flat floors.
 
 `render/WaterShaders` owns the portable shader sources. Above water these provide
 continuous animated normal detail, small depth-tapered waves, depth colour and
@@ -109,7 +131,15 @@ cmake --build build --target judas_water_visual_tests -j2
 build/judas_water_visual_tests /tmp/water-visual-quick
 build/judas_water_visual_tests /tmp/water-visual-measured --measure
 JUDAS_GL_PROFILE=portable build/judas_water_visual_tests /tmp/water-visual-portable
+JUDAS_GRAPHICS=vulkan build/judas_water_visual_tests /tmp/water-joins-vk --connected-only
 ```
+
+The connected controls compare the same submerged target across a single
+pool and linked tanks on both axes. They also exercise a real divider, dry and
+hidden neighbours, a drain, mixed tints, the Workshop corner and the exposed
+branch bank. For a moving swimmer, run `tests/test_water_exchange.py` with
+`JUDAS_TANK_NETWORK=chain` or `branch` using the desktop build directory and
+a fresh output path under the workspace guard.
 
 The ordinary gate advances the same 180 physical steps per fixture, captures
 all declared views, and samples rendering during the disturbance interval.

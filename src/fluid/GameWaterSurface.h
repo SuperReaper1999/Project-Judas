@@ -13,6 +13,14 @@ struct SurfaceField {
     // Dry entries use the fourth lane as a next-wet-run index for bounded lookup.
     std::vector<glm::vec4> intervals;
     std::vector<glm::vec2> flow;
+    // Only populated when a linked surface has different authored tints.
+    // One colour/opacity per XZ column. Padding outside a branch is never water.
+    std::vector<glm::vec4> columnStyles;
+    bool sparse = false;
+    bool ContainsColumn(int x,int z) const {
+        const int i=Index(x,0,z);
+        return i>=0 && (!sparse || intervals[i].z>=0);
+    }
     struct Sample {float height=0,bottom=0,coverage=0;glm::vec2 gradient{0},velocity{0};};
     int Index(int x,int y,int z) const;
     Sample At(float x,float z,float referenceHeight,float referenceBottom=-1) const;

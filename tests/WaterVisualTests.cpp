@@ -211,6 +211,9 @@ int main(int argc,char** argv){
     Project project;if(!project.Load((root/"water_v2_workshop.judasproj").string(),error)){std::cerr<<error;return 1;}
     EngineHost host;if(!host.Init("Water visual qualification",1280,800,false,error)){std::cerr<<error;return 1;}
     host.OpenProjectAssets(project.RootDir(),project.AssetsDir());host.Resources().SetBlockingMode(true);
+    const auto connected=RunConnectedWaterControls(host.GetRenderer(),out.string());
+    Check(connected.passed,connected.details);
+    if(argc>2&&std::string(argv[2])=="--connected-only")return failures?1:0;
     const auto gpuControl=RunWaterVisualGpuControls(host.GetRenderer(),out.string());Check(gpuControl.passed,gpuControl.details);
     if(argc>2&&std::string(argv[2])=="--gpu-only"){
         std::cout<<checks<<" checks, "<<failures<<" failures\n";
