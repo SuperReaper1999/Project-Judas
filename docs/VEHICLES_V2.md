@@ -101,7 +101,15 @@ The `single-track-speed` gate lengthens the fixture road and holds each cruise s
 | 7.5 | 7.43 | 5.3° | 27.2 |
 | 9.0 | 8.93 | 6.9° | 39.2 |
 
-These measurements use the level fixture, its original grip and a 6°/s desired turn rate. Allow additional road for acceleration, turns and a stopping margin. Slopes, loose surfaces, sharper turns and sustained stationary balance are outside this qualification.
+These measurements use the level fixture, its original grip and a 6°/s desired turn rate. Allow additional road for acceleration, turns and a stopping margin. The crest project below tests a specific graded road. Sharper turns, rough terrain and sustained stationary balance are outside these measurements.
+
+### Climb, crest and crossfall
+
+Open **Single_Track_Crest.judasproj** in the Single Track Ride example to use the same rider and keyboard bindings. Two static collision boxes meet at the amber stripe. The first climbs 3%. The second descends 3% with a 1.5% crossfall rising toward +X. Gravity stays vertical. The wheel friction is 1.05 and each road collider has friction 0.70. This project authors the existing rear brake at 32 N·m.
+
+The `single-track-crest` gate launches uphill from rest, checks each wheel's live contact normal and crosses the crest with the front tyre on the descent while the rear still carries weight uphill. After separate left and right 15° requests, the bike travels parallel to the road in its new lane. From 3.52–3.53 m/s the rear brake brings it below 0.15 m/s in 5.87–5.89 m with both tyres loaded. This endpoint measures near-stop braking. Holding the brake on the crossfall can still let the stationary bike tip. A mid-turn slot restores into a fresh world and rebuilds its two downhill contacts.
+
+The same course and cold-restore checks also passed at road friction 0.20. At 0.035, the same bike still made the turn but took about 10 m and hit the frame before reaching 0.075 m/s. At 0.001 it rolled backwards 1.28 m in the first five seconds under throttle. These are discrete surface tests. A launch directly on the combined 3% climb and 1.5% crossfall also missed its heading at 0.70. The playable route gives the bike a straight uphill launch before introducing crossfall.
 
 ## Tyres, drive and sleep
 

@@ -5,6 +5,7 @@
 #include "ResourceManager.h"
 #include "RuntimeWorld.h"
 #include "SceneSerialization.h"
+#include "SceneSession.h"
 #include "Simulation.h"
 #include "SceneFingerprint.h"
 #include "ToolProcess.h"
@@ -26,14 +27,14 @@ void Require(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
 
-void CheckLayout(const Scene& scene) {
+void CheckLayout(const Scene& scene, int expectedBodies = 2) {
     int bodies = 0, wheels = 0;
     for (const auto& object : scene.Objects()) {
         bodies += object.body.has_value();
         wheels += object.wheel.has_value();
         Require(!object.joint, "scene must have no stabilising joint");
     }
-    Require(bodies == 2 && wheels == 2, "expected just a road, chassis and two tyre contacts");
+    Require(bodies == expectedBodies && wheels == 2, "expected only road bodies, chassis and two tyre contacts");
     for (const auto id : {Front, Rear}) {
         const auto* wheel = scene.Find(id);
         Require(wheel && wheel->wheel && !wheel->body && wheel->wheel->chassis == Frame &&
@@ -61,11 +62,12 @@ struct Ride {
     WheelInstance* rear;
 
     Ride(const Project& project, const Scene& scene, ResourceManager& resources,
-         const GameSnapshot* saved = nullptr) {
+         const GameSnapshot* saved = nullptr, std::shared_ptr<SceneSession> session = nullptr) {
         std::string error;
         world.ConfigureProject(project.Settings());
         if (!world.Build(scene, &resources, error, nullptr, nullptr, saved != nullptr))
             throw std::runtime_error(error);
+        if (session) world.SetSceneControl(std::move(session));
         if (saved) {
             if (!WorldPersistence::Prepare(world, error) || !WorldPersistence::Restore(world, saved->participants, error))
                 throw std::runtime_error(error);
@@ -426,21 +428,142 @@ void Course(const Project& project, Scene scene, ResourceManager& resources, int
         difference.CheckLimits();
     }
 }
+
+constexpr SceneObjectId Descent = 30;
+constexpr int SteerStart = 600, Straighten = 900, BrakeStart = 1260, CrestSave = 700;
+
+void StepCrest(Ride& ride, int tick, int sign) {
+    ride.input.BeginFrame();
+    ride.input.SetPhysical("key:W", tick < BrakeStart);
+    ride.input.SetPhysical(sign > 0 ? "key:D" : "key:A", tick >= SteerStart && tick < Straighten);
+    ride.input.SetPhysical("key:Space", tick >= BrakeStart);
+    ride.input.BeginFixedStep();
+    ride.Step();
+}
+
+void CheckCrest(const Project& project, const Scene& scene, ResourceManager& resources,
+                int sign, const std::filesystem::path& slots) {
+    const auto* downhill = scene.Find(Descent);
+    Require(downhill && downhill->body && downhill->body->motion == SceneBodyMotion::Static,
+            "missing static descent");
+    auto createRide = [&](const Scene& source, const GameSnapshot* snapshot = nullptr) {
+        auto session = std::make_shared<SceneSession>(project, project.Settings().startupScene);
+        auto ride = std::make_unique<Ride>(project, source, resources, snapshot, std::move(session));
+        std::string error;
+        if (!ride->input.SetMap(project.Settings().input, error)) throw std::runtime_error(error);
+        return ride;
+    };
+    auto live = createRide(scene);
+    Ride& ride = *live;
+    std::unique_ptr<Ride> restored;
+    ContinuationError delta;
+    const auto approach = ride.world.RuntimeBody(Road), descent = ride.world.RuntimeBody(Descent);
+    const auto approachN = glm::normalize(glm::vec3(0, 1, .03f));
+    const auto descentN = glm::normalize(glm::vec3(-.015f, 1, -.03f));
+    std::vector<PhysicsWorld::BodyContactSample> contacts;
+    int splitTicks = 0;
+    float minLoad = 10000, bank = 0, turnHeading = 0;
+    RoadSample brakeEntry{};
+    for (int i = 1; i <= BrakeStart + 400; ++i) {
+        StepCrest(ride, i, sign);
+        const auto s = Sample(ride);
+        if (restored) StepCrest(*restored, i, sign);
+        const auto& front = ride.front->state;
+        const auto& rear = ride.rear->state;
+        for (const auto* wheel : {ride.front, ride.rear}) {
+            const auto& state = wheel->state;
+            Require(Loaded(*wheel) && (state.body.id == approach.id || state.body.id == descent.id),
+                    "lost tyre load on graded road");
+            Require(glm::distance(state.normal, state.body.id == approach.id ? approachN : descentN) < .002f,
+                    "measured tyre normal disagrees with the road grade or crossfall");
+            minLoad = std::min(minLoad, state.normalForce);
+        }
+        Require(ride.world.Physics().ReadBodyContactSample(ride.body, contacts) && contacts.empty(),
+                "frame contact on graded run");
+        if (front.body.id == descent.id && rear.body.id == approach.id) ++splitTicks;
+        if (i == 300)
+            Require(front.body.id == approach.id && rear.body.id == approach.id &&
+                    s.position.z < -7 && s.position.y > .98f && s.speed > 2.45f, "uphill launch failed");
+        if (i >= SteerStart)
+            Require(front.body.id == descent.id && rear.body.id == descent.id && std::abs(s.lean) < 6,
+                    "lost supported descent or exceeded lean envelope");
+        if (i >= SteerStart && i < Straighten) bank = std::max(bank, s.lean * sign);
+        if (i == Straighten) {
+            turnHeading = s.heading;
+            Require(s.heading * sign > 13 && s.heading * sign < 16 && bank > 1 &&
+                    s.position.x * sign > 2 && s.position.x * sign < 3.5f, "missed banked descent turn");
+        }
+        if (i == CrestSave && sign == 1) {
+            Require(s.lean > 1 && s.heading > 3 && s.heading < 9, "expected an active turn at save");
+            GameSnapshot saved;
+            std::string error;
+            saved.project = project.Settings().name;
+            saved.scene = project.Settings().startupScene;
+            if (!ComputeSceneFingerprint(scene, saved.content, error) ||
+                !WorldPersistence::Capture(ride.world, saved.participants, error)) throw std::runtime_error(error);
+            SaveStorage storage(slots.string());
+            GameSnapshot loaded;
+            bool recovered = false;
+            Scene rebuilt;
+            if (!storage.Write("crest", saved, error) || !storage.Read("crest", loaded, recovered, error) ||
+                !WorldPersistence::SceneFrom(loaded.participants, rebuilt, error)) throw std::runtime_error(error);
+            Require(!recovered && loaded.content == saved.content, "unexpected grade slot or fallback");
+            restored = createRide(rebuilt, &loaded);
+        }
+        if (restored && (i == CrestSave || i == CrestSave + 1 || i % 15 == 0)) {
+            delta.Compare(Sample(*restored), *restored, Reference(s, ride), i == CrestSave);
+            if (i > CrestSave)
+                for (const auto* wheel : {restored->front, restored->rear})
+                    Require(Loaded(*wheel) && wheel->state.body.id == restored->world.RuntimeBody(Descent).id &&
+                            glm::distance(wheel->state.normal, descentN) < .002f, "restored tyre missed descent");
+        }
+        if (i == BrakeStart - 1) {
+            brakeEntry = s;
+            Require(std::abs(s.heading) < 1 && s.position.x * sign > 3.8f && s.position.x * sign < 5.1f &&
+                    s.speed > 3.4f && s.speed < 3.65f && s.position.y < 0, "missed parallel downhill exit");
+        }
+        if (i < BrakeStart) continue;
+        Require(ride.rear->command.brakeTorque == 32 && ride.rear->command.driveTorque == 0 &&
+                std::abs(s.position.x - brakeEntry.position.x) < .25f, "left braking lane or lost rear brake");
+        if (s.speed >= .15f) continue;
+        const float distance = brakeEntry.position.z - s.position.z;
+        Require(splitTicks > 15 && minLoad > 150 && distance > 5.3f && distance < 6.4f,
+                "missed crest transition, tyre load or braking distance");
+        std::cout << "direction=" << sign << " split_contact_ticks=" << splitTicks << " two_loaded_ticks=" << i
+                  << " min_tyre_N=" << minLoad << " turn_bank_deg=" << bank << " turn_heading_deg=" << turnHeading
+                  << " exit_heading_deg=" << brakeEntry.heading << " lane_x_m=" << brakeEntry.position.x
+                  << " brake_entry_mps=" << brakeEntry.speed << " brake_distance_m=" << distance
+                  << " end_speed_mps=" << s.speed << " end_roll_deg=" << s.lean << '\n';
+        if (restored) {
+            delta.Compare(Sample(*restored), *restored, Reference(s, ride), false);
+            delta.CheckLimits();
+        }
+        return;
+    }
+    throw std::runtime_error("downhill brake exceeded time budget");
+}
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        Require(argc >= 2 && argc <= 4, "supply Bike.judasproj [--speeds | course-output [write|read]]");
+        Require(argc >= 2 && argc <= 4, "supply project file [--crest save-dir | --speeds | course-output [write|read]]");
         std::string error;
         Project project;
         Scene scene;
         if (!project.Load(argv[1], error) || !LoadSceneFromFile(project.StartupScenePath(), scene, error))
             throw std::runtime_error(error);
-        CheckLayout(scene);
+        const bool crest = argc >= 3 && std::string(argv[2]) == "--crest";
+        CheckLayout(scene, crest ? 3 : 2);
         AssetDatabase assets;
         assets.Scan(project.RootDir(), project.AssetsDir());
         JobSystem jobs(2);
         ResourceManager resources(nullptr, &assets, &jobs);
+        if (crest) {
+            Require(argc == 4, "supply crest checkpoint directory");
+            std::filesystem::create_directories(argv[3]);
+            for (int sign : {-1, 1}) CheckCrest(project, scene, resources, sign, argv[3]);
+            return 0;
+        }
         if (argc == 3 && std::string(argv[2]) == "--speeds") {
             for (float target : {4.5f, 6.f, 7.5f, 9.f})
                 for (int sign : {-1, 1}) SpeedRun(project, scene, resources, target, sign);

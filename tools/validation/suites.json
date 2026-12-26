@@ -1880,6 +1880,15 @@
       "args": ["{root}/tests/fixtures/single-track/Bike.judasproj", "--speeds"]
     },
     {
+      "name": "single-track-crest",
+      "target": "judas_single_track_tests",
+      "groups": ["physics", "mk2", "scripting", "persistence"],
+      "args": [
+        "{root}/projects/single_track_ride/Single_Track_Crest.judasproj",
+        "--crest", "{output}/single-track-crest-slots"
+      ]
+    },
+    {
       "name": "vehicle-v2-authoring",
       "target": "judas_vehicle_editor_workflow_tests",
       "groups": [

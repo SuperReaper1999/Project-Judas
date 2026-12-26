@@ -1,0 +1,7 @@
+JudasProject 1
+name "Single Track Crest"
+startup-scene "CrestScenes/crest.judas"
+assets-dir "Assets"
+scenes-dir "CrestScenes"
+saves-dir "CrestSaves"
+input-map "1 6 \"bike_steer\" 1 2 \"key:A\" -1 0 \"key:D\" 1 0 \"bike_throttle\" 0 1 \"key:W\" 1 0 \"bike_brake\" 0 2 \"key:Space\" 1 0 \"key:S\" 1 0 \"bike_reset\" 0 1 \"key:R\" 1 0 \"bike_save\" 0 1 \"key:K\" 1 0 \"bike_load\" 0 1 \"key:L\" 1 0"

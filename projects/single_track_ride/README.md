@@ -12,6 +12,10 @@ Open `Single_Track_Ride.judasproj` in Judas Editor and press **Play**. Hold **W*
 
 The level chase camera follows the frame. The HUD displays speed, lean direction and magnitude, and which tyres carry load. Steering assistance needs forward speed above 1.2 m/s and two loaded tyres. The bike can tip at rest or fall off the deck. Its painted markings, rider and frame details are visual geometry.
 
+## Crest practice
+
+Open **Single_Track_Crest.judasproj** and press Play. Hold **W** from the start to climb the 3% approach. Beyond the amber stripe the road descends 3% and falls 1.5% to the left. Try A or D for a few seconds, release to straighten, and brake at the red stripe. This route uses the same keyboard controls, camera and two tyres, with the rear brake set to 32 N·m. At about 3.5 m/s it takes roughly 6 m to slow below 0.15 m/s. The bike can tip if held at rest. R restarts the climb, and K/L use this project's own save slots.
+
 ## Authoring
 
 Select **Bicycle frame and rider**. `front` and `rear` refer to the two wheel entities. `play.js` inherits the P2 rider shipped beside it. It reads the project's logical input map every fixed tick. Releasing W clears the automatic cruise torque before the wheel solver runs. The timed demonstration script is absent from this project.
