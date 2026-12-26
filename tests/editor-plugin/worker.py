@@ -39,8 +39,12 @@ def main(build, out):
     root = Path(__file__).resolve().parents[2]
     out.mkdir()
     plugin = out/'worker.so'
-    subprocess.run(['cc', '-std=c11', '-shared', '-fPIC', '-I', root/'src/editor',
-                    Path(__file__).with_name('Worker.c'), '-o', plugin], check=True)
+    kit = build/'share/judas/editor-plugin/v1'
+    packaged = (build/'SDK_MANIFEST.json').is_file()
+    include = kit/'include' if packaged else root/'src/editor'
+    sample = kit/'examples/Process.c' if packaged else root/'tools/editor-plugin/Process.c'
+    subprocess.run(['cc', '-std=c11', '-shared', '-fPIC', '-I', include,
+                    sample, '-o', plugin], check=True)
     env = {k:v for k,v in os.environ.items() if not k.startswith('JUDAS_')}
     env.update(SDL_AUDIODRIVER='dummy', SDL_VIDEODRIVER='x11',
                JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES='1',

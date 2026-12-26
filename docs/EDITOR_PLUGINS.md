@@ -277,6 +277,13 @@ availability, state, completed units, total units, a numeric metric and
 error text, and writes at most one action to the borrowed slot on a button
 press. All views expire when draw returns. No executable field is available.
 
+The packaged kit includes `examples/Process.c`, a minimal start/restore,
+pause/resume and cancel panel. Build it with the same C11 command as the
+counter, using `Process.c`, `process.new.so` and `process.so`. Configure the
+worker owner to match the bundle ID before enabling the plugin. The example
+does not provide a worker or choose an executable; the operator supplies the
+reviewed worker through `JUDAS_EDITOR_WORKER` below.
+
 Configure one reviewed worker from your launch environment alongside the
 explicit plural plugin list. For example, given a panel with ID worker:
 
