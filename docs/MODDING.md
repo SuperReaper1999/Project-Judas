@@ -69,9 +69,18 @@ source pages even when the terrain is exported without a scene. The usual
 8 MiB per-file package limit and 1,024 active chunks per landscape both apply.
 
 A landscape uses the installed read-only source for collision. Runtime edits
-are saved against that source and the selected loadout. Direct terrain asset
-replacement, projected terrain additions and merging edits across loadouts
-are unsupported.
+are saved against that source and the selected loadout. To let a mod reskin an
+existing planar landscape, grant its base terrain asset ID at an exact file
+revision in `replacements`, with `"interface":{"terrain":"appearance-only"}`.
+The provider is an ordinary mod-owned native terrain addition. Start from the
+target supplied in the kit and change layer colours, textures or material
+detail. Keep its dimensions, bounds, sample heights, paint weights, surface
+labels and volume edits identical. The packer and installer reject changes
+to these fields. Existing scenes keep their base terrain ID. While the mod is
+enabled that ID resolves to the read-only provider, and disabling the mod for
+a new session restores the base appearance. Each loadout keeps its own save
+compatibility. Projected terrain and merging edits across loadouts remain
+unsupported.
 
 ## Install, select and launch
 

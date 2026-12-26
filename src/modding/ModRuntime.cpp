@@ -35,8 +35,8 @@ bool AssignAssetIdentity(const std::string& root,AssetId& id,std::string& error)
  require(storage.Publish("mod-authoring.json",binding.dump(2)+"\n",error),error);
  id=qualified;error.clear();return true;
  }catch(const std::exception& e){error="asset ownership: "+std::string(e.what());return false;}}
-bool ComposeContent(const Project& project,const Contract& contract,const Snapshot& snapshot,const AssetDatabase& base,const std::map<std::string,std::string>& baseScenes,Session& session,std::string& error){try{
- using AuthoringJSON::require;session.snapshot=snapshot;
+bool ComposeContent(const Project& project,const Contract& contract,const Snapshot& snapshot,const AssetDatabase& base,const std::map<std::string,std::string>& baseScenes,Session& output,std::string& error){try{
+ using AuthoringJSON::require;Session session;session.snapshot=snapshot;
  session.assets=base;require(session.assets.Problems().empty(),"base asset database is inconsistent");
  for(auto& [name,reference]:contract.published)if(reference.kind!="scene"){auto* record=session.assets.Find(reference.value);AssetType type{};require(AssetKind(reference.kind,type)&&record&&record->type==type&&!record->missing,"published base reference unavailable: "+name);}
  for(auto& [name,replacement]:contract.replacements){std::string path;if(replacement.target.kind=="scene"){auto it=baseScenes.find(replacement.target.value);path=it==baseScenes.end()?project.Resolve(replacement.target.value):it->second;}else{auto* record=session.assets.Find(replacement.target.value);require(record&&!record->missing,"replacement base target missing: "+name);path=record->path;}std::string revision;require(SceneFingerprintSha256File(path,revision,error)&&revision==replacement.revision,"replacement contract requires another base revision: "+name);}
@@ -81,7 +81,7 @@ require(ValidateReferences(contract,session.snapshot.resolution,session.assets,s
   for(const auto& asset:manifest.assets)if(asset.type=="prefab"){Scene scene;require(LoadSceneFromFile(session.assets.Find(asset.id)->path,scene,error),error);inspect(scene,manifest);}
  }
 
- error.clear();return true;
+ output=std::move(session);error.clear();return true;
  }catch(const std::exception& e){error="effective mod content: "+std::string(e.what());return false;}}
 bool InstallForGame(const Project& project,const Package& package,std::string& error){try{
  using AuthoringJSON::require;Contract contract;
@@ -111,13 +111,15 @@ bool InstallForGame(const Project& project,const Package& package,std::string& e
  require(store.Install(contract,package,error),error);error.clear();return true;
  }catch(const std::exception& e){error="mod installation validation: "+std::string(e.what());return false;}}
 bool PrepareSession(Project& project,bool noMods,std::string& error){try{
- using AuthoringJSON::require;project.SetModSession({});
- if(noMods||project.Settings().modContract.empty()){error.clear();return true;}
- Contract contract;require(ParseContract(project.Settings().modContract,contract,error),error);if(!contract.enabled){error.clear();return true;}
+ using AuthoringJSON::require;
+ if(noMods||project.Settings().modContract.empty()){project.SetModSession({});error.clear();return true;}
+ Contract contract;require(ParseContract(project.Settings().modContract,contract,error),error);if(!contract.enabled){project.SetModSession({});error.clear();return true;}
  require(contract.registries==RegistryIdentity(project),"mod contract registries differ from the authoritative game");std::string root;require(GameModDirectory(contract,root,error),error);Store store(root);auto session=std::make_shared<Session>();require(store.Freeze(contract,session->snapshot,error),error);
  // An opted-in but empty loadout preserves the ordinary asset/save path.
- if(session->snapshot.resolution.ordered.empty()){error.clear();return true;}
- AssetDatabase base;base.Scan(project.RootDir(),project.AssetsDir());require(ComposeContent(project,contract,session->snapshot,base,{},*session,error),error);
+ if(session->snapshot.resolution.ordered.empty()){project.SetModSession({});error.clear();return true;}
+ Project original=project;
+ original.SetModSession({});
+ AssetDatabase base;base.Scan(original.RootDir(),original.AssetsDir());require(ComposeContent(original,contract,session->snapshot,base,{},*session,error),error);
  project.SetModSession(session);error.clear();return true;
  }catch(const std::exception& e){error="mod session: "+std::string(e.what());return false;}}
 }

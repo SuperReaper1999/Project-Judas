@@ -87,14 +87,14 @@ std::string Slot(const std::string& op, SceneSession& session, ResourceManager& 
 }
 
 void PlayTerrain(Project& game, const Package& package, Store& store, const std::string& scenePath,
-                 EntityId owner, const AssetId& asset) {
+                 EntityId owner, const AssetId& asset, bool useBaseMap = false) {
     std::string error;
     Check(PrepareSession(game, false, error) && game.ModSession(), error);
     const auto& assets = game.ModSession()->assets;
     const auto* record = assets.Find(asset);
     Check(record && record->owner == package.manifest.id && record->readOnly &&
           record->type == AssetType::Terrain, "effective terrain record lost ownership");
-    const auto logical = "Mods/" + package.manifest.id + "/" + scenePath;
+    const auto logical = useBaseMap ? scenePath : "Mods/" + package.manifest.id + "/" + scenePath;
     const auto path = game.Resolve(logical);
     Scene scene;
     Check(LoadSceneFromFile(path, scene, error), error);
@@ -351,17 +351,210 @@ void Run(const fs::path& root, const std::string& unique, const std::string& doc
           "removed mod slot admission: " + error);
     std::cout << "Removed version. Base session rejected the saved loadout before replacing its world.\n";
 }
+void RunReplacement(const fs::path& root, const std::string& unique, const std::string& docs,
+                    bool leaveInstalled) {
+    std::string error;
+    Project game, mod;
+    Check(Project::CreateNew((root/"game").string(), "Meadow " + unique, game, error), error);
+    auto source = TerrainV2::Create(33, 33, 1);
+    std::fill(source.heights.begin(), source.heights.end(), 3.f);
+    source.heights.front() = 3.25f;
+    source.weights.front() = {.75f,.25f,0,0};
+    source.layerColours[0] = {.05f,.65f,.08f};
+    source.layerSurfaces[0] = "grass";
+    source.edits.push_back({TerrainV2::Edit::Kind::Remove, {12,3,12}, 1.25f});
+    auto original = Encode(source);
+    auto terrainPath = game.Resolve("Assets/meadow.judasterrain");
+    Write(terrainPath, original);
+    AssetDatabase base;
+    base.Scan(game.RootDir(), game.AssetsDir());
+    AssetRecord target;
+    Check(base.Track(terrainPath, target, error), error);
+    game.Settings().startupScene = "Scenes/meadow.judas";
+    Scene meadow;
+    auto& field = meadow.CreateObject("Meadow");
+    field.body.emplace();
+    field.render.emplace().color = {1,1,1};
+    field.landscape = SceneLandscapeSettings{target.id};
+    const auto owner = field.id;
+    if (leaveInstalled) {
+        // Desktop observers use a fixed view and a moving body to distinguish
+        // a cold restoration from a fresh launch of the same landscape.
+        const auto cameraPath = game.Resolve("Assets/view.js");
+        Write(cameraPath, R"(import { world } from 'judas';
+export default class {
+    presentationUpdate() {
+        world.setView({position:{x:0,y:10,z:12},rotation:{w:.9659258,x:-.258819,y:0,z:0}},60);
+    }
+})");
+        AssetRecord camera;
+        Check(base.Track(cameraPath, camera, error), error);
+        meadow.CreateObject("View").scripts.push_back({1,camera.id});
+        auto& probe = meadow.CreateObject("Save probe");
+        probe.transform.position = {-6,8,-3};
+        probe.body.emplace().motion = SceneBodyMotion::Dynamic;
+        probe.body->initialLinearVelocity = {1,0,0};
+    }
+    Check(SaveSceneToFile(meadow, game.StartupScenePath(), error), error);
+    const auto mapBytes = Read(game.StartupScenePath());
+
+    Contract contract;
+    contract.enabled = true;
+    contract.game = "meadow-" + unique;
+    contract.version = contract.gameVersion = "1.0.0";
+    contract.registries = RegistryIdentity(game);
+    contract.additions = {"scene","terrain"};
+    auto revision = SceneFingerprintSha256(original);
+    contract.replacements["meadow"] = {{"terrain",target.id},revision,{{"terrain","appearance-only"}}};
+    game.Settings().modContract = ToJSON(contract).dump();
+    Check(game.Save(error), error);
+    const auto kit = (root/"kit").string();
+    Check(ExportKit(game, kit, docs, error), error);
+    Check(NewModProject(kit, (root/"mod").string(), "autumn", mod, error), error);
+    Manifest draft;
+    auto draftPath = mod.Resolve("mod.json");
+    Check(ParseManifest(Read(draftPath), draft, error, true), error);
+    AssetDatabase author;
+    Check(OpenAuthorAssets(mod, author, error), error);
+    auto replacement = source;
+    replacement.layerColours[0] = {.9f,.08f,.32f};
+    replacement.materialDetail.roughness[0] = .5f;
+    const std::string path = "Assets/autumn.judasterrain";
+    Write(mod.Resolve(path), Encode(replacement));
+    AssetRecord provider;
+    Check(author.Track(mod.Resolve(path), provider, error), error);
+    draft.replacements.push_back({"meadow",revision,{"terrain",provider.id}});
+    Write(draftPath, ToJSON(draft).dump());
+    Package package;
+    Check(AuthorPackage(mod, draft, package, error), error);
+    const auto archive = (root/"autumn.judasmod").string();
+    Check(WritePackage(archive, package, error) && ReadPackage(archive, package, error), error);
+    Check(InstallForGame(game, package, error), error);
+    std::string directory;
+    Check(GameModDirectory(contract, directory, error), error);
+    Store store(directory);
+    Check(store.Enable(contract, draft.id, draft.version, package.hash, false, error), error);
+
+    Check(PrepareSession(game, false, error) && game.ModSession(), error);
+    const auto* active = game.ModSession().get();
+    const auto* alias = active->assets.Find(target.id);
+    const auto* owned = active->assets.Find(provider.id);
+    Check(alias && owned && alias->id == target.id && owned->id != target.id &&
+          alias->path == owned->path && alias->readOnly && owned->readOnly &&
+          alias->owner == draft.id && owned->owner == draft.id, "effective terrain owner/alias mismatch");
+    TerrainV2::Source effective;
+    Check(TerrainV2::LoadAsset(alias->path, effective, error), error);
+    Check(Encode(effective) == Encode(replacement), "replacement appearance or source state lost");
+    if (leaveInstalled) return;
+
+    WorldRegion region;
+    region.id = "meadow";
+    region.scene = game.Settings().startupScene;
+    PreparedWorldRegion prepared;
+    Check(PrepareWorldRegion(region, game, active->assets, prepared, error), error);
+    TerrainV2::AssetPages pages;
+    Check(pages.Open(owned->path, error), error);
+    const auto& preparedTerrain = prepared.terrains.at(owner);
+    Check(preparedTerrain && preparedTerrain->asset == target.id &&
+          preparedTerrain->fingerprint == pages.Index().fingerprint,
+          "base region lost its stable terrain ID or selected provider fingerprint");
+
+    const auto reject = [&](const TerrainV2::Source& incompatible, const std::string& reason) {
+        auto invalid = package;
+        ReplacePayload(invalid, path, Encode(incompatible));
+        RejectInstall(game, invalid, reason);
+    };
+    auto incompatible = replacement;
+    incompatible.spacing = .75f;
+    reject(incompatible, "geometry");
+    incompatible = replacement;
+    incompatible.edits.clear();
+    reject(incompatible, "authored edits");
+    incompatible = replacement;
+    incompatible.layerSurfaces[0] = "stone";
+    reject(incompatible, "surface labels");
+    incompatible = replacement;
+    incompatible.weights.front() = {1,0,0,0};
+    reject(incompatible, "heights or weights");
+    incompatible = replacement;
+    incompatible.heights.front() += .5f;
+    reject(incompatible, "heights or weights");
+    Write(mod.Resolve(path), Encode(incompatible));
+    Package rejected;
+    Check(!AuthorPackage(mod, draft, rejected, error) && error.find("heights or weights") != std::string::npos,
+          "kit-bound publication accepted an incompatible source: " + error);
+
+    auto foreign = package;
+    foreign.manifest.replacements.front().provider.value = target.id;
+    std::string bytes;
+    Check(!EncodePackage(foreign, bytes, error) && error.find("invalid replacement provider") != std::string::npos,
+          "replacement accepted a provider outside the publishing mod");
+    std::vector<Installed> installed;
+    std::vector<Loadout> selected;
+    Check(store.List(installed, selected, error) && installed.size() == 1 && selected.size() == 1 &&
+          installed.front().hash == package.hash && selected.front().hash == package.hash,
+          "invalid provider changed the installed or selected package");
+
+    // Compose into an existing view just as an authoring client may do. A
+    // rejected provider must leave both the aliases and their lease intact.
+    Session previous = *active;
+    auto candidate = active->snapshot;
+    const auto badPath = root/"different.judasterrain";
+    Write(badPath, Encode(incompatible));
+    candidate.files.at(draft.id + ":" + path) = badPath.string();
+    Check(!ComposeContent(game, contract, candidate, base, {}, previous, error) &&
+          error.find("heights or weights") != std::string::npos &&
+          previous.assets.Find(target.id) && previous.assets.Find(target.id)->path == owned->path &&
+          previous.snapshot.files == active->snapshot.files, "failed composition altered previous view: " + error);
+    previous = {};
+    candidate = {};
+
+    auto stale = contract;
+    stale.replacements["meadow"].revision = std::string(64,'0');
+    game.Settings().modContract = ToJSON(stale).dump();
+    Check(!PrepareSession(game, false, error) && game.ModSession().get() == active,
+          "failed refresh discarded the prior effective session");
+    game.Settings().modContract = ToJSON(contract).dump();
+    PlayTerrain(game, package, store, game.Settings().startupScene, owner, target.id, true);
+    game.SetModSession({});
+    Check(store.Remove(draft.id, draft.version, package.hash, error), error);
+    Check(PrepareSession(game, false, error) && !game.ModSession(), "provider still selected");
+    base.Scan(game.RootDir(), game.AssetsDir());
+    Check(base.Find(target.id) && base.Find(target.id)->owner.empty() && !base.Find(provider.id) &&
+          Read(terrainPath) == original && Read(game.StartupScenePath()) == mapBytes,
+          "removal changed the base source or map");
+    JobSystem jobs(2);
+    ResourceManager resources(nullptr, &base, &jobs);
+    auto session = std::make_shared<SceneSession>(game, game.StartupScenePath());
+    auto world = std::make_unique<RuntimeWorld>();
+    world->ConfigureProject(game.Settings());
+    world->SetSceneControl(session);
+    Check(world->Build(meadow, &resources, error), error);
+    auto* prior = world.get();
+    InteractivePlay play;
+    error = Slot("load", *session, resources, world, play);
+    Check(error.find("mod loadout/contract mismatch") != std::string::npos && prior == world.get(),
+          "removed replacement slot admission: " + error);
+    std::cout << "Restored the base meadow and retained its original map and terrain bytes.\n";
+}
 } // namespace
 
 int main(int argc, char** argv) {
     try {
         const auto unique = std::to_string(Clock::now().time_since_epoch().count());
-        const auto root = fs::temp_directory_path()/("judas-mod-terrain-" + unique);
+        const bool stage = argc == 4 && std::string(argv[2]) == "--stage-replacement";
+        Check(argc == 2 || stage, "usage: judas_mod_terrain_tests <docs-directory> [--stage-replacement new-directory]");
+        const auto root = stage ? fs::absolute(argv[3]) : fs::temp_directory_path()/("judas-mod-terrain-" + unique);
+        Check(!fs::exists(root), "fixture path already exists");
 #if defined(__linux__) && !defined(__ANDROID__)
         Check(setenv("XDG_DATA_HOME", (root/"profile").c_str(), 1) == 0, "isolate profile");
 #endif
-        Check(argc == 2, "usage: judas_mod_terrain_tests <docs-directory>");
-        Run(root, unique, argv[1]);
+        if (stage) {
+            RunReplacement(root, unique, argv[1], true);
+            return 0;
+        }
+        Run(root/"addition", unique, argv[1]);
+        RunReplacement(root/"replacement", unique, argv[1], false);
         fs::remove_all(root);
         return 0;
     } catch (const std::exception& e) {

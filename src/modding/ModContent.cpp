@@ -74,7 +74,18 @@ bool ParseContract(const std::string& text,Contract& out,std::string& error){try
  for(const char* k:{"published","replacements","extensions"})require(j.at(k).is_object()&&j.at(k).size()<=256,std::string(k)+" bound");
  for(auto i=j.at("published").begin();i!=j.at("published").end();++i){Identity(i.key());c.published.emplace(i.key(),Ref(i.value()));}
  require(j.at("behaviors").is_object()&&j.at("behaviors").size()<=64,"published behavior bound");for(auto i=j.at("behaviors").begin();i!=j.at("behaviors").end();++i){require(IsValidAssetId(i.key())&&i.value().is_object(),"invalid published behavior identity/schema");std::vector<ScriptProperty> properties;require(ScriptSystem::ReadProperties(i.value().dump(),"{}",properties,error),"invalid published behavior schema: "+error);require(std::any_of(c.published.begin(),c.published.end(),[&](const auto& ref){return ref.second.kind=="script"&&ref.second.value==i.key();}),"behavior must be published");c.behaviors[i.key()]=i.value();}
- std::set<std::string> targets;for(auto i=j.at("replacements").begin();i!=j.at("replacements").end();++i){Identity(i.key());keys(i.value(),{"target","revision","interface"},"replacement policy");Replacement r{Ref(i.value().at("target")),String(i.value(),"revision"),i.value().at("interface")};require(r.target.kind!="terrain","direct terrain asset replacement is unsupported");Hash(r.revision);require(r.interface.is_object()&&r.interface.size()<=32,"replacement interface bound");require(targets.insert(RefKey(r.target)).second,"two contract groups grant the same target");c.replacements.emplace(i.key(),r);}
+ std::set<std::string> targets;
+ for(auto i=j.at("replacements").begin();i!=j.at("replacements").end();++i){
+  Identity(i.key());
+  keys(i.value(),{"target","revision","interface"},"replacement policy");
+  Replacement r{Ref(i.value().at("target")),String(i.value(),"revision"),i.value().at("interface")};
+  if(r.target.kind=="terrain")
+   require(r.interface==JSON{{"terrain","appearance-only"}},"terrain asset replacement requires the appearance-only interface");
+  Hash(r.revision);
+  require(r.interface.is_object()&&r.interface.size()<=32,"replacement interface bound");
+  require(targets.insert(RefKey(r.target)).second,"two contract groups grant the same target");
+  c.replacements.emplace(i.key(),r);
+ }
  for(auto i=j.at("extensions").begin();i!=j.at("extensions").end();++i){Identity(i.key());keys(i.value(),{"kinds","maximum"},"extension policy");Extension e{Kinds(i.value().at("kinds")),typed<size_t>(i.value().at("maximum"))};require(e.maximum>0&&e.maximum<=256,"extension count bound");c.extensions.emplace(i.key(),e);}
  Array(j.at("editableSources"),64,"editable sources");c.editableSources=j.at("editableSources").get<std::vector<std::string>>();for(auto& p:c.editableSources)Path(p);
  out=std::move(c);error.clear();return true;
@@ -126,6 +137,35 @@ bool Resolve(const Contract& c,const std::vector<Selection>& selected,Resolution
  }catch(const std::exception& e){error="mod preflight: "+std::string(e.what());return false;}}
 }
 namespace JudasMods {
+namespace {
+// Header fields and native raster pages together determine the source on which
+// landscape edits are replayed. Exempt only the public appearance fields.
+void CheckTerrainAppearance(const AssetRecord* target, const std::string& providerPath) {
+ using AuthoringJSON::require;
+ require(target && !target->missing && target->type==AssetType::Terrain && target->owner.empty(),
+         "terrain replacement requires a base-owned native landscape");
+ TerrainV2::AssetPages base, provider;
+ std::string error;
+ if(!base.Open(target->path,error) || !provider.Open(providerPath,error))throw std::runtime_error(error);
+ const auto& original=base.Index();
+ const auto& offered=provider.Index();
+ require(!original.metadata.chart && !offered.metadata.chart,"projected terrain replacement is unsupported");
+ auto expected=original.metadata;
+ expected.layerColours=offered.metadata.layerColours;
+ expected.layerTextures=offered.metadata.layerTextures;
+ expected.materialDetail=offered.metadata.materialDetail;
+ require(TerrainV2::SerializeMetadata(expected)==TerrainV2::SerializeMetadata(offered.metadata),
+         "terrain replacement changes geometry, surface labels or authored edits");
+ require(original.pages.size()==offered.pages.size(),"terrain replacement page layout mismatch");
+ // Open validates canonical page placement. Provider payloads were fully
+ // decoded during inventory validation. Verify the original page bytes too.
+ for(size_t i=0;i<original.pages.size();++i){
+  require(original.pages[i].digest==offered.pages[i].digest,"terrain replacement changes authored heights or weights");
+  TerrainV2::SamplePage page;
+  if(!base.ReadPage(i,page,error))throw std::runtime_error(error);
+ }
+}
+}
 bool ValidateReferences(const Contract& c,const Resolution& resolved,const AssetDatabase& base,const std::map<std::string,std::string>& physical,std::string& error){try{
  using AuthoringJSON::require;
  std::map<AssetId,std::string> owners;std::map<AssetId,AssetType> types;for(auto& [id,a]:base.Records())types[id]=a.type;
@@ -155,7 +195,16 @@ bool ValidateReferences(const Contract& c,const Resolution& resolved,const Asset
    if(type==AssetType::Prefab){Scene scene;require(LoadSceneFromFile(record.path,scene,error),error);scriptPolicy(scene);}
   }
   for(auto& path:m.scenes){regular.insert(path);Scene scene;require(LoadSceneFromFile(physicalPath(m.id,path),scene,error),m.id+"/"+path+": "+error);std::set<AssetId> refs;CollectSceneAssetReferences(scene,refs);references(refs);scriptPolicy(scene);}
-  for(auto& replacement:m.replacements){const auto& shape=c.replacements.at(replacement.target).interface;keys(shape,{"requiredComponents","scriptProperties"},"replacement structural interface");if(shape.empty())continue;
+  for(auto& replacement:m.replacements){
+   const auto& policy=c.replacements.at(replacement.target);
+   if(policy.target.kind=="terrain"){
+    require(policy.interface==JSON{{"terrain","appearance-only"}},"terrain asset replacement requires the appearance-only interface");
+    auto provider=std::find_if(m.assets.begin(),m.assets.end(),[&](const Asset& a){return a.id==replacement.provider.value && a.type=="terrain";});
+    require(provider!=m.assets.end(),"missing owned native terrain provider");
+    CheckTerrainAppearance(base.Find(policy.target.value),physicalPath(m.id,provider->path));
+    continue;
+   }
+   const auto& shape=policy.interface;keys(shape,{"requiredComponents","scriptProperties"},"replacement structural interface");if(shape.empty())continue;
    require(replacement.provider.kind=="scene"||replacement.provider.kind=="prefab","structural interface requires scene/prefab provider");auto path=replacement.provider.value;if(replacement.provider.kind=="prefab"){auto asset=std::find_if(m.assets.begin(),m.assets.end(),[&](const Asset& a){return a.id==path;});require(asset!=m.assets.end(),"missing replacement prefab");path=asset->path;}Scene scene;require(LoadSceneFromFile(physicalPath(m.id,path),scene,error),error);
    if(shape.contains("requiredComponents")){Array(shape.at("requiredComponents"),8,"required components");for(auto& value:shape.at("requiredComponents")){auto kind=value.get<std::string>();require(kind=="render"||kind=="body"||kind=="navigationSurface"||kind=="character"||kind=="ui"||kind=="audioEmitter","unsupported required component");bool found=false;for(auto& o:scene.Objects()){found|=(kind=="render"&&bool(o.render))||(kind=="body"&&bool(o.body))||(kind=="navigationSurface"&&bool(o.navigationSurface))||(kind=="character"&&bool(o.characterMotor))||(kind=="ui"&&bool(o.ui))||(kind=="audioEmitter"&&bool(o.audioEmitter));}require(found,"replacement missing required component: "+kind);}}
    if(shape.contains("scriptProperties")){auto& schemas=shape.at("scriptProperties");require(schemas.is_object()&&schemas.size()<=32,"replacement script schema bound");for(auto schema=schemas.begin();schema!=schemas.end();++schema){bool found=false;for(auto& o:scene.Objects())for(auto& slot:o.scripts)if(slot.asset==schema.key()){std::vector<ScriptProperty> values;require(ScriptSystem::ReadProperties(schema.value().dump(),slot.properties,values,error),"replacement script interface: "+error);found=true;}require(found,"replacement missing required script interface: "+schema.key());}}
