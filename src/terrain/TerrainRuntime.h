@@ -72,6 +72,9 @@ class Runtime {
     uint64_t owner;
     std::string roadRecipe;
     mutable MeshHandle roadMesh;
+    mutable TextureHandle roadMarkings;
+    float roadWidth = 0;
+    size_t roadJunctionVertices = 0;
     std::shared_ptr<const Source> source;
     std::shared_ptr<GeometryCache> geometryCache;
     std::shared_ptr<Work> pending;

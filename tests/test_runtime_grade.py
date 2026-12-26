@@ -142,7 +142,7 @@ def verify(log,cold=False,banked=False):
     return rows
 
 
-def main(build,out,banked=False,prepare=prepare,verify=verify,check_image=verify_world):
+def main(build,out,banked=False,prepare=prepare,verify=verify,check_image=verify_world,extra_frames=()):
     out.mkdir()
     project=prepare(out,banked)
     before=assets(project)
@@ -184,9 +184,10 @@ def main(build,out,banked=False,prepare=prepare,verify=verify,check_image=verify
             route=out/(name+'.txt')
             commands=(f'LOAD_SLOT test-grade-{api}-{size} 2\nWAIT_SERVICES save 30000 2\n' if cold else
                       f'SAVE_SLOT test-grade-{api}-{size} 55\nWAIT_SERVICES save 30000 55\n')
+            captures = sorted({5, 90, 175}.union(extra_frames if not cold else ()))
             route.write_text('FRAMES 231\nENTITY 100\nFRAME_SECONDS 0.033333333\nPRESENT_ALL\n'+commands+
                              'EXPECT_VIEWPORT '+size.replace('x',' ')+' 30\n'+
-                             ''.join(f'SCREENSHOT {i} {out}/{name}-{i}.png\n' for i in [5,90,175]))
+                             ''.join(f'SCREENSHOT {i} {out}/{name}-{i}.png\n' for i in captures))
             log=launch(name,[game/'judas'],JUDAS_ENGINE_ROOT=str(game/'engine'),JUDAS_TEST_SCRIPT=str(route),
                        JUDAS_WINDOW_SIZE=size,JUDAS_GRAPHICS=api)
             for frame in (5,90,175):

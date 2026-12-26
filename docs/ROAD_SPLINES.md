@@ -266,7 +266,15 @@ past the selected arm's mouth. They require all four wheels to report contact
 with the runtime deck on every fixed tick from approach through departure.
 Each cold export resumes a pre-turn save with the moved geometry and compares
 its remaining drive against the uninterrupted run. The other two commands
-exercise straight-through driving and braking from the stem.
+exercise straight-through driving and braking from the stem. The stem test
+also follows the distant crossbar for 24 consecutive frames to catch paint
+flashing on and off as it moves through the pixel grid.
+
+Built-in two-lane gameplay roads and T junctions filter the 12 cm paint across
+the deck width. The renderer samples one prefiltered colour strip, including
+the break in the centre line at each mouth. This affects only how the generated
+deck looks. The collision surface, grading, save recipe and material choices
+on authored road meshes are unchanged.
 
 Coverage is limited to the scripted Vehicles Workshop car on this level,
 7 m-wide T. Traffic, other vehicle types and human steering remain outside

@@ -1,5 +1,6 @@
 #include "CollisionAsset.h"
 #include "ResourceManager.h"
+#include "road/RoadMarkings.h"
 #include "RuntimeWorld.h"
 #include "TerrainRuntime.h"
 #include "TerrainSamples.h"
@@ -33,9 +34,11 @@ void Runtime::ReleaseGraphics() {
     auto *renderer = world.Resources() ? world.Resources()->GetRenderer() : nullptr;
     if (renderer) {
         if(roadMesh.IsValid())renderer->DestroyMesh(roadMesh);
+        if(roadMarkings.IsValid())renderer->DestroyTexture(roadMarkings);
         renderPages.Clear(*renderer);
     }
     roadMesh={};
+    roadMarkings={};
 }
 void Runtime::CommitPresentation() {
     auto *renderer = world.Resources() ? world.Resources()->GetRenderer() : nullptr;
@@ -298,19 +301,16 @@ void Runtime::Draw(Renderer &renderer) const {
         renderer.SetRenderLayer(world.RenderLayerOf(owner));
         if(!renderer.AcceptsCurrentLayer())return;
         const auto& mesh=chunks.begin()->second.geometry.chunk.mesh;
-        if(!roadMesh.IsValid())roadMesh=renderer.CreateMesh(mesh);
+        if(!roadMesh.IsValid())
+            roadMesh=renderer.CreateMesh(RoadSpline::Markings::DisplayMesh(mesh,roadWidth,roadJunctionVertices));
         if(!roadMesh.IsValid())return;
-        // Legacy scenes ignore embedded PBR slots. Draw their strips by colour
-        // using the generator's actual material table, without inherited bindings.
-        const bool legacy=!world.Settings().linearRendering && !renderer.IsShadowPass();
-        for(int slot=0;slot<(legacy?2:1);++slot){
-            std::vector<std::string> hidden;
-            if(legacy)for(const auto& part:mesh.primitives)
-                if(part.material!=slot)hidden.push_back(part.part);
-            const glm::vec3 tint=legacy?glm::vec3(mesh.materials[slot].baseColor):glm::vec3(1);
-            renderer.DrawMeshBound(roadMesh,d->transform.position,d->transform.rotation,
-                                   glm::vec3(1),{},tint,1,nullptr,legacy?&hidden:nullptr,{});
+        if(!roadMarkings.IsValid()){
+            const bool linear=world.Settings().linearRendering;
+            roadMarkings=renderer.CreateTexture(RoadSpline::Markings::ProfileImage(roadWidth,
+                glm::vec3(mesh.materials[0].baseColor),glm::vec3(mesh.materials[1].baseColor),linear),linear);
         }
+        renderer.DrawMeshBound(roadMesh,d->transform.position,d->transform.rotation,
+                               glm::vec3(1),roadMarkings,glm::vec3(1),1,nullptr,nullptr,{});
         return;
     }
     const auto *d = DrawDefinition();

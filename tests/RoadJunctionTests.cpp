@@ -1,5 +1,6 @@
 #include "CollisionAsset.h"
 #include "editor/RoadJunction.h"
+#include "road/RoadMarkings.h"
 #include <cassert>
 #include <iostream>
 #include <set>
@@ -21,6 +22,34 @@ static bool supported(const MeshData& m,glm::vec3 p){
     return false;
 }
 
+// Runtime paint must shade the same pieces of the deck as the geometry
+// generator, including the centre-line gaps and the outer edge across a T.
+static void checkMarkings(const Bend& road, float width) {
+    const auto& deck = road.visual;
+    auto display = Markings::DisplayMesh(deck, width, road.junctionVertices);
+    assert(display.indices == deck.indices && display.vertices.size() == deck.vertices.size());
+    for (size_t i = 0; i < deck.vertices.size(); ++i)
+        assert(display.vertices[i].position == deck.vertices[i].position);
+    assert(display.primitives.size() == 1 && display.primitives[0].count == deck.indices.size());
+    for (bool linear : {false, true}) {
+        auto image = Markings::ProfileImage(width, glm::vec3(deck.materials[0].baseColor),
+                                            glm::vec3(deck.materials[1].baseColor), linear);
+        assert(image.levels.front().width == image.width && image.levels.back().width == 1);
+        for (const auto& level : image.levels)
+            assert(level.height == 1 && level.bytes.size() == 4u * level.width);
+        for (const auto& part : deck.primitives) {
+            for (unsigned i = part.first; i < part.first + part.count; i += 3) {
+                float u = 0;
+                for (int j = 0; j < 3; ++j)
+                    u += display.vertices[deck.indices[i+j]].uv.x / 3.f;
+                assert(u > 0 && u < 1);
+                const auto red = image.levels.front().bytes[4 * int(u * image.width)];
+                assert((red > 160) == (part.material == 1));
+            }
+        }
+    }
+}
+
 int main(){
     // Exercise a rotated assembly with a fixed outer anchor on each arm.
     for(float move:{0.f,2.f}){
@@ -31,6 +60,7 @@ int main(){
         std::string why;
         std::vector<glm::vec3> points{c,c+9.f*f,origin-40.f*f,origin+40.f*r,origin+40.f*f};
         assert(GenerateTee(points,profile,assembly,why));
+        checkMarkings(assembly,profile.width);
         CollisionAsset shape;
         assert(CookCollision(assembly.surface,{},shape,why));
         for(auto axis:{-f,r,f}){

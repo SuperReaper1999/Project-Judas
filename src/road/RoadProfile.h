@@ -6,6 +6,10 @@
 #include <glm/glm.hpp>
 
 namespace RoadSpline {
+// Keep authored geometry and filtered runtime paint on the same dimensions.
+namespace Markings {
+inline constexpr float Margin = .22f, HalfPaint = .06f, MouthGap = .15f;
+}
 struct Profile {
     enum Kind { Two, Single, Highway, Pavement, Rail };
     int kind=Two;

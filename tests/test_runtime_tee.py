@@ -154,6 +154,28 @@ def check_image(path):
     assert sum(n for n,(r,g,b) in colours if 10<r<35 and r<=g<=b<40)>500,path
 
 
+# Across the screen, the 12 cm lines on this arm are subpixel. A single
+# lucky capture and even perfect tyre contact used to miss full on/off flashes.
+MARKING_FRAMES = range(126, 150)
+
+
+def check_markings(paths):
+    from PIL import Image
+    peaks = []
+    for path in paths:
+        with Image.open(path) as image:
+            # Left arm, clear of the HUD, car and longitudinal approach.
+            w = image.width
+            x = int(.22 * w)
+            column = image.crop((x, int(.166 * w), x+1, int(.24 * w))).convert("RGB")
+            peaks.append(column.getextrema()[0][1])
+    # On this fixture sky and asphalt are <= 31, a full paint sample ~233.
+    # Require visible coverage throughout and no half-contrast flashes.
+    jump = max(abs(a-b) for a,b in zip(peaks, peaks[1:]))
+    assert min(peaks) > 45 and jump < 100, (paths[0], peaks)
+    print(paths[0].name, "paint peak range", min(peaks), max(peaks), "max jump", jump)
+
+
 if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('build', type=Path)
@@ -164,4 +186,9 @@ if __name__=='__main__':
     args = parser.parse_args()
     main(args.build.resolve(),args.out.resolve(),
          prepare=partial(prepare,stem=args.stem,turn=args.turn),
-         verify=partial(verify,stem=args.stem,turn=args.turn),check_image=check_image)
+         verify=partial(verify,stem=args.stem,turn=args.turn),check_image=check_image,
+         extra_frames=MARKING_FRAMES if args.stem else ())
+    if args.stem:
+        for api in ("opengl", "vulkan"):
+            for size in ("1280x720", "1920x1080"):
+                check_markings([args.out / f"{api}{size}-{i}.png" for i in MARKING_FRAMES])

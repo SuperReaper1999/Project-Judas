@@ -17,6 +17,7 @@ struct Station {
 struct Bend {
     std::vector<Station> rows;
     MeshData visual, surface;
+    size_t junctionVertices = 0; // Leading flat deck vertices before swept approaches.
 };
 
 // A lateral coordinate combines a fraction of the local road width with a
@@ -79,8 +80,8 @@ inline bool Sweep(const Profile& p,Bend& road,bool loop,const MeshData* model,st
         Edge start=left;
         for(int i=0;i<=lanes;++i){
             float f=float(i)/lanes-.5f;
-            float shift=i==0?.22f:i==lanes?-.22f:0;
-            Edge a{f,shift-.06f},b{f,shift+.06f};
+            float shift=i==0?Markings::Margin:i==lanes?-Markings::Margin:0;
+            Edge a{f,shift-Markings::HalfPaint},b{f,shift+Markings::HalfPaint};
             band(start,a,0);band(a,b,1);start=b;
         }
         band(start,right,0);

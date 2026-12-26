@@ -128,7 +128,7 @@ inline bool Junction(const Definition& d,Network& graph,Bend* output,std::string
         else add(parts[slot]);
         if(physical)add(output->surface);
     };
-    auto stripe=[&](V a,V b,float width=.12f,int slot=1,float y=0.f){
+    auto stripe=[&](V a,V b,float width=2*Markings::HalfPaint,int slot=1,float y=0.f){
         auto s=glm::normalize(V(b.y-a.y,a.x-b.x))*(width*.5f);
         quad(a-s,a+s,b+s,b-s,slot,y,false);
         if(!output || slot<2)return;
@@ -225,7 +225,7 @@ inline bool Junction(const Definition& d,Network& graph,Bend* output,std::string
         V dirs[]={{0,-1},{1,0},{0,1},{-1,0}};
         unsigned count=d.layout==Tee?3:4;
         float throat=circle?1.6f*w:h;
-        if(d.layout==Tee)stripe({-h+.22f,-h},{-h+.22f,h});
+        if(d.layout==Tee)stripe({-h+Markings::Margin,-h},{-h+Markings::Margin,h});
         if(!circle)quad({-h,-h},{h,-h},{h,h},{-h,h});
         for(unsigned i=0;i<count;++i){
             V f=dirs[i],r(f.y,-f.x);
@@ -238,10 +238,10 @@ inline bool Junction(const Definition& d,Network& graph,Bend* output,std::string
             }else quad(f*throat-r*h,f*throat+r*h,f*L+r*h,f*L-r*h);
             for(float x:{-h,h}){
                 outline(f*throat+r*x,f*L+r*x);
-                float edge=x-std::copysign(.22f,x);
+                float edge=x-std::copysign(Markings::Margin,x);
                 stripe(f*throat+r*edge,f*L+r*edge);
             }
-            stripe(f*(throat+.15f),f*L);
+            stripe(f*(throat+Markings::MouthGap),f*L);
             if(circle){
                 float radius=std::hypot(throat,h),angle=std::atan2(h,throat);
                 auto arc=[&](float a){return f*std::cos(a)-r*std::sin(a);};
@@ -341,6 +341,7 @@ inline bool GenerateTee(const std::vector<glm::vec3>& points,const Profile& prof
     Network graph;
     Bend assembly;
     if(!Junction(handles,graph,&assembly,error))return false;
+    assembly.junctionVertices = assembly.visual.vertices.size();
     // Both generators use the same two-lane material slot order.
     auto append=[](MeshData& dst,const MeshData& src){
         const unsigned offset=unsigned(dst.vertices.size());
