@@ -248,14 +248,27 @@ For gameplay slopes and banking see [runtime grading](judasjs/terrain.md#explici
 ### Gameplay T junction
 
 See [runtime T junction](judasjs/terrain.md#runtime-t-junction) for the
-five-point recipe. The game owns all three arms as one assembly, distinct
-from editor links between independent road objects. To exercise both axes
-with the Vehicles Workshop, use fresh output directories:
+five-point recipe. The game owns all three arms as one assembly. Use Pillow,
+fresh output directories and matching `judas_editor` and `judas_export` tools
+from a [Vulkan-enabled Linux build](VULKAN_INTEGRATION.md#build-and-run). Each
+command exercises OpenGL and Vulkan at 1280×720 and 1920×1080 in editor Play
+and in the relocated native export.
 
 ```sh
-python3 tests/test_runtime_tee.py build/native build/tee-through
-python3 tests/test_runtime_tee.py build/native build/tee-branch --stem
+python3 tools/workspace_storage.py run -- python3 -B tests/test_runtime_tee.py build/native build/tee-left --turn left
+python3 tools/workspace_storage.py run -- python3 -B tests/test_runtime_tee.py build/native build/tee-right --turn right
+python3 tools/workspace_storage.py run -- python3 -B tests/test_runtime_tee.py build/native build/tee-through
+python3 tools/workspace_storage.py run -- python3 -B tests/test_runtime_tee.py build/native build/tee-branch --stem
 ```
 
-The second fixture rotates the T and brakes after entering from the side.
-Neither run tests steering around a corner or traffic decisions.
+The turn cases approach through the stem, steer through the centre and drive
+past the selected arm's mouth. They require all four wheels to report contact
+with the runtime deck on every fixed tick from approach through departure.
+Each cold export resumes a pre-turn save with the moved geometry and compares
+its remaining drive against the uninterrupted run. The other two commands
+exercise straight-through driving and braking from the stem.
+
+Coverage is limited to the scripted Vehicles Workshop car on this level,
+7 m-wide T. Traffic, other vehicle types and human steering remain outside
+the fixture. Software graphics runs cover the automated paths. Hardware
+desktop and human acceptance are separate checks.

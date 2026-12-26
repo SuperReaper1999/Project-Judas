@@ -1,17 +1,41 @@
-"""Drive an explicitly reconnected runtime T with no ground under any arm."""
+"""Drive and turn on an explicitly reconnected runtime T with no ground below."""
+import argparse
+from functools import partial
 import json
 from pathlib import Path
 import re
-import sys
 
 from test_runtime_grade import main
 from test_runtime_road import prepare as road_fixture
 
 
-def prepare(out, unused, stem=False):
+def turn_driver(text, direction):
+    # The rotated T is centred at (-14, -39), with mouths nine metres out.
+    # Ease off before the corner, then steer into the selected arm. The
+    # heading correction follows its centreline on departure.
+    controls = f"""        const direction={direction};
+        const q=car.transform.rotation;
+        const forwardX=-2*(q.x*q.z+q.w*q.y);
+        const forwardZ=2*(q.x*q.x+q.y*q.y)-1;
+        const heading=Math.atan2(direction*forwardX,-forwardZ);
+        const exitDistance=direction*(pos.x+14);
+        const inTurn=pos.z < -34 || exitDistance > 1;
+        const exitHeading=Math.PI/2-.22*(pos.z+39);
+        let steer=0;
+        if(inTurn){{
+            const correction=Math.max(-1,Math.min(1,2*(exitHeading-heading)));
+            steer=-direction*(heading<1.3 && exitDistance<6?1:correction);
+        }}
+        const brake=pos.z < -29 && exitDistance<7 && vehicleForwardSpeed(car)>5.5;
+"""
+    return (text.replace('        const support=', controls + '        const support=')
+                .replace('pos.z,support]', 'pos.z,support,steer,forwardX,forwardZ,car.velocity.x,car.velocity.z]'))
+
+
+def prepare(out, unused, stem=False, turn=None):
     project=road_fixture(out)
     driver=project.parent/'Assets/Scripts/workshop.js'
-    text=driver.read_text().replace('(pos.z < -5 && pos.z > -37 ? -.09 : 0)','0')
+    text=driver.read_text().replace('(pos.z < -5 && pos.z > -37 ? -.09 : 0)', 'steer' if turn else '0')
     text=text.replace("    start(){", """    tee(z){
         return [{x:-14,y:0,z},{x:-14,y:0,z:z-9},
                 {x:-14,y:0,z:32},{x:24,y:0,z:-10},{x:-14,y:0,z:-70}];
@@ -50,25 +74,51 @@ def prepare(out, unused, stem=False):
             console.log("MOUTHS "+JSON.stringify([this.state.t,hits]));
         }
 """+text[b:]
-    if stem:
+    if stem or turn:
         # Rotate the assembly so the same workshop vehicle enters the third
-        # mouth. Extend its outer anchor past the start and brake inside the T.
+        # mouth. Extend its outer anchor past the start.
         text=text.replace(
             '{x:24,y:0,z:-10},{x:-14,y:0,z:-70}];',
             '{x:57,y:0,z:-10},{x:-14,y:0,z:-70}].map(p=>({x:-24-p.z,y:0,z:p.x-25}));')
         text=text.replace('physics.raycast({x,y:3,z}', 'physics.raycast({x:-24-z,y:3,z:x-25}')
+    if stem:
         text=text.replace("input.held('vehicle_brake')", "pos.z < -30")
-    text=text.replace('        if(this.state.t%15===0)', """        if(this.state.t>=135 && this.state.t<=450){
-            if(wheelsOf(car).filter(w=>w.wheel.state.contact).length===4)
-                this.state.supported=(this.state.supported??0)+1;
+    text=text.replace('        if(this.state.t%15===0)', """        const support=wheelsOf(car).filter(w=>{
+            const state=w.wheel.state;
+            return state.contact && state.contactEntityId==='2';
+        }).length;
+        if(this.state.t>=135 && this.state.t<=450){
+            if(support===4)this.state.supported=(this.state.supported??0)+1;
             if(this.state.t===450)console.log("CONTACT "+this.state.supported);
         }
-        if(this.state.t%15===0)""")
+        if(this.state.t%15===0)""").replace('pos.z,wheelsOf(car).filter(w=>w.wheel.state.contact).length',
+                                            'pos.z,support')
+    if turn:
+        # Start in the overlap of the original and moved stems, with enough
+        # time to drive out past the crossbar mouth.
+        scene=project.parent/'Scenes/workshop.judas'
+        scene.write_text(scene.read_text().replace('position -14 1 12', 'position -14.65 1 -18'))
+        text=turn_driver(text, -1 if turn == 'left' else 1).replace("input.held('vehicle_brake')", 'brake')
     driver.write_text(text)
     return project
 
 
-def verify(log,cold,unused,stem=False):
+def verify_turn(rows, turn):
+    direction = -1 if turn == 'left' else 1
+    # Enter from beyond the stem mouth (z = -30) with no steering. Demand a
+    # sustained, aligned departure at least two metres past the chosen mouth.
+    approach = [row for row in rows if abs(row[1]+14)<1 and -30<row[3]<-23
+                and row[5]==0 and row[7]<-.95 and row[9]<-2]
+    assert approach, rows
+    assert any(t>approach[-1][0] and direction*steer<-.5 and direction*fx>.25 and fz<-.25
+               for t, _, _, _, _, steer, fx, fz, _, _ in rows), rows
+    departure = [row for row in rows if direction*(row[1]+14)>11 and abs(row[3]+39)<2
+                 and direction*row[6]>.95 and direction*row[8]>2]
+    assert len(departure)>=2 and rows[-len(departure):]==departure, rows
+    assert direction*(departure[-1][1]-departure[0][1])>2, departure
+
+
+def verify(log,cold,unused,stem=False,turn=None):
     tick=0
     if cold:
         tick=int(re.search(r'LOADED (\d+)',log)[1])
@@ -79,14 +129,19 @@ def verify(log,cold,unused,stem=False):
     else:
         assert 'CREATED 1' in log and 'MOVED [2,5]' in log,log[-600:]
     assert re.findall(r'MOUTHS (\[.*?\])',log)==(['[150,27]'] if cold else ['[20,27]','[150,27]'])
-    assert re.findall(r'CONTACT (\d+)',log)==['316']
+    support=re.findall(r'CONTACT (\d+)',log)
+    assert support==['316'], (support, log[-2500:])
     rows=[json.loads(row) for row in re.findall(r'ROAD (\[.*?\])',log)]
     rows=[r for r in rows if tick<r[0]<=450]
     assert [r[0] for r in rows]==list(range((tick//15+1)*15,451,15))
     assert all(r[4]==4 and .65<r[2]<.95 for r in rows),rows
-    assert rows[0][3]>-1 and rows[-1][3]<-32,rows
-    if stem:
-        assert rows[-1][3]<-32 and min(r[3] for r in rows)>-42,rows
+    if turn:
+        assert rows[0][3]>-23, rows
+        verify_turn(rows, turn)
+    else:
+        assert rows[0][3]>-1 and rows[-1][3]<-32,rows
+        if stem:
+            assert min(r[3] for r in rows)>-42,rows
     return rows
 
 
@@ -100,7 +155,13 @@ def check_image(path):
 
 
 if __name__=='__main__':
-    stem="--stem" in sys.argv
-    from functools import partial
-    main(Path(sys.argv[1]).resolve(),Path(sys.argv[2]).resolve(),
-         prepare=partial(prepare,stem=stem),verify=partial(verify,stem=stem),check_image=check_image)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('build', type=Path)
+    parser.add_argument('out', type=Path)
+    manoeuvre = parser.add_mutually_exclusive_group()
+    manoeuvre.add_argument('--stem', action='store_true', help='brake inside the T')
+    manoeuvre.add_argument('--turn', choices=('left', 'right'), help='turn from the stem')
+    args = parser.parse_args()
+    main(args.build.resolve(),args.out.resolve(),
+         prepare=partial(prepare,stem=args.stem,turn=args.turn),
+         verify=partial(verify,stem=args.stem,turn=args.turn),check_image=check_image)
