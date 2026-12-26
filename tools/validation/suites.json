@@ -38,6 +38,17 @@
       ]
     },
     {
+      "name": "mod-native-terrain",
+      "target": "judas_mod_terrain_tests",
+      "args": [
+        "{root}/docs"
+      ],
+      "groups": [
+        "content",
+        "persistence"
+      ]
+    },
+    {
       "name": "terrain-v2-sustained-residency",
       "target": "judas_terrain_v2_streaming_tests",
       "groups": [

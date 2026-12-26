@@ -6,6 +6,7 @@
 #include "ResourceManager.h"
 #include "RuntimeWorld.h"
 #include "TerrainAsset.h"
+#include "TerrainMetadata.h"
 #include "TerrainMesher.h"
 #include "TerrainNavigation.h"
 #include "TerrainSamples.h"
@@ -290,10 +291,8 @@ bool Runtime::ValidateSubmission(const Source &value, std::string &error) const 
         return false;
     // The same resident budget applies to creation, restoration and edits.
     // A valid file is not permission to bypass the current runtime budget.
-    if (size_t(value.ChunksX()) * value.ChunksZ() > 1024) {
-        error = "terrain active chunk budget exceeds 1024";
+    if (!ValidateActiveChunkBudget(value, error))
         return false;
-    }
     if (pending) {
         error = "terrain edit pending; retry after publication";
         return false;

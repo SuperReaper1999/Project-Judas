@@ -6,4 +6,8 @@ namespace TerrainV2 {
 bool ValidateMetadata(const Source &, std::string &);
 std::string SerializeMetadata(const Source &);
 bool ParseMetadata(const std::string &, Source &, std::string &);
+
+// Activation has a stricter chunk limit than the native file format.
+// Call with validated metadata, including a nonzero chunk size.
+bool ValidateActiveChunkBudget(const Source &, std::string &);
 } // namespace TerrainV2

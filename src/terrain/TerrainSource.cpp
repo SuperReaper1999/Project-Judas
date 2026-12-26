@@ -39,6 +39,14 @@ Source Create(unsigned nx, unsigned nz, float spacing, unsigned cells) {
         throw std::invalid_argument(error);
     return s;
 }
+bool ValidateActiveChunkBudget(const Source &source, std::string &error) {
+    if (size_t(source.ChunksX()) * source.ChunksZ() > 1024) {
+        error = "terrain active chunk budget exceeds 1024";
+        return false;
+    }
+    return true;
+}
+
 bool ValidateMetadata(const Source &s, std::string &error) {
     auto fail = [&](const char *text) {
         error = text;

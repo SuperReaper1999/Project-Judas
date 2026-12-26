@@ -1477,6 +1477,7 @@ judas_warnings(judas_retarget_editor_tests)
 judas_add_engine_test(judas_retarget_application_tests tests/RetargetApplicationTests.cpp APPLICATION)
 
 judas_add_engine_test(judas_mod_content_tests tests/ModContentTests.cpp)
+judas_add_engine_test(judas_mod_terrain_tests tests/ModTerrainTests.cpp LIBRARIES judas_world_authoring)
 
 add_executable(judas_mod tools/ModTool.cpp)
 target_link_libraries(judas_mod PRIVATE judas_world_authoring)

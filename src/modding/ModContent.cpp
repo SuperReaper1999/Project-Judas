@@ -5,6 +5,8 @@
 #include "PlatformServices.h"
 #include "TextLayout.h"
 #include "AssetDependencies.h"
+#include "terrain/TerrainAsset.h"
+#include "terrain/TerrainMetadata.h"
 #include "SceneSerialization.h"
 #include "ScriptSystem.h"
 #include "CollisionAsset.h"
@@ -41,7 +43,7 @@ void Path(const std::string& s){std::string key,error;require(PortablePath(s,key
 Reference Ref(const JSON& j){keys(j,{"kind","value"},"reference");Reference r{String(j,"kind"),String(j,"value",Limits::Path)};AssetType t{};require(r.kind=="scene"||AssetKind(r.kind,t),"unsupported reference kind: "+r.kind);if(r.kind=="scene")Path(r.value);else require(IsValidAssetId(r.value),"invalid reference AssetId");return r;}
 JSON Ref(const Reference& r){return {{"kind",r.kind},{"value",r.value}};}
 void Array(const JSON& a,size_t limit,const char* name){require(a.is_array()&&a.size()<=limit,std::string(name)+": array/count bound");}
-std::set<std::string> Kinds(const JSON& a,bool scenes=true){Array(a,18,"kinds");std::set<std::string> out;for(auto& v:a){auto s=v.get<std::string>();AssetType t{};require((scenes&&s=="scene")||AssetKind(s,t),"unknown asset kind: "+s);require(out.insert(s).second,"duplicate asset kind");}return out;}
+std::set<std::string> Kinds(const JSON& a,bool scenes=true){Array(a,size_t(AssetType::Terrain)+2,"kinds");std::set<std::string> out;for(auto& v:a){auto s=v.get<std::string>();AssetType t{};require((scenes&&s=="scene")||AssetKind(s,t),"unknown asset kind: "+s);require(out.insert(s).second,"duplicate asset kind");}return out;}
 std::string RefKey(const Reference& r){return r.kind+":"+r.value;}
 void BoundedString(SaveArchive& a,std::string& value,size_t limit){uint32_t n=0;a(n);require(n<=limit&&n<=a.bytes.size()-a.position,"bounded/truncated mod field");value.assign(a.bytes.data()+a.position,n);a.position+=n;}
 void CheckManifest(const Manifest& m){Manifest checked;std::string e;require(ParseManifest(ToJSON(m).dump(),checked,e),e);}
@@ -58,7 +60,7 @@ bool VersionMatches(const std::string& actual,const std::string& required){std::
  // Exactly one bounded range syntax. No wildcard, caret, prerelease or resolver.
  auto split=required.find(" <");return required.rfind(">=",0)==0&&split!=std::string::npos&&ParseVersion(required.substr(2,split-2),lo)&&ParseVersion(required.substr(split+2),hi)&&lo<hi&&a>=lo&&a<hi;
 }
-bool AssetKind(const std::string& s,AssetType& out){for(int i=0;i<=int(AssetType::SpriteSheet);++i)if(s==AssetTypeName(AssetType(i))){out=AssetType(i);return true;}return false;}
+bool AssetKind(const std::string& s,AssetType& out){for(int i=0;i<=int(AssetType::Terrain);++i)if(s==AssetTypeName(AssetType(i))){out=AssetType(i);return true;}return false;}
 bool PortablePath(const std::string& s,std::string& collisionKey,std::string& error){try{
  require(!s.empty()&&s.size()<=Limits::Path&&s.front()!='/'&&s.find_first_of("\\:\0",0,3)==std::string::npos,"absolute, Windows or NUL path");
  require(ValidTextUTF8(s,error),"invalid UTF-8");auto u=icu::UnicodeString::fromUTF8(s);UErrorCode status=U_ZERO_ERROR;auto* normal=icu::Normalizer2::getNFCInstance(status);require(U_SUCCESS(status),"Unicode normalization unavailable");icu::UnicodeString n;normal->normalize(u,n,status);require(U_SUCCESS(status),"Unicode normalization failed");n.foldCase();icu::UnicodeString folded;normal->normalize(n,folded,status);require(U_SUCCESS(status),"Unicode normalization failed");std::string key;folded.toUTF8String(key);
@@ -72,7 +74,7 @@ bool ParseContract(const std::string& text,Contract& out,std::string& error){try
  for(const char* k:{"published","replacements","extensions"})require(j.at(k).is_object()&&j.at(k).size()<=256,std::string(k)+" bound");
  for(auto i=j.at("published").begin();i!=j.at("published").end();++i){Identity(i.key());c.published.emplace(i.key(),Ref(i.value()));}
  require(j.at("behaviors").is_object()&&j.at("behaviors").size()<=64,"published behavior bound");for(auto i=j.at("behaviors").begin();i!=j.at("behaviors").end();++i){require(IsValidAssetId(i.key())&&i.value().is_object(),"invalid published behavior identity/schema");std::vector<ScriptProperty> properties;require(ScriptSystem::ReadProperties(i.value().dump(),"{}",properties,error),"invalid published behavior schema: "+error);require(std::any_of(c.published.begin(),c.published.end(),[&](const auto& ref){return ref.second.kind=="script"&&ref.second.value==i.key();}),"behavior must be published");c.behaviors[i.key()]=i.value();}
- std::set<std::string> targets;for(auto i=j.at("replacements").begin();i!=j.at("replacements").end();++i){Identity(i.key());keys(i.value(),{"target","revision","interface"},"replacement policy");Replacement r{Ref(i.value().at("target")),String(i.value(),"revision"),i.value().at("interface")};Hash(r.revision);require(r.interface.is_object()&&r.interface.size()<=32,"replacement interface bound");require(targets.insert(RefKey(r.target)).second,"two contract groups grant the same target");c.replacements.emplace(i.key(),r);}
+ std::set<std::string> targets;for(auto i=j.at("replacements").begin();i!=j.at("replacements").end();++i){Identity(i.key());keys(i.value(),{"target","revision","interface"},"replacement policy");Replacement r{Ref(i.value().at("target")),String(i.value(),"revision"),i.value().at("interface")};require(r.target.kind!="terrain","direct terrain asset replacement is unsupported");Hash(r.revision);require(r.interface.is_object()&&r.interface.size()<=32,"replacement interface bound");require(targets.insert(RefKey(r.target)).second,"two contract groups grant the same target");c.replacements.emplace(i.key(),r);}
  for(auto i=j.at("extensions").begin();i!=j.at("extensions").end();++i){Identity(i.key());keys(i.value(),{"kinds","maximum"},"extension policy");Extension e{Kinds(i.value().at("kinds")),typed<size_t>(i.value().at("maximum"))};require(e.maximum>0&&e.maximum<=256,"extension count bound");c.extensions.emplace(i.key(),e);}
  Array(j.at("editableSources"),64,"editable sources");c.editableSources=j.at("editableSources").get<std::vector<std::string>>();for(auto& p:c.editableSources)Path(p);
  out=std::move(c);error.clear();return true;
@@ -142,6 +144,14 @@ bool ValidateReferences(const Contract& c,const Resolution& resolved,const Asset
    if(type==AssetType::Script)require(m.executable,"script payload requires executable declaration: "+m.id);
    if(type==AssetType::Mesh)require(std::filesystem::u8path(a.path).extension()==".judasmodel","mod meshes must use normal cooked .judasmodel assets");
    AssetRecord record{a.id,type,physicalPath(m.id,a.path),"Mods/"+m.id+"/"+a.path,"",false};std::set<AssetId> refs;std::set<std::string> extra;require(CollectAssetDependencies(record,refs,extra,error),m.id+"/"+a.path+": "+error);require(extra.empty(),"external model files must be cooked before packaging");references(refs);
+   if(type==AssetType::Terrain){
+    // Exports can be installed before any scene uses them. Check every native
+    // page and the material references even for an unattached source.
+    TerrainV2::Source source;
+    if(!TerrainV2::LoadAsset(record.path,source,error)||!TerrainV2::ValidateActiveChunkBudget(source,error))throw std::runtime_error(m.id+"/"+a.path+": "+error);
+    require(!source.chart,"projected terrain additions require planetary ownership and are unsupported: "+a.path);
+    for(const auto& id:refs)require(types.at(id)==AssetType::Texture,"terrain material requires a texture: "+id);
+   }
    if(type==AssetType::Prefab){Scene scene;require(LoadSceneFromFile(record.path,scene,error),error);scriptPolicy(scene);}
   }
   for(auto& path:m.scenes){regular.insert(path);Scene scene;require(LoadSceneFromFile(physicalPath(m.id,path),scene,error),m.id+"/"+path+": "+error);std::set<AssetId> refs;CollectSceneAssetReferences(scene,refs);references(refs);scriptPolicy(scene);}

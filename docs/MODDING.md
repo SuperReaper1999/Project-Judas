@@ -60,9 +60,18 @@ Kits use `Judas-ModKit-1`. Previous milestone-labelled kits are intentionally
 retired. The kit copies only declared base resources and matching offline docs;
 it never copies the private game wholesale. Terrain V2 authoring uses the normal
 native terrain pipeline; retired M75 terrain fork/cook commands no longer exist.
-The current mod format does not admit native `.judasterrain` assets. Terrain
-remains available to the base game; mod-owned terrain assets and terrain-state
-merging are not claimed. Ordinary cooked mesh/scene additions remain supported.
+A game can allow ordinary native `.judasterrain` additions by including
+`"terrain"` in its contract's `additions`. In a kit-bound mod project, track
+the native file in Assets and use its assigned ID in a landscape's
+`terrain.asset`. Its layer and normal textures must be owned by the mod or
+declared imports of published textures. The packer and installer validate the
+source pages even when the terrain is exported without a scene. The usual
+8 MiB per-file package limit and 1,024 active chunks per landscape both apply.
+
+A landscape uses the installed read-only source for collision. Runtime edits
+are saved against that source and the selected loadout. Direct terrain asset
+replacement, projected terrain additions and merging edits across loadouts
+are unsupported.
 
 ## Install, select and launch
 

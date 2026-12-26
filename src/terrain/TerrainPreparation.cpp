@@ -3,6 +3,7 @@
 #include "NavigationSystem.h"
 #include "SceneFingerprint.h"
 #include "TerrainAsset.h"
+#include "TerrainMetadata.h"
 #include "TerrainCollision.h"
 #include "TerrainMesher.h"
 #include "TerrainNavigation.h"
@@ -98,10 +99,8 @@ bool PrepareAsset(const std::string &path, const std::string &identity, Prepared
     Source source;
     if (!pages.Open(path, error) || !SampleStorage::Open(path, 8 * 1024 * 1024, source, error))
         return false;
-    if (size_t(source.ChunksX()) * source.ChunksZ() > 1024) {
-        error = "terrain active chunk budget exceeds 1024";
+    if (!ValidateActiveChunkBudget(source, error))
         return false;
-    }
     PreparedAsset next;
     next.asset = identity;
     next.fingerprint = pages.Index().fingerprint;

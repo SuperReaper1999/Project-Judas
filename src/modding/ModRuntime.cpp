@@ -58,6 +58,14 @@ require(ValidateReferences(contract,session.snapshot.resolution,session.assets,s
  // A published prefab is not permission to conceal a private executable slot.
  auto inspect=[&](const Scene& authored,const Manifest& manifest){
   Scene resolved;require(ResolvePrefabs(authored,&session.assets,resolved,error),error);
+  // A prefab instance can supply its terrain source through a serialized
+  // override. Check the effective value with the instance author's permissions.
+  for(const auto& object:resolved.Objects())if(object.landscape&&object.prefabOverrides.count("terrain.asset")){
+   const auto& id=object.landscape->asset;
+   const auto* asset=session.assets.Find(id);
+   const bool imported=std::any_of(manifest.imports.begin(),manifest.imports.end(),[&](const Import& i){return i.reference.kind=="terrain"&&i.reference.value==id;});
+   require(asset&&(asset->owner==manifest.id||imported),"undeclared terrain prefab override: "+manifest.id+" -> "+id);
+  }
   if(!manifest.executable)for(const auto& object:resolved.Objects())for(const auto& slot:object.scripts){
    auto* record=session.assets.Find(slot.asset);
    require(record&&record->owner.empty(),"hidden executable dependency in data-only content: "+manifest.id);
