@@ -113,6 +113,27 @@ build/judas_scene_author --build-project project.judasproj /tmp/package build/ju
 build/judas_scene_author --build-project project.judasproj /tmp/native-package --native .
 ```
 
+### Remove a scene object by stable ID
+
+For a named scene, use the SDK's `judas_scene_author` with the nonzero unsigned
+decimal object ID from `--inspect`. Preview the edit and then save a new copy:
+
+```sh
+judas_scene_author --remove-object scene Scenes/main.judas Scenes/review.judas 42 --dry-run
+judas_scene_author --remove-object scene Scenes/main.judas Scenes/review.judas 42
+```
+
+To edit in place, give the same input and output path and add `--overwrite`.
+For a positional scene, first convert it to a named copy. Removal erases one
+record under the same validation and publication rules as a JSON Patch
+`remove`. For example, a remaining child's parent, a texture-camera target or a
+joint body must still resolve. Explicitly edit such relationships first, or
+use one `--patch` for coordinated edits. The surviving records retain their
+IDs and order. Invalid candidates leave the existing file intact.
+
+Run the CLI smoke with `python3 tests/scene_remove_sdk.py "$SDK" "$output"`
+using a fresh output directory.
+
 ### Typed scene object transform helper
 
 The Linux SDK also includes `tools/scene_transform.py`. It provides a small

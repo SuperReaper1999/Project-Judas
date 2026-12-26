@@ -9,12 +9,15 @@
 #include "RuntimeUI.h"
 #include "ScriptSystem.h"
 #include "../third_party/nlohmann/json.hpp"
+#include <algorithm>
+#include <charconv>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <regex>
 #include <set>
+#include <string_view>
 using J=nlohmann::ordered_json;
 
 namespace {
@@ -38,6 +41,23 @@ return SerializeWorldRecipe(r);
     return result;
 
 }
+// Resolve against the same normalized snapshot that will be validated and
+// published. Erasing one record preserves the reference rules of --patch.
+void removeObject(J& scene, std::string_view token) {
+    SceneObjectId id = kInvalidSceneObjectId;
+    const auto end = token.data() + token.size();
+    const auto parsed = std::from_chars(token.data(), end, id);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || id == kInvalidSceneObjectId)
+        throw std::runtime_error("expected a nonzero unsigned decimal scene object ID");
+
+    auto& objects = scene.at("data").at("objects");
+    const auto target = std::find_if(objects.begin(), objects.end(), [id](const J& object) {
+        return object.at("id") == id;
+    });
+    if (target == objects.end())
+        throw std::runtime_error("scene object ID not found: " + std::to_string(id));
+    objects.erase(target);
+}
 bool valid(const std::string& text,const std::string& kind,std::string& error){if(kind=="recipe"){WorldRecipe r;
 return ParseWorldRecipe(text,r,error);
 }return ValidateAuthoredDocument(text,kind,error);
@@ -48,17 +68,23 @@ int RunAuthoringCLI(int argc,char** argv){
 
     std::string command=argv[1];
 
-    if(command!="--validate"&&command!="--inspect"&&command!="--convert"&&command!="--edit"&&command!="--patch"&&command!="--diff"&&command!="--create"&&command!="--references"&&command!="--dependencies")return -1;
+    if(command!="--validate"&&command!="--inspect"&&command!="--convert"&&command!="--edit"&&command!="--patch"&&command!="--remove-object"&&command!="--diff"&&command!="--create"&&command!="--references"&&command!="--dependencies")return -1;
 
     try{
+        const bool removing = command == "--remove-object";
+        if (removing && (argc < 6 || std::string_view(argv[2]) != "scene"))
+            throw std::runtime_error("--remove-object scene input output object-id [--overwrite] [--dry-run]");
         if(argc<4)throw std::runtime_error("--validate|--inspect kind file; --convert kind input output named|legacy; --edit kind input output /pointer JSONvalue; --patch kind input output patch.json; --diff kind left right; --create kind output; --references|--dependencies kind file. Publication requires --overwrite for existing destinations; --dry-run never writes.");
 
         std::string kind=argv[2],error;
 bool overwrite=false,dry=false;
 
-        for(int i=4;i<argc;++i){overwrite|=std::string(argv[i])=="--overwrite";
-dry|=std::string(argv[i])=="--dry-run";
-}
+        for (int i = removing ? 6 : 4; i < argc; ++i) {
+            const std::string_view flag = argv[i];
+            if (flag == "--overwrite") overwrite = true;
+            else if (flag == "--dry-run") dry = true;
+            else if (removing) throw std::runtime_error("unknown remove-object option: " + std::string(flag));
+        }
         if(command=="--validate"){if(!valid(read(argv[3]),kind,error))throw std::runtime_error(std::string(argv[3])+": "+error);
 std::cout<<"valid "<<kind<<" "<<argv[3]<<'\n';
 return 0;
@@ -152,12 +178,15 @@ if(IsNamedDocument(text)&&!NamedToLegacy(inputBytes,kind,text,error))throw std::
                 else throw std::runtime_error("format must be named or legacy");
 
             }else{
-                if(argc<(command=="--patch"?6:7))throw std::runtime_error("--edit kind input output /pointer JSONvalue; --patch kind input output patch.json");
+                if(argc<(command=="--edit"?7:6))throw std::runtime_error("--edit kind input output /pointer JSONvalue; --patch kind input output patch.json");
 
                 destination=argv[4];
-auto j=J::parse(named(inputBytes,kind));
+                if(removing && !IsNamedDocument(inputBytes))
+                    throw std::runtime_error("remove-object requires a named scene; use --convert scene INPUT COPY named");
+                auto j=J::parse(named(inputBytes,kind));
 
-                if(command=="--patch"){auto patch=J::parse(read(argv[5]));
+                if(removing) removeObject(j,argv[5]);
+                else if(command=="--patch"){auto patch=J::parse(read(argv[5]));
 if(!patch.is_array()||patch.size()>256)throw std::runtime_error("patch requires at most 256 operations");
 for(auto& op:patch){std::string action=op.at("op");
 if(action!="add"&&action!="replace"&&action!="remove"&&action!="test")throw std::runtime_error("supported patch operations: add/replace/remove/test");
@@ -181,7 +210,7 @@ return 0;
 
         if(!inputPath.empty()&&read(inputPath)!=inputBytes)throw std::runtime_error("input changed externally during validation");
 
-        if(!PublishAuthoringOutputs(std::filesystem::path(destination).parent_path().string()+"/.authoring-recovery",{{destination,text,expected,existed}},error))throw std::runtime_error(error);
+        if(!PublishAuthoringOutputs((std::filesystem::path(destination).parent_path()/".authoring-recovery").string(),{{destination,text,expected,existed}},error))throw std::runtime_error(error);
 
         std::cout<<"wrote "<<destination<<'\n';
 return 0;

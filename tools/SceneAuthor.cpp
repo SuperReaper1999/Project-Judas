@@ -30,8 +30,9 @@ int main(int argc, char **argv) {
     std::fprintf(stderr,
                  "usage: %s --structured <input.json> <output>\n"
                  "       %s --create|--inspect|--validate|--convert|--edit|--patch ...\n"
+                 "       %s --remove-object scene input output object-id [--overwrite] [--dry-run]\n"
                  "       %s --bake-map project scene-or-- output.png minX minZ maxX maxZ bottomY topY width height orientation [layerMask]\n"
                  "See docs/NAMED_AUTHORING.md and docs/SDK_AUTHORING.md.\n",
-                 argv[0], argv[0], argv[0]);
+                 argv[0], argv[0], argv[0], argv[0]);
     return argc == 2 && std::string(argv[1]) == "--help" ? 0 : 2;
 }
