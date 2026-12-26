@@ -43,19 +43,19 @@ Use [Water V2 Workshop](../projects/water_v2_workshop/README.md) on Experimental
 
 Enable Basic Water and swimming in Project Settings. Use a player with
 swimming controls, such as the one in Stillwater. Select a planar landscape
-and press **Water** in the Inspector. Choose **Shape → Pond / lake** before
-placing points. **Advanced water settings** holds target and bank choices.
-Choose **Draw water**, set the world Y
-waterline, and click around the shore in Scene view. Points lie on the
-waterline plane. Drag a point to adjust it. Draw 3–16 corners in order
-around one convex outline. Leave two terrain cells clear on every side.
+and choose **Draw water** and **Pond** in the Inspector. Set the world Y
+waterline. Drag from the centre to the shore for a round pond, or click
+3–16 corners in order around a convex outline. The blue preview shows
+the footprint at that level. Drag the centre to move it or a corner to
+reshape it. Leave two terrain cells clear on every side. **More water
+settings** includes the target and bank width.
 
 Depth is measured down from the waterline (0.25–50 m). Bank width is the
 horizontal distance to full depth, at least one grid cell. Leave room for
 a full-depth centre. **Apply** cooks the bed and collider,
 creates the flat water surface and swimming volume, and commits one undo
 step. Save the scene. Reopen, select the lake, use **Edit water**, then move, resize or change the depth and apply again.
-After undo or redo reload the draft with **Advanced water settings → Edit selected**. Use the brush
+Undo and Redo update the applied outline in the Inspector. Use the brush
 for shape changes. Moving the water entity alone does not move the bed.
 
 Keep Authoring/Lakes (original heights and revision recipes), generated
@@ -73,7 +73,7 @@ water uses version 2 and needs an updated reader.
 
 ### Basic Water river
 
-Select **Water → Shape → River** in the Inspector on a clean planar tile.
+Select **Draw water → River** in the Inspector on a clean planar tile.
 Click 2–9 centre points from upstream to downstream. Drag to adjust
 the bend. The preview shows the centreline and both banks. Set a level
 waterline, width, depth, bank width (at most half the width), and
@@ -85,12 +85,12 @@ rather than moving generated sections. Undo restores the whole revision.
 
 **Two tiles (Experimental).** To make a compatible pair, select a landscape and use
 [**Add neighbouring tile...**](TERRAIN_V2.md#create-and-edit-a-landscape).
-When creating a river with multiple landscapes, choose
-**Landscape** and **Second tile** beside the drawing controls before applying.
+Choose **Edit both tiles → Draw river**. Both names appear above the
+shape buttons. **More water settings** lets you change targets before Apply.
 **This tile only** leaves the neighbour alone. Use exactly two upright planar tiles in the scene, sharing a full
 edge at equal elevation with matching heights on that edge, identical spacing
 and grid dimensions up to 513 × 513 each. If drawing is inactive, choose **Draw water**. Place points
-across the edge. Opening the tool alone leaves selection available.
+across the edge. Opening from the Create menu waits for **Draw water**.
 Apply carves one channel and updates both beds and the water in one Undo.
 Save the scene and retain both authoring sources and recipes. Reopen from
 either tile or a generated section. Tile membership stays fixed on edit.
@@ -191,7 +191,7 @@ through the workspace storage wrapper. Omit the variable for the lake.
 
 ### Basic coastline
 
-In **Create → Water Brush**, choose **Shape → Coast** and the sea-facing
+On the landscape, choose **Draw water → Coast** and the sea-facing
 tile edge. For −Z or +Z draw across X. For −X or +X draw across Z.
 Place 2–16 points in either order, at least one cell apart along that
 axis. The end points extend to the two side boundaries. The short
@@ -215,9 +215,9 @@ Use the same regression command as for the river with
 ### Switching a Water Brush body
 
 Enable **Advanced Fluid Dynamics** in Project Settings, confirm the experimental
-warning and keep Basic Water enabled for switching back. In **Create → Water
-Brush**, select the existing body or landscape, choose **Edit selected**, then
-change **Mode** and apply. Save the scene. Switch before Play, never mid-step.
+warning and keep Basic Water enabled for switching back. Select the existing
+body and choose **Edit water**, or open **Draw water** on its landscape.
+Choose **Basic** or **Advanced** above the water settings, then **Apply**. Save the scene. Switch before Play, never mid-step.
 Older brush recipes start in Basic. This is scene authoring, not conversion of
 live simulation or saves. Preserve Authoring/Lakes alongside generated terrain.
 

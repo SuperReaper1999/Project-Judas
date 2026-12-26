@@ -50,7 +50,7 @@ const std::vector<EditorAction> &EditorCreationActions() {
             {"open.landscape", "Landscape (terrain)...", "Open landscape creation.", "World",
              "hills ground sculpt paint heightmap caves", {}},
             {"open.road", "Road spline...", "Open the spline tool.", "World",
-             "railway rails street pavement highway kerb", {}},
+             "railway rails street pavement highway kerb T-junction intersection crossroads roundabout lanes merge split switch", {}},
             {"open.water", "Water Brush...", "Open the water body tool.", "World",
              "pond lake river coast sea shoreline", {}}
         };

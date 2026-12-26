@@ -720,12 +720,22 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             return n;
         };
         auto &terrain = app.m_terrain;
+        const char *direction = alongX ? (positive ? "east" : "west") : (positive ? "south" : "north");
+        const auto pairLabel = std::string("Edit both tiles  /  ") + direction;
         if (frame == 12) {
             doc.Select(1);
             app.m_sceneViewport.camera.LookAt(offset * .5f, 78);
         }
         if (std::string(route) == "neighbour-reopen") {
+            static std::vector<std::string> originalTiles;
+            auto sources = [&] {
+                std::vector<std::string> assets;
+                for (const auto &object : doc.GetScene().Objects())
+                    if (object.landscape) assets.push_back(object.landscape->asset);
+                return assets;
+            };
             if (frame == 21) {
+                originalTiles = sources();
                 navigationCheck(tiles() == 2 && !doc.IsDirty(), "reopened both saved tiles");
                 screenshot(std::string(autotest) + ".reopen.png");
             }
@@ -737,6 +747,72 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             if (frame == 173 || frame == 174) io.AddKeyEvent(ImGuiKey_F5, frame == 173);
             if (frame == 182) {
                 navigationCheck(ui.mode == EditorMode::Edit && tiles() == 2, "Stop retains both tiles");
+                doc.Select(1);
+            }
+            auto &viewport = app.m_sceneViewport;
+            const auto &road = viewport.road;
+            auto button = [&](int at, const char *label) {
+                if (frame != at) return;
+                auto *panel = draftPanel("Road draft");
+                navigationCheck(panel != nullptr, label);
+                if (panel) ImGui::ActivateItemByID(panel->GetID(label));
+            };
+            if (frame == 186 || frame == 190) {
+                auto *panel = frame == 186 ? draftPanel("Inspector component properties") : ImGui::FindWindowByName("Inspector");
+                if (panel) ImGui::ActivateItemByID(ImHashStr(frame == 186 ? pairLabel.c_str() : "Draw road",
+                                                             0, panel->GetID("Landscape tools")));
+            }
+            button(194, "T-junction");
+            if (frame == 198 || frame == 200 || frame == 202) {
+                const auto &v = ui.workspace.viewport;
+                ViewportPointer(v.position + v.size * .5f, frame == 198 ? -1 : int(frame == 200));
+            }
+            if (frame == 205) {
+                navigationCheck(road.points.size() == 2 && road.gradeNeighbour && !road.gradeOnApply &&
+                                !doc.IsDirty() && !viewport.sketch.faces.empty(), "one placement previews a tee without grading");
+                screenshot(std::string(autotest)+".tee.png");
+            }
+            chord(206, ImGuiKey_Z);
+            if (frame == 210) navigationCheck(road.points.empty() && !doc.IsDirty(), "one undo removes both junction handles");
+            chord(212, ImGuiKey_Y);
+            button(217, "Grade both tiles");
+            button(222, "Apply & grade");
+            auto applied = [&](const char *label) {
+                const auto *o = doc.GetScene().Find(road.object);
+                return o && o->render && o->body && o->body->shape == SceneShape::TriangleMesh &&
+                       o->render->meshAsset == road.mesh && o->name == label && !ui.session.roadDirty;
+            };
+            if (frame == 227) {
+                const auto graded = sources();
+                navigationCheck(applied("T-junction") && !road.gradeOnApply && doc.IsDirty() &&
+                                originalTiles.size() == 2 && graded.size() == 2 && graded[0] != originalTiles[0] &&
+                                graded[1] != originalTiles[1], "paired tee applied with collider");
+            }
+            button(229, "Crossroads");
+            button(234, "Grade both tiles");
+            button(239, "Apply & grade");
+            if (frame == 244) {
+                navigationCheck(applied("Crossroads") && !road.gradeOnApply, "crossroads replaces the tee");
+                screenshot(std::string(autotest)+".crossroads.png");
+            }
+            chord(246, ImGuiKey_Z);
+            if (frame == 251) navigationCheck(applied("T-junction") && road.layout == 1, "undo restores tee and Inspector");
+            chord(253, ImGuiKey_Y);
+            if (frame == 258) navigationCheck(applied("Crossroads") && road.layout == 2, "redo restores crossroads and Inspector");
+            button(260, "Roundabout");
+            button(265, "Discard draft");
+            if (frame == 270) {
+                const auto *kept = doc.SelectedObject();
+                navigationCheck(!ui.showRoadSpline && !ui.session.roadDirty && road.points.empty(), "discard clears tool and history");
+                navigationCheck(!ui.showRoadSpline && !ui.session.roadDirty && kept && kept->name == "Crossroads" &&
+                                kept->body && kept->body->shape == SceneShape::TriangleMesh,
+                                "discard closes draft and keeps applied roads");
+            }
+            chord(272, ImGuiKey_Z);
+            chord(277, ImGuiKey_Z);
+            if (frame == 282) {
+                navigationCheck(!doc.IsDirty() && tiles() == 2 && !ui.session.roadDirty && sources() == originalTiles,
+                                "two undos restore both original landscapes");
                 app.m_quit = true;
             }
             return;
@@ -789,37 +865,27 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                             !doc.IsDirty() && tiles() == 2, "one undo restores the full title only");
         }
         auto &viewport = app.m_sceneViewport;
-        auto activate = [&](const char *panel, const char *button) {
-            auto *w = draftPanel(panel);
-            navigationCheck(w != nullptr, panel);
-            if (w) ImGui::ActivateItemByID(w->GetID(button));
-        };
-        auto &popups = ImGui::GetCurrentContext()->OpenPopupStack;
-        auto *popup = popups.empty() ? nullptr : popups.back().Window;
-        if (frame == 94) activate("Inspector component properties", "Road");
-        if (frame == 99) activate("Road draft", "Second tile");
-        if (frame == 103 || frame == 132) {
-            navigationCheck(popup != nullptr, "opened second tile picker");
-            if (popup)
-                for (const auto &o : doc.GetScene().Objects())
-                    if (o.landscape && o.id != 1)
-                        ImGui::ActivateItemByID(ImHashStr(o.name.c_str(), 0, popup->GetID(std::to_string(o.id).c_str())));
+        if (frame == 94 && properties) {
+            ImGui::ActivateItemByID(ImHashStr(pairLabel.c_str(), 0, properties->GetID("Landscape tools")));
+        }
+        if (frame == 99 || frame == 115) {
+            auto *inspector = ImGui::FindWindowByName("Inspector");
+            navigationCheck(inspector && doc.Selection().size() == 2 && doc.Selected() == 1,
+                            "both tiles remain selected");
+            if (inspector) ImGui::ActivateItemByID(ImHashStr(frame == 99 ? "Draw road" : "Draw river",
+                                                             0, inspector->GetID("Landscape tools")));
         }
         if (frame == 108) {
             navigationCheck(viewport.road.landscape == 1 && viewport.road.gradeNeighbour != 0 &&
-                            viewport.road.points.empty() && !doc.IsDirty(), "paired road target without grading");
+                            viewport.road.points.empty() && !doc.IsDirty() && ui.session.active == EditorToolSession::Route, "paired road target without grading");
             screenshot(std::string(autotest) + ".paired-road.png");
         }
         if (frame == 110)
             ImGui::ActivateItemByID(ImGui::FindWindowByName("Inspector")->GetID("Back to selection"));
-        if (frame == 115) activate("Inspector component properties", "Water");
-        if (frame == 119) activate("Water draft", "Shape");
-        if (frame == 123 && popup)
-            ImGui::ActivateItemByID(ImHashStr("River", 0, popup->GetID(1)));
-        if (frame == 128) activate("Water draft", "Second tile");
         if (frame == 137) {
             navigationCheck(viewport.lake.terrain == 1 && viewport.lake.second == viewport.road.gradeNeighbour &&
-                            viewport.lake.second != 0 && viewport.lake.points.empty() && !doc.IsDirty(),
+                            viewport.lake.second != 0 && viewport.lake.points.empty() && !doc.IsDirty() &&
+                            viewport.lake.shape == LakeBrush::Draft::River && ui.session.active == EditorToolSession::Body,
                             "paired river target without cutting");
             screenshot(std::string(autotest) + ".paired-river.png");
             app.m_quit = true;
@@ -848,12 +914,18 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             viewport.camera.LookAt(glm::vec3(0), 48);
         }
         if (frame == 16) screenshot(std::string(autotest) + ".terrain.png");
-        activate(18, "Inspector component properties", "Road");
-        activate(24, "Road draft", "Draw road");
+        if (frame == 18 || frame == 60) {
+            auto *panel = draftPanel("Inspector component properties");
+            navigationCheck(panel != nullptr, "selected landscape tools");
+            if (panel) ImGui::ActivateItemByID(ImHashStr(frame == 18 ? "Draw road" : "Draw water",
+                                                         0, panel->GetID("Landscape tools")));
+        }
+        if (frame == 24) navigationCheck(ui.session.active == EditorToolSession::Route, "draw road immediately");
         place(30,-10,9);
         place(38,-10,-9);
         if (frame == 44) screenshot(std::string(autotest) + ".route.png");
-        activate(46,"Road draft","Apply road and grade terrain");
+        activate(44,"Road draft","Grade ground under road");
+        activate(47,"Road draft","Apply & grade");
         if (frame == 52) {
             const auto *road = doc.SelectedObject();
             navigationCheck(road && road->render && road->body && road->body->shape == SceneShape::TriangleMesh &&
@@ -862,8 +934,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             doc.Select(1);
         }
         if (frame == 54) ImGui::ActivateItemByID(ImGui::FindWindowByName("Inspector")->GetID("Back to selection"));
-        activate(60,"Inspector component properties","Water");
-        activate(66,"Water draft","Draw water");
+        if (frame == 66) navigationCheck(ui.session.active == EditorToolSession::Body, "draw water immediately");
         place(72,-1,-8);
         place(80,15,-8);
         place(88,15,8);

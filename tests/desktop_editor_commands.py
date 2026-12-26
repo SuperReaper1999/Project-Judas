@@ -134,7 +134,11 @@ def check(build, out, api, size, route):
             subprocess.run([build / 'judas_editor', path], env=env, stdout=handle, stderr=subprocess.STDOUT,
                            timeout=90, check=True)
         text = log.read_text()
-        for outcome in ('reopened both saved tiles', 'Play after reopening tiles', 'Stop retains both tiles'):
+        for outcome in ('reopened both saved tiles', 'Play after reopening tiles', 'Stop retains both tiles',
+                        'one placement previews a tee without grading', 'one undo removes both junction handles',
+                        'paired tee applied with collider', 'crossroads replaces the tee', 'undo restores tee and Inspector',
+                        'redo restores crossroads and Inspector', 'discard closes draft and keeps applied roads',
+                        'two undos restore both original landscapes'):
             assert outcome + ': PASS' in text and 'FAIL' not in text, log
         print(directory.name, 'PASS', flush=True)
         return

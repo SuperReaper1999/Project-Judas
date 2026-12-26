@@ -1,6 +1,7 @@
 #pragma once
 #include "EditorDraftHistory.h"
 #include "DebugDraw.h"
+#include "WorldSketch.h"
 #include "RoadSpline.h"
 #include "LakeBrush.h"
 #include "EditorCamera.h"
@@ -34,7 +35,11 @@ struct EditorSceneViewport {
     void BeginObservation(glm::dvec3 authoredOrigin);
     void EndObservation(EditorContext &);
     EditorCamera camera;
+    std::optional<EditorCamera> beforeOverview;
+    std::string overviewScene;
     void DrawWorldControls(EditorContext &, TerrainV2Editor *);
+    uint64_t worldGeneration = 0;
+    bool worldOwnerMissing = false;
     std::optional<RoadSpline::Draft> beforeRoad;
     std::optional<LakeBrush::Draft> beforeWater;
     RoadSpline::Draft road;
@@ -56,6 +61,7 @@ struct EditorSceneViewport {
     bool pendingDropDelivered = false;
     glm::vec2 pendingDropPosition{0};
     DebugLineList debugLines, gizmoLines;
+    WorldSketch sketch;
     TerrainPlanetPreview planetPreview;
     std::vector<Scene> regionPreview;
     std::string regionPreviewKey;

@@ -5,6 +5,7 @@
 #include "EditorContext.h"
 #include "EditorPanels.h"
 #include "EditorSceneViewport.h"
+#include "LandscapeScope.h"
 #include "EditorPlaySession.h"
 #include "EngineHost.h"
 #include "Window.h"
@@ -50,6 +51,45 @@ void Image(EditorViewSurface &surface, Renderer &renderer, RenderTargetHandle &t
         ImGui::Dummy({surface.bounds.size.x, surface.bounds.size.y});
 }
 } // namespace
+void WorldSketch::Draw(const glm::mat4 &matrix, glm::vec2 position, glm::vec2 size) const {
+    if (handles.empty() && faces.empty()) return;
+    auto *draw = ImGui::GetWindowDrawList();
+    const auto fill = warning ? IM_COL32(194, 99, 14, 165) : water ? IM_COL32(18, 156, 226, 134) :
+                      ghost ? IM_COL32(66, 195, 161, 110) : IM_COL32(29, 42, 55, 167);
+    auto project = [&](glm::vec4 p) {
+        return ImVec2(position.x + (1 + p.x / p.w) * .5f * size.x, position.y + (1 - p.y / p.w) * .5f * size.y);
+    };
+    draw->PushClipRect({position.x, position.y}, {position.x + size.x, position.y + size.y}, true);
+    const auto flags = draw->Flags;
+    draw->Flags &= ~ImDrawListFlags_AntiAliasedFill;
+    for (const auto &face : faces) {
+        // Clip at the near plane so moving through a large patch never
+        // projects the part behind the camera across the whole viewport.
+        ImVec2 points[4];
+        unsigned n=0;
+        auto a = matrix * glm::vec4(face[2], 1);
+        for (auto v : face) {
+            auto b = matrix * glm::vec4(v, 1);
+            const auto u = a.z + a.w, t = b.z + b.w;
+            if ((u > 0) != (t > 0)) points[n++] = project(glm::mix(a, b, u / (u - t)));
+            if (t > 0) points[n++] = project(b);
+            a = b;
+        }
+        if (n >= 3) draw->AddConvexPolyFilled(points, int(n), fill);
+    }
+    draw->Flags = flags;
+    const float radius = ImGui::GetFontSize() * .37f;
+    for (size_t i=0; i<handles.size(); ++i) {
+        auto v = matrix * glm::vec4(handles[i], 1);
+        if (v.z + v.w <= 0) continue;
+        auto p = project(v);
+        draw->AddCircleFilled(p, radius + 1.5f, IM_COL32(15, 26, 30, 240), 16);
+        draw->AddCircleFilled(p, radius, int(i)==selected ? IM_COL32(255, 195, 81, 255) :
+                              water ? IM_COL32(116, 227, 255, 255) : IM_COL32(117, 233, 208, 255), 16);
+    }
+    draw->PopClipRect();
+}
+
 void EditorViewportPresenter::BeginFrame() {
     scene.visible = scene.hovered = game.visible = game.hovered = false;
 }
@@ -66,6 +106,9 @@ void EditorViewportPresenter::DrawScene(EditorContext &context, EditorSceneViewp
         Image(scene, context.host.GetRenderer(), viewport.target,
               context.phase == EditorPanelPhase::DebugStopped, context.panels.status);
         const auto afterImage = ImGui::GetCursorScreenPos();
+        if (context.phase == EditorPanelPhase::Edit && (context.panels.showRoadSpline || context.panels.showLakeBrush))
+            viewport.sketch.Draw(viewport.camera.ProjectionMatrix(scene.bounds.size.x / scene.bounds.size.y) *
+                viewport.camera.ViewMatrix(), scene.bounds.position, scene.bounds.size);
         const float scale = ImGui::GetIO().FontGlobalScale;
         bool overlayOwns = false;
         ImGui::SetCursorScreenPos(
@@ -84,9 +127,50 @@ void EditorViewportPresenter::DrawScene(EditorContext &context, EditorSceneViewp
                 context.panels.view2D = true;
             ImGui::EndPopup();
         }
+        // Frame the current surface from above only on request. Preserve the
+        // user's ordinary perspective, including their last orbit distance.
+        const auto &doc = context.document;
+        const auto &objects = doc.GetScene();
+        const auto *land = objects.Find(doc.Selected());
+        const auto *other = land ? LandscapeScope::Partner(doc, land->id) : nullptr;
+        if (context.panels.showRoadSpline && viewport.road.landscape) {
+            land = objects.Find(viewport.road.landscape);
+            other = objects.Find(viewport.road.gradeNeighbour);
+        } else if (context.panels.showLakeBrush && viewport.lake.terrain) {
+            land = objects.Find(viewport.lake.terrain);
+            other = objects.Find(viewport.lake.second);
+        }
+        auto &prior = viewport.beforeOverview;
+        if (viewport.overviewScene != doc.Path() || context.panels.view2D) prior.reset();
+        if ((prior || LandscapeScope::Tile(land)) && !context.panels.view2D && scene.bounds.size.x > 360 * scale) {
+            ImGui::SameLine();
+            if (ImGui::Button(prior ? "Return view" : "View from above")) {
+                viewport.CancelCameraNavigation(context);
+                if (prior) {
+                    viewport.camera = *prior;
+                    prior.reset();
+                } else {
+                    prior = viewport.camera;
+                    viewport.overviewScene = doc.Path();
+                    auto lo = land->transform.position - land->render->halfExtents;
+                    auto hi = land->transform.position + land->render->halfExtents;
+                    if (LandscapeScope::Tile(other)) {
+                        lo = glm::min(lo, other->transform.position - other->render->halfExtents);
+                        hi = glm::max(hi, other->transform.position + other->render->halfExtents);
+                    }
+                    const auto span = hi - lo;
+                    const float aspect = scene.bounds.size.x / scene.bounds.size.y;
+                    viewport.camera.SetPose({}, 180.f, -87.f);
+                    viewport.camera.LookAt((hi + lo) * .5f, 1.08f * std::max(span.z, span.x / aspect) +
+                                                               std::min(span.y * .5f, span.z * .2f));
+                }
+            }
+            ImGui::SetItemTooltip("%s", prior ? "Return to the previous camera" : "Look down on the working area. North is up.");
+            overlayOwns |= ImGui::IsItemHovered() || ImGui::IsItemActive();
+        }
         ImGui::EndDisabled();
         const float toolsWidth = 185 * scale;
-        if (scene.bounds.size.x > 400 * scale) {
+        if (scene.bounds.size.x > (prior || LandscapeScope::Tile(land) ? 500 : 400) * scale) {
             ImGui::SetCursorScreenPos({scene.bounds.position.x + scene.bounds.size.x - toolsWidth,
                                        scene.bounds.position.y + 12 * scale});
             ImGui::BeginDisabled(context.phase == EditorPanelPhase::DebugStopped);
@@ -124,12 +208,24 @@ void EditorViewportPresenter::DrawScene(EditorContext &context, EditorSceneViewp
             target = context.document.GetScene().Find(road ? (r.object ? r.object : r.landscape)
                                                           : (w.water ? w.water : w.terrain));
             const auto count = road ? r.points.size() : w.points.size();
-            activity = road ? (r.layout ? "Place junction" : "Draw road") : "Draw " + tool.waterLabel;
-            activity += "   " + std::to_string(count) + (count == 1 ? " point" : " points");
+            if (road && r.layout) activity = count ? "Adjust junction" : "Place junction";
+            else {
+                activity = road ? "Draw road" : "Draw " + tool.waterLabel;
+                activity += "   " + std::to_string(count) + (count == 1 ? " point" : " points");
+            }
+            if (road ? r.gradeNeighbour != 0 : w.second != 0) {
+                activity += "   |   Both tiles";
+                target = nullptr;
+            }
         } else if (tool.active == EditorToolSession::Brush) {
             activity = tool.brushLabel;
+            if (LandscapeScope::Tile(land) && LandscapeScope::Tile(other)) {
+                activity += "   |   Both tiles";
+                target = nullptr;
+            }
         } else if (context.document.Selection().size() > 1) {
-            activity = std::to_string(context.document.Selection().size()) + " selected";
+            activity = LandscapeScope::Tile(land) && LandscapeScope::Tile(other) ? "Editing both tiles" :
+                std::to_string(context.document.Selection().size()) + " selected";
             target = nullptr;
         } else if (target && tool.active == EditorToolSession::Transform)
             activity = ui.gizmoMode == GizmoMode::Translate ? "Move" :

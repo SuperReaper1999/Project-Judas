@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 class DebugLineList;
+struct WorldSketch;
 class TerrainV2Editor;
 struct EditorContext;
 namespace LakeBrush {
@@ -19,12 +20,13 @@ struct Draft {
     std::string scene,original,revision,message;
     std::string secondOriginal,secondRevision;
     bool confluence=false, linked=false;
-    bool dragging=false;
+    bool dragging=false, creatingPond=false, movingPond=false;
+    glm::vec2 start{};
     int selected=-1;
 };
-bool Load(Draft&,EditorContext&,std::string&);
+bool Load(Draft&,EditorContext&,std::string&,unsigned long long owner=0);
 bool Apply(Draft&,EditorContext&,std::string&);
 void Controls(Draft&, EditorContext&);
 void Footer(Draft&, EditorContext&, TerrainV2Editor*);
-bool Tool(Draft&,EditorContext&,DebugLineList&,bool,glm::vec3,glm::vec3,TerrainV2Editor*);
+bool Tool(Draft&,EditorContext&,DebugLineList&,bool,glm::vec3,glm::vec3,TerrainV2Editor*,WorldSketch&);
 }

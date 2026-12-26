@@ -2,17 +2,20 @@
 <!-- judas-feature: Experimental | Opt-in | Grade adjacent tiles, lift a road or move a linked junction | #fit-a-route-to-a-landscape -->
 <!-- judas-feature: 2.4.0-alpha.1 | Opt-in | Draw roads, junctions and railways -->
 
-In a saved scene select a landscape and press **Road** in the Inspector,
-or open **Create → Road spline**. Choose **Draw road** to place points. New routes default to
+In a saved scene, select the landscape and click **Draw road**. Pick **Road**,
+**T-junction**, **Crossroads** or **Roundabout** beside the Scene. **View from
+above** frames the selected ground. Click to add points along a road or place
+a whole junction. Drag a handle to change the shape. If you opened
+**Create → Road spline** instead, choose **Draw road** to start. New routes default to
 **Follow landscape**. Select an eligible landscape before starting, or
 the tool picks the only eligible tile. For several tiles, choose **Landscape** beside the drawing controls. Clicks and drags use the first visible heightfield crossing
 along the cursor ray plus clearance. Off-tile clicks and volume edits are
 rejected. Publish pending sculpting first. With no eligible landscape,
-or with Follow landscape off, placement uses **New point Y**.
+or with Follow landscape off, placement uses **New point height (m)**.
 Manual XYZ edits and inserted midpoints remain under your control.
 Loaded routes default to manual placement. Junctions and protected spans
 keep their own height rules. Select the earlier point of a segment to insert a midpoint.
-Use Remove point to delete it. The outline previews the bend. Choose asphalt
+Use Remove point to delete it. The tinted footprint previews the bend through the ground. It does not guarantee clearance. Choose asphalt
 and paint materials or use the supplied defaults.
 
 **Apply road** builds a static mesh and continuous triangle collider.
@@ -80,8 +83,8 @@ before drawing the road.
 3. Adjust heights, width and banking. **Clearance** lowers the bed below
    the road (default 8 cm). **Blend** fades to the existing height over
    0–20 m (default 3 m) beyond a one-sample edge margin. Green lines are
-   nominal shoulder guides. **Apply road and grade terrain** cuts and fills
-   the tile and reports changed samples. Plain **Apply road** leaves
+   nominal shoulder guides. Tick **Grade ground under road** and choose
+   **Apply & grade** to cut and fill the tile. Plain **Apply road** leaves
    terrain alone. Save the scene to keep the result.
 
 Scene Undo/Redo switches the road and landscape together. Grading forks
@@ -99,9 +102,14 @@ budget of 16 million candidate visits.
 
 ### Lift a road over a hill
 
-Under **Snap and grade terrain**, set **Clearance (m)** and choose
-**Lift route to clear terrain**. Inspect the raised outline and the reported
-minimum vertical gap before and after. A negative gap means penetration.
+After a point or width change, an amber footprint means the road cuts
+into the terrain or the clearance check could not run. Read the reason
+above the controls. The preview checks the collision deck when the gesture
+ends. Grading remains a separate choice.
+
+Under **Snap and grade terrain**, set **Clearance (m)**. Choose
+**Lift clear of ground** above the advanced settings. Inspect the raised outline and the reported
+minimum vertical gap after lifting. The amber warning reports penetration.
 Undo to reject the draft change, or use **Apply road** and save. Recheck after changing the route or terrain.
 
 Lift raises every control by the same amount so the shape, banking and
@@ -112,8 +120,9 @@ including the rail bed, pavement and kerbs. Decorative props, sleepers,
 overhead obstacles and visual terrain LOD differences are outside this check.
 
 Select one landscape in a single-landscape scene or both compatible tiles
-below. The whole footprint must fit. Volume-edited landscapes, junctions
-and routes containing protected spans are refused. Split off an approach
+below. The whole footprint must fit. The same check covers level T, crossroads
+and roundabout pieces. Volume edits, forks, railway switches, protected spans
+and approaches linked at an end prevent lifting. Split off an approach
 to keep a bridge fixed. Each pass checks up to one million triangle-cell
 pairs. A second pass verifies the rounded draft before accepting a lift.
 
@@ -122,12 +131,13 @@ Run `tests/RoadClearanceTests.cpp` like the isolated grading test below.
 
 ### Cross a shared edge
 
-In a scene with exactly two landscapes, choose the primary **Target** and
-set **Second tile** to its neighbour under **Follow landscape**.
-Leave it at **This tile only** for single-tile edits. Changing the target clears the
-second choice. This choice is temporary and affects only explicit grading and lifting.
-Follow and Snap still use the primary tile. Turn off Follow to place
-points beyond it and set their heights manually.
+In a scene with exactly two landscapes, select either tile and choose
+**Edit both tiles** then **Draw road**. Check both names above the shape choices.
+Follow, Snap and Lift use the joined surface. Tick **Grade both tiles** only
+when you intend to reshape the ground. To change the target, open **Advanced
+road settings** and choose **Landscape** and **Second tile**. **This tile only**
+limits edits to the primary tile. The pair is a working selection. When
+reopening a saved route, check the targets again before grading.
 
 Both tiles must be unrotated, unscaled, non-prefab planar roots with the
 same dimensions, spacing and base Y. Align a whole edge exactly, with
@@ -136,12 +146,13 @@ sample have centres 64 m apart on X or Z. The pair uses the intersection
 of their height limits. A gap, overlap, mismatched seam, planet chart or
 grade that changes only one tile stops the operation. No automatic repair.
 
-**Apply road and grade terrain** keeps the road elevation and computes
+**Apply & grade** keeps the road elevation and computes
 the shared edge once. Protection from excavations extends across the seam.
 The report counts shared samples once. Both new terrain revisions and the
 road switch in one scene Undo/Redo. A cook failure can leave unreferenced
 revision files, without switching the scene to a partial result.
-Independent subsequent sculpting does not keep the edges linked.
+Use **Edit both tiles** for subsequent strokes across the seam. Grade before
+cutting a water bed. A road can still follow the ground without replacing a water recipe.
 
 Use `JUDAS_TEST_ROAD_PAIR=1` with the Workshop test above for the two-tile
 drive, saved seam, road edit and paired history checks.
@@ -152,11 +163,17 @@ drive. Run the isolated checks with
 
 ## Junctions and route networks
 
-In **Create → Road spline** choose **New road**, then a layout. Click once
-at the centre and again for heading and reach. Drag either handle. The
-arrows show connection points. Apply and save as with an ordinary road.
-Keep both handles level. Junctions have fixed geometry and cannot be
-graded directly. Grade approaches separately.
+Choose **Draw road** on a landscape. Select a junction shape and click once
+to place its centre, or press and drag to aim it. Drag the centre to move
+the entire junction. Drag its second handle to turn or resize it. The arrows
+mark connection points. **Apply junction** leaves the ground alone. Grading
+also works for a level T, crossroads or roundabout on planar ground without
+volume edits. It preserves the raised island and kerb. Grade approaches
+separately. The full **Layout** list in **Advanced road settings** includes
+merges, splits and rail switches.
+
+After applying a junction, use **Start another road or junction** to draw
+an approach. Placing an endpoint nearby does not connect it automatically.
 
 - T-junction and crossroads use a two-lane section. The extra T arm goes
   right looking from the centre toward the heading handle.
@@ -189,7 +206,7 @@ startup and saves on the ring.
 
 To connect, draw a matching open spline with its endpoint within 5 m of a
 junction arrow. Choose the same section and end width. Select the endpoint,
-click **Join selected end to junction**, then Apply. The command levels the
+click **Join end to junction**, then Apply. The command levels the
 end bank and inserts a dedicated alignment handle just inside the approach.
 Leave at least 1 m of straight run outside the junction. The Inspector lists
 the junction and port for each joined end. A nearby unjoined road stays

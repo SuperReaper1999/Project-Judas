@@ -684,6 +684,7 @@ add_library(judas_editor_core STATIC
     src/editor/AnimationTimeline.cpp
     src/editor/WorldTools.cpp
     src/editor/TerrainV2Editor.cpp
+    src/editor/TerrainV2Workspace.cpp
     src/editor/TerrainV2PreviewRenderer.cpp
     src/editor/TerrainV2Creation.cpp
     src/editor/TerrainPlanetPreview.cpp

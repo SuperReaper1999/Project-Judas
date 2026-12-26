@@ -378,7 +378,7 @@ void EditorSceneViewport::DrawWorldControls(EditorContext &context, TerrainV2Edi
     auto &ui = context.panels;
     auto &session = ui.session;
     const bool route = ui.showRoadSpline;
-    const char *title = route ? "Road" : lake.shape == LakeBrush::Draft::River ? "River" :
+    const char *title = route ? "Roads" : lake.shape == LakeBrush::Draft::River ? "River" :
                         lake.shape == LakeBrush::Draft::Coastline ? "Coast" : "Pond";
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(title);
@@ -393,15 +393,8 @@ void EditorSceneViewport::DrawWorldControls(EditorContext &context, TerrainV2Edi
     }
     if (terrain && terrain->Pending()) {
         ImGui::TextWrapped("Update the landscape before editing roads or water. Your draft is kept.");
-        for (const auto &object : context.document.GetScene().Objects()) {
-            if (object.landscape && object.render && object.render->meshAsset == terrain->MeshId()) {
-                if (ImGui::Button("Review landscape edits")) {
-                    context.document.Select(object.id);
-                    ui.showRoadSpline = ui.showLakeBrush = false;
-                }
-                break;
-            }
-        }
+        if (ImGui::Button("Review landscape edits") && terrain->Review(context.document))
+            ui.showRoadSpline = ui.showLakeBrush = false;
         session.active = EditorToolSession::Select;
         return;
     }
@@ -413,11 +406,42 @@ void EditorSceneViewport::DrawWorldControls(EditorContext &context, TerrainV2Edi
         }
     }
     ImGui::Separator();
-    const float footer = route ? WorldDraft::FooterHeight(road.layout ? "Apply junction" : "Apply road",
-                                       session.roadDirty, !road.layout && road.points.size() >= 2) :
+    const float footer = route ? WorldDraft::FooterHeight(road.gradeOnApply ? "Apply & grade" : road.layout ? "Apply junction" : "Apply road",
+                                       session.roadDirty, road.landscape && road.layout <= 3 && road.points.size() >= 2) :
                                  WorldDraft::FooterHeight("Apply", session.waterDirty, false);
     const bool visible = ImGui::BeginChild(route ? "Road draft" : "Water draft", {0, -footer});
     const auto owner = ImGui::GetID("");
+    // An applied recipe belongs to the scene. Scene Undo may swap its mesh
+    // or bed while retaining the same object ID. Reload the actual owner,
+    // never an unrelated selection. An unfinished draft keeps its own history.
+    const auto generation = context.document.Generation();
+    const bool refresh = generation != worldGeneration;
+    const bool opening = ImGui::IsWindowAppearing();
+    if (opening) worldOwnerMissing = false;
+    if (refresh && !opening && !session.reviewPlay) {
+        if (route && !session.roadDirty && road.object) {
+            RoadSpline::Draft current;
+            worldOwnerMissing = !RoadSpline::Load(current, context, road.object);
+            if (!worldOwnerMissing) {
+                current.landscape = road.landscape;
+                current.gradeNeighbour = road.gradeNeighbour;
+                road = std::move(current);
+            }
+            session.resetRoad = true;
+        }
+        if (!route && !session.waterDirty && lake.water) {
+            std::string error;
+            worldOwnerMissing = !LakeBrush::Load(lake, context, error, lake.water);
+            session.resetWater = true;
+        }
+    }
+    worldGeneration = generation;
+    if (worldOwnerMissing) {
+        session.active = EditorToolSession::Select;
+        if (visible) ImGui::TextWrapped("This shape is no longer available. Use scene history to restore it or go back to selection.");
+        ImGui::EndChild();
+        return;
+    }
     if (visible) {
         const InspectorRows rows;
         ImGui::PushItemWidth(-1);
@@ -434,9 +458,9 @@ void EditorSceneViewport::DrawWorldControls(EditorContext &context, TerrainV2Edi
             if (ImGui::IsWindowAppearing() && !session.waterDirty && !session.reviewPlay) {
                 lake = {};
                 const auto *selected = context.document.SelectedObject();
-                if (selected && (selected->basicWater || selected->fluidVolume)) {
+                if (selected && (selected->basicWater || selected->fluidVolume || selected->landscape)) {
                     std::string error;
-                    if (!LakeBrush::Load(lake, context, error)) ui.status = error;
+                    if (!LakeBrush::Load(lake, context, error) && !selected->landscape) ui.status = error;
                 }
                 session.resetWater = true;
             }
@@ -452,6 +476,7 @@ void EditorSceneViewport::DrawWorldControls(EditorContext &context, TerrainV2Edi
         if (route) RoadSpline::Footer(road, context, terrain);
         else LakeBrush::Footer(lake, context, terrain);
         ImGui::PopID();
+        worldGeneration = context.document.Generation();
     }
 }
 
@@ -505,18 +530,16 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     bool terrainTarget = false;
     if (terrain && terrain->Loaded()) {
         terrain->Prepare(renderer, context.panels);
-        picker.SetDraftMesh(terrain->MeshId(), terrain->Preview());
+        // A joined draft is centred between the owners. Keep the original
+        // tile hit proxies for normal selection and use the draft for dabs.
+        picker.SetDraftMesh(terrain->MeshId(), terrain->Paired() ? nullptr : terrain->Preview());
         Scene flat;
         std::string error;
         if (FlattenHierarchy(context.document.GetScene(), flat, error)) {
             glm::vec3 ro, rd;
             ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), ro, rd);
-            const bool canSculpt = viewportOwnsMouse && context.document.Selection().size() == 1 &&
-                                   session.active == Tool::Brush;
-            const auto *selected = context.document.SelectedObject();
-            terrainTarget = terrain->Editing() && context.document.Selection().size() == 1 &&
-                            selected && selected->landscape && selected->render &&
-                            selected->render->meshAsset == terrain->MeshId();
+            terrainTarget = terrain->Editing() && terrain->Matches(context.document);
+            const bool canSculpt = viewportOwnsMouse && terrainTarget && session.active == Tool::Brush;
             brushOwns = terrain->Stroke(flat, context.document.Selected(), ro, rd,
                                         canSculpt && ImGui::IsMouseClicked(ImGuiMouseButton_Left),
                                         canSculpt && io.MouseDown[ImGuiMouseButton_Left],
@@ -551,14 +574,28 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     if (context.panels.showRoadSpline || context.panels.showLakeBrush)
         ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), roadOrigin, roadRay);
 
+    sketch.Clear();
+    // A Discard click can close its Inspector before the viewport runs.
+    // Consume that reset now, so a discarded draft cannot still block Play.
+    if (!context.panels.showRoadSpline && session.resetRoad) {
+        roadHistory.Clear();
+        beforeRoad.reset();
+        session.resetRoad = false;
+    }
+    if (!context.panels.showLakeBrush && session.resetWater) {
+        lakeHistory.Clear();
+        beforeWater.reset();
+        session.resetWater = false;
+    }
     if (context.panels.showRoadSpline) {
         if (session.active == Tool::Route) gizmoLines.Clear();
+        const auto revision = roadHistory.revision;
         auto before = beforeRoad ? std::move(*beforeRoad) : road;
         beforeRoad.reset();
         before.dragging = false;
         before.dragSurface.reset();
         roadActive = RoadSpline::Tool(road, context, gizmoLines, viewportOwnsMouse && !brushOwns,
-                                      roadOrigin, roadRay, terrain);
+                                      roadOrigin, roadRay, terrain, sketch);
         if (session.resetRoad || before.scene != road.scene) {
             roadHistory.Clear();
             session.resetRoad = false;
@@ -568,8 +605,11 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                                 d.kind, d.width, d.walk, d.kerb, d.spacing, d.offset, d.asphalt,
                                 d.paint, d.trim, d.model, d.prop, d.sections);
             };
-            const bool changed = inputs(before) != inputs(road);
+            const bool changed = (!before.points.empty() || !road.points.empty()) && inputs(before) != inputs(road);
             roadHistory.Observe(before, road, changed, held, escape || io.AppFocusLost);
+            // Run the bounded deck query once on release, never per viewport frame.
+            if (roadHistory.start) road.groundWarning.clear();
+            else if (roadHistory.revision != revision) RoadSpline::CheckGround(road, context);
             if (changed && !escape) session.active = Tool::Route;
         }
         if (!context.panels.showRoadSpline && session.active == Tool::Route) session.active = Tool::Select;
@@ -578,9 +618,9 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         if (session.active == Tool::Body) gizmoLines.Clear();
         auto before = beforeWater ? std::move(*beforeWater) : lake;
         beforeWater.reset();
-        before.dragging = false;
+        before.dragging = before.creatingPond = before.movingPond = false;
         lakeActive = LakeBrush::Tool(lake, context, gizmoLines, viewportOwnsMouse && !brushOwns,
-                                     roadOrigin, roadRay, terrain);
+                                     roadOrigin, roadRay, terrain, sketch);
         if (session.resetWater || before.scene != lake.scene || !before.terrain) {
             lakeHistory.Clear();
             session.resetWater = false;
@@ -589,7 +629,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                 return std::tie(d.points, d.shape, d.confluence, d.linked, d.mode, d.cell, d.edge, d.width, d.current,
                                 d.terrain, d.second, d.level, d.depth, d.bank);
             };
-            const bool changed = inputs(before) != inputs(lake);
+            const bool changed = (!before.points.empty() || !lake.points.empty()) && inputs(before) != inputs(lake);
             lakeHistory.Observe(before, lake, changed, held, escape || io.AppFocusLost);
             if (changed && !escape) session.active = Tool::Body;
         }
@@ -744,7 +784,8 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     }
     // Replace only the baked mesh in each pass. Shadow cascades and the camera
     // share this scene, so drawing a draft must never clear authored visibility.
-    const std::string_view previewMesh = terrain && terrain->Loaded() && terrain->Preview()
+    if (terrain && terrain->Paired()) terrain->HidePair(scene);
+    const std::string_view previewMesh = terrain && !terrain->Paired() && terrain->Loaded() && terrain->Preview()
         ? std::string_view(terrain->MeshId()) : std::string_view{};
     auto shadowScene=JudasLighting::AuthoredShadowScene(scene,context.host.Resources());
     for(const auto& region:regionPreview){

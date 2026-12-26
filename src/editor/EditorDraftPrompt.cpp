@@ -97,16 +97,14 @@ bool EditorProjectWorkflow::ConfirmDrafts(EditorContext &c, EditorProjectService
         if (services.spriteSheets && services.spriteSheets->Dirty())
             panel("sprite sheet", "Save or discard your frame edits.", ui.showSpriteSheetEditor, "Sprite sheets and frame animation");
         if (services.terrain && (quitting ? services.terrain->Unsaved() : services.terrain->Pending())) {
-            drafts.push_back({"landscape", "Save and update the terrain or discard your changes.", [&] {
-                for (const auto &object : c.document.GetScene().Objects()) {
-                    if (object.landscape && object.render && object.render->meshAsset == services.terrain->MeshId()) {
-                        c.document.Select(object.id);
-                        ui.showInspector = true;
-                        ui.showRoadSpline = ui.showLakeBrush = false;
-                        ui.inspectorTask.clear();
-                        ui.focusCommandWindow = "Inspector";
-                        return;
-                    }
+            drafts.push_back({"landscape", services.terrain->Paired() ? "Apply both tiles or discard the brush draft." :
+                              "Save and update the terrain or discard your changes.", [&] {
+                if (services.terrain->Review(c.document)) {
+                    ui.showInspector = true;
+                    ui.showRoadSpline = ui.showLakeBrush = false;
+                    ui.inspectorTask.clear();
+                    ui.focusCommandWindow = "Inspector";
+                    return;
                 }
                 ui.showTerrain = true;
                 ui.focusCommandWindow = "Terrain - sculpt / paint";

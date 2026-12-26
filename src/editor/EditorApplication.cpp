@@ -456,10 +456,10 @@ int EditorApplication::Run(int argc, char **argv) {
         m_preferences.Draw(m_panels);
         if (m_terrain)
             m_terrain->PollCook(m_document, m_panels, requests);
-        m_panels.landscapeControls = [this](const SceneObject &object) {
+        m_panels.landscapeControls = [this, &context](const SceneObject &object) {
             if (!m_terrain)
                 m_terrain = std::make_unique<TerrainV2Editor>();
-            m_terrain->Inspector(m_document, m_panels, object);
+            m_terrain->Inspector(context, object);
         };
         m_panels.worldControls = [this, &context] {
             m_sceneViewport.DrawWorldControls(context, m_terrain.get());

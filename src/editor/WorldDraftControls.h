@@ -12,6 +12,58 @@
 namespace WorldDraft {
 enum class Choice { None, Apply, Discard };
 
+// Draw the plan view beside a real named, keyboard-focusable action. Fall
+// back to the text when a narrow Inspector has no room for the diagram.
+enum class Shape { Road, Tee, Cross, Circle, Pond, River, Coast };
+inline bool ShapeButton(const char *label, Shape shape, bool selected, float width) {
+    const float size = ImGui::GetFontSize();
+    const auto pad = ImGui::GetStyle().FramePadding.x;
+    const bool icon = width >= ImGui::CalcTextSize(label).x + 2 * pad + 1.7f * size;
+    const bool hit = EditorDesign::ActionButton(label, selected ? EditorDesign::Tone::Primary : EditorDesign::Tone::Secondary,
+                                                {width, 0}, icon ? size * 1.5f : 0);
+    if (!icon || !ImGui::IsItemVisible()) return hit;
+    auto *draw = ImGui::GetWindowDrawList();
+    const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+    const auto color = ImGui::GetColorU32(selected ? EditorVisuals::AccentColor() : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    auto at = [&](float x, float y) { return ImVec2(lo.x + pad + x * size, (lo.y + hi.y) * .5f + (y - .5f) * size); };
+    auto line = [&](float x, float y, float u, float v) { draw->AddLine(at(x, y), at(u, v), color, .16f * size); };
+    switch (shape) {
+    case Shape::Tee:
+    case Shape::Cross:
+        line(0, .5f, 1, .5f);
+        line(.5f, 0, .5f, shape == Shape::Tee ? .5f : 1);
+        break;
+    case Shape::Road:
+    case Shape::River:
+        draw->AddBezierCubic(at(.1f, 1), at(.15f, .1f), at(.9f, .9f), at(.9f, 0), color, size * .21f);
+        break;
+    case Shape::Circle:
+        draw->AddCircle(at(.5f, .5f), size * .28f, color, 20, size * .14f);
+        line(.5f, 0, .5f, .23f); line(.5f, .77f, .5f, 1);
+        line(0, .5f, .23f, .5f); line(.77f, .5f, 1, .5f);
+        break;
+    case Shape::Pond:
+        draw->AddCircleFilled(at(.5f, .5f), size * .42f, color);
+        break;
+    case Shape::Coast:
+        for (float y : {.27f, .72f})
+            draw->AddBezierCubic(at(0, y), at(.36f, y - .4f), at(.66f, y + .4f), at(1, y), color, .14f * size);
+        break;
+    }
+    return hit;
+}
+
+inline bool Option(const char *name, bool active, float width) {
+    return active ? EditorDesign::HighlightButton(name, {width, 0}) : ImGui::Button(name, {width, 0});
+}
+
+inline void Ground(const Scene &scene, SceneObjectId first, SceneObjectId second) {
+    const auto *a = scene.Find(first), *b = scene.Find(second);
+    if (second) ImGui::TextWrapped("%s  +  %s", a ? a->name.c_str() : "Missing tile", b ? b->name.c_str() : "Missing tile");
+    else if (a) ImGui::TextWrapped("%s", a->name.c_str());
+}
+
+
 inline bool FitsPair(const char *label) {
     const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * .5f;
     return half >= std::max(ImGui::CalcTextSize("Discard draft").x, ImGui::CalcTextSize(label).x) +

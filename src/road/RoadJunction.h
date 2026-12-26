@@ -88,7 +88,8 @@ struct Deck {
 // All surfaces share the same local plane and throat endpoints. Only the
 // driving surface and island enter physics. Paint is part of the same deck.
 template<class Definition>
-inline bool Junction(const Definition& d,Network& graph,Bend* output,std::string& error){
+inline bool Junction(const Definition& d,Network& graph,Bend* output,std::string& error,
+                     std::vector<std::array<glm::vec3,3>>* footprint=nullptr){
     using V=glm::vec2;
     auto fail=[&](const char* text){error=text;return false;};
     if(d.points.size()!=2 || d.layout<Tee || d.layout>Turnout || d.loop || d.walk!=0 || !d.model.empty())
@@ -112,6 +113,10 @@ inline bool Junction(const Definition& d,Network& graph,Bend* output,std::string
     Deck deck;
     std::array<MeshData,4> parts;
     auto quad=[&](V a,V b,V c,V e,int slot=0,float y=0.f,bool physical=true){
+        if(footprint && physical){
+            footprint->push_back({world(a,y),world(b,y),world(c,y)});
+            footprint->push_back({world(a,y),world(c,y),world(e,y)});
+        }
         if(!output)return;
         auto add=[&](MeshData& m){
             unsigned first=unsigned(m.vertices.size());

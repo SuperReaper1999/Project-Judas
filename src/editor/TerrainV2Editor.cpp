@@ -1,5 +1,7 @@
 #include "../SurfaceName.h"
 #include "EditorLocalHistory.h"
+#include "EditorContext.h"
+#include "LandscapeScope.h"
 #include "InspectorFieldLabel.h"
 #include "TerrainV2Editor.h"
 #include "../../third_party/nlohmann/json.hpp"
@@ -43,7 +45,25 @@ std::vector<TerrainV2::ChunkKey> All(const TerrainV2::Source &s) {
     return keys;
 }
 } // namespace
+void TerrainV2Editor::StartPairPreview(TerrainV2::Source combined, EditorPanelState &state) {
+    activeProject = loaded = resetPending = appearanceDirty = true;
+    error.clear();
+    dirty = productsDirty = false;
+    meshId = paired->a.mesh;
+    path = "pair:" + paired->a.terrain + "/" + paired->b.terrain;
+    source = std::move(combined);
+    ++revision;
+    ReadPalette();
+    undo.clear();
+    redo.clear();
+    ClearPreview();
+    brush.radius = std::clamp(std::max(brush.radius, source.spacing * 2), source.spacing, 128.f);
+    Queue(All(source), state);
+}
+
 bool TerrainV2Editor::Open(EditorPanelState &state) {
+    paired.reset();
+    error.clear();
     TerrainV2::Source next;
     auto bytes = Read(path);
     if (!TerrainV2::Parse(bytes, next, error))
@@ -285,6 +305,7 @@ bool TerrainV2Editor::ProcessSource(EditorDocument &doc, EditorPanelState &state
     if (projectKey != state.project->ProjectFile()) {
         if (dirty || Busy())
             return Active();
+        paired.reset();
         projectKey = state.project->ProjectFile();
 
         activeProject = false;
@@ -357,6 +378,20 @@ bool TerrainV2Editor::DrawWindow(EditorDocument &doc, EditorPanelState &state) {
         return true;
     ImGui::SetNextWindowSize({480, 650}, ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Terrain - sculpt / paint", &state.showTerrain)) {
+        ImGui::End();
+        return true;
+    }
+    if (paired) {
+        ImGui::TextWrapped("Two tiles are open together in the Inspector.");
+        if (ImGui::Button("Show both tiles") && Review(doc)) {
+            state.showInspector = true;
+            state.inspectorTask.clear();
+            state.focusCommandWindow = "Inspector";
+            state.showTerrain = false;
+        }
+        ImGui::BeginDisabled(Busy() || gesture);
+        if (ImGui::Button(dirty ? "Discard pair draft" : "Leave pair")) ClosePair(state);
+        ImGui::EndDisabled();
         ImGui::End();
         return true;
     }
@@ -516,9 +551,16 @@ bool TerrainV2Editor::Stroke(const Scene &scene, SceneObjectId id, glm::vec3 ori
     }
     if ((!down || !focused) && gesture) {
         gesture = false;
-        undo.push_back(std::move(before));
-        redo.clear();
-        TrimHistory();
+        if (before.heights != source.heights || before.weights != source.weights ||
+            before.edits.size() != source.edits.size()) {
+            undo.push_back(std::move(before));
+            redo.clear();
+            TrimHistory();
+        } else {
+            dirty = wasDirty;
+            productsDirty = neededUpdate;
+            before = {};
+        }
     }
     if (cancel && focused && editing) {
         editing = false;
@@ -527,16 +569,17 @@ bool TerrainV2Editor::Stroke(const Scene &scene, SceneObjectId id, glm::vec3 ori
     }
     if (!editing || !focused)
         return false;
-    auto *object = scene.Find(id);
+    if (paired && !PairValid(scene)) return false;
+    auto *object = scene.Find(paired ? paired->a.id : id);
     if (!object || !object->render || object->render->meshAsset != meshId)
         return false;
     if (!previewData)
         return down;
     glm::vec3 hit;
     const auto inverse = glm::inverse(object->transform.rotation);
-    if (!previewData->Pick(inverse * (origin - object->transform.position), inverse * direction,
-                           hit))
-        return gesture;
+    const auto pivot = paired ? (paired->a.position + paired->b.position) * .5f : object->transform.position;
+    if (!previewData->Pick(inverse * (origin - pivot), inverse * direction, hit))
+        return gesture || down;
     brushHint = TerrainV2::Edit{TerrainV2::Edit::Kind::Remove, hit, brush.radius};
     const bool flat = gesture ? Flattening() : mode == 2 ||
                 (mode == 0 && ImGui::GetCurrentContext() && ImGui::GetIO().KeyShift &&
@@ -549,7 +592,7 @@ bool TerrainV2Editor::Stroke(const Scene &scene, SceneObjectId id, glm::vec3 ori
                 p[j] = hit;
                 p[j][(axis + 1) % 3] += std::cos(a) * brush.radius;
                 p[j][(axis + 2) % 3] += std::sin(a) * brush.radius;
-                p[j] = object->transform.position + object->transform.rotation * p[j];
+                p[j] = pivot + object->transform.rotation * p[j];
             }
             footprint.Line(p[0], p[1], flat ? glm::vec3(1,.78f,.25f) : glm::vec3(.2f,.95f,.8f));
         }
@@ -573,6 +616,12 @@ bool TerrainV2Editor::Stroke(const Scene &scene, SceneObjectId id, glm::vec3 ori
         status = error;
     return down;
 }
+void TerrainV2Editor::HidePair(Scene &frame) {
+    drawingPair = preview && PairValid(frame);
+    if (!drawingPair) return;
+    frame.Find(paired->a.id)->renderVisible = false;
+    frame.Find(paired->b.id)->renderVisible = false;
+}
 void TerrainV2Editor::Draw(Renderer &renderer, const Scene &scene, ResourceManager &resources) {
     if (!loaded || !preview)
         return;
@@ -588,16 +637,18 @@ void TerrainV2Editor::Draw(Renderer &renderer, const Scene &scene, ResourceManag
         normal = resources.TryGetTexture(source.materialDetail.normalTexture);
     }
     for (auto &object : scene.Objects())
-        if (object.renderVisible && object.render && object.render->visible &&
-            object.render->meshAsset == meshId && (!renderer.IsShadowPass() || object.render->castShadows)) {
+        if ((paired ? drawingPair && object.id == paired->a.id : object.renderVisible) &&
+            object.render && object.render->visible && object.render->meshAsset == meshId &&
+            (!renderer.IsShadowPass() || object.render->castShadows)) {
+            const auto pivot = paired ? (paired->a.position + paired->b.position) * .5f : object.transform.position;
             renderer.SetRenderLayer(object.renderLayer);
             renderer.SetMaterialBindings(BuildRenderMaterialBindings(&resources, *object.render));
             renderer.BeginTerrainMaterial(
                 weights, layers, source.layerColours,
-                glm::inverse(glm::translate(glm::mat4(1), object.transform.position) *
+                glm::inverse(glm::translate(glm::mat4(1), pivot) *
                              glm::mat4_cast(object.transform.rotation)),
                 source.materialDetail, normal);
-            previewRenderer.Draw(renderer, object.transform.position, object.transform.rotation,
+            previewRenderer.Draw(renderer, pivot, object.transform.rotation,
                                  object.render->color, brushHint);
             renderer.EndTerrainMaterial();
         }
@@ -606,7 +657,8 @@ bool TerrainV2Editor::Guard(EditorPanelState &state) {
     if (Pending()) {
         if (!state.showInspector || !ImGui::GetCurrentContext() || inspectorFrame != ImGui::GetFrameCount())
             state.showTerrain = true;
-        error = "Save and update terrain, or discard the source edits, before Play or closing.";
+        error = paired ? "Apply both tiles or discard the brush draft before continuing." :
+                         "Save and update terrain, or discard the source edits, before Play or closing.";
         state.status = error;
         return false;
     }
@@ -645,8 +697,7 @@ void TerrainV2Editor::Undo(EditorPanelState &state) {
         source = std::move(undo.back());
         ReadPalette();
         undo.pop_back();
-        dirty = true;
-        productsDirty = true;
+        productsDirty = dirty = !paired || PairChanged();
         ++revision;
         appearanceDirty = true;
         Queue(All(source), state);
@@ -660,8 +711,7 @@ void TerrainV2Editor::Redo(EditorPanelState &state) {
         source = std::move(redo.back());
         ReadPalette();
         redo.pop_back();
-        dirty = true;
-        productsDirty = true;
+        productsDirty = dirty = !paired || PairChanged();
         ++revision;
         appearanceDirty = true;
         Queue(All(source), state);
@@ -684,34 +734,46 @@ void TerrainV2Editor::PollCook(EditorDocument &doc, EditorPanelState &state, Edi
     }
 }
 
-void TerrainV2Editor::Inspector(EditorDocument &doc, EditorPanelState &state, const SceneObject &object) {
-    auto matches = [&] {
-        return loaded && projectKey == state.project->ProjectFile() && object.render &&
-               object.render->meshAsset == meshId;
-    };
+void TerrainV2Editor::Inspector(EditorContext &context, const SceneObject &object) {
+    auto &doc = context.document;
+    auto &state = context.panels;
+    auto matches = [&] { return projectKey == state.project->ProjectFile() && Matches(doc); };
     if (!state.project || !object.landscape || !object.render || !state.importJobs)
         return;
     ImGui::PushID("Landscape tools");
-    ImGui::BeginDisabled(Busy() || gesture || creation.Active());
+    const auto *other = LandscapeScope::Partner(doc, object.id);
+    ScopeControls(context, object, other);
+    if (paired && !matches() && !Pending()) ClosePair(state);
+    if (paired && !PairValid(doc.GetScene())) {
+        ImGui::TextWrapped("The original pair is no longer available. Undo the scene change or discard this draft.");
+        ImGui::BeginDisabled(Busy() || gesture);
+        if (ImGui::Button("Discard pair draft")) ClosePair(state);
+        ImGui::EndDisabled();
+        ImGui::PopID();
+        return;
+    }
+    ImGui::BeginDisabled(Busy() || gesture || creation.Active() || (!matches() && Pending()));
     auto *storage = ImGui::GetStateStorage();
     const auto materialsId = ImGui::GetID("Edit materials");
     const bool palette = matches() && !editing && storage->GetBool(materialsId);
     const float gap = ImGui::GetStyle().ItemSpacing.x;
     const float available = ImGui::GetContentRegionAvail().x;
     const float wide = ImGui::CalcTextSize("Materials").x + 2 * ImGui::GetStyle().FramePadding.x;
-    const bool row = available >= wide + 2 * (gap + ImGui::CalcTextSize("Sculpt").x + 2 * ImGui::GetStyle().FramePadding.x);
-    const float shortWidth = row ? (available - wide - gap * 2) * .5f : (available - gap) * .5f;
+    const bool row = other || available >= wide + 2 * (gap + ImGui::CalcTextSize("Sculpt").x + 2 * ImGui::GetStyle().FramePadding.x);
+    const float shortWidth = row && !other ? (available - wide - gap * 2) * .5f : (available - gap) * .5f;
     const auto tab = [](const char *label, bool active, float width) {
         return active ? EditorDesign::HighlightButton(label, {width, 0}) : ImGui::Button(label, {width, 0});
     };
     const bool sculpt = tab("Sculpt", matches() && editing && mode != 4, shortWidth);
     ImGui::SameLine();
     const bool paint = tab("Paint", matches() && editing && mode == 4, shortWidth);
-    if (row) ImGui::SameLine();
-    const bool materials = tab("Materials", palette, -1);
+    if (row && !other) ImGui::SameLine();
+    const bool materials = !other && tab("Materials", palette, -1);
     ImGui::EndDisabled();
     if (sculpt || paint || materials) {
-        if (!matches()) {
+        if (!matches() && other) {
+            if (ProcessSource(doc, state)) OpenPair(context, object, *other);
+        } else if (!matches()) {
             state.terrainEditAsset = object.landscape->asset;
             ProcessSource(doc, state);
             state.terrainEditAsset.clear();
@@ -729,9 +791,9 @@ void TerrainV2Editor::Inspector(EditorDocument &doc, EditorPanelState &state, co
         ImGui::TextWrapped("%s", error.c_str());
     if (matches()) {
         inspectorFrame = ImGui::GetFrameCount();
-        BrushControls(state, true, storage->GetBool(materialsId) && !editing);
+        BrushControls(state, true, !other && storage->GetBool(materialsId) && !editing, &context);
     }
-    if (creation.NeighbourControls(doc, state, object, Pending() || state.session.roadDirty ||
+    if (!other && creation.NeighbourControls(doc, state, object, Pending() || state.session.roadDirty ||
                                     state.session.waterDirty || doc.EditInProgress(), neighbourPreview)) {
         editing = false;
         storage->SetBool(materialsId, false);
@@ -740,7 +802,7 @@ void TerrainV2Editor::Inspector(EditorDocument &doc, EditorPanelState &state, co
     ImGui::PopID();
 }
 
-void TerrainV2Editor::BrushControls(EditorPanelState &state, bool inInspector, bool materials) {
+void TerrainV2Editor::BrushControls(EditorPanelState &state, bool inInspector, bool materials, EditorContext *context) {
     ImGui::Separator();
     if (!inInspector && ImGui::Checkbox("Brush in scene view", &editing) && editing)
         FocusBrushScene(state);
@@ -748,7 +810,7 @@ void TerrainV2Editor::BrushControls(EditorPanelState &state, bool inInspector, b
     if (!inInspector || editing) {
         ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * .56f);
         const char *modes[] = {"Raise", "Lower", "Flatten", "Smooth", "Paint", "Excavate", "Add rock"};
-        if (ImGui::Combo(InspectorFieldLabel("Tool", nullptr, 7.f), &mode, modes, 7)) {
+        if (ImGui::Combo(InspectorFieldLabel("Tool", nullptr, 7.f), &mode, modes, paired ? 5 : 7)) {
             editing = true;
             FocusBrushScene(state);
         }
@@ -793,7 +855,9 @@ void TerrainV2Editor::BrushControls(EditorPanelState &state, bool inInspector, b
         ImGui::PopItemWidth();
         ImGui::TextDisabled("Esc stops the brush");
     }
-    ImGui::TextWrapped("%s", cook ? "Updating playable terrain..." :
+    ImGui::TextWrapped("%s", paired ? (dirty ? "Both tiles in preview. Apply, then save the scene." :
+                                              "One brush across the shared edge.") :
+        cook ? "Updating playable terrain..." :
         PaletteDirty() ? "Material changes waiting to be applied." :
         dirty ? "Terrain draft. Save and update before Play." :
         productsDirty ? "Saved. Update before Play." : "Terrain up to date.");
@@ -825,10 +889,21 @@ void TerrainV2Editor::BrushControls(EditorPanelState &state, bool inInspector, b
         }
     }
     const auto width = ImGui::GetContentRegionAvail().x;
-    const char *save = inInspector ? "Save & update" : "Save and update playable terrain";
+    const char *save = paired ? "Apply both tiles" : inInspector ? "Save & update" : "Save and update playable terrain";
     const bool pair = ImGui::CalcTextSize(save).x + ImGui::CalcTextSize("Discard").x +
                       ImGui::GetStyle().FramePadding.x * 4 + ImGui::GetStyle().ItemSpacing.x <= width;
     const float reserve = ImGui::CalcTextSize("Discard").x + ImGui::GetStyle().FramePadding.x * 2;
+    if (paired) {
+        ImGui::BeginDisabled(!dirty || !context);
+        const bool apply = EditorDesign::HighlightButton(save, {pair ? width - reserve - ImGui::GetStyle().ItemSpacing.x : -1, 0});
+        ImGui::EndDisabled();
+        if (pair) ImGui::SameLine();
+        const bool discard = ImGui::Button("Discard", {pair ? reserve : -1, 0});
+        if (discard || (apply && context && PublishPair(*context))) ClosePair(state);
+        ImGui::EndDisabled();
+        if (!error.empty()) ImGui::TextWrapped("%s", error.c_str());
+        return;
+    }
     if (EditorDesign::HighlightButton(save, {pair ? width - reserve - ImGui::GetStyle().ItemSpacing.x : -1, 0})) {
         ApplyPalette();
         const auto bytes = TerrainV2::Serialize(source);

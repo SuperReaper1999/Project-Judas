@@ -123,12 +123,18 @@ Live values and their temporary locks remain separate during Play.
   Choose [**Add neighbouring tile...**](TERRAIN_V2.md#create-and-edit-a-landscape)
   and a side to extend the landscape. Manual placement is under **Advanced
   landscape properties → Landscape transform**. Use **Save & update** for
-  terrain edits and save the scene separately. Open
-  Road spline or Water Brush from the landscape Inspector. The controls stay
-  in the Inspector. A retained draft takes priority over loading another
-  selection. Use **Back to selection** to see object properties again. Opening a tool does not discard a draft or
-  grade terrain. Use **Apply road and grade terrain** only for intentional
-  terrain edits. Save the scene after applying.
+  a single tile. To work over a seam choose **Edit both tiles**, then
+  **Sculpt** or **Paint**. **Apply both tiles** changes both surfaces in one
+  scene edit. Use **View from above** to frame them.
+- **Draw road** offers **Road**, **T-junction**, **Crossroads** and
+  **Roundabout**. Click once for a complete junction and drag the outer
+  handle to turn or resize it. **Apply & grade** only appears when you
+  explicitly choose to reshape the ground. **Draw water** offers **Pond**,
+  **River** and **Coast**. Drag a pond out from its centre. With two tiles
+  selected choose **Draw river** to cross the edge. The coloured preview
+  shows your footprint. Check the applied result and save the scene.
+  **Back to selection** restores the object Inspector. An unfinished draft
+  takes priority over loading another selection.
 - **Edit UI document** opens the bound shared UI asset by ID in its own dock.
   Pick a text element to edit its label and anchor above the layout details.
   An anchor preset resets the offset. A localization key can override the label.
@@ -216,10 +222,10 @@ mid-drag retains that stroke's variant until mouse-up. One stroke is one Undo.
 Shift + right-drag still looks around in place without sculpting.
 Choose **Tool → Flatten** to work without a modifier. Lower, Smooth, Paint,
 Excavate and Add rock remain available. Publish the source with
-**Save & update** before drawing on it. Opening Road spline or Water Brush
-leaves Scene picking available. Choose
-**Draw road** or **Draw water** to start placing points. A new or explicitly
-loaded route/body also enters drawing. **Pause drawing** returns to selection.
+**Save & update** for a single tile or **Apply both tiles** for a selected
+pair. Opening a tool from Create or search leaves Scene picking available.
+Choose **Draw road** or **Draw water** to start. Drawing actions on the
+selected landscape enter the tool directly. **Pause drawing** returns to selection.
 Escape exits drawing and retains completed draft edits. Reopen the same tool
 to resume, apply or discard. A pending road or water draft blocks scene Save,
 Play and project replacement. Applying changes the authored scene. Save it

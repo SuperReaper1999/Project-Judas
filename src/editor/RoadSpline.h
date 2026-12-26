@@ -8,6 +8,7 @@ namespace TerrainV2 { struct Source; }
 #include <vector>
 
 class DebugLineList;
+struct WorldSketch;
 class TerrainV2Editor;
 struct EditorContext;
 namespace RoadSpline {
@@ -33,19 +34,22 @@ struct Draft : Profile {
     bool dragging = false;
     // Session only. Applied and reloaded roads never opt into placement implicitly.
     bool followTerrain = true;
+    std::string groundWarning; // Inspector preview only, outside the recipe
+    bool gradeOnApply = false; // Explicit for this apply only. Never part of the recipe.
     std::shared_ptr<const TerrainV2::Source> dragSurface;
     unsigned long long object = 0;
     std::string mesh, scene, message;
 };
-bool Load(Draft&, EditorContext&);
+bool Load(Draft&, EditorContext&, unsigned long long owner=0);
 bool Join(Draft&,EditorContext&,std::string&);
 bool ExportGraph(EditorContext&,std::string&);
 bool PlacePoint(Draft&, EditorContext&, glm::vec3 origin, glm::vec3 ray, bool moving,
                 TerrainV2Editor* terrain = nullptr);
 bool Snap(Draft&, EditorContext&, bool selectedOnly, std::string& error);
+void CheckGround(Draft&,EditorContext&);
 bool Lift(Draft&,EditorContext&,std::string&);
 bool Apply(Draft&, EditorContext&, std::string& error, bool grade=false);
 void Controls(Draft&, EditorContext&, TerrainV2Editor*);
 void Footer(Draft&, EditorContext&, TerrainV2Editor*);
-bool Tool(Draft&, EditorContext&, DebugLineList&, bool, glm::vec3 origin, glm::vec3 direction, TerrainV2Editor*);
+bool Tool(Draft&, EditorContext&, DebugLineList&, bool, glm::vec3 origin, glm::vec3 direction, TerrainV2Editor*, WorldSketch&);
 }

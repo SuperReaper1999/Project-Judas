@@ -8,12 +8,19 @@
 #include "terrain/TerrainSource.h"
 #include <map>
 
+struct EditorContext;
+
 // Owns terrain source, gestures, worker products and viewport presentation.
 class TerrainV2Editor {
     friend class EditorAutomation; // Read back actual heights during desktop gesture checks.
   public:
     bool Panel(EditorDocument &, EditorPanelState &, EditorRequests &);
-    void Inspector(EditorDocument &, EditorPanelState &, const SceneObject &);
+    void Inspector(EditorContext &, const SceneObject &);
+    bool Matches(const EditorDocument &) const;
+    bool Review(EditorDocument &) const;
+    bool Paired() const { return paired.has_value(); }
+    // Called on the frame's flattened presentation copy only.
+    void HidePair(Scene &);
     void PollCook(EditorDocument &, EditorPanelState &, EditorRequests &);
     const DebugLineList &NeighbourPreview() const { return neighbourPreview; }
     void Prepare(Renderer &, const EditorPanelState &);
@@ -50,6 +57,24 @@ class TerrainV2Editor {
     const DebugLineList &Footprint() const { return footprint; }
 
   private:
+    struct Pair {
+        struct Tile {
+            SceneObjectId id = 0;
+            glm::vec3 position{};
+            std::string terrain, mesh, fingerprint;
+        } a, b;
+        TerrainV2::Source first, second;
+        std::string scene;
+    };
+    std::optional<Pair> paired;
+    bool drawingPair = false;
+    bool OpenPair(EditorContext &, const SceneObject &, const SceneObject &);
+    void StartPairPreview(TerrainV2::Source, EditorPanelState &);
+    bool PublishPair(EditorContext &);
+    void ClosePair(EditorPanelState &);
+    bool PairChanged() const;
+    bool PairValid(const Scene &) const;
+    void ScopeControls(EditorContext &, const SceneObject &, const SceneObject *);
     struct Task {
         JobHandle job;
         uint64_t revision = 0;
@@ -87,7 +112,7 @@ class TerrainV2Editor {
     bool productsDirty = false, resetPending = false;
     bool DrawWindow(EditorDocument &, EditorPanelState &);
     bool ProcessSource(EditorDocument &, EditorPanelState &);
-    void BrushControls(EditorPanelState &, bool inInspector = false, bool materials = false);
+    void BrushControls(EditorPanelState &, bool inInspector = false, bool materials = false, EditorContext *context = nullptr);
     bool Open(EditorPanelState &);
     void ClearPreview() {
         preview.reset();

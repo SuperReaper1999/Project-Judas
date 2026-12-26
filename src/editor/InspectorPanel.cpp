@@ -5,6 +5,7 @@
 #include "InspectorTransform.h"
 #include "TransformField.h"
 #include "InspectorTasks.h"
+#include "LandscapeScope.h"
 #include "SceneSerialization.h"
 #include "ComponentEditors.h"
 #include "EditorPanelWidgets.h"
@@ -320,6 +321,16 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     auto liveScripts = SelectedLiveScripts(doc, state);
     if (state.mode == EditorMode::Edit && doc.Selection().size() > 1) {
         const InspectorRows rows;
+        const auto *land = doc.SelectedObject();
+        if (state.landscapeControls && LandscapeScope::Tile(land) && LandscapeScope::Partner(doc, land->id)) {
+            state.landscapeControls(*land);
+            // A pair is still a normal editable selection. Its transforms
+            // should not displace the tools that actually cross the seam.
+            if (!InspectorDisclosure("Transform both tiles", false)) {
+                ImGui::End();
+                return;
+            }
+        }
         auto &batch = state.selectionEdit;
         if (batch.targets != doc.Selection() || batch.generation != doc.Generation()) {
             batch = {};
@@ -526,7 +537,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                            state.inspectorTask.empty() && state.assets && state.assets->Find(o->landscape->asset);
     // Keep authored coordinates immediately below the identity. A focused
     // specialist, a planet patch and Live Play have their own primary controls.
-    if (state.inspectorTask.empty() && liveScripts.empty() && !(landTools && o->landscape->planet))
+    if (state.inspectorTask.empty() && liveScripts.empty() && !landTools)
         PinnedTransform(doc, *o);
     if (!state.inspectorTask.empty()) {
         const bool back = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) &&
@@ -599,7 +610,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                 ImGui::End();
                 return;
             }
-            if (o->landscape->planet && InspectorDisclosure("Landscape transform", false)) PinnedTransform(doc, *o);
+            if (InspectorDisclosure("Landscape transform", false)) PinnedTransform(doc, *o);
             if (ImGui::Button("Inspect terrain mesh")) {
                 state.browserSelection = o->render->meshAsset;
                 state.selectAssetDetails = state.showAssetBrowser = state.revealModelStructure = true;

@@ -1,4 +1,6 @@
 #include "WorldDraftControls.h"
+#include "WorldSketch.h"
+#include "LandscapeScope.h"
 #include "EditorCreationMenu.h"
 #include "InspectorFieldLabel.h"
 #include "CoastBrush.h"
@@ -116,11 +118,8 @@ std::string SectionState(const SceneObject& o){
     return text.str();
 }
 
-bool Shape(const Draft& d,glm::vec3 terrain,glm::vec3& center,BasicWaterSettings& lake,
-           TerrainV2::Source& source,std::string& error){
-    if(d.points.size()<3 || d.points.size()>16 || !(d.depth>=.25f && d.depth<=50 &&
-       d.bank>=source.spacing && d.bank<=100 && std::isfinite(d.level)))
-        return Fail(error,"Use 3–16 points, a depth of 0.25–50 m and a bank at least one cell wide.");
+bool PondOutline(const Draft& d,glm::vec3& center,BasicWaterSettings& lake,std::string& error){
+    if(d.points.size()<3 || d.points.size()>16)return Fail(error,"Use 3–16 points around the pond.");
     auto lo=d.points.front(),hi=lo;
     float area=0;
     for(size_t i=0;i<d.points.size();++i){
@@ -143,7 +142,15 @@ bool Shape(const Draft& d,glm::vec3 terrain,glm::vec3& center,BasicWaterSettings
     if(area<0)std::reverse(lake.footprint.begin(),lake.footprint.end());
     lake.halfExtents={half.x,d.depth,half.y};
     lake.waveAmplitude=0;
-    if(!ValidateBasicWater(lake,error))return false;
+    return ValidateBasicWater(lake,error);
+}
+
+bool Shape(const Draft& d,glm::vec3 terrain,glm::vec3& center,BasicWaterSettings& lake,
+           TerrainV2::Source& source,std::string& error){
+    if(!(d.depth>=.25f && d.depth<=50 && d.bank>=source.spacing && d.bank<=100 && std::isfinite(d.level)))
+        return Fail(error,"Use a depth of 0.25–50 m and a bank at least one cell wide.");
+    if(!PondOutline(d,center,lake,error))return false;
+    const glm::vec2 origin(center.x,center.z), half(lake.halfExtents.x,lake.halfExtents.z);
     glm::vec2 span=glm::vec2(source.samplesX-1,source.samplesZ-1)*(.5f*source.spacing);
     glm::vec2 offset=origin-glm::vec2(terrain.x,terrain.z);
     const float rim=2*source.spacing;
@@ -170,7 +177,8 @@ bool Shape(const Draft& d,glm::vec3 terrain,glm::vec3& center,BasicWaterSettings
 }
 }
 
-bool Load(Draft& d,EditorContext& c,std::string& error){
+bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner){
+    const auto selected=owner?owner:c.document.Selected();
     auto& scene=c.document.GetScene();
     for(const auto& o:scene.Objects())if(o.landscape){
         Draft next;
@@ -216,8 +224,8 @@ bool Load(Draft& d,EditorContext& c,std::string& error){
             for(auto& id:next.reaches)in>>id;
             if(!in || next.reaches.front()!=next.water)continue;
         }
-        if(std::find(next.reaches.begin(),next.reaches.end(),c.document.Selected())==next.reaches.end() &&
-           c.document.Selected()!=next.water && c.document.Selected()!=next.terrain)continue;
+        if(std::find(next.reaches.begin(),next.reaches.end(),selected)==next.reaches.end() &&
+           selected!=next.water && selected!=next.terrain)continue;
         next.scene=c.document.Path();
         if(type=="river2" || type=="join2" || type=="net2"){
             if(next.shape!=Draft::River || (!next.confluence && (next.points.size()>9 ||
@@ -415,6 +423,8 @@ void Footer(Draft &d, EditorContext &c, TerrainV2Editor *terrain) {
         d = Draft{};
         session.resetWater = true;
         session.active = EditorToolSession::Select;
+        c.panels.showLakeBrush = session.reviewPlay;
+        c.panels.status = "Water draft discarded. Scene unchanged.";
         return;
     }
     if (choice != WorldDraft::Choice::Apply) return;
@@ -433,54 +443,85 @@ void Footer(Draft &d, EditorContext &c, TerrainV2Editor *terrain) {
 
 void Controls(Draft& d, EditorContext& c) {
 
+    const auto &scene=c.document.GetScene();
     auto reset=[&]{
         d={};d.scene=c.document.Path();
-        for(auto& o:c.document.GetScene().Objects())if(o.landscape && !o.landscape->planet){
-            d.terrain=o.id;
-            d.level=o.transform.position.y;
-            if(c.document.Selected()==o.id)break;
+        const auto* target=c.document.SelectedObject();
+        if(!LandscapeScope::Tile(target)){
+            target=nullptr;
+            for(const auto& o:scene.Objects())if(LandscapeScope::Tile(&o)){
+                if(target)return; // With no selection, only infer an unambiguous target.
+                target=&o;
+            }
+        }
+        if(!target)return;
+        d.terrain=target->id;
+        d.level=target->transform.position.y;
+        if(const auto *other=LandscapeScope::Partner(c.document,d.terrain)){
+            d.second=other->id;
+            d.shape=Draft::River;
         }
     };
     if(d.scene!=c.document.Path() || !d.terrain)reset();
     auto &session=c.panels.session;
     if(!d.terrain) {
-        ImGui::TextWrapped("The Water Brush needs a landscape. Hills are fine. Planets are not supported.");
-        if(ImGui::Button("Create landscape...",{-1,0}))
-            RequestEditorCreation(c.panels,c.requests,"open.landscape");
+        if(std::any_of(scene.Objects().begin(),scene.Objects().end(),[](const auto& o){return LandscapeScope::Tile(&o);})){
+            ImGui::TextWrapped("Where should the water go?");
+            if(WorldDraft::LandscapeTargets(scene,d.terrain,nullptr))
+                d.level=scene.Find(d.terrain)->transform.position.y;
+        }else{
+            ImGui::TextWrapped("Water needs a landscape. Hills are fine. Planets are not supported.");
+            if(ImGui::Button("Create landscape...",{-1,0}))
+                RequestEditorCreation(c.panels,c.requests,"open.landscape");
+        }
     }
     if(d.terrain){
+        const auto &settings=c.project.Settings();
+        if(WorldDraft::Draw("Draw water",session.active==EditorToolSession::Body))
+            session.active=session.active==EditorToolSession::Body?EditorToolSession::Select:EditorToolSession::Body;
+        const auto* body=scene.Find(d.water);
+        WorldDraft::Target(body?body->name.c_str():nullptr,unsigned(d.points.size()),session.waterDirty);
+        WorldDraft::Ground(scene,d.terrain,d.second);
+        const auto space=ImGui::GetContentRegionAvail().x, gap=ImGui::GetStyle().ItemSpacing.x;
+        if(!d.water && d.points.empty()){
+            const char* labels[]={"Pond","River","Coast"};
+            const auto third=(space-gap*2)/3;
+            const bool row=third>=ImGui::CalcTextSize("River").x+2*ImGui::GetStyle().FramePadding.x;
+            for(int i=0;i<3;++i){
+                if(row && i)ImGui::SameLine();
+                ImGui::BeginDisabled(d.second && i!=Draft::River);
+                if(WorldDraft::ShapeButton(labels[i],WorldDraft::Shape(int(WorldDraft::Shape::Pond)+i),d.shape==i,row?third:space)){
+                    session.active=EditorToolSession::Body;
+                    if(d.shape!=i){
+                        d.shape=Draft::Shape(i);
+                        d.confluence=d.linked=false;
+                        d.message.clear();
+                    }
+                }
+                ImGui::EndDisabled();
+            }
+            if(d.second && ImGui::Button("Use one tile for pond or coast",{-1,0}))d.second=0;
+        }
         session.waterLabel=d.shape==Draft::Lake?"pond":d.shape==Draft::River?"river":"coast";
         const bool drawing=session.active==EditorToolSession::Body;
-        const auto* target=c.document.GetScene().Find(d.water?d.water:d.terrain);
-        if(WorldDraft::Draw("Draw water",drawing))
-            session.active=drawing?EditorToolSession::Select:EditorToolSession::Body;
-        WorldDraft::Target(target?target->name.c_str():"Missing target",unsigned(d.points.size()),session.waterDirty);
-        const auto &settings=c.project.Settings();
-        if(!d.water && d.points.empty()){
-            int shape=int(d.shape);
-            if(ImGui::Combo(InspectorFieldLabel("Shape"),&shape,"Pond / lake\0River\0Coast\0")){
-                d.shape=Draft::Shape(shape);
-                d.confluence=d.linked=false;
-                d.second=0;
-            }
-        }
-        ImGui::BeginDisabled(d.water!=0);
-        if(WorldDraft::LandscapeTargets(c.document.GetScene(),d.terrain,d.shape==Draft::River?&d.second:nullptr))
-            d.message.clear();
-        ImGui::EndDisabled();
-        if(d.second)ImGui::TextWrapped("Apply updates both river beds together.");
-        int mode=int(d.mode);
-        if(ImGui::Combo(InspectorFieldLabel("Mode"),&mode,"Basic\0Advanced (grid)\0"))d.mode=Draft::Mode(mode);
+        if(!d.water && !d.second && !d.points.empty() && d.shape==Draft::Lake && !drawing)
+            ImGui::TextWrapped("Resume drawing to move the pond.");
+        if(!d.message.empty())ImGui::TextWrapped("%s",d.message.c_str());
+        const float half=(space-gap)*.5f;
+        const bool pair=half>=ImGui::CalcTextSize("Advanced").x+2*ImGui::GetStyle().FramePadding.x;
+        if(WorldDraft::Option("Basic",d.mode==Draft::Mode::Basic,pair?half:space))d.mode=Draft::Mode::Basic;
+        if(pair)ImGui::SameLine();
+        if(WorldDraft::Option("Advanced",d.mode==Draft::Mode::Advanced,pair?half:space))d.mode=Draft::Mode::Advanced;
         if(d.mode==Draft::Mode::Advanced){
             WorldDraft::Distance("Cell size (m)", d.cell, .025f, .05f, 10, ImGuiSliderFlags_AlwaysClamp);
-            ImGui::TextWrapped("Experimental / 262144 cells per scene");
+            ImGui::TextWrapped("Simulated grid / 262144 cells per scene");
             if(!c.project.Settings().advancedFluidDynamics)ImGui::TextWrapped("Enable Advanced Fluid Dynamics in Project Settings.");
             if(d.shape==Draft::River)ImGui::TextWrapped("Advanced uses simulated flow. Authored current is retained for Basic.");
         }
         const bool basic=d.mode==Draft::Mode::Basic;
         ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x*.5f);
         if(d.shape==Draft::Coastline){
-            ImGui::Combo(InspectorFieldLabel("Sea edge"),&d.edge,"-Z\0+Z\0-X\0+X\0");
+            ImGui::Combo(InspectorFieldLabel("Sea edge"),&d.edge,"North (-Z)\0South (+Z)\0West (-X)\0East (+X)\0");
 
             ImGui::TextWrapped(d.edge<2?"Draw across X. Ends snap to sides.":"Draw across Z. Ends snap to sides.");
         }else if(d.shape==Draft::River){
@@ -506,7 +547,8 @@ void Controls(Draft& d, EditorContext& c) {
             WorldDraft::Distance("Width (m)", d.width, .1f, 1, 200, ImGuiSliderFlags_AlwaysClamp);
             WorldDraft::Distance(basic ? "Current (m/s)" : "Basic current (m/s)", d.current, .05f, 0, 20, ImGuiSliderFlags_AlwaysClamp);
         }else{
-            if(drawing)ImGui::TextWrapped("Place 3 to 16 points around a convex shore. Drag to reshape.");
+            if(drawing)ImGui::TextWrapped("%s",d.points.empty()?"Drag out a round pond, or click to trace its shore.":
+                d.points.size()<3?"Add at least three corners around the shore.":"Drag the centre to move or an edge point to reshape.");
         }
         WorldDraft::Distance("Waterline Y (m)", d.level, .025f);
         WorldDraft::Distance("Depth (m)", d.depth, .025f, .25f, 50, ImGuiSliderFlags_AlwaysClamp);
@@ -521,8 +563,9 @@ void Controls(Draft& d, EditorContext& c) {
                 c.panels.focusCommandWindow="Project Settings";
             }
         }
-        if(!d.message.empty())ImGui::TextWrapped("%s",d.message.c_str());
-        if(!EditorDesign::Disclosure("Advanced water settings",false,0,0,true))return;
+        if(!EditorDesign::Disclosure("More water settings",false,0,0,true))return;
+        if(!d.water && WorldDraft::LandscapeTargets(scene,d.terrain,d.shape==Draft::River?&d.second:nullptr))
+            d.message.clear();
         ImGui::TextWrapped("Target, bank and outline");
         ImGui::BeginDisabled(session.waterDirty);
         if(ImGui::Button("New water body")){session.active=EditorToolSession::Body;session.resetWater=true;reset();}
@@ -555,32 +598,76 @@ void Controls(Draft& d, EditorContext& c) {
 }
 
 bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 eye,
-          glm::vec3 ray,TerrainV2Editor*){
+          glm::vec3 ray,TerrainV2Editor*,WorldSketch& sketch){
     auto& session=c.panels.session;
     auto& open=c.panels.showLakeBrush;
     if(!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape)) open=false;
-    if(!open){d.dragging=false;return false;}
     const bool drawing=session.active==EditorToolSession::Body;
-    if(!drawing)d.dragging=false;
+    if(!open || !drawing || !ImGui::IsMouseDown(0) || !d.terrain || session.resetWater)
+        d.dragging=d.creatingPond=d.movingPond=false;
+    if(!open || !d.terrain || session.resetWater)return false;
     if(!drawing && !(session.active==EditorToolSession::Select && session.waterDirty))return false;
-    canPick=canPick && drawing;
-    if(!d.terrain || session.resetWater){d.dragging=false;return false;}
     auto point=[&](glm::vec2 p){return glm::vec3(p.x,d.level,p.y);};
-    if(!ImGui::IsMouseDown(0))d.dragging=false;
-    if(canPick && std::abs(ray.y)>.0001f && (d.level-eye.y)/ray.y>0){
-        auto p=eye+ray*((d.level-eye.y)/ray.y);
+    auto middle=[&]{
+        glm::vec2 p(0);
+        for(auto v:d.points)p+=v;
+        return p/float(d.points.size());
+    };
+    if(canPick && drawing && std::abs(ray.y)>.0001f && (d.level-eye.y)/ray.y>0){
+        const auto cursor=eye+ray*((d.level-eye.y)/ray.y);
+        const glm::vec2 p(cursor.x,cursor.z);
         if(ImGui::IsMouseClicked(0)){
             d.selected=-1;d.message.clear();
-            for(size_t i=0;i<d.points.size();++i)
-                if(glm::distance(point(d.points[i]),p)<std::max(.18f,glm::distance(eye,p)*.016f)){
-                    d.selected=int(i);break;
+            d.creatingPond=d.shape==Draft::Lake && d.points.empty();
+            d.movingPond=false;
+            d.start=p;
+            float best=std::max(.18f,glm::distance(eye,cursor)*.016f);
+            if(d.shape==Draft::Lake && d.points.size()>=3 && glm::distance(middle(),p)<best){
+                best=glm::distance(middle(),p);
+                d.movingPond=true;
+            }
+            for(size_t i=0;i<d.points.size();++i){
+                const float distance=glm::distance(d.points[i],p);
+                if(distance<best){
+                    d.selected=int(i);
+                    best=distance;
+                    d.movingPond=false;
                 }
-            if(d.selected<0 && d.points.size()<PointLimit(d) && !(d.shape!=Draft::Lake && d.water)){
-                d.selected=int(d.points.size());d.points.emplace_back(p.x,p.z);
+            }
+            if(!d.movingPond && d.selected<0 && d.points.size()<PointLimit(d) && !(d.shape!=Draft::Lake && d.water)){
+                d.selected=int(d.points.size());d.points.push_back(p);
             }
             d.dragging=true;
         }
-        if(d.dragging && d.selected>=0 && ImGui::IsMouseDragging(0))d.points[d.selected]={p.x,p.z};
+        if(d.dragging && ImGui::IsMouseDragging(0)){
+            if(d.creatingPond){
+                // A drag is a shortcut to an ordinary editable, convex outline.
+                d.points.resize(12);
+                const glm::vec2 v=p-d.start;
+                for(size_t i=0;i<d.points.size();++i){
+                    const float angle=6.2831853f*float(i)/float(d.points.size());
+                    d.points[i]=d.start+std::cos(angle)*v+std::sin(angle)*glm::vec2(-v.y,v.x);
+                }
+            }else if(d.movingPond){
+                for(auto& v:d.points)v+=p-d.start;
+                d.start=p;
+            }else if(d.selected>=0)d.points[d.selected]=p;
+        }
+    }
+    sketch.water=true;
+    for(auto p:d.points)sketch.handles.push_back(point(p));
+    sketch.selected=d.selected;
+    if(d.shape==Draft::Lake && d.points.size()>=3){
+        if(d.movingPond)sketch.selected=int(sketch.handles.size());
+        const auto center=point(middle());
+        sketch.handles.push_back(center);
+        glm::vec3 offset;
+        BasicWaterSettings water;
+        std::string why;
+        if(PondOutline(d,offset,water,why)){
+            for(size_t i=0;i<d.points.size();++i)
+                sketch.faces.push_back({center,point(d.points[i]),point(d.points[(i+1)%d.points.size()])});
+        }
     }
     for(size_t i=0;i<d.points.size();++i){
         auto a=point(d.points[i]),b=point(d.points[(i+1)%d.points.size()]);
@@ -603,6 +690,11 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
             path.back()+=along*(center+extent-glm::dot(path.back(),along));
             for(size_t i=1;i<path.size();++i){
                 lines.Line(point(path[i-1]),point(path[i]),{.15f,.8f,1});
+                const auto outer=[&](glm::vec2 p) {
+                    const float reach=std::abs(glm::dot(sea,glm::vec2(h.x,h.z)));
+                    return p+sea*(reach-glm::dot(p-glm::vec2(pos.x,pos.z),sea));
+                };
+                sketch.Quad(point(path[i-1]),point(path[i]),point(outer(path[i])),point(outer(path[i-1])));
                 auto mid=(path[i-1]+path[i])*.5f;
                 lines.Line(point(mid),point(mid+sea*d.bank),{.5f,.9f,1});
             }
@@ -621,6 +713,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         if(Ribbon(d,{},preview,why))for(auto& reach:preview){
             auto& p=reach.water.footprint;
             auto at=[&](unsigned j){return reach.center+glm::vec3(p[j].x,0,p[j].y);};
+            for(size_t j=2;j<p.size();++j)sketch.faces.push_back({at(0),at(j-1),at(j)});
             if(p.size()!=4)continue;
             for(unsigned j:{0u,2u})lines.Line(at(j),at(j+1),{.5f,.9f,1});
         }

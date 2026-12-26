@@ -31,6 +31,24 @@ unrotated planar roots with collision and matching grids, base heights and
 paint layers, up to 513 samples per side. Choose a free edge without a cave
 or rock edit crossing it. Planet charts use their existing planet workflow.
 
+**Work across an edge.** Select either tile, then **Edit both tiles**. For
+several neighbours choose the direction under **Edit across a seam**. You
+can also Ctrl-select both tiles in the hierarchy. **View from above**
+frames the working area. Drag **Sculpt** or **Paint** across the seam.
+**Undo** reverses a stroke. **Apply both tiles** assigns two new revisions
+in one scene edit. Press **Save** to keep them. **Use one tile** returns
+to individual editing, including materials and volume brushes.
+
+The paired brush requires identical paint layers and matching shared
+samples on two full edges. Use matching upright planar tiles with no
+volume edits or shaped water bed. Keep strokes off an unselected third
+tile's edge. The brush does not weld mismatched edges or extend the
+gravity region. Single-tile edits remain independent and can break the
+match if they reach the seam. Finish the brush draft before using
+[Draw road](ROAD_SPLINES.md#cross-a-shared-edge) or
+[Draw river](PROJECT_SETTINGS_AND_WATER.md#basic-water-river).
+Grade a road before shaping a river on the same ground.
+
 **Painted contact surfaces (optional).** Select the landscape, open **Materials**
 and expand a layer under **Surface materials**. Enter a **Contact surface** name
 matching the gameplay profile, such as `gravel` (1–48 ASCII letters, digits,

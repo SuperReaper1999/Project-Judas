@@ -231,7 +231,7 @@ void DrawInspectorTasks(const SceneObject &o, EditorPanelState &state, EditorReq
     const bool road = mesh && mesh->type == AssetType::Mesh &&
                       mesh->relativePath == "Assets/Roads/" + mesh->id + "/road.judasmesh";
     const bool water = o.basicWater || o.fluidVolume;
-    if ((road || o.landscape || water) &&
+    if ((road || (o.landscape && !state.landscapeControls) || water) &&
         (task.empty() || task == "Render" || task == "Landscape" || task == "Basic water" || task == "Fluid volume")) {
         ImGui::BeginDisabled(!state.project);
         const float width = o.landscape ? (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * .5f : -1;

@@ -1,4 +1,7 @@
 #include "WorldDraftControls.h"
+#include "WorldSketch.h"
+#include "LandscapeScope.h"
+#include "road/RoadDeckClearance.h"
 #include "InspectorFieldLabel.h"
 #include "RoadSpline.h"
 #include "RoadGradePair.h"
@@ -114,8 +117,8 @@ static bool ReadObject(Draft& d,EditorContext& c,const SceneObject* o) {
     return true;
 }
 
-bool Load(Draft& d,EditorContext& c) {
-    return ReadObject(d,c,c.document.SelectedObject());
+bool Load(Draft& d,EditorContext& c,unsigned long long owner) {
+    return ReadObject(d,c,owner?c.document.GetScene().Find(owner):c.document.SelectedObject());
 }
 
 namespace {
@@ -262,10 +265,14 @@ bool Eligible(const SceneObject& o){
            glm::distance(o.transform.rotation*glm::vec3(0,1,0),glm::vec3(0,1,0))<=.00001f;
 }
 void ChooseLandscape(Draft& d,EditorContext& c){
-    if(d.layout || d.object || d.landscape || !d.followTerrain)return;
+    if(d.object || d.landscape || !d.followTerrain)return;
     const auto& scene=c.document.GetScene();
     auto* selected=scene.Find(c.document.Selected());
-    if(selected && Eligible(*selected)){d.landscape=selected->id;return;}
+    if(selected && Eligible(*selected)){
+        d.landscape=selected->id;
+        if(const auto* other=LandscapeScope::Partner(c.document,selected->id))d.gradeNeighbour=other->id;
+        return;
+    }
     SceneObjectId candidate=0;
     for(const auto& o:scene.Objects())if(Eligible(o)){
         if(candidate){d.message="Choose which landscape the road starts on.";return;}
@@ -312,12 +319,73 @@ bool Neighbour(const Draft& d,EditorContext& c,TerrainV2::Source& second,glm::ve
     offset=next.position-transform.position;
     return true;
 }
+bool DrawingSurface(const Draft& d,EditorContext& c,TerrainV2::Source& source,std::string& error){
+    if(!Landscape(d,c,source,error))return false;
+    if(!d.gradeNeighbour)return true;
+    TerrainV2::Source second,grid;
+    glm::vec3 offset;
+    if(!Neighbour(d,c,second,offset,error) || !PairGrid(source,second,offset,grid,error))return false;
+    source=std::move(grid);
+    return true;
+}
+
+glm::vec3 DrawingOrigin(const Draft& d,const Scene& scene){
+    const auto p=scene.Find(d.landscape)->transform.position;
+    const auto* other=scene.Find(d.gradeNeighbour);
+    return other ? (p+other->transform.position)*.5f : p;
+}
+
 bool PlanGrade(const Draft& d,EditorContext& c,const Bend& bend,glm::vec3 origin,
                GradePlan& plan,std::string& error){
     auto& source=plan.first;
+    for(auto id:{d.landscape,d.gradeNeighbour}) {
+        const auto* tile=c.document.GetScene().Find(id);
+        if(tile && tile->landscape && fs::exists(fs::path(c.project.RootDir())/"Authoring"/"Lakes"/(tile->landscape->asset+".lake"))){
+            error="Grading would replace a water bed. Turn grading off, or grade before adding water.";
+            return false;
+        }
+    }
     if(!Landscape(d,c,source,error))return false;
     auto& transform=c.document.GetScene().Find(d.landscape)->transform;
     auto inverse=glm::inverse(transform.rotation);
+    if(d.layout){
+        if(d.layout>Circle){error="Grade the approaches separately for a fork or railway switch.";return false;}
+        // Flatten the *support footprint* of the island only. Its upstanding
+        // kerb and raised top stay in the visual and the collision meshes.
+        auto deck=bend.surface;
+        std::vector<unsigned> faces;
+        for(auto& v:deck.vertices){
+            v.position.y=bend.surface.vertices.front().position.y;
+            v.position=inverse*v.position;
+        }
+        for(size_t i=0;i<deck.indices.size();i+=3){
+            auto a=deck.indices[i],b=deck.indices[i+1],e=deck.indices[i+2];
+            auto p=deck.vertices[a].position;
+            auto up=glm::cross(deck.vertices[b].position-p,deck.vertices[e].position-p).y;
+            if(d.layout==Circle && std::abs(up)<1e-8f)continue; // vertical island kerb
+            faces.insert(faces.end(),{a,b,e});
+        }
+        deck.indices=std::move(faces);
+        auto translation=inverse*(origin-transform.position);
+        TerrainV2::Source joined;
+        glm::vec3 offset{};
+        if(d.gradeNeighbour){
+            if(!Neighbour(d,c,plan.second,offset,error) ||
+               !PairGrid(source,plan.second,offset,joined,error))return false;
+            translation-=offset*.5f;
+        }
+        auto& grid=d.gradeNeighbour?joined:source;
+        if(!grid.edits.empty()){error="Keep a graded junction on ground without caves or rock edits.";return false;}
+        auto initial=grid.heights;
+        if(!GradePlanarDeck(grid,deck,translation,d.shoulder,d.clearance,error))return false;
+        for(size_t i=0;i<initial.size();++i){
+            plan.stats.fill+=grid.heights[i]>initial[i];
+            plan.stats.cut+=grid.heights[i]<initial[i];
+        }
+        if(d.gradeNeighbour && (!TerrainPair::Split(source,plan.second,offset,grid,error) ||
+                                !TerrainV2::Validate(plan.second,error)))return false;
+        return TerrainV2::Validate(source,error);
+    }
     Bend local;
     local.rows=bend.rows;
     for(auto& row:local.rows){
@@ -383,13 +451,14 @@ bool PlacePoint(Draft& d,EditorContext& c,glm::vec3 origin,glm::vec3 ray,bool mo
         (i && i<=d.sections.size() && d.sections[i-1].bridge) ||
         (!i && d.loop && !d.sections.empty() && d.sections.back().bridge);
     glm::vec3 point;
-    if(d.followTerrain && !d.layout && !bridge && d.landscape){
+    const bool heading=d.layout && i==1;
+    if(d.followTerrain && !heading && !bridge && d.landscape){
         if(terrain && !terrain->Guard(c.panels)){
             d.message="Publish or discard landscape edits before snapping.";return false;
         }
         if(!moving || !d.dragSurface){
             auto source=std::make_shared<TerrainV2::Source>();
-            if(!Landscape(d,c,*source,d.message))return false;
+            if(!DrawingSurface(d,c,*source,d.message))return false;
             d.dragSurface=source;
         }
         const auto* tile=c.document.GetScene().Find(d.landscape);
@@ -398,41 +467,63 @@ bool PlacePoint(Draft& d,EditorContext& c,glm::vec3 origin,glm::vec3 ray,bool mo
         auto inverse=glm::inverse(t.rotation);
         glm::vec3 local;
         const auto& surface=*d.dragSurface;
-        if(!SurfaceHit(surface,inverse*(origin-t.position),inverse*ray,local)){
+        const auto pivot=DrawingOrigin(d,c.document.GetScene());
+        if(!SurfaceHit(surface,inverse*(origin-pivot),inverse*ray,local)){
             d.message="Outside the target. Turn off Follow landscape for manual height.";return false;
         }
         for(const auto& edit:surface.edits)
             if(glm::distance(glm::vec2(local.x,local.z),glm::vec2(edit.point.x,edit.point.z))<=edit.radius+1.5f*surface.spacing){
                 d.message="Volume edit under point. Use manual placement.";return false;
             }
-        point=t.position+t.rotation*local;
+        point=pivot+t.rotation*local;
         point.y+=d.clearance;
     }else{
-        if(d.followTerrain && !d.layout && !bridge){
+        if(d.followTerrain && !heading && !bridge){
             for(const auto& o:c.document.GetScene().Objects())if(Eligible(o))return false;
         }
         if(std::abs(ray.y)<.0001f)return false;
-        float distance=((moving?d.points[i].y:d.elevation)-origin.y)/ray.y;
+        float distance=((heading?d.points[0].y:moving?d.points[i].y:d.elevation)-origin.y)/ray.y;
         if(distance<=0)return false;
         point=origin+distance*ray;
     }
-    if(moving)d.points[i]=point;
-    else{d.selected=int(i);d.points.push_back(point);d.sections.emplace_back();d.dragSurface.reset();}
+    if(moving){
+        if(d.layout && i==0 && d.points.size()==2)d.points[1]+=point-d.points[0];
+        if(heading){
+            point.y=d.points[0].y;
+            const auto delta=point-d.points[0];
+            if(glm::length(delta)<.02f)return false;
+            const auto minimum=d.width*(d.layout==Circle?2.1f:d.layout>=Merge?3.f:1.1f);
+            point=d.points[0]+glm::normalize(delta)*std::clamp(glm::length(delta),minimum+.01f,249.99f);
+        }
+        d.points[i]=point;
+    }else{
+        d.selected=int(i);
+        d.points.push_back(point);
+        if(!i && d.layout){
+            // A complete, level junction in one placement. The second handle
+            // remains the ordinary direction/length control in the recipe.
+            const float length=d.width*(d.layout==Circle?2.4f:d.layout>=Merge?3.4f:1.5f);
+            d.points.push_back(point+glm::vec3(0,0,-length));
+        }
+        d.sections.resize(d.points.size());
+        d.dragSurface.reset();
+    }
     d.message.clear();
     return true;
 }
 
 bool Snap(Draft& d,EditorContext& c,bool selectedOnly,std::string& error){
     TerrainV2::Source source;
-    if(!Landscape(d,c,source,error))return false;
+    if(!DrawingSurface(d,c,source,error))return false;
     auto& transform=c.document.GetScene().Find(d.landscape)->transform;
+    const auto pivot=DrawingOrigin(d,c.document.GetScene());
     auto points=d.points;
     bool snapped=false;
     for(size_t i=0;i<points.size();++i){
         if(selectedOnly && int(i)!=d.selected)continue;
         if(d.sections.size()==points.size() &&
            (d.sections[i].bridge || ((i || d.loop) && d.sections[(i+points.size()-1)%points.size()].bridge)))continue;
-        auto local=glm::inverse(transform.rotation)*(points[i]-transform.position);
+        auto local=glm::inverse(transform.rotation)*(points[i]-pivot);
         if(std::abs(local.x)>(source.samplesX-1)*source.spacing*.5f ||
            std::abs(local.z)>(source.samplesZ-1)*source.spacing*.5f){
             error="Point outside landscape. Snap an individual point instead.";return false;
@@ -441,7 +532,7 @@ bool Snap(Draft& d,EditorContext& c,bool selectedOnly,std::string& error){
             if(glm::distance(glm::vec2(local.x,local.z),glm::vec2(edit.point.x,edit.point.z))<=edit.radius+1.5f*source.spacing){
                 error="Point crosses a volume edit. Protect this span first.";return false;
             }
-        points[i].y=transform.position.y+TerrainV2::Height(source,local.x,local.z)+d.clearance;
+        points[i].y=pivot.y+TerrainV2::Height(source,local.x,local.z)+d.clearance;
         snapped=true;
     }
     if(!snapped){error="Select a point outside protected spans.";return false;}
@@ -449,8 +540,10 @@ bool Snap(Draft& d,EditorContext& c,bool selectedOnly,std::string& error){
     return true;
 }
 
-bool Lift(Draft& d,EditorContext& c,std::string& message){
-    if(d.layout || d.points.size()<2 || !(d.clearance>=.02f && d.clearance<=1)){
+// The preview and the user-requested lift measure the same collision deck.
+// A read-only query never writes control points. Only Apply can bake a road.
+static bool Clearance(Draft& d,EditorContext& c,std::string& message,double* previewGap){
+    if(d.layout>Circle || d.points.size()<2 || !(d.clearance>=.02f && d.clearance<=1)){
         message="Use a route with at least two points and valid clearance.";return false;
     }
     for(const auto& section:d.sections)if(section.bridge){
@@ -483,11 +576,17 @@ bool Lift(Draft& d,EditorContext& c,std::string& message){
         const auto origin=owner?owner->transform.position:points.front();
         for(auto& point:local)point-=origin;
         Bend bend;
-        return Generate(local,d.width,bend,message,false,&d,d.loop,sections)
-            && MinimumGap(source,bend.surface,origin-center,glm::inverse(tile.rotation),gap,message);
+        if(d.layout){
+            Draft junction=d;
+            junction.points=std::move(local);
+            Network network;
+            if(!Junction(junction,network,&bend,message))return false;
+        }else if(!Generate(local,d.width,bend,message,false,&d,d.loop,sections))return false;
+        return MinimumGap(source,bend.surface,origin-center,glm::inverse(tile.rotation),gap,message);
     };
     double gap;
     if(!measure(gap))return false;
+    if(previewGap){*previewGap=gap;return true;}
     std::ostringstream result;
     result<<std::fixed<<std::setprecision(3);
     if(gap>=d.clearance){
@@ -500,10 +599,35 @@ bool Lift(Draft& d,EditorContext& c,std::string& message){
         if(!measure(after))return false;
         if(after<d.clearance){message="Cannot represent this clearance accurately. Move closer to the origin.";return false;}
         d.points=std::move(points);
-        result<<"Draft raised "<<lift<<" m. Minimum gap "<<gap<<" to "<<after<<" m. Terrain unchanged. Apply or Undo.";
+        result<<"Draft raised "<<lift<<" m. Clearance now "<<after<<" m. Ground unchanged. Apply or Undo.";
     }
     message=result.str();
     return true;
+}
+
+void CheckGround(Draft& d,EditorContext& c){
+    d.groundWarning.clear();
+    if(!d.landscape || d.points.size()<2 || d.layout>Circle)return;
+    double gap=0;
+    std::string reason;
+    if(!Clearance(d,c,reason,&gap)){
+        d.groundWarning=reason;
+        return;
+    }
+    if(gap<=0){
+        std::ostringstream out;
+        if(gap<-.01)out<<"Ground covers the road by up to "<<std::fixed<<std::setprecision(2)<<-gap<<" m.";
+        else out<<"The road touches the ground.";
+        d.groundWarning=out.str();
+    }
+}
+
+bool Lift(Draft& d,EditorContext& c,std::string& message){
+    if(d.links[0].node || d.links[1].node){
+        message="Lifting would move a joined end. Disconnect the approach first.";
+        return false;
+    }
+    return Clearance(d,c,message,nullptr);
 }
 
 using Installs=std::vector<std::function<void()>>;
@@ -533,7 +657,6 @@ static bool Bake(Draft& draft,EditorContext& c,std::string& error,bool grade,Ins
         if(repeated.skeletal || !repeated.skinVertices.empty()){error="Use a static repeated mesh.";return false;}
     }
     if(local.layout){
-        if(grade){error="Grade the approaches separately.";return false;}
         Network graph;
         if(!Junction(local,graph,&bend,error))return false;
     }else if(!Generate(local.points,local.width,bend,error,false,&local,local.loop,local.sections,
@@ -731,6 +854,12 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade){
     for(auto& route:approaches)if(!Bake(route,c,error,false,installs,false))return false;
     doc.BeginEdit();
     for(auto& install:installs)install();
+    // Rename the generated label with its shape, never a custom name.
+    if(old.object && (old.layout!=next.layout || old.kind!=next.kind)){
+        auto* owner=scene.Find(next.object);
+        if(owner->name==(old.layout?layouts[old.layout]:kinds[old.kind]))
+            owner->name=next.layout?layouts[next.layout]:kinds[next.kind];
+    }
     doc.CommitEdit();
     if(!doc.ValidationError().empty()){error=doc.ValidationError();return false;}
     draft=std::move(next);
@@ -741,30 +870,33 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade){
 void Footer(Draft &d, EditorContext &c, TerrainV2Editor *terrain) {
     auto &session = c.panels.session;
     if (d.object && !c.document.GetScene().Find(d.object)) return;
-    const auto choice = WorldDraft::Actions(d.layout ? "Apply junction" : "Apply road",
+    const bool canGrade = d.landscape && d.layout <= Circle && d.points.size() >= 2;
+    if (canGrade) {
+        ImGui::Checkbox(d.gradeNeighbour ? "Grade both tiles" : "Grade ground under road", &d.gradeOnApply);
+        ImGui::SetItemTooltip("Cut and fill beneath this road with a blended shoulder. Undo restores road and ground together.");
+    }
+    const bool grade = canGrade && d.gradeOnApply;
+    const auto choice = WorldDraft::Actions(grade ? "Apply & grade" : d.layout ? "Apply junction" : "Apply road",
                                             unsigned(d.points.size()), 2, session.roadDirty);
     if (choice == WorldDraft::Choice::Discard) {
         d = Draft{};
         session.resetRoad = true;
         session.active = EditorToolSession::Select;
+        c.panels.showRoadSpline = session.reviewPlay;
+        c.panels.status = "Road draft discarded. Scene unchanged.";
         return;
     }
-    bool grade = false;
-    if (!d.layout && d.points.size() >= 2) {
-        if (d.landscape) {
-            grade = ImGui::Button("Apply road and grade terrain", {-1, 0});
-            ImGui::SetItemTooltip("%s", d.gradeNeighbour ? "Cut and fill both tiles. One Undo restores both." :
-                                                             "Cut and fill this landscape. One Undo restores both.");
-        } else ImGui::TextWrapped("Choose a landscape to grade.");
-    }
-    if (choice != WorldDraft::Choice::Apply && !grade) return;
+    if (choice != WorldDraft::Choice::Apply) return;
     std::string error;
     if (grade && terrain && !terrain->Guard(c.panels))
         d.message = "Update the landscape first.";
     else if (Apply(d, c, error, grade)) {
         session.resetRoad = true;
         session.active = EditorToolSession::Select;
-        d.message = grade ? "Road and terrain updated. Save the scene." : "Mesh and collider ready. Save the scene.";
+        d.gradeOnApply = false;
+        d.groundWarning.clear();
+        d.message = grade ? (error.empty() ? "Road and ground updated. Save the scene." : error) :
+                            "Road ready. Ground unchanged. Save the scene.";
     } else d.message = error;
     c.panels.status = d.message;
 }
@@ -773,16 +905,17 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
     if(d.scene!=c.document.Path()){
         d=Draft{};
         d.scene=c.document.Path();
-        ChooseLandscape(d,c);
     }
+    ChooseLandscape(d,c);
     auto &session=c.panels.session;
     {
         d.sections.resize(d.points.size());
         const auto* target=c.document.GetScene().Find(d.object?d.object:d.landscape);
         const bool drawing=session.active==EditorToolSession::Route;
-        if(WorldDraft::Draw("Draw road",drawing))
+        if(WorldDraft::Draw(d.object && d.layout ? "Edit junction" : "Draw road",drawing))
             session.active=drawing?EditorToolSession::Select:EditorToolSession::Route;
-        WorldDraft::Target(target?target->name.c_str():nullptr,unsigned(d.points.size()),session.roadDirty);
+        WorldDraft::Target(d.object && target ? target->name.c_str() : nullptr,unsigned(d.points.size()),session.roadDirty);
+        WorldDraft::Ground(c.document.GetScene(),d.landscape,d.gradeNeighbour);
         // A scene undo can remove the applied road while the Inspector still
         // owns edits. Never retarget them to the selection or recreate it silently.
         if(d.object && !c.document.GetScene().Find(d.object)){
@@ -799,8 +932,69 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
             }
             return;
         }
-        if(drawing) ImGui::TextWrapped(d.layout?"Place the centre, then the heading.":
-            d.points.size()<2?"Click two or more points in the scene.":"Click to extend. Drag a point to move it.");
+        const auto startRoad=[&]{
+            auto ground=d.landscape, other=d.gradeNeighbour;
+            d=Draft{};
+            d.scene=c.document.Path();
+            d.landscape=ground;d.gradeNeighbour=other;
+            ChooseLandscape(d,c);
+            session.active=EditorToolSession::Route;
+            session.resetRoad=true;
+        };
+        // Never reinterpret a long bend as two junction handles, or remove a
+        // connection when browsing layouts. A new piece is a separate draft.
+        const bool connected=d.links[0].node || d.links[1].node;
+        auto setShape=[&](int layout){
+            session.active=EditorToolSession::Route;
+            if(layout==d.layout)return;
+            d.layout=layout;
+            d.kind=layout==Turnout?Profile::Rail:layout>=Merge?Profile::Single:Profile::Two;
+            d.width=d.kind==Profile::Rail?3:d.kind==Profile::Single?3.5f:7;
+            d.spacing=d.kind==Profile::Rail?.6f:4.f;
+            d.model.clear();d.loop=false;d.walk=0;d.message.clear();
+            d.gradeOnApply=false;
+            if(layout && !d.points.empty()){
+                auto direction=glm::vec3(0,0,-1);
+                const float minimum=d.width*(layout==Circle?2.1f:layout>=Merge?3.f:1.1f);
+                float length=minimum*1.22f;
+                if(d.points.size()==2){
+                    auto delta=d.points.back()-d.points.front();delta.y=0;
+                    if(glm::length(delta)>.001f){
+                        direction=glm::normalize(delta);
+                        length=std::clamp(glm::length(delta),minimum+.01f,249.99f);
+                    }
+                }
+                d.points.resize(2);
+                d.points[1]=d.points.front()+direction*length;
+            }
+            d.sections.assign(d.points.size(),Section{});
+        };
+        if(d.object && !session.roadDirty && ImGui::Button("Start another road or junction",{-1,0}))startRoad();
+        const bool protectedSpan=std::any_of(d.sections.begin(),d.sections.end(),[](const auto &s){return s.bridge;});
+        if(d.points.size()<=2 && !connected && !d.loop && !protectedSpan){
+            const auto available=ImGui::GetContentRegionAvail().x;
+            const auto half=(available-ImGui::GetStyle().ItemSpacing.x)*.5f;
+            const bool row=half>=ImGui::CalcTextSize("Roundabout").x+2*ImGui::GetStyle().FramePadding.x+4;
+            const char *labels[]={"Road","T-junction","Crossroads","Roundabout"};
+            for(int i=0;i<4;++i){
+                if(row && (i&1))ImGui::SameLine();
+                if(WorldDraft::ShapeButton(labels[i],WorldDraft::Shape(i),d.layout==i,row?half:available))
+                    setShape(i);
+            }
+        }
+        if(d.layout>Circle)ImGui::TextWrapped("%s",layouts[d.layout]);
+        if(!d.message.empty())ImGui::TextWrapped("%s",d.message.c_str());
+        if(!d.gradeOnApply && !d.groundWarning.empty()){
+            ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(1,.8f,.43f,1));
+            ImGui::TextWrapped("%s",d.groundWarning.c_str());
+            ImGui::PopStyleColor();
+        }
+        if(session.active==EditorToolSession::Route){
+            if(d.layout)ImGui::TextWrapped("%s",d.points.empty()?"Click to place. Drag to aim the arms.":
+                                           "Drag the centre to move, the outer handle to turn or resize.");
+            else ImGui::TextWrapped("%s",d.points.empty()?"Click in Scene to start a road.":
+                 d.points.size()==1?"Click where the road should go next.":"Click to extend. Drag a point to bend.");
+        }
         if(!d.layout){
             if(ImGui::Combo(InspectorFieldLabel("Section"),&d.kind,kinds,5)){
                 const float widths[]={7,3.5f,14,2,3};
@@ -808,50 +1002,71 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
                 d.spacing=d.kind==Profile::Rail?.6f:4.f;
                 d.walk=0;
             }
-        } else ImGui::TextWrapped("%s",layouts[d.layout]);
-        WorldDraft::Distance("Width (m)", d.width, .05f, 2, 32);
-        if(!d.layout && EditorDesign::Toggle("Follow landscape",&d.followTerrain) && d.followTerrain)
-            ChooseLandscape(d,c);
-        if(!d.layout) ImGui::SetItemTooltip("Snap new points and drags. Existing heights and ground stay unchanged.");
-        if(!d.layout) {
-            if(WorldDraft::LandscapeTargets(c.document.GetScene(),d.landscape,&d.gradeNeighbour,Eligible))
-                d.message.clear();
-            if(d.gradeNeighbour)
-                ImGui::TextWrapped("Grade and Lift use both tiles. Turn off Follow landscape to draw across the edge.");
         }
-        if(!d.message.empty())ImGui::TextWrapped("%s",d.message.c_str());
+        const bool fork=d.layout>=Merge;
+        WorldDraft::Distance("Width (m)", d.width, .05f, !d.layout?2.f:fork?2.6f:5.f,
+                             !d.layout?32.f:fork?6.f:12.f, ImGuiSliderFlags_AlwaysClamp);
+        if(EditorDesign::Toggle("Follow landscape",&d.followTerrain) && d.followTerrain)ChooseLandscape(d,c);
+        ImGui::SetItemTooltip("New points follow the ground. Apply with grading to cut and fill under the full width.");
+        if((!d.layout || d.points.empty()) && (!d.followTerrain || !d.landscape))
+            WorldDraft::Distance("New point height (m)", d.elevation, .05f);
+        auto targets=[&]{
+            if(WorldDraft::LandscapeTargets(c.document.GetScene(),d.landscape,&d.gradeNeighbour,Eligible)){
+                d.dragSurface.reset();d.message.clear();d.gradeOnApply=false;
+            }
+        };
+        if(!d.landscape)targets();
+        const bool endpoint=d.points.size()>=2 && !d.layout && !d.loop && d.selected>=0 &&
+                            (d.selected==0 || size_t(d.selected)+1==d.points.size());
+        if(endpoint){
+            if(d.links[d.selected?1:0].node){
+                if(ImGui::Button("Disconnect selected end",{-1,0})){
+                    d.links[d.selected?1:0]={};
+                    d.message="Geometry kept. Apply to disconnect.";
+                }
+            }else{
+                // Keep connection tools out of a new map until it contains
+                // another authored road piece. Join verifies its actual ports.
+                const auto &objects=c.document.GetScene().Objects();
+                const bool piece=std::any_of(objects.begin(),objects.end(),[&](const auto &o){
+                    if(o.id==d.object || !o.render || o.render->meshAsset.empty())return false;
+                    const auto* asset=c.assets.Find(o.render->meshAsset);
+                    return asset && asset->source=="Road spline";
+                });
+                if(piece){
+                    if(ImGui::Button("Join end to junction",{-1,0}))Join(d,c,d.message);
+                    ImGui::SetItemTooltip("Place the end within 5 m of a matching junction entrance, then join it.");
+                }
+            }
+        }
+        if(d.landscape && d.layout<=Circle && d.points.size()>=2 && !protectedSpan && !connected && !d.gradeOnApply){
+            const char *lift="Lift clear of ground";
+            if(d.groundWarning.empty()?ImGui::Button(lift,{-1,0}):EditorDesign::HighlightButton(lift,{-1,0})) {
+                std::string why;
+                if(!terrain || terrain->Guard(c.panels)){Lift(d,c,why);d.message=why;}
+            }
+            ImGui::SetItemTooltip("Raise the whole road over high spots without changing the ground.");
+        }
         ImGui::Separator();
         if(!EditorDesign::Disclosure("Advanced road settings",false,0,0,true))return;
-        ImGui::TextWrapped("Junctions, profiles, materials and terrain");
         ImGui::BeginDisabled(session.roadDirty);
-        if(ImGui::Button("New road")){session.active=EditorToolSession::Route;session.resetRoad=true;d=Draft{};d.scene=c.document.Path();ChooseLandscape(d,c);}
+        if(!d.object && ImGui::Button("New road"))startRoad();
         if(ImGui::Button("Edit selected road")){
             if(Load(d,c)){session.resetRoad=true;session.active=EditorToolSession::Route;} else
             d.message="Select an unscaled, unrotated road root.";
         }
         ImGui::EndDisabled();
-        ImGui::BeginDisabled(d.points.size()>2);
-        bool changedLayout=ImGui::Combo(InspectorFieldLabel("Layout"),&d.layout,layouts,7);
+        if(d.landscape)targets();
+        ImGui::BeginDisabled(d.points.size()>2 || connected || protectedSpan || d.loop);
+        int selectedLayout=d.layout;
+        if(ImGui::Combo(InspectorFieldLabel("Layout"),&selectedLayout,layouts,7))setShape(selectedLayout);
         ImGui::EndDisabled();
-        if(changedLayout && d.layout){
-            d.kind=d.layout==Turnout?Profile::Rail:d.layout>=Merge?Profile::Single:Profile::Two;
-            d.width=d.kind==Profile::Rail?3:d.kind==Profile::Single?3.5f:7;
-            d.spacing=.6f;
-            d.model.clear();d.loop=false;d.walk=0;
-            d.sections.assign(d.points.size(),Section{});
-        }
         if(!d.layout){
             ImGui::Checkbox("Closed loop",&d.loop);
             for(unsigned end=0;end<2;++end)if(auto link=d.links[end];link.node){
                 auto* node=c.document.GetScene().Find(link.node);
                 ImGui::TextWrapped("%s: %s / port %u",end?"End":"Start",node?node->name.c_str():"Missing junction",link.port+1);
             }
-            if(d.selected>=0 && (d.selected==0 || size_t(d.selected+1)==d.points.size()) && d.links[d.selected?1:0].node){
-                if(ImGui::Button("Disconnect selected end")){
-                    d.links[d.selected?1:0]={};
-                    d.message="Geometry kept. Apply to disconnect.";
-                }
-            }else if(ImGui::Button("Join selected end to junction"))Join(d,c,d.message);
         }
         if(ImGui::Button("Export applied network"))ExportGraph(c,d.message);
         if(!d.layout)ImGui::DragFloat(InspectorFieldLabel("Pavement each side (m)"),&d.walk,.05f,0,6);
@@ -889,8 +1104,7 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
 
 
         if(!d.layout && d.followTerrain && !d.landscape)
-            ImGui::TextWrapped("No landscape selected. Until you choose one, points use manual Y.");
-        ImGui::DragFloat(InspectorFieldLabel("New point Y (m)"),&d.elevation,.02f);
+            ImGui::TextWrapped("Select a landscape for snapping or turn off Follow landscape for manual height.");
         if(ImGui::CollapsingHeader("Materials and repeated models")){
             auto choose=[&](const char* label,std::string& id,AssetType type=AssetType::Material) {
                 auto* record=c.assets.Find(id);
@@ -921,7 +1135,8 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
             if(!d.layout)ImGui::DragFloat(InspectorFieldLabel("Bank (degrees)"),&section.bank,.1f,-35,35);
             if(!d.layout && (section.bridge || d.loop || d.selected+1<int(d.points.size())))
                 ImGui::Checkbox("Bridge to next point",&section.bridge);
-            ImGui::DragFloat3(InspectorFieldLabel("##point"),&d.points[d.selected].x,.05f);
+            if(ImGui::DragFloat3(InspectorFieldLabel("##point"),&d.points[d.selected].x,.05f) && d.layout && d.points.size()==2)
+                d.points[1-d.selected].y=d.points[d.selected].y;
             // Keep the identity of both endpoints and their dedicated lead controls.
             const auto index=size_t(d.selected);
             const bool first=d.links[0].node && index<2;
@@ -938,7 +1153,7 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
             ImGui::EndDisabled();
             ImGui::SameLine();
             ImGui::BeginDisabled(first || last);
-            if(ImGui::Button("Remove point")){
+            if(!d.layout && ImGui::Button("Remove point")){
                 d.sections.erase(d.sections.begin()+d.selected);
                 d.points.erase(d.points.begin()+d.selected);
                 d.selected=-1;
@@ -946,21 +1161,17 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
             ImGui::EndDisabled();
             if(first || last)ImGui::TextWrapped("Joined endpoint and tangent. Disconnect the end to remove these controls.");
         }
-        if(!d.layout && ImGui::CollapsingHeader("Snap and grade terrain")){
+        if(d.layout<=Circle && ImGui::CollapsingHeader("Snap and grade terrain")){
             ImGui::DragFloat(InspectorFieldLabel("Blend (m)"),&d.shoulder,.1f,0,20,"%.2f",ImGuiSliderFlags_AlwaysClamp);
             ImGui::DragFloat(InspectorFieldLabel("Clearance (m)"),&d.clearance,.005f,.02f,1,"%.3f",ImGuiSliderFlags_AlwaysClamp);
             ImGui::TextWrapped("Uses saved terrain. Grade makes an editable copy. Undo restores both.");
+            if(d.layout)return;
             std::string why;
             auto ready=[&]{
                 if(!terrain || terrain->Guard(c.panels))return true;
                 d.message="Save or discard terrain edits and wait for the terrain cook first.";
                 return false;
             };
-            ImGui::TextWrapped("Lift checks the full width on the selected tile(s). Raises the whole draft without changing terrain.");
-            if(ImGui::Button("Lift route to clear terrain") && ready()){
-                Lift(d,c,why);
-                d.message=why;
-            }
             if(ImGui::Button("Snap selected") && ready())d.message=Snap(d,c,true,why)?"Point snapped.":why;
             ImGui::SameLine();
             if(ImGui::Button("Snap all") && ready())d.message=Snap(d,c,false,why)?"Route snapped.":why;
@@ -976,7 +1187,7 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
     }
 }
 
-bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 origin,glm::vec3 ray,TerrainV2Editor* terrain) {
+bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 origin,glm::vec3 ray,TerrainV2Editor* terrain,WorldSketch& sketch) {
     auto& session=c.panels.session;
     auto& open=c.panels.showRoadSpline;
     if(!open || (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape))){
@@ -1000,11 +1211,54 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
             }
         }
         if(hit>=0){d.selected=hit;d.dragging=true;d.dragSurface.reset();d.message.clear();}
-        else PlacePoint(d,c,origin,ray,false,terrain);
+        else if(PlacePoint(d,c,origin,ray,false,terrain) && d.layout){
+            d.selected=1;
+            d.dragging=true;
+        }
     }
-    if(!ImGui::IsMouseDown(0)){d.dragging=false;d.dragSurface.reset();}
+    if(!ImGui::IsMouseDown(0)){
+        d.dragging=false;
+        if(!d.layout || !d.points.empty() || !canPick)d.dragSurface.reset();
+    }
     if(d.dragging && canPick && ImGui::IsMouseDragging(0))
         PlacePoint(d,c,origin,ray,true,terrain);
+    // Show a full-size preview on the cursor, including the arms and
+    // orientation. Placement still re-reads the current surface on click.
+    if(canPick && d.layout && d.points.empty()){
+        auto plane=d.elevation;
+        bool valid=std::abs(ray.y)>.0001f && (plane-origin.y)/ray.y>0;
+        glm::vec3 p=valid ? origin+ray*((plane-origin.y)/ray.y) : glm::vec3(0);
+        if(d.followTerrain && d.landscape){
+            std::string why;
+            if(!d.dragSurface){
+                auto surface=std::make_shared<TerrainV2::Source>();
+                if(DrawingSurface(d,c,*surface,why))d.dragSurface=surface;
+            }
+            const auto* tile=c.document.GetScene().Find(d.landscape);
+            valid=tile && d.dragSurface && (!d.gradeNeighbour || c.document.GetScene().Find(d.gradeNeighbour));
+            if(valid){
+                auto pivot=DrawingOrigin(d,c.document.GetScene());
+                auto inverse=glm::inverse(tile->transform.rotation);
+                glm::vec3 local;
+                valid=SurfaceHit(*d.dragSurface,inverse*(origin-pivot),inverse*ray,local);
+                if(valid)p=pivot+tile->transform.rotation*local+glm::vec3(0,d.clearance,0);
+            }
+        }
+        if(valid){
+            Draft hover=d;
+            hover.points={p,p+glm::vec3(0,0,-d.width*(d.layout==Circle?2.4f:d.layout>=Merge?3.4f:1.5f))};
+            Network network;
+            std::string why;
+            if(Junction(hover,network,nullptr,why,&sketch.faces)){
+                sketch.ghost=true;
+                for(const auto& edge:network.outline)lines.Line(edge.first,edge.second,{.25f,1,.76f});
+            }
+        }
+        return drawing;
+    }
+    sketch.warning=!d.gradeOnApply && !d.groundWarning.empty();
+    sketch.handles=d.points;
+    sketch.selected=d.selected;
     for(size_t i=0;i<d.points.size();++i)
         lines.Sphere(d.points[i],std::max(.12f,.009f*glm::distance(origin,d.points[i])),
                      int(i)==d.selected?glm::vec3(1,.6f,0):glm::vec3(.2f,1,.9f),12);
@@ -1012,14 +1266,16 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
     std::string reason;
     if(d.layout){
         Network preview;
-        if(Junction(d,preview,nullptr,reason)){
+        if(Junction(d,preview,nullptr,reason,&sketch.faces)){
             for(auto& edge:preview.outline)lines.Line(edge.first,edge.second,{.2f,1,.8f});
             for(auto& port:preview.ports)lines.Arrow(port.position,port.position+port.outward,{1,.75f,.1f});
         }
     }else if(Generate(d.points,d.width,bend,reason,true,&d,d.loop,d.sections)){
         for(size_t i=1;i<bend.rows.size();++i){
             auto& a=bend.rows[i-1];auto& b=bend.rows[i];
-            if(!b.skipGrade && d.landscape)for(float sign:{-1.f,1.f})
+            auto span=[&](const auto& row){return (.5f*d.width*row.scale+d.walk)*row.right;};
+            sketch.Quad(a.center-span(a),b.center-span(b),b.center+span(b),a.center+span(a));
+            if(!b.skipGrade && d.landscape && d.gradeOnApply)for(float sign:{-1.f,1.f})
                 lines.Line(a.center+sign*(.5f*d.width*a.scale+d.walk+d.shoulder)*a.right,
                            b.center+sign*(.5f*d.width*b.scale+d.walk+d.shoulder)*b.right,{.45f,.82f,.26f});
             if(d.walk>0)for(float sign:{-1.f,1.f})
