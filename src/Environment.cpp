@@ -24,7 +24,9 @@ bool BakeEnvironment(const std::string& path,unsigned width,unsigned samples,Env
  stbi_set_flip_vertically_on_load_thread(0);int w,h,c;float* rgb=stbi_loadf_from_memory(reinterpret_cast<const unsigned char*>(source.data()),int(source.size()),&w,&h,&c,3);
  if(!rgb){error="Radiance HDR decode failed";return false;}EnvironmentLevel original;original.width=w;original.height=h;original.pixels.resize(size_t(w)*h);bool valid=true;
  for(size_t i=0;i<original.pixels.size();++i){auto v=glm::vec3(rgb[i*3],rgb[i*3+1],rgb[i*3+2]);for(int k=0;k<3;++k)valid&=std::isfinite(v[k])&&v[k]>=0&&v[k]<=60000;original.pixels[i]=v;}stbi_image_free(rgb);if(!valid){error="environment radiance must be finite and within 0..60000 (RGB16F)";return false;}
- EnvironmentData result;result.sourceHash=SceneFingerprintSha256("Judas.EnvironmentBake.1:"+std::to_string(width)+":"+std::to_string(samples)+":"+source);
+ // Flat RGBE decoding changed. Keep the JENV0001 layout but distinguish
+ // corrected bakes from existing probes generated with missing scanlines.
+ EnvironmentData result;result.sourceHash=SceneFingerprintSha256("Judas.EnvironmentBake.2:"+std::to_string(width)+":"+std::to_string(samples)+":"+source);
  unsigned levels=0;for(unsigned n=width;n;n>>=1)++levels;
  for(unsigned level=0;level<levels;++level){EnvironmentLevel map;map.width=std::max(1u,width>>level);map.height=std::max(1u,map.width/2);map.pixels.resize(size_t(map.width)*map.height);float rough=float(level)/(levels-1);
   for(unsigned y=0;y<map.height;++y)for(unsigned x=0;x<map.width;++x){auto n=Direction((x+.5f)/map.width,(y+.5f)/map.height);glm::vec3 total(0);float sum=0;auto basis=Basis(n);if(!level){total=Sample(original,n);sum=1;}else for(unsigned i=0;i<samples;++i){auto half=basis*GGX(float(i)/samples,Radical(i),rough);auto light=2*glm::dot(n,half)*half-n;float cosine=std::max(0.f,glm::dot(n,light));total+=Sample(original,light)*cosine;sum+=cosine;}map.pixels[size_t(y)*map.width+x]=total/std::max(sum,1e-6f);}

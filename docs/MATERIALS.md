@@ -76,6 +76,13 @@ No geometry visibility tests, moving-door occlusion, automatic capture or
 recapture. Thin walls and irregular rooms can leak. Re-bake after changing
 the room. Keep a backup for older editors that reject new scene keys.
 
+**Rings or horizontal bands on a smooth reflection?** Some earlier Linux
+builds skipped alternating rows while decoding flat (uncompressed) RGBE
+panoramas. Re-bake affected global environments and room probes from the
+original HDR with the corrected `judas_environment_bake`, keep the asset ID
+and re-export. Existing `.judasenv` files still load, but changing the player
+alone cannot recover missing rows. The bake provenance key is now version 2.
+
 Directional cascades and point/spot lighting/shadows are described by
 [the lighting system](LUCIFER_V2.md); the former fixed shadow-slot limits do not
 describe current V2. Exposure changes final presentation, not physical light output.

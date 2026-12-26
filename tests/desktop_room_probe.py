@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 
@@ -9,19 +10,47 @@ from PIL import Image, ImageChops, ImageStat
 from desktop_material_wetness import ROOT, prepare
 
 
+def bake_room(build, out, env):
+    # Same panorama in both Radiance encodings. A decoder that skips odd
+    # scanlines creates conspicuous rings near a reflected pole.
+    header = b'#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 64 +X 128\n'
+    wall, window = (210,74,24,128), (190,205,245,131)
+    rows = [[window if 84<x<89 and 19<y<32 else wall for x in range(128)]
+            for y in range(64)]
+    hdr = out/'room.hdr'
+    hdr.write_bytes(header+b''.join(bytes(pixel) for row in rows for pixel in row))
+    rle = out/'room-rle.hdr'
+    rle.write_bytes(header+b''.join(b'\x02\x02\0\x80'+b''.join(
+        b'\x80'+bytes(channel) for channel in zip(*row)) for row in rows))
+    reference = out/'room-rle.judasenv'
+    for source, target in ((hdr,env), (rle,reference)):
+        subprocess.run([build/'judas_environment_bake',source,target,'128','64'],check=True)
+    flat, scanlines = env.read_bytes(), reference.read_bytes()
+    # Only the 64-byte input digest may differ, including all specular mips.
+    assert flat[:8] == scanlines[:8] == b'JENV0001'
+    assert flat[8:72] != scanlines[8:72] and flat[72:] == scanlines[72:]
+    assert struct.unpack_from('<III',flat,72) == (8,128,64)
+    for y,row in enumerate(rows):
+        for x,pixel in enumerate(row):
+            actual = struct.unpack_from('<fff',flat,84+12*(128*y+x))
+            expected = tuple(c * 2.0**(pixel[3]-136) for c in pixel[:3])
+            assert max(abs(a-b) for a,b in zip(actual,expected)) < .001, (x,y,actual,expected)
+    short = out/'room-short.hdr'
+    short.write_bytes(hdr.read_bytes()[:-1])
+    failed = subprocess.run([build/'judas_environment_bake',short,reference,'128','64'],
+                            capture_output=True)
+    assert failed.returncode == 1 and b'HDR decode failed' in failed.stderr
+    assert reference.read_bytes() == scanlines
+    print('Flat/RLE probe parity, all 8192 source texels and short-input rejection passed',flush=True)
+
+
 def fixture(build, out):
     project = prepare(out)
     assets = project.parent/'Assets'
     (assets/'clay-0.judasmat').write_text(
         'JudasMaterial 1\nmodel 1\nbase .85 .85 .85 1\nmetallic .94\nroughness .12\n')
-    # Flat RGBE panorama with warm walls and a bright window on the back wall.
-    hdr = out/'room.hdr'
-    hdr.write_bytes(b'#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 64 +X 128\n'+
-                    b''.join(bytes((190,205,245,131) if 84<x<89 and 19<y<32
-                                   else (210,74,24,128))
-                             for y in range(64) for x in range(128)))
     env = assets/'room.judasenv'
-    subprocess.run([build/'judas_environment_bake',hdr,env,'128','64'],check=True)
+    bake_room(build,out,env)
     Path(str(env)+'.judasmeta').write_text(
         'JudasAssetMeta 1\nid "00000000000000000000000000062000"\ntype environment\nsource ""\n')
     scene = project.parent/'Scenes/main.judas'
@@ -144,4 +173,9 @@ def run(build,out):
 
 
 if __name__=='__main__':
-    run(*(Path(arg).resolve() for arg in sys.argv[1:]))
+    if sys.argv[1:2] == ['--bake-only']:
+        build,out = (Path(arg).resolve() for arg in sys.argv[2:])
+        out.mkdir()
+        bake_room(build,out,out/'room.judasenv')
+    else:
+        run(*(Path(arg).resolve() for arg in sys.argv[1:]))
