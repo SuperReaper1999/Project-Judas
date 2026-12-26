@@ -28,31 +28,18 @@ Source DenseGrid(const Source& s){
 bool PairDab(const Source& a,const Source& b,glm::vec3 offset,glm::vec3 local,
              const SurfaceBrush& brush,RasterChanges& left,RasterChanges& right,std::string& error){
     if(a.samplesX>513 || a.samplesZ>513 || a.samplesX!=b.samplesX || a.samplesZ!=b.samplesZ ||
-       a.chart || b.chart || !a.edits.empty() || !b.edits.empty() ||
-       a.layerTextures!=b.layerTextures || a.layerColours!=b.layerColours ||
-       a.layerSurfaces!=b.layerSurfaces || a.materialDetail!=b.materialDetail){
-        error="Use matching planar heightfields up to 513 x 513 with the same layers and no excavation";
+       a.chart || b.chart || !a.edits.empty() || !b.edits.empty()){
+        error="Use matching planar heightfields up to 513 x 513 without excavation";
         return false;
     }
     const auto first=DenseGrid(a),second=DenseGrid(b);
     Source grid;
-    if(!TerrainPair::PairGrid(first,second,offset,grid,error))return false;
+    if(!TerrainPair::PairGrid(first,second,offset,grid,error,true))return false;
     grid.chunkCells=a.chunkCells;
-    grid.weights.resize(grid.heights.size());
     const bool alongX=offset.x!=0;
     const size_t stride=alongX?a.samplesX-1:(a.samplesZ-1)*grid.samplesX;
     const size_t start=offset.x<0 || offset.z<0?stride:0;
     auto index=[&](size_t i){return i%a.samplesX+(i/a.samplesX)*grid.samplesX;};
-    for(size_t i=0;i<first.weights.size();++i)grid.weights[start+index(i)]=first.weights[i];
-    for(size_t i=0;i<second.weights.size();++i){
-        const auto j=stride-start+index(i);
-        if((alongX?j%grid.samplesX==a.samplesX-1:j/grid.samplesX==a.samplesZ-1) &&
-           grid.weights[j]!=second.weights[i]){
-            error="Landscape paint differs along the shared edge";
-            return false;
-        }
-        grid.weights[j]=second.weights[i];
-    }
     std::vector<ChunkKey> unused;
     if(!ApplySurfaceBrush(grid,local-offset*.5f,brush,unused,error))return false;
     auto split=[&](const Source& s,size_t base,RasterChanges& changes){
@@ -164,9 +151,15 @@ bool Runtime::GradeBed(const RoadSpline::Bend& bend,const RoadSpline::Profile& p
     const auto offset=peer?peer->Definition()->transform.position-base:glm::vec3(0);
     auto a=DenseGrid(*source);
     auto b=peer?DenseGrid(*peer->source):Source{};
-    if(bend.rows.empty()){
+    const bool junction=bend.rows.empty();
+    Source merged;
+    if(peer && !TerrainPair::PairGrid(a,b,offset,merged,error,junction))return false;
+    auto& grid=peer?merged:a;
+    const auto halfOffset=offset*.5f;
+    const auto translation=origin-base-halfOffset;
+    if(junction){
         // Runtime junctions already contain the full contact footprint.
-        if(!RoadSpline::GradeLevelDeck(a,bend.surface,origin-base,shoulder,clearance,error))return false;
+        if(!RoadSpline::GradeLevelDeck(grid,bend.surface,translation,shoulder,clearance,error))return false;
     }else{
         RoadSpline::Bend local;
         local.rows=bend.rows;
@@ -182,18 +175,14 @@ bool Runtime::GradeBed(const RoadSpline::Bend& bend,const RoadSpline::Profile& p
             }
         }
         RoadSpline::Earthworks stats;
-        Source merged;
-        if(peer && !TerrainPair::PairGrid(a,b,offset,merged,error))return false;
-        auto& grid=peer?merged:a;
-        const auto halfOffset=offset*.5f;
         for(auto& row:local.rows)row.center-=halfOffset;
         if(!RoadSpline::Grade(grid,local,profile,shoulder,clearance,stats,error))return false;
         const bool shaped=std::any_of(local.rows.begin(),local.rows.end(),[&](const auto& row){
             return row.right.y!=0 || row.center.y!=local.rows.front().center.y;
         });
-        if(shaped && !RoadSpline::ClearDeck(grid,bend,origin-base-halfOffset,clearance,error))return false;
-        if(peer && !TerrainPair::Split(a,b,offset,merged,error))return false;
+        if(shaped && !RoadSpline::ClearDeck(grid,bend,translation,clearance,error))return false;
     }
+    if(peer && !TerrainPair::Split(a,b,offset,merged,error))return false;
 
     auto prepare=[](const Source& original,const Source& graded){
         RasterChanges changes;

@@ -11,29 +11,46 @@ from test_runtime_road import ROOT
 from test_runtime_tee import check_image, prepare as tee_fixture
 
 
+def install_tiles(project, build, tiles):
+    original = (ROOT / 'projects/vehicle_v2_workshop/Scenes/workshop.judas').read_text()
+    tile_template = re.search(r'^object 50 .*?^end\n', original, re.M | re.S)[0]
+    source_template = (project.parent / 'Authoring/offroad.judasterrain2').read_text()
+    asset_template = project.parent / 'Assets/Terrain/offroad.judasterrain'
+    meta_template = asset_template.with_suffix('.judasterrain.judasmeta').read_text()
+    original_id = re.search(r'id "([a-f0-9]+)"', meta_template)[1]
+    assets_by_row = {}
+    objects = []
+    for owner, x, centre_z in tiles:
+        if centre_z not in assets_by_row:
+            asset_id = f'{owner:032x}' if assets_by_row else original_id
+            name = f'offroad-{owner}' if assets_by_row else 'offroad'
+            source = project.parent / f'Authoring/{name}.judasterrain2'
+            asset = asset_template.with_name(f'{name}.judasterrain')
+            terrain = json.loads(source_template)
+            terrain['spacing'] = 2
+            terrain['layerSurfaces'] = ['soil', 'gravel', 'rock', 'sand']
+            for i in range(len(terrain['heights'])):
+                z = centre_z + terrain['spacing'] * (i // terrain['samplesX'] - (terrain['samplesZ'] - 1) / 2)
+                if z >= 0:
+                    terrain['heights'][i], terrain['weights'][i] = .35, [.8, .1, .1, 0]
+                elif z <= -22:
+                    terrain['heights'][i], terrain['weights'][i] = -.15, [.1, .75, .15, 0]
+                else:
+                    terrain['heights'][i], terrain['weights'][i] = 1, [.1, .1, .8, 0]
+            source.write_text(json.dumps(terrain))
+            subprocess.run([build / 'judas_terrain_author', 'v2-pack', source, asset], check=True)
+            asset.with_suffix('.judasterrain.judasmeta').write_text(meta_template.replace(original_id, asset_id))
+            assets_by_row[centre_z] = asset_id
+        tile = tile_template.replace('object 50 ', f'object {owner} ', 1)
+        tile = tile.replace('position 62 0 -25', f'position {x} -0.5 {centre_z}')
+        objects.append(tile.replace(original_id, assets_by_row[centre_z]))
+    scene = project.parent / 'Scenes/workshop.judas'
+    scene.write_text(scene.read_text().replace('object 2 "', ''.join(objects) + 'object 2 "'))
+
+
 def prepare(out, unused, build):
     project = tee_fixture(out, unused)
-    scene = project.parent / 'Scenes/workshop.judas'
-    original = (ROOT / 'projects/vehicle_v2_workshop/Scenes/workshop.judas').read_text()
-    tile = re.search(r'^object 50 .*?^end\n', original, re.M | re.S)[0]
-    tile = tile.replace('position 62 0 -25', 'position -10 -0.5 -18')
-    scene.write_text(scene.read_text().replace('object 2 "', tile + 'object 2 "'))
-
-    source = project.parent / 'Authoring/offroad.judasterrain2'
-    terrain = json.loads(source.read_text())
-    terrain['spacing'] = 2
-    terrain['layerSurfaces'] = ['soil', 'gravel', 'rock', 'sand']
-    for i in range(len(terrain['heights'])):
-        z = -18 + 2 * (i // terrain['samplesX'] - 32)
-        if z >= 0:
-            terrain['heights'][i], terrain['weights'][i] = .35, [.8, .1, .1, 0]
-        elif z <= -22:
-            terrain['heights'][i], terrain['weights'][i] = -.15, [.1, .75, .15, 0]
-        else:
-            terrain['heights'][i], terrain['weights'][i] = 1, [.1, .1, .8, 0]
-    source.write_text(json.dumps(terrain))
-    subprocess.run([build / 'judas_terrain_author', 'v2-pack', source,
-                    project.parent / 'Assets/Terrain/offroad.judasterrain'], check=True)
+    install_tiles(project, build, [(50, -10, -18)])
 
     driver = project.parent / 'Assets/Scripts/workshop.js'
     text = driver.read_text().replace('    start(){', '''    bed(x,z){

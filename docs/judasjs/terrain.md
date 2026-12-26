@@ -171,19 +171,37 @@ recipe. Full-world restore rebuilds the joined deck from the JROADT recipe
 on supporting builds. The T provides level, unbanked geometry and driving
 collision.
 
-To grade one eligible landscape, opt in with
+To grade a level T on one eligible landscape, opt in with
 `{junction:"T", landscape:ground.id, shoulder:2, clearance:0.15}`.
-The tile must contain all three arms, the junction deck, a square margin of
-one sample spacing and the shoulder. The grade blends from the contact
-triangles across the terrain grid and preserves paint. The road and terrain
-publish in the same call. Full-world restore loads the saved terrain edits
-and rebuilds the road separately. Use a single landscape for a graded T.
+To span a shared edge, include `neighbour: adjacent.id` in those options.
+Both tiles must be live, share a complete X or Z edge at the same base
+elevation, and have matching sample dimensions, spacing, paint layers,
+and edge heights and paint weights. The selected tile or pair must contain
+all three arms, the junction deck, a square margin of one sample spacing,
+and the shoulder. A paired grade must change both tiles.
+
+The grade blends from the contact triangles across one terrain grid. The
+shared edge receives identical heights in both tiles, and paint is preserved.
+The road and both tiles publish together in the same gameplay call. Full-world
+restore loads the saved terrain edits and rebuilds the road separately.
+
+Run the paired T test on a Linux desktop with Pillow and matching
+Vulkan-enabled `judas_editor`, `judas_export` and `judas_terrain_author`
+tools. Use a fresh output directory.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -B tests/test_runtime_tee_pair_grade.py build/native build/tee-pair-grade
+```
+
+It checks the explicit pair, rejects invalid or busy edits, and verifies
+continuous four-wheel road contact through the terrain seam, including
+after a cold load of the native export.
 
 ### Explicit road grading
 
 Pass a third argument to request cut and fill on one gameplay landscape or
-two matching full-edge neighbours for an ordinary road. Omitting the landscape
-option leaves terrain alone.
+two matching full-edge neighbours. Omitting the landscape option leaves
+terrain alone.
 
 ```js
 const built = route.setRoad(points, 7, {

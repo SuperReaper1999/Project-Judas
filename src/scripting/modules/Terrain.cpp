@@ -136,7 +136,7 @@ JSValue HandleTerrain(BindingContext &context, const std::string &op, int argc,
                 tee=JS_IsString(layout) && String(c,layout)=="T";
                 JS_FreeValue(c,layout);
                 if(junction && !tee)return JS_ThrowTypeError(c,"Use junction T");
-                if(!(tee ? KnownOptions(c,options,{"junction","landscape","shoulder","clearance"}) :
+                if(!(tee ? KnownOptions(c,options,{"junction","landscape","neighbour","shoulder","clearance"}) :
                            KnownOptions(c,options,{"landscape","neighbour","shoulder","clearance"})))
                     return JS_ThrowTypeError(c,"Expected road grade settings");
                 auto identity=[&](const char* key,uint64_t& id,bool optional){
@@ -161,7 +161,7 @@ JSValue HandleTerrain(BindingContext &context, const std::string &op, int argc,
                 if(!identity("landscape",grade.landscape,tee) ||
                    (!grade.landscape && !KnownOptions(c,options,{"junction"})) ||
                    !identity("neighbour",grade.neighbour,true) ||
-                   (grade.neighbour && (tee || grade.landscape==grade.neighbour)) ||
+                   (grade.neighbour && (!grade.landscape || grade.landscape==grade.neighbour)) ||
                    !dimension("shoulder",grade.shoulder) ||
                    !dimension("clearance",grade.clearance))
                     return JS_ThrowTypeError(c,"Invalid grading owner or dimensions");

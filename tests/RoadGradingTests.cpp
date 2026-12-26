@@ -159,6 +159,39 @@ int main(){
             assert(a.heights[index(edgeA,j)]==b.heights[index(edgeB,j)]);
         assert(a.heights[index(edgeA,32)]==.9f && b.heights[index(edgeB,0)]==0);
     }
+    // A level T grades one painted lattice in both axes and ownership orders.
+    for(bool alongX:{false,true})for(float sign:{-1.f,1.f}){
+        auto a=source;
+        a.edits.clear();
+        a.heights.assign(65*65,.5f);
+        a.weights.assign(65*65,glm::vec4(.2f,.8f,0,0));
+        auto b=a;
+        const glm::vec3 offset=alongX?glm::vec3(64*sign,0,0):glm::vec3(0,0,64*sign);
+        const glm::vec3 centre=offset*.5f,axis=glm::normalize(offset),side=glm::cross(axis,glm::vec3(0,1,0));
+        const unsigned edgeA=sign>0?64:0,edgeB=64-edgeA;
+        auto index=[&](unsigned edge,unsigned j){return alongX?j*65+edge:edge*65+j;};
+        TerrainV2::Source merged;
+        b.weights[index(edgeB,32)]=glm::vec4(.1f,.9f,0,0);
+        assert(!PairGrid(a,b,offset,merged,error,true));
+        assert(error.find("paint differs")!=std::string::npos);
+        b.weights=a.weights;
+        b.layerSurfaces[1]="gravel";
+        assert(!PairGrid(a,b,offset,merged,error,true));
+        assert(error.find("matching paint layers")!=std::string::npos);
+        b.layerSurfaces=a.layerSurfaces;
+        assert(PairGrid(a,b,offset,merged,error,true));
+        Bend tee;
+        Profile profile;
+        assert(GenerateTee({centre,centre+9.f*axis,centre-24.f*axis,centre+24.f*side,centre+24.f*axis},
+                           profile,tee,error));
+        assert(GradeLevelDeck(merged,tee.surface,-centre,3,.15f,error));
+        assert(TerrainPair::Split(a,b,offset,merged,error));
+        for(unsigned j=0;j<65;++j){
+            assert(a.heights[index(edgeA,j)]==b.heights[index(edgeB,j)]);
+            assert(a.weights[index(edgeA,j)]==b.weights[index(edgeB,j)]);
+        }
+        assert(a.heights[index(edgeA,32)]==-.15f && a.weights[index(edgeA,32)]==glm::vec4(.2f,.8f,0,0));
+    }
     auto large=source,other=source;
     large.edits.assign(2000,culvert);
     for(auto& edit:large.edits)edit.radius=180;

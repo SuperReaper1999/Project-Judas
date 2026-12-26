@@ -811,7 +811,7 @@ declare module "judas" {
     setRoad(points:(Vec3 & {bank?:number})[],width:number,options?:
       {junction?:never,landscape:EntityId,neighbour?:EntityId,shoulder?:number,clearance?:number} |
       {junction:"T",landscape?:never,neighbour?:never,shoulder?:never,clearance?:never} |
-      {junction:"T",landscape:EntityId,neighbour?:never,shoulder?:number,clearance?:number}):boolean;
+      {junction:"T",landscape:EntityId,neighbour?:EntityId,shoulder?:number,clearance?:number}):boolean;
     constructor(id:string);
     id:string;
     readonly state:TerrainStatus|null;
