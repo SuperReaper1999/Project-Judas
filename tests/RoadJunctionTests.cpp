@@ -16,7 +16,8 @@ static bool supported(const MeshData& m,glm::vec3 p){
         auto a=m.vertices[m.indices[i]].position;
         auto b=m.vertices[m.indices[i+1]].position;
         auto c=m.vertices[m.indices[i+2]].position;
-        if(a.y!=p.y || b.y!=p.y || c.y!=p.y)continue;
+        const auto n=glm::cross(b-a,c-a);
+        if(n.y<=1e-8f || std::abs(glm::dot(n,p-a))>.0001f*n.y)continue;
         if(side(a,b,p)>=-.0001f && side(b,c,p)>=-.0001f && side(c,a,p)>=-.0001f)return true;
     }
     return false;
@@ -52,13 +53,15 @@ static void checkMarkings(const Bend& road, float width) {
 
 int main(){
     // Exercise a rotated assembly with a fixed outer anchor on each arm.
-    for(float move:{0.f,2.f}){
+    for(float move:{0.f,2.f})for(float slope:{0.f,.04f}){
         glm::vec3 f(.6f,0,-.8f),r(.8f,0,.6f),origin(7,2,-9);
         auto c=origin+move*f;
         Profile profile;
         Bend assembly;
         std::string why;
         std::vector<glm::vec3> points{c,c+9.f*f,origin-40.f*f,origin+40.f*r,origin+40.f*f};
+        auto lift=[&](glm::vec3 p){p.y+=slope*(p.x-p.z);return p;};
+        for(auto& p:points)p=lift(p);
         assert(GenerateTee(points,profile,assembly,why));
         checkMarkings(assembly,profile.width);
         CollisionAsset shape;
@@ -67,7 +70,7 @@ int main(){
             auto right=glm::cross(axis,glm::vec3(0,1,0));
             for(float lateral:{-3.4f,-1.f,0.f,1.f,3.4f})
                 for(int k=-50;k<=50;++k){
-                    auto sample=c+axis*(9.f+.01f*k)+right*lateral;
+                    auto sample=lift(c+axis*(9.f+.01f*k)+right*lateral);
                     assert(supported(assembly.visual,sample));
                     assert(supported(assembly.surface,sample));
                 }
@@ -76,6 +79,14 @@ int main(){
             assert(prim.first+prim.count<=assembly.visual.indices.size() &&
                    unsigned(prim.material)<assembly.visual.materials.size());
         auto count=assembly.surface.indices.size();
+        auto uneven=points;
+        uneven[4].y+=.1f;
+        assert(!GenerateTee(uneven,profile,assembly,why) && why.find("one plane")!=std::string::npos);
+        auto boundary=points;
+        for(auto& p:boundary)p.y=.08f*p.x;
+        assert(GenerateTee(boundary,profile,assembly,why));
+        for(auto& p:boundary)p.y=.1f*p.x;
+        assert(!GenerateTee(boundary,profile,assembly,why) && why.find("8 percent")!=std::string::npos);
         points[3]=points[2];
         assert(!GenerateTee(points,profile,assembly,why) && count==assembly.surface.indices.size());
     }

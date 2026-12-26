@@ -146,7 +146,7 @@ traffic, implicit connections, navigation rebake or vehicle relocation.
 
 ### Runtime T junction
 
-Use one dedicated road owner for the entire level T. Supply five local
+Use one dedicated road owner for the entire planar T. Supply five local
 points in order: centre, heading handle (at the forward mouth), then the
 fixed outer ends behind, right and ahead relative to that heading.
 For example, looking down −Z makes the branch run along +X.
@@ -161,17 +161,21 @@ placeT(0);
 placeT(-2);
 ```
 
-Choose a width of 5–12 m. All three mouths are the same distance from
+Choose a width of 5–12 m. Measure the approach geometry in plan view.
+All three mouths are the same distance from
 the centre, at least 1.1 widths. Extend each outer end at least two widths
 past its mouth with sideways offset at most half a width. The combined
 three arms including the centre-to-mouth distances have a 256 m control
 polygon budget. Replacing this assembly never moves independent roads.
 An invalid edit throws before swapping the visual mesh, collision and
-recipe. Full-world restore rebuilds the joined deck from the JROADT recipe
-on supporting builds. The T provides level, unbanked geometry and driving
-collision.
+recipe. The centre, heading handle, and right outer end define the deck plane.
+The other anchors must lie within 1 mm of it. Set all heights equal for a
+level T, or set a slope of up to 8% in the steepest direction. The arms and
+centre share that plane, with zero `bank` at each control. Full-world restore
+rebuilds the deck from the JROADT controls. Sloping recipes require a build
+with planar T support.
 
-To grade a level T on one eligible landscape, opt in with
+To grade a planar T on one eligible landscape, opt in with
 `{junction:"T", landscape:ground.id, shoulder:2, clearance:0.15}`.
 To span a shared edge, include `neighbour: adjacent.id` in those options.
 Both tiles must be live, share a complete X or Z edge at the same base
@@ -196,6 +200,17 @@ python3 tools/workspace_storage.py run -- python3 -B tests/test_runtime_tee_pair
 It checks the explicit pair, rejects invalid or busy edits, and verifies
 continuous four-wheel road contact through the terrain seam, including
 after a cold load of the native export.
+
+Run the sloped-deck checks with the same tools. The fixture crosses the
+junction or turns from its stem, with clearance probes at all three mouths
+and the terrain seam. Each run checks cold restore of the road and its two
+grades.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -B tests/test_runtime_tee_slope.py build/native build/tee-slope-through --drive through
+python3 tools/workspace_storage.py run -- python3 -B tests/test_runtime_tee_slope.py build/native build/tee-slope-left --drive left
+python3 tools/workspace_storage.py run -- python3 -B tests/test_runtime_tee_slope.py build/native build/tee-slope-right --drive right
+```
 
 ### Explicit road grading
 

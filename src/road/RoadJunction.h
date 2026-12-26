@@ -329,15 +329,28 @@ namespace RoadSpline {
 inline bool GenerateTee(const std::vector<glm::vec3>& points,const Profile& profile,
                         Bend& result,std::string& error){
     if(points.size()!=5){error="T requires centre, heading, back, right and forward";return false;}
-    for(auto p:points)if(!(glm::length(p)<100000) || p.y!=points[0].y){
-        error="T controls must be finite and level";return false;
+    for(auto p:points)if(!(glm::length(p)<100000)){
+        error="T controls must be finite and within the local authoring range";return false;
     }
+    const glm::dvec3 centre(points[0]);
+    const auto normal=glm::cross(glm::dvec3(points[3])-centre,glm::dvec3(points[1])-centre);
+    if(std::abs(normal.y)<1e-8){error="Separate the T heading and branch controls in plan";return false;}
+    const glm::dvec2 grade=glm::dvec2(-normal.x,-normal.z)/normal.y;
+    // Allow rounding of the authored float coordinates at the grade limit.
+    if(glm::length(grade)>.08+1e-7){error="T deck grade must be at most 8 percent";return false;}
+    auto height=[&](glm::vec3 p){
+        return centre.y+glm::dot(grade,glm::dvec2(p.x-centre.x,p.z-centre.z));
+    };
+    for(auto p:points)if(std::abs(p.y-height(p))>.001){
+        error="T controls must lie on one plane";return false;
+    }
+    auto flat=[&](glm::vec3 p){p.y=points[0].y;return p;};
     struct Handles : Profile {
         int layout=Tee;
         bool loop=false;
         std::vector<glm::vec3> points;
     };
-    Handles handles{profile,Tee,false,{points[0],points[1]}};
+    Handles handles{profile,Tee,false,{points[0],flat(points[1])}};
     Network graph;
     Bend assembly;
     if(!Junction(handles,graph,&assembly,error))return false;
@@ -352,10 +365,11 @@ inline bool GenerateTee(const std::vector<glm::vec3>& points,const Profile& prof
         dst.vertices.insert(dst.vertices.end(),src.vertices.begin(),src.vertices.end());
         for(auto index:src.indices)dst.indices.push_back(offset+index);
     };
-    float length=3*glm::distance(points[0],points[1]);
+    float length=3*glm::distance(points[0],flat(points[1]));
     for(unsigned i=0;i<3;++i){
         const auto& port=graph.ports[i];
-        auto delta=points[i+2]-port.position;
+        const auto end=flat(points[i+2]);
+        auto delta=end-port.position;
         float run=glm::dot(delta,port.outward);
         auto along=run*port.outward;
         if(run<2*profile.width || glm::length(delta-along)>.5f*profile.width){
@@ -363,12 +377,25 @@ inline bool GenerateTee(const std::vector<glm::vec3>& points,const Profile& prof
             return false;
         }
         auto mid=port.position+along*.5f;
-        length+=glm::distance(port.position,mid)+glm::distance(mid,points[i+2]);
+        length+=glm::distance(port.position,mid)+glm::distance(mid,end);
         if(length>256){error="T exceeds 256 metres of combined approaches";return false;}
         Bend arm;
-        if(!Generate({port.position,mid,points[i+2]},profile.width,arm,error,false,&profile))return false;
+        if(!Generate({port.position,mid,end},profile.width,arm,error,false,&profile))return false;
         append(assembly.surface,arm.surface);
         append(assembly.visual,arm.visual);
+    }
+    // Lift the joined mesh in one pass. The centre and every arm use the
+    // same height function at a mouth, including the contact triangles.
+    if(grade!=glm::dvec2(0)){
+        const auto gx=float(grade.x),gz=float(grade.y);
+        for(auto* mesh:{&assembly.surface,&assembly.visual})for(auto& v:mesh->vertices){
+            v.position.y=float(height(v.position));
+            const auto n=v.normal;
+            v.normal=glm::normalize(glm::vec3(n.x-gx*n.y,n.y,n.z-gz*n.y));
+            glm::vec3 tangent(v.tangent);
+            tangent.y+=gx*tangent.x+gz*tangent.z;
+            v.tangent=glm::vec4(glm::normalize(tangent),v.tangent.w);
+        }
     }
     result=std::move(assembly);
     return true;

@@ -159,7 +159,7 @@ bool Runtime::GradeBed(const RoadSpline::Bend& bend,const RoadSpline::Profile& p
     const auto translation=origin-base-halfOffset;
     if(junction){
         // Runtime junctions already contain the full contact footprint.
-        if(!RoadSpline::GradeLevelDeck(grid,bend.surface,translation,shoulder,clearance,error))return false;
+        if(!RoadSpline::GradePlanarDeck(grid,bend.surface,translation,shoulder,clearance,error))return false;
     }else{
         RoadSpline::Bend local;
         local.rows=bend.rows;

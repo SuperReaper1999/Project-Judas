@@ -52,7 +52,7 @@ def prepare(out, unused, stem=False, turn=None):
             if(!this.deck(-6,-5)||this.deck(-6,-12))throw Error("initial mouth");
             road.setRoad(this.tee(-10),7,{junction:"T"});
             let rejected=0;
-            for(const bad of [{x:-20,y:0,z:-10},{x:24,y:2,z:-10},{x:24,y:0,z:-10,bank:2}]){
+            for(const bad of [{x:-20,y:0,z:-10},{x:24,y:8,z:-10},{x:24,y:0,z:-10,bank:2}]){
                 const points=this.tee(-10);
                 points[3]=bad;
                 try{road.setRoad(points,7,{junction:"T"});}catch(e){rejected++;}

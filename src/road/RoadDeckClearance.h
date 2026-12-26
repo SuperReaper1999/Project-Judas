@@ -63,43 +63,46 @@ inline bool ClearDeck(TerrainV2::Source& grid,const Bend& bend,glm::vec3 transla
            Detail::VisitDeck(grid,bend.visual,translation,0,budget,cut,error);
 }
 
-// A level T has one target height and no single sequence of stations.
-// The caller supplies a private dense, unexcavated grid.
-// Accumulate the union of its contact triangles, then blend each sample once.
-inline bool GradeLevelDeck(TerrainV2::Source& grid,const MeshData& deck,glm::vec3 translation,
-                           float shoulder,float clearance,std::string& error){
+// The caller supplies a coplanar junction mesh and a private dense grid.
+// Accumulate its contact footprint, then blend each sample once. Use the
+// lowest incident triangle height to allow for roundoff in the cooked plane.
+inline bool GradePlanarDeck(TerrainV2::Source& grid,const MeshData& deck,glm::vec3 translation,
+                            float shoulder,float clearance,std::string& error){
     if(deck.indices.empty() || !(shoulder>=0 && shoulder<=20 && clearance>=.02f && clearance<=1)){
-        error="Use a level deck and valid grading dimensions";
+        error="Use a planar deck and valid grading dimensions";
         return false;
     }
     const glm::dvec2 half=glm::dvec2(grid.samplesX-1,grid.samplesZ-1)*(.5*grid.spacing);
     const double margin=double(grid.spacing)+shoulder;
-    const float level=deck.vertices.front().position.y;
     for(const auto& vertex:deck.vertices){
-        if(vertex.position.y!=level){error="Grading requires a level T deck";return false;}
         const auto p=glm::dvec3(vertex.position)+glm::dvec3(translation);
         if(glm::any(glm::greaterThan(glm::abs(glm::dvec2(p.x,p.z))+margin,half))){
             error="Keep the entire road and shoulder inside the selected landscape bounds";
             return false;
         }
     }
-    const float target=float(double(level)+translation.y-clearance);
-    if(!(target>grid.bottom && target<grid.top)){
-        error="Road grade exceeds landscape height limits";
-        return false;
-    }
-    std::vector<float> blend(grid.heights.size(),0.f);
-    auto collect=[&](size_t index,double,double outside){
+    struct Sample { float weight=0, target=0; };
+    std::vector<Sample> blend(grid.heights.size());
+    auto collect=[&](size_t index,double height,double outside){
         const float weight=outside==0 ? 1.f : 1.f-glm::smoothstep(0.f,shoulder,float(outside));
-        blend[index]=std::max(blend[index],weight);
+        if(weight==0)return true;
+        const float target=float(height-clearance);
+        if(!(target>grid.bottom && target<grid.top)){
+            error="Road grade exceeds landscape height limits";
+            return false;
+        }
+        auto& sample=blend[index];
+        sample.target=sample.weight==0?target:std::min(sample.target,target);
+        sample.weight=std::max(sample.weight,weight);
         return true;
     };
     size_t budget=2000000;
     if(!Detail::VisitDeck(grid,deck,translation,shoulder,budget,collect,error))return false;
     bool changed=false;
     for(size_t i=0;i<blend.size();++i){
-        if(blend[i]==0 || grid.heights[i]==target)continue;
-        const float value=glm::mix(grid.heights[i],target,blend[i]);
+        const auto& sample=blend[i];
+        if(sample.weight==0 || grid.heights[i]==sample.target)continue;
+        const float value=glm::mix(grid.heights[i],sample.target,sample.weight);
         changed|=value!=grid.heights[i];
         grid.heights[i]=value;
     }

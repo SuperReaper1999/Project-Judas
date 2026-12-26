@@ -97,11 +97,11 @@ int main(){
         Bend tee;
         assert(GenerateTee({{0,.5f,0},{0,.5f,-9},{0,.5f,25},{24,.5f,1.5f},{0,.5f,-25}},
                            teeProfile,tee,error));
-        assert(!GradeLevelDeck(ground,tee.surface,{6,0,0},3,.15f,error));
+        assert(!GradePlanarDeck(ground,tee.surface,{6,0,0},3,.15f,error));
         assert(error.find("entire road and shoulder")!=std::string::npos);
-        assert(!GradeLevelDeck(ground,tee.surface,{0,-2,0},3,.15f,error));
+        assert(!GradePlanarDeck(ground,tee.surface,{0,-2,0},3,.15f,error));
         assert(ground.heights==heights && ground.weights==paint);
-        assert(GradeLevelDeck(ground,tee.surface,{},3,.15f,error));
+        assert(GradePlanarDeck(ground,tee.surface,{},3,.15f,error));
         assert(std::abs(ground.heights[at(0,-16)]-.35f)<1e-5f); // fill
         assert(std::abs(ground.heights[at(15,0)]-.35f)<1e-5f); // cut
         assert(std::abs(ground.heights[at(-6,12)]-.5f)<1e-5f); // shoulder
@@ -109,7 +109,7 @@ int main(){
         assert(ground.weights==paint);
         assert(MinimumGap(ground,tee.surface)>=.14999f && MinimumGap(ground,tee.visual)>=.14999f);
         const auto graded=ground.heights;
-        assert(!GradeLevelDeck(ground,tee.surface,{},0,.15f,error));
+        assert(!GradePlanarDeck(ground,tee.surface,{},0,.15f,error));
         assert(error.find("No terrain changes")!=std::string::npos && ground.heights==graded);
         std::cout<<"Level T footprint, clearance, cut, fill, paint and rejection checks passed\n";
     }
@@ -184,13 +184,32 @@ int main(){
         Profile profile;
         assert(GenerateTee({centre,centre+9.f*axis,centre-24.f*axis,centre+24.f*side,centre+24.f*axis},
                            profile,tee,error));
-        assert(GradeLevelDeck(merged,tee.surface,-centre,3,.15f,error));
+        assert(GradePlanarDeck(merged,tee.surface,-centre,3,.15f,error));
         assert(TerrainPair::Split(a,b,offset,merged,error));
         for(unsigned j=0;j<65;++j){
             assert(a.heights[index(edgeA,j)]==b.heights[index(edgeB,j)]);
             assert(a.weights[index(edgeA,j)]==b.weights[index(edgeB,j)]);
         }
         assert(a.heights[index(edgeA,32)]==-.15f && a.weights[index(edgeA,32)]==glm::vec4(.2f,.8f,0,0));
+    }
+    {
+        auto ground=source;
+        ground.edits.clear();
+        ground.heights.assign(65*65,.2f);
+        ground.weights.assign(65*65,glm::vec4(.6f,.2f,.1f,.1f));
+        const auto paint=ground.weights;
+        Profile profile;
+        Bend tee;
+        std::vector<glm::vec3> points{{0,0,0},{0,0,-9},{0,0,25},{24,0,1.5f},{0,0,-25}};
+        auto height=[](glm::vec3 p){return .025f*(p.x-p.z);};
+        for(auto& p:points)p.y=height(p);
+        assert(GenerateTee(points,profile,tee,error));
+        assert(GradePlanarDeck(ground,tee.surface,{},3,.15f,error));
+        assert(MinimumGap(ground,tee.surface)>=.14999f && MinimumGap(ground,tee.visual)>=.14999f);
+        assert(std::abs(ground.heights[at(14,0)]-(height({14,0,0})-.15f))<.00001f);
+        assert(std::abs(ground.heights[at(0,20)]-(height({0,0,20})-.15f))<.00001f);
+        assert(ground.heights[at(14,16)]==.2f && ground.weights==paint);
+        std::cout<<"Sloping T clearance, cut, fill, and paint checks passed\n";
     }
     auto large=source,other=source;
     large.edits.assign(2000,culvert);
