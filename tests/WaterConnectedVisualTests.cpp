@@ -70,6 +70,61 @@ double Difference(const Image& a, const Image& b) {
     return sum / (72*192*3);
 }
 
+// A shallow yellow bed is visible *through* the water. It cannot also be a
+// reflection in the upper face. Compare with the identical sky-only view,
+// then add a real above-water reflector so disabling the trace cannot pass.
+bool ShallowBed(Renderer& renderer,const std::filesystem::path& out,std::ostringstream& report) {
+    if (!renderer.SupportsGraphicsQuality()) return true;
+    JudasWater::Settings settings;
+    settings.cells={15,3,20};settings.cellSize=.4f;settings.origin={-4,0,-4};
+    JudasWater::Grid grid;
+    std::string error;
+    if (!grid.Initialize(settings,error)) {report<<error;return false;}
+    grid.FillBox({-4,0,-4},{2,.8f,4});
+    const auto field=JudasWater::BuildSurfaceField(grid);
+    const auto surface=renderer.CreateMesh(JudasWater::BuildPoolSurface(field));
+    const auto original=renderer.Quality();
+    bool ok=true;
+    auto render=[&](unsigned steps,bool post,bool wet,glm::vec3 bed,const char* label) {
+        auto quality=original;
+        quality.waterReflectionSteps=steps;
+        ok &= renderer.SetGraphicsQuality(quality,error);
+        renderer.BeginFrame(width,height);
+        const glm::vec3 eye(-3.8f,1.35f,1.1f);
+        renderer.SetCamera(glm::lookAt(eye,eye+glm::vec3(1,-.082f,0),{0,1,0}),
+                           glm::perspective(glm::radians(50.f),float(width)/height,.1f,500.f));
+        renderer.SetLighting({0,1,0},{0,0,0},{1,1,1});
+        renderer.SetMaterialBindings({});
+        // Even the lowest visual ripple clears this floor by over 4 cm.
+        renderer.DrawBox({-1,.64f,0},{1,0,0,0},{3,.1f,4},bed);
+        if (post) renderer.DrawBox({1,.9f,1.1f},{1,0,0,0},{.15f,.85f,.55f},{1,.01f,.01f});
+        if (wet) renderer.DrawGridWater(surface,field,BasicWaterSettings{},.5,1);
+        renderer.EndFrame();
+        auto image=Capture(renderer);
+        ok &= WriteRgbPng((out/(std::string("shallow-")+label+".png")).string(),width,height,image);
+        return image;
+    };
+    const glm::vec3 sand(.9f,.75f,.42f);
+    auto wet=render(10,false,true,sand,"bed"), sky=render(0,false,true,sand,"sky");
+    auto dry=render(10,false,false,sand,"dry"), dark=render(10,false,true,{.05f,.1f,.15f},"dark");
+    auto post=render(10,true,true,sand,"post"), postSky=render(0,true,true,sand,"post-sky");
+    int falseHits=0, reflected=0, transmitted=0, covered=0;
+    // These rays enter through the surface, well inside every finite side.
+    for (int y=205;y<275;++y) for (int x=240;x<400;++x) {
+        int i=(y*width+x)*3;
+        falseHits+=std::abs(int(wet[i])-int(sky[i]))>2;
+        reflected+=int(post[i])-int(postSky[i])>10;
+        transmitted+=int(wet[i])-int(dark[i])>10;
+        covered+=std::abs(int(wet[i])-int(dry[i]))>5;
+    }
+    report<<" submerged bed reflections="<<falseHits<<" post="<<reflected
+          <<" transmitted="<<transmitted<<" wet="<<covered;
+    ok &= renderer.SetGraphicsQuality(original,error);
+    renderer.DestroyMesh(surface);
+    if (!ok) report<<" "<<error;
+    return ok && falseHits==0 && reflected>100 && transmitted>9000 && covered>7000;
+}
+
 // Use the Workshop geometry and fixed views near the swimmer's final positions.
 // A real outside corner and the two dry notches of the T must survive joining.
 bool Workshop(Renderer& renderer,const std::filesystem::path& out,std::ostringstream& report) {
@@ -283,5 +338,6 @@ WaterGpuControls RunConnectedWaterControls(Renderer& renderer, const std::string
               Difference(target,dry)>5. && Difference(target,hidden)>5. && Difference(drained,dry)<1.;
     }
     ok &= Workshop(renderer,directory,report);
+    ok &= ShallowBed(renderer,directory,report);
     return {ok,report.str()};
 }

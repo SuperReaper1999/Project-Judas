@@ -83,6 +83,14 @@ screen-space ray queries, the existing environment radiance when available, or
 the authored sky colour. Lighting follows scene sun/ambient values. Thin shoreline
 foam is an inexpensive depth cue, not additional physical material.
 
+On the upper surface, a screen-space reflection needs an opaque depth crossing.
+The shader interpolates the first crossing within the selected probe budget.
+It rejects a return below the local waterline and fades uncertain hits near it
+into the sky or environment, allowing for the angular spread of the ripples.
+The bed still shows through shallow water by refraction. The waterline test
+uses the chart's local up axis at the reflecting point, so distant waves and
+separate pools at other heights remain approximate.
+
 The underwater pass composites at the end of each camera's world rendering,
 before colour output and HUD/UI. It uses the near-plane position per pixel, resolved water
 intervals, coloured exponential attenuation and a subtle animated caustic cue.
@@ -143,9 +151,18 @@ JUDAS_GRAPHICS=vulkan build/judas_water_visual_tests /tmp/water-joins-vk --conne
 The connected controls compare the same submerged target across a single
 pool and linked tanks on both axes. They also exercise a real divider, dry and
 hidden neighbours, a drain, mixed tints, the Workshop corner and the exposed
-branch bank. For a moving swimmer, run `tests/test_water_exchange.py` with
+branch bank. The shallow-bed control compares the same water against a
+sky-only reflection reference. Submerged sand must transmit its colour without
+also appearing as a reflection. An above-water post must still reflect.
+For a moving swimmer, run `tests/test_water_exchange.py` with
 `JUDAS_TANK_NETWORK=chain` or `branch` using the desktop build directory and
 a fresh output path under the workspace guard.
+
+For a sloping beach, play [Terrain Coast](../projects/terrain_coast_demo/README.md).
+Use **1** and **2** to change the sea level and **W** to toggle the physical
+wave maker. Look for a continuous water surface over the visible sand.
+The exposed bank and red marker can reflect. Toggling the wave maker leaves
+the shader's small decorative ripples active.
 
 The ordinary gate advances the same 180 physical steps per fixture, captures
 all declared views, and samples rendering during the disturbance interval.

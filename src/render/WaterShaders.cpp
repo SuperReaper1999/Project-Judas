@@ -91,11 +91,13 @@ vec3 sky(vec3 direction){
 }
 void main(){
     vec2 screen=(gl_FragCoord.xy-viewportOrigin)/resolution;
+    bool upperSurface=closingFace==0&&gl_FrontFacing;
+    bool traceCrossing=closingFace!=0||upperSurface;
     float lastDistance=0.,lastGap=0.;
-    if(closingFace!=0){
+    if(closingFace!=0||(upperSurface&&reflectionSteps>0)){
         float opaqueDepth=texture(sceneDepth,screen*captureScale).r;
         lastGap=max(0.,2.*(opaqueDepth-gl_FragCoord.z)/gl_FragCoord.w);
-        if(opaqueDepth<.99999){
+        if(closingFace!=0&&opaqueDepth<.99999){
             vec3 opaque=unproject(screen,opaqueDepth);
             // A pool wall may coincide with the finite-domain closing face.
             // Its existing opaque depth owns that interface. Reject the hidden
@@ -110,12 +112,14 @@ void main(){
     // Instantaneous flow modulates detail strength, never accumulated phase.
     // Multiplying changing speed by absolute time would flicker in long runs.
     vec2 p=uv;
+    const vec4 ripples=vec4(.055,.035,.018,.008);
     vec2 slope=vec2(0);
-    slope+=.055*cos(dot(p,vec2(3.7,2.4))-seconds*1.8)*vec2(.84,.54);
-    slope+=.035*cos(dot(p,vec2(-6.1,8.4))+seconds*2.3)*vec2(-.59,.81);
-    slope+=.018*cos(dot(p,vec2(14.7,9.2))-seconds*3.1)*vec2(.85,.53);
-    slope+=.008*cos(dot(p,vec2(-28.1,32.8))+seconds*4.3)*vec2(-.65,.76);
-    slope*=1.+min(activity,1.)*.4;
+    slope+=ripples.x*cos(dot(p,vec2(3.7,2.4))-seconds*1.8)*vec2(.84,.54);
+    slope+=ripples.y*cos(dot(p,vec2(-6.1,8.4))+seconds*2.3)*vec2(-.59,.81);
+    slope+=ripples.z*cos(dot(p,vec2(14.7,9.2))-seconds*3.1)*vec2(.85,.53);
+    slope+=ripples.w*cos(dot(p,vec2(-28.1,32.8))+seconds*4.3)*vec2(-.65,.76);
+    float rippleScale=1.+min(activity,1.)*.4;
+    slope*=rippleScale;
     vec3 n=normalize(baseNormal-basis[0]*slope.x-basis[2]*slope.y);
     bool below=!gl_FrontFacing;
     if(below)n=-n;
@@ -149,11 +153,11 @@ void main(){
         vec2 q=clip.xy/clip.w*.5+.5;
         if(any(lessThan(q,vec2(.005)))||any(greaterThan(q,vec2(.995))))break;
         float d=texture(sceneDepth,q*captureScale).r;
-        if(closingFace!=0){
-            // On a steep bank the growing steps can skip over a flat reflected
-            // floor. Interpolate the signed, homogeneous depth gap across the
-            // first crossing. Spend one of the remaining probes validating it
-            // against the actual scene (a silhouette needn't be a hit).
+        if(traceCrossing){
+            // A nearby depth sample is not a reflection. Require the ray to
+            // cross the opaque surface, then interpolate the homogeneous gap
+            // so a bank doesn't blink in and out between growing steps.
+            // Spend one of the remaining probes validating the intersection.
             float gap=(2.*d-1.)*clip.w-clip.z;
             if(gap>0.){lastDistance=distance;lastGap=gap;continue;}
             if(i+1<reflectionSteps){
@@ -171,9 +175,20 @@ void main(){
         float miss=length((hit-world)-reflectionDirection*along);
         if(along>0.&&miss<.12+distance*.035&&length(hit-samplePosition)<.45){
             float edge=smoothstep(0.,.08,min(min(q.x,q.y),min(1.-q.x,1.-q.y)));
+            if(upperSurface){
+                // Ripple normals at grazing incidence can send the trace back
+                // into the water. The submerged bed belongs to transmission
+                // only. Near the waterline the reflected ripple cone straddles
+                // air and water. Fade uncertain hits into the environment over
+                // twice the maximum combined slope (reflection doubles tilt).
+                float above=dot(hit-world,basis[1]);
+                float spread=2.*dot(ripples,vec4(1))*rippleScale;
+                edge*=smoothstep(0.,.03+spread*along,above);
+                edge*=1.-smoothstep(0.,.45,length(hit-samplePosition));
+            }
             reflection=mix(reflection,image(q),edge);break;
         }
-        if(closingFace!=0)break;
+        if(traceCrossing)break;
     }
     if(below)reflection=mix(reflection,scatter,.65);
     vec3 halfVector=normalize(v+sun);
