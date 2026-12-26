@@ -164,5 +164,11 @@ source. The output uses `JudasDeformable7`; author a new output file rather than
 overwriting a valuable source. See [bounded runtime and qualification](DEFORMABLES.md)
 for scheduling, resource ownership, measured costs and current limits.
 
+The [Parcel Tug Bay](../projects/parcel_tug/README.md) supplies a public, directly
+openable example. A four-section civilian tug carries a separately fitted
+service cover. A dispatched cargo buffer loads the nose through ordinary MK2
+contact. The project includes editable partition and panel sources and a
+separate-process save check with matched material and mount controls.
+
 For local review of the opt-in crash experiment, see the
 [Challenger crumpling checkpoint](CHALLENGER_CRUMPLING_CHECKPOINT.md).

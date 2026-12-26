@@ -1,0 +1,7 @@
+JudasProject 1
+name "Parcel Tug Bay"
+startup-scene "Scenes/bay.judas"
+assets-dir "Assets"
+scenes-dir "Scenes"
+saves-dir "Saves"
+input-map "1 6 \"dispatch\" 0 1 \"key:Space\" 1 0 \"save\" 0 1 \"key:K\" 1 0 \"load\" 0 1 \"key:L\" 1 0 \"restart\" 0 1 \"key:R\" 1 0 \"inspect\" 0 1 \"key:I\" 1 0 \"lift\" 0 1 \"key:P\" 1 0"

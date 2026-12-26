@@ -1,0 +1,11 @@
+# Original service cover in tug-local metres. Raised centre crease.
+v -.51 .297 -1.14
+v 0 .338 -1.14
+v .51 .297 -1.14
+v -.51 .305 -.46
+v 0 .346 -.46
+v .51 .305 -.46
+f 1 4 5
+f 1 5 2
+f 2 5 6
+f 2 6 3
