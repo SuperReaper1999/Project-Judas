@@ -92,7 +92,7 @@ export default class MillSurvey extends Survey {
         if(s.east && s.x===spacing*(count-1) && ++s.dwell===60)s.east=false;
         let work=0;
         s.rows.forEach((r,i)=>{
-            const q=schedule(district(i),t,s.x,r.near,s.full,r.town.vale.tick);
+            const q=schedule(district(i),t,s.x,r.near,s.full||r.requiresDetail,r.town.vale.tick);
             if(!q.near&&r.near&&this.people[i].every(p=>p.motor.supported))this.change(i,r,false);
             // A still-settling motor remains fully simulated until its next eligible slot.
             const steps=r.near?t-r.town.vale.tick:q.steps;

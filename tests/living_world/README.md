@@ -517,3 +517,46 @@ runs at both sizes on each renderer report main-thread fixed step, script,
 native decision and motor-phase time. Native decisions are nested in script
 time. Offscreen actors also stop casting shadows. Presented intervals include
 the effect of that visibility change.
+
+## Eastern Field Gate (P14)
+
+Generate a fresh project and open its `Community.judasproj` in the editor.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -B tests/living_world/mill_gate/prepare.py .cache/my-gate
+```
+
+Press Play. While still in the west, tap **D** to close the northern field
+gate at the eastern mill. Tap **A** to tour there. If you close it before the
+first crossing, the grower keeps choosing field work but stops at the panel.
+If the doorway is occupied, it stays open and the HUD says why. **R** restarts
+the demonstration. **D** reopens a closed gate. **K/L** save and load the
+gate, clock and residents. This project has its own save identity.
+
+The switch requests a change at the east district's next scheduled slot, at
+most three fixed ticks later. The two policies use the same change tick.
+While requested, the old geometry remains authoritative. At the end of that
+tick the lane clock is current. The switch checks the gate volume against live
+collision geometry and checks the last authoritative positions of the lane's
+two capsules, including a margin for a single pending motor displacement.
+An occupied doorway stays open. On a successful closure, the project restores
+the parked pair's motors at those checked positions and inserts the visible
+static panel before the next action. While closed, that pair always uses the
+native motors, including off camera. Reopening removes the panel and the
+ordinary schedule can park the pair again on its supported, clear lane.
+
+This permission is specific to the single authored switch, level meadow, and
+separated paths of Mill Survey. Opening the gate restores the entire original
+route. Additional moving geometry, unsignalled edits, or shared traffic would
+require their own policy. The switch controls only the northern pair. The
+southern eastern pair and the other two hamlets retain their normal schedule.
+
+With a display and a fresh results directory, compare closed, all-detailed and
+open controls, an occupied closure request and a separate-process load while
+blocked. The longer closure makes the first promise expire. An unobstructed
+control earns the delivery receipts. Use `--graphics vulkan` or
+`--size 1920x1080` to repeat with a different display configuration.
+
+```sh
+SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/living_world/mill_gate/verify.py build/native/judas .cache/my-gate/Community.judasproj .cache/gate-check
+```
