@@ -10,6 +10,7 @@
 #include <deque>
 #include <cmath>
 #include <cstring>
+#include <optional>
 #include <random>
 #include <sstream>
 using Json=nlohmann::json;
@@ -191,7 +192,8 @@ struct NetworkSession::Impl {
  }
  void Neutral(Remote& r){r.input.clear();if(auto* ps=world.PlayersIfLoaded())if(auto* p=ps->Find(r.peer.player)){std::string e;p->input.SubmitLogical({},e);}}
  void RemovePlayer(Remote& r){if(!r.peer.player)return;if(world.UIIfLoaded())world.UI().RemovePlayer(r.peer.player);if(auto* ps=world.PlayersIfLoaded())ps->Remove(r.peer.player);}
- bool Send(uint32_t socket,const Json& j,bool replaceable=false){std::string e;if(!transport.Send(socket,j.dump(),replaceable,e)){++rejected;error=e;return false;}return true;}
+ bool SendSerialized(uint32_t socket,const std::string& bytes,bool replaceable=false){std::string e;if(!transport.Send(socket,bytes,replaceable,e)){++rejected;error=e;return false;}return true;}
+ bool Send(uint32_t socket,const Json& j,bool replaceable=false){return SendSerialized(socket,j.dump(),replaceable);}
  void Reject(uint32_t socket,const std::string& why){++rejected;error=why;rejectedSockets.insert(socket);pending.erase(socket);
   if(mode=="client"){status="disconnected";outgoing.clear();}else if(auto it=sockets.find(socket);it!=sockets.end()){auto& r=peers.at(it->second);++disconnects;r.peer.connected=false;r.absent=now;Neutral(r);sockets.erase(it);lastSnapshot=-1;}
   transport.Disconnect(socket,why);
@@ -367,7 +369,8 @@ struct NetworkSession::Impl {
    }
   }
   Json message={{"t","snapshot"},{"tick",tick},{"entries",std::move(list)},{"peers",roster}};
-  size_t bytes=message.dump().size();
+  const std::string envelope=message.dump();
+  size_t bytes=envelope.size();
   if(bytes>65536){error="Root snapshot exceeds 64 KiB";++rejected;return;}
   auto& rows=message["entries"];
   const double elapsed=simulation-peer.refill;
@@ -396,32 +399,61 @@ struct NetworkSession::Impl {
     if(cost>49152)error="Physical pose exceeds 48 KiB sample budget";
    }
   }
-  if(Send(peer.socket,message)){
+  // Pose-less snapshots have not changed since the envelope size check.
+  if(physical.empty()?SendSerialized(peer.socket,envelope):Send(peer.socket,message)){
    peer.sent=std::move(next);peer.wireCredit=std::max(0.,wire-bytes-4);peer.poseCredit=credit;peer.refill=simulation;peer.cursor=cursor;
   }
  }
  void Snapshot(){
-  std::map<EntityId,std::string> packedRigs;
-  Json roster=Json::array();roster.push_back({{"id","host"},{"name",options.name},{"connected",true}});for(auto& pair:peers)roster.push_back({{"id",pair.first},{"name",pair.second.peer.name},{"connected",pair.second.peer.connected}});
-  for(auto& remote:peers){auto& peer=remote.second;if(!peer.peer.connected||transport.PendingBytes(peer.socket)>64)continue;Json list=Json::array();for(auto& pair:entries){auto& e=pair.second;EntityPhysicalState pose;if(!world.RuntimeDefinition(e.entity)||!world.GetEntityState(e.entity,pose))continue;auto absolute=world.Settings().worldOrigin+glm::dvec3(pose.position);if(glm::length(absolute-peer.interest)>peer.radius)continue;
-    list.push_back({{"id",e.id},{"entity",std::to_string(e.entity)},{"owner",e.owner},{"state",Json::parse(e.state)},{"p",V(absolute)},{"q",{pose.rotation.x,pose.rotation.y,pose.rotation.z,pose.rotation.w}},{"v",V(pose.linearVelocity)},{"w",V(pose.angularVelocity)}});
-    if(const auto* asset=world.SpawnedPrefab(e.entity)){
-     list.back()["prefab"]=*asset;
-     list.back()["scale"]=V(glm::dvec3(world.RuntimeDefinition(e.entity)->transform.scale));
-    }
-    const auto* definition=world.RuntimeDefinition(e.entity);
-    const bool fallen=definition->ragdoll&&world.RagdollActive(e.entity);
-    if(fallen||(definition->animation&&world.SpawnedPrefab(e.entity))){
-     auto* animation=world.RuntimeAnimation(e.entity);
-     if(!animation||!animation->asset||animation->finalPose.local.empty()){list.erase(list.size()-1);continue;}
-     if(!fallen&&ClipOnly(*definition,*animation)){
-      list.back()["clip"]=Playback(*animation);
-      continue;
+  Json roster=Json::array();roster.push_back({{"id","host"},{"name",options.name},{"connected",true}});
+  bool eligible=false;
+  for(auto& pair:peers){
+   auto& peer=pair.second;
+   roster.push_back({{"id",pair.first},{"name",peer.peer.name},{"connected",peer.peer.connected}});
+   eligible|=peer.peer.connected&&transport.PendingBytes(peer.socket)<=64;
+  }
+  if(!eligible){++snapshots;lastSnapshot=simulation;return;}
+  // A snapshot observes one authoritative world state. Cache each relevant
+  // root's wire row once, then copy it into each peer's mutable delta list.
+  // Build rows lazily so out-of-interest rigs do not incur pose packing.
+  struct Candidate {
+   const Entry* entry;
+   const SceneObject* definition;
+   EntityPhysicalState pose;
+   glm::dvec3 absolute;
+   std::optional<Json> row;
+   bool unavailable=false;
+  };
+  std::vector<Candidate> candidates;
+  candidates.reserve(entries.size());
+  for(auto& pair:entries){
+   auto& entry=pair.second;
+   const auto* definition=world.RuntimeDefinition(entry.entity);
+   EntityPhysicalState pose;
+   if(!definition||!world.GetEntityState(entry.entity,pose))continue;
+   candidates.push_back({&entry,definition,pose,world.Settings().worldOrigin+glm::dvec3(pose.position),{},false});
+  }
+  for(auto& remote:peers){auto& peer=remote.second;if(!peer.peer.connected||transport.PendingBytes(peer.socket)>64)continue;Json list=Json::array();for(auto& candidate:candidates){
+    if(glm::length(candidate.absolute-peer.interest)>peer.radius||candidate.unavailable)continue;
+    if(!candidate.row){
+     const auto& e=*candidate.entry;
+     const auto& pose=candidate.pose;
+     Json row={{"id",e.id},{"entity",std::to_string(e.entity)},{"owner",e.owner},{"state",Json::parse(e.state)},{"p",V(candidate.absolute)},{"q",{pose.rotation.x,pose.rotation.y,pose.rotation.z,pose.rotation.w}},{"v",V(pose.linearVelocity)},{"w",V(pose.angularVelocity)}};
+     const auto* asset=world.SpawnedPrefab(e.entity);
+     if(asset){row["prefab"]=*asset;row["scale"]=V(glm::dvec3(candidate.definition->transform.scale));}
+     const bool fallen=candidate.definition->ragdoll&&world.RagdollActive(e.entity);
+     if(fallen||(candidate.definition->animation&&asset)){
+      auto* animation=world.RuntimeAnimation(e.entity);
+      if(!animation||!animation->asset||animation->finalPose.local.empty()){
+       candidate.unavailable=true;
+       continue;
+      }
+      if(!fallen&&ClipOnly(*candidate.definition,*animation))row["clip"]=Playback(*animation);
+      else row[fallen?"rig":"animated"]=PackPose(animation->finalPose);
      }
-     auto [packed,first]=packedRigs.try_emplace(e.entity);
-     if(first)packed->second=PackPose(animation->finalPose);
-     list.back()[fallen?"rig":"animated"]=packed->second;
+     candidate.row=std::move(row);
     }
+    list.push_back(*candidate.row);
    }
    Publish(peer,list,roster);
   }++snapshots;lastSnapshot=simulation;
