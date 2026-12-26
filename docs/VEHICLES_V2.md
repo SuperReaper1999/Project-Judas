@@ -25,6 +25,8 @@ The four end wheels carry one optional contact station each, halfway toward the 
 
 The `construction-crawler-belt` gate removes the working floor to isolate the contacts. One off-centre crossbar takes load while the carrier pitches. Two crossbars alone support its weight at rest. Driving beyond those discrete stations can leave the chassis without suspension support. The model covers sampled lower-run contact only. A continuously supported belt, track tension, sag and individual links are outside its scope.
 
+The [Crawler Haul Course](../projects/crawler_haul_course/README.md) is a ready-to-play project using these stations. Its signed tread motion follows each bank's physical roller phase. Drive the 3% grade using WASD, or press M to select the original independent levers.
+
 ## Authoritative responsibilities
 
 | Owner | Responsibility |

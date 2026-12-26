@@ -1,0 +1,19 @@
+JudasMaterial 1
+model 1
+alpha 0
+base .85 .90 .89 1
+metallic .05
+roughness .84
+emissive 0 0 0
+emission 1
+normal 1
+occlusion 1
+cutoff .5
+doubleSided 0
+flipV 0
+uv 1 1 0 0
+map 0 "62868054e776583b9ee5aad9292cb5cc" 10497 10497 9987 9729
+map 1 "" 10497 10497 9987 9729
+map 2 "" 10497 10497 9987 9729
+map 3 "" 10497 10497 9987 9729
+map 4 "" 10497 10497 9987 9729

@@ -297,12 +297,107 @@ void BeamRun(const Project& project, Scene scene, ResourceManager& resources,
     }
 }
 
+void DriveHaul(Yard& y, int tick) {
+    y.input.BeginFrame();
+    y.input.SetPhysical("key:W", tick >= 61 && tick <= 450);
+    y.input.SetPhysical("key:S", (tick >= 531 && tick <= 630) || (tick >= 956 && tick <= 1095));
+    y.input.SetPhysical("key:D", tick >= 721 && tick <= 860);
+    y.input.SetPhysical("key:Up", tick >= 956 && tick <= 1095);
+    y.input.SetPhysical("key:M", tick == 950);
+    y.input.SetPhysical("key:Space", (tick > 450 && tick < 531) || (tick > 630 && tick < 721) ||
+                         (tick > 860 && tick < 956) || tick > 1095);
+    y.input.BeginFixedStep();
+    StepAuthoritativeWorld(y.world, y.input, Dt);
+    y.world.PresentationScripts(&y.input, Dt, 1);
+}
+
+// Compare the actual render override with the independently measured physical angle.
+// At alpha=1 the presentation sample is exactly the current fixed boundary.
+float BeltPhase(Yard& y, int bank) {
+    const auto& material = y.world.RuntimeDefinition(30 + bank)->render->runtimeMaterials.at("*");
+    Check(material.overrides.uvOffset.has_value(), "missing animated belt material");
+    const auto u = material.overrides.uvOffset->x;
+    const auto angle = y.world.RuntimeWheel(11 + bank*3)->state.angle;
+    const auto error = std::remainder(u + 8 * angle / (2 * std::acos(-1.0)), 1.0);
+    Check(u >= 0 && u <= 1 && std::abs(error) < 1e-5, "belt UV phase departed from its own driver");
+    return u;
+}
+
+void HaulCourse(const Project& project, const Scene& scene, ResourceManager& resources,
+                const std::filesystem::path& slots) {
+    Yard live(project, resources, scene);
+    std::unique_ptr<Yard> cold;
+    Sample forward{}, stopped{}, reverse{}, beforeTurn{}, mixed{}, levers{};
+    float beamLoad = 0, maxHeight = 0, maxColdDistance = 0, maxColdPhase = 0;
+    int rampTicks[3]{}, minLoaded = 6, minBank = 3, partialSupportTicks = 0;
+    for (int tick = 1; tick <= 1190; ++tick) {
+        DriveHaul(live, tick);
+        const auto current = Read(live);
+        float phases[2] = {BeltPhase(live, 0), BeltPhase(live, 1)};
+        bool supportedOn[3]{};
+        int loaded[2]{};
+        for (int id = 10; id < 16; ++id) {
+            const auto& wheel = *live.world.RuntimeWheel(id);
+            const auto& w = wheel.state;
+            Check(wheel.command.steeringAngle == 0, "crawler roller steered unexpectedly");
+            if (tick == 450 || tick == 630 || tick == 860 || tick == 1095) {
+                const int bankSign = id < 13 ? 1 : -1;
+                const int sign = tick == 450 ? 1 : tick == 630 ? -1 : tick == 860 ? bankSign : -bankSign;
+                Check(sign * w.angularVelocity > 1, "roller spin failed to follow its own drive bank");
+            }
+            if (tick == 60) Check(w.contact && w.normalForce > 0, "unloaded row at the starting bars");
+            if (!w.contact || w.normalForce <= 0) continue;
+            ++loaded[(id - 10) / 3];
+            if (tick == 60 && wheel.settings.beltSampleOffset != 0) {
+                Check(w.body.id == live.world.RuntimeBody(wheel.settings.mount.z < 0 ? 88 : 89).id &&
+                      std::abs(w.point.z-w.center.z) > .34f, "missing off-roller crossbar support");
+                beamLoad += w.normalForce;
+            }
+            for (int section = 0; section < 3; ++section)
+                supportedOn[section] |= w.body.id == live.world.RuntimeBody(90 + section).id;
+        }
+        minBank = std::min({minBank, loaded[0], loaded[1]});
+        minLoaded = std::min(minLoaded, loaded[0]+loaded[1]);
+        partialSupportTicks += (loaded[0]+loaded[1] < 6);
+        Check(live.world.Physics().ReadBodyContactSample(live.body, live.contacts) && live.contacts.empty(),
+              "chassis struck the haul course");
+        for (int section = 0; section < 3; ++section) rampTicks[section] += supportedOn[section];
+        maxHeight = std::max(maxHeight, current.pos.y);
+        if (tick == 450) forward = current;
+        if (tick == 530) stopped = current;
+        if (tick == 630) reverse = current;
+        if (tick == 720) beforeTurn = current;
+        if (tick == 860) mixed = current;
+        if (tick == 1095) levers = current;
+        if (cold) {
+            DriveHaul(*cold, tick);
+            maxColdDistance = std::max(maxColdDistance, glm::distance(current.pos, Read(*cold).pos));
+            for (int bank = 0; bank < 2; ++bank)
+                maxColdPhase = std::max(maxColdPhase, std::abs(std::remainder(BeltPhase(*cold,bank)-phases[bank],1.f)));
+        }
+        if (tick == 1015) cold = LoadPivot(live, project, scene, resources, slots);
+    }
+    const auto yaw = mixed.heading - beforeTurn.heading, recovery = levers.heading - mixed.heading;
+    std::cout << "beam_N=" << beamLoad << " ramp_pad_descent_ticks=" << rampTicks[0] << ',' << rampTicks[1]
+              << ',' << rampTicks[2] << " max_y_m=" << maxHeight << " forward_m=" << -forward.pos.z
+              << " reverse_m=" << reverse.pos.z-stopped.pos.z << " reverse_mps=" << reverse.speed
+              << " drive_turn_deg=" << yaw << " lever_turn_deg=" << recovery << " final_mps=" << Read(live).speed
+              << " min_loaded_rows=" << minLoaded << " min_loaded_per_bank=" << minBank
+              << " partial_support_ticks=" << partialSupportTicks << " cold_max_position_m=" << maxColdDistance << " cold_max_phase_cycles=" << maxColdPhase << std::endl;
+    Check(minBank >= 1 && minLoaded >= 4 && beamLoad > 6000 && rampTicks[0] > 60 && rampTicks[1] > 40 && rampTicks[2] > 60 &&
+          maxHeight > .66f && forward.pos.z < -13 && stopped.speed < .03f, "missed course or first brake");
+    Check(reverse.pos.z-stopped.pos.z > 3 && reverse.speed > 2.1f && yaw > 44 && yaw < 65 &&
+          recovery < -44 && recovery > -65 && Read(live).speed < .03f, "drive, reverse or independent levers failed");
+    Check(maxColdDistance < .06f && maxColdPhase < .06f, "cold pose or belt phase diverged");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        Check(argc == 3 || (argc == 4 && std::string(argv[3]) == "--belts"),
-              "supply Crawler_Yard.judasproj, a checkpoint directory and optionally --belts");
+        const bool haul = argc == 4 && std::string(argv[3]) == "--haul";
+        Check(argc == 3 || haul || (argc == 4 && std::string(argv[3]) == "--belts"),
+              "supply a crawler project, a checkpoint directory and optionally --belts or --haul");
         Project project;
         Scene scene;
         std::string error;
@@ -314,12 +409,16 @@ int main(int argc, char** argv) {
             wheels += o.wheel.has_value();
             Check(!o.joint, "unexpected chassis support joint");
         }
-        Check(bodies == 2 && wheels == 6, "expected one chassis, one floor and six rollers");
+        Check(bodies == (haul ? 7 : 2) && wheels == 6, "unexpected crawler body or wheel count");
         AssetDatabase assets;
         assets.Scan(project.RootDir(), project.AssetsDir());
         JobSystem jobs(2);
         ResourceManager resources(nullptr, &assets, &jobs);
         std::filesystem::create_directories(argv[2]);
+        if (haul) {
+            HaulCourse(project, scene, resources, argv[2]);
+            return 0;
+        }
         if (argc == 4) {
             BeamRun(project, scene, resources, false, false, false, argv[2]);
             BeamRun(project, scene, resources, true, false, false, argv[2]);
