@@ -67,6 +67,8 @@ The [Vehicle V2 Workshop](../projects/vehicle_v2_workshop/README.md) provides th
 
 ## Single-track steering on a level road
 
+[Single Track Ride](../projects/single_track_ride/README.md) is the keyboard-playable project. Hold W to accelerate, use A/D to steer and S or Space to brake. The chase camera and HUD show the bike banking, losing tyre support and coming to a stop.
+
 The [headless bike project](../tests/fixtures/single-track/Bike.judasproj) carries a 75 kg frame and rider on two 35 mm-wide tyres mounted 1.4 m apart along the chassis centreline. To try the controller in a project, attach [rider.js](../tests/fixtures/single-track/Assets/Scripts/rider.js) to the dynamic chassis and bind its `front` and `rear` entity properties to the respective wheel owners. The example uses +Y up, −Z forward and a stationary level road.
 
 Above 1.2 m/s the rider measures chassis roll and roll rate and steers the front tyre into a lean, up to 0.55 rad. Both tyres must report positive contact load. The first fixed update after either loses support releases steering, drive and brake. Clearing `assist` disables steering feedback while retaining cruise and braking.

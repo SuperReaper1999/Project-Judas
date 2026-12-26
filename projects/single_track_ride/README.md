@@ -1,0 +1,27 @@
+# Single Track Ride
+
+Open `Single_Track_Ride.judasproj` in Judas Editor and press **Play**. Hold **W** to start. The raised practice road runs for 59 m ahead of the starting line. Use its centre dashes and edge posts to judge your course. The striped end drops to the lower basin. Press **R** to ride again.
+
+| Input | Action |
+|---|---|
+| W | Accelerate toward cruise speed. Release to coast. |
+| A / D | Aim left / right of the road heading. Release to steer back to a parallel course in your current lane. |
+| S or Space | Apply the rear service brake. Braking takes priority over W. |
+| R | Reload the starting scene. |
+| K / L | Save the current ride / load the saved ride. On load the rider reads the current keys. |
+
+The level chase camera follows the frame. The HUD displays speed, lean direction and magnitude, and which tyres carry load. Steering assistance needs forward speed above 1.2 m/s and two loaded tyres. The bike can tip at rest or fall off the deck. Its painted markings, rider and frame details are visual geometry.
+
+## Authoring
+
+Select **Bicycle frame and rider**. `front` and `rear` refer to the two wheel entities. `play.js` inherits the P2 rider shipped beside it. It reads the project's logical input map every fixed tick. Releasing W clears the automatic cruise torque before the wheel solver runs. The timed demonstration script is absent from this project.
+
+| Property | Default | Effective range |
+|---|---|---|
+| `steerBearingDeg` | 15° | 0–20° to each side of world −Z |
+| `cruiseMps` | 3.2 m/s | 2.5–3.5 m/s |
+| `maxTurnDegPerSec` | 6°/s | 0–8°/s desired yaw rate |
+| `rearBrakeNm` | 24 N·m | 0–32 N·m |
+| `cameraDistanceM` | 4.3 m | 3–7 m |
+
+Use **File → Build & Export** in Edit mode or run `judas_export --native Single_Track_Ride.judasproj <fresh-output-directory>`. Launch the exported `judas` executable to play.
