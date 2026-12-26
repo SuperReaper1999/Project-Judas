@@ -46,6 +46,36 @@ void ContactControls() {
     wheel.width=.6f;
     Check(support().hit,"wider authored tread reaches the real rail");
 }
+void BeltWitnessControls() {
+    PhysicsWorld world;
+    world.Init();
+    const auto chassis = world.CreateDynamicBox({0,.45f,0}, {.12f,.09f,.15f}, 100, .5f, 0);
+    const auto beam = world.CreateDynamicBox({0,-.1f,-.37f}, {1,.1f,.025f}, 80, .7f, 0);
+    WheelInstance w;
+    w.settings.chassis = 1;
+    w.settings.radius = .28f;
+    w.settings.width = .35f;
+    w.settings.beltSampleOffset = .37f;
+    world.SetCollisionFilter(beam, 0, 0);
+    w.Step(world, chassis, 1.f/60);
+    Check(!w.state.contact, "belt witness honours reciprocal ground collision mask");
+    world.SetCollisionFilter(beam, 0, kAllCategories);
+    w.settings.beltSampleOffset = -.37f;
+    w.Step(world, chassis, 1.f/60);
+    Check(!w.state.contact, "an unsampled span cannot support the wheel");
+    w.settings.beltSampleOffset = .37f;
+    w.settings.friction = 0; // isolate the normal row from any skid impulse
+    w.Step(world, chassis, 1.f/60);
+    Check(w.state.contact && w.state.body.id == beam.id && w.state.normalForce > 0 &&
+          std::abs(w.state.point.z + .37f) < .026f, "actual beam witness supports an offset pad");
+    const auto up = world.GetLinearVelocity(chassis).y, down = world.GetLinearVelocity(beam).y;
+    Check(up > 0 && down < 0 && std::abs(100*up + 80*down) < .001f &&
+          std::abs(w.state.angularVelocity) < .001f && std::abs(world.GetAngularVelocity(chassis).x) > .001f,
+          "span normal reacts on the beam and pitches the carrier without driving its shaft");
+    world.DestroyBody(beam);
+    w.Step(world, chassis, 1.f/60);
+    Check(!w.state.contact && w.state.normalForce == 0, "removing a beam clears its span load");
+}
 void SameMeshControls() {
     MeshData mesh;
     for (auto p : {glm::vec3(-3,0,-3),glm::vec3(.9f,0,-3),glm::vec3(.9f,0,3),
@@ -86,9 +116,21 @@ void AuthoringControls() {
     scene.Find(tyre.id)->wheel->width=.49f;
     Check(ComputeSceneFingerprint(scene,after,error)&&before!=after,
           "tread width participates in physical save compatibility");
+    auto& wheel = *scene.Find(tyre.id)->wheel;
+    Check(SaveSceneToString(scene,text) && text.find("beltSampleOffset")==std::string::npos,
+          "ordinary wheel source retains the previous format");
+    wheel.beltSampleOffset = -.37f;
+    Check(SaveSceneToString(scene,text) && LoadSceneFromString(text, restored, error) && ScenesEqual(scene,restored) &&
+          ComputeSceneFingerprint(scene,before,error) && before!=after, "signed belt geometry roundtrips and changes identity");
+    const auto field = text.find("wheel.beltSampleOffset");
+    Check(field != std::string::npos, "span offset written to scene");
+    text.replace(field, text.find('\n', field) - field, "wheel.beltSampleOffset 99");
+    Check(!LoadSceneFromString(text, restored, error), "scene loader rejects excessive span offset");
+    wheel.beltSampleOffset = 3 * wheel.radius;
+    Check(!ValidateWheelSettings(wheel,error), "reject a belt witness beyond two roller radii");
 }
 }
 int main() {
-    try {ContactControls();SameMeshControls();AuthoringControls();std::cout<<"SUMMARY "<<checks<<" checks\n";return 0;}
+    try {ContactControls();BeltWitnessControls();SameMeshControls();AuthoringControls();std::cout<<"SUMMARY "<<checks<<" checks\n";return 0;}
     catch(const std::exception& e){std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}
 }

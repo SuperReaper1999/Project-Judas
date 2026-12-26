@@ -172,3 +172,13 @@ part's ordinary physical body, including plastic displacement and detachment.
 Missing/unpublished/removed parts make the wheel unavailable; no body-slot alias
 is substituted. This is an authored source selection, not a new gameplay controller.
 See [physical section authoring](../COARSE_CRASH.md).
+
+Select a wheel and open **Tyre response and belt contact** in the Inspector.
+**Belt sample offset (m)** sets `wheel.beltSampleOffset` along its steered
+forward direction (local −Z at zero steer). A negative offset samples behind
+the axle. Zero, the default, uses the ordinary tread alone. The absolute offset
+is limited to twice the wheel radius. Read it via `wheel.settings.beltSampleOffset`.
+This is authored geometry. Runtime `configure()` leaves it fixed.
+A span witness uses the wheel's existing suspension and powered contact row.
+The reported `state.point` is the ground witness, while `state.center` follows
+the roller. See [the sampled belt yard](../VEHICLES_V2.md#sampled-belt-yard).

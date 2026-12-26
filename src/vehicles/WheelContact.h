@@ -9,5 +9,5 @@ namespace JudasVehicles {
 PhysicsCastHit FindSupport(PhysicsWorld&, BodyHandle chassis, const WheelSettings&,
                           glm::vec3 anchor, glm::vec3 down, glm::vec3 axle,
                           std::vector<BodyHandle>& scratch,
-                          WheelContactCache* cache=nullptr,bool sleeping=false);
+                          WheelContactCache* cache=nullptr,bool sleeping=false, bool* beltContact=nullptr);
 }

@@ -60,8 +60,9 @@ void WheelInstance::PrepareInterval(PhysicsWorld& world,BodyHandle chassis,float
     const auto down=frame*glm::vec3(0,-1,0);
     solve.axle=glm::normalize(frame*glm::angleAxis(command.steeringAngle,glm::vec3(0,1,0)))*glm::vec3(-1,0,0);
     const auto anchor=transform.position+transform.rotation*settings.mount;
+    bool beltContact=false;
     const auto hit=JudasVehicles::FindSupport(world,chassis,settings,anchor,down,solve.axle,candidates,
-                                            &contactCache,world.IsSleeping(chassis)&&command.driveTorque==0);
+                                            &contactCache,world.IsSleeping(chassis)&&command.driveTorque==0,&beltContact);
     const float projection=hit.hit ? glm::dot(hit.normal,-down) : 0;
     if(hit.hit&&projection>1e-4f) {
         state.contact=true;state.body=hit.body;state.point=hit.point;state.normal=hit.normal;
@@ -72,7 +73,8 @@ void WheelInstance::PrepareInterval(PhysicsWorld& world,BodyHandle chassis,float
     if(world.IsSleeping(chassis)) {
         const bool unchanged=state.contact&&old.contact&&state.body.id==old.body.id&&
             state.body.world==old.body.world&&std::abs(state.length-old.length)<1e-4f&&
-            glm::dot(state.normal,old.normal)>.9999f&&glm::length(state.groundVelocity)<1e-4f&&
+            glm::dot(state.normal,old.normal)>.9999f&&
+            (settings.beltSampleOffset==0 || glm::distance(state.point,old.point)<1e-4f)&&glm::length(state.groundVelocity)<1e-4f&&
             command.driveTorque==0&&std::abs(state.angularVelocity-
                 glm::dot(world.GetAngularVelocity(chassis),solve.axle))<.03f;
         if(unchanged) {solve.sleeping=true;state.sleeping=true;state.normalForce=old.normalForce;return;}
@@ -97,7 +99,16 @@ void WheelInstance::PrepareInterval(PhysicsWorld& world,BodyHandle chassis,float
        !std::isfinite(glm::length(nextChassis))||!std::isfinite(solve.shaftInverse)||
        !std::isfinite(solve.brakeLimit)){fail();return;}
     if(!state.contact){applyDrive();return;}
-    solve.normal=MakeRow(world,chassis,state.body,state.center,state.point,solve.axle,state.normal,settings.spinInertia);
+    // At a free-span sample the normal load acts on the carrier at the witness.
+    // Only belt travel couples to the shaft, with the roller's effective radius.
+    auto rollingCenter = state.center;
+    if (beltContact) {
+        const auto radial = state.normal - solve.axle * glm::dot(solve.axle, state.normal);
+        if (glm::length(radial) > 1e-5f)
+            rollingCenter = state.point + settings.radius * glm::normalize(radial);
+        else rollingCenter = state.point;
+    }
+    solve.normal=MakeRow(world,chassis,state.body,rollingCenter,state.point,solve.axle,state.normal,settings.spinInertia);
     const double normalSpeed=Speed(world,*this,solve.normal,solve);
     const double damping=double(settings.damping)*(normalSpeed>0?settings.reboundRatio:1);
     const double compliance=double(dt)*(damping+double(dt)*settings.springStiffness);
@@ -111,8 +122,8 @@ void WheelInstance::PrepareInterval(PhysicsWorld& world,BodyHandle chassis,float
         solve.tangent=true;
         const auto forward=glm::normalize(direction);
         const auto lateral=glm::normalize(glm::cross(state.normal,forward));
-        solve.longitudinal=MakeRow(world,chassis,state.body,state.center,state.point,solve.axle,forward,settings.spinInertia);
-        solve.lateral=MakeRow(world,chassis,state.body,state.center,state.point,solve.axle,lateral,settings.spinInertia);
+        solve.longitudinal=MakeRow(world,chassis,state.body,rollingCenter,state.point,solve.axle,forward,settings.spinInertia);
+        solve.lateral=MakeRow(world,chassis,state.body,rollingCenter,state.point,solve.axle,lateral,settings.spinInertia);
         solve.tangentCrossMass=glm::dot(solve.longitudinal.chassisAngular,inverseChassis*solve.lateral.chassisAngular)+
             glm::dot(solve.longitudinal.groundAngular,InverseInertia(world,state.body)*solve.lateral.groundAngular)+
             solve.longitudinal.spin*solve.lateral.spin/settings.spinInertia;

@@ -484,6 +484,9 @@ bool ComputeSceneFingerprint(const Scene& scene, std::string& outFingerprint,
         w.Number(v.spinInertia);w.Number(v.reboundRatio);w.Number(v.longitudinalStiffness);w.Number(v.lateralStiffness);w.Number(v.friction);w.Number(v.rollingResistance);w.U32(v.collisionLayer);w.U64(v.collisionMask);w.U64(v.requiredTags);w.U64(v.excludedTags);
     }}
     for(const auto& o:scene.Objects())if(o.wheel&&!o.wheel->part.empty()){w.Text("Judas.Wheel.Part.1");w.U64(o.id);w.Text(o.wheel->part);}
+    for(const auto& o:scene.Objects())if(o.wheel&&o.wheel->beltSampleOffset!=0){
+        w.Text("Judas.Wheel.BeltSample.1");w.U64(o.id);w.Number(o.wheel->beltSampleOffset);
+    }
     size_t motors=0;for(const auto& o:scene.Objects())motors+=o.characterMotor.has_value();
     if(motors){w.Text("Judas.CharacterMotor.1");w.U64(motors);for(const auto& o:scene.Objects())if(o.characterMotor){const auto& m=*o.characterMotor;
         std::string error;if(!ValidCharacterMotor(m,error))w.Fail(error);if(o.body||(o.ragdoll&&!o.ragdoll->physicalAnimation&&!o.ragdoll->balance))w.Fail("character motor cannot also own a root body/legacy ragdoll; an explicit physical-animation authority policy is required");

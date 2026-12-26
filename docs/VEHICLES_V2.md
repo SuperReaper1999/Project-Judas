@@ -17,6 +17,14 @@ The editable example is `projects/vehicle_v2_workshop/Vehicle_V2_Workshop.judasp
 
 The [Construction Crawler Yard](../projects/construction_crawler/README.md) uses two reversible electric sources, each geared to three fixed road wheels. Independent left and right levers produce turns through contact scrub. The visible belt loops are cosmetic. The six discrete wheel patches supply the ground forces.
 
+### Sampled belt yard
+
+Create an independent variant with `python3 tools/vehicles/create_belt_yard.py /tmp/belt-yard` and open `/tmp/belt-yard/Belt_Yard.judasproj`. It starts over two yellow crossbars, 5 cm across and 3 cm above the yard. **On bars** counts how many of the six suspensions carry load on those bars. Expect 4/6 at rest, then 0/6 once clear. Hold W and Up to drive forward. Use W and Down or S and Up to pivot, and Space to brake. K saves and L loads.
+
+The four end wheels carry one optional contact station each, halfway toward the adjacent middle roller. Each station casts three rounded probes across the belt width. Its beam witness and the roller tread compete for the same suspension and friction budget. The roller has priority on a shared plane. The selected point applies force to both bodies, and the same side drive transmits traction at the roller radius.
+
+The `construction-crawler-belt` gate removes the working floor to isolate the contacts. One off-centre crossbar takes load while the carrier pitches. Two crossbars alone support its weight at rest. Driving beyond those discrete stations can leave the chassis without suspension support. The model covers sampled lower-run contact only. A continuously supported belt, track tension, sag and individual links are outside its scope.
+
 ## Authoritative responsibilities
 
 | Owner | Responsibility |

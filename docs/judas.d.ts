@@ -600,7 +600,7 @@ declare module "judas" {
     radius:number;width:number;minLength:number;restLength:number;maxLength:number;
     /** N/m, N s/m, and kg m² respectively. */
     springStiffness:number;damping:number;spinInertia:number;
-    reboundRatio:number;longitudinalStiffness:number;lateralStiffness:number;
+    beltSampleOffset:number;reboundRatio:number;longitudinalStiffness:number;lateralStiffness:number;
     friction:number;rollingResistance:number;
     collisionLayer:string|null;collisionMask:string[];requiredTags:string[];excludedTags:string[];
   }

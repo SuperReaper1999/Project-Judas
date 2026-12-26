@@ -165,6 +165,7 @@ void WriteObject(Writer& w, const SceneObject& o) {
         w.Line("wheel.restLength",F(v.restLength));w.Line("wheel.maxLength",F(v.maxLength));
         w.Line("wheel.springStiffness",F(v.springStiffness));w.Line("wheel.damping",F(v.damping));
         w.Line("wheel.spinInertia",F(v.spinInertia));
+        if(v.beltSampleOffset!=0)w.Line("wheel.beltSampleOffset",F(v.beltSampleOffset));
         w.Line("wheel.reboundRatio",F(v.reboundRatio));w.Line("wheel.longitudinalStiffness",F(v.longitudinalStiffness));w.Line("wheel.lateralStiffness",F(v.lateralStiffness));w.Line("wheel.friction",F(v.friction));
         w.Line("wheel.rollingResistance",F(v.rollingResistance));
         w.Line("wheel.collisionLayer",std::to_string(v.collisionLayer));w.Line("wheel.collisionMask",std::to_string(v.collisionMask));
@@ -832,6 +833,7 @@ bool ParseObject(Reader& reader, const std::vector<Token>& header, const Block& 
            !p.Float("wheel.springStiffness",v.springStiffness)||!p.Float("wheel.damping",v.damping)||!p.Float("wheel.spinInertia",v.spinInertia)||!p.Float("wheel.friction",v.friction)||!p.Float("wheel.rollingResistance",v.rollingResistance)||
            !p.Layer("wheel.collisionLayer",v.collisionLayer)||!p.Mask("wheel.collisionMask",v.collisionMask)||!p.Mask("wheel.requiredTags",v.requiredTags)||!p.Mask("wheel.excludedTags",v.excludedTags))return false;
         if(p.Has("wheel.width")&&!p.Float("wheel.width",v.width))return false;
+        if(p.Has("wheel.beltSampleOffset")&&!p.Float("wheel.beltSampleOffset",v.beltSampleOffset))return false;
         if(p.Has("wheel.reboundRatio")&&!p.Float("wheel.reboundRatio",v.reboundRatio))return false;
         if(p.Has("wheel.longitudinalStiffness")&&!p.Float("wheel.longitudinalStiffness",v.longitudinalStiffness))return false;
         if(p.Has("wheel.lateralStiffness")&&!p.Float("wheel.lateralStiffness",v.lateralStiffness))return false;

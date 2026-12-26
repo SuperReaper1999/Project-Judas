@@ -186,11 +186,123 @@ void Run(const Project& project, const Scene& scene, ResourceManager& resources,
               "cold trajectory departed from uninterrupted travel");
     }
 }
+void EnableBelt(Scene& scene) {
+    for (auto& object : scene.Objects())
+        if (object.wheel) object.wheel->beltSampleOffset = object.wheel->mount.z * .5f;
+}
+
+struct BeamLoads {
+    int count = 0;
+    float normal = 0, traction = 0;
+};
+
+BeamLoads ReadBeams(Yard& yard, BodyHandle rear, bool checkStations) {
+    BeamLoads loads;
+    for (int id = 10; id < 16; ++id) {
+        const auto& wheel = *yard.world.RuntimeWheel(id);
+        const auto& state = wheel.state;
+        if (!state.contact || state.normalForce <= 0) continue;
+        ++loads.count;
+        loads.normal += state.normalForce;
+        loads.traction += std::abs(state.longitudinalImpulse);
+        if (checkStations) {
+            const auto z = wheel.settings.mount.z;
+            const auto ground = z < 0 ? yard.ground : rear;
+            Check(z != 0 && ground.IsValid() && state.body.id == ground.id &&
+                  std::abs(state.point.z - z * .5f) < .026f &&
+                  std::abs(state.point.z - state.center.z) > wheel.settings.radius &&
+                  std::abs(state.point.y) < .002f, "load must act on the beam beyond the roller");
+        }
+    }
+    return loads;
+}
+
+void BeamRun(const Project& project, Scene scene, ResourceManager& resources,
+             bool enabled, bool paired, bool pivot, const std::filesystem::path& slots) {
+    if (enabled) EnableBelt(scene);
+    auto& deck = *scene.Find(Floor);
+    deck.transform.position = {0,-.35f,-.37f};
+    deck.body->halfExtents = {5,.35f,.025f};
+    SceneObjectId rearId = 0;
+    if (paired) {
+        const auto body = deck.body;
+        auto& second = scene.CreateObject("Rear beam");
+        rearId = second.id;
+        second.body = body;
+        second.transform.position = {0,-.35f,.37f};
+    }
+
+    Yard ride(project, resources, scene);
+    const auto rear = paired ? ride.world.RuntimeBody(rearId) : BodyHandle{};
+    std::unique_ptr<Yard> restored;
+    float coldPosition = 0, coldYaw = 0, coldSpin = 0;
+    for (int tick = 1; tick <= (paired ? 200 : 12); ++tick) {
+        const int inputTick = tick <= 180 ? 1 : (pivot ? 420 : 75);
+        ride.Step(inputTick, 1);
+        const auto s = Read(ride);
+        // After drive-off the finite samples may reach beam edges or lose contact.
+        const bool onStations = tick <= (pivot ? 190 : 185);
+        const auto loads = ReadBeams(ride, rear, onStations);
+        if (onStations) {
+            Check(loads.count == (paired ? 4 : enabled ? 2 : 0), "unexpected loaded span station count");
+            Check(ride.world.Physics().ReadBodyContactSample(ride.body, ride.contacts) && ride.contacts.empty(),
+                  "chassis collision contributed to the span support");
+        }
+        if (!paired && tick == 12) {
+            std::cout << "single_beam enabled=" << enabled << " y_m=" << s.pos.y << " loaded=" << loads.count
+                      << " support_N=" << loads.normal << std::endl;
+            if (enabled) Check(s.pos.y > .50f && loads.normal > 6500 &&
+                               std::abs(ride.world.Physics().GetAngularVelocity(ride.body).x) > .5f,
+                               "single off-centre beam must carry load and allow pitch");
+            else Check(s.pos.y < .46f && loads.normal == 0, "ordinary rollers unexpectedly spanned the gap");
+        }
+        if (tick == 180) {
+            Check(s.pos.y > .57f && s.pos.y < .60f && s.speed < .01f && std::abs(loads.normal - 850*9.81f) < 80,
+                  "four belt stations failed to hold the carrier weight at rest");
+            std::cout << "two_beams rest_y_m=" << s.pos.y << " loaded=" << loads.count
+                      << " support_N=" << loads.normal << std::endl;
+        }
+        if (paired && tick == (pivot ? 190 : 185)) {
+            Check(loads.traction > 5 && ride.drive->state.converged && ride.drive->state.sourceTorque[0] > 100 &&
+                  (pivot ? -1 : 1) * ride.drive->state.sourceTorque[1] > 100,
+                  "side motors failed to transmit tyre force at belt witnesses");
+            if (pivot) Check(s.heading > 1 && std::abs(s.pos.z) < .01f, "opposed span drive failed to yaw in place");
+            else Check(s.pos.z < -.01f && s.speed > .30f && std::abs(s.heading) < .1f,
+                       "equal span drive failed to launch straight");
+            std::cout << "span_drive pivot=" << pivot << " heading_deg=" << s.heading << " speed_mps=" << s.speed
+                      << " z_m=" << s.pos.z << " sum_abs_longitudinal_Ns=" << loads.traction << std::endl;
+        }
+        if (paired && !pivot && tick == 200)
+            Check(loads.count == 0 && s.pos.y < .47f, "discrete stations supported an unsampled gap");
+        if (restored) {
+            restored->Step(inputTick, 1);
+            const auto other = Read(*restored);
+            coldPosition = std::max(coldPosition, glm::distance(other.pos, s.pos));
+            coldYaw = std::max(coldYaw, std::abs(other.heading - s.heading));
+            const auto rebuilt = ReadBeams(*restored, restored->world.RuntimeBody(rearId), onStations);
+            Check(rebuilt.count == loads.count, "cold beam witnesses diverged");
+            for (int id = 10; id < 16; ++id) {
+                const auto& a = *ride.world.RuntimeWheel(id);
+                const auto& b = *restored->world.RuntimeWheel(id);
+                Check(a.settings.beltSampleOffset == b.settings.beltSampleOffset, "cold span offset changed");
+                coldSpin = std::max(coldSpin, std::abs(a.state.angularVelocity - b.state.angularVelocity));
+            }
+        }
+        if (pivot && tick == 183) restored = LoadPivot(ride, project, scene, resources, slots);
+    }
+    if (restored) {
+        std::cout << "cold_span_position_m=" << coldPosition << " yaw_deg=" << coldYaw
+                  << " spin_rad_per_s=" << coldSpin << std::endl;
+        Check(coldPosition < .005f && coldYaw < .1f && coldSpin < .1f, "cold sampled-belt pivot diverged");
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        Check(argc == 3, "supply Crawler_Yard.judasproj and a checkpoint directory");
+        Check(argc == 3 || (argc == 4 && std::string(argv[3]) == "--belts"),
+              "supply Crawler_Yard.judasproj, a checkpoint directory and optionally --belts");
         Project project;
         Scene scene;
         std::string error;
@@ -208,6 +320,13 @@ int main(int argc, char** argv) {
         JobSystem jobs(2);
         ResourceManager resources(nullptr, &assets, &jobs);
         std::filesystem::create_directories(argv[2]);
+        if (argc == 4) {
+            BeamRun(project, scene, resources, false, false, false, argv[2]);
+            BeamRun(project, scene, resources, true, false, false, argv[2]);
+            BeamRun(project, scene, resources, true, true, false, argv[2]);
+            BeamRun(project, scene, resources, true, true, true, argv[2]);
+            EnableBelt(scene);
+        }
         for (int sign : {-1, 1}) Run(project, scene, resources, sign, argv[2]);
         return 0;
     } catch (const std::exception& e) {

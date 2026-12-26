@@ -22,6 +22,9 @@ struct WheelSettings {
     float friction=1, rollingResistance=.02f; // resistance coefficient: torque = coefficient * load * radius
     unsigned collisionLayer=0;
     CategoryMask collisionMask=kAllCategories, requiredTags=0, excludedTags=0;
+    // Signed metres along mount-local forward to an optional lower-belt contact sample.
+    // Zero uses only the standard wheel tread.
+    float beltSampleOffset=0;
 };
 struct WheelCommand {
     float driveTorque=0, brakeTorque=0, steeringAngle=0; // N m, N m, radians

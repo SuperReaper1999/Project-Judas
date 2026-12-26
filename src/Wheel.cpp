@@ -16,9 +16,12 @@ glm::quat MountRotation(const WheelSettings& s,const BodyTransform& body,const W
 
 bool ValidateWheelSettings(const WheelSettings& s,std::string& error) {
     const float values[]={s.radius,s.width,s.minLength,s.restLength,s.maxLength,s.springStiffness,s.damping,
-        s.reboundRatio,s.longitudinalStiffness,s.lateralStiffness,
+        s.beltSampleOffset,s.reboundRatio,s.longitudinalStiffness,s.lateralStiffness,
         s.spinInertia,s.friction,s.rollingResistance,s.orientation.w,s.orientation.x,s.orientation.y,s.orientation.z};
     for(float x:values)if(!std::isfinite(x)){error="nonfinite wheel setting";return false;}
+    if(s.radius>0 && std::abs(s.beltSampleOffset)>2.0*double(s.radius)) {
+        error="belt sample offset must be within two wheel radii of the axle";return false;
+    }
     const double norm=glm::dot(glm::dquat(s.orientation),glm::dquat(s.orientation));
     if(s.part.size()>128||!s.chassis||!Finite(s.mount)||!std::isfinite(glm::length(s.mount))||norm<1e-12||norm>1e12||s.radius<=0||
        s.width<=0||s.reboundRatio<0||s.longitudinalStiffness<=0||s.lateralStiffness<=0||

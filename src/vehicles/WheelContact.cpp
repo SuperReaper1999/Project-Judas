@@ -6,9 +6,43 @@
 #include <cmath>
 
 namespace JudasVehicles {
+namespace {
+// Equal-height witnesses on the same ground body form one resultant. Keep
+// distinct contact stations separate so a rim/pad tie favours the roller.
+struct SupportPatch {
+    PhysicsCastHit best;
+    glm::dvec3 points{0}, normals{0};
+    unsigned count = 0;
+
+    void Add(const PhysicsCastHit& hit) {
+        if (!hit.hit) return;
+        const bool tied = std::abs(hit.distance - best.distance) <= 1e-5f;
+        if (!best.hit || hit.distance < best.distance - 1e-5f || (tied && hit.body.id < best.body.id)) {
+            best = hit;
+            points = glm::dvec3(hit.point);
+            normals = glm::dvec3(hit.normal);
+            count = 1;
+        } else if (tied && hit.body.id == best.body.id) {
+            points += glm::dvec3(hit.point);
+            normals += glm::dvec3(hit.normal);
+            ++count;
+        }
+    }
+
+    PhysicsCastHit Result() const {
+        auto result = best;
+        if (count) {
+            result.point = glm::vec3(points / double(count));
+            result.normal = glm::vec3(glm::normalize(normals));
+        }
+        return result;
+    }
+};
+}
 PhysicsCastHit FindSupport(PhysicsWorld& world, BodyHandle chassis, const WheelSettings& settings,
                           glm::vec3 anchor, glm::vec3 down, glm::vec3 axle,
-                          std::vector<BodyHandle>& candidates,WheelContactCache* cache,bool sleeping) {
+                          std::vector<BodyHandle>& candidates,WheelContactCache* cache,bool sleeping, bool* beltContact) {
+    if (beltContact) *beltContact = false;
     PhysicsQueryFilter filter;
     filter.includeLayers = settings.collisionMask;
     filter.requiredTags = settings.requiredTags;
@@ -19,8 +53,10 @@ PhysicsCastHit FindSupport(PhysicsWorld& world, BodyHandle chassis, const WheelS
 
     const auto endpoint = anchor + down * settings.maxLength;
     const glm::vec3 extent(settings.radius + settings.width * .5f);
-    world.QueryBodiesInAabbInto(glm::min(anchor, endpoint) - extent,
-                               glm::max(anchor, endpoint) + extent, candidates, filter);
+    const auto forward = glm::normalize(glm::cross(axle, -down));
+    const auto span = forward * settings.beltSampleOffset;
+    world.QueryBodiesInAabbInto(glm::min(anchor, endpoint) - extent + glm::min(span, glm::vec3(0)),
+                               glm::max(anchor, endpoint) + extent + glm::max(span, glm::vec3(0)), candidates, filter);
     for (const auto body : candidates) {
         unsigned layer = 0;
         CategoryMask mask = 0;
@@ -29,7 +65,7 @@ PhysicsCastHit FindSupport(PhysicsWorld& world, BodyHandle chassis, const WheelS
             filter.ignoredBodies.push_back(body);
     }
 
-    bool cacheable=cache&&sleeping;
+    bool cacheable=cache&&sleeping&&settings.beltSampleOffset==0;
     if(cacheable) {
         cache->scratch.clear();
         for(const auto body:candidates) {
@@ -66,12 +102,9 @@ PhysicsCastHit FindSupport(PhysicsWorld& world, BodyHandle chassis, const WheelS
     // Rounded probes avoid the zero-width rays that miss small raised edges.
     const float probeRadius = std::min(settings.radius * .2f, settings.width * .5f);
     const float track = settings.width * .5f - probeRadius;
-    const auto forward = glm::normalize(glm::cross(axle, -down));
     constexpr std::array<float, 5> angles{{-1.047197551f, -.523598776f, 0,
                                           .523598776f, 1.047197551f}};
-    PhysicsCastHit best;
-    glm::dvec3 points{0}, normals{0};
-    unsigned witnesses=0;
+    SupportPatch rim;
     std::array<glm::vec3, 15> origins;
     std::array<PhysicsCastHit, 15> hits;
     std::size_t ordinal = 0;
@@ -102,21 +135,33 @@ PhysicsCastHit FindSupport(PhysicsWorld& world, BodyHandle chassis, const WheelS
             hit.distance=std::max(0.f,travel);
             hit.point=anchor+down*hit.distance+contactOffset;
         }
-        if (hit.hit && (!best.hit || hit.distance < best.distance-1e-5f ||
-                       (std::abs(hit.distance-best.distance)<=1e-5f && hit.body.id < best.body.id))) {
-            best = hit;
-            points=glm::dvec3(hit.point);normals=glm::dvec3(hit.normal);witnesses=1;
-        } else if(hit.hit && hit.body.id==best.body.id &&
-                  std::abs(hit.distance-best.distance)<=1e-5f) {
-            points+=glm::dvec3(hit.point);normals+=glm::dvec3(hit.normal);++witnesses;
-        }
+        rim.Add(hit);
     }
     JUDAS_PROFILE_COUNTER("Vehicle tread probes",15,ProfileCounterMode::Sum);
-    if(witnesses) {
-        // Equal-height tread contacts form one resultant patch. Picking the
-        // first edge would create a spurious steering torque on a flat road.
-        best.point=glm::vec3(points/double(witnesses));
-        best.normal=glm::vec3(glm::normalize(normals));
+    auto best = rim.Result();
+    if (settings.beltSampleOffset != 0) {
+        // A transverse row of rounded witnesses underneath the belt span. Keep its actual
+        // ground point; projecting it back onto the roller would invent a support lever.
+        std::array<glm::vec3, 3> padOrigins;
+        std::array<PhysicsCastHit, 3> padHits;
+        const auto pad = anchor + span + down * (settings.radius - probeRadius);
+        for (size_t i = 0; i < padOrigins.size(); ++i)
+            padOrigins[i] = pad + axle * ((float(i) - 1) * track);
+        world.SphereCastBatch(padOrigins.data(), padOrigins.size(), probeRadius, down,
+                              settings.maxLength, filter, padHits.data());
+        SupportPatch sampled;
+        for (const auto& hit : padHits) sampled.Add(hit);
+        const auto padBest = sampled.Result();
+        // Give the roller priority on the same physical face. Tiny chassis pitches
+        // on a flat deck should not shuttle the force arm between the two stations.
+        const bool samePlane = best.hit && padBest.hit && best.body.id == padBest.body.id &&
+            glm::dot(best.normal, padBest.normal) > .9999f &&
+            std::abs(glm::dot(best.normal, padBest.point - best.point)) < 1e-4f;
+        if (padBest.hit && !samePlane && (!best.hit || padBest.distance < best.distance - 1e-5f)) {
+            best = padBest;
+            if (beltContact) *beltContact = true;
+        }
+        JUDAS_PROFILE_COUNTER("Vehicle belt probes",3,ProfileCounterMode::Sum);
     }
     if(cacheable) {
         cache->valid=true;cache->chassis=chassis;cache->anchor=anchor;cache->down=down;cache->axle=axle;

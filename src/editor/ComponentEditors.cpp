@@ -245,11 +245,14 @@ void DrawWheel(EditorDocument& doc,SceneObject& object,EditorPanelState& state){
         DrawCategoryLayer(doc,"Wheel collision layer",v.collisionLayer,categories.collision);DrawCategoryMask(doc,"Wheel collision mask",v.collisionMask,categories.collision);
         DrawCategoryMask(doc,"Wheel required tags",v.requiredTags,categories.tags,false);DrawCategoryMask(doc,"Wheel excluded tags",v.excludedTags,categories.tags,false);}
     ImGui::TextWrapped("Local frame: suspension -Y, axle +X, rolling forward -Z. Mount and frame are relative to the chassis; no world-up assumption. This entity presents the wheel only. fixedUpdate supplies torque, brake and steering.");
-    if(ImGui::TreeNode("Tyre response and rebound")) {
+    if(ImGui::TreeNode("Tyre response and belt contact")) {
         DragScalar(doc,"Rebound damping multiplier",v.reboundRatio,.05f);
         DragScalar(doc,"Longitudinal slip stiffness",v.longitudinalStiffness,.25f);
         DragScalar(doc,"Lateral slip stiffness",v.lateralStiffness,.25f);
         ImGui::TextWrapped("Load-scaled running tyre stiffness; low-speed contact uses static grip. Higher values resist slip more strongly. Grip still shares a combined friction limit.");
+        const float span=2.f*std::max(0.f,v.radius);
+        DragScalar(doc,"Belt sample offset (m)",v.beltSampleOffset,.01f,-span,span);
+        ImGui::TextWrapped("Leave at 0 for ordinary wheels. For a track, sample in front (+) or behind (-) the axle, up to %.3g m. This shares the wheel's suspension.",span);
         ImGui::TreePop();
     }
     if(state.runtime)if(const auto* live=state.runtime->RuntimeWheel(object.id)) {

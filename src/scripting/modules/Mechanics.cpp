@@ -703,6 +703,7 @@ JSValue HandleMechanics(BindingContext &context, const std::string &op, int argc
             number("maxLength", config.maxLength);
             number("springStiffness", config.springStiffness);
             number("damping", config.damping);
+            number("beltSampleOffset", config.beltSampleOffset);
             number("reboundRatio", config.reboundRatio);
             number("longitudinalStiffness", config.longitudinalStiffness);
             number("lateralStiffness", config.lateralStiffness);
