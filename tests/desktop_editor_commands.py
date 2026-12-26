@@ -143,6 +143,7 @@ def check(build, out, api, size, route):
         print(directory.name, 'PASS', flush=True)
         return
     if route == 'world-inspector':
+        assert 'bank warning before applying pond: PASS' in text and 'corrected pond clears edge warning: PASS' in text, log
         assert 'removed road keeps edited points: PASS' in text and 'road recovery changes only the draft: PASS' in text, log
         assert 'redo and save both: PASS' in text and 'FAIL' not in text, log
         assert scene.read_bytes() != before[1], log

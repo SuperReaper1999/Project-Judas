@@ -78,6 +78,17 @@ void WorldSketch::Draw(const glm::mat4 &matrix, glm::vec2 position, glm::vec2 si
         if (n >= 3) draw->AddConvexPolyFilled(points, int(n), fill);
     }
     draw->Flags = flags;
+    if (water && warning) {
+        for (size_t i=0; i<limit.size(); ++i) {
+            auto a=matrix*glm::vec4(limit[i],1);
+            auto b=matrix*glm::vec4(limit[(i+1)%limit.size()],1);
+            const auto u=a.z+a.w, t=b.z+b.w;
+            if (u<=0 && t<=0) continue;
+            if (u<=0) a=glm::mix(a,b,u/(u-t));
+            else if (t<=0) b=glm::mix(a,b,u/(u-t));
+            draw->AddLine(project(a),project(b),IM_COL32(255,181,53,255),2);
+        }
+    }
     const float radius = ImGui::GetFontSize() * .37f;
     for (size_t i=0; i<handles.size(); ++i) {
         auto v = matrix * glm::vec4(handles[i], 1);

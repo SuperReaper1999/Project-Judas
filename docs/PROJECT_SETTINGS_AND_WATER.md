@@ -47,7 +47,10 @@ and choose **Draw water** and **Pond** in the Inspector. Set the world Y
 waterline. Drag from the centre to the shore for a round pond, or click
 3–16 corners in order around a convex outline. The blue preview shows
 the footprint at that level. Drag the centre to move it or a corner to
-reshape it. Leave two terrain cells clear on every side. **More water
+reshape it. If the preview turns orange, move the pond or river inside
+the orange outline. The Inspector shows the space needed for dry banks
+in metres (two terrain cells). On a pair of tiles this margin applies to
+the outside edges. A river can cross the shared seam. **More water
 settings** includes the target and bank width.
 
 Depth is measured down from the waterline (0.25–50 m). Bank width is the

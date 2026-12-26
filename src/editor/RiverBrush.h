@@ -79,6 +79,25 @@ inline bool Ribbon(const Draft& d,const BasicWaterSettings& style,std::vector<Re
     return true;
 }
 
+// The bank needs the same dry rim in preview and in the final carve.
+// Joined reaches share one outer boundary, including across a tile edge.
+inline void BankBounds(const Draft& d,glm::vec3 terrain,const std::vector<Reach>& reaches,
+                       size_t i,glm::vec2& origin,glm::vec2& half){
+    const auto& r=reaches[i];
+    const auto delta=r.center-terrain;
+    origin={delta.x,delta.z};
+    half={r.water.halfExtents.x,r.water.halfExtents.z};
+    if(!d.confluence)return;
+    glm::vec2 low=origin,high=origin;
+    for(const auto& arm:reaches)for(auto p:arm.water.footprint){
+        auto offset=arm.center-terrain;
+        auto v=glm::vec2(offset.x,offset.z)+p;
+        low=glm::min(low,v);high=glm::max(high,v);
+    }
+    origin=(low+high)*.5f;
+    half=(high-low)*.5f;
+}
+
 // Only the outside banks and two end caps slope. Internal joints stay submerged.
 template<class Source>
 bool Channel(const Draft& d,glm::vec3 terrain,Source& source,const std::vector<Reach>& reaches,std::string& error){
@@ -89,23 +108,12 @@ bool Channel(const Draft& d,glm::vec3 terrain,Source& source,const std::vector<R
     for(size_t i=0;i<reaches.size();++i){
         const auto& r=reaches[i];
         auto delta=r.center-terrain;
-        glm::vec2 origin(delta.x,delta.z);
-        auto h=r.water.halfExtents;
-        if(d.confluence){
-            if(i)break;
-            glm::vec2 low=origin,high=origin;
-            for(const auto& arm:reaches)for(auto p:arm.water.footprint){
-                auto offset=arm.center-terrain;
-                auto v=glm::vec2(offset.x,offset.z)+p;
-                low=glm::min(low,v);high=glm::max(high,v);
-            }
-            origin=(low+high)*.5f;
-            auto extent=(high-low)*.5f;
-            h={extent.x,h.y,extent.y};
-        }
-        auto bounds=glm::vec2(h.x,h.z)+2.f*cell;
+        if(i && d.confluence)break;
+        glm::vec2 origin,half;
+        BankBounds(d,terrain,reaches,i,origin,half);
+        auto bounds=half+2.f*cell;
         if(glm::any(glm::greaterThan(glm::abs(origin)+bounds,span))){
-            error="Leave two cells around the river.";return false;
+            error="Move the river inward or reduce its width to leave room for the banks.";return false;
         }
         auto lo=glm::max(glm::ivec2(0),glm::ivec2(glm::floor((span+origin-bounds)/cell)));
         auto hi=glm::min(glm::ivec2(source.samplesX-1,source.samplesZ-1),

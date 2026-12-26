@@ -23,6 +23,14 @@ struct Draft {
     bool dragging=false, creatingPond=false, movingPond=false;
     glm::vec2 start{};
     int selected=-1;
+    // Read only the index when the immutable terrain asset changes. This
+    // preview is never part of a recipe, history comparison or validation.
+    struct {
+        std::string asset;
+        glm::vec2 half{};
+        float inset=0;
+        bool outside=false;
+    } edgeGuide;
 };
 bool Load(Draft&,EditorContext&,std::string&,unsigned long long owner=0);
 bool Apply(Draft&,EditorContext&,std::string&);

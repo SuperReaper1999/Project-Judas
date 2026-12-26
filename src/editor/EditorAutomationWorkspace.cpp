@@ -935,11 +935,25 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         }
         if (frame == 54) ImGui::ActivateItemByID(ImGui::FindWindowByName("Inspector")->GetID("Back to selection"));
         if (frame == 66) navigationCheck(ui.session.active == EditorToolSession::Body, "draw water immediately");
-        place(72,-1,-8);
-        place(80,15,-8);
-        place(88,15,8);
+        place(68,-1,-8);
+        place(74,15,-8);
+        place(80,15,8);
+        place(86,-1,23.75f);
+        if (frame == 92) {
+            const auto &lake = viewport.lake;
+            navigationCheck(lake.points.size() == 4 && !lake.water && lake.edgeGuide.outside &&
+                            lake.edgeGuide.inset == 1 && viewport.sketch.water && viewport.sketch.warning,
+                            "bank warning before applying pond");
+            screenshot(std::string(autotest) + ".bank.png");
+        }
+        chord(92, ImGuiKey_Z);
         place(96,-1,8);
-        if (frame == 102) screenshot(std::string(autotest) + ".pond.png");
+        if (frame == 102) {
+            navigationCheck(viewport.lake.points.size() == 4 && !viewport.lake.edgeGuide.outside &&
+                            !viewport.sketch.warning && !viewport.sketch.faces.empty(),
+                            "corrected pond clears edge warning");
+            screenshot(std::string(autotest) + ".pond.png");
+        }
         activate(104,"Water draft","Apply");
         if (frame == 110) {
             const auto *water = doc.SelectedObject();

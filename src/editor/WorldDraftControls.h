@@ -105,9 +105,11 @@ inline void Distance(const char *label, float &value, float step, float minimum 
     ImGui::PopID();
 }
 
-inline void Target(const char *target, unsigned points, bool dirty) {
-    ImGui::TextColored(EditorVisuals::AccentColor(), "%s   /   %u %s", dirty ? "Draft" : points ? "Applied" : "New",
-                       points, points == 1 ? "point" : "points");
+inline void Target(const char *target, unsigned points, bool dirty, bool sceneDirty) {
+    const char *state = dirty ? "Draft" : !target ? "New" : sceneDirty ? "Applied, scene unsaved" : "Saved";
+    ImGui::PushStyleColor(ImGuiCol_Text, EditorVisuals::AccentColor());
+    ImGui::TextWrapped("%s   /   %u %s", state, points, points == 1 ? "point" : "points");
+    ImGui::PopStyleColor();
     if (target && *target) ImGui::TextWrapped("%s", target);
 }
 

@@ -575,6 +575,13 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), roadOrigin, roadRay);
 
     sketch.Clear();
+    // A previous Apply result no longer describes the edited shape. Expire
+    // its matching footer too, without clearing a newer action's feedback.
+    auto refreshFeedback = [&](const auto &before, auto &draft, bool changed) {
+        if (changed && before.message == draft.message) draft.message.clear();
+        if (!before.message.empty() && draft.message.empty() && context.panels.status == before.message)
+            context.panels.status.clear();
+    };
     // A Discard click can close its Inspector before the viewport runs.
     // Consume that reset now, so a discarded draft cannot still block Play.
     if (!context.panels.showRoadSpline && session.resetRoad) {
@@ -606,6 +613,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                                 d.paint, d.trim, d.model, d.prop, d.sections);
             };
             const bool changed = (!before.points.empty() || !road.points.empty()) && inputs(before) != inputs(road);
+            refreshFeedback(before, road, changed);
             roadHistory.Observe(before, road, changed, held, escape || io.AppFocusLost);
             // Run the bounded deck query once on release, never per viewport frame.
             if (roadHistory.start) road.groundWarning.clear();
@@ -630,6 +638,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                                 d.terrain, d.second, d.level, d.depth, d.bank);
             };
             const bool changed = (!before.points.empty() || !lake.points.empty()) && inputs(before) != inputs(lake);
+            refreshFeedback(before, lake, changed);
             lakeHistory.Observe(before, lake, changed, held, escape || io.AppFocusLost);
             if (changed && !escape) session.active = Tool::Body;
         }

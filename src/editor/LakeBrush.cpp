@@ -155,7 +155,7 @@ bool Shape(const Draft& d,glm::vec3 terrain,glm::vec3& center,BasicWaterSettings
     glm::vec2 offset=origin-glm::vec2(terrain.x,terrain.z);
     const float rim=2*source.spacing;
     if(glm::any(glm::greaterThan(glm::abs(offset)+half+rim,span)))
-        return Fail(error,"Leave at least two terrain cells around the lake.");
+        return Fail(error,"Move the pond inward or make it smaller to leave room for its banks.");
     const float line=d.level-terrain.y;
     bool bottom=false;
     // A signed distance ramp crosses zero on the drawn boundary. Beyond
@@ -434,7 +434,7 @@ void Footer(Draft &d, EditorContext &c, TerrainV2Editor *terrain) {
     else {
         session.resetWater = true;
         session.active = EditorToolSession::Select;
-        d.message = "Water and bed updated. Save the scene.";
+        d.message = "Water and bed updated.";
         if (auto &f = c.document.GetScene().Find(d.water)->fluidVolume)
             d.message += " " + std::to_string(f->countX * f->countY * f->countZ) + " cells.";
     }
@@ -480,7 +480,7 @@ void Controls(Draft& d, EditorContext& c) {
         if(WorldDraft::Draw("Draw water",session.active==EditorToolSession::Body))
             session.active=session.active==EditorToolSession::Body?EditorToolSession::Select:EditorToolSession::Body;
         const auto* body=scene.Find(d.water);
-        WorldDraft::Target(body?body->name.c_str():nullptr,unsigned(d.points.size()),session.waterDirty);
+        WorldDraft::Target(body?body->name.c_str():nullptr,unsigned(d.points.size()),session.waterDirty,c.document.IsDirty());
         WorldDraft::Ground(scene,d.terrain,d.second);
         const auto space=ImGui::GetContentRegionAvail().x, gap=ImGui::GetStyle().ItemSpacing.x;
         if(!d.water && d.points.empty()){
@@ -506,7 +506,12 @@ void Controls(Draft& d, EditorContext& c) {
         const bool drawing=session.active==EditorToolSession::Body;
         if(!d.water && !d.second && !d.points.empty() && d.shape==Draft::Lake && !drawing)
             ImGui::TextWrapped("Resume drawing to move the pond.");
-        if(!d.message.empty())ImGui::TextWrapped("%s",d.message.c_str());
+        if(d.edgeGuide.outside){
+            ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(1,.8f,.43f,1));
+            ImGui::TextWrapped("Move or shrink the %s inside the orange line. Leave %.3g m for the bank.",
+                               d.shape==Draft::Lake?"pond":"river",d.edgeGuide.inset);
+            ImGui::PopStyleColor();
+        }else if(!d.message.empty())ImGui::TextWrapped("%s",d.message.c_str());
         const float half=(space-gap)*.5f;
         const bool pair=half>=ImGui::CalcTextSize("Advanced").x+2*ImGui::GetStyle().FramePadding.x;
         if(WorldDraft::Option("Basic",d.mode==Draft::Mode::Basic,pair?half:space))d.mode=Draft::Mode::Basic;
@@ -597,12 +602,57 @@ void Controls(Draft& d, EditorContext& c) {
     }
 }
 
+// Use the outer limits of the joined terrain, never the seam. Apply still
+// validates the actual data, revisions and chart before publishing anything.
+static void CheckEdges(Draft& d,EditorContext& c,WorldSketch& sketch,
+                       const std::vector<Reach>& preview){
+    auto& g=d.edgeGuide;
+    const auto& scene=c.document.GetScene();
+    const auto* tile=scene.Find(d.terrain);
+    if(!LandscapeScope::Tile(tile))return;
+    if(g.asset!=tile->landscape->asset){
+        g={};
+        g.asset=tile->landscape->asset;
+        const auto* asset=c.assets.Find(g.asset);
+        TerrainV2::AssetPages pages;
+        std::string why;
+        if(!asset || asset->missing || !pages.Open(asset->path,why))return;
+        const auto& meta=pages.Index().metadata;
+        if(meta.chart)return;
+        g.inset=2*meta.spacing;
+        g.half=glm::vec2(meta.samplesX-1,meta.samplesZ-1)*(.5f*meta.spacing);
+    }
+    if(g.inset<=0)return;
+    auto center=tile->transform.position;
+    auto span=g.half;
+    if(d.second){
+        const auto* other=scene.Find(d.second);
+        if(!other || !LandscapeScope::Edge(*tile,*other))return;
+        const auto delta=.5f*(other->transform.position-center);
+        span+=glm::abs(glm::vec2(delta.x,delta.z));
+        center+=delta;
+    }
+    for(size_t i=0;i<preview.size();++i){
+        glm::vec2 origin,half;
+        BankBounds(d,center,preview,i,origin,half);
+        if(glm::any(glm::greaterThan(glm::abs(origin)+(half+g.inset),span))){
+            g.outside=sketch.warning=true;
+            auto room=glm::max(span-g.inset,glm::vec2(0));
+            auto at=[&](float x,float z){return glm::vec3(center.x+x*room.x,d.level,center.z+z*room.y);};
+            sketch.limit={at(-1,-1),at(1,-1),at(1,1),at(-1,1)};
+            break;
+        }
+        if(d.confluence)break;
+    }
+}
+
 bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 eye,
           glm::vec3 ray,TerrainV2Editor*,WorldSketch& sketch){
     auto& session=c.panels.session;
     auto& open=c.panels.showLakeBrush;
     if(!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape)) open=false;
     const bool drawing=session.active==EditorToolSession::Body;
+    d.edgeGuide.outside=false;
     if(!open || !drawing || !ImGui::IsMouseDown(0) || !d.terrain || session.resetWater)
         d.dragging=d.creatingPond=d.movingPond=false;
     if(!open || !d.terrain || session.resetWater)return false;
@@ -665,6 +715,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         BasicWaterSettings water;
         std::string why;
         if(PondOutline(d,offset,water,why)){
+            CheckEdges(d,c,sketch,{{offset,water}});
             for(size_t i=0;i<d.points.size();++i)
                 sketch.faces.push_back({center,point(d.points[i]),point(d.points[(i+1)%d.points.size()])});
         }
@@ -710,7 +761,9 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         }
         std::vector<Reach> preview;
         std::string why;
-        if(Ribbon(d,{},preview,why))for(auto& reach:preview){
+        if(!Ribbon(d,{},preview,why))return drawing;
+        CheckEdges(d,c,sketch,preview);
+        for(auto& reach:preview){
             auto& p=reach.water.footprint;
             auto at=[&](unsigned j){return reach.center+glm::vec3(p[j].x,0,p[j].y);};
             for(size_t j=2;j<p.size();++j)sketch.faces.push_back({at(0),at(j-1),at(j)});

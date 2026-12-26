@@ -9,6 +9,7 @@ struct WorldSketch {
     using Face = std::array<glm::vec3, 3>;
     std::vector<Face> faces;
     std::vector<glm::vec3> handles;
+    std::array<glm::vec3,4> limit{};
     int selected = -1;
     bool water = false, ghost = false, warning = false;
 

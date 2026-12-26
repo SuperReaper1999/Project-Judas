@@ -720,7 +720,7 @@ static bool Bake(Draft& draft,EditorContext& c,std::string& error,bool grade,Ins
         if(grade){
             if(!TerrainRevision::Cook(plan.first,c,plan.primary,"grade-",error))return false;
             if(draft.gradeNeighbour && !TerrainRevision::Cook(plan.second,c,plan.neighbour,"grade-",error))return false;
-            error="Graded samples: "+std::to_string(plan.stats.cut)+" cut, "+std::to_string(plan.stats.fill)+" filled. Save the scene.";
+            error="Graded samples: "+std::to_string(plan.stats.cut)+" cut, "+std::to_string(plan.stats.fill)+" filled.";
         }
     }catch(const std::exception& e){
         if(staging){std::error_code ec;fs::remove_all(stage,ec);}
@@ -895,8 +895,8 @@ void Footer(Draft &d, EditorContext &c, TerrainV2Editor *terrain) {
         session.active = EditorToolSession::Select;
         d.gradeOnApply = false;
         d.groundWarning.clear();
-        d.message = grade ? (error.empty() ? "Road and ground updated. Save the scene." : error) :
-                            "Road ready. Ground unchanged. Save the scene.";
+        d.message = grade ? (error.empty() ? "Road and ground updated." : error) :
+                            "Road ready. Ground unchanged.";
     } else d.message = error;
     c.panels.status = d.message;
 }
@@ -914,7 +914,7 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
         const bool drawing=session.active==EditorToolSession::Route;
         if(WorldDraft::Draw(d.object && d.layout ? "Edit junction" : "Draw road",drawing))
             session.active=drawing?EditorToolSession::Select:EditorToolSession::Route;
-        WorldDraft::Target(d.object && target ? target->name.c_str() : nullptr,unsigned(d.points.size()),session.roadDirty);
+        WorldDraft::Target(d.object && target ? target->name.c_str() : nullptr,unsigned(d.points.size()),session.roadDirty,c.document.IsDirty());
         WorldDraft::Ground(c.document.GetScene(),d.landscape,d.gradeNeighbour);
         // A scene undo can remove the applied road while the Inspector still
         // owns edits. Never retarget them to the selection or recreate it silently.
