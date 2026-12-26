@@ -10,10 +10,10 @@ namespace RoadSpline::Markings {
 // Built-in two-lane runtime decks only. Filter across the paint, never down
 // the length of the road. A distant horizontal line can be much thinner
 // than a pixel, even when its triangles do not overlap the asphalt.
-enum class Strip { Lanes, Edges, FarEdge };
+enum class Strip { Lanes, Edges, FarEdge, Plain };
 constexpr int Resolution = 4096;
 
-// Three cross sections in one 1D mip chain. Leave asphalt on both sides of
+// Four cross sections in one 1D mip chain. Leave asphalt on both sides of
 // each section so a filter footprint can extend beyond the edge of the deck.
 inline float U(Strip strip, float lateral, float width) {
     return (float(strip) + .5f + .75f * (lateral / width)) * .25f;
@@ -62,18 +62,19 @@ inline TextureData ProfileImage(float width, glm::vec3 asphalt, glm::vec3 paint,
 // Use the existing deck triangles, including the clipped end of the centre
 // stripe. Only the upload copy gets new UVs. No displacement, overlay or
 // inherited scene binding. Authored road assets keep their own materials.
-inline MeshData DisplayMesh(const MeshData& source, float width, size_t junctionVertices) {
+inline MeshData DisplayMesh(const MeshData& source, float width, size_t junctionVertices, bool crossroads) {
     MeshData mesh = source;
     // The flat junction uses unshared triangles in local deck coordinates.
-    // Its centre square has one continuous outer line. The three mouths
-    // have edge lines only for the first 15 cm, then the full profile.
+    // Only a T has a closed edge opposite the stem. The fourth arm of an
+    // X uses the same lateral profile as the right arm, with a clear centre.
     const float h = width * .5f;
     for (size_t i = 0; i < junctionVertices; i += 3) {
         auto* tri = mesh.vertices.data() + i;
         const glm::vec2 middle = (tri[0].uv + tri[1].uv + tri[2].uv) * (4.f / 3.f);
-        const float along = std::max(std::abs(middle.y), middle.x);
-        const bool sideArm = middle.x > h;
-        const Strip strip = along < h ? Strip::FarEdge :
+        const float side = crossroads ? std::abs(middle.x) : middle.x;
+        const float along = std::max(std::abs(middle.y), side);
+        const bool sideArm = side > h;
+        const Strip strip = along < h ? (crossroads ? Strip::Plain : Strip::FarEdge) :
                             along < h + MouthGap ? Strip::Edges : Strip::Lanes;
         for (int j = 0; j < 3; ++j) {
             const float cross = (sideArm ? tri[j].uv.y : tri[j].uv.x) * 4.f;

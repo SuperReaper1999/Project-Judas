@@ -25,9 +25,9 @@ static bool supported(const MeshData& m,glm::vec3 p){
 
 // Runtime paint must shade the same pieces of the deck as the geometry
 // generator, including the centre-line gaps and the outer edge across a T.
-static void checkMarkings(const Bend& road, float width) {
+static void checkMarkings(const Bend& road, float width, Layout layout) {
     const auto& deck = road.visual;
-    auto display = Markings::DisplayMesh(deck, width, road.junctionVertices);
+    auto display = Markings::DisplayMesh(deck, width, road.junctionVertices, layout == Cross);
     assert(display.indices == deck.indices && display.vertices.size() == deck.vertices.size());
     for (size_t i = 0; i < deck.vertices.size(); ++i)
         assert(display.vertices[i].position == deck.vertices[i].position);
@@ -63,7 +63,7 @@ int main(){
         auto lift=[&](glm::vec3 p){p.y+=slope*(p.x-p.z);return p;};
         for(auto& p:points)p=lift(p);
         assert(GenerateTee(points,profile,assembly,why));
-        checkMarkings(assembly,profile.width);
+        checkMarkings(assembly,profile.width,Tee);
         CollisionAsset shape;
         assert(CookCollision(assembly.surface,{},shape,why));
         for(auto axis:{-f,r,f}){
@@ -155,6 +155,7 @@ int main(){
         Bend assembly;
         std::string why;
         assert(GenerateRuntimeJunction(Cross,points,profile,assembly,why));
+        checkMarkings(assembly,profile.width,Cross);
         CollisionAsset shape;
         assert(CookCollision(assembly.surface,{},shape,why));
         for(auto axis:{-forward,right,forward,-right}){

@@ -75,6 +75,7 @@ class Runtime {
     mutable TextureHandle roadMarkings;
     float roadWidth = 0;
     size_t roadJunctionVertices = 0;
+    RoadLayout roadLayout = RoadLayout::Strip;
     std::shared_ptr<const Source> source;
     std::shared_ptr<GeometryCache> geometryCache;
     std::shared_ptr<Work> pending;

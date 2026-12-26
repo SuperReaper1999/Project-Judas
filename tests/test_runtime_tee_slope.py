@@ -187,6 +187,27 @@ def verify(log, cold, unused, drive, crossroads=False):
     return rows
 
 
+def check_crossroads_paint(path):
+    """Look across both side roads as the car approaches the level X."""
+    from PIL import Image
+    with Image.open(path) as image:
+        red = image.convert("RGB").getchannel("R")
+    w = red.width
+    # At frame 90 these mirrored bands are within the junction mouths,
+    # between the centre patch of asphalt and the outer spline meshes.
+    for fraction in (.35, .65):
+        x = int(w*fraction)
+        lane = red.crop((x, int(.211*w), x+1, int(.219*w)))
+        lo, hi = lane.getextrema()
+        assert hi - lo > 50, (path, "missing centre line", fraction, lo, hi)
+    # The T keeps an edge opposite its stem. A crossroads must have open
+    # asphalt here. Checking only the two centre lines misses a stray bar.
+    for fraction in (.37, .63):
+        x = int(w*fraction)
+        clear = red.crop((x, int(.219*w), x+1, int(.225*w)))
+        assert clear.getextrema()[1] < 55, (path, "bar across approach", fraction)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('build', type=Path)
@@ -197,3 +218,7 @@ if __name__ == '__main__':
     build = args.build.resolve()
     main(build, args.out.resolve(), prepare=partial(prepare, build=build, drive=args.drive, crossroads=args.crossroads),
          verify=partial(verify, drive=args.drive, crossroads=args.crossroads), check_image=check_image)
+    if args.crossroads and args.drive == 'through':
+        for api in ('opengl', 'vulkan'):
+            for size in ('1280x720', '1920x1080'):
+                check_crossroads_paint(args.out / f'{api}{size}-90.png')

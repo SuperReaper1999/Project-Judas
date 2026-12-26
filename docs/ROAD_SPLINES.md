@@ -272,7 +272,9 @@ flashing on and off as it moves through the pixel grid.
 
 Built-in two-lane gameplay roads, T junctions and crossroads filter 12 cm paint across
 the deck width. The renderer samples one prefiltered colour strip, including
-the break in the centre line at each mouth. This affects only how the generated
+the break in the centre line at each mouth. A T keeps the edge opposite the
+side road. A crossroads leaves the centre clear and marks all four approaches.
+This affects only how the generated
 deck looks. The collision surface, grading, save recipe and material choices
 on authored road meshes are unchanged.
 

@@ -727,6 +727,7 @@ bool TerrainV2::Runtime::SetRoad(const std::vector<glm::vec3>& points,float widt
     roadRecipe.swap(recipe);
     roadWidth = width;
     roadJunctionVertices = bend.junctionVertices;
+    roadLayout = layout;
     Synchronize();
     for(auto& [_,old]:next)physics.DestroyBody(old.body);
     status.ready=true;

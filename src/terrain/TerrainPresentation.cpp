@@ -302,7 +302,8 @@ void Runtime::Draw(Renderer &renderer) const {
         if(!renderer.AcceptsCurrentLayer())return;
         const auto& mesh=chunks.begin()->second.geometry.chunk.mesh;
         if(!roadMesh.IsValid())
-            roadMesh=renderer.CreateMesh(RoadSpline::Markings::DisplayMesh(mesh,roadWidth,roadJunctionVertices));
+            roadMesh=renderer.CreateMesh(RoadSpline::Markings::DisplayMesh(
+                mesh,roadWidth,roadJunctionVertices,roadLayout==RoadLayout::Crossroads));
         if(!roadMesh.IsValid())return;
         if(!roadMarkings.IsValid()){
             const bool linear=world.Settings().linearRendering;
