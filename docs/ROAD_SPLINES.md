@@ -299,18 +299,22 @@ saving and after a cold native export load.
 ### Gameplay crossroads
 
 Choose [the six-point X recipe](judasjs/terrain.md#runtime-crossroads)
-for a level junction with four arms. Keep all six points at one elevation
-and leave the bank at zero. The game can move the junction and rejoin all
-four arms in a single edit. Supplying terrain IDs explicitly opts into
-grading one or two matching tiles. Omit the IDs to leave terrain alone.
+for a four-arm junction. Use one elevation for a level deck. For a slope,
+the centre, heading and right end define the plane. Place the other three
+ends within 1 mm of it. The steepest direction can rise up to 8 cm per
+horizontal metre. Leave bank at zero. The game can move the junction and
+rejoin all four arms in a single edit. Supplying terrain IDs explicitly
+opts into grading one or two matching tiles. Omit the IDs to leave terrain
+alone.
 
 The Workshop driving check uses the same car as the T tests. It crosses
 the joined mouths, checks clearance over the tile seam, rejects invalid
 replacements and restores the edited road in a fresh process. Use a new
-output directory for each route.
+output directory for each route. The example below uses a 3.54% slope.
+Omit `--sloped` for a level deck.
 
 ```sh
 for route in through left right; do
-    python3 tools/workspace_storage.py run -- python3 -B tests/test_runtime_tee_slope.py build/native "build/cross-$route" --crossroads --drive "$route"
+    python3 tools/workspace_storage.py run -- python3 -B tests/test_runtime_tee_slope.py build/native ".cache/cross-slope-$route" --crossroads --sloped --drive "$route"
 done
 ```

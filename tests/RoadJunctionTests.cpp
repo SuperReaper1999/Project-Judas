@@ -148,10 +148,12 @@ int main(){
     // Keep four fixed crossroad ends while relocating a rotated junction.
     const glm::vec3 forward(.6f,0,-.8f),right(.8f,0,.6f),origin(7,2,-9);
     const Profile profile;
-    for(float move:{0.f,2.f}){
+    for(float move:{0.f,2.f})for(float slope:{0.f,.025f}){
         auto centre=origin+move*forward;
-        const std::vector<glm::vec3> points{centre,centre+9.f*forward,origin-40.f*forward,
-                                          origin+40.f*right,origin+40.f*forward,origin-40.f*right};
+        auto lift=[&](glm::vec3 p){p.y+=slope*(p.x-p.z);return p;};
+        std::vector<glm::vec3> points{centre,centre+9.f*forward,origin-40.f*forward,
+                                    origin+40.f*right,origin+40.f*forward,origin-40.f*right};
+        for(auto& p:points)p=lift(p);
         Bend assembly;
         std::string why;
         assert(GenerateRuntimeJunction(Cross,points,profile,assembly,why));
@@ -161,18 +163,43 @@ int main(){
         for(auto axis:{-forward,right,forward,-right}){
             auto across=glm::cross(axis,glm::vec3(0,1,0));
             for(float lane:{-3.4f,0.f,3.4f})for(int k=-50;k<=50;++k){
-                auto p=centre+axis*(9.f+.01f*k)+across*lane;
+                auto p=lift(centre+axis*(9.f+.01f*k)+across*lane);
                 assert(supported(assembly.surface,p) && supported(assembly.visual,p));
             }
         }
         auto invalid=points;
-        invalid.back()=origin-142.f*right;
+        invalid.back()=lift(origin-142.f*right);
         assert(!GenerateRuntimeJunction(Cross,invalid,profile,assembly,why) &&
                why.find("256 metres")!=std::string::npos);
         invalid=points;
         invalid.back().y+=.01f;
         assert(!GenerateRuntimeJunction(Cross,invalid,profile,assembly,why) &&
-               why.find("must be level")!=std::string::npos);
+               why.find("one plane")!=std::string::npos);
+        for(auto& p:invalid)p.y=.1f*p.x;
+        assert(!GenerateRuntimeJunction(Cross,invalid,profile,assembly,why) &&
+               why.find("8 percent")!=std::string::npos);
+    }
+    // A grade at the limit is valid. Moving the fourth endpoint just
+    // outside the plane tolerance must preserve the previously built deck.
+    {
+        Bend deck;
+        std::string error;
+        std::vector<glm::vec3> ends{{0,0,0},{0,0,-9},{0,0,40},{40,0,0},{0,0,-40},{-40,0,0}};
+        for(auto& p:ends)p.y=.08f*p.x;
+        ends.back().y+=.0009f;
+        assert(GenerateRuntimeJunction(Cross,ends,profile,deck,error));
+        const auto before=deck.surface.vertices.size();
+        auto unchanged=[&]{
+            return deck.surface.vertices.size()==before && supported(deck.surface,{-20,-1.6f,0}) &&
+                   supported(deck.visual,{20,1.6f,0});
+        };
+        assert(unchanged());
+        ends.back().y+=.0002f;
+        assert(!GenerateRuntimeJunction(Cross,ends,profile,deck,error) &&
+               error.find("one plane")!=std::string::npos && unchanged());
+        for(auto& p:ends)p.y=.0801f*p.x;
+        assert(!GenerateRuntimeJunction(Cross,ends,profile,deck,error) &&
+               error.find("8 percent")!=std::string::npos && unchanged());
     }
     std::cout<<"Runtime crossroads: four connected mouths and bounded controls\n";
 }

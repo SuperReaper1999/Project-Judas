@@ -223,23 +223,29 @@ const controls = [
     {x:0,y:0,z:0}, {x:0,y:0,z:-9},
     {x:0,y:0,z:35}, {x:35,y:0,z:0}, {x:0,y:0,z:-35}, {x:-35,y:0,z:0},
 ];
-route.setRoad(controls,7,{junction:"X"});
+const deck = controls.map(p => ({...p, y:0.025*(p.x-p.z)}));
+route.setRoad(deck,7,{junction:"X"});
 ```
 
-Use equal heights and zero bank for all six controls. Width, mouth spacing,
-approach alignment, and the 256 m combined approach budget follow the T
-rules above. Full-world saves restore the four arms from a JROADX recipe.
+Use equal heights for a level crossroads. For a slope, the centre,
+heading handle and right outer end define a shared plane. Keep the other
+ends within 1 mm of the plane and the steepest local grade at 8% or less.
+Use zero bank at every control. Width, mouth spacing, approach alignment,
+and the 256 m combined approach budget follow the T rules above.
+Full-world saves restore the four arms from a JROADX recipe. A sloped
+crossroads requires a build with planar crossroads support.
 To grade the whole deck and all four arms, supply a `landscape` and optionally
 an explicit matching `neighbour`, using the same footprint and publication
 rules as the T.
 
 Use fresh output directories with the same desktop test tools. Run the
 crossroads fixture with `--drive through`, `--drive left`, or `--drive right`.
-The fixture checks all four mouths, the terrain seam, and cold load of the
-driven route.
+Add `--sloped` to use a 3.54% plane. The fixture checks all four mouths, the
+terrain seam, and cold load of the driven route.
 
 ```sh
 python3 tools/workspace_storage.py run -- python3 -B tests/test_runtime_tee_slope.py build/native build/cross-through --crossroads --drive through
+python3 tools/workspace_storage.py run -- python3 -B tests/test_runtime_tee_slope.py build/native build/cross-slope-through --crossroads --sloped --drive through
 ```
 
 ### Explicit road grading

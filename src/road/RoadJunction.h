@@ -339,23 +339,16 @@ inline bool GenerateRuntimeJunction(Layout layout,const std::vector<glm::vec3>& 
         error="Junction controls must be finite and within the local authoring range";return false;
     }
     const glm::dvec3 centre(points[0]);
-    glm::dvec2 grade(0);
-    if(cross){
-        for(auto p:points)if(p.y!=points[0].y){
-            error="Crossroads controls must be level";return false;
-        }
-    }else{
-        const auto normal=glm::cross(glm::dvec3(points[3])-centre,glm::dvec3(points[1])-centre);
-        if(std::abs(normal.y)<1e-8){error="Separate the T heading and branch controls in plan";return false;}
-        grade=glm::dvec2(-normal.x,-normal.z)/normal.y;
-        // Allow rounding of the authored float coordinates at the grade limit.
-        if(glm::length(grade)>.08+1e-7){error="T deck grade must be at most 8 percent";return false;}
-    }
+    const auto normal=glm::cross(glm::dvec3(points[3])-centre,glm::dvec3(points[1])-centre);
+    if(std::abs(normal.y)<1e-8){error="Separate the junction heading and right controls in plan";return false;}
+    const glm::dvec2 grade=glm::dvec2(-normal.x,-normal.z)/normal.y;
+    // Allow rounding of the authored float coordinates at the grade limit.
+    if(glm::length(grade)>.08+1e-7){error="Junction deck grade must be at most 8 percent";return false;}
     auto height=[&](glm::vec3 p){
         return centre.y+glm::dot(grade,glm::dvec2(p.x-centre.x,p.z-centre.z));
     };
-    for(auto p:points)if(!cross && std::abs(p.y-height(p))>.001){
-        error="T controls must lie on one plane";return false;
+    for(auto p:points)if(std::abs(p.y-height(p))>.001){
+        error="Junction controls must lie on one plane";return false;
     }
     auto flat=[&](glm::vec3 p){p.y=points[0].y;return p;};
     struct Handles : Profile {
