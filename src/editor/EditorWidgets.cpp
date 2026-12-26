@@ -88,14 +88,21 @@ void TrackEdit(EditorDocument &doc) {
         doc.CancelEdit();
 }
 
+// Releasing a stationary drag can deactivate it and open temporary text
+// input under the same ID, without a second activation. Snapshot before the
+// first typed change too. BeginEdit keeps the original through later digits.
+static void BeginNumericEdit(EditorDocument &doc, bool changed) {
+    if (changed || ImGui::IsItemActivated())
+        doc.BeginEdit();
+}
+
 bool DragVec2(EditorDocument &doc, const char *label, glm::vec2 &value, float speed, float min, float max) {
     const ValueField field(label, 11.f);
     auto candidate = value;
     EditorDesign::FieldFrame frame;
     const bool changed =
         VectorField(&candidate.x, 2, speed, "%.4g", min, max, ImGuiSliderFlags_AlwaysClamp);
-    if (ImGui::IsItemActivated())
-        doc.BeginEdit();
+    BeginNumericEdit(doc, changed);
     if (changed)
         value = candidate;
     TrackEdit(doc);
@@ -107,8 +114,7 @@ bool DragVec3(EditorDocument &doc, const char *label, glm::vec3 &value, float sp
     auto candidate = value;
     EditorDesign::FieldFrame frame;
     const bool changed = VectorField(&candidate.x, 3, speed, "%.4g");
-    if (ImGui::IsItemActivated())
-        doc.BeginEdit();
+    BeginNumericEdit(doc, changed);
     if (changed)
         value = candidate;
     TrackEdit(doc);
@@ -122,8 +128,7 @@ bool DragRotation(EditorDocument &doc, const char *label, glm::quat &value) {
     const bool changed = VectorField(&candidate.x, 3, 0.5f, "%.3g");
     // Keep the authored quaternion, including its sign, in the undo snapshot
     // before converting the first changed Euler value back to a quaternion.
-    if (ImGui::IsItemActivated())
-        doc.BeginEdit();
+    BeginNumericEdit(doc, changed);
     if (changed)
         value = glm::normalize(glm::quat(glm::radians(candidate)));
     TrackEdit(doc);
@@ -135,8 +140,7 @@ bool DragScalar(EditorDocument &doc, const char *label, float &value, float spee
     auto candidate = value;
     EditorDesign::FieldFrame frame;
     const bool changed = TransformField(candidate, speed, "%.4g", min, max);
-    if (ImGui::IsItemActivated())
-        doc.BeginEdit();
+    BeginNumericEdit(doc, changed);
     if (changed)
         value = candidate;
     TrackEdit(doc);
@@ -148,8 +152,7 @@ bool DragInt(EditorDocument &doc, const char *label, int &value, int min, int ma
     auto candidate = value;
     EditorDesign::FieldFrame frame;
     const bool changed = TransformField(candidate, 1.0f, "%d", min, max);
-    if (ImGui::IsItemActivated())
-        doc.BeginEdit();
+    BeginNumericEdit(doc, changed);
     if (changed)
         value = candidate;
     TrackEdit(doc);

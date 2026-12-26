@@ -88,6 +88,10 @@ public:
         typing = input && ImGui::TempInputIsActive(axis);
         selected = typing && input->HasSelection();
         ImGui::PopID();
+        DragScalar(doc, "Component offset", Object().transform.position.y, .01f);
+        scalarPoint = ImGui::GetItemRectMin();
+        scalarPoint.x += ImGui::GetItemRectSize().x / 2;
+        scalarPoint.y += ImGui::GetItemRectSize().y / 2;
         ImGui::Button("Finish edit");
         finishPoint = ImVec2((ImGui::GetItemRectMin().x + ImGui::GetItemRectMax().x) * 0.5f,
                             (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f);
@@ -117,7 +121,7 @@ public:
 
     EditorFieldOwner owner;
     EditorDocument doc;
-    ImVec2 axisPoint;
+    ImVec2 axisPoint, scalarPoint;
     bool typing = false, selected = false;
     ImVec2 rotationPoint, textPoint, finishPoint;
     bool rotationChanged = false;
@@ -168,6 +172,39 @@ void AxisInput() {
     Check(!ui.typing && ui.Object().transform.position.x > 1234, "drag changes axis without typing");
     ui.doc.Undo();
     Check(ui.Object().transform.position.x == 1234 && !ui.doc.CanUndo(), "one Undo restores dragged axis");
+}
+
+void TypedComponent(bool cancel) {
+    WidgetFrames ui;
+    ui.Object().transform.position.y = -0.37f;
+    ui.Frame();
+    ui.Move(ui.scalarPoint);
+    ui.Mouse(true);
+    ui.Mouse(false);
+    ui.Frame();
+    ui.Key(ImGuiMod_Ctrl, true);
+    ui.Key(ImGuiKey_A, true);
+    ui.Key(ImGuiKey_A, false);
+    ui.Key(ImGuiMod_Ctrl, false);
+    ui.Type("1");
+    ui.Type("2");
+    Check(ui.Object().transform.position.y == 12 && ui.doc.EditInProgress() && !ui.doc.CanUndo(),
+          "single click then typing in a component retains the pre-edit snapshot");
+    const auto finish = cancel ? ImGuiKey_Escape : ImGuiKey_Enter;
+    ui.Key(finish, true);
+    ui.Key(finish, false);
+    if (cancel) {
+        Check(ui.Object().transform.position.y == -0.37f && !ui.doc.EditInProgress() && !ui.doc.CanUndo(),
+              "Escape cancels typed component value without adding history");
+        return;
+    }
+    Check(ui.Object().transform.position.y == 12 && !ui.doc.EditInProgress() && ui.doc.CanUndo(),
+          "Enter commits a typed component value");
+    ui.doc.Undo();
+    Check(ui.Object().transform.position.y == -0.37f && !ui.doc.CanUndo() && ui.doc.CanRedo(),
+          "one Undo recovers original component value");
+    ui.doc.Redo();
+    Check(ui.Object().transform.position.y == 12, "Redo recovers all typed digits");
 }
 
 void CancelGesture(bool lostFocus) {
@@ -284,6 +321,8 @@ void TextUndo() {
 int main() {
     AxisCaret();
     AxisInput();
+    TypedComponent(false);
+    TypedComponent(true);
     CancelGesture(false);
     CancelGesture(true);
     RotationUndo();
