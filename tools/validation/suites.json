@@ -1544,6 +1544,17 @@
       ]
     },
     {
+      "name": "network-session-16",
+      "target": "judas_network_session_tests",
+      "groups": [
+        "network"
+      ],
+      "args": [
+        "--scale16",
+        "{output}/network-session-16"
+      ]
+    },
+    {
       "name": "network-boundaries",
       "target": "judas_network_boundary_tests",
       "groups": [
