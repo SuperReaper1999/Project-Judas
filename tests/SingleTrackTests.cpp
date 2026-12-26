@@ -203,10 +203,81 @@ Json Reference(const RoadSample& s, Ride& ride) {
             {"drive", ride.rear->command.driveTorque}, {"brake", ride.rear->command.brakeTorque}};
 }
 
-void AddCourse(Scene& scene, int sign) {
+void AddCourse(Scene& scene, int sign, int delayTicks = 0) {
     auto& route = scene.CreateObject("Course requests");
-    const Json config = {{"rider", {{"entity", std::to_string(Frame)}}}, {"heading", 15 * sign}};
+    const Json config = {{"rider", {{"entity", std::to_string(Frame)}}},
+                         {"heading", 15 * sign}, {"delayTicks", delayTicks}};
     route.scripts.push_back({1, "603f85b897ec41d8b8be46f67a2bee2f", true, config.dump()});
+}
+
+void SpeedRun(const Project& project, Scene scene, ResourceManager& resources, float cruise, int sign) {
+    constexpr int kick = 840, turn = kick + 300, straighten = kick + 600, brake = kick + 960;
+    AddCourse(scene, sign, kick);
+    scene.Find(Road)->body->halfExtents.z = 300;
+    auto& props = scene.Find(Frame)->scripts.front().properties;
+    auto config = Json::parse(props);
+    config["cruiseMps"] = cruise;
+    props = config.dump();
+
+    Ride ride(project, scene, resources);
+    const auto road = ride.world.RuntimeBody(Road);
+    std::vector<PhysicsWorld::BodyContactSample> contacts;
+    float entry = 0, peakKick = 0, recoveredRoll = 0, recoveredHeading = 0, reached = 0;
+    float turnBank = 0, turnX = 0, minLoad = 10000, lane = 0;
+    RoadSample brakeStart{};
+    for (int i = 1; i <= brake + 650; ++i) {
+        if (i == kick) ride.Kick(sign * 9);
+        ride.Step();
+        const auto s = Sample(ride);
+        Require(Loaded(*ride.front) && Loaded(*ride.rear) && ride.front->state.body.id == road.id &&
+                ride.rear->state.body.id == road.id, "tyre lost road load");
+        Require(ride.world.Physics().ReadBodyContactSample(ride.body, contacts) && contacts.empty(),
+                "frame contact or unavailable contact sample");
+        minLoad = std::min({minLoad, ride.front->state.normalForce, ride.rear->state.normalForce});
+        if (i >= kick - 120 && i < kick) {
+            Require(std::abs(s.speed - cruise) < .22f && std::abs(s.position.x) < .05f &&
+                    std::abs(s.heading) < .25f && std::abs(s.lean) < .25f, "failed straight cruise");
+            entry = s.speed;
+        }
+        if (i >= kick && i < turn) peakKick = std::max(peakKick, std::abs(s.lean));
+        if (i >= turn - 60 && i < turn) {
+            recoveredRoll = std::max(recoveredRoll, std::abs(s.lean));
+            recoveredHeading = std::max(recoveredHeading, std::abs(s.heading));
+        }
+        if (i >= kick && i <= brake)
+            Require(std::abs(s.speed - cruise) < .4f && std::abs(s.heading) < 17 &&
+                    std::abs(s.lean) < 10, "departed from moving speed or attitude envelope");
+        if (i == turn) turnX = s.position.x;
+        if (i >= turn && i < straighten) turnBank = std::max(turnBank, s.lean * sign);
+        if (i == straighten) reached = s.heading * sign;
+        if (i == brake) {
+            brakeStart = s;
+            lane = (s.position.x - turnX) * sign;
+        }
+        if (i <= brake) continue;
+        Require(ride.rear->command.brakeTorque == 24 && ride.rear->command.driveTorque == 0,
+                "expected only service brake torque");
+        const float drift = std::abs(s.position.x - brakeStart.position.x);
+        Require(drift < .75f, "left destination lane under braking");
+        if (s.speed >= .06f) continue;
+        const float distance = brakeStart.position.z - s.position.z;
+        std::cout << "target=" << cruise << " sign=" << sign << " entry=" << entry << " kickRoll=" << peakKick
+                  << " settledRoll=" << recoveredRoll << " settledHeading=" << recoveredHeading
+                  << " turnBank=" << turnBank << " reached=" << reached << " endHeading=" << brakeStart.heading
+                  << " lane=" << lane << " brakeEntry=" << brakeStart.speed << " stopDist=" << distance
+                  << " brakeDrift=" << drift << " endSpeed=" << s.speed << " brakeTicks=" << i - brake
+                  << " minLoad=" << minLoad << " twoLoadedTicks=" << i << " frameContacts=0" << std::endl;
+        Require(peakKick > 1 && peakKick < 5 && recoveredRoll < .5f && recoveredHeading < 1,
+                "bike did not recover from roll impulse on its original heading");
+        Require(std::abs(reached - 15) < 1.5f && turnBank > 1 && turnBank < 10 &&
+                std::abs(brakeStart.heading) < .8f && lane > .95f * cruise && lane < 1.6f * cruise,
+                "bike failed to bank, change lane and recover to a parallel course");
+        Require(std::abs(brakeStart.speed - cruise) < .22f &&
+                distance > .40f * cruise * cruise && distance < .62f * cruise * cruise,
+                "service braking departed from expected lane, entry speed or distance");
+        return;
+    }
+    throw std::runtime_error("bike exceeded braking time budget");
 }
 
 void CheckBrakingAtEdge(const Project& project, Scene scene, ResourceManager& resources) {
@@ -359,7 +430,7 @@ void Course(const Project& project, Scene scene, ResourceManager& resources, int
 
 int main(int argc, char** argv) {
     try {
-        Require(argc >= 2 && argc <= 4, "supply Bike.judasproj [course-output [write|read]]");
+        Require(argc >= 2 && argc <= 4, "supply Bike.judasproj [--speeds | course-output [write|read]]");
         std::string error;
         Project project;
         Scene scene;
@@ -370,6 +441,11 @@ int main(int argc, char** argv) {
         assets.Scan(project.RootDir(), project.AssetsDir());
         JobSystem jobs(2);
         ResourceManager resources(nullptr, &assets, &jobs);
+        if (argc == 3 && std::string(argv[2]) == "--speeds") {
+            for (float target : {4.5f, 6.f, 7.5f, 9.f})
+                for (int sign : {-1, 1}) SpeedRun(project, scene, resources, target, sign);
+            return 0;
+        }
         if (argc >= 3) {
             const auto dir = std::filesystem::absolute(argv[2]);
             std::filesystem::create_directories(dir);

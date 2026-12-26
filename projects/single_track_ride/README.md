@@ -19,9 +19,11 @@ Select **Bicycle frame and rider**. `front` and `rear` refer to the two wheel en
 | Property | Default | Effective range |
 |---|---|---|
 | `steerBearingDeg` | 15° | 0–20° to each side of world −Z |
-| `cruiseMps` | 3.2 m/s | 2.5–3.5 m/s |
+| `cruiseMps` | 3.2 m/s | 2.5–9 m/s |
 | `maxTurnDegPerSec` | 6°/s | 0–8°/s desired yaw rate |
 | `rearBrakeNm` | 24 N·m | 0–32 N·m |
 | `cameraDistanceM` | 4.3 m | 3–7 m |
+
+For a quicker ride on this deck, set **cruiseMps** to **6** on the frame's script. Hold W, steer briefly, and start braking before the final 20 m. At the default rear brake torque the level-road test took 17.3 m to slow from 5.93 m/s to below 0.06 m/s. At the 9 m/s setting braking alone took 39.2 m. Use a longer road to accelerate, change lanes and brake at that setting.
 
 Use **File → Build & Export** in Edit mode or run `judas_export --native Single_Track_Ride.judasproj <fresh-output-directory>`. Launch the exported `judas` executable to play.

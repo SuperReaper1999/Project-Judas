@@ -75,7 +75,7 @@ Above 1.2 m/s the rider measures chassis roll and roll rate and steers the front
 
 | Rider property | Default | Effective range |
 |---|---|---|
-| `cruiseMps` | 3.2 m/s | 2.5–3.5 m/s, with rear drive limited to −20 through +28 N·m |
+| `cruiseMps` | 3.2 m/s | 2.5–9 m/s, with rear drive limited to −20 through +28 N·m |
 | `maxTurnDegPerSec` | 6°/s | 0–8°/s desired heading rate |
 | `rearBrakeNm` | 24 N·m | 0–32 N·m of rear service brake |
 
@@ -90,7 +90,18 @@ signals.send(rider, 'bike.brake', true);
 
 Import `signals` from `'judas'`. Sending `false` for `bike.brake` releases the brake and resumes cruise. Accepted heading and brake values live in saved script state. On restore, the rider subscribes again and waits for both physical contacts to rebuild before issuing effort.
 
-To run the timed demonstration, attach [course.js](../tests/fixtures/single-track/Assets/Scripts/course.js) to an empty entity, bind its `rider` property to the chassis, and set `heading` to +15 or −15. The original `single-track-balance` gate tests straight riding, assisted and unassisted disturbances and road-edge loss. The `single-track-course` gate checks both turns, the parallel exit lane and service braking, then compares a separate process restored mid-turn with uninterrupted travel. The stop is measured as the bike reaches rest. Stationary balance, banking terrain and high-speed handling remain unqualified.
+To run the timed demonstration, attach [course.js](../tests/fixtures/single-track/Assets/Scripts/course.js) to an empty entity, bind its `rider` property to the chassis, and set `heading` to +15 or −15. The original `single-track-balance` gate tests straight riding, assisted and unassisted disturbances and road-edge loss. The `single-track-course` gate checks both turns, the parallel exit lane and service braking, then compares a separate process restored mid-turn with uninterrupted travel.
+
+The `single-track-speed` gate lengthens the fixture road and holds each cruise setting for a straight approach. It applies a ±9 N·m·s roll impulse, gives the rider five seconds to recover on its original heading, then requests a ±15° heading for five seconds, a parallel exit and the 24 N·m rear brake. It checks each direction, both live tyre loads on the road and chassis contact on every fixed step through the first speed below 0.06 m/s.
+
+| Authored cruise (m/s) | Measured straight speed (m/s) | Peak turn bank | Braking distance (m) |
+|---:|---:|---:|---:|
+| 4.5 | 4.43 | 2.8° | 9.7 |
+| 6.0 | 5.93 | 4.0° | 17.3 |
+| 7.5 | 7.43 | 5.3° | 27.2 |
+| 9.0 | 8.93 | 6.9° | 39.2 |
+
+These measurements use the level fixture, its original grip and a 6°/s desired turn rate. Allow additional road for acceleration, turns and a stopping margin. Slopes, loose surfaces, sharper turns and sustained stationary balance are outside this qualification.
 
 ## Tyres, drive and sleep
 

@@ -60,7 +60,7 @@ export default class {
             if (this.state.braking) {
                 brake = Math.max(0, Math.min(32, this.properties.rearBrakeNm));
             } else {
-                const cruise = Math.max(2.5, Math.min(3.5, this.properties.cruiseMps));
+                const cruise = Math.max(2.5, Math.min(9, this.properties.cruiseMps));
                 torque = Math.max(-20, Math.min(28, 18 * (cruise - speed)));
             }
             if (this.properties.assist && speed > 1.2) {
