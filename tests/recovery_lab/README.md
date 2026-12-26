@@ -104,3 +104,15 @@ the low ceiling the actor should release effort and remain physical.
 The independent three-link native fixture checks a rotated field and
 different capsule dimensions. It tests placement and support, not a second
 humanoid controller. These are geometric checks, not learned motion.
+
+## Weakened brace after a gameplay fall
+
+For an additional bounded proof, run the normal game with a fresh output directory:
+
+```sh
+SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/recovery_lab/hand_support.py build/native .cache/recovery-hand --size 1280x720 --graphics opengl
+```
+
+The generated test project uses the same backward impulse and waits for the same settled landing in both trials. In the weak trial the left shoulder and elbow are limited to 8% effort from startup; the clear control uses full effort. During this particular supine clip's expected brace window, a fixture-specific check reads actual floor-contact impulses and releases to passive physics after eight consecutively loaded samples with either palm below its small threshold. The clear actor must pass `recoveryStatus`, perform the distance-guarded motor return and walk; the weak actor must release all drives and never return the motor. A separate process loads each run during the rise and repeats the outcome. Results and logs remain in the supplied output directory.
+
+This is a deliberately narrow refusal policy for the stock rig and clip. It does not choose an alternate hand placement, establish a general injury response, or prove recovery after arbitrary falls. `--graphics vulkan` and `--size 1920x1080` select other available configurations; successful offscreen runs alone are not desktop hardware or human acceptance.
