@@ -3,7 +3,6 @@
 #include "EditorDesign.h"
 #include "EditorVisuals.h"
 #include "LandscapeScope.h"
-#include "TerrainPair.h"
 #include "TerrainRevision.h"
 #include "terrain/TerrainAsset.h"
 #include "terrain/TerrainComponent.h"
@@ -19,7 +18,7 @@ bool Editable(const SceneObject *tile) {
 
 bool ReadTile(EditorContext &c, const SceneObject &o, TerrainV2::AssetPages &pages, std::string &error) {
     if (!Editable(&o) || !TerrainV2::ValidateOwnerPlacement(o, error)) {
-        error = "Use two visible, unrotated ground tiles with collision enabled.";
+        error = "Use visible, unrotated ground tiles with collision enabled.";
         return false;
     }
     const auto *asset = c.assets.Find(o.landscape->asset);
@@ -29,13 +28,13 @@ bool ReadTile(EditorContext &c, const SceneObject &o, TerrainV2::AssetPages &pag
     }
     if (std::filesystem::exists(std::filesystem::path(c.project.RootDir()) / "Authoring" / "Lakes" /
                                 (o.landscape->asset + ".lake"))) {
-        error = o.name + " has a shaped bed. Edit the water, or remove it before reshaping this pair.";
+        error = o.name + " has a shaped bed. Edit the water, or remove it before reshaping this terrain.";
         return false;
     }
     if (!pages.Open(asset->path, error)) return false;
     const auto &meta = pages.Index().metadata;
     if (meta.chart || meta.samplesX > 513 || meta.samplesZ > 513 || !meta.edits.empty()) {
-        error = "Use two planar tiles up to 513 x 513 samples without caves or rock edits.";
+        error = "Use planar tiles up to 513 x 513 samples without caves or rock edits.";
         return false;
     }
     return true;
@@ -117,10 +116,12 @@ bool LandscapeScope::ProtectPair(EditorContext &c, SceneObjectId a, SceneObjectI
 
 bool TerrainV2Editor::PairValid(const Scene &scene) const {
     if (!paired) return false;
-    for (const auto *part : {&paired->a, &paired->b}) {
-        const auto *o = scene.Find(part->id);
-        if (!Editable(o) || o->transform.position != part->position ||
-            o->landscape->asset != part->terrain || o->render->meshAsset != part->mesh) return false;
+    for (const auto &tile : paired->tiles) {
+        const auto *o = scene.Find(tile.id);
+        if (!Editable(o) || o->transform.position != tile.position ||
+            o->render->halfExtents.x != (tile.patch.original.samplesX-1)*tile.patch.original.spacing*.5f ||
+            o->render->halfExtents.z != (tile.patch.original.samplesZ-1)*tile.patch.original.spacing*.5f ||
+            o->landscape->asset != tile.terrain || o->render->meshAsset != tile.mesh) return false;
     }
     return true;
 }
@@ -128,7 +129,8 @@ bool TerrainV2Editor::PairValid(const Scene &scene) const {
 bool TerrainV2Editor::Matches(const EditorDocument &doc) const {
     if (!loaded) return false;
     if (paired)
-        return doc.Selection().size() == 2 && doc.IsSelected(paired->a.id) && doc.IsSelected(paired->b.id) &&
+        return doc.Selection().size() == (paired->automatic ? 1 : 2) && doc.IsSelected(paired->tiles.front().id) &&
+               (paired->automatic || doc.IsSelected(paired->tiles.back().id)) &&
                PairValid(doc.GetScene());
     const auto *o = doc.GetScene().Find(doc.Selected());
     return doc.Selection().size() == 1 && o && o->landscape && o->render && o->render->meshAsset == meshId;
@@ -137,8 +139,8 @@ bool TerrainV2Editor::Matches(const EditorDocument &doc) const {
 bool TerrainV2Editor::Review(EditorDocument &doc) const {
     if (paired) {
         if (!PairValid(doc.GetScene())) return false;
-        doc.Select(paired->b.id);
-        doc.Select(paired->a.id, true);
+        if (!paired->automatic) doc.Select(paired->tiles.back().id);
+        doc.Select(paired->tiles.front().id, !paired->automatic);
         return true;
     }
     for (const auto &o : doc.GetScene().Objects())
@@ -149,28 +151,41 @@ bool TerrainV2Editor::Review(EditorDocument &doc) const {
     return false;
 }
 
-bool TerrainV2Editor::OpenPair(EditorContext &c, const SceneObject &a, const SceneObject &b) {
+bool TerrainV2Editor::OpenPair(EditorContext &c, const SceneObject &a, const SceneObject *b) {
     if (Pending()) {
         error = "Finish your landscape draft before changing the working area.";
         return false;
     }
     Pair next;
-    auto capture = [&](const SceneObject &o, Pair::Tile &tile, TerrainV2::Source &s) {
-        TerrainV2::AssetPages pages;
-        if (!ReadTile(c, o, pages, error) || !pages.ReadAll(s, error)) return false;
-        tile = {o.id, o.transform.position, o.landscape->asset, o.render->meshAsset, pages.Index().fingerprint};
-        return true;
-    };
-    TerrainV2::Source joined;
-    if (!capture(a, next.a, next.first) || !capture(b, next.b, next.second) ||
-        !TerrainPair::PairGrid(next.first, next.second, next.b.position - next.a.position, joined, error, true))
+    next.automatic = !b;
+    std::vector<SceneObjectId> ids;
+    const auto &scene = c.document.GetScene();
+    if (b) ids = {a.id, b->id};
+    else if (!LandscapeScope::DiscoverPlanar(scene, a, [](const auto &) { return true; }, ids, error))
         return false;
-    joined.layerTextures = next.first.layerTextures;
-    joined.layerColours = next.first.layerColours;
-    joined.layerSurfaces = next.first.layerSurfaces;
-    joined.materialDetail = next.first.materialDetail;
-    joined.chunkCells = next.first.chunkCells;
-    if (!TerrainV2::Validate(joined, error)) return false;
+    size_t chunks = 0, cells = 0;
+    for (auto id : ids) {
+        const auto &o = *scene.Find(id);
+        TerrainV2::AssetPages pages;
+        if (!ReadTile(c, o, pages, error)) return false;
+        const auto &m = pages.Index().metadata;
+        chunks += m.ChunksX() * m.ChunksZ();
+        cells += size_t(m.samplesX-1)*(m.samplesZ-1);
+        if (chunks > 1024 || cells > 524288) {
+            error = "Connected preview exceeds 1024 chunks or 524288 cells. Use a smaller working area.";
+            return false;
+        }
+        if (o.render->halfExtents.x != (m.samplesX-1)*m.spacing*.5f ||
+            o.render->halfExtents.z != (m.samplesZ-1)*m.spacing*.5f) {
+            error = o.name + " has stale terrain bounds. Update the tile first.";
+            return false;
+        }
+        next.tiles.push_back({o.id, o.transform.position, o.landscape->asset, o.render->meshAsset,
+                              pages.Index().fingerprint, {}});
+        if (!pages.ReadAll(next.tiles.back().patch.original, error)) return false;
+    }
+    TerrainV2::Source joined;
+    if (!LandscapeScope::Assemble(next.tiles, next.centre, joined, error)) return false;
     next.scene = c.document.Path();
     paired = std::move(next);
     StartPairPreview(std::move(joined), c.panels);
@@ -178,58 +193,85 @@ bool TerrainV2Editor::OpenPair(EditorContext &c, const SceneObject &a, const Sce
 }
 
 bool TerrainV2Editor::PairChanged() const {
-    const auto &p = *paired;
-    bool changed = false;
-    TerrainPair::ForSamples(p.first, p.b.position - p.a.position, source, [&](size_t i, size_t l, size_t r) {
-        changed |= p.first.heights[i] != source.heights[l] || p.second.heights[i] != source.heights[r] ||
-                   p.first.weights[i] != source.weights[l] || p.second.weights[i] != source.weights[r];
-    });
-    return changed;
+    for (const auto &tile : paired->tiles)
+        if (tile.patch.Changed(source)) return true;
+    return false;
 }
 
 bool TerrainV2Editor::PublishPair(EditorContext &c) {
     auto &doc = c.document;
     const auto &p = *paired;
     if (!Matches(doc) || doc.EditInProgress() || Busy() || gesture || p.scene != doc.Path()) {
-        error = "The selection changed. Review the original pair or discard this draft.";
+        error = "The selection changed. Review the original terrain or discard this draft.";
         return false;
     }
-    for (const auto *part : {&p.a, &p.b}) {
-        TerrainV2::AssetPages pages;
-        if (!ReadTile(c, *doc.GetScene().Find(part->id), pages, error)) return false;
-        if (pages.Index().fingerprint != part->fingerprint) {
-            error = "A tile has changed on disk. Discard the draft and reopen the pair.";
+    if (p.automatic) {
+        std::vector<SceneObjectId> ids;
+        if (!LandscapeScope::DiscoverPlanar(doc.GetScene(), *doc.GetScene().Find(p.tiles.front().id),
+                                            [](const auto &) { return true; }, ids, error)) return false;
+        if (ids.size() != p.tiles.size() || !std::equal(ids.begin(), ids.end(), p.tiles.begin(),
+            [](auto id, const auto &tile) { return id == tile.id; })) {
+            error = "Connected terrain changed. Reopen the brush before applying.";
             return false;
         }
     }
-    auto left = p.first, right = p.second;
-    TerrainPair::ForSamples(p.first, p.b.position - p.a.position, source, [&](size_t i, size_t l, size_t r) {
-        left.heights[i] = source.heights[l];
-        left.weights[i] = source.weights[l];
-        right.heights[i] = source.heights[r];
-        right.weights[i] = source.weights[r];
-    });
-    if (!LandscapeScope::ProtectPair(c, p.a.id, p.b.id, left, right, error) ||
-        !TerrainV2::Validate(left, error) || !TerrainV2::Validate(right, error)) return false;
-    // Same immutable revisions as road grading. Neither original is overwritten
-    // and the scene cannot reference only half of the new seam.
-    TerrainRevision::Products a, b;
-    if (!TerrainRevision::Cook(left, c, a, "brush-", error) ||
-        !TerrainRevision::Cook(right, c, b, "brush-", error)) return false;
+    std::map<SceneObjectId, TerrainV2::Source> changes;
+    for (const auto &part : p.tiles) {
+        TerrainV2::AssetPages pages;
+        if (!ReadTile(c, *doc.GetScene().Find(part.id), pages, error)) return false;
+        if (pages.Index().fingerprint != part.fingerprint) {
+            error = "Terrain changed on disk. Discard the draft and reopen the brush.";
+            return false;
+        }
+        if (part.patch.Changed(source)) {
+            auto &edited = changes[part.id];
+            edited = part.patch.Extract(source);
+            if (!TerrainV2::Validate(edited, error)) return false;
+        }
+    }
+    if (!p.automatic && !LandscapeScope::ProtectPair(c, p.tiles.front().id, p.tiles.back().id,
+            p.tiles.front().patch.Extract(source), p.tiles.back().patch.Extract(source), error)) return false;
+    // A diagonal-only neighbour is outside the connected set, but still owns
+    // one duplicate sample. Reject only if the dab actually changed that corner.
+    if (p.automatic) for (const auto &tile : p.tiles) {
+        if (!changes.count(tile.id)) continue;
+        const auto &owner = *doc.GetScene().Find(tile.id);
+        for (const auto &other : doc.GetScene().Objects()) {
+            if (!LandscapeScope::Tile(&other)) continue;
+            const auto d = other.transform.position - tile.position;
+            const auto span = owner.render->halfExtents + other.render->halfExtents;
+            if (std::abs(d.x) != span.x || std::abs(d.z) != span.z ||
+                std::any_of(p.tiles.begin(), p.tiles.end(), [&](const auto &t) { return t.id == other.id; }))
+                continue;
+            const auto &old = tile.patch.original;
+            const auto &now = changes.at(tile.id);
+            const auto i = (d.x > 0 ? old.samplesX - 1 : 0) +
+                           (d.z > 0 ? (old.samplesZ - 1) * old.samplesX : 0);
+            if (old.heights[i] != now.heights[i] || old.weights[i] != now.weights[i]) {
+                error = "The brush reaches a disconnected corner. Connect " + other.name + " by an edge first.";
+                return false;
+            }
+        }
+    }
+    std::map<SceneObjectId, TerrainRevision::Products> revisions;
+    for (const auto &[id, edited] : changes)
+        if (!TerrainRevision::Cook(edited, c, revisions[id], "brush-", error)) return false;
     doc.BeginEdit();
-    TerrainRevision::Install(doc.GetScene().Find(p.a.id), a);
-    TerrainRevision::Install(doc.GetScene().Find(p.b.id), b);
+    for (const auto &[id, revision] : revisions)
+        TerrainRevision::Install(doc.GetScene().Find(id), revision);
     doc.CommitEdit();
     if (!doc.ValidationError().empty()) {
         error = doc.ValidationError();
         return false;
     }
     c.requests.rescanAssets = true;
-    c.panels.status = "Both tiles updated. Save the scene to keep the new surfaces.";
+    c.panels.status = "Terrain updated. Save the scene to keep the new surfaces.";
     return true;
 }
 
 void TerrainV2Editor::ClosePair(EditorPanelState &state) {
+    footprint.Clear();
+    brushHint.reset();
     paired.reset();
     loaded = dirty = productsDirty = editing = false;
     resetPending = true;

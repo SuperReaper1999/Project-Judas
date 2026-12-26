@@ -1,5 +1,6 @@
 #pragma once
 #include "EditorPanels.h"
+#include "LandscapeFootprint.h"
 #include "TerrainV2Creation.h"
 #include "TerrainV2PreviewRenderer.h"
 #include "WorldDebugView.h"
@@ -62,13 +63,16 @@ class TerrainV2Editor {
             SceneObjectId id = 0;
             glm::vec3 position{};
             std::string terrain, mesh, fingerprint;
-        } a, b;
-        TerrainV2::Source first, second;
+            LandscapeScope::Patch patch;
+        };
+        std::vector<Tile> tiles;
+        glm::vec3 centre{};
+        bool automatic = false;
         std::string scene;
     };
     std::optional<Pair> paired;
     bool drawingPair = false;
-    bool OpenPair(EditorContext &, const SceneObject &, const SceneObject &);
+    bool OpenPair(EditorContext &, const SceneObject &, const SceneObject *);
     void StartPairPreview(TerrainV2::Source, EditorPanelState &);
     bool PublishPair(EditorContext &);
     void ClosePair(EditorPanelState &);

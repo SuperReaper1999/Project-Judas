@@ -31,25 +31,63 @@ unrotated planar roots with collision and matching grids, base heights and
 paint layers, up to 513 samples per side. Choose a free edge without a cave
 or rock edit crossing it. Planet charts use their existing planet workflow.
 
-**Work across an edge.** Select either tile, then **Edit both tiles**. For
-several neighbours choose the direction under **Edit across a seam**. You
-can also Ctrl-select both tiles in the hierarchy. **View from above**
-frames the working area. Drag **Sculpt** or **Paint** across the seam.
-**Undo** reverses a stroke. **Apply both tiles** assigns two new revisions
-in one scene edit. Press **Save** to keep them. **Use one tile** returns
-to individual editing, including materials and volume brushes.
+**Sculpt or paint across tiles (Experimental).** Select one landscape and choose
+**Sculpt** or **Paint**. Drag across edges or a four-way corner in Scene.
+The Inspector shows the number of connected tiles. Undo reverses a stroke in
+the preview. **Apply terrain** switches only the changed tile revisions in one
+scene edit, including every owner of a changed shared sample. Save the scene.
+Scene Undo restores all previous references. A failed cook can leave unused
+revision files but cannot publish half a seam.
 
-The paired brush requires identical paint layers and matching shared
-samples on two full edges. Use matching upright planar tiles with no
-volume edits or shaped water bed. Keep strokes off an unselected third
-tile's edge. The brush does not weld mismatched edges or extend the
-gravity region. Single-tile edits remain independent and can break the
-match if they reach the seam. Finish the brush draft before using
+The preview covers a complete rectangular block or row of matching tiles
+connected by full edges. This editor uses adjacency within the current scene,
+not a persistent world ID. Check placement before joining separate regions.
+Matching heights, weights, layer definitions and base elevation are required.
+The brush rejects holes, overlapping or incompatible neighbours, shaped water
+beds and volume edits. Limits include 524,288 planar cells (1,048,576 preview
+triangles), 1,024 active chunks and 4,097 samples per preview axis.
+The component is admitted as a whole even for a small stroke. A corner-only
+neighbour cannot be edited across a diagonal. Planet charts retain their
+protected rim. This does not add navigation links or change gameplay brushes.
+
+For a smaller scope use **Edit both tiles** or **Edit across a seam**, or
+Ctrl-select two matching neighbours. Unselected edges stay protected.
+For local caves and rock use **Single tile (caves / rock)** before sculpting.
+Local edits can break the edge match. Materials remain per source.
+Finish the brush draft before using
 [Draw road](ROAD_SPLINES.md#cross-a-shared-edge) or
 [Draw river](PROJECT_SETTINGS_AND_WATER.md#basic-water-river).
-Grade a road before shaping a river on the same ground. Each operation
-edits at most two tiles. In a larger planar grid, paired grading and river
-edits protect the edges and corners shared with unselected tiles too.
+Grade before shaping a river. Both tools still require explicit selection
+for a two-tile operation. Advanced water has a separate grid budget.
+
+### Connected authoring boundaries
+
+The editor discovers the brush preview from one selected owner. Each sample
+in the joined lattice maps back to every tile that owns it. Apply checks the
+scene, placements and asset fingerprints again before cooking. The scene
+transaction installs the new render and collision references together.
+A shared height does not guarantee identical lighting normals between
+independently cooked meshes.
+
+Planned work after the planar brush, in order:
+
+1. Roads and junctions. Discover the pieces under the deck and shoulders,
+   respecting protected spans. Keep grading explicit and include the road
+   in the terrain transaction.
+2. Basic Water. Use the old and new banks and beds together so shrinking or
+   moving a channel restores every affected margin. Keep one recipe.
+3. Advanced Water. Check the actual domain against the scene budget of
+   262,144 cells independently of the number of terrain owners.
+4. Planets. Resolve neighbours by planet identity and cube-face coordinates.
+   Map samples through the chart projection, account for rotated edges and
+   physical resolution, and validate shared radial heights against the planet
+   provider. Existing source3 rims are protected. Crossing a planar seam
+   does not exercise that contract.
+
+Runtime publication stays separate. [Gameplay terrain](judasjs/terrain.md)
+uses immutable backing and bounded sample overlays, including the existing
+65,536-change paired dab limit. Cross-tile navigation still needs authored
+links. Neither system consumes the editor preview.
 
 **Painted contact surfaces (optional).** Select the landscape, open **Materials**
 and expand a layer under **Surface materials**. Enter a **Contact surface** name

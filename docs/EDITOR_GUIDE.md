@@ -123,9 +123,9 @@ Live values and their temporary locks remain separate during Play.
   Choose [**Add neighbouring tile...**](TERRAIN_V2.md#create-and-edit-a-landscape)
   and a side to extend the landscape. Manual placement is under **Advanced
   landscape properties → Landscape transform**. Use **Save & update** for
-  a single tile. To work over a seam choose **Edit both tiles**, then
-  **Sculpt** or **Paint**. **Apply both tiles** changes both surfaces in one
-  scene edit. Use **View from above** to frame them.
+  a standalone tile. On Experimental, select one landscape to sculpt or
+  paint across a [matching block](TERRAIN_V2.md#create-and-edit-a-landscape).
+  **Apply terrain** changes the touched surfaces in one scene edit.
 - **Draw road** offers **Road**, **T-junction**, **Crossroads** and
   **Roundabout**. Click once for a complete junction and drag the outer
   handle to turn or resize it. **Apply & grade** only appears when you
@@ -222,8 +222,8 @@ mid-drag retains that stroke's variant until mouse-up. One stroke is one Undo.
 Shift + right-drag still looks around in place without sculpting.
 Choose **Tool → Flatten** to work without a modifier. Lower, Smooth, Paint,
 Excavate and Add rock remain available. Publish the source with
-**Save & update** for a single tile or **Apply both tiles** for a selected
-pair. Opening a tool from Create or search leaves Scene picking available.
+**Save & update** for a single tile or **Apply terrain** for connected
+tiles. Opening a tool from Create or search leaves Scene picking available.
 Choose **Draw road** or **Draw water** to start. Drawing actions on the
 selected landscape enter the tool directly. **Pause drawing** returns to selection.
 Escape exits drawing and retains completed draft edits. Reopen the same tool

@@ -154,7 +154,7 @@ the shared edge once. Protection from excavations extends across the seam.
 The report counts shared samples once. Both new terrain revisions and the
 road switch in one scene Undo/Redo. A cook failure can leave unreferenced
 revision files, without switching the scene to a partial result.
-Use **Edit both tiles** for subsequent strokes across the seam. Grade before
+On Experimental, **Sculpt** spans matching connected tiles automatically. Grade before
 cutting a water bed. A road can still follow the ground without replacing a water recipe.
 
 Use `JUDAS_TEST_ROAD_PAIR=1` with the Workshop test above for the two-tile

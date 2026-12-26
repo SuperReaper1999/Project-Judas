@@ -97,7 +97,7 @@ bool EditorProjectWorkflow::ConfirmDrafts(EditorContext &c, EditorProjectService
         if (services.spriteSheets && services.spriteSheets->Dirty())
             panel("sprite sheet", "Save or discard your frame edits.", ui.showSpriteSheetEditor, "Sprite sheets and frame animation");
         if (services.terrain && (quitting ? services.terrain->Unsaved() : services.terrain->Pending())) {
-            drafts.push_back({"landscape", services.terrain->Paired() ? "Apply both tiles or discard the brush draft." :
+            drafts.push_back({"landscape", services.terrain->Paired() ? "Apply terrain or discard the brush draft." :
                               "Save and update the terrain or discard your changes.", [&] {
                 if (services.terrain->Review(c.document)) {
                     ui.showInspector = true;

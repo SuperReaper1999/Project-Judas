@@ -1135,7 +1135,10 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         }
         return;
     }
-    if (std::string(route) == "landscape-brush" || std::string(route) == "shift-flatten") {
+    const bool block = std::string(route) == "terrain-block";
+    const bool chain = std::string(route) == "terrain-chain";
+    const bool mosaic = block || chain;
+    if (mosaic || std::string(route) == "landscape-brush" || std::string(route) == "shift-flatten") {
         const bool flatten = std::string(route) == "shift-flatten";
         if (flatten && (frame == 51 || frame == 59)) io.AddKeyEvent(ImGuiMod_Shift, frame == 51);
         auto &terrain = app.m_terrain;
@@ -1152,7 +1155,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                 if (o.landscape) {
                     doc.Select(o.id);
                     ui.revealComponent = "Landscape";
-                    app.m_sceneViewport.camera.LookAt(o.transform.position, 24);
+                    app.m_sceneViewport.camera.LookAt(mosaic ? glm::vec3(0,.3f,0) : o.transform.position, 24);
                     break;
                 }
         }
@@ -1230,6 +1233,37 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             if (frame == 251)
                 navigationCheck(!terrain->gesture && terrain->undo.size() == 3 && !doc.IsDirty() &&
                                 !window.IsMouseCaptured(), "free look releases without sculpting");
+        }
+        if (mosaic) {
+            auto changed = [&] {
+                int count = 0;
+                for (const auto &o : doc.GetScene().Objects())
+                    if (o.landscape && o.landscape->asset != "9ee34b6e47363c25384e6c54c60fdb58") ++count;
+                return count;
+            };
+            const int expected = block ? 4 : 2;
+            if (frame == 152) {
+                navigationCheck(doc.Selection().size() == 1 && terrain && terrain->paired &&
+                    terrain->paired->tiles.size() == (block ? 4 : 6), "automatic connected preview");
+                if (properties) ImGui::ActivateItemByID(ImHashStr("Apply terrain", 0, properties->GetID("Landscape tools")));
+            }
+            if (frame == 166) {
+                navigationCheck(changed() == expected && doc.CanUndo(), "apply only touched owners");
+                if (terrain) std::fprintf(stderr, "Brush status: %s %s\n", terrain->error.c_str(), ui.status.c_str());
+            }
+            chord(170, ImGuiKey_Z);
+            if (frame == 177)
+                navigationCheck(!changed() && doc.CanRedo(), "scene undo restores every owner");
+            chord(180, ImGuiKey_Z, true);
+            if (frame == 187)
+                navigationCheck(changed() == expected && doc.IsDirty(), "scene redo restores all revisions");
+            chord(190, ImGuiKey_S);
+            if (frame == 210) {
+                navigationCheck(!doc.IsDirty() && changed() == expected, "saved connected terrain");
+                screenshot(std::string(autotest) + ".applied.png");
+            }
+            if (frame == 216) app.m_quit = true;
+            return;
         }
         const int finish = flatten ? 254 : 150;
         if (frame == finish) io.AddKeyEvent(ImGuiKey_Escape, true);

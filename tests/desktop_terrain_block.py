@@ -1,0 +1,85 @@
+"""Run via agent-storage-guard run -- python3 -B tests/desktop_terrain_block.py build/native NEW_OUTPUT."""
+from pathlib import Path
+import json
+import os
+import re
+import subprocess
+import sys
+
+from test_lake_editor import ROOT, prepare
+
+
+def check(build, directory, api, size, layout):
+    directory.mkdir(parents=True)
+    project, scene = prepare(directory, river=True)
+    contents = scene.read_text()
+    tile = re.search(r'^object 50 .*?^end\n', contents, re.M | re.S)[0]
+    # The off-road fixture has deliberately different east and west rims.
+    source = project.parent / 'Authoring/flat.judasterrain2'
+    source.parent.mkdir(exist_ok=True)
+    native = ROOT/'projects/terrain_v2_workshop'
+    data = json.loads((native/'Authoring/highlands.judasterrain2').read_text())
+    data.update(samplesX=65,samplesZ=65,spacing=1,heights=[0]*4225,weights=[[1,0,0,0]]*4225,
+                layerTextures=['']*4,layerColours=[[.18,.5,.12]]*4)
+    source.write_text(json.dumps(data))
+    dest = project.parent/'Assets/Terrain'
+    subprocess.run([build/'judas_terrain_author','v2-native',source,dest/'offroad.judasmodel'], check=True)
+    for ext in ('judasmodel','preview.tga'):
+        meta = (native/'Assets/terrain'/('highlands.'+ext+'.judasmeta')).read_text()
+        (dest/('offroad.'+ext+'.judasmeta')).write_text(meta.replace('highlands.', 'flat.'))
+    original = tile
+    tile = tile.replace('render box','render mesh').replace('mesh-asset ""','mesh-asset "8a220000000000000000000000000002"').replace(
+        'texture-asset ""','texture-asset "8a22000000000000000000000000000d"')
+    coords = ([(x,z) for x in (-32,32) for z in (-32,32)] if layout == 'block'
+              else [(x,0) for x in range(-160,161,64)])
+    scene.write_text(contents.replace(original, ''.join(
+        tile.replace('object 50 ', f'object {50+i} ').replace('position 0 0.3 0', f'position {x} 0.3 {z}')
+        for i,(x,z) in enumerate(coords))).replace('position 2 -0.9 10','position 2 2 10'))
+    script = project.parent / 'Assets/scripts/player.js'
+    js = script.read_text()
+    script.write_text(js[:js.index('   const deck=')].replace('this.tick===60','this.tick===2') + '''
+   const rays=[];
+   for(const x of [-.01,0,.01]) for(const z of [-.01,0,.01]){
+    const hit=physics.raycast({x,y:10,z},{x:0,y:-1,z:0},30,{ignored:[this.entity]});
+    rays.push([Number(hit.entity.id),hit.point.y]);
+   }
+   console.log("CORNER "+JSON.stringify(rays));
+''' + js[js.index('\n  }',js.index('   const deck=')):])
+    env = {k:v for k,v in os.environ.items() if not k.startswith('JUDAS_')}
+    env.update(SDL_AUDIODRIVER='dummy', JUDAS_GRAPHICS=api)
+    for key in ['CONFIG','STATE','CACHE','DATA']:
+        env['XDG_'+key+'_HOME'] = str(directory / key)
+    if size == '1920x1080':
+        env['JUDAS_EDITOR_AUTOTEST_1080'] = '1'
+
+    def launch(name, **options):
+        log = directory / (name+'.log')
+        with log.open('w') as f:
+            subprocess.run([build/'judas_editor',project], env=dict(env, **options,
+                           JUDAS_EDITOR_AUTOTEST=str(directory/name)), cwd=ROOT,
+                           stdout=f,stderr=subprocess.STDOUT, timeout=120, check=True)
+        text = log.read_text()
+        assert ('renderer=Vulkan' in text) == (api == 'vulkan'), log
+        return text
+
+    edit = launch('edit', JUDAS_EDITOR_AUTOTEST_COMMANDS='terrain-'+layout)
+    assert '[drawable] '+size in edit and 'FAIL' not in edit and 'saved connected terrain: PASS' in edit, directory
+    assets = re.findall(r'terrain.asset "([^"]+)"',scene.read_text())
+    expected = 4 if layout == 'block' else 2
+    assert len(assets) == len(coords) and len(set(assets)-{'9ee34b6e47363c25384e6c54c60fdb58'}) == expected
+    for suffix in ['0.play','0.resident','0.capture','1.quit']:
+        (directory/('play.'+suffix)).touch()
+    play = launch('play', JUDAS_EDITOR_AUTOTEST_PLAY_SIZE='1', JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES='1')
+    assert 'finished 0' in play and 'diagnostics=0' in play, directory
+    rays = json.loads(re.search(r'CORNER (\[.*\])',play)[1])
+    ids, heights = zip(*rays)
+    assert len(set(ids)) == expected and min(heights) > .31 and max(heights)-min(heights)<.03, rays
+    print(api,size,layout,sorted(set(ids)),min(heights),max(heights),flush=True)
+
+
+if __name__ == '__main__':
+    build, out = (Path(p).resolve() for p in sys.argv[1:3])
+    for api in ('opengl','vulkan'):
+        for size in ('1280x720','1920x1080'):
+            for layout in ('block','chain'):
+                check(build,out/(api+size+layout),api,size,layout)

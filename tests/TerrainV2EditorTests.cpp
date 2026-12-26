@@ -1,3 +1,4 @@
+#include "editor/EditorContext.h"
 #include "EngineHost.h"
 #include "Project.h"
 #include "SceneSerialization.h"
@@ -18,6 +19,52 @@ void Check(bool ok, const std::string &text) {
     if (!ok)
         throw std::runtime_error(text);
 }
+void ConnectedBrush() {
+    struct Tile { glm::vec3 position; LandscapeScope::Patch patch; };
+    const auto flat = TerrainV2::Create(17, 17, 1);
+    std::vector<Tile> tiles;
+    for (int z : {8,-8}) for (int x : {8,-8})
+        tiles.push_back({{x,0,z}, {flat}});
+    std::string error;
+    TerrainV2::Source joined;
+    glm::vec3 pivot;
+    auto open = [&] { return LandscapeScope::Assemble(tiles, pivot, joined, error); };
+    Check(open() && pivot == glm::vec3(0) && joined.samplesX == 33, "four negative and positive origins");
+    TerrainV2::SurfaceBrush brush;
+    brush.kind = TerrainV2::SurfaceBrush::Kind::Paint;
+    brush.layer = 2;
+    std::vector<TerrainV2::ChunkKey> dirty;
+    Check(TerrainV2::ApplySurfaceBrush(joined, {}, brush, dirty, error), "paint shared corner");
+    for (auto &tile : tiles) {
+        const auto painted = tile.patch.Extract(joined);
+        Check(tile.patch.Changed(joined) && painted.heights == flat.heights &&
+              painted.weights[(16-tile.patch.z)*17 + 16-tile.patch.x] == joined.weights[16*33+16],
+              "paint scatters to all four native sources");
+    }
+    tiles.back().patch.original.weights.back() = {0,1,0,0};
+    Check(!open(), "different corner paint refused");
+    tiles.back().patch.original = flat;
+    tiles.back().patch.original.heights.back() = 1;
+    Check(!open(), "different corner height refused");
+    tiles.pop_back();
+    Check(!open(), "missing corner is never filled");
+    tiles.pop_back();
+    Check(open() && joined.samplesX == 33 && joined.samplesZ == 17, "legacy pair shape");
+    tiles.back().position = tiles.front().position;
+    Check(!open(), "overlapping owners refused");
+    tiles.clear();
+    for (int i = 0; i < 6; ++i) tiles.push_back({{i*16.f,0,0}, {flat}});
+    Check(open() && pivot.x == 40, "six-tile row");
+    brush.kind = TerrainV2::SurfaceBrush::Kind::Raise;
+    for (int x = -40; x <= 40; ++x)
+        Check(TerrainV2::ApplySurfaceBrush(joined, {float(x),0,0}, brush, dirty, error), "continuous raise");
+    for (auto &tile : tiles) {
+        Check(tile.patch.Changed(joined), "whole stroke footprint published");
+        tile.patch.original = tile.patch.Extract(joined);
+    }
+    const auto heights = joined.heights;
+    Check(open() && heights == joined.heights, "all five shared edges reassemble exactly");
+}
 float Highest(const std::shared_ptr<const MeshData> &mesh) {
     float h = -1e9f;
     for (auto &v : mesh->vertices)
@@ -27,6 +74,7 @@ float Highest(const std::shared_ptr<const MeshData> &mesh) {
 } // namespace
 int main(int argc, char **argv) {
     try {
+        ConnectedBrush();
         const auto input =
             argc > 2 ? fs::path(argv[2]) :
             fs::path(__FILE__).parent_path().parent_path() / "projects/terrain_v2_workshop";
@@ -72,7 +120,8 @@ int main(int argc, char **argv) {
             if (inlineTools) {
                 editor.PollCook(document, state, requests);
                 ImGui::Begin("Inspector");
-                editor.Inspector(document, state, *document.GetScene().Find(1));
+                EditorContext ctx{document, project, state, requests, host, host.Assets()};
+                editor.Inspector(ctx, *document.GetScene().Find(1));
                 ImGui::End();
             } else if (!editor.Panel(document, state, requests))
                 throw std::runtime_error("V2 source selects V2 authoring module");

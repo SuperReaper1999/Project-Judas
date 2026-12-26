@@ -427,12 +427,14 @@ not benchmarks. The SDK work happens in private profiles and test projects.
 python3 tools/workspace_storage.py run -- python3 tests/desktop_sdk_workflow.py "$SDK" build/sdk-desktop-check
 python3 tools/workspace_storage.py run -- python3 tests/test_landscape_editor.py "$SDK" build/sdk-terrain-check
 python3 tools/workspace_storage.py run -- build/native/judas_terrain_v2_editor_tests build/inline-check projects/terrain_v2_workshop --inspector
+python3 tools/workspace_storage.py run -- python3 -B tests/desktop_terrain_block.py build/native build/connected-brush
 ```
 
 | Workflow | Evidence | Limit |
 | --- | --- | --- |
 | Highlands with shadows | Textured and colour-only Edit, Game and post-Stop ground pixels, unchanged scene, negative sky and gizmo image | Fixed green landscape and cameras. Does not measure shadow quality or arbitrary materials. |
 | Landscape controls | Inline source opening, brush mode, sculpted height, Undo/Redo, stale Play guard, saved source and rescan | Embedded controls in an ImGui host. Manual layout and palette review still matter. |
+| Connected brush | One selected owner, four-way corner and six-tile row, stroke and scene histories, saved revisions, new process Play with nine collision probes | Automated Inspector activation and viewport drag. The row stroke touches its central seam. Native tests cover full-row sculpt and corner paint. |
 | Desktop scripted Play | Vehicle Workshop cold compile with Node outside PATH, Stop, missing-Node export diagnostic | Simulated login environment, no installation or desktop launcher registration |
 | Packaged extension and simulation | Drop built from SDK headers, result and document checks, runner reset/replay, invalid protocol and terminal states | Separate interfaces. No claim about every plugin or worker lifecycle. |
 | Native export | Relocated car travels with throttle on both renderers after hiding the copied project, test plugin and test Node install | Single route, no multiplayer, prior saves or platform qualification |
