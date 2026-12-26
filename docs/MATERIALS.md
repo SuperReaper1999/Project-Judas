@@ -1,5 +1,5 @@
 # Materials and environments
-<!-- judas-feature: Experimental | Opt-in | Blend a baked local reflection near a doorway | #local-reflections-on-a-pbr-worktop -->
+<!-- judas-feature: 2.6.0-alpha.1 | Opt-in | Blend a baked local reflection near a doorway | #local-reflections-on-a-pbr-worktop -->
 
 Materials own appearance, not collision or gameplay. Use registered `.judasmat`
 assets, model material slots and explicit runtime instance overrides. The renderer

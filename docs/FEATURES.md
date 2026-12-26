@@ -10,7 +10,7 @@ Source identity is **Judas Engine Alpha v2.6.0** (`2.6.0-alpha.1`).
 [Source notes](ALPHA_V2_6_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
 [Support boundaries](ALPHA_SUPPORT_MATRIX.md).
 
-Recorded release [v2.5.0-alpha.1](https://github.com/SuperReaper1999/Project-Judas/releases/tag/v2.5.0-alpha.1) from [`17ddfaef`](https://github.com/SuperReaper1999/Project-Judas/commit/17ddfaefa82d6498a507dc343d3dea6d8fc8824d).
+Recorded release [v2.6.0-alpha.1](https://github.com/SuperReaper1999/Project-Judas/releases/tag/v2.6.0-alpha.1) from [`8034bc61`](https://github.com/SuperReaper1999/Project-Judas/commit/8034bc61b2a594332d0e383757cfa4b6df163a75).
 Rows link to release notes and the current guide. Experimental rows require
 a development checkout even when the source version still matches the release.
 
@@ -27,19 +27,19 @@ a development checkout even when the source version still matches the release.
 | [2.5.0-alpha.1](ALPHA_V2_5_0_NOTES.md) | Opt-in | [Install trusted Linux editor panels and workers](EDITOR_PLUGINS.md) |
 | [2.5.0-alpha.1](ALPHA_V2_5_0_NOTES.md) | Included | [Orbit a selection and edit landscape brushes](EDITOR_GUIDE.md#move-around-and-author-objects) |
 | [2.5.0-alpha.1](ALPHA_V2_5_0_NOTES.md) | Opt-in | [Run bounded seeded physics experiments](PHYSICS_RUNNER.md) |
-| Experimental | Opt-in | [Blend a baked local reflection near a doorway](MATERIALS.md#local-reflections-on-a-pbr-worktop) |
-| Experimental | Opt-in | [Check local host status and checkpoint on clean shutdown](NETWORKING.md#local-dedicated-status-on-linux) |
-| Experimental | Opt-in | [Check support and request a guarded motor return](judasjs/animation-ragdolls.md#guarded-recovery) |
-| Experimental | Included | [Choose gravity and inspect entity overrides](GRAVITY_SELECTION.md) |
-| Experimental | Opt-in | [Drive roll and skid feedback from loaded wheels](judasjs/wheels.md#surface-feedback) |
-| Experimental | Included | [Find commands, edit in context and review pending drafts](EDITOR_RENATUS.md) |
-| Experimental | Opt-in | [Grade adjacent tiles, lift a road or move a linked junction](ROAD_SPLINES.md#fit-a-route-to-a-landscape) |
-| Experimental | Opt-in | [Prepare and verify an offline Linux game patch](GAME_PATCHING.md) |
-| Experimental | Opt-in | [Read named contact surfaces including terrain paint](judasjs/physics.md#gravity-physical-materials-and-runtime-joint-configuration) |
-| Experimental | Opt-in | [Route obstructed sound through an opening](AUDIO_AUTHORING.md#sound-through-a-doorway) |
-| Experimental | Opt-in | [Trigger supported footsteps and landing dust](judasjs/effects-camera.md#motor-footsteps-and-landing-dust) |
-| Experimental | Example | [Try persistent memories, conversations, promises and daily routines](GAME_AI.md) |
-| Experimental | Opt-in | [Tune wet materials, automatic cover and drying](EDITOR_GUIDE.md#wet-surfaces) |
+| [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Opt-in | [Blend a baked local reflection near a doorway](MATERIALS.md#local-reflections-on-a-pbr-worktop) |
+| [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Opt-in | [Check local host status and checkpoint on clean shutdown](NETWORKING.md#local-dedicated-status-on-linux) |
+| [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Opt-in | [Check support and request a guarded motor return](judasjs/animation-ragdolls.md#guarded-recovery) |
+| [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Included | [Choose gravity and inspect entity overrides](GRAVITY_SELECTION.md) |
+| [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Opt-in | [Drive roll and skid feedback from loaded wheels](judasjs/wheels.md#surface-feedback) |
+| [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Included | [Find commands, edit in context and review pending drafts](EDITOR_RENATUS.md) |
+| [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Opt-in | [Grade adjacent tiles, lift a road or move a linked junction](ROAD_SPLINES.md#fit-a-route-to-a-landscape) |
+| [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Opt-in | [Prepare and verify an offline Linux game patch](GAME_PATCHING.md) |
+| [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Opt-in | [Read named contact surfaces including terrain paint](judasjs/physics.md#gravity-physical-materials-and-runtime-joint-configuration) |
+| [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Opt-in | [Route obstructed sound through an opening](AUDIO_AUTHORING.md#sound-through-a-doorway) |
+| [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Opt-in | [Trigger supported footsteps and landing dust](judasjs/effects-camera.md#motor-footsteps-and-landing-dust) |
+| [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Example | [Try persistent memories, conversations, promises and daily routines](GAME_AI.md) |
+| [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Opt-in | [Tune wet materials, automatic cover and drying](EDITOR_GUIDE.md#wet-surfaces) |
 
 Source identity and publication are separate. The
 [publication record](RELEASE_STATUS.json) is a dated receipt.

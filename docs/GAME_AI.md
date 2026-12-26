@@ -1,5 +1,5 @@
 # Game AI: decisions and project-owned actions
-<!-- judas-feature: Experimental | Example | Try persistent memories, conversations, promises and daily routines -->
+<!-- judas-feature: 2.6.0-alpha.1 | Example | Try persistent memories, conversations, promises and daily routines -->
 
 Judas provides an optional Utility AI decision mechanism. It does not contain
 predefined combat, hunger, personality, cover selection or social simulation.

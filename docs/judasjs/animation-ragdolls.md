@@ -1,5 +1,5 @@
 # Animation, pose layers and articulated ragdolls
-<!-- judas-feature: Experimental | Opt-in | Check support and request a guarded motor return | #guarded-recovery -->
+<!-- judas-feature: 2.6.0-alpha.1 | Opt-in | Check support and request a guarded motor return | #guarded-recovery -->
 
 [Index](../JUDASJS.md) · [Physics/joints](physics.md) · [Character](character.md)
 

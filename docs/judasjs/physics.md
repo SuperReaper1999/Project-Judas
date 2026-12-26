@@ -1,5 +1,5 @@
 # Physics queries, dynamic motion, joints and touch events
-<!-- judas-feature: Experimental | Opt-in | Read named contact surfaces including terrain paint | #gravity-physical-materials-and-runtime-joint-configuration -->
+<!-- judas-feature: 2.6.0-alpha.1 | Opt-in | Read named contact surfaces including terrain paint | #gravity-physical-materials-and-runtime-joint-configuration -->
 
 [Index](../JUDASJS.md) · [Entities](entities.md) · [Character](character.md) · [Ragdolls](animation-ragdolls.md)
 

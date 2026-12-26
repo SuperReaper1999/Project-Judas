@@ -1,5 +1,5 @@
 # Road and rail splines
-<!-- judas-feature: Experimental | Opt-in | Grade adjacent tiles, lift a road or move a linked junction | #fit-a-route-to-a-landscape -->
+<!-- judas-feature: 2.6.0-alpha.1 | Opt-in | Grade adjacent tiles, lift a road or move a linked junction | #fit-a-route-to-a-landscape -->
 <!-- judas-feature: 2.4.0-alpha.1 | Opt-in | Draw roads, junctions and railways -->
 
 In a saved scene, select the landscape and click **Draw road**. Pick **Road**,

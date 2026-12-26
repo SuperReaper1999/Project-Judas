@@ -1,5 +1,5 @@
 # Networking, sessions and replication
-<!-- judas-feature: Experimental | Opt-in | Check local host status and checkpoint on clean shutdown | #local-dedicated-status-on-linux -->
+<!-- judas-feature: 2.6.0-alpha.1 | Opt-in | Check local host status and checkpoint on clean shutdown | #local-dedicated-status-on-linux -->
 <!-- judas-feature: 2.4.0-alpha.1 | Opt-in | Replicate runtime actors and restore a dedicated checkpoint -->
 
 Networking is optional and server-authoritative. Project JudasJS
