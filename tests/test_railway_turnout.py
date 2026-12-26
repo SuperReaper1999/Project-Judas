@@ -164,14 +164,14 @@ def drive_commands(route, cold, capture, width, height):
                       f'SCREENSHOT {last} {capture}-parked.png', ''])
 
 
-def main(build, out, graph):
+def prepare_turnout(build, out, graph, project_name):
     from PIL import Image
 
     out.mkdir()
     track = checked_track(graph)
     source = out / 'source'
     shutil.copytree(WORKSHOP, source)
-    project = source / PROJECT
+    project = source / project_name
     env = dict(os.environ, SDL_AUDIODRIVER='dummy',
                XDG_DATA_HOME=str(out/'data'), XDG_CONFIG_HOME=str(out/'config'),
                XDG_CACHE_HOME=str(out/'cache'), XDG_STATE_HOME=str(out/'state'))
@@ -194,7 +194,11 @@ def main(build, out, graph):
     package = out/'relocated'
     (out/'package').rename(package)
     source.rename(out/'source-away')
+    return track, package, env
 
+
+def main(build, out, graph):
+    track, package, env = prepare_turnout(build, out, graph, PROJECT)
     for api in BACKENDS:
         for width, height in SIZES:
             arrivals = {}
