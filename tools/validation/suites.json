@@ -1655,6 +1655,15 @@
       ]
     },
     {
+      "name": "region-water-ownership",
+      "target": "judas_region_water_ownership_tests",
+      "groups": [
+        "streaming",
+        "water",
+        "lifecycle"
+      ]
+    },
+    {
       "name": "project-fluid-policy",
       "target": "judas_project_fluid_policy_tests",
       "groups": [

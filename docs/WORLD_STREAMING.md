@@ -47,13 +47,15 @@ A failed/cancelled candidate does not partially replace live content.
 | Native terrain/navigation | Prepared source-owned products and edits restore before publication; pending edits pin the owner |
 | Weather/audio/particles | Their declared settings/continuation policy applies; transient voices/visual effects are not arbitrary durable native objects |
 | Root UI and audio listeners | Session-owned; rejected in imported regions |
-| Enabled Grid Water owner | Must remain in root; colliders may stream through it, owner suspension is unsupported |
+| Enabled Grid Water owner | Root owns the live grid. Regional import and adoption reject the owner. Colliders may stream through its domain. |
 | Atmosphere, combustion, celestial/managed bodies | Region import rejects unsupported ownership rather than silently dropping state |
 
-Dormant fluid metadata with advanced simulation disabled does not allocate/pin an
-advanced solver. Region status reports actual pin/error reasons. Retention pressure
-must not discard authoritative state or respawn initial content. Use resident policy
-or explicit pins for unique non-JSON state. Adopt only a complete supported hierarchy;
+Loading a slot that assigns an enabled Grid Water owner to an active or suspended
+region fails before world publication. With advanced fluids disabled, dormant
+fluid metadata can be adopted and suspended without allocating a solver.
+
+Region status reports actual pin/error reasons. Retention pressure must not discard
+authoritative state or respawn initial content. Use resident policy or explicit pins for unique non-JSON state. Adopt only a complete supported hierarchy;
 incomplete/group-owned physical assemblies reject an independent transfer.
 
 ## Persistence, origins and SDKs

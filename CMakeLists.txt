@@ -1265,6 +1265,7 @@ judas_add_engine_test(judas_text_localization_tests tests/TextLocalizationTests.
 judas_add_engine_test(judas_text_render_tests tests/TextRenderTests.cpp)
 
 judas_add_engine_test(judas_streaming_tests tests/WorldStreamingTests.cpp)
+judas_add_engine_test(judas_region_water_ownership_tests tests/RegionWaterOwnershipTests.cpp)
 
 # M59 focused real-project spatial-interest suspension/revisit regression.
 
