@@ -154,26 +154,28 @@ def check_image(path):
     assert sum(n for n,(r,g,b) in colours if 10<r<35 and r<=g<=b<40)>500,path
 
 
-# Across the screen, the 12 cm lines on this arm are subpixel. A single
-# lucky capture and even perfect tyre contact used to miss full on/off flashes.
+# Across the screen the 12 cm lines can be subpixel. A single lucky frame
+# and even perfect tyre contact used to miss full on/off flashes.
 MARKING_FRAMES = range(126, 150)
 
 
 def check_markings(paths):
     from PIL import Image
-    peaks = []
+    arms = {.22: [], .78: []}
     for path in paths:
         with Image.open(path) as image:
-            # Left arm, clear of the HUD, car and longitudinal approach.
+            # Both arms, clear of the HUD, car and longitudinal approach.
             w = image.width
-            x = int(.22 * w)
-            column = image.crop((x, int(.166 * w), x+1, int(.24 * w))).convert("RGB")
-            peaks.append(column.getextrema()[0][1])
+            for fraction, peaks in arms.items():
+                x = int(fraction * w)
+                column = image.crop((x, int(.166 * w), x+1, int(.24 * w))).convert("RGB")
+                peaks.append(column.getextrema()[0][1])
     # On this fixture sky and asphalt are <= 31, a full paint sample ~233.
     # Require visible coverage throughout and no half-contrast flashes.
-    jump = max(abs(a-b) for a,b in zip(peaks, peaks[1:]))
-    assert min(peaks) > 45 and jump < 100, (paths[0], peaks)
-    print(paths[0].name, "paint peak range", min(peaks), max(peaks), "max jump", jump)
+    for fraction, peaks in arms.items():
+        jump = max(abs(a-b) for a,b in zip(peaks, peaks[1:]))
+        assert min(peaks) > 45 and jump < 100, (paths[0], fraction, peaks)
+        print(paths[0].name, "arm", fraction, "paint peak range", min(peaks), max(peaks), "max jump", jump)
 
 
 if __name__=='__main__':
