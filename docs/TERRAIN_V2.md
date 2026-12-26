@@ -57,8 +57,8 @@ Local edits can break the edge match. Materials remain per source.
 Finish the brush draft before using
 [Draw road](ROAD_SPLINES.md#cross-a-shared-edge) or
 [Draw river](PROJECT_SETTINGS_AND_WATER.md#basic-water-river).
-Grade before shaping a river. Both tools still require explicit selection
-for a two-tile operation. Advanced water has a separate grid budget.
+Grade before shaping a river. Roads discover matching terrain automatically on Experimental.
+Rivers still need an explicit pair. Advanced water has a separate grid budget.
 
 ### Connected authoring boundaries
 
@@ -69,11 +69,10 @@ transaction installs the new render and collision references together.
 A shared height does not guarantee identical lighting normals between
 independently cooked meshes.
 
-Planned work after the planar brush, in order:
+Connected authoring sequence on Experimental:
 
-1. Roads and junctions. Discover the pieces under the deck and shoulders,
-   respecting protected spans. Keep grading explicit and include the road
-   in the terrain transaction.
+1. Roads and junctions now use the connected preview. Explicit grading
+   publishes changed owners together with the road. Steps 2–4 are planned.
 2. Basic Water. Use the old and new banks and beds together so shrinking or
    moving a channel restores every affected margin. Keep one recipe.
 3. Advanced Water. Check the actual domain against the scene budget of

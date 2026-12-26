@@ -21,6 +21,12 @@ def check(build, directory, api, size, layout):
     data = json.loads((native/'Authoring/highlands.judasterrain2').read_text())
     data.update(samplesX=65,samplesZ=65,spacing=1,heights=[0]*4225,weights=[[1,0,0,0]]*4225,
                 layerTextures=['']*4,layerColours=[[.18,.5,.12]]*4)
+    road = layout in ('strip','tee','cross')
+    if road:
+        # Identical opposite rims, real relief under the deck and both shoulders.
+        data.update(heights=[.015*(min(x,64-x)+min(z,64-z)) for z in range(65) for x in range(65)])
+        if layout == 'strip':
+            data.update(spacing=.25)
     source.write_text(json.dumps(data))
     dest = project.parent/'Assets/Terrain'
     subprocess.run([build/'judas_terrain_author','v2-native',source,dest/'offroad.judasmodel'], check=True)
@@ -30,8 +36,11 @@ def check(build, directory, api, size, layout):
     original = tile
     tile = tile.replace('render box','render mesh').replace('mesh-asset ""','mesh-asset "8a220000000000000000000000000002"').replace(
         'texture-asset ""','texture-asset "8a22000000000000000000000000000d"')
-    coords = ([(x,z) for x in (-32,32) for z in (-32,32)] if layout == 'block'
+    coords = ([(x,z) for x in (-32,32) for z in (-32,32)] if layout != 'chain'
               else [(x,0) for x in range(-160,161,64)])
+    if layout == 'strip':
+        coords = [(x,0) for x in (-32,-16,0,16,32)]
+        tile = tile.replace("32 8 32","8 8 8")
     scene.write_text(contents.replace(original, ''.join(
         tile.replace('object 50 ', f'object {50+i} ').replace('position 0 0.3 0', f'position {x} 0.3 {z}')
         for i,(x,z) in enumerate(coords))).replace('position 2 -0.9 10','position 2 2 10'))
@@ -45,6 +54,8 @@ def check(build, directory, api, size, layout):
    }
    console.log("CORNER "+JSON.stringify(rays));
 ''' + js[js.index('\n  }',js.index('   const deck=')):])
+    if road:
+        script.write_text(script.read_text().replace('[-.01,0,.01]', '[-.1,0,.1]'))
     env = {k:v for k,v in os.environ.items() if not k.startswith('JUDAS_')}
     env.update(SDL_AUDIODRIVER='dummy', JUDAS_GRAPHICS=api)
     for key in ['CONFIG','STATE','CACHE','DATA']:
@@ -65,7 +76,7 @@ def check(build, directory, api, size, layout):
     edit = launch('edit', JUDAS_EDITOR_AUTOTEST_COMMANDS='terrain-'+layout)
     assert '[drawable] '+size in edit and 'FAIL' not in edit and 'saved connected terrain: PASS' in edit, directory
     assets = re.findall(r'terrain.asset "([^"]+)"',scene.read_text())
-    expected = 4 if layout == 'block' else 2
+    expected = 3 if layout == 'strip' else 4 if layout != 'chain' else 2
     assert len(assets) == len(coords) and len(set(assets)-{'9ee34b6e47363c25384e6c54c60fdb58'}) == expected
     for suffix in ['0.play','0.resident','0.capture','1.quit']:
         (directory/('play.'+suffix)).touch()
@@ -73,7 +84,11 @@ def check(build, directory, api, size, layout):
     assert 'finished 0' in play and 'diagnostics=0' in play, directory
     rays = json.loads(re.search(r'CORNER (\[.*\])',play)[1])
     ids, heights = zip(*rays)
-    assert len(set(ids)) == expected and min(heights) > .31 and max(heights)-min(heights)<.03, rays
+    if road:
+        road_id = int(re.search(r'^object (\d+) "(?:T-junction|Crossroads|Two-lane road)"',scene.read_text(),re.M)[1])
+        assert set(ids) == {road_id} and min(heights) > .31, rays
+    else:
+        assert len(set(ids)) == expected and min(heights) > .31 and max(heights)-min(heights)<.03, rays
     print(api,size,layout,sorted(set(ids)),min(heights),max(heights),flush=True)
 
 
@@ -81,5 +96,5 @@ if __name__ == '__main__':
     build, out = (Path(p).resolve() for p in sys.argv[1:3])
     for api in ('opengl','vulkan'):
         for size in ('1280x720','1920x1080'):
-            for layout in ('block','chain'):
+            for layout in (('strip','tee','cross') if '--roads' in sys.argv else ('block','chain')):
                 check(build,out/(api+size+layout),api,size,layout)

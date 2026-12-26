@@ -120,7 +120,7 @@ inline bool Draw(const char *label, bool drawing) {
 // A single landscape is already named above the drawing controls. Offer
 // these choices only when they resolve an ambiguity or a missing target.
 inline bool LandscapeTargets(const Scene &scene, unsigned long long &primary, unsigned long long *second,
-                             bool (*eligible)(const SceneObject &) = nullptr) {
+                             bool (*eligible)(const SceneObject &) = nullptr, const char *scope = "This tile only") {
     const auto *target = scene.Find(primary);
     bool other = false;
     for (const auto &o : scene.Objects())
@@ -132,7 +132,7 @@ inline bool LandscapeTargets(const Scene &scene, unsigned long long &primary, un
     bool changed = false;
     auto choose = [&](const char *label, unsigned long long &id, bool extra) {
         const auto *current = scene.Find(id);
-        const char *empty = extra ? "This tile only" : "Choose landscape";
+        const char *empty = extra ? scope : "Choose landscape";
         const auto *preview = current ? current->name.c_str() : id ? "Missing tile" : empty;
         InspectorFieldLabel field(label, nullptr, 20.f);
         // Leave room for the arrow. A long landscape name is also shown

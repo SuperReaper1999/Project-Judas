@@ -64,7 +64,7 @@ struct Patch {
 
 // Preview needs a dense rectangle. Never fill an absent tile with fabricated ground.
 template<class Tiles>
-bool Assemble(Tiles &tiles, glm::vec3 &centre, TerrainV2::Source &grid, std::string &error) {
+bool Assemble(Tiles &tiles, glm::vec3 &centre, TerrainV2::Source &grid, std::string &error, bool heightsOnly = false) {
     const auto &a = tiles.front().patch.original;
     auto lo = tiles.front().position, hi = lo;
     for (const auto &t : tiles) {
@@ -73,16 +73,22 @@ bool Assemble(Tiles &tiles, glm::vec3 &centre, TerrainV2::Source &grid, std::str
     }
     centre = lo + (hi - lo) * .5f;
     grid = a;
+    grid.edits.clear();
     std::set<std::pair<unsigned, unsigned>> used;
     for (auto &t : tiles) {
         auto &p = t.patch;
         const auto &s = p.original;
-        if (s.chart || s.storage || !s.edits.empty() || s.samplesX != a.samplesX || s.samplesZ != a.samplesZ ||
-            s.spacing != a.spacing || s.layerTextures != a.layerTextures || s.layerColours != a.layerColours ||
-            s.layerSurfaces != a.layerSurfaces || s.materialDetail != a.materialDetail ||
+        if (s.chart || s.storage || (!heightsOnly && !s.edits.empty()) || s.samplesX != a.samplesX || s.samplesZ != a.samplesZ ||
+            s.spacing != a.spacing || (!heightsOnly && (s.layerTextures != a.layerTextures || s.layerColours != a.layerColours ||
+            s.layerSurfaces != a.layerSurfaces || s.materialDetail != a.materialDetail)) ||
             s.weights.size() != s.heights.size() || s.heights.size() != size_t(a.samplesX)*a.samplesZ) {
-            error = "Connected brush needs matching planar grids and paint layers without volume edits.";
+            error = heightsOnly ? "Roads need matching planar grids." :
+                                  "Connected brush needs matching planar grids and paint layers without volume edits.";
             return false;
+        }
+        for (auto edit : s.edits) {
+            edit.point += t.position - centre;
+            grid.edits.push_back(edit);
         }
         const auto delta = t.position - lo;
         if (delta.y != 0 || !(delta.x <= 4096*a.spacing && delta.z <= 4096*a.spacing)) {
@@ -102,7 +108,7 @@ bool Assemble(Tiles &tiles, glm::vec3 &centre, TerrainV2::Source &grid, std::str
         grid.top = std::min(grid.top, s.top);
     }
     if ((grid.samplesX-1)/(a.samplesX-1) * ((grid.samplesZ-1)/(a.samplesZ-1)) != tiles.size()) {
-        error = "Connected brush needs a rectangular block. Add missing neighbours or select a single seam.";
+        error = "Use a rectangular terrain block. Add missing neighbours or select a single seam.";
         return false;
     }
     if (!TerrainV2::ValidateMetadata(grid,error) || !TerrainV2::ValidateActiveChunkBudget(grid,error)) return false;
@@ -114,7 +120,7 @@ bool Assemble(Tiles &tiles, glm::vec3 &centre, TerrainV2::Source &grid, std::str
         const auto &s = t.patch.original;
         bool mismatch = false;
         t.patch.Samples(grid, [&](unsigned i, unsigned k) {
-            mismatch |= seen[k] && (grid.heights[k] != s.heights[i] || grid.weights[k] != s.weights[i]);
+            mismatch |= seen[k] && (grid.heights[k] != s.heights[i] || (!heightsOnly && grid.weights[k] != s.weights[i]));
             grid.heights[k] = s.heights[i];
             grid.weights[k] = s.weights[i];
             seen[k] = true;

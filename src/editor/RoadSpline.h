@@ -37,6 +37,7 @@ struct Draft : Profile {
     std::string groundWarning; // Inspector preview only, outside the recipe
     bool gradeOnApply = false; // Explicit for this apply only. Never part of the recipe.
     std::shared_ptr<const TerrainV2::Source> dragSurface;
+    glm::vec3 dragOrigin{}; // Same frame as the cached grid, never serialized.
     unsigned long long object = 0;
     std::string mesh, scene, message;
 };

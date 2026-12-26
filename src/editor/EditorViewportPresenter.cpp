@@ -5,7 +5,7 @@
 #include "EditorContext.h"
 #include "EditorPanels.h"
 #include "EditorSceneViewport.h"
-#include "LandscapeScope.h"
+#include "LandscapeFootprint.h"
 #include "EditorPlaySession.h"
 #include "EngineHost.h"
 #include "Window.h"
@@ -168,6 +168,18 @@ void EditorViewportPresenter::DrawScene(EditorContext &context, EditorSceneViewp
                     if (LandscapeScope::Tile(other)) {
                         lo = glm::min(lo, other->transform.position - other->render->halfExtents);
                         hi = glm::max(hi, other->transform.position + other->render->halfExtents);
+                    }
+                    if (!other && context.panels.showRoadSpline && viewport.road.landscape == land->id) {
+                        std::vector<SceneObjectId> owners;
+                        std::string reason;
+                        if (LandscapeScope::DiscoverPlanar(objects, *land, [](const auto &) { return true; },
+                                                           owners, reason)) {
+                            for (auto id : owners) {
+                                const auto &tile = *objects.Find(id);
+                                lo = glm::min(lo, tile.transform.position - tile.render->halfExtents);
+                                hi = glm::max(hi, tile.transform.position + tile.render->halfExtents);
+                            }
+                        } else context.panels.status = reason;
                     }
                     const auto span = hi - lo;
                     const float aspect = scene.bounds.size.x / scene.bounds.size.y;

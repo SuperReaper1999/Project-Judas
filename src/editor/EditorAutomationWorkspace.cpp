@@ -898,7 +898,10 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         return;
     }
 
-    if (std::string(route) == "world-inspector") {
+    const bool roadStrip = std::string(route) == "terrain-strip";
+    const bool roadTee = std::string(route) == "terrain-tee";
+    const bool roadBlock = roadStrip || roadTee || std::string(route) == "terrain-cross";
+    if (roadBlock || std::string(route) == "world-inspector") {
         auto &viewport = app.m_sceneViewport;
         auto activate = [&](int at, const char *panel, const char *button) {
             if (frame != at) return;
@@ -915,17 +918,64 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                             frame == at ? -1 : int(frame == at+2));
         };
         if (frame == 12) {
-            doc.Select(1);
+            doc.Select(roadBlock ? 50 : 1);
+            if (roadBlock) viewport.camera.SetPose({}, 180.f, -87.f);
             viewport.camera.LookAt(glm::vec3(0), 48);
         }
         if (frame == 16) screenshot(std::string(autotest) + ".terrain.png");
-        if (frame == 18 || frame == 60) {
+        if (frame == 18 || (!roadBlock && frame == 60)) {
             auto *panel = draftPanel("Inspector component properties");
             navigationCheck(panel != nullptr, "selected landscape tools");
             if (panel) ImGui::ActivateItemByID(ImHashStr(frame == 18 ? "Draw road" : "Draw water",
                                                          0, panel->GetID("Landscape tools")));
         }
         if (frame == 24) navigationCheck(ui.session.active == EditorToolSession::Route, "draw road immediately");
+        if (roadBlock) {
+            auto &r = viewport.road;
+            auto revisions = [&] {
+                unsigned count = 0;
+                for (const auto &o : doc.GetScene().Objects())
+                    if (o.landscape && o.landscape->asset != "9ee34b6e47363c25384e6c54c60fdb58") ++count;
+                return count;
+            };
+            if (roadStrip) {
+                place(30,-17,0);
+                place(38,0,1);
+                place(46,17,0);
+            } else {
+                activate(26,"Road draft",roadTee ? "T-junction" : "Crossroads");
+                place(32,0,0);
+            }
+            if (frame == 54) {
+                navigationCheck(r.landscape == 50 && !r.gradeNeighbour && doc.Selection().size() == 1 &&
+                    r.points.size() == (roadStrip ? 3 : 2) && !doc.IsDirty() && !revisions() && !r.gradeOnApply,
+                    "automatic road preview leaves terrain unchanged");
+                screenshot(std::string(autotest)+".preview.png");
+            }
+            activate(56,"Road draft","Grade ground under road");
+            activate(61,"Road draft","Apply & grade");
+            const unsigned touched = roadStrip ? 3 : 4;
+            auto applied = [&] {
+                const auto *o = doc.GetScene().Find(r.object);
+                return o && o->body && o->body->shape == SceneShape::TriangleMesh &&
+                       o->name == (roadStrip ? "Two-lane road" : roadTee ? "T-junction" : "Crossroads");
+            };
+            if (frame == 68) {
+                std::fprintf(stderr,"[connected road] %s, %u revisions\n",r.message.c_str(),revisions());
+                navigationCheck(applied() && revisions() == touched && doc.IsDirty(), "graded connected road collider");
+            }
+            chord(70,ImGuiKey_Z);
+            if (frame == 76) navigationCheck(!doc.IsDirty() && !revisions() && !applied(), "undo road and all beds");
+            chord(79,ImGuiKey_Y);
+            if (frame == 85) navigationCheck(doc.IsDirty() && revisions() == touched && applied(), "redo road and all beds");
+            chord(88,ImGuiKey_S);
+            if (frame == 102) {
+                navigationCheck(!doc.IsDirty() && revisions() == touched, "saved connected terrain");
+                screenshot(std::string(autotest)+".applied.png");
+            }
+            if (frame == 110) app.m_quit = true;
+            return;
+        }
         place(30,-10,9);
         place(38,-10,-9);
         if (frame == 44) screenshot(std::string(autotest) + ".route.png");

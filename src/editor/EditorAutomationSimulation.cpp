@@ -868,7 +868,10 @@ void EditorAutomation::RunPlayCycle() {
             ok = ok && !RoadSpline::PlacePoint(fresh, ctx, {200,30,200}, down, false)
                  && fresh.points.size() == 1;
             fresh.landscape = 0;
-            if (road.gradeNeighbour) {
+            // A draft stripped of its target must not silently bind to a new
+            // owner mid-drag, even if all tiles form one connected block.
+            if (std::count_if(ctx.document.GetScene().Objects().begin(), ctx.document.GetScene().Objects().end(),
+                              [](const auto& o){return bool(o.landscape);}) > 1) {
                 ctx.document.Select(0);
                 ok = ok && !RoadSpline::PlacePoint(fresh, ctx, eye, down, true) && !fresh.landscape;
                 ctx.document.Select(road.landscape);
@@ -883,7 +886,8 @@ void EditorAutomation::RunPlayCycle() {
             fresh.elevation = 7;
             ok = ok && RoadSpline::PlacePoint(fresh, ctx, eye, down, false)
                  && std::abs(fresh.points.back().y - 7) < .0001f;
-            std::fprintf(stderr, "[road] cursor placement %s\n", ok ? "PASS" : "FAIL");
+            std::fprintf(stderr, "[road] cursor placement %s %s\n", ok ? "PASS" : "FAIL",
+                         ok ? "" : (error.empty() ? fresh.message : error).c_str());
             road.sections.resize(road.points.size());
             if (road.points.size() < 4) ok = false;
             else {

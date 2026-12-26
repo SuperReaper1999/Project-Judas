@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 
@@ -18,7 +19,16 @@ def prepare(run):
     # can support the workshop's original powered chassis and four wheels.
     keep = {1, 1000, *range(100, 200)}
     lift = os.environ.get("JUDAS_TEST_ROAD_LIFT")
-    if lift or os.environ.get("JUDAS_TEST_ROAD_PAIR"):
+    block = os.environ.get("JUDAS_TEST_ROAD_BLOCK")
+    if block:
+        keep.update((50,51,52))
+        text = scene.read_text()
+        tile = re.search(r"^object 50 .*?^end\n", text, re.M | re.S)[0]
+        scene.write_text(text.replace(tile, "".join(
+            tile.replace("object 50 ", f"object {50+i} ").replace("position 62 0 -25",f"position -10 -0.55 {z}")
+            for i,z in enumerate((14,-50,-114)))))
+        (run / "create.0.grade").write_text("50")
+    elif lift or os.environ.get("JUDAS_TEST_ROAD_PAIR"):
         keep.update((50, 51))
         text = scene.read_text()
         tile = re.search(r"^object 50 .*?^end\n", text, re.M | re.S)[0]
@@ -39,6 +49,10 @@ def prepare(run):
                             scene.read_text(), flags=re.M | re.S))
     (run / "create.0.road").write_text(
         "-14 0 21\n-14 0 5\n-15 0 -8\n-12 0 -23\n-7 0 -40\n1 0 -60\n12 0 -85\n")
+    if block:
+        # The authoring test protects the final bridge. Leave room for its approach.
+        with (run / "create.0.road").open("a") as route:
+            route.write("14 0 -115\n")
     if lift:
         (run / "create.0.road").write_text(
             "-14 -0.25 21\n-14 -0.25 5\n-14 -0.25 -8\n-12 -0.25 -23\n-7 -0.25 -40\n1 -0.25 -60\n")
@@ -131,26 +145,33 @@ def main(build, run):
         sources = project.parent / "Authoring"
         old = json.loads((sources / "offroad.judasterrain2").read_text())
         revisions = list(sources.glob("grade-*.judasterrain2"))
-        if os.environ.get("JUDAS_TEST_ROAD_PAIR"):
-            assert len(revisions) == 2
+        block = os.environ.get("JUDAS_TEST_ROAD_BLOCK")
+        if block or os.environ.get("JUDAS_TEST_ROAD_PAIR"):
+            assert len(revisions) == (3 if block else 2)
             by_id = {f.stem.removeprefix("grade-"): json.loads(f.read_text()) for f in revisions}
             def heights(tile):
-                block = re.search(rf"^object {tile} .*?^end$", scene.read_text(), re.M | re.S)[0]
-                return by_id[re.search(r'terrain.asset "([^"]+)"', block)[1]]["heights"]
+                owner = re.search(rf"^object {tile} .*?^end$", scene.read_text(), re.M | re.S)[0]
+                return by_id[re.search(r'terrain.asset "([^"]+)"', owner)[1]]["heights"]
             north, south = heights(50), heights(51)
             assert north[:65] == south[-65:] and abs(north[29] - .47) < 1e-4
             assert north[:65] != old["heights"][:65]
+            if block:
+                assert south[:65] == heights(52)[-65:] and south[:65] != old["heights"][:65]
+                # Compare the actual float32 samples, independent of JSON decimal spelling.
+                def paint(source):
+                    return b"".join(struct.pack("<4f", *row) for row in source["weights"])
+                assert all(paint(data) == paint(old) for data in by_id.values())
             for h, x in ((north, 28), (south, 39)):
                 assert abs(h[32*65+x] - .47) < 1e-4
                 assert max(abs(h[i*65]-old["heights"][i*65]) for i in range(65)) < 1e-5
         else:
             assert len(revisions) == 1
-        new = json.loads(revisions[0].read_text())
-        diff = [b-a for a,b in zip(old["heights"], new["heights"])]
+        revised = heights(50) if block else json.loads(revisions[0].read_text())["heights"]
+        diff = [b-a for a,b in zip(old["heights"], revised)]
         assert min(diff) < -.05 and max(diff) > .05
         assert max(abs(diff[i*65]) for i in range(65)) < 1e-5
-        if not os.environ.get("JUDAS_TEST_ROAD_PAIR"):
-            assert abs(new["heights"][26*65+28] - .47) < 1e-4
+        if not block and not os.environ.get("JUDAS_TEST_ROAD_PAIR"):
+            assert abs(revised[26*65+28] - .47) < 1e-4
         print("Grade", min(diff), max(diff))
     if (run / "create.0.network").exists():
         graphs = project.parent / "Authoring/RoadNetworks"

@@ -8,7 +8,8 @@ above** frames the selected ground. Click to add points along a road or place
 a whole junction. Drag a handle to change the shape. If you opened
 **Create → Road spline** instead, choose **Draw road** to start. New routes default to
 **Follow landscape**. Select an eligible landscape before starting, or
-the tool picks the only eligible tile. For several tiles, choose **Landscape** beside the drawing controls. Clicks and drags use the first visible heightfield crossing
+the tool picks the only eligible connected block for a new route on Experimental.
+For separate blocks choose a starting **Landscape**. Clicks and drags use the first visible heightfield crossing
 along the cursor ray plus clearance. Off-tile clicks and volume edits are
 rejected. Publish pending sculpting first. With no eligible landscape,
 or with Follow landscape off, placement uses **New point height (m)**.
@@ -95,9 +96,8 @@ editor can edit the copy. Surface weights and excavation operations are
 retained. Samples near volume edits and protected spans stay untouched.
 Check those boundaries manually, especially on coarse grids or tight banks.
 
-By default, grade one upright, unscaled planar root tile. Translation and yaw
-are supported. Grading clips at the outer edges and runs synchronously on
-Apply. Each tile can have up to 513 × 513 samples. The operation shares one
+A standalone upright, unscaled planar root tile supports translation and yaw.
+Standalone grading clips at outer edges. Grading runs synchronously on Apply. Each tile can have up to 513 × 513 samples. The operation shares one
 budget of 16 million candidate visits.
 
 ### Lift a road over a hill
@@ -119,8 +119,7 @@ want the ground to meet the road. The check covers all contact triangles,
 including the rail bed, pavement and kerbs. Decorative props, sleepers,
 overhead obstacles and visual terrain LOD differences are outside this check.
 
-Select one landscape in a single-landscape scene or both compatible tiles
-below. The whole footprint must fit. The same check covers level T, crossroads
+Select a starting landscape in a compatible block below. The whole footprint must fit. The same check covers level T, crossroads
 and roundabout pieces. Volume edits, forks, railway switches, protected spans
 and approaches linked at an end prevent lifting. Split off an approach
 to keep a bridge fixed. Each pass checks up to one million triangle-cell
@@ -131,31 +130,35 @@ Run `tests/RoadClearanceTests.cpp` like the isolated grading test below.
 
 ### Cross a shared edge
 
-Select a tile and choose **Edit both tiles**. With several neighbours,
-choose a direction under **Edit across a seam**. Choose **Draw road**
-and check both names above the shape choices. Grading stops if it would
-change samples shared with an unselected tile. Move the road inward or
-choose that other pair.
-Follow, Snap and Lift use the joined surface. Tick **Grade both tiles** only
-when you intend to reshape the ground. To change the target, open **Advanced
-road settings** and choose **Landscape** and **Second tile**. **This tile only**
-limits edits to the primary tile. The pair is a working selection. When
-reopening a saved route, check the targets again before grading.
+On Experimental, select **one** landscape and choose **Draw road**.
+Follow, Snap, Lift and the grading preview use the same connected terrain.
+Use **View from above** to frame it. Draw the bend, or place a T-junction,
+crossroads or roundabout. Check **Grade ground under road** only if you
+want to cut and fill. Choose **Apply & grade**, then save the scene.
+An ordinary Apply keeps the ground unchanged.
 
-Both tiles must be unrotated, unscaled, non-prefab planar roots with the
-same dimensions, spacing and base Y. Align a whole edge exactly, with
-matching heights. For example, two 65 × 65 grids spaced 1 m apart per
-sample have centres 64 m apart on X or Z. The pair uses the intersection
-of their height limits. A gap, overlap, mismatched seam, planet chart or
-grade that changes only one tile stops the operation. No automatic repair.
+A connected block must be rectangular, including a single row. Use visible
+unrotated planar roots with collision, identical sample dimensions and spacing,
+unit scale, matching edge heights and the same base elevation. Two 65 × 65
+grids at 1 m spacing have centres 64 m apart. The whole preview must fit
+524,288 cells, 1,024 chunks and 4,097 samples per axis. Heights use the
+intersection of the tiles' limits. Each owner keeps its paint and edits.
+Keep the road deck within the block. Junctions also require room for the
+shoulder and a sample margin, and cannot grade a block with volume edits.
+Finish grading before shaping water beds. Only tiles with changed heights
+receive new revisions. The road and these references switch in one scene
+Undo/Redo. Failed cooks may leave unused files, never a partially applied scene.
 
-**Apply & grade** keeps the road elevation and computes
-the shared edge once. Protection from excavations extends across the seam.
-The report counts shared samples once. Both new terrain revisions and the
-road switch in one scene Undo/Redo. A cook failure can leave unreferenced
-revision files, without switching the scene to a partial result.
-On Experimental, **Sculpt** spans matching connected tiles automatically. Grade before
-cutting a water bed. A road can still follow the ground without replacing a water recipe.
+To restrict work to a pair, **Edit both tiles** or **Edit across a seam**
+still works. **Grade both tiles** requires changes on both and protects
+edges shared with unselected tiles. Choose **Advanced road settings →
+Second tile → Automatic** to return to connected scope. After reopening
+a saved road choose a starting landscape again before grading.
+
+Run the desktop UI checks with
+`python3 -B tools/workspace_storage.py run -- python3 -B tests/desktop_terrain_block.py build/native build/road-block --roads`.
+Use `JUDAS_TEST_ROAD_BLOCK=1` with the Workshop test above for the automatic
+three-tile grade, saved seams and relocated drive.
 
 Use `JUDAS_TEST_ROAD_PAIR=1` with the Workshop test above for the two-tile
 drive, saved seam, road edit and paired history checks.
