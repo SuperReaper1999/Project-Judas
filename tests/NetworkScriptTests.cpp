@@ -1,4 +1,5 @@
 #include "AssetDatabase.h"
+#include "BuildIdentity.h"
 #include "InputSystem.h"
 #include "JobSystem.h"
 #include "NetworkSession.h"
@@ -11,6 +12,7 @@
 #include "Simulation.h"
 #include "../third_party/nlohmann/json.hpp"
 #include <chrono>
+#include <vector>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -146,6 +148,128 @@ void DiagonalIntent(){
  Check(speed>5.45&&speed<5.55,"host JS enforces its 5.5 m/s rule for unnormalized but bounded remote axes");
 }
 
+void GameRelevance(const fs::path& root, unsigned remoteCount) {
+ Check(remoteCount==4||remoteCount==24,"game relevance uses the original four-peer or opt-in twenty-four-peer session");
+ Check(!fs::exists(root),"fresh game relevance evidence directory");
+ fs::create_directories(root);
+ const auto source=fs::path(__FILE__).parent_path().parent_path()/"projects/connected_workshop";
+ const auto game=root/"connected_workshop";
+ // Copy only authored inputs. A developer's workshop saves stay outside the fixture.
+ fs::create_directory(game);
+ fs::copy_file(source/"connected_workshop.judasproj",game/"connected_workshop.judasproj");
+ for(const char* part:{"Assets","Scenes"})
+  fs::copy(source/part,game/part,fs::copy_options::recursive|fs::copy_options::skip_symlinks);
+ if(remoteCount==24){
+  const auto script=game/"Assets/scripts/game.js";
+  std::ifstream input(script);std::string text((std::istreambuf_iterator<char>(input)),std::istreambuf_iterator<char>());
+  const auto at=text.find("maxPeers:4");
+  Check(at!=std::string::npos&&text.find("maxPeers:4",at+1)==std::string::npos,
+        "copy of playable game has one explicit session capacity option");
+  text.replace(at,std::string("maxPeers:4").size(),"maxPeers:24");
+  std::ofstream output(script);
+  output<<text;
+  output.close();
+  if(!output)throw std::runtime_error("could not set copied workshop capacity");
+ }
+ Content content(game/"connected_workshop.judasproj");
+ Instance host(content,content.scene);
+ host.world.Network().SetLaunch("host","127.0.0.1",0,true);
+ auto actor=host.world.RuntimeDefinition(101)->transform;actor.position={6.3f,.95f,0};
+ Check(host.world.SetRuntimeTransform(101,actor),"game guest motor placed for actual shove");
+ auto crate=host.world.RuntimeDefinition(200)->transform;crate.position={8.2f,.56f,0};
+ Check(host.world.SetRuntimeTransform(200,crate),"game cargo placed beside physical scoring bay");
+ std::vector<std::unique_ptr<Instance>> clients;
+ double now=100;
+ auto frame=[&]{
+  now+=1./60;content.resources.Pump();
+  for(auto& client:clients)client->Frame(now);
+  host.Frame(now);
+  std::this_thread::sleep_for(std::chrono::milliseconds(1));
+ };
+ auto until=[&](auto condition,unsigned limit=1200){for(unsigned i=0;i<limit&&!condition();++i)frame();return condition();};
+ Check(until([&]{return host.world.Network().Status()=="listening";}),"playable host script opens normal listener");
+ const auto port=host.world.Network().Port();
+ auto addClient=[&](const char* label){
+  auto client=std::make_unique<Instance>(content,content.scene);
+  client->world.Network().SetLaunch("join","127.0.0.1",port,false);
+  clients.push_back(std::move(client));
+  std::printf("GAME_RELEVANCE add=%s index=%zu\n",label,clients.size()-1);
+  return clients.back().get();
+ };
+ auto* near=addClient("near");
+ Check(until([&]{return near->world.Network().Status()=="connected"&&near->world.Network().Entries().size()==14;}),
+       "near real game client joins and receives two motors and twelve physical crates");
+ auto* far=addClient("far");
+ Check(until([&]{return far->world.Network().Status()=="connected"&&far->world.Network().Entries().size()==14;}),
+       "second real game client joins with complete authored baseline");
+ std::string error;
+ Check(far->world.Network().SetInterest({10000,0,0},1,error),"distant game client sets public session interest");
+ Check(until([&]{return far->world.Network().Entries().empty();},300),
+       "distant peer retires all out-of-interest game entities");
+ Check(!far->world.RenderVisible(200),"out-of-interest physical cargo is hidden from distant renderer state");
+ for(unsigned i=2;i<remoteCount-1;++i)addClient("observer");
+ Check(until([&]{for(size_t i=0;i<clients.size();++i)if(clients[i]->world.Network().Status()!="connected"||clients[i]->world.Network().Entries().size()!=(i==1?0u:14u))return false;return true;}),
+       "all initial game clients join and receive the correct relevant baseline");
+ auto score=[&](Instance& client){for(const auto& entry:client.world.Network().Entries())if(entry.entity==100)return Json::parse(entry.state).value("delivered",0);return -1;};
+ auto cargo=[&](Instance& instance){EntityPhysicalState state;Check(instance.world.GetEntityState(200,state),"actual cargo physical state is available");return state.position;};
+ const auto before=cargo(host);const auto nearBytesBefore=near->world.Network().Stats().transport.bytesReceived;
+ const auto farBytesBefore=far->world.Network().Stats().transport.bytesReceived;
+ near->input.SetPhysical("key:D",1);for(int i=0;i<6;++i)frame();
+ near->input.SetPhysical("key:D",0);near->input.SetPhysical("key:E",1);
+ for(int i=0;i<220&&State(host.world).value("delivered",0)==0;++i)frame();
+ near->input.SetPhysical("key:E",0);for(int i=0;i<60;++i)frame();
+ const auto hostScore=State(host.world).value("delivered",0);
+ const auto after=cargo(host);
+ Check(hostScore>0&&after.x>9&&after.x>before.x+.8f,
+       "remote game input shoves a real rigid crate through the physical scoring boundary");
+ Check(score(*near)==hostScore&&far->world.Network().Entries().empty(),
+       "near game peer receives live score while distant peer remains irrelevant");
+ const auto nearBytes=near->world.Network().Stats().transport.bytesReceived-nearBytesBefore;
+ const auto farBytes=far->world.Network().Stats().transport.bytesReceived-farBytesBefore;
+ std::printf("GAME_RELEVANCE_BYTES near=%llu far=%llu\n",static_cast<unsigned long long>(nearBytes),static_cast<unsigned long long>(farBytes));
+ Check(farBytes<nearBytes,"distant interest reduces received game snapshot bytes during physical play");
+ auto* late=addClient("late");
+ Check(until([&]{return late->world.Network().Status()=="connected"&&late->world.Network().Entries().size()==14&&score(*late)==hostScore;}),
+       "late game peer receives current score and all live physical roots at full capacity");
+ Check(host.world.Network().Peers().size()==remoteCount+1,"game host roster reaches configured remote capacity");
+ Check(far->world.Network().SetInterest({0,0,0},1000,error),"distant game peer returns to active yard");
+ Check(until([&]{return far->world.Network().Entries().size()==14&&score(*far)==hostScore;},300),
+       "returning peer receives a fresh complete game baseline with current score");
+ for(int i=0;i<30;++i)frame();
+ const auto finalHost=cargo(host),finalNear=cargo(*near),finalFar=cargo(*far),finalLate=cargo(*late);
+ Check(glm::distance(finalHost,finalNear)<.2f&&glm::distance(finalHost,finalFar)<.2f&&glm::distance(finalHost,finalLate)<.2f,
+       "near, returning and late peers converge to actual host cargo endpoint");
+ const auto nearId=near->world.Network().PeerId();
+ near->input.BeginFrame();
+ near->input.SetPhysical("key:L",1);
+ near->world.UpdateUIScripts(&near->input,1.f/60);
+ Check(until([&]{return near->world.Network().Mode()=="offline";},120),
+       "ordinary game leave input closes the original client's session");
+ near->input.SetPhysical("key:L",0);
+ Check(until([&]{for(const auto& peer:host.world.Network().Peers())if(peer.id==nearId)return !peer.connected;return false;},180),
+       "host sees game peer departure without ending the authoritative session");
+ Check(State(host.world).value("delivered",0)==hostScore&&score(*far)==hostScore&&score(*late)==hostScore&&
+       far->world.Network().Entries().size()==14&&late->world.Network().Entries().size()==14,
+       "remaining peers retain score and physical baseline after the controlling peer leaves");
+ const auto hostStats=host.world.Network().Stats();
+ Check(!hostStats.transport.backpressure&&!hostStats.transport.dropped&&!hostStats.rejected,
+       "host completes physical relevance and re-entry without backpressure, drops or rejections");
+ Json result={{"build",Json::parse(BuildIdentityJson())},{"remoteCount",remoteCount},
+   {"game","Connected Workshop"},{"rendered",false},{"score",hostScore},
+   {"cargoBefore",{before.x,before.y,before.z}},{"cargoAfter",{finalHost.x,finalHost.y,finalHost.z}},
+   {"cargoNear",{finalNear.x,finalNear.y,finalNear.z}},{"cargoFar",{finalFar.x,finalFar.y,finalFar.z}},
+   {"cargoLate",{finalLate.x,finalLate.y,finalLate.z}},
+   {"nearBytesDuringDistantPhase",nearBytes},{"farBytesDuringDistantPhase",farBytes},
+   {"hostSnapshots",hostStats.snapshots},{"hostBytesSent",hostStats.transport.bytesSent},
+   {"hostBackpressure",hostStats.transport.backpressure},{"hostDropped",hostStats.transport.dropped},
+   {"hostRejected",hostStats.rejected},{"checks",checks}};
+ std::ofstream report(root/"result.json");
+ report<<result.dump(2)<<'\n';
+ report.close();
+ if(!report)throw std::runtime_error("could not write game relevance result");
+ std::printf("GAME_RELEVANCE_RESULT %s\n",result.dump().c_str());
+}
+
 int Demo(const std::string& role,const fs::path& project,unsigned port,const fs::path& output,bool verifyDelivery=true){
  Check(role=="host"||role=="client","valid process role");Content content(project);Scene actual=content.scene;
  // Distinct fallback properties make loss of launch intent observable. These
@@ -189,7 +313,12 @@ int Demo(const std::string& role,const fs::path& project,unsigned port,const fs:
 }
 
 int main(int argc,char** argv){try{
- if(argc==6&&std::string(argv[1])=="--demo")Demo(argv[2],fs::absolute(argv[3]),unsigned(std::stoul(argv[4])),fs::absolute(argv[5]));
+ if(argc>1&&std::string(argv[1])=="--game-relevance"){
+  if(argc!=4||(std::string(argv[2])!="4"&&std::string(argv[2])!="24"))
+   throw std::runtime_error("usage: --game-relevance 4|24 fresh-output-directory");
+  GameRelevance(fs::absolute(argv[3]),std::string(argv[2])=="4"?4u:24u);
+ }
+ else if(argc==6&&std::string(argv[1])=="--demo")Demo(argv[2],fs::absolute(argv[3]),unsigned(std::stoul(argv[4])),fs::absolute(argv[5]));
  else if(argc==5&&std::string(argv[1])=="--probe")Demo("client",fs::absolute(argv[2]),unsigned(std::stoul(argv[3])),fs::absolute(argv[4]),false);
  else{Bindings(fs::absolute(argc>1?argv[1]:".cache/m99/script-bindings"));DiagonalIntent();}
  std::printf("SUMMARY checks=%u failures=0\n",checks);return 0;
