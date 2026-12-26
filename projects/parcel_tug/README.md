@@ -1,6 +1,6 @@
 # Parcel Tug Bay
 
-Open `Parcel_Tug.judasproj` and press Play. Space dispatches the red cargo buffer once into the parked tug. The readout shows the foredeck's permanent translation and the retained hull seams and cover mounts. Press P to lift the yellow service cover once its two mounts have physically released. I prints an inspection to the console. K/L save and load the bay, including the buffer and the independently moving cover. R starts another run.
+Open `Parcel_Tug.judasproj` and press Play. Space dispatches the red cargo buffer once into the parked tug. The readout shows the foredeck's permanent translation and the retained hull seams and cover mounts. Press P to lift the yellow service cover once its two mounts have physically released. I toggles a close view of the nose and logs the detailed inspection. K/L save and load the bay, including the buffer and the independently moving cover. R starts another run.
 
 ## What moves
 

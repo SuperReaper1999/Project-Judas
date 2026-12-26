@@ -85,6 +85,8 @@ The [headless bike project](../tests/fixtures/single-track/Bike.judasproj) carri
 
 Above 1.2 m/s the rider measures chassis roll and roll rate and steers the front tyre into a lean, up to 0.55 rad. Both tyres must report positive contact load. The first fixed update after either loses support releases steering, drive and brake. Clearing `assist` disables steering feedback while retaining cruise and braking.
 
+The rider ramps in the requested heading rate from 1.2 to 2.2 m/s. It also scales back roll-rate feedback below 2.67 m/s because converting a lateral acceleration to steering divides by speed squared. Full cruise feedback at walking pace made the front wheel alternate between opposite steering limits. There is no stationary balance aid.
+
 | Rider property | Default | Effective range |
 |---|---|---|
 | `cruiseMps` | 3.2 m/s | 2.5–9 m/s, with rear drive limited to −20 through +28 N·m |
@@ -104,6 +106,8 @@ Import `signals` from `'judas'`. Sending `false` for `bike.brake` releases the b
 
 To run the timed demonstration, attach [course.js](../tests/fixtures/single-track/Assets/Scripts/course.js) to an empty entity, bind its `rider` property to the chassis, and set `heading` to +15 or −15. The original `single-track-balance` gate tests straight riding, assisted and unassisted disturbances and road-edge loss. The `single-track-course` gate checks both turns, the parallel exit lane and service braking, then compares a separate process restored mid-turn with uninterrupted travel.
 
+The `single-track-steering` gate uses the playable project's key map to turn left and right from rest, coast through a slow turn and steer at cruise. It checks the published front axle angle each tick, tyre loads, chassis clearance, forward speed and the actual turn.
+
 The `single-track-speed` gate lengthens the fixture road and holds each cruise setting for a straight approach. It applies a ±9 N·m·s roll impulse, gives the rider five seconds to recover on its original heading, then requests a ±15° heading for five seconds, a parallel exit and the 24 N·m rear brake. It checks each direction, both live tyre loads on the road and chassis contact on every fixed step through the first speed below 0.06 m/s.
 
 | Authored cruise (m/s) | Measured straight speed (m/s) | Peak turn bank | Braking distance (m) |
@@ -119,7 +123,7 @@ These measurements use the level fixture, its original grip and a 6°/s desired 
 
 Open **Single_Track_Crest.judasproj** in the Single Track Ride example to use the same rider and keyboard bindings. Two static collision boxes meet at the amber stripe. The first climbs 3%. The second descends 3% with a 1.5% crossfall rising toward +X. Gravity stays vertical. The wheel friction is 1.05 and each road collider has friction 0.70. This project authors the existing rear brake at 32 N·m.
 
-The `single-track-crest` gate launches uphill from rest, checks each wheel's live contact normal and crosses the crest with the front tyre on the descent while the rear still carries weight uphill. After separate left and right 15° requests, the bike travels parallel to the road in its new lane. From 3.52–3.53 m/s the rear brake brings it below 0.15 m/s in 5.87–5.89 m with both tyres loaded. This endpoint measures near-stop braking. Holding the brake on the crossfall can still let the stationary bike tip. A mid-turn slot restores into a fresh world and rebuilds its two downhill contacts.
+The `single-track-crest` gate launches uphill from rest, checks each wheel's live contact normal and crosses the crest with the front tyre on the descent while the rear still carries weight uphill. After separate left and right 15° requests, the bike travels parallel to the road in its new lane. From 3.52–3.53 m/s the rear brake brings it below 0.15 m/s in 5.87–5.90 m with both tyres loaded. This endpoint measures near-stop braking. Holding the brake on the crossfall can still let the stationary bike tip. A mid-turn slot restores into a fresh world and rebuilds its two downhill contacts.
 
 The same course and cold-restore checks also passed at road friction 0.20. At 0.035, the same bike still made the turn but took about 10 m and hit the frame before reaching 0.075 m/s. At 0.001 it rolled backwards 1.28 m in the first five seconds under throttle. These are discrete surface tests. A launch directly on the combined 3% climb and 1.5% crossfall also missed its heading at 0.70. The playable route gives the bike a straight uphill launch before introducing crossfall.
 

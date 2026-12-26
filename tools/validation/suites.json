@@ -1930,6 +1930,12 @@
       "args": ["{root}/tests/fixtures/single-track/Bike.judasproj", "--speeds"]
     },
     {
+      "name": "single-track-steering",
+      "target": "judas_single_track_tests",
+      "groups": ["physics", "mk2", "scripting"],
+      "args": ["{root}/projects/single_track_ride/Single_Track_Ride.judasproj", "--steering"]
+    },
+    {
       "name": "single-track-crest",
       "target": "judas_single_track_tests",
       "groups": ["physics", "mk2", "scripting", "persistence"],

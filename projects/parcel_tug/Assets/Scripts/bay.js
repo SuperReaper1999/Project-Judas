@@ -12,6 +12,7 @@ export default class {
         if (!properties.buffer || !properties.carrier || !properties.cover)
             throw new Error('Assign the cargo buffer, hull and service cover.');
         this.parts = {buffer:properties.buffer, carrier:properties.carrier, cover:properties.cover};
+        this.closeView = false;
         /** @type {{dispatched:boolean, lifted:boolean, firstContact:{section:string,point:import('judas').Vec3}|null}} */
         this.state = {dispatched:false, lifted:false, firstContact:null};
     }
@@ -27,7 +28,10 @@ export default class {
             if (cover && mounts && mounts.length === 2 && mounts.every(mount => mount.released))
                 this.state.lifted = cover.impulse({x:14,y:17,z:0});
         }
-        if (input.pressed('inspect')) this.inspect();
+        if (input.pressed('inspect')) {
+            this.closeView = !this.closeView;
+            this.inspect();
+        }
     }
     /** @param {import('judas').ContactEvent} event */
     onCollisionEnter(event) {
@@ -58,10 +62,15 @@ export default class {
             const nose = seams.find(b => b.key === 'nose-web');
             const crush = nose ? (100 * Math.hypot(nose.plasticTranslation.x,nose.plasticTranslation.y,
                                                      nose.plasticTranslation.z)).toFixed(1) + ' cm' : 'unavailable';
-            hud.get('status').text = 'PARCEL TUG   /   Buffer bay\n' +
-                'Nose set ' + crush + '    Hull seams ' + seams.filter(b => !b.broken).length +
-                '/3    Cover mounts ' + mounts.filter(m => !m.released).length + '/2\n' +
-                'Space dispatch    P lift loose cover    K/L save/load    R reset    I inspect';
+            const free = mounts.length === 2 && mounts.every(m => m.released);
+            const prompt = !this.state.dispatched ? 'Space    Send the red block into the parked tug' :
+                !this.state.firstContact ? 'Watch the yellow cover as the block hits' :
+                this.state.lifted ? 'Cover lifted    /    Check the shape of the nose' :
+                free ? 'P    Lift the loose yellow cover' : 'Watch the front crumple and the cover mounts release';
+            hud.get('status').text = 'Impact test    /    ' + prompt + '\n' +
+                'Permanent dent ' + crush + '    Hull joints ' + seams.filter(b => b.connected).length +
+                '/3    Cover clips ' + mounts.filter(m => !m.released).length + '/2\n' +
+                (this.closeView ? 'I    Wide view' : 'I    Inspect the nose') + '       K/L save/load       R reset';
         }
         if (input.pressed('restart')) scenes.reload();
         if (!saves.busy) {
@@ -70,12 +79,13 @@ export default class {
         }
     }
     presentationUpdate() {
-        const yaw=2.15, pitch=-.34, distance=5.3, h=distance*Math.cos(pitch);
+        const yaw=2.15, pitch=this.closeView ? -.49 : -.34, distance=this.closeView ? 2.5 : 5.3, h=distance*Math.cos(pitch);
         const hull = this.parts.carrier.fracture;
         const battery = hull && hull.state.parts.find(part => part.key === 'battery');
         const deck = battery && battery.entity;
         const forward = deck ? deck.presentedTransform.position.z : 0;
-        world.setView({position:{x:h*Math.sin(yaw),y:.45-distance*Math.sin(pitch),z:forward-.35+h*Math.cos(yaw)},
+        const focus = this.closeView ? 1.0 : .35;
+        world.setView({position:{x:h*Math.sin(yaw),y:.45-distance*Math.sin(pitch),z:forward-focus+h*Math.cos(yaw)},
             rotation:{w:Math.cos(yaw/2)*Math.cos(pitch/2),x:Math.cos(yaw/2)*Math.sin(pitch/2),
                       y:Math.sin(yaw/2)*Math.cos(pitch/2),z:-Math.sin(yaw/2)*Math.sin(pitch/2)}}, 55, {near:.1,far:65});
     }

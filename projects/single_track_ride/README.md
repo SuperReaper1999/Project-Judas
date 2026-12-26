@@ -10,7 +10,7 @@ Open `Single_Track_Ride.judasproj` in Judas Editor and press **Play**. Hold **W*
 | R | Reload the starting scene. |
 | K / L | Save the current ride / load the saved ride. On load the rider reads the current keys. |
 
-The level chase camera follows the frame. The HUD displays speed, lean direction and magnitude, and which tyres carry load. Steering assistance needs forward speed above 1.2 m/s and two loaded tyres. The bike can tip at rest or fall off the deck. Its painted markings, rider and frame details are visual geometry.
+The level chase camera follows the frame. The HUD displays speed, lean direction and magnitude, and which tyres carry load. Try holding **W + A** or **W + D** together from the starting line. With both tyres loaded, steering starts above 4.3 km/h (1.2 m/s) and turns progressively more strongly up to 7.9 km/h (2.2 m/s). Coasting or braking below that range can let the bike tip. It cannot balance itself at a standstill. Its painted markings, rider and frame details are visual geometry.
 
 ## Crest practice
 

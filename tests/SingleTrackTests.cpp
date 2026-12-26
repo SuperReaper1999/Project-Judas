@@ -429,6 +429,58 @@ void Course(const Project& project, Scene scene, ResourceManager& resources, int
     }
 }
 
+// Use the playable flat-road project and its real key map. The course fixture
+// normally waits five seconds to turn, missing steering at the assist threshold.
+void CheckSteering(const Project& project, const Scene& scene, ResourceManager& resources,
+                   int sign, int turnTick, int releaseTick) {
+    Ride ride(project, scene, resources, nullptr, std::make_shared<SceneSession>(project, project.Settings().startupScene));
+    std::string error;
+    if (!ride.input.SetMap(project.Settings().input, error)) throw std::runtime_error(error);
+    const auto road = ride.world.RuntimeBody(Road);
+    std::vector<PhysicsWorld::BodyContactSample> contacts;
+    float previous = 0, peak = 0, maxStep = 0, peakLean = 0, peakHeading = 0;
+    int reversals = 0, slowTicks = 0;
+    RoadSample end{};
+    for (int i = 1; i <= 420; ++i) {
+        ride.input.BeginFrame();
+        ride.input.SetPhysical("key:W", i < releaseTick);
+        ride.input.SetPhysical(sign > 0 ? "key:D" : "key:A", i >= turnTick);
+        ride.input.BeginFixedStep();
+        ride.Step();
+        end = Sample(ride);
+        Require(Loaded(*ride.front) && Loaded(*ride.rear) && ride.front->state.body.id == road.id &&
+                ride.rear->state.body.id == road.id, "turn lost tyre support");
+        Require(ride.world.Physics().ReadBodyContactSample(ride.body, contacts) && contacts.empty(),
+                "frame contacted road during turn");
+        peakLean = std::max(peakLean, std::abs(end.lean));
+        peakHeading = std::max(peakHeading, std::abs(end.heading));
+        if (i >= releaseTick) Require(ride.rear->command.driveTorque == 0, "coasting still drove the rear wheel");
+        if (i >= turnTick && end.speed > 1.2f && end.speed < 2) ++slowTicks;
+        // Front axle in chassis space removes travel, chassis lean and wheel spin.
+        const auto frame = ride.world.Physics().GetTransform(ride.body);
+        const auto axle = glm::inverse(frame.rotation) * (ride.front->state.rotation * glm::vec3(1, 0, 0));
+        const float angle = std::atan2(-axle.z, axle.x);
+        Require(std::abs(angle - ride.front->command.steeringAngle) < .001f, "displayed axle disagrees with steering");
+        const float step = std::abs(angle - previous);
+        if (angle * previous < 0 && step > .035f) ++reversals;
+        peak = std::max(peak, std::abs(angle));
+        maxStep = std::max(maxStep, step);
+        previous = angle;
+    }
+    std::cout << "direction=" << sign << " turn_tick=" << turnTick << " coast_tick=" << releaseTick
+              << " two_loaded_ticks=420 slow_turn_ticks=" << slowTicks << " peak_rad=" << peak
+              << " max_step_rad=" << maxStep << " reversals_over_2deg=" << reversals
+              << " end_heading_deg=" << end.heading << " end_speed_mps=" << end.speed << '\n';
+    Require(peak < .1f && maxStep < .06f && reversals == 0, "front wheel oscillated or snapped during steady input");
+    Require(peakLean < 4 && peakHeading < 17, "turn left the balance envelope");
+    Require(end.heading * sign > 5 && end.position.x * sign > .2f, "missing steering response");
+    if (turnTick == 1) Require(slowTicks >= 40, "missed low-speed steering interval");
+    if (releaseTick <= 420)
+        Require(slowTicks > 300 && end.speed > 1.2f && end.speed < 1.5f, "failed sustained slow coast");
+    else
+        Require(end.speed > 3 && end.speed < 3.25f, "steering stalled acceleration");
+}
+
 constexpr SceneObjectId Descent = 30;
 constexpr int SteerStart = 600, Straighten = 900, BrakeStart = 1260, CrestSave = 700;
 
@@ -546,14 +598,16 @@ void CheckCrest(const Project& project, const Scene& scene, ResourceManager& res
 
 int main(int argc, char** argv) {
     try {
-        Require(argc >= 2 && argc <= 4, "supply project file [--crest save-dir | --speeds | course-output [write|read]]");
+        Require(argc >= 2 && argc <= 4, "supply project file [--crest save-dir | --speeds | --steering | course-output [write|read]]");
         std::string error;
         Project project;
         Scene scene;
         if (!project.Load(argv[1], error) || !LoadSceneFromFile(project.StartupScenePath(), scene, error))
             throw std::runtime_error(error);
         const bool crest = argc >= 3 && std::string(argv[2]) == "--crest";
-        CheckLayout(scene, crest ? 3 : 2);
+        const bool steering = argc == 3 && std::string(argv[2]) == "--steering";
+        // The flat playable project also has a catch basin below its practice road.
+        CheckLayout(scene, (crest || steering) ? 3 : 2);
         AssetDatabase assets;
         assets.Scan(project.RootDir(), project.AssetsDir());
         JobSystem jobs(2);
@@ -562,6 +616,14 @@ int main(int argc, char** argv) {
             Require(argc == 4, "supply crest checkpoint directory");
             std::filesystem::create_directories(argv[3]);
             for (int sign : {-1, 1}) CheckCrest(project, scene, resources, sign, argv[3]);
+            return 0;
+        }
+        if (steering) {
+            for (int sign : {-1, 1}) {
+                CheckSteering(project, scene, resources, sign, 1, 421);    // steer from rest
+                CheckSteering(project, scene, resources, sign, 1, 90);     // release W, keep steering
+                CheckSteering(project, scene, resources, sign, 300, 421);  // turn at cruise
+            }
             return 0;
         }
         if (argc == 3 && std::string(argv[2]) == "--speeds") {

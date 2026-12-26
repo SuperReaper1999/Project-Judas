@@ -63,7 +63,8 @@ export default class {
                 const cruise = Math.max(2.5, Math.min(9, this.properties.cruiseMps));
                 torque = Math.max(-20, Math.min(28, 18 * (cruise - speed)));
             }
-            if (this.properties.assist && speed > 1.2) {
+            const assistSpeed = 1.2;
+            if (this.properties.assist && speed > assistSpeed) {
                 // A right lean lowers local +X. Steer into it to move the tyre support under the frame.
                 const lean = Math.atan2(-2 * (q.x * q.y + q.w * q.z), 1 - 2 * (q.x * q.x + q.z * q.z));
                 const w = this.entity.angularVelocity;
@@ -74,11 +75,17 @@ export default class {
                     const error = this.state.headingDeg * Math.PI / 180 - heading;
                     const limit = Math.max(0, Math.min(8, this.properties.maxTurnDegPerSec)) * Math.PI / 180;
                     const yawRate = Math.max(-limit, Math.min(limit, 0.6 * Math.atan2(Math.sin(error), Math.cos(error))));
-                    turnAcceleration = speed * yawRate;
+                    // Bring in the requested heading over the first 1 m/s of assistance.
+                    const turnBlend = Math.min(1, speed - assistSpeed);
+                    turnAcceleration = speed * yawRate * turnBlend;
                 }
                 // Bank for the requested curve; the roll loop steers under that target lean.
                 const targetLean = Math.atan(turnAcceleration / 9.81);
-                const lateralAcceleration = turnAcceleration + 18 * (lean - targetLean) + 2 * rollRate;
+                // The steering conversion divides by speed squared. At walking pace
+                // the full cruise gain overcorrects the previous tick's roll rate
+                // and alternates between opposite locks. Keep lean feedback active.
+                const rollGain = Math.min(2, .75 * speed);
+                const lateralAcceleration = turnAcceleration + 18 * (lean - targetLean) + rollGain * rollRate;
                 const angle = -Math.atan(1.4 * lateralAcceleration / (speed * speed));
                 steer = Math.max(-0.55, Math.min(0.55, angle));
             }
