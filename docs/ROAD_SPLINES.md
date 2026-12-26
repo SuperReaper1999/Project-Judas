@@ -168,6 +168,25 @@ graded directly. Grade approaches separately.
   the ballast. This is static turnout geometry and route data. It does
   not operate switch blades, signals or trains.
 
+The roundabout driving fixture authors the existing layout in the editor,
+then drives the Vehicles Workshop car from the south mouth to the east
+and north mouths in a native export. It steers from the exported movement
+points and checks all four wheel contacts, positive wheel loads above
+2 m/s, island clearance and continuation from a save made on the ring.
+Run it from a desktop display
+session with OpenGL, Vulkan and Python with Pillow, using a fresh output
+path. The fixture covers the ring and its built-in arms.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -B tests/test_road_roundabout.py build/native .cache/roundabout-check
+```
+
+Open the generated `.cache/roundabout-check/source-away/Vehicle_V2_Workshop.judasproj`
+and press **Play** to try the fixture. Use **W / S / A / D** and **Space**
+to drive manually. Press **1** or **2** immediately after Play for the
+automated east or north run. The test harness selects those routes at
+startup and saves on the ring.
+
 To connect, draw a matching open spline with its endpoint within 5 m of a
 junction arrow. Choose the same section and end width. Select the endpoint,
 click **Join selected end to junction**, then Apply. The command levels the
