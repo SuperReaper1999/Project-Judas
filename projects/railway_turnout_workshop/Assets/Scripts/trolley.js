@@ -48,7 +48,7 @@ export default class {
                           : 'Switch available';
         const status = this.saveRequest ? saves.status(this.saveRequest) : null;
         this.status.text = 'Railway Turnout Workshop\n'
-            + '1  Through    2  Diverging    Space  Dispatch / return\n'
+            + '1 Through   2 Diverging   Space Go / return\n'
             + 'K  Save    L  Load\n'
             + 'Selected ' + label(selected) + '   |   ' + position + '\n' + lock
             + (status ? '\nSave / load ' + status.state + ' ' + (status.error || '') : '');

@@ -128,7 +128,16 @@ def trolley_pixels(path, dimensions):
     with Image.open(path) as picture:
         assert picture.size == dimensions, path
         rgb = picture.convert('RGB')
-    points = [(i % rgb.width, i // rgb.width) for i, (r, g, b) in enumerate(rgb.getdata())
+    # The panel covers x=16..456 and y=16..166 on the reference canvas.
+    # The original wrapped hint pushed the save result below its lower edge.
+    red = rgb.getchannel('R')
+    scale = rgb.width / 1280
+    def band(top, bottom):
+        return red.crop(tuple(round(v * scale) for v in (24, top, 448, bottom))).getextrema()[1]
+    assert band(25, 46) > 140, (path, 'workshop title missing')
+    assert band(160, 179) < 100, (path, 'turnout status overflows panel')
+    pixels = rgb.get_flattened_data() if hasattr(rgb, 'get_flattened_data') else rgb.getdata()
+    points = [(i % rgb.width, i // rgb.width) for i, (r, g, b) in enumerate(pixels)
               if r > 115 and r > 1.4*g and g > 1.6*b]
     assert len(points) > 25, path
     return tuple(sum(c) / len(points) for c in zip(*points))
