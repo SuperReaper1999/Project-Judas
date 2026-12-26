@@ -58,7 +58,7 @@ Finish the brush draft before using
 [Draw road](ROAD_SPLINES.md#cross-a-shared-edge) or
 [Draw river](PROJECT_SETTINGS_AND_WATER.md#basic-water-river).
 Grade before shaping a river. Roads discover matching terrain automatically on Experimental.
-Rivers still need an explicit pair. Advanced water has a separate grid budget.
+Basic Water also discovers connected beds. Advanced rivers still need an explicit pair to cross a seam.
 
 ### Connected authoring boundaries
 
@@ -72,9 +72,9 @@ independently cooked meshes.
 Connected authoring sequence on Experimental:
 
 1. Roads and junctions now use the connected preview. Explicit grading
-   publishes changed owners together with the road. Steps 2–4 are planned.
-2. Basic Water. Use the old and new banks and beds together so shrinking or
-   moving a channel restores every affected margin. Keep one recipe.
+   publishes changed owners together with the road. Steps 3–4 are planned.
+2. Basic Water uses the old and new beds together. Moving a channel restores
+   the old margins from dry snapshots and updates one shared recipe.
 3. Advanced Water. Check the actual domain against the scene budget of
    262,144 cells independently of the number of terrain owners.
 4. Planets. Resolve neighbours by planet identity and cube-face coordinates.

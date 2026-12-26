@@ -86,12 +86,31 @@ generated section and use **Edit selected** to change the river.
 Keep the same control count after applying. Edit through the brush
 rather than moving generated sections. Undo restores the whole revision.
 
-**Two tiles (Experimental).** To make a compatible pair, select a landscape and use
+**Automatic beds (Experimental).** Select one landscape, choose **Draw water**
+and use Basic mode. Draw over shared edges or a four-way corner. Ponds and
+rivers use a rectangle covering the starting tile, previous owners and new
+banks including the dry rim. Coast extends to the outer edges of the entire
+connected rectangle. Check the preview before applying. Only changed beds
+and previously owned tiles receive new revisions. Paint stays local.
+**Apply** installs the bed meshes, collision and water as one Undo step.
+Keep the scene, authoring recipes and dry snapshots together. Reopen from
+any affected tile or generated section. Moving water restores vacated beds
+and releases those tiles. A tile can belong to only one brush body at a time.
+
+Use matching upright planar grids with equal spacing, base elevation and
+shared heights. Fill gaps before drawing. No planet charts, volume edits or
+overlapping terrain. Each tile supports up to 513 × 513 samples. The joined
+preview allows up to 524,288 cells, 1,024 chunks and 4,097 samples per axis.
+Advanced simulation still uses a single tile or an explicitly paired river.
+Run the desktop corner check with
+`python3 tools/workspace_storage.py run -- python3 tests/desktop_terrain_block.py BUILD_DIR NEW_SCRATCH_DIR --water`.
+
+**Explicit river pair (Experimental).** To make a compatible pair, select a landscape and use
 [**Add neighbouring tile...**](TERRAIN_V2.md#create-and-edit-a-landscape).
 Choose **Edit both tiles** or pick a neighbour under **Edit across a seam**.
 Choose **Draw river**. Both names appear above the
 shape buttons. **More water settings** lets you change targets before Apply.
-**This tile only** leaves the neighbour alone. Keep the bed and its banks
+In Basic mode, **Automatic** returns to footprint discovery. Keep the bed and its banks
 away from a third tile's edge. Apply refuses changes to those shared
 samples. Choose two upright planar tiles sharing a full
 edge at equal elevation with matching heights on that edge, identical spacing

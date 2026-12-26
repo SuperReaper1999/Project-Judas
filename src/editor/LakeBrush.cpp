@@ -1,3 +1,5 @@
+#include "LandscapeFootprint.h"
+#include <map>
 #include "WorldDraftControls.h"
 #include "WorldSketch.h"
 #include "LandscapeScope.h"
@@ -93,6 +95,121 @@ bool PairOwners(Draft& d,EditorContext& c,std::istream& in,std::string& error){
     if(d.terrain==d.second || (selected!=d.terrain && selected!=d.second))
         return Fail(error,"Invalid paired river ownership.");
     return true;
+}
+
+struct Bed {
+    SceneObjectId id{};
+    glm::vec3 position{};
+    LandscapeScope::Patch patch;
+    std::string base, fingerprint;
+    TerrainRevision::Products products;
+    bool previous=false, touched=false;
+};
+
+// A suffix after the section digest binds every affected revision to the same
+// body. Old single-tile recipes end at the digest and need no migration.
+bool Bindings(const Draft& d,EditorContext& c,std::map<SceneObjectId,Draft>& old,std::string& error){
+    if(!d.water)return true;
+    std::ifstream in(Folder(c)/(d.revision+".lake"));
+    std::string line,digest;
+    std::getline(in,line);
+    std::getline(in,digest);
+    in>>std::ws;
+    if(in.eof()){old.emplace(d.terrain,d);return true;}
+    unsigned count;
+    std::string tag,common;
+    if(!(in>>tag>>count) || tag!="beds1" || !count || count>1024)
+        return Fail(error,"Invalid water bed list.");
+    for(unsigned i=0;i<count;++i){
+        Draft owner;
+        owner.water=d.water;
+        glm::vec3 pos;
+        if(!(in>>owner.terrain>>owner.original>>owner.revision>>pos.x>>pos.y>>pos.z))
+            return Fail(error,"Incomplete water bed list.");
+        const auto* o=c.document.GetScene().Find(owner.terrain);
+        if(!LandscapeScope::Tile(o) || o->landscape->asset!=owner.revision || o->transform.position!=pos ||
+           owner.revision.size()!=32 || owner.revision.find_first_not_of("0123456789abcdef")!=std::string::npos ||
+           !old.emplace(owner.terrain,owner).second)
+            return Fail(error,"Water bed missing, moved or changed. Restore the original tiles first.");
+        std::ifstream file(Folder(c)/(owner.revision+".lake"));
+        std::string prefix;
+        if(!(file>>prefix>>prefix>>prefix))return Fail(error,"Missing water bed recipe.");
+        std::string rest(std::istreambuf_iterator<char>(file),{});
+        if(!i)common=rest;
+        else if(rest!=common)return Fail(error,"Water bed recipes disagree.");
+    }
+    if(!old.count(d.terrain) || old.at(d.terrain).original!=d.original || (in>>tag))
+        return Fail(error,"Stale water ownership.");
+    return true;
+}
+
+bool JoinedBeds(const Draft& d,EditorContext& c,const std::vector<Reach>& reaches,std::vector<Bed>& beds,glm::vec3& position,
+                TerrainV2::Source& source,std::string& error){
+    std::map<SceneObjectId,Draft> old;
+    if(!Bindings(d,c,old,error))return false;
+    if(d.mode==Draft::Mode::Advanced){
+        if(old.size()>1)return Fail(error,"This connected bed needs Basic water. Advanced uses one tile or an explicit river pair.");
+        return true;
+    }
+    const auto& scene=c.document.GetScene();
+    std::vector<SceneObjectId> ids;
+    // Include the previous footprint so that moving the water restores every
+    // vacated sample. Coastlines explicitly run to the outer edge of the block.
+    auto lo=glm::vec2(position.x,position.z),hi=lo;
+    for(const auto& it:old){
+        const auto p=scene.Find(it.first)->transform.position;
+        lo=glm::min(lo,glm::vec2(p.x,p.z));
+        hi=glm::max(hi,glm::vec2(p.x,p.z));
+    }
+    const float rim=2*source.spacing;
+    for(auto p:d.points){
+        lo=glm::min(lo,p-rim);
+        hi=glm::max(hi,p+rim);
+    }
+    for(size_t i=0;i<reaches.size();++i){
+        glm::vec2 p,h;
+        BankBounds(d,glm::vec3(0),reaches,i,p,h);
+        lo=glm::min(lo,p-h-rim);
+        hi=glm::max(hi,p+h+rim);
+    }
+    auto intersects=[&](const SceneObject& tile){
+        if(d.shape==Draft::Coastline)return true;
+        const auto p=tile.transform.position,h=tile.render->halfExtents;
+        return p.x+h.x>lo.x && p.x-h.x<hi.x && p.z+h.z>lo.y && p.z-h.z<hi.y;
+    };
+    if(!LandscapeScope::DiscoverPlanar(scene,*scene.Find(d.terrain),intersects,ids,error))return false;
+    for(const auto& it:old)if(std::find(ids.begin(),ids.end(),it.first)==ids.end())
+        return Fail(error,"Reconnect the original water beds before applying.");
+    if(d.shape==Draft::Coastline){
+        for(auto id:ids)for(const auto& other:scene.Objects()){
+            if(!LandscapeScope::Tile(&other) || std::find(ids.begin(),ids.end(),other.id)!=ids.end())continue;
+            const auto& a=*scene.Find(id);
+            const auto dist=glm::abs(a.transform.position-other.transform.position);
+            const auto span=a.render->halfExtents+other.render->halfExtents;
+            if(dist.x==span.x && dist.z==span.z)
+                return Fail(error,"Connect the diagonal terrain corner before shaping a coast.");
+        }
+    }
+    if(ids.size()==1)return true;
+    size_t cells=0,chunks=0;
+    for(auto id:ids){
+        const auto& tile=*scene.Find(id);
+        auto& b=beds.emplace_back();
+        b.id=id;b.position=tile.transform.position;b.previous=old.count(id);
+        auto& s=b.patch.original;
+        Draft fresh;
+        fresh.terrain=id;
+        if(id==d.terrain)s=std::move(source);
+        else if(!ReadBase(b.previous?old.at(id):fresh,c,s,error))return false;
+        const auto h=tile.render->halfExtents;
+        if(!tile.body->enabled || !tile.renderVisible || !tile.render->visible ||
+           h.x!=(s.samplesX-1)*s.spacing*.5f || h.z!=(s.samplesZ-1)*s.spacing*.5f)
+            return Fail(error,"Check terrain bounds, visibility and collision before shaping water.");
+        cells+=size_t(s.samplesX-1)*(s.samplesZ-1);
+        chunks+=s.ChunksX()*s.ChunksZ();
+        if(cells>524288 || chunks>1024)return Fail(error,"Water preview exceeds 524288 cells or 1024 chunks.");
+    }
+    return LandscapeScope::Assemble(beds,position,source,error,true);
 }
 
 bool SaveBase(const fs::path& folder,const std::string& hash,const std::string& bytes,std::string& error){
@@ -237,6 +354,10 @@ bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner)
             if(next.shape==Draft::Lake)for(auto p:w->basicWater->footprint)
                 next.points.push_back(p+glm::vec2(w->transform.position.x,w->transform.position.z));
         }
+        if(!next.second && type!="river1" && type!="coast1" && !type.empty()){
+            std::map<SceneObjectId,Draft> owners;
+            if(!Bindings(next,c,owners,error))return false;
+        }
         d=std::move(next);
         return true;
     }
@@ -283,11 +404,13 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         glm::vec3 center;
         std::vector<Reach> reaches;
         auto position=scene.Find(d.terrain)->transform.position;
+        std::vector<Bed> beds;
+        if(d.shape==Draft::River && !Ribbon(d,lake,reaches,error))return false;
+        if(!d.second && !JoinedBeds(d,c,reaches,beds,position,source,error))return false;
         if(d.shape!=Draft::Lake){
             if(d.shape==Draft::Coastline){
                 if(!Coast(d,position,source,lake,reaches,error))return false;
             }else{
-                if(!Ribbon(d,lake,reaches,error))return false;
                 if(d.second){
                     if(!PairChannel(d,position,scene.Find(d.second)->transform.position,
                                     source,other,reaches,error))return false;
@@ -332,7 +455,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         SceneFluidVolumeComponent grid;
         glm::vec3 gridPosition;
         if(advanced && !BuildGrid(d,reaches,scene,grid,gridPosition,error))return false;
-        if(!SaveBase(folder,hash,bytes,error) ||
+        if((beds.empty() && !SaveBase(folder,hash,bytes,error)) ||
            (d.second && !SaveBase(folder,otherHash,otherBytes,error)))return false;
         TerrainRevision::Products products,peerProducts;
         auto cook=[&](const TerrainV2::Source& input,TerrainRevision::Products& out,std::string& fingerprint){
@@ -343,10 +466,30 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
             return true;
         };
         std::string fingerprint,peerFingerprint;
-        if(!cook(source,products,fingerprint) ||
+        Bed* first=nullptr;
+        unsigned touched=0;
+        for(auto& b:beds){
+            auto next=b.patch.original;
+            b.patch.Samples(source,[&](unsigned i,unsigned k){
+                b.touched|=next.heights[i]!=source.heights[k];
+                next.heights[i]=source.heights[k];
+            });
+            if(!b.touched && !b.previous)continue;
+            if(b.touched){
+                if(!first)first=&b;
+                ++touched;
+                auto dry=TerrainV2::Serialize(b.patch.original);
+                b.base=SceneFingerprintSha256(dry);
+                if(!SaveBase(folder,b.base,dry,error))return false;
+            }
+            if(!cook(next,b.products,b.fingerprint))return false;
+        }
+        if(!beds.empty() && !first)return Fail(error,"No terrain samples changed. Check water depth and placement.");
+        if((beds.empty() && !cook(source,products,fingerprint)) ||
            (d.second && !cook(other,peerProducts,peerFingerprint)))return false;
         doc.BeginEdit();
-        TerrainRevision::Install(scene.Find(d.terrain),products);
+        if(!first)TerrainRevision::Install(scene.Find(d.terrain),products);
+        for(auto& b:beds)if(b.previous || b.touched)TerrainRevision::Install(scene.Find(b.id),b.products);
         if(d.second)TerrainRevision::Install(scene.Find(d.second),peerProducts);
         std::vector<unsigned long long> ids;
         std::ostringstream state;
@@ -376,20 +519,26 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         recipe<<' '<<ids.size();
         for(auto section:ids)recipe<<' '<<section;
         recipe<<'\n'<<SceneFingerprintSha256(state.str())<<'\n';
-        if(d.second){
+        if(d.second || first){
             auto binding=[&](auto tile,const auto& base,const auto& revision){
                 auto p=scene.Find(tile)->transform.position;
                 recipe<<tile<<' '<<base<<' '<<revision<<' '<<p.x<<' '<<p.y<<' '<<p.z<<'\n';
             };
-            binding(d.terrain,hash,products.terrain);
-            binding(d.second,otherHash,peerProducts.terrain);
+            if(first){
+                recipe<<"beds1 "<<touched<<'\n';
+                for(auto& b:beds)if(b.touched)binding(b.id,b.base,b.products.terrain);
+            }else{
+                binding(d.terrain,hash,products.terrain);
+                binding(d.second,otherHash,peerProducts.terrain);
+            }
         }
         std::vector<AuthoringOutput> outputs;
         auto publish=[&](const auto& revision,const auto& base,const auto& product){
             auto target=folder/(revision+".lake");
             outputs.push_back({target.string(),std::to_string(id)+" "+base+" "+product+recipe.str(),{},false});
         };
-        publish(products.terrain,hash,fingerprint);
+        if(!first)publish(products.terrain,hash,fingerprint);
+        for(auto& b:beds)if(b.touched)publish(b.products.terrain,b.base,b.fingerprint);
         if(d.second)publish(peerProducts.terrain,otherHash,peerFingerprint);
         if(!PublishAuthoringOutputs(folder.string(),outputs,error)){
             doc.CancelEdit();return false;
@@ -398,6 +547,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         if(!doc.ValidationError().empty()){error=doc.ValidationError();return false;}
         d.reaches=std::move(ids);
         d.water=id;d.original=hash;d.revision=products.terrain;d.scene=doc.Path();
+        if(first){d.terrain=first->id;d.original=first->base;d.revision=first->products.terrain;}
         if(d.second){d.secondOriginal=otherHash;d.secondRevision=peerProducts.terrain;}
         doc.Select(id);
         return true;
@@ -480,7 +630,9 @@ void Controls(Draft& d, EditorContext& c) {
             session.active=session.active==EditorToolSession::Body?EditorToolSession::Select:EditorToolSession::Body;
         const auto* body=scene.Find(d.water);
         WorldDraft::Target(body?body->name.c_str():nullptr,unsigned(d.points.size()),session.waterDirty,c.document.IsDirty());
-        WorldDraft::Ground(scene,d.terrain,d.second);
+        if(!d.second && d.mode==Draft::Mode::Basic)
+            ImGui::TextWrapped(d.shape==Draft::Coastline?"Coast extends to connected outer edges":"Banks follow connected terrain");
+        else WorldDraft::Ground(scene,d.terrain,d.second);
         const auto space=ImGui::GetContentRegionAvail().x, gap=ImGui::GetStyle().ItemSpacing.x;
         if(!d.water && d.points.empty()){
             const char* labels[]={"Pond","River","Coast"};
@@ -568,7 +720,7 @@ void Controls(Draft& d, EditorContext& c) {
             }
         }
         if(!EditorDesign::Disclosure("More water settings",false,0,0,true))return;
-        if(!d.water && WorldDraft::LandscapeTargets(scene,d.terrain,d.shape==Draft::River?&d.second:nullptr))
+        if(!d.water && WorldDraft::LandscapeTargets(scene,d.terrain,d.shape==Draft::River?&d.second:nullptr,nullptr,basic?"Automatic":"This tile only"))
             d.message.clear();
         ImGui::TextWrapped("Target, bank and outline");
         ImGui::BeginDisabled(session.waterDirty);
@@ -624,6 +776,19 @@ static void CheckEdges(Draft& d,EditorContext& c,WorldSketch& sketch,
     if(g.inset<=0)return;
     auto center=tile->transform.position;
     auto span=g.half;
+    if(!d.second && d.mode==Draft::Mode::Basic){
+        std::vector<SceneObjectId> ids;
+        std::string why;
+        if(!LandscapeScope::DiscoverPlanar(scene,*tile,[](const auto&){return true;},ids,why))return;
+        auto lo=glm::vec2(center.x,center.z)-span,hi=lo+span*2.f;
+        for(auto id:ids){
+            const auto p=scene.Find(id)->transform.position;
+            lo=glm::min(lo,glm::vec2(p.x,p.z)-span);
+            hi=glm::max(hi,glm::vec2(p.x,p.z)+span);
+        }
+        span=(hi-lo)*.5f;
+        center.x=lo.x+span.x;center.z=lo.y+span.y;
+    }
     if(d.second){
         const auto* other=scene.Find(d.second);
         if(!other || !LandscapeScope::Edge(*tile,*other))return;
@@ -732,6 +897,20 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
             glm::vec2 along(sea.y,-sea.x);
             auto h=tile->render->halfExtents;
             auto pos=tile->transform.position;
+            if(d.mode==Draft::Mode::Basic){
+                std::vector<SceneObjectId> ids;
+                std::string error;
+                const auto& scene=c.document.GetScene();
+                if(!LandscapeScope::DiscoverPlanar(scene,*tile,[](const auto&){return true;},ids,error))return drawing;
+                auto lo=pos-h,hi=pos+h;
+                for(auto id:ids){
+                    auto p=scene.Find(id)->transform.position;
+                    lo=glm::min(lo,p-h);
+                    hi=glm::max(hi,p+h);
+                }
+                pos=(lo+hi)*.5f;
+                h=(hi-lo)*.5f;
+            }
             float extent=std::abs(glm::dot(along,glm::vec2(h.x,h.z)));
             auto path=d.points;
             if(glm::dot(path.back()-path.front(),along)<0)std::reverse(path.begin(),path.end());

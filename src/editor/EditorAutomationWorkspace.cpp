@@ -5,6 +5,7 @@
 #include "AuthoringJSON.h"
 #include "ComponentEditors.h"
 #include "EditorApplication.h"
+#include "EditorContext.h"
 #include "EditorAutomation.h"
 #include "EngineHost.h"
 #include "InteractivePlay.h"
@@ -898,10 +899,41 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         return;
     }
 
+    if (std::string(route) == "water-relocate") {
+        if (frame == 16) {
+            EditorRequests requests;
+            auto ctx=app.Context(requests);
+            LakeBrush::Draft d, loaded;
+            std::string error;
+            bool ok=LakeBrush::Load(d,ctx,error,53);
+            const auto stale=d;
+            for(auto& p:d.points)p+=glm::vec2(32,32);
+            d.depth=2;
+            ok=ok && LakeBrush::Apply(d,ctx,error) && LakeBrush::Load(loaded,ctx,error,53) &&
+               loaded.points==d.points && loaded.water==d.water && loaded.depth==2;
+            navigationCheck(ok,"relocated water");
+            if(ok){
+                auto prior=stale;
+                navigationCheck(!LakeBrush::Apply(prior,ctx,error) && !LakeBrush::Load(loaded,ctx,error,50),
+                                "released bed and refused stale draft");
+                doc.Undo();
+                navigationCheck(!doc.IsDirty() && LakeBrush::Load(loaded,ctx,error,50) &&
+                                loaded.points==stale.points,"undo entire relocation");
+                doc.Redo();
+                navigationCheck(LakeBrush::Load(loaded,ctx,error,53) && loaded.points==d.points,"redo relocation");
+            }
+            std::fprintf(stderr,"[water relocation] %s\n",error.c_str());
+        }
+        chord(22,ImGuiKey_S);
+        if(frame==38)app.m_quit=true;
+        return;
+    }
     const bool roadStrip = std::string(route) == "terrain-strip";
     const bool roadTee = std::string(route) == "terrain-tee";
     const bool roadBlock = roadStrip || roadTee || std::string(route) == "terrain-cross";
-    if (roadBlock || std::string(route) == "world-inspector") {
+    const bool riverBlock = std::string(route) == "terrain-river";
+    const bool waterBlock = riverBlock || std::string(route) == "terrain-pond";
+    if (waterBlock || roadBlock || std::string(route) == "world-inspector") {
         auto &viewport = app.m_sceneViewport;
         auto activate = [&](int at, const char *panel, const char *button) {
             if (frame != at) return;
@@ -918,16 +950,57 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                             frame == at ? -1 : int(frame == at+2));
         };
         if (frame == 12) {
-            doc.Select(roadBlock ? 50 : 1);
-            if (roadBlock) viewport.camera.SetPose({}, 180.f, -87.f);
+            doc.Select((roadBlock || waterBlock) ? 50 : 1);
+            if (roadBlock || waterBlock) viewport.camera.SetPose({}, 180.f, -87.f);
             viewport.camera.LookAt(glm::vec3(0), 48);
         }
         if (frame == 16) screenshot(std::string(autotest) + ".terrain.png");
-        if (frame == 18 || (!roadBlock && frame == 60)) {
+        if (frame == 18 || (!roadBlock && !waterBlock && frame == 60)) {
             auto *panel = draftPanel("Inspector component properties");
             navigationCheck(panel != nullptr, "selected landscape tools");
-            if (panel) ImGui::ActivateItemByID(ImHashStr(frame == 18 ? "Draw road" : "Draw water",
+            if (panel) ImGui::ActivateItemByID(ImHashStr(frame == 18 && !waterBlock ? "Draw road" : "Draw water",
                                                          0, panel->GetID("Landscape tools")));
+        }
+        if (waterBlock) {
+            auto &d = viewport.lake;
+            if (riverBlock) activate(25,"Water draft","River");
+            if (riverBlock) {
+                place(32,0,17);
+                place(40,0,-17);
+            } else {
+                place(30,-10,-13);
+                place(37,10,-13);
+                place(44,10,13);
+                place(51,-10,13);
+            }
+            auto count = [&] {
+                unsigned n = 0;
+                for (const auto &o : doc.GetScene().Objects())
+                    if (o.landscape && o.landscape->asset != "9ee34b6e47363c25384e6c54c60fdb58") ++n;
+                return n;
+            };
+            if (frame == 57) {
+                navigationCheck(!doc.IsDirty() && !count() && !d.second && d.terrain == 50 &&
+                                d.points.size() == (riverBlock ? 2 : 4) && !d.edgeGuide.outside,
+                                "automatic water preview");
+                screenshot(std::string(autotest)+".preview.png");
+            }
+            activate(61,"Water draft","Apply");
+            if (frame == 68) {
+                std::fprintf(stderr,"[water] %s %u beds %zu points\n",d.message.c_str(),count(),d.points.size());
+                navigationCheck(count()==4 && doc.IsDirty() && d.water, "water on four beds");
+            }
+            chord(70,ImGuiKey_Z);
+            if (frame == 76) navigationCheck(!doc.IsDirty() && !count(), "undo all water beds");
+            chord(79,ImGuiKey_Y);
+            if (frame == 85) navigationCheck(doc.IsDirty() && count()==4, "redo all water beds");
+            chord(88,ImGuiKey_S);
+            if (frame == 102) {
+                navigationCheck(!doc.IsDirty() && count()==4, "saved connected terrain");
+                screenshot(std::string(autotest)+".applied.png");
+            }
+            if (frame == 110) app.m_quit = true;
+            return;
         }
         if (frame == 24) navigationCheck(ui.session.active == EditorToolSession::Route, "draw road immediately");
         if (roadBlock) {
