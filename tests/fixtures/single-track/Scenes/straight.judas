@@ -1,0 +1,109 @@
+JudasScene 3
+settings
+  name "Single-track straight road"
+  world-origin 0 0 0
+  sun-direction 0.4 0.7 0.35
+  sun-color 1 0.98 0.92
+  ambient 0.16 0.17 0.19
+  fidelity-policy none
+  next-id 6
+end
+
+object 1 "Road"
+  position 0 -0.1 0
+  rotation 1 0 0 0
+  scale 1 1 1
+  body static box
+  body.half-extents 20 0.1 60
+  body.radius 0.5
+  body.mass 1
+  body.friction 0.9
+  body.restitution 0.1
+  body.initial-velocity 0 0 0
+  body.managed false
+  body.compound-count 0
+end
+
+object 2 "Gravity"
+  position 0 0 0
+  rotation 1 0 0 0
+  scale 1 1 1
+  gravity uniform 9.81
+  gravity.region sphere 1000
+end
+
+object 3 "Bicycle frame and rider"
+  scripts 1
+  script.0.id 1
+  script.0.asset "0b8f54255aa34fb09d7db60bbf5323bf"
+  script.0.enabled true
+  script.0.properties "{\"front\":{\"entity\":\"4\"},\"rear\":{\"entity\":\"5\"},\"assist\":true}"
+  position 0 0.76 0
+  rotation 1 0 0 0
+  scale 1 1 1
+  body dynamic box
+  body.half-extents 0.12 0.24 0.56
+  body.radius 0.5
+  body.mass 75
+  body.friction 0.6
+  body.restitution 0.1
+  body.initial-velocity 0 0 0
+  body.managed true
+  body.compound-count 0
+end
+
+object 4 "Steerable front wheel"
+  parent 3
+  wheel.enabled true
+  wheel.chassis 3
+  wheel.mount 0 -0.14 -0.7
+  wheel.orientation 1 0 0 0
+  wheel.radius 0.32
+  wheel.width 0.035
+  wheel.minLength 0.12
+  wheel.restLength 0.35
+  wheel.maxLength 0.45
+  wheel.springStiffness 7500
+  wheel.damping 650
+  wheel.spinInertia 0.12
+  wheel.reboundRatio 1
+  wheel.longitudinalStiffness 12
+  wheel.lateralStiffness 10
+  wheel.friction 1.05
+  wheel.rollingResistance 0.005
+  wheel.collisionLayer 0
+  wheel.collisionMask 18446744073709551615
+  wheel.requiredTags 0
+  wheel.excludedTags 0
+  position 0 -0.49 -0.7
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 5 "Driven rear wheel"
+  parent 3
+  wheel.enabled true
+  wheel.chassis 3
+  wheel.mount 0 -0.14 0.7
+  wheel.orientation 1 0 0 0
+  wheel.radius 0.32
+  wheel.width 0.035
+  wheel.minLength 0.12
+  wheel.restLength 0.35
+  wheel.maxLength 0.45
+  wheel.springStiffness 7500
+  wheel.damping 650
+  wheel.spinInertia 0.12
+  wheel.reboundRatio 1
+  wheel.longitudinalStiffness 12
+  wheel.lateralStiffness 10
+  wheel.friction 1.05
+  wheel.rollingResistance 0.005
+  wheel.collisionLayer 0
+  wheel.collisionMask 18446744073709551615
+  wheel.requiredTags 0
+  wheel.excludedTags 0
+  position 0 -0.49 0.7
+  rotation 1 0 0 0
+  scale 1 1 1
+end

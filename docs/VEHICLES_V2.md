@@ -65,6 +65,14 @@ no artificial articulation limit or anti-jackknife rotation lock is applied.
 
 The [Vehicle V2 Workshop](../projects/vehicle_v2_workshop/README.md) provides the editable towing example.
 
+## Single-track steering on a level road
+
+The [headless bike project](../tests/fixtures/single-track/Bike.judasproj) carries a 75 kg frame and rider on two 35 mm-wide tyres mounted 1.4 m apart along the chassis centreline. To try the controller in a project, attach [rider.js](../tests/fixtures/single-track/Assets/Scripts/rider.js) to the dynamic chassis and bind its `front` and `rear` entity properties to the respective wheel owners. The example uses +Y up, −Z forward and a stationary level road.
+
+The rear wheel targets 3.2 m/s with −20 to +28 N·m of torque. Above 1.2 m/s the script measures chassis roll and roll rate and steers the front tyre into the lean, up to 0.55 rad. Lateral grip at the road supplies the correcting impulse. Clearing `assist` leaves the same cruise controller active for comparison. Both wheels must report positive contact load. If either loses support, the next fixed update releases steering and drive.
+
+The `single-track-balance` validation gate applies a roll impulse in each direction, compares assisted recovery with an unassisted fall, then drives off a road edge. This fixture covers moving straight ahead under small disturbances. Standstill balance, banked roads, rider input and high-speed cornering remain outside its tested envelope.
+
 ## Tyres, drive and sleep
 
 The two tangent rows share a Coulomb disk, with coefficient `sqrt(wheelFriction * groundFriction)`. Running response uses load-scaled `longitudinalStiffness` and `lateralStiffness`; low-speed contact uses static grip. Slip can exceed available grip. No hidden driving aid, artificial energy clamp or vehicle pose integrator is applied.
@@ -87,4 +95,4 @@ Modern SaveService participants preserve authored settings, commands, chassis st
 
 The implementation has no new graphics-backend dependency. Qualification on Linux does not certify Windows, Android, browser hardware or cross-platform bit-identical determinism. Consult [development readiness](DEVELOPMENT_READINESS.md) for executed platforms.
 
-Deliberately deferred: motorcycle balancing, full wheel gyroscopic transport, traction/stability aids, native vehicle replication, deformable tyres and continuous deforming single-chassis crash response. Reusable joints support trailers and articulation; heavy-machine tracks/hydraulics and aviation/boat dynamics are separate capabilities, not automatically provided by wheel presets.
+Deliberately deferred: general motorcycle balancing, full wheel gyroscopic transport, traction/stability aids, native vehicle replication, deformable tyres and continuous deforming single-chassis crash response. Reusable joints support trailers and articulation; heavy-machine tracks/hydraulics and aviation/boat dynamics are separate capabilities, not automatically provided by wheel presets.

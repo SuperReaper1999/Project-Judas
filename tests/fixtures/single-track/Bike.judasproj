@@ -1,0 +1,6 @@
+JudasProject 1
+name "Single-track steering"
+startup-scene "Scenes/straight.judas"
+assets-dir "Assets"
+scenes-dir "Scenes"
+saves-dir "Saves"
