@@ -43,7 +43,7 @@ export default class {
   this.state.offline=network.mode==='offline';
   this.state.beforePort=network.port;
   if(this.props.role==='host'){
-   network.host({address:'127.0.0.1',port:this.props.port,controls:['thrust','activate']});
+   network.host({address:'127.0.0.1',port:this.props.port,maxPeers:16,controls:['thrust','activate']});
    this.entry=network.replicate(world.entity('2'),{owner:'host',state:{value:7}});
    this.state.info=[network.mode,network.status,network.peerId,network.port,network.error,this.entry.generation];
    const neutral=network.replicate(world.entity('3'));this.state.defaultState=neutral.state===null;neutral.state=[1,true];this.state.arrayState=Array.isArray(neutral.state);neutral.state={items:[{name:'jacket',qty:2}],tag:null};

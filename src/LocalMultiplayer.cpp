@@ -20,7 +20,23 @@ void LocalPlayers::ReleasePresentationTargets() {
     }
     renderer = nullptr;
 }
-LocalPlayers::Player* LocalPlayers::Create(const std::string& name,const InputMap& map,std::string& error){if(players.size()>=8||name.size()>128){error="At most eight players and 128-byte names";return nullptr;}Player p;p.id=nextPlayer++;p.name=name;if(!p.input.SetMap(map,error))return nullptr;auto id=p.id;return &players.emplace(id,std::move(p)).first->second;}
+LocalPlayers::Player* LocalPlayers::CreatePlayer(const std::string& name,const InputMap& map,bool sessionOwned,std::string& error){
+ if(name.size()>128){error="Player names must be at most 128 bytes";return nullptr;}
+ Player p;p.id=nextPlayer++;p.name=name;p.sessionOwned=sessionOwned;
+ if(!p.input.SetMap(map,error))return nullptr;
+ if(sessionOwned)p.input.SetLogicalMode(true);
+ auto id=p.id;return &players.emplace(id,std::move(p)).first->second;
+}
+LocalPlayers::Player* LocalPlayers::Create(const std::string& name,const InputMap& map,std::string& error){
+ const auto local=std::count_if(players.begin(),players.end(),[](const auto& pair){return !pair.second.sessionOwned;});
+ if(local>=8){error="At most eight local players";return nullptr;}
+ return CreatePlayer(name,map,false,error);
+}
+LocalPlayers::Player* LocalPlayers::CreateSessionPlayer(const std::string& name,const InputMap& map,std::string& error){
+ const auto remote=std::count_if(players.begin(),players.end(),[](const auto& pair){return pair.second.sessionOwned;});
+ if(remote>=16){error="At most sixteen session players";return nullptr;}
+ return CreatePlayer(name,map,true,error);
+}
 LocalPlayers::Player* LocalPlayers::Find(uint64_t id){auto it=players.find(id);return it==players.end()?nullptr:&it->second;}
 const LocalPlayers::Player* LocalPlayers::Find(uint64_t id)const{auto it=players.find(id);return it==players.end()?nullptr:&it->second;}
 bool LocalPlayers::Remove(uint64_t id){auto it=players.find(id);if(it==players.end())return false;if(renderer)renderer->DestroyRenderTarget(it->second.target);for(auto t=touchOwners.begin();t!=touchOwners.end();)if(t->second==id)t=touchOwners.erase(t);else ++t;players.erase(it);return true;}

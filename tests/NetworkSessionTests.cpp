@@ -820,9 +820,113 @@ void AnimatedCrowd(const fs::path& root) {
     Check(driver.Until([&]{return visible(first)&&visible(second)&&visible(late);}),"crowd despawn leaves control");
 }
 
+void SixteenPeerSession(const fs::path& root) {
+    Content content(root / "project");
+    Instance host(content);
+    std::string error, boxId;
+    for (int i = 0; i < 8; ++i) {
+        auto* local = host.world.Players().Create("host local " + std::to_string(i), content.project.Settings().input, error);
+        Check(local != nullptr, "host retains an ordinary local input player: " + error);
+    }
+    NetworkSession::Options options;
+    options.address = "127.0.0.1";
+    options.port = 0;
+    options.maxPeers = 16;
+    options.controls = {"move_x"};
+    Check(host.Net().Host(options, error), "opt-in sixteen-peer host starts: " + error);
+    Driver driver{content, host, {}};
+    Check(driver.Until([&] { return host.Net().Status() == "listening"; }), "sixteen-peer listener passes content identity");
+    Check(host.Net().Replicate(2, "host", "{\"scale\":16}", boxId, error), "host registers physical baseline");
+    options.port = host.Net().Port();
+    std::vector<std::unique_ptr<Instance>> clients;
+    for (int i = 0; i < 16; ++i) {
+        clients.push_back(std::make_unique<Instance>(content));
+        driver.clients.push_back(clients.back().get());
+        options.name = "client " + std::to_string(i);
+        Check(clients.back()->Net().Join(options, error), "client starts content-checked join: " + error);
+    }
+    auto allConnected = [&] {
+        return std::all_of(clients.begin(), clients.end(), [](const auto& client) {
+            return client->Net().Status() == "connected";
+        });
+    };
+    Check(driver.Until(allConnected, 1200), "sixteen TCP clients finish content-checked session joins");
+    Check(driver.Until([&] {
+        return std::all_of(clients.begin(), clients.end(), [&](const auto& client) {
+            const auto entries = client->Net().Entries();
+            const auto* entry = FindEntry(entries, boxId);
+            SceneTransform presentation;
+            return client->Net().Peers().size() == 17 && entry &&
+                   entry->state == "{\"scale\":16}" && client->Net().Presentation(2, presentation);
+        });
+    }, 1200), "all sixteen clients receive complete roster and physical baseline");
+    std::set<std::string> ids;
+    for (const auto& client : clients) ids.insert(client->Net().PeerId());
+    Check(ids.size() == 16 && host.Net().Peers().size() == 17 && host.world.Players().All().size() == 24,
+          "sixteen distinct remote identities coexist with eight ordinary local players");
+    auto& last = *clients.back();
+    Check(last.Net().SendInput({{"move_x", .75f}}, error) &&
+          driver.Until([&] { auto values = host.Net().Input(last.Net().PeerId());
+              return values.count("move_x") && values.at("move_x") == .75f; }),
+          "late peer reaches its own authoritative input route");
+    Check(host.Net().Input(clients.front()->Net().PeerId()).empty(), "late peer input cannot leak to early peer");
+    Check(last.Net().SetInterest({1000, 0, 0}, 1, error) &&
+          driver.Until([&] { return !FindEntry(last.Net().Entries(), boxId); }),
+          "late peer exits interest while fifteen other clients remain connected");
+    Check(last.Net().SetInterest({0, 0, 0}, 100, error) &&
+          driver.Until([&] { return FindEntry(last.Net().Entries(), boxId); }),
+          "late peer re-enters with a complete physical baseline");
+    const auto priorId = last.Net().PeerId();
+    // Pause only this client's network pump. The server's receive-idle deadline
+    // closes the socket while the other fifteen clients continue to exchange data.
+    driver.clients.pop_back();
+    driver.Pump(660);
+    driver.clients.push_back(&last);
+    Check(driver.Until([&] {
+        for (const auto& peer : host.Net().Peers()) if (peer.id == priorId) return !peer.connected;
+        return false;
+    }) && driver.Until([&] { return last.Net().Status() == "disconnected"; }),
+          "host idles out one peer while retaining its reconnect reservation");
+    Check(host.Net().Input(priorId).empty(), "leave neutralizes held authoritative input");
+    options.name = "reconnecting client";
+    Check(last.Net().Join(options, error) &&
+          driver.Until([&] { return last.Net().Status() == "connected"; }, 1200),
+          "late peer reconnects at full reserved capacity");
+    Check(last.Net().PeerId() == priorId &&
+          driver.Until([&] {
+              const auto entries = last.Net().Entries();
+              const auto* entry = FindEntry(entries, boxId);
+              SceneTransform presentation;
+              return entry && entry->state == "{\"scale\":16}" &&
+                     last.Net().Presentation(2, presentation) && last.Net().Peers().size() == 17;
+          }),
+          "reconnect retains identity and receives a fresh baseline and full roster");
+    Check(host.Net().Stats().transport.backpressure == 0 && host.Net().Stats().transport.rejected == 0,
+          "sixteen-client fixture stays within transport queues and admission bounds");
+    Instance excess(content);
+    driver.clients.push_back(&excess);
+    options.name = "excess client";
+    Check(excess.Net().Join(options, error) &&
+          driver.Until([&] { return excess.Net().Status() == "disconnected"; }),
+          "seventeenth remote identity is refused at the configured transport capacity");
+    Check(host.Net().Peers().size() == 17 && allConnected(),
+          "capacity refusal leaves sixteen established session peers unchanged");
+    for (auto& client : clients) client->Net().Close();
+    excess.Net().Close();
+    host.Net().Close();
+    Check(host.world.Players().All().size() == 8, "closing session releases sixteen remotes and retains eight local players");
+}
+
 int main(int argc, char** argv) {
     if(argc==6&&std::string(argv[1])=="--rig-observer")return RigObserver(argv[2],std::stoul(argv[3]),argv[4],std::string(argv[5])=="empty");
     try {
+        if (argc == 3 && std::string(argv[1]) == "--scale16") {
+            const fs::path root = fs::absolute(argv[2]);
+            Check(!fs::exists(root), "fresh sixteen-peer evidence directory");
+            SixteenPeerSession(root);
+            std::printf("CHECKS %u failures 0\n", checks);
+            return 0;
+        }
         if (argc == 4 && std::string(argv[1]) == "--process-host")
             return ProcessHost(fs::absolute(argv[2]), std::stod(argv[3]));
         if (argc == 7 && std::string(argv[1]) == "--process-client")

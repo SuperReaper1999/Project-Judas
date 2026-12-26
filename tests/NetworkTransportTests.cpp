@@ -332,6 +332,57 @@ int main() {
         RawClose(raw);
     }
     {
+        NetworkTransport server;
+        auto sixteen = settings;
+        sixteen.maxPeers = 16;
+        sixteen.maxFrameBytes = 128;
+        sixteen.maxQueuedBytes = 260;
+        sixteen.bytesPerSecond = 8;
+        sixteen.idleTimeoutMs = 100000;
+        Check(server.Listen("127.0.0.1", 0, sixteen, error), "opt-in sixteen-peer transport listens");
+        double now = 0;
+        Events events;
+        std::vector<RawSocket> sockets;
+        std::vector<uint32_t> peers;
+        for (int i = 0; i < 16; ++i) {
+            RawSocket socket = RawConnect(server.BoundPort());
+            if (socket != BadSocket) sockets.push_back(socket);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            do { Tick(server, now, events, 0); }
+            while (Count(events, Type::Connected) <= peers.size() &&
+                   std::chrono::steady_clock::now() < deadline);
+            if (Count(events, Type::Connected) > peers.size()) peers.push_back(events.back().peer);
+        }
+        Check(sockets.size() == 16 && peers.size() == 16,
+              "sixteen real TCP endpoints enter bounded transport peer table");
+        bool queued = peers.size() == 16;
+        for (auto peer : peers) {
+            queued &= server.Send(peer, std::string(100, 'a'), false, error);
+            queued &= server.Send(peer, std::string(100, 'b'), false, error);
+            queued &= !server.Send(peer, std::string(100, 'c'), false, error);
+            queued &= server.PendingBytes(peer) == 208;
+        }
+        Check(queued && server.GetStats().backpressure == 16,
+              "each of sixteen peers has an independent atomic queue limit");
+        std::vector<std::string> wire(sockets.size());
+        for (int tick = 0; tick < 35; ++tick) {
+            Tick(server, now, events, 1);
+            for (size_t i = 0; i < sockets.size(); ++i) RawRead(sockets[i], wire[i]);
+        }
+        bool drained = wire.size() == 16;
+        for (size_t i = 0; i < peers.size() && i < wire.size(); ++i)
+            drained &= wire[i] == Frame(std::string(100, 'a')) + Frame(std::string(100, 'b')) &&
+                       server.PendingBytes(peers[i]) == 0;
+        Check(drained, "all sixteen reliable queues drain in FIFO order without peer starvation");
+        bool inbound = sockets.size() == 16;
+        for (size_t i = 0; i < sockets.size(); ++i)
+            inbound &= RawSend(sockets[i], Frame(std::to_string(i)));
+        for (int tick = 0; tick < 5; ++tick) Tick(server, now, events, 1);
+        Check(inbound && Count(events, Type::Message) == 16,
+              "all sixteen clients deliver a complete inbound frame under one shared event cap");
+        for (auto socket : sockets) RawClose(socket);
+    }
+    {
         NetworkTransport listener;
         Check(listener.Listen("127.0.0.1", 0, settings, error), "refused-connect fixture obtains an unused local port");
         const uint16_t port = listener.BoundPort();

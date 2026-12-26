@@ -20,11 +20,14 @@ public:
   std::map<std::string,std::map<std::string,float>> sourceValues;
   float fov=70,nearPlane=.1f,farPlane=500;CategoryMask renderMask=~CategoryMask(0);
   CameraLens lens;
+  bool sessionOwned=false;
   RenderTargetHandle target;glm::ivec2 attemptedSize{0};bool attemptedLinear=false;std::string renderError;bool baseline=true;std::set<std::uint64_t> touchSources;std::set<std::string> connectedDevices;
  };
  std::shared_ptr<InputDeviceHub> devices;
  ~LocalPlayers();
  Player* Create(const std::string& name,const InputMap& map,std::string& error);
+ // NetworkSession uses logical input players without consuming local-device slots.
+ Player* CreateSessionPlayer(const std::string& name,const InputMap& map,std::string& error);
  bool Remove(std::uint64_t id);Player* Find(std::uint64_t id);const Player* Find(std::uint64_t id)const;
  bool Assign(std::uint64_t id,const InputDeviceHub& hub,Assignment assignment,std::string& error);
  bool Unassign(std::uint64_t id,const std::string& device);
@@ -39,6 +42,7 @@ public:
  static bool ValidRect(glm::vec4 rect);
  static glm::ivec2 ViewSize(glm::vec4 rect,int width,int height);
 private:
+ Player* CreatePlayer(const std::string& name,const InputMap& map,bool sessionOwned,std::string& error);
  std::map<std::uint64_t,Player> players;std::map<std::uint64_t,std::uint64_t> touchOwners;
  std::uint64_t revision=0,lastFrame=~std::uint64_t(0);Renderer* renderer=nullptr;
 };

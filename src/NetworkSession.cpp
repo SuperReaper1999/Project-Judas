@@ -179,7 +179,7 @@ struct NetworkSession::Impl {
  explicit Impl(RuntimeWorld& w):world(w){}
  void Gate(bool value){if(auto c=world.SceneControl())c->networkActive=value;}
  bool ValidOptions(const Options& o,bool host,std::string& e){
-  if(o.address.empty()||o.address.size()>15||o.port>65535||(!host&&!o.port)||o.maxPeers<1||o.maxPeers>7||o.snapshotHz<1||o.snapshotHz>30||o.name.size()>64||o.controls.size()>32){e="Invalid network options (IPv4, port, 1..7 peers, 1..30 Hz, 32 controls)";return false;}
+  if(o.address.empty()||o.address.size()>15||o.port>65535||(!host&&!o.port)||o.maxPeers<1||o.maxPeers>16||o.snapshotHz<1||o.snapshotHz>30||o.name.size()>64||o.controls.size()>32){e="Invalid network options (IPv4, port, 1..16 peers, 1..30 Hz, 32 controls)";return false;}
   std::set<std::string> controls;for(auto& name:o.controls)if(name.empty()||name.size()>64||!controls.insert(name).second){e="Control names must be distinct nonempty strings up to 64 bytes";return false;}
   auto c=world.SceneControl();auto* r=world.Resources();if(!c||c->ComposedProject()||c->ProjectConfig().ModSession()||!r||!r->Assets()||!r->Jobs()){e="Networking requires a modern, single-scene, unmodded project with resources/jobs";return false;}
   if(host)for(auto& name:o.controls){auto* entry=c->ProjectConfig().Settings().input.Find(name);if(!entry||entry->vector){e="Network controls must name project scalar actions/axes";return false;}}
@@ -200,7 +200,7 @@ struct NetworkSession::Impl {
  void Welcome(uint32_t socket,const Json& j){
   std::string hash,name,secret;if(!Text(j,"content",hash,64)||hash!=content||!Text(j,"name",name,64)||!Text(j,"token",secret,160)||j.value("version",0)!=2){Reject(socket,"Protocol/content mismatch or invalid hello");return;}
   Remote* remote=nullptr;for(auto& pair:peers)if(!secret.empty()&&pair.second.secret==secret&&!pair.second.peer.connected&&now-pair.second.absent<15)remote=&pair.second;
-  if(!remote){if(peers.size()>=options.maxPeers){Reject(socket,"Session peer/reservation capacity reached");return;}Remote r;r.peer.id=std::to_string(nextPeer++);r.peer.name=name;r.secret=Token();std::string e;auto* player=world.Players().Create(name,world.SceneControl()->ProjectConfig().Settings().input,e);if(!player){Reject(socket,e);return;}player->input.SetLogicalMode(true);r.peer.player=player->id;remote=&peers.emplace(r.peer.id,std::move(r)).first->second;}
+  if(!remote){if(peers.size()>=options.maxPeers){Reject(socket,"Session peer/reservation capacity reached");return;}Remote r;r.peer.id=std::to_string(nextPeer++);r.peer.name=name;r.secret=Token();std::string e;auto* player=world.Players().CreateSessionPlayer(name,world.SceneControl()->ProjectConfig().Settings().input,e);if(!player){Reject(socket,e);return;}r.peer.player=player->id;remote=&peers.emplace(r.peer.id,std::move(r)).first->second;}
   remote->sent.clear();remote->poseCredit=49152;remote->wireCredit=122880;remote->refill=simulation;
   remote->socket=socket;remote->peer.connected=true;remote->sequence=0;remote->lastInput=now;Neutral(*remote);sockets[socket]=remote->peer.id;pending.erase(socket);
   Send(socket,{{"t","welcome"},{"version",2},{"session",session},{"peer",remote->peer.id},{"token",remote->secret},{"controls",options.controls}});
@@ -224,7 +224,7 @@ struct NetworkSession::Impl {
   }
   if(type=="ping")return;
   if(type!="snapshot"||status!="connected"){Reject(1,"Unexpected server message");return;}
-  uint64_t remoteTick=0;if(!Counter(j,"tick",remoteTick)||!j.contains("entries")||!j["entries"].is_array()||j["entries"].size()>64||!j.contains("peers")||!j["peers"].is_array()||j["peers"].size()>8){Reject(1,"Invalid snapshot envelope");return;}
+  uint64_t remoteTick=0;if(!Counter(j,"tick",remoteTick)||!j.contains("entries")||!j["entries"].is_array()||j["entries"].size()>64||!j.contains("peers")||!j["peers"].is_array()||j["peers"].size()>17){Reject(1,"Invalid snapshot envelope");return;}
   if(remoteTick<=tick&&snapshots)return;
   // TCP deltas refer to the last delivered packet, even while a local
   // skeleton is loading. Membership itself is always complete.

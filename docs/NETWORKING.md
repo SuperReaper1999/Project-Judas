@@ -81,8 +81,10 @@ and interest re-entry sends the complete entry again.
 
 Default transport limits are eight connections, 65,536 payload bytes per frame,
 262,144 queued wire bytes and 131,072 bytes/second per peer in each direction.
-The session can choose tighter limits. Each peer also has at most 1,024 queued
-frames. A poll accepts at most 16 sockets, sends at most 32 socket calls per peer,
+The session defaults to four remote identities and can opt in to at most sixteen.
+Its configured capacity replaces the transport connection default; the eight
+ordinary local-player slots remain separate. Each peer also has at most 1,024
+queued frames. A poll accepts at most 16 sockets, sends at most 32 socket calls per peer,
 receives at most 32 complete messages per peer, and processes at most 65,536 bytes
 per peer in either direction. The shared event batch is bounded to 256 records and
 1 MiB of message bodies. Round-robin service prevents a low-ID sender permanently
