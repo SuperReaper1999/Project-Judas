@@ -47,7 +47,9 @@ gravity region. Single-tile edits remain independent and can break the
 match if they reach the seam. Finish the brush draft before using
 [Draw road](ROAD_SPLINES.md#cross-a-shared-edge) or
 [Draw river](PROJECT_SETTINGS_AND_WATER.md#basic-water-river).
-Grade a road before shaping a river on the same ground.
+Grade a road before shaping a river on the same ground. Each operation
+edits at most two tiles. In a larger planar grid, paired grading and river
+edits protect the edges and corners shared with unselected tiles too.
 
 **Painted contact surfaces (optional).** Select the landscape, open **Materials**
 and expand a layer under **Surface materials**. Enter a **Contact surface** name

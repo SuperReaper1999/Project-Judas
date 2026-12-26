@@ -265,8 +265,6 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         auto& scene=doc.GetScene();
         std::string otherBytes,otherHash;
         if(d.second){
-            for(const auto& o:scene.Objects())if(o.landscape && o.id!=d.terrain && o.id!=d.second)
-                return Fail(error,"Paired rivers currently require exactly two landscapes.");
             Draft peer=d;
             peer.terrain=d.second;peer.revision=d.secondRevision;peer.original=d.secondOriginal;
             if(!ReadBase(peer,c,other,error))return false;
@@ -293,6 +291,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
                 if(d.second){
                     if(!PairChannel(d,position,scene.Find(d.second)->transform.position,
                                     source,other,reaches,error))return false;
+                    if(!LandscapeScope::ProtectPair(c,d.terrain,d.second,source,other,error))return false;
                 }else if(!Channel(d,position,source,reaches,error))return false;
             }
             if(!TerrainV2::Validate(source,error))return false;

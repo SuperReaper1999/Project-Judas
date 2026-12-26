@@ -3,10 +3,17 @@
 #include "EditorDocument.h"
 #include <cmath>
 
+struct EditorContext;
+namespace TerrainV2 { struct Source; }
+
 // The Inspector and the drawing tools share the same explicit pair selection.
 // Bounds are only a discovery hint. Each operation validates the native grids
 // and its own limits before it can change the scene.
 namespace LandscapeScope {
+// Check the proposed revisions against unselected neighbours before cooking either tile.
+bool ProtectPair(EditorContext &, SceneObjectId, SceneObjectId, const TerrainV2::Source &,
+                 const TerrainV2::Source &, std::string &error);
+
 inline bool Tile(const SceneObject *o) {
     return o && o->landscape && !o->landscape->planet && o->render && o->body;
 }

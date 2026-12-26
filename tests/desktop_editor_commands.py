@@ -128,6 +128,15 @@ def check(build, out, api, size, route):
             assert outcome + ': PASS' in text and 'FAIL' not in text, log
         assert scene.read_text().count('terrain.asset ') == 2 and before[0] == path.read_bytes()
         assert len(list((project / 'Authoring').glob('*.judasterrain2'))) == 2
+        # A third, outboard tile must neither block the chosen seam nor
+        # become an implicit target. Share its immutable source deliberately.
+        if size == '1920x1080':
+            saved = scene.read_text()
+            neighbour = saved[saved.index('object 100 "Landscape '):]
+            start = '  position -48 0 0' if api == 'opengl' else '  position 0 0 -48'
+            assert neighbour.count(start) == 1 and neighbour.count('terrain.asset ') == 1
+            third = neighbour.replace('object 100 ', 'object 101 ').replace(start, start.replace('-48', '-96'))
+            scene.write_text(saved.replace('next-id 101', 'next-id 102') + '\n' + third)
         env['JUDAS_EDITOR_AUTOTEST_COMMANDS'] = 'neighbour-reopen'
         log = directory / 'reopen.log'
         with log.open('w') as handle:

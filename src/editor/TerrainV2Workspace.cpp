@@ -42,6 +42,79 @@ bool ReadTile(EditorContext &c, const SceneObject &o, TerrainV2::AssetPages &pag
 }
 } // namespace
 
+// The river editor recomputes from its original dry bed. Check against the two
+// currently published revisions, including when switching modes or moving a bed.
+bool LandscapeScope::ProtectPair(EditorContext &c, SceneObjectId a, SceneObjectId b,
+                                 const TerrainV2::Source &left, const TerrainV2::Source &right,
+                                 std::string &error) {
+    const auto &scene = c.document.GetScene();
+    auto open = [&](const SceneObject &tile, TerrainV2::AssetPages &pages) {
+        const auto *asset = c.assets.Find(tile.landscape->asset);
+        if (!asset || asset->missing || asset->type != AssetType::Terrain || !pages.Open(asset->path, error)) {
+            error = "Cannot check the edges of " + tile.name + ". Restore its terrain asset first.";
+            return false;
+        }
+        return true;
+    };
+    auto half = [](const TerrainV2::Source &s) {
+        return .5f * s.spacing * glm::vec2(s.samplesX - 1, s.samplesZ - 1);
+    };
+    TerrainV2::Source published[2];
+    for (const auto &other : scene.Objects()) {
+        if (!other.landscape || other.id == a || other.id == b) continue;
+        TerrainV2::AssetPages pages;
+        if (!Tile(&other) || other.parent || other.transform.rotation != glm::quat(1,0,0,0) ||
+            other.transform.scale != glm::vec3(1)) {
+            error = "Cannot check " + other.name + ". Use upright planar landscape tiles.";
+            return false;
+        }
+        if (!open(other, pages)) return false;
+        const auto &meta = pages.Index().metadata;
+        if (meta.chart) {
+            error = "Cannot combine a planar tile pair with a planet chart.";
+            return false;
+        }
+        for (int i = 0; i != 2; ++i) {
+            const auto &owner = *scene.Find(i ? b : a);
+            const auto &edited = i ? right : left;
+            const auto delta = other.transform.position - owner.transform.position;
+            const auto gap = glm::abs(glm::vec2(delta.x, delta.z)) - half(meta) - half(edited);
+            if (gap.x > 0 || gap.y > 0) continue;
+            if (gap.x < 0 && gap.y < 0) {
+                error = other.name + " overlaps " + owner.name + ". Separate these tiles first.";
+                return false;
+            }
+            auto &old = published[i];
+            if (old.heights.empty()) {
+                TerrainV2::AssetPages current;
+                if (!open(owner, current)) return false;
+                const auto &base = current.Index().metadata;
+                if (base.samplesX != edited.samplesX || base.samplesZ != edited.samplesZ ||
+                    base.spacing != edited.spacing) {
+                    error = owner.name + " changed size. Reopen the tile pair.";
+                    return false;
+                }
+                if (!current.ReadAll(old, error)) return false;
+            }
+            // Protect the full facing edge for partial neighbours, only the
+            // common corner for diagonal tiles. Never modify a third source.
+            const unsigned nx = edited.samplesX, nz = edited.samplesZ;
+            const unsigned x0 = gap.x == 0 && delta.x > 0 ? nx - 1 : 0;
+            const unsigned z0 = gap.y == 0 && delta.z > 0 ? nz - 1 : 0;
+            const unsigned x1 = gap.x == 0 ? x0 + 1 : nx;
+            const unsigned z1 = gap.y == 0 ? z0 + 1 : nz;
+            for (unsigned z = z0; z < z1; ++z) for (unsigned x = x0; x < x1; ++x) {
+                const auto j = z * nx + x;
+                if (old.heights[j] != edited.heights[j] || old.weights[j] != edited.weights[j]) {
+                    error = "This reaches " + other.name + ". Move inward or edit that pair instead.";
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
 bool TerrainV2Editor::PairValid(const Scene &scene) const {
     if (!paired) return false;
     for (const auto *part : {&paired->a, &paired->b}) {
@@ -136,24 +209,7 @@ bool TerrainV2Editor::PublishPair(EditorContext &c) {
         right.heights[i] = source.heights[r];
         right.weights[i] = source.weights[r];
     });
-    // Don't leave an unselected neighbour with stale samples along a third edge.
-    auto safeEdges = [&](const Pair::Tile &tile, const TerrainV2::Source &old, const TerrainV2::Source &edited) {
-        const auto &owner = *doc.GetScene().Find(tile.id);
-        for (const auto &other : doc.GetScene().Objects()) {
-            if (other.id == p.a.id || other.id == p.b.id || !LandscapeScope::Edge(owner, other)) continue;
-            const auto delta = other.transform.position - tile.position;
-            const size_t x = old.samplesX, z = old.samplesZ;
-            for (size_t j = 0; j < (delta.x ? z : x); ++j) {
-                const auto i = delta.x ? j * x + (delta.x > 0 ? x - 1 : 0) : j + (delta.z > 0 ? (z - 1) * x : 0);
-                if (old.heights[i] != edited.heights[i] || old.weights[i] != edited.weights[i]) {
-                    error = "This stroke reaches " + other.name + ". Undo it and work on that edge separately.";
-                    return false;
-                }
-            }
-        }
-        return true;
-    };
-    if (!safeEdges(p.a, p.first, left) || !safeEdges(p.b, p.second, right) ||
+    if (!LandscapeScope::ProtectPair(c, p.a.id, p.b.id, left, right, error) ||
         !TerrainV2::Validate(left, error) || !TerrainV2::Validate(right, error)) return false;
     // Same immutable revisions as road grading. Neither original is overwritten
     // and the scene cannot reference only half of the new seam.

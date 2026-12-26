@@ -131,8 +131,11 @@ Run `tests/RoadClearanceTests.cpp` like the isolated grading test below.
 
 ### Cross a shared edge
 
-In a scene with exactly two landscapes, select either tile and choose
-**Edit both tiles** then **Draw road**. Check both names above the shape choices.
+Select a tile and choose **Edit both tiles**. With several neighbours,
+choose a direction under **Edit across a seam**. Choose **Draw road**
+and check both names above the shape choices. Grading stops if it would
+change samples shared with an unselected tile. Move the road inward or
+choose that other pair.
 Follow, Snap and Lift use the joined surface. Tick **Grade both tiles** only
 when you intend to reshape the ground. To change the target, open **Advanced
 road settings** and choose **Landscape** and **Second tile**. **This tile only**

@@ -727,6 +727,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             app.m_sceneViewport.camera.LookAt(offset * .5f, 78);
         }
         if (std::string(route) == "neighbour-reopen") {
+            const unsigned expected = width == 1920 ? 3 : 2;
             static std::vector<std::string> originalTiles;
             auto sources = [&] {
                 std::vector<std::string> assets;
@@ -736,7 +737,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             };
             if (frame == 21) {
                 originalTiles = sources();
-                navigationCheck(tiles() == 2 && !doc.IsDirty(), "reopened both saved tiles");
+                navigationCheck(tiles() == expected && !doc.IsDirty(), "reopened both saved tiles");
                 screenshot(std::string(autotest) + ".reopen.png");
             }
             if (frame == 25 || frame == 26) io.AddKeyEvent(ImGuiKey_F5, frame == 25);
@@ -746,7 +747,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             }
             if (frame == 173 || frame == 174) io.AddKeyEvent(ImGuiKey_F5, frame == 173);
             if (frame == 182) {
-                navigationCheck(ui.mode == EditorMode::Edit && tiles() == 2, "Stop retains both tiles");
+                navigationCheck(ui.mode == EditorMode::Edit && tiles() == expected, "Stop retains both tiles");
                 doc.Select(1);
             }
             auto &viewport = app.m_sceneViewport;
@@ -785,14 +786,18 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             if (frame == 227) {
                 const auto graded = sources();
                 navigationCheck(applied("T-junction") && !road.gradeOnApply && doc.IsDirty() &&
-                                originalTiles.size() == 2 && graded.size() == 2 && graded[0] != originalTiles[0] &&
-                                graded[1] != originalTiles[1], "paired tee applied with collider");
+                                originalTiles.size() == expected && graded.size() == expected &&
+                                graded[0] != originalTiles[0] && graded[1] != originalTiles[1] &&
+                                (expected == 2 || graded[2] == originalTiles[2]), "paired tee applied with collider");
             }
             button(229, "Crossroads");
             button(234, "Grade both tiles");
             button(239, "Apply & grade");
             if (frame == 244) {
-                navigationCheck(applied("Crossroads") && !road.gradeOnApply, "crossroads replaces the tee");
+                const auto crossed = sources();
+                navigationCheck(applied("Crossroads") && !road.gradeOnApply && crossed.size() == expected &&
+                                (expected == 2 || (originalTiles.size() == expected && crossed[2] == originalTiles[2])),
+                                "crossroads replaces the tee");
                 screenshot(std::string(autotest)+".crossroads.png");
             }
             chord(246, ImGuiKey_Z);
@@ -811,7 +816,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             chord(272, ImGuiKey_Z);
             chord(277, ImGuiKey_Z);
             if (frame == 282) {
-                navigationCheck(!doc.IsDirty() && tiles() == 2 && !ui.session.roadDirty && sources() == originalTiles,
+                navigationCheck(!doc.IsDirty() && tiles() == expected && !ui.session.roadDirty && sources() == originalTiles,
                                 "two undos restore both original landscapes");
                 app.m_quit = true;
             }

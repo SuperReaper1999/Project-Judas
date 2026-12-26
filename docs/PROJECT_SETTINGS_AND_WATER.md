@@ -88,9 +88,12 @@ rather than moving generated sections. Undo restores the whole revision.
 
 **Two tiles (Experimental).** To make a compatible pair, select a landscape and use
 [**Add neighbouring tile...**](TERRAIN_V2.md#create-and-edit-a-landscape).
-Choose **Edit both tiles → Draw river**. Both names appear above the
+Choose **Edit both tiles** or pick a neighbour under **Edit across a seam**.
+Choose **Draw river**. Both names appear above the
 shape buttons. **More water settings** lets you change targets before Apply.
-**This tile only** leaves the neighbour alone. Use exactly two upright planar tiles in the scene, sharing a full
+**This tile only** leaves the neighbour alone. Keep the bed and its banks
+away from a third tile's edge. Apply refuses changes to those shared
+samples. Choose two upright planar tiles sharing a full
 edge at equal elevation with matching heights on that edge, identical spacing
 and grid dimensions up to 513 × 513 each. If drawing is inactive, choose **Draw water**. Place points
 across the edge. Opening from the Create menu waits for **Draw water**.

@@ -312,10 +312,6 @@ bool Neighbour(const Draft& d,EditorContext& c,TerrainV2::Source& second,glm::ve
     if(transform.rotation!=glm::quat(1,0,0,0) || next.rotation!=transform.rotation){
         error="Two-tile editing requires unrotated landscapes.";return false;
     }
-    for(const auto& obj:c.document.GetScene().Objects())
-        if(obj.landscape && obj.id!=d.landscape && obj.id!=other.landscape){
-            error="Two-tile editing currently requires exactly two landscapes in the scene.";return false;
-        }
     offset=next.position-transform.position;
     return true;
 }
@@ -561,7 +557,7 @@ static bool Clearance(Draft& d,EditorContext& c,std::string& message,double* pre
         source=std::move(grid);
     }else{
         for(const auto& obj:c.document.GetScene().Objects())if(obj.landscape && obj.id!=d.landscape){
-            message="Select both tiles for clearance in a two-landscape scene.";return false;
+            message="Choose the two tiles under the road to check clearance.";return false;
         }
     }
     auto* owner=c.document.GetScene().Find(d.object);
@@ -662,6 +658,8 @@ static bool Bake(Draft& draft,EditorContext& c,std::string& error,bool grade,Ins
     }else if(!Generate(local.points,local.width,bend,error,false,&local,local.loop,local.sections,
                  local.model.empty()?nullptr:&repeated))return false;
     if(grade && !PlanGrade(draft,c,bend,origin,plan,error))return false;
+    if(grade && draft.gradeNeighbour && !LandscapeScope::ProtectPair(c,draft.landscape,draft.gradeNeighbour,
+                                                                     plan.first,plan.second,error))return false;
     if(checkOnly)return true;
     const auto recipe=Recipe(local), mesh=Id(recipe), collider=Id("surface:"+recipe);
     const std::string defaults[]={Id("asphalt:"+mesh),Id("paint:"+mesh),Id("trim:"+mesh),Id("prop:"+mesh)};
