@@ -2,6 +2,8 @@
 #include "TerrainSource.h"
 
 namespace TerrainV2 {
+enum class RoadLayout { Strip, Tee, Crossroads };
+
 struct RoadGrade {
     uint64_t landscape=0, neighbour=0;
     float shoulder=2, clearance=.15f;

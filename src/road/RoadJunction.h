@@ -324,33 +324,46 @@ inline bool Junction(const Definition& d,Network& graph,Bend* output,std::string
 }
 
 namespace RoadSpline {
-// One owned assembly. Slots are centre, heading handle, then outer anchors
-// in the same back/right/forward order as the editor's T ports.
-inline bool GenerateTee(const std::vector<glm::vec3>& points,const Profile& profile,
-                        Bend& result,std::string& error){
-    if(points.size()!=5){error="T requires centre, heading, back, right and forward";return false;}
+// One owned assembly. After centre and heading, outer anchors follow the
+// editor port order: back, right, forward, then left for a crossroads.
+inline bool GenerateRuntimeJunction(Layout layout,const std::vector<glm::vec3>& points,const Profile& profile,
+                                    Bend& result,std::string& error){
+    const bool cross=layout==Cross;
+    if(layout!=Tee && !cross){error="Use a T or crossroads layout";return false;}
+    if(points.size()!=(cross?6:5)){
+        error=cross?"Crossroads require centre, heading, back, right, forward and left":
+                    "T requires centre, heading, back, right and forward";
+        return false;
+    }
     for(auto p:points)if(!(glm::length(p)<100000)){
-        error="T controls must be finite and within the local authoring range";return false;
+        error="Junction controls must be finite and within the local authoring range";return false;
     }
     const glm::dvec3 centre(points[0]);
-    const auto normal=glm::cross(glm::dvec3(points[3])-centre,glm::dvec3(points[1])-centre);
-    if(std::abs(normal.y)<1e-8){error="Separate the T heading and branch controls in plan";return false;}
-    const glm::dvec2 grade=glm::dvec2(-normal.x,-normal.z)/normal.y;
-    // Allow rounding of the authored float coordinates at the grade limit.
-    if(glm::length(grade)>.08+1e-7){error="T deck grade must be at most 8 percent";return false;}
+    glm::dvec2 grade(0);
+    if(cross){
+        for(auto p:points)if(p.y!=points[0].y){
+            error="Crossroads controls must be level";return false;
+        }
+    }else{
+        const auto normal=glm::cross(glm::dvec3(points[3])-centre,glm::dvec3(points[1])-centre);
+        if(std::abs(normal.y)<1e-8){error="Separate the T heading and branch controls in plan";return false;}
+        grade=glm::dvec2(-normal.x,-normal.z)/normal.y;
+        // Allow rounding of the authored float coordinates at the grade limit.
+        if(glm::length(grade)>.08+1e-7){error="T deck grade must be at most 8 percent";return false;}
+    }
     auto height=[&](glm::vec3 p){
         return centre.y+glm::dot(grade,glm::dvec2(p.x-centre.x,p.z-centre.z));
     };
-    for(auto p:points)if(std::abs(p.y-height(p))>.001){
+    for(auto p:points)if(!cross && std::abs(p.y-height(p))>.001){
         error="T controls must lie on one plane";return false;
     }
     auto flat=[&](glm::vec3 p){p.y=points[0].y;return p;};
     struct Handles : Profile {
-        int layout=Tee;
+        Layout layout;
         bool loop=false;
         std::vector<glm::vec3> points;
     };
-    Handles handles{profile,Tee,false,{points[0],flat(points[1])}};
+    Handles handles{profile,layout,false,{points[0],flat(points[1])}};
     Network graph;
     Bend assembly;
     if(!Junction(handles,graph,&assembly,error))return false;
@@ -365,20 +378,20 @@ inline bool GenerateTee(const std::vector<glm::vec3>& points,const Profile& prof
         dst.vertices.insert(dst.vertices.end(),src.vertices.begin(),src.vertices.end());
         for(auto index:src.indices)dst.indices.push_back(offset+index);
     };
-    float length=3*glm::distance(points[0],flat(points[1]));
-    for(unsigned i=0;i<3;++i){
+    float length=float(graph.ports.size())*glm::distance(points[0],flat(points[1]));
+    for(size_t i=0;i<graph.ports.size();++i){
         const auto& port=graph.ports[i];
         const auto end=flat(points[i+2]);
         auto delta=end-port.position;
         float run=glm::dot(delta,port.outward);
         auto along=run*port.outward;
         if(run<2*profile.width || glm::length(delta-along)>.5f*profile.width){
-            error="Extend each T approach two widths past its mouth, within half a width of its axis";
+            error="Extend each approach two widths past its mouth, within half a width of its axis";
             return false;
         }
         auto mid=port.position+along*.5f;
         length+=glm::distance(port.position,mid)+glm::distance(mid,end);
-        if(length>256){error="T exceeds 256 metres of combined approaches";return false;}
+        if(length>256){error="Junction exceeds 256 metres of combined approaches";return false;}
         Bend arm;
         if(!Generate({port.position,mid,end},profile.width,arm,error,false,&profile))return false;
         append(assembly.surface,arm.surface);
@@ -399,5 +412,10 @@ inline bool GenerateTee(const std::vector<glm::vec3>& points,const Profile& prof
     }
     result=std::move(assembly);
     return true;
+}
+
+inline bool GenerateTee(const std::vector<glm::vec3>& points,const Profile& profile,
+                        Bend& result,std::string& error){
+    return GenerateRuntimeJunction(Tee,points,profile,result,error);
 }
 }

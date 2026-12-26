@@ -1,4 +1,5 @@
 #pragma once
+#include "terrain/TerrainBrush.h"
 #include "terrain/TerrainSource.h"
 #include "PhysicsHandles.h"
 #include "Renderer.h"
@@ -6,7 +7,7 @@
 class RuntimeWorld;
 struct CollisionAsset;
 #include "terrain/TerrainStatus.h"
-namespace TerrainV2 { struct Source; struct SurfaceBrush; struct RoadGrade; struct SolidSnapshot; struct PreparedAsset; class Runtime; }
+namespace TerrainV2 { struct Source; struct SolidSnapshot; struct PreparedAsset; class Runtime; }
 struct PlanetView;
 namespace JudasLighting { struct ShadowCaster; }
 // Optional world-owned mutable instances. Workers own immutable copies only.
@@ -15,7 +16,7 @@ class RuntimeTerrain {
 public:
  explicit RuntimeTerrain(RuntimeWorld&);~RuntimeTerrain();
  bool SetRoad(uint64_t,const std::vector<glm::vec3>&,float,std::string&,const TerrainV2::RoadGrade* grade=nullptr,
-              const std::vector<float>& banks={}, bool tee=false);
+              const std::vector<float>& banks={}, TerrainV2::RoadLayout layout=TerrainV2::RoadLayout::Strip);
  bool CreateLandscape(uint64_t,TerrainV2::Source,std::string&);
  bool CreateAsset(uint64_t,const std::string&,std::string&);
  bool InstallPrepared(uint64_t,TerrainV2::PreparedAsset&,std::string&);

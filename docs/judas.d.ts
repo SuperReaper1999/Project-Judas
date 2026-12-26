@@ -807,11 +807,11 @@ declare module "judas" {
     radius:number; strength?:number; height?:number; layer?:0|1|2|3;
   }
   export class Terrain {
-    /** Create or replace a road or planar T on this static owner, with explicit opt-in grading. */
+    /** Create or replace a road, planar T or level crossroads, with explicit opt-in grading. */
     setRoad(points:(Vec3 & {bank?:number})[],width:number,options?:
       {junction?:never,landscape:EntityId,neighbour?:EntityId,shoulder?:number,clearance?:number} |
-      {junction:"T",landscape?:never,neighbour?:never,shoulder?:never,clearance?:never} |
-      {junction:"T",landscape:EntityId,neighbour?:EntityId,shoulder?:number,clearance?:number}):boolean;
+      {junction:"T"|"X",landscape?:never,neighbour?:never,shoulder?:never,clearance?:never} |
+      {junction:"T"|"X",landscape:EntityId,neighbour?:EntityId,shoulder?:number,clearance?:number}):boolean;
     constructor(id:string);
     id:string;
     readonly state:TerrainStatus|null;

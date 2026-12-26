@@ -109,20 +109,20 @@ bool RuntimeTerrain::Restore(uint64_t id,const std::string& bytes,std::string& e
 }
 
 bool RuntimeTerrain::SetRoad(uint64_t id,const std::vector<glm::vec3>& points,float width,std::string& error,
-                             const TerrainV2::RoadGrade* grade,const std::vector<float>& banks,bool tee){
+                             const TerrainV2::RoadGrade* grade,const std::vector<float>& banks,TerrainV2::RoadLayout layout){
     auto lookup=[&](uint64_t tile)->TerrainV2::Runtime*{
         auto it=records.find(tile);
         return it==records.end()?nullptr:it->second.landscape.get();
     };
     auto apply=[&](TerrainV2::Runtime& road){
-        if(!grade)return road.SetRoad(points,width,error,banks,tee);
+        if(!grade)return road.SetRoad(points,width,error,banks,layout);
         auto* bed=lookup(grade->landscape);
         auto* peer=lookup(grade->neighbour);
         if(!bed || (grade->neighbour && !peer) || bed==peer || bed==&road || peer==&road){
             error="Choose distinct live landscape owners for grading";
             return false;
         }
-        return road.SetRoad(points,width,error,banks,tee,bed,peer,grade->shoulder,grade->clearance);
+        return road.SetRoad(points,width,error,banks,layout,bed,peer,grade->shoulder,grade->clearance);
     };
     if(auto it=records.find(id);it!=records.end())
         return apply(*it->second.landscape);

@@ -1,4 +1,4 @@
-"""Drive a graded planar T through the crossbar or from its stem into either arm."""
+"""Drive a graded sloping T or level crossroads straight through or around a turn."""
 import argparse
 from functools import partial
 import json
@@ -11,7 +11,7 @@ from test_runtime_tee import check_image
 from test_runtime_tee_grade import install_tiles
 
 
-def prepare(out, unused, build, drive):
+def prepare(out, unused, build, drive, crossroads=False):
     project = road_fixture(out)
     install_tiles(project, build, [(50, -10, 46), (51, -10, -82)])
     direction = {'through': 0, 'left': -1, 'right': 1}[drive]
@@ -21,15 +21,19 @@ def prepare(out, unused, build, drive):
     driver = project.parent / 'Assets/Scripts/workshop.js'
     text = driver.read_text()
     methods = '''    direction(){return DRIVE_DIRECTION;}
+    crossroads(){return ROAD_LAYOUT==='X';}
     project(x,z){return this.direction()?[ -24-z,x-25 ]:[x,z];}
-    height(x,z,grade){return grade*(x+14-z+(this.direction()?-18:12));}
-    tee(z,grade){
-        return [[-14,z],[-14,z-9],[-14,32],[this.direction()?57:24,-10],[-14,-70]].map(p=>{
+    height(x,z,grade){return this.crossroads()?grade:grade*(x+14-z+(this.direction()?-18:12));}
+    controls(z,grade){
+        const points=[[-14,z],[-14,z-9],[-14,32],[this.direction()?57:24,-10],[-14,-70]];
+        if(this.crossroads())points.push([-52,-10]);
+        return points.map(p=>{
             const [x,wz]=this.project(p[0],p[1]);
             return {x,y:this.height(x,wz,grade),z:wz};
         });
     }
-    grade(){return {junction:'T',landscape:'51',neighbour:'50',shoulder:3,clearance:.15};}
+    grade(){return {junction:ROAD_LAYOUT,landscape:'51',neighbour:'50',shoulder:3,clearance:.15};}
+    revisions(){return ['2','50','51'].map(id=>world.entity(id).terrain.state?.revision??0);}
     probe(x,z,grade){
         const from={x,y:6,z},down={x:0,y:-1,z:0};
         // The turn starts with the car parked over the terrain seam.
@@ -37,51 +41,76 @@ def prepare(out, unused, build, drive):
         const deck=physics.raycast(from,down,12,{ignored:[car]});
         const bed=physics.raycast(from,down,12,{ignored:[car,world.entity('2')]});
         const expected=this.height(x,z,grade);
+        const slope=this.crossroads()?0:grade;
         if(deck?.entityId!=='2' || (bed?.entityId!=='50' && bed?.entityId!=='51') ||
            Math.abs(deck.point.y-expected)>.001 || Math.abs(deck.point.y-bed.point.y-.15)>.001 ||
-           Math.abs(deck.normal.x/deck.normal.y+grade)>.001 || Math.abs(deck.normal.z/deck.normal.y-grade)>.001)
-            throw Error("sloped deck or terrain clearance at "+x+","+z);
+           Math.abs(deck.normal.x/deck.normal.y+slope)>.001 || Math.abs(deck.normal.z/deck.normal.y-slope)>.001)
+            throw Error("deck or terrain clearance at "+x+","+z);
+        if(this.crossroads() && Math.abs(z+18)<.06 && bed.surface!=='rock')
+            throw Error("crossroads changed seam paint");
     }
     start(){
         const road=world.entity('2').terrain;
-        if(!road.setRoad(this.tee(-7,.015),7,this.grade()))throw Error("initial sloped T");
+        const points=this.controls(-7,.015);
+        if(this.crossroads()){
+            const before=this.revisions().slice(1);
+            if(!road.setRoad(points,7,{junction:ROAD_LAYOUT}) ||
+               JSON.stringify(before)!==JSON.stringify(this.revisions().slice(1)))
+                throw Error("crossroads grade must be explicit");
+            console.log("X OPT IN");
+        }
+        if(!road.setRoad(points,7,this.grade()))throw Error("initial junction grade");
         console.log("CREATED "+road.state.revision);
         this.setup();
     }
-'''.replace('DRIVE_DIRECTION', str(direction))
+'''
     text = text[:text.index('    start(){')] + methods + text[text.index('    setup(){'):]
     first = text.index('        if(this.state.t===20)')
     last = text.index('        const selected=', first)
-    text = text[:first] + '''        const t=this.state.t,slope=.025;
+    text = text[:first] + '''        const t=this.state.t,crossroads=this.crossroads();
+        const grade=crossroads?0:.025;
         if(t===20){
             const road=world.entity('2').terrain;
-            const revisions=()=>['2','50','51'].map(id=>world.entity(id).terrain.state.revision);
-            const before=revisions();
-            if(!road.setRoad(this.tee(-10,slope),7,this.grade()))throw Error("sloped T grade");
-            const after=revisions();
-            const uneven=this.tee(-10,slope),banked=this.tee(-10,slope);
-            uneven[4].y+=.1;
+            const points=this.controls(-10,grade);
+            const before=this.revisions();
+            if(!road.setRoad(points,7,this.grade()))throw Error("junction grade");
+            const after=this.revisions();
+            const uneven=points.map(p=>({...p})),banked=points.map(p=>({...p}));
+            uneven[uneven.length-1].y+=.1;
             banked[3].bank=1;
-            for(const [points,expected] of [[uneven,'one plane'],[this.tee(-10,.075),'8 percent'],[banked,'zero bank']]){
-                let reason='';
-                try{road.setRoad(points,7,this.grade());}catch(e){reason=e.message;}
-                if(!reason.includes(expected) || JSON.stringify(revisions())!==JSON.stringify(after))
-                    throw Error("invalid sloped replacement: "+reason);
-                console.log("SLOPE REJECT "+reason);
+            const rejected=[[banked,'zero bank']];
+            if(crossroads){
+                const misplaced=points.slice(),outside=points.slice();
+                misplaced[5]=points[3];
+                const [x,z]=this.direction()?this.project(-14,-74):[-70,-10];
+                outside[this.direction()?4:5]={x,y:grade,z};
+                rejected.push([uneven,'must be level'],[points.slice(0,-1),'and left'],
+                              [misplaced,'Extend each approach'],[outside,'entire road and shoulder']);
+            }else{
+                rejected.push([uneven,'one plane'],[this.controls(-10,.075),'8 percent']);
             }
-            console.log("SLOPE EDIT "+JSON.stringify(after.map((value,i)=>value-before[i])));
+            for(const [bad,expected] of rejected){
+                let reason='';
+                try{road.setRoad(bad,7,this.grade());}catch(e){reason=e.message;}
+                if(!reason.includes(expected) || JSON.stringify(this.revisions())!==JSON.stringify(after))
+                    throw Error("invalid junction replacement: "+reason);
+                console.log("WITNESS REJECT "+reason);
+            }
+            console.log("WITNESS EDIT "+JSON.stringify(after.map((value,i)=>value-before[i])));
         }
         if(t===20 || t===150){
             let mouths=0,tileSeam=0;
             for(const across of [-3,0,3])for(const offset of [-.05,0,.05]){
-                for(const [x,z] of [[-14+across,-1+offset],[-14+across,-19+offset],[-5+offset,-10+across]]){
-                    this.probe(...this.project(x,z),slope);
+                const probes=[[-14+across,-1+offset],[-14+across,-19+offset],[-5+offset,-10+across]];
+                if(crossroads)probes.push([-23+offset,-10+across]);
+                for(const [x,z] of probes){
+                    this.probe(...this.project(x,z),grade);
                     mouths++;
                 }
-                this.probe(-14+across,-18+offset,slope);
+                this.probe(-14+across,-18+offset,grade);
                 tileSeam++;
             }
-            console.log("SLOPE CLEAR "+JSON.stringify([t,mouths,tileSeam]));
+            console.log("WITNESS CLEAR "+JSON.stringify([t,mouths,tileSeam]));
         }
         const car=world.entity('100'),pos=car.transform.position;
         const direction=this.direction();
@@ -100,37 +129,46 @@ def prepare(out, unused, build, drive):
             }
             brake=pos.z < -29 && exitDistance<7 && vehicleForwardSpeed(car)>5.5;
         }
-        const deckGrade=t<20?.015:slope;
+        const deckGrade=t<20?.015:grade;
         const support=wheelsOf(car).filter(w=>{
             const s=w.wheel.state;
             return s.contact && s.contactEntityId==='2' &&
                    Math.abs(s.point.y-this.height(s.point.x,s.point.z,deckGrade))<.004;
         }).length;
         if(t>=135 && t<=450 && support===4)this.state.supported=(this.state.supported??0)+1;
-        if(t===450)console.log("SLOPE CONTACT "+this.state.supported);
+        if(t===450)console.log("WITNESS CONTACT "+this.state.supported);
         if(t%15===0)console.log("ROAD "+JSON.stringify([t,pos.x,pos.y,pos.z,support,steer,
                                                        forwardX,forwardZ,car.velocity.x,car.velocity.z]));
 ''' + text[last:]
+    layout = 'X' if crossroads else 'T'
+    text = text.replace('DRIVE_DIRECTION', str(direction)).replace('ROAD_LAYOUT', json.dumps(layout))
+    text = text.replace('WITNESS', 'X' if crossroads else 'SLOPE')
     text = text.replace('(pos.z < -5 && pos.z > -37 ? -.09 : 0)', 'steer')
     text = text.replace("input.held('vehicle_brake')", 'brake')
     driver.write_text(text)
     return project
 
 
-def verify(log, cold, unused, drive):
+def verify(log, cold, unused, drive, crossroads=False):
+    witness = 'X' if crossroads else 'SLOPE'
+
     def read(label):
-        return [json.loads(row) for row in re.findall(r'^JS: ' + label + r' (\[.*\])$', log, re.M)]
+        return [json.loads(row) for row in re.findall(rf'^JS: {witness} {label} (\[.*\])$', log, re.M)]
 
     tick = 0
     if cold:
         tick = int(re.search(r'LOADED (\d+)', log)[1])
-        assert 90 <= tick <= 130 and not read('SLOPE EDIT')
+        assert 90 <= tick <= 130 and not read('EDIT')
     else:
-        assert read('SLOPE EDIT') == [[1, 1, 1]], log[-600:]
-        assert log.count('JS: SLOPE REJECT ') == 3, log[-600:]
-    assert read('SLOPE CLEAR') == ([[150, 27, 9]] if cold else [[20, 27, 9], [150, 27, 9]])
-    assert re.findall(r'SLOPE CONTACT (\d+)', log) == ['316'], log[-1600:]
-    rows = [row for row in read('ROAD') if tick < row[0] <= 450]
+        assert read('EDIT') == [[1, 1, 1]], log[-600:]
+        assert log.count(f'JS: {witness} REJECT ') == (5 if crossroads else 3), log[-600:]
+    if crossroads:
+        assert log.count('JS: X OPT IN') == 1
+    mouths = 36 if crossroads else 27
+    assert read('CLEAR') == ([[150, mouths, 9]] if cold else [[20, mouths, 9], [150, mouths, 9]])
+    assert re.findall(rf'{witness} CONTACT (\d+)', log) == ['316'], log[-1600:]
+    rows = [json.loads(row) for row in re.findall(r'^JS: ROAD (\[.*\])$', log, re.M)]
+    rows = [row for row in rows if tick < row[0] <= 450]
     assert [row[0] for row in rows] == list(range((tick//15+1)*15,451,15)), rows
     assert all(row[4] == 4 for row in rows), rows
     if drive == 'through':
@@ -154,7 +192,8 @@ if __name__ == '__main__':
     parser.add_argument('build', type=Path)
     parser.add_argument('out', type=Path)
     parser.add_argument('--drive', choices=('through','left','right'), required=True)
+    parser.add_argument('--crossroads', action='store_true', help='use a level four-arm crossroads')
     args = parser.parse_args()
     build = args.build.resolve()
-    main(build, args.out.resolve(), prepare=partial(prepare, build=build, drive=args.drive),
-         verify=partial(verify, drive=args.drive), check_image=check_image)
+    main(build, args.out.resolve(), prepare=partial(prepare, build=build, drive=args.drive, crossroads=args.crossroads),
+         verify=partial(verify, drive=args.drive, crossroads=args.crossroads), check_image=check_image)

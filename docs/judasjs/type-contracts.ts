@@ -120,3 +120,14 @@ settings.applyQuality({shadowResolution: 640});
 settings.applyQuality({renderScale: .75, heightfieldLodBias: 1.5, materialAnisotropy: 4});
 // @ts-expect-error Main-view resolution uses a discrete list of qualified scales.
 settings.applyQuality({renderScale: .8});
+
+// Runtime four-way roads may stand alone or explicitly grade one or two tiles.
+const junction = [origin, {x:0,y:0,z:-9}, {x:0,y:0,z:35}, {x:35,y:0,z:0},
+                  {x:0,y:0,z:-35}, {x:-35,y:0,z:0}];
+owner.terrain.setRoad(junction, 7, {junction:'X'});
+owner.terrain.setRoad(junction, 7, {junction:'X', landscape:'50', neighbour:'51'});
+owner.terrain.setRoad(junction.slice(0, 5), 7, {junction:'T'});
+// @ts-expect-error A neighbouring tile requires an explicitly chosen first tile.
+owner.terrain.setRoad(junction, 7, {junction:'X', neighbour:'51'});
+// @ts-expect-error The junction option accepts only the two supported layouts.
+owner.terrain.setRoad(junction, 7, {junction:'roundabout'});

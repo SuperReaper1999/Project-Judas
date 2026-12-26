@@ -639,7 +639,7 @@ void Runtime::Wait() {
 // Short, synchronous gameplay edits. Keep the previous resident until both
 // strips, the immutable triangle cook and a replacement body are ready.
 bool TerrainV2::Runtime::SetRoad(const std::vector<glm::vec3>& points,float width,std::string& error,
-                                 const std::vector<float>& banks,bool tee,Runtime* bed,Runtime* neighbour,
+                                 const std::vector<float>& banks,RoadLayout layout,Runtime* bed,Runtime* neighbour,
                                  float shoulder,float clearance) {
     const auto* d=Definition();
     if(source || pending || !d || !d->body || d->body->motion!=SceneBodyMotion::Static ||
@@ -652,8 +652,10 @@ bool TerrainV2::Runtime::SetRoad(const std::vector<glm::vec3>& points,float widt
         error="Road requires 2-32 local points and a width of 4-16 metres";
         return false;
     }
+    const bool junction=layout!=RoadLayout::Strip;
+    const bool crossroads=layout==RoadLayout::Crossroads;
     float length=0;
-    for(size_t i=1;!tee && i<points.size();++i){
+    for(size_t i=1;!junction && i<points.size();++i){
         length+=glm::distance(points[i-1],points[i]);
         if(!(length<=256) || points[i]==points.front()){
             error="Use an open road of at most 256 metres";
@@ -670,9 +672,14 @@ bool TerrainV2::Runtime::SetRoad(const std::vector<glm::vec3>& points,float widt
         for(size_t i=0;i<banks.size();++i)sections[i].bank=banks[i];
     }
     const bool banked=std::any_of(banks.begin(),banks.end(),[](float v){return v!=0;});
-    if(tee){
-        if(banked){error="T junctions require zero bank";return false;}
-        if(!RoadSpline::GenerateTee(points,profile,bend,error))return false;
+    if(junction){
+        if(banked){error="Junctions require zero bank";return false;}
+        if(crossroads && glm::distance(d->transform.rotation*glm::vec3(0,1,0),glm::vec3(0,1,0))>1e-5f){
+            error="Crossroads require an upright owner";
+            return false;
+        }
+        if(!RoadSpline::GenerateRuntimeJunction(crossroads?RoadSpline::Cross:RoadSpline::Tee,points,profile,bend,error))
+            return false;
     }else if(!RoadSpline::Generate(points,width,bend,error,false,&profile,false,sections))return false;
     auto cook=std::make_shared<CollisionAsset>();
     if(!CookCollision(bend.surface,{},*cook,error))return false;
@@ -681,7 +688,7 @@ bool TerrainV2::Runtime::SetRoad(const std::vector<glm::vec3>& points,float widt
     archive(count,width);
     for(auto p:points)archive(p);
     if(banked)for(float bank:banks)archive(bank);
-    auto recipe=(tee?"JROADT":banked?"JROAD2":"JROAD1")+archive.bytes;
+    auto recipe=(crossroads?"JROADX":junction?"JROADT":banked?"JROAD2":"JROAD1")+archive.bytes;
     decltype(chunks) next;
     auto& resident=next[ChunkKey{}];
     resident.geometry.collision=cook;

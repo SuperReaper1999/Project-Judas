@@ -58,7 +58,7 @@ def prepare(out, unused, stem=False, turn=None):
                 try{road.setRoad(points,7,{junction:"T"});}catch(e){rejected++;}
             }
             try{road.setRoad(this.tee(-10),7,{junction:"T",landscape:"2"});}catch(e){rejected++;}
-            try{road.setRoad(this.tee(-10),7,{junction:"X"});}catch(e){rejected++;}
+            try{road.setRoad(this.tee(-10),7,{junction:"Roundabout"});}catch(e){rejected++;}
             console.log("MOVED "+JSON.stringify([road.state.revision,rejected]));
         }
         if(this.state.t===20 || this.state.t===150){

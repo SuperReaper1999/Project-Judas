@@ -270,7 +270,7 @@ exercise straight-through driving and braking from the stem. The stem test
 also follows the distant crossbar for 24 consecutive frames to catch paint
 flashing on and off as it moves through the pixel grid.
 
-Built-in two-lane gameplay roads and T junctions filter the 12 cm paint across
+Built-in two-lane gameplay roads, T junctions and crossroads filter 12 cm paint across
 the deck width. The renderer samples one prefiltered colour strip, including
 the break in the centre line at each mouth. This affects only how the generated
 deck looks. The collision surface, grading, save recipe and material choices
@@ -293,3 +293,22 @@ The fixture checks opt-in grading, cut and fill, preserved paint, and
 rejection of busy, out-of-bounds and out-of-height-range edits. It drives
 the Workshop car on the contact deck and checks all three mouths before
 saving and after a cold native export load.
+
+### Gameplay crossroads
+
+Choose [the six-point X recipe](judasjs/terrain.md#runtime-crossroads)
+for a level junction with four arms. Keep all six points at one elevation
+and leave the bank at zero. The game can move the junction and rejoin all
+four arms in a single edit. Supplying terrain IDs explicitly opts into
+grading one or two matching tiles. Omit the IDs to leave terrain alone.
+
+The Workshop driving check uses the same car as the T tests. It crosses
+the joined mouths, checks clearance over the tile seam, rejects invalid
+replacements and restores the edited road in a fresh process. Use a new
+output directory for each route.
+
+```sh
+for route in through left right; do
+    python3 tools/workspace_storage.py run -- python3 -B tests/test_runtime_tee_slope.py build/native "build/cross-$route" --crossroads --drive "$route"
+done
+```
