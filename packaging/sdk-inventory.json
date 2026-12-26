@@ -33,6 +33,7 @@
     "third_party/android/SDL-LICENSE.txt",
     "third_party/android/GLM-COPYING.txt",
     "tools/inspect_sdk.py",
+    "tools/scene_transform.py",
     "tools/game_patch.py",
     "tools/binary_dependencies.py",
     "tools/verify_android.py",

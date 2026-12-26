@@ -16,15 +16,16 @@ already used by the serializer. Unknown fields fail instead of disappearing.
 Optional components are absent until added; existing component validators govern
 required fields, references, finite values, shapes and ranges.
 
+For example, apply this JSON patch to a fresh scene from `--create scene` to
+add a transform-only marker. Use `--inspect` on a working project to see the
+complete fields of a rendered or physical object.
+
 ```json
-{"kind":"scene","schema":1,"data":{"settings":{},"objects":[
- {"id":1,"name":"Floor","fields":{
-  "position":[0,-0.5,0],
-  "render":{"symbol":"box"},"render.half-extents":[10,0.5,10],
-  "body":{"motion":{"symbol":"static"},"shape":{"symbol":"box"}},
-  "body.half-extents":[10,0.5,10]
- }}
-]}}
+[{"op":"add","path":"/data/objects/-","value":{
+  "id":1,"name":"Marker","fields":{
+    "position":[0,-0.5,0],"rotation":[1,0,0,0],"scale":[1,1,1]
+  }
+}}]
 ```
 
 Positions/dimensions are metres; colors are linear component values where the
@@ -111,6 +112,45 @@ build/judas_scene_author --build-project project.judasproj /tmp/package build/ju
 # Linux authoring build with the JudasJS compiler
 build/judas_scene_author --build-project project.judasproj /tmp/native-package --native .
 ```
+
+### Typed scene object transform helper
+
+The Linux SDK also includes `tools/scene_transform.py`. It provides a small
+typed entry point for inspecting one object's transform and setting its
+translation by stable object ID. It resolves the adjacent `judas_scene_author`
+inside a relocated SDK, or uses that tool from `PATH`.
+
+Find the stable object ID in `judas_scene_author --inspect scene ...`, then
+use the helper on the same scene:
+
+```sh
+python3 "$SDK/tools/scene_transform.py" inspect Scenes/main.judas --object-id 42
+python3 "$SDK/tools/scene_transform.py" set-position Scenes/main.judas --object-id 42 1.5 0 3
+```
+
+`inspect` prints the object's ID, name, position, WXYZ rotation and scale
+for both named and positional scenes. Editing requires a named scene to avoid
+silently converting the original. To work on a positional scene, first run
+`judas_scene_author --convert scene old.judas copy.judas named` and edit the copy.
+`set-position` accepts three
+finite numbers, adds a JSON Patch `test` for the same object ID, then delegates
+the edit, full scene validation and one-file publication to `judas_scene_author
+--patch ... --overwrite`. Unknown IDs, non-finite values, stale array indices
+and invalid scene candidates fail before publication. The helper only edits
+translation; rotation and scale changes remain available through the general
+named-document patch interface. Headless file publication has no editor undo
+stack; the CLI's recoverable per-file journal and external-change checks still
+apply.
+
+For a packaged SDK smoke test using no engine binaries from the source
+checkout, run this from the source checkout with a fresh output directory:
+
+```sh
+python3 tools/workspace_storage.py run -- python3 tests/scene_transform_sdk.py "$SDK" "$output"
+```
+
+It creates a probe scene using the SDK's `judas_scene_author`, checks inspection
+and translation, and verifies invalid requests leave scene bytes unchanged.
 
 Patch files are JSON Patch arrays, up to 256 operations: `add`, `replace`, `remove`,
 `test`. `--edit` requires an existing JSON pointer; use `add` for an absent field.
