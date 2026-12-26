@@ -1,8 +1,8 @@
 # V2 support boundaries
 
 <!-- judas-release-status:start -->
-Source identity is **Judas Engine Alpha v2.5.0** (`2.5.0-alpha.1`).
-[Source notes](ALPHA_V2_5_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
+Source identity is **Judas Engine Alpha v2.6.0** (`2.6.0-alpha.1`).
+[Source notes](ALPHA_V2_6_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
 [Support boundaries](ALPHA_SUPPORT_MATRIX.md).
 
 Source identity and publication are separate. The
@@ -17,8 +17,9 @@ panels and reviewed local workers on Linux. Libraries run in-process.
 Version and dependency checks do not sandbox code. Exported games need
 neither the editor plugin nor a trainer. The [physics runner](PHYSICS_RUNNER.md)
 is limited to its documented axis experiment. Validate custom integrations
-and assets independently. Road placement samples a single eligible tile at
-control points. Only explicit grading writes a new landscape revision.
+and assets independently. [Roads](ROAD_SPLINES.md) can use one eligible landscape
+or a selected matching planar pair. Drawing and lifting leave terrain alone.
+Only explicit grading writes new terrain revisions.
 
 ## Qualification versus capability
 
@@ -58,8 +59,9 @@ is neither withdrawn nor inherited by this changed source. See [Windows](WINDOWS
   can prevent a rise. Arbitrary rigs and terrain remain unqualified.
 - Terrain supports native heightfields, local excavation, independent residency,
   geographic charts, navigation, exports and cold persistence. One local physical
-  chart and bounded owners/journals are deliberate limits. Mods do not admit
-  native Terrain V2 assets; old terrain/liquid formats have no compatibility shim.
+  chart and bounded owners/journals are deliberate limits. [Mods](MODDING.md)
+  require a game contract for native terrain additions or appearance-only
+  replacements. Old terrain and liquid formats have no compatibility shim.
 - Desktop GL and Vulkan support height-map parallax and bounded adaptive
   displacement on eligible meshes and devices. A height map alone cannot
   guarantee a displaced silhouette on unsupported hardware.
@@ -80,7 +82,9 @@ is neither withdrawn nor inherited by this changed source. See [Windows](WINDOWS
   missed the 120 FPS p99 target. [Hair and fur limits](HAIR_AND_FUR.md)
 - Basic Water/swimming are default-enabled prescribed effects. Advanced Fluids
   uses one conservative game-water backend, default-off project opt-in in every
-  V2 channel. It is not PBF or a hidden microscopic research backend.
+  V2 channel. A river across a selected pair can use a single bounded grid.
+  Exchange across independent grids needs explicit matching faces. Cold restores
+  can diverge in body motion at generated terrain contacts even with equal volume.
 - [Save modes](PERSISTENCE.md) include off, progress only and full world.
   Existing games default to full world. Progress stores up to 64 KiB of
   game-defined JSON and uses a separate version. Scripts own migration between
@@ -91,8 +95,9 @@ is neither withdrawn nor inherited by this changed source. See [Windows](WINDOWS
   retain documented region pins or reject unsupported suspension.
 - [Protocol 2](NETWORKING.md) requires matching builds. Hosts replicate
   authored roots, supported single-object runtime prefabs and passive ragdolls.
-  Dedicated checkpoints restore before joins. Two local Z-Night clients
-  exercised 30 animated infected on one GTX 970. Physical LAN and other GPUs
+  Dedicated checkpoints restore before joins. Four remote identities are the
+  default. Tests up to 24 used loopback. A separate earlier test with two local
+  Z-Night clients exercised 30 animated infected on one GTX 970. Physical LAN and other GPUs
   remain unqualified for this workload. Streamed or
   mod-enabled dedicated roots, hostile public-Internet deployment and arbitrary
   assembly replication are outside the current foundation.

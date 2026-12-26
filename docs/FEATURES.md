@@ -6,8 +6,8 @@ configuration or authoring. **Example** means project code you can adapt.
 Human acceptance covers specific workflows. Guides can include newer changes.
 
 <!-- judas-release-status:start -->
-Source identity is **Judas Engine Alpha v2.5.0** (`2.5.0-alpha.1`).
-[Source notes](ALPHA_V2_5_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
+Source identity is **Judas Engine Alpha v2.6.0** (`2.6.0-alpha.1`).
+[Source notes](ALPHA_V2_6_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
 [Support boundaries](ALPHA_SUPPORT_MATRIX.md).
 
 Recorded release [v2.5.0-alpha.1](https://github.com/SuperReaper1999/Project-Judas/releases/tag/v2.5.0-alpha.1) from [`17ddfaef`](https://github.com/SuperReaper1999/Project-Judas/commit/17ddfaefa82d6498a507dc343d3dea6d8fc8824d).
@@ -53,7 +53,7 @@ Check the release page for subsequently published packages.
   before Play. Running field changes are temporary unless copied back.
   Native editor plugins run with your privileges. Exported games do not load them.
 - **World building.** New roads can follow a landscape in 2.5. A snapped point
-  cannot clear an entire banked bend. On Experimental use the
+  alone cannot clear an entire banked bend. In 2.6 use the
   [clearance tool](ROAD_SPLINES.md#lift-a-road-over-a-hill) and grade explicitly.
   Basic and Advanced water share a footprint. Advanced requires a simulation budget.
 - **Persistence.** [Progress only](PERSISTENCE.md) retains selected game data
@@ -62,16 +62,16 @@ Check the release page for subsequently published packages.
   It cannot migrate saves, authenticate a publisher or update the Judas SDK.
 - **Simulation.** The [Recovery Lab](../tests/recovery_lab/README.md) exercises
   opt-in muscle drives and supported handover. A safe refusal can leave a body
-  physical. Experimental also corrects Celestial force updates across substeps.
+  physical. Version 2.6 also corrects Celestial force updates across substeps.
   Test existing orbits before relying on old trajectories.
 
 ## Evidence and limits
 
-The [2.5 review](ALPHA_V2_5_0_NOTES.md#desktop-review) and the later Renatus
-human check at `2c91a197` cover different builds. That check covered the combined
-R4/R5 editing tasks. It does not qualify later changes. Village Shifts was
-checked with scripted input, including two cold loads. Treat visual quality,
-audible results and new combinations as separate human checks.
+The [2.5 review](ALPHA_V2_5_0_NOTES.md#desktop-review) and the [Field Day
+review](EDITOR_RENATUS.md#acceptance-boundary) at `12496cbc` cover different
+builds. Acceptance covers the desktop tasks tried. Village Shifts was checked
+with scripted input, including two cold loads. Treat new combinations as
+separate human checks.
 
 This index describes engine and SDK capabilities, not every JudasJS method or
 every combination of features. The [support matrix](ALPHA_SUPPORT_MATRIX.md)
@@ -180,9 +180,9 @@ Source examples and test fixtures may require a checkout.
 ## Worlds, simulation and state
 
 - **Opt-in:** [Utility AI](GAME_AI.md) scores game-provided candidates.
-  The game owns action callbacks and relationship policy. The Experimental
+  The game owns action callbacks and relationship policy. The
   [Community Workshop](../tests/living_world/README.md) uses separate projects
-  and save identities for its twelve examples. Village Shifts combines a promise,
+  and save identities for its examples. Village Shifts combines a promise,
   hunger, work and sleep for two villagers. Village Store adds a council vote
   and a shared ration. Village Harvest adds production and hunger-based rationing.
   Market Day adds bilateral barter. Harvest Pact links crops, meals, promises,

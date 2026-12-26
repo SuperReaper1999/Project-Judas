@@ -1,11 +1,11 @@
-# Editor Renatus · Experimental changelog
+# Editor Renatus · 2.6 changelog
 <!-- judas-feature: Experimental | Included | Find commands, edit in context and review pending drafts -->
 
 <!-- judas-update-summary:start -->
 Renatus adds command search, saved workspaces and selection-driven editing for terrain, roads, water, materials and HUDs. Back up your project and saves first.
 <!-- judas-update-summary:end -->
 
-This is development documentation. The installed SDK version determines which
+The installed SDK version determines which
 tools you have. Keep backups of projects, source assets and saves. These editor
 changes require no scene or save format migration. Native plugins still run with
 your account privileges. Only enable plugins you trust.
@@ -93,9 +93,8 @@ Creating a neighbour does not opt it into a cut or fill.
 
 ## Acceptance boundary
 
-Conner reported the combined R4/R5 editor worked much better after testing
-`2c91a197`. That R6 feedback covers the workflows he tried.
-Conner subsequently reopened design acceptance after testing a blocked close
-and the world tools. The revised layout needs fresh hands-on review. It does not
-certify untried controls, a later SDK or a release. See the
+Initial review at `2c91a197` was reopened after a blocked close and difficulty
+using the world tools. Conner accepted the revised Field Day workflows at
+`12496cbc`. This covers the desktop tasks he tried. Untried controls and
+other builds require their own checks. See the
 [editor guide](EDITOR_GUIDE.md) and [test harness](TEST_HARNESS.md).
