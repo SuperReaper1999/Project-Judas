@@ -1833,6 +1833,15 @@
       ]
     },
     {
+      "name": "single-track-course",
+      "target": "judas_single_track_tests",
+      "groups": ["physics", "mk2", "scripting", "persistence"],
+      "args": [
+        "{root}/tests/fixtures/single-track/Bike.judasproj",
+        "{output}/single-track-course-slots"
+      ]
+    },
+    {
       "name": "vehicle-v2-authoring",
       "target": "judas_vehicle_editor_workflow_tests",
       "groups": [

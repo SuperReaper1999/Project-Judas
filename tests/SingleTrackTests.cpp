@@ -6,9 +6,13 @@
 #include "RuntimeWorld.h"
 #include "SceneSerialization.h"
 #include "Simulation.h"
+#include "SceneFingerprint.h"
+#include "ToolProcess.h"
+#include "WorldPersistence.h"
 #include "../third_party/nlohmann/json.hpp"
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <vector>
@@ -56,10 +60,17 @@ struct Ride {
     WheelInstance* front;
     WheelInstance* rear;
 
-    Ride(const Project& project, const Scene& scene, ResourceManager& resources) {
+    Ride(const Project& project, const Scene& scene, ResourceManager& resources,
+         const GameSnapshot* saved = nullptr) {
         std::string error;
         world.ConfigureProject(project.Settings());
-        if (!world.Build(scene, &resources, error)) throw std::runtime_error(error);
+        if (!world.Build(scene, &resources, error, nullptr, nullptr, saved != nullptr))
+            throw std::runtime_error(error);
+        if (saved) {
+            if (!WorldPersistence::Prepare(world, error) || !WorldPersistence::Restore(world, saved->participants, error))
+                throw std::runtime_error(error);
+            WorldPersistence::Published(world);
+        }
         world.UpdateScripts(&input, Dt);
         body = world.RuntimeBody(Frame);
         front = world.RuntimeWheel(Front);
@@ -74,7 +85,9 @@ struct Ride {
         const auto torque = rear->command.driveTorque;
         Require(std::abs(steer) <= .55f && torque >= -20 && torque <= 28,
                 "rider command out of bounds");
-        if (!supported) Require(steer == 0 && torque == 0, "held command after loss of support");
+        const float brake = rear->command.brakeTorque;
+        Require(brake >= 0 && brake <= 32 && (!brake || torque == 0), "brake out of range or driving against brake");
+        if (!supported) Require(steer == 0 && torque == 0 && brake == 0, "held command after loss of support");
     }
 
     void Kick(float impulse) {
@@ -166,11 +179,187 @@ void CheckRoadEnd(const Project& project, Scene scene, ResourceManager& resource
     Require(activeAtEdge && rearOnly > 2 && airTicks > 30 && height < -2 && verticalSpeed < -4,
             "expected steering, front-then-rear support loss and gravitational fall");
 }
+using Json = nlohmann::json;
+
+struct RoadSample {
+    glm::vec3 position;
+    float heading, lean, speed;
+};
+
+RoadSample Sample(Ride& ride) {
+    const auto pose = ride.world.Physics().GetTransform(ride.body);
+    const auto f = pose.rotation * glm::vec3(0, 0, -1);
+    const auto up = pose.rotation * glm::vec3(0, 1, 0);
+    const auto right = pose.rotation * glm::vec3(1, 0, 0);
+    return {pose.position, glm::degrees(std::atan2(f.x, -f.z)),
+            glm::degrees(std::atan2(-right.y, up.y)), glm::length(ride.world.Physics().GetLinearVelocity(ride.body))};
+}
+
+// Store reference samples from the uninterrupted writer, alongside the original checkpoint.
+Json Reference(const RoadSample& s, Ride& ride) {
+    return {{"position", {s.position.x, s.position.y, s.position.z}}, {"heading", s.heading},
+            {"lean", s.lean}, {"speed", s.speed}, {"frontSpin", ride.front->state.angularVelocity},
+            {"rearSpin", ride.rear->state.angularVelocity}, {"steer", ride.front->command.steeringAngle},
+            {"drive", ride.rear->command.driveTorque}, {"brake", ride.rear->command.brakeTorque}};
+}
+
+void AddCourse(Scene& scene, int sign) {
+    auto& route = scene.CreateObject("Course requests");
+    const Json config = {{"rider", {{"entity", std::to_string(Frame)}}}, {"heading", 15 * sign}};
+    route.scripts.push_back({1, "603f85b897ec41d8b8be46f67a2bee2f", true, config.dump()});
+}
+
+void CheckBrakingAtEdge(const Project& project, Scene scene, ResourceManager& resources) {
+    AddCourse(scene, 1);
+    scene.Find(Road)->body->halfExtents.z = 46.8f;
+    Ride ride(project, scene, resources);
+    bool brakedAtEdge = false;
+    int airTicks = 0;
+    for (int i = 1; i <= 1146; ++i) {
+        const bool hadBoth = Loaded(*ride.front) && Loaded(*ride.rear);
+        ride.Step();  // Checks all three held commands against the previous published contacts.
+        if (hadBoth && !Loaded(*ride.front) && Loaded(*ride.rear) && ride.rear->command.brakeTorque == 24)
+            brakedAtEdge = true;
+        if (brakedAtEdge && !Loaded(*ride.front) && !Loaded(*ride.rear)) ++airTicks;
+    }
+    const float height = Sample(ride).position.y;
+    std::cout << "braking_edge brake_active_at_front_loss=" << brakedAtEdge
+              << " airborne_ticks=" << airTicks << " height_m=" << height << '\n';
+    Require(brakedAtEdge && airTicks > 30 && height < -2, "expected physical fall after front loss under braking");
+}
+
+struct ContinuationError {
+    float maxPositionError = 0, maxHeadingError = 0, maxSpeedError = 0, maxRollError = 0;
+
+    void Compare(const RoadSample& s, const Ride& ride, const Json& ref, bool atRestore) {
+        const auto& p = ref.at("position");
+        const float distance = glm::distance(s.position, glm::vec3(p.at(0), p.at(1), p.at(2)));
+        maxPositionError = std::max(maxPositionError, distance);
+        maxHeadingError = std::max(maxHeadingError, std::abs(s.heading - ref.at("heading").get<float>()));
+        maxSpeedError = std::max(maxSpeedError, std::abs(s.speed - ref.at("speed").get<float>()));
+        maxRollError = std::max(maxRollError, std::abs(s.lean - ref.at("lean").get<float>()));
+        Require(ride.rear->command.brakeTorque == ref.at("brake").get<float>(), "cold brake request diverged");
+        if (atRestore) {
+            Require(!ride.front->state.contact && !ride.rear->state.contact,
+                    "saved wheel contacts must rebuild on the resumed physics step");
+            Require(distance < .0001f && maxHeadingError < .001f && maxSpeedError < .0001f &&
+                    std::abs(ride.front->state.angularVelocity - ref.at("frontSpin").get<float>()) < .0001f &&
+                    std::abs(ride.rear->state.angularVelocity - ref.at("rearSpin").get<float>()) < .0001f &&
+                    std::abs(ride.front->command.steeringAngle - ref.at("steer").get<float>()) < .0001f &&
+                    std::abs(ride.rear->command.driveTorque - ref.at("drive").get<float>()) < .0001f,
+                    "cold load changed captured pose, velocity, wheel spin or commands");
+        }
+    }
+
+    void CheckLimits() const {
+        std::cout << "cold max_position_error_m=" << maxPositionError << " max_heading_error_deg="
+                  << maxHeadingError << " max_roll_error_deg=" << maxRollError << " max_speed_error_mps=" << maxSpeedError << '\n';
+        Require(maxPositionError < .05f && maxHeadingError < .3f && maxRollError < .4f && maxSpeedError < .02f,
+                "resumed trajectory departed from uninterrupted checkpoints");
+    }
+};
+
+void Course(const Project& project, Scene scene, ResourceManager& resources, int sign,
+            const std::filesystem::path& dir, const std::string& mode) {
+    constexpr int checkpoint = 390, stop = 1146;
+    AddCourse(scene, sign);
+    const bool reading = mode == "read", writing = mode == "write";
+    SaveStorage storage(dir.string());
+    GameSnapshot saved;
+    Json reference;
+    std::string error, fingerprint;
+    if (!ComputeSceneFingerprint(scene, fingerprint, error)) throw std::runtime_error(error);
+    if (reading) {
+        bool recovered = false;
+        if (!storage.Read("course", saved, recovered, error) ||
+            !WorldPersistence::SceneFrom(saved.participants, scene, error)) throw std::runtime_error(error);
+        Require(!recovered && saved.content == fingerprint, "expected current mid-turn snapshot for this course");
+        reference = Json::parse(saved.metadata);
+    }
+    Ride ride(project, scene, resources, reading ? &saved : nullptr);
+    const auto road = ride.world.RuntimeBody(Road);
+    std::vector<PhysicsWorld::BodyContactSample> contacts;
+    ContinuationError difference;
+    float peakLean = 0, minLoad = 10000, brakeStartZ = 0, approachX = 0;
+    std::ofstream trace(dir / (mode + "-trajectory.csv"));
+    trace << "tick,x_m,y_m,z_m,heading_deg,roll_deg,speed_mps,front_contact,rear_contact,front_N,rear_N,steer_rad,drive_Nm,brake_Nm\n";
+    int loadedTicks = 0;
+    for (int i = reading ? checkpoint : 1; i <= stop; ++i) {
+        const bool atRestore = reading && i == checkpoint;
+        if (!atRestore) ride.Step();
+        const auto s = Sample(ride);
+        const bool sampleTick = i % 30 == 0 || i == checkpoint + 1 || i == stop;
+        if (sampleTick) {
+            trace << i << ',' << s.position.x << ',' << s.position.y << ',' << s.position.z << ','
+                  << s.heading << ',' << s.lean << ',' << s.speed << ',' << ride.front->state.contact
+                  << ',' << ride.rear->state.contact << ',' << ride.front->state.normalForce
+                  << ',' << ride.rear->state.normalForce << ',' << ride.front->command.steeringAngle
+                  << ',' << ride.rear->command.driveTorque << ',' << ride.rear->command.brakeTorque << '\n';
+        }
+        if (i == checkpoint && writing) {
+            saved.project = "Single-track steering";
+            saved.scene = "Scenes/straight.judas";
+            saved.content = fingerprint;
+            if (!WorldPersistence::Capture(ride.world, saved.participants, error)) throw std::runtime_error(error);
+        }
+        if (i >= checkpoint && sampleTick) {
+            const auto key = std::to_string(i);
+            if (writing) reference[key] = Reference(s, ride);
+            if (reading) difference.Compare(s, ride, reference.at(key), atRestore);
+        }
+        if (i < 300 || atRestore) continue;
+        Require(Loaded(*ride.front) && Loaded(*ride.rear) && ride.front->state.body.id == road.id &&
+                ride.rear->state.body.id == road.id, "course lost one of its two road contacts");
+        Require(ride.world.Physics().ReadBodyContactSample(ride.body, contacts) && contacts.empty(),
+                "frame used ground support");
+        ++loadedTicks;
+        minLoad = std::min({minLoad, ride.front->state.normalForce, ride.rear->state.normalForce});
+        const float lateral = s.position.x * sign;
+        Require(lateral > -.12f && lateral < 4.6f && std::abs(s.heading) < 17 && std::abs(s.lean) < 4,
+                "outside intended lane or gentle turning envelope");
+        peakLean = std::max(peakLean, std::abs(s.lean));
+        if (i <= 960) Require(s.speed > 2.85f && s.speed < 3.35f, "turning speed outside low cruise band");
+        if (i == checkpoint) Require(s.heading * sign > 3 && s.heading * sign < 8 && s.lean * sign > 1,
+                                    "save must be during a banked, active turn");
+        if (i == 600) {
+            std::cout << mode << " request_deg=" << 15 * sign << " reached_deg=" << s.heading
+                      << " x_m=" << s.position.x << " z_m=" << s.position.z << '\n';
+            Require(std::abs(s.heading - 15 * sign) < 1 && lateral > 2 && lateral < 3 &&
+                    s.position.z < -24 && s.position.z > -27, "missed first heading or lateral checkpoint");
+        }
+        if (i == 900) approachX = s.position.x;
+        if (i == 960) {
+            brakeStartZ = s.position.z;
+            std::cout << mode << " recovered_heading_deg=" << s.heading << " lane_x_m=" << s.position.x << '\n';
+            Require(std::abs(s.heading) < .35f && std::abs(s.lean) < .15f && lateral > 3.5f &&
+                    std::abs(s.position.x - approachX) < .05f, "did not straighten in the destination lane");
+        }
+        if (i > 960) Require(ride.rear->command.brakeTorque == 24 && std::abs(s.position.x - approachX) < .08f,
+                             "failed to brake inside the destination lane");
+        if (i == stop) {
+            const float distance = brakeStartZ - s.position.z;
+            std::cout << mode << " brake_distance_m=" << distance << " speed_mps=" << s.speed
+                      << " loaded_ticks=" << loadedTicks << " min_tyre_N=" << minLoad
+                      << " peak_roll_deg=" << peakLean << '\n';
+            Require(s.speed < .06f && distance > 4 && distance < 5.5f && peakLean > 1,
+                    "expected a physical stop after a banked turn");
+        }
+    }
+    trace.close();
+    Require(bool(trace), "could not write trajectory samples");
+    if (writing) {
+        saved.metadata = reference.dump();
+        if (!storage.Write("course", saved, error)) throw std::runtime_error(error);
+    }
+    if (reading) {
+        difference.CheckLimits();
+    }
+}
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        Require(argc == 2, "supply the path to the single-track Bike.judasproj");
+        Require(argc >= 2 && argc <= 4, "supply Bike.judasproj [course-output [write|read]]");
         std::string error;
         Project project;
         Scene scene;
@@ -181,6 +370,27 @@ int main(int argc, char** argv) {
         assets.Scan(project.RootDir(), project.AssetsDir());
         JobSystem jobs(2);
         ResourceManager resources(nullptr, &assets, &jobs);
+        if (argc >= 3) {
+            const auto dir = std::filesystem::absolute(argv[2]);
+            std::filesystem::create_directories(dir);
+            if (argc == 4) {
+                const std::string mode = argv[3];
+                Require(mode == "write" || mode == "read", "unknown cold course mode");
+                Course(project, scene, resources, 1, dir, mode);
+            } else {
+                Course(project, scene, resources, -1, dir, "drive");
+                CheckBrakingAtEdge(project, scene, resources);
+                for (const char* mode : {"write", "read"}) {
+                    std::string output;
+                    const bool ok = CaptureToolOutput(std::filesystem::absolute(argv[0]),
+                        {std::filesystem::absolute(argv[1]).string(), dir.string(), mode},
+                        output, error, std::chrono::seconds(60), 65536, true);
+                    std::cout << output;
+                    if (!ok) throw std::runtime_error(error);
+                }
+            }
+            return 0;
+        }
         for (float impulse : {9.f, -9.f}) {
             CheckBalance(project, scene, resources, impulse, true);
             CheckBalance(project, scene, resources, impulse, false);

@@ -69,9 +69,26 @@ The [Vehicle V2 Workshop](../projects/vehicle_v2_workshop/README.md) provides th
 
 The [headless bike project](../tests/fixtures/single-track/Bike.judasproj) carries a 75 kg frame and rider on two 35 mm-wide tyres mounted 1.4 m apart along the chassis centreline. To try the controller in a project, attach [rider.js](../tests/fixtures/single-track/Assets/Scripts/rider.js) to the dynamic chassis and bind its `front` and `rear` entity properties to the respective wheel owners. The example uses +Y up, −Z forward and a stationary level road.
 
-The rear wheel targets 3.2 m/s with −20 to +28 N·m of torque. Above 1.2 m/s the script measures chassis roll and roll rate and steers the front tyre into the lean, up to 0.55 rad. Lateral grip at the road supplies the correcting impulse. Clearing `assist` leaves the same cruise controller active for comparison. Both wheels must report positive contact load. If either loses support, the next fixed update releases steering and drive.
+Above 1.2 m/s the rider measures chassis roll and roll rate and steers the front tyre into a lean, up to 0.55 rad. Both tyres must report positive contact load. The first fixed update after either loses support releases steering, drive and brake. Clearing `assist` disables steering feedback while retaining cruise and braking.
 
-The `single-track-balance` validation gate applies a roll impulse in each direction, compares assisted recovery with an unassisted fall, then drives off a road edge. This fixture covers moving straight ahead under small disturbances. Standstill balance, banked roads, rider input and high-speed cornering remain outside its tested envelope.
+| Rider property | Default | Effective range |
+|---|---|---|
+| `cruiseMps` | 3.2 m/s | 2.5–3.5 m/s, with rear drive limited to −20 through +28 N·m |
+| `maxTurnDegPerSec` | 6°/s | 0–8°/s desired heading rate |
+| `rearBrakeNm` | 24 N·m | 0–32 N·m of rear service brake |
+
+From another behaviour, send a fixed signal to the **chassis entity**. A numeric `bike.heading` request is an absolute bearing on the level road, clamped to ±20° about world −Z. Positive bearings point toward +X. The rider turns heading error into a bounded desired yaw rate, uses forward speed to request an inward lean, and steers through the native tyre contacts. As heading error closes, the bike straightens along the new bearing. Before the first request, steering uses roll feedback alone.
+
+```js
+// Each line is a separate command from a live callback at the chosen time.
+signals.send(rider, 'bike.heading', 15);
+signals.send(rider, 'bike.heading', 0);
+signals.send(rider, 'bike.brake', true);
+```
+
+Import `signals` from `'judas'`. Sending `false` for `bike.brake` releases the brake and resumes cruise. Accepted heading and brake values live in saved script state. On restore, the rider subscribes again and waits for both physical contacts to rebuild before issuing effort.
+
+To run the timed demonstration, attach [course.js](../tests/fixtures/single-track/Assets/Scripts/course.js) to an empty entity, bind its `rider` property to the chassis, and set `heading` to +15 or −15. The original `single-track-balance` gate tests straight riding, assisted and unassisted disturbances and road-edge loss. The `single-track-course` gate checks both turns, the parallel exit lane and service braking, then compares a separate process restored mid-turn with uninterrupted travel. The stop is measured as the bike reaches rest. Stationary balance, banking terrain and high-speed handling remain unqualified.
 
 ## Tyres, drive and sleep
 
