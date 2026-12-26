@@ -9,6 +9,7 @@ judas_add_engine_test(judas_game_water_tests tests/GameWaterTests.cpp)
 judas_add_engine_test(judas_game_water_runtime_tests tests/GameWaterRuntimeTests.cpp)
 judas_add_engine_test(judas_game_water_script_tests tests/GameWaterScriptTests.cpp)
 judas_add_engine_test(judas_game_water_shore_tests tests/GameWaterShoreTests.cpp)
+judas_add_engine_test(judas_game_water_chain_wave_tests tests/GameWaterChainWaveTests.cpp)
 judas_add_engine_test(judas_terrain_coast_example_tests tests/TerrainCoastExampleTests.cpp)
 judas_add_engine_test(judas_coast_brush_workflow_tests tests/CoastBrushWorkflowTests.cpp LIBRARIES judas_editor_core)
 judas_add_engine_test(judas_water_workshop_tests tests/WaterWorkshopApplicationTests.cpp)
@@ -16,7 +17,7 @@ judas_add_engine_test(judas_water_visual_tests tests/WaterVisualTests.cpp)
 target_sources(judas_water_visual_tests PRIVATE tests/WaterVisualGpuControls.cpp)
 add_custom_target(judas_game_water_qualification DEPENDS judas_game_water_tests
     judas_game_water_runtime_tests judas_game_water_script_tests judas_game_water_shore_tests
-    judas_terrain_coast_example_tests)
+    judas_game_water_chain_wave_tests judas_terrain_coast_example_tests)
 
 option(JUDAS_BUILD_GAME_WATER_LAB "Build the source-only coarse-water diagnostic" OFF)
 if(JUDAS_BUILD_GAME_WATER_LAB)

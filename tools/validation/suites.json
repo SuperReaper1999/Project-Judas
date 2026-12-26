@@ -374,6 +374,16 @@
       ]
     },
     {
+      "name": "game-water-chain-wave",
+      "target": "judas_game_water_chain_wave_tests",
+      "groups": [
+        "water",
+        "game-water",
+        "scripting",
+        "lifecycle"
+      ]
+    },
+    {
       "name": "terrain-coast-example",
       "target": "judas_terrain_coast_example_tests",
       "groups": [

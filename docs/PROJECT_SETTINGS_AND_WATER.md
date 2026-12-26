@@ -315,3 +315,26 @@ on a desktop graphics session for the pool crossing and cold restart.
 Set `JUDAS_TANK_NETWORK=chain` or `JUDAS_TANK_NETWORK=branch` with a new
 output directory for the three- or four-tank checks. The chain starts
 with a descending fill gradient and the T has one higher central donor.
+
+The focused `game-water-chain-wave` native regression starts three equal-level
+reciprocal-face grids and compares a two-cycle `driveWave` in the first grid
+with an undriven control and a single physical impulse. The impulse has the
+same momentum as one positive half-cycle, not the same time profile. It checks
+receiving-grid surface differences away from the float, its buoyant response,
+per-grid transfer balances and the network's finite air and water ledgers.
+In this bounded fixture the nearest receiving probe crosses a 0.1 mm difference
+threshold before both farther probes; the two farther probes need not cross in
+distance order. The impulse and periodic response are not interchangeable,
+and this is not a common-pressure solution or a general ocean qualification.
+
+For the process-cold continuation, run the target twice in separate processes
+with the same fresh scratch directory:
+
+```
+judas_game_water_chain_wave_tests --chain-write SCRATCH_DIR
+judas_game_water_chain_wave_tests --chain-read SCRATCH_DIR
+```
+
+The saved nonzero script phase, receiving heights, float transform/velocity,
+per-grid volumes/transfers and total air are compared with the uninterrupted
+run. The no-argument registered test runs the forward controls only.
