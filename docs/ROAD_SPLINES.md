@@ -210,6 +210,12 @@ with opposite tangents. Ordinary spline-to-spline joins remain geometric. Each
 pair can be crossed when the movement directions allow it. The graph is
 authoring data for future navigation, not a runtime traffic controller.
 
+The [Railway Turnout Workshop](../projects/railway_turnout_workshop/README.md)
+uses one exported turnout node in a game script. Its kinematic trolley
+follows the authored movement polylines. The player selects an exit, with
+the switch locked while the trolley is in transit. A save can resume the
+chosen trip partway along its path.
+
 For the junction Workshop integration check use JUDAS_TEST_ROAD_NETWORK=1
 with the test command above, without either of the profile or grading flags.
 Add `JUDAS_TEST_ROAD_RECONNECT=1` to exercise moving a T-junction with

@@ -1,0 +1,7 @@
+JudasProject 1
+name "Railway Turnout Workshop"
+startup-scene "Scenes/turnout.judas"
+assets-dir "Assets"
+scenes-dir "Scenes"
+saves-dir "Saves"
+input-map "1 5 \"through\" 0 1 \"key:1\" 1 0 \"diverging\" 0 1 \"key:2\" 1 0 \"dispatch\" 0 1 \"key:Space\" 1 0 \"save\" 0 1 \"key:K\" 1 0 \"load\" 0 1 \"key:L\" 1 0"

@@ -1,0 +1,2 @@
+# Preserve the cooker output byte for byte on all platforms.
+*.judascollision binary

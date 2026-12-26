@@ -1,0 +1,177 @@
+JudasScene 3
+settings
+  name "Railway Turnout Workshop"
+  world-origin 0 0 0
+  sun-direction -0.4 0.8 0.5
+  sun-color 1 0.97 0.9
+  ambient 0.36 0.38 0.42
+  background-color 0.13 0.19 0.23
+  fidelity-policy none
+  next-id 1200
+end
+
+object 1 "Yard ground"
+  position 14.25 -0.25 -48
+  rotation 1 0 0 0
+  scale 1 1 1
+  render box
+  render.half-extents 26 0.2 27
+  render.radius 0.5
+  render.color 0.23 0.31 0.24
+  render.alpha 1
+  render.secondary-color 0.8 0.8 0.8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+end
+
+object 40 "Maintenance trolley"
+  position 12 0.51 -31.25
+  rotation 1 0 0 0
+  scale 1 1 1
+  render box
+  render.half-extents 0.63 0.14 0.87
+  render.radius 0.5
+  render.color 0.95 0.46 0.045
+  render.alpha 1
+  render.secondary-color 0.8 0.8 0.8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  body kinematic box
+  body.half-extents 0.63 0.14 0.87
+  body.radius 0.5
+  body.mass 120
+  body.friction 0.6
+  body.restitution 0
+  body.initial-velocity 0 0 0
+  body.managed false
+  body.compound-count 0
+  ui.asset "57455a2772fd4e2dbce2d141ffedd581"
+  ui.name "turnout_panel"
+  ui.enabled true
+  scripts 1
+  script.0.id 1
+  script.0.asset "56d681a482544f2fbd30c13504418fd6"
+  script.0.enabled true
+  script.0.properties "{}"
+end
+
+object 41 "Bench"
+  position 0 0.25 0.24
+  rotation 1 0 0 0
+  scale 1 1 1
+  parent 40
+  render box
+  render.half-extents 0.51 0.12 0.29
+  render.radius 0.5
+  render.color 0.22 0.27 0.31
+  render.alpha 1
+  render.secondary-color 0.8 0.8 0.8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+end
+
+object 42 "Front wheelset"
+  position 0 -0.14 -0.55
+  rotation 1 0 0 0
+  scale 1 1 1
+  parent 40
+  render box
+  render.half-extents 0.84 0.09 0.17
+  render.radius 0.5
+  render.color 0.10 0.12 0.15
+  render.alpha 1
+  render.secondary-color 0.8 0.8 0.8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+end
+
+object 43 "Rear wheelset"
+  position 0 -0.14 0.55
+  rotation 1 0 0 0
+  scale 1 1 1
+  parent 40
+  render box
+  render.half-extents 0.84 0.09 0.17
+  render.radius 0.5
+  render.color 0.10 0.12 0.15
+  render.alpha 1
+  render.secondary-color 0.8 0.8 0.8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+end
+
+object 50 "Stem buffer"
+  position 12 0.2 -29.90
+  rotation 1 0 0 0
+  scale 1 1 1
+  render box
+  render.half-extents 0.9 0.17 0.12
+  render.radius 0.5
+  render.color 0.57 0.60 0.59
+  render.alpha 1
+  render.secondary-color 0.8 0.8 0.8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+end
+
+object 51 "Through buffer"
+  position 12 0.2 -66.10
+  rotation 1 0 0 0
+  scale 1 1 1
+  render box
+  render.half-extents 0.9 0.17 0.12
+  render.radius 0.5
+  render.color 0.57 0.60 0.59
+  render.alpha 1
+  render.secondary-color 0.8 0.8 0.8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+end
+
+object 52 "Diverging buffer"
+  position 16.5 0.2 -66.10
+  rotation 1 0 0 0
+  scale 1 1 1
+  render box
+  render.half-extents 0.9 0.17 0.12
+  render.radius 0.5
+  render.color 0.57 0.60 0.59
+  render.alpha 1
+  render.secondary-color 0.8 0.8 0.8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+end
+
+object 1106 "Railway switch"
+  position 12 0 -48
+  rotation 1 0 0 0
+  scale 1 1 1
+  render mesh
+  render.half-extents 0.5 0.5 0.5
+  render.radius 0.5
+  render.color 1 1 1
+  render.alpha 1
+  render.secondary-color 0.8 0.8 0.8
+  render.secondary-alpha 1
+  render.mesh-asset "05a5587d27bad182658368f2d831f60d"
+  render.texture-asset ""
+  render.materials "3 \"78a723d50a3f5163b7763eabfa19997c\" 0 \"5980c2ed51566b8a38a6543e0abd766c\" 0 \"74494bef3e641b335316962aeeecb7c8\" 0"
+  body static triangle-mesh
+  body.half-extents 0.5 0.5 0.5
+  body.radius 0.5
+  body.collision-asset "afbe1fc12932a1c7bb28acf832402d13"
+  body.mass 1
+  body.friction 1
+  body.restitution 0
+  body.initial-velocity 0 0 0
+  body.managed false
+  body.compound-count 0
+end
