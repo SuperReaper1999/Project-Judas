@@ -459,3 +459,61 @@ the workshop qualification command. Run `python3 -B tests/living_world/populatio
 It compares all-detailed against scheduled in the same export with reversed
 order repeats and separate GL profile runs. The all-detailed control shares
 the decision cadence and HUD. Neither run measures Z-Night or skeletal rigs.
+
+## Mill Survey (P13)
+
+Generate a fresh project in the source checkout.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -B tests/living_world/mill/prepare.py .cache/my-mill
+```
+
+Open `.cache/my-mill/Community.judasproj` and press Play, or pass the project to
+the native `judas` player. Twelve residents work in three 3D hamlets. Each
+grower and trader pair runs its own Harvest Pact. Watch the grower leave the
+pantry for the field, meet the trader at the market and return to work. The HUD
+shows grain, completed deliveries, meals and one pair's trust per hamlet.
+
+**A** tours east and returns after a one-second stop. Press **A** during travel
+to reverse. **T** freezes or thaws the two fields in the hamlet under the camera. Frozen
+growers stop producing and can miss their market deadline. **C** toggles full
+detail for comparison. **K/L** save and load,
+**R** restarts, and **F** prints a state snapshot to the player log. Residents
+choose their own actions. The player controls the survey camera, local frost and simulation policy.
+
+The Valley Survey distance bands and three-slot schedule apply to two pairs per
+hamlet. Each of the twelve native UtilityAgents keeps its own six-tick decision
+cadence. Each town advances every owed tick, including needs, production,
+consent, deliveries and memory. In view, the character capsule requests a
+horizontal displacement and the game reads the resolved pose and ground
+support. Only a pair already standing on the permanent flat meadow can switch
+to distant route positions. Its hidden, disabled capsules wake at those positions
+after its local clock catches up, outside the 16:9 camera. The physics step
+resolves support before the next detailed action checks arrival.
+
+The two market berths and each pair's paths are separated. This policy assumes
+the authored clear lanes, fixed targets, static ground and 16:9 camera. Keep
+full simulation for obstruction, changing ground, falling, pushing, crowded
+crossings, contact triggers, sight checks or player interaction. Recheck the
+camera margin for wider projections. Each pair owns its own pantry, promises
+and stock. This fixture exercises twelve workers across six small economies.
+
+With a display available, pass the player executable, generated project and a
+fresh results directory to each command.
+
+```sh
+SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/living_world/mill/verify.py build/native/judas .cache/my-mill/Community.judasproj .cache/mill-check --graphics opengl --size 1280x720
+SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/living_world/mill/measure.py build/native/judas .cache/my-mill/Community.judasproj .cache/mill-timings
+```
+
+The first command checks detailed and scheduled tours, local clock lag, native
+ground support on return, position, meals, work, receipts and cold continuation.
+Repeat with `--graphics vulkan` or `--size 1920x1080` and a fresh results directory.
+The second presents one fixed step per frame at 720p and 1080p on OpenGL and
+Vulkan, reversing run order on the repeat. Its shorter West–Central–West route
+completes the first exchange in every pair. After the measured window it
+switches to full detail to compare the same local ticks. Separate instrumented
+runs at both sizes on each renderer report main-thread fixed step, script,
+native decision and motor-phase time. Native decisions are nested in script
+time. Offscreen actors also stop casting shadows. Presented intervals include
+the effect of that visibility change.
