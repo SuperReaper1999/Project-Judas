@@ -145,6 +145,13 @@ tests, not identical-geometry comparisons with the microscopic research solver.
   return actual accepted cubic metres and preserve the unaccepted amount for game
   rules. A sealed/full positive receiver applies backpressure. Sources do not
   represent portable pipes between independent grids.
+- The headless `game-water-shore` regression exercises the existing wave drive
+  and controlled sea edge against an authored sloping **static box**, with
+  sloped-undriven and flat-undriven controls. It checks physical wet witnesses,
+  body contact/immersion and the water ledgers. Its `--shore-write DIR` and
+  `--shore-read DIR` modes exercise a separate-process continuation through the
+  high-to-low target change. This single coarse fixture does not qualify Terrain
+  V2 coastlines, breaking surf, general run-up or platform/visual acceptance.
 - Features thinner than the fixed sampling resolution may close/disappear.
   Unresolved bubbles/foam use the documented coarse closure. Air waves, capillarity,
   cavitation and scientific force/torque fidelity remain outside the model.

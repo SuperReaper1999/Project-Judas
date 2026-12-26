@@ -364,6 +364,16 @@
       ]
     },
     {
+      "name": "game-water-shore",
+      "target": "judas_game_water_shore_tests",
+      "groups": [
+        "water",
+        "game-water",
+        "scripting",
+        "lifecycle"
+      ]
+    },
+    {
       "name": "water-workshop-controls",
       "target": "judas_water_workshop_tests",
       "groups": [
