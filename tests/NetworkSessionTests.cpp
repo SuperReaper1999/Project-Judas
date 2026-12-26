@@ -836,7 +836,8 @@ Json Latencies(std::vector<double> values) {
 }
 
 void ScaleProfile(const fs::path& root, unsigned count) {
-    Check(count == 4 || count == 8 || count == 16, "profile uses a declared client count");
+    Check(count == 4 || count == 8 || count == 16 || count == 20 || count == 24,
+          "profile uses a declared client count");
     Content content(root / "project", false, false, 24);
     Instance host(content);
     Driver driver{content, host, {}};
@@ -847,9 +848,9 @@ void ScaleProfile(const fs::path& root, unsigned count) {
     options.snapshotHz = 20;
     options.controls = {"move_x"};
     std::string error;
-    Check(host.Net().Host(options, error) &&
-          driver.Until([&] { return host.Net().Status() == "listening"; }),
-          "profile host listens with content identity");
+    const bool started = host.Net().Host(options, error);
+    Check(started && driver.Until([&] { return host.Net().Status() == "listening"; }),
+          "profile host listens with content identity: " + error);
     std::vector<std::string> ids;
     for (unsigned i = 0; i < 24; ++i) {
         std::string id;
@@ -977,6 +978,17 @@ void ScaleProfile(const fs::path& root, unsigned count) {
     Check(clients.back()->Net().Status() == "connected" &&
           clients.back()->Net().PeerId() == oldId && current(*clients.back()),
           "stalled peer reconnects at reserved capacity with fresh baseline");
+    if (count == 24) {
+        Instance excess(content);
+        driver.clients.push_back(&excess);
+        options.name = "excess client";
+        Check(excess.Net().Join(options, error) &&
+              driver.Until([&] { return excess.Net().Status() == "disconnected"; }),
+              "twenty-fifth remote is refused at configured capacity");
+        Check(host.Net().Peers().size() == 25 && allVisible(),
+              "capacity refusal leaves all twenty-four established peers intact");
+        driver.clients.pop_back();
+    }
     WriteJson(root / "profile.json", {{"clients", count}, {"actors", 24},
                                      {"build", Json::parse(BuildIdentityJson())},
                                      {"phases", phases}});
@@ -1086,7 +1098,8 @@ int main(int argc, char** argv) {
             const fs::path root = fs::absolute(argv[3]);
             Check(!fs::exists(root), "fresh scale profile directory");
             const std::string peers = argv[2];
-            ScaleProfile(root, peers == "4" ? 4 : peers == "8" ? 8 : peers == "16" ? 16 : 0);
+            ScaleProfile(root, peers == "4" ? 4 : peers == "8" ? 8 : peers == "16" ? 16 :
+                               peers == "20" ? 20 : peers == "24" ? 24 : 0);
             std::printf("CHECKS %u failures 0\n", checks);
             return 0;
         }
@@ -1119,7 +1132,11 @@ int main(int argc, char** argv) {
         options.address = "127.0.0.1";
         options.port = 0;
         options.controls = {"move_x", "jump", "network_custom"};
-        options.maxPeers = 4;
+        Check(options.maxPeers == 4, "remote sessions remain four peers unless explicitly configured");
+        auto excessive = options;
+        excessive.maxPeers = 25;
+        Check(!server.Host(excessive, error) && !server.Active() && !host.control->networkActive,
+              "over-capacity host request leaves the game offline");
         Check(server.Host(options, error), "host begins asynchronous content validation: " + error);
         Driver driver{content, host, {&client, &other}};
         Check(driver.Until([&] { return server.Status() == "listening"; }),

@@ -34,7 +34,7 @@ LocalPlayers::Player* LocalPlayers::Create(const std::string& name,const InputMa
 }
 LocalPlayers::Player* LocalPlayers::CreateSessionPlayer(const std::string& name,const InputMap& map,std::string& error){
  const auto remote=std::count_if(players.begin(),players.end(),[](const auto& pair){return pair.second.sessionOwned;});
- if(remote>=16){error="At most sixteen session players";return nullptr;}
+ if(remote>=24){error="At most twenty-four session players";return nullptr;}
  return CreatePlayer(name,map,true,error);
 }
 LocalPlayers::Player* LocalPlayers::Find(uint64_t id){auto it=players.find(id);return it==players.end()?nullptr:&it->second;}

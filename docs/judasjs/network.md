@@ -32,7 +32,7 @@ There is no blocking DNS: addresses must be numeric IPv4.
 | `address` | `"0.0.0.0"` | Listening interface; `127.0.0.1` is local-device only. |
 | `port` | `27999` | 0..65535; zero selects an ephemeral port, available as `network.port`. |
 | `name` | `"Player"` | At most 64 UTF-8 bytes. |
-| `maxPeers` | `4` | 1..16 remote identities, including temporary reconnect reservations. Sixteen requires explicit opt-in. |
+| `maxPeers` | `4` | 1..24 remote identities, including temporary reconnect reservations. Higher capacities require explicit opt-in. |
 | `snapshotHz` | `20` | 1..30 snapshots per simulated second; physics cadence is unchanged. |
 | `controls` | `[]` | Up to 32 distinct project logical action/axis names, 1..64 UTF-8 bytes each; paired vectors are excluded. |
 

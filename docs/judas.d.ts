@@ -1128,7 +1128,7 @@ declare module "judas" {
     /** Default 27999; zero asks the host OS for an ephemeral port. */
     port?:number;
     name?:string;
-    /** Remote identities/reservations, 1..16; default 4. Sixteen is opt-in. */
+    /** Remote identities/reservations, 1..24; default 4. Higher capacities are opt-in. */
     maxPeers?:number;
     /** Authoritative snapshots per simulated second, 1..30; default 20. */
     snapshotHz?:number;

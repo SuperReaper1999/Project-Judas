@@ -180,7 +180,7 @@ struct NetworkSession::Impl {
  explicit Impl(RuntimeWorld& w):world(w){}
  void Gate(bool value){if(auto c=world.SceneControl())c->networkActive=value;}
  bool ValidOptions(const Options& o,bool host,std::string& e){
-  if(o.address.empty()||o.address.size()>15||o.port>65535||(!host&&!o.port)||o.maxPeers<1||o.maxPeers>16||o.snapshotHz<1||o.snapshotHz>30||o.name.size()>64||o.controls.size()>32){e="Invalid network options (IPv4, port, 1..16 peers, 1..30 Hz, 32 controls)";return false;}
+  if(o.address.empty()||o.address.size()>15||o.port>65535||(!host&&!o.port)||o.maxPeers<1||o.maxPeers>24||o.snapshotHz<1||o.snapshotHz>30||o.name.size()>64||o.controls.size()>32){e="Invalid network options (IPv4, port, 1..24 peers, 1..30 Hz, 32 controls)";return false;}
   std::set<std::string> controls;for(auto& name:o.controls)if(name.empty()||name.size()>64||!controls.insert(name).second){e="Control names must be distinct nonempty strings up to 64 bytes";return false;}
   auto c=world.SceneControl();auto* r=world.Resources();if(!c||c->ComposedProject()||c->ProjectConfig().ModSession()||!r||!r->Assets()||!r->Jobs()){e="Networking requires a modern, single-scene, unmodded project with resources/jobs";return false;}
   if(host)for(auto& name:o.controls){auto* entry=c->ProjectConfig().Settings().input.Find(name);if(!entry||entry->vector){e="Network controls must name project scalar actions/axes";return false;}}
@@ -226,7 +226,7 @@ struct NetworkSession::Impl {
   }
   if(type=="ping")return;
   if(type!="snapshot"||status!="connected"){Reject(1,"Unexpected server message");return;}
-  uint64_t remoteTick=0;if(!Counter(j,"tick",remoteTick)||!j.contains("entries")||!j["entries"].is_array()||j["entries"].size()>64||!j.contains("peers")||!j["peers"].is_array()||j["peers"].size()>17){Reject(1,"Invalid snapshot envelope");return;}
+  uint64_t remoteTick=0;if(!Counter(j,"tick",remoteTick)||!j.contains("entries")||!j["entries"].is_array()||j["entries"].size()>64||!j.contains("peers")||!j["peers"].is_array()||j["peers"].size()>25){Reject(1,"Invalid snapshot envelope");return;}
   if(remoteTick<=tick&&snapshots)return;
   // TCP deltas refer to the last delivered packet, even while a local
   // skeleton is loading. Membership itself is always complete.
