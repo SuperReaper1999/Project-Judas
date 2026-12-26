@@ -1,0 +1,217 @@
+// Qualify the keyboard project with its real wheel and shaft graph at the native fixed boundary.
+#include "AssetDatabase.h"
+#include "InputSystem.h"
+#include "Project.h"
+#include "ResourceManager.h"
+#include "RuntimeWorld.h"
+#include "SceneSerialization.h"
+#include "SceneFingerprint.h"
+#include "Simulation.h"
+#include "WorldPersistence.h"
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+
+namespace {
+constexpr SceneObjectId Floor = 1, Chassis = 3;
+constexpr float Dt = 1.f / 60.f;
+void Check(bool value, const char* msg) {
+    if (!value) throw std::runtime_error(msg);
+}
+
+struct Yard {
+    RuntimeWorld world;
+    InputSystem input;
+    BodyHandle body, ground;
+    PowertrainInstance* drive;
+    std::vector<PhysicsWorld::BodyContactSample> contacts;
+
+    Yard(const Project& project, ResourceManager& resources, const Scene& scene,
+         const GameSnapshot* slot = nullptr) {
+        std::string error;
+        world.ConfigureProject(project.Settings());
+        if (!input.SetMap(project.Settings().input, error) ||
+            !world.Build(scene, &resources, error, nullptr, nullptr, slot != nullptr))
+            throw std::runtime_error(error);
+        if (slot) {
+            if (!WorldPersistence::Prepare(world, error) ||
+                !WorldPersistence::Restore(world, slot->participants, error)) throw std::runtime_error(error);
+            WorldPersistence::Published(world);
+        }
+        world.UpdateScripts(&input, Dt);
+        body = world.RuntimeBody(Chassis);
+        ground = world.RuntimeBody(Floor);
+        drive = world.RuntimePowertrain(Chassis);
+        Check(body.IsValid() && ground.IsValid() && drive && drive->settings.sources.size() == 2 &&
+              drive->settings.shafts.size() == 6 && drive->settings.links.size() == 4, "missing twin-drive crawler");
+    }
+
+    void Step(int tick, int sign) {
+        int left = 0, right = 0;
+        if (tick >= 61 && tick <= 315) left = right = 1;
+        if (tick >= 391 && tick <= 530) { left = sign; right = -sign; }
+        if (tick >= 621 && tick <= 740) {
+            left = sign > 0;
+            right = sign < 0;
+        }
+        input.BeginFrame();
+        input.SetPhysical("key:W", left > 0);
+        input.SetPhysical("key:S", left < 0);
+        input.SetPhysical("key:Up", right > 0);
+        input.SetPhysical("key:Down", right < 0);
+        input.SetPhysical("key:Space", (tick > 300 && tick <= 390) ||
+                          (tick > 530 && tick <= 620) || tick > 740);
+        input.BeginFixedStep();
+        StepAuthoritativeWorld(world, input, Dt);
+    }
+};
+
+struct Sample {
+    glm::vec3 pos;
+    float heading, speed;
+};
+Sample Read(Yard& y) {
+    const auto pose = y.world.Physics().GetTransform(y.body);
+    const auto f = pose.rotation * glm::vec3(0, 0, -1);
+    return {pose.position, glm::degrees(std::atan2(f.x, -f.z)), glm::length(y.world.Physics().GetLinearVelocity(y.body))};
+}
+
+std::unique_ptr<Yard> LoadPivot(Yard& writer, const Project& project, const Scene& scene,
+                                ResourceManager& resources, const std::filesystem::path& dir) {
+    GameSnapshot snapshot, loaded;
+    std::string error;
+    snapshot.project = project.Settings().name;
+    snapshot.scene = project.Settings().startupScene;
+    if (!ComputeSceneFingerprint(scene, snapshot.content, error) ||
+        !WorldPersistence::Capture(writer.world, snapshot.participants, error)) throw std::runtime_error(error);
+    SaveStorage storage(dir.string());
+    bool recovered = false;
+    Scene rebuilt;
+    if (!storage.Write("pivot", snapshot, error) || !storage.Read("pivot", loaded, recovered, error) ||
+        !WorldPersistence::SceneFrom(loaded.participants, rebuilt, error)) throw std::runtime_error(error);
+    Check(!recovered && loaded.content == snapshot.content, "unexpected pivot save or backup");
+    auto reader = std::make_unique<Yard>(project, resources, rebuilt, &loaded);
+    for (int id = 10; id < 16; ++id) {
+        const auto& before = writer.world.RuntimeWheel(id)->state;
+        const auto& after = reader->world.RuntimeWheel(id)->state;
+        Check(!after.contact && std::abs(before.angle - after.angle) < .0001f &&
+              std::abs(before.angularVelocity - after.angularVelocity) < .0001f, "saved wheel phase or spin changed");
+    }
+    return reader;
+}
+
+void Run(const Project& project, const Scene& scene, ResourceManager& resources, int sign,
+         const std::filesystem::path& slots) {
+    Yard live(project, resources, scene);
+    std::unique_ptr<Yard> cold;
+    float minLoad = 100000, peakScrub = 0, pivotDrift = 0;
+    float coldPosition = 0, coldHeading = 0, coldSpin = 0, coldSpeed = 0;
+    Sample travel{}, rest{}, pivot{}, held{}, turn{}, end{};
+    for (int tick = 1; tick <= 830; ++tick) {
+        live.Step(tick, sign);
+        const auto s = Read(live);
+        if (cold) cold->Step(tick, sign);
+        if (sign == 1 && tick == 460) cold = LoadPivot(live, project, scene, resources, slots);
+        const auto& power = *live.drive;
+        Check(power.state.available && power.state.converged, "shaft graph disconnected or failed to converge");
+        float totalLoad = 0;
+        for (int i = 0; i < 6; ++i) {
+            auto* wheel = live.world.RuntimeWheel(10 + i);
+            Check(wheel && wheel->state.contact && wheel->state.body.id == live.ground.id && wheel->state.normalForce > 0,
+                  "road wheel lost ground support");
+            Check(wheel->command.steeringAngle == 0 && wheel->command.driveTorque == 0,
+                  "unexpected direct wheel drive or steering");
+            minLoad = std::min(minLoad, wheel->state.normalForce);
+            totalLoad += wheel->state.normalForce;
+            if (tick > 415 && tick <= 530) {
+                const float direction = i < 3 ? sign : -sign;
+                Check(wheel->state.angularVelocity * direction > 1, "pivot wheel spun in wrong direction");
+                peakScrub = std::max(peakScrub, std::abs(wheel->state.lateralSlip));
+            }
+            if (cold && tick > 460) {
+                auto& resumed = cold->world.RuntimeWheel(10 + i)->state;
+                Check(resumed.contact && resumed.body.id == cold->ground.id && resumed.normalForce > 0,
+                      "restored roller failed to rebuild load");
+                coldSpin = std::max(coldSpin, std::abs(resumed.angularVelocity - wheel->state.angularVelocity));
+            }
+        }
+        Check(totalLoad > 7500 && totalLoad < 9300 && live.world.Physics().ReadBodyContactSample(live.body, live.contacts) &&
+              live.contacts.empty(), "roller loads or chassis contact inconsistent with fully supported vehicle");
+        if (cold) {
+            const auto resumed = Read(*cold);
+            coldPosition = std::max(coldPosition, glm::distance(resumed.pos, s.pos));
+            coldHeading = std::max(coldHeading, std::abs(resumed.heading - s.heading));
+            coldSpeed = std::max(coldSpeed, std::abs(resumed.speed - s.speed));
+        }
+        if (tick == 300) travel = s;
+        if (tick == 390) rest = s;
+        if (tick > 390 && tick <= 530) pivotDrift = std::max(pivotDrift, glm::distance(s.pos, rest.pos));
+        if (tick > 415 && tick <= 530)
+            Check(power.state.sourceTorque[0] * sign > 100 && power.state.sourceTorque[1] * sign < -100,
+                  "opposed levers failed to transmit opposing torques");
+        if (tick > 300 && tick <= 390)
+            Check(power.state.sourceTorque[0] == 0 && power.state.sourceTorque[1] == 0 &&
+                  power.command.brakes[0].engagement == 1 && power.command.brakes[1].engagement == 1,
+                  "service brake did not override the levers");
+        if (tick == 530) pivot = s;
+        if (tick == 620) held = s;
+        if (tick == 740) {
+            turn = s;
+            const int powered = sign > 0 ? 0 : 1;
+            Check(power.state.sourceTorque[powered] > 100 && power.state.sourceTorque[1-powered] == 0 &&
+                  power.command.brakes[1-powered].engagement > .6, "neutral side was driven during single-lever turn");
+        }
+        if (tick == 830) end = s;
+    }
+    const float brakeDistance = glm::distance(rest.pos, travel.pos);
+    const float arc = (turn.heading - held.heading) * sign;
+    std::cout << "pivot_sign=" << sign << " forward_m=" << -travel.pos.z << " cruise_mps=" << travel.speed
+              << " stop_m=" << brakeDistance << " stopped_mps=" << rest.speed << " pivot_deg=" << pivot.heading
+              << " max_pivot_drift_m=" << pivotDrift << " one_lever_turn_deg=" << arc
+              << " one_lever_travel_m=" << glm::distance(turn.pos, held.pos) << " final_mps=" << end.speed
+              << " min_wheel_N=" << minLoad << " max_scrub_mps=" << peakScrub << " six_loaded_ticks=830" << std::endl;
+    Check(travel.speed > 2.1f && travel.speed < 2.4f && -travel.pos.z > 8 && -travel.pos.z < 9 &&
+          std::abs(travel.pos.x) < .03f && std::abs(travel.heading) < .2f, "straight run missed lane or cruise");
+    Check(brakeDistance > .55f && brakeDistance < 1 && rest.speed < .025f && end.speed < .025f,
+          "service brake failed to stop the carrier");
+    Check(pivot.heading * sign > 45 && pivot.heading * sign < 62 && pivotDrift < .06f && peakScrub > .15f &&
+          std::abs(held.heading - pivot.heading) < 2, "missed physical skid pivot or pivot brake");
+    Check(arc > 15 && arc < 28 && glm::distance(turn.pos, held.pos) > 1.8f, "missed single-lever turn");
+    if (cold) {
+        std::cout << "cold_position_m=" << coldPosition << " cold_yaw_deg=" << coldHeading
+                  << " cold_speed_mps=" << coldSpeed << " cold_roller_rad_per_s=" << coldSpin << std::endl;
+        Check(coldPosition < .08f && coldHeading < 1 && coldSpeed < .1f && coldSpin < .5f,
+              "cold trajectory departed from uninterrupted travel");
+    }
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        Check(argc == 3, "supply Crawler_Yard.judasproj and a checkpoint directory");
+        Project project;
+        Scene scene;
+        std::string error;
+        if (!project.Load(argv[1], error) || !LoadSceneFromFile(project.StartupScenePath(), scene, error))
+            throw std::runtime_error(error);
+        int bodies = 0, wheels = 0;
+        for (const auto& o : scene.Objects()) {
+            bodies += o.body.has_value();
+            wheels += o.wheel.has_value();
+            Check(!o.joint, "unexpected chassis support joint");
+        }
+        Check(bodies == 2 && wheels == 6, "expected one chassis, one floor and six rollers");
+        AssetDatabase assets;
+        assets.Scan(project.RootDir(), project.AssetsDir());
+        JobSystem jobs(2);
+        ResourceManager resources(nullptr, &assets, &jobs);
+        std::filesystem::create_directories(argv[2]);
+        for (int sign : {-1, 1}) Run(project, scene, resources, sign, argv[2]);
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+}

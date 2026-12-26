@@ -26,6 +26,7 @@ TARGETS = [
     ("judas_powertrain_tests", "PowertrainTests", False),
     ("judas_powertrain_script_tests", "PowertrainScriptTests", False),
     ("judas_powertrain_lifecycle_tests", "PowertrainLifecycleTests", False),
+    ("judas_construction_crawler_tests", "ConstructionCrawlerTests", False),
     ("judas_mechanical_damage_tests", "MechanicalDamageTests", False),
     ("judas_mechanical_connection_tests", "MechanicalConnectionTests", False),
     ("judas_mechanical_damage_application_tests", "MechanicalDamageApplicationTests", True),

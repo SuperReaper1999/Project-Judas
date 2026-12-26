@@ -2084,6 +2084,12 @@
       ]
     },
     {
+      "name": "construction-crawler",
+      "target": "judas_construction_crawler_tests",
+      "groups": ["physics", "mk2", "scripting", "persistence"],
+      "args": ["{root}/projects/construction_crawler/Crawler_Yard.judasproj", "{output}/crawler-slots"]
+    },
+    {
       "name": "powertrain-lifecycle",
       "target": "judas_powertrain_lifecycle_tests",
       "groups": [

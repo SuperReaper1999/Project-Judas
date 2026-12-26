@@ -16,6 +16,7 @@ judas_add_engine_test(judas_wheel_lifecycle_tests tests/WheelLifecycleTests.cpp 
 judas_add_engine_test(judas_powertrain_tests tests/PowertrainTests.cpp WARNINGS -Wpedantic)
 judas_add_engine_test(judas_powertrain_script_tests tests/PowertrainScriptTests.cpp WARNINGS -Wpedantic)
 judas_add_engine_test(judas_powertrain_lifecycle_tests tests/PowertrainLifecycleTests.cpp WARNINGS -Wpedantic)
+judas_add_engine_test(judas_construction_crawler_tests tests/ConstructionCrawlerTests.cpp WARNINGS -Wpedantic)
 
 judas_add_engine_test(judas_mechanical_damage_tests tests/MechanicalDamageTests.cpp WARNINGS -Wpedantic)
 judas_add_engine_test(judas_mechanical_connection_tests tests/MechanicalConnectionTests.cpp WARNINGS -Wpedantic)

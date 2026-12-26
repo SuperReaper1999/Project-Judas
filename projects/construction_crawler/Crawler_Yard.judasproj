@@ -1,0 +1,7 @@
+JudasProject 1
+name "Construction Crawler Yard"
+startup-scene "Scenes/yard.judas"
+assets-dir "Assets"
+scenes-dir "Scenes"
+saves-dir "Saves"
+input-map "1 6 \"left_lever\" 1 2 \"key:W\" 1 0 \"key:S\" -1 0 \"right_lever\" 1 2 \"key:Up\" 1 0 \"key:Down\" -1 0 \"brake\" 0 1 \"key:Space\" 1 0 \"save\" 0 1 \"key:K\" 1 0 \"load\" 0 1 \"key:L\" 1 0 \"restart\" 0 1 \"key:R\" 1 0"

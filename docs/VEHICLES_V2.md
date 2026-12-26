@@ -15,6 +15,8 @@ W/S drives; the opposing pedal brakes until released, then a new press selects r
 
 The editable example is `projects/vehicle_v2_workshop/Vehicle_V2_Workshop.judasproj`. Its selection controller demonstrates a combustion/clutch/gear/differential car, independent electric multi-axle drives and an ordinary MK2 ball-joint trailer. The generator refuses to overwrite an existing project.
 
+The [Construction Crawler Yard](../projects/construction_crawler/README.md) uses two reversible electric sources, each geared to three fixed road wheels. Independent left and right levers produce turns through contact scrub. The visible belt loops are cosmetic. The six discrete wheel patches supply the ground forces.
+
 ## Authoritative responsibilities
 
 | Owner | Responsibility |

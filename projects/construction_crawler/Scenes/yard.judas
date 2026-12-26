@@ -1,0 +1,895 @@
+JudasScene 3
+settings
+  name "Construction Crawler Yard"
+  world-origin 0 0 0
+  sun-direction -.45 .8 .35
+  sun-color 1 .96 .86
+  ambient .29 .32 .36
+  background-color .48 .61 .68
+  fidelity-policy none
+  next-id 88
+end
+
+object 1 "Yard surface"
+  body static box
+  body.half-extents 26 .35 32
+  body.radius .5
+  body.mass 1
+  body.friction 0.8
+  body.restitution 0
+  body.initial-velocity 0 0 0
+  body.managed false
+  body.compound-count 0
+  render box
+  render.half-extents 26 .35 32
+  render.radius .5
+  render.color .46 .40 .31
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 0 -.35 -6
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 2 "Gravity"
+  gravity uniform 9.81
+  gravity.region box 200 200 200
+  position 0 0 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 3 "Electric site dumper"
+  body dynamic box
+  body.half-extents .56 .20 .98
+  body.radius .5
+  body.mass 850
+  body.friction 0.65
+  body.restitution 0
+  body.initial-velocity 0 0 0
+  body.managed true
+  body.compound-count 0
+  render box
+  render.half-extents .56 .20 .98
+  render.radius .5
+  render.color .14 .21 .22
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  scripts 1
+  script.0.id 1
+  script.0.asset "069e1f2746315b1caf75e0fef8ba8105"
+  script.0.enabled true
+  script.0.properties "{}"
+  ui.asset "8e06795ae4b45bbcadc03631ab837783"
+  ui.name "yard"
+  ui.enabled true
+  powertrain.graph "{\"version\":1,\"enabled\":true,\"shafts\":[{\"name\":\"left_front\",\"kind\":\"wheel\",\"inertia\":1,\"initialAngularVelocity\":0,\"viscousDrag\":0,\"target\":\"10\",\"bearing\":\"0\",\"axis\":[1,0,0]},{\"name\":\"left_middle\",\"kind\":\"wheel\",\"inertia\":1,\"initialAngularVelocity\":0,\"viscousDrag\":0,\"target\":\"11\",\"bearing\":\"0\",\"axis\":[1,0,0]},{\"name\":\"left_rear\",\"kind\":\"wheel\",\"inertia\":1,\"initialAngularVelocity\":0,\"viscousDrag\":0,\"target\":\"12\",\"bearing\":\"0\",\"axis\":[1,0,0]},{\"name\":\"right_front\",\"kind\":\"wheel\",\"inertia\":1,\"initialAngularVelocity\":0,\"viscousDrag\":0,\"target\":\"13\",\"bearing\":\"0\",\"axis\":[1,0,0]},{\"name\":\"right_middle\",\"kind\":\"wheel\",\"inertia\":1,\"initialAngularVelocity\":0,\"viscousDrag\":0,\"target\":\"14\",\"bearing\":\"0\",\"axis\":[1,0,0]},{\"name\":\"right_rear\",\"kind\":\"wheel\",\"inertia\":1,\"initialAngularVelocity\":0,\"viscousDrag\":0,\"target\":\"15\",\"bearing\":\"0\",\"axis\":[1,0,0]}],\"sources\":[{\"name\":\"left\",\"kind\":\"electric\",\"shaft\":1,\"torqueCurve\":[],\"maxTorque\":640,\"maxPower\":6500,\"starterTorque\":0},{\"name\":\"right\",\"kind\":\"electric\",\"shaft\":4,\"torqueCurve\":[],\"maxTorque\":640,\"maxPower\":6500,\"starterTorque\":0}],\"links\":[{\"name\":\"left_0\",\"kind\":\"gear\",\"input\":1,\"output\":0,\"outputB\":0,\"ratio\":1,\"maxTorque\":800},{\"name\":\"left_2\",\"kind\":\"gear\",\"input\":1,\"output\":2,\"outputB\":0,\"ratio\":1,\"maxTorque\":800},{\"name\":\"right_0\",\"kind\":\"gear\",\"input\":4,\"output\":3,\"outputB\":0,\"ratio\":1,\"maxTorque\":800},{\"name\":\"right_2\",\"kind\":\"gear\",\"input\":4,\"output\":5,\"outputB\":0,\"ratio\":1,\"maxTorque\":800}],\"brakes\":[{\"name\":\"left\",\"shaft\":1,\"maxTorque\":420},{\"name\":\"right\",\"shaft\":4,\"maxTorque\":420}]}"
+  position 0 .610 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 10 "left_front"
+  parent 3
+  wheel.enabled true
+  wheel.chassis 3
+  wheel.mount -0.77 -.09 -0.74
+  wheel.orientation 1 0 0 0
+  wheel.radius .28
+  wheel.width .35
+  wheel.minLength .1
+  wheel.restLength .29
+  wheel.maxLength .43
+  wheel.springStiffness 27000
+  wheel.damping 2300
+  wheel.spinInertia 1.4
+  wheel.reboundRatio 1
+  wheel.longitudinalStiffness 12
+  wheel.lateralStiffness 4
+  wheel.friction .85
+  wheel.rollingResistance .016
+  wheel.collisionLayer 0
+  wheel.collisionMask 18446744073709551615
+  wheel.requiredTags 0
+  wheel.excludedTags 0
+  position -0.77 -.09 -0.74
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 11 "left_middle"
+  parent 3
+  wheel.enabled true
+  wheel.chassis 3
+  wheel.mount -0.77 -.09 0
+  wheel.orientation 1 0 0 0
+  wheel.radius .28
+  wheel.width .35
+  wheel.minLength .1
+  wheel.restLength .29
+  wheel.maxLength .43
+  wheel.springStiffness 27000
+  wheel.damping 2300
+  wheel.spinInertia 1.4
+  wheel.reboundRatio 1
+  wheel.longitudinalStiffness 12
+  wheel.lateralStiffness 4
+  wheel.friction .85
+  wheel.rollingResistance .016
+  wheel.collisionLayer 0
+  wheel.collisionMask 18446744073709551615
+  wheel.requiredTags 0
+  wheel.excludedTags 0
+  position -0.77 -.09 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 12 "left_rear"
+  parent 3
+  wheel.enabled true
+  wheel.chassis 3
+  wheel.mount -0.77 -.09 0.74
+  wheel.orientation 1 0 0 0
+  wheel.radius .28
+  wheel.width .35
+  wheel.minLength .1
+  wheel.restLength .29
+  wheel.maxLength .43
+  wheel.springStiffness 27000
+  wheel.damping 2300
+  wheel.spinInertia 1.4
+  wheel.reboundRatio 1
+  wheel.longitudinalStiffness 12
+  wheel.lateralStiffness 4
+  wheel.friction .85
+  wheel.rollingResistance .016
+  wheel.collisionLayer 0
+  wheel.collisionMask 18446744073709551615
+  wheel.requiredTags 0
+  wheel.excludedTags 0
+  position -0.77 -.09 0.74
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 13 "right_front"
+  parent 3
+  wheel.enabled true
+  wheel.chassis 3
+  wheel.mount 0.77 -.09 -0.74
+  wheel.orientation 1 0 0 0
+  wheel.radius .28
+  wheel.width .35
+  wheel.minLength .1
+  wheel.restLength .29
+  wheel.maxLength .43
+  wheel.springStiffness 27000
+  wheel.damping 2300
+  wheel.spinInertia 1.4
+  wheel.reboundRatio 1
+  wheel.longitudinalStiffness 12
+  wheel.lateralStiffness 4
+  wheel.friction .85
+  wheel.rollingResistance .016
+  wheel.collisionLayer 0
+  wheel.collisionMask 18446744073709551615
+  wheel.requiredTags 0
+  wheel.excludedTags 0
+  position 0.77 -.09 -0.74
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 14 "right_middle"
+  parent 3
+  wheel.enabled true
+  wheel.chassis 3
+  wheel.mount 0.77 -.09 0
+  wheel.orientation 1 0 0 0
+  wheel.radius .28
+  wheel.width .35
+  wheel.minLength .1
+  wheel.restLength .29
+  wheel.maxLength .43
+  wheel.springStiffness 27000
+  wheel.damping 2300
+  wheel.spinInertia 1.4
+  wheel.reboundRatio 1
+  wheel.longitudinalStiffness 12
+  wheel.lateralStiffness 4
+  wheel.friction .85
+  wheel.rollingResistance .016
+  wheel.collisionLayer 0
+  wheel.collisionMask 18446744073709551615
+  wheel.requiredTags 0
+  wheel.excludedTags 0
+  position 0.77 -.09 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 15 "right_rear"
+  parent 3
+  wheel.enabled true
+  wheel.chassis 3
+  wheel.mount 0.77 -.09 0.74
+  wheel.orientation 1 0 0 0
+  wheel.radius .28
+  wheel.width .35
+  wheel.minLength .1
+  wheel.restLength .29
+  wheel.maxLength .43
+  wheel.springStiffness 27000
+  wheel.damping 2300
+  wheel.spinInertia 1.4
+  wheel.reboundRatio 1
+  wheel.longitudinalStiffness 12
+  wheel.lateralStiffness 4
+  wheel.friction .85
+  wheel.rollingResistance .016
+  wheel.collisionLayer 0
+  wheel.collisionMask 18446744073709551615
+  wheel.requiredTags 0
+  wheel.excludedTags 0
+  position 0.77 -.09 0.74
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 20 "left_front roller"
+  parent 10
+  render mesh
+  render.half-extents .5 .5 .5
+  render.radius .5
+  render.color .49 .54 .52
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset "945f6939a5e65810b707b701721266c1"
+  render.texture-asset ""
+  position 0 0 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 40 "Hub marking"
+  parent 10
+  render box
+  render.half-extents .006 .09 .028
+  render.radius .5
+  render.color .12 .17 .17
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position -0.158 .045 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 21 "left_middle roller"
+  parent 11
+  render mesh
+  render.half-extents .5 .5 .5
+  render.radius .5
+  render.color .49 .54 .52
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset "945f6939a5e65810b707b701721266c1"
+  render.texture-asset ""
+  position 0 0 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 41 "Hub marking"
+  parent 11
+  render box
+  render.half-extents .006 .09 .028
+  render.radius .5
+  render.color .12 .17 .17
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position -0.158 .045 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 22 "left_rear roller"
+  parent 12
+  render mesh
+  render.half-extents .5 .5 .5
+  render.radius .5
+  render.color .49 .54 .52
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset "945f6939a5e65810b707b701721266c1"
+  render.texture-asset ""
+  position 0 0 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 42 "Hub marking"
+  parent 12
+  render box
+  render.half-extents .006 .09 .028
+  render.radius .5
+  render.color .12 .17 .17
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position -0.158 .045 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 30 "left belt shell"
+  parent 3
+  render mesh
+  render.half-extents .5 .5 .5
+  render.radius .5
+  render.color .085 .105 .105
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset "bb17f886b95e5cd49d436f2f4b13d7a0"
+  render.texture-asset ""
+  position -0.77 -.33 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 23 "right_front roller"
+  parent 13
+  render mesh
+  render.half-extents .5 .5 .5
+  render.radius .5
+  render.color .49 .54 .52
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset "945f6939a5e65810b707b701721266c1"
+  render.texture-asset ""
+  position 0 0 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 43 "Hub marking"
+  parent 13
+  render box
+  render.half-extents .006 .09 .028
+  render.radius .5
+  render.color .12 .17 .17
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 0.158 .045 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 24 "right_middle roller"
+  parent 14
+  render mesh
+  render.half-extents .5 .5 .5
+  render.radius .5
+  render.color .49 .54 .52
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset "945f6939a5e65810b707b701721266c1"
+  render.texture-asset ""
+  position 0 0 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 44 "Hub marking"
+  parent 14
+  render box
+  render.half-extents .006 .09 .028
+  render.radius .5
+  render.color .12 .17 .17
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 0.158 .045 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 25 "right_rear roller"
+  parent 15
+  render mesh
+  render.half-extents .5 .5 .5
+  render.radius .5
+  render.color .49 .54 .52
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset "945f6939a5e65810b707b701721266c1"
+  render.texture-asset ""
+  position 0 0 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 45 "Hub marking"
+  parent 15
+  render box
+  render.half-extents .006 .09 .028
+  render.radius .5
+  render.color .12 .17 .17
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 0.158 .045 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 31 "right belt shell"
+  parent 3
+  render mesh
+  render.half-extents .5 .5 .5
+  render.radius .5
+  render.color .085 .105 .105
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset "bb17f886b95e5cd49d436f2f4b13d7a0"
+  render.texture-asset ""
+  position 0.77 -.33 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 50 "Open aggregate skip"
+  parent 3
+  render mesh
+  render.half-extents .5 .5 .5
+  render.radius .5
+  render.color .94 .57 .08
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset "5d2a1056720c5222869a4f990f6fb5ed"
+  render.texture-asset ""
+  position 0 0 0
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 51 "Battery enclosure"
+  parent 3
+  render box
+  render.half-extents .53 .18 .25
+  render.radius .5
+  render.color .84 .49 .08
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 0 .28 .73
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 52 "Vented service cover"
+  parent 3
+  render box
+  render.half-extents .46 .012 .19
+  render.radius .5
+  render.color .18 .23 .23
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 0 .474 .73
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 53 "Cooling slot"
+  parent 3
+  render box
+  render.half-extents .025 .006 .15
+  render.radius .5
+  render.color .06 .10 .10
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position -0.3 .49 .73
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 54 "Cooling slot"
+  parent 3
+  render box
+  render.half-extents .025 .006 .15
+  render.radius .5
+  render.color .06 .10 .10
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position -0.09999999999999998 .49 .73
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 55 "Cooling slot"
+  parent 3
+  render box
+  render.half-extents .025 .006 .15
+  render.radius .5
+  render.color .06 .10 .10
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 0.10000000000000003 .49 .73
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 56 "Cooling slot"
+  parent 3
+  render box
+  render.half-extents .025 .006 .15
+  render.radius .5
+  render.color .06 .10 .10
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 0.3000000000000001 .49 .73
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 60 "Survey lane edge"
+  render box
+  render.half-extents .035 .003 12
+  render.radius .5
+  render.color .84 .78 .63
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position -4 .003 -7
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 61 "Survey lane edge"
+  render box
+  render.half-extents .035 .003 12
+  render.radius .5
+  render.color .84 .78 .63
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 4 .003 -7
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 63 "Survey cross line"
+  render box
+  render.half-extents 4 .004 .035
+  render.radius .5
+  render.color .84 .78 .63
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 0 .004 -4
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 64 "Survey cross line"
+  render box
+  render.half-extents 4 .004 .035
+  render.radius .5
+  render.color .84 .78 .63
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 0 .004 -9
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 65 "Survey cross line"
+  render box
+  render.half-extents 4 .004 .035
+  render.radius .5
+  render.color .84 .78 .63
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 0 .004 -14
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 70 "Stacked paving blocks"
+  render box
+  render.half-extents .76 .4 .65
+  render.radius .5
+  render.color .51 .55 .54
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position -7.0 .4 -4
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 74 "Pallet"
+  render box
+  render.half-extents .83 .08 .72
+  render.radius .5
+  render.color .36 .27 .17
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position -7.0 .08 -4
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 71 "Stacked paving blocks"
+  render box
+  render.half-extents .76 .4 .65
+  render.radius .5
+  render.color .51 .55 .54
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position -5.2 .4 -4
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 75 "Pallet"
+  render box
+  render.half-extents .83 .08 .72
+  render.radius .5
+  render.color .36 .27 .17
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position -5.2 .08 -4
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 72 "Stacked paving blocks"
+  render box
+  render.half-extents .76 .4 .65
+  render.radius .5
+  render.color .51 .55 .54
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position -7.0 .4 -7
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 76 "Pallet"
+  render box
+  render.half-extents .83 .08 .72
+  render.radius .5
+  render.color .36 .27 .17
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position -7.0 .08 -7
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 73 "Stacked paving blocks"
+  render box
+  render.half-extents .76 .4 .65
+  render.radius .5
+  render.color .51 .55 .54
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position -5.2 .4 -7
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 77 "Pallet"
+  render box
+  render.half-extents .83 .08 .72
+  render.radius .5
+  render.color .36 .27 .17
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position -5.2 .08 -7
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 80 "Boundary post"
+  render box
+  render.half-extents .14 .56 .14
+  render.radius .5
+  render.color .92 .42 .10
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 6 .56 -1
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 84 "Reflector band"
+  render box
+  render.half-extents .143 .08 .143
+  render.radius .5
+  render.color .95 .92 .75
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 6 .84 -1
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 81 "Boundary post"
+  render box
+  render.half-extents .14 .56 .14
+  render.radius .5
+  render.color .92 .42 .10
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 6 .56 -6
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 85 "Reflector band"
+  render box
+  render.half-extents .143 .08 .143
+  render.radius .5
+  render.color .95 .92 .75
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 6 .84 -6
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 82 "Boundary post"
+  render box
+  render.half-extents .14 .56 .14
+  render.radius .5
+  render.color .92 .42 .10
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 6 .56 -11
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 86 "Reflector band"
+  render box
+  render.half-extents .143 .08 .143
+  render.radius .5
+  render.color .95 .92 .75
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 6 .84 -11
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 83 "Boundary post"
+  render box
+  render.half-extents .14 .56 .14
+  render.radius .5
+  render.color .92 .42 .10
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 6 .56 -16
+  rotation 1 0 0 0
+  scale 1 1 1
+end
+
+object 87 "Reflector band"
+  render box
+  render.half-extents .143 .08 .143
+  render.radius .5
+  render.color .95 .92 .75
+  render.alpha 1
+  render.secondary-color .8 .8 .8
+  render.secondary-alpha 1
+  render.mesh-asset ""
+  render.texture-asset ""
+  position 6 .84 -16
+  rotation 1 0 0 0
+  scale 1 1 1
+end
