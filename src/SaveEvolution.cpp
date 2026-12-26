@@ -23,6 +23,71 @@ std::string modDifference(const std::string& old,const std::string& now){
 }
 void patch(J& value,const J& ops,bool projectJson=true){need(ops.is_array()&&ops.size()<=128,"JSON patch bound");for(auto& op:ops){keys(op,{"op","path","from","value"});auto path=op.at("path").get<std::string>();need(path.size()<=1024&&std::count(path.begin(),path.end(),'/')<=32,"JSON pointer bound");if(op.contains("from")){auto from=op.at("from").get<std::string>();need(from.size()<=1024&&std::count(from.begin(),from.end(),'/')<=32,"JSON source pointer bound");}auto kind=op.at("op").get<std::string>();need(kind=="test"||kind=="add"||kind=="replace"||kind=="remove"||kind=="move"||kind=="copy","unsupported JSON patch operation");}value=value.patch(ops);if(projectJson){std::string e;need(ScriptSystem::ValidateJson(value.dump(),e,false),"patched JSON: "+e);}else parse(value.dump());}
 SaveChunk& chunk(GameSnapshot& s,const std::string& name){auto i=s.participants.find(name);need(i!=s.participants.end()&&(i->second.version==1||(name=="entities"&&i->second.version==2)),"required supported participant: "+name);return i->second;}
+// Policies are parsed from JSON. Converting first would truncate a fractional
+// ID or wrap a negative one, potentially selecting a different script.
+uint64_t slotIdentity(const J &op, const char *field) {
+    const auto &value = op.at(field);
+    need(value.is_number_unsigned() && value.get<uint64_t>() != 0,
+         std::string("scriptSlot needs a positive integer for ") + field);
+    return value.get<uint64_t>();
+}
+
+void remapSlot(GameSnapshot &snapshot, const J &op) {
+    keys(op, {"kind", "entity", "from", "to"});
+    const auto entity = slotIdentity(op, "entity");
+    const auto from = slotIdentity(op, "from");
+    const auto to = slotIdentity(op, "to");
+    need(from != to, "script slot remap requires distinct slot IDs");
+
+    // The binding and captured state share an (entity, slot) key. Validate
+    // both halves before replacing either payload. Keep the native tail.
+    auto &entities = chunk(snapshot, "entities");
+    SaveArchive sceneData(entities.data);
+    std::string text, error;
+    sceneData(text);
+    Scene scene;
+    need(LoadSceneFromString(text, scene, error), error);
+    auto *object = scene.Find(entity);
+    need(object, "script slot remap entity not found");
+    auto &bindings = object->scripts;
+    const auto binding = std::find_if(bindings.begin(), bindings.end(), [&](const auto &script) {
+        return script.id == from && script.enabled;
+    });
+    need(binding != bindings.end(), "enabled source script slot not found on entity");
+    need(std::none_of(bindings.begin(), bindings.end(), [&](const auto &script) { return script.id == to; }),
+         "target script slot already exists on entity");
+
+    auto &scripts = chunk(snapshot, "scripts");
+    SaveArchive in(scripts.data), out;
+    uint32_t count = 0;
+    in(count);
+    need(count <= 4096, "script count bound");
+    out(count);
+    bool found = false;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint64_t owner = 0, slot = 0;
+        std::string json;
+        in(owner, slot, json);
+        if (owner == entity) {
+            need(slot != to, "target script state already exists on entity");
+            if (slot == from) {
+                need(!found, "duplicate source script state");
+                found = true;
+                slot = to;
+            }
+        }
+        out(owner, slot, json);
+    }
+    in.Finish();
+    need(found, "script slot remap state missing");
+    binding->id = to;
+    need(SaveSceneToString(scene, text), "cannot serialize remapped script scene");
+    SaveArchive sceneOut;
+    sceneOut(text);
+    sceneOut.bytes.append(sceneData.bytes, sceneData.position, std::string::npos);
+    entities.data = std::move(sceneOut.bytes);
+    scripts.data = std::move(out.bytes);
+}
 void operation(GameSnapshot& s,const J& op){
  auto kind=op.at("kind").get<std::string>();
  if(kind=="script"){
@@ -33,6 +98,8 @@ void operation(GameSnapshot& s,const J& op){
   }
   need(!selected.empty(),"script selector matched no active snapshot instance");auto& c=chunk(s,"scripts");SaveArchive in(c.data);uint32_t n=0;in(n);need(n<=4096,"script count bound");SaveArchive out;out(n);std::set<uint64_t> found;
   for(uint32_t i=0;i<n;++i){uint64_t e=0,k=0;std::string json;in(e,k,json);if(selected.count(e)&&k==slot){need(found.insert(e).second,"duplicate script identity");auto value=parse(json);patch(value,op.at("patch"));json=value.dump();}out(e,k,json);}in.Finish();need(found==selected,"migration script identity/state missing");c.data=std::move(out.bytes);
+ }else if(kind=="scriptSlot"){
+  remapSlot(s,op);
  }else if(kind=="session"){
   keys(op,{"kind","key","patch"});auto& c=chunk(s,"session");SaveArchive in(c.data);std::map<std::string,std::string> values;std::string locale;in(values,locale);in.Finish();auto key=op.at("key").get<std::string>();auto it=values.find(key);need(it!=values.end(),"migration session key not found");auto value=parse(it->second);patch(value,op.at("patch"));it->second=value.dump();SaveArchive out;out(values,locale);c.data=std::move(out.bytes);
  }else if(kind=="scenePath"){

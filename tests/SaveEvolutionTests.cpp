@@ -1,4 +1,7 @@
 #include "SaveEvolution.h"
+#include "Simulation.h"
+#include "WorldPersistence.h"
+#include "ScriptSystem.h"
 #include "AssetDatabase.h"
 #include "InteractivePlay.h"
 #include "ResourceManager.h"
@@ -20,6 +23,71 @@
 using J=nlohmann::json;
 namespace {int checks=0,failures=0;void check(bool b,const char* s){++checks;failures+=!b;std::printf("%s %s\n",b?"PASS":"FAIL",s);}std::string h(char c){return std::string(64,c);}}
 #if defined(__linux__) && !defined(__ANDROID__)
+static void CheckLiveSlot(const std::filesystem::path &scratch) {
+    namespace fs = std::filesystem;
+    const auto dir = fs::absolute(scratch / "slot-world");
+    fs::create_directories(dir / "Assets");
+    const auto path = dir / "Assets/counter.js";
+    std::ofstream(path) << R"JS(export const properties={initial:{type:"number",default:0}};
+export default class {
+    constructor({properties}) { this.state={count:properties.initial}; }
+    fixedUpdate() { this.state.count++; }
+})JS";
+    AssetDatabase db;
+    db.Scan(dir.string(), (dir / "Assets").string());
+    AssetRecord record;
+    std::string error, report;
+    if (!db.Track(path.string(), record, error)) throw std::runtime_error(error);
+    ResourceManager resources(nullptr, &db);
+    Scene scene;
+    const auto first = scene.CreateObject("First").id;
+    const auto second = scene.CreateObject("Second").id;
+    scene.Find(first)->scripts.push_back({1, record.id, true, R"({"initial":10})"});
+    scene.Find(second)->scripts.push_back({1, record.id, true, R"({"initial":70})"});
+    GameSnapshot saved;
+    saved.project = "slot-test";
+    saved.content = h('a');
+    saved.scene = "slot";
+    InputSystem input;
+    auto step = [&](RuntimeWorld &world) {
+        input.BeginFixedStep();
+        StepAuthoritativeWorld(world, input, 1.f / 60);
+        if (!world.Scripts() || !world.Scripts()->Diagnostics().empty())
+            throw std::runtime_error("slot fixture script failed");
+    };
+    {
+        RuntimeWorld source;
+        if (!source.Build(scene, &resources, error)) throw std::runtime_error(error);
+        step(source);
+        step(source);
+        if (!WorldPersistence::Capture(source, saved.participants, error)) throw std::runtime_error(error);
+    }
+    J policy = J::parse(R"({"format":1,"compatibility":"slot-test","version":1,
+        "sources":[{"content":"","compatibility":"","version":0}],
+        "steps":[{"from":0,"to":1,"operations":[{"kind":"scriptSlot","from":1,"to":7}]}]})");
+    policy["sources"][0]["content"] = saved.content;
+    policy["steps"][0]["operations"][0]["entity"] = first;
+    GameSnapshot moved, decoded;
+    Scene restoredScene;
+    RuntimeWorld restored;
+    if (!EvolveSave(policy.dump(), h('b'), "", saved, true, moved, report, error) ||
+        !DecodeGameSnapshot(EncodeGameSnapshot(moved), decoded, error) ||
+        !WorldPersistence::SceneFrom(decoded.participants, restoredScene, error) ||
+        !restored.Build(restoredScene, &resources, error, nullptr, nullptr, true) ||
+        !WorldPersistence::Prepare(restored, error) ||
+        !WorldPersistence::Restore(restored, decoded.participants, error))
+        throw std::runtime_error(error);
+    step(restored);
+    const auto records = restored.Scripts()->Capture();
+    auto continued = [&](uint64_t entity, uint64_t slot, int count) {
+        for (const auto &entry : records)
+            if (entry.entity == entity && entry.slot == slot) return J::parse(entry.json).at("count") == count;
+        return false;
+    };
+    check(records.size() == 2 && continued(first, 7, 13) && continued(second, 1, 73),
+          "new world resumes the remapped counter and untouched sibling exactly once");
+}
+
 static void CheckProgressModes(const std::filesystem::path& scratch){
  namespace fs=std::filesystem;
  const auto home=fs::absolute(scratch/"profiles");
@@ -110,6 +178,19 @@ int main(int argc,char** argv){if(argc!=2)return 2;std::string error,report;Game
  J p={{"format",1},{"compatibility","lab"},{"version",2},{"sources",J::array({{{"content",h('a')},{"compatibility",""},{"version",0}}})},{"steps",J::array({{{"from",0},{"to",1},{"operations",J::array({{{"kind","script"},{"entity",10},{"slot",1},{"patch",J::array({{{"op","test"},{"path","/coins"},{"value",7}},{{"op","move"},{"from","/coins"},{"path","/credits"}}})}}})}},{{"from",1},{"to",2},{"operations",J::array({{{"kind","session"},{"key","quest"},{"patch",J::array({{{"op","add"},{"path","/chapter"},{"value","arrival"}}})}},{{"kind","scenePath"},{"from","Scenes/old.judas"},{"to","Scenes/new.judas"}},{{"kind","scene"},{"patch",J::array({{{"op","replace"},{"path","/data/objects/0/name"},{"value","New display"}}})}}})}}})}};
  GameSnapshot output;output.project="sentinel";auto original=EncodeGameSnapshot(old);check(!EvolveSave(p.dump(),h('b'),"",old,false,output,report,error),"migration requires explicit opt-in");check(output.project=="sentinel"&&EncodeGameSnapshot(old)==original,"failure preserves input and output");auto start=std::chrono::steady_clock::now();check(EvolveSave(p.dump(),h('b'),"",old,true,output,report,error),"ordered guarded two-step upgrade");auto elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();check(output.compatibility=="lab"&&output.contentVersion==2&&output.content==h('b')&&output.scene=="Scenes/new.judas","ordered identity and scene path upgrade");
  {SaveArchive a(output.participants.at("scripts").data);a(n,entity,slot,state);a.Finish();auto j=J::parse(state);check(j.at("credits")==7&&!j.contains("coins")&&j.at("unknown").at("keep")==true,"script patch preserves unknown state");}
+ auto slotPolicy=p;slotPolicy["steps"][0]["operations"][0]={{"kind","scriptSlot"},{"entity",10},{"from",1},{"to",2}};GameSnapshot slotOutput;check(EvolveSave(slotPolicy.dump(),h('b'),"",old,true,slotOutput,report,error),"explicit script slot migration remaps scene binding and persisted state together");{SaveArchive a(slotOutput.participants.at("scripts").data);uint32_t count=0;uint64_t id=0,slot=0;std::string json;a(count);a(id,slot,json);a.Finish();Scene migratedScene;SaveArchive entities(slotOutput.participants.at("entities").data);std::string encodedScene;entities(encodedScene);check(count==1&&id==10&&slot==2&&J::parse(json).at("coins")==7,"script slot migration preserves per-instance state under the new key");check(LoadSceneFromString(encodedScene,migratedScene,error)&&migratedScene.Find(10)->scripts.front().id==2,"script slot migration updates the saved scene binding");}
+ auto badSlot=slotPolicy;badSlot["steps"][0]["operations"][0]["to"]=1;GameSnapshot untouched;untouched.project="sentinel";check(!EvolveSave(badSlot.dump(),h('b'),"",old,true,untouched,report,error)&&untouched.project=="sentinel","invalid script slot remap fails atomically");
+ for (const auto &field : {"entity", "from", "to"}) {
+     for (const auto &invalid : {J(true), J(-2), J(std::string(field) == "entity" ? 10.5 : std::string(field) == "from" ? 1.5 : 2.5), J(0)}) {
+         auto unsafe = slotPolicy;
+         unsafe["steps"][0]["operations"][0][field] = invalid;
+         GameSnapshot rejected;
+         rejected.project = "unchanged";
+         const auto description = std::string("refuse scriptSlot ") + field + "=" + invalid.dump() + " without coercion";
+         check(!EvolveSave(unsafe.dump(), h('b'), "", old, true, rejected, report, error) &&
+                   rejected.project == "unchanged" && EncodeGameSnapshot(old) == original, description.c_str());
+     }
+ }
  check(output.participants.at("entities").data.find("opaque native entity tail")!=std::string::npos,"scene migration retains complete native entity tail");
  check(output.participants.at("native-unknown").data==old.participants.at("native-unknown").data&&output.participants.at("native-unknown").version==77,"unknown native state retained byte-exact for normal loader to accept or reject");
  GameSnapshot decoded;check(DecodeGameSnapshot(EncodeGameSnapshot(output),decoded,error)&&decoded.contentVersion==2&&decoded.compatibility=="lab","version4 roundtrip");auto encoded=EncodeGameSnapshot(output);auto at=encoded.find("lab");encoded[at]='x';check(!DecodeGameSnapshot(encoded,decoded,error),"identity header corruption rejected");check(DecodeGameSnapshot(original,decoded,error)&&decoded.contentVersion==0,"legacy container read unchanged");
@@ -142,6 +223,7 @@ int main(int argc,char** argv){if(argc!=2)return 2;std::string error,report;Game
  check(!EvolveSave(p.dump(),h('b'),"",futureEntities,true,output,report,error),"unknown entity participant version still fails closed");
 #if defined(__linux__) && !defined(__ANDROID__)
  CheckProgressModes(argv[1]);
+ CheckLiveSlot(argv[1]);
 #endif
  std::printf("Migration ms=%.6f bytes=%zu checks=%d failures=%d\n",elapsed,original.size(),checks,failures);return failures?1:0;
 }

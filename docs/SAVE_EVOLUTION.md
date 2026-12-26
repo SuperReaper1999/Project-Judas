@@ -68,6 +68,7 @@ All steps run on a detached copy; partial output is never published.
 | Kind | Required fields | Effect / boundaries |
 |---|---|---|
 | `script` | exactly one of `entity` / `asset`, plus `slot`, `patch` | Patch one stable script identity, or every active instance of a script asset at that slot. Each instance keeps its own values. Missing identities/state fail. |
+| `scriptSlot` | `entity`, `from`, `to` | Remap one enabled script slot and its saved per-entity state key together. Use positive integer IDs. The source must exist and the target must be unused on that entity. |
 | `session` | `key`, `patch` | Patch an existing project session value; preserves all other keys and locale. |
 | `scenePath` | `from`, `to` | Guarded scene registration rename. Target must be registered for the in-game load. |
 | `scene` | `patch` | Patch the named scene document in the entity participant. |
@@ -88,7 +89,10 @@ transforms, collision geometry and physical/component topology must remain ident
 A normalized before/after comparison rejects unsupported changes. The complete
 native entity tail is retained byte-exact, including forces, counters and view.
 Script slot identities still need matching saved state; the normal restore checks
-this. A supported appearance patch is not permission to replace collision meshes.
+this. When a project deliberately changes a slot ID, `scriptSlot` moves the
+saved entity binding and state record in one guarded operation. Use a `script`
+operation before it when the state JSON also needs a shape change. A supported
+appearance patch is not permission to replace collision meshes.
 
 Bounds: 1 MiB policy/parser document, nesting 48, 128 source identities, 64 steps,
 128 operations per step, 512 operations per conversion, 128 elementary patches per
