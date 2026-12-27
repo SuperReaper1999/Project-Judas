@@ -236,7 +236,40 @@ Run `JUDAS_CHECK_SMOOTH=1 python3 tests/desktop_planet_stamp.py build/native NEW
 inside the storage guard for the four-chart and rotated corner smoothing checks.
 Native replacement charts still require interior face tiles. A provider
 stamp can cross a face boundary without creating a replacement chart there.
-Roads, water and navigation links are separate workflows.
+### Planet construction sites
+
+Select the planet or an attached landscape and choose **Draw road** or
+**Draw water**. Start near the world-up pole, the point directly above the
+planet centre in world Y. The usable area is a horizontal disc of radius
+26 m there, including shoulders and banks. Planet rotation determines which
+geographic feature lies under the disc. The provider and every attached
+chart on that planet update together. There is no tile pair to choose.
+
+1. Sculpt the globe first. Leave local chart heights equal to the provider
+   and avoid volume edits. Keep the pole within 4,096 m of the scene origin.
+2. Draw the road, or choose **T-junction** or **Crossroads** and click to place
+   it. Follow samples actual relief. Only **Grade ground under road → Apply &
+   grade** cuts or fills the ground. Keep bridge spans protected. A baked
+   road does not acquire a live geographic attachment if the planet moves.
+3. Add one **Basic** pond or river last. Use the waterline in scene metres.
+   Apply changes the bed and body together. Select that water to edit its
+   footprint or depth. The original provider is recovered by checking the
+   saved recipe and removing just its last bed patch before re-carving.
+   Undo restores both revisions. Save the scene and keep its Authoring folder.
+
+The site samples the curved provider vertically at 0.5 m intervals and
+projects the resulting difference back into a windowed radial patch.
+The resulting heights are interpolated, not analytic deck fits. Existing
+planet admission limits apply, including the total 262,144 patch samples.
+Each earthwork consumes 37,249 samples. Use radius ≥512 m and collision
+spacing ≤1 m. A water recipe owns the final provider revision. Undo it
+before grading or stamping again. Keep the site free of unrelated bodies.
+A Basic river uses authored current. Advanced grids, coastlines, arbitrary
+local-up orientations, traffic and navigation stitching are separate work.
+
+For the four-chart workflow run
+`python3 tools/workspace_storage.py run -- python3 -B tests/desktop_planet_site.py build/native NEW_DIRECTORY`.
+Use a fresh directory inside build.
 
 Run the four-chart and rotated cube-corner checks with
 `python3 tools/workspace_storage.py run -- python3 -B tests/desktop_planet_stamp.py BUILD NEW_DIRECTORY`.

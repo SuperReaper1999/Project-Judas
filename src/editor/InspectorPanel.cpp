@@ -550,6 +550,16 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
             tool.stampPath.clear();
             tool.stampTextureLayer = -1;
         }
+        if (o->planet && requests && !placing) {
+            ImGui::TextWrapped("Build within 26 m of the world-up pole. Water goes last.");
+            for (bool road : {true,false}) {
+                if (ImGui::Button(road ? "Draw road" : "Draw water", {-1,0}) &&
+                    RequestEditorCreation(state,*requests,road ? "open.road" : "open.water")) {
+                    tool.active=road ? EditorToolSession::Route : EditorToolSession::Body;
+                    state.showSceneView=true;
+                }
+            }
+        }
         ImGui::EndDisabled();
         if (placing) {
             ImGui::RadioButton("Height", &tool.stampLayer, -1);

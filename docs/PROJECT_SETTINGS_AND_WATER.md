@@ -18,6 +18,8 @@ Open **File → Project Settings**. Save project settings separately from the sc
 | Experimental | Advanced Fluid Dynamics opt-in, warning and build availability |
 | Export | Scene policy, dependency closure and destination |
 
+For bounded planetary work see [Planet construction sites](PLANETARY_TERRAIN.md#planet-construction-sites). The planar workflow below has separate limits.
+
 ## Basic Water
 
 Basic Water's optical tint uses the part of each visible fragment's viewing ray

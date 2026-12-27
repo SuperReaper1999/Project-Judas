@@ -186,6 +186,72 @@ inline bool PaintGlobe(std::map<SceneObjectId, TerrainV2::Source> &sources, Plan
     return ValidatePlanetSettings(settings,error);
 }
 
+inline std::string BedKey(SceneObjectId id, const PlanetSettings& settings) {
+    return "globe-"+std::to_string(id)+"-"+TerrainV2::PlanetGeometryFingerprint(settings);
+}
+inline bool HasBed(EditorContext& ctx, const SceneObject& owner) {
+    auto folder=std::filesystem::path(ctx.project.RootDir())/"Authoring"/"Lakes";
+    if(std::filesystem::exists(folder/(BedKey(owner.id,*owner.planet)+".lake")))return true;
+    for(const auto& tile:ctx.document.GetScene().Objects())
+        if(tile.landscape && tile.landscape->planet==owner.id &&
+           std::filesystem::exists(folder/(tile.landscape->asset+".lake")))return true;
+    return false;
+}
+
+inline bool Rebind(EditorContext &ctx, const SceneObject &parent, const PlanetSurface &before,
+                   const PlanetSettings &settings, std::map<SceneObjectId,TerrainV2::Source> &updated,
+                   std::string &error, bool globe, bool paint, bool requireProvider) {
+        const auto *owner=&parent;
+        const auto id=owner->id;
+        const auto &scene=ctx.document.GetScene();
+        const PlanetSurface after(settings);
+
+        size_t cells = 0, chunks = 0;
+        for (const auto &o : scene.Objects()) {
+            if (!o.landscape || o.landscape->planet != id) continue;
+            const auto *asset = ctx.assets.Find(o.landscape->asset);
+            TerrainV2::AssetPages pages;
+            if (!o.body || !o.render || !asset || asset->missing || !pages.Open(asset->path, error)) {
+                error = "Restore the missing planet terrain or collider on " + o.name + " first.";
+                return false;
+            }
+            const auto &m = pages.Index().metadata;
+            if (!m.chart || !TerrainV2::ValidatePlanetBinding(o, m, owner, scene.Settings().worldOrigin, error))
+                return false;
+            cells += size_t(m.samplesX - 1) * (m.samplesZ - 1);
+            chunks += m.ChunksX() * m.ChunksZ();
+            if (cells > 524288 || chunks > 1024 || !m.edits.empty()) {
+                error = "Planet stamps support up to 524288 attached cells and 1024 chunks without volume edits.";
+                return false;
+            }
+            auto &s = updated[o.id];
+            if (!pages.ReadAll(s, error) || !TerrainV2::Validate(s, error)) return false;
+            if (globe && o.render->color != glm::vec3(1)) {
+                error = "Globe paint requires white terrain object tint.";
+                return false;
+            }
+            if (paint) continue;
+            const auto key = s.chart->tile;
+            TerrainV2::Source oldGrid, newGrid;
+            TerrainV2::PlanetChart oldChart, newChart;
+            const unsigned n = s.samplesX - 1;
+            if (!TerrainV2::CreatePlanetChart(before, key, n, oldGrid, oldChart, error) ||
+                !TerrainV2::CreatePlanetChart(after, key, n, newGrid, newChart, error)) return false;
+            if (requireProvider && s.heights!=oldGrid.heights) {
+                error = "Local sculpt offsets need a separate grade. Use provider-only patches.";
+                return false;
+            }
+            // Keep local sculpt residuals, paint and the original chart frame.
+            // Provider samples at a shared rim have zero residual by contract.
+            for (size_t i = 0; i < s.heights.size(); ++i)
+                s.heights[i] = newGrid.heights[i] + (s.heights[i] - oldGrid.heights[i]);
+            s.chart->rim = newChart.rim;
+            s.chart->surfaceFingerprint = newChart.surfaceFingerprint;
+            if (!TerrainV2::Validate(s, error)) return false;
+        }
+        return true;
+}
+
 inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, double width,
                   double elevation, std::string &error,
                   const std::vector<glm::dvec3> &path = {}, int layer = -1, bool globe = false, const std::string *texture = nullptr, bool smooth = false) {
@@ -195,6 +261,10 @@ inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, do
     if (!owner || !owner->planet || doc.EditInProgress() || ctx.phase != EditorPanelPhase::Edit ||
         owner->prefabRoot || owner->parent || !ctx.project.IsLoaded()) {
         error = "Select a scene planet in Edit and finish the current edit first.";
+        return false;
+    }
+    if(HasBed(ctx,*owner)){
+        error="This planet has a Water Brush bed. Undo the bed before changing the provider.";
         return false;
     }
     auto settings = *owner->planet;
@@ -227,47 +297,8 @@ inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, do
             settings.patches.push_back(patch);
         }
         if (!ValidatePlanetSettings(settings, error)) return false;
-        const PlanetSurface after(settings);
         std::map<SceneObjectId, TerrainV2::Source> updated;
-        size_t cells = 0, chunks = 0;
-        for (const auto &o : scene.Objects()) {
-            if (!o.landscape || o.landscape->planet != id) continue;
-            const auto *asset = ctx.assets.Find(o.landscape->asset);
-            TerrainV2::AssetPages pages;
-            if (!o.body || !o.render || !asset || asset->missing || !pages.Open(asset->path, error)) {
-                error = "Restore the missing planet terrain or collider on " + o.name + " first.";
-                return false;
-            }
-            const auto &m = pages.Index().metadata;
-            if (!m.chart || !TerrainV2::ValidatePlanetBinding(o, m, owner, scene.Settings().worldOrigin, error))
-                return false;
-            cells += size_t(m.samplesX - 1) * (m.samplesZ - 1);
-            chunks += m.ChunksX() * m.ChunksZ();
-            if (cells > 524288 || chunks > 1024 || !m.edits.empty()) {
-                error = "Planet stamps support up to 524288 attached cells and 1024 chunks without volume edits.";
-                return false;
-            }
-            auto &s = updated[o.id];
-            if (!pages.ReadAll(s, error) || !TerrainV2::Validate(s, error)) return false;
-            if (globe && o.render->color != glm::vec3(1)) {
-                error = "Globe paint requires white terrain object tint.";
-                return false;
-            }
-            if (layer>=0) continue;
-            const auto key = s.chart->tile;
-            TerrainV2::Source oldGrid, newGrid;
-            TerrainV2::PlanetChart oldChart, newChart;
-            const unsigned n = s.samplesX - 1;
-            if (!TerrainV2::CreatePlanetChart(before, key, n, oldGrid, oldChart, error) ||
-                !TerrainV2::CreatePlanetChart(after, key, n, newGrid, newChart, error)) return false;
-            // Keep local sculpt residuals, paint and the original chart frame.
-            // Provider samples at a shared rim have zero residual by contract.
-            for (size_t i = 0; i < s.heights.size(); ++i)
-                s.heights[i] = newGrid.heights[i] + (s.heights[i] - oldGrid.heights[i]);
-            s.chart->rim = newChart.rim;
-            s.chart->surfaceFingerprint = newChart.surfaceFingerprint;
-            if (!TerrainV2::Validate(s, error)) return false;
-        }
+        if (!Rebind(ctx,*owner,before,settings,updated,error,globe,layer>=0,false)) return false;
         if (globe) {
             if (settings.paint.empty() && !updated.empty())
                 settings.paintTextures = updated.begin()->second.layerTextures;

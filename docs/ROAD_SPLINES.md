@@ -36,6 +36,8 @@ Run the desktop integration check with a built editor and exporter using
 Supply a fresh scratch path. The test automates document edits and drives
 a copy of Vehicle V2 Workshop with steering and throttle inputs.
 
+For bounded planetary work see [Planet construction sites](PLANETARY_TERRAIN.md#planet-construction-sites). The planar workflow below has separate limits.
+
 ## Profiles and construction
 
 Choose Single lane, Two lanes, Highway (four lanes), Pavement or Railway.

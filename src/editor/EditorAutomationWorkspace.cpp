@@ -1029,13 +1029,19 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         if(frame==38)app.m_quit=true;
         return;
     }
-    const bool roadStrip = std::string(route) == "terrain-strip";
-    const bool roadTee = std::string(route) == "terrain-tee";
-    const bool roadBlock = roadStrip || roadTee || std::string(route) == "terrain-cross";
-    const bool riverBlock = std::string(route) == "terrain-river";
+    const bool site=std::string(route).find("site-")==0;
+    const bool roadStrip = std::string(route) == "site-strip" || std::string(route) == "terrain-strip";
+    const bool roadTee = std::string(route)=="site-tee" || std::string(route) == "terrain-tee";
+    const bool roadBlock = roadStrip || roadTee || std::string(route)=="site-cross" || std::string(route) == "terrain-cross";
+    const bool riverBlock = std::string(route) == "site-river" || std::string(route) == "terrain-river";
     const bool gridPond = std::string(route) == "terrain-gridpond";
-    const bool waterBlock = gridPond || riverBlock || std::string(route) == "terrain-pond";
+    const bool waterBlock = gridPond || riverBlock || std::string(route)=="site-pond" || std::string(route) == "terrain-pond";
     if (waterBlock || roadBlock || std::string(route) == "world-inspector") {
+        static std::map<SceneObjectId,std::string> originalSite;
+        if(site && frame==12){
+            originalSite.clear();
+            for(const auto& o:doc.GetScene().Objects())if(o.landscape)originalSite[o.id]=o.landscape->asset;
+        }
         auto &viewport = app.m_sceneViewport;
         auto activate = [&](int at, const char *panel, const char *button) {
             if (frame != at) return;
@@ -1052,7 +1058,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                             frame == at ? -1 : int(frame == at+2));
         };
         if (frame == 12) {
-            doc.Select((roadBlock || waterBlock) ? 50 : 1);
+            doc.Select(site ? 10 : (roadBlock || waterBlock) ? 50 : 1);
             if (roadBlock || waterBlock) viewport.camera.SetPose({}, 180.f, -87.f);
             viewport.camera.LookAt(glm::vec3(0), 48);
         }
@@ -1079,11 +1085,11 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             auto count = [&] {
                 unsigned n = 0;
                 for (const auto &o : doc.GetScene().Objects())
-                    if (o.landscape && o.landscape->asset != "9ee34b6e47363c25384e6c54c60fdb58") ++n;
+                    if (o.landscape && o.landscape->asset != (site?originalSite[o.id]:"9ee34b6e47363c25384e6c54c60fdb58")) ++n;
                 return n;
             };
             if (frame == 57) {
-                navigationCheck(!doc.IsDirty() && !count() && !d.second && d.terrain == 50 &&
+                navigationCheck(!doc.IsDirty() && !count() && !d.second && d.terrain == (site?10:50) &&
                                 d.points.size() == (riverBlock ? 2 : 4) && !d.edgeGuide.outside,
                                 "automatic water preview");
                 screenshot(std::string(autotest)+".preview.png");
@@ -1112,7 +1118,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             auto revisions = [&] {
                 unsigned count = 0;
                 for (const auto &o : doc.GetScene().Objects())
-                    if (o.landscape && o.landscape->asset != "9ee34b6e47363c25384e6c54c60fdb58") ++count;
+                    if (o.landscape && o.landscape->asset != (site?originalSite[o.id]:"9ee34b6e47363c25384e6c54c60fdb58")) ++count;
                 return count;
             };
             if (roadStrip) {
@@ -1124,14 +1130,14 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                 place(32,0,0);
             }
             if (frame == 54) {
-                navigationCheck(r.landscape == 50 && !r.gradeNeighbour && doc.Selection().size() == 1 &&
+                navigationCheck(r.landscape == (site?3:50) && !r.gradeNeighbour && doc.Selection().size() == 1 &&
                     r.points.size() == (roadStrip ? 3 : 2) && !doc.IsDirty() && !revisions() && !r.gradeOnApply,
                     "automatic road preview leaves terrain unchanged");
                 screenshot(std::string(autotest)+".preview.png");
             }
             activate(56,"Road draft","Grade ground under road");
             activate(61,"Road draft","Apply & grade");
-            const unsigned touched = roadStrip ? 3 : 4;
+            const unsigned touched = site ? 4 : roadStrip ? 3 : 4;
             auto applied = [&] {
                 const auto *o = doc.GetScene().Find(r.object);
                 return o && o->body && o->body->shape == SceneShape::TriangleMesh &&

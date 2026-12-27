@@ -1,3 +1,4 @@
+#include "PlanetEarthworks.h"
 #include "LandscapeFootprint.h"
 #include <map>
 #include "WorldDraftControls.h"
@@ -293,10 +294,10 @@ bool Shape(const Draft& d,glm::vec3 terrain,glm::vec3& center,BasicWaterSettings
 bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner){
     const auto selected=owner?owner:c.document.Selected();
     auto& scene=c.document.GetScene();
-    for(const auto& o:scene.Objects())if(o.landscape){
+    for(const auto& o:scene.Objects())if(o.landscape || o.planet){
         Draft next;
         next.terrain=o.id;
-        next.revision=o.landscape->asset;
+        next.revision=o.planet?PlanetStamp::BedKey(o.id,*o.planet):o.landscape->asset;
         std::ifstream in(Folder(c)/(next.revision+".lake"));
         std::string fingerprint;
         if(!(in>>next.water>>next.original>>fingerprint>>next.bank))continue;
@@ -375,8 +376,33 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         if(d.second && (d.shape!=Draft::River || d.second==d.terrain))
             return Fail(error,"Choose a river and two different landscapes.");
         TerrainV2::Source source,other;
-        if(!ReadBase(d,c,source,error))return false;
-        const auto bytes=TerrainV2::Serialize(source);
+        const auto* anchor=doc.GetScene().Find(d.terrain);
+        const auto* planet=anchor && anchor->landscape && anchor->landscape->planet ?
+            doc.GetScene().Find(anchor->landscape->planet):(anchor && anchor->planet ? anchor : nullptr);
+        PlanetSettings dry;
+        glm::vec3 pole;
+        if(planet && planet->planet){
+            if(advanced || d.second || d.shape==Draft::Coastline)
+                return Fail(error,"Planet sites support Basic ponds and rivers only.");
+            dry=*planet->planet;
+            auto revision=anchor->planet?PlanetStamp::BedKey(anchor->id,dry):anchor->landscape->asset;
+            if(d.water){
+                auto* w=doc.GetScene().Find(d.water);
+                std::ifstream recipe(Folder(c)/(revision+".lake"));
+                SceneObjectId id=0;
+                std::string base,signature;
+                if(!w || !w->basicWater || d.revision!=revision || !(recipe>>id>>base>>signature) ||
+                   id!=d.water || base!=d.original || dry.patches.empty() ||
+                   signature!=SceneFingerprintSha256(EncodePlanetSettings(dry)))
+                    return Fail(error,"Planet bed changed. Reload the original water before editing.");
+                dry.patches.pop_back();
+                if(SceneFingerprintSha256(EncodePlanetSettings(dry))!=base)
+                    return Fail(error,"Original planet provider does not match this water.");
+            }else if(PlanetStamp::HasBed(c,*planet))
+                return Fail(error,"Edit the existing planetary water body.");
+            if(!PlanetEarthworks::Grid(doc.GetScene(),dry,source,pole,error))return false;
+        }else if(!ReadBase(d,c,source,error))return false;
+        const auto bytes=planet?EncodePlanetSettings(dry):TerrainV2::Serialize(source);
         const auto hash=SceneFingerprintSha256(bytes);
         const auto folder=Folder(c);
         auto& scene=doc.GetScene();
@@ -399,10 +425,10 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         }
         glm::vec3 center;
         std::vector<Reach> reaches;
-        auto position=scene.Find(d.terrain)->transform.position;
+        auto position=planet?pole:scene.Find(d.terrain)->transform.position;
         std::vector<Bed> beds;
         if(d.shape==Draft::River && !Ribbon(d,lake,reaches,error))return false;
-        if(!d.second && !JoinedBeds(d,c,reaches,beds,position,source,error))return false;
+        if(!planet && !d.second && !JoinedBeds(d,c,reaches,beds,position,source,error))return false;
         if(d.shape!=Draft::Lake){
             if(d.shape==Draft::Coastline){
                 if(!Coast(d,position,source,lake,reaches,error))return false;
@@ -451,7 +477,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         SceneFluidVolumeComponent grid;
         glm::vec3 gridPosition;
         if(advanced && !BuildGrid(d,reaches,scene,grid,gridPosition,error))return false;
-        if((beds.empty() && !SaveBase(folder,hash,bytes,error)) ||
+        if((!planet && beds.empty() && !SaveBase(folder,hash,bytes,error)) ||
            (d.second && !SaveBase(folder,otherHash,otherBytes,error)))return false;
         TerrainRevision::Products products,peerProducts;
         auto cook=[&](const TerrainV2::Source& input,TerrainRevision::Products& out,std::string& fingerprint){
@@ -481,10 +507,18 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
             if(!cook(next,b.products,b.fingerprint))return false;
         }
         if(!beds.empty() && !first)return Fail(error,"No terrain samples changed. Check water depth and placement.");
-        if((beds.empty() && !cook(source,products,fingerprint)) ||
+        PlanetEarthworks::Revision geographic;
+        if(planet){
+            if(!geographic.Prepare(c,*planet,dry,source,error,d.terrain))return false;
+            if(anchor->planet)products.terrain=PlanetStamp::BedKey(anchor->id,geographic.settings);
+            else products=geographic.products.at(d.terrain);
+            fingerprint=SceneFingerprintSha256(EncodePlanetSettings(geographic.settings));
+        }
+        if((!planet && beds.empty() && !cook(source,products,fingerprint)) ||
            (d.second && !cook(other,peerProducts,peerFingerprint)))return false;
         doc.BeginEdit();
-        if(!first)TerrainRevision::Install(scene.Find(d.terrain),products);
+        if(planet)geographic.Install(scene);
+        else if(!first)TerrainRevision::Install(scene.Find(d.terrain),products);
         for(auto& b:beds)if(b.previous || b.touched)TerrainRevision::Install(scene.Find(b.id),b.products);
         if(d.second)TerrainRevision::Install(scene.Find(d.second),peerProducts);
         std::vector<unsigned long long> ids;
@@ -592,6 +626,14 @@ void Controls(Draft& d, EditorContext& c) {
     auto reset=[&]{
         d={};d.scene=c.document.Path();
         const auto* target=c.document.SelectedObject();
+        if(target && (target->planet || (target->landscape && target->landscape->planet))){
+            const auto* parent=target->planet?target:scene.Find(target->landscape->planet);
+            if(parent && parent->planet){
+                d.terrain=target->id;
+                d.level=float(PlanetEarthworks::Origin(scene,*parent->planet).y);
+            }
+            return;
+        }
         if(!LandscapeScope::Tile(target)){
             target=nullptr;
             for(const auto& o:scene.Objects())if(LandscapeScope::Tile(&o)){
@@ -615,18 +657,21 @@ void Controls(Draft& d, EditorContext& c) {
             if(WorldDraft::LandscapeTargets(scene,d.terrain,nullptr))
                 d.level=scene.Find(d.terrain)->transform.position.y;
         }else{
-            ImGui::TextWrapped("Water needs a landscape. Hills are fine. Planets are not supported.");
+            ImGui::TextWrapped("Select a landscape or an attached planetary patch.");
             if(ImGui::Button("Create landscape...",{-1,0}))
                 RequestEditorCreation(c.panels,c.requests,"open.landscape");
         }
     }
     if(d.terrain){
+        auto* ground=scene.Find(d.terrain);
+        const bool site=ground && (ground->planet || (ground->landscape && ground->landscape->planet));
         const auto &settings=c.project.Settings();
         if(WorldDraft::Draw("Draw water",session.active==EditorToolSession::Body))
             session.active=session.active==EditorToolSession::Body?EditorToolSession::Select:EditorToolSession::Body;
         const auto* body=scene.Find(d.water);
         WorldDraft::Target(body?body->name.c_str():nullptr,unsigned(d.points.size()),session.waterDirty,c.document.IsDirty());
-        if(!d.second)
+        if(site) ImGui::TextWrapped("Planet · Basic pond or river within 26 m of the world-up pole");
+        else if(!d.second)
             ImGui::TextWrapped(d.shape==Draft::Coastline?"Coast extends to connected outer edges":"Banks follow connected terrain");
         else WorldDraft::Ground(scene,d.terrain,d.second);
         const auto space=ImGui::GetContentRegionAvail().x, gap=ImGui::GetStyle().ItemSpacing.x;
@@ -636,7 +681,7 @@ void Controls(Draft& d, EditorContext& c) {
             const bool row=third>=ImGui::CalcTextSize("River").x+2*ImGui::GetStyle().FramePadding.x;
             for(int i=0;i<3;++i){
                 if(row && i)ImGui::SameLine();
-                ImGui::BeginDisabled(d.second && i!=Draft::River);
+                ImGui::BeginDisabled((d.second && i!=Draft::River) || (site && i==Draft::Coastline));
                 if(WorldDraft::ShapeButton(labels[i],WorldDraft::Shape(int(WorldDraft::Shape::Pond)+i),d.shape==i,row?third:space)){
                     session.active=EditorToolSession::Body;
                     if(d.shape!=i){
@@ -663,7 +708,9 @@ void Controls(Draft& d, EditorContext& c) {
         const bool pair=half>=ImGui::CalcTextSize("Advanced").x+2*ImGui::GetStyle().FramePadding.x;
         if(WorldDraft::Option("Basic",d.mode==Draft::Mode::Basic,pair?half:space))d.mode=Draft::Mode::Basic;
         if(pair)ImGui::SameLine();
+        ImGui::BeginDisabled(site);
         if(WorldDraft::Option("Advanced",d.mode==Draft::Mode::Advanced,pair?half:space))d.mode=Draft::Mode::Advanced;
+        ImGui::EndDisabled();
         if(d.mode==Draft::Mode::Advanced){
             WorldDraft::Distance("Cell size (m)", d.cell, .025f, .05f, 10, ImGuiSliderFlags_AlwaysClamp);
             ImGui::TextWrapped("One grid across terrain seams / 262144 cells per scene");
@@ -716,7 +763,7 @@ void Controls(Draft& d, EditorContext& c) {
             }
         }
         if(!EditorDesign::Disclosure("More water settings",false,0,0,true))return;
-        if(!d.water && WorldDraft::LandscapeTargets(scene,d.terrain,d.shape==Draft::River?&d.second:nullptr,nullptr,"Automatic"))
+        if(!site && !d.water && WorldDraft::LandscapeTargets(scene,d.terrain,d.shape==Draft::River?&d.second:nullptr,nullptr,"Automatic"))
             d.message.clear();
         ImGui::TextWrapped("Target, bank and outline");
         ImGui::BeginDisabled(session.waterDirty);

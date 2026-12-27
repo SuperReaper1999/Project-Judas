@@ -1,3 +1,4 @@
+#include "PlanetEarthworks.h"
 #include "WorldDraftControls.h"
 #include "WorldSketch.h"
 #include "LandscapeFootprint.h"
@@ -268,6 +269,11 @@ void ChooseLandscape(Draft& d,EditorContext& c){
     if(d.object || d.landscape || !d.followTerrain)return;
     const auto& scene=c.document.GetScene();
     auto* selected=scene.Find(c.document.Selected());
+    if(selected && selected->planet){d.landscape=selected->id;return;}
+    if(selected && selected->landscape && selected->landscape->planet){
+        d.landscape=selected->landscape->planet;
+        return;
+    }
     if(selected && Eligible(*selected)){
         d.landscape=selected->id;
         if(const auto* other=LandscapeScope::Partner(c.document,selected->id))d.gradeNeighbour=other->id;
@@ -312,6 +318,7 @@ struct GradePlan {
     std::map<SceneObjectId,TerrainV2::Source> changed;
     std::map<SceneObjectId,Products> cooked;
     Earthworks stats;
+    PlanetEarthworks::Revision planet;
 };
 struct RoadTile {
     SceneObjectId id;
@@ -325,6 +332,12 @@ bool DrawingSurface(const Draft& d,EditorContext& c,TerrainV2::Source& grid,glm:
                     std::string& error,std::vector<RoadTile>* capture=nullptr){
     const auto& scene=c.document.GetScene();
     const auto* seed=scene.Find(d.landscape);
+    if(seed && seed->planet){
+        if(d.gradeNeighbour || seed->transform.rotation!=glm::quat(1,0,0,0)){
+            error="Use the geographic orientation on the planet provider.";return false;
+        }
+        return PlanetEarthworks::Grid(scene,*seed->planet,grid,pivot,error);
+    }
     if(!seed || !Eligible(*seed)){error="Choose a starting landscape.";return false;}
     pivot=seed->transform.position;
     std::vector<SceneObjectId> ids;
@@ -360,7 +373,7 @@ bool DrawingSurface(const Draft& d,EditorContext& c,TerrainV2::Source& grid,glm:
 }
 
 bool PlanGrade(const Draft& d,EditorContext& c,const Bend& bend,glm::vec3 origin,
-               GradePlan& plan,std::string& error){
+               GradePlan& plan,std::string& error,bool checkOnly){
     TerrainV2::Source grid;
     glm::vec3 pivot;
     std::vector<RoadTile> tiles;
@@ -412,6 +425,14 @@ bool PlanGrade(const Draft& d,EditorContext& c,const Bend& bend,glm::vec3 origin
         if(!Grade(grid,local,d,d.shoulder,d.clearance,plan.stats,error))return false;
     }
     if(!TerrainV2::Validate(grid,error))return false;
+    const auto* parent=scene.Find(d.landscape);
+    if(parent->planet){
+        for(const auto& v:bend.surface.vertices){
+            auto p=v.position+origin-pivot;
+            if(std::hypot(p.x,p.z)>26){error="Keep the full deck within 26 m of the world-up pole.";return false;}
+        }
+        return plan.planet.Prepare(c,*parent,*parent->planet,grid,error,0,checkOnly);
+    }
     if(tiles.empty())plan.changed.emplace(d.landscape,std::move(grid));
     for(const auto& tile:tiles){
         const auto& patch=tile.patch;
@@ -508,7 +529,7 @@ bool PlacePoint(Draft& d,EditorContext& c,glm::vec3 origin,glm::vec3 ray,bool mo
             d.dragSurface=source;
         }
         const auto* tile=c.document.GetScene().Find(d.landscape);
-        if(!tile || !Eligible(*tile))return false;
+        if(!tile || (!tile->planet && !Eligible(*tile)))return false;
         const auto& t=tile->transform;
         auto inverse=glm::inverse(t.rotation);
         glm::vec3 local;
@@ -696,7 +717,7 @@ static bool Bake(Draft& draft,EditorContext& c,std::string& error,bool grade,Ins
         if(!Junction(local,graph,&bend,error))return false;
     }else if(!Generate(local.points,local.width,bend,error,false,&local,local.loop,local.sections,
                  local.model.empty()?nullptr:&repeated))return false;
-    if(grade && !PlanGrade(draft,c,bend,origin,plan,error))return false;
+    if(grade && !PlanGrade(draft,c,bend,origin,plan,error,checkOnly))return false;
     if(checkOnly)return true;
     const auto recipe=Recipe(local), mesh=Id(recipe), collider=Id("surface:"+recipe);
     const std::string defaults[]={Id("asphalt:"+mesh),Id("paint:"+mesh),Id("trim:"+mesh),Id("prop:"+mesh)};
@@ -767,6 +788,7 @@ static bool Bake(Draft& draft,EditorContext& c,std::string& error,bool grade,Ins
                            grade,plan=std::move(plan)]{
         auto* o=doc.GetScene().Find(draft.object);
         if(grade){
+            plan.planet.Install(doc.GetScene());
             for(const auto& [id,products]:plan.cooked)
                 TerrainRevision::Install(doc.GetScene().Find(id),products);
         }
@@ -951,7 +973,8 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
         WorldDraft::Target(d.object && target ? target->name.c_str() : nullptr,unsigned(d.points.size()),session.roadDirty,c.document.IsDirty());
         const auto& scene=c.document.GetScene();
         const auto* ground=scene.Find(d.landscape);
-        if(!d.gradeNeighbour && ground && std::any_of(scene.Objects().begin(),scene.Objects().end(),
+        if(ground && ground->planet)ImGui::TextWrapped("Planet grade · within 26 m of the world-up pole");
+        else if(!d.gradeNeighbour && ground && std::any_of(scene.Objects().begin(),scene.Objects().end(),
                 [&](const auto& o){return LandscapeScope::Edge(*ground,o)!=nullptr;}))
             ImGui::TextWrapped("Connected ground from %s",ground->name.c_str());
         else WorldDraft::Ground(c.document.GetScene(),d.landscape,d.gradeNeighbour);

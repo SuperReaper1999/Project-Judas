@@ -4,7 +4,8 @@
 #include "ScreenshotWriter.h"
 #include "editor/TerrainPlanetPreview.h"
 #include "editor/TerrainV2Editor.h"
-#include "editor/PlanetStamp.h"
+#include "editor/PlanetEarthworks.h"
+#include "editor/LakeBrush.h"
 #include "editor/TerrainV2Inspector.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -144,6 +145,50 @@ int main(int argc, char **argv) {
               "Inspector enables source-owned navigation on projected terrain");
         check(document.SaveAs((root / "Scenes/main.judas").string(), error), error);
         EditorContext ctx{document, project, state, requests, host, host.Assets()};
+        {
+            EditorDocument site;
+            site.NewScene();
+            auto& scene=site.GetScene();
+            scene.Settings().worldOrigin={0,1000,0};
+            auto& globe=scene.CreateObject("Rotated corner");
+            globe.planet=planet;
+            const auto corner=glm::normalize(glm::dvec3(1));
+            globe.planet->rotation=glm::dquat(corner,glm::dvec3(0,1,0));
+            const auto parent=globe.id;
+            EditorContext control{site,project,state,requests,host,host.Assets()};
+            LakeBrush::Draft pond;
+            pond.terrain=parent;
+            pond.points={{-9,-9},{9,-9},{9,9},{-9,9}};
+            pond.mode=LakeBrush::Draft::Mode::Advanced;
+            check(!LakeBrush::Apply(pond,control,error) && globe.planet->patches.empty(),
+                  "unsupported planetary grid leaves provider unchanged");
+            pond.mode=LakeBrush::Draft::Mode::Basic;
+            pond.points[0].x=-35;
+            check(!LakeBrush::Apply(pond,control,error) && globe.planet->patches.empty(),
+                  "oversize site refused before publication");
+            pond.points[0].x=-9;
+            error.clear();
+            check(LakeBrush::Apply(pond,control,error),error);
+            const auto wet=EncodePlanetSettings(*scene.Find(parent)->planet);
+            const PlanetSurface flooded(*scene.Find(parent)->planet);
+            for(int f=0;f<3;++f){
+                auto ray=corner;
+                ray[f]+=.001;
+                check(flooded.HeightAt(ray)<-2.5,"pond bed crosses each cube face");
+            }
+            LakeBrush::Draft loaded;
+            check(LakeBrush::Load(loaded,control,error,pond.water),error);
+            loaded.depth=1;
+            loaded.points={{-6,-6},{6,-6},{6,6},{-6,6}};
+            check(LakeBrush::Apply(loaded,control,error),error);
+            const PlanetSurface shallow(*scene.Find(parent)->planet);
+            check(shallow.settings.patches.size()==1 && std::abs(shallow.HeightAt(corner)+1)<.01,
+                  "editing replaces the original bed instead of stacking");
+            check(!PlanetStamp::Apply(control,parent,corner,12,1,error),"protect editable water ownership");
+            site.Undo();
+            check(EncodePlanetSettings(*site.GetScene().Find(parent)->planet)==wet,
+                  "undo restores prior planetary bed exactly");
+        }
         const auto originalAsset = document.GetScene().Find(id)->landscape->asset;
         const auto axis = glm::normalize(chart.ModelOrigin());
         check(!PlanetStamp::Apply(ctx,1,axis,12,2,error,std::vector<glm::dvec3>(129,axis)) &&

@@ -326,7 +326,7 @@ void TerrainV2Editor::ScopeControls(EditorContext &c, const SceneObject &o, cons
             ImGui::EndDisabled();
         }
     }
-    if (o.landscape->planet) return;
+    if (o.landscape->planet) ImGui::TextWrapped("Planet work area · within 26 m of the world-up pole");
     if (!Matches(doc) && Pending()) {
         if (ImGui::Button("Review ground draft", {-1, 0})) Review(doc);
     }
