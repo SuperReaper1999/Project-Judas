@@ -34,10 +34,8 @@ bool Grid::Initialize(const Settings &settings, std::string &error) {
     const float gravityTolerance = 1e-5f * std::max(1.f, glm::length(settings.gravity));
     if (std::abs(localGravity.x) > gravityTolerance ||
         std::abs(localGravity.z) > gravityTolerance || localGravity.y > gravityTolerance) {
-        error = "Game-water gravity must follow the chart's local -Y axis; rotate "
-                "the chart "
-                "together with gravity. Spatially varying gravity is not yet "
-                "supported.";
+        error = "Game-water reference gravity must follow the chart's local -Y axis. "
+                "Align the chart with gravity or use a bounded radial basin.";
         return false;
     }
     settings_ = settings;

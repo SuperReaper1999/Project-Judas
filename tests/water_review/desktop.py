@@ -236,8 +236,63 @@ EXPECT_SCENE Scenes/Surf.judas 5
     print("Pulse, lift, shoaling, run-up, recession and train. Matched 22 resumed records", out, flush=True)
 
 
+def planet(game, out, api, size):
+    rows = records(player(game, out, api, size, "planet", f"""FRAMES 842
+FRAME_SECONDS 0.016666667
+{switch("Planet")}
+AXIS move_y 1 35 235
+ACTION pump 1 93 94
+SAVE_SLOT test-planet 240
+WAIT_SERVICES save 30000 244
+ACTION view 1 276 277
+ACTION view 1 426 427
+AXIS move_y 1 440 692
+ACTION jump 1 441 638
+SCREENSHOT 34 {out}/bank.png
+SCREENSHOT 108 {out}/wave.png
+SCREENSHOT 203 {out}/crossing.png
+SCREENSHOT 336 {out}/lake.png
+SCREENSHOT 469 {out}/swim-up.png
+SCREENSHOT 672 {out}/landing.png
+"""), "PLANET")
+    assert rows[30][2] and rows[30][3] == 0 and rows[30][8]["x"] < -.08
+    assert any(r[2] and r[3] > .05 for r in rows.values())
+    assert not rows[240][2] and rows[240][3] > .55
+    assert rows[240][1]["x"] < 0 and rows[240][1]["z"] < 0
+    assert rows[690][4]["x"] > rows[90][4]["x"] + .25
+    assert any(r[2] and r[3] == 0 and r[1]["x"] < -6 and r[8]["x"] > .05 for r in rows.values())
+    assert max(abs(r[9]) for r in rows.values() if 93 < r[0] < 150) > .1
+    assert all(abs(r[5] - rows[0][5]) < 1e-6 and r[6] == 0 and r[7] == 0 for r in rows.values())
+    cold = player(game, out, api, size, "planet-cold", """FRAMES 217
+FRAME_SECONDS 0.016666667
+LOAD_SLOT test-planet 2
+WAIT_SERVICES save 30000 3
+EXPECT_SCENE Scenes/Planet.judas 5
+""")
+    restore = json.loads(re.search("JS: PLANET_RESTORE (.*)", cold)[1])
+    assert 230 <= restore["tick"] <= 246
+    resumed = records(cold, "PLANET")
+    for tick in range(255, 436, 15):
+        assert rows[tick] == resumed[tick], (out, tick, rows[tick], resumed[tick])
+    print("Planet patch crossing, radial gravity, impulse and float. Matched 13 resumed records", out, flush=True)
+
+    # Keep the shared project navigable from inside the game. Visit the
+    # planet from every other script and check the return to the original beach.
+    route = "FRAMES 240\nFRAME_SECONDS 0.016666667\n"
+    path = ("River", "Planet", "Wind", "Planet", "Surf", "Planet", "Beach")
+    for i, name in enumerate(path):
+        t = 30 * (i + 1)
+        route += f"ACTION {name.lower()} 1 {t} {t+1}\nWAIT_SERVICES scene 30000 {t+2}\n"
+        route += f"EXPECT_SCENE Scenes/{name}.judas {t+4}\n"
+    circuit = player(game, out, api, size, "circuit", route)
+    for _, tag, _ in SCENES.values():
+        assert f"JS: {tag} " in circuit, (out, tag)
+    print("Five-scene review circuit", out, flush=True)
+
+
 SCENES = {"beach": ("Beach", "BEACH", beach), "river": ("River", "GATE", river),
-          "wind": ("Wind", "WIND", wind), "surf": ("Surf", "SURF", surf)}
+          "wind": ("Wind", "WIND", wind), "surf": ("Surf", "SURF", surf),
+          "planet": ("Planet", "PLANET", planet)}
 
 
 def main():

@@ -21,6 +21,7 @@ export default class {
   if(input.pressed('beach'))scenes.load('Scenes/Beach.judas');
   if(input.pressed('river'))scenes.load('Scenes/River.judas');
   if(input.pressed('wind'))scenes.load('Scenes/Wind.judas');
+  if(input.pressed('planet'))scenes.load('Scenes/Planet.judas');
   if(input.pressed('reset'))scenes.reload();
   if(input.pressed('save'))this.request=saves.save('surf-review');
   if(input.pressed('load'))this.request=saves.load('surf-review');
@@ -61,6 +62,6 @@ export default class {
   if(!this.hud)return;
   const s=this.state;
   this.hud.get('hud_title').text='4   Surf    /    '+(s.repeat?'Wave train':s.active?'Single pulse':'Paddle off');
-  this.hud.get('hud_help').text='Space   One wave     F   Continuous     V   View\nR   Reset     F6 / F7   Save or load\n1   Beach     2   River     3   Wind';
+  this.hud.get('hud_help').text='Space   One wave     F   Continuous     V   View\nR   Reset     F6 / F7   Save or load\n1 Beach     2 River     3 Wind     5 Planet';
  }
 }

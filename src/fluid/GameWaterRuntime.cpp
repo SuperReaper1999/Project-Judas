@@ -10,6 +10,16 @@
 
 namespace JudasWater {
 namespace {
+bool RadialSource(const RuntimeWorld &world, const Scene &scene, const SceneObject &object,
+                  glm::vec3 centre) {
+    if (const auto &selection = object.gravitySelection) {
+        if (selection->mode != GravitySelection::Mode::Field) return false;
+        const auto *field = scene.Find(selection->source);
+        return field && field->gravity && field->gravity->kind == SceneGravityKind::Radial;
+    }
+    GravityEquilibrium field;
+    return world.Gravity().Equilibrium(centre, field) && field.kind == GravityEquilibrium::Kind::Radius;
+}
 bool Overlaps(const Grid &a, const Grid &b) {
     const auto &aa = a.Configuration(), &bb = b.Configuration();
     const auto ah = glm::vec3(aa.cells) * aa.cellSize * .5f,
@@ -97,6 +107,16 @@ bool WorldSystem::Build(const Scene &scene, std::string &error) {
         const auto centre = settings.origin + settings.rotation * (glm::vec3(settings.cells) *
                                                                    settings.cellSize * .5f);
         settings.gravity = world_.SampleEntityGravity(object.id, centre);
+        // Initialize and save a chart-aligned reference for a closed radial
+        // basin. At an offset from the pole even the centre has a lateral
+        // component. RefreshGravity below samples the actual vector in every
+        // cell and still rejects excessive curvature. External ports and
+        // uniform fields keep their original alignment requirements.
+        if (!component.ConnectedTank() && component.seaEdge < 0 &&
+            RadialSource(world_, scene, object, centre)) {
+            const auto rotation = glm::normalize(settings.rotation);
+            settings.gravity = rotation * glm::vec3(0, -glm::length(settings.gravity), 0);
+        }
         auto region = std::make_unique<Region>();
         region->owner = object.id;
         region->authored = component;

@@ -211,9 +211,9 @@ int main(int argc,char **argv) try {
     using namespace WaterReview;
     const std::string task=argc>1?argv[1]:"--beach";
     bool temporary=argc<3;
-    if(!((argc==1) || (argc==2 && (task=="--river" || task=="--wind" || task=="--surf")) ||
+    if(!((argc==1) || (argc==2 && (task=="--river" || task=="--wind" || task=="--surf" || task=="--planet")) ||
          (argc==3 && (task=="--create" || task=="--walk"))))
-        throw std::runtime_error("usage: judas_water_review_tests [--create NEW_DIR | --walk DIR | --river | --wind | --surf]");
+        throw std::runtime_error("usage: judas_water_review_tests [--create NEW_DIR | --walk DIR | --river | --wind | --surf | --planet]");
     auto root=temporary ? fs::temp_directory_path()/
         ("judas-water-review-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())) :
         fs::absolute(argv[2]);
@@ -225,6 +225,7 @@ int main(int argc,char **argv) try {
         if(task=="--create" || task=="--river")lab.River(task=="--river");
         if(task=="--create" || task=="--wind")lab.Wind(task=="--wind");
         if(task=="--create" || task=="--surf")lab.Surf(task=="--surf");
+        if(task=="--create" || task=="--planet")lab.Planet(task=="--planet");
     }
     if(task=="--walk" || task=="--beach")Walk(lab);
     if(temporary)fs::remove_all(root);

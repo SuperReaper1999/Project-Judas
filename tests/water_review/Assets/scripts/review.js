@@ -14,10 +14,12 @@ const rotate=(q,v)=>{const r=qm(qm(q,{w:0,...v}),{w:q.w,x:-q.x,y:-q.y,z:-q.z});r
 const xAxis={x:1,y:0,z:0}, yAxis={x:0,y:1,z:0};
 const face=(yaw,pitch)=>qm(axis(yAxis,yaw),axis(xAxis,pitch));
 
+export const properties={planet:{type:'boolean',default:false}};
 export default class {
- constructor({entity}){
+ constructor({entity,properties}){
   this.entity=entity;
-  this.state={tick:0,yaw:Math.PI/2,pitch:-.36,overview:false,tide:'Normal'};
+  this.planet=properties.planet;
+  this.state={tick:0,yaw:this.planet?1.43:Math.PI/2,pitch:-.36,overview:false,tide:'Normal'};
  }
  start(){
   this.hud=ui.get('review');
@@ -28,7 +30,7 @@ export default class {
  }
  restore(){
   this.start();
-  console.log('REVIEW_RESTORE '+JSON.stringify(this.state));
+  console.log((this.planet?'PLANET_RESTORE ':'REVIEW_RESTORE ')+JSON.stringify(this.state));
  }
  destroy(){input.pointerCapture=false;world.clearView();}
  update(){
@@ -42,9 +44,12 @@ export default class {
   if(input.pressed('beach'))scenes.load('Scenes/Beach.judas');
   if(input.pressed('wind'))scenes.load('Scenes/Wind.judas');
   if(input.pressed('surf'))scenes.load('Scenes/Surf.judas');
+  if(input.pressed('planet'))scenes.load('Scenes/Planet.judas');
   if(input.pressed('reset'))scenes.reload();
-  if(input.pressed('save'))this.request=saves.save('water-review');
-  if(input.pressed('load'))this.request=saves.load('water-review');
+  const slot=this.planet?'planet-review':'water-review';
+  if(input.pressed('save'))this.request=saves.save(slot);
+  if(input.pressed('load'))this.request=saves.load(slot);
+  if(this.planet)world.entity('1').preparePlanetCollision(world.toAbsolute(this.entity.transform.position));
  }
  camera(pose){
   const s=this.state;
@@ -55,9 +60,13 @@ export default class {
  presentationUpdate(){this.camera(this.entity.presentedTransform);}
  fixedUpdate(dt){
   const s=this.state,m=this.entity.character,up=m.up,pose=this.entity.transform;
-  const grid=world.gridWaterRegions[0].gridWater;
-  if(input.pressed('high')&&grid.setSeaLevel(2.72))s.tide='High tide';
-  if(input.pressed('low')&&grid.setSeaLevel(1.4))s.tide='Low tide';
+  const domains=world.gridWaterRegions,grid=domains.length?domains[0].gridWater:null;
+  if(this.planet){
+   if(grid && input.pressed('pump'))grid.impulse({x:-1,y:-.34,z:1.5},{x:1850,y:1350,z:0},.68);
+  }else if(grid){
+   if(input.pressed('high')&&grid.setSeaLevel(2.72))s.tide='High tide';
+   if(input.pressed('low')&&grid.setSeaLevel(1.4))s.tide='Low tide';
+  }
   const h=qm(pose.rotation,axis(yAxis,s.yaw));
   const forward=norm(tangent(rotate(h,{x:0,y:0,z:-1}),up)),right=norm(tangent(rotate(h,xAxis),up));
   let dir=add(mul(forward,input.axis('move_y')),mul(right,input.axis('move_x')));
@@ -81,9 +90,13 @@ export default class {
    m.accelerate(add(lift,mul(norm(swim),7*this.wet)));
   }
   m.velocity=v;
-  if(s.tick%30===0){
+  if(grid && s.tick%(this.planet?15:30)===0){
    const g=grid.state,b=world.entity('4').transform.position;
-   console.log('BEACH '+JSON.stringify([s.tick,pose.position,state.supported,this.wet,b,g.quantity,g.addedQuantity,g.removedQuantity,s.tide]));
+   const row=[s.tick,pose.position,state.supported,this.wet,b,g.quantity,g.addedQuantity,g.removedQuantity];
+   if(this.planet){
+    const sample=world.fluidSample({x:-1,y:-.35,z:1.5},yAxis,.1,.05,xAxis);
+    console.log('PLANET '+JSON.stringify([...row,m.gravity,sample.velocity.x,sample.immersion]));
+   }else console.log('BEACH '+JSON.stringify([...row,s.tide]));
   }
   ++s.tick;
  }
@@ -91,7 +104,13 @@ export default class {
   if(!this.hud)return;
   const s=this.state,m=this.entity.character.state;
   const motion=m.supported?(this.wet>.01?'Wading':'On sand'):(this.wet>.1?'Swimming':'Airborne');
+  if(this.planet){
+   const advanced=world.gridWaterRegions.length>0;
+   this.hud.get('hud_title').text='5   Polar lake    /    '+motion+'   '+Math.round(this.wet*100)+'%';
+   this.hud.get('hud_help').text='WASD   Move     Space   Up     Q   Dive     V   View\n'+(advanced?'F   Send wave':'Basic water')+'     R   Reset     F6 / F7   Save or load\n1 Beach     2 River     3 Wind     4 Surf';
+   return;
+  }
   this.hud.get('hud_title').text='1   Tidal pool     /     '+motion+'   '+Math.round(this.wet*100)+'%    /    '+s.tide;
-  this.hud.get('hud_help').text='WASD   Move      Space   Up      Q   Dive      V   View\nH / L   High or low tide      R   Reset      F6 / F7   Save or load\n2   River gate     3   Wind     4   Surf';
+  this.hud.get('hud_help').text='WASD   Move      Space   Up      Q   Dive      V   View\nH / L   High or low tide      R   Reset      F6 / F7   Save or load\n2 River gate     3 Wind     4 Surf     5 Planet';
  }
 }

@@ -459,9 +459,10 @@ void EditorSceneViewport::DrawWorldControls(EditorContext &context, TerrainV2Edi
             if (ImGui::IsWindowAppearing() && !session.waterDirty && !session.reviewPlay) {
                 lake = {};
                 const auto *selected = context.document.SelectedObject();
-                if (selected && (selected->basicWater || selected->fluidVolume || selected->landscape)) {
+                if (selected && (selected->basicWater || selected->fluidVolume || selected->landscape || selected->planet)) {
                     std::string error;
-                    if (!LakeBrush::Load(lake, context, error) && !selected->landscape) ui.status = error;
+                    if (!LakeBrush::Load(lake, context, error) && !selected->landscape && !selected->planet)
+                        ui.status = error;
                 }
                 session.resetWater = true;
             }

@@ -1,7 +1,8 @@
 # Advanced Fluids V2 — current architecture
 
-The playable game-water implementation passed operator gameplay and visual review
-on Experimental. **Advanced Fluids V2 is available by project opt-in in every V2 build channel.**
+The original Water V2 Workshop passed operator gameplay and visual review.
+The newer Water Review scenes have separate automated checks and need their
+own human review. **Advanced Fluids V2 is available by project opt-in in every V2 build channel.**
 The obsolete Alpha-channel restriction is removed; no release or main promotion is implied. Basic Water and swimming
 remain available independently, with no advanced solver allocation by default.
 
@@ -101,6 +102,20 @@ A moving front can isolate traces of gas. Below the pressure model's
 100 Pa absolute floor, a pocket retains its mass and is treated as
 unresolved with free-surface traction. Compression or reconnection can
 return it to the resolved range. This model cannot predict vacuum dynamics.
+
+## Bounded planetary lakes and rivers
+
+[Draw water on a planet](PLANETARY_TERRAIN.md#advanced-planetary-water)
+uses the ordinary grid, projected terrain solids and the game's gravity
+fields. A closed basin with radial gravity can sit off-centre. A vertical
+chart reference sets the orientation for initialization. The solver uses
+the actual gravity at cell centres and reconstructs the field before
+publishing restored state. It rejects upside-down fields and lateral
+acceleration greater than half the downward component (about 26.6°).
+Uniform gravity, external sea edges and connected tanks retain their
+existing alignment rules. Use a single consistent field over the site.
+A small field wholly inside a region can escape the corner-based change
+detector.
 
 ## Demonstration and qualification
 

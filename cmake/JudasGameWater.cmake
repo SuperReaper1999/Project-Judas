@@ -17,7 +17,7 @@ judas_add_engine_test(judas_terrain_river_slope_tests tests/TerrainRiverSlopeTes
 judas_add_engine_test(judas_terrain_contact_continuation_tests tests/TerrainContactContinuationTests.cpp)
 judas_add_engine_test(judas_coast_brush_workflow_tests tests/CoastBrushWorkflowTests.cpp LIBRARIES judas_editor_core)
 judas_add_engine_test(judas_water_review_tests tests/WaterReviewTests.cpp LIBRARIES judas_editor_core)
-target_sources(judas_water_review_tests PRIVATE tests/water_review/River.cpp tests/water_review/Wind.cpp tests/water_review/Surf.cpp)
+target_sources(judas_water_review_tests PRIVATE tests/water_review/River.cpp tests/water_review/Wind.cpp tests/water_review/Surf.cpp tests/water_review/Planet.cpp)
 judas_add_engine_test(judas_water_workshop_tests tests/WaterWorkshopApplicationTests.cpp)
 judas_add_engine_test(judas_water_visual_tests tests/WaterVisualTests.cpp)
 target_sources(judas_water_visual_tests PRIVATE tests/WaterVisualGpuControls.cpp tests/WaterConnectedVisualTests.cpp)

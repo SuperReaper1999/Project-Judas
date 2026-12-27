@@ -189,13 +189,17 @@ inline bool PaintGlobe(std::map<SceneObjectId, TerrainV2::Source> &sources, Plan
 inline std::string BedKey(SceneObjectId id, const PlanetSettings& settings) {
     return "globe-"+std::to_string(id)+"-"+TerrainV2::PlanetGeometryFingerprint(settings);
 }
-inline bool HasBed(EditorContext& ctx, const SceneObject& owner) {
+inline bool HasPatchBed(EditorContext& ctx, const SceneObject& owner) {
     auto folder=std::filesystem::path(ctx.project.RootDir())/"Authoring"/"Lakes";
-    if(std::filesystem::exists(folder/(BedKey(owner.id,*owner.planet)+".lake")))return true;
     for(const auto& tile:ctx.document.GetScene().Objects())
         if(tile.landscape && tile.landscape->planet==owner.id &&
            std::filesystem::exists(folder/(tile.landscape->asset+".lake")))return true;
     return false;
+}
+
+inline bool HasBed(EditorContext& ctx, const SceneObject& owner) {
+    auto folder=std::filesystem::path(ctx.project.RootDir())/"Authoring"/"Lakes";
+    return std::filesystem::exists(folder/(BedKey(owner.id,*owner.planet)+".lake")) || HasPatchBed(ctx,owner);
 }
 
 inline bool Rebind(EditorContext &ctx, const SceneObject &parent, const PlanetSurface &before,

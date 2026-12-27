@@ -1,5 +1,6 @@
 #pragma once
 #include "PlanetStamp.h"
+#include "PlanetWater.h"
 #include "SceneFingerprint.h"
 
 // A bounded, world-horizontal construction site. World X/Z are the coordinates
@@ -36,7 +37,7 @@ inline bool Grid(const Scene& scene,const PlanetSettings& s,TerrainV2::Source& g
 }
 
 struct Revision {
-    SceneObjectId owner=0;
+    SceneObjectId owner=0,waterTile=0;
     PlanetSettings settings;
     std::map<SceneObjectId,TerrainRevision::Products> products;
     void Install(Scene& scene)const{
@@ -45,7 +46,8 @@ struct Revision {
         for(const auto& [id,p]:products)TerrainRevision::Install(scene.Find(id),p);
     }
     bool Prepare(EditorContext& c,const SceneObject& parent,const PlanetSettings& base,
-                 const TerrainV2::Source& result,std::string& error,SceneObjectId bed=0,bool checkOnly=false){
+                 const TerrainV2::Source& result,std::string& error,SceneObjectId bed=0,bool checkOnly=false,
+                 const PlanetWater::Bounds *water=nullptr){
         const auto& scene=c.document.GetScene();
         if(!parent.planet || parent.prefabRoot || parent.parent || result.samplesX!=N+1 ||
            result.samplesZ!=N+1 || result.spacing!=.5f){
@@ -96,6 +98,7 @@ struct Revision {
         owner=parent.id;
         std::map<SceneObjectId,TerrainV2::Source> updated;
         if(!PlanetStamp::Rebind(c,parent,PlanetSurface(*parent.planet),settings,updated,error,false,false,true))return false;
+        if(water && !water->Covered(settings,scene.Settings().worldOrigin,updated,waterTile,error))return false;
         if(checkOnly)return true;
         for(const auto& [id,s]:updated)
             if(!TerrainRevision::Cook(s,c,products[id],"planet-",error))return false;

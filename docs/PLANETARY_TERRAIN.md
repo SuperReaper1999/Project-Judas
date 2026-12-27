@@ -251,11 +251,15 @@ chart on that planet update together. There is no tile pair to choose.
    it. Follow samples actual relief. Only **Grade ground under road → Apply &
    grade** cuts or fills the ground. Keep bridge spans protected. A baked
    road does not acquire a live geographic attachment if the planet moves.
-3. Add one **Basic** pond or river last. Use the waterline in scene metres.
-   Apply changes the bed and body together. Select that water to edit its
-   footprint or depth. The original provider is recovered by checking the
-   saved recipe and removing just its last bed patch before re-carving.
-   Undo restores both revisions. Save the scene and keep its Authoring folder.
+3. Add one pond or river last. Use the waterline in scene metres. Select
+   **Basic** for a prescribed surface and river current. For a physical
+   basin enable **Advanced Fluid Dynamics** under Project Settings →
+   Experimental, then choose **Advanced** in the same Water Brush.
+4. **Apply** changes the bed and body together. Select the water, planet
+   or a sibling patch to reopen the recipe. Change depth, footprint or mode
+   and apply again. The brush checks the original provider and replaces only
+   its final bed patch. Undo restores the water and all ground revisions
+   together. Save the scene and keep its Authoring folder.
 
 The site samples the curved provider vertically at 0.5 m intervals and
 projects the resulting difference back into a windowed radial patch.
@@ -264,8 +268,30 @@ planet admission limits apply, including the total 262,144 patch samples.
 Each earthwork consumes 37,249 samples. Use radius ≥512 m and collision
 spacing ≤1 m. A water recipe owns the final provider revision. Undo it
 before grading or stamping again. Keep the site free of unrelated bodies.
-A Basic river uses authored current. Advanced grids, coastlines, arbitrary
-local-up orientations, traffic and navigation stitching are separate work.
+#### Advanced planetary water
+
+Use projected Terrain V2 patches on the same planet. Cover the **whole**
+rectangular simulation box, even dry corners outside the initial fill.
+The brush finds the patch set automatically. Its coverage test includes
+the full height of the grid and can conservatively reject a rotated
+footprint close to an edge. Extend coverage, shrink the footprint or
+choose Basic. The streamed planet collider alone cannot provide solid
+volume during grid creation. Native cutouts require interior tiles on
+one cube face. Basic can still shape the provider across a cube corner.
+
+For radial flow place a **Radial** gravity region at the planet centre
+relative to the scene origin. Cover the lake and swimmer and check for
+earlier overlapping fields. For example, a 1,000 m globe centred at zero
+with world origin (0, 1,000, 0) uses scene position (0, −1,000, 0) and
+a region radius larger than 1,000 m. The brush leaves gameplay gravity
+alone. Advanced rivers start with physical fill. Their stored Basic
+current only applies when switching back.
+
+The grid is a fixed local box. Its eight-region and 262,144-cell **scene**
+budget is separate from the terrain sample count. Planetary coastlines,
+arbitrary local-up orientations, traffic and navigation stitching are
+outside this workflow. Try [Polar lake](../tests/water_review/README.md#polar-lake)
+to swim across four patches.
 
 For the four-chart workflow run
 `python3 tools/workspace_storage.py run -- python3 -B tests/desktop_planet_site.py build/native NEW_DIRECTORY`.

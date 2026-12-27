@@ -444,6 +444,51 @@ int main(int argc, char **argv) {
     reject.Build(saved, nullptr, error, nullptr, nullptr, true);
     Check(!WorldPersistence::Restore(reject, missing, error),
           "missing grid participant rejects instead of reseeding initial water");
+    // A level construction chart can be a few metres from the pole.
+    // Its centre acceleration is then tilted even though local down is
+    // a valid pressure reference for every cell.
+    for (bool selected : {false,true}) {
+        Scene offset=Pool();
+        auto& source=offset.Objects().front();
+        source.gravity->kind=SceneGravityKind::Radial;
+        source.transform.position={3,-512,0};
+        if(selected) offset.Find(waterId)->gravitySelection=GravitySelection{GravitySelection::Mode::Field,source.id};
+        RuntimeWorld local;
+        local.ConfigureProject(enabled);
+        const bool built=local.Build(offset,nullptr,error);
+        Check(built,"off-axis radial pool: "+error);
+        if(built){
+            const auto* grid=local.GridWater()->Find(waterId);
+            std::map<std::string, SaveChunk> state;
+            RuntimeWorld cold;
+            cold.ConfigureProject(enabled);
+            Scene recovered;
+            const bool loaded=WorldPersistence::Capture(local,state,error) &&
+                WorldPersistence::SceneFrom(state,recovered,error) &&
+                cold.Build(recovered,nullptr,error,nullptr,nullptr,true) &&
+                WorldPersistence::Prepare(cold,error) && WorldPersistence::Restore(cold,state,error);
+            Check(loaded, "cold radial basin: "+error);
+            for(int x : {0,19}){
+                const auto p=grid->ToWorld(grid->Center(grid->Index(x,1,5)));
+                Check(glm::distance(grid->Gravity(p),glm::normalize(source.transform.position-p)*9.81f)<1.e-5f,
+                      "retain actual radial gravity at both banks");
+                Check(loaded && glm::distance(cold.GridWater()->Find(waterId)->Gravity(p), grid->Gravity(p))<1.e-5f,
+                      "restore lateral gravity before the first resumed step");
+            }
+        }
+    }
+    for (bool uniform : {false,true}) {
+        Scene bad=Pool();
+        auto& source=bad.Objects().front();
+        source.gravity->kind=SceneGravityKind::Radial;
+        source.transform.position={3,-3,0};
+        if(uniform) bad.Find(waterId)->gravitySelection=GravitySelection{GravitySelection::Mode::Uniform,0,{.1f,-9.81f,0}};
+        RuntimeWorld unsafe;
+        unsafe.ConfigureProject(enabled);
+        error.clear();
+        Check(!unsafe.Build(bad,nullptr,error) && error.find("gravity")!=std::string::npos,
+              "reject excessive curvature and misaligned uniform overrides");
+    }
     for (const bool radial : {false, true}) {
         Scene environment = Pool();
         const auto rotation = glm::angleAxis(.6f, glm::normalize(glm::vec3(1, 0, 1)));

@@ -160,8 +160,14 @@ int main(int argc, char **argv) {
             pond.terrain=parent;
             pond.points={{-9,-9},{9,-9},{9,9},{-9,9}};
             pond.mode=LakeBrush::Draft::Mode::Advanced;
-            check(!LakeBrush::Apply(pond,control,error) && globe.planet->patches.empty(),
-                  "unsupported planetary grid leaves provider unchanged");
+            check(!LakeBrush::Apply(pond,control,error) && globe.planet->patches.empty() &&
+                  error.find("Project Settings")!=std::string::npos,
+                  "a new project must explicitly opt in before creating planetary fluid");
+            project.Settings().advancedFluidDynamics=true;
+            const bool refused=!LakeBrush::Apply(pond,control,error);
+            check(refused && globe.planet->patches.empty() && error.find("cube face")!=std::string::npos,
+                  "Advanced water needs an interior patch, Basic keeps the cube corner: "+error);
+            project.Settings().advancedFluidDynamics=false;
             pond.mode=LakeBrush::Draft::Mode::Basic;
             pond.points[0].x=-35;
             check(!LakeBrush::Apply(pond,control,error) && globe.planet->patches.empty(),

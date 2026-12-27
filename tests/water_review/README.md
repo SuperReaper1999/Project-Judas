@@ -72,6 +72,23 @@ assumes its original paddle and measuring stations. The native pulse
 comparison uses the same drive and offshore depth over a flat bed and
 the beach. It also checks a quiet coast and extended repeated forcing.
 
+## Polar lake
+
+Press **5**. Walk forward with **W**, swim across the centre of the lake
+and hold **Space** to rise at the far bank. Try **Q** to dive. **F** sends
+one impulse into the water near the red float. Watch its wake from above
+with **V**. **R** resets the crossing. Use **F6** in the water and **F7**
+after moving away. **1** returns to the beach.
+
+Stop Play and open **Scenes/Planet.judas**. Select the planet or a patch
+and choose **Draw water**. Try **Basic**, Apply and Undo. Advanced uses
+one closed grid over four attached curved patches. Its cell size is 0.5 m.
+The swimmer and float respond to radial gravity. The test compares the
+same crossing with and without the impulse. It does not propel the float
+directly. The impulse position assumes the original lake. See
+[planet construction sites](../../docs/PLANETARY_TERRAIN.md#planet-construction-sites)
+for limits.
+
 ## Automated checks
 
 ```sh
@@ -79,6 +96,7 @@ python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tes
 python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests --river
 python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests --wind
 python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests --surf
+python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests --planet
 python3 -B tools/workspace_storage.py run -- python3 -B tests/water_review/desktop.py build/native build/water-review-desktop
 ```
 

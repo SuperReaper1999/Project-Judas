@@ -21,6 +21,7 @@ void WorldSystem::Persist(SaveArchive &archive, unsigned version) {
         Grid grid;
         bool paused;
         std::optional<float> seaLevel;
+        std::vector<glm::vec3> gravitySignature;
     };
     std::vector<Pending> pending;
     for (unsigned i = 0; i < count; ++i) {
@@ -54,8 +55,17 @@ void WorldSystem::Persist(SaveArchive &archive, unsigned version) {
                                 std::abs(glm::dot(before.rotation, after.rotation)) > 1.f - 1e-5f,
                             "saved grid-water dimensions/material differ from their "
                             "scene component");
+            // The snapshot stores the grid reference, not its derived field.
+            // A restore-time query must see the same gravity as a live one.
+            // Stage the signature too so a bad later record cannot change
+            // the live region's sampling cache.
+            Region scratch;
+            scratch.owner = id;
+            std::string error;
+            if (!scratch.RefreshGravity(world_, candidate, error)) archive.Require(false, error);
             pending.push_back({id, std::move(candidate), paused,
-                               version >= 2 && controlled ? std::optional<float>(level) : std::nullopt});
+                               version >= 2 && controlled ? std::optional<float>(level) : std::nullopt,
+                               std::move(scratch.gravitySignature)});
         } else
             region.grid.Persist(archive);
     }
@@ -87,7 +97,7 @@ void WorldSystem::Persist(SaveArchive &archive, unsigned version) {
             region.grid = std::move(saved.grid);
             region.staging = Grid{};
             region.statics.clear();
-            region.gravitySignature.clear();
+            region.gravitySignature = std::move(saved.gravitySignature);
             region.error.clear();
             region.pendingStatics.clear();
             region.terrains.clear();

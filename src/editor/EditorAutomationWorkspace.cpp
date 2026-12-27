@@ -1034,10 +1034,11 @@ void EditorAutomation::RunCommandCheck(const char *route) {
     const bool roadTee = std::string(route)=="site-tee" || std::string(route) == "terrain-tee";
     const bool roadBlock = roadStrip || roadTee || std::string(route)=="site-cross" || std::string(route) == "terrain-cross";
     const bool releaseRiver = std::string(route) == "terrain-release";
-    const bool riverBlock = releaseRiver || std::string(route) == "site-river" || std::string(route) == "terrain-river";
+    const bool planetRiver = std::string(route) == "site-gridriver";
+    const bool riverBlock = planetRiver || releaseRiver || std::string(route) == "site-river" || std::string(route) == "terrain-river";
     const bool windPond = std::string(route) == "terrain-wind";
     const bool swash = std::string(route)=="terrain-surf";
-    const bool gridPond = windPond || std::string(route) == "terrain-gridpond";
+    const bool gridPond = std::string(route) == "site-gridpond" || windPond || std::string(route) == "terrain-gridpond";
     const bool waterBlock = swash || gridPond || riverBlock || std::string(route)=="site-pond" || std::string(route) == "terrain-pond";
     if (waterBlock || roadBlock || std::string(route) == "world-inspector") {
         static std::map<SceneObjectId,std::string> originalSite;
@@ -1077,10 +1078,8 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             if (gridPond) activate(25,"Water draft","Advanced");
             if (windPond) activate(28,"Water draft","Wind from weather");
             if (riverBlock) activate(25,"Water draft","River");
-            if (releaseRiver) {
-                activate(27,"Water draft","Advanced");
-                activate(29,"Water draft","Headwater release");
-            }
+            if (releaseRiver || planetRiver) activate(27,"Water draft","Advanced");
+            if (releaseRiver) activate(29,"Water draft","Headwater release");
             if (swash) {
                 activate(24,"Water draft","Coast");
                 activate(27,"Water draft","Advanced");
@@ -1088,12 +1087,12 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                 place(35,-16,10);
                 place(44,16,10);
             } else if (riverBlock) {
-                place(32,0,17);
-                place(40,0,-17);
+                place(32,planetRiver?2:0,planetRiver?10:17);
+                place(40,0,planetRiver?-10:-17);
             } else {
                 place(30,-10,-13);
-                place(37,10,-13);
-                place(44,10,13);
+                place(37,site && gridPond?12:10,-13);
+                place(44,site && gridPond?12:10,13);
                 place(51,-10,13);
             }
             auto count = [&] {
@@ -1113,7 +1112,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             if (frame == 68) {
                 std::fprintf(stderr,"[water] %s %u beds %zu points\n",d.message.c_str(),count(),d.points.size());
                 navigationCheck(count()==4 && doc.IsDirty() && d.water && doc.GetScene().Find(d.water) &&
-                                bool(doc.GetScene().Find(d.water)->fluidVolume)==(swash || gridPond || releaseRiver), "water on four beds");
+                                bool(doc.GetScene().Find(d.water)->fluidVolume)==(swash || gridPond || releaseRiver || planetRiver), "water on four beds");
             }
             chord(70,ImGuiKey_Z);
             if (frame == 76) navigationCheck(!doc.IsDirty() && !count(), "undo all water beds");
@@ -1124,7 +1123,41 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                 navigationCheck(!doc.IsDirty() && count()==4, "saved connected terrain");
                 screenshot(std::string(autotest)+".applied.png");
             }
-            if (frame == 110) app.m_quit = true;
+            if (site && (planetRiver || gridPond)) {
+                // Re-enter from the planet or another patch, not the water
+                // component the Apply action left selected.
+                static SceneObjectId savedWater;
+                if (frame == 105) {
+                    savedWater=d.water;
+                    ImGui::ActivateItemByID(ImGui::FindWindowByName("Inspector")->GetID("Back to selection"));
+                }
+                if (frame == 109) doc.Select(planetRiver ? 13 : 3);
+                if (frame == 114) {
+                    auto *panel = planetRiver ? draftPanel("Inspector component properties") : ImGui::FindWindowByName("Inspector");
+                    navigationCheck(panel != nullptr, "planetary water entry");
+                    if (panel) ImGui::ActivateItemByID(planetRiver ?
+                        ImHashStr("Draw water",0,panel->GetID("Landscape tools")) : panel->GetID("Draw water"));
+                }
+                if (frame == 120)
+                    navigationCheck(ui.showLakeBrush && !ui.session.waterDirty && savedWater && d.water==savedWater &&
+                                    d.mode==LakeBrush::Draft::Mode::Advanced && d.points.size()==(planetRiver ? 2 : 4),
+                                    "reopen planetary water from ground");
+                activate(123,"Water draft","Basic");
+                activate(129,"Water draft","Apply");
+                auto live=[&](bool grid) {
+                    const auto *owner=doc.GetScene().Find(savedWater);
+                    return owner && owner->fluidVolume.has_value()==grid && owner->basicWater.has_value()!=grid &&
+                           !ui.session.waterDirty && d.water==savedWater && (d.mode==LakeBrush::Draft::Mode::Advanced)==grid;
+                };
+                if (frame == 136) navigationCheck(doc.IsDirty() && live(false),"planetary grid to Basic");
+                chord(138,ImGuiKey_Z);
+                if (frame == 144) navigationCheck(!doc.IsDirty() && live(true),"undo planetary mode");
+                chord(146,ImGuiKey_Y);
+                if (frame == 152) navigationCheck(doc.IsDirty() && live(false),"redo planetary mode");
+                chord(154,ImGuiKey_Z);
+                if (frame == 160) navigationCheck(!doc.IsDirty() && live(true),"restore saved planetary grid");
+                if (frame == 163) app.m_quit = true;
+            } else if (frame == 110) app.m_quit = true;
             return;
         }
         if (frame == 24) navigationCheck(ui.session.active == EditorToolSession::Route, "draw road immediately");

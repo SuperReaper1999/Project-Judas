@@ -18,7 +18,10 @@ Open **File → Project Settings**. Save project settings separately from the sc
 | Experimental | Advanced Fluid Dynamics opt-in, warning and build availability |
 | Export | Scene policy, dependency closure and destination |
 
-For bounded planetary work see [Planet construction sites](PLANETARY_TERRAIN.md#planet-construction-sites). The planar workflow below has separate limits.
+Use **Draw water** on a planet or one of its attached patches for a Basic
+or Advanced pond or river. [Planet construction sites](PLANETARY_TERRAIN.md#planet-construction-sites)
+explains patch coverage and radial gravity. The planar workflow below
+has separate limits.
 
 ## Basic Water
 

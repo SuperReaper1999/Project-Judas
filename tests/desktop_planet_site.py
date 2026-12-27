@@ -1,4 +1,4 @@
-"""Guarded hardware runner: BUILD FRESH_OUTPUT [strip tee cross pond river]."""
+"""Guarded hardware runner: BUILD FRESH_OUTPUT [strip tee cross pond river gridpond gridriver]."""
 from desktop_planet_stamp import ROOT, fixture
 from pathlib import Path
 import subprocess, sys, os, json, re
@@ -6,6 +6,9 @@ import subprocess, sys, os, json, re
 def check(build, out, mode, api, size):
     out.mkdir(parents=True)
     project,scene=fixture(build,out,True)
+    advanced=mode in ('gridpond','gridriver')
+    if advanced:
+        project.write_text(project.read_text().replace('advanced-fluid-dynamics "false"', 'advanced-fluid-dynamics "true"'))
     probe=project.parent/'Assets/scripts/explorer.js'
     probe.write_text(probe.read_text().replace("const hits=[];", "const hits=[],ids=[];")
         .replace("hits.push(", "ids.push(h?Number(h.entity.id):0);hits.push(")
@@ -16,6 +19,7 @@ def check(build, out, mode, api, size):
    wet.push(sample.immersion);
   }
   console.log("SITE_WATER "+JSON.stringify(wet));
+  console.log("SITE_GRID "+world.gridWaterRegions.length);
   this.done=true;"""))
     env=dict(os.environ,SDL_AUDIODRIVER='dummy',JUDAS_GRAPHICS=api)
     for key in ('CONFIG','STATE','CACHE','DATA'):
@@ -49,7 +53,11 @@ def check(build, out, mode, api, size):
     assert len(hits)==9 and min(hits)>-6 and max(hits)<1
     owners=json.loads(re.search(r'OWNERS (\[.*?\])',play)[1])
     wet=json.loads(re.search(r'SITE_WATER (\[.*?\])',play)[1])
-    if mode in ('pond','river'):
+    if advanced:
+        assert 'restore saved planetary grid: PASS' in edit, out
+        assert 'Grid water paused' not in play and 'Grid water rendering failed' not in play
+        assert 'SITE_GRID 1' in play
+    if advanced or mode in ('pond','river'):
         assert max(hits)<-.5 and wet==[1,1,1,1,0,0], (hits,wet)
         assert set(owners)=={10,11,12,13}, owners
     else:
@@ -59,5 +67,5 @@ if __name__=='__main__':
     build,out=(Path(x).resolve() for x in sys.argv[1:3])
     for api in ('opengl','vulkan'):
         for size in ('1280x720','1920x1080'):
-            for mode in sys.argv[3:] or ('strip','tee','cross','pond','river'):
+            for mode in sys.argv[3:] or ('strip','tee','cross','pond','river','gridpond','gridriver'):
                 check(build,out/(api+size+mode),mode,api,size)
