@@ -10,6 +10,7 @@ import sys
 from test_river_pair import ROOT, fixture, beds
 
 
+BLOCK=os.environ.get("JUDAS_GRID_BLOCK")=="1"
 BEND=os.environ.get("JUDAS_GRID_BEND")=="1"
 
 
@@ -22,17 +23,23 @@ def point(x,z):
     return f"{{x:{x},y:-.5,z:{z}}}"
 
 
-def prepare(out):
-    project,scene=fixture(out,0)
+def prepare(out,build):
+    if BLOCK:
+        from desktop_terrain_block import prepare_block
+        project,scene,_=prepare_block(build,out,'river')
+        scene.write_text(scene.read_text().replace('position 2 2 10','position 2 -0.9 10'))
+    else:
+        project,scene=fixture(out,0)
     project.write_text(project.read_text().replace('advanced-fluid-dynamics "false"',
                                                   'advanced-fluid-dynamics "true"'))
-    scene.write_text(scene.read_text().replace('position 2 -0.9 10','position 0 -0.9 4'))
+    scene.write_text(scene.read_text().replace('basic water, advanced OFF','River mode switch').replace('position 2 -0.9 10','position 0 -0.9 4'))
     player=project.parent/'Assets/scripts/player.js'
     text=player.read_text().replace('this.tick','this.state.tick')
     text=text.replace('STILLWATER / BASIC WATER','STILLWATER / BEND SWIM' if BEND else 'STILLWATER / SEAM SWIM')
     text=text.replace('this.state.tick>465','this.state.tick>465 && this.state.tick<540')
     text=text.replace('Basic Water / 3.2 m/s river','Water Brush / seam swim')
     text=text.replace('Drift across the tile boundary.', 'Automatic swim across the tile boundary.')
+    text=text.replace("Drift under the protected span.","Swim across the joined bed.")
     text=text.replace("mul(look,input.axis('move_y'))","mul(look,this.state.tick>=100 && this.state.tick<355?1:0)")
     start=text.index('  if(this.state.tick%15')
     end=text.index('  if(water.immersion>0)',start)
@@ -85,7 +92,8 @@ def verify(log,advanced=True,reload=False,quiet=False,on_land=False):
     for n,count,z,wet,vz,q,initial,added,removed,paused,samples in rows.values():
         assert count==int(advanced) and not paused and added==removed==0 and abs(q-initial)<.0001
         for i,(tile,y,w,v,top) in enumerate(samples[:5]):
-            assert tile in (50,51) and (i==2 or tile==(51 if i<2 else 50)) and abs(y+3)<.01
+            south,north=(53,52) if BLOCK else (50,51)
+            assert tile in (south,north) and (i==2 or tile==(north if i<2 else south)) and abs(y+3)<.01,(tile,y,i)
         if FORK:
             assert all(p==[0,0,0,0] for p in samples[6+len(ARMS):])
             if advanced:
@@ -128,7 +136,7 @@ def verify(log,advanced=True,reload=False,quiet=False,on_land=False):
 
 def main(build,out):
     out.mkdir()
-    project,scene=prepare(out)
+    project,scene=prepare(out,build)
     env=dict(os.environ,SDL_AUDIODRIVER='dummy',XDG_DATA_HOME=str(out/'data'),
              XDG_CONFIG_HOME=str(out/'config'),XDG_CACHE_HOME=str(out/'cache'),XDG_STATE_HOME=str(out/'state'))
     def launch(name,args,**extra):
@@ -140,7 +148,7 @@ def main(build,out):
 
     def editor(action,api='opengl',size='1280x720',variant=''):
         name=variant+action+api+size
-        request=('bend-' if BEND else FORK+'-' if FORK else '')+action
+        request=('block-' if BLOCK else '')+('bend-' if BEND else FORK+'-' if FORK else '')+action
         if variant!='back-':
             (out/(name+'.0.river-grid')).write_text(request)
         if action=='check':
@@ -155,7 +163,16 @@ def main(build,out):
         if action=='check':
             assert 'finished 0' in log and 'diagnostics=0' in log
             return verify(log,advanced=variant!="back-",quiet=variant=="quiet-",on_land=(variant.startswith("arm-") or (variant in ("quiet-","pulse-") and (BEND or FORK))))
-        return beds(project,scene)
+        if not BLOCK:
+            return beds(project,scene)
+        keys=re.findall(r'terrain.asset "([^"]+)"',scene.read_text())
+        assert len(set(keys))==len(keys)==4
+        directory=project.parent/'Authoring'
+        fields=[json.loads((directory/f'lake-{k}.judasterrain2').read_text())['heights'] for k in keys]
+        a,b,c,d=fields
+        assert a[-65:]==b[:65] and c[-65:]==d[:65]
+        assert a[64::65]==c[::65] and b[64::65]==d[::65]
+        return fields
 
     original=editor('new')
     assert editor('grid','vulkan')==original

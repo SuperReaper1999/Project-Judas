@@ -87,7 +87,7 @@ Keep the same control count after applying. Edit through the brush
 rather than moving generated sections. Undo restores the whole revision.
 
 **Automatic beds (Experimental).** Select one landscape, choose **Draw water**
-and use Basic mode. Draw over shared edges or a four-way corner. Ponds and
+and use Basic or Advanced mode. Draw over shared edges or a four-way corner. Ponds and
 rivers use a rectangle covering the starting tile, previous owners and new
 banks including the dry rim. Coast extends to the outer edges of the entire
 connected rectangle. Check the preview before applying. Only changed beds
@@ -101,7 +101,16 @@ Use matching upright planar grids with equal spacing, base elevation and
 shared heights. Fill gaps before drawing. No planet charts, volume edits or
 overlapping terrain. Each tile supports up to 513 × 513 samples. The joined
 preview allows up to 524,288 cells, 1,024 chunks and 4,097 samples per axis.
-Advanced simulation still uses a single tile or an explicitly paired river.
+Advanced creates one grid across the connected beds. A seam inside that grid
+needs no exchange link. The enclosing water box counts against the scene
+limit of 262,144 cells across at most eight grids. More tiles do not grant
+more cells. If Apply refuses the grid, increase cell size or reduce its
+footprint. The previous water and terrain remain in place.
+
+For the four-tile Advanced pond use the desktop command below with
+`--advanced` instead of `--water`. For the closed river, run
+`JUDAS_GRID_BLOCK=1 python3 tools/workspace_storage.py run -- python3 tests/test_river_grid.py BUILD_DIR NEW_SCRATCH_DIR`.
+
 Run the desktop corner check with
 `python3 tools/workspace_storage.py run -- python3 tests/desktop_terrain_block.py BUILD_DIR NEW_SCRATCH_DIR --water`.
 
@@ -110,7 +119,7 @@ Run the desktop corner check with
 Choose **Edit both tiles** or pick a neighbour under **Edit across a seam**.
 Choose **Draw river**. Both names appear above the
 shape buttons. **More water settings** lets you change targets before Apply.
-In Basic mode, **Automatic** returns to footprint discovery. Keep the bed and its banks
+**Automatic** returns to footprint discovery. Keep the bed and its banks
 away from a third tile's edge. Apply refuses changes to those shared
 samples. Choose two upright planar tiles sharing a full
 edge at equal elevation with matching heights on that edge, identical spacing

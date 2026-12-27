@@ -147,10 +147,6 @@ bool JoinedBeds(const Draft& d,EditorContext& c,const std::vector<Reach>& reache
                 TerrainV2::Source& source,std::string& error){
     std::map<SceneObjectId,Draft> old;
     if(!Bindings(d,c,old,error))return false;
-    if(d.mode==Draft::Mode::Advanced){
-        if(old.size()>1)return Fail(error,"This connected bed needs Basic water. Advanced uses one tile or an explicit river pair.");
-        return true;
-    }
     const auto& scene=c.document.GetScene();
     std::vector<SceneObjectId> ids;
     // Include the previous footprint so that moving the water restores every
@@ -630,7 +626,7 @@ void Controls(Draft& d, EditorContext& c) {
             session.active=session.active==EditorToolSession::Body?EditorToolSession::Select:EditorToolSession::Body;
         const auto* body=scene.Find(d.water);
         WorldDraft::Target(body?body->name.c_str():nullptr,unsigned(d.points.size()),session.waterDirty,c.document.IsDirty());
-        if(!d.second && d.mode==Draft::Mode::Basic)
+        if(!d.second)
             ImGui::TextWrapped(d.shape==Draft::Coastline?"Coast extends to connected outer edges":"Banks follow connected terrain");
         else WorldDraft::Ground(scene,d.terrain,d.second);
         const auto space=ImGui::GetContentRegionAvail().x, gap=ImGui::GetStyle().ItemSpacing.x;
@@ -670,7 +666,7 @@ void Controls(Draft& d, EditorContext& c) {
         if(WorldDraft::Option("Advanced",d.mode==Draft::Mode::Advanced,pair?half:space))d.mode=Draft::Mode::Advanced;
         if(d.mode==Draft::Mode::Advanced){
             WorldDraft::Distance("Cell size (m)", d.cell, .025f, .05f, 10, ImGuiSliderFlags_AlwaysClamp);
-            ImGui::TextWrapped("Simulated grid / 262144 cells per scene");
+            ImGui::TextWrapped("One grid across terrain seams / 262144 cells per scene");
             if(!c.project.Settings().advancedFluidDynamics)ImGui::TextWrapped("Enable Advanced Fluid Dynamics in Project Settings.");
             if(d.shape==Draft::River)ImGui::TextWrapped("Advanced uses simulated flow. Authored current is retained for Basic.");
         }
@@ -720,7 +716,7 @@ void Controls(Draft& d, EditorContext& c) {
             }
         }
         if(!EditorDesign::Disclosure("More water settings",false,0,0,true))return;
-        if(!d.water && WorldDraft::LandscapeTargets(scene,d.terrain,d.shape==Draft::River?&d.second:nullptr,nullptr,basic?"Automatic":"This tile only"))
+        if(!d.water && WorldDraft::LandscapeTargets(scene,d.terrain,d.shape==Draft::River?&d.second:nullptr,nullptr,"Automatic"))
             d.message.clear();
         ImGui::TextWrapped("Target, bank and outline");
         ImGui::BeginDisabled(session.waterDirty);
@@ -776,7 +772,7 @@ static void CheckEdges(Draft& d,EditorContext& c,WorldSketch& sketch,
     if(g.inset<=0)return;
     auto center=tile->transform.position;
     auto span=g.half;
-    if(!d.second && d.mode==Draft::Mode::Basic){
+    if(!d.second){
         std::vector<SceneObjectId> ids;
         std::string why;
         if(!LandscapeScope::DiscoverPlanar(scene,*tile,[](const auto&){return true;},ids,why))return;
@@ -897,7 +893,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
             glm::vec2 along(sea.y,-sea.x);
             auto h=tile->render->halfExtents;
             auto pos=tile->transform.position;
-            if(d.mode==Draft::Mode::Basic){
+            if(!d.second){
                 std::vector<SceneObjectId> ids;
                 std::string error;
                 const auto& scene=c.document.GetScene();

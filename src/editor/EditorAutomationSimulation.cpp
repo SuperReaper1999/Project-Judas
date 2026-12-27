@@ -415,6 +415,12 @@ void EditorAutomation::RunPlayCycle() {
             return o && o->landscape?o->landscape->asset:std::string{};
         };
         auto first=tile(50),second=tile(51);
+        const bool block=action.rfind("block-",0)==0;
+        const auto request=action;
+        if(block)action.erase(0,6);
+        const auto third=tile(52),fourth=tile(53);
+        auto unchanged=[&]{return first==tile(50) && second==tile(51) &&
+            (!block || (third==tile(52) && fourth==tile(53)));};
         const bool bend=action.rfind("bend-",0)==0;
         const bool linked=action.rfind("net-",0)==0;
         const bool fork=linked || action.rfind("y-",0)==0;
@@ -425,7 +431,7 @@ void EditorAutomation::RunPlayCycle() {
         const size_t sections=fork?(linked?7:4):bend?6:3;
         bool ok=!first.empty() && !second.empty();
         if(create){
-            d.terrain=50;d.second=51;d.shape=Brush::River;d.width=12;d.bank=3;
+            d.terrain=50;d.second=block?0:51;d.shape=Brush::River;d.width=12;d.bank=3;
             d.points={{0,14},{0,-14}};d.depth=3;d.current=3.2f;
             if(bend){d.width=8;d.bank=2;d.points={{-6,15},{2,0},{-6,-15}};}
             if(fork){
@@ -434,8 +440,8 @@ void EditorAutomation::RunPlayCycle() {
                 if(linked)d.points={{-18,16.5f},{-1.5f,24},{-6,11.25f},{0,.75f},{15,7.5f},{0,-22}};
             }
         }else{
-            doc.Select(51);
-            ok=ok && LakeBrush::Load(d,ctx,error) && d.second==51 && d.terrain==50 &&
+            doc.Select(block?50:51);
+            ok=ok && LakeBrush::Load(d,ctx,error) && d.second==(block?0:51) && d.terrain==50 &&
                d.current==3.2f && d.reaches.size()==sections && d.points.size()==(fork?(linked?6:4):bend?3:2) &&
                (d.mode==Brush::Mode::Advanced)==wasGrid;
             if(ok && fork){
@@ -478,16 +484,18 @@ void EditorAutomation::RunPlayCycle() {
                 ok=!LakeBrush::Apply(invalid,ctx,error) && error.find("262144")!=std::string::npos;
                 invalid=d;invalid.points.back()=invalid.points.front();
                 ok=ok && !LakeBrush::Apply(invalid,ctx,error) && !doc.IsDirty() && !doc.CanUndo() &&
-                    first==tile(50) && second==tile(51) && state(false);
+                    unchanged() && state(false);
                 error.clear();
             }
             ok=ok && LakeBrush::Apply(d,ctx,error) && (create || ids==d.reaches) &&
-                doc.CanUndo() && state(grid) && tile(50)!=first && tile(51)!=second;
+                doc.CanUndo() && state(grid) && tile(50)!=first && tile(51)!=second &&
+                (!block || (tile(52)!=third && tile(53)!=fourth));
             if(ok){
+                auto b=tile(51),c=tile(52),e=tile(53);
                 doc.Undo();
-                ok=tile(50)==first && tile(51)==second && (create?!scene.Find(d.water):state(wasGrid));
+                ok=unchanged() && (create?!scene.Find(d.water):state(wasGrid));
                 doc.Redo();
-                ok=ok && tile(50)==d.revision && tile(51)==d.secondRevision && state(grid);
+                ok=ok && tile(50)==d.revision && (block?(tile(51)==b && tile(52)==c && tile(53)==e):tile(51)==d.secondRevision) && state(grid);
             }
             if(ok)ok=doc.Save(error);
         }
@@ -495,10 +503,10 @@ void EditorAutomation::RunPlayCycle() {
             doc.Select(d.water);
             Brush read;
             ok=state(grid) && LakeBrush::Load(read,ctx,error) && read.mode==d.mode &&
-               read.reaches==d.reaches && read.points==d.points && read.second==51;
+               read.reaches==d.reaches && read.points==d.points && read.second==(block?0:51);
         }
-        std::fprintf(stderr,"[river-grid] %s %s %s\n",action.c_str(),ok?"PASS":"FAIL",error.c_str());
-        navigationCheck(ok,"Closed grid across two terrain beds");
+        std::fprintf(stderr,"[river-grid] %s %s %s\n",request.c_str(),ok?"PASS":"FAIL",error.c_str());
+        navigationCheck(ok,"Closed grid across terrain beds");
         if(!ok || !check){app.m_quit=true;return;}
     }
     if (!playFrame && fs::exists(prefix+".river-pair")) {

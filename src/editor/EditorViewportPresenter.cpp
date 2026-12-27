@@ -170,7 +170,7 @@ void EditorViewportPresenter::DrawScene(EditorContext &context, EditorSceneViewp
                         hi = glm::max(hi, other->transform.position + other->render->halfExtents);
                     }
                     if (!other && ((context.panels.showRoadSpline && viewport.road.landscape == land->id) ||
-                        (context.panels.showLakeBrush && viewport.lake.mode == LakeBrush::Draft::Mode::Basic))) {
+                        context.panels.showLakeBrush)) {
                         std::vector<SceneObjectId> owners;
                         std::string reason;
                         if (LandscapeScope::DiscoverPlanar(objects, *land, [](const auto &) { return true; },

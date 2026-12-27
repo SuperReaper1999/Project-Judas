@@ -9,8 +9,7 @@ import sys
 from test_lake_editor import ROOT, prepare
 
 
-def check(build, directory, api, size, layout):
-    directory.mkdir(parents=True)
+def prepare_block(build, directory, layout):
     project, scene = prepare(directory, river=True)
     contents = scene.read_text()
     tile = re.search(r'^object 50 .*?^end\n', contents, re.M | re.S)[0]
@@ -21,7 +20,6 @@ def check(build, directory, api, size, layout):
     data = json.loads((native/'Authoring/highlands.judasterrain2').read_text())
     data.update(samplesX=65,samplesZ=65,spacing=1,heights=[0]*4225,weights=[[1,0,0,0]]*4225,
                 layerTextures=['']*4,layerColours=[[.18,.5,.12]]*4)
-    water = layout in ('pond','river')
     road = layout in ('strip','tee','cross')
     if road:
         # Identical opposite rims, real relief under the deck and both shoulders.
@@ -45,6 +43,17 @@ def check(build, directory, api, size, layout):
     scene.write_text(contents.replace(original, ''.join(
         tile.replace('object 50 ', f'object {50+i} ').replace('position 0 0.3 0', f'position {x} 0.3 {z}')
         for i,(x,z) in enumerate(coords))).replace('position 2 -0.9 10','position 2 2 10'))
+    return project,scene,coords
+
+
+def check(build, directory, api, size, layout):
+    directory.mkdir(parents=True)
+    project,scene,coords = prepare_block(build,directory,layout)
+    water = layout in ('pond','river','gridpond')
+    road = layout in ('strip','tee','cross')
+    if layout=='gridpond':
+        scene.write_text(scene.read_text().replace('basic water, advanced OFF','Advanced pond'))
+        project.write_text(project.read_text().replace('advanced-fluid-dynamics "false"', 'advanced-fluid-dynamics "true"'))
     script = project.parent / 'Assets/scripts/player.js'
     js = script.read_text()
     script.write_text(js[:js.index('   const deck=')].replace('this.tick===60','this.tick===2') + '''
@@ -125,5 +134,5 @@ if __name__ == '__main__':
     build, out = (Path(p).resolve() for p in sys.argv[1:3])
     for api in ('opengl','vulkan'):
         for size in ('1280x720','1920x1080'):
-            for layout in (('pond','river') if '--water' in sys.argv else ('strip','tee','cross') if '--roads' in sys.argv else ('block','chain')):
+            for layout in (('gridpond',) if '--advanced' in sys.argv else ('pond','river') if '--water' in sys.argv else ('strip','tee','cross') if '--roads' in sys.argv else ('block','chain')):
                 check(build,out/(api+size+layout),api,size,layout)

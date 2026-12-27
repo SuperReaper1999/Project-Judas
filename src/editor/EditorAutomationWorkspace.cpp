@@ -932,7 +932,8 @@ void EditorAutomation::RunCommandCheck(const char *route) {
     const bool roadTee = std::string(route) == "terrain-tee";
     const bool roadBlock = roadStrip || roadTee || std::string(route) == "terrain-cross";
     const bool riverBlock = std::string(route) == "terrain-river";
-    const bool waterBlock = riverBlock || std::string(route) == "terrain-pond";
+    const bool gridPond = std::string(route) == "terrain-gridpond";
+    const bool waterBlock = gridPond || riverBlock || std::string(route) == "terrain-pond";
     if (waterBlock || roadBlock || std::string(route) == "world-inspector") {
         auto &viewport = app.m_sceneViewport;
         auto activate = [&](int at, const char *panel, const char *button) {
@@ -963,6 +964,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         }
         if (waterBlock) {
             auto &d = viewport.lake;
+            if (gridPond) activate(25,"Water draft","Advanced");
             if (riverBlock) activate(25,"Water draft","River");
             if (riverBlock) {
                 place(32,0,17);
@@ -988,7 +990,8 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             activate(61,"Water draft","Apply");
             if (frame == 68) {
                 std::fprintf(stderr,"[water] %s %u beds %zu points\n",d.message.c_str(),count(),d.points.size());
-                navigationCheck(count()==4 && doc.IsDirty() && d.water, "water on four beds");
+                navigationCheck(count()==4 && doc.IsDirty() && d.water && doc.GetScene().Find(d.water) &&
+                                bool(doc.GetScene().Find(d.water)->fluidVolume)==gridPond, "water on four beds");
             }
             chord(70,ImGuiKey_Z);
             if (frame == 76) navigationCheck(!doc.IsDirty() && !count(), "undo all water beds");
