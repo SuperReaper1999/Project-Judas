@@ -15,7 +15,7 @@ public:
  ~PlanetTiles();
  PlanetTiles(const PlanetTiles&)=delete;
  const PlanetSurface surface;
- struct Stats {unsigned leaves=6,resident=0,triangles=0,colliders=0;double maximumPixelError=0,prepareMs=0,collisionMs=0,selectionMs=0,buildMs=0,uploadMs=0;bool budgetLimited=false,collisionReady=false;std::string error;};
+ struct Stats {unsigned leaves=6,resident=0,triangles=0,stitchTriangles=0,colliders=0;double maximumPixelError=0,prepareMs=0,collisionMs=0,selectionMs=0,buildMs=0,uploadMs=0;bool budgetLimited=false,collisionReady=false;std::string error;};
  const Stats& State()const{return m_stats;}
  void Prepare(Renderer&,glm::dvec3 eye,glm::dvec3 origin,double fov,unsigned pixels,double dt);
  void Prepare(Renderer&,const std::vector<PlanetView>&,glm::dvec3 origin,double dt);
@@ -31,20 +31,28 @@ public:
  bool SetTerrainCutouts(const std::vector<PlanetTerrainCutout>&,std::string&);
  const std::vector<PlanetTerrainCutout>& TerrainCutouts()const{return m_cutouts;}
  void ClearCollision();
+ // Editor-only immutable provider handoff, never swaps live physics.
+ bool ReusePreview(PlanetTiles &previous);
+ size_t RetainedPreviewTiles() const {return m_retained;}
+ size_t RebuiltPreviewTiles() const {return m_rebuilt;}
  void ReleaseGraphics();
  void SetTags(CategoryMask);
  std::optional<glm::dvec3> CollisionFocus()const{return m_focus;}
  std::vector<PlanetTileKey> Leaves()const;
  glm::dvec3 RenderPoint(PlanetTileKey,unsigned x,unsigned y)const;
 private:
- struct Tile {PlanetTileData data;MeshHandle mesh;TextureHandle weights;double morph=1;uint64_t revision=0;std::vector<glm::dvec3> resolved;std::vector<std::pair<PlanetTileKey,double>> dependencies;};
+ struct Tile {PlanetTileData data;MeshHandle mesh;TextureHandle weights;double morph=1;uint64_t revision=0;std::vector<glm::dvec3> resolved;std::vector<double> cuts;std::vector<std::pair<PlanetTileKey,double>> dependencies;};
  struct Contact {BodyHandle body;glm::dvec3 anchor;};
  Renderer* m_renderer=nullptr;PhysicsWorld* m_physics=nullptr;
  unsigned m_layer;CategoryMask m_mask,m_tags;
+ glm::dvec3 m_meshOrigin{};
+ size_t m_retained=0,m_rebuilt=0;
  std::map<PlanetTileKey,Tile> m_tiles;
  std::set<PlanetTileKey> m_leaves;
  std::array<std::vector<std::pair<uint64_t,PlanetTileKey>>,6> m_ranges;
  void IndexLeaves();
+ void StitchEdges();
+ std::set<PlanetTileKey> m_topology;
  std::map<PlanetTileKey,Contact> m_contacts;
  std::map<PlanetTileKey,std::pair<glm::dvec3,std::shared_ptr<CollisionAsset>>> m_pendingCooks;
  Stats m_stats;

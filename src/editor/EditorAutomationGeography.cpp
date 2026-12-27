@@ -1,0 +1,177 @@
+#include "EditorAutomation.h"
+#include "EditorApplication.h"
+#include "EditorDocument.h"
+#include "PlanetConstruction.h"
+#include "imgui_internal.h"
+
+#include <cstdio>
+#include <map>
+
+// The agent selects an object and supplies geographic coordinates. Actual
+// toolbar requests, screen-space SDL events, history and save own the edits.
+void EditorAutomation::RunHarbourCheck() {
+    auto &doc=app.m_document;
+    auto &ui=app.m_panels;
+    auto &view=app.m_sceneViewport;
+    const int frame=autotestFrame;
+    auto &scene=doc.GetScene();
+    const auto *root=scene.Find(3);
+    if(!root || !root->planet) {
+        navigationCheck(false,"Harbour fixture planet");
+        app.m_quit=true;
+        return;
+    }
+    const auto &planet=*root->planet;
+    auto click=[&](int at,const char *window,const char *label,const char *parent=nullptr) {
+        if(frame!=at)return;
+        for(auto *w:ImGui::GetCurrentContext()->Windows) {
+            bool match=std::string(window)=="Inspector"?std::string(w->Name)==window:
+                       std::string(w->Name).find(window)!=std::string::npos;
+            if(!w->Active || !match)continue;
+            ImGui::ActivateItemByID(parent?ImHashStr(label,0,w->GetID(parent)):w->GetID(label));
+            return;
+        }
+        navigationCheck(false,label);
+    };
+    auto key=[&](int at,ImGuiKey k) {
+        if(frame!=at && frame!=at+1)return;
+        auto &io=ImGui::GetIO();
+        io.AddKeyEvent(ImGuiMod_Ctrl,frame==at);
+        io.AddKeyEvent(k,frame==at);
+    };
+    auto back=[&](int at) {click(at,"Inspector","Back to selection");};
+    auto choose=[&](int at,unsigned id=3) {
+        if(frame==at)doc.Select(id);
+    };
+    auto site=[&](int at,double lat,double lon) {
+        if(frame==at) {
+            auto *w=ImGui::FindWindowByName("Inspector");
+            ui.session.latitude=lat;
+            ui.session.longitude=lon;
+            if(w && !w->StateStorage.GetInt(w->GetID("Go to a place")))
+                ImGui::ActivateItemByID(w->GetID("Go to a place"));
+        }
+        click(at+4,"Inspector","View ground","Go to a place");
+        if(frame==at+9) {
+            const auto here=scene.Settings().worldOrigin+glm::dvec3(view.camera.Focus());
+            auto a=glm::radians(lat),b=glm::radians(lon);
+            navigationCheck(glm::length(here-PlanetSurface(planet).Point({cos(a)*sin(b),sin(a),cos(a)*cos(b)}))<.02,
+                            "ground view at requested latitude and longitude");
+        }
+    };
+    const bool far=frame>=176 && frame<237;
+    const PlanetFrame basis{far?glm::dvec3(0,-.5,-std::sqrt(.75)):glm::normalize(glm::dvec3(1,0,1)),0};
+    const PlanetConstruction::Space space(planet,basis,scene.Settings().worldOrigin);
+    auto pointer=[&](float x,float z,int button) {
+        const auto &v=ui.workspace.viewport;
+        auto clip=view.camera.ProjectionMatrix(v.size.x/v.size.y)*view.camera.ViewMatrix()*
+                  glm::vec4(space.Point({x,0,z}),1);
+        auto uv=glm::vec2(1+clip.x/clip.w,1-clip.y/clip.w)*.5f;
+        navigationCheck(uv.x>.01f && uv.y>.01f && uv.x<.99f && uv.y<.99f && clip.w>0,"pointer inside Scene");
+        ViewportPointer(v.position+v.size*uv,button);
+    };
+    auto place=[&](int at,float x,float z){
+        if(frame==at || frame==at+2 || frame==at+4)pointer(x,z,frame==at?-1:frame==at+2);
+    };
+    auto drag=[&](int at,float x,float z,float dx,float dz){
+        if(frame==at || frame==at+2)pointer(x,z,frame==at?-1:1);
+        if(frame==at+4 || frame==at+6 || frame==at+8)pointer(x+dx,z+dz,frame==at+8?0:-1);
+    };
+    auto record=[&](unsigned id) {return PlanetGeography::Find(planet,id);};
+    static std::map<unsigned,std::shared_ptr<const PlanetFeature>> original;
+    auto check=[&](int at,unsigned count,const char *message) {
+        if(frame!=at)return;
+        const auto &g=planet.geography;
+        std::fprintf(stderr,"[Harbour %d] %s | %s | %s | %zu pages\n",frame,ui.status.c_str(),
+                     view.lake.message.c_str(),view.road.message.c_str(),g?g->Pages():0);
+        navigationCheck(g && g->Features().size()==count && record(99+count) && !record(99+count)->nodes.empty(),message);
+        if(!g)return;
+        for(unsigned i=100;i<100+count;++i)if(record(i) && !original.count(i))original[i]=g->Features().at(i);
+        if(count==4)for(unsigned i:{101,102,103})navigationCheck(original.count(i) && record(i)==original[i].get(),
+                                                              "unchanged source and revision retained by reference");
+    };
+    auto snapshot=[&](int at,const char *suffix) {
+        if(frame==at)screenshot(std::string(autotest)+"."+suffix+".png");
+    };
+    if(frame==11)original.clear();
+    choose(12); site(16,0,45);
+    snapshot(29,"start");
+    click(30,"Inspector","Draw water");
+    drag(38,0,13,8,0);
+    snapshot(48,"outline");
+    click(50,"Water draft","Apply");
+    check(57,1,"first pond across cube seam");
+    back(59);choose(63);
+    click(67,"Inspector","Draw road");
+    place(74,-35,-11);place(81,0,-6);place(88,35,-11);
+    click(96,"Road draft","Grade ground under road");
+    snapshot(100,"grade");
+    click(102,"Road draft","Apply & grade");
+    check(111,2,"independent curved grade across two faces");
+    back(115);choose(119);
+    click(124,"Inspector","Draw water");
+    drag(133,23,13,6,0);
+    click(144,"Water draft","Apply");
+    check(152,3,"second pond");
+    snapshot(158,"harbour");
+    back(161);choose(168);
+    site(176,-30,180);
+    click(189,"Inspector","Draw water");
+    drag(197,0,0,7,0);
+    click(209,"Water draft","Apply");
+    check(218,4,"distant authored pond on a third face");
+    snapshot(222,"distant");
+    back(225);choose(231);
+    site(237,0,45);
+    choose(251,100);
+    click(257,"Inspector component properties","Edit water");
+    if(frame==264)navigationCheck(view.lake.water==100 && view.lake.geographic && ui.session.active==EditorToolSession::Body,"reopened the first pond by owner");
+    drag(267,0,13,23,0);
+    click(281,"Water draft","Apply");
+    check(288,4,"overlap rejected before publication");
+    if(frame==288)navigationCheck(ui.session.waterDirty && view.lake.message.find("overlap")!=std::string::npos &&
+                                 original[100].get()==record(100),"conflict leaves original pond and draft");
+    snapshot(289,"conflict");
+    key(291,ImGuiKey_Z);
+    if(frame==298)navigationCheck(!ui.session.waterDirty && record(103),"Undo only the conflicting gesture");
+    drag(301,0,13,-4,1);
+    click(312,"Water draft","More water settings");
+    click(317,"Water draft","Move or resize outline");
+    click(322,"Water draft","Shrink 10%");
+    click(327,"Water draft","Apply");
+    check(335,4,"revised first bed, other sources intact");
+    static std::string revised;
+    if(frame==335 && record(100) && original[100]) {
+        auto &a=*record(100);
+        const auto* tiles=view.planetPreview.Cached(3);
+        if(tiles)std::fprintf(stderr,"[Harbour preview] retained=%zu rebuilt=%zu\n",
+                              tiles->RetainedPreviewTiles(),tiles->RebuiltPreviewTiles());
+        navigationCheck(tiles && tiles->RetainedPreviewTiles() && tiles->RebuiltPreviewTiles(),
+                        "edited bed reused unaffected preview meshes");
+        revised=a.revision;
+        navigationCheck(!ui.session.waterDirty && revised!=original[100]->revision &&
+                        a.local.x<original[100]->local.x-3 && a.halfExtents.x<.91f*original[100]->halfExtents.x,
+                        "moved and shrank first pond");
+    }
+    key(339,ImGuiKey_Z);
+    check(345,4,"Undo preserves both ponds and distant revision");
+    if(frame==345)navigationCheck(original[100].get()==record(100),"original bed returned");
+    key(348,ImGuiKey_Y);
+    check(355,4,"Redo preserves both ponds and distant revision");
+    if(frame==355)navigationCheck(record(100) && revised==record(100)->revision,"revised bed returned");
+    key(359,ImGuiKey_S);
+    snapshot(370,"final");
+    if(frame==372) {
+        navigationCheck(!doc.IsDirty() && record(103) && record(100),"saved Harbour");
+        if(planet.geography)for(auto &[id,p]:planet.geography->Features()){
+            std::set<unsigned> faces;
+            for(auto n:p->nodes)faces.insert(n.face);
+            if(id==100 || id==101)navigationCheck(faces.size()==2 && faces.count(0) && faces.count(4),"canonical +X/+Z seam");
+            if(id==103)navigationCheck(faces.size()==1 && faces.count(5),"distant -Z face");
+            std::fprintf(stderr,"[Harbour revision] %llu %s %zu nodes %zu faces\n",
+                         (unsigned long long)id,p->revision.c_str(),p->nodes.size(),faces.size());
+        }
+        original.clear();
+        app.m_quit=true;
+    }
+}

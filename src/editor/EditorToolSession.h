@@ -19,6 +19,9 @@ struct EditorHistoryTarget {
 
 struct EditorToolSession {
     enum Tool { Select, Transform, Brush, Route, Body, Tiles, PlanetStamp } active = Transform;
+    // View-only location request. Unapplied tools retain their own immutable anchor.
+    uint64_t visitPlanet = 0, visitFeature = 0;
+    double latitude = 0, longitude = 0;
     uint64_t stampOwner = 0;
     double stampRadius = 12, stampHeight = 2;
     int stampLayer = -1;

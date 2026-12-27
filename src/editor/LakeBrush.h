@@ -1,4 +1,5 @@
 #pragma once
+#include "planet/PlanetGeography.h"
 #include <glm/glm.hpp>
 #include <string>
 #include <vector>
@@ -28,6 +29,8 @@ struct Draft {
     bool confluence=false, linked=false;
     bool dragging=false, creatingPond=false, movingPond=false;
     glm::vec2 start{};
+    PlanetFrame frame;
+    bool geographic=false;
     int selected=-1;
     // Read only the index when the immutable terrain asset changes. This
     // preview is never part of a recipe, history comparison or validation.

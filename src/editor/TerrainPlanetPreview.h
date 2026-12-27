@@ -13,6 +13,10 @@ class TerrainPlanetPreview {
     void DrawPaintedPatches(Renderer &, Scene &, ResourceManager &, std::string_view activeMesh,
                             std::string &error);
     void Clear();
+    const PlanetTiles *Cached(uint64_t owner) const {
+        auto it=planets.find(owner);
+        return it==planets.end()?nullptr:it->second.tiles.get();
+    }
 
   private:
     struct Planet {

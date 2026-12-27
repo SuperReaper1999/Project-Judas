@@ -1,4 +1,5 @@
 #include "Scene.h"
+#include "planet/PlanetGeography.h"
 
 #include <algorithm>
 
@@ -23,6 +24,11 @@ bool Scene::DestroyObject(SceneObjectId id) {
     if (it == m_objects.end()) return false;
     std::vector<SceneObjectId> ids{id};
     for(size_t i=0;i<ids.size();++i)for(const auto& o:m_objects)if(o.parent==ids[i])ids.push_back(o.id);
+    for(auto &planet:m_objects)if(planet.planet && planet.planet->geography)
+        for(auto key:ids)if(PlanetGeography::Find(*planet.planet,key)) {
+            std::string error;
+            if(!PlanetGeography::Remove(*planet.planet,key,error))return false;
+        }
     m_objects.erase(std::remove_if(m_objects.begin(),m_objects.end(),[&](const auto& o){return std::find(ids.begin(),ids.end(),o.id)!=ids.end();}),m_objects.end());
     for(auto& object:m_objects)if(object.joint&&(std::find(ids.begin(),ids.end(),object.joint->bodyA)!=ids.end()||std::find(ids.begin(),ids.end(),object.joint->bodyB)!=ids.end()))object.joint.reset();
     return true;

@@ -39,7 +39,7 @@ No global Earth-sized float collision object is created.
   prepared; arbitrary disk/network streaming is not performed inside sampling.
   A violated height certificate fails explicitly.
 
-Planet descriptors belong to the root world; local region regions hold nearby content.
+Planet descriptors belong to the root world. Local regions hold nearby content.
 Translated region owners cannot relocate an absolute planet component.
 
 The canonical versioned descriptor is `planet.surface` in ordinary scene/prefab
@@ -81,7 +81,13 @@ Each surface revision stores the maximum absolute height of each raster once.
 Selection and collision use these same bounds even on an edited lake bed.
 A Morton index finds the coarsest owner of each open edge and each corner.
 Rendered tiles share vertices within a tile and keep their triangle indices
-while morphing. Only changed positions require a mesh update. Use the
+while morphing. The active surface shares one camera-near mesh origin so
+two float transforms cannot round a shared point differently. Each coarse
+edge splits at its finer neighbour's actual vertices, including on rotated
+cube edges. This prevents subpixel raster cracks. Changing the adjacency
+can replace a tile's index buffer. The extra triangles are counted in
+`stitchTriangles` and in the total. Their number is bounded by the sum
+of the active fine leaf perimeters. Use the
 **Planet terrain preparation** profiler scope and its selection, build and
 upload counters when assessing camera movement. The upload counter includes
 CPU work to resolve the seams. Counts and a 256 MiB conservative CPU/GPU
@@ -244,7 +250,57 @@ Native replacement charts still require interior face tiles. A provider
 stamp can cross a face boundary without creating a replacement chart there.
 ### Planet construction sites
 
-Select the planet or an attached landscape and choose **Draw road** or
+#### Local roads and independent ponds
+
+Select the **planet** in the Hierarchy. Expand **Go to a place**, enter
+latitude and longitude in degrees and choose **View ground**. Latitude
+zero, longitude 45 places the camera above the equatorial +Z/+X seam on
+the workshop globe. Longitude increases from local +Z towards +X. The
+camera now orbits around the ground and moves in local metre axes. This
+only changes your view. Play still starts at the scene's authored spawn.
+
+- **Draw road** uses the first point to set the local work plane.
+  Draw a bend across the seam. Choose **Grade ground under road** and
+  **Apply & grade** to cut and fill. An ungraded road leaves the ground
+  untouched. Reapply grading when adjusting a graded route.
+- **Draw water** and drag out a **Basic** pond, or trace a convex outline
+  with 3–16 points. The waterline is relative to the first point in metres.
+  Set depth, apply, then choose **Draw another pond**.
+- Revisit a feature from **Go to a place** or select it directly. Choose
+  **Edit water**, drag its centre, then use **More water settings → Move
+  or resize outline** to shrink it. **Apply** commits the revision. An
+  overlap with another bed or grade leaves the draft open. Undo the
+  gesture or move it clear. Scene Undo after Apply restores both the
+  object and its ground. Deleting the object releases its contribution.
+
+Each feature stores the scene object ID, its own frame and revision, and
+only the ground it claims. Shared sample heights have a single source
+even at cube corners. Preview meshes outside the changed area and its
+sampling margin can stay resident. Save the scene and keep the project
+assets and road sources. The immutable base and local sources are checked
+on reopen. A corrupt or detached binding fails validation.
+
+The first local construction workflow uses a metre-scale tangent plane
+per feature. It needs a planet of radius at least 512 m, collision spacing
+up to 1 m and a site within 65,536 m of the scene origin. The 0.5 m work
+grid includes banks and shoulders and is at most 513 × 513 and one
+eighth of the radius in each direction from the anchor. Footprints
+can be rejected sooner if the inverse projection folds or the sample
+budget is exceeded (1,048,576 candidate visits). Source transport is
+currently bounded by the 16 MiB planet descriptor. The page and sample
+arrays each have a 32 MiB admission limit. These are separate from the
+active collision and fluid budgets.
+
+Keep local beds and grades clear of native projected terrain cutouts.
+A legacy final bed cannot share a planet with independent earthworks.
+This workflow does not provide long-distance network connections,
+cross-domain fluid transfer or an automatic move of live bodies between
+physics regions. Static collision still has to fit the 8 km chart on
+an origin shift.
+
+#### Projected construction sites
+
+For the existing projected workflow select an attached landscape and choose **Draw road** or
 **Draw water**. Start near the world-up pole, the point directly above the
 planet centre in world Y. The usable area is a horizontal disc of radius
 26 m there, including shoulders and banks. Planet rotation determines which
@@ -274,6 +330,7 @@ planet admission limits apply, including the total 262,144 patch samples.
 Each earthwork consumes 37,249 samples. Use radius ≥512 m and collision
 spacing ≤1 m. A water recipe owns the final provider revision. Undo it
 before grading or stamping again. Keep the site free of unrelated bodies.
+
 #### Advanced planetary water
 
 Use projected Terrain V2 patches on the same planet. Cover the **whole**

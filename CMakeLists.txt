@@ -635,6 +635,7 @@ add_library(judas_editor_core STATIC
     src/editor/EditorAutomationTerrainAndAsync.cpp
     src/editor/EditorAutomationAssets.cpp
     src/editor/EditorAutomationWorkspace.cpp
+    src/editor/EditorAutomationGeography.cpp
     src/editor/EditorAutomationSimulation.cpp
     src/editor/EditorProjectWorkflow.cpp
     src/editor/EditorRequestWorkflow.cpp
@@ -644,6 +645,7 @@ add_library(judas_editor_core STATIC
     src/editor/EditorSceneViewport.cpp
     src/editor/RoadSpline.cpp
     src/editor/LakeBrush.cpp
+    src/editor/PlanetConstruction.cpp
     src/editor/EditorAssetPreview.cpp
     src/editor/EditorDiagnostics.cpp
     src/editor/EditorShortcuts.cpp
@@ -1523,6 +1525,7 @@ judas_add_engine_test(judas_cooked_penetration_tests tests/CookedPenetrationTest
 judas_add_engine_test(judas_planet_terrain_tests tests/PlanetTerrainTests.cpp)
 
 judas_add_engine_test(judas_planet_world_tests tests/PlanetWorldTests.cpp)
+judas_add_engine_test(judas_planet_geography_tests tests/PlanetGeographyTests.cpp)
 
 judas_add_engine_test(judas_planet_application_tests tests/PlanetApplicationTests.cpp APPLICATION)
 judas_add_engine_test(judas_planet_streaming_tests tests/PlanetStreamingTests.cpp)

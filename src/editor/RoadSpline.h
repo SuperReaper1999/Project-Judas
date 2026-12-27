@@ -1,4 +1,5 @@
 #pragma once
+#include "planet/PlanetGeography.h"
 #include "RoadProfile.h"
 #include <glm/glm.hpp>
 #include <string>
@@ -30,6 +31,9 @@ struct Draft : Profile {
     char preset[48]={};
     std::vector<glm::vec3> points;
     float elevation = 0;
+    PlanetFrame frame;
+    bool geographic=false;
+    std::string earthwork;
     int selected = -1;
     bool dragging = false;
     // Session only. Applied and reloaded roads never opt into placement implicitly.

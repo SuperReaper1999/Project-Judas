@@ -1,4 +1,5 @@
 #include "PlanetEarthworks.h"
+#include "PlanetConstruction.h"
 #include "WorldDraftControls.h"
 #include "WorldSketch.h"
 #include "LandscapeFootprint.h"
@@ -65,15 +66,18 @@ void Write(const fs::path& path,std::string_view bytes) {
     out.write(bytes.data(),bytes.size());
     out.close();
 }
-bool Original(const SceneObject* o,const std::string& mesh) {
+bool Original(const SceneObject* o,const std::string& mesh,bool geographic=false) {
     return o && !o->parent && !o->prefabRoot && o->render && o->render->meshAsset==mesh &&
         o->body && o->body->shape==SceneShape::TriangleMesh && o->body->motion==SceneBodyMotion::Static &&
-        o->transform.rotation==glm::quat(1,0,0,0) && o->transform.scale==glm::vec3(1);
+        (geographic || o->transform.rotation==glm::quat(1,0,0,0)) && o->transform.scale==glm::vec3(1);
 }
 }
 
 static bool ReadObject(Draft& d,EditorContext& c,const SceneObject* o) {
-    if(!o || !o->render || !Original(o,o->render->meshAsset)) return false;
+    if(!o || !o->render)return false;
+    const SceneObject *root=nullptr;
+    auto feature=PlanetGeography::Find(c.document.GetScene(),o->id,root);
+    if(!Original(o,o->render->meshAsset,feature!=nullptr) || (feature && feature->mesh!=o->render->meshAsset)) return false;
     auto mesh=o->render->meshAsset;
     auto record=c.assets.Find(mesh);
     if(!record)return false;
@@ -102,7 +106,14 @@ static bool ReadObject(Draft& d,EditorContext& c,const SceneObject* o) {
         if(version>=3 && !(in>>edit.sections[i].bridge))return false;
     }
     if(Id(Recipe(edit,version))!=mesh)return false;
-    for(auto& p:edit.points)p+=o->transform.position;
+    if(feature) {
+        edit.geographic=true;
+        edit.landscape=root->id;
+        edit.frame=feature->frame;
+        edit.earthwork=feature->revision;
+        edit.gradeOnApply=!feature->nodes.empty();
+    }
+    for(auto& p:edit.points)p+=feature?feature->local:o->transform.position;
     if(version==1 && o->render->materials.size()==7) {
         edit.asphalt=o->render->materials[0].asset;
         edit.paint=o->render->materials[1].asset;
@@ -214,6 +225,10 @@ bool ExportGraph(EditorContext& c,std::string& message){
         Draft d;
         Network graph;
         if(!ReadObject(d,c,&object))continue;
+        if(d.geographic) {
+            message="A planetary road has its own local frame. A planar route graph cannot describe it.";
+            return false;
+        }
         if(!Describe(d,graph,message))return false;
         size_t base=ports.size();
         Json paths=Json::array();
@@ -269,7 +284,11 @@ void ChooseLandscape(Draft& d,EditorContext& c){
     if(d.object || d.landscape || !d.followTerrain)return;
     const auto& scene=c.document.GetScene();
     auto* selected=scene.Find(c.document.Selected());
-    if(selected && selected->planet){d.landscape=selected->id;return;}
+    if(selected && selected->planet){
+        d.landscape=selected->id;
+        d.geographic=!PlanetStamp::HasBed(c,*selected);
+        return;
+    }
     if(selected && selected->landscape && selected->landscape->planet){
         d.landscape=selected->landscape->planet;
         return;
@@ -319,6 +338,8 @@ struct GradePlan {
     std::map<SceneObjectId,Products> cooked;
     Earthworks stats;
     PlanetEarthworks::Revision planet;
+    TerrainV2::Source shaped;
+    std::vector<unsigned char> footprint;
 };
 struct RoadTile {
     SceneObjectId id;
@@ -336,6 +357,14 @@ bool DrawingSurface(const Draft& d,EditorContext& c,TerrainV2::Source& grid,glm:
         if(d.gradeNeighbour || seed->transform.rotation!=glm::quat(1,0,0,0)){
             error="Use the geographic orientation on the planet provider.";return false;
         }
+        if(d.geographic) {
+            double extent=0;
+            for(auto p:d.points)extent=std::max(extent,double(std::max(std::abs(p.x),std::abs(p.z))));
+            pivot={};
+            const double pad=d.width+d.walk+d.shoulder+4;
+            return PlanetConstruction::Grid(*seed->planet,d.frame,extent+pad,grid,error);
+        }
+        if(seed->planet->geography){error="Select the planet to draw on its local surface.";return false;}
         return PlanetEarthworks::Grid(scene,*seed->planet,grid,pivot,error);
     }
     if(!seed || !Eligible(*seed)){error="Choose a starting landscape.";return false;}
@@ -401,7 +430,7 @@ bool PlanGrade(const Draft& d,EditorContext& c,const Bend& bend,glm::vec3 origin
         auto translation=inverse*(origin-pivot);
         if(!grid.edits.empty()){error="Keep a graded junction on ground without caves or rock edits.";return false;}
         auto initial=grid.heights;
-        if(!GradePlanarDeck(grid,deck,translation,d.shoulder,d.clearance,error))return false;
+        if(!GradePlanarDeck(grid,deck,translation,d.shoulder,d.clearance,error,d.geographic?&plan.footprint:nullptr))return false;
         for(size_t i=0;i<initial.size();++i){
             plan.stats.fill+=grid.heights[i]>initial[i];
             plan.stats.cut+=grid.heights[i]<initial[i];
@@ -422,11 +451,21 @@ bool PlanGrade(const Draft& d,EditorContext& c,const Bend& bend,glm::vec3 origin
                 }
             }
         }
-        if(!Grade(grid,local,d,d.shoulder,d.clearance,plan.stats,error))return false;
+        if(!Grade(grid,local,d,d.shoulder,d.clearance,plan.stats,error,d.geographic?&plan.footprint:nullptr))return false;
     }
     if(!TerrainV2::Validate(grid,error))return false;
     const auto* parent=scene.Find(d.landscape);
     if(parent->planet){
+        if(d.geographic) {
+            for(auto &v:bend.surface.vertices) {
+                const auto p=v.position+origin;
+                if(std::max(std::abs(p.x),std::abs(p.z))>=(grid.samplesX-1)*.25f-1) {
+                    error="The deck exceeds the local ground grid. Split the road.";return false;
+                }
+            }
+            plan.shaped=std::move(grid);
+            return true;
+        }
         for(const auto& v:bend.surface.vertices){
             auto p=v.position+origin-pivot;
             if(std::hypot(p.x,p.z)>26){error="Keep the full deck within 26 m of the world-up pole.";return false;}
@@ -523,6 +562,17 @@ bool PlacePoint(Draft& d,EditorContext& c,glm::vec3 origin,glm::vec3 ray,bool mo
         if(terrain && !terrain->Guard(c.panels)){
             d.message="Publish or discard landscape edits before snapping.";return false;
         }
+        if(d.geographic){
+            const auto *root=c.document.GetScene().Find(d.landscape);
+            if(!d.frame || !root || !root->planet)return false;
+            const auto &settings=*root->planet;
+            const auto rotation=d.frame.Rotation(settings);
+            const auto anchor=d.frame.Origin(settings,{});
+            PlanetFrame hit;
+            if(!PlanetConstruction::Pick(settings,anchor+rotation*glm::dvec3(origin),rotation*glm::dvec3(ray),hit,d.message))return false;
+            point=glm::vec3(glm::transpose(rotation)*(hit.Origin(settings,{})-anchor));
+            point.y+=d.clearance;
+        }else{
         if(!moving || !d.dragSurface){
             auto source=std::make_shared<TerrainV2::Source>();
             if(!DrawingSurface(d,c,*source,d.dragOrigin,d.message))return false;
@@ -544,6 +594,7 @@ bool PlacePoint(Draft& d,EditorContext& c,glm::vec3 origin,glm::vec3 ray,bool mo
             }
         point=pivot+t.rotation*local;
         point.y+=d.clearance;
+        }
     }else{
         if(d.followTerrain && !heading && !bridge){
             for(const auto& o:c.document.GetScene().Objects())if(Eligible(o))return false;
@@ -621,7 +672,7 @@ static bool Clearance(Draft& d,EditorContext& c,std::string& message,double* pre
     if(!DrawingSurface(d,c,source,center,message))return false;
     const auto& tile=c.document.GetScene().Find(d.landscape)->transform;
     auto* owner=c.document.GetScene().Find(d.object);
-    if(d.object && (!Original(owner,d.mesh) || d.scene!=c.document.Path())){
+    if(d.object && (!Original(owner,d.mesh,d.geographic) || d.scene!=c.document.Path())){
         message="Reload the selected road before lifting.";return false;
     }
     auto points=d.points;
@@ -629,7 +680,7 @@ static bool Clearance(Draft& d,EditorContext& c,std::string& message,double* pre
     sections.resize(points.size());
     auto measure=[&](double& gap){
         auto local=points;
-        const auto origin=owner?owner->transform.position:points.front();
+        const auto origin=owner && !d.geographic?owner->transform.position:points.front();
         for(auto& point:local)point-=origin;
         Bend bend;
         if(d.layout){
@@ -692,11 +743,11 @@ static bool Bake(Draft& draft,EditorContext& c,std::string& error,bool grade,Ins
     auto& doc=c.document;
     auto* o=doc.GetScene().Find(draft.object);
     if(!c.project.IsLoaded() || doc.EditInProgress() ||
-       (draft.object && (!Original(o,draft.mesh) || draft.scene!=doc.Path()))) {
+       (draft.object && (!Original(o,draft.mesh,draft.geographic) || draft.scene!=doc.Path()))) {
         error="Open a project and reload the selected road before applying.";return false;
     }
     Draft local=draft;
-    const auto origin=draft.object?o->transform.position:(draft.points.empty()?glm::vec3(0):draft.points.front());
+    const auto origin=draft.object && !draft.geographic?o->transform.position:(draft.points.empty()?glm::vec3(0):draft.points.front());
     for(auto& p:local.points)p-=origin;
     Bend bend;
     local.sections.resize(local.points.size());
@@ -718,8 +769,30 @@ static bool Bake(Draft& draft,EditorContext& c,std::string& error,bool grade,Ins
     }else if(!Generate(local.points,local.width,bend,error,false,&local,local.loop,local.sections,
                  local.model.empty()?nullptr:&repeated))return false;
     if(grade && !PlanGrade(draft,c,bend,origin,plan,error,checkOnly))return false;
-    if(checkOnly)return true;
     const auto recipe=Recipe(local), mesh=Id(recipe), collider=Id("surface:"+recipe);
+    if(draft.geographic){
+        const auto &scene=doc.GetScene();
+        const auto *root=scene.Find(draft.landscape);
+        if(!root || !root->planet || !draft.frame || draft.gradeNeighbour || draft.links[0].node || draft.links[1].node) {
+            error="Use an independent route in one local construction frame.";return false;
+        }
+        auto *prior=PlanetGeography::Find(*root->planet,draft.object);
+        if(draft.object && (!prior || prior->frame!=draft.frame || prior->revision!=draft.earthwork)){
+            error="The geographic road changed. Reopen it to edit this revision.";return false;
+        }
+        if(prior && !prior->nodes.empty() && !grade) {
+            error="Apply with grading to move this road and its existing earthworks together.";return false;
+        }
+        PlanetFeature feature;
+        feature.id=draft.object?draft.object:scene.NextId();
+        feature.frame=draft.frame;
+        feature.local=origin;
+        feature.mesh=mesh;
+        feature.collider=collider;
+        if(!PlanetConstruction::Prepare(c,*root,feature,draft.earthwork,plan.shaped,plan.footprint,plan.planet.settings,error))return false;
+        plan.planet.owner=root->id;
+    }
+    if(checkOnly)return true;
     const std::string defaults[]={Id("asphalt:"+mesh),Id("paint:"+mesh),Id("trim:"+mesh),Id("prop:"+mesh)};
     std::string slots[]={draft.asphalt,draft.paint,draft.trim,draft.prop};
     for(int i=0;i<4;++i)if(slots[i].empty())slots[i]=defaults[i];
@@ -787,7 +860,7 @@ static bool Bake(Draft& draft,EditorContext& c,std::string& error,bool grade,Ins
     installs.emplace_back([&doc,&draft,origin,mesh,collider,materials=std::move(materials),
                            grade,plan=std::move(plan)]{
         auto* o=doc.GetScene().Find(draft.object);
-        if(grade){
+        if(grade || draft.geographic){
             plan.planet.Install(doc.GetScene());
             for(const auto& [id,products]:plan.cooked)
                 TerrainRevision::Install(doc.GetScene().Find(id),products);
@@ -800,6 +873,13 @@ static bool Bake(Draft& draft,EditorContext& c,std::string& error,bool grade,Ins
             o->body.emplace();
             o->body->friction=1;
             o->body->restitution=0;
+        }
+        if(draft.geographic) {
+            const auto &s=plan.planet.settings;
+            const PlanetConstruction::Space space(s,draft.frame,doc.GetScene().Settings().worldOrigin);
+            o->transform.position=space.Point(origin);
+            o->transform.rotation=glm::quat(glm::quat_cast(space.rotation));
+            draft.earthwork=PlanetGeography::Find(s,o->id)->revision;
         }
         o->render->shape=SceneShape::Mesh;
         o->render->meshAsset=mesh;
@@ -845,6 +925,7 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade){
     if(next.object && !ReadObject(old,c,scene.Find(next.object))){
         error="The original road is missing or has changed. Restore the road or discard these edits.";return false;
     }
+    if(next.object && old.geographic!=next.geographic){error="Reopen this road on its original surface.";return false;}
     const bool moving=old.layout!=0;
     std::vector<Draft> approaches;
     std::set<std::pair<SceneObjectId,unsigned>> occupied;
@@ -949,7 +1030,7 @@ void Footer(Draft &d, EditorContext &c, TerrainV2Editor *terrain) {
     else if (Apply(d, c, error, grade)) {
         session.resetRoad = true;
         session.active = EditorToolSession::Select;
-        d.gradeOnApply = false;
+        d.gradeOnApply = d.geographic && grade;
         d.groundWarning.clear();
         d.message = grade ? (error.empty() ? "Road and ground updated." : error) :
                             "Road ready. Ground unchanged.";
@@ -973,7 +1054,8 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
         WorldDraft::Target(d.object && target ? target->name.c_str() : nullptr,unsigned(d.points.size()),session.roadDirty,c.document.IsDirty());
         const auto& scene=c.document.GetScene();
         const auto* ground=scene.Find(d.landscape);
-        if(ground && ground->planet)ImGui::TextWrapped("Planet grade · within 26 m of the world-up pole");
+        if(d.geographic)ImGui::TextWrapped("Planet road · Points and height follow local up");
+        else if(ground && ground->planet)ImGui::TextWrapped("Projected grade · Within 26 m of the world-up pole");
         else if(!d.gradeNeighbour && ground && std::any_of(scene.Objects().begin(),scene.Objects().end(),
                 [&](const auto& o){return LandscapeScope::Edge(*ground,o)!=nullptr;}))
             ImGui::TextWrapped("Connected ground from %s",ground->name.c_str());
@@ -996,9 +1078,10 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
         }
         const auto startRoad=[&]{
             auto ground=d.landscape, other=d.gradeNeighbour;
+            auto localFrame=d.geographic;
             d=Draft{};
             d.scene=c.document.Path();
-            d.landscape=ground;d.gradeNeighbour=other;
+            d.landscape=ground;d.gradeNeighbour=other;d.geographic=localFrame;
             ChooseLandscape(d,c);
             session.active=EditorToolSession::Route;
             session.resetRoad=true;
@@ -1073,6 +1156,7 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
         if((!d.layout || d.points.empty()) && (!d.followTerrain || !d.landscape))
             WorldDraft::Distance("New point height (m)", d.elevation, .05f);
         auto targets=[&]{
+            if(d.geographic)return;
             if(WorldDraft::LandscapeTargets(c.document.GetScene(),d.landscape,&d.gradeNeighbour,Eligible,"Automatic")){
                 d.dragSurface.reset();d.message.clear();d.gradeOnApply=false;
             }

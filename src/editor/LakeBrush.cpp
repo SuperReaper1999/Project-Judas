@@ -1,4 +1,5 @@
 #include "PlanetEarthworks.h"
+#include "PlanetConstruction.h"
 #include "LandscapeFootprint.h"
 #include <map>
 #include "WorldDraftControls.h"
@@ -260,7 +261,7 @@ bool PondOutline(const Draft& d,glm::vec3& center,BasicWaterSettings& lake,std::
 }
 
 bool Shape(const Draft& d,glm::vec3 terrain,glm::vec3& center,BasicWaterSettings& lake,
-           TerrainV2::Source& source,std::string& error){
+           TerrainV2::Source& source,std::string& error,std::vector<unsigned char> *footprint=nullptr){
     if(!(d.depth>=.25f && d.depth<=50 && d.bank>=source.spacing && d.bank<=100 && std::isfinite(d.level)))
         return Fail(error,"Use a depth of 0.25–50 m and a bank at least one cell wide.");
     if(!PondOutline(d,center,lake,error))return false;
@@ -272,6 +273,7 @@ bool Shape(const Draft& d,glm::vec3 terrain,glm::vec3& center,BasicWaterSettings
         return Fail(error,"Move the pond inward or make it smaller to leave room for its banks.");
     const float line=d.level-terrain.y;
     bool bottom=false;
+    if(footprint)footprint->assign(source.heights.size(),0);
     // A signed distance ramp crosses zero on the drawn boundary. Beyond
     // the dry rim, blend back to the captured source, never the last carve.
     std::vector<glm::vec3> planes;
@@ -281,6 +283,7 @@ bool Shape(const Draft& d,glm::vec3 terrain,glm::vec3& center,BasicWaterSettings
         float distance=std::numeric_limits<float>::max();
         for(auto plane:planes)distance=std::min(distance,glm::dot(plane,glm::vec3(p,1)));
         if(distance<=-rim)continue;
+        if(footprint)(*footprint)[size_t(z)*source.samplesX+x]=1;
         auto& height=source.heights[size_t(z)*source.samplesX+x];
         float target=line-d.depth*glm::clamp(distance/d.bank,-.25f,1.f);
         bottom|=distance>=d.bank;
@@ -294,6 +297,24 @@ bool Shape(const Draft& d,glm::vec3 terrain,glm::vec3& center,BasicWaterSettings
 bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner){
     const auto selected=owner?owner:c.document.Selected();
     auto& scene=c.document.GetScene();
+    const SceneObject *root=nullptr;
+    if(auto *p=PlanetGeography::Find(scene,selected,root)){
+        if(!p->mesh.empty() || !PlanetGeography::ValidateOwners(scene,error))return false;
+        Draft next;
+        next.terrain=root->id;
+        next.frame=p->frame;
+        next.geographic=true;
+        next.water=selected;
+        next.reaches={selected};
+        next.revision=p->revision;
+        next.bank=p->bank;
+        next.level=p->local.y;
+        next.depth=p->halfExtents.y;
+        next.scene=c.document.Path();
+        for(auto v:p->footprint)next.points.push_back(v+glm::vec2(p->local.x,p->local.z));
+        d=std::move(next);
+        return true;
+    }
     for(const auto& o:scene.Objects())if(o.landscape || o.planet){
         Draft next;
         next.terrain=o.id;
@@ -381,6 +402,59 @@ bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner)
     return Fail(error,"Select brush water or its landscape.");
 }
 
+static bool ApplyPond(Draft& d,EditorContext& c,std::string& error) {
+    auto &doc=c.document;
+    const auto &scene=doc.GetScene();
+    auto *parent=scene.Find(d.terrain);
+    if(!parent || !parent->planet || !d.frame || d.mode!=Draft::Mode::Basic ||
+       d.shape!=Draft::Lake || d.second || d.confluence || d.headwater || d.runup ||
+       d.linked || d.points.size()<3 || d.points.size()>16)
+        return Fail(error,"Choose a planet and draw a Basic pond.");
+    const auto &s=*parent->planet;
+    BasicWaterSettings lake;
+    if(d.water) {
+        auto w=scene.Find(d.water);
+        auto saved=PlanetGeography::Find(s,d.water);
+        if(!w || !saved || saved->frame!=d.frame || saved->revision!=d.revision || !w->basicWater)
+            return Fail(error,"The pond changed. Reopen it before applying this outline.");
+        lake=*w->basicWater;
+    }
+    double extent=0;
+    for(auto v:d.points) {
+        if(!std::isfinite(glm::length(v)))return Fail(error,"Use finite pond coordinates.");
+        extent=std::max(extent,double(glm::max(std::abs(v.x),std::abs(v.y))));
+    }
+    TerrainV2::Source grid;
+    std::vector<unsigned char> covered;
+    PlanetFeature p;
+    p.id=d.water?d.water:scene.NextId();
+    p.frame=d.frame;
+    p.bank=d.bank;
+    if(!PlanetConstruction::Grid(s,d.frame,extent+3,grid,error) ||
+       !Shape(d,{},p.local,lake,grid,error,&covered))return false;
+    p.halfExtents=lake.halfExtents;
+    p.footprint=lake.footprint;
+    PlanetSettings result;
+    if(!PlanetConstruction::Prepare(c,*parent,p,d.revision,grid,covered,result,error))return false;
+    const PlanetConstruction::Space space(s,d.frame,scene.Settings().worldOrigin);
+    Scene candidate=scene;
+    candidate.Find(parent->id)->planet=std::move(result);
+    auto &body=d.water?*candidate.Find(d.water):candidate.CreateObject("Pond "+std::to_string(p.id));
+    body.basicWater=std::move(lake);
+    body.transform.position=space.Point(p.local);
+    body.transform.rotation=glm::quat(glm::quat_cast(space.rotation));
+    doc.BeginEdit();
+    doc.GetScene()=std::move(candidate);
+    doc.CommitEdit();
+    if(!doc.ValidationError().empty())return Fail(error,doc.ValidationError().c_str());
+    d.water=p.id;
+    d.reaches={p.id};
+    d.scene=doc.Path();
+    d.revision=PlanetGeography::Find(*scene.Find(d.terrain)->planet,p.id)->revision;
+    doc.Select(p.id);
+    return true;
+}
+
 bool Apply(Draft& d,EditorContext& c,std::string& error){
     auto& doc=c.document;
     if(!c.project.IsLoaded() || doc.EditInProgress() || (d.water && d.scene!=doc.Path()))
@@ -390,6 +464,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         return Fail(error,"Enable Advanced Fluid Dynamics in Project Settings first.");
     if(!advanced && !c.project.Settings().basicWater)return Fail(error,"Enable Basic Water in Project Settings first.");
     try{
+        if(d.geographic)return ApplyPond(d,c,error);
         if(!(d.windResponse>=0 && d.windResponse<=1))return Fail(error,"Choose a wind response from 0 to 1.");
         if(!(d.runup>=0 && d.runup<=100) || (d.runup>0 && d.shape!=Draft::Coastline))
             return Fail(error,"Run-up room needs a coast and a distance of 0–100 m.");
@@ -406,6 +481,8 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         PlanetSettings dry;
         glm::vec3 pole;
         if(planet && planet->planet){
+            if(planet->planet->geography)
+                return Fail(error,"This planet has independent works. Choose Basic pond on the planet surface.");
             if(d.second || d.shape==Draft::Coastline)
                 return Fail(error,"Draw one pond or river on the planet. Projected patches join automatically.");
             dry=*planet->planet;
@@ -662,7 +739,8 @@ void Controls(Draft& d, EditorContext& c) {
             const auto* parent=target->planet?target:scene.Find(target->landscape->planet);
             if(parent && parent->planet){
                 d.terrain=target->id;
-                d.level=float(PlanetEarthworks::Origin(scene,*parent->planet).y);
+                d.geographic=bool(target->planet) && !PlanetStamp::HasBed(c,*parent);
+                if(!d.geographic)d.level=float(PlanetEarthworks::Origin(scene,*parent->planet).y);
             }
             return;
         }
@@ -702,7 +780,15 @@ void Controls(Draft& d, EditorContext& c) {
             session.active=session.active==EditorToolSession::Body?EditorToolSession::Select:EditorToolSession::Body;
         const auto* body=scene.Find(d.water);
         WorldDraft::Target(body?body->name.c_str():nullptr,unsigned(d.points.size()),session.waterDirty,c.document.IsDirty());
-        if(site) ImGui::TextWrapped("Planet · Pond or river within 26 m of the world-up pole");
+        if(d.geographic) {
+            ImGui::TextWrapped("Planet pond · Waterline relative to the first point");
+            if(d.water && !session.waterDirty && ImGui::Button("Draw another pond",{-1,0})){
+                c.document.Select(d.terrain);
+                reset();
+                session.active=EditorToolSession::Body;
+                session.resetWater=true;
+            }
+        }else if(site) ImGui::TextWrapped("Projected bed · Within 26 m of the world-up pole");
         else if(!d.second)
             ImGui::TextWrapped(d.shape==Draft::Coastline?"Coast extends to connected outer edges":"Banks follow connected terrain");
         else WorldDraft::Ground(scene,d.terrain,d.second);
@@ -713,7 +799,8 @@ void Controls(Draft& d, EditorContext& c) {
             const bool row=third>=ImGui::CalcTextSize("River").x+2*ImGui::GetStyle().FramePadding.x;
             for(int i=0;i<3;++i){
                 if(row && i)ImGui::SameLine();
-                ImGui::BeginDisabled((d.second && i!=Draft::River) || (site && i==Draft::Coastline));
+                ImGui::BeginDisabled((d.second && i!=Draft::River) || (site && i==Draft::Coastline) ||
+                    (ground && ground->planet && ground->planet->geography && i!=Draft::Lake));
                 if(WorldDraft::ShapeButton(labels[i],WorldDraft::Shape(int(WorldDraft::Shape::Pond)+i),d.shape==i,row?third:space)){
                     session.active=EditorToolSession::Body;
                     if(d.shape!=i){
@@ -741,7 +828,19 @@ void Controls(Draft& d, EditorContext& c) {
         const bool pair=half>=ImGui::CalcTextSize("Advanced").x+2*ImGui::GetStyle().FramePadding.x;
         if(WorldDraft::Option("Basic",d.mode==Draft::Mode::Basic,pair?half:space))d.mode=Draft::Mode::Basic;
         if(pair)ImGui::SameLine();
+        const bool localOnly=d.geographic && (d.water || !d.points.empty() || (ground && ground->planet && ground->planet->geography));
+        ImGui::BeginDisabled(localOnly);
         if(WorldDraft::Option("Advanced",d.mode==Draft::Mode::Advanced,pair?half:space))d.mode=Draft::Mode::Advanced;
+        ImGui::EndDisabled();
+        if(localOnly)ImGui::SetItemTooltip("Advanced needs a projected grid at the world-up pole.");
+        if(ground && ground->planet && !d.water && d.points.empty()){
+            const bool independent=d.shape==Draft::Lake && d.mode==Draft::Mode::Basic;
+            if(independent!=d.geographic) {
+                d.geographic=independent;
+                d.frame={};
+                d.level=independent?0.f:float(PlanetEarthworks::Origin(scene,*ground->planet).y);
+            }
+        }
         if(d.mode==Draft::Mode::Advanced){
             WorldDraft::Distance("Cell size (m)", d.cell, .025f, .05f, 10, ImGuiSliderFlags_AlwaysClamp);
             if(d.shape==Draft::Coastline){
@@ -799,7 +898,7 @@ void Controls(Draft& d, EditorContext& c) {
             if(drawing)ImGui::TextWrapped("%s",d.points.empty()?"Drag out a round pond, or click to trace its shore.":
                 d.points.size()<3?"Add at least three corners around the shore.":"Drag the centre to move or an edge point to reshape.");
         }
-        WorldDraft::Distance(d.Release()?"Inlet level Y (m)":"Waterline Y (m)", d.level, .025f);
+        WorldDraft::Distance(d.geographic?"Waterline (m)":d.Release()?"Inlet level Y (m)":"Waterline Y (m)", d.level, .025f);
         WorldDraft::Distance("Depth (m)", d.depth, .025f, .25f, 50, ImGuiSliderFlags_AlwaysClamp);
         ImGui::PopItemWidth();
         ImGui::TextWrapped("Apply reshapes the bed and water together.");
@@ -984,7 +1083,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         BasicWaterSettings water;
         std::string why;
         if(PondOutline(d,offset,water,why)){
-            CheckEdges(d,c,sketch,{{offset,water}});
+            if(!d.geographic)CheckEdges(d,c,sketch,{{offset,water}});
             for(size_t i=0;i<d.points.size();++i)
                 sketch.faces.push_back({center,point(d.points[i]),point(d.points[(i+1)%d.points.size()])});
         }

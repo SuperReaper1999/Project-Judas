@@ -1,4 +1,5 @@
 #include "PlanetStamp.h"
+#include "PlanetConstruction.h"
 #include "../lighting/ShadowSystem.h"
 #include "EditorPlaySession.h"
 #include "InteractivePlay.h"
@@ -339,7 +340,9 @@ void EditorSceneViewport::Navigate3D(EditorContext &context, EditorCameraGesture
                 centre += live ? live->world.PresentedTransform(*object, live->alpha).position
                                : object->transform.position;
             }
-            if (!roots.empty())
+            if (!live && roots.size()==1 && flat.Find(roots.front())->planet)
+                orbitPivot = camera.Focus();
+            else if (!roots.empty())
                 orbitPivot = centre / float(roots.size());
         }
     }
@@ -523,6 +526,37 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                                    !navigation.rightDown;
     auto &session = context.panels.session;
     using Tool = EditorToolSession;
+    if (session.visitPlanet) {
+        auto &doc=context.document;
+        const auto &scene=doc.GetScene();
+        const auto *target=scene.Find(session.visitPlanet);
+        const auto id=session.visitFeature;
+        if (target && target->planet && !session.roadDirty && !session.waterDirty) {
+            const auto &p=*target->planet;
+            const auto *feature=PlanetGeography::Find(p,id);
+            auto &status=context.panels.status;
+            if ((id && !feature) || !(std::abs(session.latitude)<=90 && std::abs(session.longitude)<=180))
+                status="Use latitude −90 to 90 and longitude −180 to 180.";
+            else {
+                const auto lat=glm::radians(session.latitude),lon=glm::radians(session.longitude);
+                PlanetFrame frame{{std::cos(lat)*std::sin(lon),std::sin(lat),std::cos(lat)*std::cos(lon)},0};
+                if(feature)frame=feature->frame;
+                else frame.altitude=PlanetSurface(p).HeightAt(frame.axis);
+                PlanetConstruction::Space space(p,frame,scene.Settings().worldOrigin);
+                const auto point=space.Point(feature?feature->local:glm::vec3(0));
+                if (glm::length(point)>65536)status="Move the scene origin closer to this location for precise placement.";
+                else {
+                    CancelCameraNavigation(context);
+                    beforeOverview.reset();
+                    camera.SetSurfaceView(glm::mat3(space.rotation),point,feature?34:64);
+                    context.panels.cameraFocus=point;
+                    if(feature)doc.Select(id);
+                    status="Viewing the ground in its local frame. The scene has not moved.";
+                }
+            }
+        }
+        session.visitPlanet=session.visitFeature=0;
+    }
     if (pointerAvailable && ImGui::IsMouseClicked(0)) session.asset = {};
     if (session.active == Tool::Route && !context.panels.showRoadSpline) session.active = Tool::Select;
     if (session.active == Tool::Body && !context.panels.showLakeBrush) session.active = Tool::Select;
@@ -584,6 +618,26 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         if (!before.message.empty() && draft.message.empty() && context.panels.status == before.message)
             context.panels.status.clear();
     };
+    auto drawLocal = [&](auto &draft, SceneObjectId id, bool active, auto run) {
+        if (!draft.geographic) return run(gizmoLines,roadOrigin,roadRay);
+        auto &scene=context.document.GetScene();
+        auto *parent=scene.Find(id);
+        if(!parent || !parent->planet) {draft.message="Restore the planet or discard this draft.";return active;}
+        const auto &s=*parent->planet;
+        if(!draft.frame && active && viewportOwnsMouse && !brushOwns && ImGui::IsMouseClicked(0))
+            PlanetConstruction::Pick(s,scene.Settings().worldOrigin+glm::dvec3(roadOrigin),glm::dvec3(roadRay),draft.frame,draft.message);
+        if(!draft.frame) {
+            if(escape)run(gizmoLines,roadOrigin,roadRay);
+            return active;
+        }
+        const PlanetConstruction::Space space(s,draft.frame,scene.Settings().worldOrigin);
+        glm::vec3 eye=roadOrigin,ray=roadRay;
+        space.Ray(eye,ray);
+        DebugLineList local;
+        bool owns=run(local,eye,ray);
+        space.Overlay(local,gizmoLines,sketch);
+        return owns;
+    };
     // A Discard click can close its Inspector before the viewport runs.
     // Consume that reset now, so a discarded draft cannot still block Play.
     if (!context.panels.showRoadSpline && session.resetRoad) {
@@ -603,8 +657,9 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         beforeRoad.reset();
         before.dragging = false;
         before.dragSurface.reset();
-        roadActive = RoadSpline::Tool(road, context, gizmoLines, viewportOwnsMouse && !brushOwns,
-                                      roadOrigin, roadRay, terrain, sketch);
+        roadActive = drawLocal(road,road.landscape,session.active==Tool::Route,[&](auto &lines,auto eye,auto ray) {
+            return RoadSpline::Tool(road,context,lines,viewportOwnsMouse && !brushOwns,eye,ray,terrain,sketch);
+        });
         if (session.resetRoad || before.scene != road.scene) {
             roadHistory.Clear();
             session.resetRoad = false;
@@ -629,8 +684,9 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         auto before = beforeWater ? std::move(*beforeWater) : lake;
         beforeWater.reset();
         before.dragging = before.creatingPond = before.movingPond = false;
-        lakeActive = LakeBrush::Tool(lake, context, gizmoLines, viewportOwnsMouse && !brushOwns,
-                                     roadOrigin, roadRay, terrain, sketch);
+        lakeActive = drawLocal(lake,lake.terrain,session.active==Tool::Body,[&](auto &lines,auto eye,auto ray) {
+            return LakeBrush::Tool(lake,context,lines,viewportOwnsMouse && !brushOwns,eye,ray,terrain,sketch);
+        });
         if (session.resetWater || before.scene != lake.scene || !before.terrain) {
             lakeHistory.Clear();
             session.resetWater = false;

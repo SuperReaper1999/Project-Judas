@@ -1,4 +1,5 @@
 #include "SceneFingerprint.h"
+#include "planet/PlanetGeography.h"
 #include "PowertrainAuthoring.h"
 #include "ScriptSystem.h"
 
@@ -463,6 +464,11 @@ bool ComputeSceneFingerprint(const Scene& scene, std::string& outFingerprint,
             w.U64(o.id);
             w.Text(o.landscape->asset);
         }
+    }
+    for(const auto& object:scene.Objects())if(object.planet && object.planet->geography) {
+        w.Text("Judas.PlanetGeography.1");
+        w.U64(object.id);
+        w.Text(EncodePlanetSettings(*object.planet));
     }
     size_t planetTerrains=0;for(const auto& o:scene.Objects())if(o.landscape&&o.landscape->planet)++planetTerrains;
     if(planetTerrains){w.Text("Judas.PlanetTerrainBinding.1");w.U64(planetTerrains);

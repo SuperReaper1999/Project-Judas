@@ -1,4 +1,5 @@
 #include "PlanarAuthoring.h"
+#include "planet/PlanetGeography.h"
 #include "CollisionAuthoring.h"
 #include "SceneSession.h"
 #include "RuntimeWorld.h"
@@ -60,7 +61,7 @@ bool RuntimeWorld::SetRuntimeTransform(EntityId id,const SceneTransform& t){
 }
 bool RuntimeWorld::SetRuntimePlacement(EntityId id,const SceneTransform& t,bool includePrivate){
     if(auto def=m_scriptDefinitions.find(id);def!=m_scriptDefinitions.end())
-        if(def->second.landscape&&def->second.landscape->planet){
+        if((def->second.landscape&&def->second.landscape->planet)||PlanetGeography::Find(m_planets,id)){
             // Private restoration is not permission to detach geographic
             // support from its reserved planet footprint. Origin transactions
             // translate both owners directly; valid restores retain this pose.
@@ -165,6 +166,9 @@ bool RuntimeWorld::ChangeMotion(EntityId id,SceneBodyMotion motion,bool preserve
         error="authority change requires a live ordinary rigid body";return false;
     }
     if(motion!=SceneBodyMotion::Static&&motion!=SceneBodyMotion::Dynamic&&motion!=SceneBodyMotion::Kinematic){error="invalid body motion type";return false;}
+    if(PlanetGeography::Find(m_planets,id)){
+        error="A planet construction owns its static collision.";return false;
+    }
     if(m_runtimeTerrain && m_runtimeTerrain->Status(id)){
         error="live terrain owns static collision chunks; body authority changes are unsupported";return false;
     }

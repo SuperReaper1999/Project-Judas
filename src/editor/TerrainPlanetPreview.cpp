@@ -37,11 +37,15 @@ void TerrainPlanetPreview::Draw(Renderer &renderer, const Scene &scene, Resource
             continue;
         keep.insert(object.id);
         auto &preview = planets[object.id];
-        const auto descriptor = EncodePlanetSettings(*object.planet);
-        if (preview.descriptor != descriptor) {
-            preview.tiles.reset();
+        auto base = *object.planet;
+        base.geography.reset();
+        const auto descriptor = EncodePlanetSettings(base);
+        if (preview.descriptor != descriptor || !preview.tiles ||
+            preview.tiles->surface.settings.geography != object.planet->geography) {
+            auto next = std::make_unique<PlanetTiles>(*object.planet);
+            if (preview.tiles) next->ReusePreview(*preview.tiles);
             preview.descriptor = descriptor;
-            preview.tiles = std::make_unique<PlanetTiles>(*object.planet);
+            preview.tiles = std::move(next);
         }
         std::vector<PlanetTerrainCutout> cuts;
         std::string why;

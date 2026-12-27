@@ -1,4 +1,5 @@
 #include "RuntimeWorld.h"
+#include "planet/PlanetGeography.h"
 #include "Project.h"
 #include "NetworkSession.h"
 #include "fluid/GameWaterRuntime.h"
@@ -28,6 +29,7 @@ bool RuntimeWorld::CreateBasicWater(EntityId id,const BasicWaterSettings& settin
 }
 
 bool RuntimeWorld::RemoveBasicWater(EntityId id){
+    if(PlanetGeography::Find(m_planets,id))return false;
     const auto* d=RuntimeDefinition(id);
     if(!d || !d->basicWater || !IsPublished(id) || (m_network && m_network->Active()))return false;
     m_scriptDefinitions.at(id).basicWater.reset();
@@ -40,6 +42,8 @@ bool RuntimeWorld::SetBasicWater(EntityId id,const BasicWaterSettings& settings)
     const auto* definition=RuntimeDefinition(id);
     std::string error;
     if(!definition||!definition->basicWater||!ValidateBasicWater(settings,error))return false;
+    if(auto *p=PlanetGeography::Find(m_planets,id);p &&
+       (p->halfExtents!=settings.halfExtents || p->footprint!=settings.footprint))return false;
     m_scriptDefinitions.at(id).basicWater=settings;
     if(auto* record=FindEntity(id);record&&record->definition.basicWater)
         record->definition.basicWater=settings;

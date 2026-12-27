@@ -1,4 +1,5 @@
 #include "PlanetTerrain.h"
+#include "planet/PlanetGeography.h"
 #include "../third_party/nlohmann/json.hpp"
 #include <algorithm>
 #include <cmath>
@@ -49,6 +50,12 @@ bool ValidatePlanetSettings(const PlanetSettings& s,std::string& error){try{
  require(s.bands.size()<=16&&s.patches.size()<=64,"planet source count exceeds bound");double bound=0;size_t samples=0;
  for(const auto& b:s.bands){require(std::isfinite(b.amplitude)&&finite(b.wave)&&glm::length(b.wave)<=1000,"invalid planetary spectrum");bound+=std::abs(b.amplitude);}
  for(const auto& p:s.patches){require(finite(p.direction)&&glm::length(p.direction)>1e-12&&std::isfinite(p.extent)&&p.extent>0&&p.extent<s.radius&&p.resolution>=2&&p.resolution<=257&&p.heights.size()==size_t(p.resolution)*p.resolution,"invalid planetary height patch");samples+=p.heights.size();for(double v:p.heights)require(std::isfinite(v),"nonfinite planetary height sample");bound+=patchMax(p);}
+ if(s.geography){
+     require(s.geography->Matches(s),"The base of the geographic works changed. Restore the surface before editing.");
+     auto base=s;base.geography.reset();
+     require(EncodePlanetSettings(base).size()+s.geography->EncodedSize()+16<=16*1024*1024,"planet descriptor exceeds text budget");
+     bound+=s.geography->Maximum();
+ }
  require(samples<=262144&&bound<s.radius*.25,"planet sample/height bound exceeded");error.clear();return true;
  }catch(const std::exception& e){error=e.what();return false;}}
 unsigned PlanetCollisionLevel(const PlanetSettings& settings){
@@ -71,8 +78,9 @@ std::string EncodePlanetSettings(const PlanetSettings& s){J j={{"version",1},{"r
          paint["strokes"].push_back({{"layer",stroke.layer},{"width",stroke.width},{"path",path}});
      }
  }
+ if(s.geography){j["version"]=2;j["earthworks"]=s.geography->Encode();}
  return j.dump();}
-bool DecodePlanetSettings(const std::string& text,PlanetSettings& out,std::string& error){try{require(text.size()<=16*1024*1024,"planet descriptor exceeds text budget");auto j=J::parse(text);PlanetSettings s;require(j.is_object()&&j.at("version")==1,"unknown planet descriptor version");const auto prototype=J::parse(EncodePlanetSettings(s));for(auto it=j.begin();it!=j.end();++it)require(it.key()=="paint" || prototype.contains(it.key()),"unknown planet descriptor field");
+bool DecodePlanetSettings(const std::string& text,PlanetSettings& out,std::string& error){try{require(text.size()<=16*1024*1024,"planet descriptor exceeds text budget");auto j=J::parse(text);PlanetSettings s;require(j.is_object()&&j.at("version")== (j.contains("earthworks")?2:1),"unknown planet descriptor version");const auto prototype=J::parse(EncodePlanetSettings(s));for(auto it=j.begin();it!=j.end();++it)require(it.key()=="earthworks" || it.key()=="paint" || prototype.contains(it.key()),"unknown planet descriptor field");
  for(auto name:{"radius","pixelError","morphSeconds","collisionSpacing","collisionRadius"})if(j.contains(name))require(j[name].is_number(),"planet scalar requires number");
  s.radius=j.value("radius",s.radius);s.pixelError=j.value("pixelError",s.pixelError);s.morphSeconds=j.value("morphSeconds",s.morphSeconds);s.collisionSpacing=j.value("collisionSpacing",s.collisionSpacing);s.collisionRadius=j.value("collisionRadius",s.collisionRadius);
  if(j.contains("center"))s.center=jsonVector(j["center"]);
@@ -103,6 +111,10 @@ bool DecodePlanetSettings(const std::string& text,PlanetSettings& out,std::strin
      }
  }
  if(!ValidatePlanetSettings(s,error))throw std::invalid_argument(error);
+ if(j.contains("earthworks")){
+     if(!PlanetGeography::Decode(s,j.at("earthworks").get<std::string>(),error) ||
+        !ValidatePlanetSettings(s,error))return false;
+ }
  s.rotation=glm::normalize(s.rotation);out=std::move(s);error.clear();return true;
  }catch(const std::exception& e){error=e.what();return false;}}
 PlanetSurface::PlanetSurface(PlanetSettings s) : settings(std::move(s)) {
@@ -119,11 +131,13 @@ PlanetSurface::PlanetSurface(PlanetSettings s) : settings(std::move(s)) {
         m_patchMaxima.push_back(patchMax(patch));
         m_heightBound += m_patchMaxima.back();
     }
+    if(settings.geography)m_heightBound+=settings.geography->Maximum();
 }
 PlanetSurface::PlanetSurface(PlanetSettings s,Height h,double bound,double curvature):PlanetSurface(std::move(s)){require(bool(h)&&std::isfinite(bound)&&bound>=0&&bound<settings.radius*.25&&std::isfinite(curvature)&&curvature>=0,"invalid custom planet source bounds");m_source=std::move(h);m_heightBound=bound;m_curvature=curvature;}
 double PlanetSurface::HeightAt(V d)const{d=unit(d);double h=0;if(m_source)h=m_source(d);else {
  for(auto& b:settings.bands)h+=b.amplitude*std::sin(glm::dot(d*settings.radius,b.wave));
  for(auto& p:settings.patches){V n=unit(p.direction),x,y;basis(n,x,y);const double facing=glm::dot(d,n);if(facing<=.5)continue;const double u=glm::dot(d,x)*settings.radius/(facing*p.extent),v=glm::dot(d,y)*settings.radius/(facing*p.extent);if(std::abs(u)>=1||std::abs(v)>=1)continue;const double sx=(u+1)*.5*(p.resolution-1),sy=(v+1)*.5*(p.resolution-1);const unsigned ix=std::min(unsigned(sx),p.resolution-2),iy=std::min(unsigned(sy),p.resolution-2);auto at=[&](unsigned a,unsigned b){return p.heights[size_t(b)*p.resolution+a];};const double value=glm::mix(glm::mix(at(ix,iy),at(ix+1,iy),sx-ix),glm::mix(at(ix,iy+1),at(ix+1,iy+1),sx-ix),sy-iy);h+=value*std::pow(1-u*u,2)*std::pow(1-v*v,2);}}
+ if(settings.geography && !m_source)h+=settings.geography->Delta(d);
  require(std::isfinite(h)&&std::abs(h)<=m_heightBound+1e-9,"planet source violated height certificate");return h;}
 V PlanetSurface::Point(V d)const{d=unit(d);return settings.center+glm::normalize(settings.rotation)*(d*(settings.radius+HeightAt(d)));}
 PlanetSample PlanetSurface::Sample(V p,double normalStep)const{require(finite(p),"nonfinite planet query");const auto q=glm::normalize(settings.rotation);V d=glm::inverse(q)*(p-settings.center);if(glm::length(d)<1e-20)d={0,1,0};d=unit(d);V x,y;basis(d,x,y);double step=normalStep>0?std::min(normalStep,settings.radius*.05):.02;
@@ -152,6 +166,7 @@ double PlanetSurface::TileRadius(PlanetTileKey k)const{
          variation += std::min(2 * bound, 8 * bound * (patch.resolution - 1) / (2 * patch.extent) * arc);
      }
  }
+ if(settings.geography && !m_source)variation+=2*settings.geography->Bound(k);
  return (settings.radius+m_heightBound)*chord+variation+.001;
 }
 double PlanetSurface::Error(PlanetTileKey k)const{
@@ -167,6 +182,11 @@ double PlanetSurface::Error(PlanetTileKey k)const{
           error += std::min(2 * bound, 8 * bound * cell * (p.resolution - 1) / (2 * p.extent));
       }
   }
+ }
+ if(settings.geography && !m_source){
+     auto &pages=*settings.geography;
+     const double spacing=2*settings.radius/std::ldexp(32.,int(pages.Level()));
+     error+=pages.Bound(k)*std::min(2.,8*cell/spacing);
  }
  return error;
 }

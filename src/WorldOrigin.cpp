@@ -1,5 +1,7 @@
 #include "RuntimeWorld.h"
 #include "SceneSession.h"
+#include "planet/PlanetGeography.h"
+#include "PlanetTiles.h"
 #include "WorldStreaming.h"
 #include "ResourceManager.h"
 #include "UniformGravity.h"
@@ -127,8 +129,27 @@ bool RuntimeWorld::CommitOrigin() {
         fields.push_back(std::move(field));
         volumes.push_back(std::move(volume));
     }
+    // Reproject static construction from its double anchor. Subtracting a
+    // delta from a prior float pose accumulates drift at distant sites and
+    // produces a different bound pose on a cold load.
+    std::map<EntityId,glm::vec3> anchors;
+    std::vector<std::pair<BodyHandle,glm::vec3>> bodies;
+    for(const auto &[_,planet]:m_planets) {
+        const auto &s=planet->surface.settings;
+        if(!s.geography)continue;
+        for(const auto &[id,feature]:s.geography->Features()) {
+            const auto p=feature->Position(s,target);
+            anchors.emplace(id,p);
+            if(const auto h=RuntimeBody(id);h.IsValid())bodies.emplace_back(h,p);
+        }
+    }
+    auto shiftOwner=[&](EntityId id,glm::vec3 &position) {
+        auto i=anchors.find(id);
+        if(i==anchors.end())shift(position);
+        else position=i->second;
+    };
+    m_physics.ShiftOrigin(delta,bodies);
     m_pendingOrigin.reset();
-    m_physics.ShiftOrigin(delta);
     if(m_gridWater)m_gridWater->ShiftOrigin(delta);
     if (m_atmosphere)
         shift(m_atmosphere->frame.originPosition);
@@ -136,19 +157,19 @@ bool RuntimeWorld::CommitOrigin() {
     // second copy of body positions. Those handles survive the physics shift.
     for (auto &[_, o] : m_scriptDefinitions) {
         if (!o.planet)
-            shift(o.transform.position);
+            shiftOwner(o.id,o.transform.position);
         TranslateOriginIntent(o, delta);
     }
     for (auto &o : m_hierarchy.Objects()) {
         if (!o.parent && !o.planet)
-            shift(o.transform.position);
+            shiftOwner(o.id,o.transform.position);
         TranslateOriginIntent(o, delta);
     }
     for (auto *collection : {&m_entities, &m_extraEntities})
         for (auto &e : *collection) {
             if (!e.definition.planet) {
-                shift(e.definition.transform.position);
-                shift(e.state.position);
+                shiftOwner(e.id,e.definition.transform.position);
+                shiftOwner(e.id,e.state.position);
             }
             TranslateOriginIntent(e.definition, delta);
         }
@@ -224,9 +245,9 @@ bool RuntimeWorld::CommitOrigin() {
         }
     }
     for (auto &b : m_staticBodies)
-        shift(b.position);
+        shiftOwner(b.id,b.position);
     for (auto &r : m_staticRenderables)
-        shift(r.position);
+        shiftOwner(r.id,r.position);
     for (auto &c : m_renderCameras) {
         shift(c.transform.position);
         if (c.hasClipPlane)

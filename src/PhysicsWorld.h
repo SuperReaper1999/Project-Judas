@@ -227,6 +227,9 @@ public:
     // Fixed-boundary coordinate translation; handles, velocities, sleep, local
     // contact anchors and joint warm starts retain their identities.
     void ShiftOrigin(glm::dvec3 delta);
+    // Static placement from a higher precision source. Corrections must be
+    // within rounding error of the translation, never teleports.
+    void ShiftOrigin(glm::dvec3 delta, const std::vector<std::pair<BodyHandle,glm::vec3>>& anchors);
     // Massless character geometry participates in queries/events, never rigid response.
     BodyHandle CreateQueryCapsule(float radius,float halfHeight,const BodyTransform&);
     // Owner-thread fixed-step prephase: retain motor observations until the

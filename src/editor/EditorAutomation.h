@@ -34,6 +34,7 @@ class EditorAutomation {
     void RunAssetsChecks();
     void RunWorkspaceChecks();
     void RunCommandCheck(const char *route);
+    void RunHarbourCheck();
     void RunSimulationChecks(EditorRequests &);
     void RunPlayCycle();
     void RunProcessCheck(const std::string &mode);

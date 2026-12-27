@@ -5,6 +5,7 @@
 #include "SceneSession.h"
 #include "PerformanceProfiler.h"
 #include "RuntimeWorld.h"
+#include "planet/PlanetGeography.h"
 #include "render/StaticVisibility.h"
 #include "PlanarAuthoring.h"
 #include <glm/gtc/matrix_transform.hpp>
@@ -350,6 +351,7 @@ bool RuntimeWorld::Build(const Scene& authored, ResourceManager* resources, std:
     if(runtimeSnapshot){resolved=scene=authored;} // already resolved world-space definitions, source content validated by save service
     else if (!ResolvePrefabs(authored, resources ? resources->Assets() : nullptr, resolved, outError) ||
         !FlattenHierarchy(resolved, scene, outError)) return false;
+    if(!runtimeSnapshot && !PlanetGeography::ValidateOwners(scene,outError))return false;
     bool hasPlanar=false;if(!ValidatePlanarScene(scene,hasPlanar,outError))return false;
     const ProjectClassification selected=categories?*categories:ProjectClassification{};
     if(!ValidateSceneClassification(scene,selected,outError))return false;
@@ -950,6 +952,12 @@ bool RuntimeWorld::SetEntityState(EntityId id, const EntityPhysicalState& state)
     if(!PlanarCommandAllowed(m_physics,RuntimeBody(id),{state.position,state.rotation},&state.linearVelocity,&state.angularVelocity))return false;
     EntityRecord* e = FindEntity(id);
     if (!e || e->lifecycle == EntityLifecycle::Destroyed) return false;
+    if(PlanetGeography::Find(m_planets,id)) {
+        const auto &pose=m_scriptDefinitions.at(id).transform;
+        return state.position==pose.position &&
+               std::min(glm::length(state.rotation-pose.rotation),glm::length(state.rotation+pose.rotation))<1e-5f &&
+               state.linearVelocity==glm::vec3(0) && state.angularVelocity==glm::vec3(0);
+    }
     if(m_runtimeTerrain&&m_runtimeTerrain->IsLandscape(id)){
         auto definition=m_scriptDefinitions.find(id);if(definition==m_scriptDefinitions.end())return false;
         auto transform=definition->second.transform;transform.position=state.position;transform.rotation=state.rotation;
@@ -1037,6 +1045,11 @@ bool RuntimeWorld::ForceEntityFidelity(EntityId id, std::optional<SimulationFide
 }
 
 bool RuntimeWorld::ValidateEntityDestruction(EntityId id, std::string& error) const {
+    auto host=m_planets.find(id);
+    if((host!=m_planets.end() && host->second->surface.settings.geography) || PlanetGeography::Find(m_planets,id)){
+        error="Remove the construction and its geographic recipe together in the editor.";
+        return false;
+    }
     if (HasPendingParticleImpacts(id)) {
         error = "consume reliable particle impacts before destroying their emitter/receiver";
         return false;

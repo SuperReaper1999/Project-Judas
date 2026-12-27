@@ -1,6 +1,7 @@
 #include <set>
 #include <charconv>
 #include "SceneSerialization.h"
+#include "planet/PlanetGeography.h"
 #include "CollisionAuthoring.h"
 #include "NamedAuthoring.h"
 #include "AuthoringNumeric.h"
@@ -1435,6 +1436,7 @@ bool LoadSceneFromString(const std::string& text, Scene& outScene, std::string& 
     for(const auto& object:scene.Objects())if(object.joint){const auto& j=*object.joint;const auto* a=scene.Find(j.bodyA);const auto* b=scene.Find(j.bodyB);
         if(!a||!a->body||(j.bodyB&&(!b||!b->body))||(a->body->motion!=SceneBodyMotion::Dynamic&&(!b||b->body->motion!=SceneBodyMotion::Dynamic)))return reader.Fail("joint requires existing bodies and at least one dynamic body");}
     if (!ValidateHierarchy(scene, outError)) return false;
+    if (!PlanetGeography::ValidateOwners(scene,outError))return false;
     outScene = std::move(scene);
     return true;
 }

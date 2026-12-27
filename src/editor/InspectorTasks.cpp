@@ -214,7 +214,7 @@ bool InspectBoundUI(const SceneObject &o, EditorPanelState &state) {
     return OpenUIDocument(state, record->id);
 }
 
-void DrawInspectorTasks(const SceneObject &o, EditorPanelState &state, EditorRequests &requests) {
+void DrawInspectorTasks(const SceneObject &o, EditorPanelState &state, EditorRequests &requests, bool geographic) {
     if (state.mode != EditorMode::Edit)
         return;
     const auto &task = state.inspectorTask;
@@ -236,14 +236,16 @@ void DrawInspectorTasks(const SceneObject &o, EditorPanelState &state, EditorReq
         ImGui::BeginDisabled(!state.project);
         const float width = o.landscape ? (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * .5f : -1;
         if (road || o.landscape) {
-            if (ImGui::Button(road ? "Edit road" : "Road", {width, 0}))
-                RequestEditorCreation(state, requests, "open.road");
+            if (ImGui::Button(road ? "Edit road" : "Road", {width, 0}) &&
+                RequestEditorCreation(state, requests, "open.road") && geographic && !state.session.roadDirty)
+                state.session.active = EditorToolSession::Route;
             ImGui::SetItemTooltip("Draw or edit a road. Grading the landscape is optional.");
         }
         if (o.landscape) ImGui::SameLine();
         if (water || o.landscape) {
-            if (ImGui::Button(water ? "Edit water" : "Water", {width, 0}))
-                RequestEditorCreation(state, requests, "open.water");
+            if (ImGui::Button(water ? "Edit water" : "Water", {width, 0}) &&
+                RequestEditorCreation(state, requests, "open.water") && geographic && !state.session.waterDirty)
+                state.session.active = EditorToolSession::Body;
             ImGui::SetItemTooltip("Draw a pond, river or coast. Applying updates the bed and water together.");
         }
         ImGui::EndDisabled();

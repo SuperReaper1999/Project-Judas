@@ -119,7 +119,11 @@ int main(int argc, char **argv) {
                   (leaf.x >> (leaf.level - key.level)) == key.x &&
                   (leaf.y >> (leaf.level - key.level)) == key.y))
                 ++drawnLeaves;
-        check(planet.State().triangles == drawnLeaves * settings.segments * settings.segments * 2,
+        check(planet.State().stitchTriangles>0 &&
+              planet.State().stitchTriangles<=4*settings.segments*planet.Leaves().size(),
+              "mixed-resolution edges split within the leaf perimeter budget");
+        check(planet.State().triangles == drawnLeaves * settings.segments * settings.segments * 2
+                  + planet.State().stitchTriangles,
               "triangle diagnostics exclude the suppressed base surface");
         renderer.EndFrame();
         draw(true, projection, view);

@@ -1,4 +1,5 @@
 #include "EditorCreationMenu.h"
+#include "planet/PlanetGeography.h"
 #include "InspectorFieldLabel.h"
 #include "InspectorComponentPicker.h"
 #include "InspectorRows.h"
@@ -158,8 +159,11 @@ void CompactAxes(const TransformGrid &grid, EditorDocument &doc, const char *id,
 
 void PinnedTransform(EditorDocument &doc, SceneObject &object) {
     const TransformGrid grid;
-    const bool anchored = object.landscape && object.landscape->planet;
-    if (anchored) ImGui::TextWrapped("Fixed planet patch. Use the terrain brushes below.");
+    const SceneObject *owner=nullptr;
+    const auto *feature=PlanetGeography::Find(doc.GetScene(), object.id, owner);
+    const bool anchored = feature || (object.landscape && object.landscape->planet);
+    if (feature) ImGui::TextWrapped("Anchored to %s. Edit the shape to move it.",owner->name.c_str());
+    else if (anchored) ImGui::TextWrapped("Fixed planet patch. Use the terrain brushes below.");
     grid.Begin(object.parent ? "Local" : "World");
     ImGui::BeginDisabled(anchored);
     CompactAxes(grid, doc, "Position", grid.compact ? "Pos" : "Position", object.transform.position, .05f, "%.4g",
@@ -551,7 +555,27 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
             tool.stampTextureLayer = -1;
         }
         if (o->planet && requests && !placing) {
-            ImGui::TextWrapped("Build within 26 m of the world-up pole. Water goes last.");
+            if (ImGui::TreeNode("Go to a place")) {
+                ImGui::InputDouble(InspectorFieldLabel("Latitude (°)"), &tool.latitude, 0, 0, "%.5f");
+                ImGui::InputDouble(InspectorFieldLabel("Longitude (°)"), &tool.longitude, 0, 0, "%.5f");
+                if (ImGui::Button("View ground", {-1,0})) {
+                    tool.visitPlanet=o->id;
+                    tool.visitFeature=0;
+                    tool.active=EditorToolSession::Select;
+                }
+                if (o->planet->geography) {
+                    for(auto &[id,feature]:o->planet->geography->Features())if(auto *object=doc.GetScene().Find(id)) {
+                        const auto label=object->name+"   #"+std::to_string(id);
+                        if (ImGui::Selectable(label.c_str())) {
+                            tool.visitPlanet=o->id;
+                            tool.visitFeature=id;
+                            tool.active=EditorToolSession::Select;
+                        }
+                    }
+                }
+                ImGui::TreePop();
+            }
+            ImGui::TextWrapped("Start a road or pond on the surface. The first point sets local up.");
             for (bool road : {true,false}) {
                 if (ImGui::Button(road ? "Draw road" : "Draw water", {-1,0}) &&
                     RequestEditorCreation(state,*requests,road ? "open.road" : "open.water")) {
@@ -668,7 +692,10 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     bool paste = false;
     if (state.mode == EditorMode::Edit) {
         if (!task) DrawSelectedAIShortcuts(*o, state);
-        if (requests) DrawInspectorTasks(*o, state, *requests);
+        if (requests) {
+            const SceneObject *owner=nullptr;
+            DrawInspectorTasks(*o, state, *requests, PlanetGeography::Find(doc.GetScene(),o->id,owner)!=nullptr);
+        }
         if (landTools) {
             // Keep source editing in the terrain owner. Object-level properties
             // remain available without placing the brush under the card stack.

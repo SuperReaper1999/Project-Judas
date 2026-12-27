@@ -15,6 +15,7 @@
 #include "NamedAuthoring.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include "EditorDocument.h"
+#include "planet/PlanetGeography.h"
 #include "authoring/Tilemap.h"
 
 #include "SceneSerialization.h"
@@ -22,7 +23,23 @@
 
 namespace {
 constexpr std::size_t kMaxHistory = 200;
-bool ValidEdit(const Scene& scene,std::string& error){std::string text;SaveSceneToString(scene,text);Scene validated;return LoadSceneFromString(text,validated,error);}
+bool ValidEdit(const Scene& scene,std::string& error){
+    std::string text;
+    // Geographic pages have already passed admission, and are immutable.
+    // Check live bindings and the base descriptor, without reconstructing
+    // every other region to validate a one-feature edit.
+    if(std::any_of(scene.Objects().begin(),scene.Objects().end(),[](const auto &o){return o.planet && o.planet->geography;})) {
+        if(!PlanetGeography::ValidateOwners(scene,error))return false;
+        Scene base=scene;
+        for(auto &o:base.Objects())if(o.planet && o.planet->geography) {
+            if(!ValidatePlanetSettings(*o.planet,error))return false;
+            o.planet->geography.reset();
+        }
+        SaveSceneToString(base,text);
+    }else SaveSceneToString(scene,text);
+    Scene validated;
+    return LoadSceneFromString(text,validated,error);
+}
 std::string Source(const std::string& path){std::ifstream f(path,std::ios::binary);std::ostringstream s;s<<f.rdbuf();return s.str();}
 glm::mat4 Matrix(const SceneTransform& t){return glm::translate(glm::mat4(1),t.position)*glm::mat4_cast(t.rotation)*glm::scale(glm::mat4(1),t.scale);}
 bool SetWorld(SceneObject& o,const SceneTransform& t,const Scene& flat,std::string& error){auto m=Matrix(t);if(o.parent){auto* parent=flat.Find(o.parent);if(!parent){error="missing transform parent";return false;}m=glm::inverse(Matrix(parent->transform))*m;}JointTransform v;if(!DecomposeRigidPose(m,v,error))return false;o.transform={v.translation,v.rotation,v.scale};return true;}
@@ -385,7 +402,15 @@ void EditorDocument::SelectRange(SceneObjectId id, const std::vector<EditorHiera
     m_selected = id;
 }
 
-bool EditorDocument::DeleteSelection(std::string& error){auto candidate=m_scene;auto roots=SelectionRoots();if(roots.empty()){error="select objects first";return false;}for(auto id:roots)candidate.DestroyObject(id);PruneTilemapRecipes(candidate);std::string text;SaveSceneToString(candidate,text);Scene validated;if(!LoadSceneFromString(text,validated,error))return false;if(!CommitCandidate(std::move(validated),error,true,true))return false;PruneSelection();return true;}
+bool EditorDocument::DeleteSelection(std::string& error){auto candidate=m_scene;auto roots=SelectionRoots();if(roots.empty()){error="select objects first";return false;}for(auto id:roots){
+    auto object=candidate.Find(id);
+    if(object && object->planet && object->planet->geography)
+        for(auto &[feature,_]:object->planet->geography->Features())if(std::find(roots.begin(),roots.end(),feature)==roots.end()){
+            error="Remove the planet’s roads and ponds first, or select them together with the planet.";
+            return false;
+        }
+    candidate.DestroyObject(id);
+}PruneTilemapRecipes(candidate);if(!ValidEdit(candidate,error))return false;if(!CommitCandidate(std::move(candidate),error,true,true))return false;PruneSelection();return true;}
 bool EditorDocument::ApplySource(const std::string& text,std::string& error){Scene candidate;if(!LoadSceneFromString(text,candidate,error))return false;if(!CommitCandidate(std::move(candidate),error,true,true))return false;PruneSelection();return true;}
 bool EditorDocument::ExternalChanged()const{return !m_path.empty()&&Source(m_path)!=m_loadedSource;}
 

@@ -1,4 +1,5 @@
 #include "PlanetTiles.h"
+#include "planet/PlanetGeography.h"
 #include "PlanetPaint.h"
 #include "PlanetMaterial.h"
 #include "TextureData.h"
@@ -42,6 +43,47 @@ bool descendant(PlanetTileKey k,PlanetTileKey p){return k.face==p.face&&k.level>
 }
 PlanetTiles::PlanetTiles(PlanetSettings settings,PhysicsWorld* physics,unsigned layer,CategoryMask mask,CategoryMask tags):surface(std::move(settings)),m_physics(physics),m_layer(layer),m_mask(mask),m_tags(tags){for(unsigned f=0;f<6;++f)m_leaves.insert({f,0,0,0});IndexLeaves();}
 PlanetTiles::~PlanetTiles(){ClearCollision();ReleaseGraphics();}
+bool PlanetTiles::ReusePreview(PlanetTiles &previous) {
+    if(m_physics || previous.m_physics || m_renderer || !previous.m_renderer || !m_tiles.empty())return false;
+    auto base=surface.settings, prior=previous.surface.settings;
+    base.geography.reset();
+    prior.geography.reset();
+    if(EncodePlanetSettings(base)!=EncodePlanetSettings(prior))return false;
+    auto changes=PlanetGeography::Changes(previous.surface.settings,surface.settings);
+    // A tile depends on its surface, central-difference normals and parent
+    // interpolation. Use conservative caps including the rotated cube edges.
+    auto centre=[](PlanetTileKey k) {
+        double w=2./(1u<<k.level);
+        return PlanetSurface::Direction(k.face,(k.x+.5)*w-1,(k.y+.5)*w-1);
+    };
+    std::vector<V> changed;
+    for(auto k:changes)changed.push_back(centre(k));
+    const double halo=changes.empty()?0:1.415/(1u<<changes.begin()->level);
+    m_tiles.swap(previous.m_tiles);
+    m_leaves.swap(previous.m_leaves);
+    m_renderer=previous.m_renderer;
+    m_meshOrigin=previous.m_meshOrigin;
+    m_topology.swap(previous.m_topology);
+    previous.m_renderer=nullptr;
+    m_cutouts=std::move(previous.m_cutouts);
+    m_fixedRims=std::move(previous.m_fixedRims);
+    m_coverageDirty=previous.m_coverageDirty;
+    for(auto &[k,t]:m_tiles) {
+        auto mid=centre(k);
+        const double reach=halo+(1.415+6./base.segments)/(1u<<k.level);
+        if(std::none_of(changed.begin(),changed.end(),[&](auto d){return glm::distance(mid,d)<=reach;})) {
+            ++m_retained;
+            continue;
+        }
+        ++m_rebuilt;
+        t.data=BuildPlanetTile(surface,k,base.segments);
+        // Force an upload even if only the normals changed. Keep GPU handles.
+        t.dependencies.clear();
+        t.resolved.clear();
+    }
+    IndexLeaves();
+    return true;
+}
 void PlanetTiles::ReleaseGraphics() {
     if (!m_renderer) return;
     for (auto& [key, tile] : m_tiles) {
@@ -51,6 +93,7 @@ void PlanetTiles::ReleaseGraphics() {
         tile.weights = {};
     }
     m_renderer = nullptr;
+    m_topology.clear();
 }
 bool PlanetTiles::Masked(PlanetTileKey key) const {
     for (const auto &cut : m_cutouts)
@@ -143,6 +186,67 @@ PlanetTileKey PlanetTiles::LeafAt(V d) const {
 V PlanetTiles::RenderPoint(PlanetTileKey key, unsigned x, unsigned y) const {
     return m_tiles.at(key).resolved.at(size_t(y) * (surface.settings.segments + 1) + x);
 }
+// Matching a fine vertex to the line of a coarse triangle in doubles is
+// insufficient. Subpixel rounding can put that vertex just off the line
+// during rasterisation. Split exactly the coarse edges that have fine
+// neighbours. Total new vertices are bounded by the fine leaf perimeters.
+void PlanetTiles::StitchEdges() {
+    if (m_topology == m_leaves) return;
+    const unsigned n = surface.settings.segments;
+    std::map<PlanetTileKey, std::vector<double>> cuts;
+    for (const auto key : m_leaves) {
+        const double width = 2. / (1u << key.level);
+        for (int side = 0; side < 4; ++side) {
+            // Probe across the open edge, including rotated cube neighbours.
+            const bool vertical = (side & 1) != 0;
+            const double fixed = (side == 1 || side == 2) ? 1. : 0.;
+            auto ray = [&](double along, double out) {
+                auto edge = fixed + (fixed ? out : -out);
+                return PlanetSurface::Direction(key.face,
+                    (key.x + (vertical ? edge : along))*width-1,
+                    (key.y + (vertical ? along : edge))*width-1);
+            };
+            auto other = LeafAt(ray(.5, 1e-5));
+            if (other.level >= key.level) continue;
+            // Grid point on the coarser perimeter, in counter-clockwise
+            // edge units starting at (0,0). Round in fine-grid units.
+            const double ratio = 1u << (key.level - other.level);
+            auto coord = [&](double t) {
+                auto uv = PlanetSurface::FaceCoordinates(other.face, ray(t,0));
+                return glm::round(((uv+1.)*(.5*(1u<<other.level)) -
+                    glm::dvec2(other.x,other.y))*double(n)*ratio)/ratio;
+            };
+            auto a = coord(0), b = coord(1);
+            auto &list = cuts[other];
+            for (unsigned i=0;i<=n;++i) {
+                auto p = a + (b-a)*(double(i)/n);
+                double pos = p.y==0 ? p.x : p.x==n ? n+p.y :
+                             p.y==n ? 3.*n-p.x : 4.*n-p.y;
+                if (pos!=std::floor(pos)) list.push_back(pos);
+            }
+        }
+    }
+    for (auto key : m_leaves) {
+        auto &t=m_tiles.at(key);
+        auto it=cuts.find(key);
+        if (it==cuts.end() && t.cuts.empty()) continue;
+        auto next=it==cuts.end() ? std::vector<double>{} : std::move(it->second);
+        std::sort(next.begin(),next.end());
+        next.erase(std::unique(next.begin(),next.end()),next.end());
+        if (next==t.cuts) continue;
+        if (t.mesh.IsValid()) m_renderer->DestroyMesh(t.mesh);
+        t.mesh={};
+        t.cuts=std::move(next);
+    }
+    // An inactive parent needs its sampled surface for the reverse morph,
+    // but keeping obsolete fans would charge every past neighbour layout.
+    for (auto &[key,t]:m_tiles) if (!t.cuts.empty() && !m_leaves.count(key)) {
+        if (t.mesh.IsValid()) m_renderer->DestroyMesh(t.mesh);
+        t.mesh={};
+        std::vector<double>().swap(t.cuts);
+    }
+    m_topology=m_leaves;
+}
 void PlanetTiles::RefreshMesh(Tile &tile) {
     const auto key = tile.data.key;
     const auto n = surface.settings.segments;
@@ -210,7 +314,7 @@ void PlanetTiles::RefreshMesh(Tile &tile) {
             p = glm::mix(storedPoint(shared, shared.parentPoints, direction, n), p, edge.alpha);
         return p;
     };
-    bool changed = !tile.mesh.IsValid();
+    bool changed = !tile.mesh.IsValid() || tile.resolved.empty();
     tile.resolved.resize(tile.data.points.size());
     for (unsigned y = 0; y <= n; ++y) {
         for (unsigned x = 0; x <= n; ++x) {
@@ -259,38 +363,89 @@ TextureData PaintPage(const PlanetSettings &settings, PlanetTileKey key) {
 }
 }
 void PlanetTiles::Upload(Tile& t) {
-    // The morph only changes vertex positions. Keep the same triangle
-    // order and diagonal as PlanetTileData::Mesh, but share each sample
-    // across its incident triangles and send the index buffer just once.
+    // Preserve the surface and diagonal of PlanetTileData::Mesh. Morphing
+    // only changes positions. A topology change replaces the index buffer.
     const unsigned n = surface.settings.segments, stride = n + 1;
     const bool painted = !surface.settings.paint.empty();
     MeshData mesh;
     mesh.vertices.resize(t.resolved.size());
     for (unsigned i = 0; i < mesh.vertices.size(); ++i) {
         auto &v = mesh.vertices[i];
-        v.position = glm::vec3(t.resolved[i] - t.data.origin);
+        v.position = glm::vec3(t.resolved[i] - m_meshOrigin);
         v.normal = glm::vec3(t.data.normals[i]);
         v.uv = {float(i % stride) / n, float(i / stride) / n};
         if (painted) v.uv1 = v.uv;
+    }
+    auto vertex = [&](unsigned edge) {
+        switch ((edge/n)%4) {
+          case 0: return edge%n;
+          case 1: return (edge%n)*stride+n;
+          case 2: return n*stride+n-edge%n;
+          default: return (n-edge%n)*stride;
+        }
+    };
+    mesh.vertices.reserve(t.resolved.size()+t.cuts.size());
+    for (double pos : t.cuts) {
+        const unsigned edge=unsigned(pos), a=vertex(edge), b=vertex(edge+1);
+        auto &v=mesh.vertices.emplace_back();
+        v.position=glm::vec3(glm::mix(t.resolved[a],t.resolved[b],pos-edge)-m_meshOrigin);
+        v.normal=glm::mix(mesh.vertices[a].normal,mesh.vertices[b].normal,float(pos-edge));
+        v.uv=glm::mix(mesh.vertices[a].uv,mesh.vertices[b].uv,float(pos-edge));
+        if (painted) v.uv1=v.uv;
     }
     if (t.mesh.IsValid()) {
         if (!m_renderer->UpdateMeshVertices(t.mesh, mesh.vertices))
             throw std::runtime_error("planet morph vertex update failed");
         return;
     }
-    mesh.indices.reserve(size_t(n) * n * 6);
+    mesh.indices.reserve(size_t(n)*n*6+t.cuts.size()*3);
+    // A boundary triangle can have two split sides at a corner. Fan the
+    // first side to the opposite vertex, then the second to the last cut.
+    auto triangle=[&](unsigned a,unsigned b,unsigned c,unsigned ab,unsigned bc) {
+        auto emit=[&](unsigned p,unsigned q,unsigned r) {
+            mesh.indices.insert(mesh.indices.end(),{p,q,r});
+        };
+        auto cuts=[&](unsigned edge,unsigned start,unsigned opposite) {
+            if(edge>=4*n) return start;
+            for(auto it=std::lower_bound(t.cuts.begin(),t.cuts.end(),edge);
+                it!=t.cuts.end() && *it<edge+1;++it) {
+                const unsigned next=unsigned(t.resolved.size()+(it-t.cuts.begin()));
+                emit(start,next,opposite);
+                start=next;
+            }
+            return start;
+        };
+        const unsigned pivot=cuts(ab,a,c);
+        emit(pivot,cuts(bc,b,pivot),c);
+    };
     for (unsigned y = 0; y < n; ++y)
         for (unsigned x = 0; x < n; ++x) {
             const unsigned a = y * stride + x, b = a + 1, c = b + stride, d = a + stride;
-            mesh.indices.insert(mesh.indices.end(), {a, b, c, a, c, d});
+            if (t.cuts.empty() || (x && y && x+1<n && y+1<n)) {
+                mesh.indices.insert(mesh.indices.end(), {a,b,c,a,c,d});
+            } else {
+                triangle(a,b,c,y==0 ? x : 4*n,x+1==n ? n+y : 4*n);
+                triangle(c,d,a,y+1==n ? 3*n-1-x : 4*n,x==0 ? 4*n-1-y : 4*n);
+            }
         }
     if (painted && !t.weights.IsValid())
         t.weights = m_renderer->CreateTexture(PaintPage(surface.settings, t.data.key));
     t.mesh = m_renderer->CreateMesh(mesh);
 }
 void PlanetTiles::Prepare(Renderer& renderer,V eye,V origin,double fov,unsigned pixels,double dt){Prepare(renderer,std::vector<PlanetView>{{eye,fov,pixels}},origin,dt);}
-void PlanetTiles::Prepare(Renderer& renderer,const std::vector<PlanetView>& views,V origin,double dt){(void)origin;const auto start=std::chrono::steady_clock::now();if(m_renderer&&m_renderer!=&renderer)throw std::logic_error("planet renderer owner changed");m_renderer=&renderer;
- auto selection=SelectPlanetTiles(surface,views,m_fixedRims,renderer.Quality().planetLodBias);m_stats.selectionMs=ms(start);const auto buildStart=std::chrono::steady_clock::now();std::set<PlanetTileKey> desired(selection.leaves.begin(),selection.leaves.end());if(m_tiles.empty()||m_coverageDirty){
+void PlanetTiles::Prepare(Renderer& renderer,const std::vector<PlanetView>& views,V origin,double dt){const auto start=std::chrono::steady_clock::now();if(m_renderer&&m_renderer!=&renderer)throw std::logic_error("planet renderer owner changed");m_renderer=&renderer;
+ auto selection=SelectPlanetTiles(surface,views,m_fixedRims,renderer.Quality().planetLodBias);
+ // Shared samples must also round identically after upload and projection.
+ // Anchor the active mesh set near the view, independent of physics rebases.
+ const auto anchor = views.empty() ? origin : views.front().eye;
+ if(m_tiles.empty() || glm::distance(m_meshOrigin,anchor)>2048.) {
+     m_meshOrigin = glm::round(anchor/512.)*512.;
+     for(auto &[_,tile]:m_tiles) {
+         tile.dependencies.clear();
+         tile.resolved.clear();
+     }
+ }
+ m_stats.selectionMs=ms(start);const auto buildStart=std::chrono::steady_clock::now();std::set<PlanetTileKey> desired(selection.leaves.begin(),selection.leaves.end());if(m_tiles.empty()||m_coverageDirty){
   std::set<PlanetTileKey> keep=desired;for(auto k:desired)if(k.level)keep.insert(k.Parent());
   for(auto it=m_tiles.begin();it!=m_tiles.end();)if(!keep.count(it->first)){
    if(it->second.mesh.IsValid()) renderer.DestroyMesh(it->second.mesh);
@@ -315,6 +470,7 @@ void PlanetTiles::Prepare(Renderer& renderer,const std::vector<PlanetView>& view
  for(auto k:m_leaves){auto& t=m_tiles.at(k);t.morph=std::clamp(t.morph+(merging.count(k)?-amount:amount),0.,1.);}
  for(auto p:parents){bool done=true;for(auto c:children(p))done&=merging.count(c)&&m_tiles.at(c).morph==0;if(done){for(auto c:children(p))m_leaves.erase(c);m_leaves.insert(p);Ensure(p,1).morph=1;}}
  m_stats.buildMs=ms(buildStart);const auto uploadStart=std::chrono::steady_clock::now();IndexLeaves();
+ StitchEdges();
  auto ordered=Leaves();std::sort(ordered.begin(),ordered.end(),[](auto a,auto b){return std::tie(a.level,a.face,a.x,a.y)<std::tie(b.level,b.face,b.x,b.y);});
  for(auto k:ordered) RefreshMesh(m_tiles.at(k));
 
@@ -324,7 +480,15 @@ void PlanetTiles::Prepare(Renderer& renderer,const std::vector<PlanetView>& view
  for(auto it=m_tiles.begin();it!=m_tiles.end();)if(!keep.count(it->first)){if(it->second.mesh.IsValid()) renderer.DestroyMesh(it->second.mesh);
    if(it->second.weights.IsValid()) renderer.DestroyTexture(it->second.weights);
    it=m_tiles.erase(it);}else ++it;
- m_stats.uploadMs=ms(uploadStart);m_stats.leaves=unsigned(m_leaves.size());m_stats.resident=unsigned(m_tiles.size());size_t drawn=m_leaves.size();if(!m_cutouts.empty())for(auto k:m_leaves)if(Masked(k))--drawn;m_stats.triangles=unsigned(drawn)*surface.settings.segments*surface.settings.segments*2;m_stats.maximumPixelError=selection.maximumPixelError;m_stats.budgetLimited=selection.budgetLimited;m_stats.prepareMs=ms(start);
+ m_stats.uploadMs=ms(uploadStart);m_stats.leaves=unsigned(m_leaves.size());m_stats.resident=unsigned(m_tiles.size());
+ m_stats.stitchTriangles=0;
+ unsigned drawn=0;
+ for(auto k:m_leaves)if(!Masked(k)){
+     ++drawn;
+     m_stats.stitchTriangles+=unsigned(m_tiles.at(k).cuts.size());
+ }
+ m_stats.triangles=drawn*surface.settings.segments*surface.settings.segments*2 + m_stats.stitchTriangles;
+ m_stats.maximumPixelError=selection.maximumPixelError;m_stats.budgetLimited=selection.budgetLimited;m_stats.prepareMs=ms(start);
 }
 void PlanetTiles::Draw(Renderer& renderer,V origin, const std::array<TextureHandle,4> &layers) const {
     for (auto k : m_leaves) {
@@ -332,7 +496,7 @@ void PlanetTiles::Draw(Renderer& renderer,V origin, const std::array<TextureHand
         auto it=m_tiles.find(k);
         if (it==m_tiles.end() || !it->second.mesh.IsValid()) continue;
         const auto &tile=it->second;
-        const glm::vec3 position(tile.data.origin-origin);
+        const glm::vec3 position(m_meshOrigin-origin);
         if (!tile.weights.IsValid() || renderer.IsShadowPass()) {
             renderer.DrawMesh(tile.mesh,position,{1,0,0,0},glm::vec3(1),{},glm::vec3(.24f,.43f,.31f));
             continue;

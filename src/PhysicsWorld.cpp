@@ -913,11 +913,24 @@ void PhysicsWorld::SetCollisionSearchObserver(std::function<void(const Collision
 }
 
 void PhysicsWorld::ShiftOrigin(glm::dvec3 delta) {
+    ShiftOrigin(delta,{});
+}
+void PhysicsWorld::ShiftOrigin(glm::dvec3 delta, const std::vector<std::pair<BodyHandle,glm::vec3>>& anchors) {
     if (!OriginLimits::ValidTranslation(delta))
         throw std::invalid_argument("invalid origin translation");
     auto &w = *m_impl;
     if (w.stepping || w.coupledStep)
         throw std::logic_error("origin translation requires completed fixed boundary");
+    for (const auto &[handle, position] : anchors) {
+        auto *b = w.Get(handle);
+        if (!b || b->isDynamic || b->isKinematic)
+            throw std::invalid_argument("origin anchors require live static bodies");
+        const glm::dvec3 before(GetTransform(handle).position);
+        const double epsilon = 8 * std::numeric_limits<float>::epsilon() *
+                               (1 + glm::length(before) + glm::length(delta));
+        if (!(glm::length(before - delta - glm::dvec3(position)) <= epsilon))
+            throw std::invalid_argument("origin anchor is not the same absolute position");
+    }
     const auto shift = [&](glm::vec3 &p) { p = glm::vec3(glm::dvec3(p) - delta); };
     for (auto slot : w.aliveSlots) {
         auto &b = w.bodies[slot];
@@ -939,5 +952,13 @@ void PhysicsWorld::ShiftOrigin(glm::dvec3 delta) {
     for (auto &e : w.touchEvents)
         shift(e.point);
     w.tree.ShiftOrigin(delta);
+    for (const auto &[handle, position] : anchors) {
+        auto &b = *w.Get(handle);
+        const auto projected = position + b.rigidBody.orientation * b.shape.pivotOffset;
+        if (projected != b.rigidBody.position) {
+            b.rigidBody.position = b.previousPosition = projected;
+            w.RefreshProxy(b);
+        }
+    }
     w.overlapPairs.Invalidate();
 }

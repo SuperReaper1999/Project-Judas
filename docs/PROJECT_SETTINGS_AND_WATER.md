@@ -18,8 +18,9 @@ Open **File → Project Settings**. Save project settings separately from the sc
 | Experimental | Advanced Fluid Dynamics opt-in, warning and build availability |
 | Export | Scene policy, dependency closure and destination |
 
-Use **Draw water** on a planet or one of its attached patches for a Basic
-or Advanced pond or river. [Planet construction sites](PLANETARY_TERRAIN.md#planet-construction-sites)
+Use **Draw water** on the planet to add independent Basic ponds at a
+local site. Select a projected patch for the world-up Basic or Advanced
+pond and river workflow. [Planet construction sites](PLANETARY_TERRAIN.md#planet-construction-sites)
 explains patch coverage and radial gravity. The planar workflow below
 has separate limits.
 

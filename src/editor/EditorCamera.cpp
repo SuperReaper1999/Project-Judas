@@ -64,12 +64,12 @@ glm::vec3 EditorCamera::Forward() const {
         return {0, 0, -1};
     const float yaw = glm::radians(m_yawDegrees);
     const float pitch = glm::radians(m_pitchDegrees);
-    return glm::normalize(
+    return glm::normalize(m_basis *
         glm::vec3(std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)));
 }
 
 glm::vec3 EditorCamera::Right() const {
-    return glm::normalize(glm::cross(Forward(), glm::vec3(0.0f, 1.0f, 0.0f)));
+    return m_2d ? glm::vec3(1,0,0) : glm::normalize(glm::cross(Forward(), m_basis[1]));
 }
 
 glm::vec3 EditorCamera::Up() const {
@@ -88,7 +88,7 @@ void EditorCamera::UpdateLocal(float deltaSeconds, bool lookActive, int mouseDel
 
     glm::vec3 move = Forward() * movementAxes.z;
     move += Right() * movementAxes.x;
-    move += glm::vec3(0.0f, movementAxes.y, 0.0f);
+    move += m_basis[1] * movementAxes.y;
     if (glm::length(move) > 0.0f) {
         m_position += glm::normalize(move) * m_moveSpeed * (fast ? 4.0f : 1.0f) * deltaSeconds;
     }
@@ -111,6 +111,8 @@ void EditorCamera::ShiftOrigin(glm::dvec3 delta) {
 }
 
 glm::mat4 EditorCamera::ViewMatrix() const {
+    if (!m_2d && m_basis != glm::mat3(1))
+        return glm::translate(glm::lookAt(glm::vec3(0), Forward(), m_basis[1]), -m_position);
     return glm::lookAt(m_position, m_position + Forward(), glm::vec3(0.0f, 1.0f, 0.0f));
 }
 
@@ -174,7 +176,15 @@ void EditorCamera::Dolly(float wheelSteps) {
     m_focusDistance = next;
 }
 
+void EditorCamera::SetSurfaceView(glm::mat3 basis, glm::vec3 target, float distance) {
+    Set2D(false);
+    SetPose({}, 180, -71);
+    m_basis = basis;
+    LookAt(target, distance);
+}
+
 void EditorCamera::SetPose(const glm::vec3 &position, float yawDegrees, float pitchDegrees) {
+    m_basis = glm::mat3(1);
     m_position = position;
     m_yawDegrees = yawDegrees;
     m_pitchDegrees = std::clamp(pitchDegrees, -89.0f, 89.0f);

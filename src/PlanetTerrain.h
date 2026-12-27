@@ -26,6 +26,7 @@ struct PlanetPaintStroke {
  double width=0;
  std::vector<glm::dvec3> path;
 };
+class PlanetGeography;
 struct PlanetSettings {
  double radius=6371000;glm::dvec3 center{0};glm::dquat rotation{1,0,0,0};
  unsigned segments=16,maxLevel=24,maxTiles=384,maxResident=768,buildsPerFrame=4;
@@ -37,6 +38,9 @@ struct PlanetSettings {
  std::vector<PlanetPaintStroke> paint;
  std::array<std::string,4> paintTextures{};
  std::array<glm::vec3,4> palette{{{.25f,.36f,.12f},{.38f,.30f,.19f},{.42f,.43f,.40f},{.7f,.65f,.48f}}};
+ // Authored local layers. Scene history shares the immutable revision and
+ // unaffected pages, independent of the render/collision residency.
+ std::shared_ptr<const PlanetGeography> geography;
 };
 bool ValidatePlanetSettings(const PlanetSettings&,std::string&);
 unsigned PlanetCollisionLevel(const PlanetSettings&);

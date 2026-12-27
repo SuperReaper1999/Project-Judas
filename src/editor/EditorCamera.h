@@ -92,6 +92,7 @@ class EditorCamera {
     // Moves the camera to look at `point` from `distance` away along its
     // current forward direction.
     void LookAt(const glm::vec3 &point, float distance);
+    void SetSurfaceView(glm::mat3 basis, glm::vec3 target, float distance);
     void SetPose(const glm::vec3 &position, float yawDegrees, float pitchDegrees);
 
     // Translate editor-owned positions after a validated world-chart change.
@@ -111,6 +112,7 @@ class EditorCamera {
 
   private:
     bool m_2d = false;
+    glm::mat3 m_basis{1};
     float m_orthoHeight = 10;
     glm::vec3 m_savedPosition{0};
     float m_savedYaw = 0, m_savedPitch = 0, m_savedFocus = 8;

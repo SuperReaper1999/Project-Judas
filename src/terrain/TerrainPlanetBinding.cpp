@@ -1,4 +1,5 @@
 #include "TerrainPlanetBinding.h"
+#include "planet/PlanetGeography.h"
 #include "AssetDatabase.h"
 #include "PlanetTiles.h"
 #include "PlanetMaterial.h"
@@ -100,6 +101,8 @@ bool ValidatePlanetBinding(const SceneObject &object, const Source &source,
     if (object.prefabRoot || object.parent)
         return fail("planetary terrain is a scene-owned geographic patch, not a movable prefab");
     const auto &chart = *source.chart;
+    if (parent->planet->geography && parent->planet->geography->Intersects(chart.tile))
+        return fail("Planet work crosses a projected terrain patch. Keep its independent collision and bed clear.");
     if (chart.radius != parent->planet->radius ||
         chart.surfaceFingerprint != PlanetGeometryFingerprint(*parent->planet))
         return fail("planet terrain source changed; regenerate its geographic patch before Play");

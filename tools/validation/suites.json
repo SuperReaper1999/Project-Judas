@@ -135,6 +135,11 @@
       ]
     },
     {
+      "name": "planet-geography",
+      "target": "judas_planet_geography_tests",
+      "groups": ["terrain", "physics"]
+    },
+    {
       "name": "planet-terrain",
       "target": "judas_planet_terrain_tests",
       "groups": ["terrain", "physics"]
