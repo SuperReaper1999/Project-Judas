@@ -37,6 +37,12 @@ Supply a fresh scratch path. The test automates document edits and drives
 a copy of Vehicle V2 Workshop with steering and throttle inputs.
 
 To draw a local bend across a cube seam select the planet, then **Draw road**. See [Planet construction sites](PLANETARY_TERRAIN.md#planet-construction-sites). The planar workflow below has separate limits.
+New planetary approaches share a curved frame with their junction.
+Choose **Join end to junction** explicitly. Keep graded shoulders
+separate. A protected bridge checks the waterline at the banked edges.
+The automated Ridge drive in `tests/world02/ridge.py` uses a moved
+four-way junction at latitude 45°, longitude 0°. It compares live tyre
+contact, foundation ray hits and origin shifts with a cold game load.
 
 ## Profiles and construction
 

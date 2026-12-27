@@ -27,6 +27,15 @@ void build(CollisionAsset& a){
   }a.nodes[index]=node;return index;
  };recurse(recurse,0,a.faces.size());
 }
+// Classify an undirected edge exactly once, with the same rule on import
+// and load. The two point/plane distances scale with opposite triangle
+// altitudes, so testing only one distance depends on face ordering.
+bool activeCrease(const CollisionAsset &a,const CollisionFace &x,unsigned e,const CollisionFace &y,unsigned j){
+ const auto distance=[&](const CollisionFace &f,const CollisionFace &g,unsigned side){
+  return glm::dot(f.normal,a.vertices[g.vertices[(side+2)%3]]-a.vertices[f.vertices[0]]);
+ };
+ return glm::dot(x.normal,y.normal)<1-1e-10 && std::min(distance(x,y,j),distance(y,x,e))< -1e-9;
+}
 void topology(CollisionAsset& a,const MeshData* source=nullptr,CollisionDiagnostic* diagnostic=nullptr,const glm::dmat4& transform=glm::dmat4(1)){
  auto fail=[&](const char* code,const char* message,unsigned face,unsigned first,unsigned second,unsigned third=UINT32_MAX){
   CollisionDiagnostic d;d.code=code;d.sourceFace=a.faces.at(face).source;d.action="Select the reported source location; use explicit collision cleanup or a separate physical source. Visual import remains valid.";d.point=(a.vertices.at(first)+a.vertices.at(second))*.5;d.minimum=glm::min(a.vertices.at(first),a.vertices.at(second));d.maximum=glm::max(a.vertices.at(first),a.vertices.at(second));
@@ -42,7 +51,7 @@ void topology(CollisionAsset& a,const MeshData* source=nullptr,CollisionDiagnost
  for(unsigned f=0;f<a.faces.size();++f){auto& t=a.faces[f];auto x=a.vertices[t.vertices[0]],y=a.vertices[t.vertices[1]],z=a.vertices[t.vertices[2]];t.normal=glm::normalize(glm::cross(y-x,z-x));for(unsigned e=0;e<3;++e)edges[std::minmax(t.vertices[e],t.vertices[(e+1)%3])].push_back({f,e});}
  for(auto& [key,uses]:edges){(void)key;if(uses.size()>2)fail("nonmanifold-edge","nonmanifold collision edge; split/correct source topology",uses.front().first,key.first,key.second);if(uses.size()==2){auto [f,e]=uses[0];auto [g,j]=uses[1];auto& x=a.faces[f];auto& y=a.faces[g];if(x.vertices[e]==y.vertices[j])fail("inconsistent-winding","inconsistent adjacent winding",f,key.first,key.second);x.adjacent[e]=g;y.adjacent[j]=f;
   // Convex crease is active; a coplanar/concave shared edge is not a barrier.
-  auto third=a.vertices[y.vertices[(j+2)%3]];double side=glm::dot(x.normal,third-a.vertices[x.vertices[0]]);bool active=side< -1e-9 && glm::dot(x.normal,y.normal)<1-1e-10;x.active[e]=y.active[j]=active;
+  x.active[e]=y.active[j]=activeCrease(a,x,e,y,j);
  }}
  // Report T junctions rather than pretending that ambiguous edge adjacency is welded.
  // O(V*boundary edges), cook only, bounded input. No proximity welding of sheets.
@@ -144,9 +153,7 @@ bool DecodeCollisionAsset(const std::vector<uint8_t>& bytes,CollisionAsset& out,
   const auto& g=a.faces[other];bool reciprocal=false;
   for(unsigned j=0;j<3;++j)if(g.vertices[j]==f.vertices[(e+1)%3]&&g.vertices[(j+1)%3]==f.vertices[e]){
    reciprocal=g.adjacent[j]==int(i)&&g.active[j]==f.active[e];
-   double side=glm::dot(f.normal,a.vertices[g.vertices[(j+2)%3]]-a.vertices[f.vertices[0]]);
-   bool active=side< -1e-9&&glm::dot(f.normal,g.normal)<1-1e-10;
-   if(active!=f.active[e])throw std::runtime_error("cooked edge classification mismatch");
+   if(activeCrease(a,f,e,g,j)!=f.active[e])throw std::runtime_error("cooked edge classification mismatch");
   }
   if(!reciprocal)throw std::runtime_error("nonreciprocal cooked adjacency");
  }}

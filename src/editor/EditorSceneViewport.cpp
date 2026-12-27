@@ -526,6 +526,27 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                                    !navigation.rightDown;
     auto &session = context.panels.session;
     using Tool = EditorToolSession;
+    if (session.placeBase) {
+        auto &doc=context.document;
+        auto *target=doc.GetScene().Find(session.placeBase);
+        auto &status=context.panels.status;
+        if(!target || !target->planet || !(std::abs(session.latitude)<=90 && std::abs(session.longitude)<=180))
+            status="Choose a valid place on the planet first.";
+        else if(!terrain || terrain->Guard(context.panels)){
+            const auto lat=glm::radians(session.latitude),lon=glm::radians(session.longitude);
+            PlanetFrame frame{{std::cos(lat)*std::sin(lon),std::sin(lat),std::cos(lat)*std::cos(lon)},0};
+            frame.altitude=PlanetSurface(PlanetGeography::GroundOnly(*target->planet)).HeightAt(frame.axis);
+            frame.bearing=glm::radians(double(session.bearing));
+            if(PlanetConstruction::Foundation(context,session.placeBase,session.foundation,frame,
+                    {session.baseWidth*.5f,.15f,session.baseDepth*.5f},session.levelBase,status)) {
+                session.active=Tool::Select;
+                session.visitPlanet=session.placeBase;
+                session.visitFeature=doc.Selected();
+                status="Foundation placed. Parent building parts to this base. Save the scene to keep it.";
+            }
+        }
+        session.placeBase=0;
+    }
     if (session.visitPlanet) {
         auto &doc=context.document;
         const auto &scene=doc.GetScene();
@@ -626,6 +647,8 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         const auto &s=*parent->planet;
         if(!draft.frame && active && viewportOwnsMouse && !brushOwns && ImGui::IsMouseClicked(0))
             PlanetConstruction::Pick(s,scene.Settings().worldOrigin+glm::dvec3(roadOrigin),glm::dvec3(roadRay),draft.frame,draft.message);
+        if constexpr (std::is_same_v<std::decay_t<decltype(draft)>,RoadSpline::Draft>)
+            if(draft.frame && !draft.object && draft.points.empty())draft.frame.arcRadius=s.radius+draft.frame.altitude;
         if(!draft.frame) {
             if(escape)run(gizmoLines,roadOrigin,roadRay);
             return active;

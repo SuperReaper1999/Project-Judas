@@ -6,7 +6,7 @@
 #include <tuple>
 
 namespace TerrainV2 {
-void ConformChunkTopology(MeshData &mesh, float binWidth) {
+void ConformChunkTopology(MeshData &mesh, float binWidth, double edgeTolerance) {
     using Position = std::tuple<float, float, float>;
     std::map<Position, unsigned> positions;
     std::vector<unsigned> remap(mesh.vertices.size());
@@ -50,7 +50,7 @@ void ConformChunkTopology(MeshData &mesh, float binWidth) {
                             continue;
                         const glm::dvec3 offset = glm::dvec3(mesh.vertices[i].position) - p;
                         const double t = glm::dot(offset, d) / length;
-                        if (t > 1e-9 && t < 1 - 1e-9 && glm::length(offset - t * d) < 1e-9)
+                        if (t > 1e-9 && t < 1 - 1e-9 && glm::length(offset - t * d) < edgeTolerance)
                             sorted.emplace_back(t, i);
                     }
                 }
@@ -62,7 +62,10 @@ void ConformChunkTopology(MeshData &mesh, float binWidth) {
     };
     std::vector<uint32_t> result;
     result.reserve(mesh.indices.size());
+    std::vector<unsigned> starts;
+    if (!mesh.primitives.empty()) starts.reserve(mesh.indices.size()/3 + 1);
     for (size_t t = 0; t < mesh.indices.size(); t += 3) {
+        if (!mesh.primitives.empty()) starts.push_back(unsigned(result.size()));
         unsigned ids[3] = {mesh.indices[t], mesh.indices[t + 1], mesh.indices[t + 2]};
         std::vector<unsigned> boundary;
         for (unsigned e = 0; e < 3; ++e) {
@@ -91,6 +94,14 @@ void ConformChunkTopology(MeshData &mesh, float binWidth) {
         mesh.vertices.push_back(center);
         for (unsigned i = 0; i < boundary.size(); ++i)
             result.insert(result.end(), {pivot, boundary[i], boundary[(i + 1) % boundary.size()]});
+    }
+    if (!mesh.primitives.empty()) {
+        starts.push_back(unsigned(result.size()));
+        for (auto &p : mesh.primitives) {
+            const auto begin=starts.at(p.first/3);
+            p.count=starts.at((p.first+p.count)/3)-begin;
+            p.first=begin;
+        }
     }
     mesh.indices = std::move(result);
 }

@@ -109,7 +109,10 @@ inline bool GradePlanarDeck(TerrainV2::Source& grid,const MeshData& deck,glm::ve
         changed|=value!=grid.heights[i];
         grid.heights[i]=value;
     }
-    if(!changed){error="No terrain changes. Check the deck height and clearance.";return false;}
+    // A geographic grade reserves its footprint even on perfectly level ground.
+    // An empty/protected footprint and an ordinary no-op tile edit still fail.
+    if(!changed && (!footprint || std::find(footprint->begin(),footprint->end(),1)==footprint->end())){
+        error="No terrain changes. Check the deck height and clearance.";return false;}
     return true;
 }
 }

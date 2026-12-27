@@ -22,6 +22,9 @@ struct EditorToolSession {
     // View-only location request. Unapplied tools retain their own immutable anchor.
     uint64_t visitPlanet = 0, visitFeature = 0;
     double latitude = 0, longitude = 0;
+    uint64_t placeBase=0, foundation=0;
+    float baseWidth=8, baseDepth=6, bearing=0;
+    bool levelBase=false;
     uint64_t stampOwner = 0;
     double stampRadius = 12, stampHeight = 2;
     int stampLayer = -1;

@@ -1,4 +1,5 @@
 #include "planet/PlanetGeography.h"
+#include "editor/PlanetRoad.h"
 #include "PlanetTiles.h"
 #include "PlanetPaint.h"
 #include "terrain/TerrainPlanetChart.h"
@@ -242,6 +243,104 @@ void groundTests() {
             "removing projected bed returns original ground pages and source");
 }
 
+void construction() {
+    PlanetFrame frame{glm::normalize(V(0,1,1)),0,1024};
+    for(double x:{-129.,0.,57.2})for(double z:{-64.,0.,118.}){
+        V p(x,1.2,z);
+        auto q=frame.Embed(p);
+        require(glm::length(frame.Coordinates(q)-p)<1e-10,"arc placement round trip");
+        const auto basis=frame.Differential(p);
+        require(std::abs(glm::length(q+V(0,1024,0))-1025.2)<1.e-10 &&
+                glm::length(basis[1]-glm::normalize(q+V(0,1024,0)))<1.e-10,"height and bank use local up");
+        for(int i=0;i<3;++i) {
+            V delta(0);delta[i]=.001;
+            require(glm::length(basis[i]-(frame.Embed(p+delta)-frame.Embed(p-delta))/.002)<1e-8,
+                    "normal transform agrees with curved surface");
+        }
+    }
+    MeshData paint;
+    for(auto v:{V(-2,0,0),V(2,0,0),V(2,0,1),V(0,0,0),V(0,0,-1)})
+        paint.vertices.push_back({glm::vec3(v),{0,1,0}});
+    paint.indices={0,1,2,0,3,4,4,3,1};
+    paint.primitives={{0,3,0},{3,6,1}};
+    PlanetRoad::ClosePaintEdges(paint);
+    require(paint.primitives[0].count==12 && paint.primitives[1].first==12 &&
+            paint.primitives[1].count==6 && paint.indices.size()==18,
+            "paint edge vertex subdivides asphalt without moving the material boundary");
+    MeshData deck;
+    for(float z:{-41.f,41.f})for(float x:{-4.f,4.f})deck.vertices.push_back({{x,0,z},{0,1,0}});
+    deck.indices={0,2,1,2,3,1};
+    deck.primitives={{0,3,0},{3,3,1}};
+    require(PlanetRoad::Project(deck,frame,V(0),false,error) && deck.indices.size()>6 &&
+            deck.primitives[0].count==deck.primitives[1].first &&
+            deck.primitives[1].first+deck.primitives[1].count==deck.indices.size(),"deck cut consistently across materials");
+    for(size_t i=0;i<deck.indices.size();i+=3) {
+        V middle(0);
+        for(int j=0;j<3;++j)middle+=V(deck.vertices[deck.indices[i+j]].position)/3.;
+        require(std::abs(glm::length(middle+V(0,1024,0))-1024)<.004,"bounded sag between computed samples");
+    }
+    require(!PlanetRoad::Project(deck,frame,V(300,0,0),false,error),"reject overlong arc before cooking");
+
+    PlanetSettings s0=world();s0.radius=1024;
+    auto pond=make(s0,11,frame.axis);
+    RoadSpline::Bend span;
+    for(float z:{-7.f,7.f})span.rows.push_back({{0,.6f,z},{1,0,0},0});
+    require(!PlanetRoad::Crossing(s0,frame,span,{},7,0,pond,error),"ordinary road cannot pave over water");
+    span.rows[1].skipGrade=true;
+    require(PlanetRoad::Crossing(s0,frame,span,{},7,0,pond,error),"protected bridge clears water");
+    span.rows[1].right.y=.25f;
+    require(!PlanetRoad::Crossing(s0,frame,span,{},7,0,pond,error),"banked edge lacks clearance");
+    require(PlanetRoad::Crossing(s0,frame,span,{14,0,0},7,0,pond,error),"nearby shore unaffected");
+
+    Scene scene;
+    auto root=scene.CreateObject("World").id;
+    auto &pad=scene.CreateObject("House base");
+    auto &planet=scene.Find(root)->planet;
+    planet=world();
+    PlanetFeature p;
+    p.id=pad.id;
+    p.halfExtents={3,.15f,5};
+    p.foundation=true;
+    p.frame={glm::normalize(V(1,1,-1)),0,0,.7};
+    p.local.y=.15f;
+    auto home=p.frame.Origin(*planet,{});
+    scene.Settings().worldOrigin=home;
+    pad.transform.position=p.Position(*planet,home);
+    pad.transform.rotation=glm::quat(glm::quat_cast(p.frame.Rotation(*planet)));
+    pad.render.emplace();pad.body.emplace();
+    pad.render->halfExtents=pad.body->halfExtents=p.halfExtents;
+    put(*planet,p);
+    auto id=pad.id;
+    auto &house=scene.CreateObject("Building");
+    house.parent=id;
+    house.transform.position={0,2,0};
+    house.render.emplace();
+    uint64_t child=house.id;
+    std::string text;
+    Scene loaded;
+    require(SaveSceneToString(scene,text) && LoadSceneFromString(text,loaded,error) &&
+          ScenesEqual(scene,loaded),"ungraded structure, bearing and child reopen");
+    auto s=*loaded.Find(root)->planet;
+    auto old=PlanetGeography::Find(s,id)->revision;
+    RuntimeWorld w;
+    require(w.Build(loaded,nullptr,error),"ordinary structure with child builds");
+    for(int i=0;i<20;++i){
+        V target=home+(i%2?V(0):V(1024,230,4087));
+        require(w.RequestOrigin(target,error) && w.CommitOrigin(),"building rebase");
+        auto &a=w.RuntimeDefinition(id)->transform;
+        require(a.position==p.Position(s,w.Settings().worldOrigin) && PlanetGeography::Find(*w.RuntimeDefinition(root)->planet,id)->revision==old,
+                "building placement and revision unchanged");
+        require(glm::distance(w.RuntimeDefinition(child)->transform.position,a.position+a.rotation*glm::vec3(0,2,0))<.003f,
+                "child still aligned with anchored base");
+    }
+    loaded.Find(id)->body->halfExtents.x+=.1;
+    require(!PlanetGeography::ValidateOwners(loaded,error),"changed foundation collision rejected");
+    PlanetFeature route;
+    route.id=13;route.frame=frame;
+    route.mesh=route.collider=std::string(32,'c');
+    require(!PlanetGeography::Replace(s,route,"",error),"baked to a different planet scale");
+}
+
 void sceneTest() {
     Scene scene;
     auto &host=scene.CreateObject("World");
@@ -269,6 +368,7 @@ void sceneTest() {
 int main() {
     try {
         continuity();
+        construction();
         revisionTests();
         sceneTest();
         groundTests();

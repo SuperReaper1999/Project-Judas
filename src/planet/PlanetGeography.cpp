@@ -28,7 +28,10 @@ std::string Source(const PlanetFeature &p) {
     out.imbue(std::locale::classic());
     out<<std::setprecision(17)<<p.id<<' '<<p.frame.axis.x<<' '<<p.frame.axis.y<<' '<<p.frame.axis.z
        <<' '<<p.frame.altitude<<' '<<std::setprecision(9)<<p.local.x<<' '<<p.local.y<<' '<<p.local.z;
-    if(!p.mesh.empty())out<<" road "<<p.mesh<<' '<<p.collider;
+    if(p.foundation)out<<" pad "<<std::setprecision(17)<<p.frame.bearing<<' '<<std::setprecision(9)
+        <<p.halfExtents.x<<' '<<p.halfExtents.y<<' '<<p.halfExtents.z;
+    else if(p.frame.arcRadius)out<<" arc "<<std::setprecision(17)<<p.frame.arcRadius<<' '<<p.mesh<<' '<<p.collider;
+    else if(!p.mesh.empty())out<<" road "<<p.mesh<<' '<<p.collider;
     else {
         out<<" pond "<<p.bank<<' '<<p.halfExtents.x<<' '<<p.halfExtents.y<<' '<<p.halfExtents.z<<' '<<p.footprint.size();
         for(auto v:p.footprint)out<<' '<<v.x<<' '<<v.y;
@@ -54,7 +57,11 @@ bool Read(std::istream &in,PlanetFeature &p) {
     auto &d=p.frame.axis;
     std::string kind;
     if(!(in>>p.id>>d.x>>d.y>>d.z>>p.frame.altitude>>p.local.x>>p.local.y>>p.local.z>>kind))return false;
-    if(kind=="road") {
+    if(kind=="pad"){
+        p.foundation=true;
+        if(!(in>>p.frame.bearing>>p.halfExtents.x>>p.halfExtents.y>>p.halfExtents.z))return false;
+    }else if(kind=="road" || kind=="arc") {
+        if(kind=="arc" && (!(in>>p.frame.arcRadius) || !(p.frame.arcRadius>0)))return false;
         if(!(in>>p.mesh>>p.collider) || p.mesh.size()!=32 || p.collider.size()!=32)return false;
     }else if(kind=="pond") {
         unsigned count;
@@ -86,9 +93,13 @@ bool Read(std::istream &in,PlanetFeature &p) {
 }
 
 bool IsValid(const PlanetFeature &p) {
-    if(!p.id || p.id>uint64_t(INT64_MAX) || !(std::abs(glm::length(p.frame.axis)-1)<1e-10) ||
+    if(!(p.frame.arcRadius>=0 && std::isfinite(p.frame.arcRadius)) || !p.id || p.id>uint64_t(INT64_MAX) || !(std::abs(glm::length(p.frame.axis)-1)<1e-10) ||
        !std::isfinite(p.frame.altitude) || !std::isfinite(glm::length(p.local)) ||
-       (p.nodes.empty() && p.mesh.empty()) || p.nodes.size()>WorkSamples)return false;
+       p.nodes.size()>WorkSamples)return false;
+    if(p.foundation)return p.mesh.empty() && !p.frame.arcRadius && p.collider.empty() && p.footprint.empty() &&
+        std::abs(p.frame.bearing)<=glm::pi<double>() && p.local==glm::vec3(0,p.halfExtents.y,0) &&
+        glm::all(glm::greaterThan(p.halfExtents,glm::vec3(0))) && glm::all(glm::lessThanEqual(p.halfExtents,glm::vec3(64)));
+    if(p.frame.bearing || (p.mesh.empty() && (p.frame.arcRadius || p.nodes.empty())))return false;
     if(!p.mesh.empty())
         return p.mesh.size()==32 && p.collider.size()==32 && p.footprint.empty() &&
                p.mesh.find_first_not_of("0123456789abcdef")==std::string::npos &&
@@ -104,7 +115,32 @@ bool IsValid(const PlanetFeature &p) {
 
 glm::dmat3 PlanetFrame::Basis() const {
     auto x=glm::normalize(glm::cross(std::abs(axis.y)<.99 ? V(0,1,0) : V(0,0,-1),axis));
-    return {x,axis,glm::cross(x,axis)};
+    const auto z=glm::cross(x,axis);
+    return {x*cos(bearing)-z*sin(bearing),axis,z*cos(bearing)+x*sin(bearing)};
+}
+V PlanetFrame::Embed(V p) const {
+    if(!arcRadius)return p;
+    double r=std::hypot(p.x,p.z);
+    if(!r)return p;
+    double angle=r/arcRadius, scale=(arcRadius+p.y)*std::sin(angle)/r;
+    // Avoid subtracting two nearly equal planet radii at the anchor.
+    double half=std::sin(angle*.5);
+    return {p.x*scale,p.y-2*(arcRadius+p.y)*half*half,p.z*scale};
+}
+V PlanetFrame::Coordinates(V p) const {
+    if(!arcRadius)return p;
+    double r=std::hypot(p.x,p.z), y=arcRadius+p.y;
+    double f=r?arcRadius*std::atan2(r,y)/r:1.;
+    return {p.x*f,std::hypot(r,y)-arcRadius,p.z*f};
+}
+glm::dmat3 PlanetFrame::Differential(V p) const {
+    if(!arcRadius)return glm::dmat3(1);
+    const double r=std::hypot(p.x,p.z),a=r/arcRadius,k=1+p.y/arcRadius;
+    if(r<1.e-9)return {{k,0,0},{0,1,0},{0,0,k}};
+    const V along(p.x/r,0,p.z/r),up(0,1,0),across(-along.z,0,along.x);
+    return glm::outerProduct(k*(cos(a)*along-sin(a)*up),along) +
+           glm::outerProduct(sin(a)*along+cos(a)*up,up) +
+           glm::outerProduct(k*(sin(a)/a)*across,across);
 }
 glm::dmat3 PlanetFrame::Rotation(const PlanetSettings &s) const {
     return glm::mat3_cast(glm::normalize(s.rotation))*Basis();
@@ -150,7 +186,12 @@ bool PlanetGeography::ValidateOwners(const Scene &scene,std::string &error) {
             if(t.scale!=glm::vec3(1) || glm::distance(position,t.position)>.0001f ||
                std::min(glm::length(q-t.rotation),glm::length(q+t.rotation))>1e-5f)
                 return Fail(error,"Edit this feature in Draw road or Draw water. Its position and up follow the planet.");
-            if(p->mesh.empty()) {
+            if(p->foundation) {
+                if(!o->render || !o->body || o->body->motion!=SceneBodyMotion::Static ||
+                   o->render->shape!=SceneShape::Box || o->body->shape!=SceneShape::Box ||
+                   o->body->halfExtents!=p->halfExtents || o->render->halfExtents!=p->halfExtents)
+                    return Fail(error,"Edit the anchored building base in Foundation. Keep its static box and collision together.");
+            }else if(p->mesh.empty()) {
                 if(!o->basicWater || o->body || o->fluidVolume || o->basicWater->halfExtents!=p->halfExtents ||
                    o->basicWater->footprint!=p->footprint)
                     return Fail(error,"Use Draw water to reshape the pond and its bed together.");
@@ -308,6 +349,8 @@ bool PlanetGeography::Replace(PlanetSettings &s,PlanetFeature p,const std::strin
         draft->m_level=LevelFor(s);
         draft->m_base=TerrainV2::PlanetGeometryFingerprint(s);
     }
+    if(p.frame.arcRadius && p.frame.arcRadius!=s.radius+p.frame.altitude)
+        return Fail(error,"The road projection does not match its ground radius.");
     if(!draft->Update(old,&p,error))return false;
     auto next=s;
     next.geography=draft;
@@ -345,6 +388,7 @@ bool PlanetGeography::Decode(PlanetSettings &s,const std::string &text,std::stri
         if(!(in>>hash) || hash.size()!=64 || !Read(in,p) || p.id<=last)
             return Fail(error,"Invalid planetary feature source or duplicate owner.");
         last=p.id;
+        if(p.frame.arcRadius && p.frame.arcRadius!=s.radius+p.frame.altitude)return Fail(error,"Road arc radius changed.");
         if(!draft->Update(nullptr,&p,error))return false;
         if(draft->m_features.at(last)->revision!=hash)return Fail(error,"Damaged planetary feature revision.");
     }

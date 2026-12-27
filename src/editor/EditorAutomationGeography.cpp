@@ -61,8 +61,9 @@ void EditorAutomation::RunHarbourCheck() {
         }
     };
     const bool corner=std::string(std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS"))=="corner";
+    const bool ridge=std::string(std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS"))=="ridge";
     const bool far=!corner && frame>=176 && frame<237;
-    const PlanetFrame basis{corner?glm::normalize(glm::dvec3(1)):far?glm::dvec3(0,-.5,-std::sqrt(.75)):glm::normalize(glm::dvec3(1,0,1)),0};
+    const PlanetFrame basis{ridge?glm::normalize(glm::dvec3(0,1,1)):corner?glm::normalize(glm::dvec3(1)):far?glm::dvec3(0,-.5,-std::sqrt(.75)):glm::normalize(glm::dvec3(1,0,1)),0};
     const PlanetConstruction::Space space(planet,basis,scene.Settings().worldOrigin);
     auto pointer=[&](float x,float z,int button) {
         const auto &v=ui.workspace.viewport;
@@ -98,6 +99,104 @@ void EditorAutomation::RunHarbourCheck() {
     auto snapshot=[&](int at,const char *suffix) {
         if(frame==at)screenshot(std::string(autotest)+"."+suffix+".png");
     };
+    if(ridge){
+        auto state=[&](int t,int n,const char *what){
+            if(frame!=t)return;
+            std::fprintf(stderr,"[Ridge %d] %s | %s | %llu %zu points %d %d/%d\n",frame,
+                ui.status.c_str(),view.road.message.c_str(),view.road.object,view.road.points.size(),
+                view.road.layout,ui.session.roadDirty,view.road.selected);
+            navigationCheck(planet.geography && planet.geography->Features().size()==size_t(n) &&
+                            record(1099+n) && !ui.session.roadDirty,what);
+        };
+        choose(12);
+        site(16,45,0);
+        if(frame==27)view.camera.Dolly(-4);
+        click(30,"Inspector","Draw road");
+        click(36,"Road draft","Crossroads");
+        place(42,1.4f,0);
+        click(51,"Road draft","Grade ground under road");
+        click(55,"Road draft","Apply & grade");
+        state(62,1,"one graded cross-face junction");
+        snapshot(63,"junction");
+        for(int n=0;n<4;++n){
+            const int t=66+42*n;
+            // Return to the planet for the first approach, so the end
+            // really is picked in a different local frame from the node.
+            if(!n){
+                back(t);choose(t+4);
+                click(t+8,"Inspector","Draw road");
+            }else click(t+8,"Road draft","Start another road or junction");
+            float x=n==2?1:n==3?-1:0,z=n==0?1:n==1?-1:0;
+            place(t+14,39*x,(n==1?55:34)*z);
+            place(t+21,1.4f+11*x,11*z);
+            click(t+27,"Road draft","Join end to junction");
+            if(frame==t+30){
+                if(!view.road.links[1].node)std::fprintf(stderr,"[Ridge] join: %s\n",view.road.message.c_str());
+                navigationCheck(view.road.links[1].node==1100 && record(1100) &&
+                                view.road.frame==record(1100)->frame,"explicit geographical Join");
+            }
+            click(t+32,"Road draft","Apply road");
+            state(t+39,2+n,"installed connected approach");
+        }
+        snapshot(234,"before");
+        back(236);choose(241,1100);
+        click(247,"Inspector component properties","Edit road");
+        static std::string prior,final;
+        if(frame==253 && planet.geography)prior=planet.geography->Encode();
+        if(frame==252)view.camera.Dolly(4);
+        drag(255,1.4f,0,-1.4f,0);
+        click(268,"Road draft","Apply & grade");
+        state(275,5,"moved junction, retained all approaches");
+        if(frame==275 && planet.geography){
+            final=planet.geography->Encode();
+            for(unsigned i=1100;i<=1104;++i)
+                navigationCheck(record(i) && prior.find(record(i)->revision)==std::string::npos,
+                                "all five source revisions replaced");
+        }
+        key(279,ImGuiKey_Z);
+        if(frame==285)navigationCheck(planet.geography && planet.geography->Encode()==prior,"one Undo restored all ports");
+        key(288,ImGuiKey_Y);
+        if(frame==294)navigationCheck(planet.geography && planet.geography->Encode()==final,"one Redo restored network");
+        snapshot(295,"after");
+        back(297);choose(301);
+        site(305,45,2.2);
+        click(317,"Inspector","Building foundation","Go to a place");
+        auto pad=[&](int at,const char *label){
+            if(frame==at)if(auto *w=ImGui::FindWindowByName("Inspector")){
+                auto tree=ImHashStr("Building foundation",0,w->GetID("Go to a place"));
+                ImGui::ActivateItemByID(ImHashStr(label,0,tree));
+            }
+        };
+        pad(324,"Level ground beneath base");
+        pad(330,"Place foundation");
+        if(frame==334){
+            navigationCheck(planet.geography && planet.geography->Encode()==final && !record(1105) &&
+                 ui.status.find("foundation")!=std::string::npos,"foundation on an ungraded approach rejected");
+            ui.session.longitude=3.9;
+        }
+        pad(337,"Place foundation");
+        state(343,6,"level foundation on the seam");
+        snapshot(343,"foundation");
+        if(frame==343)navigationCheck(record(1105) && record(1105)->foundation && record(1105)->nodes.size()>100,
+                                      "foundation owns graded footprint");
+        key(345,ImGuiKey_Z);
+        if(frame==349)navigationCheck(planet.geography && planet.geography->Encode()==final,"building undo preserved network");
+        key(352,ImGuiKey_Y);
+        key(360,ImGuiKey_S);
+        if(frame==371){
+            navigationCheck(!doc.IsDirty() && record(1105),"Ridge saved");
+            if(planet.geography)for(auto &[id,p]:planet.geography->Features()){
+                std::set<unsigned> faces;
+                for(auto n:p->nodes)faces.insert(n.face);
+                if(id==1100 || id==1105)navigationCheck(faces.size()==2 && faces.count(2) && faces.count(4),
+                                                       "shared +Y/+Z ground");
+                std::fprintf(stderr,"[Ridge revision] %llu %s %zu nodes %zu faces\n",
+                       (unsigned long long)id,p->revision.c_str(),p->nodes.size(),faces.size());
+            }
+            app.m_quit=true;
+        }
+        return;
+    }
     if(corner) {
         choose(12);
         site(16,glm::degrees(std::asin(1./std::sqrt(3.))),45);

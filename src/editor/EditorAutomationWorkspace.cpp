@@ -1053,7 +1053,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         if(frame==38)app.m_quit=true;
         return;
     }
-    if (std::string(route)=="harbour" || std::string(route)=="corner") { RunHarbourCheck();return; }
+    if (std::string(route)=="harbour" || std::string(route)=="corner" || std::string(route)=="ridge") { RunHarbourCheck();return; }
     const bool site=std::string(route).find("site-")==0;
     const bool roadStrip = std::string(route) == "site-strip" || std::string(route) == "terrain-strip";
     const bool roadTee = std::string(route)=="site-tee" || std::string(route) == "terrain-tee";

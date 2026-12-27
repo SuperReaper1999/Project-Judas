@@ -263,10 +263,30 @@ the workshop globe. Longitude increases from local +Z towards +X. The
 camera now orbits around the ground and moves in local metre axes. This
 only changes your view. Play still starts at the scene's authored spawn.
 
-- **Draw road** uses the first point to set the local work plane.
-  Draw a bend across the seam. Choose **Grade ground under road** and
-  **Apply & grade** to cut and fill. An ungraded road leaves the ground
-  untouched. Reapply grading when adjusting a graded route.
+- **Draw road** sets a metre frame at the first point. New roads follow
+  the curve of the ground. Height, banking and clearance use local up.
+  **Grade ground under road → Apply & grade** cuts or fills a blended
+  shoulder. On perfectly level ground this reserves the unchanged
+  footprint. Reapply grading when adjusting a graded route.
+- Choose **Crossroads** or **T-junction**, click to place it, then apply.
+  **Start another road or junction** keeps the network frame. Draw
+  toward an entrance and use **Join end to junction** within 5 m.
+  Applying a move or rotation to the junction updates all linked ends
+  together. Undo restores all the previous meshes. A route drawn from
+  another place can join a first matching entrance on the same planet.
+  Both ends of a through road must share one network frame.
+- Grade the junction and keep overlapping approaches ungraded. Independent
+  ground claims cannot share a shoulder. For a water crossing choose the
+  start point, enable **Bridge to next point** in the advanced point
+  controls and raise both edges at least 25 cm above the waterline.
+  This is an authoring clearance check. It does not certify navigable
+  space beneath a bridge or allow moving a linked protected span.
+- In **Go to a place → Building foundation**, choose the dimensions
+  and heading. **Level ground beneath base** flattens the footprint
+  and blends a 3 m margin. **Place foundation** creates a static
+  30 cm thick base. Attach local walls and props as children. Select the
+  base to change its **Foundation** coordinates or dimensions, then
+  **Update foundation**. Keep the base clear of road decks.
 - **Draw water** and drag out a **Basic** pond, or trace a convex outline
   with 3–16 points. The waterline is relative to the first point in metres.
   Set depth, apply, then choose **Draw another pond**.
@@ -284,11 +304,19 @@ sampling margin can stay resident. Save the scene and keep the project
 assets and road sources. The immutable base and local sources are checked
 on reopen. A corrupt or detached binding fails validation.
 
-The first local construction workflow uses a metre-scale tangent plane
-per feature. It needs a planet of radius at least 512 m, collision spacing
+The original tangent road sources reopen in their original frame.
+New version 6 road sources keep the projected anchor and radius. An
+exponential map projects the deck, markings and collision into the same
+curved frame, with a shared metre lattice for interpolation. One mesh
+can extend up to a quarter radius from its anchor, within the spline,
+mesh and collision cooking budgets. The road profile distances are in
+construction metres. They approximate geodesic length off the main
+axis. The separate planar graph exporter cannot represent these roads.
+
+Ground editing needs a planet of radius at least 512 m, collision spacing
 up to 1 m and a site within 65,536 m of the scene origin. The 0.5 m work
 grid includes banks and shoulders and is at most 513 × 513 and one
-eighth of the radius in each direction from the anchor. Footprints
+eighth of the radius in each direction from the work centre. Footprints
 can be rejected sooner if the inverse projection folds or the sample
 budget is exceeded (1,048,576 candidate visits). Source transport is
 currently bounded by the 16 MiB planet descriptor. The page and sample

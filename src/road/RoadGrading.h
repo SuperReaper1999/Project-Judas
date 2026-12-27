@@ -93,7 +93,10 @@ inline bool Grade(TerrainV2::Source& s,const Bend& bend,const Profile& profile,
         if(value<old)++stats.cut;
         s.heights[i]=value;
     }
-    if(!stats.cut && !stats.fill){error="No terrain changes. Check the route and protected spans.";return false;}
+    // A geographic grade reserves its footprint even on perfectly level ground.
+    // An empty/protected footprint and an ordinary no-op tile edit still fail.
+    if(!stats.cut && !stats.fill && (!footprint || std::find(footprint->begin(),footprint->end(),1)==footprint->end())){
+        error="No terrain changes. Check the route and protected spans.";return false;}
     return true;
 }
 }

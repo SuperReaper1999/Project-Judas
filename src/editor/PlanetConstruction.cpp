@@ -1,5 +1,7 @@
 #include "PlanetConstruction.h"
 #include "PlanetStamp.h"
+#include "RoadSpline.h"
+#include "EditorPanels.h"
 #include "DebugDraw.h"
 #include "WorldSketch.h"
 #include <algorithm>
@@ -40,7 +42,7 @@ bool Pick(const PlanetSettings &s,V eye,V ray,PlanetFrame &out,std::string &erro
     return Fail(error,"Aim more directly at the ground on this slope.");
 }
 
-bool Grid(const PlanetSettings &s,const PlanetFrame &frame,double extent,TerrainV2::Source &grid,std::string &error){
+bool Grid(const PlanetSettings &s,const PlanetFrame &frame,double extent,TerrainV2::Source &grid,std::string &error,glm::vec3 offset){
     if(s.radius<512 || s.collisionSpacing>1 || !frame || !(extent>0 && extent<=128 && extent<=s.radius*.125))
         return Fail(error,"Use a local footprint up to 513 samples across on a planet of at least 512 m radius with collision spacing up to 1 m.");
     auto cells=16u*unsigned(std::ceil(extent/8));
@@ -49,7 +51,12 @@ bool Grid(const PlanetSettings &s,const PlanetFrame &frame,double extent,Terrain
     const PlanetSurface surface(Base(s));
     const unsigned n=grid.samplesX;
     for(unsigned j=0;j<n;++j)for(unsigned i=0;i<n;++i){
-        const double x=(double(i)-cells)*.5,z=(double(j)-cells)*.5;
+        const double x=(double(i)-cells)*.5+offset.x,z=(double(j)-cells)*.5+offset.z;
+        if(frame.arcRadius) {
+            const auto axis=frame.Embed({x,0,z})+V(0,frame.arcRadius,0);
+            grid.heights[j*n+i]=float(surface.HeightAt(basis*axis)-frame.altitude);
+            continue;
+        }
         double y=s.radius+frame.altitude;
         for(int step=0;step<8;++step) {
             const double radius=s.radius+surface.HeightAt(basis*V(x,y,z));
@@ -65,7 +72,7 @@ bool Grid(const PlanetSettings &s,const PlanetFrame &frame,double extent,Terrain
 
 bool Prepare(EditorContext &c,const SceneObject &parent,PlanetFeature feature,const std::string &expected,
              const TerrainV2::Source &shaped,const std::vector<unsigned char> &covered,
-             PlanetSettings &result,std::string &error) {
+             PlanetSettings &result,std::string &error,glm::vec3 offset) {
     auto &scene=c.document.GetScene();
     if(!parent.planet || parent.prefabRoot || parent.parent || c.phase!=EditorPanelPhase::Edit ||
        !feature.frame || !feature.id || PlanetStamp::HasBed(c,parent))
@@ -80,7 +87,7 @@ bool Prepare(EditorContext &c,const SceneObject &parent,PlanetFeature feature,co
             return Fail(error,"Invalid planet grade or bed samples.");
         const double half=(n-1)*.25;
         TerrainV2::Source dry;
-        if(!Grid(s,feature.frame,half,dry,error))return false;
+        if(!Grid(s,feature.frame,half,dry,error,offset))return false;
         double reach=0;
         for(unsigned j=0;j<n;++j)for(unsigned i=0;i<n;++i)if(covered[j*n+i]){
             if(!i || !j || i+1==n || j+1==n)return Fail(error,"The banks or shoulder reach outside the work grid.");
@@ -93,10 +100,12 @@ bool Prepare(EditorContext &c,const SceneObject &parent,PlanetFeature feature,co
         // the change, never a replacement for the unedited analytic surface.
         auto sample=[&](V axis,float &output) {
             const auto up=inverse*axis;
-            const auto radius=s.radius+base.HeightAt(axis);
+            if(up.y<=0)return false;
+            const double arc=feature.frame.arcRadius;
+            const auto radius=arc?arc:s.radius+base.HeightAt(axis);
             double delta=0;
             for(unsigned iteration=0;iteration<10;++iteration) {
-                auto p=up*(radius+delta);
+                auto p=feature.frame.Coordinates(up*(radius+delta)-V(0,arc,0))-V(offset);
                 double x=2*(p.x+half),z=2*(p.z+half);
                 if(x<0 || z<0 || x>=n-1 || z>=n-1)return false;
                 auto k=unsigned(z)*n+unsigned(x);
@@ -106,6 +115,7 @@ bool Prepare(EditorContext &c,const SceneObject &parent,PlanetFeature feature,co
                                   glm::mix(at(k+n),at(k+n+1),x-unsigned(x)),z-unsigned(z));
                 // Account for the displacement along the sloping ray on
                 // curved ground. At the dry rim the limit is exactly zero.
+                if(arc){output=float(d);return true;}
                 double next=d/up.y;
                 if(std::abs(next-delta)<1e-5) {
                     output=float(next);
@@ -117,13 +127,70 @@ bool Prepare(EditorContext &c,const SceneObject &parent,PlanetFeature feature,co
             return false;
         };
         // Provider certificates keep all radial samples above .75 R.
+        const auto axis=feature.frame.axis;
+        if(feature.frame.arcRadius)
+            feature.frame.axis=glm::normalize(feature.frame.Basis()*(feature.frame.Embed(offset)+V(0,feature.frame.arcRadius,0)));
         if(!PlanetGeography::Raster(s,feature,reach*1.4,sample,error))return false;
+        feature.frame.axis=axis;
         if(folded)return Fail(error,"The bed or grade folds over this radius. Reduce the slope or move the work plane.");
     }
+    if(feature.mesh.empty() && !RoadSpline::CheckPlanetRoads(c,s,feature,error))return false;
     result=s;
     if(!PlanetGeography::Replace(result,std::move(feature),expected,error))return false;
     Scene candidate=scene;
     candidate.Find(parent.id)->planet=result;
     return TerrainV2::ValidatePlanetTerrains(candidate,&c.assets,error);
+}
+
+bool Foundation(EditorContext &c,uint64_t owner,uint64_t object,const PlanetFrame &frame,glm::vec3 half,
+                bool level,std::string &error){
+    auto &doc=c.document;
+    auto &scene=doc.GetScene();
+    auto *root=scene.Find(owner);
+    if(!root || !root->planet || doc.EditInProgress() || (object && doc.Selected()!=object) ||
+       (!object && doc.Selected()!=owner) || c.panels.session.roadDirty || c.panels.session.waterDirty)
+        return Fail(error,"Select the planet or foundation again and finish other edits first.");
+    auto *old=PlanetGeography::Find(*root->planet,object);
+    if(object && (!old || !old->foundation || !scene.Find(object)))
+        return Fail(error,"The foundation has changed. Select it again.");
+    if(!(half.x>=.5f && half.z>=.5f && half.x<=50 && half.z<=50) || !std::isfinite(frame.bearing))
+        return Fail(error,"Choose a footprint between 1 and 100 metres wide and deep.");
+    PlanetFeature base;
+    base.id=object?object:scene.NextId();
+    base.frame=frame;
+    base.foundation=true;
+    base.local.y=half.y;
+    base.halfExtents=half;
+    TerrainV2::Source grid;
+    std::vector<unsigned char> mask;
+    if(level){
+        if(!Grid(*root->planet,frame,5+std::max(half.x,half.z),grid,error))return false;
+        mask.resize(grid.heights.size());
+        const unsigned n=grid.samplesX;
+        for(unsigned z=0;z<n;++z)for(unsigned x=0;x<n;++x){
+            glm::vec2 v=glm::abs(glm::vec2(x,z)-float(n/2))*.5f;
+            const float d=glm::length(glm::max(v-glm::vec2(half.x,half.z),glm::vec2(0)));
+            if(d>=3.5f)continue;
+            mask[z*n+x]=1;
+            grid.heights[z*n+x]*=glm::smoothstep(.5f,3.5f,d);
+        }
+    }
+    PlanetSettings next;
+    if(!Prepare(c,*root,base,old?old->revision:"",grid,mask,next,error))return false;
+    doc.BeginEdit();
+    root->planet=std::move(next);
+    auto &support=object?*scene.Find(object):scene.CreateObject("Building foundation");
+    support.transform.position=base.Position(*scene.Find(owner)->planet,scene.Settings().worldOrigin);
+    support.transform.rotation=glm::quat(glm::quat_cast(frame.Rotation(*scene.Find(owner)->planet)));
+    if(!object){
+        support.render.emplace();
+        support.render->color={.45f,.41f,.35f};
+        support.body.emplace();
+    }
+    support.render->halfExtents=support.body->halfExtents=half;
+    doc.CommitEdit();
+    if(!doc.ValidationError().empty()){error=doc.ValidationError();return false;}
+    doc.Select(base.id);
+    return true;
 }
 } // namespace PlanetConstruction

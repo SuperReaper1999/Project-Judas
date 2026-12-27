@@ -32,6 +32,7 @@ struct Draft : Profile {
     std::vector<glm::vec3> points;
     float elevation = 0;
     PlanetFrame frame;
+    glm::vec3 arcStart{0}; // local datum used to bake the projection into immutable meshes
     bool geographic=false;
     std::string earthwork;
     int selected = -1;
@@ -47,6 +48,7 @@ struct Draft : Profile {
 };
 bool Load(Draft&, EditorContext&, unsigned long long owner=0);
 bool Join(Draft&,EditorContext&,std::string&);
+bool CheckPlanetRoads(EditorContext &,const PlanetSettings &,const PlanetFeature &,std::string &);
 bool ExportGraph(EditorContext&,std::string&);
 bool PlacePoint(Draft&, EditorContext&, glm::vec3 origin, glm::vec3 ray, bool moving,
                 TerrainV2Editor* terrain = nullptr);

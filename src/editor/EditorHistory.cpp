@@ -407,7 +407,7 @@ bool EditorDocument::DeleteSelection(std::string& error){auto candidate=m_scene;
     auto object=candidate.Find(id);
     if(object && object->planet && object->planet->geography)
         for(auto &[feature,_]:object->planet->geography->Features())if(std::find(roots.begin(),roots.end(),feature)==roots.end()){
-            error="Remove the planet’s roads and ponds first, or select them together with the planet.";
+            error="Remove the planet’s buildings, roads and water first, or select them together with the planet.";
             return false;
         }
     candidate.DestroyObject(id);

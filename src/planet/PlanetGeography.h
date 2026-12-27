@@ -10,11 +10,17 @@
 struct PlanetFrame {
     glm::dvec3 axis{0};
     double altitude = 0;
+    // Zero preserves existing tangent recipes. Positive radii use the
+    // exponential map at axis (metres north/east, height along local up).
+    double arcRadius = 0, bearing = 0;
+    glm::dvec3 Embed(glm::dvec3) const;
+    glm::dvec3 Coordinates(glm::dvec3) const;
+    glm::dmat3 Differential(glm::dvec3) const;
     explicit operator bool() const { return axis != glm::dvec3(0); }
     glm::dmat3 Basis() const;
     glm::dmat3 Rotation(const PlanetSettings &) const;
     glm::dvec3 Origin(const PlanetSettings &, glm::dvec3 worldOrigin) const;
-    bool operator==(const PlanetFrame &b) const {return axis==b.axis && altitude==b.altitude;}
+    bool operator==(const PlanetFrame &b) const {return axis==b.axis && altitude==b.altitude && arcRadius==b.arcRadius && bearing==b.bearing;}
     bool operator!=(const PlanetFrame &b) const {return !(*this==b);}
 };
 
@@ -23,10 +29,11 @@ struct PlanetFeature {
     PlanetFrame frame;
     glm::vec3 local{0};
     glm::vec3 Position(const PlanetSettings &s, glm::dvec3 origin) const {
-        return glm::vec3(frame.Origin(s,origin)+frame.Rotation(s)*glm::dvec3(local));
+        return glm::vec3(frame.Origin(s,origin)+frame.Rotation(s)*frame.Embed(local));
     }
     std::string mesh; // immutable road recipe id, empty for a pond
     std::string collider;
+    bool foundation = false;
     float bank = 0;
     glm::vec3 halfExtents{0};
     std::vector<glm::vec2> footprint;

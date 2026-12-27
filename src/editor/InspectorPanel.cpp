@@ -157,12 +157,25 @@ void CompactAxes(const TransformGrid &grid, EditorDocument &doc, const char *id,
     ImGui::PopID();
 }
 
+void FoundationFields(EditorToolSession &tool, uint64_t owner, uint64_t id=0) {
+    ImGui::DragFloat(InspectorFieldLabel("Width (m)"),&tool.baseWidth,.1f,1,100,"%.1f");
+    ImGui::DragFloat(InspectorFieldLabel("Depth (m)"),&tool.baseDepth,.1f,1,100,"%.1f");
+    ImGui::DragFloat(InspectorFieldLabel("Heading (°)"),&tool.bearing,.5f,-180,180,"%.1f");
+    ImGui::Checkbox("Level ground beneath base",&tool.levelBase);
+    ImGui::SetItemTooltip("Flatten the footprint with a 3 m shoulder. Clear to restore the original ground.");
+    if(ImGui::Button(id?"Update foundation":"Place foundation",{-1,0})){
+        tool.placeBase=owner;
+        tool.foundation=id;
+    }
+}
+
 void PinnedTransform(EditorDocument &doc, SceneObject &object) {
     const TransformGrid grid;
     const SceneObject *owner=nullptr;
     const auto *feature=PlanetGeography::Find(doc.GetScene(), object.id, owner);
     const bool anchored = feature || (object.landscape && object.landscape->planet);
-    if (feature) ImGui::TextWrapped("Anchored to %s. Edit the shape to move it.",owner->name.c_str());
+    if (feature) ImGui::TextWrapped("Anchored to %s. Edit the %s to move it.",owner->name.c_str(),
+                                    feature->foundation?"foundation":"shape");
     else if (anchored) ImGui::TextWrapped("Fixed planet patch. Use the terrain brushes below.");
     grid.Begin(object.parent ? "Local" : "World");
     ImGui::BeginDisabled(anchored);
@@ -543,6 +556,32 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     // specialist, a planet patch and Live Play have their own primary controls.
     if (state.inspectorTask.empty() && liveScripts.empty() && !landTools)
         PinnedTransform(doc, *o);
+    if(state.mode==EditorMode::Edit && state.inspectorTask.empty() && !state.view2D){
+        const SceneObject *root=nullptr;
+        const auto *f=PlanetGeography::Find(doc.GetScene(),o->id,root);
+        if(f && f->foundation) {
+            auto &tool=state.session;
+            ImGui::PushID(("base-"+std::to_string(o->id)).c_str());
+            if(ImGui::TreeNode("Foundation")){
+                if(ImGui::IsItemToggledOpen() || tool.foundation!=o->id){
+                    tool.foundation=o->id;
+                    tool.latitude=glm::degrees(std::asin(std::clamp(f->frame.axis.y,-1.,1.)));
+                    tool.longitude=glm::degrees(std::atan2(f->frame.axis.x,f->frame.axis.z));
+                    tool.baseWidth=2*f->halfExtents.x;
+                    tool.baseDepth=2*f->halfExtents.z;
+                    tool.bearing=float(glm::degrees(f->frame.bearing));
+                    tool.levelBase=!f->nodes.empty();
+                }
+                ImGui::InputDouble(InspectorFieldLabel("Latitude (°)"),&tool.latitude,0,0,"%.5f");
+                ImGui::InputDouble(InspectorFieldLabel("Longitude (°)"),&tool.longitude,0,0,"%.5f");
+                ImGui::BeginDisabled(tool.roadDirty || tool.waterDirty);
+                FoundationFields(tool,root->id,o->id);
+                ImGui::EndDisabled();
+                ImGui::TreePop();
+            }
+            ImGui::PopID();
+        }
+    }
     if (state.mode == EditorMode::Edit && !state.view2D && state.inspectorTask.empty() &&
         (o->planet || (o->landscape && o->landscape->planet))) {
         auto &tool = state.session;
@@ -562,6 +601,11 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                     tool.visitPlanet=o->id;
                     tool.visitFeature=0;
                     tool.active=EditorToolSession::Select;
+                }
+                if(ImGui::TreeNode("Building foundation")){
+                    ImGui::TextWrapped("Create a static base at these coordinates. Parent walls or props to it in the Hierarchy.");
+                    FoundationFields(tool,o->id);
+                    ImGui::TreePop();
                 }
                 if (o->planet->geography) {
                     for(auto &[id,feature]:o->planet->geography->Features())if(auto *object=doc.GetScene().Find(id)) {

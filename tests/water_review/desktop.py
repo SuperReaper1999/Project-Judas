@@ -12,6 +12,7 @@ import re
 import shutil
 import struct
 import subprocess
+import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,9 +24,16 @@ def run(out, name, command, env=None, cwd=ROOT):
     config = {**os.environ, "SDL_AUDIODRIVER": "dummy", "JUDAS_ENGINE_ROOT": str(ROOT),
               **(env or {})}
     log = out / (name + ".log")
-    with log.open("w") as stream:
-        subprocess.run(command, cwd=cwd, env=config, stdout=stream, stderr=subprocess.STDOUT,
-                       timeout=240, check=True)
+    # Editor evidence can arrive on stderr while a buffered stdout JSON row
+    # spans two writes. Keep both streams, without tearing telemetry records.
+    with log.open("wb") as stream, tempfile.TemporaryFile(dir=out) as diagnostics:
+        try:
+            subprocess.run(command, cwd=cwd, env=config, stdout=stream, stderr=diagnostics,
+                           timeout=240, check=True)
+        finally:
+            stream.write(b"\n")
+            diagnostics.seek(0)
+            shutil.copyfileobj(diagnostics,stream)
     data = log.read_text()
     for failure in ("Grid water paused", "Script error", "Shader compile error", "Grid water rendering failed"):
         assert failure not in data, (log, failure)

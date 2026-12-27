@@ -1,5 +1,6 @@
 #include "PlanetEarthworks.h"
 #include "PlanetConstruction.h"
+#include "PlanetRoad.h"
 #include "WorldDraftControls.h"
 #include "WorldSketch.h"
 #include "LandscapeFootprint.h"
@@ -39,7 +40,7 @@ namespace fs=std::filesystem;
 namespace {
 constexpr const char* kinds[]={"Two-lane road","Single-lane road","Highway (4 lanes)","Pavement","Railway"};
 std::string Recipe(const Draft& d,unsigned version=0) {
-    if(!version)version=d.links[0].node || d.links[1].node?5:4;
+    if(!version)version=d.frame.arcRadius?6:d.links[0].node || d.links[1].node?5:4;
     std::ostringstream s;
     s.imbue(std::locale::classic());
     s<<std::setprecision(9);
@@ -48,6 +49,8 @@ std::string Recipe(const Draft& d,unsigned version=0) {
     if(version>=3)s<<' '<<d.shoulder<<' '<<d.clearance;
     if(version>=4)s<<' '<<d.layout;
     if(version>=5)for(auto link:d.links)s<<' '<<link.node<<' '<<link.layout<<' '<<link.port;
+    if(version>=6)s<<' '<<std::setprecision(17)<<d.frame.arcRadius<<std::setprecision(9)
+                   <<' '<<d.arcStart.x<<' '<<d.arcStart.y<<' '<<d.arcStart.z;
     s<<' '<<d.points.size()<<'\n';
     for(size_t i=0;i<d.points.size();++i){
         auto p=d.points[i];
@@ -90,12 +93,17 @@ static bool ReadObject(Draft& d,EditorContext& c,const SceneObject* o) {
     if(!(in>>magic>>version) || magic!="JudasRoad")return false;
     if(version==1){
         if(!(in>>profile>>edit.width) || profile!="two-lane")return false;
-    }else if((version<2 || version>5) || !ReadProfile(in,edit) || !(in>>edit.loop>>std::quoted(edit.modelHash)))return false;
+    }else if((version<2 || version>6) || !ReadProfile(in,edit) || !(in>>edit.loop>>std::quoted(edit.modelHash)))return false;
     if(version>=3 && !(in>>edit.shoulder>>edit.clearance))return false;
     if(version>=4 && (!(in>>edit.layout) || edit.layout<0 || edit.layout>Turnout))return false;
-    if(version==5)for(auto& link:edit.links)
+    if(version>=5)for(auto& link:edit.links)
         if(!(in>>link.node>>link.layout>>link.port) || link.layout<0 || link.layout>Turnout ||
            link.port>3 || bool(link.node)!=bool(link.layout))return false;
+    if(version==6) {
+        if(!feature || !feature->frame.arcRadius ||
+           !(in>>edit.frame.arcRadius>>edit.arcStart.x>>edit.arcStart.y>>edit.arcStart.z) ||
+           edit.frame.arcRadius!=feature->frame.arcRadius || edit.arcStart!=feature->local)return false;
+    }else if(feature && feature->frame.arcRadius)return false;
     if(!(in>>count) || count<2 || count>256)return false;
     edit.points.resize(count);
     edit.sections.resize(count);
@@ -168,25 +176,42 @@ bool Join(Draft& d,EditorContext& c,std::string& message){
     EndLink link;
     bool ambiguous=false;
     Port match{};
+    PlanetFrame target=d.frame;
+    const auto *planet=d.geographic?c.document.GetScene().Find(d.landscape):nullptr;
+    if(d.geographic && (!planet || !planet->planet || !d.frame)){message="Restore the road’s planet first.";return false;}
+    auto reframe=[&](const PlanetFrame &to,glm::vec3 p) {
+        if(!d.geographic || d.frame==to)return p;
+        // Convert through the planet model, never through a rounded world transform.
+        const auto r=planet->planet->radius;
+        const auto q=d.frame.Basis()*(d.frame.Embed(p)+glm::dvec3(0,r+d.frame.altitude,0));
+        return glm::vec3(to.Coordinates(glm::transpose(to.Basis())*q-glm::dvec3(0,r+to.altitude,0)));
+    };
     for(const auto& object:c.document.GetScene().Objects()){
         if(object.id==d.object)continue;
         Draft other;
         Network graph;
         if(!ReadObject(other,c,&object) || !other.layout || !Describe(other,graph,message))continue;
+        if(d.geographic!=other.geographic || (d.geographic && (other.landscape!=d.landscape ||
+           bool(other.frame.arcRadius)!=bool(d.frame.arcRadius) || glm::dot(d.frame.axis,other.frame.axis)<.86)))continue;
+        const auto tip=reframe(other.frame,d.points[i]);
         for(const auto& port:graph.ports){
-            float distance=glm::distance(port.position,d.points[i]);
+            float distance=glm::distance(port.position,tip);
             if(distance>=5 || port.kind!=d.kind || std::abs(port.width-d.width*d.sections[i].scale)>=.001f)continue;
             if(std::abs(distance-nearest)<.001f && link.node){ambiguous=true;continue;}
             if(distance<nearest){
                 ambiguous=false;
                 link={object.id,other.layout,unsigned(&port-graph.ports.data())};
-                match=port;nearest=distance;
+                match=port;nearest=distance;target=other.frame;
             }
         }
     }
     if(ambiguous){message="Two matching junction mouths are equally close. Move the endpoint closer.";return false;}
     if(nearest>=5){message="No matching junction within 5 m. Check the section and end width.";return false;}
+    if(d.geographic && target!=d.frame && d.links[i?0:1].node) {
+        message="This road already follows another junction frame. Start both junctions in the same network.";return false;
+    }
     auto points=d.points;
+    for(auto &p:points)p=reframe(target,p);
     points[i]=match.position;
     // A short lead-in makes the final cross-section parallel to the mouth.
     auto delta=points[j]-points[i];
@@ -206,10 +231,30 @@ bool Join(Draft& d,EditorContext& c,std::string& message){
     }
     Bend check;
     if(!Generate(points,d.width,check,message,true,&d,false,keys))return false;
+    d.frame=target;d.dragSurface.reset();
     d.points=std::move(points);d.sections=std::move(keys);
     d.links[i?1:0]=link;
     d.selected=i?int(d.points.size()-1):0;
     message="Aligned to junction. Apply to save this connection.";
+    return true;
+}
+
+bool CheckPlanetRoads(EditorContext &c,const PlanetSettings &s,const PlanetFeature &target,std::string &error){
+    if(!s.geography)return true;
+    for(const auto &[id,p]:s.geography->Features()){
+        if(p->mesh.empty() || glm::dot(target.frame.axis,p->frame.axis)<.7)continue;
+        Draft road;
+        if(!ReadObject(road,c,c.document.GetScene().Find(id))) {
+            error="Restore the authored road source to check the crossing.";
+            return false;
+        }
+        Bend bend;
+        Network graph;
+        if(road.layout){
+            if(!Junction(road,graph,&bend,error))return false;
+        }else if(!Generate(road.points,road.width,bend,error,true,&road,road.loop,road.sections))return false;
+        if(!PlanetRoad::Crossing(s,road.frame,bend,{},road.width,road.walk,target,error))return false;
+    }
     return true;
 }
 
@@ -339,6 +384,7 @@ struct GradePlan {
     Earthworks stats;
     PlanetEarthworks::Revision planet;
     TerrainV2::Source shaped;
+    glm::vec3 offset{0};
     std::vector<unsigned char> footprint;
 };
 struct RoadTile {
@@ -359,10 +405,16 @@ bool DrawingSurface(const Draft& d,EditorContext& c,TerrainV2::Source& grid,glm:
         }
         if(d.geographic) {
             double extent=0;
-            for(auto p:d.points)extent=std::max(extent,double(std::max(std::abs(p.x),std::abs(p.z))));
             pivot={};
+            if(d.frame.arcRadius && !d.layout && !d.points.empty()){
+                auto low=d.points.front(),high=low;
+                for(auto p:d.points){low=glm::min(low,p);high=glm::max(high,p);}
+                pivot=glm::round(low+high)*.5f;
+                pivot.y=0;
+            }
+            for(auto p:d.points)extent=std::max(extent,double(std::max(std::abs(p.x-pivot.x),std::abs(p.z-pivot.z))));
             const double pad=d.width+d.walk+d.shoulder+4;
-            return PlanetConstruction::Grid(*seed->planet,d.frame,extent+pad,grid,error);
+            return PlanetConstruction::Grid(*seed->planet,d.frame,extent+pad,grid,error,pivot);
         }
         if(PlanetGeography::HasFeatures(*seed->planet)){error="Select the planet to draw on its local surface.";return false;}
         return PlanetEarthworks::Grid(scene,*seed->planet,grid,pivot,error);
@@ -458,11 +510,12 @@ bool PlanGrade(const Draft& d,EditorContext& c,const Bend& bend,glm::vec3 origin
     if(parent->planet){
         if(d.geographic) {
             for(auto &v:bend.surface.vertices) {
-                const auto p=v.position+origin;
+                const auto p=v.position+origin-pivot;
                 if(std::max(std::abs(p.x),std::abs(p.z))>=(grid.samplesX-1)*.25f-1) {
                     error="The deck exceeds the local ground grid. Split the road.";return false;
                 }
             }
+            plan.offset=pivot;
             plan.shaped=std::move(grid);
             return true;
         }
@@ -570,7 +623,7 @@ bool PlacePoint(Draft& d,EditorContext& c,glm::vec3 origin,glm::vec3 ray,bool mo
             const auto anchor=d.frame.Origin(settings,{});
             PlanetFrame hit;
             if(!PlanetConstruction::Pick(settings,anchor+rotation*glm::dvec3(origin),rotation*glm::dvec3(ray),hit,d.message))return false;
-            point=glm::vec3(glm::transpose(rotation)*(hit.Origin(settings,{})-anchor));
+            point=glm::vec3(d.frame.Coordinates(glm::transpose(rotation)*(hit.Origin(settings,{})-anchor)));
             point.y+=d.clearance;
         }else{
         if(!moving || !d.dragSurface){
@@ -599,10 +652,20 @@ bool PlacePoint(Draft& d,EditorContext& c,glm::vec3 origin,glm::vec3 ray,bool mo
         if(d.followTerrain && !heading && !bridge){
             for(const auto& o:c.document.GetScene().Objects())if(Eligible(o))return false;
         }
-        if(std::abs(ray.y)<.0001f)return false;
-        float distance=((heading?d.points[0].y:moving?d.points[i].y:d.elevation)-origin.y)/ray.y;
-        if(distance<=0)return false;
-        point=origin+distance*ray;
+        float elevation=heading?d.points[0].y:moving?d.points[i].y:d.elevation;
+        if(d.frame.arcRadius) {
+            auto v=glm::normalize(glm::dvec3(ray));
+            auto p=glm::dvec3(origin)+glm::dvec3(0,d.frame.arcRadius,0);
+            double height=d.frame.arcRadius+elevation,b=glm::dot(p,v);
+            double det=b*b-glm::dot(p,p)+height*height;
+            if(det<=0 || -b<=std::sqrt(det))return false;
+            point=glm::vec3(d.frame.Coordinates(glm::dvec3(origin)+v*(-b-std::sqrt(det))));
+        }else{
+            if(std::abs(ray.y)<.0001f)return false;
+            float distance=(elevation-origin.y)/ray.y;
+            if(distance<=0)return false;
+            point=origin+distance*ray;
+        }
     }
     if(moving){
         if(d.layout && i==0 && d.points.size()==2)d.points[1]+=point-d.points[0];
@@ -737,7 +800,11 @@ bool Lift(Draft& d,EditorContext& c,std::string& message){
     return Clearance(d,c,message,nullptr);
 }
 
-using Installs=std::vector<std::function<void()>>;
+struct Installs : std::vector<std::function<void()>> {
+    // Reconnecting a junction prepares N+1 immutable objects. Each bake
+    // sees all earlier staged revisions, before the single document swap.
+    std::map<SceneObjectId,PlanetSettings> planets;
+};
 static bool Bake(Draft& draft,EditorContext& c,std::string& error,bool grade,Installs& installs,bool checkOnly) {
     GradePlan plan;
     auto& doc=c.document;
@@ -747,7 +814,12 @@ static bool Bake(Draft& draft,EditorContext& c,std::string& error,bool grade,Ins
         error="Open a project and reload the selected road before applying.";return false;
     }
     Draft local=draft;
-    const auto origin=draft.object && !draft.geographic?o->transform.position:(draft.points.empty()?glm::vec3(0):draft.points.front());
+    // Keep both sides of a curved network mouth in one float transform.
+    // Independent origins lose a few ULPs when a camera-origin shift is
+    // combined with the planet rotation. That can expose ground pixels.
+    const bool network=draft.frame.arcRadius && (draft.layout || draft.links[0].node || draft.links[1].node);
+    const auto origin=network || draft.points.empty()?glm::vec3(0):
+                      draft.object && !draft.geographic?o->transform.position:draft.points.front();
     for(auto& p:local.points)p-=origin;
     Bend bend;
     local.sections.resize(local.points.size());
@@ -769,15 +841,28 @@ static bool Bake(Draft& draft,EditorContext& c,std::string& error,bool grade,Ins
     }else if(!Generate(local.points,local.width,bend,error,false,&local,local.loop,local.sections,
                  local.model.empty()?nullptr:&repeated))return false;
     if(grade && !PlanGrade(draft,c,bend,origin,plan,error,checkOnly))return false;
+    if(draft.geographic) {
+        const auto *root=doc.GetScene().Find(draft.landscape);
+        if(root && root->planet && root->planet->geography)
+            for(auto &[_,p]:root->planet->geography->Features())
+                if(p->mesh.empty() && !PlanetRoad::Crossing(*root->planet,draft.frame,bend,origin,
+                                               draft.width,draft.walk,*p,error))return false;
+    }
+    if(draft.frame.arcRadius){
+        local.arcStart=origin;
+        if(draft.layout)PlanetRoad::ClosePaintEdges(bend.visual);
+        if(!PlanetRoad::Project(bend.visual,draft.frame,origin,false,error) ||
+           !PlanetRoad::Project(bend.surface,draft.frame,origin,true,error))return false;
+    }
     const auto recipe=Recipe(local), mesh=Id(recipe), collider=Id("surface:"+recipe);
     if(draft.geographic){
         const auto &scene=doc.GetScene();
         const auto *root=scene.Find(draft.landscape);
-        if(!root || !root->planet || !draft.frame || draft.gradeNeighbour || draft.links[0].node || draft.links[1].node) {
-            error="Use an independent route in one local construction frame.";return false;
+        if(!root || !root->planet || !draft.frame || draft.gradeNeighbour) {
+            error="Restore the original planet for this route.";return false;
         }
         auto *prior=PlanetGeography::Find(*root->planet,draft.object);
-        if(draft.object && (!prior || prior->frame!=draft.frame || prior->revision!=draft.earthwork)){
+        if(draft.object && (!prior || prior->revision!=draft.earthwork)){
             error="The geographic road changed. Reopen it to edit this revision.";return false;
         }
         if(prior && !prior->nodes.empty() && !grade) {
@@ -789,7 +874,12 @@ static bool Bake(Draft& draft,EditorContext& c,std::string& error,bool grade,Ins
         feature.local=origin;
         feature.mesh=mesh;
         feature.collider=collider;
-        if(!PlanetConstruction::Prepare(c,*root,feature,draft.earthwork,plan.shaped,plan.footprint,plan.planet.settings,error))return false;
+        auto staged=*root;
+        auto it=installs.planets.find(root->id);
+        if(it!=installs.planets.end())staged.planet=it->second;
+        if(!PlanetConstruction::Prepare(c,staged,feature,draft.earthwork,plan.shaped,plan.footprint,
+                                        plan.planet.settings,error,plan.offset))return false;
+        installs.planets[root->id]=plan.planet.settings;
         plan.planet.owner=root->id;
     }
     if(checkOnly)return true;
@@ -902,6 +992,7 @@ static bool CheckEnd(const Draft& route,unsigned end,const Draft& node,Port& por
     Network network;
     if(route.loop || route.layout || route.points.size()!=route.sections.size() ||
        route.points.size()<size_t(2+bool(route.links[0].node)+bool(route.links[1].node)) ||
+       route.geographic!=node.geographic || (route.geographic && (route.landscape!=node.landscape || route.frame!=node.frame)) ||
        node.layout!=link.layout || !Junction(node,network,nullptr,error) || link.port>=network.ports.size()){
         error="Junction layout or alignment handle changed. Disconnect and rejoin.";return false;
     }
@@ -984,11 +1075,12 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade){
     }
     Installs installs;
     if(!approaches.empty()){
-        if(!Bake(next,c,error,grade,installs,true))return false;
-        for(auto& route:approaches)if(!Bake(route,c,error,false,installs,true))return false;
+        Installs preflight;
+        if(!Bake(next,c,error,grade,preflight,true))return false;
+        for(auto& route:approaches)if(!Bake(route,c,error,route.gradeOnApply,preflight,true))return false;
     }
     if(!Bake(next,c,error,grade,installs,false))return false;
-    for(auto& route:approaches)if(!Bake(route,c,error,false,installs,false))return false;
+    for(auto& route:approaches)if(!Bake(route,c,error,route.gradeOnApply,installs,false))return false;
     doc.BeginEdit();
     for(auto& install:installs)install();
     // Rename the generated label with its shape, never a custom name.
@@ -1079,7 +1171,9 @@ void Controls(Draft& d, EditorContext& c, TerrainV2Editor* terrain) {
         const auto startRoad=[&]{
             auto ground=d.landscape, other=d.gradeNeighbour;
             auto localFrame=d.geographic;
+            auto anchor=d.frame.arcRadius?d.frame:PlanetFrame{};
             d=Draft{};
+            d.frame=anchor;
             d.scene=c.document.Path();
             d.landscape=ground;d.gradeNeighbour=other;d.geographic=localFrame;
             ChooseLandscape(d,c);
@@ -1350,7 +1444,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         int hit=-1;
         float nearest=1e9f;
         for(size_t i=0;i<d.points.size();++i){
-            auto v=d.points[i]-origin;
+            auto v=glm::vec3(d.frame.Embed(d.points[i]))-origin;
             float t=glm::dot(ray,v);
             if(t>0 && t<nearest && glm::length(v-ray*t)<std::max(.18f,.016f*t)){
                 nearest=t;hit=int(i);

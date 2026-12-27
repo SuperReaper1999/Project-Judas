@@ -299,7 +299,7 @@ bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner)
     auto& scene=c.document.GetScene();
     const SceneObject *root=nullptr;
     if(auto *p=PlanetGeography::Find(scene,selected,root)){
-        if(!p->mesh.empty() || !PlanetGeography::ValidateOwners(scene,error))return false;
+        if(p->foundation || !p->mesh.empty() || !PlanetGeography::ValidateOwners(scene,error))return false;
         Draft next;
         next.terrain=root->id;
         next.frame=p->frame;

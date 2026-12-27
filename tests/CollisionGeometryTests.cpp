@@ -70,6 +70,25 @@ int main(){try{
  const auto temporary=std::filesystem::temp_directory_path()/("judas-m78-collision-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
  std::filesystem::create_directories(temporary);
  const auto file=[&](const char* name){return (temporary/name).string();};
+ // A junction clipped at a projection boundary can leave a narrow adjacent
+ // triangle. Side distances straddle 1e-9 while the dihedral is unchanged.
+ for(bool reverse:{false,true}){
+    MeshData crease;
+    for(auto p:{glm::vec3(0),glm::vec3(0,0,1),glm::vec3(1,0,0),glm::vec3(-1e-5,-4e-10,0)})
+        crease.vertices.push_back({p});
+    crease.indices={0,1,2,1,0,3};
+    if(reverse)std::rotate(crease.indices.begin(),crease.indices.begin()+3,crease.indices.end());
+    CollisionAsset cooked,check;
+    std::string why;
+    if(!CookCollision(crease,{},cooked,why) ||
+       !SaveCollisionAsset(file("seam.judascollision"),cooked,why))throw std::runtime_error("seam: "+why);
+    require(cooked.faces[0].active[0] && cooked.faces[1].active[0],"convex seam independent of triangle order");
+    auto bad=cooked;
+    bad.faces[0].active[0]=bad.faces[1].active[0]=false;
+    require(!SaveCollisionAsset(file("seam.judascollision"),bad,why),"wrong edge flags still fail");
+    require(LoadCollisionAsset(file("seam.judascollision"),check,why) && check.faces[0].active[0],
+            "last good seam retained after failed validation");
+ }
  std::string error;CollisionAsset asset;CollisionCookSettings settings;settings.convex=true;
  if(!CookCollision(cube(),settings,asset,error))throw std::runtime_error(error);require(true,"convex cook");require(std::abs(asset.volume-8)<1e-8,"cube convex volume");require(glm::length(asset.centerOfMass)<1e-8,"cube convex COM");require(std::abs(asset.unitInertia[0][0]-16./3)<1e-8,"analytic cube inertia");
  require(SaveCollisionAsset(file("judas-m64-test.judascollision"),asset,error),error.c_str());CollisionAsset loaded;require(LoadCollisionAsset(file("judas-m64-test.judascollision"),loaded,error),error.c_str());require(loaded.faces.size()==asset.faces.size(),"cook roundtrip");
