@@ -50,8 +50,8 @@ void EditorAutomation::RunHarbourCheck() {
     auto site=[&](int at,double lat,double lon) {
         if(frame==at) {
             auto *w=ImGui::FindWindowByName("Inspector");
-            ui.session.latitude=lat;
-            ui.session.longitude=lon;
+            ui.session.site.latitude=lat;
+            ui.session.site.longitude=lon;
             if(w && !w->StateStorage.GetInt(w->GetID("Go to a place")))
                 ImGui::ActivateItemByID(w->GetID("Go to a place"));
         }
@@ -129,12 +129,86 @@ void EditorAutomation::RunHarbourCheck() {
                             glm::dot(camera.Forward(),glm::vec3(f->frame.Rotation(planet)[1]))<-.9f &&
                             glm::distance(camera.Focus(),scene.Find(id)->transform.position)<5.f,
                             "Frame selection uses local up without editing");
+            navigationCheck(doc.SelectionHasPlanetAnchor() && view.gizmoLines.Lines().empty(),
+                            "a planet anchor has no free transform handles");
             screenshot(std::string(autotest)+"."+std::to_string(id)+".png");
         };
         focus(40,106);
         focus(128,107);
+        click(196,"Inspector","Scene transform");
+        if (frame == 201) {
+            auto *w = ImGui::FindWindowByName("Inspector");
+            navigationCheck(w && w->StateStorage.GetInt(w->GetID("Scene transform")) && !doc.IsDirty(),
+                            "inspect the full scene offsets without editing");
+            snapshot(201,"transform");
+        }
+        click(204,"Inspector","Scene transform");
         focus(216,100);
-        if(frame==302)app.m_quit=true;
+        // A distant visit must not silently change the Inspector values
+        // for a foundation. Reuse the expanded node and return to the same ID.
+        choose(302,107);
+        auto padClick=[&](int at,bool apply) {
+            if(frame!=at)return;
+            auto *w=ImGui::FindWindowByName("Inspector");
+            navigationCheck(w && w->Active,"visible foundation Inspector");
+            if(!w)return;
+            const auto node=ImHashStr("Foundation",0,w->GetID("base-107"));
+            if(apply)ImGui::ActivateItemByID(ImHashStr("Update foundation",0,node));
+            else if(!w->StateStorage.GetInt(node))ImGui::ActivateItemByID(node);
+        };
+        padClick(305,false);
+        auto checkBase=[&](int at,double width,const char *reason) {
+            if(frame!=at)return;
+            const auto *f=record(107);
+            const auto &base=ui.session.selectedBase;
+            navigationCheck(f && f->foundation && doc.Selected()==107 &&
+                            std::abs(base.latitude+30.018)<.000001 &&
+                            std::abs(base.longitude-179.941)<.000001 &&
+                            base.baseWidth==width && 2*f->halfExtents.x==width &&
+                            base.levelBase && !f->nodes.empty(),reason);
+        };
+        checkBase(311,8,"reads the selected coast foundation");
+        choose(313);
+        site(316,45,0);
+        choose(328,107);
+        padClick(331,false);
+        checkBase(335,8,"visiting Highlands keeps the coast foundation coordinates");
+        snapshot(336,"foundation");
+        if(frame==338)ui.session.selectedBase.baseWidth=9;
+        padClick(340,true);
+        checkBase(350,9,"Update foundation publishes its width");
+        key(352,ImGuiKey_Z);
+        checkBase(359,8,"Undo refreshes the open foundation controls");
+        key(361,ImGuiKey_Y);
+        checkBase(368,9,"Redo refreshes the open foundation controls");
+        key(370,ImGuiKey_Z);
+        if(frame==378){
+            navigationCheck(!doc.IsDirty() && doc.Selected()==107 && ui.session.site.latitude==45 &&
+                            ui.session.site.longitude==0 && ui.session.site.baseWidth==8,
+                            "foundation history preserves the browser destination and saved state");
+        }
+        // An attached mesh still has editable local axes. Selecting the
+        // foundation as well must lock the set without writing either.
+        if (frame == 380) {
+            doc.Select(0);
+            for (const auto &o : scene.Objects())
+                if (o.parent == 107) { doc.Select(o.id); break; }
+            ui.session.active = EditorToolSession::Transform;
+        }
+        if (frame == 386) {
+            navigationCheck(doc.Selected() && !doc.SelectionHasPlanetAnchor() && !view.gizmoLines.Lines().empty(),
+                            "a beacon child keeps ordinary handles");
+            doc.Select(107, true);
+        }
+        if (frame == 392) {
+            std::string why;
+            navigationCheck(doc.Selection().size() == 2 && view.gizmoLines.Lines().empty() &&
+                            !doc.SetSelectionAxis(EditorDocument::LocalField::Position, 1, 1, true, why) &&
+                            why.find("fixed") != std::string::npos &&
+                            !doc.BatchTransform({0,1,0}, {1,0,0,0}, {1,1,1}, why) && !doc.IsDirty(),
+                            "mixed anchor selection cannot change either transform");
+            app.m_quit=true;
+        }
         return;
     }
     if(atlas){
@@ -169,7 +243,7 @@ void EditorAutomation::RunHarbourCheck() {
             if(frame==t+14)if(auto *w=ImGui::FindWindowByName("Inspector")){
                 auto tree=ImHashStr("Building foundation",0,w->GetID("Go to a place"));
                 if(!w->StateStorage.GetInt(tree))ImGui::ActivateItemByID(tree);
-                ui.session.levelBase=true;
+                ui.session.site.levelBase=true;
             }
             if(frame==t+21)if(auto *w=ImGui::FindWindowByName("Inspector")){
                 auto tree=ImHashStr("Building foundation",0,w->GetID("Go to a place"));
@@ -495,7 +569,7 @@ void EditorAutomation::RunHarbourCheck() {
         if(frame==334){
             navigationCheck(planet.geography && planet.geography->Encode()==final && !record(1105) &&
                  ui.status.find("foundation")!=std::string::npos,"foundation on an ungraded approach rejected");
-            ui.session.longitude=3.9;
+            ui.session.site.longitude=3.9;
         }
         pad(337,"Place foundation");
         state(343,6,"level foundation on the seam");

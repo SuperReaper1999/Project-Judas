@@ -19,12 +19,20 @@ struct EditorHistoryTarget {
 
 struct EditorToolSession {
     enum Tool { Select, Transform, Brush, Route, Body, Tiles, PlanetStamp } active = Transform;
-    // View-only location request. Unapplied tools retain their own immutable anchor.
+    // Visiting a place or preparing a new base must never move the selected one.
+    struct Placement {
+        double latitude = 0, longitude = 0;
+        float baseWidth = 8, baseDepth = 6, bearing = 0;
+        bool levelBase = false;
+        bool ValidLocation() const {
+            return latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180;
+        }
+    };
+    Placement site, selectedBase;
+    uint64_t baseObject = 0;
+    std::string baseRevision;
     uint64_t visitPlanet = 0, visitFeature = 0;
-    double latitude = 0, longitude = 0;
-    uint64_t placeBase=0, foundation=0;
-    float baseWidth=8, baseDepth=6, bearing=0;
-    bool levelBase=false;
+    uint64_t placeBase = 0, foundation = 0;
     uint64_t stampOwner = 0;
     double stampRadius = 12, stampHeight = 2, volumeDepth = 3, volumeRadius = 2;
     int stampLayer = -1;

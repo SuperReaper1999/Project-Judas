@@ -306,6 +306,14 @@ and press **F** over Scene. The view follows local up, even across hemispheres.
 Opening a scene whose first focus is a geographic feature uses the same
 orientation. Framing a road uses its controls without starting an edit.
 
+The Inspector shows the **anchor** in latitude and longitude. It marks the
+construction frame, which several joined roads can share. Expand **Scene
+transform** for the position in metres relative to this scene's origin,
+rotation and scale. To move a geographic feature, use its road, water or
+foundation controls. Selecting an anchor locks the free transform handles
+for the whole selection. Select a child such as a lamp by itself to adjust
+its local position.
+
 - **Draw road** sets a metre frame at the first point. New roads follow
   the curve of the ground. Height, banking and clearance use local up.
   **Grade ground under road → Apply & grade** cuts or fills a blended
@@ -329,7 +337,9 @@ orientation. Framing a road uses its controls without starting an edit.
   and blends a 3 m margin. **Place foundation** creates a static
   30 cm thick base. Attach local walls and props as children. Select the
   base to change its **Foundation** coordinates or dimensions, then
-  **Update foundation**. Keep the base clear of road decks.
+  **Update foundation**. Keep the base clear of road decks. **Go to a
+  place** remembers its own destination. Visiting another site leaves the
+  selected base's coordinates alone. Undo and Redo refresh the open fields.
 - **Draw water** and drag out a **Basic** pond, or trace a convex outline
   with 3–16 points. The waterline is relative to the first point in metres.
   Set depth, apply, then choose **Draw another pond**. For physical water

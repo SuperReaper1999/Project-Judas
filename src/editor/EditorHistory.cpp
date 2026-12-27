@@ -195,11 +195,29 @@ glm::vec3 EditorDocument::LocalValues(const SceneTransform &t, LocalField field)
     return field == LocalField::Position ? t.position : t.scale;
 }
 
+bool EditorDocument::SelectionHasPlanetAnchor() const {
+    // Only the feature itself is locked. Its scene children still own editable local poses.
+    for (auto id : m_selection) {
+        const auto *o = m_scene.Find(id);
+        if (o && o->landscape && o->landscape->planet) return true;
+    }
+    for (const auto &root : m_scene.Objects()) {
+        if (root.planet && root.planet->geography)
+            for (auto id : m_selection)
+                if (PlanetGeography::Find(*root.planet, id)) return true;
+    }
+    return false;
+}
+
 bool EditorDocument::SetSelectionAxis(LocalField field, unsigned axis, float value, bool delta,
                                       std::string &error) {
     if (m_editInProgress || m_selection.empty() || axis >= 3 || !std::isfinite(value) ||
         (field != LocalField::Position && field != LocalField::RotationDegrees && field != LocalField::Scale)) {
         error = "Finish the current edit and choose a valid axis and finite value.";
+        return false;
+    }
+    if (SelectionHasPlanetAnchor()) {
+        error = "Planet placement is fixed. Deselect the anchored objects or edit their geographic features.";
         return false;
     }
     // These are explicit local fields, including selected descendants. Moving a
@@ -209,10 +227,6 @@ bool EditorDocument::SetSelectionAxis(LocalField field, unsigned axis, float val
         auto *object = candidate.Find(id);
         if (!object) {
             error = "Selection changed. Select the objects again.";
-            return false;
-        }
-        if (object->landscape && object->landscape->planet) {
-            error = "Planet landscape placement is fixed. Deselect the patch or use its brushes.";
             return false;
         }
         auto &t = object->transform;
@@ -237,6 +251,7 @@ bool EditorDocument::SetSelectionAxis(LocalField field, unsigned axis, float val
 
 bool EditorDocument::BatchTransform(glm::vec3 translation,glm::quat rotation,glm::vec3 scale,std::string& error,bool individual,bool world){
  PruneSelection();if(m_selection.empty()){error="select objects first";return false;}if(!std::isfinite(glm::dot(translation,translation))||!std::isfinite(glm::dot(rotation,rotation))||glm::dot(rotation,rotation)<1e-10f||!std::isfinite(glm::dot(scale,scale))||glm::any(glm::lessThanEqual(scale,glm::vec3(0)))){error="finite translation, nonzero rotation and positive scale required";return false;}
+ if (SelectionHasPlanetAnchor()) { error = "Planet placement is fixed. Edit the anchored features individually."; return false; }
  auto roots=SelectionRoots();Scene flat;if(!FlattenHierarchy(m_scene,flat,error))return false;glm::vec3 pivot(0);for(auto id:roots)pivot+=flat.Find(id)->transform.position;pivot/=float(roots.size());auto candidate=m_scene;
  for(auto id:roots){auto* o=candidate.Find(id);auto t=world?flat.Find(id)->transform:o->transform;auto q=glm::normalize(rotation);if(!individual){if(!world){error="shared pivot requires world axes";return false;}t.position=pivot+q*((t.position-pivot)*scale)+translation;}else t.position+=translation;t.rotation=glm::normalize(q*t.rotation);t.scale*=scale;if(world){if(!SetWorld(*o,t,flat,error))return false;}else o->transform=t;}
  return CommitCandidate(std::move(candidate),error);

@@ -139,6 +139,13 @@ native export, including the same ten source revisions. Keep the editor
 closed on that project during the player tests. Each test temporarily hides
 the editable folder to catch dependencies on authoring files.
 
+The **focus** pass opens the saved scene on a fresh profile, checks the
+first view and frames three features with **F**. It opens the Coast lookout
+foundation, visits Highlands and checks the values upon returning. It
+changes the width, undoes, redoes and undoes again. It checks transform
+handles for the base, a child and a mixed selection. The project files
+must match the pre-test inventory.
+
 The uninterrupted route checks road and foundation rays, support, water
 occupancy, pulse delivery, dormant quantity, stored displacement and air.
 Three separate cold starts compare later fixed-tick samples to this route.

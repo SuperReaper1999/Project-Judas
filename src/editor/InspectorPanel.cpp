@@ -157,28 +157,65 @@ void CompactAxes(const TransformGrid &grid, EditorDocument &doc, const char *id,
     ImGui::PopID();
 }
 
-void FoundationFields(EditorToolSession &tool, uint64_t owner, uint64_t id=0) {
+void FoundationFields(EditorToolSession &session, uint64_t owner, uint64_t id=0) {
+    auto &tool = id ? session.selectedBase : session.site;
     ImGui::DragFloat(InspectorFieldLabel("Width (m)"),&tool.baseWidth,.1f,1,100,"%.1f");
     ImGui::DragFloat(InspectorFieldLabel("Depth (m)"),&tool.baseDepth,.1f,1,100,"%.1f");
     ImGui::DragFloat(InspectorFieldLabel("Heading (°)"),&tool.bearing,.5f,-180,180,"%.1f");
     ImGui::Checkbox("Level ground beneath base",&tool.levelBase);
     ImGui::SetItemTooltip("Flatten the footprint with a 3 m shoulder. Clear to restore the original ground.");
     if(ImGui::Button(id?"Update foundation":"Place foundation",{-1,0})){
-        tool.placeBase=owner;
-        tool.foundation=id;
+        session.placeBase=owner;
+        session.foundation=id;
     }
 }
 
+glm::dvec2 AnchorDegrees(const PlanetFeature &feature) {
+    const auto &axis = feature.frame.axis;
+    return {glm::degrees(std::asin(std::clamp(axis.y, -1., 1.))), glm::degrees(std::atan2(axis.x, axis.z))};
+}
+
+// The editable value lives in geography. Three disabled drags discard the
+// exponent of a large origin-relative offset in the default Inspector width.
+void AnchoredTransform(const SceneObject &object, const PlanetFeature *feature, const SceneObject *owner) {
+    if (!feature) {
+        ImGui::TextWrapped("Fixed planet patch. Use the terrain brushes below.");
+    } else if (feature->ocean) {
+        ImGui::TextWrapped("Sea level on %s   %.3f m", owner->name.c_str(), feature->frame.altitude);
+    } else {
+        const auto degrees = AnchorDegrees(*feature);
+        ImGui::TextWrapped("Anchor on %s", owner->name.c_str());
+        ImGui::TextWrapped("%.5f° %c    %.5f° %c", std::abs(degrees.x), degrees.x < 0 ? 'S' : 'N',
+                           std::abs(degrees.y), degrees.y < 0 ? 'W' : 'E');
+        ImGui::SetItemTooltip("Latitude and longitude of the construction frame. Linked roads can share an anchor.");
+    }
+    if (ImGui::TreeNode("Scene transform")) {
+        const auto axes = [](const char *name, glm::vec3 v, int digits = 6) {
+            ImGui::TextDisabled("%s", name);
+            for (int axis = 0; axis < 3; ++axis) {
+                char value[48];
+                std::snprintf(value, sizeof value, "%c %.*g", 'X' + axis, digits, double(v[axis]));
+                if (axis) NextActionOnRow(value);
+                ImGui::TextUnformatted(value);
+            }
+        };
+        const auto &t = object.transform;
+        axes("From scene origin (m)", t.position, 9);
+        axes("Rotation (degrees)", glm::degrees(glm::eulerAngles(glm::normalize(t.rotation))));
+        axes("Scale", t.scale);
+        ImGui::TreePop();
+    }
+    ImGui::Spacing();
+}
+
 void PinnedTransform(EditorDocument &doc, SceneObject &object) {
+    const SceneObject *owner = nullptr;
+    const auto *feature = PlanetGeography::Find(doc.GetScene(), object.id, owner);
+    if (feature || (object.landscape && object.landscape->planet))
+        return AnchoredTransform(object, feature, owner);
+
     const TransformGrid grid;
-    const SceneObject *owner=nullptr;
-    const auto *feature=PlanetGeography::Find(doc.GetScene(), object.id, owner);
-    const bool anchored = feature || (object.landscape && object.landscape->planet);
-    if (feature) ImGui::TextWrapped("Anchored to %s. Edit the %s to move it.",owner->name.c_str(),
-                                    feature->foundation?"foundation":"shape");
-    else if (anchored) ImGui::TextWrapped("Fixed planet patch. Use the terrain brushes below.");
     grid.Begin(object.parent ? "Local" : "World");
-    ImGui::BeginDisabled(anchored);
     CompactAxes(grid, doc, "Position", grid.compact ? "Pos" : "Position", object.transform.position, .05f, "%.4g",
                 [&](glm::vec3 value) { object.transform.position = value; });
     CompactAxes(grid, doc, "Rotation (deg)", grid.compact ? "Rot" : "Rotation",
@@ -186,7 +223,6 @@ void PinnedTransform(EditorDocument &doc, SceneObject &object) {
                 [&](glm::vec3 value) { object.transform.rotation = glm::normalize(glm::quat(glm::radians(value))); });
     CompactAxes(grid, doc, "Scale", "Scale", object.transform.scale, .01f, "%.4g",
                 [&](glm::vec3 value) { object.transform.scale = value; });
-    ImGui::EndDisabled();
     grid.End();
 }
 
@@ -563,17 +599,21 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
             auto &tool=state.session;
             ImGui::PushID(("base-"+std::to_string(o->id)).c_str());
             if(ImGui::TreeNode("Foundation")){
-                if(ImGui::IsItemToggledOpen() || tool.foundation!=o->id){
-                    tool.foundation=o->id;
-                    tool.latitude=glm::degrees(std::asin(std::clamp(f->frame.axis.y,-1.,1.)));
-                    tool.longitude=glm::degrees(std::atan2(f->frame.axis.x,f->frame.axis.z));
-                    tool.baseWidth=2*f->halfExtents.x;
-                    tool.baseDepth=2*f->halfExtents.z;
-                    tool.bearing=float(glm::degrees(f->frame.bearing));
-                    tool.levelBase=!f->nodes.empty();
+                auto &base = tool.selectedBase;
+                // History can replace this exact ID while the disclosure stays open.
+                if (ImGui::IsItemToggledOpen() || tool.baseObject != o->id || tool.baseRevision != f->revision) {
+                    tool.baseObject = o->id;
+                    tool.baseRevision = f->revision;
+                    const auto degrees = AnchorDegrees(*f);
+                    base.latitude = degrees.x;
+                    base.longitude = degrees.y;
+                    base.baseWidth = 2 * f->halfExtents.x;
+                    base.baseDepth = 2 * f->halfExtents.z;
+                    base.bearing = float(glm::degrees(f->frame.bearing));
+                    base.levelBase = !f->nodes.empty();
                 }
-                ImGui::InputDouble(InspectorFieldLabel("Latitude (°)"),&tool.latitude,0,0,"%.5f");
-                ImGui::InputDouble(InspectorFieldLabel("Longitude (°)"),&tool.longitude,0,0,"%.5f");
+                ImGui::InputDouble(InspectorFieldLabel("Latitude (°)"), &base.latitude, 0, 0, "%.5f");
+                ImGui::InputDouble(InspectorFieldLabel("Longitude (°)"), &base.longitude, 0, 0, "%.5f");
                 ImGui::BeginDisabled(tool.roadDirty || tool.waterDirty);
                 FoundationFields(tool,root->id,o->id);
                 ImGui::EndDisabled();
@@ -595,8 +635,8 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         }
         if (o->planet && requests && !placing) {
             if (ImGui::TreeNode("Go to a place")) {
-                ImGui::InputDouble(InspectorFieldLabel("Latitude (°)"), &tool.latitude, 0, 0, "%.5f");
-                ImGui::InputDouble(InspectorFieldLabel("Longitude (°)"), &tool.longitude, 0, 0, "%.5f");
+                ImGui::InputDouble(InspectorFieldLabel("Latitude (°)"), &tool.site.latitude, 0, 0, "%.5f");
+                ImGui::InputDouble(InspectorFieldLabel("Longitude (°)"), &tool.site.longitude, 0, 0, "%.5f");
                 if (ImGui::Button("View ground", {-1,0})) {
                     tool.visitPlanet=o->id;
                     tool.visitFeature=0;

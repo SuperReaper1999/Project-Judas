@@ -86,7 +86,7 @@ void EditorSceneViewport::PickAtPixel(EditorContext &context, int x, int y, cons
 void EditorSceneViewport::UpdateGizmo(EditorContext &context, bool allowInteraction) {
     gizmoLines.Clear();
     SceneObject *selected = context.document.SelectedObject();
-    if (!selected) {
+    if (!selected || context.document.SelectionHasPlanetAnchor()) {
         if (drag.Active()) {
             drag = GizmoDrag{};
             context.document.CancelEdit();
@@ -531,15 +531,21 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         auto &doc=context.document;
         auto *target=doc.GetScene().Find(session.placeBase);
         auto &status=context.panels.status;
-        if(!target || !target->planet || !(std::abs(session.latitude)<=90 && std::abs(session.longitude)<=180))
+        const auto &base = session.foundation ? session.selectedBase : session.site;
+        const auto *original = session.foundation && target && target->planet
+            ? PlanetGeography::Find(*target->planet, session.foundation) : nullptr;
+        if (!target || !target->planet || !base.ValidLocation())
             status="Choose a valid place on the planet first.";
+        else if (session.foundation && (!original || session.baseObject != session.foundation ||
+                                        session.baseRevision != original->revision))
+            status="This foundation has changed. Check its current values before applying.";
         else if(!terrain || terrain->Guard(context.panels)){
-            const auto lat=glm::radians(session.latitude),lon=glm::radians(session.longitude);
+            const auto lat=glm::radians(base.latitude),lon=glm::radians(base.longitude);
             PlanetFrame frame{{std::cos(lat)*std::sin(lon),std::sin(lat),std::cos(lat)*std::cos(lon)},0};
             frame.altitude=PlanetSurface(PlanetGeography::GroundOnly(*target->planet)).HeightAt(frame.axis);
-            frame.bearing=glm::radians(double(session.bearing));
+            frame.bearing=glm::radians(double(base.bearing));
             if(PlanetConstruction::Foundation(context,session.placeBase,session.foundation,frame,
-                    {session.baseWidth*.5f,.15f,session.baseDepth*.5f},session.levelBase,status)) {
+                    {base.baseWidth*.5f,.15f,base.baseDepth*.5f},base.levelBase,status)) {
                 session.active=Tool::Select;
                 session.visitPlanet=session.placeBase;
                 session.visitFeature=doc.Selected();
@@ -557,13 +563,17 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
             const auto &p=*target->planet;
             const auto *feature=PlanetGeography::Find(p,id);
             auto &status=context.panels.status;
-            if ((id && !feature) || !(std::abs(session.latitude)<=90 && std::abs(session.longitude)<=180))
+            if (id && !feature) status="This planet feature is no longer available.";
+            else if (!feature && !session.site.ValidLocation())
                 status="Use latitude −90 to 90 and longitude −180 to 180.";
             else {
-                const auto lat=glm::radians(session.latitude),lon=glm::radians(session.longitude);
-                PlanetFrame frame{{std::cos(lat)*std::sin(lon),std::sin(lat),std::cos(lat)*std::cos(lon)},0};
-                if(feature)frame=feature->frame;
-                else frame.altitude=PlanetSurface(p).HeightAt(frame.axis);
+                PlanetFrame frame;
+                if (feature) frame = feature->frame;
+                else {
+                    const double lat = glm::radians(session.site.latitude), lon = glm::radians(session.site.longitude);
+                    frame.axis = {std::cos(lat)*std::sin(lon), std::sin(lat), std::cos(lat)*std::cos(lon)};
+                    frame.altitude = PlanetSurface(p).HeightAt(frame.axis);
+                }
                 PlanetConstruction::Space space(p,frame,scene.Settings().worldOrigin);
                 const auto point=space.Point(feature?feature->local:glm::vec3(0));
                 if (glm::length(point)>65536)status="Move the scene origin closer to this location for precise placement.";

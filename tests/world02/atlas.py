@@ -421,6 +421,16 @@ def main():
         assert ('renderer=Vulkan' in data)==(api=='vulkan')
         assert 'opens above the full curved road: PASS' in data
         assert data.count('Frame selection uses local up without editing: PASS')==3
+        assert data.count('a planet anchor has no free transform handles: PASS')==3
+        for expected in ('inspect the full scene offsets without editing',
+                         'visiting Highlands keeps the coast foundation coordinates',
+                         'Update foundation publishes its width',
+                         'Undo refreshes the open foundation controls',
+                         'Redo refreshes the open foundation controls',
+                         'foundation history preserves the browser destination and saved state',
+                         'a beacon child keeps ordinary handles',
+                         'mixed anchor selection cannot change either transform'):
+            assert expected+': PASS' in data,expected
         from PIL import Image
         with Image.open(cell/'focus.entry.png') as shot:
             # Both ponds, the road and the green surface must be visible
@@ -431,7 +441,7 @@ def main():
             assert sum(n for n,(r,g,b) in colours if 32<r<86 and abs(g-r)<16 and abs(g-b)<22)>7000
             assert sum(n for n,(r,g,b) in colours if b>70 and b-r>40 and g-r>27 and b>g)>6000
             assert sum(n for n,(r,g,b) in colours if g-r>20 and g-b>14)>50000
-        print('First view and three F selections',api,size,flush=True)
+        print('First view, framing, foundation history and mixed selection',api,size,flush=True)
     elif args.part=='editor':
         (cell/'run.0.atlas').touch()
         print(api,size,'Editor Play samples',len(journey(editor(build,cell,project,api,size),True)),flush=True)

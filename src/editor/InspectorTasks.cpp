@@ -107,7 +107,7 @@ void DrawSelectionFields(EditorDocument &doc, EditorPanelState &state) {
     if (!first) return;
     auto &draft = state.axisDraft;
     bool visible = first->renderVisible, mixedVisibility = false;
-    bool fixed = false;
+    const bool fixed = doc.SelectionHasPlanetAnchor();
     glm::vec3 low[3], high[3];
     for (int i = 0; i < 3; ++i)
         low[i] = high[i] = EditorDocument::LocalValues(first->transform, Field(i));
@@ -115,7 +115,6 @@ void DrawSelectionFields(EditorDocument &doc, EditorPanelState &state) {
         const auto *object = doc.GetScene().Find(id);
         if (!object) return;
         mixedVisibility |= visible != object->renderVisible;
-        fixed |= object->landscape && object->landscape->planet;
         for (int i = 0; i < 3; ++i) {
             const auto v = EditorDocument::LocalValues(object->transform, Field(i));
             low[i] = glm::min(low[i], v);
@@ -165,7 +164,7 @@ void DrawSelectionFields(EditorDocument &doc, EditorPanelState &state) {
     ImGui::EndDisabled();
     ImGui::PopStyleColor();
     grid.End();
-    ImGui::TextWrapped("%s", fixed ? "Deselect the fixed planet patch to edit transforms."
+    ImGui::TextWrapped("%s", fixed ? "Deselect planet anchors to edit transforms. Edit each anchor through its own tool."
                                   : "Select a value to set or offset it for each object.");
     EditAxis(doc, draft, anchor);
     ImGui::Separator();

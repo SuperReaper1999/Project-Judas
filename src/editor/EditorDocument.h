@@ -42,6 +42,7 @@ public:
     bool BatchProperties(const std::map<std::string,std::string>&,std::string& error);
     enum class LocalField { Position, RotationDegrees, Scale };
     static glm::vec3 LocalValues(const SceneTransform &, LocalField);
+    bool SelectionHasPlanetAnchor() const;
     bool SetSelectionAxis(LocalField, unsigned axis, float value, bool delta, std::string &error);
     const std::string &ClipboardComponent() const { return m_clipboardPrefix; }
     bool BatchTransform(glm::vec3 translation,glm::quat rotation,glm::vec3 scale,std::string& error,bool individual=true,bool world=false);
