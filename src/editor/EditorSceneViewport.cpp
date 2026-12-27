@@ -384,7 +384,7 @@ void EditorSceneViewport::DrawWorldControls(EditorContext &context, TerrainV2Edi
     auto &session = ui.session;
     const bool route = ui.showRoadSpline;
     const char *title = route ? "Roads" : lake.shape == LakeBrush::Draft::River ? "River" :
-                        lake.shape == LakeBrush::Draft::Coastline ? "Coast" : "Pond";
+                        lake.shape == LakeBrush::Draft::Coastline ? (lake.geographic?"Ocean":"Coast") : "Pond";
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(title);
     const auto space = ImGui::CalcTextSize("Back to selection").x + 2 * ImGui::GetStyle().FramePadding.x;
@@ -708,7 +708,8 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         auto before = beforeWater ? std::move(*beforeWater) : lake;
         beforeWater.reset();
         before.dragging = before.creatingPond = before.movingPond = false;
-        lakeActive = drawLocal(lake,lake.terrain,session.active==Tool::Body,[&](auto &lines,auto eye,auto ray) {
+        const bool ocean=lake.geographic && lake.shape==LakeBrush::Draft::Coastline;
+        lakeActive = !ocean && drawLocal(lake,lake.terrain,session.active==Tool::Body,[&](auto &lines,auto eye,auto ray) {
             return LakeBrush::Tool(lake,context,lines,viewportOwnsMouse && !brushOwns,eye,ray,terrain,sketch);
         });
         if (session.resetWater || before.scene != lake.scene || !before.terrain) {
@@ -719,7 +720,10 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                 return std::tie(d.points, d.shape, d.confluence, d.linked, d.mode, d.cell, d.edge, d.width, d.current,
                                 d.terrain, d.second, d.level, d.depth, d.bank, d.shelf, d.runup, d.headwater, d.fall, d.windResponse);
             };
-            const bool changed = (!before.points.empty() || !lake.points.empty()) && inputs(before) != inputs(lake);
+            const auto authored=[](const auto &d) {
+                return !d.points.empty() || (d.geographic && d.shape==LakeBrush::Draft::Coastline);
+            };
+            const bool changed = (authored(before) || authored(lake)) && inputs(before) != inputs(lake);
             refreshFeedback(before, lake, changed);
             lakeHistory.Observe(before, lake, changed, held, escape || io.AppFocusLost);
             if (changed && !escape) session.active = Tool::Body;

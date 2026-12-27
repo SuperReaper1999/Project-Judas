@@ -9,6 +9,10 @@ bool Finite(glm::vec3 v) {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
 bool Inside(const BasicWaterInstance& w, glm::vec3 point) {
+    if(w.oceanRadius>0) {
+        const double h=glm::length(glm::dvec3(point)-w.oceanCenter)-w.oceanRadius;
+        return h<=0 && h>=-w.settings.halfExtents.y;
+    }
     const auto p = glm::inverse(w.rotation) * (point - w.position);
     const auto h = w.settings.halfExtents;
     // Adjacent reaches store their common edge relative to different origins.
@@ -22,6 +26,15 @@ bool Inside(const BasicWaterInstance& w, glm::vec3 point) {
     return std::abs(p.x) <= h.x && p.y <= 0 && p.y >= -h.y && std::abs(p.z) <= h.z;
 }
 }
+glm::dmat3 BasicWaterInstance::SeaFrame(glm::dvec3 eye,glm::dvec3 &surface) const {
+    const auto away=eye-oceanCenter;
+    const auto up=glm::length(away)>1e-9?glm::normalize(away):glm::dvec3(0,1,0);
+    const auto seed=std::abs(up.z)<.9?glm::dvec3(0,0,1):glm::dvec3(0,1,0);
+    const auto x=glm::normalize(glm::cross(up,seed));
+    surface=oceanCenter+up*oceanRadius;
+    return {x,up,glm::cross(x,up)};
+}
+
 bool ValidateBasicWater(const BasicWaterSettings& s, std::string& error) {
     if (!Finite(s.halfExtents) || glm::any(glm::lessThan(s.halfExtents, glm::vec3(.01f))) ||
         glm::any(glm::greaterThan(s.halfExtents, glm::vec3(100000))) ||
@@ -161,6 +174,24 @@ std::vector<glm::vec2> BasicWaterOpticalPaths(const std::vector<BasicWaterInstan
         float first=distance,last=0;
         bool polygon=false;
         for (const auto& w:waters) if (w.settings.enabled) {
+            if(w.oceanRadius>0) {
+                // Intersect the spherical shell and keep the nearest connected
+                // interval, including a camera starting below the water layer.
+                const auto p=glm::dvec3(start)-w.oceanCenter;
+                const auto d=glm::normalize(glm::dvec3(direction));
+                const double t=-glm::dot(p,d), r2=glm::dot(p+t*d,p+t*d);
+                const double h2=w.oceanRadius*w.oceanRadius-r2;
+                if(h2<=0)continue;
+                double lo=std::max(0.,t-std::sqrt(h2)), hi=std::min(double(distance),t+std::sqrt(h2));
+                const auto inner=w.oceanRadius-w.settings.halfExtents.y;
+                if(double q=inner*inner-r2;q>0) {
+                    const auto front=t-std::sqrt(q);
+                    if(front>lo)hi=std::min(hi,front);
+                    else lo=std::max(lo,t+std::sqrt(q));
+                }
+                if(lo<hi && lo<first){first=float(lo);last=float(hi);polygon=false;}
+                continue;
+            }
             const auto inv=glm::inverse(w.rotation);const auto p=inv*(start-w.position),d=inv*direction;
             const auto h=w.settings.halfExtents;const glm::vec3 lo(-h.x,-h.y,-h.z),hi(h.x,0,h.z);
             float enter=0,exit=distance;

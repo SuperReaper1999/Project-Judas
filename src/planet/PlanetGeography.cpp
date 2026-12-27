@@ -28,7 +28,8 @@ std::string Source(const PlanetFeature &p) {
     out.imbue(std::locale::classic());
     out<<std::setprecision(17)<<p.id<<' '<<p.frame.axis.x<<' '<<p.frame.axis.y<<' '<<p.frame.axis.z
        <<' '<<p.frame.altitude<<' '<<std::setprecision(9)<<p.local.x<<' '<<p.local.y<<' '<<p.local.z;
-    if(p.foundation)out<<" pad "<<std::setprecision(17)<<p.frame.bearing<<' '<<std::setprecision(9)
+    if(p.ocean)out<<" ocean "<<p.halfExtents.y;
+    else if(p.foundation)out<<" pad "<<std::setprecision(17)<<p.frame.bearing<<' '<<std::setprecision(9)
         <<p.halfExtents.x<<' '<<p.halfExtents.y<<' '<<p.halfExtents.z;
     else if(p.frame.arcRadius)out<<" arc "<<std::setprecision(17)<<p.frame.arcRadius<<' '<<p.mesh<<' '<<p.collider;
     else if(!p.mesh.empty())out<<" road "<<p.mesh<<' '<<p.collider;
@@ -59,7 +60,11 @@ bool Read(std::istream &in,PlanetFeature &p) {
     auto &d=p.frame.axis;
     std::string kind;
     if(!(in>>p.id>>d.x>>d.y>>d.z>>p.frame.altitude>>p.local.x>>p.local.y>>p.local.z>>kind))return false;
-    if(kind=="pad"){
+    if(kind=="ocean") {
+        p.ocean=true;
+        p.halfExtents=glm::vec3(1);
+        if(!(in>>p.halfExtents.y))return false;
+    }else if(kind=="pad"){
         p.foundation=true;
         if(!(in>>p.frame.bearing>>p.halfExtents.x>>p.halfExtents.y>>p.halfExtents.z))return false;
     }else if(kind=="road" || kind=="arc") {
@@ -99,6 +104,10 @@ bool IsValid(const PlanetFeature &p) {
     if(!(p.frame.arcRadius>=0 && std::isfinite(p.frame.arcRadius)) || !p.id || p.id>uint64_t(INT64_MAX) || !(std::abs(glm::length(p.frame.axis)-1)<1e-10) ||
        !std::isfinite(p.frame.altitude) || !std::isfinite(glm::length(p.local)) ||
        p.nodes.size()>WorkSamples)return false;
+    if(p.ocean)return !p.cell && !p.foundation && !p.frame.arcRadius && !p.frame.bearing &&
+        p.frame.axis==V(0,1,0) && p.mesh.empty() && p.collider.empty() && p.nodes.empty() &&
+        p.local==glm::vec3(0) && p.footprint.empty() && p.halfExtents.x==1 && p.halfExtents.z==1 &&
+        p.halfExtents.y>=.1f && p.halfExtents.y<=100000;
     if(p.cell && (p.foundation || !p.mesh.empty() || !(p.cell>=.05f && p.cell<=10 &&
        p.cell<=p.halfExtents.y && p.cell<=p.bank)))return false;
     if(p.foundation)return p.mesh.empty() && !p.frame.arcRadius && p.collider.empty() && p.footprint.empty() &&
@@ -197,7 +206,12 @@ bool PlanetGeography::ValidateOwners(const Scene &scene,std::string &error) {
                    o->body->halfExtents!=p->halfExtents || o->render->halfExtents!=p->halfExtents)
                     return Fail(error,"Edit the anchored building base in Foundation. Keep its static box and collision together.");
             }else if(p->mesh.empty()) {
-                if(p->cell) {
+                if(p->ocean) {
+                    if(!o->basicWater || o->fluidVolume || o->body || o->basicWater->waveAmplitude ||
+                       o->basicWater->flow!=glm::vec3(0) || o->basicWater->halfExtents!=p->halfExtents ||
+                       !o->basicWater->footprint.empty())
+                        return Fail(error,"Edit the planet ocean level and depth in Draw water.");
+                } else if(p->cell) {
                     if(!o->fluidVolume || o->body || o->basicWater)
                         return Fail(error,"Use Draw water to change the water mode.");
                     const auto &g=*o->fluidVolume;
@@ -355,6 +369,26 @@ bool PlanetGeography::Update(const PlanetFeature *old,PlanetFeature *next,std::s
     return true;
 }
 
+namespace {
+// An ocean is an equipotential surface, not an earthwork. Never silently
+// feed a finite grid from it or place a second water volume in a lake.
+bool SeaClearance(const PlanetSettings &s,const PlanetGeography::Entries &features,std::string &error) {
+    const PlanetFeature *sea=nullptr;
+    for(auto &[_,p]:features)if(p->ocean) {
+        if(sea)return Fail(error,"This planet already has an ocean. Edit the existing water level.");
+        sea=p.get();
+        const double r=s.radius+p->frame.altitude;
+        if(!(std::abs(p->frame.altitude)<s.radius/2 && r>p->halfExtents.y))
+            return Fail(error,"Keep sea level within half a planet radius and the bottom above the centre.");
+    }
+    if(sea)for(auto &[_,p]:features)
+        if(!p->ocean && p->mesh.empty() && !p->foundation &&
+           p->frame.altitude+p->local.y-p->halfExtents.y<=sea->frame.altitude)
+            return Fail(error,"The ocean would overlap an independent pond. Lower the sea or raise the pond bed.");
+    return true;
+}
+}
+
 bool PlanetGeography::Matches(const PlanetSettings &s) const {
     return m_base==TerrainV2::PlanetGeometryFingerprint(s);
 }
@@ -370,7 +404,7 @@ bool PlanetGeography::Replace(PlanetSettings &s,PlanetFeature p,const std::strin
     }
     if(p.frame.arcRadius && p.frame.arcRadius!=s.radius+p.frame.altitude)
         return Fail(error,"The road projection does not match its ground radius.");
-    if(!draft->Update(old,&p,error))return false;
+    if(!draft->Update(old,&p,error) || !SeaClearance(s,draft->m_features,error))return false;
     auto next=s;
     next.geography=draft;
     if(!ValidatePlanetSettings(next,error))return false;
@@ -412,6 +446,7 @@ bool PlanetGeography::Decode(PlanetSettings &s,const std::string &text,std::stri
         if(draft->m_features.at(last)->revision!=hash)return Fail(error,"Damaged planetary feature revision.");
     }
     if((!last && !draft->HasGround()) || !in.eof())return Fail(error,"Incomplete geographic index.");
+    if(!SeaClearance(s,draft->m_features,error))return false;
     s.geography=std::move(draft);
     return true;
 }

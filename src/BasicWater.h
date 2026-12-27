@@ -32,6 +32,11 @@ struct BasicWaterInstance {
     glm::vec3 position{0};
     glm::quat rotation{1,0,0,0};
     std::uint64_t entity=0;
+    // Derived from the host and current chart origin. Zero keeps the ordinary
+    // oriented box/polygon. No second serialized copy of the planetary radius.
+    double oceanRadius=0;
+    glm::dvec3 oceanCenter{0};
+    glm::dmat3 SeaFrame(glm::dvec3 eye,glm::dvec3 &surface) const;
 };
 struct BasicWaterSample {
     float immersion = 0, density = 0;

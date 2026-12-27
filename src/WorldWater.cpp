@@ -1,5 +1,6 @@
 #include "RuntimeWorld.h"
 #include "planet/PlanetGeography.h"
+#include "PlanetTiles.h"
 #include "Project.h"
 #include "NetworkSession.h"
 #include "fluid/GameWaterRuntime.h"
@@ -43,7 +44,8 @@ bool RuntimeWorld::SetBasicWater(EntityId id,const BasicWaterSettings& settings)
     std::string error;
     if(!definition||!definition->basicWater||!ValidateBasicWater(settings,error))return false;
     if(auto *p=PlanetGeography::Find(m_planets,id);p &&
-       (p->halfExtents!=settings.halfExtents || p->footprint!=settings.footprint))return false;
+       (p->halfExtents!=settings.halfExtents || p->footprint!=settings.footprint ||
+        (p->ocean && (settings.flow!=glm::vec3(0) || settings.waveAmplitude))))return false;
     m_scriptDefinitions.at(id).basicWater=settings;
     if(auto* record=FindEntity(id);record&&record->definition.basicWater)
         record->definition.basicWater=settings;
@@ -59,6 +61,14 @@ std::vector<BasicWaterInstance> RuntimeWorld::BasicWaters(float alpha) const {
         if (!definition || !definition->basicWater || !definition->basicWater->enabled || !IsPublished(id)) continue;
         const auto pose=PresentedTransform(id,definition->transform,alpha);
         result.push_back({*definition->basicWater,pose.position,pose.rotation,id});
+        for(const auto &[host,planet]:m_planets) {
+            const auto &s=planet->surface.settings;
+            const auto *p=PlanetGeography::Find(s,id);
+            if(!p || !p->ocean)continue;
+            result.back().oceanRadius=s.radius+p->frame.altitude;
+            result.back().oceanCenter=s.center-m_settings.worldOrigin;
+            break;
+        }
     }
     return result;
 }

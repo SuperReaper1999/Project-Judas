@@ -102,6 +102,40 @@ void EditorAutomation::RunHarbourCheck() {
     auto snapshot=[&](int at,const char *suffix) {
         if(frame==at)screenshot(std::string(autotest)+"."+suffix+".png");
     };
+    if(std::string(std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS"))=="ocean") {
+        choose(12);site(16,0,45);
+        click(30,"Inspector","Draw water");
+        click(36,"Water draft","Ocean");
+        snapshot(42,"draft");
+        key(44,ImGuiKey_Z);
+        if(frame==50)navigationCheck(view.lake.shape==LakeBrush::Draft::Lake && view.lake.depth==3 &&
+                                     !doc.IsDirty(),"Undo draft leaves the ground untouched");
+        key(52,ImGuiKey_Y);
+        if(frame==58)navigationCheck(view.lake.shape==LakeBrush::Draft::Coastline && view.lake.points.empty() &&
+                                     ui.session.waterDirty,"Redo ocean draft");
+        click(60,"Water draft","Apply");
+        auto sea=[&]{
+            auto *o=scene.Find(100);
+            return o && o->basicWater && record(100) && record(100)->ocean &&
+                   record(100)->nodes.empty() && planet.geography->Pages()==0;
+        };
+        if(frame==66)navigationCheck(sea(),"Planet ocean without earthwork");
+        key(68,ImGuiKey_Z);
+        if(frame==74)navigationCheck(!scene.Find(100) && !record(100),"Undo ocean and binding");
+        key(76,ImGuiKey_Y);
+        if(frame==82)navigationCheck(sea(),"Redo ocean and binding");
+        back(85);choose(90,100);
+        click(96,"Inspector component properties","Edit water");
+        if(frame==103)navigationCheck(view.lake.water==100 && view.lake.geographic &&
+            view.lake.shape==LakeBrush::Draft::Coastline && view.lake.depth==50,"Edit the existing sea");
+        key(108,ImGuiKey_S);
+        snapshot(119,"final");
+        if(frame==125){
+            navigationCheck(!doc.IsDirty() && sea(),"saved ocean");
+            app.m_quit=true;
+        }
+        return;
+    }
     if(std::string(std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS"))=="basin") {
         choose(12);site(16,0,45);
         click(30,"Inspector","Draw water");

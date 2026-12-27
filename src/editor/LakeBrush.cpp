@@ -304,6 +304,7 @@ bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner)
         next.terrain=root->id;
         next.frame=p->frame;
         next.geographic=true;
+        if(p->ocean)next.shape=Draft::Coastline;
         if(p->cell) {
             next.mode=Draft::Mode::Advanced;
             next.cell=p->cell;
@@ -313,7 +314,7 @@ bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner)
         next.reaches={selected};
         next.revision=p->revision;
         next.bank=p->bank;
-        next.level=p->local.y;
+        next.level=p->ocean?float(p->frame.altitude):p->local.y;
         next.depth=p->halfExtents.y;
         next.scene=c.document.Path();
         for(auto v:p->footprint)next.points.push_back(v+glm::vec2(p->local.x,p->local.z));
@@ -407,6 +408,48 @@ bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner)
     return Fail(error,"Select brush water or its landscape.");
 }
 
+static bool Ocean(const Draft &d) { return d.geographic && d.shape==Draft::Coastline; }
+
+static bool ApplyOcean(Draft& d,EditorContext& c,std::string& error) {
+    auto &doc=c.document;
+    const auto &scene=doc.GetScene();
+    auto *host=scene.Find(d.terrain);
+    if(!host || !host->planet || d.mode!=Draft::Mode::Basic || !d.points.empty() || d.second ||
+       PlanetStamp::HasBed(c,*host))
+        return Fail(error,"Use Basic ocean on a planet without a projected final bed.");
+    const auto &s=*host->planet;
+    if(d.water) {
+        auto *old=PlanetGeography::Find(s,d.water);
+        if(!old || !old->ocean || !scene.Find(d.water) || !PlanetGeography::ValidateOwners(scene,error))
+            return Fail(error,"Reopen the current ocean before applying.");
+    }
+    PlanetFeature sea;
+    sea.id=d.water?d.water:scene.NextId();
+    sea.ocean=true;
+    sea.frame={{0,1,0},d.level};
+    sea.halfExtents={1,d.depth,1};
+    Scene candidate=scene;
+    if(!PlanetGeography::Replace(*candidate.Find(d.terrain)->planet,sea,d.revision,error))return false;
+    auto &body=d.water?*candidate.Find(d.water):candidate.CreateObject("Planet ocean");
+    if(!body.basicWater)body.basicWater.emplace();
+    body.basicWater->halfExtents=sea.halfExtents;
+    body.basicWater->waveAmplitude=0;
+    body.transform.position=sea.Position(s,scene.Settings().worldOrigin);
+    body.transform.rotation=glm::quat(glm::quat_cast(sea.frame.Rotation(s)));
+    if(!PlanetGeography::ValidateOwners(candidate,error))return false;
+    doc.BeginEdit();
+    doc.GetScene()=std::move(candidate);
+    doc.CommitEdit();
+    if(!doc.ValidationError().empty())return Fail(error,doc.ValidationError().c_str());
+    d.water=sea.id;
+    d.frame=sea.frame;
+    d.scene=doc.Path();
+    d.reaches={sea.id};
+    d.revision=PlanetGeography::Find(*doc.GetScene().Find(d.terrain)->planet,sea.id)->revision;
+    doc.Select(sea.id);
+    return true;
+}
+
 static bool ApplyPond(Draft& d,EditorContext& c,std::string& error) {
     auto &doc=c.document;
     const auto &scene=doc.GetScene();
@@ -420,7 +463,7 @@ static bool ApplyPond(Draft& d,EditorContext& c,std::string& error) {
     if(d.water) {
         auto w=scene.Find(d.water);
         auto saved=PlanetGeography::Find(s,d.water);
-        if(!w || !saved || saved->frame!=d.frame || saved->revision!=d.revision ||
+        if(!w || !saved || saved->ocean || saved->frame!=d.frame || saved->revision!=d.revision ||
            (!w->basicWater && !w->fluidVolume) || !PlanetGeography::ValidateOwners(scene,error))
             return Fail(error,"The pond changed. Reopen it before applying this outline.");
         if(w->basicWater) lake=*w->basicWater;
@@ -488,6 +531,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         return Fail(error,"Enable Advanced Fluid Dynamics in Project Settings first.");
     if(!advanced && !c.project.Settings().basicWater)return Fail(error,"Enable Basic Water in Project Settings first.");
     try{
+        if(Ocean(d))return ApplyOcean(d,c,error);
         if(d.geographic)return ApplyPond(d,c,error);
         if(!(d.windResponse>=0 && d.windResponse<=1))return Fail(error,"Choose a wind response from 0 to 1.");
         if(!(d.runup>=0 && d.runup<=100) || (d.runup>0 && d.shape!=Draft::Coastline))
@@ -728,7 +772,7 @@ static unsigned PointLimit(const Draft& d){
 void Footer(Draft &d, EditorContext &c, TerrainV2Editor *terrain) {
     auto &session = c.panels.session;
     if (!d.terrain) return;
-    const unsigned minimum = d.shape == Draft::Lake ? 3 :
+    const unsigned minimum = Ocean(d) ? 0 : d.shape == Draft::Lake ? 3 :
         d.shape == Draft::River && d.confluence ? (d.linked ? 6 : 4) : 2;
     const auto choice = WorldDraft::Actions("Apply", unsigned(d.points.size()), minimum, session.waterDirty);
     if (choice == WorldDraft::Choice::Discard) {
@@ -746,7 +790,7 @@ void Footer(Draft &d, EditorContext &c, TerrainV2Editor *terrain) {
     else {
         session.resetWater = true;
         session.active = EditorToolSession::Select;
-        d.message = "Water and bed updated.";
+        d.message = Ocean(d) ? "Sea level updated. Terrain unchanged." : "Water and bed updated.";
         if (auto &f = c.document.GetScene().Find(d.water)->fluidVolume)
             d.message += " " + std::to_string(f->countX * f->countY * f->countZ) + " cells.";
     }
@@ -800,11 +844,15 @@ void Controls(Draft& d, EditorContext& c) {
         auto* ground=scene.Find(d.terrain);
         const bool site=ground && (ground->planet || (ground->landscape && ground->landscape->planet));
         const auto &settings=c.project.Settings();
-        if(WorldDraft::Draw("Draw water",session.active==EditorToolSession::Body))
+        const bool globe=ground && ground->planet;
+        if(!Ocean(d) && WorldDraft::Draw("Draw water",session.active==EditorToolSession::Body))
             session.active=session.active==EditorToolSession::Body?EditorToolSession::Select:EditorToolSession::Body;
         const auto* body=scene.Find(d.water);
-        WorldDraft::Target(body?body->name.c_str():nullptr,unsigned(d.points.size()),session.waterDirty,c.document.IsDirty());
-        if(d.geographic) {
+        if(!Ocean(d))WorldDraft::Target(body?body->name.c_str():nullptr,unsigned(d.points.size()),session.waterDirty,c.document.IsDirty());
+        if(Ocean(d)) {
+            ImGui::TextWrapped("%s  /  %s",body?body->name.c_str():"Planet ocean",
+                session.waterDirty?"Draft":!body?"New":c.document.IsDirty()?"Applied, scene unsaved":"Saved");
+        }else if(d.geographic) {
             ImGui::TextWrapped("Planet pond · Waterline relative to the first point");
             if(d.water && !session.waterDirty && ImGui::Button("Draw another pond",{-1,0})){
                 c.document.Select(d.terrain);
@@ -818,30 +866,48 @@ void Controls(Draft& d, EditorContext& c) {
         else WorldDraft::Ground(scene,d.terrain,d.second);
         const auto space=ImGui::GetContentRegionAvail().x, gap=ImGui::GetStyle().ItemSpacing.x;
         if(!d.water && d.points.empty()){
-            const char* labels[]={"Pond","River","Coast"};
+            const char* labels[]={"Pond","River",globe?"Ocean":"Coast"};
             const auto third=(space-gap*2)/3;
             const bool row=third>=ImGui::CalcTextSize("River").x+2*ImGui::GetStyle().FramePadding.x;
             for(int i=0;i<3;++i){
                 if(row && i)ImGui::SameLine();
-                ImGui::BeginDisabled((d.second && i!=Draft::River) || (site && i==Draft::Coastline) ||
-                    (ground && ground->planet && PlanetGeography::HasFeatures(*ground->planet) && i!=Draft::Lake));
+                ImGui::BeginDisabled((d.second && i!=Draft::River) || (site && !globe && i==Draft::Coastline) ||
+                    (globe && PlanetGeography::HasFeatures(*ground->planet) && i==Draft::River));
                 if(WorldDraft::ShapeButton(labels[i],WorldDraft::Shape(int(WorldDraft::Shape::Pond)+i),d.shape==i,row?third:space)){
                     session.active=EditorToolSession::Body;
                     if(d.shape!=i){
+                        if(Ocean(d))d.depth=Draft{}.depth;
                         d.shape=Draft::Shape(i);
                         if(ground && ground->planet) {
-                            d.geographic=d.shape==Draft::Lake && !PlanetStamp::HasBed(c,*ground);
+                            d.geographic=d.shape==Draft::Coastline || (d.shape==Draft::Lake && !PlanetStamp::HasBed(c,*ground));
                             d.frame={};
                             d.level=d.geographic?0.f:float(PlanetEarthworks::Origin(scene,*ground->planet).y);
                         }
                         d.shelf=0;d.runup=0;d.headwater=false;
                         d.confluence=d.linked=false;
                         d.message.clear();
+                        if(Ocean(d)){
+                            d.mode=Draft::Mode::Basic;
+                            d.depth=50;
+                            if(auto &g=ground->planet->geography)for(auto &[id,p]:g->Features())if(p->ocean){
+                                if(Load(d,c,d.message,id))session.resetWater=true;
+                                break;
+                            }
+                        }
                     }
                 }
                 ImGui::EndDisabled();
             }
             if(d.second && ImGui::Button("Use one tile for pond or coast",{-1,0}))d.second=0;
+        }
+        if(Ocean(d)){
+            session.waterLabel="ocean";
+            ImGui::TextWrapped("Basic water around the whole planet. Land above sea level stays dry. Applying leaves the ground unchanged.");
+            WorldDraft::Distance("Sea level (m)",d.level,.05f);
+            WorldDraft::Distance("Depth (m)",d.depth,.1f,.1f,100000,ImGuiSliderFlags_AlwaysClamp);
+            ImGui::TextWrapped("Level is relative to the planet radius. Use a local Advanced pond for physical flow.");
+            if(!d.message.empty())ImGui::TextWrapped("%s",d.message.c_str());
+            return;
         }
         session.waterLabel=d.shape==Draft::Lake?"pond":d.shape==Draft::River?"river":"coast";
         const bool drawing=session.active==EditorToolSession::Body;
@@ -1041,7 +1107,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
     d.edgeGuide.outside=false;
     if(!open || !drawing || !ImGui::IsMouseDown(0) || !d.terrain || session.resetWater)
         d.dragging=d.creatingPond=d.movingPond=false;
-    if(!open || !d.terrain || session.resetWater)return false;
+    if(!open || !d.terrain || session.resetWater || Ocean(d))return false;
     if(!drawing && !(session.active==EditorToolSession::Select && session.waterDirty))return false;
     auto point=[&](glm::vec2 p){return glm::vec3(p.x,d.level,p.y);};
     auto middle=[&]{

@@ -713,7 +713,7 @@ void Renderer::Shutdown() {
     if (m_debugVbo) { glDeleteBuffers(1, &m_debugVbo); m_debugVbo = 0; }
     if (m_debugVao) { glDeleteVertexArrays(1, &m_debugVao); m_debugVao = 0; }
     if (m_debugShaderProgram) { glDeleteProgram(m_debugShaderProgram); m_debugShaderProgram = 0; }
-    m_transientSurface={};m_basicWaterMesh={};
+    m_transientSurface={};m_basicWaterMesh={};m_oceanMesh={};
     m_render->waterPatches.clear();
     m_fontLoaded=false;m_uiFonts.clear();m_defaultUIFont.clear();m_defaultTextFont.reset();m_textFonts.clear();
     TraceResourceOperation(ResourceTracePoint::RendererShutdownEnd);
@@ -783,6 +783,15 @@ void Renderer::SetBasicWaterVolumes(const std::vector<BasicWaterInstance>& water
     for(const auto& water:waters){
         if(!water.settings.enabled)continue;
         const auto extents=water.settings.halfExtents;
+        if(water.oceanRadius>0) {
+            glm::dvec3 top;
+            const auto axes=water.SeaFrame(glm::dvec3(glm::inverse(m_view)[3]),top);
+            for(unsigned axis=0;axis<3;++axis)
+                m_waterVolumeRows.emplace_back(glm::vec3(axes[axis]),float(-glm::dot(axes[axis],top)));
+            // Negative W distinguishes a shell from row offsets into polygon planes.
+            m_waterVolumeRows.emplace_back(extents,-float(water.oceanRadius));
+            continue;
+        }
         const auto& pose=water.rotation;
         const auto transform=glm::translate(glm::mat4(1),water.position)*glm::mat4_cast(pose);
         VisualBounds bounds;
@@ -1927,6 +1936,56 @@ void Renderer::DrawUIImage(glm::vec2 position,glm::vec2 size,TextureHandle textu
     glUniform4f(m_uiUColor,tint.r,tint.g,tint.b,tint.a);
     const bool invert=imported!=flipVertical;glUniform2f(m_uiUUVOffset,0,invert?1:0);glUniform2f(m_uiUUVScale,1,invert?-1:1);
     glBindTexture(GL_TEXTURE_2D,ResolveTexture(texture));glDrawArrays(GL_TRIANGLES,0,6);++m_uiDrawCalls;
+}
+
+void Renderer::DrawBasicWater(const BasicWaterInstance& water,double seconds) {
+    if(!(water.oceanRadius>0)) {
+        DrawBasicWater(water.settings,water.position,water.rotation,seconds);
+        return;
+    }
+    if(m_shadowPassActive || !water.settings.enabled || !AllowsLayer(m_renderLayer))return;
+    RendererProfileScope gpu(*this,"Planetary sea");
+    if(!m_oceanMesh.IsValid()){
+        // Camera-aligned concentric rings sample the same surface at every
+        // altitude. The dense end is anchored in metres at the near pole.
+        // No simulation tiles, cube-face skirts or per-frame mesh uploads.
+        constexpr unsigned rings=112, sectors=128;
+        MeshData sphere;
+        sphere.vertices.reserve(6*sectors*(rings-1));
+        auto vertex=[](unsigned i,unsigned j) {
+            const double theta=glm::pi<double>()*std::pow(double(i)/rings,4.);
+            const double azimuth=glm::two_pi<double>()*(j%sectors)/sectors;
+            const double radial=i==rings?0:std::sin(theta);
+            const auto point=glm::dvec3(radial*std::cos(azimuth),std::cos(theta),radial*std::sin(azimuth));
+            MeshVertex v{};
+            v.normal=glm::vec3(point);
+            v.position=glm::vec3(point-glm::dvec3(0,1,0));
+            v.uv={float(j)/sectors,float(i)/rings};
+            return v;
+        };
+        for(unsigned i=0;i<rings;++i)for(unsigned j=0;j<sectors;++j) {
+            const auto a=vertex(i,j), b=vertex(i,j+1), c=vertex(i+1,j), d=vertex(i+1,j+1);
+            if(i) sphere.vertices.insert(sphere.vertices.end(),{a,b,c});
+            if(i+1<rings) sphere.vertices.insert(sphere.vertices.end(),{c,b,d});
+        }
+        m_oceanMesh=CreateMesh(sphere);
+        if(!m_oceanMesh.IsValid())return;
+    }
+    glm::dvec3 top;
+    const auto axes=water.SeaFrame(glm::dvec3(glm::inverse(m_view)[3]),top);
+    const glm::quat pose(glm::quat_cast(axes));
+    const auto up=glm::vec3(axes[1]);
+    glUseProgram(m_shaderProgram);
+    glUniform1i(glGetUniformLocation(m_shaderProgram,"uBasicWater"),1);
+    glUniform1i(glGetUniformLocation(m_shaderProgram,"uWaterSurfaceMesh"),1);
+    glUniform3f(glGetUniformLocation(m_shaderProgram,"uBasicWaterUp"),up.x,up.y,up.z);
+    GLboolean cull=glIsEnabled(GL_CULL_FACE);glDisable(GL_CULL_FACE);
+    DrawMesh(m_oceanMesh,glm::vec3(top),pose,glm::vec3(float(water.oceanRadius)),{},
+             water.settings.color,water.settings.opacity);
+    if(cull)glEnable(GL_CULL_FACE);
+    glUseProgram(m_shaderProgram);
+    glUniform1i(glGetUniformLocation(m_shaderProgram,"uBasicWater"),0);
+    glUniform1i(glGetUniformLocation(m_shaderProgram,"uWaterSurfaceMesh"),0);
 }
 
 void Renderer::DrawBasicWater(const BasicWaterSettings& water,const glm::vec3& position,

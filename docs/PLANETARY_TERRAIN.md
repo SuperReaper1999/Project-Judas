@@ -397,6 +397,31 @@ Each earthwork consumes 37,249 samples. Use radius ≥512 m and collision
 spacing ≤1 m. A water recipe owns the final provider revision. Undo it
 before grading or stamping again. Keep the site free of unrelated bodies.
 
+#### A coastline around the whole planet
+
+Select the **planet**, choose **Draw water → Ocean**, enter **Sea level**
+relative to the planet radius and **Depth** in metres, then **Apply** and
+save the scene. Reopen the same ocean with **Edit water**. Move the sea
+level or sculpt the shore to change where land emerges. Ocean uses no
+outline points, terrain pages or bed stamp. Scene Undo removes the surface
+and its swimming volume together. For a small body choose **Pond** instead.
+
+One Basic shell covers all longitudes. The depth sets its lower limit,
+including under the land. Choose a depth that covers the intended sea
+floor. Depressions and excavations within that band flood even without a
+channel to the sea. Sea level must be within half the original radius,
+the bottom above the centre and every independent pond bed above the sea.
+A conflicting change is rejected. A legacy final projected bed belongs to
+the earlier site workflow below.
+
+The surface mesh follows the camera with finer rings at the closest point.
+The underwater view and swimming use radial distances. Distant silhouettes
+are approximate. The sea has no directional current, wave drive, finite
+volume ledger or transfer into a physical grid. Use Advanced ponds for
+local fluid interaction. The [ocean check](../tests/world02/ocean.py)
+authors the shell, walks from dry ground, crosses a face edge in the water,
+dives and resumes from a swimming save in another process.
+
 #### Advanced planetary water
 
 Start on the **planet** itself to place an independent pond at any supported

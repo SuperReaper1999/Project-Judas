@@ -37,6 +37,7 @@ struct PlanetFeature {
     }
     std::string mesh; // immutable road recipe id, empty for a pond
     std::string collider;
+    bool ocean = false;
     bool foundation = false;
     float bank = 0;
     glm::vec3 halfExtents{0};

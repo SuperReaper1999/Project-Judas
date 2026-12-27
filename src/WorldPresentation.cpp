@@ -2,6 +2,7 @@
 #include "CameraProjection.h"
 #include "PerformanceProfiler.h"
 #include "WorldPresentation.h"
+#include "planet/PlanetGeography.h"
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -453,7 +454,7 @@ void DrawWorldTransparents(Renderer& r, const RuntimeWorld& world, float alpha) 
         const auto waters=world.BasicWaters(alpha);
         if(!waters.empty()){
             r.BeginTransparentPass();
-            for(const auto& water:waters)if(world.RenderVisible(water.entity)){r.SetRenderLayer(world.RenderLayerOf(water.entity));r.DrawBasicWater(water.settings,water.position,water.rotation,world.SimulationTimeSeconds());}
+            for(const auto& water:waters)if(world.RenderVisible(water.entity)){r.SetRenderLayer(world.RenderLayerOf(water.entity));r.DrawBasicWater(water,world.SimulationTimeSeconds());}
             r.SetRenderLayer(0);
             r.EndTransparentPass();
         }
@@ -881,8 +882,15 @@ void DrawAuthoredWaterSurfaces(Renderer& r, const Scene& scene, ResourceManager&
     for (const auto& o : scene.Objects()) {
         if (!o.renderVisible) continue;
         r.SetRenderLayer(o.renderLayer);
-        if(basicWater&&o.basicWater)r.DrawBasicWater(*o.basicWater, o.transform.position,
-                        glm::normalize(o.transform.rotation), 0);
+        if(basicWater&&o.basicWater) {
+            BasicWaterInstance water{*o.basicWater,o.transform.position,glm::normalize(o.transform.rotation),o.id};
+            const SceneObject *root=nullptr;
+            if(auto *p=PlanetGeography::Find(scene,o.id,root);p && p->ocean) {
+                water.oceanCenter=root->planet->center-scene.Settings().worldOrigin;
+                water.oceanRadius=root->planet->radius+p->frame.altitude;
+            }
+            r.DrawBasicWater(water,0);
+        }
         if(o.fluidVolume&&o.fluidVolume->fillHeight>0){
             const auto& f=*o.fluidVolume;BasicWaterSettings style;style.color=f.color;style.opacity=f.opacity;
             style.halfExtents={f.HalfExtents().x*o.transform.scale.x,f.fillHeight*o.transform.scale.y,f.HalfExtents().z*o.transform.scale.z};

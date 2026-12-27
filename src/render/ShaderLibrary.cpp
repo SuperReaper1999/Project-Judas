@@ -651,6 +651,29 @@ void main() {
             vec4 start=vec4(origin,1.0);
             vec3 p=vec3(dot(x,start),dot(y,start),dot(z,start));
             vec3 d=vec3(dot(x.xyz,segment),dot(y.xyz,segment),dot(z.xyz,segment));
+            if(info.w<0.0){
+                // Tangent coordinates at the nearest point. Avoid subtracting
+                // planet-sized squared radii to measure centimetres of water.
+                float r=-info.w;
+                float a=dot(d,d), b=dot(p,d)+r*d.y, c=dot(p,p)+2.0*r*p.y;
+                float disc=b*b-a*c;
+                if(a<1e-14 || disc<=0.0)continue;
+                float q=-b-(b>=0.0?1.0:-1.0)*sqrt(disc);
+                vec2 roots=vec2(q/a,c/q);
+                float lo=max(0.0,min(roots.x,roots.y));
+                float hi=min(1.0,max(roots.x,roots.y));
+                c+=(2.0*r-extent.y)*extent.y;
+                disc=b*b-a*c;
+                if(disc>0.0){
+                    q=-b-(b>=0.0?1.0:-1.0)*sqrt(disc);
+                    roots=vec2(q/a,c/q);
+                    float nearBed=min(roots.x,roots.y);
+                    if(nearBed>lo)hi=min(hi,nearBed);
+                    else lo=max(lo,max(roots.x,roots.y));
+                }
+                if(hi>lo && lo<first){first=lo;last=hi;polygon=false;}
+                continue;
+            }
             vec3 upper=vec3(extent.x,0.0,extent.z);
             float enter=0.0,leave=1.0;
             for(int axis=0;axis<3;++axis){

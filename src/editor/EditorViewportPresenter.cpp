@@ -233,6 +233,7 @@ void EditorViewportPresenter::DrawScene(EditorContext &context, EditorSceneViewp
                                                           : (w.water ? w.water : w.terrain));
             const auto count = road ? r.points.size() : w.points.size();
             if (road && r.layout) activity = count ? "Adjust junction" : "Place junction";
+            else if (!road && w.geographic && w.shape==LakeBrush::Draft::Coastline) activity="Set sea level";
             else {
                 activity = road ? "Draw road" : "Draw " + tool.waterLabel;
                 activity += "   " + std::to_string(count) + (count == 1 ? " point" : " points");

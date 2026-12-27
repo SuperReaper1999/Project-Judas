@@ -322,6 +322,7 @@ public:
     // cup's ordinary solid walls. Depth is tested but not written; calls
     // must follow opaque geometry and be followed by EndTransparentPass.
     // Generic transient CPU geometry; Renderer retains/reuses its GPU buffer.
+    void DrawBasicWater(const BasicWaterInstance&,double seconds);
     void DrawBasicWater(const struct BasicWaterSettings&,const glm::vec3&,const glm::quat&,double seconds);
     // Physical surface geometry with the same inexpensive optical material as
     // Basic Water. This does not replace its vertices with a prescribed plane.
@@ -677,6 +678,7 @@ private:
 
     MeshHandle m_cubeMesh;
     MeshHandle m_transientSurface;
+    MeshHandle m_oceanMesh;
     MeshHandle m_basicWaterMesh; // lazily allocated shared bounded grid
     MeshHandle m_sphereMesh;
     TextureHandle m_whiteTexture;  // 1x1 white pixel — the "no real texture" fallback, see DrawMesh

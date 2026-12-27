@@ -13,6 +13,7 @@
 #include "fluid/GameWaterRuntime.h"
 #include "fluid/GameWaterBudget.h"
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <cstdio>
 #include <stdexcept>
 
@@ -445,6 +446,72 @@ void physicalBasins() {
         }
     }
 }
+void ocean() {
+    Scene scene;
+    const auto root=scene.CreateObject("World").id;
+    auto &o=scene.CreateObject("Ocean");
+    auto &s=scene.Find(root)->planet.emplace(world());
+    const auto origin=PlanetSurface(s).Point({1,0,1});
+    scene.Settings().worldOrigin=origin;
+    PlanetFeature p;
+    p.id=o.id;p.ocean=true;
+    p.frame={{0,1,0},-5};
+    p.halfExtents={1,20,1};
+    o.transform.position=p.Position(s,origin);
+    o.transform.rotation=glm::quat(glm::quat_cast(p.frame.Rotation(s)));
+    o.basicWater.emplace().halfExtents=p.halfExtents;
+    o.basicWater->waveAmplitude=0;
+    put(s,p);
+    auto revision=PlanetGeography::Find(s,p.id)->revision;
+    require(!s.geography->Pages() && !revision.empty(),"ocean leaves the height provider alone");
+    auto invalid=p;
+    invalid.id=100;
+    require(!PlanetGeography::Replace(s,invalid,"",error),"no second ocean");
+    invalid=p;invalid.halfExtents.y=50000;
+    require(!PlanetGeography::Replace(s,invalid,revision,error),"no negative internal radius");
+    auto pond=make(s,200,{1,0,-1});
+    put(s,pond);
+    auto original=s.geography;
+    invalid=p;invalid.frame.altitude=-2;
+    require(!PlanetGeography::Replace(s,invalid,revision,error) && s.geography==original,
+            "reject rising sea overlapping an independent pond without publishing");
+    require(PlanetGeography::Remove(s,pond.id,error),"remove test pond");
+    Scene restored;
+    std::string text;
+    require(PlanetGeography::ValidateOwners(scene,error) && SaveSceneToString(scene,text) &&
+        LoadSceneFromString(text,restored,error) && ScenesEqual(scene,restored),"ocean cold round trip");
+    o.basicWater->halfExtents.y+=1;
+    require(!PlanetGeography::ValidateOwners(scene,error),"stale ocean geometry");
+    RuntimeWorld w;
+    w.ConfigureProject(ProjectSettings{});
+    require(w.Build(restored,nullptr,error),"rotated ocean host");
+    const auto waters=w.BasicWaters();
+    const double r=s.radius-5;
+    require(waters.size()==1 && waters[0].oceanRadius==r,"authoritative water radius");
+    for(V radial:{V(1,0,1),V(-1,0,-1),V(0,1,0),V(1,1,1),V(0,0,-1)}) {
+        auto up=s.rotation*glm::normalize(radial);
+        auto where=[&](double h){return glm::vec3(s.center-origin+(r+h)*up);};
+        auto wet=[&](double h){return w.SampleWater(where(h),glm::vec3(up),.4f,.1f).immersion;};
+        require(wet(1)==0 && wet(-1)==1 && wet(-19)==1 && wet(-21)==0 &&
+                (wet(0)==8.f/17 || wet(0)==9.f/17),
+                "sea between top and bottom on every bearing");
+        glm::dvec3 surface;
+        auto basis=waters.front().SeaFrame(where(3),surface);
+        require(glm::length(surface-V(where(0)))<.01 && glm::dot(up,basis[1])>.9999999,"local sea frame");
+        // Short camera-local rays retain precision far from the scene origin.
+        auto relative=waters;
+        relative[0].oceanCenter=-up*r;
+        auto ray=[&](float h,float direction){
+            auto eye=glm::vec3(up)*h;
+            auto view=glm::lookAt(eye,eye+glm::vec3(up)*direction,glm::vec3(basis[0]));
+            return BasicWaterOpticalPaths(relative,view,glm::perspective(1.f,1.f,.1f,60.f),1,1).at(0);
+        };
+        auto path=ray(2,-1);
+        require(std::abs(path.x-1.9f)<.001f && std::abs(path.y-21.9f)<.001f,"above to sea floor");
+        require(std::abs(ray(-2,1).y-1.9f)<.001f && ray(1,1)==glm::vec2(0),"underwater exit and dry ray");
+        require(std::abs(ray(-22,1).x-1.9f)<.001f,"from underneath the shell");
+    }
+}
 void sceneTest() {
     Scene scene;
     auto &host=scene.CreateObject("World");
@@ -582,6 +649,7 @@ int main() {
         revisionTests();
         sceneTest();
         physicalBasins();
+        ocean();
         groundTests();
         std::printf("PASS %u geographic source, conflict, hierarchy and continuation checks\n",checks);
         return 0;
