@@ -121,13 +121,19 @@ controller observations.
 | 2 | Touch pairs and completed observations for joint continuation |
 | 3 | Version 1 plus solver history |
 | 4 | Version 2 plus solver history |
+| 5 | Local owner table plus a version 1–4 layout in worlds with generated terrain |
 
-Versions 1 and 2 remain readable and start with cold contact impulses. New
-saves use those formats when no eligible rows exist. The extension checks
-stable entity IDs, physical context, primitive pairs, timing and finite
-impulses before publication. Generated terrain, excluded entities and stale
-rows do not supply seeds. Broadphase structures rebuild. Exact continuation
-on a measured route does not guarantee identical future motion in every scene.
+All four earlier versions remain readable. Versions 1 and 2 start with
+cold contact impulses. Old saves cannot recover missing support history.
+Version 5 uses local record numbers resolved from stable entity IDs. For
+Terrain V2 it also checks a fingerprint covering the chunk coordinates,
+vertices, indices, cook settings and placement. The resolver uses the
+published collision pages after terrain restoration. Missing, ambiguous,
+changed or duplicate pages reject the load before world publication.
+Solver history also checks physical context, primitive pairs, timing and
+finite impulses. Generated road bodies, transient planet LOD tiles,
+excluded actors and stale rows remain excluded. Broadphase structures
+rebuild. Matching one recorded route does not imply universal exact replay.
 
 ## Policy, limits and compatibility
 

@@ -123,15 +123,19 @@ def main():
     for t in common:
         a,b=water[t],cold[t]
         assert abs(a[1]-b[1])<1e-6 and abs(a[2]-b[2])<1e-5 and a[3:5]==b[3:5]
-    # Contact-rich rigid-body continuation is not bitwise identical here.
-    # Record its divergence instead of claiming exact trajectory replay.
+    # fixedUpdate samples immediately before the solve. The first pair is the
+    # restored checkpoint, the next pair is the first completed resumed step.
+    assert common[:2]==[restore[0][0],restore[0][0]+1],common[:2]
+    first=common[1]
     first_position_delta=distance(water[common[0]][5],cold[common[0]][5])
     assert first_position_delta<.001
     pos_delta=max(distance(water[t][5],cold[t][5]) for t in common)
     velocity_delta=max(distance(water[t][6],cold[t][6]) for t in common)
     spin_delta=max(distance(water[t][7],cold[t][7]) for t in common)
     fluid_delta=max(abs(x['immersion']-y['immersion']) for t in common for x,y in zip(water[t][8],cold[t][8]))
-    assert pos_delta<.2 and fluid_delta<.1
+    body_immersion=max(abs(water[t][9]['immersion']-cold[t][9]['immersion']) for t in common)
+    assert max(pos_delta,velocity_delta,spin_delta,fluid_delta,body_immersion)<1e-6,(
+        pos_delta,velocity_delta,spin_delta,fluid_delta,body_immersion)
     for i in (4,5):
         assert next(t for t in common if water[t][8][i]['immersion']>.1)==next(t for t in common if cold[t][8][i]['immersion']>.1)
     assert max(r[9]['immersion'] for r in cold.values())>.1 and distance(cold[600][5],dry[600][5])>.4
@@ -140,7 +144,8 @@ def main():
              'float_max_immersion':immersed,'float_vs_dry_distance_m_at_600':body_delta,
              'receipts_added_removed_m3':[0,0],'cold_matched_samples':len(common),
              'no_gravity_receivers_remained_dry':True,'cold_first_position_difference_m':first_position_delta,
-             'cold_max_position_difference_m':pos_delta,
+             'first_resumed_tick':first,'first_step_position_error_m':distance(water[first][5],cold[first][5]),
+             'cold_max_body_immersion_difference':body_immersion,'cold_max_position_difference_m':pos_delta,
              'cold_max_linear_velocity_difference_m_s':velocity_delta,'cold_max_angular_velocity_difference_rad_s':spin_delta,
              'cold_max_probe_immersion_difference':fluid_delta,'projects':project_paths}
     (args.output/'results.json').write_text(json.dumps(summary,indent=2)+'\n');print(json.dumps(summary,indent=2),flush=True)

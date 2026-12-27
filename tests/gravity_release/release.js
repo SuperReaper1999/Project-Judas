@@ -21,7 +21,7 @@ export default class {
    throw Error('finite water/air ledger or solver failure');
   if(t===0){const height=x=>physics.raycast({x,y:3,z:.8},{x:0,y:-1,z:0},6).point.y;
    console.log('GRADE '+JSON.stringify([height(-3),height(-1),height(1),height(3)]));}
-  if(t%10===0){const up={x:0,y:1,z:0},side={x:1,y:0,z:0};
+  if(t%10===0||(t>=95&&t<=151)){const up={x:0,y:1,z:0},side={x:1,y:0,z:0};
    const sample=x=>world.fluidSample({x,y:.55-.1*x,z:.8},up,.06,.1,side);
    const position=b.transform.position,bodyWater=world.fluidSample(position,up,.2,.2,side);
    console.log('RELEASE '+JSON.stringify([t,s.quantity,s.airMass,s.addedQuantity,s.removedQuantity,

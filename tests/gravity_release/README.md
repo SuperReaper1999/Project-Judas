@@ -24,26 +24,26 @@ and drain receipts every fixed step. The test samples five downstream
 stations every ten ticks and compares the marker with the dry control.
 It restarts the player from disk before the two furthest stations get wet.
 See `results.json` for the first sampled arrival ticks and the maximum
-cold-versus-uninterrupted differences. A strict trajectory comparison failed.
-The ledger and downstream arrival checks still apply. The later marker path
-has a separate coarse bound and is **not exact rigid-body replay**.
+cold-versus-uninterrupted differences. Around the checkpoint, the script
+records every tick. It checks the first completed step and subsequent samples
+against the uninterrupted run, with a 1e-6 bound for position, velocity,
+spin and immersion.
 
-### Why the marker can drift
+### Reproduce the contact control
 
-On the measured slope the first compared sample differed by 0.022 mm and
-the largest sampled difference reached 10.43 cm. Separate control runs
-matched the saved body and grid at the checkpoint. A dry generated slope
-reproduced the initial difference. Wet and dry ordinary box floors matched
-through 500 continuation steps. This points to generated terrain contacts.
-[WorldPersistence](../../src/WorldPersistence.cpp) excludes generated
-terrain bodies when saving touches and warm contact history. The controls
-did not isolate the contribution of each.
+Run `build/native/judas_terrain_contact_continuation_tests` with the generated
+`release/project/terrain_river_demo.judasproj` path for the slope or without
+arguments for the original level bed. It compares the next 500 steps with
+the current save record, a legacy record omitting terrain and a restore
+retaining warm contacts while clearing touch events. It also checks ordinary
+wet and dry floors, a contact-free interval, and rejects changed, missing,
+duplicate and truncated terrain identities.
 
-Restoring these contacts safely would require a versioned save record,
-durable landscape owner and chunk identities, and a match against the
-rebuilt geometry before applying cached contact data. Runtime body handles
-and container indices cannot identify that geometry across loads. This
-test leaves the persistence format and solver unchanged.
+In the original release the first sampled marker error was 0.022 mm and
+grew to 10.43 cm. A newly loaded sleeping marker had lost its four support
+rows. Keeping the warm rows alone restored the measured trajectory. Touch
+history separately preserves Stay events. See the [contact participant](../../docs/PERSISTENCE.md).
+A save written before that history was recorded still loads with cold contacts.
 
 The copied Water Brush recipe describes the original flat river bed.
 Reapplying **Edit selected** can replace the derived slope. This is a

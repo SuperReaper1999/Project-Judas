@@ -1,4 +1,5 @@
 #include "Prefab.h"
+#include "CollisionAsset.h"
 #include "NetworkSession.h"
 #include "PlanetTiles.h"
 #include "WorldPersistence.h"
@@ -59,6 +60,87 @@ std::string SpriteContent(RuntimeWorld& w,const std::function<bool(uint64_t)>& i
 }
 bool NeedsAnimationObservation(const RuntimeWorld::AnimationInstance& instance){return instance.asset&&std::any_of(instance.asset->clips.begin(),instance.asset->clips.end(),[](const auto& clip){return !clip.events.empty()||!clip.motion.empty();});}
 uint32_t count(SaveArchive& a,size_t size,uint32_t limit=8192){uint32_t n=uint32_t(size);a(n);a.Require(n<=limit,"participant record limit");return n;}
+
+// A landscape seed is not the body that supported the actor. Each published
+// collision page has an immutable digest over chunk (x,z), vertices and indices
+// (TerrainGeometryPages.cpp). Resolve it under the saved owner and placement.
+// Never page in a mesh, guess by proximity or use a solver slot as a save ID.
+struct ContactOwners {
+    RuntimeWorld &world;
+    RuntimeTerrain *terrain;
+    std::map<unsigned,uint64_t> indices;
+    std::vector<BodyHandle> handles;
+    std::set<uint64_t> used;
+
+    ContactOwners(RuntimeWorld &w, RuntimeTerrain *t) : world(w), terrain(t) {}
+    std::map<unsigned,std::string> keys;
+    const std::string &Page(BodyHandle h) {
+        auto [entry,first]=keys.try_emplace(h.id);
+        if (!first) return entry->second;
+        Shape shape;
+        BodyTransform pose;
+        if (!world.Physics().GetBodyShape(h,shape,pose,false) || !shape.asset ||
+            !shape.asset->acquirePage || shape.asset->sourceFingerprint.size()!=64) return entry->second;
+        SaveArchive key;
+        auto mesh=shape.asset->sourceFingerprint, settings=shape.asset->settingsFingerprint;
+        for(int i=0;i<3;++i) if(pose.position[i]==0) pose.position[i]=0;
+        for(int i=0;i<4;++i) if(pose.rotation[i]==0) pose.rotation[i]=0;
+        key(mesh,settings,pose.position,pose.rotation);
+        entry->second=SceneFingerprintSha256(key.bytes);
+        return entry->second;
+    }
+    uint64_t Identity(BodyHandle h) {
+        if (!terrain) return world.EntityIdOfBody(h);
+        auto [i,inserted]=indices.emplace(h.id,handles.size()+1);
+        if (inserted) handles.push_back(h);
+        return i->second;
+    }
+    BodyHandle Resolve(uint64_t ref) {
+        if (!terrain) return world.RuntimeBody(ref);
+        if (!ref || ref>handles.size()) return {};
+        used.insert(ref);
+        return handles[ref-1];
+    }
+    void Table(SaveArchive &a) {
+        auto n=count(a,handles.size(),32768);
+        a.Require(terrain && n,"missing terrain contact owners");
+        std::map<EntityId,std::map<std::string,BodyHandle>> pages;
+        std::set<unsigned> seen;
+        for (uint32_t i=0;i<n;++i) {
+            EntityId owner=0;
+            std::string key;
+            if (!a.reading) {
+                auto h=handles[i];
+                owner=terrain->OwnerOf(h);
+                if (owner) {
+                    key=Page(h);
+                    a.Require(!key.empty(),"terrain contact has no durable geometry");
+                } else {
+                    owner=world.EntityIdOfBody(h);
+                    a.Require(owner && world.RuntimeBody(owner).id==h.id,"ambiguous contact owner");
+                }
+            }
+            a(owner,key);
+            a.Require(owner && (key.empty() || key.size()==64),"invalid contact identity");
+            if (!a.reading) continue;
+            BodyHandle h;
+            if (key.empty()) h=world.RuntimeBody(owner);
+            else {
+                auto [it,first]=pages.try_emplace(owner);
+                if (first) for (auto b:terrain->Bodies(owner)) {
+                    auto page=Page(b);
+                    if (!page.empty()) a.Require(it->second.emplace(page,b).second,
+                                                "ambiguous terrain contact geometry");
+                }
+                auto match=it->second.find(key);
+                a.Require(match!=it->second.end(),"saved terrain contact geometry unavailable or changed");
+                h=match->second;
+            }
+            a.Require(h.IsValid() && seen.insert(h.id).second,"contact body missing or duplicated");
+            handles.push_back(h);
+        }
+    }
+};
 
 // ScriptObjects enumerates by entity ID, but Build creates bodies in scene
 // order. Even with identical poses, changing the order of constraint pairs
@@ -397,17 +479,34 @@ bool WorldPersistence::CapturePrepared(RuntimeWorld& w,std::map<std::string,Save
  // Contacts and sleep must retain the same physical owners as the entity
  // participant. Mapped articulation bodies are engine-transient but remain
  // required by their durable owner; ordinary explicitly excluded actors do not.
- const auto includeBody=[&](BodyHandle h){if(w.m_runtimeTerrain&&w.m_runtimeTerrain->OwnsGenerated(h))return false;for(const auto& [_,planet]:w.m_planets)if(planet->Owns(h))return false;return IncludesEntity(w,w.EntityIdOfBody(h));};
+ auto *terrain=w.m_runtimeTerrain && w.m_runtimeTerrain->HasLandscapes()?w.m_runtimeTerrain.get():nullptr;
+ ContactOwners owners(w,terrain);
+ const auto includeBody=[&](BodyHandle h){
+     if(terrain) if(auto id=terrain->OwnerOf(h))
+         return IncludesEntity(w,id) && !owners.Page(h).empty(); // runtime road cooks have no page
+     for(const auto& [_,planet]:w.m_planets) if(planet->Owns(h)) return false;
+     return IncludesEntity(w,w.EntityIdOfBody(h));
+ };
  // Contacts 1/2 carry touch pairs without/with the completed joint publication.
- // Versions 3/4 append warm history respectively, without adding a participant.
+ // Versions 3/4 append warm history. V5 prefixes that layout with a local
+ // owner table so page references never reserve or shadow an entity ID.
  SaveArchive contacts;
- auto identity=[&](BodyHandle h){return w.EntityIdOfBody(h);};
- auto resolve=[&](uint64_t id){return w.RuntimeBody(id);};
+ auto identity=[&](BodyHandle h){return owners.Identity(h);};
+ auto resolve=[&](uint64_t id){return owners.Resolve(id);};
  const bool joints=chunks.at("articulation").version>=4;
  w.Physics().PersistTouches(contacts,identity,resolve,includeBody);
  if(joints)w.Physics().PersistCompletedContactObservations(contacts,identity,resolve,includeBody);
  const bool warm=w.Physics().PersistContactHistory(contacts,identity,resolve,includeBody);
- chunks["contacts"]={(joints?2u:1u)+(warm?2u:0u),std::move(contacts.bytes)};
+ uint32_t layout=(joints?2u:1u)+(warm?2u:0u);
+ if(!owners.handles.empty()){
+     SaveArchive header;
+     header(layout);
+     owners.Table(header);
+     header.Require(header.bytes.size()+contacts.bytes.size()<=SaveArchive::Limit,"saved contacts exceed budget");
+     contacts.bytes.insert(0,header.bytes);
+     layout=5;
+ }
+ chunks["contacts"]={layout,std::move(contacts.bytes)};
  SaveArchive sleeping;std::vector<BodyHandle> sleepBodies;
  for(auto h:w.Physics().AliveBodies())if(w.Physics().IsDynamicBody(h)&&w.EntityIdOfBody(h)&&includeBody(h))sleepBodies.push_back(h);
  auto sleepCount=count(sleeping,sleepBodies.size());for(uint32_t i=0;i<sleepCount;++i){auto id=w.EntityIdOfBody(sleepBodies[i]);sleeping(id);w.Physics().PersistSleep(sleeping,sleepBodies[i]);}
@@ -515,14 +614,21 @@ if(auto it=chunks.find("runtime-terrain");it!=chunks.end()){if(it->second.versio
  if(hasJointContinuation){SaveArchive state(deferredJointContinuation);JointContinuation(w,state);state.Finish();}
  if(auto it=chunks.find("sleep");it!=chunks.end()){if(it->second.version!=1)throw std::runtime_error("newer sleep participant");SaveArchive sleeping(it->second.data);auto n=count(sleeping,0);std::set<EntityId> seen;for(uint32_t i=0;i<n;++i){EntityId id=0;sleeping(id);auto h=w.RuntimeBody(id);sleeping.Require(w.Physics().IsDynamicBody(h)&&seen.insert(id).second,"saved sleep body unavailable/duplicate");w.Physics().PersistSleep(sleeping,h);}sleeping.Finish();}
 if(needsParticleImpacts){SaveArchive observations(particleChunk->second.data);w.PersistParticleImpacts(observations);observations.Finish();}
-for(auto name:{"scripts","contacts"}){auto it=chunks.find(name);if(it==chunks.end()||it->second.version<1||it->second.version>(std::string(name)=="contacts"?4u:1u))throw std::runtime_error("required participant missing/newer");SaveArchive a(it->second.data);if(std::string(name)=="contacts"){
- const auto version=it->second.version;
+for(auto name:{"scripts","contacts"}){auto it=chunks.find(name);if(it==chunks.end()||it->second.version<1||it->second.version>(std::string(name)=="contacts"?5u:1u))throw std::runtime_error("required participant missing/newer");SaveArchive a(it->second.data);if(std::string(name)=="contacts"){
+ auto version=it->second.version;
+ ContactOwners owners(w,version==5?w.m_runtimeTerrain.get():nullptr);
+ if(version==5){
+     a(version);
+     a.Require(version>=1&&version<=4,"invalid indexed contact layout");
+     owners.Table(a);
+ }
  a.Require(hasJointContinuation==(version==2||version==4),"required joint/contact continuation pair missing");
- auto identity=[&](BodyHandle h){return w.EntityIdOfBody(h);};
- auto resolve=[&](uint64_t id){return w.RuntimeBody(id);};
+ auto identity=[&](BodyHandle h){return owners.Identity(h);};
+ auto resolve=[&](uint64_t id){return owners.Resolve(id);};
  w.Physics().PersistTouches(a,identity,resolve);
  if(hasJointContinuation)w.Physics().PersistCompletedContactObservations(a,identity,resolve);
  if(version>=3)w.Physics().PersistContactHistory(a,identity,resolve);
+ a.Require(owners.used.size()==owners.handles.size(),"unused saved contact owner");
 }else {std::vector<ScriptStateRecord> scripts;std::set<std::pair<EntityId,uint32_t>> seen;auto n=count(a,0,4096);for(uint32_t i=0;i<n;++i){ScriptStateRecord r;a(r.entity,r.slot,r.json);const auto* d=w.RuntimeDefinition(r.entity);a.Require(d&&std::any_of(d->scripts.begin(),d->scripts.end(),[&](const auto& s){return s.id==r.slot&&s.enabled;})&&seen.emplace(r.entity,r.slot).second,"saved script slot unavailable/duplicate");scripts.push_back(std::move(r));}for(const auto& o:w.ScriptObjects())if(!w.IsTransientEntity(o.id))for(const auto& slot:o.scripts)if(slot.enabled)a.Require(seen.count({o.id,slot.id}),"required restored script slot missing: entity "+std::to_string(o.id)+" slot "+std::to_string(slot.id));a.Require(w.RestoreScriptState(scripts,error,true),"saved script state invalid");}a.Finish();}if(auto it=chunks.find("view-projection");it!=chunks.end()){if((it->second.version!=1&&it->second.version!=2)||!w.view)throw std::runtime_error("invalid view-projection participant");SaveArchive v(it->second.data);float nearPlane=0,farPlane=0;CameraLens lens;v(nearPlane,farPlane);if(it->second.version>=2)v(lens);v.Require(w.SetRuntimeView(w.view->pose,w.view->fov,nearPlane,farPlane,lens),"invalid saved projection");v.Finish();}return true;}catch(const std::exception& e){error=e.what();return false;}}
 void WorldPersistence::Published(RuntimeWorld& w){w.m_restoreConstruction=false;
  // Wheels restore before deformable participants create their physical carriers.

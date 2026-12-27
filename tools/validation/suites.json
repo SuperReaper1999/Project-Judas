@@ -430,6 +430,11 @@
       ]
     },
     {
+      "name": "terrain-contact-continuation",
+      "target": "judas_terrain_contact_continuation_tests",
+      "groups": ["water", "game-water", "lifecycle", "terrain"]
+    },
+    {
       "name": "terrain-river-slope",
       "target": "judas_terrain_river_slope_tests",
       "groups": ["water", "game-water", "scripting", "lifecycle", "terrain"]
