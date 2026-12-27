@@ -48,6 +48,9 @@ struct Face {
     float velocity = 0, open = 1;
 };
 struct AirPocket {
+    // Below the compliance model's existing 100 Pa limit, numerical voids
+    // keep their gas mass but have no resolved pressure degree of freedom.
+    static constexpr double minimumAbsolutePa = 100.;
     double volume = 0, mass = 0;
     float pressure = 0; // gauge Pa, atmosphere is zero
     bool atmosphere = false;

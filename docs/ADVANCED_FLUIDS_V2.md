@@ -79,6 +79,29 @@ difference on two equal pools. Run the native `water-review-wind` gate
 and the four-tile editor route `tests/desktop_terrain_block.py BUILD_DIR
 NEW_OUTPUT --wind` under the workspace guard.
 
+## Wave run-up on a beach (Experimental)
+
+In Water Brush choose **Advanced** on a planar Coast, then enable
+**Allow wave run-up**. The default reserves two dry cells landward.
+Adjust **Run-up room (m)** in **More water settings**. The grid grows
+landward to whole cells and gains two more air layers. Initial fill still
+stops at the shoreline. Leave dry ground beyond it and check the cell
+budget before Apply. Unchecked and older coasts keep their old bounds.
+
+The [Surf tank](../tests/water_review/README.md#surf) uses a paddle to
+send a wave up a generated incline. In the single-pulse comparison, a
+crest above 2.5 cm reached the shelf station after 72 ticks versus 64
+over a flat bed, rising about 26 cm versus 19 cm. The wet front advanced
+about a metre past the still line and partially receded (at least 25 mm
+equivalent water depth per sampled column). Buoyancy, wetting and the
+steepening front come from the solver. White water is a rendering cue.
+This does not establish a plunging breaker, spray or air entrainment.
+
+A moving front can isolate traces of gas. Below the pressure model's
+100 Pa absolute floor, a pocket retains its mass and is treated as
+unresolved with free-surface traction. Compression or reconnection can
+return it to the resolved range. This model cannot predict vacuum dynamics.
+
 ## Demonstration and qualification
 
 Open [Water V2 Workshop](../projects/water_v2_workshop/README.md). It demonstrates

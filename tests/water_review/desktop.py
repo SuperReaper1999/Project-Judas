@@ -27,7 +27,8 @@ def run(out, name, command, env=None, cwd=ROOT):
         subprocess.run(command, cwd=cwd, env=config, stdout=stream, stderr=subprocess.STDOUT,
                        timeout=240, check=True)
     data = log.read_text()
-    assert "Grid water paused" not in data and "Script error" not in data, log
+    for failure in ("Grid water paused", "Script error", "Shader compile error", "Grid water rendering failed"):
+        assert failure not in data, (log, failure)
     return data
 
 
@@ -195,8 +196,48 @@ EXPECT_SCENE Scenes/Wind.judas 5
     print("Wind, gusts, opposite shelter, calm and reversal. Matched 21 resumed records", out, flush=True)
 
 
+def surf(game, out, api, size):
+    rows = records(player(game, out, api, size, "surf", f"""FRAMES 918
+FRAME_SECONDS 0.016666667
+{switch("Surf")}
+ACTION jump 1 93 94
+SAVE_SLOT test-surf 149
+WAIT_SERVICES save 30000 153
+ACTION view 1 255 256
+ACTION view 1 357 358
+ACTION pump 1 506 507
+ACTION pump 1 854 855
+SCREENSHOT 76 {out}/quiet.png
+SCREENSHOT 154 {out}/pulse.png
+SCREENSHOT 236 {out}/shoal.png
+SCREENSHOT 299 {out}/runup.png
+SCREENSHOT 470 {out}/backwash.png
+SCREENSHOT 659 {out}/train.png
+SCREENSHOT 749 {out}/bore.png
+"""), "SURF")
+    assert rows[75][6] == 0 and not rows[75][1]
+    assert rows[150][1] and not rows[300][1] and rows[750][1]
+    assert rows[210][3]["y"] > rows[75][3]["y"] + .18
+    assert rows[210][5] > .45 and rows[330][5] < -.35
+    assert rows[300][6] > .55 and rows[300][6] - rows[465][6] > .25
+    assert rows[75][10] == 0 and rows[300][10] > .1 and rows[465][10] == 0
+    assert all(abs(r[7] - r[8] + r[9] - 36) < 1e-6 for r in rows.values())
+    cold = player(game, out, api, size, "surf-cold", """FRAMES 352
+FRAME_SECONDS 0.016666667
+LOAD_SLOT test-surf 2
+WAIT_SERVICES save 30000 2
+EXPECT_SCENE Scenes/Surf.judas 5
+""")
+    restore = json.loads(re.search("JS: SURF_RESTORE (.*)", cold)[1])
+    assert 140 <= restore["ticks"] <= 157 and restore["active"] and 0 < restore["phase"] < 1
+    resumed = records(cold, "SURF")
+    for tick in range(165, 481, 15):
+        assert rows[tick] == resumed[tick], (out, tick, rows[tick], resumed[tick])
+    print("Pulse, lift, shoaling, run-up, recession and train. Matched 22 resumed records", out, flush=True)
+
+
 SCENES = {"beach": ("Beach", "BEACH", beach), "river": ("River", "GATE", river),
-          "wind": ("Wind", "WIND", wind)}
+          "wind": ("Wind", "WIND", wind), "surf": ("Surf", "SURF", surf)}
 
 
 def main():

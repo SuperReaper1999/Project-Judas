@@ -33,6 +33,11 @@ bool Coast(const Draft& d,glm::vec3 terrain,Source& source,const BasicWaterSetti
         if(!(std::abs(q.x)<=limit && q.y>=-farEdge+2*cell && q.y<=farEdge-d.bank)){
             error="Keep points on the tile with room for a dry rim and full depth offshore.";return false;
         }
+        if(d.mode==Draft::Mode::Advanced && d.runup>0 &&
+           (!(d.cell>=.05f) || std::ceil((farEdge-q.y+d.runup)/d.cell)*d.cell>2*farEdge+.0001f)){
+            error="The run-up grid needs more dry land. Shorten the distance or move the shoreline seawards.";
+            return false;
+        }
         shore.push_back(q);
     }
     if(shore.back().x<shore.front().x)std::reverse(shore.begin(),shore.end());

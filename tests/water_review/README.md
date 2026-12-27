@@ -57,12 +57,28 @@ continues to move. **G** toggles gusts. Use **V** for a low view and
 open **Scenes/Wind.judas** in Edit and select either pool. Its
 **Fluid volume** has **Wind response** set to 1.
 
+## Surf
+
+Press **4**. Use **Space** for one wave, **F** for a continuous train.
+The paddle takes 2.4 s to finish a cycle. Watch the orange float, the
+spacing of crests and how far the leading edge runs past the orange mark
+onto initially dry sand. **V** cycles overhead, beach and side views.
+**R** resets the tank and **F6/F7** save and load it. The front rim is
+cut down for the side view. The finite water domain has closed sides.
+
+In **Scenes/Surf.judas**, select the coast. Under **More water settings**
+change **Run-up room (m)** to vary the available dry strip. The script
+assumes its original paddle and measuring stations. The native pulse
+comparison uses the same drive and offshore depth over a flat bed and
+the beach. It also checks a quiet coast and extended repeated forcing.
+
 ## Automated checks
 
 ```sh
 python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests
 python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests --river
 python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests --wind
+python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests --surf
 python3 -B tools/workspace_storage.py run -- python3 -B tests/water_review/desktop.py build/native build/water-review-desktop
 ```
 

@@ -169,10 +169,38 @@ WaterGpuControls RunWaterVisualGpuControls(Renderer& renderer,const std::string&
     const auto freeSide=wallImage(true,false,{0,.8f,-2.3f}),noSide=wallImage(false,false,{0,.8f,-2.3f});
     const auto centre=(96*256+128)*3;
     unsigned freeDifference=0;for(int c=0;c<3;++c)freeDifference+=std::abs(int(freeSide.first[centre+c])-int(noSide.first[centre+c]));
-    std::ostringstream detail;detail<<result.details<<"; white/dry="<<dry.r<<", near RGB="<<nearPixel.r<<','<<nearPixel.g<<','<<nearPixel.b
+    // Hold the top, camera, black backing and lights fixed. A wall just under
+    // the surface isn't white water. A fast but flat deep current isn't either.
+    // Change only the wet interval and the solver's surface speed.
+    auto wash=[&](float depth,float speed,const char *name){
+        JudasWater::SurfaceField sheet=optical;
+        for(int z=0;z<8;++z)for(int x=0;x<8;++x)for(int y=0;y<8;++y){
+            const float bed=1.6f-depth;
+            const bool wet=(y+1)*.4f>bed && y<4;
+            sheet.intervals[sheet.Index(x,y,z)]=wet?glm::vec4(bed,1.6f,1,speed):glm::vec4(-1,-1,0,y+1);
+        }
+        auto mesh=renderer.CreateMesh(JudasWater::BuildPoolSurface(sheet));
+        renderer.BeginFrame(256,192);
+        renderer.SetCamera(glm::lookAt(glm::vec3(0,3.3f,0),glm::vec3(0),glm::vec3(0,0,-1)),
+                           glm::perspective(glm::radians(60.f),256.f/192,.05f,30.f));
+        renderer.SetLighting({0,1,0},{0,0,0},{.56f,.56f,.56f});renderer.SetMaterialBindings({});
+        renderer.DrawBox({0,1.54f,0},{1,0,0,0},{2,.02f,2},{.025f,.03f,.035f});
+        BasicWaterSettings style;
+        renderer.DrawGridWater(mesh,sheet,style,0,1);
+        renderer.EndFrame();
+        std::vector<unsigned char> rgb;renderer.CaptureFrame(256,192,rgb);
+        renderer.DestroyMesh(mesh);
+        if(!captureDirectory.empty())WriteRgbPng(captureDirectory+"/"+name+".png",256,192,rgb);
+        double sum=0;
+        for(int y=36;y<156;++y)for(int x=48;x<208;++x)sum+=rgb[(y*256+x)*3];
+        return sum/(160*120);
+    };
+    const double still=wash(.15f,0,"still"),shallow=wash(.15f,1,"swash"),deep=wash(1.6f,1,"deep");
+    const bool froth=shallow>still+40 && shallow>deep+40 && still<55 && deep<55;
+    std::ostringstream detail;detail<<result.details<<"; foam still/shallow/deep R="<<still<<'/'<<shallow<<'/'<<deep<<"; white/dry="<<dry.r<<", near RGB="<<nearPixel.r<<','<<nearPixel.g<<','<<nearPixel.b
         <<", far RGB="<<farPixel.r<<','<<farPixel.g<<','<<farPixel.b<<"; clear-water red="<<clear.r<<"; later-object colour error="<<glm::length(late-farPixel)<<"; GL state restored="<<restored
         <<"; coplanar wall channel mismatches="<<wallPixels<<" in "<<wallSamples<<" opaque pixels; free-side difference="<<freeDifference<<wallDetails.str();
-    result.details=detail.str();result.passed=result.passed&&optics&&restored&&wallPixels==0&&wallSamples>1000&&freeDifference>20&&glGetError()==GL_NO_ERROR;
+    result.details=detail.str();result.passed=result.passed&&optics&&froth&&restored&&wallPixels==0&&wallSamples>1000&&freeDifference>20&&glGetError()==GL_NO_ERROR;
     glDeleteSamplers(1,&foreignSampler);
     renderer.DestroyMesh(surface);
     renderer.DestroyMesh(topSurface);

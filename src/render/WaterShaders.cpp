@@ -15,16 +15,19 @@ uniform int styleRow;
 out vec4 localStyle;
 out vec3 world,baseNormal;
 out vec2 uv;
-out float activity;
+out float activity,column,crest;
 flat out int closingFace;
 vec4 intervalAt(ivec3 p){int i=(p.z*cells.y+p.y)*cells.x+p.x;return texelFetch(field,ivec2(i%1024,i/1024),0);}
 vec4 weights(float t){float a=1.-t;return vec4(a*a*a,3.*t*t*t-6.*t*t+4.,-3.*t*t*t+3.*t*t+3.*t+1.,t*t*t)/6.;}
+vec4 second(float t){return vec4(1.-t,3.*t-2.,1.-3.*t,t);}
 vec4 derivatives(float t){return vec4(-.5*(1.-t)*(1.-t),1.5*t*t-2.*t,-1.5*t*t+t+.5,.5*t*t);}
 void main(){
     uv=coordinate;float referenceHeight=referenceData.w;
     closingFace=referenceData.z>.5?1:0;
     vec2 p=uv/spacing-.5;ivec2 first=ivec2(floor(p));vec2 phase=fract(p);
     vec4 wx=weights(phase.x),wz=weights(phase.y),dx=derivatives(phase.x),dz=derivatives(phase.y);
+    vec4 xx=second(phase.x),zz=second(phase.y);
+    float curve=0.,weightCurve=0.;
     float referenceBottom=referenceData.y;
     localStyle=vec4(0);
     float sum=0.,bottom=0.,total=0.;vec2 gradient=vec2(0),weightGradient=vec2(0);float speed=0.;
@@ -41,6 +44,8 @@ void main(){
         if(interval.z<=0.)continue;
         float w=wx[a]*wz[b];vec2 d=vec2(dx[a]*wz[b],wx[a]*dz[b]);
         sum+=w*interval.y;total+=w;gradient+=d*interval.y;weightGradient+=d;speed+=w*interval.w;
+        float curvature=xx[a]*wz[b]+wx[a]*zz[b];
+        curve+=curvature*interval.y;weightCurve+=curvature;
         bottom+=w*interval.x;
         if(styleRow>0){
             int i=q.y*cells.x+q.x;
@@ -51,6 +56,14 @@ void main(){
     baseNormal=normal;
     if(total>.000001){height=mix(bottom/total,sum/total,referenceData.x);gradient=(gradient*total-sum*weightGradient)/(total*total*spacing);if(referenceData.z<.5)baseNormal=normalize(basis*vec3(-gradient.x,1,-gradient.y));}
     activity=clamp(speed/max(total,.000001),0.,2.);
+    column=max(0.,(sum-bottom)/max(total,.000001));
+    // Negative Laplacian of the normalized cubic height, in inverse metres.
+    // Include weight derivatives at the wet/dry edge. A missing sample is
+    // not a zero-height neighbour. Do not whiten the bottom of a trough.
+    crest=0.;
+    if(total>.000001 && closingFace==0)
+        crest=clamp((sum/total*weightCurve+2.*spacing*dot(gradient,weightGradient)-curve)/
+                    (total*spacing*spacing),0.,2.);
     localStyle=styleRow>0 && total>.000001 ? localStyle/total : vec4(-1);
     float t=seconds;
     float wave=.008*sin(dot(uv,vec2(1.7,1.1))-t*1.5)+.005*sin(dot(uv,vec2(-2.3,2.8))+t*1.8);
@@ -63,7 +76,7 @@ const char* const SurfaceFragment=R"GLSL(#version 330 core
 in vec3 world,baseNormal;
 in vec4 localStyle;
 in vec2 uv;
-in float activity;
+in float activity,column,crest;
 flat in int closingFace;
 out vec4 result;
 uniform sampler2D sceneColour,sceneDepth;
@@ -83,6 +96,17 @@ vec3 decode(vec3 c){return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(vec3(.
 vec3 encode(vec3 c){return mix(c*12.92,1.055*pow(max(c,vec3(0)),vec3(1./2.4))-.055,step(vec3(.0031308),c));}
 vec3 image(vec2 p){vec3 c=texture(sceneColour,p*captureScale).rgb;return linearOutput?c:decode(c);}
 vec3 unproject(vec2 p,float depth){vec4 q=inverseVP*vec4(p*2.-1.,depth*2.-1.,1);return q.xyz/q.w;}
+float foamHash(vec2 p){
+    vec3 k=fract(p.xyx*vec3(.147,.113,.173));
+    k+=dot(k,k.zyx+21.71);
+    return fract((k.y+k.x)*k.z);
+}
+float foamNoise(vec2 p){
+    vec2 a=floor(p),t=fract(p);
+    t=t*t*(3.-2.*t);
+    return mix(mix(foamHash(a),foamHash(a+vec2(1,0)),t.x),
+               mix(foamHash(a+vec2(0,1)),foamHash(a+vec2(1)),t.x),t.y);
+}
 vec3 sky(vec3 direction){
     if(hasEnvironment){vec3 d=environmentInverse*direction;vec2 p=vec2(atan(d.z,d.x)/6.2831853,acos(clamp(d.y,-1.,1.))/3.14159265);return textureLod(environmentMap,p,.5).rgb*environmentIntensity;}
     float h=clamp(dot(direction,basis[1])*.5+.5,0.,1.);
@@ -93,9 +117,10 @@ void main(){
     vec2 screen=(gl_FragCoord.xy-viewportOrigin)/resolution;
     bool upperSurface=closingFace==0&&gl_FrontFacing;
     bool traceCrossing=closingFace!=0||upperSurface;
-    float lastDistance=0.,lastGap=0.;
+    float lastDistance=0.,lastGap=0.,lastOpaque=1.;
     if(closingFace!=0||(upperSurface&&reflectionSteps>0)){
         float opaqueDepth=texture(sceneDepth,screen*captureScale).r;
+        lastOpaque=opaqueDepth;
         lastGap=max(0.,2.*(opaqueDepth-gl_FragCoord.z)/gl_FragCoord.w);
         if(closingFace!=0&&opaqueDepth<.99999){
             vec3 opaque=unproject(screen,opaqueDepth);
@@ -118,7 +143,10 @@ void main(){
     slope+=ripples.y*cos(dot(p,vec2(-6.1,8.4))+seconds*2.3)*vec2(-.59,.81);
     slope+=ripples.z*cos(dot(p,vec2(14.7,9.2))-seconds*3.1)*vec2(.85,.53);
     slope+=ripples.w*cos(dot(p,vec2(-28.1,32.8))+seconds*4.3)*vec2(-.65,.76);
-    float rippleScale=1.+min(activity,1.)*.4;
+    float footprint=max(fwidth(uv.x),fwidth(uv.y));
+    float detail=1.-smoothstep(.017,.077,footprint);
+    float grain=1.-smoothstep(.005,.023,footprint);
+    float rippleScale=.65+min(activity,1.)*.85;
     slope*=rippleScale;
     vec3 n=normalize(baseNormal-basis[0]*slope.x-basis[2]*slope.y);
     bool below=!gl_FrontFacing;
@@ -136,10 +164,14 @@ void main(){
     vec3 behind=unproject(refracted,depth);
     float thickness=clamp(length(behind-world),0.,25.);
     vec4 material=localStyle.a<0.?vec4(waterColour,opacity):localStyle;
-    vec3 absorption=vec3(.36,.115,.065)*(material.a*1.2);
+    // Near-surface agitation makes the bed less legible. Apply to the
+    // transmitted ray only. A film at the shoreline still tapers to clear.
+    float agitation=smoothstep(.05,.95,activity);
+    vec3 absorption=(vec3(.49,.15,.085)+agitation*vec3(.9,.56,.4))*(material.a*1.2);
     vec3 transmission=exp(-absorption*thickness);
     float lightLevel=clamp(dot(ambientColour,vec3(.2126,.7152,.0722))*1.7+dot(sunColour,vec3(.2126,.7152,.0722))*.25,.02,2.);
-    vec3 scatter=mix(vec3(.012,.12,.145),decode(material.rgb),.35)*lightLevel;
+    vec3 scatter=(mix(vec3(.012,.12,.145),decode(material.rgb),.35)
+                 +agitation*vec3(.025,.11,.135))*lightLevel;
     vec3 transmitted=image(refracted);
     if(!below)transmitted=transmitted*transmission+scatter*(1.-transmission);
     vec3 reflectionDirection=reflect(-v,n),reflection=sky(reflectionDirection);
@@ -159,7 +191,12 @@ void main(){
             // so a bank doesn't blink in and out between growing steps.
             // Spend one of the remaining probes validating the intersection.
             float gap=(2.*d-1.)*clip.w-clip.z;
-            if(gap>0.){lastDistance=distance;lastGap=gap;continue;}
+            // A long step can clear a bank and land on the sky. Bracket
+            // against the last opaque depth, then spend a remaining probe
+            // checking the actual crossing. Never use that depth as a hit.
+            if(upperSurface && d>.99999 && lastOpaque<.99999 && i+1<reflectionSteps)
+                gap=(2.*lastOpaque-1.)*clip.w-clip.z;
+            if(gap>0.){lastDistance=distance;lastGap=gap;lastOpaque=d;continue;}
             if(i+1<reflectionSteps){
                 distance=mix(lastDistance,distance,lastGap/max(lastGap-gap,.0000001));
                 samplePosition=world+reflectionDirection*distance;
@@ -169,7 +206,7 @@ void main(){
                 ++i;
             }
         }
-        if(d>.99999)continue;
+        if(d>.99999){lastOpaque=d;continue;}
         vec3 hit=unproject(q,d);
         float along=dot(hit-world,reflectionDirection);
         float miss=length((hit-world)-reflectionDirection*along);
@@ -185,6 +222,26 @@ void main(){
                 float spread=2.*dot(ripples,vec4(1))*rippleScale;
                 edge*=smoothstep(0.,.03+spread*along,above);
                 edge*=1.-smoothstep(0.,.45,length(hit-samplePosition));
+                edge*=1.-smoothstep(.55,1.,miss/(.12+distance*.035));
+                // A rough crest sees a cone, not a pin-sharp bank against
+                // the sky. Spend only leftover probes on silhouette coverage.
+                // Find how far the opaque bank extends above this hit.
+                float rough=smoothstep(.03,.28,activity);
+                if(rough>.01 && edge>.001 && i+1<reflectionSteps){
+                    vec4 up=vp*vec4(basis[1]*(.32*spread*along*rough),0.);
+                    vec4 centre=vp*vec4(hit,1.);
+                    float covered=0.,skyline=1.,test=1.;
+                    for(int tap=1;tap<=4 && i+tap<reflectionSteps;++tap){
+                        vec4 sampleClip=centre+up*test;
+                        if(sampleClip.w<=0.)break;
+                        vec2 pos=sampleClip.xy/sampleClip.w*.5+.5;
+                        if(any(lessThan(pos,vec2(0)))||any(greaterThan(pos,vec2(1))))break;
+                        if(texture(sceneDepth,pos*captureScale).r>.99999)skyline=test;
+                        else {covered=test;if(test==1.)break;}
+                        test=(covered+skyline)*.5;
+                    }
+                    edge*=mix(1.,smoothstep(0.,1.,covered),rough);
+                }
             }
             reflection=mix(reflection,image(q),edge);break;
         }
@@ -194,9 +251,31 @@ void main(){
     vec3 halfVector=normalize(v+sun);
     float highlight=pow(max(dot(n,halfVector),0.),320.)*.85;
     vec3 colour=mix(transmitted,reflection,fresnel)+sunColour*highlight;
-    float shore=1.-smoothstep(.015,.13,thickness);
-    float foam=shore*(.5+.5*sin(uv.x*19.+sin(uv.y*17.)+seconds*2.));
-    if(!below)colour=mix(colour,vec3(.55,.66,.64),foam*.45);
+    // Shear in the swash zone and bending at a moving crest. Never use
+    // screen depth for the envelope: a quiet pool wall or the dry side of
+    // a boat can be close to the surface without generating white water.
+    if(upperSurface && activity>.12){
+        float shallows=1.-smoothstep(.07,.63,column);
+        float wash=shallows*smoothstep(.12,.67,activity);
+        float cap=smoothstep(.14,1.35,crest)*smoothstep(.32,1.15,activity);
+        float churn=wash+(1.-wash)*cap*.58;
+        if(churn>.001){
+            // Break the front into curved ribbons and fine bubbles.
+            // Advancing depth and motion move the envelope; the small scales
+            // dissolve with distance instead of shimmering under the camera.
+            vec2 q=uv*5.7+slope*2.1;
+            float large=foamNoise(q);
+            vec2 warped=mat2(1.9,1.4,-1.4,1.9)*q+vec2(large,-large)*1.8;
+            float medium=foamNoise(warped);
+            float cells=abs(foamNoise(warped*2.72+medium*1.35)*2.-1.);
+            float lace=mix(.48,.6*large+.4*medium,detail);
+            float bubbles=mix(.53,1.-smoothstep(.1,.55,cells),grain);
+            float fringe=smoothstep(.17,.85,lace+.32*churn-.12);
+            float cover=churn*(.1+fringe*(.41+.56*bubbles));
+            vec3 white=mix(vec3(.27,.59,.64),vec3(.84,.94,.965),fringe)*lightLevel;
+            colour=mix(colour,white,clamp(cover,0.,.93));
+        }
+    }
     colour=clamp(colour,vec3(0),vec3(60000));
     result=vec4(linearOutput?colour:encode(colour),1);
 }

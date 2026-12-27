@@ -80,11 +80,17 @@ samples within the configured probe budget, reducing bands over flat floors.
 continuous animated normal detail, small depth-tapered waves, depth colour and
 refraction with a foreground rejection test. Fresnel reflections use bounded
 screen-space ray queries, the existing environment radiance when available, or
-the authored sky colour. Lighting follows scene sun/ambient values. Thin shoreline
-foam is an inexpensive depth cue, not additional physical material.
+the authored sky colour. Lighting follows scene sun/ambient values. Shoreline
+foam uses the upper current of each connected vertical water layer, its
+local depth and the shape of the moving crest. A dry gap separates the
+currents of stacked layers. The white wash is a visual cue only. It adds
+no water, momentum, spray particles or physical bubbles.
 
 On the upper surface, a screen-space reflection needs an opaque depth crossing.
 The shader interpolates the first crossing within the selected probe budget.
+If a step overshoots a bank into sky it can use the last opaque depth to
+locate a candidate, then checks the actual depth there. Moving crests use
+up to four remaining probes to soften the reflected bank silhouette.
 It rejects a return below the local waterline and fades uncertain hits near it
 into the sky or environment, allowing for the angular spread of the ripples.
 The bed still shows through shallow water by refraction. The waterline test

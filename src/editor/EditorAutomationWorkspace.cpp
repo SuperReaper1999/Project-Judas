@@ -1036,8 +1036,9 @@ void EditorAutomation::RunCommandCheck(const char *route) {
     const bool releaseRiver = std::string(route) == "terrain-release";
     const bool riverBlock = releaseRiver || std::string(route) == "site-river" || std::string(route) == "terrain-river";
     const bool windPond = std::string(route) == "terrain-wind";
+    const bool swash = std::string(route)=="terrain-surf";
     const bool gridPond = windPond || std::string(route) == "terrain-gridpond";
-    const bool waterBlock = gridPond || riverBlock || std::string(route)=="site-pond" || std::string(route) == "terrain-pond";
+    const bool waterBlock = swash || gridPond || riverBlock || std::string(route)=="site-pond" || std::string(route) == "terrain-pond";
     if (waterBlock || roadBlock || std::string(route) == "world-inspector") {
         static std::map<SceneObjectId,std::string> originalSite;
         if(site && frame==12){
@@ -1080,7 +1081,13 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                 activate(27,"Water draft","Advanced");
                 activate(29,"Water draft","Headwater release");
             }
-            if (riverBlock) {
+            if (swash) {
+                activate(24,"Water draft","Coast");
+                activate(27,"Water draft","Advanced");
+                activate(30,"Water draft","Allow wave run-up");
+                place(35,-16,10);
+                place(44,16,10);
+            } else if (riverBlock) {
                 place(32,0,17);
                 place(40,0,-17);
             } else {
@@ -1097,7 +1104,8 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             };
             if (frame == 57) {
                 navigationCheck(!doc.IsDirty() && !count() && !d.second && d.terrain == (site?10:50) &&
-                                d.points.size() == (riverBlock ? 2 : 4) && !d.edgeGuide.outside &&
+                                d.points.size() == (riverBlock || swash ? 2 : 4) && !d.edgeGuide.outside &&
+                                (!swash || (d.shape==LakeBrush::Draft::Coastline && d.runup==2*d.cell)) &&
                                 d.Release()==releaseRiver && d.windResponse==(windPond?1.f:0.f), "automatic water preview");
                 screenshot(std::string(autotest)+".preview.png");
             }
@@ -1105,7 +1113,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             if (frame == 68) {
                 std::fprintf(stderr,"[water] %s %u beds %zu points\n",d.message.c_str(),count(),d.points.size());
                 navigationCheck(count()==4 && doc.IsDirty() && d.water && doc.GetScene().Find(d.water) &&
-                                bool(doc.GetScene().Find(d.water)->fluidVolume)==(gridPond || releaseRiver), "water on four beds");
+                                bool(doc.GetScene().Find(d.water)->fluidVolume)==(swash || gridPond || releaseRiver), "water on four beds");
             }
             chord(70,ImGuiKey_Z);
             if (frame == 76) navigationCheck(!doc.IsDirty() && !count(), "undo all water beds");

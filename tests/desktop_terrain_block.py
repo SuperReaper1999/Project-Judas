@@ -49,10 +49,10 @@ def prepare_block(build, directory, layout):
 def check(build, directory, api, size, layout):
     directory.mkdir(parents=True)
     project,scene,coords = prepare_block(build,directory,layout)
-    water = layout in ('pond','river','gridpond','release','wind')
+    water = layout in ('pond','river','gridpond','release','wind','surf')
     road = layout in ('strip','tee','cross')
-    if layout in ('gridpond','release','wind'):
-        scene.write_text(scene.read_text().replace('basic water, advanced OFF','Headwater release' if layout=='release' else 'Advanced pond'))
+    if layout in ('gridpond','release','wind','surf'):
+        scene.write_text(scene.read_text().replace('basic water, advanced OFF',{'release':'Headwater release','surf':'Surf coast','wind':'Wind pond'}.get(layout,'Advanced pond')))
         project.write_text(project.read_text().replace('advanced-fluid-dynamics "false"', 'advanced-fluid-dynamics "true"'))
     script = project.parent / 'Assets/scripts/player.js'
     js = script.read_text()
@@ -67,7 +67,7 @@ def check(build, directory, api, size, layout):
     if water:
         scene.write_text(scene.read_text().replace('position 2 2 10','position 2 -0.9 3'))
         body = script.read_text().replace('Drift under the protected span.', 'Check the four-tile corner.')
-        body = body.replace('3.2 m/s river', '2 m/s river' if layout=='river' else 'Gravity release' if layout=='release' else 'pond')
+        body = body.replace('3.2 m/s river', '2 m/s river' if layout=='river' else 'Gravity release' if layout=='release' else 'coast' if layout=='surf' else 'pond')
         script.write_text(body.replace('rays.push', """const q=world.fluidSample({x,y:-1,z},up,.01,.02,right);
     console.log("WET "+JSON.stringify([q.immersion,q.velocity.z]));
     rays.push"""))
@@ -129,6 +129,10 @@ def check(build, directory, api, size, layout):
         a,b,c,d = map(bed_heights,assets)
         assert a[-65:]==b[:65] and c[-65:]==d[:65]
         assert a[64::65]==c[::65] and b[64::65]==d[::65]
+        if layout=='surf':
+            assert all(" surf1 " in (folder/'Lakes'/f'{k}.lake').read_text() for k in assets)
+            print(api,size,"Four-tile coast with run-up",max(heights),flush=True)
+            return
         moved = launch('move', JUDAS_EDITOR_AUTOTEST_COMMANDS='water-relocate')
         assert 'FAIL' not in moved and 'redo relocation: PASS' in moved, directory
         if layout=='wind':
@@ -151,7 +155,7 @@ if __name__ == '__main__':
     build, out = (Path(p).resolve() for p in sys.argv[1:3])
     for api in ('opengl','vulkan'):
         for size in ('1280x720','1920x1080'):
-            layouts = {'--wind': ('wind',), '--release': ('release',), '--advanced': ('gridpond',),
+            layouts = {'--surf': ('surf',), '--wind': ('wind',), '--release': ('release',), '--advanced': ('gridpond',),
                        '--water': ('pond','river'), '--roads': ('strip','tee','cross')}
             for layout in next((v for k,v in layouts.items() if k in sys.argv), ('block','chain')):
                 check(build,out/(api+size+layout),api,size,layout)

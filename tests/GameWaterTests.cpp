@@ -222,6 +222,27 @@ int main() {
         sea.ExchangeSea(0,4,1.f/60);
         Check(lid?sea.AddedQuantity()==0:sea.AddedQuantity()>0,"small intake requires open upward face");
     }
+    {
+        // A sealed headspace remains a pressure reservoir under ordinary
+        // compression. Only sub-resolution free-surface voids use traction.
+        Settings chart;
+        chart.cells={6,6,6};chart.cellSize=.5f;
+        Grid closed;
+        Check(closed.Initialize(chart,error),"sealed coast control");
+        closed.BakeStatic([](glm::vec3 p){return p.y>=2.5f;});
+        closed.Fill([](glm::vec3 p){return p.y<1;});
+        Check(closed.Step(1.f/60,error),"sealed headspace");
+        const double air=closed.Stats().totalAirMass;
+        SolidBox block;
+        block.id=44;block.half=glm::vec3(.25f);block.center={1.25f,1.75f,1.25f};
+        closed.SetSolids({block});
+        Check(closed.Step(1.f/60,error),"displace sealed air");
+        bool compressed=false;
+        for(auto& pocket:closed.Air())
+            compressed|=!pocket.atmosphere && !pocket.unresolved && pocket.pressure>500;
+        Check(compressed && std::abs(closed.Stats().totalAirMass-air)<1e-8,
+              "resolved trapped air compresses without losing mass");
+    }
     float unusedHeight = 123;
     Check(!grid.Surface(0, 0, unusedHeight) && grid.Velocity({}) == glm::vec3(0) &&
               grid.NearbyMass({}, 1) == 0,

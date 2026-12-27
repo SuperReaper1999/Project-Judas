@@ -28,6 +28,7 @@ export default class {
   if(input.pressed('view'))this.state.overview=!this.state.overview;
   if(input.pressed('beach'))scenes.load('Scenes/Beach.judas');
   if(input.pressed('river'))scenes.load('Scenes/River.judas');
+  if(input.pressed('surf'))scenes.load('Scenes/Surf.judas');
   if(input.pressed('reset'))scenes.reload();
   if(input.pressed('save'))this.request=saves.save('wind-review');
   if(input.pressed('load'))this.request=saves.load('wind-review');
@@ -58,8 +59,8 @@ export default class {
   const air=weather.sample({x:0,y:1.2,z:0});
   const speed=air?.wind.x??0;
   const title=Math.abs(speed)<.01?'Calm':(speed<0?'Left   ':'Right   ')+Math.abs(speed).toFixed(1)+' m/s';
-  this.hud.get('hud_title').text='3   Windbreaks    /    '+title+'    /    '+(this.state.gust?'Gusts on':'Steady');
+  this.hud.get('hud_title').text='3   Windbreaks  /  '+title+'  /  '+(this.state.gust?'Gusts on':'Steady');
   const drift=id=>(100*world.entity(id).transform.position.x).toFixed(0)+' cm';
-  this.hud.get('hud_help').text='A / D   Wind left / right     Space   Calm     G   Gusts\nFloat travel   Orange '+drift('5')+'     Yellow '+drift('6')+'     V   View\n1   Beach     2   River     R   Reset     F6 / F7   Save or load';
+  this.hud.get('hud_help').text='A / D   Wind left / right     Space   Calm     G   Gusts\nFloat travel   Orange '+drift('5')+'     Yellow '+drift('6')+'     V   View\n1 Beach    2 River    4 Surf    R Reset    F6 / F7 Save/load';
  }
 }

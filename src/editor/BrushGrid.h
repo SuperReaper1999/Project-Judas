@@ -29,6 +29,15 @@ inline bool BuildGrid(const Draft& d,const std::vector<Reach>& reaches,const Sce
     }
     auto lo=outline.front(),hi=lo;
     for(auto p:outline){lo=glm::min(lo,p);hi=glm::max(hi,p);}
+    // Reserve dry columns landward. The polygon above still seeds exactly
+    // the original sea and ExchangeSea stays on the original offshore face.
+    if(d.runup>0){
+        if(d.shape!=Draft::Coastline || d.edge<0 || d.edge>3 || d.runup>100)
+            return fail("Choose up to 100 m of run-up room on a coast.");
+        const int axis=d.edge<2?1:0;
+        if(d.edge%2)lo[axis]-=d.runup;
+        else hi[axis]+=d.runup;
+    }
     auto span=(hi-lo)/d.cell;
     if(!(span.x>=2 && span.y>=2 && span.x<=262144 && span.y<=262144))
         return fail("Grid requires at least two cells across each axis within the 262144 cell budget.");
@@ -38,7 +47,9 @@ inline bool BuildGrid(const Draft& d,const std::vector<Reach>& reaches,const Sce
     // sampling lattice over the same upstream pool and change its charge.
     const float fall=d.Release()?std::ceil(d.fall/d.cell)*d.cell:0;
     grid.fillHeight=d.depth+fall;
-    grid.countY=int(std::ceil(grid.fillHeight/d.cell))+1;
+    // Two extra air layers above a coast with run-up space prevent the
+    // first crest from clipping at the ordinary one-cell ceiling.
+    grid.countY=int(std::ceil(grid.fillHeight/d.cell))+(d.runup>0?3:1);
     if(d.Release()){
         // Keep the complete wettable domain. Only the initial liquid
         // polygon stops at the head pool. No scripted motion or supply.

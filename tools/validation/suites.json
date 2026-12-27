@@ -400,6 +400,12 @@
       "groups": ["water", "game-water", "lifecycle", "terrain", "scripting"]
     },
     {
+      "name": "water-review-surf",
+      "target": "judas_water_review_tests",
+      "args": ["--surf"],
+      "groups": ["water", "game-water", "lifecycle", "terrain", "scripting"]
+    },
+    {
       "name": "water-review-wind",
       "target": "judas_water_review_tests",
       "args": ["--wind"],

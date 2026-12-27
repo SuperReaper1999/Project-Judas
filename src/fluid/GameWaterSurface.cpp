@@ -138,8 +138,13 @@ SurfaceField BuildSurfaceField(const Grid &grid) {
         // of moving-solid continuation and of the physical material ledger.
         while(y+1<n.y&&levels[grid.Index(x,y+1,z)]>=0)
             top=levels[grid.Index(x,++y,z)];
+        // Surface reconstruction selects a wet run by its first cell.
+        // Copy the top current throughout that run so a deep trough doesn't
+        // report bed velocity at the crest. Dry gaps still split layers.
+        const auto v=glm::conjugate(c.rotation)*grid.Velocity(
+            grid.ToWorld({(x+.5f)*h,(y+.5f)*h,(z+.5f)*h}));
         for(int k=first;k<=y;++k) {
-            const int i=grid.Index(x,k,z);const auto v=glm::conjugate(c.rotation)*grid.Velocity(grid.ToWorld({(x+.5f)*h,(k+.5f)*h,(z+.5f)*h}));
+            const int i=grid.Index(x,k,z);
             field.intervals[i]={first*h,top,1,glm::length(v)};
             field.flow[i]={v.x,v.z};
         }

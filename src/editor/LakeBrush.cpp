@@ -309,6 +309,8 @@ bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner)
         // Basic. Direct edits on a live grid remain the source of truth.
         if(type=="wind1" && (!(in>>next.windResponse>>type) ||
            !(next.windResponse>=0 && next.windResponse<=1)))continue;
+        if(type=="surf1" && (!(in>>next.runup>>type) ||
+           !(next.runup>0 && next.runup<=100)))continue;
         if(w->fluidVolume)next.windResponse=w->fluidVolume->windResponse;
         next.linked=type=="net1" || type=="net2";
         next.confluence=next.linked || type=="join1" || type=="join2";
@@ -321,6 +323,7 @@ bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner)
                count<2 || count>16 || bool(w->fluidVolume)!=bool(advanced) || bool(w->basicWater)==bool(advanced))continue;
             next.mode=advanced?Draft::Mode::Advanced:Draft::Mode::Basic;
             next.shape=Draft::Shape(shape);
+            if(next.runup>0 && next.shape!=Draft::Coastline)continue;
             next.points.resize(count);
             for(auto& p:next.points)in>>p.x>>p.y;
             if(!(in>>slots) || !slots || slots>24)continue;
@@ -381,6 +384,8 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
     if(!advanced && !c.project.Settings().basicWater)return Fail(error,"Enable Basic Water in Project Settings first.");
     try{
         if(!(d.windResponse>=0 && d.windResponse<=1))return Fail(error,"Choose a wind response from 0 to 1.");
+        if(!(d.runup>=0 && d.runup<=100) || (d.runup>0 && d.shape!=Draft::Coastline))
+            return Fail(error,"Run-up room needs a coast and a distance of 0–100 m.");
         if(d.headwater && d.shape!=Draft::River)return Fail(error,"Headwater release needs a river.");
         if(d.linked && !d.confluence)return Fail(error,"Linked joins require a river network.");
         if(d.confluence && d.shape!=Draft::River)
@@ -554,6 +559,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         std::ostringstream recipe;
         recipe<<' '<<std::setprecision(9)<<d.bank;
         if(d.windResponse>0)recipe<<" wind1 "<<d.windResponse;
+        if(d.runup>0)recipe<<" surf1 "<<d.runup;
         const bool shelf=d.shape==Draft::Coastline && d.shelf>0;
         const char* kind=d.headwater?(d.second?" head2 ":" head1 "):shelf?" coast2 ":d.linked?(d.second?" net2 ":" net1 "):
                          d.confluence?(d.second?" join2 ":" join1 "):(d.second?" river2 ":" body2 ");
@@ -702,7 +708,7 @@ void Controls(Draft& d, EditorContext& c) {
                     session.active=EditorToolSession::Body;
                     if(d.shape!=i){
                         d.shape=Draft::Shape(i);
-                        d.shelf=0;d.headwater=false;
+                        d.shelf=0;d.runup=0;d.headwater=false;
                         d.confluence=d.linked=false;
                         d.message.clear();
                     }
@@ -730,6 +736,11 @@ void Controls(Draft& d, EditorContext& c) {
         ImGui::EndDisabled();
         if(d.mode==Draft::Mode::Advanced){
             WorldDraft::Distance("Cell size (m)", d.cell, .025f, .05f, 10, ImGuiSliderFlags_AlwaysClamp);
+            if(d.shape==Draft::Coastline){
+                bool room=d.runup>0;
+                if(ImGui::Checkbox("Allow wave run-up",&room))d.runup=room?2*d.cell:0;
+                if(room)ImGui::TextWrapped("Run-up space %.3g m. Adjust under More water settings.",d.runup);
+            }
             bool wind=d.windResponse>0;
             if(ImGui::Checkbox("Wind from weather",&wind))d.windResponse=wind?1.f:0.f;
             if(wind)ImGui::TextWrapped("Needs local weather. Upwind obstacles shelter the water.");
@@ -812,6 +823,10 @@ void Controls(Draft& d, EditorContext& c) {
         if(d.shape==Draft::Coastline){
             WorldDraft::Distance("Wading shelf (m)",d.shelf,.05f,0,d.bank,ImGuiSliderFlags_AlwaysClamp);
             ImGui::TextWrapped("Distance from shore to the steeper slope. Zero keeps a straight bank.");
+            if(!basic && d.runup>0){
+                WorldDraft::Distance("Run-up room (m)",d.runup,.1f,.05f,100,ImGuiSliderFlags_AlwaysClamp);
+                ImGui::TextWrapped("Leave dry land for waves to climb. Uses extra grid cells without raising the sea.");
+            }
         }
         if(!d.points.empty() && ImGui::CollapsingHeader("Move or resize outline")){
             glm::vec2 center(0);
@@ -998,6 +1013,13 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
             float center=glm::dot(along,glm::vec2(pos.x,pos.z));
             path.front()+=along*(center-extent-glm::dot(path.front(),along));
             path.back()+=along*(center+extent-glm::dot(path.back(),along));
+            if(d.mode==Draft::Mode::Advanced && d.runup>0 && d.cell>0){
+                const float offshore=glm::dot(sea,glm::vec2(pos.x,pos.z))+std::abs(glm::dot(sea,glm::vec2(h.x,h.z)));
+                float distance=0;
+                for(auto p:path)distance=std::max(distance,offshore-glm::dot(p,sea));
+                const auto landward=sea*(offshore-d.cell*std::ceil((distance+d.runup)/d.cell));
+                lines.Line(point(landward+along*(center-extent)),point(landward+along*(center+extent)),{1,.76f,.23f});
+            }
             for(size_t i=1;i<path.size();++i){
                 lines.Line(point(path[i-1]),point(path[i]),{.15f,.8f,1});
                 const auto outer=[&](glm::vec2 p) {

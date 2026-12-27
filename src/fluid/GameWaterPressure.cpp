@@ -38,7 +38,7 @@ bool Grid::Project(float dt, std::string &error) {
             auto pocket = air_[k];
             int a = airNode[k];
             const double compliance =
-                rho * pocket.volume / (1.4 * std::max(100., 101325. + pocket.pressure) * dt * dt);
+                rho * pocket.volume / (1.4 * std::max(AirPocket::minimumAbsolutePa, 101325. + pocket.pressure) * dt * dt);
             diag[a] += compliance;
             rhs[a] += compliance * pocket.pressure;
             p[a] = pocket.pressure;

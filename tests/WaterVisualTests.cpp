@@ -147,6 +147,23 @@ int main(int argc,char** argv){
     Check(fine.vertices.size()>coarse.vertices.size()*8,"visual refinement is independent of simulation resolution");
     Check(std::all_of(fine.vertices.begin(),fine.vertices.end(),[](const auto& v){return std::isfinite(v.position.y)&&std::isfinite(v.normal.x)&&std::isfinite(v.normal.y)&&(v.tangent.z>.5f||v.normal.y>.999f);}),"quiet pool has smooth shared upward normals and finite outline faces");
     Check(grid.Quantity()==quantity,"reconstruction leaves physical water quantity unchanged");
+    // The shader samples the first row of a run, even when the impulse
+    // and the visible crest are several cells above the stationary bed.
+    {
+        auto driven=grid;
+        driven.AddImpulse({-.2f,1.4f,-.2f},{80,0,0},.31f);
+        Check(driven.Step(.001f,error),"wave-front reference step");
+        const auto wave=JudasWater::BuildSurfaceField(driven);
+        int tip=0;
+        while(tip+1<8 && wave.intervals[wave.Index(3,tip+1,3)].z>0)++tip;
+        const auto current=driven.Velocity({-.2f,(tip+.5f)*.4f,-.2f});
+        const auto bed=driven.Velocity({-.2f,.2f,-.2f});
+        const int bottom=wave.Index(3,0,3);
+        Check(tip>=3 && glm::length(current-bed)>.001f &&
+              std::abs(wave.intervals[bottom].w-glm::length(current))<1.e-5f &&
+              glm::length(wave.flow[bottom]-glm::vec2(current.x,current.z))<1.e-5f,
+              "surface speed and direction follow the driven crest, including at the run's first row");
+    }
     // Compare patch-local layer reuse with independent point queries. Exercise
     // fractional coordinates, clamped edges and sloping reference heights.
     auto slope=field;

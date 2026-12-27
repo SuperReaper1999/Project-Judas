@@ -182,6 +182,16 @@ void Grid::ClassifyAir() {
             pocket.pressure =
                 float(101325. *
                       (std::pow(std::max(pocket.mass, 1e-30) / (1.2 * pocket.volume), 1.4) - 1.));
+            // A split wave front can enclose a numerical void containing
+            // traces of air. Below the solver's compliance range, projecting
+            // that as a 100 Pa gas about a near-vacuum starting pressure can
+            // produce negative absolute pressure. Like the massless case
+            // below, retain the mass but use free-surface traction until
+            // the pocket rejoins air or compresses into the resolved range.
+            if (101325. + pocket.pressure < AirPocket::minimumAbsolutePa) {
+                pocket.unresolved = true;
+                pocket.pressure = 0;
+            }
         } else {
             // A numerical free-surface void is not invented conserved air.
             // Vacuum/cavitation dynamics are outside this game model; use
