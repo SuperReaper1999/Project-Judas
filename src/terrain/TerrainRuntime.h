@@ -38,6 +38,8 @@ class Runtime {
     bool Install(PreparedAsset &, std::string &);
     bool Brush(glm::vec3 worldPoint, const Edit &, std::string &);
     bool Surface(glm::vec3 worldPoint, const SurfaceBrush &, std::string &, Runtime *other=nullptr);
+    bool ConnectedSurface(glm::vec3, const SurfaceBrush &, const std::vector<Runtime *> &,
+                          std::string &, bool &busy);
     void Advance();
     void Wait();
     void Draw(Renderer &) const;
@@ -117,7 +119,20 @@ class Runtime {
     bool Submit(std::shared_ptr<const Source>, std::vector<ChunkKey>, std::string &,
                 bool replaceAll = false);
     bool ValidateSubmission(const Source &, std::string &) const;
-    Runtime* partner = nullptr; // non-owning, detached on completion or either destructor
+    struct SurfaceEdit {
+        Runtime *tile;
+        std::shared_ptr<Source> next; // null reserves a read-only participant until publication
+        std::vector<ChunkKey> dirty;
+    };
+    struct Participant {
+        Runtime *tile; // world-thread only, detached as a group on any member's destruction
+        glm::vec3 offset;
+        bool enabled;
+    };
+    using SurfaceGroup = std::vector<Participant>;
+    std::shared_ptr<const SurfaceGroup> group;
+    bool SubmitGroup(std::vector<SurfaceEdit> &, std::string &);
+    void FinishGroup(const std::string &);
     void FinishEdit(std::string error);
     bool Stage(std::vector<BodyHandle>&,std::string&);
     void Rollback(const std::vector<BodyHandle>&);

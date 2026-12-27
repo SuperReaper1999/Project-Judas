@@ -12,6 +12,7 @@
 #include "terrain/TerrainAsset.h"
 #include "terrain/TerrainBrush.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -47,6 +48,96 @@ template <class Done> void Pump(WorldStreaming &stream, Done done) {
     }
     throw std::runtime_error("regional terrain preparation timed out");
 }
+// Twelve durable placements of a shared native asset, four active at a time.
+// Deliberately unload just one diagonal before checking the missing-owner path.
+void ConnectedRevisits(const std::filesystem::path &root, Project &project, ResourceManager &resources,
+                       const std::string &asset, bool read) {
+    std::string error;
+    Scene scene;
+    auto &tile = scene.CreateObject("Corner");
+    tile.body = SceneBodyComponent{};
+    tile.landscape = SceneLandscapeSettings{asset};
+    if (!read)
+        Check(SaveSceneToFile(scene, (root / "Scenes/Corner.judas").string(), error),
+              "save shared corner scene");
+    Scene bootstrap;
+    bootstrap.Settings().worldOrigin = {24000, 4000, -41000};
+    RuntimeWorld world;
+    world.ConfigureProject(project.Settings());
+    Check(world.Build(bootstrap, &resources, error), "build connected root");
+    WorldManifest manifest;
+    manifest.unitsPerFrame = 1;
+    manifest.installMilliseconds = 2;
+    auto name = [](unsigned slot) { return "square" + std::to_string(slot); };
+    for (unsigned i = 0; i < 12; ++i) {
+        auto &r = manifest.regions[name(i)];
+        r.id = name(i);
+        r.scene = "Scenes/Corner.judas";
+        r.origin = bootstrap.Settings().worldOrigin +
+                   glm::dvec3(64. * (i / 4) + ((i & 1) ? 8 : -8), 0, (i & 2) ? 8 : -8);
+        r.halfExtents = {8, 6, 8};
+    }
+    Check(ValidateWorldManifest(manifest, project, error), "connected manifest");
+    auto exercise = [&](bool load) {
+        WorldStreaming stream(world, resources, project, manifest);
+        if (load) {
+            SaveArchive saved(Read(root / "corners.state"));
+            stream.Persist(saved, 9);
+            saved.Finish();
+        }
+        auto &live = world.LiveTerrain();
+        TerrainV2::SurfaceBrush dab;
+        dab.radius = 4;
+        dab.connected = true;
+        for (auto site : load ? std::array{2u,0u,1u} : std::array{0u,1u,2u}) {
+            const unsigned start = 4 * site;
+            const glm::vec3 point(64.f * site, 0, 0);
+            dab.strength = .5f * (site + 1);
+            std::array<uint64_t,4> tokens{};
+            for (unsigned i = 0; i < 4; ++i) {
+                auto &ticket = tokens[i];
+                ticket = stream.Request(name(start + i), false, error);
+                Check(ticket != 0, "request corner");
+                Pump(stream, [&] { return stream.Status(ticket)->state == "active"; });
+            }
+            auto owner = [&](unsigned i) { return stream.Resolve(name(start+i), tile.id); };
+            Check(live.Owners().size() == 4, "only one settlement is resident");
+            if (!load) {
+                Check(live.Surface(owner(site), point, dab, error), "connected regional brush: " + error);
+                Check(!live.ReadyToSave(), "runtime snapshot refuses unfinished transaction");
+                Check(live.Wait(owner(3), error), "last tile publishes all owners");
+            }
+            for (unsigned i = 0; i < 4; ++i) {
+                std::string bytes;
+                Check(world.CaptureRuntimeTerrain(owner(i), bytes, error) && !bytes.empty(), "region bytes");
+                auto path = root / (name(start+i) + ".snapshot");
+                if (load) Check(Read(path) == bytes, "cold owner state follows stable region identity");
+                else Write(path, bytes);
+            }
+            auto height = [&] {
+                auto hit = world.Physics().Raycast(point + glm::vec3(0,6,0), {0,-1,0}, 10);
+                Check(hit.hit, "active corner collision");
+                return hit.point.y;
+            };
+            Check(std::abs(height()-dab.strength)<.001f, "correct location-specific sculpt");
+            for (int i = 3; i>=0; --i) {
+                Check(stream.Release(tokens[i]) && stream.Unload(name(start+i)), "release one side");
+                Pump(stream,[&]{return live.Owners().size()==size_t(i) && stream.Stats().active==unsigned(i);});
+                if (i==3) Check(!live.Surface(owner(0), point, dab, error) && live.ReadyToSave() &&
+                                std::abs(height()-dab.strength)<.001f, "missing diagonal preserves collision");
+            }
+            Check(stream.Stats().liveBytes==0, "release all active pages");
+        }
+        if (!load) {
+            Check(stream.ArchiveVersion() == 9 && stream.SaveReady(), "save all unloaded corners");
+            SaveArchive archive;
+            stream.Persist(archive,9);
+            Write(root / "corners.state", archive.bytes);
+        }
+    };
+    exercise(read);
+    if (!read) exercise(true);
+}
 } // namespace
 int main(int argc, char **argv) {
     try {
@@ -77,6 +168,12 @@ int main(int argc, char **argv) {
         } else
             Check(project.Load((root / "Native_regional_terrain.judasproj").string(), error),
                   "load cold project fixture: " + error);
+        if(!residency && !read) {
+            auto square = TerrainV2::Create(17,17,1,8);
+            std::vector<uint8_t> bytes;
+            Check(TerrainV2::EncodeAsset(square, bytes, error), "encode reusable square");
+            Write(root/"Assets/corner.judasterrain", {bytes.begin(),bytes.end()});
+        }
         AssetDatabase assets;
         assets.Scan(project.RootDir(), project.AssetsDir());
         AssetRecord asset;
@@ -94,6 +191,12 @@ int main(int argc, char **argv) {
                   "save ordinary source scene");
         JobSystem jobs(2);
         ResourceManager resources(nullptr, &assets, &jobs);
+        if(!residency) {
+            AssetRecord square;
+            if(const auto *known=assets.FindByRelativePath("Assets/corner.judasterrain"))square=*known;
+            else Check(assets.Track((root/"Assets/corner.judasterrain").string(),square,error),"track square");
+            ConnectedRevisits(root,project,resources,square.id,read);
+        }
         Scene bootstrap;
         bootstrap.Settings().worldOrigin = {OriginLimits::MaximumComponent,
                                             OriginLimits::MaximumComponent,

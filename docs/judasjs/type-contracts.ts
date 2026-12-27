@@ -108,6 +108,9 @@ menuDocument.beginDrag(42);
 // V2 runtime surface authoring uses the same source as local excavation.
 owner.terrain.surfaceBrush(origin,{kind:'paint',radius:2,layer:3});
 owner.terrain.surfaceBrush(origin,{kind:'flatten',radius:3,height:1,strength:.5});
+owner.terrain.surfaceBrush(origin,{kind:'smooth',radius:3,connected:true});
+// @ts-expect-error A connected footprint is enabled explicitly with a boolean.
+owner.terrain.surfaceBrush(origin,{kind:'raise',radius:3,connected:1});
 // @ts-expect-error Surface layers are the four authored slots.
 owner.terrain.surfaceBrush(origin,{kind:'paint',radius:2,layer:4});
 

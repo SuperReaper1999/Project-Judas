@@ -283,6 +283,179 @@ export default class {
                 Check(!liveTiles.Surface(1,{0,3,0},dab,error) && liveTiles.ReadyToSave(),
                       "mismatched seam rejected");
             }
+            // Four real collision owners, two outside the footprint. Navigation
+            // is per owner, and no link is manufactured by the edit itself.
+            {
+                Scene block;
+                for (glm::vec3 position : {glm::vec3(-8, 0, -8), glm::vec3(8, 0, -8),
+                                           glm::vec3(-8, 0, 8), glm::vec3(8, 0, 8),
+                                           glm::vec3(24, 0, 8), glm::vec3(8, 40, 8)}) {
+                    auto &tile = block.CreateObject("Connected surface");
+                    tile.transform.position = position;
+                    tile.body = SceneBodyComponent{};
+                    tile.landscape = SceneLandscapeSettings{asset.id};
+                    if (tile.id <= 4) {
+                        tile.navigationSurface = NavigationSurfaceSettings{};
+                        tile.navigationSurface->halfExtents = {9, 8, 9};
+                        tile.navigationSurface->minRegion = 0;
+                        tile.navigationSurface->tileSize = 16;
+                        tile.navigationSurface->cellSize = .1f;
+                    }
+                }
+                RuntimeWorld place;
+                Check(place.Build(block, &resources, error), "six surfaces build");
+                auto &tiles = place.LiveTerrain();
+                auto capture = [&](unsigned id) {
+                    std::string bytes;
+                    Check(tiles.Capture(id, bytes, error), "capture connected surface");
+                    return bytes;
+                };
+                auto ray = [&](float x, float z) {
+                    const auto contact = place.Physics().Raycast({x, 8, z}, {0, -1, 0}, 16);
+                    Check(contact.hit, "support remains during group preparation");
+                    return contact.point.y;
+                };
+                const auto outOfRange = capture(5), stacked = capture(6);
+                const auto outsideRevision = tiles.Status(5)->revision;
+                const auto baseRevision = tiles.Status(1)->revision;
+                const glm::vec3 centre(0, 3, 0);
+                TerrainV2::SurfaceBrush dab;
+                using Kind = TerrainV2::SurfaceBrush::Kind;
+                dab.connected = true;
+                dab.radius = 5;
+                dab.strength = 1;
+                auto solo = dab;
+                solo.connected = false;
+                solo.radius = 1;
+                Check(tiles.Surface(4, {2, 3, 2}, solo, error), "unrelated pending edit on far participant");
+                bool busy = false;
+                Check(!tiles.Surface(1, centre, dab, error, &busy) && busy && !tiles.Status(1)->busy &&
+                      tiles.Wait(4, error), "busy fourth owner applies backpressure without queuing first");
+                // Only the fourth tile has non-flat samples. Waiting on the hit
+                // owner still waits for the group without dirtying flat owners.
+                dab.kind = Kind::Flatten;
+                dab.height = 3;
+                Check(tiles.Surface(1, centre, dab, error) && tiles.Status(1)->busy &&
+                      !tiles.ReadyToSave() && tiles.Wait(1, error) && tiles.ReadyToSave() &&
+                      tiles.Status(1)->revision == baseRevision && ray(2, 2) < 4,
+                      "read-only participants reserve the seam but keep their revisions");
+                auto reference = TerrainV2::Create(65, 65, .5f);
+                std::fill(reference.heights.begin(), reference.heights.end(), 3);
+                // Compare all samples, including the corner, to one uninterrupted
+                // native lattice. Establish the same interior-only control first.
+                std::vector<TerrainV2::ChunkKey> unused;
+                auto smooth = dab;
+                smooth.kind = Kind::Smooth;
+                Check(!TerrainV2::ApplySurfaceBrush(reference, centre, dab, unused, error) &&
+                      !TerrainV2::ApplySurfaceBrush(reference, centre, smooth, unused, error),
+                      "flatten and smooth do not add float noise to uniform ground");
+                Check(TerrainV2::ApplySurfaceBrush(reference, {2, 3, 2}, solo, unused, error) &&
+                      TerrainV2::ApplySurfaceBrush(reference, centre, dab, unused, error),
+                      "single lattice control");
+                for (auto kind : {Kind::Raise, Kind::Lower, Kind::Flatten, Kind::Smooth, Kind::Paint}) {
+                    dab.kind = kind;
+                    dab.strength = kind == Kind::Lower ? .25f : 1;
+                    dab.height = 3.25f;
+                    dab.layer = 2;
+                    const auto before = ray(0, 0);
+                    const auto nav = place.Navigation().Revision();
+                    const auto id = kind == Kind::Raise ? 1u : 4u;
+                    Check(tiles.Surface(id, centre, dab, error), "discover four-way corner from either seed");
+                    for (unsigned tile = 1; tile <= 4; ++tile)
+                        Check(tiles.Status(tile)->busy, "all four take part");
+                    Check(!tiles.ReadyToSave() && ray(0, 0) == before &&
+                          place.Navigation().Revision() == nav, "old collision and navigation stay published");
+                    Check(tiles.Wait(2, error) && tiles.ReadyToSave(), "any participant publishes group");
+                    Check(TerrainV2::ApplySurfaceBrush(reference, centre, dab, unused, error),
+                          "apply single lattice reference");
+                    Check(place.Navigation().Revision() == nav + (kind == Kind::Paint ? 0 : 4),
+                          "all four live routes update only for geometric edits");
+                    for (unsigned tile = 1; tile <= 4; ++tile) {
+                        const Snapshot state(capture(tile));
+                        bool exact = true;
+                        for (unsigned z = 0; z <= 32; ++z)
+                            for (unsigned x = 0; x <= 32; ++x) {
+                                const auto sample = state.raster.find(z * 33 + x);
+                                const auto value = sample == state.raster.end()
+                                    ? TerrainV2::RasterSample{3, glm::vec4(1, 0, 0, 0)} : sample->second;
+                                const auto position = (z + (tile > 2 ? 32 : 0)) * 65 +
+                                                      x + (tile % 2 == 0 ? 32 : 0);
+                                exact &= value.height == reference.heights[position] &&
+                                         value.weights == reference.weights[position];
+                            }
+                        Check(exact, "corner heights and layer weights match one lattice bit for bit");
+                    }
+                    Check(std::abs(ray(0, 0) - reference.heights[32 * 65 + 32]) < .001f &&
+                          capture(5) == outOfRange && capture(6) == stacked &&
+                          tiles.Status(5)->revision == outsideRevision,
+                          "real collision follows the brush, other elevations and adjacent owner stay intact");
+                }
+                dab.kind = Kind::Raise;
+                const auto a = capture(1), b = capture(2), c = capture(3), d = capture(4);
+                auto intact = [&] {
+                    return tiles.ReadyToSave() && capture(1) == a && capture(2) == b &&
+                           capture(3) == c && capture(4) == d;
+                };
+                Check(!tiles.Surface(1, {1, 3, 1}, dab, error) && intact(), "wrong hit owner rejected");
+                auto pose4 = place.RuntimeDefinition(4)->transform;
+                auto move = pose4;
+                move.position.x -= .5f;
+                Check(tiles.Surface(1, centre, dab, error) && place.SetRuntimeTransform(4, move) &&
+                      !tiles.Wait(3, error) && intact(), "movement before publication cancels all changes");
+                Check(!tiles.Surface(1, centre, dab, error) && intact() &&
+                      place.SetRuntimeTransform(4, pose4), "misaligned overlap rejects the whole dab");
+                Check(tiles.Surface(4, centre, solo, error) && tiles.Wait(4, error),
+                      "establish deliberately mismatched seam");
+                const auto mismatched = capture(4);
+                Check(!tiles.Surface(1, centre, dab, error) && tiles.ReadyToSave() &&
+                      capture(1) == a && capture(2) == b && capture(3) == c &&
+                      capture(4) == mismatched && tiles.Restore(4, d, error), "reject differing shared sample");
+                Check(tiles.Surface(1, centre, dab, error), "queue removal control");
+                tiles.Remove(4);
+                Check(tiles.ReadyToSave() && capture(1) == a && capture(2) == b && capture(3) == c &&
+                      !tiles.Surface(1, centre, dab, error) && !tiles.Status(1)->busy,
+                      "removal aborts pending group and the missing diagonal blocks another attempt");
+            }
+            for (bool budget : {false, true}) {
+                Scene area;
+                const unsigned count = budget ? 4 : 5;
+                for (unsigned i = 0; i < count; ++i) {
+                    auto &tile = area.CreateObject("Procedural test");
+                    tile.body = SceneBodyComponent{};
+                    tile.transform.position = budget ?
+                        glm::vec3(i % 2 ? 40 : -40, 0, i > 1 ? 40 : -40) :
+                        glm::vec3((int(i) - 2) * 8, 0, 0);
+                }
+                RuntimeWorld chain;
+                Check(chain.Build(area, &resources, error), "procedural test owners");
+                auto &tiles = chain.LiveTerrain();
+                for (unsigned id = 1; id <= count; ++id) {
+                    auto ground = budget ? TerrainV2::Create(161, 161, .5f) : TerrainV2::Create(17, 97, .5f);
+                    Check(tiles.CreateLandscape(id, std::move(ground), error) && tiles.Wait(id, error),
+                          "publish procedural tile");
+                }
+                TerrainV2::SurfaceBrush dab;
+                dab.connected = true;
+                dab.radius = budget ? 74 : 14;
+                dab.strength = 1;
+                if (budget) {
+                    Check(!tiles.Surface(1, glm::vec3(0), dab, error) && error.find("65536") != std::string::npos &&
+                          tiles.ReadyToSave(), "cross-owner sample limit rejects before publication");
+                    for (unsigned id = 1; id <= count; ++id)
+                        Check(tiles.Status(id)->revision == 1, "sample overflow leaves every owner intact");
+                } else {
+                    Check(tiles.Surface(3, glm::vec3(0), dab, error) && tiles.Wait(5, error) && tiles.ReadyToSave(),
+                          "one footprint spans five linked tiles without a list");
+                    for (int i = 0; i < 5; ++i) {
+                        const float x = i == 0 ? -13.f : i == 4 ? 13.f : float((i - 2) * 8);
+                        const auto hit = chain.Physics().Raycast({x, 5, 0}, {0, -1, 0}, 10);
+                        const float f = 1 - std::abs(x) / dab.radius;
+                        Check(hit.hit && chain.EntityIdOfBody(hit.body) == unsigned(i + 1) &&
+                              std::abs(hit.point.y - f * f * (3 - 2 * f)) < .001f &&
+                              tiles.Status(i + 1)->revision == 2, "chain contact follows one falloff");
+                    }
+                }
+            }
             auto large = TerrainV2::Create(257, 257, .5f);
             std::vector<uint8_t> encoded;
             Check(TerrainV2::EncodeAsset(large, encoded, error), "encode save-budget fixture");

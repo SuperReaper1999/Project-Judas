@@ -14,6 +14,7 @@ struct SurfaceBrush {
     float radius = 2, strength = .25f, height = 0;
     unsigned layer = 0;
     uint64_t neighbour = 0; // gameplay only, explicit adjacent planar owner
+    bool connected = false; // gameplay only, discover all live planar owners under this dab
 };
 // One deterministic dab. Editor gestures schedule dabs by distance and own
 // undo snapshots; gameplay owns timing. Returns only affected geometry chunks.

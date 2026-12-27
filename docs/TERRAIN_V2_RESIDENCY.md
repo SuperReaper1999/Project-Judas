@@ -43,6 +43,15 @@ spill storage before publication. Replacement collision/navigation is prepared
 before retiring old support. A chunk recipe retains only its local edit
 neighbourhood, rather than retaining a full chain of previous terrain revisions.
 
+The [connected gameplay brush](judasjs/terrain.md#runtime-landscape-sculpting-and-painting)
+discovers the current footprint from one physical hit. It holds every
+participating owner busy, including unchanged samples, until all needed
+collision and navigation replacements can publish together. A missing
+diagonal or a change of alignment rejects the whole group. Revisit unloaded
+ground through the normal region identity and snapshot policy. Keep all
+intersected regions active before submitting a dab. A brush never loads
+other regions implicitly.
+
 Base pages are immutable and may be evicted immediately; dirty overrides remain
 owned until committed. Private derived geometry files are disposable, bounded,
 CRC-checked same-process products, not a new asset or save format. Each recipe
@@ -57,8 +66,12 @@ volume journal. Existing changed-base rejection and migration policy remain.
 ## Budgets and failure reporting
 
 The cache budgets above apply per terrain owner and allocate on demand. The
-existing limit of eight owners bounds their sum to 576 MiB of CPU caches and
-256 MiB of GPU pages. These figures exclude scene/physics metadata, navigation,
+ordinary root creation and full-world restore limit of eight owners gives
+576 MiB of CPU caches and 256 MiB of GPU pages for eight active landscapes.
+Streamed regions use their own live and retained byte admission. They can
+describe many more placements. Do not assume an arbitrary number of
+simultaneous streamed owners can be saved by the root participant.
+These figures exclude scene/physics metadata, navigation,
 shared material assets, driver allocations and bounded preparation scratch.
 Use process RSS and renderer accounting alongside the terrain counters.
 
@@ -81,6 +94,21 @@ Other unchanged bounds include 1,024 chunks per owner, 65,536 persistent native
 raster overrides and the existing 8 MiB continuation string limit. Split large
 editable content into regions rather than bypassing these limits. Procedural
 continuations still encode their source; native assets use identity references.
+
+## Connected terrain checks
+
+Run the registered `terrain-v2-surface` and `terrain-v2-streaming` gates.
+The former compares the four owners sample-for-sample with one uninterrupted
+lattice and exercises a five-owner chain. For a separate-process streaming
+check run `judas_terrain_v2_streaming_tests --write DIR` then `--read DIR`
+in a guarded build, starting with a fresh directory. Twelve placements use
+one native asset. Four are live together. Each group retains a distinct
+height on the return trip in reverse order.
+
+Run `python3 -B tests/test_terrain_connected.py build/native build/connected`
+through the [guard](WORKSPACE_STORAGE.md) on a desktop with both renderers.
+It edits the same corner five times, checks collision and the surface name
+from all four sides, walks across it and cold-loads the relocated export.
 
 ## Diagnostics and measurement
 

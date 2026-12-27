@@ -802,6 +802,8 @@ declare module "judas" {
   }
   export interface TerrainBrushOptions {kind:"remove"|"add";radius:number;}
   export interface TerrainSurfaceBrushOptions {
+    /** Discover the complete planar dab from the hit owner. Cannot be used with neighbour. */
+    connected?:boolean;
     neighbour?:string;
     kind:"raise"|"lower"|"flatten"|"smooth"|"paint";
     radius:number; strength?:number; height?:number; layer?:0|1|2|3;

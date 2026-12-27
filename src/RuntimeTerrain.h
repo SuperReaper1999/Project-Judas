@@ -30,7 +30,7 @@ public:
  std::vector<BodyHandle> Bodies(uint64_t id)const;
  std::vector<TerrainV2::SolidSnapshot> Solids(glm::vec3 minimum,glm::vec3 maximum)const;
  bool Brush(uint64_t,glm::vec3 worldPoint,const TerrainV2::Edit&,std::string&);
- bool Surface(uint64_t,glm::vec3 worldPoint,const TerrainV2::SurfaceBrush&,std::string&);
+ bool Surface(uint64_t,glm::vec3 worldPoint,const TerrainV2::SurfaceBrush&,std::string&,bool* busy=nullptr);
  const RuntimeTerrainStatus* Status(uint64_t)const;
  // Source, LOD, sample overrides, mesh and collision/BVH payload; not allocator
  // overhead, physics-world storage or GPU residency. Cached at publication.

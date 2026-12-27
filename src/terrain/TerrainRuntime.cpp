@@ -13,6 +13,7 @@
 #include "WorldPresentation.h"
 #include <algorithm>
 #include <chrono>
+#include <stdexcept>
 
 namespace TerrainV2 {
 namespace {
@@ -53,10 +54,8 @@ const RuntimeTerrainStatus &Runtime::State() const {
 }
 Runtime::Runtime(RuntimeWorld &w, uint64_t id) : world(w), owner(id) {}
 Runtime::~Runtime() {
-    if(partner){
-        partner->FinishEdit("Paired landscape removed before publication");
-        FinishEdit("Paired landscape removed before publication");
-    }
+    if (group)
+        FinishGroup("Connected landscape removed before publication");
     if (auto *resources = world.Resources())
         for (const auto &id : materialDemand)
             resources->ReleaseRef(id);
@@ -449,17 +448,19 @@ bool Runtime::Stage(std::vector<BodyHandle>& staged,std::string& error){
         // Allocate every replacement before retiring any old support. No step
         // can observe a half-excavated boundary or an absent collision patch.
         for (const auto &p : pending->chunks) {
-            BodyHandle body;
+            staged.emplace_back();
+            auto &body = staged.back(); // rollback owns partially configured bodies too
             if (p.collision) {
                 body = physics.CreateShape(
                     Shape::Cooked(p.collision, ""),
                     {d->transform.position + d->transform.rotation * p.chunk.anchor,
                      d->transform.rotation},
                     false, 0, d->body->friction, d->body->restitution);
+                if (!body.IsValid())
+                    throw std::runtime_error("Terrain collision allocation failed");
                 physics.SetCollisionFilter(body, layer, mask);
                 physics.SetBodyTags(body, world.TagsOf(owner));
             }
-            staged.push_back(body);
         }
         const auto parent = d->landscape ? d->landscape->planet : 0;
         if (pending->source->chart &&
@@ -481,7 +482,7 @@ bool Runtime::Stage(std::vector<BodyHandle>& staged,std::string& error){
     return true;
 }
 // No worker, script, physics step or navigation query runs between the
-// two commits. Both collision sets and navigation caches already exist.
+// commits of a group. All collision sets and navigation caches already exist.
 void Runtime::Commit(const std::vector<BodyHandle>& staged){
     const auto start=Clock::now();
     auto& physics=world.Physics();
@@ -580,58 +581,95 @@ void Runtime::Commit(const std::vector<BodyHandle>& staged){
     status.publishMs += Milliseconds(start);
 }
 void Runtime::FinishEdit(std::string error) {
-    auto* jobs=world.Resources()->Jobs();
-    if(!jobs->IsFinished(job)){
-        jobs->Cancel(job);
-        jobs->Wait(job);
+    if (job.IsValid()) {
+        auto *jobs = world.Resources()->Jobs();
+        if (!jobs->IsFinished(job)) {
+            jobs->Cancel(job);
+            jobs->Wait(job);
+        }
+        jobs->Forget(job);
     }
-    jobs->Forget(job);
     job = {};
     pending.reset();
-    partner = nullptr;
+    group.reset();
     status.busy = false;
     status.pendingChunks = 0;
     status.error = std::move(error);
+}
+void Runtime::FinishGroup(const std::string &error) {
+    const auto participants = group;
+    for (const auto &member : *participants)
+        member.tile->FinishEdit(error);
 }
 void Runtime::Advance() {
     if (!pending)
         return;
     auto *jobs = world.Resources()->Jobs();
-    if (!jobs->IsFinished(job) || (partner && !jobs->IsFinished(partner->job)))
-        return;
     std::string error;
-    auto prepared=[&](JobHandle handle){
-        if(jobs->StateOf(handle)==JobState::Completed)return true;
-        error=jobs->ErrorOf(handle);
-        if(error.empty())error="Terrain preparation cancelled";
+    auto prepared = [&](JobHandle handle) {
+        if (jobs->StateOf(handle) == JobState::Completed) return true;
+        error = jobs->ErrorOf(handle);
+        if (error.empty()) error = "Terrain preparation cancelled";
         return false;
     };
-    if(!partner){
-        if(prepared(job))Publish(error);
-    } else {
-        auto* other=partner;
-        if(prepared(job) && prepared(other->job)){
-            std::vector<BodyHandle> first,second;
-            if(!world.IsPublished(owner) || !world.IsPublished(other->owner))
-                error="Both terrain owners must remain active until publication";
-            else if(Stage(first,error)){
-                if(other->Stage(second,error)){
-                    Commit(first);
-                    other->Commit(second);
-                } else Rollback(first);
-            }
-        }
-        other->FinishEdit(error);
+    if (!group) {
+        if (!jobs->IsFinished(job)) return;
+        if (prepared(job)) Publish(error);
+        FinishEdit(std::move(error));
+        return;
     }
-    FinishEdit(std::move(error));
+    for (const auto &member : *group) {
+        const auto handle = member.tile->job;
+        if (handle.IsValid() && !jobs->IsFinished(handle)) return;
+    }
+    const auto *anchor = group->front().tile->Definition();
+    for (const auto &member : *group) {
+        const auto *tile = member.tile;
+        const auto *d = tile->Definition();
+        if (!anchor || !d || !d->body || !world.IsPublished(tile->owner) ||
+            d->body->sensor || d->body->enabled != member.enabled ||
+            d->transform.position - anchor->transform.position != member.offset ||
+            d->transform.rotation.x != 0 || d->transform.rotation.y != 0 ||
+            d->transform.rotation.z != 0 || d->transform.scale != glm::vec3(1)) {
+            FinishGroup("Connected terrain must remain live and aligned until publication");
+            return;
+        }
+        if (tile->job.IsValid() && !prepared(tile->job)) {
+            FinishGroup(error);
+            return;
+        }
+    }
+    // Allocate every new body and stage every navigation cache before retiring
+    // any support. Stage rolls its own work back on failure.
+    std::vector<std::vector<BodyHandle>> staged(group->size());
+    for (size_t i = 0; i < group->size(); ++i) {
+        auto *tile = (*group)[i].tile;
+        if (tile->job.IsValid() && !tile->Stage(staged[i], error)) {
+            while (i > 0) {
+                --i;
+                auto *previous = (*group)[i].tile;
+                if (previous->job.IsValid()) previous->Rollback(staged[i]);
+            }
+            FinishGroup(error);
+            return;
+        }
+    }
+    for (size_t i = 0; i < group->size(); ++i) {
+        auto *tile = (*group)[i].tile;
+        if (tile->job.IsValid()) tile->Commit(staged[i]);
+    }
+    FinishGroup({});
 }
 void Runtime::Wait() {
-    if (pending) {
-        auto* jobs=world.Resources()->Jobs();
+    if (!pending) return;
+    auto *jobs = world.Resources()->Jobs();
+    if (group) {
+        for (const auto &member : *group)
+            if (member.tile->job.IsValid()) jobs->Wait(member.tile->job);
+    } else {
         jobs->Wait(job);
-        if(partner)jobs->Wait(partner->job);
-        Advance();
     }
+    Advance();
 }
 } // namespace TerrainV2
 

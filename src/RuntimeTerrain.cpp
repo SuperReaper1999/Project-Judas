@@ -78,9 +78,20 @@ bool RuntimeTerrain::Brush(uint64_t id,glm::vec3 point,const TerrainV2::Edit& br
  if(i==records.end()){error="terrain not initialized";return false;}
  return i->second.landscape->Brush(point,brush,error);
 }
-bool RuntimeTerrain::Surface(uint64_t id,glm::vec3 point,const TerrainV2::SurfaceBrush& brush,std::string& error){
+bool RuntimeTerrain::Surface(uint64_t id,glm::vec3 point,const TerrainV2::SurfaceBrush& brush,std::string& error,bool* busy){
+ if(busy)*busy=false;
  const auto i=records.find(id);
  if(i==records.end()||!i->second.landscape){error="surface brushes require an initialized V2 landscape";return false;}
+ if(brush.connected){
+  if(brush.neighbour){error="Use either connected or neighbour for a surface brush";return false;}
+  std::vector<TerrainV2::Runtime*> candidates;
+  candidates.reserve(records.size());
+  for(auto& [_,record]:records)if(record.landscape)candidates.push_back(record.landscape.get());
+  bool waiting=false;
+  const bool ok=i->second.landscape->ConnectedSurface(point,brush,candidates,error,waiting);
+  if(busy)*busy=waiting;
+  return ok;
+ }
  TerrainV2::Runtime* other=nullptr;
  if(brush.neighbour){
   const auto j=records.find(brush.neighbour);

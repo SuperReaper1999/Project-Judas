@@ -116,19 +116,218 @@ bool Runtime::Surface(glm::vec3 point, const SurfaceBrush &brush, std::string &e
 }
 bool Runtime::SubmitPair(Runtime& other,std::shared_ptr<Source> first,std::vector<ChunkKey> keysA,
                          std::shared_ptr<Source> second,std::vector<ChunkKey> keysB,std::string& error){
-    if(!SubmitSurface(std::move(first),std::move(keysA),error))return false;
-    try {
-        if(!other.SubmitSurface(std::move(second),std::move(keysB),error)){
-            FinishEdit(error);
+    std::vector<SurfaceEdit> edits;
+    edits.push_back({this, std::move(first), std::move(keysA)});
+    edits.push_back({&other, std::move(second), std::move(keysB)});
+    return SubmitGroup(edits, error);
+}
+
+bool Runtime::SubmitGroup(std::vector<SurfaceEdit> &edits, std::string &error) {
+    auto members = std::make_shared<SurfaceGroup>();
+    members->reserve(edits.size());
+    if (edits.empty() || !edits.front().tile->Definition()) {
+        error = "Missing connected terrain anchor";
+        return false;
+    }
+    const auto origin = edits.front().tile->Definition()->transform.position;
+    for (const auto &edit : edits) {
+        auto *tile = edit.tile;
+        const auto *d = tile->Definition();
+        if (!d || !d->body || tile->pending || !world.IsPublished(tile->owner)) {
+            error = "Connected terrain must be live and idle";
             return false;
         }
+        if (edit.next && !tile->ValidateSubmission(*edit.next, error)) return false;
+        members->push_back({tile, d->transform.position - origin, d->body->enabled});
+    }
+    size_t submitted = 0;
+    auto unwind = [&] {
+        while (submitted) edits[--submitted].tile->FinishEdit(error);
+    };
+    try {
+        for (auto &edit : edits) {
+            auto *tile = edit.tile;
+            if (!edit.next) {
+                // A saturated paint layer, for example, may not need a new revision.
+                // Lock its old samples against competing edits for this transaction.
+                tile->pending = std::make_shared<Work>();
+                tile->status.busy = true;
+                tile->status.error.clear();
+            } else if (!tile->SubmitSurface(std::move(edit.next), std::move(edit.dirty), error)) {
+                unwind();
+                return false;
+            }
+            ++submitted;
+        }
     } catch (...) {
-        FinishEdit("Paired landscape submission failed");
+        error = "Connected terrain submission failed";
+        unwind();
         throw;
     }
-    partner=&other;
-    other.partner=this;
+    for (const auto &member : *members) member.tile->group = members;
+    error.clear();
     return true;
+}
+
+// A dab covers a disc on the hit owner's lattice. Discover just the intersected
+// cells, including diagonal owners at a four-way seam. A complete disc is
+// required: an unloaded neighbour must not turn into an unobserved one-sided edit.
+bool Runtime::ConnectedSurface(glm::vec3 point, const SurfaceBrush &brush,
+                               const std::vector<Runtime *> &candidates, std::string &error,
+                               bool &busy) try {
+    auto refuse = [&](const char *why) { error = why; return false; };
+    const auto *seed = Definition();
+    if (!seed || !source || source->chart || !world.IsPublished(owner))
+        return refuse("Connected brush requires a live planar terrain hit");
+    const auto &base = *source;
+    const auto origin = seed->transform.position;
+    const auto local = point - origin;
+    const auto spacing = base.spacing;
+    const glm::ivec2 cells(base.samplesX - 1, base.samplesZ - 1);
+    const glm::vec2 span = glm::vec2(cells) * spacing;
+    const glm::vec2 centre(local.x, local.z);
+    if (!std::isfinite(local.x + local.y + local.z) || !std::isfinite(brush.radius) ||
+        brush.radius < spacing || brush.radius > 128 ||
+        glm::any(glm::greaterThan(glm::abs(centre), span * .5f)))
+        return refuse("Connected brush requires a point on its owner and a valid radius");
+
+    // Short-lived 4-cell-aligned scratch grid for ApplySurfaceBrush. Two samples
+    // of padding cover rounding and the complete 3 x 3 smoothing stencil.
+    const int half = 2 * int(std::ceil((brush.radius / spacing + 2) / 2));
+    const int side = 2 * half + 1;
+    if (size_t(side) * side > 2 * MaximumRasterChanges)
+        return refuse("Connected brush exceeds the 131072-sample working window");
+    // Address from sample (0, 0), since a valid grid can have an odd cell count.
+    const glm::ivec2 middle(glm::round((centre + span * .5f) / spacing));
+    const glm::vec2 relative = centre - (glm::vec2(middle) * spacing - span * .5f);
+    const glm::ivec2 first = middle - half;
+    auto intersects = [&](glm::vec2 offset, glm::vec2 size) {
+        const auto gap = glm::max(glm::abs(centre - offset) - size * .5f, glm::vec2(0));
+        return glm::length(gap) < brush.radius;
+    };
+    using Cell = std::pair<int, int>;
+    std::set<Cell> required;
+    const glm::ivec2 range(glm::ceil(glm::vec2(brush.radius) / span));
+    for (int z = -range.y; z <= range.y; ++z)
+        for (int x = -range.x; x <= range.x; ++x)
+            if (intersects(glm::vec2(x, z) * span, span))
+                required.emplace(x, z);
+
+    struct Patch {
+        Runtime *tile;
+        glm::ivec2 start;
+    };
+    std::vector<Patch> patches;
+    std::vector<bool> present(size_t(side) * side, false);
+    auto grid = TerrainV2::Create(unsigned(side), unsigned(side), spacing, 4);
+    grid.bottom = -100000;
+    grid.top = 100000;
+    // Iterate only the window, even when each owner spans many source pages.
+    auto visit = [&](const Patch &patch, auto &&fn) {
+        auto lo = glm::max(-patch.start, glm::ivec2(0));
+        auto hi = glm::min(glm::ivec2(side - 1) - patch.start, cells);
+        for (int z = lo.y; z <= hi.y; ++z)
+            for (int x = lo.x; x <= hi.x; ++x) {
+                const auto i = unsigned(z) * base.samplesX + unsigned(x);
+                const auto j = (z + patch.start.y) * side + x + patch.start.x;
+                if (!fn(i, j)) return false;
+            }
+        return true;
+    };
+    for (auto *tile : candidates) {
+        const auto *d = tile->Definition();
+        if (!d || !world.IsPublished(tile->owner)) continue;
+        const auto delta = d->transform.position - origin;
+        // Other base elevations, roads and projected charts are separate owners.
+        // Never inspect a worker's pending source, which may be changing storage.
+        if (delta.y != 0 || (!tile->source && !tile->pending) ||
+            (tile->source && tile->source->chart)) continue;
+        const glm::vec2 offset(delta.x, delta.z);
+        const auto *s = tile->source.get();
+        const auto size = s ? glm::vec2(s->samplesX - 1, s->samplesZ - 1) * s->spacing : span;
+        if (!intersects(offset, size)) continue;
+        if (tile->pending) {
+            busy = true;
+            return refuse("Connected terrain edit pending");
+        }
+        const auto &pose = d->transform;
+        if (!s || !d->body || !d->body->enabled || d->body->sensor ||
+            pose.scale != glm::vec3(1) || pose.rotation.x != 0 ||
+            pose.rotation.y != 0 || pose.rotation.z != 0 ||
+            s->samplesX != base.samplesX || s->samplesZ != base.samplesZ ||
+            s->spacing != spacing || !s->edits.empty() ||
+            s->layerTextures != base.layerTextures || s->layerColours != base.layerColours ||
+            s->layerSurfaces != base.layerSurfaces || s->materialDetail != base.materialDetail)
+            return refuse("Connected terrain needs matching active planar grids and layers without excavation");
+        const glm::ivec2 index(glm::round(offset / span));
+        if (glm::vec2(index) * span != offset || !required.erase({index.x, index.y}))
+            return refuse("Connected terrain overlaps or has misaligned origins");
+        patches.push_back({tile, index * cells - first});
+        if (!visit(patches.back(), [&](unsigned i, int j) {
+                const auto value = s->storage ? s->storage->Read(i) :
+                                   RasterSample{s->heights[i], s->weights[i]};
+                if (present[j] && (grid.heights[j] != value.height || grid.weights[j] != value.weights))
+                    return refuse("Connected terrain has different shared heights or paint");
+                present[j] = true;
+                grid.heights[j] = value.height;
+                grid.weights[j] = value.weights;
+                return true;
+            })) return false;
+    }
+    if (!required.empty()) return refuse("Connected brush reaches missing or unloaded terrain");
+    // Corners of the scratch rectangle outside the disc need no owner. Ensure
+    // no padding value can enter either a write or its smoothing kernel.
+    const int halo = brush.kind == SurfaceBrush::Kind::Smooth ? 1 : 0;
+    for (int z = 0; z < side; ++z)
+        for (int x = 0; x < side; ++x) {
+            const auto p = glm::vec2(x, z) * spacing - float(half) * spacing;
+            if (glm::length(p - relative) >= brush.radius) continue;
+            for (int dz = -halo; dz <= halo; ++dz)
+                for (int dx = -halo; dx <= halo; ++dx)
+                    if (x + dx < 0 || z + dz < 0 || x + dx >= side || z + dz >= side ||
+                        !present[(z + dz) * side + x + dx])
+                        return refuse("Connected brush requires complete live sample coverage");
+        }
+    std::vector<ChunkKey> ignored;
+    if (!ApplySurfaceBrush(grid, {relative.x, local.y, relative.y}, brush, ignored, error))
+        return false;
+    std::vector<SurfaceEdit> edits;
+    size_t changedSamples = 0, replacementChunks = 0;
+    for (const auto &patch : patches) {
+        auto *tile = patch.tile;
+        const auto &s = *tile->source;
+        RasterChanges changes;
+        if (!visit(patch, [&](unsigned i, int j) {
+                const auto value = s.storage ? s.storage->Read(i) :
+                                   RasterSample{s.heights[i], s.weights[i]};
+                if (value.height == grid.heights[j] && value.weights == grid.weights[j]) return true;
+                if (++changedSamples > MaximumRasterChanges)
+                    return refuse("Connected brush exceeds 65536 changed samples across owners");
+                if (grid.heights[j] <= s.bottom || grid.heights[j] >= s.top)
+                    return refuse("Connected brush exceeds a terrain owner's vertical bounds");
+                changes[i] = {grid.heights[j], grid.weights[j]};
+                return true;
+            })) return false;
+        edits.push_back({tile, {}, {}});
+        if (changes.empty()) continue;
+        auto &edit = edits.back();
+        edit.next = std::make_shared<Source>(s);
+        SetSamples(*edit.next, changes);
+        if (!tile->baseAsset.empty() && edit.next->storage &&
+            edit.next->storage->Changes().size() > MaximumRasterChanges)
+            return refuse("Connected brush exceeds 65536 persistent samples on a landscape");
+        if (brush.kind != SurfaceBrush::Kind::Paint) {
+            const auto localPoint = point - tile->Definition()->transform.position;
+            edit.dirty = Affected(s, {Edit::Kind::Remove, localPoint, brush.radius});
+            replacementChunks += edit.dirty.size();
+            if (edit.dirty.empty() || replacementChunks > 1024)
+                return refuse("Connected brush needs 1 to 1024 replacement chunks");
+        }
+    }
+    return SubmitGroup(edits, error);
+} catch (const std::exception &e) {
+    error = e.what();
+    return false;
 }
 
 // Resolve the grade in a private dense copy. Only sparse deltas go back

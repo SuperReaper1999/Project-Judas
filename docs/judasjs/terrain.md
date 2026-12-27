@@ -53,7 +53,38 @@ if (landscape.terrain.state?.ready && !landscape.terrain.state.busy) {
 }
 ```
 
-For a stroke crossing a shared edge, pass the second live entity's stable ID explicitly.
+For an authoritative gameplay dab across live tiles, use the terrain returned by
+the physical hit. The engine discovers the full circular footprint, including the
+diagonal tile at a shared corner. No list of neighbours is needed.
+
+```js
+if (hit?.entity?.terrain.state?.ready) {
+  const queued = hit.entity.terrain.surfaceBrush(hit.point, {
+    kind: "smooth", radius: 4, strength: 0.6, connected: true
+  });
+  // If busy, retry later. On success wait for the hit owner's busy flag to
+  // clear, then check state.error before saving or issuing the next dab.
+}
+```
+
+Keep the complete disc on active, enabled, upright planar heightfields at the
+same base elevation. Origins must align exactly on the hit tile's grid.
+Tiles need identical sample dimensions, spacing and material layers. All shared
+heights and weights read by the local brush window must agree. Gaps, overlaps,
+excavated owners and unsupported charts reject the operation. This option does
+not stream missing regions, alter other elevations or infer links between
+navigation surfaces. Use it from authoritative gameplay outside presentation.
+
+One read window includes a one-sample smoothing halo and alignment padding,
+with up to 131,072 lattice samples. A dab can change at most 65,536 owner
+samples, counting all seam copies, and replace up to 1,024 collision chunks.
+The [resident cache bounds](../TERRAIN_V2_RESIDENCY.md) and eight-owner
+ordinary creation and full-world restore limit still apply. Every participant
+remains busy until publication. An unchanged participant retains its revision.
+A failed preparation or removal of a participant cancels the group. This uses
+ordinary gameplay saves and creates no editor history or authored asset changes.
+
+For an explicit pair instead, pass just the second live entity's stable ID.
 
 ```js
 landscape.terrain.surfaceBrush(hit.point, {
@@ -69,7 +100,7 @@ are excluded. The dab must change both owners and at most 65,536 samples total
 Smoothing reads across the edge. Both owners stay busy until their replacements
 are ready together. Check both states for errors before saving. Existing live
 navigation surfaces refresh independently in the same publication step. This
-does not create navigation links. Omitting `neighbour` retains single-owner
+does not create navigation links. Omitting `neighbour` and `connected` retains single-owner
 editing, which can leave an unmatched edge if you brush across a boundary.
 
 Points use the current simulation frame. Source rotation/translation is applied

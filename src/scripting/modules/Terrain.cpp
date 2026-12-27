@@ -226,8 +226,19 @@ JSValue HandleTerrain(BindingContext &context, const std::string &op, int argc,
                 const auto* peer=world.LiveTerrain().Status(brush.neighbour);
                 if (peer && peer->busy)return JS_FALSE;
             } else JS_FreeValue(c, neighbour);
-            if (!world.LiveTerrain().Surface(owner, point, brush, error))
+            auto connected = JS_GetPropertyStr(c, options, "connected");
+            const bool valid = JS_IsUndefined(connected) || JS_IsBool(connected);
+            brush.connected = JS_IsBool(connected) && JS_ToBool(c, connected);
+            JS_FreeValue(c, connected);
+            if (!valid || (brush.connected && brush.neighbour))
+                return JS_ThrowTypeError(c, "connected must be boolean and cannot select a neighbour");
+            if (brush.connected && (s->inPresentation || world.NetworkClient()))
+                return JS_ThrowTypeError(c, "Connected terrain edits require authoritative gameplay");
+            bool busy = false;
+            if (!world.LiveTerrain().Surface(owner, point, brush, error, &busy)) {
+                if (busy) return JS_FALSE;
                 return JS_ThrowTypeError(c, "%s", error.c_str());
+            }
             return JS_TRUE;
         }
         if (op == "terrainLandscape") {

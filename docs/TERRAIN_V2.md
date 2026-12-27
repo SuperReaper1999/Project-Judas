@@ -156,7 +156,10 @@ bodies retain terrain-entity query ownership rather than becoming game entities.
 [The scripting reference](judasjs/terrain.md) is authoritative for exact options.
 `createLandscape(sourceJson)` is for a procedural owner; do not initialize an
 already asset-backed owner again. `brush` adds/removes local volume material;
-`surfaceBrush` raises, lowers, flattens, smooths or paints sampled surfaces. For one gameplay dab crossing two matching planar tiles, [pass the neighbouring entity ID](judasjs/terrain.md) to publish both sides together.
+`surfaceBrush` raises, lowers, flattens, smooths or paints sampled surfaces.
+For one gameplay dab across matching planar tiles, call it on the hit terrain
+with [`connected: true`](judasjs/terrain.md#runtime-landscape-sculpting-and-painting).
+The existing single-owner and explicit pair options remain available.
 Volumetric smoothing is not supported.
 
 Check `state.ready` and `state.busy`. A busy owner returns false instead of

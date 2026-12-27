@@ -69,23 +69,30 @@ bool ApplySurfaceBrush(Source &source, glm::vec3 point, const SurfaceBrush &brus
                 value -= brush.strength * falloff;
                 break;
             case SurfaceBrush::Kind::Flatten:
-                value =
-                    glm::mix(value, brush.height, std::clamp(brush.strength * falloff, 0.f, 1.f));
+                // mix(a,a,t) can change a by an ulp. A perfectly flat neighbour
+                // must not acquire a new terrain and navigation revision.
+                if (value != brush.height)
+                    value = glm::mix(value, brush.height,
+                                     std::clamp(brush.strength * falloff, 0.f, 1.f));
                 break;
             case SurfaceBrush::Kind::Smooth: {
                 float sum = 0;
                 unsigned count = 0;
+                bool uniform = true;
                 for (int dz = -1; dz <= 1; ++dz)
                     for (int dx = -1; dx <= 1; ++dx) {
                         int xx = x + dx, zz = z + dz;
                         if (xx >= 0 && zz >= 0 && xx < int(source.samplesX) &&
                             zz < int(source.samplesZ)) {
-                            sum += HeightSample(source, size_t(zz) * source.samplesX + xx);
+                            const auto neighbour = HeightSample(source, size_t(zz) * source.samplesX + xx);
+                            uniform &= neighbour == value;
+                            sum += neighbour;
                             ++count;
                         }
                     }
-                value =
-                    glm::mix(value, sum / count, std::clamp(brush.strength * falloff, 0.f, 1.f));
+                if (!uniform && value != sum / count)
+                    value = glm::mix(value, sum / count,
+                                     std::clamp(brush.strength * falloff, 0.f, 1.f));
                 break;
             }
             case SurfaceBrush::Kind::Paint:
