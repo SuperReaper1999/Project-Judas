@@ -250,8 +250,40 @@ Local Terrain V2 details remain separate from the global altitude brush.
 
 Run `JUDAS_CHECK_SMOOTH=1 python3 tests/desktop_planet_stamp.py build/native NEW_DIRECTORY`
 inside the storage guard for the four-chart and rotated corner smoothing checks.
-Native replacement charts still require interior face tiles. A provider
-stamp can cross a face boundary without creating a replacement chart there.
+A provider stamp can cross a face boundary without creating a replacement
+chart. For openings under the surface use the volume tools below.
+
+### Excavate and fill across faces
+
+Select the **planet**, choose **Sculpt across planet** and **Excavate**.
+Set the radius in metres. Drag across a ridge from outside it, then release.
+The bore keeps the altitude of the first hit, measured from the planet
+centre. Depth zero cuts at ground level. A positive value digs below it.
+A negative value raises the centre, useful for a floor near the entrance
+height. **Fill rock** adds solid material with the same controls. Escape
+cancels a stroke. Undo or Redo changes the entire stroke at once. Save
+the scene after accepting the result.
+
+The editor samples an ordered chain of radial cuts or fills and reserves
+all affected native terrain patches, including neighbours across a face
+edge or a three-face corner. Each patch carries the same planet-relative
+brush centres and sequence numbers for the overlapping part of the stroke.
+The terrain mesh and collision use the same volume. The underlying radial
+height query still describes the unexcavated shell. Use a collision ray to
+find a tunnel roof or floor. Raising, smoothing or grading a conflicting
+patch can be refused. A local independent terrain brush cannot detach
+a shared rim. Removal or independent streaming of part of a cave is refused.
+
+This version cooks 64 cells per patch edge on a common radial lattice.
+Radius must be at least one sample and at most 64 m or one sixteenth
+of the radius of the planet, whichever is smaller. The tool checks the
+existing active landscape budget (eight scene owners, including unrelated
+landscapes), journal, cutout and render budgets before publication.
+Shorten a stroke or use a smaller radius if its footprint is too large.
+Existing independent patches with different sampling cannot be silently
+replaced. There is no whole-planet volume allocation or fluid cave flooding.
+The executable example is [the tunnel route](../tests/world02/tunnel.py).
+
 ### Planet construction sites
 
 #### Local roads and independent ponds
@@ -400,8 +432,8 @@ three-face globe test. Use `JUDAS_CHECK_TEXTURE=1` for the periodic texture
 fixture and the same editing, history, save and Play route (requires Pillow).
 
 M84 bounded volumes and M75 terrain can still be ordinary nearby streamed assets.
-This radial height representation cannot itself make caves/overhangs or edit
-volumetric holes through the sphere; no such integration is claimed.
+The radial height provider remains single-valued. Local Terrain V2 replacement
+patches supply the cave geometry and collision described above.
 
 ## References
 

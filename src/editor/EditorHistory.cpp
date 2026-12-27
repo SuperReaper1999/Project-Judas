@@ -16,6 +16,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include "EditorDocument.h"
 #include "planet/PlanetGeography.h"
+#include "terrain/TerrainPlanetBinding.h"
 #include "authoring/Tilemap.h"
 
 #include "SceneSerialization.h"
@@ -403,7 +404,7 @@ void EditorDocument::SelectRange(SceneObjectId id, const std::vector<EditorHiera
     m_selected = id;
 }
 
-bool EditorDocument::DeleteSelection(std::string& error){auto candidate=m_scene;auto roots=SelectionRoots();if(roots.empty()){error="select objects first";return false;}for(auto id:roots){
+bool EditorDocument::DeleteSelection(std::string& error,const AssetDatabase* assets){auto candidate=m_scene;auto roots=SelectionRoots();if(roots.empty()){error="select objects first";return false;}for(auto id:roots){
     auto object=candidate.Find(id);
     if(object && object->planet && object->planet->geography)
         for(auto &[feature,_]:object->planet->geography->Features())if(std::find(roots.begin(),roots.end(),feature)==roots.end()){
@@ -411,7 +412,14 @@ bool EditorDocument::DeleteSelection(std::string& error){auto candidate=m_scene;
             return false;
         }
     candidate.DestroyObject(id);
-}PruneTilemapRecipes(candidate);if(!ValidEdit(candidate,error))return false;if(!CommitCandidate(std::move(candidate),error,true,true))return false;PruneSelection();return true;}
+}
+    // The native source, rather than the display name, identifies the
+    // other owners of a through-cut. Whole sets may be removed together.
+    if (assets && std::any_of(roots.begin(),roots.end(),[&](auto id){
+            const auto *o=m_scene.Find(id);
+            return o && o->landscape && o->landscape->planet;
+        }) && !TerrainV2::ValidatePlanetTerrains(candidate,assets,error))return false;
+    PruneTilemapRecipes(candidate);if(!ValidEdit(candidate,error))return false;if(!CommitCandidate(std::move(candidate),error,true,true))return false;PruneSelection();return true;}
 bool EditorDocument::ApplySource(const std::string& text,std::string& error){Scene candidate;if(!LoadSceneFromString(text,candidate,error))return false;if(!CommitCandidate(std::move(candidate),error,true,true))return false;PruneSelection();return true;}
 bool EditorDocument::ExternalChanged()const{return !m_path.empty()&&Source(m_path)!=m_loadedSource;}
 

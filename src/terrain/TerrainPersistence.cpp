@@ -4,6 +4,7 @@
 #include "SaveArchive.h"
 #include "TerrainAsset.h"
 #include "TerrainMetadata.h"
+#include "TerrainPlanetVolume.h"
 #include "TerrainRuntime.h"
 #include "TerrainSamples.h"
 #include <algorithm>
@@ -36,7 +37,8 @@ std::vector<ChunkKey> RestoreChunks(const Source *before, const Source &after) {
         // Rebuild both the removed and newly affected volume bands. The journal
         // order remains authoritative; this is only dependency invalidation.
         auto sameEdit = [](const Edit &a, const Edit &b) {
-            return a.kind == b.kind && a.point == b.point && a.radius == b.radius;
+            return a.kind == b.kind && a.point == b.point && a.radius == b.radius &&
+                   a.sequence == b.sequence && a.model == b.model;
         };
         size_t first = 0;
         while (first < before->edits.size() && first < after.edits.size() &&
@@ -155,7 +157,7 @@ bool Runtime::Restore(const std::string &bytes, std::string &error, bool asynchr
                     "saved terrain base has changed; an explicit content migration is required");
             if (!ParseMetadata(metadata, next, error))
                 throw std::runtime_error(error);
-            if (!SameLayout(next, pages.Index().metadata))
+            if (!SameLayout(next, pages.Index().metadata) || !PlanetVolume::SameHistory(next,pages.Index().metadata))
                 throw std::runtime_error(
                     "saved terrain base lattice does not match its immutable asset");
             // Restore verifies a fresh native file snapshot. A warm cache must
@@ -176,6 +178,11 @@ bool Runtime::Restore(const std::string &bytes, std::string &error, bool asynchr
         if (!SampleStorage::Spill(next, 8 * 1024 * 1024, paged, error))
             return false;
         next = std::move(paged);
+    }
+    if ((source && !PlanetVolume::SameHistory(*source,next)) ||
+        (!source && PlanetVolume::Shared(next) && !IsReferenceSnapshot(bytes))) {
+        error = "Cannot restore part of a geographic excavation against different terrain.";
+        return false;
     }
     const bool replaceAll = !source || !SameLayout(*source, next);
     auto keys = RestoreChunks(source.get(), next);

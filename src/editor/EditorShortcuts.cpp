@@ -34,7 +34,7 @@ void RouteEditorShortcuts(EditorContext &context, const EditorCameraGestureState
             context.requests.play = true;
         if (ImGui::IsKeyPressed(ImGuiKey_Delete) && context.document.Selected() != kInvalidSceneObjectId) {
             std::string error;
-            if (!context.document.DeleteSelection(error))
+            if (!context.document.DeleteSelection(error,context.panels.assets))
                 context.panels.status = error;
         }
         if (gesture.Active() == EditorCameraGesture::None && !ctrl) {

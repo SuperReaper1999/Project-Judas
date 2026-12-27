@@ -84,6 +84,20 @@ bool SourceFingerprint(const Scene &scene, const AssetDatabase *assets, std::str
     error.clear();
     return true;
 }
+bool CanDetachPatch(const SceneObject &o, const AssetDatabase *assets, std::string &error) {
+    if (!o.landscape || !o.landscape->planet) return true;
+    const auto *asset=assets?assets->Find(o.landscape->asset):nullptr;
+    AssetPages pages;
+    if (!asset || !pages.Open(asset->path,error)) {
+        error="Restore the attached terrain before changing its ownership.";
+        return false;
+    }
+    for (const auto &e : pages.Index().metadata.edits) if (e.sequence) {
+        error="This excavation crosses geography. Keep its patches together in the authored scene.";
+        return false;
+    }
+    return true;
+}
 bool BuildAuthored(RuntimeWorld &world, const SceneObject &o, std::string &error) {
     if (!o.landscape)
         return true;

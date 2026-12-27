@@ -3,6 +3,7 @@
 #include "../../third_party/nlohmann/json.hpp"
 #include "TerrainMetadata.h"
 #include "TerrainSamples.h"
+#include "TerrainPlanetVolume.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -104,14 +105,22 @@ bool ValidateMetadata(const Source &s, std::string &error) {
         return fail("terrain normal detail requires 0.125..1024 metre tiles and 0..2 strength");
     if (s.edits.size() > 4096)
         return fail("terrain edit journal budget exceeded");
-    for (const auto &e : s.edits)
+    uint32_t last=0;
+    for (const auto &e : s.edits) {
+        if(e.sequence){
+            if(e.sequence<=last || !PlanetVolume::ValidCopy(s,e))
+                return fail("geographic excavation order, position or sample lattice is invalid");
+            last=e.sequence;
+        } else if(e.model!=glm::dvec3(0))return fail("unexpected geographic brush centre");
         if (!Finite(e.point) || !std::isfinite(e.radius) || e.radius < s.spacing || e.radius > 64 ||
             (e.kind != Edit::Kind::Add && e.kind != Edit::Kind::Remove))
             return fail(
                 "terrain brush requires finite point and radius between spacing and 64 metres");
+    }
     if (s.chart) {
         const double half = s.chart->span * .5 - 2 * s.spacing;
         for (const auto &edit : s.edits) {
+            if(edit.sequence)continue; // verified in planet space, all owners checked at binding
             const auto reach = BrushReach(s, edit.radius);
             if (std::abs(double(edit.point.x)) + reach >= half ||
                 std::abs(double(edit.point.z)) + reach >= half)
@@ -186,6 +195,7 @@ glm::vec4 Weights(const Source &s, float x, float z) {
 double EditDistance(const Source &source, glm::vec3 point, const Edit &edit) {
     if (!source.chart)
         return glm::length(glm::dvec3(point) - glm::dvec3(edit.point)) - double(edit.radius);
+    if(edit.sequence)return glm::length(source.chart->ModelPoint(point)-edit.model)-double(edit.radius);
     return glm::length(source.chart->LocalPoint(point) - source.chart->LocalPoint(edit.point)) -
            double(edit.radius);
 }
@@ -268,10 +278,16 @@ Json MetadataJson(const Source &s) {
     Json j = {{"format", "JudasTerrainV2"}, {"version", s.version}, {"samplesX", s.samplesX},
               {"samplesZ", s.samplesZ},     {"spacing", s.spacing}, {"chunkCells", s.chunkCells},
               {"bottom", s.bottom},         {"top", s.top},         {"edits", Json::array()}};
-    for (auto e : s.edits)
+    for (auto e : s.edits) {
         j["edits"].push_back({{"kind", e.kind == Edit::Kind::Remove ? "remove" : "add"},
                               {"point", {e.point.x, e.point.y, e.point.z}},
                               {"radius", e.radius}});
+        if(e.sequence) {
+            auto &copy=j["edits"].back();
+            copy["sequence"]=e.sequence;
+            copy["model"]={e.model.x,e.model.y,e.model.z};
+        }
+    }
     if (s.chart) {
         const auto &c = *s.chart;
         j["planetChart"] = {{"radius", c.radius},
@@ -362,6 +378,14 @@ Source ReadMetadata(const Json &j) {
             throw std::invalid_argument("terrain edit point");
         edit.point = {p.at(0), p.at(1), p.at(2)};
         edit.radius = e.at("radius");
+        if(e.contains("model") || e.contains("sequence")) {
+            const auto &m=e.at("model"), &n=e.at("sequence");
+            if(!m.is_array() || m.size()!=3 || !n.is_number_unsigned() ||
+               !n.get<uint64_t>() || n.get<uint64_t>()>UINT32_MAX)
+                throw std::invalid_argument("invalid geographic edit identity");
+            edit.sequence=n.get<uint32_t>();
+            edit.model={m.at(0),m.at(1),m.at(2)};
+        }
         s.edits.push_back(edit);
     }
     s.layerSurfaces = {};

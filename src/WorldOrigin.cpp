@@ -143,6 +143,8 @@ bool RuntimeWorld::CommitOrigin() {
             if(const auto h=RuntimeBody(id);h.IsValid())bodies.emplace_back(h,p);
         }
     }
+    if (m_runtimeTerrain)
+        m_runtimeTerrain->AppendPlanetAnchors(target, anchors, bodies);
     auto shiftOwner=[&](EntityId id,glm::vec3 &position) {
         auto i=anchors.find(id);
         if(i==anchors.end())shift(position);

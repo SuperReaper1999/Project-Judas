@@ -636,17 +636,24 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
             ImGui::RadioButton("Flatten", &tool.stampLayer, -3);
             ImGui::SameLine();
             ImGui::RadioButton("Smooth", &tool.stampLayer, -2);
+            ImGui::RadioButton("Excavate", &tool.stampLayer, -5);
+            ImGui::SameLine();
+            ImGui::RadioButton("Fill rock", &tool.stampLayer, -6);
             if (ImGui::RadioButton("Paint globe", tool.stampLayer >= 4)) tool.stampLayer = 5;
             if (ImGui::RadioButton("Paint terrain", tool.stampLayer >= 0 && tool.stampLayer < 4)) tool.stampLayer = 1;
-            ImGui::InputDouble(InspectorFieldLabel("Half width (m)"), &tool.stampRadius, 1, 10, "%.2f");
+            if (tool.stampLayer <= -5) {
+                ImGui::InputDouble(InspectorFieldLabel("Radius (m)"), &tool.volumeRadius, .25, 1, "%.2f");
+                ImGui::InputDouble(InspectorFieldLabel("Depth (m)"), &tool.volumeDepth, .25, 1, "%.2f");
+                ImGui::TextWrapped("Drag a level cut or fill. Depth is measured from the first point. Use zero at the surface, positive below or negative to tunnel into a hillside.");
+            } else ImGui::InputDouble(InspectorFieldLabel("Half width (m)"), &tool.stampRadius, 1, 10, "%.2f");
             if (tool.stampLayer == -2) {
                 ImGui::TextWrapped("Drag to soften globe relief. Local sculpt offsets stay intact.");
             } else if (tool.stampLayer == -3) {
                 ImGui::TextWrapped("Drag from the height you want to keep. Level ground follows the planet.");
-            } else if (tool.stampLayer < 0) {
+            } else if (tool.stampLayer == -1 || tool.stampLayer == -4) {
                 ImGui::InputDouble(InspectorFieldLabel("Height change (m)"), &tool.stampHeight, .25, 1, "%.2f");
                 tool.stampHeight=std::max(0.,tool.stampHeight);
-            } else {
+            } else if (tool.stampLayer >= 0) {
                 const bool globe = tool.stampLayer >= 4;
                 int layer = tool.stampLayer % 4;
                 ImGui::Combo(InspectorFieldLabel("Layer"), &layer, "1\0" "2\0" "3\0" "4\0");

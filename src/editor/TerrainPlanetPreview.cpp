@@ -5,6 +5,7 @@
 #include "TextureData.h"
 #include "Scene.h"
 #include "terrain/TerrainPlanetBinding.h"
+#include "terrain/TerrainPlanetVolume.h"
 #include <cmath>
 #include <set>
 
@@ -102,11 +103,15 @@ void TerrainPlanetPreview::DrawPaintedPatches(Renderer &renderer, Scene &scene,
         if (!o.landscape || !o.landscape->planet || !o.renderVisible || !o.render ||
             !o.render->visible || o.render->meshAsset==activeMesh) continue;
         const auto *owner=scene.Find(o.landscape->planet);
-        if (!owner || !owner->planet || !PlanetGeography::Painted(*owner->planet)) continue;
+        if (!owner || !owner->planet) continue;
         const auto entry=sources.find(o.landscape->asset);
         if (entry==sources.end() || !entry->second.error.empty()) continue;
         auto &header=entry->second;
         const auto &source=header.source;
+        // Newly attached excavations on unpainted globes use the same
+        // linear palette as the surrounding globe. The baked TGA would
+        // make each otherwise invisible patch a bright rectangle.
+        if (!PlanetGeography::Painted(*owner->planet) && !TerrainV2::PlanetVolume::Shared(source)) continue;
         if (source.layerTextures!=owner->planet->paintTextures ||
             source.materialDetail!=TerrainV2::MaterialDetail{}) continue;
         resources.RequestMesh(o.render->meshAsset);

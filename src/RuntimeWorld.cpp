@@ -609,6 +609,8 @@ bool RuntimeWorld::AppendSceneObjects(const Scene& scene, bool authored,
             m_physics.SetBodyTags(bodyHandle,o.tags);m_entityCategories[o.id].body=bodyHandle;
         }
         if(o.landscape){
+            if(!authored && !TerrainV2::CanDetachPatch(o,m_assets?m_assets->Assets():nullptr,outError))
+                return false;
             const bool ready=preparedTerrain?LiveTerrain().InstallPrepared(o.id,*preparedTerrain,outError):TerrainV2::BuildAuthored(*this,o,outError);
             if(!ready)return fail(o,outError);
         }
@@ -1068,6 +1070,8 @@ bool RuntimeWorld::ValidateEntityDestruction(EntityId id, std::string& error) co
                 return false;
             }
         }
+    if(!TerrainV2::CanDetachPatch(e->definition,m_assets?m_assets->Assets():nullptr,error))
+        return false;
     if(m_gridWater && m_gridWater->Find(id)) {
         error="grid-water owners are resident domains; drain/remove the authored component outside Play instead of destroying conserved live water";
         return false;

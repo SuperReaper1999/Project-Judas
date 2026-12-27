@@ -3,6 +3,8 @@
 #include "PlanetTiles.h"
 #include "PlanetPaint.h"
 #include "terrain/TerrainPlanetChart.h"
+#include "terrain/TerrainPlanetVolume.h"
+#include "terrain/TerrainPlanetBinding.h"
 #include "RuntimeWorld.h"
 #include "SceneSerialization.h"
 #include "SceneFingerprint.h"
@@ -363,12 +365,118 @@ void sceneTest() {
     scene.Find(c)->transform.position.x+=.01f;
     require(!PlanetGeography::ValidateOwners(scene,error),"detached shape rejected");
 }
+void excavation() {
+    using namespace TerrainV2;
+    namespace volume=TerrainV2::PlanetVolume;
+    PlanetSettings s;
+    s.radius=1024; s.collisionSpacing=.5; s.collisionRadius=9;
+    s.maxLevel=10; s.maxTiles=512; s.maxResident=1024;
+    PlanetSurface surface(s);
+    // At a cube corner the metric of a legacy local chart is less than
+    // half its face-centre pitch. Common pitch must be applied before
+    // spacing validation, even on dense planets.
+    Source fine;
+    require(volume::NewPatch(surface,{2,8,0,0},fine,error) && fine.spacing==.125f,
+            "finest supported common pitch at a cube corner");
+    size_t pairs=0;
+    double worst=0;
+    auto inspect=[&](V axis,unsigned expected) {
+        volume::Journals cuts;
+        axis=glm::normalize(axis);
+        require(volume::Plan(surface,{axis},2.347,4.137,Edit::Kind::Remove,0,cuts,error),"volume plan");
+        require(cuts.size()==expected && volume::Complete(s,cuts,error),"all and only neighbouring faces");
+        std::map<unsigned,std::vector<std::pair<V,V>>> sides;
+        std::vector<PlanetTerrainCutout> coverage;
+        for(auto &[tile,edits]:cuts) {
+            Source a;
+            require(volume::NewPatch(surface,tile,a,error),"exact-pitch source");
+            a.edits=edits;
+            const auto &e=a.edits.front();
+            require(Validate(a,error) && Density(a,e.point)>2.3,"physical cut");
+            auto bad=a;
+            bad.edits[0].point.x+=.001f;
+            require(!Validate(bad,error),"reject detached local centre");
+            bad.edits=a.edits;
+            bad.edits[0].sequence=0;
+            bad.edits[0].model=V(0);
+            require(!Validate(bad,error),"ordinary authoring retains its protected rim");
+            Source copy;
+            require(Parse(Serialize(a),copy,error) && volume::SameHistory(a,copy),"round trip in model coordinates");
+            bad=a;
+            auto fill=e; fill.sequence++;fill.kind=Edit::Kind::Add;
+            bad.edits.push_back(fill);
+            require(Validate(bad,error) && Density(bad,e.point)<-2.3 && !volume::SameHistory(bad,a),"fill solid with distinct journal");
+            std::swap(bad.edits[0],bad.edits[1]);
+            require(!Validate(bad,error),"reject reordered cut");
+            unsigned level=0;
+            require(PlanetTerrainBoundaryLevel(s,a,level,error),"physical face level");
+            coverage.push_back({tile,level});
+            const auto &chart=*a.chart;
+            auto point=[&](const Chunk &c,unsigned i){
+                return chart.ModelOrigin()+chart.ModelRotation()*(V(c.anchor)+V(c.mesh.vertices[i].position));
+            };
+            for(auto k:Affected(a,e)){
+                Chunk c;
+                require(BuildChunk(a,k,c,error),"cross-face cave triangles");
+                require(c.anchor==glm::vec3(0),"one draw and collision frame across internal cave chunks");
+                const auto &tri=c.mesh.indices;
+                for(size_t i=0;i<tri.size();i+=3)for(size_t edge=0;edge<3;++edge) {
+                    V p=point(c,tri[i+edge]),q=point(c,tri[i+(edge+1)%3]);
+                    if(glm::length(p)>s.radius-1 || glm::length(q)>s.radius-1)continue;
+                    auto u=PlanetSurface::FaceCoordinates(tile.face,p);
+                    auto v=PlanetSurface::FaceCoordinates(tile.face,q);
+                    // Both ends must lie on the same cube rim. A triangle
+                    // cutting across a corner also has two boundary vertices.
+                    auto same=[](double a,double b){
+                        return (a>=1.-6.e-8 && b>=1.-6.e-8) || (a<=-1.+6.e-8 && b<=-1.+6.e-8);
+                    };
+                    if((same(u.x,v.x)||same(u.y,v.y)) && glm::length(p-q)>.0001)
+                        sides[tile.face].emplace_back(p,q);
+                }
+            }
+        }
+        std::vector<PlanetTileKey> pins;
+        require(PreparePlanetCoverage(surface,coverage,pins,error),"protected neighbours across face edge");
+        require(sides.size()==expected,"each face owns tunnel wall segments");
+        for(auto &[face,eg]:sides){
+            require(eg.size()>8,"actual seam tessellation");
+            for(auto &[p,q]:eg) {
+                double best=INFINITY;
+                for(auto &[other,list]:sides)if(other!=face)
+                    for(auto &[r,t]:list)
+                        best=std::min(best,std::max(glm::length(p-t),glm::length(q-r)));
+                worst=std::max(worst,best);
+                if(best>=.0001)std::fprintf(stderr,"wall mismatch %u faces %u at %.6f %.6f %.6f gap %.7f m\n",
+                                            expected,face,p.x,p.y,p.z,best);
+                if(best>=.0001) {
+                    std::fprintf(stderr,"second %.8f %.8f %.8f\n",q.x,q.y,q.z);
+                    for(auto &[other,list]:sides)if(other!=face)for(auto &[r,t]:list)
+                        if(glm::length(t-p)<.015 || glm::length(r-q)<.015)
+                            std::fprintf(stderr,"other face %u reverse %.8f %.8f %.8f to %.8f %.8f %.8f\n",other,t.x,t.y,t.z,r.x,r.y,r.z);
+                }
+                require(best<.0001,"opposite winding edge and matching endpoints below 0.1 mm");
+                ++pairs;
+            }
+        }
+        auto missing=cuts;
+        missing.erase(missing.begin());
+        require(!volume::Complete(s,missing,error),"missing neighbouring excavation rejected");
+        cuts.begin()->second.front().kind=Edit::Kind::Add;
+        require(!volume::Complete(s,cuts,error),"mismatched fill rejected");
+    };
+    for(int i=0;i<3;++i)for(double a:{-1.,1.})for(double b:{-1.,1.}){
+        V d(.140625);d[(i+1)%3]=a;d[(i+2)%3]=b;inspect(d,2);
+    }
+    for(double a:{-1.,1.})for(double b:{-1.,1.})for(double c:{-1.,1.})inspect({a,b,c},3);
+    std::printf("CAVE %zu matched oriented edges, maximum gap %.9f m\n",pairs,worst);
+}
 } // namespace
 
 int main() {
     try {
         continuity();
         construction();
+        excavation();
         revisionTests();
         sceneTest();
         groundTests();

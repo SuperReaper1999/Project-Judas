@@ -3,6 +3,8 @@
 #include "EditorDocument.h"
 #include "PlanetConstruction.h"
 #include "../PlanetPaint.h"
+#include "terrain/TerrainAsset.h"
+#include "AssetDatabase.h"
 #include "imgui_internal.h"
 
 #include <cstdio>
@@ -62,13 +64,14 @@ void EditorAutomation::RunHarbourCheck() {
     };
     const bool corner=std::string(std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS"))=="corner";
     const bool ridge=std::string(std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS"))=="ridge";
-    const bool far=!corner && frame>=176 && frame<237;
+    const bool cave=std::string(std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS"))=="tunnel";
+    const bool far=!cave && !corner && frame>=176 && frame<237;
     const PlanetFrame basis{ridge?glm::normalize(glm::dvec3(0,1,1)):corner?glm::normalize(glm::dvec3(1)):far?glm::dvec3(0,-.5,-std::sqrt(.75)):glm::normalize(glm::dvec3(1,0,1)),0};
     const PlanetConstruction::Space space(planet,basis,scene.Settings().worldOrigin);
     auto pointer=[&](float x,float z,int button) {
         const auto &v=ui.workspace.viewport;
         auto point=space.Point({x,0,z});
-        if(corner)point=glm::vec3(PlanetSurface(planet).Point(basis.Basis()*glm::dvec3(x,planet.radius,z))-
+        if(corner || cave)point=glm::vec3(PlanetSurface(planet).Point(basis.Basis()*glm::dvec3(x,planet.radius,z))-
                                   scene.Settings().worldOrigin);
         auto clip=view.camera.ProjectionMatrix(v.size.x/v.size.y)*view.camera.ViewMatrix()*
                   glm::vec4(point,1);
@@ -99,6 +102,86 @@ void EditorAutomation::RunHarbourCheck() {
     auto snapshot=[&](int at,const char *suffix) {
         if(frame==at)screenshot(std::string(autotest)+"."+suffix+".png");
     };
+    if(cave) {
+        choose(12);
+        site(16,0,45);
+        click(30,"Inspector","Sculpt across planet");
+        click(35,"Inspector","Excavate");
+        auto assets=[&] {
+            std::map<SceneObjectId,std::string> result;
+            for(auto &o:scene.Objects())if(o.landscape)result[o.id]=o.landscape->asset;
+            return result;
+        };
+        auto emptyAtCentre=[&] {
+            const auto centre=basis.axis*(planet.radius+2.12);
+            for(auto &[_,asset]:assets()) {
+                auto *record=ui.assets->Find(asset);
+                TerrainV2::AssetPages pages;
+                TerrainV2::Source source;
+                std::string why;
+                if(!record || !pages.Open(record->path,why) || !pages.ReadAll(source,why))return false;
+                const auto &chart=*source.chart;
+                auto local=glm::inverse(chart.ModelRotation())*(centre-chart.ModelOrigin());
+                if(TerrainV2::Density(source,glm::vec3(chart.ChartPoint(local)))<.5)return false;
+            }
+            return !assets().empty();
+        };
+        static std::map<SceneObjectId,std::string> tunnel,filled;
+        if(frame==40){
+            navigationCheck(ui.session.stampLayer==-5,"excavation from Inspector");
+            ui.session.volumeDepth=-2.12;
+            ui.session.volumeRadius=2.38;
+        }
+        if(frame==41 || frame==43 || frame==45)pointer(0,0,frame==43?1:-1);
+        if(frame==46 || frame==47)ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape,frame==46);
+        if(frame==48)pointer(0,0,0);
+        if(frame==51)navigationCheck(assets().empty() && !doc.IsDirty(),"cancel no hidden patch");
+        click(53,"Inspector","Sculpt across planet");
+        if(frame==57 && ui.session.stampLayer!=-5)click(57,"Inspector","Excavate");
+        drag(64,-12,0,24,0);
+        if(frame==76){
+            tunnel=assets();
+            std::fprintf(stderr,"[Tunnel] %zu patches | %s\n",tunnel.size(),ui.status.c_str());
+            navigationCheck(tunnel.size()==4 && emptyAtCentre() && doc.IsDirty(),"one cut opens all four patches");
+        }
+        snapshot(77,"cut");
+        key(79,ImGuiKey_Z);
+        if(frame==84)navigationCheck(assets().empty(),"one undo removes all four patches");
+        key(86,ImGuiKey_Y);
+        if(frame==91)navigationCheck(assets()==tunnel,"redo restores identical cave assets");
+        choose(93);
+        if(frame==95 && ui.session.active==EditorToolSession::Select)click(95,"Inspector","Sculpt across planet");
+        click(100,"Inspector","Fill rock");
+        if(frame==104){
+            navigationCheck(ui.session.stampLayer==-6,"fill from Inspector");
+            ui.session.volumeDepth=3.88;
+        }
+        place(107,0,0);
+        if(frame==115){
+            filled=assets();
+            navigationCheck(filled.size()==4 && filled!=tunnel && !emptyAtCentre(),"rock closes through-cut");
+        }
+        key(117,ImGuiKey_Z);
+        if(frame==122)navigationCheck(assets()==tunnel && emptyAtCentre(),"undo fill restores cave");
+        key(124,ImGuiKey_Y);
+        if(frame==129)navigationCheck(assets()==filled && !emptyAtCentre(),"redo rock stays ordered");
+        key(131,ImGuiKey_Z);
+        if(frame==137 || frame==138)ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape,frame==137);
+        if(frame==141 && !tunnel.empty()){
+            doc.Select(tunnel.begin()->first);
+            std::string error;
+            navigationCheck(!doc.DeleteSelection(error,ui.assets) && error.find("split a cave")!=std::string::npos &&
+                            assets()==tunnel,"cannot delete only one side of an excavation");
+        }
+        choose(143);
+        key(147,ImGuiKey_S);
+        snapshot(155,"saved");
+        if(frame==160){
+            navigationCheck(!doc.IsDirty() && assets()==tunnel && emptyAtCentre(),"Tunnel saved");
+            tunnel.clear();filled.clear();app.m_quit=true;
+        }
+        return;
+    }
     if(ridge){
         auto state=[&](int t,int n,const char *what){
             if(frame!=t)return;

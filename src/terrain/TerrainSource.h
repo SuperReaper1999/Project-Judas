@@ -20,6 +20,10 @@ struct Edit {
     Kind kind = Kind::Remove;
     glm::vec3 point{0};
     float radius = 1;
+    // Nonzero only on author-owned shared volumes. The model position is
+    // invariant across chart frames, origin changes, and saved metadata.
+    uint32_t sequence = 0;
+    glm::dvec3 model{0};
 };
 struct Source {
     unsigned version = 2;

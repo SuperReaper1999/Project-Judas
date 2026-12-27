@@ -8,9 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-namespace {
-constexpr size_t MaxVolumes=8;
-}
+#include "terrain/TerrainBudget.h"
 RuntimeTerrain::RuntimeTerrain(RuntimeWorld& w):world(w){}
 RuntimeTerrain::~RuntimeTerrain(){while(!records.empty())Remove(records.begin()->first);}
 void RuntimeTerrain::ReleaseGraphics() {
@@ -41,6 +39,11 @@ std::vector<TerrainV2::SolidSnapshot> RuntimeTerrain::Solids(glm::vec3 minimum,g
  for(const auto& [_,record]:records)if(record.landscape){auto sample=record.landscape->Solid();if(sample.Intersects(minimum,maximum))result.push_back(std::move(sample));}
  return result;
 }
+void RuntimeTerrain::AppendPlanetAnchors(glm::dvec3 target, std::map<uint64_t,glm::vec3> &roots,
+                                         std::vector<std::pair<BodyHandle,glm::vec3>> &bodies) const {
+ for(const auto &[_,record]:records)
+  if(record.landscape)record.landscape->AppendPlanetAnchors(target,roots,bodies);
+}
 void RuntimeTerrain::Synchronize(){for(auto& [_,r]:records)if(r.landscape)r.landscape->Synchronize();}
 bool RuntimeTerrain::HasLandscapes()const{for(const auto& [_,r]:records)if(r.landscape)return true;return false;}
 void RuntimeTerrain::PrepareViews(const std::vector<PlanetView>& views,glm::dvec3 origin,float seconds,float visualBias){for(auto& [_,r]:records)if(r.landscape)r.landscape->PrepareViews(views,origin,seconds,visualBias);}
@@ -49,7 +52,7 @@ bool RuntimeTerrain::CreateLandscape(uint64_t id,TerrainV2::Source source,std::s
   if(!it->second.landscape||it->second.landscape->State().ready||it->second.landscape->State().busy){error="terrain owner already initialized";return false;}
   records.erase(it); // A failed first preparation owns no published support; permit a corrected retry.
  }
- if(records.size()>=MaxVolumes){error="terrain owner budget exceeded";return false;}
+ if(records.size()>=TerrainV2::MaxActiveOwners){error="terrain owner budget exceeded";return false;}
  auto runtime=std::make_unique<TerrainV2::Runtime>(world,id);
  if(!runtime->Create(std::move(source),error))return false;
  records[id].landscape=std::move(runtime);return true;
@@ -137,7 +140,7 @@ bool RuntimeTerrain::SetRoad(uint64_t id,const std::vector<glm::vec3>& points,fl
     };
     if(auto it=records.find(id);it!=records.end())
         return apply(*it->second.landscape);
-    if(records.size()>=MaxVolumes){error="terrain owner budget exceeded";return false;}
+    if(records.size()>=TerrainV2::MaxActiveOwners){error="terrain owner budget exceeded";return false;}
     // Allocate the record before a fresh road can commit a landscape grade.
     decltype(records) pending;
     pending.emplace(id,Record{std::make_unique<TerrainV2::Runtime>(world,id)});

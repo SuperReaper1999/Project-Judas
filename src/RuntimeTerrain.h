@@ -24,6 +24,8 @@ public:
  std::string ContactSurface(BodyHandle,glm::vec3)const;
  bool OwnsGenerated(BodyHandle)const;
  bool IsLandscape(uint64_t id)const;
+ void AppendPlanetAnchors(glm::dvec3 target, std::map<uint64_t,glm::vec3> &,
+                             std::vector<std::pair<BodyHandle,glm::vec3>> &) const;
  void Synchronize();
  bool HasLandscapes()const;
  void PrepareViews(const std::vector<PlanetView>&,glm::dvec3 origin,float seconds=0,float visualBias=1);

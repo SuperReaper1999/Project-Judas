@@ -5,6 +5,7 @@
 #include "terrain/TerrainAsset.h"
 #include "terrain/TerrainBrush.h"
 #include "terrain/TerrainPlanetBinding.h"
+#include "terrain/TerrainPlanetVolume.h"
 #include "terrain/TerrainPreparation.h"
 #include "terrain/TerrainSolid.h"
 #include <algorithm>
@@ -27,6 +28,79 @@ std::string Read(const std::filesystem::path &p) {
 void Write(const std::filesystem::path &p, const std::string &bytes) {
     std::ofstream file(p, std::ios::binary);
     Check(bool(file.write(bytes.data(), bytes.size())), "write fixture");
+}
+void CheckExcavation(const std::filesystem::path &root, AssetDatabase &assets, ResourceManager &resources) {
+    namespace Volume=TerrainV2::PlanetVolume;
+    std::string error;
+    PlanetSettings s;
+    s.radius=1024; s.collisionSpacing=.5; s.collisionRadius=9;
+    s.maxLevel=10; s.maxTiles=512; s.maxResident=1024;
+    PlanetSurface surface(s);
+    const auto axis=glm::normalize(glm::dvec3(1,0,1));
+    Volume::Journals edits;
+    Check(Volume::Plan(surface,{axis},2.25,1.5,TerrainV2::Edit::Kind::Remove,0,edits,error) &&
+          edits.size()==4, "shared cave plan");
+    Scene scene;
+    scene.Settings().worldOrigin = s.radius*axis;
+    const auto parent=scene.CreateObject("Planet").id;
+    scene.Find(parent)->planet=s;
+    std::map<uint64_t,TerrainV2::Source> patches;
+    for (const auto &[key, journal] : edits) {
+        auto &patch = scene.CreateObject("Cut");
+        auto &source = patches[patch.id];
+        Check(Volume::NewPatch(surface,key,source,error), error);
+        source.edits=journal;
+        std::vector<uint8_t> bytes;
+        Check(TerrainV2::EncodeAsset(source,bytes,error), error);
+        const auto path = root / "Assets" / ("cut"+std::to_string(patch.id)+".judasterrain");
+        Write(path, {bytes.begin(),bytes.end()});
+        AssetRecord asset;
+        Check(assets.Track(path.string(),asset,error),error);
+        patch.landscape=SceneLandscapeSettings{asset.id,parent};
+        patch.body.emplace();
+        patch.transform=TerrainV2::PlanetTerrainPlacement(s,*source.chart,scene.Settings().worldOrigin);
+    }
+    RuntimeWorld world;
+    auto broken=scene;
+    Check(broken.DestroyObject(2) && !world.Build(broken,&resources,error) &&
+          error.find("split a cave")!=std::string::npos, "incomplete excavation fails before publication: "+error);
+    world.Destroy();
+    Check(world.Build(scene,&resources,error),"all four cave owners: "+error);
+    std::string current, after;
+    Check(world.CaptureRuntimeTerrain(2,current,error) && !current.empty(), error);
+    const auto before=world.LiveTerrain().Bodies(2);
+    Check(!before.empty() && !world.DestroyEntity(2,&error) &&
+          error.find("excavation")!=std::string::npos,"refuse removing one live cave patch");
+    Check(!world.LiveTerrain().Brush(2,glm::vec3(0),patches.at(2).edits.front(),error),
+          "script cannot inject a shared cut");
+    auto absent=patches.at(2);
+    absent.edits.clear();
+    std::vector<uint8_t> bytes;
+    Check(TerrainV2::EncodeAsset(absent,bytes,error),error);
+    Check(!world.LiveTerrain().Restore(2,{bytes.begin(),bytes.end()},error) &&
+          error.find("excavation")!=std::string::npos,"restore cannot erase part of a shared cave: "+error);
+    const auto unchanged=world.LiveTerrain().Bodies(2);
+    Check(world.CaptureRuntimeTerrain(2,after,error) && current==after &&
+          std::equal(before.begin(),before.end(),unchanged.begin(),unchanged.end(),
+                     [](auto a,auto b){return a.id==b.id && a.world==b.world;}),"failed removal and restore leave all chunks live");
+    for (auto target : {glm::dvec3(512,0,512),glm::dvec3(-2048,512,-512),glm::dvec3(512,0,512)}) {
+        Check(world.RequestOrigin(target,error) && world.CommitOrigin(), "rebase native cut: "+error);
+        for (const auto &[id, patch] : patches) {
+            Check(world.RuntimeDefinition(id)->transform.position==
+                  TerrainV2::PlanetTerrainPlacement(s,*patch.chart,target).position,"exact geographic reprojection");
+            std::vector<glm::vec3> positions;
+            for (auto h:world.LiveTerrain().Bodies(id)) positions.push_back(world.Physics().GetTransform(h).position);
+            Check(std::all_of(positions.begin(),positions.end(),[&](glm::vec3 pos) {
+                return pos==world.RuntimeDefinition(id)->transform.position;
+            }),"unedited chunks keep their shared anchor through windowing");
+            world.LiveTerrain().Synchronize();
+            auto bodies=world.LiveTerrain().Bodies(id);
+            for (size_t i=0;i<bodies.size();++i)
+                Check(positions.at(i)==world.Physics().GetTransform(bodies[i]).position,
+                      "collision chunks already match the cold placement after a shift");
+        }
+    }
+    world.Destroy();
 }
 } // namespace
 int main(int argc, char **argv) {
@@ -233,6 +307,7 @@ int main(int argc, char **argv) {
                   "regional removal releases its coverage reservation, bodies and dependency");
         }
         world.Destroy();
+        if (argc == 1) CheckExcavation(root, assets, resources);
         resources.Shutdown();
         if (argc == 1)
             fs::remove_all(root);

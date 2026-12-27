@@ -26,7 +26,7 @@ struct EditorToolSession {
     float baseWidth=8, baseDepth=6, bearing=0;
     bool levelBase=false;
     uint64_t stampOwner = 0;
-    double stampRadius = 12, stampHeight = 2;
+    double stampRadius = 12, stampHeight = 2, volumeDepth = 3, volumeRadius = 2;
     int stampLayer = -1;
     std::string stampTexture;
     int stampTextureLayer = -1;

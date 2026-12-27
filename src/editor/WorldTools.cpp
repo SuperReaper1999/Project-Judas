@@ -138,7 +138,7 @@ void DrawWorldBuildingPanel(EditorDocument& doc,EditorPanelState& state){
         ImGui::SameLine();if(ImGui::SmallButton("Remove from all"))batch(false);ImGui::PopID();}
         ImGui::TextWrapped("Counts preview compatibility. The full candidate is validated atomically; failures retain every selected object.");
         auto refs=doc.SelectionReferences();for(auto& line:refs)ImGui::TextWrapped("%s",line.c_str());
-        if(ImGui::Button("Delete selected after reference review"))error(doc.DeleteSelection(tools.error));
+        if(ImGui::Button("Delete selected after reference review"))error(doc.DeleteSelection(tools.error,state.assets));
     }
     if(ImGui::CollapsingHeader("Scene source (same document / undo)")){
         if(tools.sourceGeneration!=doc.Generation()&&!tools.sourceDirty){std::string legacy,named;SaveSceneToString(doc.GetScene(),legacy);if(LegacyToNamed(legacy,"scene",named,tools.error))SetBuffer(tools.source,named);tools.sourceGeneration=doc.Generation();}

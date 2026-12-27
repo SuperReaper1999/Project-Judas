@@ -5,6 +5,7 @@ set(JUDAS_TERRAIN_SOURCES
     src/terrain/TerrainGeometryPages.cpp
     src/terrain/TerrainGeometrySpill.cpp
     src/terrain/TerrainPlanetChart.cpp
+    src/terrain/TerrainPlanetVolume.cpp
     src/planet/PlanetCoverage.cpp
     src/planet/PlanetGeography.cpp
     src/planet/PlanetGround.cpp

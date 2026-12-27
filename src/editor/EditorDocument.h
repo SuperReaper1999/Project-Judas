@@ -7,6 +7,7 @@
 
 #include "Scene.h"
 
+class AssetDatabase;
 struct EditorHierarchyRow {
     SceneObjectId id;
     std::size_t sceneIndex;
@@ -50,7 +51,7 @@ public:
     const std::vector<EditorHierarchyRow>& HierarchyRows(const std::string& query,
                                                          CategoryMask matchingTags = 0) const;
     void SelectRange(SceneObjectId id, const std::vector<EditorHierarchyRow>& rows, bool additive = false);
-    bool DeleteSelection(std::string& error);
+    bool DeleteSelection(std::string& error, const AssetDatabase* assets=nullptr);
     bool ApplySource(const std::string& text,std::string& error);
     bool ExternalChanged() const;
     const std::string& LoadedSource() const{return m_loadedSource;}

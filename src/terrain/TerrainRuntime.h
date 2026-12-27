@@ -52,6 +52,8 @@ class Runtime {
     std::string ContactSurface(glm::vec3 point) const;
     std::vector<BodyHandle> Bodies() const;
     SolidSnapshot Solid() const;
+    void AppendPlanetAnchors(glm::dvec3 target, std::map<uint64_t,glm::vec3> &,
+                             std::vector<std::pair<BodyHandle,glm::vec3>> &) const;
     void Synchronize();
     void PrepareViews(const std::vector<PlanetView> &, glm::dvec3 origin, float seconds = 0, float visualBias = 1);
     void BindAsset(std::string id, std::string fingerprint);

@@ -6,6 +6,9 @@
 #include "ResourceManager.h"
 #include "RuntimeWorld.h"
 #include "TerrainAsset.h"
+#include "TerrainPlanetBinding.h"
+#include "TerrainPlanetVolume.h"
+#include "PlanetTiles.h"
 #include "TerrainMetadata.h"
 #include "TerrainMesher.h"
 #include "TerrainNavigation.h"
@@ -121,6 +124,23 @@ const SceneObject *Runtime::Definition() const {
 BodyHandle Runtime::Seed() const {
     auto it = world.m_entityCategories.find(owner);
     return it == world.m_entityCategories.end() ? BodyHandle{} : it->second.body;
+}
+void Runtime::AppendPlanetAnchors(glm::dvec3 target, std::map<uint64_t,glm::vec3> &roots,
+                                  std::vector<std::pair<BodyHandle,glm::vec3>> &bodies) const {
+    if (!source || !source->chart) return;
+    const auto *d = Definition();
+    if (!d || !d->landscape) return;
+    const auto it = world.m_planets.find(d->landscape->planet);
+    if (it == world.m_planets.end()) return;
+    // Round the root once, then add the local anchor in the same order as
+    // cold construction. Shifting the already rounded chunk directly can put
+    // the capsule one float step above/below a rebuilt triangle after reload.
+    const auto p = PlanetTerrainPlacement(it->second->surface.settings, *source->chart, target).position;
+    roots.emplace(owner, p);
+    if (const auto seed = Seed(); seed.IsValid()) bodies.emplace_back(seed, p);
+    for (const auto &[_, r] : chunks)
+        if (r.body.IsValid())
+            bodies.emplace_back(r.body, p + d->transform.rotation * r.geometry.chunk.anchor);
 }
 void Runtime::Synchronize() {
     if (!source && roadRecipe.empty())
@@ -286,6 +306,21 @@ bool Runtime::Submit(std::shared_ptr<const Source> value, std::vector<ChunkKey> 
     return true;
 }
 bool Runtime::ValidateSubmission(const Source &value, std::string &error) const {
+    if (source && !PlanetVolume::SameHistory(*source, value)) {
+        error = "An individual terrain edit cannot replace a shared excavation.";
+        return false;
+    }
+    if (!source && PlanetVolume::Shared(value)) {
+        const auto *d = Definition();
+        const auto *db = world.Resources() ? world.Resources()->Assets() : nullptr;
+        const auto *record = db && d && d->landscape ? db->Find(d->landscape->asset) : nullptr;
+        AssetPages pages;
+        if (!record || !pages.Open(record->path, error) ||
+            !PlanetVolume::SameHistory(pages.Index().metadata, value)) {
+            error = "Excavation must match the complete authored set of terrain patches.";
+            return false;
+        }
+    }
     if (!world.ValidatePlanetTerrain(owner, value, error))
         return false;
     // The same resident budget applies to creation, restoration and edits.
@@ -382,6 +417,10 @@ bool Runtime::Install(PreparedAsset &asset, std::string &error) {
     return ok;
 }
 bool Runtime::Brush(glm::vec3 point, const Edit &brush, std::string &error) {
+    if (brush.sequence) {
+        error = "Use the planet editor to change shared excavation history.";
+        return false;
+    }
     if (!source) {
         error = "terrain not ready";
         return false;

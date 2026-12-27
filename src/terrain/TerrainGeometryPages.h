@@ -26,6 +26,7 @@ class GeometryCache : public PageCache<GeometryPage> {
 struct GeometryRecipe {
     uint64_t identity = 0;
     Source source;
+    bool sharedVolume = false;
     ChunkKey key;
     std::string fingerprint;
     std::shared_ptr<GeometryCache> cache;

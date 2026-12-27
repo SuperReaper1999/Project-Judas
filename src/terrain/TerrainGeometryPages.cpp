@@ -3,6 +3,7 @@
 #include "TerrainCollision.h"
 #include "TerrainMesher.h"
 #include "TerrainSamples.h"
+#include "TerrainPlanetVolume.h"
 #include <algorithm>
 #include <atomic>
 #include <cstring>
@@ -58,7 +59,7 @@ std::shared_ptr<const GeometryPage> GeometryRecipe::Acquire() const {
 std::shared_ptr<const GeometryPage> GeometryRecipe::Build() const {
     auto page = std::make_shared<GeometryPage>();
     std::string error;
-    if (!ExtractValidatedChunk(source, key, page->chunk, error))
+    if (!ExtractValidatedChunk(source, key, page->chunk, error, {}, sharedVolume))
         throw std::runtime_error("terrain geometry page: " + error);
     page->triangles = page->chunk.mesh.indices.size() / 3;
     if (!page->chunk.mesh.indices.empty()) {
@@ -94,6 +95,9 @@ std::shared_ptr<GeometryRecipe> PrepareRecipe(const Source &input, ChunkKey key,
     auto recipe = std::make_shared<GeometryRecipe>();
     recipe->identity = identities.fetch_add(1);
     recipe->source = input;
+    // Projection belongs to the whole chart, even for dry chunks whose
+    // window contains no edits after spatial filtering below.
+    recipe->sharedVolume = input.chart && PlanetVolume::Shared(input);
     recipe->key = key;
     recipe->cache = std::move(cache);
     const unsigned x = key.x * input.chunkCells, z = key.z * input.chunkCells;

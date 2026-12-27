@@ -1,4 +1,5 @@
 #include "TerrainPlanetBinding.h"
+#include "TerrainPlanetVolume.h"
 #include "planet/PlanetGeography.h"
 #include "AssetDatabase.h"
 #include "PlanetTiles.h"
@@ -154,6 +155,7 @@ bool ValidatePlanetBinding(const SceneObject &object, const Source &source,
 }
 bool ValidatePlanetTerrains(const Scene &scene, const AssetDatabase *assets, std::string &error) {
     std::map<SceneObjectId, std::vector<PlanetTerrainCutout>> cuts;
+    std::map<SceneObjectId,PlanetVolume::Journals> volumes;
     for (const auto &object : scene.Objects())
         if (object.landscape && object.landscape->planet) {
             const auto *asset = assets ? assets->Find(object.landscape->asset) : nullptr;
@@ -168,7 +170,12 @@ bool ValidatePlanetTerrains(const Scene &scene, const AssetDatabase *assets, std
             if (!PlanetTerrainBoundaryLevel(*parent->planet, source, level, error))
                 return false;
             cuts[parent->id].push_back({source.chart->tile, level});
+            if (PlanetVolume::Shared(source))
+                volumes[parent->id].emplace(source.chart->tile,source.edits);
         }
+    for (const auto &[id,journals] : volumes)
+        if (!PlanetVolume::Complete(*scene.Find(id)->planet,journals,error))
+            return false;
     for (const auto &[id, coverage] : cuts) {
         std::vector<PlanetTileKey> pins;
         if (!PreparePlanetCoverage(PlanetSurface(*scene.Find(id)->planet), coverage, pins, error))

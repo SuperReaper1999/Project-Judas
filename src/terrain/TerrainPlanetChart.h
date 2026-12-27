@@ -37,8 +37,8 @@ bool ValidatePlanetChart(const PlanetChart &, std::string &);
 // Does not mutate the planet/provider. Samples exactly the selected geographic
 // footprint, with a practical mean metre pitch and a local radial height axis.
 bool CreatePlanetChart(const PlanetSurface &, PlanetTileKey, unsigned cells, Source &,
-                       PlanetChart &, std::string &);
+                       PlanetChart &, std::string &, bool commonPitch = false);
 // Worker-only mapping after source extraction and topology conformity. The same
 // mapped mesh is used for collision and rendering, never a visual-only cave.
-bool ProjectPlanetChunk(const PlanetChart &, Chunk &, std::string &);
+bool ProjectPlanetChunk(const PlanetChart &, Chunk &, std::string &, bool commonAnchor = false);
 } // namespace TerrainV2

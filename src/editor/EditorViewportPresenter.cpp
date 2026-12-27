@@ -242,7 +242,8 @@ void EditorViewportPresenter::DrawScene(EditorContext &context, EditorSceneViewp
                 target = nullptr;
             }
         } else if (tool.active == EditorToolSession::PlanetStamp) {
-            const char *action=tool.stampLayer==-1 ? "Raise" : tool.stampLayer==-4 ? "Lower" :
+            const char *action=tool.stampLayer==-5 ? "Excavate" : tool.stampLayer==-6 ? "Fill rock" :
+                               tool.stampLayer==-1 ? "Raise" : tool.stampLayer==-4 ? "Lower" :
                                tool.stampLayer==-3 ? "Flatten from first point" :
                                tool.stampLayer==-2 ? "Smooth" : tool.stampLayer>=4 ? "Paint globe" : "Paint terrain";
             activity = std::string(action)+"   /   Drag on surface   Esc to cancel";

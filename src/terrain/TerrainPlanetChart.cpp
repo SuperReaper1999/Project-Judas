@@ -110,7 +110,7 @@ bool ValidatePlanetChart(const PlanetChart &chart, std::string &error) {
     return true;
 }
 bool CreatePlanetChart(const PlanetSurface &planet, PlanetTileKey key, unsigned cells,
-                       Source &output, PlanetChart &coordinates, std::string &error) {
+                       Source &output, PlanetChart &coordinates, std::string &error, bool commonPitch) {
     try {
         if (cells < 16 || cells > 512 || (cells & (cells - 1)))
             throw std::invalid_argument("planet terrain patch needs16..512 power-of-two cells");
@@ -125,7 +125,7 @@ bool CreatePlanetChart(const PlanetSurface &planet, PlanetTileKey key, unsigned 
                               (glm::length(f.u - f.direction * glm::dot(f.direction, f.u)) +
                                glm::length(f.v - f.direction * glm::dot(f.direction, f.v))) /
                               length;
-        const float spacing = float(2 * chart.radius * metric / (f.count * cells));
+        const float spacing = float(2 * chart.radius * (commonPitch ? 1. : metric) / (f.count * cells));
         auto source = Create(cells + 1, cells + 1, spacing);
         chart.span = double(cells) * spacing;
         if (!ValidatePlanetChart(chart, error))
@@ -160,7 +160,7 @@ bool CreatePlanetChart(const PlanetSurface &planet, PlanetTileKey key, unsigned 
         return false;
     }
 }
-bool ProjectPlanetChunk(const PlanetChart &chart, Chunk &output, std::string &error) {
+bool ProjectPlanetChunk(const PlanetChart &chart, Chunk &output, std::string &error, bool commonAnchor) {
     if (!ValidatePlanetChart(chart, error))
         return false;
     auto chunk = output;
@@ -175,7 +175,10 @@ bool ProjectPlanetChunk(const PlanetChart &chart, Chunk &output, std::string &er
         }
         anchorPoint.y += (minimum + maximum) * .5;
     }
-    const auto anchor = chart.LocalPoint(anchorPoint);
+    // All chunks of a shared excavation must transform their common edge
+    // through the same local frame. Per-chunk float matrix multiplication
+    // otherwise rounds opposite sides to different raster subpixels.
+    const auto anchor = commonAnchor ? glm::dvec3(0) : chart.LocalPoint(anchorPoint);
     // The root and chunk displacement are narrowed only after subtracting the
     // double-precision planetary origin. There are no float32 planet radii.
     chunk.anchor = glm::vec3(anchor);

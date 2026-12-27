@@ -523,7 +523,7 @@ void DrawHierarchyPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     }
     if (toDelete != kInvalidSceneObjectId) {
         std::string error;
-        if (!doc.DeleteSelection(error))
+        if (!doc.DeleteSelection(error,state.assets))
             state.status = "Deletion rejected: " + error;
         else
             state.status = "Deleted selected hierarchies";

@@ -1,4 +1,5 @@
 #include "PlanetStamp.h"
+#include "PlanetExcavation.h"
 #include "PlanetConstruction.h"
 #include "../lighting/ShadowSystem.h"
 #include "EditorPlaySession.h"
@@ -757,7 +758,9 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
             std::string why;
             const bool hit=PlanetConstruction::Pick(p,origin+glm::dvec3(ro),glm::dvec3(rd),picked,why);
             const auto n=picked.axis;
-            if (hit && session.stampRadius > 0 && session.stampRadius < p.radius) {
+            const bool volume=session.stampLayer<=-5;
+            const double brushRadius=volume?session.volumeRadius:session.stampRadius;
+            if (hit && brushRadius > 0 && brushRadius < p.radius) {
                 const PlanetSurface surface(p);
                 const auto x = glm::normalize(glm::cross(std::abs(n.y)<.8 ? glm::dvec3(0,1,0) : glm::dvec3(1,0,0),n));
                 const auto y = glm::cross(n,x);
@@ -765,7 +768,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                 for (int i=0; i<=48; ++i) {
                     const double a = i * 6.283185307179586 / 48;
                     const auto offset = x*std::cos(a) + y*std::sin(a);
-                    const glm::vec3 point(surface.Point(n*p.radius + session.stampRadius*offset) - origin);
+                    const glm::vec3 point(surface.Point(n*p.radius + brushRadius*offset) - origin);
                     if (i) gizmoLines.Line(last,point,{1,.8f,.1f});
                     last=point;
                 }
@@ -776,13 +779,15 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                     path.clear();
                     message = !hit ? why : "Finish the local landscape edit first.";
                 } else {
-                    if (path.empty() || glm::length(path.back()-n)*p.radius > session.stampRadius*.025)
+                    if (path.empty() || glm::length(path.back()-n)*p.radius > brushRadius*.025)
                         path.push_back(n);
                     if (path.size()>128) {
                         path.clear();
                         message = "Stroke cancelled. Use a shorter stroke.";
                     } else if (ImGui::IsMouseReleased(0)) {
-                        if (PlanetStamp::Apply(context, owner->id, path.front(), session.stampRadius,
+                        if (volume ? PlanetStamp::Excavation(context,owner->id,path,brushRadius,session.volumeDepth,
+                                                               session.stampLayer==-6,message)
+                                   : PlanetStamp::Apply(context, owner->id, path.front(), brushRadius,
                                                session.stampLayer==-1 ? session.stampHeight :
                                                session.stampLayer==-4 ? -session.stampHeight : 1., message,
                                                path, session.stampLayer<0 ? -1 : session.stampLayer%4, session.stampLayer>=4,

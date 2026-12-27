@@ -1,5 +1,6 @@
 #include "TerrainMesher.h"
 #include "TerrainTopology.h"
+#include "TerrainPlanetVolume.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -11,10 +12,11 @@ struct Field {
     const Source &source;
     std::vector<const Edit *> edits;
     std::vector<glm::dvec3> physicalCenters;
+    bool shared=false;
     double operator()(glm::vec3 p) const {
         double d = double(p.y) - double(Height(source, p.x, p.z));
         if (source.chart) {
-            const auto physical = source.chart->LocalPoint(p);
+            const auto physical = shared ? source.chart->ModelPoint(p) : source.chart->LocalPoint(p);
             for (size_t i = 0; i < edits.size(); ++i) {
                 const auto *e = edits[i];
                 const double sphere = glm::length(physical - physicalCenters[i]) - e->radius;
@@ -54,7 +56,7 @@ MeshVertex Vertex(const Field &field, glm::vec3 p, glm::vec3 anchor) {
 }
 } // namespace
 static bool ExtractChunk(const Source &input, ChunkKey key, Chunk &output, std::string &error,
-                         const std::function<bool()> &cancelled) {
+                         const std::function<bool()> &cancelled, bool sharedVolume = false) {
     try {
         if (key.x >= input.ChunksX() || key.z >= input.ChunksZ())
             throw std::invalid_argument("terrain chunk outside source");
@@ -68,9 +70,13 @@ static bool ExtractChunk(const Source &input, ChunkKey key, Chunk &output, std::
             if (Touches(input, key, e))
                 field.edits.push_back(&e);
         }
-        if (s.chart)
+        if (s.chart) {
+            field.shared=sharedVolume || PlanetVolume::Shared(s);
             for (const auto *edit : field.edits)
-                field.physicalCenters.push_back(s.chart->LocalPoint(edit->point));
+                field.physicalCenters.push_back(edit->sequence ? edit->model :
+                    field.shared ? s.chart->ModelPoint(edit->point) : s.chart->LocalPoint(edit->point));
+        }
+        const unsigned flip=field.shared ? PlanetVolume::TetFlip(*s.chart) : 0;
         Chunk chunk;
         chunk.key = key;
         chunk.anchor = anchor;
@@ -232,7 +238,7 @@ static bool ExtractChunk(const Source &input, ChunkKey key, Chunk &output, std::
                                     unsigned ns = 0, na = 0;
                                     glm::vec3 ps(0), pa(0);
                                     for (auto k : tet) {
-                                        auto i = cube[k];
+                                        auto i = cube[k ^ flip];
                                         if (values[i] < 0) {
                                             solid[ns++] = i;
                                             ps += point(i);
@@ -265,7 +271,7 @@ static bool ExtractChunk(const Source &input, ChunkKey key, Chunk &output, std::
         }
         if (chunk.volumetric)
             ConformChunkTopology(mesh, s.spacing);
-        if (s.chart && !ProjectPlanetChunk(*s.chart, chunk, error))
+        if (s.chart && !ProjectPlanetChunk(*s.chart, chunk, error, field.shared))
             return false;
         if (!mesh.indices.empty())
             mesh.primitives.emplace_back(0, unsigned(mesh.indices.size()), -1, "terrain");
@@ -278,8 +284,8 @@ static bool ExtractChunk(const Source &input, ChunkKey key, Chunk &output, std::
     }
 }
 bool ExtractValidatedChunk(const Source &source, ChunkKey key, Chunk &output, std::string &error,
-                           const std::function<bool()> &cancelled) {
-    return ExtractChunk(source, key, output, error, cancelled);
+                           const std::function<bool()> &cancelled, bool sharedVolume) {
+    return ExtractChunk(source, key, output, error, cancelled, sharedVolume);
 }
 bool BuildChunk(const Source &source, ChunkKey key, Chunk &output, std::string &error,
                 const std::function<bool()> &cancelled) {
