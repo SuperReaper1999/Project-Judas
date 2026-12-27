@@ -2,11 +2,34 @@
 #include "CollisionAsset.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <tuple>
 #include <glm/gtc/quaternion.hpp>
 namespace {
 using V=glm::dvec3;
+// Each collision tile is narrowed relative to a different float anchor.
+// Extend only boundary samples along their outgoing grid edges to cover
+// rounding cracks, including where face axes turn at cube corners.
+void CoverCollisionRim(PlanetTileData &tile, unsigned n) {
+    const auto original = tile.points;
+    const unsigned stride = n + 1;
+    for (unsigned y = 0; y <= n; ++y) {
+        for (unsigned x = 0; x <= n; ++x) {
+            if (x && x < n && y && y < n) continue;
+            const unsigned i = y * stride + x;
+            auto extend = [&](unsigned neighbour) {
+                const V edge = original[i] - original[neighbour];
+                const double length = glm::length(edge);
+                if (length > 0)
+                    tile.points[i] += edge * std::min(.0005 / length,
+                        4.0 * n * std::numeric_limits<float>::epsilon());
+            };
+            if (!x || x == n) extend(x ? i - 1 : i + 1);
+            if (!y || y == n) extend(y ? i - stride : i + stride);
+        }
+    }
+}
 uint64_t spread(uint64_t x){x=(x|(x<<16))&0x0000ffff0000ffffull;x=(x|(x<<8))&0x00ff00ff00ff00ffull;x=(x|(x<<4))&0x0f0f0f0f0f0f0f0full;x=(x|(x<<2))&0x3333333333333333ull;x=(x|(x<<1))&0x5555555555555555ull;return x;}
 uint64_t morton(PlanetTileKey k){return (spread(k.x)|(spread(k.y)<<1))<<(2*(26-k.level));}
 double ms(std::chrono::steady_clock::time_point start){return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();}
@@ -211,7 +234,7 @@ bool PlanetTiles::Collision(V focus,V origin,unsigned buildBudget){auto start=st
  // Prepare every missing immutable cook before retiring old support. Failed
  // preparation leaves all prior colliders intact, and reports unready.
  for(auto it=m_pendingCooks.begin();it!=m_pendingCooks.end();)if(!wanted.count(it->first))it=m_pendingCooks.erase(it);else ++it;
- bool preparing=false;for(auto k:wanted)if(!m_contacts.count(k)&&!m_pendingCooks.count(k)){if(!buildBudget){preparing=true;continue;}--buildBudget;auto tile=BuildPlanetTile(surface,k,n,false);auto cook=std::make_shared<CollisionAsset>();std::string error;if(!CookCollision(tile.Mesh(1,0),{},*cook,error))throw std::runtime_error(error);m_pendingCooks.emplace(k,std::make_pair(tile.origin,cook));}
+ bool preparing=false;for(auto k:wanted)if(!m_contacts.count(k)&&!m_pendingCooks.count(k)){if(!buildBudget){preparing=true;continue;}--buildBudget;auto tile=BuildPlanetTile(surface,k,n,false);CoverCollisionRim(tile,n);auto cook=std::make_shared<CollisionAsset>();std::string error;if(!CookCollision(tile.Mesh(1,0),{},*cook,error))throw std::runtime_error(error);m_pendingCooks.emplace(k,std::make_pair(tile.origin,cook));}
  if(preparing){m_stats.error.clear();m_stats.collisionMs=ms(start);return false;}
  std::vector<BodyHandle> installed;installed.reserve(m_pendingCooks.size());try{for(auto& [k,p]:m_pendingCooks){auto body=m_physics->CreateShape(Shape::Cooked(p.second,""),{glm::vec3(p.first-origin),{1,0,0,0}},false,0,.7f,0);installed.push_back(body);m_physics->SetCollisionFilter(body,m_layer,m_mask);m_physics->SetBodyTags(body,m_tags);m_physics->SetBodyEnabled(body,!Masked(k));m_contacts.emplace(k,Contact{body,p.first});}}catch(...){for(auto h:installed)m_physics->DestroyBody(h);for(auto& [k,_]:m_pendingCooks)m_contacts.erase(k);throw;}
  m_pendingCooks.clear();

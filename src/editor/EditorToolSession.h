@@ -16,7 +16,9 @@ struct EditorHistoryTarget {
 };
 
 struct EditorToolSession {
-    enum Tool { Select, Transform, Brush, Route, Body, Tiles } active = Transform;
+    enum Tool { Select, Transform, Brush, Route, Body, Tiles, PlanetStamp } active = Transform;
+    uint64_t stampOwner = 0;
+    double stampRadius = 12, stampHeight = 2;
     EditorHistoryTarget world, asset, pending;
     bool roadDirty = false, waterDirty = false;
     bool reviewPlay = false;

@@ -137,6 +137,45 @@ Changing the descriptor replaces the edit preview; Play creates independent stat
 The owner must remain identity; use the descriptor centre/rotation for placement.
 Editor camera coordinates remain local to the authored chart.
 
+### Sculpt across planet (Experimental)
+
+Select the planet or one of its attached landscapes in the hierarchy.
+Choose **Sculpt across planet** in the Inspector. Set the tangent half width
+and the centre elevation change in metres. Positive raises a hill, negative
+makes a hollow. Aim inside the horizon and click once to apply. Escape
+cancels placement. Undo restores the planet and every attached revision
+together. Save the scene to keep the result.
+
+The outline follows the selected planet's reference surface. Picking uses
+the reference sphere, ignoring intervening objects, existing peaks and
+local excavations. Aim from above. One click adds one smooth, square
+tangent patch with four equal samples to the existing additive provider.
+Its support can cross cube edges and corners. The physical and visual
+tile systems evaluate the same provider, including after streaming.
+Keep the half width at least twice the collision spacing and below the
+planet radius. Existing planet limits apply, including 64 embedded patches
+and total absolute height bound below one quarter of the radius.
+
+Attached native Terrain V2 assets pin the whole provider fingerprint. A
+stamp synchronously recooks **every** attached chart on this planet, even
+outside the footprint. It adds the radial change to the existing local
+sculpt and preserves layer weights. The outer samples remain tied to the
+provider. Save the generated sources and assets with the scene. An invalid
+candidate leaves the live scene unchanged, though unused cook files may
+remain. The operation refuses unfinished edits, volume edits on any attached
+chart, invalid bindings and more than 524,288 attached cells or 1,024 chunks.
+Projected mesh rims extend by up to 0.5 mm in chart coordinates to cover
+rounding at separately transformed edges. This is not a guarantee against
+arbitrary floating-origin or LOD error.
+
+Local paint, flatten, smooth and excavation remain local Terrain V2 tools.
+Native replacement charts still require interior face tiles. A provider
+stamp can cross a face boundary without creating a replacement chart there.
+Roads, water and navigation links are separate workflows.
+
+Run the four-chart and rotated cube-corner checks with
+`python3 tools/workspace_storage.py run -- python3 -B tests/desktop_planet_stamp.py BUILD NEW_DIRECTORY`.
+
 M84 bounded volumes and M75 terrain can still be ordinary nearby streamed assets.
 This radial height representation cannot itself make caves/overhangs or edit
 volumetric holes through the sphere; no such integration is claimed.

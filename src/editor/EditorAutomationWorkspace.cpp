@@ -899,6 +899,44 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         return;
     }
 
+    if (std::string(route) == "planet-stamp") {
+        auto &viewport = app.m_sceneViewport;
+        if (frame == 12) {
+            doc.Select(3);
+            viewport.camera.SetPose({},180.f,-65.f);
+            viewport.camera.LookAt(glm::vec3(0),44);
+        }
+        auto count = [&] { return doc.GetScene().Find(3)->planet->patches.size(); };
+        if (frame == 20 || frame == 32) {
+            auto *panel = ImGui::FindWindowByName("Inspector");
+            if (panel) ImGui::ActivateItemByID(panel->GetID("Sculpt across planet"));
+        }
+        if (frame == 24 || frame == 25) io.AddKeyEvent(ImGuiKey_Escape,frame==24);
+        if (frame == 30) navigationCheck(ui.session.active != EditorToolSession::PlanetStamp &&
+                                         !doc.IsDirty() && !count(),"cancel planet stamp");
+        const auto &v = ui.workspace.viewport;
+        if (frame == 36 || frame == 42 || frame == 44)
+            ViewportPointer(v.position+v.size*.5f,frame==36?-1:int(frame==42));
+        if (frame == 40) {
+            navigationCheck(ui.session.active==EditorToolSession::PlanetStamp,"planet tool active");
+            screenshot(std::string(autotest)+".preview.png");
+        }
+        if (frame == 50) {
+            std::fprintf(stderr,"[planet stamp] %s\n",ui.status.c_str());
+            navigationCheck(doc.IsDirty() && count()==1,"one geographic stamp");
+        }
+        chord(52,ImGuiKey_Z);
+        if (frame == 59) navigationCheck(!doc.IsDirty() && !count(),"undo geographic stamp");
+        chord(61,ImGuiKey_Y);
+        if (frame == 68) navigationCheck(doc.IsDirty() && count()==1,"redo geographic stamp");
+        chord(70,ImGuiKey_S);
+        if (frame==100) {
+            navigationCheck(!doc.IsDirty() && count()==1,"saved geographic stamp");
+            screenshot(std::string(autotest)+".applied.png");
+        }
+        if (frame==106) app.m_quit=true;
+        return;
+    }
     if (std::string(route) == "water-relocate") {
         if (frame == 16) {
             EditorRequests requests;

@@ -539,6 +539,22 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     // specialist, a planet patch and Live Play have their own primary controls.
     if (state.inspectorTask.empty() && liveScripts.empty() && !landTools)
         PinnedTransform(doc, *o);
+    if (state.mode == EditorMode::Edit && !state.view2D && state.inspectorTask.empty() &&
+        (o->planet || (o->landscape && o->landscape->planet))) {
+        auto &tool = state.session;
+        const bool placing = tool.active == EditorToolSession::PlanetStamp && tool.stampOwner == o->id;
+        ImGui::BeginDisabled(tool.roadDirty || tool.waterDirty);
+        if (ImGui::Button(placing ? "Cancel planet stamp" : "Sculpt across planet", {-1, 0})) {
+            tool.active = placing ? EditorToolSession::Select : EditorToolSession::PlanetStamp;
+            tool.stampOwner = o->id;
+        }
+        ImGui::EndDisabled();
+        if (placing) {
+            ImGui::InputDouble(InspectorFieldLabel("Half width (m)"), &tool.stampRadius, 1, 10, "%.2f");
+            ImGui::InputDouble(InspectorFieldLabel("Raise / lower (m)"), &tool.stampHeight, .25, 1, "%.2f");
+            ImGui::TextWrapped("Click the globe to place one hill or hollow. Negative lowers. Esc cancels.");
+        }
+    }
     if (!state.inspectorTask.empty()) {
         const bool back = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) &&
                           !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&

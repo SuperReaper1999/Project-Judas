@@ -1,0 +1,132 @@
+"""Guarded desktop test: desktop_planet_stamp.py BUILD NEW_DIRECTORY."""
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def vector(*v):
+    return ' '.join(map(str, v))
+
+
+def patch(build, root, template, index, x, z):
+    # Four independently projected +Y charts around the north pole.
+    name = f'quarter{index}'
+    src = root/'Authoring'/(name+'.judasterrain2')
+    dest = root/'Assets/terrain'
+    author = build/'judas_terrain_author'
+    subprocess.run([author,'v2-planet',src.parent/'planet.json',src,str(x), '1',str(z),'32'],check=True)
+    subprocess.run([author,'v2-native',src,dest/(name+'.judasmodel')],check=True)
+    obj = template.replace('object 1 ', f'object {10+index} ')
+    for ext in ('judasmodel','judasterrain','preview.tga'):
+        meta = (dest/('highlands.'+ext+'.judasmeta')).read_text()
+        key = re.search(r'id "([^"]+)"',meta)[1]
+        new = str(1+index)+key[1:]
+        (dest/(name+'.'+ext+'.judasmeta')).write_text(meta.replace(key,new).replace('highlands.',name+'.'))
+        obj = obj.replace(key,new)
+    # Model +Y is the centre ray. Project +X onto its tangent plane.
+    length = math.sqrt(x*x+1+z*z)
+    a,b,c = x/length,1/length,z/length
+    k = math.hypot(b,c)
+    w = math.sqrt(1+k+b+b/k)/2
+    quat = vector(w,(c+c/k)/(4*w),a*c/k/(4*w),(-a*b/k-a)/(4*w))
+    obj = re.sub(r' rotation .*',' rotation '+quat,obj)
+    obj = obj.replace('position 0 0 0','position '+vector(a*1000,b*1000-1000,c*1000))
+    return re.sub(r'^ nav\..*\n','',obj,flags=re.M)
+
+
+def fixture(build, out, charts):
+    root = out/'game'
+    shutil.copytree(ROOT/'projects/terrain_v2_planet_workshop',root)
+    scene = root/'Scenes/highlands.judas'
+    text = scene.read_text()
+    original = re.search(r'^object 1 .*?^end\n',text,re.M|re.S)[0]
+    replacement = ''
+    if charts:
+        for i,(x,z) in enumerate((x,z) for x in (-1,1) for z in (-1,1)):
+            replacement += patch(build,root,original,i,x/128,z/128)
+    else:
+        # Rotate the +X/+Y/+Z cube corner to world up.
+        t = 1/math.sqrt(3)
+        w = math.sqrt((1+t)/2)
+        rotation = [w,-t/(2*w),0,t/(2*w)]
+        text = text.replace('1000,', '1000,\\"rotation\\":'+json.dumps(rotation)+',',1)
+    text = text.replace(original,replacement)
+    text = re.sub(' world-origin .*',' world-origin 0 1000 0',text)
+    text = re.sub(' position -92.*',' position 0 -1000 0',text)
+    text = re.sub(' position 0.055.*',' position 0 4 0',text)
+    text = re.sub(r"^ ui[.].*\n","",text,flags=re.M)
+    scene.write_text(text)
+    (root/'Assets/scripts/explorer.js').write_text("""import {world,physics,console} from 'judas';
+export default class Probe {
+ constructor({entity}){this.entity=entity;}
+ update(){
+  const p=world.entity('3');
+  this.ready=p.preparePlanetCollision(world.toAbsolute(this.entity.transform.position));
+ }
+ fixedUpdate(){
+  if(!this.ready || this.done)return;
+  const hits=[];
+  for(const x of [-1,0,1])for(const z of [-1,0,1]){
+   const h=physics.raycast({x,y:8,z},{x:0,y:-1,z:0},16,{ignored:[this.entity]});
+   hits.push(h?h.point.y:-100);
+  }
+  console.log("PLANET "+JSON.stringify(hits));
+  this.done=true;
+ }
+ presentationUpdate(){
+  world.setView({position:{x:0,y:14,z:20},rotation:{w:.9659258,x:-.258819,y:0,z:0}},60);
+ }
+}
+""")
+    return root/'terrain_v2_planet_workshop.judasproj',scene
+
+
+def check(build,out,charts,api,size):
+    out.mkdir(parents=True)
+    project,scene=fixture(build,out,charts)
+    env=dict(os.environ,SDL_AUDIODRIVER='dummy',JUDAS_GRAPHICS=api)
+    for key in ('CONFIG','STATE','CACHE','DATA'):
+        env['XDG_'+key+'_HOME']=str(out/key)
+    if size=='1920x1080':
+        env['JUDAS_EDITOR_AUTOTEST_1080']='1'
+    def launch(name,**args):
+        log=out/(name+'.log')
+        with log.open('w') as f:
+            subprocess.run([build/'judas_editor',project],cwd=ROOT,timeout=150,check=True,
+                           env=dict(env,JUDAS_EDITOR_AUTOTEST=str(out/name),**args),
+                           stdout=f,stderr=subprocess.STDOUT)
+        data=log.read_text()
+        assert ('renderer=Vulkan' in data)==(api=='vulkan') and 'FAIL' not in data,log
+        return data
+    edit=launch('edit',JUDAS_EDITOR_AUTOTEST_COMMANDS='planet-stamp')
+    assert '[drawable] '+size in edit and 'saved geographic stamp: PASS' in edit
+    if charts:
+        ids=re.findall('terrain.asset "([^"]+)"',scene.read_text())
+        assert len(set(ids))==len(ids)==4
+        grids=[json.loads((project.parent/'Authoring'/('planet-'+key+'.judasterrain2')).read_text()) for key in ids]
+        a,b,c,d=[g['heights'] for g in grids]
+        assert a[-33:]==b[:33] and c[-33:]==d[:33]
+        assert a[32::33]==c[::33] and b[32::33]==d[::33]
+        assert 1.95<a[-1]<=2
+    for suffix in ['0.play','0.drive','0.resident','0.capture','1.quit']:
+        (out/('play.'+suffix)).touch()
+    play=launch('play',JUDAS_EDITOR_AUTOTEST_PLAY_SIZE='1',JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES='1')
+    assert 'finished 0' in play and 'diagnostics=0' in play, out
+    hits=json.loads(re.search(r'PLANET (\[.*?\])',play)[1])
+    assert len(hits)==9 and min(hits)>1.85 and max(hits)<=2.01,hits
+    print(api,size,charts,hits,flush=True)
+
+
+if __name__=='__main__':
+    build,out=(Path(x).resolve() for x in sys.argv[1:])
+    for api in ('opengl','vulkan'):
+        for size in ('1280x720','1920x1080'):
+            for charts in (True,False):
+                check(build,out/(api+size+str(charts)),charts,api,size)

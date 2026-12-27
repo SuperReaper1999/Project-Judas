@@ -72,16 +72,15 @@ independently cooked meshes.
 Connected authoring sequence on Experimental:
 
 1. Roads and junctions now use the connected preview. Explicit grading
-   publishes changed owners together with the road. Step 4 is planned.
+   publishes changed owners together with the road.
 2. Basic Water uses the old and new beds together. Moving a channel restores
    the old margins from dry snapshots and updates one shared recipe.
 3. Advanced Water checks the actual domain against the scene budget of
    262,144 cells independently of the number of terrain owners.
-4. Planets. Resolve neighbours by planet identity and cube-face coordinates.
-   Map samples through the chart projection, account for rotated edges and
-   physical resolution, and validate shared radial heights against the planet
-   provider. Existing source3 rims are protected. Crossing a planar seam
-   does not exercise that contract.
+4. [Sculpt across planet](PLANETARY_TERRAIN.md#sculpt-across-planet-experimental)
+   adds a radial hill or hollow across projected charts, including cube-face
+   transitions on the underlying globe. Local source3 brushes retain their
+   protected rims.
 
 Runtime publication stays separate. [Gameplay terrain](judasjs/terrain.md)
 uses immutable backing and bounded sample overlays, including the existing

@@ -1,3 +1,4 @@
+#include "PlanetStamp.h"
 #include "../lighting/ShadowSystem.h"
 #include "EditorPlaySession.h"
 #include "InteractivePlay.h"
@@ -653,7 +654,51 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     } else session.world = {};
     session.roadDirty = roadHistory.Dirty();
     session.waterDirty = lakeHistory.Dirty();
-    if (roadActive || lakeActive) {
+    const bool stamping = session.active == Tool::PlanetStamp;
+    if (stamping) {
+        const auto &doc = context.document;
+        const auto &scene = doc.GetScene();
+        const auto *selected = scene.Find(session.stampOwner);
+        const auto *owner = selected && selected->landscape ? scene.Find(selected->landscape->planet) : selected;
+        gizmoLines.Clear();
+        if (escape || io.AppFocusLost || !context.panels.showInspector || context.panels.view2D ||
+            doc.Selection().size() != 1 || doc.Selected() != session.stampOwner || !owner || !owner->planet ||
+            context.phase != EditorPanelPhase::Edit) {
+            session.active = Tool::Select;
+        } else if (viewportOwnsMouse) {
+            glm::vec3 ro, rd;
+            ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), ro, rd);
+            const auto &p = *owner->planet;
+            const auto origin = scene.Settings().worldOrigin;
+            glm::dvec3 n;
+            const bool hit = PlanetStamp::Pick(p, origin + glm::dvec3(ro), rd, n);
+            if (hit && session.stampRadius > 0 && session.stampRadius < p.radius) {
+                const PlanetSurface surface(p);
+                const auto x = glm::normalize(glm::cross(std::abs(n.y)<.8 ? glm::dvec3(0,1,0) : glm::dvec3(1,0,0),n));
+                const auto y = glm::cross(n,x);
+                glm::vec3 last{};
+                for (int i=0; i<=48; ++i) {
+                    const double a = i * 6.283185307179586 / 48;
+                    const auto offset = (x*std::cos(a) + y*std::sin(a)) /
+                                        std::max(std::abs(std::cos(a)), std::abs(std::sin(a)));
+                    const glm::vec3 point(surface.Point(n*p.radius + session.stampRadius*offset) - origin);
+                    if (i) gizmoLines.Line(last,point,{1,.8f,.1f});
+                    last=point;
+                }
+            }
+            if (ImGui::IsMouseClicked(0)) {
+                auto &message = context.panels.status;
+                if (!hit) message = "Click the selected planet inside its horizon.";
+                else if (terrain && (terrain->Pending() || terrain->Busy()))
+                    message = "Finish the local landscape edit first.";
+                else if (PlanetStamp::Apply(context, owner->id, n, session.stampRadius, session.stampHeight, message)) {
+                    message = "Planet surface updated. Save the scene.";
+                    session.active = Tool::Select;
+                }
+            }
+        }
+    }
+    if (stamping || roadActive || lakeActive) {
         brushOwns = true;
         hoverAxis = GizmoAxis::None;
     } else if (session.active == Tool::Select || terrainTarget || (tilemapEditor && tilemapEditor->painting)) {

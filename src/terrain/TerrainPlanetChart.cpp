@@ -4,6 +4,7 @@
 #include "TerrainSource.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace TerrainV2 {
@@ -162,7 +163,17 @@ bool ProjectPlanetChunk(const PlanetChart &chart, Chunk &output, std::string &er
     // double-precision planetary origin. There are no float32 planet radii.
     chunk.anchor = glm::vec3(anchor);
     for (auto &vertex : chunk.mesh.vertices) {
-        const glm::dvec3 point = glm::vec3(oldAnchor + vertex.position);
+        glm::dvec3 point = glm::vec3(oldAnchor + vertex.position);
+        // Neighbouring source3 charts narrow their anchors and rotations
+        // independently. Cover the rounding gap at the outside rim in both
+        // render and collision geometry, without changing radial samples.
+        if (!chart.rim.empty()) {
+            const double half = .5 * chart.span;
+            const double guard = std::min(.0005, 4 * double(std::numeric_limits<float>::epsilon()) * chart.span);
+            for (int axis : {0, 2})
+                if (std::abs(std::abs(point[axis]) - half) <= guard)
+                    point[axis] = std::copysign(half + guard, point[axis]);
+        }
         if (!std::isfinite(glm::dot(point, point)) || point.y <= -chart.radius * .5 ||
             !std::isfinite(glm::dot(vertex.normal, vertex.normal)) ||
             glm::length(vertex.normal) < 1e-10f ||

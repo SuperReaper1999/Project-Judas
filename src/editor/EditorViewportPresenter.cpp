@@ -241,6 +241,8 @@ void EditorViewportPresenter::DrawScene(EditorContext &context, EditorSceneViewp
                 activity += "   |   Both tiles";
                 target = nullptr;
             }
+        } else if (tool.active == EditorToolSession::PlanetStamp) {
+            activity = tool.stampHeight < 0 ? "Lower planet   /   Click to place   Esc to cancel" : "Raise planet   /   Click to place   Esc to cancel";
         } else if (tool.active == EditorToolSession::Brush) {
             activity = tool.brushLabel;
             if (LandscapeScope::Tile(land) && LandscapeScope::Tile(other)) {

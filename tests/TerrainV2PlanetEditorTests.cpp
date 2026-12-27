@@ -4,7 +4,7 @@
 #include "ScreenshotWriter.h"
 #include "editor/TerrainPlanetPreview.h"
 #include "editor/TerrainV2Editor.h"
-#include "editor/TerrainV2Editor.h"
+#include "editor/PlanetStamp.h"
 #include "editor/TerrainV2Inspector.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -143,6 +143,17 @@ int main(int argc, char **argv) {
         check(document.GetScene().Find(id)->navigationSurface.has_value(),
               "Inspector enables source-owned navigation on projected terrain");
         check(document.SaveAs((root / "Scenes/main.judas").string(), error), error);
+        EditorContext ctx{document, project, state, requests, host, host.Assets()};
+        const auto originalAsset = document.GetScene().Find(id)->landscape->asset;
+        const auto axis = glm::normalize(chart.ModelOrigin());
+        check(!PlanetStamp::Apply(ctx, 1, axis, 12, 400, error) && !document.IsDirty(),
+              "over-budget stamp leaves document clean");
+        check(!PlanetStamp::Apply(ctx, 1, axis, 12, -2, error) &&
+                  error.find("volume edits") != std::string::npos &&
+                  document.GetScene().Find(id)->landscape->asset == originalAsset &&
+                  document.GetScene().Find(1)->planet->patches.empty() && !document.IsDirty(),
+              "refuse to recook through a cave without changing its planet or revision");
+        error.clear();
         RuntimeWorld world;
 
         check(world.Build(document.GetScene(), &host.Resources(), error), error);
