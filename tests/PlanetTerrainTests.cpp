@@ -7,7 +7,42 @@
 #include <random>
 static unsigned checks=0,failures=0;
 void check(bool ok,const char* name){++checks;if(!ok){++failures;std::printf("FAIL %s\n",name);}}
-int main(){using V=glm::dvec3;PlanetSettings config;std::string error;check(ValidatePlanetSettings(config,error),"default precision terrain settings valid");PlanetSurface sphere(config);
+// A carved basin and an opposite raised patch have distinct signed extrema.
+// Use the Water Review raster densities with all nonzero samples off-centre.
+static void checkPatchBounds() {
+    PlanetSettings settings;
+    settings.radius = 1000;
+    const PlanetSurface bare(settings);
+    auto patch = [](double pole, unsigned n, double extremum) {
+        PlanetHeightPatch p;
+        p.direction = {0, pole, 0};
+        p.extent = 48;
+        p.resolution = n;
+        p.heights.assign(n * n, 0);
+        p.heights[p.heights.size() - n - 2] = extremum;
+        return p;
+    };
+    settings.patches = {patch(1, 97, -.25), patch(-1, 193, .75)};
+    const PlanetSurface carved(settings);
+    const PlanetTileKey north{2, 15, 16384, 16384}, south{3, 15, 16384, 16384};
+    const double cell = 2000. / (32768 * settings.segments);
+    check(carved.MaximumHeight() == 1, "opposite extrema both contribute to the height bound");
+    check(std::abs(carved.Error(north) - bare.Error(north) - 2 * cell) < 1e-12 &&
+          std::abs(carved.Error(south) - bare.Error(south) - 12 * cell) < 1e-12,
+          "view error uses each overlapping patch's own absolute maximum and resolution");
+    const auto base = bare.TileRadius(north);
+    const double chord = (base - .001) / settings.radius;
+    const double arc = 2 * std::asin(chord * .5) * settings.radius;
+    check(std::abs(carved.TileRadius(north) - (base + chord + 14 * arc)) < 1e-10,
+          "collision reach still includes both patch variations");
+    settings.patches[0] = patch(1, 97, -.5);
+    const PlanetSurface edited(settings);
+    check(edited.MaximumHeight() == 1.25 && carved.MaximumHeight() == 1 &&
+          std::abs(edited.Error(north) - carved.Error(north) - 2 * cell) < 1e-12,
+          "replacing a surface refreshes bounds without changing the old revision");
+}
+
+int main(){checkPatchBounds();using V=glm::dvec3;PlanetSettings config;std::string error;check(ValidatePlanetSettings(config,error),"default precision terrain settings valid");PlanetSurface sphere(config);
  double maxPosition=0,maxBoundary=0,maxMorph=0;unsigned fineLevel=22;
  for(unsigned face=0;face<6;++face){const auto d=PlanetSurface::Direction(face,.125,-.25);const auto k=PlanetSurface::Locate(d,fineLevel);auto tile=BuildPlanetTile(sphere,k,16);auto mesh=tile.Mesh(1,1);check(mesh.vertices.size()==1920,"bounded nonindexed tile with skirts");for(size_t i=0;i<tile.points.size();++i){const V reconstructed=tile.origin+V(glm::vec3(tile.points[i]-tile.origin));maxPosition=std::max(maxPosition,glm::length(reconstructed-tile.points[i]));}auto parent=tile.Mesh(0);for(size_t i=0;i<parent.vertices.size();++i)check(std::isfinite(parent.vertices[i].position.x),"morph parent finite");
   for(unsigned y=0;y<=16;++y){auto a=sphere.GridPoint(k,16,y,16);auto next=k;next.x++;if(next.x<(1u<<fineLevel))maxBoundary=std::max(maxBoundary,glm::length(a-sphere.GridPoint(next,0,y,16)));}

@@ -1,5 +1,6 @@
 #include "Application.h"
 #include "PlanetTiles.h"
+#include "PlanetSeams.h"
 #include "EngineHost.h"
 #include "InteractivePlay.h"
 #include "RuntimeWorld.h"
@@ -17,12 +18,6 @@
 using J=nlohmann::json;using V=glm::dvec3;
 static unsigned checks=0,failures=0;void check(bool v,const char* label){++checks;failures+=!v;std::printf("%s %s\n",v?"PASS":"FAIL",label);std::fflush(stdout);}
 static double percentile(std::vector<double> v,double f){if(v.empty())return 0;std::sort(v.begin(),v.end());return v[size_t((v.size()-1)*f)];}
-double seams(const PlanetTiles& planet){const auto& surface=planet.surface;const auto n=surface.settings.segments;auto list=planet.Leaves();std::set<PlanetTileKey> keys(list.begin(),list.end());double worst=0;
- auto find=[&](V d){auto k=PlanetSurface::Locate(d,26);while(k.level&&!keys.count(k))k=k.Parent();return k;};
- auto sample=[&](PlanetTileKey k,V d){auto uv=PlanetSurface::FaceCoordinates(k.face,d);double count=1u<<k.level,sx=std::clamp(((uv.x+1)*.5*count-k.x)*n,0.,double(n)),sy=std::clamp(((uv.y+1)*.5*count-k.y)*n,0.,double(n));unsigned x=std::min(unsigned(sx),n-1),y=std::min(unsigned(sy),n-1);double u=sx-x,v=sy-y;auto a=planet.RenderPoint(k,x,y),c=planet.RenderPoint(k,x+1,y+1);return v<=u?a*(1-u)+planet.RenderPoint(k,x+1,y)*(u-v)+c*v:a*(1-v)+c*u+planet.RenderPoint(k,x,y+1)*(v-u);};
- for(auto k:list)for(unsigned edge=0;edge<4;++edge)for(unsigned i=0;i<=n;++i){unsigned x=edge<2?(edge?n:0):i,y=edge<2?i:(edge==3?n:0);double count=1u<<k.level,u=2*(k.x+double(x)/n)/count-1,v=2*(k.y+double(y)/n)/count-1,epsilon=std::ldexp(1.,-int(k.level))*1e-5;auto d=PlanetSurface::Direction(k.face,u,v);auto other=find(PlanetSurface::Direction(k.face,u+(edge==0?-epsilon:edge==1?epsilon:0),v+(edge==2?-epsilon:edge==3?epsilon:0)));worst=std::max(worst,glm::length(planet.RenderPoint(k,x,y)-sample(other,d)));}
- return worst;
-}
 int main(int argc,char** argv){if(argc<3)return 2;std::filesystem::path project=std::filesystem::absolute(argv[1]),out=std::filesystem::absolute(argv[2]);std::filesystem::create_directories(out);ApplicationControl control;control.hidden=true;control.frameSeconds=[](float){return 1.f/60;};V savedProbe{0},restoredProbeVelocity{0};double restoredProbeTime=0;
  double maximumSeam=0;
  unsigned frame=0,phase=0,phaseFrames=0;bool done=false;uint64_t request=0;std::string error;RuntimeWorld* original=nullptr;std::vector<double> fixed,render,prep,collision,selection,build,upload,cpuFrames,steadyRender;unsigned maximumLeaves=0,maximumResident=0,maximumColliders=0;std::chrono::steady_clock::time_point start;Window* window=nullptr;
@@ -34,7 +29,7 @@ int main(int argc,char** argv){if(argc<3)return 2;std::filesystem::path project=
   if(!w.Scripts())return;
   if(!w.Scripts()->Diagnostics().empty()){for(auto d:w.Scripts()->Diagnostics())std::printf("SCRIPT %s\n",d.message.c_str());check(false,"planetary project scripts stay healthy");done=true;w.UI().RequestQuit();return;}
   auto* planet=w.Planet(1);if(!planet)return;const auto s=state(w);const auto mode=s.value("mode","");const auto& stats=planet->State();fixed.push_back(play.LastFixedStepMilliseconds());render.push_back(play.LastSceneMilliseconds());prep.push_back(stats.prepareMs);cpuFrames.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());if(mode=="ground"&&phaseFrames>60)steadyRender.push_back(play.LastSceneMilliseconds());maximumLeaves=std::max(maximumLeaves,stats.leaves);maximumResident=std::max(maximumResident,stats.resident);maximumColliders=std::max(maximumColliders,stats.colliders);collision.push_back(stats.collisionMs);selection.push_back(stats.selectionMs);build.push_back(stats.buildMs);upload.push_back(stats.uploadMs);
-  if(frame%80==0){const auto gap=seams(*planet);maximumSeam=std::max(maximumSeam,gap);check(gap<.0001,"actual mixed-LOD morph grids agree across independently located neighbouring faces/tiles");}
+  if(frame%80==0){const auto gap=MaximumPlanetSeam(*planet);maximumSeam=std::max(maximumSeam,gap);check(gap<.0001,"actual mixed-LOD morph grids agree across independently located neighbouring faces/tiles");}
   auto screenshot=[&](const char* name){std::vector<unsigned char> pixels;h.GetRenderer().CaptureFrame(h.GetWindow().Width(),h.GetWindow().Height(),pixels);check(WriteRgbPng((out/name).string(),h.GetWindow().Width(),h.GetWindow().Height(),pixels),"actual planetary lab frame captured");};
   if(phase==0&&mode=="ground"&&phaseFrames>120){const auto id=std::stoull(s.at("actor").get<std::string>());auto* m=w.RuntimeCharacter(id);check(m&&m->result.supported,"ordinary JS spawns a real supported motor on Earth-sized terrain");check(stats.leaves<=384&&stats.resident<=768&&stats.colliders<=96,"visual and physical residency obey independent budgets");screenshot("ground.png");window->QueueTestPhysical("key:E",1);phase=1;phaseFrames=0;}
   if(phase==1&&phaseFrames==2)window->QueueTestPhysical("key:E",0);

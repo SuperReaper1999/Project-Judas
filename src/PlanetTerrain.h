@@ -65,6 +65,8 @@ public:
  double TileRadius(PlanetTileKey)const;
 private:
  Height m_source;double m_heightBound=0,m_curvature=0;
+ // One immutable bound per authored raster, in settings.patches order.
+ std::vector<double> m_patchMaxima;
 };
 struct PlanetTileData {
  PlanetTileKey key;glm::dvec3 origin{0};

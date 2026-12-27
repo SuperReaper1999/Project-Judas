@@ -1,6 +1,7 @@
 #include "CollisionAsset.h"
 #include "EngineHost.h"
 #include "PlanetTiles.h"
+#include "PlanetSeams.h"
 #include "ScreenshotWriter.h"
 #include "terrain/TerrainMesher.h"
 #include "terrain/TerrainPlanetChart.h"
@@ -91,6 +92,20 @@ int main(int argc, char **argv) {
         draw(false, projection, view);
         float depth = 1;
         glReadPixels(128, 128, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &depth);
+        if (!(depth > 0 && depth < 1)) {
+            GLint viewport[4]{}, fb = -1;
+            const auto glError = glGetError();
+            glGetIntegerv(GL_VIEWPORT, viewport);
+            glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb);
+            std::vector<float> plane(256 * 256, -1);
+            glReadPixels(0, 0, 256, 256, GL_DEPTH_COMPONENT, GL_FLOAT, plane.data());
+            std::cerr << "Base depth " << depth << " repeated " << plane[128 * 256 + 128]
+                      << " min " << *std::min_element(plane.begin(), plane.end())
+                      << " max " << *std::max_element(plane.begin(), plane.end())
+                      << " error " << glError << " framebuffer " << fb
+                      << " viewport " << viewport[2] << " x " << viewport[3] << '\n';
+            capture("base-failed.png");
+        }
         check(depth > 0 && depth < 1, "negative control: original planet draws over the pit");
         renderer.EndFrame();
         check(planet.SetTerrainCutouts({{key, 7}}, error), error);
@@ -155,6 +170,18 @@ int main(int argc, char **argv) {
               "replacement activation retains visual residency bound");
         capture("rim.png");
         renderer.EndFrame();
+        // Drive the same leaf budget around a cube corner while the cutout
+        // remains pinned. A stationary scene would miss stale morph uploads.
+        const auto initialLeaves = planet.Leaves();
+        double worstGap = 0;
+        for (unsigned step = 0; step < 40; ++step) {
+            auto eye = 1003. * glm::normalize(glm::dvec3(1., 1.16 - step * .008, .96 + step * .002));
+            planet.Prepare(renderer, eye, origin, 1., 720, 1. / 30);
+            if (step % 4 == 3) worstGap = std::max(worstGap, MaximumPlanetSeam(planet));
+        }
+        check(planet.Leaves() != initialLeaves, "camera traversal actually changed the selected tiles");
+        check(worstGap < .0001, "mixed-level moving rims and cube seams stay below 0.1 mm");
+        std::cout << "Maximum moving seam (m) " << worstGap << '\n';
         check(glGetError() == GL_NO_ERROR, "planet replacement has no GL error");
         for (auto [mesh, _] : meshes)
             renderer.DestroyMesh(mesh);

@@ -77,9 +77,15 @@ remain separate. A coarse/fine boundary straightens the fine edge; severe budget
 exhaustion can still lose detail, and lighting is not an industrial smooth-surface
 continuity guarantee.
 
-Steady meshes are retained. A small Morton interval index resolves neighbours;
-only tiles whose own/seam-dependency morph changed are uploaded. Counts and a
-256 MiB conservative CPU/GPU geometry estimate limit authored configurations.
+Each surface revision stores the maximum absolute height of each raster once.
+Selection and collision use these same bounds even on an edited lake bed.
+A Morton index finds the coarsest owner of each open edge and each corner.
+Rendered tiles share vertices within a tile and keep their triangle indices
+while morphing. Only changed positions require a mesh update. Use the
+**Planet terrain preparation** profiler scope and its selection, build and
+upload counters when assessing camera movement. The upload counter includes
+CPU work to resolve the seams. Counts and a 256 MiB conservative CPU/GPU
+geometry estimate limit authored configurations.
 No per-planet worker threads or unbounded generated-asset cache are introduced.
 
 ## Collision, motion and arbitrary gravity

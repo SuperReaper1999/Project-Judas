@@ -143,48 +143,88 @@ PlanetTileKey PlanetTiles::LeafAt(V d) const {
 V PlanetTiles::RenderPoint(PlanetTileKey key, unsigned x, unsigned y) const {
     return m_tiles.at(key).resolved.at(size_t(y) * (surface.settings.segments + 1) + x);
 }
-V PlanetTiles::ResolvePoint(PlanetTileKey key, unsigned x, unsigned y) const {
-    const unsigned n = surface.settings.segments;
-    const auto &t = m_tiles.at(key);
-    const auto i = size_t(y) * (n + 1) + x;
-    if (x && y && x < n && y < n)
-        return glm::mix(t.data.parentPoints[i], t.data.points[i], t.morph);
-    // All owners of an edge select the same coarsest incident leaf. Fine edge
-    // vertices lie on THAT leaf's actual triangle, including its morph state.
-    // This also welds across cube faces; no face-specific neighbour table.
+void PlanetTiles::RefreshMesh(Tile &tile) {
+    const auto key = tile.data.key;
+    const auto n = surface.settings.segments;
     const double count = double(1u << key.level);
-    auto model = PlanetSurface::Direction(key.face, 2 * (key.x + double(x) / n) / count - 1,
-                                          2 * (key.y + double(y) / n) / count - 1);
-    auto uv = PlanetSurface::FaceCoordinates(key.face, model);
     const double epsilon = std::ldexp(1., -int(key.level)) * 1e-5;
-    PlanetTileKey common = key;
-    double alpha = t.morph;
-    for (int dy = (y == 0 ? -1 : 0); dy <= (y == n ? 1 : 0); ++dy)
-        for (int dx = (x == 0 ? -1 : 0); dx <= (x == n ? 1 : 0); ++dx) {
-            auto other = LeafAt(
-                PlanetSurface::Direction(key.face, uv.x + dx * epsilon, uv.y + dy * epsilon));
-            if (other.level < common.level) {
-                common = other;
-                alpha = m_tiles.at(other).morph;
-            } else if (other.level == common.level) {
-                alpha = std::min(alpha, m_tiles.at(other).morph);
-                if (other < common)
-                    common = other;
+
+    // On a dyadic cube face, an equal or coarser neighbour spans the
+    // entire open edge. Finer neighbours follow this edge, never own it.
+    // Resolve the four edges and four corners separately. Keep the same
+    // canonical coarsest owner, tie order and minimum incident morph.
+    struct Boundary { const Tile *owner; double alpha; };
+    std::array<Boundary, 9> boundary{};
+    std::set<PlanetTileKey> keys{key};
+    for (unsigned y = 0; y < 3; ++y) {
+        for (unsigned x = 0; x < 3; ++x) {
+            if (x == 1 && y == 1) continue;
+            const auto ray = PlanetSurface::Direction(key.face, 2 * (key.x + x * .5) / count - 1,
+                                                      2 * (key.y + y * .5) / count - 1);
+            const auto uv = PlanetSurface::FaceCoordinates(key.face, ray);
+            auto &edge = boundary[3 * y + x];
+            edge = {&tile, tile.morph};
+            for (int dy = y == 0 ? -1 : 0; dy <= (y == 2 ? 1 : 0); ++dy) {
+                for (int dx = x == 0 ? -1 : 0; dx <= (x == 2 ? 1 : 0); ++dx) {
+                    const auto other = LeafAt(PlanetSurface::Direction(
+                        key.face, uv.x + dx * epsilon, uv.y + dy * epsilon));
+                    if (other.level > key.level || other == key) continue;
+                    keys.insert(other);
+                    const auto &neighbour = m_tiles.at(other);
+                    const auto common = edge.owner->data.key;
+                    if (other.level < common.level) {
+                        edge = {&neighbour, neighbour.morph};
+                    } else if (other.level == common.level) {
+                        edge.alpha = std::min(edge.alpha, neighbour.morph);
+                        if (other < common) edge.owner = &neighbour;
+                    }
+                }
             }
         }
-    const auto &owner = m_tiles.at(common);
-    const auto &shared = owner.data;
-    if (common.level < key.level)
-        return storedPoint(shared, owner.resolved, model, n);
-    auto p = storedPoint(shared, shared.points, model, n);
-    if (common.level)
-        p = glm::mix(storedPoint(shared, shared.parentPoints, model, n), p, alpha);
-    return p;
-}
-std::vector<std::pair<PlanetTileKey,double>> PlanetTiles::Dependencies(PlanetTileKey key)const{
- std::set<PlanetTileKey> keys{key};const double count=1u<<key.level,epsilon=std::ldexp(1.,-int(key.level))*1e-5;
- for(unsigned y:{0u,1u,2u})for(unsigned x:{0u,1u,2u})if(x!=1||y!=1){const double u=2*(key.x+x*.5)/count-1,v=2*(key.y+y*.5)/count-1;for(int dy=(y==0?-1:0);dy<=(y==2?1:0);++dy)for(int dx=(x==0?-1:0);dx<=(x==2?1:0);++dx){auto other=LeafAt(PlanetSurface::Direction(key.face,u+dx*epsilon,v+dy*epsilon));if(other.level<=key.level)keys.insert(other);}}
- std::vector<std::pair<PlanetTileKey,double>> result;for(auto k:keys){result.emplace_back(k,m_tiles.at(k).morph);if(k.level<key.level)result.emplace_back(k,double(m_tiles.at(k).revision));}return result;
+    }
+
+    std::vector<std::pair<PlanetTileKey, double>> dependencies;
+    dependencies.reserve(keys.size());
+    for (auto k : keys) {
+        const auto &neighbour = m_tiles.at(k);
+        dependencies.emplace_back(k, neighbour.morph);
+        if (k.level < key.level)
+            dependencies.emplace_back(k, double(neighbour.revision));
+    }
+    if (tile.mesh.IsValid() && dependencies == tile.dependencies) return;
+
+    // Coarse tiles have already been resolved this frame. Interpolate
+    // their actual triangles, including any morph along a cube seam.
+    auto point = [&](unsigned x, unsigned y, size_t i) {
+        if (x && y && x < n && y < n)
+            return glm::mix(tile.data.parentPoints[i], tile.data.points[i], tile.morph);
+        auto side = [n](unsigned v) { return v == 0 ? 0 : v == n ? 2 : 1; };
+        const auto &edge = boundary[3 * side(y) + side(x)];
+        const auto &shared = edge.owner->data;
+        const auto direction = PlanetSurface::Direction(key.face,
+            2 * (key.x + double(x) / n) / count - 1, 2 * (key.y + double(y) / n) / count - 1);
+        if (shared.key.level < key.level)
+            return storedPoint(shared, edge.owner->resolved, direction, n);
+        auto p = storedPoint(shared, shared.points, direction, n);
+        if (shared.key.level)
+            p = glm::mix(storedPoint(shared, shared.parentPoints, direction, n), p, edge.alpha);
+        return p;
+    };
+    bool changed = !tile.mesh.IsValid();
+    tile.resolved.resize(tile.data.points.size());
+    for (unsigned y = 0; y <= n; ++y) {
+        for (unsigned x = 0; x <= n; ++x) {
+            const size_t i = size_t(y) * (n + 1) + x;
+            const auto p = point(x, y, i);
+            if (!changed && tile.resolved[i] != p) changed = true;
+            tile.resolved[i] = p;
+        }
+    }
+    if (changed) {
+        Upload(tile);
+        ++tile.revision;
+    }
+    tile.dependencies = std::move(dependencies);
 }
 namespace {
 // Immutable RGBA layer weights, sampled on cube coordinates independent of
@@ -219,17 +259,34 @@ TextureData PaintPage(const PlanetSettings &settings, PlanetTileKey key) {
 }
 }
 void PlanetTiles::Upload(Tile& t) {
-    auto data=t.data;
-    data.points=t.resolved;
-    data.parentPoints=data.points;
-    auto mesh=data.Mesh(1,0);
-    if (!surface.settings.paint.empty()) {
-        for (auto &v : mesh.vertices) v.uv1=v.uv;
-        if (!t.weights.IsValid())
-            t.weights=m_renderer->CreateTexture(PaintPage(surface.settings,data.key));
+    // The morph only changes vertex positions. Keep the same triangle
+    // order and diagonal as PlanetTileData::Mesh, but share each sample
+    // across its incident triangles and send the index buffer just once.
+    const unsigned n = surface.settings.segments, stride = n + 1;
+    const bool painted = !surface.settings.paint.empty();
+    MeshData mesh;
+    mesh.vertices.resize(t.resolved.size());
+    for (unsigned i = 0; i < mesh.vertices.size(); ++i) {
+        auto &v = mesh.vertices[i];
+        v.position = glm::vec3(t.resolved[i] - t.data.origin);
+        v.normal = glm::vec3(t.data.normals[i]);
+        v.uv = {float(i % stride) / n, float(i / stride) / n};
+        if (painted) v.uv1 = v.uv;
     }
-    if(t.mesh.IsValid())m_renderer->UpdateMeshVertices(t.mesh,mesh.vertices);
-    else t.mesh=m_renderer->CreateMesh(mesh);
+    if (t.mesh.IsValid()) {
+        if (!m_renderer->UpdateMeshVertices(t.mesh, mesh.vertices))
+            throw std::runtime_error("planet morph vertex update failed");
+        return;
+    }
+    mesh.indices.reserve(size_t(n) * n * 6);
+    for (unsigned y = 0; y < n; ++y)
+        for (unsigned x = 0; x < n; ++x) {
+            const unsigned a = y * stride + x, b = a + 1, c = b + stride, d = a + stride;
+            mesh.indices.insert(mesh.indices.end(), {a, b, c, a, c, d});
+        }
+    if (painted && !t.weights.IsValid())
+        t.weights = m_renderer->CreateTexture(PaintPage(surface.settings, t.data.key));
+    t.mesh = m_renderer->CreateMesh(mesh);
 }
 void PlanetTiles::Prepare(Renderer& renderer,V eye,V origin,double fov,unsigned pixels,double dt){Prepare(renderer,std::vector<PlanetView>{{eye,fov,pixels}},origin,dt);}
 void PlanetTiles::Prepare(Renderer& renderer,const std::vector<PlanetView>& views,V origin,double dt){(void)origin;const auto start=std::chrono::steady_clock::now();if(m_renderer&&m_renderer!=&renderer)throw std::logic_error("planet renderer owner changed");m_renderer=&renderer;
@@ -259,7 +316,7 @@ void PlanetTiles::Prepare(Renderer& renderer,const std::vector<PlanetView>& view
  for(auto p:parents){bool done=true;for(auto c:children(p))done&=merging.count(c)&&m_tiles.at(c).morph==0;if(done){for(auto c:children(p))m_leaves.erase(c);m_leaves.insert(p);Ensure(p,1).morph=1;}}
  m_stats.buildMs=ms(buildStart);const auto uploadStart=std::chrono::steady_clock::now();IndexLeaves();
  auto ordered=Leaves();std::sort(ordered.begin(),ordered.end(),[](auto a,auto b){return std::tie(a.level,a.face,a.x,a.y)<std::tie(b.level,b.face,b.x,b.y);});
- for(auto k:ordered){auto& t=m_tiles.at(k);auto dependencies=Dependencies(k);if(!t.mesh.IsValid()||dependencies!=t.dependencies){const auto n=surface.settings.segments;t.resolved.resize(t.data.points.size());for(unsigned y=0;y<=n;++y)for(unsigned x=0;x<=n;++x)t.resolved[size_t(y)*(n+1)+x]=ResolvePoint(k,x,y);++t.revision;Upload(t);t.uploaded=t.morph;t.dependencies=std::move(dependencies);}}
+ for(auto k:ordered) RefreshMesh(m_tiles.at(k));
 
  // Retain only direct parents needed for reverse transitions. CPU/GPU products
  // have a hard bound even after an arbitrarily long trip around the planet.

@@ -105,7 +105,21 @@ bool DecodePlanetSettings(const std::string& text,PlanetSettings& out,std::strin
  if(!ValidatePlanetSettings(s,error))throw std::invalid_argument(error);
  s.rotation=glm::normalize(s.rotation);out=std::move(s);error.clear();return true;
  }catch(const std::exception& e){error=e.what();return false;}}
-PlanetSurface::PlanetSurface(PlanetSettings s):settings(std::move(s)){std::string error;if(!ValidatePlanetSettings(settings,error))throw std::invalid_argument(error);for(auto& b:settings.bands){m_heightBound+=std::abs(b.amplitude);m_curvature+=4*std::abs(b.amplitude)*glm::dot(b.wave,b.wave);}for(auto& p:settings.patches)m_heightBound+=patchMax(p);}
+PlanetSurface::PlanetSurface(PlanetSettings s) : settings(std::move(s)) {
+    std::string error;
+    if (!ValidatePlanetSettings(settings, error)) throw std::invalid_argument(error);
+    for (const auto &b : settings.bands) {
+        m_heightBound += std::abs(b.amplitude);
+        m_curvature += 4 * std::abs(b.amplitude) * glm::dot(b.wave, b.wave);
+    }
+    // The same absolute maxima certify height, collision reach and LOD.
+    // Rescanning a carved bed for every tile of every view is unnecessary.
+    m_patchMaxima.reserve(settings.patches.size());
+    for (const auto &patch : settings.patches) {
+        m_patchMaxima.push_back(patchMax(patch));
+        m_heightBound += m_patchMaxima.back();
+    }
+}
 PlanetSurface::PlanetSurface(PlanetSettings s,Height h,double bound,double curvature):PlanetSurface(std::move(s)){require(bool(h)&&std::isfinite(bound)&&bound>=0&&bound<settings.radius*.25&&std::isfinite(curvature)&&curvature>=0,"invalid custom planet source bounds");m_source=std::move(h);m_heightBound=bound;m_curvature=curvature;}
 double PlanetSurface::HeightAt(V d)const{d=unit(d);double h=0;if(m_source)h=m_source(d);else {
  for(auto& b:settings.bands)h+=b.amplitude*std::sin(glm::dot(d*settings.radius,b.wave));
@@ -128,7 +142,16 @@ double PlanetSurface::TileRadius(PlanetTileKey k)const{
  double chord=0;for(unsigned x:{0u,1u})for(unsigned y:{0u,1u}){const double tiles=double(1u<<k.level);auto d=Direction(k.face,2*(k.x+x)/tiles-1,2*(k.y+y)/tiles-1);chord=std::max(chord,glm::length(d-center));}
  const double arc=2*std::asin(std::min(1.,chord*.5))*settings.radius;
  double variation=m_source?2*m_heightBound:0;
- if(!m_source){for(auto& band:settings.bands)variation+=std::min(2*std::abs(band.amplitude),std::abs(band.amplitude)*glm::length(band.wave)*arc);for(auto& patch:settings.patches)variation+=std::min(2*patchMax(patch),8*patchMax(patch)*(patch.resolution-1)/(2*patch.extent)*arc);}
+ if (!m_source) {
+     for (const auto &band : settings.bands)
+         variation += std::min(2 * std::abs(band.amplitude),
+                               std::abs(band.amplitude) * glm::length(band.wave) * arc);
+     for (size_t i = 0; i < settings.patches.size(); ++i) {
+         const auto &patch = settings.patches[i];
+         const double bound = m_patchMaxima[i];
+         variation += std::min(2 * bound, 8 * bound * (patch.resolution - 1) / (2 * patch.extent) * arc);
+     }
+ }
  return (settings.radius+m_heightBound)*chord+variation+.001;
 }
 double PlanetSurface::Error(PlanetTileKey k)const{
@@ -136,7 +159,15 @@ double PlanetSurface::Error(PlanetTileKey k)const{
  if(m_source)error+=std::min(2*m_heightBound,m_curvature*cell*cell);
  else {for(auto& b:settings.bands)error+=std::min(2*std::abs(b.amplitude),4*std::abs(b.amplitude)*glm::dot(b.wave,b.wave)*cell*cell);
   const double count=1u<<k.level;const auto center=Direction(k.face,2*(k.x+.5)/count-1,2*(k.y+.5)/count-1);double cap=0;for(unsigned x:{0u,1u})for(unsigned y:{0u,1u})cap=std::max(cap,std::acos(std::clamp(glm::dot(center,Direction(k.face,2*(k.x+x)/count-1,2*(k.y+y)/count-1)),-1.,1.)));
-  for(auto& p:settings.patches){const auto patchCap=std::atan(std::sqrt(2.)*p.extent/settings.radius);if(std::acos(std::clamp(glm::dot(center,unit(p.direction)),-1.,1.))<=cap+patchCap+1e-8)error+=std::min(2*patchMax(p),8*patchMax(p)*cell*(p.resolution-1)/(2*p.extent));}}
+  for (size_t i = 0; i < settings.patches.size(); ++i) {
+      const auto &p = settings.patches[i];
+      const auto patchCap = std::atan(std::sqrt(2.) * p.extent / settings.radius);
+      if (std::acos(std::clamp(glm::dot(center, unit(p.direction)), -1., 1.)) <= cap + patchCap + 1e-8) {
+          const double bound = m_patchMaxima[i];
+          error += std::min(2 * bound, 8 * bound * cell * (p.resolution - 1) / (2 * p.extent));
+      }
+  }
+ }
  return error;
 }
 V PlanetTrianglePoint(const PlanetSurface& s,PlanetTileKey k,V d,unsigned n){validKey(k);auto uv=PlanetSurface::FaceCoordinates(k.face,d);const double tiles=1u<<k.level,sx=std::clamp(((uv.x+1)*.5*tiles-k.x)*n,0.,double(n)),sy=std::clamp(((uv.y+1)*.5*tiles-k.y)*n,0.,double(n));const unsigned x=std::min(unsigned(sx),n-1),y=std::min(unsigned(sy),n-1);const double u=sx-x,v=sy-y;V a=s.GridPoint(k,x,y,n),c=s.GridPoint(k,x+1,y+1,n);return v<=u?a*(1-u)+s.GridPoint(k,x+1,y,n)*(u-v)+c*v:a*(1-v)+c*u+s.GridPoint(k,x,y+1,n)*(v-u);}
