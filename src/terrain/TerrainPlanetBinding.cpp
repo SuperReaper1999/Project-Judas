@@ -1,6 +1,7 @@
 #include "TerrainPlanetBinding.h"
 #include "AssetDatabase.h"
 #include "PlanetTiles.h"
+#include "PlanetMaterial.h"
 #include "RuntimeWorld.h"
 #include "Scene.h"
 #include "TerrainAsset.h"
@@ -102,6 +103,11 @@ bool ValidatePlanetBinding(const SceneObject &object, const Source &source,
     if (chart.radius != parent->planet->radius ||
         chart.surfaceFingerprint != PlanetGeometryFingerprint(*parent->planet))
         return fail("planet terrain source changed; regenerate its geographic patch before Play");
+    if (HasPlanetTextures(*parent->planet) &&
+        (source.layerTextures != parent->planet->paintTextures ||
+         source.layerColours != parent->planet->palette ||
+         source.materialDetail != MaterialDetail{}))
+        return fail("Use Paint globe to change the shared textures. Attached terrain must match the planet palette and default detail.");
     const auto placement = PlanetTerrainPlacement(*parent->planet, chart, origin);
     const auto delta = std::min(glm::length(placement.rotation - object.transform.rotation),
                                 glm::length(placement.rotation + object.transform.rotation));

@@ -2,6 +2,8 @@
 #include "ResourceManager.h"
 #include "road/RoadMarkings.h"
 #include "RuntimeWorld.h"
+#include "PlanetTiles.h"
+#include "PlanetMaterial.h"
 #include "TerrainRuntime.h"
 #include "TerrainSamples.h"
 #include "WorldPresentation.h"
@@ -333,8 +335,11 @@ void Runtime::Draw(Renderer &renderer) const {
     for (unsigned i = 0; i < 4; ++i)
         layers[i] = materialTexture(source->layerTextures[i]);
     const auto normal = materialTexture(source->materialDetail.normalTexture);
-    const auto worldToTerrain=glm::inverse(glm::translate(glm::mat4(1), d->transform.position) *
+    auto worldToTerrain=glm::inverse(glm::translate(glm::mat4(1), d->transform.position) *
                                            glm::mat4_cast(d->transform.rotation));
+    if (source->chart && boundPlanet)
+        if (const auto *planet=world.Planet(boundPlanet); planet && HasPlanetTextures(planet->surface.settings))
+            worldToTerrain=PlanetMaterialFrame(planet->surface.settings,world.Settings().worldOrigin);
     renderer.BeginTerrainMaterial({}, layers, source->layerColours, worldToTerrain,
                                   source->materialDetail, normal);
     RendererProfileScope gpu(renderer, "Terrain V2 geometry");

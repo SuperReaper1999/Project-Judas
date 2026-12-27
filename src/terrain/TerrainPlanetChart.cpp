@@ -121,7 +121,10 @@ bool CreatePlanetChart(const PlanetSurface &planet, PlanetTileKey key, unsigned 
         if (!ValidatePlanetChart(chart, error))
             return false;
         const double headroom = std::min(4096., chart.radius * .4);
-        if (!planet.settings.paint.empty()) source.layerColours = planet.settings.palette;
+        if (!planet.settings.paint.empty()) {
+            source.layerColours = planet.settings.palette;
+            source.layerTextures = planet.settings.paintTextures;
+        }
         source.bottom = float(std::max(-chart.radius * .49, -planet.MaximumHeight() - headroom));
         source.top = float(planet.MaximumHeight() + headroom);
         for (unsigned z = 0; z <= cells; ++z)

@@ -22,6 +22,8 @@ struct EditorToolSession {
     uint64_t stampOwner = 0;
     double stampRadius = 12, stampHeight = 2;
     int stampLayer = -1;
+    std::string stampTexture;
+    int stampTextureLayer = -1;
     std::vector<glm::dvec3> stampPath;
     EditorHistoryTarget world, asset, pending;
     bool roadDirty = false, waterDirty = false;

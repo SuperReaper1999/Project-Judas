@@ -17,6 +17,13 @@ vec4 terrainWeights(vec3 localNormal) {
     vec2 weightSize=vec2(textureSize(uTexture,0));
     vec4 w=texture(uTexture,(clamp((vUV1-uTerrainWeightRect.xy)/uTerrainWeightRect.zw,vec2(0),vec2(1))*(weightSize-vec2(1))+.5)/weightSize);
     w/=max(dot(w,vec4(1.0)),0.0001);
+    // PlanetMaterialFrame stores model-space radial origin in the bottom
+    // row. Ordinary affine terrain transforms retain local Y as up.
+    if(uTerrainFromWorld[3][3]<0.0) {
+        vec3 centreOffset=vec3(uTerrainFromWorld[0][3],uTerrainFromWorld[1][3],uTerrainFromWorld[2][3]);
+        vec3 up=normalize(centreOffset-(mat3(uTerrainFromWorld)*vWorldPos)*uTerrainFromWorld[3][3]);
+        localNormal.y=dot(localNormal,up);
+    }
     float exposed=max(smoothstep(.12,.6,1.0-abs(localNormal.y)),1.0-smoothstep(-.1,.25,localNormal.y));
     return mix(w,vec4(0.0,.12,.88,0.0),exposed);
 }

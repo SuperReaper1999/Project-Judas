@@ -899,7 +899,8 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         return;
     }
 
-    const bool globePaint = std::string(route) == "planet-paint";
+    const bool textured = std::string(route) == "planet-texture";
+    const bool globePaint = textured || std::string(route) == "planet-paint";
     if (globePaint || std::string(route) == "planet-stamp" || std::string(route) == "planet-stroke") {
         const bool stroke = globePaint || std::string(route) == "planet-stroke";
         auto &viewport = app.m_sceneViewport;
@@ -921,7 +922,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         auto drag = [&](int start) {
             int i = frame-start;
             if (i>=0 && i<=6)
-                ViewportPointer(centre+glm::vec2((std::clamp(i,1,5)-3)*v.size.y*(globePaint && start==118 ? .135f : .016f),0),
+                ViewportPointer(centre+glm::vec2((std::clamp(i,1,5)-3)*v.size.y*(globePaint && start>=118 ? .135f : .016f),0),
                                 i==1 ? 1 : i==6 ? 0 : -1);
         };
         if (stroke) drag(41);
@@ -952,7 +953,20 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                 if (panel) ImGui::ActivateItemByID(panel->GetID(frame==106 ? "Sculpt across planet" : globePaint ? "Paint globe" : "Paint terrain"));
             }
             if (frame==116) navigationCheck(ui.session.stampLayer==(globePaint ? 5 : 1),"paint selected");
-            drag(118);
+            if (textured) {
+                if (frame==114) {
+                    auto *panel=ImGui::FindWindowByName("Inspector");
+                    if (panel) ImGui::ActivateItemByID(panel->GetID("Layer texture"));
+                }
+                if (frame==117) {
+                    auto *popup=ImGui::FindWindowByName("##Combo_00");
+                    if (popup) ImGui::ActivateItemByID(popup->GetID("###globe-8a220000000000000000000000000007"));
+                }
+                if (frame==121)
+                    navigationCheck(ui.session.stampTexture=="8a220000000000000000000000000007" &&
+                                    !doc.IsDirty(),"select texture without changing scene");
+            }
+            drag(textured ? 121 : 118);
             const bool expectPaint = globePaint || doc.GetScene().Find(10)!=nullptr;
             auto painted = [&] { return doc.GetScene().Find(3)->planet->paint.size(); };
             if (frame==129) {
@@ -961,7 +975,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             }
             if (expectPaint) {
                 chord(131,ImGuiKey_Z);
-                if (frame==138) navigationCheck(!doc.IsDirty() && count()==1 && !painted(),"undo layer stroke");
+                if (frame==138) navigationCheck(!doc.IsDirty() && count()==1 && !painted() && doc.GetScene().Find(3)->planet->paintTextures[1].empty(),"undo layer stroke");
                 chord(140,ImGuiKey_Y);
                 if (frame==147) navigationCheck(doc.IsDirty() && count()==1 && painted()==size_t(globePaint),"redo layer stroke");
                 chord(150,ImGuiKey_S);

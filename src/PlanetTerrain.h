@@ -35,6 +35,7 @@ struct PlanetSettings {
  std::vector<PlanetHeightPatch> patches;
  // Empty strokes retain the original globe tint and descriptor.
  std::vector<PlanetPaintStroke> paint;
+ std::array<std::string,4> paintTextures{};
  std::array<glm::vec3,4> palette{{{.25f,.36f,.12f},{.38f,.30f,.19f},{.42f,.43f,.40f},{.7f,.65f,.48f}}};
 };
 bool ValidatePlanetSettings(const PlanetSettings&,std::string&);

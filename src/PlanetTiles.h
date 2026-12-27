@@ -19,7 +19,7 @@ public:
  const Stats& State()const{return m_stats;}
  void Prepare(Renderer&,glm::dvec3 eye,glm::dvec3 origin,double fov,unsigned pixels,double dt);
  void Prepare(Renderer&,const std::vector<PlanetView>&,glm::dvec3 origin,double dt);
- void Draw(Renderer&,glm::dvec3 origin)const;
+ void Draw(Renderer&,glm::dvec3 origin, const std::array<TextureHandle,4> &layers = {})const;
  // Explicit physical-interest set. Query readiness before creating/moving a
  // body into a new chart. Visual selection never removes physical support.
  bool Collision(glm::dvec3 absoluteFocus,glm::dvec3 origin,unsigned buildBudget=UINT32_MAX);

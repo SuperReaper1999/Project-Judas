@@ -174,8 +174,25 @@ the palette switch. Save the scene and the generated terrain revisions.
 Older editors cannot read the optional `paint` field. A scene without globe
 strokes keeps its original descriptor and rendering path.
 
-Use matching colour-only landscapes with white object tint and default
-material detail. The globe has no texture bindings. Inconsistent shared
+For texture painting, choose **Paint globe**, select a layer and choose a
+project texture in **Layer texture**. The next stroke assigns that texture
+**everywhere this layer is used** and paints the stroke. Until release,
+**Keep existing** cancels a pending assignment. **Colour only** clears the
+layer texture on the next stroke. Escape cancels placement. A texture change
+recooks all attached patches in the same undo step. The first globe stroke
+can adopt an existing matching terrain texture set. Saved texture IDs are
+export dependencies even on a planet with no attached landscapes. Older
+editors cannot read the optional textures array.
+
+Use a seamless repeating albedo image. The layer colour tints it. Projection
+uses three planet-local axes with a four-metre repeat. The pattern rotates
+with the planet and shares its origin across cube faces and native patches.
+Exposed slopes are measured against radial up on a textured globe. The
+texture edges themselves must tile. Custom per-layer periods, normal detail
+and arbitrary shader materials are outside this workflow.
+
+Use matching landscapes with white object tint and default material
+detail. Inconsistent shared
 weights or existing outer-edge paint that disagrees with the globe block
 the operation. Local interior weights survive outside the stroke. Creating
 a projected source from a painted planet samples its palette and weights.
@@ -215,7 +232,8 @@ Run the four-chart and rotated cube-corner checks with
 `python3 tools/workspace_storage.py run -- python3 -B tests/desktop_planet_stamp.py BUILD NEW_DIRECTORY`.
 Set `JUDAS_CHECK_STROKE=1` to exercise dragged height and paint instead of the click control.
 Set `JUDAS_CHECK_GLOBE=1` for a stroke through both outer edges and a separate
-three-face globe test.
+three-face globe test. Use `JUDAS_CHECK_TEXTURE=1` for the periodic texture
+fixture and the same editing, history, save and Play route (requires Pillow).
 
 M84 bounded volumes and M75 terrain can still be ordinary nearby streamed assets.
 This radial height representation cannot itself make caves/overhangs or edit

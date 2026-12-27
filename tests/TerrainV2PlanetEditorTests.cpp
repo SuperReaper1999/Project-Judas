@@ -172,7 +172,7 @@ int main(int argc, char **argv) {
         const PlanetPaintStroke stripe{1,12,trace};
         single.layerTextures[0]="textured";
         check(!PlanetStamp::PaintGlobe(lonely,globe,stripe,error) && globe.paint.empty(),
-              "refuse textured palette without changing globe");
+              "refuse inconsistent texture slots without changing globe");
         single.layerTextures[0].clear();
         single.weights.front()={0,1,0,0};
         check(!PlanetStamp::PaintGlobe(lonely,globe,stripe,error) && globe.paint.empty(),
@@ -182,6 +182,13 @@ int main(int argc, char **argv) {
               !lonely.empty(),"paint through an exposed terrain edge");
         check(PlanetStamp::PaintGlobe(lonely,globe,{2,12,trace},error) && globe.paint.size()==2,
               "paint over a previously aligned exposed edge");
+        const std::string material="8a220000000000000000000000000007", clear;
+        check(PlanetStamp::PaintGlobe(lonely,globe,stripe,error,&material) &&
+              globe.paintTextures[1]==material && lonely.at(1).layerTextures==globe.paintTextures,
+              "texture assignment reaches globe and terrain together");
+        check(PlanetStamp::PaintGlobe(lonely,globe,stripe,error,&clear) &&
+              globe.paintTextures[1].empty() && lonely.at(1).layerTextures==globe.paintTextures,
+              "clear texture without dropping layer weights");
         check(!PlanetStamp::Apply(ctx, 1, axis, 12, 400, error) && !document.IsDirty(),
               "over-budget stamp leaves document clean");
         check(!PlanetStamp::Apply(ctx, 1, axis, 12, -2, error) &&

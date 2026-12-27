@@ -44,6 +44,17 @@ def patch(build, root, template, index, x, z):
 def fixture(build, out, charts):
     root = out/'game'
     shutil.copytree(ROOT/'projects/terrain_v2_planet_workshop',root)
+    if os.getenv('JUDAS_CHECK_TEXTURE'):
+        # A periodic two-axis witness with a constant green channel. White
+        # fallback, chart-aligned restarts and missing layers are visible.
+        from PIL import Image
+        texture=root/'Assets/terrain/stripe.tga'
+        im=Image.new('RGB',(128,128))
+        im.putdata([(int(133+114*math.cos(x*math.pi/64)),255,int(130+116*math.sin(y*math.pi/64)))
+                    for y in range(128) for x in range(128)])
+        im.save(texture)
+        shutil.copy(ROOT/'projects/terrain_v2_workshop/Assets/terrain/sand.tga.judasmeta',
+                    str(texture)+'.judasmeta')
     scene = root/'Scenes/highlands.judas'
     text = scene.read_text()
     original = re.search(r'^object 1 .*?^end\n',text,re.M|re.S)[0]
@@ -107,6 +118,19 @@ def check_colour(out, charts):
             assert all(r>g and g>b for r,g,b in (left,right)), (edge,left,right)
 
 
+def check_texture(out):
+    from PIL import Image
+    for file in ('edit.layer.png','play.0.png'):
+        image=Image.open(out/file).convert('RGB')
+        w,h=image.size
+        # A fallback tint has no repeated peaks. A restart at a chart rim
+        # creates a step instead of the smooth periodic witness.
+        row=[image.getpixel((x,int(h*.55)))[0] for x in range(int(w*.26),int(w*.69))]
+        pairs=list(zip(row,row[1:]))
+        assert min(row)<55 and max(row)>85 and sum(a<62<=b for a,b in pairs)>=4,(out,file)
+        assert max(abs(a-b) for a,b in pairs)<16,(out,file)
+
+
 def check(build,out,charts,api,size):
     out.mkdir(parents=True)
     project,scene=fixture(build,out,charts)
@@ -124,21 +148,25 @@ def check(build,out,charts,api,size):
         data=log.read_text()
         assert ('renderer=Vulkan' in data)==(api=='vulkan') and 'FAIL' not in data,log
         return data
-    globe = os.environ.get('JUDAS_CHECK_GLOBE')=='1'
+    textured = bool(os.getenv('JUDAS_CHECK_TEXTURE'))
+    globe = textured or os.environ.get('JUDAS_CHECK_GLOBE')=='1'
     stroke = globe or os.environ.get('JUDAS_CHECK_STROKE')=='1'
-    edit=launch('edit',JUDAS_EDITOR_AUTOTEST_COMMANDS='planet-paint' if globe else 'planet-stroke' if stroke else 'planet-stamp')
+    edit=launch('edit',JUDAS_EDITOR_AUTOTEST_COMMANDS='planet-texture' if textured else 'planet-paint' if globe else 'planet-stroke' if stroke else 'planet-stamp')
     if stroke:
         assert 'saved planet stroke: PASS' in edit
     assert '[drawable] '+size in edit and 'saved geographic stamp: PASS' in edit
     if globe:
-        check_colour(out,charts)
+        if not textured: check_colour(out,charts)
         descriptor=json.loads(json.loads(re.search(r'planet.surface (".*")',scene.read_text())[1]))
+        if textured:
+            assert descriptor['paint']['textures']==['','8a220000000000000000000000000007','','']
         painted=descriptor['paint']['strokes']
         assert len(painted)==1 and painted[0]['layer']==1 and len(painted[0]['path'])>=3
     if charts:
         ids=re.findall('terrain.asset "([^"]+)"',scene.read_text())
         assert len(set(ids))==len(ids)==4
         grids=[json.loads((project.parent/'Authoring'/('planet-'+key+'.judasterrain2')).read_text()) for key in ids]
+        if textured: assert all(g["layerTextures"]==descriptor["paint"]["textures"] for g in grids)
         a,b,c,d=[g['heights'] for g in grids]
         assert a[-33:]==b[:33] and c[-33:]==d[:33]
         assert a[32::33]==c[::33] and b[32::33]==d[::33]
@@ -156,6 +184,7 @@ def check(build,out,charts,api,size):
         (out/('play.'+suffix)).touch()
     play=launch('play',JUDAS_EDITOR_AUTOTEST_PLAY_SIZE='1',JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES='1')
     assert 'finished 0' in play and 'diagnostics=0' in play, out
+    if textured: check_texture(out)
     hits=json.loads(re.search(r'PLANET (\[.*?\])',play)[1])
     assert len(hits)==9 and min(hits)>1.85 and max(hits)<=2.01,hits
     print(api,size,charts,hits,flush=True)

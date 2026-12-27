@@ -118,7 +118,8 @@ inline bool Paint(std::map<SceneObjectId, TerrainV2::Source> &sources, const Str
 // A planet has one global palette. Validate the external rim before
 // transitioning from local-only paint. Native interior detail stays local.
 inline bool PaintGlobe(std::map<SceneObjectId, TerrainV2::Source> &sources, PlanetSettings &settings,
-                       const PlanetPaintStroke &stroke, std::string &error) {
+                       const PlanetPaintStroke &stroke, std::string &error,
+                       const std::string *texture = nullptr) {
     std::map<PlanetTileKey, SceneObjectId> tiles;
     for (const auto &[id,s] : sources) tiles.emplace(s.chart->tile,id);
     std::map<std::tuple<unsigned,unsigned,uint64_t,uint64_t>,glm::vec4> rims;
@@ -126,15 +127,16 @@ inline bool PaintGlobe(std::map<SceneObjectId, TerrainV2::Source> &sources, Plan
         settings.palette = sources.begin()->second.layerColours;
     std::vector<SceneObjectId> untouched;
     for (auto &[id,s] : sources) {
-        if (s.layerTextures != std::array<std::string,4>{} || s.layerColours != settings.palette ||
+        if (s.layerTextures != settings.paintTextures || s.layerColours != settings.palette ||
             s.materialDetail != TerrainV2::MaterialDetail{}) {
-            error = "Globe paint needs one matching colour-only palette and default detail across attached terrain.";
+            error = "Globe paint needs one matching layer palette and default detail across attached terrain.";
             return false;
         }
         const auto key = s.chart->tile;
         const unsigned n = s.samplesX-1;
         const double count = double(1u<<key.level);
-        bool changed = false;
+        bool changed = texture && s.layerTextures[stroke.layer] != *texture;
+        if (changed) s.layerTextures[stroke.layer] = *texture;
         for (unsigned z=0;z<=n;++z)
             for (unsigned x=0;x<=n;++x) {
                 const auto d = PlanetSurface::Direction(key.face,2*(key.x+double(x)/n)/count-1,
@@ -164,13 +166,14 @@ inline bool PaintGlobe(std::map<SceneObjectId, TerrainV2::Source> &sources, Plan
         if (!changed) untouched.push_back(id);
     }
     for (auto id : untouched) sources.erase(id);
+    if (texture) settings.paintTextures[stroke.layer]=*texture;
     settings.paint.push_back(stroke);
     return ValidatePlanetSettings(settings,error);
 }
 
 inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, double width,
                   double elevation, std::string &error,
-                  const std::vector<glm::dvec3> &path = {}, int layer = -1, bool globe = false) {
+                  const std::vector<glm::dvec3> &path = {}, int layer = -1, bool globe = false, const std::string *texture = nullptr) {
     auto &doc = ctx.document;
     const auto &scene = doc.GetScene();
     const auto *owner = scene.Find(id);
@@ -250,7 +253,20 @@ inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, do
             if (!TerrainV2::Validate(s, error)) return false;
         }
         if (globe) {
-            if (layer<0 || !PaintGlobe(updated,settings,{unsigned(layer),width,path},error)) return false;
+            if (settings.paint.empty() && !updated.empty())
+                settings.paintTextures = updated.begin()->second.layerTextures;
+            auto validTexture = [&](const std::string &id) {
+                if (id.empty()) return true;
+                const auto *asset = ctx.assets.Find(id);
+                return asset && !asset->missing && asset->type==AssetType::Texture;
+            };
+            auto requested = settings.paintTextures;
+            if (texture && layer>=0) requested[layer]=*texture;
+            if (!std::all_of(requested.begin(),requested.end(),validTexture)) {
+                error = "Restore missing globe textures or select a valid texture asset.";
+                return false;
+            }
+            if (layer<0 || !PaintGlobe(updated,settings,{unsigned(layer),width,path},error,texture)) return false;
         } else if (layer>=0 && !Paint(updated,stroke,layer,error)) return false;
         Scene candidate = scene;
         candidate.Find(id)->planet = settings;

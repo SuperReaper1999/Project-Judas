@@ -1,4 +1,5 @@
 #include "../SurfaceName.h"
+#include "../PlanetMaterial.h"
 #include "EditorLocalHistory.h"
 #include "EditorContext.h"
 #include "LandscapeScope.h"
@@ -643,11 +644,13 @@ void TerrainV2Editor::Draw(Renderer &renderer, const Scene &scene, ResourceManag
             const auto pivot = paired ? paired->centre : object.transform.position;
             renderer.SetRenderLayer(object.renderLayer);
             renderer.SetMaterialBindings(BuildRenderMaterialBindings(&resources, *object.render));
-            renderer.BeginTerrainMaterial(
-                weights, layers, source.layerColours,
-                glm::inverse(glm::translate(glm::mat4(1), pivot) *
-                             glm::mat4_cast(object.transform.rotation)),
-                source.materialDetail, normal);
+            auto frame = glm::inverse(glm::translate(glm::mat4(1), pivot) *
+                                      glm::mat4_cast(object.transform.rotation));
+            if (object.landscape && object.landscape->planet)
+                if (auto *parent=scene.Find(object.landscape->planet);
+                    parent && parent->planet && HasPlanetTextures(*parent->planet))
+                    frame = PlanetMaterialFrame(*parent->planet,scene.Settings().worldOrigin);
+            renderer.BeginTerrainMaterial(weights,layers,source.layerColours,frame,source.materialDetail,normal);
             previewRenderer.Draw(renderer, pivot, object.transform.rotation,
                                  object.render->color, brushHint);
             renderer.EndTerrainMaterial();

@@ -704,7 +704,9 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                     } else if (ImGui::IsMouseReleased(0)) {
                         if (PlanetStamp::Apply(context, owner->id, path.front(), session.stampRadius,
                                                session.stampLayer<0 ? session.stampHeight : 1., message,
-                                               path, session.stampLayer%4, session.stampLayer>=4)) {
+                                               path, session.stampLayer%4, session.stampLayer>=4,
+                                               session.stampTextureLayer==session.stampLayer-4 ?
+                                                   &session.stampTexture : nullptr)) {
                             message = "Planet surface updated. Save the scene.";
                             session.active = Tool::Select;
                         }

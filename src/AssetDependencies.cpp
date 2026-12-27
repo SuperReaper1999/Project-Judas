@@ -32,6 +32,7 @@ void CollectSceneAssetReferences(const Scene& scene,std::set<AssetId>& ids){
   if(o.body){add(ids,o.body->collisionAsset);add(ids,o.body->physicalMaterial);for(auto& b:o.body->compoundBoxes)add(ids,b.assetId);}
   for(auto& s:o.scripts)add(ids,s.asset);
   if(o.ui)add(ids,o.ui->asset);
+  if(o.planet) for(const auto& id:o.planet->paintTextures)add(ids,id);
   if(o.particleEmitter)add(ids,o.particleEmitter->textureAsset);
   if(o.audioEmitter)add(ids,o.audioEmitter->asset);
   if(o.audioZone)add(ids,o.audioZone->asset);

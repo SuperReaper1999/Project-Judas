@@ -2,6 +2,7 @@
 #include "PhysicsWorld.h"
 #include "PlanetTiles.h"
 #include "PlanetPaint.h"
+#include "PlanetMaterial.h"
 #include "terrain/TerrainMesher.h"
 #include "terrain/TerrainPlanetChart.h"
 #include <algorithm>
@@ -51,6 +52,32 @@ int main() {
             corrupt.replace(corrupt.find("\"layer\":2"),9,"\"layer\":4");
             Check(!DecodePlanetSettings(corrupt,result,error) && EncodePlanetSettings(result)==saved,
                   "bad layer cannot overwrite valid paint");
+            Check(!HasPlanetTextures(result) && saved.find("textures")==std::string::npos,
+                  "plain colour encoding stays unchanged");
+            settings.paintTextures[2]="8a220000000000000000000000000007";
+            const auto textured=EncodePlanetSettings(settings);
+            Check(DecodePlanetSettings(textured,result,error) && result.paintTextures==settings.paintTextures &&
+                  TerrainV2::PlanetGeometryFingerprint(result)==fingerprint,"globe textures survive without geometry changes");
+            Check(TerrainV2::CreatePlanetChart(PlanetSurface(result),{0,3,0,7},32,seeded,chart,error)
+                  && seeded.layerTextures==settings.paintTextures,"projected source inherits texture IDs");
+            auto invalid=textured;
+            invalid.replace(invalid.find(settings.paintTextures[2]),32,"../not-an-id");
+            Check(!DecodePlanetSettings(invalid,result,error) && EncodePlanetSettings(result)==textured,
+                  "unsafe texture reference cannot overwrite valid settings");
+            settings.center={1e8,-2e8,3e8};
+            settings.rotation=glm::angleAxis(.7,glm::normalize(glm::dvec3(1,2,3)));
+            const auto point = settings.center+settings.rotation*corner*settings.radius;
+            for (auto shift : {glm::dvec3(0),glm::dvec3(203.125,-98.5,121.25)}) {
+                const auto origin=point+shift;
+                const auto frame=PlanetMaterialFrame(settings,origin);
+                const glm::dvec3 uv=glm::vec3(frame*glm::vec4(glm::vec3(point-origin),1));
+                for (int i=0;i<3;++i)
+                    Check(std::abs(std::remainder(uv[i]-corner[i]*settings.radius,4.))<.0001,
+                          "texture phase stable across rebasing");
+                const glm::vec3 offset(frame[0][3],frame[1][3],frame[2][3]);
+                const auto up=glm::normalize(offset-glm::mat3(frame)*glm::vec3(point-origin)*frame[3][3]);
+                Check(glm::length(up-glm::vec3(corner))<1e-5f,"radial slope is independent of face");
+            }
             settings.paint.front().path.push_back(-corner);
             Check(!ValidatePlanetSettings(settings,error),"reject antipodal segment");
             settings.paint.assign(9,PlanetPaintStroke{2,12,std::vector<glm::dvec3>(128,corner)});

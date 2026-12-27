@@ -29,6 +29,9 @@ bool ValidatePlanetSettings(const PlanetSettings& s,std::string& error){try{
  require(s.maxTiles>=6&&s.maxTiles<=4096&&s.maxResident>=s.maxTiles*2&&s.maxResident<=8192&&s.buildsPerFrame>=4&&s.buildsPerFrame<=32,"invalid planetary residency budget");
  require(std::isfinite(s.pixelError)&&s.pixelError>=.25&&s.pixelError<=64&&std::isfinite(s.morphSeconds)&&s.morphSeconds>=0&&s.morphSeconds<=5,"invalid planetary LOD tolerance");
  require(std::isfinite(s.collisionSpacing)&&s.collisionSpacing>=.02&&s.collisionSpacing<=10&&std::isfinite(s.collisionRadius)&&s.collisionRadius>=1&&s.collisionRadius<=1000&&s.maxCollisionTiles>=4&&s.maxCollisionTiles<=256,"invalid planetary collision budget");
+ for (const auto &id : s.paintTextures)
+     require(id.empty() || (!s.paint.empty() && id.size()==32 &&
+             id.find_first_not_of("0123456789abcdef")==std::string::npos),"invalid planet texture identity");
  require(s.paint.size()<=64,"planet paint limited to 64 strokes");
  size_t paintPoints=0;
  for (const auto &stroke : s.paint) {
@@ -60,6 +63,7 @@ std::string EncodePlanetSettings(const PlanetSettings& s){J j={{"version",1},{"r
  for(auto& p:s.patches)j["patches"].push_back({{"direction",array(p.direction)},{"extent",p.extent},{"resolution",p.resolution},{"heights",p.heights}});
  if (!s.paint.empty()) {
      auto &paint = j["paint"];
+     if (s.paintTextures!=std::array<std::string,4>{}) paint["textures"]=s.paintTextures;
      for (const auto &colour : s.palette) paint["palette"].push_back(array(colour));
      for (const auto &stroke : s.paint) {
          J path = J::array();
@@ -80,8 +84,13 @@ bool DecodePlanetSettings(const std::string& text,PlanetSettings& out,std::strin
  if (j.contains("paint")) {
      const auto &paint=j.at("paint");
      const auto &palette=paint.at("palette"), &strokes=paint.at("strokes");
-     require(paint.is_object() && paint.size()==2 && palette.is_array() && palette.size()==4 &&
+     require(paint.is_object() && paint.size()==(paint.contains("textures")?3:2) && palette.is_array() && palette.size()==4 &&
              strokes.is_array() && !strokes.empty() && strokes.size()<=64,"invalid planet paint");
+     if (paint.contains("textures")) {
+         const auto &ids=paint.at("textures");
+         require(ids.is_array() && ids.size()==4,"expected four planet texture slots");
+         s.paintTextures=ids.get<std::array<std::string,4>>();
+     }
      for (unsigned i=0;i<4;++i) s.palette[i]=jsonVector(palette[i]);
      for (const auto &item : strokes) {
          const auto &layer=item.at("layer"), &path=item.at("path");

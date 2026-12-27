@@ -1,5 +1,6 @@
 #include "TerrainPlanetPreview.h"
 #include "ResourceManager.h"
+#include "PlanetMaterialTextures.h"
 #include "TextureData.h"
 #include "Scene.h"
 #include "terrain/TerrainPlanetBinding.h"
@@ -70,7 +71,7 @@ void TerrainPlanetPreview::Draw(Renderer &renderer, const Scene &scene, Resource
         preview.tiles->Prepare(renderer, eye, scene.Settings().worldOrigin,
                                2 * std::atan(1. / double(renderer.ProjectionMatrix()[1][1])), 900,
                                1. / 60);
-        preview.tiles->Draw(renderer, scene.Settings().worldOrigin);
+        preview.tiles->Draw(renderer, scene.Settings().worldOrigin, PlanetLayers(&resources,*object.planet));
     }
     for (auto it = planets.begin(); it != planets.end();)
         if (!keep.count(it->first))
@@ -99,7 +100,7 @@ void TerrainPlanetPreview::DrawPaintedPatches(Renderer &renderer, Scene &scene,
         if (entry==sources.end() || !entry->second.error.empty()) continue;
         auto &header=entry->second;
         const auto &source=header.source;
-        if (source.layerTextures!=std::array<std::string,4>{} ||
+        if (source.layerTextures!=owner->planet->paintTextures ||
             source.materialDetail!=TerrainV2::MaterialDetail{}) continue;
         resources.RequestMesh(o.render->meshAsset);
         const auto mesh=resources.TryGetMesh(o.render->meshAsset);
@@ -126,8 +127,9 @@ void TerrainPlanetPreview::DrawPaintedPatches(Renderer &renderer, Scene &scene,
         }
         renderer.SetRenderLayer(o.renderLayer);
         renderer.SetMaterialBindings({});
-        renderer.BeginTerrainMaterial(*header.paint,{},source.layerColours,
-                                        glm::mat4_cast(glm::inverse(o.transform.rotation)));
+        renderer.BeginTerrainMaterial(*header.paint,PlanetLayers(&resources,*owner->planet),source.layerColours,
+            HasPlanetTextures(*owner->planet) ? PlanetMaterialFrame(*owner->planet,scene.Settings().worldOrigin) :
+                                               glm::mat4_cast(glm::inverse(o.transform.rotation)));
         renderer.DrawMesh(mesh,o.transform.position,o.transform.rotation,o.transform.scale,{},
                           o.render->color,o.render->alpha);
         renderer.EndTerrainMaterial();

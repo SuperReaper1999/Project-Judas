@@ -548,6 +548,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
             tool.active = placing ? EditorToolSession::Select : EditorToolSession::PlanetStamp;
             tool.stampOwner = o->id;
             tool.stampPath.clear();
+            tool.stampTextureLayer = -1;
         }
         ImGui::EndDisabled();
         if (placing) {
@@ -563,9 +564,34 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                 const bool globe = tool.stampLayer >= 4;
                 int layer = tool.stampLayer % 4;
                 ImGui::Combo(InspectorFieldLabel("Layer"), &layer, "1\0" "2\0" "3\0" "4\0");
+                if (tool.stampLayer%4 != layer) tool.stampTextureLayer=-1;
                 tool.stampLayer = layer + (globe ? 4 : 0);
-                if (globe)
-                    ImGui::TextWrapped("Uses one colour palette across the globe and attached terrain. Layer 1 restores the base.");
+                if (globe && state.assets) {
+                    const auto *planet = o->planet ? o : doc.GetScene().Find(o->landscape->planet);
+                    const bool pending = tool.stampTextureLayer == layer;
+                    const auto id = pending ? tool.stampTexture :
+                        planet && planet->planet ? planet->planet->paintTextures[layer] : std::string{};
+                    const auto *current = state.assets->Find(id);
+                    const char *name = current ? current->relativePath.c_str() :
+                        !id.empty() ? "Missing texture" : pending ? "Colour only" : "Keep existing";
+                    if (InspectorFieldLabel label("Layer texture"); ImGui::BeginCombo(label,name)) {
+                        if (ImGui::Selectable("Keep existing",!pending)) tool.stampTextureLayer=-1;
+                        if (ImGui::Selectable("Colour only",pending && id.empty())) {
+                            tool.stampTexture.clear();
+                            tool.stampTextureLayer=layer;
+                        }
+                        for (const auto &[key,asset] : state.assets->Records()) {
+                            if (asset.type!=AssetType::Texture || asset.missing) continue;
+                            const auto caption = asset.relativePath+"###globe-"+key;
+                            if (ImGui::Selectable(caption.c_str(),id==key)) {
+                                tool.stampTexture=key;
+                                tool.stampTextureLayer=layer;
+                            }
+                        }
+                        ImGui::EndCombo();
+                    }
+                    ImGui::TextWrapped("The next stroke updates this layer everywhere on the planet. Textures repeat every 4 m.");
+                }
                 else ImGui::TextWrapped("Paint on attached terrain only. Keep the circle inside its outer edges.");
             }
             ImGui::TextWrapped("Release to apply. Esc cancels.");

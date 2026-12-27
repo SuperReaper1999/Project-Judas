@@ -1,5 +1,6 @@
 #include "PlanetTiles.h"
 #include "PlanetPaint.h"
+#include "PlanetMaterial.h"
 #include "TextureData.h"
 #include "CollisionAsset.h"
 #include <algorithm>
@@ -268,7 +269,7 @@ void PlanetTiles::Prepare(Renderer& renderer,const std::vector<PlanetView>& view
    it=m_tiles.erase(it);}else ++it;
  m_stats.uploadMs=ms(uploadStart);m_stats.leaves=unsigned(m_leaves.size());m_stats.resident=unsigned(m_tiles.size());size_t drawn=m_leaves.size();if(!m_cutouts.empty())for(auto k:m_leaves)if(Masked(k))--drawn;m_stats.triangles=unsigned(drawn)*surface.settings.segments*surface.settings.segments*2;m_stats.maximumPixelError=selection.maximumPixelError;m_stats.budgetLimited=selection.budgetLimited;m_stats.prepareMs=ms(start);
 }
-void PlanetTiles::Draw(Renderer& renderer,V origin) const {
+void PlanetTiles::Draw(Renderer& renderer,V origin, const std::array<TextureHandle,4> &layers) const {
     for (auto k : m_leaves) {
         if (Masked(k)) continue;
         auto it=m_tiles.find(k);
@@ -282,7 +283,9 @@ void PlanetTiles::Draw(Renderer& renderer,V origin) const {
         // The terrain material interprets local Y as up for exposed slopes.
         const auto up=glm::normalize(tile.data.origin-surface.settings.center);
         const glm::dquat local(up,V(0,1,0));
-        renderer.BeginTerrainMaterial(tile.weights,{},surface.settings.palette,glm::mat4(glm::mat4_cast(local)));
+        renderer.BeginTerrainMaterial(tile.weights,layers,surface.settings.palette,
+            HasPlanetTextures(surface.settings) ? PlanetMaterialFrame(surface.settings,origin) :
+                                                 glm::mat4(glm::mat4_cast(local)));
         renderer.DrawMesh(tile.mesh,position,{1,0,0,0},glm::vec3(1),{},glm::vec3(1));
         renderer.EndTerrainMaterial();
     }
