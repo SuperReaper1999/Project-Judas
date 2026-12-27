@@ -395,6 +395,11 @@
       ]
     },
     {
+      "name": "water-review",
+      "target": "judas_water_review_tests",
+      "groups": ["water", "game-water", "lifecycle", "terrain", "scripting"]
+    },
+    {
       "name": "coast-brush-workflow",
       "target": "judas_coast_brush_workflow_tests",
       "groups": [

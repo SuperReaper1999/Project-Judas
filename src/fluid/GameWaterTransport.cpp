@@ -7,6 +7,14 @@ namespace JudasWater {
 void Grid::UpdateVelocity() {
     std::fill(velocity_.begin(), velocity_.end(), glm::vec3(0));
     std::vector<glm::vec3> weights(cells_.size(), glm::vec3(0));
+    // The top vents air, not water. Its exterior water face has zero
+    // normal velocity and is absent from faces_. Include it when averaging
+    // at the top cell centre, or a downward trace clamped to that row
+    // copies the bottom-face velocity back in as fresh vertical inflow.
+    const auto n = settings_.cells;
+    for (int z = 0; z < n.z; ++z)
+        for (int x = 0; x < n.x; ++x)
+            weights[Index(x, n.y - 1, z)].y = 1;
     for (auto f : faces_)
         if (f.open > 0) {
             velocity_[f.a][f.axis] += f.open * f.velocity;
@@ -14,10 +22,18 @@ void Grid::UpdateVelocity() {
             weights[f.a][f.axis] += f.open;
             weights[f.b][f.axis] += f.open;
         }
-    for (std::size_t i = 0; i < cells_.size(); ++i)
+    for (std::size_t i = 0; i < cells_.size(); ++i) {
+        // Use the same mobile-water criterion as face advection. A drained
+        // upper cell can retain an arbitrarily small residue. Reconstructing
+        // a full velocity there feeds free-fall back into the wet cell below
+        // on every trace, even after the surface has come to rest.
+        if (cells_[i].water <= settings_.minimumMobileFraction * cells_[i].capacity) {
+            velocity_[i] = {};
+            continue;
+        }
         for (int a = 0; a < 3; ++a)
-            velocity_[i][a] =
-                cells_[i].water > 0 && weights[i][a] > 0 ? velocity_[i][a] / weights[i][a] : 0;
+            velocity_[i][a] = weights[i][a] > 0 ? velocity_[i][a] / weights[i][a] : 0;
+    }
 }
 void Grid::AdvectVelocity(float dt) {
     const float h = settings_.cellSize;

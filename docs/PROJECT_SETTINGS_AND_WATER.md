@@ -231,20 +231,29 @@ On the landscape, choose **Draw water → Coast** and the sea-facing
 tile edge. For −Z or +Z draw across X. For −X or +X draw across Z.
 Place 2–16 points in either order, at least one cell apart along that
 axis. The end points extend to the two side boundaries. The short
-blue lines point offshore. Water fills to the selected tile edge.
+blue lines point offshore. Water fills to the outer edge of the connected block.
 The outline can bend into bays but cannot double back.
 
 Set **Waterline Y** and **Depth** in metres. Bank width is the distance
 along the sea axis to full depth. Leave that much room offshore and
 two cells inland for the dry transition back to the original terrain.
+Under **More water settings**, set **Wading shelf (m)** to spread the
+first 40 cm of descent (or a quarter of the depth, whichever is smaller)
+over the inner part of the bank. For example, try a 2.5 m shelf inside
+a 7 m bank at 2.4 m depth. Leave at least one terrain cell for each
+slope. Zero retains the straight slope. The shelf shapes real terrain
+in both modes. Character size, controls and water depth determine when
+a player can swim.
+
 Choose **Apply**, then save. Select any coastal section
 or its landscape and use **Edit selected** after reopening. Move the
 line or change the waterline, depth, width or sea side with the same
 point count. Undo/redo includes both the beach and the water sections.
 
-This mode supports one Basic body on one planar tile. The water ends
-at the boundary. There is no infinite ocean, surf simulation or
-multi-tile stitching. Beach collision is sampled at terrain resolution.
+The beach can span a rectangular block of matching planar terrain.
+Water ends at that boundary. Basic keeps a fixed level. Advanced uses
+one finite grid and the selected sea edge. Beach collision is sampled
+at terrain resolution. The grid has its own resolution and cell budget.
 Use the same regression command as for the river with
 `JUDAS_TEST_COAST=1` instead of `JUDAS_TEST_RIVER=1`.
 

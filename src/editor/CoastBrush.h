@@ -18,6 +18,9 @@ bool Coast(const Draft& d,glm::vec3 terrain,Source& source,const BasicWaterSetti
        !(d.bank>=cell && d.bank<=100 && d.depth>=.25f && d.depth<=50 && std::isfinite(d.level))){
         error="Draw 2–16 shore points. Beach width must be at least one cell.";return false;
     }
+    if(d.shelf!=0 && !(d.shelf>=cell && d.shelf<=d.bank-cell)){
+        error="Leave at least one terrain cell for the shelf and one for the deeper slope.";return false;
+    }
     const auto sea=SeaDirection(d.edge);
     const glm::vec2 along(sea.y,-sea.x),origin(terrain.x,terrain.z);
     const auto span=.5f*cell*glm::vec2(source.samplesX-1,source.samplesZ-1);
@@ -65,6 +68,15 @@ bool Coast(const Draft& d,glm::vec3 terrain,Source& source,const BasicWaterSetti
         float distance=p.y-glm::mix(a.y,b.y,(p.x-a.x)/(b.x-a.x));
         if(distance<=-2*cell)continue;
         float target=d.level-terrain.y-d.depth*glm::clamp(distance/d.bank,-.25f,1.f);
+        // Retain the authored waterline, landward rim and full-depth edge.
+        // A wading shelf reserves the inner part of the bank for a gentle
+        // descent. Both the fluid solids and walking surface use this bed.
+        if(d.shelf>0 && distance>0){
+            const float shallow=std::min(.4f,d.depth*.25f);
+            const float drop=distance<=d.shelf ? shallow*distance/d.shelf :
+                glm::mix(shallow,d.depth,glm::clamp((distance-d.shelf)/(d.bank-d.shelf),0.f,1.f));
+            target=d.level-terrain.y-drop;
+        }
         auto& height=source.heights[z*source.samplesX+x];
         height=glm::mix(target,height,glm::smoothstep(cell,2*cell,-distance));
     }

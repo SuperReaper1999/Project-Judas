@@ -307,7 +307,7 @@ bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner)
         in>>type;
         next.linked=type=="net1" || type=="net2";
         next.confluence=next.linked || type=="join1" || type=="join2";
-        if(type=="body2" || type=="river2" || next.confluence){
+        if(type=="body2" || type=="coast2" || type=="river2" || next.confluence){
             int shape,advanced;
             unsigned count,slots;
             if(!(in>>shape>>advanced>>next.cell>>next.edge>>next.width>>next.current>>next.level>>next.depth>>count)
@@ -322,6 +322,8 @@ bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner)
             next.reaches.resize(slots);
             for(auto& id:next.reaches)in>>id;
             if(!in || next.reaches.front()!=next.water)continue;
+            if(type=="coast2" && (shape!=Draft::Coastline || !(in>>next.shelf) ||
+               !(next.shelf>0 && next.shelf<next.bank)))continue;
         }else if(!w->basicWater || w->basicWater->footprint.empty())continue;
         else if(!type.empty()){
             unsigned count;
@@ -345,7 +347,7 @@ bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner)
             if(next.shape!=Draft::River || (!next.confluence && (next.points.size()>9 ||
                next.reaches.size()!=3*(next.points.size()-1))) ||
                !PairOwners(next,c,in,error))return false;
-        }else if(type!="body2" && !next.confluence){
+        }else if(type!="body2" && type!="coast2" && !next.confluence){
             next.level=w->transform.position.y;
             next.depth=w->basicWater->halfExtents.y;
             if(next.shape==Draft::Lake)for(auto p:w->basicWater->footprint)
@@ -541,13 +543,15 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         auto id=ids.front();
         std::ostringstream recipe;
         recipe<<' '<<std::setprecision(9)<<d.bank;
-        const char* kind=d.linked?(d.second?" net2 ":" net1 "):
+        const bool shelf=d.shape==Draft::Coastline && d.shelf>0;
+        const char* kind=shelf?" coast2 ":d.linked?(d.second?" net2 ":" net1 "):
                          d.confluence?(d.second?" join2 ":" join1 "):(d.second?" river2 ":" body2 ");
         recipe<<kind<<int(d.shape)<<' '<<advanced<<' '<<d.cell<<' '<<d.edge<<' '
               <<d.width<<' '<<d.current<<' '<<d.level<<' '<<d.depth<<' '<<d.points.size();
         for(auto p:d.points)recipe<<' '<<p.x<<' '<<p.y;
         recipe<<' '<<ids.size();
         for(auto section:ids)recipe<<' '<<section;
+        if(shelf)recipe<<' '<<d.shelf;
         recipe<<'\n'<<SceneFingerprintSha256(state.str())<<'\n';
         if(d.second || first){
             auto binding=[&](auto tile,const auto& base,const auto& revision){
@@ -686,6 +690,7 @@ void Controls(Draft& d, EditorContext& c) {
                     session.active=EditorToolSession::Body;
                     if(d.shape!=i){
                         d.shape=Draft::Shape(i);
+                        d.shelf=0;
                         d.confluence=d.linked=false;
                         d.message.clear();
                     }
@@ -775,6 +780,10 @@ void Controls(Draft& d, EditorContext& c) {
         }
         ImGui::EndDisabled();
         ImGui::DragFloat(InspectorFieldLabel("Bank width (m)"),&d.bank,.05f,.125f,100,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+        if(d.shape==Draft::Coastline){
+            WorldDraft::Distance("Wading shelf (m)",d.shelf,.05f,0,d.bank,ImGuiSliderFlags_AlwaysClamp);
+            ImGui::TextWrapped("Distance from shore to the steeper slope. Zero keeps a straight bank.");
+        }
         if(!d.points.empty() && ImGui::CollapsingHeader("Move or resize outline")){
             glm::vec2 center(0);
             for(auto p:d.points)center+=p;

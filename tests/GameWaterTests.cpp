@@ -26,6 +26,44 @@ int main() {
     Settings settings;
     std::string error;
     {
+        // A partial cell on the beach with a little water settling into
+        // it from above. A trace left in the top cell must not act as
+        // a continuously falling full column after the water settles.
+        Settings shore;
+        shore.cells={4,2,4};
+        shore.cellSize=.4f;
+        Grid shallows;
+        Check(shallows.Initialize(shore,error),"shallow shelf initializes");
+        shallows.Fill([](glm::vec3 p){return p.y<.2f || (p.y>.4f && p.y<.6f && p.x<.2f);});
+        double amount=shallows.Quantity(), peak=0;
+        for(int tick=0;tick<600;++tick){
+            if(!shallows.Step(1.f/60,error)){Check(false,error.c_str());break;}
+            peak=std::max(peak,shallows.Stats().maximumSpeed);
+        }
+        std::cout<<"shallow peak="<<peak<<" end="<<shallows.Stats().maximumSpeed
+                 <<" sample="<<shallows.Velocity({.2f,.16f,.2f}).y<<" residue="<<shallows.Cells()[4].water<<'\n';
+        // Free fall from the full height of this domain is <4 m/s.
+        Check(peak<4 && shallows.Stats().maximumSpeed<.3 && std::abs(shallows.Quantity()-amount)<1e-9,
+              "no runaway vertical current on a shallow shelf");
+        Grid tide;
+        shore.cells={20,7,4};
+        Check(tide.Initialize(shore,error),"tidal boundary initializes");
+        tide.Fill([](glm::vec3 p){return p.y<1.4f;});
+        amount=tide.Quantity();
+        peak=0;
+        for(int tick=0;tick<420;++tick){
+            tide.ExchangeSea(2,2.72f,1.f/60);
+            if(!tide.Step(1.f/60,error)){Check(false,error.c_str());break;}
+            peak=std::max(peak,tide.Stats().maximumSpeed);
+        }
+        std::cout<<"tidal peak="<<peak<<" end="<<tide.Stats().maximumSpeed<<'\n';
+        // A step input admits a brief surge. The 2.8 m grid has no
+        // vertical inflow at its top, even when forced by a sea edge.
+        Check(peak<10 && tide.Quantity()>amount &&
+              std::abs(tide.Quantity()-amount-tide.AddedQuantity()+tide.RemovedQuantity())<1e-8,
+              "upper sea inflow cannot accelerate vertically from outside the grid");
+    }
+    {
         // A finite wave-maker uses the same integrated force as driveWave.
         // This tests solver transport and its buoyancy witness, not render waves.
         Settings chart;

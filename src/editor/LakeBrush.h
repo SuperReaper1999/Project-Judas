@@ -17,6 +17,7 @@ struct Draft {
     std::vector<glm::vec2> points;
     unsigned long long terrain=0,water=0,second=0;
     float level=0,depth=3,bank=4;
+    float shelf=0; // optional shore-to-drop distance, within the coastal bank
     std::string scene,original,revision,message;
     std::string secondOriginal,secondRevision;
     bool confluence=false, linked=false;
