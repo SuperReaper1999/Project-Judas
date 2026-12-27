@@ -1,4 +1,5 @@
 #include "TerrainPlanetPreview.h"
+#include "planet/PlanetGeography.h"
 #include "ResourceManager.h"
 #include "PlanetMaterialTextures.h"
 #include "TextureData.h"
@@ -41,6 +42,8 @@ void TerrainPlanetPreview::Draw(Renderer &renderer, const Scene &scene, Resource
         base.geography.reset();
         const auto descriptor = EncodePlanetSettings(base);
         if (preview.descriptor != descriptor || !preview.tiles ||
+            preview.tiles->surface.settings.paintTextures != object.planet->paintTextures ||
+            preview.tiles->surface.settings.palette != object.planet->palette ||
             preview.tiles->surface.settings.geography != object.planet->geography) {
             auto next = std::make_unique<PlanetTiles>(*object.planet);
             if (preview.tiles) next->ReusePreview(*preview.tiles);
@@ -99,7 +102,7 @@ void TerrainPlanetPreview::DrawPaintedPatches(Renderer &renderer, Scene &scene,
         if (!o.landscape || !o.landscape->planet || !o.renderVisible || !o.render ||
             !o.render->visible || o.render->meshAsset==activeMesh) continue;
         const auto *owner=scene.Find(o.landscape->planet);
-        if (!owner || !owner->planet || owner->planet->paint.empty()) continue;
+        if (!owner || !owner->planet || !PlanetGeography::Painted(*owner->planet)) continue;
         const auto entry=sources.find(o.landscape->asset);
         if (entry==sources.end() || !entry->second.error.empty()) continue;
         auto &header=entry->second;

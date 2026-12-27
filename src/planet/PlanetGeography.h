@@ -2,6 +2,8 @@
 #include "PlanetTerrain.h"
 #include <cstdint>
 #include <set>
+#include <map>
+#include <memory>
 
 // A frame is model-relative. Never reconstruct its anchor from a float transform
 // after an origin change. Basis columns are local right, radial up and back.
@@ -55,7 +57,23 @@ public:
     using Sample = std::function<bool(glm::dvec3, float &)>;
     static bool Raster(const PlanetSettings &, PlanetFeature &, double reach, const Sample &, std::string &error);
     const Entries &Features() const { return m_features; }
-    size_t EncodedSize() const { return m_base.size()+m_bytes; }
+    size_t EncodedSize() const { return m_base.size()+m_bytes+m_groundBytes+(m_ground.empty()?0:68); }
+    // Edits affect the radial ground below independent beds and foundations.
+    enum class Brush { Height, Smooth, Flatten, Paint };
+    static bool Edit(PlanetSettings &, const PlanetPaintStroke &, Brush, double, std::string &error);
+    static PlanetSettings GroundOnly(PlanetSettings);
+    static bool HasFeatures(const PlanetSettings &s){return s.geography && !s.geography->m_features.empty();}
+    // Original projected earthworks append/remove one legacy patch. Keep
+    // the ground below it and verify the previous base before rebinding.
+    static bool ProjectedBed(PlanetSettings &,const PlanetHeightPatch *,std::string &error);
+    static bool Painted(const PlanetSettings &s) {
+        return !s.paint.empty() || (s.geography && s.geography->m_painted);
+    }
+    bool HasGround() const { return !m_ground.empty(); }
+    size_t GroundPages() const { return m_ground.size(); }
+    std::string GroundRevision(PlanetTileKey) const;
+    bool HasPaint(PlanetTileKey) const;
+    glm::vec4 Paint(glm::dvec3,glm::vec4 base) const;
     size_t Pages() const { return m_pages.size(); }
     double Maximum() const;
     double Bound(PlanetTileKey) const;
@@ -65,6 +83,23 @@ public:
     static std::set<PlanetTileKey> Changes(const PlanetSettings &,const PlanetSettings &);
 private:
     struct Page;
+    struct Ground;
+    struct Region {
+        std::string heightRevision;
+        float peak=0;
+        bool painted=false;
+    };
+    std::map<PlanetTileKey,std::shared_ptr<const Ground>> m_ground;
+    std::map<PlanetTileKey,Region> m_regions;
+    size_t m_groundBytes=0;
+    bool m_painted=false;
+    using Edits=std::map<PlanetTileKey,std::shared_ptr<Ground>>;
+    bool Publish(Edits &,std::string &error);
+    bool LoadGround(std::istream &,std::string &error);
+    void AppendGround(std::string &) const;
+    bool Protected(const PlanetFeature::Node &) const;
+    double Soil(glm::dvec3) const;
+    const Region *Area(PlanetTileKey) const;
     unsigned m_level = 0;
     std::string m_base;
     Entries m_features;

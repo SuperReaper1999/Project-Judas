@@ -6,9 +6,8 @@
 #include <map>
 #include "../PlanetPaint.h"
 
-// A height patch belongs to the geographic provider, not to any of its
-// transient render leaves. Attached native assets pin the complete provider
-// fingerprint, so even untouched ones must be rebound in the same transaction.
+// Geographic edits change the provider, independently of render leaves.
+// Legacy provider revisions and local page digests both bind native rims.
 namespace PlanetStamp {
 // Evaluate one swept brush per sample. Dwelling and retracing within a
 // gesture never accumulates strength. Each segment follows a great-circle arc.
@@ -134,12 +133,22 @@ inline bool Paint(std::map<SceneObjectId, TerrainV2::Source> &sources, const Str
 // transitioning from local-only paint. Native interior detail stays local.
 inline bool PaintGlobe(std::map<SceneObjectId, TerrainV2::Source> &sources, PlanetSettings &settings,
                        const PlanetPaintStroke &stroke, std::string &error,
-                       const std::string *texture = nullptr) {
+                       const std::string *texture = nullptr, bool paged = false) {
     std::map<PlanetTileKey, SceneObjectId> tiles;
     for (const auto &[id,s] : sources) tiles.emplace(s.chart->tile,id);
     std::map<std::tuple<unsigned,unsigned,uint64_t,uint64_t>,glm::vec4> rims;
-    if (settings.paint.empty() && !sources.empty())
-        settings.palette = sources.begin()->second.layerColours;
+    if (!PlanetGeography::Painted(settings)) {
+        if(!sources.empty())settings.palette=sources.begin()->second.layerColours;
+        else if(paged)settings.palette[0]={.24f,.43f,.31f};
+    }
+    PlanetSettings result=settings;
+    if(paged) {
+        // A newly adopted native palette can contain texture IDs. They
+        // become valid on the planet only once a paint layer exists.
+        if(!PlanetGeography::Painted(settings))result.paintTextures={};
+        if(!PlanetGeography::Edit(result,stroke,PlanetGeography::Brush::Paint,0,error))return false;
+        result.paintTextures=settings.paintTextures;
+    }
     std::vector<SceneObjectId> untouched;
     for (auto &[id,s] : sources) {
         if (s.layerTextures != settings.paintTextures || s.layerColours != settings.palette ||
@@ -165,24 +174,29 @@ inline bool PaintGlobe(std::map<SceneObjectId, TerrainV2::Source> &sources, Plan
                         return false;
                     }
                 }
-                if ((!x && !tiles.count({key.face,key.level,key.x-1,key.y})) ||
+                const bool exposed=(!x && !tiles.count({key.face,key.level,key.x-1,key.y})) ||
                     (x==n && !tiles.count({key.face,key.level,key.x+1,key.y})) ||
                     (!z && !tiles.count({key.face,key.level,key.x,key.y+1})) ||
-                    (z==n && !tiles.count({key.face,key.level,key.x,key.y-1}))) {
+                    (z==n && !tiles.count({key.face,key.level,key.x,key.y-1}));
+                if(exposed) {
                     if (glm::length(w-PlanetPaintWeights(settings,d))>1e-5f) {
                         error = "Outer terrain paint differs from the globe. Restore the edge before painting.";
                         return false;
                     }
                 }
-                const auto next = BlendPlanetPaint(w,stroke,settings.radius,d);
+                // The geographic page owns the outer edge. Preserve any
+                // independently painted detail in the native interior.
+                const auto next = paged && exposed ?
+                    PlanetPaintWeights(result,d) : BlendPlanetPaint(w,stroke,settings.radius,d);
                 changed |= next != w;
                 w = next;
             }
         if (!changed) untouched.push_back(id);
     }
     for (auto id : untouched) sources.erase(id);
+    if(paged)settings=std::move(result);
+    else settings.paint.push_back(stroke);
     if (texture) settings.paintTextures[stroke.layer]=*texture;
-    settings.paint.push_back(stroke);
     return ValidatePlanetSettings(settings,error);
 }
 
@@ -222,6 +236,9 @@ inline bool Rebind(EditorContext &ctx, const SceneObject &parent, const PlanetSu
             const auto &m = pages.Index().metadata;
             if (!m.chart || !TerrainV2::ValidatePlanetBinding(o, m, owner, scene.Settings().worldOrigin, error))
                 return false;
+            if(!paint && !requireProvider &&
+               m.chart->surfaceFingerprint==TerrainV2::PlanetGeometryFingerprint(settings,m.chart->tile))
+                continue;
             cells += size_t(m.samplesX - 1) * (m.samplesZ - 1);
             chunks += m.ChunksX() * m.ChunksZ();
             if (cells > 524288 || chunks > 1024 || !m.edits.empty()) {
@@ -258,7 +275,7 @@ inline bool Rebind(EditorContext &ctx, const SceneObject &parent, const PlanetSu
 
 inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, double width,
                   double elevation, std::string &error,
-                  const std::vector<glm::dvec3> &path = {}, int layer = -1, bool globe = false, const std::string *texture = nullptr, bool smooth = false) {
+                  const std::vector<glm::dvec3> &path = {}, int layer = -1, bool globe = false, const std::string *texture = nullptr, bool smooth = false, bool flatten = false) {
     auto &doc = ctx.document;
     const auto &scene = doc.GetScene();
     const auto *owner = scene.Find(id);
@@ -277,7 +294,7 @@ inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, do
         error = "Use a nonzero rise or drop and a half width of at least two collision spacings, below the radius.";
         return false;
     }
-    if ((smooth && (path.empty() || layer!=-1 || globe)) || path.size()>128 || layer < -1 || layer>3 || (layer>=0 && path.empty())) {
+    if (((smooth || flatten) && (path.empty() || layer!=-1 || globe || (smooth && flatten))) || path.size()>128 || layer < -1 || layer>3 || (layer>=0 && path.empty())) {
         error = "Invalid planet brush or stroke too long. Try a shorter stroke.";
         return false;
     }
@@ -293,7 +310,17 @@ inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, do
         patch.direction = glm::normalize(direction);
         patch.extent = width;
         patch.heights.assign(4, elevation);
-        if (layer < 0) {
+        // Preserve the procedural broad and sub-sample brush on older
+        // planets. Local footprints live in immutable ground pages.
+        const bool paged=settings.geography || flatten ||
+                         (width>=.5 && width<=128 && settings.radius<=536870912.);
+        if(layer<0 && paged) {
+            using Brush=PlanetGeography::Brush;
+            auto route=path;
+            if(route.empty())route.push_back(patch.direction);
+            if(!PlanetGeography::Edit(settings,{0,width,route},
+                flatten?Brush::Flatten:smooth?Brush::Smooth:Brush::Height,elevation,error))return false;
+        } else if (layer < 0) {
             if ((smooth || path.size()>1) && !stroke.Raster(patch,elevation,smooth ? &before : nullptr)) {
                 error = "Stroke spans too far. Use a shorter stroke or wider brush.";
                 return false;
@@ -304,7 +331,7 @@ inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, do
         std::map<SceneObjectId, TerrainV2::Source> updated;
         if (!Rebind(ctx,*owner,before,settings,updated,error,globe,layer>=0,false)) return false;
         if (globe) {
-            if (settings.paint.empty() && !updated.empty())
+            if (!PlanetGeography::Painted(settings) && !updated.empty())
                 settings.paintTextures = updated.begin()->second.layerTextures;
             auto validTexture = [&](const std::string &id) {
                 if (id.empty()) return true;
@@ -317,7 +344,7 @@ inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, do
                 error = "Restore missing globe textures or select a valid texture asset.";
                 return false;
             }
-            if (layer<0 || !PaintGlobe(updated,settings,{unsigned(layer),width,path},error,texture)) return false;
+            if (layer<0 || !PaintGlobe(updated,settings,{unsigned(layer),width,path},error,texture,paged)) return false;
         } else if (layer>=0 && !Paint(updated,stroke,layer,error)) return false;
         Scene candidate = scene;
         candidate.Find(id)->planet = settings;

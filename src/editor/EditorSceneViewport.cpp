@@ -730,8 +730,10 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
             ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), ro, rd);
             const auto &p = *owner->planet;
             const auto origin = scene.Settings().worldOrigin;
-            glm::dvec3 n;
-            const bool hit = PlanetStamp::Pick(p, origin + glm::dvec3(ro), rd, n);
+            PlanetFrame picked;
+            std::string why;
+            const bool hit=PlanetConstruction::Pick(p,origin+glm::dvec3(ro),glm::dvec3(rd),picked,why);
+            const auto n=picked.axis;
             if (hit && session.stampRadius > 0 && session.stampRadius < p.radius) {
                 const PlanetSurface surface(p);
                 const auto x = glm::normalize(glm::cross(std::abs(n.y)<.8 ? glm::dvec3(0,1,0) : glm::dvec3(1,0,0),n));
@@ -739,9 +741,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                 glm::vec3 last{};
                 for (int i=0; i<=48; ++i) {
                     const double a = i * 6.283185307179586 / 48;
-                    const auto offset = (x*std::cos(a) + y*std::sin(a)) /
-                                        (session.stampLayer != -1 || path.size()>1 ? 1. :
-                                        std::max(std::abs(std::cos(a)), std::abs(std::sin(a))));
+                    const auto offset = x*std::cos(a) + y*std::sin(a);
                     const glm::vec3 point(surface.Point(n*p.radius + session.stampRadius*offset) - origin);
                     if (i) gizmoLines.Line(last,point,{1,.8f,.1f});
                     last=point;
@@ -751,7 +751,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
             if (ImGui::IsMouseClicked(0) || !path.empty()) {
                 if (!hit || (terrain && (terrain->Pending() || terrain->Busy()))) {
                     path.clear();
-                    message = !hit ? "Stay inside the planet horizon." : "Finish the local landscape edit first.";
+                    message = !hit ? why : "Finish the local landscape edit first.";
                 } else {
                     if (path.empty() || glm::length(path.back()-n)*p.radius > session.stampRadius*.025)
                         path.push_back(n);
@@ -760,12 +760,13 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                         message = "Stroke cancelled. Use a shorter stroke.";
                     } else if (ImGui::IsMouseReleased(0)) {
                         if (PlanetStamp::Apply(context, owner->id, path.front(), session.stampRadius,
-                                               session.stampLayer==-1 ? session.stampHeight : 1., message,
-                                               path, std::max(-1,session.stampLayer%4), session.stampLayer>=4,
+                                               session.stampLayer==-1 ? session.stampHeight :
+                                               session.stampLayer==-4 ? -session.stampHeight : 1., message,
+                                               path, session.stampLayer<0 ? -1 : session.stampLayer%4, session.stampLayer>=4,
                                                session.stampTextureLayer==session.stampLayer-4 ?
-                                                   &session.stampTexture : nullptr, session.stampLayer == -2)) {
+                                                   &session.stampTexture : nullptr, session.stampLayer == -2,
+                                               session.stampLayer == -3)) {
                             message = "Planet surface updated. Save the scene.";
-                            session.active = Tool::Select;
                         }
                         path.clear();
                     } else if (!io.MouseDown[0]) path.clear();

@@ -71,6 +71,16 @@ std::string PlanetGeometryFingerprint(const PlanetSettings &settings) {
     geometry.patches = settings.patches;
     return SceneFingerprintSha256(EncodePlanetSettings(geometry));
 }
+// Preserve the original identity when this chart has no local height changes.
+// A distant stroke or a paint-only edit cannot stale an unrelated collider.
+std::string PlanetGeometryFingerprint(const PlanetSettings &settings,PlanetTileKey key) {
+    const auto base=PlanetGeometryFingerprint(settings);
+    if(settings.geography) {
+        auto area=settings.geography->GroundRevision(key);
+        if(!area.empty())return SceneFingerprintSha256(base+area);
+    }
+    return base;
+}
 std::vector<float> PlanetSourceRim(const Source &source) {
     std::vector<float> rim;
     if (SampleCount(source) != size_t(source.samplesX) * source.samplesZ)
@@ -121,7 +131,7 @@ bool CreatePlanetChart(const PlanetSurface &planet, PlanetTileKey key, unsigned 
         if (!ValidatePlanetChart(chart, error))
             return false;
         const double headroom = std::min(4096., chart.radius * .4);
-        if (!planet.settings.paint.empty()) {
+        if (PlanetGeography::Painted(planet.settings)) {
             source.layerColours = planet.settings.palette;
             source.layerTextures = planet.settings.paintTextures;
         }
@@ -132,12 +142,12 @@ bool CreatePlanetChart(const PlanetSurface &planet, PlanetTileKey key, unsigned 
                 const auto direction = PlanetSurface::Direction(
                     key.face, 2 * (key.x + double(x) / cells) / f.count - 1,
                     2 * (key.y + 1 - double(z) / cells) / f.count - 1);
-                if (!planet.settings.paint.empty())
+                if (PlanetGeography::Painted(planet.settings))
                     source.weights[size_t(z)*(cells+1)+x] = PlanetPaintWeights(planet.settings,direction);
                 source.heights[size_t(z) * (cells + 1) + x] = float(planet.HeightAt(direction));
             }
         if (!planet.HasCustomProvider())
-            chart.surfaceFingerprint = PlanetGeometryFingerprint(planet.settings);
+            chart.surfaceFingerprint = PlanetGeometryFingerprint(planet.settings,chart.tile);
         chart.rim = PlanetSourceRim(source);
         if (!Validate(source, error))
             return false;

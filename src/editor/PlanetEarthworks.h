@@ -93,8 +93,7 @@ struct Revision {
             patch.heights.push_back(delta);
         }
         settings=base;
-        settings.patches.push_back(std::move(patch));
-        if(!ValidatePlanetSettings(settings,error))return false;
+        if(!PlanetGeography::ProjectedBed(settings,&patch,error))return false;
         owner=parent.id;
         std::map<SceneObjectId,TerrainV2::Source> updated;
         if(!PlanetStamp::Rebind(c,parent,PlanetSurface(*parent.planet),settings,updated,error,false,false,true))return false;

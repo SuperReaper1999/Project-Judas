@@ -1114,6 +1114,18 @@ void EditorAutomation::RunPlayCycle() {
             ++playFrame;
             if (fs::exists(prefix + ".fields") && RunLiveInspectorCheck(prefix))
                 return;
+            // A .drive receipt only waits for fixed steps. A separate walk
+            // request sends the same physical binding as the player harness.
+            if (fs::exists(prefix + ".walk")) {
+                auto &window=host.GetWindow();
+                const auto tick=app.m_playSession.play->FixedStepsSinceReset();
+                if(tick<635) {
+                    window.SetTestInputMode(true);
+                    window.ApplyTestPhysical("key:W",tick>=40?1.f:0.f);
+                    return;
+                }
+                window.SetTestInputMode(false);
+            }
             if (fs::exists(prefix + ".drive") && app.m_playSession.play->FixedStepsSinceReset() < 460)
                 return;
             if (playFrame < 32)

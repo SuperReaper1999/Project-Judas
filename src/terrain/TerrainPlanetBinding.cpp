@@ -104,7 +104,7 @@ bool ValidatePlanetBinding(const SceneObject &object, const Source &source,
     if (parent->planet->geography && parent->planet->geography->Intersects(chart.tile))
         return fail("Planet work crosses a projected terrain patch. Keep its independent collision and bed clear.");
     if (chart.radius != parent->planet->radius ||
-        chart.surfaceFingerprint != PlanetGeometryFingerprint(*parent->planet))
+        chart.surfaceFingerprint != PlanetGeometryFingerprint(*parent->planet,chart.tile))
         return fail("planet terrain source changed; regenerate its geographic patch before Play");
     if (HasPlanetTextures(*parent->planet) &&
         (source.layerTextures != parent->planet->paintTextures ||

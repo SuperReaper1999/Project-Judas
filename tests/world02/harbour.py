@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 
 HERE=Path(__file__).resolve().parent
@@ -15,11 +16,13 @@ sys.path.insert(0,str(HERE.parent/'water_review'))
 from desktop import ROOT, CELLS, run, editor, player, records
 
 
-def make(root):
+def make(root,corner=False):
     template = ROOT/'projects/terrain_v2_planet_workshop'
     scripts = root/'Assets/scripts'
     scripts.mkdir(parents=True)
-    shutil.copyfile(HERE/'harbour.js',scripts/'explorer.js')
+    script=(HERE/'harbour.js').read_text()
+    if corner: script=script.replace('const corner=false;', 'const corner=true;')
+    (scripts/'explorer.js').write_text(script)
     shutil.copyfile(template/'Assets/scripts/explorer.js.judasmeta',scripts/'explorer.js.judasmeta')
     shutil.copytree(template/'Assets/fonts',root/'Assets/fonts')
     shutil.copytree(HERE.parent/'water_review/Assets/ui',root/'Assets/ui')
@@ -37,11 +40,18 @@ def make(root):
     text=re.sub(r'^object 1 .*?^end\n','',text,flags=re.M|re.S)
     text=text.replace('Terrain V2 — Planetary Highlands','Harbour').replace('Planetary source','World')
     text=text.replace('bd7a9cddb5b85ee03930a88f173acc8b','c0ac0000000000000000000000000005').replace('"game_ui"','"review"')
-    z=16384/math.sqrt(2)
-    text=re.sub(' world-origin .*',f' world-origin {z} 0 {z}',text)
-    text=re.sub(r' position -92.*',f' position {-z} 0 {-z}',text).replace('sphere 10000','sphere 32000')
-    a,b=math.cos(math.pi/8)/math.sqrt(2),math.sin(math.pi/8)/math.sqrt(2)
-    text=re.sub(r' position 0.055.*\n rotation .*',f' position 1.6 14 1.6\n rotation {a} {a} {b} {-b}',text)
+    z=16384/math.sqrt(3 if corner else 2)
+    y=z if corner else 0
+    text=re.sub(' world-origin .*',f' world-origin {z} {y} {z}',text)
+    text=re.sub(r' position -92.*',f' position {-z} {-y} {-z}',text).replace('sphere 10000','sphere 32000')
+    a,b=math.cos(math.pi/8),math.sin(math.pi/8)
+    tilt=math.acos(1/math.sqrt(3)) if corner else math.pi/2
+    c,d=math.cos(tilt/2),math.sin(tilt/2)
+    start='1.6 14 1.6'
+    if corner:
+        x=(2.3*math.sin(tilt)-14*math.cos(tilt))/math.sqrt(2)
+        start=f'{x} {2.3*math.cos(tilt)+14*math.sin(tilt)} {x}'
+    text=re.sub(r' position 0.055.*\n rotation .*',f' position {start}\n rotation {a*c} {a*d} {b*c} {-b*d}',text)
     text=re.sub(r' sun-direction .*',' sun-direction 0.82 0.65 0.14',text)
     planet=dict(version=1,radius=16384,collisionSpacing=.5,collisionRadius=9,maxLevel=12,
                 maxTiles=384,maxResident=768,buildsPerFrame=24,morphSeconds=.08)
@@ -130,7 +140,16 @@ def timing(game,out,api,size,route):
     f.write_text(route+f"\nEXPECT_VIEWPORT {size.replace('x',' ')} 25\n")
     env=dict(JUDAS_ENGINE_ROOT=str(game/'engine'), JUDAS_GRAPHICS=api,
              JUDAS_TEST_SCRIPT=str(f), JUDAS_WINDOW_SIZE=size, XDG_DATA_HOME=str(out/'data'))
-    data=run(out,"timing",['/usr/bin/time','-v',game/'judas'],env,game)
+    # The frame trace uses stderr, script telemetry uses buffered stdout.
+    # Combining descriptors can insert a trace line in the middle of a JSON row.
+    log,trace=out/'timing.log',out/'timing.trace'
+    with log.open('w') as stream, trace.open('w') as frames:
+        subprocess.run(['/usr/bin/time','-v',game/'judas'],cwd=game,check=True,
+                       env={**os.environ,'SDL_AUDIODRIVER':'dummy',**env},
+                       stdout=stream,stderr=frames,timeout=240)
+    data=log.read_text()+'\n'+trace.read_text()
+    for failure in ('Grid water paused','Script error','Shader compile error','Grid water rendering failed'):
+        assert failure not in data,(log,failure)
     assert "GTX 970" in data and ("created Vulkan device" in data)==(api=='vulkan')
     rows=[dict(re.findall(r'(\w+)=([-.0-9]+)',line)) for line in data.splitlines() if '[HarnessPresent]' in line]
     assert len(rows)>500 and all(int(r['frame'])==i for i,r in enumerate(rows))
@@ -169,9 +188,14 @@ def main():
     if args.part=='author':
         author(build,out,api,size)
     elif args.part=='editor':
-        data=editor(build,out/(api+size),project,api,size)
+        cell=out/(api+size)
+        cell.mkdir(exist_ok=True,parents=True)
+        (cell/'run.0.walk').touch()
+        data=editor(build,cell,project,api,size)
         rows=records(data,'HARBOUR')
-        assert rows[420][4] and rows[420][6]==3 and rows[420][8]
+        assert rows[420][4] and rows[420][6]==3 and rows[420][8] and rows[420][3]>4
+        assert any(row[4] and row[6]==101 for row in rows.values())
+        assert not rows[600][4] and rows[600][5]>.45
     elif args.part=='export':
         run(out,'export',[build/'judas_export','--native',project,out/'full'])
         (out/'full').rename(out/'relocated')

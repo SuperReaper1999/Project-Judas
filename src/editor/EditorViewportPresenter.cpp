@@ -242,7 +242,10 @@ void EditorViewportPresenter::DrawScene(EditorContext &context, EditorSceneViewp
                 target = nullptr;
             }
         } else if (tool.active == EditorToolSession::PlanetStamp) {
-            activity = tool.stampHeight < 0 ? "Lower planet   /   Click to place   Esc to cancel" : "Raise planet   /   Click to place   Esc to cancel";
+            const char *action=tool.stampLayer==-1 ? "Raise" : tool.stampLayer==-4 ? "Lower" :
+                               tool.stampLayer==-3 ? "Flatten from first point" :
+                               tool.stampLayer==-2 ? "Smooth" : tool.stampLayer>=4 ? "Paint globe" : "Paint terrain";
+            activity = std::string(action)+"   /   Drag on surface   Esc to cancel";
         } else if (tool.active == EditorToolSession::Brush) {
             activity = tool.brushLabel;
             if (LandscapeScope::Tile(land) && LandscapeScope::Tile(other)) {

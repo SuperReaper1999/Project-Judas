@@ -26,12 +26,12 @@ bool ValidatePlanetSettings(const PlanetSettings& s,std::string& error){try{
  require(std::isfinite(s.radius)&&s.radius>=1&&s.radius<=1e10&&finite(s.center)&&glm::all(glm::lessThanEqual(glm::abs(s.center),V(1e12))),"planet radius/absolute centre outside precision contract");
  require(std::isfinite(glm::length(s.rotation))&&glm::length(s.rotation)>1e-12,"invalid planet orientation");
  require(s.segments>=4&&s.segments<=64&&(s.segments&(s.segments-1))==0&&s.maxLevel<=26,"planet grid requires power-of-two 4..64 segments and depth <=26");
- require(double(s.maxResident)*(s.segments+1)*(s.segments+1)*4*sizeof(glm::dvec3)+double(s.maxResident)*s.segments*s.segments*6*sizeof(MeshVertex)+(s.paint.empty()?0.:double(s.maxResident)*33*33*4)<=256.*1024*1024,"planet visual CPU/GPU estimate exceeds 256 MiB budget");
+ require(double(s.maxResident)*(s.segments+1)*(s.segments+1)*4*sizeof(glm::dvec3)+double(s.maxResident)*s.segments*s.segments*6*sizeof(MeshVertex)+(!PlanetGeography::Painted(s)?0.:double(s.maxResident)*33*33*4)<=256.*1024*1024,"planet visual CPU/GPU estimate exceeds 256 MiB budget");
  require(s.maxTiles>=6&&s.maxTiles<=4096&&s.maxResident>=s.maxTiles*2&&s.maxResident<=8192&&s.buildsPerFrame>=4&&s.buildsPerFrame<=32,"invalid planetary residency budget");
  require(std::isfinite(s.pixelError)&&s.pixelError>=.25&&s.pixelError<=64&&std::isfinite(s.morphSeconds)&&s.morphSeconds>=0&&s.morphSeconds<=5,"invalid planetary LOD tolerance");
  require(std::isfinite(s.collisionSpacing)&&s.collisionSpacing>=.02&&s.collisionSpacing<=10&&std::isfinite(s.collisionRadius)&&s.collisionRadius>=1&&s.collisionRadius<=1000&&s.maxCollisionTiles>=4&&s.maxCollisionTiles<=256,"invalid planetary collision budget");
  for (const auto &id : s.paintTextures)
-     require(id.empty() || (!s.paint.empty() && id.size()==32 &&
+     require(id.empty() || (PlanetGeography::Painted(s) && id.size()==32 &&
              id.find_first_not_of("0123456789abcdef")==std::string::npos),"invalid planet texture identity");
  require(s.paint.size()<=64,"planet paint limited to 64 strokes");
  size_t paintPoints=0;
@@ -53,7 +53,7 @@ bool ValidatePlanetSettings(const PlanetSettings& s,std::string& error){try{
  if(s.geography){
      require(s.geography->Matches(s),"The base of the geographic works changed. Restore the surface before editing.");
      auto base=s;base.geography.reset();
-     require(EncodePlanetSettings(base).size()+s.geography->EncodedSize()+16<=16*1024*1024,"planet descriptor exceeds text budget");
+     require(EncodePlanetSettings(base).size()+s.geography->EncodedSize()+512<=16*1024*1024,"planet descriptor exceeds text budget");
      bound+=s.geography->Maximum();
  }
  require(samples<=262144&&bound<s.radius*.25,"planet sample/height bound exceeded");error.clear();return true;
@@ -68,19 +68,20 @@ unsigned PlanetCollisionLevel(const PlanetSettings& settings){
 std::string EncodePlanetSettings(const PlanetSettings& s){J j={{"version",1},{"radius",s.radius},{"center",array(s.center)},{"rotation",{s.rotation.w,s.rotation.x,s.rotation.y,s.rotation.z}},{"segments",s.segments},{"maxLevel",s.maxLevel},{"maxTiles",s.maxTiles},{"maxResident",s.maxResident},{"buildsPerFrame",s.buildsPerFrame},{"pixelError",s.pixelError},{"morphSeconds",s.morphSeconds},{"collisionSpacing",s.collisionSpacing},{"collisionRadius",s.collisionRadius},{"maxCollisionTiles",s.maxCollisionTiles},{"bands",J::array()},{"patches",J::array()}};
  for(auto& b:s.bands)j["bands"].push_back({{"amplitude",b.amplitude},{"wave",array(b.wave)}});
  for(auto& p:s.patches)j["patches"].push_back({{"direction",array(p.direction)},{"extent",p.extent},{"resolution",p.resolution},{"heights",p.heights}});
- if (!s.paint.empty()) {
+ if (PlanetGeography::Painted(s)) {
      auto &paint = j["paint"];
      if (s.paintTextures!=std::array<std::string,4>{}) paint["textures"]=s.paintTextures;
      for (const auto &colour : s.palette) paint["palette"].push_back(array(colour));
+     if(s.paint.empty())paint["strokes"]=J::array();
      for (const auto &stroke : s.paint) {
          J path = J::array();
          for (auto d : stroke.path) path.push_back(array(d));
          paint["strokes"].push_back({{"layer",stroke.layer},{"width",stroke.width},{"path",path}});
      }
  }
- if(s.geography){j["version"]=2;j["earthworks"]=s.geography->Encode();}
+ if(s.geography){j["version"]=s.geography->HasGround()?3:2;j["earthworks"]=s.geography->Encode();}
  return j.dump();}
-bool DecodePlanetSettings(const std::string& text,PlanetSettings& out,std::string& error){try{require(text.size()<=16*1024*1024,"planet descriptor exceeds text budget");auto j=J::parse(text);PlanetSettings s;require(j.is_object()&&j.at("version")== (j.contains("earthworks")?2:1),"unknown planet descriptor version");const auto prototype=J::parse(EncodePlanetSettings(s));for(auto it=j.begin();it!=j.end();++it)require(it.key()=="earthworks" || it.key()=="paint" || prototype.contains(it.key()),"unknown planet descriptor field");
+bool DecodePlanetSettings(const std::string& text,PlanetSettings& out,std::string& error){try{require(text.size()<=16*1024*1024,"planet descriptor exceeds text budget");auto j=J::parse(text);PlanetSettings s;require(j.is_object()&&(j.contains("earthworks")?(j.at("version")==2 || j.at("version")==3):j.at("version")==1),"unknown planet descriptor version");const auto prototype=J::parse(EncodePlanetSettings(s));for(auto it=j.begin();it!=j.end();++it)require(it.key()=="earthworks" || it.key()=="paint" || prototype.contains(it.key()),"unknown planet descriptor field");
  for(auto name:{"radius","pixelError","morphSeconds","collisionSpacing","collisionRadius"})if(j.contains(name))require(j[name].is_number(),"planet scalar requires number");
  s.radius=j.value("radius",s.radius);s.pixelError=j.value("pixelError",s.pixelError);s.morphSeconds=j.value("morphSeconds",s.morphSeconds);s.collisionSpacing=j.value("collisionSpacing",s.collisionSpacing);s.collisionRadius=j.value("collisionRadius",s.collisionRadius);
  if(j.contains("center"))s.center=jsonVector(j["center"]);
@@ -93,7 +94,7 @@ bool DecodePlanetSettings(const std::string& text,PlanetSettings& out,std::strin
      const auto &paint=j.at("paint");
      const auto &palette=paint.at("palette"), &strokes=paint.at("strokes");
      require(paint.is_object() && paint.size()==(paint.contains("textures")?3:2) && palette.is_array() && palette.size()==4 &&
-             strokes.is_array() && !strokes.empty() && strokes.size()<=64,"invalid planet paint");
+             strokes.is_array() && (!strokes.empty() || j.at("version")==3) && strokes.size()<=64,"invalid planet paint");
      if (paint.contains("textures")) {
          const auto &ids=paint.at("textures");
          require(ids.is_array() && ids.size()==4,"expected four planet texture slots");
@@ -110,10 +111,14 @@ bool DecodePlanetSettings(const std::string& text,PlanetSettings& out,std::strin
          s.paint.push_back(std::move(stroke));
      }
  }
- if(!ValidatePlanetSettings(s,error))throw std::invalid_argument(error);
+ auto check=s;
+ if(j.at("version")==3 && s.paint.empty())check.paintTextures={};
+ if(!ValidatePlanetSettings(check,error))throw std::invalid_argument(error);
  if(j.contains("earthworks")){
      if(!PlanetGeography::Decode(s,j.at("earthworks").get<std::string>(),error) ||
         !ValidatePlanetSettings(s,error))return false;
+     require(s.geography->HasGround()==(j.at("version")==3) &&
+             PlanetGeography::Painted(s)==j.contains("paint"),"inconsistent planet ground descriptor");
  }
  s.rotation=glm::normalize(s.rotation);out=std::move(s);error.clear();return true;
  }catch(const std::exception& e){error=e.what();return false;}}

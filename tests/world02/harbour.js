@@ -13,8 +13,9 @@ const axis=(a,t)=>({w:Math.cos(t/2),...mul(a,Math.sin(t/2))});
 const rotate=(q,v)=>{const r=qm(qm(q,{w:0,...v}),{w:q.w,x:-q.x,y:-q.y,z:-q.z});return {x:r.x,y:r.y,z:r.z}};
 const xAxis={x:1,y:0,z:0},yAxis={x:0,y:1,z:0};
 const face=(yaw,pitch)=>qm(axis(yAxis,yaw),axis(xAxis,pitch));
-const local=qm(axis(yAxis,Math.PI/4),axis(xAxis,Math.PI/2));
-const up0=rotate(local,yAxis),right0=rotate(local,xAxis);
+const corner=false;
+const local=qm(axis(yAxis,Math.PI/4),axis(xAxis,corner?Math.acos(1/Math.sqrt(3)):Math.PI/2));
+const up0=rotate(local,yAxis),right0=rotate(local,xAxis),south=rotate(local,{x:0,y:0,z:1});
 const centre=mul(up0,16384);
 
 export default class {
@@ -84,7 +85,7 @@ export default class {
   if(s.tick%30===0){
    const p=add(world.toAbsolute(pose.position),mul(centre,-1));
    const hit=physics.raycast(pose.position,mul(up,-1),8,{ignored:[this.entity]});
-   const row=[s.tick,dot(p,right0),dot(p,up0),-p.y,state.supported,this.wet,hit?Number(hit.entity.id):0,world.origin,this.ready];
+   const row=[s.tick,dot(p,right0),dot(p,up0),dot(p,south),state.supported,this.wet,hit?Number(hit.entity.id):0,world.origin,this.ready];
    console.log('HARBOUR '+JSON.stringify(row));
   }
   s.tick++;
@@ -93,7 +94,7 @@ export default class {
   if(!this.hud)return;
   const moving=this.entity.character.state.supported;
   const mode=this.wet>.2?(moving?'Wading':'Swimming'):(moving?'On ground':'In air');
-  this.hud.get('hud_title').text='Harbour    /    '+mode+'    /    '+Math.round(this.wet*100)+'% submerged';
-  this.hud.get('hud_help').text='WASD   Walk     Space   Up     Q   Dive     V   View\nO   Shift origin      R   Restart      F6 / F7   Save or load\nCross the road and swim to the far bank.';
+  this.hud.get('hud_title').text=(corner?'Three faces':'Harbour')+'    /    '+mode+'    /    '+Math.round(this.wet*100)+'% submerged';
+  this.hud.get('hud_help').text='WASD   Walk     Space   Up     Q   Dive     V   View\nO   Shift origin      R   Restart      F6 / F7   Save or load\n'+(corner?'Cross the painted ridge and try the overhead view.':'Cross the road and swim to the far bank.');
  }
 }

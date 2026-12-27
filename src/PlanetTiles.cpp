@@ -48,7 +48,9 @@ bool PlanetTiles::ReusePreview(PlanetTiles &previous) {
     auto base=surface.settings, prior=previous.surface.settings;
     base.geography.reset();
     prior.geography.reset();
-    if(EncodePlanetSettings(base)!=EncodePlanetSettings(prior))return false;
+    if(PlanetGeography::Painted(surface.settings)!=PlanetGeography::Painted(previous.surface.settings) ||
+       base.palette!=prior.palette || base.paintTextures!=prior.paintTextures ||
+       EncodePlanetSettings(base)!=EncodePlanetSettings(prior))return false;
     auto changes=PlanetGeography::Changes(previous.surface.settings,surface.settings);
     // A tile depends on its surface, central-difference normals and parent
     // interpolation. Use conservative caps including the rotated cube edges.
@@ -76,6 +78,10 @@ bool PlanetTiles::ReusePreview(PlanetTiles &previous) {
             continue;
         }
         ++m_rebuilt;
+        if(t.weights.IsValid()) {
+            m_renderer->DestroyTexture(t.weights);
+            t.weights={};
+        }
         t.data=BuildPlanetTile(surface,k,base.segments);
         // Force an upload even if only the normals changed. Keep GPU handles.
         t.dependencies.clear();
@@ -347,7 +353,8 @@ TextureData PaintPage(const PlanetSettings &settings, PlanetTileKey key) {
             nearby.push_back(&stroke);
     }
     TextureData image;
-    image.width = image.height = nearby.empty() ? 1 : 33;
+    const bool local=settings.geography && settings.geography->HasPaint(key);
+    image.width = image.height = nearby.empty() && !local ? 1 : 33;
     auto &level = image.levels.emplace_back();
     level.width = level.height = image.width;
     for (int y=0;y<image.height;++y)
@@ -356,6 +363,7 @@ TextureData PaintPage(const PlanetSettings &settings, PlanetTileKey key) {
             glm::vec4 weights(1,0,0,0);
             for (const auto *stroke : nearby)
                 weights = BlendPlanetPaint(weights,*stroke,settings.radius,d);
+            if(local)weights=settings.geography->Paint(d,weights);
             for (unsigned i=0;i<4;++i)
                 level.bytes.push_back(uint8_t(std::lround(weights[i]*255)));
         }
@@ -366,7 +374,7 @@ void PlanetTiles::Upload(Tile& t) {
     // Preserve the surface and diagonal of PlanetTileData::Mesh. Morphing
     // only changes positions. A topology change replaces the index buffer.
     const unsigned n = surface.settings.segments, stride = n + 1;
-    const bool painted = !surface.settings.paint.empty();
+    const bool painted = PlanetGeography::Painted(surface.settings);
     MeshData mesh;
     mesh.vertices.resize(t.resolved.size());
     for (unsigned i = 0; i < mesh.vertices.size(); ++i) {
@@ -393,6 +401,8 @@ void PlanetTiles::Upload(Tile& t) {
         v.uv=glm::mix(mesh.vertices[a].uv,mesh.vertices[b].uv,float(pos-edge));
         if (painted) v.uv1=v.uv;
     }
+    if (painted && !t.weights.IsValid())
+        t.weights = m_renderer->CreateTexture(PaintPage(surface.settings, t.data.key));
     if (t.mesh.IsValid()) {
         if (!m_renderer->UpdateMeshVertices(t.mesh, mesh.vertices))
             throw std::runtime_error("planet morph vertex update failed");
@@ -428,8 +438,6 @@ void PlanetTiles::Upload(Tile& t) {
                 triangle(c,d,a,y+1==n ? 3*n-1-x : 4*n,x==0 ? 4*n-1-y : 4*n);
             }
         }
-    if (painted && !t.weights.IsValid())
-        t.weights = m_renderer->CreateTexture(PaintPage(surface.settings, t.data.key));
     t.mesh = m_renderer->CreateMesh(mesh);
 }
 void PlanetTiles::Prepare(Renderer& renderer,V eye,V origin,double fov,unsigned pixels,double dt){Prepare(renderer,std::vector<PlanetView>{{eye,fov,pixels}},origin,dt);}

@@ -1,4 +1,5 @@
 #include "AssetBrowserPanel.h"
+#include "planet/PlanetGeography.h"
 #include "UIAssetEditor.h"
 #include "../authoring/AuthoringDocument.h"
 #include "AnimationTimeline.h"
@@ -910,7 +911,30 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             viewport.camera.SetPose({},180.f,-65.f);
             viewport.camera.LookAt(glm::vec3(0),44);
         }
-        auto count = [&] { return doc.GetScene().Find(3)->planet->patches.size(); };
+        auto heightRevision = [&] {
+            auto geo=doc.GetScene().Find(3)->planet->geography;
+            std::string digest;
+            if(geo)for(unsigned f=0;f<6;++f)digest+=geo->GroundRevision({f,0,0,0});
+            return digest;
+        };
+        // Multiple strokes now share the same pages. Compare actual ground
+        // revisions across undo/redo, including the unchanged paint control.
+        if(frame==50)workspaceOriginal=heightRevision();
+        auto count = [&] {
+            const auto tag=heightRevision();
+            if(tag.empty())return 0;
+            if(tag==workspaceOriginal)return 1;
+            if(frame==129 && smoothing)autotestBaseline=tag;
+            return smoothing && tag==autotestBaseline ? 2 : -1;
+        };
+        // Finish the persistent brush before colour and texture witnesses.
+        // Its yellow preview ring is drawn right across the sampled row.
+        if(frame==78 || (stroke && frame==155)) {
+            auto *panel=ImGui::FindWindowByName("Inspector");
+            if(panel)ImGui::ActivateItemByID(panel->GetID("Finish sculpting"));
+        }
+        if(frame==90 || (stroke && frame==165))
+            navigationCheck(ui.session.active==EditorToolSession::Select,"finish persistent planet brush");
         if (frame == 20 || frame == 32) {
             auto *panel = ImGui::FindWindowByName("Inspector");
             if (panel) ImGui::ActivateItemByID(panel->GetID("Sculpt across planet"));
@@ -948,8 +972,8 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         }
         if (stroke) {
             if (frame==101)
-                navigationCheck(doc.GetScene().Find(3)->planet->patches.at(0).resolution>2,"drag rasterized");
-            if (frame==106 || frame==111) {
+                navigationCheck(doc.GetScene().Find(3)->planet->geography && doc.GetScene().Find(3)->planet->geography->GroundPages()>1,"drag rasterized across pages");
+            if ((frame==106 && ui.session.active!=EditorToolSession::PlanetStamp) || frame==111) {
                 auto *panel = ImGui::FindWindowByName("Inspector");
                 if (panel) ImGui::ActivateItemByID(panel->GetID(frame==106 ? "Sculpt across planet" : smoothing ? "Smooth" : globePaint ? "Paint globe" : "Paint terrain"));
             }
@@ -980,7 +1004,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                 return;
             }
             const bool expectPaint = globePaint || doc.GetScene().Find(10)!=nullptr;
-            auto painted = [&] { return doc.GetScene().Find(3)->planet->paint.size(); };
+            auto painted = [&] { return size_t(PlanetGeography::Painted(*doc.GetScene().Find(3)->planet)); };
             if (frame==129) {
                 std::fprintf(stderr,"[planet paint] %s\n",ui.status.c_str());
                 navigationCheck(doc.IsDirty()==expectPaint && count()==1 && painted()==size_t(globePaint),"paint respects terrain ownership");
@@ -1029,7 +1053,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         if(frame==38)app.m_quit=true;
         return;
     }
-    if (std::string(route)=="harbour") { RunHarbourCheck();return; }
+    if (std::string(route)=="harbour" || std::string(route)=="corner") { RunHarbourCheck();return; }
     const bool site=std::string(route).find("site-")==0;
     const bool roadStrip = std::string(route) == "site-strip" || std::string(route) == "terrain-strip";
     const bool roadTee = std::string(route)=="site-tee" || std::string(route) == "terrain-tee";

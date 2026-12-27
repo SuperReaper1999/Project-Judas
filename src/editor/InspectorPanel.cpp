@@ -548,7 +548,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         auto &tool = state.session;
         const bool placing = tool.active == EditorToolSession::PlanetStamp && tool.stampOwner == o->id;
         ImGui::BeginDisabled(tool.roadDirty || tool.waterDirty);
-        if (ImGui::Button(placing ? "Cancel planet stamp" : "Sculpt across planet", {-1, 0})) {
+        if (ImGui::Button(placing ? "Finish sculpting" : "Sculpt across planet", {-1, 0})) {
             tool.active = placing ? EditorToolSession::Select : EditorToolSession::PlanetStamp;
             tool.stampOwner = o->id;
             tool.stampPath.clear();
@@ -586,7 +586,10 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         }
         ImGui::EndDisabled();
         if (placing) {
-            ImGui::RadioButton("Height", &tool.stampLayer, -1);
+            ImGui::RadioButton("Raise", &tool.stampLayer, -1);
+            ImGui::SameLine();
+            ImGui::RadioButton("Lower", &tool.stampLayer, -4);
+            ImGui::RadioButton("Flatten", &tool.stampLayer, -3);
             ImGui::SameLine();
             ImGui::RadioButton("Smooth", &tool.stampLayer, -2);
             if (ImGui::RadioButton("Paint globe", tool.stampLayer >= 4)) tool.stampLayer = 5;
@@ -594,9 +597,11 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
             ImGui::InputDouble(InspectorFieldLabel("Half width (m)"), &tool.stampRadius, 1, 10, "%.2f");
             if (tool.stampLayer == -2) {
                 ImGui::TextWrapped("Drag to soften globe relief. Local sculpt offsets stay intact.");
+            } else if (tool.stampLayer == -3) {
+                ImGui::TextWrapped("Drag from the height you want to keep. Level ground follows the planet.");
             } else if (tool.stampLayer < 0) {
-                ImGui::InputDouble(InspectorFieldLabel("Raise / lower (m)"), &tool.stampHeight, .25, 1, "%.2f");
-                ImGui::TextWrapped("Click or drag to sculpt. Negative lowers.");
+                ImGui::InputDouble(InspectorFieldLabel("Height change (m)"), &tool.stampHeight, .25, 1, "%.2f");
+                tool.stampHeight=std::max(0.,tool.stampHeight);
             } else {
                 const bool globe = tool.stampLayer >= 4;
                 int layer = tool.stampLayer % 4;
@@ -631,7 +636,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                 }
                 else ImGui::TextWrapped("Paint on attached terrain only. Keep the circle inside its outer edges.");
             }
-            ImGui::TextWrapped("Release to apply. Esc cancels.");
+            ImGui::TextWrapped("Release to apply each stroke. Esc cancels the current drag or finishes sculpting.");
         }
     }
     if (!state.inspectorTask.empty()) {

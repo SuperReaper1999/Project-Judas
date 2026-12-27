@@ -481,7 +481,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         PlanetSettings dry;
         glm::vec3 pole;
         if(planet && planet->planet){
-            if(planet->planet->geography)
+            if(PlanetGeography::HasFeatures(*planet->planet))
                 return Fail(error,"This planet has independent works. Choose Basic pond on the planet surface.");
             if(d.second || d.shape==Draft::Coastline)
                 return Fail(error,"Draw one pond or river on the planet. Projected patches join automatically.");
@@ -496,7 +496,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
                    id!=d.water || base!=d.original || dry.patches.empty() ||
                    signature!=SceneFingerprintSha256(EncodePlanetSettings(dry)))
                     return Fail(error,"Planet bed changed. Reload the original water before editing.");
-                dry.patches.pop_back();
+                if(!PlanetGeography::ProjectedBed(dry,nullptr,error))return false;
                 if(SceneFingerprintSha256(EncodePlanetSettings(dry))!=base)
                     return Fail(error,"Original planet provider does not match this water.");
             }else if(PlanetStamp::HasBed(c,*planet))
@@ -800,7 +800,7 @@ void Controls(Draft& d, EditorContext& c) {
             for(int i=0;i<3;++i){
                 if(row && i)ImGui::SameLine();
                 ImGui::BeginDisabled((d.second && i!=Draft::River) || (site && i==Draft::Coastline) ||
-                    (ground && ground->planet && ground->planet->geography && i!=Draft::Lake));
+                    (ground && ground->planet && PlanetGeography::HasFeatures(*ground->planet) && i!=Draft::Lake));
                 if(WorldDraft::ShapeButton(labels[i],WorldDraft::Shape(int(WorldDraft::Shape::Pond)+i),d.shape==i,row?third:space)){
                     session.active=EditorToolSession::Body;
                     if(d.shape!=i){
@@ -828,7 +828,7 @@ void Controls(Draft& d, EditorContext& c) {
         const bool pair=half>=ImGui::CalcTextSize("Advanced").x+2*ImGui::GetStyle().FramePadding.x;
         if(WorldDraft::Option("Basic",d.mode==Draft::Mode::Basic,pair?half:space))d.mode=Draft::Mode::Basic;
         if(pair)ImGui::SameLine();
-        const bool localOnly=d.geographic && (d.water || !d.points.empty() || (ground && ground->planet && ground->planet->geography));
+        const bool localOnly=d.geographic && (d.water || !d.points.empty() || (ground && ground->planet && PlanetGeography::HasFeatures(*ground->planet)));
         ImGui::BeginDisabled(localOnly);
         if(WorldDraft::Option("Advanced",d.mode==Draft::Mode::Advanced,pair?half:space))d.mode=Draft::Mode::Advanced;
         ImGui::EndDisabled();

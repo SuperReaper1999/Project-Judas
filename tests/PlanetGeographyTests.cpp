@@ -1,5 +1,7 @@
 #include "planet/PlanetGeography.h"
 #include "PlanetTiles.h"
+#include "PlanetPaint.h"
+#include "terrain/TerrainPlanetChart.h"
 #include "RuntimeWorld.h"
 #include "SceneSerialization.h"
 #include "SceneFingerprint.h"
@@ -162,6 +164,84 @@ void rebase(Scene &scene,uint64_t root,uint64_t distant) {
             WorldPersistence::Restore(resumed,chunks,error),"cold resume after repeated shifts");
     verify(resumed.RuntimeDefinition(root),resumed.RuntimeDefinition(distant),resumed.Settings().worldOrigin);
 }
+void groundTests() {
+    using Brush=PlanetGeography::Brush;
+    auto s=world();
+    auto bed=make(s,88,{1,0,1});
+    put(s,bed);
+    const auto harbour=s.geography;
+    auto source=PlanetGeography::Find(s,88);
+    auto edit=[&](V p,Brush b,double v=1.) {
+        auto d=glm::normalize(p);
+        return PlanetGeography::Edit(s,{1,5,{d,d}},b,v,error);
+    };
+    require(!edit(bed.frame.axis,Brush::Height) && s.geography==harbour && error.find("bed")!=std::string::npos,
+            "authoring refuses editing through a protected bed");
+    const auto untouched=TerrainV2::PlanetGeometryFingerprint(s,{2,7,64,64});
+    const auto changed=TerrainV2::PlanetGeometryFingerprint(s,{2,7,127,0});
+    for(int a:{1,-1})for(int b:{1,-1})for(int c:{1,-1}) {
+        V corner(a,b,c);
+        require(edit(corner,Brush::Height,2),"raise through all faces");
+        require(edit(corner,Brush::Height,-.5),"lower through all faces");
+        auto raised=s;
+        require(std::abs(PlanetSurface(s).HeightAt(corner)-1.5)<1e-6,"retrace within stroke has no second debit");
+        require(edit(corner,Brush::Smooth),"smooth through corner");
+        auto newHeight=PlanetSurface(s).HeightAt(corner);
+        require(newHeight<1.4 && newHeight>0 && PlanetSurface(raised).HeightAt(corner)>1.49,"immutable smooth input");
+        auto heightHash=s.geography->GroundRevision({a>0?0u:1u,0,0,0});
+        require(edit(corner,Brush::Paint),"paint three faces");
+        require(s.geography->GroundRevision({a>0?0u:1u,0,0,0})==heightHash,"paint leaves height revision alone");
+        for(int j=0;j<3;++j) {
+            auto dir=corner;
+            dir[j]*=1.0000000001;
+            auto color=PlanetPaintWeights(s,glm::normalize(dir));
+            require(color.y>.99999 && std::abs(PlanetSurface(s).HeightAt(dir)-newHeight)<1e-5,
+                    "height and pigment continuous on every incident face");
+        }
+        V axis=glm::normalize(corner);
+        const V low=glm::normalize(axis*s.radius+PlanetFrame{axis,0}.Basis()[0]*8.);
+        require(PlanetGeography::Edit(s,{0,3,{low,axis}},Brush::Flatten,1,error),
+                "flatten crosses pages");
+        require(std::abs(PlanetSurface(s).HeightAt(axis))<1e-5,"flatten samples first radial altitude");
+    }
+    require(TerrainV2::PlanetGeometryFingerprint(s,{2,7,64,64})==untouched &&
+            TerrainV2::PlanetGeometryFingerprint(s,{2,7,127,0})!=changed,"regional chart dependency");
+    require(PlanetGeography::Find(s,88)==source,"independent bed retained");
+    auto old=s;
+    require(!PlanetGeography::Edit(s,{2,500,{glm::normalize(V(0,1,0))}},Brush::Paint,0,error) &&
+            s.geography==old.geography && error.find("budget")!=std::string::npos,"oversized stroke refused before publication");
+    V centre(0,0,-1);
+    require(edit(centre,Brush::Height,.125),"new region");
+    auto pages=s.geography->GroundPages();
+    for(unsigned i=0;i<96;++i)require(edit(centre,Brush::Height,.125),"repeat ground passes");
+    require(s.geography->GroundPages()==pages && s.patches.empty() &&
+            std::abs(PlanetSurface(s).HeightAt(centre)-12.125)<1e-6,"97 strokes reuse same storage");
+    for(auto k:PlanetGeography::Changes(old,s))require(k.face==5,"only touched pages replaced");
+    auto text=EncodePlanetSettings(s);
+    PlanetHeightPatch legacy;
+    legacy.extent=10;legacy.direction={0,1,0};legacy.heights.assign(4,-2);
+    require(!PlanetGeography::ProjectedBed(s,&legacy,error) && text==EncodePlanetSettings(s),
+            "legacy bed cannot overwrite independent features");
+    PlanetSettings decoded;
+    require(DecodePlanetSettings(text,decoded,error) && EncodePlanetSettings(decoded)==text &&
+            PlanetSurface(decoded).HeightAt(centre)==PlanetSurface(s).HeightAt(centre),"ground cold round trip");
+    auto corrupt=text;
+    auto begin=corrupt.find(" G ");
+    require(begin!=std::string::npos,"source digest recorded");
+    corrupt[begin+100]=corrupt[begin+100]=='f'?'a':'f';
+    require(!DecodePlanetSettings(corrupt,decoded,error),"corrupt page refused");
+    require(PlanetGeography::Remove(s,88,error) && s.geography && s.geography->GroundPages()==pages,
+            "removing final construction preserves sculpt and pigment");
+    require(DecodePlanetSettings(EncodePlanetSettings(s),decoded,error) &&
+            PlanetPaintWeights(decoded,glm::normalize(V(1,1,1))).y>.999f,
+            "ground-only save reopens without feature records");
+    text=EncodePlanetSettings(s);
+    require(PlanetGeography::ProjectedBed(s,&legacy,error) &&
+            std::abs(PlanetSurface(s).HeightAt({0,1,0})+2)<1e-6 &&
+            PlanetGeography::ProjectedBed(s,nullptr,error) && text==EncodePlanetSettings(s),
+            "removing projected bed returns original ground pages and source");
+}
+
 void sceneTest() {
     Scene scene;
     auto &host=scene.CreateObject("World");
@@ -191,6 +271,7 @@ int main() {
         continuity();
         revisionTests();
         sceneTest();
+        groundTests();
         std::printf("PASS %u geographic source, conflict, hierarchy and continuation checks\n",checks);
         return 0;
     }catch(const std::exception &e) {

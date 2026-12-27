@@ -2,6 +2,7 @@
 #include "EditorApplication.h"
 #include "EditorDocument.h"
 #include "PlanetConstruction.h"
+#include "../PlanetPaint.h"
 #include "imgui_internal.h"
 
 #include <cstdio>
@@ -59,13 +60,17 @@ void EditorAutomation::RunHarbourCheck() {
                             "ground view at requested latitude and longitude");
         }
     };
-    const bool far=frame>=176 && frame<237;
-    const PlanetFrame basis{far?glm::dvec3(0,-.5,-std::sqrt(.75)):glm::normalize(glm::dvec3(1,0,1)),0};
+    const bool corner=std::string(std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS"))=="corner";
+    const bool far=!corner && frame>=176 && frame<237;
+    const PlanetFrame basis{corner?glm::normalize(glm::dvec3(1)):far?glm::dvec3(0,-.5,-std::sqrt(.75)):glm::normalize(glm::dvec3(1,0,1)),0};
     const PlanetConstruction::Space space(planet,basis,scene.Settings().worldOrigin);
     auto pointer=[&](float x,float z,int button) {
         const auto &v=ui.workspace.viewport;
+        auto point=space.Point({x,0,z});
+        if(corner)point=glm::vec3(PlanetSurface(planet).Point(basis.Basis()*glm::dvec3(x,planet.radius,z))-
+                                  scene.Settings().worldOrigin);
         auto clip=view.camera.ProjectionMatrix(v.size.x/v.size.y)*view.camera.ViewMatrix()*
-                  glm::vec4(space.Point({x,0,z}),1);
+                  glm::vec4(point,1);
         auto uv=glm::vec2(1+clip.x/clip.w,1-clip.y/clip.w)*.5f;
         navigationCheck(uv.x>.01f && uv.y>.01f && uv.x<.99f && uv.y<.99f && clip.w>0,"pointer inside Scene");
         ViewportPointer(v.position+v.size*uv,button);
@@ -93,6 +98,75 @@ void EditorAutomation::RunHarbourCheck() {
     auto snapshot=[&](int at,const char *suffix) {
         if(frame==at)screenshot(std::string(autotest)+"."+suffix+".png");
     };
+    if(corner) {
+        choose(12);
+        site(16,glm::degrees(std::asin(1./std::sqrt(3.))),45);
+        auto at=[&](float x,float z) {
+            return glm::normalize(basis.Basis()*glm::dvec3(x,planet.radius,z));
+        };
+        auto height=[&](float x,float z){return PlanetSurface(planet).HeightAt(at(x,z));};
+        static std::shared_ptr<const PlanetGeography> beforePaint,painted,raised;
+        if(frame==11){beforePaint.reset();painted.reset();raised.reset();}
+        click(30,"Inspector","Sculpt across planet");
+        if(frame==34)ui.session.stampRadius=7;
+        if(frame==36 || frame==38 || frame==40)pointer(0,0,frame==38?1:-1);
+        if(frame==41 || frame==42)ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape,frame==41);
+        if(frame==43)pointer(0,0,0);
+        if(frame==47)navigationCheck(!doc.IsDirty() && ui.session.stampPath.empty() &&
+                       ui.session.active==EditorToolSession::Select,"cancel before first stroke");
+        click(49,"Inspector","Sculpt across planet");
+        drag(55,-12,0,24,0);
+        auto &g=planet.geography;
+        if(frame==68) {
+            raised=g;
+            navigationCheck(doc.IsDirty() && g && height(0,0)>1.9 && height(0,0)<=2.00001,
+                            "sweep reaches three-way corner");
+            for(unsigned f:{0,2,4})
+                navigationCheck(g && !g->GroundRevision({f,0,0,0}).empty(),"published incident face");
+            std::fprintf(stderr,"[corner] raise %.4f %s\n",height(0,0),ui.status.c_str());
+        }
+        click(70,"Inspector","Lower");
+        if(frame==73)ui.session.stampHeight=.4;
+        place(76,-9,0);
+        if(frame==84)navigationCheck(height(-9,0)<1.82 && height(-9,0)>1.45 && height(0,0)>1.9,"lower one side only");
+        click(86,"Inspector","Smooth");
+        place(92,0,0);
+        if(frame==101)navigationCheck(height(0,0)>1.3 && height(0,0)<1.91 && g!=raised,"smooth from frozen neighbours");
+        click(104,"Inspector","Flatten");
+        drag(111,0,0,11,0);
+        if(frame==123){
+            beforePaint=g;
+            navigationCheck(std::abs(height(9,0)-height(0,0))<.1 && height(9,0)<1.95,"flatten follows first altitude");
+            std::fprintf(stderr,"[corner] level %.4f right %.4f left %.4f %s\n",
+                         height(0,0),height(9,0),height(-9,0),ui.status.c_str());
+        }
+        click(126,"Inspector","Paint globe");
+        drag(132,-13,0,26,0);
+        if(frame==145) {
+            painted=g;
+            for(unsigned f:{0,2,4})
+                navigationCheck(g && beforePaint && g->HasPaint({f,0,0,0}) &&
+                                g->GroundRevision({f,0,0,0})==beforePaint->GroundRevision({f,0,0,0}),
+                                "pigment on all three faces without disturbing heights");
+            navigationCheck(PlanetPaintWeights(planet,basis.axis).y>.96f,"visible centre layer");
+            std::fprintf(stderr,"[corner] %zu pages, %.4f painted %s\n",g?g->GroundPages():0,
+                         double(PlanetPaintWeights(planet,basis.axis).y),ui.status.c_str());
+        }
+        key(148,ImGuiKey_Z);
+        if(frame==155)navigationCheck(beforePaint && g==beforePaint && !PlanetGeography::Painted(planet),"undo whole corner in one gesture");
+        key(157,ImGuiKey_Y);
+        if(frame==164)navigationCheck(painted && g==painted,"redo restores same painted revision");
+        if(frame==167 || frame==168)ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape,frame==167);
+        key(172,ImGuiKey_S);
+        snapshot(184,"corner");
+        if(frame==186) {
+            navigationCheck(!doc.IsDirty() && g && g==painted && ui.session.active==EditorToolSession::Select,
+                            "saved three-face corner");
+            beforePaint.reset();painted.reset();raised.reset();
+            app.m_quit=true;
+        }
+        return;
+    }
     if(frame==11)original.clear();
     choose(12); site(16,0,45);
     snapshot(29,"start");

@@ -31,6 +31,7 @@ struct PlanetChart {
     glm::dmat3 Jacobian(glm::dvec3 chartPoint) const;
 };
 std::string PlanetGeometryFingerprint(const PlanetSettings &);
+std::string PlanetGeometryFingerprint(const PlanetSettings &,PlanetTileKey);
 std::vector<float> PlanetSourceRim(const Source &);
 bool ValidatePlanetChart(const PlanetChart &, std::string &);
 // Does not mutate the planet/provider. Samples exactly the selected geographic

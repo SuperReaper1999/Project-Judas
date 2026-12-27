@@ -364,7 +364,7 @@ bool DrawingSurface(const Draft& d,EditorContext& c,TerrainV2::Source& grid,glm:
             const double pad=d.width+d.walk+d.shoulder+4;
             return PlanetConstruction::Grid(*seed->planet,d.frame,extent+pad,grid,error);
         }
-        if(seed->planet->geography){error="Select the planet to draw on its local surface.";return false;}
+        if(PlanetGeography::HasFeatures(*seed->planet)){error="Select the planet to draw on its local surface.";return false;}
         return PlanetEarthworks::Grid(scene,*seed->planet,grid,pivot,error);
     }
     if(!seed || !Eligible(*seed)){error="Choose a starting landscape.";return false;}

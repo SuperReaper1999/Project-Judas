@@ -161,8 +161,24 @@ def check(build,out,charts,api,size):
         descriptor=json.loads(json.loads(re.search(r'planet.surface (".*")',scene.read_text())[1]))
         if textured:
             assert descriptor['paint']['textures']==['','8a220000000000000000000000000007','','']
-        painted=descriptor['paint']['strokes']
-        assert len(painted)==1 and painted[0]['layer']==1 and len(painted[0]['path'])>=3
+        # One swept stroke is materialised as canonical RGBA samples.
+        # Check its actual coverage and layer, including the exposed edges.
+        assert descriptor['version']==3 and descriptor['paint']['strokes']==[]
+        import struct
+        _, marker, digest, raw=descriptor['earthworks'].split()
+        assert marker=='G' and len(digest)==64
+        ink=[]
+        while raw:
+            end=19+int(raw[15:19],16)
+            block,raw=raw[19:end],raw[end:]
+            while block:
+                bits=int(block[3],16)
+                block=block[4+8*(bits&1):]
+                if bits&2:
+                    ink.append(struct.unpack('!ffff',bytes.fromhex(block[:32])))
+                    block=block[32:]
+        assert len(ink)>128 and all(not (r or b or a) and g>0 for r,g,b,a in ink)
+        assert max(g for _,g,_,_ in ink)>.95
     if charts:
         ids=re.findall('terrain.asset "([^"]+)"',scene.read_text())
         assert len(set(ids))==len(ids)==4

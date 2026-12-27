@@ -1,4 +1,5 @@
 #include "planet/PlanetGeography.h"
+#include "planet/PlanetLattice.h"
 #include "Scene.h"
 #include "PlanetTiles.h"
 #include "SceneFingerprint.h"
@@ -16,47 +17,12 @@
 namespace {
 using V = glm::dvec3;
 using Node = PlanetFeature::Node;
-constexpr unsigned Side = 32, Stride = Side+1;
+
 // Bounds on working data, independent of site count and collision residency.
-constexpr size_t WorkSamples = 1024*1024, PageBytes = 32*1024*1024, SourceBytes = 16*1024*1024;
+constexpr size_t SourceBytes = 16*1024*1024;
 bool Fail(std::string &error, std::string message) { error=std::move(message); return false; }
 
-unsigned LevelFor(const PlanetSettings &s) {
-    unsigned level=0;
-    while(level<26 && 2*s.radius/std::ldexp(double(Side),int(level))>.5) ++level;
-    return level;
-}
-V Direction(const Node &n, unsigned span) {
-    return PlanetSurface::Direction(n.face,2.*n.x/span-1,2.*n.y/span-1);
-}
-bool Before(const Node &a,const Node &b) {
-    return std::tie(a.face,a.y,a.x)<std::tie(b.face,b.y,b.x);
-}
-
-// A shared edge is stored on the face chosen by Locate's stable tie rule.
-// Publish its exact bits to *all* incident pages, including the flipped edge
-// on another face. This also covers the three charts at a cube corner.
-template<class F>
-void Scatter(const Node &p,unsigned level,F emit) {
-    const unsigned span=Side<<level;
-    auto face=[&](unsigned f,unsigned x,unsigned y){
-        for(unsigned i=0;i<=unsigned(x && x%Side==0);++i)
-            for(unsigned j=0;j<=unsigned(y && y%Side==0);++j) {
-                unsigned tx=x/Side-i,ty=y/Side-j;
-                if(tx<(1u<<level) && ty<(1u<<level))
-                    emit(PlanetTileKey{f,level,tx,ty},x-tx*Side,y-ty*Side);
-            }
-    };
-    face(p.face,p.x,p.y);
-    if(p.x && p.y && p.x<span && p.y<span)return;
-    const V d=Direction(p,span);
-    for(unsigned f=0;f<6;++f) {
-        if(f==p.face || glm::dot(d,PlanetSurface::Direction(f,0,0))!=std::abs(d[p.face/2]))continue;
-        auto uv=PlanetSurface::FaceCoordinates(f,d);
-        face(f,unsigned(std::llround((uv.x+1)*.5*span)),unsigned(std::llround((uv.y+1)*.5*span)));
-    }
-}
-
+using namespace PlanetLattice;
 std::string Source(const PlanetFeature &p) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
@@ -232,6 +198,20 @@ bool PlanetGeography::Raster(const PlanetSettings &s,PlanetFeature &p,double rea
     return !p.nodes.empty() || Fail(error,"No ground under the requested feature.");
 }
 
+bool PlanetGeography::Protected(const Node &n) const {
+    bool conflict=false;
+    Scatter(n,m_level,[&](auto k,int x,int y) {
+        auto i=m_pages.find(k);
+        if(i==m_pages.end())return;
+        // No shared interpolation cell between independently movable
+        // features, including a cell with an unchanged deck sample.
+        for(int j=std::max(0,y-1);j<=std::min(int(Side),y+1);++j)
+            for(int a=std::max(0,x-1);a<=std::min(int(Side),x+1);++a)
+                conflict|=i->second->filled.test(a+j*Stride);
+    });
+    return conflict;
+}
+
 bool PlanetGeography::Update(const PlanetFeature *old,PlanetFeature *next,std::string &error) {
     // Only the staged index is writable. Affected pages are copied once.
     std::map<PlanetTileKey,std::shared_ptr<Page>> edits;
@@ -265,17 +245,7 @@ bool PlanetGeography::Update(const PlanetFeature *old,PlanetFeature *next,std::s
                PlanetSurface::Locate(Direction(n,span),0).face!=n.face)
                 return Fail(error,"Invalid, repeated or noncanonical planet sample.");
             previous=&n;
-            bool conflict=false;
-            Scatter(n,m_level,[&](auto k,int x,int y) {
-                auto i=m_pages.find(k);
-                if(i==m_pages.end())return;
-                // No shared interpolation cell between independently movable
-                // features, including a cell with an unchanged deck sample.
-                for(int j=std::max(0,y-1);j<=std::min(int(Side),y+1);++j)
-                    for(int a=std::max(0,x-1);a<=std::min(int(Side),x+1);++a)
-                        conflict|=i->second->filled.test(a+j*Stride);
-            });
-            if(conflict)return Fail(error,"This would overlap another planet bed or road. Move the outline or narrow the bank or shoulder.");
+            if(Protected(n))return Fail(error,"This would overlap another planet bed or road. Move the outline or narrow the bank or shoulder.");
         }
         bool full=false;
         for(const auto &n:next->nodes) {
@@ -350,12 +320,13 @@ bool PlanetGeography::Remove(PlanetSettings &s,uint64_t id,std::string &error) {
     if(!old)return Fail(error,"The geographic feature has already been removed.");
     auto draft=std::make_shared<PlanetGeography>(*s.geography);
     if(!draft->Update(old,nullptr,error))return false;
-    s.geography=draft->m_features.empty()?nullptr:draft;
+    s.geography=draft->m_features.empty() && !draft->HasGround()?nullptr:draft;
     return true;
 }
 std::string PlanetGeography::Encode() const {
     std::string text=m_base;
-    text.reserve(text.size()+m_bytes);
+    text.reserve(EncodedSize());
+    AppendGround(text);
     for(const auto &[_,p]:m_features)text+=' '+p->revision+' '+p->source;
     return text;
 }
@@ -365,6 +336,8 @@ bool PlanetGeography::Decode(PlanetSettings &s,const std::string &text,std::stri
     std::istringstream in(text);
     in.imbue(std::locale::classic());
     if(!(in>>draft->m_base) || !draft->Matches(s))return Fail(error,"The geographic source changed.");
+    in>>std::ws;
+    if(in.peek()=='G' && !draft->LoadGround(in,error))return false;
     uint64_t last=0;
     while(in>>std::ws && !in.eof()) {
         PlanetFeature p;
@@ -375,7 +348,7 @@ bool PlanetGeography::Decode(PlanetSettings &s,const std::string &text,std::stri
         if(!draft->Update(nullptr,&p,error))return false;
         if(draft->m_features.at(last)->revision!=hash)return Fail(error,"Damaged planetary feature revision.");
     }
-    if(!last || !in.eof())return Fail(error,"Incomplete geographic index.");
+    if((!last && !draft->HasGround()) || !in.eof())return Fail(error,"Incomplete geographic index.");
     s.geography=std::move(draft);
     return true;
 }
@@ -387,26 +360,36 @@ double PlanetGeography::Maximum() const {
 double PlanetGeography::Bound(PlanetTileKey k) const {
     while(k.level>m_level)k=k.Parent();
     auto it=m_bounds.find(k);
-    return it==m_bounds.end()?0.:it->second;
+    auto a=Area(k);
+    return (it==m_bounds.end()?0.:it->second)+(a?a->peak:0.);
 }
 bool PlanetGeography::Intersects(PlanetTileKey k) const {
     while(k.level>m_level)k=k.Parent();
     return m_bounds.count(k);
 }
 double PlanetGeography::Delta(V d) const {
+    const double h0=Soil(d);
+    if(m_pages.empty())return h0;
     const auto k=PlanetSurface::Locate(d,m_level);
     auto page=m_pages.find(k);
-    if(page==m_pages.end())return 0;
+    if(page==m_pages.end())return h0;
     auto uv=(PlanetSurface::FaceCoordinates(k.face,d)+1.)*(.5*(1u<<m_level));
     auto xy=glm::clamp((uv-glm::dvec2(k.x,k.y))*double(Side),glm::dvec2(0),glm::dvec2(Side));
     const unsigned x=std::min(Side-1,unsigned(xy.x)),y=std::min(Side-1,unsigned(xy.y));
     auto h=[&](unsigned i,unsigned j){return double(page->second->heights[j*Stride+i]);};
-    return glm::mix(glm::mix(h(x,y),h(x+1,y),xy.x-x),glm::mix(h(x,y+1),h(x+1,y+1),xy.x-x),xy.y-y);
+    return h0+glm::mix(glm::mix(h(x,y),h(x+1,y),xy.x-x),glm::mix(h(x,y+1),h(x+1,y+1),xy.x-x),xy.y-y);
 }
 std::set<PlanetTileKey> PlanetGeography::Changes(const PlanetSettings &a,const PlanetSettings &b) {
     std::set<PlanetTileKey> result;
     for(auto &p:{a.geography,b.geography})if(p) {
         auto &other=p==a.geography?b.geography:a.geography;
+        for(auto &[key,page]:p->m_ground){
+            if(other) {
+                auto it=other->m_ground.find(key);
+                if(it!=other->m_ground.end() && it->second==page)continue;
+            }
+            result.insert(key);
+        }
         for(auto &[key,page]:p->m_pages){
             if(other) {
                 auto it=other->m_pages.find(key);

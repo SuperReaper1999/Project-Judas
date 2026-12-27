@@ -19,7 +19,7 @@ void Space::Overlay(const DebugLineList &local,DebugLineList &world,WorldSketch 
 }
 
 static bool Fail(std::string &error,const char *why){error=why;return false;}
-static PlanetSettings Base(PlanetSettings s){s.geography.reset();return s;}
+static PlanetSettings Base(const PlanetSettings &s){return PlanetGeography::GroundOnly(s);}
 
 bool Pick(const PlanetSettings &s,V eye,V ray,PlanetFrame &out,std::string &error){
     // Iterate from the closest visible intersection of the selected sphere,

@@ -152,35 +152,39 @@ Editor camera coordinates remain local to the authored chart.
 ### Sculpt across planet (Experimental)
 
 Select the planet or one of its attached landscapes in the hierarchy.
-Choose **Sculpt across planet** in the Inspector. Set the tangent half width
-and the centre elevation change in metres. Positive raises a hill, negative
-makes a hollow. Aim inside the horizon. Click once for a hill or drag a
-ridge, then release inside Scene to apply. The line previews the stroke
-until release. Moving off the globe or leaving Scene cancels the drag. Escape
-cancels placement. Undo restores the planet and every attached revision
-together. Save the scene to keep the result.
+Choose **Sculpt across planet** in the Inspector. Click once for a hill
+or drag a ridge through a cube corner. **Raise** and **Lower** take the
+amount in metres. **Flatten** follows the starting point's radial height
+so level ground follows the curvature. **Smooth** softens relief. Set the
+half width to at least two collision spacings, below the planet radius.
+Aim down at the ground. The pointer follows the radial height provider,
+ignoring props and native excavations.
 
-The outline follows the selected planet's reference surface. Picking uses
-the reference sphere, ignoring intervening objects, existing peaks and
-local excavations. Aim from above. One click adds one smooth, square
-tangent patch with four equal samples to the existing additive provider.
-Its support can cross cube edges and corners. The physical and visual
-tile systems evaluate the same provider, including after streaming.
-Keep the half width at least twice the collision spacing and below the
-planet radius. Existing planet limits apply, including 64 embedded patches
-and total absolute height bound below one quarter of the radius.
+Release in Scene to apply. The brush stays active between strokes. Dragging
+off the globe cancels the gesture. Escape cancels a drag and exits, and
+**Finish sculpting** returns to selection. Each release creates one Undo
+entry including all affected attachments. Save the scene to keep the
+result. A stroke touching a protected road grade, bank or bed fails as a
+whole. Edit the feature itself to change that ground.
 
-A height drag sweeps a round brush and stores one sampled height patch.
-Doubling back within the same stroke adds no extra height. The patch is a
-bounded approximation, so use a separate stroke for fine detail. Drag no
-farther than seven brush radii from the start. Twice the sum of brush
-radius and maximum reach must be smaller than the planet radius. Both
-brushes accept up to 128 recorded points. Split longer paths.
+Local metre-scale strokes update sparse 32-cell geographic pages. Every
+sample, including the meeting point of three faces, has one saved value.
+Repeated passes replace those values. There is no patch or stroke count
+per location. A stroke evaluates the original surface once, so doubling
+back doesn't add another dose. The editor records up to 128 directions
+within 60 degrees of the start. The tool limits sample visits to 1,048,576
+and path products to 16,777,216 per stroke. Use a smaller footprint when
+a pass would exceed these bounds. Ground arrays have a separate 32 MiB
+budget, and the scene still uses a 16 MiB planet descriptor and a combined
+height bound below a quarter of the radius. Existing procedural patches
+and strokes remain the base. Broad and sub-sample edits on older planets
+without geographic pages can still use the original bounded patch format.
+The new ground descriptor is version 3 and requires an updated reader.
 
 Choose **Paint globe** to give the planet one four-colour palette.
 Click or drag a layer across the bare surface, a cube corner or the outside
 edge of attached terrain. The first stroke replaces the fixed globe tint
-with the attached palette (stock terrain colours on a bare planet). Layer
+with the attached palette. A bare globe starts with its own green tint. Layer
 1 blends back toward the base. Undo reverts the whole gesture, including
 the palette switch. Save the scene and the generated terrain revisions.
 Older editors cannot read the optional `paint` field. A scene without globe
@@ -242,7 +246,7 @@ samples the original radial height at eight points half a brush radius away
 and blends halfway toward their mean at full strength. This works across
 cube edges and corners. It softens globe relief while preserving local
 sculpt offsets, so use the local Terrain V2 brush for isolated patch detail.
-Flatten and excavation remain local Terrain V2 tools.
+Local Terrain V2 details remain separate from the global altitude brush.
 
 Run `JUDAS_CHECK_SMOOTH=1 python3 tests/desktop_planet_stamp.py build/native NEW_DIRECTORY`
 inside the storage guard for the four-chart and rotated corner smoothing checks.

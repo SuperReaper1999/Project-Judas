@@ -1,5 +1,6 @@
 #pragma once
 #include "PlanetTerrain.h"
+#include "planet/PlanetGeography.h"
 #include <algorithm>
 
 // World-independent model directions. Both provider pages and native terrain
@@ -29,5 +30,5 @@ inline glm::vec4 PlanetPaintWeights(const PlanetSettings &settings, glm::dvec3 d
     glm::vec4 weights(1,0,0,0);
     for (const auto &stroke : settings.paint)
         weights = BlendPlanetPaint(weights,stroke,settings.radius,d);
-    return weights;
+    return settings.geography?settings.geography->Paint(d,weights):weights;
 }

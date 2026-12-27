@@ -34,6 +34,7 @@ bool ValidEdit(const Scene& scene,std::string& error){
         for(auto &o:base.Objects())if(o.planet && o.planet->geography) {
             if(!ValidatePlanetSettings(*o.planet,error))return false;
             o.planet->geography.reset();
+            if(o.planet->paint.empty())o.planet->paintTextures={};
         }
         SaveSceneToString(base,text);
     }else SaveSceneToString(scene,text);

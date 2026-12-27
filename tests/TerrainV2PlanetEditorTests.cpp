@@ -251,6 +251,15 @@ int main(int argc, char **argv) {
         check(!PlanetStamp::PaintGlobe(lonely,globe,stripe,error) && globe.paint.empty(),
               "refuse pre-existing edge mismatch");
         single.weights.front()={1,0,0,0};
+        {
+            auto textured=lonely;
+            auto first=globe;
+            first.paintTextures[0]=textured.at(1).layerTextures[0]="8a220000000000000000000000000007";
+            check(PlanetStamp::PaintGlobe(textured,first,stripe,error,nullptr,true) &&
+                  first.geography && PlanetGeography::Painted(first) &&
+                  first.paintTextures==textured.at(1).layerTextures && !first.paintTextures[0].empty(),
+                  "first regional paint adopts an already textured native palette");
+        }
         check(PlanetStamp::PaintGlobe(lonely,globe,stripe,error) && globe.paint.size()==1 &&
               !lonely.empty(),"paint through an exposed terrain edge");
         check(PlanetStamp::PaintGlobe(lonely,globe,{2,12,trace},error) && globe.paint.size()==2,
