@@ -28,8 +28,12 @@ struct PlanetFeature {
     uint64_t id = 0; // persistent object on the owning scene
     PlanetFrame frame;
     glm::vec3 local{0};
+    // A pond retains its drawn waterline across mode changes. A physical
+    // grid instead places the scene owner at the centre of the bottom.
+    float cell = 0;
+    glm::vec3 Placement() const {return cell ? local-glm::vec3(0,halfExtents.y,0) : local;}
     glm::vec3 Position(const PlanetSettings &s, glm::dvec3 origin) const {
-        return glm::vec3(frame.Origin(s,origin)+frame.Rotation(s)*frame.Embed(local));
+        return glm::vec3(frame.Origin(s,origin)+frame.Rotation(s)*frame.Embed(Placement()));
     }
     std::string mesh; // immutable road recipe id, empty for a pond
     std::string collider;

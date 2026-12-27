@@ -321,7 +321,9 @@ only changes your view. Play still starts at the scene's authored spawn.
   **Update foundation**. Keep the base clear of road decks.
 - **Draw water** and drag out a **Basic** pond, or trace a convex outline
   with 3–16 points. The waterline is relative to the first point in metres.
-  Set depth, apply, then choose **Draw another pond**.
+  Set depth, apply, then choose **Draw another pond**. For physical water
+  choose **Advanced** in that same draft. Turn on Advanced Fluid Dynamics
+  in Project Settings first and give the planet a centred radial field.
 - Revisit a feature from **Go to a place** or select it directly. Choose
   **Edit water**, drag its centre, then use **More water settings → Move
   or resize outline** to shrink it. **Apply** commits the revision. An
@@ -397,7 +399,37 @@ before grading or stamping again. Keep the site free of unrelated bodies.
 
 #### Advanced planetary water
 
-Use projected Terrain V2 patches on the same planet. Cover the **whole**
+Start on the **planet** itself to place an independent pond at any supported
+ground site. Its closed grid is tangent at the first point, with the owner at
+bottom centre. Each cell samples local gravity. The water occupies the same
+radial terrain used to generate collision, including across a cube edge.
+Moving the collision ring never becomes a dam. Set cell size no larger than
+depth or bank width and keep gravity within the solver's 26° acceptance cone.
+**Edit water** switches between Basic and Advanced without moving the pond.
+Apply changes the initial condition. Save the scene to keep it.
+
+A geographic grid starts solving when a movable or query body enters its
+world bounds with a two-cell margin. An impulse or accepted source wakes it
+for a step. A distant grid keeps its last liquid, gas, velocity and visible
+surface, releases the extra solver buffer, and skips elapsed time. No water
+is supplied on wake. Use `gridWater.setSimulationSuspended(false)` from
+`fixedUpdate` to require continuous simulation. Reapply this game policy
+after loading. The full-world save keeps the physical state.
+
+Eight always-resident domains are available for ordinary grids. Independent
+geographic ponds use the same **262,144 active cells** across all solving
+domains. Overcommit stops the batch before any region advances. Reduce the
+simultaneous footprint or increase cell size. All grids, even sleeping ones,
+retain query data. Reserve 128 bytes per cell and 4 KiB per owner against the
+64 MiB water save limit. This is a conservative storage check. It is separate
+from measured RAM, the physical interest set and whole-save limits.
+There is no fluid exchange between differently oriented grids.
+
+[The basin route](../tests/world02/basin.py) creates three independent
+ponds. Swim through the middle, press **F** for a pulse, leave and return.
+It checks both a swimming save and a sleeping save in fresh processes.
+
+For a legacy **projected patch** site use Terrain V2 patches on the same planet. Cover the **whole**
 rectangular simulation box, even dry corners outside the initial fill.
 The brush finds the patch set automatically. Its coverage test includes
 the full height of the grid and can conservatively reject a rotated
@@ -414,10 +446,9 @@ a region radius larger than 1,000 m. The brush leaves gameplay gravity
 alone. Advanced rivers start with physical fill. Their stored Basic
 current only applies when switching back.
 
-The grid is a fixed local box. Its eight-region and 262,144-cell **scene**
-budget is separate from the terrain sample count. Planetary coastlines,
-arbitrary local-up orientations, traffic and navigation stitching are
-outside this workflow. Try [Polar lake](../tests/water_review/README.md#polar-lake)
+The projected-patch grid is a fixed local box. Its region and cell limits
+are separate from the terrain sample count. A rotated independent pond uses
+the planet workflow above. Traffic and navigation stitching remain separate. Try [Polar lake](../tests/water_review/README.md#polar-lake)
 to swim across four patches.
 
 For the four-chart workflow run

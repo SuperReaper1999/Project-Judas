@@ -69,6 +69,9 @@ void Grid::ShiftOrigin(glm::dvec3 delta) {
         solid.center = glm::vec3(glm::dvec3(solid.center) - delta);
 }
 void Grid::BakeStatic(const std::function<bool(glm::vec3)> &occupied) {
+    BakeStaticLocal([&](glm::vec3 p) { return occupied && occupied(ToWorld(p)); });
+}
+void Grid::BakeStaticLocal(const std::function<bool(glm::vec3)> &occupied) {
     const float h = settings_.cellSize, volume = h * h * h;
     staticSamples_.assign(cells_.size(), 0);
     sealedAmbiguousCells_ = 0;
@@ -78,7 +81,7 @@ void Grid::BakeStatic(const std::function<bool(glm::vec3)> &occupied) {
             for (int y = 0; y < 4; ++y)
                 for (int x = 0; x < 4; ++x, ++bit) {
                     const auto p =
-                        ToWorld(Center(i) + h * ((glm::vec3(x, y, z) + .5f) / 4.f - .5f));
+                        Center(i) + h * ((glm::vec3(x, y, z) + .5f) / 4.f - .5f);
                     if (occupied && occupied(p)) {
                         staticSamples_[i] |= std::uint64_t(1) << bit;
                         ++solid;
@@ -140,7 +143,7 @@ void Grid::BakeStatic(const std::function<bool(glm::vec3)> &occupied) {
                 auto p = center;
                 p[a] += h * ((u + .5f) / 4 - .5f);
                 p[b] += h * ((v + .5f) / 4 - .5f);
-                if (!occupied || !occupied(ToWorld(p))) {
+                if (!occupied || !occupied(p)) {
                     ++open;
                     mask |= std::uint16_t(1) << bit;
                 }

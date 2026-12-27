@@ -1,8 +1,11 @@
 #include "GameWaterCoupling.h"
+#include "GameWaterBudget.h"
 #include "GameWaterRuntimeInternal.h"
 #include "Renderer.h"
 #include "ResourceManager.h"
 #include "RuntimeWorld.h"
+#include "PlanetTiles.h"
+#include "planet/PlanetGeography.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -56,14 +59,10 @@ WorldSystem::~WorldSystem() {
 }
 bool WorldSystem::Build(const Scene &scene, std::string &error) {
     std::map<std::uint64_t, std::unique_ptr<Region>> staged;
-    std::size_t total = 0;
+    DomainBudget budget;
     for (const auto &object : scene.Objects()) {
         if (!object.fluidVolume)
             continue;
-        if (staged.size() >= 8) {
-            error = "at most eight active grid-water regions are supported";
-            return false;
-        }
         const auto &component = *object.fluidVolume;
         if (!(component.windResponse >= 0 && component.windResponse <= 1)) {
             error = "grid-water wind response must be in the range 0–1";
@@ -93,11 +92,12 @@ bool WorldSystem::Build(const Scene &scene, std::string &error) {
         Settings settings;
         settings.cells = {component.countX, component.countY, component.countZ};
         settings.cellSize = component.spacing * scale.x;
-        total += std::size_t(component.countX) * component.countY * component.countZ;
-        if (total > 262144) {
-            error = "active grid-water cell budget exceeds 262144";
+        const SceneObject *parent = nullptr;
+        const auto *feature = PlanetGeography::Find(scene, object.id, parent);
+        const bool geographic = feature && feature->cell;
+        if (!budget.Admit(std::int64_t(component.countX) * component.countY * component.countZ,
+                          geographic, error))
             return false;
-        }
         settings.rotation = object.transform.rotation;
         settings.origin =
             object.transform.position -
@@ -119,6 +119,14 @@ bool WorldSystem::Build(const Scene &scene, std::string &error) {
         }
         auto region = std::make_unique<Region>();
         region->owner = object.id;
+        if (geographic) {
+            if (!RadialSource(world_, scene, object, centre) || glm::length(settings.gravity) < 1.e-5f) {
+                error = "Give the planet a radial gravity region that covers the physical pond.";
+                return false;
+            }
+            region->planet = parent->id;
+            region->suspendRequested = true;
+        }
         region->authored = component;
         if (!region->grid.Initialize(settings, error) ||
             !region->RefreshGravity(world_, region->grid, error))
@@ -137,8 +145,8 @@ bool WorldSystem::Build(const Scene &scene, std::string &error) {
             return false;
         region->statics.swap(region->pendingStatics);
         region->terrains.swap(region->pendingTerrains);
-        region->grid.Fill([&](glm::vec3 p) {
-            const auto q=region->grid.ToLocal(p)/scale.x;
+        region->grid.FillLocal([&](glm::vec3 local) {
+            const auto q=(region->planet ? local : region->grid.ToLocal(region->grid.ToWorld(local)))/scale.x;
             if(q.y>=component.fillHeight)return false;
             const auto& loop=component.fillOutline;
             if(loop.empty())return true;
@@ -203,28 +211,49 @@ bool WorldSystem::Build(const Scene &scene, std::string &error) {
     error.clear();
     return true;
 }
+bool WorldSystem::Region::AwaitingInterest(RuntimeWorld &world) {
+    if (!suspendRequested || wakeForMutation || authored.ConnectedTank() || seaLevel)
+        return false;
+    auto [lo, hi] = WorldBounds(grid);
+    if (planet) {
+        // Pre-wake before a swimmer reaches the water. Never suspend a
+        // loaded body. Camera cuts and ring changes are not physical interest.
+        const auto margin = glm::vec3(2.f * grid.Configuration().cellSize);
+        lo -= margin;
+        hi += margin;
+    }
+    const auto &physics = world.Physics();
+    physics.QueryBodiesInAabbInto(lo, hi, activityBodies);
+    return std::none_of(activityBodies.begin(), activityBodies.end(), [&](BodyHandle body) {
+        return physics.IsDynamicBody(body) || physics.IsKinematicBody(body) ||
+               physics.IsQueryOnlyBody(body);
+    });
+}
+
 bool WorldSystem::Step(float seconds, std::string &error) {
+    // Reserve before advancing even the first solver. A second focus may
+    // require more than the combined active budget. Never advance a prefix.
+    std::size_t cells = 0;
+    for (auto &[id, owner] : regions_) {
+        if (owner->paused || !world_.IsPublished(id) || !world_.RuntimeDefinition(id))
+            continue;
+        owner->restNextStep = owner->AwaitingInterest(world_);
+        if (!owner->restNextStep) cells += owner->grid.Cells().size();
+    }
+    if (cells > DomainBudget::ActiveCells) {
+        error = "Active water exceeds 262144 cells. Reduce concurrent regions or increase cell size.";
+        return false;
+    }
     std::vector<Grid*> ready;
     for (auto &[id, owner] : regions_) {
         auto &region = *owner;
         if (region.paused || !world_.IsPublished(id) || !world_.RuntimeDefinition(id))
             continue;
-        region.suspended = false;
-        if (region.suspendRequested && !region.wakeForMutation &&
-            !region.authored.ConnectedTank() && !region.seaLevel) {
-            const auto [lo, hi] = region.WorldBounds(region.grid);
-            const auto &physics = world_.Physics();
-            physics.QueryBodiesInAabbInto(lo, hi, region.activityBodies);
-            const bool occupied = std::any_of(region.activityBodies.begin(), region.activityBodies.end(),
-                [&](BodyHandle body) {
-                    return physics.IsDynamicBody(body) || physics.IsKinematicBody(body) ||
-                           physics.IsQueryOnlyBody(body);
-                });
-            if (!occupied) {
-                region.suspended = true;
-                region.runtimeMs = region.preparationMs = region.couplingMs = 0;
-                continue;
-            }
+        region.suspended = region.restNextStep;
+        if (region.suspended) {
+            if (region.planet && !region.staging.Cells().empty()) region.staging = Grid{};
+            region.runtimeMs = region.preparationMs = region.couplingMs = 0;
+            continue;
         }
         region.wakeForMutation = false;
         // Reused staging arrays make failed updates transactional. Both buffer
@@ -302,7 +331,19 @@ bool WorldSystem::Step(float seconds, std::string &error) {
 }
 void WorldSystem::ShiftOrigin(glm::dvec3 delta) {
     for (auto &[_, region] : regions_) {
-        region->grid.ShiftOrigin(delta);
+        auto shift = delta;
+        if (const auto *tiles = region->planet ? world_.Planet(region->planet) : nullptr) {
+            const auto &s = tiles->surface.settings;
+            if (auto *p = PlanetGeography::Find(s, region->owner)) {
+                const auto &c = region->grid.Configuration();
+                const auto pos = p->Position(s, world_.Settings().worldOrigin + delta);
+                const glm::quat rot(glm::quat_cast(p->frame.Rotation(s)));
+                const auto origin = pos - rot * glm::vec3(.5f * c.cells.x * c.cellSize, 0,
+                                                            .5f * c.cells.z * c.cellSize);
+                shift = glm::dvec3(c.origin) - glm::dvec3(origin);
+            }
+        }
+        region->grid.ShiftOrigin(shift);
         region->staging = Grid{};
         region->gravitySignature.clear();
         region->statics.clear();

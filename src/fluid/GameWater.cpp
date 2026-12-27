@@ -135,6 +135,9 @@ double Grid::FillBox(glm::vec3 lo, glm::vec3 hi) {
     });
 }
 double Grid::Fill(const std::function<bool(glm::vec3)> &volume) {
+    return FillLocal([&](glm::vec3 p) { return volume(ToWorld(p)); });
+}
+double Grid::FillLocal(const std::function<bool(glm::vec3)> &volume) {
     if (airInitialized_)
         throw std::logic_error("Fill seeds initial game water; runtime sources are "
                                "available through ChangeWater instead.");
@@ -146,7 +149,7 @@ double Grid::Fill(const std::function<bool(glm::vec3)> &volume) {
         for (int z = 0; z < 2; ++z)
             for (int y = 0; y < 2; ++y)
                 for (int x = 0; x < 2; ++x) {
-                    const auto p = ToWorld(Center(i) + h * (glm::vec3(x, y, z) * .5f - .25f));
+                    const auto p = Center(i) + h * (glm::vec3(x, y, z) * .5f - .25f);
                     wet += volume(p);
                 }
         const double next = std::max(c.water, double(c.capacity) * wet / 8.);

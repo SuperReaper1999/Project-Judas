@@ -146,10 +146,11 @@ void WorldSystem::Draw(Renderer& renderer) const {
 
     std::vector<const Region*> remaining;
     for (const auto& [id, region] : regions_) {
-        if (world_.IsPublished(id) && world_.RenderVisible(id) && renderer.AllowsLayer(world_.RenderLayerOf(id)))
+        if (world_.IsPublished(id) && world_.RenderVisible(id) && renderer.AllowsLayer(world_.RenderLayerOf(id)) &&
+            (!region->planet || InView(region->grid, renderer)))
             remaining.push_back(region.get());
     }
-    // At most eight domains. Start at the lowest visible owner so membership
+    // Up to eight linked tanks plus standalone lakes. Start at the lowest visible owner so membership
     // and cache revisions are stable independent of the camera's position.
     std::vector<Tile> tiles;
     while (!remaining.empty()) {

@@ -304,6 +304,11 @@ bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner)
         next.terrain=root->id;
         next.frame=p->frame;
         next.geographic=true;
+        if(p->cell) {
+            next.mode=Draft::Mode::Advanced;
+            next.cell=p->cell;
+            next.windResponse=scene.Find(selected)->fluidVolume->windResponse;
+        }
         next.water=selected;
         next.reaches={selected};
         next.revision=p->revision;
@@ -406,18 +411,24 @@ static bool ApplyPond(Draft& d,EditorContext& c,std::string& error) {
     auto &doc=c.document;
     const auto &scene=doc.GetScene();
     auto *parent=scene.Find(d.terrain);
-    if(!parent || !parent->planet || !d.frame || d.mode!=Draft::Mode::Basic ||
+    if(!parent || !parent->planet || !d.frame ||
        d.shape!=Draft::Lake || d.second || d.confluence || d.headwater || d.runup ||
        d.linked || d.points.size()<3 || d.points.size()>16)
-        return Fail(error,"Choose a planet and draw a Basic pond.");
+        return Fail(error,"Choose a planet and draw a pond.");
     const auto &s=*parent->planet;
     BasicWaterSettings lake;
     if(d.water) {
         auto w=scene.Find(d.water);
         auto saved=PlanetGeography::Find(s,d.water);
-        if(!w || !saved || saved->frame!=d.frame || saved->revision!=d.revision || !w->basicWater)
+        if(!w || !saved || saved->frame!=d.frame || saved->revision!=d.revision ||
+           (!w->basicWater && !w->fluidVolume) || !PlanetGeography::ValidateOwners(scene,error))
             return Fail(error,"The pond changed. Reopen it before applying this outline.");
-        lake=*w->basicWater;
+        if(w->basicWater) lake=*w->basicWater;
+        else {
+            lake.density=w->fluidVolume->density;
+            lake.color=w->fluidVolume->color;
+            lake.opacity=w->fluidVolume->opacity;
+        }
     }
     double extent=0;
     for(auto v:d.points) {
@@ -434,15 +445,28 @@ static bool ApplyPond(Draft& d,EditorContext& c,std::string& error) {
        !Shape(d,{},p.local,lake,grid,error,&covered))return false;
     p.halfExtents=lake.halfExtents;
     p.footprint=lake.footprint;
+    SceneFluidVolumeComponent fluid;
+    if(d.mode==Draft::Mode::Advanced) {
+        glm::vec3 centre;
+        if(!BuildGrid(d,{{p.local,lake}},scene,fluid,centre,error))return false;
+        p.cell=d.cell;
+    }
     PlanetSettings result;
     if(!PlanetConstruction::Prepare(c,*parent,p,d.revision,grid,covered,result,error))return false;
     const PlanetConstruction::Space space(s,d.frame,scene.Settings().worldOrigin);
     Scene candidate=scene;
     candidate.Find(parent->id)->planet=std::move(result);
     auto &body=d.water?*candidate.Find(d.water):candidate.CreateObject("Pond "+std::to_string(p.id));
-    body.basicWater=std::move(lake);
-    body.transform.position=space.Point(p.local);
+    if(p.cell) {
+        body.basicWater.reset();
+        body.fluidVolume=std::move(fluid);
+    }else {
+        body.fluidVolume.reset();
+        body.basicWater=std::move(lake);
+    }
+    body.transform.position=p.Position(s,scene.Settings().worldOrigin);
     body.transform.rotation=glm::quat(glm::quat_cast(space.rotation));
+    if(!PlanetGeography::ValidateOwners(candidate,error))return false;
     doc.BeginEdit();
     doc.GetScene()=std::move(candidate);
     doc.CommitEdit();
@@ -805,6 +829,11 @@ void Controls(Draft& d, EditorContext& c) {
                     session.active=EditorToolSession::Body;
                     if(d.shape!=i){
                         d.shape=Draft::Shape(i);
+                        if(ground && ground->planet) {
+                            d.geographic=d.shape==Draft::Lake && !PlanetStamp::HasBed(c,*ground);
+                            d.frame={};
+                            d.level=d.geographic?0.f:float(PlanetEarthworks::Origin(scene,*ground->planet).y);
+                        }
                         d.shelf=0;d.runup=0;d.headwater=false;
                         d.confluence=d.linked=false;
                         d.message.clear();
@@ -828,19 +857,7 @@ void Controls(Draft& d, EditorContext& c) {
         const bool pair=half>=ImGui::CalcTextSize("Advanced").x+2*ImGui::GetStyle().FramePadding.x;
         if(WorldDraft::Option("Basic",d.mode==Draft::Mode::Basic,pair?half:space))d.mode=Draft::Mode::Basic;
         if(pair)ImGui::SameLine();
-        const bool localOnly=d.geographic && (d.water || !d.points.empty() || (ground && ground->planet && PlanetGeography::HasFeatures(*ground->planet)));
-        ImGui::BeginDisabled(localOnly);
         if(WorldDraft::Option("Advanced",d.mode==Draft::Mode::Advanced,pair?half:space))d.mode=Draft::Mode::Advanced;
-        ImGui::EndDisabled();
-        if(localOnly)ImGui::SetItemTooltip("Advanced needs a projected grid at the world-up pole.");
-        if(ground && ground->planet && !d.water && d.points.empty()){
-            const bool independent=d.shape==Draft::Lake && d.mode==Draft::Mode::Basic;
-            if(independent!=d.geographic) {
-                d.geographic=independent;
-                d.frame={};
-                d.level=independent?0.f:float(PlanetEarthworks::Origin(scene,*ground->planet).y);
-            }
-        }
         if(d.mode==Draft::Mode::Advanced){
             WorldDraft::Distance("Cell size (m)", d.cell, .025f, .05f, 10, ImGuiSliderFlags_AlwaysClamp);
             if(d.shape==Draft::Coastline){
@@ -851,7 +868,8 @@ void Controls(Draft& d, EditorContext& c) {
             bool wind=d.windResponse>0;
             if(ImGui::Checkbox("Wind from weather",&wind))d.windResponse=wind?1.f:0.f;
             if(wind)ImGui::TextWrapped("Needs local weather. Upwind obstacles shelter the water.");
-            if(site)ImGui::TextWrapped("Cover the grid with planet patches. Use radial gravity centred on the planet.");
+            if(d.geographic)ImGui::TextWrapped("Closed lake. Use radial gravity. Water rests when no bodies are nearby.");
+            else if(site)ImGui::TextWrapped("Cover the grid with planet patches. Use radial gravity centred on the planet.");
             else ImGui::TextWrapped("One grid across terrain seams / 262144 cells per scene");
             if(!c.project.Settings().advancedFluidDynamics)ImGui::TextWrapped("Enable Advanced Fluid Dynamics in Project Settings.");
             if(d.shape==Draft::River)ImGui::TextWrapped("Advanced uses simulated flow. Authored current is retained for Basic.");

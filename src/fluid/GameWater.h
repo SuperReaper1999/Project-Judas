@@ -72,6 +72,10 @@ class Grid {
     bool Initialize(const Settings &, std::string &error);
     // Closed sides/bottom, atmospheric gas at the top. World callbacks can
     // sample existing terrain/collision geometry during authoring/cooking.
+    // Geographic sources use grid coordinates to avoid a lossy round trip
+    // through the current floating origin. Other callers keep world queries.
+    void BakeStaticLocal(const std::function<bool(glm::vec3)> &occupied);
+    double FillLocal(const std::function<bool(glm::vec3)> &volume);
     void BakeStatic(const std::function<bool(glm::vec3)> &occupied);
     void SetSolids(const std::vector<SolidBox> &);
     // Derived scene data, rebuilt after loading. Empty uses constant gravity.

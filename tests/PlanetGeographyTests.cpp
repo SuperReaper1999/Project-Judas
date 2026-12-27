@@ -9,6 +9,9 @@
 #include "SceneSerialization.h"
 #include "SceneFingerprint.h"
 #include "WorldPersistence.h"
+#include "Project.h"
+#include "fluid/GameWaterRuntime.h"
+#include "fluid/GameWaterBudget.h"
 
 #include <cstdio>
 #include <stdexcept>
@@ -343,6 +346,105 @@ void construction() {
     require(!PlanetGeography::Replace(s,route,"",error),"baked to a different planet scale");
 }
 
+void physicalBasins() {
+    JudasWater::DomainBudget budget;
+    require(budget.Admit(196608,true,error) && budget.Admit(196608,true,error) &&
+            !budget.Admit(196608,true,error) && error.find("64 MiB")!=std::string::npos,
+            "distinct active-cell and aggregate state reservations");
+    JudasWater::DomainBudget ordinary;
+    for(int i=0;i<8;++i)require(ordinary.Admit(8,false,error),"eight ordinary tanks");
+    require(!ordinary.Admit(8,false,error),"the ninth always-on tank remains unsupported");
+    Scene scene;
+    const auto root=scene.CreateObject("World").id;
+    const auto s=world();
+    scene.Find(root)->planet=s;
+    auto origin=PlanetSurface(s).Point({1,0,1});
+    scene.Settings().worldOrigin=origin;
+    auto &g=scene.CreateObject("Down");
+    g.gravity.emplace().regionRadius=25000;
+    g.transform.position=glm::vec3(s.center-origin);
+    auto basin=[&](V dir,float floor) {
+        auto &o=scene.CreateObject("Basin");
+        auto id=o.id;
+        auto p=make(s,id,dir);
+        if(floor>-3)for(auto &n:p.nodes)n.delta=floor;
+        p.cell=1;
+        o.transform.position=p.Position(s,origin);
+        o.transform.rotation=glm::quat(glm::quat_cast(p.frame.Rotation(s)));
+        auto &v=o.fluidVolume.emplace();
+        v.spacing=1;v.countX=v.countZ=10;v.countY=4;v.fillHeight=3;
+        for(auto x:p.footprint)v.fillOutline.push_back(x+glm::vec2(5));
+        put(*scene.Find(root)->planet,p);
+        return id;
+    };
+    const auto a=basin({1,0,1},-3),b=basin({0,-.5,-1},-1);
+    for(int i=1;i<=8;++i)basin({0,-.5+.01*i,-1},-1);
+    std::string text;
+    Scene reopened;
+    require(PlanetGeography::ValidateOwners(scene,error) && SaveSceneToString(scene,text) &&
+            LoadSceneFromString(text,reopened,error) && ScenesEqual(scene,reopened),"geographic grid round trip");
+    scene.Find(a)->fluidVolume->fillOutline.front().x+=.001f;
+    require(!PlanetGeography::ValidateOwners(scene,error),"cannot silently move the physical seed");
+    scene=reopened;
+    scene.Find(a)->fluidVolume->spacing=.75f;
+    require(!PlanetGeography::ValidateOwners(scene,error),"cannot silently resize the physical grid");
+    scene=reopened;
+    scene.Find(a)->fluidVolume->seaEdge=0;
+    require(!PlanetGeography::ValidateOwners(scene,error),"cannot connect an external reservoir");
+    ProjectSettings enabled;
+    enabled.advancedFluidDynamics=true;
+    RuntimeWorld w;
+    w.ConfigureProject(enabled);
+    require(w.Build(reopened,nullptr,error) && w.GridWater() && w.GridWater()->Owners().size()==10,"physical globe with ten waters");
+    auto &system=*w.GridWater();
+    const auto &lake=*system.Find(a);
+    const auto &pool=*system.Find(b);
+    const double one=lake.Quantity(),two=pool.Quantity();
+    std::printf("Bed volumes %.7f %.7f\n",one,two);
+    require(one>298 && one<=300 && two>98 && two<=100,"physical solids match the two beds with no ring");
+    for(auto *g:{&lake,&pool})
+        require(g->StaticOpening(g->Index(4,2,5),g->Index(5,2,5))==1,
+                "open water over the bed uses the same coordinates for faces and cells");
+    const auto center=lake.ToWorld({5,2,5});
+    auto right=lake.Configuration().rotation*glm::vec3(1,0,0);
+    require(system.AddImpulse(a,center,right*3000.f,1.6f) && system.Step(1.f/60,error),"apply basin impulse");
+    std::printf("Impulse %.9g m/s energy %.9g J\n",glm::dot(lake.Velocity(center),right),lake.Stats().kineticEnergy);
+    require(glm::dot(lake.Velocity(center),right)>.001 && lake.Stats().kineticEnergy>1,"impulse moves water in the authored frame");
+    for(auto id:system.Owners())
+        require(system.SimulationSuspended(id)==(id!=a),"only impulse target wakes on empty planet");
+    require(system.SetSimulationSuspended(a,true),"explicit rest");
+    auto speed=lake.Velocity(center);
+    for(int i=0;i<5;++i)
+        require(system.Step(1.f/60,error) && system.SimulationSuspended(a) && lake.Velocity(center)==speed,
+                "no damping or catch-up while away");
+    require(w.PlanetCollision(root,origin,error) || error.empty(),"request physical ring");
+    require(system.SetSimulationSuspended(a,false) && system.Step(1.f/60,error) &&
+            system.Stats(a).geometryBakes==1 && lake.Velocity(center)!=speed,"ring did not replace the sampled bed");
+    for(int i=0;i<4;++i) {
+        require(w.RequestOrigin(origin+V(1024*i,0,-512*i),error) && w.CommitOrigin() &&
+                system.Step(1.f/60,error),"rebase two physical owners");
+        require(std::abs(lake.Quantity()-one)<1e-7 && std::abs(pool.Quantity()-two)<1e-7 &&
+                system.Stats(a).geometryBakes==1 && system.Stats(b).geometryBakes==1,"no ring bake or fluid creation");
+    }
+    std::map<std::string,SaveChunk> chunks;
+    require(WorldPersistence::Capture(w,chunks,error),"capture physical ponds");
+    Scene snapshot;
+    RuntimeWorld cold;
+    cold.ConfigureProject(enabled);
+    require(WorldPersistence::SceneFrom(chunks,snapshot,error) && cold.Build(snapshot,nullptr,error,nullptr,nullptr,true) &&
+            WorldPersistence::Prepare(cold,error) && WorldPersistence::Restore(cold,chunks,error),"cold rotated basins");
+    auto *rest=cold.GridWater();
+    require(rest && rest->SetSimulationSuspended(a,false),"reapply explicit always-active policy");
+    for(unsigned i=0;i<15;++i){
+        require(rest->Step(1.f/60,error) && system.Step(1.f/60,error),"step both basins");
+        for(auto id:{a,b}) {
+            auto &r=*rest->Find(id),&l=*system.Find(id);
+            auto p=l.ToWorld({5,2,5});
+            require(l.Quantity()==r.Quantity() && l.Velocity(p)==r.Velocity(p) &&
+                    l.Stats().kineticEnergy==r.Stats().kineticEnergy,"identical water continuation");
+        }
+    }
+}
 void sceneTest() {
     Scene scene;
     auto &host=scene.CreateObject("World");
@@ -479,6 +581,7 @@ int main() {
         excavation();
         revisionTests();
         sceneTest();
+        physicalBasins();
         groundTests();
         std::printf("PASS %u geographic source, conflict, hierarchy and continuation checks\n",checks);
         return 0;

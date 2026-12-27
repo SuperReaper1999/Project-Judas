@@ -7,11 +7,13 @@
 
 namespace JudasWater {
 struct WorldSystem::Region {
-    std::uint64_t owner = 0, revision = 1;
+    std::uint64_t owner = 0, revision = 1, planet = 0;
     SceneFluidVolumeComponent authored;
     Grid grid, staging;
     bool paused = false;
     std::optional<float> seaLevel; // local authored units; null retains original fixed level
+    bool AwaitingInterest(RuntimeWorld &);
+    bool restNextStep = false;
     bool suspendRequested = false, suspended = false, wakeForMutation = false;
     std::string error;
     double runtimeMs = 0, preparationMs = 0, couplingMs = 0;

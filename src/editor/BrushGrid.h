@@ -2,6 +2,8 @@
 #include "RiverBrush.h"
 #include "Scene.h"
 #include "fluid/WaterOutline.h"
+#include "fluid/GameWaterBudget.h"
+#include "planet/PlanetGeography.h"
 
 namespace LakeBrush {
 // Derive one domain from the same ordered banks used to carve the landscape.
@@ -38,7 +40,8 @@ inline bool BuildGrid(const Draft& d,const std::vector<Reach>& reaches,const Sce
         if(d.edge%2)lo[axis]-=d.runup;
         else hi[axis]+=d.runup;
     }
-    auto span=(hi-lo)/d.cell;
+    const auto& pond=reaches.front().water;
+    auto span=d.geographic ? 2.f*glm::vec2(pond.halfExtents.x,pond.halfExtents.z)/d.cell : (hi-lo)/d.cell;
     if(!(span.x>=2 && span.y>=2 && span.x<=262144 && span.y<=262144))
         return fail("Grid requires at least two cells across each axis within the 262144 cell budget.");
     grid.spacing=d.cell;
@@ -81,24 +84,35 @@ inline bool BuildGrid(const Draft& d,const std::vector<Reach>& reaches,const Sce
     if(grid.seaEdge==3)lo.x=hi.x-size.x;
     for(auto& p:outline)p-=lo;
     location={lo.x+size.x*.5f,d.level-grid.fillHeight,lo.y+size.y*.5f};
+    glm::vec3 gridHalf=grid.HalfExtents();
+    auto gridCentre=location+grid.LocalCenter();
+    if(d.geographic) {
+        const auto *planet=scene.Find(d.terrain);
+        if(!planet || !planet->planet || !d.frame || d.shape!=Draft::Lake)
+            return fail("Aim at the planet before choosing the grid.");
+        const auto &s=*planet->planet;
+        const auto rot=d.frame.Rotation(s);
+        location=reaches.front().center-glm::vec3(0,d.depth,0);
+        for(size_t i=0;i<outline.size();++i)outline[i]=pond.footprint[i]+size*.5f;
+        gridCentre=glm::vec3(d.frame.Origin(s,scene.Settings().worldOrigin)+rot*glm::dvec3(location+grid.LocalCenter()));
+        const auto m=glm::mat3(rot);
+        gridHalf=glm::abs(m[0])*gridHalf.x+glm::abs(m[1])*gridHalf.y+glm::abs(m[2])*gridHalf.z;
+    }
     auto count=[](const auto& g){return std::int64_t(g.countX)*g.countY*g.countZ;};
-    auto total=count(grid);
-    unsigned regions=1;
+    JudasWater::DomainBudget budget;
+    if(!budget.Admit(count(grid),d.geographic,error))return false;
     for(const auto& o:scene.Objects())if(o.id!=d.water && o.fluidVolume){
-        total+=count(*o.fluidVolume);
-        if(++regions>8)return fail("Advanced Water supports up to eight active grids per scene.");
+        const SceneObject *parent=nullptr;
+        auto *p=PlanetGeography::Find(scene,o.id,parent);
+        if(!budget.Admit(count(*o.fluidVolume),p && p->cell,error))return false;
         if(o.parent)return fail("Check parented grid bounds before adding brush water.");
         auto& f=*o.fluidVolume;
         auto rot=glm::mat3_cast(o.transform.rotation);
         auto bounds=f.HalfExtents()*o.transform.scale;
         auto half=glm::abs(rot[0])*bounds.x+glm::abs(rot[1])*bounds.y+glm::abs(rot[2])*bounds.z;
         auto center=o.transform.position+rot*(f.LocalCenter()*o.transform.scale);
-        if(glm::all(glm::lessThan(glm::abs(location+grid.LocalCenter()-center),grid.HalfExtents()+half)))
+        if(glm::all(glm::lessThan(glm::abs(gridCentre-center),gridHalf+half)))
             return fail("Grid bounds overlap another Advanced domain. Separate the domains.");
-    }
-    if(total>262144){
-        error="Scene needs "+std::to_string(total)+" / 262144 cells. Increase cell size or reduce the footprint.";
-        return false;
     }
     return true;
 }

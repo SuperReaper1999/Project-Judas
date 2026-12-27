@@ -102,6 +102,58 @@ void EditorAutomation::RunHarbourCheck() {
     auto snapshot=[&](int at,const char *suffix) {
         if(frame==at)screenshot(std::string(autotest)+"."+suffix+".png");
     };
+    if(std::string(std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS"))=="basin") {
+        choose(12);site(16,0,45);
+        click(30,"Inspector","Draw water");
+        drag(38,0,12,7,0);
+        click(50,"Water draft","Apply");
+        check(57,1,"Basic pond");
+        click(62,"Water draft","Advanced");
+        click(67,"Water draft","Wind from weather");
+        snapshot(70,"grid");
+        click(72,"Water draft","Apply");
+        auto mode=[&](int at,bool physical,const char *test) {
+            if(frame!=at)return;
+            auto *o=scene.Find(100);
+            auto *p=record(100);
+            navigationCheck(p && o && bool(o->fluidVolume)==physical && bool(o->basicWater)!=physical &&
+                bool(p->cell)==physical && (!physical || o->fluidVolume->windResponse==1),test);
+        };
+        check(79,1,"same owner");
+        mode(79,true,"geographic grid and wind");
+        key(82,ImGuiKey_Z);mode(88,false,"Undo grid and seed");
+        key(90,ImGuiKey_Y);mode(97,true,"Redo physical pond");
+        back(100);choose(104);
+        click(108,"Inspector","Draw water");
+        click(112,"Water draft","Advanced");
+        drag(117,25,10,5,0);
+        click(128,"Water draft","Apply");
+        check(134,2,"second physical lake");
+        back(136);choose(140);
+        click(144,"Inspector","Draw water");
+        drag(150,-24,12,6,0);
+        click(162,"Water draft","Apply");
+        check(170,3,"independent Basic alongside grids");
+        back(173);choose(178,100);
+        click(184,"Inspector component properties","Edit water");
+        if(frame==190)navigationCheck(view.lake.water==100 && view.lake.geographic &&
+           view.lake.mode==LakeBrush::Draft::Mode::Advanced,"Edit water returns to grid");
+        click(192,"Water draft","Basic");
+        click(198,"Water draft","Apply");
+        mode(204,false,"Basic restores the outline");
+        key(208,ImGuiKey_Z);mode(215,true,"Undo Basic");
+        key(220,ImGuiKey_S);
+        snapshot(230,"final");
+        if(frame==235){
+            std::set<unsigned> faces;
+            if(auto *p=record(100))for(auto &n:p->nodes)faces.insert(n.face);
+            navigationCheck(!doc.IsDirty() && faces.count(0) && faces.count(4) &&
+                          record(101) && record(101)->cell && record(102) && !record(102)->cell,
+                          "saved physical seam");
+            original.clear();app.m_quit=true;
+        }
+        return;
+    }
     if(cave) {
         choose(12);
         site(16,0,45);

@@ -104,7 +104,8 @@ void WorldSystem::Persist(SaveArchive &archive, unsigned version) {
             region.pendingTerrains.clear();
             region.paused = saved.paused;
             region.seaLevel = saved.seaLevel;
-            region.suspendRequested = region.suspended = region.wakeForMutation = false;
+            region.suspendRequested = region.planet != 0;
+            region.suspended = region.wakeForMutation = false;
             region.runtimeMs = region.preparationMs = region.couplingMs = 0;
             ++region.revision;
         }

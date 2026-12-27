@@ -3,6 +3,8 @@
 #include "GameWaterRuntimeInternal.h"
 #include "RadialTerrain.h"
 #include "RuntimeWorld.h"
+#include "PlanetTiles.h"
+#include "planet/PlanetGeography.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -127,12 +129,20 @@ bool WorldSystem::Region::PrepareGeometry(RuntimeWorld &world, Grid &target,
     auto terrain = world.HasRuntimeLandscapes() ? world.LiveTerrain().Solids(lo, hi)
                                                : std::vector<TerrainV2::SolidSnapshot>{};
     const auto handles = world.Physics().QueryBodiesInAabb(lo, hi);
-    size_t physicalSources = terrain.size();
+    const auto *tiles = planet ? world.Planet(planet) : nullptr;
+    const auto *basin = tiles ? PlanetGeography::Find(tiles->surface.settings, owner) : nullptr;
+    if (planet && (!basin || !basin->cell)) {
+        error = "Geographic basin is missing its planetary bed.";
+        return false;
+    }
+    size_t physicalSources = terrain.size() + (basin ? 1 : 0);
     for (auto handle : handles) {
         // Native heightfield/volume meshes are collision boundaries, not a
         // closed solid. Their source supplies both below-surface occupancy and
         // excavation air. Never also treat them as isolated thin shells.
         if (world.HasRuntimeLandscapes() && world.LiveTerrain().OwnsGenerated(handle))
+            continue;
+        if (tiles && tiles->Owns(handle))
             continue;
         if (++physicalSources > 512) {
             error = "grid water collision region exceeds 512 sources; split the active region";
@@ -166,7 +176,7 @@ bool WorldSystem::Region::PrepareGeometry(RuntimeWorld &world, Grid &target,
     same &= terrain.size() == terrains.size();
     for (size_t i = 0; same && i < terrain.size(); ++i)
         same = terrain[i].SameGeometry(terrains[i]);
-    if (!same) {
+    if (!same || (basin && !geometryBakes)) {
         ++geometryBakes;
         std::vector<PrimitivePose> primitives;
         for (const auto &entry : current) {
@@ -176,7 +186,23 @@ bool WorldSystem::Region::PrepareGeometry(RuntimeWorld &world, Grid &target,
             for (int k = 0; k < PrimitiveCount(entry.shape); ++k)
                 primitives.push_back(PrimitiveAt(entry.shape, body, k));
         }
-        target.BakeStatic([&](glm::vec3 p) {
+        // Use the same model-space height provider as the collision tiles.
+        // The physical-interest ring may move or be entirely absent at load.
+        glm::dmat3 axes(1);
+        glm::dvec3 corner(0);
+        if (basin) {
+            axes = basin->frame.Basis();
+            const auto half = glm::vec3(.5f*c.cells.x*c.cellSize,0,.5f*c.cells.z*c.cellSize);
+            corner = basin->frame.axis * (tiles->surface.settings.radius + basin->frame.altitude) +
+                     axes * (glm::dvec3(basin->Placement()) - glm::dvec3(half));
+        }
+        target.BakeStaticLocal([&](glm::vec3 local) {
+            if (basin) {
+                const auto model = corner + axes * glm::dvec3(local);
+                if (glm::length(model) <= tiles->surface.settings.radius + tiles->surface.HeightAt(model))
+                    return true;
+            }
+            const auto p = target.ToWorld(local);
             for (const auto &source : terrain)
                 if (source.Contains(p))
                     return true;

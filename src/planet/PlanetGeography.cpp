@@ -33,7 +33,9 @@ std::string Source(const PlanetFeature &p) {
     else if(p.frame.arcRadius)out<<" arc "<<std::setprecision(17)<<p.frame.arcRadius<<' '<<p.mesh<<' '<<p.collider;
     else if(!p.mesh.empty())out<<" road "<<p.mesh<<' '<<p.collider;
     else {
-        out<<" pond "<<p.bank<<' '<<p.halfExtents.x<<' '<<p.halfExtents.y<<' '<<p.halfExtents.z<<' '<<p.footprint.size();
+        if(p.cell)out<<" basin "<<p.cell<<' ';
+        else out<<" pond ";
+        out<<p.bank<<' '<<p.halfExtents.x<<' '<<p.halfExtents.y<<' '<<p.halfExtents.z<<' '<<p.footprint.size();
         for(auto v:p.footprint)out<<' '<<v.x<<' '<<v.y;
     }
     out<<' '<<p.nodes.size();
@@ -63,7 +65,8 @@ bool Read(std::istream &in,PlanetFeature &p) {
     }else if(kind=="road" || kind=="arc") {
         if(kind=="arc" && (!(in>>p.frame.arcRadius) || !(p.frame.arcRadius>0)))return false;
         if(!(in>>p.mesh>>p.collider) || p.mesh.size()!=32 || p.collider.size()!=32)return false;
-    }else if(kind=="pond") {
+    }else if(kind=="pond" || kind=="basin") {
+        if(kind=="basin" && (!(in>>p.cell) || !(p.cell>0)))return false;
         unsigned count;
         if(!(in>>p.bank>>p.halfExtents.x>>p.halfExtents.y>>p.halfExtents.z>>count) || count<3 || count>16)return false;
         p.footprint.resize(count);
@@ -96,6 +99,8 @@ bool IsValid(const PlanetFeature &p) {
     if(!(p.frame.arcRadius>=0 && std::isfinite(p.frame.arcRadius)) || !p.id || p.id>uint64_t(INT64_MAX) || !(std::abs(glm::length(p.frame.axis)-1)<1e-10) ||
        !std::isfinite(p.frame.altitude) || !std::isfinite(glm::length(p.local)) ||
        p.nodes.size()>WorkSamples)return false;
+    if(p.cell && (p.foundation || !p.mesh.empty() || !(p.cell>=.05f && p.cell<=10 &&
+       p.cell<=p.halfExtents.y && p.cell<=p.bank)))return false;
     if(p.foundation)return p.mesh.empty() && !p.frame.arcRadius && p.collider.empty() && p.footprint.empty() &&
         std::abs(p.frame.bearing)<=glm::pi<double>() && p.local==glm::vec3(0,p.halfExtents.y,0) &&
         glm::all(glm::greaterThan(p.halfExtents,glm::vec3(0))) && glm::all(glm::lessThanEqual(p.halfExtents,glm::vec3(64)));
@@ -192,8 +197,22 @@ bool PlanetGeography::ValidateOwners(const Scene &scene,std::string &error) {
                    o->body->halfExtents!=p->halfExtents || o->render->halfExtents!=p->halfExtents)
                     return Fail(error,"Edit the anchored building base in Foundation. Keep its static box and collision together.");
             }else if(p->mesh.empty()) {
-                if(!o->basicWater || o->body || o->fluidVolume || o->basicWater->halfExtents!=p->halfExtents ||
-                   o->basicWater->footprint!=p->footprint)
+                if(p->cell) {
+                    if(!o->fluidVolume || o->body || o->basicWater)
+                        return Fail(error,"Use Draw water to change the water mode.");
+                    const auto &g=*o->fluidVolume;
+                    const auto h=p->halfExtents;
+                    if(g.spacing!=p->cell || g.fillHeight!=h.y ||
+                       g.countX!=std::ceil(2*h.x/p->cell) || g.countZ!=std::ceil(2*h.z/p->cell) ||
+                       g.countY!=std::ceil(h.y/p->cell)+1 || g.countX<2 || g.countZ<2 ||
+                       g.seaEdge!=-1 || g.ConnectedTank() || g.fillOutline.size()!=p->footprint.size())
+                        return Fail(error,"Use Draw water to resize the physical lake and its bed together.");
+                    const auto half=glm::vec2(g.countX,g.countZ)*(.5f*g.spacing);
+                    for(size_t i=0;i<p->footprint.size();++i)
+                        if(g.fillOutline[i]!=p->footprint[i]+half)
+                            return Fail(error,"The geographic water outline and grid seed disagree.");
+                } else if(!o->basicWater || o->body || o->fluidVolume || o->basicWater->halfExtents!=p->halfExtents ||
+                          o->basicWater->footprint!=p->footprint)
                     return Fail(error,"Use Draw water to reshape the pond and its bed together.");
             }else if(!o->render || o->render->meshAsset!=p->mesh || !o->body ||
                       o->body->collisionAsset!=p->collider ||
