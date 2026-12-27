@@ -307,7 +307,8 @@ bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner)
         in>>type;
         next.linked=type=="net1" || type=="net2";
         next.confluence=next.linked || type=="join1" || type=="join2";
-        if(type=="body2" || type=="coast2" || type=="river2" || next.confluence){
+        next.headwater=type=="head1" || type=="head2";
+        if(next.headwater || type=="body2" || type=="coast2" || type=="river2" || next.confluence){
             int shape,advanced;
             unsigned count,slots;
             if(!(in>>shape>>advanced>>next.cell>>next.edge>>next.width>>next.current>>next.level>>next.depth>>count)
@@ -322,6 +323,8 @@ bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner)
             next.reaches.resize(slots);
             for(auto& id:next.reaches)in>>id;
             if(!in || next.reaches.front()!=next.water)continue;
+            if(next.headwater && (shape!=Draft::River || count>9 || slots!=3*(count-1) ||
+               !(in>>next.fall) || !(next.fall>=0 && next.fall<=50)))continue;
             if(type=="coast2" && (shape!=Draft::Coastline || !(in>>next.shelf) ||
                !(next.shelf>0 && next.shelf<next.bank)))continue;
         }else if(!w->basicWater || w->basicWater->footprint.empty())continue;
@@ -343,11 +346,11 @@ bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner)
         if(std::find(next.reaches.begin(),next.reaches.end(),selected)==next.reaches.end() &&
            selected!=next.water && selected!=next.terrain)continue;
         next.scene=c.document.Path();
-        if(type=="river2" || type=="join2" || type=="net2"){
+        if(type=="head2" || type=="river2" || type=="join2" || type=="net2"){
             if(next.shape!=Draft::River || (!next.confluence && (next.points.size()>9 ||
                next.reaches.size()!=3*(next.points.size()-1))) ||
                !PairOwners(next,c,in,error))return false;
-        }else if(type!="body2" && type!="coast2" && !next.confluence){
+        }else if(type!="body2" && type!="coast2" && !next.headwater && !next.confluence){
             next.level=w->transform.position.y;
             next.depth=w->basicWater->halfExtents.y;
             if(next.shape==Draft::Lake)for(auto p:w->basicWater->footprint)
@@ -372,6 +375,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         return Fail(error,"Enable Advanced Fluid Dynamics in Project Settings first.");
     if(!advanced && !c.project.Settings().basicWater)return Fail(error,"Enable Basic Water in Project Settings first.");
     try{
+        if(d.headwater && d.shape!=Draft::River)return Fail(error,"Headwater release needs a river.");
         if(d.linked && !d.confluence)return Fail(error,"Linked joins require a river network.");
         if(d.confluence && d.shape!=Draft::River)
             return Fail(error,"Y junctions require a river.");
@@ -455,7 +459,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
             std::getline(saved,expected);
             const bool linked=line.find(" net1 ")!=std::string::npos || line.find(" net2 ")!=std::string::npos;
             const bool fork=linked || line.find(" join1 ")!=std::string::npos || line.find(" join2 ")!=std::string::npos;
-            const bool paired=line.find(" river2 ")!=std::string::npos || line.find(" join2 ")!=std::string::npos ||
+            const bool paired=line.find(" head2 ")!=std::string::npos || line.find(" river2 ")!=std::string::npos || line.find(" join2 ")!=std::string::npos ||
                               line.find(" net2 ")!=std::string::npos;
             if(d.linked!=linked || d.confluence!=fork || paired!=bool(d.second))
                 return Fail(error,"Reload the original river topology and tile selection.");
@@ -544,7 +548,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         std::ostringstream recipe;
         recipe<<' '<<std::setprecision(9)<<d.bank;
         const bool shelf=d.shape==Draft::Coastline && d.shelf>0;
-        const char* kind=shelf?" coast2 ":d.linked?(d.second?" net2 ":" net1 "):
+        const char* kind=d.headwater?(d.second?" head2 ":" head1 "):shelf?" coast2 ":d.linked?(d.second?" net2 ":" net1 "):
                          d.confluence?(d.second?" join2 ":" join1 "):(d.second?" river2 ":" body2 ");
         recipe<<kind<<int(d.shape)<<' '<<advanced<<' '<<d.cell<<' '<<d.edge<<' '
               <<d.width<<' '<<d.current<<' '<<d.level<<' '<<d.depth<<' '<<d.points.size();
@@ -552,6 +556,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         recipe<<' '<<ids.size();
         for(auto section:ids)recipe<<' '<<section;
         if(shelf)recipe<<' '<<d.shelf;
+        if(d.headwater)recipe<<' '<<d.fall;
         recipe<<'\n'<<SceneFingerprintSha256(state.str())<<'\n';
         if(d.second || first){
             auto binding=[&](auto tile,const auto& base,const auto& revision){
@@ -690,7 +695,7 @@ void Controls(Draft& d, EditorContext& c) {
                     session.active=EditorToolSession::Body;
                     if(d.shape!=i){
                         d.shape=Draft::Shape(i);
-                        d.shelf=0;
+                        d.shelf=0;d.headwater=false;
                         d.confluence=d.linked=false;
                         d.message.clear();
                     }
@@ -735,6 +740,7 @@ void Controls(Draft& d, EditorContext& c) {
                 if(ImGui::Combo(InspectorFieldLabel("River layout"),&topology,
                                 "Single spline\0Y junction (two inlets)\0Linked joins (three inlets)\0")){
                     d.confluence=topology!=0;
+                    if(d.confluence)d.headwater=false;
                     d.linked=topology==2;
                 }
                 ImGui::EndDisabled();
@@ -749,12 +755,21 @@ void Controls(Draft& d, EditorContext& c) {
                 else if(d.selected>=0 && d.selected<count)ImGui::Text("Editing: %s",names[d.selected]);
             }else ImGui::TextWrapped("Place points from upstream to downstream.");
             WorldDraft::Distance("Width (m)", d.width, .1f, 1, 200, ImGuiSliderFlags_AlwaysClamp);
-            WorldDraft::Distance(basic ? "Current (m/s)" : "Basic current (m/s)", d.current, .05f, 0, 20, ImGuiSliderFlags_AlwaysClamp);
+            if(basic){
+                WorldDraft::Distance("Current (m/s)",d.current,.05f,0,20,ImGuiSliderFlags_AlwaysClamp);
+                if(d.headwater)ImGui::TextWrapped("Basic levels the bed. Switch back to Advanced to restore the fall.");
+            }else if(!d.confluence){
+                ImGui::Checkbox("Headwater release",&d.headwater);
+                if(d.headwater){
+                    WorldDraft::Distance("Bed fall (m)",d.fall,.025f,0,50,ImGuiSliderFlags_AlwaysClamp);
+                    ImGui::TextWrapped("The first third starts full. The bed then falls to the outlet. Water settles without a supply.");
+                }
+            }
         }else{
             if(drawing)ImGui::TextWrapped("%s",d.points.empty()?"Drag out a round pond, or click to trace its shore.":
                 d.points.size()<3?"Add at least three corners around the shore.":"Drag the centre to move or an edge point to reshape.");
         }
-        WorldDraft::Distance("Waterline Y (m)", d.level, .025f);
+        WorldDraft::Distance(d.Release()?"Inlet level Y (m)":"Waterline Y (m)", d.level, .025f);
         WorldDraft::Distance("Depth (m)", d.depth, .025f, .25f, 50, ImGuiSliderFlags_AlwaysClamp);
         ImGui::PopItemWidth();
         ImGui::TextWrapped("Apply reshapes the bed and water together.");
@@ -780,6 +795,8 @@ void Controls(Draft& d, EditorContext& c) {
         }
         ImGui::EndDisabled();
         ImGui::DragFloat(InspectorFieldLabel("Bank width (m)"),&d.bank,.05f,.125f,100,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+        if(!basic && d.shape==Draft::River)
+            WorldDraft::Distance("Basic current (m/s)",d.current,.05f,0,20,ImGuiSliderFlags_AlwaysClamp);
         if(d.shape==Draft::Coastline){
             WorldDraft::Distance("Wading shelf (m)",d.shelf,.05f,0,d.bank,ImGuiSliderFlags_AlwaysClamp);
             ImGui::TextWrapped("Distance from shore to the steeper slope. Zero keeps a straight bank.");
@@ -993,9 +1010,29 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         std::string why;
         if(!Ribbon(d,{},preview,why))return drawing;
         CheckEdges(d,c,sketch,preview);
-        for(auto& reach:preview){
+        RiverRun run(d);
+        for(size_t i=0;i<preview.size();++i){
+            auto& reach=preview[i];
             auto& p=reach.water.footprint;
             auto at=[&](unsigned j){return reach.center+glm::vec3(p[j].x,0,p[j].y);};
+            if(d.Release()){
+                float part=run.InitialPart(i);
+                if(part>0){
+                    auto a=at(0),b=glm::mix(a,at(1),part),c=at(3),e=glm::mix(c,at(2),part);
+                    sketch.faces.push_back({a,b,e});sketch.faces.push_back({a,e,c});
+                }
+                for(unsigned side:{0u,3u}){
+                    auto a=at(side),b=at(side==0?1:2);
+                    auto mid=glm::mix(a,b,part);
+                    if(part>0)lines.Line(a,mid,{.5f,.9f,1});
+                    if(part<1){
+                        mid.y-=d.fall*run.Drop(i,part);
+                        b.y-=d.fall*run.Drop(i,1);
+                        lines.Line(mid,b,{1,.73f,.26f});
+                    }
+                }
+                continue;
+            }
             for(size_t j=2;j<p.size();++j)sketch.faces.push_back({at(0),at(j-1),at(j)});
             if(p.size()!=4)continue;
             for(unsigned j:{0u,2u})lines.Line(at(j),at(j+1),{.5f,.9f,1});

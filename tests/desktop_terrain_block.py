@@ -49,10 +49,10 @@ def prepare_block(build, directory, layout):
 def check(build, directory, api, size, layout):
     directory.mkdir(parents=True)
     project,scene,coords = prepare_block(build,directory,layout)
-    water = layout in ('pond','river','gridpond')
+    water = layout in ('pond','river','gridpond','release')
     road = layout in ('strip','tee','cross')
-    if layout=='gridpond':
-        scene.write_text(scene.read_text().replace('basic water, advanced OFF','Advanced pond'))
+    if layout in ('gridpond','release'):
+        scene.write_text(scene.read_text().replace('basic water, advanced OFF','Headwater release' if layout=='release' else 'Advanced pond'))
         project.write_text(project.read_text().replace('advanced-fluid-dynamics "false"', 'advanced-fluid-dynamics "true"'))
     script = project.parent / 'Assets/scripts/player.js'
     js = script.read_text()
@@ -67,10 +67,16 @@ def check(build, directory, api, size, layout):
     if water:
         scene.write_text(scene.read_text().replace('position 2 2 10','position 2 -0.9 3'))
         body = script.read_text().replace('Drift under the protected span.', 'Check the four-tile corner.')
-        body = body.replace('3.2 m/s river', '2 m/s river' if layout=='river' else 'pond')
+        body = body.replace('3.2 m/s river', '2 m/s river' if layout=='river' else 'Gravity release' if layout=='release' else 'pond')
         script.write_text(body.replace('rays.push', """const q=world.fluidSample({x,y:-1,z},up,.01,.02,right);
     console.log("WET "+JSON.stringify([q.immersion,q.velocity.z]));
     rays.push"""))
+    if layout=='release':
+        script.write_text(script.read_text().replace('if(this.tick===2){', '''if(this.tick===300){
+    const q=world.fluidSample({x:0,y:-2.7,z:0},up,.01,.02,right);
+    console.log("REACHED "+JSON.stringify([q.immersion,q.velocity.z]));
+   }
+   if(this.tick===2){'''))
     if road:
         script.write_text(script.read_text().replace('[-.01,0,.01]', '[-.1,0,.1]'))
     env = {k:v for k,v in os.environ.items() if not k.startswith('JUDAS_')}
@@ -97,7 +103,7 @@ def check(build, directory, api, size, layout):
     assert len(assets) == len(coords) and len(set(assets)-{'9ee34b6e47363c25384e6c54c60fdb58'}) == expected
     for suffix in ['0.play','0.resident','0.capture','1.quit']:
         (directory/('play.'+suffix)).touch()
-    if layout=='river':
+    if layout in ('river','release'):
         (directory/'play.0.drive').touch()
     play = launch('play', JUDAS_EDITOR_AUTOTEST_PLAY_SIZE='1', JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES='1')
     assert 'finished 0' in play and 'diagnostics=0' in play, directory
@@ -105,7 +111,12 @@ def check(build, directory, api, size, layout):
     ids, heights = zip(*rays)
     if water:
         wet = [json.loads(q) for q in re.findall(r'WET (\[.*?\])',play)]
-        assert len(wet)==9 and all(q[0]>.9 for q in wet),wet
+        if layout=='release':
+            assert len(wet)==9 and all(q[0]==0 for q in wet),wet
+            reached = json.loads(re.search(r'REACHED (\[.*?\])',play)[1])
+            assert reached[0] > .5, reached
+        else:
+            assert len(wet)==9 and all(q[0]>.9 for q in wet),wet
         assert len(set(ids))==4 and max(heights)<-2 and max(heights)-min(heights)<.03,rays
         if layout=='river':
             drift = [json.loads(q) for q in re.findall(r'DRIFT (\[.*?\])',play)]
@@ -121,7 +132,9 @@ def check(build, directory, api, size, layout):
         after = re.findall(r'terrain.asset "([^"]+)"',scene.read_text())
         assert len(after)==4 and not set(after).intersection(assets)
         assert all(bed_heights(k)==[0]*4225 and not (folder/'Lakes'/f'{k}.lake').exists() for k in after[:3])
-        assert min(bed_heights(after[3]))==-2 and (folder/'Lakes'/f'{after[3]}.lake').exists()
+        minimum = min(bed_heights(after[3]))
+        assert (minimum < -2.2 if layout=='release' else minimum == -2), minimum
+        assert (folder/'Lakes'/f'{after[3]}.lake').exists()
     elif road:
         road_id = int(re.search(r'^object (\d+) "(?:T-junction|Crossroads|Two-lane road)"',scene.read_text(),re.M)[1])
         assert set(ids) == {road_id} and min(heights) > .31, rays
@@ -134,5 +147,5 @@ if __name__ == '__main__':
     build, out = (Path(p).resolve() for p in sys.argv[1:3])
     for api in ('opengl','vulkan'):
         for size in ('1280x720','1920x1080'):
-            for layout in (('gridpond',) if '--advanced' in sys.argv else ('pond','river') if '--water' in sys.argv else ('strip','tee','cross') if '--roads' in sys.argv else ('block','chain')):
+            for layout in (('release',) if '--release' in sys.argv else ('gridpond',) if '--advanced' in sys.argv else ('pond','river') if '--water' in sys.argv else ('strip','tee','cross') if '--roads' in sys.argv else ('block','chain')):
                 check(build,out/(api+size+layout),api,size,layout)

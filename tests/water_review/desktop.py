@@ -98,6 +98,65 @@ WAIT_SERVICES save 30000 2
     print("Beach walk, wade, swim, return, ebb and refloat. Matched 48 resumed records", out, flush=True)
 
 
+def switch(name):
+    action = name.lower()
+    return f"""ACTION {action} 1 2 3
+WAIT_SERVICES scene 30000 4
+EXPECT_SCENE Scenes/{name}.judas 5
+"""
+
+
+def river(game, out, api, size):
+    route = f"""FRAMES 857
+FRAME_SECONDS 0.016666667
+{switch("River")}
+ACTION gate 1 124 125
+ACTION view 1 420 421
+ACTION pump 1 610 611
+ACTION save 1 725 726
+WAIT_SERVICES save 30000 730
+SAVE_SLOT test-water-river 161
+WAIT_SERVICES save 30000 175
+SCREENSHOT 90 {out}/gate.png
+SCREENSHOT 230 {out}/bend.png
+SCREENSHOT 390 {out}/outlet.png
+SCREENSHOT 750 {out}/pump.png
+"""
+    rows = records(player(game, out, api, size, "river", route), "GATE")
+    assert not rows[100][1] and rows[100][2] < 1 and rows[100][9:] == [0, 0]
+    assert rows[220][1] and rows[220][2] > 3.7 and rows[220][9] > .3 and rows[220][10] == 0
+    assert rows[400][10] > .3 and rows[600][6:8] == [0, 0]
+    assert rows[840][3] and rows[840][6] > 1 and rows[840][7] > 1
+    assert all(abs(r[5] + r[4] - rows[0][5]) < 1e-6 and 0 <= r[4] <= 1 for r in rows.values())
+    cold = player(game, out, api, size, "river-cold", """FRAMES 456
+FRAME_SECONDS 0.016666667
+LOAD_SLOT test-water-river 2
+WAIT_SERVICES save 30000 2
+EXPECT_SCENE Scenes/River.judas 5
+""")
+    restore = json.loads(re.search("JS: GATE_RESTORE (.*)", cold)[1])
+    assert 150 < restore["ticks"] < 180 and restore["open"] and not restore["pump"]
+    resumed = records(cold, "GATE")
+    for tick in range(180, 601, 20):
+        assert rows[tick] == resumed[tick], (out, tick, rows[tick], resumed[tick])
+    # Also take the normal F6/F7 route in a new process with the pump active.
+    late = player(game, out, api, size, "pump-cold", f"""FRAMES 154
+FRAME_SECONDS 0.016666667
+{switch("River")}
+ACTION load 1 20 21
+WAIT_SERVICES save 30000 25
+""")
+    pump = json.loads(re.search("JS: GATE_RESTORE (.*)", late)[1])
+    assert 715 <= pump["ticks"] <= 730 and pump["pump"] and pump["open"]
+    after = records(late, "GATE")
+    for tick in range(740, 841, 20):
+        assert rows[tick] == after[tick], (out, tick, rows[tick], after[tick])
+    print("River gate, bend, outlet, finite pump. Matched 22 mid-lift and 6 pumping records", out, flush=True)
+
+
+SCENES = {"beach": ("Beach", "BEACH", beach), "river": ("River", "GATE", river)}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("build", type=Path)
@@ -105,7 +164,9 @@ def main():
     p.add_argument("--part", choices=("all", "prepare", "play"), default="all")
     p.add_argument("--cell", choices=[api + size for api, size in CELLS],
                    help="Run one renderer and resolution from a previously prepared export.")
+    p.add_argument("--scene", choices=list(SCENES), help="Exercise just one scene from the shared game.")
     args = p.parse_args()
+    scenes = [args.scene] if args.scene else list(SCENES)
     build, out = args.build.resolve(), args.output.resolve()
     if args.cell and args.part != "play":
         p.error("--cell requires --part play")
@@ -117,9 +178,19 @@ def main():
     game = out / "relocated"
     if args.part != "play":
         run(out, "create", [build / "judas_water_review_tests", "--create", project.parent])
-        for api, size in CELLS:
-            data = editor(build, out / (api + size), project, api, size)
-            assert "JS: BEACH " in data
+        # Open each scene as the startup document for real Editor Play. Restore
+        # the normal beach entry point before the one shared export.
+        original = project.read_bytes()
+        try:
+            for key in scenes:
+                scene, tag, _ = SCENES[key]
+                project.write_bytes(original.replace(b"Scenes/Beach.judas", f"Scenes/{scene}.judas".encode()))
+                for api, size in CELLS:
+                    data = editor(build, out / (api + size) / key, project, api, size)
+                    assert f"JS: {tag} " in data, (api, size, key)
+                    print("Editor", key, api, size, flush=True)
+        finally:
+            project.write_bytes(original)
         run(out, "export", [build / "judas_export", "--native", project, out / "full"])
         (out / "full").rename(game)
         shutil.copyfile(game / "BUILD_PROVENANCE.json", out / "BUILD_PROVENANCE.json")
@@ -132,7 +203,8 @@ def main():
     try:
         for api, size in CELLS:
             if not args.cell or args.cell == api + size:
-                beach(game, out / (api + size), api, size)
+                for key in scenes:
+                    SCENES[key][2](game, out / (api + size), api, size)
     finally:
         (out / "offline").rename(project.parent)
 

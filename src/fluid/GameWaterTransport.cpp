@@ -155,7 +155,10 @@ void Grid::Transport(float dt) {
                                            settings_.cellSize) *
                                      dt * area) *
                  face.open * std::min(lowerGas / lower.capacity, upper.water / upper.capacity)});
-        const double gasMass = lower.airMass * quantity / lowerGas;
+        // Form the bounded fraction first. With a trace of trapped gas,
+        // (mass * volume) can round to a subnormal that, on division,
+        // withdraws more than the donor owns and makes the grid unsavable.
+        const double gasMass = lower.airMass * (quantity / lowerGas);
         lower.water += quantity;
         upper.water -= quantity;
         lower.airMass -= gasMass;

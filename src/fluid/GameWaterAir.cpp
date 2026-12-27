@@ -152,7 +152,7 @@ void Grid::ClassifyAir() {
                 continue; // unresolved mass remains explicitly stored
             for (auto entry : overlap[k]) {
                 double amount = previous[k].atmosphere ? 1.2 * entry.second
-                                                       : oldMass[k] * entry.second / volume;
+                                                       : oldMass[k] * (entry.second / volume);
                 air_[entry.first].mass += amount;
             }
             if (previous[k].atmosphere)
@@ -192,7 +192,7 @@ void Grid::ClassifyAir() {
     for (int i = 0; i < count; ++i)
         if (cells_[i].air >= 0) {
             const auto &pocket = air_[cells_[i].air];
-            cells_[i].airMass = pocket.mass * gas[i] / pocket.volume;
+            cells_[i].airMass = pocket.mass * (gas[i] / pocket.volume);
         }
 }
 } // namespace JudasWater

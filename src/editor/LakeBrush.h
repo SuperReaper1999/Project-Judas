@@ -18,6 +18,9 @@ struct Draft {
     unsigned long long terrain=0,water=0,second=0;
     float level=0,depth=3,bank=4;
     float shelf=0; // optional shore-to-drop distance, within the coastal bank
+    bool headwater=false; // finite head at the start of one Advanced spline
+    float fall=.5f; // descent after the head pool, in metres
+    bool Release() const { return shape==River && !confluence && headwater && mode==Mode::Advanced; }
     std::string scene,original,revision,message;
     std::string secondOriginal,secondRevision;
     bool confluence=false, linked=false;

@@ -23,12 +23,41 @@ inline std::vector<glm::vec2> Curve(const Draft& d){
     return curve;
 }
 
+// Cumulative distance along the same sampled centreline as the two banks.
+// The first third is a level head pool. Seed only that part of the ribbon.
+// The rest drops along the channel, including around corners.
+struct RiverRun {
+    std::vector<float> metres;
+    explicit RiverRun(const Draft& d) {
+        if(!d.Release())return;
+        const auto path=Curve(d);
+        metres.resize(path.size());
+        for(size_t i=1;i<path.size();++i)metres[i]=metres[i-1]+glm::distance(path[i],path[i-1]);
+    }
+    float Head()const{return metres.back()/3;}
+    float InitialPart(size_t i)const{
+        // Avoid an extra zero-length bank edge when the cutoff is a
+        // sampled spline point (including the simple two-point case).
+        const float tolerance=metres.back()*1e-6f;
+        if(Head()<=metres[i]+tolerance)return 0;
+        if(Head()>=metres[i+1]-tolerance)return 1;
+        return (Head()-metres[i])/(metres[i+1]-metres[i]);
+    }
+    float Drop(size_t i,float t)const{
+        float s=glm::mix(metres[i],metres[i+1],t);
+        return glm::clamp((s-Head())/(metres.back()-Head()),0.f,1.f);
+    }
+};
+
 inline bool Ribbon(const Draft& d,const BasicWaterSettings& style,std::vector<Reach>& out,std::string& error){
     out.clear();
     if(d.points.size()<2 || d.points.size()>9 || !(d.width>=1 && d.width<=200 &&
        d.current>=0 && d.current<=20 && d.bank<=d.width*.5f && d.depth>=.25f &&
        d.depth<=50 && std::isfinite(d.level))){
         error="Draw 2–9 points. Bank width must fit within half the river width.";return false;
+    }
+    if(d.headwater && (d.confluence || !(d.fall>=0 && d.fall<=50))){
+        error="Choose one spline and a bed fall of 0–50 m for a headwater release.";return false;
     }
     if(d.confluence)return Confluence(d,style,out,error);
     auto path=Curve(d);
@@ -104,7 +133,13 @@ bool Channel(const Draft& d,glm::vec3 terrain,Source& source,const std::vector<R
     float cell=source.spacing;
     if(!(d.bank>=cell)){error="Bank width must be at least one terrain cell.";return false;}
     glm::vec2 span=glm::vec2(source.samplesX-1,source.samplesZ-1)*(.5f*cell);
+    RiverRun run(d);
+    if(d.Release() && (run.metres.size()!=reaches.size()+1 || run.Head()<d.bank+std::max(d.cell,cell))){
+        error="Lengthen the river so the first third has room for the inlet bank and water.";return false;
+    }
     std::vector<float> distance(source.heights.size(),-2*cell);
+    std::vector<float> drop;
+    if(d.Release())drop.resize(distance.size());
     for(size_t i=0;i<reaches.size();++i){
         const auto& r=reaches[i];
         auto delta=r.center-terrain;
@@ -132,8 +167,15 @@ bool Channel(const Draft& d,glm::vec3 terrain,Source& source,const std::vector<R
             float side=std::min(glm::dot(a,p),glm::dot(c,p));
             if(!i)side=std::min(side,start);
             if(i+1==reaches.size())side=std::min(side,end);
-            auto& value=distance[z*source.samplesX+x];
-            value=std::max(value,side);
+            const auto index=z*source.samplesX+x;
+            if(side<=distance[index])continue;
+            distance[index]=side;
+            if(!drop.empty()){
+                // Distances from the two shared cut planes pin the fall
+                // exactly on each mitre, even away from the centreline.
+                float along=start<=0?0.f:end<=0?1.f:start/(start+end);
+                drop[index]=d.fall*run.Drop(i,along);
+            }
         }
     }
     bool bottom=false;
@@ -142,6 +184,7 @@ bool Channel(const Draft& d,glm::vec3 terrain,Source& source,const std::vector<R
         if(t<=-2*cell)continue;
         bottom|=t>=d.bank;
         float bed=d.level-terrain.y-d.depth*glm::clamp(t/d.bank,-.25f,1.f);
+        if(!drop.empty())bed-=drop[i];
         source.heights[i]=glm::mix(bed,source.heights[i],glm::smoothstep(cell,2*cell,-t));
     }
     if(!bottom)error="Widen or lengthen the river to reach full depth.";

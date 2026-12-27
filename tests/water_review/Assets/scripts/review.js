@@ -38,6 +38,7 @@ export default class {
    s.yaw-=input.axis('look_x')*.0021;
    s.pitch=Math.max(-1.42,Math.min(1.42,s.pitch-input.axis('look_y')*.0021));
   }
+  if(input.pressed('river'))scenes.load('Scenes/River.judas');
   if(input.pressed('beach'))scenes.load('Scenes/Beach.judas');
   if(input.pressed('reset'))scenes.reload();
   if(input.pressed('save'))this.request=saves.save('water-review');
@@ -89,6 +90,6 @@ export default class {
   const s=this.state,m=this.entity.character.state;
   const motion=m.supported?(this.wet>.01?'Wading':'On sand'):(this.wet>.1?'Swimming':'Airborne');
   this.hud.get('hud_title').text='1   Tidal pool     /     '+motion+'   '+Math.round(this.wet*100)+'%    /    '+s.tide;
-  this.hud.get('hud_help').text='WASD   Move      Space   Up      Q   Dive      V   View\nH / L   High or low tide      R   Reset      F6 / F7   Save or load\nRed float grounds at low tide. Gauge marks every 20 cm.';
+  this.hud.get('hud_help').text='WASD   Move      Space   Up      Q   Dive      V   View\nH / L   High or low tide      R   Reset      F6 / F7   Save or load\nWatch the red float settle.      2    River gate';
  }
 }

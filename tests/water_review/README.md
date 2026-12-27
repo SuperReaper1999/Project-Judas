@@ -29,10 +29,27 @@ settings** change **Wading shelf (m)**, Apply, undo and redo. The suggested
 2.5 m shelf is inside a 7 m bank. A value of zero removes the shelf.
 The sample tide buttons assume the original depth and Advanced mode.
 
+## River bend
+
+Press **2** from the beach. Look for water building up behind the orange
+gate. **G** lifts the gate. Watch the bend fill, then the outlet on the
+right. The finite flow settles. **F** returns up to 0.7 m³/s from the
+outlet to the head through a metered pump with 1 m³ of holding space.
+It starts off. **G** lowers the gate again. **V** changes the view.
+**F6** saves the gate, pump and water, **F7** loads, **1** returns
+to the beach and **R** restarts this river.
+
+Open **Scenes/River.judas** for editing. Select the landscape and edit
+its water. Change **Bed fall (m)** from 0.8 to zero to compare against a
+level channel. Keep **Headwater release** on for both. The orange gate
+and pump locations are authored for this bend. Reposition them if you
+move the channel. The witness script expects Advanced mode.
+
 ## Automated checks
 
 ```sh
 python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests
+python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests --river
 python3 -B tools/workspace_storage.py run -- python3 -B tests/water_review/desktop.py build/native build/water-review-desktop
 ```
 

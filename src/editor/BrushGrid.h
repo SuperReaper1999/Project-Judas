@@ -34,8 +34,31 @@ inline bool BuildGrid(const Draft& d,const std::vector<Reach>& reaches,const Sce
         return fail("Grid requires at least two cells across each axis within the 262144 cell budget.");
     grid.spacing=d.cell;
     grid.countX=int(std::ceil(span.x));grid.countZ=int(std::ceil(span.y));
-    grid.countY=int(std::ceil(d.depth/d.cell))+1;
-    grid.fillHeight=d.depth;
+    // Extend down by whole layers. Changing the fall must not shift the
+    // sampling lattice over the same upstream pool and change its charge.
+    const float fall=d.Release()?std::ceil(d.fall/d.cell)*d.cell:0;
+    grid.fillHeight=d.depth+fall;
+    grid.countY=int(std::ceil(grid.fillHeight/d.cell))+1;
+    if(d.Release()){
+        // Keep the complete wettable domain. Only the initial liquid
+        // polygon stops at the head pool. No scripted motion or supply.
+        RiverRun run(d);
+        if(run.metres.size()!=reaches.size()+1 || reaches.empty())
+            return fail("Rebuild the headwater banks from one spline.");
+        outline.clear();
+        std::vector<glm::vec2> returning;
+        outline.push_back(point(reaches[0],0));
+        returning.push_back(point(reaches[0],3));
+        for(size_t i=0;i<reaches.size();++i){
+            const float t=run.InitialPart(i);
+            if(t<=0)break;
+            auto& r=reaches[i];
+            outline.push_back(glm::mix(point(r,0),point(r,1),t));
+            returning.push_back(glm::mix(point(r,3),point(r,2),t));
+            if(t<1)break;
+        }
+        outline.insert(outline.end(),returning.rbegin(),returning.rend());
+    }
     grid.density=reaches.front().water.density;
     grid.color=reaches.front().water.color;
     grid.opacity=reaches.front().water.opacity;
@@ -45,7 +68,7 @@ inline bool BuildGrid(const Draft& d,const std::vector<Reach>& reaches,const Sce
     if(grid.seaEdge==1)lo.y=hi.y-size.y;
     if(grid.seaEdge==3)lo.x=hi.x-size.x;
     for(auto& p:outline)p-=lo;
-    location={lo.x+size.x*.5f,d.level-d.depth,lo.y+size.y*.5f};
+    location={lo.x+size.x*.5f,d.level-grid.fillHeight,lo.y+size.y*.5f};
     auto count=[](const auto& g){return std::int64_t(g.countX)*g.countY*g.countZ;};
     auto total=count(grid);
     unsigned regions=1;

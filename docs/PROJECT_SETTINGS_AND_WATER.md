@@ -275,6 +275,28 @@ solids, seeds only inside the drawn footprint and then simulates freely.
 The river current setting does not drive a grid. Scene view previews the
 initial footprint. Play shows the simulated surface at grid resolution.
 
+**Headwater release (Experimental).** Select **River → Advanced** and
+keep **Single spline**. Draw from the inlet towards the outlet, enable
+**Headwater release** and set **Bed fall (m)**. The blue preview shows
+the initial pool along the first third of the sampled centreline. Amber
+banks descend over the other two thirds. The inlet level and depth set
+the upstream bed, and fall lowers the downstream bed by 0–50 metres.
+Apply reshapes the whole bed. The grid extends down in whole cells and
+the upstream pool must fit the bank plus at least one cell. Keep bends
+wide enough for the chosen resolution. Terrain sampling can limit the
+actual depth, especially near the banks, or trap water in hollows.
+
+Play starts with a finite release under the scene's gravity. The flow
+can stop, back up or reverse. Zero fall is a level bed with the same
+partial fill. Switch to Basic to level the bed and use prescribed current.
+Switching back to Advanced recalls the fall. Branches use their original
+level fill. Brush grids have irregular initial outlines and cannot use
+the rectangular tank exchange faces. Use a low receiving basin inside
+the same domain or account for transfers explicitly in a game script.
+Try [Water Review](../tests/water_review/README.md) to lift a gate and
+watch the front travel around a bend. The four-tile editor check uses
+`tests/desktop_terrain_block.py BUILD_DIR NEW_OUTPUT --release`.
+
 For a small bounded source/drain example, see
 [Finite River](../projects/terrain_river_demo/README.md). Its script uses
 `GridWater.changeVolume` receipts to move actual accepted water through a
