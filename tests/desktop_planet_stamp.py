@@ -88,6 +88,25 @@ export default class Probe {
     return root/'terrain_v2_planet_workshop.judasproj',scene
 
 
+def check_colour(out, charts):
+    from PIL import Image
+    after = Image.open(out/'edit.layer.png').convert('RGB')
+    w,h = after.size
+    y = int(h*.55)
+    # The centre and both outer edges must show the second (brown) layer.
+    # A flat, unpainted or missing globe cannot pass by matching itself.
+    r,g,b = after.getpixel((int(w*.48),y))
+    assert r>g+10 and g>b+20, (r,g,b)
+    if charts:
+        before = Image.open(out/'edit.applied.png').convert('RGB')
+        bright = [x for x in range(w//4, 3*w//4) if before.getpixel((x,y))[1]>140]
+        assert len(bright)>w//5
+        for edge in (bright[0], bright[-1]):
+            left,right = (after.getpixel((edge+i,y)) for i in (-6,6))
+            assert max(abs(a-b) for a,b in zip(left,right))<20, (edge,left,right)
+            assert all(r>g and g>b for r,g,b in (left,right)), (edge,left,right)
+
+
 def check(build,out,charts,api,size):
     out.mkdir(parents=True)
     project,scene=fixture(build,out,charts)
@@ -105,11 +124,17 @@ def check(build,out,charts,api,size):
         data=log.read_text()
         assert ('renderer=Vulkan' in data)==(api=='vulkan') and 'FAIL' not in data,log
         return data
-    stroke = os.environ.get('JUDAS_CHECK_STROKE')=='1'
-    edit=launch('edit',JUDAS_EDITOR_AUTOTEST_COMMANDS='planet-stroke' if stroke else 'planet-stamp')
+    globe = os.environ.get('JUDAS_CHECK_GLOBE')=='1'
+    stroke = globe or os.environ.get('JUDAS_CHECK_STROKE')=='1'
+    edit=launch('edit',JUDAS_EDITOR_AUTOTEST_COMMANDS='planet-paint' if globe else 'planet-stroke' if stroke else 'planet-stamp')
     if stroke:
         assert 'saved planet stroke: PASS' in edit
     assert '[drawable] '+size in edit and 'saved geographic stamp: PASS' in edit
+    if globe:
+        check_colour(out,charts)
+        descriptor=json.loads(json.loads(re.search(r'planet.surface (".*")',scene.read_text())[1]))
+        painted=descriptor['paint']['strokes']
+        assert len(painted)==1 and painted[0]['layer']==1 and len(painted[0]['path'])>=3
     if charts:
         ids=re.findall('terrain.asset "([^"]+)"',scene.read_text())
         assert len(set(ids))==len(ids)==4
@@ -123,6 +148,8 @@ def check(build,out,charts,api,size):
             w,x,y,z=[g['weights'] for g in grids]
             assert w[-33:]==x[:33] and y[-33:]==z[:33]
             assert w[32::33]==y[::33] and x[32::33]==z[::33]
+            if globe:
+                assert w[-33][1]>.35 and z[32][1]>.35
             assert w[-1][1]>.95 and w[0][1]==0
             assert all(any(t[1]>.85 for t in g['weights']) for g in grids)
     for suffix in ['0.play','0.drive','0.resident','0.capture','1.quit']:

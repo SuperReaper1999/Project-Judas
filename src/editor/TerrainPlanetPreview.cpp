@@ -1,5 +1,6 @@
 #include "TerrainPlanetPreview.h"
 #include "ResourceManager.h"
+#include "TextureData.h"
 #include "Scene.h"
 #include "terrain/TerrainPlanetBinding.h"
 #include <cmath>
@@ -81,6 +82,58 @@ void TerrainPlanetPreview::Draw(Renderer &renderer, const Scene &scene, Resource
             it = sources.erase(it);
         else
             ++it;
+}
+// The ordinary editor mesh uses a baked display-space TGA. For painted
+// planets use the same linear weight material as the globe and runtime.
+// Only suppress the fallback in this frame's flattened camera scene. The
+// normal authored shadow pass and any live terrain draft retain ownership.
+void TerrainPlanetPreview::DrawPaintedPatches(Renderer &renderer, Scene &scene,
+                                               ResourceManager &resources, std::string_view activeMesh,
+                                               std::string &error) {
+    for (auto &o : scene.Objects()) {
+        if (!o.landscape || !o.landscape->planet || !o.renderVisible || !o.render ||
+            !o.render->visible || o.render->meshAsset==activeMesh) continue;
+        const auto *owner=scene.Find(o.landscape->planet);
+        if (!owner || !owner->planet || owner->planet->paint.empty()) continue;
+        const auto entry=sources.find(o.landscape->asset);
+        if (entry==sources.end() || !entry->second.error.empty()) continue;
+        auto &header=entry->second;
+        const auto &source=header.source;
+        if (source.layerTextures!=std::array<std::string,4>{} ||
+            source.materialDetail!=TerrainV2::MaterialDetail{}) continue;
+        resources.RequestMesh(o.render->meshAsset);
+        const auto mesh=resources.TryGetMesh(o.render->meshAsset);
+        if (!mesh.IsValid()) continue;
+        if (!header.paint) {
+            TerrainV2::AssetPages pages;
+            TerrainV2::Source samples;
+            if (!pages.Open(header.path,error) || !pages.ReadAll(samples,error)) continue;
+            TextureData data;
+            auto &level=data.levels.emplace_back();
+            data.width=level.width=samples.samplesX;
+            data.height=level.height=samples.samplesZ;
+            level.bytes.reserve(samples.weights.size()*4);
+            for (const auto &w : samples.weights)
+                for (unsigned i=0;i<4;++i)
+                    level.bytes.push_back(uint8_t(std::lround(std::clamp(w[i],0.f,1.f)*255)));
+            auto handle=renderer.CreateTexture(data);
+            if (!handle.IsValid()) {
+                error="Could not upload the planet paint preview.";
+                continue;
+            }
+            header.paint = std::shared_ptr<TextureHandle>(new TextureHandle(handle),
+                [&renderer](TextureHandle *p) { renderer.DestroyTexture(*p); delete p; });
+        }
+        renderer.SetRenderLayer(o.renderLayer);
+        renderer.SetMaterialBindings({});
+        renderer.BeginTerrainMaterial(*header.paint,{},source.layerColours,
+                                        glm::mat4_cast(glm::inverse(o.transform.rotation)));
+        renderer.DrawMesh(mesh,o.transform.position,o.transform.rotation,o.transform.scale,{},
+                          o.render->color,o.render->alpha);
+        renderer.EndTerrainMaterial();
+        o.renderVisible=false;
+    }
+    renderer.SetRenderLayer(0);
 }
 void TerrainPlanetPreview::Clear() {
     planets.clear();

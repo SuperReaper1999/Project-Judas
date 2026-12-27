@@ -899,8 +899,9 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         return;
     }
 
-    if (std::string(route) == "planet-stamp" || std::string(route) == "planet-stroke") {
-        const bool stroke = std::string(route) == "planet-stroke";
+    const bool globePaint = std::string(route) == "planet-paint";
+    if (globePaint || std::string(route) == "planet-stamp" || std::string(route) == "planet-stroke") {
+        const bool stroke = globePaint || std::string(route) == "planet-stroke";
         auto &viewport = app.m_sceneViewport;
         if (frame == 12) {
             doc.Select(3);
@@ -920,7 +921,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         auto drag = [&](int start) {
             int i = frame-start;
             if (i>=0 && i<=6)
-                ViewportPointer(centre+glm::vec2((std::clamp(i,1,5)-3)*v.size.y*.016f,0),
+                ViewportPointer(centre+glm::vec2((std::clamp(i,1,5)-3)*v.size.y*(globePaint && start==118 ? .135f : .016f),0),
                                 i==1 ? 1 : i==6 ? 0 : -1);
         };
         if (stroke) drag(41);
@@ -948,20 +949,21 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                 navigationCheck(doc.GetScene().Find(3)->planet->patches.at(0).resolution>2,"drag rasterized");
             if (frame==106 || frame==111) {
                 auto *panel = ImGui::FindWindowByName("Inspector");
-                if (panel) ImGui::ActivateItemByID(panel->GetID(frame==106 ? "Sculpt across planet" : "Paint terrain"));
+                if (panel) ImGui::ActivateItemByID(panel->GetID(frame==106 ? "Sculpt across planet" : globePaint ? "Paint globe" : "Paint terrain"));
             }
-            if (frame==116) navigationCheck(ui.session.stampLayer==1,"paint selected");
+            if (frame==116) navigationCheck(ui.session.stampLayer==(globePaint ? 5 : 1),"paint selected");
             drag(118);
-            const bool attached = doc.GetScene().Find(10)!=nullptr;
+            const bool expectPaint = globePaint || doc.GetScene().Find(10)!=nullptr;
+            auto painted = [&] { return doc.GetScene().Find(3)->planet->paint.size(); };
             if (frame==129) {
                 std::fprintf(stderr,"[planet paint] %s\n",ui.status.c_str());
-                navigationCheck(doc.IsDirty()==attached && count()==1,"paint respects terrain ownership");
+                navigationCheck(doc.IsDirty()==expectPaint && count()==1 && painted()==size_t(globePaint),"paint respects terrain ownership");
             }
-            if (attached) {
+            if (expectPaint) {
                 chord(131,ImGuiKey_Z);
-                if (frame==138) navigationCheck(!doc.IsDirty() && count()==1,"undo layer stroke");
+                if (frame==138) navigationCheck(!doc.IsDirty() && count()==1 && !painted(),"undo layer stroke");
                 chord(140,ImGuiKey_Y);
-                if (frame==147) navigationCheck(doc.IsDirty() && count()==1,"redo layer stroke");
+                if (frame==147) navigationCheck(doc.IsDirty() && count()==1 && painted()==size_t(globePaint),"redo layer stroke");
                 chord(150,ImGuiKey_S);
             }
             if (frame==172) {

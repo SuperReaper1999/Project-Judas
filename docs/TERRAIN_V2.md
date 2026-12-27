@@ -80,7 +80,8 @@ Connected authoring sequence on Experimental:
 4. [Sculpt across planet](PLANETARY_TERRAIN.md#sculpt-across-planet-experimental)
    adds hills and ridges across projected charts, including cube-face
    transitions on the underlying globe. Paint terrain crosses matching attached
-   patches on one face. Local source3 brushes retain their
+   patches on one face. Paint globe spans cube faces and matching colour-only
+   patches, including their outside edges. Local source3 brushes retain their
    protected rims.
 
 Runtime publication stays separate. [Gameplay terrain](judasjs/terrain.md)

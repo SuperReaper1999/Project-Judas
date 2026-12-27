@@ -1,6 +1,7 @@
 #include "CollisionAsset.h"
 #include "PhysicsWorld.h"
 #include "PlanetTiles.h"
+#include "PlanetPaint.h"
 #include "terrain/TerrainMesher.h"
 #include "terrain/TerrainPlanetChart.h"
 #include <algorithm>
@@ -23,6 +24,39 @@ void Check(bool ok, const std::string &message) {
 int main() {
     try {
         std::string error;
+        {
+            PlanetSettings settings, result;
+            settings.radius = 1000;
+            const auto original = EncodePlanetSettings(settings);
+            const auto fingerprint = TerrainV2::PlanetGeometryFingerprint(settings);
+            Check(original.find("paint")==std::string::npos &&
+                  DecodePlanetSettings(original,result,error) && result.paint.empty(),
+                  "original descriptor keeps legacy tint");
+            const auto corner=glm::normalize(glm::dvec3(1));
+            settings.paint.push_back({2,12,{corner}});
+            const auto saved=EncodePlanetSettings(settings);
+            Check(DecodePlanetSettings(saved,result,error) && EncodePlanetSettings(result)==saved,
+                  "planet colour stroke roundtrip");
+            Check(fingerprint==TerrainV2::PlanetGeometryFingerprint(result),
+                  "paint does not invalidate geometry");
+            for (auto d : {PlanetSurface::Direction(0,-1,1),PlanetSurface::Direction(2,1,-1),
+                           PlanetSurface::Direction(4,1,1)})
+                Check(PlanetPaintWeights(result,d)==glm::vec4(0,0,1,0),"three faces share one colour");
+            Check(PlanetPaintWeights(result,-corner)==glm::vec4(1,0,0,0),"no antipodal paint");
+            TerrainV2::Source seeded;
+            TerrainV2::PlanetChart chart;
+            Check(TerrainV2::CreatePlanetChart(PlanetSurface(result),{0,3,0,7},32,seeded,chart,error)
+                  && seeded.weights.front()==glm::vec4(0,0,1,0),"new source inherits paint");
+            auto corrupt=saved;
+            corrupt.replace(corrupt.find("\"layer\":2"),9,"\"layer\":4");
+            Check(!DecodePlanetSettings(corrupt,result,error) && EncodePlanetSettings(result)==saved,
+                  "bad layer cannot overwrite valid paint");
+            settings.paint.front().path.push_back(-corner);
+            Check(!ValidatePlanetSettings(settings,error),"reject antipodal segment");
+            settings.paint.assign(9,PlanetPaintStroke{2,12,std::vector<glm::dvec3>(128,corner)});
+            Check(!ValidatePlanetSettings(settings,error),"bound recorded paint points");
+            error.clear();
+        }
         double maximumInverse = 0, maximumBoundary = 0, maximumDerivative = 0;
         for (unsigned face = 0; face < 6; ++face)
             for (const auto xy : {glm::uvec2(0), glm::uvec2(3, 5), glm::uvec2(7)}) {

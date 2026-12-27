@@ -1,4 +1,5 @@
 #include "TerrainSamples.h"
+#include "../PlanetPaint.h"
 #include "TerrainPlanetChart.h"
 #include "SceneFingerprint.h"
 #include "TerrainSource.h"
@@ -120,6 +121,7 @@ bool CreatePlanetChart(const PlanetSurface &planet, PlanetTileKey key, unsigned 
         if (!ValidatePlanetChart(chart, error))
             return false;
         const double headroom = std::min(4096., chart.radius * .4);
+        if (!planet.settings.paint.empty()) source.layerColours = planet.settings.palette;
         source.bottom = float(std::max(-chart.radius * .49, -planet.MaximumHeight() - headroom));
         source.top = float(planet.MaximumHeight() + headroom);
         for (unsigned z = 0; z <= cells; ++z)
@@ -127,6 +129,8 @@ bool CreatePlanetChart(const PlanetSurface &planet, PlanetTileKey key, unsigned 
                 const auto direction = PlanetSurface::Direction(
                     key.face, 2 * (key.x + double(x) / cells) / f.count - 1,
                     2 * (key.y + 1 - double(z) / cells) / f.count - 1);
+                if (!planet.settings.paint.empty())
+                    source.weights[size_t(z)*(cells+1)+x] = PlanetPaintWeights(planet.settings,direction);
                 source.heights[size_t(z) * (cells + 1) + x] = float(planet.HeightAt(direction));
             }
         if (!planet.HasCustomProvider())

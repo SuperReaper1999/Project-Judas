@@ -37,7 +37,7 @@ public:
  std::vector<PlanetTileKey> Leaves()const;
  glm::dvec3 RenderPoint(PlanetTileKey,unsigned x,unsigned y)const;
 private:
- struct Tile {PlanetTileData data;MeshHandle mesh;double morph=1,uploaded=-1;uint64_t revision=0;std::vector<glm::dvec3> resolved;std::vector<std::pair<PlanetTileKey,double>> dependencies;};
+ struct Tile {PlanetTileData data;MeshHandle mesh;TextureHandle weights;double morph=1,uploaded=-1;uint64_t revision=0;std::vector<glm::dvec3> resolved;std::vector<std::pair<PlanetTileKey,double>> dependencies;};
  struct Contact {BodyHandle body;glm::dvec3 anchor;};
  Renderer* m_renderer=nullptr;PhysicsWorld* m_physics=nullptr;
  unsigned m_layer;CategoryMask m_mask,m_tags;

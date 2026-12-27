@@ -4,6 +4,7 @@
 #include "terrain/TerrainAsset.h"
 #include "terrain/TerrainPlanetBinding.h"
 #include <map>
+#include "../PlanetPaint.h"
 
 // A height patch belongs to the geographic provider, not to any of its
 // transient render leaves. Attached native assets pin the complete provider
@@ -16,16 +17,7 @@ struct Stroke {
     double radius, width;
 
     double Weight(glm::dvec3 d) const {
-        double best = glm::length(d - path.front());
-        for (size_t i = 1; i < path.size(); ++i) {
-            const auto a = path[i-1], delta = path[i] - a;
-            const double l2 = glm::dot(delta, delta);
-            if (l2 < 1e-20) continue;
-            const auto nearest = glm::normalize(a + delta * std::clamp(glm::dot(d-a, delta)/l2, 0., 1.));
-            best = std::min(best, glm::length(d - nearest));
-        }
-        const double t = std::max(0., 1 - best * radius / width);
-        return t*t*(3-2*t);
+        return PlanetBrushWeight(path,radius,width,d);
     }
 
     // Encode a drag as one ordinary provider patch. Compensate the provider's
@@ -123,9 +115,62 @@ inline bool Paint(std::map<SceneObjectId, TerrainV2::Source> &sources, const Str
     return true;
 }
 
+// A planet has one global palette. Validate the external rim before
+// transitioning from local-only paint. Native interior detail stays local.
+inline bool PaintGlobe(std::map<SceneObjectId, TerrainV2::Source> &sources, PlanetSettings &settings,
+                       const PlanetPaintStroke &stroke, std::string &error) {
+    std::map<PlanetTileKey, SceneObjectId> tiles;
+    for (const auto &[id,s] : sources) tiles.emplace(s.chart->tile,id);
+    std::map<std::tuple<unsigned,unsigned,uint64_t,uint64_t>,glm::vec4> rims;
+    if (settings.paint.empty() && !sources.empty())
+        settings.palette = sources.begin()->second.layerColours;
+    std::vector<SceneObjectId> untouched;
+    for (auto &[id,s] : sources) {
+        if (s.layerTextures != std::array<std::string,4>{} || s.layerColours != settings.palette ||
+            s.materialDetail != TerrainV2::MaterialDetail{}) {
+            error = "Globe paint needs one matching colour-only palette and default detail across attached terrain.";
+            return false;
+        }
+        const auto key = s.chart->tile;
+        const unsigned n = s.samplesX-1;
+        const double count = double(1u<<key.level);
+        bool changed = false;
+        for (unsigned z=0;z<=n;++z)
+            for (unsigned x=0;x<=n;++x) {
+                const auto d = PlanetSurface::Direction(key.face,2*(key.x+double(x)/n)/count-1,
+                                                        2*(key.y+1-double(z)/n)/count-1);
+                auto &w = s.weights[size_t(z)*s.samplesX+x];
+                if (!x || !z || x==n || z==n) {
+                    auto point=std::make_tuple(key.face,key.level,uint64_t(key.x)*n+x,uint64_t(key.y)*n+n-z);
+                    auto [it,inserted]=rims.emplace(point,w);
+                    if (!inserted && it->second!=w) {
+                        error = "Attached terrain has inconsistent edge paint. Match the shared weights first.";
+                        return false;
+                    }
+                }
+                if ((!x && !tiles.count({key.face,key.level,key.x-1,key.y})) ||
+                    (x==n && !tiles.count({key.face,key.level,key.x+1,key.y})) ||
+                    (!z && !tiles.count({key.face,key.level,key.x,key.y+1})) ||
+                    (z==n && !tiles.count({key.face,key.level,key.x,key.y-1}))) {
+                    if (glm::length(w-PlanetPaintWeights(settings,d))>1e-5f) {
+                        error = "Outer terrain paint differs from the globe. Restore the edge before painting.";
+                        return false;
+                    }
+                }
+                const auto next = BlendPlanetPaint(w,stroke,settings.radius,d);
+                changed |= next != w;
+                w = next;
+            }
+        if (!changed) untouched.push_back(id);
+    }
+    for (auto id : untouched) sources.erase(id);
+    settings.paint.push_back(stroke);
+    return ValidatePlanetSettings(settings,error);
+}
+
 inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, double width,
                   double elevation, std::string &error,
-                  const std::vector<glm::dvec3> &path = {}, int layer = -1) {
+                  const std::vector<glm::dvec3> &path = {}, int layer = -1, bool globe = false) {
     auto &doc = ctx.document;
     const auto &scene = doc.GetScene();
     const auto *owner = scene.Find(id);
@@ -185,6 +230,10 @@ inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, do
             }
             auto &s = updated[o.id];
             if (!pages.ReadAll(s, error) || !TerrainV2::Validate(s, error)) return false;
+            if (globe && o.render->color != glm::vec3(1)) {
+                error = "Globe paint requires white terrain object tint.";
+                return false;
+            }
             if (layer>=0) continue;
             const auto key = s.chart->tile;
             TerrainV2::Source oldGrid, newGrid;
@@ -200,7 +249,9 @@ inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, do
             s.chart->surfaceFingerprint = newChart.surfaceFingerprint;
             if (!TerrainV2::Validate(s, error)) return false;
         }
-        if (layer>=0 && !Paint(updated,stroke,layer,error)) return false;
+        if (globe) {
+            if (layer<0 || !PaintGlobe(updated,settings,{unsigned(layer),width,path},error)) return false;
+        } else if (layer>=0 && !Paint(updated,stroke,layer,error)) return false;
         Scene candidate = scene;
         candidate.Find(id)->planet = settings;
         for (const auto &[tile, source] : updated) {

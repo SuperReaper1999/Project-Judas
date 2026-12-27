@@ -167,6 +167,21 @@ int main(int argc, char **argv) {
         check(!PlanetStamp::Paint(lonely,sweep,1,error) && !document.IsDirty(),
               "missing neighbour under brush refuses partial paint");
         error.clear();
+        PlanetSettings globe;
+        globe.radius=1000;
+        const PlanetPaintStroke stripe{1,12,trace};
+        single.layerTextures[0]="textured";
+        check(!PlanetStamp::PaintGlobe(lonely,globe,stripe,error) && globe.paint.empty(),
+              "refuse textured palette without changing globe");
+        single.layerTextures[0].clear();
+        single.weights.front()={0,1,0,0};
+        check(!PlanetStamp::PaintGlobe(lonely,globe,stripe,error) && globe.paint.empty(),
+              "refuse pre-existing edge mismatch");
+        single.weights.front()={1,0,0,0};
+        check(PlanetStamp::PaintGlobe(lonely,globe,stripe,error) && globe.paint.size()==1 &&
+              !lonely.empty(),"paint through an exposed terrain edge");
+        check(PlanetStamp::PaintGlobe(lonely,globe,{2,12,trace},error) && globe.paint.size()==2,
+              "paint over a previously aligned exposed edge");
         check(!PlanetStamp::Apply(ctx, 1, axis, 12, 400, error) && !document.IsDirty(),
               "over-budget stamp leaves document clean");
         check(!PlanetStamp::Apply(ctx, 1, axis, 12, -2, error) &&

@@ -704,7 +704,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                     } else if (ImGui::IsMouseReleased(0)) {
                         if (PlanetStamp::Apply(context, owner->id, path.front(), session.stampRadius,
                                                session.stampLayer<0 ? session.stampHeight : 1., message,
-                                               path, session.stampLayer)) {
+                                               path, session.stampLayer%4, session.stampLayer>=4)) {
                             message = "Planet surface updated. Save the scene.";
                             session.active = Tool::Select;
                         }
@@ -884,6 +884,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         terrain->Draw(renderer, scene, context.host.Resources());
     std::string planetError;
     planetPreview.Draw(renderer, scene, context.host.Resources(), planetError);
+    planetPreview.DrawPaintedPatches(renderer, scene, context.host.Resources(), previewMesh, planetError);
     if (!planetError.empty()) context.panels.status = planetError;
     DrawAuthoredScene(renderer, scene, context.host.Resources(), false, previewMesh);
     for(auto& region:regionPreview)DrawAuthoredScene(renderer,region,context.host.Resources(),false);

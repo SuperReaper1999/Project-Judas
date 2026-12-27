@@ -165,13 +165,34 @@ farther than seven brush radii from the start. Twice the sum of brush
 radius and maximum reach must be smaller than the planet radius. Both
 brushes accept up to 128 recorded points. Split longer paths.
 
+Choose **Paint globe** to give the planet one four-colour palette.
+Click or drag a layer across the bare surface, a cube corner or the outside
+edge of attached terrain. The first stroke replaces the fixed globe tint
+with the attached palette (stock terrain colours on a bare planet). Layer
+1 blends back toward the base. Undo reverts the whole gesture, including
+the palette switch. Save the scene and the generated terrain revisions.
+Older editors cannot read the optional `paint` field. A scene without globe
+strokes keeps its original descriptor and rendering path.
+
+Use matching colour-only landscapes with white object tint and default
+material detail. The globe has no texture bindings. Inconsistent shared
+weights or existing outer-edge paint that disagrees with the globe block
+the operation. Local interior weights survive outside the stroke. Creating
+a projected source from a painted planet samples its palette and weights.
+Paint does not displace the surface or change collider geometry.
+
+Globe paint stores up to 64 ordered strokes totalling 1,024 model-space
+directions. Each stroke stays within 60 degrees of its start. Visible tiles
+sample the brush on bounded 33 by 33 weight pages (one texel for distant
+untouched tiles). Very narrow features may soften or disappear at coarse
+detail. Matching edge samples do not guarantee identical shading across
+different slopes, normal resolutions or levels of detail.
+
 Choose **Paint terrain** and layer 1–4 to blend toward that layer across
 attached Terrain V2 patches. The width field sets the brush radius.
 Paint uses existing weights and leaves heights alone. Keep the brush
 inside matching attached patches on one face. Painting an uncovered edge,
-mismatched materials or inconsistent shared weights is rejected. Bare
-globe geometry has no paint layers. The operation does not create patches
-or blend the globe's fixed tint with their materials.
+mismatched materials or inconsistent shared weights is rejected. This local mode leaves the globe unchanged.
 
 Attached native Terrain V2 assets pin the whole provider fingerprint. A
 height stroke synchronously recooks **every** attached chart on this planet, even
@@ -193,6 +214,8 @@ Roads, water and navigation links are separate workflows.
 Run the four-chart and rotated cube-corner checks with
 `python3 tools/workspace_storage.py run -- python3 -B tests/desktop_planet_stamp.py BUILD NEW_DIRECTORY`.
 Set `JUDAS_CHECK_STROKE=1` to exercise dragged height and paint instead of the click control.
+Set `JUDAS_CHECK_GLOBE=1` for a stroke through both outer edges and a separate
+three-face globe test.
 
 M84 bounded volumes and M75 terrain can still be ordinary nearby streamed assets.
 This radial height representation cannot itself make caves/overhangs or edit

@@ -25,10 +25,24 @@ bool ValidatePlanetSettings(const PlanetSettings& s,std::string& error){try{
  require(std::isfinite(s.radius)&&s.radius>=1&&s.radius<=1e10&&finite(s.center)&&glm::all(glm::lessThanEqual(glm::abs(s.center),V(1e12))),"planet radius/absolute centre outside precision contract");
  require(std::isfinite(glm::length(s.rotation))&&glm::length(s.rotation)>1e-12,"invalid planet orientation");
  require(s.segments>=4&&s.segments<=64&&(s.segments&(s.segments-1))==0&&s.maxLevel<=26,"planet grid requires power-of-two 4..64 segments and depth <=26");
- require(double(s.maxResident)*(s.segments+1)*(s.segments+1)*4*sizeof(glm::dvec3)+double(s.maxResident)*s.segments*s.segments*6*sizeof(MeshVertex)<=256.*1024*1024,"planet visual CPU/GPU estimate exceeds 256 MiB budget");
+ require(double(s.maxResident)*(s.segments+1)*(s.segments+1)*4*sizeof(glm::dvec3)+double(s.maxResident)*s.segments*s.segments*6*sizeof(MeshVertex)+(s.paint.empty()?0.:double(s.maxResident)*33*33*4)<=256.*1024*1024,"planet visual CPU/GPU estimate exceeds 256 MiB budget");
  require(s.maxTiles>=6&&s.maxTiles<=4096&&s.maxResident>=s.maxTiles*2&&s.maxResident<=8192&&s.buildsPerFrame>=4&&s.buildsPerFrame<=32,"invalid planetary residency budget");
  require(std::isfinite(s.pixelError)&&s.pixelError>=.25&&s.pixelError<=64&&std::isfinite(s.morphSeconds)&&s.morphSeconds>=0&&s.morphSeconds<=5,"invalid planetary LOD tolerance");
  require(std::isfinite(s.collisionSpacing)&&s.collisionSpacing>=.02&&s.collisionSpacing<=10&&std::isfinite(s.collisionRadius)&&s.collisionRadius>=1&&s.collisionRadius<=1000&&s.maxCollisionTiles>=4&&s.maxCollisionTiles<=256,"invalid planetary collision budget");
+ require(s.paint.size()<=64,"planet paint limited to 64 strokes");
+ size_t paintPoints=0;
+ for (const auto &stroke : s.paint) {
+     require(stroke.layer<4 && stroke.width>0 && stroke.width<s.radius &&
+             !stroke.path.empty() && stroke.path.size()<=128,"invalid planet paint stroke");
+     paintPoints+=stroke.path.size();
+     for (auto d : stroke.path)
+         require(std::abs(glm::length(d)-1)<1e-6 && glm::dot(d,stroke.path.front())>.5,
+                 "invalid planet paint direction");
+ }
+ require(paintPoints<=1024,"planet paint exceeds 1024 recorded points");
+ for (auto colour : s.palette)
+     require(finite(colour) && glm::all(glm::greaterThanEqual(colour,glm::vec3(0))) &&
+             glm::all(glm::lessThanEqual(colour,glm::vec3(1))),"invalid planet palette");
  require(s.bands.size()<=16&&s.patches.size()<=64,"planet source count exceeds bound");double bound=0;size_t samples=0;
  for(const auto& b:s.bands){require(std::isfinite(b.amplitude)&&finite(b.wave)&&glm::length(b.wave)<=1000,"invalid planetary spectrum");bound+=std::abs(b.amplitude);}
  for(const auto& p:s.patches){require(finite(p.direction)&&glm::length(p.direction)>1e-12&&std::isfinite(p.extent)&&p.extent>0&&p.extent<s.radius&&p.resolution>=2&&p.resolution<=257&&p.heights.size()==size_t(p.resolution)*p.resolution,"invalid planetary height patch");samples+=p.heights.size();for(double v:p.heights)require(std::isfinite(v),"nonfinite planetary height sample");bound+=patchMax(p);}
@@ -44,8 +58,17 @@ unsigned PlanetCollisionLevel(const PlanetSettings& settings){
 std::string EncodePlanetSettings(const PlanetSettings& s){J j={{"version",1},{"radius",s.radius},{"center",array(s.center)},{"rotation",{s.rotation.w,s.rotation.x,s.rotation.y,s.rotation.z}},{"segments",s.segments},{"maxLevel",s.maxLevel},{"maxTiles",s.maxTiles},{"maxResident",s.maxResident},{"buildsPerFrame",s.buildsPerFrame},{"pixelError",s.pixelError},{"morphSeconds",s.morphSeconds},{"collisionSpacing",s.collisionSpacing},{"collisionRadius",s.collisionRadius},{"maxCollisionTiles",s.maxCollisionTiles},{"bands",J::array()},{"patches",J::array()}};
  for(auto& b:s.bands)j["bands"].push_back({{"amplitude",b.amplitude},{"wave",array(b.wave)}});
  for(auto& p:s.patches)j["patches"].push_back({{"direction",array(p.direction)},{"extent",p.extent},{"resolution",p.resolution},{"heights",p.heights}});
+ if (!s.paint.empty()) {
+     auto &paint = j["paint"];
+     for (const auto &colour : s.palette) paint["palette"].push_back(array(colour));
+     for (const auto &stroke : s.paint) {
+         J path = J::array();
+         for (auto d : stroke.path) path.push_back(array(d));
+         paint["strokes"].push_back({{"layer",stroke.layer},{"width",stroke.width},{"path",path}});
+     }
+ }
  return j.dump();}
-bool DecodePlanetSettings(const std::string& text,PlanetSettings& out,std::string& error){try{require(text.size()<=16*1024*1024,"planet descriptor exceeds text budget");auto j=J::parse(text);PlanetSettings s;require(j.is_object()&&j.at("version")==1,"unknown planet descriptor version");const auto prototype=J::parse(EncodePlanetSettings(s));for(auto it=j.begin();it!=j.end();++it)require(prototype.contains(it.key()),"unknown planet descriptor field");
+bool DecodePlanetSettings(const std::string& text,PlanetSettings& out,std::string& error){try{require(text.size()<=16*1024*1024,"planet descriptor exceeds text budget");auto j=J::parse(text);PlanetSettings s;require(j.is_object()&&j.at("version")==1,"unknown planet descriptor version");const auto prototype=J::parse(EncodePlanetSettings(s));for(auto it=j.begin();it!=j.end();++it)require(it.key()=="paint" || prototype.contains(it.key()),"unknown planet descriptor field");
  for(auto name:{"radius","pixelError","morphSeconds","collisionSpacing","collisionRadius"})if(j.contains(name))require(j[name].is_number(),"planet scalar requires number");
  s.radius=j.value("radius",s.radius);s.pixelError=j.value("pixelError",s.pixelError);s.morphSeconds=j.value("morphSeconds",s.morphSeconds);s.collisionSpacing=j.value("collisionSpacing",s.collisionSpacing);s.collisionRadius=j.value("collisionRadius",s.collisionRadius);
  if(j.contains("center"))s.center=jsonVector(j["center"]);
@@ -54,6 +77,22 @@ bool DecodePlanetSettings(const std::string& text,PlanetSettings& out,std::strin
  integer("segments",s.segments);integer("maxLevel",s.maxLevel);integer("maxTiles",s.maxTiles);integer("maxResident",s.maxResident);integer("buildsPerFrame",s.buildsPerFrame);integer("maxCollisionTiles",s.maxCollisionTiles);
  if(j.contains("bands")){require(j["bands"].is_array()&&j["bands"].size()<=16,"invalid planet bands");for(auto& b:j["bands"]){require(b.is_object()&&b.size()==2,"invalid planet band fields");s.bands.push_back({b.at("amplitude").get<double>(),jsonVector(b.at("wave"))});}}
  if(j.contains("patches")){require(j["patches"].is_array()&&j["patches"].size()<=64,"invalid planet patches");for(auto& v:j["patches"]){require(v.is_object()&&v.size()==4,"invalid planet patch fields");PlanetHeightPatch p;p.direction=jsonVector(v.at("direction"));p.extent=v.at("extent").get<double>();require(v.at("resolution").is_number_integer(),"planet patch resolution requires integer");auto n=v.at("resolution").get<int>();require(n>=2&&n<=257,"planet patch resolution outside bound");p.resolution=unsigned(n);require(v.at("heights").is_array()&&v.at("heights").size()==size_t(n)*n,"planet patch data count differs");p.heights=v.at("heights").get<std::vector<double>>();s.patches.push_back(std::move(p));}}
+ if (j.contains("paint")) {
+     const auto &paint=j.at("paint");
+     const auto &palette=paint.at("palette"), &strokes=paint.at("strokes");
+     require(paint.is_object() && paint.size()==2 && palette.is_array() && palette.size()==4 &&
+             strokes.is_array() && !strokes.empty() && strokes.size()<=64,"invalid planet paint");
+     for (unsigned i=0;i<4;++i) s.palette[i]=jsonVector(palette[i]);
+     for (const auto &item : strokes) {
+         const auto &layer=item.at("layer"), &path=item.at("path");
+         require(item.is_object() && item.size()==3 && layer.is_number_unsigned() &&
+                 layer.get<uint64_t>()<4 && item.at("width").is_number() &&
+                 path.is_array() && path.size()<=128,"invalid planet brush data");
+         PlanetPaintStroke stroke{layer.get<unsigned>(),item.at("width").get<double>(),{}};
+         for (const auto &point : path) stroke.path.push_back(jsonVector(point));
+         s.paint.push_back(std::move(stroke));
+     }
+ }
  if(!ValidatePlanetSettings(s,error))throw std::invalid_argument(error);
  s.rotation=glm::normalize(s.rotation);out=std::move(s);error.clear();return true;
  }catch(const std::exception& e){error=e.what();return false;}}

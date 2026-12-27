@@ -553,14 +553,20 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         if (placing) {
             ImGui::RadioButton("Height", &tool.stampLayer, -1);
             ImGui::SameLine();
-            if (ImGui::RadioButton("Paint terrain", tool.stampLayer >= 0)) tool.stampLayer = 1;
+            if (ImGui::RadioButton("Paint globe", tool.stampLayer >= 4)) tool.stampLayer = 5;
+            if (ImGui::RadioButton("Paint terrain", tool.stampLayer >= 0 && tool.stampLayer < 4)) tool.stampLayer = 1;
             ImGui::InputDouble(InspectorFieldLabel("Half width (m)"), &tool.stampRadius, 1, 10, "%.2f");
             if (tool.stampLayer < 0) {
                 ImGui::InputDouble(InspectorFieldLabel("Raise / lower (m)"), &tool.stampHeight, .25, 1, "%.2f");
                 ImGui::TextWrapped("Click or drag to sculpt. Negative lowers.");
             } else {
-                ImGui::Combo(InspectorFieldLabel("Layer"), &tool.stampLayer, "1\0" "2\0" "3\0" "4\0");
-                ImGui::TextWrapped("Paint on attached terrain only. Keep the circle inside its outer edges.");
+                const bool globe = tool.stampLayer >= 4;
+                int layer = tool.stampLayer % 4;
+                ImGui::Combo(InspectorFieldLabel("Layer"), &layer, "1\0" "2\0" "3\0" "4\0");
+                tool.stampLayer = layer + (globe ? 4 : 0);
+                if (globe)
+                    ImGui::TextWrapped("Uses one colour palette across the globe and attached terrain. Layer 1 restores the base.");
+                else ImGui::TextWrapped("Paint on attached terrain only. Keep the circle inside its outer edges.");
             }
             ImGui::TextWrapped("Release to apply. Esc cancels.");
         }

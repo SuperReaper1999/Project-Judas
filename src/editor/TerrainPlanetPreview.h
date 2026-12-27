@@ -10,6 +10,8 @@ class ResourceManager;
 class TerrainPlanetPreview {
   public:
     void Draw(Renderer &, const Scene &, ResourceManager &, std::string &error);
+    void DrawPaintedPatches(Renderer &, Scene &, ResourceManager &, std::string_view activeMesh,
+                            std::string &error);
     void Clear();
 
   private:
@@ -22,6 +24,7 @@ class TerrainPlanetPreview {
         std::filesystem::file_time_type modified{};
         uintmax_t bytes = 0;
         TerrainV2::Source source;
+        std::shared_ptr<TextureHandle> paint;
     };
     std::map<uint64_t, Planet> planets;
     std::map<std::string, Header> sources;

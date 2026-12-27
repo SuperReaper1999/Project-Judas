@@ -1,4 +1,6 @@
 #include "PlanetTiles.h"
+#include "PlanetPaint.h"
+#include "TextureData.h"
 #include "CollisionAsset.h"
 #include <algorithm>
 #include <cmath>
@@ -44,6 +46,8 @@ void PlanetTiles::ReleaseGraphics() {
     for (auto& [key, tile] : m_tiles) {
         m_renderer->DestroyMesh(tile.mesh);
         tile.mesh = {};
+        if (tile.weights.IsValid()) m_renderer->DestroyTexture(tile.weights);
+        tile.weights = {};
     }
     m_renderer = nullptr;
 }
@@ -181,13 +185,58 @@ std::vector<std::pair<PlanetTileKey,double>> PlanetTiles::Dependencies(PlanetTil
  for(unsigned y:{0u,1u,2u})for(unsigned x:{0u,1u,2u})if(x!=1||y!=1){const double u=2*(key.x+x*.5)/count-1,v=2*(key.y+y*.5)/count-1;for(int dy=(y==0?-1:0);dy<=(y==2?1:0);++dy)for(int dx=(x==0?-1:0);dx<=(x==2?1:0);++dx){auto other=LeafAt(PlanetSurface::Direction(key.face,u+dx*epsilon,v+dy*epsilon));if(other.level<=key.level)keys.insert(other);}}
  std::vector<std::pair<PlanetTileKey,double>> result;for(auto k:keys){result.emplace_back(k,m_tiles.at(k).morph);if(k.level<key.level)result.emplace_back(k,double(m_tiles.at(k).revision));}return result;
 }
-void PlanetTiles::Upload(Tile& t){auto data=t.data;data.points=t.resolved;data.parentPoints=data.points;auto mesh=data.Mesh(1,0);if(t.mesh.IsValid())m_renderer->UpdateMeshVertices(t.mesh,mesh.vertices);else t.mesh=m_renderer->CreateMesh(mesh);}
+namespace {
+// Immutable RGBA layer weights, sampled on cube coordinates independent of
+// visual morph and origin. Distant untouched leaves need only one texel.
+TextureData PaintPage(const PlanetSettings &settings, PlanetTileKey key) {
+    const double count = double(1u<<key.level);
+    auto direction = [&](double u, double v) {
+        return PlanetSurface::Direction(key.face,2*(key.x+u)/count-1,2*(key.y+v)/count-1);
+    };
+    const auto centre = direction(.5,.5);
+    std::vector<const PlanetPaintStroke *> nearby;
+    for (const auto &stroke : settings.paint) {
+        double reach = 0;
+        for (auto d : stroke.path) reach = std::max(reach,glm::length(d-stroke.path.front()));
+        if (glm::length(centre-stroke.path.front()) <= reach+stroke.width/settings.radius+2/count)
+            nearby.push_back(&stroke);
+    }
+    TextureData image;
+    image.width = image.height = nearby.empty() ? 1 : 33;
+    auto &level = image.levels.emplace_back();
+    level.width = level.height = image.width;
+    for (int y=0;y<image.height;++y)
+        for (int x=0;x<image.width;++x) {
+            const auto d = direction(x/32.,y/32.);
+            glm::vec4 weights(1,0,0,0);
+            for (const auto *stroke : nearby)
+                weights = BlendPlanetPaint(weights,*stroke,settings.radius,d);
+            for (unsigned i=0;i<4;++i)
+                level.bytes.push_back(uint8_t(std::lround(weights[i]*255)));
+        }
+    return image;
+}
+}
+void PlanetTiles::Upload(Tile& t) {
+    auto data=t.data;
+    data.points=t.resolved;
+    data.parentPoints=data.points;
+    auto mesh=data.Mesh(1,0);
+    if (!surface.settings.paint.empty()) {
+        for (auto &v : mesh.vertices) v.uv1=v.uv;
+        if (!t.weights.IsValid())
+            t.weights=m_renderer->CreateTexture(PaintPage(surface.settings,data.key));
+    }
+    if(t.mesh.IsValid())m_renderer->UpdateMeshVertices(t.mesh,mesh.vertices);
+    else t.mesh=m_renderer->CreateMesh(mesh);
+}
 void PlanetTiles::Prepare(Renderer& renderer,V eye,V origin,double fov,unsigned pixels,double dt){Prepare(renderer,std::vector<PlanetView>{{eye,fov,pixels}},origin,dt);}
 void PlanetTiles::Prepare(Renderer& renderer,const std::vector<PlanetView>& views,V origin,double dt){(void)origin;const auto start=std::chrono::steady_clock::now();if(m_renderer&&m_renderer!=&renderer)throw std::logic_error("planet renderer owner changed");m_renderer=&renderer;
  auto selection=SelectPlanetTiles(surface,views,m_fixedRims,renderer.Quality().planetLodBias);m_stats.selectionMs=ms(start);const auto buildStart=std::chrono::steady_clock::now();std::set<PlanetTileKey> desired(selection.leaves.begin(),selection.leaves.end());if(m_tiles.empty()||m_coverageDirty){
   std::set<PlanetTileKey> keep=desired;for(auto k:desired)if(k.level)keep.insert(k.Parent());
   for(auto it=m_tiles.begin();it!=m_tiles.end();)if(!keep.count(it->first)){
    if(it->second.mesh.IsValid()) renderer.DestroyMesh(it->second.mesh);
+   if(it->second.weights.IsValid()) renderer.DestroyTexture(it->second.weights);
    it=m_tiles.erase(it);
   }else ++it;
   m_leaves=desired;for(auto k:m_leaves)Ensure(k,1).morph=1;m_coverageDirty=false;
@@ -215,10 +264,29 @@ void PlanetTiles::Prepare(Renderer& renderer,const std::vector<PlanetView>& view
  // have a hard bound even after an arbitrarily long trip around the planet.
  std::set<PlanetTileKey> keep=m_leaves;for(auto k:m_leaves)if(k.level)keep.insert(k.Parent());
  for(auto it=m_tiles.begin();it!=m_tiles.end();)if(!keep.count(it->first)){if(it->second.mesh.IsValid()) renderer.DestroyMesh(it->second.mesh);
+   if(it->second.weights.IsValid()) renderer.DestroyTexture(it->second.weights);
    it=m_tiles.erase(it);}else ++it;
  m_stats.uploadMs=ms(uploadStart);m_stats.leaves=unsigned(m_leaves.size());m_stats.resident=unsigned(m_tiles.size());size_t drawn=m_leaves.size();if(!m_cutouts.empty())for(auto k:m_leaves)if(Masked(k))--drawn;m_stats.triangles=unsigned(drawn)*surface.settings.segments*surface.settings.segments*2;m_stats.maximumPixelError=selection.maximumPixelError;m_stats.budgetLimited=selection.budgetLimited;m_stats.prepareMs=ms(start);
 }
-void PlanetTiles::Draw(Renderer& renderer,V origin)const{for(auto k:m_leaves){if(Masked(k))continue;auto it=m_tiles.find(k);if(it!=m_tiles.end()&&it->second.mesh.IsValid())renderer.DrawMesh(it->second.mesh,glm::vec3(it->second.data.origin-origin),{1,0,0,0},glm::vec3(1),{},glm::vec3(.24f,.43f,.31f));}}
+void PlanetTiles::Draw(Renderer& renderer,V origin) const {
+    for (auto k : m_leaves) {
+        if (Masked(k)) continue;
+        auto it=m_tiles.find(k);
+        if (it==m_tiles.end() || !it->second.mesh.IsValid()) continue;
+        const auto &tile=it->second;
+        const glm::vec3 position(tile.data.origin-origin);
+        if (!tile.weights.IsValid() || renderer.IsShadowPass()) {
+            renderer.DrawMesh(tile.mesh,position,{1,0,0,0},glm::vec3(1),{},glm::vec3(.24f,.43f,.31f));
+            continue;
+        }
+        // The terrain material interprets local Y as up for exposed slopes.
+        const auto up=glm::normalize(tile.data.origin-surface.settings.center);
+        const glm::dquat local(up,V(0,1,0));
+        renderer.BeginTerrainMaterial(tile.weights,{},surface.settings.palette,glm::mat4(glm::mat4_cast(local)));
+        renderer.DrawMesh(tile.mesh,position,{1,0,0,0},glm::vec3(1),{},glm::vec3(1));
+        renderer.EndTerrainMaterial();
+    }
+}
 bool PlanetTiles::Collision(V focus,V origin,unsigned buildBudget){auto start=std::chrono::steady_clock::now();m_stats.collisionReady=false;if(!m_physics){m_stats.error="no physics owner";return false;}
  try{if(!std::isfinite(glm::length(focus))||glm::length(focus-origin)>8192)throw std::runtime_error("planet collision focus outside local physics chart");auto model=glm::conjugate(glm::normalize(surface.settings.rotation))*glm::normalize(focus-surface.settings.center);const unsigned n=32;
  const auto level=PlanetCollisionLevel(surface.settings);

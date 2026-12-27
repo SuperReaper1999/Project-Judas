@@ -2,6 +2,7 @@
 #include "MeshData.h"
 #include <glm/gtc/quaternion.hpp>
 #include <functional>
+#include <array>
 #include <map>
 #include <memory>
 #include <string>
@@ -20,6 +21,11 @@ struct PlanetHeightPatch {
  glm::dvec3 direction{0,1,0};double extent=100;
  unsigned resolution=2;std::vector<double> heights{0,0,0,0};
 };
+struct PlanetPaintStroke {
+ unsigned layer=0;
+ double width=0;
+ std::vector<glm::dvec3> path;
+};
 struct PlanetSettings {
  double radius=6371000;glm::dvec3 center{0};glm::dquat rotation{1,0,0,0};
  unsigned segments=16,maxLevel=24,maxTiles=384,maxResident=768,buildsPerFrame=4;
@@ -27,6 +33,9 @@ struct PlanetSettings {
  unsigned maxCollisionTiles=128;
  std::vector<PlanetHeightBand> bands;
  std::vector<PlanetHeightPatch> patches;
+ // Empty strokes retain the original globe tint and descriptor.
+ std::vector<PlanetPaintStroke> paint;
+ std::array<glm::vec3,4> palette{{{.25f,.36f,.12f},{.38f,.30f,.19f},{.42f,.43f,.40f},{.7f,.65f,.48f}}};
 };
 bool ValidatePlanetSettings(const PlanetSettings&,std::string&);
 unsigned PlanetCollisionLevel(const PlanetSettings&);
