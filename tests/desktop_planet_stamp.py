@@ -105,7 +105,10 @@ def check(build,out,charts,api,size):
         data=log.read_text()
         assert ('renderer=Vulkan' in data)==(api=='vulkan') and 'FAIL' not in data,log
         return data
-    edit=launch('edit',JUDAS_EDITOR_AUTOTEST_COMMANDS='planet-stamp')
+    stroke = os.environ.get('JUDAS_CHECK_STROKE')=='1'
+    edit=launch('edit',JUDAS_EDITOR_AUTOTEST_COMMANDS='planet-stroke' if stroke else 'planet-stamp')
+    if stroke:
+        assert 'saved planet stroke: PASS' in edit
     assert '[drawable] '+size in edit and 'saved geographic stamp: PASS' in edit
     if charts:
         ids=re.findall('terrain.asset "([^"]+)"',scene.read_text())
@@ -115,6 +118,13 @@ def check(build,out,charts,api,size):
         assert a[-33:]==b[:33] and c[-33:]==d[:33]
         assert a[32::33]==c[::33] and b[32::33]==d[::33]
         assert 1.95<a[-1]<=2
+        if stroke:
+            assert max(max(g["heights"]) for g in grids)<=2
+            w,x,y,z=[g['weights'] for g in grids]
+            assert w[-33:]==x[:33] and y[-33:]==z[:33]
+            assert w[32::33]==y[::33] and x[32::33]==z[::33]
+            assert w[-1][1]>.95 and w[0][1]==0
+            assert all(any(t[1]>.85 for t in g['weights']) for g in grids)
     for suffix in ['0.play','0.drive','0.resident','0.capture','1.quit']:
         (out/('play.'+suffix)).touch()
     play=launch('play',JUDAS_EDITOR_AUTOTEST_PLAY_SIZE='1',JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES='1')

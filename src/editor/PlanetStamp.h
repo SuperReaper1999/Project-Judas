@@ -9,8 +9,123 @@
 // transient render leaves. Attached native assets pin the complete provider
 // fingerprint, so even untouched ones must be rebound in the same transaction.
 namespace PlanetStamp {
+// Evaluate one swept brush per sample. Dwelling and retracing within a
+// gesture never accumulates strength. Each segment follows a great-circle arc.
+struct Stroke {
+    const std::vector<glm::dvec3> &path;
+    double radius, width;
+
+    double Weight(glm::dvec3 d) const {
+        double best = glm::length(d - path.front());
+        for (size_t i = 1; i < path.size(); ++i) {
+            const auto a = path[i-1], delta = path[i] - a;
+            const double l2 = glm::dot(delta, delta);
+            if (l2 < 1e-20) continue;
+            const auto nearest = glm::normalize(a + delta * std::clamp(glm::dot(d-a, delta)/l2, 0., 1.));
+            best = std::min(best, glm::length(d - nearest));
+        }
+        const double t = std::max(0., 1 - best * radius / width);
+        return t*t*(3-2*t);
+    }
+
+    // Encode a drag as one ordinary provider patch. Compensate the provider's
+    // smooth boundary window inside the padded footprint.
+    bool Raster(PlanetHeightPatch &patch, double elevation) const {
+        const auto n = path.front();
+        const auto x = glm::normalize(glm::cross(std::abs(n.y)<.8 ? glm::dvec3(0,1,0) : glm::dvec3(1,0,0),n));
+        const auto y = glm::cross(n,x);
+        double reach = 0;
+        for (auto d : path) reach = std::max(reach, glm::length(d-n)*radius);
+        patch.extent = 2*(reach+width);
+        if (patch.extent >= radius || patch.extent > 16*width) return false;
+        patch.resolution = 1 + 2*unsigned(std::ceil(6*patch.extent/width));
+        // A linear chord through inverse-window samples overshoots the
+        // convex inverse between vertices. Bound its interpolation error
+        // by h^2 max(g'')/8 on both adjacent intervals, per axis.
+        auto correction = [&](double u) {
+            const double step = 2./(patch.resolution-1);
+            const double b = std::abs(u)+step;
+            if (b>=1.) return 0.;
+            const double a = std::max(0.,std::abs(u)-step);
+            const double relative = .5*step*step*(1+5*b*b)*std::pow(1-a*a,2)/std::pow(1-b*b,4);
+            return 1./((1+relative)*std::pow(1-u*u,2));
+        };
+        patch.heights.clear();
+        for (unsigned j=0; j<patch.resolution; ++j)
+            for (unsigned i=0; i<patch.resolution; ++i) {
+                const double u=2.*i/(patch.resolution-1)-1, v=2.*j/(patch.resolution-1)-1;
+                const auto d = glm::normalize(n*radius + (x*u+y*v)*patch.extent);
+                patch.heights.push_back(elevation*Weight(d)*correction(u)*correction(v));
+            }
+        return true;
+    }
+};
+
+inline bool Paint(std::map<SceneObjectId, TerrainV2::Source> &sources, const Stroke &stroke,
+                  int layer, std::string &error) {
+    std::map<PlanetTileKey, SceneObjectId> tiles;
+    for (const auto &[id,s] : sources) tiles.emplace(s.chart->tile,id);
+    auto refuse = [&] {
+        error = "Keep the brush inside connected planet terrain with matching resolution and material layers.";
+        return false;
+    };
+    if (tiles.empty()) return refuse();
+    const auto start = std::find_if(tiles.begin(), tiles.end(), [&](const auto &entry) {
+        return entry.first == PlanetSurface::Locate(stroke.path.front(),entry.first.level);
+    });
+    if (start==tiles.end()) return refuse();
+    const auto first = start->first;
+    std::map<std::pair<uint64_t,uint64_t>,glm::vec4> edges;
+    const auto &base = sources.at(tiles.at(first));
+    const unsigned n = base.samplesX-1;
+
+    std::vector<SceneObjectId> untouched;
+    for (auto &[id,s] : sources) {
+        bool touched = false;
+        const auto key = s.chart->tile;
+        const double count = double(1u<<key.level);
+        const unsigned cells = s.samplesX-1;
+        for (unsigned z=0; z<=cells; ++z)
+            for (unsigned x=0; x<=cells; ++x) {
+                const auto d = PlanetSurface::Direction(key.face,2*(key.x+double(x)/cells)/count-1,
+                                                        2*(key.y+1-double(z)/cells)/count-1);
+                const float strength = float(stroke.Weight(glm::normalize(d)));
+                if (strength <= 0) continue;
+                if (key.level != first.level || key.face != first.face || cells!=n ||
+                    s.materialDetail != base.materialDetail || s.layerTextures!=base.layerTextures || s.layerColours!=base.layerColours ||
+                    s.layerSurfaces!=base.layerSurfaces) return refuse();
+                // Every painted edge and corner must have all its owners.
+                for (int dz = z==cells ? -1 : 0; dz <= (z==0 ? 1 : 0); ++dz)
+                    for (int dx = x==0 ? -1 : 0; dx <= (x==cells ? 1 : 0); ++dx)
+                        if (!tiles.count({key.face,key.level,key.x+dx,key.y+dz})) return refuse();
+                glm::vec4 target(0);
+                target[layer] = 1;
+                auto &w = s.weights[size_t(z)*s.samplesX+x];
+                if (!x || !z || x==cells || z==cells) {
+                    const auto sample = std::make_pair(uint64_t(key.x)*cells+x,uint64_t(key.y)*cells+cells-z);
+                    auto [it,inserted] = edges.emplace(sample,w);
+                    if (!inserted && it->second!=w) {
+                        error = "Existing paint differs across this seam. Match the edge weights first.";
+                        return false;
+                    }
+                }
+                const auto next = glm::mix(w,target,strength);
+                touched |= next != w;
+                w = next;
+            }
+        if (!touched) untouched.push_back(id);
+    }
+    for (auto id : untouched) sources.erase(id);
+    if (sources.empty()) {
+        error = "No layer weights changed. Try a wider brush or another layer.";
+        return false;
+    }
+    return true;
+}
+
 inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, double width,
-                  double elevation, std::string &error) {
+                  double elevation, std::string &error,
+                  const std::vector<glm::dvec3> &path = {}, int layer = -1) {
     auto &doc = ctx.document;
     const auto &scene = doc.GetScene();
     const auto *owner = scene.Find(id);
@@ -25,11 +140,27 @@ inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, do
         error = "Use a nonzero rise or drop and a half width of at least two collision spacings, below the radius.";
         return false;
     }
+    if (path.size()>128 || layer < -1 || layer>3 || (layer>=0 && path.empty())) {
+        error = "Invalid planet brush or stroke too long. Try a shorter stroke.";
+        return false;
+    }
+    for (auto d : path)
+        if (!(std::abs(glm::length(d)-1)<1e-6 && glm::dot(d,path.front())>.5)) {
+            error = "Keep the stroke within the local hemisphere.";
+            return false;
+        }
+    const Stroke stroke{path,settings.radius,width};
     PlanetHeightPatch patch;
     patch.direction = glm::normalize(direction);
     patch.extent = width;
     patch.heights.assign(4, elevation);
-    settings.patches.push_back(patch);
+    if (layer < 0) {
+        if (path.size()>1 && !stroke.Raster(patch,elevation)) {
+            error = "Stroke spans too far. Use a shorter stroke or wider brush.";
+            return false;
+        }
+        settings.patches.push_back(patch);
+    }
     if (!ValidatePlanetSettings(settings, error)) return false;
     try {
         const PlanetSurface before(*owner->planet), after(settings);
@@ -54,6 +185,7 @@ inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, do
             }
             auto &s = updated[o.id];
             if (!pages.ReadAll(s, error) || !TerrainV2::Validate(s, error)) return false;
+            if (layer>=0) continue;
             const auto key = s.chart->tile;
             TerrainV2::Source oldGrid, newGrid;
             TerrainV2::PlanetChart oldChart, newChart;
@@ -68,6 +200,7 @@ inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, do
             s.chart->surfaceFingerprint = newChart.surfaceFingerprint;
             if (!TerrainV2::Validate(s, error)) return false;
         }
+        if (layer>=0 && !Paint(updated,stroke,layer,error)) return false;
         Scene candidate = scene;
         candidate.Find(id)->planet = settings;
         for (const auto &[tile, source] : updated) {

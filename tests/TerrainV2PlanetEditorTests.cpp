@@ -146,6 +146,27 @@ int main(int argc, char **argv) {
         EditorContext ctx{document, project, state, requests, host, host.Assets()};
         const auto originalAsset = document.GetScene().Find(id)->landscape->asset;
         const auto axis = glm::normalize(chart.ModelOrigin());
+        check(!PlanetStamp::Apply(ctx,1,axis,12,2,error,std::vector<glm::dvec3>(129,axis)) &&
+              !document.IsDirty() && document.GetScene().Find(1)->planet->patches.empty(),
+              "overlong drag rejected before cooking");
+        check(!PlanetStamp::Apply(ctx,1,axis,12,1,error,{axis},4) && !document.IsDirty(),
+              "invalid paint layer rejected before cooking");
+        const std::vector<glm::dvec3> trace{{0,1,0},glm::normalize(glm::dvec3(.006,1,0)),{0,1,0}};
+        PlanetStamp::Stroke sweep{trace,1000,12};
+        PlanetHeightPatch raster;
+        raster.direction = trace.front();
+        check(sweep.Raster(raster,-2) && sweep.Weight(trace.front())==1 &&
+              raster.heights[raster.heights.size()/2]>=-2 && raster.heights[raster.heights.size()/2]<-1.98 &&
+              sweep.Weight(glm::normalize(glm::dvec3(.04,1,0)))==0,
+              "retracing hollow applies once, and distant samples remain dry");
+        std::map<SceneObjectId,TerrainV2::Source> lonely;
+        auto &single = lonely[1];
+        single = TerrainV2::Create(33,33,.5f);
+        single.chart = chart;
+        single.chart->tile = PlanetSurface::Locate(trace.front(),7);
+        check(!PlanetStamp::Paint(lonely,sweep,1,error) && !document.IsDirty(),
+              "missing neighbour under brush refuses partial paint");
+        error.clear();
         check(!PlanetStamp::Apply(ctx, 1, axis, 12, 400, error) && !document.IsDirty(),
               "over-budget stamp leaves document clean");
         check(!PlanetStamp::Apply(ctx, 1, axis, 12, -2, error) &&

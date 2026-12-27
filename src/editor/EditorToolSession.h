@@ -1,4 +1,6 @@
 #pragma once
+#include <glm/vec3.hpp>
+#include <vector>
 #include <cstdint>
 #include <string>
 
@@ -19,6 +21,8 @@ struct EditorToolSession {
     enum Tool { Select, Transform, Brush, Route, Body, Tiles, PlanetStamp } active = Transform;
     uint64_t stampOwner = 0;
     double stampRadius = 12, stampHeight = 2;
+    int stampLayer = -1;
+    std::vector<glm::dvec3> stampPath;
     EditorHistoryTarget world, asset, pending;
     bool roadDirty = false, waterDirty = false;
     bool reviewPlay = false;

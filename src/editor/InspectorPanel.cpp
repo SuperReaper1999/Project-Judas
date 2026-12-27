@@ -547,12 +547,22 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         if (ImGui::Button(placing ? "Cancel planet stamp" : "Sculpt across planet", {-1, 0})) {
             tool.active = placing ? EditorToolSession::Select : EditorToolSession::PlanetStamp;
             tool.stampOwner = o->id;
+            tool.stampPath.clear();
         }
         ImGui::EndDisabled();
         if (placing) {
+            ImGui::RadioButton("Height", &tool.stampLayer, -1);
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Paint terrain", tool.stampLayer >= 0)) tool.stampLayer = 1;
             ImGui::InputDouble(InspectorFieldLabel("Half width (m)"), &tool.stampRadius, 1, 10, "%.2f");
-            ImGui::InputDouble(InspectorFieldLabel("Raise / lower (m)"), &tool.stampHeight, .25, 1, "%.2f");
-            ImGui::TextWrapped("Click the globe to place one hill or hollow. Negative lowers. Esc cancels.");
+            if (tool.stampLayer < 0) {
+                ImGui::InputDouble(InspectorFieldLabel("Raise / lower (m)"), &tool.stampHeight, .25, 1, "%.2f");
+                ImGui::TextWrapped("Click or drag to sculpt. Negative lowers.");
+            } else {
+                ImGui::Combo(InspectorFieldLabel("Layer"), &tool.stampLayer, "1\0" "2\0" "3\0" "4\0");
+                ImGui::TextWrapped("Paint on attached terrain only. Keep the circle inside its outer edges.");
+            }
+            ImGui::TextWrapped("Release to apply. Esc cancels.");
         }
     }
     if (!state.inspectorTask.empty()) {

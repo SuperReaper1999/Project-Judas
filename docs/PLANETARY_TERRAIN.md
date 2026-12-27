@@ -142,7 +142,9 @@ Editor camera coordinates remain local to the authored chart.
 Select the planet or one of its attached landscapes in the hierarchy.
 Choose **Sculpt across planet** in the Inspector. Set the tangent half width
 and the centre elevation change in metres. Positive raises a hill, negative
-makes a hollow. Aim inside the horizon and click once to apply. Escape
+makes a hollow. Aim inside the horizon. Click once for a hill or drag a
+ridge, then release inside Scene to apply. The line previews the stroke
+until release. Moving off the globe or leaving Scene cancels the drag. Escape
 cancels placement. Undo restores the planet and every attached revision
 together. Save the scene to keep the result.
 
@@ -156,8 +158,23 @@ Keep the half width at least twice the collision spacing and below the
 planet radius. Existing planet limits apply, including 64 embedded patches
 and total absolute height bound below one quarter of the radius.
 
+A height drag sweeps a round brush and stores one sampled height patch.
+Doubling back within the same stroke adds no extra height. The patch is a
+bounded approximation, so use a separate stroke for fine detail. Drag no
+farther than seven brush radii from the start. Twice the sum of brush
+radius and maximum reach must be smaller than the planet radius. Both
+brushes accept up to 128 recorded points. Split longer paths.
+
+Choose **Paint terrain** and layer 1–4 to blend toward that layer across
+attached Terrain V2 patches. The width field sets the brush radius.
+Paint uses existing weights and leaves heights alone. Keep the brush
+inside matching attached patches on one face. Painting an uncovered edge,
+mismatched materials or inconsistent shared weights is rejected. Bare
+globe geometry has no paint layers. The operation does not create patches
+or blend the globe's fixed tint with their materials.
+
 Attached native Terrain V2 assets pin the whole provider fingerprint. A
-stamp synchronously recooks **every** attached chart on this planet, even
+height stroke synchronously recooks **every** attached chart on this planet, even
 outside the footprint. It adds the radial change to the existing local
 sculpt and preserves layer weights. The outer samples remain tied to the
 provider. Save the generated sources and assets with the scene. An invalid
@@ -168,13 +185,14 @@ Projected mesh rims extend by up to 0.5 mm in chart coordinates to cover
 rounding at separately transformed edges. This is not a guarantee against
 arbitrary floating-origin or LOD error.
 
-Local paint, flatten, smooth and excavation remain local Terrain V2 tools.
+Flatten, smooth and excavation remain local Terrain V2 tools.
 Native replacement charts still require interior face tiles. A provider
 stamp can cross a face boundary without creating a replacement chart there.
 Roads, water and navigation links are separate workflows.
 
 Run the four-chart and rotated cube-corner checks with
 `python3 tools/workspace_storage.py run -- python3 -B tests/desktop_planet_stamp.py BUILD NEW_DIRECTORY`.
+Set `JUDAS_CHECK_STROKE=1` to exercise dragged height and paint instead of the click control.
 
 M84 bounded volumes and M75 terrain can still be ordinary nearby streamed assets.
 This radial height representation cannot itself make caves/overhangs or edit

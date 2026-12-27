@@ -899,7 +899,8 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         return;
     }
 
-    if (std::string(route) == "planet-stamp") {
+    if (std::string(route) == "planet-stamp" || std::string(route) == "planet-stroke") {
+        const bool stroke = std::string(route) == "planet-stroke";
         auto &viewport = app.m_sceneViewport;
         if (frame == 12) {
             doc.Select(3);
@@ -915,8 +916,16 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         if (frame == 30) navigationCheck(ui.session.active != EditorToolSession::PlanetStamp &&
                                          !doc.IsDirty() && !count(),"cancel planet stamp");
         const auto &v = ui.workspace.viewport;
-        if (frame == 36 || frame == 42 || frame == 44)
-            ViewportPointer(v.position+v.size*.5f,frame==36?-1:int(frame==42));
+        const auto centre = v.position+v.size*.5f;
+        auto drag = [&](int start) {
+            int i = frame-start;
+            if (i>=0 && i<=6)
+                ViewportPointer(centre+glm::vec2((std::clamp(i,1,5)-3)*v.size.y*.016f,0),
+                                i==1 ? 1 : i==6 ? 0 : -1);
+        };
+        if (stroke) drag(41);
+        else if (frame == 36 || frame == 42 || frame == 44)
+            ViewportPointer(centre,frame==36?-1:int(frame==42));
         if (frame == 40) {
             navigationCheck(ui.session.active==EditorToolSession::PlanetStamp,"planet tool active");
             screenshot(std::string(autotest)+".preview.png");
@@ -934,7 +943,33 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             navigationCheck(!doc.IsDirty() && count()==1,"saved geographic stamp");
             screenshot(std::string(autotest)+".applied.png");
         }
-        if (frame==106) app.m_quit=true;
+        if (stroke) {
+            if (frame==101)
+                navigationCheck(doc.GetScene().Find(3)->planet->patches.at(0).resolution>2,"drag rasterized");
+            if (frame==106 || frame==111) {
+                auto *panel = ImGui::FindWindowByName("Inspector");
+                if (panel) ImGui::ActivateItemByID(panel->GetID(frame==106 ? "Sculpt across planet" : "Paint terrain"));
+            }
+            if (frame==116) navigationCheck(ui.session.stampLayer==1,"paint selected");
+            drag(118);
+            const bool attached = doc.GetScene().Find(10)!=nullptr;
+            if (frame==129) {
+                std::fprintf(stderr,"[planet paint] %s\n",ui.status.c_str());
+                navigationCheck(doc.IsDirty()==attached && count()==1,"paint respects terrain ownership");
+            }
+            if (attached) {
+                chord(131,ImGuiKey_Z);
+                if (frame==138) navigationCheck(!doc.IsDirty() && count()==1,"undo layer stroke");
+                chord(140,ImGuiKey_Y);
+                if (frame==147) navigationCheck(doc.IsDirty() && count()==1,"redo layer stroke");
+                chord(150,ImGuiKey_S);
+            }
+            if (frame==172) {
+                navigationCheck(!doc.IsDirty() && count()==1,"saved planet stroke");
+                screenshot(std::string(autotest)+".layer.png");
+            }
+            if (frame==178) app.m_quit=true;
+        } else if (frame==106) app.m_quit=true;
         return;
     }
     if (std::string(route) == "water-relocate") {

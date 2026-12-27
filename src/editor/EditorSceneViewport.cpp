@@ -655,6 +655,8 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     session.roadDirty = roadHistory.Dirty();
     session.waterDirty = lakeHistory.Dirty();
     const bool stamping = session.active == Tool::PlanetStamp;
+    auto &path = session.stampPath;
+    if (!stamping) path.clear();
     if (stamping) {
         const auto &doc = context.document;
         const auto &scene = doc.GetScene();
@@ -664,8 +666,9 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         if (escape || io.AppFocusLost || !context.panels.showInspector || context.panels.view2D ||
             doc.Selection().size() != 1 || doc.Selected() != session.stampOwner || !owner || !owner->planet ||
             context.phase != EditorPanelPhase::Edit) {
+            path.clear();
             session.active = Tool::Select;
-        } else if (viewportOwnsMouse) {
+        } else if (viewportOwnsMouse && !ImGui::IsMouseDown(1)) {
             glm::vec3 ro, rd;
             ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), ro, rd);
             const auto &p = *owner->planet;
@@ -680,22 +683,44 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                 for (int i=0; i<=48; ++i) {
                     const double a = i * 6.283185307179586 / 48;
                     const auto offset = (x*std::cos(a) + y*std::sin(a)) /
-                                        std::max(std::abs(std::cos(a)), std::abs(std::sin(a)));
+                                        (session.stampLayer >= 0 || path.size()>1 ? 1. :
+                                        std::max(std::abs(std::cos(a)), std::abs(std::sin(a))));
                     const glm::vec3 point(surface.Point(n*p.radius + session.stampRadius*offset) - origin);
                     if (i) gizmoLines.Line(last,point,{1,.8f,.1f});
                     last=point;
                 }
             }
-            if (ImGui::IsMouseClicked(0)) {
-                auto &message = context.panels.status;
-                if (!hit) message = "Click the selected planet inside its horizon.";
-                else if (terrain && (terrain->Pending() || terrain->Busy()))
-                    message = "Finish the local landscape edit first.";
-                else if (PlanetStamp::Apply(context, owner->id, n, session.stampRadius, session.stampHeight, message)) {
-                    message = "Planet surface updated. Save the scene.";
-                    session.active = Tool::Select;
+            auto &message = context.panels.status;
+            if (ImGui::IsMouseClicked(0) || !path.empty()) {
+                if (!hit || (terrain && (terrain->Pending() || terrain->Busy()))) {
+                    path.clear();
+                    message = !hit ? "Stay inside the planet horizon." : "Finish the local landscape edit first.";
+                } else {
+                    if (path.empty() || glm::length(path.back()-n)*p.radius > session.stampRadius*.025)
+                        path.push_back(n);
+                    if (path.size()>128) {
+                        path.clear();
+                        message = "Stroke cancelled. Use a shorter stroke.";
+                    } else if (ImGui::IsMouseReleased(0)) {
+                        if (PlanetStamp::Apply(context, owner->id, path.front(), session.stampRadius,
+                                               session.stampLayer<0 ? session.stampHeight : 1., message,
+                                               path, session.stampLayer)) {
+                            message = "Planet surface updated. Save the scene.";
+                            session.active = Tool::Select;
+                        }
+                        path.clear();
+                    } else if (!io.MouseDown[0]) path.clear();
+                    else if (path.size()>1) {
+                        const PlanetSurface surface(p);
+                        for (size_t i=1; i<path.size(); ++i)
+                            gizmoLines.Line(glm::vec3(surface.Point(path[i-1])-origin),
+                                            glm::vec3(surface.Point(path[i])-origin),{1,.8f,.1f});
+                    }
                 }
             }
+        } else if (!path.empty()) {
+            path.clear();
+            context.panels.status = "Planet stroke cancelled outside Scene.";
         }
     }
     if (stamping || roadActive || lakeActive) {

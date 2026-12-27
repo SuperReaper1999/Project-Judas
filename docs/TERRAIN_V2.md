@@ -78,8 +78,9 @@ Connected authoring sequence on Experimental:
 3. Advanced Water checks the actual domain against the scene budget of
    262,144 cells independently of the number of terrain owners.
 4. [Sculpt across planet](PLANETARY_TERRAIN.md#sculpt-across-planet-experimental)
-   adds a radial hill or hollow across projected charts, including cube-face
-   transitions on the underlying globe. Local source3 brushes retain their
+   adds hills and ridges across projected charts, including cube-face
+   transitions on the underlying globe. Paint terrain crosses matching attached
+   patches on one face. Local source3 brushes retain their
    protected rims.
 
 Runtime publication stays separate. [Gameplay terrain](judasjs/terrain.md)
