@@ -46,6 +46,39 @@ and origin admission rules still reject unsupported combinations explicitly.
 A physics region cannot be evicted merely because the camera looks away; current
 simulation ownership and support determine residency.
 
+## Wind from weather (Experimental)
+
+On an Advanced body in Water Brush, tick **Wind from weather**. In
+**More water settings**, lower **Wind response** for a less exposed site.
+Apply and save. For a standalone **Fluid volume**, set **Wind response**
+directly. Zero is off, one is full. The setting survives a temporary
+switch to Basic, where it has no effect. Add a [Weather](WEATHER.md)
+field that actually reaches the pool. Use its existing wind in m/s,
+gusts and timed transitions. Calm weather allows motion to settle.
+
+Each active opted-in domain samples up to 4 × 4 patches of its upper
+surface per fixed step. The wet column nearest each patch centre supplies
+the local weather, surface drift and a 12 m upwind collision ray 35 cm
+above the interface. A solid hit shelters that patch. This models broad
+windbreaks. A thin post can affect a whole patch, and a short wall or
+an opening can be missed. Sealed gas, submerged layers and dry columns
+receive no direct stress. Explicit suspension still freezes an empty,
+eligible domain. No sampling depends on a rendered camera.
+
+Tangential drag uses the existing weather force with an effective game
+coefficient of 0.08, capped at 200 Pa and 2 m/s² per update of surface
+velocity. A minimum quarter-cell inertia bounds thin films. Pressure,
+liquid transport and existing buoyancy move the water and bodies. Neither
+wind nor rain adds water. This does not model a storm surge, wind moving
+through an entire valley or offshore wave spectra. Existing weather time,
+transition state and grid velocities carry through a save. No second
+weather clock or hidden wave generator is used.
+
+The [Water Review](../tests/water_review/README.md) windbreaks show the
+difference on two equal pools. Run the native `water-review-wind` gate
+and the four-tile editor route `tests/desktop_terrain_block.py BUILD_DIR
+NEW_OUTPUT --wind` under the workspace guard.
+
 ## Demonstration and qualification
 
 Open [Water V2 Workshop](../projects/water_v2_workshop/README.md). It demonstrates

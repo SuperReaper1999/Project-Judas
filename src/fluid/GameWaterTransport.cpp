@@ -4,6 +4,89 @@
 #include <cmath>
 
 namespace JudasWater {
+void Grid::ApplyWind(float seconds, const WindStress &stress) {
+    if (cells_.empty() || !stress || !(seconds > 0 && seconds <= .1f))
+        return;
+    if (!airInitialized_) {
+        UpdateHeights();
+        ClassifyAir();
+        airInitialized_ = true;
+    }
+    // Body coupling and scripted impulses can change face momentum after
+    // the last solve. Read the same current here as on a freshly loaded grid.
+    UpdateVelocity();
+    const auto n = settings_.cells;
+    const auto rotation = settings_.rotation;
+    const float h = settings_.cellSize;
+    // Do not drive submerged layers or pressurised cavities. A full voxel can
+    // have atmospheric gas on its upper face instead of inside it.
+    auto surface = [&](int x, int z) {
+        const auto vented = [&](int i) {
+            const int air = cells_[i].air;
+            return air >= 0 && air < int(air_.size()) && air_[air].atmosphere;
+        };
+        for (int y = n.y - 1; y >= 0; --y) {
+            const int i = Index(x, y, z);
+            float height;
+            if (!CellSurface(i, height))
+                continue;
+            if (vented(i))
+                return i;
+            if (y + 1 < n.y && vented(Index(x, y + 1, z)))
+                for (int f : incident_[i])
+                    if (faces_[f].axis == 1 && faces_[f].a == i && faces_[f].open > 0)
+                        return i;
+            break;
+        }
+        return -1;
+    };
+    // One local weather query per wet patch. Sample the nearest wet column
+    // to its centre so a narrow channel is not driven by a point on land.
+    const int nx = std::min(n.x, 4), nz = std::min(n.z, 4);
+    for (int b = 0; b < nz; ++b)
+        for (int a = 0; a < nx; ++a) {
+            const int x0 = a*n.x/nx, x1 = (a+1)*n.x/nx, z0 = b*n.z/nz, z1 = (b+1)*n.z/nz;
+            int sample = -1;
+            double closest = 0;
+            for (int z=z0; z<z1; ++z)
+                for (int x=x0; x<x1; ++x) {
+                    const double dx = 2*x+1-x0-x1, dz = 2*z+1-z0-z1, d = dx*dx + dz*dz;
+                    if (sample >= 0 && d >= closest)
+                        continue;
+                    const int i = surface(x, z);
+                    if (i >= 0) {
+                        sample = i;
+                        closest = d;
+                    }
+                }
+            if (sample < 0)
+                continue;
+            auto point = Center(sample);
+            point.y = waterHeight_[sample];
+            auto force = glm::conjugate(rotation) * stress(ToWorld(point), rotation * velocity_[sample]);
+            force.y = 0;
+            const float magnitude = glm::length(force);
+            if (!(magnitude > 0) || !std::isfinite(magnitude))
+                continue;
+            for (int z=z0; z<z1; ++z)
+                for (int x=x0; x<x1; ++x) {
+                    const int i = surface(x, z);
+                    if (i < 0)
+                        continue;
+                    // Cap the response at 2 m/s². Couple at least a quarter
+                    // layer of inertia so a trace of liquid cannot launch a jet.
+                    const double depth = std::max(.25 * h, cells_[i].water / (h*h));
+                    const float scale = float(std::min(2. / magnitude, 1. / (depth * settings_.density)));
+                    const auto delta = force * (seconds * scale);
+                    for (int f : incident_[i]) {
+                        auto &face = faces_[f];
+                        if (face.axis != 1 && face.open > 0)
+                            face.velocity += .5f * delta[face.axis];
+                    }
+                }
+        }
+}
+
 void Grid::UpdateVelocity() {
     std::fill(velocity_.begin(), velocity_.end(), glm::vec3(0));
     std::vector<glm::vec3> weights(cells_.size(), glm::vec3(0));

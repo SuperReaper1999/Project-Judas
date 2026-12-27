@@ -49,9 +49,9 @@ def prepare_block(build, directory, layout):
 def check(build, directory, api, size, layout):
     directory.mkdir(parents=True)
     project,scene,coords = prepare_block(build,directory,layout)
-    water = layout in ('pond','river','gridpond','release')
+    water = layout in ('pond','river','gridpond','release','wind')
     road = layout in ('strip','tee','cross')
-    if layout in ('gridpond','release'):
+    if layout in ('gridpond','release','wind'):
         scene.write_text(scene.read_text().replace('basic water, advanced OFF','Headwater release' if layout=='release' else 'Advanced pond'))
         project.write_text(project.read_text().replace('advanced-fluid-dynamics "false"', 'advanced-fluid-dynamics "true"'))
     script = project.parent / 'Assets/scripts/player.js'
@@ -98,6 +98,8 @@ def check(build, directory, api, size, layout):
 
     edit = launch('edit', JUDAS_EDITOR_AUTOTEST_COMMANDS='terrain-'+layout)
     assert '[drawable] '+size in edit and 'FAIL' not in edit and 'saved connected terrain: PASS' in edit, directory
+    if layout=='wind':
+        assert scene.read_text().count("fluid-volume.wind-response 1")==1
     assets = re.findall(r'terrain.asset "([^"]+)"',scene.read_text())
     expected = 3 if layout == 'strip' else 4 if layout != 'chain' else 2
     assert len(assets) == len(coords) and len(set(assets)-{'9ee34b6e47363c25384e6c54c60fdb58'}) == expected
@@ -129,6 +131,8 @@ def check(build, directory, api, size, layout):
         assert a[64::65]==c[::65] and b[64::65]==d[::65]
         moved = launch('move', JUDAS_EDITOR_AUTOTEST_COMMANDS='water-relocate')
         assert 'FAIL' not in moved and 'redo relocation: PASS' in moved, directory
+        if layout=='wind':
+            assert scene.read_text().count("fluid-volume.wind-response 1")==1
         after = re.findall(r'terrain.asset "([^"]+)"',scene.read_text())
         assert len(after)==4 and not set(after).intersection(assets)
         assert all(bed_heights(k)==[0]*4225 and not (folder/'Lakes'/f'{k}.lake').exists() for k in after[:3])
@@ -147,5 +151,7 @@ if __name__ == '__main__':
     build, out = (Path(p).resolve() for p in sys.argv[1:3])
     for api in ('opengl','vulkan'):
         for size in ('1280x720','1920x1080'):
-            for layout in (('release',) if '--release' in sys.argv else ('gridpond',) if '--advanced' in sys.argv else ('pond','river') if '--water' in sys.argv else ('strip','tee','cross') if '--roads' in sys.argv else ('block','chain')):
+            layouts = {'--wind': ('wind',), '--release': ('release',), '--advanced': ('gridpond',),
+                       '--water': ('pond','river'), '--roads': ('strip','tee','cross')}
+            for layout in next((v for k,v in layouts.items() if k in sys.argv), ('block','chain')):
                 check(build,out/(api+size+layout),api,size,layout)

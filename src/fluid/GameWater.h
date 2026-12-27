@@ -102,6 +102,10 @@ class Grid {
     float ImmersedBox(const SolidBox &, glm::vec3 &worldCenter) const;
     float NearbyMass(glm::vec3 world, float radius) const;
     void AddImpulse(glm::vec3 world, glm::vec3 impulse, float radius = 0);
+    // World-space surface position and current -> tangential traction in Pa.
+    // At most 4 x 4 local weather/shelter samples per fixed step.
+    using WindStress = std::function<glm::vec3(glm::vec3, glm::vec3)>;
+    void ApplyWind(float seconds, const WindStress &);
     // Returns accepted signed m3. Sources admit only open/atmospheric capacity;
     // a sealed or full receiver applies backpressure instead of losing volume.
     struct Link { Grid *low,*high; int axis; };

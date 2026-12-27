@@ -154,7 +154,49 @@ WAIT_SERVICES save 30000 25
     print("River gate, bend, outlet, finite pump. Matched 22 mid-lift and 6 pumping records", out, flush=True)
 
 
-SCENES = {"beach": ("Beach", "BEACH", beach), "river": ("River", "GATE", river)}
+def wind(game, out, api, size):
+    rows = records(player(game, out, api, size, "wind", f"""FRAMES 1280
+FRAME_SECONDS 0.016666667
+{switch("Wind")}
+AXIS move_x 1 44 45
+SAVE_SLOT test-wind 96
+WAIT_SERVICES save 30000 104
+ACTION view 1 461 462
+ACTION jump 1 540 541
+ACTION view 1 770 771
+AXIS move_x -1 880 881
+ACTION gate 1 1070 1071
+SCREENSHOT 30 {out}/still.png
+SCREENSHOT 384 {out}/right.png
+SCREENSHOT 514 {out}/close.png
+SCREENSHOT 842 {out}/calm.png
+SCREENSHOT 1230 {out}/left.png
+"""), "WIND")
+    assert rows[20][3] == 0 and rows[20][1] == 0
+    assert 0 < rows[100][3] < rows[180][3] and rows[360][3] > 15
+    assert rows[840][3] == 0 and rows[1240][3] == -24 and not rows[1240][2]
+    assert rows[360][6]["x"] > rows[360][7]["x"] + .08
+    assert rows[1240][7]["x"] < rows[840][7]["x"] - .08
+    assert max(r[4] for r in rows.values() if 160 < r[0] < 440) > .04
+    assert min(r[5] for r in rows.values() if 1000 < r[0]) < -.04
+    assert all(abs(r[k][0] - rows[0][k][0]) < 1e-6 and r[k][1:] == [0, 0]
+               for r in rows.values() for k in (8, 9))
+    cold = player(game, out, api, size, "wind-cold", """FRAMES 450
+FRAME_SECONDS 0.016666667
+LOAD_SLOT test-wind 2
+WAIT_SERVICES save 30000 2
+EXPECT_SCENE Scenes/Wind.judas 5
+""")
+    restore = json.loads(re.search("JS: WIND_RESTORE (.*)", cold)[1])
+    assert 90 <= restore["ticks"] <= 105 and restore["direction"] == 1 and restore["gust"]
+    resumed = records(cold, "WIND")
+    for tick in range(120, 521, 20):
+        assert rows[tick] == resumed[tick], (out, tick, rows[tick], resumed[tick])
+    print("Wind, gusts, opposite shelter, calm and reversal. Matched 21 resumed records", out, flush=True)
+
+
+SCENES = {"beach": ("Beach", "BEACH", beach), "river": ("River", "GATE", river),
+          "wind": ("Wind", "WIND", wind)}
 
 
 def main():

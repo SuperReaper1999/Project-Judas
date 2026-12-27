@@ -1430,6 +1430,8 @@ void DrawFluidVolume(EditorDocument& doc, SceneObject& o, EditorPanelState&) {
         DragScalar(doc,"Density (kg/m3)",f.density,1,1,10000);
         ImGui::ColorEdit3(InspectorFieldLabel("Water colour"),&f.color.x);TrackEdit(doc);
         DragScalar(doc,"Opacity",f.opacity,.01f,0,1);
+        DragScalar(doc,"Wind response",f.windResponse,.01f,0,1);
+        ImGui::TextWrapped("0 off, 1 full. Local weather pushes exposed water. Upwind obstacles shelter it.");
         ImGui::TextWrapped("The owner is the bottom centre of a stationary domain. Rotate local +Y away from gravity. Cells below your resolution are approximate; use larger domains sparingly.");
 
 }

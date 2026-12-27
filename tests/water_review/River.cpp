@@ -158,6 +158,18 @@ void Lab::River(bool qualify){
     if(!qualify)return;
     reopened.Select(5);
     Check(LakeBrush::Load(read,active,error),error);
+    auto wind=read;
+    wind.windResponse=.6f;
+    Check(LakeBrush::Apply(wind,active,error),error);
+    Check(LakeBrush::Load(wind,active,error,5) && wind.windResponse==.6f,"wind on headwater");
+    wind.mode=Draft::Mode::Basic;
+    Check(LakeBrush::Apply(wind,active,error),error);
+    Check(LakeBrush::Load(wind,active,error,5) && wind.windResponse==.6f,"dormant wind lost");
+    wind.mode=Draft::Mode::Advanced;
+    Check(LakeBrush::Apply(wind,active,error),error);
+    Check(reopened.GetScene().Find(5)->fluidVolume->windResponse==.6f,"wind lost on Advanced return");
+    for(int step=0;step<3;++step)reopened.Undo();
+    Check(ScenesEqual(actual,reopened.GetScene()),"wind undo");
     auto straight=read;
     straight.points={{-6.f,0.f},{6.f,0.f}};
     Check(!LakeBrush::Apply(straight,active,error) && ScenesEqual(actual,reopened.GetScene()),"changed control count");

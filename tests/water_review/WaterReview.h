@@ -73,6 +73,7 @@ struct Lab {
         gravity.kind=SceneGravityKind::Uniform;
         gravity.regionRadius=10000;
     }
+    void Wind(bool qualify);
     void River(bool qualify);
     void Beach();
     void StartBeach(EditorContext &ctx);

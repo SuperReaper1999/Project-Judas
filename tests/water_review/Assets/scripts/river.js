@@ -20,6 +20,7 @@ export default class {
  update(){
   if(input.pressed('view'))this.state.high=!this.state.high;
   if(input.pressed('beach'))scenes.load('Scenes/Beach.judas');
+  if(input.pressed('wind'))scenes.load('Scenes/Wind.judas');
   if(input.pressed('reset'))scenes.reload();
   if(input.pressed('save'))this.request=saves.save('river-review');
   if(input.pressed('load'))this.request=saves.load('river-review');
@@ -58,6 +59,6 @@ export default class {
   const s=this.state,g=world.gridWaterRegions[0].gridWater.state;
   const gate=s.open?'Open':'Closed';
   this.hud.get('hud_title').text='2   River bend     /     '+gate+'     /     '+(s.pump?'Recirculating':'Gravity alone');
-  this.hud.get('hud_help').text='G   Lift or lower gate     F   Return pump     V   View    R   Reset\nWater   '+g.quantity.toFixed(2)+' m3      In pump   '+s.held.toFixed(2)+' m3\n1   Tidal pool                   F6 / F7   Save or load';
+  this.hud.get('hud_help').text='G   Lift or lower gate     F   Return pump     V   View    R   Reset\nWater   '+g.quantity.toFixed(2)+' m3      In pump   '+s.held.toFixed(2)+' m3\n1   Tidal pool     3   Wind     F6 / F7   Save or load';
  }
 }

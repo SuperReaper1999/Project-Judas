@@ -1035,7 +1035,8 @@ void EditorAutomation::RunCommandCheck(const char *route) {
     const bool roadBlock = roadStrip || roadTee || std::string(route)=="site-cross" || std::string(route) == "terrain-cross";
     const bool releaseRiver = std::string(route) == "terrain-release";
     const bool riverBlock = releaseRiver || std::string(route) == "site-river" || std::string(route) == "terrain-river";
-    const bool gridPond = std::string(route) == "terrain-gridpond";
+    const bool windPond = std::string(route) == "terrain-wind";
+    const bool gridPond = windPond || std::string(route) == "terrain-gridpond";
     const bool waterBlock = gridPond || riverBlock || std::string(route)=="site-pond" || std::string(route) == "terrain-pond";
     if (waterBlock || roadBlock || std::string(route) == "world-inspector") {
         static std::map<SceneObjectId,std::string> originalSite;
@@ -1073,6 +1074,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         if (waterBlock) {
             auto &d = viewport.lake;
             if (gridPond) activate(25,"Water draft","Advanced");
+            if (windPond) activate(28,"Water draft","Wind from weather");
             if (riverBlock) activate(25,"Water draft","River");
             if (releaseRiver) {
                 activate(27,"Water draft","Advanced");
@@ -1096,7 +1098,7 @@ void EditorAutomation::RunCommandCheck(const char *route) {
             if (frame == 57) {
                 navigationCheck(!doc.IsDirty() && !count() && !d.second && d.terrain == (site?10:50) &&
                                 d.points.size() == (riverBlock ? 2 : 4) && !d.edgeGuide.outside &&
-                                d.Release()==releaseRiver, "automatic water preview");
+                                d.Release()==releaseRiver && d.windResponse==(windPond?1.f:0.f), "automatic water preview");
                 screenshot(std::string(autotest)+".preview.png");
             }
             activate(61,"Water draft","Apply");

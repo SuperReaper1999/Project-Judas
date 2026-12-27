@@ -210,13 +210,15 @@ void WriteObject(CanonicalWriter& w, const SceneObject& o) {
         w.Number(f.spacing); w.Integer(f.countX); w.Integer(f.countY); w.Integer(f.countZ);
         {
             w.Number(f.fillHeight); w.Number(f.density); w.Vector(f.color); w.Number(f.opacity);
+            if(f.windResponse!=0){w.Text("wind-response-v1");w.Number(f.windResponse);}
             if(f.finiteFaces){w.Text("finite-faces-v1");w.Integer(f.finiteFaces);}
             if(f.finiteLink)w.Text("finite-link-x-v1");
             if(!f.fillOutline.empty() || f.seaEdge!=-1){
                 w.Integer(f.seaEdge);w.Integer(f.fillOutline.size());
                 for(auto p:f.fillOutline){w.Number(p.x);w.Number(p.y);}
             }
-            if (f.countX < 2 || f.countY < 2 || f.countZ < 2 ||
+            if (!(f.windResponse>=0 && f.windResponse<=1) ||
+                f.countX < 2 || f.countY < 2 || f.countZ < 2 ||
                 f.countX > 262144 || f.countY > 262144 || f.countZ > 262144 ||
                 std::int64_t(f.countX) * f.countY * f.countZ > 262144 || f.spacing <= .01f ||
                 f.fillHeight < 0 || f.fillHeight > f.countY * f.spacing ||

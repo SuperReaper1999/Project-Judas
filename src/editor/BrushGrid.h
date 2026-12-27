@@ -59,6 +59,7 @@ inline bool BuildGrid(const Draft& d,const std::vector<Reach>& reaches,const Sce
         }
         outline.insert(outline.end(),returning.rbegin(),returning.rend());
     }
+    grid.windResponse=d.windResponse;
     grid.density=reaches.front().water.density;
     grid.color=reaches.front().water.color;
     grid.opacity=reaches.front().water.opacity;

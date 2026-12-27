@@ -45,11 +45,24 @@ level channel. Keep **Headwater release** on for both. The orange gate
 and pump locations are authored for this bend. Reposition them if you
 move the channel. The witness script expects Advanced mode.
 
+## Windbreaks
+
+Press **3**. Two equal pools face opposite windbreaks. **D** blows to
+the right, **A** to the left. Give the water several seconds to respond
+and follow the signed distance of each float from the centre mark.
+The tall wall on the incoming side shelters its pool. The floats have
+no wind component. **Space** calms the air over 1.5 s while the water
+continues to move. **G** toggles gusts. Use **V** for a low view and
+**R** to reset. **F6/F7** save and load. To change the response,
+open **Scenes/Wind.judas** in Edit and select either pool. Its
+**Fluid volume** has **Wind response** set to 1.
+
 ## Automated checks
 
 ```sh
 python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests
 python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests --river
+python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests --wind
 python3 -B tools/workspace_storage.py run -- python3 -B tests/water_review/desktop.py build/native build/water-review-desktop
 ```
 

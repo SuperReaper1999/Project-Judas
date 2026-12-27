@@ -305,6 +305,11 @@ bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner)
         if(!w)continue;
         std::string type;
         in>>type;
+        // Optional prefix keeps the response when switching temporarily to
+        // Basic. Direct edits on a live grid remain the source of truth.
+        if(type=="wind1" && (!(in>>next.windResponse>>type) ||
+           !(next.windResponse>=0 && next.windResponse<=1)))continue;
+        if(w->fluidVolume)next.windResponse=w->fluidVolume->windResponse;
         next.linked=type=="net1" || type=="net2";
         next.confluence=next.linked || type=="join1" || type=="join2";
         next.headwater=type=="head1" || type=="head2";
@@ -375,6 +380,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         return Fail(error,"Enable Advanced Fluid Dynamics in Project Settings first.");
     if(!advanced && !c.project.Settings().basicWater)return Fail(error,"Enable Basic Water in Project Settings first.");
     try{
+        if(!(d.windResponse>=0 && d.windResponse<=1))return Fail(error,"Choose a wind response from 0 to 1.");
         if(d.headwater && d.shape!=Draft::River)return Fail(error,"Headwater release needs a river.");
         if(d.linked && !d.confluence)return Fail(error,"Linked joins require a river network.");
         if(d.confluence && d.shape!=Draft::River)
@@ -547,6 +553,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         auto id=ids.front();
         std::ostringstream recipe;
         recipe<<' '<<std::setprecision(9)<<d.bank;
+        if(d.windResponse>0)recipe<<" wind1 "<<d.windResponse;
         const bool shelf=d.shape==Draft::Coastline && d.shelf>0;
         const char* kind=d.headwater?(d.second?" head2 ":" head1 "):shelf?" coast2 ":d.linked?(d.second?" net2 ":" net1 "):
                          d.confluence?(d.second?" join2 ":" join1 "):(d.second?" river2 ":" body2 ");
@@ -723,6 +730,9 @@ void Controls(Draft& d, EditorContext& c) {
         ImGui::EndDisabled();
         if(d.mode==Draft::Mode::Advanced){
             WorldDraft::Distance("Cell size (m)", d.cell, .025f, .05f, 10, ImGuiSliderFlags_AlwaysClamp);
+            bool wind=d.windResponse>0;
+            if(ImGui::Checkbox("Wind from weather",&wind))d.windResponse=wind?1.f:0.f;
+            if(wind)ImGui::TextWrapped("Needs local weather. Upwind obstacles shelter the water.");
             ImGui::TextWrapped("One grid across terrain seams / 262144 cells per scene");
             if(!c.project.Settings().advancedFluidDynamics)ImGui::TextWrapped("Enable Advanced Fluid Dynamics in Project Settings.");
             if(d.shape==Draft::River)ImGui::TextWrapped("Advanced uses simulated flow. Authored current is retained for Basic.");
@@ -795,6 +805,8 @@ void Controls(Draft& d, EditorContext& c) {
         }
         ImGui::EndDisabled();
         ImGui::DragFloat(InspectorFieldLabel("Bank width (m)"),&d.bank,.05f,.125f,100,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+        if(!basic && d.windResponse>0)
+            WorldDraft::Distance("Wind response",d.windResponse,.01f,.01f,1,ImGuiSliderFlags_AlwaysClamp);
         if(!basic && d.shape==Draft::River)
             WorldDraft::Distance("Basic current (m/s)",d.current,.05f,0,20,ImGuiSliderFlags_AlwaysClamp);
         if(d.shape==Draft::Coastline){

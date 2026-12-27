@@ -431,6 +431,7 @@ void WriteObject(Writer& w, const SceneObject& o) {
             w.Line("fluid-volume.density", F(f.density));
             w.Line("fluid-volume.color", V(f.color));
             w.Line("fluid-volume.opacity", F(f.opacity));
+            if(f.windResponse!=0)w.Line("fluid-volume.wind-response",F(f.windResponse));
             if(f.finiteFaces)w.Line("fluid-volume.faces",std::to_string(f.finiteFaces));
             if(f.finiteLink)w.Line("fluid-volume.finite-link","true");
             if(!f.fillOutline.empty() || f.seaEdge!=-1){
@@ -1240,6 +1241,9 @@ bool ParseObject(Reader& reader, const std::vector<Token>& header, const Block& 
         if (p.Has("fluid-volume.density") && !p.Float("fluid-volume.density", f.density)) return false;
         if (p.Has("fluid-volume.color") && !p.Vec3("fluid-volume.color", f.color)) return false;
         if (p.Has("fluid-volume.opacity") && !p.Float("fluid-volume.opacity", f.opacity)) return false;
+        if (p.Has("fluid-volume.wind-response") && !p.Float("fluid-volume.wind-response", f.windResponse)) return false;
+        if (!(f.windResponse >= 0 && f.windResponse <= 1))
+            return reader.Fail("fluid-volume.wind-response must be between 0 and 1");
         if (!(f.spacing > 0.0f)) return reader.Fail("fluid-volume.spacing must be positive");
         if ((cx < 2 || cy < 2 || cz < 2 || cx * cy * cz > 262144 || f.spacing <= .01f ||
              f.fillHeight < 0 || f.fillHeight > f.spacing * f.countY ||

@@ -55,6 +55,10 @@ bool WorldSystem::Build(const Scene &scene, std::string &error) {
             return false;
         }
         const auto &component = *object.fluidVolume;
+        if (!(component.windResponse >= 0 && component.windResponse <= 1)) {
+            error = "grid-water wind response must be in the range 0–1";
+            return false;
+        }
         if (!std::isfinite(component.fillHeight) || component.fillHeight < 0 ||
             component.fillHeight > component.spacing * component.countY) {
             error = "grid-water region needs a fill height inside its domain and no "
@@ -226,6 +230,30 @@ bool WorldSystem::Step(float seconds, std::string &error) {
             region.staging.ExchangeSea(region.authored.seaEdge,
                 region.seaLevel.value_or(region.authored.fillHeight) *
                     region.staging.Configuration().cellSize / region.authored.spacing, seconds);
+        if (region.authored.windResponse > 0) {
+            const auto up = region.staging.Configuration().rotation * glm::vec3(0,1,0);
+            region.staging.ApplyWind(seconds, [&](glm::vec3 position, glm::vec3 current) -> glm::vec3 {
+                auto air = world_.SampleWeather(world_.Settings().worldOrigin + glm::dvec3(position));
+                if (!air.active || air.airDensity <= 0)
+                    return {};
+                const glm::dvec3 normal(up);
+                air.wind -= normal * glm::dot(air.wind, normal);
+                if (glm::length(air.wind) < 1e-5)
+                    return {};
+                // Use the same 12 m upwind test as rigid weather response.
+                // Probe above the interface so surface-level banks don't
+                // shadow the entire pool when the water is just below its rim.
+                const auto incoming = glm::vec3(glm::normalize(air.wind));
+                if (world_.Physics().Raycast(position + .35f*up, -incoming, 12.f).hit)
+                    return {};
+                WeatherResponseSettings response;
+                response.dragCoefficient = .08; // effective game-scale surface drag
+                response.maxAcceleration = 200; // N/m² cap at unit area and reference mass
+                const auto drift = current - up * glm::dot(current, up);
+                return glm::vec3(WeatherDragForce(air, glm::dvec3(drift), 1., response,
+                                                  region.authored.windResponse));
+            });
+        }
         if (!region.staging.Step(seconds, error)) {
             region.error = error;
             region.paused = true;

@@ -636,7 +636,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         } else {
             const auto inputs = [](const auto &d) {
                 return std::tie(d.points, d.shape, d.confluence, d.linked, d.mode, d.cell, d.edge, d.width, d.current,
-                                d.terrain, d.second, d.level, d.depth, d.bank, d.shelf, d.headwater, d.fall);
+                                d.terrain, d.second, d.level, d.depth, d.bank, d.shelf, d.headwater, d.fall, d.windResponse);
             };
             const bool changed = (!before.points.empty() || !lake.points.empty()) && inputs(before) != inputs(lake);
             refreshFeedback(before, lake, changed);

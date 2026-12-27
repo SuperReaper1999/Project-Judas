@@ -240,6 +240,7 @@ struct SceneFluidVolumeComponent {
     int finiteFaces=0; // reciprocal +X, -X, +Z, -Z
     bool ConnectedTank() const { return finiteLink || finiteFaces!=0; }
     int seaEdge=-1; // closed, or reservoir at -Z, +Z, -X, +X
+    float windResponse=0; // 0 off, 1 full local weather response on exposed water
     glm::vec3 HalfExtents() const {return .5f*spacing*glm::vec3(countX,countY,countZ);}
     glm::vec3 LocalCenter() const {return {0,HalfExtents().y,0};}
 };
