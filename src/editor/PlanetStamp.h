@@ -22,7 +22,7 @@ struct Stroke {
 
     // Encode a drag as one ordinary provider patch. Compensate the provider's
     // smooth boundary window inside the padded footprint.
-    bool Raster(PlanetHeightPatch &patch, double elevation) const {
+    bool Raster(PlanetHeightPatch &patch, double elevation, const PlanetSurface *smooth = nullptr) const {
         const auto n = path.front();
         const auto x = glm::normalize(glm::cross(std::abs(n.y)<.8 ? glm::dvec3(0,1,0) : glm::dvec3(1,0,0),n));
         const auto y = glm::cross(n,x);
@@ -47,7 +47,22 @@ struct Stroke {
             for (unsigned i=0; i<patch.resolution; ++i) {
                 const double u=2.*i/(patch.resolution-1)-1, v=2.*j/(patch.resolution-1)-1;
                 const auto d = glm::normalize(n*radius + (x*u+y*v)*patch.extent);
-                patch.heights.push_back(elevation*Weight(d)*correction(u)*correction(v));
+                const double weight = Weight(d)*correction(u)*correction(v);
+                double delta = elevation;
+                if (smooth && weight > 0) {
+                    // A fixed ring in the local tangent plane samples the immutable
+                    // provider across face edges, independent of raster traversal.
+                    const auto a = glm::normalize(glm::cross(d,x));
+                    const auto b = glm::cross(d,a);
+                    double sum = 0;
+                    for (int k=0; k<8; ++k) {
+                        const double angle = k * glm::pi<double>() / 4;
+                        sum += smooth->HeightAt(glm::normalize(d*radius +
+                            (a*std::cos(angle)+b*std::sin(angle))*(width*.5)));
+                    }
+                    delta = .5*(sum/8 - smooth->HeightAt(d));
+                }
+                patch.heights.push_back(delta*weight);
             }
         return true;
     }
@@ -173,7 +188,7 @@ inline bool PaintGlobe(std::map<SceneObjectId, TerrainV2::Source> &sources, Plan
 
 inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, double width,
                   double elevation, std::string &error,
-                  const std::vector<glm::dvec3> &path = {}, int layer = -1, bool globe = false, const std::string *texture = nullptr) {
+                  const std::vector<glm::dvec3> &path = {}, int layer = -1, bool globe = false, const std::string *texture = nullptr, bool smooth = false) {
     auto &doc = ctx.document;
     const auto &scene = doc.GetScene();
     const auto *owner = scene.Find(id);
@@ -188,7 +203,7 @@ inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, do
         error = "Use a nonzero rise or drop and a half width of at least two collision spacings, below the radius.";
         return false;
     }
-    if (path.size()>128 || layer < -1 || layer>3 || (layer>=0 && path.empty())) {
+    if ((smooth && (path.empty() || layer!=-1 || globe)) || path.size()>128 || layer < -1 || layer>3 || (layer>=0 && path.empty())) {
         error = "Invalid planet brush or stroke too long. Try a shorter stroke.";
         return false;
     }
@@ -197,21 +212,22 @@ inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, do
             error = "Keep the stroke within the local hemisphere.";
             return false;
         }
-    const Stroke stroke{path,settings.radius,width};
-    PlanetHeightPatch patch;
-    patch.direction = glm::normalize(direction);
-    patch.extent = width;
-    patch.heights.assign(4, elevation);
-    if (layer < 0) {
-        if (path.size()>1 && !stroke.Raster(patch,elevation)) {
-            error = "Stroke spans too far. Use a shorter stroke or wider brush.";
-            return false;
-        }
-        settings.patches.push_back(patch);
-    }
-    if (!ValidatePlanetSettings(settings, error)) return false;
     try {
-        const PlanetSurface before(*owner->planet), after(settings);
+        const PlanetSurface before(settings);
+        const Stroke stroke{path,settings.radius,width};
+        PlanetHeightPatch patch;
+        patch.direction = glm::normalize(direction);
+        patch.extent = width;
+        patch.heights.assign(4, elevation);
+        if (layer < 0) {
+            if ((smooth || path.size()>1) && !stroke.Raster(patch,elevation,smooth ? &before : nullptr)) {
+                error = "Stroke spans too far. Use a shorter stroke or wider brush.";
+                return false;
+            }
+            settings.patches.push_back(patch);
+        }
+        if (!ValidatePlanetSettings(settings, error)) return false;
+        const PlanetSurface after(settings);
         std::map<SceneObjectId, TerrainV2::Source> updated;
         size_t cells = 0, chunks = 0;
         for (const auto &o : scene.Objects()) {

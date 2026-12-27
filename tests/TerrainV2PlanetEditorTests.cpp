@@ -159,6 +159,28 @@ int main(int argc, char **argv) {
               raster.heights[raster.heights.size()/2]>=-2 && raster.heights[raster.heights.size()/2]<-1.98 &&
               sweep.Weight(glm::normalize(glm::dvec3(.04,1,0)))==0,
               "retracing hollow applies once, and distant samples remain dry");
+        {
+            PlanetSettings hill;
+            hill.radius = 1000;
+            auto corner = glm::normalize(glm::dvec3(1));
+            hill.patches.push_back({corner,12,2,{2,2,2,2}});
+            PlanetSurface initial(hill);
+            const std::vector<glm::dvec3> dab{corner};
+            PlanetHeightPatch softened;
+            softened.direction = corner;
+            check(PlanetStamp::Stroke{dab,1000,12}.Raster(softened,1,&initial),
+                  "smooth corner samples one immutable radial field");
+            hill.patches.push_back(softened);
+            PlanetSurface result(hill);
+            for(int face=0;face<3;++face) {
+                auto ray=corner;
+                ray[face]+=.001;
+                ray=glm::normalize(ray);
+                check(result.HeightAt(ray)>0 && result.HeightAt(ray)<initial.HeightAt(ray),
+                      "smoothing reduces peak on each side of cube corner");
+            }
+            check(result.HeightAt(-corner)==initial.HeightAt(-corner),"opposite hemisphere unchanged");
+        }
         std::map<SceneObjectId,TerrainV2::Source> lonely;
         auto &single = lonely[1];
         single = TerrainV2::Create(33,33,.5f);

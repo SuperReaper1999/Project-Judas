@@ -223,7 +223,17 @@ Projected mesh rims extend by up to 0.5 mm in chart coordinates to cover
 rounding at separately transformed edges. This is not a guarantee against
 arbitrary floating-origin or LOD error.
 
-Flatten, smooth and excavation remain local Terrain V2 tools.
+Select the planet or one of its attached landscapes, choose **Sculpt across
+planet → Smooth**, then click or drag across a ridge. Release to commit one
+stroke. Undo restores the globe and all attached charts together. Smooth
+samples the original radial height at eight points half a brush radius away
+and blends halfway toward their mean at full strength. This works across
+cube edges and corners. It softens globe relief while preserving local
+sculpt offsets, so use the local Terrain V2 brush for isolated patch detail.
+Flatten and excavation remain local Terrain V2 tools.
+
+Run `JUDAS_CHECK_SMOOTH=1 python3 tests/desktop_planet_stamp.py build/native NEW_DIRECTORY`
+inside the storage guard for the four-chart and rotated corner smoothing checks.
 Native replacement charts still require interior face tiles. A provider
 stamp can cross a face boundary without creating a replacement chart there.
 Roads, water and navigation links are separate workflows.

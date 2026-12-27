@@ -148,11 +148,12 @@ def check(build,out,charts,api,size):
         data=log.read_text()
         assert ('renderer=Vulkan' in data)==(api=='vulkan') and 'FAIL' not in data,log
         return data
+    smoothing = bool(os.getenv("JUDAS_CHECK_SMOOTH"))
     textured = bool(os.getenv('JUDAS_CHECK_TEXTURE'))
     globe = textured or os.environ.get('JUDAS_CHECK_GLOBE')=='1'
     stroke = globe or os.environ.get('JUDAS_CHECK_STROKE')=='1'
-    edit=launch('edit',JUDAS_EDITOR_AUTOTEST_COMMANDS='planet-texture' if textured else 'planet-paint' if globe else 'planet-stroke' if stroke else 'planet-stamp')
-    if stroke:
+    edit=launch('edit',JUDAS_EDITOR_AUTOTEST_COMMANDS='planet-smooth' if smoothing else 'planet-texture' if textured else 'planet-paint' if globe else 'planet-stroke' if stroke else 'planet-stamp')
+    if stroke or smoothing:
         assert 'saved planet stroke: PASS' in edit
     assert '[drawable] '+size in edit and 'saved geographic stamp: PASS' in edit
     if globe:
@@ -170,7 +171,7 @@ def check(build,out,charts,api,size):
         a,b,c,d=[g['heights'] for g in grids]
         assert a[-33:]==b[:33] and c[-33:]==d[:33]
         assert a[32::33]==c[::33] and b[32::33]==d[::33]
-        assert 1.95<a[-1]<=2
+        assert (1<a[-1]<1.95) if smoothing else (1.95<a[-1]<=2)
         if stroke:
             assert max(max(g["heights"]) for g in grids)<=2
             w,x,y,z=[g['weights'] for g in grids]
@@ -186,7 +187,7 @@ def check(build,out,charts,api,size):
     assert 'finished 0' in play and 'diagnostics=0' in play, out
     if textured: check_texture(out)
     hits=json.loads(re.search(r'PLANET (\[.*?\])',play)[1])
-    assert len(hits)==9 and min(hits)>1.85 and max(hits)<=2.01,hits
+    assert len(hits)==9 and ((min(hits)>1 and max(hits)<1.95) if smoothing else (min(hits)>1.85 and max(hits)<=2.01)),hits
     print(api,size,charts,hits,flush=True)
 
 

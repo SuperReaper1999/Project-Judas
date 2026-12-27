@@ -683,7 +683,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                 for (int i=0; i<=48; ++i) {
                     const double a = i * 6.283185307179586 / 48;
                     const auto offset = (x*std::cos(a) + y*std::sin(a)) /
-                                        (session.stampLayer >= 0 || path.size()>1 ? 1. :
+                                        (session.stampLayer != -1 || path.size()>1 ? 1. :
                                         std::max(std::abs(std::cos(a)), std::abs(std::sin(a))));
                     const glm::vec3 point(surface.Point(n*p.radius + session.stampRadius*offset) - origin);
                     if (i) gizmoLines.Line(last,point,{1,.8f,.1f});
@@ -703,10 +703,10 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                         message = "Stroke cancelled. Use a shorter stroke.";
                     } else if (ImGui::IsMouseReleased(0)) {
                         if (PlanetStamp::Apply(context, owner->id, path.front(), session.stampRadius,
-                                               session.stampLayer<0 ? session.stampHeight : 1., message,
-                                               path, session.stampLayer%4, session.stampLayer>=4,
+                                               session.stampLayer==-1 ? session.stampHeight : 1., message,
+                                               path, std::max(-1,session.stampLayer%4), session.stampLayer>=4,
                                                session.stampTextureLayer==session.stampLayer-4 ?
-                                                   &session.stampTexture : nullptr)) {
+                                                   &session.stampTexture : nullptr, session.stampLayer == -2)) {
                             message = "Planet surface updated. Save the scene.";
                             session.active = Tool::Select;
                         }

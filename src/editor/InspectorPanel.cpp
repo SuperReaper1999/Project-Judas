@@ -554,10 +554,13 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         if (placing) {
             ImGui::RadioButton("Height", &tool.stampLayer, -1);
             ImGui::SameLine();
+            ImGui::RadioButton("Smooth", &tool.stampLayer, -2);
             if (ImGui::RadioButton("Paint globe", tool.stampLayer >= 4)) tool.stampLayer = 5;
             if (ImGui::RadioButton("Paint terrain", tool.stampLayer >= 0 && tool.stampLayer < 4)) tool.stampLayer = 1;
             ImGui::InputDouble(InspectorFieldLabel("Half width (m)"), &tool.stampRadius, 1, 10, "%.2f");
-            if (tool.stampLayer < 0) {
+            if (tool.stampLayer == -2) {
+                ImGui::TextWrapped("Drag to soften globe relief. Local sculpt offsets stay intact.");
+            } else if (tool.stampLayer < 0) {
                 ImGui::InputDouble(InspectorFieldLabel("Raise / lower (m)"), &tool.stampHeight, .25, 1, "%.2f");
                 ImGui::TextWrapped("Click or drag to sculpt. Negative lowers.");
             } else {

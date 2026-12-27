@@ -901,8 +901,9 @@ void EditorAutomation::RunCommandCheck(const char *route) {
 
     const bool textured = std::string(route) == "planet-texture";
     const bool globePaint = textured || std::string(route) == "planet-paint";
-    if (globePaint || std::string(route) == "planet-stamp" || std::string(route) == "planet-stroke") {
-        const bool stroke = globePaint || std::string(route) == "planet-stroke";
+    const bool smoothing = std::string(route) == "planet-smooth";
+    if (smoothing || globePaint || std::string(route) == "planet-stamp" || std::string(route) == "planet-stroke") {
+        const bool stroke = smoothing || globePaint || std::string(route) == "planet-stroke";
         auto &viewport = app.m_sceneViewport;
         if (frame == 12) {
             doc.Select(3);
@@ -950,9 +951,9 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                 navigationCheck(doc.GetScene().Find(3)->planet->patches.at(0).resolution>2,"drag rasterized");
             if (frame==106 || frame==111) {
                 auto *panel = ImGui::FindWindowByName("Inspector");
-                if (panel) ImGui::ActivateItemByID(panel->GetID(frame==106 ? "Sculpt across planet" : globePaint ? "Paint globe" : "Paint terrain"));
+                if (panel) ImGui::ActivateItemByID(panel->GetID(frame==106 ? "Sculpt across planet" : smoothing ? "Smooth" : globePaint ? "Paint globe" : "Paint terrain"));
             }
-            if (frame==116) navigationCheck(ui.session.stampLayer==(globePaint ? 5 : 1),"paint selected");
+            if (frame==116) navigationCheck(ui.session.stampLayer==(smoothing ? -2 : globePaint ? 5 : 1),"brush selected");
             if (textured) {
                 if (frame==114) {
                     auto *panel=ImGui::FindWindowByName("Inspector");
@@ -967,6 +968,17 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                                     !doc.IsDirty(),"select texture without changing scene");
             }
             drag(textured ? 121 : 118);
+            if (smoothing) {
+                if (frame==129) navigationCheck(doc.IsDirty() && count()==2,"smooth stroke");
+                chord(131,ImGuiKey_Z);
+                if (frame==138) navigationCheck(!doc.IsDirty() && count()==1,"undo smooth");
+                chord(140,ImGuiKey_Y);
+                if (frame==147) navigationCheck(doc.IsDirty() && count()==2,"redo smooth");
+                chord(150,ImGuiKey_S);
+                if (frame==172) navigationCheck(!doc.IsDirty() && count()==2,"saved planet stroke");
+                if (frame==178) app.m_quit=true;
+                return;
+            }
             const bool expectPaint = globePaint || doc.GetScene().Find(10)!=nullptr;
             auto painted = [&] { return doc.GetScene().Find(3)->planet->paint.size(); };
             if (frame==129) {
