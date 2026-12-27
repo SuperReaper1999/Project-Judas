@@ -7,6 +7,7 @@
 #include "SceneFingerprint.h"
 #include "PowertrainAuthoring.h"
 #include "RuntimeWorld.h"
+#include "planet/PlanetResidency.h"
 #include "ResourceManager.h"
 #include "SceneSerialization.h"
 #include "PerformanceProfiler.h"
@@ -190,7 +191,14 @@ void WorldPersistence::EntitiesExtended(RuntimeWorld& w,SaveArchive& a,unsigned 
    if(!IncludesEntity(w,o.id))continue;
    if(o.deformable){std::string error;auto* deform=w.RuntimeDeformable(o.id,error);if(!deform)throw std::runtime_error(error);*o.deformable=deform->settings;}
    auto t=w.PresentedTransform(o.id,o.transform,1);o.transform=t;o.tags=w.TagsOf(o.id);o.renderLayer=w.RenderLayerOf(o.id);
-   auto body=w.RuntimeBody(o.id);if(o.body&&body.IsValid()){w.Physics().GetCollisionFilter(body,o.body->collisionLayer,o.body->collisionMask);if(!w.m_runtimeTerrain||!w.m_runtimeTerrain->IsLandscape(o.id))o.body->enabled=w.Physics().IsBodyEnabled(body);o.body->sensor=w.Physics().IsBodySensor(body);}
+   auto body=w.RuntimeBody(o.id);
+   if(o.body&&body.IsValid()){
+    w.Physics().GetCollisionFilter(body,o.body->collisionLayer,o.body->collisionMask);
+    // Save collider intent. A proxy can be inactive solely because of residency.
+    if((!w.m_runtimeTerrain||!w.m_runtimeTerrain->IsLandscape(o.id)) && !PlanetResidency::StaticFeature(w.m_planets,o))
+     o.body->enabled=w.Physics().IsBodyEnabled(body);
+    o.body->sensor=w.Physics().IsBodySensor(body);
+   }
    if(o.particleEmitter)for(auto& source:w.m_particleEmitters)if(source.id==o.id)*o.particleEmitter=source.pool.settings;
    if(o.renderCamera)for(auto& camera:w.m_renderCameras)if(camera.id==o.id)*o.renderCamera=camera.settings;
    if(o.audioEmitter)for(auto& source:w.m_audioEmitters)if(source.id==o.id)*o.audioEmitter=source.settings;

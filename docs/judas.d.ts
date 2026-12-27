@@ -517,7 +517,7 @@ declare module "judas" {
   /** Does not check existence; null for absent/falsy input or string "0". Use .valid. */
   export function entity(id: string | number | bigint | null | undefined): Entity | null;
   export interface OriginState {readonly pending:boolean;readonly revision:number;readonly error:string}
-  export interface PlanetState {readonly radius:number;readonly center:Vec3;readonly leaves:number;readonly resident:number;readonly triangles:number;readonly colliders:number;readonly maximumPixelError:number;readonly prepareMs:number;readonly collisionMs:number;readonly collisionReady:boolean;readonly budgetLimited:boolean;readonly error:string}
+  export interface PlanetState {readonly radius:number;readonly center:Vec3;readonly leaves:number;readonly resident:number;readonly triangles:number;readonly colliders:number;readonly maximumPixelError:number;readonly prepareMs:number;readonly collisionMs:number;readonly collisionReady:boolean;readonly viewSettled:boolean;readonly budgetLimited:boolean;readonly error:string}
   export interface PlanetSample {readonly position:Vec3;readonly normal:Vec3;readonly height:number;readonly distance:number}
   export interface LightExposureOptions {
     maxSources?:number; maxLights?:number; maxOcclusionQueries?:number;

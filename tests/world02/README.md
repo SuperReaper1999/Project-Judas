@@ -74,3 +74,82 @@ the latter alone only waits for physics. In the relocated game this
 check saves on the crest, starts a fresh process and checks the descent
 against the uninterrupted run. See [planetary terrain](../../docs/PLANETARY_TERRAIN.md)
 for brush, memory and attached-chart limits.
+
+## Atlas
+
+One scene on a 16,384 m radius planet. The authoring pass uses the actual
+editor to place ten geographic features. The fixture supplies the starting
+world, input map, scripted traveller, overlay and decorative children on the
+three solid foundations. The player script uses the geographic IDs from
+this specific scene for its water pulse and diagnostic probes.
+
+In a fresh output path on the same desktop build, create the project once.
+
+```sh
+python3 -B tools/workspace_storage.py run -- \
+  python3 -B tests/world02/atlas.py build/native build/atlas-review --part author
+```
+
+Open `build/atlas-review/Review/Atlas.judasproj` in the editor. Select **World**
+and use **Go to a place** for an overhead editing view. Or select a road,
+a foundation or a pond in the hierarchy and press **F** over Scene to frame
+it from the local surface. The sites below
+are latitude and longitude in degrees. Click **Play** for the trip.
+
+| Key | Location | What to try |
+|---|---|---|
+| 1 | Harbour, 0, 45 | Walk across the curved road. Pass the turquoise market shelter and swim into the centre pond. F pushes water in this Advanced pond. The second pond uses Basic water. |
+| 2 | Highlands, 45, 0 | Follow the road past the orange shelter, across the junction and onto the opposite approach. |
+| 3 | Southern Coast, −30, 180 | Walk down the slope past the striped beacon. Wade out and hold Space to swim up. Return to Harbour. |
+
+**WASD** moves, mouse looks, **Q** dives and **V** switches to an overhead
+view. Use **F6** on the Highlands road, visit the coast, then **F7** to
+return to the exact saved world. During fast travel, allow the arrival
+card to clear before walking. It checks the previous render's coverage
+after the camera changes. It is bounded to 150 simulation ticks and does
+not pause the simulation. The traveller is recreated at each chosen
+destination. It keeps the saved identity on load. The shelters and beacon
+are visual landmarks on solid pads, without wall or roof collision.
+
+For the automated journey, use the same build, project and output directory.
+Keep source unchanged between the build and native export. With a desktop
+session, the GTX 970 and Pillow installed, the full check is
+
+```sh
+python3 -B tools/workspace_storage.py run -- bash -ec '
+  for part in focus editor export player timing
+  do
+    python3 -B tests/world02/atlas.py build/native build/atlas-review --part "$part"
+  done
+  for cell in 1 2 3
+  do
+    python3 -B tests/world02/atlas.py build/native build/atlas-review-$cell --cell "$cell" --part author
+    for part in focus editor player timing
+    do
+      python3 -B tests/world02/atlas.py build/native build/atlas-review --cell "$cell" --part "$part"
+    done
+  done
+'
+```
+
+Cells 0–3 run OpenGL 720p, OpenGL 1080p, Vulkan 720p and Vulkan 1080p in
+order. Authoring varies by a fraction of a pixel across resolutions. The
+four gameplay checks deliberately reuse the first project and one relocated
+native export, including the same ten source revisions. Keep the editor
+closed on that project during the player tests. Each test temporarily hides
+the editable folder to catch dependencies on authoring files.
+
+The uninterrupted route checks road and foundation rays, support, water
+occupancy, pulse delivery, dormant quantity, stored displacement and air.
+Three separate cold starts compare later fixed-tick samples to this route.
+The first cell also obstructs a backup destination in a private profile
+and checks that a further process can reopen the prior save. The timing
+run renders every frame without screenshots or save waits. Its
+`journey.json` reports travel separately from exploration, including
+hitches. `timing.json` describes the last 500 presentations. Device memory
+samples include the desktop and can miss brief peaks.
+
+The smaller fixtures remain useful for individual workflows. Pass the same
+arguments to `ridge.py` for a driven junction and `tunnel.py` for a walk
+through an excavated seam. `basin.py` tests two physical ponds alongside
+a Basic pond. `ocean.py` tests full-planet Basic sea occupancy.

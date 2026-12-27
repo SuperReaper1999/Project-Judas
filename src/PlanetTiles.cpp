@@ -91,6 +91,7 @@ bool PlanetTiles::ReusePreview(PlanetTiles &previous) {
     return true;
 }
 void PlanetTiles::ReleaseGraphics() {
+    m_stats.viewSettled=false;
     if (!m_renderer) return;
     for (auto& [key, tile] : m_tiles) {
         m_renderer->DestroyMesh(tile.mesh);
@@ -119,6 +120,7 @@ bool PlanetTiles::SetTerrainCutouts(const std::vector<PlanetTerrainCutout> &cuts
         m_cutouts = cuts;
         m_fixedRims = std::move(pins);
         m_coverageDirty = true;
+        m_stats.viewSettled = false;
         if (m_physics)
             for (const auto &[key, contact] : m_contacts)
                 m_physics->SetBodyEnabled(contact.body, !Masked(key));
@@ -166,6 +168,7 @@ PlanetTiles::Tile &PlanetTiles::Ensure(PlanetTileKey key, double morph) {
         return it->second;
     Tile t;
     t.data = BuildPlanetTile(surface, key, surface.settings.segments);
+    ++m_stats.builds;
     t.morph = morph;
     return m_tiles.emplace(key, std::move(t)).first->second;
 }
@@ -442,6 +445,7 @@ void PlanetTiles::Upload(Tile& t) {
 }
 void PlanetTiles::Prepare(Renderer& renderer,V eye,V origin,double fov,unsigned pixels,double dt){Prepare(renderer,std::vector<PlanetView>{{eye,fov,pixels}},origin,dt);}
 void PlanetTiles::Prepare(Renderer& renderer,const std::vector<PlanetView>& views,V origin,double dt){const auto start=std::chrono::steady_clock::now();if(m_renderer&&m_renderer!=&renderer)throw std::logic_error("planet renderer owner changed");m_renderer=&renderer;
+ m_stats.builds=0;
  auto selection=SelectPlanetTiles(surface,views,m_fixedRims,renderer.Quality().planetLodBias);
  // Shared samples must also round identically after upload and projection.
  // Anchor the active mesh set near the view, independent of physics rebases.
@@ -463,24 +467,94 @@ void PlanetTiles::Prepare(Renderer& renderer,const std::vector<PlanetView>& view
   m_leaves=desired;for(auto k:m_leaves)Ensure(k,1).morph=1;m_coverageDirty=false;
  }
  for(auto k:m_leaves)Ensure(k,1);
- // Only complete sibling groups replace their parent. A frame can never show
- // an unprepared hole; the six coverage roots exist for the entire lifetime.
+ // The selection partitions all six faces. Its strict ancestors are
+ // precisely the cells that need subdivision. A missing key is at or
+ // below a desired leaf. Index those ancestors once instead of scanning
+ // the whole cover for every split and merge on every moving frame.
+ std::set<PlanetTileKey> branches;
+ for(auto k:desired) {
+     while(k.level) {
+         k=k.Parent();
+         if(!branches.insert(k).second)break;
+     }
+ }
  unsigned groups=std::max(1u,surface.settings.buildsPerFrame/4);
- std::vector<PlanetTileKey> split;
- for(auto k:m_leaves){bool wants=false;for(auto d:desired)if(d.level>k.level&&descendant(d,k)){wants=true;break;}if(wants&&m_tiles.at(k).morph>=1)split.push_back(k);}
- std::sort(split.begin(),split.end(),[&](auto a,auto b){return ([&](){double x=1e300,y=1e300;for(const auto& v:views){x=std::min(x,glm::length(surface.TileCenter(a)-v.eye));y=std::min(y,glm::length(surface.TileCenter(b)-v.eye));}return x<y;})();});
- for(auto k:split){if(!groups||m_leaves.size()+3>surface.settings.maxTiles||m_tiles.size()+4>surface.settings.maxResident)break;for(auto c:children(k))Ensure(c,0);m_leaves.erase(k);for(auto c:children(k))m_leaves.insert(c);--groups;}
- // Reverse morph before coarsening. Siblings share their boundary alpha.
- std::set<PlanetTileKey> parents;for(auto k:m_leaves)if(k.level)parents.insert(k.Parent());
- std::set<PlanetTileKey> merging;
- for(auto p:parents){bool all=true,wants=false;for(auto c:children(p))all&=m_leaves.count(c)!=0;for(auto d:desired)if(descendant(p,d)){wants=true;break;}if(all&&wants)for(auto c:children(p))merging.insert(c);}
+ std::vector<std::pair<double,PlanetTileKey>> split;
+ for(auto k:m_leaves) {
+     if(!branches.count(k) || m_tiles.at(k).morph<1)continue;
+     const auto centre=surface.TileCenter(k);
+     double nearest=1e300;
+     for(const auto &v:views)nearest=std::min(nearest,glm::length(centre-v.eye));
+     split.emplace_back(nearest,k);
+ }
+ std::sort(split.begin(),split.end(),[](const auto &a,const auto &b){return a.first<b.first;});
+ for(const auto &[distance,k]:split) {
+     if(!groups || m_leaves.size()+3>surface.settings.maxTiles || m_tiles.size()+4>surface.settings.maxResident)break;
+     const auto siblings=children(k);
+     for(auto c:siblings)Ensure(c,0);
+     m_leaves.erase(k);
+     m_leaves.insert(siblings.begin(),siblings.end());
+     --groups;
+ }
+ // Only entire sibling groups can merge. Keep all four children
+ // stitched until they reach the coarse shape and the parent is ready.
+ std::set<PlanetTileKey> parents;
+ for(auto k:m_leaves)if(k.level)parents.insert(k.Parent());
  const double amount=surface.settings.morphSeconds>0?std::clamp(dt,0.,.1)/surface.settings.morphSeconds:1;
- for(auto k:m_leaves){auto& t=m_tiles.at(k);t.morph=std::clamp(t.morph+(merging.count(k)?-amount:amount),0.,1.);}
- for(auto p:parents){bool done=true;for(auto c:children(p))done&=merging.count(c)&&m_tiles.at(c).morph==0;if(done){for(auto c:children(p))m_leaves.erase(c);m_leaves.insert(p);Ensure(p,1).morph=1;}}
+ std::set<PlanetTileKey> merging;
+ std::vector<PlanetTileKey> ready;
+ std::vector<std::pair<double,PlanetTileKey>> cold;
+ double work=0;
+ for(auto p:parents) {
+     const auto siblings=children(p);
+     if(branches.count(p) ||
+        !std::all_of(siblings.begin(),siblings.end(),[&](auto c){return m_leaves.count(c);}))continue;
+     double remaining=0;
+     for(auto c:siblings) {
+         merging.insert(c);
+         remaining=std::max(remaining,m_tiles.at(c).morph);
+     }
+     if(remaining<=amount)ready.push_back(p);
+     if(!m_tiles.count(p) && (amount>0 || remaining==0)) {
+         // Spread cold sampling over the reverse morph. With five frames
+         // left, sample a fifth of the remaining parents, then a quarter.
+         work+=remaining<=amount ? 1. : 1./std::ceil(remaining/amount);
+         cold.emplace_back(remaining,p);
+     }
+ }
+ // Splits already consumed part of this frame's build allowance. Prepare
+ // the most imminent replacements first. A late group can wait at zero.
+ std::sort(cold.begin(),cold.end());
+ for(const auto &[remaining,p]:cold) {
+     if(work<=0 || m_stats.builds>=surface.settings.buildsPerFrame ||
+        m_tiles.size()>=surface.settings.maxResident)break;
+     Ensure(p,1);
+     work-=1;
+ }
+ for(auto k:m_leaves) {
+     auto& t=m_tiles.at(k);
+     t.morph=std::clamp(t.morph+(merging.count(k)?-amount:amount),0.,1.);
+ }
+ for(auto p:ready) {
+     auto it=m_tiles.find(p);
+     if(it==m_tiles.end())continue;
+     it->second.morph=1;
+     for(auto c:children(p))m_leaves.erase(c);
+     m_leaves.insert(p);
+ }
  m_stats.buildMs=ms(buildStart);const auto uploadStart=std::chrono::steady_clock::now();IndexLeaves();
  StitchEdges();
  auto ordered=Leaves();std::sort(ordered.begin(),ordered.end(),[](auto a,auto b){return std::tie(a.level,a.face,a.x,a.y)<std::tie(b.level,b.face,b.x,b.y);});
- for(auto k:ordered) RefreshMesh(m_tiles.at(k));
+ // A fast-travel destination can already have collision while the old
+ // view is still merging and the destination is several levels too coarse.
+ // This is a presentation observation only. Never gate physics on the GPU.
+ bool settled=m_leaves==desired;
+ for(auto k:ordered) {
+     auto &tile=m_tiles.at(k);
+     RefreshMesh(tile);
+     if(tile.morph<1. || (!Masked(k) && !tile.mesh.IsValid()))settled=false;
+ }
+ m_stats.viewSettled=settled;
 
  // Retain only direct parents needed for reverse transitions. CPU/GPU products
  // have a hard bound even after an arbitrarily long trip around the planet.

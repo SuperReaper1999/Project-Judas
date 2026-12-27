@@ -83,7 +83,11 @@ int main() {
         // Mesh stages include height relief and per-instance PBR factors.
         // Keep the independently reviewed shadow, UI and debug hashes unchanged.
         // Mesh fragment uses radial up for planetary terrain layer exposure (e2f5e4cf).
-        0x7733ce09f7a2c86aull, 0xd5a786b3ffb45399ull, 0x35ac22cb93f43d64ull, 0x9bf89d21ce59df9eull,
+        // WORLD-02 advances only mesh.vert and mesh.frag. The editor's
+        // two-distance Atlas probes reject grass through the distant deck
+        // (eye before projection). BasicWaterPreviewTests checks that a
+        // radial sea leaves exposed ground dry and clips at its inner bed.
+        0x22a30e27e6f8e95full, 0x0655e3cf353c922bull, 0x35ac22cb93f43d64ull, 0x9bf89d21ce59df9eull,
         0xee3dfe2e18412c0dull, 0x6f641e8eaa5da171ull, 0x0183210d9e1a752cull, 0xcabdf66de2492589ull};
     for (std::size_t i = 0; i < builtins.size(); ++i) {
         const auto *source = Source(builtins[i]);

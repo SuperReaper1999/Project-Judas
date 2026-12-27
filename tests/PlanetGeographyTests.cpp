@@ -339,6 +339,84 @@ void construction() {
         require(glm::distance(w.RuntimeDefinition(child)->transform.position,a.position+a.rotation*glm::vec3(0,2,0))<.003f,
                 "child still aligned with anchored base");
     }
+    const auto antipode=s.center-(home-s.center);
+    const auto handle=w.RuntimeBody(id);
+    auto occupied=[&](RuntimeWorld &local,bool expected){
+        auto h=local.RuntimeBody(id);
+        auto centre=p.Position(s,local.Settings().worldOrigin);
+        const glm::vec3 up=p.frame.Rotation(s)[1];
+        auto hit=local.Physics().Raycast(centre+up*4.f,-up,8);
+        require(local.Physics().IsBodyEnabled(h)==expected && hit.hit==expected &&
+                (!expected || hit.body.id==h.id),"only the local building pad is solid");
+        require(local.RuntimeDefinition(id)->transform.position==centre &&
+                local.Physics().GetTransform(h).position==centre,"geographic activation uses the original anchor");
+        require(glm::distance(local.RuntimeDefinition(child)->transform.position,centre+
+                    local.RuntimeDefinition(id)->transform.rotation*glm::vec3(0,2,0))<.003f,
+                "house and foundation travel together");
+    };
+    occupied(w,true);
+    for(int i=0;i<6;++i){
+        require(w.RequestOrigin(antipode,error) && w.CommitOrigin(),"unoccupied anchored construction can leave the active chart");
+        occupied(w,false);
+        require(w.RuntimeBody(id).id==handle.id && w.RuntimeDefinition(id)->body->enabled,
+                "inactive chart keeps stable identity and configured collision");
+        if(!i) {
+            std::map<std::string,SaveChunk> chunks;
+            require(WorldPersistence::Capture(w,chunks,error),"save from opposite shore");
+            Scene snapshot;
+            RuntimeWorld resumed;
+            require(WorldPersistence::SceneFrom(chunks,snapshot,error) && snapshot.Find(id)->body->enabled &&
+                    resumed.Build(snapshot,nullptr,error,nullptr,nullptr,true) && WorldPersistence::Prepare(resumed,error) &&
+                    WorldPersistence::Restore(resumed,chunks,error),"restore the inactive pad");
+            occupied(resumed,false);
+            require(resumed.RequestOrigin(home,error) && resumed.CommitOrigin(),"cold revisit");
+            occupied(resumed,true);
+        }
+        require(w.RequestOrigin(home,error) && w.CommitOrigin(),"revisit same anchored building");
+        occupied(w,true);
+    }
+    require(w.SetColliderEnabled(id,false) && w.RequestOrigin(antipode,error) && w.CommitOrigin() &&
+            w.RequestOrigin(home,error) && w.CommitOrigin(),"preserve a game-disabled collider");
+    occupied(w,false);
+    require(w.SetColliderEnabled(id,true),"game enables local collider");
+    occupied(w,true);
+    require(w.RequestOrigin(antipode,error),"queue distant chart");
+    auto late=w.Physics().CreateStaticBox(w.RuntimeDefinition(id)->transform.position,glm::vec3(1),.1f,.1f);
+    const auto before=w.Settings().worldOrigin;
+    require(!w.CommitOrigin() && before==w.Settings().worldOrigin && w.Physics().IsBodyEnabled(handle),
+            "late unrelated body prevents travel before changing the active chart");
+    w.Physics().DestroyBody(late);
+    require(w.CommitOrigin(),"retry prior request after retiring unrelated owner");
+    occupied(w,false);
+    // The centre can be outside while one edge still supports an actor
+    // inside. Reject both an outgoing and an incoming solid in that case.
+    auto &edgeSettings=*loaded.Find(root)->planet;
+    edgeSettings.center={.1,0,0};
+    edgeSettings.rotation=glm::dquat(1,0,0,0);
+    p.frame.axis=V(1,0,0);
+    edgeSettings.geography.reset();
+    put(edgeSettings,p);
+    loaded.Settings().worldOrigin=V(s.radius,0,0);
+    auto &padPose=loaded.Find(id)->transform;
+    padPose.position=p.Position(edgeSettings,loaded.Settings().worldOrigin);
+    padPose.rotation=glm::quat(glm::quat_cast(p.frame.Rotation(edgeSettings)));
+    RuntimeWorld edge;
+    require(edge.Build(loaded,nullptr,error),"edge fixture");
+    auto &physics=edge.Physics();
+    const V boundary(8192,0,0);
+    auto block=[&](V target){
+        auto centre=edge.RuntimeDefinition(id)->transform.position;
+        auto actor=physics.CreateDynamicSphere(centre-glm::vec3(.5f,0,0),.35f,60,.5f,0);
+        require(!edge.RequestOrigin(target,error) && error.find("Clear moving")!=std::string::npos &&
+                !edge.OriginPending(),"occupied edge blocks a change to collision residency");
+        physics.DestroyBody(actor);
+        require(edge.RequestOrigin(target,error) && edge.CommitOrigin(),"clear edge admits travel");
+    };
+    block(boundary);
+    require(!physics.IsBodyEnabled(edge.RuntimeBody(id)) && edge.SetColliderEnabled(id,true) &&
+            !physics.IsBodyEnabled(edge.RuntimeBody(id)),"remote enable cannot publish collision out of chart");
+    block(loaded.Settings().worldOrigin);
+    require(physics.IsBodyEnabled(edge.RuntimeBody(id)),"incoming pad follows game intent");
     loaded.Find(id)->body->halfExtents.x+=.1;
     require(!PlanetGeography::ValidateOwners(loaded,error),"changed foundation collision rejected");
     PlanetFeature route;

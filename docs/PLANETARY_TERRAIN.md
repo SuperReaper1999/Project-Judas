@@ -67,6 +67,13 @@ All startup leaves are prepared before the first presented terrain frame. Later
 refinement installs complete sibling groups; parents remain until replacement.
 Children geomorph from the parent's actual piecewise triangle surface, not from
 interpolated radii. Coarsening reverses that morph. Frame seconds drive fades.
+New children and uncached parents share the planet's `buildsPerFrame`
+allowance during camera movement. A jump prepares missing parents over
+the reverse morph and keeps all four children until replacement. The
+profiler's **Planet tiles built** counter includes both directions.
+Initial cover and a changed cutout topology still need a synchronous
+complete cover. Sampling limits do not bound GPU uploads or collision
+cooking time.
 
 Fine boundary vertices weld to the **coarsest incident leaf's actual triangle**,
 including its current morph. The same rule applies across face boundaries and
@@ -294,6 +301,10 @@ zero, longitude 45 places the camera above the equatorial +Z/+X seam on
 the workshop globe. Longitude increases from local +Z towards +X. The
 camera now orbits around the ground and moves in local metre axes. This
 only changes your view. Play still starts at the scene's authored spawn.
+To revisit a road, junction, foundation or pond, select it in the Hierarchy
+and press **F** over Scene. The view follows local up, even across hemispheres.
+Opening a scene whose first focus is a geographic feature uses the same
+orientation. Framing a road uses its controls without starting an edit.
 
 - **Draw road** sets a metre frame at the first point. New roads follow
   the curve of the ground. Height, banking and clearance use local up.
@@ -361,8 +372,34 @@ Keep local beds and grades clear of native projected terrain cutouts.
 A legacy final bed cannot share a planet with independent earthworks.
 This workflow does not provide long-distance network connections,
 cross-domain fluid transfer or an automatic move of live bodies between
-physics regions. Static collision still has to fit the 8 km chart on
-an origin shift.
+physics regions.
+
+#### Travel between settlements
+
+The [Atlas workshop](../tests/world02/README.md#atlas) uses one planet, one
+scene and a shared save slot. Its three sites are more than one active
+physics chart apart. The travel keys implement a game decision to retire the
+local explorer and spawn a new one, once there is actual ground to stand on.
+To keep one actor across the trip, your game needs a separate transfer policy.
+
+Geographic road decks, junctions and foundations keep their stable IDs and
+immutable shapes. A static proxy only participates when its geographic anchor
+is within 8,192 m of the current origin **and** the game enables its collider.
+Returning recomputes its position from the original double precision anchor.
+The save stores the authored or gameplay switch, including a deliberate
+disable while away. It does not bake in an absence caused by distance.
+The handles and geometry still occupy memory. This is collision activation,
+not disk eviction.
+
+The engine checks these conditions at request and again before committing.
+Clear actors from a switching deck first. The safety check uses broadphase
+bounds with a one metre margin, so an empty space inside a curved deck's
+bounds can also block a shift. Resolve connected joints and retire unrelated
+collision bodies, including the old contact ring. Visual children follow
+the base. Attaching an independent body or camera takes its own admission.
+Use the [JudasJS travel contract](judasjs/planetary-terrain.md#entity-planet-methods)
+for collision and view readiness. Regular motion retains multi-frame terrain
+refinement, including while a game prepares a distant destination.
 
 #### Projected construction sites
 

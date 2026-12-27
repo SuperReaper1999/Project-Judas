@@ -1,4 +1,5 @@
 #include "RuntimeWorld.h"
+#include "planet/PlanetResidency.h"
 #include "SceneSession.h"
 #include "planet/PlanetGeography.h"
 #include "PlanetTiles.h"
@@ -12,6 +13,7 @@
 #include "OriginLimits.h"
 #include "fluid/GameWaterRuntime.h"
 #include <cmath>
+#include <set>
 namespace {
 bool finite(glm::dvec3 p) {
     return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
@@ -31,24 +33,89 @@ bool RuntimeWorld::CanChangeOrigin(glm::dvec3 origin, std::string &error) const 
             "origin translation outside finite native precision range; use intermediate chart anchors";
         return false;
     }
-    for (auto body : m_physics.AliveBodies())
-        if (glm::length(glm::dvec3(m_physics.GetTransform(body).position) - delta) > 8192) {
+    // Only registered immutable construction can sleep in place. Derive
+    // membership again at commit. A body may have appeared since request.
+    std::set<EntityId> construction, outside;
+    std::set<unsigned> anchored;
+    struct Bounds { glm::vec3 lo,hi; };
+    std::vector<Bounds> switching;
+    for(const auto &[_,planet]:m_planets) {
+        const auto &s=planet->surface.settings;
+        if(!s.geography)continue;
+        for(const auto &[id,p]:s.geography->Features()) {
+            if(!p->foundation && p->mesh.empty())continue;
+            const auto *o=RuntimeDefinition(id);
+            const auto h=RuntimeBody(id);
+            if(!o || !PlanetResidency::StaticFeature(m_planets,*o) || !h.IsValid() ||
+               m_physics.IsDynamicBody(h) || m_physics.IsKinematicBody(h)) {
+                error="Missing fixed planetary construction owner";
+                return false;
+            }
+            construction.insert(id);
+            anchored.insert(h.id);
+            const bool local=PlanetResidency::Inside(p->Position(s,origin));
+            if(!local)outside.insert(id);
+            if(m_physics.IsBodyEnabled(h)!=(local && o->body->enabled)) {
+                Bounds b;
+                if(!m_physics.GetBodyBroadphaseBounds(h,b.lo,b.hi)) {
+                    error="Missing planetary construction bounds";
+                    return false;
+                }
+                switching.push_back(b);
+            }
+        }
+    }
+    for (auto body : m_physics.AliveBodies()) {
+        if(anchored.count(body.id))continue;
+        if (glm::length(glm::dvec3(m_physics.GetTransform(body).position) - delta) > PlanetResidency::ChartRadius) {
             error = "live collision body must be retired before leaving the 8 km physics chart";
             return false;
         }
+        if(!switching.empty() && m_physics.IsBodyEnabled(body) &&
+           (m_physics.IsDynamicBody(body) || m_physics.IsKinematicBody(body) || m_physics.IsQueryOnlyBody(body))){
+            // A deck can reach back inside the chart. Do not disable its
+            // support, or publish it through a live actor at the chart edge.
+            Bounds actor;
+            if(!m_physics.GetBodyBroadphaseBounds(body,actor.lo,actor.hi)) {
+                error="Missing live participant bounds";
+                return false;
+            }
+            for(const auto &b:switching) {
+                if(glm::all(glm::lessThanEqual(actor.lo,b.hi+1.f)) &&
+                   glm::all(glm::greaterThanEqual(actor.hi,b.lo-1.f))) {
+                    error="Clear moving bodies from the planetary construction before changing charts";
+                    return false;
+                }
+            }
+        }
+    }
     // These are ownership restrictions, not a request to silently drop state.
     // Name the actual blocker so projects can retire it before retrying.
-
-
     for (const auto &[id, o] : m_scriptDefinitions) {
         if (!RuntimeDefinition(id))
             continue;
+        if(o.joint && (outside.count(o.joint->bodyA) || outside.count(o.joint->bodyB))) {
+            error="Release construction joint before leaving the local collision chart";
+            return false;
+        }
+        if(construction.count(id))continue;
         if (o.body || o.characterMotor || o.render || o.light || o.renderCamera) {
+            // Pure visual children are resolved in their local hierarchy.
+            // A separate body or camera still needs its own admission.
+            if(!o.body && !o.characterMotor && !o.light && !o.renderCamera && o.parent) {
+                auto parent=o.parent;
+                while(parent && !construction.count(parent)) {
+                    const auto *ancestor=RuntimeDefinition(parent);
+                    if(!ancestor || ancestor->body || ancestor->characterMotor)break;
+                    parent=ancestor->parent;
+                }
+                if(construction.count(parent))continue;
+            }
             auto p = glm::dvec3(o.transform.position);
             const auto body = RuntimeBody(id);
             if (body.IsValid())
                 p = glm::dvec3(m_physics.GetTransform(body).position);
-            if (glm::length(p - delta) > 8192) {
+            if (glm::length(p - delta) > PlanetResidency::ChartRadius) {
                 error =
                     "spatial entity must be streamed out before leaving the 8 km physics chart: " +
                     std::to_string(id);
@@ -58,7 +125,7 @@ bool RuntimeWorld::CanChangeOrigin(glm::dvec3 origin, std::string &error) const 
                 auto *ancestor = RuntimeDefinition(parent);
                 if (!ancestor)
                     break;
-                if (glm::length(glm::dvec3(ancestor->transform.position) - delta) > 8192) {
+                if (glm::length(glm::dvec3(ancestor->transform.position) - delta) > PlanetResidency::ChartRadius) {
                     error = "active transform ancestor exceeds local precision chart";
                     return false;
                 }
@@ -68,7 +135,7 @@ bool RuntimeWorld::CanChangeOrigin(glm::dvec3 origin, std::string &error) const 
     }
     for (const auto &[id, record] : m_deformables)
         for (auto point : record.simulation.positions)
-            if (glm::length(point - delta) > 8192) {
+            if (glm::length(point - delta) > PlanetResidency::ChartRadius) {
                 error =
                     "deformable must remain inside the 8 km physics chart: " + std::to_string(id);
                 return false;
@@ -151,6 +218,11 @@ bool RuntimeWorld::CommitOrigin() {
         else position=i->second;
     };
     m_physics.ShiftOrigin(delta,bodies);
+    for(auto &[id,pos]:anchors) {
+        const auto *o=RuntimeDefinition(id);
+        if(!o || !PlanetResidency::StaticFeature(m_planets,*o))continue;
+        m_physics.SetBodyEnabled(RuntimeBody(id),o->body->enabled && PlanetResidency::Inside(pos));
+    }
     m_pendingOrigin.reset();
     if(m_gridWater)m_gridWater->ShiftOrigin(delta);
     if (m_atmosphere)

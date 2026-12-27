@@ -1116,6 +1116,25 @@ void EditorAutomation::RunPlayCycle() {
                 return;
             // A .drive receipt only waits for fixed steps. A separate walk
             // request sends the same physical binding as the player harness.
+            if (fs::exists(prefix + ".atlas")) {
+                auto &window=host.GetWindow();
+                const auto tick=app.m_playSession.play->FixedStepsSinceReset();
+                if (tick < 2850) {
+                    window.SetTestInputMode(true);
+                    auto press = [&](const char *key, unsigned start) {
+                        window.QueueTestPhysical(key, tick >= start && tick < start + 20 ? 1.f : 0.f);
+                    };
+                    const bool walk = (tick >= 50 && tick < 685) || (tick >= 804 && tick < 1510) ||
+                                      (tick >= 1630 && tick < 2530) || (tick >= 2650 && tick < 2830);
+                    window.QueueTestPhysical("key:W", walk ? 1.f : 0.f);
+                    press("key:F", 556);
+                    press("key:2", 685);
+                    press("key:3", 1510);
+                    press("key:1", 2530);
+                    return;
+                }
+                window.SetTestInputMode(false);
+            }
             if (fs::exists(prefix + ".walk")) {
                 auto &window=host.GetWindow();
                 const auto tick=app.m_playSession.play->FixedStepsSinceReset();

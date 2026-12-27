@@ -22,7 +22,12 @@ constraints or time. Support normal remains independent from gravity direction.
 
 **origin-shift scope:** live shifts require script-owned execution and an 8 km active
 physics chart. Spatial actors must be streamed out/retired before moving to a
-distant chart. Wheels and scalar powertrain state, navigation frames/corridors,
+distant chart. Registered geographic roads, junctions and building bases can
+deactivate their fixed collision while away. See [travel between settlements](../PLANETARY_TERRAIN.md#travel-between-settlements)
+for the occupancy checks, visual children and the difference between an
+inactive proxy and the configured collider switch.
+
+Wheels and scalar powertrain state, navigation frames/corridors,
 ragdolls/physical animation, shared and legacy IK targets, sockets, deformables,
 audio and particles participate. Body/joint/entity handles retain their identities;
 the operation translates positions and preserves directions, velocities, loads,
@@ -94,7 +99,15 @@ Stale/non-planet handles throw ReferenceError; invalid positions throw TypeError
 | `entity.planetSample(absolute)` | `{position,normal,height,distance}`. Position is absolute, normal is outward world direction, height is radial elevation above reference radius, distance is signed displacement projected onto that sampled normal (not an exact closest-point distance). This is source sampling, **not** a physics hit. |
 | `entity.preparePlanetCollision(absolute)` | Prepare up to two missing cooks for the bounded nearby collision interest. Returns false while preparing, true only when all required immutable meshes are installed. Throws on budget/precision/cook failure; existing support is retained. Call before moving/spawning into a newly requested area. |
 | `entity.clearPlanetCollision()` | Retire that planet's current collision interest. Do not clear underneath active actors. |
-| `entity.planetState` | Read-only snapshot: `radius`, absolute `center`, visual `leaves`, `resident`, `triangles`, `colliders`, target-selection `maximumPixelError`, `budgetLimited`, last `prepareMs`, `collisionMs`, `collisionReady`, `error`. |
+| `entity.planetState` | Read-only snapshot: `radius`, absolute `center`, visual `leaves`, `resident`, `triangles`, `colliders`, target-selection `maximumPixelError`, `budgetLimited`, last `prepareMs`, `collisionMs`, `collisionReady`, `viewSettled`, `error`. |
+
+After a long trip, use `viewSettled` for a presentation cue while the previous
+view coarsens and the new view refines. It describes the **last prepared
+view set**. Allow the camera change to reach the renderer first. It becomes
+true when all selected tiles are in place and their morphs have finished.
+An active budget can still limit detail. It can stay false during motion,
+with no render frames or on a server. Use `preparePlanetCollision` for
+physical admission and keep simulation independent of visual readiness.
 
 One physical interest per planet is supported in this version. Its radius must
 cover all interacting bodies; moving it elsewhere can retire previous support.

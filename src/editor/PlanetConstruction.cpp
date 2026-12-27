@@ -1,4 +1,7 @@
 #include "PlanetConstruction.h"
+#include "EditorCamera.h"
+#include "EditorSceneGeometry.h"
+#include "EditorContext.h"
 #include "PlanetStamp.h"
 #include "RoadSpline.h"
 #include "EditorPanels.h"
@@ -18,6 +21,44 @@ void Space::Overlay(const DebugLineList &local,DebugLineList &world,WorldSketch 
     for(auto &face:sketch.faces)for(auto &v:face)v=Point(v);
     for(auto &point:sketch.handles)point=Point(point);
     if(sketch.warning)for(auto &v:sketch.limit)v=Point(v);
+}
+
+bool FrameSite(EditorContext &c,EditorCamera &camera,uint64_t object,bool opening) {
+    if(camera.Is2D())return false;
+    const auto &scene=c.document.GetScene();
+    const SceneObject *owner=nullptr;
+    const auto *feature=PlanetGeography::Find(scene,object,owner);
+    if(!feature || feature->ocean)return false;
+    const Space space(*owner->planet,feature->frame,scene.Settings().worldOrigin);
+    auto focus=feature->local;
+    float range=std::max(opening ? 64.f : 12.f,3.f*glm::length(feature->halfExtents));
+    if(feature->foundation) {
+        // A foundation often carries a building much taller than its pad.
+        // Use the ordinary box/sphere hints on direct visual attachments.
+        for(const auto &child:scene.Objects())
+            if(child.parent==object && child.render && child.renderVisible && child.render->visible)
+                range=std::max(range,2.4f*(glm::length(child.transform.position)+EditorSceneGeometry::PickRadius(child)));
+    }
+    if(!feature->mesh.empty()) {
+        // A route's transform can be its first control or a shared junction
+        // anchor. Use the existing source reader, without opening a draft.
+        RoadSpline::Draft road;
+        range=std::max(range,34.f);
+        if(RoadSpline::Load(road,c,object) && !road.points.empty()) {
+            auto lo=road.points.front(),hi=lo;
+            for(auto point:road.points) {
+                lo=glm::min(lo,point);
+                hi=glm::max(hi,point);
+            }
+            focus=(lo+hi)*.5f;
+            range=std::max(range,1.15f*(glm::length(hi-lo)+road.width));
+        }
+    }
+    const auto point=space.Point(focus);
+    if(!(glm::length(point)<=65536) || !std::isfinite(range))return false;
+    camera.SetSurfaceView(glm::mat3(space.rotation),point,range);
+    c.panels.cameraFocus=point;
+    return true;
 }
 
 static bool Fail(std::string &error,const char *why){error=why;return false;}

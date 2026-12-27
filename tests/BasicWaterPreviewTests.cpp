@@ -85,6 +85,42 @@ void CheckWaterOptics(Renderer& renderer) {
     Check(differenceAt({1,1,0})<1,"geometry above the rotated surface remains untinted");
     Check(differenceAt({4,-2,0})<1,"geometry beyond the finite water boundary remains untinted");
     Check(Difference(unattenuated,poolFrame(false))<.1f,"a later camera starts without the previous water volumes");
+
+    // View along a radius pointing sideways. At x=20 on a 64 m sphere
+    // the sea has fallen by ~3.2 m from the tangent plane. A target 2 m
+    // below the plane must be dry there. A box would tint both targets.
+    BasicWaterInstance flat;
+    flat.settings.halfExtents={32,3,32};
+    flat.rotation=glm::angleAxis(glm::radians(-90.f),glm::vec3(0,0,1));
+    auto shell=flat;
+    shell.oceanRadius=64;
+    shell.oceanCenter={-64,0,0};
+    const auto at=[&](glm::vec3 p){return flat.rotation*p;};
+    const auto down=glm::lookAt(at({0,12,0}),glm::vec3(0),at({0,0,-1}));
+    const auto lens=glm::ortho(-24.f,24.f,-18.f,18.f,.1f,40.f);
+    const glm::vec3 shallow{0,-2.2f,0},offshore{20,-2.2f,0},deep{0,-10,-4};
+    auto render=[&](const BasicWaterInstance *w){
+        renderer.BeginFrame(Width,Height);
+        renderer.SetCamera(down,lens);
+        renderer.SetLighting({1,0,0},{0,0,0},{1,1,1});
+        if(w)renderer.SetBasicWaterVolumes({*w});
+        for(auto point:{shallow,offshore,deep})
+            renderer.DrawBox(at(point),flat.rotation,{1,.2f,1},{.8f,.5f,.2f});
+        renderer.EndFrame();
+        Pixels pixels;
+        renderer.CaptureFrame(Width,Height,pixels);
+        return pixels;
+    };
+    const auto dry=render(nullptr),tangent=render(&flat),radial=render(&shell);
+    auto compare=[&](glm::vec3 p,const Pixels& a,const Pixels& b){
+        return glm::length(Probe(a,at(p),down,lens)-Probe(b,at(p),down,lens));
+    };
+    Check(compare(shallow,dry,radial)>30 && compare(shallow,tangent,radial)<2,
+          "ocean directly below the eye attenuates the same two metres as a flat reference");
+    Check(compare(offshore,dry,tangent)>30 && compare(offshore,dry,radial)<1,
+          "an exposed object below the tangent plane remains dry beyond the curved shore");
+    Check(compare(deep,dry,radial)>30 && compare(deep,tangent,radial)<2,
+          "ocean attenuation stops at the inner shell, even for an object far below it");
 }
 }
 int main(int argc,char** argv){

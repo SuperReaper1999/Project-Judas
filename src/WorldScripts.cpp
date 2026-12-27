@@ -3,6 +3,7 @@
 #include "CollisionAuthoring.h"
 #include "SceneSession.h"
 #include "RuntimeWorld.h"
+#include "planet/PlanetResidency.h"
 #include "ResourceManager.h"
 #include "PhysicalMaterial.h"
 #include "InputSystem.h"
@@ -308,8 +309,13 @@ void RuntimeWorld::DispatchPhysicsEvents(const InputSystem* input,float dt){
 }
 bool RuntimeWorld::SetColliderEnabled(EntityId id,bool enabled){
     if(const auto* d=RuntimeDefinition(id);d&&d->characterMotor){auto settings=*d->characterMotor;settings.enabled=enabled;SetCharacterSettings(id,settings);return true;}
-    auto h=RuntimeBody(id);if(!h.IsValid()||!m_physics.SetBodyEnabled(h,enabled))return false;
-    auto& d=m_scriptDefinitions.at(id);if(d.body)d.body->enabled=enabled;if(m_runtimeTerrain)m_runtimeTerrain->Synchronize();return true;
+    auto h=RuntimeBody(id);
+    if(!h.IsValid())return false;
+    auto& d=m_scriptDefinitions.at(id);
+    if(!m_physics.SetBodyEnabled(h,PlanetResidency::CollisionEnabled(m_planets,d,enabled)))return false;
+    if(d.body)d.body->enabled=enabled;
+    if(m_runtimeTerrain)m_runtimeTerrain->Synchronize();
+    return true;
 }
 
 bool RuntimeWorld::SetRuntimeCollisionFilter(EntityId id,unsigned layer,CategoryMask mask){

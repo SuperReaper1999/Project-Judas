@@ -93,6 +93,8 @@ class EditorCamera {
     // current forward direction.
     void LookAt(const glm::vec3 &point, float distance);
     void SetSurfaceView(glm::mat3 basis, glm::vec3 target, float distance);
+    // A different scene must not inherit the last planet's radial axes.
+    void LeaveSurfaceView() { m_basis=glm::mat3(1); }
     void SetPose(const glm::vec3 &position, float yawDegrees, float pitchDegrees);
 
     // Translate editor-owned positions after a validated world-chart change.

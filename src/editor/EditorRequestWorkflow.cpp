@@ -14,6 +14,7 @@
 #include "EditorPrimitiveAssets.h"
 #include "EditorProjectWorkflow.h"
 #include "EditorSceneGeometry.h"
+#include "PlanetConstruction.h"
 #include "EditorSceneViewport.h"
 #include "EditorScriptWorkflow.h"
 #include "EditorWidgets.h"
@@ -428,7 +429,8 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
     }
     if (r.focusSelection) {
         Scene flattened;
-        if (FlattenHierarchy(context.document.GetScene(), flattened, error))
+        if (!PlanetConstruction::FrameSite(context,services.viewport.camera,context.document.Selected()) &&
+            FlattenHierarchy(context.document.GetScene(), flattened, error))
             if (const SceneObject *o = flattened.Find(context.document.Selected())) {
                 services.viewport.camera.LookAt(o->transform.position, std::max(4.0f, PickRadius(*o) * 3.0f));
             }

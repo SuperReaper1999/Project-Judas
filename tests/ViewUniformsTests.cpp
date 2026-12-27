@@ -72,7 +72,10 @@ void PureControls() {
     Check(!preparedVertex.empty() && error.empty() &&
               preparedVertex.find("layout(std140) uniform JudasView") != std::string::npos &&
               preparedVertex.find("uniform mat4 uView;") == std::string::npos &&
-              preparedVertex.find("gl_Position = uProjection * uView") != std::string::npos,
+              vertex.find("void main()") != std::string::npos &&
+              preparedVertex.find("void main()") != std::string::npos &&
+              preparedVertex.substr(preparedVertex.find("void main()")) == vertex.substr(vertex.find("void main()")) &&
+              preparedVertex.find("gl_Position = uProjection * eyePosition") != std::string::npos,
           "actual canonical mesh vertex declarations become one std140 block without rewriting its "
           "arithmetic");
     const auto preparedFragment = JudasRender::MakeViewBlockSource(fragment, error);

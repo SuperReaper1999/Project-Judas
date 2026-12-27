@@ -187,6 +187,46 @@ int main(int argc, char **argv) {
         check(worstGap < .0001, "mixed-level moving rims and cube seams stay below 0.1 mm");
         std::cout << "Maximum moving seam (m) " << worstGap << '\n';
         check(glGetError() == GL_NO_ERROR, "planet replacement has no GL error");
+        {
+            PlanetSettings travel;
+            travel.radius=16384;
+            travel.maxLevel=12;
+            travel.buildsPerFrame=24;
+            travel.morphSeconds=.08;
+            travel.bands.push_back({9,{.01,.01,-.01}});
+            PlanetTiles views(travel);
+            check(!views.State().viewSettled,"no prepared view at startup");
+            const glm::dvec3 home=glm::normalize(glm::dvec3(1,0,1))*16386.;
+            const auto remote=-home;
+            views.Prepare(renderer,home,home,1.,720,1./60.);
+            check(views.State().viewSettled && !views.State().collisionReady,
+                  "first presentation alone does not admit physical movement");
+            const auto nearCover=views.Leaves();
+            views.Prepare(renderer,remote,remote,1.,720,1./60.);
+            check(!views.State().viewSettled,"distant view cannot claim the prior settled coverage");
+            check(views.State().builds>0 && views.Leaves()==nearCover,
+                  "cold parents start sampling while near children are still visible");
+            unsigned peak=0,builds=views.State().builds,peakBuilds=builds;
+            double jumpSeam=0;
+            for(int i=0;i<150 && !views.State().viewSettled;++i) {
+                views.Prepare(renderer,remote,remote,1.,720,1./60.);
+                peak=std::max(peak,views.State().resident);
+                builds+=views.State().builds;
+                peakBuilds=std::max(peakBuilds,views.State().builds);
+                if(i<10)jumpSeam=std::max(jumpSeam,MaximumPlanetSeam(views));
+            }
+            std::cout<<"METRIC antipode_builds="<<builds<<" peak="<<peakBuilds
+                     <<" peak_resident="<<peak<<" seam_m="<<jumpSeam<<'\n';
+            check(builds>travel.buildsPerFrame && peakBuilds<=travel.buildsPerFrame,
+                  "cold parents and children share the post-startup build allowance");
+            check(jumpSeam<.0001,"waiting for a cold parent leaves joined edges");
+            check(views.State().viewSettled && peak<=travel.maxResident &&
+                  views.Leaves()==SelectPlanetTiles(views.surface,std::vector<PlanetView>{{remote,1.,720}},
+                                                   {},renderer.Quality().planetLodBias).leaves,
+                  "distant view settles on its own exact bounded coverage");
+            views.ReleaseGraphics();
+            check(!views.State().viewSettled,"released graphics no longer advertise readiness");
+        }
         for (auto [mesh, _] : meshes)
             renderer.DestroyMesh(mesh);
         std::cout << "METRIC rim_maximum_render_physics_error_m=" << maximumError << '\n';

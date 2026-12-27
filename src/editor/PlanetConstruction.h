@@ -4,6 +4,7 @@
 
 struct SceneObject;
 struct EditorContext;
+class EditorCamera;
 class DebugLineList;
 struct WorldSketch;
 
@@ -20,6 +21,8 @@ struct Space {
     void Overlay(const DebugLineList &local,DebugLineList &world,WorldSketch &sketch) const;
     glm::vec3 Point(glm::vec3 p) const { return glm::vec3(origin+rotation*frame.Embed(p)); }
 };
+// Reuse the local construction frame on scene open and selection focus.
+bool FrameSite(EditorContext &, EditorCamera &, uint64_t object, bool opening=false);
 bool Pick(const PlanetSettings &, glm::dvec3 eye, glm::dvec3 direction, PlanetFrame &, std::string &error);
 bool Grid(const PlanetSettings &,const PlanetFrame &, double extent, TerrainV2::Source &, std::string &error,glm::vec3 offset={});
 bool Prepare(EditorContext &,const SceneObject &,PlanetFeature, const std::string &expected,

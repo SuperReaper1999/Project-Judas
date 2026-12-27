@@ -112,7 +112,11 @@ void main() {
     // light's contribution doesn't depend on fragment position at all.
     vWorldPos = vec3(model * localPosition);
     vUV = aUV;vUV1=uTerrainGrid?terrainSamplePoint(aUV)/(uTerrainDimensions-vec2(1.0)):aUV1;
-    gl_Position = uProjection * uView * model * localPosition;
+    // Cancel the camera and model translations before projection. Multiplying
+    // projection * view first loses near-plane precision on distant editor
+    // charts, letting terrain win the depth test through centimetres of road.
+    vec4 eyePosition = (uView * model) * localPosition;
+    gl_Position = uProjection * eyePosition;
     if(uStructuralSkin&&sectionState(aJoints1.x)<0)gl_Position=vec4(2.0,2.0,2.0,1.0);
 }
 )";

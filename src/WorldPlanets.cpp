@@ -16,6 +16,7 @@ void RuntimeWorld::PreparePlanets(Renderer& renderer,const std::vector<PlanetVie
     JUDAS_PROFILE_COUNTER("Planet selection ms",s.selectionMs,ProfileCounterMode::Sum);
     JUDAS_PROFILE_COUNTER("Planet build ms",s.buildMs,ProfileCounterMode::Sum);
     JUDAS_PROFILE_COUNTER("Planet upload ms",s.uploadMs,ProfileCounterMode::Sum);
+    JUDAS_PROFILE_COUNTER("Planet tiles built",s.builds,ProfileCounterMode::Sum);
     JUDAS_PROFILE_COUNTER("Planet leaves",s.leaves,ProfileCounterMode::Sum);
  }
 }

@@ -3,6 +3,7 @@
 #include "EditorContext.h"
 #include "EditorPreferences.h"
 #include "EditorSceneGeometry.h"
+#include "PlanetConstruction.h"
 #include "EditorSceneViewport.h"
 #include "EngineHost.h"
 #include "ModAuthoring.h"
@@ -194,8 +195,12 @@ bool EditorProjectWorkflow::OpenScene(EditorContext &context, EditorProjectServi
     context.document.GetScene() = std::move(resolvedPrefabs);
     ResetEditorHierarchyView(context.panels);
     context.panels.pathInput = context.project.IsLoaded() ? context.project.MakeRelative(resolved) : resolved;
-    if (const auto target = EditorSceneGeometry::InitialFraming(context.document.GetScene()))
-        services.viewport.camera.LookAt(
-            target->point, services.viewport.camera.Is2D() ? 5.0f : std::max(12.f, 3.f * target->radius));
+    if (const auto target = EditorSceneGeometry::InitialFraming(context.document.GetScene())) {
+        auto &camera=services.viewport.camera;
+        if (!PlanetConstruction::FrameSite(context,camera,target->id,true)) {
+            camera.LeaveSurfaceView();
+            camera.LookAt(target->point, camera.Is2D() ? 5.0f : std::max(12.f, 3.f * target->radius));
+        }
+    }
     return true;
 }

@@ -5,6 +5,7 @@
 #include "SceneSession.h"
 #include "PerformanceProfiler.h"
 #include "RuntimeWorld.h"
+#include "planet/PlanetResidency.h"
 #include "planet/PlanetGeography.h"
 #include "render/StaticVisibility.h"
 #include "PlanarAuthoring.h"
@@ -605,7 +606,7 @@ bool RuntimeWorld::AppendSceneObjects(const Scene& scene, bool authored,
         if(bodyHandle.IsValid()&&o.body){
             if(!o.body->physicalMaterial.empty()){std::string error;auto mat=m_assets?m_assets->RequirePhysicalMaterial(o.body->physicalMaterial,error):nullptr;if(!mat)return fail(o,"physical material: "+error);m_assets->AddRef(o.body->physicalMaterial);m_referencedAssets.push_back(o.body->physicalMaterial);m_physics.SetPhysicalMaterial(bodyHandle,o.body->physicalMaterial,o.body->physicalMaterialOverride?o.body->friction:mat->friction,o.body->physicalMaterialOverride?o.body->restitution:mat->restitution);}
             m_physics.SetCollisionFilter(bodyHandle,o.body->collisionLayer,o.body->collisionMask);
-            m_physics.SetBodySensor(bodyHandle,o.body->sensor);m_physics.SetBodyEnabled(bodyHandle,o.body->enabled);
+            m_physics.SetBodySensor(bodyHandle,o.body->sensor);m_physics.SetBodyEnabled(bodyHandle,PlanetResidency::CollisionEnabled(m_planets,o,o.body->enabled));
             m_physics.SetBodyTags(bodyHandle,o.tags);m_entityCategories[o.id].body=bodyHandle;
         }
         if(o.landscape){
@@ -866,7 +867,7 @@ void RuntimeWorld::RestoreAuthoredState() {
     RefreshPowertrainParticipants();
     for(auto& [id,d]:m_scriptDefinitions)if(const auto* record=FindEntity(id))if(record->authored&&record->definition.body&&d.body){
         d.body->enabled=record->definition.body->enabled;d.body->motion=record->definition.body->motion;
-        m_physics.SetBodyEnabled(RuntimeBody(id),d.body->enabled);
+        m_physics.SetBodyEnabled(RuntimeBody(id),PlanetResidency::CollisionEnabled(m_planets,d,d.body->enabled));
     }
     ++m_entityVersion;
     RebuildCelestialParticipants();

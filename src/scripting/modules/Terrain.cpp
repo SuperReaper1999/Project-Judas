@@ -322,6 +322,7 @@ JSValue HandleTerrain(BindingContext &context, const std::string &op, int argc,
             JS_SetPropertyStr(c, o, entry.first, JS_NewFloat64(c, entry.second));
         JS_SetPropertyStr(c, o, "center", preciseVector(planet->surface.settings.center));
         JS_SetPropertyStr(c, o, "collisionReady", JS_NewBool(c, stats.collisionReady));
+        JS_SetPropertyStr(c, o, "viewSettled", JS_NewBool(c, stats.viewSettled));
         JS_SetPropertyStr(c, o, "budgetLimited", JS_NewBool(c, stats.budgetLimited));
         JS_SetPropertyStr(c, o, "error", JS_NewString(c, stats.error.c_str()));
         return o;

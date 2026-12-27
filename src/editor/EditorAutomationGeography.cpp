@@ -7,6 +7,7 @@
 #include "AssetDatabase.h"
 #include "imgui_internal.h"
 
+#include <SDL2/SDL.h>
 #include <cstdio>
 #include <map>
 
@@ -62,16 +63,17 @@ void EditorAutomation::RunHarbourCheck() {
                             "ground view at requested latitude and longitude");
         }
     };
+    const bool atlas=std::string(std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS"))=="atlas";
     const bool corner=std::string(std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS"))=="corner";
-    const bool ridge=std::string(std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS"))=="ridge";
+    const bool ridge=(atlas && frame>=164 && frame<342) || std::string(std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS"))=="ridge";
     const bool cave=std::string(std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS"))=="tunnel";
-    const bool far=!cave && !corner && frame>=176 && frame<237;
+    const bool far=atlas?(frame>=342 && frame<430):(!cave && !corner && frame>=176 && frame<237);
     const PlanetFrame basis{ridge?glm::normalize(glm::dvec3(0,1,1)):corner?glm::normalize(glm::dvec3(1)):far?glm::dvec3(0,-.5,-std::sqrt(.75)):glm::normalize(glm::dvec3(1,0,1)),0};
     const PlanetConstruction::Space space(planet,basis,scene.Settings().worldOrigin);
     auto pointer=[&](float x,float z,int button) {
         const auto &v=ui.workspace.viewport;
         auto point=space.Point({x,0,z});
-        if(corner || cave)point=glm::vec3(PlanetSurface(planet).Point(basis.Basis()*glm::dvec3(x,planet.radius,z))-
+        if(atlas || corner || cave)point=glm::vec3(PlanetSurface(planet).Point(basis.Basis()*glm::dvec3(x,planet.radius,z))-
                                   scene.Settings().worldOrigin);
         auto clip=view.camera.ProjectionMatrix(v.size.x/v.size.y)*view.camera.ViewMatrix()*
                   glm::vec4(point,1);
@@ -87,7 +89,7 @@ void EditorAutomation::RunHarbourCheck() {
         if(frame==at+4 || frame==at+6 || frame==at+8)pointer(x+dx,z+dz,frame==at+8?0:-1);
     };
     auto record=[&](unsigned id) {return PlanetGeography::Find(planet,id);};
-    static std::map<unsigned,std::shared_ptr<const PlanetFeature>> original;
+    static std::map<uint64_t,std::shared_ptr<const PlanetFeature>> original;
     auto check=[&](int at,unsigned count,const char *message) {
         if(frame!=at)return;
         const auto &g=planet.geography;
@@ -102,6 +104,158 @@ void EditorAutomation::RunHarbourCheck() {
     auto snapshot=[&](int at,const char *suffix) {
         if(frame==at)screenshot(std::string(autotest)+"."+suffix+".png");
     };
+    if(std::string(std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS"))=="atlas-focus") {
+        // Opening and F must look down at the actual site, regardless of
+        // which axis was up at the last site. Do not invoke View ground.
+        if(frame==36) {
+            auto *road=record(101);
+            navigationCheck(road && !doc.IsDirty() && !doc.Selected() && app.m_shell.views.Scene().visible &&
+                            glm::dot(view.camera.Forward(),glm::vec3(road->frame.Rotation(planet)[1]))<-.9f &&
+                            view.camera.FocusDistance()>70.f,"opens above the full curved road");
+            screenshot(std::string(autotest)+".entry.png");
+        }
+        auto focus=[&](int at,unsigned id) {
+            choose(at,id);
+            if(frame==at+2) {
+                const auto &box=app.m_shell.views.Scene().bounds;
+                ViewportPointer(box.position+box.size*.5f);
+            }
+            if(frame==at+4 || frame==at+5)
+                ImGui::GetIO().AddKeyEvent(ImGuiKey_F,frame==at+4);
+            if(frame!=at+83)return;
+            auto *f=record(id);
+            const auto &camera=view.camera;
+            navigationCheck(f && doc.Selected()==id && !doc.IsDirty() && app.m_shell.views.Scene().visible &&
+                            glm::dot(camera.Forward(),glm::vec3(f->frame.Rotation(planet)[1]))<-.9f &&
+                            glm::distance(camera.Focus(),scene.Find(id)->transform.position)<5.f,
+                            "Frame selection uses local up without editing");
+            screenshot(std::string(autotest)+"."+std::to_string(id)+".png");
+        };
+        focus(40,106);
+        focus(128,107);
+        focus(216,100);
+        if(frame==302)app.m_quit=true;
+        return;
+    }
+    if(atlas){
+        // UI commands own every feature. Inject coordinates and numeric values,
+        // just as the single-site harness does. Record input-to-observed-frame
+        // latency, including time spent between editor frames.
+        static Uint64 request=0;
+        auto since=[](Uint64 start) {
+            return 1000.*double(SDL_GetPerformanceCounter()-start)/double(SDL_GetPerformanceFrequency());
+        };
+        auto acted=[&](int t,const char *what,const char *item) {
+            if(frame==t)request=SDL_GetPerformanceCounter();
+            click(t,what,item);
+        };
+        auto installed=[&](int lo,int hi,unsigned id,const char *what) {
+            if(frame<lo || frame>hi)return;
+            if(request && record(id)){
+                auto *cache=view.planetPreview.Cached(3);
+                std::fprintf(stderr,"[Atlas] %u %s %.3f ms %zu pages %zu retained %zu rebuilt\n",
+                    id,what,since(request),planet.geography->Pages(),cache?cache->RetainedPreviewTiles():0,
+                    cache?cache->RebuiltPreviewTiles():0);
+                request=0;
+            }
+            if(frame==hi){
+                if(!record(id))std::fprintf(stderr,"[Atlas] %s failed: %s / %s / %s\n",what,
+                   ui.status.c_str(),view.lake.message.c_str(),view.road.message.c_str());
+                navigationCheck(record(id) && scene.Find(id),what);
+            }
+        };
+        auto build=[&](int t,double latitude,double longitude,unsigned id){
+            choose(t);site(t+3,latitude,longitude);
+            if(frame==t+14)if(auto *w=ImGui::FindWindowByName("Inspector")){
+                auto tree=ImHashStr("Building foundation",0,w->GetID("Go to a place"));
+                if(!w->StateStorage.GetInt(tree))ImGui::ActivateItemByID(tree);
+                ui.session.levelBase=true;
+            }
+            if(frame==t+21)if(auto *w=ImGui::FindWindowByName("Inspector")){
+                auto tree=ImHashStr("Building foundation",0,w->GetID("Go to a place"));
+                request=SDL_GetPerformanceCounter();
+                ImGui::ActivateItemByID(ImHashStr("Place foundation",0,tree));
+            }
+            installed(t+22,t+28,id,"level foundation");
+            if(frame==t+28)navigationCheck(record(id) && record(id)->foundation && !record(id)->nodes.empty(),
+                                          "pad owns its ground");
+        };
+        if(frame==10)original.clear();
+        choose(12);site(16,0,45);
+        click(30,"Inspector","Draw water");
+        click(34,"Water draft","Advanced");
+        drag(40,0,12,7,0);
+        acted(52,"Water draft","Apply");
+        installed(53,59,100,"physical harbour pond");
+        back(61);choose(65);
+        click(69,"Inspector","Draw road");
+        place(76,-35,-11);place(83,0,-6);place(90,35,-11);
+        click(98,"Road draft","Grade ground under road");
+        acted(104,"Road draft","Apply & grade");
+        installed(105,112,101,"Harbour road");
+        back(116);choose(120);
+        click(124,"Inspector","Draw water");
+        drag(133,23,13,6,0);
+        acted(144,"Water draft","Apply");
+        installed(145,152,102,"independent pond");
+        snapshot(154,"harbour");
+        if(frame==156 && planet.geography)original=planet.geography->Features();
+        back(158);choose(162);
+        site(166,45,0);
+        if(frame==178)view.camera.Dolly(-4);
+        click(181,"Inspector","Draw road");
+        click(187,"Road draft","Crossroads");
+        place(193,1.4f,0);
+        click(202,"Road draft","Grade ground under road");
+        acted(206,"Road draft","Apply & grade");
+        installed(207,214,103,"Highlands X");
+        for(int n=0;n<2;++n) {
+            const int t=216+n*44;
+            const int side=n?-1:1;
+            click(t,"Road draft","Start another road or junction");
+            place(t+6,0,side*35);
+            place(t+13,1.4f,side*11);
+            click(t+19,"Road draft","Join end to junction");
+            if(frame==t+25)navigationCheck(view.road.links[1].node==103,"joined Highlands approach");
+            acted(t+29,"Road draft","Apply road");
+            installed(t+30,t+38,104+n,"Highlands approach");
+        }
+        snapshot(300,"highlands");
+        if(frame==301)view.camera.Dolly(8);
+        snapshot(306,"junction");
+        if(frame==308)view.camera.Dolly(-4);
+        back(304);
+        build(309,44.985,.118,106);
+        build(342,-30.018,179.941,107);
+        choose(375);site(379,-30,180);
+        click(395,"Inspector","Draw water");
+        click(401,"Water draft","Ocean");
+        if(frame==407)view.lake.level=-9;
+        acted(411,"Water draft","Apply");
+        installed(412,419,108,"Southern coast");
+        snapshot(422,"southern");
+        back(425);
+        build(430,-.044,44.918,109);
+        key(462,ImGuiKey_Z);
+        if(frame==468)navigationCheck(record(108) && !record(109),"Undo only the last building site");
+        key(470,ImGuiKey_Y);
+        if(frame==476)navigationCheck(record(109) && record(108),"Redo after visiting distant sites");
+        choose(480);site(483,0,45);
+        key(497,ImGuiKey_S);
+        snapshot(505,"return");
+        if(frame==511) {
+            navigationCheck(!doc.IsDirty() && planet.geography && planet.geography->Features().size()==10 &&
+                record(100) && record(100)->cell && record(108) && record(108)->ocean && record(109),
+                "saved three settlements");
+            for(auto &[id,p]:original)navigationCheck(record(id)==p.get(),"away edits share untouched Harbour source");
+            if(planet.geography)for(auto &[id,p]:planet.geography->Features())
+                std::fprintf(stderr,"[Atlas source] %llu %s %zu\n",static_cast<unsigned long long>(id),
+                             p->revision.c_str(),p->nodes.size());
+            original.clear();
+            app.m_quit=true;
+        }
+        return;
+    }
     if(std::string(std::getenv("JUDAS_EDITOR_AUTOTEST_COMMANDS"))=="ocean") {
         choose(12);site(16,0,45);
         click(30,"Inspector","Draw water");
@@ -382,6 +536,38 @@ void EditorAutomation::RunHarbourCheck() {
         if(frame==43)pointer(0,0,0);
         if(frame==47)navigationCheck(!doc.IsDirty() && ui.session.stampPath.empty() &&
                        ui.session.active==EditorToolSession::Select,"cancel before first stroke");
+        // Time the actual route from mouse event submission to the first
+        // editor frame that can observe a preview or a published revision.
+        static Uint64 pressed=0,released=0;
+        static std::shared_ptr<const PlanetGeography> prior;
+        auto brush=[&](int start,int end,const char *label) {
+            if(frame<start || frame>end+3)return;
+            const auto now=SDL_GetPerformanceCounter();
+            auto elapsed=[&](Uint64 t) {
+                return 1000.*double(now-t)/double(SDL_GetPerformanceFrequency());
+            };
+            if(frame==start) {
+                pressed=now;
+                released=0;
+                prior=planet.geography;
+            }
+            if(pressed && !ui.session.stampPath.empty()) {
+                std::fprintf(stderr,"[Atlas brush] %s preview %.3f ms\n",label,elapsed(pressed));
+                pressed=0;
+            }
+            if(frame==end)released=now;
+            if(released && planet.geography!=prior) {
+                std::fprintf(stderr,"[Atlas brush] %s publish %.3f ms\n",label,elapsed(released));
+                released=0;
+                prior.reset();
+            }
+            if(frame==end+3)navigationCheck(!pressed && !released,"observed brush preview and publication");
+        };
+        brush(57,63,"raise");
+        brush(78,80,"lower");
+        brush(94,96,"smooth");
+        brush(113,119,"flatten");
+        brush(134,140,"paint");
         click(49,"Inspector","Sculpt across planet");
         drag(55,-12,0,24,0);
         auto &g=planet.geography;
