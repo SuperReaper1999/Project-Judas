@@ -144,7 +144,7 @@ typedef struct JudasAuthorUI {
 enum JudasComponentKind {
     JUDAS_BOX_RENDER = 1, JUDAS_BOX_BODY = 2, JUDAS_POINT_LIGHT = 4,
     JUDAS_RENDER_CAMERA = 8, JUDAS_EMITTER = 16, JUDAS_MOTOR = 32,
-    JUDAS_SCRIPT = 64, JUDAS_MATERIAL = 128
+    JUDAS_SCRIPT = 64, JUDAS_MATERIAL = 128, JUDAS_BOUND_UI = 256 // presence only
 };
 typedef struct JudasComponentEdit {
     uint32_t kind; // one bit per SET_COMPONENT operation

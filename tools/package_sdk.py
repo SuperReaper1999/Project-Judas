@@ -231,8 +231,10 @@ def editor_plugin_files(spec):
     base = "share/judas/editor-plugin/v1/"
     files = {"include/JudasEditorPlugin.h": "src/editor/JudasEditorPlugin.h",
              "bundle.py": "tools/editor-plugin/bundle.py"}
-    for sample in ("Counter", "Review", "Audio", "Drop", "Process", "Room", "PhysicsRoom", "Palette", "Lift", "Outdoor", "Routes"):
+    for sample in ("Counter", "Review", "Audio", "Drop", "Process", "Room", "PhysicsRoom", "Palette", "Lift", "Outdoor", "Routes", "GameBuilder"):
         files[f"examples/{sample}.c"] = f"tools/editor-plugin/{sample}.c"
+    for name in ("beacon_starter.py","status.judasui"):
+        files["examples/"+name]="tools/editor-plugin/"+name
     return {base + dest: src for dest, src in files.items()}
 
 

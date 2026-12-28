@@ -695,3 +695,58 @@ with fresh output directories.
 python3 -B tools/workspace_storage.py run -- python3 -Bu tests/editor-plugin/routes.py build/native build/routes-check
 python3 -B tools/workspace_storage.py run -- python3 -Bu tests/editor-plugin/worker.py build/native build/worker-check
 ```
+
+### Game Builder walkthrough (ABI 6)
+
+**Beacon Run** is a deterministic example of an external tool authoring a
+small game. Its [starter](../tools/editor-plugin/beacon_starter.py) calls
+the SDK scene author to make an empty scene. It supplies WASD and R input
+bindings, a startup scene, the SDK font and licence, and a blank status
+label. It supplies zero objects, scripts, level geometry or rules.
+
+Use a fresh working directory and set `sdk` to the absolute Linux SDK path.
+Review the [sample source](../tools/editor-plugin/GameBuilder.c) before
+enabling this trusted native plugin.
+
+```sh
+kit="$sdk/share/judas/editor-plugin/v1"
+python3 -B "$kit/examples/beacon_starter.py" "$sdk" "$PWD/Beacon"
+mkdir builder
+cc -std=c11 -Wall -Werror -shared -fPIC -I "$kit/include" "$kit/examples/GameBuilder.c" -o builder/plugin.so
+echo '{"schema":1,"id":"builder","version":1}' >builder/plugin.json
+panels=$(python3 -B "$kit/bundle.py" "$PWD/builder")
+JUDAS_EDITOR_PLUGINS="$panels" "$sdk/judas_editor" "$PWD/Beacon/Beacon.judasproj"
+```
+
+Enable **Game Builder** from the editor plugin menu. Preview and apply
+the arena, check and apply the rules, preview and apply the HUD, then read
+the rules and preview and apply their attachment. Save. Arena and component
+edits support scene Undo. The new script stays on disk independently.
+The presence-only `JUDAS_BOUND_UI` bit lets the panel recover the binding
+step after Undo. Finish the sample before changing object names or IDs.
+
+Reopen without the plugin. Try moving Beacon in the Inspector. The script
+reads the authored position at startup. Press Play and steer the blue
+courier with WASD, collect gold, then enter the green dock. Red ends the
+run. R restarts. Stop and edit the ordinary scene or the generated
+`Assets/Beacon/behaviour.js`. Use the normal Linux exporter to ship it.
+
+```sh
+"$sdk/judas_editor" "$PWD/Beacon/Beacon.judasproj"
+"$sdk/judas_export" --native "$PWD/Beacon/Beacon.judasproj" "$PWD/build-game"
+mv build-game relocated-game
+./relocated-game/judas
+```
+
+The [qualification driver](../tests/editor-plugin/game_builder.py) takes
+`build`, `cold` or `play` followed by SDK and working directory paths.
+Copy the driver outside the checkout. Hide the source for every stage,
+the bundle for cold reopen and the SDK, bundle and editable project for
+standalone gameplay. The driver activates panel controls and checks source
+hashes, Undo, cold Play and actual input-driven failure, delivery and reset.
+
+This is a one-scene game with scripted proximity rules. HUD layout and
+input bindings are prepared inputs. The plugin uses the current scene,
+component, source and HUD-binding services. It does not create arbitrary
+UI layouts, grade roads, bake terrain navigation or launch exports.
+Specialist services and supervised static navigation have separate tests.

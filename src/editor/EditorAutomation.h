@@ -44,6 +44,7 @@ class EditorAutomation {
     void RunMultiPluginCheck(const std::string &mode);
     void RunPluginCheck(const std::string &mode);
     void RunPaletteCheck(const std::string &mode);
+    void RunBuilderCheck(const std::string &, EditorRequests &);
     void RunRouteCheck(const std::string &, EditorRequests &);
     void RunOutdoorCheck(const std::string &, EditorRequests &);
     std::string outdoorBefore;

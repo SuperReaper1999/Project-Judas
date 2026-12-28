@@ -604,3 +604,80 @@ void EditorAutomation::RunRouteCheck(const std::string &mode, EditorRequests &re
     }
     ++liftStep;
 }
+
+// The driver activates public panel controls only. The external consumer owns
+// every object, component, gameplay source and binding.
+void EditorAutomation::RunBuilderCheck(const std::string &mode, EditorRequests &requests) {
+    if (autotestFrame<12) return;
+    auto &plugins=app.m_shell.plugins;
+    auto *entry=plugins.Find("builder");
+    auto &doc=app.m_document;
+    auto &scene=doc.GetScene();
+    auto c=app.Context(requests);
+    auto check=[&](bool ok,const char *label){
+        navigationCheck(ok,label);
+        if (!ok) app.m_quit=true;
+        return ok;
+    };
+    if (app.m_project.Settings().name!="Beacon Starter") { check(false,"wrong project"); return; }
+    auto ready=[&]{
+        auto *player=scene.Find(1);
+        return scene.Objects().size()==8 && player && player->ui && player->scripts.size()==1 &&
+               c.assets.Find(player->scripts.front().asset) && scene.Find(2) && scene.Find(2)->render;
+    };
+    if (mode=="builder-cold") {
+        if (!authorPlayFrames) {
+            if (!check(!entry && ready() && !doc.IsDirty(),"ordinary cold game without builder")) return;
+            doc.Select(2);
+            requests.play=true;
+            ++authorPlayFrames;
+        } else if (app.m_panels.mode==EditorMode::Play && ++authorPlayFrames==40) {
+            check(c.runtime && c.runtime->RuntimeDefinition(1),"cold player in Play");
+            requests.stop=true;
+        } else if (authorPlayFrames>=40 && app.m_panels.mode==EditorMode::Edit) {
+            check(ready() && !doc.IsDirty(),"game unchanged after Stop");
+            app.m_quit=true;
+        }
+        return;
+    }
+    if (!entry) { check(false,"missing Game Builder"); return; }
+    if (autotestFrame==12) {
+        check(scene.Objects().empty() && !doc.IsDirty() && plugins.Act(*entry,EditorPluginHost::Action::Enable),
+              "empty scene before enabling builder");
+        return;
+    }
+    auto *panel=ImGui::FindWindowByName(entry->host.WindowName().c_str());
+    if (autotestFrame==15) {
+        auto *dock=ImGui::FindWindowByName("Hierarchy");
+        if (!check(panel && dock && dock->DockId,"builder dock")) return;
+        ImGui::DockBuilderDockWindow(panel->Name,dock->DockId);
+    }
+    if (autotestFrame==17 && panel) ImGui::SetWindowFocus(panel->Name);
+    if (autotestFrame<20 || autotestFrame<liftAt) return;
+    auto status=entry->selection.AuthorStatus();
+    if (status==JUDAS_SCRIPT_CHECKING) return;
+    if (status==JUDAS_SCENE_REJECTED) { check(false,entry->selection.AuthorMessage().c_str()); return; }
+    const char *steps[]={"Preview arena","Discard","Preview arena","Apply","Check rules","Apply",
+                         "Preview HUD","Apply","Read rules","Preview rules","Apply"};
+    if (liftStep==2 && !check(scene.Objects().empty() && !doc.CanUndo(),"discard leaves blank")) return;
+    if (liftStep==4) {
+        if (!check(scene.Objects().size()==8 && doc.CanUndo(),"arena built")) return;
+        doc.Undo();
+        if (!check(scene.Objects().empty(),"arena undo")) return;
+        doc.Redo();
+    }
+    if (liftStep==11) {
+        if (!check(ready(),"builder authored the game")) return;
+        doc.Undo();
+        if (!check(scene.Find(1)->scripts.empty() && scene.Find(1)->ui,"attachment undo keeps HUD")) return;
+        doc.Redo();
+        std::string error;
+        check(ready() && doc.Save(error),"builder game saved");
+        app.m_quit=true;
+        return;
+    }
+    auto label=steps[liftStep++];
+    if (!check(panel && !panel->Hidden && (std::string(label)!="Apply" || status==JUDAS_SCENE_READY),label)) return;
+    ImGui::ActivateItemByID(panel->GetID(label));
+    liftAt=autotestFrame+5;
+}

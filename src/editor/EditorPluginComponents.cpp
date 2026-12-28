@@ -74,6 +74,7 @@ bool AssetReceipt(const EditorContext &c, const std::string &id, uint32_t kind, 
 JudasComponentView Describe(const SceneObject &o, const Scene &scene) {
     JudasComponentView view{};
     auto &v = view.values;
+    if (o.ui) view.present |= JUDAS_BOUND_UI;
     const bool box = o.render && o.render->shape == SceneShape::Box;
     if (box) {
         view.present |= JUDAS_BOX_RENDER;
