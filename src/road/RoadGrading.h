@@ -13,7 +13,7 @@ struct Earthworks {
 // repeatedly blend the same sample, or spill into a bridge at its endpoints.
 inline bool Grade(TerrainV2::Source& s,const Bend& bend,const Profile& profile,
                   float shoulder,float clearance,Earthworks& stats,std::string& error,
-                  std::vector<unsigned char>* footprint=nullptr) {
+                  std::vector<unsigned char>* footprint=nullptr, std::vector<float>* strengths=nullptr) {
     if(s.chart || s.storage || s.heights.size()!=size_t(s.samplesX)*s.samplesZ ||
        !(shoulder>=0 && shoulder<=20 && clearance>=.02f && clearance<=1)){
         error="Use an ordinary editable landscape and valid grading dimensions.";
@@ -80,11 +80,13 @@ inline bool Grade(TerrainV2::Source& s,const Bend& bend,const Profile& profile,
     }
     stats={};
     if(footprint)footprint->assign(nearest.size(),0);
+    if(strengths)strengths->assign(nearest.size(),0);
     for(size_t i=0;i<nearest.size();++i){
         auto& c=nearest[i];
         if(c.protect){++stats.protectedSamples;continue;}
         if(c.weight<=0)continue;
         if(footprint)(*footprint)[i]=1;
+        if(strengths)(*strengths)[i]=c.weight;
         float old=s.heights[i],value=glm::mix(old,c.height,c.weight);
         if(!(value>s.bottom && value<s.top)){
             error="Road grade exceeds landscape height limits.";return false;

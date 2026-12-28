@@ -52,7 +52,7 @@ void Image(EditorViewSurface &surface, Renderer &renderer, RenderTargetHandle &t
 }
 } // namespace
 void WorldSketch::Draw(const glm::mat4 &matrix, glm::vec2 position, glm::vec2 size) const {
-    if (handles.empty() && faces.empty()) return;
+    if (handles.empty() && faces.empty() && magnets.empty()) return;
     auto *draw = ImGui::GetWindowDrawList();
     const auto fill = warning ? IM_COL32(194, 99, 14, 165) : water ? IM_COL32(18, 156, 226, 134) :
                       ghost ? IM_COL32(66, 195, 161, 110) : IM_COL32(29, 42, 55, 167);
@@ -90,6 +90,16 @@ void WorldSketch::Draw(const glm::mat4 &matrix, glm::vec2 position, glm::vec2 si
         }
     }
     const float radius = ImGui::GetFontSize() * .37f;
+    for (const auto &m : magnets) {
+        auto v = matrix * glm::vec4(m.point, 1);
+        if (v.z+v.w<=0) continue;
+        const auto p=project(v);
+        const auto colour=m.available?IM_COL32(86,247,205,255):IM_COL32(255,158,98,230);
+        draw->AddCircle(p,radius+3,IM_COL32(12,28,38,230),24,4.f);
+        draw->AddCircle(p,radius+3,colour,24,2.f);
+        draw->AddLine({p.x-4,p.y},{p.x+4,p.y},colour,2.f);
+        if(m.available)draw->AddLine({p.x,p.y-4},{p.x,p.y+4},colour,2.f);
+    }
     for (size_t i=0; i<handles.size(); ++i) {
         auto v = matrix * glm::vec4(handles[i], 1);
         if (v.z + v.w <= 0) continue;

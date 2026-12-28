@@ -289,7 +289,7 @@ void EditorAutomation::RunHarbourCheck() {
             click(t,"Road draft","Start another road or junction");
             place(t+6,0,side*35);
             place(t+13,1.4f,side*11);
-            click(t+19,"Road draft","Join end to junction");
+            if(frame==t+19 && !view.road.links[1].node)click(t+19,"Road draft","Join nearest end");
             if(frame==t+25)navigationCheck(view.road.links[1].node==103,"joined Highlands approach");
             acted(t+29,"Road draft","Apply road");
             installed(t+30,t+38,104+n,"Highlands approach");
@@ -526,7 +526,7 @@ void EditorAutomation::RunHarbourCheck() {
             float x=n==2?1:n==3?-1:0,z=n==0?1:n==1?-1:0;
             place(t+14,39*x,(n==1?55:34)*z);
             place(t+21,1.4f+11*x,11*z);
-            click(t+27,"Road draft","Join end to junction");
+            if(frame==t+27 && !view.road.links[1].node)click(t+27,"Road draft","Join nearest end");
             if(frame==t+30){
                 if(!view.road.links[1].node)std::fprintf(stderr,"[Ridge] join: %s\n",view.road.message.c_str());
                 navigationCheck(view.road.links[1].node==1100 && record(1100) &&

@@ -20,9 +20,22 @@ struct EndLink {
     bool operator==(const EndLink& b) const {return node==b.node && layout==b.layout && port==b.port;}
     bool operator!=(const EndLink& b) const {return !(*this==b);}
 };
+// A temporary request against a particular through-road revision. Applied
+// roads store only ordinary, independently editable junction port links.
+struct Branch {
+    unsigned long long owner=0;
+    unsigned row=0;
+    std::string mesh;
+    float fraction=0;
+    unsigned end=0;
+    bool operator==(const Branch& b) const {
+        return owner==b.owner && row==b.row && mesh==b.mesh && fraction==b.fraction && end==b.end;
+    }
+};
+struct SnapIndex;
 struct Draft : Profile {
     std::array<EndLink,2> links{};
-    bool loop=false;
+    bool loop=false, explicitEnds=false;
     int layout=0;
     unsigned long long landscape=0, gradeNeighbour=0;
     float shoulder=3, clearance=.08f;
@@ -37,6 +50,10 @@ struct Draft : Profile {
     std::string earthwork;
     int selected = -1;
     bool dragging = false;
+    bool magnets = true, extendStart = false, closeClick = false;
+    Branch branch;
+    // Pairing is deliberate. Recheck the other mesh and position on Apply.
+    std::array<std::string,2> expectedPeer{};
     // Session only. Applied and reloaded roads never opt into placement implicitly.
     bool followTerrain = true;
     std::string groundWarning; // Inspector preview only, outside the recipe
@@ -58,5 +75,5 @@ bool Lift(Draft&,EditorContext&,std::string&);
 bool Apply(Draft&, EditorContext&, std::string& error, bool grade=false);
 void Controls(Draft&, EditorContext&, TerrainV2Editor*);
 void Footer(Draft&, EditorContext&, TerrainV2Editor*);
-bool Tool(Draft&, EditorContext&, DebugLineList&, bool, glm::vec3 origin, glm::vec3 direction, TerrainV2Editor*, WorldSketch&);
+bool Tool(Draft&, EditorContext&, DebugLineList&, bool, glm::vec3 origin, glm::vec3 direction, TerrainV2Editor*, WorldSketch&, std::shared_ptr<const SnapIndex>&);
 }

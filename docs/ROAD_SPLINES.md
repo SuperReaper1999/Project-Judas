@@ -28,7 +28,7 @@ Earlier revisions can still be referenced by other scenes.
 
 Use 2–256 points and a 2–32 m base width. Keep the root unparented with identity
 rotation and scale. Avoid overlapping bends and coplanar ground colliders.
-Junctions and grading are separate authoring operations. The player loads baked
+Grading always needs an explicit choice. The player loads baked
 assets and does no spline sampling.
 
 Run the desktop integration check with a built editor and exporter using
@@ -38,7 +38,7 @@ a copy of Vehicle V2 Workshop with steering and throttle inputs.
 
 To draw a local bend across a cube seam select the planet, then **Draw road**. See [Planet construction sites](PLANETARY_TERRAIN.md#planet-construction-sites). The planar workflow below has separate limits.
 New planetary approaches share a curved frame with their junction.
-Choose **Join end to junction** explicitly. Keep graded shoulders
+Finish on an entrance ring or use **Join nearest end**. Keep graded shoulders
 separate. A protected bridge checks the waterline at the banked edges.
 The automated Ridge drive in `tests/world02/ridge.py` uses a moved
 four-way junction at latitude 45°, longitude 0°. It compares live tyre
@@ -175,6 +175,58 @@ Use JUDAS_TEST_ROAD_TERRAIN=1 with the Workshop test above for the graded
 drive. Run the isolated checks with
 `c++ -std=c++20 -Isrc tests/RoadGradingTests.cpp -o /tmp/road-grade && /tmp/road-grade`.
 
+## Connect and extend roads on Experimental
+
+With **Snap connections** on, point at a free end ring. Green means the
+section looks compatible. Hover checks the actual approach and shows the
+suggested action or the reason it is blocked. Click the ring while drawing,
+start from it, or drag a loose endpoint there and release. Apply confirms
+the preview. Turn off snapping to pass a road without connecting.
+
+- To keep drawing from an existing road, select it, choose **Edit road**,
+  enable drawing and click either end. Choose **Extend road from start**
+  or **Extend road from end**. Drag a point to reshape a bend.
+- To make a circuit, draw at least three points and click the first
+  point again, or choose **Close loop** with both ends free. Use **Open
+  loop** to edit the two ends independently.
+- To join separate roads, match their section, end width and pavement.
+  Leave room to approach from outside each end. Each road keeps its own
+  identity and materials. The tip matches the target bank and direction,
+  with a lead control on each side. Move either joined endpoint in the
+  spline tool and Apply to update its neighbour too. To separate them,
+  select the point, **Disconnect selected end** and Apply. The geometry
+  stays in place until edited.
+- For a T, finish on the straight part of a through-road, or start
+  there and click out to one side. The preview shows the real footprint.
+  Apply replaces that part of the road with a junction and three joined
+  approaches. The first half retains the original road ID. Use a level,
+  open two-lane road 5–12 m wide with a constant section near the T,
+  without pavement, repeated models or bridges. Allow 1.2 road widths
+  plus at least 1 m on each side, clear of other alignment handles.
+  The side road needs that much room too. A steep, banked or tight
+  bend can require a different location. Use an explicit **Crossroads**
+  for a four-way connection.
+
+On planar terrain choose **Grade ground under road** before applying
+to cut and fill the changed pieces in the same edit. The deck takes
+precedence over nearby shoulders. Connected tiles share their rim
+samples. Check clearance in Scene. Existing cuts outside the edited
+footprint remain until you reshape the landscape. On a planet, independently
+owned shoulders still cannot overlap. Split an ungraded road there.
+A nearby road can only join in a compatible construction frame.
+As with junctions, keep connected objects at their baked transforms.
+
+Undo before Apply acts on the draft. After Apply a single scene Undo
+restores the changed roads, colliders and terrain. Save the scene to keep
+the network. The desktop regression uses the Workshop car, two tiles,
+a T, an end join and a loop. It probes the width of all four connections
+on both sides and drives the through route in Editor Play and a moved
+standalone export.
+
+```sh
+python3 -B tools/workspace_storage.py run -- python3 -B tests/desktop_road_connections.py build/native build/road-connections
+```
+
 ## Junctions and route networks
 
 Choose **Draw road** on a landscape. Select a junction shape and click once
@@ -182,12 +234,12 @@ to place its centre, or press and drag to aim it. Drag the centre to move
 the entire junction. Drag its second handle to turn or resize it. The arrows
 mark connection points. **Apply junction** leaves the ground alone. Grading
 also works for a level T, crossroads or roundabout on planar ground without
-volume edits. It preserves the raised island and kerb. Grade approaches
-separately. The full **Layout** list in **Advanced road settings** includes
+volume edits. It preserves the raised island and kerb. Grade new approaches
+when you draw them. The full **Layout** list in **Advanced road settings** includes
 merges, splits and rail switches.
 
 After applying a junction, use **Start another road or junction** to draw
-an approach. Placing an endpoint nearby does not connect it automatically.
+an approach. Look for the entrance ring and the join preview.
 
 - T-junction and crossroads use a two-lane section. The extra T arm goes
   right looking from the centre toward the heading handle.
@@ -220,7 +272,7 @@ startup and saves on the ring.
 
 To connect, draw a matching open spline with its endpoint within 5 m of a
 junction arrow. Choose the same section and end width. Select the endpoint,
-click **Join end to junction**, then Apply. The command levels the
+click **Join nearest end** if the ring hasn't already snapped, then Apply. The command levels the
 end bank and inserts a dedicated alignment handle just inside the approach.
 Leave at least 1 m of straight run outside the junction. The Inspector lists
 the junction and port for each joined end. A nearby unjoined road stays
@@ -233,13 +285,14 @@ handles in the spline tool. Keep them level. **Apply junction** rebuilds the
 junction and each explicitly connected approach. The endpoint and its
 adjacent alignment handle follow the same port, keeping the lead length.
 Other controls stay fixed. Use scene Undo/Redo for the entire change and
-save the scene. Check terrain clearance separately. There is no automatic
-grading. Use the spline handles for this workflow. Generic Transform edits
+save the scene. Choose grading explicitly to reshape planar ground beneath
+the changed pieces. Use the spline handles for this workflow. Generic Transform edits
 bypass the spline operation and can invalidate a connection.
 
 A joined route stores the scene object ID, layout and port ordinal per end
-in its version 5 road source. Earlier recipes still load with their original
-geometry. Rejoin legacy ends explicitly to enable following. A port takes
+in its road source. Junction links use version 5 or 6. Version 7 also
+records reciprocal road ends and preserves explicit disconnection. Earlier
+recipes still load with their original geometry. Rejoin legacy ends explicitly to enable following. A port takes
 one approach. Tied mouths, mismatched profiles, missing sources, protected
 approaches and bends too tight to cook require correction before moving.
 Cook failures can leave unreferenced asset revisions. The scene changes
@@ -256,7 +309,8 @@ baked meshes and colliders only. Crossing existing splines does not cut them.
 Export again after changing the scene. Each piece records its scene object
 and mesh IDs, ports and directed movement polylines in scene coordinates.
 A junction mouth needs an explicit link and coincident compatible ports
-with opposite tangents. Ordinary spline-to-spline joins remain geometric. Each
+with opposite tangents. Legacy unbound spline pairs can still match geometrically.
+Direct connections check both object IDs and end identities. Each
 pair can be crossed when the movement directions allow it. The graph is
 authoring data for future navigation, not a runtime traffic controller.
 

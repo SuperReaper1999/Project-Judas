@@ -321,11 +321,14 @@ its local position.
   footprint. Reapply grading when adjusting a graded route.
 - Choose **Crossroads** or **T-junction**, click to place it, then apply.
   **Start another road or junction** keeps the network frame. Draw
-  toward an entrance and use **Join end to junction** within 5 m.
+  toward an entrance ring or use **Join nearest end** within 5 m.
   Applying a move or rotation to the junction updates all linked ends
   together. Undo restores all the previous meshes. A route drawn from
   another place can join a first matching entrance on the same planet.
   Both ends of a through road must share one network frame.
+- [Connect and extend roads](ROAD_SPLINES.md#connect-and-extend-roads-on-experimental)
+  in the same local construction frame. The magnetic rings also work at
+  free road ends. A new T can split a level, ungraded stretch.
 - Grade the junction and keep overlapping approaches ungraded. Independent
   ground claims cannot share a shoulder. For a water crossing choose the
   start point, enable **Bridge to next point** in the advanced point

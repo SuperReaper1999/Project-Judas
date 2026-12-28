@@ -16,6 +16,7 @@
 #include "Prefab.h"
 #include "RetargetPanel.h"
 #include "RuntimeWorld.h"
+#include "RoadJunction.h"
 #include "SceneSerialization.h"
 #include "SceneSession.h"
 #include "ScreenshotWriter.h"
@@ -1100,7 +1101,8 @@ void EditorAutomation::RunCommandCheck(const char *route) {
     const bool site=std::string(route).find("site-")==0;
     const bool roadStrip = std::string(route) == "site-strip" || std::string(route) == "terrain-strip";
     const bool roadTee = std::string(route)=="site-tee" || std::string(route) == "terrain-tee";
-    const bool roadBlock = roadStrip || roadTee || std::string(route)=="site-cross" || std::string(route) == "terrain-cross";
+    const bool roadJoin = std::string(route) == "terrain-join";
+    const bool roadBlock = roadJoin || roadStrip || roadTee || std::string(route)=="site-cross" || std::string(route) == "terrain-cross";
     const bool releaseRiver = std::string(route) == "terrain-release";
     const bool planetRiver = std::string(route) == "site-gridriver";
     const bool riverBlock = planetRiver || releaseRiver || std::string(route) == "site-river" || std::string(route) == "terrain-river";
@@ -1132,7 +1134,8 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         if (frame == 12) {
             doc.Select(site ? 10 : (roadBlock || waterBlock) ? 50 : 1);
             if (roadBlock || waterBlock) viewport.camera.SetPose({}, 180.f, -87.f);
-            viewport.camera.LookAt(glm::vec3(0), 48);
+            if(roadJoin)viewport.camera.LookAt({-5,0,-16},90);
+            else viewport.camera.LookAt(glm::vec3(0), 48);
         }
         if (frame == 16) screenshot(std::string(autotest) + ".terrain.png");
         if (frame == 18 || (!roadBlock && !waterBlock && frame == 60)) {
@@ -1237,6 +1240,165 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                     if (o.landscape && o.landscape->asset != (site?originalSite[o.id]:"9ee34b6e47363c25384e6c54c60fdb58")) ++count;
                 return count;
             };
+            if(roadJoin){
+                using namespace RoadSpline;
+                auto button=[&](int at,const char *label){activate(at,"Road draft",label);};
+                const auto newRoad="Start another road or junction";
+                auto evidence=[&](const char* step){
+                    std::fprintf(stderr,"[connection] %s owner=%llu points=%zu start=%llu end=%llu T=%llu grade=%u %s\n",
+                                 step,r.object,r.points.size(),r.links[0].node,r.links[1].node,r.branch.owner,
+                                 revisions(),r.message.c_str());
+                    screenshot(std::string(autotest)+"."+step+".png");
+                };
+                auto count=[&]{
+                    unsigned n=0;
+                    for(const auto &o:doc.GetScene().Objects())
+                        if(o.render && o.body && o.body->shape==SceneShape::TriangleMesh && o.name!="Ground")++n;
+                    return n;
+                };
+                auto pointer=[&](float x,float z,int state){
+                    auto v=ui.workspace.viewport;
+                    const auto clip=viewport.camera.ProjectionMatrix(v.size.x/v.size.y) *
+                                    viewport.camera.ViewMatrix()*glm::vec4(x,0,z,1);
+                    ViewportPointer(v.position+v.size*glm::vec2(1+clip.x/clip.w,1-clip.y/clip.w)*.5f,state);
+                };
+                // Unmodified Workshop car. Draw a level through-road, then
+                // point into the middle rather than picking a junction shape.
+                button(26,"Follow landscape");
+                place(30,-14,24);
+                place(38,-14,-18);
+                button(46,"Apply road");
+                if(frame==50){
+                    evidence("through");
+                    navigationCheck(r.object && r.points.size()==2 && !revisions() && !r.followTerrain,"applied through-road");
+                }
+                button(52,newRoad);
+                button(56,"Follow landscape");
+                const bool reverse=width==1920;
+                const unsigned joinEnd=reverse?0:1;
+                place(60,reverse?-14:13,-2);
+                if(frame==67)pointer(reverse?13:-14,-2,-1);
+                if(frame==70)evidence("hover");
+                place(72,reverse?13:-14,-2);
+                if(frame==78){
+                    evidence("split");
+                    navigationCheck(r.branch.owner && !revisions() && r.points.size()==3 && count()==1,"T preview only");
+                }
+                chord(80,ImGuiKey_Z);
+                if(frame==85)navigationCheck(r.branch.owner==(reverse?1100u:0u) && r.points.size()==1 &&
+                    count()==1 && !revisions() && (reverse?std::abs(r.points.front().x+14)<.2f:
+                    std::abs(r.points.front().x-13)<.2f),"undo T keeps the exact first anchor");
+                chord(87,ImGuiKey_Y);
+                button(94,"Grade ground under road");
+                button(99,"Apply & grade");
+                if(frame==103){
+                    evidence("joined");
+                    navigationCheck(r.links[joinEnd].layout==Tee && !r.branch.owner && count()==4 && revisions()==2,"split and grade both beds");
+                }
+                chord(105,ImGuiKey_Z);
+                if(frame==110)navigationCheck(count()==1 && !revisions(),"undo restores unsplit road and both tiles");
+                chord(112,ImGuiKey_Y);
+                if(frame==118)navigationCheck(count()==4 && revisions()==2,"redo three approaches and junction");
+                button(120,newRoad);
+                button(124,"Follow landscape");
+                place(129,-14,reverse?-18:-57);
+                if(!reverse && std::getenv("JUDAS_TEST_DRAG_END")){
+                    place(135,-14,-30);
+                    if(frame==141)pointer(-14,-30,1);
+                    if(frame==143)pointer(-14,-18,-1);
+                    if(frame==145)pointer(-14,-18,0);
+                }else{
+                    if(frame==136)pointer(-14,reverse?-57:-18,-1);
+                    if(frame==139)evidence("magnet");
+                    place(141,-14,reverse?-57:-18);
+                }
+                button(148,"Grade ground under road");
+                button(152,"Apply & grade");
+                EditorRequests requests;
+                auto ctx=app.Context(requests);
+                auto pair=[&]{
+                    Draft a,b;
+                    if(!Load(a,ctx,r.object) || !a.links[joinEnd].node || a.links[joinEnd].layout ||
+                       !Load(b,ctx,a.links[joinEnd].node) || a.links[joinEnd].port!=1 || b.links[1]!=EndLink{a.object,0,joinEnd})return false;
+                    auto p=a.points[reverse?0:a.points.size()-1],q=b.points.back();
+                    return glm::distance(p,q)<.0001f && glm::dot(glm::normalize(p-a.points[reverse?1:a.points.size()-2]),
+                                                 glm::normalize(q-b.points[b.points.size()-2]))<-.99999f;
+                };
+                auto moved=[&]{return r.points.size()>=3 && r.points[reverse?0:r.points.size()-1].z<-20;};
+                if(frame==158){
+                    evidence("direct");
+                    navigationCheck(pair() && count()==5,"reciprocal road ends and tangents");
+                    auto invalid=r;
+                    invalid.width+=1;
+                    const auto baseline=doc.Generation();
+                    std::string why;
+                    navigationCheck(!Apply(invalid,ctx,why,true) && !why.empty() && pair() &&
+                                    baseline==doc.Generation(),"incompatible join leaves scene and both beds alone");
+                }
+                button(160,"Draw road");
+                if(frame==164)pointer(-14,-18,-1);
+                if(frame==166)pointer(-14,-18,1);
+                if(frame==169)pointer(-14,-21,-1);
+                if(frame==172)pointer(-14,-21,0);
+                button(178,"Grade ground under road");
+                button(183,"Apply & grade");
+                if(frame==188){
+                    evidence("moved");
+                    navigationCheck(pair() && moved() && !ui.session.roadDirty,"move both ends on Apply");
+                }
+                chord(191,ImGuiKey_Z);
+                if(frame==196)navigationCheck(pair() && !moved(),"undo shared endpoint");
+                chord(198,ImGuiKey_Y);
+                button(205,"Draw road");
+                place(210,-14,-21);
+                button(217,"Disconnect selected end");
+                button(222,"Apply road");
+                if(frame==227){
+                    evidence("detached");
+                    Draft loose;
+                    const auto mate=doc.GetScene().Find(1103);
+                    navigationCheck(!pair() && !r.links[joinEnd].node && !ui.session.roadDirty && mate &&
+                        Load(loose,ctx,mate->id) && !loose.links[1].node, "disconnect both applied ends");
+                }
+                chord(230,ImGuiKey_Z);
+                if(frame==235)navigationCheck(pair() && moved(),"undo disconnect restores both");
+                button(238,newRoad);
+                button(242,"Follow landscape");
+                place(246,-3,-26);
+                place(253,14,-26);
+                place(260,14,-46);
+                place(267,-3,-46);
+                place(274,-3,-26);
+                if(frame==280){
+                    evidence("loop");
+                    navigationCheck(r.loop && r.points.size()==4,"close loop by first point");
+                }
+                button(282,"Open loop");
+                place(287,-3,-26);
+                button(294,"Extend road from start");
+                place(298,-9,-26);
+                if(frame==304){
+                    evidence("extend");
+                    navigationCheck(!r.loop && r.points.size()==5 && r.points.front().x<-8,"extend chosen end");
+                }
+                chord(307,ImGuiKey_Z);
+                button(313,"Close loop");
+                button(316,"Grade ground under road");
+                button(320,"Apply & grade");
+                if(frame==325){
+                    std::string why;
+                    const auto exported=ExportGraph(ctx,why);
+                    std::fprintf(stderr,"[connection] graph %s\n",why.c_str());
+                    navigationCheck(r.object && r.loop && count()==6 && exported,"connected graph and closed road");
+                }
+                chord(327,ImGuiKey_S);
+                if(frame==338){
+                    evidence("saved");
+                    navigationCheck(!doc.IsDirty() && !ui.session.roadDirty && count()==6 && revisions()==2,"saved road network");
+                    app.m_quit=true;
+                }
+                return;
+            }
             if (roadStrip) {
                 place(30,-17,0);
                 place(38,0,1);

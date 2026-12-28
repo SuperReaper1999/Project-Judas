@@ -643,6 +643,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), roadOrigin, roadRay);
 
     sketch.Clear();
+    if (!context.panels.showRoadSpline) roadTargets.reset();
     // A previous Apply result no longer describes the edited shape. Expire
     // its matching footer too, without clearing a newer action's feedback.
     auto refreshFeedback = [&](const auto &before, auto &draft, bool changed) {
@@ -692,14 +693,14 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         before.dragging = false;
         before.dragSurface.reset();
         roadActive = drawLocal(road,road.landscape,session.active==Tool::Route,[&](auto &lines,auto eye,auto ray) {
-            return RoadSpline::Tool(road,context,lines,viewportOwnsMouse && !brushOwns,eye,ray,terrain,sketch);
+            return RoadSpline::Tool(road,context,lines,viewportOwnsMouse && !brushOwns,eye,ray,terrain,sketch,roadTargets);
         });
         if (session.resetRoad || before.scene != road.scene) {
             roadHistory.Clear();
             session.resetRoad = false;
         } else {
             const auto inputs = [](const auto &d) {
-                return std::tie(d.object, d.mesh, d.points, d.links, d.loop, d.layout, d.landscape, d.gradeNeighbour, d.shoulder, d.clearance,
+                return std::tie(d.object, d.mesh, d.points, d.links, d.branch, d.loop, d.layout, d.landscape, d.gradeNeighbour, d.shoulder, d.clearance,
                                 d.kind, d.width, d.walk, d.kerb, d.spacing, d.offset, d.asphalt,
                                 d.paint, d.trim, d.model, d.prop, d.sections);
             };

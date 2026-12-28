@@ -43,6 +43,7 @@ struct EditorSceneViewport {
     std::optional<RoadSpline::Draft> beforeRoad;
     std::optional<LakeBrush::Draft> beforeWater;
     RoadSpline::Draft road;
+    std::shared_ptr<const RoadSpline::SnapIndex> roadTargets;
     LakeBrush::Draft lake;
     EditorDraftHistory<RoadSpline::Draft> roadHistory;
     EditorDraftHistory<LakeBrush::Draft> lakeHistory;

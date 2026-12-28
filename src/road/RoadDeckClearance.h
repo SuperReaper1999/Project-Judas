@@ -68,7 +68,7 @@ inline bool ClearDeck(TerrainV2::Source& grid,const Bend& bend,glm::vec3 transla
 // lowest incident triangle height to allow for roundoff in the cooked plane.
 inline bool GradePlanarDeck(TerrainV2::Source& grid,const MeshData& deck,glm::vec3 translation,
                             float shoulder,float clearance,std::string& error,
-                            std::vector<unsigned char>* footprint=nullptr){
+                            std::vector<unsigned char>* footprint=nullptr, std::vector<float>* strengths=nullptr){
     if(deck.indices.empty() || !(shoulder>=0 && shoulder<=20 && clearance>=.02f && clearance<=1)){
         error="Use a planar deck and valid grading dimensions";
         return false;
@@ -101,9 +101,11 @@ inline bool GradePlanarDeck(TerrainV2::Source& grid,const MeshData& deck,glm::ve
     if(!Detail::VisitDeck(grid,deck,translation,shoulder,budget,collect,error))return false;
     bool changed=false;
     if(footprint)footprint->assign(blend.size(),0);
+    if(strengths)strengths->assign(blend.size(),0);
     for(size_t i=0;i<blend.size();++i){
         const auto& sample=blend[i];
         if(footprint && sample.weight>0)(*footprint)[i]=1;
+        if(strengths)(*strengths)[i]=sample.weight;
         if(sample.weight==0 || grid.heights[i]==sample.target)continue;
         const float value=glm::mix(grid.heights[i],sample.target,sample.weight);
         changed|=value!=grid.heights[i];

@@ -1,5 +1,5 @@
 #include "CollisionAsset.h"
-#include "editor/RoadJunction.h"
+#include "editor/RoadConnections.h"
 #include "road/RoadMarkings.h"
 #include "road/AuthoredMarkings.h"
 #include <cassert>
@@ -52,7 +52,87 @@ static void checkMarkings(const Bend& road, float width, Layout layout) {
     }
 }
 
+static void connectedRoads(){
+    using namespace RoadSpline::Connection;
+    std::string why;
+    Draft road;
+    road.object=11;
+    road.mesh="through";
+    road.points={{0,0,40},{0,0,0},{0,0,-40}};
+    road.sections.resize(3);
+    road.asphalt="local-asset";
+    Bend bend;
+    assert(Generate(road.points,road.width,bend,why,true,&road,false,road.sections));
+    unsigned middle=0;
+    for(size_t i=0;i<bend.rows.size();++i)if(bend.rows[i].center.z==0)middle=unsigned(i);
+    assert(middle);
+    const Branch at{road.object,middle,road.mesh,1,1};
+    for(float x:{-30.f,30.f}){
+        Connection::Split result;
+        assert(Divide(road,at,{x,0,0},result,why));
+        assert(result.first.object==road.object && !result.last.object && !result.junction.object);
+        assert(result.last.asphalt==road.asphalt && result.junction.asphalt==road.asphalt);
+        assert(result.first.points.front()==road.points.front() && result.last.points.back()==road.points.back());
+        assert(result.mouths.ports[1].position.x*x>0);
+        for(auto* half:{&result.first,&result.last}){
+            const bool first=half==&result.first;
+            Port p;
+            assert(PortOf(*half,first,p,why) &&
+                   Connectable(p,result.mouths.ports[first?result.firstPort:result.lastPort]));
+        }
+    }
+    for(unsigned attempt=0;attempt<6;++attempt){
+        auto invalid=road;
+        if(attempt==0)invalid.sections.front().bridge=true;
+        if(attempt==1)invalid.sections[1].bank=10;
+        if(attempt==2)invalid.loop=true;
+        if(attempt==3)invalid.mesh="changed";
+        if(attempt==4)invalid.points[1].x+=10;
+        if(attempt==5)invalid.sections[1].scale=1.1f;
+        Connection::Split rejected;
+        assert(!Divide(invalid,at,{30,0,0},rejected,why) && !why.empty());
+    }
+    // Join from either direction to a banked sloping route with an
+    // off-axis lead-in. Sample both edges and the actual triangle surface.
+    for(unsigned end=0;end<2;++end){
+        Draft peer;
+        peer.object=12;
+        peer.points={{0,2,30},{0,0,0}};
+        peer.sections={{1,0},{1,7}};
+        Draft approach;
+        approach.points={{0,0,-.1f},{3,-1.8f,-25},{6,-2,-40}};
+        approach.sections.resize(3);
+        if(end)std::reverse(approach.points.begin(),approach.points.end());
+        auto unchanged=approach;
+        for(unsigned k=0;k<4;++k){
+            auto bad=peer;
+            if(k==0)bad.walk=1;
+            if(k==1)bad.sections[1].scale=1.2f;
+            if(k==2)bad.links[1]={19,Cross,1};
+            if(k==3)bad.sections[0].bridge=true;
+            assert(!Connect(approach,end,bad,1,why));
+            assert(unchanged.points==approach.points && unchanged.sections==approach.sections && !approach.links[end].node);
+        }
+        assert(Connect(approach,end,peer,1,why));
+        assert(approach.links[end].node==12 && approach.points.size()==4);
+        Port a,b;
+        assert(PortOf(approach,end,a,why) && PortOf(peer,1,b,why) && Connectable(a,b));
+        Bend left,right;
+        assert(Generate(peer.points,peer.width,left,why,false,&peer,false,peer.sections));
+        assert(Generate(approach.points,approach.width,right,why,false,&approach,false,approach.sections));
+        auto& r=end?right.rows.back():right.rows.front();
+        for(float f:{-3.5f,0.f,3.5f}){
+            auto p=left.rows.back().center+f*left.rows.back().right;
+            auto q=r.center+(end?-f:f)*r.right;
+            assert(glm::distance(p,q)<1e-5f);
+            assert(supported(left.surface,p) && supported(right.surface,q));
+        }
+    }
+    std::cout<<"Connected roads: branch from either side, banked seams, assets and rejection controls\n";
+}
+
 int main(){
+    connectedRoads();
     // Exercise a rotated assembly with a fixed outer anchor on each arm.
     for(float move:{0.f,2.f})for(float slope:{0.f,.04f}){
         glm::vec3 f(.6f,0,-.8f),r(.8f,0,.6f),origin(7,2,-9);

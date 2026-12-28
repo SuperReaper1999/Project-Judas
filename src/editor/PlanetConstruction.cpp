@@ -20,6 +20,7 @@ void Space::Overlay(const DebugLineList &local,DebugLineList &world,WorldSketch 
     for(auto &line:local.Lines())world.Line(Point(line.a),Point(line.b),line.color);
     for(auto &face:sketch.faces)for(auto &v:face)v=Point(v);
     for(auto &point:sketch.handles)point=Point(point);
+    for(auto &m:sketch.magnets)m.point=Point(m.point);
     if(sketch.warning)for(auto &v:sketch.limit)v=Point(v);
 }
 
