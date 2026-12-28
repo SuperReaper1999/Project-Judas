@@ -29,7 +29,7 @@ class EditorPluginSelection {
     std::vector<std::string> dependencies;
     std::vector<uint64_t> selection;
     std::string projectPath, scenePath, message;
-    uint64_t revision = 0, ticket = 0;
+    uint64_t authorEpoch = 0, revision = 0, ticket = 0;
     uint32_t status = JUDAS_SCENE_IDLE, offset = 0;
     uint64_t sequence = 0;
 };

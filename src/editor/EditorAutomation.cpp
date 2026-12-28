@@ -466,6 +466,7 @@ void EditorAutomation::AfterRender(EditorRequests &deferredRequests) {
         return;
     }
     if (const char *mode = std::getenv("JUDAS_EDITOR_AUTOTEST_PLUGIN")) {
+        if (std::string(mode)=="context") { RunContextCheck(deferredRequests); return; }
         if (std::string(mode)=="builder" || std::string(mode)=="builder-cold") { RunBuilderCheck(mode,deferredRequests); return; }
         if (std::string(mode)=="routes" || std::string(mode)=="routes-cold") { RunRouteCheck(mode,deferredRequests); return; }
         if (std::string(mode).find("outdoor")==0) { RunOutdoorCheck(mode,deferredRequests); return; }

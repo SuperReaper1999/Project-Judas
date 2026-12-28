@@ -145,6 +145,7 @@ bool EditorPlaySession::BeginWorld(EditorContext &context, EditorSceneViewport &
     context.panels.renderPreviewHistory.reset();
     context.panels.playFieldSelection.reset();
     context.panels.mode = EditorMode::Play;
+    context.document.AdvanceContext();
     context.panels.status = scripts ? scriptTools->status : "Playing project scripts; Stop restores authored state";
     // Keys pressed while editing (F to focus, R, Space, ...) must not fire
     // as gameplay requests on the first played frame, and a gizmo drag in

@@ -115,6 +115,7 @@ bool EditorProjectWorkflow::OpenProject(EditorContext &context, EditorProjectSer
     context.panels.uiCanvasPick = {-1, -1};
     ++context.panels.uiPreviewRevision;
     context.project = project;
+    context.document.AdvanceContext();
     ResetEditorHierarchyView(context.panels);
     context.panels.view2D = context.project.Settings().editor2D;
     services.viewport.camera.Set2D(context.panels.view2D);

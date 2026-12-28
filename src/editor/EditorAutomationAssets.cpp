@@ -688,3 +688,78 @@ void EditorAutomation::RunBuilderCheck(const std::string &mode, EditorRequests &
     ImGui::ActivateItemByID(panel->GetID(label));
     liftAt=autotestFrame+5;
 }
+
+void EditorAutomation::RunContextCheck(EditorRequests &requests) {
+    if (autotestFrame < 12) return;
+    auto &plugins = app.m_shell.plugins;
+    auto *entry = plugins.Find("context");
+    auto &doc = app.m_document;
+    auto check = [&](bool ok, const char *label) {
+        navigationCheck(ok, label);
+        if (!ok) app.m_quit = true;
+        return ok;
+    };
+    if (!entry || autotestFrame > 180) { check(false, "context fixture"); return; }
+    auto &host = entry->host;
+    auto *panel = ImGui::FindWindowByName(host.WindowName().c_str());
+    const auto epoch = doc.ContextEpoch();
+    const auto revision = doc.Generation();
+    std::string error;
+    switch (autotestFrame) {
+    case 12:
+        doc.Select(3);
+        check(doc.Selected()==3 && plugins.Act(*entry, EditorPluginHost::Action::Enable), "context enabled");
+        break;
+    case 16:
+        if (check(panel && !panel->Hidden, "prompt visible"))
+            ImGui::ActivateItemByID(panel->GetID("Prompt"));
+        break;
+    case 19: ImGui::GetIO().AddInputCharactersUTF8("café"); break;
+    case 22: ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true); break;
+    case 23: ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false); break;
+    case 28:
+        doc.Select(3);
+        if (check(doc.ContextEpoch()==epoch && panel, "unchanged selection stable"))
+            ImGui::ActivateItemByID(panel->GetID("Preview"));
+        break;
+    case 32:
+        if (!check(entry->selection.AuthorStatus()==JUDAS_SCENE_READY, "pending preview")) return;
+        host.ShowPanel(false);
+        doc.Select(0);
+        doc.Select(3);
+        check(epoch!=doc.ContextEpoch() && doc.Generation()==revision, "hidden selection ABA");
+        break;
+    case 35: case 45: case 55: host.ShowPanel(true); break;
+    case 42:
+        if (!check(entry->selection.AuthorStatus()==JUDAS_SCENE_REJECTED && !doc.IsDirty(), "expired preview")) return;
+        host.ShowPanel(false);
+        if (!check(app.OpenScene(doc.Path(), error), "same path reload")) return;
+        doc.Select(3);
+        check(epoch!=doc.ContextEpoch(), "reload epoch");
+        break;
+    case 52: {
+        host.ShowPanel(false);
+        const auto original = app.m_project.ProjectFile();
+        const char *other = std::getenv("JUDAS_CONTEXT_OTHER");
+        if (!other) { check(false, "second project"); return; }
+        for (const auto &path : {std::string(other), original}) {
+            const auto before = doc.ContextEpoch();
+            if (!check(app.OpenProject(path,error) && before!=doc.ContextEpoch(), "project replacement")) return;
+            // Fresh document counters deliberately collide on the same reused object ID.
+            doc = EditorDocument{};
+            if (!check(app.OpenScene("Scenes/start.judas",error), "matching scene")) return;
+            doc.Select(3);
+            if (!check(doc.Selected()==3 && doc.ContextEpoch()!=epoch, "new identity")) return;
+        }
+        break;
+    }
+    case 63: requests.play=true; break;
+    case 85:
+        if (check(app.m_panels.mode==EditorMode::Play, "context Play")) requests.stop=true;
+        break;
+    case 100:
+        check(app.m_panels.mode==EditorMode::Edit && host.Enabled() && !doc.IsDirty(), "context complete");
+        app.m_quit=true;
+        break;
+    }
+}

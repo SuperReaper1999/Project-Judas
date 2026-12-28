@@ -9,6 +9,8 @@
 #include "TextLayout.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <imgui.h>
 
 const char *PluginComponents::Blocker(const EditorContext &c) {
     const auto &session = c.panels.session;
@@ -26,6 +28,25 @@ const char *PluginComponents::Blocker(const EditorContext &c) {
 }
 
 namespace {
+bool SingleLine(const char *s, size_t capacity) {
+    if (!s || !std::memchr(s, 0, capacity)) return false;
+    for (const auto *p = s; *p; ++p)
+        if (static_cast<unsigned char>(*p) < 32 || *p == 127) return false;
+    std::string error;
+    return ValidTextUTF8(s, error);
+}
+
+int InputText(const char *label, char *value, uint32_t capacity) {
+    if (capacity < 2 || capacity > JUDAS_TEXT_CAPACITY || !SingleLine(label, 97) ||
+        !*label || !SingleLine(value, capacity)) return -1;
+    char buffer[JUDAS_TEXT_CAPACITY];
+    std::strcpy(buffer, value);
+    if (!ImGui::InputText(label, buffer, capacity)) return 0;
+    if (!SingleLine(buffer, capacity)) return -1;
+    std::strcpy(value, buffer);
+    return 1;
+}
+
 JudasLocalPose Pose(const SceneTransform &t) {
     JudasLocalPose pose{};
     const auto angles = EditorDocument::LocalValues(t, EditorDocument::LocalField::RotationDegrees);
@@ -160,7 +181,7 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
         c.panels.status = message = std::move(reason);
     };
     auto stale = [&] {
-        return revision != doc.Generation() || projectPath != c.project.ProjectFile() ||
+        return authorEpoch != doc.ContextEpoch() || revision != doc.Generation() || projectPath != c.project.ProjectFile() ||
                scenePath != doc.Path() || selection != doc.Selection();
     };
     const auto *block = PluginComponents::Blocker(c);
@@ -224,7 +245,12 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
     const auto kind = PluginComponents::AssetKind(asset);
     JudasOutdoorEdit proposal{};
     uint32_t taskKind=0;
-    JudasTaskUI task{};
+    JudasTextUI text{};
+    text.version = JUDAS_TEXT_SERVICE_V1;
+    text.input_text = InputText;
+    text.context.version = JUDAS_CONTEXT_SERVICE_V1;
+    text.context.context_epoch = token ? doc.ContextEpoch() : 0;
+    auto &task = text.context.tasks;
     task.version=JUDAS_TASK_SERVICE_V1;
     task.start_kind=&taskKind;
     if (bake) {
@@ -270,7 +296,7 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
     }
     library.more = it != records.end();
     auto &extension = library.components;
-    extension = {{{}, JUDAS_SCENE_SERVICE_V1, sizeof(JudasTaskUI),
+    extension = {{{}, JUDAS_SCENE_SERVICE_V1, sizeof(JudasTextUI),
                      c.project.IsLoaded() ? c.project.Settings().name.c_str() : nullptr,
                      scene.Settings().name.c_str(), block, message.c_str(), token, generation,
                      scene.NextId(), doc.Selected(), ticket, uint32_t(objects.size()), offset,
@@ -302,7 +328,8 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
         bake=std::make_shared<EditorBakeJob>();
         auto error=bake->Start(c,taskKind);
         if (!error.empty()) return reject(error);
-        revision=generation;
+        authorEpoch = doc.ContextEpoch();
+        revision = generation;
         selection=doc.Selection();
         projectPath=c.project.ProjectFile();
         scenePath=doc.Path();
@@ -323,7 +350,8 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
             if (!error.empty()) return reject(error);
         } catch (const std::exception &e) { return reject(e.what()); }
         script=std::move(draft);
-        revision=generation;
+        authorEpoch = doc.ContextEpoch();
+        revision = generation;
         selection=doc.Selection();
         projectPath=c.project.ProjectFile();
         scenePath=doc.Path();
@@ -392,6 +420,7 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
         if (preview) {
             projectEdit = intent;
             ticket = token;
+            authorEpoch = doc.ContextEpoch();
             revision = generation;
             selection = doc.Selection();
             projectPath = c.project.ProjectFile();
@@ -433,6 +462,7 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
         validation.CommitEdit(false);
         if (!validation.ValidationError().empty()) return reject(validation.ValidationError());
         ticket = token;
+        authorEpoch = doc.ContextEpoch();
         revision = generation;
         selection = doc.Selection();
         projectPath = c.project.ProjectFile();

@@ -32,6 +32,8 @@ public:
 
     const std::string& Path() const { return m_path; }
     bool IsDirty() const { return m_savedDepth != m_undo.size(); }
+    uint64_t ContextEpoch() const { return m_context.value; }
+    void AdvanceContext() { m_context.value = ContextStamp::Next(); }
     uint64_t Generation()const{return m_generation;}
     const std::string& ValidationError()const{return m_validationError;}
     SceneObjectId Selected() const { return m_selected; }
@@ -101,6 +103,14 @@ private:
     // or evicted save point cannot be reached by traversing this branch.
     std::optional<std::size_t> m_savedDepth = 0;
     void MarkSaved();
+    // Assigning a staged document must never resurrect an earlier identity.
+    struct ContextStamp {
+        static uint64_t Next();
+        uint64_t value = Next();
+        ContextStamp() = default;
+        ContextStamp(const ContextStamp&) : value(Next()) {}
+        ContextStamp& operator=(const ContextStamp&) { value = Next(); return *this; }
+    } m_context;
     std::vector<SceneObjectId> m_selection;
     std::map<std::string,std::string> m_componentClipboard;
     std::string m_clipboardPrefix;

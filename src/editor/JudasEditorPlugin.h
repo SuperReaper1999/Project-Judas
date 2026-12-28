@@ -240,6 +240,24 @@ typedef struct JudasTaskUI {
     uint32_t *start_kind;
 } JudasTaskUI;
 
+/* Optional ABI 6 suffixes. Check author.size and each service version.
+   Zero while blocked. Compare for equality only, within this editor process. */
+#define JUDAS_CONTEXT_SERVICE_V1 1u
+typedef struct JudasContextUI {
+    JudasTaskUI tasks;
+    uint32_t version;
+    uint64_t context_epoch;
+} JudasContextUI;
+
+#define JUDAS_TEXT_SERVICE_V1 1u
+#define JUDAS_TEXT_CAPACITY 4096u
+typedef struct JudasTextUI {
+    JudasContextUI context;
+    uint32_t version;
+    /* Draw only. Unique label, caller buffer including NUL. -1 invalid, 0 unchanged, 1 edited. */
+    int (*input_text)(const char *label, char *utf8, uint32_t capacity);
+} JudasTextUI;
+
 // Optional ABI 6 export. Called once on enable. A matching object can open
 // the panel via the Inspector or palette. No draw callback runs in either.
 typedef struct JudasInspectorTool {

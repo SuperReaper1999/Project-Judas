@@ -751,3 +751,33 @@ input bindings are prepared inputs. The plugin uses the current scene,
 component, source and HUD-binding services. It does not create arbitrary
 UI layouts, grade roads, bake terrain navigation or launch exports.
 Specialist services and supervised static navigation have separate tests.
+
+### Delayed replies and panel input (optional ABI 6 extensions)
+
+After checking the scene service, test each suffix independently before
+reading it. Older hosts can still handle immediate requests. Leave delayed
+authoring disabled if the context service is missing.
+
+```c
+const JudasAuthorUI *a = (const JudasAuthorUI *)panel;
+const JudasContextUI *c = (const JudasContextUI *)panel;
+if (a->size < sizeof(*c) || c->version != JUDAS_CONTEXT_SERVICE_V1) return 1;
+const JudasTextUI *t = (const JudasTextUI *)panel;
+if (a->size >= sizeof(*t) && t->version == JUDAS_TEXT_SERVICE_V1 && t->input_text)
+    t->input_text("Prompt", state->prompt, sizeof state->prompt);
+```
+
+Keep a writable, NUL-terminated single-line UTF-8 array in plugin state
+(2–4096 bytes including NUL). Use a stable unique label up to 96 bytes.
+The editor draws the normal text field and handles focus, caret and editing.
+The callback returns 1 on edit, 0 unchanged or −1 for invalid input. Only
+call it during draw. The host retains no pointer to your buffer.
+
+Capture a nonzero `c->context_epoch` and `a->revision` when starting work.
+Compare both again in the draw submitting Preview. Drop mismatches and
+reject zero (editing blocked). Use that draw's fresh token and the normal
+Preview/Apply ticket. Never persist epochs or compare them across processes.
+They are opaque and stable across eligible draws until project replacement,
+scene open/reload, selection change or leaving Edit, including while hidden.
+Returning to the original object cannot recover its old epoch. A document
+edit can still change revision without changing context.

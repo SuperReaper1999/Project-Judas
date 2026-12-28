@@ -21,6 +21,14 @@
 
 #include "SceneSerialization.h"
 #include "Prefab.h"
+#include <atomic>
+
+uint64_t EditorDocument::ContextStamp::Next() {
+    static std::atomic<uint64_t> next{1};
+    const auto value = next.fetch_add(1, std::memory_order_relaxed);
+    if (!value) std::terminate();
+    return value;
+}
 
 namespace {
 constexpr std::size_t kMaxHistory = 200;
@@ -59,6 +67,7 @@ void EditorDocument::NewScene() {
     m_scene.Settings().name = "Untitled scene";
     m_path.clear();m_loadedSource.clear();
     m_savedDepth = 0;
+    AdvanceContext();
     m_selected = kInvalidSceneObjectId;m_selection.clear();
     m_undo.clear();
     m_redo.clear();
@@ -71,6 +80,7 @@ bool EditorDocument::Load(const std::string& path, std::string& outError) {
     m_scene = std::move(loaded);++m_generation;
     m_path = path;m_loadedSource=Source(path);
     m_savedDepth = 0;
+    AdvanceContext();
     m_selected = kInvalidSceneObjectId;m_selection.clear();
     m_undo.clear();
     m_redo.clear();
@@ -177,12 +187,32 @@ void EditorDocument::Redo() {
     PruneSelection();
 }
 
-void EditorDocument::Select(SceneObjectId id,bool toggle){
- if(!toggle){m_selection.clear();if(id&&m_scene.Find(id))m_selection.push_back(id);m_selected=m_selection.empty()?0:id;return;}
- auto it=std::find(m_selection.begin(),m_selection.end(),id);if(it!=m_selection.end())m_selection.erase(it);else if(m_scene.Find(id))m_selection.push_back(id);m_selected=m_selection.empty()?0:m_selection.back();
+void EditorDocument::Select(SceneObjectId id, bool toggle) {
+    if (!toggle) {
+        const auto target = id && m_scene.Find(id) ? id : 0;
+        if (m_selected == target && m_selection.size() == (target ? 1u : 0u)) return;
+        m_selection.clear();
+        if (target) m_selection.push_back(target);
+    } else {
+        auto it = std::find(m_selection.begin(), m_selection.end(), id);
+        if (it != m_selection.end()) m_selection.erase(it);
+        else if (m_scene.Find(id)) m_selection.push_back(id);
+        else return;
+    }
+    m_selected = m_selection.empty() ? 0 : m_selection.back();
+    AdvanceContext();
 }
-bool EditorDocument::IsSelected(SceneObjectId id)const{return std::find(m_selection.begin(),m_selection.end(),id)!=m_selection.end();}
-void EditorDocument::PruneSelection(){m_selection.erase(std::remove_if(m_selection.begin(),m_selection.end(),[&](auto id){return !m_scene.Find(id);}),m_selection.end());if(!IsSelected(m_selected))m_selected=m_selection.empty()?0:m_selection.back();}
+bool EditorDocument::IsSelected(SceneObjectId id) const {
+    return std::find(m_selection.begin(), m_selection.end(), id) != m_selection.end();
+}
+void EditorDocument::PruneSelection() {
+    const auto count = m_selection.size();
+    const auto primary = m_selected;
+    m_selection.erase(std::remove_if(m_selection.begin(), m_selection.end(),
+                      [&](auto id){ return !m_scene.Find(id); }), m_selection.end());
+    if (!IsSelected(m_selected)) m_selected = m_selection.empty() ? 0 : m_selection.back();
+    if (count != m_selection.size() || primary != m_selected) AdvanceContext();
+}
 bool EditorDocument::BatchProperties(const std::map<std::string,std::string>& properties,std::string& error){
  PruneSelection();if(m_selection.empty()){error="select objects first";return false;}
  for(auto& [key,_]:properties)if(key=="parent"||key.rfind("prefab",0)==0){error="Use the hierarchy/prefab command for "+key+"; ordinary property batches cannot replace identity links";return false;}
@@ -307,7 +337,7 @@ bool EditorDocument::DuplicateSelection(std::string& error){
  for(auto& o:m_scene.Objects())if(members.count(o.id)){auto copy=o;copy.id=ids.at(o.id);copy.name+=" copy";auto remap=[&](SceneObjectId& id){if(ids.count(id))id=ids.at(id);};remap(copy.parent);remap(copy.prefabRoot);if(copy.landscape)remap(copy.landscape->planet);if(copy.gravitySelection)remap(copy.gravitySelection->source);if(copy.socket)remap(copy.socket->target);if(copy.wheel)remap(copy.wheel->chassis);if(copy.powertrain)RemapPowertrainReferences(*copy.powertrain,[&](uint64_t id){return ids.count(id)?ids.at(id):id;});if(copy.render)remap(copy.render->textureCamera);if(copy.joint){remap(copy.joint->bodyA);remap(copy.joint->bodyB);}if(copy.deformable)for(auto& a:copy.deformable->attachments)remap(a.target);for(auto& slot:copy.scripts)slot.properties=ScriptSystem::RemapPropertyEntities(slot.properties,ids);for(auto& [_,id]:copy.prefabIds)remap(id);*candidate.Find(copy.id)=std::move(copy);}
  if(!DuplicateTilemapRecipes(m_scene,candidate,ids,error))return false;
  if(!CommitCandidate(std::move(candidate),error,false))return false;
- std::vector<SceneObjectId> selection;for(auto id:m_selection)selection.push_back(ids.at(id));m_selection=selection;m_selected=m_selection.back();return true;
+ std::vector<SceneObjectId> selection;for(auto id:m_selection)selection.push_back(ids.at(id));AdvanceContext();m_selection=selection;m_selected=m_selection.back();return true;
 }
 
 std::vector<SceneObjectId> EditorDocument::SelectionRoots()const{std::vector<SceneObjectId> roots;for(auto id:m_selection){bool inherited=false;auto* o=m_scene.Find(id);for(auto p=o?o->parent:0;p;){if(IsSelected(p)){inherited=true;break;}auto* parent=m_scene.Find(p);p=parent?parent->parent:0;}if(o&&!inherited)roots.push_back(id);}return roots;}
@@ -409,6 +439,7 @@ void EditorDocument::SelectRange(SceneObjectId id, const std::vector<EditorHiera
         Select(id, additive);
         return;
     }
+    const auto previous = m_selection;
     if (first > last) std::swap(first, last);
     if (additive) {
         std::unordered_set<SceneObjectId> selected(m_selection.begin(), m_selection.end());
@@ -418,6 +449,7 @@ void EditorDocument::SelectRange(SceneObjectId id, const std::vector<EditorHiera
         m_selection.clear();
         for (auto it = first; it <= last; ++it) m_selection.push_back(it->id);
     }
+    if (previous != m_selection || id != m_selected) AdvanceContext();
     m_selected = id;
 }
 
