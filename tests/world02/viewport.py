@@ -28,37 +28,60 @@ def launch(editor, project, out, api, size, route):
     return data
 
 
-def silhouette(out, rect, label):
-    # Atlas has a blue sky and green globe. Compare the actual silhouette
-    # against the analytic radius on both hemispheres, allowing for pins.
+def silhouette(out, rect, label, axes):
+    # Reconstruct the Atlas rays independently of the editor picker. At
+    # this distance neither all-green land nor a blue sphere suffices.
+    import numpy as np
     x, y, w, h = rect
     with Image.open(out / ("view." + label + ".png")) as shot:
-        region = shot.convert("RGB").crop((x,y,x+w,y+h))
-    points = region.load()
-    inside = surface = outside = sky = 0
+        image = np.asarray(shot.convert("RGB").crop((x,y,x+w,y+h)))
+    eye, right, up = np.array(axes).reshape(3,3)
+    v, u = np.ogrid[:h,:w]
+    x = u+.5-w/2
+    y = h/2-v-.5
+    distance = x*x+y*y
     radius = min(w,h)*.42
-    for v in range(55, h-52, 3):
-        for u in range(12,w-12,3):
-            r, g, b = points[u,v]
-            distance = math.hypot(u-w/2,v-h/2)
-            background = b>170 and b>g+14 and g>r+25
-            if distance < .95*radius:
-                inside += 1
-                surface += int(g>r and 15<b<170)
-            if distance > 1.07*radius:
-                outside += 1
-                sky += background
-    assert inside and outside and surface/inside > .93 and sky/outside > .94, (
-        label, inside, surface, outside, sky)
-    print(label, "ground %d/%d, sky %d/%d" % (surface,inside,sky,outside), flush=True)
+    inside = distance < (.95*radius)**2
+    outside = (distance > (1.07*radius)**2) & (v>55) & (v<h-52) & (u>12) & (u<w-12)
+    r,g,b = image.transpose((2,0,1)).astype(int)
+    sky = (b>170)&(b>g+14)&(g>r+25)
+    ground = (g>r)&(b>15)&(b<170)&(g>=b)
+    water = (b>g)&(b<183)&(b>r+7)
+    coverage = (ground|water)[inside].mean()
+    background = sky[outside].mean()
+    assert coverage>.93 and background>.94, (label,coverage,background)
+
+    # The two authored bands of atlas.py cross the sea at -9 m. Restrict
+    # classification to the central disc and away from the shallow margins,
+    # where a single pixel can straddle several metres of shore.
+    sample = distance < (.28*h)**2
+    vv,uu = np.where(sample)
+    xy = np.array([x[0,uu],y[vv,0]])*(2*math.tan(math.pi/6)/h)
+    rays = np.cross(up,right)[:,None]+np.array([right,up]).T@xy
+    lengths = (rays*rays).sum(axis=0)
+    offset = (rays*eye[:,None]).sum(axis=0)
+    radius = 16384.
+    sea = radius-9
+    t = (-offset-np.sqrt(offset**2-lengths*(eye@eye-sea**2)))/lengths
+    a,b,c = eye[:,None]+rays*t
+    phase = (a+b-c)*math.pi*11.5/((math.sqrt(.75)-.5)*sea)
+    altitude = 9*np.sin(phase)-4.5*np.sin(2*phase)
+    deep = water[sample][altitude < -10.5].mean()
+    land = ground[sample][altitude > -6].mean()
+    assert deep>.85 and land>.93, (label,deep,land)
+    return dict(deep_water=float(deep),dry_land=float(land),disc=float(coverage),sky=float(background),
+                samples=int(sample.sum()))
 
 
 def samples(data, out):
     rect = list(map(int,re.search(r"^\[Scene\] (.*)$",data,re.M)[1].split()))
     rows = [list(map(float,r.split())) for r in re.findall(r"^\[Globe\] (.*)$",data,re.M)]
     assert rows and rows[-1][0] >= 465
-    for label in ("orbit","far","return","home"):
-        silhouette(out, rect, label)
+    axes = {label: list(map(float,cam.split())) for label,cam in
+            re.findall(r"^\[Orbit\] (\w+) (.*)$",data,re.M)}
+    sea = {label: silhouette(out,rect,label,axes[label]) for label in ("orbit","far","return","home")}
+    (out/"sea.json").write_text(json.dumps(sea,indent=2))
+    print(out.name,"sea and land",sea,flush=True)
     x, y, w, h = rect
     for label in ("entry","landing","focus","harbour"):
         with Image.open(out / ("view."+label+".png")) as shot:

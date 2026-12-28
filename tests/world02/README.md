@@ -83,6 +83,13 @@ world, input map, scripted traveller, overlay and decorative children on the
 three solid foundations. The player script uses the geographic IDs from
 this specific scene for its water pulse and diagnostic probes.
 
+Atlas intentionally uses two parallel height waves to give its settlements
+flat sites and its coast a natural slope. From orbit you should see narrow
+bands of sea in the troughs. The two waves have amplitudes of 9 and −4.5 m.
+The sea sits 9 m below the reference sphere. The viewport check uses Pillow
+and NumPy to compare the visible land and sea against this equation,
+including the far hemisphere after a rapid turn.
+
 In a fresh output path on the same desktop build, create the project once.
 
 ```sh
@@ -157,7 +164,8 @@ Repeat the same viewport command with a fresh output directory and
 `--create` to check the Scene toolbar. A temporary writable Atlas starts
 with no selection. The pointer lands, cancels a stroke, raises and paints
 a hill, draws a pond, grades a road and places a solid base. It crosses
-to the opposite hemisphere, rejects a pond in the ocean, discards the
+to the opposite hemisphere, checks a trip to orbit and back preserves all
+12 pond points, rejects a pond in the ocean, discards the
 draft and builds on higher ground. The test revisits the first site by
 its label, checks history and reopens the saved scene in a fresh process.
 The input Atlas stays unchanged.

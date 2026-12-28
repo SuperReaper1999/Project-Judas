@@ -2,6 +2,7 @@
 #include "PlanetTiles.h"
 #include "terrain/TerrainAsset.h"
 #include <filesystem>
+class JobSystem;
 class Scene;
 class ResourceManager;
 
@@ -17,6 +18,8 @@ class TerrainPlanetPreview {
         Prepare(renderer, scene, resources, error);
         DrawPrepared(renderer, scene, resources);
     }
+    // Only the temporary, flattened Scene may be passed here.
+    void DrawSeaMap(Renderer &, Scene &, uint64_t planetId, JobSystem &, bool zooming);
     void DrawPaintedPatches(Renderer &, Scene &, ResourceManager &, std::string_view activeMesh,
                             std::string &error);
     void Clear();
@@ -30,6 +33,8 @@ class TerrainPlanetPreview {
         std::string descriptor;
         std::unique_ptr<PlanetTiles> tiles;
     };
+    struct SeaMap;
+    std::shared_ptr<SeaMap> sea; // One globe at a time, released with its surface.
     struct Header {
         std::string path, error;
         std::filesystem::file_time_type modified{};

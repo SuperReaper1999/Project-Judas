@@ -318,6 +318,14 @@ Click a label to visit a visible feature. A plus count groups nearby sites.
 the global sea. Click bare terrain to select its owner. **F** on the planet
 frames the whole globe. Its object transform stays fixed at identity.
 
+From orbit, a globe with a Basic ocean shows a map of where the authored
+ground is below sea level. It fills in after zooming. The editor samples
+640 × 640 points per cube face and keeps one map, shared across camera
+angles. Thin inlets can disappear at that scale. Zoom down to judge a
+shore or choose a building site. Attached replacement terrain, close views,
+Play and exports keep the regular water surface. A map still loading or
+unavailable also falls back to that surface.
+
 Choose **Build...** in Scene for a road or junction, water or a foundation.
 The first point establishes the local frame. Apply or discard a drawing
 before changing tools. If you zoom out while drawing, **Go to draft** or a

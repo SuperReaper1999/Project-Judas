@@ -39,7 +39,14 @@ void EditorAutomation::RunPlanetViewCheck() {
 #endif
         SDL_PushEvent(&event);
     };
-    auto shot = [&](const char *label) { screenshot(std::string(autotest) + "." + label + ".png"); };
+    auto shot = [&](const char *label) {
+        if (camera.InOrbit()) {
+            const auto right = camera.Right(), up = camera.Up();
+            std::fprintf(stderr,"[Orbit] %s %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f\n",
+                         label,offset.x,offset.y,offset.z,right.x,right.y,right.z,up.x,up.y,up.z);
+        }
+        screenshot(std::string(autotest) + "." + label + ".png");
+    };
     if (frame == 32) {
         navigationCheck(!doc.Selected() && !doc.IsDirty(), "fresh Atlas without preselection");
         const auto local = NativePoint(box.position);

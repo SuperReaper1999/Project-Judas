@@ -1116,6 +1116,9 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     DrawAuthoredScene(renderer, scene, context.host.Resources(), false, previewMesh);
     for(auto& region:regionPreview)DrawAuthoredScene(renderer,region,context.host.Resources(),false);
     {
+        if (camera.InOrbit() && context.project.Settings().basicWater)
+            if (const auto *world = PlanetOwner(context))
+                planetPreview.DrawSeaMap(renderer,scene,world->id,context.host.Jobs(),io.MouseWheel != 0);
         DrawAuthoredWaterSurfaces(renderer, scene, context.host.Resources(),context.project.Settings().basicWater);
         for (const auto &region : regionPreview)
             DrawAuthoredWaterSurfaces(renderer, region, context.host.Resources(),context.project.Settings().basicWater);

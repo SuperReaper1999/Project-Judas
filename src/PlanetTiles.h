@@ -39,6 +39,13 @@ public:
  void SetTags(CategoryMask);
  std::optional<glm::dvec3> CollisionFocus()const{return m_focus;}
  std::vector<PlanetTileKey> Leaves()const;
+ // Borrow the prepared, edge-stitched mesh for a coincident editor
+ // overlay. A handle is valid only until the next residency update.
+ MeshHandle PreviewMesh(PlanetTileKey key, glm::dvec3 &anchor) const {
+     anchor=m_meshOrigin;
+     auto it=m_tiles.find(key);
+     return it==m_tiles.end() || Masked(key) || !m_leaves.count(key) ? MeshHandle{} : it->second.mesh;
+ }
  glm::dvec3 RenderPoint(PlanetTileKey,unsigned x,unsigned y)const;
 private:
  struct Tile {PlanetTileData data;MeshHandle mesh;TextureHandle weights;double morph=1;uint64_t revision=0;std::vector<glm::dvec3> resolved;std::vector<double> cuts;std::vector<std::pair<PlanetTileKey,double>> dependencies;};
