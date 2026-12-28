@@ -29,4 +29,5 @@ struct EditorContext {
     AssetDatabase &assets;
     RuntimeWorld *runtime = nullptr;
     EditorPanelPhase phase = EditorPanelPhase::Edit;
+    bool preparingPlay = false;
 };

@@ -147,7 +147,7 @@ objects by name. Try this on a test scene. Undo and Redo work after unloading.
 Use the ordinary scene Save command to keep the change.
 
 Use `JUDAS_EDITOR_SELECTION_ABI` for the ABI 2 descriptor. The host accepts
-ABIs 1 through 5. Older hosts reject version 2. The ABI 1 callback signature stays
+ABIs 1 through 6 on Experimental. Older hosts reject version 2. The ABI 1 callback signature stays
 the same. For version 2 only, cast the UI argument to
 `const JudasSelectionUI *`. The first member is the original UI table.
 
@@ -337,3 +337,75 @@ a sandbox. Descendants that deliberately detach are unsupported.
 Run `tests/editor-plugin/worker.py` via guarded Python with the desktop
 build and a fresh evidence directory. This uses a fixture with a child
 process to check cancellation, invalid messages, hangs and lifecycle.
+
+## ABI 6 — scene authoring (Experimental)
+<!-- judas-feature: Experimental | Opt-in | Preview and apply bounded scene edits from an editor plugin -->
+
+Use a development kit with `JUDAS_EDITOR_AUTHOR_ABI` and the matching editor.
+The published 2.6 SDK does not provide this interface. From the quick start
+above, use a new bundle directory and a project with clear space at the origin.
+
+```sh
+mkdir "$dest/room"
+cc -std=c11 -shared -fPIC -I"$kit/include" "$kit/examples/Room.c" -o "$dest/room/plugin.so"
+echo '{"schema":1,"id":"room","version":1}' > "$dest/room/plugin.json"
+unset JUDAS_EDITOR_PLUGIN
+panels=$(python3 -B "$kit/bundle.py" "$dest/room")
+JUDAS_EDITOR_PLUGINS="$panels" "$sdk/judas_editor" "$project"
+```
+
+Enable **room** in **Window → Editor plugins**. Choose **Preview room**
+to review a description, then **Discard** or **Apply room**. **Frame floor**
+selects the new floor. **Preview stool move** offers an independent edit
+when the stool is on the first object page. Apply it, unload the plugin and
+Undo twice. Redo twice, save normally and reopen without the plugin.
+The Workshop root has six editable visual boxes. No colliders are added.
+Each application of Preview room and Apply room creates another room at
+the same origin, so avoid applying twice unless you want overlapping objects.
+
+### Scene service v1
+
+Cast the borrowed panel to `const JudasAuthorUI *`. Check `service` and
+`size` as in Room.c. All strings, rows and request storage expire when
+draw returns. The host owns object IDs and history. Copy values you need.
+A zero token means editing is unavailable. Show `blocker` and wait.
+The project and scene names are display labels. Never address objects by name.
+
+- Read up to 64 object rows in scene order. `selected_id` identifies the
+  primary selection and each row carries its selection bit. For another
+  page request READ_PAGE with an absolute zero-based offset below total.
+  Read the page on the next draw. Restart scans on a document change.
+- Submit one action per draw. Echo the current token and the revision of
+  the inspected scene. SELECT and FRAME accept one existing target ID.
+  FRAME also selects it. Neither adds history.
+- PREVIEW accepts 1–32 ordered edits. The host validates a temporary
+  scene. On READY show the proposed changes and offer Apply or Discard.
+  This is a data preview, with no temporary objects in the viewport.
+  APPLY must use the returned ticket, the current draw token, the original
+  revision and count zero. The host rechecks and applies only its stored
+  operations. DISCARD drops the preview. Inspect status and message on
+  the following draw. REJECTED clears the ticket. Read the scene again.
+- CREATE_EMPTY and CREATE_BOX consume next_id in order, including IDs
+  allocated by DUPLICATE. Later operations can refer to earlier creations.
+  Names for creation and RENAME use 1–200 single-line UTF-8 bytes.
+  Specify finite parent-local position in metres, Inspector XYZ rotation
+  in degrees and positive scale. SET_LOCAL replaces all three vectors.
+  Boxes use positive half extents in metres independent of mesh scale.
+- SET_PARENT preserves the local pose. Parent zero detaches. DUPLICATE
+  and REMOVE accept individual leaves only. Prefab members, landscape,
+  planetary anchors and water owners are outside this first edit surface.
+  Normal scene validation still applies. IDs are local to a scene and
+  Undo can reuse them. Drop cached intents when the context changes.
+
+Preview and Apply require Edit mode with a loaded project and no competing
+document action, active draft or gesture. Changing selection or revision,
+entering Play, unloading the plugin or switching project invalidates a pending
+preview. External scene changes require reload. A changed batch creates
+one ordinary scene Undo entry. Saving stays explicit.
+
+From the engine checkout run the guarded integration check with a fresh
+output directory and a native build or matching SDK.
+
+```sh
+python3 -B tools/workspace_storage.py run -- python3 -Bu tests/editor-plugin/author.py build/native build/room-check
+```

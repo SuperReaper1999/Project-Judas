@@ -178,6 +178,7 @@ void EditorPluginSet::Retire(Entry &entry) {
             std::find(child.dependencies.begin(), child.dependencies.end(), &entry) != child.dependencies.end())
             child.host.Disable();
     }
+    entry.selection.ResetAuthor();
     entry.simulation.Reset();
     entry.process.Reset();
 }
@@ -241,6 +242,7 @@ void EditorPluginSet::Draw(EditorContext &context) {
 
 void EditorPluginSet::ResetJobs() {
     for (auto *entry : order) {
+        entry->selection.ResetAuthor();
         entry->simulation.Reset();
         entry->process.Reset();
     }

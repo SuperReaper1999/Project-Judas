@@ -36,9 +36,10 @@ bool EditorPluginHost::Enable() {
                                        plugin->abi != JUDAS_EDITOR_SELECTION_ABI &&
                                        plugin->abi != JUDAS_EDITOR_AUDIO_ABI &&
                                        plugin->abi != JUDAS_EDITOR_SIMULATION_ABI &&
+                                       plugin->abi != JUDAS_EDITOR_AUTHOR_ABI &&
                                        plugin->abi != JUDAS_EDITOR_PROCESS_ABI) ||
                  plugin->size != sizeof(JudasEditorPlugin))
-            error = "Incompatible editor plugin. Expected ABI 1, 2, 3, 4 or 5.";
+            error = "Incompatible editor plugin. Expected ABI 1, 2, 3, 4, 5 or 6.";
         else if (!plugin->title || !*plugin->title || !plugin->create || !plugin->draw || !plugin->destroy)
             error = "Incomplete editor plugin descriptor.";
         else {
@@ -117,7 +118,7 @@ bool EditorPluginHost::DrawPanel(JudasPanelUI *extension) {
     if (ImGui::Begin(window.c_str(), &visible, ImGuiWindowFlags_HorizontalScrollbar)) {
         ImGui::PushTextWrapPos(0);
         try {
-            if (NeedsSelection()) {
+            if (extension) {
                 *extension = ui;
                 ok = plugin->draw(instance, extension) != 0;
             } else {

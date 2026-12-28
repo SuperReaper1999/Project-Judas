@@ -89,6 +89,54 @@ typedef struct JudasProcessUI {
 } JudasProcessUI;
 
 
+// ABI 6, scene service v1. Borrowed values expire when draw returns.
+// Never retain pointers. Write only to request. IDs are scene-local.
+#define JUDAS_EDITOR_AUTHOR_ABI 6u
+#define JUDAS_SCENE_SERVICE_V1 1u
+#define JUDAS_SCENE_BATCH 32u
+#define JUDAS_SCENE_PAGE 64u
+enum JudasSceneAction {
+    JUDAS_SCENE_NONE, JUDAS_SCENE_PREVIEW, JUDAS_SCENE_APPLY,
+    JUDAS_SCENE_DISCARD, JUDAS_SCENE_SELECT, JUDAS_SCENE_FRAME, JUDAS_SCENE_READ_PAGE
+};
+enum JudasSceneOp {
+    JUDAS_CREATE_EMPTY = 1, JUDAS_CREATE_BOX, JUDAS_RENAME, JUDAS_SET_LOCAL,
+    JUDAS_SET_PARENT, JUDAS_DUPLICATE, JUDAS_REMOVE
+};
+enum JudasSceneStatus {
+    JUDAS_SCENE_IDLE, JUDAS_SCENE_READY, JUDAS_SCENE_DONE, JUDAS_SCENE_REJECTED
+};
+typedef struct JudasLocalPose {
+    float position[3], rotation_degrees[3], scale[3];
+} JudasLocalPose;
+typedef struct JudasObjectView {
+    uint64_t id, parent;
+    const char *name;
+    JudasLocalPose local;
+    uint32_t selected;
+} JudasObjectView;
+typedef struct JudasObjectEdit {
+    uint32_t op, length;
+    uint64_t id, parent; // create uses next_id, then next_id + 1, etc.
+    char name[JUDAS_EDITOR_NAME_BYTES];
+    JudasLocalPose local;
+    float half_extents[3]; // visible box only, metres
+} JudasObjectEdit;
+typedef struct JudasSceneRequest {
+    uint64_t token, revision, ticket, target;
+    uint32_t action, count, offset;
+    JudasObjectEdit edits[JUDAS_SCENE_BATCH];
+} JudasSceneRequest;
+typedef struct JudasAuthorUI {
+    JudasPanelUI panel;
+    uint32_t service, size;
+    const char *project_name, *scene_name, *blocker, *message;
+    uint64_t token, revision, next_id, selected_id, ticket;
+    uint32_t total, offset, count, dirty, status;
+    const JudasObjectView *objects;
+    JudasSceneRequest *request;
+} JudasAuthorUI;
+
 typedef struct JudasEditorPlugin {
     uint32_t abi;
     uint32_t size;

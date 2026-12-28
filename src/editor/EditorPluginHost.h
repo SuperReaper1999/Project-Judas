@@ -29,6 +29,7 @@ class EditorPluginHost {
     bool ProcessPanel() const { return Enabled() && plugin->abi == JUDAS_EDITOR_PROCESS_ABI; }
     bool SimulationPanel() const { return Enabled() && plugin->abi == JUDAS_EDITOR_SIMULATION_ABI; }
     std::function<void()> beforeUnload;
+    bool AuthorPanel() const { return Enabled() && plugin->abi == JUDAS_EDITOR_AUTHOR_ABI; }
     bool AudioPanel() const { return Enabled() && plugin->abi == JUDAS_EDITOR_AUDIO_ABI; }
     bool DrawPanel(JudasPanelUI *extension = nullptr);
 

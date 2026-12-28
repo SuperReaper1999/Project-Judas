@@ -36,6 +36,7 @@ bool ValidProjectClip(const Project &project, const AssetRecord &clip) {
 } // namespace
 
 void EditorPluginSelection::Draw(EditorPluginHost &host, EditorContext &context) {
+    if (host.AuthorPanel()) return DrawAuthor(host, context);
     if (!host.NeedsSelection()) {
         host.DrawPanel();
         return;

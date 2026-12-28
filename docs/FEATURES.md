@@ -40,6 +40,7 @@ a development checkout even when the source version still matches the release.
 | [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Opt-in | [Trigger supported footsteps and landing dust](judasjs/effects-camera.md#motor-footsteps-and-landing-dust) |
 | [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Example | [Try persistent memories, conversations, promises and daily routines](GAME_AI.md) |
 | [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Opt-in | [Tune wet materials, automatic cover and drying](EDITOR_GUIDE.md#wet-surfaces) |
+| Experimental | Opt-in | [Preview and apply bounded scene edits from an editor plugin](EDITOR_PLUGINS.md) |
 
 Source identity and publication are separate. The
 [publication record](RELEASE_STATUS.json) is a dated receipt.

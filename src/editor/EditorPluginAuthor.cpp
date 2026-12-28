@@ -1,0 +1,231 @@
+#include "EditorPluginSelection.h"
+#include "EditorDocumentActions.h"
+#include "EditorPluginHost.h"
+#include "Project.h"
+#include "TextLayout.h"
+#include <algorithm>
+#include <cmath>
+
+namespace {
+const char *Blocker(const EditorContext &c) {
+    const auto &session = c.panels.session;
+    if (!c.project.IsLoaded()) return "Open a project first.";
+    if (c.preparingPlay || c.requests.play) return "Wait for Play to finish starting.";
+    if (c.requests.open || c.requests.newScene || c.requests.quit || c.requests.save || c.requests.saveAs)
+        return "Finish the pending document action first.";
+    if (c.phase != EditorPanelPhase::Edit || c.panels.mode != EditorMode::Edit) return "Stop Play before editing.";
+    if (c.document.EditInProgress() || session.text || session.requested ||
+        session.roadDirty || session.waterDirty ||
+        (session.active != EditorToolSession::Select && session.active != EditorToolSession::Transform) ||
+        EditorDocumentActions::Target(c.document, c.panels).kind != EditorHistoryTarget::Scene)
+        return "Finish the active edit and return to the scene first.";
+    return nullptr;
+}
+
+JudasLocalPose Pose(const SceneTransform &t) {
+    JudasLocalPose pose{};
+    const auto angles = EditorDocument::LocalValues(t, EditorDocument::LocalField::RotationDegrees);
+    for (int i = 0; i < 3; ++i) {
+        pose.position[i] = t.position[i];
+        pose.rotation_degrees[i] = angles[i];
+        pose.scale[i] = t.scale[i];
+    }
+    return pose;
+}
+
+bool SetPose(SceneTransform &t, const JudasLocalPose &pose) {
+    glm::vec3 angles;
+    for (int i = 0; i < 3; ++i) {
+        if (!std::isfinite(pose.position[i]) || !std::isfinite(pose.rotation_degrees[i]) ||
+            !std::isfinite(pose.scale[i]) || pose.scale[i] <= 0) return false;
+        t.position[i] = pose.position[i];
+        angles[i] = pose.rotation_degrees[i];
+        t.scale[i] = pose.scale[i];
+    }
+    t.rotation = glm::normalize(glm::quat(glm::radians(angles)));
+    return true;
+}
+
+bool SetName(SceneObject &object, const JudasObjectEdit &edit) {
+    if (!edit.length || edit.length > sizeof(edit.name)) return false;
+    std::string name(edit.name, edit.length), error;
+    if (!ValidTextUTF8(name, error) || name.find_first_not_of(' ') == std::string::npos ||
+        std::any_of(name.begin(), name.end(), [](unsigned char c){ return c < 32 || c == 127; })) return false;
+    object.name = name;
+    return true;
+}
+
+// Use the ordinary document operations on an isolated scene. No intermediate
+// selection, validation failure or undo entry is visible to the live editor.
+std::string Stage(EditorDocument &work, const JudasObjectEdit &edit, const AssetDatabase &assets) {
+    auto &scene = work.GetScene();
+    auto leaf = [&](uint64_t id) {
+        return std::none_of(scene.Objects().begin(), scene.Objects().end(),
+                            [id](const auto &o){ return o.parent == id; });
+    };
+    auto ordinary = [&](uint64_t id) {
+        auto *o = scene.Find(id);
+        work.Select(id);
+        return o && !o->prefabRoot && !o->landscape && !o->basicWater && !o->fluidVolume &&
+               !work.SelectionHasPlanetAnchor();
+    };
+    const bool create = edit.op == JUDAS_CREATE_EMPTY || edit.op == JUDAS_CREATE_BOX;
+    if (!edit.id) return "An object ID is required.";
+    if (create || edit.op == JUDAS_DUPLICATE) {
+        if (!scene.NextId() || scene.NextId() >= INT64_MAX || scene.Find(scene.NextId()))
+            return "No valid next ID.";
+    }
+    if ((create || edit.op == JUDAS_SET_PARENT) && edit.parent && !ordinary(edit.parent))
+        return "Missing or protected parent.";
+    if (create) {
+        if (edit.id != scene.NextId()) return "Creation must use the next available ID.";
+        auto &o = scene.CreateObject("");
+        o.parent = edit.parent;
+        if (!SetName(o, edit)) return "Invalid object name.";
+        if (!SetPose(o.transform, edit.local)) return "Invalid local pose.";
+        if (edit.op == JUDAS_CREATE_BOX) {
+            auto &box = o.render.emplace();
+            for (int i = 0; i < 3; ++i) {
+                if (!std::isfinite(edit.half_extents[i]) || edit.half_extents[i] <= 0)
+                    return "Box half extents must be finite and positive.";
+                box.halfExtents[i] = edit.half_extents[i];
+            }
+        }
+        return {};
+    }
+    if (!ordinary(edit.id)) return "Missing or protected object.";
+    auto &o = *scene.Find(edit.id);
+    std::string error;
+    switch (edit.op) {
+    case JUDAS_RENAME:
+        if (!SetName(o, edit)) return "Invalid object name.";
+        break;
+    case JUDAS_SET_LOCAL:
+        if (!SetPose(o.transform, edit.local)) return "Invalid local pose.";
+        break;
+    case JUDAS_SET_PARENT:
+        for (auto id = edit.parent; id; ) {
+            if (id == edit.id) return "Parenting cycle.";
+            auto *p = scene.Find(id);
+            if (!p) return "Broken parent chain.";
+            id = p->parent;
+        }
+        if (!work.ReparentSelection(edit.parent, error, false)) return "Cannot reparent. " + error;
+        break;
+    case JUDAS_DUPLICATE:
+    case JUDAS_REMOVE:
+        if (!leaf(edit.id)) return "Only individual leaves can be duplicated or removed.";
+        if (edit.op == JUDAS_DUPLICATE ? !work.DuplicateSelection(error) : !work.DeleteSelection(error, &assets))
+            return "Cannot change this object. " + error;
+        break;
+    default: return "Unknown scene operation.";
+    }
+    return {};
+}
+}
+
+void EditorPluginSelection::ResetAuthor() {
+    ticket = offset = 0;
+    pending.clear();
+    selection.clear();
+    projectPath.clear();
+    scenePath.clear();
+    message.clear();
+    status = JUDAS_SCENE_IDLE;
+}
+
+void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c) {
+    auto &doc = c.document;
+    auto &scene = doc.GetScene();
+    const auto &objects = scene.Objects();
+    auto reject = [&](std::string reason) {
+        ResetAuthor();
+        status = JUDAS_SCENE_REJECTED;
+        c.panels.status = message = std::move(reason);
+    };
+    auto stale = [&] {
+        return revision != doc.Generation() || projectPath != c.project.ProjectFile() ||
+               scenePath != doc.Path() || selection != doc.Selection();
+    };
+    const auto *block = Blocker(c);
+    if (ticket && (block || stale())) reject("Scene or selection changed. Preview again.");
+    if (!host.Visible()) return;
+
+    if (offset >= objects.size()) offset = 0;
+    const auto count = std::min<size_t>(objects.size() - offset, JUDAS_SCENE_PAGE);
+    JudasObjectView rows[JUDAS_SCENE_PAGE]{};
+    for (size_t i = 0; i < count; ++i) {
+        const auto &o = objects[offset + i];
+        rows[i] = {o.id, o.parent, o.name.c_str(), Pose(o.transform), doc.IsSelected(o.id)};
+    }
+    const auto token = block ? 0 : ++sequence;
+    const auto generation = doc.Generation();
+    JudasSceneRequest request{};
+    JudasAuthorUI ui{{}, JUDAS_SCENE_SERVICE_V1, sizeof(JudasAuthorUI),
+                     c.project.IsLoaded() ? c.project.Settings().name.c_str() : nullptr,
+                     scene.Settings().name.c_str(), block, message.c_str(), token, generation,
+                     scene.NextId(), doc.Selected(), ticket, uint32_t(objects.size()), offset,
+                     uint32_t(count), doc.IsDirty(), status, rows, &request};
+    if (!host.DrawPanel(&ui.panel) || !host.Visible() || !request.action) return;
+    if (!token || request.token != token || request.revision != generation ||
+        generation != doc.Generation() || Blocker(c)) return reject("Stale or unavailable scene request.");
+    if (request.action == JUDAS_SCENE_DISCARD) return ResetAuthor();
+    if (request.action == JUDAS_SCENE_READ_PAGE) {
+        if (request.offset >= objects.size()) return reject("Invalid page offset.");
+        offset = request.offset;
+        return;
+    }
+    if (request.action == JUDAS_SCENE_SELECT || request.action == JUDAS_SCENE_FRAME) {
+        if (!scene.Find(request.target)) return reject("Select an existing object.");
+        ResetAuthor();
+        doc.Select(request.target);
+        if (request.action == JUDAS_SCENE_FRAME) {
+            c.panels.showSceneView = true;
+            c.panels.focusCommandWindow = "Scene###Judas.Scene";
+            c.requests.focusSelection = true;
+        }
+        status = JUDAS_SCENE_DONE;
+        return;
+    }
+    const bool preview = request.action == JUDAS_SCENE_PREVIEW;
+    if (preview) {
+        if (!request.count || request.count > JUDAS_SCENE_BATCH) return reject("Submit 1 to 32 edits.");
+        pending.assign(request.edits, request.edits + request.count);
+    } else if (request.action != JUDAS_SCENE_APPLY || !ticket || request.ticket != ticket ||
+               request.count || stale()) return reject("No matching preview. Preview again.");
+
+    if (doc.ExternalChanged()) return reject("Scene changed on disk. Reload before editing.");
+    Scene candidate = scene;
+    for (size_t i = 0; i < pending.size(); ++i) {
+        // A duplicate, reparent or delete can itself make a history entry.
+        // Release that isolated history before processing the next edit.
+        EditorDocument work;
+        work.GetScene() = std::move(candidate);
+        auto error = Stage(work, pending[i], c.assets);
+        candidate = std::move(work.GetScene());
+        if (!error.empty()) return reject("Edit " + std::to_string(i + 1) + ": " + error);
+    }
+    if (preview) {
+        EditorDocument validation;
+        validation.BeginEdit();
+        validation.GetScene() = std::move(candidate);
+        validation.CommitEdit(false);
+        if (!validation.ValidationError().empty()) return reject(validation.ValidationError());
+        ticket = token;
+        revision = generation;
+        selection = doc.Selection();
+        projectPath = c.project.ProjectFile();
+        scenePath = doc.Path();
+        status = JUDAS_SCENE_READY;
+        message = std::to_string(pending.size()) + " edits validated. No changes applied.";
+        return;
+    }
+    doc.BeginEdit();
+    doc.GetScene() = std::move(candidate);
+    doc.CommitEdit(false);
+    if (!doc.ValidationError().empty()) return reject(doc.ValidationError());
+    doc.PruneSelection();
+    ResetAuthor();
+    status = JUDAS_SCENE_DONE;
+    c.panels.status = message = generation == doc.Generation() ? "Scene unchanged." : "Scene edited. Undo to revert.";
+}

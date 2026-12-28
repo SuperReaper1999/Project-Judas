@@ -71,6 +71,7 @@ class EditorAutomation {
     int initialWindowWidth, initialWindowHeight;
     const char *autotest;
     int autotestFrame = 0;
+    int authorPlayFrames = 0;
     unsigned lastDropSteps = 0;
     int processPhase = 0;
     double processFrameTime = 0;

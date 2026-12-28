@@ -466,6 +466,7 @@ void EditorAutomation::AfterRender(EditorRequests &deferredRequests) {
         return;
     }
     if (const char *mode = std::getenv("JUDAS_EDITOR_AUTOTEST_PLUGIN")) {
+        if (std::string(mode) == "author-play" && autotestFrame == 18) deferredRequests.play = true;
         RunPluginCheck(mode);
         return;
     }
@@ -491,8 +492,9 @@ void EditorAutomation::RunPluginCheck(const std::string &mode) {
         RunMultiPluginCheck(mode);
         return;
     }
-    if (!app.m_shell.plugins.Find("")) {
-        navigationCheck(false, "single plugin test requires a legacy configuration");
+    auto *entry = app.m_shell.plugins.Find(mode == "room" ? "room" : "");
+    if (!entry) {
+        navigationCheck(false, "expected test plugin configuration missing");
         app.m_quit = true;
         return;
     }
@@ -501,7 +503,7 @@ void EditorAutomation::RunPluginCheck(const std::string &mode) {
         RunDropCheck(mode);
         return;
     }
-    auto &hostPanel = app.m_shell.plugins.Find("")->host;
+    auto &hostPanel = entry->host;
     auto &doc = app.m_document;
     const auto &objects = doc.GetScene().Objects();
     auto check = [&](bool ok, const char *label) {
@@ -510,6 +512,101 @@ void EditorAutomation::RunPluginCheck(const std::string &mode) {
             app.m_quit = true;
         return ok;
     };
+    if (mode == "room-cold") {
+        const auto *stool = doc.GetScene().Find(8);
+        check(!hostPanel.Configured() && !doc.IsDirty() && !doc.CanUndo() && objects.size() == 8 &&
+              stool && stool->parent == 2 && stool->name == "Stool" && stool->render &&
+              stool->transform.position.x == .5f, "cold room without plugin");
+        app.m_quit = true;
+        return;
+    }
+    if (mode == "room" || mode == "author-controls" || mode == "author-play") {
+        if (autotestFrame == 12) {
+            if (!check(!doc.IsDirty() && !hostPanel.Enabled() &&
+                       app.m_shell.plugins.Act(*entry, EditorPluginHost::Action::Enable) && hostPanel.AuthorPanel(),
+                       "enable ABI 6 on a clean scene")) return;
+            autotestBaseline = std::to_string(doc.GetScene().NextId());
+            return;
+        }
+        const uint64_t root = std::stoull(autotestBaseline);
+        if (mode == "author-play") {
+            if (app.m_panels.mode == EditorMode::Play && ++authorPlayFrames == 12) {
+                check(!doc.IsDirty() && !doc.CanUndo() && doc.GetScene().NextId() == root,
+                      "Play refuses authored changes");
+                app.m_quit = true;
+            }
+            if (autotestFrame > 1800) check(false,"Play timed out");
+            return;
+        }
+        if (mode == "author-controls") {
+            if (autotestFrame == 54) {
+                check(hostPanel.Enabled() && !doc.IsDirty() && !doc.CanUndo() && doc.CanRedo() &&
+                      doc.GetScene().NextId() == root, "control history and next ID");
+                app.m_quit = true;
+            }
+            if (autotestFrame == 47 && doc.CanUndo()) doc.Undo();
+            return;
+        }
+        auto click = [&](const char *label) {
+            auto *panel = ImGui::FindWindowByName(hostPanel.WindowName().c_str());
+            if (check(panel && !panel->Hidden, "room panel visible")) ImGui::ActivateItemByID(panel->GetID(label));
+        };
+        auto room = [&] {
+            auto &s = doc.GetScene();
+            if (!s.Find(root) || s.Find(root)->name != "Workshop" || s.NextId() != root + 7) return false;
+            for (auto id = root+1; id < root+7; ++id)
+                if (!s.Find(id) || s.Find(id)->parent != root || !s.Find(id)->render) return false;
+            return s.Find(root+1)->render->halfExtents.x == 3 && s.Find(root+6)->name == "Stool";
+        };
+        if (autotestFrame == 14) {
+            auto *panel = ImGui::FindWindowByName(hostPanel.WindowName().c_str());
+            auto *dock = ImGui::FindWindowByName("Inspector");
+            if (!check(panel && dock && dock->DockId, "room dock available")) return;
+            ImGui::DockBuilderDockWindow(panel->Name, dock->DockId);
+        }
+        if (autotestFrame == 15) ImGui::SetWindowFocus(hostPanel.WindowName().c_str());
+        if (autotestFrame == 16) click("Preview room");
+        if (autotestFrame == 19) {
+            check(!doc.CanUndo() && !doc.IsDirty() && doc.GetScene().NextId()==root, "read-only room preview");
+            screenshot(std::string(autotest)+".preview.png");
+            click("Discard");
+        }
+        if (autotestFrame == 22) click("Preview room");
+        if (autotestFrame == 25 && check(!objects.empty(), "origin exists")) doc.Select(objects.back().id);
+        if (autotestFrame == 27) {
+            check(!doc.IsDirty() && app.m_panels.status.find("Preview again")!=std::string::npos,
+                  "selection change retires preview");
+            click("Preview room");
+        }
+        if (autotestFrame == 30) click("Apply room");
+        if (autotestFrame == 31) ImGui::SetWindowFocus("Game###Judas.Game");
+        if (autotestFrame == 33 && check(room() && doc.IsDirty(), "room hierarchy applied")) click("Frame floor");
+        if (autotestFrame == 37 && check(app.m_shell.views.Scene().visible, "frame reveals scene"))
+            click("Preview stool move");
+        if (autotestFrame == 40 && check(room() && doc.GetScene().Find(root+6)->transform.position.x == 0,
+                                        "move preview is read only")) click("Apply move");
+        if (autotestFrame == 45) {
+            app.m_quit = true;
+            screenshot(std::string(autotest)+".room.png");
+            if (!check(doc.Selected()==root+1,"selected floor")) return;
+            if (!check(app.m_shell.plugins.Act(*entry, EditorPluginHost::Action::Disable), "disable room builder")) return;
+            auto moved = [&] { return room() && doc.GetScene().Find(root+6)->transform.position.x == .5f; };
+            if (!check(moved(), "stool moved independently")) return;
+            doc.Undo();
+            if (!check(room() && doc.GetScene().Find(root+6)->transform.position.x == 0, "one undo restores stool")) return;
+            doc.Undo();
+            if (!check(!doc.CanUndo() && !doc.IsDirty() && !doc.GetScene().Find(root) &&
+                       doc.GetScene().NextId()==root, "one undo restores room baseline")) return;
+            doc.Redo();
+            if (!check(doc.IsDirty() && room(), "redo restores room")) return;
+            doc.Redo();
+            if (!check(moved(), "redo restores stool")) return;
+            std::string error, path = std::string(autotest)+".saved.judas";
+            check(!fs::exists(path) && doc.SaveAs(path,error) && doc.Load(path,error) &&
+                  !doc.IsDirty() && moved(), "room reopened without plugin");
+        }
+        return;
+    }
     const bool audio = mode == "audio" || mode == "audio-reject";
     const auto *clip = audio ? host.Assets().FindByRelativePath("Assets/audio/pulse.wav") : nullptr;
     if (autotestFrame == 12) {
