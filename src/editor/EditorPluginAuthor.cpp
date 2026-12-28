@@ -130,6 +130,10 @@ std::string Stage(EditorDocument &work, const JudasObjectEdit &edit, const Edito
 
 void EditorPluginSelection::ResetAuthor() {
     ticket = offset = 0;
+    projectEdit = {};
+    resultId.clear();
+    assetCursor.clear();
+    projectReceipt.clear();
     pending.clear();
     components.clear();
     dependencies.clear();
@@ -172,7 +176,32 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
     JudasSceneRequest request{};
     const auto *asset = c.assets.Find(c.panels.browserSelection);
     const auto kind = PluginComponents::AssetKind(asset);
-    JudasComponentUI extension{{{}, JUDAS_SCENE_SERVICE_V1, sizeof(JudasComponentUI),
+    JudasProjectUI library{};
+    JudasProjectEdit intent{};
+    library.edit = &intent;
+    library.version = JUDAS_PROJECT_SERVICE_V1;
+    library.dirty = c.project.IsDirty();
+    library.startup = c.project.Settings().startupScene.c_str();
+    library.icon = c.project.Settings().iconAsset.c_str();
+    library.selected = asset ? asset->id.c_str() : nullptr;
+    library.result_id = resultId.c_str();
+    JudasLibraryEntry entries[JUDAS_SCENE_PAGE]{};
+    library.assets = entries;
+    const auto &records = c.assets.Records();
+    auto it = records.upper_bound(assetCursor);
+    for (; it != records.end() && library.count < JUDAS_SCENE_PAGE; ++it) {
+        const auto &a = it->second;
+        auto type = JUDAS_LIBRARY_OTHER;
+        if (a.type == AssetType::Texture) type = JUDAS_LIBRARY_TEXTURE;
+        if (a.type == AssetType::Material) type = JUDAS_LIBRARY_MATERIAL;
+        if (a.type == AssetType::Audio) type = JUDAS_LIBRARY_AUDIO;
+        if (a.type == AssetType::Script) type = JUDAS_LIBRARY_SCRIPT;
+        entries[library.count++] = {a.id.c_str(), a.relativePath.c_str(), uint32_t(type),
+                                    uint32_t(a.missing || a.readOnly || !a.owner.empty())};
+    }
+    library.more = it != records.end();
+    auto &extension = library.components;
+    extension = {{{}, JUDAS_SCENE_SERVICE_V1, sizeof(JudasProjectUI),
                      c.project.IsLoaded() ? c.project.Settings().name.c_str() : nullptr,
                      scene.Settings().name.c_str(), block, message.c_str(), token, generation,
                      scene.NextId(), doc.Selected(), ticket, uint32_t(objects.size()), offset,
@@ -183,6 +212,12 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
     if (!token || request.token != token || request.revision != generation ||
         generation != doc.Generation() || PluginComponents::Blocker(c)) return reject("Stale or unavailable scene request.");
     if (request.action == JUDAS_SCENE_DISCARD) return ResetAuthor();
+    if (request.action == JUDAS_LIBRARY_PAGE) {
+        if (intent.after[32] || (intent.after[0] && !IsValidAssetId(intent.after)))
+            return reject("Invalid library cursor.");
+        assetCursor = intent.after;
+        return;
+    }
     if (request.action == JUDAS_SCENE_READ_PAGE) {
         if (request.offset >= objects.size()) return reject("Invalid page offset.");
         offset = request.offset;
@@ -202,7 +237,10 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
     }
     const bool preview = request.action == JUDAS_SCENE_PREVIEW;
     if (preview) {
-        if (!request.count || request.count > JUDAS_SCENE_BATCH) return reject("Submit 1 to 32 edits.");
+        projectEdit = {};
+        resultId.clear();
+        if (intent.op && request.count) return reject("Preview one document at a time.");
+        if ((!intent.op && !request.count) || request.count > JUDAS_SCENE_BATCH) return reject("Submit 1 to 32 edits.");
         components.assign(changes, changes + request.count);
         dependencies.assign(request.count, {});
         pending.assign(request.edits, request.edits + request.count);
@@ -210,6 +248,25 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
                request.count || stale()) return reject("No matching preview. Preview again.");
 
     if (doc.ExternalChanged()) return reject("Scene changed on disk. Reload before editing.");
+    if ((preview && intent.op) || (!preview && projectEdit.op)) {
+        auto error = ProjectAction(c, preview ? intent : projectEdit, preview);
+        if (!error.empty()) return reject(error);
+        if (preview) {
+            projectEdit = intent;
+            ticket = token;
+            revision = generation;
+            selection = doc.Selection();
+            projectPath = c.project.ProjectFile();
+            scenePath = doc.Path();
+            status = JUDAS_SCENE_READY;
+        } else {
+            projectEdit = {};
+            ticket = 0;
+            status = JUDAS_SCENE_DONE;
+            c.panels.status = message;
+        }
+        return;
+    }
     Scene candidate = scene;
     for (size_t i = 0; i < pending.size(); ++i) {
         // A duplicate, reparent or delete can itself make a history entry.

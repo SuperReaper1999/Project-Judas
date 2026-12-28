@@ -59,7 +59,7 @@ class EditorAssetThumbnailDemand {
 // authoring tools; folder/view choices do not belong to the project or scene.
 struct EditorMaterialDraft {
     MaterialDefinition value;
-    std::string id, saved, error;
+    std::string id, saved, error, sourceHash, metadataHash;
     std::vector<std::string> undo, redo;
     uint64_t revision = 0;
     unsigned gesture = 0;

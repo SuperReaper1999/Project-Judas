@@ -13,6 +13,9 @@ class EditorPluginSelection {
     void ResetAuthor();
   private:
     void DrawAuthor(EditorPluginHost &, EditorContext &);
+    std::string ProjectAction(EditorContext &, const JudasProjectEdit &, bool preview);
+    JudasProjectEdit projectEdit{};
+    std::string resultId, assetCursor, projectReceipt;
     std::vector<JudasObjectEdit> pending;
     std::vector<JudasComponentEdit> components;
     std::vector<std::string> dependencies;

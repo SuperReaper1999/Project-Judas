@@ -97,7 +97,7 @@ typedef struct JudasProcessUI {
 #define JUDAS_SCENE_PAGE 64u
 enum JudasSceneAction {
     JUDAS_SCENE_NONE, JUDAS_SCENE_PREVIEW, JUDAS_SCENE_APPLY,
-    JUDAS_SCENE_DISCARD, JUDAS_SCENE_SELECT, JUDAS_SCENE_FRAME, JUDAS_SCENE_READ_PAGE
+    JUDAS_SCENE_DISCARD, JUDAS_SCENE_SELECT, JUDAS_SCENE_FRAME, JUDAS_SCENE_READ_PAGE, JUDAS_LIBRARY_PAGE
 };
 enum JudasSceneOp {
     JUDAS_CREATE_EMPTY = 1, JUDAS_CREATE_BOX, JUDAS_RENAME, JUDAS_SET_LOCAL,
@@ -166,6 +166,35 @@ typedef struct JudasComponentUI {
     uint32_t selected_asset_kind; // material, emitter, script or zero
     const char *selected_asset;
 } JudasComponentUI;
+
+// Optional ABI 6 suffix. Check author.size before casting. Borrow for this draw only.
+#define JUDAS_PROJECT_SERVICE_V1 1u
+enum JudasProjectOp {
+    JUDAS_NEW_MATERIAL = 1, JUDAS_DRAFT_MATERIAL, JUDAS_PROJECT_ICON, JUDAS_START_CURRENT_SCENE, JUDAS_COPY_TEXTURE
+};
+enum JudasLibraryKind {
+    JUDAS_LIBRARY_OTHER, JUDAS_LIBRARY_TEXTURE, JUDAS_LIBRARY_MATERIAL,
+    JUDAS_LIBRARY_AUDIO, JUDAS_LIBRARY_SCRIPT
+};
+typedef struct JudasLibraryEntry {
+    const char *id, *label;
+    uint32_t kind, unavailable;
+} JudasLibraryEntry;
+typedef struct JudasProjectEdit {
+    uint32_t op;
+    char after[33]; // exclusive library page cursor, empty restarts
+    char name[49]; // fresh folder, ASCII letters, digits, - or _
+    char source[33]; // optional material to fork, required draft ID, or icon texture
+    char texture[33]; // optional replacement base map, empty preserves
+    float rgb[3], metallic, roughness;
+} JudasProjectEdit;
+typedef struct JudasProjectUI {
+    JudasComponentUI components;
+    uint32_t version, dirty, count, more;
+    const char *startup, *icon, *selected, *result_id;
+    const JudasLibraryEntry *assets;
+    JudasProjectEdit *edit; // PREVIEW with zero scene edits, then ordinary APPLY
+} JudasProjectUI;
 
 // Optional ABI 6 export. Called once on enable. A matching object can open
 // the panel via the Inspector or palette. No draw callback runs in either.

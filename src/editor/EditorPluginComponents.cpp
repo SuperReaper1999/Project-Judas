@@ -26,6 +26,8 @@ bool ValidRange(float x, float lo, float hi) {
     return std::isfinite(x) && x >= lo && x <= hi;
 }
 
+}
+
 bool AssetReceipt(const EditorContext &c, const std::string &id, uint32_t kind, std::string &receipt) {
     namespace fs = std::filesystem;
     const auto *a = c.assets.Find(id);
@@ -42,12 +44,12 @@ bool AssetReceipt(const EditorContext &c, const std::string &id, uint32_t kind, 
         const auto rel = file.lexically_relative(root);
         if (rel.empty() || *rel.begin() == ".." || fs::file_size(file, ec) > 8*1024*1024 || ec) return false;
     }
-    std::string source, actual, error, hash;
+    std::string source, actual, error, hash, metaHash;
     AssetType type;
     if (!AssetDatabase::ReadMeta(meta, actual, type, source, error) || actual != id || type != a->type ||
         !AssetDatabase::ValidateAssetFile(a->path, type, error) ||
-        !SceneFingerprintSha256File(a->path, hash, error)) return false;
-    receipt = id + "/" + a->relativePath + "/" + hash;
+        !SceneFingerprintSha256File(meta, metaHash, error) || !SceneFingerprintSha256File(a->path, hash, error)) return false;
+    receipt = id + "/" + a->relativePath + "/" + hash + "/" + metaHash;
     if (kind == JUDAS_MATERIAL) {
         std::set<AssetId> maps;
         std::set<std::string> auxiliary;
@@ -59,7 +61,6 @@ bool AssetReceipt(const EditorContext &c, const std::string &id, uint32_t kind, 
         }
     }
     return true;
-}
 }
 
 JudasComponentView Describe(const SceneObject &o, const Scene &scene) {

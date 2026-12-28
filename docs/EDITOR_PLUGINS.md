@@ -480,3 +480,74 @@ with a fresh directory on a Linux X11 desktop with both backends.
 ```sh
 python3 -B tools/workspace_storage.py run -- python3 -Bu tests/editor-plugin/components.py build/native build/physics-room
 ```
+
+### Project service v1 (Experimental)
+
+The optional ABI 6 suffix exposes registered assets, project settings and
+material authoring. Build the example with the same paths as the room above.
+
+```sh
+mkdir "$dest/palette"
+cc -std=c11 -shared -fPIC -I"$kit/include" "$kit/examples/Palette.c" -o "$dest/palette/plugin.so"
+echo '{"schema":1,"id":"palette","version":1}' > "$dest/palette/plugin.json"
+panels=$(python3 -B "$kit/bundle.py" "$dest/palette")
+JUDAS_EDITOR_PLUGINS="$panels" "$sdk/judas_editor" "$project"
+```
+
+Enable **palette**. In a base project with a saved scene, a box and a
+registered texture, try the following. Every proposal needs **Apply
+preview**. **Discard** leaves the document and files alone.
+
+1. Choose the texture in Assets. Preview the game icon and the saved
+   current scene as startup. Project Settings owns Undo and **Save project**.
+2. Preview the texture copy. The example creates **Swatch**. Use its
+   selected texture to create **Lagoon**, then make the **Copper** copy
+   of Lagoon. The new material has an independent ID and shares the map.
+   Choose another asset page if the new selection is beyond the first 64.
+3. Select Copper and preview the shared teal draft. In Asset Details
+   review the draft, Undo or Redo, then explicitly **Save shared material**
+   to change all users. A dirty shared draft blocks another proposal on it.
+4. With Copper selected in Assets and the box selected in Scene, preview
+   the assignment. This separate Scene transaction has its own Undo.
+   Save the scene and reopen without any plugins.
+
+#### Contract and boundaries
+
+Check the author service and its size against `sizeof(JudasProjectUI)`
+before reading the project version. The component prefix remains intact.
+Asset entries are frame-local and sorted by stable ID. Use
+`JUDAS_LIBRARY_PAGE` with the last ID in `edit->after` to advance or
+empty to restart. Treat labels as display text. Check availability and
+type. The editor owns all paths, validators, metadata and new IDs.
+
+Submit one project operation in `edit` with scene PREVIEW and zero scene
+edits. Echo the current token and revision, then use the original ticket
+to Apply. The host keeps the proposal and checks the project, scene,
+selection, asset IDs, source bytes, sidecars and direct material maps again.
+A new asset's proposed `result_id` becomes usable after successful Apply
+and the asset rescan. Refresh your view after changes.
+
+- PROJECT_ICON uses a texture ID in source or empty to clear.
+  START_CURRENT_SCENE requires a clean, included project scene.
+- COPY_TEXTURE copies an existing registered texture by source ID.
+  NEW_MATERIAL optionally forks a saved material by source ID.
+  DRAFT_MATERIAL requires the shared source ID. Both material operations
+  set linear RGB, metallic and roughness. A texture ID replaces the base
+  map. Empty preserves it. Other source properties and maps carry forward.
+- New assets use a fresh folder under Assets, named with 1–48 ASCII letters,
+  digits, hyphens or underscores. Each file is limited to 8 MiB. The Linux
+  editor stages outside Assets and publishes the folder with a single
+  no-replace rename on the same filesystem. Existing destinations, mods
+  and unsupported filesystems are refused. Creation is a persistent asset
+  operation outside Scene Undo. No automatic deletion, cross-document
+  transaction, arbitrary file import or background save is provided.
+- Shared material saves stage and check the bytes before replacement.
+  These are optimistic local editing checks. They do not lock other
+  processes or guarantee recovery after a power loss.
+
+Run the desktop check with a fresh output folder. It exercises a separate
+cold editor process and a relocated dependency-closure export.
+
+```sh
+python3 -B tools/workspace_storage.py run -- python3 -Bu tests/editor-plugin/palette.py build/native build/palette-check
+```

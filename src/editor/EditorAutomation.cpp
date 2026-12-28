@@ -484,6 +484,7 @@ void EditorAutomation::AfterRender(EditorRequests &deferredRequests) {
 void EditorAutomation::RunPluginCheck(const std::string &mode) {
     if (autotestFrame < 12)
         return;
+    if (mode=="palette" || mode=="palette-cold" || mode=="palette-controls") { RunPaletteCheck(mode); return; }
     if (mode.rfind("worker", 0) == 0) {
         RunProcessCheck(mode);
         return;

@@ -187,6 +187,16 @@ int main() {
     Check(SaveMaterial(copy.path, m, error) && !edit.Publish(*db.Find(copy.id), db) &&
           edit.Dirty() && LoadMaterial(copy.path, m, error) && m.roughness == .16f,
           "external change cannot be overwritten by stale draft");
+    Check(edit.Load(copy), "reload changed source");
+    edit.value.roughness=.63f;
+    std::ofstream(copy.path,std::ios::app) << "\n";
+    Check(!edit.Publish(*db.Find(copy.id),db) && edit.Dirty() &&
+          LoadMaterial(copy.path,m,error) && m.roughness==.16f, "byte-only source conflict keeps newer bytes");
+    Check(edit.Load(copy), "reload byte-only change");
+    edit.value.roughness=.47f;
+    std::ofstream(copy.path+kAssetMetaExtension,std::ios::app) << "\n";
+    Check(!edit.Publish(*db.Find(copy.id),db) && edit.Dirty() &&
+          LoadMaterial(copy.path,m,error) && m.roughness==.16f, "stale sidecar blocks publication");
     library.BindLibrary("another project");
     Check(library.drafts.empty() && library.favourites.empty() && library.recent.empty(),
           "no cross-project drafts or collections");

@@ -1,3 +1,5 @@
+#include "AssetBrowserPanel.h"
+#include "ProjectSettingsHistory.h"
 #include "../authoring/AuthoringDocument.h"
 #include "AnimationTimeline.h"
 #include "AuthoringJSON.h"
@@ -179,5 +181,119 @@ void EditorAutomation::RunAssetsChecks() {
                              ? "PASS"
                              : "FAIL");
         }
+    }
+}
+
+void EditorAutomation::RunPaletteCheck(const std::string &mode) {
+    auto &set=app.m_shell.plugins;
+    auto &ui=app.m_panels;
+    auto &doc=app.m_document;
+    auto &project=app.m_project;
+    const int frame=autotestFrame;
+    EditorRequests requests;
+    auto c=app.Context(requests);
+    auto check=[&](bool ok,const char *label){
+        navigationCheck(ok,label);
+        if (!ok) app.m_quit=true;
+        return ok;
+    };
+    const std::string texture="90f012428aa76e581fea5669b52d3c83";
+    std::string error;
+    auto bound=[&] {
+        auto *object=doc.GetScene().Find(3);
+        return object && object->render && !object->render->materials.empty()
+            ? object->render->materials[0].asset : std::string{};
+    };
+    if (mode=="palette-cold") {
+        auto *record=c.assets.Find(bound());
+        MaterialDefinition material;
+        check(!set.Find("palette") && project.Settings().iconAsset==texture &&
+              project.Settings().startupScene=="Scenes/review.judas" &&
+              record && record->relativePath=="Assets/Copper/material.judasmat" &&
+              LoadMaterial(record->path,material,error) && material.maps[0].asset!=texture && c.assets.Find(material.maps[0].asset) &&
+              c.assets.Find(material.maps[0].asset)->relativePath=="Assets/Swatch/texture.png" &&
+              material.baseColor.g==.65f && material.metallic==0,"cold material and project without plugin");
+        app.m_quit=true;
+        return;
+    }
+    auto *entry=set.Find(mode=="palette" ? "palette" : "");
+    if (!entry || project.Settings().name!="Palette Fixture") {
+        check(false,"palette fixture");
+        return;
+    }
+    if (frame==12) {
+        if (!check(doc.Load(project.Resolve("Scenes/review.judas"),error) && bound().empty() &&
+                   set.Act(*entry,EditorPluginHost::Action::Enable),"enable project tool")) return;
+        ui.browserSelection=texture;
+        doc.Select(3);
+    }
+    if (mode=="palette-controls") {
+        if (frame==52) {
+            check(entry->host.Enabled() && !doc.IsDirty() && !project.IsDirty() && !doc.CanUndo(),
+                  "asset refusals keep documents clean");
+            app.m_quit=true;
+        }
+        return;
+    }
+    auto *panel=ImGui::FindWindowByName(entry->host.WindowName().c_str());
+    if (frame==15) {
+        auto *dock=ImGui::FindWindowByName("Hierarchy");
+        if (!check(panel && dock && dock->DockId,"asset tool dock")) return;
+        ImGui::DockBuilderDockWindow(panel->Name,dock->DockId);
+    }
+    if (frame==17 && panel) ImGui::SetWindowFocus(panel->Name);
+    auto click=[&](const char *label){
+        if (check(panel && !panel->Hidden,label)) ImGui::ActivateItemByID(panel->GetID(label));
+    };
+    if (frame==20) click("Preview game icon");
+    if (frame==24 || frame==36 || frame==54 || frame==64 || frame==74 || frame==86) click("Apply preview");
+    if (frame==28) {
+        if (!check(ui.projectHistory && project.Settings().iconAsset==texture,"project icon applied")) return;
+        ui.projectHistory->Undo(project);
+        if (!check(!project.IsDirty(),"project undo")) return;
+        ui.projectHistory->Redo(project);
+    }
+    if (frame==32) click("Preview startup scene");
+    if (frame==40) {
+        if (!check(project.Settings().startupScene=="Scenes/review.judas","current scene as startup")) return;
+        click("Preview Lagoon material");
+    }
+    if (frame==44) click("Discard");
+    if (frame==46) click("Preview texture copy");
+    if (frame==48) click("Apply preview");
+    if (frame==50) {
+        if (!check(ui.browserSelection!=texture && c.assets.Find(ui.browserSelection),"texture copied")) return;
+        if (!check(!fs::exists(fs::path(project.AssetsDir())/"Lagoon"),"no files after discard")) return;
+        click("Preview Lagoon material");
+    }
+    if (frame==60) {
+        auto *asset=c.assets.Find(ui.browserSelection);
+        if (!check(asset && asset->relativePath=="Assets/Lagoon/material.judasmat","new material registered")) return;
+        click("Preview copper copy");
+    }
+    if (frame==70) {
+        auto *asset=c.assets.Find(ui.browserSelection);
+        if (!check(asset && asset->relativePath=="Assets/Copper/material.judasmat","unique material registered")) return;
+        click("Preview shared teal draft");
+    }
+    if (frame==79) {
+        auto *asset=c.assets.Find(ui.browserSelection);
+        if (!check(asset && ui.assetBrowser && ui.assetBrowser->drafts.count(asset->id),"shared draft open")) return;
+        auto &draft=ui.assetBrowser->drafts.at(asset->id);
+        if (!check(draft.Dirty() && draft.value.baseColor.g==.65f,"draft changed")) return;
+        draft.Navigate(false);
+        if (!check(!draft.Dirty() && draft.value.metallic==.8f,"draft undo")) return;
+        draft.Navigate(true);
+        if (!check(draft.Dirty() && draft.Publish(*asset,c.assets),"draft redo and explicit save")) return;
+    }
+    if (frame==82) click("Preview box assignment");
+    if (frame==91) {
+        if (!check(!bound().empty() && bound()==ui.browserSelection,"scene binding by new ID")) return;
+        doc.Undo();
+        if (!check(!doc.IsDirty() && bound().empty() && project.IsDirty(),"independent scene undo")) return;
+        doc.Redo();
+        if (!check(set.Act(*entry,EditorPluginHost::Action::Disable) && doc.Save(error) && project.Save(error),
+                   "explicit document saves after unload")) return;
+        app.m_quit=true;
     }
 }

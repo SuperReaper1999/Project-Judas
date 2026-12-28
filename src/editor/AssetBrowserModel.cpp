@@ -1,4 +1,5 @@
 #include "AssetBrowserModel.h"
+#include "SceneFingerprint.h"
 #include "AssetBrowserPanel.h"
 #include <algorithm>
 #include <filesystem>
@@ -137,7 +138,12 @@ bool EditorMaterialDraft::Load(const AssetRecord &record) {
         error = "Material unavailable.";
         return false;
     }
-    if (!LoadMaterial(record.path, loaded, error)) return false;
+    std::string bytes, meta;
+    if (!SceneFingerprintSha256File(record.path,bytes,error) ||
+        !SceneFingerprintSha256File(record.path+kAssetMetaExtension,meta,error) ||
+        !LoadMaterial(record.path, loaded, error)) return false;
+    sourceHash=bytes;
+    metadataHash=meta;
     undo.clear();
     redo.clear();
     gesture = 0;
@@ -167,7 +173,28 @@ bool EditorMaterialDraft::Publish(const AssetRecord &record, const AssetDatabase
             return false;
         }
     }
-    if (!SaveMaterial(record.path, value, error)) return false;
+    namespace fs = std::filesystem;
+    const auto stage = record.path + ".draft-" + MintAssetId();
+    struct Cleanup {
+        std::string path;
+        ~Cleanup() { std::error_code ec; fs::remove(path,ec); }
+    } cleanup{stage};
+    std::string bytes, meta, next;
+    if (!SaveMaterial(stage,value,error) || !SceneFingerprintSha256File(stage,next,error) ||
+        next!=SceneFingerprintSha256(SerializeMaterial(value))) {
+        error="Cannot stage the complete material. Draft retained.";
+        return false;
+    }
+    std::error_code ec;
+    if (!SceneFingerprintSha256File(record.path,bytes,error) || bytes!=sourceHash ||
+        !SceneFingerprintSha256File(record.path+kAssetMetaExtension,meta,error) || meta!=metadataHash ||
+        fs::is_symlink(record.path,ec) || ec) {
+        error="Material or metadata changed. Reload before saving.";
+        return false;
+    }
+    fs::rename(stage,record.path,ec);
+    if (ec) { error="Cannot replace material. Draft retained."; return false; }
+    sourceHash=next;
     saved = SerializeMaterial(value);
     return true;
 }

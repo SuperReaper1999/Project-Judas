@@ -43,6 +43,7 @@ class EditorAutomation {
     void RunDropCheck(const std::string &mode);
     void RunMultiPluginCheck(const std::string &mode);
     void RunPluginCheck(const std::string &mode);
+    void RunPaletteCheck(const std::string &mode);
     struct LiveInspectorCheck;
     std::shared_ptr<LiveInspectorCheck> liveInspector;
     bool BeforeLiveInspectorStart(const std::string &prefix);
