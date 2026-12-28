@@ -6,8 +6,8 @@ configuration or authoring. **Example** means project code you can adapt.
 Human acceptance covers specific workflows. Guides can include newer changes.
 
 <!-- judas-release-status:start -->
-Source identity is **Judas Engine Alpha v2.6.0** (`2.6.0-alpha.1`).
-[Source notes](ALPHA_V2_6_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
+Source identity is **Judas Engine Alpha v2.7.0** (`2.7.0-alpha.1`).
+[Source notes](ALPHA_V2_7_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
 [Support boundaries](ALPHA_SUPPORT_MATRIX.md).
 
 Recorded release [v2.6.0-alpha.1](https://github.com/SuperReaper1999/Project-Judas/releases/tag/v2.6.0-alpha.1) from [`8034bc61`](https://github.com/SuperReaper1999/Project-Judas/commit/8034bc61b2a594332d0e383757cfa4b6df163a75).
