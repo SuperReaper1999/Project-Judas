@@ -17,6 +17,7 @@ class EditorPluginSelection {
   private:
     void DrawAuthor(EditorPluginHost &, EditorContext &);
     std::string ProjectAction(EditorContext &, const JudasProjectEdit &, bool preview);
+    std::shared_ptr<struct EditorBakeJob> bake;
     std::shared_ptr<struct EditorScriptProposal> script;
     std::string diagnostic;
     std::string OutdoorAction(EditorContext &, const JudasOutdoorEdit &, bool preview);

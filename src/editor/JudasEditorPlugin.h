@@ -98,14 +98,14 @@ typedef struct JudasProcessUI {
 enum JudasSceneAction {
     JUDAS_SCENE_NONE, JUDAS_SCENE_PREVIEW, JUDAS_SCENE_APPLY,
     JUDAS_SCENE_DISCARD, JUDAS_SCENE_SELECT, JUDAS_SCENE_FRAME, JUDAS_SCENE_READ_PAGE, JUDAS_LIBRARY_PAGE,
-    JUDAS_SCRIPT_READ, JUDAS_SCRIPT_CHECK
+    JUDAS_SCRIPT_READ, JUDAS_SCRIPT_CHECK, JUDAS_START_TASK
 };
 enum JudasSceneOp {
     JUDAS_CREATE_EMPTY = 1, JUDAS_CREATE_BOX, JUDAS_RENAME, JUDAS_SET_LOCAL,
     JUDAS_SET_PARENT, JUDAS_DUPLICATE, JUDAS_REMOVE, JUDAS_SET_COMPONENT
 };
 enum JudasSceneStatus {
-    JUDAS_SCENE_IDLE, JUDAS_SCENE_READY, JUDAS_SCENE_DONE, JUDAS_SCENE_REJECTED, JUDAS_SCRIPT_CHECKING
+    JUDAS_SCENE_IDLE, JUDAS_SCENE_READY, JUDAS_SCENE_DONE, JUDAS_SCENE_REJECTED, JUDAS_SCRIPT_CHECKING, JUDAS_TASK_RUNNING
 };
 typedef struct JudasLocalPose {
     float position[3], rotation_degrees[3], scale[3];
@@ -229,6 +229,16 @@ typedef struct JudasOutdoorUI {
     uint32_t version;
     JudasOutdoorEdit *edit;
 } JudasOutdoorUI;
+
+// Optional ABI 6 host tasks. Start on selected surface. Discard cancels.
+// Only bake produces an Apply ticket. No executable, arguments or paths.
+#define JUDAS_TASK_SERVICE_V1 1u
+enum JudasTaskKind { JUDAS_CHECK_NAVIGATION=1, JUDAS_BAKE_NAVIGATION };
+typedef struct JudasTaskUI {
+    JudasOutdoorUI outdoor;
+    uint32_t version, kind, completed, layers;
+    uint32_t *start_kind;
+} JudasTaskUI;
 
 // Optional ABI 6 export. Called once on enable. A matching object can open
 // the panel via the Inspector or palette. No draw callback runs in either.

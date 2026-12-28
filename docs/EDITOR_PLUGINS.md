@@ -658,3 +658,40 @@ and tests the planar result in a fresh editor and a relocated game.
 ```sh
 python3 -B tools/workspace_storage.py run -- python3 -Bu tests/editor-plugin/outdoor.py build/native build/outdoor-check
 ```
+
+### Supervised navigation tasks (Linux, optional ABI 6 service v1)
+
+The [Routes panel](../tools/editor-plugin/Routes.c) uses the selected enabled
+Navigation Surface. Check the author prefix size before reading `JudasTaskUI`.
+Set `*start_kind` and submit `JUDAS_START_TASK` with the current token and
+revision. The editor launches its own worker with a private memory file.
+There are no executable, shell, file path or command-line fields for plugins.
+
+- **Check sources** (`JUDAS_CHECK_NAVIGATION`) collects geometry from the
+  current scene and reports completion. Walkability requires a real bake.
+- **Bake navigation** (`JUDAS_BAKE_NAVIGATION`) also rasterizes and prepares
+  the surface. During `JUDAS_TASK_RUNNING`, `completed` counts stages out
+  of three. Discard cancels. A successful bake yields a layer count and a
+  preview ticket. Apply publishes a fresh navigation asset and binds it.
+  Undo restores the previous binding. Save the scene separately. As with
+  material creation, published files survive Undo.
+- Switching selection, editing the scene, leaving Edit, hiding the panel
+  or unloading invalidates the job. Apply checks the scene, project settings,
+  project file and asset root again. On a rejected result, start again.
+
+This version supports a clean base project with up to 256 objects and
+primitive box, compound box or sphere collision. Use the specialist tools
+for prefabs, external mesh collision, planets and live landscape navigation.
+The service admits up to 1,048,576 horizontal cells subject to the baker's
+own limits, 2 MiB of scene and settings, 8 MiB of output and a 1.5 GiB
+worker address space. The supervisor enforces a 15 s wall deadline and
+5 s heartbeat. A long single stage can time out. Snapshot creation and
+final publication run on the editor thread. Native plugins remain trusted.
+
+Run both the public consumer and the shared supervisor failure controls
+with fresh output directories.
+
+```sh
+python3 -B tools/workspace_storage.py run -- python3 -Bu tests/editor-plugin/routes.py build/native build/routes-check
+python3 -B tools/workspace_storage.py run -- python3 -Bu tests/editor-plugin/worker.py build/native build/worker-check
+```

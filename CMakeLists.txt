@@ -622,6 +622,7 @@ add_library(judas_editor_core STATIC
     src/editor/EditorPluginHost.cpp
     src/editor/EditorPluginSet.cpp
     src/editor/EditorProcessJob.cpp
+    src/editor/EditorBakeJob.cpp
     src/editor/EditorPluginSelection.cpp
     src/editor/EditorPluginAuthor.cpp
     src/editor/EditorPluginOutdoor.cpp

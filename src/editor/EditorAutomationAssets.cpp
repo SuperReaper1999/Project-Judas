@@ -1,3 +1,4 @@
+#include "NavigationSystem.h"
 #include "AssetBrowserPanel.h"
 #include "ProjectSettingsHistory.h"
 #include "../authoring/AuthoringDocument.h"
@@ -500,4 +501,106 @@ void EditorAutomation::RunOutdoorCheck(const std::string &mode, EditorRequests &
         doc.Redo();
         check(bytes()==after,"one Redo restores outdoor edit");
     }
+}
+
+void EditorAutomation::RunRouteCheck(const std::string &mode, EditorRequests &requests) {
+    if (autotestFrame<12) return;
+    auto &set=app.m_shell.plugins;
+    auto &doc=app.m_document;
+    auto &scene=doc.GetScene();
+    auto c=app.Context(requests);
+    auto *entry=set.Find("routes");
+    auto check=[&](bool ok,const char *label){
+        navigationCheck(ok,label);
+        if (!ok) app.m_quit=true;
+        return ok;
+    };
+    if (app.m_project.Settings().name!="Routes Fixture" || !scene.Find(3) ||
+        !scene.Find(4) || !scene.Find(4)->navigationSurface) { check(false,"routes fixture"); return; }
+    auto bound=[&]{return !scene.Find(4)->navigationSurface->asset.empty();};
+    if (mode=="routes-cold") {
+        if (!authorPlayFrames) {
+            if (!check(!entry && bound(),"cold surface without plugin")) return;
+            requests.play=true;
+            ++authorPlayFrames;
+        } else if (app.m_panels.mode==EditorMode::Play && ++authorPlayFrames==30) {
+            check(c.runtime && c.runtime->Navigation().FindPath({-4,0,0},{4,0,0}).status==NavigationPath::Status::Complete,
+                  "complete eight metre route in Play");
+            requests.stop=true;
+        } else if (authorPlayFrames>=30 && app.m_panels.mode==EditorMode::Edit) {
+            check(!doc.IsDirty(),"route Stop clean");
+            app.m_quit=true;
+        }
+        return;
+    }
+    if (!entry) { check(false,"routes bundle"); return; }
+    if (autotestFrame==12) {
+        doc.Select(3);
+        check(set.Act(*entry,EditorPluginHost::Action::Enable),"enable Routes");
+        return;
+    }
+    auto *panel=ImGui::FindWindowByName(entry->host.WindowName().c_str());
+    if (autotestFrame==15) {
+        auto *dock=ImGui::FindWindowByName("Hierarchy");
+        if (!check(panel && dock && dock->DockId,"Routes dock")) return;
+        ImGui::DockBuilderDockWindow(panel->Name,dock->DockId);
+    }
+    if (autotestFrame==17 && panel) ImGui::SetWindowFocus(panel->Name);
+    if (autotestFrame<20 || autotestFrame<liftAt) return;
+    auto status=entry->selection.AuthorStatus();
+    auto click=[&](const char *label){
+        if (check(panel && !panel->Hidden,label)) ImGui::ActivateItemByID(panel->GetID(label));
+        liftAt=autotestFrame+2;
+    };
+    if (status==JUDAS_SCENE_REJECTED && liftStep!=1 && liftStep!=8) {
+        check(false,entry->selection.AuthorMessage().c_str()); return;
+    }
+    switch (liftStep) {
+    case 0: click("Bake navigation"); break;
+    case 1:
+        if (!check(status==JUDAS_SCENE_REJECTED && !doc.CanUndo(),"non-surface rejected")) return;
+        doc.Select(4); click("Bake navigation"); break;
+    case 2:
+        if (!check(status==JUDAS_TASK_RUNNING || status==JUDAS_SCENE_READY,"cancelable task")) return;
+        click("Cancel"); break;
+    case 3:
+        if (!check(status==JUDAS_SCENE_IDLE && !bound() && !doc.IsDirty(),"cancel leaves scene clean")) return;
+        click("Bake navigation"); break;
+    case 4:
+        if (!check(set.Act(*entry,EditorPluginHost::Action::Reload) &&
+                   entry->selection.AuthorStatus()==JUDAS_SCENE_IDLE && !bound(),"reload drops task")) return;
+        liftAt=autotestFrame+6; break;
+    case 5: click("Check sources"); break;
+    case 6:
+        if (status==JUDAS_TASK_RUNNING) { ++processPhase; return; }
+        if (!check(status==JUDAS_SCENE_DONE && !bound() && !doc.IsDirty(),"source check read only")) return;
+        click("Bake navigation"); break;
+    case 7:
+        if (status==JUDAS_TASK_RUNNING) { ++processPhase; return; }
+        if (!check(status==JUDAS_SCENE_READY,"bake ticket before edit")) return;
+        doc.BeginEdit();
+        scene.Find(3)->name="Newer floor";
+        doc.CommitEdit(false);
+        break;
+    case 8:
+        if (!check(status==JUDAS_SCENE_REJECTED && scene.Find(3)->name=="Newer floor" && !bound(),
+                   "stale bake preserves newer edit")) return;
+        click("Bake navigation"); break;
+    case 9:
+        if (status==JUDAS_TASK_RUNNING) { ++processPhase; return; }
+        if (!check(status==JUDAS_SCENE_READY && processPhase>0,"editor advanced while worker ran")) return;
+        click("Bind bake"); break;
+    case 10: {
+        if (!check(status==JUDAS_SCENE_DONE && bound(),"surface bound")) return;
+        auto id=scene.Find(4)->navigationSurface->asset;
+        doc.Undo();
+        if (!check(!bound() && scene.Find(3)->name=="Newer floor","undo only binding")) return;
+        doc.Redo();
+        std::string error;
+        check(scene.Find(4)->navigationSurface->asset==id && doc.Save(error),"redo and save navigation");
+        app.m_quit=true;
+        break;
+    }
+    }
+    ++liftStep;
 }

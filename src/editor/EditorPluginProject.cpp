@@ -1,4 +1,5 @@
 #include "EditorPluginSelection.h"
+#include "EditorBakeJob.h"
 #include "EditorPluginScript.h"
 #include <fstream>
 #include "EditorPluginComponents.h"
@@ -23,7 +24,7 @@ bool ValidId(const char (&value)[33]) {
 // source and identity visible together, even when two tools pick one name.
 bool Publish(const Project &project, const fs::path &destination, const std::string &id,
              const MaterialDefinition &material, const AssetRecord *copy, const std::string &filename,
-             const std::string &expected, std::string &error, const std::string *script=nullptr) {
+             const std::string &expected, std::string &error, const std::string *payload=nullptr, bool navigation=false) {
     const auto stage = fs::path(project.RootDir()) / (".judas-material-" + MintAssetId());
     std::error_code ec;
     if (!fs::create_directory(stage,ec)) return false;
@@ -39,14 +40,15 @@ bool Publish(const Project &project, const fs::path &destination, const std::str
     } cleanup{stage,stage/filename};
     const auto file = cleanup.asset.string();
     AssetType type;
-    const auto kind = script ? AssetType::Script : copy ? AssetType::Texture : AssetType::Material;
-    if (script) {
+    const auto kind = navigation ? AssetType::Navigation : payload ? AssetType::Script : copy ? AssetType::Texture : AssetType::Material;
+    if (payload) {
         std::ofstream out(file,std::ios::binary);
-        out.write(script->data(),script->size());
+        out.write(payload->data(),payload->size());
         out.close();
         std::string hash;
-        if (!out || !SceneFingerprintSha256File(file,hash,error) || hash!=SceneFingerprintSha256(*script))
+        if (!out || !SceneFingerprintSha256File(file,hash,error) || hash!=SceneFingerprintSha256(*payload))
             return false;
+        if (navigation && !AssetDatabase::ValidateAssetFile(file,kind,error)) return false;
     } else if (copy) {
         std::string hash;
         if (!fs::copy_file(copy->path,file,ec) || !SceneFingerprintSha256File(file,hash,error) ||
@@ -185,4 +187,9 @@ std::string EditorPluginSelection::ProjectAction(EditorContext &c, const JudasPr
     }
     ui.browserSelection=resultId;
     return {};
+}
+
+bool PublishEditorNavigation(const Project &project,const std::string &folder,const std::string &id,
+                             const std::string &bytes,std::string &error) {
+    return Publish(project,fs::path(folder)/("Navigation-"+id),id,{},nullptr,"surface.judasnav",{},error,&bytes,true);
 }

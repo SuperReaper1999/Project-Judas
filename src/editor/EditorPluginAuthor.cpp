@@ -1,4 +1,5 @@
 #include "EditorPluginSelection.h"
+#include "EditorBakeJob.h"
 #include "EditorPluginScript.h"
 #include <chrono>
 #include "EditorPluginComponents.h"
@@ -131,6 +132,7 @@ std::string Stage(EditorDocument &work, const JudasObjectEdit &edit, const Edito
 }
 
 void EditorPluginSelection::ResetAuthor() {
+    bake.reset();
     script.reset();
     diagnostic.clear();
     ticket = offset = 0;
@@ -164,7 +166,24 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
     const auto *block = PluginComponents::Blocker(c);
     if (ticket && (block || stale())) reject("Scene or selection changed. Preview again.");
     if (script && (block || stale() || !host.Visible())) reject("Script context changed. Check again.");
+    if (bake && (block || stale() || !host.Visible())) reject("Navigation context changed. Start again.");
     if (!host.Visible()) return;
+    if (bake && !ticket) {
+        bool finished=false;
+        auto error=bake->Poll(finished);
+        if (!error.empty()) reject(error);
+        else if (finished) {
+            if (bake->kind==JUDAS_CHECK_NAVIGATION) {
+                bake.reset();
+                status=JUDAS_SCENE_DONE;
+                message="Navigation geometry collected. Bake to check walkability.";
+            } else {
+                ticket=++sequence;
+                status=JUDAS_SCENE_READY;
+                message=std::to_string(bake->layers)+" layers ready. Apply creates a new asset. Undo restores the binding.";
+            }
+        }
+    }
     if (script && script->compiler) {
         std::string error;
         if (std::chrono::steady_clock::now()>script->deadline) {
@@ -204,7 +223,16 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
     const auto *asset = c.assets.Find(c.panels.browserSelection);
     const auto kind = PluginComponents::AssetKind(asset);
     JudasOutdoorEdit proposal{};
-    JudasOutdoorUI outdoor{};
+    uint32_t taskKind=0;
+    JudasTaskUI task{};
+    task.version=JUDAS_TASK_SERVICE_V1;
+    task.start_kind=&taskKind;
+    if (bake) {
+        task.kind=bake->kind;
+        task.completed=bake->process.Completed();
+        task.layers=bake->layers;
+    }
+    auto &outdoor=task.outdoor;
     outdoor.version=JUDAS_OUTDOOR_SERVICE_V1;
     outdoor.edit=&proposal;
     auto &source=outdoor.script;
@@ -242,17 +270,46 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
     }
     library.more = it != records.end();
     auto &extension = library.components;
-    extension = {{{}, JUDAS_SCENE_SERVICE_V1, sizeof(JudasOutdoorUI),
+    extension = {{{}, JUDAS_SCENE_SERVICE_V1, sizeof(JudasTaskUI),
                      c.project.IsLoaded() ? c.project.Settings().name.c_str() : nullptr,
                      scene.Settings().name.c_str(), block, message.c_str(), token, generation,
                      scene.NextId(), doc.Selected(), ticket, uint32_t(objects.size()), offset,
                      uint32_t(count), doc.IsDirty(), status, rows, &request},
                      JUDAS_COMPONENT_SERVICE_V1, descriptions, changes, kind, kind ? asset->id.c_str() : nullptr};
     auto &ui = extension.author;
-    if (!host.DrawPanel(&ui.panel) || !host.Visible() || !request.action) return;
+    if (!host.DrawPanel(&ui.panel) || !host.Visible() || !request.action) {
+        if (bake && (!host.Enabled() || !host.Visible())) ResetAuthor();
+        return;
+    }
     if (!token || request.token != token || request.revision != generation ||
         generation != doc.Generation() || PluginComponents::Blocker(c)) return reject("Stale or unavailable scene request.");
     if (request.action == JUDAS_SCENE_DISCARD) return ResetAuthor();
+    if (bake) {
+        if (request.action!=JUDAS_SCENE_APPLY || request.count || intent.op || !ticket ||
+            request.ticket!=ticket || stale()) return reject("Wait for a matching bake or discard it.");
+        std::string asset;
+        auto error=bake->Apply(c,asset);
+        if (!error.empty()) return reject(error);
+        ResetAuthor();
+        resultId=asset;
+        status=JUDAS_SCENE_DONE;
+        c.panels.status=message="Navigation baked. Save the scene to keep the binding.";
+        return;
+    }
+    if (request.action==JUDAS_START_TASK) {
+        if (request.count || intent.op || script || ticket) return reject("Finish the current preview first.");
+        ResetAuthor();
+        bake=std::make_shared<EditorBakeJob>();
+        auto error=bake->Start(c,taskKind);
+        if (!error.empty()) return reject(error);
+        revision=generation;
+        selection=doc.Selection();
+        projectPath=c.project.ProjectFile();
+        scenePath=doc.Path();
+        status=JUDAS_TASK_RUNNING;
+        message="Checking navigation geometry…";
+        return;
+    }
     if (script && script->compiler) return reject("Wait for the source check or discard it.");
     if (request.action==JUDAS_SCRIPT_READ || request.action==JUDAS_SCRIPT_CHECK) {
         if (request.count || intent.op || edit.id[32] || edit.buffer!=buffer || doc.ExternalChanged())

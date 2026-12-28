@@ -14,6 +14,7 @@ class EditorProcessJob {
     EditorProcessJob &operator=(const EditorProcessJob &) = delete;
     ~EditorProcessJob();
     void Configure(std::vector<std::string> args);
+    void StartNavigation(int snapshot);
     void Reset();
     void Draw(EditorPluginHost &, EditorContext &);
     void Poll();
@@ -31,7 +32,7 @@ class EditorProcessJob {
     std::string error;
     Clock::time_point deadline{}, heartbeat{}, transition{};
     bool finalPacket = false;
-    void Start();
+    void Start(int snapshot=-1);
     void Stop(uint32_t result, const char *message);
     bool Receive(const char *data, size_t length);
 };

@@ -55,7 +55,12 @@ void EditorProcessJob::Reset() {
     metric = 0;
 }
 
-void EditorProcessJob::Start() {
+void EditorProcessJob::StartNavigation(int snapshot) {
+    Configure({"/proc/self/exe","--internal-navigation-worker"});
+    Start(snapshot);
+}
+
+void EditorProcessJob::Start(int snapshot) {
     Reset();
 #if defined(__linux__) && !defined(__ANDROID__)
     std::vector<char *> args;
@@ -70,7 +75,8 @@ void EditorProcessJob::Start() {
         Stop(JUDAS_JOB_FAILED, "Cannot allocate private worker channel.");
         return;
     }
-    const rlimit memory{1536ull << 20, 1536ull << 20}, file{64 << 20, 64 << 20}, cpu{900, 900}, core{0, 0};
+    const unsigned long fileLimit=(snapshot>=0 ? 8ul : 64ul)<<20;
+    const rlimit memory{1536ull << 20, 1536ull << 20}, file{fileLimit, fileLimit}, cpu{900, 900}, core{0, 0};
     // Only async-signal-safe operations between fork and exec. No project
     // cwd, inherited library search environment or editor descriptors.
     pid = fork();
@@ -79,7 +85,8 @@ void EditorProcessJob::Start() {
         int nullfd = open("/dev/null", O_WRONLY);
         if (fd < 0 || nullfd < 0 || setpgid(0, 0) || chdir("/") ||
             dup2(nullfd, STDERR_FILENO) < 0 || dup2(fd, STDIN_FILENO) < 0 || dup2(fd, STDOUT_FILENO) < 0 ||
-            syscall(SYS_close_range, 3u, ~0u, 0u) || setrlimit(RLIMIT_AS, &memory) ||
+            (snapshot>=0 && dup2(snapshot,3)<0) ||
+            syscall(SYS_close_range, snapshot>=0 ? 4u : 3u, ~0u, 0u) || setrlimit(RLIMIT_AS, &memory) ||
             setrlimit(RLIMIT_FSIZE, &file) || setrlimit(RLIMIT_CPU, &cpu) || setrlimit(RLIMIT_CORE, &core))
             _exit(126);
         execve(argv[0], argv, environment);
@@ -92,7 +99,7 @@ void EditorProcessJob::Start() {
         return;
     }
     state = JUDAS_JOB_RUNNING;
-    deadline = Clock::now() + 900s;
+    deadline = Clock::now() + (snapshot>=0 ? 15s : 900s);
     heartbeat = Clock::now() + 5s;
 #else
     Stop(JUDAS_JOB_FAILED, "Local workers require Linux.");
