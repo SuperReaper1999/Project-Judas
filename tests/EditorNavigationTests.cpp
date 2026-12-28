@@ -30,6 +30,23 @@ glm::vec2 Project(const EditorCamera& camera, glm::vec3 point, int width, int he
     return {(ndc.x + 1.0f) * float(width) * 0.5f, (1.0f - ndc.y) * float(height) * 0.5f};
 }
 void PlanetNavigation() {
+    // Ridge starts at a 64 m site view and backs off four wheel steps
+    // to frame the four approaches. A click must still place a junction.
+    for (double r : {512., 1024., 16384.}) {
+        EditorCamera local;
+        local.SetGlobe({0,-r,0}, r, 0.);
+        local.SetSurfaceView(glm::mat3(1), {}, 64);
+        Check(!local.InOrbit(), "a ground visit enters the editing view on a small planet");
+        if (r == 1024.) {
+            local.Dolly(-4);
+            Check(!local.InOrbit(), "a cross-face road network fits without a landing click");
+            local.SetSurfaceView(glm::mat3(1), {}, 64);
+            local.Approach({}, -4, 1.25f);
+            Check(!local.InOrbit(), "planet wheel retreat still allows junction placement");
+        }
+        local.FrameGlobe({}, 1.25f);
+        Check(local.InOrbit(), "a framed small globe still uses click to land");
+    }
     EditorCamera camera;
     const double radius = 16384;
     const glm::dvec3 centre{-11776,0,-11776};

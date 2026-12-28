@@ -312,6 +312,10 @@ surface, and roll forward over a spot to approach it. Double-click bare
 ground to land there, or choose **Focus ground** to land under the centre
 of the view. Shift + right-drag still looks around in place. Navigation
 uses the planet's own radius and rotation, independent of game gravity.
+On smaller planets you can still pull back to see a junction and its
+approaches while drawing. With a drawing tool active in orbit, the
+first click on terrain lands at that point or returns to the open draft.
+It leaves the drawing unchanged.
 
 Click a label to visit a visible feature. A plus count groups nearby sites.
 **Places** lists the individual features on both hemispheres, excluding

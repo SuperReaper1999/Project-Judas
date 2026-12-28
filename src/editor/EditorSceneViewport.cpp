@@ -692,7 +692,9 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                 else {
                     CancelCameraNavigation(context);
                     beforeOverview.reset();
-                    camera.SetSurfaceView(glm::mat3(space.rotation),point,feature?34:64);
+                    // On a tiny globe even a 64 m visit can leave the camera in orbit.
+                    const double range = std::min(feature ? 34. : 64., p.radius * .125);
+                    camera.SetSurfaceView(glm::mat3(space.rotation),point,float(range));
                     context.panels.cameraFocus=point;
                     if(feature)doc.Select(id);
                     status="Viewing the ground in its local frame. The scene has not moved.";

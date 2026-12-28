@@ -236,7 +236,13 @@ double EditorCamera::FitDistance(float aspect) const {
 }
 
 bool EditorCamera::InOrbit() const {
-    return !m_2d && m_radius && glm::length(V(m_position) - m_centre) > 1.07 * m_radius + m_relief;
+    if (m_2d || !m_radius) return false;
+    // A local construction site can occupy a radius of min(128 m, R/8).
+    // Keep at least its diameter editable when zooming out to see approaches.
+    // Otherwise the landing gesture consumes the click meant to place a road.
+    const double siteDiameter = std::min(256., .25 * m_radius);
+    const double orbitHeight = std::max(siteDiameter, .07 * m_radius);
+    return glm::length(V(m_position) - m_centre) > m_radius + m_relief + orbitHeight;
 }
 
 void EditorCamera::FrameGlobe(V surface, float aspect) {
