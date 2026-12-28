@@ -69,7 +69,7 @@ SurfaceField JoinedField(const std::vector<Tile>& tiles, glm::ivec3 low, glm::iv
         field.columnStyles.resize(std::size_t(size.x)*size.z,glm::vec4(0));
     std::size_t used = 0;
     for (const auto& tile : tiles) {
-        const auto one = BuildSurfaceField(*tile.grid);
+        const auto one = BuildSurfaceField(*tile.grid,false);
         const auto at = tile.offset-low;
         for (int z=0; z<one.cells.z; ++z) {
             for (int y=0; y<one.cells.y; ++y) {
@@ -83,6 +83,7 @@ SurfaceField JoinedField(const std::vector<Tile>& tiles, glm::ivec3 low, glm::iv
         used += one.intervals.size();
     }
     field.sparse = used != count;
+    field.IdentifySheets();
     return field;
 }
 } // namespace

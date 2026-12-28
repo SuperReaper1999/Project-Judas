@@ -27,8 +27,10 @@ int SelectLayer(const SurfaceField& field,int x,int z,float height,float lower) 
         const int j=field.Index(x,y,z);
         const auto v=field.intervals[j];
         if(v.z<=0){y=std::max(y+1,int(v.w));continue;}
-        if(v.x>height)break;
-        if(v.y>lower&&std::abs(v.y-height)<distance){selected=j;distance=std::abs(v.y-height);}
+        if(lower<=-2) {
+            if(v.z==-lower)return j;
+        } else if(v.x>height)break;
+        else if(v.y>lower&&std::abs(v.y-height)<distance){selected=j;distance=std::abs(v.y-height);}
         y=std::max(y+1,int(std::ceil(v.y/field.spacing-.0001f)));
     }
     return selected;
@@ -66,21 +68,66 @@ SurfaceField::Sample SurfaceField::At(float x,float z,float height,float lower) 
 bool SurfaceField::SameTopology(const SurfaceField& other) const {
     if(cells!=other.cells||spacing!=other.spacing||origin!=other.origin||rotation!=other.rotation||
        intervals.size()!=other.intervals.size()||sparse!=other.sparse)return false;
-    std::vector<glm::vec2> a,b;
-    auto runs=[](const SurfaceField& f,int x,int z,std::vector<glm::vec2>& result){
+    std::vector<glm::vec3> a,b;
+    auto runs=[](const SurfaceField& f,int x,int z,std::vector<glm::vec3>& result){
         result.clear();
         for(int y=0;y<f.cells.y;++y){const auto v=f.intervals[f.Index(x,y,z)];
-            if(v.z>0&&(result.empty()||result.back()!=glm::vec2(v)))result.emplace_back(v.x,v.y);}
+            if(v.z>0&&(result.empty()||glm::vec2(result.back())!=glm::vec2(v)))result.emplace_back(v.x,v.y,v.z);}
     };
     for(int z=0;z<cells.z;++z)for(int x=0;x<cells.x;++x){
         if(sparse && ContainsColumn(x,z)!=other.ContainsColumn(x,z))return false;
         runs(*this,x,z,a);runs(other,x,z,b);if(a.size()!=b.size())return false;
         for(unsigned i=0;i<a.size();++i)
-            if(std::abs(a[i].x-b[i].x)>spacing*.1f||std::abs(a[i].y-b[i].y)>spacing*.7f)return false;
+            if(a[i].z!=b[i].z||std::abs(a[i].x-b[i].x)>spacing*.1f||std::abs(a[i].y-b[i].y)>spacing*.7f)return false;
     }
     return true;
 }
-SurfaceField BuildSurfaceField(const Grid &grid) {
+// Shallow water on a sloping bed can occupy successive vertical cells
+// without overlapping in Y. A patch-local height test then tears a single
+// surface into different sheets. Give each unambiguous sheet one identity
+// for both CPU clipping and GPU displacement. Never step across an empty
+// column or a complete dry cell between runs.
+void SurfaceField::IdentifySheets() {
+    std::vector<int> front;
+    std::vector<int> visited(std::size_t(cells.x)*cells.z,0);
+    const int row=cells.x, slice=cells.x*cells.y;
+    int sheet=1;
+    for(int start=0;start<int(intervals.size());++start) {
+        if(intervals[start].z!=1) continue;
+        ++sheet;
+        front.clear();
+        bool folds=false;
+        auto add=[&](int i) {
+            if(intervals[i].z!=1)return;
+            intervals[i].z=float(sheet);
+            front.push_back(i);
+        };
+        add(start);
+        for(std::size_t k=0;k<front.size();++k) {
+            const int i=front[k], x=i%row, y=i/row%cells.y,z=i/slice;
+            if(y>0)add(i-row);
+            if(y+1<cells.y)add(i+row);
+            if(y==0 || intervals[i-row].z<=0) {
+                auto& id=visited[z*row+x];
+                if(id==sheet)folds=true;
+                id=sheet;
+            }
+            auto side=[&](int j) {
+                if(intervals[j].z>0) {add(j);return;}
+                if(y>0)add(j-row);
+                if(y+1<cells.y)add(j+row);
+            };
+            if(x>0)side(i-1);
+            if(x+1<cells.x)side(i+1);
+            if(z>0)side(i-slice);
+            if(z+1<cells.z)side(i+slice);
+        }
+        // A cave connected elsewhere can fold over itself. Preserve the
+        // existing height-based selection locally instead of sealing its air.
+        if(folds)for(const int i:front)intervals[i].z=0.5f;
+    }
+}
+SurfaceField BuildSurfaceField(const Grid &grid,bool identifySheets) {
     SurfaceField field;
     const auto &c=grid.Configuration();field.cells=c.cells;field.spacing=c.cellSize;
     field.origin=grid.ToWorld({0,0,0});field.rotation=c.rotation;
@@ -157,6 +204,7 @@ SurfaceField BuildSurfaceField(const Grid &grid) {
         int next=n.y;
         for(int y=n.y-1;y>=0;--y){auto& v=field.intervals[field.Index(x,y,z)];if(v.z>0)next=y;else v.w=float(next);}
     }
+    if(identifySheets)field.IdentifySheets();
     return field;
 }
 MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions) {
@@ -166,20 +214,20 @@ MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions) {
     // One patch per visible column run, independent of its top's Y cell.
     // Height differences within connected water must not spawn overlapping
     // patches and false curtains extending to the pool floor.
-    struct Patch {int x,z;float bottom,top;};
+    struct Patch {int x,z;float bottom,top,sheet;};
     std::vector<Patch> sources;
     std::vector<std::vector<Patch>> columns(std::size_t(n.x)*n.z);
     for(int z=0;z<n.z;++z)for(int x=0;x<n.x;++x)for(int y=0;y<n.y;){
         const auto v=field.intervals[field.Index(x,y,z)];
         if(v.z<=0){y=std::max(y+1,int(v.w));continue;}
-        Patch patch{x,z,v.x,v.y};sources.push_back(patch);columns[z*n.x+x].push_back(patch);
+        Patch patch{x,z,v.x,v.y,v.z};sources.push_back(patch);columns[z*n.x+x].push_back(patch);
         y=std::max(y+1,int(std::ceil(v.y/h-.0001f)));
     }
     for(const auto& patch:sources)for(int dz=-1;dz<=1;++dz)for(int dx=-1;dx<=1;++dx){
         const int x=patch.x+dx,z=patch.z+dz;if(!field.ContainsColumn(x,z))continue;
         auto& column=columns[z*n.x+x];
-        const bool overlap=std::any_of(column.begin(),column.end(),[&](const auto& v){return v.bottom<patch.top&&v.top>patch.bottom;});
-        if(!overlap)column.push_back({x,z,patch.bottom,patch.top});
+        const bool overlap=std::any_of(column.begin(),column.end(),[&](const auto& v){return patch.sheet>=2?v.sheet==patch.sheet:v.bottom<patch.top&&v.top>patch.bottom;});
+        if(!overlap)column.push_back({x,z,patch.bottom,patch.top,patch.sheet});
     }
     struct Point {MeshVertex vertex;float coverage;};
     auto point=[&](float x,float z,float height,float lower,const auto& layer) {
@@ -201,7 +249,7 @@ MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions) {
     mesh.vertices.reserve((sources.size()*subdivisions+sides)*subdivisions*6);
     for(const auto& column:columns)for(const auto &patch:column) {
         const int x=patch.x,z=patch.z;
-        const float reference=patch.top,lower=patch.bottom;
+        const float reference=patch.top,lower=patch.sheet>=2?-patch.sheet:patch.bottom;
         // The union of all 4x4 stencils over [x,x+1] spans five columns
         // in either direction. Reuse the same layer picks for every sample.
         std::array<int,25> layers;

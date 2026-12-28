@@ -37,8 +37,10 @@ void main(){
         for(int yy=0;yy<cells.y;){
             vec4 candidate=intervalAt(ivec3(q.x,yy,q.y));
             if(candidate.z<=0.){yy=max(yy+1,int(candidate.w));continue;}
-            if(candidate.x>referenceHeight)break;
-            if(candidate.y>referenceBottom&&abs(candidate.y-referenceHeight)<distance){interval=candidate;distance=abs(candidate.y-referenceHeight);}
+            if(referenceBottom<=-2.){
+                if(candidate.z==-referenceBottom){interval=candidate;break;}
+            }else if(candidate.x>referenceHeight)break;
+            else if(candidate.y>referenceBottom&&abs(candidate.y-referenceHeight)<distance){interval=candidate;distance=abs(candidate.y-referenceHeight);}
             yy=max(yy+1,int(ceil(candidate.y/spacing-.0001)));
         }
         if(interval.z<=0.)continue;
@@ -118,18 +120,26 @@ void main(){
     bool upperSurface=closingFace==0&&gl_FrontFacing;
     bool traceCrossing=closingFace!=0||upperSurface;
     float lastDistance=0.,lastGap=0.,lastOpaque=1.;
-    if(closingFace!=0||(upperSurface&&reflectionSteps>0)){
+    float wetEdge=1.;
+    if(closingFace!=0||upperSurface){
         float opaqueDepth=texture(sceneDepth,screen*captureScale).r;
         lastOpaque=opaqueDepth;
         lastGap=max(0.,2.*(opaqueDepth-gl_FragCoord.z)/gl_FragCoord.w);
-        if(closingFace!=0&&opaqueDepth<.99999){
+        if(opaqueDepth<.99999){
             vec3 opaque=unproject(screen,opaqueDepth);
             // A pool wall may coincide with the finite-domain closing face.
             // Its existing opaque depth owns that interface. Reject the hidden
             // liquid face instead of depth-biasing either surface or reflecting
             // the wall back onto itself through near-identical depth samples.
             float separation=dot(opaque-world,normalize(world-eye));
-            if(separation<=max(.002,length(world-eye)*.00001))discard;
+            if(closingFace!=0&&separation<=max(.002,length(world-eye)*.00001))discard;
+            if(upperSurface) {
+                // Fade the optical response at the actual opaque intersection.
+                // Use the unrefracted ray: an offset lookup could sample a dry
+                // bank or borrow a deeper neighbour at a film's edge.
+                float across=max(.12,abs(dot(baseNormal,normalize(world-eye))));
+                wetEdge=smoothstep(0.,.035,separation*across);
+            }
         }
     }
     // Continuous analytic detail, independently sampled per fragment. Geometry
@@ -156,7 +166,7 @@ void main(){
     float fresnel=.0204+.9796*pow(1.-nv,5.);
     if(below&&1.333*1.333*(1.-nv*nv)>1.)fresnel=1.;
     vec3 screenNormal=mat3(view)*n;
-    vec2 refracted=clamp(screen+screenNormal.xy*.009,vec2(.002),vec2(.998));
+    vec2 refracted=clamp(screen+screenNormal.xy*(.009*wetEdge),vec2(.002),vec2(.998));
     float surfaceDepth=gl_FragCoord.z;
     // Foreground geometry must never be pulled through the water silhouette.
     if(texture(sceneDepth,refracted*captureScale).r<surfaceDepth-.00001)refracted=screen;
@@ -276,6 +286,7 @@ void main(){
             colour=mix(colour,white,clamp(cover,0.,.93));
         }
     }
+    if(wetEdge<1.)colour=mix(image(screen),colour,wetEdge);
     colour=clamp(colour,vec3(0),vec3(60000));
     result=vec4(linearOutput?colour:encode(colour),1);
 }

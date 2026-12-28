@@ -22,10 +22,15 @@ A closed wall does not give a dry swimmer an optical water volume. This field is
 never passed back to physical immersion, forces, gas pressure or inventory.
 
 Fine surface topology uses one patch per column water run, cubic interpolation
-and clipped shorelines. Interpolation follows overlapping run intervals, rather
-than assuming adjacent water tops occupy the same vertical cell. Rising water
-around a moving body therefore does not create duplicate patches or internal
-curtains down to the floor. Dry atlas entries link to the next wet run, so CPU/GPU
+and clipped shorelines. The renderer labels continuous sheets after assembling
+the linked grids. Side neighbours in the same or successive height cells share
+a sheet even where a shallow film on a slope has no vertical overlap. CPU
+clipping and GPU reconstruction then use the same samples at a shared edge.
+An empty column or a full dry cell between runs still separates them. Where a
+sheet folds over itself (two runs at the same horizontal position), interpolation
+falls back to local vertical overlap to preserve cave air. This is an optical
+approximation at grid resolution and cannot resolve subcell barriers or spray.
+Dry atlas entries link to the next wet run, so CPU/GPU
 lookups skip empty vertical spans instead of scanning every cell. Close,
 medium and distant views use four, two and one subdivisions per physical cell.
 Changing heights/normals are reconstructed in the vertex shader; the fine mesh
@@ -73,6 +78,9 @@ Mesh destruction retires its field texture; renderer shutdown clears all owners.
 Finite water closing faces defer to existing opaque scene depth when a pool wall
 occupies the same interface. A small depth-precision tolerance is visual only;
 neither collider nor surface is moved. Exposed water boundaries remain visible.
+On top, refraction and the water colour taper over the final few centimetres
+at an opaque intersection, using the original view ray. Sand exposed by an
+actual ridge or a retreating wave can still show through the wash.
 Reflections on steep closing faces locate the depth crossing between successive
 samples within the configured probe budget, reducing bands over flat floors.
 

@@ -223,6 +223,50 @@ int main(int argc,char** argv){
     const auto drySide=JudasWater::BuildSurfaceField(divided);
     Check(drySide.intervals[drySide.Index(4,2,4)].z==0,
           "a dry swimmer behind a closed static wall does not acquire an optical water cavity");
+    // Two adjoining films sit in successive Y cells on a cut bank. Their
+    // numeric intervals miss by 12 cm: a per-patch height filter used to
+    // emit two exposed walls, plus a break in the middle of the top.
+    auto bank=field;
+    for(int z=0;z<8;++z)for(int x=0;x<8;++x)for(int y=0;y<8;++y) {
+        const int start=x<4?1:2;
+        const float top=x<4?.68f:.92f;
+        bank.intervals[bank.Index(x,y,z)]=y==start?glm::vec4(start*.4f,top,1,.35f)
+                                                   :glm::vec4(-1,-1,0,y+1);
+    }
+    bank.IdentifySheets();
+    for(unsigned lod:{1u,2u,4u}){
+        auto bankMesh=JudasWater::BuildPoolSurface(bank,lod);
+        int internal=0,lower=0,upper=0;
+        bool continuous=true;
+        for(const auto& v:bankMesh.vertices){
+            if(v.tangent.z>.5f) {
+                if(v.uv.x>.001f&&v.uv.x<3.199f&&v.uv.y>.001f&&v.uv.y<3.199f)++internal;
+            } else if(std::abs(v.uv.x-1.6f)<1e-5f){
+                const auto sample=bank.At(v.uv.x,v.uv.y,v.tangent.w,v.tangent.y);
+                if(v.tangent.w<.8f)++lower;else ++upper;
+                continuous=continuous&&std::abs(v.position.y-.8f)<1e-5f
+                    &&std::abs(sample.height-.8f)<1e-5f&&std::abs(sample.coverage-1)<1e-5f
+                    &&std::abs(sample.gradient.x-.45f)<1e-5f;
+            }
+        }
+        Check(internal==0&&lower&&upper&&continuous,
+              "low-tide film has one shared height and normal at the seam with no internal face");
+    }
+    // A dry column must remain dry, and changing the membership of a
+    // neighbouring sheet invalidates a cached mesh even if heights barely move.
+    auto divide=bank;
+    for(int z=0;z<8;++z)for(int x=0;x<8;++x)for(int y=0;y<8;++y) {
+        auto& v=divide.intervals[divide.Index(x,y,z)];
+        if(x==4)v={-1,-1,0,8};else if(v.z>0)v.z=1;
+    }
+    divide.IdentifySheets();
+    bool dry=divide.intervals[divide.Index(3,1,2)].z!=divide.intervals[divide.Index(5,2,2)].z;
+    for(const auto& v:JudasWater::BuildPoolSurface(divide).vertices)
+        dry=dry&&(std::abs(v.uv.x-1.8f)>.05f);
+    Check(dry&&!divide.SameTopology(bank),"a dry channel remains open between shoreline sheets");
+    auto relabel=bank;
+    for(auto& v:relabel.intervals)if(v.z>0)v.z+=1;
+    Check(!relabel.SameTopology(bank),"cached water geometry belongs to its original sheet");
     auto changed=field;
     for(auto& v:changed.intervals)if(v.z>0)v.y=1.7f;
     for(int z=0;z<8;++z)for(int x=0;x<8;++x)changed.intervals[changed.Index(x,4,z)]={0,1.7f,1,0};

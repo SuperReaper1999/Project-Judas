@@ -70,6 +70,36 @@ WaterGpuControls RunWaterVisualGpuControls(Renderer& renderer,const std::string&
         const float analyticError=std::abs(expected.height-2.1f)+glm::length(expected.gradient-glm::vec2(.5f,0));
         result.passed=bytes&&positionError<2e-5f&&normalError<2e-5f&&analyticError<2e-5f&&captured[1]>2.09f;
         std::ostringstream details;details<<"production GPU height/normal vs CPU: "<<positionError<<" m / "<<normalError<<"; affine oracle error="<<analyticError<<"; old mesh y=1.6, current GPU y="<<captured[1];result.details=details.str();
+        // Sample the two copies of a shared edge after moving a bank. The
+        // original patch references disagree; their optical sheet must not.
+        auto bank=field;
+        for(int z=0;z<8;++z)for(int x=0;x<8;++x)for(int y=0;y<8;++y){
+            const int first=x<4?1:2;
+            bank.intervals[bank.Index(x,y,z)]=y==first?glm::vec4(first*.4f,x<4?.68f:.92f,1,.35f)
+                                                      :glm::vec4(-1,-1,0,y+1);
+        }
+        bank.IdentifySheets();
+        glTexSubImage2D(GL_TEXTURE_2D,0,0,0,512,1,GL_RGBA,GL_FLOAT,bank.intervals.data());
+        float worstSeam=0;
+        const float crest=.008f*std::sin(1.6f*1.7f+1.4f*1.1f)+.005f*std::sin(-1.6f*2.3f+1.4f*2.8f);
+        for(float ref:{.68f,.92f}){
+            sample.uv={1.6f,1.4f};
+            sample.tangent={1,-bank.intervals[bank.Index(3,1,2)].z,0,ref};
+            glBindBuffer(GL_ARRAY_BUFFER,input);
+            glBufferSubData(GL_ARRAY_BUFFER,0,sizeof(sample),&sample);
+            glEnable(GL_RASTERIZER_DISCARD);
+            glBeginTransformFeedback(GL_POINTS);glDrawArrays(GL_POINTS,0,1);glEndTransformFeedback();
+            glDisable(GL_RASTERIZER_DISCARD);
+            const void* edge=glMapBufferRange(GL_TRANSFORM_FEEDBACK_BUFFER,0,sizeof(captured),GL_MAP_READ_BIT);
+            if(!edge){result.passed=false;break;}
+            std::copy_n(static_cast<const float*>(edge),6,captured);
+            glUnmapBuffer(GL_TRANSFORM_FEEDBACK_BUFFER);
+            const float err=std::abs(captured[1]-bank.origin.y-.8f-crest)
+                +glm::length(glm::vec3(captured[3],captured[4],captured[5])-glm::normalize(glm::vec3(-.45f,1,0)));
+            result.passed=result.passed&&err<2e-5f;
+            worstSeam=std::max(worstSeam,err);
+        }
+        result.details+="; shared film height and normal error="+std::to_string(worstSeam);
     }else result.details="transform-feedback program did not link";
     glUseProgram(0);glBindVertexArray(0);glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER,0,0);
     glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER,0);glBindBuffer(GL_ARRAY_BUFFER,0);glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,0);glActiveTexture(GL_TEXTURE0);
