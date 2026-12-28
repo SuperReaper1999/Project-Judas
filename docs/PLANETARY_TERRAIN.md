@@ -158,18 +158,28 @@ Editor camera coordinates remain local to the authored chart.
 
 ### Sculpt across planet (Experimental)
 
-Select the planet or one of its attached landscapes in the hierarchy.
-Choose **Sculpt across planet** in the Inspector. Click once for a hill
+In Scene, click **Terrain**. With one planet there is no need to select
+anything first. With several, select the one you want. In orbit, the first
+click brings you down to the spot without making an edit. Use the brush
+row in Scene and adjust the radius and strength in the Inspector. The
+Inspector's **Sculpt across planet** also works on the planet or an attached
+landscape. Expand the brush name to see the full list of tools.
+
+Click once for a hill
 or drag a ridge through a cube corner. **Raise** and **Lower** take the
 amount in metres. **Flatten** follows the starting point's radial height
 so level ground follows the curvature. **Smooth** softens relief. Set the
-half width to at least two collision spacings, below the planet radius.
+radius to at least two collision spacings, below the planet radius.
+**Paint** uses a layer on the globe. Open **More...** for cuts, fills and
+local paint on attached terrain. **Work light** lights the edit preview
+from the camera for work on the night side. Switch it off to check the
+scene lighting. It never changes the saved sun or Play.
 Aim down at the ground. The pointer follows the radial height provider,
 ignoring props and native excavations.
 
 Release in Scene to apply. The brush stays active between strokes. Dragging
 off the globe cancels the gesture. Escape cancels a drag and exits, and
-**Finish sculpting** returns to selection. Each release creates one Undo
+**Done** or **Finish sculpting** returns to selection. Each release creates one Undo
 entry including all affected attachments. Save the scene to keep the
 result. A stroke touching a protected road grade, bank or bed fails as a
 whole. Edit the feature itself to change that ground.
@@ -308,6 +318,15 @@ Click a label to visit a visible feature. A plus count groups nearby sites.
 the global sea. Click bare terrain to select its owner. **F** on the planet
 frames the whole globe. Its object transform stays fixed at identity.
 
+Choose **Build...** in Scene for a road or junction, water or a foundation.
+The first point establishes the local frame. Apply or discard a drawing
+before changing tools. If you zoom out while drawing, **Go to draft** or a
+click from orbit returns to the drawing without adding a point.
+For a foundation, check its size, heading and
+optional levelling in the Inspector. Move the outline over ground and
+click to place it, or press Escape to cancel. Undo removes the base and
+its optional earthwork together.
+
 For numeric placement, select the **planet** and expand **Go to a place**.
 Enter latitude and longitude in degrees and choose **View ground**. Latitude
 zero, longitude 45 places the camera above the equatorial +Z/+X seam on
@@ -358,6 +377,8 @@ its local position.
   selected base's coordinates alone. Undo and Redo refresh the open fields.
 - **Draw water** and drag out a **Basic** pond, or trace a convex outline
   with 3–16 points. The waterline is relative to the first point in metres.
+  Keep the bottom strictly above the ocean. If the draft meets the sea,
+  reduce its depth or discard it and start on higher ground.
   Set depth, apply, then choose **Draw another pond**. For physical water
   choose **Advanced** in that same draft. Turn on Advanced Fluid Dynamics
   in Project Settings first and give the planet a centred radial field.

@@ -311,7 +311,7 @@ Searching cannot install or enable one.
 | Sculpt | With Raise selected, Shift + left-drag flattens. Escape cancels the stroke. |
 | Orbit | Select an object in 3D and right-drag around its pivot. F centres the selection first. |
 | Look / fly | In ordinary 3D scenes right-drag with no selection, or hold Shift for free look anywhere. WASD and Q/E switch to flight until release. Shift flies faster. |
-| [Planet](PLANETARY_TERRAIN.md#local-roads-and-independent-ponds) | **View planet** or wheel back. Right-drag turns the globe. Double-click ground or click a landmark to visit. **F** frames the selected planet or site. |
+| [Planet](PLANETARY_TERRAIN.md#local-roads-and-independent-ponds) | **View planet** or wheel back. Right-drag turns the globe. Double-click ground or click a landmark to visit. **F** frames the selected planet or site. In Scene use **Terrain** for brushes and **Build...** for roads, water and foundations. |
 | Frame selection | F, hierarchy **Actions → Focus selection**, or right-click **Focus**. |
 | Select | Left-click geometry or a hierarchy row; Ctrl adds, Shift selects a hierarchy range. |
 | Transform | W / E / R: move / rotate / scale; X changes world/local axes; Ctrl temporarily snaps. |

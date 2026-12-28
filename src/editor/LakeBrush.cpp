@@ -913,7 +913,20 @@ void Controls(Draft& d, EditorContext& c) {
         const bool drawing=session.active==EditorToolSession::Body;
         if(!d.water && !d.second && !d.points.empty() && d.shape==Draft::Lake && !drawing)
             ImGui::TextWrapped("Resume drawing to move the pond.");
-        if(d.edgeGuide.outside){
+        // A pond's local Y and depth are relative to its first ground
+        // point. Warn while shaping it, before the authoritative Apply.
+        const PlanetFeature *sea = nullptr;
+        if (d.geographic && d.frame && d.shape == Draft::Lake && !d.points.empty() &&
+            ground && ground->planet && ground->planet->geography)
+            for (const auto &[id,feature] : ground->planet->geography->Features())
+                if (feature->ocean) { sea = feature.get(); break; }
+        const double aboveSea = sea ? d.frame.altitude+d.level-sea->frame.altitude : 0;
+        if (sea && aboveSea <= d.depth) {
+            ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(1,.8f,.43f,1));
+            if (aboveSea <= .25) ImGui::TextWrapped("Too close to the sea. Discard and start on higher ground.");
+            else ImGui::TextWrapped("Pond bed meets the ocean. Use a depth below %.2f m or start higher.",aboveSea);
+            ImGui::PopStyleColor();
+        } else if(d.edgeGuide.outside){
             ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(1,.8f,.43f,1));
             ImGui::TextWrapped("Move or shrink the %s inside the orange line. Leave %.3g m for the bank.",
                                d.shape==Draft::Lake?"pond":"river",d.edgeGuide.inset);

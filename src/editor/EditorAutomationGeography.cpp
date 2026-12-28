@@ -417,6 +417,7 @@ void EditorAutomation::RunHarbourCheck() {
         return;
     }
     if(cave) {
+        click(33,"Inspector","Planet brushes");
         choose(12);
         site(16,0,45);
         click(30,"Inspector","Sculpt across planet");
@@ -653,6 +654,7 @@ void EditorAutomation::RunHarbourCheck() {
                 navigationCheck(g && !g->GroundRevision({f,0,0,0}).empty(),"published incident face");
             std::fprintf(stderr,"[corner] raise %.4f %s\n",height(0,0),ui.status.c_str());
         }
+        click(68,"Inspector","Planet brushes");
         click(70,"Inspector","Lower");
         if(frame==73)ui.session.stampHeight=.4;
         place(76,-9,0);

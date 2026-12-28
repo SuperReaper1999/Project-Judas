@@ -1017,6 +1017,11 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         if (stroke) {
             if (frame==101)
                 navigationCheck(doc.GetScene().Find(3)->planet->geography && doc.GetScene().Find(3)->planet->geography->GroundPages()>1,"drag rasterized across pages");
+            if (frame==109) {
+                auto *panel = ImGui::FindWindowByName("Inspector");
+                if (panel && !panel->StateStorage.GetInt(panel->GetID("Planet brushes")))
+                    ImGui::ActivateItemByID(panel->GetID("Planet brushes"));
+            }
             if ((frame==106 && ui.session.active!=EditorToolSession::PlanetStamp) || frame==111) {
                 auto *panel = ImGui::FindWindowByName("Inspector");
                 if (panel) ImGui::ActivateItemByID(panel->GetID(frame==106 ? "Sculpt across planet" : smoothing ? "Smooth" : globePaint ? "Paint globe" : "Paint terrain"));
@@ -1097,7 +1102,11 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         if(frame==38)app.m_quit=true;
         return;
     }
-    if (std::string(route) == "atlas-wheel" || std::string(route) == "atlas-create") { RunPlanetViewCheck(); return; }
+    if (std::string(route) == "atlas-wheel") { RunPlanetViewCheck(); return; }
+    if (std::string(route) == "atlas-create" || std::string(route) == "atlas-reopen") {
+        RunPlanetBuildCheck(std::string(route) == "atlas-reopen");
+        return;
+    }
     if (std::string(route)=="harbour" || std::string(route)=="corner" || std::string(route)=="ridge" || std::string(route)=="atlas" || std::string(route)=="atlas-focus" || std::string(route)=="ocean" || std::string(route)=="basin" || std::string(route)=="tunnel") { RunHarbourCheck();return; }
     const bool site=std::string(route).find("site-")==0;
     const bool roadStrip = std::string(route) == "site-strip" || std::string(route) == "terrain-strip";

@@ -164,6 +164,7 @@ void FoundationFields(EditorToolSession &session, uint64_t owner, uint64_t id=0)
     ImGui::DragFloat(InspectorFieldLabel("Heading (°)"),&tool.bearing,.5f,-180,180,"%.1f");
     ImGui::Checkbox("Level ground beneath base",&tool.levelBase);
     ImGui::SetItemTooltip("Flatten the footprint with a 3 m shoulder. Clear to restore the original ground.");
+    if (!id && session.active == EditorToolSession::PlanetBase) return;
     if(ImGui::Button(id?"Update foundation":"Place foundation",{-1,0})){
         session.placeBase=owner;
         session.foundation=id;
@@ -626,14 +627,16 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         (o->planet || (o->landscape && o->landscape->planet))) {
         auto &tool = state.session;
         const bool placing = tool.active == EditorToolSession::PlanetStamp && tool.stampOwner == o->id;
+        const bool base = o->planet && tool.active == EditorToolSession::PlanetBase && tool.stampOwner == o->id;
         ImGui::BeginDisabled(tool.roadDirty || tool.waterDirty);
-        if (ImGui::Button(placing ? "Finish sculpting" : "Sculpt across planet", {-1, 0})) {
-            tool.active = placing ? EditorToolSession::Select : EditorToolSession::PlanetStamp;
-            tool.stampOwner = o->id;
-            tool.stampPath.clear();
-            tool.stampTextureLayer = -1;
+        if (base) {
+            ImGui::TextWrapped("Click ground to place the base. Esc cancels.");
+            FoundationFields(tool, o->id);
+            if (ImGui::Button("Cancel placement", {-1,0})) tool.active = EditorToolSession::Select;
+        } else if (ImGui::Button(placing ? "Finish sculpting" : "Sculpt across planet", {-1, 0})) {
+            tool.BeginSurface(placing ? EditorToolSession::Select : EditorToolSession::PlanetStamp, o->id);
         }
-        if (o->planet && requests && !placing) {
+        if (o->planet && requests && !placing && !base) {
             if (ImGui::TreeNode("Go to a place")) {
                 ImGui::InputDouble(InspectorFieldLabel("Latitude (°)"), &tool.site.latitude, 0, 0, "%.5f");
                 ImGui::InputDouble(InspectorFieldLabel("Longitude (°)"), &tool.site.longitude, 0, 0, "%.5f");
@@ -659,7 +662,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                 }
                 ImGui::TreePop();
             }
-            ImGui::TextWrapped("Start a road or pond on the surface. The first point sets local up.");
+            ImGui::Spacing();
             for (bool road : {true,false}) {
                 if (ImGui::Button(road ? "Draw road" : "Draw water", {-1,0}) &&
                     RequestEditorCreation(state,*requests,road ? "open.road" : "open.water")) {
@@ -667,25 +670,37 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                     state.showSceneView=true;
                 }
             }
+            if (ImGui::Button("Place a foundation", {-1,0}))
+                tool.BeginSurface(EditorToolSession::PlanetBase, o->id);
         }
         ImGui::EndDisabled();
+        if ((placing || base) && !tool.surfaceError.empty())
+            ImGui::TextWrapped("%s",tool.surfaceError.c_str());
         if (placing) {
-            ImGui::RadioButton("Raise", &tool.stampLayer, -1);
-            ImGui::SameLine();
-            ImGui::RadioButton("Lower", &tool.stampLayer, -4);
-            ImGui::RadioButton("Flatten", &tool.stampLayer, -3);
-            ImGui::SameLine();
-            ImGui::RadioButton("Smooth", &tool.stampLayer, -2);
-            ImGui::RadioButton("Excavate", &tool.stampLayer, -5);
-            ImGui::SameLine();
-            ImGui::RadioButton("Fill rock", &tool.stampLayer, -6);
-            if (ImGui::RadioButton("Paint globe", tool.stampLayer >= 4)) tool.stampLayer = 5;
-            if (ImGui::RadioButton("Paint terrain", tool.stampLayer >= 0 && tool.stampLayer < 4)) tool.stampLayer = 1;
+            const std::string title = std::string("Brush    ") + tool.SurfaceBrush();
+            if (EditorDesign::Disclosure(title.c_str(), false, ImGui::GetID("Planet brushes"))) {
+                const int previous = tool.stampLayer;
+                ImGui::RadioButton("Raise", &tool.stampLayer, -1);
+                ImGui::SameLine();
+                ImGui::RadioButton("Lower", &tool.stampLayer, -4);
+                ImGui::RadioButton("Flatten", &tool.stampLayer, -3);
+                ImGui::SameLine();
+                ImGui::RadioButton("Smooth", &tool.stampLayer, -2);
+                ImGui::RadioButton("Excavate", &tool.stampLayer, -5);
+                ImGui::SameLine();
+                ImGui::RadioButton("Fill rock", &tool.stampLayer, -6);
+                if (ImGui::RadioButton("Paint globe", tool.stampLayer >= 4)) tool.stampLayer = 5;
+                if (ImGui::RadioButton("Paint terrain", tool.stampLayer >= 0 && tool.stampLayer < 4)) tool.stampLayer = 1;
+                if (previous != tool.stampLayer) {
+                    tool.stampTextureLayer = -1;
+                    tool.surfaceError.clear();
+                }
+            }
             if (tool.stampLayer <= -5) {
                 ImGui::InputDouble(InspectorFieldLabel("Radius (m)"), &tool.volumeRadius, .25, 1, "%.2f");
                 ImGui::InputDouble(InspectorFieldLabel("Depth (m)"), &tool.volumeDepth, .25, 1, "%.2f");
                 ImGui::TextWrapped("Drag a level cut or fill. Depth is measured from the first point. Use zero at the surface, positive below or negative to tunnel into a hillside.");
-            } else ImGui::InputDouble(InspectorFieldLabel("Half width (m)"), &tool.stampRadius, 1, 10, "%.2f");
+            } else ImGui::InputDouble(InspectorFieldLabel("Radius (m)"), &tool.stampRadius, 1, 10, "%.2f");
             if (tool.stampLayer == -2) {
                 ImGui::TextWrapped("Drag to soften globe relief. Local sculpt offsets stay intact.");
             } else if (tool.stampLayer == -3) {
@@ -723,7 +738,8 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                         }
                         ImGui::EndCombo();
                     }
-                    ImGui::TextWrapped("The next stroke updates this layer everywhere on the planet. Textures repeat every 4 m.");
+                    ImGui::TextWrapped("%s", pending ? "This texture change affects layer use across the planet." :
+                                       "Paint inside the brush. Textures repeat every 4 m.");
                 }
                 else ImGui::TextWrapped("Paint on attached terrain only. Keep the circle inside its outer edges.");
             }

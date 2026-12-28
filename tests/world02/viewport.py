@@ -6,6 +6,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 
 from PIL import Image
@@ -86,12 +87,36 @@ def inventory(root):
             for f in root.rglob("*") if f.is_file()}
 
 
+def create(editor, project, out, api, size):
+    # Never save over the review owner's original Atlas. One small derived
+    # scene is writable for this run and a fresh editor process reopens it.
+    out.mkdir(exist_ok=True, parents=True)
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        example = Path(tmp) / "Atlas"
+        shutil.copytree(project.parent,example)
+        scene = example / "Scenes/Atlas.judas"
+        data = launch(editor, example/project.name, out, api, size, "atlas-create")
+        ids = re.findall(r"^\[New site\] ([01]) (\d+) ([a-f0-9]{64})$", data, re.M)
+        assert len(ids)==6 and len(set(t[1] for t in ids))==6
+        assert all(sum(n==i for n,_,_ in ids)==3 for i in "01")
+        assert data.count("both painted hills retained: PASS")==2
+        assert data.count("Apply created independent pond and bed: PASS")==2
+        saved = inventory(example)
+        assert saved["Scenes/Atlas.judas"] != hashlib.sha256((project.parent/"Scenes/Atlas.judas").read_bytes()).hexdigest()
+        assert scene.is_file()
+        again = launch(editor, example/project.name, out/"cold", api,size,"atlas-reopen")
+        assert "both new sites reopen" in again and inventory(example)==saved
+        (out/"result.json").write_text(json.dumps(dict(features=ids,inventory=saved), indent=2))
+        print(api, size, "two authored and reopened sites", ids, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
     parser.add_argument("project", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--cell", type=int, choices=range(4))
+    parser.add_argument("--create",action="store_true",help="Sculpt and build on two sides of Atlas")
     args = parser.parse_args()
     project = args.project.resolve()
     assert project.is_file() and project.name == "Atlas.judasproj"
@@ -100,8 +125,11 @@ def main():
         if args.cell is not None and i != args.cell:
             continue
         out = args.out.resolve() / (api+size)
-        data = launch(args.build.resolve()/"judas_editor",project,out,api,size,"atlas-wheel")
-        samples(data,out)
+        if args.create:
+            create(args.build.resolve()/"judas_editor",project,out,api,size)
+        else:
+            data = launch(args.build.resolve()/"judas_editor",project,out,api,size,"atlas-wheel")
+            samples(data,out)
         assert inventory(project.parent) == before
 
 

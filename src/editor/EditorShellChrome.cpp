@@ -418,7 +418,7 @@ void DrawStatusBar(EditorDocument &doc, EditorPanelState &state) {
                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking);
     using Tool = EditorToolSession;
     const auto &session = state.session;
-    const char *tools[] = {"Select", "Transform", "Terrain brush", "Road", "Water", "Tiles", "Planet stamp"};
+    const char *tools[] = {"Select", "Transform", "Terrain brush", "Road", "Water", "Tiles", "Planet terrain", "Foundation"};
     const char *transform = state.gizmoMode == GizmoMode::Translate ? "Move" :
                             state.gizmoMode == GizmoMode::Rotate ? "Rotate" : "Scale";
     std::string message = state.mode == EditorMode::Play ? "Play" :

@@ -18,7 +18,7 @@ struct EditorHistoryTarget {
 };
 
 struct EditorToolSession {
-    enum Tool { Select, Transform, Brush, Route, Body, Tiles, PlanetStamp } active = Transform;
+    enum Tool { Select, Transform, Brush, Route, Body, Tiles, PlanetStamp, PlanetBase } active = Transform;
     // Visiting a place or preparing a new base must never move the selected one.
     struct Placement {
         double latitude = 0, longitude = 0;
@@ -34,11 +34,31 @@ struct EditorToolSession {
     uint64_t visitPlanet = 0, visitFeature = 0;
     uint64_t placeBase = 0, foundation = 0;
     uint64_t stampOwner = 0;
+    bool workLight = false;
+    std::string surfaceError;
+    void BeginSurface(Tool tool, uint64_t id) {
+        active = tool;
+        stampOwner = id;
+        stampPath.clear();
+        surfaceError.clear();
+        stampTextureLayer = -1;
+    }
     double stampRadius = 12, stampHeight = 2, volumeDepth = 3, volumeRadius = 2;
     int stampLayer = -1;
     std::string stampTexture;
     int stampTextureLayer = -1;
     std::vector<glm::dvec3> stampPath;
+    const char *SurfaceBrush() const {
+        switch (stampLayer) {
+        case -1: return "Raise";
+        case -2: return "Smooth";
+        case -3: return "Flatten";
+        case -4: return "Lower";
+        case -5: return "Excavate";
+        case -6: return "Fill rock";
+        default: return stampLayer >= 4 ? "Paint globe" : "Paint terrain";
+        }
+    }
     EditorHistoryTarget world, asset, pending;
     bool roadDirty = false, waterDirty = false;
     bool reviewPlay = false;

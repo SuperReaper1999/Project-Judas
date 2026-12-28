@@ -153,6 +153,15 @@ python3 -B tools/workspace_storage.py run -- \
   build/atlas-review/Review/Atlas.judasproj build/atlas-views
 ```
 
+Repeat the same viewport command with a fresh output directory and
+`--create` to check the Scene toolbar. A temporary writable Atlas starts
+with no selection. The pointer lands, cancels a stroke, raises and paints
+a hill, draws a pond, grades a road and places a solid base. It crosses
+to the opposite hemisphere, rejects a pond in the ocean, discards the
+draft and builds on higher ground. The test revisits the first site by
+its label, checks history and reopens the saved scene in a fresh process.
+The input Atlas stays unchanged.
+
 The **focus** pass opens the saved scene on a fresh profile, checks the
 first view and frames three features with **F**. It opens the Coast lookout
 foundation, visits Highlands and checks the values upon returning. It

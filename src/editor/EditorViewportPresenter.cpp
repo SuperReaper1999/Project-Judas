@@ -255,12 +255,10 @@ void EditorViewportPresenter::DrawScene(EditorContext &context, EditorSceneViewp
                 activity += "   |   Both tiles";
                 target = nullptr;
             }
+        } else if (tool.active == EditorToolSession::PlanetBase) {
+            activity = "Click to place foundation    Esc to cancel";
         } else if (tool.active == EditorToolSession::PlanetStamp) {
-            const char *action=tool.stampLayer==-5 ? "Excavate" : tool.stampLayer==-6 ? "Fill rock" :
-                               tool.stampLayer==-1 ? "Raise" : tool.stampLayer==-4 ? "Lower" :
-                               tool.stampLayer==-3 ? "Flatten from first point" :
-                               tool.stampLayer==-2 ? "Smooth" : tool.stampLayer>=4 ? "Paint globe" : "Paint terrain";
-            activity = std::string(action)+"   /   Drag on surface   Esc to cancel";
+            activity = std::string(tool.SurfaceBrush())+"   /   Drag on surface   Esc to cancel";
         } else if (tool.active == EditorToolSession::Brush) {
             activity = tool.brushLabel;
             if (LandscapeScope::Tile(land) && LandscapeScope::Tile(other)) {
@@ -276,9 +274,11 @@ void EditorViewportPresenter::DrawScene(EditorContext &context, EditorSceneViewp
         } else if (target && tool.active == EditorToolSession::Transform)
             activity = ui.gizmoMode == GizmoMode::Translate ? "Move" :
                        ui.gizmoMode == GizmoMode::Rotate ? "Rotate" : "Scale";
-        if (planet && viewport.camera.InOrbit() && !tool.roadDirty && !tool.waterDirty) {
-            activity = "Right-drag to orbit    Double-click ground to visit";
-            target = nullptr;
+        if (planet && viewport.camera.InOrbit()) {
+            if (const char *hint = EditorPlanetView::OrbitHint(context,viewport,*planet)) {
+                activity = hint;
+                target = nullptr;
+            }
         }
         if ((target || !activity.empty()) && scene.bounds.size.x > 60 * scale) {
             const auto position = ImVec2(scene.bounds.position.x + 12 * scale,

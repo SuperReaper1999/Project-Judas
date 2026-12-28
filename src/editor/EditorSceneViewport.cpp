@@ -1,6 +1,7 @@
 #include "PlanetStamp.h"
 #include "PlanetExcavation.h"
 #include "PlanetConstruction.h"
+#include "EditorPlanetView.h"
 #include "../lighting/ShadowSystem.h"
 #include "EditorPlaySession.h"
 #include "InteractivePlay.h"
@@ -625,11 +626,16 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
 
     // Gizmo first: a click on a handle is a drag, not a pick. The viewport
     // owns the mouse only when no panel does and no camera drag owns it.
-    const bool viewportOwnsMouse = insideViewport && pointerAvailable &&
+    const bool sceneMouse = insideViewport && pointerAvailable &&
                                    gesture.Active() == EditorCameraGesture::None && !navigation.middleDown &&
                                    !navigation.rightDown;
     auto &session = context.panels.session;
     using Tool = EditorToolSession;
+    const bool landing = EditorPlanetView::Landing(context,*this,globe,sceneMouse && !escape);
+    const bool viewportOwnsMouse = sceneMouse && !landing;
+    const bool placingBase = session.active == Tool::PlanetBase;
+    if (placingBase)
+        EditorPlanetView::PreviewBase(context,*this,globe,viewportOwnsMouse,escape || io.AppFocusLost);
     if (session.placeBase) {
         auto &doc=context.document;
         auto *target=doc.GetScene().Find(session.placeBase);
@@ -650,11 +656,14 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
             if(PlanetConstruction::Foundation(context,session.placeBase,session.foundation,frame,
                     {base.baseWidth*.5f,.15f,base.baseDepth*.5f},base.levelBase,status)) {
                 session.active=Tool::Select;
-                session.visitPlanet=session.placeBase;
-                session.visitFeature=doc.Selected();
+                if (!placingBase) {
+                    session.visitPlanet=session.placeBase;
+                    session.visitFeature=doc.Selected();
+                }
                 status="Foundation placed. Parent building parts to this base. Save the scene to keep it.";
             }
         }
+        if (placingBase && session.active == Tool::PlanetBase) session.surfaceError = status;
         session.placeBase=0;
     }
     if (session.visitPlanet) {
@@ -865,8 +874,9 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         if (escape || io.AppFocusLost || !context.panels.showInspector || context.panels.view2D ||
             doc.Selection().size() != 1 || doc.Selected() != session.stampOwner || !owner || !owner->planet ||
             context.phase != EditorPanelPhase::Edit) {
-            path.clear();
+            if (!path.empty() && escape) context.panels.status = "Stroke cancelled. Scene unchanged.";
             session.active = Tool::Select;
+            path.clear();
         } else if (viewportOwnsMouse && !ImGui::IsMouseDown(1)) {
             glm::vec3 ro, rd;
             ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), ro, rd);
@@ -893,15 +903,16 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
             }
             auto &message = context.panels.status;
             if (ImGui::IsMouseClicked(0) || !path.empty()) {
+                session.surfaceError.clear();
                 if (!hit || (terrain && (terrain->Pending() || terrain->Busy()))) {
                     path.clear();
-                    message = !hit ? why : "Finish the local landscape edit first.";
+                    session.surfaceError = message = !hit ? why : "Finish the local landscape edit first.";
                 } else {
                     if (path.empty() || glm::length(path.back()-n)*p.radius > brushRadius*.025)
                         path.push_back(n);
                     if (path.size()>128) {
                         path.clear();
-                        message = "Stroke cancelled. Use a shorter stroke.";
+                        session.surfaceError = message = "Stroke cancelled. Use a shorter stroke.";
                     } else if (ImGui::IsMouseReleased(0)) {
                         if (volume ? PlanetStamp::Excavation(context,owner->id,path,brushRadius,session.volumeDepth,
                                                                session.stampLayer==-6,message)
@@ -913,7 +924,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
                                                    &session.stampTexture : nullptr, session.stampLayer == -2,
                                                session.stampLayer == -3)) {
                             message = "Planet surface updated. Save the scene.";
-                        }
+                        } else session.surfaceError = message;
                         path.clear();
                     } else if (!io.MouseDown[0]) path.clear();
                     else if (path.size()>1) {
@@ -929,7 +940,7 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
             context.panels.status = "Planet stroke cancelled outside Scene.";
         }
     }
-    if (stamping || roadActive || lakeActive) {
+    if (stamping || placingBase || roadActive || lakeActive) {
         brushOwns = true;
         hoverAxis = GizmoAxis::None;
     } else if (session.active == Tool::Select || terrainTarget || (tilemapEditor && tilemapEditor->painting)) {
@@ -985,6 +996,16 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     const int width = std::max(1, static_cast<int>(viewport.size.x));
     const int height = std::max(1, static_cast<int>(viewport.size.y));
     const float aspect = static_cast<float>(width) / static_cast<float>(height);
+    // A raking light helps read low relief on the night hemisphere. Only
+    // change the flattened editor preview, including its shadow passes.
+    if (session.workLight && PlanetOwner(context)) {
+        auto &light = scene.Settings();
+        light.sunEnabled = true;
+        light.sunDirection = glm::normalize(-camera.Forward() - camera.Right() * 1.3f);
+        light.sunColor = {1,1,1};
+        light.sunIntensity = 1.f;
+        light.ambientColor = {.24f,.24f,.24f};
+    }
     renderer.SetLighting(glm::normalize(scene.Settings().sunDirection),
                          scene.Settings().sunEnabled
                              ? scene.Settings().sunColor * scene.Settings().sunIntensity
