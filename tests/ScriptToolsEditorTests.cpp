@@ -1,4 +1,5 @@
 #include "editor/ScriptTools.h"
+#include "SceneFingerprint.h"
 #include "EngineHost.h"
 #include "RuntimeWorld.h"
 #include "SceneSerialization.h"
@@ -99,6 +100,15 @@ int main(){
     AssetDatabase editable;editable.Scan(owned.string(),(owned/"Assets").string());AssetRecord record;Check(editable.Track(source.string(),record,error),"tracked source edit fixture");
     tools.file="Assets/test.js";tools.sourcePath=source.string();tools.loadedBytes="export const oldValue=1;";std::string changed="export const newValue=2;";tools.edit.assign(changed.begin(),changed.end());tools.edit.push_back(0);
     Check(tools.SaveSourceEdits(editable),"editor saves source through owned staging and atomic replacement");
+    tools.checkedAsset=record.id;
+    Check(SceneFingerprintSha256File(record.path+kAssetMetaExtension,tools.checkedMeta,error),"capture checked source metadata");
+    {std::ofstream(record.path+kAssetMetaExtension,std::ios::app)<<"\n";}
+    tools.edit[0]='X';
+    Check(!tools.SaveSourceEdits(editable) && tools.status.find("identity changed")!=std::string::npos,
+          "source draft refuses changed metadata");
+    std::ifstream kept(source);
+    Check(std::string(std::istreambuf_iterator<char>(kept),{})==changed,"metadata conflict preserves prior source");
+    tools.edit[0]='e';
     {std::ofstream(source)<<"// externally edited\n";}
     Check(!tools.SaveSourceEdits(editable)&&tools.status.find("externally")!=std::string::npos,"editor rejects overwriting externally changed source");
     std::ifstream result(source);std::string bytes{std::istreambuf_iterator<char>(result),{}};Check(bytes=="// externally edited\n","external source bytes preserved on rejected edit");

@@ -1,6 +1,7 @@
 #include "ScriptTools.h"
 #include "scripting/compiled/ModuleHost.h"
 #include "AssetDatabase.h"
+#include "SceneFingerprint.h"
 #include "EngineHost.h"
 #include "RuntimeWorld.h"
 #include "NetworkSession.h"
@@ -32,6 +33,7 @@ void ScriptTools::Open(const std::string& path,const AssetDatabase& assets){
     if(path==file&&record->path==sourcePath)return;
     if(editing){status="Finish or discard the current source edit before opening another file.";return;}
     std::string bytes;try{bytes=Read(record->path);}catch(const std::exception& e){status=e.what();return;}
+    checkedAsset.clear();checkedMeta.clear();
     file=path;sourcePath=record->path;loadedBytes=std::move(bytes);scrollToLine=true;
     if(loadedBytes.size()>1024*1024){status="Source exceeds the 1 MiB script limit";loadedBytes.clear();return;}
     edit.assign(1024*1024+1,0);std::copy(loadedBytes.begin(),loadedBytes.end(),edit.begin());
@@ -102,6 +104,12 @@ bool ScriptTools::SaveSourceEdits(const AssetDatabase& assets){
         staged=CreateImportStagingFile(record->path);
         {std::ofstream out(staged,std::ios::binary|std::ios::trunc);out.write(bytes.data(),std::streamsize(bytes.size()));out.close();if(!out)throw std::runtime_error("Source staging write failed.");}
         if(Read(record->path)!=loadedBytes)throw std::runtime_error("Source changed during save; refusing to overwrite.");
+        if(!checkedAsset.empty()){
+            std::string hash,error;
+            if(record->id!=checkedAsset || std::filesystem::is_symlink(record->path) ||
+               !SceneFingerprintSha256File(record->path+kAssetMetaExtension,hash,error) || hash!=checkedMeta)
+                throw std::runtime_error("Script identity changed. Read from disk before saving.");
+        }
         std::filesystem::permissions(staged,std::filesystem::status(record->path).permissions());
         ReplaceStagedFile(staged,record->path);loadedBytes=bytes;editing=false;restoreWarnings.clear();
         status="Source saved. Use Reload scripts to apply it during Play.";return true;

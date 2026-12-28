@@ -1,4 +1,6 @@
 #include "EditorPluginSelection.h"
+#include "EditorPluginScript.h"
+#include <chrono>
 #include "EditorPluginComponents.h"
 #include "EditorDocumentActions.h"
 #include "EditorPluginHost.h"
@@ -129,6 +131,8 @@ std::string Stage(EditorDocument &work, const JudasObjectEdit &edit, const Edito
 }
 
 void EditorPluginSelection::ResetAuthor() {
+    script.reset();
+    diagnostic.clear();
     ticket = offset = 0;
     projectEdit = {};
     resultId.clear();
@@ -159,7 +163,30 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
     };
     const auto *block = PluginComponents::Blocker(c);
     if (ticket && (block || stale())) reject("Scene or selection changed. Preview again.");
+    if (script && (block || stale() || !host.Visible())) reject("Script context changed. Check again.");
     if (!host.Visible()) return;
+    if (script && script->compiler) {
+        std::string error;
+        if (std::chrono::steady_clock::now()>script->deadline) {
+            reject("Script check timed out.");
+        } else if (script->compiler->Poll(script->overlay,error,false)) {
+            if (error.empty()) error=script->Verify(c);
+            if (!error.empty()) {
+                reject("Script check failed. Nothing applied.");
+                diagnostic=error.substr(0,4096);
+            } else {
+                if (c.project.Settings().saveMode=="world") for (const auto &line : script->compiler->restoreWarnings) {
+                    diagnostic+=(line+"\n").substr(0,4096-diagnostic.size());
+                    if (diagnostic.size()==4096) break;
+                }
+                script->compiler.reset();
+                ticket=++sequence;
+                status=JUDAS_SCENE_READY;
+                message=script->destination.empty() ? "Checked. Apply opens a draft. Save source separately." :
+                    "Checked. Apply creates a new source and ID on disk, outside Scene Undo.";
+            }
+        }
+    }
 
     if (offset >= objects.size()) offset = 0;
     const auto count = std::min<size_t>(objects.size() - offset, JUDAS_SCENE_PAGE);
@@ -176,7 +203,17 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
     JudasSceneRequest request{};
     const auto *asset = c.assets.Find(c.panels.browserSelection);
     const auto kind = PluginComponents::AssetKind(asset);
-    JudasProjectUI library{};
+    JudasScriptUI source{};
+    JudasScriptEdit edit{};
+    char buffer[JUDAS_SCRIPT_BYTES]{};
+    edit.buffer=buffer;
+    source.edit=&edit;
+    source.version=JUDAS_SCRIPT_SERVICE_V1;
+    source.source_id=script ? script->id.c_str() : "";
+    source.original=script ? script->original.c_str() : "";
+    source.proposed=script ? script->proposed.c_str() : "";
+    source.diagnostic=diagnostic.c_str();
+    auto &library=source.project;
     JudasProjectEdit intent{};
     library.edit = &intent;
     library.version = JUDAS_PROJECT_SERVICE_V1;
@@ -201,7 +238,7 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
     }
     library.more = it != records.end();
     auto &extension = library.components;
-    extension = {{{}, JUDAS_SCENE_SERVICE_V1, sizeof(JudasProjectUI),
+    extension = {{{}, JUDAS_SCENE_SERVICE_V1, sizeof(JudasScriptUI),
                      c.project.IsLoaded() ? c.project.Settings().name.c_str() : nullptr,
                      scene.Settings().name.c_str(), block, message.c_str(), token, generation,
                      scene.NextId(), doc.Selected(), ticket, uint32_t(objects.size()), offset,
@@ -212,6 +249,43 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
     if (!token || request.token != token || request.revision != generation ||
         generation != doc.Generation() || PluginComponents::Blocker(c)) return reject("Stale or unavailable scene request.");
     if (request.action == JUDAS_SCENE_DISCARD) return ResetAuthor();
+    if (script && script->compiler) return reject("Wait for the source check or discard it.");
+    if (request.action==JUDAS_SCRIPT_READ || request.action==JUDAS_SCRIPT_CHECK) {
+        if (request.count || intent.op || edit.id[32] || edit.buffer!=buffer || doc.ExternalChanged())
+            return reject("Invalid or mixed source request.");
+        const bool read=request.action==JUDAS_SCRIPT_READ;
+        auto draft=(!read && edit.id[0] && script && script->proposed.empty()) ? script :
+                   std::make_shared<EditorScriptProposal>();
+        ResetAuthor();
+        try {
+            auto error=read ? draft->Read(c,edit.id) : draft->Check(c,edit);
+            if (!error.empty()) return reject(error);
+        } catch (const std::exception &e) { return reject(e.what()); }
+        script=std::move(draft);
+        revision=generation;
+        selection=doc.Selection();
+        projectPath=c.project.ProjectFile();
+        scenePath=doc.Path();
+        status=read ? JUDAS_SCENE_DONE : JUDAS_SCRIPT_CHECKING;
+        message=read ? "Source read." : "Checking source without running gameplay...";
+        return;
+    }
+    if (request.action==JUDAS_SCENE_APPLY && script) {
+        if (!ticket || request.ticket!=ticket || request.count || intent.op || stale() || doc.ExternalChanged())
+            return reject("No matching source preview.");
+        try {
+            auto error=script->Apply(c);
+            if (!error.empty()) return reject(error);
+        } catch (const std::exception &e) { return reject(e.what()); }
+        const bool created=!script->destination.empty();
+        auto id=script->id;
+        ResetAuthor();
+        resultId=id;
+        status=JUDAS_SCENE_DONE;
+        c.panels.status=message=created ? "Script created. Attach separately." : "Review and Save source in JudasJS tools.";
+        return;
+    }
+    if (request.action==JUDAS_SCENE_PREVIEW && script) ResetAuthor();
     if (request.action == JUDAS_LIBRARY_PAGE) {
         if (intent.after[32] || (intent.after[0] && !IsValidAssetId(intent.after)))
             return reject("Invalid library cursor.");

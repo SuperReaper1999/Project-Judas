@@ -10,7 +10,7 @@ class RuntimeWorld;
 struct ScriptTools {
     bool pendingBreak=false,breakOnException=false;
     bool visible=false,enabled=false,preserve=true,reloadRequested=false,stopRequested=false,quitRequested=false,clockReset=false;
-    std::string file,sourcePath,status,loadedBytes;
+    std::string file,sourcePath,status,loadedBytes,checkedAsset,checkedMeta;
     std::vector<char> edit;
     std::vector<ScriptDiagnostic> projectDiagnostics;
     std::vector<std::string> restoreWarnings;

@@ -97,14 +97,15 @@ typedef struct JudasProcessUI {
 #define JUDAS_SCENE_PAGE 64u
 enum JudasSceneAction {
     JUDAS_SCENE_NONE, JUDAS_SCENE_PREVIEW, JUDAS_SCENE_APPLY,
-    JUDAS_SCENE_DISCARD, JUDAS_SCENE_SELECT, JUDAS_SCENE_FRAME, JUDAS_SCENE_READ_PAGE, JUDAS_LIBRARY_PAGE
+    JUDAS_SCENE_DISCARD, JUDAS_SCENE_SELECT, JUDAS_SCENE_FRAME, JUDAS_SCENE_READ_PAGE, JUDAS_LIBRARY_PAGE,
+    JUDAS_SCRIPT_READ, JUDAS_SCRIPT_CHECK
 };
 enum JudasSceneOp {
     JUDAS_CREATE_EMPTY = 1, JUDAS_CREATE_BOX, JUDAS_RENAME, JUDAS_SET_LOCAL,
     JUDAS_SET_PARENT, JUDAS_DUPLICATE, JUDAS_REMOVE, JUDAS_SET_COMPONENT
 };
 enum JudasSceneStatus {
-    JUDAS_SCENE_IDLE, JUDAS_SCENE_READY, JUDAS_SCENE_DONE, JUDAS_SCENE_REJECTED
+    JUDAS_SCENE_IDLE, JUDAS_SCENE_READY, JUDAS_SCENE_DONE, JUDAS_SCENE_REJECTED, JUDAS_SCRIPT_CHECKING
 };
 typedef struct JudasLocalPose {
     float position[3], rotation_degrees[3], scale[3];
@@ -195,6 +196,23 @@ typedef struct JudasProjectUI {
     const JudasLibraryEntry *assets;
     JudasProjectEdit *edit; // PREVIEW with zero scene edits, then ordinary APPLY
 } JudasProjectUI;
+
+// Optional ABI 6 source service. Check author.size and version before use.
+// The host owns all memory. Copy the requested UTF-8 bytes into buffer during draw.
+#define JUDAS_SCRIPT_SERVICE_V1 1u
+#define JUDAS_SCRIPT_BYTES 65536u
+typedef struct JudasScriptEdit {
+    char id[33]; // READ first to revise an existing registered script
+    char name[49]; // fresh folder for a new behaviour.js (empty id)
+    uint32_t length;
+    char *buffer;
+} JudasScriptEdit;
+typedef struct JudasScriptUI {
+    JudasProjectUI project;
+    uint32_t version;
+    const char *source_id, *original, *proposed, *diagnostic;
+    JudasScriptEdit *edit;
+} JudasScriptUI;
 
 // Optional ABI 6 export. Called once on enable. A matching object can open
 // the panel via the Inspector or palette. No draw callback runs in either.

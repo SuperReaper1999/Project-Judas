@@ -1,4 +1,6 @@
 #include "EditorPluginSelection.h"
+#include "EditorPluginScript.h"
+#include <fstream>
 #include "EditorPluginComponents.h"
 #include "AssetBrowserPanel.h"
 #include "EditorDocument.h"
@@ -21,7 +23,7 @@ bool ValidId(const char (&value)[33]) {
 // source and identity visible together, even when two tools pick one name.
 bool Publish(const Project &project, const fs::path &destination, const std::string &id,
              const MaterialDefinition &material, const AssetRecord *copy, const std::string &filename,
-             const std::string &expected, std::string &error) {
+             const std::string &expected, std::string &error, const std::string *script=nullptr) {
     const auto stage = fs::path(project.RootDir()) / (".judas-material-" + MintAssetId());
     std::error_code ec;
     if (!fs::create_directory(stage,ec)) return false;
@@ -37,8 +39,15 @@ bool Publish(const Project &project, const fs::path &destination, const std::str
     } cleanup{stage,stage/filename};
     const auto file = cleanup.asset.string();
     AssetType type;
-    const auto kind = copy ? AssetType::Texture : AssetType::Material;
-    if (copy) {
+    const auto kind = script ? AssetType::Script : copy ? AssetType::Texture : AssetType::Material;
+    if (script) {
+        std::ofstream out(file,std::ios::binary);
+        out.write(script->data(),script->size());
+        out.close();
+        std::string hash;
+        if (!out || !SceneFingerprintSha256File(file,hash,error) || hash!=SceneFingerprintSha256(*script))
+            return false;
+    } else if (copy) {
         std::string hash;
         if (!fs::copy_file(copy->path,file,ec) || !SceneFingerprintSha256File(file,hash,error) ||
             hash!=expected || !AssetDatabase::ValidateAssetFile(file,kind,error)) return false;
@@ -55,6 +64,10 @@ bool Publish(const Project &project, const fs::path &destination, const std::str
     cleanup.path.clear();
     return true;
 }
+}
+
+bool EditorScriptProposal::PublishNew(const Project &project, std::string &error) const {
+    return Publish(project, destination, id, {}, nullptr, "behaviour.js", {}, error, &proposed);
 }
 
 std::string EditorPluginSelection::ProjectAction(EditorContext &c, const JudasProjectEdit &e, bool preview) {

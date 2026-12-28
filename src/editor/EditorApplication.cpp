@@ -69,7 +69,7 @@ EditorContext EditorApplication::Context(EditorRequests &requests) {
             m_panels.mode == EditorMode::Edit ? EditorPanelPhase::Edit
             : m_panels.playPaused             ? EditorPanelPhase::Paused
                                               : EditorPanelPhase::Play,
-            m_playSession.Preparing()};
+            m_playSession.Preparing(), m_scriptTools.get()};
 }
 void EditorApplication::RefreshProjectLists() {
     EditorRequests requests;

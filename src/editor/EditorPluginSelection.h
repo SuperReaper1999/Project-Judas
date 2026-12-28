@@ -1,6 +1,7 @@
 #pragma once
 #include "EditorContext.h"
 #include "JudasEditorPlugin.h"
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -11,9 +12,13 @@ class EditorPluginSelection {
     void Draw(EditorPluginHost &, EditorContext &);
 
     void ResetAuthor();
+    uint32_t AuthorStatus() const { return status; }
+    const std::string &AuthorMessage() const { return message; }
   private:
     void DrawAuthor(EditorPluginHost &, EditorContext &);
     std::string ProjectAction(EditorContext &, const JudasProjectEdit &, bool preview);
+    std::shared_ptr<struct EditorScriptProposal> script;
+    std::string diagnostic;
     JudasProjectEdit projectEdit{};
     std::string resultId, assetCursor, projectReceipt;
     std::vector<JudasObjectEdit> pending;

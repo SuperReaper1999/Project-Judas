@@ -551,3 +551,70 @@ cold editor process and a relocated dependency-closure export.
 ```sh
 python3 -B tools/workspace_storage.py run -- python3 -Bu tests/editor-plugin/palette.py build/native build/palette-check
 ```
+
+### Checked JudasJS authoring (Experimental, ABI 6)
+
+Use the matching Linux development kit and an ordinary base project.
+Choose a saved test scene with a visible, unparented box near the origin,
+no rigid body, and a small library. The sample places that box at world
+coordinates (0, 2, 0) on start. Use a project without an Assets/Lift folder.
+
+```sh
+mkdir "$dest/lift"
+cc -std=c11 -shared -fPIC -I"$kit/include" "$kit/examples/Lift.c" -o "$dest/lift/plugin.so"
+echo '{"schema":1,"id":"lift","version":1}' > "$dest/lift/plugin.json"
+panels=$(python3 -B "$kit/bundle.py" "$dest/lift")
+JUDAS_EDITOR_PLUGINS="$panels" "$sdk/judas_editor" "$project"
+```
+
+1. Enable **lift**. Choose **Check new Lift script**. Inspect the proposed
+   source, then cancel or **Apply checked change**. Apply creates
+   `Lift/behaviour.js` and its stable asset ID together, outside Scene Undo.
+2. With that script selected in Assets, **Read selected script**, then
+   **Check two metre height**. This example recognises only its own original
+   source on the first asset page. Compare saved and proposed text. Apply
+   opens an unsaved draft in JudasJS developer tools.
+3. Review and **Save source** or **Discard edit**. If you change the draft
+   by hand, use **Check project scripts** again after saving. Only the exact
+   proposed bytes passed the earlier compilation.
+4. Select the box and the Lift asset. **Preview attachment**, apply, Undo
+   and Redo. Save the scene. Disable the plugin and Play. Stop returns the
+   box to the authored pose. An export uses the ordinary compiled game path.
+
+#### Script service v1
+
+Check the ABI 6 prefix size against `sizeof(JudasScriptUI)` and then
+`version` against `JUDAS_SCRIPT_SERVICE_V1`. Echo the current author token
+and revision. Use one operation per draw with zero scene edits. All
+strings and the write buffer are borrowed for that draw only.
+
+- For a revision, request `JUDAS_SCRIPT_READ` with a stable script ID.
+  Read `original` and `source_id` on the next draw. Keep the same ID
+  for `JUDAS_SCRIPT_CHECK`. For creation, leave the ID empty and supply a
+  fresh simple folder name following the project service rules.
+- Write 1–65,536 UTF-8 bytes without embedded zeroes into `edit->buffer`
+  and set its byte length. The host overlays the proposal on registered
+  scripts using their logical paths. Native Play's compiler checks syntax,
+  imports and linking asynchronously, without calling game constructors or
+  callbacks. The editor never auto-attaches, starts Play or reloads scripts.
+- While `JUDAS_SCRIPT_CHECKING`, wait or request `JUDAS_SCENE_DISCARD`.
+  Display `diagnostic` for compiler errors or full-world restore advice
+  (up to 4096 bytes). On READY show the proposed change and let the user
+  decide. Apply with the matching preview ticket. The project service
+  result ID identifies the saved new asset after rescan or the existing
+  asset whose draft opened. Close, unload or change context to cancel.
+- Registered input is bounded to 64 modules, 1 MiB each and 2 MiB combined,
+  including the proposed replacement. A check times out after 90 seconds.
+  The normal compiler cache and exclusive compiler lock apply. Wait for an
+  active build to finish before retrying. Local checks compare script bytes,
+  metadata, project and document state. Rescan externally added assets first.
+  An open source edit blocks new checks. Existing script writes use the
+  normal explicit source save and reject a changed source or identity.
+  Native plugins remain trusted. Successful checks cannot certify gameplay.
+
+Run the guarded desktop check with a fresh directory. It includes stale
+input controls, cancellation, reload, cold Play, Stop and relocated exports.
+
+```sh
+python3 -B tools/workspace_storage.py run -- python3 -Bu tests/editor-plugin/lift.py build/native build/lift-check
+```

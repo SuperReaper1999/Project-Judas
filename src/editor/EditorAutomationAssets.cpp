@@ -297,3 +297,117 @@ void EditorAutomation::RunPaletteCheck(const std::string &mode) {
         app.m_quit=true;
     }
 }
+
+void EditorAutomation::RunLiftCheck(const std::string &mode, EditorRequests &requests) {
+    if (autotestFrame<12) return;
+    auto &set=app.m_shell.plugins;
+    auto &doc=app.m_document;
+    auto &ui=app.m_panels;
+    auto c=app.Context(requests);
+    auto check=[&](bool ok,const char *label){
+        navigationCheck(ok,label);
+        if (!ok) app.m_quit=true;
+        return ok;
+    };
+    auto attached=[&]{
+        auto *o=doc.GetScene().Find(3);
+        return o && o->scripts.size()==1 && c.assets.Find(o->scripts[0].asset);
+    };
+    if (mode=="lift-cold") {
+        if (!liftStep) {
+            if (!check(!set.Find("lift") && attached(),"cold script binding without plugin")) return;
+            requests.play=true;
+            ++liftStep;
+        } else if (ui.mode==EditorMode::Play && ++authorPlayFrames==20) {
+            auto *o=c.runtime ? c.runtime->RuntimeDefinition(3) : nullptr;
+            check(o && o->transform.position.y==2 && doc.GetScene().Find(3)->transform.position.y<0,
+                  "Play executes revised source only");
+            requests.stop=true;
+        } else if (authorPlayFrames>=20 && ui.mode==EditorMode::Edit) {
+            check(!doc.IsDirty() && attached(),"Stop retains authored binding");
+            app.m_quit=true;
+        }
+        return;
+    }
+    auto *entry=set.Find(mode=="lift" ? "lift" : "");
+    if (!entry || app.m_project.Settings().name!="Lift Fixture") { check(false,"lift fixture"); return; }
+    if (autotestFrame==12) {
+        doc.Select(3);
+        check(set.Act(*entry,EditorPluginHost::Action::Enable),"enable Lift tool");
+        return;
+    }
+    auto status=entry->selection.AuthorStatus();
+    if (!entry->host.Enabled()) { check(false,"source panel stayed enabled"); return; }
+    if (mode=="lift-controls") {
+        if (status==JUDAS_SCENE_DONE && ++processPhase==2) {
+            check(!doc.IsDirty() && !doc.CanUndo() && !attached(),"rejected script checks keep history clean");
+            app.m_quit=true;
+        }
+        return;
+    }
+    if (liftStep==1 && !processPhase && status==JUDAS_SCRIPT_CHECKING) {
+        if (!check(set.Act(*entry,EditorPluginHost::Action::Reload) &&
+                   entry->selection.AuthorStatus()==JUDAS_SCENE_IDLE &&
+                   !fs::exists(fs::path(app.m_project.AssetsDir())/"Lift"),
+                   "unload while compiling leaves no live proposal")) return;
+        ++processPhase;
+        liftStep=0;
+        liftAt=autotestFrame+5;
+        return;
+    }
+    if (autotestFrame<liftAt) return;
+    if (status==JUDAS_SCENE_REJECTED) { check(false,entry->selection.AuthorMessage().c_str()); return; }
+    auto *panel=ImGui::FindWindowByName(entry->host.WindowName().c_str());
+    if (autotestFrame==15) {
+        auto *dock=ImGui::FindWindowByName("Hierarchy");
+        if (!check(panel && dock && dock->DockId,"Lift dock")) return;
+        ImGui::DockBuilderDockWindow(panel->Name,dock->DockId);
+    }
+    if (autotestFrame==17 && panel) ImGui::SetWindowFocus(panel->Name);
+    if (autotestFrame<20) return;
+    auto click=[&](const char *label){
+        if (check(panel && !panel->Hidden,label)) ImGui::ActivateItemByID(panel->GetID(label));
+    };
+    if (status==JUDAS_SCRIPT_CHECKING && liftStep!=1) return;
+    switch (liftStep) {
+    case 0: click("Check new Lift script"); break;
+    case 1: click("Cancel"); break;
+    case 2:
+        if (!check(!fs::exists(fs::path(app.m_project.AssetsDir())/"Lift"),"cancel keeps Assets clean")) return;
+        click("Check new Lift script"); break;
+    case 3:
+    case 6:
+    case 11:
+        if (!check(status==JUDAS_SCENE_READY,"preview ready")) return;
+        click("Apply checked change"); break;
+    case 4: click("Read selected script"); break;
+    case 5: click("Check two metre height"); break;
+    case 7: {
+        auto *window=ImGui::FindWindowByName("JudasJS developer tools");
+        auto *tools=c.sourceEditor;
+        if (!check(window && tools && tools->editing && tools->loadedBytes.find("y:1")!=std::string::npos &&
+                   strstr(tools->edit.data(),"y:2"),"source draft separate from saved file")) return;
+        ImGui::ActivateItemByID(window->GetID("Save source"));
+        break;
+    }
+    case 8:
+        if (!check(c.sourceEditor && !c.sourceEditor->editing &&
+                   c.sourceEditor->loadedBytes.find("y:2")!=std::string::npos,"Save source")) return;
+        ui.showScriptTools=false;
+        break;
+    case 9: if (panel) ImGui::SetWindowFocus(panel->Name); break;
+    case 10: click("Preview attachment"); break;
+    case 12: {
+        std::string error;
+        if (!check(attached() && set.Act(*entry,EditorPluginHost::Action::Disable),"binding survives unload")) return;
+        doc.Undo();
+        if (!check(!doc.IsDirty() && !attached(),"binding undo")) return;
+        doc.Redo();
+        check(attached() && doc.Save(error),"binding redo and save");
+        app.m_quit=true;
+        break;
+    }
+    }
+    ++liftStep;
+    liftAt=autotestFrame+4;
+}

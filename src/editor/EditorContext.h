@@ -30,4 +30,5 @@ struct EditorContext {
     RuntimeWorld *runtime = nullptr;
     EditorPanelPhase phase = EditorPanelPhase::Edit;
     bool preparingPlay = false;
+    struct ScriptTools *sourceEditor = nullptr;
 };
