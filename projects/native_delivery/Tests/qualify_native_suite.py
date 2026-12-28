@@ -107,7 +107,7 @@ def record(xml, names, cases, binaries, source):
     return results
 
 
-def run(build, output, size, jobs, temporary, routine=False):
+def run(build, output, size, jobs, temporary=True, routine=False):
     cases, links = plan(build, routine=True) if routine else plan(build)
     identity = build / "judas-build-info-Release.json"
     source = json.loads(identity.read_text())
@@ -164,8 +164,11 @@ if __name__ == "__main__":
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--routine", action="store_true", help="Run the exact routine CTest selection")
-    parser.add_argument("--temporary-binaries", action="store_true",
-                        help="Remove only newly linked, previously absent test executables after verification")
+    retention = parser.add_mutually_exclusive_group()
+    retention.add_argument("--temporary-binaries", action="store_true", default=True,
+                           help="Remove only newly linked test executables after verification (default)")
+    retention.add_argument("--keep-binaries", dest="temporary_binaries", action="store_false",
+                           help="Keep newly linked test executables for debugging")
     args = parser.parse_args()
     require(args.jobs > 0, "Jobs must be positive")
     raise SystemExit(0 if run(args.build.resolve(), args.output.resolve(), args.batch_size,

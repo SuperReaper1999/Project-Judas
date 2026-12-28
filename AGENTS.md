@@ -23,6 +23,9 @@
 
 ## Live application testing
 
+- Run native qualification through `tools/workspace_storage.py run -- python3 -Bu projects/native_delivery/Tests/qualify_native_suite.py` with the build and fresh evidence directories. It retires its newly created test executables after each verified batch by default. Use `--keep-binaries` only for active debugging.
+- For direct targeted builds, record which test executables were absent before building. After qualification, retire only those newly generated, unchanged, unaliased test binaries. Keep results, logs, object files, pre-existing binaries and working tools.
+
 - Prefer the built-in `JUDAS_TEST_SCRIPT` harness over desktop input automation when testing live Judas games. See [`docs/TEST_HARNESS.md`](docs/TEST_HARNESS.md) for usage, capabilities and limitations.
 - The harness is not the full regression suite. Use `tools/validation/suites.json` for authoritative regression selection.
 
