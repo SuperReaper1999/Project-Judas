@@ -171,7 +171,7 @@ typedef struct JudasComponentUI {
 // Optional ABI 6 suffix. Check author.size before casting. Borrow for this draw only.
 #define JUDAS_PROJECT_SERVICE_V1 1u
 enum JudasProjectOp {
-    JUDAS_NEW_MATERIAL = 1, JUDAS_DRAFT_MATERIAL, JUDAS_PROJECT_ICON, JUDAS_START_CURRENT_SCENE, JUDAS_COPY_TEXTURE
+    JUDAS_NEW_MATERIAL = 1, JUDAS_DRAFT_MATERIAL, JUDAS_PROJECT_ICON, JUDAS_START_CURRENT_SCENE, JUDAS_COPY_TEXTURE, JUDAS_OUTDOOR
 };
 enum JudasLibraryKind {
     JUDAS_LIBRARY_OTHER, JUDAS_LIBRARY_TEXTURE, JUDAS_LIBRARY_MATERIAL,
@@ -213,6 +213,22 @@ typedef struct JudasScriptUI {
     const char *source_id, *original, *proposed, *diagnostic;
     JudasScriptEdit *edit;
 } JudasScriptUI;
+
+// Optional ABI 6. One specialist operation per project PREVIEW (JUDAS_OUTDOOR).
+#define JUDAS_OUTDOOR_SERVICE_V1 1u
+enum JudasOutdoorKind { JUDAS_RAISE = 1, JUDAS_PLANET_HEIGHT, JUDAS_ROAD, JUDAS_POND, JUDAS_HUD, JUDAS_NAV_LINK };
+typedef struct JudasOutdoorEdit {
+    uint32_t kind, count; // road 2..16, convex pond 3..16, link 2, height 1, HUD 0
+    uint64_t owner; // landscape, planet, or component owner. Zero for world-space road.
+    float points[16][3]; // world XYZ (pond XZ), planet radial direction, link local XYZ
+    float size, amount, level; // radius/rise, road width, pond bank/depth/level or link tolerance
+    char ui_asset[33];
+} JudasOutdoorEdit;
+typedef struct JudasOutdoorUI {
+    JudasScriptUI script;
+    uint32_t version;
+    JudasOutdoorEdit *edit;
+} JudasOutdoorUI;
 
 // Optional ABI 6 export. Called once on enable. A matching object can open
 // the panel via the Inspector or palette. No draw callback runs in either.

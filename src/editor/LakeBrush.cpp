@@ -294,6 +294,11 @@ bool Shape(const Draft& d,glm::vec3 terrain,glm::vec3& center,BasicWaterSettings
 }
 }
 
+bool ReadFreshBed(unsigned long long id,EditorContext& c,TerrainV2::Source& source,std::string& error){
+    Draft d; d.terrain=id;
+    return ReadBase(d,c,source,error);
+}
+
 bool Load(Draft& d,EditorContext& c,std::string& error,unsigned long long owner){
     const auto selected=owner?owner:c.document.Selected();
     auto& scene=c.document.GetScene();
@@ -522,7 +527,9 @@ static bool ApplyPond(Draft& d,EditorContext& c,std::string& error) {
     return true;
 }
 
-bool Apply(Draft& d,EditorContext& c,std::string& error){
+bool Apply(Draft& d,EditorContext& c,std::string& error,bool preview){
+    if(preview && (d.geographic || d.water || d.shape!=Draft::Lake || d.mode!=Draft::Mode::Basic))
+        return Fail(error,"Preview requires a new Basic pond.");
     auto& doc=c.document;
     if(!c.project.IsLoaded() || doc.EditInProgress() || (d.water && d.scene!=doc.Path()))
         return Fail(error,"Open the project and finish the active edit first.");
@@ -646,6 +653,7 @@ bool Apply(Draft& d,EditorContext& c,std::string& error){
         SceneFluidVolumeComponent grid;
         glm::vec3 gridPosition{};
         if(advanced && !BuildGrid(d,reaches,scene,grid,gridPosition,error))return false;
+        if(preview)return true;
         if((!planet && beds.empty() && !SaveBase(folder,hash,bytes,error)) ||
            (d.second && !SaveBase(folder,otherHash,otherBytes,error)))return false;
         TerrainRevision::Products products,peerProducts;

@@ -1195,7 +1195,7 @@ static bool PrepareBranch(Draft& next,EditorContext& c,std::vector<Draft>& appro
     return true;
 }
 
-static bool Publish(Draft& next,std::vector<Draft>& approaches,const PreservedGround& preserve,bool grade,EditorContext& c,std::string& error){
+static bool Publish(Draft& next,std::vector<Draft>& approaches,const PreservedGround& preserve,bool grade,EditorContext& c,std::string& error,bool preview=false){
     auto& scene=c.document.GetScene();
     Installs installs;
     std::map<SceneObjectId,Products> cooked;
@@ -1216,6 +1216,7 @@ static bool Publish(Draft& next,std::vector<Draft>& approaches,const PreservedGr
         }
         return !batch.group || batch.grade.Finish(c,next.gradeNeighbour,cooked,error,check);
     };
+    if(preview)return stage(installs,true);
     if(!approaches.empty()){
         Installs check;
         if(!stage(check,true))return false;
@@ -1230,7 +1231,7 @@ static bool Publish(Draft& next,std::vector<Draft>& approaches,const PreservedGr
     return true;
 }
 
-bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade){
+bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade,bool preview){
     auto& doc=c.document;
     auto& scene=doc.GetScene();
     Draft next=draft,old;
@@ -1300,7 +1301,8 @@ bool Apply(Draft& draft,EditorContext& c,std::string& error,bool grade){
     PreservedGround preserve;
     if(!PrepareEnds(next,old,c,approaches,preserve,error))return false;
     if(next.branch.owner && !PrepareBranch(next,c,approaches,preserve,error))return false;
-    if(!Publish(next,approaches,preserve,grade,c,error))return false;
+    if(!Publish(next,approaches,preserve,grade,c,error,preview))return false;
+    if(preview)return true;
     // Rename the generated label with its shape, never a custom name.
     if(old.object && (old.layout!=next.layout || old.kind!=next.kind)){
         auto* owner=scene.Find(next.object);

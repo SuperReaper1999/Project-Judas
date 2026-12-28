@@ -604,7 +604,9 @@ strings and the write buffer are borrowed for that draw only.
   result ID identifies the saved new asset after rescan or the existing
   asset whose draft opened. Close, unload or change context to cancel.
 - Registered input is bounded to 64 modules, 1 MiB each and 2 MiB combined,
-  including the proposed replacement. A check times out after 90 seconds.
+  including the proposed replacement. These are current source-check service
+  limits. They do not set a project size limit or a ceiling for future Crea
+  tooling. A check times out after 90 seconds.
   The normal compiler cache and exclusive compiler lock apply. Wait for an
   active build to finish before retrying. Local checks compare script bytes,
   metadata, project and document state. Rescan externally added assets first.
@@ -617,4 +619,42 @@ input controls, cancellation, reload, cold Play, Stop and relocated exports.
 
 ```sh
 python3 -B tools/workspace_storage.py run -- python3 -Bu tests/editor-plugin/lift.py build/native build/lift-check
+```
+
+### Outdoor authoring (optional ABI 6 service v1)
+
+Check the author prefix size against `sizeof(JudasOutdoorUI)` before reading
+its version. See the [Outdoor sample](../tools/editor-plugin/Outdoor.c).
+Fill the host's zeroed outdoor edit, set the project edit operation to
+`JUDAS_OUTDOOR` and preview with zero object edits. Inspect the message and
+apply the ticket or discard it. Each operation is a separate scene Undo.
+Save the scene explicitly. Undo retains immutable cooked assets for Redo.
+
+| Operation | Inputs and effect |
+| --- | --- |
+| JUDAS_RAISE | One world point inside an upright planar terrain root, radius and positive strength in metres. Keep clear of tile rims. |
+| JUDAS_PLANET_HEIGHT | Planet root, one local radial direction, half width up to 128 m and signed height up to 10 m. Rebind projected patches. |
+| JUDAS_ROAD | Owner zero, 2–16 world positions and 1–30 m width. New open road with collision at supplied heights. Check clearance yourself. |
+| JUDAS_POND | Planar root, 3–16 convex world XZ vertices, bank width, depth and surface Y. Cuts a new Basic pond. |
+| JUDAS_HUD | Independent root without UI, registered UI asset ID. Binds the document under the name `ui_<asset ID>`. |
+| JUDAS_NAV_LINK | Independent root without a link, two local endpoints and 0.01–5 m tolerance. Bake navigation and implement traversal separately. |
+
+Use a clean base project. Terrain reads use the Water Brush's fresh-bed
+restrictions (up to 513 × 513, no volume cuts or existing lake recipe).
+Coordinates are bounded to ±100,000 per axis. Direct local asset inputs
+and their metadata are checked again on Apply (8 MiB per file). Finish
+pending tools and UI drafts first. A changed scene, selection, project
+or referenced terrain/UI file invalidates the proposal. Preview validates
+the recipe without cooking. Apply may still fail during publication, for
+example on a full disk. Unreferenced cook products can remain. There is
+no transaction spanning multiple requests, navigation baking, UI element
+editing, road grading or Advanced water authoring in this service.
+
+The fixture targets Highlands and its planetary counterpart. The desktop
+test prepares an unbound Explorer and adjusts its UI lookup for the generated
+binding. It uses the SDK example and headers, then closes the plugin editor
+and tests the planar result in a fresh editor and a relocated game.
+
+```sh
+python3 -B tools/workspace_storage.py run -- python3 -Bu tests/editor-plugin/outdoor.py build/native build/outdoor-check
 ```

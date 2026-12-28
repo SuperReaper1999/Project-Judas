@@ -203,7 +203,11 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
     JudasSceneRequest request{};
     const auto *asset = c.assets.Find(c.panels.browserSelection);
     const auto kind = PluginComponents::AssetKind(asset);
-    JudasScriptUI source{};
+    JudasOutdoorEdit proposal{};
+    JudasOutdoorUI outdoor{};
+    outdoor.version=JUDAS_OUTDOOR_SERVICE_V1;
+    outdoor.edit=&proposal;
+    auto &source=outdoor.script;
     JudasScriptEdit edit{};
     char buffer[JUDAS_SCRIPT_BYTES]{};
     edit.buffer=buffer;
@@ -238,7 +242,7 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
     }
     library.more = it != records.end();
     auto &extension = library.components;
-    extension = {{{}, JUDAS_SCENE_SERVICE_V1, sizeof(JudasScriptUI),
+    extension = {{{}, JUDAS_SCENE_SERVICE_V1, sizeof(JudasOutdoorUI),
                      c.project.IsLoaded() ? c.project.Settings().name.c_str() : nullptr,
                      scene.Settings().name.c_str(), block, message.c_str(), token, generation,
                      scene.NextId(), doc.Selected(), ticket, uint32_t(objects.size()), offset,
@@ -323,7 +327,10 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
 
     if (doc.ExternalChanged()) return reject("Scene changed on disk. Reload before editing.");
     if ((preview && intent.op) || (!preview && projectEdit.op)) {
-        auto error = ProjectAction(c, preview ? intent : projectEdit, preview);
+        const auto &operation=preview ? intent : projectEdit;
+        if (preview) outdoorEdit=proposal;
+        auto error = operation.op==JUDAS_OUTDOOR ? OutdoorAction(c,outdoorEdit,preview)
+                                                 : ProjectAction(c,operation,preview);
         if (!error.empty()) return reject(error);
         if (preview) {
             projectEdit = intent;

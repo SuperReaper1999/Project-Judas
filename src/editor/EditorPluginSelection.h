@@ -19,6 +19,8 @@ class EditorPluginSelection {
     std::string ProjectAction(EditorContext &, const JudasProjectEdit &, bool preview);
     std::shared_ptr<struct EditorScriptProposal> script;
     std::string diagnostic;
+    std::string OutdoorAction(EditorContext &, const JudasOutdoorEdit &, bool preview);
+    JudasOutdoorEdit outdoorEdit{};
     JudasProjectEdit projectEdit{};
     std::string resultId, assetCursor, projectReceipt;
     std::vector<JudasObjectEdit> pending;

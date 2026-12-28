@@ -72,7 +72,7 @@ bool PlacePoint(Draft&, EditorContext&, glm::vec3 origin, glm::vec3 ray, bool mo
 bool Snap(Draft&, EditorContext&, bool selectedOnly, std::string& error);
 void CheckGround(Draft&,EditorContext&);
 bool Lift(Draft&,EditorContext&,std::string&);
-bool Apply(Draft&, EditorContext&, std::string& error, bool grade=false);
+bool Apply(Draft&, EditorContext&, std::string& error, bool grade=false,bool preview=false);
 void Controls(Draft&, EditorContext&, TerrainV2Editor*);
 void Footer(Draft&, EditorContext&, TerrainV2Editor*);
 bool Tool(Draft&, EditorContext&, DebugLineList&, bool, glm::vec3 origin, glm::vec3 direction, TerrainV2Editor*, WorldSketch&, std::shared_ptr<const SnapIndex>&);

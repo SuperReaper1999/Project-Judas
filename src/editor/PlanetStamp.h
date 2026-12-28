@@ -275,7 +275,7 @@ inline bool Rebind(EditorContext &ctx, const SceneObject &parent, const PlanetSu
 
 inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, double width,
                   double elevation, std::string &error,
-                  const std::vector<glm::dvec3> &path = {}, int layer = -1, bool globe = false, const std::string *texture = nullptr, bool smooth = false, bool flatten = false) {
+                  const std::vector<glm::dvec3> &path = {}, int layer = -1, bool globe = false, const std::string *texture = nullptr, bool smooth = false, bool flatten = false, bool preview = false) {
     auto &doc = ctx.document;
     const auto &scene = doc.GetScene();
     const auto *owner = scene.Find(id);
@@ -346,6 +346,7 @@ inline bool Apply(EditorContext &ctx, SceneObjectId id, glm::dvec3 direction, do
             }
             if (layer<0 || !PaintGlobe(updated,settings,{unsigned(layer),width,path},error,texture,paged)) return false;
         } else if (layer>=0 && !Paint(updated,stroke,layer,error)) return false;
+        if(preview)return true;
         Scene candidate = scene;
         candidate.Find(id)->planet = settings;
         for (const auto &[tile, source] : updated) {

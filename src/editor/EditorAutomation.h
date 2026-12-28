@@ -44,6 +44,8 @@ class EditorAutomation {
     void RunMultiPluginCheck(const std::string &mode);
     void RunPluginCheck(const std::string &mode);
     void RunPaletteCheck(const std::string &mode);
+    void RunOutdoorCheck(const std::string &, EditorRequests &);
+    std::string outdoorBefore;
     void RunLiftCheck(const std::string &, EditorRequests &);
     int liftStep=0, liftAt=0;
     struct LiveInspectorCheck;

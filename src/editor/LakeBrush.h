@@ -7,6 +7,7 @@ class DebugLineList;
 struct WorldSketch;
 class TerrainV2Editor;
 struct EditorContext;
+namespace TerrainV2 { struct Source; }
 namespace LakeBrush {
 struct Draft {
     enum Shape { Lake, River, Coastline } shape=Lake;
@@ -41,8 +42,9 @@ struct Draft {
         bool outside=false;
     } edgeGuide;
 };
+bool ReadFreshBed(unsigned long long,EditorContext&,TerrainV2::Source&,std::string&);
 bool Load(Draft&,EditorContext&,std::string&,unsigned long long owner=0);
-bool Apply(Draft&,EditorContext&,std::string&);
+bool Apply(Draft&,EditorContext&,std::string&,bool preview=false);
 void Controls(Draft&, EditorContext&);
 void Footer(Draft&, EditorContext&, TerrainV2Editor*);
 bool Tool(Draft&,EditorContext&,DebugLineList&,bool,glm::vec3,glm::vec3,TerrainV2Editor*,WorldSketch&);

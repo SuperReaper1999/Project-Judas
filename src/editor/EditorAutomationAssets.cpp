@@ -411,3 +411,93 @@ void EditorAutomation::RunLiftCheck(const std::string &mode, EditorRequests &req
     ++liftStep;
     liftAt=autotestFrame+4;
 }
+
+void EditorAutomation::RunOutdoorCheck(const std::string &mode, EditorRequests &requests) {
+    if (autotestFrame<12) return;
+    auto &set=app.m_shell.plugins;
+    auto &doc=app.m_document;
+    auto &scene=doc.GetScene();
+    auto c=app.Context(requests);
+    auto check=[&](bool ok,const char *label){
+        navigationCheck(ok,label);
+        if (!ok) app.m_quit=true;
+        return ok;
+    };
+    const bool planet=mode=="outdoor-planet";
+    auto *entry=set.Find("outdoor");
+    if (autotestFrame==12 && !check(app.m_project.Settings().name=="Outdoor Fixture" && scene.Find(1) &&
+               scene.Find(2) && scene.Find(64) && (!planet || scene.Find(3)),"outdoor fixture")) return;
+    if (mode=="outdoor-cold") {
+        if (!authorPlayFrames && app.m_panels.mode==EditorMode::Edit) {
+            auto *road=scene.Find(100), *water=scene.Find(101);
+            if (!check(!entry && scene.Find(64)->ui && scene.Find(2)->navigationLink &&
+                       road && road->body && road->render && water && water->basicWater &&
+                       scene.Find(1)->landscape->asset!="8a22000000000000000000000000000e",
+                       "cold outdoor bindings without plugin")) return;
+            requests.play=true;
+            ++authorPlayFrames;
+        } else if (app.m_panels.mode==EditorMode::Play && ++authorPlayFrames==24) {
+            check(c.runtime && c.runtime->RuntimeDefinition(100) && c.runtime->RuntimeDefinition(101) &&
+                  c.runtime->RuntimeDefinition(64),"outdoor Play owners");
+            requests.stop=true;
+        } else if (authorPlayFrames>=24 && app.m_panels.mode==EditorMode::Edit) {
+            check(!doc.IsDirty(),"outdoor Stop clean");
+            app.m_quit=true;
+        }
+        return;
+    }
+    if (!entry) { check(false,"outdoor bundle"); return; }
+    if (autotestFrame==12) {
+        check(set.Act(*entry,EditorPluginHost::Action::Enable),"enable Outdoor");
+        return;
+    }
+    auto *panel=ImGui::FindWindowByName(entry->host.WindowName().c_str());
+    if (autotestFrame==15) {
+        auto *dock=ImGui::FindWindowByName("Hierarchy");
+        if (!check(panel && dock && dock->DockId,"Outdoor dock")) return;
+        ImGui::DockBuilderDockWindow(panel->Name,dock->DockId);
+    }
+    if (autotestFrame==17 && panel) ImGui::SetWindowFocus(panel->Name);
+    if (autotestFrame<20 || (autotestFrame-20)%4) return;
+    auto click=[&](const char *label){
+        if (check(panel && !panel->Hidden,label)) ImGui::ActivateItemByID(panel->GetID(label));
+    };
+    auto bytes=[&] { std::string text; SaveSceneToString(scene,text); return text; };
+    auto status=entry->selection.AuthorStatus();
+    const int step=(autotestFrame-20)/4;
+    if (step==0) { doc.Select(2); click("Carve pond"); return; }
+    if (step==1) {
+        if (!check(status==JUDAS_SCENE_REJECTED && !doc.CanUndo(),"wrong pond owner refused")) return;
+        click("Add path"); return;
+    }
+    if (step==2) {
+        if (check(status==JUDAS_SCENE_READY,"road preview")) doc.Select(1);
+        return;
+    }
+    if (step==3 && !check(status==JUDAS_SCENE_REJECTED && !doc.CanUndo() && !doc.IsDirty(),
+                          "changed selection cancels ticket")) return;
+    const char *actions[]={"Raise ground","Add path","Carve pond","Link banks","Bind workshop HUD","Raise planet"};
+    const unsigned owners[]={1,1,1,2,64,3};
+    int index=(planet?5:0)+(step-3)/3;
+    if (index==(planet?6:5)) {
+        std::string error;
+        check(doc.Save(error),"outdoor saved");
+        app.m_quit=true;
+        return;
+    }
+    if (step%3==0) {
+        doc.Select(owners[index]);
+        outdoorBefore=bytes();
+        click(actions[index]);
+    } else if (step%3==1) {
+        if (check(status==JUDAS_SCENE_READY && bytes()==outdoorBefore,entry->selection.AuthorMessage().c_str()))
+            click("Apply preview");
+    } else {
+        const auto after=bytes();
+        if (!check(status==JUDAS_SCENE_DONE && after!=outdoorBefore,entry->selection.AuthorMessage().c_str())) return;
+        doc.Undo();
+        if (!check(bytes()==outdoorBefore,"one Undo restores outdoor scene")) return;
+        doc.Redo();
+        check(bytes()==after,"one Redo restores outdoor edit");
+    }
+}

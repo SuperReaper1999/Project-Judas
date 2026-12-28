@@ -31,4 +31,5 @@ struct EditorContext {
     EditorPanelPhase phase = EditorPanelPhase::Edit;
     bool preparingPlay = false;
     struct ScriptTools *sourceEditor = nullptr;
+    bool terrainPending = false;
 };

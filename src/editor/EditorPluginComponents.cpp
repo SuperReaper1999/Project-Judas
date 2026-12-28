@@ -28,12 +28,10 @@ bool ValidRange(float x, float lo, float hi) {
 
 }
 
-bool AssetReceipt(const EditorContext &c, const std::string &id, uint32_t kind, std::string &receipt) {
+bool LocalReceipt(const EditorContext &c, const std::string &id, std::string &receipt) {
     namespace fs = std::filesystem;
     const auto *a = c.assets.Find(id);
     if (!IsValidAssetId(id) || !a || a->missing || a->readOnly || !a->owner.empty()) return false;
-    // Kind zero is reserved for direct texture dependencies of a material.
-    if (kind ? AssetKind(a) != kind : a->type != AssetType::Texture) return false;
     std::error_code ec;
     const auto root = fs::canonical(c.project.AssetsDir(), ec);
     if (ec) return false;
@@ -50,6 +48,16 @@ bool AssetReceipt(const EditorContext &c, const std::string &id, uint32_t kind, 
         !AssetDatabase::ValidateAssetFile(a->path, type, error) ||
         !SceneFingerprintSha256File(meta, metaHash, error) || !SceneFingerprintSha256File(a->path, hash, error)) return false;
     receipt = id + "/" + a->relativePath + "/" + hash + "/" + metaHash;
+    return true;
+}
+
+bool AssetReceipt(const EditorContext &c, const std::string &id, uint32_t kind, std::string &receipt) {
+    const auto *a=c.assets.Find(id);
+    if (!a) return false;
+    // Kind zero is reserved for direct texture dependencies of a material.
+    if (kind ? AssetKind(a) != kind : a->type != AssetType::Texture) return false;
+    if (!LocalReceipt(c,id,receipt)) return false;
+    std::string error;
     if (kind == JUDAS_MATERIAL) {
         std::set<AssetId> maps;
         std::set<std::string> auxiliary;
