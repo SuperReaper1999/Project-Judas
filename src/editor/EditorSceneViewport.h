@@ -24,6 +24,10 @@ struct EditorSceneViewport {
     EditorSceneViewport();
     ~EditorSceneViewport();
     void ViewportRay(EditorContext &, int, int, glm::vec3 &, glm::vec3 &) const;
+    // A single unambiguous owner needs no prior hierarchy selection.
+    const SceneObject *PlanetOwner(const EditorContext &) const;
+    void FrameWorld(EditorContext &, const SceneObject &);
+    bool VisitGround(EditorContext &, const SceneObject &, glm::dvec3 axis);
     void PickAtPixel(EditorContext &, int, int, const EditorPickPresentation* = nullptr);
     void UpdateGizmo(EditorContext &, bool);
     void DrawEditOverlay(EditorContext &, Renderer &, const Scene &);
@@ -51,6 +55,7 @@ struct EditorSceneViewport {
     RenderTargetHandle target;
     EditorCameraGestureState gesture;
     std::optional<glm::vec3> orbitPivot;
+    bool orbitGlobe = false;
     void Navigate3D(EditorContext &, EditorCameraGesture previous, int dx, int dy, float dt,
                     bool fast, glm::vec3 movement, const EditorPickPresentation *live = nullptr);
     bool focused = true;

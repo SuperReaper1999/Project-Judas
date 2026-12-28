@@ -90,8 +90,10 @@ python3 -B tools/workspace_storage.py run -- \
   python3 -B tests/world02/atlas.py build/native build/atlas-review --part author
 ```
 
-Open `build/atlas-review/Review/Atlas.judasproj` in the editor. Select **World**
-and use **Go to a place** for an overhead editing view. Or select a road,
+Open `build/atlas-review/Review/Atlas.judasproj` in the editor. Choose
+**View planet** in Scene and right-drag the globe. Double-click a spot to
+visit, or use **Places** to return to a named feature. For coordinates,
+select **World** and expand **Go to a place**. Or select a road,
 a foundation or a pond in the hierarchy and press **F** over Scene to frame
 it from the local surface. The sites below
 are latitude and longitude in degrees. Click **Play** for the trip.
@@ -138,6 +140,18 @@ four gameplay checks deliberately reuse the first project and one relocated
 native export, including the same ten source revisions. Keep the editor
 closed on that project during the player tests. Each test temporarily hides
 the editable folder to catch dependencies on authoring files.
+
+On the saved Atlas, the [viewport gate](viewport.py) starts without a
+selection and sends mouse and key input through Scene. It checks the
+silhouette on both hemispheres, ground picking, F, the two view buttons
+and a clickable return to Harbour. It also verifies that browsing left
+the source tree unchanged. Run the four cells sequentially with
+
+```sh
+python3 -B tools/workspace_storage.py run -- \
+  python3 -B tests/world02/viewport.py build/native \
+  build/atlas-review/Review/Atlas.judasproj build/atlas-views
+```
 
 The **focus** pass opens the saved scene on a fresh profile, checks the
 first view and frames three features with **F**. It opens the Coast lookout

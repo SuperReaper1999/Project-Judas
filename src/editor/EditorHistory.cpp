@@ -199,7 +199,9 @@ bool EditorDocument::SelectionHasPlanetAnchor() const {
     // Only the feature itself is locked. Its scene children still own editable local poses.
     for (auto id : m_selection) {
         const auto *o = m_scene.Find(id);
-        if (o && o->landscape && o->landscape->planet) return true;
+        // A planet owner must stay at identity. Its geographic centre and
+        // orientation belong to the planet component, never the gizmo.
+        if (o && (o->planet || (o->landscape && o->landscape->planet))) return true;
     }
     for (const auto &root : m_scene.Objects()) {
         if (root.planet && root.planet->geography)

@@ -30,7 +30,7 @@ const TerrainPlanetPreview::Header &TerrainPlanetPreview::ReadHeader(const std::
         header.source = pages.Index().metadata;
     return header;
 }
-void TerrainPlanetPreview::Draw(Renderer &renderer, const Scene &scene, ResourceManager &resources,
+void TerrainPlanetPreview::Prepare(Renderer &renderer, const Scene &scene, ResourceManager &resources,
                                 std::string &error) {
     std::set<uint64_t> keep;
     std::set<std::string> used;
@@ -79,7 +79,6 @@ void TerrainPlanetPreview::Draw(Renderer &renderer, const Scene &scene, Resource
         preview.tiles->Prepare(renderer, eye, scene.Settings().worldOrigin,
                                2 * std::atan(1. / double(renderer.ProjectionMatrix()[1][1])), 900,
                                1. / 60);
-        preview.tiles->Draw(renderer, scene.Settings().worldOrigin, PlanetLayers(&resources,*object.planet));
     }
     for (auto it = planets.begin(); it != planets.end();)
         if (!keep.count(it->first))
@@ -92,6 +91,14 @@ void TerrainPlanetPreview::Draw(Renderer &renderer, const Scene &scene, Resource
         else
             ++it;
 }
+
+void TerrainPlanetPreview::DrawPrepared(Renderer &renderer, const Scene &scene, ResourceManager &resources) const {
+    for (const auto &object : scene.Objects())
+        if (object.planet)
+            if (const auto *tiles = Cached(object.id))
+                tiles->Draw(renderer, scene.Settings().worldOrigin, PlanetLayers(&resources, *object.planet));
+}
+
 // The ordinary editor mesh uses a baked display-space TGA. For painted
 // planets use the same linear weight material as the globe and runtime.
 // Only suppress the fallback in this frame's flattened camera scene. The

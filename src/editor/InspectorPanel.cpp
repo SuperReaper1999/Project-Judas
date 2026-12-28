@@ -590,7 +590,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                            state.inspectorTask.empty() && state.assets && state.assets->Find(o->landscape->asset);
     // Keep authored coordinates immediately below the identity. A focused
     // specialist, a planet patch and Live Play have their own primary controls.
-    if (state.inspectorTask.empty() && liveScripts.empty() && !landTools)
+    if (state.inspectorTask.empty() && liveScripts.empty() && !landTools && !o->planet)
         PinnedTransform(doc, *o);
     if(state.mode==EditorMode::Edit && state.inspectorTask.empty() && !state.view2D){
         const SceneObject *root=nullptr;

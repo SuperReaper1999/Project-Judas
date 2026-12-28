@@ -35,6 +35,7 @@ class EditorAutomation {
     void RunWorkspaceChecks();
     void RunCommandCheck(const char *route);
     void RunHarbourCheck();
+    void RunPlanetViewCheck();
     void RunSimulationChecks(EditorRequests &);
     void RunPlayCycle();
     void RunProcessCheck(const std::string &mode);

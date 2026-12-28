@@ -1,4 +1,5 @@
 #include "EditorVisuals.h"
+#include "EditorPlanetView.h"
 #include "EditorOverlayMenu.h"
 #include <cstdio>
 #include "EditorViewportPresenter.h"
@@ -161,9 +162,11 @@ void EditorViewportPresenter::DrawScene(EditorContext &context, EditorSceneViewp
             land = objects.Find(viewport.lake.terrain);
             other = objects.Find(viewport.lake.second);
         }
+        const auto *planet = viewport.PlanetOwner(context);
+        if (planet) EditorPlanetView::Draw(context,viewport,*planet,overlayOwns);
         auto &prior = viewport.beforeOverview;
         if (viewport.overviewScene != doc.Path() || context.panels.view2D) prior.reset();
-        if ((prior || LandscapeScope::Tile(land)) && !context.panels.view2D && scene.bounds.size.x > 360 * scale) {
+        if (!planet && (prior || LandscapeScope::Tile(land)) && !context.panels.view2D && scene.bounds.size.x > 360 * scale) {
             ImGui::SameLine();
             if (ImGui::Button(prior ? "Return view" : "View from above")) {
                 viewport.CancelCameraNavigation(context);
@@ -204,7 +207,7 @@ void EditorViewportPresenter::DrawScene(EditorContext &context, EditorSceneViewp
         }
         ImGui::EndDisabled();
         const float toolsWidth = 185 * scale;
-        if (scene.bounds.size.x > (prior || LandscapeScope::Tile(land) ? 500 : 400) * scale) {
+        if (scene.bounds.size.x > (planet ? 650 : prior || LandscapeScope::Tile(land) ? 500 : 400) * scale) {
             ImGui::SetCursorScreenPos({scene.bounds.position.x + scene.bounds.size.x - toolsWidth,
                                        scene.bounds.position.y + 12 * scale});
             ImGui::BeginDisabled(context.phase == EditorPanelPhase::DebugStopped);
@@ -268,9 +271,15 @@ void EditorViewportPresenter::DrawScene(EditorContext &context, EditorSceneViewp
             activity = LandscapeScope::Tile(land) && LandscapeScope::Tile(other) ? "Editing both tiles" :
                 std::to_string(context.document.Selection().size()) + " selected";
             target = nullptr;
+        } else if (target && target->planet) {
+            activity = "Planet terrain";
         } else if (target && tool.active == EditorToolSession::Transform)
             activity = ui.gizmoMode == GizmoMode::Translate ? "Move" :
                        ui.gizmoMode == GizmoMode::Rotate ? "Rotate" : "Scale";
+        if (planet && viewport.camera.InOrbit() && !tool.roadDirty && !tool.waterDirty) {
+            activity = "Right-drag to orbit    Double-click ground to visit";
+            target = nullptr;
+        }
         if ((target || !activity.empty()) && scene.bounds.size.x > 60 * scale) {
             const auto position = ImVec2(scene.bounds.position.x + 12 * scale,
                                          scene.bounds.position.y + scene.bounds.size.y - 34 * scale);

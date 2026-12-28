@@ -627,6 +627,7 @@ add_library(judas_editor_core STATIC
     src/editor/EditorShell.cpp
     src/editor/EditorVulkanViewports.cpp
     src/editor/EditorViewportPresenter.cpp
+    src/editor/EditorPlanetView.cpp
     src/editor/EditorPanelRegistry.cpp
     src/editor/EditorWorkspace.cpp
     src/editor/EditorPlatformPlacement.cpp
@@ -636,6 +637,7 @@ add_library(judas_editor_core STATIC
     src/editor/EditorAutomationAssets.cpp
     src/editor/EditorAutomationWorkspace.cpp
     src/editor/EditorAutomationGeography.cpp
+    src/editor/EditorAutomationPlanet.cpp
     src/editor/EditorAutomationSimulation.cpp
     src/editor/EditorProjectWorkflow.cpp
     src/editor/EditorRequestWorkflow.cpp

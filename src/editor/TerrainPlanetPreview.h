@@ -9,7 +9,14 @@ class ResourceManager;
 // Cached source headers avoid source decoding or baking on ordinary frames.
 class TerrainPlanetPreview {
   public:
-    void Draw(Renderer &, const Scene &, ResourceManager &, std::string &error);
+    // Advance residency and morphs once per editor frame. All light
+    // cascades and the camera must draw that same terrain revision.
+    void Prepare(Renderer &, const Scene &, ResourceManager &, std::string &error);
+    void DrawPrepared(Renderer &, const Scene &, ResourceManager &) const;
+    void Draw(Renderer &renderer, const Scene &scene, ResourceManager &resources, std::string &error) {
+        Prepare(renderer, scene, resources, error);
+        DrawPrepared(renderer, scene, resources);
+    }
     void DrawPaintedPatches(Renderer &, Scene &, ResourceManager &, std::string_view activeMesh,
                             std::string &error);
     void Clear();

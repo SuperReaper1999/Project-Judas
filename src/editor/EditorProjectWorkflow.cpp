@@ -195,12 +195,14 @@ bool EditorProjectWorkflow::OpenScene(EditorContext &context, EditorProjectServi
     context.document.GetScene() = std::move(resolvedPrefabs);
     ResetEditorHierarchyView(context.panels);
     context.panels.pathInput = context.project.IsLoaded() ? context.project.MakeRelative(resolved) : resolved;
+    services.viewport.camera.LeaveSurfaceView();
     if (const auto target = EditorSceneGeometry::InitialFraming(context.document.GetScene())) {
         auto &camera=services.viewport.camera;
         if (!PlanetConstruction::FrameSite(context,camera,target->id,true)) {
-            camera.LeaveSurfaceView();
             camera.LookAt(target->point, camera.Is2D() ? 5.0f : std::max(12.f, 3.f * target->radius));
         }
+    } else if (const auto *planet = services.viewport.PlanetOwner(context)) {
+        services.viewport.FrameWorld(context, *planet);
     }
     return true;
 }

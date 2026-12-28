@@ -92,9 +92,19 @@ class EditorCamera {
     // Moves the camera to look at `point` from `distance` away along its
     // current forward direction.
     void LookAt(const glm::vec3 &point, float distance);
+    // Only the authoring viewport binds this scene-local sphere. Picking
+    // supplies the actual terrain point, rather than a tile or gravity owner.
+    void SetGlobe(glm::dvec3 centre, double radius, double relief);
+    void ClearGlobe() { m_radius = 0; }
+    bool InOrbit() const;
+    void FrameGlobe(glm::dvec3 surface, float aspect);
+    void Approach(glm::dvec3 surface, float wheel, float aspect);
+    void OrbitGlobe(int dx, int dy);
+    void PanGlobe(int dx, int dy, int height);
+    void FocusGround(glm::dvec3 surface, double range);
     void SetSurfaceView(glm::mat3 basis, glm::vec3 target, float distance);
     // A different scene must not inherit the last planet's radial axes.
-    void LeaveSurfaceView() { m_basis=glm::mat3(1); }
+    void LeaveSurfaceView();
     void SetPose(const glm::vec3 &position, float yawDegrees, float pitchDegrees);
 
     // Translate editor-owned positions after a validated world-chart change.
@@ -113,6 +123,10 @@ class EditorCamera {
     }
 
   private:
+    double FitDistance(float aspect) const;
+    void TurnGlobe(glm::dvec3 axis, double angle);
+    glm::dvec3 m_centre{0};
+    double m_radius = 0, m_relief = 0;
     bool m_2d = false;
     glm::mat3 m_basis{1};
     float m_orthoHeight = 10;

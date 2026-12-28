@@ -29,6 +29,65 @@ glm::vec2 Project(const EditorCamera& camera, glm::vec3 point, int width, int he
     const glm::vec2 ndc = glm::vec2(clip) / clip.w;
     return {(ndc.x + 1.0f) * float(width) * 0.5f, (1.0f - ndc.y) * float(height) * 0.5f};
 }
+void PlanetNavigation() {
+    EditorCamera camera;
+    const double radius = 16384;
+    const glm::dvec3 centre{-11776,0,-11776};
+    const auto first = centre + glm::dvec3(0,0,radius);
+    camera.SetGlobe(centre,radius,50.);
+    for (auto aspect : {.55f, 1.5f, 2.4f}) {
+        camera.FrameGlobe(first,aspect);
+        const auto vp = camera.ProjectionMatrix(aspect) * camera.ViewMatrix();
+        const auto offset = glm::dvec3(camera.Position()) - centre;
+        const double d = glm::length(offset);
+        Check(camera.InOrbit() && d * std::sin(std::atan(std::min(double(aspect),1.) * std::tan(glm::radians(30.))))
+              > radius + 50. && glm::dot(glm::normalize(-offset),glm::dvec3(camera.Forward())) > .999999,
+              "the entire terrain shell fits the narrower viewport dimension");
+        for (float sign : {-1.f, 1.f}) {
+            auto clip = vp * glm::vec4(glm::vec3(centre) + sign * float(radius+50.) * camera.Forward(),1);
+            Check(clip.w > 0 && std::abs(clip.z) < clip.w, "near and far sides survive depth clipping");
+        }
+    }
+    auto up = camera.Up();
+    bool steady = true;
+    const auto start = camera.Forward();
+    for (int i=0;i<120;++i) {
+        camera.OrbitGlobe(0,20);
+        steady &= glm::dot(up,camera.Up())>.998f &&
+                  std::abs(glm::dot(camera.Up(),camera.Forward())) < .0001f;
+        up = camera.Up();
+    }
+    Check(steady && Near(camera.Forward(), start, .0001f),
+          "a complete polar orbit transports screen up without flipping");
+    const glm::dvec3 anchor = centre + glm::normalize(glm::dvec3(.37,-.23,1)) * radius;
+    const auto pixel = Project(camera,anchor,1280,720);
+    float error = 0;
+    for (int i=0;i<28;++i) {
+        camera.Approach(anchor,1,1280.f/720.f);
+        error = std::max(error,glm::distance(Project(camera,anchor,1280,720),pixel));
+    }
+    Check(glm::distance(pixel, glm::vec2(640,360))>50 && error<.1f &&
+          !camera.InOrbit() && glm::length(glm::dvec3(camera.Position())-anchor)<60,
+          "wheel descent keeps an off-axis surface point within a tenth of a pixel");
+    camera.FocusGround(anchor,32);
+    const double height=glm::distance(glm::dvec3(camera.Position()),centre);
+    const auto focus = camera.Focus();
+    camera.PanGlobe(240,120,720);
+    Check(glm::distance(focus,camera.Focus())>8 &&
+          std::abs(glm::distance(glm::dvec3(camera.Position()),centre)-height)<.005 &&
+          std::abs(glm::distance(glm::dvec3(camera.Focus()),centre)-radius)<.005,
+          "ground pan changes site while preserving altitude and local focus");
+    const auto view=camera.ViewMatrix();
+    camera.Approach(anchor,std::numeric_limits<float>::infinity(),1.f);
+    Check(Near(view,camera.ViewMatrix()),"reject nonfinite planetary wheel input");
+    camera.ShiftOrigin({512,0,0});
+    camera.Approach(glm::dvec3(camera.Focus()),-1000,1.2f);
+    Check(camera.InOrbit() && glm::length(glm::dvec3(camera.Position())-centre+glm::dvec3(512,0,0))<3*radius,
+          "large negative wheel input saturates on the rebased globe");
+    camera.LeaveSurfaceView();
+    Check(!camera.InOrbit() && Near(camera.ProjectionMatrix(1), EditorCamera{}.ProjectionMatrix(1)),
+          "leaving the planet restores ordinary projection");
+}
 void OrbitMath() {
     EditorCamera camera;
     const glm::vec3 target{2, 5, 7};
@@ -305,6 +364,7 @@ void FreshFocusGesture() {
 }
 
 int main() {
+    PlanetNavigation();
     OrbitMath();
     PanMath();
     LocalMovement();

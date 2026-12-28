@@ -57,6 +57,54 @@ void EditorSceneViewport::ViewportRay(EditorContext &context, int x, int y, glm:
                     origin, direction);
 }
 
+const SceneObject *EditorSceneViewport::PlanetOwner(const EditorContext &context) const {
+    if (context.panels.view2D || context.phase != EditorPanelPhase::Edit) return nullptr;
+    const auto &doc = context.document;
+    const auto &scene = doc.GetScene();
+    const auto *selected = scene.Find(doc.Selected());
+    const SceneObject *found = nullptr;
+    bool several = false;
+    for (const auto &owner : scene.Objects()) {
+        if (!owner.planet) continue;
+        if (found) several = true;
+        found = &owner;
+        if (selected && (owner.id == selected->id ||
+                         (selected->landscape && selected->landscape->planet == owner.id) ||
+                         PlanetGeography::Find(*owner.planet, selected->id))) return found;
+    }
+    return several ? nullptr : found;
+}
+
+void EditorSceneViewport::FrameWorld(EditorContext &context, const SceneObject &owner) {
+    const auto &p = *owner.planet;
+    const auto centre = p.center - context.document.GetScene().Settings().worldOrigin;
+    const auto &box = context.panels.workspace.viewport;
+    CancelCameraNavigation(context);
+    beforeOverview.reset();
+    camera.SetGlobe(centre, p.radius, PlanetSurface(p).MaximumHeight());
+    auto target = glm::dvec3(camera.Focus());
+    if (glm::distance(target, centre) < .5 * p.radius) target = camera.Position();
+    camera.FrameGlobe(target, box.size.y > 0 ? box.size.x / box.size.y : 1.f);
+    context.panels.cameraFocus = camera.Focus();
+}
+
+bool EditorSceneViewport::VisitGround(EditorContext &context, const SceneObject &owner, glm::dvec3 axis) {
+    const auto &p = *owner.planet;
+    const auto origin = context.document.GetScene().Settings().worldOrigin;
+    const PlanetSurface surface(p);
+    const auto point = surface.Point(axis) - origin;
+    if (glm::length(point) > 65536) {
+        context.panels.status = "Move the scene origin nearer this site for precise ground editing.";
+        return false;
+    }
+    CancelCameraNavigation(context);
+    beforeOverview.reset();
+    camera.SetGlobe(p.center - origin, p.radius, surface.MaximumHeight());
+    camera.FocusGround(point, std::min(64., p.radius * .04));
+    context.panels.cameraFocus = camera.Focus();
+    return true;
+}
+
 void EditorSceneViewport::PickAtPixel(EditorContext &context, int x, int y, const EditorPickPresentation *live) {
     glm::vec3 origin, direction;
     ViewportRay(context, x, y, origin, direction);
@@ -75,6 +123,28 @@ void EditorSceneViewport::PickAtPixel(EditorContext &context, int x, int y, cons
     if (!error.empty()) {
         context.panels.status = "Selection failed: " + error;
         return;
+    }
+    // The generated globe is not an authored mesh. Retain nearby roads,
+    // patches and buildings, but never select through to the far hemisphere.
+    if (!live && !context.panels.view2D && !ImGui::GetIO().KeyAlt) {
+        const auto &world = context.document.GetScene();
+        const auto eye = world.Settings().worldOrigin + glm::dvec3(origin);
+        const SceneObject *owner = nullptr;
+        glm::dvec3 axis{};
+        for (const auto &o : world.Objects()) {
+            if (!o.planet) continue;
+            PlanetFrame frame;
+            std::string why;
+            if (!PlanetConstruction::Pick(*o.planet, eye, glm::dvec3(direction), frame, why)) continue;
+            const double range = glm::length(frame.Origin(*o.planet, eye));
+            if (range + (hit.visual ? 4. : .25) < hit.distance) {
+                hit = {o.id, float(range), true};
+                owner = &o;
+                axis = frame.axis;
+            }
+        }
+        if (owner && !ImGui::GetIO().KeyCtrl && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+            VisitGround(context, *owner, axis);
     }
     context.document.Select(hit.id, ImGui::GetIO().KeyCtrl);
     if (hit.id && context.document.IsSelected(hit.id)) {
@@ -193,7 +263,7 @@ void EditorSceneViewport::DrawEditOverlay(EditorContext &context, Renderer &rend
     debugLines.Append(context.panels.deformablePreview);
     debugLines.Append(context.panels.collisionPreview);
     for (auto id : context.document.Selection())
-        if (const SceneObject *selected = scene.Find(id))
+        if (const SceneObject *selected = scene.Find(id); selected && !selected->planet)
             BuildSelectionLines(*selected, selected->transform, debugLines,
                                 picker.SelectionBounds(*selected, context.assets, context.document.Selection().size() == 1));
     if (const auto *selected = scene.Find(context.document.Selected())) {
@@ -315,6 +385,7 @@ void EditorSceneViewport::DrawEditOverlay(EditorContext &context, Renderer &rend
 void EditorSceneViewport::CancelCameraNavigation(EditorContext &context) {
     gesture.Cancel();
     orbitPivot.reset();
+    orbitGlobe = false;
     context.host.GetWindow().SetMouseCaptured(false);
 }
 
@@ -322,32 +393,41 @@ void EditorSceneViewport::Navigate3D(EditorContext &context, EditorCameraGesture
                                      int dx, int dy, float dt, bool fast, glm::vec3 movement,
                                      const EditorPickPresentation *live) {
     const bool look = gesture.Active() == EditorCameraGesture::Look;
-    if (!look || previous != gesture.Active() || fast || glm::length(movement) > 0)
+    if (!look || previous != gesture.Active() || fast || glm::length(movement) > 0) {
         orbitPivot.reset();
+        orbitGlobe = false;
+    }
     // Resolve the gizmo centre once per press. Flying releases the pivot
     // until the next press, even after the movement keys are released.
     auto &doc = context.document;
-    if (look && previous != gesture.Active() && !fast && glm::length(movement) == 0 &&
-        !doc.Selection().empty() && (!live || IsEditorPlaySource(doc, live->world))) {
-        Scene flat;
-        std::string error;
-        if (live || FlattenHierarchy(doc.GetScene(), flat, error)) {
-            const auto roots = doc.SelectionRoots();
-            glm::vec3 centre(0);
-            for (auto id : roots) {
-                const auto *object = live ? live->Object(id) : flat.Find(id);
-                if (!object)
-                    return;
-                centre += live ? live->world.PresentedTransform(*object, live->alpha).position
-                               : object->transform.position;
+    if (look && previous != gesture.Active() && !fast && glm::length(movement) == 0) {
+        if (!live && camera.InOrbit()) {
+            orbitGlobe = true;
+        } else if (!live && PlanetOwner(context) &&
+                   (doc.Selection().empty() || (doc.SelectedObject() && doc.SelectedObject()->planet) ||
+                    context.panels.session.active == EditorToolSession::PlanetStamp)) {
+            orbitPivot = camera.Focus();
+        } else if (!doc.Selection().empty() && (!live || IsEditorPlaySource(doc, live->world))) {
+            Scene flat;
+            std::string error;
+            if (live || FlattenHierarchy(doc.GetScene(), flat, error)) {
+                const auto roots = doc.SelectionRoots();
+                glm::vec3 centre(0);
+                for (auto id : roots) {
+                    const auto *object = live ? live->Object(id) : flat.Find(id);
+                    if (!object)
+                        return;
+                    centre += live ? live->world.PresentedTransform(*object, live->alpha).position
+                                   : object->transform.position;
+                }
+                if (!roots.empty())
+                    orbitPivot = centre / float(roots.size());
             }
-            if (!live && roots.size()==1 && flat.Find(roots.front())->planet)
-                orbitPivot = camera.Focus();
-            else if (!roots.empty())
-                orbitPivot = centre / float(roots.size());
         }
     }
-    if (orbitPivot)
+    if (orbitGlobe)
+        camera.OrbitGlobe(dx, dy);
+    else if (orbitPivot)
         camera.Orbit(*orbitPivot, dx, dy);
     else
         camera.UpdateLocal(dt, look, dx, dy, fast, movement);
@@ -367,9 +447,11 @@ void EditorSceneViewport::UpdateCameraNavigation(EditorContext &context,
     // samples so the initial press does not jump the view.
     if (active != previous)
         mouseDeltaX = mouseDeltaY = 0;
-    if (active == EditorCameraGesture::Pan)
-        camera.Pan(mouseDeltaX, mouseDeltaY,
-                   std::max(1, static_cast<int>(context.panels.workspace.viewport.size.y)));
+    if (active == EditorCameraGesture::Pan) {
+        const auto height = std::max(1, int(context.panels.workspace.viewport.size.y));
+        if (PlanetOwner(context)) camera.PanGlobe(mouseDeltaX, mouseDeltaY, height);
+        else camera.Pan(mouseDeltaX, mouseDeltaY, height);
+    }
     Navigate3D(context, previous, mouseDeltaX, mouseDeltaY, deltaSeconds, fast,
                {window.InputAxis("move_x"), window.InputAxis("move_z"), window.InputAxis("move_y")});
     // Keep the existing 8 m object-placement plane; the camera's separate
@@ -503,6 +585,13 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
         CancelCameraNavigation(context);
         camera.Set2D(context.panels.view2D);
     }
+    const auto *globe = PlanetOwner(context);
+    if (globe) {
+        const auto *tiles = planetPreview.Cached(globe->id);
+        const auto &p = *globe->planet;
+        camera.SetGlobe(p.center - context.document.GetScene().Settings().worldOrigin, p.radius,
+                        tiles ? tiles->surface.MaximumHeight() : PlanetSurface(p).MaximumHeight());
+    } else camera.ClearGlobe();
     EditorCameraGestureInput navigation;
     navigation.focused = focused;
     navigation.canStart = insideViewport && pointerAvailable && keyboardAvailable && !drag.Active();
@@ -515,7 +604,21 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     const bool fast = io.KeyShift || keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
     UpdateCameraNavigation(context, navigation, mouseDeltaX, mouseDeltaY, deltaSeconds, fast);
     if (EditorCameraCanDolly(navigation, gesture.Active(), true)) {
-        camera.Dolly(io.MouseWheel);
+        if (globe && io.MouseWheel) {
+            const auto &p = *globe->planet;
+            const auto &rect = context.panels.workspace.viewport;
+            const auto origin = context.document.GetScene().Settings().worldOrigin;
+            glm::vec3 eye = camera.Position(), ray = camera.Forward();
+            if (io.MouseWheel > 0)
+                ViewportRay(context, int(io.MousePos.x), int(io.MousePos.y), eye, ray);
+            PlanetFrame site;
+            std::string why;
+            if (PlanetConstruction::Pick(p, origin + glm::dvec3(eye), glm::dvec3(ray), site, why))
+                camera.Approach(site.Origin(p, origin), io.MouseWheel, rect.size.x / rect.size.y);
+            else if (io.MouseWheel < 0)
+                FrameWorld(context, *globe);
+            else context.panels.status = "Point at the planet to zoom in.";
+        } else camera.Dolly(io.MouseWheel);
         context.panels.cameraFocus =
             camera.Is2D() ? camera.Focus() : camera.Position() + camera.Forward() * 8.0f;
     }
@@ -969,6 +1072,8 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     if (terrain && terrain->Paired()) terrain->HidePair(scene);
     const std::string_view previewMesh = terrain && !terrain->Paired() && terrain->Loaded() && terrain->Preview()
         ? std::string_view(terrain->MeshId()) : std::string_view{};
+    std::string planetError;
+    planetPreview.Prepare(renderer, scene, context.host.Resources(), planetError);
     auto shadowScene=JudasLighting::AuthoredShadowScene(scene,context.host.Resources());
     for(const auto& region:regionPreview){
         auto snapshot=JudasLighting::AuthoredShadowScene(region,context.host.Resources());
@@ -978,15 +1083,13 @@ void EditorSceneViewport::FrameEditMode(EditorContext &context, float deltaSecon
     JudasLighting::PrepareShadows(renderer,appearance,BuildAuthoredLights(scene),
         shadowScene,[&]{
             if(terrain)terrain->Draw(renderer,scene,context.host.Resources());
-            std::string shadowPlanetError;
-            planetPreview.Draw(renderer,scene,context.host.Resources(),shadowPlanetError);
+            planetPreview.DrawPrepared(renderer, scene, context.host.Resources());
             DrawAuthoredScene(renderer,scene,context.host.Resources(),false,previewMesh);
             for(auto& region:regionPreview)DrawAuthoredScene(renderer,region,context.host.Resources(),false);
         });
     if (terrain)
         terrain->Draw(renderer, scene, context.host.Resources());
-    std::string planetError;
-    planetPreview.Draw(renderer, scene, context.host.Resources(), planetError);
+    planetPreview.DrawPrepared(renderer, scene, context.host.Resources());
     planetPreview.DrawPaintedPatches(renderer, scene, context.host.Resources(), previewMesh, planetError);
     if (!planetError.empty()) context.panels.status = planetError;
     DrawAuthoredScene(renderer, scene, context.host.Resources(), false, previewMesh);

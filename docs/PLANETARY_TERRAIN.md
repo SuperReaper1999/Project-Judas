@@ -295,8 +295,21 @@ The executable example is [the tunnel route](../tests/world02/tunnel.py).
 
 #### Local roads and independent ponds
 
-Select the **planet** in the Hierarchy. Expand **Go to a place**, enter
-latitude and longitude in degrees and choose **View ground**. Latitude
+In a Scene with one planet, choose **View planet** in the viewport or
+roll the wheel back to see the globe. With several worlds, select the
+intended planet first. Right-drag to orbit, middle-drag to pan over the
+surface, and roll forward over a spot to approach it. Double-click bare
+ground to land there, or choose **Focus ground** to land under the centre
+of the view. Shift + right-drag still looks around in place. Navigation
+uses the planet's own radius and rotation, independent of game gravity.
+
+Click a label to visit a visible feature. A plus count groups nearby sites.
+**Places** lists the individual features on both hemispheres, excluding
+the global sea. Click bare terrain to select its owner. **F** on the planet
+frames the whole globe. Its object transform stays fixed at identity.
+
+For numeric placement, select the **planet** and expand **Go to a place**.
+Enter latitude and longitude in degrees and choose **View ground**. Latitude
 zero, longitude 45 places the camera above the equatorial +Z/+X seam on
 the workshop globe. Longitude increases from local +Z towards +X. The
 camera now orbits around the ground and moves in local metre axes. This
