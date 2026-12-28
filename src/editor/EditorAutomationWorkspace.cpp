@@ -311,6 +311,49 @@ void EditorAutomation::RunCommandCheck(const char *route) {
         if (shift) io.AddKeyEvent(ImGuiMod_Shift, frame == at);
         io.AddKeyEvent(key, frame == at);
     };
+    // Interrupt the ordinary connected-terrain workflow after Redo, before Save.
+    // Exercise Stillwater's R binding twice and let the driver compare actual
+    // ray hits on each restart with the same document after reopening it.
+    if (std::getenv("JUDAS_EDITOR_AUTOTEST_RESTART") &&
+        frame == (std::string(route) == "terrain-block" ? 188 : 86)) {
+        auto *bar = ImGui::FindWindowByName("##workspaceToolbar");
+        auto &session = app.m_playSession;
+        if (!bar || ++playFrame > 1200) {
+            navigationCheck(false, "restart workflow stalled");
+            app.m_quit = true;
+            return;
+        }
+        if (playFrame == 1) {
+            navigationCheck(doc.IsDirty(), "Play starts from unsaved revisions");
+            SaveSceneToString(doc.GetScene(), workspaceOriginal);
+            ImGui::ActivateItemByID(bar->GetID("Play"));
+        } else if (session.world && session.play) {
+            const auto tick = session.play->FixedStepsSinceReset();
+            if (autotestBaseline.empty() || playCycle == 0)
+                autotestBaseline = session.world->BaselineFingerprint();
+            window.SetTestInputMode(true);
+            window.QueueTestPhysical("key:R", 0.f);
+            if (tick >= 12 && playFrame >= 6) {
+                navigationCheck(session.world->BaselineFingerprint() == autotestBaseline,
+                                "restart retains authored baseline");
+                screenshot(std::string(autotest) + ".restart" + std::to_string(playCycle) + ".png");
+                if (++playCycle <= 2) {
+                    window.QueueTestPhysical("key:R", 1.f);
+                    playFrame = 2;
+                } else {
+                    window.SetTestInputMode(false);
+                    ImGui::ActivateItemByID(bar->GetID("Stop"));
+                }
+            }
+        } else if (playCycle >= 3) {
+            std::string after;
+            SaveSceneToString(doc.GetScene(), after);
+            navigationCheck(doc.IsDirty() && after == workspaceOriginal, "Stop retains unsaved revisions");
+            return;
+        }
+        --autotestFrame;
+        return;
+    }
     auto draftPanel = [](const char *name) -> ImGuiWindow * {
         for (auto *window : ImGui::GetCurrentContext()->Windows)
             if (window->Active && std::string(window->Name).find(name) != std::string::npos)

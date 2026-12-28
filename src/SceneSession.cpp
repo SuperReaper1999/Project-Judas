@@ -32,6 +32,11 @@ SceneSession::SceneSession(const Project& project,const std::string& current):m_
     m_scenes.erase(std::unique(m_scenes.begin(),m_scenes.end()),m_scenes.end());
 }
 SceneSession::~SceneSession()=default;
+void SceneSession::EnableEditorPlay(std::unique_ptr<const Scene> start) {
+    m_editorPlay=true;
+    m_editorPath=m_current;
+    m_editorStart=std::move(start);
+}
 WorldStreaming* SceneSession::Streaming(RuntimeWorld& world,std::string& error){
     if(!m_accepting&&(!m_streaming||m_streamWorld!=&world)){error="Scene lifecycle ending";return nullptr;}
     if(!ComposedProject()){error="Project has no world manifest";return nullptr;}
@@ -67,8 +72,10 @@ bool SceneSession::Apply(std::unique_ptr<RuntimeWorld>& world,InteractivePlay& p
     JUDAS_PROFILE_SCOPE("Scene replacement");
     PerformanceProfiler::Get().Boundary("Scene replacement");
     const auto requested=std::move(m_pending);m_pending.clear();
-    Scene scene;
-    if(!LoadSceneFromFile(m_project.Resolve(requested),scene,error))return false;
+    Scene disk;
+    const bool fromEditor=m_editorStart && requested==m_editorPath;
+    if(!fromEditor && !LoadSceneFromFile(m_project.Resolve(requested),disk,error))return false;
+    const Scene& scene=fromEditor ? *m_editorStart : disk;
     auto next=std::make_unique<RuntimeWorld>();
     next->audioGroups=m_project.Settings().audio;
     next->ConfigureProject(m_project.Settings());

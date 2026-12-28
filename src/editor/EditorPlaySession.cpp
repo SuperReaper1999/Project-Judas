@@ -68,7 +68,7 @@ bool EditorPlaySession::StartPlay(EditorContext &context, EditorSceneViewport &v
         context.panels.status = scripts->summary;
         return true;
     }
-    return BeginWorld(context, viewport, scriptTools, playedScene, outError);
+    return BeginWorld(context, viewport, scriptTools, std::make_unique<Scene>(std::move(playedScene)), outError);
 }
 
 bool EditorPlaySession::PollStart(EditorContext &context, EditorSceneViewport &viewport,
@@ -87,20 +87,20 @@ bool EditorPlaySession::PollStart(EditorContext &context, EditorSceneViewport &v
         return true;
     }
     JudasCompiled::ModuleHost::active = scripts.get();
-    auto scene = std::move(pendingScene);
-    BeginWorld(context, viewport, scriptTools, *scene, outError);
+    BeginWorld(context, viewport, scriptTools, std::move(pendingScene), outError);
     return true;
 }
 
 bool EditorPlaySession::BeginWorld(EditorContext &context, EditorSceneViewport &viewport,
-                                   std::unique_ptr<ScriptTools> &scriptTools, const Scene &playedScene,
+                                   std::unique_ptr<ScriptTools> &scriptTools, std::unique_ptr<Scene> start,
                                    std::string &outError) {
     JUDAS_PROFILE_SCOPE("Editor Play world startup");
     world = std::make_unique<RuntimeWorld>();
     world->audioGroups = context.project.Settings().audio;
     world->ConfigureProject(context.project.Settings());
     world->SetSceneControl(std::make_shared<SceneSession>(context.project, context.document.Path()));
-    world->SceneControl()->EnableEditorPlay();
+    const Scene &playedScene = *start;
+    world->SceneControl()->EnableEditorPlay(std::move(start));
     if (!world->Build(playedScene, &context.host.Resources(), outError,
                       &context.project.Settings().classification, &context.project.Settings().navigation)) {
         StopPlay(context, viewport);

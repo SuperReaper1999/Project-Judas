@@ -98,6 +98,21 @@ int main(int argc,char** argv){
    Check(!world.FindEntity(spawned),"reload removes spawned entities");
    Check(world.PresentedTransform(4,world.RuntimeDefinition(4)->transform,1).position.x<0,"reload restores authored transform");
    Check(s->Get("nested")=="{\"a\":[true,3,\"ok\",null]}"&&s->Get("visits")=="1","reload retains session but not trigger history");
+   // Simulate an applied edit that was never saved to the project.
+   auto draft=std::make_unique<Scene>(a);
+   draft->Find(4)->transform.position.x=-17;
+   s->EnableEditorPlay(std::move(draft));
+   Check(s->Reload(error),"request editor restart");phase=6;
+  }else if(phase==6){
+   Check(world.RuntimeDefinition(4)->transform.position.x==-17,"restart reads unsaved document");
+   Check(s->Request("Scenes/b.judas",error),"switch away from document");phase=7;
+  }else if(phase==7){
+   Check(s->Current()=="Scenes/b.judas"&&world.RuntimeDefinition(4)->transform.position.x==-4,
+         "other scene uses its own authored contents");
+   Check(s->Request("Scenes/a.judas",error),"return to editor document");phase=8;
+  }else if(phase==8){
+   Check(s->Current()=="Scenes/a.judas"&&world.RuntimeDefinition(4)->transform.position.x==-17,
+         "return keeps the original unsaved revision");
    // A registered but malformed candidate must leave the live world untouched.
    Check(!s->Request("Scenes/missing.judas",error),"missing scene fails safely");
    Check(world.Scripts()->Diagnostics().empty(),"all JS lifecycle callbacks valid");

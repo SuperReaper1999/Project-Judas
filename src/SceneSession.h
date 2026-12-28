@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 class RuntimeWorld;
+class Scene;
 class WorldStreaming;
 class ResourceManager;
 class InteractivePlay;
@@ -42,6 +43,9 @@ public:
     // Shared shipping/harness outer boundary, after all frame callbacks return.
     bool AdvanceOuter(std::unique_ptr<RuntimeWorld>&,InteractivePlay&,ResourceManager&,InputSystem&,std::string&);
     // Follows this Play session through scene changes and save restores.
+    // Pin the resolved starting document, including unsaved revisions, for
+    // reloads and returns from another scene during this Play session only.
+    void EnableEditorPlay(std::unique_ptr<const Scene> start);
     void EnableEditorPlay(){m_editorPlay=true;}
     bool IsEditorPlay()const{return m_editorPlay;}
     bool Pending() const { return !m_pending.empty(); }
@@ -51,6 +55,8 @@ private:
     friend class SaveService;
     std::unique_ptr<SaveService> m_saveService;
     bool m_editorPlay=false;
+    std::string m_editorPath;
+    std::unique_ptr<const Scene> m_editorStart;
     std::unique_ptr<WorldStreaming> m_streaming;
     RuntimeWorld* m_streamWorld=nullptr;
     std::string m_streamError;

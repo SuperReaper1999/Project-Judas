@@ -13,8 +13,12 @@ Acceptance is not synchronous load completion. Invalid candidate builds preserve
 the live world and report failure through normal application diagnostics.
 
 Replacement builds a fresh normal RuntimeWorld, ends the old Play/VM/audio/UI,
-then starts the new world. Reload reconstructs authored state, not an automatic
-save overlay. No old entities, closures, UI, animation mixer or ragdoll state survive.
+then starts the new world. In Editor Play, restarting the initial scene or
+returning to it uses the document as it was when Play began. This includes
+applied, unsaved terrain, roads and water. Temporary gameplay changes disappear.
+Other scenes and standalone games use the corresponding project scene on disk.
+Loading a save remains an explicit operation. No old entities, closures, UI,
+animation mixer or ragdoll state survive.
 Whole-scene replacement is distinct from [region additive residency](streaming.md). Scene operations require an active
 project SceneSession; isolated no-session worlds throw.
 

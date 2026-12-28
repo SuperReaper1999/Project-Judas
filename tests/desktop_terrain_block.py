@@ -46,7 +46,7 @@ def prepare_block(build, directory, layout):
     return project,scene,coords
 
 
-def check(build, directory, api, size, layout):
+def check(build, directory, api, size, layout, restart=False):
     directory.mkdir(parents=True)
     project,scene,coords = prepare_block(build,directory,layout)
     water = layout in ('pond','river','gridpond','release','wind','surf')
@@ -96,7 +96,8 @@ def check(build, directory, api, size, layout):
         assert ('renderer=Vulkan' in text) == (api == 'vulkan'), log
         return text
 
-    edit = launch('edit', JUDAS_EDITOR_AUTOTEST_COMMANDS='terrain-'+layout)
+    extra = {'JUDAS_EDITOR_AUTOTEST_RESTART': '1'} if restart else {}
+    edit = launch('edit', JUDAS_EDITOR_AUTOTEST_COMMANDS='terrain-'+layout, **extra)
     assert '[drawable] '+size in edit and 'FAIL' not in edit and 'saved connected terrain: PASS' in edit, directory
     if layout=='wind':
         assert scene.read_text().count("fluid-volume.wind-response 1")==1
@@ -110,6 +111,13 @@ def check(build, directory, api, size, layout):
     play = launch('play', JUDAS_EDITOR_AUTOTEST_PLAY_SIZE='1', JUDAS_EDITOR_AUTOTEST_PLAY_CYCLES='1')
     assert 'finished 0' in play and 'diagnostics=0' in play, directory
     rays = json.loads(re.search(r'CORNER (\[.*\])',play)[1])
+    if restart:
+        samples = [json.loads(s) for s in re.findall(r'CORNER (\[.*\])', edit)]
+        assert samples == [rays]*3, samples
+        assert 'Stop retains unsaved revisions: PASS' in edit
+        if water:
+            wet_edit = [json.loads(q) for q in re.findall(r'WET (\[.*?\])',edit)]
+            assert len(wet_edit)==27 and all(q[0]>.9 for q in wet_edit),wet_edit
     ids, heights = zip(*rays)
     if water:
         wet = [json.loads(q) for q in re.findall(r'WET (\[.*?\])',play)]
@@ -155,7 +163,7 @@ if __name__ == '__main__':
     build, out = (Path(p).resolve() for p in sys.argv[1:3])
     for api in ('opengl','vulkan'):
         for size in ('1280x720','1920x1080'):
-            layouts = {'--surf': ('surf',), '--wind': ('wind',), '--release': ('release',), '--advanced': ('gridpond',),
+            layouts = {'--restart': ('block','cross','pond'), '--surf': ('surf',), '--wind': ('wind',), '--release': ('release',), '--advanced': ('gridpond',),
                        '--water': ('pond','river'), '--roads': ('strip','tee','cross')}
             for layout in next((v for k,v in layouts.items() if k in sys.argv), ('block','chain')):
-                check(build,out/(api+size+layout),api,size,layout)
+                check(build,out/(api+size+layout),api,size,layout,restart='--restart' in sys.argv)

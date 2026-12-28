@@ -35,6 +35,6 @@ struct EditorPlaySession {
 
 private:
     std::unique_ptr<Scene> pendingScene;
-    bool BeginWorld(EditorContext &, EditorSceneViewport &, std::unique_ptr<ScriptTools> &, const Scene &,
+    bool BeginWorld(EditorContext &, EditorSceneViewport &, std::unique_ptr<ScriptTools> &, std::unique_ptr<Scene>,
                     std::string &);
 };
