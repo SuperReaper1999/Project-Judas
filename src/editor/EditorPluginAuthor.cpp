@@ -1,4 +1,5 @@
 #include "EditorPluginSelection.h"
+#include "EditorPluginComponents.h"
 #include "EditorDocumentActions.h"
 #include "EditorPluginHost.h"
 #include "Project.h"
@@ -6,8 +7,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace {
-const char *Blocker(const EditorContext &c) {
+const char *PluginComponents::Blocker(const EditorContext &c) {
     const auto &session = c.panels.session;
     if (!c.project.IsLoaded()) return "Open a project first.";
     if (c.preparingPlay || c.requests.play) return "Wait for Play to finish starting.";
@@ -22,6 +22,7 @@ const char *Blocker(const EditorContext &c) {
     return nullptr;
 }
 
+namespace {
 JudasLocalPose Pose(const SceneTransform &t) {
     JudasLocalPose pose{};
     const auto angles = EditorDocument::LocalValues(t, EditorDocument::LocalField::RotationDegrees);
@@ -57,7 +58,8 @@ bool SetName(SceneObject &object, const JudasObjectEdit &edit) {
 
 // Use the ordinary document operations on an isolated scene. No intermediate
 // selection, validation failure or undo entry is visible to the live editor.
-std::string Stage(EditorDocument &work, const JudasObjectEdit &edit, const AssetDatabase &assets) {
+std::string Stage(EditorDocument &work, const JudasObjectEdit &edit, const EditorContext &context,
+                  const JudasComponentEdit &component, std::string &receipt) {
     auto &scene = work.GetScene();
     auto leaf = [&](uint64_t id) {
         return std::none_of(scene.Objects().begin(), scene.Objects().end(),
@@ -97,6 +99,8 @@ std::string Stage(EditorDocument &work, const JudasObjectEdit &edit, const Asset
     auto &o = *scene.Find(edit.id);
     std::string error;
     switch (edit.op) {
+    case JUDAS_SET_COMPONENT:
+        return PluginComponents::Stage(work, o, component, context, receipt);
     case JUDAS_RENAME:
         if (!SetName(o, edit)) return "Invalid object name.";
         break;
@@ -115,7 +119,7 @@ std::string Stage(EditorDocument &work, const JudasObjectEdit &edit, const Asset
     case JUDAS_DUPLICATE:
     case JUDAS_REMOVE:
         if (!leaf(edit.id)) return "Only individual leaves can be duplicated or removed.";
-        if (edit.op == JUDAS_DUPLICATE ? !work.DuplicateSelection(error) : !work.DeleteSelection(error, &assets))
+        if (edit.op == JUDAS_DUPLICATE ? !work.DuplicateSelection(error) : !work.DeleteSelection(error, &context.assets))
             return "Cannot change this object. " + error;
         break;
     default: return "Unknown scene operation.";
@@ -127,6 +131,8 @@ std::string Stage(EditorDocument &work, const JudasObjectEdit &edit, const Asset
 void EditorPluginSelection::ResetAuthor() {
     ticket = offset = 0;
     pending.clear();
+    components.clear();
+    dependencies.clear();
     selection.clear();
     projectPath.clear();
     scenePath.clear();
@@ -147,28 +153,35 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
         return revision != doc.Generation() || projectPath != c.project.ProjectFile() ||
                scenePath != doc.Path() || selection != doc.Selection();
     };
-    const auto *block = Blocker(c);
+    const auto *block = PluginComponents::Blocker(c);
     if (ticket && (block || stale())) reject("Scene or selection changed. Preview again.");
     if (!host.Visible()) return;
 
     if (offset >= objects.size()) offset = 0;
     const auto count = std::min<size_t>(objects.size() - offset, JUDAS_SCENE_PAGE);
+    JudasComponentView descriptions[JUDAS_SCENE_PAGE]{};
+    JudasComponentEdit changes[JUDAS_SCENE_BATCH]{};
     JudasObjectView rows[JUDAS_SCENE_PAGE]{};
     for (size_t i = 0; i < count; ++i) {
         const auto &o = objects[offset + i];
+        descriptions[i] = PluginComponents::Describe(o, scene);
         rows[i] = {o.id, o.parent, o.name.c_str(), Pose(o.transform), doc.IsSelected(o.id)};
     }
     const auto token = block ? 0 : ++sequence;
     const auto generation = doc.Generation();
     JudasSceneRequest request{};
-    JudasAuthorUI ui{{}, JUDAS_SCENE_SERVICE_V1, sizeof(JudasAuthorUI),
+    const auto *asset = c.assets.Find(c.panels.browserSelection);
+    const auto kind = PluginComponents::AssetKind(asset);
+    JudasComponentUI extension{{{}, JUDAS_SCENE_SERVICE_V1, sizeof(JudasComponentUI),
                      c.project.IsLoaded() ? c.project.Settings().name.c_str() : nullptr,
                      scene.Settings().name.c_str(), block, message.c_str(), token, generation,
                      scene.NextId(), doc.Selected(), ticket, uint32_t(objects.size()), offset,
-                     uint32_t(count), doc.IsDirty(), status, rows, &request};
+                     uint32_t(count), doc.IsDirty(), status, rows, &request},
+                     JUDAS_COMPONENT_SERVICE_V1, descriptions, changes, kind, kind ? asset->id.c_str() : nullptr};
+    auto &ui = extension.author;
     if (!host.DrawPanel(&ui.panel) || !host.Visible() || !request.action) return;
     if (!token || request.token != token || request.revision != generation ||
-        generation != doc.Generation() || Blocker(c)) return reject("Stale or unavailable scene request.");
+        generation != doc.Generation() || PluginComponents::Blocker(c)) return reject("Stale or unavailable scene request.");
     if (request.action == JUDAS_SCENE_DISCARD) return ResetAuthor();
     if (request.action == JUDAS_SCENE_READ_PAGE) {
         if (request.offset >= objects.size()) return reject("Invalid page offset.");
@@ -190,6 +203,8 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
     const bool preview = request.action == JUDAS_SCENE_PREVIEW;
     if (preview) {
         if (!request.count || request.count > JUDAS_SCENE_BATCH) return reject("Submit 1 to 32 edits.");
+        components.assign(changes, changes + request.count);
+        dependencies.assign(request.count, {});
         pending.assign(request.edits, request.edits + request.count);
     } else if (request.action != JUDAS_SCENE_APPLY || !ticket || request.ticket != ticket ||
                request.count || stale()) return reject("No matching preview. Preview again.");
@@ -201,9 +216,20 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
         // Release that isolated history before processing the next edit.
         EditorDocument work;
         work.GetScene() = std::move(candidate);
-        auto error = Stage(work, pending[i], c.assets);
+        std::string receipt;
+        auto error = Stage(work, pending[i], c, components[i], receipt);
+        if (preview) dependencies[i] = receipt;
+        else if (dependencies[i] != receipt) return reject("Asset changed. Preview again.");
         candidate = std::move(work.GetScene());
         if (!error.empty()) return reject("Edit " + std::to_string(i + 1) + ": " + error);
+    }
+    // A later transform in the same transaction must not bypass admission.
+    for (size_t i=0; i<pending.size(); ++i) {
+        if (pending[i].op != JUDAS_SET_COMPONENT ||
+            (components[i].kind != JUDAS_MOTOR && components[i].kind != JUDAS_BOX_BODY)) continue;
+        const auto *object = candidate.Find(pending[i].id);
+        if (object && object->transform.scale != glm::vec3(1))
+            return reject("Keep the local scale at one when editing a motor or body.");
     }
     if (preview) {
         EditorDocument validation;

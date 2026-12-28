@@ -23,7 +23,9 @@ class EditorPluginSet {
     void Configure(const char *single, const char *list);
     bool Configured() const;
     void DrawMenu();
-    void AppendActions(std::vector<EditorAction> &) const;
+    void AppendActions(std::vector<EditorAction> &, const EditorContext &) const;
+    void DrawInspector(EditorContext &);
+    bool OpenTool(const std::string &, EditorContext &);
     bool Reveal(const std::string &id, std::string &focus);
     void Draw(EditorContext &);
     void ResetJobs();

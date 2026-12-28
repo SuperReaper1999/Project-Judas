@@ -101,7 +101,7 @@ enum JudasSceneAction {
 };
 enum JudasSceneOp {
     JUDAS_CREATE_EMPTY = 1, JUDAS_CREATE_BOX, JUDAS_RENAME, JUDAS_SET_LOCAL,
-    JUDAS_SET_PARENT, JUDAS_DUPLICATE, JUDAS_REMOVE
+    JUDAS_SET_PARENT, JUDAS_DUPLICATE, JUDAS_REMOVE, JUDAS_SET_COMPONENT
 };
 enum JudasSceneStatus {
     JUDAS_SCENE_IDLE, JUDAS_SCENE_READY, JUDAS_SCENE_DONE, JUDAS_SCENE_REJECTED
@@ -136,6 +136,43 @@ typedef struct JudasAuthorUI {
     const JudasObjectView *objects;
     JudasSceneRequest *request;
 } JudasAuthorUI;
+
+// ABI 6 optional components v1. The original UI and request are unchanged.
+// Test author->size >= sizeof(JudasComponentUI) before reading the suffix.
+#define JUDAS_COMPONENT_SERVICE_V1 1u
+enum JudasComponentKind {
+    JUDAS_BOX_RENDER = 1, JUDAS_BOX_BODY = 2, JUDAS_POINT_LIGHT = 4,
+    JUDAS_RENDER_CAMERA = 8, JUDAS_EMITTER = 16, JUDAS_MOTOR = 32,
+    JUDAS_SCRIPT = 64, JUDAS_MATERIAL = 128
+};
+typedef struct JudasComponentEdit {
+    uint32_t kind; // one bit per SET_COMPONENT operation
+    float half_extents[3], color[3];
+    uint32_t dynamic_body;
+    float mass, intensity, range, fov, volume, radius, half_height;
+    char asset[33]; // lowercase hex ID and terminator for material, emitter or script
+} JudasComponentEdit;
+typedef struct JudasComponentView {
+    uint32_t present, writable, script_count;
+    const char *reason, *material, *audio, *first_script;
+    JudasComponentEdit values; // aggregate fields, use present to distinguish absence
+    float collider_half_extents[3];
+} JudasComponentView;
+typedef struct JudasComponentUI {
+    JudasAuthorUI author;
+    uint32_t version;
+    const JudasComponentView *rows; // aligned with author.objects
+    JudasComponentEdit *edits; // aligned with request->edits
+    uint32_t selected_asset_kind; // material, emitter, script or zero
+    const char *selected_asset;
+} JudasComponentUI;
+
+// Optional ABI 6 export. Called once on enable. A matching object can open
+// the panel via the Inspector or palette. No draw callback runs in either.
+typedef struct JudasInspectorTool {
+    uint32_t version, required, writable;
+} JudasInspectorTool;
+const JudasInspectorTool *judas_editor_tool_v1(void);
 
 typedef struct JudasEditorPlugin {
     uint32_t abi;

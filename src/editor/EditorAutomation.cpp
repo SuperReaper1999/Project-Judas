@@ -492,7 +492,7 @@ void EditorAutomation::RunPluginCheck(const std::string &mode) {
         RunMultiPluginCheck(mode);
         return;
     }
-    auto *entry = app.m_shell.plugins.Find(mode == "room" ? "room" : "");
+    auto *entry = app.m_shell.plugins.Find(mode == "room" ? "room" : mode == "physics" ? "physics" : "");
     if (!entry) {
         navigationCheck(false, "expected test plugin configuration missing");
         app.m_quit = true;
@@ -512,6 +512,106 @@ void EditorAutomation::RunPluginCheck(const std::string &mode) {
             app.m_quit = true;
         return ok;
     };
+    if (mode == "physics" || mode == "component-controls") {
+        auto &set = app.m_shell.plugins;
+        EditorRequests requests;
+        auto ctx = app.Context(requests);
+        auto &s = doc.GetScene();
+        const int f = autotestFrame;
+        if (f == 12) {
+            if (!check(!doc.IsDirty() && s.NextId()==9 && set.Act(*entry, EditorPluginHost::Action::Enable),
+                       "component baseline")) return;
+            if (mode == "component-controls") return;
+            hostPanel.ShowPanel(false);
+            doc.Select(2);
+            if (!check(!set.OpenTool("physics",ctx),"missing renderer refused")) return;
+            doc.Select(3);
+            doc.Select(4,true);
+            if (!check(!set.OpenTool("physics",ctx),"mixed selection refused")) return;
+            doc.Select(3);
+        }
+        if (mode == "component-controls") {
+            if (f == 40) {
+                check(hostPanel.Enabled() && !doc.IsDirty() && !doc.CanUndo() && !s.Find(3)->body &&
+                      s.NextId()==9,"component controls clean");
+                app.m_quit=true;
+            }
+            return;
+        }
+        if (f == 16)
+            for (auto *w : ImGui::GetCurrentContext()->Windows)
+                if (w->Active && strstr(w->Name,"Inspector component properties"))
+                    ImGui::ActivateItemByID(w->GetID("###plugin.tool.physics"));
+        if (f == 20) {
+            if (!check(hostPanel.Visible() && !doc.IsDirty(),"Inspector context tool")) return;
+            hostPanel.ShowPanel(false);
+        }
+        auto &io = ImGui::GetIO();
+        if (f==23 || f==24) {
+            io.AddKeyEvent(ImGuiMod_Ctrl,f==23);
+            io.AddKeyEvent(ImGuiMod_Shift,f==23);
+            io.AddKeyEvent(ImGuiKey_P,f==23);
+        }
+        if (f==27) io.AddInputCharactersUTF8("inspect with physics");
+        if (f==30 || f==31) io.AddKeyEvent(ImGuiKey_Enter,f==30);
+        auto *panel = ImGui::FindWindowByName(hostPanel.WindowName().c_str());
+        if (f==35) {
+            auto *dock=ImGui::FindWindowByName("Hierarchy");
+            if (!check(hostPanel.Visible() && panel && dock && dock->DockId && !doc.IsDirty(),"palette context tool")) return;
+            ImGui::DockBuilderDockWindow(panel->Name,dock->DockId);
+        }
+        if (f==37 && panel) ImGui::SetWindowFocus(panel->Name);
+        auto click = [&](const char *label) {
+            if (check(panel && !panel->Hidden,"component tool visible")) ImGui::ActivateItemByID(panel->GetID(label));
+        };
+        if (f==40) click("Preview physics");
+        if (f==44 && check(!doc.IsDirty() && !s.Find(3)->body,"read-only physics preview")) click("Apply changes");
+        auto equipped = [&] {
+            return s.NextId()==12 && s.Find(3)->body && s.Find(8)->body &&
+                   s.Find(8)->body->motion==SceneBodyMotion::Dynamic && s.Find(9)->light &&
+                   s.Find(10)->renderCamera && s.Find(11)->characterMotor;
+        };
+        if (f==48 && !check(doc.IsDirty() && equipped(),"physics applied")) return;
+        if (f==48 || f==58 || f==68) {
+            doc.Select(f==48 ? 3 : f==58 ? 7 : 11);
+            app.m_panels.browserSelection = f==48 ? "bfba9e223dc34eae4920dff7b0032f97" :
+                f==58 ? "60606060606060606060606060606004" : "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        }
+        if (f==50 || f==60 || f==70) click("Preview binding");
+        if (f==54 || f==64 || f==74) click("Apply changes");
+        if (f==78) {
+            doc.Select(9);
+            app.m_panels.revealComponent="Light";
+        }
+        if (f==83) {
+            screenshot(std::string(autotest)+".inspector.png");
+            for (auto *w : ImGui::GetCurrentContext()->Windows)
+                if (w->Active && strstr(w->Name,"Inspector component properties"))
+                    ImGui::ActivateItemByID(w->GetID("Enabled##light"));
+        }
+        if (f==88) {
+            if (!check(!s.Find(9)->light->enabled,"Inspector edits plugin light")) return;
+            doc.Undo();
+            if (!check(s.Find(9)->light->enabled,"Inspector light undo")) return;
+            auto bound = [&] {
+                return equipped() && !s.Find(3)->render->materials.empty() &&
+                    s.Find(3)->render->materials.front().asset=="bfba9e223dc34eae4920dff7b0032f97" &&
+                    s.Find(7)->audioEmitter && s.Find(7)->audioEmitter->volume==.5f &&
+                    s.Find(11)->scripts.size()==1;
+            };
+            if (!check(bound(),"three asset bindings")) return;
+            if (!check(set.Act(*entry,EditorPluginHost::Action::Disable) && !set.OpenTool("physics",ctx),
+                       "unloaded tool unavailable")) return;
+            for (int i=0;i<4;++i) doc.Undo();
+            if (!check(!doc.IsDirty() && !doc.CanUndo() && !s.Find(3)->body && s.NextId()==9,"four component undos")) return;
+            for (int i=0;i<4;++i) doc.Redo();
+            std::string error, path=std::string(autotest)+".saved.judas";
+            check(bound() && !fs::exists(path) && doc.SaveAs(path,error) && doc.Load(path,error) &&
+                  !doc.IsDirty() && bound(),"component redo and reopen");
+            app.m_quit=true;
+        }
+        return;
+    }
     if (mode == "room-cold") {
         const auto *stool = doc.GetScene().Find(8);
         check(!hostPanel.Configured() && !doc.IsDirty() && !doc.CanUndo() && objects.size() == 8 &&
@@ -826,7 +926,8 @@ void EditorAutomation::RunMultiPluginCheck(const std::string &mode) {
     if (autotestFrame == 12) {
         std::vector<EditorAction> actions;
         std::string focus;
-        set.AppendActions(actions);
+        EditorRequests actionRequests;
+        set.AppendActions(actions, app.Context(actionRequests));
         if (!check(actions.empty() && !set.Reveal("gone", focus) && !set.Reveal("counter", focus),
                    "search cannot load disabled or missing plugins"))
             return;
@@ -836,7 +937,7 @@ void EditorAutomation::RunMultiPluginCheck(const std::string &mode) {
                        !set.Act(*counter, Action::Disable) && !set.Act(*counter, Action::Reload),
                    "explicit activation and dependency locks"))
             return;
-        set.AppendActions(actions);
+        set.AppendActions(actions, app.Context(actionRequests));
         counter->host.ShowPanel(false);
         if (!check(std::any_of(actions.begin(), actions.end(), [](const auto &a) {
                        return a.id == "plugin.counter" && a.Matches("counter");

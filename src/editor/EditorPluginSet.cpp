@@ -1,4 +1,7 @@
 #include "EditorPluginSet.h"
+#include "EditorPluginComponents.h"
+#include "EditorDocument.h"
+#include "EditorPanels.h"
 #include "../../third_party/nlohmann/json.hpp"
 #include "imgui.h"
 #include <algorithm>
@@ -200,12 +203,48 @@ void EditorPluginSet::DrawMenu() {
         ImGui::EndMenu();
 }
 
-void EditorPluginSet::AppendActions(std::vector<EditorAction> &actions) const {
+namespace {
+std::string ToolBlocker(const EditorPluginHost &host, const EditorContext &c) {
+    if (!host.Enabled() || !host.Tool().version) return "Enable the plugin first.";
+    if (const char *why = PluginComponents::Blocker(c)) return why;
+    auto *o = c.document.SelectedObject();
+    if (!o || c.document.Selection().size() != 1) return "Select one object first.";
+    auto view = PluginComponents::Describe(*o, c.document.GetScene());
+    if (view.reason) return view.reason;
+    if (host.Tool().required & ~view.present) return "The selected object lacks a required component.";
+    if (host.Tool().writable & ~view.writable) return "This object's component type, scale or motion is incompatible.";
+    return {};
+}
+}
+
+bool EditorPluginSet::OpenTool(const std::string &id, EditorContext &c) {
+    auto *e = Find(id);
+    return e && ToolBlocker(e->host,c).empty() && Reveal(id,c.panels.focusCommandWindow);
+}
+
+void EditorPluginSet::DrawInspector(EditorContext &c) {
+    for (auto *e : order) {
+        if (!e->host.Enabled() || !e->host.Tool().version) continue;
+        const auto &title = e->host.WindowName();
+        const auto why = ToolBlocker(e->host,c);
+        ImGui::BeginDisabled(!why.empty());
+        const auto label = "Open " + title.substr(0,title.find("###")) + "###plugin.tool." + e->id;
+        if (ImGui::Button(label.c_str(),{-1,0})) OpenTool(e->id,c);
+        ImGui::EndDisabled();
+        if (!why.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", why.c_str());
+    }
+}
+
+void EditorPluginSet::AppendActions(std::vector<EditorAction> &actions, const EditorContext &c) const {
     for (const auto *entry : order) {
         if (!entry->host.Enabled()) continue;
         const auto &window = entry->host.WindowName();
         auto label = window.substr(0, window.find("###"));
         if (!entry->id.empty()) label += " (" + entry->id + ")";
+        if (entry->host.Tool().version)
+            actions.push_back({"tool." + entry->id, "Inspect with " + label, "Open for the current selection.",
+                               "Inspector", entry->id, ToolBlocker(entry->host,c)});
         actions.push_back({"plugin." + entry->id, "Open " + label, "Show this enabled plugin panel.",
                            "Plugins", entry->id, {}});
     }

@@ -29,7 +29,7 @@ void EditorShell::RegisterPanels(EditorSceneViewport &scene, EditorPlaySession &
                [this, &scene](auto &c) { views.DrawScene(c, scene); });
     panels.Add({"game-view", "Game", "Scene", kEditorAllPanelPhases, &EditorPanelState::showGameView, "Game###Judas.Game"},
                [this, &session](auto &c) { views.DrawGame(c, session); });
-    RegisterEditorCorePanels(panels);
+    RegisterEditorCorePanels(panels, plugins);
     RegisterEditorToolPanels(panels, tools);
     plugins.Configure(std::getenv("JUDAS_EDITOR_PLUGIN"), std::getenv("JUDAS_EDITOR_PLUGINS"));
     if (plugins.Configured())
@@ -115,10 +115,12 @@ void EditorShell::DrawCommands(EditorContext &c) {
                        "Content", "edit shared material", blocked.empty() && !c.assets.Find(c.panels.browserSelection)
                            ? "Select an asset first." : blocked});
     panels.AppendActions(actions, c.phase);
-    plugins.AppendActions(actions);
+    plugins.AppendActions(actions, c);
     const auto id = palette.Choose(actions);
     if (id.rfind("panel.", 0) == 0)
         panels.SetVisible(c, id.substr(6), true);
+    else if (id.rfind("tool.", 0) == 0)
+        plugins.OpenTool(id.substr(5), c);
     else if (id.rfind("plugin.", 0) == 0)
         plugins.Reveal(id.substr(7), c.panels.focusCommandWindow);
     else if (id == "asset.tools" || id == "asset.details")

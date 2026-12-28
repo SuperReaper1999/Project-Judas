@@ -1,5 +1,6 @@
 #include "UIAssetEditor.h"
 #include "EditorCorePanels.h"
+#include "EditorPluginSet.h"
 #include "EditorConsolePanel.h"
 #include "EditorPanelRegistry.h"
 #include "EditorPanels.h"
@@ -8,7 +9,7 @@
 #include "BrowserExportWorkflow.h"
 #include "RetargetPanel.h"
 
-void RegisterEditorCorePanels(EditorPanelRegistry &registry) {
+void RegisterEditorCorePanels(EditorPanelRegistry &registry, EditorPluginSet &plugins) {
     RegisterConsolePanel(registry);
     constexpr unsigned author = EditorPhaseMask(EditorPanelPhase::Edit);
     constexpr unsigned observe =
@@ -16,7 +17,9 @@ void RegisterEditorCorePanels(EditorPanelRegistry &registry) {
     registry.Add({"hierarchy", "Hierarchy", "Scene", observe, &EditorPanelState::showHierarchy},
                  [](auto &c) { DrawHierarchyPanel(c.document, c.panels, c.requests); });
     registry.Add({"inspector", "Inspector", "Scene", observe, &EditorPanelState::showInspector},
-                 [](auto &c) { DrawInspectorPanel(c.document, c.panels, &c.requests); });
+                 [&plugins](auto &c) {
+                     DrawInspectorWithTools(c.document, c.panels, &c.requests, [&] { plugins.DrawInspector(c); });
+                 });
     registry.Add({"assets", "Asset Browser", "Content", author, &EditorPanelState::showAssetBrowser, {}, "files content library"},
                  [](auto &c) { DrawAssetBrowserPanel(c.document, c.panels, c.requests); });
     registry.Add({"ui", "UI document", "Content", author, &EditorPanelState::showUIDocument, {},

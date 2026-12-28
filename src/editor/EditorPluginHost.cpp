@@ -43,8 +43,18 @@ bool EditorPluginHost::Enable() {
         else if (!plugin->title || !*plugin->title || !plugin->create || !plugin->draw || !plugin->destroy)
             error = "Incomplete editor plugin descriptor.";
         else {
+            if (plugin->abi == JUDAS_EDITOR_AUTHOR_ABI) {
+                auto queryTool = reinterpret_cast<decltype(&judas_editor_tool_v1)>(
+                    dlsym(library, "judas_editor_tool_v1"));
+                if (queryTool) {
+                    const auto *t = queryTool();
+                    if (!t || t->version != JUDAS_COMPONENT_SERVICE_V1 || ((t->required | t->writable) & ~255u))
+                        error = "Invalid Inspector tool descriptor.";
+                    else tool = *t;
+                }
+            }
             window = std::string(plugin->title) + suffix;
-            if (!(instance = plugin->create()))
+            if (error.empty() && !(instance = plugin->create()))
                 error = "Plugin initialization failed.";
         }
     } catch (...) {
@@ -75,6 +85,7 @@ void EditorPluginHost::Disable() {
             error = "Plugin threw during shutdown.";
         }
     }
+    tool = {};
     plugin = nullptr;
     if (library && dlclose(std::exchange(library, nullptr)) != 0)
         error = dlerror();

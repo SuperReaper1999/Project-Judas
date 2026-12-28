@@ -14,6 +14,8 @@ class EditorPluginSelection {
   private:
     void DrawAuthor(EditorPluginHost &, EditorContext &);
     std::vector<JudasObjectEdit> pending;
+    std::vector<JudasComponentEdit> components;
+    std::vector<std::string> dependencies;
     std::vector<uint64_t> selection;
     std::string projectPath, scenePath, message;
     uint64_t revision = 0, ticket = 0;

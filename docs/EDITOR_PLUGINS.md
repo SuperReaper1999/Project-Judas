@@ -409,3 +409,74 @@ output directory and a native build or matching SDK.
 ```sh
 python3 -B tools/workspace_storage.py run -- python3 -Bu tests/editor-plugin/author.py build/native build/room-check
 ```
+
+### Component service v1 and contextual tools
+
+Use the matching Experimental kit. Start with the room above at the origin
+in a small 3D scene with ordinary downward gravity. Keep the default six
+box names and sizes. Build a second bundle and restart the editor.
+
+```sh
+mkdir "$dest/physics"
+cc -std=c11 -shared -fPIC -I"$kit/include" "$kit/examples/PhysicsRoom.c" -o "$dest/physics/plugin.so"
+echo '{"schema":1,"id":"physics","version":1}' > "$dest/physics/plugin.json"
+panels=$(python3 -B "$kit/bundle.py" "$dest/physics")
+JUDAS_EDITOR_PLUGINS="$panels" "$sdk/judas_editor" "$project"
+```
+
+Enable **physics**, select **Floor** and choose **Open Physics room** in
+Inspector or search for **Inspect with Physics room** in the command palette.
+**Preview physics** prepares one transaction. **Apply changes** adds five
+static colliders and a lifted dynamic stool, plus a point light, a monitor
+camera and a visible character motor. Undo once to remove the entire change.
+Redo, save and Play to see the stool drop. The monitor camera renders to a
+texture. For player control, attach your own movement script to Walker.
+
+To bind an asset, select a box and choose an existing material, audio clip
+or script in the Asset Browser. **Preview binding** shows which operation
+will run. Apply writes a shared material reference, sets a clip at half
+volume or appends a script slot. This does not author the asset or initiate
+playback. The sample expects at most 64 objects and one selected box. It
+recognises the room by unique sibling names and addresses edits by ID.
+
+#### Writing another tool
+
+Check the scene service, then check `author->size >= sizeof(JudasComponentUI)`
+before casting and checking `version == JUDAS_COMPONENT_SERVICE_V1`.
+The original ABI 6 request layout is unchanged. Older hosts lack the suffix.
+Read `rows[i]` alongside `author.objects[i]`. Check the `present` and
+`writable` masks separately. A protected row supplies a reason. Supply one
+`JUDAS_SET_COMPONENT` operation per component, with the target ID in the
+ordinary request and the matching index in `edits` set to one kind and its
+fields. Preview, revision checks and Undo work like other scene edits.
+
+| Kind | Supported fields and boundaries |
+| --- | --- |
+| BOX_RENDER | Box half extents in metres and RGB in [0,1] |
+| BOX_BODY | Static or dynamic 3D box, half extents in metres, positive mass in kg. Read collider size from collider_half_extents |
+| MOTOR | Capsule radius and half height in metres. Body and motor edits require unit local scale and mutually exclusive motion ownership |
+| POINT_LIGHT | Intensity and range in metres for a point light |
+| RENDER_CAMERA | Perspective vertical field of view in degrees |
+| MATERIAL | First shared material slot on a box |
+| EMITTER | Audio asset and volume |
+| SCRIPT | Append a registered script once. Read count and first script ID |
+
+Use the selected asset kind and ID or a known project ID. The host checks
+local project files and sidecars and compares paths and content hashes on
+Apply, including direct material texture maps. Each file is limited to
+8 MiB. Script compilation and game behaviour still need Play/export checks.
+This is a trusted native plugin interface. All borrowed storage expires
+after draw. No new game dependency or automatic project enablement is involved.
+
+Optionally export `judas_editor_tool_v1` with required present and writable
+masks. The host copies the descriptor on enable and owns both the Inspector
+button and searchable action. They open the same panel for one eligible
+selection. The ordinary Window route remains available for inspecting
+blockers. Unload removes the routes.
+
+Run the integrated room, rejection, Inspector and relocated game checks
+with a fresh directory on a Linux X11 desktop with both backends.
+
+```sh
+python3 -B tools/workspace_storage.py run -- python3 -Bu tests/editor-plugin/components.py build/native build/physics-room
+```

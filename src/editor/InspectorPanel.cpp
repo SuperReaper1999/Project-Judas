@@ -1,4 +1,5 @@
 #include "EditorCreationMenu.h"
+#include "EditorCorePanels.h"
 #include "planet/PlanetGeography.h"
 #include "InspectorFieldLabel.h"
 #include "InspectorComponentPicker.h"
@@ -337,6 +338,11 @@ bool ComponentHeader(EditorDocument &doc, const ComponentEditor &editor, SceneOb
 } // namespace
 
 void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequests *requests) {
+    DrawInspectorWithTools(doc, state, requests, {});
+}
+
+void DrawInspectorWithTools(EditorDocument &doc, EditorPanelState &state, EditorRequests *requests,
+                            const std::function<void()> &tools) {
     if (!state.showInspector)
         return;
     if (!BeginEditorPanel("Inspector", &state.showInspector, state)) {
@@ -842,6 +848,7 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     }
     bool paste = false;
     if (state.mode == EditorMode::Edit) {
+        if (tools) tools();
         if (!task) DrawSelectedAIShortcuts(*o, state);
         if (requests) {
             const SceneObject *owner=nullptr;

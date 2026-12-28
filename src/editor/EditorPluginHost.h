@@ -30,10 +30,12 @@ class EditorPluginHost {
     bool SimulationPanel() const { return Enabled() && plugin->abi == JUDAS_EDITOR_SIMULATION_ABI; }
     std::function<void()> beforeUnload;
     bool AuthorPanel() const { return Enabled() && plugin->abi == JUDAS_EDITOR_AUTHOR_ABI; }
+    const JudasInspectorTool &Tool() const { return tool; }
     bool AudioPanel() const { return Enabled() && plugin->abi == JUDAS_EDITOR_AUDIO_ABI; }
     bool DrawPanel(JudasPanelUI *extension = nullptr);
 
   private:
+    JudasInspectorTool tool{};
     std::string path, error, window, suffix;
     void *library = nullptr;
     const JudasEditorPlugin *plugin = nullptr;
