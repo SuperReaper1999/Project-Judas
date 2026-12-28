@@ -11,7 +11,10 @@ uniform vec3 origin;
 uniform ivec3 cells;
 uniform float spacing,seconds;
 uniform sampler2D field;
-uniform int styleRow;
+uniform int styleRow,motionRow;
+uniform bool stackedMotion;
+uniform float motionAlpha;
+out vec2 drift;
 out vec4 localStyle;
 out vec3 world,baseNormal;
 out vec2 uv;
@@ -29,22 +32,31 @@ void main(){
     vec4 xx=second(phase.x),zz=second(phase.y);
     float curve=0.,weightCurve=0.;
     float referenceBottom=referenceData.y;
-    localStyle=vec4(0);
+    localStyle=vec4(0);drift=vec2(0);
     float sum=0.,bottom=0.,total=0.;vec2 gradient=vec2(0),weightGradient=vec2(0);float speed=0.;
     for(int b=0;b<4;++b)for(int a=0;a<4;++a){
         ivec2 q=clamp(first+ivec2(a-1,b-1),ivec2(0),cells.xz-1);
-        vec4 interval=vec4(0);float distance=1.e30;
+        vec4 interval=vec4(0);float distance=1.e30;int layer=0;
         for(int yy=0;yy<cells.y;){
             vec4 candidate=intervalAt(ivec3(q.x,yy,q.y));
             if(candidate.z<=0.){yy=max(yy+1,int(candidate.w));continue;}
             if(referenceBottom<=-2.){
-                if(candidate.z==-referenceBottom){interval=candidate;break;}
+                if(candidate.z==-referenceBottom){interval=candidate;layer=yy;break;}
             }else if(candidate.x>referenceHeight)break;
-            else if(candidate.y>referenceBottom&&abs(candidate.y-referenceHeight)<distance){interval=candidate;distance=abs(candidate.y-referenceHeight);}
+            else if(candidate.y>referenceBottom&&abs(candidate.y-referenceHeight)<distance){interval=candidate;layer=yy;distance=abs(candidate.y-referenceHeight);}
             yy=max(yy+1,int(ceil(candidate.y/spacing-.0001)));
         }
         if(interval.z<=0.)continue;
         float w=wx[a]*wz[b];vec2 d=vec2(dx[a]*wz[b],wx[a]*dz[b]);
+        if(motionRow>0){
+            int j=2*((stackedMotion?(q.y*cells.y+layer):q.y)*cells.x+q.x);
+            ivec2 firstSample=ivec2(j%1024,motionRow+j/1024);
+            vec4 animated=mix(texelFetch(field,firstSample,0),
+                              texelFetch(field,firstSample+ivec2(1,0),0),motionAlpha);
+            interval.y=animated.x;
+            interval.w=animated.y;
+            drift+=w*animated.zw;
+        }
         sum+=w*interval.y;total+=w;gradient+=d*interval.y;weightGradient+=d;speed+=w*interval.w;
         float curvature=xx[a]*wz[b]+wx[a]*zz[b];
         curve+=curvature*interval.y;weightCurve+=curvature;
@@ -57,6 +69,7 @@ void main(){
     float height=referenceHeight;
     baseNormal=normal;
     if(total>.000001){height=mix(bottom/total,sum/total,referenceData.x);gradient=(gradient*total-sum*weightGradient)/(total*total*spacing);if(referenceData.z<.5)baseNormal=normalize(basis*vec3(-gradient.x,1,-gradient.y));}
+    drift/=max(total,.000001);
     activity=clamp(speed/max(total,.000001),0.,2.);
     column=max(0.,(sum-bottom)/max(total,.000001));
     // Negative Laplacian of the normalized cubic height, in inverse metres.
@@ -77,7 +90,7 @@ void main(){
 const char* const SurfaceFragment=R"GLSL(#version 330 core
 in vec3 world,baseNormal;
 in vec4 localStyle;
-in vec2 uv;
+in vec2 uv,drift;
 in float activity,column,crest;
 flat in int closingFace;
 out vec4 result;
@@ -108,6 +121,14 @@ float foamNoise(vec2 p){
     t=t*t*(3.-2.*t);
     return mix(mix(foamHash(a),foamHash(a+vec2(1,0)),t.x),
                mix(foamHash(a+vec2(0,1)),foamHash(a+vec2(1)),t.x),t.y);
+}
+vec2 foamDetail(vec2 q,float detail,float grain){
+    float large=foamNoise(q);
+    vec2 warped=mat2(1.9,1.4,-1.4,1.9)*q+vec2(large,-large)*1.8;
+    float medium=foamNoise(warped);
+    float bubbles=abs(foamNoise(warped*2.72+medium*1.35)*2.-1.);
+    return vec2(mix(.48,.6*large+.4*medium,detail),
+                mix(.53,1.-smoothstep(.1,.55,bubbles),grain));
 }
 vec3 sky(vec3 direction){
     if(hasEnvironment){vec3 d=environmentInverse*direction;vec2 p=vec2(atan(d.z,d.x)/6.2831853,acos(clamp(d.y,-1.,1.))/3.14159265);return textureLod(environmentMap,p,.5).rgb*environmentIntensity;}
@@ -273,13 +294,17 @@ void main(){
             // Break the front into curved ribbons and fine bubbles.
             // Advancing depth and motion move the envelope; the small scales
             // dissolve with distance instead of shimmering under the camera.
-            vec2 q=uv*5.7+slope*2.1;
-            float large=foamNoise(q);
-            vec2 warped=mat2(1.9,1.4,-1.4,1.9)*q+vec2(large,-large)*1.8;
-            float medium=foamNoise(warped);
-            float cells=abs(foamNoise(warped*2.72+medium*1.35)*2.-1.);
-            float lace=mix(.48,.6*large+.4*medium,detail);
-            float bubbles=mix(.53,1.-smoothstep(.1,.55,cells),grain);
+            // Alternate two short-lived material patches carried by the
+            // upper current. Reset each only at zero weight. A changing
+            // direction can never multiply an entire session's elapsed time.
+            float cycle=fract(seconds*1.5625)-.5;
+            float offset=fract(cycle+1.)-.5;
+            vec2 q=uv*5.7+slope*.6;
+            vec2 travel=drift*(.64*5.7);
+            vec2 foam=mix(foamDetail(q-travel*cycle,detail,grain),
+                          foamDetail(q-travel*offset,detail,grain),
+                          smoothstep(0.,.5,abs(cycle)));
+            float lace=foam.x,bubbles=foam.y;
             float fringe=smoothstep(.17,.85,lace+.32*churn-.12);
             float cover=churn*(.1+fringe*(.41+.56*bubbles));
             vec3 white=mix(vec3(.27,.59,.64),vec3(.84,.94,.965),fringe)*lightLevel;

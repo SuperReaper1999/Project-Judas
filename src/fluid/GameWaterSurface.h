@@ -16,6 +16,11 @@ struct SurfaceField {
     // Dry entries use the fourth lane as a next-wet-run index for bounded lookup.
     std::vector<glm::vec4> intervals;
     std::vector<glm::vec2> flow;
+    // Per-run render history. Paired (height, wash speed, XZ drift) samples
+    // are shared across views and uploaded only when the field changes.
+    std::vector<glm::vec4> motion;
+    float blend=1;
+    void PrepareMotion(const SurfaceField* before,float dt);
     // Only populated when a linked surface has different authored tints.
     // One colour/opacity per XZ column. Padding outside a branch is never water.
     std::vector<glm::vec4> columnStyles;

@@ -202,12 +202,22 @@ WaterGpuControls RunWaterVisualGpuControls(Renderer& renderer,const std::string&
     // Hold the top, camera, black backing and lights fixed. A wall just under
     // the surface isn't white water. A fast but flat deep current isn't either.
     // Change only the wet interval and the solver's surface speed.
-    auto wash=[&](float depth,float speed,const char *name){
+    auto wash=[&](float depth,float speed,const char *name,float direction=0,
+                    float t=0,std::vector<unsigned char>* pixels=nullptr,float fraction=-1){
         JudasWater::SurfaceField sheet=optical;
         for(int z=0;z<8;++z)for(int x=0;x<8;++x)for(int y=0;y<8;++y){
             const float bed=1.6f-depth;
             const bool wet=(y+1)*.4f>bed && y<4;
             sheet.intervals[sheet.Index(x,y,z)]=wet?glm::vec4(bed,1.6f,1,speed):glm::vec4(-1,-1,0,y+1);
+        }
+        if(direction!=0||fraction>=0){
+            std::fill(sheet.flow.begin(),sheet.flow.end(),glm::vec2(direction,0));
+            sheet.PrepareMotion(nullptr,0);
+            if(fraction>=0){
+                // Keep the field and clock fixed. Only the substep changes.
+                for(std::size_t i=0;i<sheet.motion.size();i+=2)sheet.motion[i].y=0;
+                sheet.blend=fraction;
+            }
         }
         auto mesh=renderer.CreateMesh(JudasWater::BuildPoolSurface(sheet));
         renderer.BeginFrame(256,192);
@@ -216,10 +226,11 @@ WaterGpuControls RunWaterVisualGpuControls(Renderer& renderer,const std::string&
         renderer.SetLighting({0,1,0},{0,0,0},{.56f,.56f,.56f});renderer.SetMaterialBindings({});
         renderer.DrawBox({0,1.54f,0},{1,0,0,0},{2,.02f,2},{.025f,.03f,.035f});
         BasicWaterSettings style;
-        renderer.DrawGridWater(mesh,sheet,style,0,1);
+        renderer.DrawGridWater(mesh,sheet,style,t,1);
         renderer.EndFrame();
         std::vector<unsigned char> rgb;renderer.CaptureFrame(256,192,rgb);
         renderer.DestroyMesh(mesh);
+        if(pixels)*pixels=rgb;
         if(!captureDirectory.empty())WriteRgbPng(captureDirectory+"/"+name+".png",256,192,rgb);
         double sum=0;
         for(int y=36;y<156;++y)for(int x=48;x<208;++x)sum+=rgb[(y*256+x)*3];
@@ -227,6 +238,34 @@ WaterGpuControls RunWaterVisualGpuControls(Renderer& renderer,const std::string&
     };
     const double still=wash(.15f,0,"still"),shallow=wash(.15f,1,"swash"),deep=wash(1.6f,1,"deep");
     const bool froth=shallow>still+40 && shallow>deep+40 && still<55 && deep<55;
+    const auto firstWash=wash(.15f,1,"pre-crest",0,0,nullptr,0);
+    const auto halfWash=wash(.15f,1,"mid-crest",0,0,nullptr,.5f);
+    const auto fullWash=wash(.15f,1,"full-crest",0,0,nullptr,1);
+    result.details+="; wash subframes R="+std::to_string(firstWash)+"/"+std::to_string(halfWash)+"/"+std::to_string(fullWash);
+    result.passed=result.passed && std::abs(firstWash-still)<1 &&
+        std::abs(fullWash-shallow)<1 && halfWash>firstWash+10 && halfWash<fullWash-10;
+    // At 1 m/s and this top-down camera the foam should translate about
+    // four pixels in 40 ms. Reverse *only* flow, holding speed and height
+    // constant. Bright but stationary procedural noise cannot pass this.
+    std::vector<unsigned char> origin,left,right;
+    wash(.15f,1,"transport",1,0,&origin);
+    wash(.15f,1,"left",-1,.04f,&left);
+    wash(.15f,1,"right",1,.04f,&right);
+    auto bestTravel=[&](const std::vector<unsigned char>& moved){
+        if(origin.size()!=256*192*3||moved.size()!=origin.size())return 0;
+        double best=1.e20;
+        int offset=0;
+        for(int i=-9;i<=9;++i){
+            double total=0;
+            for(int y=36;y<156;++y)for(int x=48;x<208;++x)
+                total+=std::abs(int(origin[(y*256+x)*3])-int(moved[(y*256+x+i)*3]));
+            if(total<best){best=total;offset=i;}
+        }
+        return offset;
+    };
+    const int west=bestTravel(left),east=bestTravel(right);
+    result.details+="; foam travel in 40ms (pixels)="+std::to_string(west)+"/"+std::to_string(east);
+    result.passed=result.passed && std::abs(west+4)<=1 && std::abs(east-4)<=1;
     std::ostringstream detail;detail<<result.details<<"; foam still/shallow/deep R="<<still<<'/'<<shallow<<'/'<<deep<<"; white/dry="<<dry.r<<", near RGB="<<nearPixel.r<<','<<nearPixel.g<<','<<nearPixel.b
         <<", far RGB="<<farPixel.r<<','<<farPixel.g<<','<<farPixel.b<<"; clear-water red="<<clear.r<<"; later-object colour error="<<glm::length(late-farPixel)<<"; GL state restored="<<restored
         <<"; coplanar wall channel mismatches="<<wallPixels<<" in "<<wallSamples<<" opaque pixels; free-side difference="<<freeDifference<<wallDetails.str();

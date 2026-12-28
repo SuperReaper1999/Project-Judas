@@ -120,13 +120,16 @@ bool WaterPass::Draw(std::uint64_t key,std::uint64_t revision,GLuint mesh,GLsize
     const int columnRow=int((data.intervals.size()+1023)/1024);
     const int columnRows=int((columnCount+1023)/1024);
     const int styleRow=data.columnStyles.empty()?0:columnRow+columnRows;
-    const bool resized=field.cells!=data.cells || field.styleRow!=styleRow;
+    const int motionRow=columnRow+columnRows*(styleRow?2:1);
+    const int motionRows=int((data.motion.size()+1023)/1024);
+    const bool resized=field.cells!=data.cells || field.styleRow!=styleRow || field.motionRows!=motionRows;
     if(resized){
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,1024,columnRow+columnRows*(styleRow?2:1),0,GL_RGBA,GL_FLOAT,nullptr);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,1024,motionRow+motionRows,0,GL_RGBA,GL_FLOAT,nullptr);
         field.cells=data.cells;
         field.styleRow=styleRow;
+        field.motionRows=motionRows;
     }
     if(resized||field.revision!=revision){
         // Upload complete rows plus a bounded partial row; never read padding
@@ -139,6 +142,7 @@ bool WaterPass::Draw(std::uint64_t key,std::uint64_t revision,GLuint mesh,GLsize
         upload(0,data.intervals);
         field.sparse=data.sparse;
         if(styleRow)upload(styleRow,data.columnStyles);
+        if(motionRows)upload(motionRow,data.motion);
         // A single wet run repeats its bounds in every occupied cell.
         // Keep the exact range of candidate Y indices (including +/-1)
         // so the compact post-process lookup has identical edge semantics.
@@ -176,6 +180,9 @@ bool WaterPass::Draw(std::uint64_t key,std::uint64_t revision,GLuint mesh,GLsize
     Vector(surface_,"origin",data.origin);glUniform3i(Location(surface_,"cells"),data.cells.x,data.cells.y,data.cells.z);
     glUniform1f(Location(surface_,"spacing"),data.spacing);glUniform1i(Location(surface_,"field"),2);
     glUniform1i(Location(surface_,"styleRow"),field.styleRow);
+    glUniform1i(Location(surface_,"motionRow"),motionRows?motionRow:0);
+    glUniform1i(Location(surface_,"stackedMotion"),data.motion.size()>2*columnCount);
+    glUniform1f(Location(surface_,"motionAlpha"),data.blend);
     Vector(surface_,"eye",eye);Vector(surface_,"sun",camera.sun);Vector(surface_,"sunColour",camera.sunColour);Vector(surface_,"waterColour",camera.colour);
     Vector(surface_,"skyColour",camera.background);Vector(surface_,"ambientColour",camera.ambient);
     glUniform1i(Location(surface_,"environmentMap"),3);glUniform1i(Location(surface_,"hasEnvironment"),camera.environment!=0);
@@ -268,7 +275,7 @@ std::size_t WaterPass::Bytes() const {
     for(const auto &[key,f]:fields_){
         (void)key;
         const auto n=std::size_t(f.cells.x)*f.cells.z;
-        size+=((n*f.cells.y+1023)/1024+(n+1023)/1024*(f.styleRow?2:1))*1024*16;
+        size+=((n*f.cells.y+1023)/1024+(n+1023)/1024*(f.styleRow?2:1)+f.motionRows)*1024*16;
     }
     return size;
 }

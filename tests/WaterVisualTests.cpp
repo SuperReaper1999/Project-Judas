@@ -277,6 +277,48 @@ int main(int argc,char** argv){
     const auto layered=JudasWater::BuildSurfaceField(layers);
     const auto gap=layered.intervals[layered.Index(3,3,3)];
     Check(gap.z==0,"render intervals preserve an actual dry gap between separate layers");
+    // The animation pair belongs to one continuous run. The endpoints are
+    // optical samples only. A top can cross a vertical cell boundary.
+    auto calm=field;
+    calm.PrepareMotion(nullptr,0);
+    auto wave=changed;
+    for(auto& v:wave.intervals)if(v.z>0)v.w=1;
+    for(auto& u:wave.flow)u={1,0};
+    wave.PrepareMotion(&calm,1.f/60);
+    const auto current=wave.motion[1];
+    Check(wave.motion.size()==2*64&&std::abs(wave.motion[0].x-1.6f)<1.e-5f &&
+          std::abs(current.x-1.7f)<1.e-5f && current.y>0 && current.y<1 &&
+          current.z>0 && current.z<1 && current.w==0 && wave.intervals[0].w==1,
+          "moving foam ramps up in the direction of the surface current without changing its source");
+    auto easing=field;
+    easing.PrepareMotion(&wave,1.f/60);
+    Check(easing.motion[0]==current && easing.motion[1].y>0 && easing.motion[1].y<current.y,
+          "a quieting crest sheds wash progressively across fixed steps");
+    for(float elapsed:{0.f,-1.f,1.f}){
+        auto reset=field;
+        reset.PrepareMotion(&wave,elapsed);
+        Check(reset.motion[0]==reset.motion[1] && reset.motion[0].y==0 &&
+              reset.motion[0].z==0,"no stale wash after rewind or long visibility gap");
+    }
+    auto split=layered;
+    for(int z=0;z<8;++z)for(int y=0;y<8;++y)for(int x=0;x<8;++x) {
+        const int i=split.Index(x,y,z);
+        split.flow[i]={y<3?-1.f:1.f,0};
+    }
+    split.PrepareMotion(nullptr,0);
+    Check(split.motion.size()==2*split.intervals.size() && split.motion.front().z<0 &&
+          split.motion[2*split.Index(0,4,0)].z>0 && split.motion[2*split.Index(0,3,0)]==glm::vec4(0),
+          "stacked currents stay separate across dry air");
+    auto newShore=bank;
+    newShore.PrepareMotion(&divide,1.f/60);
+    const int east=2*4;
+    Check(newShore.motion[east].x==newShore.motion[east+1].x &&
+          newShore.motion[east].y==0 && newShore.motion[east+1].y>0,
+          "a newly wet column starts on the current top without a ghost of a dry layer");
+    auto presented=JudasWater::BuildSurfaceField(grid);
+    presented.PrepareMotion(&calm,1.f/60);
+    Check(!presented.motion.empty() && grid.Quantity()==afterMotion,
+          "updating render history after the swimmer step leaves that step's exact quantity unchanged");
     JudasWater::Grid exactLayers;exactLayers.Initialize(config,error);
     // Put analytic boundaries between seed sample planes, rather than exactly
     // on a float-rounded .7/2.3 quadrature point from the separate gap fixture.

@@ -65,6 +65,61 @@ SurfaceField::Sample Interpolate(const SurfaceField& field,float x,float z,float
 SurfaceField::Sample SurfaceField::At(float x,float z,float height,float lower) const {
     return Interpolate(*this,x,z,height,[&](int xx,int zz){return SelectLayer(*this,xx,zz,height,lower);});
 }
+// One pair of optical samples per column in the ordinary case. When a cave
+// has several layers, index by the run's first voxel. A stacked pool must
+// never inherit the velocity or wash of a different pool above it.
+void SurfaceField::PrepareMotion(const SurfaceField* before,float dt) {
+    motion.clear();
+    if(intervals.empty())return;
+    if(before && (before->cells!=cells || before->spacing!=spacing ||
+       before->origin!=origin || before->rotation!=rotation || dt<=0 ||
+       dt>.067f || before->intervals.size()!=intervals.size()))before=nullptr;
+    const int count=cells.x*cells.z;
+    bool stacked=false;
+    for(int z=0;z<cells.z&&!stacked;++z)for(int x=0;x<cells.x;++x){
+        bool wet=false;
+        for(int y=0;y<cells.y;){
+            const auto& v=intervals[Index(x,y,z)];
+            if(v.z<=0){y=std::max(y+1,int(v.w));continue;}
+            if(wet){stacked=true;break;}
+            wet=true;
+            y=std::max(y+1,int(std::ceil(v.y/spacing-.0001f)));
+        }
+        if(stacked)break;
+    }
+    motion.resize(2*(stacked?intervals.size():std::size_t(count)),glm::vec4(0));
+    const float rise=1-std::exp(-dt/.04f),fall=1-std::exp(-dt/.12f),drift=1-std::exp(-dt/.07f);
+    for(int z=0;z<cells.z;++z)for(int x=0;x<cells.x;++x)for(int y=0;y<cells.y;){
+        const int i=Index(x,y,z),col=z*cells.x+x;
+        const auto v=intervals[i];
+        if(v.z<=0){y=std::max(y+1,int(v.w));continue;}
+        const int pair=2*(stacked?i:col);
+        glm::vec2 u=flow[i];
+        // Limit the travel of fine detail only, leaving the physical velocity
+        // and the current interval's height and thickness intact.
+        const float speed=glm::length(u);
+        if(speed>1.5f)u*=1.5f/speed;
+        glm::vec4 target(v.y,std::min(2.f,v.w),u);
+        glm::vec4 start=target;
+        if(before) {
+            const auto old=before->intervals[i];
+            // A newly wetted run starts from its current surface, never an
+            // invented height across air. A dry run has no history at all.
+            start={v.y,0,0,0};
+            if(old.z>0 && old.x==v.x && std::abs(old.y-v.y)<=spacing) {
+                const int j=2*(before->motion.size()==2u*count?col:i);
+                if(!before->motion.empty())start=before->motion[j+1];
+                else start={old.y,std::min(2.f,old.w),before->flow[i]};
+            }
+            // Only the wash strength and transported detail have persistence.
+            // The endpoint of the height interpolation is the exact new top.
+            target=glm::mix(start,target,glm::vec4(1,target.y>start.y?rise:fall,drift,drift));
+        }
+        motion[pair]=start;
+        motion[pair+1]=target;
+        y=std::max(y+1,int(std::ceil(v.y/spacing-.0001f)));
+    }
+}
 bool SurfaceField::SameTopology(const SurfaceField& other) const {
     if(cells!=other.cells||spacing!=other.spacing||origin!=other.origin||rotation!=other.rotation||
        intervals.size()!=other.intervals.size()||sparse!=other.sparse)return false;

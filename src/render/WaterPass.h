@@ -33,7 +33,7 @@ public:
 private:
     std::vector<glm::vec4> columns_;
     struct Field {
-        int columnRow=-1, styleRow=0;
+        int columnRow=-1, styleRow=0, motionRows=0;
         bool sparse=false;
         GLuint texture=0;
         std::uint64_t revision=0;

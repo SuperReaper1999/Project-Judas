@@ -23,7 +23,7 @@ class WorldSystem {
     BasicWaterSample Sample(glm::vec3, glm::vec3, float halfHeight, float radius) const;
     std::vector<glm::vec2> OpticalPaths(const glm::mat4 &, const glm::mat4 &, unsigned,
                                         unsigned) const;
-    void Draw(Renderer &) const;
+    void Draw(Renderer &,float alpha=1) const;
     void ReleaseGraphics(Renderer &);
     unsigned PersistenceVersion() const;
     void Persist(SaveArchive &, unsigned version);

@@ -94,6 +94,29 @@ local depth and the shape of the moving crest. A dry gap separates the
 currents of stacked layers. The white wash is a visual cue only. It adds
 no water, momentum, spray particles or physical bubbles.
 
+### Wave motion between simulation steps
+
+Each visible run carries two samples of its height, wash strength and horizontal
+surface current. Presentation uses the same interpolation fraction as moving
+bodies. Extra frames between the 60 Hz simulation steps can show a moving
+crest without extra solver updates. A still or deep flat surface does not
+produce foam merely because the camera sees the bed.
+
+Wash builds and fades over short intervals (40 ms rise and 120 ms decay time
+constants). Two overlapping noise patterns travel with the local current and
+reset while invisible. The detail drift is smoothed over 70 ms and capped at
+1.5 m/s. Physical velocity, immersion and buoyancy use the original simulation.
+A newly wetted column gets its actual height immediately. The dry footprint
+remains discrete at the solver resolution. Large level changes, a changed
+grid group, a restore or a gap of more than 67 ms start fresh visual history.
+Saves contain no foam cache.
+
+The extra upload has two float4 samples per horizontal column. Stacked fields
+use two per voxel to keep the layers separate. A full 262,144-cell stacked
+field therefore adds 8 MiB for one resident mesh texture. Different mesh
+resolutions can retain separate textures. The history is shared across cameras
+and does not advance on additional draws of the same tick.
+
 On the upper surface, a screen-space reflection needs an opaque depth crossing.
 The shader interpolates the first crossing within the selected probe budget.
 If a step overshoots a bank into sky it can use the last opaque depth to

@@ -461,7 +461,7 @@ void DrawWorldTransparents(Renderer& r, const RuntimeWorld& world, float alpha) 
     }
 
     if(const auto* grid=world.GridWater()){
-        r.BeginTransparentPass();grid->Draw(r);r.EndTransparentPass();
+        r.BeginTransparentPass();grid->Draw(r,alpha);r.EndTransparentPass();
     }
 
     bool anyCompound = false;

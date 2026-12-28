@@ -1,5 +1,6 @@
 #include "GameWaterRuntimeInternal.h"
 #include "Renderer.h"
+#include "SimulationTiming.h"
 #include "RuntimeWorld.h"
 #include "PerformanceProfiler.h"
 #include <algorithm>
@@ -99,7 +100,7 @@ void WorldSystem::ReleaseGraphics(Renderer& renderer) {
     }
 }
 
-void WorldSystem::Draw(Renderer& renderer) const {
+void WorldSystem::Draw(Renderer& renderer,float alpha) const {
     if (regions_.empty()) return;
     const auto eye = glm::vec3(glm::inverse(renderer.ViewMatrix())[3]);
     auto submit = [&](const std::vector<Tile>& tiles, glm::ivec3 low={}, glm::ivec3 size={}) {
@@ -119,8 +120,13 @@ void WorldSystem::Draw(Renderer& renderer) const {
         const int authoredLod = distance<35 ? 0 : distance<100 ? 1 : 2;
         const unsigned lod = unsigned(std::clamp(authoredLod+renderer.Quality().waterSurfaceLodBias,0,2));
         const unsigned subdivision = lod==0 ? 4 : lod==1 ? 2 : 1;
+        const auto now=world_.SimulationTimeSeconds();
         if (changed) {
             JUDAS_PROFILE_SCOPE("Grid water visual field");
+            const bool sameGroup=root.surfaceInputs.size()==tiles.size() &&
+                std::equal(tiles.begin(),tiles.end(),root.surfaceInputs.begin(),
+                    [](const Tile& t,const auto& input){return t.input.first==input.first;});
+            auto previous=std::move(root.surface);
             root.surface = tiles.size()==1 ? BuildSurfaceField(root.grid) : JoinedField(tiles,low,size);
             root.surfaceInputs.clear();
             for (const auto& tile : tiles) root.surfaceInputs.push_back(tile.input);
@@ -129,7 +135,16 @@ void WorldSystem::Draw(Renderer& renderer) const {
                 root.surfaceReference = root.surface;
                 ++root.surfaceTopology;
             }
+            const float elapsed=float(now-root.surfaceTime);
+            root.surfaceStep=sameGroup && elapsed>0 && elapsed<=.067f ? elapsed : 0;
+            root.surface.PrepareMotion(root.surfaceStep>0 ? &previous : nullptr,elapsed);
+            root.surfaceTime=now;
         }
+        // Use the same presentation clock as moving bodies. Multiple views
+        // can read a tick without advancing it. No extrapolation while paused.
+        const float lag=root.surfaceTime==now
+            ? std::min(SimulationTiming::kFixedTimestep,root.surfaceStep)*(1-std::clamp(alpha,0.f,1.f)) : 0;
+        root.surface.blend=lag>0 ? 1-lag/root.surfaceStep : 1;
         auto& handle = root.meshes[lod];
         if (!handle.IsValid() || root.meshRevisions[lod]!=root.surfaceTopology) {
             JUDAS_PROFILE_SCOPE("Grid water fine surface");
@@ -142,7 +157,7 @@ void WorldSystem::Draw(Renderer& renderer) const {
         BasicWaterSettings style;
         style.color = root.authored.color;
         style.opacity = root.authored.opacity;
-        renderer.DrawGridWater(handle,root.surface,style,world_.SimulationTimeSeconds(),root.surfaceRevision);
+        renderer.DrawGridWater(handle,root.surface,style,now-lag,root.surfaceRevision);
     };
 
     std::vector<const Region*> remaining;

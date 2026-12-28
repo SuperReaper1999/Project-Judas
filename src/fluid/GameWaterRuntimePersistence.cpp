@@ -107,6 +107,9 @@ void WorldSystem::Persist(SaveArchive &archive, unsigned version) {
             region.suspendRequested = region.planet != 0;
             region.suspended = region.wakeForMutation = false;
             region.runtimeMs = region.preparationMs = region.couplingMs = 0;
+            // The next visible frame must not blend across a restore,
+            // even when saved tick and current tick happen to match.
+            region.surfaceInputs.clear();
             ++region.revision;
         }
         error_.clear();
