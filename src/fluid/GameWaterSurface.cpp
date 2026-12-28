@@ -70,6 +70,7 @@ SurfaceField::Sample SurfaceField::At(float x,float z,float height,float lower) 
 // never inherit the velocity or wash of a different pool above it.
 void SurfaceField::PrepareMotion(const SurfaceField* before,float dt) {
     motion.clear();
+    crests.clear();
     if(intervals.empty())return;
     if(before && (before->cells!=cells || before->spacing!=spacing ||
        before->origin!=origin || before->rotation!=rotation || dt<=0 ||
@@ -88,6 +89,8 @@ void SurfaceField::PrepareMotion(const SurfaceField* before,float dt) {
         if(stacked)break;
     }
     motion.resize(2*(stacked?intervals.size():std::size_t(count)),glm::vec4(0));
+    if(!stacked)crests.resize((count+1)/2,glm::vec4(0));
+    const float build=1-std::exp(-dt/.025f),decay=1-std::exp(-dt/.085f);
     const float rise=1-std::exp(-dt/.04f),fall=1-std::exp(-dt/.12f),drift=1-std::exp(-dt/.07f);
     for(int z=0;z<cells.z;++z)for(int x=0;x<cells.x;++x)for(int y=0;y<cells.y;){
         const int i=Index(x,y,z),col=z*cells.x+x;
@@ -100,20 +103,44 @@ void SurfaceField::PrepareMotion(const SurfaceField* before,float dt) {
         const float speed=glm::length(u);
         if(speed>1.5f)u*=1.5f/speed;
         glm::vec4 target(v.y,std::min(2.f,v.w),u);
+        // A single-cell peak gives the cubic surface a sharp, grid-locked
+        // curvature extremum. Filter only the optical reconstruction input.
+        // Opposite pairs preserve a plane and never sample through a dry gap.
+        float cap=0;
+        if(!stacked && v.z>=2 && v.y-v.x>spacing*.1f){
+            auto bend=[&](int stride){
+                const auto a=intervals[i-stride],b=intervals[i+stride];
+                if(a.z!=v.z || b.z!=v.z)return 0.f;
+                return (a.y-v.y)+(b.y-v.y);
+            };
+            float correction=0;
+            if(x && x+1<cells.x)correction+=bend(1);
+            if(z && z+1<cells.z)correction+=bend(cells.x*cells.y);
+            const float limit=std::min(.1f*spacing,.25f*(v.y-v.x));
+            cap=glm::smoothstep(.14f,1.35f,-correction/(spacing*spacing));
+            target.x+=std::clamp(.125f*correction,-limit,limit);
+        }
+        float oldCap=before?0.f:cap;
         glm::vec4 start=target;
         if(before) {
             const auto old=before->intervals[i];
             // A newly wetted run starts from its current surface, never an
             // invented height across air. A dry run has no history at all.
-            start={v.y,0,0,0};
+            start={target.x,0,0,0};
             if(old.z>0 && old.x==v.x && std::abs(old.y-v.y)<=spacing) {
                 const int j=2*(before->motion.size()==2u*count?col:i);
+                if(!stacked && !before->crests.empty())
+                    oldCap=before->crests[col/2][2*(col%2)+1];
                 if(!before->motion.empty())start=before->motion[j+1];
                 else start={old.y,std::min(2.f,old.w),before->flow[i]};
             }
-            // Only the wash strength and transported detail have persistence.
-            // The endpoint of the height interpolation is the exact new top.
+            // Height follows the reconstructed sample without temporal lag.
             target=glm::mix(start,target,glm::vec4(1,target.y>start.y?rise:fall,drift,drift));
+        }
+        if(!stacked){
+            auto& history=crests[col/2];
+            history[2*(col%2)]=oldCap;
+            history[2*(col%2)+1]=glm::mix(oldCap,cap,cap>oldCap?build:decay);
         }
         motion[pair]=start;
         motion[pair+1]=target;

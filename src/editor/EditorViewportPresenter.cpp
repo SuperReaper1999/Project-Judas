@@ -96,6 +96,10 @@ void WorldSketch::Draw(const glm::mat4 &matrix, glm::vec2 position, glm::vec2 si
         if (v.z+v.w<=0) continue;
         const auto p=project(v);
         const auto colour=m.available?IM_COL32(86,247,205,255):IM_COL32(255,158,98,230);
+        if(m.focused){
+            draw->AddCircleFilled(p, radius+8, IM_COL32(10,28,35,185));
+            draw->AddCircle(p,radius+8,colour,32,2.f);
+        }
         draw->AddCircle(p,radius+3,IM_COL32(12,28,38,230),24,4.f);
         draw->AddCircle(p,radius+3,colour,24,2.f);
         draw->AddLine({p.x-4,p.y},{p.x+4,p.y},colour,2.f);

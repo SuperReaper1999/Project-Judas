@@ -7,6 +7,7 @@
 #include "TransformField.h"
 #include "InspectorTasks.h"
 #include "LandscapeScope.h"
+#include "WorldDraftControls.h"
 #include "SceneSerialization.h"
 #include "ComponentEditors.h"
 #include "EditorPanelWidgets.h"
@@ -523,7 +524,9 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                                 iconSize, ImGui::GetColorU32(EditorSecondaryAccent()));
         ImGui::Dummy({iconSize, iconSize});
         ImGui::SameLine();
-        ImGui::TextDisabled("%s", ObjectType(*o));
+        if (o->planet && !o->parent)
+            ImGui::TextDisabled("Planet   %.3g km radius", o->planet->radius / 1000.);
+        else ImGui::TextDisabled("%s", ObjectType(*o));
         if (const auto *parent = doc.GetScene().Find(o->parent)) {
             ImGui::SameLine();
             const auto &name = parent->name;
@@ -628,50 +631,86 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
         auto &tool = state.session;
         const bool placing = tool.active == EditorToolSession::PlanetStamp && tool.stampOwner == o->id;
         const bool base = o->planet && tool.active == EditorToolSession::PlanetBase && tool.stampOwner == o->id;
+        const InspectorRows planetRows;
         ImGui::BeginDisabled(tool.roadDirty || tool.waterDirty);
         if (base) {
-            ImGui::TextWrapped("Click ground to place the base. Esc cancels.");
+            ImGui::SeparatorText("Foundation");
             FoundationFields(tool, o->id);
-            if (ImGui::Button("Cancel placement", {-1,0})) tool.active = EditorToolSession::Select;
-        } else if (ImGui::Button(placing ? "Finish sculpting" : "Sculpt across planet", {-1, 0})) {
-            tool.BeginSurface(placing ? EditorToolSession::Select : EditorToolSession::PlanetStamp, o->id);
+            ImGui::TextWrapped("Click the ground to place. Esc cancels.");
+            if (EditorDesign::ActionButton("Cancel placement", EditorDesign::Tone::Quiet, {-1,0}))
+                tool.active = EditorToolSession::Select;
+        } else if (placing) {
+            if (EditorDesign::ActionButton("Finish sculpting", EditorDesign::Tone::Primary, {-1,0}))
+                tool.BeginSurface(EditorToolSession::Select, o->id);
+        } else {
+            const bool planet = o->planet && requests;
+            const float width = ImGui::GetContentRegionAvail().x;
+            const bool columns = planet && width >= 17.f * ImGui::GetFontSize();
+            const float cell = columns ? (width - ImGui::GetStyle().ItemSpacing.x)*.5f : width;
+            using Shape = WorldDraft::Shape;
+            // Keep the original IDs for keyboard activation and automation.
+            auto action = [&](const char *id, const char *caption, Shape shape, const char *hint) {
+                const bool clicked = WorldDraft::ShapeButton(caption, shape, false, cell, id);
+                ImGui::SetItemTooltip("%s", hint);
+                return clicked;
+            };
+            ImGui::SeparatorText("Shape the world");
+            if (action("Sculpt across planet","Terrain",Shape::Terrain,"Sculpt, smooth, paint or excavate."))
+                tool.BeginSurface(EditorToolSession::PlanetStamp, o->id);
+            if (planet) {
+                for (bool road : {true,false}) {
+                    if (columns && road) ImGui::SameLine();
+                    if (action(road ? "Draw road" : "Draw water", road ? "Road" : "Water",
+                               road ? Shape::Road : Shape::Coast, road ? "Draw a road or junction." : "Draw a lake or river.") &&
+                        RequestEditorCreation(state,*requests,road ? "open.road" : "open.water")) {
+                        tool.active=road ? EditorToolSession::Route : EditorToolSession::Body;
+                        state.showSceneView=true;
+                    }
+                }
+                if (columns) ImGui::SameLine();
+                if (action("Place a foundation","Foundation",Shape::Foundation,"Place a level building base."))
+                    tool.BeginSurface(EditorToolSession::PlanetBase, o->id);
+            }
         }
         if (o->planet && requests && !placing && !base) {
-            if (ImGui::TreeNode("Go to a place")) {
-                ImGui::InputDouble(InspectorFieldLabel("Latitude (°)"), &tool.site.latitude, 0, 0, "%.5f");
-                ImGui::InputDouble(InspectorFieldLabel("Longitude (°)"), &tool.site.longitude, 0, 0, "%.5f");
-                if (ImGui::Button("View ground", {-1,0})) {
-                    tool.visitPlanet=o->id;
-                    tool.visitFeature=0;
-                    tool.active=EditorToolSession::Select;
-                }
-                if(ImGui::TreeNode("Building foundation")){
-                    ImGui::TextWrapped("Create a static base at these coordinates. Parent walls or props to it in the Hierarchy.");
-                    FoundationFields(tool,o->id);
-                    ImGui::TreePop();
-                }
-                if (o->planet->geography) {
-                    for(auto &[id,feature]:o->planet->geography->Features())if(auto *object=doc.GetScene().Find(id)) {
-                        const auto label=object->name+"   #"+std::to_string(id);
-                        if (ImGui::Selectable(label.c_str())) {
+            ImGui::SeparatorText("Travel");
+            const auto &geo = o->planet->geography;
+            if (geo && !geo->Features().empty()) {
+                ImGui::SetNextItemWidth(-1);
+                if (ImGui::BeginCombo("##places", "Visit a place", ImGuiComboFlags_HeightLarge)) {
+                    for (const auto &[id,feature] : geo->Features()) {
+                        const auto *object=doc.GetScene().Find(id);
+                        if (!object) continue;
+                        ImGui::PushID(std::to_string(id).c_str());
+                        const auto pos=AnchorDegrees(*feature);
+                        char location[80];
+                        std::snprintf(location,sizeof location,"%.3f°%c   %.3f°%c",
+                                      std::abs(pos.x),pos.x<0?'S':'N',std::abs(pos.y),pos.y<0?'W':'E');
+                        if (ImGui::MenuItem(object->name.c_str(),feature->ocean?"Ocean":location)) {
                             tool.visitPlanet=o->id;
                             tool.visitFeature=id;
                             tool.active=EditorToolSession::Select;
                         }
+                        ImGui::SetItemTooltip("%s  (#%llu)",object->name.c_str(),static_cast<unsigned long long>(id));
+                        ImGui::PopID();
                     }
+                    ImGui::EndCombo();
+                }
+            }
+            if (ImGui::TreeNode("Go to a place","Coordinates")) {
+                ImGui::InputDouble(InspectorFieldLabel("Latitude (°)"), &tool.site.latitude, 0, 0, "%.5f");
+                ImGui::InputDouble(InspectorFieldLabel("Longitude (°)"), &tool.site.longitude, 0, 0, "%.5f");
+                if (EditorDesign::ActionButton("View ground", EditorDesign::Tone::Primary, {-1,0})) {
+                    tool.visitPlanet=o->id;
+                    tool.visitFeature=0;
+                    tool.active=EditorToolSession::Select;
+                }
+                if (ImGui::TreeNode("Building foundation")) {
+                    FoundationFields(tool,o->id);
+                    ImGui::TreePop();
                 }
                 ImGui::TreePop();
             }
-            ImGui::Spacing();
-            for (bool road : {true,false}) {
-                if (ImGui::Button(road ? "Draw road" : "Draw water", {-1,0}) &&
-                    RequestEditorCreation(state,*requests,road ? "open.road" : "open.water")) {
-                    tool.active=road ? EditorToolSession::Route : EditorToolSession::Body;
-                    state.showSceneView=true;
-                }
-            }
-            if (ImGui::Button("Place a foundation", {-1,0}))
-                tool.BeginSurface(EditorToolSession::PlanetBase, o->id);
         }
         ImGui::EndDisabled();
         if ((placing || base) && !tool.surfaceError.empty())
@@ -680,17 +719,17 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
             const std::string title = std::string("Brush    ") + tool.SurfaceBrush();
             if (EditorDesign::Disclosure(title.c_str(), false, ImGui::GetID("Planet brushes"))) {
                 const int previous = tool.stampLayer;
-                ImGui::RadioButton("Raise", &tool.stampLayer, -1);
-                ImGui::SameLine();
-                ImGui::RadioButton("Lower", &tool.stampLayer, -4);
-                ImGui::RadioButton("Flatten", &tool.stampLayer, -3);
-                ImGui::SameLine();
-                ImGui::RadioButton("Smooth", &tool.stampLayer, -2);
-                ImGui::RadioButton("Excavate", &tool.stampLayer, -5);
-                ImGui::SameLine();
-                ImGui::RadioButton("Fill rock", &tool.stampLayer, -6);
-                if (ImGui::RadioButton("Paint globe", tool.stampLayer >= 4)) tool.stampLayer = 5;
-                if (ImGui::RadioButton("Paint terrain", tool.stampLayer >= 0 && tool.stampLayer < 4)) tool.stampLayer = 1;
+                const bool pair = ImGui::GetContentRegionAvail().x >= ImGui::GetFontSize()*16;
+                const float width = pair ? (ImGui::GetContentRegionAvail().x-ImGui::GetStyle().ItemSpacing.x)*.5f : -1;
+                auto brush = [&](const char *label, int value, bool second=false) {
+                    if (pair && second) ImGui::SameLine();
+                    const bool selected = value<0 ? previous==value : value>=4 ? previous>=4 : previous>=0 && previous<4;
+                    if (EditorDesign::Row(label,selected,{width,0}) && !selected) tool.stampLayer=value;
+                };
+                brush("Raise",-1); brush("Lower",-4,true);
+                brush("Flatten",-3); brush("Smooth",-2,true);
+                brush("Excavate",-5); brush("Fill rock",-6,true);
+                brush("Paint globe",5); brush("Paint terrain",1,true);
                 if (previous != tool.stampLayer) {
                     tool.stampTextureLayer = -1;
                     tool.surfaceError.clear();
@@ -700,13 +739,13 @@ void DrawInspectorPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
                 ImGui::InputDouble(InspectorFieldLabel("Radius (m)"), &tool.volumeRadius, .25, 1, "%.2f");
                 ImGui::InputDouble(InspectorFieldLabel("Depth (m)"), &tool.volumeDepth, .25, 1, "%.2f");
                 ImGui::TextWrapped("Drag a level cut or fill. Depth is measured from the first point. Use zero at the surface, positive below or negative to tunnel into a hillside.");
-            } else ImGui::InputDouble(InspectorFieldLabel("Radius (m)"), &tool.stampRadius, 1, 10, "%.2f");
+            } else ImGui::InputDouble(InspectorFieldLabel("Radius (m)", "Radius", 6), &tool.stampRadius, 0, 0, "%.2f m");
             if (tool.stampLayer == -2) {
                 ImGui::TextWrapped("Drag to soften globe relief. Local sculpt offsets stay intact.");
             } else if (tool.stampLayer == -3) {
                 ImGui::TextWrapped("Drag from the height you want to keep. Level ground follows the planet.");
             } else if (tool.stampLayer == -1 || tool.stampLayer == -4) {
-                ImGui::InputDouble(InspectorFieldLabel("Height change (m)"), &tool.stampHeight, .25, 1, "%.2f");
+                ImGui::InputDouble(InspectorFieldLabel("Height change (m)", "Height change", 6), &tool.stampHeight, 0, 0, "%.2f m");
                 tool.stampHeight=std::max(0.,tool.stampHeight);
             } else if (tool.stampLayer >= 0) {
                 const bool globe = tool.stampLayer >= 4;

@@ -1341,6 +1341,7 @@ struct Offer {
     unsigned port=0;
     Branch split;
     bool busy=false,ambiguous=false;
+    glm::vec3 focus{};
 };
 Offer Hover(const Draft& d,const SnapIndex& index,glm::vec3 eye,glm::vec3 ray,
             double radius,WorldSketch& sketch,bool active){
@@ -1367,7 +1368,7 @@ Offer Hover(const Draft& d,const SnapIndex& index,glm::vec3 eye,glm::vec3 ray,
             if(end.target && std::abs(nearest-score)<.00001f){
                 end.ambiguous=true;
             }else if(score<nearest){
-                end={&road,i,{},busy,false};
+                end={&road,i,{},busy,false,p};
                 nearest=score;
             }
         }
@@ -1376,22 +1377,28 @@ Offer Hover(const Draft& d,const SnapIndex& index,glm::vec3 eye,glm::vec3 ray,
         auto a=relative(local(path.front()));
         for(unsigned i=1;i<path.size();++i){
             auto b=relative(local(path[i]));
-            // Closest point on this emitted station span to the cursor ray.
-            auto edge=b-a;
-            auto across=edge-ray*glm::dot(edge,ray);
-            const float len=glm::dot(across,across);
-            const float u=len<1e-10f?0:glm::clamp(-glm::dot(a,across)/len,0.f,1.f);
-            auto p=glm::mix(a,b,u);
+            // Intersect the deck plane first. A ray-to-centreline tolerance
+            // misses the outer lane up close and attracts bare ground at
+            // oblique angles. Divide still rejects unsupported slopes/banks.
+            const auto start=a;
             a=b;
-            const float t=glm::dot(p,ray);
+            const auto edge=b-start;
+            const float len=glm::dot(edge,edge);
+            if(len<1e-10f)continue;
+            const auto up=glm::vec3(0,1,0)-edge*(edge.y/len);
+            const float incidence=glm::dot(ray,up);
+            if(std::abs(incidence)<.001f)continue;
+            const float t=glm::dot(start,up)/incidence;
             if(t<=0)continue;
-            auto offset=glm::distance(p,ray*t);
-            if(offset>std::min(road.width*.5f,.04f*t))continue;
+            const auto delta=ray*t-start;
+            const float u=glm::clamp(glm::dot(delta,edge)/len,0.f,1.f);
+            const float offset=glm::length(delta-edge*u);
+            if(offset>road.width*.5f)continue;
             if(side.target && side.target->object!=road.object && std::abs(best-offset)<.001f){
                 side.ambiguous=true;
             }else if(offset<best){
                 best=offset;
-                side={&road,0,{road.object,i,road.mesh,u,1},false,false};
+                side={&road,0,{road.object,i,road.mesh,u,1},false,false,local(glm::mix(path[i-1],path[i],u))};
             }
         }
     }
@@ -1453,7 +1460,7 @@ bool ProjectJoin(Draft& next,const Offer& offer,const SnapIndex& index,double ra
             next.branch.end=0;
             next.points[0]=cut.junction.points[0];
             next.message="Click away from the road to choose the side of the T.";
-            sketch.magnets.push_back({next.points[0],true});
+
             return true;
         }
         const auto& mouth=cut.mouths.ports[1];
@@ -1884,6 +1891,10 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
         (d.extendStart?size_t(hit)+1==d.points.size():!hit) &&
         (d.dragging?d.closeClick:d.selected==int(Connection::Tip(d,!d.extendStart)));
     if(closing && !down)ImGui::SetTooltip("Click to close loop  /  Drag to move point");
+    else if(!down && !d.layout && !d.loop && hit>=0 && d.points.size()>=2 &&
+            (hit==0 || size_t(hit)+1==d.points.size()) && !d.links[hit?1:0].node &&
+            !(d.branch.owner && d.branch.end==unsigned(hit!=0)))
+        ImGui::SetTooltip("Click to extend from here  /  Drag to move or join");
     const bool moving=d.dragging && ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left);
     const bool freeEnd=moving && d.selected>=0 && (d.selected==0 || size_t(d.selected)+1==d.points.size()) &&
                        !d.links[d.selected?1:0].node && !(d.branch.owner && d.branch.end==unsigned(d.selected!=0));
@@ -1900,6 +1911,7 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
                 std::string why;
                 auto preview=d;
                 bool valid=ProjectJoin(preview,offer,*cache,radius,freeEnd,sketch,why);
+                sketch.magnets.push_back({offer.focus,valid,true});
                 const auto* title=offer.split.owner?"create T-junction":offer.target->layout?"join junction":
                                   d.points.empty()?"start from road end":"join roads";
                 const bool place=click || (freeEnd && !down);
@@ -1907,7 +1919,9 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
                     ImGui::SetTooltip("%s",why.c_str());
                     if(place)d.message=why;
                 }else{
-                    ImGui::SetTooltip("%s to %s",freeEnd?"Release":"Click",title);
+                    const auto *target=c.document.GetScene().Find(offer.target->object);
+                    ImGui::SetTooltip("%s to %s\n%s",freeEnd?"Release":"Click",title,
+                                      target?target->name.c_str():"");
                     if(preview.frame==d.frame){
                         Bend bend;
                         if(Generate(preview.points,preview.width,bend,why,true,&preview,false,preview.sections)){
@@ -1949,6 +1963,17 @@ bool Tool(Draft& d,EditorContext& c,DebugLineList& lines,bool canPick,glm::vec3 
     }
     if(!down){
         if(d.dragging && closing && !moving && hit==d.selected)Close(d,d.message);
+        else if(d.dragging && !moving && !d.layout && !d.loop && d.points.size()>=2 &&
+                hit>=0 && hit==d.selected && (hit==0 || size_t(hit)+1==d.points.size())){
+            // A click chooses the working end. Dragging still moves a handle
+            // and never redirects the next point to a different end.
+            const unsigned end=hit?1:0;
+            if(!d.links[end].node && !(d.branch.owner && d.branch.end==end)){
+                d.extendStart=!end;
+                d.elevation=d.points[hit].y;
+                d.message=end?"Extending the last point.":"Extending the first point.";
+            }
+        }
         d.dragging=false;
         d.closeClick=false;
         if(!d.layout || !d.points.empty() || !canPick)d.dragSurface.reset();

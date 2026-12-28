@@ -11,7 +11,7 @@ uniform vec3 origin;
 uniform ivec3 cells;
 uniform float spacing,seconds;
 uniform sampler2D field;
-uniform int styleRow,motionRow;
+uniform int styleRow,motionRow,crestRow;
 uniform bool stackedMotion;
 uniform float motionAlpha;
 out vec2 drift;
@@ -30,7 +30,7 @@ void main(){
     vec2 p=uv/spacing-.5;ivec2 first=ivec2(floor(p));vec2 phase=fract(p);
     vec4 wx=weights(phase.x),wz=weights(phase.y),dx=derivatives(phase.x),dz=derivatives(phase.y);
     vec4 xx=second(phase.x),zz=second(phase.y);
-    float curve=0.,weightCurve=0.;
+    float curve=0.,weightCurve=0.,trail=0.;
     float referenceBottom=referenceData.y;
     localStyle=vec4(0);drift=vec2(0);
     float sum=0.,bottom=0.,total=0.;vec2 gradient=vec2(0),weightGradient=vec2(0);float speed=0.;
@@ -56,6 +56,12 @@ void main(){
             interval.y=animated.x;
             interval.w=animated.y;
             drift+=w*animated.zw;
+            if(crestRow>0){
+                int col=q.y*cells.x+q.x;
+                vec4 caps=texelFetch(field,ivec2((col/2)%1024,crestRow+(col/2)/1024),0);
+                vec2 pair=(col%2==0)?caps.xy:caps.zw;
+                trail+=w*mix(pair.x,pair.y,motionAlpha);
+            }
         }
         sum+=w*interval.y;total+=w;gradient+=d*interval.y;weightGradient+=d;speed+=w*interval.w;
         float curvature=xx[a]*wz[b]+wx[a]*zz[b];
@@ -79,6 +85,15 @@ void main(){
     if(total>.000001 && closingFace==0)
         crest=clamp((sum/total*weightCurve+2.*spacing*dot(gradient,weightGradient)-curve)/
                     (total*spacing*spacing),0.,2.);
+    // Blend the persistent cap into the same continuous spline as the
+    // water. Keep a little instantaneous curvature for a breaking front.
+    crest=smoothstep(.14,1.35,crest);
+    if(crestRow>0 && total>.000001 && closingFace==0){
+        // The spline spreads a narrow white line over several samples.
+        // Retain contrast at the front without clipping the quieter tail.
+        float coverage=clamp(trail/total,0.,1.);
+        crest=mix(crest,coverage*(1.55-.55*coverage),.85);
+    }
     localStyle=styleRow>0 && total>.000001 ? localStyle/total : vec4(-1);
     float t=seconds;
     float wave=.008*sin(dot(uv,vec2(1.7,1.1))-t*1.5)+.005*sin(dot(uv,vec2(-2.3,2.8))+t*1.8);
@@ -288,7 +303,7 @@ void main(){
     if(upperSurface && activity>.12){
         float shallows=1.-smoothstep(.07,.63,column);
         float wash=shallows*smoothstep(.12,.67,activity);
-        float cap=smoothstep(.14,1.35,crest)*smoothstep(.32,1.15,activity);
+        float cap=crest*smoothstep(.32,1.15,activity);
         float churn=wash+(1.-wash)*cap*.58;
         if(churn>.001){
             // Break the front into curved ribbons and fine bubbles.

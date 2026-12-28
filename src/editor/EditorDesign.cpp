@@ -101,11 +101,11 @@ ImGuiLastItemData LastItemFor(ImGuiWindow *owner) {
 }
 } // namespace
 
-bool ActionButton(const char *label, Tone tone, ImVec2 size, float leadingIconSpace) {
+bool ActionButton(const char *label, Tone tone, ImVec2 size, float leadingIconSpace, const char *id) {
     if (ImGui::GetCurrentWindow()->SkipItems)
         return false;
     size = ButtonSize(label, size, leadingIconSpace, 32, tone == Tone::Primary);
-    const bool pressed = ImGui::InvisibleButton(label, size, ImGuiButtonFlags_EnableNav);
+    const bool pressed = ImGui::InvisibleButton(id ? id : label, size, ImGuiButtonFlags_EnableNav);
     if (!ImGui::IsItemVisible())
         return pressed;
     const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();

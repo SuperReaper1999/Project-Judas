@@ -14,13 +14,13 @@ enum class Choice { None, Apply, Discard };
 
 // Draw the plan view beside a real named, keyboard-focusable action. Fall
 // back to the text when a narrow Inspector has no room for the diagram.
-enum class Shape { Road, Tee, Cross, Circle, Pond, River, Coast };
-inline bool ShapeButton(const char *label, Shape shape, bool selected, float width) {
+enum class Shape { Road, Tee, Cross, Circle, Pond, River, Coast, Terrain, Foundation };
+inline bool ShapeButton(const char *label, Shape shape, bool selected, float width, const char *id = nullptr) {
     const float size = ImGui::GetFontSize();
     const auto pad = ImGui::GetStyle().FramePadding.x;
     const bool icon = width >= ImGui::CalcTextSize(label).x + 2 * pad + 1.7f * size;
     const bool hit = EditorDesign::ActionButton(label, selected ? EditorDesign::Tone::Primary : EditorDesign::Tone::Secondary,
-                                                {width, 0}, icon ? size * 1.5f : 0);
+                                                {width, 0}, icon ? size * 1.5f : 0, id);
     if (!icon || !ImGui::IsItemVisible()) return hit;
     auto *draw = ImGui::GetWindowDrawList();
     const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
@@ -28,6 +28,15 @@ inline bool ShapeButton(const char *label, Shape shape, bool selected, float wid
     auto at = [&](float x, float y) { return ImVec2(lo.x + pad + x * size, (lo.y + hi.y) * .5f + (y - .5f) * size); };
     auto line = [&](float x, float y, float u, float v) { draw->AddLine(at(x, y), at(u, v), color, .16f * size); };
     switch (shape) {
+    case Shape::Terrain:
+        line(0,.82f,.42f,.15f); line(.42f,.15f,.9f,.82f);
+        line(.59f,.4f,.73f,.27f); line(.73f,.27f,1,.71f);
+        break;
+    case Shape::Foundation:
+        line(.06f,.4f,.5f,.14f); line(.5f,.14f,.94f,.4f);
+        line(.06f,.4f,.5f,.67f); line(.5f,.67f,.94f,.4f);
+        line(.06f,.67f,.5f,.93f); line(.5f,.93f,.94f,.67f);
+        break;
     case Shape::Tee:
     case Shape::Cross:
         line(0, .5f, 1, .5f);

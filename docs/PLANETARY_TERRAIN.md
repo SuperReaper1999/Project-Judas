@@ -162,7 +162,7 @@ In Scene, click **Terrain**. With one planet there is no need to select
 anything first. With several, select the one you want. In orbit, the first
 click brings you down to the spot without making an edit. Use the brush
 row in Scene and adjust the radius and strength in the Inspector. The
-Inspector's **Sculpt across planet** also works on the planet or an attached
+Inspector's **Terrain** also works on the planet or an attached
 landscape. Expand the brush name to see the full list of tools.
 
 Click once for a hill
@@ -272,7 +272,7 @@ chart. For openings under the surface use the volume tools below.
 
 ### Excavate and fill across faces
 
-Select the **planet**, choose **Sculpt across planet** and **Excavate**.
+Select the **planet**, choose **Terrain** and **Excavate**.
 Set the radius in metres. Drag across a ridge from outside it, then release.
 The bore keeps the altitude of the first hit, measured from the planet
 centre. Depth zero cuts at ground level. A positive value digs below it.
@@ -339,7 +339,7 @@ optional levelling in the Inspector. Move the outline over ground and
 click to place it, or press Escape to cancel. Undo removes the base and
 its optional earthwork together.
 
-For numeric placement, select the **planet** and expand **Go to a place**.
+For numeric placement, select the **planet** and expand **Coordinates**.
 Enter latitude and longitude in degrees and choose **View ground**. Latitude
 zero, longitude 45 places the camera above the equatorial +Z/+X seam on
 the workshop globe. Longitude increases from local +Z towards +X. The
@@ -358,7 +358,7 @@ foundation controls. Selecting an anchor locks the free transform handles
 for the whole selection. Select a child such as a lamp by itself to adjust
 its local position.
 
-- **Draw road** sets a metre frame at the first point. New roads follow
+- **Road** sets a metre frame at the first point. New roads follow
   the curve of the ground. Height, banking and clearance use local up.
   **Grade ground under road → Apply & grade** cuts or fills a blended
   shoulder. On perfectly level ground this reserves the unchanged
@@ -379,7 +379,7 @@ its local position.
   controls and raise both edges at least 25 cm above the waterline.
   This is an authoring clearance check. It does not certify navigable
   space beneath a bridge or allow moving a linked protected span.
-- In **Go to a place → Building foundation**, choose the dimensions
+- In **Foundation**, choose the dimensions
   and heading. **Level ground beneath base** flattens the footprint
   and blends a 3 m margin. **Place foundation** creates a static
   30 cm thick base. Attach local walls and props as children. Select the
@@ -387,14 +387,14 @@ its local position.
   **Update foundation**. Keep the base clear of road decks. **Go to a
   place** remembers its own destination. Visiting another site leaves the
   selected base's coordinates alone. Undo and Redo refresh the open fields.
-- **Draw water** and drag out a **Basic** pond, or trace a convex outline
+- **Water** and drag out a **Basic** pond, or trace a convex outline
   with 3–16 points. The waterline is relative to the first point in metres.
   Keep the bottom strictly above the ocean. If the draft meets the sea,
   reduce its depth or discard it and start on higher ground.
   Set depth, apply, then choose **Draw another pond**. For physical water
   choose **Advanced** in that same draft. Turn on Advanced Fluid Dynamics
   in Project Settings first and give the planet a centred radial field.
-- Revisit a feature from **Go to a place** or select it directly. Choose
+- Revisit a feature from **Visit a place** or select it directly. Choose
   **Edit water**, drag its centre, then use **More water settings → Move
   or resize outline** to shrink it. **Apply** commits the revision. An
   overlap with another bed or grade leaves the draft open. Undo the
@@ -495,7 +495,7 @@ before grading or stamping again. Keep the site free of unrelated bodies.
 
 #### A coastline around the whole planet
 
-Select the **planet**, choose **Draw water → Ocean**, enter **Sea level**
+Select the **planet**, choose **Water → Ocean**, enter **Sea level**
 relative to the planet radius and **Depth** in metres, then **Apply** and
 save the scene. Reopen the same ocean with **Edit water**. Move the sea
 level or sculpt the shore to change where land emerges. Ocean uses no

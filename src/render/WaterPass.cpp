@@ -121,7 +121,8 @@ bool WaterPass::Draw(std::uint64_t key,std::uint64_t revision,GLuint mesh,GLsize
     const int columnRows=int((columnCount+1023)/1024);
     const int styleRow=data.columnStyles.empty()?0:columnRow+columnRows;
     const int motionRow=columnRow+columnRows*(styleRow?2:1);
-    const int motionRows=int((data.motion.size()+1023)/1024);
+    const int motionHeight=int((data.motion.size()+1023)/1024);
+    const int motionRows=motionHeight+int((data.crests.size()+1023)/1024);
     const bool resized=field.cells!=data.cells || field.styleRow!=styleRow || field.motionRows!=motionRows;
     if(resized){
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
@@ -142,7 +143,8 @@ bool WaterPass::Draw(std::uint64_t key,std::uint64_t revision,GLuint mesh,GLsize
         upload(0,data.intervals);
         field.sparse=data.sparse;
         if(styleRow)upload(styleRow,data.columnStyles);
-        if(motionRows)upload(motionRow,data.motion);
+        if(motionHeight)upload(motionRow,data.motion);
+        if(!data.crests.empty())upload(motionRow+motionHeight,data.crests);
         // A single wet run repeats its bounds in every occupied cell.
         // Keep the exact range of candidate Y indices (including +/-1)
         // so the compact post-process lookup has identical edge semantics.
@@ -181,6 +183,7 @@ bool WaterPass::Draw(std::uint64_t key,std::uint64_t revision,GLuint mesh,GLsize
     glUniform1f(Location(surface_,"spacing"),data.spacing);glUniform1i(Location(surface_,"field"),2);
     glUniform1i(Location(surface_,"styleRow"),field.styleRow);
     glUniform1i(Location(surface_,"motionRow"),motionRows?motionRow:0);
+    glUniform1i(Location(surface_,"crestRow"),data.crests.empty()?0:motionRow+motionHeight);
     glUniform1i(Location(surface_,"stackedMotion"),data.motion.size()>2*columnCount);
     glUniform1f(Location(surface_,"motionAlpha"),data.blend);
     Vector(surface_,"eye",eye);Vector(surface_,"sun",camera.sun);Vector(surface_,"sunColour",camera.sunColour);Vector(surface_,"waterColour",camera.colour);

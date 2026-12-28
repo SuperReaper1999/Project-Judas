@@ -19,6 +19,8 @@ struct SurfaceField {
     // Per-run render history. Paired (height, wash speed, XZ drift) samples
     // are shared across views and uploaded only when the field changes.
     std::vector<glm::vec4> motion;
+    // Two (previous, current) crest intensities per texel for single-sheet grids.
+    std::vector<glm::vec4> crests;
     float blend=1;
     void PrepareMotion(const SurfaceField* before,float dt);
     // Only populated when a linked surface has different authored tints.

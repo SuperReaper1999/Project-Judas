@@ -24,9 +24,9 @@ python3 -B tools/workspace_storage.py run -- bash -ec '
 ```
 
 Open `build/harbour-review/Review/Harbour.judasproj`. Select **World**,
-expand **Go to a place** and choose **View ground** at 0°, 45°. The
+expand **Coordinates** and choose **View ground** at 0°, 45°. The
 three nearby features are a curved graded road about 70 m long and two
-ponds. Select a name under **Go to a place** to return to it. The last
+ponds. Select a name under **Visit a place** to return to it. The last
 pond is on a different face at −30°, 180°. For the editing workflow see
 [local roads and independent ponds](../../docs/PLANETARY_TERRAIN.md#local-roads-and-independent-ponds).
 
@@ -100,7 +100,7 @@ python3 -B tools/workspace_storage.py run -- \
 Open `build/atlas-review/Review/Atlas.judasproj` in the editor. Choose
 **View planet** in Scene and right-drag the globe. Double-click a spot to
 visit, or use **Places** to return to a named feature. For coordinates,
-select **World** and expand **Go to a place**. Or select a road,
+select **World** and expand **Coordinates**. Or select a road,
 a foundation or a pond in the hierarchy and press **F** over Scene to frame
 it from the local surface. The sites below
 are latitude and longitude in degrees. Click **Play** for the trip.

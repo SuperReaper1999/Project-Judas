@@ -1287,9 +1287,9 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                 const bool reverse=width==1920;
                 const unsigned joinEnd=reverse?0:1;
                 place(60,reverse?-14:13,-2);
-                if(frame==67)pointer(reverse?13:-14,-2,-1);
+                if(frame==67)pointer(reverse?13:-11.25f,-2,-1);
                 if(frame==70)evidence("hover");
-                place(72,reverse?13:-14,-2);
+                place(72,reverse?13:-11.25f,-2);
                 if(frame==78){
                     evidence("split");
                     navigationCheck(r.branch.owner && !revisions() && r.points.size()==3 && count()==1,"T preview only");
@@ -1385,7 +1385,8 @@ void EditorAutomation::RunCommandCheck(const char *route) {
                 }
                 button(282,"Open loop");
                 place(287,-3,-26);
-                button(294,"Extend road from start");
+                if(frame==293)navigationCheck(r.extendStart && r.selected==0,"one click chooses the first end");
+                if(width==1920)button(294,"Extend road from start");
                 place(298,-9,-26);
                 if(frame==304){
                     evidence("extend");

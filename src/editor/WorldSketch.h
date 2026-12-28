@@ -9,7 +9,7 @@ struct WorldSketch {
     using Face = std::array<glm::vec3, 3>;
     std::vector<Face> faces;
     std::vector<glm::vec3> handles;
-    struct Magnet {glm::vec3 point;bool available;};
+    struct Magnet {glm::vec3 point;bool available;bool focused=false;};
     std::vector<Magnet> magnets;
     std::array<glm::vec3,4> limit{};
     int selected = -1;

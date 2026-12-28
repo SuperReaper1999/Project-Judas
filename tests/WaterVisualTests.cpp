@@ -290,6 +290,24 @@ int main(int argc,char** argv){
           std::abs(current.x-1.7f)<1.e-5f && current.y>0 && current.y<1 &&
           current.z>0 && current.z<1 && current.w==0 && wave.intervals[0].w==1,
           "moving foam ramps up in the direction of the surface current without changing its source");
+    auto spike=calm;
+    for(auto& v:spike.intervals)if(v.z>0)v.z=2;
+    spike.intervals[spike.Index(3,0,3)].y+=.06f;
+    spike.PrepareMotion(&calm,1.f/60);
+    const int tip=2*(3*8+3)+1;
+    Check(std::abs(spike.motion[tip].x-1.63f)<1.e-5f &&
+          std::abs(spike.motion[tip-2].x-1.6075f)<1.e-5f &&
+          std::abs(spike.intervals[spike.Index(3,0,3)].y-1.66f)<1.e-5f,
+          "the optical peak spreads across its wet neighbours without changing physical levels");
+    auto fading=calm;
+    fading.PrepareMotion(&spike,1.f/60);
+    Check(spike.crests[13].w>0 && fading.crests[13].z==spike.crests[13].w &&
+          fading.crests[13].w>0 && fading.crests[13].w<fading.crests[13].z &&
+          fading.crests[13].y==0,"crest memory fades continuously and stays in its own packed column");
+    spike.intervals[spike.Index(2,0,3)].z=3;
+    spike.PrepareMotion(nullptr,0);
+    Check(std::abs(spike.motion[tip].x-1.645f)<1.e-5f,
+          "the crest filter refuses an axis crossing a different sheet");
     auto easing=field;
     easing.PrepareMotion(&wave,1.f/60);
     Check(easing.motion[0]==current && easing.motion[1].y>0 && easing.motion[1].y<current.y,

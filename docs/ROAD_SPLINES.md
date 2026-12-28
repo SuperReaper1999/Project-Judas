@@ -178,13 +178,13 @@ drive. Run the isolated checks with
 ## Connect and extend roads on Experimental
 
 With **Snap connections** on, point at a free end ring. Green means the
-section looks compatible. Hover checks the actual approach and shows the
+section looks compatible. Aim anywhere across the lane for a T preview. Orange indicates a blocked connection. Hover checks the actual approach and shows the
 suggested action or the reason it is blocked. Click the ring while drawing,
 start from it, or drag a loose endpoint there and release. Apply confirms
 the preview. Turn off snapping to pass a road without connecting.
 
 - To keep drawing from an existing road, select it, choose **Edit road**,
-  enable drawing and click either end. Choose **Extend road from start**
+  enable drawing and click either free end to extend it. You can also choose **Extend road from start**
   or **Extend road from end**. Drag a point to reshape a bend.
 - To make a circuit, draw at least three points and click the first
   point again, or choose **Close loop** with both ends free. Use **Open

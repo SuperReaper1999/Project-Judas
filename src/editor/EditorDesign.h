@@ -12,7 +12,7 @@ namespace EditorDesign {
 enum class Tone { Primary, Secondary, Quiet, Danger, Flat };
 
 bool ActionButton(const char *label, Tone tone = Tone::Secondary, ImVec2 size = {},
-                  float leadingIconSpace = 0);
+                  float leadingIconSpace = 0, const char *id = nullptr);
 // High-contrast primary action or current tool. Keeps the ordinary button ID and keyboard behaviour.
 bool HighlightButton(const char *label, ImVec2 size = {});
 bool Toggle(const char *label, bool *value, const char *caption = nullptr);

@@ -1674,12 +1674,16 @@ void DrawWeatherResponse(EditorDocument& doc,SceneObject& o,EditorPanelState& st
 
 void DrawPlanet(EditorDocument& doc,SceneObject& o,EditorPanelState&){
  auto candidate=*o.planet;bool changed=false;
- changed|=ImGui::InputDouble(InspectorFieldLabel("Radius (m)"),&candidate.radius,10,1000,"%.8f");
+ changed|=ImGui::InputDouble(InspectorFieldLabel("Radius (m)"),&candidate.radius,10,1000,"%.12g");
  changed|=ImGui::InputScalarN(InspectorFieldLabel("Absolute centre"),ImGuiDataType_Double,&candidate.center.x,3);
+ if(ImGui::TreeNode("Detail and collision")){
+ ImGui::TextWrapped("Lower pixel error adds detail. Collision follows the areas requested by your game.");
  changed|=ImGui::InputDouble(InspectorFieldLabel("Screen error (pixels)"),&candidate.pixelError,.25,1);
  changed|=ImGui::InputDouble(InspectorFieldLabel("Collision spacing (m)"),&candidate.collisionSpacing,.05,.25);
- changed|=ImGui::InputDouble(InspectorFieldLabel("Collision interest radius (m)"),&candidate.collisionRadius,1,10);
- int budget=int(candidate.maxTiles);if(ImGui::InputInt(InspectorFieldLabel("Visual leaf budget"),&budget)){candidate.maxTiles=unsigned(std::max(6,budget));candidate.maxResident=std::max(candidate.maxResident,candidate.maxTiles*2);changed=true;}
+ changed|=ImGui::InputDouble(InspectorFieldLabel("Collision radius (m)"),&candidate.collisionRadius,1,10);
+ int budget=int(candidate.maxTiles);if(ImGui::InputInt(InspectorFieldLabel("Visible tile limit"),&budget)){candidate.maxTiles=unsigned(std::max(6,budget));candidate.maxResident=std::max(candidate.maxResident,candidate.maxTiles*2);changed=true;}
+ ImGui::TreePop();
+ }
  if(ImGui::TreeNode("Procedural height bands")){
   for(size_t i=0;i<candidate.bands.size();++i){ImGui::PushID(int(i));auto& b=candidate.bands[i];changed|=ImGui::InputDouble(InspectorFieldLabel("Amplitude (m)"),&b.amplitude,.1,10,"%.9g");changed|=ImGui::InputScalarN(InspectorFieldLabel("Wave (radians/metre)"),ImGuiDataType_Double,&b.wave.x,3);if(ImGui::SmallButton("Remove band")){candidate.bands.erase(candidate.bands.begin()+i);changed=true;ImGui::PopID();break;}ImGui::Separator();ImGui::PopID();}
   if(candidate.bands.size()<16&&ImGui::Button("Add height band")){candidate.bands.push_back({10,{.0001,0,.0001}});changed=true;}ImGui::TreePop();
@@ -1692,7 +1696,7 @@ void DrawPlanet(EditorDocument& doc,SceneObject& o,EditorPanelState&){
  }
  static std::string error;if(changed&&ValidatePlanetSettings(candidate,error)){doc.BeginEdit();o.planet=candidate;doc.CommitEdit();}
  if(!error.empty())ImGui::TextWrapped("%s",error.c_str());
- ImGui::TextWrapped("Absolute cube-sphere. Owner transform must remain identity. Bands and raster samples are editable above; external data can use planet.surface in the scene text. Physical collision interests are supplied by project scripts; no global physics mesh is allocated.");
+ ImGui::TextWrapped("Use the absolute centre to position the planet. Keep its object transform at the default.");
 }
 }
 const std::vector<ComponentEditor>& ComponentEditorRegistry() {

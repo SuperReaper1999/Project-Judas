@@ -96,6 +96,13 @@ no water, momentum, spray particles or physical bubbles.
 
 ### Wave motion between simulation steps
 
+On a single wet sheet, neighbouring samples soften the visible crest by at
+most a tenth of a cell and a quarter of the local depth. Crest foam builds
+and fades over separate time scales (25 and 85 ms). Two optical history
+values per column keep this response independent of display refresh.
+Stacked layers keep separate surfaces. Physics, swimming and saves use
+the original water quantities.
+
 Each visible run carries two samples of its height, wash strength and horizontal
 surface current. Presentation uses the same interpolation fraction as moving
 bodies. Extra frames between the 60 Hz simulation steps can show a moving
