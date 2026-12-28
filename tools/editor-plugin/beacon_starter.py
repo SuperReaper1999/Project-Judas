@@ -23,7 +23,7 @@ def create(sdk, root):
     project = root/'Beacon.judasproj'
     project.write_text('JudasProject 1\nname "Beacon Starter"\nstartup-scene "Scenes/main.judas"\n'
                        'assets-dir "Assets"\nscenes-dir "Scenes"\nsaves-dir "Saves"\n'
-                       'export-asset-policy "closure"\ninput-map '+json.dumps(controls)+'\n')
+                       'save-mode "off"\nexport-asset-policy "closure"\ninput-map '+json.dumps(controls)+'\n')
     return project
 
 

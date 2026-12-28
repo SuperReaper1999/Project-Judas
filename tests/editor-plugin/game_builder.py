@@ -62,9 +62,11 @@ def cold():
     for api in ('opengl','vulkan'):
         text=editor(api,'builder-cold')
         assert 'game unchanged after Stop: PASS' in text and 'BEACON ready' in text,text[-650:]
+        assert 'beacon transform restored: PASS' in text
         assert sources()==expected
         print(api,'plugin-free cold Play passed',flush=True)
-    run('export',[sdk/'judas_export','--native',project,work/'export'])
+    receipt=run('export',[sdk/'judas_export','--native',project,work/'export'])
+    assert 'warning [restore]' not in receipt,receipt
     assert sources()==expected
     (work/'export').rename(work/'game')
     assert not list((work/'game').rglob('plugin.so'))

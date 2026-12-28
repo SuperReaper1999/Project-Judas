@@ -728,7 +728,8 @@ step after Undo. Finish the sample before changing object names or IDs.
 Reopen without the plugin. Try moving Beacon in the Inspector. The script
 reads the authored position at startup. Press Play and steer the blue
 courier with WASD, collect gold, then enter the green dock. Red ends the
-run. R restarts. Stop and edit the ordinary scene or the generated
+run. R restarts. This single-round starter sets `save-mode "off"`. It has no
+checkpoint or full-world restore path. Stop and edit the ordinary scene or the generated
 `Assets/Beacon/behaviour.js`. Use the normal Linux exporter to ship it.
 
 ```sh

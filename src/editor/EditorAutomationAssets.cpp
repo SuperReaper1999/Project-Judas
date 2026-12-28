@@ -629,6 +629,13 @@ void EditorAutomation::RunBuilderCheck(const std::string &mode, EditorRequests &
         if (!authorPlayFrames) {
             if (!check(!entry && ready() && !doc.IsDirty(),"ordinary cold game without builder")) return;
             doc.Select(2);
+            std::string error;
+            const auto start=scene.Find(2)->transform.position;
+            if (!check(doc.SetSelectionAxis(EditorDocument::LocalField::Position,0,1,true,error) &&
+                       scene.Find(2)->transform.position.x==start.x+1 && doc.IsDirty(),
+                       "ordinary beacon transform")) return;
+            doc.Undo();
+            if (!check(scene.Find(2)->transform.position==start && !doc.IsDirty(),"beacon transform restored")) return;
             requests.play=true;
             ++authorPlayFrames;
         } else if (app.m_panels.mode==EditorMode::Play && ++authorPlayFrames==40) {
