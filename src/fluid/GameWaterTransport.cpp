@@ -161,23 +161,22 @@ void Grid::Transport(float dt) {
     const auto start = std::chrono::steady_clock::now();
     const double area = settings_.cellSize * settings_.cellSize;
     std::vector<double> transfer(faces_.size()), incoming(cells_.size()), outgoing(cells_.size());
+    bool fixedPasses = false;
+    std::size_t active = 0;
     for (std::size_t f = 0; f < faces_.size(); ++f) {
         auto face = faces_[f];
         const auto &donor = cells_[face.velocity >= 0 ? face.a : face.b];
         double fraction = donor.capacity > 0 ? std::min(1., donor.water / donor.capacity) : 0;
         transfer[f] = face.velocity * face.open * area * dt * fraction;
+        active += transfer[f] != 0;
+        // Even -0 compares >= 0. With no water at a, this face's
+        // outgoing scale stays zero and keeps all limiter passes active.
+        if (transfer[f] == 0 && cells_[face.a].water == 0)
+            fixedPasses = true;
     }
-    // Monotone paired flux limiting enforces finite inventory/capacity. This
-    // changes transfers, not quantity ledgers or a hidden volume correction.
-    for (unsigned iteration = 0; iteration < 24; ++iteration) {
-        std::fill(incoming.begin(), incoming.end(), 0);
-        std::fill(outgoing.begin(), outgoing.end(), 0);
-        for (std::size_t f = 0; f < faces_.size(); ++f) {
-            auto face = faces_[f];
-            double q = transfer[f];
-            outgoing[q >= 0 ? face.a : face.b] += std::abs(q);
-            incoming[q >= 0 ? face.b : face.a] += std::abs(q);
-        }
+    // Monotone paired flux limiting enforces finite inventory/capacity.
+    constexpr unsigned passes = 24;
+    auto limits = [&] {
         // Every face incident to a cell uses the same inventory and capacity
         // limits. Convert the reductions once per cell without changing the
         // face accumulation order or when the limiter terminates.
@@ -190,17 +189,63 @@ void Grid::Transport(float dt) {
                 std::max(incoming[i], 1e-30);
             outgoing[i] = cell.water / std::max(out, 1e-30);
         }
-        bool changed = false;
+    };
+    if (fixedPasses) {
+        // Zero transfers cannot affect these sums or terminate iteration.
+        // Scales are nonnegative, so each nonzero transfer keeps its direction
+        // until it vanishes. Keep face order for reductions and final writes.
+        struct Flux {
+            int from, to;
+            double quantity;
+        };
+        std::vector<Flux> flux;
+        flux.reserve(active);
         for (std::size_t f = 0; f < faces_.size(); ++f) {
-            auto face = faces_[f];
-            double &q = transfer[f];
-            int donor = q >= 0 ? face.a : face.b, receiver = q >= 0 ? face.b : face.a;
-            double scale = std::min({1., outgoing[donor], incoming[receiver]});
-            changed |= scale < 1. - 1e-10;
-            q *= scale;
+            const double q = transfer[f];
+            if (q != 0) {
+                const auto &face = faces_[f];
+                flux.push_back({q >= 0 ? face.a : face.b, q >= 0 ? face.b : face.a, q});
+            }
         }
-        if (!changed)
-            break;
+        for (unsigned iteration = 0; iteration < passes; ++iteration) {
+            std::fill(incoming.begin(), incoming.end(), 0);
+            std::fill(outgoing.begin(), outgoing.end(), 0);
+            for (const auto &v : flux) {
+                outgoing[v.from] += std::abs(v.quantity);
+                incoming[v.to] += std::abs(v.quantity);
+            }
+            limits();
+            for (auto &v : flux)
+                v.quantity *= std::min({1., outgoing[v.from], incoming[v.to]});
+        }
+        std::size_t next = 0;
+        for (auto &q : transfer)
+            if (q != 0)
+                q = flux[next++].quantity;
+    } else {
+        // Zero faces can still decide early termination on these grids.
+        for (unsigned iteration = 0; iteration < passes; ++iteration) {
+            std::fill(incoming.begin(), incoming.end(), 0);
+            std::fill(outgoing.begin(), outgoing.end(), 0);
+            for (std::size_t f = 0; f < faces_.size(); ++f) {
+                auto face = faces_[f];
+                double q = transfer[f];
+                outgoing[q >= 0 ? face.a : face.b] += std::abs(q);
+                incoming[q >= 0 ? face.b : face.a] += std::abs(q);
+            }
+            limits();
+            bool changed = false;
+            for (std::size_t f = 0; f < faces_.size(); ++f) {
+                auto face = faces_[f];
+                double &q = transfer[f];
+                int donor = q >= 0 ? face.a : face.b, receiver = q >= 0 ? face.b : face.a;
+                double scale = std::min({1., outgoing[donor], incoming[receiver]});
+                changed |= scale < 1. - 1e-10;
+                q *= scale;
+            }
+            if (!changed)
+                break;
+        }
     }
     for (std::size_t f = 0; f < faces_.size(); ++f) {
         auto face = faces_[f];
