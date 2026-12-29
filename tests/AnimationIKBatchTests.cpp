@@ -3,6 +3,7 @@
 #include "RuntimeWorld.h"
 #include "SceneSerialization.h"
 #include "JobSystem.h"
+#include "PerformanceProfiler.h"
 #include <SDL2/SDL.h>
 #include <cstring>
 #include <cstdio>
@@ -61,6 +62,8 @@ int main(int argc,char** argv){
  auto socket=*scene.Find(104);socket.id=104;socket.socket=SceneSocketComponent{};socket.socket->enabled=true;socket.socket->target=100;socket.socket->joint="PalmB";*scene.Find(104)=socket;
  auto child=*scene.Find(105);child.parent=104;*scene.Find(105)=child;
  std::vector<std::vector<Endpoint>> reference;
+ for(bool shared:{false,true}){
+ reference.clear();
  for(unsigned lanes:{1u,2u,4u}){
   SDL_setenv("JUDAS_ANIMATION_LANES",std::to_string(lanes).c_str(),1);
   SDL_setenv("JUDAS_ANIMATION_PARALLEL_PUBLICATION",lanes==1?"0":"1",1);
@@ -71,23 +74,50 @@ int main(int argc,char** argv){
    SceneTransform hand;world.JointPose(100+i,"PalmB","world",1,hand);target.position=glm::dvec3(hand.position+glm::vec3(-.06,.04,0));settings.targets={target};
    Check(world.ConfigureFullBodyIK(100+i,settings,error),"owner captures authored world target");
   }
+  // Adjacent identical model-space requests, then single-field differences.
+  // The one-lane reference solves every request independently.
+  if(shared)for(int i=8;i<=15;++i){
+   auto settings=*configuration.Find(10)->animation->fullBodyIK;
+   FullBodyIKTarget target;target.id="shared";target.chain="palmB";target.space=IKTargetSpace::Model;
+   SceneTransform hand;world.JointPose(108,"PalmB","model",1,hand);
+   target.position=glm::dvec3(hand.position)+glm::dvec3(-.06,.04,0);
+   if(i==11)target.position.x+=.08;
+   if(i==12)settings.iterations=1;
+   if(i==13)target.id="separate";
+   if(i==14)target.positionWeight=0;
+   settings.targets={target};
+   Check(world.ConfigureFullBodyIK(100+i,settings,error),"model-space sharing and distinct inputs");
+  }
   // A stale mapping must reject without publishing a partial pose/result,
   // independent of which lane evaluates it.
   world.RuntimeAnimation(116)->fullBodyIK->mapping.parents.clear();
+  auto& profiler=PerformanceProfiler::Get();
+  profiler.Clear();
+  profiler.Enable(true);
   bool exact=true;
   for(int step=0;step<12;++step){
    // Both automatic and manually advanced clocks must publish once.
    if(step%2)for(int i=0;i<40;i+=3)world.AdvanceAnimation(100+i,1.f/60,error);
-   world.PrepareAnimationReferences(1.f/60);world.UpdateAnimations(1.f/60);
+   {
+    ProfileFrame frame("IK batch regression");
+    world.PrepareAnimationReferences(1.f/60);world.UpdateAnimations(1.f/60);
+   }
    std::vector<Endpoint> endpoints;
    for(int i=0;i<40;++i){auto* a=world.RuntimeAnimation(100+i);Endpoint e{a->referencePose,a->solvedReferencePose,a->finalPose,a->fullBodyIK->result,a->playback.time,a->error,a->skin,a->previousWorld,a->recentWorld};
     if(lanes>1){const auto& r=reference[step][i];exact&=SamePose(e.reference,r.reference)&&SamePose(e.solved,r.solved)&&SamePose(e.final,r.final)&&e.clock==r.clock&&e.error==r.error&&e.ik.iterations==r.ik.iterations&&e.ik.converged==r.ik.converged&&e.ik.targets.size()==r.ik.targets.size();
      exact &= e.skin == r.skin && e.previousWorld == r.previousWorld && e.recentWorld == r.recentWorld;
-     for(size_t k=0;k<e.ik.targets.size()&&k<r.ik.targets.size();++k)exact&=e.ik.targets[k].status==r.ik.targets[k].status&&e.ik.targets[k].positionError==r.ik.targets[k].positionError;
+     for(size_t k=0;k<e.ik.targets.size()&&k<r.ik.targets.size();++k)exact&=e.ik.targets[k].id==r.ik.targets[k].id&&e.ik.targets[k].orientationError==r.ik.targets[k].orientationError&&e.ik.targets[k].status==r.ik.targets[k].status&&e.ik.targets[k].positionError==r.ik.targets[k].positionError;
     }endpoints.push_back(std::move(e));
    }if(lanes==1)reference.push_back(std::move(endpoints));
   }
+  profiler.Enable(false);
+  bool reused=false;
+  for(const auto& frame:profiler.History())
+   for(const auto& counter:frame.counters)
+    if(counter.name=="IK identical inputs"&&counter.value>0)reused=true;
+  if(shared)Check(reused==(lanes>1),"identical requests share work only on the batched path");
   Check(exact,"batched IK and palette preparation preserve exact poses, clocks, residuals and world histories");world.Destroy();
+ }
  }
  SDL_setenv("JUDAS_ANIMATION_LANES","4",1);
  SDL_setenv("JUDAS_ANIMATION_PARALLEL_PUBLICATION","1",1);

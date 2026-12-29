@@ -22,6 +22,20 @@ not advance playback twice or reorder the disabled legacy path.
 | Physical pose resolution | RuntimeWorld; current physical bodies plus prepared reference | Convert mapped bodies back into hierarchical locals, compose through pose-composition once. IK is not reapplied after physics over owned joints. |
 | Joint reads, sockets, skinning and presentation | Same final resolved pose; entity presentation interpolation for the requested sample | Sockets and GPU palettes consume the same final pose. Presentation/camera rate never drives physics. |
 
+### Repeated requests in an independent batch
+
+During one fixed step, adjacent independent actors using the same skeletal asset
+can share a successful solve when the reference pose, resolved mapping, solver
+settings and sampled model-space targets match exactly. Each actor receives its
+own pose and residuals. A change to any input requires a separate solve. Parent
+and socket dependencies end the batch. No solution survives as a cache for
+another step or a restored game.
+
+The profiler counter `IK identical inputs` counts matching requests beyond the
+first in each run. Failed solves retry independently. A reused result reports
+zero additional solver microseconds and retains the original iteration count.
+The serial path remains available with `JUDAS_ANIMATION_LANES=1`.
+
 ```mermaid
 flowchart TD
   JS[Fixed JavaScript targets and transition requests] --> REF[Clip and existing layers: reference pose]

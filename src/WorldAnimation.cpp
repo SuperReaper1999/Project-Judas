@@ -2,6 +2,9 @@
 #include "RuntimeWorld.h"
 #include "ResourceManager.h"
 #include <set>
+#include <cstring>
+#include <type_traits>
+#include <array>
 #include <cstdlib>
 #include "Ragdoll.h"
 #include <cmath>
@@ -113,6 +116,49 @@ void RuntimeWorld::CompleteAnimationPose(AnimationInstance& instance,bool prepar
  for(const auto& source:physical)instance.finalPose=ResolvePose(skeleton,instance.finalPose,{*source.second});
  if(prepareSkin)instance.skin=ResolveDrawSkin(*instance.asset,instance.finalPose);
 }
+namespace {
+constexpr size_t kIKBatchLimit=32;
+// Equal numerical values are insufficient here (notably signed zero).
+template<class T> bool SameIKBits(const T& a,const T& b){
+ static_assert(std::is_trivially_copyable_v<T>);
+ return std::memcmp(&a,&b,sizeof(T))==0;
+}
+// Called only for the same immutable asset. Compare the compiled mapping
+// and sampled model targets consumed by SolveFullBodyIK. Authored targets
+// and joint names in the settings are superseded by those resolved inputs.
+bool SameIKInputs(const FullBodyIKMapping& a,const FullBodyIKMapping& b,
+                  const std::vector<FullBodyIKTarget>& x,const std::vector<FullBodyIKTarget>& y,
+                  const SkeletalPose& p,const SkeletalPose& q){
+ if(x.size()!=y.size()||p.local.size()!=q.local.size())return false;
+ for(size_t i=0;i<x.size();++i){
+  const auto& u=x[i];const auto& v=y[i];
+  if(!SameIKBits(u.position,v.position)||!SameIKBits(u.orientation,v.orientation)||
+     !SameIKBits(u.positionWeight,v.positionWeight)||!SameIKBits(u.orientationWeight,v.orientationWeight)||
+     !SameIKBits(u.offset,v.offset)||!SameIKBits(u.frame,v.frame)||u.enabled!=v.enabled||
+     u.space!=v.space||u.chain!=v.chain||u.id!=v.id)return false;
+ }
+ for(size_t i=0;i<p.local.size();++i)if(!SameIKBits(p.local[i],q.local[i]))return false;
+ const auto& l=a.settings;const auto& r=b.settings;
+ if(l.enabled!=r.enabled||l.iterations!=r.iterations||l.rootRotation!=r.rootRotation||
+    !SameIKBits(l.rootMin,r.rootMin)||!SameIKBits(l.rootMax,r.rootMax)||
+    !SameIKBits(l.positionTolerance,r.positionTolerance)||!SameIKBits(l.orientationTolerance,r.orientationTolerance)||
+    !SameIKBits(l.orientationScale,r.orientationScale)||!SameIKBits(l.damping,r.damping)||
+    !SameIKBits(l.maxAngularStep,r.maxAngularStep)||!SameIKBits(l.maxTranslationStep,r.maxTranslationStep)||
+    l.limits.size()!=r.limits.size()||a.root!=b.root||a.joints!=b.joints||a.chains.size()!=b.chains.size()||
+    a.limitNodes!=b.limitNodes||a.parents!=b.parents||a.names!=b.names)return false;
+ for(size_t i=0;i<a.chains.size();++i){
+  const auto& u=a.chains[i];const auto& v=b.chains[i];
+  if(u.end!=v.end||u.joints!=v.joints||u.id!=v.id)return false;
+ }
+ for(size_t i=0;i<l.limits.size();++i){
+  const auto& u=l.limits[i];const auto& v=r.limits[i];
+  if(u.joint!=v.joint||!SameIKBits(u.frame,v.frame)||!SameIKBits(u.min,v.min)||
+     !SameIKBits(u.max,v.max)||!SameIKBits(u.preferred,v.preferred)||
+     !SameIKBits(u.preferenceWeight,v.preferenceWeight))return false;
+ }
+ return true;
+}
+}
 void RuntimeWorld::PrepareAnimationReferences(float dt){
  // Prepare world-dependent inputs on the owner. Only independent root poses
  // may wait for an IK batch; flush before any parent/socket consumer so its
@@ -132,11 +178,37 @@ void RuntimeWorld::PrepareAnimationReferences(float dt){
    work.solved=SolveFullBodyIK(a.asset->skeleton,a.referencePose,a.fullBodyIK->mapping,
                               work.targets,work.result,work.error);
   };
+  // Compare neighbours only, within one immutable batch. No cross-tick cache.
+  std::array<size_t,kIKBatchLimit> leaders{};
+  size_t count=0;
+  for(size_t i=0;i<pending.size();++i){
+   if(i){
+    const auto& prev=pending[leaders[count-1]];
+    const auto& next=pending[i];
+    const auto& a=*prev.instance;const auto& b=*next.instance;
+    if(a.asset==b.asset&&SameIKInputs(a.fullBodyIK->mapping,b.fullBodyIK->mapping,
+         prev.targets,next.targets,a.referencePose,b.referencePose))continue;
+   }
+   leaders[count++]=i;
+  }
+  // Keep the original scheduling threshold. Merging a pair must not
+  // serialize the other independent solves in a four-actor batch.
   if(jobs&&pending.size()>=4&&lanes>1){
-   const auto work=jobs->ParallelFor(pending.size(),1,lanes,solve,"Independent full-body IK");
+   const auto work=jobs->ParallelFor(count,1,lanes,[&](size_t i){solve(leaders[i]);},"Independent full-body IK");
    JUDAS_PROFILE_COUNTER("IK worker items",double(work.workerItems),ProfileCounterMode::Sum);
    JUDAS_PROFILE_COUNTER("IK owner items",double(work.ownerItems),ProfileCounterMode::Sum);
-  }else for(size_t i=0;i<pending.size();++i)solve(i);
+  }else for(size_t i=0;i<count;++i)solve(leaders[i]);
+  JUDAS_PROFILE_COUNTER("IK identical inputs",double(pending.size()-count),ProfileCounterMode::Sum);
+  for(size_t k=0;k<count;++k){
+   const auto& first=pending[leaders[k]];
+   const size_t end=k+1<count?leaders[k+1]:pending.size();
+   for(size_t i=leaders[k]+1;i<end;++i){
+    if(!first.solved){solve(i);continue;}
+    pending[i].result=first.result;
+    pending[i].result.solveMicroseconds=0;
+    pending[i].solved=true;
+   }
+  }
   // Workers never mutate world state, pose clocks, callbacks or physics.
   for(auto& work:pending){auto& a=*work.instance;a.error=std::move(work.error);
    if(work.solved){a.fullBodyIK->result=std::move(work.result);a.solvedReferencePose=a.fullBodyIK->result.pose;}
@@ -146,7 +218,7 @@ void RuntimeWorld::PrepareAnimationReferences(float dt){
  };
  for(auto id:m_animationOwners){const auto* d=RuntimeDefinition(id);if(!d||!d->animation||!d->animation->enabled)continue;
   const bool dependent=d->parent||(d->socket&&d->socket->enabled);
-  if(dependent||pending.size()==32)flush();
+  if(dependent||pending.size()==kIKBatchLimit)flush();
   auto* batch=jobs&&lanes>1&&!dependent?&pending:nullptr;
   bool enabled=(d->ragdoll&&d->ragdoll->balance&&d->ragdoll->balance->enabled)||(d->animation->fullBodyIK&&d->animation->fullBodyIK->enabled)||(d->ragdoll&&d->ragdoll->physicalAnimation&&d->ragdoll->physicalAnimation->enabled);
   auto scripted=m_animationInstances.find(id);if(scripted!=m_animationInstances.end()&&scripted->second.scriptAdvanced){
