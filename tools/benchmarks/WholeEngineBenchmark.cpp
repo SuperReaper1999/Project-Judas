@@ -1,5 +1,5 @@
 // The shipping application loop, including its real fixed-step accumulator,
-// resource publication, rendering and swap. No synthetic simulation clock.
+// resource publication, rendering and swap. The optional fixed replay labels its synthetic simulation clock separately.
 #include "Application.h"
 #include "WholeEngineBenchmark.h"
 #include "BuildIdentity.h"
@@ -24,11 +24,18 @@
 #include <chrono>
 using Json=nlohmann::json;
 int RunWholeEngineBenchmark(int argc,char** argv){try{
+ bool replay=false,observe=false;
+ SceneObjectId witness=0;
  std::string project,out;unsigned frames=1800,warmup=240;bool profile=true;std::string key,pulse,sequencePath;double seconds=0,warmupSeconds=0,cap=0;unsigned shadowBudget=8;
  for(int i=1;i<argc;++i){std::string a=argv[i];auto value=[&](){if(++i==argc)throw std::runtime_error("missing option value");return std::string(argv[i]);};
+  if(a=="--fixed-replay"){replay=true;observe=true;continue;}
+  if(a=="--track-object"){witness=std::stoull(value());observe=true;continue;}
+  if(a=="--observe-work"){observe=true;continue;}
   if(a=="--project")project=value();else if(a=="--out")out=value();else if(a=="--shadow-budget")shadowBudget=std::stoul(value());else if(a=="--frames")frames=std::stoul(value());else if(a=="--warmup")warmup=std::stoul(value());else if(a=="--key")key=value();else if(a=="--pulse")pulse=value();else if(a=="--sequence")sequencePath=value();else if(a=="--seconds")seconds=std::stod(value());else if(a=="--warmup-seconds")warmupSeconds=std::stod(value());else if(a=="--cap")cap=std::stod(value());else if(a=="--no-profile")profile=false;else throw std::runtime_error("unknown option "+a);
  }
  if(shadowBudget>8||project.empty()||out.empty()||frames<120||frames>100000||warmup>10000||seconds<0||seconds>300||warmupSeconds<0||warmupSeconds>30||cap<0||cap>1000||!std::isfinite(seconds)||!std::isfinite(warmupSeconds)||!std::isfinite(cap))throw std::runtime_error("--project FILE --out NEW_DIR [--frames 1800 --warmup 240 --key key:W --no-profile]");
+ if(replay&&(seconds||warmupSeconds||warmup<60||cap))
+  throw std::runtime_error("--fixed-replay requires uncapped frame counts and at least 60 warmup frames");
  Json sequence=Json::array();std::size_t sequenceIndex=0;
  if(!sequencePath.empty()){
   std::ifstream input(sequencePath);if(!input)throw std::runtime_error("cannot open benchmark input sequence");input>>sequence;
@@ -60,6 +67,9 @@ int RunWholeEngineBenchmark(int argc,char** argv){try{
  const bool traceVulkan=profile&&tracePolicy&&std::string_view(tracePolicy)!="0";
  JudasVulkan::Statistics previousVulkan;
  ApplicationControl control;
+ if(replay)control.frameSeconds=[](float){return SimulationTiming::kFixedTimestep;};
+ Json work;
+ unsigned observedWarmup=0;
  control.loadingFrame=[&](EngineHost& h,RuntimeWorld&){
   ++loadingFrames;const auto now=p.Now();if(!loadingBegin)loadingBegin=now;
   if(!loadingScreenshot&&now-loadingBegin>=1500000000){std::vector<unsigned char> image;h.GetRenderer().CaptureFrame(h.GetWindow().Width(),h.GetWindow().Height(),image);loadingScreenshot=WriteRgbPng((std::filesystem::path(out)/"startup.png").string(),h.GetWindow().Width(),h.GetWindow().Height(),image);}
@@ -75,12 +85,25 @@ int RunWholeEngineBenchmark(int argc,char** argv){try{
   // A genuine cold load publishes a different world. Observe its physics,
   // rather than silently continuing to profile the destroyed startup world.
   if(pairProfile&&tracedPhysics!=&world.Physics()){world.Physics().SetCollisionSearchObserver([&](const auto& sample){searchTrace.Observe(sample);});tracedPhysics=&world.Physics();searchTrace.Clear();}
-  if(!sampleStart&&now-lastResourceCheck>100000000){const auto loading=h.Resources().Stats().loading;if(loading)quietSince=0;else if(!quietSince)quietSince=now;resourcesReady=quietSince&&now-quietSince>=1000000000;lastResourceCheck=now;}
+  if(replay&&!sampleStart){
+   // A delayed resource cannot shift a deterministic replay to a different tick.
+   resourcesReady=count>=warmup/2 && !h.Resources().Stats().loading;
+   if(count>=warmup && (!resourcesReady||!screenshotDone))
+    throw std::runtime_error("fixed replay not ready by warmup deadline");
+  }
+  if(!replay&&!sampleStart&&now-lastResourceCheck>100000000){const auto loading=h.Resources().Stats().loading;if(loading)quietSince=0;else if(!quietSince)quietSince=now;resourcesReady=quietSince&&now-quietSince>=1000000000;lastResourceCheck=now;}
   const auto vulkan=traceVulkan&&vulkanBackend?JudasVulkan::Stats():JudasVulkan::Statistics{};
-  const bool ready=screenshotDone&&resourcesReady&&(warmupSeconds>0?double(now-begin)/1e9>=warmupSeconds:count>warmup);const bool starting=ready&&!sampleStart;if(starting){sampleStart=now;first=h.Jobs().Stats();}const bool done=seconds>0?(sampleStart&&double(now-sampleStart)/1e9>=seconds):samples>=frames;
+  const bool ready=screenshotDone&&resourcesReady&&(warmupSeconds>0?double(now-begin)/1e9>=warmupSeconds:count>warmup);const bool starting=ready&&!sampleStart;if(starting){
+   sampleStart=now;first=h.Jobs().Stats();observedWarmup=count;
+   if(observe){
+    if(vulkanBackend)JudasVulkan::DrawableSize(drawableWidth,drawableHeight);
+    else SDL_GL_GetDrawableSize(h.GetWindow().NativeWindow(),&drawableWidth,&drawableHeight);
+   }
+  }const bool done=seconds>0?(sampleStart&&double(now-sampleStart)/1e9>=seconds):samples>=frames;
   // A completed interval crossing a timed deadline is still measured work,
   // especially when it is the very hitch this capture is intended to expose.
   if(previous&&ready&&(seconds>0||!done)&&!starting){if(!completedGameplayFrame)++inactiveSampleFrames;Json row={{"index",samples},{"interval_ms",double(now-previous)/1e6}};
+   if(observe)row["observed"]=work;
    row["steps"]=clockSteps;row["discarded_seconds"]=clockState.discardedSeconds;row["cap_reached"]=clockState.capReached;row["accumulator_seconds"]=clockState.accumulatorSeconds;row["incoming_delta_clipped_seconds"]=clockState.incomingClippedSeconds;const double advanced=clockSteps*double(SimulationTiming::kFixedTimestep);row["simulation_seconds_advanced"]=advanced;row["pending_simulation_seconds"]=advanced+clockState.accumulatorSeconds+clockState.discardedSeconds;
    if(profile){const auto f=p.Snapshot(p.FrameId()-1);row["frame_id"]=f.id;row["outer_ms"]=double(f.end-f.start)/1e6;row["waiting_ms"]=double(f.waiting)/1e6;row["collection_ms"]=double(f.collectionNanoseconds)/1e6;row["rss_bytes"]=f.processResidentBytes;row["scope_dropped_total"]=f.diagnostics.droppedEvents;row["records_truncated_total"]=f.diagnostics.truncatedFrames;row["cpu_start_ns"]=f.start;row["cpu_end_ns"]=f.end;Json phases=Json::object();
     for(const auto& s:f.scopes)if(s.thread==f.mainThread){auto name=std::string(s.name.c_str());double ms=double(s.end-s.start)/1e6;phases[name]=phases.value(name,0.)+ms;}
@@ -116,14 +139,46 @@ int RunWholeEngineBenchmark(int argc,char** argv){try{
    if(control.rfind("key:",0)==0)h.GetWindow().QueueTestDevice("keyboard",control,value);
    else if(control.rfind("mouse:",0)==0)h.GetWindow().QueueTestDevice("mouse",control,value);
   };
-  if(ready)while(sequenceIndex<sequence.size()&&sequence[sequenceIndex].at("time").get<double>()<=double(now-sampleStart)/1e9){
+  // RenderStats accumulate across presentations until explicitly reset.
+  // As in the player test harness this clears telemetry only, never chart state.
+  if(observe)h.GetRenderer().ResetStats();
+  const double inputTime=replay?samples/60.0:double(now-sampleStart)/1e9;
+  if(ready)while(sequenceIndex<sequence.size()&&sequence[sequenceIndex].at("time").get<double>()<=inputTime){
    const auto& event=sequence[sequenceIndex++];queue(event.at("control").get<std::string>(),event.at("value").get<float>());
   }
   if(!key.empty())queue(key,ready?1:0);
   if(!pulse.empty()){queue(pulse,ready&&!pulsed?1:0);if(ready)pulsed=true;}
   if(auto* scripts=world.Scripts();scripts&&!scripts->Diagnostics().empty())fault=true;
  };
- control.afterFrame=[&](EngineHost& h,RuntimeWorld&,InteractivePlay& play){clockState=play.LastClockState();clockSteps=play.LastFixedStepsThisFrame();completedGameplayFrame=true;if(!screenshotDone&&resourcesReady){std::vector<unsigned char> pixels;h.GetRenderer().CaptureFrame(h.GetWindow().Width(),h.GetWindow().Height(),pixels);if(!WriteRgbPng((std::filesystem::path(out)/"workload.png").string(),h.GetWindow().Width(),h.GetWindow().Height(),pixels))throw std::runtime_error("workload preview capture failed");screenshotDone=true;}if(cap>0){JUDAS_PROFILE_WAIT("Benchmark FPS cap");const auto elapsed=p.Now()-previous;const auto budget=std::uint64_t(1e9/cap);if(elapsed<budget)std::this_thread::sleep_for(std::chrono::nanoseconds(budget-elapsed));}};
+ control.afterFrame=[&](EngineHost& h,RuntimeWorld& world,InteractivePlay& play){
+  if(observe){
+   const auto& renderer=h.GetRenderer();
+   const auto& r=renderer.Stats();
+   const auto& physics=world.Physics().LastStepStats();
+   const auto eye=glm::inverse(renderer.ViewMatrix())[3];
+   unsigned points=0,spots=0;
+   for(const auto& source:world.StaticLights()){
+    if(!source.light.enabled||!source.light.castsShadow||!world.IsPublished(source.id))continue;
+    if(source.light.kind==SceneLightKind::Spot)++spots;
+    else ++points;
+   }
+   work={{"width",h.GetWindow().Width()},{"height",h.GetWindow().Height()},
+         {"eye",{eye.x,eye.y,eye.z}},{"visible",r.renderablesVisible},{"draws",r.drawCalls},
+         {"triangles",r.triangles},{"particles",r.particlesSubmitted},{"grids",r.cameraDetail.grids},
+         {"points",points},{"spots",spots},{"aux",r.offscreenPasses},
+         {"sun",world.Settings().sunEnabled?renderer.Quality().directionalCascades:0u},
+         {"render_scale",renderer.Quality().renderScale},{"gpu_particles",r.gpuParticleDraws},
+         {"lights",r.dynamicLights},{"budget",renderer.ShadowBudget()},{"shadow_size",renderer.Quality().shadowResolution},
+         {"redrawn",r.shadowPasses},{"reused",r.reusedShadowPasses},{"shadow_bytes",r.shadowBytes},
+         {"dynamic",physics.dynamicBodies},{"awake",physics.awakeBodies},{"contacts",physics.contactPoints}};
+   if(witness){
+    const auto* object=world.RuntimeDefinition(witness);
+    if(!object)throw std::runtime_error("benchmark tracked object missing");
+    const auto pos=world.SimulationTransform(witness,object->transform).position;
+    work["track"]={pos.x,pos.y,pos.z};
+   }
+  }
+  clockState=play.LastClockState();clockSteps=play.LastFixedStepsThisFrame();completedGameplayFrame=true;if(!screenshotDone&&resourcesReady){std::vector<unsigned char> pixels;h.GetRenderer().CaptureFrame(h.GetWindow().Width(),h.GetWindow().Height(),pixels);if(!WriteRgbPng((std::filesystem::path(out)/"workload.png").string(),h.GetWindow().Width(),h.GetWindow().Height(),pixels))throw std::runtime_error("workload preview capture failed");screenshotDone=true;}if(cap>0){JUDAS_PROFILE_WAIT("Benchmark FPS cap");const auto elapsed=p.Now()-previous;const auto budget=std::uint64_t(1e9/cap);if(elapsed<budget)std::this_thread::sleep_for(std::chrono::nanoseconds(budget-elapsed));}};
  control.beforeShutdown=[&](EngineHost& h,RuntimeWorld&,InteractivePlay&){
   last=h.Jobs().Stats();resourceFailures=h.Resources().Stats().failed;swapInterval=GraphicsGetSwapInterval();
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
@@ -151,7 +206,7 @@ int RunWholeEngineBenchmark(int argc,char** argv){try{
  };
 
  std::vector<std::string> args={"whole-engine-benchmark",project};std::vector<char*> av;for(auto& a:args)av.push_back(a.data());int result=Application{}.Run(int(av.size()),av.data(),&control);
- std::ofstream meta(std::filesystem::path(out)/"run.json");meta<<Json({{"schema",3},{"clock_telemetry",1},{"input_sequence",sequence},{"input_sequence_events",sequenceIndex},{"project",project},{"frames",samples},{"requested_seconds",seconds},{"cap_hz",cap},{"shadow_budget",shadowBudget},{"cap_policy",cap>0?"steady-clock-sleep":"none"},{"gpu_clock_calibration",calibration},{"gpu_clock_calibration_end",finalCalibration},{"build_identity",Json::parse(BuildIdentityJson())},{"sample_start_steady_ns",sampleStart},{"sample_end_steady_ns",previous},{"warmup_wall_seconds",double(sampleStart-begin)/1e9},{"warmup_frames",warmup},{"profile",profile},{"wall_seconds",double(p.Now()-begin)/1e9},{"swap_set_result",swapResult},{"swap_interval",swapInterval},{"renderer",graphics},{"graphics_backend",vulkanBackend?"vulkan":"opengl"},{"graphics_version",graphicsVersion},{"drawable_width",drawableWidth},{"drawable_height",drawableHeight},{"end_capture",endScreenshotDone},{"resource_failures",resourceFailures},{"inactive_sample_frames",inactiveSampleFrames},{"exit",result},{"script_fault",fault},{"resource_workers",last.workers},{"resource_worker_busy_seconds",last.workerBusySeconds-first.workerBusySeconds},{"resource_workers_elapsed_seconds",last.elapsedSeconds-first.elapsedSeconds},{"resource_jobs",last.submitted-first.submitted},{"resource_jobs_completed",last.completed-first.completed}}).dump(2);
+ std::ofstream meta(std::filesystem::path(out)/"run.json");meta<<Json({{"schema",3},{"clock_telemetry",1},{"fixed_replay",replay},{"actual_warmup_frames",observedWarmup},{"tracked_object",witness},{"input_sequence",sequence},{"input_sequence_events",sequenceIndex},{"project",project},{"frames",samples},{"requested_seconds",seconds},{"cap_hz",cap},{"shadow_budget",shadowBudget},{"cap_policy",cap>0?"steady-clock-sleep":"none"},{"gpu_clock_calibration",calibration},{"gpu_clock_calibration_end",finalCalibration},{"build_identity",Json::parse(BuildIdentityJson())},{"sample_start_steady_ns",sampleStart},{"sample_end_steady_ns",previous},{"warmup_wall_seconds",double(sampleStart-begin)/1e9},{"warmup_frames",warmup},{"profile",profile},{"wall_seconds",double(p.Now()-begin)/1e9},{"swap_set_result",swapResult},{"swap_interval",swapInterval},{"renderer",graphics},{"graphics_backend",vulkanBackend?"vulkan":"opengl"},{"graphics_version",graphicsVersion},{"drawable_width",drawableWidth},{"drawable_height",drawableHeight},{"end_capture",endScreenshotDone},{"resource_failures",resourceFailures},{"inactive_sample_frames",inactiveSampleFrames},{"exit",result},{"script_fault",fault},{"resource_workers",last.workers},{"resource_worker_busy_seconds",last.workerBusySeconds-first.workerBusySeconds},{"resource_workers_elapsed_seconds",last.elapsedSeconds-first.elapsedSeconds},{"resource_jobs",last.submitted-first.submitted},{"resource_jobs_completed",last.completed-first.completed}}).dump(2);
  std::string error;if(profile&&!p.Export((std::filesystem::path(out)/"timeline-last120.json").string(),error))throw std::runtime_error(error);
  bool requireUncappedSwap=true;
 #ifdef __ANDROID__
