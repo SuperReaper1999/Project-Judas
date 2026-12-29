@@ -127,15 +127,19 @@ void Grid::AdvectVelocity(float dt) {
         p = p / h - .5f;
         const auto at = glm::ivec3(glm::floor(p));
         const auto t = glm::fract(p);
+        // Clamp the two endpoints once per axis. Walk the same eight
+        // x-major taps in order, including repeated taps at a boundary.
+        const auto n = settings_.cells;
+        const auto lo = glm::clamp(at, glm::ivec3(0), n - 1);
+        const auto hi = glm::clamp(at + 1, glm::ivec3(0), n - 1);
         glm::vec3 value(0);
         for (int z = 0; z < 2; ++z)
-            for (int y = 0; y < 2; ++y)
-                for (int x = 0; x < 2; ++x) {
-                    auto c = glm::clamp(at + glm::ivec3(x, y, z), glm::ivec3(0),
-                                        settings_.cells - glm::ivec3(1));
-                    value += velocity_[Index(c.x, c.y, c.z)] *
+            for (int y = 0; y < 2; ++y) {
+                const int row = ((z ? hi.z : lo.z) * n.y + (y ? hi.y : lo.y)) * n.x;
+                for (int x = 0; x < 2; ++x)
+                    value += velocity_[row + (x ? hi.x : lo.x)] *
                              ((x ? t.x : 1 - t.x) * (y ? t.y : 1 - t.y) * (z ? t.z : 1 - t.z));
-                }
+            }
         return value;
     };
     for (auto &f : faces_) {
