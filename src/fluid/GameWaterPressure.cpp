@@ -1,5 +1,6 @@
 #include "GameWater.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <numeric>
@@ -18,6 +19,7 @@ bool Grid::Project(float dt, std::string &error) {
             !(cells_[i].air >= 0 && !air_[cells_[i].air].atmosphere &&
               !air_[cells_[i].air].unresolved && air_[cells_[i].air].mass > 0))
             node[i] = unknowns++;
+    const int waterCount = unknowns;
     for (int i = 0; i < int(air_.size()); ++i)
         if (!air_[i].atmosphere && !air_[i].unresolved && air_[i].mass > 0)
             airNode[i] = unknowns++;
@@ -46,7 +48,8 @@ bool Grid::Project(float dt, std::string &error) {
     auto edge = [&](int a, int b, double w, double flow, double difference) {
         if (a == b)
             return;
-        edges.push_back({a, b, w});
+        if (a >= 0 && b >= 0)
+            edges.push_back({a, b, w});
         if (a >= 0) {
             diag[a] += w;
             rhs[a] -= rho / dt * flow + w * difference;
@@ -97,15 +100,70 @@ bool Grid::Project(float dt, std::string &error) {
         edge(a, b, w, 0, 0);
         leaks.push_back({face.a, face.b, a, b, c});
     }
+    // Consecutive interior rows often share all six relative column offsets.
+    // Gather them in face order so each row keeps its original subtraction order.
+    struct Row {
+        std::array<int, 6> offsets{};
+        int count = 0;
+    };
+    struct Run {
+        int first, end;
+        std::array<int, 6> offsets;
+    };
+    const double full = area / h;
+    std::vector<Run> runs;
+    // Row discovery costs more than it saves on small workshop grids.
+    if (waterCount >= 4096) {
+        std::vector<Row> rows(waterCount);
+        auto record = [&](int i, int j, double w) {
+            if (i >= waterCount)
+                return;
+            auto &row = rows[i];
+            if (w != full || row.count >= 6)
+                row.count = 7;
+            else
+                row.offsets[row.count++] = j - i;
+        };
+        for (auto e : edges) {
+            record(e.a, e.b, e.weight);
+            record(e.b, e.a, e.weight);
+        }
+        for (int i = 0; i < waterCount;) {
+            int end = i + 1;
+            if (rows[i].count == 6) {
+                while (end < waterCount && rows[end].count == 6 && rows[end].offsets == rows[i].offsets)
+                    ++end;
+                if (end - i >= 8) {
+                    runs.push_back({i, end, rows[i].offsets});
+                    for (int j = i; j < end; ++j)
+                        rows[j].count = -1;
+                }
+            }
+            i = end;
+        }
+        if (!runs.empty()) {
+            auto regular = [&](int i) { return i < waterCount && rows[i].count == -1; };
+            // Keep mixed edges for their irregular endpoint. The complete regular
+            // row is written last, replacing any partial contribution.
+            edges.erase(std::remove_if(edges.begin(), edges.end(),
+                                       [&](const Edge &e) { return regular(e.a) && regular(e.b); }),
+                        edges.end());
+        }
+    }
     auto multiply = [&](const std::vector<double> &x, std::vector<double> &y) {
         y.resize(unknowns);
         for (int i = 0; i < unknowns; ++i)
             y[i] = diag[i] * x[i];
-        for (auto e : edges)
-            if (e.a >= 0 && e.b >= 0) {
-                y[e.a] -= e.weight * x[e.b];
-                y[e.b] -= e.weight * x[e.a];
-            }
+        for (auto e : edges) {
+            y[e.a] -= e.weight * x[e.b];
+            y[e.b] -= e.weight * x[e.a];
+        }
+        for (const auto &run : runs) {
+            const auto [a, b, c, d, e, f] = run.offsets;
+            for (int i = run.first; i < run.end; ++i)
+                y[i] = diag[i] * x[i] - full * x[i + a] - full * x[i + b] - full * x[i + c] -
+                       full * x[i + d] - full * x[i + e] - full * x[i + f];
+        }
     };
     auto dot = [](const std::vector<double> &a, const std::vector<double> &b) {
         return std::inner_product(a.begin(), a.end(), b.begin(), 0.);
