@@ -1,5 +1,6 @@
 #include "SaveArchive.h"
 #include "fluid/GameWater.h"
+#include "fluid/DisplacementSearch.h"
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -19,8 +20,73 @@ std::string State(JudasWater::Grid grid) {
     grid.Persist(a);
     return a.bytes;
 }
+void CheckDisplacementOrder() {
+    using namespace JudasWater;
+    // Exhaust every available-cell mask on a small grid. Use deliberately
+    // non-numeric incident order and both static and moving face barriers.
+    std::vector<Face> faces;
+    std::vector<std::vector<int>> incident(9);
+    for (int a = 8; a >= 0; --a)
+        for (int b : {a + 3, a + 1}) {
+            if (b >= 9 || (b == a + 1 && a % 3 == 2))
+                continue;
+            incident[a].push_back(int(faces.size()));
+            incident[b].push_back(int(faces.size()));
+            faces.push_back({a, b});
+        }
+    std::vector<float> openings(faces.size(), 1);
+    std::vector<int> path;
+    bool equivalent = true, sealed = true, sparse = true;
+    for (int layout = 0; layout < 3; ++layout) {
+        for (std::size_t f = 0; f < faces.size(); ++f) {
+            openings[f] = layout == 1 && f % 4 == 0 ? 0 : 1;
+            faces[f].open = layout == 2 && faces[f].a % 3 == 1 && faces[f].b % 3 == 2 ? 0 : 1;
+        }
+        for (int mask = 0; mask < 512; ++mask) {
+            std::vector<Cell> cells(9);
+            for (int i = 0; i < 9; ++i) {
+                cells[i].staticCapacity = cells[i].capacity = layout == 1 && i == 4 ? 0 : 1;
+                cells[i].water = mask & (1 << i) ? 0 : cells[i].capacity;
+            }
+            Detail::DisplacementSearch search;
+            sparse &= search.Nearest(0, cells, faces, openings, incident, path) < 0;
+            for (int root : {4, 8, 0, 1, 5, 3, 7, 6, 2}) {
+                bool seen[9]{};
+                seen[root] = true;
+                std::vector<int> queue{root};
+                int expected = -1;
+                for (std::size_t k = 0; k < queue.size(); ++k) {
+                    int i = queue[k];
+                    if (cells[i].water < cells[i].capacity) {
+                        expected = i;
+                        break;
+                    }
+                    for (int f : incident[i]) {
+                        int j = faces[f].a == i ? faces[f].b : faces[f].a;
+                        if (!seen[j] && openings[f] > 0 && faces[f].open > 0 && cells[j].staticCapacity > 0) {
+                            seen[j] = true;
+                            queue.push_back(j);
+                        }
+                    }
+                }
+                search.RecordWalk(512);
+                int actual = search.Nearest(root, cells, faces, openings, incident, path);
+                if (expected < 0)
+                    sealed &= actual < 0;
+                else {
+                    equivalent &= actual == expected;
+                    cells[expected].water = cells[expected].capacity;
+                }
+            }
+        }
+    }
+    Check(sparse, "sparse pass stays FIFO");
+    Check(sealed, "sealed pockets never select an unreachable receiver");
+    Check(equivalent, "nearest capacity and incident order match FIFO as recipients fill");
+}
 } // namespace
 int main() {
+    CheckDisplacementOrder();
     using namespace JudasWater;
     Grid grid;
     Settings settings;

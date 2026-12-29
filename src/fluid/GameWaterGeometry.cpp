@@ -1,5 +1,6 @@
 #include "CollisionGeometry.h"
 #include "GameWater.h"
+#include "DisplacementSearch.h"
 #include <algorithm>
 #include <array>
 #include <bitset>
@@ -319,13 +320,25 @@ void Grid::ReleaseDisplacement() {
     // Explicit unresolved storage is quantity, not extra collision geometry.
     // Route it through connected free cells; retain it when no capacity exists.
     std::vector<int> seen(cells_.size(), -1), queue;
+    Detail::DisplacementSearch search;
     for (int root = 0; root < int(cells_.size()); ++root) {
-        if (cells_[root].displaced <= 0)
+        if (cells_[root].displaced <= 1e-15)
             continue;
+        // Commit only a proven first recipient that can take the whole
+        // amount. Multiple recipients, solid exits and misses use FIFO.
+        if (solidOwner_[root] < 0) {
+            const int dest = search.Nearest(root, cells_, faces_, staticFaces_, incident_, queue);
+            if (dest >= 0 && cells_[dest].capacity - cells_[dest].water >= cells_[root].displaced) {
+                cells_[dest].water += cells_[root].displaced;
+                cells_[root].displaced = 0;
+                continue;
+            }
+        }
         queue.clear();
         queue.push_back(root);
         seen[root] = root;
-        for (std::size_t at = 0; at < queue.size() && cells_[root].displaced > 1e-15; ++at) {
+        std::size_t at = 0;
+        for (; at < queue.size() && cells_[root].displaced > 1e-15; ++at) {
             int i = queue[at];
             auto &target = cells_[i];
             const double amount = std::min(cells_[root].displaced,
@@ -347,6 +360,7 @@ void Grid::ReleaseDisplacement() {
                 }
             }
         }
+        search.RecordWalk(at);
     }
 }
 } // namespace JudasWater
