@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
-#include <set>
 #include <stdexcept>
 
 namespace {
@@ -84,14 +83,17 @@ AISensingResult AISensing::Sample(RuntimeWorld& world,SceneObjectId owner,const 
     result.queryCandidates=matches.size();
     result.truncated=matches.size()>m->settings.maxCandidates;
     const auto count=std::min(matches.size(),std::size_t(m->settings.maxCandidates));
-    std::set<SceneObjectId> seen;
+    // QuerySlots sorts by slot, and only the entity's published body passes
+    // SameOwner below. Repeated matches for that body must be adjacent.
+    SceneObjectId lastAccepted = kInvalidSceneObjectId;
     for(std::size_t i=0;i<count;++i) {
         ++result.candidatesConsidered;
         const auto body=matches[i];
         const auto id=world.EntityIdOfBody(body);
         // An articulation's auxiliary body is not silently represented as its
         // root. This first sensor covers normal published entity-owned bodies.
-        if(!id||id==owner||!world.RuntimeDefinition(id)||!SameOwner(world.RuntimeBody(id),body)||!seen.insert(id).second)continue;
+        if(!id||id==owner||!world.RuntimeDefinition(id)||!SameOwner(world.RuntimeBody(id),body)||id==lastAccepted)continue;
+        lastAccepted=id;
         const auto p=world.Physics().GetTransform(body).position;
         const auto distance=glm::distance(glm::dvec3(p),glm::dvec3(request.origin));
         if(!Finite(p)||!std::isfinite(distance)||distance>request.radius)continue;

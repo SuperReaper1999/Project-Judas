@@ -116,7 +116,9 @@ void Context::install() {
         if (prototype) prototype->writable=prototype->configurable=false;
     }
     global.ptr->store("queueMicrotask",builtin("queueMicrotask"),false);
-    global.ptr->store("queueAsyncTask",builtin("queueAsyncTask"),false);
+    auto dispatch=builtin("queueAsyncTask");
+    dispatch.ptr->store("after",builtin("queueAsyncTask.after"),false);
+    global.ptr->store("queueAsyncTask",dispatch,false);
     standard=buildStandardLibrary(*this,{},{},{});
     // The engine wrapper calls through the same private namespace as the
     // lowering helpers. Aliasing the public global cannot expose this function.
@@ -358,6 +360,17 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         result.ptr->store("value",value);
         result.ptr->store("done",V(!more));
         return result;
+    }
+    if (name=="queueAsyncTask.after") {
+        auto setup=arg(a,0);
+        if (!setup.kind(Kind::Function)||(setup.ptr->flavor!=Flavor::Normal&&
+            setup.ptr->flavor!=Flavor::Method&&setup.ptr->flavor!=Flavor::Closure))
+            fail("queueAsyncTask.after requires a direct synchronous function");
+        if (jobs.size()>=maxJobs) throw Limit("microtask budget exceeded");
+        // Store the continuation in the holding slot of an async job.
+        // Finalizers have a holding too, but are never async jobs.
+        jobs.push_back({{},std::move(setup),true});
+        return {};
     }
     if (name=="queueMicrotask"||name=="queueAsyncTask") {
         auto task=arg(a,0);

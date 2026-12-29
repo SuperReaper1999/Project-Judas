@@ -63,6 +63,34 @@ export default class {
         step(source);
         if (!WorldPersistence::Capture(source, saved.participants, error)) throw std::runtime_error(error);
     }
+    // Exercise the participant reader with a new unpublished world per bad
+    // record set. No checksum failure can mask a slot validation regression.
+    auto reject = [&](std::string data, const char *reason, const char *label) {
+        auto chunks = saved.participants;
+        chunks.at("scripts").data = std::move(data);
+        RuntimeWorld candidate;
+        std::string failure;
+        if (!candidate.Build(scene, &resources, failure, nullptr, nullptr, true) ||
+            !WorldPersistence::Prepare(candidate, failure))
+            throw std::runtime_error(failure);
+        check(!WorldPersistence::Restore(candidate, chunks, failure) &&
+              failure.find(reason) != std::string::npos, label);
+    };
+    auto slotData = [&](SceneObjectId owner, uint64_t slot) {
+        SaveArchive archive;
+        uint32_t count = 2;
+        uint64_t original = 1;
+        std::string state = R"({"count":12})";
+        auto entity = first;
+        archive(count, entity, original, state, owner, slot, state);
+        return archive.bytes;
+    };
+    reject(slotData(first, 1), "saved script slot unavailable/duplicate", "duplicate script slot rejected");
+    reject(slotData(second, 7), "saved script slot unavailable/duplicate", "stale script slot rejected");
+    auto truncated = saved.participants.at("scripts").data;
+    truncated.pop_back();
+    reject(truncated, "truncated save string", "truncated script participant rejected");
+
     J policy = J::parse(R"({"format":1,"compatibility":"slot-test","version":1,
         "sources":[{"content":"","compatibility":"","version":0}],
         "steps":[{"from":0,"to":1,"operations":[{"kind":"scriptSlot","from":1,"to":7}]}]})");

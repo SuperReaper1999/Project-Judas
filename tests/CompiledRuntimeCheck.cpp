@@ -176,6 +176,30 @@ void jobLifetime() {
     bool failed=false;
     try { c.drainJobs(); } catch (const Fault &) { failed=true; }
     VERIFY(failed&&c.jobs.empty());
+    const auto after=c.get({c.globalValue("queueAsyncTask"),Value("after")});
+    auto repeat=c.function([](Context &ctx,const Value &task,const Value &,const List &){
+        return ctx.invoke(ctx.get({ctx.globalValue("queueAsyncTask"),Value("after")}),{},{task});
+    },{},"repeat",0,Flavor::Normal);
+    repeat.ptr->parent=repeat;
+    c.begin();
+    c.invoke(after,{},{repeat});
+    limited=false;
+    try { c.drainJobs(); }
+    catch (const Limit &e) { limited=std::string_view(e.what())=="microtask budget exceeded"; }
+    VERIFY(limited&&c.jobs.empty());
+    c.begin();
+    auto setup=c.function([](Context &,const Value &state,const Value &,const List &){
+        state.ptr->store("ready",Value(true));
+        return Value{};
+    },c.make(),"setup",0,Flavor::Normal);
+    WeakObject retained=setup.ptr;
+    c.invoke(after,{},{setup});
+    setup={};
+    c.collect();
+    VERIFY(!retained.expired());
+    const auto result=retained.lock()->parent;
+    c.drainJobs();
+    VERIFY(retained.expired()&&result.ptr->own("ready")->value.truth());
     std::cout<<"Microtask roots, bounded recursive jobs and fault isolation passed\n";
 }
 

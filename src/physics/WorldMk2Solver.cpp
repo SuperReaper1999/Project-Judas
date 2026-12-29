@@ -1535,7 +1535,7 @@ void PhysicsWorld::Impl::Mk2Solve(float dt, const PhysicsWorld::VelocityCoupling
                 body.rigidBody.orientation = next.orientation;
                 body.rigidBody.angularVelocity = body.rigidBody.IsPlanar()?realSpin:TransportAngularVelocity(body.rigidBody.inverseInertiaLocal,
                     oldOrientation, next.orientation, realSpin);
-                body.motion.SetRecorded(interval[i]);
+                body.motion.SetRecorded(std::move(interval[i]));
             } else if (s.kinematic && !kinematicPaths[s.slot].Segments().empty()) {
                 std::vector<RigidMotionSegment> local;
                 for (const auto& original : kinematicPaths[s.slot].Segments()) {

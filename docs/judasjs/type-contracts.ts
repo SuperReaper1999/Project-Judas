@@ -7,6 +7,11 @@ import {world, physics, Entity, LocalPlayer, engine, settings, scripts} from 'ju
 queueAsyncTask(async () => { await Promise.resolve(1); });
 // @ts-expect-error A synchronous task cannot be awaited by the dispatcher.
 queueAsyncTask(() => 1);
+queueAsyncTask.after(() => {});
+// @ts-expect-error Setup is synchronous.
+queueAsyncTask.after(async () => {});
+// @ts-expect-error Setup must return undefined.
+queueAsyncTask.after(() => 1);
 
 declare const owner: Entity;
 declare const player: LocalPlayer;

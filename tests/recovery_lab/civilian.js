@@ -35,12 +35,15 @@ function configure(r, trial) {
 
 function clearance(actor, floor, root, side) {
     const r = actor.ragdoll;
-    const status = r.recoveryStatus({position:[root.x,0,root.z],rotation:[0,0,0,1]});
-    if (status !== 'ready') return status;
-    // Reserve space to lift off the planted hand. Only the actor and the
-    // already identified flat floor are exempt from this local sweep.
-    const ignored = [actor,floor];
+    // Query the actual surface below the pivot. A different collider
+    // cannot substitute for the body carrying the measured hand loads.
+    const ignored = [actor];
     for (const name of bones) ignored.push(r.body(name));
+    const ground = physics.raycast(root,{x:0,y:-1,z:0},1.2,{ignored});
+    if (!ground || ground.entityId!==floor.id) return 'wrong-support';
+    const status = r.recoveryStatus({position:[root.x,ground.point.y,root.z],rotation:[0,0,0,1]});
+    if (status !== 'ready') return status;
+    ignored.push(floor);
     const hand = r.body('Hand'+side).transform.position;
     const hit = physics.sphereCast(hand,.18,{x:0,y:1,z:0},.42,{ignored});
     return hit ? 'hand-blocked' : 'ready';
@@ -54,7 +57,7 @@ export default class Civilian {
     }
     restore() { log('restored',this.state); }
     presentationUpdate() {
-        world.setView({position:{x:3.12,y:1.38,z:-2.08},rotation:{x:-.048,y:.839,z:.075,w:.537}});
+        world.setView({position:{x:3.12,y:1.38+(this.state.viewOffset??0),z:-2.08},rotation:{x:-.048,y:.839,z:.075,w:.537}});
     }
     release(reason) {
         this.state.released = this.state.frame;
@@ -68,6 +71,7 @@ export default class Civilian {
         const t = s.frame++, floor = world.entity('1');
         if (t === 0) {
             log('trial',trial);
+            this.state.viewOffset = e.transform.position.y;
             configure(r,trial);
             return;
         }
@@ -134,7 +138,8 @@ export default class Civilian {
             if (k===s.done+22) a.play('Walk');
             m.velocity = {x:0,y:m.velocity.y,z:k>=s.done+22 && k<s.done+95 ? -.85 : 0};
             if (k===s.done+95) a.play('Idle');
-            log('motor',[k,p.x,p.y,p.z,m.supported,a.info.clip]);
+            const state = m.state;
+            log('motor',[k,p.x,p.y,p.z,state.supported,a.info.clip,state.supportEntityId]);
             return;
         }
         const q = r.body('Pivot').transform.rotation;

@@ -95,9 +95,13 @@ def check(build, root, isolate=False, backend='vulkan'):
     script.write_text("""import {console, ui} from 'judas';
 export default class {
     start() {
-        this.elapsed = 0;
-        this.phase = '';
-        console.log('TRUSTED_MOD_FIRED');
+        let initial;
+        queueAsyncTask(async () => { initial = await Promise.resolve(0); });
+        queueAsyncTask.after(() => {
+            this.elapsed = initial;
+            this.phase = '';
+            console.log('TRUSTED_MOD_FIRED');
+        });
     }
     fixedUpdate(dt) { this.elapsed += dt; }
     uiUpdate() {

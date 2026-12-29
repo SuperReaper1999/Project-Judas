@@ -94,3 +94,26 @@ export function dispatch() {
     events.push('sync');
     return events;
 }
+
+export function setupOrder() {
+    const events=[];
+    const after=queueAsyncTask.after;
+    const ready=function() {
+        events.push(this===undefined,arguments.length,'first');
+        after(()=>{ events.push('last'); });
+        queueMicrotask(()=>events.push('next'));
+    };
+    for (const bad of [null,async ()=>{},function*(){},async function*(){},ready.bind(null),new Proxy(ready,{})]) {
+        try { after(bad); events.push(false); }
+        catch (error) { events.push(error instanceof TypeError); }
+    }
+    events.push(after(ready)===undefined);
+    queueAsyncTask(async ()=>{
+        events.push('start');
+        queueAsyncTask(async ()=>{ events.push(await 9); });
+        after(()=>{ events.push('second'); });
+        events.push(await 7);
+    });
+    queueMicrotask(()=>events.push('peer'));
+    return events;
+}

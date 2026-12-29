@@ -21,7 +21,6 @@ class EditorPluginHost {
     bool Reload();
     void Disable();
     enum class Action { None, Enable, Disable, Reload };
-    Action DrawMenu(const char *label, const std::string &blocker);
     bool NeedsSelection() const {
         return visible && Enabled() && plugin->abi != JUDAS_EDITOR_PLUGIN_ABI;
     }

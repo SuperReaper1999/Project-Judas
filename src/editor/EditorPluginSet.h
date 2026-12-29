@@ -4,14 +4,15 @@
 #include "EditorProcessJob.h"
 #include "EditorPluginSelection.h"
 #include "EditorSimulationJob.h"
+#include "FileBrowser.h"
 #include <memory>
 #include <vector>
 
-// Immutable for an editor session. Only activation and per-panel state change.
+// Session entries have stable addresses. Local additions follow their providers.
 class EditorPluginSet {
   public:
     struct Entry {
-        std::string id, path;
+        std::string id, path, bundleMetadata;
         unsigned version = 1;
         std::vector<Entry *> dependencies;
         EditorSimulationJob simulation;
@@ -22,7 +23,8 @@ class EditorPluginSet {
     ~EditorPluginSet();
     void Configure(const char *single, const char *list);
     bool Configured() const;
-    void DrawMenu();
+    void OpenManager() { openManager = true; }
+    void DrawManager();
     void AppendActions(std::vector<EditorAction> &, const EditorContext &) const;
     void DrawInspector(EditorContext &);
     bool OpenTool(const std::string &, EditorContext &);
@@ -37,7 +39,13 @@ class EditorPluginSet {
     std::string Blocker(const Entry &) const;
     bool Act(Entry &, EditorPluginHost::Action);
     void Retire(Entry &);
+    bool AddBundle(const std::string &manifest);
+    void DrawPluginRow(Entry &entry);
     std::vector<std::unique_ptr<Entry>> entries;
     std::vector<Entry *> order;
-    std::string error;
+    EditorFileBrowser browser;
+    std::string error, notice, lastDirectory;
+    Entry *pending = nullptr;
+    EditorPluginHost::Action pendingAction = EditorPluginHost::Action::None;
+    bool openManager = false;
 };

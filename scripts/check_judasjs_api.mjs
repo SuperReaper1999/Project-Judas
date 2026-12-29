@@ -100,6 +100,15 @@ function declarations(nodes){for(const n of nodes){
 // Match them against the separate compiled standard-library reflection test.
 const globals=JSON.parse(fs.readFileSync(path.join(root,'tests/compiled_language/standard_library.json'),'utf8'));
 declarations(decl.statements.filter(n=>{
+ if(ts.isModuleDeclaration(n)&&name(n.name)==='queueAsyncTask'){
+  for(const member of n.body.statements){
+   const label=name(member.name), call=signature(member);
+   if(!ts.isFunctionDeclaration(member)||!globals.some(([id,kind,,fn,arity])=>
+      id==='queueAsyncTask.'+label&&kind==='function'&&fn===label&&arity===call.minimum&&arity===call.maximum))
+    throw Error('Unknown or mismatched queueAsyncTask member: '+label);
+  }
+  return false;
+ }
  if(!ts.isFunctionDeclaration(n))return true;
  const key=name(n.name), call=signature(n);
  if(key==='eval'||!globals.some(([id,kind,,label,arity])=>id===key&&kind==='function'&&label===key&&

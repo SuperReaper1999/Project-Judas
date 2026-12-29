@@ -152,7 +152,7 @@ def read_log(path, graphics, cold):
     return rows
 
 
-def verify(rows, side, refusal, cold):
+def verify(rows, side, refusal, cold, *, committed=False):
     if not cold:
         fall = rows['fall']
         assert len(fall) >= 18 and all(p[5]>4 and p[6]<.12 and p[7]<.45 for p in fall[-18:])
@@ -203,13 +203,18 @@ def verify(rows, side, refusal, cold):
         result['refusal'] = release
         return result
     assert 'release' not in rows
-    decision, = rows['admit']
-    assert decision[1:3] == ['ready','B' if side=='A' else 'A']
-    k = decision[0]
-    if not cold:
-        assert all(r[3 if side=='A' else 2]>.1 for r in rise[k-4:k])
+    if committed:
+        assert cold and restored['admitted'] and restored['loaded'] == 4
+        assert 'admit' not in rows
+        decision = 'restored'
     else:
-        assert 0 < restored['loaded'] < 4 and not restored.get('admitted')
+        decision, = rows['admit']
+        assert decision[1:3] == ['ready','B' if side=='A' else 'A']
+        k = decision[0]
+        if not cold:
+            assert all(r[3 if side=='A' else 2]>.1 for r in rise[k-4:k])
+        else:
+            assert 0 < restored['loaded'] < 4 and not restored.get('admitted')
     assert rows['returnCheck'] == [[rise[-1][0],'ready']]
     assert len(rise)>=24 and all(r[1]>.985 and min(r[4:6])>0 for r in rise[-24:])
     motor = rows['motor']

@@ -90,13 +90,18 @@ MaterialDefinition MaterialSettings(const MaterialDefinition& d){
 namespace {
 const char* kMaterialMaps[]={"baseColor","metallicRoughness","normal","occlusion","emissive"};
 using Json=nlohmann::json;
-}
-MaterialOverride ComposeMaterialOverrides(const MaterialOverride& a,const MaterialOverride& b){
- auto r=a;
+// The resolver owns its accumulator. Keep inherited texture strings in place
+// while applying successive layers, including explicit empty replacements.
+void OverlayMaterialOverrides(MaterialOverride& r,const MaterialOverride& b){
 #define OVERRIDE(name) if(b.name)r.name=b.name
  OVERRIDE(baseColor);OVERRIDE(metallic);OVERRIDE(roughness);OVERRIDE(emissiveIntensity);OVERRIDE(emissive);OVERRIDE(uvScale);OVERRIDE(uvOffset);OVERRIDE(alpha);OVERRIDE(alphaCutoff);OVERRIDE(normalStrength);OVERRIDE(occlusionStrength);OVERRIDE(doubleSided);
 #undef OVERRIDE
  for(size_t i=0;i<5;++i)if(b.textures[i])r.textures[i]=b.textures[i];
+}
+}
+MaterialOverride ComposeMaterialOverrides(const MaterialOverride& a,const MaterialOverride& b){
+ auto r=a;
+ OverlayMaterialOverrides(r,b);
  return r;
 }
 bool MaterialOverrideEmpty(const MaterialOverride& o){return !o.baseColor&&!o.metallic&&!o.roughness&&!o.emissiveIntensity&&!o.emissive&&!o.uvScale&&!o.uvOffset&&!o.alpha&&!o.alphaCutoff&&!o.normalStrength&&!o.occlusionStrength&&!o.doubleSided&&std::none_of(o.textures.begin(),o.textures.end(),[](auto& t){return t.has_value();});}
@@ -145,7 +150,7 @@ bool DecodeMaterialOverrides(const std::string& text,MaterialOverride& out,std::
  return true;}
 MaterialSlot ResolveRenderMaterial(const SceneRenderComponent& render,unsigned slot,const std::string& part,const std::string& sourceKey){
  MaterialSlot result;result.overrides=render.instanceOverrides;
- auto apply=[&](const MaterialSlot& v){if(v.useSource||!v.asset.empty())result.asset=v.asset;result.overrides=ComposeMaterialOverrides(result.overrides,v.overrides);};
+ auto apply=[&](const MaterialSlot& v){if(v.useSource||!v.asset.empty())result.asset=v.asset;OverlayMaterialOverrides(result.overrides,v.overrides);};
  if(!sourceKey.empty()){
   auto it=render.sourceMaterials.find(sourceKey);
   if(it!=render.sourceMaterials.end())apply(it->second);

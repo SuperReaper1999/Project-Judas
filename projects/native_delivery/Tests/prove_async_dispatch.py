@@ -14,14 +14,22 @@ export default class {
     }
     start() {
         if (this.loaded) throw new Error('unexpected restart');
+        let score, bonus;
+        queueAsyncTask.after(()=>{
+            this.state.score=score;
+            this.bonus=bonus;
+        });
+        queueAsyncTask(async ()=>{ score=await Promise.resolve(41); });
         queueAsyncTask(async ()=>{
-            this.state.score=await 41;
-            this.bonus=await Promise.resolve(1);
+            queueAsyncTask(async ()=>{ bonus=await 1; });
         });
     }
     restore() {
         if (!this.loaded || this.state.score!==41) throw new Error('missing saved score');
-        queueAsyncTask(async ()=>{ this.bonus=await 2; });
+        if (this.bonus!==undefined) throw new Error('temporary field survived load');
+        let bonus;
+        queueAsyncTask(async ()=>{ bonus=await 2; });
+        queueAsyncTask.after(()=>{ this.bonus=bonus; });
     }
     uiUpdate() {
         if (!this.seen) {
@@ -30,12 +38,31 @@ export default class {
         }
     }
     update() {
+        const cancelled=()=>{ console.log('DISPATCH unexpected setup'); };
         if (input.pressed('jump')) {
+            queueAsyncTask.after(cancelled);
             queueAsyncTask(async ()=>{ await 1; throw new Error('first dispatch failed'); });
             queueAsyncTask(async ()=>{ throw new Error('second dispatch failed'); });
         }
-        if (input.pressed('move_forward'))
+        if (input.pressed('move_forward')) {
             queueAsyncTask(async ()=>{ await new Promise(()=>{}); });
+            queueAsyncTask.after(cancelled);
+        }
+        if (input.pressed('move_backward')) {
+            queueAsyncTask.after(()=>{
+                queueMicrotask(cancelled);
+                throw new Error('setup failed');
+            });
+            queueAsyncTask.after(cancelled);
+        }
+        if (input.pressed('strafe_left')) {
+            queueAsyncTask.after(()=>Promise.resolve(1));
+            queueAsyncTask.after(cancelled);
+        }
+        if (input.pressed('strafe_right')) {
+            queueAsyncTask.after(cancelled);
+            queueMicrotask(()=>{ throw new Error('peer failed'); });
+        }
     }
 }
 """
@@ -70,6 +97,10 @@ def prove(sdk, fixture, work):
         raise RuntimeError('check or export failed')
     for mode, args in [('host', [sdk / 'judas', manifest]),
                        ('player', [package / 'judas', package / 'game.judasproj'])]:
+        if mode == 'player':
+            game.rename(work / 'original-hidden')
+            env.pop('JUDAS_ENGINE_ROOT', None)
+            env['PATH'] = '/nonexistent'
         env['XDG_DATA_HOME'] = str(work / mode)
         for case, route, expected in [
             ('save', 'SAVE_SLOT test-dispatch 5\nWAIT_SERVICES save 30000 5\n', ['start 42']),
@@ -78,6 +109,12 @@ def prove(sdk, fixture, work):
              ['start 42']),
             ('pending', 'ACTION move_forward 1 2 3\nEXPECT_SCRIPT_FAULT 2 12 13 1 microtask '
                         '"queueAsyncTask did not settle at checkpoint"\n', ['start 42']),
+            ('throw', 'ACTION move_backward 1 2 3\nEXPECT_SCRIPT_FAULT 2 12 13 1 microtask '
+                      '"setup failed"\n', ['start 42']),
+            ('return', 'ACTION strafe_left 1 2 3\nEXPECT_SCRIPT_FAULT 2 12 13 1 microtask '
+                       '"queueAsyncTask.after callback must return undefined"\n', ['start 42']),
+            ('peer', 'ACTION strafe_right 1 2 3\nEXPECT_SCRIPT_FAULT 2 12 13 1 microtask '
+                     '"peer failed"\n', ['start 42']),
         ]:
             name = mode + '-' + case
             code, log = run(name, args, route)

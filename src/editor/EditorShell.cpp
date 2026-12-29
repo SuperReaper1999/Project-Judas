@@ -32,9 +32,8 @@ void EditorShell::RegisterPanels(EditorSceneViewport &scene, EditorPlaySession &
     RegisterEditorCorePanels(panels, plugins);
     RegisterEditorToolPanels(panels, tools);
     plugins.Configure(std::getenv("JUDAS_EDITOR_PLUGIN"), std::getenv("JUDAS_EDITOR_PLUGINS"));
-    if (plugins.Configured())
-        panels.Add({"external-panel", "Editor plugins", "Project", kEditorAllPanelPhases, nullptr},
-                   [this](auto &context) { plugins.Draw(context); });
+    panels.Add({"external-panel", "Editor plugins", "Project", kEditorAllPanelPhases, nullptr},
+               [this](auto &context) { plugins.Draw(context); });
 }
 void EditorShell::Destroy(Renderer &renderer) {
     plugins.Shutdown();
@@ -63,9 +62,12 @@ void EditorShell::Draw(EditorContext &c, EditorPreferences &preferences) {
     ImGui::BeginDisabled(stopped);
     DrawEditorMainMenu(c.document, c.panels, c.requests, [&] {
         panels.DrawWindowMenu(c);
-        plugins.DrawMenu();
+        if (ImGui::MenuItem("Editor plugins..."))
+            plugins.OpenManager();
     });
     ImGui::EndDisabled();
+    if (!stopped)
+        plugins.DrawManager();
     workspace.BeginFrame(c.panels, preferences);
     ImGui::BeginDisabled(stopped);
     DrawEditorWorkspaceChrome(c.document, c.panels, c.requests, [&] {
@@ -114,6 +116,8 @@ void EditorShell::DrawCommands(EditorContext &c) {
     actions.push_back({"asset.details", "Inspect selected asset", "Show the selected asset in Details.",
                        "Content", "edit shared material", blocked.empty() && !c.assets.Find(c.panels.browserSelection)
                            ? "Select an asset first." : blocked});
+    actions.push_back({"editor.plugins", "Manage editor plugins", "Find and enable trusted local bundles.",
+                       "Plugins", "Find Plugins", {}});
     panels.AppendActions(actions, c.phase);
     plugins.AppendActions(actions, c);
     const auto id = palette.Choose(actions);
@@ -121,6 +125,8 @@ void EditorShell::DrawCommands(EditorContext &c) {
         panels.SetVisible(c, id.substr(6), true);
     else if (id.rfind("tool.", 0) == 0)
         plugins.OpenTool(id.substr(5), c);
+    else if (id == "editor.plugins")
+        plugins.OpenManager();
     else if (id.rfind("plugin.", 0) == 0)
         plugins.Reveal(id.substr(7), c.panels.focusCommandWindow);
     else if (id == "asset.tools" || id == "asset.details")

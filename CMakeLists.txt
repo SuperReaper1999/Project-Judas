@@ -718,6 +718,16 @@ judas_warnings(judas_editor_core)
 add_executable(judas_editor src/editor/EditorMain.cpp)
 target_link_libraries(judas_editor PRIVATE judas_editor_core)
 judas_warnings(judas_editor)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_library(judas_plugin_counter_fixture MODULE EXCLUDE_FROM_ALL tools/editor-plugin/Counter.c)
+    target_include_directories(judas_plugin_counter_fixture PRIVATE src/editor)
+    add_executable(judas_editor_plugin_manager_tests EXCLUDE_FROM_ALL tests/editor-plugin/Manager.cpp)
+    target_link_libraries(judas_editor_plugin_manager_tests PRIVATE judas_editor_core)
+    target_compile_definitions(judas_editor_plugin_manager_tests PRIVATE
+        COUNTER_FIXTURE="$<TARGET_FILE:judas_plugin_counter_fixture>")
+    add_dependencies(judas_editor_plugin_manager_tests judas_plugin_counter_fixture)
+    judas_warnings(judas_editor_plugin_manager_tests)
+endif()
 include(cmake/JudasNativePlay.cmake)
 
 # Milestone 30: the scene authoring tool that writes the shipped demonstration
@@ -1326,6 +1336,8 @@ target_link_libraries(judas_deformable_tests PRIVATE judas_engine)
 # M62 generic immutable topology preparation; no GL or alternate solver.
 add_executable(judas_deformable_bake tools/DeformableBake.cpp)
 target_link_libraries(judas_deformable_bake PRIVATE judas_engine)
+add_executable(judas_drop_skin EXCLUDE_FROM_ALL tools/validation/workshop_drop/DropSkin.cpp)
+target_link_libraries(judas_drop_skin PRIVATE judas_engine)
 add_executable(judas_deformable_performance_tests tests/DeformablePerformanceTests.cpp)
 target_link_libraries(judas_deformable_performance_tests PRIVATE judas_engine)
 

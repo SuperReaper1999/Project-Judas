@@ -8,6 +8,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <stdexcept>
 
 namespace {
@@ -23,6 +24,98 @@ bool SameLibrary(const std::string &a, const std::string &b) {
     namespace fs = std::filesystem;
     std::error_code ec;
     return fs::path(a).lexically_normal() == fs::path(b).lexically_normal() || fs::equivalent(a, b, ec);
+}
+
+using Entry = EditorPluginSet::Entry;
+
+Json Parse(const std::string &raw) {
+    std::vector<std::string> fields[4];
+    return Json::parse(raw, [&](int depth, Json::parse_event_t event, Json &value) {
+        if (depth > 4)
+            throw std::invalid_argument("Unexpected nested plugin configuration.");
+        if (event == Json::parse_event_t::object_start && depth < 3)
+            fields[depth + 1].clear();
+        if (event == Json::parse_event_t::key && depth < 4) {
+            auto &keys = fields[depth];
+            auto key = value.get<std::string>();
+            if (std::find(keys.begin(), keys.end(), key) != keys.end())
+                throw std::invalid_argument("Duplicate plugin field: " + key);
+            keys.push_back(key);
+        }
+        return true;
+    });
+}
+
+std::unique_ptr<Entry> ReadEntry(const Json &item, const std::vector<std::unique_ptr<Entry>> &entries) {
+    if (!item.is_object() || !item.contains("id") || !item.contains("path") ||
+        item.size() != 2 + item.count("version") + item.count("requires"))
+        throw std::invalid_argument("Expected id, path and optional version and requires.");
+    auto id = item.at("id").get<std::string>();
+    auto path = item.at("path").get<std::string>();
+    if (id.empty() || id.size() > 64 ||
+        id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-") != std::string::npos)
+        throw std::invalid_argument("Expected a lowercase plugin ID of 1-64 letters, digits, ._-");
+    if (std::any_of(entries.begin(), entries.end(), [&](const auto &e) { return e->id == id; }))
+        throw std::invalid_argument("Duplicate plugin ID: " + id);
+    if (path.empty() || path.front() != '/' || path.find('\0') != std::string::npos)
+        throw std::invalid_argument("Expected an absolute library path for " + id);
+    for (const auto &other : entries)
+        if (SameLibrary(other->path, path))
+            throw std::invalid_argument("Duplicate library: " + other->id + " and " + id);
+    auto entry = std::make_unique<Entry>();
+    entry->id = id;
+    entry->path = path;
+    if (item.contains("version"))
+        entry->version = Version(item.at("version"));
+    entry->host.Configure(path.c_str(), id);
+    return entry;
+}
+
+template<class Lookup>
+void Resolve(Entry &entry, const Json &item, Lookup find) {
+    if (!item.contains("requires"))
+        return;
+    const auto &deps = item.at("requires");
+    if (!deps.is_object())
+        throw std::invalid_argument("Expected a map of dependency IDs to versions.");
+    for (auto it = deps.begin(); it != deps.end(); ++it) {
+        auto *dep = find(it.key());
+        const auto version = Version(it.value());
+        if (!dep)
+            throw std::invalid_argument(entry.id + " missing dependency: " + it.key());
+        if (dep->version != version)
+            throw std::invalid_argument(entry.id + " requires " + dep->id + " version " +
+                                        std::to_string(version));
+        entry.dependencies.push_back(dep);
+    }
+}
+
+// Read only the selected kit manifest. Never probe a library with dlopen.
+Json ReadBundle(const std::filesystem::path &manifest) {
+    namespace fs = std::filesystem;
+    if (!manifest.is_absolute() || manifest.filename() != "plugin.json")
+        throw std::invalid_argument("Choose a bundle's plugin.json file.");
+    const auto directory = fs::canonical(manifest.parent_path());
+    const auto library = directory / "plugin.so";
+    const auto file = directory / "plugin.json";
+    for (const auto &path : {file, library})
+        if (!fs::is_regular_file(fs::symlink_status(path)))
+            throw std::invalid_argument("Expected a regular, non-symlink file at " + path.string());
+    std::ifstream stream(file, std::ios::binary);
+    std::string raw(16385, '\0');
+    stream.read(raw.data(), raw.size());
+    if (stream.bad() || !stream.eof())
+        throw std::invalid_argument("Cannot read plugin.json or it exceeds 16 KiB.");
+    raw.resize(stream.gcount());
+    if (raw.find('\0') != std::string::npos)
+        throw std::invalid_argument("Unexpected NUL in plugin.json.");
+    auto item = Parse(raw);
+    if (!item.is_object() || !item.contains("schema") || !item["schema"].is_number_unsigned() ||
+        item["schema"] != 1 || !item.contains("version") || item.contains("path"))
+        throw std::invalid_argument("Expected schema 1, id, version and optional requires in plugin.json.");
+    item.erase("schema");
+    item["path"] = library.string();
+    return item;
 }
 } // namespace
 
@@ -46,9 +139,14 @@ void EditorPluginSet::Configure(const char *single, const char *list) {
     order.clear();
     entries.clear();
     error.clear();
+    notice.clear();
+    pending = nullptr;
+    openManager = false;
+    browser = {};
     try {
         if (!list || !*list) {
             auto &legacy = entries.emplace_back(std::make_unique<Entry>());
+            legacy->path = single ? single : "";
             legacy->host.Configure(single);
             order.push_back(legacy.get());
         } else {
@@ -56,63 +154,14 @@ void EditorPluginSet::Configure(const char *single, const char *list) {
                 throw std::invalid_argument("Set only one of JUDAS_EDITOR_PLUGIN and JUDAS_EDITOR_PLUGINS.");
             if (std::strlen(list) > 16384)
                 throw std::invalid_argument("Plugin list exceeds 16 KiB.");
-            std::vector<std::string> fields[4];
-            const auto config = Json::parse(list, [&](int depth, Json::parse_event_t event, Json &value) {
-                if (depth > 4)
-                    throw std::invalid_argument("Unexpected nested plugin configuration.");
-                if (event == Json::parse_event_t::object_start && depth < 3)
-                    fields[depth + 1].clear();
-                if (event == Json::parse_event_t::key && depth < 4) {
-                    auto &keys = fields[depth];
-                    auto key = value.get<std::string>();
-                    if (std::find(keys.begin(), keys.end(), key) != keys.end())
-                        throw std::invalid_argument("Duplicate plugin field: " + key);
-                    keys.push_back(key);
-                }
-                return true;
-            });
+            const auto config = Parse(list);
             if (!config.is_array() || config.empty() || config.size() > 8)
                 throw std::invalid_argument("Expected a list of 1 to 8 plugins.");
             for (const auto &item : config) {
-                if (!item.is_object() || !item.contains("id") || !item.contains("path") ||
-                    item.size() != 2 + item.count("version") + item.count("requires"))
-                    throw std::invalid_argument("Expected id, path and optional version and requires.");
-                auto id = item.at("id").get<std::string>();
-                auto path = item.at("path").get<std::string>();
-                if (id.empty() || id.size() > 64 ||
-                    id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-") != std::string::npos)
-                    throw std::invalid_argument("Expected a lowercase plugin ID of 1-64 letters, digits, ._-");
-                if (Find(id))
-                    throw std::invalid_argument("Duplicate plugin ID: " + id);
-                if (path.empty() || path.front() != '/' || path.find('\0') != std::string::npos)
-                    throw std::invalid_argument("Expected an absolute library path for " + id);
-                for (const auto &other : entries)
-                    if (SameLibrary(other->path, path))
-                        throw std::invalid_argument("Duplicate library: " + other->id + " and " + id);
-                auto &entry = entries.emplace_back(std::make_unique<Entry>());
-                entry->id = id;
-                entry->path = path;
-                if (item.contains("version"))
-                    entry->version = Version(item.at("version"));
-                entry->host.Configure(path.c_str(), id);
+                entries.push_back(ReadEntry(item, entries));
             }
             for (size_t i = 0; i < entries.size(); ++i) {
-                if (!config[i].contains("requires"))
-                    continue;
-                const auto &deps = config[i].at("requires");
-                if (!deps.is_object())
-                    throw std::invalid_argument("Expected a map of dependency IDs to versions.");
-                auto &entry = *entries[i];
-                for (auto it = deps.begin(); it != deps.end(); ++it) {
-                    auto *dep = Find(it.key());
-                    const auto version = Version(it.value());
-                    if (!dep)
-                        throw std::invalid_argument(entry.id + " missing dependency: " + it.key());
-                    if (dep->version != version)
-                        throw std::invalid_argument(entry.id + " requires " + dep->id + " version " +
-                                                    std::to_string(version));
-                    entry.dependencies.push_back(dep);
-                }
+                Resolve(*entries[i], config[i], [this](const auto &id) { return Find(id); });
             }
             // Stable topological draw order and reverse shutdown, including diamonds.
             auto added = [&](Entry *e) { return std::find(order.begin(), order.end(), e) != order.end(); };
@@ -169,6 +218,19 @@ bool EditorPluginSet::Act(Entry &entry, EditorPluginHost::Action action) {
         entry.host.Disable();
         return true;
     }
+    if (!entry.bundleMetadata.empty()) {
+        try {
+            auto file = std::filesystem::path(entry.path).parent_path() / "plugin.json";
+            if (ReadBundle(file).dump() != entry.bundleMetadata)
+                throw std::invalid_argument("Bundle metadata changed. Restart and add it again.");
+            for (auto *other : order)
+                if (other != &entry && SameLibrary(entry.path, other->path))
+                    throw std::invalid_argument("Duplicate library: " + other->id);
+        } catch (const std::exception &e) {
+            notice = e.what();
+            return false;
+        }
+    }
     return action == Action::Enable ? entry.host.Enable() : entry.host.Reload();
 }
 
@@ -186,21 +248,153 @@ void EditorPluginSet::Retire(Entry &entry) {
     entry.process.Reset();
 }
 
-void EditorPluginSet::DrawMenu() {
-    if (!Configured())
-        return;
-    const bool legacy = !entries.empty() && entries.front()->id.empty();
-    if (!legacy && !ImGui::BeginMenu("Editor plugins"))
-        return;
-    if (!error.empty())
-        ImGui::TextUnformatted(error.c_str());
-    for (auto *e : order) {
-        auto action = e->host.DrawMenu(legacy ? "Editor plugin" : e->id.c_str(), Blocker(*e));
-        if (action != EditorPluginHost::Action::None)
-            Act(*e, action);
+bool EditorPluginSet::AddBundle(const std::string &manifest) {
+    notice.clear();
+    try {
+        if (!error.empty() || (Configured() && entries.front()->id.empty()))
+            throw std::invalid_argument("Restart without the conflicting launch configuration first.");
+        if (entries.size() >= 8)
+            throw std::invalid_argument("At most eight plugins per session.");
+        auto item = ReadBundle(manifest);
+        auto entry = ReadEntry(item, entries);
+        // New bundles can only depend on existing entries, so insertion cannot introduce a cycle.
+        Resolve(*entry, item, [this](const auto &id) { return id.empty() ? nullptr : Find(id); });
+        entry->bundleMetadata = item.dump();
+        entry->host.beforeUnload = [this, ptr = entry.get()] { Retire(*ptr); };
+        if (!Configured()) {
+            // Replace the empty legacy slot only after validation succeeds.
+            order.clear();
+            entries.clear();
+        }
+        entries.push_back(std::move(entry));
+        order.push_back(entries.back().get());
+        return true;
+    } catch (const std::exception &e) {
+        notice = e.what();
+        return false;
     }
-    if (!legacy)
-        ImGui::EndMenu();
+}
+
+void EditorPluginSet::DrawPluginRow(Entry &entry) {
+    using Action = EditorPluginHost::Action;
+    auto &host = entry.host;
+    ImGui::PushID(entry.id.c_str());
+    const auto blocker = Blocker(entry);
+    if (entry.id.empty())
+        ImGui::TextWrapped("%s", std::filesystem::path(entry.path).filename().string().c_str());
+    else
+        ImGui::TextWrapped("%s   v%u", entry.id.c_str(), entry.version);
+    bool enabled = host.Enabled();
+    ImGui::BeginDisabled(!blocker.empty());
+    if (ImGui::Checkbox(host.Enabled() ? "Enabled###enabled" : "Disabled###enabled", &enabled)) {
+        notice.clear();
+        if (enabled) {
+            pending = &entry;
+            pendingAction = Action::Enable;
+        } else {
+            Act(entry, Action::Disable);
+        }
+    }
+    ImGui::EndDisabled();
+
+    if (!host.Enabled() && host.Error().empty()) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("ABI unchecked until enabled");
+    }
+    if (host.Enabled()) {
+        ImGui::SameLine();
+        bool visible = host.Visible();
+        if (ImGui::Checkbox("Show panel", &visible))
+            host.ShowPanel(visible);
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!blocker.empty());
+        if (ImGui::Button("Reload")) {
+            pending = &entry;
+            pendingAction = Action::Reload;
+        }
+        ImGui::EndDisabled();
+    }
+    ImGui::TextWrapped("%s", entry.path.c_str());
+    if (!blocker.empty())
+        ImGui::TextWrapped("%s", blocker.c_str());
+    if (!host.Error().empty())
+        ImGui::TextWrapped("%s", host.Error().c_str());
+    ImGui::Separator();
+    ImGui::PopID();
+}
+
+void EditorPluginSet::DrawManager() {
+    using Action = EditorPluginHost::Action;
+    if (openManager) {
+        ImGui::OpenPopup("Editor plugins");
+        openManager = false;
+    }
+    ImGui::SetNextWindowSize({720, 500}, ImGuiCond_Appearing);
+    if (!ImGui::BeginPopupModal("Editor plugins", nullptr, ImGuiWindowFlags_NoSavedSettings))
+        return;
+
+    ImGui::TextWrapped("This session only, across projects. Checking a plugin asks for permission to run native code.");
+    const bool legacy = error.empty() && Configured() && entries.front()->id.empty();
+    ImGui::BeginDisabled(!error.empty() || legacy || entries.size() >= 8);
+    if (ImGui::Button("Find Plugins")) {
+        notice.clear();
+        browser.Open(EditorFileBrowser::Target::Import, EditorFileBrowser::Mode::OpenFile, lastDirectory, ".json");
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (!error.empty())
+        ImGui::TextWrapped("Fix the launch configuration and restart.");
+    else if (legacy)
+        ImGui::TextWrapped("Restart without JUDAS_EDITOR_PLUGIN to add bundles.");
+    else if (entries.size() >= 8)
+        ImGui::TextWrapped("Eight plugins configured. Restart with fewer to add more.");
+    else
+        ImGui::TextDisabled("Choose plugin.json beside plugin.so. Add dependencies first.");
+
+    const bool choosing = browser.Active();
+    if (choosing) {
+        if (auto choice = browser.Draw(); choice && !choice->path.empty()) {
+            lastDirectory = std::filesystem::path(choice->path).parent_path().string();
+            if (AddBundle(choice->path))
+                notice = "Added " + entries.back()->id + " (disabled).";
+        }
+    }
+
+    ImGui::BeginChild("Plugin list", {0, -ImGui::GetFrameHeightWithSpacing()}, true);
+    if (!error.empty())
+        ImGui::TextWrapped("%s", error.c_str());
+    if (!notice.empty())
+        ImGui::TextWrapped("%s", notice.c_str());
+    if (!Configured())
+        ImGui::TextDisabled("No plugins configured.");
+    for (auto *entry : order)
+        if (entry->host.Configured())
+            DrawPluginRow(*entry);
+    ImGui::EndChild();
+    if (ImGui::Button("Done") || (!pending && !choosing && ImGui::IsKeyPressed(ImGuiKey_Escape)))
+        ImGui::CloseCurrentPopup();
+
+    if (pending && !ImGui::IsPopupOpen("Trust native plugin?"))
+        ImGui::OpenPopup("Trust native plugin?");
+    if (pending && ImGui::BeginPopupModal("Trust native plugin?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 32 * ImGui::GetFontSize());
+        ImGui::TextUnformatted("Only load code you trust. It runs with your permissions before ABI checks.");
+        ImGui::TextUnformatted(pending->path.c_str());
+        ImGui::PopTextWrapPos();
+        const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+        ImGui::SameLine();
+        const bool accept = ImGui::Button(pendingAction == Action::Enable ? "Enable trusted plugin" : "Reload trusted plugin");
+        if (cancel || accept) {
+            if (!cancel) {
+                notice.clear();
+                Act(*pending, pendingAction);
+            }
+            pending = nullptr;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::EndPopup();
 }
 
 namespace {

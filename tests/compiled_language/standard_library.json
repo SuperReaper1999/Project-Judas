@@ -200,6 +200,7 @@
   ["isFinite","function",null,"isFinite",1],
   ["queueMicrotask","function",null,"queueMicrotask",1],
   ["queueAsyncTask","function",null,"queueAsyncTask",1],
+  ["queueAsyncTask.after","function","-cw","after",1],
   ["decodeURI","function",null,"decodeURI",1],
   ["decodeURIComponent","function",null,"decodeURIComponent",1],
   ["encodeURI","function",null,"encodeURI",1],

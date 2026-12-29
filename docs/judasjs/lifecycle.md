@@ -150,6 +150,43 @@ pending work between slots. Use normal async helpers with explicit rejection
 handling for work that spans callbacks. Only plain saved state survives
 a world load.
 
+### Run setup after queued work succeeds
+
+Use `queueAsyncTask.after(setup)` to run synchronous setup once all dispatches
+in the current batch fulfill. For example, stage values in locals so a failed
+task cannot publish half a level configuration.
+
+```js
+export default class {
+  constructor() { this.state = {score: 0}; }
+  start() {
+    let points, multiplier;
+    queueAsyncTask(async () => { points = await Promise.resolve(5); });
+    queueAsyncTask(async () => { multiplier = await Promise.resolve(2); });
+    queueAsyncTask.after(() => {
+      this.state.score = points * multiplier;
+      this.label = String(this.state.score);
+    });
+  }
+  restore() { this.label = String(this.state.score); }
+}
+```
+
+Registration returns `undefined`. Pass a direct ordinary function, method or
+arrow. The callback gets no arguments or receiver and must return `undefined`.
+It runs even if there were no tasks. Ordinary jobs, including jobs added while
+draining, run first. The engine checks dispatched promises in dispatch order,
+then calls the setup callbacks in registration order. Work queued by setup
+runs in the next batch at the same checkpoint, under the same job and
+instruction limits.
+
+A thrown job, rejected or pending dispatch, or exhausted budget skips unstarted
+setup. A setup exception or invalid return faults the slot and discards the
+remaining callbacks and queued work. Earlier effects and independently retained
+promises are unaffected. Keep the setup finite and within the current callback's
+allowed operations. Loading a world skips `start`. Save plain data and rebuild
+temporary fields in `restore`. No jobs or suspended frames are saved.
+
 ### Microtasks within a callback
 
 `queueMicrotask(fn)` and Promise reactions run in FIFO order after the

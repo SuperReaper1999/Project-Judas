@@ -6,6 +6,10 @@
  */
 /** Queue a direct async function. Its promise must settle within this checkpoint. */
 declare function queueAsyncTask(task: () => Promise<unknown>): void;
+declare namespace queueAsyncTask {
+  /** Run after the current batch drains and all dispatched tasks fulfill. */
+  function after(setup: () => undefined): void;
+}
 
 declare module "judas" {
   /** Optional native utility decisions; project scripts own sensing and action execution. */

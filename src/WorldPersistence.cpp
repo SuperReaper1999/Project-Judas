@@ -518,7 +518,32 @@ bool WorldPersistence::CapturePrepared(RuntimeWorld& w,std::map<std::string,Save
  SaveArchive sleeping;std::vector<BodyHandle> sleepBodies;
  for(auto h:w.Physics().AliveBodies())if(w.Physics().IsDynamicBody(h)&&w.EntityIdOfBody(h)&&includeBody(h))sleepBodies.push_back(h);
  auto sleepCount=count(sleeping,sleepBodies.size());for(uint32_t i=0;i<sleepCount;++i){auto id=w.EntityIdOfBody(sleepBodies[i]);sleeping(id);w.Physics().PersistSleep(sleeping,sleepBodies[i]);}
- chunks["sleep"]={1,std::move(sleeping.bytes)};SaveArchive scripts;auto records=w.Scripts()?w.Scripts()->Capture(true):std::vector<ScriptStateRecord>{};for(auto& o:w.ScriptObjects())if(!w.IsTransientEntity(o.id))for(auto& slot:o.scripts)if(slot.enabled){scripts.Require(std::any_of(records.begin(),records.end(),[&](const auto& r){return r.entity==o.id&&r.slot==slot.id;}),"required script instance not initialized: entity "+std::to_string(o.id)+" slot "+std::to_string(slot.id)+"; retry after lifecycle boundary");}records.erase(std::remove_if(records.begin(),records.end(),[&](const auto& r){return w.IsTransientEntity(r.entity);}),records.end());auto n=count(scripts,records.size(),4096);for(uint32_t i=0;i<n;++i){auto& r=records[i];scripts(r.entity,r.slot,r.json);std::string e;scripts.Require(ScriptSystem::ValidateJson(r.json,e),"required script state capture failed: entity "+std::to_string(r.entity)+" slot "+std::to_string(r.slot)+": "+e);}chunks["scripts"]={1,std::move(scripts.bytes)};if(w.view&&(w.view->nearPlane!=.1f||w.view->farPlane!=500.f||w.view->lens!=CameraLens{})){SaveArchive v;v(w.view->nearPlane,w.view->farPlane);if(w.view->lens!=CameraLens{})v(w.view->lens);chunks["view-projection"]={w.view->lens==CameraLens{}?1u:2u,std::move(v.bytes)};}return true;}catch(const std::exception& e){error=e.what();return false;}}
+ chunks["sleep"]={1,std::move(sleeping.bytes)};
+ SaveArchive scripts;
+ auto records=w.Scripts()?w.Scripts()->Capture(true):std::vector<ScriptStateRecord>{};
+ for(auto& o:w.ScriptObjects())if(!w.IsTransientEntity(o.id))for(auto& slot:o.scripts)if(slot.enabled){
+  scripts.Require(std::any_of(records.begin(),records.end(),[&](const auto& r){return r.entity==o.id&&r.slot==slot.id;}),"required script instance not initialized: entity "+std::to_string(o.id)+" slot "+std::to_string(slot.id)+"; retry after lifecycle boundary");
+ }
+ records.erase(std::remove_if(records.begin(),records.end(),[&](const auto& r){return w.IsTransientEntity(r.entity);}),records.end());
+ auto n=count(scripts,records.size(),4096);
+ for(uint32_t i=0;i<n;++i){
+  auto& r=records[i];
+  std::string reason;
+  // Capture(true) uses an empty sentinel for both failures. Parsing that
+  // sentinel as JSON would hide the slot fault behind a syntax error.
+  if(r.json.empty()){
+   reason=w.Scripts()->InspectPhase(r.entity,r.slot)==ScriptInstancePhase::Faulted
+       ? "slot faulted (see script diagnostics)"
+       : "this.state must be bounded plain JSON (exclude promises and live tasks)";
+  }else if(ScriptSystem::ValidateJson(r.json,reason)){
+   scripts(r.entity,r.slot,r.json);
+   continue;
+  }
+  throw std::runtime_error("required script state capture failed: entity "+std::to_string(r.entity)+
+                           " slot "+std::to_string(r.slot)+": "+reason);
+ }
+ chunks["scripts"]={1,std::move(scripts.bytes)};
+ if(w.view&&(w.view->nearPlane!=.1f||w.view->farPlane!=500.f||w.view->lens!=CameraLens{})){SaveArchive v;v(w.view->nearPlane,w.view->farPlane);if(w.view->lens!=CameraLens{})v(w.view->lens);chunks["view-projection"]={w.view->lens==CameraLens{}?1u:2u,std::move(v.bytes)};}return true;}catch(const std::exception& e){error=e.what();return false;}}
 bool WorldPersistence::SceneFrom(const std::map<std::string,SaveChunk>& chunks,Scene& scene,std::string& error){try{auto it=chunks.find("entities");if(it==chunks.end()||(it->second.version!=1&&it->second.version!=2))throw std::runtime_error("required entity participant missing/newer");SaveArchive a(it->second.data);std::string text;a(text);std::istringstream scan(text);std::string line;size_t objects=0;while(std::getline(scan,line)){std::istringstream tokens(line);std::string keyword;tokens>>keyword;if(keyword=="object"&&++objects>8192)throw std::runtime_error("snapshot entity limit before scene allocation");}if(!LoadSceneFromString(text,scene,error))return false;return true;}catch(const std::exception& e){error=e.what();return false;}}
 bool WorldPersistence::Prepare(RuntimeWorld& w,std::string& error){
  error.clear();

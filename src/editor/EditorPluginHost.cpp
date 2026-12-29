@@ -91,31 +91,6 @@ void EditorPluginHost::Disable() {
         error = dlerror();
 }
 
-EditorPluginHost::Action EditorPluginHost::DrawMenu(const char *label, const std::string &blocker) {
-    if (!Configured() || !ImGui::BeginMenu(label))
-        return Action::None;
-    auto action = Action::None;
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 28 * ImGui::GetFontSize());
-    ImGui::TextUnformatted("Trusted native code runs inside the editor with your account permissions.");
-    ImGui::TextUnformatted(path.c_str());
-    if (Enabled())
-        ImGui::MenuItem("Show panel", nullptr, &visible);
-    if (!blocker.empty())
-        ImGui::TextUnformatted(blocker.c_str());
-    else if (Enabled()) {
-        if (ImGui::MenuItem("Reload"))
-            action = Action::Reload;
-        else if (ImGui::MenuItem("Disable and unload"))
-            action = Action::Disable;
-    } else if (ImGui::MenuItem("Enable trusted plugin"))
-        action = Action::Enable;
-    if (!error.empty())
-        ImGui::TextUnformatted(error.c_str());
-    ImGui::PopTextWrapPos();
-    ImGui::EndMenu();
-    return action;
-}
-
 bool EditorPluginHost::DrawPanel(JudasPanelUI *extension) {
     if (!visible || !Enabled() || (NeedsSelection() && !extension))
         return false;

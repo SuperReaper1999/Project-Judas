@@ -131,6 +131,36 @@ site. Keep values that should survive in `this.state` and rebuild temporary
 handles in `restore()`. An empty `restore()` cannot rebuild a handle. Test
 with a new slot after editing scripts because the content fingerprint can change.
 
+**Delayed work in a full-world slot.** The [print shop example](../../projects/native_delivery/Tests/print_shop/orders.js)
+reserves two sheets at startup. Each ticket has a fixed ID, an allowed operation,
+a due tick and a status. Save the batch clock and inventory alongside the tickets
+in `this.state`. Advance the clock in `fixedUpdate()` and change the status and
+inventory in the same synchronous step. After eight steps one label is printed.
+Loading that save leaves four steps until the second label. Calling `cancel(2)`
+before then returns its sheet once. Completed and cancelled tickets stay closed.
+
+The example checks the complete pair before enabling any work. A malformed batch
+logs a reason and remains inert in the loaded world. This is project policy after
+publication. The native reader separately rejects missing, duplicate or unavailable
+script slots before publication. Reloading an older valid save rewinds the batch.
+The example makes no guarantees for external effects such as sending a real print job.
+
+[Queued async tasks](lifecycle.md) must settle at the callback checkpoint.
+An unsettled task faults its slot and blocks required capture. Even a settled
+promise is invalid saved data. Store only the resulting plain data. Neither a
+closure nor a suspended call is reconstructed. Progress-only projects must supply
+and validate their own progress payload. Disabled saves remain disabled.
+
+Run the [standalone check](../../projects/native_delivery/Tests/prove_print_shop.py)
+from the repo root with a Linux desktop build containing `judas_export`. Use a
+fresh output path outside the checkout. The second command can run with the
+checkout and build hidden. Keep the packaged assets for integrity checks.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_print_shop.py /tmp/shop-proof --build build
+python3 -B /tmp/shop-proof/prove_print_shop.py /tmp/shop-proof
+```
+
 Callbacks run after publication. They may reacquire handles/UI/resources and apply
 project policy; they must not replay target hits, initial water, starting enemies
 or score initialization. Modules/closures/globals/UI focus are new, not serialized.
