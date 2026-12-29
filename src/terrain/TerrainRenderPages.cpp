@@ -121,11 +121,8 @@ RenderPage BuildRenderPage(const Source &source, const RenderPageKey &key, bool 
     };
     for (unsigned z = 0; z < rows; ++z)
         for (unsigned x = 0; x < resolution; ++x) {
-            const float sx = x0 + float(x) * extent / (resolution - 1), sz = z0 + float(z);
-            const auto ix = unsigned(sx), iz = unsigned(sz);
-            const auto w =
-                glm::mix(glm::mix(weight(ix, iz), weight(ix + 1, iz), sx - ix),
-                         glm::mix(weight(ix, iz + 1), weight(ix + 1, iz + 1), sx - ix), sz - iz);
+            // Native material pages include both endpoints, even on rectangular strips.
+            const auto w = weight(x0 + x, z0 + z);
             for (unsigned channel = 0; channel < 4; ++channel)
                 weights.bytes.push_back(uint8_t(std::lround(w[channel] * 255)));
         }
