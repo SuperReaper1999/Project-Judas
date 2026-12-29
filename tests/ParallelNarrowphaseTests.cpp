@@ -148,6 +148,63 @@ void ServiceBoundaries(){
     one.world.SetJobSystem(nullptr);Measured([&]{one.world.Step(dt);});
     Check(jobs.Stats().running==0,"detaching at a completed boundary leaves no physics jobs alive");
 }
+void ResidentMeshBatches(){
+    const auto owner=std::this_thread::get_id();
+    std::atomic<unsigned> wrongThread{0};
+    MeshData mesh;
+    for(auto p:{glm::vec3(-1,0,-1),glm::vec3(10,0,-1),glm::vec3(10,0,10),glm::vec3(-1,0,10)}){
+        MeshVertex v;v.position=p;mesh.vertices.push_back(v);
+    }
+    mesh.indices={0,2,1,0,3,2};
+    auto page=std::make_shared<CollisionAsset>();std::string error;
+    Require(CookCollision(mesh,{},*page,error),"resident mesh cook: "+error);
+    std::weak_ptr<const CollisionAsset> lifetime=page;
+    JobSystem pool(3);
+    std::vector<unsigned> serialLog,parallelLog;
+    auto populate=[&](PhysicsWorld& world, std::vector<unsigned>& log){
+        world.Init();
+        // Interleave resident and paged surfaces and leave cheap pairs below threshold.
+        for(unsigned tile=0;tile<5;++tile){
+            const float x=14.f*tile;
+            if(tile==4)world.CreateStaticBox({x+4,-.5f,4},{6,.5f,6},.6f,0);
+            else {
+                auto asset=page;
+                if(tile%2){
+                    asset=std::make_shared<CollisionAsset>(*page);
+                    asset->acquirePage=[&,page,tile]{
+                        if(std::this_thread::get_id()!=owner)++wrongThread;
+                        else log.push_back(tile);
+                        return page;
+                    };
+                }
+                world.CreateShape(Shape::Cooked(asset,"test tile"),{{x,0,0},{1,0,0,0}},false,0,.6f,0);
+            }
+            for(unsigned i=0;i<36;++i)
+                world.CreateDynamicBox({x+float(i%6),.2f,float(i/6)},glm::vec3(.2f),1,.6f,0);
+        }
+    };
+    {
+        PhysicsWorld serial,parallel;
+        populate(serial,serialLog);populate(parallel,parallelLog);
+        parallel.SetJobSystem(&pool,4);page.reset();
+        for(unsigned step=0;step<5;++step){
+            if(step==3)pool.Shutdown();
+            serialLog.clear();parallelLog.clear();
+            Measured([&]{GravityStep(serial);});
+            const double nodes=Counter("Physics cooked BVH nodes"),triangles=Counter("Physics cooked triangles");
+            Measured([&]{GravityStep(parallel);});
+            Check(!lifetime.expired()&&!serialLog.empty()&&serialLog==parallelLog&&!wrongThread,
+                  "resident lifetime and owner-only page callback order");
+            Check(PhysicalState(serial)==PhysicalState(parallel)&&SameGeometryDiagnostics(serial,parallel),
+                  "mixed mesh contacts, ordered events and physical state");
+            Check(nodes>0&&triangles>0&&Counter("Physics cooked BVH nodes")==nodes&&
+                  Counter("Physics cooked triangles")==triangles,"worker diagnostics counted exactly once");
+            Check(Counter("Physics parallel initial manifolds")== (step<3?72:0),
+                  "only resident meshes batch, stopped pool stays serial");
+        }
+    }
+    Check(lifetime.expired(),"mesh geometry released after last joined world");
+}
 void BusyPool(){
     JobSystem jobs(1);std::atomic<bool> release{false},finished{false},rescued{false};
     const auto resource=jobs.Submit([&](JobContext& ctx){while(!release.load()&&!ctx.CancelRequested())std::this_thread::yield();},JobPriority::Normal,"unrelated resource fixture");
@@ -224,7 +281,7 @@ void PersistenceAndRuntimeWiring(JobSystem& jobs){
 }
 int main(){
     auto& profiler=PerformanceProfiler::Get();profiler.Enable(true);profiler.Clear();
-    try{JobSystem jobs(3);ExactParallel(jobs,2,false);ExactParallel(jobs,4,false);ExactParallel(jobs,2,true);ExactParallel(jobs,4,true);Sleeping(jobs);ServiceBoundaries();BusyPool();ConcurrentShutdown();ScratchBound(jobs,180,true);ScratchBound(jobs,184,false);PersistenceAndRuntimeWiring(jobs);
+    try{JobSystem jobs(3);ExactParallel(jobs,2,false);ExactParallel(jobs,4,false);ExactParallel(jobs,2,true);ExactParallel(jobs,4,true);Sleeping(jobs);ServiceBoundaries();ResidentMeshBatches();BusyPool();ConcurrentShutdown();ScratchBound(jobs,180,true);ScratchBound(jobs,184,false);PersistenceAndRuntimeWiring(jobs);
         Check(profiler.Diagnostics().droppedEvents==0&&profiler.Diagnostics().truncatedFrames==0,"bounded batch profiling does not emit per-pair scope floods");}
     catch(const std::exception& error){Check(false,error.what());}
     profiler.Enable(false);std::printf("Parallel narrowphase: %u checks, %u failures\n",checks,failures);return failures?1:0;

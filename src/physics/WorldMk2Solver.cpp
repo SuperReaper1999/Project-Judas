@@ -1,4 +1,6 @@
 #include "WorldInternal.h"
+#include "ResidentMesh.h"
+#include <thread>
 #include "WorldMk2Policy.h"
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
 #include "ChallengerHullClock.h"
@@ -912,13 +914,15 @@ void PhysicsWorld::Impl::Mk2Solve(float dt, const PhysicsWorld::VelocityCoupling
                                dt)});
         i = j;
     }
-    const auto recollideGroup = [&](const Recollision &g) {
+    const auto queryGroup = [&](const Recollision &g) {
+        const auto &a = bodies[g.slotA], &b = bodies[g.slotB];
+        return ComputeContacts(PrimitiveAt(a.shape, a.rigidBody, g.partA),
+                               PrimitiveAt(b.shape, b.rigidBody, g.partB), g.margin,
+                               nullptr, nullptr, true);
+    };
+    const auto recollideGroup = [&](const Recollision &g, const ContactManifold *prepared = nullptr) {
         {
-            const auto &bodyA = bodies[g.slotA], &bodyB = bodies[g.slotB];
-            const auto manifold =
-                ComputeContacts(PrimitiveAt(bodyA.shape, bodyA.rigidBody, g.partA),
-                                PrimitiveAt(bodyB.shape, bodyB.rigidBody, g.partB), g.margin,
-                                nullptr, nullptr, true);
+            const auto manifold = prepared ? *prepared : queryGroup(g);
             if (manifold.uncertain)
                 return;
             bool used[4] = {false, false, false, false};
@@ -973,6 +977,45 @@ void PhysicsWorld::Impl::Mk2Solve(float dt, const PhysicsWorld::VelocityCoupling
         }
     };
     const auto recollide = [&] {
+        // Only query frozen resident geometry. Publish every row on the owner
+        // in its original order, including the serial members of mixed batches.
+        if (contactJobs && contactJobLanes > 1 && !contactJobs->IsShutDown() &&
+            recollisions.size() >= kMeshBatchMinimum && recollisions.size() <= kMaxInitialContactPairs) {
+            std::vector<std::size_t> indices;
+            for (std::size_t i = 0; i < recollisions.size(); ++i) {
+                const auto &g = recollisions[i];
+                if (ResidentMeshBox(bodies[g.slotA].shape, bodies[g.slotB].shape))
+                    indices.push_back(i);
+            }
+            if (indices.size() >= kMeshBatchMinimum) {
+                constexpr std::size_t grain = 4;
+                const auto owner = std::this_thread::get_id();
+                std::vector<ContactManifold> results(indices.size());
+                std::vector<InitialGeometryDiagnostics> deltas((indices.size() + grain - 1) / grain);
+                contactJobs->ParallelFor(deltas.size(), 1, contactJobLanes, [&](std::size_t chunk) {
+                    const auto contacts = GetContactGeometryDiagnostics();
+                    const auto cooked = GetCollisionGeometryStats();
+                    const auto end = std::min(indices.size(), (chunk + 1) * grain);
+                    for (auto i = chunk * grain; i < end; ++i)
+                        results[i] = queryGroup(recollisions[indices[i]]);
+                    // The Step snapshot already includes work on this thread.
+                    if (std::this_thread::get_id() != owner) {
+                        AddContactDiagnostics(deltas[chunk].contacts, GetContactGeometryDiagnostics(), contacts);
+                        AddCookedDiagnostics(deltas[chunk].cooked, GetCollisionGeometryStats(), cooked);
+                    }
+                }, "Physics resident mesh recollision");
+                for (const auto &delta : deltas) {
+                    AddContactDiagnostics(parallelContactDiagnostics, delta.contacts);
+                    AddCookedDiagnostics(parallelCookedDiagnostics, delta.cooked);
+                }
+                std::size_t next = 0;
+                for (std::size_t i = 0; i < recollisions.size(); ++i) {
+                    const bool ready = next < indices.size() && indices[next] == i;
+                    recollideGroup(recollisions[i], ready ? &results[next++] : nullptr);
+                }
+                return;
+            }
+        }
         for (const auto &g : recollisions)
             recollideGroup(g);
     };

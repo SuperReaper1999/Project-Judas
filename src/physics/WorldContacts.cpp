@@ -1,4 +1,5 @@
 #include "WorldInternal.h"
+#include "ResidentMesh.h"
 
 using namespace JudasPhysicsDetail;
 
@@ -209,25 +210,40 @@ auto PhysicsWorld::Impl::PrepareInitialContactGeometry(float dt) -> void {
     JUDAS_PROFILE_COUNTER("Physics initial geometry scratch bytes",
                           initialContactGeometry.capacity() * sizeof(InitialContactGeometry),
                           ProfileCounterMode::Latest);
-    if (!jobs || jobs->IsShutDown() || contactJobLanes <= 1 || candidatePairs.size() < 256)
+    if (!jobs || jobs->IsShutDown() || contactJobLanes <= 1 || candidatePairs.size() < kMeshBatchMinimum)
         return;
-    const auto eligible = [&](const std::pair<unsigned, unsigned> &pair) {
+    enum class Kind { Skip, Primitive, Mesh };
+    const auto classify = [&](const std::pair<unsigned, unsigned> &pair) {
         const auto &a = bodies[pair.first];
         const auto &b = bodies[pair.second];
+        if (a.sensor || b.sensor || a.queryOnly || b.queryOnly ||
+            ((a.sleeping || a.rigidBody.IsStatic()) && (b.sleeping || b.rigidBody.IsStatic())))
+            return Kind::Skip;
         const auto simple = [](const Shape &shape) {
             return !shape.asset &&
                    (shape.type == ShapeType::Box || shape.type == ShapeType::Sphere);
         };
-        return !a.sensor && !b.sensor && !a.queryOnly && !b.queryOnly && simple(a.shape) &&
-               simple(b.shape) &&
-               !((a.sleeping || a.rigidBody.IsStatic()) && (b.sleeping || b.rigidBody.IsStatic()));
+        if (simple(a.shape) && simple(b.shape))
+            return Kind::Primitive;
+        return ResidentMeshBox(a.shape, b.shape) ? Kind::Mesh : Kind::Skip;
     };
-    std::size_t count = 0;
-    for (const auto &pair : candidatePairs)
-        if (eligible(pair) && ++count > kMaxInitialContactPairs)
-            return;
-    if (count < 256)
+    std::size_t primitives = 0, meshes = 0;
+    for (const auto &pair : candidatePairs) {
+        const auto kind = classify(pair);
+        primitives += kind == Kind::Primitive;
+        meshes += kind == Kind::Mesh;
+    }
+    if (primitives < 256 || primitives > kMaxInitialContactPairs)
+        primitives = 0;
+    if (meshes < kMeshBatchMinimum || meshes > kMaxInitialContactPairs - primitives)
+        meshes = 0;
+    const auto count = primitives + meshes;
+    if (!count)
         return;
+    const auto eligible = [&](const auto &pair) {
+        const auto kind = classify(pair);
+        return (primitives && kind == Kind::Primitive) || (meshes && kind == Kind::Mesh);
+    };
     const auto capacity = initialContactGeometry.capacity();
     initialContactGeometry.reserve(std::size_t(count));
     if (initialContactGeometry.capacity() != capacity) {
@@ -256,16 +272,23 @@ auto PhysicsWorld::Impl::PrepareInitialContactGeometry(float dt) -> void {
     // clear it. The borrowed pool bounds execution; unused queued jobs are
     // cancelled below after the owner exhausts the range cursor.
     const unsigned lanes =
-        unsigned(std::min(std::size_t(contactJobLanes), initialContactGeometry.size() / 64));
+        unsigned(std::min(std::size_t(contactJobLanes), primitives / 64 + meshes / 8));
     std::array<InitialGeometryDiagnostics, JobSystem::kMaxWorkers + 1> diagnostics{};
     std::atomic<std::size_t> next{0};
     const auto compute = [&](InitialContactGeometry &output) {
         const auto &a = bodies[output.a];
         const auto &b = bodies[output.b];
-        const ContactPose poseA{a.rigidBody.position, a.rigidBody.orientation, -a.shape.pivotOffset};
-        const ContactPose poseB{b.rigidBody.position, b.rigidBody.orientation, -b.shape.pivotOffset};
-        output.manifold = PrimitiveContacts(a.shape, poseA, b.shape, poseB, output.margin,
-                                            output.orientationA, output.orientationB, true);
+        const auto contacts = [&](float margin, bool preferFaces) {
+            if (a.shape.asset || b.shape.asset)
+                return ComputeContacts(PrimitiveAt(a.shape, a.rigidBody, 0, output.orientationA),
+                                       PrimitiveAt(b.shape, b.rigidBody, 0, output.orientationB),
+                                       margin, output.orientationA, output.orientationB, preferFaces);
+            const ContactPose pa{a.rigidBody.position, a.rigidBody.orientation, -a.shape.pivotOffset};
+            const ContactPose pb{b.rigidBody.position, b.rigidBody.orientation, -b.shape.pivotOffset};
+            return PrimitiveContacts(a.shape, pa, b.shape, pb, margin, output.orientationA,
+                                     output.orientationB, preferFaces);
+        };
+        output.manifold = contacts(output.margin, true);
         output.touching = false;
         for (int p = 0; p < output.manifold.count; ++p) {
             const auto &c = output.manifold.points[p];
@@ -273,9 +296,7 @@ auto PhysicsWorld::Impl::PrepareInitialContactGeometry(float dt) -> void {
                               (c.hasLocalAnchors ? c.signedSeparation <= 0 : c.penetration >= 0);
         }
         if (!output.touching && output.manifold.count)
-            output.touching =
-                PrimitiveContacts(a.shape, poseA, b.shape, poseB, 0, output.orientationA, output.orientationB).count >
-                0;
+            output.touching = contacts(0, false).count > 0;
         output.ready = true;
     };
     auto run = [&](unsigned lane) {
