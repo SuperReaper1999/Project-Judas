@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 class SaveArchive;
+class JobSystem;
 struct CollisionAsset;
 
 // Optional game-resolution water. The grid owns quantity; no render particle
@@ -84,7 +85,8 @@ class Grid {
     glm::vec3 Gravity(glm::vec3 world) const;
     double FillBox(glm::vec3 worldLo, glm::vec3 worldHi);
     double Fill(const std::function<bool(glm::vec3)> &worldVolume);
-    bool Step(float seconds, std::string &error);
+    // Optional borrowed pool. Step and ChangeWater join before returning.
+    bool Step(float seconds, std::string &error, JobSystem *jobs = nullptr);
     glm::vec3 ToWorld(glm::vec3 local) const;
     glm::vec3 ToLocal(glm::vec3 world) const;
     glm::vec3 Center(int index) const;
@@ -122,7 +124,7 @@ class Grid {
     double ExchangePositiveX(Grid& right,float dt);
     double NetTransfer() const { return netTransfer_; }
     void ExchangeSea(int edge, float level, float dt);
-    double ChangeWater(glm::vec3 world, float radius, double cubicMetres);
+    double ChangeWater(glm::vec3 world, float radius, double cubicMetres, JobSystem *jobs = nullptr);
     double Quantity() const;
     double InitialQuantity() const { return initialQuantity_; }
     double AddedQuantity() const { return addedQuantity_; }
@@ -159,13 +161,15 @@ class Grid {
     std::size_t sealedAmbiguousCells_ = 0;
     bool Geometry(std::string &);
     void ClassifyAir();
-    void AdvectVelocity(float dt);
+    void AdvectVelocity(float dt, std::size_t first, std::size_t end);
     bool Project(float dt, std::string &);
     void Transport(float dt);
     void UpdateVelocity();
     void ReleaseDisplacement();
     bool Inside(glm::vec3 world, const SolidBox &) const;
-    void UpdateHeights();
+    enum class Fields { HeightOnly, HeightAndVelocity };
+    void UpdateFields(JobSystem *jobs, Fields fields);
+    void UpdateHeights() { UpdateFields(nullptr, Fields::HeightOnly); }
     float DryArea(std::size_t face) const;
 };
 } // namespace JudasWater

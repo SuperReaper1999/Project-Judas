@@ -1,5 +1,6 @@
 #include "CollisionGeometry.h"
 #include "GameWater.h"
+#include "GameWaterWork.h"
 #include "DisplacementSearch.h"
 #include <algorithm>
 #include <array>
@@ -256,7 +257,7 @@ bool Grid::Geometry(std::string &error) {
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     return true;
 }
-void Grid::UpdateHeights() {
+void Grid::UpdateFields(JobSystem *jobs, Fields fields) {
     waterHeight_.resize(cells_.size());
     const float h = settings_.cellSize;
     static const auto layers = []() {
@@ -267,7 +268,7 @@ void Grid::UpdateHeights() {
                     masks[y] |= std::uint64_t(1) << ((z * 4 + y) * 4 + x);
         return masks;
     }();
-    for (int i = 0; i < int(cells_.size()); ++i) {
+    const auto height = [&](int i) {
         const auto free = ~samples_[i];
         const auto count = std::bitset<64>(free).count();
         float level = Coordinates(i).y * h;
@@ -285,6 +286,22 @@ void Grid::UpdateHeights() {
                     break;
             }
         waterHeight_[i] = level;
+    };
+    const auto heights = [&](std::size_t first, std::size_t end) {
+        for (auto i = first; i < end; ++i)
+            height(int(i));
+    };
+    // Size the output before dispatch. Velocity has its own output and
+    // retains the original ordered incident-face accumulation.
+    if (Detail::ParallelGrid(jobs, cells_.size())) {
+        std::function<void()> velocity;
+        if (fields == Fields::HeightAndVelocity)
+            velocity = [&] { UpdateVelocity(); };
+        Detail::GridRanges(*jobs, "Water sampled fields", cells_.size(), 1024, velocity, heights);
+    } else {
+        heights(0, cells_.size());
+        if (fields == Fields::HeightAndVelocity)
+            UpdateVelocity();
     }
 }
 float Grid::DryArea(std::size_t index) const {

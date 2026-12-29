@@ -1,3 +1,4 @@
+#include "ResourceManager.h"
 #include "GameWaterRuntimeInternal.h"
 #include "Renderer.h"
 #include "SimulationTiming.h"
@@ -148,7 +149,8 @@ void WorldSystem::Draw(Renderer& renderer,float alpha) const {
         auto& handle = root.meshes[lod];
         if (!handle.IsValid() || root.meshRevisions[lod]!=root.surfaceTopology) {
             JUDAS_PROFILE_SCOPE("Grid water fine surface");
-            auto mesh = BuildPoolSurface(root.surface,subdivision);
+            auto *jobs = world_.Resources() ? world_.Resources()->Jobs() : nullptr;
+            auto mesh = BuildPoolSurface(root.surface, subdivision, jobs);
             if (!handle.IsValid()) handle = renderer.CreateMesh(mesh);
             else renderer.UpdateMeshVertices(handle,mesh.vertices);
             root.meshRevisions[lod] = root.surfaceTopology;

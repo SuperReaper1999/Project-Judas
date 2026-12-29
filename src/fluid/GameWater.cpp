@@ -1,4 +1,5 @@
 #include "GameWater.h"
+#include "GameWaterWork.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -161,7 +162,7 @@ double Grid::FillLocal(const std::function<bool(glm::vec3)> &volume) {
     UpdateHeights();
     return added;
 }
-bool Grid::Step(float dt, std::string &error) {
+bool Grid::Step(float dt, std::string &error, JobSystem *jobs) {
     if (!(dt > 0 && dt <= .1f && std::isfinite(dt)) || cells_.empty()) {
         error = "Game water step must be finite, positive and at most 0.1 seconds.";
         return false;
@@ -176,8 +177,7 @@ bool Grid::Step(float dt, std::string &error) {
     if (!Geometry(error))
         return false;
     ReleaseDisplacement();
-    UpdateHeights();
-    UpdateVelocity();
+    UpdateFields(jobs, Fields::HeightAndVelocity);
     double speed = 0;
     for (auto f : faces_)
         speed = std::max(speed, double(std::abs(f.velocity)));
@@ -195,13 +195,23 @@ bool Grid::Step(float dt, std::string &error) {
     const unsigned count = std::max(1u, unsigned(requested));
     stats_.substeps = count;
     for (unsigned step = 0; step < count; ++step) {
-        ClassifyAir();
-        AdvectVelocity(dt / count);
+        // Air owns reservoir state and cell air/airMass. Its face reads are
+        // limited to connectivity/opening, never velocity. Advection writes
+        // only its own face velocities and reads frozen water and cell speeds.
+        // Both must finish before pressure assembles the coupled system.
+        if (Detail::ParallelGrid(jobs, cells_.size())) {
+            Detail::GridRanges(*jobs, "Water air and face transport", faces_.size(), 2048,
+                               [&] { ClassifyAir(); }, [&](std::size_t first, std::size_t end) {
+                                   AdvectVelocity(dt / count, first, end);
+                               });
+        } else {
+            ClassifyAir();
+            AdvectVelocity(dt / count, 0, faces_.size());
+        }
         if (!Project(dt / count, error))
             return false;
         Transport(dt / count);
-        UpdateHeights();
-        UpdateVelocity();
+        UpdateFields(jobs, Fields::HeightAndVelocity);
     }
     ClassifyAir();
     for (std::size_t i = 0; i < cells_.size(); ++i) {

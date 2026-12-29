@@ -38,6 +38,6 @@ struct SurfaceField {
     bool SameTopology(const SurfaceField&) const;
 };
 SurfaceField BuildSurfaceField(const Grid &, bool identifySheets=true);
-MeshData BuildPoolSurface(const SurfaceField &, unsigned subdivisions=4);
+MeshData BuildPoolSurface(const SurfaceField &, unsigned subdivisions=4, JobSystem *jobs=nullptr);
 MeshData BuildPoolSurface(const Grid &);
 } // namespace JudasWater

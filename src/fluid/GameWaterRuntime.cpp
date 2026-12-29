@@ -303,7 +303,8 @@ bool WorldSystem::Step(float seconds, std::string &error) {
                                                   region.authored.windResponse));
             });
         }
-        if (!region.staging.Step(seconds, error)) {
+        auto *jobs = world_.Resources() ? world_.Resources()->Jobs() : nullptr;
+        if (!region.staging.Step(seconds, error, jobs)) {
             region.error = error;
             region.paused = true;
             error_ = "water region " + std::to_string(id) + ": " + error;
@@ -445,7 +446,8 @@ double WorldSystem::ChangeWater(std::uint64_t id, glm::vec3 point, float radius,
     if (it == regions_.end())
         return 0;
     auto &region = *it->second;
-    const double result = region.grid.ChangeWater(point, radius, cubicMetres);
+    auto *jobs = world_.Resources() ? world_.Resources()->Jobs() : nullptr;
+    const double result = region.grid.ChangeWater(point, radius, cubicMetres, jobs);
     if (result != 0) {
         ++region.revision;
         region.wakeForMutation = true;

@@ -118,7 +118,7 @@ void Grid::UpdateVelocity() {
             velocity_[i][a] = weights[i][a] > 0 ? velocity_[i][a] / weights[i][a] : 0;
     }
 }
-void Grid::AdvectVelocity(float dt) {
+void Grid::AdvectVelocity(float dt, std::size_t first, std::size_t end) {
     const float h = settings_.cellSize;
     const auto gravity = glm::conjugate(settings_.rotation) * settings_.gravity;
     // Semi-Lagrangian Eulerian velocity transport. It is deliberately low-order
@@ -142,7 +142,8 @@ void Grid::AdvectVelocity(float dt) {
             }
         return value;
     };
-    for (auto &f : faces_) {
+    for (auto i = first; i < end; ++i) {
+        auto &f = faces_[i];
         if (f.open == 0 ||
             (cells_[f.a].water <= settings_.minimumMobileFraction * cells_[f.a].capacity &&
              cells_[f.b].water <= settings_.minimumMobileFraction * cells_[f.b].capacity)) {

@@ -1,4 +1,6 @@
+#include "JobSystem.h"
 #include "SaveArchive.h"
+#include "fluid/GameWaterSurface.h"
 #include "fluid/GameWater.h"
 #include "fluid/DisplacementSearch.h"
 #include <chrono>
@@ -84,9 +86,81 @@ void CheckDisplacementOrder() {
     Check(sealed, "sealed pockets never select an unreachable receiver");
     Check(equivalent, "nearest capacity and incident order match FIFO as recipients fill");
 }
+
+void CheckJoinedWaterWork() {
+    using namespace JudasWater;
+    JobSystem jobs(3);
+    Settings settings;
+    settings.cells = {39, 9, 31}; // partial final cell, face and surface batches
+    settings.cellSize = .2f;
+    Grid serial;
+    std::string error;
+    if (!serial.Initialize(settings, error)) {
+        Check(false, error.c_str());
+        return;
+    }
+    serial.FillLocal([](glm::vec3 p) {
+        return (p.y < .85f && p.x > .4f) || (p.x > 4 && p.z > 4 && p.y > 1.3f && p.y < 1.5f);
+    });
+    std::vector<glm::vec3> gravity;
+    for (int i = 0; i < int(serial.Cells().size()); ++i) {
+        const auto p = serial.Center(i);
+        gravity.push_back({.05f * (4 - p.x), -9.81f, .05f * (3 - p.z)});
+    }
+    Check(serial.SetGravityField(gravity, error), "per-cell gravity for threaded water");
+    Grid joined = serial;
+    auto surface = [&](const Grid &grid, unsigned lod) {
+        auto field = BuildSurfaceField(grid);
+        const auto expected = BuildPoolSurface(field, lod);
+        const auto before = jobs.Stats().submitted;
+        const auto actual = BuildPoolSurface(field, lod, &jobs);
+        Check((jobs.Stats().submitted > before) == (lod >= 3 && !jobs.IsShutDown()),
+              "only dense fine surfaces submit sample batches to a live pool");
+        bool same = expected.vertices.size() == actual.vertices.size() && !expected.vertices.empty();
+        for (std::size_t i = 0; same && i < expected.vertices.size(); ++i) {
+            const auto &a = expected.vertices[i], &b = actual.vertices[i];
+            same = a.position == b.position && a.normal == b.normal && a.uv == b.uv &&
+                   a.uv1 == b.uv1 && a.tangent == b.tangent;
+        }
+        Check(same, "ordered surface geometry, normals, flow and layer references match");
+    };
+    surface(serial, 4);
+    surface(serial, 1);
+    for (int tick = 0; tick < 8; ++tick) {
+        if (tick == 4) {
+            SaveArchive saved(State(joined));
+            joined = Grid{};
+            joined.Persist(saved);
+            saved.Finish();
+            Check(joined.SetGravityField(gravity, error), "restore derived gravity after load");
+        }
+        if (tick == 6)
+            jobs.Shutdown();
+        const auto before = jobs.Stats().submitted;
+        const double amount = tick % 2 ? -.002 : .002;
+        const glm::vec3 point(2, 1, 2);
+        const double accepted = serial.ChangeWater(point, .6f, amount);
+        Check(accepted != 0 && joined.ChangeWater(point, .6f, amount, &jobs) == accepted,
+              "joined source and drain receipts match");
+        if (!serial.Step(1.f / 60, error) || !joined.Step(1.f / 60, error, &jobs)) {
+            Check(false, error.c_str());
+            return;
+        }
+        const auto &a = serial.Stats(), &b = joined.Stats();
+        Check(State(serial) == State(joined) && a.iterations == b.iterations &&
+                  a.pressureResidual == b.pressureResidual && a.substeps == b.substeps &&
+                  a.water == b.water && a.kineticEnergy == b.kineticEnergy &&
+                  a.totalAirMass == b.totalAirMass,
+              "joined grid state and diagnostics stay exact before and after restore");
+        Check((jobs.Stats().submitted > before) == (tick < 6), "live and stopped pool paths");
+        if (tick == 3 || tick == 7)
+            surface(joined, 4);
+    }
+}
 } // namespace
 int main() {
     CheckDisplacementOrder();
+    CheckJoinedWaterWork();
     using namespace JudasWater;
     Grid grid;
     Settings settings;

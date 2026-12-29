@@ -1,4 +1,5 @@
 #include "GameWaterSurface.h"
+#include "GameWaterWork.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -289,7 +290,7 @@ SurfaceField BuildSurfaceField(const Grid &grid,bool identifySheets) {
     if(identifySheets)field.IdentifySheets();
     return field;
 }
-MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions) {
+MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions, JobSystem *jobs) {
     MeshData mesh;if(field.intervals.empty())return mesh;
     const auto n=field.cells;const float h=field.spacing;
     subdivisions=std::clamp(subdivisions,1u,6u);
@@ -329,26 +330,34 @@ MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions) {
         sides+=!field.ContainsColumn(p.x-1,p.z)+!field.ContainsColumn(p.x+1,p.z)
               +!field.ContainsColumn(p.x,p.z-1)+!field.ContainsColumn(p.x,p.z+1);
     mesh.vertices.reserve((sources.size()*subdivisions+sides)*subdivisions*6);
-    for(const auto& column:columns)for(const auto &patch:column) {
+    struct PatchData {
+        std::array<int,25> layers;
+        std::array<Point,49> samples;
+    };
+    const unsigned stride=subdivisions+1;
+    auto prepare = [&](const Patch &patch, PatchData &data) {
+        auto &layers=data.layers;
+        auto &samples=data.samples;
         const int x=patch.x,z=patch.z;
         const float reference=patch.top,lower=patch.sheet>=2?-patch.sheet:patch.bottom;
         // The union of all 4x4 stencils over [x,x+1] spans five columns
         // in either direction. Reuse the same layer picks for every sample.
-        std::array<int,25> layers;
         for(int dz=-2;dz<=2;++dz)for(int dx=-2;dx<=2;++dx)
             layers[(dz+2)*5+dx+2]=SelectLayer(field,x+dx,z+dz,reference,lower);
+        const auto layer=[&](int xx,int zz) {return layers[(zz-z+2)*5+(xx-x+2)];};
+        for(unsigned b=0;b<=subdivisions;++b)for(unsigned a=0;a<=subdivisions;++a)
+            samples[b*stride+a]=point((x+float(a)/subdivisions)*h,(z+float(b)/subdivisions)*h,reference,lower,layer);
+    };
+    auto emit = [&](const Patch &patch, const PatchData &data) {
+        const auto &layers=data.layers;
+        const auto &samples=data.samples;
+        const int x=patch.x,z=patch.z;
+        const float reference=patch.top,lower=patch.sheet>=2?-patch.sheet:patch.bottom;
         const auto layer=[&](int xx,int zz) {return layers[(zz-z+2)*5+(xx-x+2)];};
         // Complete interior stencils have unit coverage at every point.
         // They need neither clipping nor any closing faces.
         const bool interior=x>0 && x+1<n.x && z>0 && z+1<n.z &&
             std::all_of(layers.begin(),layers.end(),[](int i){return i>=0;});
-        // Adjacent quads share their corner samples. Retain one bounded patch
-        // grid rather than evaluating the same cubic stencil four times and
-        // allocating two clipping vectors for every little quad.
-        std::array<Point,49> samples;
-        const unsigned stride=subdivisions+1;
-        for(unsigned b=0;b<=subdivisions;++b)for(unsigned a=0;a<=subdivisions;++a)
-            samples[b*stride+a]=point((x+float(a)/subdivisions)*h,(z+float(b)/subdivisions)*h,reference,lower,layer);
         for(unsigned b=0;b<subdivisions;++b)for(unsigned a=0;a<subdivisions;++a) {
             if(interior) {
                 const auto i=b*stride+a;
@@ -392,6 +401,38 @@ MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions) {
                 for(const auto* v:{&pBottom,&qBottom,&qTop,&pBottom,&qTop,&pTop})mesh.vertices.push_back(*v);
             }
         }
+    };
+    if (jobs && sources.size() >= 1024 && subdivisions >= 3 && !jobs->IsShutDown()) {
+        // Parallel interpolation only. A bounded batch keeps each patch's
+        // 5x5 layer selection and corner samples alive until the owner emits
+        // clipped triangles and curtains in the original column/run order.
+        constexpr std::size_t batch = 256;
+        std::array<const Patch*,batch> pending;
+        std::vector<PatchData> data(batch);
+        std::size_t count = 0;
+        auto flush = [&] {
+            jobs->ParallelFor(count, 8, Detail::WaterLanes, [&](std::size_t i) {
+                prepare(*pending[i], data[i]);
+            }, "Water surface samples");
+            for (std::size_t i = 0; i < count; ++i)
+                emit(*pending[i], data[i]);
+            count = 0;
+        };
+        for (const auto &column : columns)
+            for (const auto &patch : column) {
+                pending[count++] = &patch;
+                if (count == batch)
+                    flush();
+            }
+        if (count)
+            flush();
+    } else {
+        PatchData data;
+        for (const auto &column : columns)
+            for (const auto &patch : column) {
+                prepare(patch, data);
+                emit(patch, data);
+            }
     }
     return mesh;
 }

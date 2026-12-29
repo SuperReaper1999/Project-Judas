@@ -160,7 +160,7 @@ void Grid::ExchangeSea(int edge,float level,float dt){
     UpdateHeights();
 }
 
-double Grid::ChangeWater(glm::vec3 world, float radius, double quantity) {
+double Grid::ChangeWater(glm::vec3 world, float radius, double quantity, JobSystem *jobs) {
     if (cells_.empty() || !std::isfinite(glm::dot(world, world)) || !std::isfinite(radius) ||
         radius <= 0 || !std::isfinite(quantity))
         throw std::invalid_argument(
@@ -213,7 +213,7 @@ double Grid::ChangeWater(glm::vec3 world, float radius, double quantity) {
         addedQuantity_ += accepted;
     else
         removedQuantity_ += accepted;
-    UpdateHeights();
+    UpdateFields(jobs, Fields::HeightOnly);
     ClassifyAir();
     return quantity > 0 ? accepted : -accepted;
 }
