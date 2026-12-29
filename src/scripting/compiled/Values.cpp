@@ -12,6 +12,8 @@
 #include <charconv>
 #include <iterator>
 #include <limits>
+#include <new>
+#include <type_traits>
 #include <optional>
 #include <cstdlib>
 #include <cstdio>
@@ -346,7 +348,8 @@ void ObjectRef::dispose(Count *count) noexcept {
     while (pending) {
         auto *dead=pending;
         pending=dead->owners.object;
-        delete dead;
+        if (dead->table) dead->table->retire(dead);
+        else delete dead;
     }
     draining=false;
 }
@@ -358,6 +361,23 @@ WeakObject::WeakObject(const ObjectRef &ref) {
 ObjectRef WeakObject::lock() const {
     auto owner=token.lock();
     return owner?ObjectRef::pin(*owner):ObjectRef{};
+}
+void ObjectTable::retire(Object *object) noexcept {
+    // Short-lived records (e.g. query results) commonly have a single
+    // field. Keep only that small allocation and the object storage.
+    auto &fields=object->properties.fields;
+    if (object->kind!=Kind::Plain || fields.size()!=1 || fields.capacity()!=1 || spare.size()==spareLimit) {
+        delete object;
+        return;
+    }
+    std::vector<Property> slot;
+    slot.swap(fields);
+    object->~Object(); // unregister and release all other edges
+    slot.clear();      // nested releases join the existing disposal queue
+    static_assert(std::is_nothrow_default_constructible_v<Object>);
+    ::new (object) Object;
+    object->properties.fields.swap(slot);
+    spare.emplace_back(object);
 }
 void ObjectTable::remove(Object *object) {
     auto *last=live.back();
@@ -375,6 +395,7 @@ Object::~Object() {
 }
 
 Context::Context() {
+    objects.spare.reserve(ObjectTable::spareLimit); // never allocate in retire()
     objectProto = make();
     functionProto = builtin("function.empty");
     arrayProto = make(Kind::Array);
@@ -505,7 +526,10 @@ V Context::make(Kind k) {
         if (registrations >= 131072) throw Limit("compiled object allocation limit");
     }
     V v(Tag::Object);
-    v.ptr = ObjectRef::pin(new Object);
+    if (k==Kind::Plain && !objects.spare.empty()) {
+        v.ptr=ObjectRef::pin(objects.spare.back().release());
+        objects.spare.pop_back();
+    } else v.ptr=ObjectRef::pin(new Object);
     v.ptr->kind = k;
     v.ptr->prototype = k == Kind::Array ? arrayProto : objectProto;
     v.ptr->entry=objects.live.size();

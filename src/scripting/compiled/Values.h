@@ -78,6 +78,7 @@ struct Property {
 // objects also get a derived, open-addressed index for own-property tests.
 // An empty bucket proves a miss on this object only, never on its prototype.
 class Properties {
+    friend class ObjectTable;
     std::vector<Property> fields;
     // Many script instances have no per-frame methods. One bit per
     // key fingerprint can reject a miss even on a small object. A set

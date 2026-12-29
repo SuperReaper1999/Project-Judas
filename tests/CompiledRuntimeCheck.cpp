@@ -226,6 +226,56 @@ void propertyIndex() {
 void lifetime() {
     WeakObject escaped, abandoned;
     {
+        Context c;
+        auto record=c.make(), child=c.make();
+        WeakObject old=record.ptr, nested=child.ptr;
+        record.ptr->store("id",std::move(child));
+        record.ptr->own("id")->playLocked=true;
+        record.ptr->frozen=true;
+        record.ptr->extensible=false;
+        record.ptr->prototype={};
+        auto *address=record.ptr.get();
+        auto retained=record;
+        record={};
+        VERIFY(old.lock()==retained.ptr&&!nested.expired());
+        auto other=c.make();
+        VERIFY(other.ptr.get()!=address);
+        retained={};
+        VERIFY(old.expired()&&nested.expired());
+        auto fresh=c.make();
+        VERIFY(fresh.ptr.get()==address&&!old.lock());
+        VERIFY(fresh.ptr->properties.empty()&&fresh.ptr->prototype.ptr==c.objectProto.ptr);
+        VERIFY(!fresh.ptr->frozen&&fresh.ptr->extensible);
+        fresh.ptr->store("id",Value("new"));
+        VERIFY(!fresh.ptr->own("id")->playLocked&&fresh.ptr->own("id")->value.text()=="new");
+        WeakObject current=fresh.ptr;
+        c.collect();
+        VERIFY(current.lock()==fresh.ptr&&!old.lock());
+    }
+    {
+        // Drain beyond the spare limit through property edges, then reuse
+        // storage with many simultaneous distinct owners.
+        Context c;
+        auto root=c.make();
+        WeakObject first=root.ptr;
+        for (unsigned i=0;i<1024;++i) {
+            auto next=c.make();
+            next.ptr->store("prev",std::move(root));
+            root=std::move(next);
+        }
+        root={};
+        VERIFY(first.expired());
+        List records;
+        for (unsigned i=0;i<1024;++i) {
+            auto v=c.make();
+            VERIFY(!v.ptr->own("prev"));
+            v.ptr->store("n",Value(double(i)));
+            records.push_back(std::move(v));
+        }
+        for (unsigned i=0;i<records.size();++i)
+            VERIFY(records[i].ptr->own("n")->value.number==i);
+    }
+    {
         // Cascading destruction must not use one stack frame per owner.
         Context c;
         auto root=c.make();

@@ -66,9 +66,14 @@ public:
 // object replaces its entry with the last one, with no later sweep.
 class ObjectTable {
     std::vector<Object *> live;
+    // Storage only. No script values or weak tokens survive retirement.
+    static constexpr size_t spareLimit = 256;
+    std::vector<std::unique_ptr<Object>> spare;
+    friend class ObjectRef;
     friend struct Object;
     friend struct Context;
     void remove(Object *);
+    void retire(Object *) noexcept;
 public:
     ~ObjectTable();
 };
