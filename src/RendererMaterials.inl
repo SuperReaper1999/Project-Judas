@@ -8,6 +8,49 @@ TextureHandle Renderer::ColourTexture(TextureHandle source){
  // remain live raw images; immutable asset colour views must not freeze them.
  if(t.srgb||t.sceneLinear||t.renderTarget)return source;
  if(ValidTexture(t.colourView))return t.colourView;
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+ // Keep the first colour use on the device. Only the base bytes are shared
+ // with the linear texture: the sRGB mip chain must be filtered independently.
+ const bool vk=JudasVulkan::Active();
+ if(t.storage==TextureStorage::Rgba8 && t.width>0 && t.height>0 && glTexStorage2D &&
+    (vk || (m_capabilities.modernTier && glCopyImageSubData))){
+  GpuTexture colour;
+  colour.alive=colour.srgb=true;
+  colour.width=t.width;
+  colour.height=t.height;
+  unsigned levels=0;
+  for(int w=t.width,h=t.height;;w=std::max(1,w/2),h=std::max(1,h/2)){
+   ++levels;
+   colour.uploadedBytes+=size_t(w)*h*4;
+   if(w==1 && h==1)break;
+  }
+  glGenTextures(1,&colour.textureId);
+  glBindTexture(GL_TEXTURE_2D,colour.textureId);
+  glTexStorage2D(GL_TEXTURE_2D,levels,GL_SRGB8_ALPHA8,t.width,t.height);
+  bool copied=false;
+#ifdef JUDAS_VULKAN
+  if(vk)copied=JudasVulkan::CopyColourBase(t.textureId,colour.textureId);
+  else
+#endif
+  {
+   glCopyImageSubData(t.textureId,GL_TEXTURE_2D,0,0,0,0,
+                      colour.textureId,GL_TEXTURE_2D,0,0,0,0,t.width,t.height,1);
+   copied=true;
+  }
+  if(copied){
+   glGenerateMipmap(GL_TEXTURE_2D);
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+   glBindTexture(GL_TEXTURE_2D,0);
+   const auto bytes=colour.uploadedBytes;
+   auto view=InstallTexture(std::move(colour));
+   m_textures[source.id].colourView=view;
+   TraceResourceOperation(ResourceTracePoint::TextureCreated,view.id,bytes);
+   return view;
+  }
+  glDeleteTextures(1,&colour.textureId);
+ }
+#endif
  // GL 3.3 has no texture views: reuse decoded texel bytes once, on the owner
  // thread, then cache a role-correct sRGB upload. No asset decoding here.
  TextureData data;

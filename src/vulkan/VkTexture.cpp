@@ -1339,6 +1339,32 @@ void InstallTextureEntries(std::unordered_map<std::string, void (*)(void)> &tabl
 } // namespace JudasVulkan::detail
 
 namespace JudasVulkan {
+bool CopyColourBase(std::uint32_t source, std::uint32_t destination) {
+    using namespace detail;
+    if (!g) return false;
+    auto* src = GetTexture(source);
+    auto* dst = GetTexture(destination);
+    if (!src || !dst || src->isView || dst->isView ||
+        src->target != GL_TEXTURE_2D || dst->target != GL_TEXTURE_2D ||
+        src->format != VK_FORMAT_R8G8B8A8_UNORM || dst->format != VK_FORMAT_R8G8B8A8_SRGB)
+        return false;
+    EndPass();
+    if (!RealizeTexture(*src) || !RealizeTexture(*dst)) return false;
+    auto& in = *src->image;
+    auto& out = *dst->image;
+    if (in.width != out.width || in.height != out.height) return false;
+    // These formats have identical texel blocks. A blit would encode the
+    // already encoded bytes again. GenerateMipmap handles the sRGB levels.
+    Transition(in, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    Transition(out, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkImageCopy copy{};
+    copy.srcSubresource = copy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.extent = {in.width, in.height, 1};
+    vkCmdCopyImage(g->cmd, in.image, in.layout, out.image, out.layout, 1, &copy);
+    in.lastUse = out.lastUse = g->serial;
+    return true;
+}
+
 void PrepareStaticTexture(std::uint32_t name) {
     using namespace detail;
     if (!g || g->pass.active) return;

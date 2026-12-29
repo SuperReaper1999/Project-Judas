@@ -71,6 +71,36 @@ int main(int argc,char** argv){std::string error;unsigned checks=0,failures=0;au
  EnvironmentData environment;if(argc>2){check(LoadEnvironment(argv[2],environment,error),"baked HDR environment loads");auto bad=environment;bad.specular[0].width=0;auto path=out/"invalid-write.judasenv";{std::ofstream file(path);file<<"keep-good-source";}bool saved=SaveEnvironment(path.string(),bad,error);std::ifstream existing(path);std::string preserved((std::istreambuf_iterator<char>(existing)),{});check(!saved&&preserved=="keep-good-source","invalid environment write preserves existing asset");auto e=r.CreateEnvironment(environment);r.SetLighting({0,0,1},{0,0,0},{0,0,0});m=MaterialDefinition{};m.metallic=1;m.roughness=.06;auto sharp=render(m,true,1,e);m.roughness=.95;auto smooth=render(m,true,1,e);check(glm::length(sharp-smooth)>5,"roughness selects prefiltered environment mip");m.roughness=.06;auto rotated=render(m,true,1,e,glm::angleAxis(glm::radians(90.f),glm::vec3(0,1,0)));check(glm::length(rotated-sharp)>5,"environment authored orientation changes reflection");r.DestroyEnvironment(e);}
 
  m=MaterialDefinition{};m.model=MaterialModel::Unlit;auto legacyImage=r.CreateTexture({2,1,{0,0,0,255,255,255,255,255}});auto viewMaterial=r.CreateMaterial(m);r.SetSceneAppearance(true,1,{},1,{1,0,0,0},false);r.BeginFrame(256,256);r.SetCamera(view,projection);r.SetMaterialBindings({{viewMaterial,{}}});r.DrawBox({0,0,0},{1,0,0,0},{1,1,.25f},{1,1,1},1,legacyImage);r.EndFrame();std::vector<unsigned char> viewPixels;r.CaptureFrame(256,256,viewPixels);check(std::abs(int(viewPixels[(128*256+128)*3])-156)<5,"ordinary Render texture slot also filters sRGB in linear light");r.DestroyTexture(legacyImage);r.DestroyMaterial(viewMaterial);
+ {
+  // Non-power-of-two dimensions and midtones expose row, mip and double-encoding errors.
+  TextureData image;
+  image.width=37; image.height=19;
+  for(int y=0;y<image.height;++y)for(int x=0;x<image.width;++x)
+   image.pixels.insert(image.pixels.end(),{uint8_t(x*7),uint8_t(y*13),uint8_t((x+y)%2?45:211),255});
+  const auto raw=r.CreateTexture(image),reference=r.CreateTexture(image,true);
+  const auto bytes=r.TextureResidentBytes(raw);
+  const auto material=r.CreateMaterial(m);
+  const auto show=[&](TextureHandle texture,float size){
+   r.BeginFrame(256,256);r.SetCamera(view,projection);
+   r.SetMaterialBindings({{material,{}}});
+   r.DrawBox({0,0,0},{1,0,0,0},{size,size,.25f},{1,1,1},1,texture);
+   r.EndFrame();
+   std::vector<unsigned char> pixels;
+   r.CaptureFrame(256,256,pixels);
+   return pixels;
+  };
+  for(float size:{1.f,.08f}){
+   const auto actual=show(raw,size);
+   check(actual.size()==256*256*3 && actual==show(reference,size),
+         "first-use colour and mip samples match a direct sRGB upload");
+   check(bytes>0 && r.TextureResidentBytes(raw)==2*bytes,"one cached view owns its mip chain");
+  }
+  r.DestroyTexture(raw);
+  check(!r.TextureResidentBytes(raw) && r.TextureResidentBytes(reference)==bytes,
+        "destroying the source retires its view independently");
+  r.DestroyTexture(reference);
+  r.DestroyMaterial(material);
+ }
  m=MaterialDefinition{};m.emissive={100000,100000,100000};m.emissiveIntensity=100000;m.roughness=0;auto ceiling=render(m);check(ceiling.x>250&&ceiling.y>250&&ceiling.z>250,"maximum material emission stays finite in HDR and output");
  // Same RGBA bytes retain linear data roles, independent of colour usage.
  r.SetLighting(glm::normalize(glm::vec3(.4f,.2f,1)),{1,1,1},{0,0,0});
