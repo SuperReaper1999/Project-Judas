@@ -1,6 +1,10 @@
 #include "NetworkSession.h"
 #include "PlanetTiles.h"
 #include "terrain/TerrainComponent.h"
+#include "terrain/TerrainAsset.h"
+#include "terrain/TerrainBudget.h"
+#include "terrain/TerrainNavigation.h"
+#include "terrain/TerrainPreparation.h"
 #include "PowertrainAuthoring.h"
 #include "SceneSession.h"
 #include "PerformanceProfiler.h"
@@ -49,6 +53,31 @@ EntityPhysicalState StateFromDefinition(const SceneObject& o) {
     state.rotation = glm::normalize(o.transform.rotation);
     if (o.body) {state.linearVelocity = o.body->initialLinearVelocity;state.angularVelocity=o.body->initialAngularVelocity;}
     return state;
+}
+
+// A private restore can prepare terrain while the appearance catalog is read.
+// One lane walks the bounded owner set. No world, renderer or body handles
+// cross this boundary. Leave failures to the ordinary ordered creation path.
+using RestoredTerrain = std::map<SceneObjectId, TerrainV2::PreparedAsset>;
+void PrepareRestoreTerrain(const Scene& scene, const AssetDatabase& assets,
+                           const ProjectNavigation& config, RestoredTerrain& result) {
+    JUDAS_PROFILE_SCOPE("Restore terrain preparation");
+    for (const auto& o : scene.Objects()) {
+        if (!o.landscape || o.landscape->planet) continue;
+        std::string error;
+        if (!TerrainV2::ValidateOwner(o, &assets, error)) return;
+        const auto* asset = assets.Find(o.landscape->asset);
+        std::optional<TerrainV2::NavigationInput> nav;
+        if (o.navigationSurface && o.navigationSurface->enabled) {
+            nav.emplace();
+            nav->settings = *o.navigationSurface;
+            nav->profile = config.profiles.at(nav->settings.profile);
+        }
+        TerrainV2::PreparedAsset prepared;
+        if (!TerrainV2::PrepareAsset(asset->path, asset->id, prepared, error, {}, nav ? &*nav : nullptr))
+            return;
+        result.emplace(o.id, std::move(prepared));
+    }
 }
 
 // The appearance catalog also covers resources that gameplay can assign
@@ -384,6 +413,7 @@ bool RuntimeWorld::Build(const Scene& authored, ResourceManager* resources, std:
         std::set<std::string> collisionIds;for(const auto& o:scene.Objects())if(o.body){if(!o.body->collisionAsset.empty())collisionIds.insert(o.body->collisionAsset);for(auto& c:o.body->compoundBoxes)if(!c.assetId.empty())collisionIds.insert(c.assetId);}
         if(!collisionIds.empty()){std::string content="Judas.CollisionSources.1:"+fingerprint;for(auto& id:collisionIds){auto* a=resources->Assets()->Find(id);std::string hash;if(!a||a->missing||a->type!=AssetType::Collision||!SceneFingerprintSha256File(a->path,hash,outError)){outError="missing collision asset "+id+": "+outError;return false;}content+=id+hash;}fingerprint=SceneFingerprintSha256(content);}
     }
+    RestoredTerrain restoredTerrain;
     bool appearanceDependencies=!scene.Settings().roomProbeAsset.empty() ||
         !scene.Settings().secondRoom.roomProbeAsset.empty() || scene.Settings().linearRendering||!scene.Settings().environmentAsset.empty();
     for(const auto& o:scene.Objects())appearanceDependencies|=o.render&&!o.render->materials.empty();
@@ -392,9 +422,31 @@ bool RuntimeWorld::Build(const Scene& authored, ResourceManager* resources, std:
         // Projects without optional M57 content retain their previous baseline.
         for(const auto& [id,record]:resources->Assets()->Records())
             appearanceDependencies|=record.type==AssetType::Material||record.type==AssetType::Environment;
-        if (appearanceDependencies &&
-            !FingerprintAppearance(*resources->Assets(), resources->Jobs(),
-                                   m_preparationYield, fingerprint, outError)) return false;
+        if (appearanceDependencies) {
+            auto* jobs = resources->Jobs();
+            const auto& assets = *resources->Assets();
+            // Preserve progress callbacks, owner admission and the normal
+            // serial path on small pools. Join both tasks before validation.
+            bool overlap = false;
+            if (runtimeSnapshot && !m_preparationYield && jobs && !jobs->IsShutDown() &&
+                jobs->WorkerCount() >= 2) {
+                size_t owners = 0;
+                for (const auto& o : scene.Objects()) if (o.landscape) {
+                    ++owners;
+                    overlap |= !o.landscape->planet;
+                }
+                overlap &= owners <= TerrainV2::MaxActiveOwners;
+            }
+            if (overlap) {
+                bool valid = false;
+                jobs->ParallelFor(2, 1, 2, [&](size_t i) {
+                    if (i == 0) PrepareRestoreTerrain(scene, assets, navConfig, restoredTerrain);
+                    else valid = FingerprintAppearance(assets, jobs, {}, fingerprint, outError);
+                }, "Restore source preparation");
+                if (!valid) return false;
+            } else if (!FingerprintAppearance(assets, jobs, m_preparationYield, fingerprint, outError))
+                return false;
+        }
     }
 
     if(std::any_of(scene.Objects().begin(),scene.Objects().end(),[](const auto& o){return !o.scripts.empty();})){
@@ -469,7 +521,7 @@ bool RuntimeWorld::Build(const Scene& authored, ResourceManager* resources, std:
     FidelityPolicyContext loadContext;
 
     auto restoredPolicy=runtimeSnapshot?std::move(m_policy):std::unique_ptr<FidelityPolicy>{};
-    if (!AppendSceneObjects(scene, true, loadContext, outError)) { Destroy(); return false; }
+    if (!AppendSceneObjects(scene, true, loadContext, outError, nullptr, &restoredTerrain)) { Destroy(); return false; }
     if(runtimeSnapshot)m_policy=std::move(restoredPolicy);
     SynchronizeJoints();
     for(const auto& o:scene.Objects())if((runtimeSnapshot||m_hasScripts||o.landscape||o.animation||o.ragdoll||o.characterMotor||o.wheel||o.powertrain||o.deformable||o.weather||o.basicWater||(m_advancedFluids&&o.fluidVolume)||(o.particleEmitter&&o.particleEmitter->impacts==ParticleImpactDelivery::Reliable)||!NavigationProperties(o).empty())&&!FindEntity(o.id)){
@@ -488,7 +540,8 @@ bool RuntimeWorld::Build(const Scene& authored, ResourceManager* resources, std:
 }
 
 bool RuntimeWorld::AppendSceneObjects(const Scene& scene, bool authored,
-    const FidelityPolicyContext& loadContext, std::string& outError, TerrainV2::PreparedAsset* preparedTerrain) {
+    const FidelityPolicyContext& loadContext, std::string& outError, TerrainV2::PreparedAsset* preparedTerrain,
+    RestoredTerrain* restored) {
     std::map<std::pair<PowertrainShaftKind,EntityId>,EntityId> claims;
     const auto claim=[&](const SceneObject& object){if(!object.powertrain)return true;for(const auto& shaft:object.powertrain->shafts)if(shaft.kind!=PowertrainShaftKind::Internal){const auto key=std::make_pair(shaft.kind,shaft.target);auto found=claims.find(key);if(found!=claims.end()&&found->second!=object.id){outError="powertrain terminal has competing assembly ownership";return false;}claims[key]=object.id;}return true;};
     // Private staged graphs already own their physical terminals. Public
@@ -620,7 +673,19 @@ bool RuntimeWorld::AppendSceneObjects(const Scene& scene, bool authored,
         if(o.landscape){
             if(!authored && !TerrainV2::CanDetachPatch(o,m_assets?m_assets->Assets():nullptr,outError))
                 return false;
-            const bool ready=preparedTerrain?LiveTerrain().InstallPrepared(o.id,*preparedTerrain,outError):TerrainV2::BuildAuthored(*this,o,outError);
+            auto* prepared = preparedTerrain;
+            if (restored) {
+                auto it = restored->find(o.id);
+                if (it != restored->end()) {
+                    const auto* asset = m_assets->Assets()->Find(o.landscape->asset);
+                    TerrainV2::AssetPages pages;
+                    if (!asset || !pages.Open(asset->path, outError) ||
+                        pages.Index().fingerprint != it->second.fingerprint)
+                        return fail(o, "terrain source changed during restore");
+                    prepared = &it->second;
+                }
+            }
+            const bool ready=prepared?LiveTerrain().InstallPrepared(o.id,*prepared,outError):TerrainV2::BuildAuthored(*this,o,outError);
             if(!ready)return fail(o,outError);
         }
         if(o.navigationSurface && o.navigationSurface->enabled && !o.landscape){

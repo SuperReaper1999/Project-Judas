@@ -721,7 +721,9 @@ private:
     std::map<EntityId,EntityCategories> m_entityCategories;
     bool m_built = false;
     PhysicsWorld m_physics;
-    bool AppendSceneObjects(const Scene& scene, bool authored, const FidelityPolicyContext& context, std::string& error, TerrainV2::PreparedAsset* terrain=nullptr);
+    bool AppendSceneObjects(const Scene& scene, bool authored, const FidelityPolicyContext& context,
+                            std::string& error, TerrainV2::PreparedAsset* terrain=nullptr,
+                            std::map<SceneObjectId, TerrainV2::PreparedAsset>* restored=nullptr);
     Scene m_hierarchy; // local authored transforms, allocated only for parented scenes/spawns
     bool m_hasPlanarPhysics=false;
     bool m_hasScripts=false,m_hasNavigation=false;

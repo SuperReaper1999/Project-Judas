@@ -5,6 +5,7 @@
 #include "SceneSerialization.h"
 #include "WorldPersistence.h"
 #include "terrain/TerrainAsset.h"
+#include "terrain/TerrainBudget.h"
 #include "terrain/TerrainComponent.h"
 #include "terrain/TerrainPersistence.h"
 #include <chrono>
@@ -38,6 +39,58 @@ void Wait(RuntimeWorld &world) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     throw std::runtime_error("publication timeout");
+}
+void RestoreOwners(ResourceManager &resources, const AssetId &asset) {
+    Scene scene;
+    scene.Settings().linearRendering = true;
+    auto add = [&](int index) {
+        auto &o = scene.CreateObject("Tile");
+        o.body = SceneBodyComponent{};
+        o.landscape = SceneLandscapeSettings{asset};
+        o.transform.position.x = 24.f * index;
+        if (!index) {
+            o.navigationSurface = NavigationSurfaceSettings{};
+            o.navigationSurface->halfExtents = {9, 8, 9};
+            o.navigationSurface->minRegion = 0;
+        }
+    };
+    add(0);
+    auto &box = scene.CreateObject("Between tiles");
+    box.body = SceneBodyComponent{};
+    box.transform.position.x = 12;
+    add(1);
+    add(2);
+    std::string error;
+    RuntimeWorld serial, batch;
+    unsigned progress = 0;
+    serial.SetPreparationYield([&] { ++progress; });
+    Check(serial.Build(scene, &resources, error, nullptr, nullptr, true) && progress,
+          "snapshot with progress callbacks builds in order: " + error);
+    Check(batch.Build(scene, &resources, error, nullptr, nullptr, true),
+          "prepare multiple owners of one asset during restore: " + error);
+    Check(batch.BaselineFingerprint() == serial.BaselineFingerprint(),
+          "preparation preserves the baseline digest");
+    for (float x : {0.f, 12.f, 24.f, 48.f}) {
+        auto ray = [x](RuntimeWorld &w) {
+            return w.Physics().Raycast({x, 8, 0}, {0, -1, 0}, 12);
+        };
+        const auto a = ray(serial), b = ray(batch);
+        Check(a.hit && b.hit && a.point == b.point && a.body.id == b.body.id &&
+                  a.body.world != b.body.world,
+              "terrain and ordinary bodies publish in scene order with independent ownership");
+    }
+    for (auto *world : {&serial, &batch}) {
+        world->Navigation().Update(*world, 0);
+        auto route = world->Navigation().FindPath({-5, 3, 0}, {5, 3, 0});
+        Check(route.status == NavigationPath::Status::Complete && route.distance < 10.1f,
+              "prepared source navigation is ready on the first update");
+    }
+    for (size_t i = 3; i <= TerrainV2::MaxActiveOwners; ++i) add(int(i));
+    RuntimeWorld rejected;
+    Check(!rejected.Build(scene, &resources, error, nullptr, nullptr, true) &&
+              error.find("terrain owner budget") != std::string::npos &&
+              !rejected.HasRuntimeTerrain(1),
+          "restore cannot bypass owner admission or retain partial support: " + error);
 }
 } // namespace
 int main() {
@@ -86,8 +139,10 @@ int main() {
               "native terrain exports its normal detail dependency");
         JobSystem jobs(2);
         ResourceManager resources(nullptr, &assets, &jobs);
+        RestoreOwners(resources, asset.id);
         {
             Scene scene;
+            scene.Settings().linearRendering = true;
             auto &owner = scene.CreateObject("Native landscape");
             owner.body = SceneBodyComponent{};
             owner.render = SceneRenderComponent{};
@@ -178,9 +233,21 @@ int main() {
             Check(cold.CaptureRuntimeTerrain(1, restoredSnapshot, error) &&
                       restoredSnapshot == snapshot,
                   "world restore preserves exact terrain appearance and journal metadata");
+            Scene savedScene;
+            RuntimeWorld staged;
+            Check(WorldPersistence::SceneFrom(chunks, savedScene, error) &&
+                      staged.Build(savedScene, &resources, error, nullptr, nullptr, true) &&
+                      WorldPersistence::Restore(staged, chunks, error) &&
+                      staged.CaptureRuntimeTerrain(1, restoredSnapshot, error) &&
+                      restoredSnapshot == snapshot,
+                  "private snapshot build preserves the same excavation journal: " + error);
             auto changed = source;
             changed.heights[0] += .25f;
             Write(path, changed);
+            RuntimeWorld stale;
+            Check(stale.Build(savedScene, &resources, error, nullptr, nullptr, true) &&
+                      !WorldPersistence::Restore(stale, chunks, error),
+                  "a new base cannot consume the previous terrain journal");
             Check(!world.LiveTerrain().Restore(1, snapshot, error),
                   "changed base cannot silently claim old save compatibility");
             hit = world.Physics().Raycast({0, 5, 0}, {0, -1, 0}, 6);
