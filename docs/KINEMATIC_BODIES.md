@@ -55,7 +55,16 @@ and [executed cookbook](judasjs/examples/kinematic.js).
 The normal inspector, undo, named authoring, scene serializer, prefabs and modern
 save slots share this authority. Initial angular velocity is optional with zero
 default. A conditional `kinematic-motion` save participant retains command and
-physical state; disposable history restores empty. Regional retention uses the
+physical state. Full-world version 2 also retains each ordinary kinematic body's
+conservative broadphase bounds. Rebuilding a tighter box at the same pose can
+change the prefix of a bounded [sensing query](judasjs/ai.md) before the first
+step. The bounds must contain the current collider and fit within its current
+box expanded on each side by twice the bounding radius plus one metre. Capture
+omits exceptional sweeps outside this envelope. Those bodies and version 1 saves
+use the original proxy rebuild. Older readers reject version 2. This does not
+persist sensor results or guarantee matching order for auxiliary bodies.
+
+Regional retention uses the
 existing streaming archive extended to version 4. Retained target/stopped state
 replaces authored initial velocity at publication. Legacy `.judasstate` explicitly
 refuses kinematic or changed authority and directs the consumer to modern slots.

@@ -70,6 +70,44 @@ void MotorSupport(glm::quat frame,glm::vec3 linear,glm::vec3 omega,bool walking)
 }
 }
 int main(){
+    {
+        PhysicsWorld warm,cold;warm.Init();cold.Init();
+        const glm::vec3 half(.23f,.8f,.23f);
+        auto a=KinematicBox(warm,{},half);
+        warm.SetKinematicVelocity(a,{.36f,0,0},{0,0,0});
+        for(int i=0;i<61;++i)warm.Step(dt);
+        auto b=KinematicBox(cold,warm.GetTransform(a).position,half);
+        glm::vec3 lo,hi,freshLo,freshHi;
+        warm.GetBodyBroadphaseBounds(a,lo,hi);
+        cold.GetBodyBroadphaseBounds(b,freshLo,freshHi);
+        Check(lo!=freshLo||hi!=freshHi,"same pose can have different conservative query membership");
+        const float edge=(hi.x+freshHi.x)*.5f;
+        auto prefix=[&](PhysicsWorld& p){
+            return p.QueryBodiesInAabb({edge,-1,-1},{edge,1,1}).size();
+        };
+        Check(prefix(warm)!=prefix(cold),"fresh proxy changes the candidate prefix at its fringe");
+        SaveArchive saved;warm.PersistKinematic(saved,a,{},true);
+        SaveArchive read(saved.bytes);cold.PersistKinematic(read,b,{},true);read.Finish();
+        cold.GetBodyBroadphaseBounds(b,freshLo,freshHi);
+        Check(lo==freshLo&&hi==freshHi&&prefix(warm)==prefix(cold),"restore exact kinematic query fringe");
+        SaveArchive legacy;warm.PersistKinematic(legacy,a);
+        for(float width:{.01f,1000.f}){
+            SaveArchive bad;bad.bytes=legacy.bytes;bool present=true;
+            glm::vec3 low(-width),high(width);bad(present,low,high);
+            bool refused=false;
+            try{SaveArchive invalid(bad.bytes);cold.PersistKinematic(invalid,b,{},true);}
+            catch(const std::exception&){refused=true;}
+            cold.GetBodyBroadphaseBounds(b,freshLo,freshHi);
+            Check(refused&&lo==freshLo&&hi==freshHi,"reject clipped or excessive proxy before publication");
+        }
+        for(int i=0;i<90;++i){
+            warm.Step(dt);cold.Step(dt);
+            warm.GetBodyBroadphaseBounds(a,lo,hi);cold.GetBodyBroadphaseBounds(b,freshLo,freshHi);
+            if(lo!=freshLo||hi!=freshHi)break;
+        }
+        Check(lo==freshLo&&hi==freshHi,"query bounds continue across subsequent motion");
+    }
+
     Pusher(false);Pusher(true);Pusher(true,true);
     {
         PhysicsWorld p;p.Init();auto h=p.CreateStaticBox({-2,0,0},{.25f,.25f,.25f},0,0);

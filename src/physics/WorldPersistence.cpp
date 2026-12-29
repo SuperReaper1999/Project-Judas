@@ -323,7 +323,7 @@ void PhysicsWorld::PersistBodyMass(SaveArchive &archive, BodyHandle handle) {
 }
 
 void PhysicsWorld::PersistKinematic(SaveArchive &archive, BodyHandle handle,
-                                    glm::dvec3 capturedOriginDelta) {
+                                    glm::dvec3 capturedOriginDelta, bool fullWorldBounds) {
     auto *body = m_impl->Get(handle);
     archive.Require(body && body->isKinematic, "saved kinematic body unavailable");
     auto state = body->kinematic;
@@ -354,6 +354,27 @@ void PhysicsWorld::PersistKinematic(SaveArchive &archive, BodyHandle handle,
                               std::isfinite(glm::pi<float>() / state.remainingSeconds))),
                         "unusable saved kinematic target trajectory");
     }
+    // Conservative query membership includes retained proxy slack. A fresh
+    // tight proxy can change a bounded query's prefix on the very first tick.
+    Aabb retained;
+    bool restoreBounds = false;
+    if (fullWorldBounds) {
+        archive.Require(capturedOriginDelta == glm::dvec3(0), "proxy history requires the saved origin");
+        const auto current = m_impl->CurrentBound(*body);
+        const auto envelope = current.Expanded(2.0f * body->boundingRadius + 1.0f);
+        if (!archive.reading) {
+            retained = m_impl->tree.FatAabb(body->proxy);
+            // Exceptional long sweeps use the legacy rebuild. Do not accept
+            // arbitrary scene-sized bounds from a save for a small body.
+            restoreBounds = retained.Contains(current) && envelope.Contains(retained);
+        }
+        archive(restoreBounds);
+        if (restoreBounds) {
+            archive(retained.min, retained.max);
+            archive.Require(retained.Contains(current) && envelope.Contains(retained),
+                            "invalid saved kinematic proxy bounds");
+        }
+    }
     if (archive.reading) {
         body->kinematic = state;
         body->rigidBody.linearVelocity = linear;
@@ -363,7 +384,12 @@ void PhysicsWorld::PersistKinematic(SaveArchive &archive, BodyHandle handle,
         body->previousPosition = body->rigidBody.position;
         body->previousOrientation = body->rigidBody.orientation;
         m_impl->InvalidateImpactPose(handle.id & Impl::kSlotMask);
-        m_impl->RefreshProxy(*body);
+        if (restoreBounds) {
+            m_impl->tree.MoveProxy(body->proxy, retained);
+            m_impl->overlapPairs.Moved(handle.id & Impl::kSlotMask);
+        } else {
+            m_impl->RefreshProxy(*body);
+        }
     }
 }
 
