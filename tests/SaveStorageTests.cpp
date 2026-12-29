@@ -24,6 +24,28 @@ std::string EnvelopeFixture(const GameSnapshot& source,bool includeDiagnostic=tr
 int main(int argc,char** argv){namespace fs=std::filesystem;fs::path root=argc>1?argv[1]:".cache/m61-storage";if(root.filename().string().find("m61-storage")!=0){std::puts("Use an isolated m61-storage* directory");return 2;}fs::remove_all(root);fs::create_directories(root);SaveStorage store(root.string());GameSnapshot snapshot;snapshot.project="test-project";snapshot.scene="Scenes/main.judas";snapshot.content=SceneFingerprintSha256("fixture");snapshot.displayName="日本語 — résumé";snapshot.timestamp=1;snapshot.participants["fixture"]={1,"data"};std::string error;GameSnapshot loaded;bool recovered=false;
  Check(snapshot.diagnosticBuild=="unknown","an unrecorded build diagnostic defaults to unknown rather than inventing a milestone");
  {
+  const auto file = root / "dependency.bin";
+  std::string bytes(131079, '\0');
+  for (size_t i = 0; i < bytes.size(); ++i)
+      bytes[i] = static_cast<char>((37 * i + 13) & 255);
+  std::ofstream(file, std::ios::binary).write(bytes.data(), bytes.size());
+  const auto timestamp = fs::last_write_time(file);
+  std::string digest = "unchanged";
+  int polls = 0;
+  Check(!SceneFingerprintSha256File(file.string(), digest, error, [&]{ return ++polls == 2; }) &&
+        digest == "unchanged" && !error.empty(), "cancel after first page never publishes a partial digest");
+  Check(SceneFingerprintSha256File(file.string(), digest, error) &&
+        digest == "9ee34b90f2b122d7e82f57f2ce97848aa9b5fb69dbae22529e8e1c3119045592",
+        "two 64 KiB reads and a binary tail match independent SHA-256");
+  bytes[65536] ^= 1;
+  std::ofstream(file, std::ios::binary).write(bytes.data(), bytes.size());
+  fs::last_write_time(file, timestamp);
+  std::string changed;
+  Check(SceneFingerprintSha256File(file.string(), changed, error) &&
+        changed != digest && changed == SceneFingerprintSha256(bytes),
+        "same size and timestamp cannot mask a dependency edit at the page boundary");
+ }
+ {
   auto progress=snapshot;progress.compatibility="Judas.Progress.1";progress.contentVersion=2;
   auto write=[&](const GameSnapshot& value){return store.Write("progress",value,error,false,nullptr,true);};
   Check(write(progress)&&write(progress),"same progress schema rotates a recovery generation");

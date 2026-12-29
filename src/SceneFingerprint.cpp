@@ -3,6 +3,14 @@
 #include "PowertrainAuthoring.h"
 #include "ScriptSystem.h"
 
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER)
+#include <cpuid.h>
+#if defined(bit_SHA) && defined(bit_SSSE3)
+#include <immintrin.h>
+#define JUDAS_X86_SHA256
+#endif
+#endif
+
 #include <array>
 #include <algorithm>
 #include <fstream>
@@ -235,6 +243,56 @@ void WriteObject(CanonicalWriter& w, const SceneObject& o) {
 }  // namespace
 
 namespace {
+#ifdef JUDAS_X86_SHA256
+// Do not require SHA extensions on the rest of the player. Check both the
+// block instructions and the byte shuffles before entering the targeted code.
+bool HasShaInstructions() {
+    static const bool supported = [] {
+        unsigned a, b, c, d;
+        return __get_cpuid(1, &a, &b, &c, &d) && (c & bit_SSSE3) &&
+               __get_cpuid_count(7, 0, &a, &b, &c, &d) && (b & bit_SHA);
+    }();
+    return supported;
+}
+
+// Standard SHA-256 on consecutive complete blocks. Keep the chaining state
+// in the ABEF / CDGH register layout expected by SHA256RNDS2 across blocks.
+__attribute__((target("sha,ssse3")))
+void CompressShaBlocks(std::uint32_t* state, const unsigned char* data, size_t blocks) {
+    const auto abcd = _mm_shuffle_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(state)), 0x1b);
+    const auto efgh = _mm_shuffle_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(state + 4)), 0x1b);
+    auto abef = _mm_unpackhi_epi64(efgh, abcd);
+    auto cdgh = _mm_unpacklo_epi64(efgh, abcd);
+    const auto bigEndian = _mm_setr_epi8(3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12);
+    for (size_t block = 0; block < blocks; ++block, data += 64) {
+        const auto savedABEF = abef, savedCDGH = cdgh;
+        __m128i words[4];
+        for (int i = 0; i < 16; ++i) {
+            auto& w = words[i % 4];
+            if (i < 4) {
+                w = _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(data + 16 * i)), bigEndian);
+            } else {
+                // Expand four words from the previous sixteen in a rolling window.
+                const auto last = words[(i + 3) % 4];
+                const auto offset7 = _mm_alignr_epi8(last, words[(i + 2) % 4], 4);
+                w = _mm_sha256msg1_epu32(w, words[(i + 1) % 4]);
+                w = _mm_sha256msg2_epu32(_mm_add_epi32(w, offset7), last);
+            }
+            const auto k = _mm_loadu_si128(reinterpret_cast<const __m128i*>(kSha256Constants.data() + 4 * i));
+            const auto wk = _mm_add_epi32(w, k);
+            cdgh = _mm_sha256rnds2_epu32(cdgh, abef, wk);
+            abef = _mm_sha256rnds2_epu32(abef, cdgh, _mm_shuffle_epi32(wk, 0x0e));
+        }
+        abef = _mm_add_epi32(abef, savedABEF);
+        cdgh = _mm_add_epi32(cdgh, savedCDGH);
+    }
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(state),
+                     _mm_shuffle_epi32(_mm_unpackhi_epi64(cdgh, abef), 0x1b));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(state + 4),
+                     _mm_shuffle_epi32(_mm_unpacklo_epi64(cdgh, abef), 0x1b));
+}
+#endif
+
 // The same SHA-256 block primitive serves canonical strings and bounded file reads.
 struct FingerprintDigest {
     std::array<std::uint32_t, 8> hash{{
@@ -272,6 +330,16 @@ struct FingerprintDigest {
     }
     void Append(const char* data, size_t count) {
         length += count;
+#ifdef JUDAS_X86_SHA256
+        // Only bypass the staging copy for complete blocks. Tail bytes and
+        // final padding always go through the portable implementation.
+        if (!used && count >= pending.size() && HasShaInstructions()) {
+            const auto blocks = count / pending.size();
+            CompressShaBlocks(hash.data(), reinterpret_cast<const unsigned char*>(data), blocks);
+            data += blocks * pending.size();
+            count %= pending.size();
+        }
+#endif
         while (count) {
             const size_t amount = std::min(count, pending.size() - used);
             std::memcpy(pending.data() + used, data, amount);

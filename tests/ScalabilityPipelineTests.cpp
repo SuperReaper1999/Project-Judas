@@ -76,7 +76,12 @@ int main(int argc,char** argv){
   {std::string sourceIdentity,packageIdentity;Project packaged;
    Check(packaged.Load((out/"closure/game.judasproj").string(),error)&&ComputeSaveContentFingerprint(project,before,{"Scenes/start.judas"},sourceIdentity,error)&&ComputeSaveContentFingerprint(packaged,after,{"Scenes/start.judas"},packageIdentity,error)&&sourceIdentity==packageIdentity,"pruned closure and packaging settings preserve source save content identity: "+error);
    auto legacySettings=project.Settings();legacySettings.saveIdentity.clear();legacySettings.exportAssetPolicy="all";legacySettings.runtimeAssets.clear();
-   std::string legacyBytes="Judas.SaveContent.1:"+Project::SerializeToString(legacySettings);legacyBytes+="Scenes/start.judas:"+Hash(project.StartupScenePath());
+   // New projects explicitly request no Android permissions. The pre-M68
+   // settings stream had no permissions field at all, even for desktop saves.
+   legacySettings.androidPermissions={"internet","vibrate"};
+   const auto legacyText=Project::SerializeToString(legacySettings);
+   Check(legacyText.find("\nandroid-permissions ")==std::string::npos,"legacy identity omits APK-only permissions");
+   std::string legacyBytes="Judas.SaveContent.1:"+legacyText;legacyBytes+="Scenes/start.judas:"+Hash(project.StartupScenePath());
    for(const auto& [id,record]:before.Records())legacyBytes+=id+":"+AssetTypeName(record.type)+":"+Hash(record.path);
    Check(sourceIdentity==SceneFingerprintSha256(legacyBytes),"independent pre-M68 content formula remains byte-compatible");
    std::ofstream(out/"closure/Assets/mesh.obj",std::ios::app)<<"\n# changed content\n";

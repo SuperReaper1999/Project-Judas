@@ -75,6 +75,21 @@ int main() {
     Check(SceneFingerprintSha256(std::string(1000000, 'a')) ==
               "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0",
           "SHA-256 million-a known vector");
+    // Independent hashlib.sha256 vectors. Exercise unaligned binary input,
+    // complete blocks and both padding paths following a block.
+    std::string binary(65538, '\0');
+    for (size_t i = 0; i + 1 < binary.size(); ++i)
+        binary[i + 1] = static_cast<char>((37 * i + 13) & 255);
+    const auto digest = [&](size_t n) {
+        return SceneFingerprintSha256(std::string_view(binary.data() + 1, n));
+    };
+    Check(digest(64) == "b3789bd66f7c59090ef934647fa6fd1b0c559d4b883df09800c88e543cc538c0",
+          "exact binary block");
+    Check(digest(119) == "9b094733fd1cfbe36fe43c303019f3de53ead2bb54b660ccec9104057fdd4031" &&
+          digest(120) == "8ede23dd142b7217bcc453861bb9916c81ebce69997663cc3f212e4ffb0ac08c",
+          "binary tail straddles padding boundary");
+    Check(digest(65537) == "12ff0d036b5fa10ea0e49cee3f793ac00304ee8805f0e2b8002325f3682ccbfd",
+          "unaligned 64 KiB plus one byte");
     // Independently packed with Python struct's explicit big-endian formats
     // and hashlib.sha256, not this canonical writer: 134 bytes for schema-6 Scene{} (scene format 3).
     Check(Fingerprint(Scene{}) == "fc5bc0ba61e50845d67f15616ad389be8f7fd52f19b17337dc599b4cc9df3d78",
